@@ -3534,7 +3534,15 @@ public sealed partial class M68000
 
         // dvur1 — the divisor into the working register's high word (where the states that need it read
         // it), the dividend's low word into the shift register's low half (its bits are the ones the loop
-        // will compare, one per shift), and the divisor's own flags.
+        // will compare, one per shift), `m_pc = m_au` (the position latch every tail of this instruction
+        // takes its address from), and the divisor's own flags. The two source classes are one state
+        // each: a memory operand has already arrived in `m_dbin`, which is `dvum1` — the same state with
+        // the operand's home changed — so both lines sit above the one group of latches.
+        //
+        // dvur1 (0a6)  m_alub = m_da[ry]; m_alue = m_da[rx]; m_pc = m_au; set_16h(m_at, m_da[ry])
+        //              alu_and(m_da[ry], 0xffff); sr_nzvc()                                           2
+        // dvum1 (0a4)  m_alub = m_dbin; m_alue = m_da[rx]; m_pc = m_au; set_16h(m_at, m_dbin)
+        //              alu_and(m_dbin, 0xffff); sr_nzvc()                                             2
         _alue = dividend & 0xFFFF;
         uint at = _alub << 16;
         AluAnd16(_alub, 0xFFFF);
@@ -3544,19 +3552,35 @@ public sealed partial class M68000
         // dvum2 — the divide-by-zero test is "is the divisor zero" read off the flags just set, and the
         // same state measures the dividend's high half against the divisor: subtracting the divisor from
         // it leaves a borrow in C exactly when the high half is smaller, i.e. when the quotient fits.
+        //
+        // dvum2 (213)  m_t = m_isr & SR_Z; alu_sub(m_alub, high16(m_da[rx])); sr_nzvc()               2
         bool zero = (_isr & FlagZ) != 0;
         AluSub16(_alub, High16(dividend));
         SrNzvc();
         await IdleAsync();
         if (zero)
         {
+            //   ours: the entry is `EnterExceptionAsync(5, 0)`'s code, and this listing gives its first two
+            //   states labels of their own — `dvur2`/`dvur3` rather than CHK's `trap1`/`trap2`, the second
+            //   fusing `b`'s `m_pc = m_au` into the status-register move. `trap3`…`trap9` and the closing
+            //   pair are the same ROM states, so they are pasted once, in `CheckAsync`'s block, and not
+            //   named again here; these two are the divide's own, and DIVS's listing carries the same pair
+            //   at the same addresses — so both methods name them.
+            //
+            // dvur2 (0e3)  m_ftu = m_sr; m_au = m_pc - 2                                              2
+            // dvur3 (217)  m_sr = (m_sr & ~SR_T) | SR_S; update_user_super(); update_interrupt()
+            //              m_pc = m_au; alu_and(m_au, 0xffff); m_au = m_da[16] - 2                    2
             await EnterExceptionAsync(5, 0);
             return;
         }
 
         // dvum3 — latch the borrow (the overflow verdict), put the dividend's high half into the working
         // register's low word (it is the loop's starting remainder), and load the counter with ftu + 1:
-        // sixteen iterations, because sixteen quotient bits are what has to be produced.
+        // sixteen iterations, because sixteen quotient bits are what has to be produced. The counter load
+        // is made at the loop's entry below, because the overflow exit leaves before it can run.
+        //
+        // dvum3 (023)  m_t = m_isr & SR_C; set_16l(m_at, high16(m_da[rx]))
+        //              m_au = merge_16_32(0, m_ftu) + 1; alu_and(high16(m_da[rx]), 0xffff); sr_nzvc() 2
         bool borrow = (_isr & FlagC) != 0;
         at = Set16L(at, (ushort)(High16(dividend)));
         AluAnd16(High16(dividend), 0xFFFF);
@@ -3568,6 +3592,15 @@ public sealed partial class M68000
             // dvum4 — the quotient does not fit in sixteen bits: N and V (alu_over), Z and C cleared, Dn
             // untouched, and the one closing read. Ten clocks in total: this exit is why the corpus's
             // shortest DIVU records are ten long.
+            //
+            //   ours: the ROM gives this exit copies of the closing pair of its own — `dvum4` is `b`'s
+            //   statements with `m_pc`'s position standing where `b` has the adder's, and `dvuma` is
+            //   `mmrw3`'s read with `alu_over` fused into it. This tree spends the shared pair
+            //   (`TrailingFetchAsync`, named in `M68000.cs`), so the two lines name the exit's own states
+            //   beside the call that expands them.
+            //
+            // dvum4 (2d1)  m_aob = m_pc; m_ir = m_irc; m_au = m_pc + 2                                0
+            // dvuma (0e6)  m_ird = m_ir; alu_over(0x0000); sr_nzvc(); read at m_aob                   4
             AluOver();
             SrNzvc();
             await TrailingFetchAsync();
@@ -3577,18 +3610,34 @@ public sealed partial class M68000
         // dvum3 falls into dvum5's shift with a 0, which is the first "bring down a bit" of the divide.
         // The counter is the address adder again, one above the field register's constant (`au = ftu + 1`
         // — sixteen iterations for sixteen quotient bits), and the adder is free for it for the same
-        // reason as the multiply's: the loop forms no address and issues no fetch.
+        // reason as the multiply's: the loop forms no address and issues no fetch. This is `dvum3`'s own
+        // `m_au = merge_16_32(0, m_ftu) + 1`, made here because the overflow exit leaves before it.
         AtEqualsAu();          // m_at = m_au — the position the adder is about to spend
         ConstToFtu(15);
         AuEqualsFtu();
         AuPlusOne();
         bool shiftOne = false;
+        //   ours: the listing lays this loop out as its two chains interleaved — `dvum5`, `dvum8`,
+        //   `dvum7`, `dvumb`, `dvumc` (the states a 0-in shift goes through), then `dvum6`, `dvum9`,
+        //   `dvume` and the two exits — while this method has one call site per operation. So the lines
+        //   cannot all come out in listing order: `dvum6` shares its call with `dvum5` and lands 22nd
+        //   where `dvum8`/`dvum7` are 18th/19th, `dvumc` (21st) sits inside the loop's last-bit `if` while
+        //   `dvumb`'s test (20th) follows it, and `dvumd`/`dvumf` (25th/26th) precede that test in the
+        //   source. `--complete --op 80c0` reads that one inversion, and no placement answers it without
+        //   moving a line off its statement (filed on #94); the states are exact — 2 500/2 500.
         while (true)
         {
             // dvum5 / dvum6 — the shift: the pair moves left one bit, doubling the remainder and pulling
             // the next dividend bit up into it, with the *previous* comparison's quotient bit entering at
             // the bottom (1 for "the subtraction stood", 0 for "it was restored"). The sign the previous
             // subtract left is what chooses between the two, so a reader should follow N, not a variable.
+            //
+            //   ours: `shiftOne` is the class the listing splits the two states on — false for `dvum5`
+            //   (`alu_sla0`: the first shift, and every restore's) and true for `dvum6` (`alu_sla1`: after
+            //   a subtraction that stood) — so both lines sit above the one shifter call.
+            //
+            // dvum5 (291)  m_t = m_isr & SR_N; m_au = m_au - 1; alu_sla0(m_aluo)                      2
+            // dvum6 (2d0)  m_t = m_isr & SR_N; m_au = m_au - 1; alu_sla1(m_aluo)                      2
             bool negative = (_isr & FlagN) != 0;
             AuMinusOne();
             AluSla(shiftOne ? 1u : 0u);
@@ -3599,6 +3648,17 @@ public sealed partial class M68000
             // half minus the divisor, and at the same time the copy of the pre-subtract remainder into
             // the working register (the value the restore path will want). The counter's zero test is the
             // last bit's exit, taken after the subtract so the final quotient bit is decided.
+            //
+            //   ours: the two states are one subtract again, and the listing's `m_t` is `negative` — the
+            //   sign the *previous* comparison left — which is why they have identical statements and
+            //   differ only in where they go: `dvum7` (N set) sends the last bit to `dvum9` and the rest
+            //   of the loop to `dvum6`, `dvum8` (N clear) tests the borrow at `dvumb` and takes `dvumc`
+            //   on the last bit.
+            //
+            // dvum8 (252)  m_t = !(m_au & 0x3f); set_16l(m_at, m_aluo); alu_sub(m_alub, m_aluo)
+            //              sr_nzvc()                                                                  2
+            // dvum7 (2d2)  m_t = !(m_au & 0x3f); set_16l(m_at, m_aluo); alu_sub(m_alub, m_aluo)
+            //              sr_nzvc()                                                                  2
             bool last = AuZeroOnSixBits;
             at = Set16L(at, (ushort)(_aluo));
             AluSub16(_alub, _aluo);
@@ -3611,10 +3671,26 @@ public sealed partial class M68000
                 // Dn's high word; then the last quotient bit into the low half. There are two states
                 // because the very last bit still has to be shifted in, and which of them runs is what
                 // costs the divide its final two clocks.
+                //
+                //   ours: both states are this one store. `dvumc` is the tested variant — `dvum8`'s exit,
+                //   whose carry then picks `dvumf` or `dvumd` — and `dvum9` the untested one, `dvum7`'s
+                //   exit, which always lands on `dvumd`; the `if` below is that difference and nothing else.
+                //
+                // dvumc (369)  m_t = m_isr & SR_C; set_16h(m_da[rx], m_aluo); alu_and(m_aluo, 0x0000) 2
+                // dvum9 (250)  set_16h(m_da[rx], m_aluo); alu_and(m_aluo, 0x0000)                     2
                 bool carry = (_isr & FlagC) != 0;
                 _d[rx] = (_d[rx] & 0xFFFF) | (_aluo << 16);
                 AluAnd16(_aluo, 0);
                 await IdleAsync();
+                //   ours: the two exits are this one `if`. `dvumf` is the taken door — `dvumc`'s carry
+                //   says the last subtraction borrowed, so the pre-subtract remainder (the latch `at`)
+                //   goes back into Dn's high word and a 0 shifts in — and `dvumd` the other, the
+                //   subtraction's own result standing with a 1 shifted in.
+                //
+                // dvumd (0c0)  m_aob = m_pc; m_ir = m_irc; m_alub = m_aluo; m_au = m_pc + 2
+                //              alu_sla1(m_aluo)                                                       0
+                // dvumf (080)  m_aob = m_pc; m_ir = m_irc; m_alub = m_aluo; set_16h(m_da[rx], m_at)
+                //              m_au = m_pc + 2; alu_sla0(m_aluo)                                      0
                 if (!negative && carry)
                 {
                     _alub = _aluo;                            // dvumf — the remainder's high half stands
@@ -3642,6 +3718,8 @@ public sealed partial class M68000
             // dvumb — the borrow test: no borrow means the subtraction stood, so the next shift brings in
             // a 1; a borrow means the remainder went negative and must be restored — the flags (and the
             // latch) are reloaded from the working register's low word, and the next shift brings in a 0.
+            //
+            // dvumb (3e9)  m_t = m_isr & SR_C                                                         2
             bool restore = (_isr & FlagC) != 0;
             await IdleAsync();
             if (!restore)
@@ -3653,6 +3731,8 @@ public sealed partial class M68000
             // dvume — the restore: reload the pre-subtract remainder and its flags. Note this is the only
             // place a divide adds a state for a *zero* quotient bit, so more 0s in the quotient means more
             // restores, i.e. a slower instruction — the data-dependent clock in its plainest form.
+            //
+            // dvume (290)  alu_and(m_at, 0xffff); sr_nzvc()                                           2
             AluAnd16(at, 0xFFFF);                             // dvume — the flags of the remainder
             SrNzvc();
             await IdleAsync();
@@ -3665,6 +3745,9 @@ public sealed partial class M68000
         // dvum0 — the quotient into Dn's low word (the pair's low half after sixteen shifts *is* the
         // quotient), and the flags from a subtract of zero: so N and Z are the quotient's, V and C are
         // clear, and X survives. The closing read is the instruction's second bus cycle.
+        //
+        // dvum0 (212)  m_ird = m_ir; set_16l(m_da[rx], m_alue); alu_sub(m_alub, m_alue); sr_nzvc()
+        //              read at m_aob                                                                  4
         _d[rx] = Set16L(_d[rx], (ushort)((_alue & 0xFFFF)));
         AluSub16(_alub, _alue);
         SrNzvc();
