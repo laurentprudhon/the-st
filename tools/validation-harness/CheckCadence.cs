@@ -82,7 +82,7 @@ internal static class CadenceChecks
         long behind = LongBytes - Revolution / Floppy.ByteTicks;
         Check(behind == 33,
             "one revolution puts the nominal clock 33 bytes behind the head",
-            $"{LongBytes} − {Revolution / Floppy.ByteTicks} = {behind} bytes; {behind} × 1 024 = {behind * Floppy.ByteTicks:N0} ticks = {behind * Floppy.ByteTicks / 32_000.0:F3} ms");
+            $"{LongBytes:N0} − {Revolution / Floppy.ByteTicks:N0} = {behind} bytes; {behind} × 1 024 = {behind * Floppy.ByteTicks:N0} ticks = {behind * Floppy.ByteTicks / 32_000.0:F3} ms");
 
         const long oneSecond = 32_000_000;                   // 1 s at 32 MHz, five revolutions
         long driveSays = oneSecond * LongBytes / Revolution;
@@ -107,18 +107,18 @@ internal static class CadenceChecks
 
         Check(bench.Drive.TrackLength == LongBytes && bench.Drive.RevolutionTicks == Revolution,
             "the drive answers the track's own length through the seam",
-            $"TrackLength = {bench.Drive.TrackLength}, RevolutionTicks = {bench.Drive.RevolutionTicks:N0}");
+            $"TrackLength = {bench.Drive.TrackLength:N0}, RevolutionTicks = {bench.Drive.RevolutionTicks:N0}");
         Check(DriveProfile.Standard.Read.MaxTrackLength >= LongBytes,
             "the read capability already admits a track this long",
-            $"{LongBytes} bytes against the profile's {DriveProfile.Standard.Read.MaxTrackLength}");
+            $"{LongBytes:N0} bytes against the profile's {DriveProfile.Standard.Read.MaxTrackLength:N0}");
 
         var map = bench.Media.GetTrack(0, 0)!;
         Check(map.Length == LongBytes && map.SectorCount == 9,
             "the stretched track is still nine sectors, described off its bytes",
-            $"{map.SectorCount} sectors on {map.Length} bytes");
+            $"{map.SectorCount} sectors on {map.Length:N0} bytes");
         Check(map.WindowOf(3) is { } w3 && w3.End - w3.Start == 531,
             "sector 3's write window is still the 531 bytes — the 33 extra are the track gap",
-            map.WindowOf(3) is { } value ? $"[{value.Start}, {value.End}) of {LongBytes}" : "no window");
+            map.WindowOf(3) is { } value ? $"[{value.Start:N0}, {value.End:N0}) of {LongBytes:N0}" : "no window");
 
         // The design's formula, recomputed here. `Drive.NextInstantOf` is not used: it answers the
         // drive's own nominal arithmetic, which is the leftover defect this check files, not asserts.
@@ -131,7 +131,7 @@ internal static class CadenceChecks
         bench.ReadSector(3, at);
         Check(bench.Fdc.DataRequest(dataStart) && !bench.Fdc.DataRequest(dataStart - 1),
             "the transfer starts on the byte's own instant, not on the nominal one",
-            $"DRQ at {dataStart:N0} = byte {dataMark + 1} of {LongBytes}; the nominal instant is {nominalStart:N0}");
+            $"DRQ at {dataStart:N0} = byte {dataMark + 1:N0} of {LongBytes:N0}; the nominal instant is {nominalStart:N0}");
 
         Check(nominalStart - dataStart > 7_000,
             "and the two instants are a byte's worth of drift apart, not a rounding",
@@ -228,7 +228,7 @@ internal static class CadenceChecks
         long expected = Instant(dataMark + 1) + Revolution;
         Check(bench.Fdc.DataRequest(expected) && !bench.Fdc.DataRequest(expected - 1),
             "a second Read Sector starts on the byte's cadence instant, one revolution on",
-            $"DRQ at {expected:N0} = byte {dataMark + 1} of the second revolution");
+            $"DRQ at {expected:N0} = byte {dataMark + 1:N0} of the second revolution");
 
         Console.WriteLine();
     }
@@ -284,7 +284,7 @@ internal static class CadenceChecks
 
         Check(index + (long)NominalBytes * Revolution / NominalBytes == index + Revolution,
             "and the last byte of the track is one revolution from the index, with no residue",
-            $"{NominalBytes} × 1 024 = {Revolution:N0} ticks");
+            $"{NominalBytes:N0} × 1 024 = {Revolution:N0} ticks");
 
         Console.WriteLine();
     }
