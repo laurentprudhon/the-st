@@ -3,7 +3,8 @@
 # scripts/validate.sh — the gate of design/validation.md §3, as far as stage 1 can carry it.
 #
 # Rows run here:  G4 (check-clocks), the stores' round-trip, the FDC against a synthetic track
-# (#121), G1 and G2 on the synthetic trace, the stage-1 half of G3
+# (#121), the drive and the media behind it (#122), G1 and G2 on the synthetic trace, the stage-1
+# half of G3
 # (assertions 1, 2, 6 and 7 must stay silent through every run), G7 (retention under a live reader),
 # ADR 0008 §6's "never release" (the digest is absent from a Release build), ADR 0014's falsifier
 # (no chip holds a store), the boot to the GEM desktop (G5, G6), G1/G2 on that boot, and G8 — the
@@ -94,6 +95,19 @@ if harness Debug check-fdc | tee "$stampdir/check-fdc.log"; then
     ok "fdc"
 else
     bad "fdc"
+fi
+
+# ---- the drive and the media (#122) -------------------------------------------------------
+# The drive is not in the machine until #125 wires it either, so this row is the only thing that
+# exercises it: a synthetic 9 × 614 media behind the same controller, the spindle, the carriage,
+# NoDisk and DiskWithoutImage, the sector write in place, the tab, the 83 auto-raise, the raw
+# write's normalisation and the snapshot. Deterministic by construction — the media is a literal,
+# the tick grid is the machine's own, and the digest at the end is the witness.
+step "drive — the drive and the media: spindle, carriage, write, snapshot (#122)"
+if harness Debug check-drive | tee "$stampdir/check-drive.log"; then
+    ok "drive"
+else
+    bad "drive"
 fi
 
 # ---- G7: a ring never answers from outside its window ------------------------------------
