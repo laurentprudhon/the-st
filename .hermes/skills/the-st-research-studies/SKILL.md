@@ -317,6 +317,11 @@ it — **never a ticket**. A ticket is a promise of work; "nobody can do this ye
 - **`git rebase --continue` needs an editor environment when the terminal has none** — it fails with
   `Terminal is dumb, but EDITOR unset`; run `GIT_EDITOR=true git rebase --continue` with the prepared message. The
   same applies to an edit during the rebase.
+- **A stale shell token is not a dead credential.** When `gh` answers `invalid header field value for "Authorization"`
+  (or `gh auth status` calls the token invalid), the exported `GH_TOKEN` is the expired one while the working token is
+  the one the clone's remote URL embeds: `export GH_TOKEN=$(git remote get-url origin | sed -E
+  's|https://x-access-token:([^@]*)@.*|\1|')`, then confirm with `gh api user -q .login` before any write. The token
+  is not in the environment file, and `gh auth setup-git` still applies once per clone.
 - **Fast-forward the shared tree afterwards** (`git merge --ff-only origin/main` there) and assert with
   `git rev-parse HEAD origin/main` printing the same sha, plus `git status --short` empty.
 - **If you slip and write into the shared tree, move the file into the worktree — never `rm -rf` there.** A deletion

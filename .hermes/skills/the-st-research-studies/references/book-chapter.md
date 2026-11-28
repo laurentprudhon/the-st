@@ -14,6 +14,12 @@ Write the audit table first, one row per claim, with the source each row will ca
 A claim whose source cannot be found is **not written**. It becomes either a question for the session or, if it is a
 hardware question, a row in `design/emulator-limitations.md` — never a guess in prose, and never a ticket.
 
+**An approved plan's wording does not license a sentence the record does not carry.** When a planned claim outruns the
+evidence — the plan says a register behaves one way while the register row marks that case `open` — the chapter prints
+the register's state and the dependency, and the audit records that the plan was applied at its evidence's strength.
+The owner approves the subject, the order and the sources; he does not vouch for the truth of a claim the sources have
+not settled, and a plan summarised before the reading is exactly where an overstatement enters.
+
 ## 1. The provenance line — five forms, one per kind of claim
 
 **One line per numbered section, not per paragraph.** The line closes the section, in italics, and covers every table
@@ -50,7 +56,7 @@ python3 scripts/generate-book-manifest.py --check  # manifest and the README's T
 | **provenance** | a numbered section carries no `*Sources:` block | cite the section, or fold the claim into one that is cited |
 | **paths** | a cited repository path, or a `](figures/…)` link, does not resolve | open the file and find the right section; a renumbered § is the usual cause. Paths in the `tos1x` and EmuTOS trees are external — listed, never resolved |
 | **citations** | a `[n]` has no entry, an entry is never cited, or a chapter half-uses numbering | cite by path **or** by number, never a mixture: drop the numbering or complete it |
-| **manifest** | the file is not listed, or its `status` disagrees with the tree | regenerate with `scripts/generate-book-manifest.py` |
+| **manifest** | the file is not listed, or its `status` disagrees with the tree | `python3 scripts/generate-book-manifest.py` — one run rewrites `manifest.json` and the README's TOC and flips a new chapter's row from `planned` to `written`; run it before the gate, not after |
 
 **A chapter cites in one of two ways and does not mix them.** By path (house style): the `*Sources:*` line names the
 document and its section, and `Where this comes from` is the bibliography. Or by number: `[2]` is item 2 of that list,
@@ -108,6 +114,30 @@ says.
 - **A retired number is never offered as the reader's own arithmetic.** "Not the ~309 a reader might compute from the
   visible lines" keeps the project's superseded figure and attributes it to the reader. State the fact (313) and
   stop; where an old value is genuinely in circulation, name the consequence, never the count you retired.
+- **Check the chapter against itself, not only against its sources.** Two paragraphs that disagree is a defect even
+  when each citation is right: a summary sentence that resolves what a later section marks `unknown`, a prose count
+  that contradicts the table three lines down ("24 address lines" over a table of `A1–A23`), a range whose end is not
+  the last register named beside it. Read the `unknown` rows and every stated count twice — once against the source,
+  once against the chapter. **Recompute every rate a deep dive asserts** (words per slot, pixels per group, groups per
+  line) from the chapter's own counts: a ratio written from intuition rather than division is the error a reader is
+  least likely to catch, and a deep dive is exactly where it survives, because nothing in the prose contradicts it.
+- **A sentence that quantifies over a table is a claim of its own.** "Every write lands in one chip or the other",
+  "each register has its own latch", "all three are word registers": one row that breaks the quantifier falsifies it.
+  Check each such sentence against the table beside it, and put the exception in the sentence rather than in a
+  footnote.
+- **A claim two chapters share is corrected in both, in one commit.** The second read of one chapter is where a
+  sentence copied from an earlier chapter is caught — "left and right are one sample apart" was in 2.1 §4 and in the
+  new 2.6 §4, and it was wrong in both, because the byte clock runs at twice the sample rate. Before finishing, grep
+  `book/` for the sentence you have just written, fix every copy, and record the correction in the *earlier*
+  chapter's audit as well as the new one's: the book must not hold two answers, and a dated note in one audit is
+  what says the older chapter was revisited.
+- **An emulator is a witness, not a document.** A claim whose only support is a working emulator's behaviour is
+  `implemented`, and the chapter must say so; it may not be promoted to a hardware reading by dropping the label.
+  Two shapes recur: a **range** copied from the model (`$FF8A00–$FF8A3F`, the walking skeleton's decode span, against
+  the part's last register at `$FF8A3D`), and a **mechanism** spelled out from a dispatch table ("the chip is decoded
+  on the address lines above them") that no drawing states. Both become `inferred` with the witness named, or go.
+  This is also the trap to hand the delegated reader by name, since it cannot know which of the chapter's sources is a
+  document and which is a program.
 
 ## 4. The chapter file
 
@@ -139,6 +169,9 @@ the order):
 
 - **No stub chapters.** A chapter exists as a file when it has prose; until then it is a `status: planned` row in
   `book/manifest.json`, because an empty file a reader can open is a lie with a filename.
+- **The manifest's title is not the H1.** It is derived from the file name (`2.5-subsystem-video.md` →
+  `Subsystem video`), so a chapter whose `# ` title reads differently is not a drift the gate sees, and renaming one to
+  match the other is not work; the file name is what the generator and the README's TOC follow.
 - **A chapter is 150–600 lines.** Longer means it is two chapters; shorter means the deep dives are missing.
 - **Cross-links point down the book**: a Part 1/2/3 chapter never links into Part 4's code; a Part 4 chapter always
   links back to the machine chapter it models.
@@ -178,7 +211,8 @@ the order):
 1. `scripts/verify-book.sh <chapter>` green, and the wrapper's fixtures still failing as they should.
 2. Every numbered section has a provenance block, and every source named in it resolves.
 3. `book/.audit/<the chapter's own path>.md` has one row per paragraph and zero `not found`.
-4. `book/manifest.json` regenerates unchanged, and the chapter's `In one page` box is true on its own.
+4. `book/manifest.json` regenerates without a further change — a new chapter's row is flipped to `written` by that
+   same run — and the chapter's `In one page` box is true on its own.
 5. The glossary is in sync, and any disagreement with a study has been fixed in both, with a date.
 
 ## Figures — fetch, crop, or place a request
