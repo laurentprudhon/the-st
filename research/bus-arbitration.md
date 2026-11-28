@@ -1,5 +1,15 @@
 # How the STE allocates access to the RAM bus
 
+> **Correction — 2026-11-28 (book 2.1, and `design/subsystems-spec.md` §3's note of 2026-11-21).** Two sentences below
+> are superseded. **Disk DMA is not bus mastership**: `U300`'s forty pins carry no address output, no `DTACK` and no
+> `BERR` (`research/dma-controller-implementation.md` §3.1), so the DMA controller cannot drive the bus at all — it
+> raises `*RDY`, the GSTMCU relays the request, takes the bus and performs the eight word cycles of the burst from its
+> own counter while `U300` drives the data. And the **Blitter does negotiate on its own**: its pad ring carries both ends
+> of the grant (`BGI`, `BGO`) and both ends of the acknowledge, so it is a station in the chain rather than a device
+> bypassing it — the GSTMCU's arbitration of it is a congestion guard, not the grant itself. Everything else here — the
+> two buses, the three access paths, the video fetch as the controller's own timetable — stands, and is what the book's
+> §2.1 and §2.7 use.
+
 Status: research note, 2026-10-30. Sources: the STE hardware article from ST Magazine 44 (September
 1990), translated and annotated by DrCoolZic (`info-coach.fr/atari/hardware/STE-HW.php`); the 520/1040
 STE Field Service Manual's description of the memory controller; the vendored Hatari sources

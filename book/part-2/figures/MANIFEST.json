@@ -29,7 +29,7 @@
     "drawn_by": "book/tools/draw-blocks.py",
     "evidence": "derived: the chapter's own block and edge tables",
     "blocks": 14,
-    "edges": 17,
+    "edges": 16,
     "groups": [
       "bus",
       "grant",
@@ -43,7 +43,7 @@
     ],
     "width": 1380,
     "height": 1178,
-    "bytes": 14447,
-    "sha256": "7506f999429e5a4890883b643b15716b563ae1332c4cb047f5030c2e5d48be76"
+    "bytes": 14099,
+    "sha256": "0f24322fca44c15bc5ec90a3597e5d28e91c570e878f4680540a835ec4cd7a0b"
   }
 ]
