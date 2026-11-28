@@ -9,7 +9,7 @@ Studied 2026-11-28, the fourth session of this stretch. Companion to `research/f
 Labels: `documented` (a source states it), `derived` (arithmetic on stated numbers), `inferred` (the ST's drive from a class representative), `unknown` (nothing states it). Tiers: T1 hardware-captured, T2 hardware-corrected, T3 emulator-derived.
 Sources are cited by number; the ledger's ids are stable across the campaign's studies.*
 
-> **Rulings — owner, 2026-11-28.** (1) **No disk**: no rotation, no index, **no synthetic index**; TOS's timeout ends the poll. (2) **Read and write are two separate capabilities**; the copy-protection asymmetry is §6.6. (3) **A sector write is in place; a raw write creates a new file** and leaves the original source unmodified; the **write-protect tab** is a media property the end user can set or clear. §6.7. (4) **Index jitter: accepted nominal 0 for v1**; A11 open; the implications are §7.1 and §12.
+> **Rulings — owner, 2026-11-28.** (1) **No disk**: no rotation, no index, **no synthetic index**; TOS's timeout ends the poll. (2) **Read and write are two separate capabilities**; the copy-protection asymmetry is §6.6. (3) **A sector write is in place; a raw write creates a new file** and leaves the original source unmodified; the **write-protect tab** is a media property the end user can set or clear. §6.7. (4) **Index jitter: accepted nominal 0 for v1**; A11 open; the implications are §7.1 and §12. (5) **MaxTrack default 81, auto-raise to 83** for an image that declares an extra track, with a `BeyondDocumentedDrive` flag. (6) **The tab persists in the tiny `<image>.wpt` sidecar**; a read-only directory falls back to the session.
 
 ---
 
@@ -312,7 +312,7 @@ The FDC's Write Sector command writes **from gap 2 through the first byte of gap
 
 `derived` A `.stx` source's track length (6 283) is unchanged by a **sector** write; the FDC's 32 µs write clock covers 534 of the track's 6 283 bytes for a 531-byte window, a local mixed rate. A whole-track `WriteTrack` **normalizes** the track to 6 250 bytes in the **new** file — the ST's 32 µs clock writes 6 250 a revolution, so the long-track feature is lost there; the **original** `.stx` keeps its 6 283-byte track. This is the asymmetry in the write-back.
 
-`derived` The **write-protect tab** is a media property, not the file's read-only bit: the end user can **set or clear** it at runtime; `DiskMedia.SetWriteProtected` drives `WPRT`, the FDC status and the snapshot. A protected disk refuses both a sector and a raw write; the file permission is a host failure, reported separately. The image formats do not carry the tab, so the host persists it in a **sidecar** — a small companion file next to the image (e.g., `<image>.wpt`) holding metadata the format lacks; it is not the image, other emulators ignore it — or in the session.
+`derived` The **write-protect tab** is a media property, not the file's read-only bit: the end user can **set or clear** it at runtime; `DiskMedia.SetWriteProtected` drives `WPRT`, the FDC status and the snapshot. A protected disk refuses both a sector and a raw write; the file permission is a host failure, reported separately. The image formats do not carry the tab, so **ruled 2026-11-28** the host persists it in the tiny **`<image>.wpt`** sidecar: one line, `protected` or `writable`, read on mount (missing = `writable`), written atomically on set/clear; if the directory is not writable it falls back to the session. A **sidecar** is a small companion file next to the image holding metadata the format lacks; it is not the image, and other emulators ignore it. The new `.stx` from a raw write is a full new image, not a sidecar.
 
 ---
 
@@ -407,12 +407,14 @@ sealed class DriveState
 ```csharp
 sealed class MediaState
 {
-    public int  TrackCount;          // 80 nominal, 82 reachable
+    public int  TrackCount;          // 80 nominal (the recording area)
+    public int  MaxTrack;            // 81 default; 83 auto-raised for 82/83 images
+    public bool BeyondDocumentedDrive; // true when MaxTrack > 81
     public int  Sides;               // 2
     public int  TrackLength;         // 6 250 nominal, 6 283 in a preserved STX
     public bool Blank;               // no image: an unformatted disk
     public void SetWriteProtected(bool value); // the tab, end-user settable
-    public ImmutableArray<TrackMap> Tracks;  // 2 × TrackCount
+    public ImmutableArray<TrackMap> Tracks;  // 2 × (MaxTrack + 1); 0..79 standard, 80..MaxTrack sparse/extra
     public ulong Version;
     public Provenance Provenance;    // gaps as-dumped / synthetic; status from-image / recomputed
 }
@@ -524,7 +526,7 @@ The **byte position is arithmetic**[44]: `(now − IndexTick) × TrackLength / R
 - **Fuzzy/CRC/RNF** — the block flags colour the sector; the visual does not "fix" them[46].
 - **Deleted DAM** — the data block is drawn as deleted; the read path's status is from the image[46].
 - **Splice** — the block edges and the hatching; a `Read Track` of a just-written sector may show the splice bytes as data[23], and the view should say so.
-- **Track 80/81** — the carriage can reach them[104]; the disk face shows the extra annuli; the standard's 80 tracks are the recording area.
+- **Track 80–83** — the carriage reaches 80/81[104]; 82/83 only when the image declares them and the auto-raise is on, with a `BeyondDocumentedDrive` badge; the standard's 80 tracks are the recording area.
 - **Side 1** — the head is 1.5 mm nearer the hub[106]; the view must not draw it under side 0.
 - **HD** — the 1.44 MB hole; the ST's DD drive ignores it[104]; the view can show the hole but the model is DD unless the drive profile says HD.
 
@@ -553,7 +555,8 @@ The **byte position is arithmetic**[44]: `(now − IndexTick) × TrackLength / R
 | the write path | `design/disk-drive-model.md` §5 | byte window, ID, splice, erase, WP, version; sector in place, raw new file |
 | the read/write capabilities | `design/disk-drive-model.md` §2.3 | the feature sets; standard/raw scopes; the visual badges |
 | the write-back | `design/disk-drive-model.md` §5.3 | sector in place; raw copy-on-write; `.st` auto-convert; original unmodified |
-| the write-protect tab | `design/disk-drive-model.md` §2.2, §5.3 | host-settable; `WPRT`/status/visual; not the file permission |
+| the write-protect tab | `design/disk-drive-model.md` §2.2, §5.3 | host-settable; `WPRT`/status/visual; the `<image>.wpt` sidecar; not the file permission |
+| the `MaxTrack` auto-raise | `design/disk-drive-model.md` §2.4 | default 81; 83 for an extra-track image, flagged |
 | the visual contract | `design/disk-drive-model.md` §6 | the three views, units, edge cases |
 | the byte position and index arithmetic | `design/disk-path.md` §3 | reuse; the drive's angle is the same arithmetic |
 | the no-disk vs no-image state | `design/disk-path.md` §5 | **ruled: no index, TOS timeout**; §4.3 above |
@@ -581,7 +584,7 @@ The **byte position is arithmetic**[44]: `(now − IndexTick) × TrackLength / R
 
 ### 11.4 Track 81 vs the 82/83-track tricks
 
-`documented` The TEAC's step-in is ignored from track 81; the drive's reachable positions are 0–81.[104] `documented` The IPF analyzer supports 84 cylinders (0–83) and the STX track number is 7 bits; the ST's protections include 82/83-track claims (media study). `derived` **80/81 are hardware; 82/83 are drive-dependent/compatibility** — the containers describe them, the stock drive's stop past 81 is not documented. **Proposal:** default `MaxTrack` 81; auto-raise to 83 for an image that declares an extra track, with a `BeyondDocumentedDrive` flag; not a global 83. The visual marks the extra annuli; `design/disk-drive-model.md` §2.4.
+`documented` The TEAC's step-in is ignored from track 81; the drive's reachable positions are 0–81.[104] `documented` The IPF analyzer supports 84 cylinders (0–83) and the STX track number is 7 bits; the ST's protections include 82/83-track claims (media study). `derived` **80/81 are hardware; 82/83 are drive-dependent/compatibility** — the containers describe them, the stock drive's stop past 81 is not documented. **Ruled 2026-11-28:** default `MaxTrack` 81; **auto-raise to 83** for an image that declares an extra track, with a `BeyondDocumentedDrive` flag; not a global 83. The visual marks the extra annuli; `design/disk-drive-model.md` §2.4.
 
 ### 11.5 Head load
 
@@ -637,7 +640,7 @@ The **byte position is arithmetic**[44]: `(now − IndexTick) × TrackLength / R
 - **E4 — erase.** Write a track, read the adjacent track and the guard band; vary the erase delay on a drive with an accessible control (or use the MC3471's RC)[108]; measure the trim. Settles A10 (partly).
 - **E5 — visual prototype.** A host-side renderer fed by a synthetic `DriveSnapshot` and `TrackMap`: 80 tracks, head radius, angle, sector under head, seek animation, write window, splice, erase band[106]. This is the **view's acceptance test**, not an emulator build.
 - **E6 — model read-back.** Write a sector, read it back, compare the 512 bytes and the CRC[46]; write-protect; long track; 11 sectors; track 81. This is the **write path's acceptance test** when the code exists.
-- **E7 — write-back.** Insert a `.stx`, write a sector (in place), then a raw track: the raw write creates a **new file** and the **original is unmodified**; a `.st` source auto-converts to a new `.stx`; reload the new file and the bytes/IDs/CRC/fuzzy mask match; a `.stx` fuzzy sector's mask is zeroed by a sector write. This is the **source-is-the-disk test**.
+- **E7 — write-back.** Insert a `.stx`, write a sector (in place), then a raw track: the raw write creates a **new file** and the **original is unmodified**; a `.st` source auto-converts to a new `.stx`; reload the new file and the bytes/IDs/CRC/fuzzy mask match; a `.stx` fuzzy sector's mask is zeroed by a sector write. Set/clear the tab and restart: the `<image>.wpt` sidecar holds it; a read-only directory falls back to the session. This is the **source-is-the-disk test**.
 
 `derived` The model's acceptance is not "the visual looks right"; it is: (1) the FDC reads back what the write path wrote; (2) the snapshot's byte position matches the FDC's byte position at the same tick; (3) the track map's blocks and the image's bytes agree; (4) the visual's radius/angle match the formulas; (5) the no-disk and blank-disk states are distinguishable; (6) the write-back round-trips; (7) the read/write capability badges name the asymmetry. The first three are machine tests; the rest are host/view tests.
 

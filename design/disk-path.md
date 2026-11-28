@@ -191,6 +191,7 @@ immediate answer for the modelled timeout.
 type. `.stx` is read directly; `.st`/`.msa` are expanded into a synthetic block stream using the standard layout
 (9/10/11 sectors per track, standard gaps and IDAMs). **Ruled 2026-11-28:** the loader also keeps each format's
 **writer** (`IMediaStore`) so a sector write goes back to the source **in place** and a raw write can create the **new file**; `design/disk-drive-model.md` §5.3.
+**Ruled 2026-11-28:** the loader sets `MaxTrack = max(81, image's highest track)`; `BeyondDocumentedDrive` is true when the image declares 82/83, and the extra annuli are visible and flagged; a plain image stays 81.
 
 For `.st`/`.msa` the gaps are a **fiction, but an honest one** — those formats carry no gap information, so any
 gap is a default rather than a loss. The expansion must therefore mark the image **`gaps: synthetic`** versus
@@ -220,9 +221,11 @@ gap synthesis when a track image exists.
 opens the image **read-write**; a `WriteSector` updates the track map and the source file in place; `Flush` on
 eject/exit. A `WriteTrack` raw creates a **new** `.stx`/`.stt` file and the original is **unmodified**; a
 `.st`/`.msa`/`.dim` source is auto-converted to a new `.stx` (the full track image). The **write-protect tab** is
-a media property the end user can set or clear; a protected disk refuses both paths; the file's read-only bit
-is a host failure, reported separately. A written track's provenance updates: its gaps/IDs are `as-dumped`, its
-FDC status `recomputed`, and its fuzzy mask `none` in the written range. The read/write asymmetry — what the
+a media property the end user can set or clear; a protected disk refuses both paths; the tab persists in the
+tiny `<image>.wpt` sidecar (the new file gets its own `<new>.wpt`; the original's is untouched); a read-only
+directory falls back to the session; the file's read-only bit is a host failure, reported separately. A written
+track's provenance updates: its gaps/IDs are `as-dumped`, its FDC status `recomputed`, and its fuzzy mask `none`
+in the written range. The read/write asymmetry — what the
 machine can read but not write — is `design/disk-drive-model.md` §2.3 and the study §6.6.
 
 ## 7. What this document does not decide
