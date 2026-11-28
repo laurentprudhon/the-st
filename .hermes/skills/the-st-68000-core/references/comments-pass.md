@@ -71,7 +71,9 @@ not blocks of their own; CMP's classes closed the same way, on `rcaw1`/`rcaw2`, 
 red — 294 with states missing, 35 red only on the order test**, and of the 294 the script-side
 remainder is small and easy to mistake for closed: `ADDA.w`/`SUBA.w`'s `romm1`/`rorm1`…`rorm3` in
 `AluIntoAddressRegisterAsync` (24 shapes) and `ADDX`/`SUBX`'s `asxw1`…`asxw5`/`asx*b`/`asxl1`…`asxl8`
-(6). Everything else on that list is a handler family, so it waits on its port.
+(6) — both closed, and the pass then read 299 red with the script side empty. **The first port (the bit
+operations, 69 shapes) took it to 230: 195 with states missing, 35 order-test only.** Everything left on
+the 195 is a handler family, so it waits on its port (`references/port-progress.md` is the ledger).
 
 `AluIntoDataRegisterAsync` is one helper over **two** listings: `roml1`–`roml3` for a memory source and
 `rorl1`–`rorl3` for a register source, both ending on the **same** tail `roml3` (2 clocks — the old
@@ -257,8 +259,27 @@ in; never name a head in two `case`s to force a listing complete.
   written in backticks, bash command-substitutes them, and the body lands as `'s MOVEA case names ;` with the
   identifiers gone while the subject looks fine. `-F` keeps the text inert.
 
-## 1d. The inventory: one opcode per instruction shape
+- **A family's four mnemonics can share every state name and differ in the ALU's text, and then they
+  are four methods.** `bcsr2` is `alu_eor` under `BCHG` and `alu_or` under `BSET`; one method cannot
+  name it twice, so the text's owner is the method's owner. A fifth listing with the same names and the
+  byte ALU goes to a fifth method (`BTST Dn,#data`'s `btsi1`/`btsr2` on `m_dt`).
+- **Two listings of one method can want opposite orders for two *alternative* states.** `--op 0100`
+  prints `btsr3` before `bcsr4`, `--op 0800` prints `bcsr4` before `btsr3` — the ROM lays the same
+  branch out twice. No placement satisfies both; the honest escape is the pair's **second home** (name
+  it again in the method whose listing it also serves, each in its own listing's order), because a pair
+  named twice is excluded from the order test. Same shape as `dvur2`/`dvur3`.
+- **`--indent` is the block's real indent, and a method body is 8.** Rendering a method-level block at
+  12 (the indent it has inside an `if`) leaves 12-space lines in an 8-space body: the checker passes, a
+  reader sees a ragged method. And a statement that cannot fit the column at that indent
+  (`m_program.write_interruptible(...)` at 8) comes back 106 wide with the charge glued on — re-wrap by
+  hand and let the checker's column test have the last word.
+- **Replacing a `default:` with a `case` costs the compiler's definite assignment.** Extending
+  `ReadSmallEaAsync` to `case 7:` for the PC-relative pair left no `default` and `address` read
+  unassigned at the shared read (`CS0165`); add `default: return null;` and say why it is unreachable.
+  A shared helper may serve a new class with **no new state line** when the class reuses its states
+  (`adsw1`/`adsw2` with `m_pc` for the base) — say so in the branch's prose, never name them again.
 
+## 1d. The inventory: one opcode per instruction shape
 `python3 scripts/comments-inventory.py --jobs 10 --out /tmp/comments-inventory.txt` (in the repo, ~6 min)
 answers "how much of the pass is left" — and hand-picked opcode lists do not. The corpus carries **41 766
 distinct opcode words**, one per *record*, because the register fields and the absolute/displacement
@@ -378,3 +399,33 @@ a frame. The instrument is `ps -eo pid,pcpu,args --sort=-pcpu | grep validation-
 foreign harness is running (and the load is under 1.0), then re-run; the two runs that followed read −0.22
 and −0.08 ms. `pgrep -fc validation-harness` counts the polling shell itself, so a bare count never reaches
 zero.
+
+## 6. A port is graded by the folds as well as the corpus
+
+**The corpus cannot see a placement.** `cpu-tests` grades `length` and the final state, so a port whose
+only change is *where* an access or an idle sits reads 2 500 / 2 500 **and** 2 500 exact-clock on its
+file, and the whole corpus stays 317 500 — while the machine's `run.stream` and `run.digest` move,
+because EmuTOS executes the family and the trace is the instrument for placement.
+
+That makes the folds row the port's second verdict, and a red one is **not** a bug by itself:
+
+1. Re-run it against the parent **in a detached worktree** (`git worktree add --detach <dir> <parent>`,
+   `dotnet build -c Debug`, `boot --frames 800 --out …`). If the parent reproduces the blessed pair
+   exactly, the pair is the parent's and the port moved it.
+2. Compare the two runs: `validation-harness diff --a <parent-fold> --b <child-fold>` names the first
+   differing batch and says whether the *instant* window moved too. **Same desktop frame and same
+   pop count with a different stream is an ordering change** (a re-bless); a different desktop frame or
+   pop count is a machine that changed, and that is a bug to chase.
+3. Confirm the order on one record: `cpu-tests --corpus mame --file <mnemonic> --limit 1 --trace <n>`
+   on both trees prints the reference's cycle list beside ours, and the two orders side by side are the
+   evidence the handoff quotes (a memory bit op is `r operand, r prefetch, w write` in the reference
+   and was `r, w, r` before its port).
+
+Then stop: a moved pair is the owner's re-bless (`the-st-94-port-next.md` §2), the commit stays local,
+and the re-bless edits `EXPECT_DIGEST`/`EXPECT_STREAM`/`EXPECT_DESKTOP` in `scripts/cpu-shape-check.sh`
+and nothing else in that file.
+
+A second trap of the same batch: **the surest sign a port is clock-neutral is that its own file is
+exact-clock before and after.** The bit operations were; what moved was the placement of the register
+form's 2/4 clocks (the listing charges them *after* the read, `_own` charged them before it) and the
+memory form's fetch-before-write. Expect the same of every family whose handler carried an `_own`.
