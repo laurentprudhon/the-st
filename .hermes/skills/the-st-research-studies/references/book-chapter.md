@@ -109,3 +109,22 @@ Every paragraph gets a row; the table is committed beside the chapter as `<chapt
 3. `<chapter>.audit.md` has one row per paragraph and zero `not found`.
 4. `book/manifest.json` lists it, and the chapter's `In one page` box is true on its own.
 5. The glossary is in sync, and any disagreement with a study has been fixed in both, with a date.
+
+## Figures — fetch, crop, or place a request
+
+A picture is sourced like a claim, and there are only three ways for one to enter the book:
+
+- **`book/tools/fetch-figure.py <target> "<Commons title>" --note "<what it shows>"`** for a photograph or
+  screenshot: it pulls a 1600 px rendition and writes the provenance entry itself (Commons title and page, licence,
+  author, retrieval date, sha256). A picture cannot arrive without a record. Commons rate-limits hard — the script
+  backs off, and a batch of eight figures takes a couple of minutes.
+- **A crop of a document in the tree** (Atari's drawings) goes through a script in `book/tools/` that records the
+  rectangle and hashes the source, like `crop-schematic.py` does for 2.2.
+- **A capture that does not exist yet** is a *request*, not a wish: add an entry to `book/<part>/figures/REQUESTS.json`
+  (id, file, title, size, and a spec detailed enough for another machine to produce it) and run
+  `book/tools/make-placeholder.py` to generate the placeholder image the chapter links to. The book compiles while the
+  figure is pending, the frame states what must be captured, and the request list is the work order.
+
+Check a photograph's *subject* before trusting its caption: Commons titles are unreliable, and a file named for an STE
+held a 1040ST with a legible badge. If the picture is not what the chapter needs, caption it as what it is or request the
+right one — never narrate the discrepancy in the chapter (§5).
