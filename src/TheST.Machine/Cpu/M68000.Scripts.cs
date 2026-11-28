@@ -653,7 +653,8 @@ public sealed partial class M68000
         //   listing has a half per state, and `rcal3`'s `m_au = m_pc + 2` is the adder's. The state's
         //   own 2 clocks are `clocks` (0 for a CMPI whose script ends on the read, `cpdl2`). The
         //   memory destination's pair is `cpdl1`/`cpdl2` (`--op 0c90`), the same two halves with the
-        //   operand in `m_dbin`/`m_alue`.
+        //   operand in `m_dbin`/`m_alue`; a memory source at an address register adds `cpml1`/`cpml2`
+        //   (`--op b090`), whose high half comes from `m_alub`.
         //
         // cpmm1 (1cf)  m_aob = m_au; m_ir = m_irc; m_pc = m_au; m_at = ext32(m_dbin)
         //              alu_sub(m_dbin, m_da[rx]); sr_nzvc()                                           0
@@ -662,10 +663,13 @@ public sealed partial class M68000
         // rcal1 (104)  m_aob = m_au; m_ir = m_irc; m_pc = m_au; alu_sub(m_dt, m_da[ry]); sr_nzvc()    0
         // cpdl1 (08f)  m_aob = m_au; m_ir = m_irc; m_pc = m_au; m_au = m_au + 2; alu_sub(m_dt, m_dbin)
         //              sr_nzvc()                                                                      0
+        // cpml1 (1d7)  m_aob = m_au; m_ir = m_irc; m_pc = m_au; m_at = ext32(m_dbin)
+        //              alu_sub(m_dbin, m_da[rx]); sr_nzvc()                                           0
         // cprm2 (174)  alu_subc(high16(m_at), high16(m_da[rx])); sr_nzvc_u(); read at m_aob           4
         // cprl2 (173)  alu_subc(high16(m_da[ry]), high16(m_da[rx])); sr_nzvc_u(); read at m_aob       4
         // rcal2 (239)  alu_subc(high16(m_dt), high16(m_da[ry])); sr_nzvc_u(); read at m_aob           4
         // cpdl2 (171)  m_ird = m_ir; alu_subc(high16(m_dt), m_alue); sr_nzvc_u(); read at m_aob       4
+        // cpml2 (172)  alu_subc(m_alub, high16(m_da[rx])); sr_nzvc_u(); read at m_aob                 4
         // rcal3 (08d)  m_ird = m_ir; m_au = m_pc + 2                                                  2
         AluLongOp(source, destination, AluLong.Sub);       // cpml1/rcal1 — alu_sub
         SetLongFlags(AluLong.Sub, source, destination, _aluo, extend: false);
