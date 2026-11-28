@@ -505,6 +505,19 @@ public sealed partial class M68000
         uint immediate = await FetchAsync();
         if (_busFaulted) return;
 
+        //   ours: the listing's four status states are the ALU and the write, and they are spent in two
+        //   places — the to-SR form runs them here (`ClocksAsync(_own)` below is the table's 8), the
+        //   to-CCR form leaves them to the closing fetch's 12, which is the table's measured number
+        //   and holds these four plus the third read this core's queue does not issue (see the line-0
+        //   row in `M68000.Timing.cs`). `stiw1` latches `_sr` for the ALU's left operand and rolls
+        //   the adder back over the immediate it read (`m_au = m_pc - 2` — a move this queue does not
+        //   need), `stiw3`'s `m_au = m_au + 2` rolls it forward again, and the fourth state's
+        //   statement is the write itself: `stiw4`'s line is on `WriteStatusRegister`, one home for
+        //   it and for the three status moves.
+        //
+        // stiw1 (1cc)  m_ftu = m_sr; m_au = m_pc - 2                                                  2
+        // stiw2 (307)  alu_or8(m_ftu, m_dt)                                                           2
+        // stiw3 (320)  m_movemr = m_dbin; m_ftu = m_aluo; m_au = m_au + 2                            2
         ushort mask = toStatusRegister ? DefinedSr : (ushort)0x00FF;
         ushort value = (ushort)(immediate & mask);
 
