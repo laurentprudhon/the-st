@@ -18,14 +18,23 @@ namespace TheST.Harness;
 /// </para>
 ///
 /// <para>
-/// <b>Hatari, as an oracle and not an authority.</b> The two comparisons a drive model can make are the
-/// no-disk state and the spindle's 480/505 ms. Hatari's <c>floppy.c</c> keeps the motor turning and
-/// its index phase free-running whatever the media; the TEAC FD-235HF specification (§12.2(1)) says
-/// the spindle does not rotate at any condition while no disk is installed, and the owner's ruling of
-/// 2026-11-28 makes that the model's <i>NoDisk</i>. Our 480 ms to speed and 505 ms <c>READY</c> are
-/// the datasheet's; Hatari keys its index off the frame counter, so its spin-up is not a measurement
-/// of anything. Both divergences are the same finding: an emulator constant is a choice, the drive
-/// specification is a sentence.
+/// <b>Hatari, as an oracle and not an authority.</b> Reading the vendored <c>hatari/src/fdc.c</c> (a
+/// read of the source, not a run of it): its index is gated on <c>MOTOR ON</c> plus a disk inserted
+/// (<c>FDC_IndexPulse_CheckUpdate</c>), as this drive's is, and it spends six index pulses to reach
+/// speed and nine to let the motor drop (<c>FDC_DELAY_IP_SPIN_UP</c>/<c>FDC_DELAY_IP_MOTOR_OFF</c>) —
+/// the same six and nine #121's chip waits. Three things diverge, and each has a verdict:
+/// (1) the <b>index phase at motor start is random</b> in Hatari (<c>FDC_IndexPulse_Init</c>:
+/// <c>Hatari_rand() % FdcCyclesPerRev</c>, on the grounds that "we don't know how much the floppy
+/// rotated"), where this drive puts the first index exactly at <c>MOTOR ON + 480 ms</c> — a digest has
+/// no random source (G1/G2) and the design's period is nominal with the jitter at 0 (A11), and nothing
+/// can observe an absolute phase: software times index-to-index intervals;
+/// (2) Hatari has <b>no drive-level READY</b> (the drive is up after six index pulses, 1.2 s at
+/// 300 rpm) where the TEAC's is 505 ms — unobservable, because no ST pin carries READY and the chip's
+/// own six-revolution wait still exists (#121's <c>SpinUpRevolutions</c>);
+/// (3) the <b>search window</b>, five index pulses against the datasheet's four, is #121's divergence
+/// and this drive does not re-decide it. Hatari's standard track is also 6 268 bytes
+/// (<c>FDC_TRACK_BYTES_STANDARD</c>) where the ST's 6 250 closes exactly at 32 µs a byte — that is the
+/// controller's constant, and #128 is where its byte clock is measured.
 /// </para>
 /// </summary>
 internal static class DriveChecks
