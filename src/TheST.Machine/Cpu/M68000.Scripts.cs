@@ -2151,6 +2151,16 @@ public sealed partial class M68000
                 {
                     case 0:                                    // (xxx).w — raww1/maww2/b/mmrw3
                     {
+                        //   ours: `raww1` is the word form's address read and `rawl1` the long form's,
+                        //   both in a fetch state; the store is `WriteMoveAsync`'s (`maww2` or
+                        //   `rall3`+`mawl3`, named there).
+                        //
+                        // raww1 (2d9)  m_aob = m_au; m_pc = m_au; set_16l(m_at, m_da[ry])
+                        //              m_au = ext32(m_dbin); alu_and(m_da[ry], 0xffff); sr_nzvc()
+                        //              read at m_aob                                                  4
+                        // rawl1 (2dd)  m_aob = m_au; m_pc = m_au; set_16l(m_at, m_da[ry])
+                        //              m_au = ext32(m_dbin); alu_and(m_da[ry], 0xffff); sr_nzvc()
+                        //              read at m_aob                                                  4
                         BeginFetchState();                     // raww1 — m_pc = m_au
                         ushort absolute = await FetchAsync();
                         if (_busFaulted)
@@ -2302,6 +2312,17 @@ public sealed partial class M68000
         switch (flags)
         {
             case MoveLongFlags.BeforeBoth:
+                //   ours: the absolutes' two writes — `rall3` (the high word, at the address) and
+                //   `mawl3` (the low one at `m_at`) — and `mawl2` for a memory source at `(d16,An)`/the
+                //   indexed shape; both flag updates are before the first word.
+                //
+                // rall3 (2ba)  m_aob = m_au; m_dbout = high16(m_da[ry]); m_alub = high16(m_da[ry])
+                //              m_au = m_au + 2; alu_and(high16(m_da[ry]), 0xffff); sr_nz_u()
+                //              write m_dbout at m_aob                                                 4
+                // mawl2 (32f)  m_aob = m_au; m_dbout = m_alue; set_16l(m_at, m_aluo); m_au = m_au + 2
+                //              alu_and(m_alub, 0xffff); sr_nz_u(); write m_dbout at m_aob             4
+                // mawl3 (348)  m_aob = m_au; m_ird = m_ir; m_dbout = m_at; m_au = m_pc + 2
+                //              write m_dbout at m_aob                                                 4
                 MoveLongLowFlags(value);                       // rawl1 / mmdl1
                 MoveLongHighFlags(value);                      // rall3 / mawl2
                 await WriteMoveWordAsync(address, (ushort)High16(value));
