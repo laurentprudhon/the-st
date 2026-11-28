@@ -384,8 +384,10 @@ part's 4 MHz crystal its E clock is 1 MHz — so 1 000 000 ÷ 128 = **7 812.5**,
 Two different crystals, two different dividers, the same rate: the seed's "check the IKBD's side divides its
 own clock to the same rate" is answered, and it agrees bit for bit[69].
 
-`derived` The character is ten bits (start + 8 + stop) = **1.28 ms**, which at the CPU's 8 MHz is 1 024 clocks
-— Hatari's own constant — or 1 025.4 at the real 8.010613 MHz oscillator.[64][41] The line's capacity is
+`derived` The character is ten bits (start + 8 + stop) = **1.28 ms**, which at the CPU's 8 MHz is 10 240 clock
+— 1 024 of them a bit, which is Hatari's own constant — or 10 253 at the real 8.010613 MHz oscillator.[64][41]
+**Corrected 2026-11-28** (book 2.8's second read): this said 1 024 clocks for the character, which is the bit
+time; the character is ten of them. The line's capacity is
 therefore 781.25 bytes a second.
 
 ### 7.2 The ACIA's one byte, and what "busy" costs on that side
@@ -428,7 +430,8 @@ budget expressed as a rule**; the briefly-quoted 40 Hz figure is not in the sour
 the brief.
 
 `derived` A burst of six queued records — the ring's 20 usable bytes ÷ 3 — is 23 ms behind the movement that
-caused it, which is about one and a half frames of a 50 Hz display: a spinner's fastest flick can therefore
+caused it, a little over one 20 ms frame of a 50 Hz display (**corrected 2026-11-28**, book 2.8's second read:
+this said "about one and a half frames", which 23 ms is not): a spinner's fastest flick can therefore
 arrive late enough for the desktop's pointer to lag visibly, which is the observable consequence of the ring's
 depth rather than of any timing in the mouse.
 

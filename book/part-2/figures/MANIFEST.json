@@ -57,5 +57,21 @@
     "height": 839.875,
     "bytes": 4899,
     "sha256": "d2050c8dd338e8873eec66ab0428385f556fd7ea5a22ed21ed325701a20c7ca4"
+  },
+  {
+    "file": "2.9-subsystem-interrupts.svg",
+    "chapter": "book/part-2/2.9-subsystem-interrupts.md",
+    "note": "",
+    "drawn_by": "book/tools/draw-blocks.py",
+    "evidence": "derived: the chapter's own block and edge tables",
+    "blocks": 7,
+    "edges": 6,
+    "groups": [
+      "interrupt"
+    ],
+    "width": 520,
+    "height": 1166,
+    "bytes": 6480,
+    "sha256": "adbaf49f7f40e81bc4598f695638e153859fe020ec92327806802981936cc333"
   }
 ]

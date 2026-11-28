@@ -12,7 +12,9 @@ or the script fails, which is the point.
 The chapter's `blocks` table names each block's id, title and detail; its `edges` table names the two
 ends, the *group* the wire belongs to (the book's own grouping: bus, memory, video, sound, interrupt,
 select, serial, grant, storage) and the wires it carries. **Layout is presentation, not a claim**, so
-the grid cells live here, in `LAYOUT`, and a block that has no cell is an error rather than a guess.
+the grid cells live here, in `GEOMETRY`, and a block that has no cell is an error rather than a guess. A
+chapter that wants a chain of stages instead of a map of groups carries a ```layout fence naming
+`sequence`; its cells are the chain's, in order, and the script prints which layout it used.
 
 Output goes beside the chapter in `figures/`, and the script writes the figure's provenance entry into
 that directory's `MANIFEST.json` — a drawn figure declares its evidence and its script, exactly as a
@@ -30,28 +32,54 @@ from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[2]
 
-# The grid: column widths and row heights in SVG units, and the gap between cells.
-COLUMNS = [190, 292, 226, 214]
-ROWS = [126, 120, 120, 112, 112]
-GAP = 130
-MARGIN = 34
-
-# Block id -> (column, row, rowspan). Presentation only; the blocks themselves come from the chapter.
-LAYOUT = {
-    "cpu": (0, 0, 1),
-    "blitter": (0, 1, 1),
-    "scu": (1, 0, 3),
-    "ram": (1, 3, 1),
-    "rom": (0, 2, 1),
-    "shifter": (2, 0, 1),
-    "psg": (2, 1, 1),
-    "mfp": (2, 2, 1),
-    "acias": (2, 3, 1),
-    "fdc": (2, 4, 1),
-    "videoout": (3, 0, 1),
-    "dacmix": (3, 1, 1),
-    "inputs": (3, 2, 2),
-    "disks": (3, 4, 1),
+# The grids. A chapter picks one with a fenced ```layout table whose single cell is its name; the
+# default is `groups`. **Layout is presentation, not a claim**, but a block with no cell in the chosen
+# grid is an error rather than a guess, exactly as before.
+#
+#   groups   — the machine as functional groups, one box per part (2.1's figure)
+#   sequence — a chain of stages read top to bottom: one column, one row per stage, one wire between
+#              consecutive rows (2.9's figure). A stage that is fed by something not on the chain says
+#              so in its own `detail`; a side box would need an edge that crosses the spine.
+GEOMETRY = {
+    "groups": {
+        "columns": [190, 292, 226, 214],
+        "rows": [126, 120, 120, 112, 112],
+        "gap": 130,
+        "margin": 34,
+        "legend": True,
+        "cells": {
+            "cpu": (0, 0, 1),
+            "blitter": (0, 1, 1),
+            "scu": (1, 0, 3),
+            "ram": (1, 3, 1),
+            "rom": (0, 2, 1),
+            "shifter": (2, 0, 1),
+            "psg": (2, 1, 1),
+            "mfp": (2, 2, 1),
+            "acias": (2, 3, 1),
+            "fdc": (2, 4, 1),
+            "videoout": (3, 0, 1),
+            "dacmix": (3, 1, 1),
+            "inputs": (3, 2, 2),
+            "disks": (3, 4, 1),
+        },
+    },
+    "sequence": {
+        "columns": [452],
+        "rows": [78, 78, 78, 78, 78, 78, 78],
+        "gap": 92,
+        "margin": 34,
+        "legend": False,
+        "cells": {
+            "sources": (0, 0, 1),
+            "selector": (0, 1, 1),
+            "irq": (0, 2, 1),
+            "arbitration": (0, 3, 1),
+            "ipl": (0, 4, 1),
+            "ack": (0, 5, 1),
+            "vector": (0, 6, 1),
+        },
+    },
 }
 
 GROUPS = {
@@ -69,14 +97,31 @@ GROUPS = {
 FONT = "'DejaVu Sans', 'Helvetica Neue', Helvetica, Arial, sans-serif"
 
 
-def cell(block: str) -> tuple[float, float, float, float]:
-    """(x, y, w, h) of a block's cell, from the grid and its span."""
-    col, row, span = LAYOUT[block]
-    x = MARGIN + sum(COLUMNS[:col]) + GAP * col
-    y = MARGIN + sum(ROWS[:row]) + GAP * row
-    w = COLUMNS[col]
-    h = sum(ROWS[row:row + span]) + GAP * (span - 1)
+def cell(block: str, geom: dict) -> tuple[float, float, float, float]:
+    """(x, y, w, h) of a block's cell, from the chosen grid and its span."""
+    if block not in geom["cells"]:
+        raise SystemExit(f"no layout cell for: {block} (layout {geom['name']})")
+    col, row, span = geom["cells"][block]
+    columns, rows = geom["columns"], geom["rows"]
+    gap, margin = geom["gap"], geom["margin"]
+    x = margin + sum(columns[:col]) + gap * col
+    y = margin + sum(rows[:row]) + gap * row
+    w = columns[col]
+    h = sum(rows[row:row + span]) + gap * (span - 1)
     return x, y, w, h
+
+
+def read_layout(chapter: Path) -> dict:
+    """The chapter's ```layout fence, or `groups`. An unknown name is an error."""
+    text = chapter.read_text()
+    m = re.search(r"^```layout\n(.*?)^```", text, re.S | re.M)
+    name = "groups"
+    if m:
+        words = [w for w in re.split(r"[|\s]+", m.group(1)) if w and set(w) - set("-:")]
+        name = words[0] if words else "groups"
+    if name not in GEOMETRY:
+        raise SystemExit(f"{chapter}: unknown layout `{name}` (have: {', '.join(GEOMETRY)})")
+    return dict(GEOMETRY[name], name=name)
 
 
 def read_tables(chapter: Path) -> tuple[list[dict], list[dict]]:
@@ -155,13 +200,10 @@ def ends(box_a, box_b):
     return side_point(box_a, "top"), side_point(box_b, "bottom")
 
 
-def build_svg(blocks, edges):
-    boxes = {b["id"]: cell(b["id"]) for b in blocks}
-    missing = [b["id"] for b in blocks if b["id"] not in LAYOUT]
-    if missing:
-        raise SystemExit(f"no layout cell for: {', '.join(missing)}")
-    width = MARGIN * 2 + sum(COLUMNS) + GAP * (len(COLUMNS) - 1)
-    height = MARGIN * 2 + sum(ROWS) + GAP * (len(ROWS) - 1)
+def build_svg(blocks, edges, geom):
+    boxes = {b["id"]: cell(b["id"], geom) for b in blocks}
+    width = geom["margin"] * 2 + sum(geom["columns"]) + geom["gap"] * (len(geom["columns"]) - 1)
+    height = geom["margin"] * 2 + sum(geom["rows"]) + geom["gap"] * (len(geom["rows"]) - 1)
     # two wires between the same pair of blocks would be drawn on top of each other: give each a lane
     pairs: dict[frozenset, list[int]] = {}
     for i, e in enumerate(edges):
@@ -234,11 +276,14 @@ def build_svg(blocks, edges):
             out.append(f'<text x="{x + 12}" y="{base + i * 13.5}" fill="#404040" '
                        f'font-size="10.8">{esc(line)}</text>')
     out.extend(labels)          # labels last, so no box can cover one
+    if not geom["legend"]:
+        return "\n".join(out + ["</svg>"]) + "\n", width, height, boxes, label_rects, segments, None
     # legend, in the empty cells under the CPU
-    lx = cell("blitter")[0]
-    ly = MARGIN + sum(ROWS[:3]) + GAP * 3
-    legend_rect = (lx, ly, COLUMNS[0], ROWS[3] + GAP + ROWS[4])
-    out.append(f'<rect x="{lx}" y="{ly}" width="{COLUMNS[0]}" height="{ROWS[3] + GAP + ROWS[4]}" '
+    lx = cell("blitter", geom)[0]
+    ly = geom["margin"] + sum(geom["rows"][:3]) + geom["gap"] * 3
+    legend_rect = (lx, ly, geom["columns"][0], geom["rows"][3] + geom["gap"] + geom["rows"][4])
+    out.append(f'<rect x="{lx}" y="{ly}" width="{geom["columns"][0]}" '
+               f'height="{geom["rows"][3] + geom["gap"] + geom["rows"][4]}" '
                f'rx="7" fill="#fbfbfc" stroke="#d0d0d0" stroke-width="1"/>')
     out.append(f'<text x="{lx + 12}" y="{ly + 22}" fill="#111111" font-size="11.5" '
                f'font-weight="600">the wires, by what they are for</text>')
@@ -439,12 +484,14 @@ def main() -> int:
         for e in edges:
             print(f"edge  {e['from']:<10} -> {e['to']:<10} [{e['group']}] {e['wires']}")
         return 0
-    svg, width, height, boxes, label_rects, segments, legend_rect = build_svg(blocks, edges)
+    geom = read_layout(chapter)
+    svg, width, height, boxes, label_rects, segments, legend_rect = build_svg(blocks, edges, geom)
     problems = audit(blocks, edges, width, height, boxes, label_rects, segments, legend_rect)
     target = chapter.parent / "figures" / f"{chapter.stem}.svg"
     target.parent.mkdir(parents=True, exist_ok=True)
     target.write_text(svg)
-    print(f"drew {target.relative_to(ROOT)}  ({width}×{height}, {len(blocks)} blocks, {len(edges)} wires)")
+    print(f"drew {target.relative_to(ROOT)}  ({width}×{height}, {len(blocks)} blocks, {len(edges)} wires, "
+          f"layout {geom['name']})")
     for b in blocks:
         print(f"  block {b['id']:<10} {b['title']}")
     for e in edges:

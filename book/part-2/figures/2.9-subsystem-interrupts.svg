@@ -1,0 +1,56 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="520" height="1166" viewBox="0 0 520 1166" font-family="'DejaVu Sans', 'Helvetica Neue', Helvetica, Arial, sans-serif">
+<rect width="520" height="1166" fill="#ffffff"/>
+<marker id="a-bus" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0,0 L10,5 L0,10 z" fill="#1f4e79"/></marker>
+<marker id="a-memory" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0,0 L10,5 L0,10 z" fill="#2e7d6f"/></marker>
+<marker id="a-video" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0,0 L10,5 L0,10 z" fill="#6a3d9a"/></marker>
+<marker id="a-sound" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0,0 L10,5 L0,10 z" fill="#2f7d32"/></marker>
+<marker id="a-interrupt" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0,0 L10,5 L0,10 z" fill="#b3261e"/></marker>
+<marker id="a-select" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0,0 L10,5 L0,10 z" fill="#6b6b6b"/></marker>
+<marker id="a-input" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0,0 L10,5 L0,10 z" fill="#b35c00"/></marker>
+<marker id="a-grant" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0,0 L10,5 L0,10 z" fill="#a0306f"/></marker>
+<marker id="a-storage" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0,0 L10,5 L0,10 z" fill="#8a5a00"/></marker>
+<path d="M260.0,112.0 L260.0,204.0" fill="none" stroke="#b3261e" stroke-width="1.8" marker-end="url(#a-interrupt)" stroke-linejoin="round"/>
+<path d="M260.0,282.0 L260.0,374.0" fill="none" stroke="#b3261e" stroke-width="1.8" marker-end="url(#a-interrupt)" stroke-linejoin="round"/>
+<path d="M260.0,452.0 L260.0,544.0" fill="none" stroke="#b3261e" stroke-width="1.8" marker-end="url(#a-interrupt)" stroke-linejoin="round"/>
+<path d="M260.0,622.0 L260.0,714.0" fill="none" stroke="#b3261e" stroke-width="1.8" marker-end="url(#a-interrupt)" stroke-linejoin="round"/>
+<path d="M260.0,792.0 L260.0,884.0" fill="none" stroke="#b3261e" stroke-width="1.8" marker-end="url(#a-interrupt)" stroke-linejoin="round"/>
+<path d="M260.0,962.0 L260.0,1054.0" fill="none" stroke="#b3261e" stroke-width="1.8" marker-end="url(#a-interrupt)" stroke-linejoin="round"/>
+<rect x="34" y="34" width="452" height="78" rx="7" fill="#f6f7f9" stroke="#333333" stroke-width="1.4"/>
+<text x="46" y="58" fill="#111111" font-size="14.5" font-weight="600">the sixteen sources</text>
+<text x="46" y="79.0" fill="#404040" font-size="10.8">four live port lines · four tied inactive-high · four counter expiries</text>
+<text x="46" y="92.5" fill="#404040" font-size="10.8">· four USART conditions that never arrive</text>
+<rect x="34" y="204" width="452" height="78" rx="7" fill="#f6f7f9" stroke="#333333" stroke-width="1.4"/>
+<text x="46" y="228" fill="#111111" font-size="14.5" font-weight="600">the MFP's event selector</text>
+<text x="46" y="249.0" fill="#404040" font-size="10.8">pending ∧ IER ∧ IMR ∧ no source at or above in service · highest</text>
+<text x="46" y="262.5" fill="#404040" font-size="10.8">number wins</text>
+<rect x="34" y="374" width="452" height="78" rx="7" fill="#f6f7f9" stroke="#333333" stroke-width="1.4"/>
+<text x="46" y="398" fill="#111111" font-size="14.5" font-weight="600">IRQ, one line</text>
+<text x="46" y="419.0" fill="#404040" font-size="10.8">MFP pin 32 low · level 6 for all sixteen alike · the MFP has no IPL</text>
+<text x="46" y="432.5" fill="#404040" font-size="10.8">pins</text>
+<rect x="34" y="544" width="452" height="78" rx="7" fill="#f6f7f9" stroke="#333333" stroke-width="1.4"/>
+<text x="46" y="568" fill="#111111" font-size="14.5" font-weight="600">the memory controller</text>
+<text x="46" y="589.0" fill="#404040" font-size="10.8">max(6, 4, 2): the MFP's request against its own VBL and HBL · it alone</text>
+<text x="46" y="602.5" fill="#404040" font-size="10.8">drives the three lanes</text>
+<rect x="34" y="714" width="452" height="78" rx="7" fill="#f6f7f9" stroke="#333333" stroke-width="1.4"/>
+<text x="46" y="738" fill="#111111" font-size="14.5" font-weight="600">IPL0–IPL2</text>
+<text x="46" y="759.0" fill="#404040" font-size="10.8">three lanes into the CPU · one three-lane record per level change</text>
+<rect x="34" y="884" width="452" height="78" rx="7" fill="#f6f7f9" stroke="#333333" stroke-width="1.4"/>
+<text x="46" y="908" fill="#111111" font-size="14.5" font-weight="600">the acknowledge cycle</text>
+<text x="46" y="929.0" fill="#404040" font-size="10.8">FC2–FC0 = 111, A3–A1 = the level · XIACK out, D0–D7 back</text>
+<rect x="34" y="1054" width="452" height="78" rx="7" fill="#f6f7f9" stroke="#333333" stroke-width="1.4"/>
+<text x="46" y="1078" fill="#111111" font-size="14.5" font-weight="600">the vector byte</text>
+<text x="46" y="1099.0" fill="#404040" font-size="10.8">(VR &amp; 0xF0) + n, with n chosen at this instant · pending clears here,</text>
+<text x="46" y="1112.5" fill="#404040" font-size="10.8">never at RTE</text>
+<rect x="225.5" y="150.8" width="69.0" height="14.5" fill="#ffffff" stroke="none"/>
+<text x="260.0" y="161.8" fill="#b3261e" font-size="10.5" text-anchor="middle">the events</text>
+<rect x="222.6" y="320.8" width="74.9" height="14.5" fill="#ffffff" stroke="none"/>
+<text x="260.0" y="331.8" fill="#b3261e" font-size="10.5" text-anchor="middle">one request</text>
+<rect x="234.3" y="490.8" width="51.3" height="14.5" fill="#ffffff" stroke="none"/>
+<text x="260.0" y="501.8" fill="#b3261e" font-size="10.5" text-anchor="middle">level 6</text>
+<rect x="225.5" y="660.8" width="69.0" height="14.5" fill="#ffffff" stroke="none"/>
+<text x="260.0" y="671.8" fill="#b3261e" font-size="10.5" text-anchor="middle">the winner</text>
+<rect x="228.4" y="830.8" width="63.1" height="14.5" fill="#ffffff" stroke="none"/>
+<text x="260.0" y="841.8" fill="#b3261e" font-size="10.5" text-anchor="middle">the cycle</text>
+<rect x="225.5" y="1000.8" width="69.0" height="14.5" fill="#ffffff" stroke="none"/>
+<text x="260.0" y="1011.8" fill="#b3261e" font-size="10.5" text-anchor="middle">the answer</text>
+</svg>

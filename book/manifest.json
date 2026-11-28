@@ -87,19 +87,19 @@
           "id": "2.7",
           "file": "part-2/2.7-subsystem-disk.md",
           "title": "Subsystem disk",
-          "status": "planned"
+          "status": "written"
         },
         {
           "id": "2.8",
           "file": "part-2/2.8-subsystem-controllers.md",
           "title": "Subsystem controllers",
-          "status": "planned"
+          "status": "written"
         },
         {
           "id": "2.9",
           "file": "part-2/2.9-subsystem-interrupts.md",
           "title": "Subsystem interrupts",
-          "status": "planned"
+          "status": "written"
         }
       ]
     },

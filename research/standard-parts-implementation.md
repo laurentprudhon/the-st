@@ -196,7 +196,9 @@ The datasheet gives four timers and exactly two auxiliary inputs, `TAI` and `TBI
 3. **The pending bit.** The time-out "is coupled to the timer's interrupt channel", which for Timer C is channel 5 — `IPRB` bit 5.[38]
 4. **The encoder.** The selected source is the highest-numbered one that is pending, enabled in `IER`, unmasked in `IMR`, and not blocked by an in-service bit at or above it.[38]
 5. **`IRQ`.** Pin 32 goes low; the GSTMCU combines it with VBL (4) and HBL (2) and drives `IPL0–IPL2` at level 6, which is the level the field manual's own table prints.[41]
-6. **The acknowledge.** The CPU runs an interrupt acknowledge cycle with `FC2–FC0` = 6 and `A3–A1` = 6; the GSTMCU asserts `XIACK` into pin 45; the MFP asserts `DTACK` and places `(VR & 0xF0) | 5` on the low byte of the data bus.[41][38]
+6. **The acknowledge.** The CPU runs an interrupt acknowledge cycle with `FC2–FC0` = 111 and `A3–A1` = 6
+   (**corrected 2026-11-28**, book 2.9's second read: the `6` is the level on `A3–A1`, not the function code —
+   the manual sets the three function codes high); the GSTMCU asserts `XIACK` into pin 45; the MFP asserts `DTACK` and places `(VR & 0xF0) | 5` on the low byte of the data bus.[41][38]
 7. **The state moves.** The pending bit clears at the acknowledge, not at `RTE`, and the in-service bit sets only in software-EOI mode; the handler writes a zero to that `ISR` bit to re-enable lower channels.[38]
 
 `derived` Every clock in that walk is the crystal's, except two: the bus cycle is `CLK4`'s, and the `IRQ`'s visibility to the CPU is the CPU's own sampling window.[38][42]
@@ -366,7 +368,10 @@ The datasheet gives four timers and exactly two auxiliary inputs, `TAI` and `TBI
 
 `documented` Bit synchronisation in the ÷16 and ÷64 modes is a counter, not a filter: it is "initiated by the detection of 8 or 32 low samples on the receive line", and a false start bit is deleted once "a full half bit of a start bit has been received".[40] `derived` At 500 kHz that is 16 µs or 64 µs of low line before the receiver commits — a quarter and a whole bit time — which is why a glitch on the keyboard line cannot start a character.
 
-`documented` And the enable pin is the bus clock, not a convenience: `E` is "a derivative of the MC6800 Φ2 clock" that latches data and drives the bus buffers.[40] `derived` Its rate on this board is `CLK4`'s 4 MHz, four times the MFP's bus clock — the two peripherals do not share a bus timing even though they share a bus.
+`documented` And the enable pin is the bus clock, not a convenience: `E` is "a derivative of the MC6800 Φ2 clock" that latches data and drives the bus buffers.[40] `derived` Its rate on this board is `CLK4`'s 4 MHz, which is also what the MFP's own clock pin takes (§3.1) — so
+the two peripherals do share a bus timing. What the MFP counts separately is its 2.4576 MHz timer crystal.
+**Corrected 2026-11-28** (book 2.8's second read): this said "four times the MFP's bus clock", which is the
+crystal, not the bus.
 
 ### 5.3 The two links' arithmetic
 
