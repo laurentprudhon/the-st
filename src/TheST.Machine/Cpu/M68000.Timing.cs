@@ -87,19 +87,20 @@ public sealed partial class M68000
                     return 12;
                 }
 
-                // BTST/BCHG/BCLR/BSET with a data-register destination. The charge is the bit
-                // operation's own: BTST 2, BCHG/BSET 2, BCLR 4 — and **2 more when the bit position
-                // is above 15**, which is the 6-or-8 split LENGTH.md §6 could not settle from the
-                // records: CLK's `did_bit_op` sets `dynamic_instruction_length_ = int(bit > 15)` and
-                // `BCHG_BSET_Dn` spends `IdleBus(1 + dynamic_instruction_length_)` (`BCLR_Dn`:
-                // `2 + …`). Checked against every record of the three files: 410/410 BCHG, 413/413
-                // BCLR, 389/389 BSET. The handler charges it (the bit number is its own read: a
-                // register form's `Dn & 31`, a static form's extension word), so the table adds nothing
-                if ((op & 0x0100) != 0 || (op & 0x0F00) == 0x0800)
+                // BTST/BCHG/BCLR/BSET are scripts (M68000.Scripts.cs) and charge their own clocks:
+                // the 6-or-8 split LENGTH.md §6 could not settle from the records is the read state's
+                // branch on the bit number's bit 4 — `bcsr4`'s one idle against `bcsr3`+`bcsr5`'s two,
+                // `BCLR`'s `bclr4`+`bcsr4` against `bclr3`+`bclr5`+`bcsr5` — and the memory form
+                // spends its own trailing fetch (`mmrw3`, `bcsm1`, `bclm2`). Checked against every
+                // record of the three files before the port: 410/410 BCHG, 413/413 BCLR, 389/389
+                // BSET.
+                if (IsScriptedBitOperation(op))
                 {
                     return 0;
                 }
 
+                // MOVEP and the encodings no script claims: their bus cycles are the whole
+                // instruction — `MOVEP` is four byte accesses and no residue (5 000 records exact)
                 return 0;
 
             case 0x4:

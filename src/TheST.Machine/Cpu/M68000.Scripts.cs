@@ -79,6 +79,22 @@ public sealed partial class M68000
     }
 
     /// <summary>
+    /// Line 0's <b>bit operations</b> — `BTST`/`BCHG`/`BCLR`/`BSET`, bit 8 selecting where the bit
+    /// number lives (a data register's value, or the static form's extension word). Not `MOVEP`,
+    /// which shares the block's bit 8 with `mode = 1` and stays a handler, and not the immediates,
+    /// whose mnemonic field is 0-3 with bit 8 clear.
+    /// </summary>
+    static bool IsScriptedBitOperation(ushort op)
+    {
+        if ((op >> 12) != 0x0)
+        {
+            return false;
+        }
+
+        return (op & 0x0100) != 0 ? ((op >> 3) & 0x7) != 1 : (op & 0x0F00) == 0x0800;
+    }
+
+    /// <summary>
     /// Line 5's <b>long quicks</b> — `addq.l`/`subq.l`, a value in the opcode's own field and no
     /// extension word. Size 3 on line 5 is `Scc`/`DBcc`, which is a different family with its own
     /// leading charge.
@@ -1548,7 +1564,33 @@ public sealed partial class M68000
 
                 break;
 
-            default:                                       // mode 7 — the absolute shapes only
+            case 7:                                        // the absolutes, and `BTST`'s PC-relative pair
+                if (reg is 2 or 3)
+                {
+                    //   ours: `BTST` is the one bit operation whose operand may be PC-relative, and
+                    //   the microcode reads it with the *same* two blocks as `(d16,An)` and
+                    //   `(d8,An,Xn)` (`adsw1`/`adsw2`, `aixl0`…`aixl5`) with `m_pc` where the mode's
+                    //   own base is — so those states are named once, in the two cases above, and
+                    //   only the base differs here. The address is the instruction's own PC, the one
+                    //   `ConsumedAddress` names (`EaAddressAsync`'s mode 7 case reads it the same way).
+                    if (reg == 2)
+                    {
+                        //   `(d16,PC)` is `adsw1`/`adsw2` — the pair already named in `case 5`, whose
+                        //   only difference is the base (`m_pc` here, `m_da[ry]` there), so naming it
+                        //   again would be the same state twice in one method
+                        ushort displacement = await FetchAsync();
+                        if (_busFaulted) return null;
+                        address = ConsumedAddress + Ext32(displacement);
+                        break;
+                    }
+
+                    await IdleAsync();                     // aixl0 — alu_ext(m_dbin), 2 clocks
+                    ushort extension = await FetchAsync();
+                    if (_busFaulted) return null;
+                    address = ConsumedAddress + (uint)ExtensionDisplacement(extension) + IndexValue(extension);
+                    break;
+                }
+
                 if (reg == 0)
                 {
                     BeginFetchState();                     // abwl1 — m_pc = m_au
@@ -1575,6 +1617,9 @@ public sealed partial class M68000
                 }
 
                 break;
+
+            default:                                       // register direct: no address, no operand
+                return null;
         }
 
         if (mode == 3)
@@ -1844,6 +1889,324 @@ public sealed partial class M68000
         }
 
         await AluWordIntoMemoryAsync((uint)data, address.Value, kind);   // maqw1 + morw2
+    }
+
+    // =========================================================================================
+    // The bit operations — BTST/BCHG/BCLR/BSET: one block, five scripts
+    // =========================================================================================
+    //
+    // Bits 7-6 are the operation (0 test, 1 change, 2 clear, 3 set) and bit 8 says where the bit
+    // number lives — a data register's value, or the extension word behind the opcode — so the
+    // operation field shares its space with the number's own source. `MOVEP` sits in that space too
+    // (`mode = 1`, which no bit operation can use) and stays a handler; the inventory's 69 shapes
+    // are these four mnemonics, on every data-alterable EA and on the two PC-relative forms `BTST`
+    // alone may use.
+    //
+    // **The four are four methods, not one**, because the ROM reuses the states and changes the
+    // ALU's text under them: `bcsr2` is `alu_eor` for `BCHG` and `alu_or` for `BSET`, `bclr2` is its
+    // own — and a state may be named once in a method, so one method carrying all four would have to
+    // name `bcsr2` twice with two different statements. `BTST` takes a fifth: `013c` is a listing of
+    // its own whose `btsr2` reads `m_dt` (`alu_and8`) where `0100`'s reads `m_da[ry]` (`alu_and`),
+    // and the ROM keeps that pair in both.
+    //
+    // A data-register destination is a **long** operand whatever the operation field says, and the
+    // half a state touches is chosen by the bit number's bit 4 (`m_t = m_dcr & 0x10` in
+    // `btsr2`/`bcsr2`/`bclr2`): below 16 the low word, at 16 and above the high one. So `bit & 31`
+    // is the whole rule, and the branch the listing takes at its read state is the branch below —
+    // which is also why `BTST`'s two register tails are alternatives and not a sequence.
+    //
+    // The memory forms end three different ways, and that is the ROM's own text: `BTST` runs `btsm1`
+    // (its ALU and `sr_z`) and then the closing read (`mmrw3`); `BCHG`/`BSET` land their read
+    // (`bcsm1`) **before** the write (`bcsm2`); `BCLR` gets two states of its own for that same work
+    // — `bclm1`, uncharged, its latch and ALU, then `bclm2`'s read — before the shared write.
+    //
+    //   ours: the head states (`btsr1`/`bcsr1`/`bclr1`/`btsi1`) are the decoder's bookkeeping —
+    //   `m_pc = m_au` is the position `TrailingFetchAsync` copies, `m_dcr`/`m_at` latches this core
+    //   reads straight off the registers — and the operand's address states are `ReadSmallEaAsync`'s,
+    //   named there (`adrw1`, `pinw1`, `pdcw1`/`pdcw2`, `adsw1`/`adsw2`, `aixl0`…`aixl5`, `abwl1`,
+    //   `abll1`/`abll2`, `adrw2`/`abll3`), as are the two extension-word reads (`o#w1` in
+    //   `ReadLongImmediateAsync`, `e#w1` in `ReadLongStreamOrImmediateAsync`). The flag is the last
+    //   register state's `alu_and`, asked of the half the write did not change, so `sr_z()` is the
+    //   complement of the tested bit — one expression serves both halves.
+
+    /// <summary>
+    /// Line 0's bit operations: the bit number first — the static form reads it out of the extension
+    /// word (`o#w1`, one read), the register form out of a data register — then the operation's own
+    /// script.
+    /// </summary>
+    async ValueTask BitOperationAsync(ushort op)
+    {
+        int operation = (op >> 6) & 0x3;   // 0 BTST, 1 BCHG, 2 BCLR, 3 BSET
+        bool registerBit = (op & 0x0100) != 0;
+
+        uint bitNumber = registerBit ? _d[(op >> 9) & 0x7] : (uint)(await FetchAsync() & 0xFF);
+        if (_busFaulted) return;
+
+        switch (operation)
+        {
+            case 1: await BitChangeAsync(op, bitNumber); return;
+            case 2: await BitClearAsync(op, bitNumber); return;
+            case 3: await BitSetAsync(op, bitNumber); return;
+            default: await BitTestAsync(op, bitNumber); return;
+        }
+    }
+
+    /// <summary>
+    /// `BTST` — the one operation that writes nothing. A data-register destination ends on
+    /// `btsr3`/`bcsr4` (either, by the bit number's bit 4; `bcsr4` writes the low half back
+    /// unchanged); the memory byte ends on `btsm1` and the closing read.
+    /// </summary>
+    async ValueTask BitTestAsync(ushort op, uint bitNumber)
+    {
+        int reg = FtuRegister;
+
+        if (FtuMode == 0)
+        {
+            // btsr1 (3e7)  m_aob = m_au; m_ir = m_irc; m_pc = m_au; m_dcr = m_da[rx]; m_at = m_da[rx]
+            //              m_au = m_da[ry]; alu_eor(m_da[rx], m_da[ry])                               0
+            // btsr2 (0e7)  m_t = m_dcr & 0x10; m_alub = m_da[ry]; m_au = m_pc + 2
+            //              alu_and(m_da[ry], 0xffff); read at m_aob                                   4
+            int bit = (int)(bitNumber & 31);
+            bool set = ((_d[reg] >> bit) & 1) != 0;
+
+            await TrailingFetchAsync();                // btsr2 — the instruction's one read
+            if (_busFaulted) return;
+
+            // btsr3 (044)  m_ird = m_ir; alu_and(high16(m_da[ry]), 1 << (m_dcr & 15)); sr_z()         2
+            // bcsr4 (0c4)  m_ird = m_ir; set_16l(m_da[ry], m_aluo); alu_and(m_alub, 1 << (m_dcr & 15))
+            //              sr_z()                                                                     2
+            _sr = (ushort)(set ? _sr & ~FlagZ : _sr | FlagZ);
+            await IdleAsync();                         // btsr3 / bcsr4 — the shape's closing 2
+            return;
+        }
+
+        if (FtuMode == 7 && reg == 4)
+        {
+            await BitTestImmediateAsync(bitNumber);
+            return;
+        }
+
+        uint? address = await ReadSmallEaAsync(FtuMode, reg, 0);
+        if (address is null) return;
+
+        // btsm1 (215)  m_aob = m_au; m_ir = m_irc; m_pc = m_au; m_au = m_au + 2
+        //              alu_and8(m_dbin, 1 << (m_dcr & 7)); sr_z()                                     0
+        bool wasSet = (((byte)_dbin >> (int)(bitNumber & 7)) & 1) != 0;
+        _sr = (ushort)(wasSet ? _sr & ~FlagZ : _sr | FlagZ);
+        // mmrw3 (34c)  m_ird = m_ir; read at m_aob                                                    4
+        await TrailingFetchAsync();                    // mmrw3 — the instruction's one read
+    }
+
+    /// <summary>
+    /// `BTST Dn,#data` — the test's third shape and a listing of its own (`013c`): the data word is
+    /// the EA's immediate (`e#w1`), `btsi1` latches the number, and the tail is the same pair with
+    /// the byte ALU (`alu_and8`) on `m_dt` instead of the register's `alu_and`.
+    /// </summary>
+    async ValueTask BitTestImmediateAsync(uint bitNumber)
+    {
+        // btsi1 (0ab)  m_aob = m_au; m_ir = m_irc; m_pc = m_au; m_dcr = m_da[rx]
+        //              set_16h(m_dt, high16(m_at))                                                    0
+        ushort immediate = await FetchAsync();         // e#w1 — the data word
+        if (_busFaulted) return;
+
+        // btsr2 (0e7)  m_t = m_dcr & 0x10; m_alub = m_dt; m_au = m_pc + 2; alu_and8(m_dt, 0xffff)
+        //              read at m_aob                                                                  4
+        await TrailingFetchAsync();                    // btsr2 — the instruction's second read
+        if (_busFaulted) return;
+
+        // bcsr4 (0c4)  m_ird = m_ir; set_16l(m_dt, m_aluo); alu_and8(m_alub, 1 << (m_dcr & 7));
+        //              sr_z()                                                                         2
+        // btsr3 (044)  m_ird = m_ir; alu_and8(high16(m_dt), 1 << (m_dcr & 7)); sr_z()                 2
+        bool immediateSet = (((immediate & 0xFF) >> (int)(bitNumber & 7)) & 1) != 0;
+        _sr = (ushort)(immediateSet ? _sr & ~FlagZ : _sr | FlagZ);
+        await IdleAsync();                             // bcsr4 / btsr3 — the shape's closing 2
+    }
+
+    /// <summary>
+    /// `BCHG` — the exchange, in a method of its own because `bcsr2`'s ALU is `alu_eor` where
+    /// `BSET`'s is `alu_or`. The low half below 16 (`bcsr4`), the high one at 16 and above
+    /// (`bcsr3`, then `bcsr5`'s `set_16h`); the memory byte reads (`bcsm1`) before it writes.
+    /// </summary>
+    async ValueTask BitChangeAsync(ushort op, uint bitNumber)
+    {
+        int reg = FtuRegister;
+
+        if (FtuMode == 0)
+        {
+            // bcsr1 (3ef)  m_aob = m_au; m_ir = m_irc; m_pc = m_au; m_dcr = m_da[rx]; m_at = m_da[rx]
+            //              m_au = m_da[ry]; alu_eor(m_da[rx], m_da[ry])                               0
+            // bcsr2 (06a)  m_t = m_dcr & 0x10; m_alub = m_da[ry]; m_au = m_pc + 2
+            //              alu_eor(m_da[ry], 1 << (m_dcr & 15)); read at m_aob                        4
+            int bit = (int)(bitNumber & 31);
+            bool set = ((_d[reg] >> bit) & 1) != 0;
+            await TrailingFetchAsync();                // bcsr2 — the instruction's one read
+            if (_busFaulted) return;
+
+            if (bit < 16)
+            {
+                // bcsr4 (0c4)  m_ird = m_ir; set_16l(m_da[ry], m_aluo)
+                //              alu_and(m_alub, 1 << (m_dcr & 15)); sr_z()                             2
+                Set16L(reg, _d[reg] ^ (1u << bit));
+                _sr = (ushort)(set ? _sr & ~FlagZ : _sr | FlagZ);
+                await IdleAsync();                     // bcsr4 — the shape's closing 2
+                return;
+            }
+
+                // bcsr3 (084)  m_alub = high16(m_da[ry]); alu_eor(high16(m_da[ry]),;
+                //              1 << (m_dcr & 15))                                                     2
+                // bcsr5 (0a1)  m_ird = m_ir; set_16h(m_da[ry], m_aluo)
+                //              alu_and(m_alub, 1 << (m_dcr & 15)); sr_z()                             2
+            Set16H(reg, High16(_d[reg]) ^ (1u << (bit & 15)));
+            _sr = (ushort)(set ? _sr & ~FlagZ : _sr | FlagZ);
+            await IdleAsync();                         // bcsr3 — the high word's exchange
+            await IdleAsync();                         // bcsr5 — the shape's closing 2
+            return;
+        }
+
+        uint? address = await ReadSmallEaAsync(FtuMode, reg, 0);
+        if (address is null) return;
+
+        byte current = (byte)_dbin;
+        int position = (int)(bitNumber & 7);
+        bool wasSet = ((current >> position) & 1) != 0;
+        // bcsm1 (081)  m_aob = m_au; m_ir = m_irc; m_alub = m_dbin; m_pc = m_au; m_au = m_au + 2
+        //              alu_eor8(m_dbin, 1 << (m_dcr & 7)); read at m_aob                              4
+        await TrailingFetchAsync();                    // bcsm1 — the fetch lands before the write
+        if (_busFaulted) return;
+
+        // bcsm2 (082)  m_aob = m_at; m_ird = m_ir; set_8xl(m_dbout, m_aluo)
+        //              alu_and8(m_alub, 1 << (m_dcr & 7)); sr_z()
+        //              m_program.write_interruptible(m_aob & ~1, m_dbout,
+        //              (m_aob & 1) ? 0x00ff : 0xff00)                                                 4
+        await WriteByteAsync(address.Value, (byte)(current ^ (1u << position)));
+        if (_busFaulted) return;
+        _sr = (ushort)(wasSet ? _sr & ~FlagZ : _sr | FlagZ);
+    }
+
+    /// <summary>
+    /// `BCLR` — the one operation whose memory form has states of its own: `bclm1` is the latch and
+    /// the ALU (uncharged), `bclm2` the read, and the write is the family's shared `bcsm2`. The
+    /// register form clears the low word at `bclr4` + `bcsr4`, or the high one across `bclr3`,
+    /// `bclr5` and `bcsr5`.
+    /// </summary>
+    async ValueTask BitClearAsync(ushort op, uint bitNumber)
+    {
+        int reg = FtuRegister;
+
+        if (FtuMode == 0)
+        {
+            // bclr1 (3eb)  m_aob = m_au; m_ir = m_irc; m_pc = m_au; m_dcr = m_da[rx]; m_at = m_da[rx]
+            //              m_au = m_da[ry]; alu_or(m_da[rx], m_da[ry])                                0
+            // bclr2 (06e)  m_t = m_dcr & 0x10; m_alub = m_da[ry]; m_au = m_pc + 2
+            //              alu_or(m_da[ry], 1 << (m_dcr & 15)); read at m_aob                         4
+            int bit = (int)(bitNumber & 31);
+            bool set = ((_d[reg] >> bit) & 1) != 0;
+            await TrailingFetchAsync();                // bclr2 — the instruction's one read
+            if (_busFaulted) return;
+
+            if (bit < 16)
+            {
+                // bclr4 (0cc)  alu_eor(m_aluo, 1 << (m_dcr & 15))                                     2
+                // bcsr4 (0c4)  m_ird = m_ir; set_16l(m_da[ry], m_aluo)
+                //              alu_and(m_alub, 1 << (m_dcr & 15)); sr_z()                             2
+                Set16L(reg, _d[reg] & ~(1u << bit));
+                _sr = (ushort)(set ? _sr & ~FlagZ : _sr | FlagZ);
+                await IdleAsync();                     // bclr4 — the clear itself
+                await IdleAsync();                     // bcsr4 — the shape's closing 2
+                return;
+            }
+
+                // bclr3 (08c)  m_alub = high16(m_da[ry]); alu_or(high16(m_da[ry]), 1 << (m_dcr & 15)) 2
+                // bclr5 (0c8)  alu_eor(m_aluo, 1 << (m_dcr & 15))                                     2
+                // bcsr5 (0a1)  m_ird = m_ir; set_16h(m_da[ry], m_aluo)
+                //              alu_and(m_alub, 1 << (m_dcr & 15)); sr_z()                             2
+            Set16H(reg, High16(_d[reg]) & ~(1u << (bit & 15)));
+            _sr = (ushort)(set ? _sr & ~FlagZ : _sr | FlagZ);
+            await IdleAsync();                         // bclr3 — the high word's latch
+            await IdleAsync();                         // bclr5 — the clear itself
+            await IdleAsync();                         // bcsr5 — the shape's closing 2
+            return;
+        }
+
+        uint? address = await ReadSmallEaAsync(FtuMode, reg, 0);
+        if (address is null) return;
+
+        byte current = (byte)_dbin;
+        int position = (int)(bitNumber & 7);
+        bool wasSet = ((current >> position) & 1) != 0;
+        // bclm1 (069)  m_aob = m_au; m_ir = m_irc; m_alub = m_dbin; m_ftu = m_sr
+        //              alu_or8(m_dbin, 1 << (m_dcr & 7))                                              0
+        // bclm2 (067)  m_pc = m_au; m_au = m_au + 2; alu_eor8(m_aluo, 1 << (m_dcr & 7));
+        //              read at m_aob                                                                  4
+        await TrailingFetchAsync();                    // bclm2 — the instruction's trailing fetch
+        if (_busFaulted) return;
+
+        // bcsm2 (082)  m_aob = m_at; m_ird = m_ir; set_8xl(m_dbout, m_aluo)
+        //              alu_and8(m_alub, 1 << (m_dcr & 7)); sr_z()
+        //              m_program.write_interruptible(m_aob & ~1, m_dbout,
+        //              (m_aob & 1) ? 0x00ff : 0xff00)                                                 4
+        await WriteByteAsync(address.Value, (byte)(current & ~(1u << position)));
+        if (_busFaulted) return;
+        _sr = (ushort)(wasSet ? _sr & ~FlagZ : _sr | FlagZ);
+    }
+
+    /// <summary>
+    /// `BSET` — `BCHG`'s script with `alu_or` under it: `bcsr2` sets, `bcsr4`/`bcsr5` commit the low
+    /// or the high half, and the memory form reads (`bcsm1`) before it writes (`bcsm2`).
+    /// </summary>
+    async ValueTask BitSetAsync(ushort op, uint bitNumber)
+    {
+        int reg = FtuRegister;
+
+        if (FtuMode == 0)
+        {
+            // bcsr1 (3ef)  m_aob = m_au; m_ir = m_irc; m_pc = m_au; m_dcr = m_da[rx]; m_at = m_da[rx]
+            //              m_au = m_da[ry]; alu_or(m_da[rx], m_da[ry])                                0
+            // bcsr2 (06a)  m_t = m_dcr & 0x10; m_alub = m_da[ry]; m_au = m_pc + 2
+            //              alu_or(m_da[ry], 1 << (m_dcr & 15)); read at m_aob                         4
+            int bit = (int)(bitNumber & 31);
+            bool set = ((_d[reg] >> bit) & 1) != 0;
+            await TrailingFetchAsync();                // bcsr2 — the instruction's one read
+            if (_busFaulted) return;
+
+            if (bit < 16)
+            {
+                // bcsr4 (0c4)  m_ird = m_ir; set_16l(m_da[ry], m_aluo)
+                //              alu_and(m_alub, 1 << (m_dcr & 15)); sr_z()                             2
+                Set16L(reg, _d[reg] | (1u << bit));
+                _sr = (ushort)(set ? _sr & ~FlagZ : _sr | FlagZ);
+                await IdleAsync();                     // bcsr4 — the shape's closing 2
+                return;
+            }
+
+                // bcsr3 (084)  m_alub = high16(m_da[ry]); alu_or(high16(m_da[ry]), 1 << (m_dcr & 15)) 2
+                // bcsr5 (0a1)  m_ird = m_ir; set_16h(m_da[ry], m_aluo)
+                //              alu_and(m_alub, 1 << (m_dcr & 15)); sr_z()                             2
+            Set16H(reg, High16(_d[reg]) | (1u << (bit & 15)));
+            _sr = (ushort)(set ? _sr & ~FlagZ : _sr | FlagZ);
+            await IdleAsync();                         // bcsr3 — the high word's latch
+            await IdleAsync();                         // bcsr5 — the shape's closing 2
+            return;
+        }
+
+        uint? address = await ReadSmallEaAsync(FtuMode, reg, 0);
+        if (address is null) return;
+
+        byte current = (byte)_dbin;
+        int position = (int)(bitNumber & 7);
+        bool wasSet = ((current >> position) & 1) != 0;
+        // bcsm1 (081)  m_aob = m_au; m_ir = m_irc; m_alub = m_dbin; m_pc = m_au; m_au = m_au + 2
+        //              alu_or8(m_dbin, 1 << (m_dcr & 7)); read at m_aob                               4
+        await TrailingFetchAsync();                    // bcsm1 — the fetch lands before the write
+        if (_busFaulted) return;
+
+        // bcsm2 (082)  m_aob = m_at; m_ird = m_ir; set_8xl(m_dbout, m_aluo)
+        //              alu_and8(m_alub, 1 << (m_dcr & 7)); sr_z()
+        //              m_program.write_interruptible(m_aob & ~1, m_dbout,
+        //              (m_aob & 1) ? 0x00ff : 0xff00)                                                 4
+        await WriteByteAsync(address.Value, (byte)(current | (1u << position)));
+        if (_busFaulted) return;
+        _sr = (ushort)(wasSet ? _sr & ~FlagZ : _sr | FlagZ);
     }
 
     // ---- the three word tails ----------------------------------------------------------------

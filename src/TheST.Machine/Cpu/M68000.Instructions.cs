@@ -397,10 +397,11 @@ public sealed partial class M68000
         // the bit operations: bit 8 selects the register form (BITNUM in Dn), the 0x08xx block is the
         // static form (bit number in the instruction word's bits 11-9). Reading bit 8 as "immediate"
         // sent every static form (BTST #0,D1 and friends) down the immediate-arithmetic path instead,
-        // where operation 4 means nothing and the flags were left as they were.
+        // where operation 4 means nothing and the flags were left as they were. The four are scripts
+        // (M68000.Scripts.cs), one method each and a fifth for `BTST Dn,#data`.
         if ((op & 0x0100) != 0 || (op & 0x0F00) == 0x0800)
         {
-            await BitOperationAsync(op, size, mode, reg);
+            await BitOperationAsync(op);
             return;
         }
 
@@ -544,82 +545,6 @@ public sealed partial class M68000
         await ClocksAsync(_own);
         _own = 0;
         await RefillAsync(_au);
-    }
-
-    async ValueTask BitOperationAsync(ushort op, int size, int mode, int reg)
-    {
-        int operation = (op >> 6) & 0x3;   // 0 BTST, 1 BCHG, 2 BCLR, 3 BSET
-        bool registerBit = (op & 0x0100) != 0;
-
-        // the static form carries its bit number in the extension word that follows the opcode (which
-        // is why it is a 4-byte instruction); only the register form takes it from a data register
-        uint bitNumber = registerBit ? _d[(op >> 9) & 0x7] : (uint)(await FetchAsync() & 0xFF);
-        if (_busFaulted) return;
-
-        if (mode == 0)
-        {
-            // a bit operation on a data register is always long, whatever the operation field says
-            int bit = (int)(bitNumber & 31);
-            uint value = _d[reg];
-            bool set = ((value >> bit) & 1) != 0;
-
-            // the operation's own clocks: BTST 2, BCHG/BSET 2, BCLR 4, **plus 2 when the bit position
-            // is above 15** for the three that write back — CLK's `did_bit_op`
-            // (`dynamic_instruction_length_ = int(bit > 15)`) and `BCHG_BSET_Dn`'s
-            // `IdleBus(1 + dynamic_instruction_length_)` (BCLR: `2 + …`). BTST reads only and its
-            // state is `Perform_np_n`, which never spends the dynamic length: 1 212 records
-            _own = (operation == 2 ? 4 : 2) + (operation != 0 && bit > 15 ? 2 : 0);
-
-            switch (operation)
-            {
-                case 1: _d[reg] = value ^ (1u << bit); break;
-                case 2: _d[reg] = value & ~(1u << bit); break;
-                case 3: _d[reg] = value | (1u << bit); break;
-            }
-
-            _sr = (ushort)(set ? _sr & ~FlagZ : _sr | FlagZ);
-            return;
-        }
-
-        // `BTST Dn,#data`: the operand is the immediate word that follows the opcode — not an
-        // address. Without this the EA helper answered 0 and the bit was read out of low memory,
-        // and the extension word was never fetched (the corpus's pc was two bytes short).
-        if (mode == 7 && reg == 4)
-        {
-            ushort immediate = await FetchAsync();
-            if (_busFaulted) return;
-
-            // `BTST Dn,#data` is a *byte* test — only the immediate's low byte and the bit numbers
-            // 0–7 are reachable, whatever a matching word might hold
-            bool immediateSet = (((immediate & 0xFF) >> (int)(bitNumber & 7)) & 1) != 0;
-            _sr = (ushort)(immediateSet ? _sr & ~FlagZ : _sr | FlagZ);
-            // `btsr3`'s closing idle: this form is two reads and 2 clocks (10 total, 58 records)
-            _own = 2;
-            return;
-        }
-
-        uint address = await EaAddressAsync(mode, reg, 0);
-        if (_busFaulted) return;
-
-        byte current = (byte)await ReadAtAsync(address, 0);
-        int position = (int)(bitNumber & 7);
-        bool wasSet = ((current >> position) & 1) != 0;
-
-        byte updated = operation switch
-        {
-            1 => (byte)(current ^ Decoder4To16(position)),
-            2 => (byte)(current & ~Decoder4To16(position)),
-            3 => (byte)(current | Decoder4To16(position)),
-            _ => current,
-        };
-
-        if (operation != 0)
-        {
-            await WriteAtAsync(address, 0, updated);
-            if (_busFaulted) return;
-        }
-
-        _sr = (ushort)(wasSet ? _sr & ~FlagZ : _sr | FlagZ);
     }
 
     /// <summary>
