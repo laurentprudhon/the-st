@@ -6,8 +6,10 @@ namespace TheST.Machine;
 /// </summary>
 /// <param name="Instant">Machine tick at which the value became true.</param>
 /// <param name="Seq">
-/// The machine's insertion counter at append time, monotonic. It is the same counter the queue stamps
-/// entries with, so append order is a total order and equal instants never tie.
+/// The record counter's value at append time, monotonic. It is <b>not</b> the queue's counter (#39:
+/// the two were split so that how many entries a frame queues cannot renumber a record), and it is what
+/// a subscription's discriminator compares against — so append order is a total order and equal
+/// instants never tie.
 /// </param>
 /// <param name="Channel">The log it was appended to.</param>
 /// <param name="Driver">The id of the chip that drove it. One driver per wire in the catalogue.</param>
