@@ -25,6 +25,15 @@ namespace TheST.Harness;
 /// #121's own acceptance asks for the datasheet's late-read rule, so LOST is set here — the
 /// divergence is the missing FIFO, not the controller. Recorded, not hidden.
 /// </para>
+///
+/// <para>
+/// The other two comparisons are the motor rule's arithmetic, which agrees with Hatari to the pulse —
+/// six index pulses to spin up, nine to let the motor fall (<c>fdc.c</c> <c>FDC_DELAY_IP_SPIN_UP</c>
+/// and <c>FDC_DELAY_IP_MOTOR_OFF</c>) — and the ID search's window, where Hatari waits <b>five</b>
+/// index pulses (<c>FDC_DELAY_IP_ADDRESS_ID</c>) and the WD1772 datasheet says four revolutions. Our
+/// model is the datasheet's four: the divergence only moves the RNF latency (800 ms against 1 s) and
+/// TOS's probe waits 3 s, so nothing on the ST can see it. Resolved in our favour, from the datasheet.
+/// </para>
 /// </summary>
 internal static class FdcChecks
 {

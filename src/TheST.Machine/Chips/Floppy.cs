@@ -25,6 +25,16 @@ namespace TheST.Machine.Chips;
 /// </para>
 ///
 /// <para>
+/// <b>Power-on: a model choice, not a hardware fact.</b> The part has no reset pin, so what its
+/// status register holds after power-on is unmeasured (`design/emulator-limitations.md` §10, D6).
+/// This model holds nothing: the register is computed from the drive's levels, so an unselected
+/// machine answers $00 and a selected drive parked at track 0 answers $04 (TR00) with no command
+/// ever written. That is "the status is computed" taken back to the first instant; a board
+/// measurement can replace the choice without touching a flag, because there is no flag. The
+/// skeleton's stub answers $0000 and that is the *stub's* answer, not this one.
+/// </para>
+///
+/// <para>
 /// <b>What this ticket does not build.</b> The write path (`Write Sector`, `Write Track`), `Read
 /// Track` and the DMA's burst are #124's, #127's and #125's; those opcodes are answered with the
 /// Type I image and counted, not silently treated as reads. `FDINT` is the GSTMCU's own output

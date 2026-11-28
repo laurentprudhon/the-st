@@ -251,6 +251,13 @@ route is a *reading* rather than a scope are named as such.
 | K3 | a floating `RXD` on an unplugged keyboard | pull the cable mid-session |
 | C6 | the 68000's test mode, exercised | a tester that drives the mode's stimulus and reads back what it observes |
 
+> **D6 — the model's choice, recorded 2026-11-28 (#121).** The row stays `open`: nothing here is a
+> hardware fact. What the *model* does, so a later measurement is an edit and not a re-derivation, is
+> hold nothing at power-on — `Chips/Floppy.cs` computes the status register from the drive's levels,
+> so an unselected machine answers `$00` and a selected drive parked at track 0 answers `$04`
+> (`TR00`) with no command written. The skeleton's stub answers `$0000`; that is the stub's answer
+> (`design/walking-skeleton.md` §1), not this chip's state, and the two must not be quoted as one.
+
 Everything else in this document is a task with a route: implement it (`documented`), model it and cite the
 person who measured it (`measured-elsewhere`), read a crop (`read`), or test it in our own tree (`ours`).
 The rows that are `read` or `unmeasurable` but not in this list are in their sections above, and the board's reading
