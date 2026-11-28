@@ -917,11 +917,25 @@ public sealed partial class M68000
         {
             if (fromStatus)
             {
+                //   ours: `strw1`'s latch is the masked copy of `_sr` below, and `strw2` is one state
+                //   over two statements of this core — its `set_16l` is the register write, its read
+                //   is the instruction's own closing fetch (`b`/`mmrw3`, named in
+                //   `CloseInstructionAsync`). The branch's closing state, `rcal3`, is `_own`'s two
+                //   clocks and those copies, so its line is there and not here.
+                //
+                // strw1 (3a5)  m_aob = m_au; m_ir = m_irc; m_pc = m_au; m_ftu = m_sr                  0
+                // strw2 (340)  set_16l(m_da[ry], m_ftu); read at m_aob                                4
                 _d[reg] = (_d[reg] & 0xFFFF0000u) | (uint)(_sr & DefinedSr);
                 _own = 2;                                  // the one idle state
                 return;
             }
 
+            //   ours: the status write's own pair of idle states — `rstw1` latches the source (a data
+            //   register here; the immediate forms latch `m_dt` after `e#w1`, and a memory source
+            //   `mstw1` instead, named at its call) and `stiw4` is the write itself, whose line is on
+            //   `WriteStatusRegister` because all three blocks end there.
+            //
+            // rstw1 (301)  m_movemr = m_dbin; m_ftu = m_da[ry]; m_au = m_au - 2                       2
             WriteStatusRegister(toStatus, _d[reg] & 0xFFFF);
             await StatusWriteRefillAsync();                 // `n 4`, then the queue's two reads
             return;
@@ -977,6 +991,15 @@ public sealed partial class M68000
         {
             // `r w`: the instruction's own program read sits between the destination's read and its
             // store, so the store goes out after the trailing fetch rather than before it
+            //
+            //   ours: the memory destination's block has no `b`. `stmw1` is the latch the die takes
+            //   before its program read (`m_ftu = m_sr`, `m_pc` set to the adder) and `sftm2` is that
+            //   read, at the word the instruction has not consumed. It then restores `m_au` from
+            //   `m_at`, which is why the store after it writes at `m_au` (`morw2`, named in
+            //   `AluIntoMemoryLongAsync`; one write, 4 clocks, already counted).
+            //
+            // stmw1 (3a1)  m_aob = m_au; m_ir = m_irc; m_pc = m_au; m_ftu = m_sr                      0
+            // sftm2 (324)  m_au = m_at; alu_and(m_ftu, 0xffff); read at m_aob                         4
             await TrailingFetchAsync();
             if (_busFaulted)
             {
@@ -987,6 +1010,10 @@ public sealed partial class M68000
             return;
         }
 
+        //   ours: a memory source's latch is `mstw1` where a register's or an immediate's is `rstw1`
+        //   (named above); the write after it is `stiw4`, in `WriteStatusRegister`.
+        //
+        // mstw1 (159)  m_movemr = m_dbin; m_ftu = m_dbin; m_au = m_au - 2                             2
         WriteStatusRegister(toStatus, operand);
         await StatusWriteRefillAsync();
     }
@@ -1005,6 +1032,12 @@ public sealed partial class M68000
     void WriteStatusRegister(bool toStatus, uint value)
     {
         // the undefined bits (7–5) read back as zero — the corpus compares the register, not the wire
+        //   ours: one state over the register's two forms — the `toStatus` false branch is the
+        //   listing's own CCR merge, the true one `m_ftu & (SR_CCR|SR_SR)` followed by the machine's
+        //   `update_user_super()`/`update_interrupt()` (the stack and the pending interrupt follow the
+        //   status word, which is why the queue behind it is refilled: `StatusWriteRefillAsync`).
+        //
+        // stiw4 (321)  m_sr = m_isr = (m_ftu & SR_CCR) | (m_sr & SR_SR)                               2
         _sr = toStatus
             ? (ushort)(value & DefinedSr)
             : (ushort)((_sr & 0xFF00u) | (value & 0x00FFu));
