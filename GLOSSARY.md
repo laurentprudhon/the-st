@@ -213,8 +213,10 @@ _Avoid_: clock rate, frequency, timebase
 ### Clock domain
 
 The virtual chips that share one clock's edges, and so keep a fixed phase relationship with each
-other. The machine has two — the main tree and the sound path — whose frequencies hold a constant
-ratio; a clock domain never gets a timeline of its own.
+other. The machine has three — the video and controller tree (the master, halved and halved again), the
+sound-and-floppy path (the 8.010613 MHz oscillator) and the MFP's timer crystal (2.4576 MHz, exactly
+625/48 master ticks per clock); the first two hold a constant ratio to each other, the third an exact
+one. A clock domain never gets a timeline of its own.
 _Avoid_: domain, sync group, clock island
 
 ### Machine time
@@ -276,6 +278,13 @@ _Avoid_: DMA, bus access, memory access
 > the chip: the service is granted by the **System Control Unit**, and its unit is the *Slot* below.
 > The name is kept deliberately — one rule ("memory = the resource") instead of two renames — and the
 > leaf below follows the same rule.
+
+### Phase
+
+The controller's finest time unit, 31.25 ns — half a period of its 16 MHz node, and the step its two 1988
+timing charts count in. Eight phases make a slot and sixteen make a window, so every strobe in the machine
+sits at a phase number of a window: `RAS` at 0, `CAS` at 2, the data strobes at 2.
+_Avoid_: sub-cycle, tick, state
 
 ### Slot
 

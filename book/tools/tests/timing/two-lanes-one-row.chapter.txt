@@ -1,0 +1,22 @@
+# Fixture — one colour line, the tables a good figure is drawn from
+# Not a chapter: `book/tools/draw-timing.py` reads it to prove the audit passes.
+
+```grid
+| clocks | step_ns | window | slot |
+|---|---|---|---|
+| 512    | 31.25   | 4      | 2    |
+```
+
+```signals
+| row | lane | from | to | level | pitch | count |
+|---|---|---|---|---|---|---|
+| 1   | DE   | 56   | 376 | 1     | —     | —     |
+| 1   | HBL  | 508  | 512 | 1     | —     | —     |
+| 2   | DCYC | 56   | 57  | 1     | 4     | 80    |
+```
+
+```figure
+| title | note |
+|---|---|
+| two lanes on one row | the fixture the audit passes |
+```

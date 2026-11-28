@@ -54,6 +54,17 @@ a permanent second-rate mechanism for a difference below measurement.
   pitch and −0.133 % in tempo.
 - FDC: bit windows 0.133 % short when measured in CPU cycles (≈5 CPU cycles on a 500 µs gap).
 - The timebase itself: 50.000 Hz against 50.053 Hz, CPU 8.000 against 8.021 MHz.
+
+> **Correction — 2026-11-28 (book 3.1 and 3.4, on the corrected Context above).** Three figures in this list were
+> computed from the retired assumption that the processor runs on the master divided by four.
+> **(a)** The PSG is not on `SCLK ÷ 4` (2.002653 MHz) but on the controller's `CLK2` tap, a sixteenth of the master —
+> **2.005312 MHz** (`research/standard-parts-implementation.md` §6.1, five witnesses). Its divergence is therefore
+> **0.265 %**, 4.6 cents, not 0.133 %, and that is the figure the book prints.
+> **(b)** The CPU's real clock is **8.010613 MHz**, not 8.021247.
+> **(c)** With those two, the machine's own frame (313 lines of 512 clocks) is **20.005 ms, 49.99 Hz**, so the
+> model's 50.000 Hz is 0.03 % fast rather than 0.11 % slow; 50.053 Hz was the master÷4 frame. The decision these
+> bullets support — one oscillator, every clock `32 MHz ÷ 2ⁿ` — is unchanged, and so is the accepted cost of the
+> sound path (0.133 %, 2.3 cents).
 - Gained in exchange: the sample rates become 6 250 / 12 500 / 25 000 / 50 000 Hz, which are exactly
   125 / 250 / 500 / 1 000 samples per frame. On hardware none of those counts is integral.
 

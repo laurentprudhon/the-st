@@ -130,6 +130,11 @@ counter"*.
   §5: "a counter whose expiry changes nothing observable needs no wake"). Revision of 2026-11-09 below.
 - **7.8 µs stays `derived`** (512 rows ÷ 4 ms, the 41256 requirement); the reconstruction hard-wires the
   refresh address to 0 and proves the slot, never the row.
+  **Correction — 2026-11-28 (book 3.4).** The requirement is 8 ms, not 4: a 512-row part of this family refreshes
+  256 rows per 4 ms, i.e. one row every **15.6 µs** (`research/gstmcu-silicon-implementation.md` §3.4, from the
+  board's own part numbers). Nothing in the decision moves — refresh still needs one slot per strobe and is still
+  no preemptor — so **7.8 µs retires**: the derivation reads 512 rows ÷ 8 ms = 15.6 µs, and the machine's 2 µs pace is eight
+  times inside it.
 - The STE internal-share question is answered in the negative for this model: sound is gated to blanking,
   so nothing needs widening for it (`inferred` from the STE reconstruction).
 
@@ -249,7 +254,7 @@ and the DRAM and the TOS ROMs are stores inside it rather than members with pins
 - **§4's 4-word fetch buffer stays in the chip** and does not move into `Ram`: it is a timing
   structure, filled one word per internal slot and drained as one group, so moving it would move a
   delivery instant into a store that has none.
-- **§5's refresh** keeps its row counter, its 7.8 µs period and its slots; `Ram.Refresh(row)` is only
+- **§5's refresh** keeps its row counter, its period (15.6 µs — corrected 2026-11-28, §5) and its slots; `Ram.Refresh(row)` is only
   the store's half of it — the chosen row — and it is still not a deadline.
 - **§6's out-list is unchanged**, which is this ADR's own best evidence that the split is free: no
   row of `design/crossings.md` was ever a DRAM or a ROM pin.

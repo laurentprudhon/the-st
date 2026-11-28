@@ -236,6 +236,12 @@ a 41256 within 4 ms → one RAS-only refresh every **7.8 µs**
 > **8.2 slots per line** derived below therefore becomes **≤32** slots, and the old figure
 > should not be quoted again. Everything below about placement (`documented` in the memo,
 > refresh only in blanking) stands.
+>
+> **Correction — 2026-11-28 (book 3.4).** The requirement this block quotes is not 4 ms: a 512-row device of
+> this family refreshes 256 rows per 4 ms, so all 512 rows must be seen inside **8 ms**, one row every 15.6 µs
+> (`research/gstmcu-silicon-implementation.md` §3.4, read from the board's own part numbers). The 7.8 µs floor
+> above, and the 8.2 slots it implied, are therefore wrong twice over; the machine's 2 µs pace is **eight** times
+> inside the requirement, not four.
 
 **Conflict to record:** `atari-st-hardware/memory/02-memory-controller.md:44-55`
 states "414616 has 1024 rows (10-bit row address)" and derives a 3.9 µs refresh

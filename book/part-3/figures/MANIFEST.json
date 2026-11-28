@@ -1,0 +1,42 @@
+[
+  {
+    "file": "3.2-video-timing.svg",
+    "chapter": "book/part-3/3.2-video-timing.md",
+    "note": "one colour line, 512 clocks: the display window, one video word per window inside it, and the blanking that frames it",
+    "drawn_by": "book/tools/draw-timing.py",
+    "evidence": "derived: the chapter's own grid and signal tables — the arithmetic in its prose, not a measurement",
+    "clocks": 512.0,
+    "phase_ns": 31.25,
+    "lanes": [
+      "DE",
+      "DCYC",
+      "BLANK"
+    ],
+    "segments": 167,
+    "width": 1180,
+    "height": 360,
+    "bytes": 18448,
+    "sha256": "68f0df30a6adb2ef27c1ffbd3093f25e78a9a10af742f30a13647e51f6a92cfe"
+  },
+  {
+    "file": "3.3-bus-slots-and-arbitration.svg",
+    "chapter": "book/part-3/3.3-bus-slots-and-arbitration.md",
+    "note": "one blit's bus window: latency, acquire, three accesses, release",
+    "drawn_by": "book/tools/draw-timing.py",
+    "evidence": "derived: the chapter's own grid and signal tables — the arithmetic in its prose, not a measurement",
+    "clocks": 28.0,
+    "phase_ns": 31.25,
+    "lanes": [
+      "AS",
+      "BR",
+      "BG",
+      "BGACK",
+      "DTACK"
+    ],
+    "segments": 19,
+    "width": 1180,
+    "height": 476,
+    "bytes": 3375,
+    "sha256": "d1b9ffe9084838fcb2128802f074c00349a85a1a77064acf4ee8c077c74ec071"
+  }
+]

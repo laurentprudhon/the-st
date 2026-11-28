@@ -111,31 +111,31 @@
           "id": "3.1",
           "file": "part-3/3.1-clocks.md",
           "title": "Clocks",
-          "status": "planned"
+          "status": "written"
         },
         {
           "id": "3.2",
           "file": "part-3/3.2-video-timing.md",
           "title": "Video timing",
-          "status": "planned"
+          "status": "written"
         },
         {
           "id": "3.3",
           "file": "part-3/3.3-bus-slots-and-arbitration.md",
           "title": "Bus slots and arbitration",
-          "status": "planned"
+          "status": "written"
         },
         {
           "id": "3.4",
           "file": "part-3/3.4-refresh-and-dma.md",
           "title": "Refresh and DMA",
-          "status": "planned"
+          "status": "written"
         },
         {
           "id": "3.5",
           "file": "part-3/3.5-one-frame-end-to-end.md",
           "title": "One frame end to end",
-          "status": "planned"
+          "status": "written"
         }
       ]
     },
