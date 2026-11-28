@@ -41,7 +41,8 @@ project-card fields). Its sections, in this order, are what the owner reads:
    A row is a paragraph of plan: specific enough that a later session could write the paragraph from it, and falsifiable
    by the owner against his memory of the record.
 4. **A figure decision per chapter with its reason** — "no figure: the drawing this wants is a timing diagram and the
-   tool does not exist yet" — never silence, and never a promise dressed as a plan.
+   tool does not exist yet" — never silence, and never a promise dressed as a plan. (Since #110 both tools exist:
+   `draw-blocks.py` and `draw-timing.py`.)
 5. **The register rows, checked before the prose**: which rows will print `open` (named), which belong to another
    chapter and are pointed at rather than settled, and which a datasheet sentence closes.
 6. **"What I need from you"** — three to five decisions, each with the consequence of its options rather than a menu,
@@ -290,8 +291,21 @@ def norm_replace(text, old, new):
 
 - **Diagrams are generated**, from tables carried in the chapter, by a script in `book/tools/` that prints the table it
   drew, so a diagram cannot drift from its text: `draw-blocks.py` for a block diagram or an address map (`blocks` and
-  `edges` fences in the chapter, layout in the script, geometry audited arithmetically) and `draw-timing.py` for Part
-  3's signal diagrams (still to be written). Recipe and the audit's failure modes: `references/schematic-figures.md`.
+  `edges` fences in the chapter, layout in the script, geometry audited arithmetically) and `draw-timing.py` for a
+  timing diagram (`grid`: clocks, phase width, window, slot; `signals`: row, lane, from, to, level, and optional
+  `pitch`/`count` for a cadence; `figure`: title, note). The timing tool fills every gap a lane's table leaves with
+  level 0 — *a lane is low unless the table says otherwise* — and its audit is fatal on an edge off the phase grid,
+  two lanes on one row, a repeat past the line, and a label on a lane. Recipe and the audit's failure modes:
+  `references/schematic-figures.md`.
+- **A figure draws only what has a number.** A lane whose instant the record marks `derived` or `unknown` does not go
+  into the picture: 3.2's `HBL` was dropped because the only figure was "on cycle 512", and its word strobes carry a
+  caption saying their start is a drawing convention. An instant invented to complete a waveform reads as a claim.
+- **Read the picture against the prose, not only against itself.** 3.2 shipped a `BLANK` lane drawn on `DE`'s edges
+  while the paragraph above it had blanking released at 28 — the table, the script and the writer agreed with each
+  other and with neither the source nor the chapter. The script's arithmetic cannot catch it and neither can a
+  proofread of either one alone: open the rendered figure beside the paragraph it illustrates.
+- **Render it and look at it before it ships**, at the SVG's own width — a screenshot taken in a narrower viewport
+  crops the right-hand third and reads as a missing waveform.
 - **Schematic crops are cut by a script with the rectangle recorded** in `book/tools/crop-schematic.py`, which prints
   the page, the rect, the pixel size and the source's hash. Recipe, and the rotated-page trap that costs an hour:
   `references/schematic-figures.md`.
