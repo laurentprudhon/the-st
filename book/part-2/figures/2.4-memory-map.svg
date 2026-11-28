@@ -1,0 +1,58 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="760" height="839.875" viewBox="0 0 760 839.875" font-family="'DejaVu Sans', 'Helvetica Neue', Helvetica, Arial, sans-serif">
+<rect width="760" height="839.875" fill="#ffffff"/>
+<rect width="760" height="714" fill="#ffffff"/>
+<text x="150" y="30" fill="#111111" font-size="14.5" font-weight="600">the 24-bit address space, to scale</text>
+<rect x="150" y="54.0" width="168" height="155.0" fill="#2e7d6f" stroke="#333333" stroke-width="0.7"/>
+<rect x="150" y="209.0" width="168" height="387.5" fill="#e6e6e6" stroke="#333333" stroke-width="0.7"/>
+<rect x="150" y="596.5" width="168" height="38.8" fill="#1f4e79" stroke="#333333" stroke-width="0.7"/>
+<rect x="150" y="635.2" width="168" height="24.2" fill="#e6e6e6" stroke="#333333" stroke-width="0.7"/>
+<rect x="150" y="659.5" width="168" height="4.8" fill="#8a5a00" stroke="#333333" stroke-width="0.7"/>
+<rect x="150" y="664.3" width="168" height="7.3" fill="#e6e6e6" stroke="#333333" stroke-width="0.7"/>
+<rect x="150" y="671.6" width="168" height="2.4" fill="#6a3d9a" stroke="#333333" stroke-width="0.7"/>
+<line x1="318" y1="131.5" x2="344" y2="131.5" stroke="#555555" stroke-width="0.8"/>
+<text x="350" y="135.5" fill="#111111" font-size="11.5">the RAM window</text>
+<text x="350" y="149.5" fill="#555555" font-size="10">4 MB; 1 MB fitted, §3</text>
+<text x="350" y="162.5" fill="#888888" font-size="9.5">000000–3FFFFF</text>
+<line x1="318" y1="402.8" x2="344" y2="402.8" stroke="#555555" stroke-width="0.8"/>
+<text x="350" y="406.8" fill="#111111" font-size="11.5">faults</text>
+<text x="350" y="420.8" fill="#555555" font-size="10">10 MB; no device answers</text>
+<text x="350" y="433.8" fill="#888888" font-size="9.5">400000–DFFFFF</text>
+<line x1="318" y1="615.9" x2="344" y2="615.9" stroke="#555555" stroke-width="0.8"/>
+<text x="350" y="619.9" fill="#111111" font-size="11.5">the TOS ROM window</text>
+<text x="350" y="633.9" fill="#555555" font-size="10">256 KB of image at its base</text>
+<text x="350" y="646.9" fill="#888888" font-size="9.5">E00000–EFFFFF</text>
+<line x1="318" y1="647.4" x2="344" y2="661.9" stroke="#555555" stroke-width="0.8"/>
+<text x="350" y="665.9" fill="#111111" font-size="11.5">faults</text>
+<text x="350" y="679.9" fill="#555555" font-size="10">640 KB</text>
+<text x="350" y="692.9" fill="#888888" font-size="9.5">F00000–F9FFFF</text>
+<line x1="318" y1="661.9" x2="344" y2="707.9" stroke="#555555" stroke-width="0.8"/>
+<text x="350" y="711.9" fill="#111111" font-size="11.5">the cartridge window</text>
+<text x="350" y="725.9" fill="#555555" font-size="10">128 KB, out of scope</text>
+<text x="350" y="738.9" fill="#888888" font-size="9.5">FA0000–FBFFFF</text>
+<line x1="318" y1="667.9" x2="344" y2="753.9" stroke="#555555" stroke-width="0.8"/>
+<text x="350" y="757.9" fill="#111111" font-size="11.5">faults</text>
+<text x="350" y="771.9" fill="#555555" font-size="10">192 KB</text>
+<text x="350" y="784.9" fill="#888888" font-size="9.5">FC0000–FEFFFF</text>
+<line x1="318" y1="672.8" x2="344" y2="799.9" stroke="#555555" stroke-width="0.8"/>
+<text x="350" y="803.9" fill="#111111" font-size="11.5">the register page</text>
+<text x="350" y="817.9" fill="#555555" font-size="10">every device lives in the top half</text>
+<text x="350" y="830.9" fill="#888888" font-size="9.5">FF0000–FFFFFF</text>
+<line x1="144" y1="54.0" x2="150" y2="54.0" stroke="#999999" stroke-width="0.8"/>
+<text x="138" y="57.5" fill="#777777" font-size="9.5" text-anchor="end">$000000</text>
+<line x1="144" y1="131.5" x2="150" y2="131.5" stroke="#999999" stroke-width="0.8"/>
+<text x="138" y="135.0" fill="#777777" font-size="9.5" text-anchor="end">$200000</text>
+<line x1="144" y1="209.0" x2="150" y2="209.0" stroke="#999999" stroke-width="0.8"/>
+<text x="138" y="212.5" fill="#777777" font-size="9.5" text-anchor="end">$400000</text>
+<line x1="144" y1="286.5" x2="150" y2="286.5" stroke="#999999" stroke-width="0.8"/>
+<text x="138" y="290.0" fill="#777777" font-size="9.5" text-anchor="end">$600000</text>
+<line x1="144" y1="364.0" x2="150" y2="364.0" stroke="#999999" stroke-width="0.8"/>
+<text x="138" y="367.5" fill="#777777" font-size="9.5" text-anchor="end">$800000</text>
+<line x1="144" y1="441.5" x2="150" y2="441.5" stroke="#999999" stroke-width="0.8"/>
+<text x="138" y="445.0" fill="#777777" font-size="9.5" text-anchor="end">$A00000</text>
+<line x1="144" y1="519.0" x2="150" y2="519.0" stroke="#999999" stroke-width="0.8"/>
+<text x="138" y="522.5" fill="#777777" font-size="9.5" text-anchor="end">$C00000</text>
+<line x1="144" y1="596.5" x2="150" y2="596.5" stroke="#999999" stroke-width="0.8"/>
+<text x="138" y="600.0" fill="#777777" font-size="9.5" text-anchor="end">$E00000</text>
+<line x1="144" y1="674.0" x2="150" y2="674.0" stroke="#999999" stroke-width="0.8"/>
+<text x="138" y="677.5" fill="#777777" font-size="9.5" text-anchor="end">$1000000</text>
+</svg>

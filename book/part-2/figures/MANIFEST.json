@@ -45,5 +45,17 @@
     "height": 1178,
     "bytes": 14099,
     "sha256": "0f24322fca44c15bc5ec90a3597e5d28e91c570e878f4680540a835ec4cd7a0b"
+  },
+  {
+    "file": "2.4-memory-map.svg",
+    "chapter": "book/part-2/2.4-memory-map.md",
+    "note": "the 24-bit address space to scale, 7 windows, from the chapter's band table",
+    "drawn_by": "book/tools/draw-blocks.py",
+    "evidence": "derived: the chapter's own band table; the ranges come from the sources it names",
+    "bands": 7,
+    "width": 760,
+    "height": 839.875,
+    "bytes": 4899,
+    "sha256": "d2050c8dd338e8873eec66ab0428385f556fd7ea5a22ed21ed325701a20c7ca4"
   }
 ]

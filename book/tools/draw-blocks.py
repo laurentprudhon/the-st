@@ -310,11 +310,128 @@ def audit(blocks, edges, width, height, boxes, label_rects, segments, legend) ->
     return problems
 
 
+def read_bands(chapter: Path) -> list[dict]:
+    """The `bands` fenced table of an address-space chapter: start, end, what, kind."""
+    text = chapter.read_text()
+    m = re.search(r"^```bands\n(.*?)^```", text, re.S | re.M)
+    if not m:
+        raise SystemExit(f"{chapter}: no ```bands table")
+    rows, header = [], None
+    for line in m.group(1).splitlines():
+        line = line.strip()
+        if not line.startswith("|"):
+            continue
+        cells = [c.strip() for c in line.strip("|").split("|")]
+        if header is None:
+            header = cells
+            continue
+        if set("".join(cells)) <= set("-: "):
+            continue
+        rows.append(dict(zip(header, cells)))
+    return rows
+
+
+BAND_COLOURS = {
+    "ram": ("#2e7d6f", "#ffffff"),
+    "fault": ("#e6e6e6", "#444444"),
+    "rom": ("#1f4e79", "#ffffff"),
+    "cartridge": ("#8a5a00", "#ffffff"),
+    "io": ("#6a3d9a", "#ffffff"),
+}
+
+
+def build_bands(chapter: Path, bands: list[dict]) -> tuple[str, int, int]:
+    """The address space as a proportional bar: the point is how much of the space each window is."""
+    size = max(int(b["end"], 16) for b in bands) + 1
+    top, left, bar_w, height = 54, 150, 168, 620
+    width = 760
+    scale = height / size
+    out = [
+        f'<svg xmlns="http://www.w3.org/2000/svg" width="{width}" height="{height + top + 40}" '
+        f'viewBox="0 0 {width} {height + top + 40}" font-family="{FONT}">',
+        f'<rect width="{width}" height="{height + top + 40}" fill="#ffffff"/>',
+        f'<text x="{left}" y="30" fill="#111111" font-size="14.5" font-weight="600">'
+        f'the 24-bit address space, to scale</text>',
+    ]
+    labels = []
+    last_y = -1e9
+    for b in bands:
+        start, end = int(b["start"], 16), int(b["end"], 16)
+        fill, ink = BAND_COLOURS.get(b["kind"], ("#cccccc", "#111111"))
+        y = top + start * scale
+        h = max(2.2, (end - start + 1) * scale)
+        out.append(f'<rect x="{left}" y="{y:.1f}" width="{bar_w}" height="{h:.1f}" '
+                   f'fill="{fill}" stroke="#333333" stroke-width="0.7"/>')
+        # labels go to the right of the bar; thin bands stack them, so they are pushed apart
+        cy = y + h / 2
+        ly = max(cy, last_y + 46)
+        last_y = ly
+        labels.append((cy, ly, b))
+    for cy, ly, b in labels:
+        out.append(f'<line x1="{left + bar_w}" y1="{cy:.1f}" x2="{left + bar_w + 26}" y2="{ly:.1f}" '
+                   f'stroke="#555555" stroke-width="0.8"/>')
+        out.append(f'<text x="{left + bar_w + 32}" y="{ly + 4:.1f}" fill="#111111" font-size="11.5">'
+                   f'{esc(b["what"])}</text>')
+        out.append(f'<text x="{left + bar_w + 32}" y="{ly + 18:.1f}" fill="#555555" font-size="10">'
+                   f'{esc(b.get("note", ""))}</text>')
+        out.append(f'<text x="{left + bar_w + 32}" y="{ly + 31:.1f}" fill="#888888" font-size="9.5">'
+                   f'{esc(b["start"])}–{esc(b["end"])}</text>')
+    # the ruler: eight marks at 2 MB steps
+    for mb in range(0, 17, 2):
+        y = top + (mb << 20) * scale
+        out.append(f'<line x1="{left - 6}" y1="{y:.1f}" x2="{left}" y2="{y:.1f}" stroke="#999999" '
+                   f'stroke-width="0.8"/>')
+        out.append(f'<text x="{left - 12}" y="{y + 3.5:.1f}" fill="#777777" font-size="9.5" '
+                   f'text-anchor="end">${(mb << 20):06X}</text>')
+    total = max(height + top + 34, (labels[-1][1] + 40) if labels else 0)
+    out.insert(1, f'<rect width="{width}" height="{total}" fill="#ffffff"/>')
+    out[0] = out[0].replace(f'height="{height + top + 40}"', f'height="{total}"').replace(
+        f'0 0 {width} {height + top + 40}', f'0 0 {width} {total}')
+    out.append("</svg>")
+    return "\n".join(out) + "\n", width, total
+
+
+def main_bands(chapter: Path) -> int:
+    """The address-space figure: bands to scale, from the chapter's own `bands` table."""
+    bands = read_bands(chapter)
+    if "--list" in sys.argv:
+        for b in bands:
+            print(f"band {b['start']}-{b['end']:<8} {b['kind']:<9} {b['what']}")
+        return 0
+    svg, width, height = build_bands(chapter, bands)
+    target = chapter.parent / "figures" / f"{chapter.stem}.svg"
+    target.parent.mkdir(parents=True, exist_ok=True)
+    target.write_text(svg)
+    print(f"drew {target.relative_to(ROOT)}  ({width}×{height}, {len(bands)} bands)")
+    for b in bands:
+        print(f"  band  {b['start']}-{b['end']:<8} {b['kind']:<9} {b['what']}")
+    mpath = target.parent / "MANIFEST.json"
+    entries = json.loads(mpath.read_text()) if mpath.exists() else []
+    entries = [e for e in entries if e.get("file") != target.name]
+    entries.append({
+        "file": target.name,
+        "chapter": chapter.relative_to(ROOT).as_posix(),
+        "note": f"the 24-bit address space to scale, {len(bands)} windows, from the chapter's band table",
+        "drawn_by": "book/tools/draw-blocks.py",
+        "evidence": "derived: the chapter's own band table; the ranges come from the sources it names",
+        "bands": len(bands),
+        "width": width,
+        "height": height,
+        "bytes": target.stat().st_size,
+        "sha256": hashlib.sha256(target.read_bytes()).hexdigest(),
+    })
+    mpath.write_text(json.dumps(entries, indent=2, ensure_ascii=False) + "\n")
+    print(f"  entry  {mpath.relative_to(ROOT)}")
+    return 0
+
+
 def main() -> int:
     args = [a for a in sys.argv[1:] if not a.startswith("--")]
     if not args:
         raise SystemExit(__doc__)
     chapter = Path(args[0]).resolve()
+    if "```bands" in chapter.read_text():
+        return main_bands(chapter)
     blocks, edges = read_tables(chapter)
     if "--list" in sys.argv:
         for b in blocks:
