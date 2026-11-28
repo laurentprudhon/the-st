@@ -561,6 +561,8 @@ public sealed partial class M68000
         //              read at m_aob                                                                  4
         // rorl1 (1c5)  m_aob = m_au; m_ir = m_irc; m_pc = m_au; m_at = ext32(m_da[ry]);
         //              alu_and(m_da[ry], m_da[rx]); sr_nzvc()                                         0
+        // raql1 (2dc)  m_aob = m_au; m_ir = m_irc; m_pc = m_au; m_dt = ext32(m_ftu)
+        //              alu_add(m_ftu, m_da[ry]); sr_xnzvc()                                           0
         // rorl2 (3c0)  set_16l(m_da[rx], m_aluo); read at m_aob                                       4
         // rorl3 (25e)  alu_and(high16(m_da[ry]), high16(m_da[rx])); sr_nzvc_u()                       2
         // roml3 (25d)  m_ird = m_ir; set_16h(m_da[rx], m_aluo); m_au = m_pc + 2                       2
@@ -616,6 +618,8 @@ public sealed partial class M68000
     {
         // morl1 (29d)  m_aob = m_au; m_ir = m_irc; m_pc = m_au; m_au = m_at; alu_or(m_da[rx], m_dbin);
         //              sr_nzvc(); read at m_aob                                                       4
+        // maql1 (2f7)  m_aob = m_au; m_ir = m_irc; m_pc = m_au; m_dt = ext32(m_ftu); m_au = m_at
+        //              alu_add(m_ftu, m_dbin); sr_xnzvc(); read at m_aob                              4
         await TrailingFetchAsync();                        // morl1 — m_aob = m_au, the one read
         if (_busFaulted) return;
 
@@ -1807,13 +1811,16 @@ public sealed partial class M68000
         //   and both listings end on the same tail `rrgw2`: the destination's write and the
         //   instruction's one read. The byte shapes render those three states as `alu_or8`/`set_8`
         //   (`--op 8010`); the states are the same ones. EOR's word form is a third pair on the same
-        //   call — `roaw1`/`roaw2` (`--op b140`, and `b100` for the byte one, whose `set_16l` is a
-        //   `set_8`) — the same shape with `alu_eor`.
+        //   request (`--op b140`, and `b100` for the byte one, whose `set_16l` is a
+        //   `set_8`) — the same shape with `alu_eor`; and the quicks' head (`raqw1`, `--op 5040`) is a
+        //   fifth on the same call, its `m_dt = ext32(m_ftu)` the opcode's own value.
         //
         // romw1 (1c3)  m_aob = m_au; m_ir = m_irc; m_pc = m_au; m_at = ext32(m_dbin);
         //              alu_or(m_dbin, m_da[rx]); sr_nzvc()                                            0
         // rorw1 (1c1)  m_aob = m_au; m_ir = m_irc; m_pc = m_au; m_at = ext32(m_da[ry]);
         //              alu_or(m_da[ry], m_da[rx]); sr_nzvc()                                          0
+        // raqw1 (2d8)  m_aob = m_au; m_ir = m_irc; m_pc = m_au; m_dt = ext32(m_ftu)
+        //              alu_add(m_ftu, m_da[ry]); sr_xnzvc()                                           0
         // rrgw2 (27a)  m_ird = m_ir; set_16l(m_da[rx], m_aluo); m_au = m_pc + 2; read at m_aob        4
         // roaw1 (100)  m_aob = m_au; m_ir = m_irc; m_pc = m_au; alu_eor(m_da[rx], m_da[ry]); sr_nzvc()0
         // roaw2 (08b)  m_ird = m_ir; set_16l(m_da[ry], m_aluo); m_au = m_pc + 2; read at m_aob        4
@@ -1850,6 +1857,8 @@ public sealed partial class M68000
 
         // morw1 (299)  m_aob = m_au; m_ir = m_irc; m_pc = m_au; m_au = m_at; alu_or8(m_dt, m_dbin);
         //              sr_nzvc(); read at m_aob                                                       4
+        // maqw1 (2f3)  m_aob = m_au; m_ir = m_irc; m_pc = m_au; m_dt = ext32(m_ftu); m_au = m_at
+        //              alu_add(m_ftu, m_dbin); sr_xnzvc(); read at m_aob                              4
         await TrailingFetchAsync();                                // morw1 — m_pc = m_au, the one read
         if (_busFaulted)
         {
