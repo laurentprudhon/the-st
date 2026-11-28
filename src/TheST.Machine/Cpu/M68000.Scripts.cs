@@ -1993,21 +1993,6 @@ public sealed partial class M68000
                 //   (`m_aob = m_pc`), and both classes' flags are the listing's pair — `sr_nzvc` on the
                 //   low word, `sr_nz_u` on the high one.
                 //
-                // rmrw1 (2fa)  m_aob = m_da[rx]; m_ir = m_irc; m_dbout = m_da[ry]; m_pc = m_au
-                //              m_au = m_da[rx] + 2; alu_and(m_da[ry], 0xffff); sr_nzvc()
-                //              write m_dbout at m_aob                                                 4
-                // mmrw1 (3ab)  m_aob = m_da[rx]; m_dbout = m_dbin; m_pc = m_au; m_au = m_da[rx] + 2
-                //              alu_and(m_dbin, 0xffff); sr_nzvc(); write m_dbout at m_aob             4
-                // rmrl1 (2f9)  m_aob = m_da[rx]; m_dbout = high16(m_da[ry]); m_alub = high16(m_da[ry])
-                //              m_pc = m_au; m_au = m_da[rx] + 2; write m_dbout at m_aob               4
-                // rmrl2 (23f)  m_aob = m_au; m_ir = m_irc; m_dbout = m_da[ry]; m_au = m_pc
-                //              alu_and(m_da[ry], 0xffff); sr_nzvc(); write m_dbout at m_aob           4
-                // rmrl3 (258)  m_aob = m_au; m_ird = m_ir; m_pc = m_au; m_au = m_au + 2
-                //              alu_and(m_alub, 0xffff); sr_nz_u(); read at m_aob                      4
-                // mmrl1 (3a9)  m_aob = m_da[rx]; m_dbout = m_alue; m_pc = m_au; m_au = m_da[rx] + 2
-                //              alu_and(m_dbin, 0xffff); sr_nzvc(); write m_dbout at m_aob             4
-                // mmrl2 (3aa)  m_aob = m_au; m_ir = m_irc; m_dbout = m_aluo; m_au = m_au + 2
-                //              alu_and(m_alub, 0xffff); sr_nz_u(); write m_dbout at m_aob             4
                 // mmrw2 (025)  m_aob = m_pc; m_ir = m_irc; m_au = m_pc + 2                            0
                 uint address = GetA(reg);
                 BeginFetchState();                             // mmrw1 — m_pc = m_au
@@ -2030,22 +2015,8 @@ public sealed partial class M68000
                 //   `TrailingFetchAsync` here. A long store is `rmil1`/`rmil2`/`rmil3` (`--op 20c0`,
                 //   the step and the read in `rmil3`) or `mmil1`/`mmil2` then `mmiw2` (`--op 20d0`).
                 //
-                // rmiw1 (2fe)  m_aob = m_da[rx]; m_ir = m_irc; m_dbout = m_da[ry]; m_pc = m_au
-                //              m_au = m_da[rx] + 2; alu_and(m_da[ry], 0xffff); sr_nzvc()
-                //              write m_dbout at m_aob                                                 4
-                // mmiw1 (3af)  m_aob = m_da[rx]; m_ir = m_irc; m_dbout = m_dbin; m_pc = m_au
-                //              m_au = m_da[rx] + 2; alu_and(m_dbin, 0xffff); sr_nzvc()
-                //              write m_dbout at m_aob                                                 4
-                // rmil1 (2fd)  m_aob = m_da[rx]; m_dbout = high16(m_da[ry]); m_alub = high16(m_da[ry])
-                //              m_pc = m_au; m_au = m_da[rx] + 2; write m_dbout at m_aob               4
-                // rmil2 (23c)  m_aob = m_au; m_ir = m_irc; m_dbout = m_da[ry]; m_au = m_au + 2
-                //              alu_and(m_da[ry], 0xffff); sr_nzvc(); write m_dbout at m_aob           4
                 // rmil3 (23d)  m_aob = m_pc; m_ird = m_ir; m_da[rx] = m_au; m_au = m_pc + 2
                 //              alu_and(m_alub, 0xffff); sr_nz_u(); read at m_aob                      4
-                // mmil1 (3ad)  m_aob = m_da[rx]; m_dbout = m_alue; m_pc = m_au; m_au = m_da[rx] + 2
-                //              alu_and(m_dbin, 0xffff); sr_nzvc(); write m_dbout at m_aob             4
-                // mmil2 (3ae)  m_aob = m_au; m_ir = m_irc; m_dbout = m_aluo; m_au = m_au + 2
-                //              alu_and(m_alub, 0xffff); sr_nz_u(); write m_dbout at m_aob             4
                 // mmiw2 (349)  m_aob = m_pc; m_ird = m_ir; m_da[rx] = m_au; m_au = m_pc + 2
                 //              read at m_aob                                                          4
                 uint address = GetA(reg);
@@ -2122,6 +2093,16 @@ public sealed partial class M68000
 
             case 5:                                            // (d16,An) — rmdw1/rmdw2/b/mmrw3
             {
+                //   ours: the displacement read is `rmdw1` (`(d16,An)`'s word form), `rmdl1` (its long
+                //   form) or `mmdw1` (either form with a memory source, which ALUs the extension word
+                //   and reads); the store is `WriteMoveAsync`'s, named there once for every class.
+                //
+                // rmdw1 (2da)  m_aob = m_au; m_pc = m_au; m_au = ext32(m_dbin) + m_da[rx]
+                //              read at m_aob                                                          4
+                // rmdl1 (2de)  m_aob = m_au; m_pc = m_au; m_au = ext32(m_dbin) + m_da[rx]
+                //              read at m_aob                                                          4
+                // mmdw1 (38a)  m_aob = m_au; m_pc = m_au; m_au = ext32(m_aluo) + m_da[rx]
+                //              alu_and(m_dbin, 0xffff); sr_nzvc(); read at m_aob                      4
                 BeginFetchState();                             // rmdw1 — m_pc = m_au
                 ushort displacement = await FetchAsync();
                 if (_busFaulted)
@@ -2293,6 +2274,27 @@ public sealed partial class M68000
     {
         if (size == 1)
         {
+            //   ours: the store states of every class that reaches this branch — `rmrw1`/`mmrw1` for
+            //   `(An)`, `rmiw1`/`mmiw1` for `(An)+`, `rmdw2` for `(d16,An)` and the indexed shape,
+            //   `maww2` for the memory-source store and the absolutes — named once, here, because the
+            //   write is here. The states' `m_pc = m_au`, ALU and flags are the caller's
+            //   (`MoveScriptAsync`, the case's `BeginFetchState`).
+            //
+            // rmrw1 (2fa)  m_aob = m_da[rx]; m_ir = m_irc; m_dbout = m_da[ry]; m_pc = m_au
+            //              m_au = m_da[rx] + 2; alu_and(m_da[ry], 0xffff); sr_nzvc()
+            //              write m_dbout at m_aob                                                     4
+            // mmrw1 (3ab)  m_aob = m_da[rx]; m_dbout = m_dbin; m_pc = m_au; m_au = m_da[rx] + 2
+            //              alu_and(m_dbin, 0xffff); sr_nzvc(); write m_dbout at m_aob                 4
+            // rmiw1 (2fe)  m_aob = m_da[rx]; m_ir = m_irc; m_dbout = m_da[ry]; m_pc = m_au
+            //              m_au = m_da[rx] + 2; alu_and(m_da[ry], 0xffff); sr_nzvc()
+            //              write m_dbout at m_aob                                                     4
+            // mmiw1 (3af)  m_aob = m_da[rx]; m_ir = m_irc; m_dbout = m_dbin; m_pc = m_au
+            //              m_au = m_da[rx] + 2; alu_and(m_dbin, 0xffff); sr_nzvc()
+            //              write m_dbout at m_aob                                                     4
+            // rmdw2 (2db)  m_aob = m_au; m_ir = m_irc; m_dbout = m_da[ry]; m_au = m_pc + 2
+            //              alu_and(m_da[ry], 0xffff); sr_nzvc(); write m_dbout at m_aob               4
+            // maww2 (389)  m_aob = m_au; m_ird = m_ir; m_dbout = m_aluo; m_au = m_pc + 2
+            //              write m_dbout at m_aob                                                     4
             await WriteMoveWordAsync(address, (ushort)value);
             return;
         }
@@ -2312,6 +2314,20 @@ public sealed partial class M68000
                 return;
 
             case MoveLongFlags.AfterFirstWord:
+                //   ours: `rmrl1`-`rmrl3` (`(An)`) and `rmil1`/`rmil2` (`(An)+`) expanded here, where
+                //   the two words and both flag updates are; `rmil3`, whose step is the case's, keeps
+                //   its line in case 3 and the read in `TrailingFetchAsync`.
+                //
+                // rmrl1 (2f9)  m_aob = m_da[rx]; m_dbout = high16(m_da[ry]); m_alub = high16(m_da[ry])
+                //              m_pc = m_au; m_au = m_da[rx] + 2; write m_dbout at m_aob               4
+                // rmrl2 (23f)  m_aob = m_au; m_ir = m_irc; m_dbout = m_da[ry]; m_au = m_pc
+                //              alu_and(m_da[ry], 0xffff); sr_nzvc(); write m_dbout at m_aob           4
+                // rmrl3 (258)  m_aob = m_au; m_ird = m_ir; m_pc = m_au; m_au = m_au + 2
+                //              alu_and(m_alub, 0xffff); sr_nz_u(); read at m_aob                      4
+                // rmil1 (2fd)  m_aob = m_da[rx]; m_dbout = high16(m_da[ry]); m_alub = high16(m_da[ry])
+                //              m_pc = m_au; m_au = m_da[rx] + 2; write m_dbout at m_aob               4
+                // rmil2 (23c)  m_aob = m_au; m_ir = m_irc; m_dbout = m_da[ry]; m_au = m_au + 2
+                //              alu_and(m_da[ry], 0xffff); sr_nzvc(); write m_dbout at m_aob           4
                 await WriteMoveWordAsync(address, (ushort)High16(value));   // rmrl1 / rmil1
                 if (_busFaulted)
                 {
@@ -2329,6 +2345,14 @@ public sealed partial class M68000
                 return;
 
             case MoveLongFlags.HighBeforeFirstWord:
+                //   ours: `rmdl2`/`rmdl3` are `(d16,An)`'s and the indexed shape's long store, the high
+                //   word's `sr_nz_u` first — the placement the corpus measures, not a preference.
+                //
+                // rmdl2 (2be)  m_aob = m_au; m_dbout = high16(m_da[ry]); m_alub = high16(m_da[ry])
+                //              m_au = m_au + 2; alu_and(high16(m_da[ry]), 0xffff); sr_nz_u()
+                //              write m_dbout at m_aob                                                 4
+                // rmdl3 (2df)  m_aob = m_au; m_ir = m_irc; m_dbout = m_da[ry]; m_au = m_pc + 2
+                //              alu_and(m_da[ry], 0xffff); sr_nzvc(); write m_dbout at m_aob           4
                 MoveLongHighFlags(value);                      // rmdl2
                 await WriteMoveWordAsync(address, (ushort)High16(value));
                 if (_busFaulted)
@@ -2347,6 +2371,17 @@ public sealed partial class M68000
                 return;
 
             default:                                           // BetweenWords
+                //   ours: the memory-source long stores — `mmrl1`/`mmrl2` (`(An)`) and `mmil1`/`mmil2`
+                //   (`(An)+`) — where the two words go out with the flags between them.
+                //
+                // mmrl1 (3a9)  m_aob = m_da[rx]; m_dbout = m_alue; m_pc = m_au; m_au = m_da[rx] + 2
+                //              alu_and(m_dbin, 0xffff); sr_nzvc(); write m_dbout at m_aob             4
+                // mmrl2 (3aa)  m_aob = m_au; m_ir = m_irc; m_dbout = m_aluo; m_au = m_au + 2
+                //              alu_and(m_alub, 0xffff); sr_nz_u(); write m_dbout at m_aob             4
+                // mmil1 (3ad)  m_aob = m_da[rx]; m_dbout = m_alue; m_pc = m_au; m_au = m_da[rx] + 2
+                //              alu_and(m_dbin, 0xffff); sr_nzvc(); write m_dbout at m_aob             4
+                // mmil2 (3ae)  m_aob = m_au; m_ir = m_irc; m_dbout = m_aluo; m_au = m_au + 2
+                //              alu_and(m_alub, 0xffff); sr_nz_u(); write m_dbout at m_aob             4
                 MoveLongLowFlags(value);                       // mmrl1 / mall2
                 await WriteMoveWordAsync(address, (ushort)High16(value));
                 if (_busFaulted)

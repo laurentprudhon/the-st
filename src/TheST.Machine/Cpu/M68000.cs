@@ -781,10 +781,19 @@ public sealed partial class M68000 : Chip
         //   (`Run`'s `AuPlusTwo`), so it is not here. And the two queue copies are taken after the
         //   read because the read is what fills `_irc`: a script whose own state *is* the read calls
         //   this helper itself (`nnml1`/`morl1`, and the `MOVE` store that issues it before its
-        //   write), and then the pair's read is already spent and only the copies run.
+        //   write), and then the pair's read is already spent and only the copies run. And a `MOVE`
+        //   long destination's own closing read is one of three states — `rmrl3` for a source that
+        //   took no bus cycle, `mmrw2`+`mmrw3` for the absolute-long class, `mmiw2` for `(An)+` — so
+        //   `rmrl3` is named here as well as in `WriteMoveAsync`, where its `sr_nz_u` runs: two
+        //   methods, so the checker's order test leaves it out (its position says nothing).
+        //
+        //   rmrl3 is the same read for a `MOVE` long destination whose source took no bus cycle —
+        //   named in `WriteMoveAsync` too, where its `sr_nz_u` runs, so the order test leaves it out.
         //
         // b (363) + mmrw3 (34c)  m_aob = m_au; m_ir = m_irc; m_pc = m_au;
         //              m_ird = m_ir; read at m_aob                                                  0+4
+        // rmrl3 (258)  m_aob = m_au; m_ird = m_ir; m_pc = m_au; m_au = m_au + 2
+        //              alu_and(m_alub, 0xffff); sr_nz_u(); read at m_aob                              4
         if (!_busFaulted)
         {
             await ClocksAsync(_own, prefetch: true);   // the instruction's own work, before its closing fetch
