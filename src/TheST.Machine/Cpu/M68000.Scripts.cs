@@ -311,11 +311,16 @@ public sealed partial class M68000
     async ValueTask ReadLongOperandAsync(uint address)
     {
         // adrl1, adrl2 — the operand's two words, each state one read (`microcode-walk.py --op 8090`).
+        // The two source classes that rename the pair are named here too, where the reads are: `ablw3`
+        // is the first read of an absolute source and `pinl1`…`pinl3` the post-increment's (its latch in
+        // `pinl2`, its read in `pinl3`, its register commit `ReadLongEaAsync`'s).
         //
         //   ours: adrl2's latch (`m_alub = m_dbin; m_alue = m_dbin`) is bound to the *first* read's
         //   result here, because that read is what fills `m_dbin`; the adder's moves are the derivation's.
         //
         // adrl1 (00b)  m_aob = m_da[ry]; m_au = m_da[ry] + 2; alu_and(m_dbin, 0xffff); read at m_aob  4
+        // ablw3 (008)  m_aob = m_au; m_au = m_au + 2; alu_and(m_dbin, 0xffff); read at m_aob          4
+        // pinl1 (00f)  m_aob = m_da[ry]; m_au = m_da[ry] + 2; alu_and(m_dbin, 0xffff); read at m_aob  4
         _alub = await ReadWordAsync(address);              // adrl1 — m_dbin -> m_alub, m_alue
         if (_busFaulted)
         {
@@ -325,6 +330,8 @@ public sealed partial class M68000
 
         // adrl2 (005)  m_aob = m_au; m_alub = m_dbin; m_alue = m_dbin; m_at = m_au; m_au = m_pc + 2;
         //              read at m_aob                                                                  4
+        // pinl2 (21a)  m_aob = m_au; m_alub = m_dbin; m_alue = m_dbin; m_at = m_au; m_au = m_au + 2   0
+        // pinl3 (21b)  m_da[ry] = m_au; m_au = m_pc + 2; read at m_aob                                4
         _dbin = await ReadWordAsync(address + 2);          // adrl2 — m_dbin
     }
 
@@ -443,6 +450,12 @@ public sealed partial class M68000
                 break;
 
             case 4:                                        // pais — pdcl1 (2 clocks), pdcl2 (the decimal)
+                //   ours: `pdcl1`'s decrement and its 2 clocks are the adder and `IdleAsync`; `pdcl2`'s
+                //   read is the operand block's first one (`ReadLongOperandAsync`, `adrl1`), which is why
+                //   the state is named here, where the class's register commit is, and not above that read.
+                //
+                // pdcl1 (179)  m_au = m_da[ry] - 4; alu_and(m_dbin, 0xffff)                           2
+                // pdcl2 (17a)  m_aob = m_au; m_da[ry] = m_au; m_au = m_au + 2; read at m_aob          4
                 address = GetA(reg) - 4;
                 await IdleAsync();
                 SetA(reg, address);
@@ -482,6 +495,16 @@ public sealed partial class M68000
                 break;
 
             default:                                       // mode 7 — the absolute shapes only
+                //   ours: `abww1` is the word form's one read and `ablw1`/`ablw2` the long form's pair;
+                //   `m_at`/`m_au`'s `ext32` is the address's own build, and `m_pc = m_au` is the fetch
+                //   state's — `ablw1` has none, which is why the long form's second read sets it. The
+                //   operand's first word, for a source that has one, is `ablw3` of `ReadLongOperandAsync`.
+                //
+                // abww1 (00e)  m_aob = m_au; m_pc = m_au; m_dcr = 0; m_at = ext32(m_dbin)
+                //              m_au = ext32(m_dbin); read at m_aob                                    4
+                // ablw1 (1e6)  m_aob = m_au; set_16h(m_at, m_dbin); m_au = m_au + 2; read at m_aob    4
+                // ablw2 (00d)  m_aob = m_au; m_pc = m_au; m_dcr = 0; set_16l(m_at, m_dbin)
+                //              m_au = merge_16_32(high16(m_at), m_dbin); read at m_aob                4
                 if (reg == 0)
                 {
                     BeginFetchState();                     // abww1 — m_pc = m_au
