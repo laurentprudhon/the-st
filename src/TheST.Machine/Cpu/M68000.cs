@@ -787,13 +787,15 @@ public sealed partial class M68000 : Chip
         //   `rmrl3` is named here as well as in `WriteMoveAsync`, where its `sr_nz_u` runs: two
         //   methods, so the checker's order test leaves it out (its position says nothing).
         //
-        //   rmrl3 is the same read for a `MOVE` long destination whose source took no bus cycle —
-        //   named in `WriteMoveAsync` too, where its `sr_nz_u` runs, so the order test leaves it out.
+        //   `rmrl3` is a `MOVE` long destination's own closing read (a source that took no bus cycle)
+        //   and `rrgl2` the register destination's — each named in `WriteMoveAsync`/case 0 too, where
+        //   its write runs, so the order test leaves both out.
         //
         // b (363) + mmrw3 (34c)  m_aob = m_au; m_ir = m_irc; m_pc = m_au;
         //              m_ird = m_ir; read at m_aob                                                  0+4
         // rmrl3 (258)  m_aob = m_au; m_ird = m_ir; m_pc = m_au; m_au = m_au + 2
         //              alu_and(m_alub, 0xffff); sr_nz_u(); read at m_aob                              4
+        // rrgl2 (278)  m_ird = m_ir; m_da[rx] = m_at; alu_and(high16(m_da[ry]), 0xffff); read at m_aob4
         if (!_busFaulted)
         {
             await ClocksAsync(_own, prefetch: true);   // the instruction's own work, before its closing fetch

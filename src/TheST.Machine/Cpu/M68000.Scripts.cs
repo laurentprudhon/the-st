@@ -1978,6 +1978,12 @@ public sealed partial class M68000
                 return;
 
             case 1:                                            // MOVEA — rrgm1/rrgl2, no flag call at all
+                //   ours: `rrgm1` is the word form's head — its `m_at`, the ALU and the flags are
+                //   `MoveScriptAsync`'s — and `rrgl1` the long one's (case 0); the tail is `rrgl2`,
+                //   named in `TrailingFetchAsync` too, where its read is.
+                //
+                // rrgm1 (279)  m_aob = m_au; m_ir = m_irc; m_pc = m_au; m_at = ext32(m_da[ry])
+                //              m_au = m_au + 2                                                        0
                 SetA(reg, size == 2 ? value : Ext32((ushort)value));
                 BeginFetchState();
                 await TrailingFetchAsync();
