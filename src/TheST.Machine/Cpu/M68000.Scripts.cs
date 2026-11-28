@@ -3795,6 +3795,14 @@ public sealed partial class M68000
         // dvs02 — the divisor into m_alub and into the working register's high word, the dividend's low
         // word into the shift register, and the divisor's flags (which is how the next state reads its
         // sign without touching it again).
+        //
+        //   ours: a memory operand has already arrived in `m_dbin`, which is `dvs01` — the same state
+        //   with the operand's home changed — so both lines sit above the one group of latches.
+        //
+        // dvs02 (0ae)  m_alub = m_da[ry]; m_alue = m_da[rx]; m_pc = m_au; set_16h(m_at, m_da[ry])
+        //              alu_and(m_da[ry], 0xffff); sr_nzvc()                                           2
+        // dvs01 (0ac)  m_alub = m_dbin; m_alue = m_da[rx]; m_pc = m_au; set_16h(m_at, m_dbin)
+        //              alu_and(m_dbin, 0xffff); sr_nzvc()                                             2
         _alub = operand.Value & 0xFFFF;
         _alue = dividend & 0xFFFF;
         at = _alub << 16;
@@ -3806,6 +3814,9 @@ public sealed partial class M68000
         // is complemented first, so the loop still divides magnitudes while the dividend keeps its own
         // sign for the epilogue), positive divisor. `alu_sub(m_alub, 0)` is the divisor's own sign read
         // back out of the ALU, N being bit 15 of the word.
+        //
+        // dvs03 (0c9)  m_t = (m_isr & SR_Z) ? 2 : (m_isr & SR_N) ? 1 : 0; alu_sub(m_alub, 0x0000)
+        //              sr_nzvc(); else if(m_t == 1)                                                   2
         int sign = (_isr & FlagZ) != 0 ? 2 : (_isr & FlagN) != 0 ? 1 : 0;
         AluSub16(_alub, 0);
         SrNzvc();
@@ -3813,6 +3824,13 @@ public sealed partial class M68000
 
         if (sign == 2)
         {
+            //   ours: the entry pair DIVU names, at the same addresses — `dvur2`/`dvur3` are this
+            //   family's own copies of `trap1`/`trap2` (the second fusing `b`'s `m_pc = m_au` in), and
+            //   `trap3`…`trap9` are pasted once, in `CheckAsync`'s block; both methods name the pair.
+            //
+            // dvur2 (0e3)  m_ftu = m_sr; m_au = m_pc - 2                                              2
+            // dvur3 (217)  m_sr = (m_sr & ~SR_T) | SR_S; update_user_super(); update_interrupt()
+            //              m_pc = m_au; alu_and(m_au, 0xffff); m_au = m_da[16] - 2                    2
             await EnterExceptionAsync(5, 0);
             return;
         }
@@ -3835,6 +3853,14 @@ public sealed partial class M68000
         // tree the fetch state's copy is not yet writable — see the plan §8 item 3 — so the latch is
         // the measured equivalent DIVU uses), because this family's trailing fetch comes *after* the
         // loop and `_pc` therefore does not hold the consumed position.
+        //
+        //   ours: `dvs05` is this same block with `m_alub = m_aluo` already spent — the
+        //   negative-divisor branch above does that half — so both lines sit above the one group.
+        //
+        // dvs04 (0a3)  set_16l(m_at, high16(m_da[rx])); m_au = merge_16_32(0, m_ftu) + 1
+        //              alu_and(high16(m_da[rx]), 0xffff); sr_nzvc()                                   2
+        // dvs05 (063)  m_alub = m_aluo; set_16l(m_at, high16(m_da[rx]))
+        //              m_au = merge_16_32(0, m_ftu) + 1; alu_and(high16(m_da[rx]), 0xffff); sr_nzvc() 2
         AtEqualsAu();          // m_at = m_au — the position the adder is about to spend
         at = Set16L(at, (ushort)(High16(dividend)));
         ConstToFtu(15);
@@ -3849,6 +3875,8 @@ public sealed partial class M68000
         // dvs06 — the dividend's own sign decides whether the first subtraction is a plain one or a
         // complemented one: a negative dividend is complemented here (its high word, through the borrow
         // chain), which is the "divide the magnitudes" step for the other operand.
+        //
+        // dvs06 (176)  m_t = m_isr & SR_N; alu_sub(m_da[rx], 0x0000)                                  2
         flag = (_isr & FlagN) != 0;
         AluSub16(dividend, 0);
         await IdleAsync();
@@ -3858,6 +3886,7 @@ public sealed partial class M68000
         }
 
         // dvs07 — positive dividend: the ordinary overflow test, high half minus divisor.
+        // dvs07 (042)  alu_sub(m_alub, m_at); sr_nzvc()                                               2
         AluSub16(_alub, at);
         SrNzvc();
         await IdleAsync();
@@ -3867,11 +3896,14 @@ public sealed partial class M68000
         // dvs10 / dvs11 — the negative dividend: complement the high word with the borrow chain
         // (alu_subc, whose borrow-in is the previous subtract's C — that is what carries through the
         // thirty-two bits), then the overflow test against the complemented value.
+        //
+        // dvs10 (0c2)  m_alue = m_aluo; alu_subc(high16(m_da[rx]), 0x0000)                            2
         _alue = _aluo;
         AluSubC16(High16(dividend), 0);
         await IdleAsync();
 
         // dvs11
+        // dvs11 (177)  set_16l(m_at, m_aluo); alu_sub(m_alub, m_aluo); sr_nzvc()                      2
         at = Set16L(at, (ushort)(_aluo));
         AluSub16(_alub, _aluo);
         SrNzvc();
@@ -3880,6 +3912,8 @@ public sealed partial class M68000
     dvs08:
         // dvs08 — the borrow is the overflow verdict, exactly as in DIVU: no borrow means the quotient
         // will not fit, and the exit is dvuma's (N and V, register untouched).
+        //
+        // dvs08 (216)  m_t = m_isr & SR_C; alu_and(m_at, 0xffff); sr_nzvc()                           2
         flag = (_isr & FlagC) != 0;
         AluAnd16(at, 0xFFFF);
         SrNzvc();
@@ -3889,6 +3923,8 @@ public sealed partial class M68000
             // dvumz — the quotient does not fit, so the loop never runs: the die restores the adder
             // from its latch in this state (`m_au = m_pc + 2`) and reads at the latched position, which
             // is why this exit is one state, not the loop's tail
+            //
+            // dvumz (2d5)  m_aob = m_pc; m_ir = m_irc; m_au = m_pc + 2                                0
             AuEqualsAt();
             goto dvuma;
         }
@@ -3898,6 +3934,8 @@ public sealed partial class M68000
         // dvs0f after a restore, so it is the same "bring down a bit" state DIVU calls dvum5. Its
         // `m_au = m_au - 1` is the counter's step — the adder, counting down from the field register's
         // constant plus one.
+        //
+        // dvs09 (295)  m_au = m_au - 1; alu_sla0(m_aluo)                                              2
         AuMinusOne();
         AluSla(0);
         await IdleAsync();
@@ -3906,6 +3944,9 @@ public sealed partial class M68000
         // dvs0c — the comparison: remainder's high half minus divisor, the pre-subtract remainder copied
         // into the working register, and the counter's zero test (`!(m_au & 0x3f)`, the six low bits —
         // the adder is shaped like a small address) as the last bit's exit.
+        //
+        // dvs0c (2d6)  m_t = !(m_au & 0x3f); set_16l(m_at, m_aluo); alu_sub(m_alub, m_aluo)
+        //              sr_nzvc()                                                                      2
         flag = AuZeroOnSixBits;
         at = Set16L(at, (ushort)(_aluo));
         AluSub16(_alub, _aluo);
@@ -3921,6 +3962,8 @@ public sealed partial class M68000
     dvs0d:
         // dvs0d — the borrow test that DIVU calls dvumb: a borrow sends the loop to the restore state
         // (dvs0f), no borrow to the shift that brings in a 1 (dvs0a).
+        //
+        // dvs0d (3ed)  m_t = m_isr & SR_C                                                             2
         flag = (_isr & FlagC) != 0;
         await IdleAsync();
         if (flag)
@@ -3932,6 +3975,7 @@ public sealed partial class M68000
 
     dvs0a:
         // dvs0a — the shift with a 1 at the bottom: the subtraction stood, so this quotient bit is a 1.
+        // dvs0a (2d4)  m_au = m_au - 1; alu_sla1(m_aluo)                                              2
         AuMinusOne();
         AluSla(1);
         await IdleAsync();
@@ -3940,6 +3984,8 @@ public sealed partial class M68000
     dvs0f:
         // dvs0f — the restore: the pre-subtract remainder's flags back from the working register, then
         // the 0-in shift at dvs09.
+        //
+        // dvs0f (294)  alu_and(m_at, 0xffff); sr_nzvc()                                               2
         AluAnd16(at, 0xFFFF);
         SrNzvc();
         await IdleAsync();
@@ -3948,6 +3994,13 @@ public sealed partial class M68000
     dvs0e:
         // dvs0e — the division loop is done; the last quotient bit is still to be shifted in, and which
         // way depends on the last comparison's borrow, so the epilogue starts with that branch.
+        //
+        //   ours: `dvs0e` is stated here, after `dvs0a` and `dvs0f`, because this is where the branch
+        //   runs; the listing puts it 26th, between `dvs0d` and `dvs0a`, so `--complete` reads one of
+        //   this family's two inversions (the other is `dvs1c`'s, below) and the line stays on its
+        //   statement. The state's own statement is the same carry test as `dvs0d`'s, at the loop's exit.
+        //
+        // dvs0e (32d)  m_t = m_isr & SR_C                                                             2
         flag = (_isr & FlagC) != 0;
         await IdleAsync();
         if (flag)
@@ -3959,6 +4012,7 @@ public sealed partial class M68000
 
     dvs13:
         // dvs13 — the last bit was a 1: the subtraction stands, and its quotient bit is shifted in.
+        // dvs13 (254)  set_16l(m_at, m_aluo); alu_sla1(m_aluo)                                        2
         at = Set16L(at, (ushort)(_aluo));
         AluSla(1);
         await IdleAsync();
@@ -3968,6 +4022,8 @@ public sealed partial class M68000
         // dvs12 — the last bit was a 0: restore, and shift in a 0. Its `m_au = m_au - 1` is a *dead*
         // decrement the loop has already left — the counter is not read again — which is why the adder
         // is restored at dvs14 and not at either of these two states.
+        //
+        // dvs12 (214)  m_au = m_au - 1; alu_sla0(m_aluo)                                              2
         AuMinusOne();
         AluSla(0);
         await IdleAsync();
@@ -3978,6 +4034,8 @@ public sealed partial class M68000
         // of the tails reads it: from here every exit (`dvuma`, `dvum4`, `leaa2`) is a closing read at
         // the latched position. The die states the same restore at each tail (`m_au = m_pc + 2`), and
         // one state earlier is the same machine because nothing between writes the adder or the bus.
+        //
+        // dvs14 (210)  alu_and(high16(m_at), 0xffff); sr_nzvc()                                       2
         AuEqualsAt();
         // the remainder's sign, read off the working register's high word; then the quotient's,
         // read off the dividend's own sign. Those two bits are the whole of the epilogue's decision.
@@ -3988,6 +4046,9 @@ public sealed partial class M68000
         // dvs15 — `m_alub = m_alue` keeps the quotient in reach (m_alue is where the low half's tail
         // holds it) while the dividend's sign is latched: the remainder must follow the dividend, not the
         // quotient.
+        //
+        // dvs15 (211)  m_t = m_isr & SR_N; m_alub = m_alue; alu_and(high16(m_da[rx]), 0xffff)
+        //              sr_nzvc()                                                                      2
         flag = (_isr & FlagN) != 0;
         _alub = _alue;
         AluAnd16(High16(dividend), 0xFFFF);
@@ -4004,6 +4065,8 @@ public sealed partial class M68000
         // dvs16 — positive quotient: copy the remainder's high word down (set_16h(m_at, m_at) is
         // at_hi = at_lo, the value the epilogue works on), re-read the dividend's sign for the
         // remainder's, and branch on it.
+        //
+        // dvs16 (041)  m_t = m_isr & SR_N; set_16h(m_at, m_at); alu_and(m_alub, 0xffff); sr_nzvc()    2
         flag = (_isr & FlagN) != 0;
         at = (at & 0xFFFF) | ((at & 0xFFFF) << 16);            // set_16h(m_at, m_at)
         AluAnd16(_alub, 0xFFFF);
@@ -4018,6 +4081,7 @@ public sealed partial class M68000
 
     dvs1d:
         // dvs1d — negative quotient: the same two fetches, then the other pair of exits.
+        // dvs1d (0c1)  m_t = m_isr & SR_N; set_16h(m_at, m_at); alu_and(m_alub, 0xffff); sr_nzvc()    2
         flag = (_isr & FlagN) != 0;
         at = (at & 0xFFFF) | ((at & 0xFFFF) << 16);
         AluAnd16(_alub, 0xFFFF);
@@ -4033,6 +4097,9 @@ public sealed partial class M68000
     dvs17:
         // dvs17 — positive quotient, positive dividend: no complement, the result is final. The `if` is
         // on the *remainder's* sign because a zero remainder or a zero quotient takes the other door.
+        //
+        // dvs17 (04d)  m_aob = m_pc; m_ir = m_irc; m_t = m_isr & SR_N; set_16l(m_at, m_aluo)
+        //              m_au = m_pc + 2; alu_and(m_aluo, 0xffff); sr_nzvc()                            0
         flag = (_isr & FlagN) != 0;
         at = Set16L(at, (ushort)(_aluo));
         AluAnd16(_aluo, 0xFFFF);
@@ -4047,11 +4114,15 @@ public sealed partial class M68000
     dvs1a:
         // dvs1a / dvs1b — positive quotient, negative dividend: the remainder must be complemented, and
         // a zero remainder is left alone (Z or N sends it to the overflow-checked exit instead).
+        //
+        // dvs1a (0cd)  alu_sub(m_alub, 0x0000); sr_nzvc()                                             2
         AluSub16(_alub, 0);
         SrNzvc();
         await IdleAsync();
 
         // dvs1b
+        // dvs1b (0ce)  m_t = (m_isr & (SR_Z|SR_N)) != 0; m_alub = m_aluo; set_16l(m_at, m_aluo)
+        //              alu_sub(high16(m_at), 0x0000)                                                  2
         flag = (_isr & (FlagZ | FlagN)) != 0;
         _alub = _aluo;
         at = Set16L(at, (ushort)(_aluo));
@@ -4067,11 +4138,15 @@ public sealed partial class M68000
     dvs1f:
         // dvs1f / dvs20 — negative quotient, positive dividend: the quotient's magnitude is final, only
         // the remainder's sign is still to be decided.
+        //
+        // dvs1f (08a)  m_ir = m_irc; alu_sub(m_alub, 0x0000); sr_nzvc()                               2
         AluSub16(_alub, 0);
         SrNzvc();
         await IdleAsync();
 
         // dvs20
+        // dvs20 (049)  m_aob = m_pc; m_t = (m_isr & (SR_Z|SR_N)) != 0; set_16l(m_at, m_aluo)
+        //              m_au = m_pc + 2; alu_and(m_aluo, 0xffff); sr_nzvc()                            0
         flag = (_isr & (FlagZ | FlagN)) != 0;
         at = Set16L(at, (ushort)(_aluo));
         AluAnd16(_aluo, 0xFFFF);
@@ -4086,6 +4161,9 @@ public sealed partial class M68000
     dvs1e:
         // dvs1e — negative quotient, negative dividend: both complement, so the quotient is the
         // magnitude and the remainder keeps the dividend's (negative) sign.
+        //
+        // dvs1e (0ca)  m_t = m_isr & SR_N; m_alub = m_aluo; set_16l(m_at, m_aluo)
+        //              alu_sub(high16(m_at), 0x0000)                                                  2
         flag = (_isr & FlagN) != 0;
         _alub = _aluo;
         at = Set16L(at, (ushort)(_aluo));
@@ -4101,6 +4179,13 @@ public sealed partial class M68000
     dvs1c:
         // dvs1c — the remainder's complement into the high word (the low word already holds the
         // quotient), then leaa2.
+        //
+        //   ours: `dvs1c` closes the method but is the listing's last state (43rd); `leaa2` (41st) and
+        //   `dvum4` (42nd) are the shared tails both divisions expand, printed after it here — so
+        //   `--complete` counts that inversion with `dvs0e`'s and the line stays on its statement.
+        //
+        // dvs1c (251)  m_aob = m_pc; m_ir = m_irc; set_16h(m_at, m_aluo); m_au = m_pc + 2
+        //              alu_and(m_alub, 0xffff); sr_nzvc()                                             0
         at = (at & 0x0000FFFF) | (_aluo << 16);
         AluAnd16(_alub, 0xFFFF);
         SrNzvc();
@@ -4111,6 +4196,13 @@ public sealed partial class M68000
         // dvum4 / dvuma — the overflow exit, shared with DIVU: N and V (alu_over), Z and C cleared, the
         // register untouched, then the closing read. Every path to it costs the same two clocks, which is
         // why the corpus's shortest DIVS records sit just above their shortest DIVU ones.
+        //
+        //   ours: `dvum4` and `dvuma` are the pair DIVU's overflow block describes — `b`'s statements
+        //   with `m_pc`'s position, and `mmrw3`'s read with `alu_over` fused — and this tree spends
+        //   `TrailingFetchAsync` for both exits, here as there.
+        //
+        // dvum4 (2d1)  m_aob = m_pc; m_ir = m_irc; m_au = m_pc + 2                                    0
+        // dvuma (0e6)  m_ird = m_ir; alu_over(0x0000); sr_nzvc(); read at m_aob                       4
         AluOver();
         SrNzvc();
         await TrailingFetchAsync();
@@ -4120,6 +4212,8 @@ public sealed partial class M68000
         // leaa2 — the working register read whole is the result: quotient in the low word, remainder in
         // the high, written in one go (which is why DIVS's destination is never half-written the way
         // DIVU's is), then the closing read.
+        //
+        // leaa2 (066)  m_ird = m_ir; m_da[rx] = m_at; m_au = m_pc + 2; read at m_aob                  4
         _d[rx] = at;
         await TrailingFetchAsync();
     }
