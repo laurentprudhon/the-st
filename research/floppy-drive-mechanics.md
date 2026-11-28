@@ -9,7 +9,7 @@ Studied 2026-11-28, the fourth session of this stretch. Companion to `research/f
 Labels: `documented` (a source states it), `derived` (arithmetic on stated numbers), `inferred` (the ST's drive from a class representative), `unknown` (nothing states it). Tiers: T1 hardware-captured, T2 hardware-corrected, T3 emulator-derived.
 Sources are cited by number; the ledger's ids are stable across the campaign's studies.*
 
-> **Rulings — owner, 2026-11-28.** (1) **No disk**: no rotation, no index, **no synthetic index**; TOS's timeout ends the poll. (2) **Read and write are two separate capabilities**; the copy-protection asymmetry is §6.6. (3) **Write-back to the source**, as the disk; §6.7. (4) **Index jitter: nominal 0 for v1**; A11 open; the implications are §7.1 and §12.
+> **Rulings — owner, 2026-11-28.** (1) **No disk**: no rotation, no index, **no synthetic index**; TOS's timeout ends the poll. (2) **Read and write are two separate capabilities**; the copy-protection asymmetry is §6.6. (3) **A sector write is in place; a raw write creates a new file** and leaves the original source unmodified; the **write-protect tab** is a media property the end user can set or clear. §6.7. (4) **Index jitter: accepted nominal 0 for v1**; A11 open; the implications are §7.1 and §12.
 
 ---
 
@@ -23,9 +23,9 @@ Sources are cited by number; the ledger's ids are stable across the campaign's s
 | How is a byte written? | The FDC serializes MFM into `WD` pulses; each pulse toggles the head current between the two R/W coils (saturated recording). The **tunnel erase head behind the R/W gap** (the mechanism is Motorola's[108]; the 3.5" head is the inferred class, §6.2) trims both track edges: on about **500 µs** after writing starts, off about **1 ms** after it ends. The write gate must be true **18 ms after the last step** and **100 µs after a side change**; a write-protected disk ignores `WD`.[104][108][109] | 6 |
 | Where is the write splice? | At the **start of gap 2** (the 6/12 zero bytes) and **after the first byte of gap 3**; the FDC writes the gap, the data field and its CRC, **not the ID**. The first flux change after a rewrite sits at a different phase because the spindle speed varies, and the 12-byte zero preamble lets the DPLL resync. `Read Track` can read the splice bytes incorrectly; after a format the **index gap's first bytes may be ill-defined**.[23][106][110] | 6 |
 | What must the model expose? | A **`DriveSnapshot` at each frame boundary** — present, write-protected, motor, ready, track, side, head loaded, spindle angle, byte position, sector under the head, write gate, erase gate, activity, media version — and a **`TrackMap`** for the current track: blocks, sectors, splices, fuzzy/CRC flags, provenance. `design/disk-drive-model.md` §3. | 8–9 |
-| What must the write path do? | Check the **write capability** (standard vs raw), write the **exact bytes** into the track map at the FDC's byte cadence; keep the ID; rewrite gap 2, the data field, the CRC and the first gap-3 byte; **mark the splice and the undefined bytes**; respect the write-protect tab; bump the media version; **write the result back to the source image**. The mechanics are approximate; the bytes are exact. | 6, 8 |
+| What must the write path do? | Check the **write capability** (standard vs raw), write the **exact bytes** into the track map at the FDC's byte cadence; keep the ID; rewrite gap 2, the data field, the CRC and the first gap-3 byte; **mark the splice and the undefined bytes**; respect the write-protect tab; bump the media version; a **sector** write goes back to the source **in place**, a **raw** write creates a **new file** and leaves the original. The mechanics are approximate; the bytes are exact. | 6, 8 |
 | What can the ST **read** that it cannot **write**? | The asymmetry the protections use: the machine can read a **long track**, **fuzzy bits**, a **no-flux area**, a **half-track**, **duplicate IDs**, a **bad CRC**, a **long sector** and an **overlap**; the **standard** write path cannot make duplicate IDs/bad CRC/long sector, and **neither** path can make fuzzy bits, a no-flux gap, a half-track, a long track or a density change. The **raw `Write Track`** can make duplicate IDs/bad CRC/long sector/overlap. §6.6. | 6.6 |
-| Where does a write go? | To the **source image**, as to the disk: the loader opens it read-write, the write updates the track map and the file, `Flush` on eject/exit. A sector-only `.st`/`.msa`/`.dim` source cannot hold a raw track write; the store refuses/converts, and the host must not silently drop it. §6.7; `design/disk-drive-model.md` §5.3. | 6.7 |
+| Where does a write go? | A **sector** write goes to the **source image in place**, as to the disk. A **raw** `Write Track` is **copy-on-write**: a **new** `.stx`/`.stt` is created, the mount switches to it, and the **original source is unmodified**; a `.st`/`.msa`/`.dim` source is auto-converted to a new `.stx` for the raw write. The **write-protect tab** is a media property the end user can **set or clear**; a protected disk refuses. §6.7; `design/disk-drive-model.md` §5.3. | 6.7 |
 | What is **not** modelled? | The spin-up curve, actuator resonance/micro-stepping, the analogue read/write chain, coercivity and residual magnetisation, head wear, the ST drive's exact erase timing and current, and the index phase tolerance. These are A1–A11 in `design/emulator-limitations.md` §6.1. | 12 |
 
 ---
@@ -271,7 +271,7 @@ The FDC's Write Sector command writes **from gap 2 through the first byte of gap
 
 ### 6.4 Write protect, disk change, and the media version
 
-`documented` `WRITE PROTECT` is true when the write-inhibit hole is **open**; the drive inhibits writing and the FDC reports write-protect in its status.[104] §8.3.11; [44] §5. `derived` The model checks `WriteProtected` **before** it asserts `WriteGate`; a write command on a protected disk returns the FDC's write-protect status and changes no bytes.
+`documented` `WRITE PROTECT` is true when the write-inhibit hole is **open**; the drive inhibits writing and the FDC reports write-protect in its status.[104] §8.3.11; [44] §5. `derived` The model checks `WriteProtected` **before** it asserts `WriteGate`; a write command on a protected disk returns the FDC's write-protect status and changes no bytes. The tab is a **media property the end user can set or clear** at runtime (`DiskMedia.SetWriteProtected`); the drive's `WPRT` and the snapshot follow, and the visual shows the tab open/closed. The tab is not the source file's read-only permission.
 
 `documented` `DISK CHANGE` is true on power-on or disk removal and returns false when a disk is installed **and** a STEP is received with the drive selected.[104] §8.3.12. `derived` The ST's 14-pin connector may not carry the signal (the pin page does not list it; the internal 34-pin header does); the model can use a **media version** and a host-side insertion event rather than a pin.
 
@@ -304,13 +304,15 @@ The FDC's Write Sector command writes **from gap 2 through the first byte of gap
 
 `derived` The byte map carries all but `half-track` and `density change`; those need the flux layer, so the model can **flag** them but not draw them. The read flags are permissive (the machine's documented abilities); the actual decode is the FDC's (CRC, DAM, DPLL). A **sector write on a long track** is a local mixed rate, not a deliberate density change: the written block carries 1 024 ticks against the track's 1 018.5, and the source's `.stx` timing can carry it; a `.st` cannot.
 
-### 6.7 Write-back to the source
+### 6.7 Write-back: in place and copy-on-write
 
-`derived` The source image is the disk. The loader opens it read-write; a write updates the track map **and** the file; `Flush` on eject/exit. The real disk has no undo; the host may keep a backup, but the model writes in place.
+`derived` A **sector** write is in place: the source image is the disk, the loader opens it read-write, the sector goes to the file, `Flush` on eject/exit. A **raw** `Write Track` — including a **Format**, which is a Write Track with the standard layout — is **copy-on-write**: a **new** `.stx`/`.stt` is created from the current image, the whole-track write applies there, and the mount switches to the new file; the **original source is unmodified**. A `.st`/`.msa`/`.dim` source has no track image, so the raw write **auto-converts** to a new `.stx` (the full track image); the original stays. The new file's name is the host's choice (`<stem>.stx`, a numbered suffix if taken); the model never overwrites an original.
 
-`derived` The source format's own limit is separate from the drive's: `.stx`/`.stt` carry the track bytes, IDs/CRC/status and (STX) the fuzzy mask, so a sector or raw write can be written back; `.st`/`.msa`/`.dim` carry 512-byte sectors only, so a raw Write Track is **not representable** — the store refuses or the host converts a `.stx`/`.stt`; it must not silently drop the raw bytes. A write clears the fuzzy mask in the written range; the sector descriptor's CRC/status is recomputed; the track length and offsets stay.
+`derived` The source format's own limit is separate from the drive's: `.stx`/`.stt` carry the track bytes, IDs/CRC/status and (STX) the fuzzy mask; `.st`/`.msa`/`.dim` carry 512-byte sectors only. That is why a raw write on a sector-only source is a **new file**, not an in-place edit: the file cannot hold the track, but the drive's write is real; the new `.stx` is the representation that can. A sector write clears the fuzzy mask in the written range; a `.stx`'s sector descriptor CRC/status is recomputed by the FDC; the track length and offsets stay.
 
-`derived` A `.stx` source's track length (6 283) is unchanged by a **sector** write; the FDC's 32 µs write clock covers 534 of the track's 6 283 bytes for a 531-byte window, a local mixed rate. A whole-track `WriteTrack` **normalizes** the track to 6 250 bytes — the ST's 32 µs clock writes 6 250 a revolution, so the long-track feature is lost and the source's track length becomes 6 250; the `.stx` writer rebuilds the track image and the sector descriptors. This is the asymmetry in the write-back.
+`derived` A `.stx` source's track length (6 283) is unchanged by a **sector** write; the FDC's 32 µs write clock covers 534 of the track's 6 283 bytes for a 531-byte window, a local mixed rate. A whole-track `WriteTrack` **normalizes** the track to 6 250 bytes in the **new** file — the ST's 32 µs clock writes 6 250 a revolution, so the long-track feature is lost there; the **original** `.stx` keeps its 6 283-byte track. This is the asymmetry in the write-back.
+
+`derived` The **write-protect tab** is a media property, not the file's read-only bit: the end user can **set or clear** it at runtime; `DiskMedia.SetWriteProtected` drives `WPRT`, the FDC status and the snapshot. A protected disk refuses both a sector and a raw write; the file permission is a host failure, reported separately. The image formats do not carry the tab, so the host persists it in a sidecar or the session.
 
 ---
 
@@ -409,6 +411,7 @@ sealed class MediaState
     public int  Sides;               // 2
     public int  TrackLength;         // 6 250 nominal, 6 283 in a preserved STX
     public bool Blank;               // no image: an unformatted disk
+    public void SetWriteProtected(bool value); // the tab, end-user settable
     public ImmutableArray<TrackMap> Tracks;  // 2 × TrackCount
     public ulong Version;
     public Provenance Provenance;    // gaps as-dumped / synthetic; status from-image / recomputed
@@ -470,6 +473,8 @@ The **byte position is arithmetic**[44]: `(now − IndexTick) × TrackLength / R
 | seek timing | **step + settle** (3/4 ms, 15 ms); no acceleration curve | A8 |
 | motor start/ready | **480/505/490 ms** endpoints; linear ramp | A7 |
 | write bytes, ID, CRC, gap window | **exact** at the byte level | the FDC's stream; the block model |
+| write-back | **sector in place; raw new file; the original unmodified** | §6.7 |
+| write-protect tab | **user-set**; `WPRT` and the status; not the file's read-only bit | §6.4 |
 | write splice extent | **marked** in gap 2/gap 3; exact bit phase unknown | A6/A9 |
 | erase gate | **500 µs/1 ms** default; trim only | A10 |
 | analogue read/write, coercivity, residual | **not modelled** | A1–A3, A5 |
@@ -545,9 +550,10 @@ The **byte position is arithmetic**[44]: `(now − IndexTick) × TrackLength / R
 | claim | where it lands | action |
 |---|---|---|
 | the drive's state, snapshot and track map | `design/disk-drive-model.md` §2–3 | the new contract |
-| the write path | `design/disk-drive-model.md` §5 | byte window, ID, splice, erase, WP, version, **write-back** |
+| the write path | `design/disk-drive-model.md` §5 | byte window, ID, splice, erase, WP, version; sector in place, raw new file |
 | the read/write capabilities | `design/disk-drive-model.md` §2.3 | the feature sets; standard/raw scopes; the visual badges |
-| the write-back | `design/disk-drive-model.md` §5.3 | source read-write; per-format store; `.st` raw refusal |
+| the write-back | `design/disk-drive-model.md` §5.3 | sector in place; raw copy-on-write; `.st` auto-convert; original unmodified |
+| the write-protect tab | `design/disk-drive-model.md` §2.2, §5.3 | host-settable; `WPRT`/status/visual; not the file permission |
 | the visual contract | `design/disk-drive-model.md` §6 | the three views, units, edge cases |
 | the byte position and index arithmetic | `design/disk-path.md` §3 | reuse; the drive's angle is the same arithmetic |
 | the no-disk vs no-image state | `design/disk-path.md` §5 | **ruled: no index, TOS timeout**; §4.3 above |
@@ -631,7 +637,7 @@ The **byte position is arithmetic**[44]: `(now − IndexTick) × TrackLength / R
 - **E4 — erase.** Write a track, read the adjacent track and the guard band; vary the erase delay on a drive with an accessible control (or use the MC3471's RC)[108]; measure the trim. Settles A10 (partly).
 - **E5 — visual prototype.** A host-side renderer fed by a synthetic `DriveSnapshot` and `TrackMap`: 80 tracks, head radius, angle, sector under head, seek animation, write window, splice, erase band[106]. This is the **view's acceptance test**, not an emulator build.
 - **E6 — model read-back.** Write a sector, read it back, compare the 512 bytes and the CRC[46]; write-protect; long track; 11 sectors; track 81. This is the **write path's acceptance test** when the code exists.
-- **E7 — write-back.** Insert a `.stx`, write a sector and a raw track, eject, reload; the bytes/IDs/CRC/fuzzy mask match; a `.st` source refuses the raw write (or the host converts); a `.stx` fuzzy sector's mask is zeroed. This is the **source-is-the-disk test**.
+- **E7 — write-back.** Insert a `.stx`, write a sector (in place), then a raw track: the raw write creates a **new file** and the **original is unmodified**; a `.st` source auto-converts to a new `.stx`; reload the new file and the bytes/IDs/CRC/fuzzy mask match; a `.stx` fuzzy sector's mask is zeroed by a sector write. This is the **source-is-the-disk test**.
 
 `derived` The model's acceptance is not "the visual looks right"; it is: (1) the FDC reads back what the write path wrote; (2) the snapshot's byte position matches the FDC's byte position at the same tick; (3) the track map's blocks and the image's bytes agree; (4) the visual's radius/angle match the formulas; (5) the no-disk and blank-disk states are distinguishable; (6) the write-back round-trips; (7) the read/write capability badges name the asymmetry. The first three are machine tests; the rest are host/view tests.
 

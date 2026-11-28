@@ -176,8 +176,8 @@ ST with an empty drive shows.
 > The drive model therefore has **two states**: `NoDisk` (motor off, no index, `READY` false) and
 > `DiskWithoutImage` (motor on, index, blank media, FDC record-not-found). **Ruled 2026-11-28:** `NoDisk`
 > gives **no index**; the FDC's four-revolution search cannot count, and **TOS's timeout ends the poll** — the
-> model does **not** synthesize an index. The write path (two capabilities, write-back) and the visual
-> contract are in `design/disk-drive-model.md` §2.3, §5.3, §6.
+> model does **not** synthesize an index. The write path (two capabilities; **sector in place, raw new file**;
+> the user-settable write-protect tab) and the visual contract are in `design/disk-drive-model.md` §2.3, §5.3, §6.
 
 ### 5.1 The stub contract (#10 takes this before the real design exists)
 
@@ -190,7 +190,7 @@ immediate answer for the modelled timeout.
 **Ruled** (owner: "*1*"): the loader **normalises every format to the block stream**; the FDC has one input
 type. `.stx` is read directly; `.st`/`.msa` are expanded into a synthetic block stream using the standard layout
 (9/10/11 sectors per track, standard gaps and IDAMs). **Ruled 2026-11-28:** the loader also keeps each format's
-**writer** (`IMediaStore`) so a write goes back to the source; `design/disk-drive-model.md` §5.3.
+**writer** (`IMediaStore`) so a sector write goes back to the source **in place** and a raw write can create the **new file**; `design/disk-drive-model.md` §5.3.
 
 For `.st`/`.msa` the gaps are a **fiction, but an honest one** — those formats carry no gap information, so any
 gap is a default rather than a loss. The expansion must therefore mark the image **`gaps: synthetic`** versus
@@ -216,12 +216,14 @@ a property of the file, not a bug:
 The loader must **never repair a preserved track**: no recomputed CRC over a bad one, no renumbering a 247, no
 gap synthesis when a track image exists.
 
-**The source is the disk (ruled 2026-11-28).** The loader opens the image **read-write**; a write updates the
-track map and the source file; `Flush` on eject/exit. A sector-only `.st`/`.msa`/`.dim` cannot carry a raw track
-write, so the store refuses or the host converts to `.stx`/`.stt`; it must not silently drop the raw bytes. A
-written track's provenance updates: its gaps/IDs are `as-dumped`, its FDC status `recomputed`, and its fuzzy
-mask `none` in the written range. The read/write asymmetry — what the machine can read but not write — is
-`design/disk-drive-model.md` §2.3 and the study §6.6.
+**The source is the disk for a sector write; a raw write is copy-on-write (ruled 2026-11-28).** The loader
+opens the image **read-write**; a `WriteSector` updates the track map and the source file in place; `Flush` on
+eject/exit. A `WriteTrack` raw creates a **new** `.stx`/`.stt` file and the original is **unmodified**; a
+`.st`/`.msa`/`.dim` source is auto-converted to a new `.stx` (the full track image). The **write-protect tab** is
+a media property the end user can set or clear; a protected disk refuses both paths; the file's read-only bit
+is a host failure, reported separately. A written track's provenance updates: its gaps/IDs are `as-dumped`, its
+FDC status `recomputed`, and its fuzzy mask `none` in the written range. The read/write asymmetry — what the
+machine can read but not write — is `design/disk-drive-model.md` §2.3 and the study §6.6.
 
 ## 7. What this document does not decide
 
