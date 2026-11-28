@@ -13,6 +13,17 @@ short handlers in `M68000.Instructions.cs`, with a `M68000.Timing.cs` row for th
 C# for their address latches or their restore states. Candidates live in `M68000.Scripts.cs`; the pair's
 own helper in `M68000.cs` is the only exception.
 
+**`IsScripted*` in `M68000.Timing.cs` is the predicate that decides it, and it splits the work in two.** A
+family that predicate does not name is table-charged: its listing's states cannot be named at all, because
+nothing in the C# expands them. So a red shape list is two queues, not one — the script families (MOVE,
+the ALU long/word, the immediates, the quicks, the single operand, CMP/CMPM, MUL/DIV, JSR/JMP, CHK, MOVE to
+SR) are comment work; the handler families (bit operations, shifts and rotates, `MOVEM`'s walk, the BCD
+group, `Scc`/`TAS`/MOVE-from-SR, the returns, `LINK`/`EXG`/`SWAP`/`STOP`/`TRAPV`/`MOVEQ`/`MOVEP`/`PEA`/`LEA`/
+`Bcc`/USP) are a port first — a behaviour change that moves clocks and frames. Never "close" a handler
+family by naming states its code does not expand. The owner's ruling is the port: those families become
+script methods first, and their state lines land with the port — never before it. The line would be fiction,
+and the port is where the clock placement gets graded anyway.
+
 Paste a state's **name**, address, statements and charge from `microcode-walk.py --op` only. MAME's data-flow
 rendering (`m68000gen.py sdf`) renames the same states — `bsri1`–`bsri3` for a byte form's prologue where the
 listing says `bsrw1`–`bsrw3` — and a label taken from it fails the checker's ROM index; the generated C++ is
@@ -32,21 +43,65 @@ Cheapest first, by measured shape:
 | `JumpAsync` | `4ed0`… | `jmpa1`/`jmpd1`/`jmaw1`/`jmal1`+`jmal2`/`jmpx0`–`jmpx3`, then `bbci3` + the pair |
 | `CheckAsync` | `4180` | `chkr1`, `chkr2`, `trap1`–`trap9`, the pair, `chkr3`, `mmrw3`, `chkr4` |
 
-Converted already: the pair's helper, `BranchSubroutineAsync`, `CompareMemoryAsync`, and the operand pair with
-the memory tail (`adrl1`/`adrl2`, `adsl2`/`adsl3`, `morl1`/`morl2`/`morw2`; `--complete --op 8190` reads 0).
-Work several methods in one session, one commit each; the handoff is written when the context is full, not
-once per instruction.
+Converted already: the pair's helper, `BranchSubroutineAsync`, `CompareMemoryAsync`, the operand pair with
+the memory tail (`adrl1`/`adrl2`, `adsl2`/`adsl3`, `morl1`/`morl2`/`morw2`; `--complete --op 8190` reads 0),
+the word/byte EA class (`ReadSmallEaAsync`), the immediates (`e#l1`/`e#w1` in
+`ReadLongStreamOrImmediateAsync` and `ReadWordSourceAsync`; line 0's `o#l1`/`o#w1` in
+`ReadLongImmediateAsync`), and `MoveStoreAsync`'s destination cases — the register destination (`3000`,
+`303c`, `1000`, `1033`, `103c`), `(An)`, `(An)+`, `-(An)` (`3080`, `3090`, `2080`, `2090`, `30c0`, `30d0`,
+`20c0`, `20d0`, `3100`, `3110`, `2100`, `2110`), `(d16,An)` (`3140`, `3150`, `2140`), `(xxx).w` (`31c0`,
+`21c0`) and MOVEA (`2240`, `3240`) — with every class's store states in `WriteMoveAsync` (§1b),
+EOR's two forms (`roal1`–`roal4` for the long, `roaw1`/`roaw2` for the word and byte, each a *third* listing
+on the ALU-into-Dn helpers), and CMP's five classes in `CompareLongTailAsync` (`cpmm1`/`cprm2`,
+`cpml1`/`cpml2`, `cprl1`/`cprl2`, `rcal1`/`rcal2` for CMPI, `cpdl1`/`cpdl2` for a memory destination, all
+closing on `rcal3`). Work several methods in one session, one commit each; the handoff is written when the
+context is full, not once per instruction.
+
+`MOVE`/`MOVEA` is **closed** — every destination class, both sizes, every source class, 0 findings on
+all 243 destination × source × size shapes: the indexed class (`rmxw0`–`3`, `mmxw0`–`3` and the long
+forms), the absolutes' address reads (`ralw1`/`ralw2`, `rall1`/`rall2`, `malw1`/`mall1`, `maww1`/`mawl1`),
+the queue-short stores (`malw2`, `malw3`, `mall2`/`mall3`), `mmdl1`, MOVEA's `mrgm1`, and the memory
+operand's own block (`ablw3`, `pinl1`–`3`, `pdcl1`/`pdcl2`, `abww1`, `ablw1`/`ablw2`). The single-operand
+family (`CLR`/`NEG`/`NEGX`/`NOT`/`TST`, 96 shapes) and the quicks (`ADDQ`/`SUBQ`, 26) are closed the same
+way: their heads are extra names on the ALU helpers' shared calls — `raql1`/`raqw1` and `maql1`/`maqw1` —
+not blocks of their own; CMP's classes closed the same way, on `rcaw1`/`rcaw2`, `cprw1`, `cpmw1`, `cpdw1`
+(the word tail's four heads) and `cprm1` beside `cprm2`. The script families are now named through
+`MUL`/`DIV` (`mulr1`…`mulm6`, `dvur1`…`dvum0`, `dvs01`…`dvs1c`), which leaves the inventory's table
+(`scripts/comments-inventory.py`) as the work order: after that batch it reads **329 of 1 331 shapes
+red — 294 with states missing, 35 red only on the order test**, and of the 294 the script-side
+remainder is small and easy to mistake for closed: `ADDA.w`/`SUBA.w`'s `romm1`/`rorm1`…`rorm3` in
+`AluIntoAddressRegisterAsync` (24 shapes) and `ADDX`/`SUBX`'s `asxw1`…`asxw5`/`asx*b`/`asxl1`…`asxl8`
+(6). Everything else on that list is a handler family, so it waits on its port.
 
 `AluIntoDataRegisterAsync` is one helper over **two** listings: `roml1`–`roml3` for a memory source and
-`rorl1`–`rorl3` for a register source, and the last state's charge differs (4 against 2). Name both sets in
-the one block, each in the file's order — `--complete` filters to the listing it was asked for, so both read 0.
+`rorl1`–`rorl3` for a register source, both ending on the **same** tail `roml3` (2 clocks — the old
+"the last state's charge differs (4 against 2)" was the index's `#` label bug, not the ROM). Name both sets
+in the one block, each in the file's order — `--complete` filters to the listing it was asked for, so both
+read 0.
+
+**One statement pair can be two states.** Where the listing picks the state by a class the C# does not
+branch on, both state lines sit above the pair, in the listing's order, and the `ours:` paragraph says which
+class selects which: `rrgw1`/`mrgw1` (a source that cost no bus cycle against one that did) and
+`roml1`/`rorl1` (memory against register). The read they share keeps a line of its own (`rrgw2`, `roml3`),
+so each state is named once and both listings read green. A register destination also needs the **long**
+pair (`rrgl1`/`mrgl1` + `rrgl2`) in the same case of the same method, or `--complete --op 2000` names it
+missing — the block handles both sizes, so both sizes' states belong to it.
+
+**One call can spend four or five states, and they must be written in the listing's order, not the code's.**
+An ALU helper's head takes `roml1`, `rorl1`, `raql1` (the quick) and EOR's `roal1`; the word tail takes the
+same four at the word width. When a listing's two states land on statements that the code runs in the other
+order — `tsml1` is TST's ALU and `tsml2` its closing read, which this core issues first — name both above
+the line they qualify, in listing order, and let the `ours:` paragraph say which half is where. Written in
+execution order instead, the order test reports an inversion on a tree that is right.
 
 `JumpSubroutineAsync`'s indexed case is the one to read twice: `--op 4eb0` prints `jsrx2` **and** `jsrx3`
 because `jsrx1` tests the extension word's long-index bit, so the two are alternatives and the code takes one
 — write the branch into the comment before naming either.
 
-Last are `MUL`/`DIV`'s loop states and `MOVEM`'s walk: a state named twice inside one method is a finding,
-and those loops repeat their block within a single listing, so the loop body is named once, in prose.
+Last are `MUL`/`DIV`'s loop states: a state named twice inside one method is a finding, and a loop repeats
+its block within a single listing, so the loop body is named once, in the method that expands it. `MOVEM` is
+not in that queue at all — its walk is `step_movem`'s hand-written loop in `M68000.Instructions.cs`, a
+handler, so its `push*`/`popm*` states have no C# to sit above (§1).
 `JumpAsync` writes the pair **inline** (`_flowTransferred`, `_ird`, `_ir`) instead of calling
 `RefillAsync`, so it becomes the second site naming `b`/`mmrw3` — allowed, since the duplicate rule is per
 method.
@@ -72,8 +127,39 @@ runs one method at a time** (`fc33348`): a listing whose states live in three he
 `ReadLongEaAsync`, `adsl2`/`adsl3` in `ReadLongOperandFromStreamAsync`, `roml1`..`roml3` in
 `AluIntoDataRegisterAsync` — cannot be compared as one file-order sequence, but each method's own
 sequence must follow the listing, which is the check that catches a block pasted one state too high.
-States named **once** only, still: a helper's state shared with another method says nothing by position,
-so never name a helper's state a second time at a call site.
+States named **once** only, still: a helper's state shared with another method says nothing by position, so
+do not name a helper's state again at a call site *to make a listing complete* — the helper's line already
+satisfies `--complete`. The one exception is a state that genuinely is two things in two methods (below).
+
+**A family of classes in one `switch` needs its store states in the writer, not in the cases.** A single
+method expanding nine destination classes — `MoveStoreAsync` — cannot satisfy the order test from its cases
+alone: several classes store through the *same* states (`rmdw2`, `maww2`, `rmdl2`/`rmdl3`) and the long
+register source closes on a shared `rmrl3`, while each class's listing puts those states after address states
+that live in an earlier `case`. Named in the cases, the file order matches no listing's and `--complete`
+reports 'not in listing order' — the same finding a block pasted one state too high produces. The layout that
+works, and the one to reach for first:
+
+- **A store state belongs to the helper that writes.** Name the word path's stores once in `WriteMoveAsync`
+  for every class that reaches it (`rmrw1`/`mmrw1`/`rmiw1`/`mmiw1`/`rmdw2`/`maww2`) and each
+  `MoveLongFlags` branch's pair once there too (`AfterFirstWord`: `rmrl1`–`rmrl3`, `rmil1`/`rmil2`;
+  `HighBeforeFirstWord`: `rmdl2`/`rmdl3`; `BetweenWords`: `mmrl1`/`mmrl2`, `mmil1`/`mmil2`). The cases keep
+  their address states (`rmdw1`, `rmdl1`, `mmdw1`, `rmxw0`–`rmxw3`), the class-private step/read states
+  (`mmiw2`, `rmil3`, `mmmw2`) and the closing latch (`mmrw2`), and each `ours:` note says which parts are the
+  caller's — the ALU and flags, `m_pc = m_au`, the closing read.
+- **A state that is genuinely two things in two methods may be named in both** — its flags in the writer, its
+  read in `TrailingFetchAsync` — and then it is named twice, so the order test excludes it. Use it only where
+  the second home is true, and say why in prose.
+
+Re-home before proposing a checker change: it is the same 'a shared tail is one method' ruling, and it keeps
+the order test able to catch a misplacement.
+
+The collision reappears one level down, at a *register* destination: `rrgl2` — the register's write and the
+instruction's read — is shared by `2000`, `2240` and `3240` and is named in `MoveStoreAsync`'s case 0, so
+naming `rrgm1` in case 1 reads `[1, 0]` for `--op 3240`: the head lands after its own tail. The same escape
+applies — `TrailingFetchAsync` is the honest second home, because that call *is* where the state's read
+happens: name `rrgl2` there as well as in case 0, and the order test excludes it, so `rrgm1` can sit in case 1
+and `3240` reads 0. Reach for the closing-fetch helper first when a destination tail has no writer to live
+in; never name a head in two `case`s to force a listing complete.
 
 ## 1c. Traps the pass paid for
 
@@ -88,8 +174,109 @@ so never name a helper's state a second time at a call site.
   `chkr2`'s branch *and* `chkr3`'s sign test, so they are pasted once above the two calls and the paragraph
   says so. The pair in the middle is why `--complete --op 4180` needs it named somewhere that counts as
   "named more than once" or the order test fails on a listing whose states span two files.
-- **A rebase after a gate run invalidates the stamp** (the stamp quotes `child HEAD / parent <ref>`), and
-  other sessions land docs hourly — fetch, rebase, and re-run the gate on the tree you are about to push.
+- **Two scripts in one method can have incompatible listing orders, and then one family carries a
+  finding.** MAME's ROM emits `mulm3` before `mulm6` for `MULU Dn,Dn` (`c0c0`) and *after* it for
+  `MULS Dn,Dn` (`c1c0`), while one loop expands both — so `--complete --op c1c0` reports an inversion
+  whatever the line's position (moving it after the exit flips the finding onto `c0c0`). Put the line
+  where the code runs the state, run `--complete` for **both** opcodes before deciding, and file the
+  inversion on the ticket with the two resolutions (an order test that reads execution order, or a
+  method split as a port slice). Do not move the line off its statement to please one listing.
+- **A loop's listing order is a layout of a graph, so a loop family cannot read 0 — and that is a
+  finding, not a mistake.** The ROM prints the states of a loop as its chains interleaved, one call
+  site per operation is all a structured loop has, and `divide` is the proof: `dvum5`/`dvum6` are the
+  same shifter call (17th/22nd in the listing), `dvum8`/`dvum7` the same subtract (18th/19th),
+  `dvumc` (21st) sits inside the last-bit `if` that `dvumb`'s test (20th) follows — no placement is
+  ascending, and `DIVS` adds two more of the same kind (`dvs0e`, and `dvs1c` last-of-listing against
+  the shared tails `leaa2`/`dvum4` it prints before). Name each block where its statement runs, say in
+  the `ours:` paragraph which positional facts force the inversion, and file it: `MULS`, `DIVU` and
+  `DIVS` now carry that one class of finding, which is the case for an order test that reads the
+  listing's own `goto`s (a per-execution order) rather than its text.
+- **A state the ROM keeps in both listings of a family may be named in both methods** — `dvur2`/
+  `dvur3` (the divide's own copies of `trap1`/`trap2`) and `dvum4`/`dvuma` (its copies of the closing
+  pair) sit at the same addresses in `--op 80c0` and `--op 81c0`, so `DivideUnsignedAsync` and
+  `DivideSignedAsync` each name them. That is honest (the ROM has them in both) and it also keeps
+  `--complete` clean: a pair named twice is excluded from the order test, which is what stops
+  `dvur2`/`dvur3` — 4th/5th in the listing, but after `dvum2` in the code — from reading as an
+  inversion.
+- **A family's memory forms need one more state than its `Dn` form, one line per source class.**
+  `dvur1`/`dvum1` and `dvs02`/`dvs01` are the same latch with the operand arriving in `m_da[ry]` or in
+  `m_dbin`; `--complete` on the register form alone never names them. Sweep every legal EA class
+  (`80c0`, `80d0`, `80e8`, `80f0`, `80f8`, `80f9`; `81c0`…`81f9`), as `mulr1`/`mulm1` taught.
+- **Derive the opcode you check from its mask, not from a neighbour.** CHK's operation field is bits
+  8-6 = 110, so its memory classes are `4190`/`41a0`/`41a8`/`41b0`/`41b8`/`41b9` — `41f0` is `LEA`
+  and `41e0` (the predecrement source) has no `.lst` entry at all (`--complete` exits with "no states
+  in the listing", which reads like a missing state and is not).
+- **`state-line.py` can lose the first line's indent when a state's statements wrap** (a long `mulm4`
+  render came back at column 0 with its continuation correctly indented). Re-render and re-pad by
+  hand, then let `--check`'s column test have the last word.
+- **`state-line.py` glues the charge on when the statements fill the line exactly** — `dvs0c`
+  rendered as `… sr_nzvc()2`, which passes the checker (the charge is still the last token) but reads
+  as a typo. Wrap the last statement onto a continuation line by hand when the first line lands on
+  `width - len(charge)`.
+- **A replacement anchor must never include a method signature or a brace.** Patch anchors are literal: an
+  `old_string` that ran `async ValueTask X(…)` into its `{` re-emitted the signature unless the new text
+  mirrored it, leaving two signatures and one brace pair too few. Keep anchors inside the comment block or
+  on a single statement line, and read the comments-only guard before the build — it showed the two added
+  code lines that the compiler then failed on.
+- **`state-line.py --indent` must be the indent of the statement the block sits above.** The generator knows
+  nothing about nesting: a block rendered at 12 and pasted inside a nested `if (…) { }` at 16 comes out 4
+  columns wider per line and the checker reports `line is 108 wide, the format's column is 104`. Render at
+  the block's real indent — `case` body 16, inside its `{ }` 24, method body 8 — and re-render rather than
+  re-padding by hand.
+- **Use `scripts/state-blocks.py` (this skill) instead of hand-eliding a listing.** Its label pattern takes
+  `#`, so `o#l1`/`o#w1`/`e#l1`/`e#w1` print like any other state; point `THE_ST_ROOT` at the worktree you are
+  converting in, or it reads the primary checkout's microcode. For the finished block, `scripts/state-line.py`
+  (this skill) prints the state lines themselves: `--op 3180 --indent 16 rmxw0 rmxw1 …` wraps at statement
+  boundaries with the charge right-aligned at column 104 — hand-padding is where a 105-wide line and a charge
+  jammed against `m_aob` come from.
+- **An `ours:` paragraph goes above the state lines it qualifies, with a bare `//` between.** Placed after
+  one, it is read as that block's continuation and its last token becomes the 'charge', so the finding lands
+  on the line *before* it ('carries no charge', or a wrong charge) and points at the wrong line.
+- **Find a line with `grep -n` on a unique state line, then read a 30-line window.** A loose range like
+  `sed -n '/case 2: /,/case 3:/p'` over a 3 800-line file matches every `case 2` in it and dumps tens of
+  kilobytes into the transcript — the anchors worth having are the state lines themselves.
+- **A rebase after a gate run invalidates the stamp, and `git rev-parse origin/main` is not a rebase.** The
+  stamp quotes `child HEAD / parent <ref>`, and other sessions land docs hourly: `git fetch && git rebase
+  origin/main` immediately before the gate, or a PASSing grade is followed by a refused push
+  (non-fast-forward) that has to be graded again. Two runs are cheaper than a stamp describing a commit
+  that never existed.
+- **An opcode in a comment's prose is unchecked.** `103c` is `MOVE.b #,Dn` and `113c` is `MOVE.b #,-(An)`
+  (destination mode is bits 8-6); they share `e#w1` and then diverge, `rrgw1`/`rrgw2` against
+  `rmmw1`/`mmmw2`. The checker validates a state name against the ROM but not that it is the *right shape*,
+  so run `--complete --op <the one you cited>` before quoting an opcode: it named `rmmw1`/`mmmw2` as missing
+  and exposed the wrong reference.
+- **Never "improve" a trailing comment on a code line, and never add a bare blank line.** The guard is
+  line-shaped: editing `MoveLongLowFlags(value);   // mmrl1 / mall2` down to `MoveLongLowFlags(value);`
+  reads as a code change, and an added blank line is a `+` line, so the guard can never read empty
+  again. Restore the trailing text byte for byte (the state line goes *above* the statement) and attach
+  each added block to the statement it explains.
+- **A commit message written with `-F <path>` takes whatever is at that path**, and the scratch directory is
+  shared between sessions (`/opt/data/cache/scratch/msg.txt` held another session's handoff). Write it to a
+  batch-unique name and read `git log -1` after committing — one commit landed with the wrong subject and had
+  to be amended. And never pass the message with `-m "…"` inside a chained shell command: state names are
+  written in backticks, bash command-substitutes them, and the body lands as `'s MOVEA case names ;` with the
+  identifiers gone while the subject looks fine. `-F` keeps the text inert.
+
+## 1d. The inventory: one opcode per instruction shape
+
+`python3 scripts/comments-inventory.py --jobs 10 --out /tmp/comments-inventory.txt` (in the repo, ~6 min)
+answers "how much of the pass is left" — and hand-picked opcode lists do not. The corpus carries **41 766
+distinct opcode words**, one per *record*, because the register fields and the absolute/displacement
+values live inside them, so a red opcode list is not a red shape list. The script groups the records by
+operand text with registers and literals normalised (`MOVE.l (A3), D5` → `MOVE.l (An), Dn`) — 1 331
+instruction shapes — and `--complete`s the first opcode of each against all ten `Cpu/*.cs`, printing the
+missing states aggregated by state. Take its table as the work order, not as a claim about the core: a
+family the corpus lacks cannot be inventaried, and the same state often serves eight mnemonics (the
+shifts' `sftm1` appears in all eight).
+
+## 1e. A source class renames the operand block's states
+
+One `ReadLongOperandAsync` call expands `adrl1`/`adrl2` for a plain shape, `ablw3` for an absolute
+source and `pinl1`/`pinl2`/`pinl3` for a post-increment — one statement pair, three listings, the class
+picking which. Name them together where the reads are, in listing order per class; naming them at the
+call site instead breaks the order test. The same holds one level up: `pdcl2`'s read *is* `adrl1`'s, so
+the state is named where its register commit is (`ReadLongEaAsync`'s `SetA`), once, with the `ours:`
+paragraph saying which read it spends.
 
 ## 2. Which listings end on the closing pair
 
@@ -104,10 +291,10 @@ falls through to it:
 | `33c0` MOVE.w Dn,(xxx).w | `ralw1` `ralw2` `maww2` `b` `mmrw3` |
 | `4180` CHK | `chkr1` `chkr2` `trap1`–`trap9` `b` `chkr3` `mmrw3` `chkr4` |
 | `3080` MOVE.w Dn,(An) | … `mmrw3` — **alone, no `b`** |
-| `48a7` MOVEM store | `push1` `push2` `push5` `push3` `mmrw3` — alone |
+| `48a7` MOVEM store | `push1` `push2` `push5` `push3` `mmrw3` — alone (a handler today: the tail a port must reproduce) |
 | `303c` MOVE.w #,D0 | `e#w1` `rrgw1` `rrgw2` — no pair at all |
 
-A script whose own last state *is* `mmrw3` (MOVE's `(An)`/`(An)+` store shapes, `MOVEM`'s store direction)
+A script whose own last state *is* `mmrw3` (MOVE's `(An)`/`(An)+` store shapes)
 names it again in its own block; the checker's order test reading only states named once is what keeps that
 from looking like a misordering.
 
@@ -117,11 +304,32 @@ from looking like a misordering.
    after the run makes the stamp describe a commit that never existed. Other sessions land docs hourly.
 2. `python3 scripts/comment-states.py --check src/TheST.Machine/Cpu/*.cs` → 0 findings in 10 files.
 3. `python3 scripts/comment-states.py --complete --op <op> <files in reading order>` → 0. The script's
-   file comes first and `M68000.cs` second, because the pair's block is there.
+   file comes first and `M68000.cs` second, because the pair's block is there. Run it for **every** opcode
+   the method serves, not the one the ticket names: each size (word against long) and each source class (a
+   register or immediate against a memory operand) is a different listing with different state names, and
+   the variant left unchecked is the one that reports a gap (`mrgw1`/`rrgw1`, `rmrw1`/`mmrw1`).
 4. The comments-only guard with the metadata lines and `//` lines dropped → empty:
    `git diff -U0 -- 'src/TheST.Machine/Cpu/*.cs' | grep -E '^[+-]' | grep -vE '^(\+\+\+|---) ' | grep -vE '^[+-][[:space:]]*//'`
-5. Commit, then `scripts/cpu-shape-check.sh <the commit you rebased onto>` on the **clean** tree, then push
-   (fast-forward `main` in the primary checkout, push, fast-forward the worktree back).
+5. Commit, then grade **and push in one command** on the clean tree:
+   `scripts/cpu-shape-check.sh <the commit you rebased onto> > /tmp/gate.log 2>&1 && git push origin <branch>:main`
+   The `&&` is a rule, not style: other sessions land docs every few minutes, a rebase after the run makes the
+   stamp describe a commit that never existed, and a push refused for a moved `origin/main` costs another full
+   grade.   Chained, a red gate short-circuits the push, so `EXIT-0` means the verdicts held *and* the branch
+   moved. When the push is refused anyway, rebase and grade again — never push an ungraded rebase. On a
+   tree other sessions are pushing to, wrap the whole chain in a three-attempt retry that repeats only on
+   a refused push, because the push can move under a gate that takes minutes to run:
+
+   ```bash
+   for i in 1 2 3; do git fetch -q origin; git rebase -q origin/main
+     p=$(git rev-parse --short=7 origin/main)
+     scripts/cpu-shape-check.sh "$p" > /tmp/gate.log 2>&1 || { echo GATE-RED; break; }
+     git push origin <branch>:main > /tmp/push.log 2>&1 && { echo PUSHED-$i; break; }
+     echo rejected-$i
+   done
+   ```
+
+   `break` on a red gate, retry only on a refused push: the loop exists to absorb another session's
+   pushes, not to paper over a failing verdict.
 
 The guard is line-shaped, so it cannot see a trailing comment edited in place: a conversion **adds whole
 comment lines** and leaves every code line, trailing comments included, exactly as it stands. Where a
@@ -157,4 +365,6 @@ differ before concluding the sources differ.
 A comments-only change cannot move frame time, so a failing G8 row on such a tree is measurement noise.
 Read `/proc/loadavg` before believing a figure, run `dotnet build-server shutdown` first, and judge by the
 parent's own spread: a parent reading 9.54 / 10.44 / 9.80 ms across three pairs cannot resolve a 0.3 ms
-delta. Re-run near idle and quote the rerun's stamp, not the first one.
+delta. The frame budget is **absolute** as well as relative (median ≤ 10.0 ms), so a red *parent* is not the
+tree either: check `ps aux | grep -c 'MSBuild\|VBCSCompiler'` for another session's build, wait until the
+load is under half the core count, and quote the rerun's stamp — not the first one.

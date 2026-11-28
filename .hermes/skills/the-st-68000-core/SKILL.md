@@ -12,7 +12,8 @@ metadata:
 
 # The 68000 core and its corpus (`the-st`)
 
-**Two oracles, and one of them is the truth.** Thomas Harte's CLK single-step set is vendored under
+**Two oracles, and one of them is the truth.** A device's emulator is not an authority either — see
+`references/device-oracles.md`. Thomas Harte's CLK single-step set is vendored under
 `tests/680x0/` and is the denser suite — 124 files × 8 065 records = 1 000 060. MAME's microcoded core
 (`SingleStepTests/m68000`) is the **source of truth and the gate**, for clocks *and* for state: the owner's
 standing ruling. Its corpus is 127 files × 2 500 = 317 500, and it may gate because it covers the
@@ -31,7 +32,7 @@ it and does not care why a flag is wrong as long as a branch lands.
 - Auditing the core against `research/m68000-silicon-implementation.md` ("is this code the silicon?"): start from
   `references/silicon-shape.md` §7, the measured gap list — do not re-run a fourteen-chapter audit.
 - Before quoting any "the core passes N %" figure, and before picking a family to fix.
-- Not for frame time (`the-st-perf-measurement`) and not for chip behaviour outside the core.
+- Not for frame time (`the-st-perf-measurement`) nor for chips (`the-st-virtual-chips`).
 
 ## 1. First: does the oracle run at all
 
