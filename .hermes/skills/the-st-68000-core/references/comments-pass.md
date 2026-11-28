@@ -368,3 +368,13 @@ parent's own spread: a parent reading 9.54 / 10.44 / 9.80 ms across three pairs 
 delta. The frame budget is **absolute** as well as relative (median ≤ 10.0 ms), so a red *parent* is not the
 tree either: check `ps aux | grep -c 'MSBuild\|VBCSCompiler'` for another session's build, wait until the
 load is under half the core count, and quote the rerun's stamp — not the first one.
+
+**On a host shared with other sessions the culprit is usually their `validation-harness`, not a build — and
+the load average does not show it.** A concurrent `boot --frames 800` out of another worktree holds 100 % of
+one core for a minute; `/proc/loadavg` reads 1.1 throughout while G8 moves by half a millisecond. Measured
+on comments-only trees: medians +0.41 and +0.30 against the +0.3 slack, then an *absolute* failure (median
+frame 10.23 ms) with the **parent** at 10.57 — three red G8 rows in five gate runs on trees that cannot move
+a frame. The instrument is `ps -eo pid,pcpu,args --sort=-pcpu | grep validation-harness`: poll until no
+foreign harness is running (and the load is under 1.0), then re-run; the two runs that followed read −0.22
+and −0.08 ms. `pgrep -fc validation-harness` counts the polling shell itself, so a bare count never reaches
+zero.
