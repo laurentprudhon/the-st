@@ -3348,6 +3348,16 @@ public sealed partial class M68000
         // alu_and(Dn, 0) — because the loop updates them with sr_nzvc_u, which can only clear Z: a Z left
         // standing after sixteen states therefore means every partial product was zero, i.e. the product
         // is zero. That is how a clear-only flag ends up carrying the instruction's Z.
+        //   ours: the two source classes differ only in where `m_alue` takes the multiplier
+        //   (`m_da[ry]` for a data register, `m_dbin` for the addressing class's read), so both lines
+        //   sit above the one latch; and `m_au = ext32(m_ftu)` — the countdown the ROM loads from the
+        //   constants ROM — is `ConstToFtu(15)`/`AuEqualsFtu()` below, because on this tree the adder
+        //   is also the loop's counter.
+        //
+        // mulr1 (15b)  m_aob = m_au; m_ir = m_irc; m_alub = m_da[rx]; m_alue = m_da[ry]; m_at = m_au
+        //              m_au = ext32(m_ftu); alu_and(m_da[rx], 0x0000); sr_nzvc()                      0
+        // mulm1 (15a)  m_aob = m_au; m_ir = m_irc; m_alub = m_da[rx]; m_alue = m_dbin; m_at = m_au
+        //              m_au = ext32(m_ftu); alu_and(m_da[rx], 0x0000); sr_nzvc()                      0
         uint multiplicand = _d[rx] & 0xFFFF;
         _alue = operand.Value & 0xFFFF;
         AluAnd16(_d[rx], 0x0000);
@@ -3357,6 +3367,7 @@ public sealed partial class M68000
         // register shifts between the two tests), the latch — still the zero mulm1 left — into Dn's low
         // word, and the instruction's one bus read. The read sits *inside* the instruction, after the
         // operands are already latched, which is why a fault here saves the pc the later states leave.
+        // mulm2 (3c4)  m_t = m_alue & 1; set_16l(m_da[rx], m_aluo); read at m_aob                     4
         bool bit = (_alue & 1) != 0;
         Set16L(rx, _aluo);
         await TrailingFetchAsync();
@@ -3400,6 +3411,8 @@ public sealed partial class M68000
             // two bits — 01 adds, 10 subtracts, 00 and 11 do neither — which is the whole difference
             // between the two instructions' clock columns. The counter's zero test comes first, so the
             // sixteenth rotate is the one that ends the loop.
+            // mulm4 (0e0)  m_t = !(m_au & 0x3f) ? 0 : m_alue & 2 ? 1 : 2; set_16l(m_pc, m_at)
+            //              m_au = m_au - 1; alu_roxr32mu(m_aluo); sr_nzvc_u(); else if(m_t == 1)      2
             int branch;
             if (AuZeroOnSixBits)
             {
@@ -3442,6 +3455,7 @@ public sealed partial class M68000
                 // sixteen-bit add is the bit the next rotate shifts back in at bit 31: the accumulator is
                 // only half of a thirty-two-bit register, so the bit that falls off its top is caught in
                 // C and put back. That round trip is the multiply's column arithmetic.
+                // mulm3 (060)  alu_add(m_alub, m_aluo); sr_nzvc_u()                                   2
                 AluAdd16(multiplicand, _aluo);                  // mulm3
                 SrNzvcU();
                 await IdleAsync();
@@ -3451,6 +3465,7 @@ public sealed partial class M68000
                 // mulm5 — MULS's digit is -1: subtract the multiplicand instead. A borrow here means the
                 // accumulator went negative, and the next rotate's sign-in bit is what keeps that from
                 // corrupting the multiplier's remaining digits.
+                // mulm5 (0a0)  alu_sub(m_alub, m_aluo); sr_nzvc_u()                                   2
                 AluSub16(multiplicand, _aluo);                  // mulm5
                 SrNzvcU();
                 await IdleAsync();
@@ -3466,6 +3481,9 @@ public sealed partial class M68000
         // is left of the multiplier (which is why the product's low sixteen bits were never a separate
         // value). The flags come from the high half: N is bit 31, and Z — set before the loop and only
         // ever cleared — is "the whole product is zero". V and C are cleared by this same and, X survives.
+        // mulm6 (020)  m_ird = m_ir; set_16h(m_pc, high16(m_at))
+        //              m_da[rx] = merge_16_32(m_aluo, m_alue); m_au = m_at + 2
+        //              alu_and(m_aluo, 0xffff); sr_nzvc_u()                                           2
         _d[rx] = ((_aluo & 0xFFFF) << 16) | (_alue & 0xFFFF);
         AluAnd16(_aluo, 0xFFFF);
         SrNzvcU();
