@@ -944,13 +944,6 @@ public sealed class Floppy : Chip
         _writing = false;
         WrittenTracks++;
 
-        if (_drive.WriteProtected)
-        {
-            _result = FdcStatus.WriteProtected;
-            Complete(at, keepMotor);
-            return;
-        }
-
         long start = keepMotor ? MotorOn(at) : await SpinUp(at);
         if (start < 0)
         {
@@ -962,18 +955,38 @@ public sealed class Floppy : Chip
             return;   // NoDisk: no index, so the write never begins and nothing completes
         }
 
-        if (!_drive.CanWrite(WriteScope.Raw, MediaFeature.None))
-        {
-            RefusedWrites++;
-            _result |= FdcStatus.WriteProtected;
-            Complete(start, keepMotor);
-            return;
-        }
-
         // The write begins at the leading edge of the next index pulse and ends at the one after it:
         // 6 250 bytes at 32 µs is 6 400 000 ticks, exactly a revolution at 300 RPM.
         int trackBytes = (int)(RevolutionTicks / ByteTicks);
         long transferStart = NextInstantOf(0, start);
+
+        // The oracle reaches its tab check in the *index* state (`hatari/src/fdc.c`
+        // FDC_UpdateWriteTrackCmd: after the spin-up, on the index whose gate would open), so a
+        // protected disk pays that wait and then completes with status bit 6; the gate never
+        // asserts. Write Sector's check is earlier — its update function tests WPRT on every call —
+        // and both complete with an INTRQ.
+        if (_drive.WriteProtected)
+        {
+            // The part cannot assert the gate, so the refusal lands on the index the write would
+            // have begun at — the oracle's own state sequence, and it stays BUSY until then.
+            if (!await SettleAt(transferStart))
+            {
+                return;
+            }
+
+            _result = FdcStatus.WriteProtected;
+            Complete(transferStart, keepMotor);
+            return;
+        }
+
+        if (!_drive.CanWrite(WriteScope.Raw, MediaFeature.None))
+        {
+            RefusedWrites++;
+            _result |= FdcStatus.WriteProtected;
+            Complete(transferStart, keepMotor);
+            return;
+        }
+
         _transferOffset = 0;
         _transferBytes = trackBytes;
         _transferStart = transferStart;

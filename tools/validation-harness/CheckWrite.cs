@@ -466,11 +466,17 @@ internal static class WriteChecks
             $"Interrupts = {protectedBench.Fdc.Interrupts}");
 
         long trackAt = sectorAt + 2 * Floppy.RevolutionTicks;
+        long trackIndex = protectedBench.Drive.NextInstantOf(0, trackAt);
         protectedBench.Write(Floppy.CommandRegister, 0xF8, trackAt);
         protectedBench.Run(trackAt + 1_000);
-        byte trackStatus = (byte)protectedBench.Fdc.Status(trackAt + 1_000);
+        Check(protectedBench.Fdc.Running,
+            "a Write Track is still BUSY before the index — its tab check lives in the gate's own state",
+            $"the index it would open on is at {trackIndex:N0} ticks");
+        protectedBench.Run(trackIndex + 1);
+        byte trackStatus = (byte)protectedBench.Fdc.Status(trackIndex + 1);
         Check((trackStatus & FdcStatus.WriteProtected) != 0 && !protectedBench.Fdc.Running,
-            "a Write Track is refused the same way", $"status = ${trackStatus:X2}");
+            "and at that index it completes with status bit 6 — the oracle's own state sequence",
+            $"status = ${trackStatus:X2}");
         Check(protectedBench.Media.Version == 0
               && protectedBench.Media.GetTrack(0, 0)!.Bytes.SequenceEqual(before),
             "neither refusal changed a byte or a version", "6 250 bytes of track 0 compared");
