@@ -208,6 +208,13 @@ the root.
   formats, anything `ours`: if no ADR records it, the chapter's first deliverable *is* the ADR, validated by the owner —
   otherwise the chapter invents the project's contract and publishes it. Documentation must not create policy by
   accident, and a chapter is not the place to discover that a decision was never made.
+- **The newest silicon implementation research wins — an owner's ruling, 2026-11-28, and it outranks every other
+  precedence rule here.** An ADR, a design file, a handoff, a ticket body and an older study are all older than the
+  study that last read the recovered design; when they disagree the newest study is the answer, the older document is
+  corrected in place with a date, and the chapter prints one value. *"Be suspicious of anything written prior to
+  that"* — so before quoting an ADR or a design file, find the newest study that touches the same fact, and expect to
+  find a stale number in the older document (a parenthetical about which crystal clocks the CPU, a slot budget
+  computed before the refresh counter was read).
 - **A direction or a topology is the study's or the design correction's, never the inventory's column.**
   `design/board-inventory.md` is a *reading*; where a later study adjudicated a direction (`SCLK` in / `FCLK` out,
   `LD`/`HD` the Shifter's outputs, `COLOR` a colour-clock out — `research/gst-shifter-implementation.md` §5) the chapter
@@ -225,6 +232,13 @@ the root.
   to a reader how the other was wrong.
 - **`design/` is not the book.** It is the implementation record (ADRs, the partition, the scheduler, the register);
   the book cites it per claim. Do not fold design prose into a chapter without re-sourcing it as a claim.
+- **An ADR is a decision record, and its prose about the hardware can be stale.** When an ADR's *context* contradicts a
+  pin-level design reading — an ADR deriving the 68000's clock from the master while the inventory routes a separate
+  8.010613 MHz oscillator to it — the chapter prints the reading and the ADR gains a dated note, because what the ADR
+  records is a decision about the *model* and it usually survives the correction with one sentence changed. The same
+  holds for a figure quoted inside a decision and later superseded (a refresh allowance taken from a derivation the
+  recovered design overturned): print the current number, date the ADR. A plan's reading is where these turn up, so
+  resolve them there rather than discovering them in prose.
 - **Part 6 (TOS) has one extra rule**: a claim about an implementation says *which* tree — real TOS 1.62 by `file:line`
   in `th-otto/tos1x` (pinned `7c6680d`; its build is byte-identical to the shipped ROM, which is what makes the source
   authoritative), EmuTOS by `src/…:line`. EmuTOS's routine is never presented as Atari's, and `tos1x` (no licence,

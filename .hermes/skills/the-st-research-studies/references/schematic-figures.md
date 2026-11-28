@@ -155,6 +155,10 @@ picture must be derived from the text and must be checkable.
   middle of the gap it belongs in.
 - **Never draw a board layout yourself.** Positions of packages on the PCB are recorded nowhere in the tree; a
   generated placement sketch would be unsourced geometry. Crop the sheet, or add a sourced position table first.
+- **A tool the book's own docs invoke by path is committed executable.** The usage lines in a script's docstring and in
+  the handoff's command block call `book/tools/<tool>.py …` directly, so a `100644` file fails `Permission denied` for
+  the next session that follows the documentation — and the failure looks like a missing tool. `chmod +x` it in the
+  commit and confirm with `git ls-files -s` reading `100755`.
 - **Verify the SVG's own text when no vision pass is available.** The emitted file is the ground truth: parse its
   `<text x="…" y="…" font-size="…">` elements and test each label's box pairwise and against the canvas edges. It is
   the same collision test the block audit runs, applied to the labels the script placed by formula — a figure that

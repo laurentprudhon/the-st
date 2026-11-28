@@ -145,6 +145,15 @@ says.
   its deep dives is 30–45 rows, so a table of twenty for that size means it read the section headings, and a table
   that matches the paragraph count is the audit you wanted. `templates/second-reader-brief.md` is the brief this
   project reuses — copy it and fill the chapter path and the source list.
+- **Do not edit the chapter while its reader is running.** A reader that sees the file change mid-pass returns rows
+  judged against two versions of the same paragraph; one reported the edit and re-read the current text, the next will
+  not. Post the finished file, let the reader answer, then apply its findings — the fixes belong to a later step than
+  the read, and the audit records both.
+- **A study's own figure can be the wrong one, so recompute it there too.** The `overstated` rows are the chapter's;
+  the arithmetic under them often is not. Check the number the study prints, not only the chapter's copy of it: a bit
+  time quoted as a character time, a frame count done by eye, a function code confused with a level, and a clock
+  compared against the wrong reference have all been found in finished studies this way. The book then prints the
+  corrected value **and the study carries the correction with a date**, because every later chapter quotes the study.
 - **A claim covered by a section's `*Sources:*` line is not thereby supported.** The line names five documents; each row
   must point at the one section that actually says the thing. Check every non-`found` verdict yourself in the file
   before acting on it — the rows are self-reports, and `wrong source` is the one to open first, because fixing it
@@ -259,11 +268,21 @@ def norm_replace(text, old, new):
     return text[:m.start()] + new + text[m.end():]
 ```
 
-- **Write the edit as a list of `(old, new)` pairs applied in one script**, each asserted, and write the file only after
-  the last pair has matched: the run is then all-or-nothing, and the next attempt does not have to work out which pairs
-  landed.
+- **Read the file, then edit from the text the read returned.** `read_file` the chapter before writing the pairs: a
+  replacement composed from your draft fails on a paragraph you can see on the page, and the copy on disk is the only
+  anchor that matches.
+- **Apply the pairs in one script that writes after each success and prints `N applied, M failed`.** All-or-nothing is
+  right for two or three pairs and wrong for a dozen: one remembered phrase then discards every pair that had already
+  matched, and a dozen-pair batch costs four runs to the same miss. A per-pair write never leaves a half-applied
+  replacement — each pair is whole — and the printout is the ledger of what landed.
+- **Anchor on a short opening and a short closing phrase and let the regex take the middle**: `re.escape(start) + r".*?"
+  + re.escape(end)` with the join pattern above for the wraps in between, asserting exactly one match. A
+  whole-paragraph anchor inherits every wrap of that paragraph, and two short phrases from it are easier to get right
+  than one long quotation.
 - **Take the anchor from the file, not from your draft.** The pair that fails is the one whose wording you remembered;
   re-open the paragraph, copy the sentence out of it, and retry once.
+- **A `(old, new)` list is not a place to be clever with ordering.** Two pairs whose spans overlap silently cancel each
+  other's work; when a fix rewrites a paragraph that a later fix also touches, merge them into one pair.
 - **Finish with the gate and a grep for the new sentence.** A replace that matched a different paragraph than the one you
   meant leaves a green chapter still carrying the old claim.
 
