@@ -1,0 +1,1213 @@
+namespace TheST.Machine.Chips;
+
+/// <summary>
+/// The disk chip — the WD1772 (U301), its four registers and its commands (#121).
+///
+/// <para>
+/// <b>One teachable rule: the byte clock.</b> The drive turns; the head sees one byte every 32 µs
+/// (<see cref="ByteTicks"/> at the 32 MHz grid), 6 250 bytes to a revolution. Everything the chip
+/// does to a track is arithmetic on that clock — the ID search walks the stream, a sector's first
+/// data byte has an instant, a byte k has the instant <c>start + k × 32 µs</c>, and the 24 µs
+/// completion sits after the last CRC byte. Only three things are resumable deadlines, and none of
+/// them is a byte: the command's own completion, the six-revolution motor wait and the
+/// nine-revolution motor drop. `design/disk-path.md` §3's "the sector period is the only resumable
+/// deadline; byte cadence and command duration are arithmetic" is that rule, and it is why a 512-byte
+/// sector costs a handful of wakes and not 512.
+/// </para>
+///
+/// <para>
+/// <b>The status is computed, never latched as flags.</b> BUSY, DRQ, LOST, INDEX, TR00 and WPRT are
+/// read off the command's phase, the transfer position and the drive's own levels at the instant of
+/// the read, so a poll loop that asks twice inside 16 µs gets the old answer by construction (the
+/// register re-access rule) rather than by a second copy of the state. What <i>is</i> held is the
+/// datasheet's result nibble — Record Not Found, Seek Error, CRC Error, Record Type — because that is
+/// what the part latches at a command's end and what the next command clears.
+/// </para>
+///
+/// <para>
+/// <b>What this ticket does not build.</b> The write path (`Write Sector`, `Write Track`), `Read
+/// Track` and the DMA's burst are #124's, #127's and #125's; those opcodes are answered with the
+/// Type I image and counted, not silently treated as reads. `FDINT` is the GSTMCU's own output
+/// (U400 pin 16, `design/walking-skeleton.md` §1) and `RDY` is the DMA FIFO's burst request, so this
+/// chip drives neither: its `INTRQ` is a pin-level output plus an edge count, and #125 wires it into
+/// `FDINT`'s NOR. The drive and the media are #122's — this chip owns the seam
+/// (<see cref="IDiskDrive"/>) and the harness owns the double.
+/// </para>
+/// </summary>
+public sealed class Floppy : Chip
+{
+    /// <summary>One byte at 250 kbit/s: 32 µs on the 32 MHz grid (<c>design/disk-path.md</c> §3).</summary>
+    public const long ByteTicks = 1_024;
+
+    /// <summary>A revolution at 300 RPM: 200 ms, 6 250 bytes.</summary>
+    public const long RevolutionTicks = 6_400_000;
+
+    /// <summary>The datasheet's search window: a sector not found in four revolutions is RNF.</summary>
+    public const int SearchRevolutions = 4;
+
+    /// <summary>After a register is written the same register answers stale for 16 µs (MFM) / 32 µs (FM).</summary>
+    public const long ReaccessMfmTicks = 512;
+
+    public const long ReaccessFmTicks = 1_024;
+
+    /// <summary>The command's end is 24 µs (MFM) after the last CRC byte.</summary>
+    public const long CompletionDelayTicks = 768;
+
+    /// <summary>The DAM must be within 43 bytes of the ID field's CRC in double density (30 in single).</summary>
+    public const int DataMarkWindowMfm = 43;
+
+    /// <summary>The motor rule: six revolutions before a cold command, nine idle revolutions after it.</summary>
+    public const int SpinUpRevolutions = 6;
+
+    public const int MotorOffRevolutions = 9;
+
+    /// <summary>512 bytes, then the sector's two CRC bytes.</summary>
+    public const int DataBytes = 512;
+
+    public const int SectorTransferBytes = DataBytes + 2;
+
+    readonly IDiskDrive _drive;
+
+    /// <summary>The register file: command/status, track, sector, data — the datasheet's A1:A0 order.</summary>
+    readonly byte[] _register = new byte[4];
+
+    /// <summary>The value the register answered before its most recent write, for the 16 µs rule.</summary>
+    readonly byte[] _stale = new byte[4];
+
+    readonly long[] _writtenAt = [long.MinValue, long.MinValue, long.MinValue, long.MinValue];
+
+    // ---- the command in flight --------------------------------------------------------------
+    bool _busy;
+    bool _typeOneImage = true;          // true = the status register reads a Type I image
+    byte _result;                       // the datasheet's result nibble: RNF / seek error / CRC / type
+    bool _aborted;
+    long _forceInterruptAt = long.MinValue;
+
+    // ---- the motor ---------------------------------------------------------------------------
+    bool _motor;
+    long _motorOnTick;
+    long _motorOffTick = long.MaxValue;
+
+    // ---- the transfer ------------------------------------------------------------------------
+    long _transferStart = long.MinValue;    // the instant of data byte 0 (or of the ID's first byte)
+    int _transferBytes;                     // 514 for a sector, 6 for an address, 0 when idle
+    int _transferOffset;                    // the track offset data byte 0 came from
+    int _served = -1;                       // the last byte index handed to software
+
+    // ---- the seam's inputs (the board's, not the chip's) --------------------------------------
+    bool _selected;
+    bool _density;
+
+    // ---- the coroutine's cursors -------------------------------------------------------------
+    long _commandSeq = long.MinValue;
+    ushort _pending;
+    long _pendingAt;
+    bool _pendingReady;
+
+    // ---- the interrupt -----------------------------------------------------------------------
+    bool _interrupt;
+    long _interrupts;
+
+    // ---- reported, never gated ---------------------------------------------------------------
+    public long Commands { get; private set; }
+
+    public long IgnoredCommands { get; private set; }
+
+    public long UnsupportedCommands { get; private set; }
+
+    /// <summary>
+    /// <c>m</c> = 1 on a Read Sector (<c>$9x</c>): the model reads the one sector and stops. A
+    /// multiple-sector read ends on the DMA's sector count, which is #125's register, so the "until
+    /// the counter runs out" half cannot be answered here; the opcode is served as <c>$8x</c> and
+    /// counted, so the difference is visible in the record rather than implied.
+    /// </summary>
+    public long MultipleSectorReads { get; private set; }
+
+    /// <summary>How many 0→1 edges <c>INTRQ</c> has taken: the witness the falsifier asks for.</summary>
+    public long Interrupts => _interrupts;
+
+    /// <summary>How many bytes were lost to a late read — the running total, for the test's account.</summary>
+    public long LostBytes { get; private set; }
+
+    /// <summary>How many times the ID search spent a whole revolution without a match.</summary>
+    public long SearchRevolutionsSpent { get; private set; }
+
+    public Floppy(Engine engine, int id, IDiskDrive drive)
+        : base(engine, id, "Disk")
+    {
+        _drive = drive;
+    }
+
+    /// <summary>The track register, straight from the chip — the test reads what the head "knows".</summary>
+    public int TrackRegister => _register[1];
+
+    public int SectorRegister => _register[2];
+
+    /// <summary>The <c>INTRQ</c> pin (28), high = asserted. Stays until a status read or a new command.</summary>
+    public bool InterruptRequest => _interrupt;
+
+    /// <summary>
+    /// <c>DRQ</c> (pin 27): a byte is waiting and the previous one has been read. Computed from the
+    /// transfer position, so it falls by itself one byte time after a read and never needs a record.
+    /// </summary>
+    public bool DataRequest(long now) =>
+        _transferStart != long.MinValue && _transferBytes > 0
+        && now >= _transferStart
+        && TransferIndex(now) > _served
+        && TransferIndex(now) < _transferBytes;
+
+    /// <summary>True while a command is executing — <c>BUSY</c> without the status register in the way.</summary>
+    public bool Running => _busy;
+
+    public void Launch() => _ = Run();
+
+    // =========================================================================================
+    // The seam's inputs. Side select and drive select are the *board's* — PSG port A, bits 0/1/2
+    // (`research/standard-parts-implementation.md` §4, `design/disk-path.md` §4) — not the FDC's
+    // pins: the chip has neither a side nor a drive pin. They arrive here because the drive has to
+    // see them and this ticket owns the seam; #125 wires the PSG to these two methods.
+    // =========================================================================================
+
+    /// <summary>The drive select the board applies (PSG port A bits 1/2); relayed, not decoded here.</summary>
+    public void SelectDrive(long tick, bool selected)
+    {
+        _selected = selected;
+        _drive.Select(tick, selected);
+    }
+
+    /// <summary>The select level the board last applied — PSG port A's, held here for the test's account.</summary>
+    public bool DriveSelected => _selected;
+
+    public void SelectSide(long tick, bool side) => _drive.Side(tick, side);
+
+    /// <summary><c>DDEN</c> (pin 26): true = double density, the 32 µs byte the ST's 9 sectors use.</summary>
+    public void SelectDensity(long tick, bool doubleDensity)
+    {
+        _density = doubleDensity;
+        _drive.Density(tick, doubleDensity);
+    }
+
+    // =========================================================================================
+    // The register file. One synchronous access, exactly as the System Control Unit performs it:
+    // the value is answered on the bus cycle's own instant, and the FCS record that follows wakes
+    // the chip's timeline (here it is the command log, because FDCS never leaves the Disk chip —
+    // `design/crossings.md` §7 — so there is no wire to put the select on).
+    // =========================================================================================
+
+    public const int CommandRegister = 0;
+    public const int TrackRegisterIndex = 1;
+    public const int SectorRegisterIndex = 2;
+    public const int DataRegister = 3;
+
+    /// <summary>
+    /// One register access. <paramref name="instant"/> is the bus cycle's instant, never the chip's
+    /// own clock: the chip may still be suspended at an older instant when software touches it.
+    /// </summary>
+    public ushort Register(int register, ushort value, bool isWrite, long instant)
+    {
+        int index = register & 3;
+
+        if (!isWrite)
+        {
+            return ReadRegister(index, instant);
+        }
+
+        // The command register's read side is the *status*, so its "previous contents" is the
+        // status image the chip had before this write — that is what a poll inside 16 µs gets.
+        byte previous = index == CommandRegister ? CommandStatus(instant) : _register[index];
+
+        _register[index] = (byte)(value & 0xFF);
+        _stale[index] = previous;
+        _writtenAt[index] = instant;
+
+        if (index == CommandRegister)
+        {
+            Accept((ushort)(value & 0xFF), instant);
+        }
+
+        return 0;
+    }
+
+    ushort ReadRegister(int index, long instant)
+    {
+        // "after any register is written to, the same register can not be read from until 16 µsec in
+        // MFM or 32 µsec in FM have elapsed" — the answer is the register's *previous* contents, not
+        // an error, which is why a poll loop that asks twice inside the window sees the old chip.
+        long guard = _density ? ReaccessMfmTicks : ReaccessFmTicks;
+        if (_writtenAt[index] != long.MinValue && instant - _writtenAt[index] < guard)
+        {
+            return _stale[index];
+        }
+
+        if (index == CommandRegister)
+        {
+            // A status read is one of the two things that clears INTRQ (the other is a new command).
+            ushort status = CommandStatus(instant);
+            SetInterrupt(false, instant);
+            return status;
+        }
+
+        if (index == DataRegister)
+        {
+            return ReadData(instant);
+        }
+
+        return _register[index];
+    }
+
+    /// <summary>The command register's write side: accept the command, or say why not, at this instant.</summary>
+    void Accept(ushort command, long instant)
+    {
+        int type = command >> 4;
+
+        // A command is ignored while one runs — the part has no queue, and that is exactly why the
+        // Force Interrupt exists. The force is the one write that must get through a busy chip.
+        if (_busy && type != 0x0D)
+        {
+            IgnoredCommands++;
+            return;
+        }
+
+        _pending = command;
+        _pendingAt = instant;
+        Write(instant, Channels.FloppyCommand, 0xFFFF, command);
+    }
+
+    /// <summary>
+    /// The data register's read side. The byte is the one under the head at this instant; a read that
+    /// arrives more than one byte time after the previous one loses the bytes in between, and that is
+    /// LOST — computed from the positions, counted for the test, never stored as a flag.
+    /// </summary>
+    ushort ReadData(long instant)
+    {
+        if (_transferBytes == 0 || instant < _transferStart)
+        {
+            return _register[DataRegister];
+        }
+
+        int index = TransferIndex(instant);
+        if (index > _served && index < _transferBytes)
+        {
+            if (index > _served + 1)
+            {
+                LostBytes += index - _served - 1;
+            }
+
+            _served = index;
+            return _drive.TrackByte(_transferOffset + index);
+        }
+
+        return _drive.TrackByte(_transferOffset + Math.Min(index, _transferBytes - 1));
+    }
+
+    /// <summary>The transfer's byte index at an instant, clamped to what the command transfers.</summary>
+    int TransferIndex(long now)
+    {
+        if (_transferBytes <= 0 || _transferStart == long.MinValue || now < _transferStart)
+        {
+            return -1;
+        }
+
+        long index = (now - _transferStart) / ByteTicks;
+        return index >= _transferBytes ? _transferBytes : (int)index;
+    }
+
+    // =========================================================================================
+    // The status register: one expression over the phase, the transfer position and the drive's
+    // levels. Nothing here is a flag the command sets — a bit that can be recomputed is recomputed.
+    // =========================================================================================
+
+    public ushort Status(long now) => CommandStatus(now);
+
+    byte CommandStatus(long now)
+    {
+        byte status = _result;
+
+        if (_motor)
+        {
+            status |= FdcStatus.MotorOn;
+        }
+
+        if (_busy)
+        {
+            status |= FdcStatus.Busy;
+        }
+
+        if (_typeOneImage)
+        {
+            // Type I: the live pins, and the CRC bit is always clear on a Type I read.
+            status &= unchecked((byte)~FdcStatus.CrcError);
+            if (_drive.Index(now))
+            {
+                status |= FdcStatus.Index;
+            }
+
+            if (_drive.Track0)
+            {
+                status |= FdcStatus.Track0;
+            }
+
+            if (_drive.WriteProtected)
+            {
+                status |= FdcStatus.WriteProtected;
+            }
+
+            // The datasheet's record-type bit is the spin-up state on this part (Hatari's reading,
+            // `fdc.c` FDC_STR_BIT_SPIN_UP): set while the motor is on but has not made its six
+            // revolutions. A comparison point, not a hardware fact — see the ticket's record.
+            if (_motor && _drive.RevolutionTicks > 0 && now < _motorOnTick + SpinUpRevolutions * _drive.RevolutionTicks)
+            {
+                status |= FdcStatus.RecordType;
+            }
+        }
+        else
+        {
+            // Type II/III: DRQ and LOST are the transfer position's, and the record type is the
+            // data mark's (FB = data, F8 = deleted).
+            int index = TransferIndex(now);
+            if (_transferBytes > 0 && now >= _transferStart && index >= 0 && index < _transferBytes && index > _served)
+            {
+                status |= FdcStatus.DataRequest;
+            }
+
+            // Once the head is past a byte nobody took, LOST is a fact about the positions — and it
+            // stays a fact after the command ends, which is why the datasheet lets it latch until
+            // the next command. Nothing writes it.
+            if (_transferBytes > 0 && index > _served + 1)
+            {
+                status |= FdcStatus.LostData;
+            }
+        }
+
+        return status;
+    }
+
+    // =========================================================================================
+    // The coroutine: the command timeline. It sleeps on the command log — the record a register
+    // write appends is the chip's own bus wake — or on the motor's stop date, whichever is first.
+    // =========================================================================================
+
+    async ValueTask Run()
+    {
+        while (true)
+        {
+            if (TakePending(out ushort command))
+            {
+                await Execute(command);
+                continue;
+            }
+
+            if (Clock >= _motorOffTick)
+            {
+                StopMotor(Clock);
+                continue;
+            }
+
+            await WaitFor(_motorOffTick, Channels.FloppyCommand, _commandSeq);
+        }
+    }
+
+    /// <summary>
+    /// The last command written and not yet run. Later writes supersede earlier ones — the part has
+    /// no queue, so only the newest command can still be pending when the chip gets to run.
+    /// </summary>
+    bool TakePending(out ushort command)
+    {
+        ValueLog log = Engine.Log(Channels.FloppyCommand);
+        for (int index = 0; index < log.Count; index++)
+        {
+            Record record = log[index];
+            if (record.Seq <= _commandSeq || record.Instant > Clock)
+            {
+                continue;
+            }
+
+            _commandSeq = record.Seq;
+            _pending = (ushort)record.Value;
+            _pendingAt = record.Instant;
+            _pendingReady = true;
+        }
+
+        command = _pending;
+        if (!_pendingReady)
+        {
+            return false;
+        }
+
+        _pendingReady = false;
+        return true;
+    }
+
+    /// <summary>True when a newer command is already waiting — every wait inside a command asks this.</summary>
+    bool Superseded()
+    {
+        ValueLog log = Engine.Log(Channels.FloppyCommand);
+        return log.Count > 0 && log[log.Count - 1].Seq > _commandSeq;
+    }
+
+    async ValueTask Execute(ushort command)
+    {
+        long at = _pendingAt;
+        Commands++;
+        _aborted = false;
+
+        // A command loaded inside the re-access window nullifies a forced interrupt (`$D8` then a new
+        // command inside 16 µs; Atari's guide, `research/standard-parts-implementation.md` §4.2).
+        if (at - _forceInterruptAt < ReaccessMfmTicks && (command >> 4) != 0x0D)
+        {
+            SetInterrupt(false, at);
+        }
+
+        int type = command >> 4;
+        if (type == 0x09)
+        {
+            MultipleSectorReads++;
+        }
+
+        switch (type)
+        {
+            case 0x0D:
+                await ForceInterrupt(command, at);
+                return;
+
+            case 0x0A:
+            case 0x0B:
+            case 0x0E:
+            case 0x0F:
+                // Write Sector, Write Track, Read Track: #124's and #127's work, not this ticket's.
+                // They complete at once with the Type I image and are counted, so a caller can tell
+                // "not built" from "did nothing".
+                UnsupportedCommands++;
+                _typeOneImage = true;
+                _result = 0;
+                _busy = false;
+                return;
+
+            case 0x08:
+            case 0x09:
+                await ReadSector(command, at);
+                return;
+
+            case 0x0C:
+                await ReadAddress(command, at);
+                return;
+
+            default:
+                await TypeOne(command, at);
+                return;
+        }
+    }
+
+    // =========================================================================================
+    // Type I — Restore, Seek, Step, Step In, Step Out.
+    // =========================================================================================
+
+    async ValueTask TypeOne(ushort command, long at)
+    {
+        int operation = command >> 4;
+        int rate = StepMilliseconds(command & 3);
+        bool verify = (command & 0x04) != 0;
+        bool keepMotor = (command & 0x08) != 0;
+
+        _busy = true;
+        _typeOneImage = true;
+        _result = 0;
+        _transferBytes = 0;
+        _transferStart = long.MinValue;
+        _served = -1;
+
+        long start = keepMotor ? MotorOn(at) : await SpinUp(at);
+        if (start < 0)
+        {
+            return;   // superseded while waiting
+        }
+
+        // Which way, and how many pulses. The Track register is the chip's copy of the head's
+        // position; Seek's destination is the *data* register, which is why the datasheet's own
+        // worked sequence writes DR before SEEK, and Step In/Out move one track the register's way.
+        bool outwards = operation == 0x00                                 // Restore recalibrates to the sensor
+            || operation >= 0x06                                          // Step Out
+            || (operation == 0x01 && _register[DataRegister] < _register[1]);
+
+        int pulses = operation switch
+        {
+            0x00 => 82,                                   // bounded: the drive's stop, not a track count
+            0x01 => Math.Abs(_register[DataRegister] - _register[1]),
+            _ => 1
+        };
+
+        // DIRC is valid 24 µs before the first pulse (the datasheet's note on the rate field).
+        long first = start + rate;
+        _drive.Direction(Math.Max(start, first - CompletionDelayTicks), outwards);
+
+        long last = first - rate;
+        for (int pulse = 0; pulse < pulses; pulse++)
+        {
+            long instant = first + pulse * rate;
+            if (!await SettleAt(instant))
+            {
+                return;   // superseded
+            }
+
+            if (operation == 0x00 && _drive.Track0 && pulse > 0)
+            {
+                break;    // a Restore stops at the sensor, not after 82 pulses
+            }
+
+            if (operation == 0x01 && _register[1] == _register[DataRegister])
+            {
+                break;
+            }
+
+            _drive.Step(instant);
+            StepBookkeeping(operation, outwards);
+            last = instant;
+        }
+
+        // 15 ms of head settling follows the last step when v is set, and then the verify reads the
+        // first ID field and compares its track byte with the Track register — the datasheet's own
+        // definition of a seek error, and the only use this command makes of the stream.
+        long settle = verify ? 15_000 : 0;
+        long end = last + settle;
+        if (!await SettleAt(end))
+        {
+            return;
+        }
+
+        if (verify)
+        {
+            int offset = FirstIdField(end);
+            if (offset < 0 || _drive.TrackByte(offset + 1) != _register[1])
+            {
+                _result |= FdcStatus.SeekError;
+            }
+        }
+
+        Complete(end, keepMotor);
+    }
+
+    /// <summary>The Track register's copy of the head, moved one pulse the way the drive moved.</summary>
+    void StepBookkeeping(int operation, bool outwards)
+    {
+        switch (operation)
+        {
+            case 0x00:
+                _register[1] = 0;
+                break;
+
+            case 0x01:
+                _register[1] = (byte)(outwards ? Math.Max(_register[1] - 1, 0) : Math.Min(_register[1] + 1, 255));
+                break;
+
+            case 0x02:
+            case 0x03:
+            case 0x04:
+            case 0x05:
+                _register[1] = (byte)Math.Min(_register[1] + 1, 255);
+                break;
+
+            default:
+                _register[1] = (byte)Math.Max(_register[1] - 1, 0);
+                break;
+        }
+    }
+
+    // =========================================================================================
+    // Type II — Read Sector.
+    //
+    // The search is one pass over the block stream *at the command's start*, not a byte-by-byte
+    // wake: the chip computes where the ID field and the data mark are, and then suspends to the
+    // instant the head reaches them. What a real part spends four revolutions discovering, the model
+    // discovers by arithmetic and then waits out the same four revolutions when the field is absent.
+    // =========================================================================================
+
+    async ValueTask ReadSector(ushort command, long at)
+    {
+        bool keepMotor = (command & 0x08) != 0;
+        bool settling = (command & 0x04) != 0;
+
+        _busy = true;
+        _typeOneImage = false;
+        _result = (byte)(_drive.WriteProtected ? FdcStatus.WriteProtected : 0);
+        _transferBytes = 0;
+        _transferStart = long.MinValue;
+        _served = -1;
+
+        long start = keepMotor ? MotorOn(at) : await SpinUp(at);
+        if (start < 0)
+        {
+            return;
+        }
+
+        if (settling)
+        {
+            start += 15_000;
+            if (!await SettleAt(start))
+            {
+                return;
+            }
+        }
+
+        if (_drive.RevolutionTicks <= 0 || _drive.TrackLength <= 0)
+        {
+            // No index at all (`NoDisk`, TEAC §12.2(1)): the drive does not rotate, so the four
+            // revolutions cannot be counted and the command never finishes. TOS's own timeout is
+            // what ends the poll — the owner's ruling of 2026-11-28; the model synthesises no index.
+            return;
+        }
+
+        if (!Search(start, _register[1], _register[2], out int dataMark, out long dataStart, out bool deleted))
+        {
+            await RecordNotFound(start, keepMotor);
+            return;
+        }
+
+        _result = (byte)((_drive.WriteProtected ? FdcStatus.WriteProtected : 0) | (deleted ? FdcStatus.RecordType : 0));
+
+        // The sector's CRC covers A1A1A1 + the data mark + the 512 bytes; a mismatch is the
+        // datasheet's CRC ERROR and the transfer still happens.
+        if (!DataCrcOk(dataMark))
+        {
+            _result |= FdcStatus.CrcError;
+        }
+
+        _transferOffset = dataMark + 1;        // the data mark itself is not a transferred byte
+        _transferBytes = SectorTransferBytes;
+        _transferStart = dataStart;
+
+        long end = dataStart + SectorTransferBytes * ByteTicks + CompletionDelayTicks;
+        if (!await SettleAt(end))
+        {
+            return;
+        }
+
+        Complete(end, keepMotor);
+    }
+
+    /// <summary>
+    /// Type III — Read Address: the first ID field that passes its CRC is delivered as six bytes.
+    /// </summary>
+    async ValueTask ReadAddress(ushort command, long at)
+    {
+        bool keepMotor = (command & 0x08) != 0;
+
+        _busy = true;
+        _typeOneImage = false;
+        _result = (byte)(_drive.WriteProtected ? FdcStatus.WriteProtected : 0);
+        _transferBytes = 0;
+        _transferStart = long.MinValue;
+        _served = -1;
+
+        long start = keepMotor ? MotorOn(at) : await SpinUp(at);
+        if (start < 0)
+        {
+            return;
+        }
+
+        if (_drive.RevolutionTicks <= 0 || _drive.TrackLength <= 0)
+        {
+            return;   // no rotation, no index: the search cannot count, and nothing completes
+        }
+
+        int offset = FirstIdField(start);
+        if (offset < 0)
+        {
+            await RecordNotFound(start, keepMotor);
+            return;
+        }
+
+        _transferOffset = offset + 1;          // track, side, sector, size, CRC1, CRC2
+        _transferBytes = 6;
+        _transferStart = NextInstantOf(offset + 1, start);
+
+        long end = _transferStart + 6 * ByteTicks + CompletionDelayTicks;
+        if (!await SettleAt(end))
+        {
+            return;
+        }
+
+        Complete(end, keepMotor);
+    }
+
+    // =========================================================================================
+    // Type IV — Force Interrupt, and the two-branch status rule the datasheet states.
+    // =========================================================================================
+
+    async ValueTask ForceInterrupt(ushort command, long at)
+    {
+        _aborted = true;              // whatever was running stops here
+
+        if (!_busy)
+        {
+            // Idle branch: "the rest of the status bits are updated or cleared" and reflect a Type I
+            // command. The motor bit is set and the spin-up bit cleared (measured on an STF).
+            _typeOneImage = true;
+            _result = 0;
+        }
+
+        // Running branch: "the Busy Status Bit is reset, and the rest of the status bits are
+        // unchanged" — so _result and the image are left exactly as the interrupted command had them.
+        _busy = false;
+
+        int condition = command & 0x0F;
+        _forceInterruptAt = at;
+
+        if ((condition & 0x08) != 0)
+        {
+            SetInterrupt(true, at);                      // $D8: interrupt immediately
+        }
+        else if ((condition & 0x04) != 0 && _drive.RevolutionTicks > 0)
+        {
+            long index = _drive.IndexAt(at);
+            long next = index < 0 ? at + _drive.RevolutionTicks : index + _drive.RevolutionTicks;
+            if (await SettleAt(next))
+            {
+                SetInterrupt(true, next);                // $D4: interrupt on the index pulse
+            }
+        }
+        else
+        {
+            SetInterrupt(false, at);                     // $D0: terminate without interrupt
+        }
+    }
+
+    // =========================================================================================
+    // The shared machinery: the motor, the search, the completion.
+    // =========================================================================================
+
+    /// <summary>
+    /// The motor rule: with <c>h</c> = 0 and <c>MO</c> low the chip waits six revolutions before it
+    /// executes the command. Returns the instant work may start, or −1 when a newer command arrived.
+    /// </summary>
+    async ValueTask<long> SpinUp(long at)
+    {
+        if (_drive.RevolutionTicks <= 0)
+        {
+            return at;        // nothing rotates; the wait has no content and the command will time out
+        }
+
+        if (!_motor)
+        {
+            _motor = true;
+            _motorOnTick = at;
+            _motorOffTick = long.MaxValue;
+            _drive.Motor(at, true);
+
+            long ready = at + SpinUpRevolutions * _drive.RevolutionTicks;
+            if (!await SettleAt(ready))
+            {
+                return -1;
+            }
+
+            return ready;
+        }
+
+        _motorOffTick = long.MaxValue;
+        return at;
+    }
+
+    /// <summary>The <c>h</c> bit's other half: keep the motor turning, so the command starts at once.</summary>
+    long MotorOn(long at)
+    {
+        _motorOffTick = long.MaxValue;
+        if (!_motor)
+        {
+            _motor = true;
+            _motorOnTick = at;
+            _drive.Motor(at, true);
+        }
+
+        return at;
+    }
+
+    /// <summary>
+    /// The nine idle revolutions after a command whose <c>h</c> was clear. It is a date the idle loop
+    /// sleeps on, so a command that arrives first cancels it by taking <c>_motorOffTick</c> away.
+    /// </summary>
+    void DropMotor(long at)
+    {
+        if (_drive.RevolutionTicks <= 0)
+        {
+            return;
+        }
+
+        _motorOffTick = at + MotorOffRevolutions * _drive.RevolutionTicks;
+    }
+
+    void StopMotor(long at)
+    {
+        _motorOffTick = long.MaxValue;
+        if (!_motor)
+        {
+            return;
+        }
+
+        _motor = false;
+        _drive.Motor(at, false);
+    }
+
+    /// <summary>Suspends until <paramref name="instant"/> unless a newer command arrives first.</summary>
+    async ValueTask<bool> SettleAt(long instant)
+    {
+        if (instant > Clock)
+        {
+            await WaitFor(instant, Channels.FloppyCommand, _commandSeq);
+        }
+
+        return !Superseded() && !_aborted;
+    }
+
+    /// <summary>
+    /// A command's end: BUSY falls here, the motor is scheduled to drop when <c>h</c> was clear, and
+    /// <c>INTRQ</c> asserts — 24 µs after the last CRC byte for a transfer, at the last step's settle
+    /// for a Type I.
+    /// </summary>
+    void Complete(long end, bool keepMotor)
+    {
+        _busy = false;
+        if (keepMotor)
+        {
+            _motorOffTick = long.MaxValue;
+        }
+        else
+        {
+            DropMotor(end);
+        }
+
+        SetInterrupt(true, end);
+    }
+
+    /// <summary>
+    /// The ID search, in one pass over the block stream. Returns true when the field and its data
+    /// mark were found, with the data mark's first data byte's instant. The four-revolution bound is
+    /// real: a sector that is absent costs four revolutions of emulated time before RNF.
+    /// </summary>
+    bool Search(long at, int track, int sector, out int dataMark, out long dataStart, out bool deleted)
+    {
+        dataMark = -1;
+        dataStart = long.MinValue;
+        deleted = false;
+
+        if (_drive.RevolutionTicks <= 0 || _drive.TrackLength <= 0)
+        {
+            return false;         // no index to count revolutions with (NoDisk)
+        }
+
+        int length = _drive.TrackLength;
+        int head = HeadOffset(at);
+        int window = SearchRevolutions * length;
+
+        for (int step = 0; step < window; step++)
+        {
+            int offset = (head + step) % length;
+            if (_drive.TrackByte(offset) != TrackLayoutSync.Idam)
+            {
+                continue;
+            }
+
+            if (!IsSync(offset - 3, 3))
+            {
+                continue;
+            }
+
+            int found = _drive.TrackByte(offset + 1);
+            int foundSector = _drive.TrackByte(offset + 3);
+            if (!IdCrcOk(offset) || found != track || foundSector != sector)
+            {
+                continue;
+            }
+
+            // The data mark must follow within 43 bytes of the ID's last CRC byte in double density
+            // (30 in single). A miss restarts the search — the ID is not the sector.
+            int dam = DataMark(offset + 7, DataMarkWindowMfm);
+            if (dam < 0)
+            {
+                continue;
+            }
+
+            dataMark = dam;
+            deleted = _drive.TrackByte(dam) == TrackLayoutSync.DeletedDataMark;
+            dataStart = NextInstantOf(dam + 1, at);
+            return true;
+        }
+
+        SearchRevolutionsSpent += SearchRevolutions;
+        return false;
+    }
+
+    /// <summary>
+    /// No usable ID field: the command stays BUSY for four revolutions and then reports Record Not
+    /// Found. That instant is the falsifier's "a missing ID times out at four revolutions" — the
+    /// search's own deadline, not a lookup miss.
+    /// </summary>
+    async ValueTask RecordNotFound(long start, bool keepMotor)
+    {
+        long deadline = start + SearchRevolutions * _drive.RevolutionTicks;
+        if (!await SettleAt(deadline))
+        {
+            return;
+        }
+
+        _result |= FdcStatus.RecordNotFound;
+        Complete(deadline, keepMotor);
+    }
+
+    /// <summary>The first ID field with a valid CRC, anywhere on the track (Read Address takes it).</summary>
+    int FirstIdField(long at)
+    {
+        int length = _drive.TrackLength;
+        int head = HeadOffset(at);
+        for (int step = 0; step < length; step++)
+        {
+            int offset = (head + step) % length;
+            if (_drive.TrackByte(offset) == TrackLayoutSync.Idam && IsSync(offset - 3, 3) && IdCrcOk(offset))
+            {
+                return offset;
+            }
+        }
+
+        return -1;
+    }
+
+    /// <summary>The three A1 sync bytes ahead of a mark: the raw clock-missing pattern, as bytes.</summary>
+    bool IsSync(int from, int count)
+    {
+        for (int index = 0; index < count; index++)
+        {
+            if (_drive.TrackByte(Mod(from + index)) != TrackLayoutSync.Sync)
+            {
+                return false;
+            }
+        }
+
+        return true;
+    }
+
+    /// <summary>A1 A1 A1 followed by a data mark, at or after <paramref name="from"/>, within the window.</summary>
+    int DataMark(int from, int window)
+    {
+        for (int step = 0; step <= window; step++)
+        {
+            int offset = Mod(from + step);
+            byte mark = _drive.TrackByte(offset);
+            if ((mark == TrackLayoutSync.DataMark || mark == TrackLayoutSync.DeletedDataMark) && IsSync(offset - 3, 3))
+            {
+                return offset;
+            }
+        }
+
+        return -1;
+    }
+
+    /// <summary>The ID field's CRC: A1 A1 A1 FE, track, side, sector, size.</summary>
+    bool IdCrcOk(int idam)
+    {
+        ushort crc = Crc16(0xFFFF, _drive.TrackByte(idam - 3));
+        crc = Crc16(crc, _drive.TrackByte(idam - 2));
+        crc = Crc16(crc, _drive.TrackByte(idam - 1));
+        crc = Crc16(crc, _drive.TrackByte(idam));
+        crc = Crc16(crc, _drive.TrackByte(idam + 1));
+        crc = Crc16(crc, _drive.TrackByte(idam + 2));
+        crc = Crc16(crc, _drive.TrackByte(idam + 3));
+        crc = Crc16(crc, _drive.TrackByte(idam + 4));
+
+        int stored = (_drive.TrackByte(idam + 5) << 8) | _drive.TrackByte(idam + 6);
+        return crc == stored;
+    }
+
+    /// <summary>The sector's CRC: A1 A1 A1, the data mark, then 512 bytes.</summary>
+    bool DataCrcOk(int dataMark)
+    {
+        ushort crc = Crc16(0xFFFF, _drive.TrackByte(dataMark - 3));
+        crc = Crc16(crc, _drive.TrackByte(dataMark - 2));
+        crc = Crc16(crc, _drive.TrackByte(dataMark - 1));
+        crc = Crc16(crc, _drive.TrackByte(dataMark));
+
+        for (int index = 0; index < DataBytes; index++)
+        {
+            crc = Crc16(crc, _drive.TrackByte(dataMark + 1 + index));
+        }
+
+        int stored = (_drive.TrackByte(dataMark + 1 + DataBytes) << 8) | _drive.TrackByte(dataMark + 2 + DataBytes);
+        return crc == stored;
+    }
+
+    /// <summary>The CRC-16/CCITT the WD1772 uses: poly $1021, initial $FFFF, no final inversion.</summary>
+    static ushort Crc16(ushort crc, byte value)
+    {
+        crc ^= (ushort)(value << 8);
+        for (int bit = 0; bit < 8; bit++)
+        {
+            crc = (crc & 0x8000) != 0 ? (ushort)((crc << 1) ^ 0x1021) : (ushort)(crc << 1);
+        }
+
+        return crc;
+    }
+
+    /// <summary>The byte offset under the head at this instant, from the drive's own index phase.</summary>
+    int HeadOffset(long at)
+    {
+        long index = _drive.IndexAt(at);
+        if (index < 0 || _drive.RevolutionTicks <= 0)
+        {
+            return 0;
+        }
+
+        return (int)(((at - index) / ByteTicks) % _drive.TrackLength);
+    }
+
+    /// <summary>The instant the head reaches a byte offset, counting the revolution it is "at or after".</summary>
+    long NextInstantOf(int offset, long at)
+    {
+        long index = _drive.IndexAt(at);
+        if (index < 0)
+        {
+            return at;
+        }
+
+        long instant = index + offset * ByteTicks;
+        while (instant < at)
+        {
+            instant += _drive.RevolutionTicks;
+        }
+
+        return instant;
+    }
+
+    int Mod(int offset)
+    {
+        int length = _drive.TrackLength;
+        return length <= 0 ? 0 : ((offset % length) + length) % length;
+    }
+
+    void SetInterrupt(bool asserted, long at)
+    {
+        if (asserted == _interrupt)
+        {
+            return;
+        }
+
+        _interrupt = asserted;
+        if (asserted)
+        {
+            _interrupts++;
+        }
+
+        // No wire: INTRQ is pin 28 into the GSTMCU's NOR, and FDINT is U400's output
+        // (design/walking-skeleton.md §1). #125 wires the combiner; until then the level and its
+        // edge count are the witness.
+        _ = at;
+    }
+
+    /// <summary>The rate field's four values, in the datasheet's order: 6, 12, 2, 3 ms.</summary>
+    static int StepMilliseconds(int field) => field switch
+    {
+        0 => 6_000,
+        1 => 12_000,
+        2 => 2_000,
+        _ => 3_000
+    };
+}
+
+/// <summary>
+/// The status register's bits (WD1772 datasheet). The two Type I bits on the left share their
+/// positions with the two Type II/III bits on the right — the register's meaning is the command
+/// type's, which is why <see cref="Floppy"/> keeps one image bit rather than two copies of the state.
+/// </summary>
+public static class FdcStatus
+{
+    public const byte Busy = 0x01;
+
+    public const byte Index = 0x02;         // Type I
+    public const byte DataRequest = 0x02;   // Type II/III
+
+    public const byte Track0 = 0x04;        // Type I
+    public const byte LostData = 0x04;      // Type II/III
+
+    public const byte CrcError = 0x08;
+
+    public const byte SeekError = 0x10;     // Type I
+    public const byte RecordNotFound = 0x10; // Type II/III
+
+    public const byte RecordType = 0x20;
+
+    public const byte WriteProtected = 0x40;
+
+    public const byte MotorOn = 0x80;
+}
+
+/// <summary>
+/// The three marks an FDC looks for, as the block stream carries them. Gaps, sync runs and the
+/// sector's own layout are the media's (#122, `design/disk-drive-model.md` §2) — the controller only
+/// knows the marks and the 43-byte window, which is the whole of its MFM knowledge outside the CRC.
+/// </summary>
+public static class TrackLayoutSync
+{
+    public const byte Sync = 0xA1;
+
+    public const byte Idam = 0xFE;
+
+    public const byte DataMark = 0xFB;
+
+    public const byte DeletedDataMark = 0xF8;
+}
+
+/// <summary>
+/// The drive and the media, as the controller sees them: the pins it drives, the levels it reads.
+///
+/// <para>
+/// The <b>narrow seam</b> of #121 — `STEP`, `DIRC`, `MO`, `DDEN`, `WG`, `WD` out; `RD`, `IP`,
+/// `TR00`, `WPRT` in — plus the one thing no pin carries and the byte clock needs: <i>where the head
+/// is</i>. A real part recovers that from `RD` and `IP` alone; our model is the byte stream
+/// (`design/disk-path.md` §2), so the drive answers the byte at an offset and the instant of the
+/// index, and the controller derives every position from them. #122's <c>DiskDrive</c> implements
+/// this; until it lands, the harness's <c>SyntheticDrive</c> is the double.
+/// </para>
+/// </summary>
+public interface IDiskDrive
+{
+    /// <summary><c>MO</c> (pin 20) — the spindle. The drive owns spin-up; the chip owns the wait.</summary>
+    void Motor(long tick, bool on);
+
+    /// <summary><c>DS0</c>/<c>DS1</c> — from PSG port A, relayed by the FDC's owner, not an FDC pin.</summary>
+    void Select(long tick, bool selected);
+
+    /// <summary>The side select, likewise the board's (PSG port A bit 0).</summary>
+    void Side(long tick, bool side);
+
+    /// <summary><c>DDEN</c> (pin 26): true = double density.</summary>
+    void Density(long tick, bool doubleDensity);
+
+    /// <summary><c>DIRC</c> (pin 17): true = toward track 0.</summary>
+    void Direction(long tick, bool outwards);
+
+    /// <summary><c>STEP</c> (pin 16): one pulse. The drive moves one track and ignores a step-out at TR00.</summary>
+    void Step(long tick);
+
+    /// <summary><c>WG</c> (pin 21) — a level; no write command exists yet (#124).</summary>
+    void WriteGate(long tick, bool on);
+
+    /// <summary><c>WD</c> (pin 22) — the data level whose edges are the transitions (#127's flux).</summary>
+    void WriteData(long tick, bool level);
+
+    /// <summary><c>TR00</c> (pin 23, from the drive): the head is at track 0.</summary>
+    bool Track0 { get; }
+
+    /// <summary><c>WPRT</c> (pin 25, from the drive): the tab.</summary>
+    bool WriteProtected { get; }
+
+    /// <summary>The bytes under the head in one revolution — 6 250 for the ST's nine-sector track.</summary>
+    int TrackLength { get; }
+
+    /// <summary>Ticks per revolution; 0 when nothing rotates — <c>NoDisk</c> has no index at all.</summary>
+    long RevolutionTicks { get; }
+
+    /// <summary><c>IP</c> (pin 24): the instant of the last index pulse at or before this tick, or −1.</summary>
+    long IndexAt(long tick);
+
+    /// <summary>The <c>IP</c> level at this tick — the Type I status bit 1.</summary>
+    bool Index(long tick);
+
+    /// <summary><c>RD</c> (pin 19): the byte at this offset from the index, 0 when there is none.</summary>
+    byte TrackByte(int offset);
+}

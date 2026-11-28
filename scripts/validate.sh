@@ -2,7 +2,8 @@
 # ============================================================================================
 # scripts/validate.sh — the gate of design/validation.md §3, as far as stage 1 can carry it.
 #
-# Rows run here:  G4 (check-clocks), G1 and G2 on the synthetic trace, the stage-1 half of G3
+# Rows run here:  G4 (check-clocks), the stores' round-trip, the FDC against a synthetic track
+# (#121), G1 and G2 on the synthetic trace, the stage-1 half of G3
 # (assertions 1, 2, 6 and 7 must stay silent through every run), G7 (retention under a live reader),
 # ADR 0008 §6's "never release" (the digest is absent from a Release build), ADR 0014's falsifier
 # (no chip holds a store), the boot to the GEM desktop (G5, G6), G1/G2 on that boot, and G8 — the
@@ -82,6 +83,17 @@ if harness Debug check-stores | tee "$stampdir/check-stores.log"; then
     ok "stores"
 else
     bad "stores"
+fi
+
+# ---- the disk controller (#121) -----------------------------------------------------------
+# The chip is not in the machine until #125 wires it, so this row is the only thing that exercises
+# it: a synthetic 9 × 614 track, the Type I commands, the read path, the timeout, the motor rule.
+# Deterministic by construction — the track is a literal and the tick grid is the machine's own.
+step "fdc — the WD1772: registers, Type I, the read path (#121)"
+if harness Debug check-fdc | tee "$stampdir/check-fdc.log"; then
+    ok "fdc"
+else
+    bad "fdc"
 fi
 
 # ---- G7: a ring never answers from outside its window ------------------------------------

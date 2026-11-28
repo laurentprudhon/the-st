@@ -11,4 +11,12 @@ public static class Channels
     public static readonly Channel Register = new(ChannelKind.Internal, 0, "register");
 
     public static Channel Slot(int slot, string name) => new(ChannelKind.Internal, (ushort)slot, name);
+
+    /// <summary>
+    /// The FDC's command register, as a log (#121). It is the one internal log a chip both drives and
+    /// subscribes to: the Disk chip's bus side is inside itself (`FDCS` never leaves it,
+    /// `design/crossings.md` §7), so the select that wakes the chip's command timeline cannot be a
+    /// wire — writing the command register appends here, and the coroutine's wait is what it wakes.
+    /// </summary>
+    public static readonly Channel FloppyCommand = new(ChannelKind.Internal, 0x40, "FDC command");
 }
