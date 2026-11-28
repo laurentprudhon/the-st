@@ -172,6 +172,16 @@ invents DRQ timing; two deadlines give one device two sources of truth about whi
 > §5.1 step 2 asks for `ceil(531 × 6283 / 6250) = 534`. That is the owner's ruling owed on #129 — keep
 > the part's 531 track bytes, or scale the range to 534 and take the block's own rate to the track's
 > 1 018.6 ticks a byte; both are one commit, and the instant half landed under either.
+>
+> **Closed 2026-11-28, #129.** The owner ruled *scale the span*: the gate is a time window, so its 543 744 ticks
+> stay the part's on any track and the bytes those ticks cover are the head's — `ceil(531 × Length / 6 250)` =
+> **534** at 6 283. `DiskDrive.WindowOf` returns that range, `DiskMedia.Replace` marks its two ends as the
+> write's splice (the content's own 1 024-tick rate and §2.2's local mixed rate are unchanged, since the
+> content is still the part's 531 bytes), and `check-cadence` asserts it on the 6 283-byte literal: the sector
+> still reads its 512 bytes at their own offsets while the splice sits three cells past the sector's field.
+> Neither oracle had an opinion — Hatari's Write Sector is a stub (`fdc.c:7211`) and Steem stores a write as
+> sector bytes in a ghost overlay (`disk_ghost.cpp:156`) — so the ruling rests on the gate being a time window
+> and on §5.1 step 2's own sentence.
 
 ## 4. The register file — Disk owns it, Sound is a client
 
