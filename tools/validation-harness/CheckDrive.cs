@@ -568,14 +568,16 @@ internal static class DriveChecks
             "the splice sits at the index", "splice at track offset 0");
         Check(bench.Media!.Version == 1, "and the version bumps", $"Version = {bench.Media!.Version}");
 
-        // #128's premise, measured here so the check says what would trigger it: the controller's byte
-        // clock is a flat 1 024 ticks, so on a preserved 6 283-byte track the two positions part company.
-        long hundredMs = 100 * 320_000;
-        int driveSays = (int)(hundredMs * 6_283 / DiskLayout.RevolutionTicks);
-        int controllerSays = (int)(hundredMs / Floppy.ByteTicks);
-        Check(driveSays != controllerSays,
-            "on a 6 283-byte track the drive and the controller disagree — #128 is real and not triggered here",
-            $"{driveSays} bytes at 100 ms against the controller's {controllerSays}; a 6 250-byte track reads {hundredMs / Floppy.ByteTicks} on both");
+        // #128's premise, kept as the arithmetic it is: a byte clock fixed at 1 024 ticks is behind a
+        // 6 283-byte track by 33 bytes a revolution. The model no longer does that — check-cadence is
+        // where the cadence is asserted — so this row compares the two cadences and names the one
+        // second (5 revolutions) the two figures are counted over.
+        const long oneSecond = 32_000_000;
+        int driveSays = (int)(oneSecond * 6_283 / DiskLayout.RevolutionTicks);
+        int nominalSays = (int)(oneSecond / Floppy.ByteTicks);
+        Check(driveSays != nominalSays,
+            "a byte clock fixed at 32 µs is 165 bytes behind a 6 283-byte track after one second",
+            $"{driveSays} bytes against {nominalSays} at 1 s; a 6 250-byte track reads {nominalSays} on both — the model's cadence is check-cadence's");
 
         Console.WriteLine();
     }

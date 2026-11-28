@@ -1,0 +1,386 @@
+using System.Collections.Immutable;
+using TheST.Machine;
+using TheST.Machine.Chips;
+
+namespace TheST.Harness;
+
+/// <summary>
+/// <c>check-cadence</c> — #128's witness: the controller's byte instants follow the track's own
+/// cadence, and the write path keeps the part's.
+///
+/// <para>
+/// <b>The premise, as one sentence.</b> A revolution is <see cref="DiskLayout.RevolutionTicks"/> and
+/// it carries the track's own byte count, so a byte's instant is
+/// <c>index + offset × RevolutionTicks / TrackLength</c> (`design/disk-path.md` §3's correction of
+/// 2026-11-28, `design/disk-drive-model.md` §4). On the ST's own 6 250-byte track that is exactly
+/// 32 µs — 6 250 × 1 024 = 6 400 000 — which is why the whole existing suite is byte-identical
+/// before and after #128, and this check is the only thing that can tell the two cadences apart. On
+/// a preserved 6 283-byte track a byte is 1 018.6 ticks, and a controller that assumes 1 024 reads
+/// every sector of it at the wrong instant while still reading the right bytes: the search walks the
+/// stream byte by byte and the CRC is over the bytes, so an "it reads fine" test proves nothing. The
+/// assertions below are instants, not tolerances.
+/// </para>
+///
+/// <para>
+/// <b>The track is a literal and the drive is the real one.</b> 6 250 bytes of
+/// <see cref="DiskLayout.StandardTrack"/> plus 33 bytes of <c>$4E</c> — the track gap stretches, the
+/// ID and data offsets do not move — mounted on a <see cref="DiskMedia"/> that declares its length,
+/// behind <see cref="DiskDrive"/> and #121's <see cref="Floppy"/>. No loader and no image file: the
+/// per-track length mechanism is #122's and a preserved image is #123's. Every expected instant is
+/// recomputed here from the design's formula rather than asked of the model, which is what makes
+/// this a witness rather than a restatement.
+/// </para>
+///
+/// <para>
+/// <b>Hatari cannot arbitrate this, and that is recorded rather than worked around.</b> Its track is
+/// <c>FDC_TRACK_BYTES_STANDARD</c> = 6 268 bytes and its byte position comes from a fixed
+/// <c>FdcCyclesPerRev</c>, so it has no per-track cadence to compare against; the sources are the two
+/// design documents and the <c>.stx</c> timing `research/floppy-media-and-images.md` §4 and §8 record.
+/// </para>
+/// </summary>
+internal static class CadenceChecks
+{
+    const int NominalBytes = DiskLayout.TrackBytes;      // 6 250, the ST's own track
+    const int LongBytes = 6_283;                         // a preserved STX track
+    const int DataBytes = DiskLayout.DataBytes;
+    const long Revolution = DiskLayout.RevolutionTicks;  // 6 400 000 ticks, one turn
+
+    static int _failures;
+
+    internal static int Run()
+    {
+        _failures = 0;
+        Console.WriteLine("check-cadence — #128: the byte instants follow the track's cadence, the write keeps the part's");
+        Console.WriteLine();
+
+        Arithmetic();
+        LongTrackRead();
+        NextCommandStartsOnTheCadence();
+        WriteKeepsThePartClock();
+        NominalTrackIsExact();
+
+        Console.WriteLine();
+        Console.WriteLine(_failures == 0 ? "cadence PASS" : $"cadence FAIL — {_failures} assertion(s)");
+        return _failures == 0 ? 0 : 1;
+    }
+
+    // =========================================================================================
+    // A. The arithmetic: two cadences, one revolution, and the drift between them.
+    // =========================================================================================
+    static void Arithmetic()
+    {
+        Console.WriteLine("The arithmetic — one revolution, two byte counts, and what the drift costs");
+
+        Check(NominalBytes * Floppy.ByteTicks == Floppy.RevolutionTicks,
+            "the ST's 6 250-byte track closes exactly at 32 µs a byte",
+            $"6 250 × 1 024 = {NominalBytes * Floppy.ByteTicks:N0} ticks = one revolution");
+
+        Check(Revolution % LongBytes != 0,
+            "a 6 283-byte track's byte is 1 018.6 ticks — not a whole tick, and not 1 024",
+            $"{Revolution:N0} ÷ {LongBytes:N0} = {(double)Revolution / LongBytes:F2} ticks a byte");
+
+        long behind = LongBytes - Revolution / Floppy.ByteTicks;
+        Check(behind == 33,
+            "one revolution puts the nominal clock 33 bytes behind the head",
+            $"{LongBytes} − {Revolution / Floppy.ByteTicks} = {behind} bytes; {behind} × 1 024 = {behind * Floppy.ByteTicks:N0} ticks = {behind * Floppy.ByteTicks / 32_000.0:F3} ms");
+
+        const long oneSecond = 32_000_000;                   // 1 s at 32 MHz, five revolutions
+        long driveSays = oneSecond * LongBytes / Revolution;
+        long nominalSays = oneSecond / Floppy.ByteTicks;
+        Check(driveSays == 31_415 && nominalSays == 31_250,
+            "in one second a 6 283-byte track carries 31 415 bytes and the nominal clock 31 250",
+            $"{driveSays:N0} against {nominalSays:N0} — {driveSays - nominalSays} bytes, {(driveSays - nominalSays) * Floppy.ByteTicks / 32_000.0:F2} ms apart");
+
+        Console.WriteLine();
+    }
+
+    // =========================================================================================
+    // B. The read: a 6 283-byte track's sector, on the clock, with its four instants asserted.
+    // =========================================================================================
+    static void LongTrackRead()
+    {
+        Console.WriteLine("The read — a 6 283-byte track's sector 3, read at the cadence's instants");
+
+        var bench = new Bench(LongMedia());
+        long at = bench.SpinUp();
+        long index = bench.Drive.IndexAt(at);
+
+        Check(bench.Drive.TrackLength == LongBytes && bench.Drive.RevolutionTicks == Revolution,
+            "the drive answers the track's own length through the seam",
+            $"TrackLength = {bench.Drive.TrackLength}, RevolutionTicks = {bench.Drive.RevolutionTicks:N0}");
+        Check(DriveProfile.Standard.Read.MaxTrackLength >= LongBytes,
+            "the read capability already admits a track this long",
+            $"{LongBytes} bytes against the profile's {DriveProfile.Standard.Read.MaxTrackLength}");
+
+        var map = bench.Media.GetTrack(0, 0)!;
+        Check(map.Length == LongBytes && map.SectorCount == 9,
+            "the stretched track is still nine sectors, described off its bytes",
+            $"{map.SectorCount} sectors on {map.Length} bytes");
+        Check(map.WindowOf(3) is { } w3 && w3.End - w3.Start == 531,
+            "sector 3's write window is still the 531 bytes — the 33 extra are the track gap",
+            map.WindowOf(3) is { } value ? $"[{value.Start}, {value.End}) of {LongBytes}" : "no window");
+
+        // The design's formula, recomputed here. `Drive.NextInstantOf` is not used: it answers the
+        // drive's own nominal arithmetic, which is the leftover defect this check files, not asserts.
+        long Instant(int offset) => index + (long)offset * Revolution / LongBytes;
+
+        int dataMark = DiskLayout.SectorOffset(3) + DiskLayout.DataMarkOffsetInSector;
+        long dataStart = Instant(dataMark + 1);
+        long nominalStart = index + (long)(dataMark + 1) * Floppy.ByteTicks;
+
+        bench.ReadSector(3, at);
+        Check(bench.Fdc.DataRequest(dataStart) && !bench.Fdc.DataRequest(dataStart - 1),
+            "the transfer starts on the byte's own instant, not on the nominal one",
+            $"DRQ at {dataStart:N0} = byte {dataMark + 1} of {LongBytes}; the nominal instant is {nominalStart:N0}");
+
+        Check(nominalStart - dataStart > 7_000,
+            "and the two instants are a byte's worth of drift apart, not a rounding",
+            $"{nominalStart - dataStart:N0} ticks = {(nominalStart - dataStart) / 32_000.0:F3} ms at byte {dataMark + 1}");
+
+        // The 512 bytes, each taken at the instant its own byte is under the head.
+        int wrongByte = -1;
+        byte wrongValue = 0;
+        int seamMismatch = -1;
+        int seamSample = -1;
+        for (int k = 0; k < DataBytes; k++)
+        {
+            long instant = Instant(dataMark + 1 + k) + 64;
+            bench.Run(instant);
+            byte served = (byte)bench.Read(Floppy.DataRegister);
+            if (wrongByte < 0 && served != DiskLayout.Payload(3, k))
+            {
+                wrongByte = k;
+                wrongValue = served;
+            }
+
+            if (k % 97 == 0)
+            {
+                int position = bench.Drive.BytePosition(instant);
+                if (seamMismatch < 0 && position != dataMark + 1 + k)
+                {
+                    seamMismatch = position;
+                    seamSample = k;
+                }
+            }
+        }
+
+        Check(wrongByte < 0, "512 bytes come out on the track's clock, the sector's own, in order",
+            wrongByte < 0 ? "512 data bytes" : $"byte {wrongByte}: got ${wrongValue:X2}");
+
+        int[] steps = [0, 100, 511];
+        var gaps = steps.Select(k => Instant(dataMark + 2 + k) - Instant(dataMark + 1 + k)).ToArray();
+        Check(gaps.All(gap => gap is 1_018 or 1_019),
+            "a byte is 1 018 or 1 019 ticks after its neighbour — never 1 024",
+            string.Join(", ", gaps.Select(gap => $"{gap:N0}")) + " ticks between sampled neighbours");
+
+        Check(seamMismatch < 0,
+            "the drive's BytePosition is the controller's byte position at the same tick, on a long track too",
+            seamMismatch < 0
+                ? "bytes 0, 97, …, 485 of the transfer, 6 283 bytes a revolution"
+                : $"sample {seamSample}: the drive says {seamMismatch}, the controller is at {dataMark + 1 + seamSample}");
+
+        // The completion is the instant of the byte after the last CRC byte plus 24 µs — not 514
+        // nominal byte times from the transfer's start.
+        long end = Instant(dataMark + 1 + Floppy.SectorTransferBytes) + Floppy.CompletionDelayTicks;
+        long nominalEnd = dataStart + Floppy.SectorTransferBytes * Floppy.ByteTicks + Floppy.CompletionDelayTicks;
+        bench.Run(end - 1);
+        bool busyBefore = bench.Fdc.Running;
+        long interruptsBefore = bench.Fdc.Interrupts;
+        bench.Run(end);
+        byte status = (byte)bench.Fdc.Status(end + 1);
+
+        Check(busyBefore && !bench.Fdc.Running,
+            "the command ends on the byte after the last CRC byte plus 24 µs",
+            $"BUSY at {end - 1:N0}, ended at {end:N0}");
+        Check(end != nominalEnd,
+            "and that is not the nominal multiplication — the drift is inside the transfer",
+            $"{end:N0} against {nominalEnd:N0}, {(nominalEnd - end) * 1000.0 / 32_000_000:F3} ms apart");
+        Check(bench.Fdc.Interrupts == interruptsBefore + 1,
+            "one INTRQ edge for the sector", $"Interrupts {interruptsBefore} → {bench.Fdc.Interrupts}");
+        Check((status & FdcStatus.CrcError) == 0,
+            "no CRC error — the media's CRC is the part's on a 6 283-byte track too", $"status = ${status:X2}");
+        Check((status & (FdcStatus.RecordNotFound | FdcStatus.WriteProtected)) == 0,
+            "and no record-not-found: the search walked the stretched track's bytes", $"status = ${status:X2}");
+
+        Console.WriteLine();
+    }
+
+    // =========================================================================================
+    // C. The next command: its search starts a revolution on, from the same cadence arithmetic.
+    // =========================================================================================
+    static void NextCommandStartsOnTheCadence()
+    {
+        Console.WriteLine("The next command — the search's start moves with the cadence, a revolution on");
+
+        var bench = new Bench(LongMedia());
+        long at = bench.SpinUp();
+        long index = bench.Drive.IndexAt(at);
+        long Instant(int offset) => index + (long)offset * Revolution / LongBytes;
+        int dataMark = DiskLayout.SectorOffset(3) + DiskLayout.DataMarkOffsetInSector;
+
+        bench.ReadSector(3, at);
+        long firstEnd = Instant(dataMark + 1 + Floppy.SectorTransferBytes) + Floppy.CompletionDelayTicks;
+        bench.Run(firstEnd);
+
+        // The head is past sector 3's data by then, so the search wraps: the next data byte is a
+        // revolution on, and it sits on the *cadence's* instant of that byte.
+        bench.ReadSector(3, firstEnd);
+        long expected = Instant(dataMark + 1) + Revolution;
+        Check(bench.Fdc.DataRequest(expected) && !bench.Fdc.DataRequest(expected - 1),
+            "a second Read Sector starts on the byte's cadence instant, one revolution on",
+            $"DRQ at {expected:N0} = byte {dataMark + 1} of the second revolution");
+
+        Console.WriteLine();
+    }
+
+    // =========================================================================================
+    // D. The write path keeps the part's clock: 531 bytes, 543 744 ticks, 6 250 a revolution.
+    // =========================================================================================
+    static void WriteKeepsThePartClock()
+    {
+        Console.WriteLine("The write — the gate's span and Write Track's count are the part's, not the track's");
+
+        var nominal = new Bench(DiskMedia.Formatted());
+        long at = nominal.SpinUp();
+        var nominalWindow = nominal.Drive.WindowOf(3, nominal.Drive.NextInstantOf(WindowStart(3), at));
+        Check(nominalWindow is { } nw && nw.EndTick - nw.StartTick == 543_744 && nw.End - nw.Start == 531,
+            "on the ST's track a Write Sector's gate covers 531 bytes in 543 744 ticks",
+            "531 × 1 024 = 543 744 ticks = 16.992 ms");
+
+        var stretched = new Bench(LongMedia());
+        long longAt = stretched.SpinUp();
+        long cadenceGate = stretched.Drive.IndexAt(longAt) + (long)WindowStart(3) * Revolution / LongBytes;
+        var longWindow = stretched.Drive.WindowOf(3, cadenceGate);
+        Check(longWindow is { } lw && lw.EndTick - lw.StartTick == 543_744 && lw.End - lw.Start == 531,
+            "on a 6 283-byte track the same gate is still 543 744 ticks of the part's clock",
+            "the 531 part-bytes cover 534 track bytes — the mixed rate of design §5.1 step 2, #122's and deferred");
+
+        Check(Floppy.RevolutionTicks / Floppy.ByteTicks == 6_250,
+            "Write Track still lays 6 250 bytes down a revolution — its own oscillator, not the track's count",
+            $"6 400 000 ÷ 1 024 = {Floppy.RevolutionTicks / Floppy.ByteTicks} bytes, whatever the source carries");
+
+        Console.WriteLine();
+    }
+
+    // =========================================================================================
+    // E. The nominal track is exact by construction: the cadence formula *is* 1 024 there.
+    // =========================================================================================
+    static void NominalTrackIsExact()
+    {
+        Console.WriteLine("The nominal track — the cadence formula collapses to 32 µs, exactly");
+
+        var bench = new Bench(DiskMedia.Formatted());
+        long at = bench.SpinUp();
+        long index = bench.Drive.IndexAt(at);
+        int[] offsets = [0, 1, WindowStart(3), DiskLayout.SectorOffset(9) + 610, NominalBytes - 1];
+        int diverged = offsets.FirstOrDefault(
+            offset => index + (long)offset * Revolution / NominalBytes != index + (long)offset * Floppy.ByteTicks,
+            -1);
+        Check(diverged < 0,
+            "byte for byte, the track's cadence and the nominal clock are the same instant on 6 250 bytes",
+            diverged < 0
+                ? $"{string.Join(", ", offsets)} — every one equal to index + offset × 1 024"
+                : $"offset {diverged} diverges");
+
+        Check(index + (long)NominalBytes * Revolution / NominalBytes == index + Revolution,
+            "and the last byte of the track is one revolution from the index, with no residue",
+            $"{NominalBytes} × 1 024 = {Revolution:N0} ticks");
+
+        Console.WriteLine();
+    }
+
+    // =========================================================================================
+    // The fixtures.
+    // =========================================================================================
+
+    /// <summary>The offset a Write Sector's gate opens on: sector 3's gap-2 preamble, first byte.</summary>
+    static int WindowStart(int sector) => DiskLayout.SectorOffset(sector) + DiskLayout.WindowOffsetInSector;
+
+    /// <summary>
+    /// A preserved track: the standard 6 250 bytes with 33 of <c>$4E</c> appended, so every ID and
+    /// data offset is unchanged and only the track gap stretches.
+    /// </summary>
+    static DiskMedia LongMedia()
+    {
+        var bytes = new byte[LongBytes];
+        DiskLayout.StandardTrack(0, 0).CopyTo(bytes, 0);
+        Array.Fill(bytes, DiskLayout.Gap, NominalBytes, LongBytes - NominalBytes);
+
+        var media = new DiskMedia(length: LongBytes);
+        media.SetTrack(new TrackMap(0, 0, LongBytes, bytes.ToImmutableArray(), DiskLayout.Describe(bytes), media.Version));
+        return media;
+    }
+
+    /// <summary>The bench the disk checks share: the real drive, #121's controller, the engine's grid.</summary>
+    sealed class Bench
+    {
+        long _cursor;
+
+        public Bench(DiskMedia media)
+        {
+            Media = media;
+            Drive = new DiskDrive(DriveProfile.Standard, media);
+            Fdc = new Floppy(Engine, TheST.Machine.Machine.DiskId, Drive);
+            Engine.Add(Fdc);
+            Fdc.Launch();
+        }
+
+        public Engine Engine { get; } = new();
+
+        public DiskMedia Media { get; }
+
+        public DiskDrive Drive { get; }
+
+        public Floppy Fdc { get; }
+
+        public long Now => Math.Max(Engine.MachineTime, _cursor);
+
+        public void Run(long until)
+        {
+            _cursor = Math.Max(_cursor, until);
+            Engine.Run(until);
+        }
+
+        public long SpinUp()
+        {
+            Drive.Motor(0, true);
+            Run(DiskDrive.ReadyTicks);
+            return Now;
+        }
+
+        public ushort Read(int register) => Access(register, 0, false, Now);
+
+        public void Write(int register, ushort value, long at) => Access(register, value, true, at);
+
+        public ushort Access(int register, ushort value, bool isWrite, long at)
+        {
+            long instant = Math.Max(at, Engine.MachineTime);
+            ushort answer = Fdc.Register(register, value, isWrite, instant);
+            Engine.Run(instant);
+            return answer;
+        }
+
+        /// <summary>A Read Sector from the registers, dated at <paramref name="at"/>.</summary>
+        public void ReadSector(int sector, long at)
+        {
+            Fdc.SelectDrive(at, true);
+            Fdc.SelectSide(at, false);
+            Fdc.SelectDensity(at, true);
+            Write(Floppy.TrackRegisterIndex, 0, at);
+            Write(Floppy.SectorRegisterIndex, (ushort)sector, at);
+            Write(Floppy.CommandRegister, 0x88, at);
+        }
+    }
+
+    static void Check(bool condition, string what, string? detail = null)
+    {
+        if (condition)
+        {
+            Console.WriteLine($"   ok    {what}{(detail is null ? string.Empty : $" — {detail}")}");
+            return;
+        }
+
+        _failures++;
+        Console.WriteLine($"   FAIL  {what}{(detail is null ? string.Empty : $" — {detail}")}");
+    }
+}

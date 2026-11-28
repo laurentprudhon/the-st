@@ -7,6 +7,7 @@
 //   check-fdc          #121 — the WD1772 against a synthetic 9 × 614 track.
 //   check-drive        #122 — the drive and the media behind that same controller.
 //   check-write        #124 — the controller's write path, through the real drive.
+//   check-cadence      #128 — the byte instants on a track that is not 6 250 bytes.
 //   run            G1/G2 — the synthetic trace, ended by a byte-identical run.digest.
 //
 // The exit code is the verdict. Frames are never compared (validation.md §2) and sound is not in the
@@ -45,6 +46,9 @@ internal static class Program
 
             case "check-write":
                 return WriteChecks.Run();
+
+            case "check-cadence":
+                return CadenceChecks.Run();
 
             case "run":
                 return TraceRunCommand.Run(args[1..]);
@@ -86,6 +90,7 @@ internal static class Program
               check-fdc                          #121: the WD1772 — registers, Type I, the read path
               check-drive                        #122: the drive and the media — spindle, carriage, write
               check-write                        #124: Write Sector, Write Track, the gate and the splice
+              check-cadence                      #128: the byte instants on a 6 283-byte track
               boot [--frames N] [--inject] [--out DIR] [--image PATH] [--trace]
                                                  the machine's own trace: EmuTOS to the GEM desktop
               diff --a DIR --b DIR

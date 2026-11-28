@@ -4,15 +4,32 @@ namespace TheST.Machine.Chips;
 /// The disk chip — the WD1772 (U301), its four registers and its commands (#121).
 ///
 /// <para>
-/// <b>One teachable rule: the byte clock.</b> The drive turns; the head sees one byte every 32 µs
-/// (<see cref="ByteTicks"/> at the 32 MHz grid), 6 250 bytes to a revolution. Everything the chip
-/// does to a track is arithmetic on that clock — the ID search walks the stream, a sector's first
-/// data byte has an instant, a byte k has the instant <c>start + k × 32 µs</c>, and the 24 µs
-/// completion sits after the last CRC byte. Only three things are resumable deadlines, and none of
-/// them is a byte: the command's own completion, the six-revolution motor wait and the
-/// nine-revolution motor drop. `design/disk-path.md` §3's "the sector period is the only resumable
-/// deadline; byte cadence and command duration are arithmetic" is that rule, and it is why a 512-byte
-/// sector costs a handful of wakes and not 512.
+/// <b>One teachable rule: a byte's instant is the track's, not a constant.</b> The drive turns once
+/// every <see cref="RevolutionTicks"/> and the head sees that track's bytes spread over the
+/// revolution, so a byte's instant is <c>index + offset × RevolutionTicks / TrackLength</c>
+/// (<see cref="ByteInstant"/>) and the byte under the head is the inverse of it
+/// (<see cref="BytePositionAt"/>). On the ST's own 6 250-byte track the two are exactly 32 µs a byte
+/// (<see cref="ByteTicks"/> = 1 024 ticks) because 6 250 × 1 024 = 6 400 000; on a preserved
+/// 6 283-byte track they are 1 018.6 ticks a byte (`design/disk-path.md` §3's correction of
+/// 2026-11-28, #128). Everything the read path does to a track is arithmetic on that cadence — the
+/// ID search walks the stream, a sector's first data byte has an instant, a byte k has the instant
+/// <c>dataStart + k</c> byte times, and the 24 µs completion sits on the byte after the last CRC
+/// byte. Only three things are resumable deadlines, and none of them is a byte: the command's own
+/// completion, the six-revolution motor wait and the nine-revolution motor drop.
+/// `design/disk-path.md` §3's "the sector period is the only resumable deadline; byte cadence and
+/// command duration are arithmetic" is that rule, and it is why a 512-byte sector costs a handful of
+/// wakes and not 512.
+/// </para>
+///
+/// <para>
+/// <b>Two clocks, and the write path keeps the other one.</b> The cadence above is the <i>media's</i>:
+/// the track's own byte count over the revolution. The part's <i>write</i> clock is its own 32 µs
+/// oscillator — <c>RevolutionTicks / ByteTicks</c> = 6 250 bytes laid down a revolution, a 531-byte
+/// Write Sector window of 543 744 ticks — and it does <b>not</b> follow the track's cadence: on a
+/// 6 283-byte track those 531 part-bytes cover 531 × 1 024 ticks of the track's time, which is 534
+/// track bytes. That mismatch is `design/disk-drive-model.md` §2.2's <i>local mixed rate</i>, which
+/// the block's own <c>ByteTicks</c> carries and #122 defers; changing the write's spans to the
+/// track's cadence here would silently break the normalisation #124 proved.
 /// </para>
 ///
 /// <para>
@@ -374,7 +391,14 @@ public sealed class Floppy : Chip
         return _drive.TrackByte(_transferOffset + Math.Min(index, _transferBytes - 1));
     }
 
-    /// <summary>The transfer's byte index at an instant, clamped to what the command transfers.</summary>
+    /// <summary>
+    /// The transfer's byte index at an instant, clamped to what the command transfers. It is the
+    /// elapsed time converted at the track's own cadence — <c>elapsed × TrackLength / RevolutionTicks</c>,
+    /// the inverse of <see cref="ByteInstant"/> and its non-wrapping form, since a byte k is under the
+    /// head from <c>start + k</c> byte times until <c>start + (k + 1)</c>. On the ST's 6 250-byte
+    /// track that is <c>elapsed / 1 024</c> exactly; on a 6 283-byte track 1 018.6 ticks a byte, which
+    /// is what the DRQ, the LOST and the served index have to follow.
+    /// </summary>
     int TransferIndex(long now)
     {
         if (_transferBytes <= 0 || _transferStart == long.MinValue || now < _transferStart)
@@ -382,7 +406,14 @@ public sealed class Floppy : Chip
             return -1;
         }
 
-        long index = (now - _transferStart) / ByteTicks;
+        long length = _drive.TrackLength;
+        long revolution = _drive.RevolutionTicks;
+        if (length <= 0 || revolution <= 0)
+        {
+            return -1;      // no track to place a byte on; a transfer never starts in this state
+        }
+
+        long index = (now - _transferStart) * length / revolution;
         return index >= _transferBytes ? _transferBytes : (int)index;
     }
 
@@ -754,7 +785,11 @@ public sealed class Floppy : Chip
         _transferBytes = SectorTransferBytes;
         _transferStart = dataStart;
 
-        long end = dataStart + SectorTransferBytes * ByteTicks + CompletionDelayTicks;
+        // The command ends 24 µs after the last CRC byte, and that byte has its own instant on this
+        // track: the instant of the byte at the transfer's end offset, computed from the index — not
+        // 514 × 1 024 from dataStart, which on a 6 283-byte track drifts 5.4 ticks a byte inside the
+        // transfer and 2 765 ticks over it.
+        long end = ByteInstant(_transferOffset + _transferBytes, dataStart) + CompletionDelayTicks;
         if (!await SettleAt(end))
         {
             return;
@@ -840,9 +875,12 @@ public sealed class Floppy : Chip
 
         int dataBytes = 128 << Math.Min(size, 7);
 
-        // The three A1 and the mark precede the transfer, so the gate opens 16 byte times before the
-        // first data byte. The window is the drive's own: its byte range and the ticks the gate covers.
-        long gateStart = dataStart - 16 * ByteTicks;
+        // The three A1 and the mark precede the transfer, so the gate opens at the instant the head
+        // reaches the first gap-2 byte — 16 bytes before the first data byte, at *this track's*
+        // cadence. What the gate then spans is the part's own clock, not the track's: the 531 bytes
+        // below are 531 × 1 024 = 543 744 ticks whatever the track's length (design §5.1's local
+        // mixed rate — the sector write on a long track covers 534 track bytes; #122's boundary).
+        long gateStart = ByteInstant(dataMark + 1 - 16, dataStart);
         if (_drive.WindowOf(_register[2], gateStart) is not { } window)
         {
             RefusedWrites++;
@@ -870,6 +908,9 @@ public sealed class Floppy : Chip
         Array.Clear(_writeBytes, 0, dataBytes);
         _writing = true;
 
+        // The write's span is the part's own 32 µs clock and stays it on any track: the data field
+        // and its two CRC bytes take (dataBytes + 2) × 1 024 ticks, which is 531 part-bytes' worth of
+        // the track on the ST's own and 534 track bytes on a 6 283-byte one (§5.1's mixed rate, #122).
         long end = dataStart + (long)(dataBytes + 2) * ByteTicks + CompletionDelayTicks;
         if (!await SettleAt(end))
         {
@@ -956,9 +997,11 @@ public sealed class Floppy : Chip
         }
 
         // The write begins at the leading edge of the next index pulse and ends at the one after it:
-        // 6 250 bytes at 32 µs is 6 400 000 ticks, exactly a revolution at 300 RPM.
+        // 6 250 bytes at the part's 32 µs is 6 400 000 ticks, exactly a revolution at 300 RPM. That
+        // count is the part's clock, not the track's cadence — the chip lays down what its own
+        // oscillator gives it, so a 6 283-byte source track is normalised to 6 250 (§5.2).
         int trackBytes = (int)(RevolutionTicks / ByteTicks);
-        long transferStart = NextInstantOf(0, start);
+        long transferStart = NextByteInstant(0, start);
 
         // The oracle reaches its tab check in the *index* state (`hatari/src/fdc.c`
         // FDC_UpdateWriteTrackCmd: after the spin-up, on the index whose gate would open), so a
@@ -1095,9 +1138,11 @@ public sealed class Floppy : Chip
 
         _transferOffset = offset + 1;          // track, side, sector, size, CRC1, CRC2
         _transferBytes = 6;
-        _transferStart = NextInstantOf(offset + 1, start);
+        _transferStart = NextByteInstant(offset + 1, start);
 
-        long end = _transferStart + 6 * ByteTicks + CompletionDelayTicks;
+        // The six ID bytes have their instants on this track, so the end is the byte after the
+        // second CRC byte, not six nominal byte times from the first.
+        long end = ByteInstant(_transferOffset + _transferBytes, _transferStart) + CompletionDelayTicks;
         if (!await SettleAt(end))
         {
             return;
@@ -1275,11 +1320,14 @@ public sealed class Floppy : Chip
         }
 
         int length = _drive.TrackLength;
-        int head = HeadOffset(at);
+        int head = BytePositionAt(at);
         int window = SearchRevolutions * length;
 
         for (int step = 0; step < window; step++)
         {
+            // The write-to-read inhibit is a ±22-byte guard, a coarse question ("has the separator
+            // recovered yet?"), so the nominal 32 µs is the right estimate here and the one place
+            // this file keeps the constant: it never becomes an instant a byte is read at.
             if (_readValidFrom != long.MinValue && at + (long)step * ByteTicks < _readValidFrom)
             {
                 continue;
@@ -1313,7 +1361,7 @@ public sealed class Floppy : Chip
 
             dataMark = dam;
             deleted = _drive.TrackByte(dam) == TrackLayoutSync.DeletedDataMark;
-            dataStart = NextInstantOf(dam + 1, at);
+            dataStart = NextByteInstant(dam + 1, at);
             size = _drive.TrackByte(offset + 4);
             return true;
         }
@@ -1343,7 +1391,7 @@ public sealed class Floppy : Chip
     int FirstIdField(long at)
     {
         int length = _drive.TrackLength;
-        int head = HeadOffset(at);
+        int head = BytePositionAt(at);
         for (int step = 0; step < length; step++)
         {
             int offset = (head + step) % length;
@@ -1442,31 +1490,67 @@ public sealed class Floppy : Chip
         return crc;
     }
 
-    /// <summary>The byte offset under the head at this instant, from the drive's own index phase.</summary>
-    int HeadOffset(long at)
+    /// <summary>
+    /// The byte offset under the head at this instant, at the track's own cadence:
+    /// <c>(at − index) × TrackLength / RevolutionTicks</c> (`design/disk-drive-model.md` §4, the same
+    /// expression the drive's <c>BytePosition</c> answers). Multiply first and keep the product in
+    /// 64 bits: 6 400 000 × 7 368 overflows <c>int</c>.
+    /// </summary>
+    int BytePositionAt(long at)
     {
         long index = _drive.IndexAt(at);
-        if (index < 0 || _drive.RevolutionTicks <= 0)
+        int length = _drive.TrackLength;
+        long revolution = _drive.RevolutionTicks;
+        if (index < 0 || length <= 0 || revolution <= 0)
         {
             return 0;
         }
 
-        return (int)(((at - index) / ByteTicks) % _drive.TrackLength);
+        long position = (at - index) * length / revolution;
+        return (int)(position % length);
     }
 
-    /// <summary>The instant the head reaches a byte offset, counting the revolution it is "at or after".</summary>
-    long NextInstantOf(int offset, long at)
+    /// <summary>
+    /// The instant the head reaches a byte offset, at the track's own cadence:
+    /// <c>index + offset × RevolutionTicks / TrackLength</c>, in the revolution the offset belongs to
+    /// — the plain arithmetic, with the multiply done first so a fraction of a tick per byte never
+    /// accumulates. It is deliberately <b>not</b> "the next one at or after now": an offset behind the
+    /// head (a write's gate, 16 bytes before its first data byte) has an instant in the past, and the
+    /// revolution to look in is the caller's question (<see cref="NextByteInstant"/> answers the
+    /// search's). An offset past the track's end falls in the next revolution on its own. On the ST's
+    /// 6 250-byte track this is exactly <c>index + offset × 1 024</c>; on a 6 283-byte track 1 018.6
+    /// ticks a byte. Its inverse is <see cref="BytePositionAt"/>.
+    /// </summary>
+    long ByteInstant(int offset, long at)
     {
         long index = _drive.IndexAt(at);
-        if (index < 0)
+        int length = _drive.TrackLength;
+        long revolution = _drive.RevolutionTicks;
+        if (index < 0 || length <= 0 || revolution <= 0)
         {
             return at;
         }
 
-        long instant = index + offset * ByteTicks;
+        return index + (long)offset * revolution / length;
+    }
+
+    /// <summary>
+    /// The first instant at or after <paramref name="at"/> at which the head reaches a byte offset —
+    /// <see cref="ByteInstant"/> advanced by whole revolutions. This is the search's form: a mark the
+    /// head has already passed is a revolution away.
+    /// </summary>
+    long NextByteInstant(int offset, long at)
+    {
+        long revolution = _drive.RevolutionTicks;
+        if (revolution <= 0)
+        {
+            return at;
+        }
+
+        long instant = ByteInstant(offset, at);
         while (instant < at)
         {
-            instant += _drive.RevolutionTicks;
+            instant += revolution;
         }
 
         return instant;
