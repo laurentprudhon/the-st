@@ -62,6 +62,58 @@ The same rule as a drawing — a figure is sourced and reproducible — with a n
   provided the caption says it shows what exists, not where things sit on the case — physical order is sourced geometry
   or it is not claimed.
 
+## Diagrams the book draws itself
+
+A block diagram, an address-space map, a signal chain: the picture the prose needs and no document contains. The rules
+are the crop's rules — reproducible, declared, captioned — plus one of its own: **the diagram's data lives in the
+chapter**.
+
+1. **Two fenced tables in the chapter, and nothing else.** A `blocks` table (id, title, detail) and an `edges` table
+   (from, to, group, the wires, a short on-figure label). `book/tools/draw-blocks.py` reads them out of the markdown,
+   lays them out on a grid, writes the SVG beside the chapter, prints the table it drew, and writes the
+   `MANIFEST.json` entry. Editing the prose moves the picture or the script fails — a hand-drawn diagram drifts on the
+   first edit and nobody notices.
+2. **Layout is presentation, so it lives in the script** (`LAYOUT`, column widths, gap), not in the tables: a block
+   with no cell is an error rather than a guess.
+3. **Audit the geometry arithmetically before shipping it.** A generated diagram fails exactly where a script cannot
+   see: a label printed across a box border, a wire crossing a block it does not belong to, the legend sitting on a
+   block, two labels colliding. Test them — label rects against block rects, each wire's segments against every block
+   except its two ends, legend against blocks — and make the failures exit non-zero. Two wires between the same pair of
+   blocks need separate lanes; labels sit at the middle of the wire (always a gap) and are nudged off it when lanes
+   share a pair.
+4. **Keep the on-figure label short and let the table carry the signal names.** A wire labelled with six signals
+   overflows any sane gap; the table's `wires` column is where the names belong.
+5. **The groups are the book's own vocabulary**, taken from `design/crossings.md`'s rows (bus, memory, video, sound,
+   interrupt, select, input, grant, storage) — so the legend teaches the same grouping the prose uses.
+6. **Read it back with a vision pass, then trust the arithmetic.** The vision read catches composition (is this
+   readable, is the legend doing its job); it also invents defects that are not there. A geometry check that passes and
+   a picture that reads is the bar; a picture that "looks fine" with a failed audit is not.
+7. **A to-scale map reads its own `bands` table.** An address-space map is a `bands` fence (start, end, what, kind,
+   note) that the same tool draws as a proportional bar: proportion *is* the claim, so the scale comes from the largest
+   end address and nothing is invented. Two shapes it imposes: bands of a few kilobytes come out a few pixels tall, so
+   their labels are pushed apart down the page with a leader line from each band's centre and the canvas grows to hold
+   them; and the axis labels are computed from the step (`$(mb << 20)`), never typed — a typed ruler reads `$100000`
+   for 16 MB. A window of 16-byte registers cannot be drawn to scale: those stay a table, and the caption says so.
+
+## A drawn diagram: a table in the chapter, a script, and a geometry audit
+
+Not every figure is a crop. A block diagram or an address-space bar is *drawn*, and then the same rule applies: the
+picture must be derived from the text and must be checkable.
+
+- **`book/tools/draw-blocks.py` is the tool.** It reads a fenced table out of the chapter — `blocks` + `edges` for a
+  component diagram, or `bands` for a proportional address-space bar — writes the SVG beside the chapter, prints the
+  table it drew, and writes the figure's own `MANIFEST.json` entry. Layout lives in the script (it is presentation); the
+  blocks, the wires and their purpose groups live in the chapter, so a wire added to the prose either appears or the
+  run fails.
+- **Generated geometry fails where a script cannot see it**, so the tool audits itself before writing: a label that
+  strays onto a box, a wire crossing a block it does not belong to, two labels overlapping, the legend sitting on a
+  block. Every one of those is arithmetic on the rectangles, and every one of them happened while building 2.1's
+  diagram. A diagram that ships with one of those is a diagram nobody read.
+- **Draw proportion, not a table.** A to-scale bar earns its place because it shows how much of the space a window is;
+  an address list of sixteen-byte registers cannot be drawn to scale, so it stays a table and the caption says why.
+- **Labels carry short forms; the table carries the wires.** A drawing cannot hold `MD0–MD15 with DCYC and LOAD` in a
+  64-pixel gap: give the edge table a `label` column with the two-word form and keep the full list in the table.
+
 ## Pitfalls
 
 - **Commit the PNG.** The reader has no PyMuPDF and no reason to run the script; the script exists so the figure can be
@@ -73,11 +125,16 @@ The same rule as a drawing — a figure is sourced and reproducible — with a n
   enough to hold both complete symbols, then let the caption say which is which.
 - **A crop that clips wiring at the edge is acceptable; one that clips a symbol is not.** Say in the caption that it is
   a detail of the sheet, so a reader does not read a cut net as a missing connection.
-- **The figure-manifest check only fires where a `MANIFEST.json` exists.** `scripts/check-book-sources.py` globs
-  `*/figures/MANIFEST.json` and then compares that directory's images against it, so a part directory holding images
-  with *no* manifest passes — and a tool that crops without writing an entry leaves a figure with no provenance record
-  at all while `scripts/verify-book.sh` reports green. Look at the directory, not the gate:
-  `ls book/part-*/figures/MANIFEST.json` beside the images (2026-11-28: `book/part-2/figures/2.2-sheet4-gstmcu-and-shifter.png`,
-  drawn by `crop-schematic.py`, had no entry and the gate was green).
+- **A provenance check that keys on the presence of a manifest cannot catch a missing manifest.** The figure check
+  must walk **every** `*/figures/` directory and treat an absent `MANIFEST.json` as "nothing is recorded", or a part
+  that gains an image and no manifest passes in silence — which is exactly the drift the check exists for. The same
+  rule for the tools: whatever writes a figure writes its entry (`fetch-figure.py`, `crop-schematic.py` and
+  `draw-blocks.py` all do, merging into an entry a human may have enriched). Prove it fires by dropping a stray image
+  into a figures directory and watching the gate fail.
 - **Never draw a board layout yourself.** Positions of packages on the PCB are recorded nowhere in the tree; a
   generated placement sketch would be unsourced geometry. Crop the sheet, or add a sourced position table first.
+- **Verify the SVG's own text when no vision pass is available.** The emitted file is the ground truth: parse its
+  `<text x="…" y="…" font-size="…">` elements and test each label's box pairwise and against the canvas edges. It is
+  the same collision test the block audit runs, applied to the labels the script placed by formula — a figure that
+  passes the block audit while its ruler or legend silently runs off the frame is exactly what the vision pass is
+  usually catching.

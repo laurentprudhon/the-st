@@ -56,6 +56,10 @@ python3 scripts/generate-book-manifest.py --check  # manifest and the README's T
 document and its section, and `Where this comes from` is the bibliography. Or by number: `[2]` is item 2 of that list,
 and then every number and every entry must be cited both ways, which the gate enforces.
 
+**A `*Sources:*` block may be at most seven lines.** The checker looks for the closing italics only six lines past the
+opener, so an eight-line block reads as *no provenance line at all* and the section fails a check it satisfies — the
+one failure whose message is misleading. Wrap at seven lines and merge the citations if a rewrite runs long.
+
 **The gate is proven by fixtures, not by passing it.** The wrapper runs four fixtures that must each fail for their own
 reason, and a new check gets negative-tested on a real chapter by copying the file where its paths cannot resolve. The
 defects worth catching are the ones a green run cannot see.
@@ -76,6 +80,34 @@ Verdicts, and what each one obliges:
 Every paragraph gets a row; the table is committed at `book/.audit/<the chapter's own path>.md` — a parallel tree, so
 a chapter directory holds chapters and nothing else. A chapter with a `not found` row is not done, whatever the gate
 says.
+
+- **Brief the delegated reader like a checker, not a reviewer.** Give it the chapter path, the source list, the known
+  trap (a *reading* quoted against a study's adjudication, and a stale study against a design file's correction), and
+  demand exactly three things: one row per paragraph, the source's **exact words** in the note of every row that is not
+  `found`, and the table plus the short lists and nothing else. A reader allowed to summarise summarises. Expect 60–90
+  rows for a 300-line chapter; a table of twenty means it read the section headings.
+- **A claim covered by a section's `*Sources:*` line is not thereby supported.** The line names five documents; each row
+  must point at the one section that actually says the thing. Check every non-`found` verdict yourself in the file
+  before acting on it — the rows are self-reports, and `wrong source` is the one to open first, because fixing it
+  changes a citation and a sentence at once. Expect a reader to misread your own figure or a colour-coded table; that is
+  a note for you, not a defect in the chapter.
+- **The audit file closes with what changed and what it could not settle.** Three parts: the verdict table,
+  `## What this audit changed` (one line per fix: the paragraph, and what it now says), and `## What this audit did
+  not settle, and where it is recorded`. A corrected row's verdict is written **`overstated → fixed`** (or
+  `wrong source → fixed`, `not found → fixed`) rather than overwritten with `found`: the file's value is the record of
+  what the second read caught, and a clean table from a visibly repaired chapter reads as a fabrication.
+- **Audit the summary box against the body, not the other way round.** The `In one page` box is where an unsourced
+  claim survives longest: it restates the chapter at a level where nobody re-checks it, and both a checker and a
+  reader meet it first. Every sentence in the box must be a compression of a row below; a box asserting "two devices
+  may take the bus" while §7 says one is the defect a paragraph-level read walks past.
+- **A claim restated from another chapter, or from a study's older section, is where a topology error hides.** The
+  substantive finds are rarely the new prose: they are a summary line copied from a document a later correction
+  overtook — a "bus master" whose chip has no address lines, a fetch described from the wrong end. For every
+  paragraph that restates somebody else's conclusion, open the design file's `Correction — ` blocks and the study's
+  `## Conflicts`, and give those rows a second look even when the citation already looks right.
+- **A retired number is never offered as the reader's own arithmetic.** "Not the ~309 a reader might compute from the
+  visible lines" keeps the project's superseded figure and attributes it to the reader. State the fact (313) and
+  stop; where an old value is genuinely in circulation, name the consequence, never the count you retired.
 
 ## 4. The chapter file
 
@@ -110,14 +142,20 @@ the order):
 - **A chapter is 150–600 lines.** Longer means it is two chapters; shorter means the deep dives are missing.
 - **Cross-links point down the book**: a Part 1/2/3 chapter never links into Part 4's code; a Part 4 chapter always
   links back to the machine chapter it models.
+- **Say who owns a fact, in the chapter that is not its home.** A chapter adjacent to one sharing its ground opens by
+  pointing back at it ("2.1 §2 groups these wires; this chapter names them") instead of re-grouping the same material
+  a second way, and a forward reference is phrased as ownership — "2.4 owns that list" — never as though the chapter
+  were written. A link to a planned chapter is a promise about the map, and the map is the only place that may make
+  it.
 - **Glossary in the same commit**: a chapter that needs a term `GLOSSARY.md` lacks adds it there (and to the
   appendix), or a later reader meets a synonym and thinks it is a second thing.
 
 ## 5. Drawings
 
-- **Timing diagrams are generated**, from a table of signals and edges carried in the chapter, by
-  `book/tools/draw-timing.py` (Part 3's figure family, still to be written); the script prints the table it drew, so a
-  diagram cannot drift from its text.
+- **Diagrams are generated**, from tables carried in the chapter, by a script in `book/tools/` that prints the table it
+  drew, so a diagram cannot drift from its text: `draw-blocks.py` for a block diagram or an address map (`blocks` and
+  `edges` fences in the chapter, layout in the script, geometry audited arithmetically) and `draw-timing.py` for Part
+  3's signal diagrams (still to be written). Recipe and the audit's failure modes: `references/schematic-figures.md`.
 - **Schematic crops are cut by a script with the rectangle recorded** in `book/tools/crop-schematic.py`, which prints
   the page, the rect, the pixel size and the source's hash. Recipe, and the rotated-page trap that costs an hour:
   `references/schematic-figures.md`.
@@ -127,7 +165,13 @@ the order):
 - **Every diagram declares its evidence**: measured (ledger id), derived (the arithmetic), or a datasheet's figure
   (page).
 - **A diagram that only repeats a table is not drawn.** The bar is whether the reader sees an *order* or an *overlap*
-  that the table hides.
+  that the table hides. Proportion counts as an order: a to-scale map of an address space shows how much of it a
+  window is, which a range table cannot.
+- **A figure the plan held as conditional is dropped when it cannot be verified, not shipped.** "Optional, only if the
+  crop reads at 300 dpi" makes the check part of the work: with no way to confirm the rectangle's legibility (no
+  renderer, or the sheet already carries a figure), there is no figure, the section carries the fact in prose, and the
+  commit message says which figure was planned and why it was not drawn. An unchecked crop is worse than none, because
+  its caption asserts things about pixels nobody read.
 
 ## 6. Definition of done for a chapter
 

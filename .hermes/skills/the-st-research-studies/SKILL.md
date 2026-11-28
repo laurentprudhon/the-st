@@ -126,6 +126,20 @@ The rule scales down to one study's outline and up to a phase's map — and it c
 undo: a move of files, a register of rows, a design document, a renumbering. **Ask first, in writing, with the plan
 attached.**
 
+- **The plan is one document: revise its comment, never append a second one.** A ruling that reshapes a plan is
+  applied by PATCHing the same comment
+  (`gh api -X PATCH repos/<owner>/<repo>/issues/comments/<id> -F body=@plan.md`) and by editing the file the body came
+  from, so a reader always sees one current plan; an addendum comment leaves two, and the stale one is what a later
+  session quotes. Open the body with what changed and why, so the ruling is visible without a diff.
+- **Read the newest research before the design documents.** The owner reads a plan against the latest silicon studies
+  and says so when the order was wrong, so take them in this order: the ticket's own rows, then the studies — newest
+  commit first, since a study's dated blocks are where the record has most recently changed its mind — then `design/`
+  for the partition, the names and the registers. A plan built on `design/` alone reads as the model's view of the
+  machine and gets corrected in the comment thread; one that quotes the studies' §5/§6 conflicts survives it.
+- **An owner's ruling on a chapter's *reader* outranks the brief's description of its content.** When he says what the
+  chapter is for ("map my Part 1 understanding onto the internals"), the chapter map's row, the file's name and the
+  ticket body are all downstream of it: rewrite the plan around the ruling, and put the rename and the brief edit in
+  the same comment as open items to approve rather than applying them silently.
 - **An open choice is presented with its consequences, not as a menu.** When the owner must decide something the
   evidence cannot settle, say what each option changes in the read path, the write path and the view, and the
   measurement that would decide it; a bare "0 or ±400 µs?" makes him ask what the implications are, which is the
@@ -170,15 +184,30 @@ the root.
   and in what order they meet it, before planning its sections; end such a part with the emulator's own chapter — how
   the host's keys, mouse and pads become the machine's, how a disk becomes an image, and what the original could do
   that the model does not.
+- **A hardware part's chapter is written for one machine in one configuration.** Where the record shows
+  populations, revisions or alternative parts, the chapter documents the configuration the project models, states it
+  once in a sentence, and says nothing about the others: a reader who owns one machine is not served by a catalogue of
+  the ones they do not have, and variant talk silently turns the chapter into a second inventory. Structure it by the
+  reader's *jobs*, not by the parts — compute and the part that owns the memory, display, sound, input, storage,
+  coordination — give each group what it achieves for the user and what crosses to the next group, group signals and
+  buses **by usage and goal** rather than by chip, and close with a table mapping each action of the user-facing part
+  onto the group behind it. Designators, part numbers and packages belong to the catalogue chapter; a functional
+  chapter that quotes them is a second inventory and gets sent back.
 - **A chapter that describes a decision is written after that decision is recorded.** Host input mapping, accepted image
   formats, anything `ours`: if no ADR records it, the chapter's first deliverable *is* the ADR, validated by the owner —
   otherwise the chapter invents the project's contract and publishes it. Documentation must not create policy by
   accident, and a chapter is not the place to discover that a decision was never made.
-- **A direction is the study's adjudication, not the inventory's column.** `design/board-inventory.md` is a *reading*;
-  where a later study adjudicated a direction, the chapter prints the study's and cites the inventory for the net only
-  — `SCLK` in / `FCLK` out, `LD`/`HD` the Shifter's outputs, `COLOR` a colour-clock out
-  (`research/gst-shifter-implementation.md` §5). A chapter that quotes an arrow from the inventory reproduces a defect
-  the campaign already closed, and 2.3 is where all of them would surface.
+- **A direction or a topology is the study's or the design correction's, never the inventory's column.**
+  `design/board-inventory.md` is a *reading*; where a later study adjudicated a direction (`SCLK` in / `FCLK` out,
+  `LD`/`HD` the Shifter's outputs, `COLOR` a colour-clock out — `research/gst-shifter-implementation.md` §5) the chapter
+  prints the study's and cites the inventory for the net only. The same rule governs **who drives what**: "bus master",
+  "owner" and "driver" are topology claims, and the correction that refutes one usually lives as a **dated block at the
+  head of a design file**, not in the study it supersedes — `design/subsystems-spec.md` §3 is the worked case: the DMA
+  controller has no address lines, so it cannot master the bus at all, the controller performs its cycles, and the
+  blitter is the board's only other master while the study still said "full bus mastership". Before asserting a master,
+  a driver or an owner, grep the design file for its own `Correction — ` blocks and the study for `## Conflicts`; a
+  chapter that quotes the inventory, or a study a later correction overtook, reproduces a defect the campaign already
+  closed — and it is the error a second read is most likely to catch.
 - **When the book and a study disagree, that is a bug in one of them** — fix it in place with a date and land the
   correction in both, per the landing rules above. Never leave the reader with two answers. The fix is *silent in the
   book*: the chapter states the corrected value, the study keeps the evidence and the history, and neither one explains
@@ -193,7 +222,9 @@ the root.
   checks, the audit table's verdict vocabulary, and the two-pass rule. Load it before writing a chapter; it is the
   difference between a chapter that passes the gate and one that can be trusted. **Figures** have their own recipes:
   `references/schematic-figures.md` — drawings cropped from the service manuals (rotated pages, crop rectangles
-  recorded in the tool, the source hashed) and the rules for photographs and screenshots.
+  recorded in the tool, the source hashed), the rules for photographs and screenshots, and **diagrams the book draws
+  itself** (a block diagram from `blocks`/`edges` fences or a to-scale address map from a `bands` fence,
+  `book/tools/draw-blocks.py`, geometry and labels audited arithmetically).
 - **A plan's totals are computed, not typed.** A chapter map that claims a count ("43 chapters") must sum its parts
   wherever the number appears — brief, map body, ticket bodies — because the next session quotes it and a wrong total
   costs a correction commit. Generate the number from the list, or assert it against the list before publishing.
@@ -230,6 +261,12 @@ session will quote. Do the whole set in one pass and verify it, or the next sess
   even though it belongs in the middle of the chain; order the table by reading order, keep the numbers as the tracker
   returned them, and add one sentence explaining the disorder. Never renumber existing tickets to look tidy — every
   quote, handoff and comment already carries the old numbers.
+- **A ruling that changes what a chapter *is* renames it, and that is a chart change.** A file called after the old
+  subject is a claim the chapter no longer makes, and a brief row still describing the old content is a second chart.
+  Grep the tree for the old name first (`grep -rn '<old-name>' --include=*.md --include=*.json --include=*.py`), then
+  edit the brief's chapter-map row, the ticket body that lists the chapter, every handoff that names it, and regenerate
+  the manifest — one commit. If the brief's row was also wrong about its sources (a section that holds something else
+  entirely), fix that in the same pass with a dated parenthetical: the brief is the next session's contract.
 - **Titles carry the old name too.** `gh issue edit <n> --title` is part of the rename; a body fixed and a title left
   stale reads as two decisions.
 
@@ -247,6 +284,11 @@ it — **never a ticket**. A ticket is a promise of work; "nobody can do this ye
   `design/board-inventory.md` §6 and the component pages.
 - **A ruling is not an unknown.** "Not modelled, by decision, on this evidence" is a dated block in the study; a later
   session must not read it as a hole in the evidence.
+- **A new row lands in two places, and the index's counts are recomputed.** The row goes in its chip's (or the
+  machine-level) section with its state, what the record already gives and the one probe that would close it — and it
+  is added to `## 10`'s open-row list, whose own prose counts the open rows per chip. Edit that sentence in the same
+  pass: an index whose count and table disagree is the failure the index exists to prevent, and the next session
+  quotes the number.
 
 ## Landing a study's corrections
 
