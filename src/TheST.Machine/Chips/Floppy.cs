@@ -877,9 +877,11 @@ public sealed class Floppy : Chip
 
         // The three A1 and the mark precede the transfer, so the gate opens at the instant the head
         // reaches the first gap-2 byte — 16 bytes before the first data byte, at *this track's*
-        // cadence. What the gate then spans is the part's own clock, not the track's: the 531 bytes
-        // below are 531 × 1 024 = 543 744 ticks whatever the track's length (design §5.1's local
-        // mixed rate — the sector write on a long track covers 534 track bytes; #122's boundary).
+        // cadence. The drive's window answers exactly this instant since #129 (its own
+        // NextInstantOf was the last nominal arithmetic); what the gate then spans is the part's own
+        // clock, not the track's: the 531 bytes below are 531 × 1 024 = 543 744 ticks whatever the
+        // track's length (design §5.1's local mixed rate — the sector write on a long track covers
+        // 534 track bytes; #122's boundary).
         long gateStart = ByteInstant(dataMark + 1 - 16, dataStart);
         if (_drive.WindowOf(_register[2], gateStart) is not { } window)
         {

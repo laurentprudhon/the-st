@@ -5,8 +5,8 @@ using TheST.Machine.Chips;
 namespace TheST.Harness;
 
 /// <summary>
-/// <c>check-cadence</c> — #128's witness: the controller's byte instants follow the track's own
-/// cadence, and the write path keeps the part's.
+/// <c>check-cadence</c> — #128's witness that the controller's byte instants follow the track's own
+/// cadence, and #129's that the drive's do too: the write path keeps the part's.
 ///
 /// <para>
 /// <b>The premise, as one sentence.</b> A revolution is <see cref="DiskLayout.RevolutionTicks"/> and
@@ -37,6 +37,17 @@ namespace TheST.Harness;
 /// <c>FdcCyclesPerRev</c>, so it has no per-track cadence to compare against; the sources are the two
 /// design documents and the <c>.stx</c> timing `research/floppy-media-and-images.md` §4 and §8 record.
 /// </para>
+///
+/// <para>
+/// <b>#129's half is the drive's, and it is the same expression one layer down.</b>
+/// <c>DiskDrive.NextInstantOf</c> answered <c>index + offset × 1 024</c> while its inverse
+/// <c>BytePosition</c> already divided by the track's length, so on a 6 283-byte track the pair was
+/// 7 164 ticks apart at sector 3's gate and a Write Sector's gate opened after the head had passed
+/// gap 2. §F asserts the pair over every offset of the track; §G runs the real command and reads its
+/// opening instant off the erase coil's leading edge. The window's <i>span</i> is deliberately not
+/// asserted here: 531 track bytes or <c>ceil(531 × Length / 6 250) = 534</c> is the owner's ruling
+/// owed on #129 (§5.1 step 2), and §D's row states today's mechanism rather than a verdict.
+/// </para>
 /// </summary>
 internal static class CadenceChecks
 {
@@ -58,6 +69,8 @@ internal static class CadenceChecks
         NextCommandStartsOnTheCadence();
         WriteKeepsThePartClock();
         NominalTrackIsExact();
+        TheDrivePair();
+        TheGateOpensOnTheCadence();
 
         Console.WriteLine();
         Console.WriteLine(_failures == 0 ? "cadence PASS" : $"cadence FAIL — {_failures} assertion(s)");
@@ -120,8 +133,9 @@ internal static class CadenceChecks
             "sector 3's write window is still the 531 bytes — the 33 extra are the track gap",
             map.WindowOf(3) is { } value ? $"[{value.Start:N0}, {value.End:N0}) of {LongBytes:N0}" : "no window");
 
-        // The design's formula, recomputed here. `Drive.NextInstantOf` is not used: it answers the
-        // drive's own nominal arithmetic, which is the leftover defect this check files, not asserts.
+        // The design's formula, recomputed here rather than asked of `Drive.NextInstantOf`: an
+        // expectation taken from the implementation cannot fail. The drive answers this same instant
+        // since #129 (its `NextInstantOf` was the last nominal one); §F and §G assert it directly.
         long Instant(int offset) => index + (long)offset * Revolution / LongBytes;
 
         int dataMark = DiskLayout.SectorOffset(3) + DiskLayout.DataMarkOffsetInSector;
@@ -290,6 +304,99 @@ internal static class CadenceChecks
     }
 
     // =========================================================================================
+    // F. The drive's own pair: NextInstantOf and BytePosition, inverses at the track's cadence.
+    // =========================================================================================
+    static void TheDrivePair()
+    {
+        Console.WriteLine("The drive's pair — NextInstantOf and BytePosition, inverses on a 6 283-byte track");
+
+        var bench = new Bench(LongMedia());
+        long at = bench.SpinUp();
+        long index = bench.Drive.IndexAt(at);
+
+        // The design's formula, recomputed here — never `Drive.NextInstantOf`, which is the thing tested.
+        long Instant(int offset) => index + (long)offset * Revolution / LongBytes;
+        long Nominal(int offset) => index + (long)offset * Floppy.ByteTicks;
+
+        // Every offset of the track. The instant a byte begins is the boundary the integer division
+        // truncates (one tick is 31.25 ns of a 31.83 µs byte), so the pair is read at the instant and
+        // one tick in: the first says "the previous byte, to within a tick", the second is exact.
+        int worst = 0;
+        int truncated = 0;
+        int inexact = 0;
+        for (int offset = 0; offset < LongBytes; offset++)
+        {
+            long instant = bench.Drive.NextInstantOf(offset, at);
+            int reading = bench.Drive.BytePosition(instant);
+            truncated += reading == offset ? 0 : 1;
+            worst = Math.Max(worst, Math.Abs(offset - reading));
+            inexact += bench.Drive.BytePosition(instant + 1) == offset ? 0 : 1;
+        }
+
+        Check(worst <= 1,
+            "the drive's position at the instant NextInstantOf names is that byte, to the tick it truncates",
+            $"{LongBytes:N0} offsets; the worst reading is {worst} byte{(worst == 1 ? string.Empty : "s")} out, on {truncated:N0} of them — 1 tick = 31.25 ns of a 31.83 µs byte");
+        Check(inexact == 0,
+            "and one tick in, the pair is exact for every offset of the track",
+            $"{inexact} of {LongBytes:N0} offsets disagree; 7 164 ticks (7 bytes) was the answer before #129");
+
+        // The defect, in the drive's own numbers: what the flat 1 024 answered against this arithmetic.
+        long gateLate = Nominal(WindowStart(3)) - Instant(WindowStart(3));
+        long byteLate = Nominal(5_582) - Instant(5_582);
+        Check(gateLate == 7_164 && byteLate == 30_022,
+            "the flat 1 024 put sector 3's gate 7 164 ticks late and offset 5 582's byte 30 022",
+            $"{gateLate:N0} ticks = {gateLate / 32_000.0:F3} ms at offset {WindowStart(3):N0}; {byteLate:N0} ticks = {byteLate / 32_000.0:F3} ms at 5 582 — #129's measurement");
+
+        Console.WriteLine();
+    }
+
+    // =========================================================================================
+    // G. The gate: a Write Sector on a 6 283-byte track opens on the byte's cadence instant.
+    // =========================================================================================
+    static void TheGateOpensOnTheCadence()
+    {
+        Console.WriteLine("The gate — a Write Sector opens on the byte's cadence instant, through the drive and the part");
+
+        var bench = new Bench(LongMedia());
+        long at = bench.SpinUp();
+        long index = bench.Drive.IndexAt(at);
+
+        long Instant(int offset) => index + (long)offset * Revolution / LongBytes;
+        long gate = Instant(WindowStart(3));
+        long nominalGate = index + (long)WindowStart(3) * Floppy.ByteTicks;
+
+        var window = bench.Drive.WindowOf(3, gate);
+        Check(window is { } w && w.StartTick == gate && w.Start == WindowStart(3),
+            "the drive's window opens on the byte's cadence instant, not the nominal one",
+            window is { } v
+                ? $"StartTick {v.StartTick:N0} = byte {WindowStart(3):N0}; the nominal clock says {nominalGate:N0}, {nominalGate - gate:N0} ticks later"
+                : "no window");
+
+        // A real Write Sector, then the one thing it exposes of its own StartTick: the erase coil's
+        // leading edge, 500 µs after WG asserts (§5.1 step 4). The data field is fed on the chip's
+        // byte clock and the command ends on the part's, as the write path is.
+        int dataMark = DiskLayout.SectorOffset(3) + DiskLayout.DataMarkOffsetInSector;
+        long dataStart = Instant(dataMark + 1);
+        bench.Select(at);
+        bench.Command(3, 0xA8, at);
+        bench.Feed(dataStart, k => DiskLayout.Payload(3, k));
+        long end = dataStart + (long)Floppy.SectorTransferBytes * Floppy.ByteTicks + Floppy.CompletionDelayTicks;
+        bench.Run(end + 1);
+        byte status = (byte)bench.Fdc.Status(end + 1);
+
+        Check((status & FdcStatus.WriteProtected) == 0 && bench.Media.Version == 1,
+            "the write lands on the 6 283-byte track and the version bumps",
+            $"status = ${status:X2}, Version = {bench.Media.Version}, end at tick {end:N0}");
+
+        long eraseOn = gate + DiskDrive.EraseOnTicks;
+        Check(!bench.Drive.Snapshot(eraseOn - 1).EraseGate && bench.Drive.Snapshot(eraseOn).EraseGate,
+            "the gate opens on that instant: the erase coil is off one tick before it and on at it",
+            $"{DiskDrive.EraseOnTicks} ticks = 500 µs after tick {gate:N0}; the nominal gate {nominalGate:N0} is {nominalGate - gate:N0} ticks later, where the coil would still be off");
+
+        Console.WriteLine();
+    }
+
+    // =========================================================================================
     // The fixtures.
     // =========================================================================================
 
@@ -351,6 +458,36 @@ internal static class CadenceChecks
         public ushort Read(int register) => Access(register, 0, false, Now);
 
         public void Write(int register, ushort value, long at) => Access(register, value, true, at);
+
+        /// <summary>Select the drive, side 0 and double density — the board's levels, not the chip's.</summary>
+        public void Select(long at)
+        {
+            Fdc.SelectDrive(at, true);
+            Fdc.SelectSide(at, false);
+            Fdc.SelectDensity(at, true);
+        }
+
+        /// <summary>The track and sector registers, then the command — the order software writes them.</summary>
+        public void Command(int sector, ushort command, long at, int track = 0)
+        {
+            Write(Floppy.TrackRegisterIndex, (ushort)track, at);
+            Write(Floppy.SectorRegisterIndex, (ushort)sector, at);
+            Write(Floppy.CommandRegister, command, at);
+        }
+
+        /// <summary>
+        /// The 512 bytes a Write Sector takes, one per byte time at this track's cadence, the way the
+        /// DMA drives it — 64 ticks into the byte, so the write lands inside the byte the chip is on.
+        /// </summary>
+        public void Feed(long dataStart, Func<int, byte> byteAt)
+        {
+            for (int index = 0; index < DataBytes; index++)
+            {
+                long instant = dataStart + (long)index * Revolution / LongBytes + 64;
+                Run(instant);
+                Write(Floppy.DataRegister, byteAt(index), instant);
+            }
+        }
 
         public ushort Access(int register, ushort value, bool isWrite, long at)
         {

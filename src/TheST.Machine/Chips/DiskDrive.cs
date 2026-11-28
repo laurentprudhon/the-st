@@ -462,8 +462,14 @@ public sealed class DiskDrive : IDiskDrive
 
     /// <summary>
     /// The Write Sector window for a sector of the track under the head, with the ticks the write gate
-    /// would cover: <b>531 bytes and 543 744 ticks on a 6 250-byte track</b>; on a longer track the FDC's
-    /// 32 µs clock covers <c>ceil(531 × Length / 6 250)</c> bytes, so the bytes are stretched (§5.1).
+    /// would cover. The opening tick is the instant the head reaches the window's first byte — the track's
+    /// own cadence, through <see cref="NextInstantOf"/> — so a controller that passes the gate's instant
+    /// (16 bytes before its first data byte) gets exactly that instant back (#129). The span is the part's
+    /// own clock: <b>531 bytes and 543 744 ticks on a 6 250-byte track</b>, and the same 543 744 ticks on a
+    /// longer one, where those 531 part-bytes cover 534 track bytes — <c>design/disk-drive-model.md</c>
+    /// §2.2's local mixed rate. Whether the window's <i>byte count</i> on a longer track keeps 531 or
+    /// scales to <c>ceil(531 × Length / 6 250)</c> is the owner's ruling owed on #129 and is not decided
+    /// here (§5.1 step 2).
     /// </summary>
     public WriteWindow? WindowOf(int sector, long now)
     {
@@ -574,19 +580,44 @@ public sealed class DiskDrive : IDiskDrive
     // The arithmetic the snapshot and the window share.
     // =========================================================================================
 
-    /// <summary>The instant the head next reaches a byte offset, counting the revolution it is at or after.</summary>
+    /// <summary>
+    /// The instant the head next reaches a byte offset, counting the revolution it is at or after:
+    /// <c>index + offset × RevolutionTicks / TrackLength</c> — the track's own cadence, the inverse of
+    /// <see cref="BytePosition"/> (`design/disk-drive-model.md` §4). The multiply comes first and the
+    /// product stays in 64 bits: 6 283 × 6 400 000 overflows <c>int</c>.
+    ///
+    /// <para>
+    /// On the ST's own 6 250-byte track this is exactly <c>index + offset × 1 024</c> — 6 250 × 1 024 =
+    /// 6 400 000 — so no caller on a nominal track moves. On a 6 283-byte track a byte is 1 018.6 ticks,
+    /// and a Write Sector's gate (<see cref="WindowOf"/>) opens where the head reaches gap 2 rather than
+    /// the 7 164 ticks later the flat 1 024 put it (#129).
+    /// </para>
+    ///
+    /// <para>
+    /// <b>The advancing form, and the direction is the caller's.</b> A byte the head has already passed
+    /// is answered a whole revolution on, so this is "the next instant at or after
+    /// <paramref name="now"/>". A caller that already knows the instant of the byte it wants (the
+    /// controller's gate, 16 bytes before its first data byte, computed at this same cadence) passes that
+    /// instant as <paramref name="now"/> and gets it back untouched: on that instant <see cref="IndexAt"/>
+    /// is the revolution the byte belongs to and the arithmetic reproduces it. Deliberately not a
+    /// "nearest" or "at or before" form — #128's first version of the controller's helper advanced past a
+    /// gate behind the head and pushed eight write rows a revolution late.
+    /// </para>
+    /// </summary>
     public long NextInstantOf(int offset, long now)
     {
         long index = IndexAt(now);
-        if (index < 0)
+        int length = TrackLength;
+        long revolution = RevolutionTicks;
+        if (index < 0 || length <= 0 || revolution <= 0)
         {
             return now;
         }
 
-        long instant = index + (long)offset * DiskLayout.ByteTicks;
+        long instant = index + (long)offset * revolution / length;
         while (instant < now)
         {
-            instant += DiskLayout.RevolutionTicks;
+            instant += revolution;
         }
 
         return instant;

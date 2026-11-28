@@ -119,14 +119,16 @@ else
     bad "write"
 fi
 
-# ---- the byte clock's cadence (#128) ------------------------------------------------------
+# ---- the byte clock's cadence (#128, #129) ------------------------------------------------
 # The controller's byte clock was the nominal 32 µs (a flat 1 024 ticks) until #128; `design/
 # disk-path.md` §3's correction of 2026-11-28 makes it the track's. The nominal track is exact by
 # construction (6 250 × 1 024 = 6 400 000), so the three checks above cannot see the difference and
 # this row is the only witness: a literal 6 283-byte track, the real drive, a Read Sector whose
 # start, DRQ cadence, completion and successor are asserted against the arithmetic — and the write
-# path's 543 744-tick gate and 6 250-byte Write Track, which must not follow the cadence.
-step "cadence — the byte instants on a 6 283-byte track, and the write's own clock (#128)"
+# path's 543 744-tick gate and 6 250-byte Write Track, which must not follow the cadence. #129 adds
+# the drive's own pair (`NextInstantOf`/`BytePosition`, an inverse over every offset) and a real
+# Write Sector whose gate opens on the byte's cadence instant, read off the erase coil's edge.
+step "cadence — the byte instants on a 6 283-byte track, and the write's own clock (#128, #129)"
 if harness Debug check-cadence | tee "$stampdir/check-cadence.log"; then
     ok "cadence"
 else
