@@ -156,7 +156,7 @@ internal static class FdcChecks
         Check(bench.Fdc.Interrupts == 1, "the timeout raises the interrupt", $"Interrupts = {bench.Fdc.Interrupts}");
         Check(bench.Engine.MachineTime >= deadline,
             "the completion instant is the fourth revolution's end, not the command's start",
-            $"{bench.Engine.MachineTime:N0} ms of 32 MHz");
+            $"{bench.Engine.MachineTime:N0} ticks of 32 MHz");
 
         Console.WriteLine();
     }
