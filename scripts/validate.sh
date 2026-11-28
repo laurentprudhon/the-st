@@ -3,7 +3,8 @@
 # scripts/validate.sh — the gate of design/validation.md §3, as far as stage 1 can carry it.
 #
 # Rows run here:  G4 (check-clocks), the stores' round-trip, the FDC against a synthetic track
-# (#121), the drive and the media behind it (#122), G1 and G2 on the synthetic trace, the stage-1
+# (#121), the drive and the media behind it (#122), the controller's write path through that drive
+# (#124), G1 and G2 on the synthetic trace, the stage-1
 # half of G3
 # (assertions 1, 2, 6 and 7 must stay silent through every run), G7 (retention under a live reader),
 # ADR 0008 §6's "never release" (the digest is absent from a Release build), ADR 0014's falsifier
@@ -108,6 +109,14 @@ if harness Debug check-drive | tee "$stampdir/check-drive.log"; then
     ok "drive"
 else
     bad "drive"
+fi
+
+# ---- the controller's write path (#124) ---------------------------------------------------
+step "write — Write Sector, Write Track, the gate, the splice, the refusals (#124)"
+if harness Debug check-write | tee "$stampdir/check-write.log"; then
+    ok "write"
+else
+    bad "write"
 fi
 
 # ---- G7: a ring never answers from outside its window ------------------------------------

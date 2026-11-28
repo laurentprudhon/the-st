@@ -457,6 +457,9 @@ public sealed class DiskDrive : IDiskDrive
         && (_lastStepTick == long.MinValue || now >= _lastStepTick + WriteGateAfterStepTicks)
         && (_lastSideTick == long.MinValue || now >= _lastSideTick + SideChangeTicks);
 
+    /// <summary>The profile's write capability for a command's own feature set (§2.3), as the controller asks it.</summary>
+    public bool CanWrite(WriteScope scope, MediaFeature features) => Profile.CanWrite(scope, features);
+
     /// <summary>
     /// The Write Sector window for a sector of the track under the head, with the ticks the write gate
     /// would cover: <b>531 bytes and 543 744 ticks on a 6 250-byte track</b>; on a longer track the FDC's

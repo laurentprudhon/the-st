@@ -35,9 +35,19 @@ namespace TheST.Machine.Chips;
 /// </para>
 ///
 /// <para>
-/// <b>What this ticket does not build.</b> The write path (`Write Sector`, `Write Track`), `Read
-/// Track` and the DMA's burst are #124's, #127's and #125's; those opcodes are answered with the
-/// Type I image and counted, not silently treated as reads. `FDINT` is the GSTMCU's own output
+/// <b>The write path is the read path inverted.</b> `Write Sector` (`$A0`/`$B0`) and `Write Track`
+/// (`$F0`, the `$F0–$FF` block) were #124's and are here: the same ID search, the same byte clock,
+/// and the data register now <i>takes</i> the bytes — a byte the software is late with is written
+/// as zero and counted in <see cref="LostBytes"/>, exactly as a late read loses its byte. The part
+/// supplies what it owns: the 12 × `$00` preamble, the `A1 A1 A1`, the mark (`$FB`, or `$F8` when
+/// `a0`), the two CRC bytes and the first gap-3 byte. The drive is handed the whole 531-byte window
+/// in <b>one</b> bulk call at the command's end (`design/disk-drive-model.md` §4), so a sector
+/// write is a handful of wakes and not 512.
+/// </para>
+///
+/// <para>
+/// <b>What this ticket does not build.</b> `Read Track` and the DMA's burst are #127's and #125's;
+/// that opcode is answered with the Type I image and counted, not silently treated as a read. `FDINT` is the GSTMCU's own output
 /// (U400 pin 16, `design/walking-skeleton.md` §1) and `RDY` is the DMA FIFO's burst request, so this
 /// chip drives neither: its `INTRQ` is a pin-level output plus an edge count, and #125 wires it into
 /// `FDINT`'s NOR. The drive and the media are #122's — this chip owns the seam
@@ -76,6 +86,19 @@ public sealed class Floppy : Chip
 
     public const int SectorTransferBytes = DataBytes + 2;
 
+    /// <summary>
+    /// A Write Sector's own window: the 12 × <c>$00</c> preamble, the three <c>$A1</c>, the mark,
+    /// the data, the two CRC bytes and the first gap-3 byte — 531 bytes for a 512-byte sector.
+    /// </summary>
+    public const int WriteWindowBytes = DataBytes + 19;
+
+    /// <summary>
+    /// Read data is valid 690 µs after <c>WG</c> falls at 1 MB (650 µs at 2 MB): TEAC §8.3.10(4)(c),
+    /// the drive's write-to-read recovery. The byte model's media is exact the instant the write
+    /// lands, so the only thing this can move is which bytes the DPLL may trust — see <see cref="Search"/>.
+    /// </summary>
+    public const long ReadAfterWriteTicks = 22_080;
+
     readonly IDiskDrive _drive;
 
     /// <summary>The register file: command/status, track, sector, data — the datasheet's A1:A0 order.</summary>
@@ -100,9 +123,15 @@ public sealed class Floppy : Chip
 
     // ---- the transfer ------------------------------------------------------------------------
     long _transferStart = long.MinValue;    // the instant of data byte 0 (or of the ID's first byte)
-    int _transferBytes;                     // 514 for a sector, 6 for an address, 0 when idle
+    int _transferBytes;                     // 514 for a read, 512 or 6 250 for a write, 0 when idle
     int _transferOffset;                    // the track offset data byte 0 came from
-    int _served = -1;                       // the last byte index handed to software
+    int _served = -1;                       // the last byte index handed to software, or taken from it
+
+    // ---- the write --------------------------------------------------------------------------
+    readonly byte[] _writeBytes = new byte[DiskLayout.TrackBytes];   // what the software supplies
+    readonly byte[] _windowBytes = new byte[WriteWindowBytes];       // what the part lays down
+    bool _writing;                                                   // a write transfer is running
+    long _readValidFrom = long.MinValue;                              // WG fell + 690 µs
 
     // ---- the seam's inputs (the board's, not the chip's) --------------------------------------
     bool _selected;
@@ -141,6 +170,35 @@ public sealed class Floppy : Chip
 
     /// <summary>How many times the ID search spent a whole revolution without a match.</summary>
     public long SearchRevolutionsSpent { get; private set; }
+
+    /// <summary>How many Write Sector commands ran (<c>$A0</c> and <c>$B0</c>).</summary>
+    public long WriteSectors { get; private set; }
+
+    /// <summary>How many Write Track commands ran (<c>$F0–$FF</c>).</summary>
+    public long WrittenTracks { get; private set; }
+
+    /// <summary>
+    /// <c>m</c> = 1 on a Write Sector (<c>$B0</c>): the model writes the one sector and stops. The
+    /// end of a multiple-sector write is the DMA's sector count, #125's register, so the opcode is
+    /// served as <c>$A0</c> and counted, exactly as <see cref="MultipleSectorReads"/> does.
+    /// </summary>
+    public long MultipleSectorWrites { get; private set; }
+
+    /// <summary>
+    /// <c>p</c> = 1 (precompensation): counted and accepted. It is the drive's write-current timing
+    /// and a byte stream has none to precompensate, so it is <b>outside the byte model</b> — only a
+    /// flux layer could carry it (A-class, deferred).
+    /// </summary>
+    public long PrecompensatedWrites { get; private set; }
+
+    /// <summary>Writes the drive refused — the tab, the gate's delays, or a capability (status bit 6).</summary>
+    public long RefusedWrites { get; private set; }
+
+    /// <summary>
+    /// The instant read data is valid again after the last write — <c>WG</c> false + 690 µs at
+    /// 1 MB. <c>long.MinValue</c> before the first write: the sentinel is never subtracted.
+    /// </summary>
+    public long ReadValidFrom => _readValidFrom;
 
     public Floppy(Engine engine, int id, IDiskDrive drive)
         : base(engine, id, "Disk")
@@ -234,6 +292,12 @@ public sealed class Floppy : Chip
         {
             Accept((ushort)(value & 0xFF), instant);
         }
+        else if (index == DataRegister && _writing)
+        {
+            // The write's DRQ, inverted: the software hands the byte over here, and the position it
+            // is dated at is the one the byte clock is at — not necessarily the next one.
+            WriteDataByte((byte)(value & 0xFF), instant);
+        }
 
         return 0;
     }
@@ -290,7 +354,7 @@ public sealed class Floppy : Chip
     /// </summary>
     ushort ReadData(long instant)
     {
-        if (_transferBytes == 0 || instant < _transferStart)
+        if (_writing || _transferBytes == 0 || instant < _transferStart)
         {
             return _register[DataRegister];
         }
@@ -482,11 +546,16 @@ public sealed class Floppy : Chip
 
             case 0x0A:
             case 0x0B:
-            case 0x0E:
+                await WriteSector(command, at);
+                return;
+
             case 0x0F:
-                // Write Sector, Write Track, Read Track: #124's and #127's work, not this ticket's.
-                // They complete at once with the Type I image and are counted, so a caller can tell
-                // "not built" from "did nothing".
+                await WriteTrack(command, at);
+                return;
+
+            case 0x0E:
+                // Read Track is #127's work, not this ticket's: it completes at once with the Type I
+                // image and is counted, so a caller can tell "not built" from "did nothing".
                 UnsupportedCommands++;
                 _typeOneImage = true;
                 _result = 0;
@@ -666,7 +735,7 @@ public sealed class Floppy : Chip
             return;
         }
 
-        if (!Search(start, _register[1], _register[2], out int dataMark, out long dataStart, out bool deleted))
+        if (!Search(start, _register[1], _register[2], out int dataMark, out long dataStart, out bool deleted, out _))
         {
             await RecordNotFound(start, keepMotor);
             return;
@@ -692,6 +761,291 @@ public sealed class Floppy : Chip
         }
 
         Complete(end, keepMotor);
+    }
+
+    // =========================================================================================
+    // Type II — Write Sector ($A0 single, $B0 multiple).
+    //
+    // The read path inverted: the same ID search, the same byte clock, and the data register now
+    // takes a byte instead of handing one out. What the part owns it supplies — the 12 × $00
+    // preamble, the three A1, the mark (FB, or F8 when a0), the CRC over A1A1A1 + mark + data, and
+    // the first gap-3 byte — and the drive is handed the whole window in one bulk call at the
+    // command's end (`design/disk-drive-model.md` §4), the same rule as the read's handful of wakes.
+    // =========================================================================================
+
+    async ValueTask WriteSector(ushort command, long at)
+    {
+        bool multiple = (command & 0x10) != 0;
+        bool keepMotor = (command & 0x08) != 0;
+        bool settling = (command & 0x04) != 0;
+        bool precompensation = (command & 0x02) != 0;
+        bool deletedMark = (command & 0x01) != 0;
+
+        _busy = true;
+        _typeOneImage = false;
+        _result = 0;
+        _transferBytes = 0;
+        _transferStart = long.MinValue;
+        _served = -1;
+        _writing = false;
+        WriteSectors++;
+
+        if (multiple)
+        {
+            MultipleSectorWrites++;
+        }
+
+        if (precompensation)
+        {
+            PrecompensatedWrites++;
+        }
+
+        // The oracle's own rule (`hatari/src/fdc.c` FDC_UpdateWriteSectorsCmd): a protected disk is
+        // refused at the command's start, before the ID search, with status bit 6 and an INTRQ — the
+        // drive's tab is read before it can be asked for anything.
+        if (_drive.WriteProtected)
+        {
+            _result = FdcStatus.WriteProtected;
+            Complete(at, keepMotor);
+            return;
+        }
+
+        long start = keepMotor ? MotorOn(at) : await SpinUp(at);
+        if (start < 0)
+        {
+            return;
+        }
+
+        if (settling)
+        {
+            start += 15_000;
+            if (!await SettleAt(start))
+            {
+                return;
+            }
+        }
+
+        if (_drive.RevolutionTicks <= 0 || _drive.TrackLength <= 0)
+        {
+            // No index to count (NoDisk): the command never completes — the owner's ruling, the same
+            // as the read path's; TOS's own timeout is what ends the poll.
+            return;
+        }
+
+        if (!Search(start, _register[1], _register[2], out int dataMark, out long dataStart, out _, out int size))
+        {
+            await RecordNotFound(start, keepMotor);
+            return;
+        }
+
+        int dataBytes = 128 << Math.Min(size, 7);
+
+        // The three A1 and the mark precede the transfer, so the gate opens 16 byte times before the
+        // first data byte. The window is the drive's own: its byte range and the ticks the gate covers.
+        long gateStart = dataStart - 16 * ByteTicks;
+        if (_drive.WindowOf(_register[2], gateStart) is not { } window)
+        {
+            RefusedWrites++;
+            _result |= FdcStatus.WriteProtected;
+            Complete(dataStart, keepMotor);
+            return;
+        }
+
+        // The command's own feature set (design §2.3): a standard write may supply a deleted mark, and
+        // a 1 024-byte data field would be a long sector the standard path cannot create. §5.1's rule
+        // is "refused before the media changes" — so the transfer never starts.
+        var features = (deletedMark ? MediaFeature.DeletedDam : MediaFeature.None)
+            | (dataBytes > DataBytes ? MediaFeature.LongSector : MediaFeature.None);
+        if (!_drive.CanWrite(WriteScope.Standard, features))
+        {
+            RefusedWrites++;
+            _result |= FdcStatus.WriteProtected;
+            Complete(dataStart, keepMotor);
+            return;
+        }
+
+        _transferOffset = dataMark + 1;
+        _transferBytes = dataBytes;
+        _transferStart = dataStart;
+        Array.Clear(_writeBytes, 0, dataBytes);
+        _writing = true;
+
+        long end = dataStart + (long)(dataBytes + 2) * ByteTicks + CompletionDelayTicks;
+        if (!await SettleAt(end))
+        {
+            _writing = false;
+            return;
+        }
+
+        // A byte the software never supplied is written as zero and the command is not terminated
+        // (the datasheet's write-side LOST rule). Bytes skipped along the way are already zero.
+        int missed = _served + 1 < _transferBytes ? _transferBytes - _served - 1 : 0;
+        if (missed > 0)
+        {
+            LostBytes += missed;
+            _result |= FdcStatus.LostData;
+        }
+
+        bool accepted = _drive.WriteSector(gateStart, window with { Deleted = deletedMark }, Compose(deletedMark, dataBytes));
+        if (accepted)
+        {
+            _readValidFrom = window.EndTick + ReadAfterWriteTicks;
+        }
+        else
+        {
+            RefusedWrites++;
+            _result |= FdcStatus.WriteProtected;   // the chip's only refusal bit
+        }
+
+        _writing = false;
+        Complete(end, keepMotor);
+    }
+
+    /// <summary>
+    /// The bytes a Write Sector lays down: 12 × <c>$00</c>, `A1 A1 A1`, the mark, the supplied data,
+    /// the part's own two CRC bytes and the first gap-3 byte — 531 bytes for a 512-byte sector.
+    /// </summary>
+    ReadOnlySpan<byte> Compose(bool deletedMark, int dataBytes)
+    {
+        var bytes = _windowBytes.AsSpan(0, dataBytes + 19);
+        bytes[..12].Fill(TrackLayoutSync.Zero);
+        bytes[12] = TrackLayoutSync.Sync;
+        bytes[13] = TrackLayoutSync.Sync;
+        bytes[14] = TrackLayoutSync.Sync;
+        bytes[15] = deletedMark ? TrackLayoutSync.DeletedDataMark : TrackLayoutSync.DataMark;
+        _writeBytes.AsSpan(0, dataBytes).CopyTo(bytes[16..]);
+        ushort crc = Crc16(0xFFFF, bytes[12..(16 + dataBytes)]);
+        bytes[16 + dataBytes] = (byte)(crc >> 8);
+        bytes[17 + dataBytes] = (byte)crc;
+        bytes[18 + dataBytes] = TrackLayoutSync.Gap;
+        return bytes;
+    }
+
+    // =========================================================================================
+    // Type II/III — Write Track ($F0–$FF), the raw path and what a Format really is.
+    //
+    // The whole circle from index to index: the part's 32 µs clock lays down 6 250 bytes between two
+    // index pulses, and the data register supplies every one of them — gaps, A1 runs, marks, a bad
+    // CRC, a duplicate ID, a long sector. What it cannot create is a track longer than 6 250 bytes:
+    // the stream is truncated at the index, which is the copy-protection asymmetry's write half.
+    // A byte the software is late with is written as zero (the datasheet), never a wrap.
+    // =========================================================================================
+
+    async ValueTask WriteTrack(ushort command, long at)
+    {
+        bool keepMotor = (command & 0x08) != 0;   // h; the block's low bits are accepted, not decoded
+
+        _busy = true;
+        _typeOneImage = false;
+        _result = 0;
+        _transferBytes = 0;
+        _transferStart = long.MinValue;
+        _served = -1;
+        _writing = false;
+        WrittenTracks++;
+
+        if (_drive.WriteProtected)
+        {
+            _result = FdcStatus.WriteProtected;
+            Complete(at, keepMotor);
+            return;
+        }
+
+        long start = keepMotor ? MotorOn(at) : await SpinUp(at);
+        if (start < 0)
+        {
+            return;
+        }
+
+        if (_drive.RevolutionTicks <= 0)
+        {
+            return;   // NoDisk: no index, so the write never begins and nothing completes
+        }
+
+        if (!_drive.CanWrite(WriteScope.Raw, MediaFeature.None))
+        {
+            RefusedWrites++;
+            _result |= FdcStatus.WriteProtected;
+            Complete(start, keepMotor);
+            return;
+        }
+
+        // The write begins at the leading edge of the next index pulse and ends at the one after it:
+        // 6 250 bytes at 32 µs is 6 400 000 ticks, exactly a revolution at 300 RPM.
+        int trackBytes = (int)(RevolutionTicks / ByteTicks);
+        long transferStart = NextInstantOf(0, start);
+        _transferOffset = 0;
+        _transferBytes = trackBytes;
+        _transferStart = transferStart;
+        Array.Clear(_writeBytes, 0, trackBytes);
+        _writing = true;
+
+        long end = transferStart + (long)trackBytes * ByteTicks + CompletionDelayTicks;
+        if (!await SettleAt(end))
+        {
+            _writing = false;
+            return;
+        }
+
+        int missed = _served + 1 < _transferBytes ? _transferBytes - _served - 1 : 0;
+        if (missed > 0)
+        {
+            LostBytes += missed;
+            _result |= FdcStatus.LostData;
+        }
+
+        // The drive's own `WriteTrack` takes an instant and computes the next index from it, so the
+        // gate's instant is one tick before the index it opens on (IndexAt is "at or before").
+        bool accepted = _drive.WriteTrack(transferStart - 1, _writeBytes.AsSpan(0, trackBytes), MediaFeature.None);
+        if (accepted)
+        {
+            _readValidFrom = transferStart + RevolutionTicks + ReadAfterWriteTicks;
+        }
+        else
+        {
+            RefusedWrites++;
+            _result |= FdcStatus.WriteProtected;
+        }
+
+        _writing = false;
+        Complete(end, keepMotor);
+    }
+
+    /// <summary>
+    /// The write's data register: the byte under the head is the one the software just wrote. A byte
+    /// handed over late leaves the bytes it skipped at zero — what a real part writes — and they are
+    /// counted, so the loss is visible rather than silent.
+    /// </summary>
+    void WriteDataByte(byte value, long instant)
+    {
+        if (_transferBytes <= 0)
+        {
+            return;
+        }
+
+        int index = TransferIndex(instant);
+        if (index < 0)
+        {
+            index = 0;              // early: the register holds it for the first byte
+        }
+
+        if (index >= _transferBytes)
+        {
+            return;                 // the transfer is over; nothing is left to take
+        }
+
+        if (index > _served + 1)
+        {
+            LostBytes += index - _served - 1;
+
+            // On a write the datasheet sets LOST as a result bit — "a byte of zeroes is written
+            // and the Lost Data bit is set", and the command is not terminated — where a read's
+            // LOST is the transfer position's own fact. The next command clears both.
+            _result |= FdcStatus.LostData;
+        }
+
+        _writeBytes[index] = value;
+        _served = index;
     }
 
     /// <summary>
@@ -889,14 +1243,18 @@ public sealed class Floppy : Chip
 
     /// <summary>
     /// The ID search, in one pass over the block stream. Returns true when the field and its data
-    /// mark were found, with the data mark's first data byte's instant. The four-revolution bound is
-    /// real: a sector that is absent costs four revolutions of emulated time before RNF.
+    /// mark were found, with the data mark's first data byte's instant and the ID's size code. The
+    /// four-revolution bound is real: a sector that is absent costs four revolutions of emulated
+    /// time before RNF. The bytes the head passes inside the write-to-read inhibit (690 µs after
+    /// the last <c>WG</c> false) are skipped: the data separator has not recovered, so no mark
+    /// there could be trusted.
     /// </summary>
-    bool Search(long at, int track, int sector, out int dataMark, out long dataStart, out bool deleted)
+    bool Search(long at, int track, int sector, out int dataMark, out long dataStart, out bool deleted, out int size)
     {
         dataMark = -1;
         dataStart = long.MinValue;
         deleted = false;
+        size = 2;
 
         if (_drive.RevolutionTicks <= 0 || _drive.TrackLength <= 0)
         {
@@ -909,6 +1267,11 @@ public sealed class Floppy : Chip
 
         for (int step = 0; step < window; step++)
         {
+            if (_readValidFrom != long.MinValue && at + (long)step * ByteTicks < _readValidFrom)
+            {
+                continue;
+            }
+
             int offset = (head + step) % length;
             if (_drive.TrackByte(offset) != TrackLayoutSync.Idam)
             {
@@ -938,6 +1301,7 @@ public sealed class Floppy : Chip
             dataMark = dam;
             deleted = _drive.TrackByte(dam) == TrackLayoutSync.DeletedDataMark;
             dataStart = NextInstantOf(dam + 1, at);
+            size = _drive.TrackByte(offset + 4);
             return true;
         }
 
@@ -1054,6 +1418,17 @@ public sealed class Floppy : Chip
         return crc;
     }
 
+    /// <summary>The same accumulator over a run — the write path's A1 A1 A1 + mark + data.</summary>
+    static ushort Crc16(ushort crc, ReadOnlySpan<byte> bytes)
+    {
+        foreach (byte value in bytes)
+        {
+            crc = Crc16(crc, value);
+        }
+
+        return crc;
+    }
+
     /// <summary>The byte offset under the head at this instant, from the drive's own index phase.</summary>
     int HeadOffset(long at)
     {
@@ -1160,6 +1535,12 @@ public static class TrackLayoutSync
     public const byte DataMark = 0xFB;
 
     public const byte DeletedDataMark = 0xF8;
+
+    /// <summary>The zero byte of the 12-byte preamble a Write Sector lays down ahead of its A1 run.</summary>
+    public const byte Zero = 0x00;
+
+    /// <summary>The first byte of gap 3, where the write gate falls — the part writes one.</summary>
+    public const byte Gap = 0x4E;
 }
 
 /// <summary>
@@ -1194,11 +1575,33 @@ public interface IDiskDrive
     /// <summary><c>STEP</c> (pin 16): one pulse. The drive moves one track and ignores a step-out at TR00.</summary>
     void Step(long tick);
 
-    /// <summary><c>WG</c> (pin 21) — a level; no write command exists yet (#124).</summary>
+    /// <summary><c>WG</c> (pin 21) — a level. The write's bytes go to the media in one bulk call, not per pin.</summary>
     void WriteGate(long tick, bool on);
 
     /// <summary><c>WD</c> (pin 22) — the data level whose edges are the transitions (#127's flux).</summary>
     void WriteData(long tick, bool level);
+
+    /// <summary>
+    /// The write capability record's answer for a command's feature set (§2.3): a Write Sector asks
+    /// the standard scope, a Write Track the raw one. The drive owns the profile; the chip asks.
+    /// </summary>
+    bool CanWrite(WriteScope scope, MediaFeature features);
+
+    /// <summary>
+    /// The Write Sector window for a sector of the track under the head — the byte range the gate
+    /// covers and the two ticks it covers them at — or null when the track has no such layout.
+    /// Asked at the instant the gate would open.
+    /// </summary>
+    WriteWindow? WindowOf(int sector, long now);
+
+    /// <summary>
+    /// A sector write, in memory: the whole window at once. <b>False</b> when the drive refused —
+    /// the tab, the gate's own delays, the capability — and then not one byte changed.
+    /// </summary>
+    bool WriteSector(long now, WriteWindow window, ReadOnlySpan<byte> bytes);
+
+    /// <summary>A raw track write, in memory, normalised to the revolution's byte count. False when refused.</summary>
+    bool WriteTrack(long now, ReadOnlySpan<byte> bytes, MediaFeature features);
 
     /// <summary><c>TR00</c> (pin 23, from the drive): the head is at track 0.</summary>
     bool Track0 { get; }

@@ -731,6 +731,16 @@ internal static class FdcChecks
         {
         }
 
+        // The seam's write half is check-drive's and check-write's: this double has no media to
+        // change, so every write is refused rather than answered with a plausible no-op.
+        public bool CanWrite(WriteScope scope, MediaFeature features) => false;
+
+        public WriteWindow? WindowOf(int sector, long now) => null;
+
+        public bool WriteSector(long now, WriteWindow window, ReadOnlySpan<byte> bytes) => false;
+
+        public bool WriteTrack(long now, ReadOnlySpan<byte> bytes, MediaFeature features) => false;
+
         public long IndexAt(long tick)
         {
             if (!Spinning || RevolutionTicks <= 0 || tick < MotorOnTick)
