@@ -593,6 +593,21 @@ public sealed partial class M68000
     /// </summary>
     async ValueTask AluIntoAddressRegisterAsync(int rx, AluLong kind, uint source, int clocks)
     {
+        //   ours: the word forms' two source classes are one call — `AluLongOp` below — where the
+        //   listing has `romm1` for a memory operand and `rorm1` for a register or immediate one, and
+        //   both end on `rorm2`/`rorm3` and the shared tail `roml3` (named once, where both listings
+        //   of `AluIntoDataRegisterAsync` end). The 32-bit ALU is one call where `rorm3` is the high
+        //   half's carry, and `IdleAsync(clocks)` spends `rorm3`'s 2 and `roml3`'s 2 *after* `set_16h`
+        //   where the listing runs `rorm3` before it. The long forms reach this helper from
+        //   `rorl1`/`roml1` (`--op d1c0`/`d1d0`), the quicks into `An` from `raql1` (`--op 5088`), and
+        //   SUBA's listings are the same states with `alu_sub`/`alu_subc`.
+        //
+        // romm1 (1c7)  m_aob = m_au; m_ir = m_irc; m_pc = m_au; m_at = ext32(m_dbin)
+        //              alu_add(m_dbin, m_da[rx])                                                      0
+        // rorm1 (1c9)  m_aob = m_au; m_ir = m_irc; m_pc = m_au; m_at = ext32(m_da[ry])
+        //              alu_add(m_da[ry], m_da[rx])                                                    0
+        // rorm2 (3c8)  set_16l(m_da[rx], m_aluo); read at m_aob                                       4
+        // rorm3 (25f)  alu_addc(high16(m_at), high16(m_da[rx]))                                       2
         uint destination = GetA(rx);
 
         AluLongOp(source, destination, kind);              // roml1 — alu_add(m_dbin, m_da[rx])
