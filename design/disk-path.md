@@ -123,6 +123,37 @@ invents DRQ timing; two deadlines give one device two sources of truth about whi
 > computed from the track's own cadence where the image supplies one, and from 32 µs where it does not.
 > The sector period stays the only *resumable* deadline and the burst arithmetic is unchanged.
 
+> ### Note — 2026-11-28, #128: which cadence the model uses, and what it leaves open
+>
+> The correction above is built: `Chips/Floppy.cs` computes a byte's instant as
+> `index + offset × RevolutionTicks / TrackLength` (`ByteInstant`) and the byte under the head as its
+> inverse, `(now − index) × TrackLength / RevolutionTicks` (`BytePositionAt`), and the search's start,
+> every DRQ position (`elapsed × TrackLength / RevolutionTicks`), the 24 µs completion and the next
+> command's search start all go through them. On the ST's own 6 250-byte track both are exactly 32 µs
+> — 6 250 × 1 024 = 6 400 000 ticks — so every existing assertion and the boot digest are unchanged
+> by construction; on a preserved 6 283-byte track a byte is 1 018.6 ticks and the four instants move
+> with it. `check-cadence` asserts them against the arithmetic, not against a tolerance, and the
+> write-to-read inhibit's ±22-byte guard is the one place that stays a nominal estimate, because it
+> never becomes an instant a byte is read at.
+>
+> **The cadence is the track's, not the block's.** §2.2's `Block.ByteTicks` exists so a rewritten
+> sector on a long track can keep its own rate, but a mixed track then has no single divisor; one
+> teachable rule beats a per-block table until an image demands one. This is the ticket's model
+> choice, not a hardware fact: the hardware has one cadence per track and a write that disagrees with
+> it is a splice, not a rate.
+>
+> **The write keeps the part's clock, and that is the boundary of this change.** The chip's own
+> oscillator lays down 6 250 bytes a revolution whatever the track holds: a Write Sector's window is
+> 531 bytes = 543 744 ticks, and a Write Track normalises a longer source at the index. On a
+> 6 283-byte track those 531 part-bytes cover 534 track bytes, so the written range runs at 1 024
+> ticks a byte among neighbours at 1 018.6 — §2.2's **local mixed rate**. Deferred, with owners: the
+> window's *byte count* on a long track (531 track bytes today against `ceil(531 × 6283 / 6250) =
+> 534` in §5.1), the per-block rate a mixed track's read would need, and the drive's own
+> `NextInstantOf`, which still answers the nominal clock — the same assumption this note removes from
+> the controller, one layer down (recorded on #120, not fixed by #128). A sector *write* on a long
+> track is the mixed-rate case, not a cadence case, and none of the three moves a byte on a
+> 6 250-byte track.
+
 ## 4. The register file — Disk owns it, Sound is a client
 
 **Ruled** (owner: "*1*"): Disk owns `$FF8600`–`$FF860F`; Sound (#26) reads the counters through Disk's
