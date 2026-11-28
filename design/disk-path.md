@@ -154,6 +154,25 @@ invents DRQ timing; two deadlines give one device two sources of truth about whi
 > track is the mixed-rate case, not a cadence case, and none of the three moves a byte on a
 > 6 250-byte track.
 
+> ### Note — 2026-11-28, #129: the drive's clock is the track's too, and the span is the one piece left
+>
+> The third deferral above is closed. `DiskDrive.NextInstantOf` — the last `index + offset × 1 024` in
+> the disk path — now answers `index + offset × RevolutionTicks / TrackLength`, the same expression as
+> the controller's `ByteInstant` and the exact inverse of the drive's own `BytePosition`
+> (`design/disk-drive-model.md` §4). On a 6 283-byte track the pair was 7 164 ticks apart at sector 3's
+> gate and 30 022 at offset 5 582; it is now an inverse over every offset of the track, to the tick the
+> boundary's integer division truncates. `WindowOf` no longer re-derives the instant the controller
+> handed it, so a Write Sector's gate opens where the head reaches gap 2. The nominal track is
+> unchanged by construction (6 250 × 1 024 = 6 400 000): `check-drive` 89, `check-write` 70 and the
+> boot digest (`f8d39bf1…`, frame 602) are byte-identical, and `check-cadence` grew from 24 to 30
+> assertions to hold the new rows.
+>
+> **Still open, and now the only piece of the mixed rate: the window's span on a track longer than
+> 6 250 bytes.** The gate's 543 744 ticks sweep 533.80 track bytes there; the model declares 531, and
+> §5.1 step 2 asks for `ceil(531 × 6283 / 6250) = 534`. That is the owner's ruling owed on #129 — keep
+> the part's 531 track bytes, or scale the range to 534 and take the block's own rate to the track's
+> 1 018.6 ticks a byte; both are one commit, and the instant half landed under either.
+
 ## 4. The register file — Disk owns it, Sound is a client
 
 **Ruled** (owner: "*1*"): Disk owns `$FF8600`–`$FF860F`; Sound (#26) reads the counters through Disk's
