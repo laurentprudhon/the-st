@@ -87,13 +87,27 @@ chapter**.
    interrupt, select, input, grant, storage) — so the legend teaches the same grouping the prose uses.
 6. **Read it back with a vision pass, then trust the arithmetic.** The vision read catches composition (is this
    readable, is the legend doing its job); it also invents defects that are not there. A geometry check that passes and
-   a picture that reads is the bar; a picture that "looks fine" with a failed audit is not.
+   a picture that reads is the bar; a picture that "looks fine" with a failed audit is not. **Nothing in the tree
+   rasterises an SVG**, so the renderer is a throwaway venv in the scratch directory:
+   `python3 -m venv <scratch>/svgvenv && <scratch>/svgvenv/bin/pip install cairosvg`, then
+   `cairosvg.svg2png(url=<figure>.svg, write_to=<scratch>.png, scale=1.6, background_color="white")` and read that PNG
+   back. To inspect one label, render at `scale=3.0` and pass the region in original-image pixels. When the pass says
+   something spatial ("the label sits left of the wire"), settle it from the file: `grep` the `<text x=` and the path's
+   `M<x>,<y>` — both read `x="260"` there, and the report was wrong.
 7. **A to-scale map reads its own `bands` table.** An address-space map is a `bands` fence (start, end, what, kind,
    note) that the same tool draws as a proportional bar: proportion *is* the claim, so the scale comes from the largest
    end address and nothing is invented. Two shapes it imposes: bands of a few kilobytes come out a few pixels tall, so
    their labels are pushed apart down the page with a leader line from each band's centre and the canvas grows to hold
    them; and the axis labels are computed from the step (`$(mb << 20)`), never typed — a typed ruler reads `$100000`
    for 16 MB. A window of 16-byte registers cannot be drawn to scale: those stay a table, and the caption says so.
+8. **A chain gets its own layout, and its shape is a straight line.** A grid of groups draws a board; a flow — source →
+   selector → request → arbitration → lanes → acknowledge → vector — wants one column, one row per stage, and the chapter
+   asks for it with a ```layout fence whose single cell names the layout (`GEOMETRY` in the script holds both grids: the
+   fence is the chapter's, the cells are the script's, and a block with no cell is still an error). Two constraints come
+   from the drawing code rather than from taste: `route()` bends once, so a **back edge** or a side box would cross the
+   spine and the geometry audit fails it — put a stage's side inputs into its own `detail` sentence instead; and draw the
+   **time order of one event**, which is linear even where the machine's graph loops (the acknowledge goes out and the
+   vector comes back inside the same walk).
 
 ## A drawn diagram: a table in the chapter, a script, and a geometry audit
 
@@ -131,6 +145,14 @@ picture must be derived from the text and must be checkable.
   rule for the tools: whatever writes a figure writes its entry (`fetch-figure.py`, `crop-schematic.py` and
   `draw-blocks.py` all do, merging into an entry a human may have enriched). Prove it fires by dropping a stray image
   into a figures directory and watching the gate fail.
+- **A shared draw script gains a feature without moving the figures it already draws.** Hold the hashes
+  (`sha256sum book/*/figures/*.svg`), re-run the tool on every chapter that carries a fence, and require identical
+  bytes: folding one global grid into a table of named layouts is safe exactly when the existing figures come back with
+  their old hashes and `git diff --stat` shows only the new one.
+- **A figure's white label background is sized by a character-width estimate** (`len(line) * 5.9 + 10`), and the
+  collision audit uses the same number. Where a wire is visible between letters the estimate is tight for that font,
+  not the rect missing — widen the constant once rather than moving the label, which would take the wire out of the
+  middle of the gap it belongs in.
 - **Never draw a board layout yourself.** Positions of packages on the PCB are recorded nowhere in the tree; a
   generated placement sketch would be unsourced geometry. Crop the sheet, or add a sourced position table first.
 - **Verify the SVG's own text when no vision pass is available.** The emitted file is the ground truth: parse its

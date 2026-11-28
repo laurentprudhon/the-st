@@ -18,7 +18,52 @@ hardware question, a row in `design/emulator-limitations.md` — never a guess i
 evidence — the plan says a register behaves one way while the register row marks that case `open` — the chapter prints
 the register's state and the dependency, and the audit records that the plan was applied at its evidence's strength.
 The owner approves the subject, the order and the sources; he does not vouch for the truth of a claim the sources have
-not settled, and a plan summarised before the reading is exactly where an overstatement enters.
+not settled, and a plan summarised before the reading is exactly where an overstatement enters. **Its section numbers
+are as unchecked as its claims**: a plan citing `design/system-control-unit.md` §11 for the sound slot budget is
+pointing at the refresh period — the budget is in §4 — so open every cited § while reading, and fix the chapter's
+source line without ceremony.
+
+## 0b. The plan comment — the shape that gets approved
+
+The plan is a file posted as **one** comment on the ticket that owns the chapters and answered there
+(`gh api -X POST repos/<owner>/<repo>/issues/<n>/comments -F body=@plan.md`; read the thread with
+`gh api repos/<owner>/<repo>/issues/<n>/comments -q '.[].body'` — `gh issue view --comments` can fail on the
+project-card fields). Its sections, in this order, are what the owner reads:
+
+1. **The reading list and the stop.** "Read for this plan: the ticket's rows, then the studies …, then `design/` …, and
+   the written neighbours. Nothing is written until you answer." It shows the order he checks in, and that §0 is
+   being obeyed.
+2. **The splits, one line each.** For every neighbour — the earlier chapter of the same part, the design record, the
+   part that owns the timing numbers, the software part — what it owns and what this chapter therefore will *not*
+   repeat. This is the section that draws the corrections, because a chapter's real defect is usually that it re-tells
+   a neighbour's material.
+3. **One table per chapter**: `§ | the claim (the number inside the sentence) | the sources it names (path and §) | figure`.
+   A row is a paragraph of plan: specific enough that a later session could write the paragraph from it, and falsifiable
+   by the owner against his memory of the record.
+4. **A figure decision per chapter with its reason** — "no figure: the drawing this wants is a timing diagram and the
+   tool does not exist yet" — never silence, and never a promise dressed as a plan.
+5. **The register rows, checked before the prose**: which rows will print `open` (named), which belong to another
+   chapter and are pointed at rather than settled, and which a datasheet sentence closes.
+6. **"What I need from you"** — three to five decisions, each with the consequence of its options rather than a menu,
+   and a recommendation.
+7. **"What this plan does not do"** — the exclusions, in the neighbours' vocabulary.
+8. **The defaults stated once** ("three chapters on one go, the command table by family, the drive states in §6"), so
+   that a one-word go is actionable.
+
+**The answers come back as a numbered list, and they are recorded in the same comment.** PATCH a dated
+`Rulings — owner` block to the head of the plan (which of the questions was answered and how, one line each), edit the
+rows a ruling changed — a figure the plan refused, a table the plan shaped differently — and only then write the first
+word of prose. A ruling block added *after* the chapters is a second document that reads as a correction of one that was
+never approved.
+
+**A second-hand summary of a row is a pointer, not the row.** A handoff's line about a register row, a ticket body and
+an earlier plan's "As written" block all lag the file they summarise — a handoff called one row a live disagreement
+while the row itself read `documented`. Open the row before planning around the summary; where they differ the row
+wins, and the plan says which it followed.
+
+**No answer is not approval.** With the plan posted and no reply, do only the work that cannot be invalidated — gate
+`book/` at the base commit and confirm the wrapper's fixtures still fail, read the sources the plan promises — then
+report the comment's link and stop. Writing the chapters to "save time" is the one move this rule exists to prevent.
 
 ## 1. The provenance line — five forms, one per kind of claim
 
@@ -54,7 +99,7 @@ python3 scripts/generate-book-manifest.py --check  # manifest and the README's T
 |---|---|---|
 | **structure** | no `# ` title, no `In one page` box, no numbered `## n.` section, or the last `## ` heading is not `Where this comes from` | restore the order — `book/_template.md` is the skeleton, copy it |
 | **provenance** | a numbered section carries no `*Sources:` block | cite the section, or fold the claim into one that is cited |
-| **paths** | a cited repository path, or a `](figures/…)` link, does not resolve | open the file and find the right section; a renumbered § is the usual cause. Paths in the `tos1x` and EmuTOS trees are external — listed, never resolved |
+| **paths** | a cited repository path, or a `](figures/…)` link, does not resolve | open the file and find the right section; a renumbered § is the usual cause. Paths in the `tos1x` and EmuTOS trees are external — listed, never resolved. **The check resolves files and figure links only — a `§` number is never validated**, so a chapter can be green with a citation whose section does not exist or does not say the thing: open every cited § yourself, and expect the second read's `wrong source` rows to be exactly that |
 | **citations** | a `[n]` has no entry, an entry is never cited, or a chapter half-uses numbering | cite by path **or** by number, never a mixture: drop the numbering or complete it |
 | **manifest** | the file is not listed, or its `status` disagrees with the tree | `python3 scripts/generate-book-manifest.py` — one run rewrites `manifest.json` and the README's TOC and flips a new chapter's row from `planned` to `written`; run it before the gate, not after |
 
@@ -65,6 +110,11 @@ and then every number and every entry must be cited both ways, which the gate en
 **A `*Sources:*` block may be at most seven lines.** The checker looks for the closing italics only six lines past the
 opener, so an eight-line block reads as *no provenance line at all* and the section fails a check it satisfies — the
 one failure whose message is misleading. Wrap at seven lines and merge the citations if a rewrite runs long.
+
+**Never run a bulk re-wrap over a finished chapter.** A mechanical pass that joins and rewraps long prose lines also
+rewraps every `*Sources:*` continuation line; a block that grows to eight lines then fails a check the section
+satisfies, so a cosmetic tidy-up reads as a provenance failure — or, if nobody re-runs the gate, ships one. Rewrap only
+the paragraph you edited, and re-run the gate straight after it.
 
 **The gate is proven by fixtures, not by passing it.** The wrapper runs four fixtures that must each fail for their own
 reason, and a new check gets negative-tested on a real chapter by copying the file where its paths cannot resolve. The
@@ -90,8 +140,11 @@ says.
 - **Brief the delegated reader like a checker, not a reviewer.** Give it the chapter path, the source list, the known
   trap (a *reading* quoted against a study's adjudication, and a stale study against a design file's correction), and
   demand exactly three things: one row per paragraph, the source's **exact words** in the note of every row that is not
-  `found`, and the table plus the short lists and nothing else. A reader allowed to summarise summarises. Expect 60–90
-  rows for a 300-line chapter; a table of twenty means it read the section headings.
+  `found`, and the table plus the short lists and nothing else. A reader allowed to summarise summarises. **One row
+  per prose paragraph, and a paragraph here is five to seven lines**: a 250–300-line chapter with seven sections and
+  its deep dives is 30–45 rows, so a table of twenty for that size means it read the section headings, and a table
+  that matches the paragraph count is the audit you wanted. `templates/second-reader-brief.md` is the brief this
+  project reuses — copy it and fill the chapter path and the source list.
 - **A claim covered by a section's `*Sources:*` line is not thereby supported.** The line names five documents; each row
   must point at the one section that actually says the thing. Check every non-`found` verdict yourself in the file
   before acting on it — the rows are self-reports, and `wrong source` is the one to open first, because fixing it
@@ -105,7 +158,10 @@ says.
 - **Audit the summary box against the body, not the other way round.** The `In one page` box is where an unsourced
   claim survives longest: it restates the chapter at a level where nobody re-checks it, and both a checker and a
   reader meet it first. Every sentence in the box must be a compression of a row below; a box asserting "two devices
-  may take the bus" while §7 says one is the defect a paragraph-level read walks past.
+  may take the bus" while §7 says one is the defect a paragraph-level read walks past. **Audit the box's counts too**:
+  how many rows are open, how many corners a command set has, how many parts own a step — a count written from memory
+  contradicts the register while every cited sentence around it is right. Count the rows in the table the box
+  summarises, then write the number.
 - **A claim restated from another chapter, or from a study's older section, is where a topology error hides.** The
   substantive finds are rarely the new prose: they are a summary line copied from a document a later correction
   overtook — a "bus master" whose chip has no address lines, a fetch described from the wrong end. For every
@@ -130,7 +186,10 @@ says.
   new 2.6 §4, and it was wrong in both, because the byte clock runs at twice the sample rate. Before finishing, grep
   `book/` for the sentence you have just written, fix every copy, and record the correction in the *earlier*
   chapter's audit as well as the new one's: the book must not hold two answers, and a dated note in one audit is
-  what says the older chapter was revisited.
+  what says the older chapter was revisited. **A source line is copied as readily as a sentence**: when a row reads
+  `wrong source`, grep `book/` for the citation string before repairing one file — the same path and § are usually
+  named in an earlier chapter for the same claim, and neither gate can see it, because a path check tests that the
+  file exists and never that the section says it.
 - **An emulator is a witness, not a document.** A claim whose only support is a working emulator's behaviour is
   `implemented`, and the chapter must say so; it may not be promoted to a hardware reading by dropping the label.
   Two shapes recur: a **range** copied from the model (`$FF8A00–$FF8A3F`, the walking skeleton's decode span, against
@@ -183,6 +242,31 @@ the order):
 - **Glossary in the same commit**: a chapter that needs a term `GLOSSARY.md` lacks adds it there (and to the
   appendix), or a later reader meets a synonym and thinks it is a second thing.
 
+## 4b. Editing prose you have already written
+
+A chapter is hand-wrapped and half of it sits inside `>` blockquotes, so an exact-string replace fails on a sentence
+you can see on the page: the wraps differ from your draft, and a blockquote's `> ` falls where the search expects a
+space. Three failed assertions in one session is what doing it by eye costs. Match on whitespace instead:
+
+```python
+import re
+JOIN = r"(?:\s+>?\s*|\s*>\s+)"          # a wrap, optionally across a blockquote marker
+
+def norm_replace(text, old, new):
+    rx = re.compile(JOIN.join(re.escape(w) for w in old.split()))
+    m = rx.search(text)
+    assert m, "MISS: " + old[:60]        # never a silent no-op
+    return text[:m.start()] + new + text[m.end():]
+```
+
+- **Write the edit as a list of `(old, new)` pairs applied in one script**, each asserted, and write the file only after
+  the last pair has matched: the run is then all-or-nothing, and the next attempt does not have to work out which pairs
+  landed.
+- **Take the anchor from the file, not from your draft.** The pair that fails is the one whose wording you remembered;
+  re-open the paragraph, copy the sentence out of it, and retry once.
+- **Finish with the gate and a grep for the new sentence.** A replace that matched a different paragraph than the one you
+  meant leaves a green chapter still carrying the old claim.
+
 ## 5. Drawings
 
 - **Diagrams are generated**, from tables carried in the chapter, by a script in `book/tools/` that prints the table it
@@ -214,6 +298,28 @@ the order):
 4. `book/manifest.json` regenerates without a further change — a new chapter's row is flipped to `written` by that
    same run — and the chapter's `In one page` box is true on its own.
 5. The glossary is in sync, and any disagreement with a study has been fixed in both, with a date.
+
+## 7. Closing the ticket, and the brief for the next session
+
+A chapter is finished when its ticket is closed and the next session can start without re-deriving this one.
+
+1. **Regenerate, gate the whole book, then commit.** `python3 scripts/generate-book-manifest.py`, then
+   `scripts/verify-book.sh` across every chapter: a per-chapter run proves neither the manifest nor the figure check.
+2. **Say in the commit message what the second read caught** — the row and verdict counts, `not found` at zero, and
+   any correction landed in an earlier chapter. That message is the only place the audits are summed.
+3. **Push under the other-writers rules** (SKILL.md: worktree, rebase, `--ff-only` into the shared tree, both refs
+   printing the same sha).
+4. **PATCH the plan comment with an "As written" block** when the evidence moved a planned claim — never a second
+   comment. It names each claim that changed, what the chapter now says, and why the record won; the plan is what the
+   next session quotes, and a stale promise costs more than a corrected one.
+5. **Post one resolution comment on the ticket**: the chapters with their section and line counts, what the audits
+   found, the open rows by register name, the rulings applied, and one paragraph on what the next ticket must not
+   redo. Close it, and put that same note as a comment on the *next* ticket — its session reads its own body first and
+   will not open the closed one.
+6. **Write the next handoff** (`docs/handoffs/book-after-part-<x>.md`): the state at the pushed sha, what exists, the
+   rulings that now decide arguments, the next ticket, the open items in the order they will bite, the commands, the
+   traps, and the next session's first three moves. It is a dated record and is never rewritten later; it stays short
+   because the durable traps live here in this file.
 
 ## Figures — fetch, crop, or place a request
 

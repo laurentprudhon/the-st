@@ -47,9 +47,13 @@ conflicts); this file is the project's plumbing — paths, gate, register rules,
 - **Keep the two copies identical.** The profile's copy is what an agent loads with `skill_view`; the repository's is
   what a reader of the repo gets. Edit both in the same session — `.hermes/skills/README.md` carries the refresh
   recipe — and treat a divergence as a bug rather than as two versions.
-- **Resync from the profile *before* editing, not after.** Other sessions add rules to the profile copy, so the
-  repository copy is often behind; a hand-edit applied to the stale one then reads as a forked skill. Copy profile →
-  repo first, apply the edit to the profile copy, copy again, and finish with `diff -r` on the two directories.
+- **Reconcile the two copies before editing, and never one-way.** Either side can be ahead: other sessions edit
+  the repository copy directly (its skills are committed with the work), while a profile-only session leaves it
+  behind — one directory held rules the other lacked, on different files, at the same moment. Run `diff -r` first and
+  merge each file as the **union of both sides**; a blind `cp -r` in one direction deletes the other side's lesson and
+  is worse than the divergence it was meant to fix. Then apply the new edit to the profile copy, copy it over, and
+  finish with `diff -r` printing nothing. A review that can only call skill tools edits the profile and says in its
+  report that `.hermes/skills/` still needs the copy — it cannot write into the clone.
 
 ## The gate
 
@@ -130,7 +134,14 @@ attached.**
   applied by PATCHing the same comment
   (`gh api -X PATCH repos/<owner>/<repo>/issues/comments/<id> -F body=@plan.md`) and by editing the file the body came
   from, so a reader always sees one current plan; an addendum comment leaves two, and the stale one is what a later
-  session quotes. Open the body with what changed and why, so the ruling is visible without a diff.
+  session quotes. Open the body with what changed and why, so the ruling is visible without a diff. **An owner's answers
+  are recorded the same way and before the prose**: a dated `Rulings — owner` block at the head of the same comment,
+  the rows a ruling changed edited (a figure the plan refused, a table it shaped differently), and only then the first
+  word of the chapter — a rulings block added afterwards reads as a correction of a plan that was never approved.
+- **A plan comment has a shape, and the owner checks the plan against it.** The splits against every neighbouring
+  chapter and part, a `§ | claim | sources | figure` row per section, one figure decision per chapter with its reason,
+  the register rows listed before the prose, and three to five questions each with the consequence of its options.
+  `references/book-chapter.md` §0b is that shape; a plan written without it gets corrected in the thread.
 - **Read the newest research before the design documents.** The owner reads a plan against the latest silicon studies
   and says so when the order was wrong, so take them in this order: the ticket's own rows, then the studies — newest
   commit first, since a study's dated blocks are where the record has most recently changed its mind — then `design/`
@@ -223,8 +234,9 @@ the root.
   difference between a chapter that passes the gate and one that can be trusted. **Figures** have their own recipes:
   `references/schematic-figures.md` — drawings cropped from the service manuals (rotated pages, crop rectangles
   recorded in the tool, the source hashed), the rules for photographs and screenshots, and **diagrams the book draws
-  itself** (a block diagram from `blocks`/`edges` fences or a to-scale address map from a `bands` fence,
-  `book/tools/draw-blocks.py`, geometry and labels audited arithmetically).
+  itself** (a block diagram or a chain from `blocks`/`edges` fences, a to-scale address map from a `bands` fence;
+  `book/tools/draw-blocks.py` holds two named layouts and the chapter names one, geometry audited arithmetically and
+  the rendered picture read back before it ships).
 - **A plan's totals are computed, not typed.** A chapter map that claims a count ("43 chapters") must sum its parts
   wherever the number appears — brief, map body, ticket bodies — because the next session quotes it and a wrong total
   costs a correction commit. Generate the number from the list, or assert it against the list before publishing.
@@ -284,6 +296,10 @@ it — **never a ticket**. A ticket is a promise of work; "nobody can do this ye
   `design/board-inventory.md` §6 and the component pages.
 - **A ruling is not an unknown.** "Not modelled, by decision, on this evidence" is a dated block in the study; a later
   session must not read it as a hole in the evidence.
+- **A second-hand summary of a row is a pointer, not the row.** A handoff's one-liner, a ticket body and a previous
+  plan's "As written" block all lag the file they summarise — a handoff can call a row an open disagreement while the
+  row itself reads `documented`. Open the row before planning around the summary; where they differ the row wins, and
+  the plan says which one it followed.
 - **A new row lands in two places, and the index's counts are recomputed.** The row goes in its chip's (or the
   machine-level) section with its state, what the record already gives and the one probe that would close it — and it
   is added to `## 10`'s open-row list, whose own prose counts the open rows per chip. Edit that sentence in the same
@@ -309,6 +325,10 @@ it — **never a ticket**. A ticket is a promise of work; "nobody can do this ye
   documentation session; `git push origin HEAD:main` is rejected as non-fast-forward and the fix is
   `git fetch && git rebase origin/main` then retry — not a force push. Force only with `--force-with-lease` after
   `git rev-parse HEAD origin/main` agrees.
+- **Test the push's own exit code, not a pipe's.** `if git push … | tail -2; then` always succeeds — the status is
+  `tail`'s — so the loop never rebases and the next iteration pushes the same stale branch. Test `git push` directly
+  (`if git push … > /tmp/push.log 2>&1; then break; fi`) or grep the log for `rejected`, and assert
+  `git rev-parse HEAD origin/main` prints one sha before moving on.
 - **A rebase over a concurrent edit conflicts in the shared register** (`design/emulator-limitations.md` is the
   popular file): resolve by keeping *both* sides' new sections and renumbering headings once, then re-check
   `grep -n '^## '` for a duplicated or skipped number. A conflict in the register's **table** follows the same rule:
