@@ -1,0 +1,82 @@
+[
+  {
+    "id": "F-1.1-a",
+    "file": "figures/1.1-the-ste.jpg",
+    "title": "A 1040STE, front three-quarter",
+    "size": [
+      1280,
+      860
+    ],
+    "spec": "An Atari 1040 STE — the badge reading '1040 STE' legible — front three-quarter, keyboard and drive slot visible, plain or neutral background. A photograph or a museum image. It must not be a 1040ST: the badge is what distinguishes them and this book is about the STE."
+  },
+  {
+    "id": "F-1.2-a",
+    "file": "figures/1.2-rear-panel.jpg",
+    "title": "The rear panel, every connector visible",
+    "size": [
+      1280,
+      720
+    ],
+    "spec": "The back of a 1040 STE, straight on and sharp, all ten connectors in frame: 13-pin DIN monitor, MIDI in and out, RS-232 DB-25, parallel DB-25, ACSI DB-19, external floppy DIN-14, cartridge slot, the two DB-9 controller ports, the two audio phono jacks, and the power inlet. The labels printed on the case should be readable."
+  },
+  {
+    "id": "F-1.3-a",
+    "file": "figures/1.3-desktop-no-disk.png",
+    "title": "The desktop with no disk in the drive",
+    "size": [
+      1280,
+      800
+    ],
+    "spec": "Hatari with TOS 1.62, 1 MB, colour monitor, no disk image attached: the GEM desktop at first boot — menu bar (Desk, File, View, Options), the A and B drive icons showing no disk, the trash, the pointer. Capture at 640x400 and scale by 2."
+  },
+  {
+    "id": "F-1.3-b",
+    "file": "figures/1.3-window-with-files.png",
+    "title": "A directory window with files",
+    "size": [
+      1280,
+      800
+    ],
+    "spec": "The A drive opened as a window, showing a handful of files and folders with their icons, one item selected, and the File menu dropped down so a reader sees Open, Delete and the rest. A disk with recognisable files (two folders and a few .PRG files) makes the picture readable."
+  },
+  {
+    "id": "F-1.3-c",
+    "file": "figures/1.3-format-dialog.png",
+    "title": "Formatting a disk from the desktop",
+    "size": [
+      1280,
+      800
+    ],
+    "spec": "The desktop's format dialogue as TOS draws it, reached by selecting the A drive icon and choosing Options then Format; captured with its name field and its buttons visible, as a reader first meets it."
+  },
+  {
+    "id": "F-1.3-d",
+    "file": "figures/1.3-low-res.png",
+    "title": "Low resolution: 320x200, 16 colours",
+    "size": [
+      1280,
+      800
+    ],
+    "spec": "A program in the low-resolution mode (320x200, 16 colours on screen), captured pixel-exact and scaled by 4: something with colour bands and text, so a reader sees what sixteen colours look like — a paint program, a colour test, or a game title screen."
+  },
+  {
+    "id": "F-1.3-e",
+    "file": "figures/1.3-medium-res.png",
+    "title": "Medium resolution: 640x200, 4 colours",
+    "size": [
+      1280,
+      400
+    ],
+    "spec": "A program in the medium-resolution mode (640x200, 4 colours), captured pixel-exact and scaled by 2: a spreadsheet, a word processor or a drawing program — something that shows why 640 columns were worth losing twelve colours for."
+  },
+  {
+    "id": "F-1.3-f",
+    "file": "figures/1.3-mono-res.png",
+    "title": "High resolution: 640x400, mono",
+    "size": [
+      1280,
+      800
+    ],
+    "spec": "The mono mode (640x400, two colours) as an SM124 shows it — a capture from the emulator's mono mode is acceptable if the caption says so: a word processor or a DTP page, where the 400 lines are the point."
+  }
+]
