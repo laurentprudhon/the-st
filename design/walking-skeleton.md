@@ -107,6 +107,14 @@ bends:
 
 ## 3. Build order
 
+> ### Correction — 2026-11-28 (ADR 0016)
+>
+> "Two projects" below is the **walking skeleton's** build, not the product's end state. The product
+> is three projects — `src/TheST.Machine/`, `src/TheST.Emulator/` and `src/TheST.WindowsHost/` — and
+> the two host-facing ones are added when the host work starts, not retrofitted into the skeleton's
+> commits. The skeleton's three commits, its two projects and its gate rows stand unchanged; see
+> [ADR 0016](../docs/adr/0016-three-projects-three-namespaces.md).
+
 Three commits, ending at the harness contract in `design/validation.md` §2. One solution
 `TheST.sln` at the root, two projects: `src/TheST.Machine/` (the machine alone — scheduler, five verbs,
 eight chips, stores; no Avalonia, no host clock) and `tools/validation-harness/` (a console exe with

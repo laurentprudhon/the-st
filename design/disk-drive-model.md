@@ -423,6 +423,12 @@ r(0) = 39.5000   r(79) = 24.6875   r(81) = 24.3125
 
 ## 9. Cost, and the tests
 
+> **Hatari is an oracle, not an authority.** The tests may compare against the vendored `hatari/` code
+> and its behaviour, but a divergence is a finding, not a failure of ours: resolve it from the primary
+> sources (the WD1772 datasheet, the TEAC/Chinon manuals, ECMA-100/125, the measured `.stx` images),
+> and record which of the two is wrong. A match with Hatari proves the model agrees with Hatari, not
+> with the hardware.
+
 `derived` The model is **four types and one boundary**: `DiskDrive`, `DiskMedia`, `IMediaStore`, `DriveSnapshot`/`TrackMap`; the host's renderer is outside. It adds **one wake per index** (5/s), a motor-ready wake, a seek-complete wake and the write's two wakes. It adds no per-byte wake; the FDC's byte clock stays the controller's. The snapshot is under 128 bytes; the media is ~1 MB per 2-sided 82-track disk if fully materialised, less if sparse.
 
 `derived` The tests are the acceptance of §6 and §5:
