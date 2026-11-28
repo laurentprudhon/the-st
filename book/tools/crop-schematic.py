@@ -24,6 +24,7 @@ Sheets, from `design/board-inventory.md` §1.4 (printed page = PDF page − 5):
 from __future__ import annotations
 
 import hashlib
+import json
 import sys
 from pathlib import Path
 
@@ -54,6 +55,31 @@ def sha256(path: Path) -> str:
     return h.hexdigest()
 
 
+def record(figs: Path, target: Path, page_no: int, rect, what: str, size, src_hash: str) -> Path:
+    """Write the crop's provenance entry, keeping any field a human added to it."""
+    mpath = figs / "MANIFEST.json"
+    entries = json.loads(mpath.read_text()) if mpath.exists() else []
+    entry = next((e for e in entries if e.get("file") == target.name), {"file": target.name})
+    entry.update({
+        "drawn_by": "book/tools/crop-schematic.py",
+        "document": "Atari STe 520/1040 Computer Field Service Manual, P/N C302481-001 Rev A, August 1991",
+        "page": page_no,
+        "clip_rect_pt": list(rect),
+        "dpi": 300,
+        "note": what,
+        "evidence": "read: a crop of the drawing, rectangle recorded in the tool",
+        "width": size[0],
+        "height": size[1],
+        "bytes": target.stat().st_size,
+        "sha256": sha256(target),
+        "source_sha256": src_hash,
+    })
+    if entry not in entries:
+        entries = [e for e in entries if e.get("file") != target.name] + [entry]
+    mpath.write_text(json.dumps(entries, indent=2, ensure_ascii=False) + "\n")
+    return mpath
+
+
 def main() -> int:
     if "--list" in sys.argv:
         for out, page, rect, what in CROPS:
@@ -73,6 +99,8 @@ def main() -> int:
         print(f"  {pix.width}×{pix.height} px, {target.stat().st_size} bytes")
         print(f"  source sha256 {src_hash[:16]}…")
         print(f"  shows: {what}")
+        mpath = record(target.parent, target, page_no, rect, what, (pix.width, pix.height), src_hash)
+        print(f"  entry  {mpath.relative_to(ROOT)}")
     return 0
 
 

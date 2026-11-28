@@ -1,0 +1,49 @@
+[
+  {
+    "file": "2.2-sheet4-gstmcu-and-shifter.png",
+    "chapter": "book/part-2/2.2-the-chips.md",
+    "note": "sheet 4: U400 (GSTMCU) and U401 (GST Shifter) with their pins",
+    "drawn_by": "book/tools/crop-schematic.py",
+    "document": "Atari STe 520/1040 Computer Field Service Manual, P/N C302481-001 Rev A, August 1991",
+    "page": 67,
+    "sheet": 4,
+    "clip_rect_pt": [
+      48,
+      140,
+      338,
+      565
+    ],
+    "dpi": 300,
+    "evidence": "read: a crop of the drawing, rectangle recorded in the tool",
+    "licence": "not asserted: a detail of Atari's service manual, which the project holds and cites (2.2 §1); the capture is credited to the manual",
+    "width": 1209,
+    "height": 1772,
+    "bytes": 357098,
+    "sha256": "48d9f702a0a538b0e6397534d2088947da2abb62da5438d74a778d736fc278bb",
+    "source_sha256": "5f0169321cd62e783096f3b6d50a737eeb004c9f7f002adcf6568633b72e5781"
+  },
+  {
+    "file": "2.1-the-machine-as-components.svg",
+    "chapter": "book/part-2/2.1-the-machine-as-components.md",
+    "note": "address decode and chip selects · DRAM, refresh, RAS and CAS · the display fetch · the sound fetch · the interrupt combiner",
+    "drawn_by": "book/tools/draw-blocks.py",
+    "evidence": "derived: the chapter's own block and edge tables",
+    "blocks": 14,
+    "edges": 17,
+    "groups": [
+      "bus",
+      "grant",
+      "input",
+      "interrupt",
+      "memory",
+      "select",
+      "sound",
+      "storage",
+      "video"
+    ],
+    "width": 1380,
+    "height": 1178,
+    "bytes": 14447,
+    "sha256": "7506f999429e5a4890883b643b15716b563ae1332c4cb047f5030c2e5d48be76"
+  }
+]

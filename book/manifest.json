@@ -49,9 +49,9 @@
       "chapters": [
         {
           "id": "2.1",
-          "file": "part-2/2.1-board-generations.md",
-          "title": "Board generations",
-          "status": "planned"
+          "file": "part-2/2.1-the-machine-as-components.md",
+          "title": "The machine as components",
+          "status": "written"
         },
         {
           "id": "2.2",

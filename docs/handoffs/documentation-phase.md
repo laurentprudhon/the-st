@@ -125,10 +125,10 @@ the owner, and only then the chapter that explains it.
 
 | file | answers | principal sources |
 |---|---|---|
-| `2.1-board-generations.md` | the CA4003290 board, the with/without-blitter populations, and the ST-versus-STE differences that change behaviour | `design/board-inventory.md` §1, §6, `design/st-ste-equivalence.md`, `research/ste-super-hires.md` |
+| `2.1-the-machine-as-components.md` | what the machine is made of, in functional groups; how each group serves a job of Part 1's manual; how the groups coordinate (bus ownership, interrupts, one address decoder) — the map from the manual to the internals | `design/subsystems-spec.md` §1, `design/crossings.md` §1–§6, `design/board-inventory.md` §1, §2, §5, `design/system-control-unit.md` §1–§4, `research/bus-arbitration.md`, ADR 0013 |
 | `2.2-the-chips.md` | the inventory: every part, its designator, its role, its package, and the study or datasheet behind it | `design/board-inventory.md` §2–§3, `design/partition-audit.md` |
 | `2.3-buses-and-signals.md` | the CPU bus, its control signals, `DTACK`/`BERR`, the grant chain, and which chip drives what | `design/board-inventory.md` §4, `research/bus-arbitration.md`, `design/crossings.md` |
-| `2.4-memory-map.md` | every window in the map, what decodes it, and the aliases and mirrors a program can see | ADRs 0005/0011, `design/system-control-unit.md`, `atari-st-emulation/02` §3, Hatari's dispatch tables as a witness |
+| `2.4-memory-map.md` | every window in the map, what decodes it, and the aliases and mirrors a program can see | ADRs 0005/0011, `design/system-control-unit.md`, `atari-st-emulation/02` **Appendix A** (corrected 2026-11-28: §3 of that document is interrupts; the address table is its appendix), Hatari's dispatch tables as a witness |
 | `2.5-subsystem-video.md` | the video path: U400's counters and fetch, U401's shift and palette, DE/BLANK, mono/colour | `research/gstmcu-silicon-implementation.md` §5, `research/gst-shifter-implementation.md` §4, `design/video.md` |
 | `2.6-subsystem-sound.md` | the PSG, the Microwire volume chip, the sound-DMA path, and where the sample clock lives | `research/standard-parts-implementation.md` §6, `design/crossings.md` §2, `design/video.md` §6 |
 | `2.7-subsystem-disk.md` | the FDC, the DMA controller, the drives and the ACSI port, from sector to byte clock | `research/standard-parts-implementation.md` §4, `research/dma-controller-implementation.md`, `design/disk-path.md` |

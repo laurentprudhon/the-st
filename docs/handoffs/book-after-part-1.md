@@ -51,14 +51,16 @@ figures are not. #107 unblocked. #108–#119 behind them.
 
 ## 3. What is next — #107, Part 2A
 
-Three chapters, because 2.2 is done: **2.1 board generations**, **2.3 buses and signals**, **2.4 the memory map**.
+Three chapters, because 2.2 is done: **2.1 the machine as components** (renamed 2026-11-28 on the owner's ruling: one
+configuration, functional groups — no board variants and no alternative blitter), **2.3 buses and signals**, **2.4 the
+memory map**.
 
 **Do not start writing.** The first act is the plan, posted on #107: the sections in order, the claim each makes, the
 sources each names, the figures. The chapter map already names the principal sources for each:
 
 | chapter | what it answers | principal sources named in the brief |
 |---|---|---|
-| 2.1 | the CA4003290 board, the with/without-blitter populations, and the ST-versus-STE differences that change behaviour | `design/board-inventory.md` §1, §6; `design/st-ste-equivalence.md`; `research/ste-super-hires.md` |
+| 2.1 | the machine in functional groups, each group's job for the reader of Part 1, and how the groups coordinate | `design/subsystems-spec.md` §1; `design/crossings.md` §1–§6; `design/board-inventory.md` §1, §2, §5; `research/bus-arbitration.md` |
 | 2.3 | the CPU bus and its control signals, `DTACK`/`BERR`, the grant chain, which chip drives what | `board-inventory.md` §4; `research/bus-arbitration.md`; `design/crossings.md` |
 | 2.4 | every window in the map, what decodes it, the aliases and mirrors a program can see | ADRs 0005/0011; `design/system-control-unit.md`; `atari-st-emulation/02` §3; Hatari's dispatch tables as a witness |
 

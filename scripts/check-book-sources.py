@@ -189,15 +189,19 @@ def check_figure_manifests(root: Path) -> list[str]:
     The manifest is what makes a picture traceable; an entry with no file, or an image with no entry, is
     the drift this check exists to catch — a deleted photograph leaves a licence record that claims the
     book still carries it.
+
+    Every `*/figures/` directory is checked, **not only those that happen to carry a manifest**: a part
+    that gains an image and no `MANIFEST.json` was the one case that used to pass in silence.
     """
     out = []
-    for manifest_path in sorted(root.glob("*/figures/MANIFEST.json")):
-        figs = manifest_path.parent
+    for figs in sorted(p for p in root.glob("*/figures") if p.is_dir()):
+        manifest_path = figs / "MANIFEST.json"
         # a placeholder stands in for a capture that is only a request, and requests are their own record
         reqs = figs / "REQUESTS.json"
         pending = {Path(r["file"]).name for r in json.loads(reqs.read_text())} if reqs.exists() else set()
         listed = set()
-        for e in json.loads(manifest_path.read_text()):
+        entries = json.loads(manifest_path.read_text()) if manifest_path.exists() else []
+        for e in entries:
             listed.add(e["file"])
             if not (figs / e["file"]).exists():
                 out.append(f"figures: `{e['file']}` is in {manifest_path.relative_to(root)} but the file is missing")
@@ -205,7 +209,9 @@ def check_figure_manifests(root: Path) -> list[str]:
             if image.suffix.lower() not in (".jpg", ".jpeg", ".png", ".svg"):
                 continue
             if image.name not in listed and image.name not in pending:
-                out.append(f"figures: `{image.name}` has no provenance entry in {manifest_path.relative_to(root)}")
+                where = (manifest_path.relative_to(root) if manifest_path.exists()
+                         else f"{figs.relative_to(root)}/MANIFEST.json, which does not exist")
+                out.append(f"figures: `{image.name}` has no provenance entry in {where}")
     return out
 
 
