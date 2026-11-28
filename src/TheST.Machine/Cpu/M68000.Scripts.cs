@@ -528,6 +528,9 @@ public sealed partial class M68000
         //   `roml1`/`roml2`'s low and high halves for a memory source, `rorl1`/`rorl3`'s for a register
         //   one — and the closing idle run (`clocks`, `ClosingIdleClocks`) belongs to the shape, not to
         //   a state. `roml3` is the tail both listings end on (`m_ird = m_ir`, the high half's write).
+        //   EOR's register form is a third listing on the same call (`--op b180`): `roal1`/`roal2` are
+        //   its low half and read, `roal3`/`roal4` the high half and the write, 2 clocks each — the run
+        //   `clocks` spends (4 for EOR, closing its own script).
         //
         // roml1 (1cb)  m_aob = m_au; m_ir = m_irc; m_pc = m_au; m_at = ext32(m_dbin);
         //              alu_or(m_dbin, m_da[rx]); sr_nzvc()                                            0
@@ -538,6 +541,10 @@ public sealed partial class M68000
         // rorl2 (3c0)  set_16l(m_da[rx], m_aluo); read at m_aob                                       4
         // rorl3 (25e)  alu_and(high16(m_da[ry]), high16(m_da[rx])); sr_nzvc_u()                       2
         // roml3 (25d)  m_ird = m_ir; set_16h(m_da[rx], m_aluo); m_au = m_pc + 2                       2
+        // roal1 (10c)  m_aob = m_au; m_ir = m_irc; m_pc = m_au; alu_eor(m_da[rx], m_da[ry]); sr_nzvc()0
+        // roal2 (259)  set_16l(m_da[ry], m_aluo); read at m_aob                                       4
+        // roal3 (25a)  alu_eor(high16(m_da[rx]), high16(m_da[ry])); sr_nzvc_u()                       2
+        // roal4 (25b)  m_ird = m_ir; set_16h(m_da[ry], m_aluo); m_au = m_pc + 2                       2
         uint destination = _d[rx];
 
         AluLongOp(source, destination, kind);              // roml1 — alu_or/alu_and/…(source, Dn)
@@ -641,6 +648,25 @@ public sealed partial class M68000
     /// </param>
     async ValueTask CompareLongTailAsync(uint source, uint destination, int clocks)
     {
+        //   ours: the `<ea>` source's pair and the register source's are the listing's own — `cpmm1`/
+        //   `cprm2` (`--op b0d0`) and `cprl1`/`cprl2` (`--op b1c0`) — over one `AluLongOp` where the
+        //   listing has a half per state, and `rcal3`'s `m_au = m_pc + 2` is the adder's. The state's
+        //   own 2 clocks are `clocks` (0 for a CMPI whose script ends on the read, `cpdl2`). The
+        //   memory destination's pair is `cpdl1`/`cpdl2` (`--op 0c90`), the same two halves with the
+        //   operand in `m_dbin`/`m_alue`.
+        //
+        // cpmm1 (1cf)  m_aob = m_au; m_ir = m_irc; m_pc = m_au; m_at = ext32(m_dbin)
+        //              alu_sub(m_dbin, m_da[rx]); sr_nzvc()                                           0
+        // cprl1 (1d5)  m_aob = m_au; m_ir = m_irc; m_pc = m_au; m_at = ext32(m_da[ry])
+        //              alu_sub(m_da[ry], m_da[rx]); sr_nzvc()                                         0
+        // rcal1 (104)  m_aob = m_au; m_ir = m_irc; m_pc = m_au; alu_sub(m_dt, m_da[ry]); sr_nzvc()    0
+        // cpdl1 (08f)  m_aob = m_au; m_ir = m_irc; m_pc = m_au; m_au = m_au + 2; alu_sub(m_dt, m_dbin)
+        //              sr_nzvc()                                                                      0
+        // cprm2 (174)  alu_subc(high16(m_at), high16(m_da[rx])); sr_nzvc_u(); read at m_aob           4
+        // cprl2 (173)  alu_subc(high16(m_da[ry]), high16(m_da[rx])); sr_nzvc_u(); read at m_aob       4
+        // rcal2 (239)  alu_subc(high16(m_dt), high16(m_da[ry])); sr_nzvc_u(); read at m_aob           4
+        // cpdl2 (171)  m_ird = m_ir; alu_subc(high16(m_dt), m_alue); sr_nzvc_u(); read at m_aob       4
+        // rcal3 (08d)  m_ird = m_ir; m_au = m_pc + 2                                                  2
         AluLongOp(source, destination, AluLong.Sub);       // cpml1/rcal1 — alu_sub
         SetLongFlags(AluLong.Sub, source, destination, _aluo, extend: false);
 
@@ -990,9 +1016,11 @@ public sealed partial class M68000
     /// </summary>
     async ValueTask<uint?> ReadLongImmediateAsync()
     {
+        // o#l1 (3e0)  m_aob = m_au; set_16h(m_dt, m_dbin); m_au = m_au + 2; read at m_aob             4
         ushort high = await FetchAsync();                  // 3e0 o#l1 — set_16h(m_dt, m_dbin)
         if (_busFaulted) return null;
 
+        // o#w1 (2b9)  m_aob = m_au; m_pc = m_au; set_16l(m_dt, m_dbin); m_au = m_au + 2; read at m_aob4
         BeginFetchState();                                 // 2b9 o#w1 — m_pc = m_au
         ushort low = await FetchAsync();                   // 2b9 o#w1 — set_16l(m_dt, m_dbin)
         return _busFaulted ? null : Merge16_32(high, low);
@@ -1716,13 +1744,17 @@ public sealed partial class M68000
         //   listing has `romw1` for a memory operand and `rorw1` for a register or an immediate one,
         //   and both listings end on the same tail `rrgw2`: the destination's write and the
         //   instruction's one read. The byte shapes render those three states as `alu_or8`/`set_8`
-        //   (`--op 8010`); the states are the same ones.
+        //   (`--op 8010`); the states are the same ones. EOR's word form is a third pair on the same
+        //   call — `roaw1`/`roaw2` (`--op b140`, and `b100` for the byte one, whose `set_16l` is a
+        //   `set_8`) — the same shape with `alu_eor`.
         //
         // romw1 (1c3)  m_aob = m_au; m_ir = m_irc; m_pc = m_au; m_at = ext32(m_dbin);
         //              alu_or(m_dbin, m_da[rx]); sr_nzvc()                                            0
         // rorw1 (1c1)  m_aob = m_au; m_ir = m_irc; m_pc = m_au; m_at = ext32(m_da[ry]);
         //              alu_or(m_da[ry], m_da[rx]); sr_nzvc()                                          0
         // rrgw2 (27a)  m_ird = m_ir; set_16l(m_da[rx], m_aluo); m_au = m_pc + 2; read at m_aob        4
+        // roaw1 (100)  m_aob = m_au; m_ir = m_irc; m_pc = m_au; alu_eor(m_da[rx], m_da[ry]); sr_nzvc()0
+        // roaw2 (08b)  m_ird = m_ir; set_16l(m_da[ry], m_aluo); m_au = m_pc + 2; read at m_aob        4
         uint result = WordAlu(kind, source, destination);
         SetWordFlags(kind, source, destination, result, extend: kind is AluLong.Add or AluLong.Sub);
 
