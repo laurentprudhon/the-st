@@ -1247,16 +1247,28 @@ public sealed partial class M68000
 
         if (mode == 0)                                     // nnrl1, nnrl2, roal4 / tsrl1, tsrl2
         {
+            //   ours: the head is `nnrl1` for the four that write back and `tsrl1` for `TST` — the ALU
+            //   and its `sr_nzvc`, with `tsrl1`'s `m_at` the register latch — and the closing pair is
+            //   `roal4` (`set_16h` and the 2 clocks), named in `AluIntoDataRegisterAsync`.
+            //
+            // nnrl1 (137)  m_aob = m_au; m_ir = m_irc; m_pc = m_au; m_au = m_au + 2; alu_not(m_da[ry])
+            //              sr_nzvc()                                                                  0
+            // tsrl1 (125)  m_aob = m_au; m_ir = m_irc; m_pc = m_au; m_at = m_da[ry]; m_au = m_au + 2
+            //              alu_and(m_da[ry], 0xffff); sr_nzvc()                                       0
             uint register = _d[reg];
             uint result = SingleOperandResult(kind, register);
             SetSingleOperandFlags(kind, register, result, 2);
 
             if (kind == SingleOperand.Tst)
             {
+                // tsrl2 (362)  m_ird = m_ir; alu_and(high16(m_da[ry]), 0xffff); sr_nz_u()
+                //              read at m_aob                                                          4
                 await TrailingFetchAsync();                // tsrl2 — the instruction's one read
                 return;
             }
 
+            // nnrl2 (15e)  set_16l(m_da[ry], m_aluo); alu_not(high16(m_da[ry])); sr_nzvc_u()
+            //              read at m_aob                                                              4
             Set16L(reg, Low16(result));                    // nnrl2 — set_16l, before the fetch
             await TrailingFetchAsync();                    // nnrl2 — the instruction's one read
             if (_busFaulted) return;
@@ -1272,9 +1284,18 @@ public sealed partial class M68000
             return;
         }
 
+        // nnml1 (2bc)  m_aob = m_au; m_ir = m_irc; m_pc = m_au; m_au = m_at; alu_and(m_dbin, 0x0000)
+        //              sr_nzvc(); read at m_aob                                                       4
         await TrailingFetchAsync();                        // nnml1/tsml1 — m_pc = m_au, the one read
         if (_busFaulted) return;
 
+        //   ours: `TST`'s two states are this block's — `tsml1` is the low word's ALU and flags, which
+        //   this core makes part of the flags call below, and `tsml2` is the closing read just spent
+        //   plus that call's high half (`sr_nz_u`); nothing is written back.
+        //
+        // tsml1 (3cb)  m_aob = m_au; m_ir = m_irc; m_pc = m_au; m_au = m_au + 2
+        //              alu_and(m_dbin, 0xffff); sr_nzvc()                                             0
+        // tsml2 (361)  m_ird = m_ir; alu_and(m_alub, 0xffff); sr_nz_u(); read at m_aob                4
         uint operand = Merge16_32(_alub, _dbin);
         uint outcome = SingleOperandResult(kind, operand);
         SetSingleOperandFlags(kind, operand, outcome, 2);
@@ -1284,6 +1305,8 @@ public sealed partial class M68000
             return;                                        // tsml2 — nothing is written back
         }
 
+        // nnml2 (15d)  m_aob = m_at; m_dbout = m_aluo; m_au = m_at - 2; alu_and(m_alub, 0x0000)
+        //              sr_nzvc_u(); write m_dbout at m_aob                                            4
         await WriteWordAsync(address.Value + 2, (ushort)Low16(outcome));   // nnml2 — m_aob = m_at
         if (_busFaulted) return;
         await WriteWordAsync(address.Value, (ushort)High16(outcome));      // morw2 — m_au = m_at - 2
@@ -1329,6 +1352,14 @@ public sealed partial class M68000
 
         if (mode == 0)                                     // nnrw1, roaw2 / tsrw1, mmrw3
         {
+            //   ours: the head is `nnrw1` (the four that write back) or `tsrw1` (`TST`), and the
+            //   closing `roaw2` — `set_16l`/`set_8` and the read — is named once, in `QuickWordAsync`,
+            //   where the same tail runs; `TST` closes on the pair (`mmrw3`, named in `M68000.cs`).
+            //
+            // nnrw1 (133)  m_aob = m_au; m_ir = m_irc; m_pc = m_au; m_au = m_au + 2; alu_not(m_da[ry])
+            //              sr_nzvc()                                                                  0
+            // tsrw1 (12d)  m_aob = m_au; m_ir = m_irc; m_pc = m_au; m_at = m_da[ry]; m_au = m_au + 2
+            //              alu_and(m_da[ry], 0xffff); sr_nzvc()                                       0
             uint register = _d[reg] & SizeMask(size);
             uint result = SingleOperandResult(kind, register);
             SetSingleOperandFlags(kind, register, result, size);
@@ -1358,10 +1389,14 @@ public sealed partial class M68000
             return;
         }
 
+        // tsmw1 (3c3)  m_aob = m_au; m_ir = m_irc; m_pc = m_au; m_au = m_au + 2
+        //              alu_and(m_dbin, 0xffff); sr_nzvc()                                             0
         uint operand = _dbin;                              // a byte arrives in the low lane (adrw2's shift)
         uint outcome = SingleOperandResult(kind, operand);
         SetSingleOperandFlags(kind, operand, outcome, size);   // nnmw1/tsmw1 — the ALU and its flags
 
+        // nnmw1 (2b8)  m_aob = m_au; m_ir = m_irc; m_pc = m_au; m_au = m_at; alu_and(m_dbin, 0x0000)
+        //              sr_nzvc(); read at m_aob                                                       4
         await TrailingFetchAsync();                        // nnmw1/tsmw1 — m_pc = m_au, the one read
         if (_busFaulted) return;
 
