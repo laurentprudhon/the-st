@@ -1,0 +1,49 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1238" height="428" viewBox="0 0 1238 428" font-family="'DejaVu Sans', 'Helvetica Neue', Helvetica, Arial, sans-serif">
+<rect width="1238" height="428" fill="#ffffff"/>
+<marker id="a-bus" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0,0 L10,5 L0,10 z" fill="#1f4e79"/></marker>
+<marker id="a-memory" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0,0 L10,5 L0,10 z" fill="#2e7d6f"/></marker>
+<marker id="a-video" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0,0 L10,5 L0,10 z" fill="#6a3d9a"/></marker>
+<marker id="a-sound" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0,0 L10,5 L0,10 z" fill="#2f7d32"/></marker>
+<marker id="a-interrupt" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0,0 L10,5 L0,10 z" fill="#b3261e"/></marker>
+<marker id="a-select" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0,0 L10,5 L0,10 z" fill="#6b6b6b"/></marker>
+<marker id="a-input" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0,0 L10,5 L0,10 z" fill="#b35c00"/></marker>
+<marker id="a-grant" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0,0 L10,5 L0,10 z" fill="#a0306f"/></marker>
+<marker id="a-storage" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0,0 L10,5 L0,10 z" fill="#8a5a00"/></marker>
+<rect x="34" y="34" width="270" height="168" rx="7" fill="#f6f7f9" stroke="#333333" stroke-width="1.4"/>
+<text x="46" y="58" fill="#111111" font-size="14.5" font-weight="600">CPU</text>
+<text x="46" y="79.0" fill="#404040" font-size="10.8">U100 MC68000, its own clock and its own</text>
+<text x="46" y="92.5" fill="#404040" font-size="10.8">bus cycles. The chip that gives the bus</text>
+<text x="46" y="106.0" fill="#404040" font-size="10.8">away and takes it back</text>
+<rect x="334" y="34" width="270" height="168" rx="7" fill="#f6f7f9" stroke="#333333" stroke-width="1.4"/>
+<text x="346" y="58" fill="#111111" font-size="14.5" font-weight="600">System Control Unit</text>
+<text x="346" y="79.0" fill="#404040" font-size="10.8">U400's memory half, plus the two stores it</text>
+<text x="346" y="92.5" fill="#404040" font-size="10.8">holds: Ram, 2 × 512 × 512 × 16 bits; Rom,</text>
+<text x="346" y="106.0" fill="#404040" font-size="10.8">2 × 27C010</text>
+<rect x="634" y="34" width="270" height="168" rx="7" fill="#f6f7f9" stroke="#333333" stroke-width="1.4"/>
+<text x="646" y="58" fill="#111111" font-size="14.5" font-weight="600">Video</text>
+<text x="646" y="79.0" fill="#404040" font-size="10.8">U401 GST Shifter: the plane shifters, the</text>
+<text x="646" y="92.5" fill="#404040" font-size="10.8">pixel counter, the palette latches, the</text>
+<text x="646" y="106.0" fill="#404040" font-size="10.8">screen</text>
+<rect x="934" y="34" width="270" height="168" rx="7" fill="#f6f7f9" stroke="#333333" stroke-width="1.4"/>
+<text x="946" y="58" fill="#111111" font-size="14.5" font-weight="600">Sound</text>
+<text x="946" y="79.0" fill="#404040" font-size="10.8">U202 YM2149, U508 LMC1992, and the FIFO,</text>
+<text x="946" y="92.5" fill="#404040" font-size="10.8">SREQ, byte split and Microwire controller</text>
+<text x="946" y="106.0" fill="#404040" font-size="10.8">on U401's pins</text>
+<rect x="34" y="226" width="270" height="168" rx="7" fill="#f6f7f9" stroke="#333333" stroke-width="1.4"/>
+<text x="46" y="250" fill="#111111" font-size="14.5" font-weight="600">Disk</text>
+<text x="46" y="271.0" fill="#404040" font-size="10.8">U300 DMA controller, U301 WD1772, the</text>
+<text x="46" y="284.5" fill="#404040" font-size="10.8">drives' buffers — one platter timeline</text>
+<rect x="334" y="226" width="270" height="168" rx="7" fill="#f6f7f9" stroke="#333333" stroke-width="1.4"/>
+<text x="346" y="250" fill="#111111" font-size="14.5" font-weight="600">Timers and events</text>
+<text x="346" y="271.0" fill="#404040" font-size="10.8">U203 MFP: four counters, the event</text>
+<text x="346" y="284.5" fill="#404040" font-size="10.8">selector, the USART, one IRQ</text>
+<rect x="634" y="226" width="270" height="168" rx="7" fill="#f6f7f9" stroke="#333333" stroke-width="1.4"/>
+<text x="646" y="250" fill="#111111" font-size="14.5" font-weight="600">Controllers</text>
+<text x="646" y="271.0" fill="#404040" font-size="10.8">U400's pad/pen/port logic, U202's ports,</text>
+<text x="646" y="284.5" fill="#404040" font-size="10.8">U201 the ACIA, and the IKBD behind the</text>
+<text x="646" y="298.0" fill="#404040" font-size="10.8">link</text>
+<rect x="934" y="226" width="270" height="168" rx="7" fill="#f6f7f9" stroke="#333333" stroke-width="1.4"/>
+<text x="946" y="250" fill="#111111" font-size="14.5" font-weight="600">Blitter</text>
+<text x="946" y="271.0" fill="#404040" font-size="10.8">U101 ST Blitter: a bus master that</text>
+<text x="946" y="284.5" fill="#404040" font-size="10.8">negotiates the grant itself</text>
+</svg>

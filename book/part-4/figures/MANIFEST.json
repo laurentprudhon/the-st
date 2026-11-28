@@ -1,0 +1,40 @@
+[
+  {
+    "file": "4.1-architecture.svg",
+    "chapter": "book/part-4/4.1-architecture.md",
+    "note": "ten parts map onto eight chips: three are cut in half — the controller, the shifter and the sound chip — three merge into Disk, and the glue and the analog tail are not drawn because they are not chips",
+    "drawn_by": "book/tools/draw-blocks.py",
+    "evidence": "derived: the chapter's own block and edge tables",
+    "blocks": 18,
+    "edges": 13,
+    "groups": [
+      "bus",
+      "grant",
+      "input",
+      "interrupt",
+      "memory",
+      "select",
+      "sound",
+      "storage",
+      "video"
+    ],
+    "width": 930,
+    "height": 936,
+    "bytes": 12969,
+    "sha256": "dd474ed184632dee6c44ee339a22bdacaa670838797a4aab225ff4ce7f7e8d44"
+  },
+  {
+    "file": "4.1-architecture-2.svg",
+    "chapter": "book/part-4/4.1-architecture.md",
+    "note": "no wires: this is the plate a reader consults, and the mapping in figure 1 is where the cut itself is drawn",
+    "drawn_by": "book/tools/draw-blocks.py",
+    "evidence": "derived: the chapter's own block and edge tables",
+    "blocks": 8,
+    "edges": 0,
+    "groups": [],
+    "width": 1238,
+    "height": 428,
+    "bytes": 5349,
+    "sha256": "8c4550108e4aba8a510861938fc4cd8e9a8a368bb5ffd11e480e55dc663bfdef"
+  }
+]

@@ -147,19 +147,19 @@
           "id": "4.1",
           "file": "part-4/4.1-architecture.md",
           "title": "Architecture",
-          "status": "planned"
+          "status": "written"
         },
         {
           "id": "4.2",
           "file": "part-4/4.2-time-and-ordering.md",
           "title": "Time and ordering",
-          "status": "planned"
+          "status": "written"
         },
         {
           "id": "4.3",
           "file": "part-4/4.3-how-a-chip-is-modelled.md",
           "title": "How a chip is modelled",
-          "status": "planned"
+          "status": "written"
         },
         {
           "id": "4.4",

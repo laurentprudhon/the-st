@@ -16,6 +16,13 @@ the grid cells live here, in `GEOMETRY`, and a block that has no cell is an erro
 chapter that wants a chain of stages instead of a map of groups carries a ```layout fence naming
 `sequence`; its cells are the chain's, in order, and the script prints which layout it used.
 
+A chapter may carry **more than one figure**: the script reads every fenced table in the file, pairs the
+nth `blocks` fence with the nth `edges` fence, and takes the nth bare-word `layout` fence for the pair.
+An `edges` fence with no rows is legal and draws no wires — that is what a plate does (`chips`: one box
+per chip, its members in `detail`), where a map does not (`mapping`: the board's parts in one column and
+the model's chips in the other, a wire per membership, so a part split between two chips carries two and
+three parts merged into one chip converge).
+
 Output goes beside the chapter in `figures/`, and the script writes the figure's provenance entry into
 that directory's `MANIFEST.json` — a drawn figure declares its evidence and its script, exactly as a
 fetched one declares its licence.
@@ -37,6 +44,10 @@ ROOT = Path(__file__).resolve().parents[2]
 # grid is an error rather than a guess, exactly as before.
 #
 #   groups   — the machine as functional groups, one box per part (2.1's figure)
+#   mapping  — two columns: the board's parts on the left, the model's chips on the right, one wire per
+#              membership; a `span` taller cell is how three parts merge into one chip (4.1's figure 1)
+#   chips    — one box per chip with its members in `detail`, and no wires: the plate a reader consults
+#              (4.1's figure 2). vgap is separate from gap on both, and the height uses it.
 #   sequence — a chain of stages read top to bottom: one column, one row per stage, one wire between
 #              consecutive rows (2.9's figure). A stage that is fed by something not on the chain says
 #              so in its own `detail`; a side box would need an edge that crosses the spine.
@@ -62,6 +73,38 @@ GEOMETRY = {
             "dacmix": (3, 1, 1),
             "inputs": (3, 2, 2),
             "disks": (3, 4, 1),
+        },
+    },
+    "mapping": {
+        # a physical part and the virtual chips it becomes: one column each side, one wire per
+        # membership, so a part that is cut in half carries two wires and two parts that are merged
+        # carry one each into the same box (4.1's figure)
+        "columns": [336, 336],
+        "rows": [76, 76, 76, 76, 76, 76, 76, 76, 76, 76],
+        "gap": 190,
+        "vgap": 12,
+        "margin": 34,
+        "legend": False,
+        "cells": {
+            "u100": (0, 0, 1), "u400": (0, 1, 1), "u401": (0, 2, 1), "u202": (0, 3, 1),
+            "u508": (0, 4, 1), "u300": (0, 5, 1), "u301": (0, 6, 1), "u203": (0, 7, 1),
+            "u101": (0, 8, 1), "u201": (0, 9, 1),
+            "cpu": (1, 0, 1), "scu": (1, 1, 1), "video": (1, 2, 1), "sound": (1, 3, 2),
+            "disk": (1, 5, 2), "timers": (1, 7, 1), "blitter": (1, 8, 1),
+            "controllers": (1, 9, 1),
+        },
+    },
+    "chips": {
+        # the eight chips as a plate, no wires: what each one is regrouped from (4.1's second figure)
+        "columns": [270, 270, 270, 270],
+        "rows": [168, 168],
+        "gap": 30,
+        "vgap": 24,
+        "margin": 34,
+        "legend": False,
+        "cells": {
+            "cpu": (0, 0, 1), "scu": (1, 0, 1), "video": (2, 0, 1), "sound": (3, 0, 1),
+            "disk": (0, 1, 1), "timers": (1, 1, 1), "controllers": (2, 1, 1), "blitter": (3, 1, 1),
         },
     },
     "sequence": {
@@ -104,36 +147,20 @@ def cell(block: str, geom: dict) -> tuple[float, float, float, float]:
     col, row, span = geom["cells"][block]
     columns, rows = geom["columns"], geom["rows"]
     gap, margin = geom["gap"], geom["margin"]
+    vgap = geom.get("vgap", gap)
     x = margin + sum(columns[:col]) + gap * col
-    y = margin + sum(rows[:row]) + gap * row
+    y = margin + sum(rows[:row]) + vgap * row
     w = columns[col]
-    h = sum(rows[row:row + span]) + gap * (span - 1)
+    h = sum(rows[row:row + span]) + vgap * (span - 1)
     return x, y, w, h
 
 
-def read_layout(chapter: Path) -> dict:
-    """The chapter's ```layout fence, or `groups`. An unknown name is an error."""
+def read_fences(chapter: Path, name: str) -> list[list[dict]]:
+    """Every ```name table in the chapter, in reading order (a chapter may carry several figures)."""
     text = chapter.read_text()
-    m = re.search(r"^```layout\n(.*?)^```", text, re.S | re.M)
-    name = "groups"
-    if m:
-        words = [w for w in re.split(r"[|\s]+", m.group(1)) if w and set(w) - set("-:")]
-        name = words[0] if words else "groups"
-    if name not in GEOMETRY:
-        raise SystemExit(f"{chapter}: unknown layout `{name}` (have: {', '.join(GEOMETRY)})")
-    return dict(GEOMETRY[name], name=name)
-
-
-def read_tables(chapter: Path) -> tuple[list[dict], list[dict]]:
-    """The `blocks` and `edges` fenced tables, as lists of dicts."""
-    text = chapter.read_text()
-    out = {}
-    for name in ("blocks", "edges"):
-        m = re.search(rf"^```{name}\n(.*?)^```", text, re.S | re.M)
-        if not m:
-            raise SystemExit(f"{chapter}: no ```{name} table")
-        rows = []
-        header = None
+    out = []
+    for m in re.finditer(rf"^```{name}\n(.*?)^```", text, re.S | re.M):
+        rows, header = [], None
         for line in m.group(1).splitlines():
             line = line.strip()
             if not line.startswith("|"):
@@ -145,8 +172,55 @@ def read_tables(chapter: Path) -> tuple[list[dict], list[dict]]:
             if set("".join(cells)) <= set("-: "):
                 continue
             rows.append(dict(zip(header, cells)))
-        out[name] = rows
-    return out["blocks"], out["edges"]
+        out.append(rows)
+    return out
+
+
+def read_layout_names(chapter: Path) -> list[str]:
+    """The ```layout fences' words, in order. A fence is a bare word (`sequence`) or a one-cell table."""
+    out = []
+    for m in re.finditer(r"^```layout\n(.*?)^```", chapter.read_text(), re.S | re.M):
+        words = [w for w in re.split(r"[|\s]+", m.group(1))
+                 if w and set(w) - set("-:.")]
+        if not words:
+            continue
+        out.append(next((w for w in words if w in GEOMETRY), words[0]))
+    return out
+
+
+def read_figures(chapter: Path) -> list[dict]:
+    """The chapter's figures, in order: the nth blocks fence pairs with the nth edges fence.
+
+    One figure keeps the old naming (`<stem>.svg`, layout `groups` unless a ```layout fence says
+    otherwise, so 2.1 and 2.4 regenerate byte-identically); a second figure is `<stem>-2.svg`, a third
+    `<stem>-3.svg`, and each takes its own ```layout and ```figure fence by position.
+    """
+    blocks = read_fences(chapter, "blocks")
+    edges = read_fences(chapter, "edges")
+    if not blocks:
+        raise SystemExit(f"{chapter}: no ```blocks table")
+    if len(blocks) != len(edges):
+        raise SystemExit(f"{chapter}: {len(blocks)} ```blocks fences but {len(edges)} ```edges fences")
+    layouts = read_layout_names(chapter)
+    captions = read_fences(chapter, "figure")
+    figures = []
+    for i in range(len(blocks)):
+        name = "groups"
+        if i < len(layouts) and layouts[i]:
+            name = layouts[i]
+        if name not in GEOMETRY:
+            raise SystemExit(f"{chapter}: figure {i + 1}: unknown layout `{name}` "
+                             f"(have: {', '.join(GEOMETRY)})")
+        note = ""
+        if i < len(captions) and captions[i]:
+            note = (captions[i][0].get("note") or "").strip()
+        figures.append(dict(blocks=blocks[i], edges=edges[i], layout=name, note=note))
+    return figures
+
+
+def target_for(chapter: Path, index: int) -> Path:
+    stem = chapter.stem if index == 0 else f"{chapter.stem}-{index + 1}"
+    return chapter.parent / "figures" / f"{stem}.svg"
 
 
 def esc(s: str) -> str:
@@ -203,7 +277,8 @@ def ends(box_a, box_b):
 def build_svg(blocks, edges, geom):
     boxes = {b["id"]: cell(b["id"], geom) for b in blocks}
     width = geom["margin"] * 2 + sum(geom["columns"]) + geom["gap"] * (len(geom["columns"]) - 1)
-    height = geom["margin"] * 2 + sum(geom["rows"]) + geom["gap"] * (len(geom["rows"]) - 1)
+    vgap = geom.get("vgap", geom["gap"])
+    height = geom["margin"] * 2 + sum(geom["rows"]) + vgap * (len(geom["rows"]) - 1)
     # two wires between the same pair of blocks would be drawn on top of each other: give each a lane
     pairs: dict[frozenset, list[int]] = {}
     for i, e in enumerate(edges):
@@ -477,38 +552,44 @@ def main() -> int:
     chapter = Path(args[0]).resolve()
     if "```bands" in chapter.read_text():
         return main_bands(chapter)
-    blocks, edges = read_tables(chapter)
+    figures = read_figures(chapter)
     if "--list" in sys.argv:
-        for b in blocks:
-            print(f"block {b['id']:<10} {b['title']}: {b['detail']}")
-        for e in edges:
-            print(f"edge  {e['from']:<10} -> {e['to']:<10} [{e['group']}] {e['wires']}")
+        for i, fig in enumerate(figures):
+            print(f"figure {i + 1} ({fig['layout']}) -> {target_for(chapter, i).relative_to(ROOT)}")
+            for b in fig["blocks"]:
+                print(f"  block {b['id']:<12} {b['title']}: {b['detail']}")
+            for e in fig["edges"]:
+                print(f"  wire  {e['from']:<12} -> {e['to']:<12} [{e['group']}] {e['wires']}")
         return 0
-    geom = read_layout(chapter)
-    svg, width, height, boxes, label_rects, segments, legend_rect = build_svg(blocks, edges, geom)
-    problems = audit(blocks, edges, width, height, boxes, label_rects, segments, legend_rect)
-    target = chapter.parent / "figures" / f"{chapter.stem}.svg"
-    target.parent.mkdir(parents=True, exist_ok=True)
-    target.write_text(svg)
-    print(f"drew {target.relative_to(ROOT)}  ({width}×{height}, {len(blocks)} blocks, {len(edges)} wires, "
-          f"layout {geom['name']})")
-    for b in blocks:
-        print(f"  block {b['id']:<10} {b['title']}")
-    for e in edges:
-        print(f"  wire  {e['from']:<10} -> {e['to']:<10} {e['group']:<10} {e['wires']}")
-    for p in problems:
-        print(f"  GEOMETRY {p}")
-    if problems:
-        print(f"the figure has {len(problems)} geometry defect(s); fix the tables or the layout")
-        return 1
-    mpath = target.parent / "MANIFEST.json"
-    entries = json.loads(mpath.read_text()) if mpath.exists() else []
-    note = next((b["detail"] for b in blocks if b["id"] == "scu"), "")
-    entries = [e for e in entries if e.get("file") != target.name]
-    entries.append(manifest_entry(chapter, target, blocks, edges, note, width, height))
-    mpath.write_text(json.dumps(entries, indent=2, ensure_ascii=False) + "\n")
-    print(f"  entry  {mpath.relative_to(ROOT)}")
-    return 0
+    rc = 0
+    for i, fig in enumerate(figures):
+        geom = dict(GEOMETRY[fig["layout"]], name=fig["layout"])
+        blocks, edges = fig["blocks"], fig["edges"]
+        svg, width, height, boxes, label_rects, segments, legend_rect = build_svg(blocks, edges, geom)
+        problems = audit(blocks, edges, width, height, boxes, label_rects, segments, legend_rect)
+        if problems:
+            for p in problems:
+                print(f"  figure {i + 1} GEOMETRY {p}")
+            print(f"figure {i + 1} has {len(problems)} geometry defect(s); nothing written")
+            rc = 1
+            continue
+        target = target_for(chapter, i)
+        target.parent.mkdir(parents=True, exist_ok=True)
+        target.write_text(svg)
+        print(f"drew {target.relative_to(ROOT)}  ({width}×{height}, {len(blocks)} blocks, "
+              f"{len(edges)} wires, layout {geom['name']})")
+        for b in blocks:
+            print(f"  block {b['id']:<12} {b['title']}")
+        for e in edges:
+            print(f"  wire  {e['from']:<12} -> {e['to']:<12} {e['group']:<10} {e['wires']}")
+        mpath = target.parent / "MANIFEST.json"
+        entries = json.loads(mpath.read_text()) if mpath.exists() else []
+        note = fig["note"] or next((b["detail"] for b in blocks if b["id"] == "scu"), "")
+        entries = [e for e in entries if e.get("file") != target.name]
+        entries.append(manifest_entry(chapter, target, blocks, edges, note, width, height))
+        mpath.write_text(json.dumps(entries, indent=2, ensure_ascii=False) + "\n")
+        print(f"  entry  {mpath.relative_to(ROOT)}")
+    return rc
 
 
 if __name__ == "__main__":
