@@ -206,6 +206,23 @@ sealed record DriveProfile(
 
 `derived` The profile is where a real-drive measurement lands: `MaxTrack` (81 vs 83), the erase delays (A10), the index jitter (A11), the read's `MaxTrackLength`/cell range (A5), the exact `TrackLength` (6 250 vs 6 283). The defaults are the class's; the ST's exact drive is `unknown`.
 
+### 2.4 `MaxTrack` — what the hardware guarantees
+
+`documented` The standard 3.5" medium has **80 tracks per side**.[106] The TEAC FD-235HF class moves one track per `STEP` pulse and **ignores a step-in from track 81**, so its reachable positions are **0–81**.[104] The IPF analyzer supports **84 cylinders (0–83)**, the STX track number is 7 bits plus a side bit, and the copy-protection record includes 82/83-track claims; the **containers** can describe them.[46][48] The 1040STE's exact drive is `unknown` (§11.3).
+
+| tracks | status | evidence |
+|---|---|---|
+| 0–79 | the standard's recording area; TOS formats 80 tracks | [106]; the ST's 720 KB format |
+| 80–81 | reachable by the TEAC class; step-in from 81 ignored; the medium has radial room (track 81 is at 24.31 mm on side 0, inside the 20.6 mm limit) | [104]; [106] |
+| 82–83 | **drive-dependent**: the containers and the protection record describe them; a stock drive's stop is not documented past 81 | [46][48]; the media study |
+| 84+ | no | — |
+
+`derived` `MaxTrack` is the **reachable position**, not the 80-track recording area: `TrackCount` stays 80, `Track` is 0..`MaxTrack`. The **standard profile** is **81** (the TEAC class); the **compatibility profile** is **83** for an image that declares tracks 82/83. The loader can raise `MaxTrack` to the image's highest track with a **`BeyondDocumentedDrive`** flag, and the visual marks 80–83 as extra annuli.
+
+`derived` **Read and write are the same at 80–83**: the FDC's step/read/write commands do not care about the track number; the drive's stop and the medium's radial room are the limits. TOS never goes past 79; a program that uses the FDC directly can, and the extra tracks are not a TOS feature. A write at 82/83 on a drive that reaches them is the same write path; the profile is the only gate.
+
+`derived` **Recommendation:** default **81** (hardware-faithful), auto-raise to **83** when a preserved image declares an extra track, with the flag. Not a global 83: that would claim every ST drive reaches 83, which the drive specifications do not. The decision is therefore *"what default does the host use for a plain image"*, not *"is 83 real"* — 80/81 are hardware, 82/83 are compatibility.
+
 ## 3. The snapshot and the track map
 
 ```csharp
@@ -308,6 +325,8 @@ readonly record struct WriteWindow(
 
 `derived` `WriteProtected` is the **tab**, a media property the end user can **set or clear** at runtime: `DiskMedia.SetWriteProtected(bool)` updates the tab, the drive's `WPRT` and the snapshot. A protected disk refuses both a sector and a raw write, the FDC reports write-protect, the media version does not change.[104] The visual shows the tab open/closed and the WG never asserted while it is set. The tab is **not** the source file's read-only permission: a read-only file is a host failure, reported separately. The image formats do not carry a tab, so the host persists it in a sidecar or the session.
 
+`derived` A **sidecar** is a small companion file next to the image — e.g., `<image>.wpt` — holding metadata the image format does not carry; here the write-protect tab. It is not part of the disk image; other emulators ignore it; the image stays standard. The host may keep the tab in the session instead. The **new `.stx`** from a raw write is a full new image, **not** a sidecar.
+
 `derived` `Insert`/`Eject` set `Present`, reset the head to track 0 (auto-recal on power-on; the real drive's insertion does not necessarily recalibrate, but the ST's boot does), set `MediaVersion++`, and clear the track cache. The disk-change signal is optional on the ST's connector; the host's insertion event is the truth.
 
 `derived` **A sector write is in place; a raw write is copy-on-write.** The source image is the disk for `WriteSector`: the loader opens it read-write and the sector goes to the file. A `WriteTrack` (raw) creates a **new** `.stx`/`.stt` file from the current image, applies the whole-track write there, and the mount switches to the new file; the **original source is unmodified**. A `.st`/`.msa`/`.dim` source is **auto-converted** for a raw write — the new file is a `.stx` (or `.stt` when no fuzzy/timing is needed); the original stays. The new file's name is the host's choice (`<stem>.stx`, a numbered suffix if taken); the model never overwrites an original. `Flush` on eject/exit.
@@ -389,7 +408,7 @@ r(0) = 39.5000   r(79) = 24.6875   r(81) = 24.3125
 ## 8. Decisions (owner)
 
 1. **`NoDisk` vs `DiskWithoutImage`** — **settled 2026-11-28**: no disk → no rotation, no index, **no synthetic index**; the FDC's search waits and **TOS's timeout ends the poll**; the machine must not hang. `DiskWithoutImage` still spins and times out with record-not-found. The two states are distinct in the snapshot and the view.
-2. **`MaxTrack`** — **open**: 81 (the TEAC class) or 83 (the ST's 82/83-track protections)? The default is 81; 83 needs a measured drive.
+2. **`MaxTrack`** — **proposal (§2.4)**: default **81**; auto-raise to **83** for an image that declares 82/83 tracks, with a `BeyondDocumentedDrive` flag; not a global 83. **Open:** whether the host does the auto-raise by default or asks.
 3. **Write persistence** — **settled 2026-11-28**: **sector writes in place, raw writes copy-on-write to a new file**; §5.3. A `.st`/`.msa`/`.dim` source is auto-converted for a raw write, a `.stx`/`.stt` source gets a new copy, and the **original source is unmodified**; the mount switches to the new file.
 4. **Index jitter** — **nominal 0 for v1; A11 open**. The read path is unaffected (the data is self-clocked; the index only times the 4-rev timeout). The TEAC's **period** is 197–203 ms (±1.5 %, ±94 bytes a revolution); its **burst** error is ±400 µs (±12.5 bytes). A Write Track's tail between indexes varies by up to ±94 bytes (period) or ±12 (burst); a protection that measures index-to-index time or byte count could see it. A measured profile can replace 0 later.
 5. **Drive profile defaults** — the F-354C class's numbers; a measured 1040STE drive can override.

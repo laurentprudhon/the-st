@@ -312,7 +312,7 @@ The FDC's Write Sector command writes **from gap 2 through the first byte of gap
 
 `derived` A `.stx` source's track length (6 283) is unchanged by a **sector** write; the FDC's 32 µs write clock covers 534 of the track's 6 283 bytes for a 531-byte window, a local mixed rate. A whole-track `WriteTrack` **normalizes** the track to 6 250 bytes in the **new** file — the ST's 32 µs clock writes 6 250 a revolution, so the long-track feature is lost there; the **original** `.stx` keeps its 6 283-byte track. This is the asymmetry in the write-back.
 
-`derived` The **write-protect tab** is a media property, not the file's read-only bit: the end user can **set or clear** it at runtime; `DiskMedia.SetWriteProtected` drives `WPRT`, the FDC status and the snapshot. A protected disk refuses both a sector and a raw write; the file permission is a host failure, reported separately. The image formats do not carry the tab, so the host persists it in a sidecar or the session.
+`derived` The **write-protect tab** is a media property, not the file's read-only bit: the end user can **set or clear** it at runtime; `DiskMedia.SetWriteProtected` drives `WPRT`, the FDC status and the snapshot. A protected disk refuses both a sector and a raw write; the file permission is a host failure, reported separately. The image formats do not carry the tab, so the host persists it in a **sidecar** — a small companion file next to the image (e.g., `<image>.wpt`) holding metadata the format lacks; it is not the image, other emulators ignore it — or in the session.
 
 ---
 
@@ -581,7 +581,7 @@ The **byte position is arithmetic**[44]: `(now − IndexTick) × TrackLength / R
 
 ### 11.4 Track 81 vs the 82/83-track tricks
 
-`documented` The TEAC's step-in is ignored from track 81; the drive's reachable positions are 0–81.[104] `documented` The ST's protections include 82/83-track claims (media study). **Resolution:** the model's `MaxTrack` is a profile (81 for this class; 83 only if a measured drive supports it); the visual shows the extra annuli as "out of spec / drive-dependent", not as standard tracks.
+`documented` The TEAC's step-in is ignored from track 81; the drive's reachable positions are 0–81.[104] `documented` The IPF analyzer supports 84 cylinders (0–83) and the STX track number is 7 bits; the ST's protections include 82/83-track claims (media study). `derived` **80/81 are hardware; 82/83 are drive-dependent/compatibility** — the containers describe them, the stock drive's stop past 81 is not documented. **Proposal:** default `MaxTrack` 81; auto-raise to 83 for an image that declares an extra track, with a `BeyondDocumentedDrive` flag; not a global 83. The visual marks the extra annuli; `design/disk-drive-model.md` §2.4.
 
 ### 11.5 Head load
 
