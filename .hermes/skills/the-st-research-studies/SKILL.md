@@ -1,6 +1,6 @@
 ---
 name: the-st-research-studies
-description: "Use when writing a the-st study, audit or correction."
+description: "Use when writing a the-st study, audit or book chapter."
 version: 1.0.0
 author: Hermes Agent
 license: MIT
@@ -16,6 +16,11 @@ metadata:
 
 - Writing or extending a document under `research/` — a chip study, a standard-parts study, a protocol study, a media
   study.
+- Writing a study whose subject must be **drawn** — a drive, a tape, a scanner, an actuator: the study plus a design
+  contract and a synthetic view (`references/design-model-view.md`).
+- **Writing or revising a chapter of the book under `book/`** — load `references/book-chapter.md` first;
+  the rule there (every numbered section names its sources, every chapter is read twice, one figure per claim that
+  needs a drawing) is stronger than the study gate.
 - Correcting one of those studies, or landing its corrections in `design/`, `atari-st-hardware/` or the campaign index.
 - Running a closing audit of a per-chip (or per-thread) campaign, or asking whether the work is finished.
 - Fighting the citation gate: a study under 30 % coverage, an id that resolves to the wrong URL, `verify` refusing a
@@ -40,8 +45,11 @@ conflicts); this file is the project's plumbing — paths, gate, register rules,
   which does not travel with the clone. A fact about the *machine* is not a skill: if the lesson is "`GPIP4` is
   channel 6", it belongs in `design/` or `research/`; a skill carries procedure, gates and pitfalls.
 - **Keep the two copies identical.** The profile's copy is what an agent loads with `skill_view`; the repository's is
-  what a reader of the repo gets. Edit both in the same session — `.hermes/skills/README.md` carries the `rsync`
+  what a reader of the repo gets. Edit both in the same session — `.hermes/skills/README.md` carries the refresh
   recipe — and treat a divergence as a bug rather than as two versions.
+- **Resync from the profile *before* editing, not after.** Other sessions add rules to the profile copy, so the
+  repository copy is often behind; a hand-edit applied to the stale one then reads as a forked skill. Copy profile →
+  repo first, apply the edit to the profile copy, copy again, and finish with `diff -r` on the two directories.
 
 ## The gate
 
@@ -50,20 +58,34 @@ scripts/verify-research.sh research/<study>.md      # verify --min-coverage 0.30
 scripts/verify-research.sh --all                   # every study in the tree
 ```
 
-- **The ledger is shared and its ids are stable for the whole campaign** (`$HERMES_HOME/cache/citations/ledger.json`,
-  103 sources, one id per URL across every study). Never guess the next number: `sources.py add` returns the id, and a re-added URL returns the
-  **existing** id. A study that renumbers to look tidy breaks every other study's citations.
+- **The ledger is shared and its ids are stable for the whole campaign** (`$HERMES_HOME/cache/citations/ledger.json`;
+  one id per URL across every study, and the count grows — never hard-code it, and never renumber to look tidy).
+  `sources.py add` returns the id, and a re-added URL returns the **existing** id. A study that renumbers to look tidy
+  breaks every other study's citations.
 - **The verifier has two blind spots that cost a session**: it splits sentences on `[.!?]` + whitespace and skips
   lines beginning with `|`. A citation written *after* a sentence's last period falls into a dropped fragment, and
   table rows never count at all. Put the citation before the closing period or mid-sentence, and keep the sourced
   claim in prose even when it also appears in a table. A study at 25 % is usually one editing pass away from 32 % —
-  re-run the gate after every pass, not once at the end.
+  re-run the gate after every pass, not once at the end. Do not mark that prose `[unverified]` to raise the number:
+  the marker is for a claim you could not source, not for a sentence you have not cited yet.
 - **One sentence per line.** The gate counts line fragments; hard-wrapped prose under-reports and tempts mechanical
   citation appending.
+- **A `derived` sentence is still counted.** The verifier reads the bracket, not the label: cite the source of the
+  constants in the same sentence as the arithmetic, or the study's most careful section reads as uncited. A sentence
+  with more than three citations trips the verifier's warning; split it at the semicolon or the full stop rather than
+  appending a fourth.
+- **A table-heavy addition adds no cited sentences.** A study just over 30 % can fall under the threshold when a new
+  prose section lands, even with every table sourced: the gate is a share, and tables are skipped. Re-run the gate
+  after the addition, then cite the new prose or split a >3-citation sentence.
 - **When the citations fight back, remap them with a script — never by eye.** A study numbering its own Sources
   (written before the shared ledger, or copied from an older template), an id that resolves to a different URL than
   the block says, a duplicated `## Sources` heading: all are repaired mechanically with assertions on the citation
   count. The recipe, and the traps in it, are `references/study-citation-gate.md`.
+- **Prove the gate fires before trusting a green run.** A checker that has only ever printed `ok` has been tested by
+  nothing. Both gates ship fixtures that *must* fail, each for its own reason, and the wrapper runs them every time;
+  and a check added later gets negative-tested on a real document by copying it where its paths cannot resolve. The
+  defects that matter are the ones a green run cannot see — a citation block wrapped across two lines that a
+  line-anchored regex cannot match, a figure link the path check never looked at.
 
 ## The shape a study takes here
 
@@ -80,6 +102,15 @@ position · `## Sources`.
 - **The model-comparison table is the deliverable that turns a study into work**: one row per claim, the code's file
   named beside it, "aligned" or "does X instead" — with the design document's section named per row when the brief
   asks for it.
+- **When the study's subject must be drawn, the deliverable is a design contract plus a synthetic mock.** The study
+  settles the evidence; `design/<subsystem>-model.md` fixes the state, the immutable snapshot, the media map, the write
+  path and the host view; a standalone HTML mock fed by generated data is the acceptance test for the view — never the
+  emulator. The contract keeps **read and write capabilities separate** — copy protections live on what the machine
+  can read but not write — and the write path **writes a sector in place and a raw track to a new file** (the original
+  source unmodified; a sector-only source auto-converts), while the **write-protect tab is a user-settable media
+  property**, not the file's read-only bit, and persists in a tiny `<image>.wpt` sidecar (a companion file,
+  never the image); the track range defaults to the documented drive (81) and auto-raises to an image's declared
+  82/83 with a `BeyondDocumentedDrive` flag, never a global 83. The recipe is `references/design-model-view.md`.
 - **The last chip's study is this project's protocol-study template** (`research/ikbd-implementation.md`): turn-taking
   walk first, then the command table with parameter counts, then the packets, the timing budget, and the drop rules.
 
@@ -95,6 +126,21 @@ The rule scales down to one study's outline and up to a phase's map — and it c
 undo: a move of files, a register of rows, a design document, a renumbering. **Ask first, in writing, with the plan
 attached.**
 
+- **An open choice is presented with its consequences, not as a menu.** When the owner must decide something the
+  evidence cannot settle, say what each option changes in the read path, the write path and the view, and the
+  measurement that would decide it; a bare "0 or ±400 µs?" makes him ask what the implications are, which is the
+  explanation you owed first.
+- **A design contract's owner decisions go in the plan, not in the draft.** The read/write capability split, the
+  write-back policy (sector in place vs a new file for a raw write) and the write-protect tab's semantics are the
+  owner's to rule; a draft that picks them silently gets rewritten. Present each option with its consequence for the
+  read path, the write path and the view, and get the ruling before writing the contract.
+- **Name the source of a limit before offering it as a choice.** A number in the drive's or the chip's own
+  specification is a hardware guarantee; a number that exists only in a container (an analyzer's 84 cylinders, an
+  image's 7-bit track field) or in the protection corpus is a **compatibility capability**. The model may expose the
+  larger range, but the profile carries a flag and the view marks the extra positions — never let a compatibility
+  range read as a hardware fact. "Is this only an emulator convenience?" is answered by the three sources, not by
+  yes or no.
+
 ## The book: `book/`
 
 **`book/` is the reader's entry point and the only authoritative statement of the machine and the model.** A new study
@@ -105,24 +151,87 @@ the root.
 
 - **A study keeps doing what it did** — evidence, labels, tiers, the register — and it gains a header line naming the
   chapters it feeds, so a reader can follow evidence → book in one hop.
-- **The book's rule is stronger than the gate's**: every paragraph names its sources on its own line
+- **The book's rule is stronger than the gate's**: every numbered section names its sources on its own line
   (`*Sources: `research/<study>.md` §x; ledger [n].*`), the claim's label travels with it, and every chapter is read a
-  second time against those sources with a verdict per paragraph in `<chapter>.audit.md`. `scripts/verify-book.sh` is
-  the mechanical half; the second read is not optional.
+  second time against those sources with a verdict per paragraph in `book/.audit/<the chapter's own path>.md` — a
+  parallel tree, so a chapter directory holds chapters and nothing else. One line per *section*, not per paragraph:
+  that is the owner's granularity, and the second read is what covers the paragraphs. `scripts/verify-book.sh` is the
+  mechanical half; the second read is not optional.
+- **The book states what is true, not how we found out.** No chapter narrates a correction, a disagreement between two
+  documents, or a superseded number: the reader gets the latest confirmed value, once. Where an old value is still in
+  circulation and a reader will meet it, name the *consequence* — "`U201` is the keyboard link, whatever a case label
+  says" — never the history. The archaeology belongs in `research/` and `design/board-inventory.md` §6, and the audit
+  records the cut. This rule retires prose you have already written: a chapter that explains which document got a part
+  number wrong is rewritten to state the fact, and the audit's verdict for the removed paragraph is `cut`.
+- **The reader decides the voice, and the part decides the reader.** A part written for the person who owns the machine
+  is a manual: what it is, what plugs in, how to use it, what it can do — capability level, with a single orienting
+  sentence where an internal is unavoidable, and a hand-off to the part that owns that internal. A "product" part that
+  opens with chip job lists has been written for the wrong reader, and the owner will say so. Ask who reads the part,
+  and in what order they meet it, before planning its sections; end such a part with the emulator's own chapter — how
+  the host's keys, mouse and pads become the machine's, how a disk becomes an image, and what the original could do
+  that the model does not.
+- **A chapter that describes a decision is written after that decision is recorded.** Host input mapping, accepted image
+  formats, anything `ours`: if no ADR records it, the chapter's first deliverable *is* the ADR, validated by the owner —
+  otherwise the chapter invents the project's contract and publishes it. Documentation must not create policy by
+  accident, and a chapter is not the place to discover that a decision was never made.
+- **A direction is the study's adjudication, not the inventory's column.** `design/board-inventory.md` is a *reading*;
+  where a later study adjudicated a direction, the chapter prints the study's and cites the inventory for the net only
+  — `SCLK` in / `FCLK` out, `LD`/`HD` the Shifter's outputs, `COLOR` a colour-clock out
+  (`research/gst-shifter-implementation.md` §5). A chapter that quotes an arrow from the inventory reproduces a defect
+  the campaign already closed, and 2.3 is where all of them would surface.
 - **When the book and a study disagree, that is a bug in one of them** — fix it in place with a date and land the
-  correction in both, per the landing rules above. Never leave the reader with two answers.
+  correction in both, per the landing rules above. Never leave the reader with two answers. The fix is *silent in the
+  book*: the chapter states the corrected value, the study keeps the evidence and the history, and neither one explains
+  to a reader how the other was wrong.
 - **`design/` is not the book.** It is the implementation record (ADRs, the partition, the scheduler, the register);
   the book cites it per claim. Do not fold design prose into a chapter without re-sourcing it as a claim.
 - **Part 6 (TOS) has one extra rule**: a claim about an implementation says *which* tree — real TOS 1.62 by `file:line`
   in `th-otto/tos1x` (pinned `7c6680d`; its build is byte-identical to the shipped ROM, which is what makes the source
   authoritative), EmuTOS by `src/…:line`. EmuTOS's routine is never presented as Atari's, and `tos1x` (no licence,
   Atari-derived) is cited, never vendored.
-- **The chapter procedure is `references/book-chapter.md`** — the provenance line's five forms, the checker's five
-  failures, the audit table's verdict vocabulary, and the two-pass rule. Load it before writing a chapter; it is the
-  difference between a chapter that passes the checker and one that can be trusted.
+- **The chapter procedure is `references/book-chapter.md`** — the provenance line's five forms, the gate's real
+  checks, the audit table's verdict vocabulary, and the two-pass rule. Load it before writing a chapter; it is the
+  difference between a chapter that passes the gate and one that can be trusted. **Figures** have their own recipes:
+  `references/schematic-figures.md` — drawings cropped from the service manuals (rotated pages, crop rectangles
+  recorded in the tool, the source hashed) and the rules for photographs and screenshots.
 - **A plan's totals are computed, not typed.** A chapter map that claims a count ("43 chapters") must sum its parts
   wherever the number appears — brief, map body, ticket bodies — because the next session quotes it and a wrong total
   costs a correction commit. Generate the number from the list, or assert it against the list before publishing.
+- **The scaffolding is generated, never hand-maintained.** `book/manifest.json` and the README's table of contents
+  come from the brief's §3 tables (`scripts/generate-book-manifest.py`), and the wrapper runs the generator with
+  `--check`: a chapter cannot exist in the brief and not in the manifest, or the reverse. Unwritten chapters get **no
+  stub files** — the manifest says `status: planned`, because forty empty files a reader can open are forty lies.
+- **Never re-case a title with `str.capitalize()` or `.title()`.** They lowercase `TOS`, `STE`, `GEMDOS` and every
+  other term the book treats as a name ("the operating system: tos as code"). Uppercase the first character only and
+  keep a token table for the names the case rules get wrong.
+- **A phase this size gets its own map**, not children of the design map: the destination is different, and the
+  design map's body must not grow a documentation section. Create the map and all children with one script run from
+  inside the clone — sub-issues and native blocking both take the numeric database id, never the issue number — and
+  resolve every edge from the numbers the tracker returned. Announce the new map with a comment on the existing one
+  rather than by editing its body.
+
+## When the chart changes after it was charted
+
+The owner will re-shape a plan in flight — rename the book's directory, insert a part, split a ticket. A plan is not
+one document: it is the **brief, the map body, every child's body and every child's title**, and the tickets a later
+session will quote. Do the whole set in one pass and verify it, or the next session reads two plans.
+
+- **Rename by path shape, never by bare prefix.** `s|docs/|book/|` corrupts every legitimate `docs/adr/`,
+  `docs/handoffs/` and `docs/agents/` reference in the same files. Replace the shapes that only the renamed thing has
+  (`docs/part-` → `book/part-`, `docs/README.md` → `book/README.md`, the checker script's name), then grep the file
+  for the old prefix and justify every surviving hit in one line. The verification is the step that finishes the job.
+- **A transform script asserts its matches.** A `replace()` that finds nothing is a silent no-op: write the
+  (old, new) pairs as a list, count before/after, and fail loudly when an expected pair did not match — the leftover
+  hits in this session were exactly the pairs whose wording had already drifted.
+- **Cite the tracker's numbers, never an invented ordinal.** Invents T1…T13 and a mid-flight insertion renumbers every
+  label in the prose while the issues keep their numbers; the labels are then worse than nothing. The tracker hands out
+  numbers on the first script run — use them in the brief from the opening draft, and in the ticket table too.
+- **Let new tickets take out-of-order numbers and say so once.** A part added after charting gets the next free number
+  even though it belongs in the middle of the chain; order the table by reading order, keep the numbers as the tracker
+  returned them, and add one sentence explaining the disorder. Never renumber existing tickets to look tidy — every
+  quote, handoff and comment already carries the old numbers.
+- **Titles carry the old name too.** `gh issue edit <n> --title` is part of the rename; a body fixed and a title left
+  stale reads as two decisions.
 
 ## The register, and what is not a ticket
 
@@ -160,7 +269,12 @@ it — **never a ticket**. A ticket is a promise of work; "nobody can do this ye
   `git rev-parse HEAD origin/main` agrees.
 - **A rebase over a concurrent edit conflicts in the shared register** (`design/emulator-limitations.md` is the
   popular file): resolve by keeping *both* sides' new sections and renumbering headings once, then re-check
-  `grep -n '^## '` for a duplicated or skipped number.
+  `grep -n '^## '` for a duplicated or skipped number. A conflict in the register's **table** follows the same rule:
+  keep both sides' rows; a resolve that drops a row silently deletes an open question, and the table's column count is
+  the second check.
+- **`git rebase --continue` needs an editor environment when the terminal has none** — it fails with
+  `Terminal is dumb, but EDITOR unset`; run `GIT_EDITOR=true git rebase --continue` with the prepared message. The
+  same applies to an edit during the rebase.
 - **Fast-forward the shared tree afterwards** (`git merge --ff-only origin/main` there) and assert with
   `git rev-parse HEAD origin/main` printing the same sha, plus `git status --short` empty.
 - **If you slip and write into the shared tree, move the file into the worktree — never `rm -rf` there.** A deletion
@@ -175,6 +289,13 @@ Steem's `steem/doc/SSE/` holds a commented disassembly and a RAM map of the IKBD
 `3rdparty/doc/` holds Atari's own protocol text. `dev-docs.atariforge.org`, the campaign's old document host, no
 longer resolves. **Grep the vendored trees for the chip's name and for `doc/` before searching the web**, and cite the
 file and the address rather than a summary of it.
+
+**An operating system is readable source if somebody reproduced it byte for byte.** Before writing that something can
+only be disassembled, look for a rebuild project whose output hashes equal the shipped image: byte-equality is what
+licenses `file:line` citations into code nobody publishes sources for, and it turns a Part of the book from
+disassembly addresses into readable module directories. Check the claim before trusting it — the rebuild's ROM hash
+against the retail dump we already hashed — and cite the tree by path and **pinned commit**, never vendored when it
+carries no licence.
 
 ## Running the closing audit
 

@@ -16,7 +16,9 @@ hardware question, a row in `design/emulator-limitations.md` — never a guess i
 
 ## 1. The provenance line — five forms, one per kind of claim
 
-Every paragraph of prose, and every table, ends with a visible line, in italics:
+**One line per numbered section, not per paragraph.** The line closes the section, in italics, and covers every table
+and every deep dive above it; the paragraphs inside the section are the second pass's job, not the gate's. It may wrap
+onto a second line — the gate accepts both shapes, provided the italics close.
 
 ```markdown
 *Sources: `research/gstmcu-silicon-implementation.md` §5.2; ledger [13].*
@@ -34,19 +36,29 @@ Every paragraph of prose, and every table, ends with a visible line, in italics:
 `unknown` names its register row (`B9`); a decision says "by ruling" and cites the ADR, phrased as a decision about the
 model, never as a property of the hardware.
 
-## 2. The checker, and what each failure means
+## 2. The gate, and what each failure means
 
 ```sh
-scripts/verify-book.sh book/part-2/2.5-subsystem-video.md
+scripts/verify-book.sh                            # manifest, every chapter, then the fixtures
+scripts/verify-book.sh book/part-2/2.2-the-chips.md
+python3 scripts/generate-book-manifest.py --check  # manifest and the README's TOC are stale
 ```
 
-| failure | meaning | fix |
+| check | fails when | fix |
 |---|---|---|
-| unsourced paragraph | a block of prose with no `*Sources:` line | cite it, or fold it into a sourced paragraph — do not delete the line and keep the claim |
-| broken reference | a `` `research/...` `` path or `§` that does not exist | open the file and find the right section; a `§` that was renumbered is the usual cause |
-| unknown or unlisted id | an id not in the ledger, or cited in the chapter but absent from its `Where this comes from` (or the reverse) | register the URL, or reconcile the list — the list is the chapter's bibliography |
-| reserved-word warning | the paragraph says `exactly`/`always`/`never`/`measured` while its sources are all inferred/T3 | re-read that paragraph first in the second pass; either soften it or find a T1 source |
-| manifest mismatch | a chapter file with no `book/manifest.json` entry, or an entry with no file | add/remove the entry; the manifest is what the phase's audit walks |
+| **structure** | no `# ` title, no `In one page` box, no numbered `## n.` section, or the last `## ` heading is not `Where this comes from` | restore the order — `book/_template.md` is the skeleton, copy it |
+| **provenance** | a numbered section carries no `*Sources:` block | cite the section, or fold the claim into one that is cited |
+| **paths** | a cited repository path, or a `](figures/…)` link, does not resolve | open the file and find the right section; a renumbered § is the usual cause. Paths in the `tos1x` and EmuTOS trees are external — listed, never resolved |
+| **citations** | a `[n]` has no entry, an entry is never cited, or a chapter half-uses numbering | cite by path **or** by number, never a mixture: drop the numbering or complete it |
+| **manifest** | the file is not listed, or its `status` disagrees with the tree | regenerate with `scripts/generate-book-manifest.py` |
+
+**A chapter cites in one of two ways and does not mix them.** By path (house style): the `*Sources:*` line names the
+document and its section, and `Where this comes from` is the bibliography. Or by number: `[2]` is item 2 of that list,
+and then every number and every entry must be cited both ways, which the gate enforces.
+
+**The gate is proven by fixtures, not by passing it.** The wrapper runs four fixtures that must each fail for their own
+reason, and a new check gets negative-tested on a real chapter by copying the file where its paths cannot resolve. The
+defects worth catching are the ones a green run cannot see.
 
 ## 3. The second pass — a different reader, a verdict per paragraph
 
@@ -61,32 +73,40 @@ Verdicts, and what each one obliges:
 - **`not found`** — the source does not say it. **Cut the paragraph or re-source it.** A `not found` is never softened
   into `overstated` to save the sentence.
 
-Every paragraph gets a row; the table is committed beside the chapter as `<chapter>.audit.md`. A chapter with a
-`not found` row is not done, whatever the checker says.
+Every paragraph gets a row; the table is committed at `book/.audit/<the chapter's own path>.md` — a parallel tree, so
+a chapter directory holds chapters and nothing else. A chapter with a `not found` row is not done, whatever the gate
+says.
 
 ## 4. The chapter file
 
-```markdown
-# <chapter title>
+The skeleton is `book/_template.md` — copy it, do not retype it, and keep the headings in its order (the gate checks
+the order):
 
-> **In one page.** Three to six lines: what this chapter covers and the one thing to remember. A reader who stops
-> here is not misled.
+```markdown
+# 2.2 — The chips
+
+<one line: the question the chapter answers, in the reader's words>
+
+> **In one page.** Five to eight sentences, true if the reader reads nothing else. No claim may survive only here:
+> if it matters it appears again, sourced, below.
 
 ## 1. <section>
 
-<prose, one paragraph per block, each ending with *Sources: …*>
+<prose: the claim in the first sentence, then its evidence.>
 
 > **Deep dive — <topic>.** The pin table, the micro-state listing, the timing arithmetic: what an implementer reads
 > and a casual reader skips.
 
+*Sources: `design/<file>.md` §n; `research/<study>.md` §n; ledger [1], [2].*
+
 ## Where this comes from
 
-- `research/<study>.md` §x — what it settles here
-- ledger [n] — title, url
-
-*Audit: `<chapter>.audit.md` — 42 paragraphs, 42 rows, 0 `not found`.*
+1. `research/<study>.md` §x — what it settles here
+2. ledger [n] — title, url
 ```
 
+- **No stub chapters.** A chapter exists as a file when it has prose; until then it is a `status: planned` row in
+  `book/manifest.json`, because an empty file a reader can open is a lie with a filename.
 - **A chapter is 150–600 lines.** Longer means it is two chapters; shorter means the deep dives are missing.
 - **Cross-links point down the book**: a Part 1/2/3 chapter never links into Part 4's code; a Part 4 chapter always
   links back to the machine chapter it models.
@@ -96,7 +116,14 @@ Every paragraph gets a row; the table is committed beside the chapter as `<chapt
 ## 5. Drawings
 
 - **Timing diagrams are generated**, from a table of signals and edges carried in the chapter, by
-  `book/tools/draw-timing.py`; the script prints the table it drew, so a diagram cannot drift from its text.
+  `book/tools/draw-timing.py` (Part 3's figure family, still to be written); the script prints the table it drew, so a
+  diagram cannot drift from its text.
+- **Schematic crops are cut by a script with the rectangle recorded** in `book/tools/crop-schematic.py`, which prints
+  the page, the rect, the pixel size and the source's hash. Recipe, and the rotated-page trap that costs an hour:
+  `references/schematic-figures.md`.
+- **A generated placement sketch is unsourced geometry.** Nothing in the repository records where a package sits on
+  the board, so a hand-drawn layout is an invention wearing a diagram's clothes: crop the real sheet, or source a
+  position table first.
 - **Every diagram declares its evidence**: measured (ledger id), derived (the arithmetic), or a datasheet's figure
   (page).
 - **A diagram that only repeats a table is not drawn.** The bar is whether the reader sees an *order* or an *overlap*
@@ -104,10 +131,10 @@ Every paragraph gets a row; the table is committed beside the chapter as `<chapt
 
 ## 6. Definition of done for a chapter
 
-1. `scripts/verify-book.sh <chapter>` green.
-2. Every paragraph has a provenance line, and every line's source resolves.
-3. `<chapter>.audit.md` has one row per paragraph and zero `not found`.
-4. `book/manifest.json` lists it, and the chapter's `In one page` box is true on its own.
+1. `scripts/verify-book.sh <chapter>` green, and the wrapper's fixtures still failing as they should.
+2. Every numbered section has a provenance block, and every source named in it resolves.
+3. `book/.audit/<the chapter's own path>.md` has one row per paragraph and zero `not found`.
+4. `book/manifest.json` regenerates unchanged, and the chapter's `In one page` box is true on its own.
 5. The glossary is in sync, and any disagreement with a study has been fixed in both, with a date.
 
 ## Figures — fetch, crop, or place a request
