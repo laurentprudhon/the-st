@@ -4070,10 +4070,15 @@ public sealed partial class M68000
         // other form's bound is the addressing class's read above, `ReadWordSourceAsync`).
         //
         //   ours: no adder arithmetic, which is `chkr1`'s `m_au = m_au - 2` and `chkr2`'s `m_pc = m_au;
-        //   m_au = m_au + 2` — a net-zero transfer pair, and the trap's frame counter is `_pc`'s. The
-        //   corpus's CHK file measures the pair directly: 2 500/2 500 state and exact-clock, both paths
-        //   present (1 447 records vector 6, 1 053 vector 3).
+        //   m_au = m_au + 2` — a net-zero transfer pair, and the trap's frame counter is `_pc`'s. And
+        //   the two source classes are one state each: a data register's bound is `chkr1`, which reads
+        //   `m_da[ry]`; every other form's arrives in `m_dbin` from the addressing class's read above
+        //   (`ReadWordSourceAsync`, `adrw2`), which is `chkm1` — the same state with the operand's home
+        //   changed, so both lines sit above the one ALU call. The corpus's CHK file measures the pair
+        //   directly: 2 500/2 500 state and exact-clock, both paths present (1 447 records vector 6,
+        //   1 053 vector 3).
         //
+        // chkm1 (151)  m_alub = m_da[rx]; m_au = m_au - 2; alu_sub(m_da[rx], m_dbin); sr_nzvc()       2
         // chkr1 (152)  m_alub = m_da[rx]; m_au = m_au - 2; alu_sub(m_da[rx], m_da[ry]); sr_nzvc()     2
         _alub = value;
         AluSub16(value, operand.Value & 0xFFFF);
