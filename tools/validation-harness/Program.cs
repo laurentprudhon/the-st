@@ -8,6 +8,8 @@
 //   check-drive        #122 — the drive and the media behind that same controller.
 //   check-write        #124 — the controller's write path, through the real drive.
 //   check-cadence      #128/#129 — the byte instants on a track that is not 6 250 bytes, drive's included.
+//   check-view         #126 — the drive view's projection, in TheST.Emulator: the geometry, the seam,
+//                      the seek, the window and the splice, NoDisk — §6's E5 rows as assertions.
 //   run            G1/G2 — the synthetic trace, ended by a byte-identical run.digest.
 //
 // The exit code is the verdict. Frames are never compared (validation.md §2) and sound is not in the
@@ -50,6 +52,9 @@ internal static class Program
             case "check-cadence":
                 return CadenceChecks.Run();
 
+            case "check-view":
+                return ViewChecks.Run();
+
             case "run":
                 return TraceRunCommand.Run(args[1..]);
 
@@ -91,6 +96,7 @@ internal static class Program
               check-drive                        #122: the drive and the media — spindle, carriage, write
               check-write                        #124: Write Sector, Write Track, the gate and the splice
               check-cadence                      #128/#129: the byte instants on a 6 283-byte track
+              check-view                         #126: the drive view's projection against §6's E5 rows
               boot [--frames N] [--inject] [--out DIR] [--image PATH] [--trace]
                                                  the machine's own trace: EmuTOS to the GEM desktop
               diff --a DIR --b DIR

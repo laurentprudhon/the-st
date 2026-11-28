@@ -2,9 +2,10 @@
 # ============================================================================================
 # scripts/validate.sh — the gate of design/validation.md §3, as far as stage 1 can carry it.
 #
-# Rows run here:  G4 (check-clocks), the stores' round-trip, the FDC against a synthetic track
+# Rows run here:  the layer invariant (ADR 0016, #126), G4 (check-clocks), the stores' round-trip,
+# the FDC against a synthetic track
 # (#121), the drive and the media behind it (#122), the controller's write path through that drive
-# (#124), G1 and G2 on the synthetic trace, the stage-1
+# (#124), the drive view's projection in TheST.Emulator (#126), G1 and G2 on the synthetic trace, the stage-1
 # half of G3
 # (assertions 1, 2, 6 and 7 must stay silent through every run), G7 (retention under a live reader),
 # ADR 0008 §6's "never release" (the digest is absent from a Release build), ADR 0014's falsifier
@@ -71,6 +72,20 @@ for config in Debug Release; do
     fi
 done
 
+# ---- ADR 0016's layer invariant (#126) -----------------------------------------------------
+# The Emulator project appeared with the drive view, and ADR 0016 §5 asks for the check with the
+# first host project: the graph, the TFMs, the Machine's banned host facts and the Emulator's
+# portability, all of them things a commit can break while the build stays green. Not a gate row
+# (G1-G8 keep their meaning) but a precondition of them: a Machine that has learned File.Open has
+# no digest anyone can trust.
+step "layers — WindowsHost → Emulator → Machine, the TFMs, the banned host facts (ADR 0016, #126)"
+if bash scripts/check-layers.sh >>"$stampdir/check-layers.log" 2>&1; then
+    ok "layers: $(grep -c '   ok' "$stampdir/check-layers.log") assertions, no edge up"
+else
+    bad "layers: the project graph, a TFM or a banned host fact has moved — see $stampdir/check-layers.log"
+    tail -n 20 "$stampdir/check-layers.log"
+fi
+
 # ---- G4 ----------------------------------------------------------------------------------
 step "G4 — the clock arithmetic is ADR 0001's (check-clocks, pure arithmetic)"
 if harness Debug check-clocks | tee "$stampdir/check-clocks.log"; then
@@ -133,6 +148,19 @@ if harness Debug check-cadence | tee "$stampdir/check-cadence.log"; then
     ok "cadence"
 else
     bad "cadence"
+fi
+
+# ---- the drive view's projection (#126) ----------------------------------------------------
+# The renderer is host-side (§6) and lives in TheST.Emulator; it is fed by DiskDrive.View(now) and
+# holds no state. This row is the only witness it has: §6's E5 list — the radius and the angle at
+# tracks 0/40/79/81, the sector under the head against the controller's byte position at the same
+# tick, a seek moving the head and not the media, a write's window and splice, a NoDisk view with no
+# rotation — one printed assertion each. A renderer no check can see is a picture, not a model.
+step "view — the drive view's projection against §6's E5 rows (#126)"
+if harness Debug check-view | tee "$stampdir/check-view.log"; then
+    ok "view: $(grep -c '   ok ' "$stampdir/check-view.log") assertions"
+else
+    bad "view"
 fi
 
 # ---- G7: a ring never answers from outside its window ------------------------------------

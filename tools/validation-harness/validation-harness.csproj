@@ -6,6 +6,7 @@
     Release build is only ever used for timing (G8), and must run without the ICU variable.
   -->
   <ItemGroup>
+    <ProjectReference Include="..\..\src\TheST.Emulator\TheST.Emulator.csproj" />
     <ProjectReference Include="..\..\src\TheST.Machine\TheST.Machine.csproj" />
   </ItemGroup>
 

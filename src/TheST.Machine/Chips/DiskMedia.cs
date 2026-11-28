@@ -76,6 +76,25 @@ public static class DiskLayout
 
     public const byte DeletedMark = 0xF8;
 
+    /// <summary>
+    /// How many of a track's bytes the write gate's <paramref name="bytes"/> cells cover: the same
+    /// count on a track no longer than the ST's own 6 250, and <c>ceil(bytes × Length / 6 250)</c> on
+    /// a longer one — the part's clock and the track's cadence disagree only there (§5.1 step 2,
+    /// ruled 2026-11-28 on #129). A <i>shorter</i> track is deliberately not scaled down: the part
+    /// would still lay its 531 bytes down, and a window narrower than the content it must hold is
+    /// the wrap this model does not have.
+    ///
+    /// <para>
+    /// It lives here, beside the track's other geometry, because two callers need the one rule: the
+    /// drive's gate (<see cref="Chips.DiskDrive.WindowOf"/>) and the host's renderer, which must draw
+    /// the range the gate actually covered and not a conversion of its own (#126).
+    /// </para>
+    /// </summary>
+    public static int CoveredBytes(int bytes, int length) =>
+        length <= TrackBytes
+            ? bytes
+            : (int)(((long)bytes * length + TrackBytes - 1) / TrackBytes);
+
     /// <summary>Byte 0 of sector <paramref name="sector"/> (1-based) after the 60-byte index gap.</summary>
     public static int SectorOffset(int sector) => IndexGapBytes + (sector - 1) * SectorBytes;
 

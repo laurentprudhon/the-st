@@ -1,0 +1,28 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <!--
+    The Emulator (ADR 0016): every platform-agnostic host concern — the run loop, the image loaders,
+    the input model, the debugger and the view models — behind ports the host implements. Its first
+    tenant is the drive view (#126): the projection that turns the Machine's drive sample into the
+    geometry §6 of design/disk-drive-model.md draws, with no window in it.
+
+    net11.0, no -windows TFM, no UI toolkit: this project must build and run on Linux, which is where
+    scripts/check-layers.sh and the harness's check-view run it. It is the only product project that
+    references the Machine, and it never references a tool.
+  -->
+  <ItemGroup>
+    <ProjectReference Include="..\TheST.Machine\TheST.Machine.csproj" />
+  </ItemGroup>
+
+  <PropertyGroup>
+    <TargetFramework>net11.0</TargetFramework>
+    <RootNamespace>TheST.Emulator</RootNamespace>
+    <AssemblyName>TheST.Emulator</AssemblyName>
+    <ImplicitUsings>enable</ImplicitUsings>
+    <Nullable>enable</Nullable>
+    <LangVersion>latest</LangVersion>
+    <InvariantGlobalization>true</InvariantGlobalization>
+    <TreatWarningsAsErrors>true</TreatWarningsAsErrors>
+  </PropertyGroup>
+
+</Project>

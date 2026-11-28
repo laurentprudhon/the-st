@@ -491,21 +491,9 @@ public sealed class DiskDrive : IDiskDrive
 
         long start = NextInstantOf(range.Start, now);
         int bytes = range.End - range.Start;
-        int covered = CoveredBytes(bytes, TrackLength);
+        int covered = DiskLayout.CoveredBytes(bytes, TrackLength);
         return new WriteWindow(range.Start, range.Start + covered, sector, start, start + (long)bytes * DiskLayout.ByteTicks, range.Deleted);
     }
-
-    /// <summary>
-    /// How many of a track's bytes the gate's <paramref name="bytes"/> cells cover: the same count on a
-    /// track no longer than the ST's own 6 250, and <c>ceil(bytes × Length / 6 250)</c> on a longer one —
-    /// the part's clock and the track's cadence disagree only there (§5.1 step 2). A <i>shorter</i> track
-    /// is deliberately not scaled down: the part would still lay its 531 bytes down, and a window narrower
-    /// than the content it must hold is the wrap this model does not have.
-    /// </summary>
-    static int CoveredBytes(int bytes, int length) =>
-        length <= DiskLayout.TrackBytes
-            ? bytes
-            : (int)(((long)bytes * length + DiskLayout.TrackBytes - 1) / DiskLayout.TrackBytes);
 
     /// <summary>
     /// A sector write, in memory (§5.1): the capability, <c>WPRT</c>, <c>READY</c>, the 18 ms after the

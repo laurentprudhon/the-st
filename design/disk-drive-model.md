@@ -386,6 +386,19 @@ r(0) = 39.5000   r(79) = 24.6875   r(81) = 24.3125
 
 `derived` **Acceptance** (E5): the renderer's radius/angle match the formulas at tracks 0/40/79/81; the sector under the head matches the FDC's byte position at the same tick; a seek animates the head without moving the disk's data; a write shows the window and the splice; a `NoDisk` view shows no rotation.
 
+> **Correction, 2026-11-28 (#126): the contract has an owner and a witness.** The engine of this
+> section is `TheST.Emulator.View.DriveViewProjection.Of(DriveView)`, a pure function of one sample:
+> it returns the face (radius, turn, the map's arcs), the strip (every block as an arc, the head,
+> the sector under it, the window and the erase band), the status and the two capability badges, all
+> in host units. Two things follow from "pure function of one sample", and both are settled here
+> rather than left to the shell: the **timeline** is a rolling buffer over successive samples and so
+> the Windows host's — the Emulator supplies a frame's marks, not a history; and a renderer that
+> drew a **window** by converting bytes to ticks would move the gate's end by the mixed rate, so the
+> projection asks `DiskLayout.CoveredBytes` for the span and derives the instants from the sample's
+> own index, and `check-view` asserts they equal `DiskDrive.WindowOf`'s. The E5 list above is that
+> check's rows, one printed assertion each. What still has no automatic witness is the look: M1,
+> #12, and the owner's eyes.
+
 ## 7. Fidelity
 
 | layer | fidelity | why |

@@ -21,14 +21,26 @@ as written:
 > of the UI, the keyword and joystick mapping, the host disk management, the sound output. It should
 > stay as small as possible, with as much platform agnostic code in TheST.Emulator."
 
-The three projects do not exist yet: `src/TheST.Machine/` does, `tools/validation-harness/` does, and
-this ADR fixes the shape before the first host project is written. See
+The three projects did not exist when this ADR was accepted: `src/TheST.Machine/` did,
+`tools/validation-harness/` did, and this ADR fixed the shape before the first host project was
+written. See
 [`design/walking-skeleton.md`](../../design/walking-skeleton.md) §3 (the skeleton's two projects, now
 corrected), [`design/validation.md`](../../design/validation.md) §2, and the host window's ticket
 [#12](https://github.com/laurentprudhon/the-st/issues/12). The disk build map
 [#120](https://github.com/laurentprudhon/the-st/issues/120) is the first effort that will use the
 boundary in anger: its loader and its image store are Emulator code, its drive and media are Machine
 code, and its file dialogs are the Windows host's.
+
+> **Correction, 2026-11-28 (#126): the Emulator exists, and the view model opened it.** `src/TheST.Emulator/`
+> landed with the drive view — the projection from `DriveView` to §6's geometry, in `TheST.Emulator.View`
+> — because the renderer is host-side and §2 names the drive view as an Emulator type, while §6's
+> "the Emulator is added when the first host concern is written (the #120 loader is the natural first)"
+> would have left the disk map's only free ticket waiting on [#123](https://github.com/laurentprudhon/the-st/issues/123),
+> which is itself blocked by the loader design [#67](https://github.com/laurentprudhon/the-st/issues/67).
+> The owner ruled on 2026-11-28 that the project is created now, holding the view model alone; the
+> loader, the run loop and the input model join it as their tickets land. `scripts/check-layers.sh`
+> and its `validate.sh` row landed with it, as §5 asks of the first host project, and the
+> `validation-harness` now references the Emulator as the tool that tests it (§1's exception).
 
 ## Context
 
