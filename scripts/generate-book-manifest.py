@@ -83,7 +83,7 @@ def build():
 
     total = sum(len(p["chapters"]) for p in parts)
     per_part = [len(p["chapters"]) for p in parts]
-    expected = "4 + 9 + 5 + 8 + 7 + 10"
+    expected = "5 + 9 + 5 + 8 + 7 + 10"
     typed = re.search(r"\*\*(\d+) chapters in six parts\*\* \(([0-9 +]+)\)", text)
     assert typed, "the brief no longer states the chapter count in the expected form"
     assert int(typed.group(1)) == total, (
@@ -92,7 +92,7 @@ def build():
     assert typed.group(2).strip() == expected, (
         f"brief says {typed.group(2).strip()}, generator expects {expected}"
     )
-    assert per_part == [4, 9, 5, 8, 7, 10], per_part
+    assert per_part == [5, 9, 5, 8, 7, 10], per_part
 
     def entry(part_id, fname, kind):
         path = BOOK / kind / fname

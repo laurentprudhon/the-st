@@ -23,7 +23,7 @@ superseded it.
 ## The parts
 
 <!-- toc:begin -->
-| **Part 1** | The machine as a product | 4 |
+| **Part 1** | The machine as a product | 5 |
 | **Part 2** | The machine as hardware | 9 |
 | **Part 3** | Time on the real machine | 5 |
 | **Part 4** | The emulator | 8 |

@@ -5,8 +5,9 @@
 and what this emulator does; `research/` becomes the archive of evidence everything in it is derived from, including
 the older documents that were written before there was a book to fold them into.
 
-The book is six parts and they are deliberately different in kind. **Parts 1 to 3 are the real machine** — a 1040STE
-as a product a person uses, then as a board, then as a set of parts, then as a set of timelines. **Part 4 is our
+The book is six parts and they are deliberately different in kind. **Part 1 is the manual** — the machine as a person
+meets it, from the outside: what it is, what you plug in, how you use it, and how the emulator differs once you are the
+user. **Parts 2 and 3 are the machine itself** — as a board, then as a set of parts, then as a set of timelines. **Part 4 is our
 emulator of it** — how time is simulated, how each part is modelled, what is *not* modelled, what nobody knows about
 the hardware, and where the code is. **Part 5 is the 68000**, presented as a programming manual we can write better
 than Motorola's, because we have the microcode listing and the corpus. **Part 6 is TOS as code** — every service a
@@ -95,19 +96,30 @@ it. A chapter that needs a term the glossary lacks adds it to the glossary in th
 
 ## 3. The book: chapter map
 
-`book/` holds **43 chapters in six parts** (4 + 9 + 5 + 8 + 7 + 10) and four appendices. The layout is
+`book/` holds **44 chapters in six parts** (5 + 9 + 5 + 8 + 7 + 10) and four appendices. The layout is
 `book/part-1/…` … `book/part-6/…` and `book/appendix/…`, with `book/README.md` as the entry point; `docs/` keeps the
 records (`adr/`, `handoffs/`, `agents/`) and is not part of the book. Each row below is a file, its job, and its
 principal sources today — the evidence exists for every one of them or the row says what is missing.
 
-### Part 1 — the machine as a product (4 chapters)
+### Part 1 — the machine as a product (5 chapters)
+
+**This part is the manual, and its reader is the person who owns the machine** — someone who wants to know what it is,
+what plugs into it, how to work the desktop, and what the emulator does differently. Internals are a light touch here
+and belong to Part 2: a sentence of orientation where a reader needs one, never a chip's job list. It is also the part
+that carries **pictures** — photographs of the real machine and captures of what the display does — under §6.5's rules.
 
 | file | answers | principal sources |
 |---|---|---|
-| `1.1-the-1040ste.md` | what the 1040STE is, the family it belongs to, what shipped in the box, its specifications | `atari-st-emulation/02` §1, the service manual's parts list, `design/board-inventory.md` §1–§2, the STE-era articles in `research/st-magazines.md` |
-| `1.2-ports-and-controls.md` | every connector on the machine, what plugs into it, what the machine does with it, and what it cannot do | `design/board-inventory.md` §2.4, the component pages, `research/ste-analog-pads.md` |
-| `1.3-switching-on.md` | power-on, the boot sequence as a user sees it, the GEM desktop, disks, what a working machine looks like | `research/tos-rom-sourcing.md`, `atari-st-software/boot-os/01`, EmuTOS's `kbd_init`/boot path, the ADR 0010 on the shipped TOS |
-| `1.4-media-and-formats.md` | disks, images and what a user can load — the *user's* view of the media study | `research/floppy-media-and-images.md` (the whole study, distilled to what a reader needs) |
+| `1.1-the-machine.md` | what the machine is; where it comes from — one page on the ST and its family; what it can do: memory, the screen modes and their colours, sound, storage; and what it looks like, in pictures | ledger [14] (Atari Wiki, *Introduction to the STE*), `atari-st-hardware/ste-enhancements/01` §Component Evolution (the family, at capability level), `atari-st-hardware/architecture/04` §4 (the three modes and the palette), `ste_fsm_1991.pdf` (the 1991 manual's own specification) |
+| `1.2-what-you-plug-in.md` | every connector on the back, what plugs into it and what a user does with it; the colour-or-mono monitor that decides the whole display; the peripherals a 1990 owner has — mouse, joystick, external drive, printer, MIDI instrument | `design/board-inventory.md` §2.4, `atari-st-hardware/pins/01`–`09`, `ste-enhancements/04-new-io.md`, `05-pen-port.md`, `power-supply/01` |
+| `1.3-using-it.md` | switching on and then using it: the GEM desktop and its menus, the drive icons and the trash, inserting, formatting and copying disks, the resolutions you can actually see, the mouse in one port and a joystick in the other, the keys that matter | `atari-st-software/boot-os/01` §2–3, `research/floppy-media-and-images.md` §4 (geometry), `atari-st-hardware/architecture/04` §4, `pins/06`, EmuTOS's desktop source in `roms/emutos-1.4` (what the menus are) |
+| `1.4-media-and-formats.md` | disks, cartridges and hard disks as media; the formats the machine reads and writes, and what it will refuse | `research/floppy-media-and-images.md`, `atari-st-software/file-formats/01-boot-sector-and-disk-format.md` §2–3, `pins/05`, `pins/08`, `design/disk-path.md` |
+| `1.5-the-emulator-from-where-you-sit.md` | what changes when the machine is the emulator: which host key, mouse and pad become which ST device; how a disk becomes an image (and which images); which features of the original are not emulated, and what that costs a user | `README.md`, ADR 0010 (the TOS image), `design/emulator-limitations.md` §10, `research/floppy-media-and-images.md` §1 (the five readers), `design/subsystems-spec.md` §1 (what is out of scope: USART, MIDI, parallel) |
+
+**1.5 has a prerequisite that is not documentation.** The host-input mapping and the set of image formats the
+emulator accepts are *decisions* (`ours`), and no ADR records them yet. The chapter cannot describe them without
+inventing them, so 1.5's first deliverable is the ADR — the mapping table, the formats, the non-goals — validated by
+the owner, and only then the chapter that explains it.
 
 ### Part 2 — the machine as hardware (9 chapters)
 
@@ -255,6 +267,10 @@ Rules for it:
 - **A repo document is named with its path and section** — not "the GSTMCU study".
 - **An external source carries its ledger id** — the same one every study uses.
 - **A drawing is named with its sheet and, where a crop was read, the crop's path.**
+- **The book states what is true, not how we found out.** No chapter narrates a correction, a disagreement between two
+  documents, or a superseded number. The reader gets the latest confirmed value, once. Where an old value is still in
+  circulation and a reader will meet it, the chapter names the *consequence* — "the port is this, whatever its case
+  label says" — not the history. The history belongs in `research/`, and the open part in the register.
 - **A code fact is named with `path:line`** — and in Part 6 a TOS claim names *which* code: EmuTOS by
   `src/…:line`, real TOS by the function and the disassembly address, or `inferred from behaviour` when neither
   is readable. A paragraph that presents one as the other is the part's one fatal error.
@@ -357,6 +373,22 @@ the +2 on a taken branch, the read-modify-write's five states) with a worked rou
 - A diagram that would only repeat a table is not drawn. The bar is: does the reader see an *order* or an *overlap*
   that a table hides?
 
+### 6.5 Pictures, and where they come from
+
+Part 1 is the part a reader looks at before reading, so it carries photographs and screenshots — and each one is
+sourced and reproducible exactly as a claim is.
+
+- **Photographs of the machine** come from the owner's own hardware, credited to him, or from a document already in the
+  tree under a licence that allows the reuse. Never an unattributed image from the web.
+- **Atari's own drawings** (service manuals, assembly and mechanical sheets, schematics) are cropped by a script in
+  `book/tools/` that records the rectangle and hashes the source, as 2.2's figure already is, so a caption cannot drift
+  from its picture.
+- **Screenshots are captured, not collected**: a script in `book/tools/` runs an emulator that lives in the tree, with
+  every setting recorded in the script, and the caption names what produced the image and when. A capture of real
+  hardware is captioned as hardware, with its date.
+- **A picture that only decorates is cut.** The bar is the diagram's bar (§6.3): does the reader see something a
+  sentence cannot say?
+
 ### 6.4 The book's own vocabulary
 
 `GLOSSARY.md` is the machine's vocabulary, and the book must not invent synonyms. Where a chapter needs a word the
@@ -425,7 +457,7 @@ A reader of the finished book can do all of these without opening a document out
 
 ## 10. Definition of done for the phase
 
-1. `book/` holds the 43 chapters and 4 appendices of §3, each with its `In one page` box, its provenance lines,
+1. `book/` holds the 44 chapters and 4 appendices of §3, each with its `In one page` box, its provenance lines,
    its `Where this comes from`, and its `.audit.md` with zero `not found` rows.
 2. `scripts/check-book-sources.py` and `scripts/verify-book.sh` are green over the whole directory, and the
    manifest lists every chapter with its audit state.
