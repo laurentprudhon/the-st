@@ -1978,11 +1978,15 @@ public sealed partial class M68000
                 return;
 
             case 1:                                            // MOVEA — rrgm1/rrgl2, no flag call at all
-                //   ours: `rrgm1` is the word form's head — its `m_at`, the ALU and the flags are
-                //   `MoveScriptAsync`'s — and `rrgl1` the long one's (case 0); the tail is `rrgl2`,
-                //   named in `TrailingFetchAsync` too, where its read is.
+                //   ours: `rrgm1` is the word form's head when the source took no bus cycle and
+                //   `mrgm1` when it was a memory operand (the same latch off the source's read); its
+                //   `m_at`/`m_da[rx]`, the ALU and the flags are `MoveScriptAsync`'s, and `rrgl1` the
+                //   long form's (case 0). The tail is `rrgl2`, named in `TrailingFetchAsync` too, where
+                //   its read is.
                 //
                 // rrgm1 (279)  m_aob = m_au; m_ir = m_irc; m_pc = m_au; m_at = ext32(m_da[ry])
+                //              m_au = m_au + 2                                                        0
+                // mrgm1 (158)  m_aob = m_au; m_ir = m_irc; m_pc = m_au; m_da[rx] = ext32(m_dbin)
                 //              m_au = m_au + 2                                                        0
                 SetA(reg, size == 2 ? value : Ext32((ushort)value));
                 BeginFetchState();
@@ -2198,9 +2202,11 @@ public sealed partial class M68000
                 {
                     case 0:                                    // (xxx).w — raww1/maww2/b/mmrw3
                     {
-                        //   ours: `raww1` is the word form's address read and `rawl1` the long form's,
-                        //   both in a fetch state; the store is `WriteMoveAsync`'s (`maww2` or
-                        //   `rall3`+`mawl3`, named there).
+                        //   ours: the address read is one state with four names — `raww1` (the word
+                        //   form) and `rawl1` (the long one) when the source took no bus cycle,
+                        //   `maww1`/`mawl1` when it was a memory operand (whose `alu_and` is the source
+                        //   block's flags, and whose byte forms render `alu_and8`); the store is
+                        //   `WriteMoveAsync`'s (`maww2` or `rall3`+`mawl3`, named there).
                         //
                         // raww1 (2d9)  m_aob = m_au; m_pc = m_au; set_16l(m_at, m_da[ry])
                         //              m_au = ext32(m_dbin); alu_and(m_da[ry], 0xffff); sr_nzvc()
@@ -2208,6 +2214,10 @@ public sealed partial class M68000
                         // rawl1 (2dd)  m_aob = m_au; m_pc = m_au; set_16l(m_at, m_da[ry])
                         //              m_au = ext32(m_dbin); alu_and(m_da[ry], 0xffff); sr_nzvc()
                         //              read at m_aob                                                  4
+                        // maww1 (388)  m_aob = m_au; m_pc = m_au; m_au = ext32(m_aluo)
+                        //              alu_and(m_dbin, 0xffff); sr_nzvc(); read at m_aob             4
+                        // mawl1 (38c)  m_aob = m_au; m_pc = m_au; m_au = ext32(m_aluo)
+                        //              alu_and(m_dbin, 0xffff); sr_nzvc(); read at m_aob              4
                         BeginFetchState();                     // raww1 — m_pc = m_au
                         ushort absolute = await FetchAsync();
                         if (_busFaulted)
