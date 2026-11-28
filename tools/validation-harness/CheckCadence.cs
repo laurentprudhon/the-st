@@ -248,11 +248,12 @@ internal static class CadenceChecks
     }
 
     // =========================================================================================
-    // D. The write path keeps the part's clock: 531 bytes, 543 744 ticks, 6 250 a revolution.
+    // D. The write path's clock is the part's: 543 744 ticks, 6 250 bytes a revolution — and the span
+    //    the gate covers in them is the *track's* (ruled 2026-11-28, #129: §5.1 step 2's ceil).
     // =========================================================================================
     static void WriteKeepsThePartClock()
     {
-        Console.WriteLine("The write — the gate's span and Write Track's count are the part's, not the track's");
+        Console.WriteLine("The write — the gate's clock and Write Track's count are the part's; the span is the head's");
 
         var nominal = new Bench(DiskMedia.Formatted());
         long at = nominal.SpinUp();
@@ -265,9 +266,13 @@ internal static class CadenceChecks
         long longAt = stretched.SpinUp();
         long cadenceGate = stretched.Drive.IndexAt(longAt) + (long)WindowStart(3) * Revolution / LongBytes;
         var longWindow = stretched.Drive.WindowOf(3, cadenceGate);
-        Check(longWindow is { } lw && lw.EndTick - lw.StartTick == 543_744 && lw.End - lw.Start == 531,
-            "on a 6 283-byte track the same gate is still 543 744 ticks of the part's clock",
-            "the 531 part-bytes cover 534 track bytes — the mixed rate of design §5.1 step 2, #122's and deferred");
+
+        // The ruling (2026-11-28, #129, §5.1 step 2): the gate is a time window, so its 543 744 ticks
+        // are the part's on any track, and the span those ticks cover is the head's — ceil(531 × L / 6250).
+        long scaled = ((long)DiskLayout.WindowBytes * LongBytes + DiskLayout.TrackBytes - 1) / DiskLayout.TrackBytes;
+        Check(longWindow is { } lw && lw.EndTick - lw.StartTick == 543_744 && lw.Length == scaled,
+            "on a 6 283-byte track the same 543 744 ticks cover 534 bytes, and the window is those bytes",
+            $"{DiskLayout.WindowBytes} × 1 024 = 543 744 ticks = 16.992 ms; the head passes {543_744 / (Revolution / (double)LongBytes):F3} cells in them, so ceil({DiskLayout.WindowBytes} × {LongBytes:N0} / {DiskLayout.TrackBytes:N0}) = {scaled}");
 
         Check(Floppy.RevolutionTicks / Floppy.ByteTicks == 6_250,
             "Write Track still lays 6 250 bytes down a revolution — its own oscillator, not the track's count",
@@ -393,8 +398,40 @@ internal static class CadenceChecks
             "the gate opens on that instant: the erase coil is off one tick before it and on at it",
             $"{DiskDrive.EraseOnTicks} ticks = 500 µs after tick {gate:N0}; the nominal gate {nominalGate:N0} is {nominalGate - gate:N0} ticks later, where the coil would still be off");
 
+        // The span the ruling gave the gate (2026-11-28, §5.1 step 2): the content the part supplies is
+        // still its 531 bytes at the sector's own offsets, and the media marks the *covered* range's ends
+        // as splice — the three cells past the sector's field are the write current's tail, not old data.
+        var map = bench.Media.GetTrack(0, 0)!;
+        int firstData = dataMark + 1;
+        int wrongByte = -1;
+        for (int k = 0; k < DataBytes; k++)
+        {
+            if (map.ByteAt(firstData + k) != DiskLayout.Payload(3, k))
+            {
+                wrongByte = k;
+                break;
+            }
+        }
+
+        Check(wrongByte < 0,
+            "the 512 bytes land at the sector's own offsets, inside the wider span",
+            wrongByte < 0
+                ? $"bytes {firstData:N0}…{firstData + DataBytes - 1:N0} of {LongBytes:N0}"
+                : $"byte {wrongByte}: got ${map.ByteAt(firstData + wrongByte):X2}");
+
+        int covered = (int)(((long)DiskLayout.WindowBytes * LongBytes + DiskLayout.TrackBytes - 1) / DiskLayout.TrackBytes);
+        int coveredEnd = WindowStart(3) + covered - 1;
+        int fieldEnd = map.WindowOf(3) is { } field ? field.End - 1 : -1;
+        Check(IsSpliceAt(map, WindowStart(3)) && IsSpliceAt(map, coveredEnd) && !IsSpliceAt(map, fieldEnd),
+            "the media marks the gate's covered range: splice at both ends, and none where the sector's field ends",
+            $"splice at {WindowStart(3):N0} and {coveredEnd:N0}; the sector's own field still ends at {fieldEnd:N0}, its 531 bytes unchanged");
+
         Console.WriteLine();
     }
+
+    /// <summary>Whether the media marks <paramref name="offset"/> as one end of a write's splice.</summary>
+    static bool IsSpliceAt(TrackMap map, int offset) =>
+        map.Blocks.Any(block => block.Start == offset && (block.Flags & BlockFlags.WriteSplice) != 0);
 
     // =========================================================================================
     // The fixtures.

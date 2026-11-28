@@ -17,8 +17,12 @@ public enum DriveActivity
 
 /// <summary>
 /// The FDC's Write Sector window (§5.1): the byte range the write gate covers and the ticks it covers
-/// them at. <see cref="Start"/> is the gap-2 preamble, <see cref="End"/> one past the first gap-3 byte;
-/// on a 6 250-byte track that is 531 bytes and <c>EndTick − StartTick</c> is 543 744 ticks (16.992 ms).
+/// them at. <see cref="Start"/> is the gap-2 preamble and <see cref="End"/> one past the last byte the
+/// gate swept; on a 6 250-byte track that is the sector's own 531 bytes (gap 2 to the first gap-3 byte)
+/// and <c>EndTick − StartTick</c> is 543 744 ticks (16.992 ms). <b>The span is the head's, the clock is
+/// the part's</b>: the same 543 744 ticks cover <c>ceil(531 × Length / 6 250)</c> bytes of a longer track
+/// — 534 at 6 283 — so <see cref="Length"/> is that range while the content written into it stays the
+/// part's 531. Ruled 2026-11-28, #129 (§5.1 step 2).
 /// </summary>
 public readonly record struct WriteWindow(
     int Start,
@@ -464,12 +468,18 @@ public sealed class DiskDrive : IDiskDrive
     /// The Write Sector window for a sector of the track under the head, with the ticks the write gate
     /// would cover. The opening tick is the instant the head reaches the window's first byte — the track's
     /// own cadence, through <see cref="NextInstantOf"/> — so a controller that passes the gate's instant
-    /// (16 bytes before its first data byte) gets exactly that instant back (#129). The span is the part's
-    /// own clock: <b>531 bytes and 543 744 ticks on a 6 250-byte track</b>, and the same 543 744 ticks on a
-    /// longer one, where those 531 part-bytes cover 534 track bytes — <c>design/disk-drive-model.md</c>
-    /// §2.2's local mixed rate. Whether the window's <i>byte count</i> on a longer track keeps 531 or
-    /// scales to <c>ceil(531 × Length / 6 250)</c> is the owner's ruling owed on #129 and is not decided
-    /// here (§5.1 step 2).
+    /// (16 bytes before its first data byte) gets exactly that instant back (#129).
+    ///
+    /// <para>
+    /// <b>The span is the head's and the clock is the part's</b> (§5.1 step 2, ruled 2026-11-28 on #129).
+    /// The gate is a <i>time</i> window: the part lays its content down at its own 32 µs clock, so it is
+    /// <c>531 × 1 024 = 543 744 ticks</c> on any track. What those ticks cover is the track's — 531 bytes
+    /// on the ST's 6 250, and <c>ceil(531 × Length / 6 250) = 534</c> on a 6 283-byte track, where the
+    /// head is at 1 018.6 ticks a byte and the gate's last three cells hold the tail of the write current
+    /// rather than the bytes that were there. The extra cells are the media's splice, not content: the
+    /// controller still supplies 531 bytes and <see cref="WriteSector"/> hands them to
+    /// <see cref="DiskMedia.Replace"/> with the covered range.
+    /// </para>
     /// </summary>
     public WriteWindow? WindowOf(int sector, long now)
     {
@@ -480,8 +490,22 @@ public sealed class DiskDrive : IDiskDrive
         }
 
         long start = NextInstantOf(range.Start, now);
-        return new WriteWindow(range.Start, range.End, sector, start, start + DiskLayout.WindowBytes * DiskLayout.ByteTicks, range.Deleted);
+        int bytes = range.End - range.Start;
+        int covered = CoveredBytes(bytes, TrackLength);
+        return new WriteWindow(range.Start, range.Start + covered, sector, start, start + (long)bytes * DiskLayout.ByteTicks, range.Deleted);
     }
+
+    /// <summary>
+    /// How many of a track's bytes the gate's <paramref name="bytes"/> cells cover: the same count on a
+    /// track no longer than the ST's own 6 250, and <c>ceil(bytes × Length / 6 250)</c> on a longer one —
+    /// the part's clock and the track's cadence disagree only there (§5.1 step 2). A <i>shorter</i> track
+    /// is deliberately not scaled down: the part would still lay its 531 bytes down, and a window narrower
+    /// than the content it must hold is the wrap this model does not have.
+    /// </summary>
+    static int CoveredBytes(int bytes, int length) =>
+        length <= DiskLayout.TrackBytes
+            ? bytes
+            : (int)(((long)bytes * length + DiskLayout.TrackBytes - 1) / DiskLayout.TrackBytes);
 
     /// <summary>
     /// A sector write, in memory (§5.1): the capability, <c>WPRT</c>, <c>READY</c>, the 18 ms after the
