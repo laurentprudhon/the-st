@@ -1949,6 +1949,30 @@ public sealed partial class M68000
 
             case 2:                                            // (An) — mmrw1/mmrw2/mmrw3, rmrl1..rmrl3
             {
+                //   ours: the store's head is the *source's* class — `rmrw1` for a register or an
+                //   immediate one (`--op 3080`), `mmrw1` for a memory operand (`--op 3090`) — and a
+                //   long store is that class's two writes: `rmrl1`/`rmrl2`/`rmrl3` (`--op 2080`), where
+                //   `rmrl3` is the closing read, and `mmrl1`/`mmrl2` (`--op 2090`), whose closing read
+                //   is the loop's. `mmrw2` is the latch that hands the closing fetch its address
+                //   (`m_aob = m_pc`), and both classes' flags are the listing's pair — `sr_nzvc` on the
+                //   low word, `sr_nz_u` on the high one.
+                //
+                // rmrw1 (2fa)  m_aob = m_da[rx]; m_ir = m_irc; m_dbout = m_da[ry]; m_pc = m_au
+                //              m_au = m_da[rx] + 2; alu_and(m_da[ry], 0xffff); sr_nzvc()
+                //              write m_dbout at m_aob                                                 4
+                // mmrw1 (3ab)  m_aob = m_da[rx]; m_dbout = m_dbin; m_pc = m_au; m_au = m_da[rx] + 2
+                //              alu_and(m_dbin, 0xffff); sr_nzvc(); write m_dbout at m_aob             4
+                // rmrl1 (2f9)  m_aob = m_da[rx]; m_dbout = high16(m_da[ry]); m_alub = high16(m_da[ry])
+                //              m_pc = m_au; m_au = m_da[rx] + 2; write m_dbout at m_aob               4
+                // rmrl2 (23f)  m_aob = m_au; m_ir = m_irc; m_dbout = m_da[ry]; m_au = m_pc
+                //              alu_and(m_da[ry], 0xffff); sr_nzvc(); write m_dbout at m_aob           4
+                // rmrl3 (258)  m_aob = m_au; m_ird = m_ir; m_pc = m_au; m_au = m_au + 2
+                //              alu_and(m_alub, 0xffff); sr_nz_u(); read at m_aob                      4
+                // mmrl1 (3a9)  m_aob = m_da[rx]; m_dbout = m_alue; m_pc = m_au; m_au = m_da[rx] + 2
+                //              alu_and(m_dbin, 0xffff); sr_nzvc(); write m_dbout at m_aob             4
+                // mmrl2 (3aa)  m_aob = m_au; m_ir = m_irc; m_dbout = m_aluo; m_au = m_au + 2
+                //              alu_and(m_alub, 0xffff); sr_nz_u(); write m_dbout at m_aob             4
+                // mmrw2 (025)  m_aob = m_pc; m_ir = m_irc; m_au = m_pc + 2                            0
                 uint address = GetA(reg);
                 BeginFetchState();                             // mmrw1 — m_pc = m_au
                 await WriteMoveAsync(address, size, value,
@@ -1964,6 +1988,30 @@ public sealed partial class M68000
 
             case 3:                                            // (An)+ — mmiw1/mm iw2, rmil1..rmil3
             {
+                //   ours: `rmiw1`/`mmiw1` are the store, the source's class picking which, and `mmiw2`
+                //   is the state that both steps the register (`m_da[rx] = m_au`) and makes the closing
+                //   read — the one shape where the two are one state, which is why `SetA` sits before
+                //   `TrailingFetchAsync` here. A long store is `rmil1`/`rmil2`/`rmil3` (`--op 20c0`,
+                //   the step and the read in `rmil3`) or `mmil1`/`mmil2` then `mmiw2` (`--op 20d0`).
+                //
+                // rmiw1 (2fe)  m_aob = m_da[rx]; m_ir = m_irc; m_dbout = m_da[ry]; m_pc = m_au
+                //              m_au = m_da[rx] + 2; alu_and(m_da[ry], 0xffff); sr_nzvc()
+                //              write m_dbout at m_aob                                                 4
+                // mmiw1 (3af)  m_aob = m_da[rx]; m_ir = m_irc; m_dbout = m_dbin; m_pc = m_au
+                //              m_au = m_da[rx] + 2; alu_and(m_dbin, 0xffff); sr_nzvc()
+                //              write m_dbout at m_aob                                                 4
+                // rmil1 (2fd)  m_aob = m_da[rx]; m_dbout = high16(m_da[ry]); m_alub = high16(m_da[ry])
+                //              m_pc = m_au; m_au = m_da[rx] + 2; write m_dbout at m_aob               4
+                // rmil2 (23c)  m_aob = m_au; m_ir = m_irc; m_dbout = m_da[ry]; m_au = m_au + 2
+                //              alu_and(m_da[ry], 0xffff); sr_nzvc(); write m_dbout at m_aob           4
+                // rmil3 (23d)  m_aob = m_pc; m_ird = m_ir; m_da[rx] = m_au; m_au = m_pc + 2
+                //              alu_and(m_alub, 0xffff); sr_nz_u(); read at m_aob                      4
+                // mmil1 (3ad)  m_aob = m_da[rx]; m_dbout = m_alue; m_pc = m_au; m_au = m_da[rx] + 2
+                //              alu_and(m_dbin, 0xffff); sr_nzvc(); write m_dbout at m_aob             4
+                // mmil2 (3ae)  m_aob = m_au; m_ir = m_irc; m_dbout = m_aluo; m_au = m_au + 2
+                //              alu_and(m_alub, 0xffff); sr_nz_u(); write m_dbout at m_aob             4
+                // mmiw2 (349)  m_aob = m_pc; m_ird = m_ir; m_da[rx] = m_au; m_au = m_pc + 2
+                //              read at m_aob                                                          4
                 uint address = GetA(reg);
                 BeginFetchState();                             // mmiw1 — m_pc = m_au
                 await WriteMoveAsync(address, size, value,
@@ -1980,6 +2028,26 @@ public sealed partial class M68000
 
             case 4:                                            // -(An) — rmmw1/mmmw2, rmml1..mmmw2
             {
+                //   ours: the read comes first — `rmmw1`/`mmmw1` for the word forms, `rmml1`/`mmml1`
+                //   for the long ones, each `m_aob = m_au` and a read before the flags — and the store
+                //   follows. `mmmw2` is the state that steps the register (`m_da[rx] = m_au`) and
+                //   writes; the long form's low word is `rmml2`'s at An − 2 with the high half's
+                //   `sr_nz_u`, the high word is `mmmw2`'s at An − 4.
+                //
+                // rmmw1 (2f8)  m_aob = m_au; m_ir = m_irc; m_pc = m_au; m_au = m_da[rx] - 2
+                //              alu_and(m_da[ry], 0xffff); sr_nzvc(); read at m_aob                    4
+                // mmmw1 (38b)  m_aob = m_au; m_ir = m_irc; m_pc = m_au; m_au = m_da[rx] - 2
+                //              alu_and(m_dbin, 0xffff); sr_nzvc(); read at m_aob                      4
+                // rmml1 (2fc)  m_aob = m_au; m_ir = m_irc; m_pc = m_au; m_au = m_da[rx] - 2
+                //              alu_and(m_da[ry], 0xffff); sr_nzvc(); read at m_aob                    4
+                // rmml2 (23e)  m_aob = m_au; m_dbout = m_aluo; m_au = m_au - 2
+                //              alu_and(high16(m_da[ry]), 0xffff); sr_nz_u(); write m_dbout at m_aob   4
+                // mmml1 (38f)  m_aob = m_au; m_ir = m_irc; m_pc = m_au; m_au = m_da[rx] - 2
+                //              alu_and(m_dbin, 0xffff); sr_nzvc(); read at m_aob                      4
+                // mmml2 (34a)  m_aob = m_au; m_dbout = m_aluo; m_au = m_au - 2
+                //              alu_and(m_alub, 0xffff); sr_nz_u(); write m_dbout at m_aob             4
+                // mmmw2 (34b)  m_aob = m_au; m_ird = m_ir; m_dbout = m_aluo; m_da[rx] = m_au
+                //              m_au = m_pc + 2; write m_dbout at m_aob                                4
                 BeginFetchState();                             // rmmw1 — m_pc = m_au
                 await TrailingFetchAsync();                    // rmmw1 — the read comes *before* the store
                 if (_busFaulted)
