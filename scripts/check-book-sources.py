@@ -183,6 +183,32 @@ def check_manifest(ch: Chapter, root: Path) -> list[str]:
     return []
 
 
+def check_figure_manifests(root: Path) -> list[str]:
+    """A figure's provenance entry and its file must agree, in both directions.
+
+    The manifest is what makes a picture traceable; an entry with no file, or an image with no entry, is
+    the drift this check exists to catch — a deleted photograph leaves a licence record that claims the
+    book still carries it.
+    """
+    out = []
+    for manifest_path in sorted(root.glob("*/figures/MANIFEST.json")):
+        figs = manifest_path.parent
+        # a placeholder stands in for a capture that is only a request, and requests are their own record
+        reqs = figs / "REQUESTS.json"
+        pending = {Path(r["file"]).name for r in json.loads(reqs.read_text())} if reqs.exists() else set()
+        listed = set()
+        for e in json.loads(manifest_path.read_text()):
+            listed.add(e["file"])
+            if not (figs / e["file"]).exists():
+                out.append(f"figures: `{e['file']}` is in {manifest_path.relative_to(root)} but the file is missing")
+        for image in sorted(figs.iterdir()):
+            if image.suffix.lower() not in (".jpg", ".jpeg", ".png", ".svg"):
+                continue
+            if image.name not in listed and image.name not in pending:
+                out.append(f"figures: `{image.name}` has no provenance entry in {manifest_path.relative_to(root)}")
+    return out
+
+
 def main() -> int:
     ap = argparse.ArgumentParser()
     ap.add_argument("paths", nargs="*")
@@ -219,6 +245,11 @@ def main() -> int:
                 print(f"  {prob}")
         else:
             print(f"ok   {name}")
+
+    if not a.no_manifest:
+        for problem in check_figure_manifests(root):
+            failed += 1
+            print(f"FAIL {problem}")
 
     note = f" ({external} external citations listed, not resolved)" if external else ""
     print(f"\n{len(files) - failed}/{len(files)} files pass{note}")
