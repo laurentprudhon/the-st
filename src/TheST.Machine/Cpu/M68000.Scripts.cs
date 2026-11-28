@@ -2099,15 +2099,18 @@ public sealed partial class M68000
 
             case 5:                                            // (d16,An) — rmdw1/rmdw2/b/mmrw3
             {
-                //   ours: the displacement read is `rmdw1` (`(d16,An)`'s word form), `rmdl1` (its long
-                //   form) or `mmdw1` (either form with a memory source, which ALUs the extension word
-                //   and reads); the store is `WriteMoveAsync`'s, named there once for every class.
+                //   ours: the displacement read is one state with four names — `rmdw1` (`(d16,An)`'s
+                //   word form), `rmdl1` (its long form), `mmdw1` (either form with a memory source,
+                //   which ALUs the extension word and reads) and `mmdl1` (the long form with a memory
+                //   source); the store is `WriteMoveAsync`'s, named there once for every class.
                 //
                 // rmdw1 (2da)  m_aob = m_au; m_pc = m_au; m_au = ext32(m_dbin) + m_da[rx]
                 //              read at m_aob                                                          4
                 // rmdl1 (2de)  m_aob = m_au; m_pc = m_au; m_au = ext32(m_dbin) + m_da[rx]
                 //              read at m_aob                                                          4
                 // mmdw1 (38a)  m_aob = m_au; m_pc = m_au; m_au = ext32(m_aluo) + m_da[rx]
+                //              alu_and(m_dbin, 0xffff); sr_nzvc(); read at m_aob                      4
+                // mmdl1 (38e)  m_aob = m_au; m_pc = m_au; m_au = ext32(m_aluo) + m_da[rx]
                 //              alu_and(m_dbin, 0xffff); sr_nzvc(); read at m_aob                      4
                 BeginFetchState();                             // rmdw1 — m_pc = m_au
                 ushort displacement = await FetchAsync();
@@ -2131,8 +2134,46 @@ public sealed partial class M68000
 
             case 6:                                            // (d8,An,Xn) — rmxw0..rmxw3/rmdw2/b/mmrw3
             {
+                //   ours: the class's four listings, one set of states each — `rmxw0`…`rmxw3` for a
+                //   data-register source (`--op 3180`, `2180`), `mmxw0`…`mmxw3` for a memory operand
+                //   (`--op 3190`, `2190`), and the long forms' own names for the same code. `rmxw0`'s
+                //   `alu_ext` is `IdleAsync` (2 clocks, the index's own); `rmxw1` is the fetch state's
+                //   `m_pc = m_au` and the base's adder; `rmxw2`/`rmxw3` are the one state's two picks
+                //   on the extension's long-index bit (`m_t = m_irc & 0x0800`), its read `FetchAsync`
+                //   and its index add the address line — so they are named above the pair, as
+                //   `jsrx2`/`jsrx3` are. `step_movem()` is the MOVEM hook that state shares with the
+                //   walk, not a statement of this class. The store is `WriteMoveAsync`'s (`rmdw2`,
+                //   `rmdl2`/`rmdl3` + `rmrl3`; `maww2`, `mawl2`/`mawl3`, all named there), and the
+                //   closing `b`/`mmrw3` is `M68000.cs`'s.
+                //
+                // rmxw0 (1eb)  alu_ext(m_dbin)                                                        2
+                // mmxw0 (298)  alu_ext(m_aluo)                                                        2
+                // rmxl0 (1ef)  alu_ext(m_dbin)                                                        2
+                // mmxl0 (29c)  alu_ext(m_aluo)                                                        2
                 await IdleAsync();                             // rmxw0 — the index's own state
+                // rmxw1 (109)  m_aob = m_au; m_t = m_irc & 0x0800; m_pc = m_au
+                //              m_au = m_da[rx] + ext32(m_aluo)                                        0
+                // mmxw1 (101)  m_aob = m_au; m_t = m_irc & 0x0800; m_pc = m_au
+                //              m_au = m_da[rx] + ext32(m_aluo)                                        0
+                // rmxl1 (105)  m_aob = m_au; m_t = m_irc & 0x0800; m_pc = m_au
+                //              m_au = m_da[rx] + ext32(m_aluo)                                        0
+                // mmxl1 (10d)  m_aob = m_au; m_t = m_irc & 0x0800; m_pc = m_au
+                //              m_au = m_da[rx] + ext32(m_aluo)                                        0
                 BeginFetchState();                             // rmxw1 — m_pc = m_au, the read's address
+                // rmxw2 (128)  m_au = ext32(m_da[map_sp(m_irc >> 12)]) + m_au; read at m_aob
+                //              step_movem()                                                           4
+                // rmxw3 (1e8)  m_au = m_da[map_sp(m_irc >> 12)] + m_au; read at m_aob; step_movem()   4
+                // mmxw2 (028)  m_au = ext32(m_da[map_sp(m_irc >> 12)]) + m_au; alu_and(m_dbin, 0xffff)
+                //              sr_nzvc(); read at m_aob                                               4
+                // mmxw3 (0e8)  m_au = m_da[map_sp(m_irc >> 12)] + m_au; alu_and(m_dbin, 0xffff)
+                //              sr_nzvc(); read at m_aob                                               4
+                // rmxl2 (12c)  m_au = ext32(m_da[map_sp(m_irc >> 12)]) + m_au; read at m_aob
+                //              step_movem()                                                           4
+                // rmxl3 (1ec)  m_au = m_da[map_sp(m_irc >> 12)] + m_au; read at m_aob; step_movem()   4
+                // mmxl2 (02c)  m_au = ext32(m_da[map_sp(m_irc >> 12)]) + m_au; alu_and(m_dbin, 0xffff)
+                //              sr_nzvc(); read at m_aob                                               4
+                // mmxl3 (0ec)  m_au = m_da[map_sp(m_irc >> 12)] + m_au; alu_and(m_dbin, 0xffff)
+                //              sr_nzvc(); read at m_aob                                               4
                 ushort extension = await FetchAsync();
                 if (_busFaulted)
                 {
@@ -2292,9 +2333,10 @@ public sealed partial class M68000
         {
             //   ours: the store states of every class that reaches this branch — `rmrw1`/`mmrw1` for
             //   `(An)`, `rmiw1`/`mmiw1` for `(An)+`, `rmdw2` for `(d16,An)` and the indexed shape,
-            //   `maww2` for the memory-source store and the absolutes — named once, here, because the
-            //   write is here. The states' `m_pc = m_au`, ALU and flags are the caller's
-            //   (`MoveScriptAsync`, the case's `BeginFetchState`).
+            //   `maww2` for the memory-source store and `(xxx).w`, and `malw2` for the absolute-long
+            //   class (whose address is two words already taken) — named once, here, because the write
+            //   is here. The states' `m_pc = m_au`, ALU and flags are the caller's (`MoveScriptAsync`,
+            //   the case's `BeginFetchState`).
             //
             // rmrw1 (2fa)  m_aob = m_da[rx]; m_ir = m_irc; m_dbout = m_da[ry]; m_pc = m_au
             //              m_au = m_da[rx] + 2; alu_and(m_da[ry], 0xffff); sr_nzvc()
@@ -2311,6 +2353,8 @@ public sealed partial class M68000
             //              alu_and(m_da[ry], 0xffff); sr_nzvc(); write m_dbout at m_aob               4
             // maww2 (389)  m_aob = m_au; m_ird = m_ir; m_dbout = m_aluo; m_au = m_pc + 2
             //              write m_dbout at m_aob                                                     4
+            // malw2 (32e)  m_aob = merge_16_32(high16(m_at), m_dbin); m_ir = m_irc; m_dbout = m_aluo
+            //              m_au = m_pc + 2; write m_dbout at m_aob                                    4
             await WriteMoveWordAsync(address, (ushort)value);
             return;
         }
@@ -2398,8 +2442,10 @@ public sealed partial class M68000
                 return;
 
             default:                                           // BetweenWords
-                //   ours: the memory-source long stores — `mmrl1`/`mmrl2` (`(An)`) and `mmil1`/`mmil2`
-                //   (`(An)+`) — where the two words go out with the flags between them.
+                //   ours: the memory-source long stores — `mmrl1`/`mmrl2` (`(An)`), `mmil1`/`mmil2`
+                //   (`(An)+`) and `mall2`/`mall3` (the absolute-long class) — where the two words go
+                //   out with the flags between them; the address they write at is the class's own
+                //   (`m_aob = merge_16_32(high16(m_at), m_dbin)` is `FetchMoveAbsoluteLongAsync`'s pair).
                 //
                 // mmrl1 (3a9)  m_aob = m_da[rx]; m_dbout = m_alue; m_pc = m_au; m_au = m_da[rx] + 2
                 //              alu_and(m_dbin, 0xffff); sr_nzvc(); write m_dbout at m_aob             4
@@ -2409,6 +2455,9 @@ public sealed partial class M68000
                 //              alu_and(m_dbin, 0xffff); sr_nzvc(); write m_dbout at m_aob             4
                 // mmil2 (3ae)  m_aob = m_au; m_ir = m_irc; m_dbout = m_aluo; m_au = m_au + 2
                 //              alu_and(m_alub, 0xffff); sr_nz_u(); write m_dbout at m_aob             4
+                // mall2 (329)  m_aob = merge_16_32(high16(m_at), m_dbin); m_dbout = m_aluo
+                //              m_au = merge_16_32(high16(m_at), m_dbin) + 2; alu_and(m_at, 0xffff)
+                //              sr_nzvc(); write m_dbout at m_aob                                      4
                 MoveLongLowFlags(value);                       // mmrl1 / mall2
                 await WriteMoveWordAsync(address, (ushort)High16(value));
                 if (_busFaulted)
@@ -2416,6 +2465,8 @@ public sealed partial class M68000
                     return;
                 }
 
+                // mall3 (32a)  m_aob = m_au; m_ir = m_irc; m_dbout = m_aluo; m_au = m_pc + 2
+                //              alu_and(m_alub, 0xffff); sr_nz_u(); write m_dbout at m_aob             4
                 MoveLongHighFlags(value);                      // mmrl2 / mall3
                 await WriteMoveWordAsync(address + 2, (ushort)Low16(value));
                 return;

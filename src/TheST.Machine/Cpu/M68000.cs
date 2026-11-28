@@ -825,6 +825,14 @@ public sealed partial class M68000 : Chip
         // the pair's prefetch-first, when the class ran it, has already paid one of the two. What the
         // closing steps read are the stream's own next two words: the class consumed two words with one
         // read (`_queueShort`), so the queue is a word short and `_au` names the next opcode itself.
+        //
+        //   ours: the class's second read is `malw3` — the state is `RefillAsync`'s too (a transfer's
+        //   first read at its target), so it is named in both places and the order test leaves it out.
+        //   The word it reads is the class's low address word or the prefetch-first one `_irc` already
+        //   holds, and the second read is the pair's `mmrw3`.
+        //
+        // malw3 (1e1)  m_aob = m_au; m_movemr = m_dbin; m_pc = m_au; m_ftu = m_dbin; m_au = m_au + 2;
+        //              read at m_aob                                                                  4
         ushort first = _ircValid ? _irc : await ReadQueueWordAsync(_au);
         _ircValid = false;
         if (_busFaulted)
@@ -990,9 +998,29 @@ public sealed partial class M68000 : Chip
     /// </summary>
     async ValueTask<uint> FetchMoveAbsoluteLongAsync()
     {
+        //   ours: the address's two words for one read. The class's first read is `ralw1`/`rall1` when
+        //   the source took no bus cycle and `malw1`/`mall1` when it was a memory operand — whose
+        //   `m_pc = m_au` and `alu_and(...)`/`sr_nzvc` are the caller's `BeginFetchState` and the source
+        //   block's flags — and the low word is taken out of the queue instead of read, which is
+        //   `ralw2`/`rall2`'s `m_au = merge_16_32(...)` without its `read at m_aob`: that read is the
+        //   prefetch-first `TrailingFetchAsync` the case runs for this class, and a memory operand's is
+        //   the closing steps' first (`malw3`, below).
+        //
+        // ralw1 (1ea)  m_aob = m_au; set_16h(m_at, m_dbin); m_au = m_au + 2; read at m_aob            4
+        // rall1 (1ee)  m_aob = m_au; set_16h(m_at, m_dbin); m_au = m_au + 2; read at m_aob            4
+        // malw1 (32b)  m_aob = m_au; m_pc = m_au; set_16h(m_at, m_aluo); alu_and(m_dbin, 0xffff)
+        //              sr_nzvc(); read at m_aob                                                       4
+        // mall1 (30f)  m_aob = m_au; m_pc = m_au; set_16l(m_at, m_dbin); set_16h(m_at, m_aluo)
+        //              alu_and(m_alub, 0xffff); read at m_aob                                         4
         uint high = await FetchAsync();
         if (_busFaulted) return 0;
 
+        // ralw2 (2bb)  m_aob = m_au; m_pc = m_au; set_16l(m_at, m_da[ry])
+        //              m_au = merge_16_32(high16(m_at), m_dbin); alu_and(m_da[ry], 0xffff); sr_nzvc()
+        //              read at m_aob                                                                  4
+        // rall2 (2bf)  m_aob = m_au; m_pc = m_au; set_16l(m_at, m_da[ry])
+        //              m_au = merge_16_32(high16(m_at), m_dbin); alu_and(m_da[ry], 0xffff); sr_nzvc()
+        //              read at m_aob                                                                  4
         uint low = _ir;
         AuPlusTwo();               // the low word is consumed here, not by a pop of its own
         _queueShort = true;
