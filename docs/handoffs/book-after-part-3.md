@@ -5,7 +5,7 @@ head and the "As written" block at its tail) · `docs/handoffs/book-after-part-2
 `docs/handoffs/documentation-phase.md` (the phase brief).
 
 **State at the push that carries this file**: Parts 1, 2 and **3** are written and audited — **19 chapters**, gate
-green, #110 closed. Part 3 is five chapters and 1 150 lines: 3.1 clocks, 3.2 video timing, 3.3 bus slots and
+green, #110 closed. Part 3 is five chapters and 1 130 lines: 3.1 clocks, 3.2 video timing, 3.3 bus slots and
 arbitration, 3.4 refresh and the two DMA streams, 3.5 one frame end to end. Nineteen of forty-four chapters are now
 written.
 
