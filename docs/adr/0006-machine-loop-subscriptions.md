@@ -1,4 +1,4 @@
-# The machine loop: one queue, three entry kinds, two read shapes
+# The machine loop: one queue, two entry kinds, two read shapes
 
 The engine has no "wake" call. There is a queue ordered by instant; firing its head is the only thing
 that ever happens. What needs deciding is who fills it: the chip itself, by dating an instant it
@@ -82,6 +82,20 @@ of triggers.
 > of the same-instant tie-break. That is a scheduler shape (#48's census), not a subscription one, and it
 > is not changed here.
 
+> ### Correction — 2026-11-28 (book 4.2's plan; here the code is the record)
+>
+> Three things below were written before the engine settled and were never amended. **The queue holds two entry
+> kinds, not three**: a chip's own date stopped being an entry with #40 (invariant 2's note of 2026-11-14), so this
+> file's title and §Decision's first heading contradicted its own invariant. **`Resume` is not created by "a dated
+> read coming due"**: a date the chip computes is now held in the chip and is never enqueued, and a `Resume` comes
+> from a subscription firing or from a `WriteAndWait` / `ReadAt` whose instant has already been reached. **And the
+> loop listing carried a priority field** the 2026-11-06 revision had already removed, and had no arm for the held
+> date. The three are corrected in place; no decision, rate or instant changes.
+>
+> The engine as it stands: `Engine.NextInstant()` takes the minimum of the queue's head and the chips' dates, and
+> `DrainInstant(t)` merges the two by arrival number — a held date keeps exactly the position its queue entry would
+> have had — draining entries born while draining, as before.
+
 ## Context
 
 - ADR 0003 fixed the ordering, the queue and the ownership of a chip's clock, and left two things
@@ -102,12 +116,15 @@ of triggers.
 
 ## Decision
 
-### Three queue entry kinds, and nothing else
+### Two queue entry kinds, and nothing else
 
 | Kind | Created by | Meaning |
 |---|---|---|
-| `Resume(cont, chip, t)` | a dated read coming due; a subscription being fired | resume this coroutine at `t` |
-| `ApplyWrite(wire, t, driver, mask, value)` | a write dated in the future | append this record at `t` and fire subscriptions |
+| `Resume(cont, chip, t)` | a subscription firing; a `WriteAndWait` or a `ReadAt` whose instant is already reached | resume this coroutine at `t` |
+| `ApplyWrite(wire, t, driver, mask, value, waiter?)` | a write dated in the future — carrying the waiter when it is an awaited write | append this record at `t`, fire its subscriptions, then resume the waiter |
+
+A chip's own date is **not** an entry (invariant 2's note): it is held in the chip, and the loop takes its minimum
+over the chips' dates each batch.
 
 A write dated "now" is applied inline (log append + subscription drain) rather than queued; only
 future-dated writes occupy the queue. The one exception is an **awaited** write, `await WriteAndWait`:
@@ -118,26 +135,30 @@ instruction runs behind its record's receivers (ADR 0008 §2).
 
 - **`ReadAt(instant, wire)` — dated, a self-wake.** The chip computed the instant: the next DRAM slot,
   a timer expiry, a group boundary, a FIFO deadline. If the instant is already reached, the value is
-  resolved on the chip's own stack and it never suspends (ADR 0002's fast path). Otherwise it enqueues
-  a `Resume` at that instant and does not care who writes anything.
+  resolved on the chip's own stack and it never suspends (ADR 0002's fast path). Otherwise it **holds a
+  date in the chip** (`Chip.HoldDate`) and does not care who writes anything; the date is not a queue
+  entry, and the loop's next instant is the minimum over the chips' dates as well as the queue's head.
 - **`ReadNext(from, wire)` — undated, a subscription.** The chip asks to be resumed at the instant the
   wire next changes at or after `from`. If a record already exists at or after `from`, the read
   resolves on the stack. Otherwise the continuation is registered in `subs[wire]`.
 
-That is the whole primitive set a chip knows: `Write`, `ReadAt`, `ReadNext`, `advance`.
+That is the whole primitive set a chip knows: `Write`, `await WriteAndWait`, `ReadAt`, `ReadNext`, `advance` —
+five verbs, and no sleep, lock, yield, host clock or scheduler handle.
 
 ### The loop
 
 ```
-while Q not empty:
-    (t, prio, _) = Q.peek();  item = Q.pop();  machineTime = t
-    match item:
+while (t = min(queue head, min over chips of chip.date)) <= endInstant:
+    machineTime = t
+    drain every entry stamped t and every chip's date at t, merged by arrival number —
+    entries born while draining are drained too
       ApplyWrite: log.append(wire, t, driver, mask, value)
-                  for s in subs[wire] where s.from <= t:      # each fires once
+                  for s in subs[wire] where s.from <= t and s.afterSeq < record.seq:
                       subs[wire].remove(s)
-                      Q.push((t, seq++), Resume(s.cont, s.chip))
-      Resume:     chip.clock = t                              # drops the chip's held date, if any
-                  run chip until it suspends (one `Read`) or finishes an iteration
+                      Q.push(Resume(s.cont, s.chip, t))
+                  if waiter: Q.push(Resume(waiter.cont, waiter.chip, t))
+      Resume:     chip.clock = t; drop the chip's held date, if any; run until it suspends
+      date:       chip.clock = t; run until it suspends
 ```
 
 ### Ordering, stated once
