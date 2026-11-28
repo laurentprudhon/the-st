@@ -1887,9 +1887,18 @@ public sealed partial class M68000
         int destinationReg = (op >> 9) & 0x7;
         bool predecrement = (op & 0x0008) != 0;
 
-        // The memory form's own idle state (`asxw1`/`asxb1`, 2 clocks) — the register form has none
-        // and is exact without it. Only the byte and word sizes reach this method: the long form is
-        // the `asxl` block (M68000.Scripts.cs, ExchangeLongAsync), whose single idle sits with it.
+        //   ours: only the byte and word sizes reach this method — the long form is the `asxl` block
+        //   (`ExchangeLongAsync`), whose own idle sits with it — and this handler is the listing's
+        //   five states one call site each: `asxw1`'s `m_au = m_da[ry] − …` is the source's
+        //   `PredecrementAsync` and `asxw3`'s the destination's, because each call steps its register
+        //   and then reads (`asxw2`'s commit before `asxw3`'s read). `asxw5`'s `read at m_aob` is the
+        //   prefetch, which this core issues *before* the two reads (#76 — the memory forms charge no
+        //   own clocks, and MAME's frame still saves one prefetch deeper) where the listing runs it
+        //   after them, and its `alu_addx` is the flag call below. The listing quoted is the word
+        //   form's (`--op d148`); `--op d108` is the same five names with `alu_and8`, `alu_addx8` and
+        //   the byte lane's `set_8xl`.
+        //
+        // asxw1 (10f)  m_alub = m_dbin; m_pc = m_au; m_dcr = 0; m_au = m_da[ry] - 2                   2
         if (predecrement)
         {
             await IdleAsync();
@@ -1905,6 +1914,7 @@ public sealed partial class M68000
 
         if (predecrement)
         {
+            // asxw2 (131)  m_aob = m_au; m_da[ry] = m_au; alu_and(m_dbin, 0xffff)                     0
             source = await PredecrementAsync(sourceReg, size);
 
             // The source's read decides the rest: if it faulted, the destination register is untouched.
@@ -1912,6 +1922,9 @@ public sealed partial class M68000
             // predecrement, so `ADDX.w -(A2), -(A6)` leaves A6 where it was (FINDINGS row 39).
             if (_busFaulted) return;
 
+            // asxw3 (132)  m_au = m_da[rx] - 2; read at m_aob                                         4
+            // asxw4 (04a)  m_aob = m_au; m_ir = m_irc; m_alub = m_dbin; m_at = m_au; m_da[rx] = m_au
+            //              read at m_aob                                                              4
             destination = await PredecrementAsync(destinationReg, size);
             if (_busFaulted) return;
         }
@@ -1926,6 +1939,8 @@ public sealed partial class M68000
             ? (destination - source - extended) & SizeMask(size)
             : (destination + source + extended) & SizeMask(size);
 
+        // asxw5 (065)  m_aob = m_pc; m_au = m_at; alu_addx(m_alub, m_dbin); sr_xnzvc_u()
+        //              read at m_aob                                                                  4
         // the extend bit is read inside the flag setter, from the status as it stands before the
         // flags move — passing `source + extended` here would count it twice
         if (subtract) SetExchangeFlags(true, source, destination, result, size);

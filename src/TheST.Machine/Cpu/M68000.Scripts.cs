@@ -3072,11 +3072,12 @@ public sealed partial class M68000
             return;
         }
 
-        // asxl1 — `m_pc = m_au` and the memory form's one idle state (2 clocks)
+        // asxl1 (10b)  m_alub = m_dbin; m_pc = m_au; m_dcr = 0; m_au = m_da[ry] - 2                   2
         BeginFetchState();
         await IdleAsync();
         _alub = _dbin;
 
+        // asxl2 (048)  m_aob = m_au; m_alub = m_dbin; m_au = m_au - 2; read at m_aob                  4
         _dbin = await ReadWordAsync(GetA(ry) - 2);         // asxl2 — the source's low word, at A − 2
         if (_busFaulted)
         {
@@ -3084,11 +3085,15 @@ public sealed partial class M68000
             return;
         }
 
-        // asxl3 — the source's register commits <b>after</b> the low word came back, so a first read
-        // that faults leaves it where it stood (the word form's asxw2 commits before its read)
+        //   ours: the register commits <b>after</b> the low word came back, so a first read that
+        //   faults leaves it where it stood (the word form's `asxw2` commits before its read), and
+        //   the listing's `m_au = m_au - 2` and this four-byte step are the one `SetA` here.
+        //
+        // asxl3 (139)  m_aob = m_au; m_da[ry] = m_au; alu_and(m_dbin, 0xffff)                         0
         SetA(ry, GetA(ry) - 4);
         uint sourceLow = _dbin;                            // asxl3 — alu_and(m_dbin, 0xffff)
 
+        // asxl4 (13a)  m_au = m_da[rx] - 2; read at m_aob                                             4
         _dbin = await ReadWordAsync(GetA(ry));             // asxl4 — the source's high word, at A − 4
         if (_busFaulted)
         {
@@ -3097,6 +3102,7 @@ public sealed partial class M68000
         }
 
         uint sourceHigh = _dbin;
+        // asxl5 (04c)  m_aob = m_au; m_alub = m_dbin; m_au = m_au - 2; read at m_aob                  4
         _alub = _dbin;                                     // asxl5 — m_alub = the source's high word
 
         uint destinationAddress = GetA(rx) - 2;            // asxl4/asxl5
@@ -3108,6 +3114,8 @@ public sealed partial class M68000
         }
 
         uint destinationLow = _dbin;
+        // asxl6 (047)  m_aob = m_au; m_at = m_au; m_da[rx] = m_au; m_au = m_au + 2
+        //              alu_addx(m_aluo, m_dbin); sr_xnzvc_u(); read at m_aob                          4
         SetA(rx, GetA(rx) - 4);                            // asxl6 — the destination commits
 
         _dbin = await ReadWordAsync(GetA(rx));             // asxl6 — the destination's high word
@@ -3130,12 +3138,16 @@ public sealed partial class M68000
         // have one observable value.
         SetExchangeFlags(subtract, source, destination, result, 2);
 
+        // asxl7 (061)  m_aob = m_au; m_ir = m_irc; m_dbout = m_aluo; m_au = ext32(m_dbin)
+        //              write m_dbout at m_aob                                                         4
         await WriteWordAsync(destinationAddress, (ushort)Low16(result));   // asxl7 — low word, before the read
         if (_busFaulted)
         {
             return;
         }
 
+        // asxl8 (062)  m_aob = m_pc; m_au = m_at; alu_addx(m_alub, m_dbin); sr_xnzvc_u()
+        //              read at m_aob                                                                  4
         await TrailingFetchAsync();                        // asxl8 — the instruction's one read
         if (_busFaulted)
         {
