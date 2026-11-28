@@ -163,7 +163,7 @@ takes the CPU to the spurious vector 24. `IRQ`'s row is unchanged: Timers and ev
 
 | Wire | Driver | Subscriber | Resolver | Class | Wake condition | Rate/frame | Basis |
 |---|---|---|---|---|---|---|---|
-| `BR` (29 in, `BGO` 27 out) | Disk DMA, relayed by the System Control Unit; Blitter directly (`U101.13`) | CPU | **wired-OR (open collector)** | 1 | a burst wants the bus | 1 per transfer | two possible drivers — #23 must confirm the resolver |
+| `BR` (29 in, `BGO` 27 out) | Disk DMA, relayed by the System Control Unit; Blitter directly (`U101.30`) | CPU | **wired-OR (open collector)** | 1 | a burst wants the bus | 1 per transfer | two possible drivers — #23 must confirm the resolver. **Corrected 2026-11-28** (from `research/blitter-implementation.md` §3.4 and register row B4): this row said `U101.13`, which is `D13`; the blitter's request pad is 30, and its grant pads are `BGI` 28, `BGO` 37, `BGACK` 29, `BGKI` 40 |
 | `BG` (28 in / `BGI`) | CPU | the requesting burst owner | wired-OR | 1 | the CPU has finished its cycle | 1 per transfer | the CPU stops driving; a real state change |
 | `BGACK` (26) | the burst owner | CPU | wired-OR | 1 | the device has taken / released the bus | 2 per transfer (assert + release) | the release is a crossing: the CPU resumes |
 | `RDY` (38 → 135) | Disk | System Control Unit | single-driver, active low | 1 | **one sixteen-byte FIFO has filled** — a burst, not a transfer | ~39 bursts a frame = 234 records (2026-11-21) | the System Control Unit's part is a relay into `BR`; the relay adds no wake |

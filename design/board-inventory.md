@@ -834,7 +834,7 @@ without a pin (`U400.HSYNC`).
 | IPL0/IPL1/IPL2 | U400.33, .34, .35 · U100.28, .29, .30 | interrupt priority, **driven by the GSTMCU alone**. The MFP has no IPL pins: it raises `IRQ` (U203.32) into the GSTMCU, which combines it with VBL (level 4) and HBL (level 2) and drives the highest asserted level (MFP = 6). Corrected 2026-11-05 from the 68901 pin table (§3.8, pin 32 `IRQ`, 33 `IEO`, 34 `IEI`, 45 `IACK`) — the earlier note "driven by MFP + GSTMCU" was wrong |
 | IACK | U400.83 · U203.45 · U200/U201 | interrupt acknowledge chain |
 | VPA / VMA | U400.25 · U100 · U101.23, .21 | MFP auto-vector / 6800 peripheral cycle |
-| BR / BG / BGACK | U400.29, .28, .27, .26 · U100 (unverified pins) · U101.13, .11 | bus arbitration for DMA and blitter |
+| BR / BG / BGACK | U400.29, .28, .27, .26 · U100 (unverified pins) · U101.30 (`BR`), .28 (`BGI`), .37 (`BGO`), .29 (`BGACK`), .40 (`BGKI`) | the grant chain: request and acknowledge **wired-OR**, the grant point to point. **Corrected 2026-11-28** (book 2.3, from `design/emulator-limitations.md` B4 and `research/blitter-implementation.md` §3.4): this row used to carry `U101.13, .11`, which are `D13` and `D11`; the blitter's grant pads are the five above |
 | CLK (8 MHz) | U303 (8.010613 MHz osc) → U100.34 · U400.CLK · U300.39 · U401.53 | the same oscillator's net is `SCLK` (below), so the CPU, the DMA, the Shifter's sound divider and the FDC share one 8 MHz clock |
 | SCLK | U303 → U401.33 (in) · **U301.18 (`CLK`)** | 8.010613 MHz. **Added 2026-11-28**: the FDC's clock, owner-traced on sheet 3 (`research/standard-parts-implementation.md` §4.2) |
 | CLK8 / CLK4 / CLK2 | U400.3, .4, .5 → U401.FCLK, U300, MFP | divided pixel clocks |
