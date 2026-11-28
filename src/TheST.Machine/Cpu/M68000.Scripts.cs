@@ -692,6 +692,8 @@ public sealed partial class M68000
         //              sr_nzvc()                                                                      0
         // cpml1 (1d7)  m_aob = m_au; m_ir = m_irc; m_pc = m_au; m_at = ext32(m_dbin)
         //              alu_sub(m_dbin, m_da[rx]); sr_nzvc()                                           0
+        // cprm1 (1d9)  m_aob = m_au; m_ir = m_irc; m_pc = m_au; m_at = ext32(m_da[ry])
+        //              alu_sub(m_da[ry], m_da[rx]); sr_nzvc()                                         0
         // cprm2 (174)  alu_subc(high16(m_at), high16(m_da[rx])); sr_nzvc_u(); read at m_aob           4
         // cprl2 (173)  alu_subc(high16(m_da[ry]), high16(m_da[rx])); sr_nzvc_u(); read at m_aob       4
         // rcal2 (239)  alu_subc(high16(m_dt), high16(m_da[ry])); sr_nzvc_u(); read at m_aob           4
@@ -1839,8 +1841,22 @@ public sealed partial class M68000
     async ValueTask CompareWordTailAsync(uint source, uint destination)
     {
         uint result = WordAlu(AluLong.Sub, source, destination);
+        //   ours: one subtract and one flags call carry four heads — `cpmw1` when the operand came from
+        //   memory (`--op b050`), `cprw1` when it was a register (`b040`), `cpdw1` when the *destination*
+        //   is the memory side (`0c50`, `CMPI`'s form) and `rcaw1` for an immediate against a data
+        //   register (`0c40`); the one read after the flags is `rcaw2` (`mmrw3` for a memory
+        //   destination, named in `M68000.cs`).
+        //
+        // cpmw1 (1d3)  m_aob = m_au; m_ir = m_irc; m_pc = m_au; m_at = ext32(m_dbin)
+        //              alu_sub(m_dbin, m_da[rx]); sr_nzvc()                                           0
+        // cprw1 (1d1)  m_aob = m_au; m_ir = m_irc; m_pc = m_au; m_at = ext32(m_da[ry])
+        //              alu_sub(m_da[ry], m_da[rx]); sr_nzvc()                                         0
+        // cpdw1 (087)  m_aob = m_au; m_ir = m_irc; m_pc = m_au; m_au = m_au + 2; alu_sub(m_dt, m_dbin)
+        //              sr_nzvc()                                                                      0
+        // rcaw1 (108)  m_aob = m_au; m_ir = m_irc; m_pc = m_au; alu_sub(m_dt, m_da[ry]); sr_nzvc()    0
         SetWordFlags(AluLong.Sub, source, destination, result, extend: false);   // cpmw1 — X untouched
 
+        // rcaw2 (23a)  m_ird = m_ir; m_au = m_pc + 2; read at m_aob                                   4
         await TrailingFetchAsync();                                // rcaw2
     }
 
