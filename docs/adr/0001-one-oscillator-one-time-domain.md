@@ -11,8 +11,13 @@ a permanent second-rate mechanism for a difference below measurement.
 
 ## Context
 
-- A PAL STE has two crystals: the 32.084988 MHz master (CPU = 8.021247 MHz) and a separate
-  8.010613 MHz sound oscillator, `ATARI_STE_EXT_OSC` / SCLK / OSC U303 in Hatari's clock table.
+- A PAL STE has two crystals: the 32.084988 MHz master and a separate 8.010613 MHz oscillator,
+  `ATARI_STE_EXT_OSC` / SCLK / OSC U303 in Hatari's clock table.
+  **Correction — 2026-11-28 (book 3.1's plan, owner's ruling).** This bullet said "(CPU = 8.021247 MHz)",
+  i.e. the master divided by four. The board's own reading puts the **68000 on `U303`'s 8.010613 MHz**
+  (`design/board-inventory.md` §2.3, §4.1: `U303` → `U100.34`, `U400.CLK`, `U300.39`, `U401.53`), and the
+  master on the video side; 32.084988 / 8.010613 = **4.00531** is the ratio this ADR is about, so nothing
+  below changes. The rule that settled it: the newest silicon research wins, and anything older is suspect.
 - SCLK is **not** the master divided by four: the ratio is 4.00531. Its clocked subsystems are the
   DMA audio divider, the WD1772 floppy controller, and the YM2149 via SCLK/4 = 2.002653 MHz — so the
   "sound clock" is the clock of the audio, floppy-speed and PSG cluster, not of the audio alone.

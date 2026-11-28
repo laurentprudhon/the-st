@@ -4,7 +4,7 @@
 rulings at its head) · `docs/handoffs/book-after-part-2c.md` (Part 2's traps, still live) ·
 `docs/handoffs/documentation-phase.md` (the phase brief).
 
-**State at `95bc9d4`**: Part 1 and **all of Part 2** are written and audited — 14 chapters, gate green, #109 closed. The
+**State at the push that carries this file**: Part 1 and **all of Part 2** are written and audited — 14 chapters, gate green, #109 closed. The
 **plan for Part 3 (#110, five chapters, 3.1–3.5) was posted and approved on 2026-11-28**, with four rulings, and **no
 prose has been written**: this session stopped at the approval, deliberately, so the next one starts from a plan the
 owner has read.
@@ -15,10 +15,12 @@ owner has read.
 
 1. **`book/tools/draw-timing.py` is built in 3.2** — its first figure is one low-resolution line; 3.3 reuses it for the
    grant window; 3.5's frame strip is conditional and 5.6's diagrams remain 5.6's.
-2. **The inventory wins on the 68000's clock**: `U303` (8.010613 MHz) clocks it, not the 32.084988 MHz master ÷ 4, and
-   **ADR 0001 gains a dated note** in the chapters' commit.
-3. **The retired refresh figure is retired everywhere**: a line's blanking offers 48 internal slots, refresh may want
-   **≤32** of them (one row per 2 µs), and **ADR 0011 §2's "≈8.2" gets a dated note** in the same commit.
+2. **The inventory wins on the 68000's clock**: `U303` (8.010613 MHz) clocks it, not the 32.084988 MHz master ÷ 4.
+   **ADR 0001's Context is corrected, with a date** — landed with this handoff, not deferred to the chapters'
+   commit, because a stale ADR is what the next session would quote.
+3. **The retired refresh figure is retired everywhere**: a line's blanking offers 48 internal slots and refresh may
+   want **≤32** of them (one row per 2 µs). **ADR 0011 §2's "≈8.2" is corrected, with a date** — landed with this
+   handoff too.
 4. **The standing rule, and it is the owner's**: *the latest silicon implementation research always wins; be suspicious
    of anything written before it.* An ADR, a design file, a handoff and a ticket body are all older than the study that
    last read the recovered design. A chapter cites the study, corrects the older document with a date, and prints one
@@ -63,9 +65,9 @@ regenerate byte-identically because their layout code is shared.
    Then 3.3 (which reuses the tool), 3.4, 3.5. One commit, one push, #110 closed, its note on #111, and the handoff
    `book-after-part-3.md`.
 
-**Two corrections land in that commit, and they are not optional**: the dated note in ADR 0001's Context (which crystal
-clocks the 68000) and the dated note in ADR 0011 §2 (≤32 refresh slots). Both are the owner's ruling, and both are the
-kind of thing a later session will otherwise re-quote wrong.
+**The two ADR corrections are already landed** (`docs/adr/0001…` Context, `docs/adr/0011…` §2, both dated
+2026-11-28), so 3.1 and 3.4 cite the corrected documents rather than correcting them again. If a chapter's evidence
+moves another older document, the same rule applies: correct it in place with a date, in the chapter's own commit.
 
 ---
 

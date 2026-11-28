@@ -81,7 +81,12 @@ Three consequences, each of which the model must reproduce:
    external phase's RAS term requires a registered CPU access, `gstmcu.v:620`), and video never takes
    the external slot.
 2. **Refresh is filler, never a preemptor.** Its expiry can fall inside a window and is deferred to the
-   next blanking slot. Blanking offers 48 internal slots per line against ≈8.2 refresh + ≤3.2 sound.
+   next blanking slot. Blanking offers 48 internal slots per line against **≤32** refresh + ≤3.2 sound
+   (**corrected 2026-11-28**, book 3.1's plan, owner's ruling: this said "≈8.2", the *part's* 7.8 µs floor
+   divided into a line. The recovered design's refresh address counter walks one row per 2 µs on the 500 kHz
+   tap, so a 64 µs line can owe 32 — `research/gstmcu-silicon-implementation.md` §5.2,
+   `research/memory-bus-slots.md` §4's correction of 2026-11-21. The budget still closes, with a third of
+   blanking idle).
 3. **A wider display window costs refresh and sound their slots, and costs the CPU nothing.** No stretch
    mechanism exists in the reconstruction, and neither Hatari nor Steem models CPU contention at all —
    both derive the video counter from the line's cycle position (`mmu.cpp:641-668`; Hatari computes
