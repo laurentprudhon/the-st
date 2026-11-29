@@ -867,35 +867,14 @@ public sealed partial class M68000
 
             case 0xA:   // TST / TAS
             {
-                // TAS: a read-modify-write, in a register or in memory. Both corpora time the *memory*
-                // form with one 2-clock state between its read and its write — MAME's `tas_ais` runs
-                // `tasm1` (`alu_or8` on the byte just read, then `m_icount -= 2`) with `tasm2`'s write
-                // after it, and the record says so: `['r',4,…] ['n',2] ['w',4,…] ['r',4]`, so a byte
-                // `TAS (An)` is 14 clocks, not 12. 2 108 MAME records and 6 828 CLK records were exactly
-                // 2 short, on every memory shape alike, while the register form (4 clocks: one read and
-                // the closing fetch, `tasr1`/`tasr2`) was exact on both. The table row that was meant to
-                // carry this could never fire — `(op & 0xFF00) == 0x4AC0` has the low byte masked off —
-                // so the charge lives here, where the microcode puts it: between the two accesses, and
-                // never on the fault path (a read that faults returns above and spends nothing).
-                if ((op & 0x00C0) == 0x00C0)
+                // TAS is a script (M68000.Scripts.cs): tasr1/tasr2 in a register, adrw1/adrw2 →
+                // tasm1 → tasm2 → the closing pair in memory — and `tasm1` is the 2-clock state
+                // between the read and the write that both corpora time (a byte `TAS (An)` is 14
+                // clocks, not 12). 2 108 MAME records and 6 828 CLK records were exactly 2 short
+                // before row 81 put that charge in the handler; the script carries it now.
+                if (IsScriptedTas(op))
                 {
-                    if (mode == 0)
-                    {
-                        byte registerValue = (byte)(_d[reg] & 0xFF);
-                        SetLogicFlags(registerValue, 0);
-                        _d[reg] = (_d[reg] & 0xFFFFFF00) | (uint)(registerValue | 0x80);
-                    }
-                    else
-                    {
-                        uint tasAddress = await EaAddressAsync(mode, reg, 0);
-                        if (_busFaulted) return;
-                        uint tasValue = await ReadByteAsync(tasAddress);
-                        if (_busFaulted) return;
-                        await IdleAsync();                       // `tasm1`: the state between read and write
-                        SetLogicFlags(tasValue, 0);
-                        await WriteByteAsync(tasAddress, (byte)(tasValue | 0x80));
-                    }
-
+                    await TestAndSetAsync(op);
                     return;
                 }
 
@@ -1183,6 +1162,15 @@ public sealed partial class M68000
         {
             int condition = (op >> 8) & 0xF;
 
+            // Scc is a script (M68000.Scripts.cs): sccr1/sccr2/roaw2/nbcr3 in a register and
+            // sccb1/sccb3/sccb2/morw2 in memory, and its 2 clocks when the condition holds are
+            // `nbcr3`'s — so nothing is charged here and no `_own` is set
+            if (IsScriptedScc(op))
+            {
+                await SetConditionAsync(op);
+                return;
+            }
+
             if (mode == 1)   // DBcc
             {
                 if (!Condition(condition))
@@ -1232,30 +1220,6 @@ public sealed partial class M68000
                 await FetchAsync();
                 return;
             }
-
-            bool set = Condition(condition);
-            if (mode == 0)
-            {
-                _d[reg] = (_d[reg] & 0xFFFF_FF00u) | (set ? 0xFFu : 0x00u);
-                if (set) _own = 2;                       // Scc Dn: 4 false, 6 true (M68000.Timing.cs)
-                return;
-            }
-
-            // a memory Scc READS the byte it writes (`adrw2` is the operand's read, `sccb2`/`sccb3`
-            // the program read that follows it, `morw2` the store — three accesses, no idle), which
-            // is the whole of the file's clock column: 2 096 memory records were exactly 4 short
-            // while only storing. The value written does not depend on what came back.
-            uint? sccAddress = await ReadSmallEaAsync(mode, reg, 0);
-            if (sccAddress is null)
-            {
-                return;
-            }
-
-            await TrailingFetchAsync();
-            if (_busFaulted) return;
-
-            await WriteByteAsync(sccAddress.Value, set ? (byte)0xFF : (byte)0x00);
-            return;
         }
 
         // the long quicks are scripts (M68000.Scripts.cs): raql1/maql1 and #79's tails

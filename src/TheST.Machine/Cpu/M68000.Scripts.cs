@@ -6488,4 +6488,178 @@ public sealed partial class M68000
         SetA(reg, address - 2);                                // popm6 — m_da[ry] = m_at
         await TrailingFetchAsync();                            // mmrw3 — the closing read
     }
+
+    // =============================================================================================
+    // Scc and TAS — the two read-modify-writes whose whole ALU is one flag test
+    // =============================================================================================
+    //
+    // Both are one byte wide and both store a byte they have just read. `Scc` asks its condition once
+    // (`m_t`, `Condition`) and the answer picks the ROM's arm — `sccb2` ORs 0xff into the byte,
+    // `sccb3` leaves it at zero — while `TAS` ORs 0x80 and sets the flags on the byte **as it stood**.
+    // Neither stored value depends on what the read returned, which is why the memory forms read the
+    // byte at all: it is the state's access, not the operand.
+    //
+    // The four listings are two shapes each:
+    //
+    //   register   sccr1 → (sccr2 → nbcr3 | roaw2)       `Scc Dn` — 6 clocks when it holds, 4 if not
+    //   memory     adrw1/adrw2 → sccb1 → (sccb2 | sccb3) → morw2             `Scc <ea>`
+    //   register   tasr1 → tasr2                         `TAS Dn` — 4
+    //   memory     adrw1/adrw2 → tasm1 → tasm2 → b+mmrw3 `TAS <ea>` — `tasm1`'s 2, then 14 for `(An)`
+    //
+    //   ours: the memory forms' operand read is the byte EA block's (`adrw1`/`adrw2`, named in
+    //   `ReadSmallEaAsync`); `step_movem()` inside `sccb3` is MOVEM's walk step in a state `Scc`
+    //   shares, which this core performs in the MOVEM methods and nowhere else; and `m_t`/`m_alub`
+    //   are the locals each method takes before its branch (`Condition`, and the byte as it stands).
+    //
+    // **What the port moves.** `Scc`'s two forms keep the order the handler already had — read, the
+    // closing fetch, the store, and the true register form's 2 after the read — because
+    // `ClocksAsync(_own, prefetch: true)` issued that prefetch before the charge, and `--trace` reads
+    // the reference's order on all four classes. `TAS`'s memory form does move: the handler took its
+    // address through `EaAddressAsync`, which spends a predecrement's or an indexed EA's 2 with
+    // `prefetch: true`, so `TAS -(A2)` read the next opcode **before** the operand (`--trace 38`: ours
+    // `r fc6, r fc5, w fc5` against the reference's `n 2, r fc5, n 2, w fc5, r fc6`). The byte block
+    // charges the same 2 with no read, and that is `Scc -(A7)`'s order already, so the two families
+    // now share it — and a placement is invisible to the clock column, which reads 2 500 exact-clock
+    // on both sides of the move.
+
+    /// <summary>
+    /// Line 5's <b>Scc</b> — every mode but 1, which is `DBcc`'s.
+    /// </summary>
+    static bool IsScriptedScc(ushort op) =>
+        (op >> 12) == 0x5 && (op & 0x00C0) == 0x00C0 && ((op >> 3) & 0x7) != 1;
+
+    /// <summary>
+    /// <b>TAS</b>, `0100 1010 11 <ea>` — the encoding `TST` leaves empty (its size field is 3), and
+    /// the modes 2-7 it shares with it.
+    /// </summary>
+    static bool IsScriptedTas(ushort op) => (op & 0xFFC0) == 0x4AC0;
+
+    /// <summary>
+    /// <b>Scc</b>: the condition's answer is `m_t`, and the byte written is the listing's own —
+    /// `alu_or8(m_aluo, 0xff)` for `sccb2`/`sccr2`, the uncharged zero `sccb1`'s `alu_and8(0, 0)`
+    /// leaves in `m_aluo` otherwise. A register's 2 clocks when it holds are `nbcr3`'s; when it does
+    /// not, `roaw2` is the store and the instruction's read in one state, at 4.
+    /// </summary>
+    async ValueTask SetConditionAsync(ushort op)
+    {
+        int mode = FtuMode;
+        int reg = FtuRegister;
+        bool set = Condition((op >> 8) & 0xF);
+
+        if (mode == 0)
+        {
+            //   ours: `m_t = 1` is the condition's answer, computed above; `m_ir`/`m_pc` are the
+            //   latch `BeginFetchState` names elsewhere in this file, and no charge of its own.
+            //
+            // sccr1 (384)  m_aob = m_au; m_ir = m_irc; m_t = 1; m_pc = m_au
+            //              alu_and8(0x0000, 0x0000)                                                   0
+            if (!set)
+            {
+                // roaw2 (08b)  m_ird = m_ir; set_8(m_da[ry], m_aluo); m_au = m_pc + 2; read at m_aob  4
+                _d[reg] &= 0xFFFF_FF00u;                   // roaw2 — set_8(m_da[ry], 0), then the read
+                await TrailingFetchAsync();
+                return;
+            }
+
+            // sccr2 (0cb)  m_au = m_at; alu_or8(m_aluo, 0xff); read at m_aob                          4
+            await TrailingFetchAsync();                    // sccr2 — the read, before the store
+            if (_busFaulted)
+            {
+                return;
+            }
+
+            // nbcr3 (253)  m_ird = m_ir; set_8(m_da[ry], m_aluo); m_au = m_pc + 2                     2
+            _d[reg] |= 0xFFu;                              // nbcr3 — set_8(m_da[ry], m_aluo)
+            await IdleAsync();                             // nbcr3 — the shape's 2, after the read
+            return;
+        }
+
+        // the memory form: the operand's read is the byte EA block's, and the byte written does not
+        // depend on what came back (2 096 records were 4 short while the handler only stored)
+        uint? address = await ReadSmallEaAsync(mode, reg, 0);
+        if (address is null)
+        {
+            return;
+        }
+
+        // sccb1 (380)  m_aob = m_au; m_ir = m_irc; m_t = 1; m_pc = m_au; alu_and8(0x0000, 0x0000)     0
+
+        //   ours: sccb3 and sccb2 are the ROM's two arms of `m_t` and each *is* the instruction's one
+        //   read — sccb2 only ORs 0xff in first — so both are named above the call, in the listing's
+        //   own order (sccb3 is the label the ROM emits first), and `set` is the branch here.
+        //
+        // sccb3 (04f)  m_pc = m_au; m_au = m_at; read at m_aob; step_movem()                          4
+        // sccb2 (0cf)  m_au = m_at; alu_or8(m_aluo, 0xff); read at m_aob                              4
+        await TrailingFetchAsync();
+        if (_busFaulted)
+        {
+            return;
+        }
+
+        // morw2 (38d)  m_aob = m_au; m_ird = m_ir; m_dbout = m_aluo; m_au = m_pc + 2
+        //              write m_dbout at m_aob                                                         4
+        await WriteByteAsync(address.Value, set ? (byte)0xFF : (byte)0x00);
+    }
+
+    /// <summary>
+    /// <b>TAS</b>: `alu_or8` on the byte and `sr_nzvc` on the value before it. A register is 4 clocks
+    /// (`tasr1` uncharged, `tasr2` the store and the instruction's read); memory adds `tasm1`'s 2
+    /// between the read and the store, which the handler charged as an `IdleAsync` and which is the
+    /// residue row 81 closed — never on the fault path.
+    /// </summary>
+    async ValueTask TestAndSetAsync(ushort op)
+    {
+        int mode = FtuMode;
+        int reg = FtuRegister;
+
+        if (mode == 1)
+        {
+            // an address register is not a data EA, and no script in the ROM decodes this form —
+            // the part raises vector 4 (MAME's table has no entry; the corpus carries no record)
+            await EnterExceptionAsync(4, 0);
+            return;
+        }
+
+        if (mode == 0)
+        {
+            byte value = (byte)(_d[reg] & 0xFF);
+
+            //   ours: `m_alub` is the byte as it stands (`value`) and `m_aluo` the ORed result; the
+            //   flags are `sr_nzvc` on the former, taken here where the listing takes them.
+            //
+            // tasr1 (345)  m_aob = m_au; m_ir = m_irc; m_alub = m_da[ry]; m_pc = m_au
+            //              alu_or8(m_ftu, m_da[ry])                                                   0
+            // tasr2 (346)  m_ird = m_ir; set_8(m_da[ry], m_aluo); m_au = m_au + 2
+            //              alu_and8(m_alub, 0xffff); sr_nzvc(); read at m_aob                         4
+            _d[reg] = (_d[reg] & 0xFFFFFF00) | (uint)(value | 0x80);
+            SetLogicFlags(value, 0);
+            await TrailingFetchAsync();
+            return;
+        }
+
+        // the memory form: `ReadSmallEaAsync` is the byte EA block, and it spends a predecrement's or
+        // an indexed EA's 2 without a read — where `EaAddressAsync` prefetched first
+        uint? address = await ReadSmallEaAsync(mode, reg, 0);
+        if (address is null)
+        {
+            return;
+        }
+
+        uint operand = _dbin;                              // m_dbin — the byte the EA block read
+
+        // tasm1 (343)  m_pc = m_au; m_au = m_at; alu_or8(m_ftu, m_dbin)                               2
+        await IdleAsync();                                 // tasm1 — the 2 between read and store
+
+        // tasm2 (344)  m_aob = m_au; m_dbout = m_aluo; m_au = m_pc; alu_and8(m_dbin, 0xffff)
+        //              sr_nzvc(); m_tas_write_callback(m_aob, m_dbout); write m_dbout at m_aob        4
+        SetLogicFlags(operand, 0);                         // tasm2 — sr_nzvc() on the byte as it stood
+        await WriteByteAsync(address.Value, (byte)(operand | 0x80));
+        if (_busFaulted)
+        {
+            return;
+        }
+
+        // the closing pair is the loop's, in `CloseInstructionAsync`: b (363) + mmrw3 (34c)
+        await TrailingFetchAsync();
+    }
 }

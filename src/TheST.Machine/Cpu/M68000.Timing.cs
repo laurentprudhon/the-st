@@ -23,8 +23,7 @@ namespace TheST.Machine.Cpu;
 /// <item><b>the effective address</b> charges 2 clocks, once per instruction, before the access it
 /// serves, when the mode is <c>-(An)</c> or indexed (the decrement, the index arithmetic);</item>
 /// <item><b>the family's own work</b> trails — charged before the instruction's closing fetch
-/// (the shifts' <c>2 + 2 × count</c>, a divide's 76–150, <c>CHK</c>'s 6, <c>Scc</c>'s 2, the long
-/// ALU's 2/4);</item>
+/// (the shifts' <c>2 + 2 × count</c>, a divide's 76–150, <c>CHK</c>'s 6, the long ALU's 2/4);</item>
 /// <item><b>a control transfer's</b> clocks lead — charged before its refill fetches (a branch's 4
 /// not taken and 2 taken, <c>JMP</c>/<c>JSR</c>'s 2 or 4, <c>Bcc</c>/<c>DBcc</c>);</item>
 /// <item><b>an exception entry</b> charges 4 before the frame's writes and 2 between the handler's
@@ -151,12 +150,17 @@ public sealed partial class M68000
                     return 0;                                       // SWAP, EXT.W, EXT.L
                 }
 
-                // TAS: its own 2 clocks are the memory form's `tasm1`, and the handler charges them
-                // between the read and the write. This row was `return 10` behind a mask that can never
-                // match (`(op & 0xFF00) == 0x4AC0` masks off the byte it tests for), so it fired on
-                // nothing — and the value was wrong anyway: the register form is 4 clocks and needs no
-                // charge at all, so the table keeps nothing for TAS — and the row that stood here could
-                // never fire anyway.
+                // TAS is a script (M68000.Scripts.cs): `tasr1`/`tasr2` are the register form's one
+                // read, and `tasm1` is the memory form's 2 between the read and the store, so the
+                // family keeps nothing here. This row has to stand **before** the single-operand one
+                // below, whose `0x4A00` claims TAS by accident (its size field is 3, so that row
+                // answered 0) — and the row that was meant to carry the 2 tested
+                // `(op & 0xFF00) == 0x4AC0`, which masks off the byte it tests for and fired on
+                // nothing (FINDINGS row 81, the second of its kind).
+                if (IsScriptedTas(op))
+                {
+                    return 0;
+                }
 
                 if ((op & 0xFFF8) == 0x4180 || (op & 0xFFF8) == 0x4100)
                 {
@@ -211,7 +215,10 @@ public sealed partial class M68000
                     return mode == 1 ? 4 : size == 2 ? (mode == 0 ? 4 : 2) : 0;
                 }
 
-                return 0;                                           // Scc (2 when true, set by the family), DBcc leads
+                // Scc is a script (M68000.Scripts.cs): `sccr1`…`nbcr3` in a register, where the 2 the
+                // condition's true answer costs is `nbcr3`'s own state charge, and `sccb1`…`morw2` in
+                // memory — so the table keeps nothing for either form. DBcc's clocks lead
+                return 0;
 
             case 0x6:
                 return 0;                                           // Bcc/BSR: leading, set by the family
