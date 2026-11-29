@@ -63,6 +63,19 @@ public static class Wires
     public static readonly Channel FloppyDone = Make("FDINT");
     public static readonly Channel BlitterDone = Make("BINT");
 
+    /// <summary>
+    /// The floppy controller's <c>DRQ</c> (pin 27) into the DMA controller: a level over a sector's data
+    /// field — asserted on its first byte, released on its first CRC byte — never one record a byte
+    /// (`design/crossings.md` §4, `design/disk-path.md` §4).
+    /// </summary>
+    public static readonly Channel FloppyRequest = Make("FDRQ");
+
+    /// <summary>
+    /// <c>RDY</c> (U300 pin 38, active low) into the GSTMCU: one assertion per sixteen-byte burst, 4 µs
+    /// long (`research/dma-controller-implementation.md` §4.2, §7.4).
+    /// </summary>
+    public static readonly Channel DiskReady = Make("RDY");
+
     /// <summary>Sound's refill request and the System Control Unit's answer (a stub asserts neither).</summary>
     public static readonly Channel SoundRequest = Make("SREQ");
     public static readonly Channel SoundLoad = Make("SLOAD");

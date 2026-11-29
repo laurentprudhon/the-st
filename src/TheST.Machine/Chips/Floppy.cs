@@ -217,11 +217,14 @@ public sealed class Floppy : Chip
     /// </summary>
     public long ReadValidFrom => _readValidFrom;
 
-    public Floppy(Engine engine, int id, IDiskDrive drive)
+    public Floppy(Engine engine, int id, IDiskDrive drive, IFdcSignals? signals = null)
         : base(engine, id, "Disk")
     {
         _drive = drive;
+        _signals = signals;
     }
+
+    readonly IFdcSignals? _signals;
 
     /// <summary>The track register, straight from the chip — the test reads what the head "knows".</summary>
     public int TrackRegister => _register[1];
@@ -243,6 +246,36 @@ public sealed class Floppy : Chip
 
     /// <summary>True while a command is executing — <c>BUSY</c> without the status register in the way.</summary>
     public bool Running => _busy;
+
+    // =========================================================================================
+    // The DMA's side of the transfer. The controller's data register is one byte wide and the
+    // part hands a byte over per DRQ; in a machine with a DMA controller the bytes never touch the
+    // CPU's bus, so the reader is <see cref="IFdcSignals"/>'s owner and it asks here — at the
+    // instant the head reaches each byte, which is arithmetic, not a pin (#125).
+    // =========================================================================================
+
+    /// <summary>
+    /// The read transfer <c>DRQ</c> covers: where its 512 data bytes begin, and how many there are.
+    /// <b>The CRC is not one of them</b> — the part reads the two bytes out and never pushes them
+    /// (`hatari/src/fdc.c`, <c>FDCEMU_RUN_READSECTORS_READDATA_TRANSFER_LOOP</c> pushes the buffer
+    /// and `…_CRC` only waits two byte times), which is why a sector is exactly 32 blocks of 16.
+    /// </summary>
+    public readonly record struct ReadTransfer(long Start, int Bytes);
+
+    /// <summary>The live read transfer, or null. A write transfer's bytes travel the other way.</summary>
+    public ReadTransfer? Transfer => _transferBytes > 0 && !_writing
+        ? new ReadTransfer(_transferStart, Math.Min(_transferBytes, DataBytes))
+        : null;
+
+    /// <summary>The instant the transfer's byte <paramref name="index"/> is under the head.</summary>
+    public long DataByteInstant(int index) => ByteInstant(_transferOffset + index, _transferStart);
+
+    /// <summary>
+    /// One byte off the data register, at the instant it is due — the same call the CPU's read
+    /// makes, so the served index and <c>LOST</c> are the chip's own bookkeeping either way.
+    /// </summary>
+    public byte TakeDataByte(long instant) => (byte)ReadData(instant);
+
 
     public void Launch() => _ = Run();
 
@@ -361,6 +394,12 @@ public sealed class Floppy : Chip
 
         _pending = command;
         _pendingAt = instant;
+
+        // INTRQ is reset by a read of the status register **or by a new command** (the datasheet's
+        // own sentence, and #121 only had the first half): without this, a command written while the
+        // previous one's interrupt is still up leaves the level asserted into the MFF's I05 for as
+        // long as software happens not to read the status — which is exactly what TOS's probe does.
+        SetInterrupt(false, instant);
         Write(instant, Channels.FloppyCommand, 0xFFFF, command);
     }
 
@@ -659,13 +698,19 @@ public sealed class Floppy : Chip
                 return;   // superseded
             }
 
-            if (operation == 0x00 && _drive.Track0 && pulse > 0)
+            if (operation == 0x00 && _drive.Track0)
             {
-                break;    // a Restore stops at the sensor, not after 82 pulses
+                // A Restore stops at the sensor, not after 82 pulses — and it stops at *this* pulse's
+                // instant, which is the command's completion date. Waiting one more rate period and
+                // then reporting the previous instant put INTRQ (and FDINT) behind the batch being
+                // drained, which the engine's assertion 1 caught the moment the level became a wire.
+                last = instant;
+                break;
             }
 
             if (operation == 0x01 && _register[1] == _register[DataRegister])
             {
+                last = instant;
                 break;
             }
 
@@ -785,11 +830,20 @@ public sealed class Floppy : Chip
         _transferBytes = SectorTransferBytes;
         _transferStart = dataStart;
 
+        // DRQ rises on the data field's first byte: the level the DMA's FIFO fill is clocked by
+        // (pin 27). It is a level over the transfer, not one record a byte — the byte positions
+        // are arithmetic and the reader computes them (`Floppy.Transfer`).
+        _signals?.Request(true, dataStart);
+
         // The command ends 24 µs after the last CRC byte, and that byte has its own instant on this
         // track: the instant of the byte at the transfer's end offset, computed from the index — not
         // 514 × 1 024 from dataStart, which on a 6 283-byte track drifts 5.4 ticks a byte inside the
         // transfer and 2 765 ticks over it.
         long end = ByteInstant(_transferOffset + _transferBytes, dataStart) + CompletionDelayTicks;
+
+        // The data field is over at the first CRC byte: DRQ falls there, while the command still
+        // has 24 µs to run.
+        _signals?.Request(false, ByteInstant(_transferOffset + DataBytes, dataStart));
         if (!await SettleAt(end))
         {
             return;
@@ -1577,10 +1631,9 @@ public sealed class Floppy : Chip
             _interrupts++;
         }
 
-        // No wire: INTRQ is pin 28 into the GSTMCU's NOR, and FDINT is U400's output
-        // (design/walking-skeleton.md §1). #125 wires the combiner; until then the level and its
-        // edge count are the witness.
-        _ = at;
+        // INTRQ is pin 28 into the GSTMCU's NOR, and FDINT is U400's output: the level leaves the
+        // part here (#125's chain, `design/crossings.md` §4). No sink = the harness's own reader.
+        _signals?.Interrupt(asserted, at);
     }
 
     /// <summary>The rate field's four values, in the datasheet's order: 6, 12, 2, 3 ms.</summary>
@@ -1640,6 +1693,28 @@ public static class TrackLayoutSync
 
     /// <summary>The first byte of gap 3, where the write gate falls — the part writes one.</summary>
     public const byte Gap = 0x4E;
+}
+
+/// <summary>
+/// The two levels the FDC drives into the rest of the board, for a machine that has something on the
+/// other end of them. Both are levels, not edges, and neither is a per-byte event.
+///
+/// <para>
+/// <c>DRQ</c> (pin 27) is asserted from the data field's first byte to its first CRC byte; the DMA
+/// controller reads the bytes at their own instants through <see cref="Floppy.Transfer"/> and
+/// <see cref="Floppy.TakeDataByte"/>, because the byte positions are arithmetic on this model and a
+/// record a byte would be the per-byte wake the design forbids. <c>INTRQ</c> (pin 28) is a level
+/// into the GSTMCU's NOR (`design/crossings.md` §4): the NOR's output is <c>FDINT</c> and the MFP sees
+/// it on <c>I05</c>. The harness passes no sink and reads the levels and their edge counts instead.
+/// </para>
+/// </summary>
+public interface IFdcSignals
+{
+    /// <summary><c>DRQ</c>: a level over the transfer, asserted for as long as data is on the bus.</summary>
+    void Request(bool asserted, long instant);
+
+    /// <summary><c>INTRQ</c>: high from a command's completion until a status read or a new command.</summary>
+    void Interrupt(bool asserted, long instant);
 }
 
 /// <summary>

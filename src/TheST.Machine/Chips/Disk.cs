@@ -1,0 +1,509 @@
+namespace TheST.Machine.Chips;
+
+/// <summary>
+/// The disk system as the machine sees it, and it is **two packages, not one**: the DMA controller
+/// <c>U300</c> (<c>C398739-001</c>, 40 pins) with the WD1772 <c>U301</c> behind its device window, and
+/// the two drives the board wires to them.
+///
+/// <para>
+/// <b>The pin census decides the shape.</b> <c>U300</c> has sixteen data lines, one address bit
+/// (<c>A1</c>), <c>R/W</c>, <c>FCS</c>, and a private 8-bit device bus with two address lines
+/// (<c>CA1</c>/<c>CA2</c>) and two chip selects — no address output, no <c>DTACK</c>, no <c>BERR</c>, no
+/// interrupt pin, no reset pin (`research/dma-controller-implementation.md` §3.1). It therefore
+/// distinguishes exactly **two registers** (§3.5): <c>$FF8604</c> (the device window, or the sector
+/// count when mode bit 4 is set) and <c>$FF8606</c> (status on a read, the mode word on a write), each
+/// with its <c>A1</c> alias at <c>+8</c>. The 24-bit counter at <c>$FF8609/0B/0D</c> is the
+/// **GSTMCU's** (§4.4) and lives in <see cref="SystemControlUnit"/>.
+/// </para>
+///
+/// <para>
+/// <b>The device window is not "the FDC's data register".</b> Which of the WD1772's four registers the
+/// window reaches is mode bits 2:1 (<c>CA2</c>/<c>CA1</c> → the FDC's <c>A1</c>/<c>A0</c>): command and
+/// status, track, sector, data. A model that re-indexed the bus address into the FDC's file put the
+/// track register's address on the sector register and nothing noticed while the stub ignored its
+/// index — that is the decode this chip replaces (`the-st-virtual-chips`'s "an operand a stub ignores
+/// is an address map nobody tested").
+/// </para>
+///
+/// <para>
+/// <b>The direction reaches the SCU by one register decoded twice</b> — <c>$FF8606</c> bit 8, the
+/// <c>$FF8260</c> precedent: U300 latches its mode word, U400 latches the direction, from the same
+/// store (`design/disk-path.md` §4's correction of 2026-11-29, `design/system-control-unit.md` §14).
+/// </para>
+///
+/// <para>
+/// <b>The burst.</b> Sixteen bytes fill the FIFO and the part raises <c>RDY</c> (pin 38, active low) for
+/// one burst of eight words — 32 clocks, 4 µs — and the SCU performs those cycles from its own counter
+/// (<see cref="SystemControlUnit.PerformDiskBurst"/>). 32 blocks make a sector; the count at
+/// <c>$FF8604</c> (mode bit 4) decrements once per 512 bytes and stops the transfer at zero, with status
+/// bit 0 reading 0 (an error) while no count is loaded — Hatari's `FDC_DMA_FIFO_Push`, verified on a real
+/// STF, and Atari's own guide (`research/dma-controller-implementation.md` §4.2, §4.6).
+/// </para>
+///
+/// <para>
+/// <b>The model choices, written down</b> (they are fidelity notes, not hardware facts):
+/// one FIFO plus a computed drain rather than two buffers — invisible until something measures the
+/// 4 µs grant, and the part's own two-buffer shape exists only so the drain and the fill overlap
+/// (§5.5); the CRC bytes are not pushed into the FIFO, so a sector is exactly 32 blocks (Hatari's read
+/// loop does the same); and the FIFO's bytes are read off the controller at their own instants rather
+/// than woken one at a time, because a record per byte is the per-byte wake the design forbids
+/// (§3.3's "the byte handshake is the part's, the bus request is the level").
+/// </para>
+/// </summary>
+public sealed class Disk : Chip, IFdcSignals
+{
+    // ---- the part's constants ---------------------------------------------------------------
+    public const int BlockBytes = 16;
+    public const int SectorBytes = 512;
+    public const int BlocksPerSector = SectorBytes / BlockBytes;
+
+    /// <summary>8 words at 4 clocks = 32 clocks = 4 µs at 8 MHz — the burst `RDY` covers (§4.2).</summary>
+    public const long BurstTicks = 32;
+
+    // ---- the mode word's bits (`research/dma-controller-implementation.md` §4.6) -------------
+    public const ushort ModeCa1 = 0x0002;          // bit 1: the FDC's A0
+    public const ushort ModeCa2 = 0x0004;          // bit 2: the FDC's A1
+    public const ushort ModeHdc = 0x0008;          // bit 3: HDC (1) / FDC (0)
+    public const ushort ModeSectorCount = 0x0010;  // bit 4: $FF8604 is the sector count
+    public const ushort ModeFdcDrq = 0x0080;       // bit 7: gate DRQ to the FDC
+    public const ushort ModeWrite = 0x0100;        // bit 8: memory → device
+
+    // ---- the status word's bits (§4.6: 1 = no error) ----------------------------------------
+    public const ushort StatusNoError = 0x0001;
+    public const ushort StatusCountNotZero = 0x0002;
+    public const ushort StatusDataRequest = 0x0004;
+
+    readonly Floppy _fdc;
+    readonly DiskDrive[] _drives;
+    readonly DriveBank _bank;
+    readonly Sound _psg;
+    readonly SystemControlUnit _scu;
+
+    // ---- U300's register file ----------------------------------------------------------------
+    ushort _mode;
+
+    /// <summary>The sector count: 8 bits, decremented once per 512 bytes (§3.3).</summary>
+    int _sectorCount;
+
+    /// <summary>Bytes still to go in the current 512-byte sector.</summary>
+    int _bytesInSector = SectorBytes;
+
+    /// <summary>Status bit 0: true = an error (no count loaded when the device asked).</summary>
+    bool _dmaError;
+
+    /// <summary>The last value on the device window — a count read answers it (`ff8604_recent_val`).</summary>
+    ushort _lastWindow;
+
+    readonly byte[] _fifo = new byte[BlockBytes];
+
+    // ---- the coroutine's cursor --------------------------------------------------------------
+    long _requestSeq = long.MinValue;
+
+    /// <summary>The transfer already served: DRQ stays high past the last burst, so the level alone
+    /// cannot tell "a new sector" from "the one just finished".</summary>
+    long _servedTransfer = long.MinValue;
+
+    // ---- reported, never gated ----------------------------------------------------------------
+    /// <summary>Every read of the two registers, for the witness the stub used to carry.</summary>
+    public long Reads { get; private set; }
+
+    /// <summary>Every write to the two registers — the boot's poll heuristic reads this.</summary>
+    public long Writes { get; private set; }
+
+    public long Bursts { get; private set; }
+
+    public long SectorCountLoads { get; private set; }
+
+    /// <summary>Bytes the part dropped because the count was zero — status bit 0's edge.</summary>
+    public long Dropouts { get; private set; }
+
+    /// <summary>Bursts the write direction owed — counted, not built (slice 4's path).</summary>
+    public long UnbuiltWrites { get; private set; }
+
+    /// <summary>Accesses inside <c>$FF8600–$FF860F</c> this part does not answer.</summary>
+    public long UnbuiltAccesses { get; private set; }
+
+    /// <summary>Mode words that toggled the direction and reset the FIFOs and the count.</summary>
+    public long Resets { get; private set; }
+
+    public Disk(
+        Engine engine,
+        int id,
+        SystemControlUnit scu,
+        Sound psg)
+        : base(engine, id, "Disk")
+    {
+        _scu = scu;
+        _psg = psg;
+        _drives = [new DiskDrive(DriveProfile.Standard), new DiskDrive(DriveProfile.Standard)];
+        _bank = new DriveBank(_drives);
+        _fdc = new Floppy(engine, id, _bank, this);
+
+        // The WD1772 is a chip with its own timeline (a command suspends to a byte's instant), so the
+        // engine has to know it: a chip that holds a wake without being in the engine's list is
+        // assertion 2's failure, and a date nobody scans for never fires.
+        engine.Add(_fdc);
+    }
+
+    /// <summary>Drive A or B — the test loads media into them and the view reads them.</summary>
+    public DiskDrive Drive(int index) => _drives[index];
+
+    public Floppy Fdc => _fdc;
+
+    public ushort Mode => _mode;
+
+    public bool WriteDirection => (_mode & ModeWrite) != 0;
+
+    public int SectorCount => _sectorCount;
+
+    /// <summary>The count register's read side: write-only on the part, the last value here (§4.6).</summary>
+    public ushort LastWindow => _lastWindow;
+
+    /// <summary>Which drive PSG port A has selected: 0, 1, or −1 for none.</summary>
+    public int SelectedDrive => _bank.Selected;
+
+    public void Launch()
+    {
+        _fdc.Launch();
+        _ = Run();
+    }
+
+    // =========================================================================================
+    // The register block, one synchronous access at the bus cycle's instant. The SCU has already
+    // decoded the address; <paramref name="offset"/> is <c>address &amp; 0x0F</c> and the part's
+    // own <c>A1</c> is bit 1 of it — which is why the aliases are the addresses with the same bit 1.
+    // =========================================================================================
+
+    public ushort Register(int offset, ushort value, bool isWrite, long instant)
+    {
+        ApplyBoard(instant);
+
+        if (isWrite)
+        {
+            Writes++;
+        }
+        else
+        {
+            Reads++;
+        }
+
+        if ((offset & 0x02) == 0)
+        {
+            return RegisterZero(value, isWrite, instant);
+        }
+
+        return RegisterOne(value, isWrite, instant);
+    }
+
+    ushort RegisterZero(ushort value, bool isWrite, long instant)
+    {
+        if ((_mode & ModeSectorCount) != 0)
+        {
+            if (isWrite)
+            {
+                _sectorCount = value & 0xFF;
+                _bytesInSector = SectorBytes;
+                SectorCountLoads++;
+            }
+            // "DMA sector count can't be read back": the read answers the most recent value
+            // (Hatari's comment, verified on a real STF).
+            return _lastWindow;
+        }
+
+        // the device window: which FDC register it reaches is the mode word's CA2:CA1
+        int register = (_mode & (ModeCa2 | ModeCa1)) >> 1;
+        ushort answer = _fdc.Register(register, value, isWrite, instant);
+        _lastWindow = isWrite ? value : answer;
+        return answer;
+    }
+
+    ushort RegisterOne(ushort value, bool isWrite, long instant)
+    {
+        if (!isWrite)
+        {
+            return Status(instant);
+        }
+
+        ushort previous = _mode;
+        _mode = value;
+        if (((previous ^ value) & ModeWrite) != 0)
+        {
+            // "toggling it resets the chip: FIFOs flushed, sector count cleared" (§4.6).
+            Resets++;
+            _sectorCount = 0;
+            _bytesInSector = SectorBytes;
+            _dmaError = false;
+        }
+
+        return 0;
+    }
+
+    /// <summary>
+    /// The status word: bit 0 no-error, bit 1 count-not-zero, bit 2 the device's request line, and the
+    /// unused bits 3–15 read back the latest device-window value — Atari's guide for 0–2, Hatari's
+    /// real-STF note for the rest (§4.6).
+    /// </summary>
+    public ushort Status(long instant)
+    {
+        ushort status = 0;
+        if (!_dmaError)
+        {
+            status |= StatusNoError;
+        }
+
+        if (_sectorCount != 0)
+        {
+            status |= StatusCountNotZero;
+        }
+
+        if (_fdc.DataRequest(instant))
+        {
+            status |= StatusDataRequest;
+        }
+
+        return (ushort)(status | (_lastWindow & 0xFFF8));
+    }
+
+    // =========================================================================================
+    // The board's lines. Side select and the two drive selects are PSG port A's, not the FDC's pins
+    // (`research/standard-parts-implementation.md` §6.1: IOA0 side, IOA1 drive 0, IOA2 drive 1, all
+    // active low); the FDC drives MO/STEP/DIRC/WD/WG/DDEN to the selected drive only. Sampling them
+    // before every register access is what a level means: the levels that are true when the chip's
+    // data register is written are the ones its command acts on.
+    // =========================================================================================
+
+    /// <summary>
+    /// Reads the board's select lines and applies them: the two drives' own <c>DS0</c>/<c>DS1</c>, the
+    /// side line (one wire to both connectors), and the controller's view of them. Called before every
+    /// register access, and by the System Control Unit on every PSG port write — the lines change when
+    /// the port does, not when the controller is next addressed.
+    /// </summary>
+    public void ApplyBoard(long instant)
+    {
+        byte port = _psg.PortA;
+        int selected = (port & 0x02) == 0 ? 0 : (port & 0x04) == 0 ? 1 : -1;
+
+        if (selected != _bank.Selected)
+        {
+            _bank.Selected = selected;
+            Anchor(Channels.Register, (ushort)(0x8600 | (selected < 0 ? 0x0F : selected)));
+        }
+
+        for (int index = 0; index < _drives.Length; index++)
+        {
+            _drives[index].Select(instant, index == selected);   // DS0/DS1 reach their own drive only
+        }
+
+        _fdc.SelectDrive(instant, selected >= 0);
+        _fdc.SelectSide(instant, (port & 0x01) != 0);
+        _fdc.SelectDensity(instant, true);      // the ST's drives are double density only
+    }
+
+    // =========================================================================================
+    // The controller's two levels into the board. DRQ goes to the DMA (this chip, which is why it is
+    // a callback and not a wire: the FIFO fill is this part's own business); INTRQ is pin 28 into the
+    // GSTMCU's NOR, and its output FDINT is the MFP's I05 (GPIP bit 5, source 7).
+    // =========================================================================================
+
+    /// <summary>
+    /// <c>DRQ</c>: the level the FIFO fill is clocked by. Appended as the <c>FDRQ</c> crossing
+    /// (driver WD1772, receiver U300, `design/crossings.md` §4) — two records a transfer, not one per byte.
+    /// </summary>
+    public void Request(bool asserted, long instant)
+        => Write(instant, Wires.FloppyRequest, 0xFFFF, (ushort)(asserted ? 1 : 0));
+
+    /// <summary>
+    /// <c>INTRQ</c> (pin 28) into the GSTMCU's NOR, appended as the <c>FDINT</c> crossing — active low,
+    /// the bit a program polling <c>GPIP</c> bit 5 would see.
+    ///
+    /// <para>
+    /// <b>The MFP side of the combiner is #130's row 3, and this session measured why it cannot land
+    /// alone.</b> Wired straight through to <c>GPIP</c> bit 5 — level only, and again with source 7's
+    /// pending bit — TOS's drive probe takes the interrupt and never recovers: the boot stopped reaching
+    /// the desktop at 1 200 and at 1 600 frames. Disconnected, the same tree reaches the desktop at frame
+    /// 603 with two drives registered. So the pin is recorded and the <c>I05</c>/source-7 path is left
+    /// unbuilt rather than half-built: a level that raises an interrupt the acknowledge path cannot
+    /// retire is a fabricated input, and TOS is the falsifier that says so.
+    /// </para>
+    /// </summary>
+    public void Interrupt(bool asserted, long instant)
+        => Write(instant, Wires.FloppyDone, 0xFFFF, (ushort)(asserted ? 0 : 1));
+
+    // =========================================================================================
+    // The burst. One wake per sixteen bytes: the FDC's byte positions are arithmetic, so the block's
+    // last byte's instant is the only date the FIFO needs, and RDY is the four microseconds after it.
+    // =========================================================================================
+
+    async ValueTask Run()
+    {
+        while (true)
+        {
+            bool live = ReadRequestLevel();
+            if (live && _fdc.Transfer is { Bytes: > 0 } transfer && transfer.Start != _servedTransfer)
+            {
+                await Serve();
+            }
+
+            // Always suspend on the wire, never loop: a served transfer's DRQ stays high until the
+            // field ends, and re-testing the level would spin (the engine's assertion 2 found it).
+            await WaitFor(long.MaxValue, Wires.FloppyRequest, _requestSeq);
+        }
+    }
+
+    /// <summary>Takes every <c>FDRQ</c> record at or before this chip's clock, and answers its level.</summary>
+    bool ReadRequestLevel()
+    {
+        ValueLog log = Engine.Log(Wires.FloppyRequest);
+        bool live = false;
+        for (int index = log.IndexAfter(_requestSeq); index >= 0 && index < log.Count; index = log.IndexAfter(_requestSeq))
+        {
+            Record record = log[index];
+            if (record.Instant > Clock)
+            {
+                break;
+            }
+
+            _requestSeq = record.Seq;
+            live = (record.Value & 0x0001) != 0;
+        }
+
+        return live;
+    }
+
+    async ValueTask Serve()
+    {
+        if (_fdc.Transfer is not { } transfer || transfer.Start == _servedTransfer)
+        {
+            return;
+        }
+
+        _servedTransfer = transfer.Start;
+        int blocks = transfer.Bytes / BlockBytes;
+        for (int block = 0; block < blocks; block++)
+        {
+            long flushAt = _fdc.DataByteInstant(((block + 1) * BlockBytes) - 1);
+            if (Clock < flushAt)
+            {
+                await WaitFor(flushAt, Wires.FloppyRequest, _requestSeq);
+                if (Clock < flushAt)
+                {
+                    return;      // a released DRQ resumed us first: the command was abandoned
+                }
+            }
+
+            int first = block * BlockBytes;
+            for (int index = 0; index < BlockBytes; index++)
+            {
+                _fifo[index] = _fdc.TakeDataByte(_fdc.DataByteInstant(first + index));
+            }
+
+            Flush();
+        }
+    }
+
+    /// <summary>One block to the memory controller: <c>RDY</c>, eight words, the count.</summary>
+    void Flush()
+    {
+        if (_sectorCount == 0)
+        {
+            // "data can be lost if FDC_DMA.SectorCount=0" — the part sets its error bit and drops the
+            // block (Hatari's FDC_DMA_FIFO_Push, verified on a real STF).
+            _dmaError = true;
+            Dropouts++;
+            return;
+        }
+
+        _dmaError = false;
+        long now = Clock;
+
+        Write(now, Wires.DiskReady, 0xFFFF, 0x0000);
+        if ((_mode & ModeWrite) != 0)
+        {
+            UnbuiltWrites++;
+            Write(now + BurstTicks, Wires.DiskReady, 0xFFFF, 0x0001);
+            return;
+        }
+
+        Span<ushort> words = stackalloc ushort[BlockBytes / 2];
+        for (int index = 0; index < words.Length; index++)
+        {
+            words[index] = (ushort)((_fifo[index * 2] << 8) | _fifo[(index * 2) + 1]);
+        }
+
+        _scu.PerformDiskBurst(now, words);
+        Write(now + BurstTicks, Wires.DiskReady, 0xFFFF, 0x0001);
+        Bursts++;
+
+        _bytesInSector -= BlockBytes;
+        if (_bytesInSector <= 0)
+        {
+            _sectorCount--;
+            _bytesInSector = SectorBytes;
+        }
+    }
+
+    /// <summary>
+    /// The two drives behind one controller: <c>U301</c> is a single WD1772 and the board's PSG selects
+    /// which drive's electronics answer it (`design/disk-path.md` §5). The bank routes the part's pins
+    /// to the selected drive and answers the **released** levels when none is selected — `RD` idles
+    /// high, `IP`/`TR00`/`WPRT` are undriven, and nothing rotates.
+    /// </summary>
+    sealed class DriveBank(DiskDrive[] drives) : IDiskDrive
+    {
+        public int Selected { get; set; } = -1;
+
+        DiskDrive? Current => Selected >= 0 ? drives[Selected] : null;
+
+        public void Motor(long tick, bool on) => Current?.Motor(tick, on);
+
+        public void Select(long tick, bool selected) => _ = (tick, selected);
+
+        public void Side(long tick, bool side)
+        {
+            foreach (DiskDrive drive in drives)
+            {
+                drive.Side(tick, side);      // one line to both connectors
+            }
+        }
+
+        public void Density(long tick, bool doubleDensity)
+        {
+            foreach (DiskDrive drive in drives)
+            {
+                drive.Density(tick, doubleDensity);
+            }
+        }
+
+        public void Direction(long tick, bool outwards) => Current?.Direction(tick, outwards);
+
+        public void Step(long tick) => Current?.Step(tick);
+
+        public void WriteGate(long tick, bool on) => Current?.WriteGate(tick, on);
+
+        public void WriteData(long tick, bool level) => Current?.WriteData(tick, level);
+
+        public bool CanWrite(WriteScope scope, MediaFeature features) => Current?.CanWrite(scope, features) ?? false;
+
+        public WriteWindow? WindowOf(int sector, long now) => Current?.WindowOf(sector, now);
+
+        public bool WriteSector(long now, WriteWindow window, ReadOnlySpan<byte> bytes)
+            => Current?.WriteSector(now, window, bytes) ?? false;
+
+        public bool WriteTrack(long now, ReadOnlySpan<byte> bytes, MediaFeature features)
+            => Current?.WriteTrack(now, bytes, features) ?? false;
+
+        public bool Track0 => Current?.Track0 ?? false;
+
+        public bool WriteProtected => Current?.WriteProtected ?? false;
+
+        public int TrackLength => Current?.TrackLength ?? 0;
+
+        public long RevolutionTicks => Current?.RevolutionTicks ?? 0;
+
+        public long IndexAt(long tick) => Current?.IndexAt(tick) ?? -1;
+
+        public bool Index(long tick) => Current?.Index(tick) ?? false;
+
+        public byte TrackByte(int offset) => Current?.TrackByte(offset) ?? 0xFF;
+    }
+}

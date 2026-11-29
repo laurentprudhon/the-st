@@ -32,13 +32,19 @@ public sealed class Machine
         Cpu = new M68000(Engine, CpuId);
 
         Sound = new Sound();
-        Disk = new Disk();
         Controllers = new Controllers();
+
+        // The disk system is the DMA controller U300 with the WD1772 U301 behind its device window,
+        // plus the two drives the board wires to them; the PSG's port A is the board's select lines
+        // (`design/disk-path.md` §4). INTRQ leaves the chip as the FDINT record and the MFP's I05
+        // waits for #130's acknowledge path (measured: #125's record).
+        Disk = new Disk(Engine, DiskId, SystemControlUnit, Sound);
 
         Engine.Add(Cpu);
         Engine.Add(SystemControlUnit);
         Engine.Add(Video);
         Engine.Add(Timers);
+        Engine.Add(Disk);
     }
 
     public Engine Engine { get; }
@@ -66,6 +72,7 @@ public sealed class Machine
         SystemControlUnit.Launch();
         Video.Launch();
         Timers.Launch();
+        Disk.Launch();          // launches the WD1772's coroutine behind its device window too
         Cpu.Launch();
     }
 

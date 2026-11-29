@@ -58,6 +58,9 @@ internal static class Program
             case "check-view":
                 return ViewChecks.Run();
 
+            case "check-disk":
+                return DiskChecks.Run();
+
             case "check-loader":
                 return LoaderChecks.Run();
 
@@ -121,6 +124,8 @@ internal static class Program
               check-drive                        #122: the drive and the media — spindle, carriage, write
               check-write                        #124: Write Sector, Write Track, the gate and the splice
               check-cadence                      #128/#129: the byte instants on a 6 283-byte track
+              check-disk                         #125: U300 and U301 in the machine — the decode, the
+                                                 drives, the interrupt, the burst and no-disk
               check-view                         #126: the drive view's projection against §6's E5 rows
               check-loader                       #123: the five image readers, the geometry table, the
                                                  layout, the mask and the write-back store

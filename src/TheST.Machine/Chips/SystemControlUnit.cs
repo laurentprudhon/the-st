@@ -72,6 +72,22 @@ public sealed class SystemControlUnit : Chip
     bool _romAtZero = true;
     byte _memConfig = 0x04;                     // 1 MB: bank0 = 512K → code 1 at bits [3:2]
 
+    // ---- the DMA counter and its direction (design/system-control-unit.md §14) ---------------
+    // U400's own register, sheet 16: DMAH/DMAM/DMAL at $FF8609/$FF860B/$FF860D, 22 bits implemented.
+    // The direction is latched off the same $FF8606 store U300 reads — one register decoded twice
+    // ($FF8260's precedent), which is how the direction reaches this chip with no wire between them.
+    uint _dmaAddress;
+    bool _dmaWrite;
+
+    /// <summary>The DMA pointer this chip performs the burst from — 22 bits, masked on write.</summary>
+    public uint DmaAddress => _dmaAddress;
+
+    /// <summary>The direction latch: true = memory → device, the `$FF8606` bit 8 the two chips share.</summary>
+    public bool DmaWrite => _dmaWrite;
+
+    /// <summary>Bursts this chip has performed for the disk controller.</summary>
+    public long DiskBursts { get; private set; }
+
     // the bus
     long _assertionInstant = -1;
     long _answerInstant = -1;
@@ -638,6 +654,67 @@ public sealed class SystemControlUnit : Chip
         data = size == 0 ? _rom.ReadByte(word, (Lane)lane) : _rom.Read(word);
     }
 
+    // =========================================================================================
+    // The disk DMA counter and the burst it addresses (`design/system-control-unit.md` §14). The
+    // counter is this chip's — sheet 16's DMAH/DMAM/DMAL — and the cycles are this chip's too: U300
+    // drives data and asks on RDY, the memory controller addresses and times the eight words.
+    // =========================================================================================
+
+    /// <summary>
+    /// One access to the 24-bit pointer: high byte at <c>$FF8609</c>, mid at <c>$FF860B</c>, low at
+    /// <c>$FF860D</c>. Software writes low → mid → high (Atari's guide; Hatari's ripple-carry note
+    /// lives on the low byte) and only 22 bits reach the DRAM decode.
+    /// </summary>
+    void Counter(uint address, int size, bool isWrite, ushort writeValue, ref ushort data)
+    {
+        int shift = address switch
+        {
+            0xFF8609 => 16,
+            0xFF860B => 8,
+            _ => 0
+        };
+
+        if (isWrite)
+        {
+            _dmaAddress = (_dmaAddress & ~(0xFFu << shift)) | (((uint)writeValue & 0xFF) << shift);
+            _dmaAddress &= 0x3FFFFF;
+            RegisterWrites++;
+            return;
+        }
+
+        _ = size;      // a byte access is the only one the 68000 can make to these three odd addresses
+        data = (ushort)((_dmaAddress >> shift) & 0xFF);
+    }
+
+    /// <summary>
+    /// The eight word cycles of one disk burst: from this chip's own counter, one word every four
+    /// clocks, the pointer moved one word per cycle. The CPU is off the bus for the whole grant
+    /// (<c>BGACK</c> held), so no other chip can observe a byte in flight — which is why the cycles are
+    /// a computation here and not eight wakes, and why the six class-1 grant records are the
+    /// catalogue's and not this method's. <b>Terminal count does not touch the pointer</b>: it stops
+    /// advancing and the next operation rewrites it (§4.4).
+    /// </summary>
+    public void PerformDiskBurst(long instant, ReadOnlySpan<ushort> words)
+    {
+        _ = instant;
+        int at = (int)(_dmaAddress & 0x3FFFFF);
+        for (int index = 0; index < words.Length; index++)
+        {
+            int physical = TranslateRam((uint)(at + (index * 2)));
+            if (physical < 0)
+            {
+                continue;
+            }
+
+            ushort value = words[index];
+            AccessRam(physical, 1, true, 0, value, ref value);
+        }
+
+        _dmaAddress = (uint)((at + (words.Length * 2)) & 0x3FFFFF);
+        DiskBursts++;
+    }
+
+
     void AccessIo(long instant, uint address, int size, bool isWrite, int lane, ushort writeValue, ref ushort data, ref bool faulted)
     {
         // ---- the Blitter is absent: $FF8A00–$FF8A3F faults (walking-skeleton.md §1) --------
@@ -670,7 +747,7 @@ public sealed class SystemControlUnit : Chip
 
         if (address < 0xFF9000)
         {
-            AccessShifterOrDma(address, size, isWrite, lane, writeValue, ref data, ref faulted);
+            AccessShifterOrDma(instant, address, size, isWrite, lane, writeValue, ref data, ref faulted);
             return;
         }
 
@@ -684,7 +761,7 @@ public sealed class SystemControlUnit : Chip
         faulted = true;
     }
 
-    void AccessShifterOrDma(uint address, int size, bool isWrite, int lane, ushort writeValue, ref ushort data, ref bool faulted)
+    void AccessShifterOrDma(long instant, uint address, int size, bool isWrite, int lane, ushort writeValue, ref ushort data, ref bool faulted)
     {
         int index = (int)(address - 0xFF8000);
 
@@ -734,16 +811,41 @@ public sealed class SystemControlUnit : Chip
 
             case 0xFF8604:
             case 0xFF8606:
+            case 0xFF8608:
+            case 0xFF860A:
+            case 0xFF860C:
+            case 0xFF860E:
+                // Two packages, one store: U300 keeps the mode word, this chip keeps the direction
+                // (`design/disk-path.md` §4's correction of 2026-11-29, the $FF8260 precedent).
+                if (isWrite && (address == 0xFF8606 || address == 0xFF860E))
+                {
+                    _dmaWrite = (writeValue & 0x0100) != 0;
+                }
+
+                data = _machine.Disk.Register((int)(address & 0x0F), writeValue, isWrite, instant);
+                return;
+
             case 0xFF8609:
             case 0xFF860B:
             case 0xFF860D:
-                data = _machine.Disk.Register(index & 0x1F, writeValue, isWrite);
+                // The 24-bit DMA pointer is this chip's (sheet 16, DMAH/DMAM/DMAL): high at $09,
+                // mid at $0B, low at $0D — so software writes it low → mid → high, and only 22 bits
+                // are implemented (writing $41 to the high byte is $01).
+                Counter(address, size, isWrite, writeValue, ref data);
                 return;
         }
 
         if (address >= 0xFF8800 && address <= 0xFF88FF)
         {
             data = _machine.Sound.Register(index & 0xFF, writeValue, isWrite);
+
+            // Port A is the board's select lines, not the sound chip's business: the drives see them
+            // the instant the PSG's port changes (`design/disk-path.md` §4, #125).
+            if (isWrite)
+            {
+                _machine.Disk.ApplyBoard(instant);
+            }
+
             return;
         }
 

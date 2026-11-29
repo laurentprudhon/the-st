@@ -350,7 +350,11 @@ internal static class FdcChecks
             "the motor is turning and no step has been issued before the sixth revolution");
         Check((bench.Fdc.Status(ready - 1_000) & FdcStatus.MotorOn) != 0, "status bit 7 (MOTOR ON) is set");
 
-        long lastStep = ready + 2 * 6_000;      // track 2 → two pulses, the third sees TR00 and stops
+        // Track 2 → two steps, and the third pulse's sample is the one that finds TR00 (`first` is
+        // `start + rate`, so the third pulse is at `ready + 3 × rate`; #125 corrected this row's
+        // arithmetic — it counted from the spin-up's end and passed for the wrong reason while the
+        // command reported the previous step's instant).
+        long lastStep = ready + 3 * 6_000;
         long end = lastStep + 0;
         bench.Run(end + 1);
         Check(bench.Drive.StepCount == 2, "the command runs only after the sixth revolution", $"{bench.Drive.StepCount} pulses");

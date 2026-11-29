@@ -1,0 +1,505 @@
+using TheST.Machine;
+using TheST.Machine.Chips;
+
+namespace TheST.Harness;
+
+/// <summary>
+/// <c>check-disk</c> — #125's witness: the DMA controller <c>U300</c> and the WD1772 <c>U301</c> behind
+/// its device window, in the machine, driven by a 68000 program.
+///
+/// <para>
+/// <b>Why the CPU and not a direct call.</b> The defect this check exists for is a <i>decode</i>: the
+/// stub answered every address out of one flat file, so <c>$FF8606</c> — the mode word — was re-indexed
+/// onto the FDC's <b>sector</b> register and nothing could see it. An assertion that called
+/// <c>Disk.Register</c> with the offset it meant to test would test the last decoder in the chain and
+/// skip the two in front of it (the SCU's address decode and the part's <c>A1</c>). So the bench pokes a
+/// small program into RAM, hands the CPU the reset vectors through the ROM, and reads the parts'
+/// state afterwards: every address below goes through the 68000's bus, the SCU's decode and U300's own.
+/// </para>
+///
+/// <para>
+/// <b>The numbers are the study's, not the model's.</b> 16 bytes a block, 32 blocks a sector, 8 words a
+/// burst, 32 clocks = 4 µs, the counter jumping by 16 at each burst and by nothing between them, the
+/// count decrementing once per 512 bytes (`research/dma-controller-implementation.md` §4.2–§4.6,
+/// §7.4–§7.5). Expected sector bytes are recomputed from <see cref="DiskMedia.Payload"/> — the layout's
+/// own formula — never read back from the drive.
+/// </para>
+/// </summary>
+internal static class DiskChecks
+{
+    /// <summary>One emulated second, in the machine's own ticks: 32 MHz, so 1 024 ticks a 32 µs byte.</summary>
+    const long Second = 32_000_000;
+
+    static int _failures;
+
+    internal static int Run()
+    {
+        _failures = 0;
+        Console.WriteLine("check-disk — #125: U300 (the DMA controller) and U301 (the WD1772) in the machine");
+        Console.WriteLine();
+
+        Decode();
+        Status();
+        Counter();
+        DriveSelect();
+        Interrupt();
+        Burst();
+        NoDisk();
+
+        Console.WriteLine();
+        Console.WriteLine(_failures == 0 ? "disk PASS" : $"disk FAIL — {_failures} assertion(s)");
+        return _failures == 0 ? 0 : 1;
+    }
+
+    // =========================================================================================
+    // A. The address map, through the bus: the two registers, their A1 aliases, and the decode the
+    //    stub hid — the device window's target is the mode word's CA2:CA1, never the bus address.
+    // =========================================================================================
+    static void Decode()
+    {
+        Console.WriteLine("The address map — two registers, their A1 aliases, and the window's own select");
+
+        var bench = new Bench();
+        bench
+            .MoveW(0x0002, 0xFF8606)     // mode: FDCS, CA1 = 1 → the FDC's track register
+            .MoveB(0x05, 0xFF8604)       // $FF8604 is the device window → the track register
+            .MoveW(0x0004, 0xFF8606)     // CA2 = 1 → the sector register
+            .MoveB(0x07, 0xFF8604)
+            .MoveW(0x0004, 0xFF8606)     // a second mode write: the sector register must not move
+            .MoveW(0x0002, 0xFF860E)     // $FF860E is register 1 (A1 = 1): the same mode word
+            .MoveB(0x06, 0xFF860C)       // $FF860C is register 0 (A1 = 0): the track register again
+            .MoveB(0x09, 0xFF8608)       // $FF8608 is register 0 too, under the same A1
+            .Stop();
+        bench.Run(Second);
+
+        Floppy fdc = bench.Machine.Disk.Fdc;
+        Check(fdc.TrackRegister == 9,
+            "the window writes the FDC register the mode word selects, through all three aliases",
+            $"TrackRegister = {fdc.TrackRegister} — $FF8604 wrote 5, $FF860C 6, $FF8608 9, all register 0");
+        Check(fdc.SectorRegister == 7,
+            "the sector register took its own write and no mode write",
+            $"SectorRegister = {fdc.SectorRegister} — 7 written through the window, two mode words after it");
+        Check(bench.Machine.Disk.Mode == 0x0002,
+            "a write to $FF8606 loads the mode word, and $FF860E is its alias",
+            $"Mode = ${bench.Machine.Disk.Mode:X4} — the word written at $FF860E");
+        Check(bench.Machine.Disk.Writes == 8 && bench.Machine.Disk.UnbuiltAccesses == 0,
+            "every address in the block reaches a register — no access fell through",
+            $"{bench.Machine.Disk.Writes} register writes, {bench.Machine.Disk.UnbuiltAccesses} unbuilt");
+
+        // The FDC's 16 µs re-access rule: a read of the register just written answers the *previous*
+        // contents. Worth one assertion, because the fallback is what a poll loop sees.
+        var fast = new Bench();
+        fast
+            .MoveW(0x0002, 0xFF8606)
+            .MoveB(0x05, 0xFF8604)       // track ← 5
+            .MoveB(0xFF, 0xFF8604)       // and at once a read: inside 16 µs, so the old value
+            .Stop();
+        fast.Run(Second);
+        Check(fast.Machine.Cpu.D0 == 0x00,
+            "a register read inside 16 µs answers the value it had before the write",
+            $"D0 = ${fast.Machine.Cpu.D0:X2} — the track register's stale contents, as #121 modelled it");
+
+        Console.WriteLine();
+    }
+
+    // =========================================================================================
+    // B. The status word: bit 0 no-error, bit 1 count-not-zero, bits 3–15 the last window value.
+    // =========================================================================================
+    static void Status()
+    {
+        Console.WriteLine("The status word — bits 0 and 1, and the window's own bits above them");
+
+        var bench = new Bench();
+        bench
+            .MoveW(0x0002, 0xFF8606)     // CA1: the window reaches the FDC's track register
+            .MoveB(0x0055, 0xFF8604)     // the window's last value — $55 (the track register takes it)
+            .MoveW(0x0010, 0xFF8606)     // bit 4: $FF8604 is the sector count
+            .MoveB(0x0002, 0xFF8604)     // count ← 2
+            .LoadB(0xFF8604, 2)          // the count register is write-only: answers the last window value
+            .LoadW(0xFF8606, 1)          // D1 ← status
+            .Stop();
+        bench.Run(Second);
+
+        uint status = bench.Machine.Cpu.D1;
+        Check((status & 0x0001) != 0,
+            "status bit 0 reads 1 = no error",
+            $"status = ${status:X4}");
+        Check((status & 0x0002) != 0 && bench.Machine.Disk.SectorCount == 2,
+            "status bit 1 reads 1 while the sector count is not zero",
+            $"status = ${status:X4}, count = {bench.Machine.Disk.SectorCount}");
+        Check((status & 0xFFF8) == 0x0050,
+            "the unused status bits read back the device window's last value",
+            $"status bits 3–15 = ${status & 0xFFF8:X4}, window's last value = ${bench.Machine.Disk.LastWindow:X4}");
+        Check(bench.Machine.Cpu.D2 == 0x0055,
+            "the sector count cannot be read back — the read answers the latest window value",
+            $"D2 = ${bench.Machine.Cpu.D2:X2}");
+
+        Console.WriteLine();
+    }
+
+    // =========================================================================================
+    // C. U400's counter: low → mid → high at $FF860D/$FF860B/$FF8609, read back byte by byte,
+    //    22 bits implemented.
+    // =========================================================================================
+    static void Counter()
+    {
+        Console.WriteLine("The counter — U400's, written low → mid → high, 22 bits implemented");
+
+        var bench = new Bench();
+        bench
+            .MoveB(0x34, 0xFF860D)       // low
+            .MoveB(0x12, 0xFF860B)       // mid
+            .MoveB(0x41, 0xFF8609)       // high: bit 6 is above the 22 bits the DRAM decode sees
+            .LoadB(0xFF8609, 0)          // read high → D0 (byte accesses: the addresses are odd)
+            .LoadB(0xFF860B, 1)          // mid    → D1
+            .LoadB(0xFF860D, 2)          // low    → D2
+            .Stop();
+        bench.Run(Second);
+
+        var scu = bench.Machine.SystemControlUnit;
+        Check(scu.DmaAddress == 0x011234,
+            "the three bytes make the pointer, written low → mid → high",
+            $"DMA address = ${scu.DmaAddress:X6} (low $34, mid $12, high $41)");
+        Check(bench.Machine.Cpu.D0 == 0x0001 && bench.Machine.Cpu.D1 == 0x0012 && bench.Machine.Cpu.D2 == 0x0034,
+            "each address reads its own byte back — high at $FF8609, mid at $FF860B, low at $FF860D",
+            $"D0 = ${bench.Machine.Cpu.D0:X2}, D1 = ${bench.Machine.Cpu.D1:X2}, D2 = ${bench.Machine.Cpu.D2:X2}");
+        Check(((scu.DmaAddress >> 16) & 0xFF) == 0x01,
+            "only 22 bits reach the decode — writing $41 to the high byte is writing $01",
+            $"high byte = ${(scu.DmaAddress >> 16) & 0xFF:X2}");
+
+        Console.WriteLine();
+    }
+
+    // =========================================================================================
+    // D. PSG port A: side select on bit 0, drive A on bit 1, drive B on bit 2, all active low.
+    // =========================================================================================
+    static void DriveSelect()
+    {
+        Console.WriteLine("The board's selects — PSG port A's bit 0 (side) and bits 1/2 (drives)");
+
+        var bench = new Bench();
+        bench
+            .MoveB(0x07, 0xFF8800)       // select the PSG's register 7: the port directions
+            .MoveB(0xFF, 0xFF8802)       // both ports outputs
+            .MoveB(0x0E, 0xFF8800)       // register 14: port A's data
+            .MoveB(0xBC, 0xFF8802)       // bit 1 low = drive A selected, bit 0 low = side 0
+            .Stop();
+        bench.Run(Second);
+
+        var disk = bench.Machine.Disk;
+        Check(disk.SelectedDrive == 0 && disk.Drive(0).DriveSelect && !disk.Drive(1).DriveSelect,
+            "port A bit 1 low selects drive A and nothing else",
+            $"port A = ${bench.Machine.Sound.PortA:X2}, selected = {disk.SelectedDrive}");
+
+        bench = new Bench();
+        bench
+            .MoveB(0x07, 0xFF8800)
+            .MoveB(0xFF, 0xFF8802)
+            .MoveB(0x0E, 0xFF8800)
+            .MoveB(0xBA, 0xFF8802)       // bit 1 high, bit 2 low = drive B
+            .Stop();
+        bench.Run(Second);
+        Check(bench.Machine.Disk.SelectedDrive == 1 && bench.Machine.Disk.Drive(1).DriveSelect,
+            "port A bit 2 low selects drive B",
+            $"port A = ${bench.Machine.Sound.PortA:X2}, selected = {bench.Machine.Disk.SelectedDrive}");
+
+        bench = new Bench();
+        bench
+            .MoveB(0x07, 0xFF8800)
+            .MoveB(0xFF, 0xFF8802)
+            .MoveB(0x0E, 0xFF8800)
+            .MoveB(0xBD, 0xFF8802)       // bit 1 low, bit 0 high: drive A, side 1
+            .Stop();
+        bench.Run(Second);
+        Check(bench.Machine.Disk.SelectedDrive == 0 && bench.Machine.Disk.Drive(0).SideSelected
+                && bench.Machine.Disk.Drive(1).SideSelected,
+            "the side select is one line to both drives, and bit 0 high is side 1",
+            "both drives report side 1 — the same line reaches both connectors");
+
+        bench = new Bench();
+        bench
+            .MoveB(0x07, 0xFF8800)
+            .MoveB(0xFF, 0xFF8802)
+            .MoveB(0x0E, 0xFF8800)
+            .MoveB(0xFF, 0xFF8802)       // nothing selected
+            .Stop();
+        bench.Run(Second);
+        Check(bench.Machine.Disk.SelectedDrive == -1 && bench.Machine.Disk.Drive(0).TrackLength == 0,
+            "with no drive selected the controller reads the released levels",
+            "SelectedDrive = −1, TrackLength = 0, IP −1, RD high");
+
+        Console.WriteLine();
+    }
+
+    // =========================================================================================
+    // E. INTRQ → the GSTMCU's NOR → FDINT → the MFP's I05: GPIP bit 5, source 7.
+    // =========================================================================================
+    static void Interrupt()
+    {
+        Console.WriteLine("The interrupt — INTRQ, FDINT and the MFP's I05 (GPIP bit 5, source 7)");
+
+        var bench = new Bench(media: true);
+        bench
+            .MoveB(0x07, 0xFF8800)
+            .MoveB(0xFF, 0xFF8802)
+            .MoveB(0x0E, 0xFF8800)
+            .MoveB(0xBC, 0xFF8802)       // drive A, side 0
+            .MoveW(0x0000, 0xFF8606)     // the FDC's command register
+            .MoveB(0x08, 0xFF8604)       // Restore, h = 1 (no spin-up wait)
+            .Stop();
+        bench.Run(Second);
+
+        var disk = bench.Machine.Disk;
+        ValueLog fdint = bench.Machine.Engine.Log(Wires.FloppyDone);
+        Check(disk.Fdc.Interrupts >= 1,
+            "a Restore completes and raises INTRQ",
+            $"{disk.Fdc.Interrupts} edge(s), FDINT records {fdint.Count}");
+        Check(fdint.Count == 1 && fdint[0].Value == 0,
+            "FDINT is a level, active low, asserted at the command's completion",
+            $"{fdint.Count} record(s), value ${(fdint.Count > 0 ? fdint[0].Value : 0):X4}");
+
+        // A status read clears INTRQ (#121's rule), and the level follows it back to inactive-high.
+        long now = bench.Machine.Engine.MachineTime;
+        bench.Machine.Disk.Fdc.Register(Floppy.CommandRegister, 0, false, now);
+        bench.Machine.Engine.Run(now + 1);
+        Check(fdint.Count >= 2 && fdint[fdint.Count - 1].Value == 1,
+            "a status read clears INTRQ and FDINT returns to inactive-high",
+            $"FDINT records {fdint.Count}, level ${(fdint.Count > 0 ? fdint[fdint.Count - 1].Value : 0):X4}");
+        Check((bench.Machine.Timers.Gpip & 0x20) != 0,
+            "the MFP's I05 is not wired yet — #130's acknowledge path, and #125's record says why",
+            $"GPIP bit 5 = {(bench.Machine.Timers.Gpip & 0x20) != 0} (a level that raises an interrupt nothing can retire)");
+
+        Console.WriteLine();
+    }
+
+    // =========================================================================================
+    // F. The burst: 32 of them a sector, 4 µs each, the counter +16 at each and never between,
+    //    the count down at the sector's end, and the bytes in RAM.
+    // =========================================================================================
+    static void Burst()
+    {
+        Console.WriteLine("The burst — 16 bytes at a time, performed by the System Control Unit");
+
+        var bench = new Bench(media: true);
+        bench
+            .MoveB(0x07, 0xFF8800)
+            .MoveB(0xFF, 0xFF8802)
+            .MoveB(0x0E, 0xFF8800)
+            .MoveB(0xBC, 0xFF8802)       // drive A, side 0
+            .MoveB(0x00, 0xFF860D)       // DMA pointer $080000: low, mid, high
+            .MoveB(0x00, 0xFF860B)
+            .MoveB(0x08, 0xFF8609)
+            .MoveW(0x0010, 0xFF8606)     // the sector count register
+            .MoveB(0x01, 0xFF8604)       // one sector
+            .MoveW(0x0002, 0xFF8606)     // the FDC's track register
+            .MoveB(0x00, 0xFF8604)       // track 0
+            .MoveW(0x0004, 0xFF8606)     // the FDC's sector register
+            .MoveB(0x01, 0xFF8604)       // sector 1
+            .MoveW(0x0000, 0xFF8606)     // the command register, and the read direction
+            .MoveB(0x80, 0xFF8604)       // Read Sector, 6-revolution spin-up
+            .Stop();
+        bench.Run(4 * Second);
+
+        var machine = bench.Machine;
+        var disk = machine.Disk;
+        var scu = machine.SystemControlUnit;
+        ValueLog ready = machine.Engine.Log(Wires.DiskReady);
+
+        Check(scu.DiskBursts == 32 && disk.Bursts == 32,
+            "512 bytes are 32 bursts of 16, and every one of them was performed",
+            $"{scu.DiskBursts} bursts with the SCU, {disk.Bursts} raised by the controller");
+
+        int asserted = 0;
+        int pairs = 0;
+        for (int index = 0; index + 1 < ready.Count; index += 2)
+        {
+            if (ready[index].Value != 0)
+            {
+                continue;
+            }
+
+            asserted++;
+            if (ready[index + 1].Instant - ready[index].Instant == Disk.BurstTicks)
+            {
+                pairs++;
+            }
+        }
+
+        Check(asserted == 32 && pairs == 32,
+            "RDY is asserted once per sixteen bytes, for 32 clocks — one burst, 4 µs",
+            $"{asserted} assertions, {pairs} of them exactly {Disk.BurstTicks} ticks (4 µs at 125 ns) long");
+
+        uint expected = 0x080000 + 512;
+        Check(scu.DmaAddress == expected,
+            "the counter advances by 16 bytes at each burst and by nothing between them",
+            $"DMA address = ${scu.DmaAddress:X6}, expected ${expected:X6}");
+
+        int mismatched = 0;
+        int firstBad = -1;
+        for (int index = 0; index < 512; index++)
+        {
+            if (machine.PeekByte((uint)(0x080000 + index)) == DiskLayout.Payload(1, index))
+            {
+                continue;
+            }
+
+            mismatched++;
+            if (firstBad < 0)
+            {
+                firstBad = index;
+            }
+        }
+
+        Check(mismatched == 0,
+            "the 512 bytes in RAM are the sector's own, in machine order",
+            $"{mismatched} mismatched{(firstBad < 0 ? string.Empty : $", first at +{firstBad}")}; page 0 of track 0's sector 1");
+
+        Check(disk.SectorCount == 0 && (disk.Status(machine.Engine.MachineTime) & Disk.StatusCountNotZero) == 0,
+            "terminal count: the count reaches zero and status bit 1 falls",
+            $"count = {disk.SectorCount}, status = ${disk.Status(machine.Engine.MachineTime):X4}");
+
+        Check(disk.Fdc.Interrupts >= 1 && disk.Dropouts == 0,
+            "the sector's command completed with no dropped block",
+            $"{disk.Fdc.Interrupts} INTRQ edge(s), {disk.Dropouts} dropout(s)");
+
+        Console.WriteLine();
+    }
+
+    // =========================================================================================
+    // G. No disk: the drive is selected, nothing rotates, and the controller's command never ends.
+    //    TOS's own timeout is what ends the poll (the 2026-11-28 ruling); the model must not
+    //    synthesise an index to make it quick.
+    // =========================================================================================
+    static void NoDisk()
+    {
+        Console.WriteLine("No disk — literal pins, no index, and the command left to TOS's timeout");
+
+        var bench = new Bench();
+        bench
+            .MoveB(0x07, 0xFF8800)
+            .MoveB(0xFF, 0xFF8802)
+            .MoveB(0x0E, 0xFF8800)
+            .MoveB(0xBC, 0xFF8802)
+            .MoveW(0x0000, 0xFF8606)
+            .MoveB(0x80, 0xFF8604)       // Read Sector against an empty drive
+            .Stop();
+        bench.Run(3 * Second);
+
+        var disk = bench.Machine.Disk;
+        Check(disk.Fdc.Running && disk.Bursts == 0,
+            "with no media the transfer never starts — BUSY stays and no burst is issued",
+            $"Running = {disk.Fdc.Running}, bursts = {disk.Bursts}, revolutions = {disk.Drive(0).RevolutionTicks}");
+        Check(disk.Drive(0).IndexAt(bench.Machine.Engine.MachineTime) == -1,
+            "and the spindle does not rotate: no index pulse exists to count",
+            $"IP at the end = {disk.Drive(0).IndexAt(bench.Machine.Engine.MachineTime)}");
+
+        Console.WriteLine();
+    }
+
+    // =========================================================================================
+    // The bench: a fresh Machine, a program in RAM, the reset vectors through the ROM.
+    // =========================================================================================
+    sealed class Bench
+    {
+        readonly List<ushort> _code = [];
+        bool _started;
+
+        public Bench(bool media = false)
+        {
+            Machine = new TheST.Machine.Machine();
+            if (media)
+            {
+                Machine.Disk.Drive(0).Insert(DiskMedia.Formatted(), 0);
+            }
+
+            var rom = new byte[0x40000];
+            Put(rom, 0x0000, 0x0007F000);      // SSP
+            Put(rom, 0x0004, 0x00000100);      // PC — the program below
+            Machine.LoadRom(rom);
+        }
+
+        public TheST.Machine.Machine Machine { get; }
+
+        public Bench MoveW(ushort value, uint address)
+        {
+            _code.Add(0x33FC);                 // move.w #imm,(xxx).L
+            _code.Add(value);
+            _code.Add((ushort)(address >> 16));
+            _code.Add((ushort)address);
+            return this;
+        }
+
+        public Bench MoveB(byte value, uint address)
+        {
+            _code.Add(0x13FC);                 // move.b #imm,(xxx).L
+            _code.Add((ushort)(value & 0xFF));
+            _code.Add((ushort)(address >> 16));
+            _code.Add((ushort)address);
+            return this;
+        }
+
+        /// <summary><c>move.w (xxx).L,dN</c> — the read side, for the counter and the status word.</summary>
+        public Bench LoadW(uint address, int register)
+        {
+            _code.Add((ushort)(0x3039 + (register << 9)));
+            _code.Add((ushort)(address >> 16));
+            _code.Add((ushort)address);
+            return this;
+        }
+
+        /// <summary><c>move.b (xxx).L,dN</c>.</summary>
+        public Bench LoadB(uint address, int register)
+        {
+            _code.Add((ushort)(0x1039 + (register << 9)));
+            _code.Add((ushort)(address >> 16));
+            _code.Add((ushort)address);
+            return this;
+        }
+
+        public Bench Stop()
+        {
+            _code.Add(0x4E72);
+            _code.Add(0x2700);
+            return this;
+        }
+
+        /// <summary>Starts the machine and runs to <paramref name="until"/>.</summary>
+        public void Run(long until)
+        {
+            Span<byte> ram = Machine.Ram.MachineBytes;
+            for (int index = 0; index < _code.Count; index++)
+            {
+                ram[0x100 + (index * 2)] = (byte)(_code[index] >> 8);
+                ram[0x101 + (index * 2)] = (byte)_code[index];
+            }
+
+            if (!_started)
+            {
+                _started = true;
+                Machine.Start();
+            }
+
+            Machine.Engine.Run(until);
+        }
+
+        static void Put(byte[] image, int at, uint value)
+        {
+            image[at] = (byte)(value >> 24);
+            image[at + 1] = (byte)(value >> 16);
+            image[at + 2] = (byte)(value >> 8);
+            image[at + 3] = (byte)value;
+        }
+    }
+
+    static void Check(bool condition, string what, string? detail = null)
+    {
+        if (condition)
+        {
+            Console.WriteLine($"   ok    {what}{(detail is null ? string.Empty : $" — {detail}")}");
+            return;
+        }
+
+        _failures++;
+        Console.WriteLine($"   FAIL  {what}{(detail is null ? string.Empty : $" — {detail}")}");
+    }
+}

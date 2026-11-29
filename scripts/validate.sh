@@ -136,6 +136,19 @@ else
     bad "write"
 fi
 
+# ---- the disk in the machine (#125) ---------------------------------------------------------
+# The chip that replaces the stub: U300 (the DMA controller) with the WD1772 U301 behind its device
+# window, two drives on PSG port A, INTRQ on the MFP's I05 and the burst performed by the SCU. A
+# 68000 program drives the real bus, so the row covers the SCU's decode (`$FF8606` used to reach the
+# FDC's sector register), the window's CA2:CA1 select, the counter's write and read order, the selects,
+# the interrupt level, 32 bursts a sector and NoDisk's timeout rule.
+step "disk — U300 and U301 in the machine: the decode, the drives, the interrupt, the burst (#125)"
+if harness Debug check-disk | tee "$stampdir/check-disk.log"; then
+    ok "disk: $(grep -c '   ok ' "$stampdir/check-disk.log") assertions"
+else
+    bad "disk — see $stampdir/check-disk.log"
+fi
+
 # ---- the byte clock's cadence (#128, #129) ------------------------------------------------
 # The controller's byte clock was the nominal 32 µs (a flat 1 024 ticks) until #128; `design/
 # disk-path.md` §3's correction of 2026-11-28 makes it the track's. The nominal track is exact by
@@ -315,6 +328,12 @@ fi
 # this image, and the harness runs 150 more frames to let the AES event loop settle before it reads
 # the OS's own counters. `boot` exits 0 only when the desktop was reached AND G5 and G6 are green,
 # so this row is three gate rows in one run. Debug, because G3's assertions exist only there.
+#
+# #125 moved this row's pair by one frame and by the drive bitmap: with the real Disk chip the probe is
+# *answered* — the drive is there, the motor spins, TRACK0 is true — so TOS registers two drives
+# (`_drvbits` $03) and its boot-sector read against an empty drive is what fails, where the stub
+# answered silence and TOS registered none. Desktop at 603 (was 602); the new digest is quoted on the
+# ticket and awaits the owner's re-bless.
 step "boot — EmuTOS to the GEM desktop (G5, G6), assertions silent through it (G3)"
 if harness Debug boot --frames 800 --out "$stampdir/boot" >"$stampdir/boot.log" 2>&1; then
     desktop=$(grep -oE 'reached the desktop at [0-9]+' "$stampdir/boot/run.report" | head -1)

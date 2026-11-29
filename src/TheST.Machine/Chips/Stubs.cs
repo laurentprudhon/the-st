@@ -51,9 +51,20 @@ public abstract class Stub
 /// Sound (walking-skeleton.md §1): <c>$FF8800</c>/<c>$FF8802</c> (PSG select/data), <c>$FF8900</c>…
 /// (DMA sound), <c>$FF9200–$FF9217</c> (Microwire). It asserts no <c>SREQ</c>, so the System Control
 /// Unit's owner equation never picks it and the refill row stays unexercised.
+///
+/// <para>
+/// <b>Port A is here because the disk selects are not the FDC's</b>: <c>IOA0</c> is the side select and
+/// <c>IOA1</c>/<c>IOA2</c> the two drive selects, active low with pull-ups (`research/
+/// standard-parts-implementation.md` §6.1, quoting Atari's disk diagnostic: "pin 20 should go low when
+/// drive A is selected, and pin 19 when drive B is selected"). #125 wires those three bits to the two
+/// drives; the rest of the PSG — the tone generators, the envelope, port B — stays #26's, and this
+/// class still asserts no wire.
+/// </para>
 /// </summary>
 public sealed class Sound : Stub
 {
+    readonly byte[] _psg = new byte[16];
+
     int _selected;
 
     public Sound()
@@ -68,42 +79,33 @@ public sealed class Sound : Stub
             _selected = (byte)value & 0x0F;
         }
 
+        if (offset == 0x02)
+        {
+            if (isWrite)
+            {
+                _psg[_selected] = (byte)(value & 0xFF);
+                return 0;
+            }
+
+            Reads++;
+            return _psg[_selected];
+        }
+
         return base.Register(offset, value, isWrite);
     }
 
     /// <summary>The PSG register the last select named — read back through the data port.</summary>
     public int SelectedRegister => _selected;
-}
 
-/// <summary>
-/// Disk (walking-skeleton.md §1): <c>$FF8604</c> (FDC command/status), <c>$FF8606</c> (DMA mode),
-/// <c>$FF8609</c>/<c>B</c>/<c>D</c> (DMA address). Status answers with BUSY and TRACK0 clear and asserts
-/// no <c>FDINT</c>, no <c>DRQ</c>, no <c>RDY</c>: TOS therefore times out the probe and registers no
-/// drive. Answering TRACK0 would make it wait for a boot sector nobody produces.
-/// </summary>
-public sealed class Disk : Stub
-{
-    public Disk()
-        : base("Disk")
-    {
-    }
+    /// <summary>One of the sixteen registers, as the select/data pair left it.</summary>
+    public byte Psg(int index) => _psg[index & 0x0F];
 
-    /// <summary>The FDC status word the stub always answers: no BUSY, no TRACK0, no INTERRUPT.</summary>
-    public const ushort StatusWord = 0x0000;
-
-    /// <summary>True if anything ever read <c>$FF8604</c> — the debug witness of §1.</summary>
-    public bool StatusRead { get; private set; }
-
-    public override ushort Register(int offset, ushort value, bool isWrite)
-    {
-        if (!isWrite && offset == 0x04)
-        {
-            StatusRead = true;
-            return StatusWord;
-        }
-
-        return base.Register(offset, value, isWrite);
-    }
+    /// <summary>
+    /// Port A's pins. Register 7 bit 7 is the port's direction (1 = output); the port has pull-ups, so
+    /// an input — or a direction register nobody wrote — reads <c>$FF</c>, which is also the state a
+    /// deselected board is in: no drive selected, side 0 is bit 0 clear.
+    /// </summary>
+    public byte PortA => (_psg[0x07] & 0x80) != 0 ? _psg[0x0E] : (byte)0xFF;
 }
 
 /// <summary>
