@@ -2,6 +2,7 @@ using System.Globalization;
 using System.Linq;
 using System.Security.Cryptography;
 using System.Text;
+using TheST.Emulator.Media;
 using TheST.Machine;
 using MachineModel = TheST.Machine.Machine;
 
@@ -43,6 +44,7 @@ internal static class BootCommand
         bool inject = false;
         string? directory = null;
         string image = DefaultImage;
+        string? floppy = null;
         bool trace = false;
         bool ringAtEnd = false;
         int probeEvery = 25;
@@ -88,6 +90,17 @@ internal static class BootCommand
                     image = args[index];
                     break;
 
+                case "--floppy":
+                    // The drive's media, not the ROM's: `--image` is the TOS image this command has
+                    // always booted from, and #125's acceptance needs a second image on drive A.
+                    if (++index >= args.Length)
+                    {
+                        return Program.Unknown(args[index - 1]);
+                    }
+
+                    floppy = args[index];
+                    break;
+
                 case "--out":
                     if (++index >= args.Length)
                     {
@@ -126,6 +139,13 @@ internal static class BootCommand
 
         var machine = new MachineModel();
         machine.LoadRom(rom);
+
+        LoadedImage? mounted = null;
+        if (floppy is not null)
+        {
+            mounted = DiskImageLoader.Open(floppy);
+            machine.Disk.Drive(0).Insert(mounted.Media, 0);
+        }
 
         var ring = new Queue<string>();
         string? tracePath = trace ? Path.Combine(directory, "cpu.trace") : null;
@@ -533,6 +553,26 @@ internal static class BootCommand
             $"gc_ms_per_frame={gcMsPerFrame.ToString("F2", CultureInfo.InvariantCulture)}",
             $"pops_per_bus_cycle={popsPerBusCycle.ToString("F2", CultureInfo.InvariantCulture)}",
             $"drvbits={drvbits.ToString("x2", CultureInfo.InvariantCulture)}",
+            $"floppy={(floppy is null ? "none" : Path.GetFileName(floppy))}",
+            $"disk_bursts={machine.Disk.Bursts.ToString(CultureInfo.InvariantCulture)}",
+            $"disk_sector_count={machine.Disk.SectorCount.ToString(CultureInfo.InvariantCulture)}",
+            $"disk_interrupts={machine.Disk.Fdc.Interrupts.ToString(CultureInfo.InvariantCulture)}",
+            $"disk_commands={machine.Disk.Fdc.Commands.ToString(CultureInfo.InvariantCulture)}",
+            $"disk_dropouts={machine.Disk.Dropouts.ToString(CultureInfo.InvariantCulture)}",
+            $"disk_mode={machine.Disk.Mode.ToString("x4", CultureInfo.InvariantCulture)}",
+            $"disk_lastwindow={machine.Disk.LastWindow.ToString("x4", CultureInfo.InvariantCulture)}",
+            $"disk_fdc_running={(machine.Disk.Fdc.Running ? "busy" : "idle")}",
+            $"disk_fdc_ignored={machine.Disk.Fdc.IgnoredCommands.ToString(CultureInfo.InvariantCulture)}",
+            $"disk_fdc_unsupported={machine.Disk.Fdc.UnsupportedCommands.ToString(CultureInfo.InvariantCulture)}",
+            $"disk_fdc_multireads={machine.Disk.Fdc.MultipleSectorReads.ToString(CultureInfo.InvariantCulture)}",
+            $"disk_fdc_search_revs={machine.Disk.Fdc.SearchRevolutionsSpent.ToString(CultureInfo.InvariantCulture)}",
+            $"disk_fdc_lost={machine.Disk.Fdc.LostBytes.ToString(CultureInfo.InvariantCulture)}",
+            $"disk_fdc_track={machine.Disk.Fdc.TrackRegister.ToString(CultureInfo.InvariantCulture)}",
+            $"disk_fdc_sector={machine.Disk.Fdc.SectorRegister.ToString(CultureInfo.InvariantCulture)}",
+            $"disk_drive_track={machine.Disk.Drive(0).Track.ToString(CultureInfo.InvariantCulture)}",
+            $"disk_drive_motor={(machine.Disk.Drive(0).MotorOn ? "on" : "off")}",
+            $"disk_drive_index={machine.Disk.Drive(0).IndexAt(machine.Engine.MachineTime).ToString(CultureInfo.InvariantCulture)}",
+            $"disk_selected={machine.Disk.SelectedDrive.ToString(CultureInfo.InvariantCulture)}",
             "waits=" + string.Join(";", waits
                 .Where(w => desktopFrames < 0 || w.To < desktopFrames)
                 .OrderByDescending(w => w.To - w.From)
@@ -570,10 +610,23 @@ internal static class BootCommand
             $"image: {Path.GetFileName(image)} ({rom.Length.ToString("N0", CultureInfo.InvariantCulture)} bytes, sha256 {digestOfImage[..16]}…)",
             $"frames: asked {frames}, reached the desktop at {(desktopFrames < 0 ? "never" : desktopFrames.ToString(CultureInfo.InvariantCulture))}",
             $"pc {machine.Cpu.PC:x6}  deskstart {desktopStart:x6}  _nvbls {lastNvbls}  _gl_apid {glApid:x8}",
+            mounted is null
+                ? "floppy: none mounted"
+                : $"floppy: {Path.GetFileName(floppy)} — {mounted.Info.Summary}; {machine.Disk.Bursts} burst(s), "
+                  + $"{machine.Disk.Fdc.Commands} command(s), {machine.Disk.Fdc.Interrupts} interrupt(s), {machine.Disk.Dropouts} dropout(s)",
             $"configuration: {configuration} on {cpuName} × {Environment.ProcessorCount} cores",
             string.Empty,
             "G5 — per-chip rates over the four frames after the desktop is up (design/crossings.md):",
         };
+
+        if (floppy is not null)
+        {
+            ValueLog commands = machine.Engine.Log(Channels.FloppyCommand);
+            report.Add($"  FDC commands ({commands.Count}): " + string.Join(" ",
+                Enumerable.Range(Math.Max(0, commands.Count - 40), Math.Min(40, commands.Count))
+                    .Select(index => $"{commands[index].Instant / 1_000_000}:{commands[index].Value:x2}")));
+            report.Add(string.Empty);
+        }
 
         report.AddRange(g5);
         report.Add(string.Empty);

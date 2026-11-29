@@ -80,6 +80,9 @@ internal static class Program
                 return 1;
 #endif
 
+            case "make-disk":
+                return MakeDiskCommand.Run(args[1..]);
+
             case "image-report":
                 return ImageReport.Run(args[1..]);
 
@@ -135,6 +138,9 @@ internal static class Program
                                                  --re-bless rewrites the golden and prints its summary
               check-mfp-trace [--re-bless] [--scripted-only | --boot-only] [--boot N]
                                                  #132: the same instrument for Timers and events
+              make-disk PATH [--tracks N] [--sides N] [--sectors N]
+                                                 #125: a fresh ST-format .st from the layout's own table —
+                                                 the boot's drive with nothing to boot
               image-report [--tracks] PATH...     #123: what the loader makes of a real file — geometry,
                                                  the six flags, the sectors and a digest of each
               boot [--frames N] [--inject] [--out DIR] [--image PATH] [--trace]
