@@ -16,7 +16,7 @@ superseded it.
 | **I want to use the machine** — plug it in, run a program, write a disk | Part 1, then stop. It is the manual. |
 | **I want to know what the board is** — which chip does what, on which pin, at which clock | Part 1.1, then all of Part 2. |
 | **I want to know what happens in a frame** — why a border opens where it does, why DMA and video collide | Part 3, after Part 2. |
-| **I am implementing an emulator** — how does this project model time and the chips | Part 4, after Part 3; what the model has of each part is 4.4–4.6, and the register of what nobody knows is 4.7. |
+| **I am implementing an emulator** — how does this project model time and the chips | Part 4, after Part 3; what the model has of each part is 4.4–4.6, the register of what nobody knows is 4.7, and the file that owns a behaviour is 4.8. |
 | **I am programming the 68000** — instruction by instruction, with cycles and bus signals | Part 5, alone. It needs nothing before it. |
 | **I am programming TOS** — which call, what it promises, what it does to the hardware | Part 6, then the bridge table in 6.10. |
 

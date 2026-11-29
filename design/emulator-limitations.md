@@ -21,9 +21,15 @@ This file is that document, and it supersedes ticket
 | `ours` | we can settle it in-house: our own model, a demo as witness, or a known-good implementation | a test in the tree, not a board |
 | `open` | nobody has published it and no drawing decides it | it stays open **here**, with the experiment written down |
 | `unmeasurable` | needs a decapped die | record it and move on |
+| `derived` | the record's own arithmetic settles the value, and one measurement would confirm rather than correct it | implement it and name the constant; the measurement, when it comes, edits a value |
 
 `open` and `unmeasurable` are the only rows that can never be closed by work in this repository. Everything
 else is a task with a known route, and the row says which.
+
+> **Added — 2026-11-29 (book 4.7).** `derived` was in use in a row's state cell (P4) and was not in this table.
+> It is a question whose answer the record's arithmetic already gives: neither `open` (a value exists) nor
+> `measured-elsewhere` (nobody measured it), and its measurement confirms a constant rather than deciding a
+> question. `book/part-4/4.4` §1 lists the same vocabulary and gains the same word in the same commit.
 
 **Readings and measurements are two registers, and the split was only written down at the closing audit
 (2026-11-28).** A `read` row is a drawing question — a pin name, a net, a pad's direction — and its route is a 600
@@ -73,6 +79,8 @@ Study: [`research/gstmcu-silicon-implementation.md`](../research/gstmcu-silicon-
 | G7 | Does the sound counter increment on the grant or on the `SLOAD` load? | **`open`** | The design's RTL increments on grant; the memo latches on `SLOADB`'s rising edge. The two orderings differ by one fetch at a refill boundary and the study records the disagreement rather than picking a branch (`research/gstmcu-silicon-implementation.md` §7 row 2, §8 test 3). The probe: poll `$FF8909/0B/0D` between two refills and correlate with `SLOAD`. |
 | G8 | How many of a line's blanking slots a refresh actually takes | **`open`** | The address clock free-runs at 2 µs and the cycles wait for blanking, so the walk is 2.05 ms and the model keeps refresh off the deadline list either way; the count is a bound, not a task (`design/system-control-unit.md` §12). A scope on `RAS0` while `DE` is high counts it. |
 | G9 | What `LATCH`'s payload is, and where the ring wraps | **`open`**, and it is the one question the two netlist exports cannot answer | `LATCH`'s consumers lie outside both exports, and the ring's spacing is settled while its wrap is not (`research/gstmcu-silicon-implementation.md` §5, §9). A scope on `LATCH` (pin 131) across a line, plus one read of the wrap in the recovered `.DWG` text, would both land. |
+| G10 | Which slot position carries a line's first video word — the phase of the free-running slot counter against `DE`'s edge | **`open`** | Nothing prints it: the slot counter free-runs and the window's edge arrives on a different clock, so the alignment exists and nobody has counted it (`research/memory-bus-slots.md` §2 item 1; §7's 2026-11-09 correction answers the intra-line *order* — four words, one per slot, no burst state machine — and not the phase). The model is insensitive by construction: every internal slot inside the window is video's, so a one-slot shift changes no count and no rate. A logic analyser on `DCYC`/`LOAD` against `DE` across one line counts the positions. |
+| G11 | The sync block's compare constants the drawings do not print — `VSYNC` at 508 in colour or 510 in mono first — and with them where the vertical window puts the 113 blanked lines | **`read`** | The reconstruction asserts `VSYNC` at `vsc == 508`/`510` and the model's frame is 313 lines either way; the vertical counter and its compare sit in the sync block of sheets 26–30, whose text layer carries the nets and not the constant (`research/gstmcu-silicon-implementation.md` §5.3; `research/memory-bus-slots.md` §2). A 600 dpi crop of that block settles it with the owner's eyes — and the same block is why the split of the 113 blanked lines between the top and the bottom of the raster is not in the record either: no drawing prints the compares that would put it there. |
 
 ## 3. The GST Shifter (U401)
 
@@ -218,17 +226,25 @@ decode, the other a die image the archive already holds.
 
 ## 10. What is genuinely open, and nothing else
 
-**Thirty-one** rows, and the closing audit (2026-11-28) is what made the list complete: before it, the register had
-sixteen and four of the chips' residuals lived only in their studies. Two are on the blitter, six on the GSTMCU,
+**Thirty-two** rows, and the closing audit (2026-11-28) is what made the list complete: before it, the register had
+sixteen and four of the chips' residuals lived only in their studies. Two are on the blitter, seven on the GSTMCU,
 three on the Shifter, six on the DMA controller, two machine-level, eight on the drive and the medium, three on the
-IKBD and one on the 68000; eight more rows in the sections above are `unmeasurable`. None of the thirty-one can be
-closed by work in this repository, every one has its experiment written down, and the ones whose route is a
-*reading* rather than a scope are named as such.
+IKBD and one on the 68000; eight more rows in the sections above are `unmeasurable`. None of the thirty-two can be
+closed by work in this repository, every one has its experiment written down, and the rows whose route is a
+*reading* rather than a scope are named as such — B9 among the open ones, and the six `read` rows S9, G11, D8, M1,
+M7 and C2.
 
 > **Correction — 2026-11-29.** The paragraph above read "twenty-five rows", "seven on the DMA controller", "three on
 > the medium" and "four machine-level", which disagrees with the tables in §§1–8 and with `book/part-2/2.7` §7's
 > "fourteen rows on this path" for the disk alone. The tables hold thirty-one `open` rows with the split this
 > paragraph now prints; the rows were always right and the sentence that counted them was not.
+
+> **Correction — 2026-11-29 (book 4.7).** The count is now **thirty-two** open rows, seven of them on the GSTMCU,
+> and **six** `read` rows. **G10** was added because `book/part-3/3.2` §6 prints `unknown` for a question this
+> register did not carry — the slot grid's phase against `DE`'s edge (`research/memory-bus-slots.md` §2 item 1,
+> whose §7 correction answers the order and not the phase). **G11** (`read`, the sync block's compare constants —
+> `VSYNC` at 508/510 first) was added for the same reason, from `research/gstmcu-silicon-implementation.md` §5.3.
+> The tables hold the new numbers; the sentence is counted from them, not typed.
 
 | row | question | the one thing that would close it |
 |---|---|---|
@@ -240,6 +256,7 @@ closed by work in this repository, every one has its experiment written down, an
 | G7 | the sound counter's increment instant (grant or load) | poll `$FF8909/0B/0D` between refills, correlate with `SLOAD` |
 | G8 | how many of a line's blanking slots refresh takes | a scope on `RAS0` while `DE` is high |
 | G9 | `LATCH`'s payload and the ring's wrap | a scope on `LATCH` (pin 131), plus one `.DWG` read |
+| G10 | the slot grid's phase against `DE`'s edge | a logic analyser on `DCYC`/`LOAD` and `DE` across one line |
 | S5 | the ladder's per-bit resistor values | a meter (analogue; nothing depends on it) |
 | S7 | the sound FIFO's depth | a logic analyser on `SREQ` under an overrunning frame |
 | S10 | whether the `$FF8265` non-zero-to-zero bug is the Shifter's or U400's | experiment 4 with `$FF8265` written 8 → 0 mid-line |

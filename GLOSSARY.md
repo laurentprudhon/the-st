@@ -48,9 +48,25 @@ _Avoid_: placeholder, dummy, fake, mock
 The four words Part 4 uses for **how much of a part the model has**: `modelled`, `approximated`,
 `stubbed`, `not modelled` (4.4 §1). A state describes its row's subject — a part in a chapter's top
 table, a single claim in a section's table — and never the whole chapter. It is **not** the register's
-vocabulary (`documented`, `measured-elsewhere`, `read`, `ours`, `open`, `unmeasurable`), which is the
-state of a *question* and gets its own column.
+vocabulary (`documented`, `measured-elsewhere`, `read`, `ours`, `open`, `unmeasurable`, and `derived` since
+2026-11-29), which is the state of a *question* and gets its own column.
 _Avoid_: fidelity level, coverage, completeness, accuracy level
+
+### Register row
+
+The unit of `design/emulator-limitations.md`: one question about the machine that a board, a drawing or a test
+in this tree would settle, carried with its state, what the record already gives, what the model does instead
+and the one probe that would close it. A row is not a ticket and not a defect: a code gap is a `declared` cell
+in 4.4–4.6, and a question nobody has published is a row (4.7 prints them).
+_Avoid_: limitation, known issue, TODO, open ticket
+
+### Unknown
+
+The book's label for a claim the record does not settle: an `unknown` names its register row, and the row names
+the one experiment that would close it. It is a **claim label**, never a fifth model state — `modelled`,
+`approximated`, `stubbed` and `not modelled` are 4.4 §1's, and an `unknown` is a property of the record, not of
+the model.
+_Avoid_: open question, gap, TODO, unresolved
 
 ### System Control Unit
 

@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""The book's gate: five checks over a chapter file.
+"""The book's gate: seven checks over a chapter file.
 
     scripts/check-book-sources.py book/part-2/2.2-the-chips.md
     scripts/check-book-sources.py --all
@@ -13,6 +13,8 @@ Checks
   5 manifest    the file is in book/manifest.json, with the id and the status it claims
   6 model-table every `part|claim | state | code | register row | declared` table: the four states,
                 the file the `code` cell names, the row ids the register actually carries
+  7 register-copy Part 4.7's `row` tables against `design/emulator-limitations.md`: every non-settled
+                row printed once, in the table its state names, and no settled row printed
 
 Citations are numbered **per chapter**, in `## Where this comes from`: a reader can follow any
 chapter without another file open. Paths in the `tos1x` tree and in EmuTOS are external and are
@@ -223,6 +225,116 @@ def check_model_table(ch: Chapter) -> list[str]:
     return out
 
 
+# --- the register's copy (Part 4.7) ---------------------------------------------------------
+# 4.7 restates `design/emulator-limitations.md`, and the register is the source: the chapter's three
+# tables must carry exactly the register's non-settled rows, each in the table its state names. The
+# check is header-triggered (a table whose first column is `row`, in a chapter that cites the
+# register), so Appendix B is covered by writing its tables the same way.
+STATE_WORDS = ("unmeasurable", "measured-elsewhere", "derived", "documented", "closed", "settled",
+               "open", "read", "ours")
+TASK_STATES = ("read", "ours", "derived")
+COPY_SECTIONS = (("open", re.compile(r"^## 2\.")),
+                 ("unmeasurable", re.compile(r"^## 4\.")),
+                 ("task", re.compile(r"^## 5\.")))
+
+
+def _row_state(cell: str) -> str:
+    """The first state word a register cell carries, once its markup is stripped."""
+    bare = _bare(cell).lower()
+    found = [(bare.find(w), w) for w in STATE_WORDS if w in bare]
+    return min(found)[1] if found else ""
+
+
+def register_states() -> dict[str, str]:
+    """{id: state} over the register's sections, with §10's closing list deciding what is `open`."""
+    if not REGISTER.exists():
+        return {}
+    states: dict[str, str] = {}
+    section = ""
+    for line in REGISTER.read_text().splitlines():
+        head = re.match(r"^## (\d+)\.", line)
+        if head:
+            section = head.group(1)
+            continue
+        if section == "10" and line.lstrip().startswith("|"):
+            first = _bare(_cells(line)[0])
+            span = re.fullmatch(r"([A-Z])(\d+)\u2013([A-Z])(\d+)", first)
+            if span:
+                for n in range(int(span.group(2)), int(span.group(4)) + 1):
+                    states[f"{span.group(1)}{n}"] = "open"
+            elif re.fullmatch(r"[A-Z]\d+", first):
+                states[first] = "open"
+            continue
+        if section in ("1", "2", "3", "4", "5", "6", "7", "8") and line.lstrip().startswith("|"):
+            cells = _cells(line)
+            if len(cells) >= 3 and re.fullmatch(r"[A-Z]\d+", _bare(cells[0])):
+                states.setdefault(_bare(cells[0]), _row_state(cells[2]))
+    return states
+
+
+def _section_tables(body: list[tuple[int, str]]) -> set[str]:
+    """Every row id a section's tables print."""
+    ids: set[str] = set()
+    for _, line in body:
+        if not line.lstrip().startswith("|"):
+            continue
+        first = _bare(_cells(line)[0])
+        if re.fullmatch(r"[A-Z]\d+", first):
+            ids.add(first)
+    return ids
+
+
+def check_register_copy(ch: Chapter) -> list[str]:
+    """4.7's tables against the register: nothing missing, nothing extra, nothing in the wrong table.
+
+    The register is the source (`design/emulator-limitations.md`), and this chapter is its copy for a
+    reader. A row that a later session settles moves in the register first; this check then reports
+    the chapter's copy as stale until the table it sits in changes, which is the whole point of
+    checking rather than trusting the prose.
+    """
+    text = "\n".join(ch.lines)
+    if "design/emulator-limitations.md" not in text:
+        return []
+    expected = register_states()
+    if not expected:
+        return ["register-copy: design/emulator-limitations.md is missing"]
+    # A register copy is a chapter with a `row` table that holds the register's own ids. A timing
+    # figure's `row` column (3.3's) holds drawing row numbers and must not be mistaken for one.
+    copy = False
+    for i, line in enumerate(ch.lines):
+        if not line.lstrip().startswith("|") or _bare(_cells(line)[0]).lower() != "row":
+            continue
+        for nxt in ch.lines[i + 2:i + 12]:
+            if not nxt.lstrip().startswith("|"):
+                break
+            if _bare(_cells(nxt)[0]) in expected:
+                copy = True
+    if not copy:
+        return []
+    open_rows = {i for i, s in expected.items() if s == "open"}
+    unmeasurable = {i for i, s in expected.items() if s == "unmeasurable"}
+    tasks = {i for i, s in expected.items() if s in TASK_STATES}
+
+    out: list[str] = []
+    printed: set[str] = set()
+    for want, pattern in COPY_SECTIONS:
+        bodies = [b for _, head, b in ch.sections() if pattern.match(head)]
+        if not bodies:
+            out.append(f"register-copy: no section matching {pattern.pattern} — the copy is incomplete")
+            continue
+        got = _section_tables(bodies[0])
+        printed |= got
+        target = {"open": open_rows, "unmeasurable": unmeasurable, "task": tasks}[want]
+        for missing in sorted(target - got, key=lambda r: (r[0], int(r[1:]))):
+            out.append(f"register-copy: row `{missing}` is {want} in the register and not in this section")
+        for extra in sorted(got - target, key=lambda r: (r[0], int(r[1:]))):
+            out.append(f"register-copy: row `{extra}` is not {want} in the register")
+    for stray in sorted(printed - open_rows - unmeasurable - tasks,
+                        key=lambda r: (r[0], int(r[1:]))):
+        out.append(f"register-copy: row `{stray}` is settled in the register and must not be printed as a question")
+    return out
+
+
 def check_citations(ch: Chapter) -> list[str]:
     """A chapter cites either by number or by path.
 
@@ -326,7 +438,7 @@ def main() -> int:
         problems = check_structure(ch) + check_provenance(ch)
         p, ext = check_paths(ch)
         external += ext
-        problems += p + check_citations(ch) + check_model_table(ch)
+        problems += p + check_citations(ch) + check_model_table(ch) + check_register_copy(ch)
         if not a.no_manifest:
             problems += check_manifest(ch, root)
         name = f.relative_to(ROOT) if ROOT in f.parents else f
