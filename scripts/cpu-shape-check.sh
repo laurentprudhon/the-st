@@ -44,12 +44,13 @@ cd "$root" || exit 1
 EXPECT_MAME_TOTAL=317500
 EXPECT_MAME_EXACT=317500
 EXPECT_MAME_FILES=127
-# The blessed pair. Re-blessed 2026-11-28 at the bit-operation port (`7c6ccd6`): the memory forms'
-# read now lands before their write (`bcsm1`, `bclm2`) as the listing has it, so EmuTOS's own bit
-# operations re-order two bus cycles — the desktop frame (602) and the pop count are unmoved, and
-# the parent `22eff5b` still reproduces `f8d39bf1… / 9e362791…`. The owner's blessing.
-EXPECT_DIGEST=ffd348b5
-EXPECT_STREAM=1e6fab7f
+# The blessed pair. Re-blessed 2026-11-29 at the shifts-and-rotates port (`234aa03`): the memory
+# form's closing read now lands before its write (`stmw2` before `morw2`, where the handler wrote
+# first), so EmuTOS's own shifts re-order two bus cycles — the desktop frame (602), the pop count and
+# the instruction count are unmoved, and the parent `560ef2c` still reproduces
+# `ffd348b5… / 1e6fab7f…`. The owner's blessing.
+EXPECT_DIGEST=7f146ce6
+EXPECT_STREAM=71ea4c13
 EXPECT_DESKTOP=602
 G8_SLACK=0.3
 G8_BUDGET=10.0
