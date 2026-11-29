@@ -95,6 +95,12 @@ public sealed partial class M68000
     }
 
     /// <summary>
+    /// Line E's <b>shifts and rotates</b> — every kind, every size, and both count homes. The family's
+    /// clocks are the run's states (`srrw3`/`srrl3`, one per turn), so nothing is left to the table.
+    /// </summary>
+    static bool IsScriptedShift(ushort op) => (op >> 12) == 0xE;
+
+    /// <summary>
     /// Line 5's <b>long quicks</b> — `addq.l`/`subq.l`, a value in the opcode's own field and no
     /// extension word. Size 3 on line 5 is `Scc`/`DBcc`, which is a different family with its own
     /// leading charge.
@@ -4716,5 +4722,1096 @@ public sealed partial class M68000
 
         // chkr4 (150)  m_aob = m_au; m_ir = m_irc; m_pc = m_au; m_au = m_au + 2                       0
         await TrailingFetchAsync();                           // chkr4 — the closing read
+    }
+
+    // =============================================================================================
+    // Line E: the shifts and rotates — eight scripts over one state set
+    // =============================================================================================
+    //
+    // The register forms' states are one set named for the whole family — `srrw1`/`sriw1` (the count's
+    // two homes), `srrw2`, `srrw3`, `nbcr3` for byte and word, `srrl1`…`srrl5` for long — and the ROM
+    // changes only the ALU's text under them: `srrw3` is `alu_asr` for `ASR` and `alu_lsr` for `LSR`.
+    // A state may be named once in a method, so the text's owner is the method's owner (`bcsr2`'s rule,
+    // one family over): eight methods, whose bodies differ in the `ShiftKind` and the direction they
+    // hand `Shift`, and in nothing else.
+    //
+    // The clock structure is the listing's. The register form's one read is `srrw2`/`srrl2` and the run
+    // is `srrw3`/`srrl3`, one state per turn — that state repeats, which is where the family's
+    // data-dependent clock comes from — with `nbcr3` (byte and word) or `srrl4` + `srrl5` (long)
+    // writing back and spending the closing 2. The handler had those clocks as the table's `_own` and no
+    // states at all, so the run could not be read against the listing; its bus order was already the
+    // listing's (`ClocksAsync(_own, prefetch: true)` issues the read before the charge), and its total is
+    // unchanged. Two placements did move: the memory form's `stmw2` issues the closing read before
+    // `morw2` writes, where the handler read, wrote and fetched last; and the long form's merge
+    // (`srrl4`) is its own state rather than part of the write-back.
+    //
+    // `ours:`, in all eight: `Shift` is the run — it repeats the shift once per turn, and its last
+    // turn's ALU decides the flags, which is what the listing's `sr_xnzvc` does — so the turns' own
+    // bookkeeping (`m_t`, `m_au = m_au - 1`, `m_alue = m_aluo`) is not repeated as C#, the 2 clocks
+    // are spent by the `for` loop below (one instant per turn, so the run costs as many states as the
+    // corpus counts), and the latch states' `alu_and(high16(m_da[ry]), 0xffff)` is that same ALU,
+    // uncharged.
+
+    /// <summary>
+    /// Line E's <b>dispatcher</b>: the direction is bit 8, and the operation lives in two places —
+    /// bits 4-3 of a register form and bits 10-9 of a memory one, where bits 5-3 are the EA's mode.
+    /// </summary>
+    async ValueTask LineEAsync(ushort op)
+    {
+        bool left = (op & 0x0100) != 0;
+        bool memory = (op & 0x00C0) == 0x00C0;
+        int kind = memory ? (op >> 9) & 0x3 : (op >> 3) & 0x3;
+
+        switch (kind * 2 + (left ? 1 : 0))
+        {
+            case 0: await ShiftArithmeticRightAsync(op); return;
+            case 1: await ShiftArithmeticLeftAsync(op); return;
+            case 2: await ShiftLogicalRightAsync(op); return;
+            case 3: await ShiftLogicalLeftAsync(op); return;
+            case 4: await RotateThroughExtendRightAsync(op); return;
+            case 5: await RotateThroughExtendLeftAsync(op); return;
+            case 6: await RotateRightAsync(op); return;
+            default: await RotateLeftAsync(op); return;
+        }
+    }
+
+    /// <summary>
+    /// Line E's four operation kinds, in the encoding's own order (bits 4-3, bits 10-9).
+    /// </summary>
+    enum ShiftKind
+    {
+        Arithmetic,
+        Logical,
+        ThroughExtend,
+        Rotate
+    }
+
+    /// <summary>
+    /// `ASR` — the arithmetic right shift. It is the one kind whose `C` and `X` are not cleared past
+    /// the width: the sign keeps propagating, so a run longer than the width leaves the last bit out
+    /// equal to the operand's own sign (`Shift` says where that comes from). CLK's suite follows the
+    /// manual here instead, which is a documented split — 2 673 of its records, and none of MAME's.
+    /// </summary>
+    async ValueTask ShiftArithmeticRightAsync(ushort op)
+    {
+        int reg = FtuRegister;
+
+        if ((op & 0x00C0) == 0x00C0)
+        {
+            // the memory form: one word, shifted by one. The operand's read is the EA block's
+            // (`adrw2` and its class's, named in `ReadSmallEaAsync`), so `sftm1` is the ALU it feeds.
+            uint address = await EaAddressAsync(FtuMode, reg, 1);
+            if (_busFaulted) return;
+            FrameCounterForExtensionShape(FtuMode, reg);
+
+            uint operand = await ReadWordAsync(address);
+            if (_busFaulted)
+            {
+                if (FtuMode != 4)
+                {
+                    await ChargeAbortedReadAsync();     // the aborting read's own 4 — not -(An)'s
+                }
+
+                return;
+            }
+
+            // sftm1 (3c7)  m_aob = m_au; m_ir = m_irc; m_pc = m_au; m_au = m_au + 2
+            //              alu_and(m_dbin, 0xffff); sr_nzvc()                                         0
+            AluAnd16(operand, 0xFFFF);
+            SrNzvc();
+
+            // stmw2 (304)  m_au = m_at; alu_asr(m_aluo); sr_xnzvc(); read at m_aob                    4
+            uint shifted = Shift(operand, 1, 1, ShiftKind.Arithmetic, left: false);
+            await TrailingFetchAsync();                 // stmw2 — the fetch lands before the write
+            if (_busFaulted) return;
+
+            // morw2 (38d)  m_aob = m_au; m_ird = m_ir; m_dbout = m_aluo; m_au = m_pc + 2
+            //              write m_dbout at m_aob                                                     4
+            await WriteWordAsync(address, (ushort)shifted);   // morw2 — m_au = m_at, the write
+            return;
+        }
+
+        int size = FtuSize;
+
+        if (size == 2)
+        {
+            // the long form: the register whole, and the merge at `srrl4`
+            // srrl1 (385)  m_aob = m_au; m_ir = m_irc; m_pc = m_au; m_au = ext32(m_ftu)
+            //              alu_and(high16(m_da[ry]), 0xffff)                                          0
+            // sril1 (386)  m_aob = m_au; m_ir = m_irc; m_pc = m_au; m_au = ext32(m_da[rx])
+            //              alu_and(high16(m_da[ry]), 0xffff)                                          0
+            int longCount = (op & 0x0020) != 0 ? (int)(_d[(op >> 9) & 0x7] & 63) : ((op >> 9) & 0x7);
+            if ((op & 0x0020) == 0 && longCount == 0)
+            {
+                longCount = 8;                          // an immediate of 0 means 8
+            }
+
+            // srrl2 (387)  m_t = !(m_au & 0x3f); m_alue = m_aluo; m_au = m_au - 1
+            //              alu_and(m_da[ry], 0xffff); sr_nzvc(); read at m_aob                        4
+            await TrailingFetchAsync();                 // srrl2 — the instruction's one read
+            if (_busFaulted) return;
+
+            // srrl3 (2d7)  m_t = !(m_au & 0x3f); m_au = m_au - 1; alu_asr32(m_aluo); sr_xnzvc()       2
+            uint longResult = Shift(_d[reg], longCount, 2, ShiftKind.Arithmetic, left: false);
+            for (int turn = 0; turn < longCount; turn++)
+            {
+                await IdleAsync();                      // srrl3 — 2 clocks a turn
+            }
+
+            // srrl4 (257)  m_alub = m_alue; m_da[ry] = merge_16_32(m_alue, m_aluo)                    2
+            _d[reg] = longResult;                       // srrl4 — both halves merged back
+            await IdleAsync();
+
+            // srrl5 (306)  m_ird = m_ir; m_au = m_pc + 2; alu_and(m_alub, 0xffff); sr_nz_u()          2
+            await IdleAsync();                          // srrl5 — the shape's closing 2
+            return;
+        }
+
+        // srrw1 (381)  m_aob = m_au; m_ir = m_irc; m_pc = m_au; m_au = ext32(m_ftu)
+        //              alu_and(high16(m_da[ry]), 0xffff)                                              0
+        // sriw1 (382)  m_aob = m_au; m_ir = m_irc; m_pc = m_au; m_au = ext32(m_da[rx])
+        //              alu_and(high16(m_da[ry]), 0xffff)                                              0
+        int count = (op & 0x0020) != 0 ? (int)(_d[(op >> 9) & 0x7] & 63) : ((op >> 9) & 0x7);
+        if ((op & 0x0020) == 0 && count == 0)
+        {
+            count = 8;
+        }
+
+        uint value = _d[reg] & SizeMask(size);
+
+        // srrw2 (383)  m_t = !(m_au & 0x3f); m_alue = m_aluo; m_au = m_au - 1
+        //              alu_and(m_da[ry], 0xffff); sr_nzvc(); read at m_aob                            4
+        await TrailingFetchAsync();                     // srrw2 — the instruction's one read
+        if (_busFaulted) return;
+
+        // srrw3 (2d3)  m_t = !(m_au & 0x3f); m_au = m_au - 1; alu_asr(m_aluo); sr_xnzvc()             2
+        uint result = Shift(value, count, size, ShiftKind.Arithmetic, left: false);
+        for (int turn = 0; turn < count; turn++)
+        {
+            await IdleAsync();                          // srrw3 — 2 clocks a turn
+        }
+
+        // nbcr3 (253)  m_ird = m_ir; set_16l(m_da[ry], m_aluo); m_au = m_pc + 2                       2
+        _d[reg] = (_d[reg] & ~SizeMask(size)) | (result & SizeMask(size));
+        await IdleAsync();                              // nbcr3 — the shape's closing 2
+    }
+
+    /// <summary>
+    /// `ASL` — the arithmetic left shift, the one kind that moves `V`: it is set when the sign changes
+    /// at any turn of the run.
+    /// </summary>
+    async ValueTask ShiftArithmeticLeftAsync(ushort op)
+    {
+        int reg = FtuRegister;
+
+        if ((op & 0x00C0) == 0x00C0)
+        {
+            // the memory form: one word, shifted by one. The operand's read is the EA block's
+            // (`adrw2` and its class's, named in `ReadSmallEaAsync`), so `sftm1` is the ALU it feeds.
+            uint address = await EaAddressAsync(FtuMode, reg, 1);
+            if (_busFaulted) return;
+            FrameCounterForExtensionShape(FtuMode, reg);
+
+            uint operand = await ReadWordAsync(address);
+            if (_busFaulted)
+            {
+                if (FtuMode != 4)
+                {
+                    await ChargeAbortedReadAsync();     // the aborting read's own 4 — not -(An)'s
+                }
+
+                return;
+            }
+
+            // sftm1 (3c7)  m_aob = m_au; m_ir = m_irc; m_pc = m_au; m_au = m_au + 2
+            //              alu_and(m_dbin, 0xffff); sr_nzvc()                                         0
+            AluAnd16(operand, 0xFFFF);
+            SrNzvc();
+
+            // stmw2 (304)  m_au = m_at; alu_asl(m_aluo); sr_xnzvc(); read at m_aob                    4
+            uint shifted = Shift(operand, 1, 1, ShiftKind.Arithmetic, left: true);
+            await TrailingFetchAsync();                 // stmw2 — the fetch lands before the write
+            if (_busFaulted) return;
+
+            // morw2 (38d)  m_aob = m_au; m_ird = m_ir; m_dbout = m_aluo; m_au = m_pc + 2
+            //              write m_dbout at m_aob                                                     4
+            await WriteWordAsync(address, (ushort)shifted);   // morw2 — m_au = m_at, the write
+            return;
+        }
+
+        int size = FtuSize;
+
+        if (size == 2)
+        {
+            // the long form: the register whole, and the merge at `srrl4`
+            // srrl1 (385)  m_aob = m_au; m_ir = m_irc; m_pc = m_au; m_au = ext32(m_ftu)
+            //              alu_and(high16(m_da[ry]), 0xffff)                                          0
+            // sril1 (386)  m_aob = m_au; m_ir = m_irc; m_pc = m_au; m_au = ext32(m_da[rx])
+            //              alu_and(high16(m_da[ry]), 0xffff)                                          0
+            int longCount = (op & 0x0020) != 0 ? (int)(_d[(op >> 9) & 0x7] & 63) : ((op >> 9) & 0x7);
+            if ((op & 0x0020) == 0 && longCount == 0)
+            {
+                longCount = 8;                          // an immediate of 0 means 8
+            }
+
+            // srrl2 (387)  m_t = !(m_au & 0x3f); m_alue = m_aluo; m_au = m_au - 1
+            //              alu_and(m_da[ry], 0xffff); sr_nzvc(); read at m_aob                        4
+            await TrailingFetchAsync();                 // srrl2 — the instruction's one read
+            if (_busFaulted) return;
+
+            // srrl3 (2d7)  m_t = !(m_au & 0x3f); m_au = m_au - 1; alu_asl32(m_aluo); sr_xnzvc()       2
+            uint longResult = Shift(_d[reg], longCount, 2, ShiftKind.Arithmetic, left: true);
+            for (int turn = 0; turn < longCount; turn++)
+            {
+                await IdleAsync();                      // srrl3 — 2 clocks a turn
+            }
+
+            // srrl4 (257)  m_alub = m_alue; m_da[ry] = merge_16_32(m_alue, m_aluo)                    2
+            _d[reg] = longResult;                       // srrl4 — both halves merged back
+            await IdleAsync();
+
+            // srrl5 (306)  m_ird = m_ir; m_au = m_pc + 2; alu_and(m_alub, 0xffff); sr_nz_u()          2
+            await IdleAsync();                          // srrl5 — the shape's closing 2
+            return;
+        }
+
+        // srrw1 (381)  m_aob = m_au; m_ir = m_irc; m_pc = m_au; m_au = ext32(m_ftu)
+        //              alu_and(high16(m_da[ry]), 0xffff)                                              0
+        // sriw1 (382)  m_aob = m_au; m_ir = m_irc; m_pc = m_au; m_au = ext32(m_da[rx])
+        //              alu_and(high16(m_da[ry]), 0xffff)                                              0
+        int count = (op & 0x0020) != 0 ? (int)(_d[(op >> 9) & 0x7] & 63) : ((op >> 9) & 0x7);
+        if ((op & 0x0020) == 0 && count == 0)
+        {
+            count = 8;
+        }
+
+        uint value = _d[reg] & SizeMask(size);
+
+        // srrw2 (383)  m_t = !(m_au & 0x3f); m_alue = m_aluo; m_au = m_au - 1
+        //              alu_and(m_da[ry], 0xffff); sr_nzvc(); read at m_aob                            4
+        await TrailingFetchAsync();                     // srrw2 — the instruction's one read
+        if (_busFaulted) return;
+
+        // srrw3 (2d3)  m_t = !(m_au & 0x3f); m_au = m_au - 1; alu_asl(m_aluo); sr_xnzvc()             2
+        uint result = Shift(value, count, size, ShiftKind.Arithmetic, left: true);
+        for (int turn = 0; turn < count; turn++)
+        {
+            await IdleAsync();                          // srrw3 — 2 clocks a turn
+        }
+
+        // nbcr3 (253)  m_ird = m_ir; set_16l(m_da[ry], m_aluo); m_au = m_pc + 2                       2
+        _d[reg] = (_d[reg] & ~SizeMask(size)) | (result & SizeMask(size));
+        await IdleAsync();                              // nbcr3 — the shape's closing 2
+    }
+
+    /// <summary>
+    /// `LSR` — the logical right shift: zeros in at the top, so past the width the last bit out is zero
+    /// and `C` and `X` follow it — the rule the arithmetic kind does not share.
+    /// </summary>
+    async ValueTask ShiftLogicalRightAsync(ushort op)
+    {
+        int reg = FtuRegister;
+
+        if ((op & 0x00C0) == 0x00C0)
+        {
+            // the memory form: one word, shifted by one. The operand's read is the EA block's
+            // (`adrw2` and its class's, named in `ReadSmallEaAsync`), so `sftm1` is the ALU it feeds.
+            uint address = await EaAddressAsync(FtuMode, reg, 1);
+            if (_busFaulted) return;
+            FrameCounterForExtensionShape(FtuMode, reg);
+
+            uint operand = await ReadWordAsync(address);
+            if (_busFaulted)
+            {
+                if (FtuMode != 4)
+                {
+                    await ChargeAbortedReadAsync();     // the aborting read's own 4 — not -(An)'s
+                }
+
+                return;
+            }
+
+            // sftm1 (3c7)  m_aob = m_au; m_ir = m_irc; m_pc = m_au; m_au = m_au + 2
+            //              alu_and(m_dbin, 0xffff); sr_nzvc()                                         0
+            AluAnd16(operand, 0xFFFF);
+            SrNzvc();
+
+            // stmw2 (304)  m_au = m_at; alu_lsr(m_aluo); sr_xnzvc(); read at m_aob                    4
+            uint shifted = Shift(operand, 1, 1, ShiftKind.Logical, left: false);
+            await TrailingFetchAsync();                 // stmw2 — the fetch lands before the write
+            if (_busFaulted) return;
+
+            // morw2 (38d)  m_aob = m_au; m_ird = m_ir; m_dbout = m_aluo; m_au = m_pc + 2
+            //              write m_dbout at m_aob                                                     4
+            await WriteWordAsync(address, (ushort)shifted);   // morw2 — m_au = m_at, the write
+            return;
+        }
+
+        int size = FtuSize;
+
+        if (size == 2)
+        {
+            // the long form: the register whole, and the merge at `srrl4`
+            // srrl1 (385)  m_aob = m_au; m_ir = m_irc; m_pc = m_au; m_au = ext32(m_ftu)
+            //              alu_and(high16(m_da[ry]), 0xffff)                                          0
+            // sril1 (386)  m_aob = m_au; m_ir = m_irc; m_pc = m_au; m_au = ext32(m_da[rx])
+            //              alu_and(high16(m_da[ry]), 0xffff)                                          0
+            int longCount = (op & 0x0020) != 0 ? (int)(_d[(op >> 9) & 0x7] & 63) : ((op >> 9) & 0x7);
+            if ((op & 0x0020) == 0 && longCount == 0)
+            {
+                longCount = 8;                          // an immediate of 0 means 8
+            }
+
+            // srrl2 (387)  m_t = !(m_au & 0x3f); m_alue = m_aluo; m_au = m_au - 1
+            //              alu_and(m_da[ry], 0xffff); sr_nzvc(); read at m_aob                        4
+            await TrailingFetchAsync();                 // srrl2 — the instruction's one read
+            if (_busFaulted) return;
+
+            // srrl3 (2d7)  m_t = !(m_au & 0x3f); m_au = m_au - 1; alu_asr32(m_aluo); sr_xnzvc()       2
+            uint longResult = Shift(_d[reg], longCount, 2, ShiftKind.Logical, left: false);
+            for (int turn = 0; turn < longCount; turn++)
+            {
+                await IdleAsync();                      // srrl3 — 2 clocks a turn
+            }
+
+            // srrl4 (257)  m_alub = m_alue; m_da[ry] = merge_16_32(m_alue, m_aluo)                    2
+            _d[reg] = longResult;                       // srrl4 — both halves merged back
+            await IdleAsync();
+
+            // srrl5 (306)  m_ird = m_ir; m_au = m_pc + 2; alu_and(m_alub, 0xffff); sr_nz_u()          2
+            await IdleAsync();                          // srrl5 — the shape's closing 2
+            return;
+        }
+
+        // srrw1 (381)  m_aob = m_au; m_ir = m_irc; m_pc = m_au; m_au = ext32(m_ftu)
+        //              alu_and(high16(m_da[ry]), 0xffff)                                              0
+        // sriw1 (382)  m_aob = m_au; m_ir = m_irc; m_pc = m_au; m_au = ext32(m_da[rx])
+        //              alu_and(high16(m_da[ry]), 0xffff)                                              0
+        int count = (op & 0x0020) != 0 ? (int)(_d[(op >> 9) & 0x7] & 63) : ((op >> 9) & 0x7);
+        if ((op & 0x0020) == 0 && count == 0)
+        {
+            count = 8;
+        }
+
+        uint value = _d[reg] & SizeMask(size);
+
+        // srrw2 (383)  m_t = !(m_au & 0x3f); m_alue = m_aluo; m_au = m_au - 1
+        //              alu_and(m_da[ry], 0xffff); sr_nzvc(); read at m_aob                            4
+        await TrailingFetchAsync();                     // srrw2 — the instruction's one read
+        if (_busFaulted) return;
+
+        // srrw3 (2d3)  m_t = !(m_au & 0x3f); m_au = m_au - 1; alu_asr(m_aluo); sr_xnzvc()             2
+        uint result = Shift(value, count, size, ShiftKind.Logical, left: false);
+        for (int turn = 0; turn < count; turn++)
+        {
+            await IdleAsync();                          // srrw3 — 2 clocks a turn
+        }
+
+        // nbcr3 (253)  m_ird = m_ir; set_16l(m_da[ry], m_aluo); m_au = m_pc + 2                       2
+        _d[reg] = (_d[reg] & ~SizeMask(size)) | (result & SizeMask(size));
+        await IdleAsync();                              // nbcr3 — the shape's closing 2
+    }
+
+    /// <summary>
+    /// `LSL` — the logical left shift: zeros in at the bottom, and `V` is not affected by a logical
+    /// shift at all.
+    /// </summary>
+    async ValueTask ShiftLogicalLeftAsync(ushort op)
+    {
+        int reg = FtuRegister;
+
+        if ((op & 0x00C0) == 0x00C0)
+        {
+            // the memory form: one word, shifted by one. The operand's read is the EA block's
+            // (`adrw2` and its class's, named in `ReadSmallEaAsync`), so `sftm1` is the ALU it feeds.
+            uint address = await EaAddressAsync(FtuMode, reg, 1);
+            if (_busFaulted) return;
+            FrameCounterForExtensionShape(FtuMode, reg);
+
+            uint operand = await ReadWordAsync(address);
+            if (_busFaulted)
+            {
+                if (FtuMode != 4)
+                {
+                    await ChargeAbortedReadAsync();     // the aborting read's own 4 — not -(An)'s
+                }
+
+                return;
+            }
+
+            // sftm1 (3c7)  m_aob = m_au; m_ir = m_irc; m_pc = m_au; m_au = m_au + 2
+            //              alu_and(m_dbin, 0xffff); sr_nzvc()                                         0
+            AluAnd16(operand, 0xFFFF);
+            SrNzvc();
+
+            // stmw2 (304)  m_au = m_at; alu_lsl(m_aluo); sr_xnzvc(); read at m_aob                    4
+            uint shifted = Shift(operand, 1, 1, ShiftKind.Logical, left: true);
+            await TrailingFetchAsync();                 // stmw2 — the fetch lands before the write
+            if (_busFaulted) return;
+
+            // morw2 (38d)  m_aob = m_au; m_ird = m_ir; m_dbout = m_aluo; m_au = m_pc + 2
+            //              write m_dbout at m_aob                                                     4
+            await WriteWordAsync(address, (ushort)shifted);   // morw2 — m_au = m_at, the write
+            return;
+        }
+
+        int size = FtuSize;
+
+        if (size == 2)
+        {
+            // the long form: the register whole, and the merge at `srrl4`
+            // srrl1 (385)  m_aob = m_au; m_ir = m_irc; m_pc = m_au; m_au = ext32(m_ftu)
+            //              alu_and(high16(m_da[ry]), 0xffff)                                          0
+            // sril1 (386)  m_aob = m_au; m_ir = m_irc; m_pc = m_au; m_au = ext32(m_da[rx])
+            //              alu_and(high16(m_da[ry]), 0xffff)                                          0
+            int longCount = (op & 0x0020) != 0 ? (int)(_d[(op >> 9) & 0x7] & 63) : ((op >> 9) & 0x7);
+            if ((op & 0x0020) == 0 && longCount == 0)
+            {
+                longCount = 8;                          // an immediate of 0 means 8
+            }
+
+            // srrl2 (387)  m_t = !(m_au & 0x3f); m_alue = m_aluo; m_au = m_au - 1
+            //              alu_and(m_da[ry], 0xffff); sr_nzvc(); read at m_aob                        4
+            await TrailingFetchAsync();                 // srrl2 — the instruction's one read
+            if (_busFaulted) return;
+
+            // srrl3 (2d7)  m_t = !(m_au & 0x3f); m_au = m_au - 1; alu_asl32(m_aluo); sr_xnzvc()       2
+            uint longResult = Shift(_d[reg], longCount, 2, ShiftKind.Logical, left: true);
+            for (int turn = 0; turn < longCount; turn++)
+            {
+                await IdleAsync();                      // srrl3 — 2 clocks a turn
+            }
+
+            // srrl4 (257)  m_alub = m_alue; m_da[ry] = merge_16_32(m_alue, m_aluo)                    2
+            _d[reg] = longResult;                       // srrl4 — both halves merged back
+            await IdleAsync();
+
+            // srrl5 (306)  m_ird = m_ir; m_au = m_pc + 2; alu_and(m_alub, 0xffff); sr_nz_u()          2
+            await IdleAsync();                          // srrl5 — the shape's closing 2
+            return;
+        }
+
+        // srrw1 (381)  m_aob = m_au; m_ir = m_irc; m_pc = m_au; m_au = ext32(m_ftu)
+        //              alu_and(high16(m_da[ry]), 0xffff)                                              0
+        // sriw1 (382)  m_aob = m_au; m_ir = m_irc; m_pc = m_au; m_au = ext32(m_da[rx])
+        //              alu_and(high16(m_da[ry]), 0xffff)                                              0
+        int count = (op & 0x0020) != 0 ? (int)(_d[(op >> 9) & 0x7] & 63) : ((op >> 9) & 0x7);
+        if ((op & 0x0020) == 0 && count == 0)
+        {
+            count = 8;
+        }
+
+        uint value = _d[reg] & SizeMask(size);
+
+        // srrw2 (383)  m_t = !(m_au & 0x3f); m_alue = m_aluo; m_au = m_au - 1
+        //              alu_and(m_da[ry], 0xffff); sr_nzvc(); read at m_aob                            4
+        await TrailingFetchAsync();                     // srrw2 — the instruction's one read
+        if (_busFaulted) return;
+
+        // srrw3 (2d3)  m_t = !(m_au & 0x3f); m_au = m_au - 1; alu_asl(m_aluo); sr_xnzvc()             2
+        uint result = Shift(value, count, size, ShiftKind.Logical, left: true);
+        for (int turn = 0; turn < count; turn++)
+        {
+            await IdleAsync();                          // srrw3 — 2 clocks a turn
+        }
+
+        // nbcr3 (253)  m_ird = m_ir; set_16l(m_da[ry], m_aluo); m_au = m_pc + 2                       2
+        _d[reg] = (_d[reg] & ~SizeMask(size)) | (result & SizeMask(size));
+        await IdleAsync();                              // nbcr3 — the shape's closing 2
+    }
+
+    /// <summary>
+    /// `ROXR` — the rotate right through extend: the operand and `X` are one ring of width + 1 bits, so
+    /// the run writes `X` itself, and at a count of zero the ring does not turn — `X` stands and `C`
+    /// takes its value.
+    /// </summary>
+    async ValueTask RotateThroughExtendRightAsync(ushort op)
+    {
+        int reg = FtuRegister;
+
+        if ((op & 0x00C0) == 0x00C0)
+        {
+            // the memory form: one word, shifted by one. The operand's read is the EA block's
+            // (`adrw2` and its class's, named in `ReadSmallEaAsync`), so `sftm1` is the ALU it feeds.
+            uint address = await EaAddressAsync(FtuMode, reg, 1);
+            if (_busFaulted) return;
+            FrameCounterForExtensionShape(FtuMode, reg);
+
+            uint operand = await ReadWordAsync(address);
+            if (_busFaulted)
+            {
+                if (FtuMode != 4)
+                {
+                    await ChargeAbortedReadAsync();     // the aborting read's own 4 — not -(An)'s
+                }
+
+                return;
+            }
+
+            // sftm1 (3c7)  m_aob = m_au; m_ir = m_irc; m_pc = m_au; m_au = m_au + 2
+            //              alu_andx(m_dbin, 0xffff); sr_nzvc()                                        0
+            AluAnd16(operand, 0xFFFF);
+            SrNzvc();
+
+            // stmw2 (304)  m_au = m_at; alu_roxr(m_aluo); sr_xnzvc(); read at m_aob                   4
+            uint shifted = Shift(operand, 1, 1, ShiftKind.ThroughExtend, left: false);
+            await TrailingFetchAsync();                 // stmw2 — the fetch lands before the write
+            if (_busFaulted) return;
+
+            // morw2 (38d)  m_aob = m_au; m_ird = m_ir; m_dbout = m_aluo; m_au = m_pc + 2
+            //              write m_dbout at m_aob                                                     4
+            await WriteWordAsync(address, (ushort)shifted);   // morw2 — m_au = m_at, the write
+            return;
+        }
+
+        int size = FtuSize;
+
+        if (size == 2)
+        {
+            // the long form: the register whole, and the merge at `srrl4`
+            // srrl1 (385)  m_aob = m_au; m_ir = m_irc; m_pc = m_au; m_au = ext32(m_ftu)
+            //              alu_and(high16(m_da[ry]), 0xffff)                                          0
+            // sril1 (386)  m_aob = m_au; m_ir = m_irc; m_pc = m_au; m_au = ext32(m_da[rx])
+            //              alu_and(high16(m_da[ry]), 0xffff)                                          0
+            int longCount = (op & 0x0020) != 0 ? (int)(_d[(op >> 9) & 0x7] & 63) : ((op >> 9) & 0x7);
+            if ((op & 0x0020) == 0 && longCount == 0)
+            {
+                longCount = 8;                          // an immediate of 0 means 8
+            }
+
+            // srrl2 (387)  m_t = !(m_au & 0x3f); m_alue = m_aluo; m_au = m_au - 1
+            //              alu_and(m_da[ry], 0xffff); sr_nzvc(); read at m_aob                        4
+            await TrailingFetchAsync();                 // srrl2 — the instruction's one read
+            if (_busFaulted) return;
+
+            // srrl3 (2d7)  m_t = !(m_au & 0x3f); m_au = m_au - 1; alu_asr32(m_aluo); sr_xnzvc()       2
+            uint longResult = Shift(_d[reg], longCount, 2, ShiftKind.ThroughExtend, left: false);
+            for (int turn = 0; turn < longCount; turn++)
+            {
+                await IdleAsync();                      // srrl3 — 2 clocks a turn
+            }
+
+            // srrl4 (257)  m_alub = m_alue; m_da[ry] = merge_16_32(m_alue, m_aluo)                    2
+            _d[reg] = longResult;                       // srrl4 — both halves merged back
+            await IdleAsync();
+
+            // srrl5 (306)  m_ird = m_ir; m_au = m_pc + 2; alu_and(m_alub, 0xffff); sr_nz_u()          2
+            await IdleAsync();                          // srrl5 — the shape's closing 2
+            return;
+        }
+
+        // srrw1 (381)  m_aob = m_au; m_ir = m_irc; m_pc = m_au; m_au = ext32(m_ftu)
+        //              alu_and(high16(m_da[ry]), 0xffff)                                              0
+        // sriw1 (382)  m_aob = m_au; m_ir = m_irc; m_pc = m_au; m_au = ext32(m_da[rx])
+        //              alu_and(high16(m_da[ry]), 0xffff)                                              0
+        int count = (op & 0x0020) != 0 ? (int)(_d[(op >> 9) & 0x7] & 63) : ((op >> 9) & 0x7);
+        if ((op & 0x0020) == 0 && count == 0)
+        {
+            count = 8;
+        }
+
+        uint value = _d[reg] & SizeMask(size);
+
+        // srrw2 (383)  m_t = !(m_au & 0x3f); m_alue = m_aluo; m_au = m_au - 1
+        //              alu_and(m_da[ry], 0xffff); sr_nzvc(); read at m_aob                            4
+        await TrailingFetchAsync();                     // srrw2 — the instruction's one read
+        if (_busFaulted) return;
+
+        // srrw3 (2d3)  m_t = !(m_au & 0x3f); m_au = m_au - 1; alu_asr(m_aluo); sr_xnzvc()             2
+        uint result = Shift(value, count, size, ShiftKind.ThroughExtend, left: false);
+        for (int turn = 0; turn < count; turn++)
+        {
+            await IdleAsync();                          // srrw3 — 2 clocks a turn
+        }
+
+        // nbcr3 (253)  m_ird = m_ir; set_16l(m_da[ry], m_aluo); m_au = m_pc + 2                       2
+        _d[reg] = (_d[reg] & ~SizeMask(size)) | (result & SizeMask(size));
+        await IdleAsync();                              // nbcr3 — the shape's closing 2
+    }
+
+    /// <summary>
+    /// `ROXL` — the rotate left through extend, `ROXR`'s ring the other way: `C` and `X` both follow
+    /// the bit that leaves the top, and `V` is cleared.
+    /// </summary>
+    async ValueTask RotateThroughExtendLeftAsync(ushort op)
+    {
+        int reg = FtuRegister;
+
+        if ((op & 0x00C0) == 0x00C0)
+        {
+            // the memory form: one word, shifted by one. The operand's read is the EA block's
+            // (`adrw2` and its class's, named in `ReadSmallEaAsync`), so `sftm1` is the ALU it feeds.
+            uint address = await EaAddressAsync(FtuMode, reg, 1);
+            if (_busFaulted) return;
+            FrameCounterForExtensionShape(FtuMode, reg);
+
+            uint operand = await ReadWordAsync(address);
+            if (_busFaulted)
+            {
+                if (FtuMode != 4)
+                {
+                    await ChargeAbortedReadAsync();     // the aborting read's own 4 — not -(An)'s
+                }
+
+                return;
+            }
+
+            // sftm1 (3c7)  m_aob = m_au; m_ir = m_irc; m_pc = m_au; m_au = m_au + 2
+            //              alu_andx(m_dbin, 0xffff); sr_nzvc()                                        0
+            AluAnd16(operand, 0xFFFF);
+            SrNzvc();
+
+            // stmw2 (304)  m_au = m_at; alu_roxl(m_aluo); sr_xnzvc(); read at m_aob                   4
+            uint shifted = Shift(operand, 1, 1, ShiftKind.ThroughExtend, left: true);
+            await TrailingFetchAsync();                 // stmw2 — the fetch lands before the write
+            if (_busFaulted) return;
+
+            // morw2 (38d)  m_aob = m_au; m_ird = m_ir; m_dbout = m_aluo; m_au = m_pc + 2
+            //              write m_dbout at m_aob                                                     4
+            await WriteWordAsync(address, (ushort)shifted);   // morw2 — m_au = m_at, the write
+            return;
+        }
+
+        int size = FtuSize;
+
+        if (size == 2)
+        {
+            // the long form: the register whole, and the merge at `srrl4`
+            // srrl1 (385)  m_aob = m_au; m_ir = m_irc; m_pc = m_au; m_au = ext32(m_ftu)
+            //              alu_and(high16(m_da[ry]), 0xffff)                                          0
+            // sril1 (386)  m_aob = m_au; m_ir = m_irc; m_pc = m_au; m_au = ext32(m_da[rx])
+            //              alu_and(high16(m_da[ry]), 0xffff)                                          0
+            int longCount = (op & 0x0020) != 0 ? (int)(_d[(op >> 9) & 0x7] & 63) : ((op >> 9) & 0x7);
+            if ((op & 0x0020) == 0 && longCount == 0)
+            {
+                longCount = 8;                          // an immediate of 0 means 8
+            }
+
+            // srrl2 (387)  m_t = !(m_au & 0x3f); m_alue = m_aluo; m_au = m_au - 1
+            //              alu_and(m_da[ry], 0xffff); sr_nzvc(); read at m_aob                        4
+            await TrailingFetchAsync();                 // srrl2 — the instruction's one read
+            if (_busFaulted) return;
+
+            // srrl3 (2d7)  m_t = !(m_au & 0x3f); m_au = m_au - 1; alu_asl32(m_aluo); sr_xnzvc()       2
+            uint longResult = Shift(_d[reg], longCount, 2, ShiftKind.ThroughExtend, left: true);
+            for (int turn = 0; turn < longCount; turn++)
+            {
+                await IdleAsync();                      // srrl3 — 2 clocks a turn
+            }
+
+            // srrl4 (257)  m_alub = m_alue; m_da[ry] = merge_16_32(m_alue, m_aluo)                    2
+            _d[reg] = longResult;                       // srrl4 — both halves merged back
+            await IdleAsync();
+
+            // srrl5 (306)  m_ird = m_ir; m_au = m_pc + 2; alu_and(m_alub, 0xffff); sr_nz_u()          2
+            await IdleAsync();                          // srrl5 — the shape's closing 2
+            return;
+        }
+
+        // srrw1 (381)  m_aob = m_au; m_ir = m_irc; m_pc = m_au; m_au = ext32(m_ftu)
+        //              alu_and(high16(m_da[ry]), 0xffff)                                              0
+        // sriw1 (382)  m_aob = m_au; m_ir = m_irc; m_pc = m_au; m_au = ext32(m_da[rx])
+        //              alu_and(high16(m_da[ry]), 0xffff)                                              0
+        int count = (op & 0x0020) != 0 ? (int)(_d[(op >> 9) & 0x7] & 63) : ((op >> 9) & 0x7);
+        if ((op & 0x0020) == 0 && count == 0)
+        {
+            count = 8;
+        }
+
+        uint value = _d[reg] & SizeMask(size);
+
+        // srrw2 (383)  m_t = !(m_au & 0x3f); m_alue = m_aluo; m_au = m_au - 1
+        //              alu_and(m_da[ry], 0xffff); sr_nzvc(); read at m_aob                            4
+        await TrailingFetchAsync();                     // srrw2 — the instruction's one read
+        if (_busFaulted) return;
+
+        // srrw3 (2d3)  m_t = !(m_au & 0x3f); m_au = m_au - 1; alu_asl(m_aluo); sr_xnzvc()             2
+        uint result = Shift(value, count, size, ShiftKind.ThroughExtend, left: true);
+        for (int turn = 0; turn < count; turn++)
+        {
+            await IdleAsync();                          // srrw3 — 2 clocks a turn
+        }
+
+        // nbcr3 (253)  m_ird = m_ir; set_16l(m_da[ry], m_aluo); m_au = m_pc + 2                       2
+        _d[reg] = (_d[reg] & ~SizeMask(size)) | (result & SizeMask(size));
+        await IdleAsync();                              // nbcr3 — the shape's closing 2
+    }
+
+    /// <summary>
+    /// `ROR` — the plain rotate right: a ring of width bits with no extend in it, so `X` is untouched
+    /// and `C` is the last bit that came round.
+    /// </summary>
+    async ValueTask RotateRightAsync(ushort op)
+    {
+        int reg = FtuRegister;
+
+        if ((op & 0x00C0) == 0x00C0)
+        {
+            // the memory form: one word, shifted by one. The operand's read is the EA block's
+            // (`adrw2` and its class's, named in `ReadSmallEaAsync`), so `sftm1` is the ALU it feeds.
+            uint address = await EaAddressAsync(FtuMode, reg, 1);
+            if (_busFaulted) return;
+            FrameCounterForExtensionShape(FtuMode, reg);
+
+            uint operand = await ReadWordAsync(address);
+            if (_busFaulted)
+            {
+                if (FtuMode != 4)
+                {
+                    await ChargeAbortedReadAsync();     // the aborting read's own 4 — not -(An)'s
+                }
+
+                return;
+            }
+
+            // sftm1 (3c7)  m_aob = m_au; m_ir = m_irc; m_pc = m_au; m_au = m_au + 2
+            //              alu_and(m_dbin, 0xffff); sr_nzvc()                                         0
+            AluAnd16(operand, 0xFFFF);
+            SrNzvc();
+
+            // stmw2 (304)  m_au = m_at; alu_ror(m_aluo); sr_nzvc(); read at m_aob                     4
+            uint shifted = Shift(operand, 1, 1, ShiftKind.Rotate, left: false);
+            await TrailingFetchAsync();                 // stmw2 — the fetch lands before the write
+            if (_busFaulted) return;
+
+            // morw2 (38d)  m_aob = m_au; m_ird = m_ir; m_dbout = m_aluo; m_au = m_pc + 2
+            //              write m_dbout at m_aob                                                     4
+            await WriteWordAsync(address, (ushort)shifted);   // morw2 — m_au = m_at, the write
+            return;
+        }
+
+        int size = FtuSize;
+
+        if (size == 2)
+        {
+            // the long form: the register whole, and the merge at `srrl4`
+            // srrl1 (385)  m_aob = m_au; m_ir = m_irc; m_pc = m_au; m_au = ext32(m_ftu)
+            //              alu_and(high16(m_da[ry]), 0xffff)                                          0
+            // sril1 (386)  m_aob = m_au; m_ir = m_irc; m_pc = m_au; m_au = ext32(m_da[rx])
+            //              alu_and(high16(m_da[ry]), 0xffff)                                          0
+            int longCount = (op & 0x0020) != 0 ? (int)(_d[(op >> 9) & 0x7] & 63) : ((op >> 9) & 0x7);
+            if ((op & 0x0020) == 0 && longCount == 0)
+            {
+                longCount = 8;                          // an immediate of 0 means 8
+            }
+
+            // srrl2 (387)  m_t = !(m_au & 0x3f); m_alue = m_aluo; m_au = m_au - 1
+            //              alu_and(m_da[ry], 0xffff); sr_nzvc(); read at m_aob                        4
+            await TrailingFetchAsync();                 // srrl2 — the instruction's one read
+            if (_busFaulted) return;
+
+            // srrl3 (2d7)  m_t = !(m_au & 0x3f); m_au = m_au - 1; alu_asr32(m_aluo); sr_xnzvc()       2
+            uint longResult = Shift(_d[reg], longCount, 2, ShiftKind.Rotate, left: false);
+            for (int turn = 0; turn < longCount; turn++)
+            {
+                await IdleAsync();                      // srrl3 — 2 clocks a turn
+            }
+
+            // srrl4 (257)  m_alub = m_alue; m_da[ry] = merge_16_32(m_alue, m_aluo)                    2
+            _d[reg] = longResult;                       // srrl4 — both halves merged back
+            await IdleAsync();
+
+            // srrl5 (306)  m_ird = m_ir; m_au = m_pc + 2; alu_and(m_alub, 0xffff); sr_nz_u()          2
+            await IdleAsync();                          // srrl5 — the shape's closing 2
+            return;
+        }
+
+        // srrw1 (381)  m_aob = m_au; m_ir = m_irc; m_pc = m_au; m_au = ext32(m_ftu)
+        //              alu_and(high16(m_da[ry]), 0xffff)                                              0
+        // sriw1 (382)  m_aob = m_au; m_ir = m_irc; m_pc = m_au; m_au = ext32(m_da[rx])
+        //              alu_and(high16(m_da[ry]), 0xffff)                                              0
+        int count = (op & 0x0020) != 0 ? (int)(_d[(op >> 9) & 0x7] & 63) : ((op >> 9) & 0x7);
+        if ((op & 0x0020) == 0 && count == 0)
+        {
+            count = 8;
+        }
+
+        uint value = _d[reg] & SizeMask(size);
+
+        // srrw2 (383)  m_t = !(m_au & 0x3f); m_alue = m_aluo; m_au = m_au - 1
+        //              alu_and(m_da[ry], 0xffff); sr_nzvc(); read at m_aob                            4
+        await TrailingFetchAsync();                     // srrw2 — the instruction's one read
+        if (_busFaulted) return;
+
+        // srrw3 (2d3)  m_t = !(m_au & 0x3f); m_au = m_au - 1; alu_asr(m_aluo); sr_xnzvc()             2
+        uint result = Shift(value, count, size, ShiftKind.Rotate, left: false);
+        for (int turn = 0; turn < count; turn++)
+        {
+            await IdleAsync();                          // srrw3 — 2 clocks a turn
+        }
+
+        // nbcr3 (253)  m_ird = m_ir; set_16l(m_da[ry], m_aluo); m_au = m_pc + 2                       2
+        _d[reg] = (_d[reg] & ~SizeMask(size)) | (result & SizeMask(size));
+        await IdleAsync();                              // nbcr3 — the shape's closing 2
+    }
+
+    /// <summary>
+    /// `ROL` — the plain rotate left: `ROR`'s ring the other way, `X` untouched and `C` the last bit
+    /// that came round.
+    /// </summary>
+    async ValueTask RotateLeftAsync(ushort op)
+    {
+        int reg = FtuRegister;
+
+        if ((op & 0x00C0) == 0x00C0)
+        {
+            // the memory form: one word, shifted by one. The operand's read is the EA block's
+            // (`adrw2` and its class's, named in `ReadSmallEaAsync`), so `sftm1` is the ALU it feeds.
+            uint address = await EaAddressAsync(FtuMode, reg, 1);
+            if (_busFaulted) return;
+            FrameCounterForExtensionShape(FtuMode, reg);
+
+            uint operand = await ReadWordAsync(address);
+            if (_busFaulted)
+            {
+                if (FtuMode != 4)
+                {
+                    await ChargeAbortedReadAsync();     // the aborting read's own 4 — not -(An)'s
+                }
+
+                return;
+            }
+
+            // sftm1 (3c7)  m_aob = m_au; m_ir = m_irc; m_pc = m_au; m_au = m_au + 2
+            //              alu_and(m_dbin, 0xffff); sr_nzvc()                                         0
+            AluAnd16(operand, 0xFFFF);
+            SrNzvc();
+
+            // stmw2 (304)  m_au = m_at; alu_rol(m_aluo); sr_nzvc(); read at m_aob                     4
+            uint shifted = Shift(operand, 1, 1, ShiftKind.Rotate, left: true);
+            await TrailingFetchAsync();                 // stmw2 — the fetch lands before the write
+            if (_busFaulted) return;
+
+            // morw2 (38d)  m_aob = m_au; m_ird = m_ir; m_dbout = m_aluo; m_au = m_pc + 2
+            //              write m_dbout at m_aob                                                     4
+            await WriteWordAsync(address, (ushort)shifted);   // morw2 — m_au = m_at, the write
+            return;
+        }
+
+        int size = FtuSize;
+
+        if (size == 2)
+        {
+            // the long form: the register whole, and the merge at `srrl4`
+            // srrl1 (385)  m_aob = m_au; m_ir = m_irc; m_pc = m_au; m_au = ext32(m_ftu)
+            //              alu_and(high16(m_da[ry]), 0xffff)                                          0
+            // sril1 (386)  m_aob = m_au; m_ir = m_irc; m_pc = m_au; m_au = ext32(m_da[rx])
+            //              alu_and(high16(m_da[ry]), 0xffff)                                          0
+            int longCount = (op & 0x0020) != 0 ? (int)(_d[(op >> 9) & 0x7] & 63) : ((op >> 9) & 0x7);
+            if ((op & 0x0020) == 0 && longCount == 0)
+            {
+                longCount = 8;                          // an immediate of 0 means 8
+            }
+
+            // srrl2 (387)  m_t = !(m_au & 0x3f); m_alue = m_aluo; m_au = m_au - 1
+            //              alu_and(m_da[ry], 0xffff); sr_nzvc(); read at m_aob                        4
+            await TrailingFetchAsync();                 // srrl2 — the instruction's one read
+            if (_busFaulted) return;
+
+            // srrl3 (2d7)  m_t = !(m_au & 0x3f); m_au = m_au - 1; alu_asl32(m_aluo); sr_xnzvc()       2
+            uint longResult = Shift(_d[reg], longCount, 2, ShiftKind.Rotate, left: true);
+            for (int turn = 0; turn < longCount; turn++)
+            {
+                await IdleAsync();                      // srrl3 — 2 clocks a turn
+            }
+
+            // srrl4 (257)  m_alub = m_alue; m_da[ry] = merge_16_32(m_alue, m_aluo)                    2
+            _d[reg] = longResult;                       // srrl4 — both halves merged back
+            await IdleAsync();
+
+            // srrl5 (306)  m_ird = m_ir; m_au = m_pc + 2; alu_and(m_alub, 0xffff); sr_nz_u()          2
+            await IdleAsync();                          // srrl5 — the shape's closing 2
+            return;
+        }
+
+        // srrw1 (381)  m_aob = m_au; m_ir = m_irc; m_pc = m_au; m_au = ext32(m_ftu)
+        //              alu_and(high16(m_da[ry]), 0xffff)                                              0
+        // sriw1 (382)  m_aob = m_au; m_ir = m_irc; m_pc = m_au; m_au = ext32(m_da[rx])
+        //              alu_and(high16(m_da[ry]), 0xffff)                                              0
+        int count = (op & 0x0020) != 0 ? (int)(_d[(op >> 9) & 0x7] & 63) : ((op >> 9) & 0x7);
+        if ((op & 0x0020) == 0 && count == 0)
+        {
+            count = 8;
+        }
+
+        uint value = _d[reg] & SizeMask(size);
+
+        // srrw2 (383)  m_t = !(m_au & 0x3f); m_alue = m_aluo; m_au = m_au - 1
+        //              alu_and(m_da[ry], 0xffff); sr_nzvc(); read at m_aob                            4
+        await TrailingFetchAsync();                     // srrw2 — the instruction's one read
+        if (_busFaulted) return;
+
+        // srrw3 (2d3)  m_t = !(m_au & 0x3f); m_au = m_au - 1; alu_asl(m_aluo); sr_xnzvc()             2
+        uint result = Shift(value, count, size, ShiftKind.Rotate, left: true);
+        for (int turn = 0; turn < count; turn++)
+        {
+            await IdleAsync();                          // srrw3 — 2 clocks a turn
+        }
+
+        // nbcr3 (253)  m_ird = m_ir; set_16l(m_da[ry], m_aluo); m_au = m_pc + 2                       2
+        _d[reg] = (_d[reg] & ~SizeMask(size)) | (result & SizeMask(size));
+        await IdleAsync();                              // nbcr3 — the shape's closing 2
+    }
+
+
+    /// <summary>
+    /// One shift or rotate, <paramref name="kind"/> the operation and <paramref name="left"/> the
+    /// direction bit.
+    ///
+    /// <para>
+    /// The flag rules are the ones the corpus pins down — and they are not the manual's "a zero count
+    /// touches nothing":
+    /// </para>
+    /// <list type="bullet">
+    /// <item>N and Z are always read off the result, a zero count included.</item>
+    /// <item>The shifting kinds move the <em>last</em> bit out into C <i>and</i> X, and <em>which</em> bit
+    /// that is is decided by the width, not by the loop. A logical shift past the operand moves zeros out,
+    /// so C and X come out <b>zero</b>; an <b>arithmetic right</b> shift keeps propagating the sign, so the
+    /// last bit out past the end is the operand's own sign — MAME's `alu_asr8` is a byte operation in a
+    /// loop, and `0x92` shifted 17 times leaves `xFF` with C and X <em>set</em>. Row 46's "zero past the
+    /// width" is the logical kind's rule only.</item>
+    /// <item>The rotate-through-extend kinds move it into C and X alike, the plain rotates into C alone
+    /// (X untouched).</item>
+    /// <item>V is set only by a left arithmetic shift whose sign changed at some step.</item>
+    /// <item>A zero count clears C for every kind but the through-extend ones, which leave C and X as
+    /// they were, and never writes X.</item>
+    /// </list>
+    /// </summary>
+    uint Shift(uint value, int count, int size, ShiftKind kind, bool left)
+    {
+        int bits = SizeBits(size);
+        uint mask = SizeMask(size);
+        uint sign = (uint)SignBit(size);
+        uint operand = value & mask;
+        uint result = operand;
+        bool extend = (_sr & FlagX) != 0;
+        bool carry = false;
+        bool overflow = false;
+
+        count &= 63;
+        bool shifting = kind is ShiftKind.Arithmetic or ShiftKind.Logical;
+
+        // the bit a shift kind moves out last. A left shift or a logical right one takes it from a
+        // position inside the operand, so a count past the width shifts only zeros out and C, X come
+        // out zero — but an <b>arithmetic</b> right shift keeps propagating the sign bit, so past the
+        // width the bit that comes out last is the operand's own sign (MAME's `alu_asr8` is a byte
+        // operation in a loop: `0x80` shifted 17 times leaves `xFF` with C and X <em>set</em>).
+        uint lastOut = 0;
+        if (shifting && count != 0)
+        {
+            if (left)
+            {
+                if (count <= bits)
+                {
+                    lastOut = (operand >> (bits - count)) & 1u;
+                }
+            }
+            else if (kind == ShiftKind.Arithmetic)
+            {
+                lastOut = (operand >> (Math.Min(count, bits) - 1)) & 1u;   // the sign bit, once the count passes the width
+            }
+            else if (count <= bits)
+            {
+                lastOut = (operand >> (count - 1)) & 1u;
+            }
+        }
+
+        for (int step = 0; step < count; step++)
+        {
+            switch (kind)
+            {
+                case ShiftKind.Arithmetic:              // ASL / ASR
+                    if (left)
+                    {
+                        carry = (result & sign) != 0;
+                        result = (result << 1) & mask;
+                        if (carry != ((result & sign) != 0)) overflow = true;
+                    }
+                    else
+                    {
+                        carry = (result & 1) != 0;
+                        result = (result >> 1) | (result & sign);   // the sign is preserved
+                    }
+
+                    break;
+
+                case ShiftKind.Logical:                 // LSL / LSR, no V
+                    if (left)
+                    {
+                        carry = (result & sign) != 0;
+                        result = (result << 1) & mask;
+                    }
+                    else
+                    {
+                        carry = (result & 1) != 0;
+                        result >>= 1;
+                    }
+
+                    break;
+
+                case ShiftKind.ThroughExtend:           // ROXL / ROXR
+                    if (left)
+                    {
+                        bool outBit = (result & sign) != 0;
+                        result = ((result << 1) & mask) | (extend ? 1u : 0u);
+                        extend = outBit;
+                        carry = outBit;
+                    }
+                    else
+                    {
+                        bool outBit = (result & 1) != 0;
+                        result = (result >> 1) | (extend ? sign : 0u);
+                        extend = outBit;
+                        carry = outBit;
+                    }
+
+                    break;
+
+                default:                                // ROL / ROR
+                    if (left)
+                    {
+                        carry = (result & sign) != 0;
+                        result = ((result << 1) & mask) | (carry ? 1u : 0u);
+                    }
+                    else
+                    {
+                        carry = (result & 1) != 0;
+                        result = (result >> 1) | (carry ? sign : 0u);
+                    }
+
+                    break;
+            }
+        }
+
+        // C: the shifting kinds take it from the width rule above; a rotate from the last bit the loop
+        // turned; through-extend moves C with X, and leaves both alone when nothing shifts.
+        if (shifting)
+        {
+            _sr = (ushort)(lastOut != 0 ? _sr | FlagC : _sr & ~FlagC);
+            if (count != 0)
+            {
+                _sr = (ushort)(lastOut != 0 ? _sr | FlagX : _sr & ~FlagX);   // a shift moves the bit into X too
+            }
+        }
+        else if (kind == ShiftKind.ThroughExtend)
+        {
+            // through extend: C takes the extend bit's value always (at a zero count that is a copy of
+            // X), and X itself is written only when something actually turns
+            _sr = (ushort)(extend ? _sr | FlagC : _sr & ~FlagC);
+            if (count != 0)
+            {
+                _sr = (ushort)(extend ? _sr | FlagX : _sr & ~FlagX);
+            }
+        }
+        else
+        {
+            _sr = (ushort)(carry ? _sr | FlagC : _sr & ~FlagC);
+        }
+
+        _sr = (ushort)((result & mask) == 0 ? _sr | FlagZ : _sr & ~FlagZ);
+        _sr = (ushort)((result & sign) != 0 ? _sr | FlagN : _sr & ~FlagN);
+        _sr = (ushort)(overflow ? _sr | FlagV : _sr & ~FlagV);
+
+        return result & mask;
     }
 }

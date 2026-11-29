@@ -225,27 +225,13 @@ public sealed partial class M68000
                 // 2 500 records), so the byte form adds nothing here
                 return 0;
 
-            case 0xE:
-                // shifts and rotates: 2 + 2 × count (4 + 2 × count for long); the memory forms charge
-                // nothing of their own
-                if ((op & 0x00C0) == 0x00C0)
-                {
-                    return 0;
-                }
-
-                bool fromRegister = (op & 0x0020) != 0;
-                int count = fromRegister ? (int)(_d[(op >> 9) & 0x7] & 63) : (op >> 9) & 0x7;
-                if (!fromRegister && count == 0)
-                {
-                    count = 8;                                       // an immediate of 0 means 8
-                }
-
-                if (!IsShift(op))
-                {
-                    return 0;
-                }
-
-                return (size == 2 ? 4 : 2) + 2 * count;
+            case 0xE when IsScriptedShift(op):
+                // the shifts and rotates are scripts (M68000.Scripts.cs): `srrw3`/`srrl3` repeat once
+                // per turn, so the run's own states are the instruction's clocks and the table charges
+                // nothing — either count home, all three sizes, and the memory forms (`stmw2`'s read).
+                // The predicate is the ledger's row for the family, and it is the whole line: no shift
+                // or rotate shape is measured by shape any more
+                return 0;
 
             default:
                 return AluOwnClocks(op, line, size, mode);
@@ -349,11 +335,6 @@ public sealed partial class M68000
         }
 
         return mode <= 1 ? 4 : 2;
-    }
-
-    static bool IsShift(ushort op)
-    {
-        return true;                                            // every kind: AS, LS, ROX and RO
     }
 
     /// <summary>
