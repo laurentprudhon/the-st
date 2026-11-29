@@ -1,0 +1,45 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="520" height="1166" viewBox="0 0 520 1166" font-family="'DejaVu Sans', 'Helvetica Neue', Helvetica, Arial, sans-serif">
+<rect width="520" height="1166" fill="#ffffff"/>
+<marker id="a-bus" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0,0 L10,5 L0,10 z" fill="#1f4e79"/></marker>
+<marker id="a-memory" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0,0 L10,5 L0,10 z" fill="#2e7d6f"/></marker>
+<marker id="a-video" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0,0 L10,5 L0,10 z" fill="#6a3d9a"/></marker>
+<marker id="a-sound" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0,0 L10,5 L0,10 z" fill="#2f7d32"/></marker>
+<marker id="a-interrupt" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0,0 L10,5 L0,10 z" fill="#b3261e"/></marker>
+<marker id="a-select" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0,0 L10,5 L0,10 z" fill="#6b6b6b"/></marker>
+<marker id="a-input" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0,0 L10,5 L0,10 z" fill="#b35c00"/></marker>
+<marker id="a-grant" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0,0 L10,5 L0,10 z" fill="#a0306f"/></marker>
+<marker id="a-storage" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0,0 L10,5 L0,10 z" fill="#8a5a00"/></marker>
+<path d="M260.0,112.0 L260.0,204.0" fill="none" stroke="#6b6b6b" stroke-width="1.8" marker-end="url(#a-select)" stroke-linejoin="round"/>
+<path d="M260.0,282.0 L260.0,374.0" fill="none" stroke="#6b6b6b" stroke-width="1.8" marker-end="url(#a-select)" stroke-linejoin="round"/>
+<path d="M260.0,452.0 L260.0,544.0" fill="none" stroke="#6b6b6b" stroke-width="1.8" marker-end="url(#a-select)" stroke-linejoin="round"/>
+<path d="M260.0,622.0 L260.0,714.0" fill="none" stroke="#6b6b6b" stroke-width="1.8" marker-end="url(#a-select)" stroke-linejoin="round"/>
+<rect x="34" y="34" width="452" height="78" rx="7" fill="#f6f7f9" stroke="#333333" stroke-width="1.4"/>
+<text x="46" y="58" fill="#111111" font-size="14.5" font-weight="600">IRD — the word being executed</text>
+<text x="46" y="79.0" fill="#404040" font-size="10.8">the decode PLAs' own input; it selects the entry address and keys the</text>
+<text x="46" y="92.5" fill="#404040" font-size="10.8">bank below</text>
+<rect x="34" y="204" width="452" height="78" rx="7" fill="#f6f7f9" stroke="#333333" stroke-width="1.4"/>
+<text x="46" y="228" fill="#111111" font-size="14.5" font-weight="600">the sequencing store — 544 × 17</text>
+<text x="46" y="249.0" fill="#404040" font-size="10.8">one word a state; Format I's next address, or Format II's four-way</text>
+<text x="46" y="262.5" fill="#404040" font-size="10.8">branch on the condition logic</text>
+<rect x="34" y="374" width="452" height="78" rx="7" fill="#f6f7f9" stroke="#333333" stroke-width="1.4"/>
+<text x="46" y="398" fill="#111111" font-size="14.5" font-weight="600">the datapath store — 336 × 68 (66 driven)</text>
+<text x="46" y="419.0" fill="#404040" font-size="10.8">the atoms: transfers, destinations, the AU constant, the ALU mode, the</text>
+<text x="46" y="432.5" fill="#404040" font-size="10.8">mid-state field, the flag masks</text>
+<rect x="34" y="544" width="452" height="78" rx="7" fill="#f6f7f9" stroke="#333333" stroke-width="1.4"/>
+<text x="46" y="568" fill="#111111" font-size="14.5" font-weight="600">the IRD-keyed PLA bank</text>
+<text x="46" y="589.0" fill="#404040" font-size="10.8">which register file, which size, which vector — the ~130 control lines</text>
+<text x="46" y="602.5" fill="#404040" font-size="10.8">the two stores do not carry</text>
+<rect x="34" y="714" width="452" height="78" rx="7" fill="#f6f7f9" stroke="#333333" stroke-width="1.4"/>
+<text x="46" y="738" fill="#111111" font-size="14.5" font-weight="600">the execution unit</text>
+<text x="46" y="759.0" fill="#404040" font-size="10.8">the register file, the two address units, the ALU, ALUB and ALUE, the</text>
+<text x="46" y="772.5" fill="#404040" font-size="10.8">buffers</text>
+<rect x="228.4" y="150.8" width="63.1" height="14.5" fill="#ffffff" stroke="none"/>
+<text x="260.0" y="161.8" fill="#6b6b6b" font-size="10.5" text-anchor="middle">the entry</text>
+<rect x="222.6" y="320.8" width="74.9" height="14.5" fill="#ffffff" stroke="none"/>
+<text x="260.0" y="331.8" fill="#6b6b6b" font-size="10.5" text-anchor="middle">the address</text>
+<rect x="228.4" y="490.8" width="63.1" height="14.5" fill="#ffffff" stroke="none"/>
+<text x="260.0" y="501.8" fill="#6b6b6b" font-size="10.5" text-anchor="middle">the atoms</text>
+<rect x="204.8" y="654.5" width="110.3" height="27.0" fill="#ffffff" stroke="none"/>
+<text x="260.0" y="665.5" fill="#6b6b6b" font-size="10.5" text-anchor="middle">the register, the</text>
+<text x="260.0" y="678.0" fill="#6b6b6b" font-size="10.5" text-anchor="middle">size, the vector</text>
+</svg>

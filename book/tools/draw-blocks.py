@@ -121,6 +121,19 @@ GEOMETRY = {
             "ipl": (0, 4, 1),
             "ack": (0, 5, 1),
             "vector": (0, 6, 1),
+            # 5.3's control path: the word, the two stores, the bank, the unit
+            "ird": (0, 0, 1),
+            "sequence": (0, 1, 1),
+            "datapath": (0, 2, 1),
+            "bank": (0, 3, 1),
+            "eu": (0, 4, 1),
+            # 5.4's entry order: the six writes an exception makes
+            "sr_copy": (0, 0, 1),
+            "pcl": (0, 1, 1),
+            "iack": (0, 2, 1),
+            "sr_write": (0, 3, 1),
+            "pch": (0, 4, 1),
+            "vector_read": (0, 5, 1),
         },
     },
 }

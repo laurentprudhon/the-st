@@ -81,8 +81,12 @@ instruction; it buys a nameable state, a completion instant and a loggable trans
 
 ### 3. Cost is arithmetic on the manual's rows
 
-The M68000UM ninth edition, chapter 7, already reports `periods (read cycles / write cycles)` — and its
-totals include instruction fetch, operand reads and operand writes. So the design's rule *is* the
+The M68000UM ninth edition, **Section 8, "16-Bit Instruction Execution Times"**, already reports
+`periods (read cycles / write cycles)` — and its totals include instruction fetch, operand reads and
+operand writes. *Correction — 2026-11-29: this paragraph said "chapter 7", which the manual scopes to the
+8-bit mode (the MC68008); the ST is the 16-bit part, so its tables are 8-1…8-14. The decision below is
+unchanged — the rule is the manual's own decomposition in either section — but the exception totals it
+quotes move with it: 44/34/50, not 72/62/94 (`design/cpu-core.md` §8 carries the same correction).* So the design's rule *is* the
 manual's decomposition: **`clocks = 4 × bus cycles + internal residue`**, with
 `residue = periods − 4 × (reads + writes)`.
 

@@ -1,0 +1,48 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="520" height="1166" viewBox="0 0 520 1166" font-family="'DejaVu Sans', 'Helvetica Neue', Helvetica, Arial, sans-serif">
+<rect width="520" height="1166" fill="#ffffff"/>
+<marker id="a-bus" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0,0 L10,5 L0,10 z" fill="#1f4e79"/></marker>
+<marker id="a-memory" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0,0 L10,5 L0,10 z" fill="#2e7d6f"/></marker>
+<marker id="a-video" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0,0 L10,5 L0,10 z" fill="#6a3d9a"/></marker>
+<marker id="a-sound" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0,0 L10,5 L0,10 z" fill="#2f7d32"/></marker>
+<marker id="a-interrupt" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0,0 L10,5 L0,10 z" fill="#b3261e"/></marker>
+<marker id="a-select" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0,0 L10,5 L0,10 z" fill="#6b6b6b"/></marker>
+<marker id="a-input" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0,0 L10,5 L0,10 z" fill="#b35c00"/></marker>
+<marker id="a-grant" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0,0 L10,5 L0,10 z" fill="#a0306f"/></marker>
+<marker id="a-storage" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0,0 L10,5 L0,10 z" fill="#8a5a00"/></marker>
+<path d="M260.0,112.0 L260.0,204.0" fill="none" stroke="#b3261e" stroke-width="1.8" marker-end="url(#a-interrupt)" stroke-linejoin="round"/>
+<path d="M260.0,282.0 L260.0,374.0" fill="none" stroke="#b3261e" stroke-width="1.8" marker-end="url(#a-interrupt)" stroke-linejoin="round"/>
+<path d="M260.0,452.0 L260.0,544.0" fill="none" stroke="#b3261e" stroke-width="1.8" marker-end="url(#a-interrupt)" stroke-linejoin="round"/>
+<path d="M260.0,622.0 L260.0,714.0" fill="none" stroke="#b3261e" stroke-width="1.8" marker-end="url(#a-interrupt)" stroke-linejoin="round"/>
+<path d="M260.0,792.0 L260.0,884.0" fill="none" stroke="#b3261e" stroke-width="1.8" marker-end="url(#a-interrupt)" stroke-linejoin="round"/>
+<rect x="34" y="34" width="452" height="78" rx="7" fill="#f6f7f9" stroke="#333333" stroke-width="1.4"/>
+<text x="46" y="58" fill="#111111" font-size="14.5" font-weight="600">SR copied; S := 1, T := 0</text>
+<text x="46" y="79.0" fill="#404040" font-size="10.8">the copy is the frame's word; the mask is reloaded for a reset and for</text>
+<text x="46" y="92.5" fill="#404040" font-size="10.8">an interrupt</text>
+<rect x="34" y="204" width="452" height="78" rx="7" fill="#f6f7f9" stroke="#333333" stroke-width="1.4"/>
+<text x="46" y="228" fill="#111111" font-size="14.5" font-weight="600">PCL written at SP − 2</text>
+<text x="46" y="249.0" fill="#404040" font-size="10.8">the low word of the saved PC, and the first word of the frame</text>
+<rect x="34" y="374" width="452" height="78" rx="7" fill="#f6f7f9" stroke="#333333" stroke-width="1.4"/>
+<text x="46" y="398" fill="#111111" font-size="14.5" font-weight="600">the acknowledge cycle</text>
+<text x="46" y="419.0" fill="#404040" font-size="10.8">interrupts only: FC = 7, A3–A1 = the level, the vector on D0–D7; VPA</text>
+<text x="46" y="432.5" fill="#404040" font-size="10.8">gives 24 + level, BERR gives 24</text>
+<rect x="34" y="544" width="452" height="78" rx="7" fill="#f6f7f9" stroke="#333333" stroke-width="1.4"/>
+<text x="46" y="568" fill="#111111" font-size="14.5" font-weight="600">SR written at SP − 6</text>
+<text x="46" y="589.0" fill="#404040" font-size="10.8">the copy made in the first step</text>
+<rect x="34" y="714" width="452" height="78" rx="7" fill="#f6f7f9" stroke="#333333" stroke-width="1.4"/>
+<text x="46" y="738" fill="#111111" font-size="14.5" font-weight="600">PCH written at SP − 4</text>
+<text x="46" y="759.0" fill="#404040" font-size="10.8">the high word; the frame now reads 0(SP) = SR, 2 = PCH, 4 = PCL</text>
+<rect x="34" y="884" width="452" height="78" rx="7" fill="#f6f7f9" stroke="#333333" stroke-width="1.4"/>
+<text x="46" y="908" fill="#111111" font-size="14.5" font-weight="600">the vector read at 4n</text>
+<text x="46" y="929.0" fill="#404040" font-size="10.8">PC from the table; the handler's first fetch follows, and the clock</text>
+<text x="46" y="942.5" fill="#404040" font-size="10.8">total includes it</text>
+<rect x="231.4" y="150.8" width="57.2" height="14.5" fill="#ffffff" stroke="none"/>
+<text x="260.0" y="161.8" fill="#b3261e" font-size="10.5" text-anchor="middle">the copy</text>
+<rect x="228.4" y="320.8" width="63.1" height="14.5" fill="#ffffff" stroke="none"/>
+<text x="260.0" y="331.8" fill="#b3261e" font-size="10.5" text-anchor="middle">the level</text>
+<rect x="225.5" y="490.8" width="69.0" height="14.5" fill="#ffffff" stroke="none"/>
+<text x="260.0" y="501.8" fill="#b3261e" font-size="10.5" text-anchor="middle">the vector</text>
+<rect x="228.4" y="660.8" width="63.1" height="14.5" fill="#ffffff" stroke="none"/>
+<text x="260.0" y="671.8" fill="#b3261e" font-size="10.5" text-anchor="middle">the frame</text>
+<rect x="231.4" y="830.8" width="57.2" height="14.5" fill="#ffffff" stroke="none"/>
+<text x="260.0" y="841.8" fill="#b3261e" font-size="10.5" text-anchor="middle">the jump</text>
+</svg>

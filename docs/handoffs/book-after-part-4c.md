@@ -42,7 +42,8 @@ skill `the-st-research-studies` (`references/book-chapter.md`) open; this brief 
 ## Next ticket — #114, Part 5A: `5.1`–`5.4` (the 68000 as a programming manual)
 
 - Sources: `research/m68000-silicon-implementation.md` §5.2, §6–§11 (its **§12** is the unknowns), the vendor
-  user's manual, `design/cpu-core.md`, `design/cpu-silicon.md`, `design/cpu-scripts.md`, `tests/680x0/CONFORMANCE.md`.
+  user's manual, `design/cpu-core.md`, `design/cpu-silicon.md`, `design/cpu-scripts.md`, `tests/680x0/README.md` (`CONFORMANCE.md` does not exist — corrected 2026-11-29, in the
+chapters' own commit).
 - 4.8's §2 table already names the ten-file split and the chapter each block belongs to; 5.x cites it rather than
   re-describing `Cpu/*.cs`.
 - **The corpus is closed** at 317 500/317 500 and `cpu-tests` is run by hand: `scripts/validate.sh` runs
@@ -86,7 +87,8 @@ fast-forward the shared tree and assert `git rev-parse HEAD origin/main` prints 
 
 1. Read this brief, #113's resolution comment, #114's body and the note on it, then 4.8 §2 (the ten-file split) and
    `design/cpu-silicon.md` §1 (the floorplan, block by block).
-2. Read the 68000 study §5.2, §6–§11 and its §12, and the corpus's `CONFORMANCE.md`; then mine 5.1–5.4's chapter
+2. Read the 68000 study §5.2, §6–§11 and its §12, and the corpus's `README.md`/`LENGTH.md`/`FINDINGS.md`
+   (`CONFORMANCE.md` was a wrong name: corrected 2026-11-29); then mine 5.1–5.4's chapter
    rows from the brief's §3 against what those sources carry.
 3. Post the plan as **one** comment on #114, with the splits (4.3's code rule, 4.8's map, 5.5's bus cycles, ADR 0015's
    surface) and the three or four questions — and wait. Nothing is written on an unvalidated plan.

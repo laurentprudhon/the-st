@@ -201,25 +201,25 @@
           "id": "5.1",
           "file": "part-5/5.1-the-programming-model.md",
           "title": "The programming model",
-          "status": "planned"
+          "status": "written"
         },
         {
           "id": "5.2",
           "file": "part-5/5.2-the-instruction-set.md",
           "title": "The instruction set",
-          "status": "planned"
+          "status": "written"
         },
         {
           "id": "5.3",
           "file": "part-5/5.3-instruction-scripts.md",
           "title": "Instruction scripts",
-          "status": "planned"
+          "status": "written"
         },
         {
           "id": "5.4",
           "file": "part-5/5.4-exceptions-and-interrupts.md",
           "title": "Exceptions and interrupts",
-          "status": "planned"
+          "status": "written"
         },
         {
           "id": "5.5",

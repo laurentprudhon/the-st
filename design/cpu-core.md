@@ -235,6 +235,17 @@ millions of records a second for no information.
 
 ## 8. Cycle costs as data, and where the numbers come from
 
+**Correction — 2026-11-29 (the section, not the arithmetic).** The ST is the **16-bit** part, so the tables that
+apply to it are **Section 8, "16-Bit Instruction Execution Times"** (Tables 8-1…8-14), not Section 7, which the
+manual's own preamble scopes to "the MC68008 and MC68HC001/MC68EC000 in 8-bit mode". Every `7-x` number quoted
+above therefore moves to its `8-x` counterpart, and the three exception totals this section states are 44/34/50
+(Section 7's 72/62/94 differ only in their bus-cycle counts; the internal clocks — 12, 6, 6 — are the same). Two
+footnotes in Section 8 matter to the rule and were not carried over: Table 8-4's long ALU forms are `6 (1/0)`,
+"increased to eight if the effective address mode is register direct or immediate", and the multiply and divide
+tables print maxima (`70`, `140`, `158`) whose footnotes give `38 + 2n` and an early exit. The corpus reproduces the
+Section 8 figures to the clock (`TRAP` 34, `RTE` 20, `RTS` 16, `RESET` 132), and the book prints them in 5.2 §6 and
+5.4 §5.
+
 **The primary source exists and is already in hand.** M68000UM ninth edition, **chapter 7
 "MC68000 Instruction Execution Times"**: Table 7-1 (effective-address calculation), 7-2…7-4 (MOVE),
 7-5 (standard), 7-6 (immediate), 7-7 (single operand), 7-8 (shift/rotate), 7-9 (bit manipulation),
@@ -256,8 +267,11 @@ per-case residue:
 | `(xxx).L` long | 32 (8/0) | 32 | 0 |
 | `#imm` long | 16 (4/0) | 16 | 0 |
 
-and the same arithmetic on Table 7-15: interrupt entry `72 (9/6)` → 60 clocks of bus work + 12
-internal; illegal instruction `62 (8/6)` → 56 + 6; address error `94 (8/14)` → 88 + 6.
+and the same arithmetic on the exception table: interrupt entry `72 (9/6)` → 60 clocks of bus work + 12
+internal; illegal instruction `62 (8/6)` → 56 + 6; address error `94 (8/14)` → 88 + 6 — **those three are the
+8-bit-mode figures; this part's are `44 (5/3)` → 32 + 12, `34 (4/3)` → 28 + 6 and `50 (4/7)` → 44 + 6**, and the
+internal clocks are identical, which is what makes the correction a table swap rather than a re-derivation
+(correction below).
 
 **So the three tables of `core-comparison.md` §5.3 collapse to one**, and the design test they were
 meant to satisfy survives intact:

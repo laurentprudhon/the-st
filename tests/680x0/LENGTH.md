@@ -63,7 +63,9 @@ moves all pay one residue per shape.
 
 One row per (family, size, source EA). Where a second number appears for the same source, it is the
 destination-EA (or size) dependence, listed under the row. `-` is a family with no operand (`NOP`, `RTS`,
-`RESET` — whose 128 clocks are the 124 the manual's `RESET` asserts plus its fetch).
+`RESET` — whose 132 clocks are the microcode's own 128 plus the instruction's four-clock
+fetch, the figure Table 8-12 prints; *Correction — 2026-11-29: this page printed 128, and its own
+arithmetic (124 + a fetch) does not reach 132; the corpus's `RESET` records measure 132.*).
 
 ## The residue per family, by effective address
 
@@ -150,7 +152,7 @@ moves it. A blank means the family has no records of that shape.
 - **ORItoCCR** — #imm 8
 - **ORItoSR** — #imm 8
 - **PEA** — (An) 0, (d16,An) 0, (d8,An,Xn) 4, (d16,PC) 0, (d8,PC,Xn) 4, (xxx).w 0, (xxx).l 0
-- **RESET** — - 128
+- **RESET** — - 132
 - **ROL.w** — (An) 0, (An)+ 0, -(An) 2, (d16,An) 0, (d8,An,Xn) 2, (xxx).w 0, (xxx).l 0
 - **ROR.w** — (An) 0, (An)+ 0, -(An) 2, (d16,An) 0, (d8,An,Xn) 2, (xxx).w 0, (xxx).l 0
 - **ROXL.w** — (An) 0, (An)+ 0, -(An) 2, (d16,An) 0, (d8,An,Xn) 2, (xxx).w 0, (xxx).l 0
@@ -188,7 +190,7 @@ transaction of 10 clocks** (the byte's read, its write and the 2-clock state bet
 MAME's `tas_ais` splits the same 14 clocks into `r`, `n2`, `w` — so the residue looks like 10 clocks
 nobody models when 2 were missing and 8 *were* the two accesses (FINDINGS row 81; the core charges
 `tasm1`'s 2 between the read and the write);
-`RESET`'s 128 are the 124 the manual's `RESET` asserts plus its fetch. That is the same shape `#74` found in the read's placement: **a per-EA script, not a
+`RESET`'s 132 are the microcode's 128 plus its four-clock fetch — Table 8-12's own total. That is the same shape `#74` found in the read's placement: **a per-EA script, not a
 clause** — and the numbers are small enough to be a small table.
 
 ## 5. The five classes that are not a table

@@ -168,7 +168,8 @@ the owner, and only then the chapter that explains it.
 | `5.4-exceptions-and-interrupts.md` | the vector table, the frame formats and their order, the interrupt sampling rule, the timings | `research/m68000-silicon-implementation.md` §5.3, §11, `design/cpu-silicon.md` §5, the corpus's exception records |
 | `5.5-bus-cycles-and-signals.md` | one read, one write, one read-modify-write, one interrupt acknowledge: the signal sequence with clocks | `research/m68000-silicon-implementation.md` §6.1, ADR 0009, `design/cpu-silicon.md` §5 |
 | `5.6-timing-diagrams.md` | the same four cycles as **diagrams**, and the instruction-timing chart by family | drawn from §5.5 (see §6.3 on drawings) |
-| `5.7-cycle-counting.md` | how to count a routine's clocks: the tables, the prefetch's effect, the corpus's own conventions | §5.2, `design/cpu-silicon-todo.md`, `tests/680x0/CONFORMANCE.md`, `FINDINGS.md` |
+| `5.7-cycle-counting.md` | how to count a routine's clocks: the tables, the prefetch's effect, the corpus's own conventions | §5.2, `design/cpu-silicon-todo.md`, `tests/680x0/README.md`, `tests/680x0/LENGTH.md`, `FINDINGS.md` (*this row named
+  `tests/680x0/CONFORMANCE.md`, which does not exist — corrected 2026-11-29*) |
 
 ### Part 6 — the operating system: TOS as code (10 chapters)
 

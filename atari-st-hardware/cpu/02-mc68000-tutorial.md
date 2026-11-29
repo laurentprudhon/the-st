@@ -60,7 +60,7 @@ Nothing below is used before it is defined here. Read it once; the rest reads pl
 | **push / pop** | write to `−(SP)` / read from `(SP)+` |
 | **supervisor mode** | the privileged mode (`S`=1 in `SR`), where instructions that touch machine control state are allowed |
 | **user mode** | the unprivileged mode (`S`=0); a privileged instruction here causes an exception, not a silent no-op |
-| **privileged instruction** | one that only runs in supervisor mode: `MOVE` to `SR`, `ANDI/ORI/EORI` to `SR`, `STOP`, `RESET`, `RTE`, `MOVE USP` |
+| **privileged instruction** | one that only runs in supervisor mode: `MOVE to SR`, `ANDI/ORI/EORI` to `SR`, `STOP`, `RESET`, `RTE`, `MOVE USP` — and **not** `MOVE from SR`, which is unprivileged on the 68000 (corrected 2026-11-29: the die's microcode tests `SR_S` in `MOVE to SR`'s script and not in `MOVE from SR`'s; UM §6.3.7's "(68010 only)" marks both, which reads as though neither were) |
 | **instruction** | one opcode word plus whatever extension words it needs |
 | **opcode** | the first word of an instruction: which operation, which registers, which size, which operands |
 | **extension word** | a word following the opcode that supplies a constant, a displacement or an index |
@@ -213,12 +213,13 @@ why "save the machine" in an emulator means exactly these registers plus the pen
 |---|---|---|
 | `T`, bit 15 | trace | after the next instruction, exception 9 (vector `$24`) is taken |
 | `S`, bit 13 | supervisor | `A7` becomes `SSP`; privileged instructions are allowed |
-| `I2–I0`, bits 12–10 | interrupt mask | interrupts of level ≤ mask are ignored; 7 is never ignored |
+| `I2–I0`, bits **10–8** | interrupt mask | interrupts of level ≤ mask are ignored; 7 is never ignored (corrected 2026-11-29: this table said 12–10; `#2700` is S + mask 7, and MAME's `SR_I` is `0x0700`) |
 | `X N Z V C`, bits 4–0 | the flags of §0.1 | drive `Bcc`, `Scc`, `DBcc` and every carry chain |
-| `–` bit 14, bits 9–5 | unimplemented on the 68000 | read as 0, ignored on write |
+| `–` bit 14, bit 12, bit 11, bits 7–5 | unimplemented on the 68000 | read as 0, ignored on write (corrected 2026-11-29: UM §2.1.3 lists 5, 6, 7, 11, 12 and 14) |
 
 `SR` is *read* whole by `MOVE SR,<ea>` and only *partly* written by `ANDI/ORI/EORI` to `SR`;
-`MOVE <ea>,SR` writes all of it and is privileged. Entering supervisor mode is literally
+`MOVE <ea>,SR` writes all of it and is privileged; `MOVE SR,<ea>` is not, on this part. Entering supervisor mode
+is literally
 `MOVE.W #$2700,SR` — mask 7, `S`=1, `T`=0.
 
 ### 1.3 Two stack pointers, one `A7`
@@ -662,21 +663,25 @@ no comparison happens in the branch itself: `CMP` sets the flags, the branch rea
 An exception is a forced subroutine call: the CPU records where it was, changes mode, and jumps
 through a vector. Three groups exist and they differ in what they leave on the stack:
 
-| Group | Cause | Frame | Restartable? |
+| Group | Cause (in the group's own priority order) | Frame | Restartable? |
 |---|---|---|---|
-| 0 | reset: initial `SSP` and `PC` | **none** | — |
-| 1 | trace, interrupt, `TRAP`, `TRAPV`, `CHK`, zero divide, privilege violation, illegal instruction, line A/F | 6 bytes | yes, precisely |
-| 2 | bus error, address error | 14 bytes | **no** on the 68000; the 68010 fixed that |
+| 0 | reset (no frame), then address error, then bus error | **none** for reset; **14 bytes** for the two faults | **no** on the 68000; the 68010 fixed that |
+| 1 | trace, interrupt, then illegal instruction and privilege violation | 6 bytes | yes, precisely |
+| 2 | `TRAP`, `TRAPV`, `CHK`, zero divide | 6 bytes | yes, precisely |
+
+*Corrected 2026-11-29 (UM §6.2.3): this table used to call the 14-byte frame "group 2" and to put `TRAP`,
+`TRAPV`, `CHK` and the divide in group 1. The manual's group 0 is reset, address error and bus error (in that
+order); group 1 is trace, interrupt, illegal and privilege; group 2 is `TRAP`, `TRAPV`, `CHK` and zero divide.
+Both non-reset shapes have their own drawing below, and the labels on those drawings moved with the table.*
 
 ```
- exception entry, in five steps
+ exception entry, in the order the part performs it
 
    ┌───────────────────────────────────────────────────┐
-   │ 1  the vector number n is determined              │  instruction, IACK cycle, or internal
-   │ 2  the old SR is copied; new SR: S=1, T=0,        │
-   │    I = the interrupt level (else unchanged)       │
-   │ 3  PUSH PC                 SP = SP − 4            │
-   │ 4  PUSH SR                 SP = SP − 6            │
+   │ 1  the old SR is copied; new SR: S=1, T=0,        │
+   │ 2  I = the level (interrupts); n is determined    │
+   │ 3  PUSH PCL (SP − 2), then the IACK cycle         │
+   │ 4  PUSH SR (SP − 6), then PCH (SP − 4)            │
    │ 5  PC ← long at 4 × n                             │
    └───────────────────────┬───────────────────────────┘
                            ▼
@@ -684,8 +689,8 @@ through a vector. Three groups exist and they differ in what they leave on the s
 ```
 
 ```
- group 1 — trace, interrupt, TRAP, TRAPV, CHK, zero divide, …
-   6 bytes; RTE pops SR, then PC
+ groups 1 and 2 — trace, interrupt, illegal, privilege, TRAP, TRAPV,
+   CHK, zero divide: 6 bytes; RTE pops SR, then PC
 
    SP+0 ┌────────────────────┐
         │  SR          2     │
@@ -695,7 +700,7 @@ through a vector. Three groups exist and they differ in what they leave on the s
 ```
 
 ```
- group 2 — bus error, address error
+ group 0's fault frame — bus error, address error
    14 bytes; not restartable on the 68000
 
    SP+0  ┌────────────────────────────┐
@@ -711,7 +716,8 @@ through a vector. Three groups exist and they differ in what they leave on the s
    SP+14 └────────────────────────────┘
 ```
 
-Because `PC` is pushed first and `SR` second, the handler sees `0(SP)`=`SR` and `2(SP)`=`PC`, and
+Because `PCL` is pushed first, `SR` second and `PCH` last, the handler sees `0(SP)`=`SR`, `2(SP)`=`PCH`
+and `4(SP)`=`PCL`, and
 `RTE` pops them in the opposite order. A group-1 return lands on the instruction *after* the trap; a
 group-2 return cannot be trusted, which is why the ST's bus-error handler reports and aborts rather
 than retries.
