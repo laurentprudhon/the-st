@@ -262,7 +262,11 @@ public static class DiskLayout
         bool gap = true;
         foreach (byte value in span)
         {
-            if (value != Gap && value != Zero)
+            // $4E is the formatter's gap, $00 the lock-up, and $FF the 11-sector row's one-byte
+            // post-data gap (#123) — three fillers a track may legitimately carry between fields, so
+            // naming them a gap is a reading of the bytes, not an invention. A raw track's payload
+            // and a splice's neighbours are still Unknown.
+            if (value != Gap && value != Zero && value != 0xFF)
             {
                 gap = false;
                 break;
@@ -363,6 +367,16 @@ public enum Provenance
 /// blocks are a description of those bytes (<see cref="DiskLayout.Describe"/>), so a write replaces a
 /// range and re-describes, and the sector index can never disagree with the stream.
 /// </para>
+///
+/// <para>
+/// <b>The fuzzy mask is a byte per track byte, and null is the normal case</b> (§7, ruled 2026-11-29
+/// on #67). A preserved <c>.stx</c> carries one mask byte per fuzzy sector byte in Steem's
+/// convention — bit 1 = stable, and a read answers <c>(data &amp; mask) | (value &amp; ~mask)</c> —
+/// so the map holds the stable bits and the <i>drive</i> supplies the value from its own state
+/// (<see cref="Chips.DiskDrive.TrackByte"/>). Every synthesised track and every sector image is
+/// null; a track that carries one answers five reads with five values while two runs of the same
+/// schedule stay byte-identical.
+/// </para>
 /// </summary>
 public sealed record TrackMap(
     int Track,
@@ -370,8 +384,12 @@ public sealed record TrackMap(
     int Length,
     ImmutableArray<byte> Bytes,
     ImmutableArray<Block> Blocks,
-    ulong Version)
+    ulong Version,
+    ImmutableArray<byte>? Mask = null)
 {
+    /// <summary>One mask byte per track byte, or null when nothing on the track is fuzzy.</summary>
+    public bool HasMask => Mask is { Length: > 0 };
+
     /// <summary>The byte at a circular offset — negative and past-the-end both wrap.</summary>
     public byte ByteAt(int offset) =>
         Length == 0 || Bytes.Length == 0 ? (byte)0 : Bytes[((offset % Length) + Length) % Length];
@@ -398,6 +416,35 @@ public sealed record TrackMap(
         }
 
         return 0;
+    }
+
+    /// <summary>Where a sector's data field starts, or −1 when the stream does not carry it.</summary>
+    public int DataFieldStart(int sector)
+    {
+        foreach (var block in Blocks)
+        {
+            if (block.Kind == BlockKind.Data && block.Sector == sector && block.Length > 1)
+            {
+                return block.Start;
+            }
+        }
+
+        return -1;
+    }
+
+    /// <summary>The sector's 512 payload bytes, read off the stream; empty when there is no field.</summary>
+    public ReadOnlySpan<byte> DataField(int sector)
+    {
+        foreach (var block in Blocks)
+        {
+            if (block.Kind == BlockKind.Data && block.Sector == sector && block.Length > 1)
+            {
+                int count = Math.Min(DiskLayout.DataBytes, block.Length - 1);
+                return Bytes.AsSpan(block.Start + 1, count);
+            }
+        }
+
+        return ReadOnlySpan<byte>.Empty;
     }
 
     /// <summary>

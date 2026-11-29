@@ -55,6 +55,12 @@ internal static class Program
             case "check-view":
                 return ViewChecks.Run();
 
+            case "check-loader":
+                return LoaderChecks.Run();
+
+            case "image-report":
+                return ImageReport.Run(args[1..]);
+
             case "run":
                 return TraceRunCommand.Run(args[1..]);
 
@@ -97,6 +103,10 @@ internal static class Program
               check-write                        #124: Write Sector, Write Track, the gate and the splice
               check-cadence                      #128/#129: the byte instants on a 6 283-byte track
               check-view                         #126: the drive view's projection against §6's E5 rows
+              check-loader                       #123: the five image readers, the geometry table, the
+                                                 layout, the mask and the write-back store
+              image-report [--tracks] PATH...     #123: what the loader makes of a real file — geometry,
+                                                 the six flags, the sectors and a digest of each
               boot [--frames N] [--inject] [--out DIR] [--image PATH] [--trace]
                                                  the machine's own trace: EmuTOS to the GEM desktop
               diff --a DIR --b DIR

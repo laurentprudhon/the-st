@@ -1,0 +1,670 @@
+using System.Collections.Immutable;
+using TheST.Machine.Chips;
+
+namespace TheST.Emulator.Media;
+
+/// <summary>
+/// The <c>.stx</c> reader — Pasti, track by track (<c>design/disk-loader.md</c> §5.4).
+///
+/// <para>
+/// <b>A file header, a track descriptor, the sector descriptors, the fuzzy mask, the track data</b>
+/// (<c>hatari/src/floppies/stx.c</c>, <c>STX_BuildStruct</c> from line 989; every multi-byte field
+/// little-endian, the ID's CRC big-endian). File header 16 bytes: <c>"RSY\0"</c>, version 3, imaging
+/// tool, reserved, track count, revision, reserved. Track 16 bytes: record size, fuzzy count, sector
+/// count, track flags, <c>MFMSize</c>, track number (bits 0–6 track, bit 7 side), record type. Sector
+/// 16 bytes: data offset, bit position, read time, the six ID bytes, FDC flags, reserved.
+/// </para>
+///
+/// <para>
+/// <b>Three shapes a track can take, and all three are in the wild.</b> A track with an image (flag
+/// bit 6) is read as dumped: its bytes are the image, its length is <c>MFMSize</c>, its gaps are its
+/// own (<c>gaps: as-dumped</c>), and a 6 283-byte track stays 6 283 — the cadence #128/#129 built
+/// follows the map's own length. A sector-only track with descriptors (flag bit 0) is placed by
+/// <see cref="DiskFormat"/>'s row for its own sector count — Steem's rule, <c>disk_stx.cpp:53-88</c>:
+/// <c>PostIndexGap() + RecordLength() × i</c> — with its IDs, CRC/RNF/deleted status, fuzzy mask,
+/// sector sizes and track length still the image's. And a <b>simple</b> track (bit 0 clear, which the
+/// format defines as "SectorsCount sectors of 512 bytes and no descriptors") is what Hatari's
+/// <c>STX_BuildSectorsSimple</c> (line 1270) reconstructs: sectors numbered 1..N at
+/// <c>GAP1 + GAP2 + 4</c> and <c>RAW_SECTOR_512</c> a step, no flags at all. Measured on the real
+/// images this reader was proved against (#123): Dungeon Master is 79 simple tracks of ten sectors,
+/// and Pang and Theme Park Mystery each carry blank sector-only tracks with no image — a blank track
+/// is representable (the media simply has no map there), so it loads flagged rather than refusing the
+/// disk around it.
+/// </para>
+///
+/// <para>
+/// <b><c>ReadTime</c> and the revision-2 table are recorded, not applied</b> (ruled 2026-11-29: "1",
+/// <c>record it, do not apply it</c>). Neither oracle applies what it parses — Hatari reads both in
+/// <c>stx.c:1112-1205</c> and <c>fdc.c</c> never mentions them; Steem has no such field at all — so
+/// the row says <c>timing: declared</c> and the model's cadence stays the track's own.
+/// </para>
+/// </summary>
+internal static class StxReader
+{
+    public const int FileHeaderBytes = 16;
+    public const int TrackHeaderBytes = 16;
+    public const int SectorHeaderBytes = 16;
+
+    const int TrackFlagSectorBlocks = 1 << 0;
+    const int TrackFlagImage = 1 << 6;
+    const int TrackFlagImageSync = 1 << 7;
+
+    const int SectorFlagVariableTime = 1 << 0;
+    const int SectorFlagCrc = 1 << 3;
+    const int SectorFlagRnf = 1 << 4;
+    const int SectorFlagDeleted = 1 << 5;
+    const int SectorFlagFuzzy = 1 << 7;
+
+    /// <summary>One parsed sector descriptor, the six fields that decide a block's qualities.</summary>
+    readonly record struct Descriptor(
+        long DataOffset,
+        int BitPosition,
+        int ReadTime,
+        int IdTrack,
+        int IdSide,
+        int IdSector,
+        int IdSize,
+        int IdCrc,
+        int FdcStatus)
+    {
+        public int SectorSize => 128 << (IdSize & 0x03);
+
+        public BlockFlags Flags
+        {
+            get
+            {
+                var flags = BlockFlags.None;
+                if ((FdcStatus & SectorFlagFuzzy) != 0)
+                {
+                    flags |= BlockFlags.Fuzzy;
+                }
+
+                if ((FdcStatus & SectorFlagDeleted) != 0)
+                {
+                    flags |= BlockFlags.Deleted;
+                }
+
+                if ((FdcStatus & SectorFlagRnf) != 0)
+                {
+                    flags |= BlockFlags.Rnf;
+                }
+
+                if ((FdcStatus & SectorFlagCrc) != 0)
+                {
+                    flags |= BlockFlags.CrcError;
+                }
+
+                return flags;
+            }
+        }
+
+        public bool VariableTime => (FdcStatus & SectorFlagVariableTime) != 0;
+
+        public bool HasData => (FdcStatus & SectorFlagRnf) == 0;
+    }
+
+    /// <summary>One parsed track block.</summary>
+    sealed class TrackBlock
+    {
+        public required int Index { get; init; }
+
+        public required int Track { get; init; }
+
+        public required int Side { get; init; }
+
+        public required int Flags { get; init; }
+
+        public required int MfmSize { get; init; }
+
+        public required int SectorCount { get; init; }
+
+        public required long FuzzyStart { get; init; }
+
+        public required int FuzzySize { get; init; }
+
+        public required long TrackData { get; init; }
+
+        public required ImmutableArray<Descriptor> Sectors { get; init; }
+
+        public bool HasImage => (Flags & TrackFlagImage) != 0;
+
+        public bool HasImageSync => (Flags & TrackFlagImageSync) != 0;
+
+        /// <summary>Flag bit 0: the track carries sector descriptors. Clear = simple 512-byte sectors.</summary>
+        public bool HasDescriptors => (Flags & TrackFlagSectorBlocks) != 0;
+    }
+
+    public static ImageBuild Read(byte[] bytes)
+    {
+        if (bytes.Length < FileHeaderBytes)
+        {
+            throw new ImageLoadException($"Pasti: the file is {bytes.Length} bytes, shorter than its 16-byte header");
+        }
+
+        int version = U16(bytes, 4);
+        if (version != 3)
+        {
+            throw new ImageLoadException($"Pasti: version {version} is not the only supported one (3)");
+        }
+
+        // The header's fields after the tool and the reserved word: one byte of track count at 10 and
+        // one of revision at 11 (STX_MAIN_STRUCT, read by STX_BuildStruct). The revision is not 0 or 2
+        // in every file in the wild — Dungeon Master's is $CC — so it is carried, not tested.
+        int trackCount = bytes[10];
+        int revision = bytes[11];
+        if (trackCount == 0)
+        {
+            throw new ImageLoadException("Pasti: the header declares no track block");
+        }
+
+        var blocks = new List<TrackBlock>(trackCount);
+        long at = FileHeaderBytes;
+        for (int index = 0; index < trackCount; index++)
+        {
+            if (at + TrackHeaderBytes > bytes.Length)
+            {
+                throw new ImageLoadException($"Pasti: track block {index} runs past the end of the file");
+            }
+
+            long recordStart = at;
+            long blockSize = (long)U32(bytes, at);
+            long fuzzySize = U32(bytes, at + 4);
+            int sectorCount = U16(bytes, at + 8);
+            int flags = U16(bytes, at + 10);
+            int mfmSize = U16(bytes, at + 12);
+            int trackNumber = bytes[at + 14];
+
+            if (blockSize < TrackHeaderBytes)
+            {
+                throw new ImageLoadException($"Pasti: track block {index} declares {blockSize} bytes, shorter than its own 16-byte header");
+            }
+
+            if (recordStart + blockSize > bytes.Length)
+            {
+                throw new ImageLoadException($"Pasti: track block {index} runs past the end of the file ({blockSize:N0} bytes from {recordStart:N0}, the file is {bytes.Length:N0})");
+            }
+
+            at += TrackHeaderBytes;
+
+            bool descriptors = (flags & TrackFlagSectorBlocks) != 0;
+            long descriptorBytes = descriptors ? (long)sectorCount * SectorHeaderBytes : 0;
+            if (at + descriptorBytes + fuzzySize > recordStart + blockSize)
+            {
+                throw new ImageLoadException(
+                    $"Pasti: track block {index}'s {sectorCount} sector descriptors and {fuzzySize} fuzzy bytes run past its own {blockSize} bytes");
+            }
+
+            var sectors = ImmutableArray.CreateBuilder<Descriptor>(descriptors ? sectorCount : 0);
+            for (int sector = 0; descriptors && sector < sectorCount; sector++)
+            {
+                long d = at + ((long)sector * SectorHeaderBytes);
+                sectors.Add(new Descriptor(
+                    DataOffset: U32(bytes, d),
+                    BitPosition: U16(bytes, d + 4),
+                    ReadTime: U16(bytes, d + 6),
+                    IdTrack: bytes[d + 8],
+                    IdSide: bytes[d + 9],
+                    IdSector: bytes[d + 10],
+                    IdSize: bytes[d + 11],
+                    IdCrc: (bytes[d + 12] << 8) | bytes[d + 13],
+                    FdcStatus: bytes[d + 14]));
+            }
+
+            // A simple track's 512-byte sectors start where the descriptors would have, and the format
+            // reads no fuzzy mask for it (STX_BuildSectorsSimple, line 1270).
+            long fuzzyStart = at + descriptorBytes;
+            long trackData = descriptors ? fuzzyStart + fuzzySize : at;
+
+            blocks.Add(new TrackBlock
+            {
+                Index = index,
+                Track = trackNumber & 0x7F,
+                Side = (trackNumber >> 7) & 0x01,
+                Flags = flags,
+                MfmSize = mfmSize,
+                SectorCount = sectorCount,
+                FuzzyStart = fuzzyStart,
+                FuzzySize = descriptors ? (int)fuzzySize : 0,
+                TrackData = trackData,
+                Sectors = sectors.MoveToImmutable()
+            });
+
+            at = recordStart + blockSize;
+        }
+
+        return Assemble(bytes, blocks, revision);
+    }
+
+    static ImageBuild Assemble(byte[] bytes, List<TrackBlock> blocks, int revision)
+    {
+        int sides = 1 + blocks.Max(block => block.Side);
+        int highestTrack = blocks.Max(block => block.Track);
+        int firstSpt = blocks.FirstOrDefault(block => block.SectorCount > 0)?.SectorCount ?? 9;
+        int firstLength = blocks.Select(block => block.MfmSize).FirstOrDefault(size => size > 0);
+        if (firstLength == 0)
+        {
+            firstLength = DiskFormat.DoubleDensityLength;
+        }
+
+        var build = new ImageBuild
+        {
+            Format = ImageFormat.Stx,
+            Geometry = new ImageGeometry(
+                Tracks: highestTrack + 1,
+                Sides: sides,
+                SectorsPerTrack: firstSpt,
+                BytesPerSector: DiskLayout.DataBytes,
+                TrackLength: firstLength,
+                HighDensity: firstSpt >= 18,
+
+                FirstTrack: 0,
+                MaxTrack: Math.Max(81, highestTrack),
+                BeyondDocumentedDrive: highestTrack > 79),
+            Provenance = new ImageProvenance(
+                GapSource.Synthetic,
+                FdcStatusSource.FromImage,
+                FuzzySource.None,
+                TimingSource.Declared,
+                GeometrySource.Declared,
+                OriginalProvenance.Unknown)
+        };
+
+        bool anyImage = false;
+        bool anySynthetic = false;
+        bool anyFuzzy = false;
+        bool anyVariableTiming = false;
+        bool anyLongTrack = false;
+        bool anySimple = false;
+        int blanks = 0;
+
+        foreach (var block in blocks)
+        {
+            if (!block.HasImage && block.SectorCount == 0)
+            {
+                blanks++;
+                continue;                      // an unformatted track: no map, which the media represents
+            }
+
+            bool highDensity = block.MfmSize > DiskFormat.DoubleDensityLength;
+            TrackMap map;
+            if (block.HasImage)
+            {
+                map = ReadImageTrack(bytes, block, highDensity, build);
+                anyImage = true;
+                if (block.MfmSize > DiskFormat.DoubleDensityLength)
+                {
+                    anyLongTrack = true;
+                }
+            }
+            else if (block.HasDescriptors)
+            {
+                map = ReadSectorTrack(bytes, block, highDensity);
+                anySynthetic = true;
+            }
+            else
+            {
+                map = ReadSimpleTrack(bytes, block, highDensity);
+                anySynthetic = true;
+                anySimple = true;
+            }
+
+            if (block.Sectors.Any(sector => (sector.FdcStatus & SectorFlagFuzzy) != 0))
+            {
+                anyFuzzy = true;
+            }
+
+            if (block.Sectors.Any(sector => sector.VariableTime))
+            {
+                anyVariableTiming = true;
+            }
+
+            RecordSites(bytes, block, map, build);
+
+            build.Tracks.Add(map);
+        }
+
+        build.ImageTracks = anyImage ? build.Tracks.Count : 0;
+        build.SyntheticTracks = anyImage ? 0 : build.Tracks.Count;
+
+        build.Provenance = build.Provenance with
+        {
+            Gaps = anyImage && anySynthetic ? GapSource.Mixed : anyImage ? GapSource.AsDumped : GapSource.Synthetic,
+            Fuzzy = anyFuzzy ? FuzzySource.Mask : FuzzySource.None
+        };
+
+        if (anyLongTrack)
+        {
+            build.Flags.Add("long track: a track longer than 6 250 bytes — its map keeps the length and the cadence follows it");
+        }
+
+        if (build.PlacedFields > 0)
+        {
+            build.Flags.Add($"{build.PlacedFields} field(s) placed from the descriptors at bitPosition: the image's sync runs are not byte-aligned (the producer's $14 + A1 A1)");
+        }
+
+        if (build.PatchedFields > 0)
+        {
+            build.Flags.Add($"{build.PatchedFields} sector payload(s) taken from the descriptors: the image and the descriptor disagreed at the data field");
+        }
+
+        if (anySimple)
+        {
+            build.Flags.Add("simple tracks: a track with 512-byte sectors and no descriptors (flag bit 0 clear), laid down by the per-spt row");
+        }
+
+        build.BlankTracks = blanks;
+        if (blanks > 0)
+        {
+            build.Flags.Add($"{blanks} blank track(s): no image and no sector — the media has no map there");
+        }
+
+        if (anyVariableTiming)
+        {
+            build.Flags.Add("timing: a revision-2 per-16-byte table is declared and not applied");
+        }
+
+        if (revision is not (0 or 2))
+        {
+            build.Flags.Add($"revision ${revision:X2}: not 0 or 2, carried as the file states it");
+        }
+
+        if (build.Geometry.BeyondDocumentedDrive)
+        {
+            build.Flags.Add($"extra tracks: to {highestTrack}, the reach raised to {build.Geometry.MaxTrack}");
+        }
+
+        return build;
+    }
+
+    /// <summary>
+    /// A track image: what the controller's Read Track returns, gaps and all.
+    ///
+    /// <para>
+    /// <b>The descriptor is the authority for where a sector is and what it holds; the image is the
+    /// authority for everything else.</b> A real producer writes images whose <c>A1 A1 A1</c> runs are
+    /// not byte-aligned — Captain Blood's and Turrican's carry two-byte runs behind a <c>$14</c>, so a
+    /// scan for the three sync bytes finds no field at all, while every descriptor's
+    /// <c>bitPosition</c> still tiles the standard layout exactly (146, 760, 1 374 …). Hatari never
+    /// meets the problem because it reads a sector from <c>trackData + dataOffset</c> and never scans
+    /// the image. So this reader does the same: a sector the image carries is kept as dumped (and the
+    /// descriptor's payload wins if the two disagree, flagged), and a sector the image's sync run
+    /// hides is <i>placed</i> at <c>bitPosition/8 − 16</c> with its ID and payload from the
+    /// descriptor, flagged. Nothing is recomputed over a preserved field; what is written is the
+    /// file's own address and the file's own bytes.
+    /// </para>
+    /// </summary>
+    static TrackMap ReadImageTrack(byte[] bytes, TrackBlock block, bool highDensity, ImageBuild build)
+    {
+        if (block.TrackData + 2 > bytes.Length)
+        {
+            throw new ImageLoadException($"Pasti: track {block.Track} side {block.Side}'s image header runs past the file");
+        }
+
+        long imageStart = block.TrackData + (block.HasImageSync ? 4 : 2);
+        int imageSize = block.HasImageSync ? U16(bytes, block.TrackData + 2) : U16(bytes, block.TrackData);
+
+        if (imageStart + imageSize > bytes.Length)
+        {
+            throw new ImageLoadException(
+                $"Pasti: track {block.Track} side {block.Side}'s image is {imageSize:N0} bytes from {imageStart:N0}, past the file's {bytes.Length:N0}");
+        }
+
+        int length = block.MfmSize != 0 ? block.MfmSize : imageSize;
+        if (length == 0)
+        {
+            throw new ImageLoadException($"Pasti: track {block.Track} side {block.Side} declares a track length of zero");
+        }
+
+        if (imageSize < length)
+        {
+            throw new ImageLoadException(
+                $"Pasti: track {block.Track} side {block.Side}'s image is {imageSize:N0} bytes, shorter than the {length:N0} it declares — a truncated record");
+        }
+
+        var data = bytes.AsSpan((int)imageStart, length).ToArray();
+        var blocks = DiskLayout.Describe(data);
+        bool changed = false;
+        int placed = 0;
+        int patched = 0;
+
+        // A field's size is the nominal one when the track's count has no row (a 5- or 7-sector
+        // protection track): the descriptor's own dataOffset still says where the payload is, so the
+        // placement needs a template, not a geometry row.
+        var layout = DiskFormat.Of(Math.Max(block.SectorCount, 1), highDensity) ?? DiskFormat.Of(9, false)!.Value;
+
+        foreach (var descriptor in block.Sectors)
+        {
+            if (!descriptor.HasData || descriptor.IdSector <= 0)
+            {
+                continue;
+            }
+
+            int size = Math.Min(descriptor.SectorSize, DiskLayout.DataBytes);
+            var payload = PayloadOf(bytes, block, descriptor);
+            int field = TrackAssembler.DataFieldStart(blocks, descriptor.IdSector);
+
+            if (field >= 0 && field + 1 + size <= length)
+            {
+                if (!data.AsSpan(field + 1, size).SequenceEqual(payload.AsSpan(0, size)))
+                {
+                    payload.AsSpan(0, size).CopyTo(data.AsSpan(field + 1));
+                    patched++;
+                    changed = true;
+                }
+
+                continue;
+            }
+
+            // No byte-aligned field: place the sector where the descriptor says its ID is. The ID's
+            // position is "just after the $FE", so the field's first byte is 16 back — the 12-byte
+            // lock-up, the A1 run and the mark.
+            int start = (descriptor.BitPosition / 8) - 16;
+            if (start >= 0 && start + layout.SectorBytes <= length)
+            {
+                DiskFormat.WriteField(data, start, descriptor.IdTrack, descriptor.IdSide, descriptor.IdSector, payload, layout);
+                placed++;
+                changed = true;
+            }
+        }
+
+        if (changed)
+        {
+            blocks = DiskLayout.Describe(data);
+            build.PatchedFields += patched;
+            build.PlacedFields += placed;
+        }
+
+        var mask = BuildMask(bytes, block, blocks, length);
+
+        foreach (var descriptor in block.Sectors)
+        {
+            if (descriptor.IdSector > 0 && blocks.Any(b => b.Kind == BlockKind.Idam && b.Sector == descriptor.IdSector))
+            {
+                blocks = TrackAssembler.Annotate(blocks, descriptor.IdSector, descriptor.Flags);
+            }
+        }
+
+        return new TrackMap(block.Track, block.Side, length, data.ToImmutableArray(), blocks, 0, mask);
+    }
+
+    /// <summary>
+    /// A <b>simple</b> track: "SectorsCount sectors of 512 bytes and no descriptors". Hatari's
+    /// <c>STX_BuildSectorsSimple</c> numbers them 1..N and puts them on the standard layout, so this
+    /// is the sector-only path with the descriptors built rather than read — and no fuzzy mask and no
+    /// status, because the format carries neither for this shape.
+    /// </summary>
+    static TrackMap ReadSimpleTrack(byte[] bytes, TrackBlock block, bool highDensity)
+    {
+        var layout = DiskFormat.Of(block.SectorCount, highDensity)
+            ?? throw new ImageLoadException(
+                $"Pasti: track {block.Track} side {block.Side}'s simple section declares {block.SectorCount} sectors, which has no layout row");
+
+        if (block.TrackData + ((long)block.SectorCount * DiskLayout.DataBytes) > bytes.Length)
+        {
+            throw new ImageLoadException(
+                $"Pasti: track {block.Track} side {block.Side}'s {block.SectorCount} simple sectors run past the file");
+        }
+
+        return TrackAssembler.Synthetic(block.Track, block.Side, layout, sector =>
+        {
+            var payload = new byte[DiskLayout.DataBytes];
+            Array.Copy(bytes, block.TrackData + ((sector - 1) * DiskLayout.DataBytes), payload, 0, DiskLayout.DataBytes);
+            return payload;
+        });
+    }
+
+    /// <summary>
+    /// A sector-only track: the same per-spt table a <c>.st</c> uses, with the descriptors' own IDs.
+    /// Steem's placement is the descriptor's index (<c>disk_stx.cpp:53-88</c>); §5.4's table names
+    /// <c>bitPosition</c>, and the two agree because a producer stores the descriptors in the track's
+    /// order — which the check asserts rather than assumes.
+    /// </summary>
+    static TrackMap ReadSectorTrack(byte[] bytes, TrackBlock block, bool highDensity)
+    {
+        int sectorCount = block.Sectors.Length;
+        if (sectorCount == 0)
+        {
+            throw new ImageLoadException(
+                $"Pasti: track {block.Track} side {block.Side} has neither a track image nor a sector — nothing to lay down");
+        }
+
+        var layout = DiskFormat.Of(sectorCount, highDensity)
+            ?? throw new ImageLoadException($"Pasti: track {block.Track} side {block.Side} declares {sectorCount} sectors, which has no layout row");
+
+        var payloads = new Dictionary<int, byte[]>();
+        for (int index = 0; index < sectorCount; index++)
+        {
+            var descriptor = block.Sectors[index];
+            payloads[descriptor.IdSector] = PayloadOf(bytes, block, descriptor);
+        }
+
+        var map = TrackAssembler.Synthetic(block.Track, block.Side, layout, sector =>
+            payloads.TryGetValue(sector, out var payload) ? payload : new byte[DiskLayout.DataBytes]);
+
+        var blocks = map.Blocks;
+        var mask = BuildMask(bytes, block, blocks, map.Length);
+
+        foreach (var descriptor in block.Sectors)
+        {
+            blocks = TrackAssembler.Annotate(blocks, descriptor.IdSector, descriptor.Flags);
+        }
+
+        return map with { Blocks = blocks, Mask = mask };
+    }
+
+    static byte[] PayloadOf(byte[] bytes, TrackBlock block, in Descriptor descriptor)
+    {
+        int size = Math.Min(descriptor.SectorSize, DiskLayout.DataBytes);
+        var payload = new byte[DiskLayout.DataBytes];
+        long source = block.TrackData + descriptor.DataOffset;
+        if (descriptor.HasData && source >= 0 && source + size <= bytes.Length)
+        {
+            Array.Copy(bytes, source, payload, 0, size);
+        }
+
+        return payload;
+    }
+
+    /// <summary>
+    /// The fuzzy mask, Steem's convention: one byte per fuzzy sector byte, in descriptor order, into
+    /// the data field the description places. <c>$FF</c> everywhere else — every bit stable — and
+    /// null when the track declares no fuzzy sector at all, which is the normal case.
+    /// </summary>
+    static ImmutableArray<byte>? BuildMask(byte[] bytes, TrackBlock block, ImmutableArray<Block> blocks, int length)
+    {
+        if (block.FuzzySize == 0 || length <= 0)
+        {
+            return null;
+        }
+
+        var mask = new byte[length];
+        Array.Fill(mask, TrackAssembler.Stable);
+
+        long source = block.FuzzyStart;
+        bool any = false;
+        foreach (var descriptor in block.Sectors)
+        {
+            if (!descriptor.HasData || (descriptor.FdcStatus & SectorFlagFuzzy) == 0)
+            {
+                continue;
+            }
+
+            int size = descriptor.SectorSize;
+            int at = TrackAssembler.DataFieldStart(blocks, descriptor.IdSector);
+            if (at >= 0 && source + size <= bytes.Length)
+            {
+                int start = at + 1;
+                int count = Math.Min(Math.Min(size, DiskLayout.DataBytes), length - start);
+                if (count > 0)
+                {
+                    Array.Copy(bytes, source, mask, start, count);
+                    any = true;
+                }
+            }
+
+            source += size;
+        }
+
+        return any ? mask.ToImmutableArray() : null;
+    }
+
+    static int U16(byte[] bytes, long at) => bytes[at] | (bytes[at + 1] << 8);
+
+    static long U32(byte[] bytes, long at) =>
+        (uint)(bytes[at] | (bytes[at + 1] << 8) | (bytes[at + 2] << 16) | (bytes[at + 3] << 24));
+
+    /// <summary>Where a track image sits in the file, or (start = -1) when the block has none.</summary>
+    static (long Start, int Size) Region(byte[] bytes, TrackBlock block)
+    {
+        if (!block.HasImage || block.TrackData + 2 > bytes.Length)
+        {
+            return (-1, 0);
+        }
+
+        long start = block.TrackData + (block.HasImageSync ? 4 : 2);
+        int size = block.HasImageSync ? U16(bytes, block.TrackData + 2) : U16(bytes, block.TrackData);
+        return (start, size);
+    }
+
+    /// <summary>
+    /// The store's sites: a sector's payload as the file addresses it, and the same payload's place
+    /// inside the track image when the two are different bytes — a write patches both, so the file
+    /// never holds two versions of one sector.
+    /// </summary>
+    static void RecordSites(byte[] bytes, TrackBlock block, TrackMap map, ImageBuild build)
+    {
+        if (!block.HasDescriptors && !block.HasImage && block.SectorCount > 0)
+        {
+            // A simple track's payloads are the 512-byte blocks themselves.
+            for (int sector = 1; sector <= block.SectorCount; sector++)
+            {
+                long offset = block.TrackData + ((long)(sector - 1) * DiskLayout.DataBytes);
+                build.Sites.Add(new SectorSite(block.Track, block.Side, sector, offset, DiskLayout.DataBytes));
+            }
+
+            return;
+        }
+
+        var (regionStart, regionSize) = Region(bytes, block);
+
+        foreach (var descriptor in block.Sectors)
+        {
+            int size = Math.Min(descriptor.SectorSize, DiskLayout.DataBytes);
+            long offset = block.TrackData + descriptor.DataOffset;
+            long mirror = -1;
+
+            if (regionStart >= 0)
+            {
+                int field = TrackAssembler.DataFieldStart(map.Blocks, descriptor.IdSector);
+                long fieldAt = regionStart + field + 1;
+                bool insideImage = offset >= regionStart && offset + size <= regionStart + regionSize;
+                if (field >= 0 && !insideImage && fieldAt + size <= regionStart + regionSize)
+                {
+                    mirror = fieldAt;
+                }
+            }
+
+            build.Sites.Add(new SectorSite(block.Track, block.Side, descriptor.IdSector, offset, size, mirror));
+        }
+    }
+}

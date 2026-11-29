@@ -150,6 +150,20 @@ else
     bad "cadence"
 fi
 
+# ---- the image loader (#123) --------------------------------------------------------------
+# The loader is the one component that opens a file, and it lives in TheST.Emulator. This row is its
+# only witness: the five readers against literals built from the formats' own field tables, the size
+# table with the 737 280-byte collision, the four layout rows closing the revolution, the 11-sector
+# interleave, the refusals of §6, the fuzzy mask mixed from machine state, and the write-back store's
+# in-place sector, copy-on-write .stx and .wpt sidecar. Deterministic by construction — the containers
+# are literals, no disk image is vendored, and the digest is the check's own count.
+step "loader — the five image readers, the layout, the mask, the store (#123)"
+if harness Debug check-loader | tee "$stampdir/check-loader.log"; then
+    ok "loader: $(grep -c '   ok ' "$stampdir/check-loader.log") assertions"
+else
+    bad "loader — see $stampdir/check-loader.log"
+fi
+
 # ---- the drive view's projection (#126) ----------------------------------------------------
 # The renderer is host-side (§6) and lives in TheST.Emulator; it is fed by DiskDrive.View(now) and
 # holds no state. This row is the only witness it has: §6's E5 list — the radius and the angle at

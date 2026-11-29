@@ -157,6 +157,9 @@ public sealed class DiskDrive : IDiskDrive
     DriveActivity _activity;
     long _activityUntil = long.MinValue;
 
+    /// <summary>How many fuzzy bytes the read path has answered — the mixers' own ordinal (§7).</summary>
+    ulong _maskedReads;
+
     public DiskDrive(DriveProfile profile, DiskMedia? media = null)
     {
         Profile = profile;
@@ -400,15 +403,58 @@ public sealed class DiskDrive : IDiskDrive
     /// <summary>
     /// <c>RD</c>: the byte at a circular offset from the index — 0 with no disk or on a blank track.
     /// The controller walks the stream through this one call; no flux is synthesised (§4).
+    ///
+    /// <para>
+    /// <b>The mask's value comes from the drive, not the media</b> (§7, ruled 2026-11-29 on #67). A
+    /// preserved track's mask says which bits are stable; the unstable ones answer a value the drive
+    /// derives from its own state — the masked read's ordinal, the media's version and the byte's
+    /// offset — so five reads of a fuzzy byte give five values, two runs of the same schedule give
+    /// the same stream, and neither a wall clock nor an unseeded <see cref="Random"/> enters the read
+    /// path that G1/G2 rest on.
+    /// </para>
     /// </summary>
     public byte TrackByte(int offset)
     {
-        if (_media is null)
+        var map = CurrentTrack();
+        if (_media is null || map is null || map.Length <= 0 || map.Bytes.IsDefaultOrEmpty)
         {
-            return 0;
+            return DiskLayout.Zero;
         }
 
-        return CurrentTrack()?.ByteAt(offset) ?? DiskLayout.Zero;
+        int position = ((offset % map.Length) + map.Length) % map.Length;
+        byte value = map.Bytes[position];
+        if (map.Mask is { Length: > 0 } mask && position < mask.Length)
+        {
+            byte stable = mask[position];
+            if (stable != 0xFF)
+            {
+                _maskedReads++;
+                value = (byte)((value & stable) | (FuzzyValue(_maskedReads, _media.Version, position) & ~stable));
+            }
+        }
+
+        return value;
+    }
+
+    /// <summary>
+    /// The unstable bits' value: a hash of exactly the three things §7 names, so the answer is a
+    /// function of machine state and of nothing else. SplitMix64's finaliser, because a byte of a
+    /// weak XOR would repeat visibly on a track whose offsets differ by a byte.
+    /// </summary>
+    static byte FuzzyValue(ulong ordinal, ulong version, int offset)
+    {
+        unchecked
+        {
+            ulong x = (ordinal * 0x9E3779B97F4A7C15UL)
+                      ^ (version * 0xC2B2AE3D27D4EB4FUL)
+                      ^ ((ulong)(uint)offset * 0x165667B19E3779F9UL);
+            x ^= x >> 33;
+            x *= 0xFF51AFD7ED558CCDUL;
+            x ^= x >> 33;
+            x *= 0xC4CEB9FE1A85EC53UL;
+            x ^= x >> 33;
+            return (byte)x;
+        }
     }
 
     public DriveActivity Activity(long now)
