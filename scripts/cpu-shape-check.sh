@@ -44,7 +44,7 @@ cd "$root" || exit 1
 EXPECT_MAME_TOTAL=317500
 EXPECT_MAME_EXACT=317500
 EXPECT_MAME_FILES=127
-# The blessed pair. Re-blessed 2026-11-29 at the MOVEM port (`3a3b2a7`): the instruction's closing
+# The blessed pair. Re-blessed 2026-11-29 at the MOVEM port (`a3f8161`, rebased): the instruction's closing
 # read now lands **after** the walk (`mmrw2`/`mmaw2`+`mmrw3`, where the handler prefetched it before
 # the last transfer) and a long `-(An)` store writes its low word first (`push4` before `push5`) — so
 # EmuTOS's own MOVEMs re-order bus cycles inside one instant: the desktop frame (602), `_frclock`
