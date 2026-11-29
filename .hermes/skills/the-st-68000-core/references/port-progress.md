@@ -18,11 +18,11 @@ record.
   methods), the **shifts and rotates** (104 shapes, eight methods) and now **`MOVEM`** (28 shapes, five
   methods). `IsScripted*` in `M68000.Scripts.cs` is the ledger — one predicate per family, and a
   family's row in `M68000.Timing.cs` goes when its script lands.
-- **One port is waiting on the owner**: `MOVEM` (`3a3b2a7`, local on `94-comments`, not pushed) moved
-  the fold pair to `b78fe7c2…` / `4378575c…`. The gate reads corpus PASS, G8 PASS (median −0.07 ms),
-  interface PASS and folds FAIL — the re-bless is the owner's, and the four documents that state the
-  pair (`scripts/cpu-shape-check.sh`'s constants, `design/cpu-silicon.md` §6/§7, ADR 0015,
-  `FINDINGS.md`) move with it.
+- **The MOVEM port landed and its pair is `main`'s**: `a3f8161` (script) + `6bcdf96` (skills) + `0c26c32`
+  (bless) on `3de087c`, and `scripts/cpu-shape-check.sh 3de087c` reads **all four rows PASS**
+  (`runs/20261129T213236Z`): corpus 317 500 both columns, folds `b78fe7c2…` / `4378575c…` at desktop
+  602, G8 median **+0.07 ms** at n 751, interface frozen. The four documents that state the pair
+  (`cpu-shape-check.sh`, `design/cpu-silicon.md` §6/§7, ADR 0015, `FINDINGS.md` row 85) moved with it.
 
 ## 1. The shifts and rotates — the second port, and the pair moved again
 
@@ -71,7 +71,7 @@ accumulating classes, `stmr*`/`stmd*`/`stmx*`/`smaw*`/`smal*`), `MovemPredecreme
 - **the fold pair moved** to `b78fe7c2…` / `4378575c…` (desktop 602 and 34 122.2 pops unmoved, first
   differing batch 10 354 of 15 209 572, same instant window). The parent `9242b73` reproduces
   `7f146ce6…` / `71ea4c13…` exactly in a detached worktree, so the pair is the parent's and the port
-  moves it. **Waiting on the owner's blessing; the commit is local.**
+  moves it — **the owner blessed it on 2026-11-29, and `FINDINGS.md` row 85 is the record.**
 
 ## 3. The work order left, by measured shape
 
