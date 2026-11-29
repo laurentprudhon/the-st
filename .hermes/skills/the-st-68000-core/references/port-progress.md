@@ -10,14 +10,14 @@ record.
   stayed closed through every port so far (a port moves placements, not totals — see
   `references/comments-pass.md` §6).
 - The **comments pass has no script family left**: every red shape is a handler, so it waits on its
-  port. `scripts/comments-inventory.py --jobs 10` on the MOVEM tree reads **98 of 1 331 shapes red —
-  63 with states missing, 35 order-test only**.
+  port. `scripts/comments-inventory.py --jobs 10` on the `Scc`/`TAS` tree reads **82 of 1 331 shapes
+  red — 47 with states missing, 35 order-test only**.
 - Ported so far: `MOVE`/`MOVEA`, the ALU longs, the operand pair and the memory tail, the word/byte EA
   class, the immediates, the quicks, the single-operand five, `CMP`/`CMPM`, `MUL`/`DIV`, `JSR`/`JMP`,
   `CHK`, `ADDA.w`/`SUBA.w`, `ADDX`/`SUBX`, the status moves, the **bit operations** (69 shapes, five
-  methods), the **shifts and rotates** (104 shapes, eight methods) and now **`MOVEM`** (28 shapes, five
-  methods). `IsScripted*` in `M68000.Scripts.cs` is the ledger — one predicate per family, and a
-  family's row in `M68000.Timing.cs` goes when its script lands.
+  methods), the **shifts and rotates** (104 shapes, eight methods), **`MOVEM`** (28 shapes, five
+  methods) and **`Scc` + `TAS`** (16 shapes, two methods). `IsScripted*` in `M68000.Scripts.cs` is the
+  ledger — one predicate per family, and a family's row in `M68000.Timing.cs` goes when its script lands.
 - **The MOVEM port landed and its pair is `main`'s**: `a3f8161` (script) + `6bcdf96` (skills) + `0c26c32`
   (bless) on `3de087c`, and `scripts/cpu-shape-check.sh 3de087c` reads **all four rows PASS**
   (`runs/20261129T213236Z`): corpus 317 500 both columns, folds `b78fe7c2…` / `4378575c…` at desktop
@@ -73,29 +73,59 @@ accumulating classes, `stmr*`/`stmd*`/`stmx*`/`smaw*`/`smal*`), `MovemPredecreme
   `7f146ce6…` / `71ea4c13…` exactly in a detached worktree, so the pair is the parent's and the port
   moves it — **the owner blessed it on 2026-11-29, and `FINDINGS.md` row 85 is the record.**
 
-## 3. The work order left, by measured shape
+## 3. `Scc` and `TAS` — the fifth port, nine states, and the prefetch that had to leave
+
+Two methods: `SetConditionAsync` (line 5, `IsScriptedScc` = bits 7-6 set and mode ≠ 1, which is `DBcc`'s)
+and `TestAndSetAsync` (line 4, `IsScriptedTas` = `(op & 0xFFC0) == 0x4AC0`, the encoding `TST` leaves
+empty). Four listings, nine new states — `sccr1`/`sccr2`/`roaw2`/`nbcr3`, `sccb1`/`sccb3`/`sccb2`/`morw2`,
+`tasr1`/`tasr2`, `tasm1`/`tasm2` — and seven that were already named where their statement runs:
+`adrw1`/`adrw2` (the byte EA block, `ReadSmallEaAsync`), `nbcr3`/`roaw2`/`morw2` (the word ALU tails) and
+the closing pair `b`/`mmrw3`.
+
+- **`Scc`'s memory form reads the byte it stores** (`adrw2` → `sccb2`/`sccb3` → `morw2`), and its
+  register form is 6 clocks when the condition holds (`sccr2`'s read, then `nbcr3`'s 2) against 4 when it
+  does not — `roaw2` is the store **and** the instruction's read in one state.
+- **`sccb2` and `sccb3` are one branch's two states, and each is the same read.** They are named above
+  the one `TrailingFetchAsync`, in the listing's own order (`sccb3` is the label the ROM emits first),
+  with the `ours:` paragraph saying which arm `set` picks — the documented escape for a statement pair
+  that is two states.
+- **`TAS`'s memory form must not prefetch, and that is what the port moved.** The handler took its
+  address through `EaAddressAsync`, which spends a predecrement's or an indexed EA's 2 with
+  `prefetch: true`: `--trace 38` on `TAS -(A2)` read `r fc6, r fc5, w fc5` where the reference reads
+  `n 2, r fc5, n 2, w fc5, r fc6`. `ReadSmallEaAsync` spends the same 2 with **no** read — `Scc -(A7)`'s
+  order already — so both families share it now, and the clock column never noticed (2 500 exact-clock
+  either side).
+- **`TAS`'s mode 1 (`0x4AC8`) has no script in the ROM and no `.lst` entry**: it traps with vector 4
+  now, where the handler read address 0 and stored to it.
+- **The folds did not move, so no re-bless was asked for**: `b78fe7c2…` / `4378575c…`, desktop 602 (596),
+  34 122.2 pops a frame — EmuTOS executes neither memory `TAS` nor `Scc` in the first 800 frames (row 81
+  said the same of `TAS` alone).
+- **`--complete` reads 0 at the 850 opcodes whose listing exists** (800 `Scc` + 50 `TAS`). The 102 it
+  exits on are the ones MAME's table has no entry for: the PC-relative classes it does not carry and the
+  modes `Scc`/`TAS` do not allow (`TAS`'s mode 1, `Scc`'s immediate and invalid mode-7 regs).
+
+## 4. The work order left, by measured shape
 
 | family | shapes | | family | shapes |
 |---|---|---|---|---|
-| `Scc` + `TAS` | 16 | | `LEA` / `PEA` | 7 / 7 |
-| BCD (`NBCD` 8, `ABCD` 2, `SBCD` 2) | 12 | | `MOVEP` | 4 |
-| `EXG` | 3 | | `Bcc` | 2 |
-| one each: `DBcc`, `EXT`, `LINK`, `MOVEQ`, MOVE from/to USP, `RTE`, `RTR`, `RTS`, `STOP`, `SWAP`, `TRAPV` | 12 | | | |
+| `BCD` (`NBCD` 8, `ABCD` 2, `SBCD` 2) | 12 | | `LEA` / `PEA` | 7 / 7 |
+| `EXG` | 3 | | `MOVEP` | 4 |
+| one each: `DBcc`, `EXT`, `LINK`, `MOVEQ`, MOVE from/to USP, `RTE`, `RTR`, `RTS`, `STOP`, `SWAP`, `TRAPV` | 12 | | `Bcc` | 2 |
 
 The 35 order-test-only shapes are `DIVU`/`DIVS`/`MULS` (11 each — the loop-listing question) and the two
 `ILLEGAL_LINE` entries; they are the owner's, not a work queue.
 
-## 4. Next: `Scc` + `TAS` (16)
+## 5. Next: the BCD group (12)
 
-`Scc`'s memory form **reads the byte it writes** (`adrw2` → `sccb2`/`sccb3` → `morw2`) and its register
-form is `sccr1`/`sccr2`; `TAS`'s memory idle is already exact in the handler (`tasm1`, row 81) but has no
-states, and its register form is `tasr1`/`tasr2`. Both are handler families with a `M68000.Timing.cs`
-row (`Scc` charges 2 when true, `TAS` charges nothing and spends `tasm1` itself), so the port is the
-usual one: read the listings, make the predicate claim both, delete the rows. Then the BCD group (12,
-where `nbcr3` already has a home in the eight shift methods and `nbcr1`/`nbcr2` do not), then
-`LEA`/`PEA` (`leax0`/`leax4`, `peax0`/`peax4`), `MOVEP`, `EXG`, `Bcc` and the twelve one-shape families.
+`NBCD` 8, `ABCD` 2, `SBCD` 2. `nbcr3` already has eight homes in the shift methods, so `NBCD`'s register
+listing has one state named and `nbcr1`/`nbcr2` are the port's own — check `--complete --op 4800` before
+and after, because naming `nbcr3` in the shifts leaves `NBCD` counted while it excludes `nbcr3` from that
+listing's order test. `ABCD`/`SBCD` are `asbb1`–`asbb6` (`rbrb1`–`rbrb3` is the register form, already
+named once from `SBCD D3,D2`'s listing). Then `LEA`/`PEA` (`leax0`/`leax4`, `peax0`/`peax4` — the
+`IndexedBlockIdleAsync` second charge is already in the handler), `MOVEP`, `EXG`, `Bcc` and the twelve
+one-shape families.
 
-## 5. Verification, unchanged
+## 6. Verification, unchanged
 
 `--failures` before and after (the failure **set** *and* the first differing field); `--corpus mame`
 whole (317 500 both columns); `comment-states --check` on the ten `Cpu/*.cs`; `--complete` at **every**

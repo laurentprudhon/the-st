@@ -131,9 +131,11 @@ size (`IsScriptedSingleOperandLong`, `IsScriptedSingleOperandWord` and `IsScript
 | `ASR`'s C and X past the width (all three sizes) | the `lastOut` rule in `Shift` | 6 lines | 534 (`ASR.b`), 292 (`ASR.l`), 465 (`ASR.w`) | the two small files 2 500 / 2 500 (they were already exact-clock: this was flags alone), `ASR.w` 2 500 |
 | `MOVEfromSR` / `MOVEtoCCR` / `MOVEtoSR` — two scripts, one method | 8 EA shapes × 3 blocks | ~150 (`MoveToStatusAsync`, `StatusWriteRefillAsync`, `FrameCounterForExtensionShape`) | 2 500 a file, three files | **2 500 / 2 500** each (were 2 251 / 2 211 / 2 377), **every record exact-clock** (was 163 / 159 / 1 360) |
 | `Bcc`'s odd-target frame (one record, a rel16 branch to an odd address) | `bbci3` | 1 line (`FrameSavesOnFetch(_opcodeAddress + 2)`) | 1 | **5 000 / 5 000** (`Bcc` and `DBcc`), and its clock column is untouched: 3 715 exact both sides — the branch shapes are still the table's, not a script's |
-`MOVEM` is the one row of this table that is **not a script**, and it is the honest counter-example to the
+`MOVEM` was the one row of this table that was **not a script**, and it is the honest counter-example to the
 recipe: the family's loop was already the right shape and every clock of it is a bus read, so what the
-corpus caught was three *placements*. (1) The load direction's `(An)+` increment is `popm6`'s
+corpus caught was three *placements*. (`#94`'s fourth port wrote the family as four scripts over the
+PREN walk afterwards, when the comments pass needed its states named — this row is the residue
+session's record, not the campaign's end state.) (1) The load direction's `(An)+` increment is `popm6`'s
 `m_da[ry] = m_at`, reached only when `step_movem` exhausts the mask, so **any** fault leaves `An`
 untouched — a per-register pre-commit of `address + width` put 249 records two bytes high. (2) The two
 PC-relative classes (`movem_l_dpc_list`, `movem_l_axpc_list`) set `m_base_ssw = SSW_PROGRAM | SSW_R` for

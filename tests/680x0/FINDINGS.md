@@ -160,6 +160,17 @@ both the ROM's order, and EmuTOS executes `MOVEM` throughout the boot). `run.dig
 instructions did not move, and neither did a corpus column. The pair this replaces
 (`7f146ce6…` / `71ea4c13…`, in force since `2aab2fd`) is history.
 
+**The folds did not move with the `Scc`/`TAS` port** (2026-11-29, `#94`), and this is row 81's datum
+twice over: EmuTOS executes neither a memory `TAS` nor a `Scc` in the first 800 frames, so
+`run.digest` is still `b78fe7c2…`, `run.stream` still `4378575c…`, with desktop 602,
+`_frclock_at_desktop` 596, 34 122.2 pops a frame and 15 209 572 batches — **no re-bless was asked
+for**. The port did move an order, and only `--trace` sees it: `TAS -(A2)` read the next opcode
+**before** its operand (`r fc6, r fc5, w fc5`) where the reference reads `n 2, r fc5, n 2, w fc5,
+r fc6`, because the address block had taken `EaAddressAsync`'s 2 clocks with `prefetch: true`. The
+byte EA block spends the same 2 with no read — `Scc -(A7)`'s order already — and both families now
+share it, on every clock column unchanged (2 500 exact-clock either way), which is the standing
+lesson: **a placement is the folds' and `--trace`'s to grade, never the clock column's.**
+
 **The corpus is closed on both columns, so what is left there is not a family's.** The two corpora's
 own disagreements, which must never be subtracted from MAME's, are the whole of CLK's residue and they
 are now measured per shape (row 81's session, `--clocks` grouped by the record's own operand text):
