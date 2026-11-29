@@ -45,7 +45,8 @@ public sealed partial class M68000
 
         if (line is not (0x8 or 0x9 or 0xB or 0xC or 0xD)
             || (op & 0xF1F8) == 0xC188                          // EXG Dn,An
-            || IsScriptedCmpm(op))                              // CMPM — *not* CMPA.l with a mode-1 source
+            || IsScriptedCmpm(op)                               // CMPM — *not* CMPA.l with a mode-1 source
+            || IsScriptedMovem(op))                             // MOVEM's opmode 6 on line C
         {
             return false;
         }
@@ -5813,5 +5814,678 @@ public sealed partial class M68000
         _sr = (ushort)(overflow ? _sr | FlagV : _sr & ~FlagV);
 
         return result & mask;
+    }
+
+    // =============================================================================================
+    // MOVEM — four listings over one walk: the mask, the class's address block, and PREN's turns
+    // =============================================================================================
+    //
+    // `MOVEM` is four scripts wearing one mnemonic, and each is the same three parts: a latch that
+    // takes the list out of the queue, the class's address block, and then a walk of **one register
+    // per state**. The walk's carrier is the encoder `PREN` — the list itself, whose lowest set line
+    // is the turn's register and which loses that line every turn (`LoadPren`/`StepPren` in
+    // M68000.ControlStores.cs) — so nothing counts and `PrenEmpty` *is* the exit test (`m_t =
+    // !m_movemr`). The register a line names is `m_da[m_movems]`: `D0`–`D7` for lines 0–7 and
+    // `A0`–`A7` above them, `map_sp` on the stack pointer included.
+    //
+    //   ours: the mask costs no bus cycle — it is the word the decoder prefetched (`m_movemr =
+    //   m_dbin`), and `FetchAsync` is its pop. A class's first *read* (a displacement, an index word,
+    //   an absolute address) is that same pop's own refill, so **one call expands two states** and
+    //   each class's block says which; `BeginFetchState` is a state's `m_pc = m_au`; and `_au` names
+    //   the word the instruction consumes next, so a state's `m_au = m_au + 2` is a `FetchAsync`.
+    //   `m_at`/`m_aob` are the address register and the bus address buffer, and a state's own charge
+    //   is its bus cycle (4) or its idle run (the indexed class's 2). An aborted transfer pays the
+    //   state's own 4 as well as `Cycle`'s (`ChargeAbortedReadAsync`), which is the one charge the
+    //   corpus's faulting records pin.
+    //
+    // **What the port moves.** The handler issued the transfer's own prefetch (`PrefetchAsync`)
+    // before the walk, so the instruction's closing read landed *before* the first store: a
+    // `MOVEM.l #,(A0)` read both of its words up front and then wrote 22, where the reference reads
+    // its trailing word, writes, and reads the closing one last (`stmr2` … `mmrw2`+`mmrw3`, and
+    // `popm1` … `popm6`+`mmrw3` for a load). The **counts** do not move — five thousand records stay
+    // exact on both columns — and the *instants* do, which is why `--trace` and the folds, not the
+    // corpus, are this port's verdict (references/comments-pass.md §6).
+
+    /// <summary>
+    /// The <b>MOVEM</b> family — line 4's store forms and line C's load forms, both sizes and every
+    /// addressing class. Its clocks are its bus cycles: the ROM's footers read "10 bus accesses, 0
+    /// idle states" on every class but the indexed one's own 2, which is `stmx2`/`ldmx1` below — so
+    /// <c>M68000.Timing.cs</c> charges nothing for the family.
+    /// </summary>
+    static bool IsScriptedMovem(ushort op) => (op & 0xFF80) is 0x4880 or 0x4C80;
+
+    /// <summary>The register an encoder line names: D0–D7 for lines 0–7, A0–A7 above them.</summary>
+    uint MovemRegister(int line) => line < 8 ? _d[line] : GetA(line - 8);
+
+    /// <summary>`m_da[m_movems] = …` — the same line, written (`map_sp` on the stack pointer).</summary>
+    void SetMovemRegister(int line, uint value)
+    {
+        if (line < 8)
+        {
+            _d[line] = value;
+        }
+        else
+        {
+            SetA(line - 8, value);
+        }
+    }
+
+    /// <summary>
+    /// Registers → memory (`movem &lt;list&gt;,&lt;ea&gt;`), every class but `-(An)`: the mask, the
+    /// class's address block, the walk (`stmr5` a word a turn, `stmr4`+`stmr6` a long), then
+    /// `mmrw2`'s closing latch and the instruction's closing read.
+    /// </summary>
+    async ValueTask MovemStoreAsync(ushort op)
+    {
+        int mode = FtuMode;
+        int reg = FtuRegister;
+
+        // register-direct, `(An)+` and the PC-relative/immediate forms do not exist in this
+        // direction — `movem <list>,(An)+` (0x48D8/0x48F8) is illegal on the part, and MAME's decode
+        // table has no entry for it. The test comes **before** the mask's fetch because the part
+        // decodes the opcode first: an illegal form raises the exception with no extension word read
+        if (mode is 0 or 1 or 3 || (mode == 7 && reg >= 2))
+        {
+            await EnterExceptionAsync(4, 0);
+            return;
+        }
+
+        if (mode == 4)
+        {
+            await MovemPredecrementAsync(op);
+            return;
+        }
+
+        int size = (op & 0x0040) != 0 ? 2 : 1;      // 1 = word, 2 = long — the opcode's size bit
+
+        ushort mask;
+        uint address;
+
+        switch (mode)
+        {
+            case 2:                                            // (An) — stmr1 + stmr2
+            {
+                //   ours: `stmr1`'s latch and `stmr2`'s read are one `FetchAsync` — the pop takes the
+                //   queue's word and the refill reads the word behind it.
+                // stmr1 (3a0)  m_aob = m_au; m_movemr = m_dbin; m_ftu = m_dbin; m_au = m_au + 2       0
+                // stmr2 (323)  m_t = !m_movemr; m_pc = m_au; m_au = m_da[ry]; read at m_aob
+                //              step_movem()                                                           4
+                mask = await FetchAsync();
+                if (_busFaulted) return;
+                address = GetA(reg);
+                break;
+            }
+
+            case 5:                                            // (d16,An) — stmd1..stmd3
+            {
+                // stmd1 (1f1)  m_aob = m_au; m_movemr = m_dbin; m_pc = m_au; m_ftu = m_dbin
+                //              m_au = m_au + 2; read at m_aob                                         4
+                mask = await FetchAsync();
+                if (_busFaulted) return;
+                // stmd2 (3c9)  m_aob = m_au; m_at = ext32(m_dbin); m_au = m_au + 2                    0
+                // stmd3 (322)  m_t = !m_movemr; m_pc = m_au; m_au = m_da[ry] + ext32(m_dbin)
+                //              read at m_aob; step_movem()                                            4
+                short displacement = (short)await FetchAsync();
+                if (_busFaulted) return;
+                address = GetA(reg) + (uint)displacement;
+                break;
+            }
+
+            case 6:                                            // (d8,An,Xn) — stmx1..stmx5
+            {
+                // stmx1 (325)  m_aob = m_au; m_movemr = m_dbin; m_ftu = m_dbin; m_au = m_au + 4
+                //              read at m_aob                                                          4
+                mask = await FetchAsync();
+                if (_busFaulted) return;
+                // stmx2 (326)  m_pc = m_au; set_16l(m_at, m_dbin); m_au = m_au - 2; alu_ext(m_dbin)   2
+                await IdleAsync();                             // stmx2 — the index arithmetic's 2 clocks
+                // stmx3 (02f)  m_aob = m_au; m_t = m_irc & 0x0800; m_au = m_da[ry] + ext32(m_aluo)    0
+                // stmx4 (138)  m_t = !m_movemr; m_au = ext32(m_da[map_sp(m_irc >> 12)]) + m_au
+                //              read at m_aob; step_movem()                                            4
+                // stmx5 (1f8)  m_t = !m_movemr; m_au = m_da[map_sp(m_irc >> 12)] + m_au; read at m_aob
+                //              step_movem()                                                           4
+                ushort index = await FetchAsync();
+                if (_busFaulted) return;
+                address = GetA(reg) + (uint)ExtensionDisplacement(index) + IndexValue(index);
+                break;
+            }
+
+            default:                                           // mode 7 — the two absolute classes
+            {
+                if (reg == 0)
+                {
+                    // smaw1 (1ed)  m_aob = m_au; m_movemr = m_dbin; m_pc = m_au; m_ftu = m_dbin
+                    //              m_au = m_au + 2; read at m_aob                                     4
+                    mask = await FetchAsync();
+                    if (_busFaulted) return;
+                    //   ours: `smaw3`, this class's trailing read, is named once in the long class
+                    //   below — the ROM keeps one copy of the state and both listings use it.
+                    //
+                    // smaw2 (3c1)  m_aob = m_au; m_at = ext32(m_dbin); m_au = m_au + 2                0
+                    address = Ext32(await FetchAsync());
+                    if (_busFaulted) return;
+                }
+                else
+                {
+                    // smal1 (1e5)  m_aob = m_au; m_movemr = m_dbin; m_pc = m_au; m_ftu = m_dbin
+                    //              m_au = m_au + 2; read at m_aob                                     4
+                    mask = await FetchAsync();
+                    if (_busFaulted) return;
+                    // smal2 (112)  m_aob = m_au; set_16h(m_at, m_dbin); m_au = m_au + 2; read at m_aob4
+                    ushort high = await FetchAsync();
+                    if (_busFaulted) return;
+                    // smal3 (305)  m_aob = m_au; set_16l(m_at, m_dbin); m_au = m_au + 2               0
+                    // smaw3 (04b)  m_t = !m_movemr; m_pc = m_au; m_au = m_at; read at m_aob
+                    //              step_movem()                                                       4
+                    ushort low = await FetchAsync();
+                    if (_busFaulted) return;
+                    address = Merge16_32(high, low);
+                }
+
+                break;
+            }
+        }
+
+        //   ours: every class has one state that is `m_pc = m_au` — `stmr2` for `(An)`, `stmd3`, the
+        //   indexed class's `stmx2`, and `smaw1`/`smaw3` for the absolutes — and it is the fetch state
+        //   the exception logic reads a fault by, so it is set here, once, after the block.
+        BeginFetchState();
+
+        // the walk: one register a turn, the address rising by the transfer's own width. `stmr5`
+        // (0a5) is the word form's single write and `stmr4`/`stmr6` the long form's high-then-low
+        // pair — `m_dbout = m_da[m_movems]` takes the register's low word on the bus, which is why
+        // the long form writes `high16` first.
+        LoadPren(mask);
+        while (!PrenEmpty)
+        {
+            int line = StepPren();
+
+            if (size == 2)
+            {
+                // stmr4 (0e5)  m_aob = m_au; m_dbout = high16(m_da[m_movems]); m_au = m_au + 2
+                //              write m_dbout at m_aob                                                 4
+                await WriteWordAsync(address, (ushort)(MovemRegister(line) >> 16));
+                if (_busFaulted)
+                {
+                    await ChargeAbortedReadAsync();            // the aborted store's own 4
+                    return;
+                }
+
+                address += 2;
+
+                // stmr6 (0ad)  m_aob = m_au; m_t = !m_movemr; m_dbout = m_da[m_movems]
+                //              m_au = m_au + 2; write m_dbout at m_aob; step_movem()                  4
+                await WriteWordAsync(address, (ushort)MovemRegister(line));
+                if (_busFaulted)
+                {
+                    await ChargeAbortedReadAsync();            // the aborted store's own 4
+                    return;
+                }
+
+                address += 2;
+                continue;
+            }
+
+            // stmr5 (0a5)  m_aob = m_au; m_t = !m_movemr; m_dbout = m_da[m_movems]; m_au = m_au + 2
+            //              write m_dbout at m_aob; step_movem()                                       4
+            await WriteWordAsync(address, (ushort)MovemRegister(line));
+            if (_busFaulted)
+            {
+                await ChargeAbortedReadAsync();                // the aborted store's own 4
+                return;
+            }
+
+            address += 2;
+        }
+
+        //   ours: the closing read is `TrailingFetchAsync`'s, where `mmrw3` is named, and `mmrw2`'s
+        //   `m_aob = m_pc` is the address it derives — so the read lands **after** the last store.
+        //
+        // mmrw2 (025)  m_aob = m_pc; m_ir = m_irc; m_au = m_pc + 2                        0
+        // mmrw3 (34c)  m_ird = m_ir; read at m_aob                                         4
+        await TrailingFetchAsync();
+    }
+
+    /// <summary>
+    /// Registers → memory through `-(An)`, <b>two methods</b>: the word form is the ROM's
+    /// `movem_w_listp_pais` (`push5 (083)` writes its only word) and the long form's `movem_l_listp_pais`
+    /// keeps a copy of the same state under a second address (`push5 (21f)` writes the high word after
+    /// `push4`'s low one) — so a state named once per method means one method per listing, the shifts'
+    /// ruling one family over.
+    /// </summary>
+    async ValueTask MovemPredecrementAsync(ushort op)
+    {
+        if ((op & 0x0040) != 0)
+        {
+            await MovemPredecrementLongAsync(op);
+            return;
+        }
+
+        int reg = FtuRegister;
+
+        // push1 (3a4)  m_aob = m_au; m_movemr = m_dbin; m_ftu = m_dbin; m_au = m_au + 2               0
+        ushort mask = await FetchAsync();
+        if (_busFaulted) return;
+
+        //   ours: this class has **no** idle clock — the die's decrement is `push2`'s own address
+        //   arithmetic and the ROM's footer reads "0 idle states" — so its 2 reads are the mask's and
+        //   the closing one's, and nothing is charged between them.
+        //
+        // push2 (21e)  m_t = !m_movemr; m_pc = m_au; m_at = m_da[ry]; m_au = m_da[ry] - 2
+        //              read at m_aob; step_movem_predec()                                             4
+        BeginFetchState();
+        uint address = GetA(reg) - 2;
+        LoadPren(mask);
+
+        while (!PrenEmpty)
+        {
+            int line = StepPrenReversed();                     // `r ^ 0xf`: line 0 is A7
+
+            // push5 (083)  m_aob = m_au; m_t = !m_movemr; m_dbout = m_da[m_movems]; m_at = m_au
+            //              m_au = m_au - 2; write m_dbout at m_aob; step_movem_predec()               4
+            await WriteWordAsync(address, (ushort)MovemRegister(line));
+            if (_busFaulted)
+            {
+                await ChargeAbortedReadAsync();                // the aborted store's own 4
+                return;
+            }
+
+            address -= 2;
+        }
+
+        //   ours: `push3`'s `m_da[ry] = m_at` is the commit, and it lands only when every store did —
+        //   `m_at` is the last write's address, so `An` ends one width above it, exactly.
+        //
+        // push3 (043)  m_aob = m_pc; m_ir = m_irc; m_da[ry] = m_at; m_au = m_pc + 2                   0
+        SetA(reg, address + 2);
+        await TrailingFetchAsync();                            // mmrw3 — the closing read
+    }
+
+    /// <summary>
+    /// The long form of `-(An)`: `push4` writes the register's **low** word at the higher address and
+    /// `push5` the high one below it — memory still reads high-then-low, but the access order is
+    /// inverted, which is why an odd base faults on the low word at `A − 2`.
+    /// </summary>
+    async ValueTask MovemPredecrementLongAsync(ushort op)
+    {
+        int reg = FtuRegister;
+
+        // push1 (3a4)  m_aob = m_au; m_movemr = m_dbin; m_ftu = m_dbin; m_au = m_au + 2               0
+        ushort mask = await FetchAsync();
+        if (_busFaulted) return;
+
+        //   ours: as the word form's — no idle clock, and `push2`'s read is the trailing fetch.
+        //
+        // push2 (21e)  m_t = !m_movemr; m_pc = m_au; m_at = m_da[ry]; m_au = m_da[ry] - 2
+        //              read at m_aob; step_movem_predec()                                             4
+        BeginFetchState();
+        uint address = GetA(reg) - 2;
+        LoadPren(mask);
+
+        while (!PrenEmpty)
+        {
+            int line = StepPrenReversed();                     // `r ^ 0xf`: line 0 is A7
+
+            // push4 (0c3)  m_aob = m_au; m_dbout = m_da[m_movems]; m_at = m_au; m_au = m_au - 2
+            //              write m_dbout at m_aob                                                     4
+            await WriteWordAsync(address, (ushort)MovemRegister(line));
+            if (_busFaulted)
+            {
+                await ChargeAbortedReadAsync();                // the aborted store's own 4
+                return;
+            }
+
+            address -= 2;
+
+            // push5 (21f)  m_aob = m_au; m_t = !m_movemr; m_dbout = high16(m_da[m_movems])
+            //              m_at = m_au; m_au = m_au - 2; write m_dbout at m_aob; step_movem_predec()  4
+            await WriteWordAsync(address, (ushort)(MovemRegister(line) >> 16));
+            if (_busFaulted)
+            {
+                await ChargeAbortedReadAsync();                // the aborted store's own 4
+                return;
+            }
+
+            address -= 2;
+        }
+
+        //   ours: the commit is the word form's — the last store's address, one width above `An`.
+        //
+        // push3 (043)  m_aob = m_pc; m_ir = m_irc; m_da[ry] = m_at; m_au = m_pc + 2                   0
+        SetA(reg, address + 2);
+        await TrailingFetchAsync();                            // mmrw3 — the closing read
+    }
+
+    /// <summary>
+    /// Memory → registers (`movem &lt;ea&gt;,&lt;list&gt;`), every class but `(An)+`: the mask, the
+    /// class's address block, the first register's read, the walk, then `mmaw2`'s latch and the
+    /// closing read. A load reads **one word ahead** of the list — the state that publishes a
+    /// register also starts the next read — so a clean transfer ends with one discarded read past the
+    /// last register, which is the whole of its clock.
+    /// </summary>
+    async ValueTask MovemLoadAsync(ushort op)
+    {
+        int mode = FtuMode;
+        int reg = FtuRegister;
+
+        // `-(An)`, the register-direct forms and the immediate form do not exist in this direction;
+        // the test comes before the mask's fetch, as in the store direction
+        if (mode is 0 or 1 or 4)
+        {
+            await EnterExceptionAsync(4, 0);
+            return;
+        }
+
+        if (mode == 3)
+        {
+            await MovemPostIncrementAsync(op);
+            return;
+        }
+
+        int size = (op & 0x0040) != 0 ? 2 : 1;
+
+        // MAME's two PC-relative classes (`movem_l_dpc_list`, `movem_l_axpc_list`) set
+        // `m_base_ssw = SSW_PROGRAM | SSW_R` for the address's states and never reset it, so the
+        // transfer's own reads carry the instruction stream's status — a fault there records a
+        // *program* access in the frame's status word (corpus 0x4CF2, not the data 0x4CF1), which is
+        // 73 records. It is not a fetch: the saved counter does not move. Their base is the counter,
+        // which is `ConsumedAddress` here (`m_pc`'s own substitution, M68000.ControlStores.cs).
+        bool programBus = mode == 7 && reg is 2 or 3;
+
+        ushort mask;
+        uint address;
+
+        switch (mode)
+        {
+            case 2:                                            // (An) — ldmr1, then ldmr2
+            {
+                // ldmr1 (127)  m_aob = m_au; m_movemr = m_dbin; m_ftu = m_dbin; m_au = m_au + 2
+                //              read at m_aob                                                          4
+                mask = await FetchAsync();
+                if (_busFaulted) return;
+                address = GetA(reg);
+                break;
+            }
+
+            case 5:
+            case 7 when reg == 2:                              // (d16,An) and (d16,PC) — ldmd1..ldmd4
+            {
+                // ldmd1 (1fd)  m_aob = m_au; m_movemr = m_dbin; m_pc = m_au; m_ftu = m_dbin
+                //              m_au = m_au + 2; read at m_aob                                         4
+                mask = await FetchAsync();
+                if (_busFaulted) return;
+                // ldmd2 (2f6)  m_aob = m_au; m_au = ext32(m_dbin) + m_da[ry]                          0
+                // ldmd3 (276)  m_at = m_au; m_au = m_pc + 4; read at m_aob                            4
+                short displacement = (short)await FetchAsync();
+                if (_busFaulted) return;
+                address = (programBus ? ConsumedAddress : GetA(reg)) + (uint)displacement;
+                break;
+            }
+
+            case 6:
+            case 7 when reg == 3:                              // (d8,An,Xn) and (d8,PC,Xn)
+            {
+                // ldmx0 (1f5)  m_aob = m_au; m_movemr = m_dbin; m_pc = m_au; m_ftu = m_dbin
+                //              m_au = m_au + 2; read at m_aob                                         4
+                mask = await FetchAsync();
+                if (_busFaulted) return;
+                // ldmx1 (027)  alu_ext(m_dbin)                                                        2
+                await IdleAsync();                             // ldmx1 — the index arithmetic's 2 clocks
+                // ldmx2 (02b)  m_aob = m_au; m_t = m_irc & 0x0800; m_au = m_da[ry] + ext32(m_aluo)    0
+                // ldmx3 (021)  m_au = ext32(m_da[map_sp(m_irc >> 12)]) + m_au; read at m_aob          4
+                // ldmx4 (0e1)  m_au = m_da[map_sp(m_irc >> 12)] + m_au; read at m_aob                 4
+                ushort index = await FetchAsync();
+                if (_busFaulted) return;
+                // ldmx5 (02e)  m_aob = m_au; m_at = m_au; m_au = m_pc + 4; alu_and(m_dbin, 0xffff)    0
+                address = (programBus ? ConsumedAddress : GetA(reg))
+                    + (uint)ExtensionDisplacement(index) + IndexValue(index);
+                break;
+            }
+
+            default:                                           // mode 7 — the two absolute classes
+            {
+                if (reg == 0)
+                {
+                    // lmaw1 (1f9)  m_aob = m_au; m_movemr = m_dbin; m_pc = m_au; m_ftu = m_dbin
+                    //              m_au = m_au + 2; read at m_aob                                     4
+                    mask = await FetchAsync();
+                    if (_busFaulted) return;
+                    // lmaw2 (30e)  m_aob = m_au; m_dt = ext32(m_dbin); m_au = m_au + 2; read at m_aob 4
+                    address = Ext32(await FetchAsync());
+                    if (_busFaulted) return;
+                }
+                else
+                {
+                    // lmal1 (1e9)  m_aob = m_au; m_movemr = m_dbin; m_pc = m_au; m_ftu = m_dbin
+                    //              m_au = m_au + 2; read at m_aob                                     4
+                    mask = await FetchAsync();
+                    if (_busFaulted) return;
+                    // lmal2 (0af)  m_aob = m_au; set_16h(m_dt, m_dbin); m_au = m_au + 2; read at m_aob4
+                    ushort high = await FetchAsync();
+                    if (_busFaulted) return;
+                    // lmal3 (0ee)  m_aob = m_au; m_pc = m_au; set_16h(m_at, m_dbin)
+                    //              set_16l(m_dt, m_dbin); m_au = m_au + 2; read at m_aob              4
+                    ushort low = await FetchAsync();
+                    if (_busFaulted) return;
+                    address = Merge16_32(high, low);
+                }
+
+                break;
+            }
+        }
+
+        //   ours: the class's `m_pc = m_au` state (`ldmr1`, `ldmd1`, `ldmx0`, `lmaw1`, `lmal1`) is
+        //   this fetch state, and the first register's read follows it.
+        BeginFetchState();
+
+        // `m_movemr = m_dbin`: the list lives in the encoder for the whole transfer, and the first
+        // line it answers is the first-read block's below
+        LoadPren(mask);
+
+        // the first register's read: `ldmr2` for the (An) and the two absolute classes, `ldmd4` and
+        // `ldmx6` for the two whose address block ends on it — alternatives, each with its own name,
+        // and the read they share is one call's.
+        int line;
+        ushort word;
+
+        if (mode == 2 || (mode == 7 && reg <= 1))
+        {
+            // ldmr2 (111)  m_aob = m_da[ry]; m_t = !m_movemr; m_pc = m_au; m_at = m_da[ry]
+            //              m_au = m_da[ry] + 2; read at m_aob; step_movem()                           4
+            word = programBus ? await ReadOperandProgramAsync(address) : await ReadWordAsync(address);
+            if (_busFaulted)
+            {
+                await ChargeAbortedReadAsync();                // the aborted read's own 4
+                return;
+            }
+
+            line = StepPren();
+        }
+        else if (mode == 5 || (mode == 7 && reg == 2))
+        {
+            // ldmd4 (237)  m_aob = m_at; m_t = !m_movemr; m_pc = m_au; m_au = m_at + 2; read at m_aob
+            //              step_movem()                                                               4
+            word = programBus ? await ReadOperandProgramAsync(address) : await ReadWordAsync(address);
+            if (_busFaulted)
+            {
+                await ChargeAbortedReadAsync();                // the aborted read's own 4
+                return;
+            }
+
+            line = StepPren();
+        }
+        else
+        {
+            // ldmx6 (277)  m_t = !m_movemr; m_pc = m_au; m_au = m_at + 2; read at m_aob; step_movem() 4
+            word = programBus ? await ReadOperandProgramAsync(address) : await ReadWordAsync(address);
+            if (_busFaulted)
+            {
+                await ChargeAbortedReadAsync();                // the aborted read's own 4
+                return;
+            }
+
+            line = StepPren();
+        }
+
+        address += 2;
+        address = await MovemLoadWalkAsync(size, line, address, word, programBus);
+
+        //   ours: the closing read is `TrailingFetchAsync`'s (where `mmrw3` is named) and it lands
+        //   **after** the walk, which is the placement the handler's early prefetch used to take.
+        //
+        // mmaw2 (328)  m_aob = m_pc; m_ir = m_irc; m_au = m_pc + 2                              0
+        // mmrw3 (34c)  m_ird = m_ir; read at m_aob                                               4
+        await TrailingFetchAsync();
+    }
+
+    /// <summary>
+    /// The load's walk, over the encoder's remaining lines: one word a turn — `ldmr3` then `ldmr5`
+    /// for a long (the high half is published by the state that starts the next read, the low half by
+    /// the one after it), `ldmr4` alone for a word (`ext32` into the register). Returns the address of
+    /// the last read, which is the discarded read-ahead and the value `An` takes.
+    /// </summary>
+    async ValueTask<uint> MovemLoadWalkAsync(int size, int line, uint address, ushort word, bool programBus)
+    {
+        while (true)
+        {
+            if (size == 2)
+            {
+                // ldmr3 (3e8)  m_aob = m_au; set_16h(m_da[m_movems], m_dbin); m_au = m_au + 2
+                //              read at m_aob                                                          4
+                SetMovemRegister(line, Set16H(MovemRegister(line), word));
+                word = programBus ? await ReadOperandProgramAsync(address) : await ReadWordAsync(address);
+                if (_busFaulted)
+                {
+                    await ChargeAbortedReadAsync();            // the aborted read's own 4
+                    return 0;
+                }
+
+                address += 2;
+
+                // ldmr5 (2f0)  m_aob = m_au; m_t = !m_movemr; m_at = m_au
+                //              set_16l(m_da[m_movems], m_dbin); m_au = m_au + 2; read at m_aob
+                //              step_movem()                                                           4
+                SetMovemRegister(line, Set16L(MovemRegister(line), word));
+                word = programBus ? await ReadOperandProgramAsync(address) : await ReadWordAsync(address);
+                if (_busFaulted)
+                {
+                    await ChargeAbortedReadAsync();            // the aborted read's own 4
+                    return 0;
+                }
+
+                address += 2;
+            }
+            else
+            {
+                // ldmr4 (3a8)  m_aob = m_au; m_t = !m_movemr; m_at = m_au
+                //              m_da[m_movems] = ext32(m_dbin); m_au = m_au + 2; read at m_aob
+                //              step_movem()                                                           4
+                SetMovemRegister(line, Ext32(word));
+                word = programBus ? await ReadOperandProgramAsync(address) : await ReadWordAsync(address);
+                if (_busFaulted)
+                {
+                    await ChargeAbortedReadAsync();            // the aborted read's own 4
+                    return 0;
+                }
+
+                address += 2;
+            }
+
+            if (PrenEmpty)
+            {
+                return address - 2;                            // the read-ahead: `m_at`
+            }
+
+            line = StepPren();
+        }
+    }
+
+    /// <summary>
+    /// Memory → registers through `(An)+`: `popm1` (the mask and the trailing read), `popm2` (the
+    /// base's first word), the walk (`popm4` a word a turn, `popm3`+`popm5` a long), then `popm6`'s
+    /// commit — `m_da[ry] = m_at`, the read-ahead's address — and the closing read. **`An` moves once,
+    /// after the whole transfer**: any fault leaves it where it stood, and `MOVEM.l (A0)+,A0` takes
+    /// the address because `popm6` runs after the loads.
+    /// </summary>
+    async ValueTask MovemPostIncrementAsync(ushort op)
+    {
+        int size = (op & 0x0040) != 0 ? 2 : 1;
+        int reg = FtuRegister;
+
+        // popm1 (123)  m_aob = m_au; m_movemr = m_dbin; m_ftu = m_dbin; m_au = m_au + 2; read at m_aob4
+        ushort mask = await FetchAsync();
+        if (_busFaulted) return;
+
+        // popm2 (115)  m_aob = m_da[ry]; m_ir = m_irc; m_t = !m_movemr; m_pc = m_au; m_at = m_da[ry]
+        //              m_au = m_da[ry] + 2; read at m_aob; step_movem()                               4
+        LoadPren(mask);
+        BeginFetchState();                                     // popm2 — m_pc = m_au
+        uint address = GetA(reg);
+        ushort word = await ReadWordAsync(address);
+        if (_busFaulted)
+        {
+            await ChargeAbortedReadAsync();                    // the aborted read's own 4
+            return;
+        }
+
+        address += 2;
+        int line = StepPren();
+
+        while (true)
+        {
+            if (size == 2)
+            {
+                // popm3 (3ec)  m_aob = m_au; set_16h(m_da[m_movems], m_dbin); m_au = m_au + 2
+                //              read at m_aob                                                          4
+                SetMovemRegister(line, Set16H(MovemRegister(line), word));
+                word = await ReadWordAsync(address);
+                if (_busFaulted)
+                {
+                    await ChargeAbortedReadAsync();            // the aborted read's own 4
+                    return;
+                }
+
+                address += 2;
+
+                // popm5 (2f4)  m_aob = m_au; m_t = !m_movemr; m_at = m_au
+                //              set_16l(m_da[m_movems], m_dbin); m_au = m_au + 2; read at m_aob
+                //              step_movem()                                                           4
+                SetMovemRegister(line, Set16L(MovemRegister(line), word));
+                word = await ReadWordAsync(address);
+                if (_busFaulted)
+                {
+                    await ChargeAbortedReadAsync();            // the aborted read's own 4
+                    return;
+                }
+
+                address += 2;
+            }
+            else
+            {
+                // popm4 (3ac)  m_aob = m_au; m_t = !m_movemr; m_at = m_au
+                //              m_da[m_movems] = ext32(m_dbin); m_au = m_au + 2; read at m_aob
+                //              step_movem()                                                           4
+                SetMovemRegister(line, Ext32(word));
+                word = await ReadWordAsync(address);
+                if (_busFaulted)
+                {
+                    await ChargeAbortedReadAsync();            // the aborted read's own 4
+                    return;
+                }
+
+                address += 2;
+            }
+
+            if (PrenEmpty)
+            {
+                break;
+            }
+
+            line = StepPren();
+        }
+
+        // popm6 (32c)  m_aob = m_pc; m_da[ry] = m_at; m_au = m_pc + 2                                 0
+        SetA(reg, address - 2);                                // popm6 — m_da[ry] = m_at
+        await TrailingFetchAsync();                            // mmrw3 — the closing read
     }
 }

@@ -111,6 +111,14 @@ public sealed partial class M68000
                     return 0;
                 }
 
+                // MOVEM's store forms are scripts: the walk is one bus cycle a register and the ROM's
+                // footers read "0 idle states", so the family has no residue at all — its 2 clocks
+                // on the indexed class are `stmx2`'s own state, charged where the state is
+                if (IsScriptedMovem(op))
+                {
+                    return 0;
+                }
+
                 // NOT/CLR/NEG/NEGX/TST .l are scripted (M68000.Scripts.cs): their RMW block's states are
                 // their clocks, and the row below never charged the memory shapes any
                 if (IsScriptedSingleOperandLong(op))
@@ -231,6 +239,13 @@ public sealed partial class M68000
                 // nothing — either count home, all three sizes, and the memory forms (`stmw2`'s read).
                 // The predicate is the ledger's row for the family, and it is the whole line: no shift
                 // or rotate shape is measured by shape any more
+                return 0;
+
+            case 0xC when IsScriptedMovem(op):
+                // the load forms are scripts too, and this row has to come **before** the ALU's: a
+                // MOVEM load's opcode field reads as the two-operand long's opmode 6 (0x4C90's bits
+                // 11-9 are 110), so `IsScriptedAluLong` claimed the family by accident — both
+                // answered 0, which is why nothing ever looked wrong
                 return 0;
 
             default:
