@@ -138,10 +138,32 @@ attached.**
   are recorded the same way and before the prose**: a dated `Rulings — owner` block at the head of the same comment,
   the rows a ruling changed edited (a figure the plan refused, a table it shaped differently), and only then the first
   word of the chapter — a rulings block added afterwards reads as a correction of a plan that was never approved.
+- **An owner's answers can arrive before the plan does.** He sometimes replies in chat to the questions the plan
+  would have asked, before any comment exists. Record them as a dated `Rulings — owner, given before this plan was
+  posted` block at the head of the plan when you post it, shape the rows around them, and let the plan stand for
+  validation like any other: his answer to your questions is not approval of a document he has not read. Close by
+  saying which defaults a one-word go accepts, so the answer you are asking for is as small as the last one.
+- **An owner's answer can be a fact about the build, not a choice between your options.** When he picks the reading you
+  argued against, or answers "no" to a two-way question with an explanation, do not build on either reading: ask
+  **one** question that puts that reading's consequence on the table, then encode his answer as a rule about the
+  document. The recurring case is a chapter about the model reading as a report on the code's current shape when his
+  point is that many parts are not built yet — the fix is a **placeholder** (`declared: code to follow`), a claim
+  written about the machine, and a later revision that fills the row, not a semantics argument.
+- **A clarify that times out is usually the form's fault.** Five questions, each carrying a paragraph of consequence,
+  get no answer; the same set as one line each — decision, recommendation, alternative — comes back submitted. Keep
+  the recommendation first in every choice, keep the consequence to one sentence above the form, and if the first
+  pass times out, re-ask compactly instead of proceeding on silence or splitting it into a chain of single questions.
 - **A plan comment has a shape, and the owner checks the plan against it.** The splits against every neighbouring
   chapter and part, a `§ | claim | sources | figure` row per section, one figure decision per chapter with its reason,
   the register rows listed before the prose, and three to five questions each with the consequence of its options.
   `references/book-chapter.md` §0b is that shape; a plan written without it gets corrected in the thread.
+- **A ruling can also arrive between the plan and the finished prose, and then it reaches the sentences too.** Record
+  it as a dated `Ruling — owner, given after this plan was posted` block at the head of the plan comment, edit the
+  rows it changes, and let the "As written" block name what moved. A ruling that says *part of the record lags* is
+  the dangerous kind: it is not a correction of one sentence but a **sourcing rule**, so state it once in the chapter
+  that first needs it, sweep the chapters already drafted against it, and check whether a draft took its mechanism
+  from the lagging file — a worked example had been read out of the chip's code where the owning ADR says something
+  different, and only the sweep found it.
 - **Read the newest research before the design documents.** The owner reads a plan against the latest silicon studies
   and says so when the order was wrong, so take them in this order: the ticket's own rows, then the studies — newest
   commit first, since a study's dated blocks are where the record has most recently changed its mind — then `design/`
@@ -154,7 +176,10 @@ attached.**
 - **An open choice is presented with its consequences, not as a menu.** When the owner must decide something the
   evidence cannot settle, say what each option changes in the read path, the write path and the view, and the
   measurement that would decide it; a bare "0 or ±400 µs?" makes him ask what the implications are, which is the
-  explanation you owed first.
+  explanation you owed first. Give each option its **cost and its failure mode** — what it must build, what it risks
+  — and the **fallback** if the recommended one cannot be delivered (a layout that will not fit legibly, an excerpt
+  that will not stay true). One line per option is still a menu: be able to expand any row into the mechanism in
+  prose, because "explain the three decisions" is the question he will ask next.
 - **A design contract's owner decisions go in the plan, not in the draft.** The read/write capability split, the
   write-back policy (sector in place vs a new file for a raw write) and the write-protect tab's semantics are the
   owner's to rule; a draft that picks them silently gets rewritten. Present each option with its consequence for the
@@ -215,6 +240,12 @@ the root.
   that"* — so before quoting an ADR or a design file, find the newest study that touches the same fact, and expect to
   find a stale number in the older document (a parenthetical about which crystal clocks the CPU, a slot budget
   computed before the refresh counter was read).
+- **A chip's code is not the hardware's witness, and one of them is known to be behind.** What the *machine* does is
+  cited from a study or a design record; code is evidence only where the subject is the model or the engine (the
+  queue, the verbs, a record, a log) — a chip's file can lag the newest study by a revision, and a chapter that reads
+  behaviour out of it prints last month's machine. State the rule once, in the chapter that first needs it, then
+  quote the engine freely. Depth and the corollary (a doc comment can lag the code too): `references/book-chapter.md`
+  §1b.
 - **A direction or a topology is the study's or the design correction's, never the inventory's column.**
   `design/board-inventory.md` is a *reading*; where a later study adjudicated a direction (`SCLK` in / `FCLK` out,
   `LD`/`HD` the Shifter's outputs, `COLOR` a colour-clock out — `research/gst-shifter-implementation.md` §5) the chapter
@@ -237,15 +268,24 @@ the root.
   8.010613 MHz oscillator to it — the chapter prints the reading and the ADR gains a dated note, because what the ADR
   records is a decision about the *model* and it usually survives the correction with one sentence changed. The same
   holds for a figure quoted inside a decision and later superseded (a refresh allowance taken from a derivation the
-  recovered design overturned): print the current number, date the ADR. A plan's reading is where these turn up, so
-  resolve them there rather than discovering them in prose.
+    resolved design overturned): print the current number, date the ADR. A plan's reading is where these turn up, so
+    resolve them there rather than discovering them in prose.
+  - **When a chapter describes the model's *mechanism*, the code is the record and the ADR is the thing to fix.** A
+    design document's dated notes land on its invariants and its decision text; its **title, section headings, entry
+    tables and pseudocode listings** are what nobody amends, and a chapter that explains the loop, the queue or a chip's
+    surface will quote one of them. Read the code's own types and loop against those passages before citing them
+    (`Engine.NextInstant`/`DrainInstant` against a listing that still carries a priority field and no arm for a held
+    date; two entry types against a title that says three), print the code's shape, and correct the document in place
+    with a dated block — never a chapter that cites a heading the invariant beneath it already overturned.
 - **Part 6 (TOS) has one extra rule**: a claim about an implementation says *which* tree — real TOS 1.62 by `file:line`
   in `th-otto/tos1x` (pinned `7c6680d`; its build is byte-identical to the shipped ROM, which is what makes the source
   authoritative), EmuTOS by `src/…:line`. EmuTOS's routine is never presented as Atari's, and `tos1x` (no licence,
   Atari-derived) is cited, never vendored.
 - **The chapter procedure is `references/book-chapter.md`** — the provenance line's five forms, the gate's real
   checks, the audit table's verdict vocabulary, and the two-pass rule. Load it before writing a chapter; it is the
-  difference between a chapter that passes the gate and one that can be trusted. **Figures** have their own recipes:
+  difference between a chapter that passes the gate and one that can be trusted. **§8 is the Part-4 state chapter** —
+  the four model states, the separate register-row vocabulary, the `declared` column, and the three tests that catch a
+  register the decode makes look modelled when it is dead. **Figures** have their own recipes:
   `references/schematic-figures.md` — drawings cropped from the service manuals (rotated pages, crop rectangles
   recorded in the tool, the source hashed), the rules for photographs and screenshots, and **diagrams the book draws
   itself** (a block diagram or a chain from `blocks`/`edges` fences, a to-scale address map from a `bands` fence;
@@ -254,6 +294,12 @@ the root.
 - **A plan's totals are computed, not typed.** A chapter map that claims a count ("43 chapters") must sum its parts
   wherever the number appears — brief, map body, ticket bodies — because the next session quotes it and a wrong total
   costs a correction commit. Generate the number from the list, or assert it against the list before publishing.
+- **A ruled vocabulary is three artefacts, not a paragraph.** When the owner rules on a term or a classification (the
+  stub rule, the model's four states, a `declared` column), write it once in the chapter that owns it, add a
+  `GLOSSARY.md` entry with an `_Avoid_` line of synonyms, and add a gate check that enforces it — prose and a table
+  drift apart within one revision, and a checker that fires on a *header* ("any table whose header carries X and Y")
+  covers every future chapter with no registration list. Negative-test it on a fixture and on a copy of a real
+  chapter (break one cell) before trusting a green run.
 - **The scaffolding is generated, never hand-maintained.** `book/manifest.json` and the README's table of contents
   come from the brief's §3 tables (`scripts/generate-book-manifest.py`), and the wrapper runs the generator with
   `--check`: a chapter cannot exist in the brief and not in the manifest, or the reverse. Unwritten chapters get **no
@@ -318,7 +364,13 @@ it — **never a ticket**. A ticket is a promise of work; "nobody can do this ye
   machine-level) section with its state, what the record already gives and the one probe that would close it — and it
   is added to `## 10`'s open-row list, whose own prose counts the open rows per chip. Edit that sentence in the same
   pass: an index whose count and table disagree is the failure the index exists to prevent, and the next session
-  quotes the number.
+  quotes the number. **Recount from the tables before quoting any count at all** — parse them, count `open` and
+  `unmeasurable` separately — because the index's own prose can already disagree with its tables and with a chapter
+  that printed a count for one path (recipe: `references/book-chapter.md` §8). That section also carries the three checks
+  a chapter that prints the register must pass: **every `unknown` the book already prints resolves to a row**,
+  **every `state` cell is one of the register's own words**, and **the chapter's tables are compared to the register
+  in both directions** — the first two are invisible to the gate, the third is a gate check the chapter ships with;
+  each, when it fails, is a question for the owner rather than a sentence to write around.
 
 ## Landing a study's corrections
 
@@ -327,6 +379,12 @@ it — **never a ticket**. A ticket is a promise of work; "nobody can do this ye
 - **A retired claim lives in several files.** Grep the whole tree for the dead figure, the dead premise's vocabulary
   and the dead designator before declaring the landing complete — the IKBD session found a stale `U900` line in
   `design/partition-audit.md` and an "unresolved" row in `board-inventory.md` §2 after its four named files were done.
+- **A dated correction corrects the paragraph it sits in, not the file.** The document that carries the new block
+  usually still quotes the retired figure elsewhere: in its own revision history, in a later section that repeats the
+  requirement, and inside another document's correction block written before the new reading. A correction that had
+  just retired a pace kept the old requirement in its own sentence, and an ADR's §5 held the number its §2 had already
+  replaced. After landing one correction, grep the file itself for the old value and for the sentence that states the
+  requirement, and date the second occurrence rather than leaving two answers on one page.
 - **A brief you execute is a document you may correct.** Tick its acceptance criteria and definition of done, and fix
   its wrong seeds in place with a dated parenthetical — the brief is read as a contract by the next session.
 
@@ -334,7 +392,10 @@ it — **never a ticket**. A ticket is a promise of work; "nobody can do this ye
 
 - Work in a **worktree** (`git worktree add ../the-st-wt/<topic> -b <topic> origin/main`); the shared tree is typed
   in by other sessions and a `git commit -a` there sweeps whatever is uncommitted into a stranger's commit.
-- **Write the message to a file** and `git commit -F <path>`; never chain a heredoc into `git push`.
+- **Write the message to a file** and `git commit -F <path>`; never chain a heredoc into `git push`, and never pass
+  one with `-m "…"` — a backticked token inside it is command substitution, so the shell *runs* it and the message
+  silently loses the word. If a damaged message is already pushed, amend it (`git commit --amend -F <path>`) and
+  `--force-with-lease` the tip, only after `git rev-parse HEAD origin/main` agrees.
 - **Expect the push to lose the race, and rebase in a loop.** A concurrent session pushed three times during one
   documentation session; `git push origin HEAD:main` is rejected as non-fast-forward and the fix is
   `git fetch && git rebase origin/main` then retry — not a force push. Force only with `--force-with-lease` after

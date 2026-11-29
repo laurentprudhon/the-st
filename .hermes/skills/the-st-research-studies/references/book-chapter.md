@@ -21,14 +21,37 @@ The owner approves the subject, the order and the sources; he does not vouch for
 not settled, and a plan summarised before the reading is exactly where an overstatement enters. **Its section numbers
 are as unchecked as its claims**: a plan citing `design/system-control-unit.md` §11 for the sound slot budget is
 pointing at the refresh period — the budget is in §4 — so open every cited § while reading, and fix the chapter's
-source line without ceremony.
+source line without ceremony. **And a section's heading can lag its own content**: a section titled "three queue entry
+kinds" can carry a two-row table and an invariant whose dated note says two — so cite the row, the invariant or the
+dated note that states the claim, never the heading that once summarised it.
+
+**A plan row that restates a mechanism can invert it, and the chapter inherits the inversion.** Who owns a counter,
+which way a direction runs, what order an equation resolves in: a row written from memory of the mechanism is where
+the *plan itself* is wrong, and the second read then repairs the chapter for the plan's error — two of them in one
+plan (the DMA controller "owning" the address bytes, the owner equation resolving refresh before sound). When a row
+restates a mechanism, open the design section and copy its owner, its order and its direction into the row; when a
+reader finds one inverted, fix the plan comment's "As written" block as well as the chapter, because the plan is
+what the next session quotes.
+
+**The ticket's definition of done lists artefacts, and a draft can be missing one outright.** A table at the top of
+every chapter, a column the checker validates, a section the map names: enumerate the DoD's items and tick each
+against the draft before dispatching the second read. No gate check sees a *missing* table — the chapter is green
+without it, and only the reader's "the text says the table above and there is no table above" finds it.
 
 ## 0b. The plan comment — the shape that gets approved
 
 The plan is a file posted as **one** comment on the ticket that owns the chapters and answered there
 (`gh api -X POST repos/<owner>/<repo>/issues/<n>/comments -F body=@plan.md`; read the thread with
 `gh api repos/<owner>/<repo>/issues/<n>/comments -q '.[].body'` — `gh issue view --comments` can fail on the
-project-card fields). Its sections, in this order, are what the owner reads:
+project-card fields).
+
+**Verify the posted body as text, not by digest.** `gh api` hands the body back as characters where the file is
+bytes, so a plan carrying `—`, `÷`, `µ` or `→` returns a different `|length` and a different sha256 for identical
+text. Compare the returned body to the plan file in Python (`body == plan.read_text()`) and expect at most a trailing
+newline; a digest mismatch is a measurement artefact, not a lost post — and a real truncation shows up in the text
+comparison anyway.
+
+Its sections, in this order, are what the owner reads:
 
 1. **The reading list and the stop.** "Read for this plan: the ticket's rows, then the studies …, then `design/` …, and
    the written neighbours. Nothing is written until you answer." It shows the order he checks in, and that §0 is
@@ -79,14 +102,33 @@ onto a second line — the gate accepts both shapes, provided the italics close.
 | the claim came from | the line names |
 |---|---|
 | a chapter of a study or a design doc | the repo path and the section — never "the GSTMCU study" |
+| a project record — the phase brief's row for the chapter, the map's scope bullet | that document and its row, never dressed as a design file's sentence |
 | an external source | its ledger id, the same id the studies use |
 | a drawing | the sheet, and the crop's path when a crop was read |
 | the code | `path:line` |
 | the book's own arithmetic or analogy | `arithmetic over §x's table (no external source)` — a source for this purpose, and it tells the reader how much to trust the paragraph |
 
+A decision recorded only in a brief or a map is cited as *that row*, and the chapter says the decision is the
+project's: dressing a scope ruling in a design file's authority is how "we are not building this" starts reading as
+a hardware fact.
+
 **The label travels.** A paragraph derived from an `inferred` claim says so ("`inferred` from the RTL's comment"); an
 `unknown` names its register row (`B9`); a decision says "by ruling" and cites the ADR, phrased as a decision about the
 model, never as a property of the hardware.
+
+## 1b. The record outranks the code — and one chip is known to lag
+
+**The book's evidence for what the machine does is the research and the design records; code is evidence only where
+the subject is the engine** (the queue, the five verbs, a record, a log). The System Control Unit is the case that
+forced the rule: its implementation is not synchronized with the latest silicon research, so a chapter that read
+behaviour out of `Chips/SystemControlUnit.cs` would print last month's understanding as the machine's. State the
+rule once, where the chip first appears (4.3 §5), and never quote a chip's code as proof of a hardware fact — the
+same chapter may quote `Engine.cs` or `Chip.cs` freely, because nothing about the machine decides those.
+
+**The corollary bites in both directions.** The code can be behind the record *and* a doc comment inside the code can
+be behind the code: `Record.Seq`'s comment still said it was "the same counter the queue stamps entries with" long
+after #39 split the two. When an excerpt is pasted into a chapter, check its comment against the behaviour the ADR
+records, not against the neighbouring lines.
 
 ## 2. The gate, and what each failure means
 
@@ -100,9 +142,25 @@ python3 scripts/generate-book-manifest.py --check  # manifest and the README's T
 |---|---|---|
 | **structure** | no `# ` title, no `In one page` box, no numbered `## n.` section, or the last `## ` heading is not `Where this comes from` | restore the order — `book/_template.md` is the skeleton, copy it |
 | **provenance** | a numbered section carries no `*Sources:` block | cite the section, or fold the claim into one that is cited |
-| **paths** | a cited repository path, or a `](figures/…)` link, does not resolve | open the file and find the right section; a renumbered § is the usual cause. Paths in the `tos1x` and EmuTOS trees are external — listed, never resolved. **The check resolves files and figure links only — a `§` number is never validated**, so a chapter can be green with a citation whose section does not exist or does not say the thing: open every cited § yourself, and expect the second read's `wrong source` rows to be exactly that |
+| **paths** | a cited repository path, or a `](figures/…)` link, does not resolve | open the file and find the right section; a renumbered § is the usual cause. Paths in the `tos1x` and EmuTOS trees are external — listed, never resolved. **The check resolves files and figure links only — a `§` number is never validated**, so a chapter can be green with a citation whose section does not exist or does not say the thing: open every cited § yourself, and expect the second read's `wrong source` rows to be exactly that. **The same holds for a cross-reference *inside* the chapter or to a list in another document** ("§7 of the scheduler's assertions", "§6 of this chapter's own subject"): one pointed at nothing and the other at a table of eight, and no check looks at either |
 | **citations** | a `[n]` has no entry, an entry is never cited, or a chapter half-uses numbering | cite by path **or** by number, never a mixture: drop the numbering or complete it |
+| **model-table** | a table whose header carries `state` plus `register row` or `declared` has a state outside the four words, a `declared` outside the five values, a `code` file that does not resolve, or a register id the register does not carry | fix the cell. A bare name in `code` is a file in `src/TheST.Machine/Chips/`; `—` is legal in both pointer columns. The check is header-triggered, so a new state chapter is covered by writing its table |
 | **manifest** | the file is not listed, or its `status` disagrees with the tree | `python3 scripts/generate-book-manifest.py` — one run rewrites `manifest.json` and the README's TOC and flips a new chapter's row from `planned` to `written`; run it before the gate, not after |
+
+**`src/` is on the external list, so this project's own code is never path-checked.** The external list exists for the
+EmuTOS tree (`src/…:line`), and our code sits under the same prefix: a chapter's `src/TheST.Machine/Chip.cs` is
+*listed, never resolved*, and a typo, a renamed type or a file that moved all pass green. Before trusting the gate on a
+chapter that cites code, extract every backticked path from it and test existence yourself — a `re.finditer` over
+`\.(cs|md|json|py|sh)` plus `Path.exists()`, skipping the `tos1x`, EmuTOS and vendored trees — and fix what fails.
+
+**A path split across a line is not a path to the checker.** The path expression sees one backticked token on one
+line, so a `*Sources:*` line wrapped as `research/gst-shifter-` / `implementation.md` ships broken while every check
+passes: rewrap so each path sits whole on one line, and grep the file for lines ending in a hyphen before trusting a
+green run. **And a `path:line` is two claims**: the file must exist *and* the line must be the member the chapter
+names — a correct file with a line one member off (`:84` for the `StatusWord` at `:92`) is invisible to every check,
+so open each line, not each file. The same discipline applies to the document *names* a chapter cites: take an ADR,
+design file or tool script from a directory listing, never from memory, because a guessed slug
+(`0016-the-three-projects.md` for `0016-three-projects-three-namespaces.md`) is a dead citation the prose hides.
 
 **A chapter cites in one of two ways and does not mix them.** By path (house style): the `*Sources:*` line names the
 document and its section, and `Where this comes from` is the bibliography. Or by number: `[2]` is item 2 of that list,
@@ -117,9 +175,10 @@ rewraps every `*Sources:*` continuation line; a block that grows to eight lines 
 satisfies, so a cosmetic tidy-up reads as a provenance failure — or, if nobody re-runs the gate, ships one. Rewrap only
 the paragraph you edited, and re-run the gate straight after it.
 
-**The gate is proven by fixtures, not by passing it.** The wrapper runs four fixtures that must each fail for their own
-reason, and a new check gets negative-tested on a real chapter by copying the file where its paths cannot resolve. The
-defects worth catching are the ones a green run cannot see.
+**The gate is proven by fixtures, not by passing it.** The wrapper runs five fixtures that must each fail for their own
+reason — including `bad-model-table.md`, whose four wrong cells the `model-table` check must name — and a new check gets
+negative-tested on a real document: copy the chapter, break one cell (a retired register id is enough) and confirm the
+check fires. The defects worth catching are the ones a green run cannot see.
 
 ## 3. The second pass — a different reader, a verdict per paragraph
 
@@ -146,10 +205,31 @@ says.
   its deep dives is 30–45 rows, so a table of twenty for that size means it read the section headings, and a table
   that matches the paragraph count is the audit you wanted. `templates/second-reader-brief.md` is the brief this
   project reuses — copy it and fill the chapter path and the source list.
+- **One reader per chapter, dispatched together, every file frozen.** A three-chapter part is three readers in one
+  call, each with its own source list and trap list and the same output bound: they finish in minutes, they cannot
+  see each other's findings, and one reader over three chapters returns a shallow pass on two of them. **A table is
+  one row**, so a lookup chapter of 200 lines with seven tables legitimately returns 25–35 rows — a low count is not
+  a shallow read when the prose paragraphs are few; a 250-line chapter of continuous prose is where 30–45 is the
+  test.
+- **A reader misattributes row ids and sections as readily as it misreads a claim.** It will name a register row
+  that belongs to a neighbouring question, and a design § one section off; the id exists and the § exists, so neither
+  the gate nor a grep catches it. Check the row's *subject* against the claim and open every § the reader names. Its
+  "should be labelled `implemented`" is a judgement, not a verdict: settle it against the claim's warrant — where the
+  machine's behaviour is documented by a probe the record already carries, `modelled` stands and the prose names the
+  warrant instead of the cell changing.
 - **Do not edit the chapter while its reader is running.** A reader that sees the file change mid-pass returns rows
   judged against two versions of the same paragraph; one reported the edit and re-read the current text, the next will
   not. Post the finished file, let the reader answer, then apply its findings — the fixes belong to a later step than
-  the read, and the audit records both.
+  the read, and the audit records both. If a read has to be re-dispatched, **freeze the file until it returns**: an
+  audit that has to admit "the paragraph was reworded mid-read" is honest, but it is a sentence you should not have
+  had to write.
+- **A read that never reports is re-dispatched, never reconstructed.** A child's live transcript keeps only a
+  truncated tail of its table, so the audit cannot be rebuilt from it: run the reader again with the same brief. And
+  **two reads of one chapter are worth having** — they find different defects (one caught a figure's arithmetic, the
+  other the same figure's lane), so merge their tables into one audit, keep a single reader's row when it checks out
+  against the source, and say in the audit where the two disagreed. **Bound the brief's output** ("one short line a
+  note, under 3 000 words"): a checker told to return "the table and the short lists" will still write paragraphs, and
+  a bounded brief is the one that comes back whole.
 - **A study's own figure can be the wrong one, so recompute it there too.** The `overstated` rows are the chapter's;
   the arithmetic under them often is not. Check the number the study prints, not only the chapter's copy of it: a bit
   time quoted as a character time, a frame count done by eye, a function code confused with a level, and a clock
@@ -162,7 +242,10 @@ says.
   a note for you, not a defect in the chapter.
 - **The audit file closes with what changed and what it could not settle.** Three parts: the verdict table,
   `## What this audit changed` (one line per fix: the paragraph, and what it now says), and `## What this audit did
-  not settle, and where it is recorded`. A corrected row's verdict is written **`overstated → fixed`** (or
+  not settle, and where it is recorded`. **Past about forty rows, keep every non-`found` row verbatim and list the
+  `found` rows by number** under one line saying so: a three-chapter part returns 113 rows, and three full tables are
+  a page nobody re-reads, while the rows that were wrong are the file's whole value — say which rows were clean so the
+  coverage claim stays checkable. A corrected row's verdict is written **`overstated → fixed`** (or
   `wrong source → fixed`, `not found → fixed`) rather than overwritten with `found`: the file's value is the record of
   what the second read caught, and a clean table from a visibly repaired chapter reads as a fabrication.
 - **Audit the summary box against the body, not the other way round.** The `In one page` box is where an unsourced
@@ -187,10 +270,30 @@ says.
   once against the chapter. **Recompute every rate a deep dive asserts** (words per slot, pixels per group, groups per
   line) from the chapter's own counts: a ratio written from intuition rather than division is the error a reader is
   least likely to catch, and a deep dive is exactly where it survives, because nothing in the prose contradicts it.
+  **The wrong denominator is the recurring shape** — a word rate per line against per window, a frame rate at
+  20.032 ms against 20.000, five milliseconds called "a twentieth of a second" — so write the interval into the
+  sentence. **And never let an adjective stand in for a division**: "twice as long", "an order of magnitude
+  smaller", "a third of the blanking", "sixteen windows for eight word cycles" are claims with a number inside;
+  compute both sides and print them, because the adjective is the one thing no citation check, no gate and no
+  proofread will validate.
 - **A sentence that quantifies over a table is a claim of its own.** "Every write lands in one chip or the other",
   "each register has its own latch", "all three are word registers": one row that breaks the quantifier falsifies it.
   Check each such sentence against the table beside it, and put the exception in the sentence rather than in a
   footnote.
+- **A list restated from the source's own table loses a row or a term.** Eight assertions became seven, and the one
+  dropped — the count of suspended chips — was the chapter's own thesis: the obligation equals held dates plus queued
+  resumes plus subscriptions plus awaited writes, so a chapter arguing that a date is not a queue entry cannot restate
+  the assertion without the date. Copy the row out of the table, do not paraphrase a list; and when the list's length
+  is printed ("eight assertions", "three deadline chips"), count the rows in the source.
+- **When the source prints two figures for one thing, print the one the machine has.** A fitted clock and an idealised
+  one, a documented rate and a convenience one: `20.032 ms / 49.92 Hz` is the 8 MHz idealisation, `20.005 ms /
+  49.99 Hz` is the board's processor, and a chapter that prints the idealised value twice while documenting the
+  fitted board is overstated in the one direction a reader cannot check. Say which is which once, then use the real
+  one everywhere.
+- **Two numbers from two different censuses do not go in one sentence.** A per-frame count from the steady-state
+  census beside a whole-boot total from an earlier one read as a subtraction that does not come out (44 021.8
+  removed a frame × 300 frames is 13.2 M, not the 8.2 M the ADR recorded). Quote each with its own scope, or drop
+  the one the sentence does not need.
 - **A claim two chapters share is corrected in both, in one commit.** The second read of one chapter is where a
   sentence copied from an earlier chapter is caught — "left and right are one sample apart" was in 2.1 §4 and in the
   new 2.6 §4, and it was wrong in both, because the byte clock runs at twice the sample rate. Before finishing, grep
@@ -241,7 +344,9 @@ the order):
 - **The manifest's title is not the H1.** It is derived from the file name (`2.5-subsystem-video.md` →
   `Subsystem video`), so a chapter whose `# ` title reads differently is not a drift the gate sees, and renaming one to
   match the other is not work; the file name is what the generator and the README's TOC follow.
-- **A chapter is 150–600 lines.** Longer means it is two chapters; shorter means the deep dives are missing.
+- **A chapter is 150–600 lines.** Longer means it is two chapters; shorter means the deep dives are missing. A
+  table-heavy chapter undercounts lines badly — 300-character rows make a 19 KB chapter read as 195 lines — so compare
+  its bytes with a chapter you know rather than its `wc -l`.
 - **Cross-links point down the book**: a Part 1/2/3 chapter never links into Part 4's code; a Part 4 chapter always
   links back to the machine chapter it models.
 - **Say who owns a fact, in the chapter that is not its home.** A chapter adjacent to one sharing its ground opens by
@@ -249,8 +354,18 @@ the order):
   a second way, and a forward reference is phrased as ownership — "2.4 owns that list" — never as though the chapter
   were written. A link to a planned chapter is a promise about the map, and the map is the only place that may make
   it.
+- **Code is pasted, and a pasted line is the file's line.** When a chapter's subject is the model's mechanism, the
+  owner wants the code *in* the text, not a `path:line` pointer — so the excerpt must be byte-faithful: declarations as
+  the file has them, the file's own doc comments (`<summary>`, `<param>`, a `(#50)`-style note included), and no `//`
+  comment the file does not carry. Three shapes get flagged by a reader diffing the block against the source: a
+  **paraphrase presented as an excerpt**, **`<param>` text reflowed into inline `//` comments**, and **"the whole
+  surface" claimed over a block that elides members** — `Anchor` was absent from a class shown as the whole route to
+  the machine. If members are elided for length, name them in the prose around the block.
 - **Glossary in the same commit**: a chapter that needs a term `GLOSSARY.md` lacks adds it there (and to the
-  appendix), or a later reader meets a synonym and thinks it is a second thing.
+  appendix), or a later reader meets a synonym and thinks it is a second thing. An entry can also lag a *decision*:
+  when a chapter's subject **is** the term, check the entry against the newest ADR revision rather than against
+  itself — a glossary still saying "the machine has two clock domains" several revisions after a third was added is a
+  contradiction no gate can see, and a chapter built on the term inherits it.
 
 ## 4b. Editing prose you have already written
 
@@ -269,6 +384,10 @@ def norm_replace(text, old, new):
     return text[:m.start()] + new + text[m.end():]
 ```
 
+- **The `In one page` box and every Deep dive are blockquote lines.** An anchor written from your draft never matches a
+  box sentence: the stored line starts with `> `, and an exact replace on the unmarked text misses (the assertion is
+  the only reason it is not a silent no-op). Patch the single `> …` line as it is on disk, or let the join pattern
+  above absorb the marker.
 - **Read the file, then edit from the text the read returned.** `read_file` the chapter before writing the pairs: a
   replacement composed from your draft fails on a paragraph you can see on the page, and the copy on disk is the only
   anchor that matches.
@@ -297,6 +416,17 @@ def norm_replace(text, old, new):
   level 0 — *a lane is low unless the table says otherwise* — and its audit is fatal on an edge off the phase grid,
   two lanes on one row, a repeat past the line, and a label on a lane. Recipe and the audit's failure modes:
   `references/schematic-figures.md`.
+- **Two figures in one chapter are paired by order, not by name.** `draw-blocks.py` reads *every* fenced table in the
+  file and pairs the nth `blocks` fence with the nth `edges` fence, so a chapter may carry a mapping and a plate; a
+  bare-word `layout` fence picks each one's layout (`mapping`: two columns of rows with a wire-gap and a span, for
+  "which part went where"; `chips`: one box per chip with its members in `detail`, for the plate with no wires). An
+  `edges` fence with no rows is legal and draws nothing — that is how a plate withholds the wire audit. Adding a
+  layout means adding its `rows` heights; `vgap` is separate from `gap` or the drawing is spaced by the column gap, and
+  the height formula has to use it too.
+- **A mapping's wire count is arithmetic the caption has to agree with.** A two-column mapping of N parts onto M
+  boxes with W wires says something exact: each extra wire is a part cut in half, and a converging pair is a merge.
+  A caption saying "two are cut in half" over ten parts and twelve wires was wrong by one, and the chapter's own §2
+  had split three — the fence knew before the prose did, so read the fence as a table of counts.
 - **A figure draws only what has a number.** A lane whose instant the record marks `derived` or `unknown` does not go
   into the picture: 3.2's `HBL` was dropped because the only figure was "on cycle 512", and its word strobes carry a
   caption saying their start is a drawing convention. An instant invented to complete a waveform reads as a claim.
@@ -305,7 +435,11 @@ def norm_replace(text, old, new):
   other and with neither the source nor the chapter. The script's arithmetic cannot catch it and neither can a
   proofread of either one alone: open the rendered figure beside the paragraph it illustrates.
 - **Render it and look at it before it ships**, at the SVG's own width — a screenshot taken in a narrower viewport
-  crops the right-hand third and reads as a missing waveform.
+  crops the right-hand third and reads as a missing waveform. Read the render for **layout, labels and clipping**,
+  never for signal levels: a vision pass reported a two-pulse lane as one continuous high line and a release at clock
+  20 as clock 24, both wrong. Confirm the shape from the SVG's own path data (or the table's expansion arithmetic)
+  before believing what the picture "shows", and fix a lane that draws a gap as a continuous level by filling the
+  gaps with the idle level in the tool, not by adjusting the prose.
 - **Schematic crops are cut by a script with the rectangle recorded** in `book/tools/crop-schematic.py`, which prints
   the page, the rect, the pixel size and the source's hash. Recipe, and the rotated-page trap that costs an hour:
   `references/schematic-figures.md`.
@@ -353,6 +487,107 @@ A chapter is finished when its ticket is closed and the next session can start w
    rulings that now decide arguments, the next ticket, the open items in the order they will bite, the commands, the
    traps, and the next session's first three moves. It is a dated record and is never rewritten later; it stays short
    because the durable traps live here in this file.
+
+## 8. A chapter that states what the model does (Part 4's state chapters)
+
+These chapters are a lookup: for each part, what the model does exactly, approximately, not at all. They are written
+from three sources in one order, and the order is the whole procedure.
+
+1. **The claims come from the neighbours, not the code.** Read every Part 2/3 chapter's own model section first —
+   "Where the model stops", "Where the arithmetic stops", "Where the walk stops" — and make one row per sentence.
+   Only then open the code to see what it does with each row. A row list built from the code indexes the model's
+   implementation instead of the book's claims, and it silently omits the claim whose code is missing altogether —
+   which is the one the chapter exists to catch.
+2. **Classify each row, then verify each register.** The state is the model's, the register id is the question's.
+3. **Publish the differences the mining found before writing prose** — a table of *the claim (Part 2/3 §) → where the
+   model stands (`file:line`)*, in the plan. The owner falsifies that table; he cannot falsify a paragraph he has not
+   seen.
+
+**Two vocabularies, and they never share a column.** The model's states are a small closed set — `modelled`,
+`approximated`, `stubbed`, `not modelled` — and they answer "what does the emulator do with this?". The register's
+states (`documented`, `measured-elsewhere`, `read`, `ours`, `open`, `unmeasurable`) answer "what would settle the
+question?". A table row often needs both and a merged column is wrong for half its rows. **A code-versus-record
+difference has no register row**: the register holds only questions a board or a drawing would settle, so its cell is
+`—` and a ticket carries the work — a chapter that invents a row for a bug puts a hardware question in the register
+that nobody can ever close.
+
+**A state describes its row's subject, not its part.** The top table states each part at its headline; each section's
+table states each claim. A part is `modelled` and carries three `not modelled` registers, and the reader is meant to
+see exactly that — a single state per part forces the table to say "modelled" for something half absent, and the
+lookup a reader came for ("is this register modelled?") fails at the table.
+
+**The claim in a row is the machine's; the state is the model's share of it.** That is the owner's ruling and it
+decides the prose as much as the table: a section states what the part does (the Part 2/3 sentence, re-cited through
+the studies), then how much of it the model has. The code is never the paragraph's subject — a paragraph that narrates
+what `RegisterShifter` does where `$FF8265` is the claim is a rewrite.
+
+**`declared` says why a row is not `modelled`, and most of its values are placeholders rather than defects.**
+`declared` ∈ `scope` / `code to follow` / `by ruling` / `record open (row id)` / `—`. A settled claim whose code has
+not been written is `not modelled` with `code to follow` and the ticket that owns it: that is the normal cell in a
+model still being built, and it is what lets a later revision fill the row without rewriting the section. A claim the
+code does differently is `approximated` with the difference named. A row whose *record* is silent stays `modelled`
+with `record open (row id)`, and the model's choice is named in prose — an open question does not make the model
+approximate, and turning it into one would print `approximated` for every register nobody has measured. An absence
+with a reversal condition is never printed as an exclusion; "declared stub, not an exclusion" is that column's purpose.
+
+**Check that a register is actually modelled — three tests, and the decode hides the failure.** A register that looks
+handled can be dead three ways, and reading the switch alone misses two of them:
+
+- **an arm in the decode** — with the catch-all arm read in full. A decode whose fall-through *stores writes and
+  answers `$FF` on reads* makes every unnamed register look half-implemented, and one that never tests the byte lane
+  answers an even address the part refuses.
+- **a store inside the file's bounds.** A byte array sized for the registers it was written for and indexed by
+  `offset & 0x3F` drops every address past its end **silently** — no error, no anchor, a write that vanishes. Compute
+  the index range against the array's length before believing a register is stored.
+- **a consumer that reads the value.** A computed accessor with no caller (an offset nobody applies) is a register
+  that is stored and unused: the chapter prints `not modelled`, and the getter's existence is the trap.
+
+**Recompute every count from the register's own tables before printing it.** The index's prose drifts: its per-chip
+sentence can disagree with the tables beneath it and with a chapter that already printed a count for one path. Parse
+`design/emulator-limitations.md`'s tables, count `open` and `unmeasurable` separately, and write the number the tables
+hold — then land the corrected sentence in the register, dated, in the same commit.
+
+**The book's own `unknown`s are the register's completeness test.** The chapter that indexes the record is written
+last, which makes it the one place every `unknown` the book already prints can be checked at once: `grep -rn
+'\bunknown\b' book/` and resolve each hit to a register id. A printed `unknown` with no row behind it is a defect
+with two possible owners — a missing row, or a paragraph to re-source — and it is never repaired by writing the new
+chapter around it. Put the finding in the plan with its recommendation and its cost, because a row added at this
+point moves §10's counting sentence, the `read` list and Appendix B, and that is the owner's ruling rather than the
+chapter's convenience.
+
+**The copy is a check, not a promise.** A chapter that restates the register is the one place the register can drift
+from itself, so its tables are compared to the register mechanically, in both directions: every non-settled row
+printed once, in the table whose *section* names its state (`open`, `unmeasurable`, and the `read`/`ours`/`derived`
+tasks), and no settled row printed as a question. Two implementation traps are worth the five minutes. The trigger is
+a table whose first column is `row`, in a chapter that cites the register — header-triggered, so a future appendix
+that writes its tables the same way is covered with no registration list. And the `open` set comes from the index's
+closing list, **not** from the state cells: a cell can carry two words (one row is `measured-elsewhere` for its
+published pairs and `open` for its rule; another reads `measured-elsewhere, coverage open`), so a word-scan of the
+cells classifies both wrongly. Negative-test the check on a copy of the chapter three ways — drop a row, move a row
+to the other table, print a settled row — before trusting a green run.
+
+**An index chapter's prose classifies every row, and its counts sum to the table.** "Most of these are bounds" is an
+adjective standing in for a partition, and the list under it never covers the table: name the groups, name the rows
+in each, and let the counts add up to the table's size, because the one row the adjective overstates is the row the
+reader came for. The groups are also what the box restates — a box that says "two change a behaviour a program can
+see" over a section that names twelve is the same defect one level up.
+
+**A `state` cell holds one of the register's own words, and the prose enumerates them from the table.** A study label
+that leaked into a state cell (`derived` in a row of arithmetic, say) means either the vocabulary is missing a word
+or the cell is wrong; a chapter that lists the words from memory while the table carries one more prints the defect.
+When such a word is adopted, the same commit carries the register's entry table, the chapter that defines the
+vocabulary, and the glossary entry — the three artefacts a ruled vocabulary needs, never one of them alone.
+
+**A documentation ticket states; it does not fix.** The code work a state chapter uncovers is a ticket (one for the
+chip-level differences, and the existing build tickets for a chip not yet wired), and the plan offers the owner the
+choice — state them now, or fix first — with the consequence of each. Fixing inside the book ticket makes the chapter
+and the code move together, which is exactly what a lookup chapter must not do: a reader has to be able to trust the
+page at the sha they have.
+
+**No code excerpts while the parts are moving.** These chapters name the file and the type in the `code` column and
+paste nothing: the chips are still changing, and an excerpt is a second copy the next chip change invalidates. Say so
+once in the chapter — a reader should not wonder where the code went — and add the excerpts as a later revision when
+the parts settle, with the rest of the chapter unchanged.
 
 ## Figures — fetch, crop, or place a request
 
