@@ -232,9 +232,9 @@ bookkeeping field that turned out to be a latch).
 ## 6. The bar every landing holds
 
 - `--corpus mame`: **317 500 / 317 500** state **and** exact-clock `317 500` — one oracle, both columns.
-- `boot --frames 800` from the repo root: `run.digest` `7f146ce6…` / `run.stream` `71ea4c13…`, desktop 602,
-  34 122.2 pops a frame (re-blessed three times by the owner — `#92`'s `RESET` placements, FINDINGS row 82,
-  `#94`'s bit operations, row 83, and its shifts and rotates, row 84).
+- `boot --frames 800` from the repo root: `run.digest` `b78fe7c2…` / `run.stream` `4378575c…`, desktop 602,
+  34 122.2 pops a frame (re-blessed four times by the owner — `#92`'s `RESET` placements, FINDINGS row 82,
+  `#94`'s bit operations, row 83, its shifts and rotates, row 84, and its `MOVEM`, row 85).
 - `scripts/validate.sh` **PASS**; `G8` from 3 interleaved Release pairs against the parent commit, the
   **median** delta `parent + 0.3 ms` and never above 10 ms (8.94 ms at n 751 is the number to return to, not
   to beat).
@@ -266,8 +266,8 @@ It prints one table and exits 0 only if all four rows hold. The run of 2026-11-2
 
 1. **corpus mame** — the gate, both columns: `--corpus mame` state 317 500 of 317 500 *and* exact-clock
    317 500. A ticket that cannot hold both does not land.
-2. **folds** — a Debug `boot --frames 800` **from the repo root**: `run.digest` `7f146ce6…` /
-   `run.stream` `71ea4c13…` with the desktop frame (602) and the pops a frame (34 122.2) quoted. This
+2. **folds** — a Debug `boot --frames 800` **from the repo root**: `run.digest` `b78fe7c2…` /
+   `run.stream` `4378575c…` with the desktop frame (602) and the pops a frame (34 122.2) quoted. This
    campaign is a re-expression, so a moved pair is a bug it introduced, not a re-bless to ask for — with
    one exception, and it is the owner's: a placement *found* to differ from the die's is reported with its
    measured pair and taken only on his answer (row 82 and `#92`).
