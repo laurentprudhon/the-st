@@ -342,3 +342,51 @@ the reader. Everything else the loader touches already exists: `DiskMedia`, `Tra
 | a fuzzy-sector title reads identically five times, i.e. the mixer is not mixing | §7 — the mask's home, or the drive's read |
 | a `.stx` with a track image but no sector descriptors is met | §5.4 — the layout for a track whose sectors are unnamed |
 | a `.dim` with `used sectors` appears in the ladder | §6 — the refusal becomes a FAT walk |
+
+## 13. Measured against the real images (2026-11-29, #123)
+
+`read` Eight published images were loaded and read — a `.st` at 360 KB, 400 KB and 800 KB, an `.msa`
+of the same disk, `.dim` and `.msa` containers built from those `.st` files, and four `.stx`
+(`The Pawn 2.1`, `Dungeon Master`, `Captain Blood` 1–2, `Pang`, `Theme Park Mystery`, `Turrican`).
+Every one loaded, and five things the design's prose did not carry turned up. The images are
+**not vendored**: they are copyrighted, they live outside the repository, and the readings below are
+the record of a session that ran them (the loader's own `image-report` instrument).
+
+- **A `.stx` track image is not byte-aligned MFM.** In five of the eight files the image's
+  `A1 A1 A1` runs appear as `$14 A1 A1`, and a scan for the three sync bytes finds no field at all,
+  while every descriptor's `bitPosition` still tiles the standard layout exactly (146, 760, 1 374 … on
+  a 614-byte sector). Hatari never meets the problem because a sector is read from
+  `trackData + dataOffset` and the image is never scanned. The reader therefore treats the
+  descriptor as the authority for *where a sector is and what it holds* and the image as the
+  authority for everything else: a field the image hides is placed at `bitPosition/8 − 16`
+  (the 12-byte lock-up), flagged per disk — Captain Blood 1 is 722 sectors placed, Theme Park
+  Mystery 1 600. §5.4's table already said "the sector descriptor's `bitPosition` → the sector's
+  order (and the ID's place)"; this is that sentence applied to an image track, not a new rule.
+- **A track with flag bit 0 clear is a "simple" track** — `SectorsCount` × 512 bytes and no
+  descriptors, which Hatari reconstructs in `STX_BuildSectorsSimple` (numbering the sectors 1..N on
+  the standard layout). Dungeon Master is 79 of them at ten sectors.
+- **A sector count of zero with no track image is a blank track, not a refusal.** §6 lists it as
+  refused; Pang carries four and Theme Park Mystery two, on disks that otherwise load, and a blank
+  track is representable — the media simply has no map there. It is flagged instead.
+- **The header's track count is byte 10 and its revision byte 11** (`STX_MAIN_STRUCT`), and a
+  revision is not always 0 or 2: Dungeon Master's is `$CC`, from an imager whose tool id is `$CCCC`.
+  Carried, never tested.
+- **`MFMSize` is not a density.** Dungeon Master is 6 293 bytes a track and double density; the HD
+  flag follows the sector count (18), not the length. §3.3's BPB rule also needs one refinement the
+  real files forced: a `.stx`/`.stt` may carry extra tracks the filesystem does not use (Captain
+  Blood is 83 tracks with a 720-sector BPB), so there the BPB's total must only *fit* the medium,
+  while a `.st`'s must still *equal* the file's sector count.
+
+`counted` Two arithmetic corrections, both in this document's own favour and both worth stating:
+§4's "eleven sectors emit 6 814 bytes" is `60 + 11 × 614` — the index gap plus the sectors, not
+eleven sectors alone, which are 6 754. And the study's §12.2 gives the Pawn's first ID CRC as
+`0x6FCA`; the file's two bytes are `CA 6F`, read big-endian by `STX_BuildStruct` gives `$CA6F`, which
+is exactly the CRC-16 of `A1 A1 A1 FE 00 00 01 02` — the study's value is the same bytes read the
+other way.
+
+`derived` What the comparison proved, and with what: the four sector formats' readers agree
+**byte for byte** with Hatari's own `MSA_UnCompress`, `DIM_ReadDisk` and `.st` identity on eight
+real files (`cmp` on the decoded image, no differences); and the `.stx` reads are semantically
+right — the root directories of Captain Blood, Dungeon Master, The Pawn and Populous decode into
+real filenames (`BLOOD_H`, `DESKTOP.INF`, `SWOOSH.IMG`, `GRAPHICS.DAT`, `THE_PAWN.TOS`), which a
+track/side/sector mistake cannot produce.
