@@ -212,6 +212,32 @@ and ownership reduces to "who owns the computation".
 > owns the computation — but a model that keeps the pointer inside the DMA controller is modelling a pin that
 > does not exist, and the SCU has to be told the address and the direction for every burst it performs.
 
+> ### Correction — 2026-11-29 (#95 §3, ruled): how the direction reaches U400, and where the counter lives
+>
+> **The question.** `$FF8606` bit 8 is the transfer's direction, and `U300` owns the bit. The GSTMCU needs it
+> to choose read or write for its own memory cycles, but **no pin between the two packages carries a
+> direction** — `U300`'s forty pins are named and complete (`research/dma-controller-implementation.md` §3.1)
+> — while `U400`'s decode does produce a `DMADIRB` term (that study, §4.4's `unknown`).
+>
+> **Ruled, and it is the study's reading: `U400` latches the direction off the same bus write.** `$FF8606` is
+> decoded by *both* packages, each keeping its own copy — the `$FF8260` precedent, where one register is
+> decoded twice and no wire exists between the decoders. That is why the address is an alias of U400's own
+> register 1 (`A1` = 1) rather than a private word of `U300`'s: the store that loads U300's mode word loads
+> the GSTMCU's direction latch on the same cycle, and the symbol is complete after all.
+>
+> **Falsifier, as the study states it:** a write to `$FF8606` with bit 8 toggled while a scope watches the
+> counter — if U400's direction follows, the register is duplicated; if it does not, the net exists and is
+> not on the symbol, and this ruling is wrong in a way the model must then grow a wire for. The counter's own
+> cadence (the burst's 16-byte jumps, §4.4) is the second half of the same probe. Neither has been measured:
+> this is a T3 reading adopted because the alternative needs a pin the part does not have.
+>
+> **And the counter is U400's, in the model as in the silicon.** `$FF8609` (high), `$FF860B` (mid) and
+> `$FF860D` (low) are the GSTMCU's 24-bit DMA pointer (22 bits implemented), written low → mid → high and
+> read back high → mid → low; `design/system-control-unit.md` §14 carries the ruling and the order's two
+> witnesses. The DMA controller answers `$FF8604`/`$FF8606` (and their `A1` aliases) and moves bytes; the
+> system control unit answers the counter and performs the burst's eight word cycles. The virtual chip
+> `Disk` owns both halves as one address space — that is the partition's convenience, not a pin.
+
 ## 5. The drives — literal pins
 
 **Ruled** (owner: "*1*"): literal pins, and let the FDC time out.

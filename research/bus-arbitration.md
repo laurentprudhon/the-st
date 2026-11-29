@@ -37,7 +37,7 @@ bus.
 |---|---|---|---|
 | **Ordinary CPU access** | 68000 | asserts `AS`/`R/W`/`FC`; GSTMCU decodes, performs the DRAM cycle, returns `DTACK` (or `BERR`) | the CPU may be *made to wait* while the controller schedules a fetch; CPU-visible throughput is below 8 MHz |
 | **Video and sound fetch** | nobody — the GSTMCU schedules it | **no** `BR`/`BG`/`BGACK` at all: the controller drives the video (or sound-DMA) address counter onto `MAD0–MAD9` and strobes the fetch | a continuous stream, transparent to the CPU, interleaved into the CPU's own cycles |
-| **Disk DMA** | DMA controller asserts `*RDY` to the GSTMCU | GSTMCU relays `*BR` to the 68000 → CPU finishes its cycle → `*BG` → GSTMCU → `*BGACK` | a temporary burst; full bus mastership, every 68000 pin tri-stated while held |
+| **Disk DMA** | DMA controller asserts `*RDY` to the GSTMCU | GSTMCU relays `*BR` to the 68000 → CPU finishes its cycle → `*BG` → GSTMCU → `*BGACK` | a temporary burst of eight words; the **GSTMCU** drives the address and performs the cycles from its own counter while the DMA controller only drives the data — the controller is a client of the memory controller, not a master (see the correction at the top of this file) |
 | **Blitter** | the Blitter itself | drives `BR`/`BG`/`BGACK` **directly**, bypassing the GSTMCU (which still arbitrates to avoid congestion) | a temporary burst of many accesses: 4 cycles to acquire, 4 per word, 4 to release |
 
 Two consequences worth stating, because they are the ones a model gets wrong:
@@ -87,7 +87,9 @@ source examined here** — open question.
 - **Continuous streams belong to the memory subsystem** because they *are* the memory subsystem's own
   schedule, addressed from counters it owns.
 - **Temporary bursts belong to the chip that produces them** (Disk DMA controller, Blitter), because each
-  is a bus master that must ask the CPU for the bus — and the CPU's grant is the event.
+  asks for the bus and the CPU's grant is the event. For the Blitter the asker *is* the master; for the disk
+  controller the asker is a client whose `*RDY` the GSTMCU turns into `*BR` — the burst belongs to Disk
+  because Disk produces the request and the bytes, and the *cycles* belong to the memory controller.
 - **The arbitration algorithm itself is CPU-side**: `BR` → finish current cycle → `BG` → `BGACK` → hold →
   release. The GSTMCU's role for disk DMA is relaying (`RDY` → `BR`), not deciding.
 

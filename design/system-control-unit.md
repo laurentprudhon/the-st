@@ -40,8 +40,9 @@ subscribe to nothing, nothing wakes them, and their access instants are this chi
 (ADR 0014). That is the distinction the split buys, and a reader needs it anyway — *what has a
 timeline* versus *what holds bytes*.
 
-**Clients (served, not members):** the 68000, the Blitter and Disk DMA as bus masters, Sound as a
-refill requester.
+**Clients (served, not members):** the 68000, the Blitter **as a bus master**, and Disk DMA **as a client**
+— the DMA controller has no address pins and no grant logic, so it raises `*RDY` and this chip performs the
+burst (§14); Sound as a refill requester.
 
 **Not members, and not clients either:** Sound's Shifter-side FIFO and its `SREQ` generation
 (Sound's, by the 2026-11-05 ruling); the disk DMA controller (Disk's); the Blitter (its own chip,
@@ -357,3 +358,34 @@ one opens a question that this document had assumed away.
   `cpu`, `sound`, `cpu`, `refresh`, and in the refresh cycle `DCYC`, `SLOAD` and `CAS` all stay high — the
   blanking chain of §4 with the refresh cycle as the one CAS-less access at the end of it — `CAS` is
   asserted in every cycle but that one, which is the memo's "RAS only" drawn rather than argued.
+
+## 14. Revision — 2026-11-29: the disk burst's counter and its direction (#95 §3, ruled for #125)
+
+The DMA controller's burst is performed **here**, not in `U300`: `research/dma-controller-implementation.md`
+§4.2–§4.4 puts the 24-bit counter on this chip's sheet 16 (`DMAH`/`DMAM`/`DMAL`), and §3.1's pin census
+leaves `U300` no address output and no grant logic. So the register file splits, and the split is the part's:
+
+| register | owner | behaviour |
+|---|---|---|
+| `$FF8609` (high), `$FF860B` (mid), `$FF860D` (low) | **this chip** | the software's write order is **low → mid → high** — `$FF860D`, `$FF860B`, `$FF8609` — and software reads them back high → mid → low; **22 bits implemented** (writing `$41` to the high byte is `$01`); the counter runs one word at a time during the burst and stops at terminal count — no reload, no wrap, no clear. The address order is witnessed twice: Hatari's `ioMemTabSTE.c` names `$FF8609` / `$FF860B` / `$FF860D` high / med / low and `FDC_DmaAddress_WriteByte` composes the address in that order, and Steem SSE's `iolist.cpp` labels `$FF8609` "DMA high". |
+
+**Ruled, and it is the study's reading — the direction arrives by one register decoded twice.** `$FF8606`
+bit 8 is written by software as the transfer's direction, and this chip needs it to choose read or write for
+its own memory cycles. No pin between the two packages carries a direction, and `U400`'s decode does produce
+a `DMADIRB` term (`research/dma-controller-implementation.md` §4.4's `unknown`). The reading adopted is that
+**`U400` latches the direction off the same bus write** — exactly the `$FF8260` precedent, where one register
+is decoded by two packages and each keeps its own copy. `$FF8606` is therefore an alias of this chip's own
+register 1 (`A1` = 1) rather than a private word of `U300`'s: the two chips listen to one store, which is
+why no wire is missing from the symbol.
+
+**The falsifier, as the study states it:** write `$FF8606` with bit 8 toggled while a scope watches the
+counter — if this chip's direction follows, the register is duplicated (the reading above); if it does not,
+the net exists and is not on the symbol, and the model must grow a wire instead of a second decode. Probe
+and arithmetic: `research/dma-controller-implementation.md` §7.5 (the counter's cadence) and §8.
+
+**What this makes observable, and what it does not.** A burst is 8 words at 4 clocks each — 32 clocks,
+4 µs — and the counter advances by 16 bytes at each burst and by nothing between them; software reading
+`$FF8609/0B/0D` mid-transfer sees the transfer's position, which is the cheapest instrument on the
+subsystem. `RDY` is the level `U300` raises for the length of one burst, about every 512 µs on a floppy
+(§8's relay row stands). The six class-1 records per burst (`BR`, `BG`, `BGACK` acquire and release) are the
+catalogue's; this revision does not decide how they are recorded, only who performs the cycles.
