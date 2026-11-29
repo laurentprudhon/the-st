@@ -77,10 +77,9 @@ accumulating classes, `stmr*`/`stmd*`/`stmx*`/`smaw*`/`smal*`), `MovemPredecreme
 
 Two methods: `SetConditionAsync` (line 5, `IsScriptedScc` = bits 7-6 set and mode ≠ 1, which is `DBcc`'s)
 and `TestAndSetAsync` (line 4, `IsScriptedTas` = `(op & 0xFFC0) == 0x4AC0`, the encoding `TST` leaves
-empty). Four listings, nine new states — `sccr1`/`sccr2`/`roaw2`/`nbcr3`, `sccb1`/`sccb3`/`sccb2`/`morw2`,
-`tasr1`/`tasr2`, `tasm1`/`tasm2` — and seven that were already named where their statement runs:
-`adrw1`/`adrw2` (the byte EA block, `ReadSmallEaAsync`), `nbcr3`/`roaw2`/`morw2` (the word ALU tails) and
-the closing pair `b`/`mmrw3`.
+empty). Four listings, nine new states — `sccr1`/`sccr2`, `sccb1`/`sccb3`/`sccb2`, `tasr1`/`tasr2`, `tasm1`/`tasm2`
+— and seven that were already named where their statement runs: `adrw1`/`adrw2` (the byte EA block,
+`ReadSmallEaAsync`), `roaw2`/`nbcr3`/`morw2` (the word ALU tails) and the closing pair `b`/`mmrw3`.
 
 - **`Scc`'s memory form reads the byte it stores** (`adrw2` → `sccb2`/`sccb3` → `morw2`), and its
   register form is 6 clocks when the condition holds (`sccr2`'s read, then `nbcr3`'s 2) against 4 when it
