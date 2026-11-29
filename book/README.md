@@ -16,7 +16,7 @@ superseded it.
 | **I want to use the machine** — plug it in, run a program, write a disk | Part 1, then stop. It is the manual. |
 | **I want to know what the board is** — which chip does what, on which pin, at which clock | Part 1.1, then all of Part 2. |
 | **I want to know what happens in a frame** — why a border opens where it does, why DMA and video collide | Part 3, after Part 2. |
-| **I am implementing an emulator** — how does this project model time and the chips | Part 4, after Part 3; the register of what is not modelled is Part 4.4. |
+| **I am implementing an emulator** — how does this project model time and the chips | Part 4, after Part 3; what the model has of each part is 4.4–4.6, and the register of what nobody knows is 4.7. |
 | **I am programming the 68000** — instruction by instruction, with cycles and bus signals | Part 5, alone. It needs nothing before it. |
 | **I am programming TOS** — which call, what it promises, what it does to the hardware | Part 6, then the bridge table in 6.10. |
 
@@ -57,13 +57,14 @@ the other is the one error that would make the part worthless.
 It is not a replacement for the datasheets, the service manuals or the schematics, and it does not reprint them;
 it tells you which one to open, at which sheet, and what you will find there. It is not a specification of the
 emulator's internals either — `design/` is that record, and the book cites it per claim. And it is not a bug
-list: where the model is wrong, Part 4.4 says so and names the register row, because a reader deserves the truth
-about the book's own subject more than a tidy story.
+list: where the model is short of the machine, 4.4–4.6 say so in the row that owns the claim — the register row
+where the gap is a question only a board would settle, the ticket where it is the code — because a reader deserves
+the truth about the book's own subject more than a tidy story.
 
 ## Building and checking
 
 ```sh
-scripts/verify-book.sh                    # the gate: manifest, five checks per chapter, the fixtures
+scripts/verify-book.sh                    # the gate: manifest, six checks per chapter, the fixtures
 scripts/verify-book.sh book/part-2/2.2-the-chips.md   # one chapter
 python3 scripts/generate-book-manifest.py # regenerate the manifest from the brief's tables
 ```

@@ -34,6 +34,24 @@ physical chips, whose pins and internal logic keep the names of the physical com
 from. It is the smallest thing that can make progress on its own.
 _Avoid_: device, module, component, peripheral
 
+### Stub
+
+A virtual chip that owns its **register file** and nothing else: it decodes its addresses, remembers what
+software wrote wherever software reads it back, answers idle everywhere else, and asserts no wire — no
+`IPL` lane, no `SREQ`, no `FDINT`, no completion, no `VBL`. A stub never runs: it has no coroutine, no
+clock of its own and no wake, which is what "asserts nothing" means in this machine. A stub is a
+declared promise with a reversal condition, never a claim about the machine.
+_Avoid_: placeholder, dummy, fake, mock
+
+### Model state
+
+The four words Part 4 uses for **how much of a part the model has**: `modelled`, `approximated`,
+`stubbed`, `not modelled` (4.4 §1). A state describes its row's subject — a part in a chapter's top
+table, a single claim in a section's table — and never the whole chapter. It is **not** the register's
+vocabulary (`documented`, `measured-elsewhere`, `read`, `ours`, `open`, `unmeasurable`), which is the
+state of a *question* and gets its own column.
+_Avoid_: fidelity level, coverage, completeness, accuracy level
+
 ### System Control Unit
 
 The virtual chip that owns the machine's time base and its bus: the 8-phase slot counter, the DRAM

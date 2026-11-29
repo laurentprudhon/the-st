@@ -11,6 +11,8 @@ Checks
   3 paths       every repository path a chapter cites exists
   4 citations   every [n] resolves to the chapter's own numbered source list, and no entry is uncited
   5 manifest    the file is in book/manifest.json, with the id and the status it claims
+  6 model-table every `part|claim | state | code | register row | declared` table: the four states,
+                the file the `code` cell names, the row ids the register actually carries
 
 Citations are numbered **per chapter**, in `## Where this comes from`: a reader can follow any
 chapter without another file open. Paths in the `tos1x` tree and in EmuTOS are external and are
@@ -137,6 +139,90 @@ def check_paths(ch: Chapter) -> tuple[list[str], int]:
     return out, external
 
 
+# --- the model tables (Part 4) -------------------------------------------------------------
+# A table that carries `state` and one of `register row` / `declared` is a model table: its rows
+# say how much of the machine the model has (see book/part-4/4.4 §1). The vocabulary is closed and
+# the two reference columns are pointers, so all three are checked rather than trusted.
+MODEL_STATES = ("modelled", "approximated", "stubbed", "not modelled")
+DECLARED = ("\u2014", "scope", "code to follow", "by ruling", "record open")
+CHIPS = ROOT / "src" / "TheST.Machine" / "Chips"
+REGISTER = ROOT / "design" / "emulator-limitations.md"
+ROW_ID = re.compile(r"\b([A-Z]\d+)\b")
+
+
+def _cells(line: str) -> list[str]:
+    return [c.strip() for c in line.strip().strip("|").split("|")]
+
+
+def _bare(cell: str) -> str:
+    return cell.replace("`", "").replace("*", "").strip()
+
+
+def register_ids() -> set[str]:
+    if not REGISTER.exists():
+        return set()
+    return {m.group(1) for m in (re.match(r"^\|\s*(?:\*\*)?([A-Z]\d+)(?:\*\*)?\s*\|", line)
+                                 for line in REGISTER.read_text().splitlines()) if m}
+
+
+def check_model_table(ch: Chapter) -> list[str]:
+    """State, code and register row, on every row of every model table a chapter carries.
+
+    The state's vocabulary is the four words Part 4.4 §1 defines; a `code` cell names a file in
+    `src/TheST.Machine/Chips/` by bare name or a repository path; a `register row` cell names ids
+    that `design/emulator-limitations.md` actually carries. A `—` in either pointer column is
+    allowed: it says the gap is the code's, not the record's.
+    """
+    out: list[str] = []
+    ids = register_ids()
+    lines = ch.lines
+    i = 0
+    while i < len(lines) - 1:
+        if not lines[i].lstrip().startswith("|") or not lines[i + 1].lstrip().startswith("|"):
+            i += 1
+            continue
+        header = [_bare(c).lower() for c in _cells(lines[i])]
+        if "state" not in header or not ({"register row", "declared"} & set(header)):
+            i += 1
+            continue
+        col = {name: header.index(name) for name in ("state", "code", "register row", "declared")
+               if name in header}
+        j = i + 2
+        while j < len(lines) and lines[j].lstrip().startswith("|"):
+            cells = _cells(lines[j])
+            where = f"{j + 1}: model-table"
+            if len(cells) != len(header):
+                out.append(f"{where}: {len(cells)} cells against {len(header)} columns")
+                j += 1
+                continue
+            state = _bare(cells[col["state"]]).lower()
+            if not state.startswith(MODEL_STATES):
+                out.append(f"{where}: `{_bare(cells[col['state']])}` is not one of "
+                           f"modelled / approximated / stubbed / not modelled")
+            if "declared" in col:
+                said = _bare(cells[col["declared"]]).lower()
+                if not said.startswith(DECLARED):
+                    out.append(f"{where}: declared `{_bare(cells[col['declared']])}` is not one of "
+                               f"— / scope / code to follow / by ruling / record open")
+            if "code" in col and _bare(cells[col["code"]]) != "\u2014":
+                token = re.search(r"`([^`]+)`", cells[col["code"]])
+                if not token:
+                    out.append(f"{where}: the code cell names no file")
+                else:
+                    name = token.group(1)
+                    target = ROOT / name if "/" in name else CHIPS / name
+                    if not target.exists():
+                        out.append(f"{where}: code `{name}` does not exist")
+            if "register row" in col and _bare(cells[col["register row"]]) != "\u2014":
+                for row in ROW_ID.findall(cells[col["register row"]]):
+                    if row not in ids:
+                        out.append(f"{where}: register row `{row}` is not in "
+                                   f"design/emulator-limitations.md")
+            j += 1
+        i = j
+    return out
+
+
 def check_citations(ch: Chapter) -> list[str]:
     """A chapter cites either by number or by path.
 
@@ -240,7 +326,7 @@ def main() -> int:
         problems = check_structure(ch) + check_provenance(ch)
         p, ext = check_paths(ch)
         external += ext
-        problems += p + check_citations(ch)
+        problems += p + check_citations(ch) + check_model_table(ch)
         if not a.no_manifest:
             problems += check_manifest(ch, root)
         name = f.relative_to(ROOT) if ROOT in f.parents else f

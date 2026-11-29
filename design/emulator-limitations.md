@@ -87,7 +87,6 @@ Study: [`research/gst-shifter-implementation.md`](../research/gst-shifter-implem
 | S5 | The ladder's per-bit resistor values | **`open`**, and it is an **analogue** question | A meter on `U405`'s outputs. Four weighted resistors per channel are established; their values are not, and the model stops at the digital pin, so nothing depends on them. |
 | S6 | The Microwire frame's length and rate | **`documented`** | The board article and Atari's example: 1 Mbit/s, a mask that decides which bits clock out, 11 clocks for `$07FF`. A model task. |
 | S7 | The sound DMA FIFO's depth (carried as four words from Steem) | **`open`** — the row that ticket [#26](https://github.com/laurentprudhon/the-st/issues/26) has been carrying | `SREQ` is the chip's own output, so software cannot starve the buffer to count its depth: it needs a logic analyser on U401 pin 36 under a frame written to overrun, or a franker reading of the reconstruction's own comment (which argues only that two words is too few). Nothing else in the machine depends on the figure — it changes when a sound word is dropped, not whether the path works. |
-| S8 | What the ACIA does when the IKBD holds the line busy (ticket [#21](https://github.com/laurentprudhon/the-st/issues/21)) | **`documented`**, closed 2026-11-28 | The 6850's data sheet states all three cases: a one-byte receive register with an overrun flag ("neither the receive buffer nor the `RSR` is overwritten"), `CTS` high inhibiting `TDRE` ("the Transmit Data Register Empty bit is inhibited"), and `DCD` high inhibiting the receiver — so "busy" costs *bytes*, not time, and costs the transmitter only its status bit. The ÷64 clocking to 7812.5 baud is arithmetic on the 500 kHz reference (`design/timers-and-events.md`; `research/standard-parts-implementation.md` §5.2–§5.3). |
 | S9 | Which pins 35, 52, 55, 72 and 76 carry — and therefore where the reset condition's second input comes from | **`read`** | A pin-name reading on the drawing, not a measurement: the 84-pin symbol's remaining unnamed pins are a 600 dpi crop each (`research/gst-shifter-implementation.md` §8). It decides nothing the model does today; it decides whether the internal reset has one input or two. |
 | S10 | Is the `$FF8265` non-zero-to-zero bug this chip's or U400's? | **`open`** | Both are plausible and the group boundary is shared: the extra group is fetched by the System Control Unit and shifted here, so the off-by-one can live on either side of the wire (`research/gst-shifter-implementation.md` §4.7). The probe is experiment 4 of that study's §7 with `$FF8265` written 8 → 0 mid-line. |
 
@@ -138,6 +137,7 @@ pin-level reading of two nets and one strap.
 | P2 | What clocks the WD1772 (`CLK`, pin 18) | **closed 2026-11-28** | `SCLK` — the 8.010613 MHz oscillator, the same clock the Shifter's sound divider and the CPU run on. The owner traced it; the part is 0.133% over the datasheet's 8 MHz ±0.1%, which MFM absorbs because the data separator locks to the data (bit rate becomes 250.3 kbit/s), `research/standard-parts-implementation.md` §4.2. |
 | P3 | Which nets reach the MFP's `TAI` (19) and `TBI` (20) | **closed 2026-11-28** | `TAI` is wired to **`U900` pin 13 (`Q7`)** — the shift register's last stage, so the delay is in the path — and `TBI` carries a net labelled **`DE`**. The owner traced both, which is also the board-level confirmation of the 74LS164 story (§7 of the study). |
 | P4 | The `XSINT`→`TAI` delay's exact value on *this* build | **`derived`**, one measurement away | 8 stages at `CLK2`'s 2 MHz is 4 µs = 32 CPU clocks, and the STE article and Hatari's comment agree. A frequency counter on `TAI` against a DMA-sound frame end would show it; until then Timer A's pending instant is 128 master ticks late, one constant (`design/timers-and-events.md` §10.1). |
+| S8 | *(id kept: filed under §3 until 2026-11-29; its subject is the 6850)* What the ACIA does when the IKBD holds the line busy (ticket [#21](https://github.com/laurentprudhon/the-st/issues/21)) | **`documented`**, closed 2026-11-28 | The 6850's data sheet states all three cases: a one-byte receive register with an overrun flag ("neither the receive buffer nor the `RSR` is overwritten"), `CTS` high inhibiting `TDRE` ("the Transmit Data Register Empty bit is inhibited"), and `DCD` high inhibiting the receiver — so "busy" costs *bytes*, not time, and costs the transmitter only its status bit. The ÷64 clocking to 7812.5 baud is arithmetic on the 500 kHz reference (`design/timers-and-events.md`; `research/standard-parts-implementation.md` §5.2–§5.3). |
 
 ### 6.1 The floppy drive and the medium (2026-11-28, `research/floppy-media-and-images.md` §3, §8; `research/floppy-drive-mechanics.md` §4–§6, §12)
 
@@ -218,11 +218,17 @@ decode, the other a die image the archive already holds.
 
 ## 10. What is genuinely open, and nothing else
 
-Twenty-five rows, and the closing audit (2026-11-28) is what made the list complete: before it, the register had
-sixteen and four of the chips' residuals lived only in their studies. Two are on the blitter, six on the GSTMCU, three
-on the Shifter, seven on the DMA controller, three on the medium, four machine-level, two on the IKBD and one on the
-68000. None can be closed by work in this repository, every one has its experiment written down, and the ones whose
-route is a *reading* rather than a scope are named as such.
+**Thirty-one** rows, and the closing audit (2026-11-28) is what made the list complete: before it, the register had
+sixteen and four of the chips' residuals lived only in their studies. Two are on the blitter, six on the GSTMCU,
+three on the Shifter, six on the DMA controller, two machine-level, eight on the drive and the medium, three on the
+IKBD and one on the 68000; eight more rows in the sections above are `unmeasurable`. None of the thirty-one can be
+closed by work in this repository, every one has its experiment written down, and the ones whose route is a
+*reading* rather than a scope are named as such.
+
+> **Correction — 2026-11-29.** The paragraph above read "twenty-five rows", "seven on the DMA controller", "three on
+> the medium" and "four machine-level", which disagrees with the tables in §§1–8 and with `book/part-2/2.7` §7's
+> "fourteen rows on this path" for the disk alone. The tables hold thirty-one `open` rows with the split this
+> paragraph now prints; the rows were always right and the sentence that counted them was not.
 
 | row | question | the one thing that would close it |
 |---|---|---|
@@ -251,6 +257,7 @@ route is a *reading* rather than a scope are named as such.
 | A7–A11 | the spindle curve, actuator dynamics, splice extent, erase timing, index phase | the drive study's E1–E4 |
 | K1 | the IKBD's matrix scan period | a scope on `DR1`, or a cycle count of the firmware's loop |
 | K3 | a floating `RXD` on an unplugged keyboard | pull the cable mid-session |
+| K4 | the reset window's rule, beyond the four published command pairs | a real machine with a timer between `$80 $01` and the second command |
 | C6 | the 68000's test mode, exercised | a tester that drives the mode's stimulus and reads back what it observes |
 
 > **D6 — the model's choice, recorded 2026-11-28 (#121).** The row stays `open`: nothing here is a

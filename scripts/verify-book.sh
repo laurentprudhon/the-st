@@ -37,6 +37,7 @@ check_fixture no-sources.md   "provenance:"
 check_fixture dead-path.md    "paths:"
 check_fixture bad-structure.md "structure:"
 check_fixture bad-citation.md "citations:"
+check_fixture bad-model-table.md "model-table:"
 
 echo
 if [ "$fail" -eq 0 ]; then echo "the book is green"; else echo "the book is RED"; fi
