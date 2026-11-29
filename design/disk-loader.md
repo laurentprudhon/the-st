@@ -1,6 +1,6 @@
 # The image loader — identification, geometry, the five readers, and what pass 1 is handed
 
-STATUS: **design (v1)** — 2026-11-28, ticket
+STATUS: **design (v1)** — 2026-11-29, ticket
 [#67](https://github.com/laurentprudhon/the-st/issues/67). Every **Ruled** block is the owner's, quoted from
 that ticket's sittings (`/opt/data/handoffs/67-rulings.md`); the arithmetic is mine and labelled
 `derived`, `counted` (counted in a file or a table) or `read` (taken from a vendored implementation with
@@ -48,7 +48,7 @@ never obeyed: a file named `.st` whose bytes start `RSY\0` loads as Pasti and is
 
 ## 3. Geometry — the medium is the file, the boot sector is a claim
 
-**Ruled** (owner, 2026-11-28: "*1*"): *The medium is the file; the boot sector is a claim about the
+**Ruled** (owner, 2026-11-29: "*1*"): *The medium is the file; the boot sector is a claim about the
 medium.* `.st` → sides from the size (under 500 KB = one side), spt from the 80–84 × {9,10,11,12,18} table,
 tracks = total ÷ (spt × sides); `.msa`/`.dim` → their header; `.stx`/`.stt` → their per-track declarations.
 The BPB is decoded and handed to pass 1 as data, and a disagreement with the medium is **recorded as a flag,
@@ -108,7 +108,7 @@ comment names *Eat.st* as a demo whose BPB is wrong.
 
 ## 4. The synthetic layout — a table of real formatter geometry
 
-**Ruled** (owner, 2026-11-28: "*1, look at what hatari and steem do*"): *The sectors-per-track names the
+**Ruled** (owner, 2026-11-29: "*1, look at what hatari and steem do*"): *The sectors-per-track names the
 layout; the layout is a table.* Every synthesised track carries `gaps: synthetic`.
 
 `read` The table's source is Steem's sector-to-track converter, `steemsse-V4.2.0_R10/steem/disk_stw.cpp:397-490`
@@ -230,7 +230,7 @@ catalogue's (#61), arriving with the file's record if it arrives at all.
 
 ## 6. What a load refuses, and what it flags
 
-**Ruled** (owner, 2026-11-28: "*1*"): *Refuse only what cannot be represented; flag everything else.*
+**Ruled** (owner, 2026-11-29: "*1*"): *Refuse only what cannot be represented; flag everything else.*
 
 `derived` **Refused**, each with a named reason the host can show:
 
@@ -256,7 +256,7 @@ all and its `.stx` reader fails only on structural overruns — the same shape, 
 
 ## 7. The fuzzy mask, and the timing
 
-**Ruled** (owner, 2026-11-28: "*1*"): *The mask lives on the track map and is mixed at read time from machine
+**Ruled** (owner, 2026-11-29: "*1*"): *The mask lives on the track map and is mixed at read time from machine
 state,* so five reads of a fuzzy byte give five values while two runs of the same schedule stay byte-identical.
 
 `derived` `TrackMap` gains `ImmutableArray<byte>? Mask`, one byte per track byte, null where there is none;
@@ -266,7 +266,7 @@ is where the mix belongs — the media supplies bytes and a mask, the drive supp
 (the byte's read ordinal, the media version, the offset) so the machine stays deterministic and G1/G2 keep
 their meaning. `BlockFlags.Fuzzy` remains what the view colours.
 
-**Ruled** (owner, 2026-11-28: "*1*"): *Record it, do not apply it* — `.stx`'s `ReadTime` and its revision-2
+**Ruled** (owner, 2026-11-29: "*1*"): *Record it, do not apply it* — `.stx`'s `ReadTime` and its revision-2
 per-16-byte table are read into the provenance row as `timing: declared`, and the model's cadence stays the
 track's own.
 
