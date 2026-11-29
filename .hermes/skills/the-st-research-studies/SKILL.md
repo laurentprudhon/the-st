@@ -51,9 +51,14 @@ conflicts); this file is the project's plumbing — paths, gate, register rules,
   the repository copy directly (its skills are committed with the work), while a profile-only session leaves it
   behind — one directory held rules the other lacked, on different files, at the same moment. Run `diff -r` first and
   merge each file as the **union of both sides**; a blind `cp -r` in one direction deletes the other side's lesson and
-  is worse than the divergence it was meant to fix. Then apply the new edit to the profile copy, copy it over, and
-  finish with `diff -r` printing nothing. A review that can only call skill tools edits the profile and says in its
-  report that `.hermes/skills/` still needs the copy — it cannot write into the clone.
+  is worse than the divergence it was meant to fix. **Decide which side is the superset mechanically, not by reading
+  the diff**: a long `diff` is mostly re-wrapping and re-worded clauses, and a deleted clause reads exactly like a
+  re-wrap line by line. Count whitespace tokens per file — `Counter(profile_tokens) - Counter(repo_tokens)` over
+  `re.findall(r'\S+', text)` — and treat zero leftover tokens (or punctuation-only ones, `push`. against `push`,`) as
+  proof that the repo copy is the profile's older wording, so copying loses nothing; any real word left over is a
+  lesson only the repo has and gets merged by hand. Only then copy one way, and finish with `diff -r` printing
+  nothing. A review that can only call skill tools edits the profile and says in its report that `.hermes/skills/`
+  still needs the copy — it cannot write into the clone.
 
 ## The gate
 
@@ -294,6 +299,10 @@ the root.
 - **A plan's totals are computed, not typed.** A chapter map that claims a count ("43 chapters") must sum its parts
   wherever the number appears — brief, map body, ticket bodies — because the next session quotes it and a wrong total
   costs a correction commit. Generate the number from the list, or assert it against the list before publishing.
+  **And a share borrowed from a neighbouring document's census is not this set's share**: a percentage computed over
+  one corpus does not describe a different one, so recount on the set the sentence names and print the denominator
+  beside it (the neighbouring page's "19.5 % of the records" was a million-record set; the corpus the chapter quotes
+  had 24.2 % of 317 500).
 - **A ruled vocabulary is three artefacts, not a paragraph.** When the owner rules on a term or a classification (the
   stub rule, the model's four states, a `declared` column), write it once in the chapter that owns it, add a
   `GLOSSARY.md` entry with an `_Avoid_` line of synonyms, and add a gate check that enforces it — prose and a table
@@ -392,6 +401,11 @@ it — **never a ticket**. A ticket is a promise of work; "nobody can do this ye
 
 - Work in a **worktree** (`git worktree add ../the-st-wt/<topic> -b <topic> origin/main`); the shared tree is typed
   in by other sessions and a `git commit -a` there sweeps whatever is uncommitted into a stranger's commit.
+- **A fresh worktree has no gate corpus and no vendored microcode.** `tests/680x0/mame/` and
+  `research/vendor/m68000/` are git-ignored, so a worktree that looks complete answers "run
+  scripts/fetch-m68000-microcode.sh first" and every corpus-mining script finds nothing: copy the pinned files from
+  the shared tree and prove them with `sha256sum -c SHA256SUMS` (or run the fetch scripts) before an empty answer is
+  read as a finding, and point a delegated reader at the shared tree's copy, read-only.
 - **Write the message to a file** and `git commit -F <path>`; never chain a heredoc into `git push`, and never pass
   one with `-m "…"` — a backticked token inside it is command substitution, so the shell *runs* it and the message
   silently loses the word. If a damaged message is already pushed, amend it (`git commit --amend -F <path>`) and

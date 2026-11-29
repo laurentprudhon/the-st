@@ -14,6 +14,13 @@ Write the audit table first, one row per claim, with the source each row will ca
 A claim whose source cannot be found is **not written**. It becomes either a question for the session or, if it is a
 hardware question, a row in `design/emulator-limitations.md` — never a guess in prose, and never a ticket.
 
+**An older prose page in the tree is the previous edition of the chapter, not a source.** A tutorial or a hardware
+note written for the core's author carries no `*Sources:*` line, so it can be quoted for neither a fact nor a
+structure: re-source every claim from the manual, the study or the corpus, and where the chapter's value moves a
+claim on that page, correct the page in place with a date — it is the page an ADR sends a reader to, and a chapter
+that cites it is a chapter that has not read its own sources. The plan's splits section names that page explicitly,
+otherwise the chapter silently becomes a second copy of the page it was meant to replace.
+
 **An approved plan's wording does not license a sentence the record does not carry.** When a planned claim outruns the
 evidence — the plan says a register behaves one way while the register row marks that case `open` — the chapter prints
 the register's state and the dependency, and the audit records that the plan was applied at its evidence's strength.
@@ -47,9 +54,10 @@ project-card fields).
 
 **Verify the posted body as text, not by digest.** `gh api` hands the body back as characters where the file is
 bytes, so a plan carrying `—`, `÷`, `µ` or `→` returns a different `|length` and a different sha256 for identical
-text. Compare the returned body to the plan file in Python (`body == plan.read_text()`) and expect at most a trailing
-newline; a digest mismatch is a measurement artefact, not a lost post — and a real truncation shows up in the text
-comparison anyway.
+text. Fetch it in the shell (`gh api repos/<owner>/<repo>/issues/comments/<id> -q .body > posted.md`) and compare the
+two files in Python (`body == plan.read_text()`), expecting at most a trailing newline; a digest mismatch is a
+measurement artefact, not a lost post — and a real truncation shows up in the text comparison anyway. Keep `gh` in
+the shell: a tool's own Python kernel may not have it on `PATH`.
 
 Its sections, in this order, are what the owner reads:
 
@@ -161,6 +169,10 @@ names — a correct file with a line one member off (`:84` for the `StatusWord` 
 so open each line, not each file. The same discipline applies to the document *names* a chapter cites: take an ADR,
 design file or tool script from a directory listing, never from memory, because a guessed slug
 (`0016-the-three-projects.md` for `0016-three-projects-three-namespaces.md`) is a dead citation the prose hides.
+**A ticket body's or a handoff's source list is as unchecked as a plan's `§` numbers** — a brief named a corpora
+page that does not exist, and a plan built on that name spends its rows pointing at nothing: list the directory the
+file should live in before planning from it, and correct the ticket and the handoff with a dated parenthetical in
+the chapters' own commit.
 
 **A chapter cites in one of two ways and does not mix them.** By path (house style): the `*Sources:*` line names the
 document and its section, and `Where this comes from` is the bibliography. Or by number: `[2]` is item 2 of that list,
@@ -179,6 +191,72 @@ the paragraph you edited, and re-run the gate straight after it.
 reason — including `bad-model-table.md`, whose four wrong cells the `model-table` check must name — and a new check gets
 negative-tested on a real document: copy the chapter, break one cell (a retired register id is enough) and confirm the
 check fires. The defects worth catching are the ones a green run cannot see.
+
+**A vendor manual that covers several parts has its numbers twice, and the wrong copy reads plausibly.** Read the
+section's own scope sentence before quoting a table: one manual's "8-bit instruction timing" section belongs to the
+8-bit-bus part and its "16-bit" section to this machine, the same instruction differs by nearly two to one between
+them, and a design file written from memory of "chapter 7" can carry the 8-bit figures for a 16-bit board. The
+corpus is the tie-breaker — it reproduces the right section to the clock, table by table — which is what makes the
+correction landable in the older document with a date instead of arguable in prose. **A table's footnotes are part of
+its numbers**: a long ALU form printed `6 (1/0)` is 8 "if the effective address mode is register direct or
+immediate", and a multiply or divide printed as one total (`70`, `140`, `158`) is a maximum whose footnote gives the
+formula — so a register form measuring 8 against the manual's 6 is the footnote, not a disagreement, and a chapter
+that prints both without it invents a conflict.
+
+**Read a vendor PDF page by page, never by dumping it.** The text layer extracts with `pypdf`, but the reader writes
+a font-dictionary warning per page to stderr and a whole-document dump spills past the tool's output budget: redirect
+stderr around the reader, find the section from the manual's own table-of-contents pages, and print only the matched
+window. That TOC is also how a plan's `§` numbers become real before they are posted — a plan citing a chapter by
+guess is a plan whose rows nobody can open.
+
+**A vendor's privilege list can disagree with the die, and the die wins.** A manual marks an instruction "(68010
+only)" inside its privileged-instructions list, and a chapter reads that as "unprivileged on this part"; the
+microcode's own script tests the status register's `S` bit before the instruction's first write, and the corpus traps
+it in user mode — 1 290 of its 2 500 records taking the privilege vector. Walk the opcode (`scripts/microcode-walk.py
+--op 46c0` against `--op 40c0`) and count the corpus's user-mode records before printing a privilege claim: the
+manual's mark points at the question and is not its answer, and the same rule prints the other direction (`MOVE from
+SR`, unprivileged here and privileged from the 68010) correctly.
+
+**A walk tool's footer counts source lines, not executed cycles.** A listing prints one charge per state *and* an
+abort charge on the state's odd-address path, so counting the footer's `m_icount -= 4` occurrences gives a NOP eight
+clocks where the record has four. Strip the `if(m_aob & 1)` blocks, add `4 × bus + 2 × idle`, and check the sum
+against the record before either number reaches the chapter: a listing whose total already equals the record is the
+only evidence that the strip was done right.
+
+**An order — a frame's push order, a sequence of writes — is read out of a corpus record's `transactions`, not out of
+the microcode listing by hand.** The listing's address arithmetic (`m_au`, `m_da[16]`, `- 4`, `+ 2`) is easy to
+misread and a hand derivation came out inverted; the record gives the writes in the order they happened, with their
+addresses *and* their data, so the saved `SR`, `PCH` and `PCL` are identified by value. Cite the record's numbers in
+the chapter and the manual's figure beside them.
+
+**A record that took an exception carries the entry's clocks, so it is never an instruction's cost.** Classify before
+computing any per-instruction total, minimum or maximum: detect the entry by the supervisor-data read inside the
+vector table. Roughly a quarter of the 68000 corpus's records fault, and a raw min–max column prints a frame's cost
+as an instruction's (`ADD.w` reads 70 where the plain range ends at 22).
+
+**Compute a table's measured columns with a script, and classify the records before the first number.** A clock or
+flag column is arithmetic over the corpus, not prose: detect the record that took an exception by the supervisor-data
+read inside the vector table (`fc == 5` and an address below `0x100` catches every vector this part uses), then take
+the clock only from the records that did not; take a family's register form by parsing the record's **name** — every
+operand matching `[DA][0-7]` — because an immediate appears as a bare number (`ADD.b 3, D7`) and a test for `#`
+misses it; and take the flags as the union of `initial.sr ^ final.sr` over the same records, which is a measured
+column and is printed as one. Two cautions: a corpus file is a **family**, not a mnemonic (one file holds `ADD`,
+`ADDI` and `ADDQ`), so the row's syntax names the forms its file actually carries; and a family whose every record
+takes the entry has no plain clock at all — print the entry's total and say why.
+
+**A bit-field's positions are decided by a constant the hardware's own transcription carries, never by an older prose
+page's table.** The status register's interrupt mask is bits 10–8, and a page that called it 12–10 read as plausible
+for a whole draft: the checks are `MOVE.W #$2700,SR` meaning S plus mask 7, and the microcode dump's own
+`SR_I = 0x0700`. Grep the vendored generator or the corpus for the constant before writing a bit number, and treat
+the older page as a source of phrasing only.
+
+**A microcode listing is one path through a ROM, not one execution, and the tool's footer is not its access count.**
+`scripts/microcode-walk.py` counts every `m_icount -= 4;` in the text, including the odd-address abort charge inside
+`if (m_aob & 1)` — strip those blocks before summing, or a four-clock instruction reads as eight. And the listing
+prints the script's states in address order: a loop (shifts, MUL/DIV, `MOVEM`, `RESET`) appears as one pass, and a
+conditional next address selects one of four neighbouring words, so the states after it may be alternatives rather
+than successors. A walk therefore agrees exactly with its record on the straight-line families and parts on the loops
+and the arms — print that split as the finding it is, never as a defect of the chapter.
 
 ## 3. The second pass — a different reader, a verdict per paragraph
 
@@ -423,6 +501,13 @@ def norm_replace(text, old, new):
   `edges` fence with no rows is legal and draws nothing — that is how a plate withholds the wire audit. Adding a
   layout means adding its `rows` heights; `vgap` is separate from `gap` or the drawing is spaced by the column gap, and
   the height formula has to use it too.
+- **A `sequence` chain's cells are per figure, and its stages are added to the tool.** `draw-blocks.py`'s `sequence`
+  layout keys its `cells` by stage id, so a new chain adds its own ids to `GEOMETRY` with a comment naming the
+  chapter; an edge's `group` must be one of the nine `GROUPS` keys (`bus`, `memory`, `video`, `sound`, `interrupt`,
+  `select`, `input`, `grant`, `storage`) or the run dies with `KeyError`; and a fence's `detail` text is printed
+  literally, so markdown emphasis ships as asterisks. To look at a finished SVG, serve its directory
+  (`python3 -m http.server <port>`, backgrounded) and screenshot a small HTML wrapper at the SVG's own width — a
+  viewer at another width crops the right-hand third and reads as a missing box.
 - **A mapping's wire count is arithmetic the caption has to agree with.** A two-column mapping of N parts onto M
   boxes with W wires says something exact: each extra wire is a part cut in half, and a converging pair is a merge.
   A caption saying "two are cut in half" over ten parts and twelve wires was wrong by one, and the chapter's own §2
@@ -559,12 +644,17 @@ chapter's convenience.
 from itself, so its tables are compared to the register mechanically, in both directions: every non-settled row
 printed once, in the table whose *section* names its state (`open`, `unmeasurable`, and the `read`/`ours`/`derived`
 tasks), and no settled row printed as a question. Two implementation traps are worth the five minutes. The trigger is
-a table whose first column is `row`, in a chapter that cites the register — header-triggered, so a future appendix
-that writes its tables the same way is covered with no registration list. And the `open` set comes from the index's
+a table whose first column is `row` **and whose cells are register ids**, in a chapter that cites the register —
+header-triggered, so a future appendix that writes its tables the same way is covered with no registration list, and
+narrow enough **not to fire on another chapter's timing figure**, whose first column is also `row` and holds
+drawing-row numbers: a header-only trigger turns the whole book red the first time the wrapper runs `--all`, on a
+chapter that has nothing to do with the register. And the `open` set comes from the index's
 closing list, **not** from the state cells: a cell can carry two words (one row is `measured-elsewhere` for its
 published pairs and `open` for its rule; another reads `measured-elsewhere, coverage open`), so a word-scan of the
-cells classifies both wrongly. Negative-test the check on a copy of the chapter three ways — drop a row, move a row
-to the other table, print a settled row — before trusting a green run.
+cells classifies both wrongly. Negative-test the check on a copy of the chapter four ways — drop a row, move a row
+to the other table, print a settled row, and **prove it stays silent on a `row` column of drawing rows** — before
+trusting a green run: a header-triggered check is exactly the kind that passes its own chapter and reddens a
+neighbour.
 
 **An index chapter's prose classifies every row, and its counts sum to the table.** "Most of these are bounds" is an
 adjective standing in for a partition, and the list under it never covers the table: name the groups, name the rows
