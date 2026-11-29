@@ -128,6 +128,15 @@ The WD1772 has no analogue front end of its own: the drive's PCB amplifies the h
 
 `documented` Eleven becomes possible only by shrinking the sector: Steem's 11-sector layout uses a **3-byte** `00` lock-up (not 12) and a **1-byte** post-data gap (not 40), giving **566** a sector, **6 226** for eleven, and a **30-byte** index gap — 6 256 bytes of track.[61]
 `derived` That is below the WD177x's own recommended minimums (12-byte lock-up, 24-byte post-data `4E`, 2-byte gaps): at the *recommended* minimums a 512-byte sector is **570** bytes and eleven are **6 270**, twenty bytes over the revolution.[44]
+
+> **Correction — 2026-11-28 (#67).** The figure above does not reproduce from this section's own field table.
+> Keeping every field but cutting the post-data `$4E` to the datasheet's 24-byte minimum gives
+> `12 + 3 + 1 + 4 + 2 + 22 + 12 + 3 + 1 + 512 + 2 + 24 = 598` bytes a sector, so eleven are **6 578** — 328
+> over the revolution, not 20. The conclusion is unchanged and is the one the loader builds on: eleven sectors
+> cannot be laid down at the minimum gaps, which is why an 11-sector track is a compressed byte stream (566-byte
+> sectors, 3-byte lock-up, no post-data gap — Steem's `STtoSTW`, `design/disk-loader.md` §4) and not a long
+> track. The 570/6 270 pair is left quoted above as the audit trail of the error.
+
 So the brief's "11 × 512 pushes past 6 250" is right at the recommended gaps and wrong as a law: an 11-sector track is a **non-standard byte stream that still fits in 200 ms**, which is why an STX/STT track image can carry it without a bit-cell reader. It is not, by itself, a long track.
 
 `documented` A **long track** is different: it has *more than 6 250 bytes in one revolution*, which needs either smaller bit cells (a higher bit rate) or a slower spindle. Neither is a property of a byte list; it is a property of the cells' timing.[48][53]

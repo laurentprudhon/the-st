@@ -1,0 +1,344 @@
+# The image loader — identification, geometry, the five readers, and what pass 1 is handed
+
+STATUS: **design (v1)** — 2026-11-28, ticket
+[#67](https://github.com/laurentprudhon/the-st/issues/67). Every **Ruled** block is the owner's, quoted from
+that ticket's sittings (`/opt/data/handoffs/67-rulings.md`); the arithmetic is mine and labelled
+`derived`, `counted` (counted in a file or a table) or `read` (taken from a vendored implementation with
+its symbol named). The build is
+[#123](https://github.com/laurentprudhon/the-st/issues/123); the machine half it feeds is
+[`design/disk-path.md`](disk-path.md) §2 and [`design/disk-drive-model.md`](disk-drive-model.md) §2–§3.
+
+## 1. What it is, and what it is not
+
+The loader is the one component in the product that opens a file. ADR 0016 puts it in
+`TheST.Emulator` (a host concern, `net11.0`, no window, no dialog), and
+[`design/disk-drive-model.md`](disk-drive-model.md) §6 leaves the renderer and the machine on either side:
+the loader turns **bytes in a container** into **the media the machine sees** — a `DiskMedia` whose tracks
+are `TrackMap`s of the described byte stream, and a `MediaDescriptor` that says what the medium is.
+
+**One teachable rule: the container is identified by its structure, never by its extension, and the medium
+is described by the container, never by the guest's boot sector.** The first half is `research/`
+§6's finding (an extension is not a format); the second is §3's ruling. Everything else in this document
+follows from the two.
+
+Not this document's:
+
+- **the flux containers** (`.ipf`, `.scp`, `.hfe`) — a declared defer with its reversal condition in
+  `design/disk-path.md` §1;
+- **the file dialogs, the recent-files list and the read-only/permission UX** — the Windows host's (#12);
+- **the copy-protection classification of a file** — #127's, though §6.1 below is what it reads;
+- **the host-side consequences of a load** (mounting, ejecting, the tab's menu item) — #12 again.
+
+## 2. Identification, before anything else
+
+`read` The five magics and where they sit, from the vendored readers: `.msa` `$0E 0F` big-endian at 0
+(`hatari/src/floppies/msa.c:130`); `.dim` `$42 42` at 0 with a 32-byte header
+(`floppies/dim.c:74`); `.stx` `"RSY\0"` at 0 with `version` = 3 (`floppies/stx.c:341`); `.stt` `"STEM"` at 0
+with version 1 (`steemsse-V4.2.0_R10/steem/diskman.cpp:6691`); **`.st` has no magic at all** — a
+512-byte-sector dump whose only identifying fact is its length (`floppies/st.c:33`).
+
+`derived` The identification order is therefore: a known magic wins; `"PK"` (a zip) and `"7z"` are refused
+with their own reason (§6); everything else that is a multiple of 512 and matches a row of §3's table is a
+`.st`; anything else is refused. The extension is a **hint** that is compared with the magic and reported,
+never obeyed: a file named `.st` whose bytes start `RSY\0` loads as Pasti and is flagged
+`extension: mismatched`.
+
+`read` This is stricter than either oracle: Hatari picks the reader by extension
+(`ST_FileNameIsST`, `MSA_FileNameIsMSA`, …) and then validates the magic it finds.
+
+## 3. Geometry — the medium is the file, the boot sector is a claim
+
+**Ruled** (owner, 2026-11-28: "*1*"): *The medium is the file; the boot sector is a claim about the
+medium.* `.st` → sides from the size (under 500 KB = one side), spt from the 80–84 × {9,10,11,12,18} table,
+tracks = total ÷ (spt × sides); `.msa`/`.dim` → their header; `.stx`/`.stt` → their per-track declarations.
+The BPB is decoded and handed to pass 1 as data, and a disagreement with the medium is **recorded as a flag,
+never used to reshape the disk**. A 360 KB file is therefore 80 tracks × 1 side × 9 sectors.
+
+### 3.1 The `.st` table
+
+`derived` One row per (tracks, spt, sides) whose product is the file's sector count, with sides forced by the
+500 KB threshold — Hatari's rule, `read` at `hatari/src/floppy.c:772-780`:
+
+| file bytes | sectors | tracks × sides × spt | the disk |
+|---|---|---|---|
+| 368 640 | 720 | 80 × 1 × 9 | 360 KB, single-sided DD |
+| 409 600 | 800 | 80 × 1 × 10 | 400 KB, Dungeon Master's medium |
+| 450 560 | 880 | 80 × 1 × 11 | 440 KB, single-sided 11-sector |
+| 737 280 | 1 440 | **80 × 2 × 9** | 720 KB, the standard DD disk |
+| 819 200 | 1 600 | 80 × 2 × 10 | 800 KB |
+| 901 120 | 1 760 | 80 × 2 × 11 | 880 KB |
+| 1 474 560 | 2 880 | 80 × 2 × 18 | 1.44 MB, HD |
+| 755 712 / 771 072 / … | — | 82–84 tracks at the same products | the extra-track images |
+
+`derived` **The one genuine collision is 737 280 bytes**: 80 × 2 × 9 (720 KB DD) and 80 × 1 × 18 (a
+single-sided HD disk) are the same size. The 500 KB threshold resolves it to the two-sided DD disk —
+Hatari's answer, and the common medium by orders of magnitude. Any row whose product collides is resolved
+the same way (>= 500 KB is two-sided), and the resolution is written into the load's provenance row so a
+later reader can see which reading was taken rather than assuming the file was unambiguous.
+
+`derived` The table is entered as **rows of (bytes → tracks, sides, spt)**, not as a formula, because the
+reverse of a product is ambiguous and a formula would silently pick one reading. A size that matches no row
+is a refusal (§6), not a guess.
+
+### 3.2 The declared formats
+
+| container | geometry from | `MaxTrack` | notes |
+|---|---|---|---|
+| `.msa` | header: spt, sides−1, first/last track | last track | a file starting at track 1 is a *partial* disk; tracks below it are absent, not blank |
+| `.dim` | 32-byte header: sides, spt, first/last, DD/HD byte | last track | only the `all sectors` variant is read (§6) |
+| `.stx` | per-track descriptors (7-bit track + side) | max(81, highest declared) | sectors, sizes and lengths are per track |
+| `.stt` | per-track table (4-byte offset, 2-byte length) | max(81, highest declared) | `SectorsPerTrack = 0xff` in Steem's reading — variable, i.e. unknown until the track is parsed |
+
+`derived` `MaxTrack` and `BeyondDocumentedDrive` are `design/disk-path.md` §6's ruling (2026-11-28): 81 by
+default, 83 when an image declares 82/83, the flag set with it. A `.st` can only declare them by its size
+(82 × 2 × 9 = 755 712 B); `.msa`/`.dim` by their last track; `.stx`/`.stt` per track.
+
+### 3.3 The BPB, decoded but never obeyed
+
+`derived` The boot sector's BPB is decoded at its DOS offsets — bytes/sector `$0B`, sectors/cluster `$0D`,
+reserved `$0E`, FATs `$10`, root entries `$11`, total sectors `$13`, media `$15`, sectors/FAT `$16`, spt `$18`,
+heads `$1A`, hidden `$1C`, total 32-bit `$20`, drive number `$24`, signature `$26`, volume id `$27`, label
+`$2B`, fs type `$36` — and compared with the medium. A disagreement is one flag (`bpb: disagrees`), and
+`ImageInfo` carries the raw 512 bytes beside the decoded fields so pass 1 can report what the guest claims
+without re-reading the container (§9).
+
+`read` Hatari's rule is the same one, in code: the BPB's total-sector count is believed only when it equals
+`filesize/512` and its spt and sides are in range (`floppy.c:846-856`); otherwise the size decides — and its
+comment names *Eat.st* as a demo whose BPB is wrong.
+
+## 4. The synthetic layout — a table of real formatter geometry
+
+**Ruled** (owner, 2026-11-28: "*1, look at what hatari and steem do*"): *The sectors-per-track names the
+layout; the layout is a table.* Every synthesised track carries `gaps: synthetic`.
+
+`read` The table's source is Steem's sector-to-track converter, `steemsse-V4.2.0_R10/steem/disk_stw.cpp:397-490`
+(`STtoSTW`), with its geometry in `floppy_disk.cpp:227-300` (`PostIndexGap`, `PreDataGap`, `PostDataGap`,
+`PreIndexGap`, `RecordLength`). `derived` Each row closes the revolution exactly:
+
+| spt | sector | index gap | post-data gap | pre-ID lock-up | track total |
+|---|---|---|---|---|---|
+| 9 | 614 | 60 | 40 `$4E` | 12 `$00` | 60 + 5 526 + 664 = **6 250** |
+| 10 | 614 | 22 | 40 `$4E` | 12 `$00` | 22 + 6 140 + 88 = **6 250** |
+| 11 | **566** | 10 | 1 (`$FF`, no `$4E`) | **3 `$00`** | 10 + 6 226 + 14 = **6 250** |
+| 18, HD | 614 | 60 | 40 `$4E` | 12 `$00` | 60 + 11 052 + 1 388 = **12 500** |
+
+`derived` A 614-byte sector is `12 $00 · A1A1A1 · FE · t s n len · CRC2 · 22 $4E · 12 $00 · A1A1A1 · FB · 512 ·
+CRC2 · 40 $4E`; a 566-byte sector is the same field list with a 3-byte lock-up, no post-data `$4E` and a single
+`$FF` byte, which is what makes eleven of them fit at all — at the recommended geometry eleven are 6 814 bytes,
+and even at the datasheet's minimum gaps (12-byte lock-ups, 24-byte post-data `$4E`) a sector is 598 and eleven
+are 6 578. `derived` (The study's `research/floppy-media-and-images.md` §4.3 says 570 and 6 270 for that
+minimum-gap case; 570 does not reproduce from its own field list — see §11's correction note.)
+
+`read` **Eleven sectors are physically interleaved 6**: `STtoSTW` writes the IDs in the order
+`1 7 2 8 3 9 4 10 5 11 6` (`DISK_11SEC_INTERLEAVE` = 6, `headers/parameters.h:153`; its comment names **Pang**
+as the title that needs it), and `TFloppyDisk::GetIDFields` does the same for its synthetic ID list
+(`floppy_disk.cpp:373`). `derived` The file's logical order is 1..11, so the interleave is a property of the
+**format**, not a guess about the file: 9- and 10-sector tracks are laid out in logical order, 11-sector tracks
+are not.
+
+`read` Hatari is the counter-example that keeps a one-layout rule out: `FDC_ReadTrack_ST`
+(`hatari/src/fdc.c:5414-5527`) builds one 614-byte sector for every spt and pads to `FDC_GetBytesPerTrack`, so
+eleven sectors emit 6 814 bytes into a 6 268-byte track — a stream longer than the revolution the controller
+is timing. `derived` That is exactly the defect `design/disk-path.md` §3 and #128/#129 were written about, at
+the loader's end of it: a track's bytes and a track's duration must agree.
+
+## 5. The five readers
+
+Common to all five: a track is produced as **bytes plus a description**, never as a sector table the machine
+would have to interpret (`design/disk-path.md` §2). The block stream is `DiskLayout.Describe`'s — one pass over
+the bytes for the `A1A1A1` runs and the marks — so a reader never invents an ID or a CRC it did not write.
+
+### 5.1 `.st` — a length and nothing else
+
+`read` (st.c, 94 lines, read in full): sectors concatenated in logical order, track-major, side-minor
+(`TRACK 0 SIDE 0, TRACK 0 SIDE 1, TRACK 1 SIDE 0, …`). No header, no gaps, no IDs, no CRCs, no geometry.
+
+`derived` The loader infers the geometry from the size (§3.1), lays every track out with §4's row for its spt,
+and flags `geometry: inferred`, `gaps: synthetic`, `fdc-status: recomputed`, `fuzzy: none`, `timing: nominal`.
+
+### 5.2 `.msa` — the same bytes, RLE-compressed
+
+`read` Header: `$0E0F`, sectors per track, sides−1, first track, last track (5 big-endian words). Per track, a
+big-endian 16-bit data length: equal to `spt × 512` means the track is stored raw; otherwise the run-length
+form `$E5 <value> <count:16 BE>` (`msa.c:159-233`).
+
+`read` Hatari validates the header (`msa.c:137-140`: magic, end track ≤ 86, start ≤ end, spt ≤ 56, sides ≤ 1,
+file longer than the header) and **clamps an overrunning run to the track's length**
+(`msa.c:203-208`, "Illegal run length -> corrupted disk image?"). `derived` We refuse that case instead: a
+clamped run means the file's track did not decompress to `spt × 512` bytes, and the difference would be silent
+zeros in a payload. Premature EOF is a refusal in both.
+
+`derived` `geometry: declared`, `gaps: synthetic` (the reader knows the track's *length*, not its gaps),
+`fdc-status: recomputed`.
+
+### 5.3 `.dim` — a header, then a `.st`
+
+`read` A 32-byte header (`floppies/dim.c:32-46`, its own layout comment): `$4242` at 0, an auto-detected byte at
+`$02`, the *all sectors / used sectors* byte at `$03`, sides−1 at `$06`, sectors per track at `$08`, starting
+track at `$0A`, ending track at `$0C`, the DD/HD byte at `$0D`, and an 18-byte copy of the BPB at `$0E`. Hatari
+accepts only `all sectors` and a **starting track of 0** (`dim.c:74-84`), then strips 32 bytes and treats the
+rest as `.st`.
+
+`derived` We accept `all sectors` and read the rest of the header rather than requiring it: the DD/HD byte is
+the medium's density (Hatari does not check it — its `$0A` check is the starting track, which is easy to
+misread), and a `.dim` whose starting track is above 0 loads with the tracks below it **absent rather than
+blank**, flagged `geometry: partial`, the same reading `.msa` gets. Hatari refuses that file; the divergence is
+ours on purpose and is recorded here, because a partial image is representable and a refusal would be a
+capability the format has and we do not. `used sectors` is the case that genuinely needs the FAT walked to be
+expanded; it is refused with that reason named (§6) and a follow-up ticket rather than an invented expansion.
+
+### 5.4 `.stx` — Pasti, track by track
+
+`read` File header (16 bytes): `"RSY\0"`, version 3, imaging tool, reserved, track count, revision, reserved.
+Per track (16 bytes): record size, fuzzy count, sector count, track flags, track length (`MFMSize`), track
+number, record type. Per sector (16 bytes): data offset, **bit position**, read time, ID (6 bytes: track, side,
+sector, size code, CRC), FDC flags, reserved. Then the fuzzy mask and the data record
+(`floppies/stx.c:1000-1205`, `research/floppy-media-and-images.md` §5.2 read against it).
+
+`derived` The mapping into the machine:
+
+| `.stx` field | becomes |
+|---|---|
+| track image present (track flag bit 6, + bit 7's 4-byte sync/size header) | `gaps: as-dumped`; the track's bytes are the image, its length is `MFMSize` |
+| no track image | `gaps: synthetic`, sectors placed by §4's row for the track's own sector count — Steem's rule, `read` at `disk_stx.cpp:53-88` (`PostIndexGap() + RecordLength() * i` when `pSectorDesc == NULL`) |
+| `trackLength` | `TrackMap.Length` — a 6 283-byte track stays 6 283, and #129's cadence follows it |
+| sector descriptor `bitPosition` | the sector's order in the synthesised track (and the ID's place) |
+| ID's size code | `ID_Size` — 128/256/512/1024, and a non-standard value is carried, not masked |
+| FDC flags bits 7 (fuzzy), 5 (deleted), 4 (RNF), 3 (CRC) | `BlockFlags.Fuzzy` / `Deleted` / `Rnf` / `CrcError`, and the controller's status is `from-image` |
+| the fuzzy mask | `TrackMap.Mask` (§7) |
+| `ReadTime` and the revision-2 16-byte table | recorded as `timing: declared` and **not applied** (§7) |
+| track number 82/83 | `MaxTrack`/`BeyondDocumentedDrive` (§3.2) |
+
+### 5.5 `.stt` — STEEM's track container
+
+`read` Header `"STEM"`, version 1, flags, all-track flags, track count (≤ 86), sides; then a per-track
+(4-byte offset, 2-byte length) table (`diskman.cpp:6691-6731`). A track is `"TRCK"` + a data-flags word, then a
+**sector section** (IDs, CRC, data offset/length) and/or a **raw section** (a byte stream)
+(`diskman.cpp` §5.2 of the study, and `TFloppyDisk::GetRawTrackData`, `floppy_disk.cpp:561-600`).
+
+`derived` Same mapping as `.stx` where the field exists; `.stt` has **no** fuzzy mask, no timing and no
+per-sector FDC status, so `fuzzy: none`, `timing: nominal`, `fdc-status: recomputed` for every track — and the
+loader must not synthesise the missing status from the bytes it can see (`design/disk-path.md` §6.1's "never
+repair a preserved track").
+
+### 5.6 The provenance row
+
+`derived` Every load yields the six-flag row of `design/disk-path.md` §6.1 — `gaps`, `fdc-status`, `fuzzy`,
+`timing`, `geometry`, `provenance` — and this document adds no seventh. The loaders set it as §5.1–§5.5 say;
+`provenance` (preserved-original / cracked / unknown) is **not** derivable from a container and is the
+catalogue's (#61), arriving with the file's record if it arrives at all.
+
+## 6. What a load refuses, and what it flags
+
+**Ruled** (owner, 2026-11-28: "*1*"): *Refuse only what cannot be represented; flag everything else.*
+
+`derived` **Refused**, each with a named reason the host can show:
+
+| case | why |
+|---|---|
+| a magic that contradicts itself or a file shorter than the header its magic implies | the container is not the format it claims |
+| `"PK"` / `"7z"` (a wrapper) | a zip is a host concern, not a medium; refused by name, not by accident |
+| a `.st` whose size matches no row of §3.1 | the geometry is a guess the table cannot make |
+| an `.msa` whose run overruns the track, or which ends before every track declared | silent zeros would be the alternative |
+| a `.msa`/`.dim` whose declared geometry overruns the file | the same, one level up |
+| a `.dim` with the `used sectors` byte set | it needs the FAT walked; refused with that reason |
+| a `.stx`/`.stt` whose track block runs past its record, whose track length is zero, or whose sector count is 0 with no track image | nothing to lay down, or a truncated record |
+
+`derived` **Flagged, never refused**: bad CRC, RNF, duplicate IDs, non-512 sector sizes, deleted DAMs, a long
+track (6 283), extra tracks (82/83), unknown bytes in a track image, a BPB that disagrees with the medium, an
+extension that disagrees with the magic, and a **partial image** (a `.msa`/`.dim` whose first track is above 0)
+as `geometry: partial`. A `used sectors` `.dim` is the exception above because it cannot be represented, not
+because it is unusual.
+
+`derived` The test of this rule is the corpus: every protection class in the study's §7.1 is *representable*,
+so a refusal on one would refuse the titles this map exists to read. Hatari's `.st` reader validates nothing at
+all and its `.stx` reader fails only on structural overruns — the same shape, less discipline about the sizes.
+
+## 7. The fuzzy mask, and the timing
+
+**Ruled** (owner, 2026-11-28: "*1*"): *The mask lives on the track map and is mixed at read time from machine
+state,* so five reads of a fuzzy byte give five values while two runs of the same schedule stay byte-identical.
+
+`derived` `TrackMap` gains `ImmutableArray<byte>? Mask`, one byte per track byte, null where there is none;
+`read` the convention is Steem's (`floppy_disk.cpp`'s MFM path, `disk_stw.cpp:1168-1244`): the mask is
+`~(read1 ^ read2)`, bit 1 = stable, and a read returns `(data & mask) | (value & ~mask)`. The drive's byte read
+is where the mix belongs — the media supplies bytes and a mask, the drive supplies the value from its own state
+(the byte's read ordinal, the media version, the offset) so the machine stays deterministic and G1/G2 keep
+their meaning. `BlockFlags.Fuzzy` remains what the view colours.
+
+**Ruled** (owner, 2026-11-28: "*1*"): *Record it, do not apply it* — `.stx`'s `ReadTime` and its revision-2
+per-16-byte table are read into the provenance row as `timing: declared`, and the model's cadence stays the
+track's own.
+
+`read` Neither oracle applies what it parses: Hatari reads `ReadTime` and the timing table
+(`floppies/stx.c:1112-1205`) and never uses them — no `pTimingData`, `TimingFlags` or `ReadTime` anywhere in
+`fdc.c`; Steem has no timing field at all. `derived` The limitation is therefore not ours alone, and #127 can
+say "this title measures within-sector rate and we do not model it" instead of passing silently.
+
+## 8. The write-back store (the interface, not its policy)
+
+`design/disk-path.md` §6.1 rules the policy (2026-11-28) and this document only fixes what the loader must own
+for it: an `IMediaStore` per mounted image — `Save(track, side, bytes)` for a sector write **in place**,
+`SaveRaw(bytes)` for a whole track as a **new `.stx`** (auto-converted from `.st`/`.msa`/`.dim`), `Flush` on
+eject/exit, and the `<image>.wpt` sidecar's read-at-mount / write-on-change. A read-only directory downgrades
+to session-only and reports it; the source file's read-only bit is a separate host failure. The store is
+`TheST.Emulator`'s because it needs a path (ADR 0016 §3), and it is #123's to build.
+
+## 9. What pass 1 is handed
+
+`derived` The loader returns an `ImageInfo` beside the media, so `is-what-it-claims`'s pass 1 (#61) never
+re-parses a container:
+
+| field group | contents | source |
+|---|---|---|
+| geometry | tracks, sides, spt, bytes/sector, track length, density, `MaxTrack`, `BeyondDocumentedDrive` | §3 |
+| the boot sector | the raw 512 bytes **and** the decoded BPB fields of §3.3 | the image's track 0 side 0 sector 1 |
+| the volume label | the BPB's 11-byte label at `$2B`, and the root directory's `$08` volume-label entry if it has one | the boot sector, the root directory |
+| the root directory | its entries as 8.3 name, attribute, first cluster, size, date/time — the root is at `reserved + FATs × sectorsPerFAT`, `rootEntries × 32` bytes, so no FAT walk is needed | the medium |
+| provenance | §5.6's six flags | the reader |
+
+`derived` Every field above is reported **as found**: a damaged BPB is reported damaged (the flag of §3.3),
+not repaired, and a root directory that cannot be located is reported absent with the reason. Pass 1's job is
+to compare the claim with the source's advertised strings; a loader that normalised the claim would be
+comparing a value with itself.
+
+## 10. Where the types live, and the one machine change
+
+`derived` In `TheST.Emulator.Media`: `ImageFormat` (`St`, `Msa`, `Dim`, `Stx`, `Stt`), `ImageGeometry`,
+`ImageProvenance` (the six flags), `ImageInfo` (§9), `LoadedImage` (`ImageInfo` + the media), `IMediaStore`,
+and `DiskImageLoader.Open(string path)`. The loader constructs a `DiskMedia`, `SetTrack`s each `TrackMap`, and
+returns the descriptor it built; no `TheST.Machine` type is *re-declared*, and none of these types appears in a
+host signature (ADR 0016 §2).
+
+`derived` **The one machine change this design requires** is §7's mask: `TrackMap` gains a nullable mask and
+the drive's byte read mixes it. It is small but it is not the loader's to make silently — #123 carries it, and
+if it is large enough to disturb the nominal digest it becomes its own machine ticket rather than a slice of
+the reader. Everything else the loader touches already exists: `DiskMedia`, `TrackMap`, `MediaDescriptor`,
+`DiskLayout.Describe`.
+
+## 11. What this document does not decide
+
+- **The flux path** — deferred, `design/disk-path.md` §1's condition.
+- **`used sectors` `.dim`** — refused here (§6); expanding it is a follow-up ticket, named, if the ladder meets
+  one.
+- **The exact `.stt` sector-section semantics** — the study's §5.2 is `documented` from Steem's writer; the
+  reader side is the build's to prove against a file, and a divergence is a finding, not a design change.
+- **The `.wpt` sidecar's file format** — `design/disk-drive-model.md` §5.3 rules the lifecycle; its bytes are
+  the store's (one flag, and the version that wrote it).
+- **`provenance` (preserved-original / cracked)** — the catalogue's (#61), never inferred from a container.
+- **A correction owed to the study**: `research/floppy-media-and-images.md` §4.3 says an 11-sector track at the
+  datasheet minimums is "**570** bytes a sector and 6 270" — 570 does not reproduce from its own field list
+  (12 + 3 + 1 + 4 + 2 + 22 + 12 + 3 + 1 + 512 + 2 + 24 = **598**, so eleven are 6 578). The conclusion
+  stands — eleven do not fit at the minimums, which is why the compressed row exists — but the number is
+  corrected in a dated block rather than carried.
+
+## 12. What would reopen this
+
+| falsifier | reopens |
+|---|---|
+| a title in the validation ladder needs a sector format whose size matches §3.1's table ambiguously and the 500 KB rule picks the wrong reading | §3.1 — the table becomes a per-file choice with a host prompt |
+| an 880 KB `.st` plays differently on the 566-byte row than on the same game's `.stx` | §4 — the layout row, or the interleave |
+| a protection measures within-sector rate and the ladder requires it | §7 — the 16-byte table moves from `declared` to applied (a machine change) |
+| a fuzzy-sector title reads identically five times, i.e. the mixer is not mixing | §7 — the mask's home, or the drive's read |
+| a `.stx` with a track image but no sector descriptors is met | §5.4 — the layout for a track whose sectors are unnamed |
+| a `.dim` with `used sectors` appears in the ladder | §6 — the refusal becomes a FAT walk |
