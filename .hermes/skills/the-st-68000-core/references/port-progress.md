@@ -10,65 +10,64 @@ record.
   stayed closed through every port so far (a port moves placements, not totals — see
   `references/comments-pass.md` §6).
 - The **comments pass has no script family left**: every red shape is a handler, so it waits on its
-  port. `scripts/comments-inventory.py --jobs 10` on the bit-op tree reads **230 of 1 331 shapes red —
-  195 with states missing, 35 order-test only**.
+  port. `scripts/comments-inventory.py --jobs 10` on the shifts tree reads **126 of 1 331 shapes
+  red — 91 with states missing, 35 order-test only**.
 - Ported so far: `MOVE`/`MOVEA`, the ALU longs, the operand pair and the memory tail, the word/byte EA
   class, the immediates, the quicks, the single-operand five, `CMP`/`CMPM`, `MUL`/`DIV`, `JSR`/`JMP`,
-  `CHK`, `ADDA.w`/`SUBA.w`, `ADDX`/`SUBX`, the status moves, and now the **bit operations** (69 shapes,
-  five methods). `IsScripted*` in `M68000.Scripts.cs` is the ledger — one predicate per family, and a
-  family's row in `M68000.Timing.cs` goes when its script lands.
+  `CHK`, `ADDA.w`/`SUBA.w`, `ADDX`/`SUBX`, the status moves, the **bit operations** (69 shapes, five
+  methods) and now the **shifts and rotates** (104 shapes, eight methods). `IsScripted*` in
+  `M68000.Scripts.cs` is the ledger — one predicate per family, and a family's row in
+  `M68000.Timing.cs` goes when its script lands.
 
-## 1. The bit operations — the first port of the campaign, and what it taught
+## 1. The shifts and rotates — the second port, and the pair moved again
 
-`BTST`/`BCHG`/`BCLR`/`BSET` are **five** methods (`BitOperationAsync` the dispatcher, then one per
-mnemonic, plus `BTST Dn,#data`'s own listing `013c`). The ROM shares the state names between the four
-and changes the ALU's text (`bcsr2` is `alu_eor` for BCHG, `alu_or` for BSET), and a state may be named
-once in a method — so the text's owner is the method's owner.
+`ASR`/`ASL`/`LSR`/`LSL`/`ROXR`/`ROXL`/`ROR`/`ROL` are **eight** methods plus a `LineEAsync` dispatcher
+and `ShiftKind`. Eight, for the bit operations' reason one alphabet over: the ROM reuses the whole state
+set (`srrw1`/`sriw1`, `srrw2`, `srrw3`, `nbcr3` for byte and word; `srrl1`…`srrl5` for long; `sftm1`,
+`stmw2`, `morw2` for the memory form) and changes **only the ALU's text** under it. The eight bodies
+differ in the `ShiftKind` and the direction they hand `Shift` — and in nothing else.
 
-- **the register form's clocks are states**: the instruction's one read (`btsr2`/`bcsr2`/`bclr2`), then
-  one 2-clock state below bit 16 (`btsr3`, `bcsr4`, `bclr4`) or two at and above it (`bcsr3`+`bcsr5`,
-  BCLR's three). The old handler's `_own` charged the same total *before* the read.
-- **the memory forms' order** is the reference's: `BTST` `btsm1` + `mmrw3`; `BCHG`/`BSET` `bcsm1` (the
-  read) **before** `bcsm2` (the write); `BCLR` its own `bclm1`/`bclm2` before that shared write.
-- **the PC-relative pair** (`BTST` only, `013a`/`013b`, `083a`/`083b`) is `ReadSmallEaAsync`'s
-  `adsw1`/`adsw2`/`aixl*` with `m_pc` for the base — an extension with no new state line.
-
-The port moved the fold pair and nothing else (`ffd348b5…`/`1e6fab7f…`, desktop 602, pops 34 122.2 —
-same desktop, same pops): an ordering change, the owner's re-bless.
+- **the run's clocks are states**: `srrw3`/`srrl3` is **one state per turn** (the handler had
+  `2 + 2 × count` as the table's `_own`), so the family's data-dependent clock is nameable and gradable.
+- **the register form's bus order did not move** — `ClocksAsync(_own, prefetch: true)` issues the read
+  before its charge, and `--reads` over the 2 500 records of `ASR.w` is identical on both trees.
+- **the memory form's read order did**: `stmw2` (the closing read) before `morw2` (the write), where the
+  handler read, wrote and fetched last. That is `bcsm1`/`bcsm2` one family over, and it is what moved
+  the pair — to `7f146ce6…` / `71ea4c13…`, desktop 602, 34 122.2 pops, the third re-bless of the
+  campaign (`2aab2fd`, the owner's).
+- **`--complete` reads 0 at all 432 legal opcodes** of the family: the loop is one state repeated, so
+  the `MUL`/`DIV` inversion does not appear. `nbcr3` is shared with `NBCD` — `--complete --op 4800`
+  still reads red on `nbcr1`/`nbcr2`, so `NBCD` is not half-closed by it.
 
 ## 2. The work order left, by measured shape
 
 | family | shapes | | family | shapes |
 |---|---|---|---|---|
-| shifts and rotates (13 each, eight mnemonics) | 104 | | `MOVEM` (both sizes, both directions) | 28 |
-| `Scc` + `TAS` | 16 | | `LEA` / `PEA` | 7 / 7 |
-| BCD (`NBCD` 8, `ABCD` 2, `SBCD` 2) | 12 | | `MOVEP` | 4 |
-| `EXG` | 3 | | `Bcc` | 2 |
-| one each: `DBcc`, `EXT`, `LINK`, `MOVEQ`, MOVE from/to USP, `RTE`, `RTR`, `RTS`, `STOP`, `SWAP`, `TRAPV` | 12 | | | |
+| `MOVEM` (both sizes, both directions) | 28 | | `Scc` + `TAS` | 16 |
+| `LEA` / `PEA` | 7 / 7 | | BCD (`NBCD` 8, `ABCD` 2, `SBCD` 2) | 12 |
+| `MOVEP` | 4 | | `EXG` | 3 |
+| `Bcc` | 2 | | one each: `DBcc`, `EXT`, `LINK`, `MOVEQ`, MOVE from/to USP, `RTE`, `RTR`, `RTS`, `STOP`, `SWAP`, `TRAPV` | 12 |
 
 The 35 order-test-only shapes are `DIVU`/`DIVS`/`MULS` (11 each — the loop-listing question) and the two
 `ILLEGAL_LINE` entries; they are the owner's, not a work queue.
 
-## 3. Next: the shifts and rotates (104)
+## 3. Next: `MOVEM` (28)
 
-The inventory already names their states per shape, which is the batch in miniature:
-
-- register forms: `sriw1` (382), `srrw1` (381), `srrw2` (383), `srrw3` (2d3), `nbcr3` (253); the longs
-  `sril1` (386), `srrl2` (387), `srrl3` (2d7), `srrl4` (257), `srrl5` (306);
-- memory forms: `sftm1` (3c7) + `stmw2` (304).
-
-**`nbcr3` is shared with `NBCD`** — naming it in the shifts' method makes it a second home for
-`NBCD`'s listing; check `--complete --op 4800` before and after. The shift's clock is `2 + 2 × count`
-and the listing's loop repeats, so expect `--complete` ≠ 0 on the loop (the `MUL`/`DIV` finding,
-`comments-pass.md` §1c) — do not move a line to chase it. `ASR`'s flags first: C and X are **not** zero
-past the width (SKILL.md's row on `ASR`), which cost a session.
+Its walk is `step_movem`'s hand-written loop in `M68000.Instructions.cs`, so `push*`/`popm*` have no C#
+to sit above: the port is a rewrite of the walk into states, not a re-order. Read the listing first —
+`48a7` is `push1 push2 push5 push3 mmrw3` — then sweep both directions and both sizes, the masks' own
+predecrement/postincrement classes, and the illegal forms row 81 traps (`0x48d8`/`0x48f8` storing to
+`(An)+`). Then `Scc` + `TAS` (16) — `Scc` on memory **reads the byte it writes** (`adrw2` →
+`sccb2`/`sccb3` → `morw2`) and `TAS`'s memory idle is `tasm1` — then the BCD group (12, where `nbcr3`
+already has a home in the shifts' methods and `nbcr1`/`nbcr2` do not), then `LEA`/`PEA` (`leax0`/`leax4`,
+`peax0`/`peax4`), `MOVEP`, `EXG`, `Bcc` and the twelve one-shape families.
 
 ## 4. Verification, unchanged
 
 `--failures` before and after (the failure **set** *and* the first differing field); `--corpus mame`
 whole (317 500 both columns); `comment-states --check` on the ten `Cpu/*.cs`; `--complete` at **every**
 legal opcode of the family (the sweep is cheap: `xargs -P 10`); `boot --frames 800` from the repo root
-for the folds, and `validation-harness diff` + `--trace <record>` when they move; `G8` three
+for the folds, and `validation-harness diff` + `--trace <record>` + `--reads` when they move; `G8` three
 interleaved Release pairs on a quiet host (`ps -eo pid,pcpu,args | grep validation-harness`, load < 1).
 Environment in the same command:
 `export DOTNET_ROOT=/opt/data/.dotnet PATH=/opt/data/.dotnet:$PATH DOTNET_SYSTEM_GLOBALIZATION_INVARIANT=1`.

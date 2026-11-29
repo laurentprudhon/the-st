@@ -279,6 +279,29 @@ in; never name a head in two `case`s to force a listing complete.
   A shared helper may serve a new class with **no new state line** when the class reuses its states
   (`adsw1`/`adsw2` with `m_pc` for the base) — say so in the branch's prose, never name them again.
 
+- **A family whose mnemonics share every state and differ only in the ALU's text is one method *per
+  mnemonic*, even when the bodies are then identical but for two constants.** The shifts and rotates are
+  eight — `srrw3` is `alu_asr` for `ASR` and `alu_lsr` for `LSR`, and the long form's four rotates all
+  render `alu_asl32`/`alu_asr32`, which is the generator's text and is copied as it stands. `ShiftKind`
+  exists so the eight bodies differ in exactly the two arguments the listing's ALU text names: the ROM
+  duplicates the script per ALU op, so the C# duplicates, which is `bcsr2`'s ruling one alphabet over.
+- **`ClocksAsync(_own, prefetch: true)` issues the prefetch *before* the charge**, so a handler whose row
+  says "the family's own work, before its closing fetch" in fact reads and *then* charges. A port that
+  moves the read to the top of the script therefore changes nothing on the bus: the shifts' register form
+  is byte-identical in `--reads` before and after. Read `ClocksAsync` before writing a placement claim
+  from a timing row — the only mover that session was the memory form's read-before-write.
+- **A loop that is one state repeated reads `--complete` 0.** The shifts' `srrw3`/`srrl3` are a single
+  state per turn, not `MUL`/`DIV`'s interleaved chains, so the loop finding does not appear: all 432
+  legal opcodes of the family read 0 first try. Do not expect the `MUL`/`DIV` inversion by reflex.
+- **A state a new port names can half-close a family nobody ported, and the neighbour's opcode is the
+  check.** `nbcr3` is both the shifts' exit and `NBCD`'s, so naming it in the eight shift methods leaves
+  `--complete --op 4800` still red on `nbcr1`/`nbcr2` (NBCD stays counted) but *excludes* `nbcr3` from
+  that listing's order test. Run the neighbour before and after (`4800`, `4810`) and say so in the port.
+- **A stale doc sentence survives its fix, and only the body is graded.** `Shift`'s summary said `ASR`'s
+  `C` and `X` come out zero past the width while its body — and the `ASR` session's finding — says the
+  sign keeps propagating. When a verified helper moves, re-read its prose against its body: the corpus
+  grades the body, and the summary ships with it.
+
 ## 1d. The inventory: one opcode per instruction shape
 `python3 scripts/comments-inventory.py --jobs 10 --out /tmp/comments-inventory.txt` (in the repo, ~6 min)
 answers "how much of the pass is left" — and hand-picked opcode lists do not. The corpus carries **41 766
@@ -424,6 +447,13 @@ That makes the folds row the port's second verdict, and a red one is **not** a b
 Then stop: a moved pair is the owner's re-bless (`the-st-94-port-next.md` §2), the commit stays local,
 and the re-bless edits `EXPECT_DIGEST`/`EXPECT_STREAM`/`EXPECT_DESKTOP` in `scripts/cpu-shape-check.sh`
 and nothing else in that file.
+
+**A third:** measure *which* placement moved before writing it down. The instruments separate cleanly —
+`--trace <record>` on both trees for the bus order (a memory shift is `r operand, r prefetch, w write` in
+the reference and was `r, w, r`), `--reads` over a whole file for the fetch addresses (identical on both
+trees means no fetch moved, whatever the code reads like), and `diff --a/--b` on the two folds for the
+first differing batch and instant. A port can move the pair with its memory form alone while its register
+form is unchanged; a sentence claiming the register form moved is a sentence no instrument here supports.
 
 A second trap of the same batch: **the surest sign a port is clock-neutral is that its own file is
 exact-clock before and after.** The bit operations were; what moved was the placement of the register
