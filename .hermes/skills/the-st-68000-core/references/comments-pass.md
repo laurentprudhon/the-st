@@ -233,7 +233,10 @@ in; never name a head in two `case`s to force a listing complete.
   jammed against `m_aob` come from.
 - **An `ours:` paragraph goes above the state lines it qualifies, with a bare `//` between.** Placed after
   one, it is read as that block's continuation and its last token becomes the 'charge', so the finding lands
-  on the line *before* it ('carries no charge', or a wrong charge) and points at the wrong line.
+  on the line *before* it ('carries no charge', or a wrong charge) and points at the wrong line. Worth
+  repeating because the failure looks like a padding problem: five state lines in a `MOVEM` method each read
+  'carries no charge' and every one of them was a well-padded line whose block ended in prose — hoist the
+  paragraph, add the bare `//`, and all five clear at once.
 - **Find a line with `grep -n` on a unique state line, then read a 30-line window.** A loose range like
   `sed -n '/case 2: /,/case 3:/p'` over a 3 800-line file matches every `case 2` in it and dumps tens of
   kilobytes into the transcript — the anchors worth having are the state lines themselves.
