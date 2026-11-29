@@ -109,6 +109,37 @@ public sealed class SystemControlUnit : Chip
     public int CurrentGroupIndex => _groupIndex;
     public bool DisplayWindowOpen => _de;
 
+    // ---- the witness's window (#132) -------------------------------------------------------
+    /// <summary>
+    /// The chip's counters as one value, for the per-wake trace. Fields, never register accesses: a
+    /// bus access <i>is</i> a wake (the CPU's own 38 002 a frame), so a trace that read $FF8201
+    /// through the address window would be measuring itself.
+    /// </summary>
+    public readonly record struct TraceSample(
+        int Line, long LineStart, int Group, bool De, bool Blank, bool Vbl, bool Hbl,
+        int ResolvedLevel, int MemConfig, bool RomAtZero);
+
+    public TraceSample Sample() =>
+        new(_line, _lineStart, _groupIndex, _de, _blank, _vbl, _hbl, _resolvedLevel, _memConfig, _romAtZero);
+
+    /// <summary>
+    /// The register file's answers at an instant, folded: the 8 KB byte store the decode reads
+    /// $FF8000–$FF9FFF out of, plus the two scalars <c>$FF8001</c> answers from. The grid samples this
+    /// at a fixed instant; 8 KB of hex a sample is not a trace, and the fold is what a divergence
+    /// needs — the check names the line, and the golden's neighbour shows the values around it.
+    /// </summary>
+    public ulong RegistersFold()
+    {
+        ulong fold = TraceFold.Offset;
+        foreach (byte value in _regs)
+        {
+            fold = TraceFold.Mix(fold, value);
+        }
+
+        fold = TraceFold.Mix(fold, _memConfig);
+        return TraceFold.Mix(fold, (ulong)(_romAtZero ? 1 : 0));
+    }
+
     /// <summary>The line the beam is on at an instant — the piece of state Video needs from here.</summary>
     public int LineAt(long instant) => (int)((instant / LineTicks) % LinesPerFrame);
 

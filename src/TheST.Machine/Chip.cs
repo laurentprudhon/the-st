@@ -40,6 +40,19 @@ public abstract class Chip
     /// <summary>How many wakes this chip is currently waiting for. Zero means it is running or finished.</summary>
     public int Armed { get; private set; }
 
+    /// <summary>
+    /// Why the engine last resumed this chip (#132's witness). Written by the engine's Debug wake
+    /// instrument at the instant of dispatch, before the chip runs, so a sample taken at a wake says
+    /// <i>why</i> and not only <i>when</i>: a trace line that carried an instant and three counters
+    /// would tell the session reading a divergence when it moved and never what moved it.
+    ///
+    /// <para>
+    /// The write is a partial method's body, so a Release build carries neither it nor the reason's
+    /// construction — the field then stays at its default and nothing pays for it (ADR 0008 §6).
+    /// </para>
+    /// </summary>
+    public WakeReason LastWake { get; internal set; }
+
     /// <summary>Bumped whenever a wake fires: every wake armed under an older token is stale.</summary>
     internal long WakeToken { get; private set; }
 

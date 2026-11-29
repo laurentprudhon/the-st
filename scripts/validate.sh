@@ -9,8 +9,10 @@
 # half of G3
 # (assertions 1, 2, 6 and 7 must stay silent through every run), G7 (retention under a live reader),
 # ADR 0008 §6's "never release" (the digest is absent from a Release build), ADR 0014's falsifier
-# (no chip holds a store), the boot to the GEM desktop (G5, G6), G1/G2 on that boot, and G8 — the
-# frame budget, in Release, with the host and the crossing count it was measured at.
+# (no chip holds a store), the witness (#132: the System Control Unit's and Timers and events'
+# per-wake traces against their goldens, and each one's boot hash chain), the boot to the GEM desktop
+# (G5, G6), G1/G2 on that boot, and G8 — the frame budget, in Release, with the host and the crossing
+# count it was measured at.
 #
 # Rows NOT run here, and who owns them: M1 is the owner's (the pixels have no automatic witness).
 #
@@ -175,6 +177,28 @@ if harness Debug check-view | tee "$stampdir/check-view.log"; then
     ok "view: $(grep -c '   ok ' "$stampdir/check-view.log") assertions"
 else
     bad "view"
+fi
+
+# ---- the witness (#132) --------------------------------------------------------------------
+# The boot pair says *that* something moved and never what, and it cannot see anything the machine
+# does not record: a register nobody reads, the counters between records, `nextDeadline` at all. These
+# two rows are the campaign's permission to refactor: a per-wake trace of each of the first two chips
+# on a short scripted workload (a committed golden, `--re-bless` the only way it changes) and the
+# boot's per-wake hash chain (the long leg, folded, with the ladder a bisect halves). Both are Debug
+# instruments — the engine's wake sink is compiled out of Release (ADR 0008 §6) — and neither writes
+# a record, issues a bus access to sample a chip, or adds a wake to observe one.
+step "witness — the System Control Unit's per-wake trace and the boot's chain (#132)"
+if harness Debug check-scu-trace | tee "$stampdir/check-scu-trace.log"; then
+    ok "scu-trace: golden $(grep -oE 'sha256 [0-9a-f]{16}' "$stampdir/check-scu-trace.log" | head -1 | cut -d' ' -f2)…, $(grep -oE '[0-9,]+ wakes' "$stampdir/check-scu-trace.log" | head -1)"
+else
+    bad "scu-trace — see $stampdir/check-scu-trace.log"
+fi
+
+step "witness — Timers and events' per-wake trace and the boot's chain (#132)"
+if harness Debug check-mfp-trace | tee "$stampdir/check-mfp-trace.log"; then
+    ok "mfp-trace: golden $(grep -oE 'sha256 [0-9a-f]{16}' "$stampdir/check-mfp-trace.log" | head -1 | cut -d' ' -f2)…, $(grep -oE '[0-9,]+ wakes' "$stampdir/check-mfp-trace.log" | head -1)"
+else
+    bad "mfp-trace — see $stampdir/check-mfp-trace.log"
 fi
 
 # ---- G7: a ring never answers from outside its window ------------------------------------
@@ -378,7 +402,7 @@ echo
 if [ "$fail" -eq 0 ]; then
     echo "PASS — G1 and G2 green on the synthetic trace and on EmuTOS's own boot; G3's assertions"
     echo "       silent through both; G4; G5, G6 and G8 on a boot that reaches the GEM desktop; G7;"
-    echo "       the stores' boundary intact; no digest in Release."
+    echo "       the stores' boundary intact; no digest in Release; the witness (#132) green on both chips."
     echo "       Not proven here: M1 (the owner's eyes). That row is #12's and is never automated."
     exit 0
 fi

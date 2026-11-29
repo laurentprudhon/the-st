@@ -1,0 +1,20 @@
+# the-st — the witness: the boot's per-wake hash chain (#132)
+# chip: TimersAndEvents
+# the boot is the hash-chain leg: one sha256 over every wake and every grid sample,
+# the line count, the first and last lines, and a ladder of rungs — frames, frames/2, … —
+# that a bisect halves through until a rung agrees with the golden.
+image=etos256uk.img
+image_sha256=3bfdc561eb193a8f65aa772169aa2aca241015a2bad9388a2fea3326b1b0aeb0
+frames=100
+grid_ticks=5000
+wakes=41214
+grid_samples=12800
+rung 1 f176c33f4c4f018a935b2c80f27ec00d4cb84ba3eae589f57cff964b0a4d6079
+rung 3 9704dcbcb1089ebd84cb9a97ac96a11a09ef9c0abf05ebdd9db9b10b72760460
+rung 6 469da8ad1cf2eeabf177deb85282c8214c45a9a942ca92fa8c0b78e465a72203
+rung 12 1cc04e3df338151b74935548d2f528c4ea5d295f91e492f8ba3d057e04e350d0
+rung 25 767f412d87cb3e62191f96f1532293325f35ba122e2c8b4abacb277fcacaa99c
+rung 50 6016e0084a1ee5d5965b39c7e874996561cf0432a153ab962ec661db48509d43
+rung 100 3d05e65b5b40131aa3eeb615be2c22344fb242d4b9de1468818f66bb08ecdf78
+first=79928 wire:DE#16422 b=0 c=0 d=0 cexp=none dexp=none bexp=none crem=0 pend=0000 en=0000 msk=0000 ins=0000 irq=0 dl=none recs=0 fold=cbf29ce484222325
+last=63950136 wire:DE#11966458 b=256 c=192 d=2 cexp=64009464 dexp=none bexp=none crem=0 pend=0000 en=1460 msk=1460 ins=0000 irq=0 dl=64009464 recs=0 fold=cbf29ce484222325

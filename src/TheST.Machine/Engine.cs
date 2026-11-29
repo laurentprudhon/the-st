@@ -323,6 +323,7 @@ public sealed partial class Engine
         Action continuation = chip.TakeDate();
         chip.Disarm();
         chip.Clock = t;
+        WakeDispatch(chip, WakeReason.AtDate);
         BeforeResume(chip);
         continuation();
         AfterResume(chip);
@@ -368,7 +369,7 @@ public sealed partial class Engine
         if (t <= MachineTime)
         {
             AppendRecordAndFire(t, channel, chip.Id, mask, value);
-            Enqueue(new Resume(chip, continuation, t, token));
+            Enqueue(new Resume(chip, continuation, t, token, WakeReason.OnOwnWrite(channel)));
         }
         else
         {
@@ -391,7 +392,7 @@ public sealed partial class Engine
 
         if (t <= MachineTime)
         {
-            Enqueue(new Resume(chip, continuation, MachineTime, token));
+            Enqueue(new Resume(chip, continuation, MachineTime, token, WakeReason.AtDate));
             return;
         }
 
@@ -447,7 +448,7 @@ public sealed partial class Engine
         if (instant <= MachineTime)
         {
             // a date already reached: resolve on the stack, no wake at all
-            Enqueue(new Resume(chip, continuation, MachineTime, chip.WakeToken));
+            Enqueue(new Resume(chip, continuation, MachineTime, chip.WakeToken, WakeReason.AtDate));
             return;
         }
 
@@ -540,6 +541,7 @@ public sealed partial class Engine
                 // can then neither read nor write an earlier instant (assertion 7).
                 resume.Chip.Disarm();
                 resume.Chip.Clock = t;
+                WakeDispatch(resume.Chip, resume.Reason);
                 BeforeResume(resume.Chip);
                 resume.Continuation();
                 AfterResume(resume.Chip);
@@ -549,7 +551,7 @@ public sealed partial class Engine
                 AppendRecordAndFire(t, apply.Channel, apply.Driver, apply.Mask, apply.Value);
                 if (apply.Waiter is { } waiter && apply.WaiterContinuation is { } continuation)
                 {
-                    Enqueue(new Resume(waiter, continuation, t, apply.WaiterToken));
+                    Enqueue(new Resume(waiter, continuation, t, apply.WaiterToken, WakeReason.OnOwnWrite(apply.Channel)));
                 }
 
                 break;
@@ -583,7 +585,7 @@ public sealed partial class Engine
             subscribers.RemoveAt(index);
             if (subscriber.Token == subscriber.Chip.WakeToken)
             {
-                Enqueue(new Resume(subscriber.Chip, subscriber.Continuation, t, subscriber.Token));
+                Enqueue(new Resume(subscriber.Chip, subscriber.Continuation, t, subscriber.Token, WakeReason.OnWire(channel, seq)));
             }
             else
             {
@@ -664,6 +666,7 @@ public sealed partial class Engine
     // harness only — never release").
     partial void BeforeBatch(long instant);
     partial void AfterBatch(long instant);
+    partial void WakeDispatch(Chip chip, in WakeReason reason);
     partial void BeforeResume(Chip chip);
     partial void AfterResume(Chip chip);
     partial void AfterRecordAppended(in Record record);
@@ -678,11 +681,14 @@ public sealed partial class Engine
         public long Instant { get; } = instant;
     }
 
-    sealed class Resume(Chip chip, Action continuation, long instant, long token) : Entry(instant)
+    sealed class Resume(Chip chip, Action continuation, long instant, long token, WakeReason reason) : Entry(instant)
     {
         public Chip Chip { get; } = chip;
         public Action Continuation { get; } = continuation;
         public long Token { get; } = token;
+
+        /// <summary>Why this resume fires — the witness's one fact the chip cannot observe (#132).</summary>
+        public WakeReason Reason { get; } = reason;
     }
 
     sealed class ApplyWrite(

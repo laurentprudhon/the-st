@@ -10,6 +10,9 @@
 //   check-cadence      #128/#129 — the byte instants on a track that is not 6 250 bytes, drive's included.
 //   check-view         #126 — the drive view's projection, in TheST.Emulator: the geometry, the seam,
 //                      the seek, the window and the splice, NoDisk — §6's E5 rows as assertions.
+//   check-scu-trace    #132 — the witness: a per-wake trace of the System Control Unit, a committed
+//                      golden, the boot's hash chain, and a re-bless that prints its diff.
+//   check-mfp-trace    #132 — the same instrument for Timers and events.
 //   run            G1/G2 — the synthetic trace, ended by a byte-identical run.digest.
 //
 // The exit code is the verdict. Frames are never compared (validation.md §2) and sound is not in the
@@ -58,6 +61,22 @@ internal static class Program
             case "check-loader":
                 return LoaderChecks.Run();
 
+            case "check-scu-trace":
+#if DEBUG
+                return ChipTraceChecks.Run(ChipTraceChecks.Kind.Scu, args[1..]);
+#else
+                Console.Error.WriteLine("check-scu-trace: the witness is a Debug instrument — the engine's wake sink is compiled out of Release (ADR 0008 §6)");
+                return 1;
+#endif
+
+            case "check-mfp-trace":
+#if DEBUG
+                return ChipTraceChecks.Run(ChipTraceChecks.Kind.Mfp, args[1..]);
+#else
+                Console.Error.WriteLine("check-mfp-trace: the witness is a Debug instrument — the engine's wake sink is compiled out of Release (ADR 0008 §6)");
+                return 1;
+#endif
+
             case "image-report":
                 return ImageReport.Run(args[1..]);
 
@@ -105,6 +124,12 @@ internal static class Program
               check-view                         #126: the drive view's projection against §6's E5 rows
               check-loader                       #123: the five image readers, the geometry table, the
                                                  layout, the mask and the write-back store
+              check-scu-trace [--re-bless] [--scripted-only | --boot-only] [--boot N]
+                                                 #132: the witness — one line per System Control Unit
+                                                 wake (a golden), and the boot's per-wake hash chain.
+                                                 --re-bless rewrites the golden and prints its summary
+              check-mfp-trace [--re-bless] [--scripted-only | --boot-only] [--boot N]
+                                                 #132: the same instrument for Timers and events
               image-report [--tracks] PATH...     #123: what the loader makes of a real file — geometry,
                                                  the six flags, the sectors and a digest of each
               boot [--frames N] [--inject] [--out DIR] [--image PATH] [--trace]

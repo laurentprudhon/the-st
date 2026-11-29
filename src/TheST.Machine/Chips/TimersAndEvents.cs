@@ -587,6 +587,50 @@ public sealed class TimersAndEvents : Chip
     /// <summary>The GPIP line levels — sampled by a read, never a wake.</summary>
     public byte Gpip => _r[0x01];
 
+    // ---- the witness's window (#132) -------------------------------------------------------
+    /// <summary>
+    /// The chip's counters as one value, for the per-wake trace. The three expiries are here because
+    /// a wake's <c>nextDeadline</c> is only their minimum: a change that moves Timer B's date while
+    /// Timer C's is earlier moves nothing the engine can see, and that is exactly the kind of fact
+    /// this instrument exists to make visible. <c>CRemainder</c> is the 625/48 carry in 1/48 tick —
+    /// printed because a rounding change and a behaviour change would otherwise read the same.
+    /// </summary>
+    public readonly record struct TraceSample(
+        int TimerB, int TimerC, int TimerD, long CExpiry, long DExpiry, long BExpiry, long CRemainder,
+        ushort Pending, ushort Enabled, ushort Masked, ushort InService, bool Irq);
+
+    public TraceSample Sample() =>
+        new(_bCounter, _cCounter, _dCounter, _cExpiry, _dExpiry, _bExpiry, _cRemainder,
+            _pending, _enabled, _masked, _inService, _irqAsserted);
+
+    /// <summary>
+    /// The register file's answers at an instant: what a read of each of the 64 addresses would answer,
+    /// taken from the chip's own read path and appended to no log. This is the one register file small
+    /// enough to print whole, so the grid prints it whole — 128 hex characters a sample.
+    /// </summary>
+    public string RegisterFileAnswers()
+    {
+        Span<byte> file = stackalloc byte[0x40];
+        for (int index = 0; index < file.Length; index++)
+        {
+            file[index] = (byte)ReadRegister(index);
+        }
+
+        return Convert.ToHexString(file).ToLowerInvariant();
+    }
+
+    /// <summary>The same answers, folded — the grid's comparable word, beside the hex.</summary>
+    public ulong RegistersFold()
+    {
+        ulong fold = TraceFold.Offset;
+        for (int index = 0; index < 0x40; index++)
+        {
+            fold = TraceFold.Mix(fold, (byte)ReadRegister(index));
+        }
+
+        return fold;
+    }
+
     void EvaluateEdges(long instant)
     {
         // a level change on an input line sets its pending bit when GPIP ⊕ AER falls to zero

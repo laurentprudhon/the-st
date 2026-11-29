@@ -87,6 +87,35 @@ public sealed partial class Engine
     /// <summary>Batches drained so far: one digest word each.</summary>
     public long Batches => _digestWords.Count;
 
+    // ---- the witness's sink (#132) -----------------------------------------------------------
+    // One call per resume, after the chip has run and re-armed, and only when a caller asked for it:
+    // the delegate is null in every other Debug run, so the boot's own instruments pay one branch a
+    // resume and nothing else. The values are all numbers — no string is built here, because the boot
+    // leg folds ~10 000 wakes a frame and a per-wake allocation is a GC storm dressed as an instrument.
+    //
+    // What the sink is handed is the ticket's schema and nothing more: the instant, the reason the
+    // engine dispatched the resume, the chip's next deadline (`HasDate` after the chip re-armed — the
+    // date it will wake on next, or `long.MaxValue` when it holds none), the records the wake
+    // appended (count, and a fold of their contents), and the chip itself, from which the caller
+    // samples the fields it knows by name. Never a bus access: reading a register through the
+    // address window *is* a wake, and the MFP latches on the read besides.
+    public Action<Chip, WakeFact>? WakeSink { get; set; }
+
+    /// <summary>One wake, as the engine saw it — the witness's per-decision fact (#132).</summary>
+    public readonly record struct WakeFact(long Instant, WakeReason Reason, long Deadline, int Records, ulong RecordsFold);
+
+    /// <summary>
+    /// The records the wake being reported appended, in append order — anchors included, since
+    /// ADR 0008 §6's internal logs are part of what the chip publishes. Valid only inside the sink.
+    /// </summary>
+    public ReadOnlySpan<Record> WakeRecords => _wakeRecords.AsSpan(0, _wakeRecordCount);
+
+    readonly Record[] _wakeRecords = new Record[WriteCapPerResume];
+    int _wakeRecordCount;
+    ulong _wakeFold;
+
+    partial void WakeDispatch(Chip chip, in WakeReason reason) => chip.LastWake = reason;
+
     // ---- assertion bookkeeping ---------------------------------------------------------------
     long _previousInstant = long.MinValue;   // 1
     bool _inResume;                          // 6
@@ -158,6 +187,19 @@ public sealed partial class Engine
         if (_inResume)
         {
             _recordsThisResume++;
+
+            // the wake's own records, for the witness (#132): folded, and kept up to the write cap so
+            // a scripted trace can print them. A run with no sink pays for the branch and nothing more.
+            if (WakeSink is not null)
+            {
+                _wakeFold = Mix(_wakeFold, (ulong)record.Instant);
+                _wakeFold = Mix(_wakeFold, ((ulong)(byte)record.Channel.Kind << 8) | record.Channel.Id);
+                _wakeFold = Mix(_wakeFold, ((ulong)(uint)record.Driver << 32) | ((ulong)record.Mask << 16) | record.Value);
+                if (_wakeRecordCount < _wakeRecords.Length)
+                {
+                    _wakeRecords[_wakeRecordCount++] = record;
+                }
+            }
         }
 
         _batchRecords.Add(record);
@@ -167,6 +209,8 @@ public sealed partial class Engine
     {
         _inResume = true;
         _recordsThisResume = 0;
+        _wakeRecordCount = 0;
+        _wakeFold = FnvOffset;
     }
 
     // 6 — writes per resume below the cap. A chip that exceeds it has a loop with no suspension in it.
@@ -177,6 +221,16 @@ public sealed partial class Engine
         {
             throw Fail(6, $"{chip.Name} appended {_recordsThisResume} records in one resume (cap {WriteCapPerResume})");
         }
+
+        // The witness, at the one place every resume passes: the chip has run and re-armed, so the
+        // date it holds now is the one its *next* wake will fire on — `nextDeadline`, the value a
+        // behaviour change moves and no record carries.
+        WakeSink?.Invoke(chip, new WakeFact(
+            chip.Clock,
+            chip.LastWake,
+            chip.HasDate ? chip.DateInstant : long.MaxValue,
+            _recordsThisResume,
+            _wakeFold));
     }
 
     // 1 (second half) — a record is never dated before the batch being drained. A chip may be behind
