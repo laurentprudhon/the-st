@@ -5,7 +5,8 @@ skill `the-st-research-studies` (`references/book-chapter.md`) open; this brief 
 
 ## State
 
-- Repo `/opt/data/the-st` (shared tree) at **`2af0bb6`** = `origin/main`, `git status --short` empty. Work in a
+- Repo `/opt/data/the-st` (shared tree) at **`4c342d1`** = `origin/main`, `git status --short` empty. (`2af0bb6`
+  shipped Part 5A; the commit after it is the skills reconcile, `book/` unchanged.) Work in a
   worktree (`git worktree add ../the-st-wt/<topic> -b <topic> origin/main`).
 - Book: **31 of 44 chapters written**, gate green (`scripts/verify-book.sh` → "the book is green", 31/31, five
   fixtures still failing for their own reason). Part 4 is complete; **Part 5 is 4 of 7**.
