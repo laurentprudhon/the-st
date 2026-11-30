@@ -370,10 +370,11 @@ public sealed partial class M68000
         }
 
         // MOVEP sits in the bit-operation block's space: mode 001 (address-register direct, which no bit
-        // operation can use) with bit 8 set. Its own bits 7-6 are the form, so a word form has size 0 —
-        // testing size here sent every MOVEP.w memory → register into the bit-operation path instead,
+        // operation can use) with bit 8 set — and it is a script now (M68000.Scripts.cs: mpiw1…mpol3),
+        // its four byte accesses being the states. Its own bits 7-6 are the form, so a word form has
+        // size 0 — testing size here sent every MOVEP.w memory → register into the bit-operation path,
         // where it silently did nothing.
-        if ((op & 0x0100) != 0 && mode == 1)
+        if (IsScriptedMovep(op))
         {
             await MovepAsync(op);
             return;
@@ -530,67 +531,6 @@ public sealed partial class M68000
         await ClocksAsync(_own);
         _own = 0;
         await RefillAsync(_au);
-    }
-
-    /// <summary>
-    /// MOVEP — alternating bytes between a data register and memory, high byte first, odd addresses
-    /// skipped (UM §4.2). Its four forms are bits 7-6: 10 and 11 are Dn to memory, word then long.
-    /// </summary>
-    async ValueTask MovepAsync(ushort op)
-    {
-        int dataReg = (op >> 9) & 0x7;
-        int addressReg = op & 0x7;
-        int form = (op >> 6) & 0x3;
-
-        uint address = GetA(addressReg) + (uint)(short)await FetchAsync();
-        if (_busFaulted) return;
-
-        // Bits 7-6: 00 and 01 are memory → register (word, long), 10 and 11 are register → memory.
-        bool toMemory = form >= 2;
-        bool isLong = (form & 1) != 0;
-
-        if (toMemory)
-        {
-            uint value = _d[dataReg];
-            if (isLong)
-            {
-                await WriteByteAsync(address, (byte)(value >> 24));
-                await WriteByteAsync(address + 2, (byte)(value >> 16));
-                await WriteByteAsync(address + 4, (byte)(value >> 8));
-                await WriteByteAsync(address + 6, (byte)value);
-            }
-            else
-            {
-                await WriteByteAsync(address, (byte)(value >> 8));
-                await WriteByteAsync(address + 2, (byte)value);
-            }
-
-            if (_busFaulted) return;
-        }
-        else
-        {
-            uint value = 0;
-            if (isLong)
-            {
-                value = (uint)await ReadByteAsync(address) << 24;
-                if (_busFaulted) return;
-                value |= (uint)await ReadByteAsync(address + 2) << 16;
-                if (_busFaulted) return;
-                value |= (uint)await ReadByteAsync(address + 4) << 8;
-                if (_busFaulted) return;
-                value |= await ReadByteAsync(address + 6);
-            }
-            else
-            {
-                value = (uint)await ReadByteAsync(address) << 8;
-                if (_busFaulted) return;
-                value |= await ReadByteAsync(address + 2);
-            }
-
-            if (_busFaulted) return;
-            _d[dataReg] = isLong ? value : (_d[dataReg] & 0xFFFF0000) | value;
-        }
-
     }
 
     // ---- line 4 ----------------------------------------------------------------------------

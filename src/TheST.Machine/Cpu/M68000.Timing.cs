@@ -98,8 +98,14 @@ public sealed partial class M68000
                     return 0;
                 }
 
-                // MOVEP and the encodings no script claims: their bus cycles are the whole
-                // instruction — `MOVEP` is four byte accesses and no residue (5 000 records exact)
+                // MOVEP is a script too (M68000.Scripts.cs): `mpiw1`…`mpol3` are its four byte
+                // accesses, and the family has no residue at all (5 000 records exact before the port)
+                if (IsScriptedMovep(op))
+                {
+                    return 0;
+                }
+
+                // the encodings no script claims: their bus cycles are the whole instruction
                 return 0;
 
             case 0x4:

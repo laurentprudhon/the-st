@@ -80,6 +80,15 @@ public sealed partial class M68000
     }
 
     /// <summary>
+    /// Line 0's <b>MOVEP</b> — mode 001 with bit 8 set: an address register in bits 2-0 and the form
+    /// in bits 7-6, so the opcode's own size field is part of the form and a word form reads as size 0.
+    /// The block sits inside the bit operations' space (`mode = 1`, which no bit operation may use),
+    /// and it is the one encoding of the line whose operand is four byte accesses.
+    /// </summary>
+    static bool IsScriptedMovep(ushort op) =>
+        (op >> 12) == 0x0 && (op & 0x0100) != 0 && ((op >> 3) & 0x7) == 1;
+
+    /// <summary>
     /// Line 0's <b>bit operations</b> — `BTST`/`BCHG`/`BCLR`/`BSET`, bit 8 selecting where the bit
     /// number lives (a data register's value, or the static form's extension word). Not `MOVEP`,
     /// which shares the block's bit 8 with `mode = 1` and stays a handler, and not the immediates,
@@ -1896,6 +1905,164 @@ public sealed partial class M68000
         }
 
         await AluWordIntoMemoryAsync((uint)data, address.Value, kind);   // maqw1 + morw2
+    }
+
+    // =========================================================================================
+    // MOVEP — four byte accesses and two shared tails
+    // =========================================================================================
+    //
+    // `MOVEP` moves a word or a long between a data register and memory as *bytes*, at `(d16,An)` and
+    // every other address after it (`+0`, `+2`, `+4`, `+6`), high byte first. The listing is four
+    // scripts, and they share their tails: `mpiw3`/`mpiw4` close the word load *and* the long one
+    // (`mpil4` is the third byte, `mpiw3` the fourth), and `mpow2`/`mpow3` are the last two bytes of
+    // both store forms. That sharing is the ROM's, so it is this method's: one block per byte,
+    // named once and reached from both sizes.
+    //
+    // No state of the family is an idle — the listing's footer reads "0 idle states" — and the family
+    // carries no `_own` (`M68000.Timing.cs` answered 0 and all 5 000 records were exact before the
+    // port), so what the port adds is the names and the order they sit in. The order is the one the
+    // corpus's `transactions` print for every record: the extension word, the two or four bytes, then
+    // the instruction's closing read. The handler already did that, and one placement it did not have
+    // is `mpil4`'s: the long load commits its high word **before** the last two byte reads, so a fault
+    // on either leaves the register half-written.
+    //
+    // A byte write's mask is the address's own, `(m_aob & 1) ? 0x00ff : 0xff00`, which is why
+    // `set_8xh`/`set_8xl` land in the high lane on an even base and in the low one on an odd.
+
+    /// <summary>
+    /// `MOVEP` — `mpiw1`–`mpiw4` (word, memory → Dn), `mpil1`–`mpil4` then the shared
+    /// `mpiw3`/`mpiw4` (long), `mpow1`–`mpow3` (word, Dn → memory) and `mpol1`–`mpol3` then the
+    /// shared `mpow2`/`mpow3` (long). Bits 7-6 are the form: `00`/`01` memory → register,
+    /// `10`/`11` register → memory, word then long.
+    /// </summary>
+    async ValueTask MovepAsync(ushort op)
+    {
+        int dataReg = (op >> 9) & 0x7;
+        int addressReg = op & 0x7;
+        int form = (op >> 6) & 0x3;
+
+        // Bits 7-6: 00 and 01 are memory → register (word, long), 10 and 11 are register → memory.
+        bool toMemory = form >= 2;
+        bool isLong = (form & 1) != 0;
+
+        // the four listings' first state, one statement: the displacement is the queue's own word, so
+        // the pop *is* its read, and the address is the register plus it (an address register, which
+        // the core maps in `GetA`)
+        // mpiw1 (1d2)  m_aob = m_au; m_au = ext32(m_dbin) + m_da[ry]; read at m_aob                   4
+        // mpil1 (1d6)  m_aob = m_au; m_au = ext32(m_dbin) + m_da[ry]; read at m_aob                   4
+        // mpow1 (1ca)  m_aob = m_au; m_au = ext32(m_dbin) + m_da[ry]; read at m_aob                   4
+        // mpol1 (1ce)  m_aob = m_au; m_au = ext32(m_dbin) + m_da[ry]; read at m_aob                   4
+        uint address = GetA(addressReg) + (uint)(short)await FetchAsync();
+        if (_busFaulted)
+        {
+            return;
+        }
+
+        if (toMemory)
+        {
+            uint value = _d[dataReg];
+
+            if (isLong)
+            {
+                // `set_8xh`/`set_8xl` of `high16(m_da[rx])`: the long store's first two bytes are the
+                // high half's, high byte first
+                // mpol2 (36b)  m_aob = m_au; set_8xh(m_dbout, high16(m_da[rx])); m_au = m_au + 2;
+                //              m_program.write_interruptible(m_aob & ~1, m_dbout,
+                //              (m_aob & 1) ? 0x00ff : 0xff00)                                         4
+                await WriteByteAsync(address, (byte)(value >> 24));
+                if (_busFaulted)
+                {
+                    return;
+                }
+
+                // mpol3 (36c)  m_aob = m_au; set_8xl(m_dbout, high16(m_da[rx])); m_au = m_au + 2;
+                //              m_program.write_interruptible(m_aob & ~1, m_dbout,
+                //              (m_aob & 1) ? 0x00ff : 0xff00)                                         4
+                await WriteByteAsync(address + 2, (byte)(value >> 16));
+                if (_busFaulted)
+                {
+                    return;
+                }
+            }
+
+            // …and these two are the *low* half's, in both sizes: the word store is the long store's
+            // last two states, which is why they are named once (`set_8xh`, then `set_8xl`)
+            // mpow2 (36d)  m_aob = m_au; m_ir = m_irc; set_8xh(m_dbout, m_da[rx]); m_au = m_au + 2;
+            //              m_program.write_interruptible(m_aob & ~1, m_dbout,
+            //              (m_aob & 1) ? 0x00ff : 0xff00)                                             4
+            await WriteByteAsync(isLong ? address + 4 : address, (byte)(value >> 8));
+            if (_busFaulted)
+            {
+                return;
+            }
+
+            // mpow3 (36e)  m_aob = m_au; set_8xl(m_dbout, m_da[rx]); m_au = m_pc + 4;
+            //              m_program.write_interruptible(m_aob & ~1, m_dbout,
+            //              (m_aob & 1) ? 0x00ff : 0xff00)                                             4
+            await WriteByteAsync(isLong ? address + 6 : address + 2, (byte)value);
+
+            // the closing pair is the loop's, in `CloseInstructionAsync`: b (363) + mmrw3 (34c)
+            return;
+        }
+
+        uint loaded;
+
+        if (isLong)
+        {
+            // mpil2 (29e)  m_aob = m_au; m_au = m_au + 2; read at m_aob, m_aob & 1 ? 0x00ff : 0xff00;
+            //              m_edb >>= 8; set_8h(m_dbin, m_edb)                                         4
+            loaded = (uint)await ReadByteAsync(address) << 24;
+            if (_busFaulted)
+            {
+                return;
+            }
+
+            // mpil3 (34e)  m_aob = m_au; m_au = m_au + 2; read at m_aob, m_aob & 1 ? 0x00ff : 0xff00;
+            //              m_edb >>= 8; set_8(m_dbin, m_edb)                                          4
+            loaded |= (uint)await ReadByteAsync(address + 2) << 16;
+            if (_busFaulted)
+            {
+                return;
+            }
+
+            // the long load's register commit sits before its last two reads: `set_16h` of the two
+            // bytes just read, which is what `m_dbin` holds at that point
+            // mpil4 (34f)  m_aob = m_au; set_16h(m_da[rx], m_dbin); m_au = m_au + 2;
+            //              read at m_aob, m_aob & 1 ? 0x00ff : 0xff00; m_edb >>= 8;
+            //              set_8h(m_dbin, m_edb)                                                      4
+            Set16H(dataReg, High16(loaded));           // mpil4 — set_16h, before the third byte
+            loaded |= (uint)await ReadByteAsync(address + 4) << 8;
+            if (_busFaulted)
+            {
+                return;
+            }
+        }
+        else
+        {
+            // mpiw2 (29a)  m_aob = m_au; m_au = m_au + 2; read at m_aob, m_aob & 1 ? 0x00ff : 0xff00;
+            //              m_edb >>= 8; set_8h(m_dbin, m_edb)                                         4
+            loaded = (uint)await ReadByteAsync(address) << 8;
+            if (_busFaulted)
+            {
+                return;
+            }
+        }
+
+        // the last byte — the word load's second and the long load's fourth, which is the one state
+        // the ROM gives both listings
+        // mpiw3 (368)  m_aob = m_au; m_ir = m_irc; m_au = m_pc + 4;
+        //              read at m_aob, m_aob & 1 ? 0x00ff : 0xff00; m_edb >>= 8; set_8(m_dbin, m_edb)  4
+        loaded |= await ReadByteAsync(isLong ? address + 6 : address + 2);
+        if (_busFaulted)
+        {
+            return;
+        }
+
+        // `set_16l` of `m_dbin` — the low word, in both sizes, and the closing read after it
+        // mpiw4 (36a)  m_aob = m_au; m_ird = m_ir; m_pc = m_au; set_16l(m_da[rx], m_dbin);
+        //              m_au = m_au + 2; read at m_aob                                                 4
+        Set16L(dataReg, Low16(loaded));                // mpiw4 — set_16l, before the closing read
+        await TrailingFetchAsync();                    // mpiw4 — the instruction's one read
     }
 
     // =========================================================================================
