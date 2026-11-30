@@ -200,7 +200,7 @@ def audit_table(grid: dict, signals: list[dict]) -> list[str]:
         for edge, name in ((s["from"], "from"), (s["to"], "to")):
             if not on_grid(edge):
                 problems.append(f"`{lane}` {name} {edge:g} is not on the grid's {grid['step_ns']:g} ns "
-                                f"phase (edges land on quarter-clocks)")
+                                f"phase (edges land on whole 31.25 ns steps of the 16 MHz node)")
             if edge < 0 or edge > clocks:
                 problems.append(f"`{lane}` {name} {edge:g} falls outside the line (0…{clocks:g} clocks)")
         if s["to"] <= s["from"]:

@@ -1,21 +1,5 @@
 [
   {
-    "file": "5.4-exceptions-and-interrupts.svg",
-    "chapter": "book/part-5/5.4-exceptions-and-interrupts.md",
-    "note": "",
-    "drawn_by": "book/tools/draw-blocks.py",
-    "evidence": "derived: the chapter's own block and edge tables",
-    "blocks": 6,
-    "edges": 5,
-    "groups": [
-      "interrupt"
-    ],
-    "width": 520,
-    "height": 1166,
-    "bytes": 5633,
-    "sha256": "c131e6875ac7b1b332ee05a2baa2f7de6f2e84d1161a2cd9048b677e5e5c9f83"
-  },
-  {
     "file": "5.3-instruction-scripts.svg",
     "chapter": "book/part-5/5.3-instruction-scripts.md",
     "note": "",
@@ -30,6 +14,22 @@
     "height": 1166,
     "bytes": 5334,
     "sha256": "f8982475ad79246000c03787a99cb8d39e46b0f2c988ee2ad2c06ea5662edc6b"
+  },
+  {
+    "file": "5.4-exceptions-and-interrupts.svg",
+    "chapter": "book/part-5/5.4-exceptions-and-interrupts.md",
+    "note": "",
+    "drawn_by": "book/tools/draw-blocks.py",
+    "evidence": "derived: the chapter's own block and edge tables",
+    "blocks": 6,
+    "edges": 5,
+    "groups": [
+      "interrupt"
+    ],
+    "width": 520,
+    "height": 1166,
+    "bytes": 5633,
+    "sha256": "c131e6875ac7b1b332ee05a2baa2f7de6f2e84d1161a2cd9048b677e5e5c9f83"
   },
   {
     "file": "5.6-timing-diagrams-1.svg",

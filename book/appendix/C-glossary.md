@@ -2,7 +2,7 @@
 
 What do this book's words mean, and where is each one worked out in full?
 
-> **In one page.** Fifty-nine words, in six groups: the machine and the model it is rebuilt as, the board's parts,
+> **In one page.** Sixty-one words, in six groups: the machine and the model it is rebuilt as, the board's parts,
 > time, video, sound and the medium, the 68000's own terms, and the book's terms for its own apparatus. Each entry
 > is the sense the chapter uses, compressed to a paragraph, and each names the chapter that says it in full — a
 > glossary entry here is a pointer with a definition attached, never the last word. Where the project has retired a
@@ -193,8 +193,8 @@ _Avoid_: system bus, bus system.
 
 ### Bus cycle
 
-One access on the bus: eight states in four clock periods, with the function codes and `R/W` up first, the address
-next, and a device answering by asserting its acknowledge.
+One access on the bus: eight states in four clock periods — a state is half a clock period — with the function codes
+and `R/W` up first, the address next, and a device answering by asserting its acknowledge.
 
 _Avoid_: bus access, bus transaction, memory cycle.
 *In full: `book/part-5/5.5-bus-cycles-and-signals.md` §1; `book/part-2/2.3-buses-and-signals.md` §2.*
@@ -248,6 +248,14 @@ becomes a delay.
 
 _Avoid_: domain, sync group, clock island.
 *In full: `book/part-3/3.1-clocks.md` §2.*
+
+### Clock period
+
+One complete cycle of a clock: 125 ns at 8 MHz, and twice a state. The board's clocks are not all at one frequency,
+so where a number depends on which clock it is, the entry names it.
+
+_Avoid_: cycle, tick.
+*In full: `book/part-3/3.1-clocks.md` §1.*
 
 ### Machine time
 
@@ -317,11 +325,20 @@ _Avoid_: bus cycle, tick, time slot.
 
 ### Phase
 
-A quarter of an 8 MHz processor clock — 31.25 ns, the 250 ns slot divided into eight. The bus states and the slot
-grid are both counted in phases, which is why the two can be compared at all.
+The high or low portion of a clock — half a clock period. A phase of the 8 MHz CPU is 62.5 ns, and a bus cycle is
+eight of them; a phase of the controller's 16 MHz node is 31.25 ns, and that is the unit Part 3 counts its slot grid
+in.
 
 _Avoid_: sub-cycle, tick, state.
-*In full: `book/part-3/3.1-clocks.md` §1; `book/part-3/3.3-bus-slots-and-arbitration.md` §2.*
+*In full: `book/part-3/3.1-clocks.md` §1; `book/part-3/3.3-bus-slots-and-arbitration.md` §2; `book/part-5/5.6-timing-diagrams.md` §1.*
+
+### State
+
+Half a clock period: 62.5 ns at 8 MHz, and the unit a bus cycle is counted in — eight states over four clock periods,
+`S0`–`S7` in the manual's own tables. A wait state inserts a whole clock period, which is two of them.
+
+_Avoid_: step, half-cycle, phase.
+*In full: `book/part-5/5.5-bus-cycles-and-signals.md` §1 and §4; `book/part-5/5.3-instruction-scripts.md` §1.*
 
 ### Refresh
 
@@ -469,13 +486,13 @@ where an instruction issues its fetches is its prefetch class — a counting rul
 _Avoid_: pipeline, instruction cache.
 *In full: `book/part-5/5.7-cycle-counting.md` §1 and §2.*
 
-### Micro-state
+### Microword
 
-One microword of an instruction's script: the part runs it in two clocks, and four if it performs a bus cycle.
-An instruction's clock count is the length of its script, not a row in a table.
+One row of an instruction's script: the word the sequencer executes, two clock periods — four states — and eight
+when it performs a bus cycle. An instruction's clock count is the length of its script, not a row in a table.
 
-_Avoid_: cycle, micro-operation.
-*In full: `book/part-5/5.3-instruction-scripts.md` §1.*
+_Avoid_: micro-state, cycle, micro-operation.
+*In full: `book/part-5/5.3-instruction-scripts.md` §1 and §2.*
 
 *Sources: the chapters named in each entry; `research/m68000-silicon-implementation.md` for the die and the corpus
 that those chapters print, and M68000UM Section 8 for the tables they check.*
