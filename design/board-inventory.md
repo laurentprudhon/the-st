@@ -1120,3 +1120,11 @@ These are listed only because they occupy in-scope GSTMCU pins.
     description is prose rather than a circuit (`research/standard-parts-implementation.md` §7).
     Early STE revisions connect `SINT` to `TAI` directly, so the delay is a *board* fact, not a
     chip one.
+17. **U401 pin 34 `FCLK`: the table says `in`, the section's correction says `out`.** The correction
+    (2026-11-28) argues that the Shifter receives an 8 MHz clock on `SCLK` and generates `FCLK` for the sound
+    filters, so that row should read `out`; the table has not been changed. One crop of pin 34 settles which way
+    the arrow points. Until then `book/appendix/A-pin-tables.md` prints both and follows the correction, as its
+    §1 says it does.
+18. **U401 pin 73: `names illegible` in the table against `LOWP, and unused` in the correction.** A 600 dpi read
+    of the symbol at pin 73 decides whether the name is legible and whether it is `LOWP`. Recorded 2026-11-30
+    (#116), from the second read of the pin appendix.
