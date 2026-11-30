@@ -125,6 +125,10 @@ counter"*.
 
 - No wire, no wire event: refresh is the System Control Unit's own service. It is logged as an anchor on the refresh counter
   (row index at each expiry).
+  **Note — 2026-11-30 (#134).** The heading above survived a same-day round trip and stands: the owner
+  removed the anchor on 2026-11-29 and restored it on 2026-11-30 (*"not many records a frame, i revert my
+  ruling, keep the memory refresh records"*). What changed is the counter behind it — ten stages on the
+  2 µs tap, computed from the clock, anchored one expiry in four — not the rule.
 - **It is also not a wake.** Nothing outside the System Control Unit can observe it — it never preempts video, never
   delays sound — so there is nothing to be resumed for. The row counter is computed on demand (ADR 0008
   §5: "a counter whose expiry changes nothing observable needs no wake"). Revision of 2026-11-09 below.
@@ -234,7 +238,8 @@ reasoning: a counter whose expiry nothing outside the chip can observe is arithm
 
 - **`nextDeadline` is the minimum over three**: the next group boundary (push to Video), the next refill
   slot owed (`SLOAD` to Sound), the next external slot owed (`DTACK` to the CPU or a granted master).
-- **Refresh leaves the wake list**: bookkeeping, computed on demand, anchored when logged.
+- **Refresh leaves the wake list**: bookkeeping, computed on demand, anchored when logged. (2026-11-30,
+  #134: the anchor stayed, after a same-day reversal — §5's note.)
 - **The general rule, stated once:** *a chip needs a wake only where it meets another chip.* The System Control Unit's
   wakes are exactly its crossings — 4 000 group deliveries, ≤313 refills, and its bus answers.
 - Open point 1 of `design/system-control-unit.md` softens with it: the 7.8 µs figure now shapes only the per-line slot

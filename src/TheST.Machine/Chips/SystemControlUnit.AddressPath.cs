@@ -139,4 +139,28 @@ public sealed partial class SystemControlUnit
     /// </summary>
     public static bool BankSelectIsAsserted(AddressSource source) =>
         source != AddressSource.Refresh;
+
+    // ---- the address the muxes throw to ------------------------------------------------------
+
+    /// <summary>
+    /// The bus's `A` lanes, as the last exchange carried them: on an external slot the ten muxes pass
+    /// the CPU's address — or the granted master's — straight through (sheet 19), so there is no
+    /// value in this chip to keep. This is the pin read back, and it is why the two external rows of
+    /// the table answer one address rather than two.
+    /// </summary>
+    uint _busAddress;
+
+    /// <summary>
+    /// The address the ten 4:1 muxes put on `MAD0–MAD9` for a source (sheet 25, `MAD9`'s `PN037` read
+    /// in full and the other nine symmetric): `RA` the refresh row's taps, `VA` the video counter,
+    /// `MA` the sound counter, `A` the bus. Every internal value is a counter this chip steps; the
+    /// external one is the wire's, because the master driving it *is* the bus.
+    /// </summary>
+    public uint AddressFor(AddressSource source) => source switch
+    {
+        AddressSource.Video => _videoAddress,
+        AddressSource.Sound => _soundAddress,
+        AddressSource.Refresh => _refreshRow,
+        _ => _busAddress,
+    };
 }

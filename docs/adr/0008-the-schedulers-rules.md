@@ -258,7 +258,9 @@ whose expiry nothing outside the chip can observe is computed on demand, never r
   a wake only where it meets another chip.* A counter that changes nothing another chip can observe is
   arithmetic, however fast it runs.
 - Nothing else in this ADR moves: the five chips keep the field, the assertion keeps its wording, and the
-  anchors rule is unchanged — refresh is still anchored when logged, it simply schedules nothing.
+  anchors rule is unchanged — refresh is still anchored when logged, it simply schedules nothing. (2026-11-30,
+  #134: the anchor was removed for a day and restored by the owner — ADR 0011 §5's note — and the counter
+  behind it is now the ten-stage walk. This clause stands as written.)
 - [ADR 0011](0011-memory-owns-the-slot.md) §5 and its revision carry the same correction, and
   `design/system-control-unit.md` §9/§12 is the implementable shape.
 

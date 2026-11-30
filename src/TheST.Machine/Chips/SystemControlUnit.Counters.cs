@@ -1,0 +1,156 @@
+// ============================================================================================
+// SystemControlUnit.Counters.cs — the three counters the address select chooses between
+// (study §3.4, §5.2, §5.3; sheets 4, 11, 12, 15, 17; design/system-control-unit.md §9, §12; #134).
+//
+// **Three named fields, never a struct of counters and never a base class.** The part's state is
+// what these are: the video address the ten muxes put on `MAD` while the window is open, the sound
+// address they put there while `SREQ` is pending, and the refresh row's ten taps. Each has one
+// clock, and nothing in this chip reads them as a group.
+//
+// THE CLOCKS, as the drawings name them:
+//
+//   video    one word (two bytes) per 500 ns cycle while the display window is open, reloaded at
+//            each line's start from the software base plus that line's offset (sheets 4, 12, 15;
+//            `FRAME` is the reload pulse, sheet 20 — study §5.3, design §5.3's "an offset added at
+//            reload")
+//   sound    `SNDCLK`, the slot the internal half grants to `SREQ` (sheet 17, memo §4)
+//   refresh  `REFCLKB`, ten stages on ONE shared clock, a flop on sheet 27 clocked by the 500 kHz
+//            tap: one step per 2 µs, no stage reset (sheet 11, `NCBMS` + seven `NLCBN` + `NLCB1`)
+//
+// **Refresh is arithmetic, not a wake.** It meets no other chip, so §12 of the design keeps it off
+// the deadline list and the row is computed from the chip's own clock once a line — 32 steps, no
+// wake. The walk itself would be ~10 000 assignments a frame if it were a wake, which is why it is
+// not one. The row is still *anchored* once in four lines (the cadence the witness was built
+// around, 78 records a frame): the owner kept that record on 2026-11-30 — "not many records a
+// frame, i revert my ruling, keep the memory refresh records" — so refresh shows in the trace while
+// still scheduling nothing.
+//
+// **The tap order is the sheet's, and it is not a binary count.** Tap 1 is `RA9` and tap 10 is
+// `RA0` (owner's reading at 600 dpi, `PB001`…`PB010`), so the chain's first stage drives the
+// address register's MOST significant bit: after one step it is `RA9` that is set, and the row the
+// DRAM sees is the bit-reversed step. Ten stages are 1 024 states against 512 rows a bank, so each
+// row is charged twice per walk — 1.02 ms, four to eight times inside the 41256's 8 ms, which is
+// the deliberate over-refreshing the board's four 30-pin SIMMs make harmless (study §3.4).
+// ============================================================================================
+
+namespace TheST.Machine.Chips;
+
+public sealed partial class SystemControlUnit
+{
+    // ---- the state ---------------------------------------------------------------------------
+
+    /// <summary>`VA` — the video address counter: 24 bits, `VIDBH`/`VIDBM`/`VIDBL` + `VCOUNT` (sheets 4, 12, 15).</summary>
+    uint _videoAddress;
+
+    /// <summary>`MA` — the sound address counter: 21 bits (`SFTH`/`SFTM`/`SFTL`, sheet 17).</summary>
+    uint _soundAddress;
+
+    /// <summary>`RA9`…`RA0` — the refresh row's ten stages (sheet 11), one step per 2 µs of the 500 kHz tap.</summary>
+    uint _refreshRow;
+
+    /// <summary>The counter the address select put on `MAD` inside the window, in words.</summary>
+    public uint VideoAddress => _videoAddress;
+
+    /// <summary>The counter the select would put on `MAD` for a sound slot.</summary>
+    public uint SoundAddress => _soundAddress;
+
+    /// <summary>The ten stages' value, `RA9` in bit 9 down to `RA0` in bit 0.</summary>
+    public uint RefreshRow => _refreshRow;
+
+    // ---- the parts of them the drawings state as numbers --------------------------------------
+
+    /// <summary>
+    /// One refresh step: 2 µs of the 500 kHz tap — `REFCLK` is a registered decode of it on sheet 27
+    /// (`PR027` combines `HCTR` and `LC`, `PR028` mixes the result with `K500CLK` into the flop's
+    /// clock), so a step is on the 2 µs grid and never free-running (study §3.4).
+    /// </summary>
+    public const int RefreshStepTicks = 64;
+
+    /// <summary>The row counter's stages: ten taps printed 1…10, one shared clock, no reset (sheet 11).</summary>
+    public const int RefreshStages = 10;
+
+    /// <summary>The software's video base, as the three latches hold it: `VIDBH`/`VIDBM`/`VIDBL`, word aligned.</summary>
+    public uint VideoBase =>
+        ((uint)(_regs[0x201] & 0xFE) << 16)
+        | ((uint)(_regs[0x203] & 0xFE) << 8)
+        | (uint)(_regs[0x205] & 0xFE);
+
+    // ---- the video counter --------------------------------------------------------------------
+
+    /// <summary>
+    /// The video counter's reload, at a line's start: the software base plus the line's own offset
+    /// (`WLOCH`/`WLOCM`/`WLOCL`, sheet 15 — the STE's hard-scroll registers, which is why they are
+    /// read-back pairs and why the address a line starts from is software-visible). Lines above the
+    /// display never fetch, so they start at the base: `FRAME`'s reload value is the base itself
+    /// (sheet 20 feeding sheets 11 and 15, study §5.3).
+    /// </summary>
+    void BeginVideoLine()
+    {
+        int offsetLines = _line - FirstActiveLine;
+        if (offsetLines < 0)
+        {
+            offsetLines = 0;
+        }
+
+        _videoAddress = (VideoBase + (uint)(offsetLines * LineWidthBytes())) & 0xFFFFFF;
+    }
+
+    /// <summary>
+    /// One step of the video counter: one word, and its clock is the 500 ns cycle the window's
+    /// internal half gives it — the fetch's own rate, which is why the fill rule and the counter are
+    /// the same number (design §6: "the fill rate *is* the phase counter's rate").
+    /// </summary>
+    void AdvanceVideo() => _videoAddress = (_videoAddress + 2) & 0xFFFFFF;
+
+    // ---- the sound counter --------------------------------------------------------------------
+
+    /// <summary>
+    /// `AdvanceSound` — one word per slot the internal half grants to `SREQ` (`SNDCLK`, sheet 17;
+    /// the memo's "up to four words back to back" is the requester's, not the slot's).
+    /// <para>
+    /// **The grain, and why it is a grain**: in blanking this model has no per-slot event — for the
+    /// same reason the refresh walk is arithmetic (design §12) — so a line in which `SREQ` stood is
+    /// one granted slot here. Nothing on this machine raises `SREQ` at all: the requester, the
+    /// four-word FIFO and the byte split are U401's (`research/gst-shifter-implementation.md` §3.7,
+    /// #135), so the count is zero on every line of every run and the counter holds its reset
+    /// value. When #135 lands the requester, this is the number it replaces with the slot cadence.
+    /// </para>
+    /// </summary>
+    void AdvanceSound(int grantedSlots) =>
+        _soundAddress = (_soundAddress + (uint)(2 * grantedSlots)) & 0x1FFFFF;
+
+    // ---- the refresh counter ------------------------------------------------------------------
+
+    /// <summary>
+    /// The refresh walk as arithmetic on the tap: the steps a clock instant has seen, in the order
+    /// the ten taps are wired — **tap 1 is `RA9`, tap 10 is `RA0`**, so the first stage drives the
+    /// address register's most significant bit and the tenth drives its least (sheet 11, the carry
+    /// chain read cell by cell). The value is a permutation of the steps, not an accumulator: two
+    /// readings of the same instant cannot disagree, and no wake is owed.
+    /// </summary>
+    public static uint RefreshRowAt(long instant) => TapOrder((uint)((instant / RefreshStepTicks) & 0x3FF));
+
+    /// <summary>
+    /// `RA9`…`RA0` for a step: bit `k` of the walk drives `RA(9−k)`. One step therefore sets `RA9`,
+    /// two set `RA8`, and 512 steps return the register to zero — the 1 024 states the ten stages
+    /// have, of which the low nine are the bank's 512 rows.
+    /// </summary>
+    static uint TapOrder(uint steps)
+    {
+        uint address = 0;
+
+        for (int stage = 0; stage < RefreshStages; stage++)
+        {
+            address |= ((steps >> stage) & 0x1) << (RefreshStages - 1 - stage);
+        }
+
+        return address;
+    }
+
+    /// <summary>
+    /// One line's worth of the walk: the row the chain has reached. The steps between two lines are the
+    /// walk's own arithmetic (32 a line) and nothing observes them; the anchored expiry and the store's
+    /// charge live with the anchor, at the cadence the witness was built around.
+    /// </summary>
+    void AdvanceRefresh(long instant) => _refreshRow = RefreshRowAt(instant);
+}

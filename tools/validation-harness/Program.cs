@@ -73,6 +73,22 @@ internal static class Program
             case "check-address-path":
                 return AddressPathChecks.Run();
 
+            case "check-refresh-walk":
+#if DEBUG
+                return CounterChecks.RunRefreshWalk();
+#else
+                Console.Error.WriteLine("check-refresh-walk: the check runs the machine's clock — Debug only, with the rest of the harness's chip rows");
+                return 1;
+#endif
+
+            case "check-counters":
+#if DEBUG
+                return CounterChecks.RunCounters();
+#else
+                Console.Error.WriteLine("check-counters: the check runs the machine's clock — Debug only, with the rest of the harness's chip rows");
+                return 1;
+#endif
+
             case "check-scu-trace":
 #if DEBUG
                 return ChipTraceChecks.Run(ChipTraceChecks.Kind.Scu, args[1..]);
@@ -183,6 +199,12 @@ internal static class Program
               check-address-path                 #134: sheet 23's table as one decode — five rows, the
                                                  contested slot, the complementary request terms, the
                                                  class as the phase, and the CAS-less refresh
+              check-refresh-walk                 #134: the ten-stage walk on the 2 µs tap — the tap
+                                                 order, 1 024 steps over 512 rows, the value the chip
+                                                 keeps, and the record that is gone
+              check-counters                     #134: the video counter's reload and its one word a
+                                                 cycle, the read pair answering it, the sound
+                                                 counter's counted zero
               check-scu-trace [--re-bless] [--scripted-only | --boot-only] [--boot N]
                                                  #132: the witness — one line per System Control Unit
                                                  wake (a golden), and the boot's per-wake hash chain.

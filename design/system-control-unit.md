@@ -245,12 +245,22 @@ hold.
 | line counter | each line start (313/frame) |
 | video counter | `VBASE`/`VCOUNT`/`LINEWIDTH`/hscroll software writes, the VBL reload, **and one per line start** |
 | sound frame pointers (`FBASE`, `FCOUNT`, `FEND`, mode) | software write; frame load |
-| refresh row index | each expiry |
+| refresh row index | each expiry — one in four lines, 78/frame; the payload is the counter's `RA9`…`RA0` (2026-11-30, below) |
 
 The per-line video anchor is the owner's refinement: **addresses are produced by registers**, so a frame
 can be understood only if the values that enter the address arithmetic are logged — but the per-word
 fetch (16 000/frame) is arithmetic and never logged. The line anchor costs 313 records and makes each
 line reconstructible without replaying the frame.
+
+**The refresh row's anchor was removed, kept, and made to carry the counter — 2026-11-30 (#134).** The
+ruling of 2026-11-29 (*"we can write to a simple variable with no trace of what happened in the past, not to
+a log"*) took the anchor out, and the owner reverted it the same day: *"not many records a frame, i revert my
+ruling, keep the memory refresh records"* — and then asked that the record carry the counter's own value
+rather than the four-line index it used to carry. So the row counter is both a field (the walk,
+`_refreshRow`, arithmetic on the 2 µs tap) and one anchor in four lines whose payload is `RA9`…`RA0`: the
+value that enters the address arithmetic, not a stand-in for it. `check-refresh-walk` asserts the walk, the
+tap order and the payload. §12's second half — the slots a line spends are arithmetic — is untouched by
+either ruling.
 
 **`nextDeadline`** (ADR 0008 §5) is the minimum over the counters whose expiry **the chip can observe
 as another chip's business** — its wakes are exactly the moments it meets the outside world:
@@ -321,6 +331,10 @@ internal to memory, so nextDeadline should not be concerned by refresh."*
   (`SLOAD` to Sound), an external slot owed (an answer to the CPU or a granted master).
 - **Refresh leaves the wake list entirely.** It is bookkeeping computed on demand, not a scheduled
   instant; the row counter is still logged as an anchor, and the slots a line spent on it are arithmetic.
+  **Note — 2026-11-30 (#134).** Both halves stand, and the first one survived a round trip: the owner
+  removed the anchor on 2026-11-29 and restored it on 2026-11-30 (*"keep the memory refresh records"*,
+  §9). What is new is the counter behind it — `_refreshRow`, ten stages on the 2 µs tap, one step every
+  64 ticks — so the anchor now stands on a real walk. `check-refresh-walk` asserts the walk.
 - The general rule this makes explicit: **a chip needs a wake only where it meets another chip.** Its
   wakes are exactly its crossings — 4 000 group deliveries, ≤313 refills, and its bus answers.
 - Consequences: ADR 0011 §5 and its Consequences line revised in place; ADR 0008 §5's deadline list
@@ -396,6 +410,13 @@ The chip had no surface: no file in `Chips/` named a pin, and its register block
 flat byte array. `SystemControlUnit.Surface.cs` and `SystemControlUnit.Phases.cs` are the two vocabularies,
 and neither moves an instant — both witness legs are the same committed goldens (`6cc52800…` scripted,
 `f1d5aa10…` boot chain, 3 505 087 wakes).
+**Correction — 2026-11-30 (#134).** Both moved, and by one mechanism twice over: the anchor's removal was
+re-blessed and then withdrawn by the owner the same day (*"keep the memory refresh records"*), and the record
+was then made to carry the counter's value instead of the four-line index. So the scripted golden is
+`4aaebd97…` (15 112 lines → 15 112, **232** lines' `fold`/`records` moved, first divergent instant 8 192)
+and the boot chain `9fdbeec8…` with its **wake count unchanged** (3 505 087 → 3 505 087) — a record's
+payload, not a behaviour change. The canonical pair moved once for it (`01dd3918…`/`f4b8d6ff…` →
+the shas in `tests/680x0/FINDINGS.md`), desktop 603, instructions 4 155 025.
 
 - **The pads are §8's crossing list and nothing else.** One member per signal that leaves the package, the
   nets §3.7 names behind the non-obvious ones (`MFPINT`, `VINT`, `HINT`, `DISKINT`, `BINT`, `INTERLACE`,

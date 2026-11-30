@@ -62,6 +62,13 @@ internal sealed class WorkloadDriver : Chip
         DiskDone,
 
         /// <summary>
+        /// One `SREQ` record: Sound's refill request as `Wires.SoundRequest` carries it — a level, 1 =
+        /// pending. The requester is U401's and unbuilt (#135), so this is how a check reaches the
+        /// System Control Unit's `SADSEL` term without a sound chip.
+        /// </summary>
+        SoundRequest,
+
+        /// <summary>
         /// One port line at a level — the seam a driver uses, reached from the harness because the two
         /// lines with a real driver (`GPIP7` from `SINT`, `GPIP5` from `FDINT`) are not the only ones a
         /// check needs. `Address` is the bit, `Value` the level. A pin is not a bus cycle: it moves the
@@ -93,6 +100,12 @@ internal sealed class WorkloadDriver : Chip
             {
                 // active low, as `Disk.Interrupt` writes it: 0 asserted, 1 released
                 Write(Math.Max(Clock, _engine.MachineTime), Wires.FloppyDone, 0xFFFF, step.Value);
+                continue;
+            }
+
+            if (step.Kind == StepKind.SoundRequest)
+            {
+                Write(Math.Max(Clock, _engine.MachineTime), Wires.SoundRequest, 0x0001, step.Value);
                 continue;
             }
 

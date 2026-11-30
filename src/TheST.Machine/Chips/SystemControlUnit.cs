@@ -118,10 +118,10 @@ public sealed partial class SystemControlUnit : Chip
     public long DeRecords { get; private set; }
     public long DeFirings { get; private set; }
     public long LineAnchors { get; private set; }
+    public long RefreshAnchors { get; private set; }
     public long VblRecords { get; private set; }
     public long HblRecords { get; private set; }
     public long BlankRecords { get; private set; }
-    public long RefreshAnchors { get; private set; }
     public long BusAnswers { get; private set; }
     public long BusFaults { get; private set; }
     public long RegisterWrites { get; private set; }
@@ -348,12 +348,26 @@ public sealed partial class SystemControlUnit : Chip
         _groupIndex = 0;
         _de = false;
 
-        // refresh is bookkeeping computed on demand (ADR 0011 §5): one row per four lines, anchored
+        // The three counters' clocks, each where the design puts it: the video address reloads from
+        // the base plus this line's offset (`FRAME`'s pulse and `WLOC*`, §5.3), the refresh walk is
+        // arithmetic on the 2 µs tap and is anchored one expiry in four (§12), and the sound counter
+        // takes the word a line granted `SREQ` (sheet 17; the requester is #135's).
+        BeginVideoLine();
+        AdvanceRefresh(instant);
+        AdvanceSound(Pads.SREQ ? 1 : 0);
+
+        // The refresh row is anchored once in four lines — the cadence the witness was built around, 78
+        // records a frame — because the owner kept the records: "not many records a frame, i revert my
+        // ruling, keep the memory refresh records", and then asked that the record carry the counter's
+        // own value rather than the four-line index it used to carry (2026-11-30). So the payload is
+        // `_refreshRow`, the ten-stage chain's `RA9`…`RA0` — the value that enters the address arithmetic
+        // — and the store is charged the row it stands at. The ruling of 2026-11-29 that removed the
+        // anchor is withdrawn; design §9/§12 and ADR 0011 §5 stand, with the payload now real.
         if (_line % 4 == 0)
         {
             RefreshAnchors++;
-            Anchor(Channels.Slot(Registers + 1, "refresh"), (ushort)((_line / 4) & 0xFF));
-            _ram.Refresh((_line / 4) & 0x1FF);
+            Anchor(Channels.Slot(Registers + 1, "refresh"), (ushort)_refreshRow);
+            _ram.Refresh((int)(_refreshRow & 0x1FF));
         }
     }
 
@@ -402,17 +416,16 @@ public sealed partial class SystemControlUnit : Chip
     /// </summary>
     void DeliverGroup(long instant)
     {
-        int lineWidth = LineWidthBytes();
-        int line = _line;
-
         for (int word = 0; word < 4; word++)
         {
-            uint offset = (uint)((line - FirstActiveLine) * lineWidth + _groupIndex * 8 + word * 2);
-            ushort value = ReadVideoMemory(offset);
+            // the four words are the counter's own steps: one per 500 ns cycle while the window is
+            // open, so the address and the fill are one number and not two arithmetic paths
+            ushort value = ReadVideoMemory(_videoAddress);
             Write(instant, Wires.Md, 0xFFFF, value);
+            AdvanceVideo();
         }
 
-        Write(instant, Wires.Group, 0xFFFF, (ushort)(_groupIndex | (line << 8)));
+        Write(instant, Wires.Group, 0xFFFF, (ushort)(_groupIndex | (_line << 8)));
         GroupDeliveries++;
         _groupIndex++;
     }
@@ -426,12 +439,12 @@ public sealed partial class SystemControlUnit : Chip
         _ => 160,
     };
 
-    ushort ReadVideoMemory(uint offset)
-    {
-        long baseAddress = ((long)(_regs[0x201] & 0xFE) << 16) | ((long)(_regs[0x203] & 0xFE) << 8);
-        uint address = (uint)(baseAddress + offset);
-        return ReadMemory(address & 0xFFFFE);
-    }
+    /// <summary>
+    /// One fetched word: the address the ten muxes put on `MAD` (the video counter, `VA`), read from
+    /// whichever store the decode reaches. A word is sixteen bits on an even address, so bit 0 never
+    /// leaves the counter's arithmetic.
+    /// </summary>
+    ushort ReadVideoMemory(uint address) => ReadMemory(address & 0xFFFFE);
 
     // ---- the bus --------------------------------------------------------------------------
 
@@ -460,6 +473,8 @@ public sealed partial class SystemControlUnit : Chip
         uint address = (((uint)addressHigh << 16) | addressLow | (uint)(size == 0 ? (lane & 1) : 0)) & 0x00FFFFFF;
         bool isWrite = (control & 0x0100) != 0;
         bool isCpuSpace = ((control >> 12) & 0x7) == 7;
+
+        _busAddress = address;   // the muxes' `A` lanes on an external slot: the bus pin's value
 
         ushort data = isWrite ? writeData : (ushort)0;
         bool faulted = false;
@@ -942,6 +957,10 @@ public sealed partial class SystemControlUnit : Chip
         _vbl = false;
         _hbl = false;
         _hblReleaseAt = -1;
+        _videoAddress = 0;
+        _soundAddress = 0;
+        _refreshRow = 0;
+        _busAddress = 0;
     }
 
     ushort ReadMemory(uint address)

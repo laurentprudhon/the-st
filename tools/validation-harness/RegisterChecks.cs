@@ -16,9 +16,9 @@
 //
 // The sweep is $FF8000–$FF8265, one class per address, and no address unclassified:
 //
-//   read net        the design draws an `R…` twin — a store is answered back
+//   read net        the design draws an `R…` twin — a store is answered back, or, for the video
+//                   counter's pair, the counter itself (#134's block 2 built it)
 //   write only      a store latches into the cell bank; a load leaves the idle image
-//   read-only       the video counter's pair: no `W…` net, and the counter it reads is not built
 //   another package the two windows the decode hands to Video (the palette, the Shifter)
 // ============================================================================================
 
@@ -30,14 +30,13 @@ namespace TheST.Harness;
 internal static class RegisterChecks
 {
     static int _failures;
-    static int _notes;
 
     /// <summary>The sweep, and it is the ticket's own bounds.</summary>
     const uint First = 0xFF8000;
     const uint Last = 0xFF8265;
 
     /// <summary>
-    /// The design's **read** nets inside the sweep (study §3.5). Seven addresses, and every one is a
+    /// The design's **read** nets inside the sweep (study §3.5). Nine addresses, and every one is a
     /// net the drawings name:
     ///
     /// <code>
@@ -45,6 +44,8 @@ internal static class RegisterChecks
     /// $FF8201  RVIDBHB    video base, high byte                       (sheet 4)
     /// $FF8203  RVIDBHM    video base, middle byte                     (sheet 12)
     /// $FF8205  RVIDBHL    video base, low byte                        (sheet 15)
+    /// $FF8207  the counter's pair — middle byte, no write net         (sheet 15)
+    /// $FF8209  the counter's pair — low byte, no write net            (sheet 15)
     /// $FF820A  SYNCSEL    the sync selector's stored bit              (sheet 29, study §5.6)
     /// $FF820D  RLOCL      line offset, low byte                       (sheet 15)
     /// $FF820F  RLOCH      line offset, high byte / line width         (sheet 15)
@@ -52,13 +53,13 @@ internal static class RegisterChecks
     /// </summary>
     static readonly uint[] ReadNets =
     [
-        0xFF8001, 0xFF8201, 0xFF8203, 0xFF8205, 0xFF820A, 0xFF820D, 0xFF820F,
+        0xFF8001, 0xFF8201, 0xFF8203, 0xFF8205, 0xFF8207, 0xFF8209, 0xFF820A, 0xFF820D, 0xFF820F,
     ];
 
     /// <summary>
     /// The video counter's read-only pair (sheet 15: the separate pair beside the base's latches, which
-    /// is what makes `$FF8207`/`$FF8209` read the *running* counter). A read net exists in the design
-    /// and the counter does not exist in this model: a counted not-built path, not a mirror.
+    /// is what makes `$FF8207`/`$FF8209` read the *running* counter). #134 built the counter, so the
+    /// pair answers it: a read net with no write net, and no cell in the array behind either address.
     /// </summary>
     static readonly uint[] CounterPair = [0xFF8207, 0xFF8209];
 
@@ -68,7 +69,6 @@ internal static class RegisterChecks
     internal static int Run()
     {
         _failures = 0;
-        _notes = 0;
 
         Console.WriteLine("check-scu-registers — #133: the block's read nets, written down once (study §3.5)");
         Console.WriteLine();
@@ -86,7 +86,7 @@ internal static class RegisterChecks
 
         Console.WriteLine();
         Console.WriteLine(_failures == 0
-            ? $"scu-registers PASS — {_notes} counted gap(s)"
+            ? "scu-registers PASS — the block's nets, and no counted gap left"
             : $"scu-registers FAIL — {_failures} assertion(s)");
         return _failures == 0 ? 0 : 1;
     }
@@ -97,7 +97,7 @@ internal static class RegisterChecks
     {
         Console.WriteLine("the sweep — $FF8000–$FF8265, one class per address");
 
-        int readNets = 0, counter = 0, palette = 0, shifter = 0, writeOnly = 0;
+        int readNets = 0, palette = 0, shifter = 0, writeOnly = 0;
         bool oneClassEach = true;
         string firstDouble = string.Empty;
 
@@ -105,7 +105,6 @@ internal static class RegisterChecks
         {
             int classes =
                 (IsReadNet(address) ? 1 : 0)
-                + (IsCounter(address) ? 1 : 0)
                 + (address is >= PaletteFirst and <= PaletteLast ? 1 : 0)
                 + (address is >= ShifterFirst and <= ShifterLast ? 1 : 0);
 
@@ -119,7 +118,6 @@ internal static class RegisterChecks
             }
 
             readNets += IsReadNet(address) ? 1 : 0;
-            counter += IsCounter(address) ? 1 : 0;
             palette += address is >= PaletteFirst and <= PaletteLast ? 1 : 0;
             shifter += address is >= ShifterFirst and <= ShifterLast ? 1 : 0;
             writeOnly += IsWriteOnly(address) ? 1 : 0;
@@ -127,14 +125,14 @@ internal static class RegisterChecks
 
         int total = (int)(Last - First + 1);
 
-        Check(oneClassEach && readNets + counter + palette + shifter + writeOnly == total,
+        Check(oneClassEach && readNets + palette + shifter + writeOnly == total,
             "every address in the range is exactly one class — no address unaccounted for",
-            $"{Program.Number(total)} addresses: {readNets} read net(s), {counter} counter, " +
+            $"{Program.Number(total)} addresses: {readNets} read net(s), " +
             $"{palette} palette, {shifter} Shifter, {Program.Number(writeOnly)} write only" +
             (firstDouble.Length == 0 ? string.Empty : $" — {firstDouble}"));
 
         Check(readNets == ReadNets.Length,
-            "the design's read-net list is the seven the sweep meets, and the sweep meets only those",
+            "the design's read-net list is the nine the sweep meets, and the sweep meets only those",
             $"{ReadNets.Length} address(es) named, {readNets} found");
         Console.WriteLine();
     }
@@ -147,6 +145,11 @@ internal static class RegisterChecks
 
         foreach (uint address in ReadNets)
         {
+            if (IsCounter(address))
+            {
+                continue;   // read-only, and the byte is the counter's: its own row below
+            }
+
             bool answered = true;
             string detail = string.Empty;
 
@@ -257,7 +260,7 @@ internal static class RegisterChecks
 
     static void TheCounterPair(SystemControlUnit scu)
     {
-        Console.WriteLine("the counter's pair — a read net and no write net (sheet 15)");
+        Console.WriteLine("the counter's pair — a read net, no write net, and the byte is the counter's (sheet 15)");
 
         bool unchanged = true;
 
@@ -273,21 +276,21 @@ internal static class RegisterChecks
         }
 
         Check(unchanged, "a store to $FF8207/$FF8209 changes nothing — the design draws no write net",
-            "both cells hold their previous byte after a store of 5A");
+            "both addresses still answer the counter after a store of 5A");
 
-        bool silent = true;
-        foreach (uint address in CounterPair)
-        {
-            silent &= scu.ReadRegister(address) == SystemControlUnit.NoReadImage;
-        }
+        // the state at those two addresses is the video counter, so the pair answers *it*: the bytes
+        // are read from the chip's own counter here, and `check-counters` asserts what that counter
+        // is worth from the design's arithmetic at a known instant
+        bool answersCounter =
+            scu.ReadRegister(0xFF8207) == (byte)((scu.VideoAddress >> 8) & 0xFF)
+            && scu.ReadRegister(0xFF8209) == (byte)(scu.VideoAddress & 0xFF)
+            && SystemControlUnit.HasReadNet(0xFF8207) && SystemControlUnit.HasReadNet(0xFF8209)
+            && !SystemControlUnit.HasWriteNet(0xFF8207) && !SystemControlUnit.HasWriteNet(0xFF8209);
 
-        Note(silent,
-            "the counter itself is not built: its two read nets answer the idle image, counted here",
-            "$FF8207/$FF8209 → FF (the video counter, study §3.4 — a not-built path, not a mirror)");
-
-        Check(SystemControlUnit.HasReadNet(0xFF8207) == false && SystemControlUnit.HasWriteNet(0xFF8207) == false,
-            "the pair's asymmetry is in the one place: no read net in the model, no write net in the design",
-            "HasReadNet($FF8207) = False, HasWriteNet($FF8207) = False");
+        Check(answersCounter,
+            "the pair answers the running counter's middle and low bytes — a read net with no cell behind it",
+            $"$FF8207 = {(scu.VideoAddress >> 8) & 0xFF:X2}, $FF8209 = {scu.VideoAddress & 0xFF:X2} " +
+            $"(video counter ${scu.VideoAddress:X6})");
         Console.WriteLine();
     }
 
@@ -373,14 +376,4 @@ internal static class RegisterChecks
         Console.WriteLine($"   {(condition ? "ok  " : "FAIL")}  {what}{(detail is null ? string.Empty : $" — {detail}")}");
     }
 
-    static void Note(bool condition, string what, string detail)
-    {
-        _notes++;
-        Console.WriteLine($"   {(condition ? "note" : "FAIL")}  {what} — {detail}");
-
-        if (!condition)
-        {
-            _failures++;
-        }
-    }
 }

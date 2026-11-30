@@ -47,8 +47,11 @@ public sealed partial class SystemControlUnit
     /// leave the idle image. The list is this file's `NoRead` set, written as its complement.
     ///
     /// <para>
-    /// `$FF8207`/`$FF8209` (the counter's own read-only pair) are *not* here: the design gives them a
-    /// read net and no write net, but the counter they read is not built — see <see cref="HasWriteNet"/>.
+    /// `$FF8207`/`$FF8209` are the video counter's own read-only pair: the design gives them a read
+    /// net drawn beside the base's latches and **no** `W…` twin, so a load returns the counter's
+    /// middle and low bytes — the running address, never the byte software last wrote to the base
+    /// (study §5.5's "the counter is the separate read-only pair beside it"). `HeldAt` answers the
+    /// same two bytes: at those addresses the state *is* the counter.
     /// </para>
     /// </summary>
     public static bool HasReadNet(uint address) => address switch
@@ -57,6 +60,8 @@ public sealed partial class SystemControlUnit
         0xFF8201 => true,   // RVIDBHB    — video base, high byte (sheet 4)
         0xFF8203 => true,   // RVIDBHM    — video base, middle byte (sheet 12)
         0xFF8205 => true,   // RVIDBHL    — video base, low byte (sheet 15)
+        0xFF8207 => true,   // the counter's pair — its middle byte, no write net (sheet 15)
+        0xFF8209 => true,   // the counter's pair — its low byte, no write net (sheet 15)
         0xFF820A => true,   // SYNCSEL    — the sync selector's stored bit (sheet 29, study §5.6)
         0xFF820D => true,   // RLOCL      — line offset, low byte (sheet 15)
         0xFF820F => true,   // RLOCH      — line offset / line width (sheet 15)
@@ -82,8 +87,17 @@ public sealed partial class SystemControlUnit
     /// needs to tell "the store did not latch it" from "the store latched it and nothing reads it" —
     /// the witness's register fold is this over the whole array.
     /// </summary>
-    public byte HeldAt(uint address) =>
-        address == 0xFF8001 ? _memConfig : _regs[address - 0xFF8000];
+    public byte HeldAt(uint address) => address switch
+    {
+        0xFF8001 => _memConfig,
+
+        // the counter's pair has no cell in the array: what the block holds at those two addresses
+        // is the video counter's own bytes, which is what makes them read-only rather than stored
+        0xFF8207 => (byte)((_videoAddress >> 8) & 0xFF),
+        0xFF8209 => (byte)(_videoAddress & 0xFF),
+
+        _ => _regs[address - 0xFF8000],
+    };
 
     /// <summary>
     /// A load's answer: the register's byte when the design gives the address a read net, and the

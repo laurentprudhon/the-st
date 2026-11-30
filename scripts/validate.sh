@@ -232,6 +232,28 @@ else
     bad "address-path — see $stampdir/check-address-path.log"
 fi
 
+# ---- the counters (#134) --------------------------------------------------------------------
+# Two instruments, two questions. `refresh-walk` is the ten-stage chain alone: its 1 024 steps,
+# the tap order (tap 1 is RA9), the 2 µs grid, the value the chip keeps at a line's start, and the
+# anchor the owner kept (2026-11-30: "keep the memory refresh records"), whose payload is now the
+# counter's RA9…RA0 rather than a line index. `counters` runs the machine: the video counter's
+# reload from the three base bytes, its one word a cycle through a whole window, the read-only
+# pair answering it rather than the base's latches, and the sound counter's counted zero.
+# Both read the chip's fields; neither takes an expectation from the model's own helper.
+step "refresh-walk — the ten-stage walk on the 2 µs tap, the tap order, and the anchor's payload (#134)"
+if harness Debug check-refresh-walk | tee "$stampdir/check-refresh-walk.log"; then
+    ok "refresh-walk: $(grep -c '   ok ' "$stampdir/check-refresh-walk.log") assertions"
+else
+    bad "refresh-walk — see $stampdir/check-refresh-walk.log"
+fi
+
+step "counters — the video reload and one word a cycle, the read pair, the sound zero (#134)"
+if harness Debug check-counters | tee "$stampdir/check-counters.log"; then
+    ok "counters: $(grep -c '   ok ' "$stampdir/check-counters.log") assertions"
+else
+    bad "counters — see $stampdir/check-counters.log"
+fi
+
 # ---- the witness (#132) --------------------------------------------------------------------
 # The boot pair says *that* something moved and never what, and it cannot see anything the machine
 # does not record: a register nobody reads, the counters between records, `nextDeadline` at all. These
