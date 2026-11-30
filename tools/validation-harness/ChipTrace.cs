@@ -340,7 +340,7 @@ internal static class ChipTraceChecks
         internal static ScriptedRun Execute(Kind kind)
         {
             var machine = new MachineModel();
-            var driver = new WorkloadDriver(machine.Engine);
+            var driver = new WorkloadDriver(machine.Engine, BuildScript());
 
             var run = new ScriptedRun(machine, driver);
 
@@ -403,233 +403,151 @@ internal static class ChipTraceChecks
         }
     }
 
+    // =========================================================================================
+    // The script the witness's workload drives — the SCU's decode, the MFP's register file, then
+    // the inputs and the modes the boot never reaches (#132).
+    // =========================================================================================
     /// <summary>
-    /// The bus master: a coroutine that walks a script of accesses at known instants, each one the
-    /// four assertion records and the release the CPU drives (ADR 0009), so nothing here is machine
-    /// knowledge — it is the wire's own protocol.
+    /// The script. Every step is 8 192 ticks (four lines) after the last, so the driver's own
+    /// wakes never crowd the chip's and the trace's instants are readable by hand. The order is the
+    /// ticket's list: the SCU's own decode, the MFP's register file, then the inputs and the modes
+    /// the boot never reaches.
     /// </summary>
-    sealed class WorkloadDriver : Chip
+    static List<WorkloadDriver.Step> BuildScript()
     {
-        readonly List<Step> _script;
-        readonly Engine _engine;
-        long _answerSeq = long.MinValue;
+        var steps = new List<WorkloadDriver.Step>();
+        long at = 0;
 
-        internal WorkloadDriver(Engine engine)
-            : base(engine, 1, "workload")
+        void Add(WorkloadDriver.StepKind kind, uint address, ushort value)
         {
-            _engine = engine;
-            _script = BuildScript();
+            at += 8_192;
+            steps.Add(new WorkloadDriver.Step(at, kind, address, value));
         }
 
-        internal int Exchanges { get; private set; }
+        void WriteTo(uint address, int value) => Add(WorkloadDriver.StepKind.Write, address, (ushort)value);
 
-        internal void Launch() => _ = Drive();
+        void ReadFrom(uint address) => Add(WorkloadDriver.StepKind.Read, address, 0);
 
-        internal enum StepKind
+        void Sink(ushort value) => Add(WorkloadDriver.StepKind.Sink, 0, value);
+
+        // ---- A. the System Control Unit's own decode: the MMU's bank size, the video pointers,
+        //         sync mode, the scan doubler, and the two resolutions the boot never uses --------
+        WriteTo(0xFF8001, 0x00);   // 2 × 128 KB: the MMU's smallest decode
+        ReadFrom(0xFF8001);
+        WriteTo(0xFF8001, 0x08);   // 2 × 2 MB: the largest
+        ReadFrom(0xFF8001);
+        WriteTo(0xFF8001, 0x04);   // back to 1 MB, the boot's own
+        ReadFrom(0xFF8001);
+
+        WriteTo(0xFF8201, 0x00);   // the video base: $78000
+        WriteTo(0xFF8203, 0x78);
+        WriteTo(0xFF820A, 0x02);   // sync mode: releases the ROM from address zero
+        ReadFrom(0xFF820A);
+        WriteTo(0xFF820A, 0x00);
+        ReadFrom(0xFF820A);
+        WriteTo(0xFF820D, 0x01);   // the scan doubler
+        WriteTo(0xFF820D, 0x02);
+        ReadFrom(0xFF820D);
+        WriteTo(0xFF820D, 0x00);
+
+        WriteTo(0xFF820F, 0x01);   // medium resolution: 320 bytes a line
+        ReadFrom(0xFF820F);
+        WriteTo(0xFF820F, 0x02);   // mono: 640 bytes a line
+        ReadFrom(0xFF820F);
+        WriteTo(0xFF820F, 0x00);   // back to low, where the boot lives
+        ReadFrom(0xFF820F);
+
+        for (int entry = 0; entry < 16; entry++)
         {
-            Write,
-            Read,
-            Sink,
+            WriteTo((ushort)(0xFF8240 + entry * 2), (ushort)(0x0777 - entry * 0x0111));   // the palette
         }
 
-        internal readonly record struct Step(long Instant, StepKind Kind, uint Address, ushort Value);
+        WriteTo(0xFF8260, 0x00);   // the shifter's three registers
+        WriteTo(0xFF8262, 0x03);
+        WriteTo(0xFF8264, 0x00);
+        ReadFrom(0xFF8260);
+        ReadFrom(0xFF8264);
 
-        async ValueTask Drive()
+        ReadFrom(0xFF8003);        // an address the decode answers $FF from
+        ReadFrom(0xFF8A00);        // the Blitter's absent range: a bus error
+
+        // ---- B. the MFP's register file, through the System Control Unit's MFPCS select --------
+        WriteTo(0xFFFA05, 0x00);   // DDR: every line an input
+        WriteTo(0xFFFA03, 0xFF);   // AER: every edge active
+        WriteTo(0xFFFA01, 0x00);   // GPIP: eight edges pending at once
+        ReadFrom(0xFFFA01);
+        WriteTo(0xFFFA0B, 0xFF);   // IPRA / IPRB: "old & written"
+        WriteTo(0xFFFA0D, 0x00);
+        WriteTo(0xFFFA13, 0xFF);   // IMRA / IMRB: the second enable
+        WriteTo(0xFFFA15, 0xFF);
+        WriteTo(0xFFFA07, 0xFF);   // IERA / IERB
+        WriteTo(0xFFFA09, 0x20);   // Timer C's bit, and only that one
+        WriteTo(0xFFFA17, 0x40);   // VR: a vector base, software end-of-interrupt
+
+        WriteTo(0xFFFA19, 0x08);   // TACR: Timer A as an event counter on DE — the boot never uses A
+        WriteTo(0xFFFA1F, 0x05);
+        WriteTo(0xFFFA19, 0x01);   // and then as an interval timer, divider 4
+        WriteTo(0xFFFA1F, 0x10);
+        WriteTo(0xFFFA1B, 0x01);   // TBCR: Timer B interval, divider 4 — the boot leaves it counting DE
+        WriteTo(0xFFFA21, 0x08);
+        WriteTo(0xFFFA1D, 0x50);   // TCDCR / TCDR: the OS's own 200 Hz tick
+        WriteTo(0xFFFA23, 0xC8);
+        WriteTo(0xFFFA1D, 0x60);   // then two other prescalers
+        WriteTo(0xFFFA23, 0x10);
+        WriteTo(0xFFFA1D, 0x70);
+        WriteTo(0xFFFA23, 0x01);
+        WriteTo(0xFFFA25, 0x40);   // TDDR: Timer D counts, and nothing observes it (ADR 0013 §4)
+        WriteTo(0xFFFA27, 0x88);   // SCR
+        WriteTo(0xFFFA29, 0x00);   // UCR
+
+        ReadFrom(0xFFFA1F);
+        ReadFrom(0xFFFA21);
+        ReadFrom(0xFFFA23);
+        ReadFrom(0xFFFA25);
+        ReadFrom(0xFFFA2B);        // RSR / TSR / UDR: the USART answers idle
+        ReadFrom(0xFFFA2D);
+        ReadFrom(0xFFFA2F);
+        WriteTo(0xFFFA0F, 0xFF);   // ISRA / ISRB
+        WriteTo(0xFFFA11, 0xFF);
+        ReadFrom(0xFFFA0B);
+        ReadFrom(0xFFFA0D);
+
+        // ---- C. the inputs the boot never reaches: SINT as a source, and the modes flipped back ---
+        Sink(0x0001);
+        Sink(0x0001);
+        Sink(0x0001);
+        WriteTo(0xFFFA1B, 0x08);   // Timer B back to counting DE, mid-run
+        WriteTo(0xFFFA21, 0x02);
+        Sink(0x0001);
+        ReadFrom(0xFFFA0B);
+        ReadFrom(0xFFFA13);
+        WriteTo(0xFFFA1D, 0x00);   // Timer C stopped: the deadline must go to "none"
+        ReadFrom(0xFFFA23);
+
+        // Timer C at its fastest — one clock × divider 4, 4 MFP clocks an expiry = 52.08 ticks — so
+        // the chip wakes on its own dates for once, and the 625/48 remainder's carry is in the
+        // trace beside the instant. A rounding change and a behaviour change read the same without it.
+        WriteTo(0xFFFA1D, 0x10);
+        WriteTo(0xFFFA23, 0x01);
+        for (int let = 0; let < 10; let++)
         {
-            foreach (Step step in _script)
-            {
-                if (step.Instant > Clock)
-                {
-                    // A dated read of this chip's own log: the value is nothing, the instant is the
-                    // point — the documented way for a chip to say "wake me then, and nothing else".
-                    await ReadAt(step.Instant, Channels.Register);
-                }
-
-                if (step.Kind == StepKind.Sink)
-                {
-                    Write(Math.Max(Clock, _engine.MachineTime), Wires.SoundFrameEnd, 0x0001, step.Value);
-                    continue;
-                }
-
-                await Access(step.Kind == StepKind.Write, step.Address, step.Value);
-            }
-        }
-
-        async ValueTask Access(bool write, uint address, ushort value)
-        {
-            long at = Math.Max(Clock, _engine.MachineTime);
-
-            // The control word, §8.1's pins as one record: R/W, the size, the lane, and function code 1
-            // (user data). A 68000 has no address bit 0 on the bus — an odd address is a *byte* access
-            // with A1 = 1 and the byte on D7..D0, which is how the chip-side decode puts the address
-            // back together (`| (lane & 1)`). A word access to an odd address is not a cycle the part
-            // ever issues: it rounds the address down and writes the neighbour, silently.
-            bool odd = (address & 1) != 0;
-            ushort control = (ushort)((write ? 0x0100 : 0) | (odd ? 0x0001 : 0x0010) | (1 << 12));
-
-            Write(at, Wires.Bus, 0xFF00, (ushort)(address >> 16));
-            Write(at, Wires.Bus, 0xFFFE, (ushort)(address & 0xFFFE));
-            Write(at, Wires.Bus, 0xFFFF, control);
-            Write(at, Wires.Bus, 0xFFFF, write ? value : (ushort)0);
-
-            await WaitFor(long.MaxValue, Wires.Answer, _answerSeq);
-
-            long answerInstant = Clock;
-            ValueLog answers = _engine.Log(Wires.Answer);
-            int consumed = answers.IndexAtOrBefore(answerInstant);
-            if (consumed >= 0)
-            {
-                _answerSeq = answers[consumed].Seq;
-            }
-
-            // the release: AS high and Z on the lanes — one record of its own, and the lane that tells
-            // an assertion from a release
-            Write(answerInstant, Wires.Bus, 0x8000, 0x8000);
-            Exchanges++;
-        }
-
-        /// <summary>
-        /// The script. Every step is 8 192 ticks (four lines) after the last, so the driver's own
-        /// wakes never crowd the chip's and the trace's instants are readable by hand. The order is the
-        /// ticket's list: the SCU's own decode, the MFP's register file, then the inputs and the modes
-        /// the boot never reaches.
-        /// </summary>
-        static List<Step> BuildScript()
-        {
-            var steps = new List<Step>();
-            long at = 0;
-
-            void Add(StepKind kind, uint address, ushort value)
-            {
-                at += 8_192;
-                steps.Add(new Step(at, kind, address, value));
-            }
-
-            void WriteTo(uint address, int value) => Add(StepKind.Write, address, (ushort)value);
-
-            void ReadFrom(uint address) => Add(StepKind.Read, address, 0);
-
-            void Sink(ushort value) => Add(StepKind.Sink, 0, value);
-
-            // ---- A. the System Control Unit's own decode: the MMU's bank size, the video pointers,
-            //         sync mode, the scan doubler, and the two resolutions the boot never uses --------
-            WriteTo(0xFF8001, 0x00);   // 2 × 128 KB: the MMU's smallest decode
-            ReadFrom(0xFF8001);
-            WriteTo(0xFF8001, 0x08);   // 2 × 2 MB: the largest
-            ReadFrom(0xFF8001);
-            WriteTo(0xFF8001, 0x04);   // back to 1 MB, the boot's own
-            ReadFrom(0xFF8001);
-
-            WriteTo(0xFF8201, 0x00);   // the video base: $78000
-            WriteTo(0xFF8203, 0x78);
-            WriteTo(0xFF820A, 0x02);   // sync mode: releases the ROM from address zero
-            ReadFrom(0xFF820A);
-            WriteTo(0xFF820A, 0x00);
-            ReadFrom(0xFF820A);
-            WriteTo(0xFF820D, 0x01);   // the scan doubler
-            WriteTo(0xFF820D, 0x02);
-            ReadFrom(0xFF820D);
-            WriteTo(0xFF820D, 0x00);
-
-            WriteTo(0xFF820F, 0x01);   // medium resolution: 320 bytes a line
-            ReadFrom(0xFF820F);
-            WriteTo(0xFF820F, 0x02);   // mono: 640 bytes a line
-            ReadFrom(0xFF820F);
-            WriteTo(0xFF820F, 0x00);   // back to low, where the boot lives
-            ReadFrom(0xFF820F);
-
-            for (int entry = 0; entry < 16; entry++)
-            {
-                WriteTo((ushort)(0xFF8240 + entry * 2), (ushort)(0x0777 - entry * 0x0111));   // the palette
-            }
-
-            WriteTo(0xFF8260, 0x00);   // the shifter's three registers
-            WriteTo(0xFF8262, 0x03);
-            WriteTo(0xFF8264, 0x00);
-            ReadFrom(0xFF8260);
-            ReadFrom(0xFF8264);
-
-            ReadFrom(0xFF8003);        // an address the decode answers $FF from
-            ReadFrom(0xFF8A00);        // the Blitter's absent range: a bus error
-
-            // ---- B. the MFP's register file, through the System Control Unit's MFPCS select --------
-            WriteTo(0xFFFA05, 0x00);   // DDR: every line an input
-            WriteTo(0xFFFA03, 0xFF);   // AER: every edge active
-            WriteTo(0xFFFA01, 0x00);   // GPIP: eight edges pending at once
-            ReadFrom(0xFFFA01);
-            WriteTo(0xFFFA0B, 0xFF);   // IPRA / IPRB: "old & written"
-            WriteTo(0xFFFA0D, 0x00);
-            WriteTo(0xFFFA13, 0xFF);   // IMRA / IMRB: the second enable
-            WriteTo(0xFFFA15, 0xFF);
-            WriteTo(0xFFFA07, 0xFF);   // IERA / IERB
-            WriteTo(0xFFFA09, 0x20);   // Timer C's bit, and only that one
-            WriteTo(0xFFFA17, 0x40);   // VR: a vector base, software end-of-interrupt
-
-            WriteTo(0xFFFA19, 0x08);   // TACR: Timer A as an event counter on DE — the boot never uses A
-            WriteTo(0xFFFA1F, 0x05);
-            WriteTo(0xFFFA19, 0x01);   // and then as an interval timer, divider 4
-            WriteTo(0xFFFA1F, 0x10);
-            WriteTo(0xFFFA1B, 0x01);   // TBCR: Timer B interval, divider 4 — the boot leaves it counting DE
-            WriteTo(0xFFFA21, 0x08);
-            WriteTo(0xFFFA1D, 0x50);   // TCDCR / TCDR: the OS's own 200 Hz tick
-            WriteTo(0xFFFA23, 0xC8);
-            WriteTo(0xFFFA1D, 0x60);   // then two other prescalers
-            WriteTo(0xFFFA23, 0x10);
-            WriteTo(0xFFFA1D, 0x70);
-            WriteTo(0xFFFA23, 0x01);
-            WriteTo(0xFFFA25, 0x40);   // TDDR: Timer D counts, and nothing observes it (ADR 0013 §4)
-            WriteTo(0xFFFA27, 0x88);   // SCR
-            WriteTo(0xFFFA29, 0x00);   // UCR
-
-            ReadFrom(0xFFFA1F);
-            ReadFrom(0xFFFA21);
             ReadFrom(0xFFFA23);
-            ReadFrom(0xFFFA25);
-            ReadFrom(0xFFFA2B);        // RSR / TSR / UDR: the USART answers idle
-            ReadFrom(0xFFFA2D);
-            ReadFrom(0xFFFA2F);
-            WriteTo(0xFFFA0F, 0xFF);   // ISRA / ISRB
-            WriteTo(0xFFFA11, 0xFF);
-            ReadFrom(0xFFFA0B);
-            ReadFrom(0xFFFA0D);
-
-            // ---- C. the inputs the boot never reaches: SINT as a source, and the modes flipped back ---
-            Sink(0x0001);
-            Sink(0x0001);
-            Sink(0x0001);
-            WriteTo(0xFFFA1B, 0x08);   // Timer B back to counting DE, mid-run
-            WriteTo(0xFFFA21, 0x02);
-            Sink(0x0001);
-            ReadFrom(0xFFFA0B);
-            ReadFrom(0xFFFA13);
-            WriteTo(0xFFFA1D, 0x00);   // Timer C stopped: the deadline must go to "none"
-            ReadFrom(0xFFFA23);
-
-            // Timer C at its fastest — one clock × divider 4, 4 MFP clocks an expiry = 52.08 ticks — so
-            // the chip wakes on its own dates for once, and the 625/48 remainder's carry is in the
-            // trace beside the instant. A rounding change and a behaviour change read the same without it.
-            WriteTo(0xFFFA1D, 0x10);
-            WriteTo(0xFFFA23, 0x01);
-            for (int let = 0; let < 10; let++)
-            {
-                ReadFrom(0xFFFA23);
-            }
-
-            WriteTo(0xFFFA1D, 0x50);   // and restarted from a later instant
-            WriteTo(0xFFFA1B, 0x00);   // Timer B stopped
-            WriteTo(0xFFFA19, 0x00);   // Timer A stopped
-            WriteTo(0xFFFA01, 0xFB);   // GPIP back to the tied lines' idle image
-            WriteTo(0xFFFA03, 0x00);
-            WriteTo(0xFFFA07, 0x00);
-            WriteTo(0xFFFA09, 0x00);
-            WriteTo(0xFFFA13, 0x00);
-            WriteTo(0xFFFA15, 0x00);
-            Sink(0x0001);
-            WriteTo(0xFF820F, 0x02);   // and one more resolution change the boot never makes
-            ReadFrom(0xFF820F);
-
-            return steps;
         }
+
+        WriteTo(0xFFFA1D, 0x50);   // and restarted from a later instant
+        WriteTo(0xFFFA1B, 0x00);   // Timer B stopped
+        WriteTo(0xFFFA19, 0x00);   // Timer A stopped
+        WriteTo(0xFFFA01, 0xFB);   // GPIP back to the tied lines' idle image
+        WriteTo(0xFFFA03, 0x00);
+        WriteTo(0xFFFA07, 0x00);
+        WriteTo(0xFFFA09, 0x00);
+        WriteTo(0xFFFA13, 0x00);
+        WriteTo(0xFFFA15, 0x00);
+        Sink(0x0001);
+        WriteTo(0xFF820F, 0x02);   // and one more resolution change the boot never makes
+        ReadFrom(0xFF820F);
+
+        return steps;
     }
 
     // =========================================================================================

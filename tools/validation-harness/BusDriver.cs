@@ -1,0 +1,126 @@
+#if DEBUG
+// ============================================================================================
+// The bus master — a harness chip that walks a script of bus accesses, one every few thousand
+// ticks, issuing the four assertion records and the release the CPU would (#132, ADR 0009).
+//
+// It began inside the witness (`ChipTrace.cs`); #136's two checks drive the MFP's registers
+// through the same protocol, so the script is now the caller's and the driver is one class. A
+// scenario is a list of steps at known instants; nothing here is machine knowledge.
+//
+// **The address's parity is the size.** The bus carries no address bit 0: an odd address is a
+// *byte* access with the lane in the control word (`control |= 0x0001`, size clear), and the
+// chip-side decode puts the address back together with `| (lane & 1)`. A word access to an odd
+// address rounds down and writes the neighbour, silently — #132 lost an hour to a `$FFFA1D`
+// word write whose register file never changed.
+// ============================================================================================
+
+using TheST.Machine;
+
+namespace TheST.Harness;
+
+/// <summary>
+/// The bus master: a coroutine that walks a script of accesses at known instants, each one the
+/// four assertion records and the release the CPU drives (ADR 0009), so nothing here is machine
+/// knowledge — it is the wire's own protocol.
+/// </summary>
+internal sealed class WorkloadDriver : Chip
+{
+    readonly List<Step> _script;
+    readonly Engine _engine;
+    long _answerSeq = long.MinValue;
+
+    internal WorkloadDriver(Engine engine, List<Step> script)
+        : base(engine, 1, "workload")
+    {
+        _engine = engine;
+        _script = script;
+    }
+
+    internal int Exchanges { get; private set; }
+
+    /// <summary>
+    /// The bytes the script's reads answered, in execution order — one entry per
+    /// <see cref="StepKind.Read"/>, appended at the access. A check that stages its reads in order
+    /// and keeps the ordinal can pair a byte with the address it read, without a second log.
+    /// </summary>
+    internal List<ushort> Answers { get; } = [];
+
+    internal void Launch() => _ = Drive();
+
+    internal enum StepKind
+    {
+        Write,
+        Read,
+        Sink,
+    }
+
+    internal readonly record struct Step(long Instant, StepKind Kind, uint Address, ushort Value);
+
+    async ValueTask Drive()
+    {
+        foreach (Step step in _script)
+        {
+            if (step.Instant > Clock)
+            {
+                // A dated read of this chip's own log: the value is nothing, the instant is the
+                // point — the documented way for a chip to say "wake me then, and nothing else".
+                await ReadAt(step.Instant, Channels.Register);
+            }
+
+            if (step.Kind == StepKind.Sink)
+            {
+                Write(Math.Max(Clock, _engine.MachineTime), Wires.SoundFrameEnd, 0x0001, step.Value);
+                continue;
+            }
+
+            await Access(step.Kind == StepKind.Write, step.Address, step.Value);
+        }
+    }
+
+    async ValueTask Access(bool write, uint address, ushort value)
+    {
+        long at = Math.Max(Clock, _engine.MachineTime);
+
+        // The control word, §8.1's pins as one record: R/W, the size, the lane, and function code 1
+        // (user data). A 68000 has no address bit 0 on the bus — an odd address is a *byte* access
+        // with A1 = 1 and the byte on D7..D0, which is how the chip-side decode puts the address
+        // back together (`| (lane & 1)`).
+        bool odd = (address & 1) != 0;
+        ushort control = (ushort)((write ? 0x0100 : 0) | (odd ? 0x0001 : 0x0010) | (1 << 12));
+
+        Write(at, Wires.Bus, 0xFF00, (ushort)(address >> 16));
+        Write(at, Wires.Bus, 0xFFFE, (ushort)(address & 0xFFFE));
+        Write(at, Wires.Bus, 0xFFFF, control);
+        Write(at, Wires.Bus, 0xFFFF, write ? value : (ushort)0);
+
+        await WaitFor(long.MaxValue, Wires.Answer, _answerSeq);
+
+        long answerInstant = Clock;
+        ValueLog answers = _engine.Log(Wires.Answer);
+        int consumed = answers.IndexAtOrBefore(answerInstant);
+        if (consumed >= 0)
+        {
+            _answerSeq = answers[consumed].Seq;
+        }
+
+        // The read's byte rides `MD` at the answer instant: the System Control Unit answers the
+        // cycle with it and the CPU would latch it here. `MD` is a shared wire (other chips' answers
+        // land in the same log), so the record is identified by its instant — never by a cursor:
+        // a cursor over `MD` falls behind a log it does not own, and assertion 8 says so.
+        if (!write)
+        {
+            ValueLog md = _engine.Log(Wires.Md);
+            int index = md.IndexAtOrBefore(answerInstant);
+            ushort answered = index >= 0 && md[index].Instant == answerInstant
+                ? (ushort)(md[index].Value & 0xFFFF)
+                : (ushort)0;
+            Answers.Add(answered);
+        }
+
+        // the release: AS high and Z on the lanes — one record of its own, and the lane that tells
+        // an assertion from a release
+        Write(answerInstant, Wires.Bus, 0x8000, 0x8000);
+        Exchanges++;
+    }
+}
+#endif

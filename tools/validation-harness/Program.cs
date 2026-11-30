@@ -1,4 +1,4 @@
-﻿// ============================================================================================
+// ============================================================================================
 // The validation harness — the instrument of design/validation.md §2, in its first stage.
 //
 // Commands in this stage (the rest of the set is #35's):
@@ -80,6 +80,23 @@ internal static class Program
                 return 1;
 #endif
 
+            case "check-gpip-channels":
+#if DEBUG
+                return MfpRowChecks.Channels();
+#else
+                Console.Error.WriteLine("check-gpip-channels: the check drives the bus through the engine — Debug only, with the rest of the harness's chip rows");
+                return 1;
+#endif
+
+            case "check-mfp-corners":
+#if DEBUG
+                return MfpRowChecks.Corners();
+#else
+                Console.Error.WriteLine("check-mfp-corners: the check drives the bus through the engine — Debug only, with the rest of the harness's chip rows");
+                return 1;
+#endif
+
+
             case "make-disk":
                 return MakeDiskCommand.Run(args[1..]);
 
@@ -138,6 +155,12 @@ internal static class Program
                                                  --re-bless rewrites the golden and prints its summary
               check-mfp-trace [--re-bless] [--scripted-only | --boot-only] [--boot N]
                                                  #132: the same instrument for Timers and events
+              check-gpip-channels                #136: GPIP bit n → the IPRA/IPRB bit that moves
+                                                 (the datasheet's map: 0–3, then 4→6, 5→7, 6→14,
+                                                 7→15), one assertion per bit, through the bus
+              check-mfp-corners                  #136: the armed data write, the DS latch, the falling
+                                                 edge — the three corners the datasheet states and
+                                                 the model used to get wrong
               make-disk PATH [--tracks N] [--sides N] [--sectors N]
                                                  #125: a fresh ST-format .st from the layout's own table —
                                                  the boot's drive with nothing to boot

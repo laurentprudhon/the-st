@@ -631,6 +631,32 @@ public sealed class TimersAndEvents : Chip
         return fold;
     }
 
+    /// <summary>
+    /// The datasheet's channel map: `GPIP` bit *n* is source *n* only for *n* ≤ 3 — the port's pins
+    /// are wired to the sources they serve, not numbered in order. The eight entries are the table
+    /// itself, not a rule: channels 0–3 are `GPIP0`–`3`, then `GPIP4`→6, `GPIP5`→7, `GPIP6`→14 and
+    /// `GPIP7`→15, because the four USART channels take 9–12 and the timer channels 4, 5, 8 and 13.
+    ///
+    /// <para>
+    /// The board behind each entry (`research/standard-parts-implementation.md` §3.1): `GPIP4` is the
+    /// two ACIAs' `IRQ` tied together, `GPIP5` is `FDINT`+`HDINT` on one line, `GPIP6` is RS-232 `RI`,
+    /// and `GPIP7` is `SINT` XOR `MONOMON` through a real 74LS86 (`U209D`). Named for what the
+    /// datasheet calls it so #137 can call it for the event-count cross-talk: the same transition that
+    /// counts for Timer A also drives `I4`, the keyboard ACIA's channel 6.
+    /// </para>
+    /// </summary>
+    static int GpipChannel(int bit) => bit switch
+    {
+        0 => 0,
+        1 => 1,
+        2 => 2,
+        3 => 3,
+        4 => 6,
+        5 => 7,
+        6 => 14,
+        _ => 15,
+    };
+
     void EvaluateEdges(long instant)
     {
         // a level change on an input line sets its pending bit when GPIP ⊕ AER falls to zero
@@ -648,7 +674,7 @@ public sealed class TimersAndEvents : Chip
 
             if (((level ^ aer) & (1 << bit)) == 0)
             {
-                SetPending(bit, instant);   // GPIP bit n is source n for n < 8
+                SetPending(GpipChannel(bit), instant);
             }
         }
     }

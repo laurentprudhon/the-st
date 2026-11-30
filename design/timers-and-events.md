@@ -220,6 +220,17 @@ why a write to `AER` or `DDR` is itself re-evaluated as a possible edge.
 A `GPIP` read is a **sample**, never a wake: the pin level at the reader's instant, no record, no
 subscription. Its changes are anchored (§8).
 
+> **Landed — 2026-11-30 (ticket #136).** The model now implements this table, and the channel numbers
+> are the datasheet's, not the bit numbers: `GPIP` bit *n* is source *n* only for *n* ≤ 3, then
+> `GPIP4`→6, `GPIP5`→7, `GPIP6`→14, `GPIP7`→15 — because the four USART channels take 9–12 and the
+> timer channels 4, 5, 8 and 13 (`research/standard-parts-implementation.md` §3.1, "the single most
+> useful table in this study"). Until this commit the model set source *n* for all eight bits, so the
+> keyboard's interrupt landed on Timer D's channel and the disk's on Timer C's. The board lines behind
+> the four remapped bits: `GPIP4` the two ACIAs' `IRQ` tied together, `GPIP5` `FDINT`+`HDINT` on one
+> line, `GPIP6` RS-232 `RI`, `GPIP7` `SINT` XOR `MONOMON` through a real 74LS86 (`U209D`).
+> `check-gpip-channels` asserts one row per bit, its expectation written from the datasheet's table and
+> not read out of `GpipChannel()`.
+
 **The USART is a declared stub**, because RS-232 is out of scope on the map:
 
 | Register | The stub returns / does |
