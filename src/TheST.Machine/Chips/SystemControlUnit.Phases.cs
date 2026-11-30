@@ -56,9 +56,6 @@ public sealed partial class SystemControlUnit
     /// <summary>`CAS`'s release: the chart has it high again on number 7 of each slot (`low 2–6`).</summary>
     const int ColumnStrobeRelease = 7;
 
-    /// <summary>`DCYC`/`SLOAD`'s hold: the chart draws the pulse low on 2–5, a word on the bus.</summary>
-    const int LoadStrobePhases = 4;
-
     /// <summary>The phase of the 500 ns window an instant falls in: 0…15.</summary>
     public static int PhaseInWindow(long instant) => (int)(instant % CycleTicks);
 
@@ -102,7 +99,8 @@ public sealed partial class SystemControlUnit
     /// as `LOAD`. The decode, `NA3(TIME1, ADDRSELB, VIDEN)`, asserts one phase into the slot and the
     /// `CLK`-gated sample-and-hold releases it one phase later: **one phase after `TIME1`, ±31.25 ns
     /// inside the slot and never a resynchronisation to a clock edge** (sheet 21 pads PL030/PL025,
-    /// study §5.2).
+    /// study §5.2). The chart draws the pulse low on numbers 2–5; its width is the store's, and this
+    /// model stamps an instant rather than holding a level, so no constant carries it.
     /// </summary>
     public static long DataCycleStrobe(long slotStart) => slotStart + Time1 + 1;
 
