@@ -33,7 +33,7 @@ ROOT = Path(__file__).resolve().parent.parent
 
 # Not ours to resolve: the trees the book cites but does not carry.
 EXTERNAL = ("bios/", "bdos/", "vdi/", "aes/", "common/", "desk/", "system/", "glue/",
-            "listings/", "roms/emutos", "src/", "include/", "lib/", "tools/", "toslib/")
+            "listings/", "src/", "include/", "lib/", "tools/", "toslib/")
 # Ours: a citation of one of these must point at a file.
 INTERNAL = ("research/", "design/", "docs/", "book/", "scripts/", "tests/", "atari-st-",
             "roms/", "steemsse", "hatari", "emutos", "vendor/", "figures/")
