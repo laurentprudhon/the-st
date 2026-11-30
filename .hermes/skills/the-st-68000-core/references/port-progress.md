@@ -10,18 +10,20 @@ record.
   stayed closed through every port so far (a port moves placements, not totals — see
   `references/comments-pass.md` §6).
 - The **comments pass has no script family left**: every red shape is a handler, so it waits on its
-  port. `scripts/comments-inventory.py --jobs 10` on the `LEA`/`PEA` tree reads **56 of 1 331 shapes
-  red — 21 with states missing** (`EXG` 3, `Bcc` 2, `MOVEP` 4, and one each of `DBcc`, `EXT`, `LINK`,
-  `MOVEQ`, MOVE from/to USP, `RTE`, `RTR`, `RTS`, `STOP`, `SWAP`, `TRAPV`) **and 35 order-test only**
-  (`DIVU`/`DIVS`/`MULS` 11 each and the two `ILLEGAL_LINE` entries, which are the owner's).
+  port. `scripts/comments-inventory.py --jobs 10` on the `MOVEP`/`EXG`/`Bcc` tree reads
+  **47 of 1 331 shapes red — 12 with states missing** (one each of `DBcc`, `EXT.l`, `LINK`, `MOVEQ`,
+  MOVE from/to USP, `RTE`, `RTR`, `RTS`, `STOP`, `SWAP`, `TRAPV`) **and 35 order-test only**
+  (`DIVU`/`DIVS`/`MULS` 11 each and the two `ILLEGAL_LINE` entries, which are the owner's). The table
+  is `/tmp/comments-inventory-87.txt`, not committed.
 - Ported so far: `MOVE`/`MOVEA`, the ALU longs, the operand pair and the memory tail, the word/byte EA
   class, the immediates, the quicks, the single-operand five, `CMP`/`CMPM`, `MUL`/`DIV`, `JSR`/`JMP`,
   `CHK`, `ADDA.w`/`SUBA.w`, `ADDX`/`SUBX`, the status moves, the **bit operations** (69 shapes, five
   methods), the **shifts and rotates** (104 shapes, eight methods), **`MOVEM`** (28 shapes, five
   methods), **`Scc` + `TAS`** (16 shapes, two methods), the **packed-decimal group** (`NBCD` 8,
-  `ABCD` 2, `SBCD` 2 — 12 shapes, three methods) and **`LEA` + `PEA`** (7 + 7 shapes, two methods —
-  held local, see below). `IsScripted*` in `M68000.Scripts.cs` is the ledger — one predicate per
-  family, and a family's row in `M68000.Timing.cs` goes when its script lands.
+  `ABCD` 2, `SBCD` 2 — 12 shapes, three methods), **`LEA` + `PEA`** (7 + 7 shapes, two methods) and
+  **`MOVEP` + `EXG` + `Bcc`** (4 + 3 + 2 shapes, three methods — §5). `IsScripted*` in
+  `M68000.Scripts.cs` is the ledger — one predicate per family, and a family's row in
+  `M68000.Timing.cs` goes when its script lands.
 - **`LEA`/`PEA` landed** (the `script(#94)`, `docs(#94)` and `gate(#94)` commits of 2026-11-30, on top of
   `ada767d`; the bar is `063181c8…` / `29f97fa5…`, desktop executed 602, 34 335.2 pops): both files were exact-clock
   before and after, and the *boot* moved anyway — `.digest`/`.stream` both new — because the port moves
@@ -151,33 +153,59 @@ named once in a method — `bcsr2`'s ruling in the bit operations, one family ov
   (`01dd3918…` / `f4b8d6ff…`, desktop 603, 34 316.9 pops). That pair is `#125`'s drive detection, and
   the owner blessed it on 2026-11-30 — the bar had been stale on `main` before this port started.
 
-## 5. The work order left, by measured shape
+## 5. `MOVEP`, `EXG` and `Bcc` — three name-only ports, and a listing that was the tool's
 
-| family | shapes | | family | shapes |
-|---|---|---|---|---|
-| `MOVEP` | 4 | | `EXG` | 3 |
-| `Bcc` | 2 | | | |
-| one each: `DBcc`, `EXT`, `LINK`, `MOVEQ`, MOVE from/to USP, `RTE`, `RTR`, `RTS`, `STOP`, `SWAP`, `TRAPV` | 12 | | | |
+Nine shapes, three methods, **and nothing moved**: all three files were 2 500 / 2 500 state and 2 500
+exact-clock before and after, the corpus stayed 317 500 on both columns, and the boot's pair is the
+parent's byte for byte (`063181c8…` / `29f97fa5…`, desktop 602, 34 335.2 pops) — no re-bless asked for.
+Each of the three was already the listing's order, and the port's content is the names:
+
+- **`MOVEP`** — four listings over two shared tails: `mpiw3`/`mpiw4` close the word load *and* the long
+  one (`mpil4` is the third byte, `mpiw3` the fourth), and `mpow2`/`mpow3` are both stores' last two
+  bytes. "0 idle states" in the listing's footer, no residue in the table, all 5 000 records exact
+  before the port. The one behaviour the handler lacked is `mpil4`'s `set_16h`: the long load commits
+  its high word **before** the last two byte reads, so a fault on either leaves the register
+  half-written.
+- **`EXG`** — `exge1` (both register reads, 0 clocks), `exge2` (both writes and the instruction's one
+  read, 4), `rcal3` (the queue copy and the form's 2 clocks **after** the read). The handler's row
+  charged that same 2 through `CloseInstructionAsync`'s `prefetch: true`, which issues its read before
+  its charge — so the two instants were already the listing's and the port could not move them. The
+  three forms differ only in which file each opcode field names, read off bits 7-3.
+- **`Bcc`** — **two** listings, not one: the byte form's displacement is the opcode's own low byte
+  (`m_ftu`) and the word form's is the queue's word (`m_dbin`), so the byte form has its own
+  `bbci1`/`bbci2` against the word's `bbcw1`/`bbcw3`/`malw3`. Taken, both are `bbci1`/`bbcw1` (2) →
+  `bbci3` (4, the target's read) → `b`/`mmrw3` (4) = 10 clocks and two reads; falling through, the byte
+  form is `bbci2` (2) → `b`/`mmrw3` (4) = **8 clocks and one read**, and the word form adds `malw3`'s
+  read (12 and two). The corpus's clock column is what says so on every record.
+
+**The finding is the instrument.** `microcode-walk.py` had been printing the *word* listing for every
+byte-form branch opcode, so `--complete` never asked for `bbci1`/`bbci2` — and that same bug hid
+`BSR.b`'s `bsri1`–`bsri3`, which the already-landed `BSR` port had therefore never named. The cause is
+one line in the vendored generator's `i` entry point: it passes the instruction's **operand list**
+where the mask belongs, so `# Avoid the rel16 case when looking for rel8` (`irmask == 0xff00`) never
+fires. `scripts/microcode-walk.py` patches it the way it already patches the `s` mode's
+one-argument call (the vendored tree stays byte-identical to its SHA256SUMS), and the four names are
+named where they belong now. **A listing can be the tool's** — and the clock column is the column the
+tool cannot fake: 8 against 12, one read against two, on every record of both shapes.
+
+## 6. The work order left, by measured shape
+
+| family | shapes |
+|---|---|
+| one each: `DBcc`, `EXT`, `LINK`, `MOVEQ`, MOVE from/to USP, `RTE`, `RTR`, `RTS`, `STOP`, `SWAP`, `TRAPV` | 12 |
 
 The 35 order-test-only shapes are `DIVU`/`DIVS`/`MULS` (11 each — the loop-listing question) and the two
-`ILLEGAL_LINE` entries; they are the owner's, not a work queue.
+`ILLEGAL_LINE` entries; they are the owner's, not a work queue. `#142` (the illegal `LEA`/`PEA`
+encodings still named in `M68000.Decode.cs`) is a ticket, not a port's business: no corpus record can
+see it, because the surface grades records.
 
-## 6. Next: `MOVEP`, `EXG`, `Bcc` (9 shapes), then the twelve
-
-`LEA`/`PEA` landed (`1c039c5`) and left one lesson worth carrying: **a port can be invisible to both
-corpus columns and still move the boot** — see §0's paragraph. `MOVEP` is four byte accesses and no
-residue (`M68000.Timing.cs` already answers 0, and its 5 000 records are exact), so the port is the
-*names* plus whatever placement its listing turns out to have; `EXG` is `exge1`/`exge2`… and `Bcc` is
-`bbcw1`/`bbcw3`, both two- and three-state listings. The twelve one-shape families are the smallest
-(`RTS`/`RTR`/`RTE`/`STOP`/`TRAPV`/`SWAP`/`EXT`/`LINK`), and the returns already pay their
-`ChargeAbortedReadAsync` from row 82's session.
-
-**Two instrument traps from the `LEA`/`PEA` batch:** `cpu-tests --trace` prints the core's **bus
-cycles only**
-(the `n` runs are the corpus's rows, `CpuTestsCommand.cs:641`), so an idle's side of a read cannot be
-graded there — listing and fold are the witnesses; and `--complete`'s "no states in the listing" is the
-ROM's own illegal set, so sweep the whole opcode block (8 of `LEA`'s 64 are illegal, and `41c8` is
-mode 1, not `LEA (A0)` — that is `41d0`).
+**Three instrument traps from this batch.** (1) **A listing can be the tool's** — §5, and the fix is
+in `microcode-walk.py`, never in the vendored generator. (2) **A trailing comment is a code line to the
+comments-only guard**: editing `await IdleAsync();  // bsrw1 — …` to name a second state makes the
+guard non-empty, which is what it is for — the state line goes *above* the statement, and the trailing
+text stays byte for byte. (3) `--complete`'s order test reads **one method at a time**, so a family
+whose two listings share their taken arm (`Bcc`'s `bbci3`) is satisfied by naming a shared tail where
+the helper expands it.
 
 ## 7. Verification, unchanged
 

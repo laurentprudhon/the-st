@@ -300,6 +300,19 @@ in; never name a head in two `case`s to force a listing complete.
   check.** `nbcr3` is both the shifts' exit and `NBCD`'s, so naming it in the eight shift methods leaves
   `--complete --op 4800` still red on `nbcr1`/`nbcr2` (NBCD stays counted) but *excludes* `nbcr3` from
   that listing's order test. Run the neighbour before and after (`4800`, `4810`) and say so in the port.
+- **A listing can be the tool's, and the clock column is what says so.** `microcode-walk.py` printed the
+  *word* form's script (`bbcw1`/`bbcw3`/`malw3`) for every byte-form branch opcode, so `Bcc.b` and
+  `BSR.b` were checked against the wrong listing and `bsri1`–`bsri3` had never been asked for. The cause
+  is in the vendored generator's `i` entry point — it passes the instruction's operand list where the
+  mask belongs, so the `# Avoid the rel16 case when looking for rel8` branch (`irmask == 0xff00`) never
+  fires — and the repair belongs in `scripts/microcode-walk.py`'s source patches, not in the pinned
+  tree. The corpus decides which listing is real: a `Bcc.b` that falls through is 8 clocks and **one**
+  read, where the rel16 listing says 12 and two. **When a listing's state count does not match the
+  record's**, believe the record (and the generated `_df` function) and check the tool before writing
+  the comment.
+- **A trailing comment is a code line.** Restoring a state name by editing the trailing comment of the
+  statement (`// bsrw1 — …` → `// bsrw1/bsri1 — …`) makes the comments-only guard non-empty — correctly,
+  since the guard is line-shaped. The second state's name goes on its own line *above* the statement.
 - **A stale doc sentence survives its fix, and only the body is graded.** `Shift`'s summary said `ASR`'s
   `C` and `X` come out zero past the width while its body — and the `ASR` session's finding — says the
   sign keeps propagating. When a verified helper moves, re-read its prose against its body: the corpus

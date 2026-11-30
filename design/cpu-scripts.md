@@ -130,9 +130,12 @@ size (`IsScriptedSingleOperandLong`, `IsScriptedSingleOperandWord` and `IsScript
 | the memory shifts, all eight kinds (`ASR`/`ASL`/`LSR`/`LSL`/`ROXR`/`ROXL`/`ROR`/`ROL .w` on `(An)`, `(An)+`, `-(An)`, `(d16,An)`, `(d8,An,Xn)`, `(xxx).w`, `(xxx).l`) | 4 classes, **not** rewritten | the existing block + the frame class and the abort charge (`MemoryShiftAsync`) | 2 500 a file, ten files | **2 500 / 2 500** each (were 2 415 … 2 435), **every record exact-clock** — the frame class alone greened the eight that were only `ram`-red |
 | `ASR`'s C and X past the width (all three sizes) | the `lastOut` rule in `Shift` | 6 lines | 534 (`ASR.b`), 292 (`ASR.l`), 465 (`ASR.w`) | the two small files 2 500 / 2 500 (they were already exact-clock: this was flags alone), `ASR.w` 2 500 |
 | `MOVEfromSR` / `MOVEtoCCR` / `MOVEtoSR` — two scripts, one method | 8 EA shapes × 3 blocks | ~150 (`MoveToStatusAsync`, `StatusWriteRefillAsync`, `FrameCounterForExtensionShape`) | 2 500 a file, three files | **2 500 / 2 500** each (were 2 251 / 2 211 / 2 377), **every record exact-clock** (was 163 / 159 / 1 360) |
-| `Bcc`'s odd-target frame (one record, a rel16 branch to an odd address) | `bbci3` | 1 line (`FrameSavesOnFetch(_opcodeAddress + 2)`) | 1 | **5 000 / 5 000** (`Bcc` and `DBcc`), and its clock column is untouched: 3 715 exact both sides — the branch shapes are still the table's, not a script's |
+| `Bcc`'s odd-target frame (one record, a rel16 branch to an odd address) | `bbci3` | 1 line (`FrameSavesOnFetch(_opcodeAddress + 2)`) | 1 | **5 000 / 5 000** (`Bcc` and `DBcc`), and its clock column was untouched: 3 715 exact both sides — the family was a handler then and is a script now (its own row, below) |
 | `LEA` (seven forms: `(An)`, `(d16,An)`, `(d8,An,Xn)`, `(xxx).w`, `(xxx).l`, `(d16,PC)`, `(d8,PC,Xn)`) | 7 | ~90 (`LeaAsync`) | 2 500 in `LEA` | **2 500 / 2 500**, exact-clock unchanged — the port moves *where* the indexed 2 clocks sit, not the total |
 | `PEA` (the same seven) | 7 | ~130 (`PeaAsync`) | 2 500 in `PEA` | **2 500 / 2 500**, exact-clock unchanged — **the read lands before the two stores** for five of the seven classes |
+| `MOVEP` (four forms: `.w`/`.l`, each direction) | 4 | ~150 (`MovepAsync`) | 2 500 a file, two files | **2 500 / 2 500** each, exact-clock unchanged — four byte accesses and two shared tails, `mpiw3`/`mpiw4` closing the word *and* the long load |
+| `EXG` (three forms: `Dn,Dn`, `An,An`, `Dn,An`) | 3 | ~55 (`ExchangeAsync`) | 2 500 in `EXG` | **2 500 / 2 500**, exact-clock unchanged — `exge2`'s read then `rcal3`'s 2, which is where `_own`'s `prefetch: true` already put them |
+| `Bcc` (14 conditions × two sizes) | 2 scripts, **one** method | ~110 (`BranchAsync`) | 2 500 in `Bcc` | **2 500 / 2 500**, exact-clock unchanged — the byte form's `bbci1`/`bbci2` against the word's `bbcw1`/`bbcw3`/`malw3`, which the walk tool had been printing as one listing |
 `MOVEM` was the one row of this table that was **not a script**, and it is the honest counter-example to the
 recipe: the family's loop was already the right shape and every clock of it is a bus read, so what the
 corpus caught was three *placements*. (`#94`'s fourth port wrote the family as four scripts over the
@@ -171,6 +174,30 @@ FDC status poll (`e02fda`/`e02fe2`), where a 2-clock phase becomes a different p
 port's whole content is *when inside an instruction the accesses sit*, and the corpus — which grades the
 CPU alone — cannot see it. The pair is the owner's to bless.
 
+
+`MOVEP`, `EXG` and `Bcc` came next, and they are the batch where **nothing moved** — three families whose
+handlers were already the listing's order, so all three files were 2 500 / 2 500 state and 2 500
+exact-clock before and after, the corpus stayed 317 500 on both columns, and the boot's pair did not
+move (`063181c8…` / `29f97fa5…`, desktop 602, 34 335.2 pops). What the port bought is the names, and one
+of them is a lesson about the *instrument*: `Bcc`'s byte form is not the word form's script with a
+different operand — the ROM gives it `bbci1`/`bbci2`, where the word form has `bbcw1`/`bbcw3`/`malw3` —
+and `microcode-walk.py` had been printing the word listing for every byte-form branch opcode, because
+the generator's `i` entry point passed the instruction's *operand list* where the mask belongs and the
+one branch that keys on the mask (`# Avoid the rel16 case when looking for rel8`) never fired. The
+corpus is what settled it, and it settles it on every record: a `Bcc.b` that falls through is 8 clocks
+and **one** read where the rel16 listing it was printing is 12 and two. With the mask supplied,
+`--complete` asks for the byte form's own states, which surfaced `BSR.b`'s `bsri1`–`bsri3` — named in
+the same batch, in the method and in the helper that carries both call families' pairs. **A listing
+can be the tool's**, and the clock column is what says so: it is the one column the tool cannot fake.
+
+`MOVEP` is the other end of the same spectrum: four byte accesses, no idle state anywhere in the
+listing ("0 idle states" in its footer), no residue in the table, and the one placement the handler did
+not have is `mpil4`'s `set_16h` — the long load commits its high word before the last two byte reads,
+so a fault on either leaves the register half-written. `EXG` is three states and reads like one: the
+handler's row charged 2 clocks through `CloseInstructionAsync`'s `prefetch: true`, which issues its read
+*before* its charge, so the listing's order (`exge2` read, then `rcal3`'s 2) was already the machine's
+and the port could not move it. That is the third reason a port reads 2 500 / 2 500 and a green pair:
+the placement was right and only the comment was missing.
 
 Row 79 completed the table — MAME's corpus is now 317 500 / 317 500 — and three of its five findings are
 about the *frame's saved counter*, which is the one thing a shape table cannot express. `CMPM` moves
