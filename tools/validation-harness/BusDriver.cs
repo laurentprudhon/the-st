@@ -15,6 +15,7 @@
 // ============================================================================================
 
 using TheST.Machine;
+using TheST.Machine.Chips;
 
 namespace TheST.Harness;
 
@@ -27,13 +28,15 @@ internal sealed class WorkloadDriver : Chip
 {
     readonly List<Step> _script;
     readonly Engine _engine;
+    readonly TimersAndEvents? _pins;
     long _answerSeq = long.MinValue;
 
-    internal WorkloadDriver(Engine engine, List<Step> script)
+    internal WorkloadDriver(Engine engine, List<Step> script, TimersAndEvents? pins = null)
         : base(engine, 1, "workload")
     {
         _engine = engine;
         _script = script;
+        _pins = pins;
     }
 
     internal int Exchanges { get; private set; }
@@ -51,7 +54,20 @@ internal sealed class WorkloadDriver : Chip
     {
         Write,
         Read,
+
+        /// <summary>One `SINT` record: the sound frame end, an input with no Sound chip behind it.</summary>
         Sink,
+
+        /// <summary>One `FDINT` record: the disk's completion, an input with no WD1772 in the scenario.</summary>
+        DiskDone,
+
+        /// <summary>
+        /// One port line at a level — the seam a driver uses, reached from the harness because the two
+        /// lines with a real driver (`GPIP7` from `SINT`, `GPIP5` from `FDINT`) are not the only ones a
+        /// check needs. `Address` is the bit, `Value` the level. A pin is not a bus cycle: it moves the
+        /// input buffer and the edge detector, never the data register.
+        /// </summary>
+        Pin,
     }
 
     internal readonly record struct Step(long Instant, StepKind Kind, uint Address, ushort Value);
@@ -70,6 +86,19 @@ internal sealed class WorkloadDriver : Chip
             if (step.Kind == StepKind.Sink)
             {
                 Write(Math.Max(Clock, _engine.MachineTime), Wires.SoundFrameEnd, 0x0001, step.Value);
+                continue;
+            }
+
+            if (step.Kind == StepKind.DiskDone)
+            {
+                // active low, as `Disk.Interrupt` writes it: 0 asserted, 1 released
+                Write(Math.Max(Clock, _engine.MachineTime), Wires.FloppyDone, 0xFFFF, step.Value);
+                continue;
+            }
+
+            if (step.Kind == StepKind.Pin)
+            {
+                _pins?.DrivePin((int)step.Address, step.Value != 0, Math.Max(Clock, _engine.MachineTime));
                 continue;
             }
 

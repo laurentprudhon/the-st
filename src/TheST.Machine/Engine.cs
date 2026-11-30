@@ -429,12 +429,15 @@ public sealed partial class Engine
     /// dropped as stale. This is the shape that lets a chip with a counter also answer a wire.
     /// </summary>
     internal void WaitForEither(Chip chip, long instant, Channel channel, long afterSeq, Action continuation)
-        => WaitForEither(chip, instant, channel, afterSeq, default, long.MinValue, continuation);
+        => WaitForEither(chip, instant, channel, afterSeq, default, long.MinValue, default, long.MinValue,
+            default, long.MinValue, continuation);
 
     /// <summary>
-    /// The same awaiter with a **second** event input (a <see cref="Channel"/> id of 0 is the absent
-    /// one): three wakes, one continuation (#50 — Timers and events meets the machine on <c>MFPCS</c>
-    /// and on <c>DE</c>, and a polled cursor on either one is a silent loss waiting for a quiet chip).
+    /// The same awaiter with **three further** event inputs (a <see cref="Channel"/> id of 0 is an absent
+    /// one): five wakes, one continuation. #50 gave the MFP two inputs (<c>MFPCS</c> and <c>DE</c>) and
+    /// #137 brought two more — <c>SINT</c> and <c>FDINT</c>, the two port lines the board drives — so the
+    /// shape is now explicit rather than a pair. Any of them read by cursor is a silent loss waiting for a
+    /// quiet chip.
     /// </summary>
     internal void WaitForEither(
         Chip chip,
@@ -443,6 +446,10 @@ public sealed partial class Engine
         long afterSeq,
         Channel second,
         long secondSeq,
+        Channel third,
+        long thirdSeq,
+        Channel fourth,
+        long fourthSeq,
         Action continuation)
     {
         if (instant <= MachineTime)
@@ -470,6 +477,16 @@ public sealed partial class Engine
         if (second.Id != 0)
         {
             AddSubscriber(chip, second, secondSeq, continuation);
+        }
+
+        if (third.Id != 0)
+        {
+            AddSubscriber(chip, third, thirdSeq, continuation);
+        }
+
+        if (fourth.Id != 0)
+        {
+            AddSubscriber(chip, fourth, fourthSeq, continuation);
         }
     }
 

@@ -97,6 +97,22 @@ internal static class Program
 #endif
 
 
+            case "check-timer-a":
+#if DEBUG
+                return MfpTimerAChecks.Run();
+#else
+                Console.Error.WriteLine("check-timer-a: the check drives the bus and the port's wires through the engine — Debug only");
+                return 1;
+#endif
+
+            case "check-gpip-port":
+#if DEBUG
+                return MfpPortChecks.Run();
+#else
+                Console.Error.WriteLine("check-gpip-port: the check drives the bus and the port's wires through the engine — Debug only");
+                return 1;
+#endif
+
             case "make-disk":
                 return MakeDiskCommand.Run(args[1..]);
 
@@ -161,6 +177,12 @@ internal static class Program
               check-mfp-corners                  #136: the armed data write, the DS latch, the falling
                                                  edge — the three corners the datasheet states and
                                                  the model used to get wrong
+              check-timer-a                      #137: Timer A — the event counter on TAI's delayed edge
+                                                 (128 ticks, the 74LS164), source 13, the vector, and
+                                                 the I4 cross-talk that sets channel 6 with it
+              check-gpip-port                    #137: the eight lines as pins — the latch, the input
+                                                 buffers, the read-multiplexer over DDR, the
+                                                 read-modify-write, and the even lane that faults
               make-disk PATH [--tracks N] [--sides N] [--sectors N]
                                                  #125: a fresh ST-format .st from the layout's own table —
                                                  the boot's drive with nothing to boot

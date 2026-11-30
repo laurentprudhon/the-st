@@ -2,12 +2,14 @@ namespace TheST.Machine.Chips;
 
 /// <summary>
 /// The Timers and events chip — the MFP (design/timers-and-events.md, ADR 0013). Four counters on the
-/// 2.4576 MHz crystal, the event selector over sixteen sources, and one <c>IRQ</c> line into the System
-/// Control Unit.
+/// 2.4576 MHz crystal, the event selector over sixteen sources, the eight port lines behind a data
+/// direction register, and one <c>IRQ</c> line into the System Control Unit.
 ///
-/// Its wakes are the counters' expiries (dates it computes itself), the register selects it answers (a
-/// subscription on <c>MFPCS</c>) and its event inputs that have a driver — <c>DE</c>, which Timer B
-/// counts. An input is an arm, never a cursor it advances itself (#50).
+/// Its wakes are the counters' expiries (dates it computes itself), the delayed <c>TAI</c> transition
+/// (one date, 128 ticks behind the <c>SINT</c> record that caused it), the register selects it answers
+/// (a subscription on <c>MFPCS</c>) and its event inputs that have a driver — <c>DE</c>, which Timer B
+/// counts, and <c>SINT</c> / <c>FDINT</c>, which drive <c>GPIP7</c> and <c>GPIP5</c>. An input with a
+/// driver is an arm, never a cursor it advances itself (#50).
 /// </summary>
 public sealed class TimersAndEvents : Chip
 {
@@ -17,15 +19,26 @@ public sealed class TimersAndEvents : Chip
     readonly byte[] _r = new byte[0x40];      // the byte register file, index = low address byte
 
     // counters
+    long _aExpiry = long.MaxValue;
+    long _bExpiry = long.MaxValue;
     long _cExpiry = long.MaxValue;
     long _dExpiry = long.MaxValue;    // Timer D arms nothing while the USART is a stub (ADR 0013, #63)
-    long _cRemainder;
+    long _aRemainder;
     long _bRemainder;
+    long _cRemainder;
+    int _aCounter;
+    int _bCounter;
     int _cCounter;
     int _dCounter;
-    int _bCounter;
+
+    // The delayed `TAI` transition. `SINT` reaches `TAI` through the 74LS164 eight shifts later, so an
+    // edge is a date of its own in the deadline minimum, never a lazy check at the next wake — and the
+    // part's own depth is eight stages, so up to eight transitions are in flight at once.
+    readonly List<(long Due, bool Level)> _tai = [];
+    bool _aTaiLevel;
 
     // the counters as the last bus cycle saw them — the DS latch (see `CaptureCounters`)
+    int _aLatch;
     int _bLatch;
     int _cLatch;
     int _dLatch;
@@ -44,6 +57,7 @@ public sealed class TimersAndEvents : Chip
     long _selectSeq = long.MinValue;
 
     // ---- reported, never gated -----------------------------------------------------------
+    public long TimerAExpiries { get; private set; }
     public long TimerCExpiries { get; private set; }
     public long TimerBExpiries { get; private set; }
     public long IrqAssertions { get; private set; }
@@ -51,6 +65,7 @@ public sealed class TimersAndEvents : Chip
     public long StaleAcknowledges { get; private set; }
     public long RegisterWrites { get; private set; }
     public long DeCounts { get; private set; }
+    public long TaiEdges { get; private set; }
 
     public TimersAndEvents(Engine engine, int id, Machine machine, SystemControlUnit scu)
         : base(engine, id, "TimersAndEvents")
@@ -64,23 +79,52 @@ public sealed class TimersAndEvents : Chip
     {
         Array.Clear(_r);
         _r[0x05] = 0x00;      // DDR: all inputs
-        _r[0x01] = 0xFB;      // GPIP: the tied lines read inactive-high
+        _r[0x01] = LinesAtRest;  // GPIP: the lines' levels at rest (see `LinesAtRest`)
         _r[0x03] = 0x00;      // AER
         _pending = 0;
         _enabled = 0;
         _masked = 0;
         _inService = 0;
         _irqAsserted = false;
+        _aExpiry = long.MaxValue;
+        _bExpiry = long.MaxValue;
         _cExpiry = long.MaxValue;
         _dExpiry = long.MaxValue;
-        _bExpiry = long.MaxValue;
+        _tai.Clear();
+        _aTaiLevel = false;     // the wire carries no record yet, so the line is at rest
+        _aCounter = 0;
         _bCounter = 0;
+        _cCounter = 0;
+        _dCounter = 0;
+        _aLatch = 0;
         _bLatch = 0;
         _cLatch = 0;
         _dLatch = 0;
-        _xorPrev = (ushort)(_r[0x01] ^ _r[0x03]);
+        _xorPrev = (ushort)((_r[0x01] & ~_r[0x05]) ^ (_r[0x03] & ~_r[0x05]));
         _xorInputs = (ushort)(~_r[0x05] & 0xFF);
     }
+
+    /// <summary>
+    /// The eight lines' levels at rest, before any driver has moved one: bits 0 (`BUSY`), 1 (`DCD`), 2
+    /// (`CTS`) and 6 (`RI`) are tied on this board and their sources are never selected
+    /// (`design/timers-and-events.md` §7), bit 2 reads low because `CTS` is active low — the image Steem's
+    /// reset carries, whose `AER` bit 2 is set "because CTS goes the other way" — and bit 7 is `XSINT` at
+    /// the display's rest level.
+    ///
+    /// <para>
+    /// **The image is a model choice, and #137 measured what it decides.** EmuTOS's monitor test is
+    /// `*gpip & 0x80` (`bios/screen.c`'s `shifter_get_monitor_type`): bit 7 set is a colour monitor. With
+    /// this image the boot's second read (after `mfp_init` writes the register) answers 0 and the ROM
+    /// runs its mono path, which is the desktop the machine is blessed on. Changing the image — or
+    /// answering the read from a separate pin buffer (the datasheet's multiplexer) — moves the boot into
+    /// the colour path *and* into honest device probing that this machine's FDC and ACSI models cannot
+    /// yet retire: measured 2026-11-30, the desktop is never reached in 1 600 frames, and the run shows a
+    /// 4-second retry loop at `e02fe4` (`f131-330`, `f462-661`, `f794-993`, `f1125-1324`). That is
+    /// #125's finding reproduced, and `design/timers-and-events.md` §7 records it as the port's open
+    /// half.
+    /// </para>
+    /// </summary>
+    const byte LinesAtRest = 0xFB;
 
     public void Launch()
     {
@@ -99,6 +143,16 @@ public sealed class TimersAndEvents : Chip
                 _selectSeq = select[index].Seq;
             }
 
+            if (_tai.Count > 0 && Clock >= _tai[0].Due)
+            {
+                ApplyTaiEdge();
+            }
+
+            if (Clock >= _aExpiry)
+            {
+                ExpireTimerA();
+            }
+
             if (Clock >= _bExpiry)
             {
                 ExpireTimerB();
@@ -109,42 +163,52 @@ public sealed class TimersAndEvents : Chip
                 ExpireTimerC();
             }
 
-            CountEventRecords();
+            ApplyInputs();
 
             // nextDeadline is the minimum over the counters that can assert a pending bit — A, B and C
-            // (design §2 and §8). Timer D is arithmetic by ruling (ADR 0013 §4), so it is not here.
-            await WaitFor(Math.Min(_bExpiry, Math.Min(_cExpiry, _dExpiry)), Wires.MfpSelect, _selectSeq, Wires.De, _deSeq);
+            // (design §2 and §8) — and over the delayed TAI transition, which is a date this chip armed
+            // from a record and therefore belongs in the wait (design §10.1: the 4 µs is *before* TAI).
+            // Timer D is arithmetic by ruling (ADR 0013 §4), so it is not here.
+            await WaitFor(
+                NextDeadline(),
+                Wires.MfpSelect, _selectSeq,
+                Wires.De, _deSeq,
+                Wires.SoundFrameEnd, _sintSeq,
+                default, long.MinValue);   // FDINT: see `ApplyInputs` — measured, not yet wireable
         }
     }
 
-    // Both cursors are sequence numbers, never indices: a ring discards records from the oldest end,
-    // so an index saved across a suspension names a different record — or no record at all — once the
-    // head has moved (it threw IndexOutOfRange on the DE log).
+    /// <summary>
+    /// The four dates this chip can wake on: A's delayed edge, A's interval expiry, B's, C's and the
+    /// absent D's. One expression, because a deadline that is computed and not awaited is #136's bug.
+    /// </summary>
+    long NextDeadline() => Math.Min(
+        Math.Min(NextTaiEdge, _aExpiry),
+        Math.Min(_bExpiry, Math.Min(_cExpiry, _dExpiry)));
+
+    /// <summary>The next delayed `TAI` transition's due instant — the shift register's first stage.</summary>
+    long NextTaiEdge => _tai.Count > 0 ? _tai[0].Due : long.MaxValue;
+
     long _deSeq = long.MinValue;
     long _sintSeq = long.MinValue;
 
     /// <summary>
-    /// Counts the event records the chip woke for: <c>DE</c> (Timer B's input, <c>TBI</c>) and
-    /// <c>SINT</c> (source 15).
+    /// Takes every input record at or before this chip's clock and lets it move the line it drives:
+    /// <c>DE</c> counts Timer B, <c>SINT</c> moves <c>GPIP7</c> (through the 74LS86 with mono fixed
+    /// high, so the pin is the line's inverse) and arms the delayed <c>TAI</c> transition, and
+    /// <c>FDINT</c> moves <c>GPIP5</c>.
     ///
     /// <para>
-    /// <c>DE</c> is an **arm** of this chip's wake (<see cref="Run"/>), because the catalogue says so
-    /// (<c>crossings.md</c> §2, second subscriber, class 1) and because the alternative lost counts
-    /// silently: read as a cursor advanced only when the chip is awake, a stopped timer let it sit for
-    /// frames while the beam kept writing 400 <c>DE</c> records, and the scan then restarted at the
-    /// window's oldest record instead of answering "nothing" (#43's assertion 8 found it, #50 removed
-    /// the need for the deeper window it had been given). The cursor stays, because it is what makes
-    /// the count once per assert edge: a wake can find the record that fired it already counted.
-    /// </para>
-    ///
-    /// <para>
-    /// <c>SINT</c> is still read this way, and legitimately: Sound is a stub, so the wire has no
-    /// driver and no records, and arming it would register a subscription on every resume to wake
-    /// nothing. It becomes an arm — the same three-line change — the day Sound drives frame ends, and
-    /// until then assertion 8 is what says if a cursor fell behind.
+    /// All four are **arms** of this chip's wake (<see cref="Run"/>), because the catalogue says so
+    /// (<c>crossings.md</c> §2) and because the alternative lost counts silently: read as a cursor
+    /// advanced only when the chip is awake, a stopped timer let it sit for frames while the beam kept
+    /// writing 400 <c>DE</c> records, and the scan then restarted at the window's oldest record instead
+    /// of answering "nothing" (#43's assertion 8 found it, #50 removed the need for the deeper window it
+    /// had been given). The cursor stays, because it is what makes the count once per record: a wake can
+    /// find the record that fired it already applied.
     /// </para>
     /// </summary>
-    void CountEventRecords()
+    void ApplyInputs()
     {
         ValueLog de = Engine.Log(Wires.De);
         for (int index = de.IndexAfter(_deSeq); index >= 0 && index < de.Count; index = de.IndexAfter(_deSeq))
@@ -172,9 +236,167 @@ public sealed class TimersAndEvents : Chip
                 break;
             }
 
-            SignalCompletion(15, record.Instant);
+            if (SintTransition((record.Value & 0x0001) != 0, record.Instant))
+            {
+                AnchorPort(7);
+            }
+
             _sintSeq = record.Seq;
         }
+
+        // `FDINT` is **not** wired, and the reading is #125's, re-measured here (#137): a disk
+        // completion on `GPIP5` — the level, and again the source-7 pending bit — puts this machine in a
+        // 4-second retry loop and the desktop never arrives (1 600 frames, `waits` shows
+        // `f131-330@e02fe4/4000ms/fdc0w0r` and its repeats; with the line disconnected the same tree
+        // reaches the desktop at 603). The board shares `GPIP5` between `FDINT` and `HDINT`, and TOS's
+        // ACSI probe polls it through `timeout_gpip`: a floppy interrupt during that probe is read as a
+        // hard-disk answer the machine cannot retire. The pin is the port's business; the *consumer*
+        // (#130's acknowledge path) is not built, so the line stays tied and the gap is counted rather
+        // than faked.
+    }
+
+    /// <summary>
+    /// One <c>SINT</c> record moves two lines, because the board splits the one signal: <c>GPIP7</c>
+    /// carries `SINT XOR MONOMON` through `U209D` — mono is fixed high on this model, so the pin is the
+    /// line's inverse and falls when the frame end *ends* — and <c>TAI</c> carries the line itself,
+    /// eight shifts of the 74LS164 later (`U900` pin 13, `Q7`: 8 × 500 ns at `CLK2` = 4 µs =
+    /// <see cref="TaiDelay"/> master ticks). The delayed edge is a **date**, not a lazy check: the delay
+    /// is before `TAI`, so it belongs in the chip's deadline, and a chip that is asleep for 4 µs must
+    /// still count.
+    ///
+    /// <para>
+    /// The wire's value is the line's level, active low (`0` = a frame end is happening), the same
+    /// convention <c>FDINT</c> uses on this tree. A second transition inside the 4 µs window replaces
+    /// the first, because the 74LS164 is modelled as the one constant the study gives it
+    /// (`research/standard-parts-implementation.md` §7) rather than as eight stages of state; the
+    /// datasheet's own bound is that the input may change once every four timer clocks
+    /// (~52 master ticks), and nothing on this board comes within three orders of magnitude.
+    /// </para>
+    /// </summary>
+    bool SintTransition(bool level, long instant)
+    {
+        bool moved = DrivePin(7, level, instant);
+
+        if (level == _aTaiLevel)
+        {
+            return moved;   // no transition on TAI either: the shift register needs a level change
+        }
+
+        _aTaiLevel = level;
+
+        // Eight stages, so eight transitions in flight: a ninth inside the 4 µs window is the one the
+        // part loses (the datasheet's own bound is four timer clocks between changes, ~52 ticks).
+        if (_tai.Count == TaiStages)
+        {
+            _tai.RemoveAt(0);
+        }
+
+        _tai.Add((instant + TaiDelay, level));
+        return moved;
+    }
+
+    /// <summary>The 74LS164's depth: eight stages, `Q0`–`Q7` (`U900` pin 13 is `Q7`).</summary>
+    const int TaiStages = 8;
+
+    /// <summary>
+    /// The anchor `design/timers-and-events.md` §8 asks for — "every external level change, the instant
+    /// a pending bit moves with no write to blame". Stamped with this chip's own clock (ADR 0008 §6), so
+    /// it belongs to the wake that applied the record and never to a caller outside the chip.
+    /// </summary>
+    void AnchorPort(int bit) =>
+        Anchor(Channels.Slot(4, "port"), (ushort)((LineLevels() << 8) | bit));
+
+    /// <summary>Eight shifts at 2 MHz on the 32 MHz master: 8 × 32 × 500 ns = 128 ticks (design §10.1).</summary>
+    const long TaiDelay = 128;
+
+    /// <summary>
+    /// One delayed <c>TAI</c> transition. The datasheet gives three things at once: the count pulse is
+    /// "the active transition as defined by the associated Interrupt Channel's edge bit" — `AER` bit 4,
+    /// because `TAI`'s channel is `I4` — the main counter decrements, and "the interrupt channel
+    /// associated with the input (`I3` for `TBI` or `I4` for `TAI`) is allowed to function normally".
+    /// That last clause is the documented cross-talk: the same transition sets the keyboard ACIA's
+    /// channel 6 as well as Timer A's 13, and both come from one place here.
+    /// </summary>
+    void ApplyTaiEdge()
+    {
+        while (_tai.Count > 0 && _tai[0].Due <= Clock)
+        {
+            bool level = _tai[0].Level;
+            _tai.RemoveAt(0);
+            ApplyTaiTransition(level);
+        }
+    }
+
+    /// <summary>One transition of `TAI`, the edge the shift register finally presents.</summary>
+    void ApplyTaiTransition(bool level)
+    {
+        // Not in event count mode: TAI is not a timer input at all (the pulse-width modes are a ruling,
+        // design §10) — and the port is where that bit lives, which is why the gate is `TACR`'s own.
+        if ((_r[0x19] & 0x08) == 0)
+        {
+            return;
+        }
+
+        // AER bit 4 selects the edge that counts, exactly as it selects I4's: the active transition is
+        // the one whose new level equals the edge bit.
+        if (level != (((_r[0x03] >> 4) & 0x01) != 0))
+        {
+            return;
+        }
+
+        TaiEdges++;                          // one count pulse, both of its effects in one place
+        SetPending(GpipChannel(4), Clock);   // I4, the keyboard ACIA's channel 6
+        CountTimerA(Clock);
+    }
+
+    /// <summary>
+    /// One count pulse: the counter decrements and, counting through 01, reloads from `TADR` and sets
+    /// source 13 (`IPRA` bit 5) — the shape <see cref="CountDe"/> has for Timer B, on slot 2 and source
+    /// 13. The reload reads the register file *here*, which is what makes a data write against a
+    /// running timer armed rather than applied (MC68901; design §6).
+    /// </summary>
+    void CountTimerA(long instant)
+    {
+        _aCounter--;
+        if (_aCounter > 0)
+        {
+            return;
+        }
+
+        _aCounter = _r[0x1F] == 0 ? 256 : _r[0x1F];
+        TimerAExpiries++;
+        Anchor(Channels.Slot(2, "timer A"), (ushort)instant);
+        SetPending(13, instant);
+    }
+
+    /// <summary>
+    /// A line changes level. The one entry every driver uses — the wires map into it, and the port's own
+    /// tests drive it directly — so a pin change and a register write can never be confused again: "a
+    /// write to the data register does not change an input buffer" (MC68901), and <see cref="Register"/>
+    /// therefore re-evaluates without moving a pin.
+    /// </summary>
+    /// <returns>True when the line moved — a driver repeating its own level is not a transition, and
+    /// the edge detector only sees the ones that are.</returns>
+    public bool DrivePin(int bit, bool level, long instant)
+    {
+        byte mask = (byte)(1 << bit);
+
+        // An output's bit is the data register's: the part drives the pin and a driver loses.
+        if ((_r[0x05] & mask) != 0)
+        {
+            return false;
+        }
+
+        bool was = (_r[0x01] & mask) != 0;
+        _r[0x01] = level ? (byte)(_r[0x01] | mask) : (byte)(_r[0x01] & ~mask);
+
+        if (was == level)
+        {
+            return false;
+        }
+
+        EvaluateEdges(instant);
+        return true;
     }
 
     void ApplySelect(ushort encoded)
@@ -186,10 +408,32 @@ public sealed class TimersAndEvents : Chip
         }
     }
 
+    /// <summary>
+    /// The level every line carries: the register's bit, which is the data register's latch where `DDR`
+    /// says output and the input buffer's level where it says input — Hatari's own shape (`MFP_STRUCT.GPIP`
+    /// is both, and `MFP_GPIP_ReadByte_Main` writes the pin levels back into it), and the shape this model
+    /// had by accident before it had drivers.
+    ///
+    /// <para>
+    /// **`_r[0x01]` is therefore two things, and #137 makes the second one real:** a driver writes its
+    /// line's level here (<see cref="DrivePin"/>), a software write stores the whole byte, and the read
+    /// answers the register. What the datasheet separates — the latch and the input buffers — collapses
+    /// into one byte, exactly as in the oracle, and the datasheet's read-modify-write consequence survives
+    /// it: the port is read (the pins' levels), written back (the same levels), and a `DDR` write then
+    /// drives them. What does *not* survive is the datasheet's narrower statement that "a write to the
+    /// data register does not change an input buffer": a write still moves an input's bit here, which is
+    /// what keeps EmuTOS's probes (and the blessed boot) where they are. The gap is
+    /// `design/timers-and-events.md` §7's open half, with the measurement.
+    /// </para>
+    /// </summary>
+    byte LineLevels() => _r[0x01];
+
     // ---- the register file ----------------------------------------------------------------
     /// <summary>
     /// One byte register access. <paramref name="offset"/> is the address's low byte
-    /// (<c>$FFFA00</c> + offset); every register is at an odd address and the even ones alias.
+    /// (<c>$FFFA00</c> + offset); every register is at an odd address, because `RS1–RS5` carry `A1–A5`
+    /// and `DS` is the lower strobe — the even lane is not the MFP's and the decode refuses it
+    /// (`SystemControlUnit.AccessIo`, the decision #130's row 5 asked for).
     ///
     /// <para>
     /// <paramref name="instant"/> is the bus cycle's instant, never the chip's own clock: the System
@@ -201,7 +445,11 @@ public sealed class TimersAndEvents : Chip
     /// </summary>
     public ushort Register(int offset, ushort value, bool isWrite, long instant)
     {
-        int index = offset & 0x3F;
+        // The block at $FFFA30 is the model's own choice, stated as one (design §7): the board does not
+        // decode it, and the second MFP a TT carries sits at $FFFA80. It is an *alias*, not a copy — the
+        // same register answers, so the port's read-multiplexer answers there too.
+        int addressed = offset & 0x3F;
+        int index = addressed >= 0x31 && addressed <= 0x3F ? addressed - 0x30 : addressed;
         byte data = (byte)(value & 0xFF);
 
         CaptureCounters();
@@ -212,11 +460,11 @@ public sealed class TimersAndEvents : Chip
         }
 
         RegisterWrites++;
-        Anchor(Channels.Slot(0, "register"), (ushort)((index << 8) | data));
+        Anchor(Channels.Slot(0, "register"), (ushort)((addressed << 8) | data));
 
         switch (index)
         {
-            case 0x01:   // GPIP
+            case 0x01:   // GPIP — the data register's latch; the pins move only where `DDR` says output
                 _r[0x01] = data;
                 EvaluateEdges(instant);
                 return 0;
@@ -314,11 +562,6 @@ public sealed class TimersAndEvents : Chip
                 return 0;
         }
 
-        if (index >= 0x31 && index <= 0x3F)
-        {
-            _r[index - 0x30] = data;    // the block is mirrored at $FFFA30
-        }
-
         return 0;
     }
 
@@ -332,16 +575,22 @@ public sealed class TimersAndEvents : Chip
     /// </summary>
     void CaptureCounters()
     {
+        _aLatch = _aCounter;
         _bLatch = _bCounter;
         _cLatch = _cCounter;
         _dLatch = _dCounter;
     }
 
+    /// <summary>
+    /// The register file's answer to a read. Two registers are not stores: <c>GPIP</c> is the
+    /// read-multiplexer over the latch and the pins, and a timer data register answers its counter as the
+    /// last `DS` transition captured it (<see cref="CaptureCounters"/>).
+    /// </summary>
     ushort ReadRegister(int index)
     {
         switch (index)
         {
-            case 0x01: return _r[0x01];
+            case 0x01: return _r[0x01];   // MEASURE: the read-multiplexer, blocked (see the note)
             case 0x03: return _r[0x03];
             case 0x05: return _r[0x05];
             case 0x07:
@@ -358,18 +607,13 @@ public sealed class TimersAndEvents : Chip
             case 0x1B:
             case 0x1D:
                 return _r[index];
-            case 0x1F: return (byte)_cCounter;   // Timer A's live counter
+            case 0x1F: return (byte)_aLatch;   // Timer A's own counter — the lie #136 left standing
             case 0x21: return (byte)_bLatch;
             case 0x23: return (byte)_cLatch;
             case 0x25: return (byte)_dLatch;
             case 0x2B: return 0x00;              // RSR: no received byte, no overrun
             case 0x2D: return 0x80;              // TSR: transmitter empty
             case 0x2F: return 0x00;              // UDR
-        }
-
-        if (index >= 0x31 && index <= 0x3F)
-        {
-            return _r[index - 0x30];
         }
 
         return _r[index];
@@ -395,6 +639,34 @@ public sealed class TimersAndEvents : Chip
         // Every deadline below starts at the write's instant, never at the chip's own clock: the System
         // Control Unit performs the write inside the CPU's cycle, so this chip may not have run yet at
         // that instant. Restarting the 200 Hz tick from a stale clock shifts the whole machine's tick.
+
+        // Timer A: an event counter on TAI while its mode bit is set, otherwise interval (design §3).
+        // The event-count branch clears both of A's dates: the `_aExpiry` a previous interval write
+        // armed would otherwise fire once at an instant nobody programmed (the trap #136 measured on
+        // Timer B: `bexp: none → 704721`), and a delayed TAI transition armed before the mode changed
+        // belongs to the mode that has just been left.
+        if ((_r[0x19] & 0x08) != 0)
+        {
+            _aCounter = _r[0x1F] == 0 ? 256 : _r[0x1F];
+            _aExpiry = long.MaxValue;
+            _tai.Clear();
+        }
+        else
+        {
+            int aDivider = Divider(_r[0x19] & 0x07);
+            int aData = _r[0x1F] == 0 ? 256 : _r[0x1F];
+            _aCounter = aData;
+            if (aDivider != 0)
+            {
+                _aRemainder = 0;
+                long ticks = MfpClock.TicksFor((long)aData * aDivider, ref _aRemainder);
+                _aExpiry = instant + Math.Max(1, ticks);
+            }
+            else
+            {
+                _aExpiry = long.MaxValue;
+            }
+        }
 
         // Timer C: interval mode on its own prescaler (the OS's 200 Hz tick)
         int cField = (_r[0x1D] >> 4) & 0x07;
@@ -451,7 +723,34 @@ public sealed class TimersAndEvents : Chip
         }
     }
 
-    long _bExpiry = long.MaxValue;
+    /// <summary>
+    /// Timer A's interval expiry — Timer B's shape on slot 2 and source 13 (`IPRA` bit 5): the counter
+    /// that expired is anchored, the pending bit is set, and the next period is armed from the data
+    /// register with the 625/48 carry kept (design §3, §8).
+    ///
+    /// <para>
+    /// This board runs A in event count mode (TOS never uses the timer at all), so the row is the mode
+    /// table's promise rather than the boot's: a program that writes `TACR = 0x01` clocks Timer A from
+    /// the prescaler, and a period computed but never awaited is #136's bug for the third time.
+    /// </para>
+    /// </summary>
+    void ExpireTimerA()
+    {
+        TimerAExpiries++;
+        Anchor(Channels.Slot(2, "timer A"), (ushort)_aCounter);
+        SetPending(13, Clock);
+
+        int aDivider = Divider(_r[0x19] & 0x07);
+        if (aDivider == 0)
+        {
+            _aExpiry = long.MaxValue;   // stopped between the arm and the expiry: nothing to re-arm
+            return;
+        }
+
+        _aCounter = _r[0x1F] == 0 ? 256 : _r[0x1F];
+        long ticks = MfpClock.TicksFor((long)_aCounter * aDivider, ref _aRemainder);
+        _aExpiry = Clock + Math.Max(1, ticks);
+    }
 
     /// <summary>
     /// Timer B's own expiry — the same three steps as Timer C's, on source 8 and slot 3 (the slot the
@@ -515,12 +814,6 @@ public sealed class TimersAndEvents : Chip
             Anchor(Channels.Slot(3, "timer B"), (ushort)instant);
             SetPending(8, instant);
         }
-    }
-
-    public void SignalCompletion(int source, long instant)
-    {
-        Anchor(Channels.Slot(4, "event"), (ushort)((source << 8) | 1));
-        SetPending(source, instant);
     }
 
     // ---- the event selector ---------------------------------------------------------------
@@ -665,24 +958,28 @@ public sealed class TimersAndEvents : Chip
         return true;
     }
 
-    /// <summary>The GPIP line levels — sampled by a read, never a wake.</summary>
+    /// <summary>The GPIP line levels — the register's answer, sampled, never a wake.</summary>
     public byte Gpip => _r[0x01];
 
     // ---- the witness's window (#132) -------------------------------------------------------
     /// <summary>
-    /// The chip's counters as one value, for the per-wake trace. The three expiries are here because
-    /// a wake's <c>nextDeadline</c> is only their minimum: a change that moves Timer B's date while
-    /// Timer C's is earlier moves nothing the engine can see, and that is exactly the kind of fact
-    /// this instrument exists to make visible. <c>CRemainder</c> is the 625/48 carry in 1/48 tick —
-    /// printed because a rounding change and a behaviour change would otherwise read the same.
+    /// The chip's counters as one value, for the per-wake trace. The expiries are here because a wake's
+    /// <c>nextDeadline</c> is only their minimum: a change that moves one timer's date while another's is
+    /// earlier moves nothing the engine can see, and that is exactly the kind of fact this instrument
+    /// exists to make visible. <c>ARemainder</c> and <c>CRemainder</c> are the 625/48 carries in 1/48
+    /// tick — printed because a rounding change and a behaviour change would otherwise read the same.
+    /// <c>Pins</c> and <c>Latch</c> are the port's two halves, and <c>AEdge</c> the delayed transition the
+    /// 74LS164 has in flight.
     /// </summary>
     public readonly record struct TraceSample(
-        int TimerB, int TimerC, int TimerD, long CExpiry, long DExpiry, long BExpiry, long CRemainder,
-        ushort Pending, ushort Enabled, ushort Masked, ushort InService, bool Irq);
+        int TimerA, int TimerB, int TimerC, int TimerD,
+        long AExpiry, long AEdge, long CExpiry, long DExpiry, long BExpiry, long ARemainder, long CRemainder,
+        byte Lines, ushort Pending, ushort Enabled, ushort Masked, ushort InService, bool Irq);
 
     public TraceSample Sample() =>
-        new(_bCounter, _cCounter, _dCounter, _cExpiry, _dExpiry, _bExpiry, _cRemainder,
-            _pending, _enabled, _masked, _inService, _irqAsserted);
+        new(_aCounter, _bCounter, _cCounter, _dCounter,
+            _aExpiry, NextTaiEdge, _cExpiry, _dExpiry, _bExpiry, _aRemainder, _cRemainder,
+            _r[0x01], _pending, _enabled, _masked, _inService, _irqAsserted);
 
     /// <summary>
     /// The register file's answers at an instant: what a read of each of the 64 addresses would answer,
@@ -747,6 +1044,13 @@ public sealed class TimersAndEvents : Chip
     /// (with the pin low, `AER` 1 → 0 is a fall on every channel whose edge bit it lowers).
     ///
     /// <para>
+    /// **The input buffer is the pin, not the data register.** Before #137 `GPIP`'s data register stood
+    /// in for both, so a `GPIP` write moved inputs and fired edges the silicon cannot produce: "a write
+    /// to the data register does not change an input buffer". The level compared here is
+    /// <see cref="LineLevels"/>, the register whose input bits a driver writes (<see cref="DrivePin"/>).
+    /// </para>
+    ///
+    /// <para>
     /// One model choice, because the datasheet is silent: a pin that *becomes* an input on a `DDR`
     /// write has no previous XOR to fall from — it was an output a moment ago — so the model takes its
     /// previous state to be its state at that write and a `DDR` write cannot fire. (The alternative,
@@ -756,7 +1060,7 @@ public sealed class TimersAndEvents : Chip
     /// </summary>
     void EvaluateEdges(long instant)
     {
-        ushort level = (ushort)(_r[0x01] & 0xFF);
+        ushort level = _r[0x01];
         ushort aer = (ushort)(_r[0x03] & 0xFF);
         ushort ddr = (ushort)(_r[0x05] & 0xFF);
         ushort inputs = (ushort)(~ddr & 0xFF);

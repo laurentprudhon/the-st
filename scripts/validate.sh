@@ -235,6 +235,25 @@ else
     bad "mfp-corners — see $stampdir/check-mfp-corners.log"
 fi
 
+# ---- Timer A and the port (#137) ----------------------------------------------------------
+# Two rows that no golden can carry alone: Timer A is a counter with a delay the trace shows as a
+# date (`aedge`), and the port is eight lines whose *drivers* the model now has. check-gpip-port
+# also prints the two halves that did NOT land, with the measurement that stopped them — the read-
+# multiplexer and the FDINT driver — because a gap that lives only in a comment is a trap.
+step "timer-a — the event counter, the 4 µs delay, source 13 and the I4 cross-talk (#137)"
+if harness Debug check-timer-a | tee "$stampdir/check-timer-a.log"; then
+    ok "timer-a: $(grep -c '   ok ' "$stampdir/check-timer-a.log") assertions"
+else
+    bad "timer-a — see $stampdir/check-timer-a.log"
+fi
+
+step "gpip-port — the drivers, the direction register and the even lane (#137)"
+if harness Debug check-gpip-port | tee "$stampdir/check-gpip-port.log"; then
+    ok "gpip-port: $(grep -c '   ok ' "$stampdir/check-gpip-port.log") assertions, $(grep -c '   note ' "$stampdir/check-gpip-port.log") counted gap(s)"
+else
+    bad "gpip-port — see $stampdir/check-gpip-port.log"
+fi
+
 # ---- G7: a ring never answers from outside its window ------------------------------------
 # The one failure a digest structurally cannot see: a record overwritten under a live sampler changes
 # an answer while the record stream stays identical, so two runs agree and both are wrong (ADR 0004).

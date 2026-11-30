@@ -3,20 +3,9 @@
 // check-gpip-channels / check-mfp-corners — #136: the datasheet's channel map and its three
 // corners, driven as bus cycles through the System Control Unit's MFPCS select.
 //
-// **Every expected value is this file's own copy of the datasheet's sentence**, never a call into
-// the model: the channel map is the array below, the expiries are `design/timers-and-events.md`
-// §3's 625/48 arithmetic written out here, and the edge rule is the XOR of `GPIP` and `AER`. An
-// expectation taken from the implementation cannot fail, and here the implementation is the thing
-// under test.
-//
-// **One fresh machine per row.** A bench is one `Machine`, one bus master with a script staged
-// before anything runs, and assertions read the chip's own state (`Sample()`, which appends
-// nothing) or the bytes the scenario's reads answered. No row can be rescued by another's state,
-// and no assertion needs a register read in the middle of a scenario — a read *is* a bus cycle and,
-// after corner 2, moves the latch. What `Sample()` cannot see, a read in the script witnesses.
-//
-// The corners, and the datasheet's own sentences (MC68901, via `research/standard-parts-
-// implementation.md` §3.2):
+// **One fresh machine per row**, and every expectation written from the datasheet's sentence
+// (`MfpBench.cs` carries the bench, the addresses and the 625/48 arithmetic). The corners, and
+// their words (MC68901, via `research/standard-parts-implementation.md` §3.2):
 //   1. a write to a timer's data register while the timer runs "is not loaded into the timer until
 //      the timer counts through 01 (hexadecimal)" — armed, not applied;
 //   2. reading the counter answers "the value of the counter which was captured on the last low-to-
@@ -24,43 +13,26 @@
 //   3. an edge is `GPIP ⊕ AER` **falling** to zero, because the detector is "an exclusive-OR gate
 //      whose inputs are the edge bit and the input buffer" — so a write that changes nothing fires
 //      nothing, and changing the edge bit itself "may cause an interrupt-producing transition".
+//
+// **#137 changed what "the line" is.** The input buffer is the pin, and a pin moves only when a
+// driver moves it: "a write to the data register does not change an input buffer". These rows
+// therefore drive lines with `Bench.Pin` — a driver's act — instead of writing `GPIP` and calling
+// that a level. The assertions are unchanged; the scenarios are not, and that is the ticket's
+// Block-2 consequence written into the rows that used to stand in for a driver.
 // ============================================================================================
 
-using System.Globalization;
 using System.Numerics;
-using TheST.Machine;
 using TheST.Machine.Chips;
-using MachineModel = TheST.Machine.Machine;
+using static TheST.Harness.MfpCheck;
 
 namespace TheST.Harness;
 
 internal static class MfpRowChecks
 {
-    /// <summary>The scenario's spacing: 8 192 ticks (four scan lines) between accesses, as in the witness.</summary>
-    const long Step = 8_192;
-
-    /// <summary>
-    /// How late a bus-driven write may reach the register file: the System Control Unit answers a
-    /// cycle when it is awake, so the write's own instant sits a few ticks after the harness's. 4 096
-    /// ticks is half a step — wide enough for the wake, narrow enough that the write cannot be
-    /// mistaken for the next step's.
-    /// </summary>
-    const long AnswerSlack = 4_096;
-
-    /// <summary>
-    /// The datasheet's channel map, as this check's own copy: `GPIP` bit *n* is source *n* only for
-    /// *n* ≤ 3, then 4→6, 5→7, 6→14, 7→15 — because the four USART channels take 9–12 and the timer
-    /// channels 4, 5, 8 and 13, and the port's pins are wired to the sources they serve, not to the
-    /// numbers they would have in order. `research/standard-parts-implementation.md` §3.1.
-    /// </summary>
-    static readonly int[] SourceOfBit = [0, 1, 2, 3, 6, 7, 14, 15];
-
-    static int _failures;
-
     // ---- check-gpip-channels ----------------------------------------------------------------
     internal static int RunChannels()
     {
-        _failures = 0;
+        Reset();
         Console.WriteLine("check-gpip-channels — #136: GPIP bit n is source n only for n <= 3");
 
         for (int bit = 0; bit < 8; bit++)
@@ -69,8 +41,8 @@ internal static class MfpRowChecks
         }
 
         Console.WriteLine();
-        Console.WriteLine(_failures == 0 ? "gpip-channels PASS" : $"gpip-channels FAIL — {_failures} assertion(s)");
-        return _failures == 0 ? 0 : 1;
+        Console.WriteLine(Failures == 0 ? "gpip-channels PASS" : $"gpip-channels FAIL — {Failures} assertion(s)");
+        return Failures == 0 ? 0 : 1;
     }
 
     /// <summary>
@@ -83,11 +55,11 @@ internal static class MfpRowChecks
         var bench = new Bench();
         bench.Write(1 * Step, Mfp.Ddr, 0x00);                 // every line an input
         bench.Write(2 * Step, Mfp.Aer, 0x00);                 // active low: a high-to-low pin is the edge
-        bench.Write(3 * Step, Mfp.Gpip, 0xFF);                // every line high: no XOR falls
+        bench.Pin(3 * Step, bit, true);                       // this line high: no XOR falls
         bench.Write(4 * Step, Mfp.Iprb, 0x00);                // clear whatever the setup left pending
         bench.Write(5 * Step, Mfp.Ipra, 0x00);
         int before = bench.Read(6 * Step, Mfp.Iprb);
-        bench.Write(7 * Step, Mfp.Gpip, 0xFF & ~(1 << bit));  // this line falls
+        bench.Pin(7 * Step, bit, false);                      // this line falls
         int low = bench.Read(8 * Step, Mfp.Iprb);
         int high = bench.Read(9 * Step, Mfp.Ipra);
         bench.RunTo(10 * Step);
@@ -100,7 +72,7 @@ internal static class MfpRowChecks
 
         Check(bench.Answer(before) == 0,
             $"GPIP{bit}: nothing is pending before the edge",
-            $"IPRB answered {bench.Answer(before):x2} with every line high, after the setup's bits were cleared");
+            $"IPRB answered {bench.Answer(before):x2} with the line high, after the setup's bits were cleared");
 
         Check(iprb == expectedLow && ipra == expectedHigh,
             $"GPIP{bit} → source {source}",
@@ -111,7 +83,7 @@ internal static class MfpRowChecks
     // ---- check-mfp-corners ------------------------------------------------------------------
     internal static int RunCorners()
     {
-        _failures = 0;
+        Reset();
         Console.WriteLine("check-mfp-corners — #136: the armed data write, the DS latch, the falling edge");
 
         ArmedWrite();
@@ -122,8 +94,8 @@ internal static class MfpRowChecks
         TheEdgeBitIsAnInput();
 
         Console.WriteLine();
-        Console.WriteLine(_failures == 0 ? "mfp-corners PASS" : $"mfp-corners FAIL — {_failures} assertion(s)");
-        return _failures == 0 ? 0 : 1;
+        Console.WriteLine(Failures == 0 ? "mfp-corners PASS" : $"mfp-corners FAIL — {Failures} assertion(s)");
+        return Failures == 0 ? 0 : 1;
     }
 
     /// <summary>
@@ -256,8 +228,9 @@ internal static class MfpRowChecks
 
     /// <summary>
     /// Corner 3: the edge is the XOR's fall, so a write that changes nothing fires nothing. The
-    /// no-op `AER` write is the falsifier the ticket names: the old rule (XOR *is* zero) re-armed
-    /// all eight channels from a write that left both registers as they were.
+    /// no-op `AER` write is the falsifier the ticket names: the old rule (XOR *is* zero) re-armed all
+    /// eight channels from a write that left both registers as they were — and it still would here,
+    /// with every pin low and `AER` zero.
     /// </summary>
     static void TheFallingEdge()
     {
@@ -266,7 +239,11 @@ internal static class MfpRowChecks
 
         var bench = new Bench();
         bench.Write(1 * Step, Mfp.Ddr, 0x00);       // every line an input — this write is not an edge
-        bench.Write(2 * Step, Mfp.Gpip, 0x00);      // the pins fall against the idle image: seven XORs fall
+        for (int bit = 0; bit < 8; bit++)
+        {
+            bench.Pin((2 * Step) + (bit * 16), bit, false);   // every pin falls against the idle image
+        }
+
         bench.Write(3 * Step, Mfp.Iprb, 0x00);      // IPR is "old & written": a zero clears
         bench.Write(4 * Step, Mfp.Ipra, 0x00);
         bench.Write(5 * Step, Mfp.Aer, 0x00);       // AER is already 0: a write that changes nothing
@@ -296,7 +273,7 @@ internal static class MfpRowChecks
 
         Check(bench.Timers.Sample().Pending == 0,
             "a DDR write that makes a pin an input cannot fire its channel",
-            $"pending {bench.Timers.Sample().Pending:x4} with GPIP at the tied lines' idle image FB");
+            $"pending {bench.Timers.Sample().Pending:x4} with the pins at the tied lines' idle image FB");
     }
 
     /// <summary>
@@ -311,7 +288,11 @@ internal static class MfpRowChecks
 
         var bench = new Bench();
         bench.Write(1 * Step, Mfp.Ddr, 0x00);       // every line an input
-        bench.Write(2 * Step, Mfp.Gpip, 0x00);      // every pin low
+        for (int bit = 0; bit < 8; bit++)
+        {
+            bench.Pin((2 * Step) + (bit * 16), bit, false);   // every pin low
+        }
+
         bench.Write(3 * Step, Mfp.Iprb, 0x00);      // clear what the pins' fall set
         bench.Write(4 * Step, Mfp.Ipra, 0x00);
         bench.Write(5 * Step, Mfp.Aer, 0xFF);       // the XOR rises on every bit
@@ -329,111 +310,6 @@ internal static class MfpRowChecks
         Check(channels == 8,
             "lowering the edge bits over low pins is the falling edge on every channel",
             $"pending {pending:x4} — {channels} of 8 channel(s) set");
-    }
-
-    // ---- the arithmetic and the vocabulary ----------------------------------------------------
-
-    /// <summary>
-    /// `design/timers-and-events.md` §3's arithmetic, written out here: a period of N MFP clocks is
-    /// N × 625/48 oscillator ticks, and the remainder in 1/48 tick is carried so a long series of
-    /// expiries never drifts. Recomputed from the design's formula, never from `MfpClock`: the
-    /// second period of a scenario differs from its first by one tick precisely because of the carry,
-    /// so an expectation that called the model's own helper could not fail.
-    /// </summary>
-    static long Ticks(long clocks, ref long remainder)
-    {
-        long scaled = (clocks * 625) + remainder;
-        remainder = scaled % 48;
-        return scaled / 48;
-    }
-
-    static string Deadline(long deadline) => deadline == long.MaxValue ? "none" : deadline.ToString(CultureInfo.InvariantCulture);
-
-    /// <summary>The MFP's register addresses — every one odd, because `RS1–RS5` are `A1–A5`.</summary>
-    static class Mfp
-    {
-        internal const uint Gpip = 0xFFFA01;
-        internal const uint Aer = 0xFFFA03;
-        internal const uint Ddr = 0xFFFA05;
-        internal const uint Ipra = 0xFFFA0B;
-        internal const uint Iprb = 0xFFFA0D;
-        internal const uint Tcdcr = 0xFFFA1D;
-        internal const uint Tcdr = 0xFFFA23;
-    }
-
-    /// <summary>
-    /// One machine, one bus master, and a script staged before anything runs: a scenario is a list of
-    /// accesses at known instants, and each assertion reads the chip's own state or the bytes the
-    /// reads answered. A fresh bench per row, so no row can be rescued by another's state.
-    /// </summary>
-    sealed class Bench
-    {
-        readonly List<WorkloadDriver.Step> _steps = [];
-        readonly WorkloadDriver _driver;
-        int _stagedReads;
-        bool _launched;
-
-        internal Bench()
-        {
-            Machine = new MachineModel();
-            _driver = new WorkloadDriver(Machine.Engine, _steps);
-            Machine.Engine.Add(_driver);      // assertion 2 counts the chips the engine knows
-            Machine.SystemControlUnit.Launch();
-            Machine.Timers.Launch();
-        }
-
-        internal MachineModel Machine { get; }
-
-        internal TimersAndEvents Timers => Machine.Timers;
-
-        internal void Write(long instant, uint address, int value)
-        {
-            Stage();
-            _steps.Add(new WorkloadDriver.Step(instant, WorkloadDriver.StepKind.Write, address, (ushort)value));
-        }
-
-        /// <summary>Stages a read and returns its handle: <see cref="Answer"/> pairs it with its byte.</summary>
-        internal int Read(long instant, uint address)
-        {
-            Stage();
-            _steps.Add(new WorkloadDriver.Step(instant, WorkloadDriver.StepKind.Read, address, 0));
-            return _stagedReads++;
-        }
-
-        internal ushort Answer(int handle) => _driver.Answers[handle];
-
-        internal void RunTo(long instant)
-        {
-            if (!_launched)
-            {
-                _driver.Launch();
-                _launched = true;
-            }
-
-            Machine.Engine.Run(instant);
-        }
-
-        /// <summary>The script is walked by a live enumerator: a step added after the run began is a bug.</summary>
-        void Stage()
-        {
-            if (_launched)
-            {
-                throw new InvalidOperationException("a scenario's steps are staged before its run begins");
-            }
-        }
-    }
-
-    // ---- the verdict ------------------------------------------------------------------------
-    static void Check(bool condition, string what, string? detail = null)
-    {
-        if (condition)
-        {
-            Console.WriteLine($"   ok    {what}{(detail is null ? string.Empty : $" — {detail}")}");
-            return;
-        }
-
-        _failures++;
-        Console.WriteLine($"   FAIL  {what}{(detail is null ? string.Empty : $" — {detail}")}");
     }
 }
 #endif

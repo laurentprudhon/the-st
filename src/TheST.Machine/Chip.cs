@@ -162,28 +162,39 @@ public abstract class Chip
     /// shape a chip with a counter and an input needs, and the reason the engine arms several wakes.
     /// </summary>
     protected WaitForAwaiter WaitFor(long instant, Channel channel, long afterSeq = long.MinValue)
-        => new(this, channel, instant, afterSeq, default, long.MinValue);
+        => new(this, channel, instant, afterSeq, default, long.MinValue, default, long.MinValue,
+            default, long.MinValue);
 
     /// <summary>
-    /// <c>await WaitFor(t, wire, afterSeq, second, secondSeq)</c> — the same, plus a **second** event
-    /// input: whichever of the three fires first resumes the chip (#50).
+    /// <c>await WaitFor(t, wire1, after1, wire2, after2, wire3, after3, wire4, after4)</c> — the date
+    /// and up to **four** event inputs: whichever fires first resumes the chip. A <see cref="Channel"/>
+    /// whose id is 0 is an absent input.
     ///
     /// <para>
-    /// This is the shape every chip with more than one event input needs, and the reason a chip may not
-    /// read an input with a cursor it advances itself: a cursor only moves when its owner is awake, so a
-    /// quiet chip falls arbitrarily far behind a log that keeps being written, and answers "nothing"
-    /// where the wire carried something. A subscription is woken by the record, so its lag is the
-    /// instant it is resuming in — which is why <c>ValueLog.DefaultCapacity</c> is enough for every log.
+    /// Four is where this shape stops being a convenience and starts being a census: the MFP meets the
+    /// machine on <c>MFPCS</c> (a register access must re-arm its deadlines), <c>DE</c> (Timer B's
+    /// count) and — since #137 — <c>SINT</c> (Timer A's delayed input and <c>GPIP7</c>) and <c>FDINT</c>
+    /// (<c>GPIP5</c>). Each was a cursor before its driver existed, and a cursor is the silent loss
+    /// #50 removed: it only moves when the chip is awake.
     /// </para>
     /// </summary>
-    protected WaitForAwaiter WaitFor(long instant, Channel channel, long afterSeq, Channel second, long secondSeq)
-        => new(this, channel, instant, afterSeq, second, secondSeq);
+    protected WaitForAwaiter WaitFor(
+        long instant,
+        Channel channel,
+        long afterSeq,
+        Channel second,
+        long secondSeq,
+        Channel third,
+        long thirdSeq,
+        Channel fourth,
+        long fourthSeq)
+        => new(this, channel, instant, afterSeq, second, secondSeq, third, thirdSeq, fourth, fourthSeq);
 }
 
 /// <summary>
-/// The awaiter of "whichever comes first": a wire record, a second wire's record, or a date the chip
-/// computed. A <see cref="Channel"/> whose id is 0 is the absent second input — id 0 belongs to the
-/// synthetic fixture's wire, so no real wire can ever answer to it.
+/// The awaiter of "whichever comes first": four wires' records, or a date the chip computed. A
+/// <see cref="Channel"/> whose id is 0 is an absent input — id 0 belongs to the synthetic fixture's
+/// wire, so no real wire can ever answer to it.
 /// </summary>
 public readonly struct WaitForAwaiter : System.Runtime.CompilerServices.ICriticalNotifyCompletion
 {
@@ -196,7 +207,15 @@ public readonly struct WaitForAwaiter : System.Runtime.CompilerServices.ICritica
     readonly Channel _second;
     readonly long _secondSeq;
 
-    internal WaitForAwaiter(Chip chip, Channel channel, long instant, long afterSeq, Channel second, long secondSeq)
+    readonly Channel _third;
+    readonly long _thirdSeq;
+
+    readonly Channel _fourth;
+    readonly long _fourthSeq;
+
+    internal WaitForAwaiter(
+        Chip chip, Channel channel, long instant, long afterSeq, Channel second, long secondSeq,
+        Channel third, long thirdSeq, Channel fourth, long fourthSeq)
     {
         _chip = chip;
         _channel = channel;
@@ -204,6 +223,10 @@ public readonly struct WaitForAwaiter : System.Runtime.CompilerServices.ICritica
         _afterSeq = afterSeq;
         _second = second;
         _secondSeq = secondSeq;
+        _third = third;
+        _thirdSeq = thirdSeq;
+        _fourth = fourth;
+        _fourthSeq = fourthSeq;
     }
 
     public WaitForAwaiter GetAwaiter() => this;
@@ -211,14 +234,18 @@ public readonly struct WaitForAwaiter : System.Runtime.CompilerServices.ICritica
     public bool IsCompleted =>
         _instant <= _chip.Clock
         || _chip.Engine.Log(_channel).HasRecordAfter(_afterSeq)
-        || (_second.Id != 0 && _chip.Engine.Log(_second).HasRecordAfter(_secondSeq));
+        || (_second.Id != 0 && _chip.Engine.Log(_second).HasRecordAfter(_secondSeq))
+        || (_third.Id != 0 && _chip.Engine.Log(_third).HasRecordAfter(_thirdSeq))
+        || (_fourth.Id != 0 && _chip.Engine.Log(_fourth).HasRecordAfter(_fourthSeq));
 
     public void GetResult()
     {
     }
 
     public void OnCompleted(Action continuation) =>
-        _chip.Engine.WaitForEither(_chip, _instant, _channel, _afterSeq, _second, _secondSeq, continuation);
+        _chip.Engine.WaitForEither(
+            _chip, _instant, _channel, _afterSeq, _second, _secondSeq, _third, _thirdSeq, _fourth, _fourthSeq,
+            continuation);
 
     public void UnsafeOnCompleted(Action continuation) => OnCompleted(continuation);
 }

@@ -727,6 +727,19 @@ public sealed class SystemControlUnit : Chip
         // ---- the MFP: $FFFA01–$FFFA3F, odd bytes ------------------------------------------
         if (address >= 0xFFFA00 && address <= 0xFFFA3F)
         {
+            // #130's row 5, decided here rather than in the chip: `RS1–RS5` are `A1–A5`, so every one of
+            // the MFP's registers sits at an odd address, and `DS` is tied to the **lower** data strobe.
+            // The even byte of the window therefore selects no register and the part does not answer it:
+            // the cycle gets no `DTACK` and the System Control Unit reports a bus fault. Hatari's own
+            // decode agrees by omission (ioMemTabST.c lists $fffa01…$fffa3f only, and the unassigned
+            // bytes take its `IoMem_BusErrorEvenRead`), and this is the one place the decision can live:
+            // the register file is handed `address & 0x3F` and cannot tell the lanes apart.
+            if ((address & 1) == 0)
+            {
+                faulted = true;
+                return;
+            }
+
             // The select is a crossing, not a function call (crossings.md: MFPCS, one record per
             // access): the record is what wakes the chip, which then re-arms its counters' deadlines.
             // Without it a chip suspended on an old deadline never learns that software just

@@ -340,7 +340,7 @@ internal static class ChipTraceChecks
         internal static ScriptedRun Execute(Kind kind)
         {
             var machine = new MachineModel();
-            var driver = new WorkloadDriver(machine.Engine, BuildScript());
+            var driver = new WorkloadDriver(machine.Engine, BuildScript(), machine.Timers);
 
             var run = new ScriptedRun(machine, driver);
 
@@ -430,6 +430,8 @@ internal static class ChipTraceChecks
 
         void Sink(ushort value) => Add(WorkloadDriver.StepKind.Sink, 0, value);
 
+        void Pin(int bit, ushort level) => Add(WorkloadDriver.StepKind.Pin, (uint)bit, level);
+
         // ---- A. the System Control Unit's own decode: the MMU's bank size, the video pointers,
         //         sync mode, the scan doubler, and the two resolutions the boot never uses --------
         WriteTo(0xFF8001, 0x00);   // 2 × 128 KB: the MMU's smallest decode
@@ -474,7 +476,11 @@ internal static class ChipTraceChecks
         // ---- B. the MFP's register file, through the System Control Unit's MFPCS select --------
         WriteTo(0xFFFA05, 0x00);   // DDR: every line an input
         WriteTo(0xFFFA03, 0xFF);   // AER: every edge active
-        WriteTo(0xFFFA01, 0x00);   // GPIP: eight edges pending at once
+        for (int bit = 0; bit < 8; bit++)
+        {
+            Pin(bit, 0);           // the eight lines fall: eight edges pending at once (#137: pins, not GPIP)
+        }
+
         ReadFrom(0xFFFA01);
         WriteTo(0xFFFA0B, 0xFF);   // IPRA / IPRB: "old & written"
         WriteTo(0xFFFA0D, 0x00);
@@ -484,7 +490,7 @@ internal static class ChipTraceChecks
         WriteTo(0xFFFA09, 0x20);   // Timer C's bit, and only that one
         WriteTo(0xFFFA17, 0x40);   // VR: a vector base, software end-of-interrupt
 
-        WriteTo(0xFFFA19, 0x08);   // TACR: Timer A as an event counter on DE — the boot never uses A
+        WriteTo(0xFFFA19, 0x08);   // TACR: Timer A as an event counter on TAI — the boot never uses A
         WriteTo(0xFFFA1F, 0x05);
         WriteTo(0xFFFA19, 0x01);   // and then as an interval timer, divider 4
         WriteTo(0xFFFA1F, 0x10);
@@ -512,13 +518,30 @@ internal static class ChipTraceChecks
         ReadFrom(0xFFFA0B);
         ReadFrom(0xFFFA0D);
 
-        // ---- C. the inputs the boot never reaches: SINT as a source, and the modes flipped back ---
+        // ---- C. the inputs the boot never reaches: Timer A counting SINT, and the modes flipped back
+        // Timer A in event count mode, three counts a period. Each SINT record is the line's level —
+        // 1 while a frame end is happening, 0 when it ends — so a pair is one pulse, and with AER at
+        // zero the *release* is the active transition: the count lands 128 ticks after it, through
+        // the 74LS164 the trace shows as `aedge`.
+        WriteTo(0xFFFA1F, 0x03);   // the data register first: a write against a running timer is armed
+        WriteTo(0xFFFA19, 0x08);   // TACR: Timer A as an event counter on TAI
+        WriteTo(0xFFFA03, 0x00);   // AER: active low
+        WriteTo(0xFFFA0B, 0x00);   // IPRA / IPRB cleared, so what the pulses set is theirs
+        WriteTo(0xFFFA0D, 0x00);
         Sink(0x0001);
+        Sink(0x0000);
         Sink(0x0001);
-        Sink(0x0001);
+        Sink(0x0000);
+        Sink(0x0001);              // the third count: Timer A expires 128 ticks after this release
+        Sink(0x0000);
+        ReadFrom(0xFFFA1F);        // TADR answers its own counter (#137: it used to answer Timer C's)
+        ReadFrom(0xFFFA0B);        // IPRA: Timer A's bit 5
+        ReadFrom(0xFFFA0D);        // IPRB: channel 6 too, the I4 cross-talk
+
         WriteTo(0xFFFA1B, 0x08);   // Timer B back to counting DE, mid-run
         WriteTo(0xFFFA21, 0x02);
         Sink(0x0001);
+        Sink(0x0000);
         ReadFrom(0xFFFA0B);
         ReadFrom(0xFFFA13);
         WriteTo(0xFFFA1D, 0x00);   // Timer C stopped: the deadline must go to "none"
@@ -537,13 +560,14 @@ internal static class ChipTraceChecks
         WriteTo(0xFFFA1D, 0x50);   // and restarted from a later instant
         WriteTo(0xFFFA1B, 0x00);   // Timer B stopped
         WriteTo(0xFFFA19, 0x00);   // Timer A stopped
-        WriteTo(0xFFFA01, 0xFB);   // GPIP back to the tied lines' idle image
+        WriteTo(0xFFFA01, 0xFB);   // the data register's latch back to the tied lines' idle image
         WriteTo(0xFFFA03, 0x00);
         WriteTo(0xFFFA07, 0x00);
         WriteTo(0xFFFA09, 0x00);
         WriteTo(0xFFFA13, 0x00);
         WriteTo(0xFFFA15, 0x00);
         Sink(0x0001);
+        Sink(0x0000);
         WriteTo(0xFF820F, 0x02);   // and one more resolution change the boot never makes
         ReadFrom(0xFF820F);
 
@@ -554,11 +578,12 @@ internal static class ChipTraceChecks
         WriteTo(0xFFFA03, 0x00);
         WriteTo(0xFFFA03, 0x00);
         // One line at a time, the two the board wires to a single pin each: bit 4 is the keyboard
-        // ACIA (channel 6) and bit 7 is SINT XOR MONOMON (channel 15) — the map's own two rows.
-        WriteTo(0xFFFA01, 0xEF);   // bit 4 falls
-        WriteTo(0xFFFA01, 0xFF);   // and rises
-        WriteTo(0xFFFA01, 0x7F);   // bit 7 falls
-        WriteTo(0xFFFA01, 0xFF);   // and rises
+        // ACIA (channel 6) and bit 7 is SINT XOR MONOMON (channel 15) — the map's own two rows, and
+        // since #137 a pin is driven by a driver, never by a write to the data register.
+        Pin(4, 0);                 // GPIP4 falls
+        Pin(4, 1);                 // and rises
+        Pin(7, 0);                 // GPIP7 falls
+        Pin(7, 1);                 // and rises
         ReadFrom(0xFFFA0D);
         ReadFrom(0xFFFA0B);
         // A data write while the timer runs is armed: 32 counts a period, then 8, and the two reads
@@ -746,8 +771,9 @@ internal static class ChipTraceChecks
         $"recs={fact.Records} fold={fact.RecordsFold:x16}{Records(records)}";
 
     static string FormatMfp(Engine.WakeFact fact, TimersAndEvents.TraceSample s, ReadOnlySpan<Record> records) =>
-        $"{fact.Instant} {Reason(fact.Reason)} b={s.TimerB} c={s.TimerC} d={s.TimerD} " +
-        $"cexp={Expiry(s.CExpiry)} dexp={Expiry(s.DExpiry)} bexp={Expiry(s.BExpiry)} crem={s.CRemainder} " +
+        $"{fact.Instant} {Reason(fact.Reason)} a={s.TimerA} b={s.TimerB} c={s.TimerC} d={s.TimerD} " +
+        $"aexp={Expiry(s.AExpiry)} aedge={Expiry(s.AEdge)} cexp={Expiry(s.CExpiry)} dexp={Expiry(s.DExpiry)} " +
+        $"bexp={Expiry(s.BExpiry)} arem={s.ARemainder} crem={s.CRemainder} lines={s.Lines:x2} " +
         $"pend={s.Pending:x4} en={s.Enabled:x4} msk={s.Masked:x4} ins={s.InService:x4} irq={Flag(s.Irq)} " +
         $"dl={Deadline(fact.Deadline)} recs={fact.Records} fold={fact.RecordsFold:x16}{Records(records)}";
 
@@ -761,8 +787,8 @@ internal static class ChipTraceChecks
     static string FormatMfpGrid(long instant, TimersAndEvents mfp)
     {
         TimersAndEvents.TraceSample s = mfp.Sample();
-        return $"grid {instant} rf={mfp.RegistersFold():x16} r={mfp.RegisterFileAnswers()} c={s.TimerC} b={s.TimerB} " +
-               $"pend={s.Pending:x4} en={s.Enabled:x4} ins={s.InService:x4} irq={Flag(s.Irq)}";
+        return $"grid {instant} rf={mfp.RegistersFold():x16} r={mfp.RegisterFileAnswers()} a={s.TimerA} c={s.TimerC} " +
+               $"b={s.TimerB} lines={s.Lines:x2} pend={s.Pending:x4} en={s.Enabled:x4} ins={s.InService:x4} irq={Flag(s.Irq)}";
     }
 
     static string Reason(WakeReason reason) => reason.Kind switch
