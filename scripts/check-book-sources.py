@@ -353,6 +353,58 @@ def _renderer():
     return mod
 
 
+GLOSSARY = ROOT / "GLOSSARY.md"
+
+
+def check_appendix_glossary(ch: Chapter) -> list[str]:
+    """C is written prose, not a copy: its entries are checked for shape, and its retired synonyms are the project's.
+
+    GLOSSARY.md is a different document (the design sessions' vocabulary), so the only mechanical link is the
+    `_Avoid_` list of a term the two share — the book must not un-retire a synonym.
+    """
+    if "_Avoid_:" not in "\n".join(ch.lines):
+        return []  # the glossary's own shape: an entry carries a retired-synonym line
+    out = []
+    entries, order, cur = {}, [], None
+    for line in ch.lines:
+        m = re.match(r"^### (.+)$", line)
+        if m:
+            cur = m.group(1).strip()
+            if cur in entries:
+                out.append(f"glossary: `{cur}` is defined twice")
+            entries.setdefault(cur, {"avoid": None})
+            order.append(cur)
+            continue
+        m = re.match(r"^_Avoid_:\s*(.*)$", line.strip())
+        if m and cur:
+            entries[cur]["avoid"] = m.group(1)
+    if not order:
+        out.append("glossary: no `### ` entries")
+    for term in order:
+        if entries[term]["avoid"] is None:
+            out.append(f"glossary: `{term}` has no `_Avoid_:` line")
+
+    def norm(text: str) -> set[str]:
+        return {w.strip().rstrip(".").lower() for w in text.split(",") if w.strip() and w.strip() != "—"}
+
+    project: dict[str, str] = {}
+    if GLOSSARY.exists():
+        term = None
+        for line in GLOSSARY.read_text().splitlines():
+            m = re.match(r"^### (.+)$", line)
+            if m:
+                term = m.group(1).strip()
+                continue
+            m = re.match(r"^_Avoid_:\s*(.*)$", line.strip())
+            if m and term:
+                project[term] = m.group(1)
+    for term in order:
+        if term in project and entries[term]["avoid"] is not None:
+            if norm(entries[term]["avoid"]) != norm(project[term]):
+                out.append(f"glossary: `{term}` must keep GLOSSARY.md's `_Avoid_` list ({project[term]})")
+    return out
+
+
 def check_appendix_render(ch: Chapter) -> list[str]:
     """A generated appendix must equal what the generator renders from the tree."""
     name = ch.path.name
@@ -477,7 +529,7 @@ def main() -> int:
         p, ext = check_paths(ch)
         external += ext
         problems += (p + check_citations(ch) + check_model_table(ch) + check_register_copy(ch)
-                     + check_appendix_render(ch))
+                     + check_appendix_render(ch) + check_appendix_glossary(ch))
         if not a.no_manifest:
             problems += check_manifest(ch, root)
         name = f.relative_to(ROOT) if ROOT in f.parents else f

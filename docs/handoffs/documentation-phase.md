@@ -224,8 +224,8 @@ hardware — and an implementer can be told which part of the model it exercises
 |---|---|
 | `A-pin-tables.md` | every part's pin table, generated from `design/board-inventory.md` and kept identical to it by the checker |
 | `B-the-unknowns.md` | the reader-facing copy of the register's open rows with their experiments |
-| `C-glossary.md` | the glossary, extended with the book's own terms; `GLOSSARY.md` at the root becomes a stub pointing here |
-| `D-sources.md` | the campaign ledger rendered (103 ids) plus the repo-path sources the book cites |
+| `C-glossary.md` | the **book's** glossary: the machine's and the model's terms as the chapters use them, plus the book's own — **not** a render of `GLOSSARY.md` and not its replacement (corrected 2026-11-30, #116: the project's `GLOSSARY.md` is a different document for a different reader and stays as it is) |
+| `D-sources.md` | the campaign ledger rendered (112 ids — recounted 2026-11-30, #116; the row said 103) plus the repo-path sources the book cites |
 
 ---
 
@@ -467,7 +467,9 @@ A reader of the finished book can do all of these without opening a document out
 3. `book/README.md` is a real entry point: the four reading paths, the map of the machine in one page, and the
    chapter index with one line each.
 4. The archive move is done, every moved file carries its header, and `research/README.md` indexes the archive.
-5. `GLOSSARY.md` and Appendix C agree; `GLOSSARY.md` is the stub that points at the appendix.
+5. `GLOSSARY.md` and Appendix C agree; `GLOSSARY.md` is the stub that points at the appendix. **Corrected
+   2026-11-30 (#116, the owner's ruling):** the two files are different documents — `GLOSSARY.md` is the project's
+   vocabulary and stays whole; Appendix C is the book's, written for the reader. There is no stub.
 6. The phase's audit (#119) is written into `docs/handoffs/documentation-audit.md`: one row per chapter, the checker's
    output, the `not found` counts, and the residue.
 
