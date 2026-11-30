@@ -59,22 +59,14 @@ claim in its own right. `tos1x` has no licence: cite by path and commit, never v
 
 ## The owner's open decisions, recorded here because they gate later work
 
-- **#139 — ruled, and not yet executed.** The owner's rule (2026-11-30): *one state is one complete clock cycle; a
-  phase is one half of a clock period.* That reverses the recommendation the plan carried (it had 5.3 moving) and
-  makes **5.5, 5.6, 3.1 §5 and C's *Phase*/*Bus cycle*/*Micro-state* entries** the ones that move: 5.5's eight
-  `S0`–`S7` become eight phases in four states; 5.6's grid is 31.25 ns, sixteen to a bus cycle, so its "phase" is a
-  half-phase and the label changes; 3.1's ladder drops from four phases a clock to two; and 5.3's "state" (a
-  microword, two clocks) is a two-state word. The manual itself says *"A bus cycle consists of eight states"* (§5.1.1)
-  while also calling a wait state *"(full clock cycles)"* — so the chapter must gloss the manual's word once. The one
-  question left with the owner is how that gloss reads; **#139 is a chapter edit of its own and is not part of
-  #118**.
-- **Two pin readings on U401** — pin 34 `FCLK` (`in` in the table, `out` in the section's correction) and pin 73
-  (`names illegible` against `LOWP, and unused`). In `design/board-inventory.md` §6 items 17–18; one crop each; the
-  appendix prints both and follows the correction. Needs the owner's eyes, not a session's.
-- **#106's residues — both answered, 2026-11-30.** The host-input ADR is drafted **after Part 6 and before #117**
-  (the phase's DoD needs 1.5 to stop saying "provisional"); the 1.1 photograph is closed with **a licensed Commons
-  image** via `book/tools/fetch-figure.py`, which records title, licence, author and hash — the request's own text
-  allows "a photograph or a museum image". Neither is #118's work.
+- **#139 — ruled, and its plan is posted** (the ticket's comment, 2026-11-30). The owner's definitions, from the
+  programming manual: *clock period* = one complete clock cycle; *state* = **half** a clock period; *clock phase* =
+  the high or low portion of the clock; *bus cycle* = normally **8 states = 4 clock periods**. So **5.5 and 3.1 keep
+  their words** — 5.5's eight states over four clocks are the manual's own, and 3.1's 31.25 ns is a phase of the
+  *16 MHz* node — and **5.3 is the chapter that moves**: its "state" (a microword, two clocks) becomes a
+  **microword** (two clock periods, four states; eight when the word performs a bus cycle). 5.6's "sixteen phases to
+  a bus cycle" gets its clock named, and C's *Phase*/*Bus cycle*/*Micro-state* entries follow (with *Clock period*
+  and *State* added). Not part of #118; the ticket's three questions are open.
 - **The two U401 pin readings — the crops are cut and committed** (600 dpi, from `ste_fsm_1991.pdf` sheet 4, PDF
   page 67): `design/crops/u401-34-fclk.png` and `design/crops/u401-73-75.png`, with the rectangles and the source's
   hash in `design/crops/README.md`. They read **73 LOWP, 74 GND, 75 GND** with all
