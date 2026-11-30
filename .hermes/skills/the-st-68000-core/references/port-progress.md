@@ -22,14 +22,18 @@ record.
   `ABCD` 2, `SBCD` 2 — 12 shapes, three methods) and **`LEA` + `PEA`** (7 + 7 shapes, two methods —
   held local, see below). `IsScripted*` in `M68000.Scripts.cs` is the ledger — one predicate per
   family, and a family's row in `M68000.Timing.cs` goes when its script lands.
-- **`LEA`/`PEA` are ported on `94-comments` and NOT pushed** (`3ac0cce` and the `docs(#94)` commit beside it): both files were
-  exact-clock before and after, and the *boot* moved anyway — `.digest`/`.stream` both new — because
-  the port moves bus instants inside the instruction, and the machine notices phase only where a device
-  is sampled (interrupt acceptance; the FDC status poll, first real path change at frame 302). The
-  **desktop figure is the bar's own sampling artefact**: `frames_to_desktop` is the first frame whose
-  once-per-frame PC sample lands in the desktop text (`BootCommand.cs:319`), and both trees execute
-  `e2b394` first at frame 601. Re-cut the bar on the pair, and re-express the desktop row before it is
-  used again.
+- **`LEA`/`PEA` landed** (`3ac0cce`, docs beside it, bless after them): both files were exact-clock
+  before and after, and the *boot* moved anyway — `.digest`/`.stream` both new — because the port moves
+  bus instants inside the instruction, and the machine notices phase only where a device is sampled
+  (interrupt acceptance; the FDC status poll, first real path change at frame 302). **The desktop figure
+  was the bar's own sampling artefact** and is gone: `frames_to_desktop` is now the frame the guest first
+  *executes* the desktop text, read from the instruction observer (`desktop_frames_sampled` keeps the old
+  number as a diagnostic), and the run ends 150 frames after it — so two trees of one machine run the
+  same number of frames and G8's `frame_n` comparison means something (#141).
+- **G8 is a measurement of one thing at a time.** A Release build or a boot running elsewhere on the host
+  while the row measures moves the figure by ~1.5 ms a frame — above the 10 ms budget with the tree
+  innocent (parent 10.38 against child 10.37, deltas −0.01). Start the gate, then touch nothing until it
+  prints its table.
 - **The fold bar is the parent's, and it is not always `main`'s.** The `MOVEM` pair
   (`b78fe7c2…` / `4378575c…`, desktop 602) was `main`'s until `#125` put the drive in the machine:
   its drive detection moves the boot to `01dd3918…` / `f4b8d6ff…`, desktop 603, 34 316.9 pops a frame,

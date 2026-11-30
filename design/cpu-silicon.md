@@ -232,10 +232,14 @@ bookkeeping field that turned out to be a latch).
 ## 6. The bar every landing holds
 
 - `--corpus mame`: **317 500 / 317 500** state **and** exact-clock `317 500` — one oracle, both columns.
-- `boot --frames 800` from the repo root: `run.digest` `01dd3918…` / `run.stream` `f4b8d6ff…`, desktop 603,
-  34 316.9 pops a frame (re-blessed five times by the owner — `#92`'s `RESET` placements, FINDINGS row 82,
-  `#94`'s bit operations, row 83, its shifts and rotates, row 84, its `MOVEM`, row 85, and `#125`'s drive
-  detection, 2026-11-30, which is a *machine* that changed rather than a placement).
+- `boot --frames 800` from the repo root: `run.digest` `063181c8…` / `run.stream` `29f97fa5…`, the
+  **desktop text first executed at frame 602**, 34 335.2 pops a frame (re-blessed six times by the owner —
+  `#92`'s `RESET` placements, FINDINGS row 82, `#94`'s bit operations, row 83, its shifts and rotates,
+  row 84, its `MOVEM`, row 85, its `LEA`/`PEA`, row 86, and `#125`'s drive detection, 2026-11-30, which is
+  a *machine* that changed rather than a placement). The desktop figure is the frame the guest **executes**
+  the desktop's text, read from the instruction observer — the old `frames_to_desktop` was a once-a-frame
+  PC sample and measured the sample grid (#141). The run ends 150 frames after that frame, so two trees of
+  one machine run the same number of frames and G8's `frame_n` comparison compares something.
 - `scripts/validate.sh` **PASS**; `G8` from 3 interleaved Release pairs against the parent commit, the
   **median** delta `parent + 0.3 ms` and never above 10 ms (8.94 ms at n 751 is the number to return to, not
   to beat).
@@ -267,11 +271,13 @@ It prints one table and exits 0 only if all four rows hold. The run of 2026-11-2
 
 1. **corpus mame** — the gate, both columns: `--corpus mame` state 317 500 of 317 500 *and* exact-clock
    317 500. A ticket that cannot hold both does not land.
-2. **folds** — a Debug `boot --frames 800` **from the repo root**: `run.digest` `01dd3918…` /
-   `run.stream` `f4b8d6ff…` with the desktop frame (603) and the pops a frame (34 316.9) quoted. This
-   campaign is a re-expression, so a moved pair is a bug it introduced, not a re-bless to ask for — with
-   one exception, and it is the owner's: a placement *found* to differ from the die's is reported with its
-   measured pair and taken only on his answer (row 82 and `#92`).
+2. **folds** — a Debug `boot --frames 800` **from the repo root**: `run.digest` `063181c8…` /
+   `run.stream` `29f97fa5…` with the frame the guest first **executes** the desktop's text (602, read from
+   the instruction observer) and the pops a frame (34 335.2) quoted; the once-a-frame PC sample
+   (`desktop_frames_sampled`: 603 on the parent, 640 here) is printed beside them and never gated (#141). This campaign is a re-expression, so a moved
+   pair is a bug it introduced, not a re-bless to ask for — with one exception, and it is the owner's: a
+   placement *found* to differ from the die's is reported with its measured pair and taken only on his
+   answer (row 82 and `#92`, rows 83–86).
 3. **G8** — two Release builds (the parent's in a `git worktree`) and **three interleaved pairs** of
    `boot --frames 800`, each read from its own `run.state`, compared only at equal `frame_n`, and never
    above 10 ms. A failed Release build fails this row rather than reporting the previous binary's number,
