@@ -598,6 +598,8 @@ Tiers per the handoff: T1 hardware-captured, T2 hardware-corrected, T3 emulator-
 Two of these (2 and 10) are candidates for a labelled `unknown` in the model rather than a guessed rule; the handoff's stopping rule is explicit that an honest `unknown` plus the experiment beats a plausible constant.
 Question 6 has since been answered from the board rather than a sheet, and question 10 has the best negative evidence available: the pin is documented, its purpose is not, and two independent readers — Info-Coach and this study — failed to give it one.[6]
 
+**Question 9 is answered from the drawings, not from an emulator** (2026-11-30, #133): §3.5's separate read and write nets settle it. Every software-visible register in the block has an `R…` twin drawn beside its `W…` — `RVIDBHB` beside `WVIDBHB`, `RCONFIGB` beside `WCONFIGB`, `RSFB*`/`WSFB*` — so `$FF8001` is `RCONFIG`/`WCONFIG` and reads its own latch, and a load answers a byte **because the design gives the address a read net**. The tier moves from T3 to `documented` (sheets 3, 4, 12, 15); the list is asserted in `check-scu-registers`, which sweeps `$FF8000–$FF8265` against it.
+
 ---
 
 ## 8. The experiments that would settle the rest

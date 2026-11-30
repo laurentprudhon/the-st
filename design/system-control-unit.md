@@ -389,3 +389,38 @@ and arithmetic: `research/dma-controller-implementation.md` §7.5 (the counter's
 subsystem. `RDY` is the level `U300` raises for the length of one burst, about every 512 µs on a floppy
 (§8's relay row stands). The six class-1 records per burst (`BR`, `BG`, `BGACK` acquire and release) are the
 catalogue's; this revision does not decide how they are recorded, only who performs the cycles.
+
+## 15. Revision — 2026-11-30: the two vocabularies at the chip's edge (#133)
+
+The chip had no surface: no file in `Chips/` named a pin, and its register block answered a load out of one
+flat byte array. `SystemControlUnit.Surface.cs` and `SystemControlUnit.Phases.cs` are the two vocabularies,
+and neither moves an instant — both witness legs are the same committed goldens (`6cc52800…` scripted,
+`f1d5aa10…` boot chain, 3 505 087 wakes).
+
+- **The pads are §8's crossing list and nothing else.** One member per signal that leaves the package, the
+  nets §3.7 names behind the non-obvious ones (`MFPINT`, `VINT`, `HINT`, `DISKINT`, `BINT`, `INTERLACE`,
+  `OVERLAP`, `NOSCROLL`/`SCRSEL`), the selects
+  (`CS`, `MFPCS`, `SNDCS`, `FCS`, `JOYWE`, `JOYWL`, `N6850`), `DTACK`/`BERR`, the `RDY`→`BR` relay and the
+  `TEST`/`ITEST` pair as a labelled `unknown`. §8's **never** list is the boundary: the slot decisions, the
+  owner equation, the 8-phase counter, the address latch, the refresh counter, the buffer's occupancy and
+  the counters' progress have no pad. A pad reads the engine's wire, never a private field.
+- **The register block is the two nets it is** (study §3.5). `HasReadNet`/`HasWriteNet` are the `NoRead`/
+  `NoWrite` asymmetry in one place: a load answers a byte only where the drawings put an `R…` twin, and the
+  array stays the state — no two-port bank type, per the owner's ruling of 2026-11-29. `$FF8205` gained the
+  read net the design draws for it (`RVIDBHL`) and nothing in either witness leg reads it; `$FF8207`/`$FF8209`
+  (the video counter's read-only pair) answer the idle image and are counted as a not-built path, which is
+  #134's second block.
+- **The eight phases are values of the chip's own clock.** `Time0`…`Time7` are offsets in the 500 ns window —
+  one phase apart, each holding a whole slot — and `SlotIsInternal` **is** `TIME0`'s level, because `RAS0`'s
+  two terms are gated on `TIME0` high (`ADDRSELB`) and low (`ADDRSEL`). Every strobe is a function of the
+  phase its equation names: `RasIsAsserted` on phase 0 of each slot, `CasIsAsserted` on phase 2 (a pure
+  decode of `TIME2`, no latch), `DataCycleStrobe`/`SoundLoadStrobe` one phase after `TIME1` (the `CLK`
+  sample-and-hold's one latch delay), `AckStrobe` the `ICLK8B` flip-flop — which is why §3's answering
+  instant is the silicon's rule and not a model's choice. `TGEN` itself is one macro cell and gets no class:
+  its internals are in neither netlist (`chips-silicon.md` §1).
+- **Two documented divergences the block exposed, both named and neither invented.** The model keeps
+  `$FF8260`–`$FF8265` in the Shifter's own store, so this chip has no copy of `NOSCROLL`/`SCRSEL` to sample
+  (§5.3's reload path is not built either); and `DISKINT`, `DINT`, `HDINT`, `EINT3/5/7` have no driver in
+  this machine — the disk's completion reaches the MFP's `GPIP5`, which `chips-silicon.md` §4.3 measures as
+  not landable yet. Both are pads that answer `false` with their reason in the comment, not levels to invent.
+
