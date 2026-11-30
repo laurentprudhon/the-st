@@ -57,7 +57,7 @@ public sealed partial class SystemControlUnit
         0xFF8201 => true,   // RVIDBHB    — video base, high byte (sheet 4)
         0xFF8203 => true,   // RVIDBHM    — video base, middle byte (sheet 12)
         0xFF8205 => true,   // RVIDBHL    — video base, low byte (sheet 15)
-        0xFF820A => true,   // RSFAB      — the sync selector, the block's own latch (sheet 29)
+        0xFF820A => true,   // SYNCSEL    — the sync selector's stored bit (sheet 29, study §5.6)
         0xFF820D => true,   // RLOCL      — line offset, low byte (sheet 15)
         0xFF820F => true,   // RLOCH      — line offset / line width (sheet 15)
         _ => false,

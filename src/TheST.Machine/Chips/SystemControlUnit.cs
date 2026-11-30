@@ -811,7 +811,7 @@ public sealed partial class SystemControlUnit : Chip
             case 0xFF820D:
             case 0xFF820F:
             {
-                // The video base (`RVIDBH/BL/BM`), the sync selector (`RSFAB`) and the line offset
+                // The video base (`RVIDBH/BL/BM`), the sync selector (`SYNCSEL`) and the line offset
                 // (`RLOC*`) — the block's read nets that the decode also reaches as a window. A word
                 // load mirrors the byte into both lanes, which is the 8-bit register on a 16-bit bus.
                 if (isWrite)

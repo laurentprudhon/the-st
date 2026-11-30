@@ -45,7 +45,7 @@ internal static class RegisterChecks
     /// $FF8201  RVIDBHB    video base, high byte                       (sheet 4)
     /// $FF8203  RVIDBHM    video base, middle byte                     (sheet 12)
     /// $FF8205  RVIDBHL    video base, low byte                        (sheet 15)
-    /// $FF820A  RSFAB      the sync selector's own latch                (sheet 29)
+    /// $FF820A  SYNCSEL    the sync selector's stored bit              (sheet 29, study §5.6)
     /// $FF820D  RLOCL      line offset, low byte                       (sheet 15)
     /// $FF820F  RLOCH      line offset, high byte / line width         (sheet 15)
     /// </code>
