@@ -1604,21 +1604,11 @@ public sealed partial class M68000
             return;
         }
 
-        if ((op & 0xF1F8) == 0xC140)   // EXG Dn,Dn
+        // EXG is a script (M68000.Scripts.cs): exge1 reads both registers, exge2 writes both and makes
+        // the instruction's one read, and rcal3 spends the form's 2 clocks after it
+        if (IsScriptedExchange(op))
         {
-            int other = (op >> 9) & 0x7;
-            (_d[reg], _d[other]) = (_d[other], _d[reg]);
-            return;
-        }
-
-        if ((op & 0xF1F8) == 0xC148 || (op & 0xF1F8) == 0xC188)   // EXG An,An / Dn,An
-        {
-            int other = (op >> 9) & 0x7;
-            uint left = GetA(reg);
-            uint right = (op & 0x00F8) == 0x88 ? _d[other] : GetA(other);
-            SetA(reg, right);
-            if ((op & 0x00F8) == 0x88) _d[other] = left;
-            else SetA(other, left);
+            await ExchangeAsync(op);
             return;
         }
 

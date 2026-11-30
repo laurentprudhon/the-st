@@ -205,6 +205,13 @@ public sealed partial class M68000
     static bool IsScriptedUnlink(ushort op) => (op & 0xFFF8) == 0x4E58;
 
     /// <summary>
+    /// Line C's <b>EXG</b> — the three encodings `1100 xxx 1 01000|01001|10001 yyy`: bits 7-3 are the
+    /// form and the two register fields are the operands. No other instruction of the line has bit 8
+    /// set with those bits 7-3, which is why the mask is the decode table's own.
+    /// </summary>
+    static bool IsScriptedExchange(ushort op) => (op & 0xF1F8) is 0xC140 or 0xC148 or 0xC188;
+
+    /// <summary>
     /// <b>MOVE</b> in size 1 and 2, and <b>MOVEA</b> (which is the same instruction with destination
     /// mode 1). Lines 3 and 2 carry nothing else, so the test is the line; size 0 (line 1) stays
     /// measured by shape.
@@ -7112,6 +7119,56 @@ public sealed partial class M68000
         // morw2 (38d)  m_aob = m_au; m_ird = m_ir; set_8xl(m_dbout, m_aluo); m_au = m_pc + 2
         //              write m_dbout at m_aob                                                         4
         await WriteByteAsync(destinationAddress, (byte)difference);
+    }
+
+    // =========================================================================================
+    // EXG — three states, three forms
+    // =========================================================================================
+    //
+    // No ALU and no operand: `exge1` reads both registers (MAME's `m_dcr`/`m_at` hold the left one,
+    // `m_au` takes the right), `exge2` commits both writes and makes the instruction's **one** read,
+    // and `rcal3` copies the queue and spends the form's 2 clocks *after* that read. The corpus prints
+    // exactly that shape — `r fc2 …, n 2` on every record — and the handler's row charged the same two
+    // clocks through `CloseInstructionAsync`'s `prefetch: true`, which issues its read before its
+    // charge, so the bus order and the boot do not move (measured below).
+    //
+    // The three forms differ in one thing only: which file each opcode field names. `Dn,Dn` (`0xC140`)
+    // names two data registers, `An,An` (`0xC148`) two address registers, and `Dn,An` (`0xC188`) the
+    // high field a data register and the low one an address register — the decode table's own three
+    // masks, and the reason the two flags below are read off bits 7-3 rather than guessed.
+    //
+    //   ours: `exge1`'s `m_pc`/`m_ir` copies and `m_dcr` are the derivation's (the boundary keeps the
+    //   queue in `_ird`/`_ir`); what the state is here is the two register reads.
+
+    /// <summary>
+    /// `EXG` — `exge1` (the two register reads, 0 clocks), `exge2` (both writes and the instruction's
+    /// read, 4) and `rcal3` (`m_ird = m_ir; m_au = m_pc + 2`, the 2 clocks after it).
+    /// </summary>
+    async ValueTask ExchangeAsync(ushort op)
+    {
+        int rx = (op >> 9) & 0x7;
+        int ry = op & 0x7;
+
+        // Dn,Dn is the one form whose low field is a data register; An,An the one whose high field is
+        // an address register. `An` is A7's active stack pointer through `GetA`/`SetA`, which is
+        // MAME's `map_sp`.
+        bool ryIsData = (op & 0x00F8) == 0x40;
+        bool rxIsData = (op & 0x00F8) != 0x48;
+
+        // exge1 (3e3)  m_aob = m_au; m_ir = m_irc; m_pc = m_au; m_dcr = m_da[rx]; m_at = m_da[rx];
+        //              m_au = m_da[ry]                                                                0
+        uint at = rxIsData ? _d[rx] : GetA(rx);
+        uint other = ryIsData ? _d[ry] : GetA(ry);
+
+        // the writes are the listing's order — `rx` first — and they are the same statement when the
+        // two fields name one register (`EXG D0,D0`: both writes carry the value it already had)
+        // exge2 (231)  m_da[rx] = m_au; m_da[ry] = m_at; read at m_aob                                4
+        if (rxIsData) _d[rx] = other; else SetA(rx, other);
+        if (ryIsData) _d[ry] = at; else SetA(ry, at);
+        await TrailingFetchAsync();                // exge2 — the instruction's one read
+
+        // rcal3 (08d)  m_ird = m_ir; m_au = m_pc + 2                                                  2
+        await IdleAsync();                         // rcal3 — the queue copy's 2, after the read
     }
 
     // =========================================================================================

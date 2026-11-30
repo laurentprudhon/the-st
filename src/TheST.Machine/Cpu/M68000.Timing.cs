@@ -342,10 +342,12 @@ public sealed partial class M68000
             return 0;
         }
 
-        // EXG: 2 clocks on every form
-        if ((op & 0xF1F8) == 0xC140 || (op & 0xF1F8) == 0xC148 || (op & 0xF1F8) == 0xC188)
+        // EXG is a script now (M68000.Scripts.cs): `exge2` is the read and `rcal3` the 2 clocks after
+        // it, where this row charged an `_own` that the closing steps spent — `prefetch: true` issues
+        // its read before its charge, so the two instants are the same and the boot did not move
+        if (IsScriptedExchange(op))
         {
-            return 2;
+            return 0;
         }
 
         // ABCD/SBCD are scripts (M68000.Scripts.cs): the memory form's 2 are `asbb1`'s — the source's
