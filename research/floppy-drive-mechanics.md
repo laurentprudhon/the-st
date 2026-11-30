@@ -664,7 +664,7 @@ The **byte position is arithmetic**[44]: `(now − IndexTick) × TrackLength / R
 [104] https://katalog.atcomp.cz/katalog/2051001001/HW_HF_C929_C940_C991_Rev-A.pdf — TEAC — FD-235HF/C929/C940/C991 90 mm FDD Service Manual
 [105] http://bitsavers.trailing-edge.com/pdf/chinon/Chinon_F-354C_135TPI_Double-Sided_3.5_In_Specifications.pdf — Chinon — F-354CAE/F-354C 135 TPI Double-Sided 3.5" Specifications
 [106] https://ecma-international.org/wp-content/uploads/ECMA-125_1st_edition_december_1987.pdf — ECMA — ECMA-125: 90 mm Flexible Disk Cartridges, MFM at 15916 ftprad, 80 tracks (1st ed., Dec. 1987)
-[107] https://ecma-international.org/publications-and-standards/standards/ecma-100/ — ECMA — ECMA-100: 90 mm Flexible Disk Cartridges (DD companion standard)
+[107] https://ecma-international.org/publications-and-standards/standards/ecma-100 — ECMA — ECMA-100: 90 mm Flexible Disk Cartridges (DD companion standard)
 [108] https://ia801905.us.archive.org/35/items/bitsavers_motorolaapandWritingInFloppyDiskSystems_1029819/AN-0917_Reading_and_Writing_In_Floppy_Disk_Systems_text.pdf — Motorola — AN-0917: Reading and Writing in Floppy Disk Systems
 [109] https://info-coach.fr/atari/hardware/_fd-hard/floppy-ug.pdf — M. Haardt, A. Knaff, D. C. Niemi — The Floppy User Guide
 [110] https://info-coach.fr/atari/hardware/FD-Hard.php — J.-L. Guérin (DrCoolZic) — Atari ST Floppy Disks, hardware point of view

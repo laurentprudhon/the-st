@@ -619,6 +619,6 @@ overrun rules) is §7.5's table plus six sentences.
 [67] https://github.com/emutos/emutos/blob/master/bios/mouse.c — EmuTOS — bios/mouse.c (the mouse-mode command sequences)
 [68] https://github.com/emutos/emutos/blob/master/include/sysconf.h — EmuTOS — include/sysconf.h (`KB_INITIAL` 15, `KB_REPEAT` 2)
 [69] https://bitsavers.trailing-edge.com/components/hitachi/_dataBooks/1988_U71_8-bit_Single_Chip_Microcomputer_Data_Book.pdf — Hitachi — 8-bit single-chip microcomputer data book (HD6301V1: 4 kB ROM, 128 B RAM, SCI table 6 giving `E/128` at a 4 MHz crystal, the E-clocked free-running counter); the tree's excerpt is `atari-st-hardware/docs/downloads/hitachi_hd6301_microcontroller.pdf`
-[70] https://sourceforge.net/projects/steemsse/ — Steem SSE — the vendored 4.2.0 R10 distribution this tree carries
+[70] https://sourceforge.net/projects/steemsse — Steem SSE — the vendored 4.2.0 R10 distribution this tree carries
 [71] steemsse-V4.2.0_R10/3rdparty/doc/IKBD%20bible.txt — Stephane Catala (Belzebub/ST Connexion) — *The IKBD bible*, ST Magazine 53–55 (1991), compiled by Tobe/MJJPROD
 [72] steemsse-V4.2.0_R10/steem/doc/SSE/Atari%20ST%206301%20Rom%20disassemby%20commented.txt — Steem SSE — the commented HD6301 ROM disassembly of the Atari IKBD, with `Atari ST 6301 RAM map.txt` and `HD6301V1 on ST.txt` beside it in the same directory

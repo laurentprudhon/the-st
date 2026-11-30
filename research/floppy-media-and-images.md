@@ -461,7 +461,7 @@ The track length 6 283 is also a useful calibration: a "standard" single-sided d
 [49] https://www.hxc2001.com/floppy_drive_emulator/HFE-file-format.html — HxC2001 — HFE file format specifications (v1, v2, v3 opcodes)
 [50] https://www.cbmstuff.com/downloads/scp/scp_image_specs.txt — CBMSTUFF — SuperCard Pro Image File Specification v2.5, February 2024
 [51] https://info-coach.fr/atari/software/pc-projects/kfanalysis.php — Info-Coach — KFAnalyze examples (Turrican, Dungeon Master, Populous, D50, Colorado, Theme Park Mystery)
-[52] http://dmweb.free.fr/community/documentation/copy-protection/copy-protection-atari-st/ — Dungeon Master Encyclopaedia — detailed analysis of the Atari ST disks of Dungeon Master and Chaos Strikes Back
+[52] http://dmweb.free.fr/community/documentation/copy-protection/copy-protection-atari-st — Dungeon Master Encyclopaedia — detailed analysis of the Atari ST disks of Dungeon Master and Chaos Strikes Back
 [53] https://en.wikipedia.org/wiki/Rob_Northen_copylock — Wikipedia — Rob Northen Copylock (history, serial track, trace-vector decoder, in-game checks)
 [54] https://www.atarimania.com/games/atari-st-games-leisure-suit-larry-i-in-the-land-of-the-lounge-lizards-9818 — Atarimania — Leisure Suit Larry I (the "Pasti, SCP and IPF dumps" bundle note)
 [55] https://github.com/sarnau/The-Pawn-Atari-ST — Sarnau — The Pawn Atari ST analysis and its `The Pawn 2.1.stx` (header/track descriptor range-read only)
