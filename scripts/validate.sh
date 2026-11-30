@@ -10,7 +10,8 @@
 # (assertions 1, 2, 6 and 7 must stay silent through every run), G7 (retention under a live reader),
 # ADR 0008 §6's "never release" (the digest is absent from a Release build), ADR 0014's falsifier
 # (no chip holds a store), the witness (#132: the System Control Unit's and Timers and events'
-# per-wake traces against their goldens, and each one's boot hash chain), the boot to the GEM desktop
+# per-wake traces against their goldens, and each one's boot hash chain), the MFP's cheap rows (#136:
+# the channel map and the three datasheet corners), the boot to the GEM desktop
 # (G5, G6), G1/G2 on that boot, and G8 — the frame budget, in Release, with the host and the crossing
 # count it was measured at.
 #
@@ -212,6 +213,26 @@ if harness Debug check-mfp-trace | tee "$stampdir/check-mfp-trace.log"; then
     ok "mfp-trace: golden $(grep -oE 'sha256 [0-9a-f]{16}' "$stampdir/check-mfp-trace.log" | head -1 | cut -d' ' -f2)…, $(grep -oE '[0-9,]+ wakes' "$stampdir/check-mfp-trace.log" | head -1)"
 else
     bad "mfp-trace — see $stampdir/check-mfp-trace.log"
+fi
+
+# ---- the MFP's cheap rows (#136) -----------------------------------------------------------
+# Two rows a golden cannot carry by itself: the channel map is a table (GPIP bit n is source n only
+# for n <= 3, then 4→6, 5→7, 6→14, 7→15) and the three corners are *sentences* the datasheet states
+# and the model used to get wrong. check-mfp-corners' scripted twin is in the witness above — the
+# workload gained the four scenarios, so the golden sees what these rows assert — but a corner whose
+# expectation lives only in a trace is a corner nobody can read.
+step "gpip-channels — GPIP bit n → the IPRA/IPRB bit that moves (#136)"
+if harness Debug check-gpip-channels | tee "$stampdir/check-gpip-channels.log"; then
+    ok "gpip-channels: $(grep -c '   ok ' "$stampdir/check-gpip-channels.log") assertions, one per bit"
+else
+    bad "gpip-channels — see $stampdir/check-gpip-channels.log"
+fi
+
+step "mfp-corners — the armed data write, the DS latch, the falling edge (#136)"
+if harness Debug check-mfp-corners | tee "$stampdir/check-mfp-corners.log"; then
+    ok "mfp-corners: $(grep -c '   ok ' "$stampdir/check-mfp-corners.log") assertions"
+else
+    bad "mfp-corners — see $stampdir/check-mfp-corners.log"
 fi
 
 # ---- G7: a ring never answers from outside its window ------------------------------------
