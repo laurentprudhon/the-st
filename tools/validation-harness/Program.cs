@@ -82,7 +82,7 @@ internal static class Program
 
             case "check-gpip-channels":
 #if DEBUG
-                return MfpRowChecks.Channels();
+                return MfpRowChecks.RunChannels();
 #else
                 Console.Error.WriteLine("check-gpip-channels: the check drives the bus through the engine — Debug only, with the rest of the harness's chip rows");
                 return 1;
@@ -90,7 +90,7 @@ internal static class Program
 
             case "check-mfp-corners":
 #if DEBUG
-                return MfpRowChecks.Corners();
+                return MfpRowChecks.RunCorners();
 #else
                 Console.Error.WriteLine("check-mfp-corners: the check drives the bus through the engine — Debug only, with the rest of the harness's chip rows");
                 return 1;

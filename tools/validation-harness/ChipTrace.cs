@@ -547,6 +547,28 @@ internal static class ChipTraceChecks
         WriteTo(0xFF820F, 0x02);   // and one more resolution change the boot never makes
         ReadFrom(0xFF820F);
 
+        // ---- D. the corners (#136), in the trace's own words: a corner no workload visits is a
+        //         corner no golden protects ------------------------------------------------
+        // The no-op AER write: the same byte twice. A level rule re-arms every channel whose XOR it
+        // equals; the falling rule fires nothing.
+        WriteTo(0xFFFA03, 0x00);
+        WriteTo(0xFFFA03, 0x00);
+        // One line at a time, the two the board wires to a single pin each: bit 4 is the keyboard
+        // ACIA (channel 6) and bit 7 is SINT XOR MONOMON (channel 15) — the map's own two rows.
+        WriteTo(0xFFFA01, 0xEF);   // bit 4 falls
+        WriteTo(0xFFFA01, 0xFF);   // and rises
+        WriteTo(0xFFFA01, 0x7F);   // bit 7 falls
+        WriteTo(0xFFFA01, 0xFF);   // and rises
+        ReadFrom(0xFFFA0D);
+        ReadFrom(0xFFFA0B);
+        // A data write while the timer runs is armed: 32 counts a period, then 8, and the two reads
+        // either side of the roll-over answer the latch, never the register that already holds 8.
+        WriteTo(0xFFFA1D, 0x50);
+        WriteTo(0xFFFA23, 0x20);
+        WriteTo(0xFFFA23, 0x08);
+        ReadFrom(0xFFFA23);
+        ReadFrom(0xFFFA23);
+
         return steps;
     }
 

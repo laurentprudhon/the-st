@@ -58,7 +58,7 @@ internal static class MfpRowChecks
     static int _failures;
 
     // ---- check-gpip-channels ----------------------------------------------------------------
-    internal static int Channels()
+    internal static int RunChannels()
     {
         _failures = 0;
         Console.WriteLine("check-gpip-channels — #136: GPIP bit n is source n only for n <= 3");
@@ -109,7 +109,7 @@ internal static class MfpRowChecks
     }
 
     // ---- check-mfp-corners ------------------------------------------------------------------
-    internal static int Corners()
+    internal static int RunCorners()
     {
         _failures = 0;
         Console.WriteLine("check-mfp-corners — #136: the armed data write, the DS latch, the falling edge");

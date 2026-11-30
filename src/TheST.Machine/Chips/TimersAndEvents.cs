@@ -24,6 +24,15 @@ public sealed class TimersAndEvents : Chip
     int _dCounter;
     int _bCounter;
 
+    // the counters as the last bus cycle saw them — the DS latch (see `CaptureCounters`)
+    int _bLatch;
+    int _cLatch;
+    int _dLatch;
+
+    // the edge detector's previous state: `GPIP ⊕ AER` over the pins that were inputs
+    ushort _xorPrev;
+    ushort _xorInputs;
+
     // the event selector
     ushort _pending;      // IPRA in the high byte, IPRB in the low byte
     ushort _enabled;      // IERA/IERB
@@ -64,6 +73,11 @@ public sealed class TimersAndEvents : Chip
         _cExpiry = long.MaxValue;
         _dExpiry = long.MaxValue;
         _bCounter = 0;
+        _bLatch = 0;
+        _cLatch = 0;
+        _dLatch = 0;
+        _xorPrev = (ushort)(_r[0x01] ^ _r[0x03]);
+        _xorInputs = (ushort)(~_r[0x05] & 0xFF);
     }
 
     public void Launch()
@@ -181,6 +195,8 @@ public sealed class TimersAndEvents : Chip
         int index = offset & 0x3F;
         byte data = (byte)(value & 0xFF);
 
+        CaptureCounters();
+
         if (!isWrite)
         {
             return ReadRegister(index);
@@ -271,8 +287,12 @@ public sealed class TimersAndEvents : Chip
             case 0x21:   // TBDR
             case 0x23:   // TCDR
             case 0x25:   // TDDR
+                // A data write while the timer runs "is not loaded into the timer until the timer
+                // counts through 01 (hexadecimal)" (MC68901): it is *armed*, never applied. The
+                // reload happens at the roll-over and re-reads the register there — `ExpireTimerC`,
+                // `CountDe` — so the write takes effect where the datasheet puts it, on the period
+                // that follows, without the model having to remember what the period "would" be.
                 _r[index] = data;
-                RestartCounters(instant);
                 return 0;
 
             case 0x29:   // UCR
@@ -291,6 +311,21 @@ public sealed class TimersAndEvents : Chip
         }
 
         return 0;
+    }
+
+    /// <summary>
+    /// The counters as the bus cycle sees them: "the value of the counter which was captured on the
+    /// last low-to-high transition of the `DS` pin" (MC68901). One <see cref="Register"/> call is one
+    /// `DS` cycle — the System Control Unit performs the access inside the CPU's exchange — so the
+    /// capture is taken here, at the start of the call, and a read answers it. It is *not* taken by
+    /// <see cref="RegisterFileAnswers"/>: that method is the witness's sampler, and a sampler that
+    /// moved the latch would change the value it is measuring.
+    /// </summary>
+    void CaptureCounters()
+    {
+        _bLatch = _bCounter;
+        _cLatch = _cCounter;
+        _dLatch = _dCounter;
     }
 
     ushort ReadRegister(int index)
@@ -315,9 +350,9 @@ public sealed class TimersAndEvents : Chip
             case 0x1D:
                 return _r[index];
             case 0x1F: return (byte)_cCounter;   // Timer A's live counter
-            case 0x21: return (byte)_bCounter;
-            case 0x23: return (byte)_cCounter;
-            case 0x25: return (byte)_dCounter;
+            case 0x21: return (byte)_bLatch;
+            case 0x23: return (byte)_cLatch;
+            case 0x25: return (byte)_dLatch;
             case 0x2B: return 0x00;              // RSR: no received byte, no overrun
             case 0x2D: return 0x80;              // TSR: transmitter empty
             case 0x2F: return 0x00;              // UDR
@@ -411,7 +446,11 @@ public sealed class TimersAndEvents : Chip
         Anchor(Channels.Slot(1, "timer C"), (ushort)_cCounter);
         SetPending(5, Clock);
 
+        // The roll-over is where an armed data write takes effect: the counter reloads from the
+        // register file, so the period that follows is whatever TCDR holds *now* — the datasheet's
+        // "loaded into the timer until the timer counts through 01".
         int cDivider = Divider((_r[0x1D] >> 4) & 0x07);
+        _cCounter = _r[0x23] == 0 ? 256 : _r[0x23];
         long ticks = MfpClock.TicksFor((long)_cCounter * cDivider, ref _cRemainder);
         _cExpiry = Clock + Math.Max(1, ticks);
     }
@@ -657,25 +696,45 @@ public sealed class TimersAndEvents : Chip
         _ => 15,
     };
 
+    /// <summary>
+    /// The edge detector, one XOR per input pin: "an exclusive-OR gate whose inputs are the edge bit
+    /// and the input buffer" (MC68901). The interrupt is therefore the XOR's **falling** edge — the pin
+    /// reaching the level its `AER` bit programs — and never the equality itself. Two consequences the
+    /// datasheet states: a write that changes nothing produces no transition, and a write to `AER`
+    /// itself "may cause an interrupt-producing transition" because it moves one of the gate's inputs
+    /// (with the pin low, `AER` 1 → 0 is a fall on every channel whose edge bit it lowers).
+    ///
+    /// <para>
+    /// One model choice, because the datasheet is silent: a pin that *becomes* an input on a `DDR`
+    /// write has no previous XOR to fall from — it was an output a moment ago — so the model takes its
+    /// previous state to be its state at that write and a `DDR` write cannot fire. (The alternative,
+    /// carrying the XOR from while the pin was an output, fires seven of the eight on the tied lines'
+    /// idle image; `design/timers-and-events.md` §7 records the choice.)
+    /// </para>
+    /// </summary>
     void EvaluateEdges(long instant)
     {
-        // a level change on an input line sets its pending bit when GPIP ⊕ AER falls to zero
         ushort level = (ushort)(_r[0x01] & 0xFF);
         ushort aer = (ushort)(_r[0x03] & 0xFF);
         ushort ddr = (ushort)(_r[0x05] & 0xFF);
         ushort inputs = (ushort)(~ddr & 0xFF);
+        ushort now = (ushort)((level ^ aer) & inputs);
 
         for (int bit = 0; bit < 8; bit++)
         {
-            if ((inputs & (1 << bit)) == 0)
+            int mask = 1 << bit;
+            if ((inputs & mask) == 0 || (_xorInputs & mask) == 0)
             {
                 continue;
             }
 
-            if (((level ^ aer) & (1 << bit)) == 0)
+            if ((_xorPrev & mask) != 0 && (now & mask) == 0)
             {
                 SetPending(GpipChannel(bit), instant);
             }
         }
+
+        _xorPrev = now;
+        _xorInputs = inputs;
     }
 }

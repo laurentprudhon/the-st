@@ -198,6 +198,21 @@ exactly while such a source exists.
 Every one of these is logged as an anchor on every write (ADR 0008 §6): a register that changes only on a
 software write is logged on every write, value and register.
 
+> **Landed — 2026-11-30 (ticket #136).** Two of the rows above are now what the datasheet says rather
+> than what the model did. **`TADR…TDDR` is armed, not applied:** a write while the timer runs stores the
+> register and nothing else, and the roll-over reloads the counter from the register *there* — Timer C's
+> `ExpireTimerC`, Timer B's `CountDe` — so the period that follows the write is the new value's and the
+> one running is untouched ("is not loaded into the timer until the timer counts through 01
+> (hexadecimal)"). A write to `TACR`/`TBCR`/`TCDCR` still restarts at once, because the prescaler "takes
+> effect immediately" and the first timeout is the datasheet's indeterminate one — the model takes the
+> clean restart, as §3 chooses. **A counter read is a `DS` latch, not a live sample:** "the value of the
+> counter which was captured on the last low-to-high transition of the `DS` pin", so one `Register()`
+> call — which *is* that cycle, the System Control Unit performing the access inside the CPU's exchange —
+> captures the counters and a read answers the capture; the witness's grid sampler asks the same
+> question and moves nothing. What the latch cannot show is a decrement between two bus cycles: the
+> counters' inner steps are §9's "never", and the model's countdown is arithmetic between two dates.
+> The rows are `check-mfp-corners`' armed-write and latch scenarios.
+
 `A0` is not decoded by the MFP — five register-select lines (`RS1–RS5`, pins 2–6) carry `A1–A5`
 (`derived`) — so all thirty-two registers sit at odd addresses and the even ones alias. A word access to
 an odd address is an address error on the 68000, so none of this is reachable in practice; the model
@@ -208,6 +223,19 @@ stores bytes.
 **The edge rule, one sentence:** a level change on a line configured as input (`DDR` bit = 0) sets that
 line's pending bit **when the new level equals its `AER` bit** — i.e. when `GPIP ⊕ AER` falls to 0. That is
 why a write to `AER` or `DDR` is itself re-evaluated as a possible edge.
+
+> **Landed — 2026-11-30 (ticket #136).** The model now compares with the *previous* XOR instead of testing
+> the level, which is what "falls to 0" says and what the datasheet's gate is: "an exclusive-OR gate whose
+> inputs are the edge bit and the input buffer". A write that changes nothing therefore fires nothing —
+> the falsifier this row used to fail: with `GPIP` = 0 and `AER` = 0, re-writing `AER` = 0 re-armed all
+> eight channels, because equality held. Two consequences the model now gets from the same comparison:
+> lowering the edge bits over low pins is an interrupt-producing transition on every channel it moves
+> ("changing the edge bit while interrupts are enabled may cause an interrupt on the corresponding
+> channel"), and raising them is not. **One model choice, because the datasheet is silent:** a pin that
+> *becomes* an input on a `DDR` write has no previous XOR to fall from, so the model takes its state at
+> that write as its previous state and a `DDR` write cannot fire (carrying the XOR from while the pin was
+> an output fires seven of the eight on the tied lines' idle image, `$FB`). The rows are
+> `check-mfp-corners`' falling-edge, `DDR` and edge-bit scenarios.
 
 | `GPIP` bit | Source | Line | v1 |
 |---|---|---|---|
