@@ -55,6 +55,17 @@ def run(argv):
         "code = generate_intermediate_code_from_state(state, GEN.direct|GEN.full)",
     )
 
+    # …and its `i` mode passes the instruction's *operand list* where the mask belongs, so the one
+    # branch that keys on the mask — `generate_intermediate_code_from_instruction`'s
+    # `if (ir & 0xf000) == 0x6000 and irmask == 0xff00: ir |= 0x0002`, the `# Avoid the rel16 case
+    # when looking for rel8` line — never fires, and every `Bcc.b`/`BRA.b`/`BSR.b` opcode prints the
+    # rel16 script (`bbcw1`, `bbcw3`, `malw3`) instead of its own (`bbci1`, `bbci2`). The corpus says
+    # which is real: a `Bcc.b` that falls through is 8 clocks and **one** read, the rel16's 12 and two.
+    source = source.replace(
+        'code = generate_intermediate_code_from_instruction(ii[0], ii[2], " ".join(ii[2]), 0)',
+        'code = generate_intermediate_code_from_instruction(ii[0], ii[1], " ".join(ii[2]), 0)',
+    )
+
     import contextlib
     import io
 
