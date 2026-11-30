@@ -313,7 +313,7 @@ put something else.[63][72]
 
 `derived` **The repo's page said "8 rows × 7 columns" and 94 keys in the same table, which cannot both be
 true** — 56 cells cannot hold 94 keys. The 7 is `DR3`'s seven bits mistaken for the whole drive set, and
-`DR4`'s eight were dropped. Corrected in place in `atari-st-hardware/components/02-ikbd-keyboard.md`.
+`DR4`'s eight were dropped. Corrected in place in `research/archive/hardware/02-ikbd-keyboard.md`.
 
 ### 6.2 One column, end to end
 

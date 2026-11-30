@@ -7,7 +7,7 @@ Studied 2026-11-28, the third session of this stretch; the controller itself is 
 
 *Basis: the media standards and the format documents are the primary source; the vendored readers are the test of what a decoder actually honours; the corpus census bounds the loss.
 Labels: `documented`, `derived`, `inferred`, `unknown`; T1 hardware-captured, T2 hardware-corrected, T3 emulator-derived.
-Companion pages: `design/disk-path.md` (the image model, the track, the byte clock, the drives, the loader seam), `research/standard-parts-implementation.md` §4 (the WD1772), `research/dma-controller-implementation.md` §4 (the FIFO and the burst), `atari-st-software/file-formats/01-boot-sector-and-disk-format.md` (the corrected container classification), `research/st-download-sources.md` and `research/st-host-registry.md` (the census), `design/validation.md` §4 (`D3`).
+Companion pages: `design/disk-path.md` (the image model, the track, the byte clock, the drives, the loader seam), `research/standard-parts-implementation.md` §4 (the WD1772), `research/dma-controller-implementation.md` §4 (the FIFO and the burst), `research/archive/software/01-boot-sector-and-disk-format.md` (the corrected container classification), `research/st-download-sources.md` and `research/st-host-registry.md` (the census), `design/validation.md` §4 (`D3`).
 Sources are cited by number; the ledger's ids are stable across the campaign's studies.*
 
 ---
@@ -45,7 +45,7 @@ Sources are cited by number; the ledger's ids are stable across the campaign's s
 
 - `atari-st-hardware/floppy/01-physical-format.md` calls the ST's DD data rate **500 kbit/s** (it is 250 kbit/s of data; 500 kbit/s is the channel/cell rate), gives a track of **~10 500–11 000 bytes** (it is 6 250), a **32-byte** DMA FIFO (it is 16), and "raw flux at 100 kbit/s" (the drive's `RD` is flux pulses; there is no 100 kbit/s rate).[44][60]
 - `atari-st-hardware/floppy/03-copy-protection.md` repeats the 500 kbit/s error and gives a class list whose individual claims are unlabelled; its Dungeon Master sentence ("sector 247") is close but imprecise — the game numbers its **eighth** sector 247.[52]
-- `atari-st-software/file-formats/01-boot-sector-and-disk-format.md` §5's `.STX` body is corrected in place by this session, as the handoff asks; its correction block is otherwise the classification this study starts from.[46]
+- `research/archive/software/01-boot-sector-and-disk-format.md` §5's `.STX` body is corrected in place by this session, as the handoff asks; its correction block is otherwise the classification this study starts from.[46]
 
 `documented` They are recorded here so a later session does not "correct" the study against them. They are not edited — the only in-place correction this session owes is the `.STX` body and its suffix rows in the file-formats page (§10.5).
 
@@ -384,7 +384,7 @@ What it cannot carry is therefore a short list:
 
 ### 10.5 The file-formats page (definition of done 3)
 
-`derived` The `.STX` body in `atari-st-software/file-formats/01-boot-sector-and-disk-format.md` is replaced by a dated correction (2026-11-28) carrying the track-level classification, and the suffix table's four floppy rows are corrected with it; the 2026-11-15 correction block's three levels stay as they are.
+`derived` The `.STX` body in `research/archive/software/01-boot-sector-and-disk-format.md` is replaced by a dated correction (2026-11-28) carrying the track-level classification, and the suffix table's four floppy rows are corrected with it; the 2026-11-15 correction block's three levels stay as they are.
 
 ### 10.6 `design/emulator-limitations.md` — the analogue rows (definition of done 4)
 

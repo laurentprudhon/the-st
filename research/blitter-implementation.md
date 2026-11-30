@@ -594,7 +594,7 @@ the first sixteen words are the halftone RAM and the last word holds four byte r
 **10. The brief's cost seed.** `4N + 8` is a fill's cost, not a copy's (§4.2): a copy is `8N + 8` and a masked
 copy `12N + 8`.[33] `derived` Every throughput figure built on the seed is half the truth.
 
-**11. This repository's own blitter page is not a source.** `atari-st-hardware/components/blitter/01-blitter.md`
+**11. This repository's own blitter page is not a source.** `research/archive/hardware/01-blitter.md`
 says the blitter lives inside a Mega STE "GST Shifter (C029145)", puts its registers at `$FFE400`, and calls the
 Mega STE the only ST with one — against a discrete `U101 C101643` at `$FF8A00–$FF8A3D` on this board and a Mega
 ST that had one a year earlier.[2] A dated caution of the Shifter study's shape has been added to the page.

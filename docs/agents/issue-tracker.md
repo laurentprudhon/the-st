@@ -51,11 +51,11 @@ throwaway `research/<name>` branch, which is then deleted). Ticket resolutions p
 
 ## Reference material for this repo
 
-- `atari-st-emulation/02-atari-ste-hardware-overview-for-emulation.md` — the hardware overview used
+- `research/archive/ste-hardware-overview.md` — the hardware overview used
   as context for the emulator design map.
-- `atari-st-emulation/sources/ste-study-transcript.md` — the raw study it was reorganised from.
-- `atari-st-emulation/01-emulation-technical-solutions.md` — implementation approaches in existing
+- `research/archive/ste-study-transcript.md` — the raw study it was reorganised from.
+- `research/archive/emulation-technical-solutions.md` — implementation approaches in existing
   emulators.
-- `atari-st-hardware/`, `atari-st-software/` — component and software documentation.
+- `atari-st-hardware/`, `research/archive/hardware/`, `research/archive/software/` — component and software documentation.
 - `steemsse-V4.2.0_R10/`, `hatari/`, `neost/` — captured upstream sources, read-only: re-import
   from upstream rather than editing in place.

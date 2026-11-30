@@ -13,7 +13,7 @@
 Status: research note, 2026-10-30. Sources: the STE hardware article from ST Magazine 44 (September
 1990), translated and annotated by DrCoolZic (`info-coach.fr/atari/hardware/STE-HW.php`); the 520/1040
 STE Field Service Manual's description of the memory controller; the vendored Hatari sources
-(`blitter.c`, `video.c`); and this repo's own `atari-st-emulation/02-atari-ste-hardware-overview-for-emulation.md`
+(`blitter.c`, `video.c`); and this repo's own `research/archive/ste-hardware-overview.md`
 §4.1–4.3. Nothing here was measured on hardware.
 
 ## The short answer

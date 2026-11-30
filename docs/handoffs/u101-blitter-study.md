@@ -87,7 +87,7 @@ register block and why the blitter bypasses the GSTMCU), and `design/board-inven
   with it — Info-Coach could not determine its role either, and the MFP's configuration suggests it is inert.
   The U400 study's §9 records it as **not modelled by ruling**; this study inherits the note, not the
   question (`research/gstmcu-silicon-implementation.md` §9, Info-Coach's GST MCU chapter).
-* **Our own in-repo page is not a source.** `atari-st-hardware/components/blitter/01-blitter.md` says the
+* **Our own in-repo page is not a source.** `research/archive/hardware/01-blitter.md` says the
   blitter lives inside a Mega STE "GST Shifter (C029145)", gives its registers at `$FFE400`, and calls the Mega
   STE the only ST with one. This board has a discrete **U101 `C101643`, 68-pin PLCC**, addressed at
   `$FF8A00–$FF8A3D`, and on this board it is a discrete part, not integrated (`design/subsystems-spec.md` §1, `design/board-inventory.md` §3). Correct the page with a dated caution

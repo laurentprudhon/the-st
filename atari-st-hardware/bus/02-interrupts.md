@@ -8,7 +8,7 @@
 >   **4** = vertical blank and **2** = horizontal blank, both raised by the GSTMCU as **autovectors**
 >   (`$70` and `$68`), and **7** = NMI (memory faults). There is no "level 1 = BLANK", no MFP source at
 >   level 4, and no "GPU" — level 4 is VBL, and the blitter's done line reaches the MFP as `GPI3`
->   (source 3). See `atari-st-emulation/02-…-overview` §3.4 and `design/crossings.md` §4.
+>   (source 3). See `research/archive/ste-hardware-overview.md` §3.4 and `design/crossings.md` §4.
 > - **The MFP raises no VBL.** VBL is Memory's frame counter, HBL its line counter (`#20`'s ruling); the
 >   MFP contributes one `IRQ`, never an `IPL` lane.
 > - **The "MFP priority" column below is the chip's own source number** (15 highest → 0 lowest, matching

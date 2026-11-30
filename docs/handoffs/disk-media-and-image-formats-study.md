@@ -35,7 +35,7 @@ Read first, in this order: `design/disk-path.md` §1 (the v1 set and the flux de
 §2 (the track as an ordered block stream), §3 (the byte clock), §5–§6 (the drives and the loader seam), §7 (what
 that file deliberately does not decide); `research/standard-parts-implementation.md` §4 (the WD1772's commands,
 timing, `LOST`, force interrupt) and §4.3 (one sector as a timetable); `research/dma-controller-implementation.md`
-§4 (the 16-byte FIFO, 32 bursts, `DCYC`); `atari-st-software/file-formats/01-boot-sector-and-disk-format.md` — its
+§4 (the 16-byte FIFO, 32 bursts, `DCYC`); `research/archive/software/01-boot-sector-and-disk-format.md` — its
 2026-11-15 correction block is the classification this study starts from, and its §".STX Format" body below that
 block is stale and will need fixing; `research/st-host-registry.md` §2.2 (the census); and `design/validation.md`
 §4's `D3` rung, where the copy-protected images live.
@@ -162,7 +162,7 @@ only credible if each row names the field the format lacks — not the protectio
    **protection class × format (and what the user sees)**; `verify --min-coverage 0.30` green.
 2. `design/disk-path.md` §1 and §7 updated: the defer re-affirmed or re-priced, with the named title list from
    §7.3 as its evidence, and the loader paragraph §2.7 asks for.
-3. `atari-st-software/file-formats/01-boot-sector-and-disk-format.md`'s stale `.STX` body replaced by the
+3. `research/archive/software/01-boot-sector-and-disk-format.md`'s stale `.STX` body replaced by the
    correction block's classification (a dated correction, not a silent rewrite).
 4. `design/emulator-limitations.md` gains the analogue rows and nothing else; **no tickets**.
 5. Commits pushed to `origin main` from a worktree, and the shared tree fast-forwarded.

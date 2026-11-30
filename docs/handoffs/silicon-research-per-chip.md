@@ -251,7 +251,7 @@ What the session established, in the form the remaining chips can reuse:
 * **Repository corrections landed with it, dated**: `design/subsystems-spec.md` §1's Blitter row and §3,
   `design/board-inventory.md` §3.2 (seven pin rows that name signals this part does not have),
   `research/gstmcu-silicon-implementation.md` §6.6 and §9, and the dated caution on
-  `atari-st-hardware/components/blitter/01-blitter.md`.
+  `research/archive/hardware/01-blitter.md`.
 
 ### U101 — original question set (kept for reference)
 * **Questions:** register semantics (source/dest/X-count/Y-count/hop/op/skew/mask), the three passes and

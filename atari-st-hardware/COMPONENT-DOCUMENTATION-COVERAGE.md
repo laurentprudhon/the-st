@@ -217,14 +217,14 @@ DRAM chips (41256, 414616), DRAM refresh counter (74LS163), RAM expansion hacks,
 
 ---
 
-## Atari ST Software Wiki Coverage (`atari-st-software/`)
+## Atari ST Software Wiki Coverage (`research/archive/software/`)
 
 Generated: 2026-05-03
 
 ### Directory Structure
 
 ```
-atari-st-software/
+research/archive/
 ├── rom-system/
 │   ├── 01-rom-and-bios-architecture.md      TOS version history, ROM map, BIOS/XBIOS tables
 │   └── 02-apis-bios-gemdos-xbios.md         GEMDOS, AES, VDI, GDOS, cookies, system vars
@@ -266,14 +266,14 @@ atari-st-software/
 
 | Software Concept | Hardware Reference | Link |
 |-----------------|-------------------|------|
-| Shifter framebuffer | GST Shifter | `atari-st-hardware/components/video/01-gtia-shifter.md` |
-| YM2149 sound | PSG Sound | `atari-st-hardware/components/sound/01-ym2149.md` |
-| FDC boot loading | WD1772 FDC | `atari-st-hardware/components/fdc/01-wd1772.md` |
-| Blitter DMA | Blitter Integration | `atari-st-hardware/components/blitter/01-blitter.md` |
+| Shifter framebuffer | GST Shifter | `research/archive/hardware/01-gtia-shifter.md` |
+| YM2149 sound | PSG Sound | `research/archive/hardware/01-ym2149.md` |
+| FDC boot loading | WD1772 FDC | `research/archive/hardware/01-wd1772.md` |
+| Blitter DMA | Blitter Integration | `research/archive/hardware/01-blitter.md` |
 | I/O ports | I/O Pinouts | `atari-st-hardware/pins/03-db25-rs232-port.md` |
-| MFP/MC68901 | MC689000 | `atari-st-hardware/components/mfp/01-mc68901.md` |
+| MFP/MC68901 | MC689000 | `research/archive/hardware/01-mc68901.md` |
 | IKBD keyboard | Mouse/Joy port | `atari-st-hardware/pins/06-db9-mouse-joystick-port.md` |
 | MIDI Port | MIDI | `atari-st-hardware/pins/07-midi-port.md` |
 | Memory controller | DRAM controller | `atari-st-hardware/memory/01-memory-map.md` |
 | GST Shifter | GST Shifter | `atari-st-hardware/ste-enhancements/02-super-hires.md` |
-| Blitter commands | Blitter integration | `atari-st-hardware/components/blitter/02-blitter-gst-integration.md` |
+| Blitter commands | Blitter integration | `research/archive/hardware/02-blitter-gst-integration.md` |

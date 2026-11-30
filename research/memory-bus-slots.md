@@ -85,7 +85,7 @@ bus buffers/latches into the GSTMCU, so that alignment logic is on-die, and
 half the slots, so sustained CPU RAM throughput is at most 8 MHz ÷ 2 = one
 16-bit access per 500 ns = **4 MB/s**, and only when the CPU issues back-to-back
 aligned cycles. This matches the "CPU-visible throughput below 8 MHz" statement
-in `atari-st-emulation/02-...:596-598` and gives it a number.
+in `research/archive/ste-hardware-overview.md:596-598` and gives it a number.
 
 ## 2. Video fetch slots
 

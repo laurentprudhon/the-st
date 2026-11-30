@@ -9,7 +9,7 @@ published, so the study is a protocol study — the interface, not the die.
 Read first, in this order: `docs/handoffs/silicon-research-per-chip.md` §4's IKBD entry and §6's stopping rule;
 `research/standard-parts-implementation.md` §5 (the 6850's side of this link — the divisors, the one-byte buffer,
 `OVRRUN`, `CTS`); `design/subsystems-spec.md` §1's Controllers row; `design/virtual-chips.md` §7;
-`design/board-inventory.md` §3.10 and §4.6; `atari-st-hardware/components/02-ikbd-keyboard.md` (read it, then
+`design/board-inventory.md` §3.10 and §4.6; `research/archive/hardware/02-ikbd-keyboard.md` (read it, then
 distrust it: §1 below lists three of its claims that are wrong); and `hatari/src/ikbd.c`'s header, which is the
 densest single page of measured ST-link behaviour in the tree.
 
@@ -153,7 +153,7 @@ before writing the command table, and the table will then have one row per state
 1. `research/ikbd-implementation.md` — one document, the turn-taking walk first, then the command table, the two
    packet families, the matrix, the timing budget, and the model comparison in `design/cpu-silicon-todo.md`'s
    shape; `verify --min-coverage 0.30` green.
-2. The corrections landed in place, dated: `atari-st-hardware/components/02-ikbd-keyboard.md` (the three wrong
+2. The corrections landed in place, dated: `research/archive/hardware/02-ikbd-keyboard.md` (the three wrong
    claims of §1), `design/virtual-chips.md` §7, `design/subsystems-spec.md` §1's Controllers row, and
    `design/emulator-limitations.md` for the queue-depth row.
 3. `docs/handoffs/silicon-research-per-chip.md` §4's IKBD entry marked **done** with a one-line pointer, and §6's
@@ -187,7 +187,7 @@ all.*
 All five definition-of-done items landed. `research/ikbd-implementation.md` is the study (turn-taking walk,
 command table, the two packet families, the matrix, the timing budget, and the claim-by-claim comparison);
 `verify --min-coverage 0.30` is green. The corrections are in place and dated in
-`atari-st-hardware/components/02-ikbd-keyboard.md` (frame, packet envelope, command table, matrix, polarity,
+`research/archive/hardware/02-ikbd-keyboard.md` (frame, packet envelope, command table, matrix, polarity,
 part sizes), `design/virtual-chips.md` §7 (`U900` is not the keyboard's serialiser and `U202`'s ports are not
 the matrix), `design/subsystems-spec.md` §1's Controllers row (`U201` settled, the IKBD's side made a member),
 and `design/emulator-limitations.md` §7 (the two buffer depths settled from the ROM; the scan cadence and a

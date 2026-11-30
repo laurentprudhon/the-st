@@ -62,7 +62,7 @@ sources each names, the figures. The chapter map already names the principal sou
 |---|---|---|
 | 2.1 | the machine in functional groups, each group's job for the reader of Part 1, and how the groups coordinate | `design/subsystems-spec.md` §1; `design/crossings.md` §1–§6; `design/board-inventory.md` §1, §2, §5; `research/bus-arbitration.md` |
 | 2.3 | the CPU bus and its control signals, `DTACK`/`BERR`, the grant chain, which chip drives what | `board-inventory.md` §4; `research/bus-arbitration.md`; `design/crossings.md` |
-| 2.4 | every window in the map, what decodes it, the aliases and mirrors a program can see | ADRs 0005/0011; `design/system-control-unit.md`; `atari-st-emulation/02` §3; Hatari's dispatch tables as a witness |
+| 2.4 | every window in the map, what decodes it, the aliases and mirrors a program can see | ADRs 0005/0011; `design/system-control-unit.md`; `research/archive/ste-hardware-overview.md` §3; Hatari's dispatch tables as a witness |
 
 Things worth deciding in that plan, because they will be asked:
 

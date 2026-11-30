@@ -131,7 +131,7 @@ peripherals, and does not disturb the CPU's registers.
 
 Where those four vector bytes come from on this board — RAM at 0, written before the CPU is let out
 of reset — belongs to the boot description
-([../../atari-st-software/boot-os/01-boot-process.md](../../atari-st-software/boot-os/01-boot-process.md))
+([../../research/archive/software/01-boot-process.md](../../research/archive/software/01-boot-process.md))
 and to the memory map ([../memory/01-memory-map.md](../memory/01-memory-map.md)).
 
 ## 5. Bus cycles

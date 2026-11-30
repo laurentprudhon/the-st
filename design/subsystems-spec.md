@@ -60,7 +60,7 @@ edge detection (HBL/VBL side channels)" is also wrong — HBL and VBL are the Sy
 reach the MFP. What `GPIP` carries on this board: the four external completions (`FDINT` and `DINT`
 share source 7, `BINT` is source 3, `SINT` is source 15 — the line the STE shares with mono detect, and
 also Timer A's event input), the keyboard ACIA (source 6) and the two RS-232 status lines (sources 1
-and 2). Sources and bit assignments: `atari-st-hardware/components/mfp/01-mc68901.md`'s dated block.
+and 2). Sources and bit assignments: `research/archive/hardware/01-mc68901.md`'s dated block.
 The USART is a declared stub (RS-232 is out of scope on the map).
 
 **Correction — 2026-11-11 (ticket #31, owner's ruling).** The first column's **Memory** row is the

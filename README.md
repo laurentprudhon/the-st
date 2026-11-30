@@ -39,9 +39,9 @@ a switch.
 |---|---|
 | `docs/adr/` | Accepted architecture decisions, numbered, with the alternatives that lost |
 | `GLOSSARY.md` | The project's domain language |
-| `atari-st-hardware/` | Hardware wiki: architecture, components, memory map, bus protocol, pinouts, STe enhancements |
-| `atari-st-software/` | TOS, GEMDOS/XBIOS/BIOS APIs, file formats, ROM system, notable games and demos |
-| `atari-st-emulation/` | Emulation techniques: 68000 core model, timing, chipset emulation strategies |
+| `atari-st-hardware/` | Hardware wiki: architecture, memory map, bus protocol, pinouts, STe enhancements — the epoch-1 component pages are in `research/archive/hardware/` |
+| `research/archive/software/` | TOS, GEMDOS/XBIOS/BIOS APIs, file formats, ROM system, notable games and demos |
+| `research/archive/` | The epoch-1 emulation survey and its transcript |
 | `research/` | Evidence gathered for specific decisions, each cited and dated |
 | `design/` | Board inventory and working design artefacts; `validation.md` is what a run must pass to prove the timing model |
 | `src/TheST.Machine/` | The machine itself: the loop, the five verbs, the virtual chips and the stores — no Avalonia, no host clock |

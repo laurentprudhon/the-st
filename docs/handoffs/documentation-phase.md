@@ -49,7 +49,7 @@ have been right about the chapter order, the vocabulary and the sources more tha
 | `docs/` | the project's **records**, which it already held: `docs/adr/` (decisions), `docs/handoffs/` (session briefs), `docs/agents/` (tracker conventions). Unchanged in place. | unchanged |
 | `research/` | The **archive of evidence**: the studies, the vendored sources, the recovered designs, the magazines, and — new — `research/archive/` holding the older documents that were never studies. | gains `archive/`, and a `README.md` that indexes what is where |
 | `design/` | The **implementation record**: ADRs, the virtual-chip partition, the scheduler, the subsystem specs. Not rewritten; cited by the book's second half as a source. | unchanged in place; some files gain a pointer line |
-| `atari-st-hardware/`, `atari-st-software/`, `atari-st-emulation/` | **moved** into `research/archive/` — see §7. | moved, with redirects |
+| the three epoch-1 trees: the component pages, the emulation study, the software notes | **moved** into `research/archive/` — see §7. | moved, with redirects |
 
 **Why `design/` does not move.** It is not a document *about the machine*; it is the record of how we decided to build
 the model (ADRs 0001–0015, the partition, the scheduler's rules, the register of limitations). The book's Part 4
@@ -57,8 +57,8 @@ distils it for a reader and cites it per claim; a reader who wants the decisions
 the citations. `design/emulator-limitations.md` stays there too, and the book carries a reader-facing summary of it
 (Part 4.7) that points back to the rows.
 
-**Why the older directories do move.** `atari-st-emulation/02-atari-ste-hardware-overview-for-emulation.md` (1 198
-lines), `atari-st-hardware/components/*` and `atari-st-software/*` (13 files) are epoch-1 documents: plausible, useful
+**Why the older directories do move.** `research/archive/ste-hardware-overview.md` (1 198
+lines), `research/archive/hardware/*` and `research/archive/software/*` (13 files) are epoch-1 documents: plausible, useful
 in their time, and now partly wrong in the ways the campaign has spent two months correcting. They are *evidence of
 what was believed*, and they are also where a lot of good prose lives that the book will reuse (chapter by chapter,
 claim by claim, re-sourced). Keeping them at the root makes them look authoritative. They belong in
@@ -112,8 +112,8 @@ that carries **pictures** — photographs of the real machine and captures of wh
 |---|---|---|
 | `1.1-the-machine.md` | what the machine is; where it comes from — one page on the ST and its family; what it can do: memory, the screen modes and their colours, sound, storage; and what it looks like, in pictures | ledger [14] (Atari Wiki, *Introduction to the STE*), `atari-st-hardware/ste-enhancements/01` §Component Evolution (the family, at capability level), `atari-st-hardware/architecture/04` §4 (the three modes and the palette), `ste_fsm_1991.pdf` (the 1991 manual's own specification) |
 | `1.2-what-you-plug-in.md` | every connector on the back, what plugs into it and what a user does with it; the colour-or-mono monitor that decides the whole display; the peripherals a 1990 owner has — mouse, joystick, external drive, printer, MIDI instrument | `design/board-inventory.md` §2.4, `atari-st-hardware/pins/01`–`09`, `ste-enhancements/04-new-io.md`, `05-pen-port.md`, `power-supply/01` |
-| `1.3-using-it.md` | switching on and then using it: the GEM desktop and its menus, the drive icons and the trash, inserting, formatting and copying disks, the resolutions you can actually see, the mouse in one port and a joystick in the other, the keys that matter | `atari-st-software/boot-os/01` §2–3, `research/floppy-media-and-images.md` §4 (geometry), `atari-st-hardware/architecture/04` §4, `pins/06`, EmuTOS's desktop source in `roms/emutos-1.4` (what the menus are) |
-| `1.4-media-and-formats.md` | disks, cartridges and hard disks as media; the formats the machine reads and writes, and what it will refuse | `research/floppy-media-and-images.md`, `atari-st-software/file-formats/01-boot-sector-and-disk-format.md` §2–3, `pins/05`, `pins/08`, `design/disk-path.md` |
+| `1.3-using-it.md` | switching on and then using it: the GEM desktop and its menus, the drive icons and the trash, inserting, formatting and copying disks, the resolutions you can actually see, the mouse in one port and a joystick in the other, the keys that matter | `research/archive/software/01-boot-process.md` §2–3, `research/floppy-media-and-images.md` §4 (geometry), `atari-st-hardware/architecture/04` §4, `pins/06`, EmuTOS's desktop source in `roms/emutos-1.4` (what the menus are) |
+| `1.4-media-and-formats.md` | disks, cartridges and hard disks as media; the formats the machine reads and writes, and what it will refuse | `research/floppy-media-and-images.md`, `research/archive/software/01-boot-sector-and-disk-format.md` §2–3, `pins/05`, `pins/08`, `design/disk-path.md` |
 | `1.5-the-emulator-from-where-you-sit.md` | what changes when the machine is the emulator: which host key, mouse and pad become which ST device; how a disk becomes an image (and which images); which features of the original are not emulated, and what that costs a user | `README.md`, ADR 0010 (the TOS image), `design/emulator-limitations.md` §10, `research/floppy-media-and-images.md` §1 (the five readers), `design/subsystems-spec.md` §1 (what is out of scope: USART, MIDI, parallel) |
 
 **1.5 has a prerequisite that is not documentation.** The host-input mapping and the set of image formats the
@@ -128,7 +128,7 @@ the owner, and only then the chapter that explains it.
 | `2.1-the-machine-as-components.md` | what the machine is made of, in functional groups; how each group serves a job of Part 1's manual; how the groups coordinate (bus ownership, interrupts, one address decoder) — the map from the manual to the internals | `design/subsystems-spec.md` §1, `design/crossings.md` §1–§6, `design/board-inventory.md` §1, §2, §5, `design/system-control-unit.md` §1–§4, `research/bus-arbitration.md`, ADR 0013 |
 | `2.2-the-chips.md` | the inventory: every part, its designator, its role, its package, and the study or datasheet behind it | `design/board-inventory.md` §2–§3, `design/partition-audit.md` |
 | `2.3-buses-and-signals.md` | the CPU bus, its control signals, `DTACK`/`BERR`, the grant chain, and which chip drives what | `design/board-inventory.md` §4, `research/bus-arbitration.md`, `design/crossings.md` |
-| `2.4-memory-map.md` | every window in the map, what decodes it, and the aliases and mirrors a program can see | ADRs 0005/0011, `design/system-control-unit.md`, `atari-st-emulation/02` **Appendix A** (corrected 2026-11-28: §3 of that document is interrupts; the address table is its appendix), Hatari's dispatch tables as a witness |
+| `2.4-memory-map.md` | every window in the map, what decodes it, and the aliases and mirrors a program can see | ADRs 0005/0011, `design/system-control-unit.md`, `research/archive/ste-hardware-overview.md` **Appendix A** (corrected 2026-11-28: §3 of that document is interrupts; the address table is its appendix), Hatari's dispatch tables as a witness |
 | `2.5-subsystem-video.md` | the video path: U400's counters and fetch, U401's shift and palette, DE/BLANK, mono/colour | `research/gstmcu-silicon-implementation.md` §5, `research/gst-shifter-implementation.md` §4, `design/video.md` |
 | `2.6-subsystem-sound.md` | the PSG, the Microwire volume chip, the sound-DMA path, and where the sample clock lives | `research/standard-parts-implementation.md` §6, `design/crossings.md` §2, `design/video.md` §6 |
 | `2.7-subsystem-disk.md` | the FDC, the DMA controller, the drives and the ACSI port, from sector to byte clock | `research/standard-parts-implementation.md` §4, `research/dma-controller-implementation.md`, `design/disk-path.md` |
@@ -203,15 +203,15 @@ label is now needed only where neither tree says anything — not as a default.
 
 | file | answers | principal sources |
 |---|---|---|
-| `6.1-tos-as-a-product.md` | what TOS is: the ROMs, the five layers (BIOS, XBIOS, GEMDOS, VDI, AES), the traps, the cookie jar, the system variables, and which version this book describes | `research/tos-rom-sourcing.md`, ADR 0010, `atari-st-software/rom-system/01`, EmuTOS's `doc/` |
-| `6.2-the-trap-interface.md` | how a program calls the system: trap 13/14/1/2, the parameter conventions per layer, the error returns, and the dispatcher | `atari-st-software/rom-system/02`, the M68000 user's manual (trap/exception model), EmuTOS's trap tables |
-| `6.3-the-boot-in-code.md` | the ROM's start to the desktop, in code: hardware init, memory detection, GEMDOS init, the AES/desktop start, the AUTO folder | `research/tos-rom-sourcing.md`, EmuTOS `bios/`, `atari-st-software/boot-os/01`, `design/disk-path.md` (the boot sector) |
-| `6.4-bios.md` | every BIOS function, one row each: what it promises, what EmuTOS does, what TOS 1.62 does, the hardware it touches | `atari-st-software/apis/01`, `atari-st-software/rom-system/02`, EmuTOS `bios/`, the trap table |
-| `6.5-xbios.md` | the same for XBIOS — screen base and palette, `Initmous`, `Vsetmode`, `Kbdvbase`, `Mfpint`, `Giaccess`, `Dosound`, the floppy calls | `atari-st-software/apis/01`, `atari-st-software/rom-system/02`, EmuTOS `bios/`, Parts 2.5–2.8 of this book |
-| `6.6-gemdos.md` | the file, memory and process services, the descriptor table, the BIOS device layer, and the disk path to the FDC | `atari-st-software/boot-os/*`, EmuTOS `gemdos/`, `design/disk-path.md`, Part 2.7 |
-| `6.7-vdi.md` | the workstation, the screen as a bitmap, and the drawing primitives — which are TOS's own code and which reach the Shifter or the blitter | `atari-st-software/games-demos/04` (the VDI reference), EmuTOS `vdi/`, Parts 2.5 and 3.2 |
-| `6.8-aes-and-the-desktop.md` | the AES calls, the resource files, and the event loop (mouse, keyboard, timed events) that the desktop runs | `atari-st-software/rom-system/02`, EmuTOS `aes/`, `research/ikbd-implementation.md` §5 |
-| `6.9-interrupts-and-timers.md` | `VBLQueue`, the 200 Hz clock, the MFP's role, and the path a keypress takes from the IKBD to the desktop | `atari-st-software/boot-os/03`, `design/timers-and-events.md`, `research/ikbd-implementation.md` |
+| `6.1-tos-as-a-product.md` | what TOS is: the ROMs, the five layers (BIOS, XBIOS, GEMDOS, VDI, AES), the traps, the cookie jar, the system variables, and which version this book describes | `research/tos-rom-sourcing.md`, ADR 0010, `research/archive/software/01-rom-and-bios-architecture.md`, EmuTOS's `doc/` |
+| `6.2-the-trap-interface.md` | how a program calls the system: trap 13/14/1/2, the parameter conventions per layer, the error returns, and the dispatcher | `research/archive/software/02-apis-bios-gemdos-xbios.md`, the M68000 user's manual (trap/exception model), EmuTOS's trap tables |
+| `6.3-the-boot-in-code.md` | the ROM's start to the desktop, in code: hardware init, memory detection, GEMDOS init, the AES/desktop start, the AUTO folder | `research/tos-rom-sourcing.md`, EmuTOS `bios/`, `research/archive/software/01-boot-process.md`, `design/disk-path.md` (the boot sector) |
+| `6.4-bios.md` | every BIOS function, one row each: what it promises, what EmuTOS does, what TOS 1.62 does, the hardware it touches | `research/archive/software/01-api-overview-by-category.md`, `research/archive/software/02-apis-bios-gemdos-xbios.md`, EmuTOS `bios/`, the trap table |
+| `6.5-xbios.md` | the same for XBIOS — screen base and palette, `Initmous`, `Vsetmode`, `Kbdvbase`, `Mfpint`, `Giaccess`, `Dosound`, the floppy calls | `research/archive/software/01-api-overview-by-category.md`, `research/archive/software/02-apis-bios-gemdos-xbios.md`, EmuTOS `bios/`, Parts 2.5–2.8 of this book |
+| `6.6-gemdos.md` | the file, memory and process services, the descriptor table, the BIOS device layer, and the disk path to the FDC | `research/archive/software/*`, EmuTOS `gemdos/`, `design/disk-path.md`, Part 2.7 |
+| `6.7-vdi.md` | the workstation, the screen as a bitmap, and the drawing primitives — which are TOS's own code and which reach the Shifter or the blitter | `research/archive/software/04-vdi-graphics-api-reference.md` (the VDI reference), EmuTOS `vdi/`, Parts 2.5 and 3.2 |
+| `6.8-aes-and-the-desktop.md` | the AES calls, the resource files, and the event loop (mouse, keyboard, timed events) that the desktop runs | `research/archive/software/02-apis-bios-gemdos-xbios.md`, EmuTOS `aes/`, `research/ikbd-implementation.md` §5 |
+| `6.9-interrupts-and-timers.md` | `VBLQueue`, the 200 Hz clock, the MFP's role, and the path a keypress takes from the IKBD to the desktop | `research/archive/software/03-interrupt-vbi-rti.md`, `design/timers-and-events.md`, `research/ikbd-implementation.md` |
 | `6.10-where-tos-meets-the-hardware.md` | **the bridge**: one table, service → register or pin → the Part 2/3 chapter that explains it → the Part 4 section that models it | all of the above, plus Parts 2, 3 and 4 |
 
 **The 6.10 table is this part's reason for existing** and its acceptance criterion: a reader who has read Parts 2–5
@@ -244,8 +244,9 @@ hardware — and an implementer can be told which part of the model it exercises
 5a. **Part 6 (#118, #119).** TOS needs the hardware described (Part 3) and the 68000's trap model (Part 5.4), and its
    last chapter is the bridge back into Parts 2–4: it is the second-to-last thing written, and the one that proves the
    book hangs together.
-6. **Appendices and the archive move (#116) last**, except the glossary, which grows with every ticket. The
-   `atari-st-software/` documents move into the archive *after* Part 6 has absorbed them, not before.
+6. **Appendices and the archive move (#116)** — done before Part 6 on the owner's ruling of 2026-11-30: the epoch-1
+   documents moved with the rest, and the TOS chapters will cite them at their archive paths. The appendices are
+   regenerated after Part 6 (#117 runs the generator); the book's glossary (C) grows with every ticket.
 7. **The verification sweep (#117) closes the phase**: the second pass over every chapter, the redirect sweep over the
    old documents, and the phase's own audit.
 
@@ -398,22 +399,23 @@ commit, under a "the book's own terms" heading. `book/appendix/C-glossary.md` is
 
 ---
 
-## 7. The archive: what moves, and what a moved file says
+## 7. The archive: what moved, and what a moved file says
 
-**Moves (#118, one commit, with redirects):**
+**Done — 2026-11-30 (#116), one commit, with its redirects.** The epoch-1 documents — the emulation study's two
+documents and its transcript, 17 component pages, 13 software pages — live under `research/archive/`
+(`archive/`, `archive/hardware/`, `archive/software/`), each opening with a `Superseded` header naming the chapter
+that replaced it. The PDFs and manuals did **not** move: they stayed in `atari-st-hardware/docs/downloads/`, and
+`research/archive/hardware/README.md` indexes them as primary documents.
 
-| from | to | header added |
-|---|---|---|
-| `atari-st-emulation/01-emulation-technical-solutions.md` | `research/archive/emulation-technical-solutions.md` | "An epoch-1 survey (2026-11 era); superseded by `docs/part-4` — kept as evidence of what was believed." |
-| `atari-st-emulation/02-atari-ste-hardware-overview-for-emulation.md` | `research/archive/ste-hardware-overview.md` | same, pointing at Parts 2 and 3 |
-| `atari-st-emulation/sources/` | `research/archive/ste-study-transcript.md` | same |
-| `atari-st-hardware/components/*.md` | `research/archive/hardware/*.md` | "Superseded by `book/part-2`; the pin tables that survive are in `design/board-inventory.md`." |
-| `atari-st-software/**/*.md` | `research/archive/software/*.md` | "Superseded by `book/part-6` (the TOS API by function) and `book/part-1/1.3`–`1.4`; kept as the epoch-1 reading the TOS chapters re-sourced claim by claim." |
-| `atari-st-hardware/docs/downloads/` (93 MB of PDFs) | **stays where it is**, with `research/archive/hardware/README.md` pointing at it | archive of primary documents, not prose |
+**The from → to mapping, the headers' wording, and the sweep's count are `research/README.md` §2** — one record, in
+the directory it describes, rather than a table duplicated here.
 
-**Every moved file carries the header, and every reference to its old path is updated** — `grep` for the old path
-across `research/`, `design/`, `docs/`, `book/` and the code comments, and fix each hit. The redirects are part
+**Every reference to an old path was updated in the same commit** — the sweep across `research/`, `design/`,
+`docs/`, `book/` and the code comments printed nothing but the record's own `from` column. The redirects are part
 of the same ticket, not a follow-up: a book that supersedes documents nobody can find is worse than no book.
+
+> **Correction — 2026-11-30.** This section named `#118` and carried the mapping as a table. #118 is Part 6A; the
+> ticket that did the move is **#116**, and the mapping moved with the files.
 
 **`research/README.md`** (new) is the archive's index: what each subdirectory holds, which study answers which
 question, and which chapters of the book each study now feeds.

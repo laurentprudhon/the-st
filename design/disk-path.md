@@ -52,7 +52,7 @@ readers' field sets and the twenty-title sample, and it is **re-affirmed**:
   remainder (Moktar, Jim Power, Game Over II, Navy Moves). Every one has an STX/Pasti rendition; the trigger
   is a title whose *only* preserving master is `.ipf`/`.scp`/`.hfe`.
 
-**Correction that came with this ruling**: `atari-st-software/file-formats/01-boot-sector-and-disk-format.md`
+**Correction that came with this ruling**: `research/archive/software/01-boot-sector-and-disk-format.md`
 described `.ST` as raw MFM with IAM/IDAM, `.MSA` as "monochrome MFM, 16 spt, 4 MB", `.DIM` as side-by-side MFM
 and `.STX` as a raw sector dump. All four were wrong; corrected on `main` (`f8a41df`).
 
