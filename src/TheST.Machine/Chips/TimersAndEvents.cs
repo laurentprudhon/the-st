@@ -582,15 +582,26 @@ public sealed class TimersAndEvents : Chip
     }
 
     /// <summary>
-    /// The register file's answer to a read. Two registers are not stores: <c>GPIP</c> is the
-    /// read-multiplexer over the latch and the pins, and a timer data register answers its counter as the
-    /// last `DS` transition captured it (<see cref="CaptureCounters"/>).
+    /// The register file's answer to a read. One register is not a store: a timer data register answers its
+    /// counter as the last `DS` transition captured it (<see cref="CaptureCounters"/>).
+    ///
+    /// <para>
+    /// **`GPIP` is a store here, and that is the port's open half.** The datasheet multiplexes: the data
+    /// register's latch for pins `DDR` calls outputs, the input buffers for the rest, so "a write to the
+    /// data register does not change an input buffer". This model keeps Hatari's shape instead — the
+    /// register's input bits *are* the buffers (<see cref="LineLevels"/>) — because the multiplexer was
+    /// built, measured and withdrawn: with the read answering the pins, EmuTOS's `timeout_gpip`
+    /// (`bios/mfp.c`) sees the FDC's real `INTRQ`, and this machine's FDC and ACSI models cannot retire
+    /// what TOS's probes then wait for — 1 600 frames without a desktop, against 603 on the pair the owner
+    /// blessed. `design/timers-and-events.md` §7 and `design/chips-silicon.md` §4.3 carry the numbers;
+    /// #130's acknowledge path and the device models are the blocker.
+    /// </para>
     /// </summary>
     ushort ReadRegister(int index)
     {
         switch (index)
         {
-            case 0x01: return _r[0x01];   // MEASURE: the read-multiplexer, blocked (see the note)
+            case 0x01: return LineLevels();
             case 0x03: return _r[0x03];
             case 0x05: return _r[0x05];
             case 0x07:
