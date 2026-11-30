@@ -9,8 +9,9 @@
 # four hold:
 #
 #   1. the corpus — MAME (the gate) 317 500 / 317 500 state AND exact-clock over 127 files.
-#   2. the folds — a Debug `boot --frames 800` from the repo root, run.digest `f8d39bf1…` /
-#      run.stream `9e362791…`, with the desktop frame and the pops a frame quoted.
+#   2. the folds — a Debug `boot --frames 800` from the repo root, run.digest / run.stream against the
+#      blessed pair, with the frame the guest first executes the desktop text (`frames_to_desktop`, #141)
+#      and the pops a frame quoted; the once-a-frame PC sample is printed beside them, never gated.
 #   3. G8 — two Release builds (the parent's in a `git worktree`), three interleaved pairs at
 #      equal frame_n, the rule `parent + 0.3 ms` and never above 10 ms.
 #   4. the interface — #85's freeze test (`validation-harness cpu-surface`) if it exists, else a
@@ -44,15 +45,25 @@ cd "$root" || exit 1
 EXPECT_MAME_TOTAL=317500
 EXPECT_MAME_EXACT=317500
 EXPECT_MAME_FILES=127
-# The blessed pair. Re-blessed 2026-11-30 for `#125` (the drive in the machine, `66d2dfb`): TOS now
-# finds two drives, so its boot takes a different path through the FDC probe — the desktop frame (603),
-# `_frclock` (597), the 34 316.9 pops a frame and the instruction and bus-cycle counts all move with it,
-# which is a *machine* that changed and not a placement. The parent `66d2dfb` reproduces
-# `01dd3918… / f4b8d6ff…` exactly in a worktree, and the owner blessed that pair on 2026-11-30.
-# (The pair this replaces — `b78fe7c2… / 4378575c…`, desktop 602 — was the MOVEM port's, `a3f8161`.)
-EXPECT_DIGEST=01dd3918
-EXPECT_STREAM=f4b8d6ff
-EXPECT_DESKTOP=603
+# The blessed pair. Re-blessed 2026-11-30 for `#94`'s `LEA`/`PEA` port (`3ac0cce`): both files were
+# exact-clock before and after, and the boot still moved, because the port moves *where inside an
+# instruction* its accesses sit — the machine sees that as phase (an interrupt accepted at the previous
+# boundary, an FDC status poll that sees the controller a few clocks later). Measured with this harness on
+# both sides, the parent `6faa869` reads `c000eafe… / cfbf4845…`, desktop executed 602, 34 331.8 pops;
+# this tree reads the pair below, 34 335.2 pops. (The pair before this landing — `01dd3918… / f4b8d6ff…`,
+# desktop 603 sampled — was `#125`'s drive detection, `66d2dfb`; it was measured over a run that ended at
+# a once-a-frame PC sample, which #141 removed from the bar.)
+#
+# The desktop figure is **the frame the guest first executes the desktop text** (#141): `frames_to_desktop`
+# is that frame now, and the once-a-frame PC sample it used to hold is `desktop_frames_sampled`, reported
+# beside it and never gated — it read 603 against 640 across two trees that both execute `e2b394` first at
+# frame 602, i.e. it was measuring a sample grid. The run's own length keys on the executed frame too, so
+# two trees of one machine run the same number of frames and G8's `frame_n` comparison is meaningful.
+# (The pair this replaces — `01dd3918… / f4b8d6ff…`, desktop 603 sampled — was `#125`'s drive detection,
+# `66d2dfb`; before that `b78fe7c2… / 4378575c…` was the MOVEM port's, `a3f8161`.)
+EXPECT_DIGEST=063181c8
+EXPECT_STREAM=29f97fa5
+EXPECT_DESKTOP=602
 G8_SLACK=0.3
 G8_BUDGET=10.0
 # The freeze test's mode: `audit` while the surface is still the pre-#85 one (a divergence list is
@@ -165,6 +176,16 @@ parent_tree="$out/parent-tree"
 rm -rf "$parent_tree"
 build_parent_release=1
 if git worktree add --detach --quiet "$parent_tree" "$parent_sha" >"$out/parent-worktree.log" 2>&1; then
+    # The instrument is the bar's, not the commit's. When the landing changes the harness itself — a row's
+    # definition, a field the gate reads, the desktop rule a run's settle window keys on — the parent built
+    # from its own commit is measured with the *old* instrument, and G8 then reads "frame_n differs" and
+    # grades nothing. Copy the child's harness sources over the parent's (the machine under test stays the
+    # parent's: the harness only references it) and build that.
+    if ! diff -rq --exclude=bin --exclude=obj "$root/tools/validation-harness" "$parent_tree/tools/validation-harness" >/dev/null 2>&1; then
+        cp -a "$root/tools/validation-harness/"*.cs "$root/tools/validation-harness/"*.csproj "$parent_tree/tools/validation-harness/"
+        rm -rf "$parent_tree/tools/validation-harness/bin" "$parent_tree/tools/validation-harness/obj"
+        ok "parent harness: the child's, so both sides of G8 are one instrument"
+    fi
     if ( cd "$parent_tree" && dotnet build TheST.sln -c Release >"$out/parent-build-Release.log" 2>&1 ); then
         build_parent_release=0
         ok "parent Release: built"
@@ -241,15 +262,16 @@ if [ "$build_child_debug" -eq 0 ]; then
         digest=$(state_of "$fold_state" digest_sha256)
         stream=$(state_of "$fold_state" stream_sha256)
         desktop=$(state_of "$fold_state" frames_to_desktop)
+        sampled=$(state_of "$fold_state" desktop_frames_sampled)
         frclock=$(state_of "$fold_state" _frclock_at_desktop)
         pops=$(state_of "$fold_state" pops_per_frame)
-        fold_measured="digest ${digest:0:8}… / stream ${stream:0:8}…, desktop $desktop ($frclock), $pops pops a frame"
+        fold_measured="digest ${digest:0:8}… / stream ${stream:0:8}…, desktop executed $desktop ($frclock, sampled $sampled), $pops pops a frame"
         if [ "${digest:0:8}" = "$EXPECT_DIGEST" ] && [ "${stream:0:8}" = "$EXPECT_STREAM" ] \
            && [ "$desktop" = "$EXPECT_DESKTOP" ]; then
             fold_verdict=PASS
             ok "folds: $fold_measured"
         else
-            bad "folds: $fold_measured — the bar is $EXPECT_DIGEST… / $EXPECT_STREAM… with the desktop at $EXPECT_DESKTOP"
+            bad "folds: $fold_measured — the bar is $EXPECT_DIGEST… / $EXPECT_STREAM… with the desktop executed at $EXPECT_DESKTOP"
             echo "     a corrected instruction EmuTOS itself executes moves the pair: that is the owner's"
             echo "     re-bless, never a session's — quote this row and stop."
         fi
@@ -407,7 +429,7 @@ printf '|%s|%s|%s|%s|\n' "$(printf -- '-%.0s' {1..16})" "$(printf -- '-%.0s' {1.
 printf '| %-14s | %-96s | %-58s | %-6s |\n' "corpus mame" "$mame_measured" \
     "$(spaced "$EXPECT_MAME_TOTAL") both columns, $EXPECT_MAME_FILES files" "$mame_verdict"
 printf '| %-14s | %-96s | %-58s | %-6s |\n' "folds" "$fold_measured" \
-    "${EXPECT_DIGEST}… / ${EXPECT_STREAM}…, desktop $EXPECT_DESKTOP" "$fold_verdict"
+    "${EXPECT_DIGEST}… / ${EXPECT_STREAM}…, desktop executed $EXPECT_DESKTOP" "$fold_verdict"
 printf '| %-14s | %-96s | %-58s | %-6s |\n' "G8" "$g8_measured" \
     "parent + ${G8_SLACK} ms at equal frame_n, never above ${G8_BUDGET} ms" "$g8_verdict"
 printf '| %-14s | %-96s | %-58s | %-6s |\n' "interface" "$interface_measured" \

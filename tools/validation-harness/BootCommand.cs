@@ -151,8 +151,22 @@ internal static class BootCommand
         string? tracePath = trace ? Path.Combine(directory, "cpu.trace") : null;
         using var traceWriter = tracePath is null ? null : new StreamWriter(tracePath);
 
+        // The bar's desktop figure is **the frame the guest first executes the desktop's own text**, read
+        // from the instruction observer rather than from a once-a-frame sample of the program counter
+        // (#141): the sampled figure moved 37 frames on a port that only changed where inside an
+        // instruction its accesses sit, because the sample grid catches a bursty PC whenever it happens
+        // to. The sampled rule stays below — it still sets the run's 150-frame window, so the length of a
+        // run, and therefore every stored digest, is unchanged.
+        int currentFrame = 0;
+        int desktopExecutedFrames = -1;
+
         machine.Cpu.Emulator.Observer = (instant, opcode, pc) =>
         {
+            if (desktopExecutedFrames < 0 && pc >= desktopStart && pc < desktopStart + 0x20000)
+            {
+                desktopExecutedFrames = currentFrame;
+            }
+
             if (traceWriter is not null)
             {
                 traceWriter.WriteLine($"{instant} {pc:x6} {opcode:x4} sr={machine.Cpu.SR:x4} d0={machine.Cpu.D0:x8} d1={machine.Cpu.D1:x8} a0={machine.Cpu.A0:x8} a1={machine.Cpu.A1:x8} a6={machine.Cpu.A6:x8} a7={machine.Cpu.A7:x8}");
@@ -169,6 +183,7 @@ internal static class BootCommand
 
         long frameTicks = TheST.Machine.Ticks.Frame;
         int desktopFrames = -1;
+        int desktopSampledFrames = -1;   // diagnostic only (#141): the old once-a-frame PC sample
         long firstNvbls = -1;
         long lastNvbls = -1;
         var probes = new List<string>();
@@ -217,6 +232,7 @@ internal static class BootCommand
             for (int frame = 1; frame <= frames; frame++)
             {
                 long frameStarted = System.Diagnostics.Stopwatch.GetTimestamp();
+                currentFrame = frame;
                 machine.Engine.Run(frame * frameTicks);
                 double frameMs = (System.Diagnostics.Stopwatch.GetTimestamp() - frameStarted)
                     * 1000.0 / System.Diagnostics.Stopwatch.Frequency;
@@ -316,9 +332,17 @@ internal static class BootCommand
                     break;
                 }
 
-                if (desktopFrames < 0 && pc >= desktopStart && pc < desktopStart + 0x20000)
+                // #141: the desktop is *the frame the guest first executes its text*, set from the
+                // observer above. The once-a-frame sample is kept as a diagnostic and nothing else — it
+                // read 603 against 640 across two trees that both execute the text first at frame 602.
+                if (desktopSampledFrames < 0 && pc >= desktopStart && pc < desktopStart + 0x20000)
                 {
-                    desktopFrames = frame;
+                    desktopSampledFrames = frame;
+                }
+
+                if (desktopFrames < 0 && desktopExecutedFrames >= 0)
+                {
+                    desktopFrames = desktopExecutedFrames;
                     frclockAtDesktop = machine.PeekLong(Frclock);
                 }
 
@@ -480,6 +504,7 @@ internal static class BootCommand
             $"sha256={digestOfImage}",
             $"frames_asked={frames.ToString(CultureInfo.InvariantCulture)}",
             $"frames_to_desktop={(desktopFrames < 0 ? "never" : desktopFrames.ToString(CultureInfo.InvariantCulture))}",
+            $"desktop_frames_sampled={(desktopSampledFrames < 0 ? "never" : desktopSampledFrames.ToString(CultureInfo.InvariantCulture))}",
             $"machine_time={machine.Engine.MachineTime.ToString(CultureInfo.InvariantCulture)}",
             $"instructions={machine.Cpu.Emulator.Instructions.ToString(CultureInfo.InvariantCulture)}",
             $"interrupts={machine.Cpu.Emulator.InterruptsTaken.ToString(CultureInfo.InvariantCulture)}",
