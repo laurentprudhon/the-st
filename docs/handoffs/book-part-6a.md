@@ -3,6 +3,8 @@
 Written 2026-11-30, at `648433a` (`origin/main`, tree clean, the book green). Read it with #118's body, the brief's
 §3 rows for 6.1–6.3, `docs/handoffs/book-after-appendices.md` (the phase's state and traps) and the skill's
 `references/book-chapter.md` open. This file carries only what #116 changed under Part 6 and what #118 inherits.
+If #139 (5.3's vocabulary) is taken first, its brief is `docs/handoffs/book-139-vocabulary.md`; the two tickets do
+not block each other.
 
 ## State
 
