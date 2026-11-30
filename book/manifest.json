@@ -225,19 +225,19 @@
           "id": "5.5",
           "file": "part-5/5.5-bus-cycles-and-signals.md",
           "title": "Bus cycles and signals",
-          "status": "planned"
+          "status": "written"
         },
         {
           "id": "5.6",
           "file": "part-5/5.6-timing-diagrams.md",
           "title": "Timing diagrams",
-          "status": "planned"
+          "status": "written"
         },
         {
           "id": "5.7",
           "file": "part-5/5.7-cycle-counting.md",
           "title": "Cycle counting",
-          "status": "planned"
+          "status": "written"
         }
       ]
     },

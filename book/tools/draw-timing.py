@@ -78,25 +78,35 @@ FONT = "'DejaVu Sans', 'Helvetica Neue', Helvetica, Arial, sans-serif"
 PHASES_PER_CLOCK = 4           # 4 × 31.25 ns = 125 ns = one 8 MHz clock
 
 
-def read_fence(chapter: Path, name: str) -> list[dict]:
-    """A fenced `name` table as a list of dicts, or [] if the fence is absent."""
+def read_fences(chapter: Path, name: str) -> list[list[dict]]:
+    """Every fenced `name` table, in the order they appear; [] if there is none.
+
+    A chapter may carry more than one figure: the tool pairs the nth `grid` fence with the nth
+    `signals` fence and the nth `figure` row, the way `draw-blocks.py` pairs its blocks and edges.
+    """
     text = chapter.read_text()
-    m = re.search(rf"^```{name}\n(.*?)^```", text, re.S | re.M)
-    if not m:
-        return []
-    rows, header = [], None
-    for line in m.group(1).splitlines():
-        line = line.strip()
-        if not line.startswith("|"):
-            continue
-        cells = [c.strip() for c in line.strip("|").split("|")]
-        if header is None:
-            header = cells
-            continue
-        if set("".join(cells)) <= set("-: "):
-            continue
-        rows.append(dict(zip(header, cells)))
-    return rows
+    out = []
+    for m in re.finditer(rf"^```{name}\n(.*?)^```", text, re.S | re.M):
+        rows, header = [], None
+        for line in m.group(1).splitlines():
+            line = line.strip()
+            if not line.startswith("|"):
+                continue
+            cells = [c.strip() for c in line.strip("|").split("|")]
+            if header is None:
+                header = cells
+                continue
+            if set("".join(cells)) <= set("-: "):
+                continue
+            rows.append(dict(zip(header, cells)))
+        out.append(rows)
+    return out
+
+
+def read_fence(chapter: Path, name: str) -> list[dict]:
+    """The first fenced `name` table as a list of dicts, or [] if the fence is absent."""
+    fences = read_fences(chapter, name)
+    return fences[0] if fences else []
 
 
 def number(value, what: str) -> "float | None":
@@ -110,22 +120,36 @@ def number(value, what: str) -> "float | None":
         raise SystemExit(f"{what}: `{text}` is not a number")
 
 
+def read_grids(chapter: Path) -> list[dict]:
+    """Every ```grid row, validated, in the order the fences appear."""
+    out = []
+    for rows in read_fences(chapter, "grid"):
+        if len(rows) != 1:
+            raise SystemExit(f"{chapter}: a ```grid table must have exactly one row (found {len(rows)})")
+        g = rows[0]
+        grid = {k: number(g.get(k), f"grid.{k}") for k in ("clocks", "step_ns", "window", "slot")}
+        for k, v in grid.items():
+            if v is None and k in ("window", "slot"):
+                continue                    # a figure with no slot structure declares `—`
+            if not v or v <= 0:
+                raise SystemExit(f"{chapter}: grid.{k} must be a positive number")
+        clocks, window, slot = grid["clocks"], grid["window"], grid["slot"]
+        if window:
+            if clocks % window:
+                raise SystemExit(f"{chapter}: {clocks:g} clocks is not a whole number of "
+                                 f"{window:g}-clock windows")
+            if slot and window % slot:
+                raise SystemExit(f"{chapter}: a {window:g}-clock window does not hold whole "
+                                 f"{slot:g}-clock slots")
+        out.append(grid)
+    return out
+
+
 def read_grid(chapter: Path) -> dict:
-    rows = read_fence(chapter, "grid")
-    if len(rows) != 1:
-        raise SystemExit(f"{chapter}: the ```grid table must have exactly one row (found {len(rows)})")
-    g = rows[0]
-    grid = {k: number(g.get(k), f"grid.{k}") for k in ("clocks", "step_ns", "window", "slot")}
-    for k, v in grid.items():
-        if not v or v <= 0:
-            raise SystemExit(f"{chapter}: grid.{k} must be a positive number")
-    if grid["clocks"] % grid["window"]:
-        raise SystemExit(f"{chapter}: {grid['clocks']:g} clocks is not a whole number of "
-                         f"{grid['window']:g}-clock windows")
-    if grid["window"] % grid["slot"]:
-        raise SystemExit(f"{chapter}: a {grid['window']:g}-clock window does not hold whole "
-                         f"{grid['slot']:g}-clock slots")
-    return grid
+    grids = read_grids(chapter)
+    if len(grids) != 1:
+        raise SystemExit(f"{chapter}: the ```grid table must have exactly one row (found {len(grids)})")
+    return grids[0]
 
 
 def clock_us(grid: dict) -> float:
@@ -133,15 +157,14 @@ def clock_us(grid: dict) -> float:
     return grid["step_ns"] * PHASES_PER_CLOCK / 1000.0
 
 
-def read_signals(chapter: Path, grid: dict) -> list[dict]:
-    rows = read_fence(chapter, "signals")
+def read_signals_rows(rows: list[dict], grid: dict, fig: int) -> list[dict]:
     if not rows:
-        raise SystemExit(f"{chapter}: no ```signals table")
+        raise SystemExit(f"figure {fig}: no ```signals table")
     out = []
     for i, r in enumerate(rows, 1):
         lane = (r.get("lane") or "").strip()
         if not lane:
-            raise SystemExit(f"signals row {i}: no lane")
+            raise SystemExit(f"figure {fig}, signals row {i}: no lane")
         seg = {
             "lane": lane,
             "row": number(r.get("row"), f"signals row {i} ({lane}).row"),
@@ -153,9 +176,13 @@ def read_signals(chapter: Path, grid: dict) -> list[dict]:
         }
         for k in ("row", "from", "to", "level"):
             if seg[k] is None:
-                raise SystemExit(f"signals row {i} ({lane}): `{k}` is required")
+                raise SystemExit(f"figure {fig}, signals row {i} ({lane}): `{k}` is required")
         out.append(seg)
     return out
+
+
+def read_signals(chapter: Path, grid: dict) -> list[dict]:
+    return read_signals_rows(read_fence(chapter, "signals"), grid, 1)
 
 
 def audit_table(grid: dict, signals: list[dict]) -> list[str]:
@@ -267,8 +294,8 @@ def build_svg(grid: dict, drawn, lane_rows: list[tuple[float, str]], title: str,
         out.append(f'<text x="24" y="{56 + i * 15}" fill="{MUTED}" font-size="11.5">{esc(line)}</text>')
     label_rects: list[tuple] = []
     bands: list[tuple] = []
-    # the time ruler: one tick per window, labelled every eighth
-    window = grid["window"]
+    # the time ruler: one tick per window (or per clock, for a figure with no window), labelled every eighth
+    window = grid["window"] or 1
     windows = int(clocks // window)
     for w in range(windows + 1):
         c = w * window
@@ -316,8 +343,13 @@ def build_svg(grid: dict, drawn, lane_rows: list[tuple[float, str]], title: str,
 
 def axis_label(grid: dict) -> str:
     clocks, us = grid["clocks"], clock_us(grid)
-    return (f"{clocks:g} clocks · {clocks * us:g} µs · one window every {grid['window']:g} clocks "
-            f"({grid['window'] * us:g} µs), one slot every {grid['slot']:g} clocks")
+    head = f"{clocks:g} clocks · {clocks * us:g} µs"
+    if not grid["window"]:
+        return head + " · no window or slot structure: the CPU's own cycle"
+    tail = f"one window every {grid['window']:g} clocks ({grid['window'] * us:g} µs)"
+    if grid["slot"]:
+        tail += f", one slot every {grid['slot']:g} clocks"
+    return f"{head} · {tail}"
 
 
 def audit_layout(label_rects, bands, width, height) -> list[str]:
@@ -358,64 +390,76 @@ def main() -> int:
     if not args:
         raise SystemExit(__doc__)
     chapter = Path(args[0]).resolve()
-    grid = read_grid(chapter)
-    signals = read_signals(chapter, grid)
-    problems = audit_table(grid, signals)
-    drawn, printed = expand(grid, signals)
-    lane_rows = sorted({(s["row"], s["lane"]) for s in signals})
+    grids = read_grids(chapter)
+    signal_fences = read_fences(chapter, "signals")
+    captions = read_fences(chapter, "figure")
+    if not grids:
+        raise SystemExit(f"{chapter}: no ```grid table")
+    if len(grids) != len(signal_fences) or len(grids) != len(captions):
+        raise SystemExit(f"{chapter}: {len(grids)} grid, {len(signal_fences)} signals and "
+                         f"{len(captions)} figure tables — one of each per figure, in order")
+    for n, (grid, sigrows, caption) in enumerate(zip(grids, signal_fences, captions), 1):
+        signals = read_signals_rows(sigrows, grid, n)
+        problems = audit_table(grid, signals)
+        drawn, printed = expand(grid, signals)
+        lane_rows = sorted({(s["row"], s["lane"]) for s in signals})
 
-    print(f"{chapter.relative_to(ROOT)}  grid {grid['clocks']:g} clocks × {grid['step_ns']:g} ns "
-          f"phase, window {grid['window']:g}, slot {grid['slot']:g}")
-    for line in printed:
-        print(line)
-    if problems:
-        for p in problems:
-            print(f"  TABLE {p}")
-        print(f"the table has {len(problems)} defect(s); no figure written")
-        return 1
-    if "--list" in sys.argv:
-        return 0
+        win = f"{grid['window']:g}" if grid["window"] else "—"
+        slt = f"{grid['slot']:g}" if grid["slot"] else "—"
+        print(f"{chapter.relative_to(ROOT)}  figure {n}  grid {grid['clocks']:g} clocks × "
+              f"{grid['step_ns']:g} ns phase, window {win}, slot {slt}")
+        for line in printed:
+            print(line)
+        if problems:
+            for p in problems:
+                print(f"  TABLE {p}")
+            print(f"figure {n}: the table has {len(problems)} defect(s); no figure written")
+            return 1
+        if "--list" in sys.argv:
+            continue
 
-    caption = read_fence(chapter, "figure")
-    if len(caption) != 1:
-        raise SystemExit(f"{chapter}: the ```figure table must have exactly one row (title, note)")
-    title = (caption[0].get("title") or "").strip() or chapter.stem
-    note = (caption[0].get("note") or "").strip()
-    svg, width, height, label_rects, bands = build_svg(grid, drawn, lane_rows, title or chapter.stem, note)
-    problems = audit_layout(label_rects, bands, width, height)
-    target = chapter.parent / "figures" / f"{chapter.stem}.svg"
-    if problems:
-        for p in problems:
-            print(f"  GEOMETRY {p}")
-        print(f"the drawing has {len(problems)} geometry defect(s); fix the layout or the tables")
-        return 1
-    target.parent.mkdir(parents=True, exist_ok=True)
-    target.write_text(svg)
-    print(f"drew {target.relative_to(ROOT)}  ({width}×{height}, {len(lane_rows)} lanes, "
-          f"{sum(len(v) for v in drawn.values())} segments)")
-    for row, lane in lane_rows:
-        print(f"  lane {row:g}  {lane}")
-    mpath = target.parent / "MANIFEST.json"
-    entries = json.loads(mpath.read_text()) if mpath.exists() else []
-    entries = [e for e in entries if e.get("file") != target.name]
-    entries.append({
-        "file": target.name,
-        "chapter": chapter.relative_to(ROOT).as_posix(),
-        "note": title or "a timing diagram drawn from the chapter's own tables",
-        "drawn_by": "book/tools/draw-timing.py",
-        "evidence": ("derived: the chapter's own grid and signal tables — the arithmetic in its "
-                     "prose, not a measurement"),
-        "clocks": grid["clocks"],
-        "phase_ns": grid["step_ns"],
-        "lanes": [lane for _, lane in lane_rows],
-        "segments": sum(len(v) for v in drawn.values()),
-        "width": width,
-        "height": height,
-        "bytes": target.stat().st_size,
-        "sha256": hashlib.sha256(target.read_bytes()).hexdigest(),
-    })
-    mpath.write_text(json.dumps(entries, indent=2, ensure_ascii=False) + "\n")
-    print(f"  entry  {mpath.relative_to(ROOT)}")
+        if len(caption) != 1:
+            raise SystemExit(f"{chapter}: figure {n}: the ```figure table must have exactly one row")
+        title = (caption[0].get("title") or "").strip() or chapter.stem
+        note = (caption[0].get("note") or "").strip()
+        svg, width, height, label_rects, bands = build_svg(grid, drawn, lane_rows, title, note)
+        problems = audit_layout(label_rects, bands, width, height)
+        stem = chapter.stem if len(grids) == 1 else f"{chapter.stem}-{n}"
+        target = chapter.parent / "figures" / f"{stem}.svg"
+        if problems:
+            for p in problems:
+                print(f"  GEOMETRY {p}")
+            print(f"figure {n}: the drawing has {len(problems)} geometry defect(s); "
+                  f"fix the layout or the tables")
+            return 1
+        target.parent.mkdir(parents=True, exist_ok=True)
+        target.write_text(svg)
+        print(f"drew {target.relative_to(ROOT)}  ({width}×{height}, {len(lane_rows)} lanes, "
+              f"{sum(len(v) for v in drawn.values())} segments)")
+        for row, lane in lane_rows:
+            print(f"  lane {row:g}  {lane}")
+        mpath = target.parent / "MANIFEST.json"
+        entries = json.loads(mpath.read_text()) if mpath.exists() else []
+        entries = [e for e in entries if e.get("file") != target.name]
+        entries.append({
+            "file": target.name,
+            "chapter": chapter.relative_to(ROOT).as_posix(),
+            "note": title or "a timing diagram drawn from the chapter's own tables",
+            "drawn_by": "book/tools/draw-timing.py",
+            "evidence": ("derived: the chapter's own grid and signal tables — the arithmetic in its "
+                         "prose, not a measurement"),
+            "clocks": grid["clocks"],
+            "phase_ns": grid["step_ns"],
+            "lanes": [lane for _, lane in lane_rows],
+            "segments": sum(len(v) for v in drawn.values()),
+            "width": width,
+            "height": height,
+            "bytes": target.stat().st_size,
+            "sha256": hashlib.sha256(target.read_bytes()).hexdigest(),
+        })
+        entries.sort(key=lambda e: e.get("file", ""))
+        mpath.write_text(json.dumps(entries, indent=2, ensure_ascii=False) + "\n")
+        print(f"  entry  {mpath.relative_to(ROOT)}")
     return 0
 
 
