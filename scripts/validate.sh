@@ -199,7 +199,7 @@ fi
 # sweeps $FF8000–$FF8265, classifies every address from the design's own net names (study §3.5),
 # and asserts that only the addresses the drawings give an `R…` twin answer a load. Pure: a
 # constructed machine and the block's accessors, no engine run.
-step "scu-registers — the read nets written down once, $FF8000–$FF8265 swept (#133)"
+step "scu-registers — the read nets written down once, \$FF8000–\$FF8265 swept (#133)"
 if harness Debug check-scu-registers | tee "$stampdir/check-scu-registers.log"; then
     ok "scu-registers: $(grep -c '   ok ' "$stampdir/check-scu-registers.log") assertions, $(grep -c '   note ' "$stampdir/check-scu-registers.log") counted gap(s)"
 else
