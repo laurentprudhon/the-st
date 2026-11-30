@@ -6662,4 +6662,288 @@ public sealed partial class M68000
         // the closing pair is the loop's, in `CloseInstructionAsync`: b (363) + mmrw3 (34c)
         await TrailingFetchAsync();
     }
+
+    // =========================================================================================
+    // The packed-decimal group — NBCD, ABCD, SBCD — three methods over two state sets
+    // =========================================================================================
+    //
+    // One ALU serves all three (`BcdCore`, M68000.Instructions.cs: a binary add or subtract of the
+    // two bytes with X as the carry in, then the decimal adjust nibble by nibble — written from the
+    // corpus, which pins it on operands that are not valid BCD). The ROM gives the arithmetic pair
+    // one script with two forms and `NBCD` a second script, so there are three methods and not one:
+    //
+    //   register   nbcr1 → nbcr2 → nbcr3                                   `NBCD Dn` — 6 clocks
+    //   memory     byte EA block → nbcm1 → asbb6 → morw2                    `NBCD <ea>`
+    //   register   rbrb1 → rbrb2 → rbrb3                                   `ABCD Dn,Dn` / `SBCD Dn,Dn` — 6
+    //   memory     asbb1 → asbb2 → asbb3 → asbb4 → asbb5 → asbb6 → morw2   `ABCD -(Ay),-(Ax)` — 18
+    //
+    //   ours: the memory forms' operand read is the byte EA block's (`adrw1`/`adrw2` and the classes
+    //   beside them, named in `ReadSmallEaAsync`); `m_alub` is the source byte and `m_dbin` the
+    //   destination byte as the reads leave them; and `m_aob`/`m_au` are the address the derivation
+    //   names, not latches this core keeps.
+    //
+    // Three facts are the port, and every one of them is the listing's:
+    //
+    // 1. **The instruction's read lands before the store.** `asbb6` is `m_au = m_at; read at m_aob` —
+    //    the state `Scc`'s and `TAS`'s memory forms end on one script over — and `morw2` writes after
+    //    it. The handler wrote first and let the closing fetch follow: exact on the clock column,
+    //    wrong on the bus (`--trace` on `NBCD (A0)`: the reference reads operand, program, then
+    //    writes; ours read, wrote, and read the program word last).
+    // 2. **`asbb1`'s 2 clocks lead.** The 2 a `-(Ay),-(Ax)` shape spends on the source's decrement is
+    //    the memory form's *first* state, where the timing table charged `_own` at the close — after
+    //    the store. `asbb2` (the commit) and `asbb5` (the ALU) charge nothing of their own.
+    // 3. **The register forms do not move.** `ClocksAsync(_own, prefetch: true)` issued the read
+    //    before its charge, so `nbcr1`/`rbrb1`'s ALU and `set_8` sat on the same side of the read as
+    //    the listing puts them — and a register write is no bus cycle, so the two register forms were
+    //    never visible to the bus at all (`--trace`: `r fc2`, `n 2` on both trees).
+
+    /// <summary>
+    /// <b>NBCD</b>, `0100 1000 00 <ea>` — the negate form: `0 − operand − X` in packed BCD.
+    /// </summary>
+    static bool IsScriptedBcdNegate(ushort op) => (op & 0xFFC0) == 0x4800;
+
+    /// <summary>
+    /// <b>ABCD</b> (`0xC100`) and <b>SBCD</b> (`0x8100`): bits 11-8 and 7-4 fix the family, bit 3 the
+    /// form — two data registers when clear, `-(Ay),-(Ax)` when set.
+    /// </summary>
+    static bool IsScriptedBcdArithmetic(ushort op) =>
+        (op & 0xF1F0) is 0xC100 or 0x8100;
+
+    /// <summary>
+    /// <b>NBCD</b>: the register's low byte or the byte the EA block read, negated in packed BCD. A
+    /// register is 6 clocks — `nbcr2`'s read and `nbcr3`'s idle 2 — and memory is the EA block's,
+    /// the read `asbb6`, and the store `morw2`.
+    /// </summary>
+    async ValueTask NegateBcdAsync(ushort op)
+    {
+        int mode = FtuMode;
+        int reg = FtuRegister;
+        bool extend = (_sr & FlagX) != 0;
+
+        if (mode == 1 || (mode == 7 && reg >= 2))
+        {
+            // `NBCD` is data-alterable: an address register, PC-relative and immediate are not
+            // classes the part's decode offers it, the ROM has no script for these encodings, and
+            // neither corpus carries a record. Through the EA machine an address register answered
+            // address 0 and the three mode-7 classes answered `m_pc` — so the instruction read low
+            // memory and stored the negate of what it found there. The part raises vector 4, which
+            // is `TAS`'s mode 1 one encoding over (row 81's finding).
+            await EnterExceptionAsync(4, 0);
+            return;
+        }
+
+        if (mode == 0)
+        {
+            //   ours: `m_alub` is the register's low byte as it stands and `m_aluo` the negated
+            //   result; the flags are `sr_xnzvc_u` on that result, taken here where the listing
+            //   takes them.
+            //
+            // nbcr1 (13b)  m_aob = m_au; m_ir = m_irc; m_pc = m_au; m_au = m_au + 2
+            //              alu_sbcd8(m_da[ry], 0x0000); sr_xnzvc_u()                                  0
+            BcdCore(_d[reg] & 0xFF, 0, subtract: true, extend, out uint result, out bool carry, out bool overflow);
+            SetBcdFlags(result, carry, overflow);
+
+            // nbcr2 (117)  m_au = m_at; read at m_aob                                                 4
+            await TrailingFetchAsync();                // nbcr2 — the instruction's one read
+            if (_busFaulted)
+            {
+                return;
+            }
+
+            // nbcr3 (253)  m_ird = m_ir; set_8(m_da[ry], m_aluo); m_au = m_pc + 2                     2
+            _d[reg] = (_d[reg] & 0xFFFFFF00u) | result;   // nbcr3 — set_8(m_da[ry], m_aluo)
+            await IdleAsync();                         // nbcr3 — the shape's 2, after the read
+            return;
+        }
+
+        // the byte EA block: it spends a predecrement's or an indexed EA's 2 without a read, where
+        // `EaAddressAsync` prefetched first (the shape `TAS`'s memory form had before its port)
+        uint? address = await ReadSmallEaAsync(mode, reg, 0);
+        if (address is null)
+        {
+            return;
+        }
+
+        //   ours: `m_dbin` is the byte the EA block's read left on the internal bus.
+        //
+        // nbcm1 (15c)  m_aob = m_au; m_ir = m_irc; m_pc = m_au; alu_sbcd8(m_dbin, 0x0000)
+        //              sr_xnzvc_u()                                                                   0
+        BcdCore(_dbin, 0, subtract: true, extend, out uint negated, out bool bcarry, out bool boverflow);
+        SetBcdFlags(negated, bcarry, boverflow);
+
+        // asbb6 (113)  m_au = m_at; read at m_aob                                                     4
+        await TrailingFetchAsync();                    // asbb6 — the read, before the store
+        if (_busFaulted)
+        {
+            return;
+        }
+
+        // morw2 (38d)  m_aob = m_au; m_ird = m_ir; set_8xl(m_dbout, m_aluo); m_au = m_pc + 2
+        //              write m_dbout at m_aob                                                         4
+        await WriteByteAsync(address.Value, (byte)negated);
+    }
+
+    /// <summary>
+    /// <b>ABCD</b> — packed BCD addition between two bytes, with the extend bit as the carry in. The
+    /// register form is the ALU, the read and `rbrb3`'s idle 2; the memory form reads the source's
+    /// and the destination's byte (both before either is written, the source first) around `asbb1`'s
+    /// 2 clocks and the ALU's own state.
+    /// </summary>
+    async ValueTask AddBcdAsync(ushort op)
+    {
+        int sourceReg = op & 0x7;
+        int destinationReg = (op >> 9) & 0x7;
+        bool extend = (_sr & FlagX) != 0;
+
+        if ((op & 0x0008) == 0)
+        {
+            //   ours: `m_alub`/`m_dbin` are the two registers' low bytes as they stand, and
+            //   `sr_xnzvc_u` runs on the adjusted result.
+            //
+            // rbrb1 (1cd)  m_aob = m_au; m_ir = m_irc; m_pc = m_au; m_at = ext32(m_da[ry])
+            //              alu_abcd8(m_da[ry], m_da[rx]); sr_xnzvc_u()                                0
+            BcdCore(_d[sourceReg] & 0xFF, _d[destinationReg] & 0xFF, subtract: false, extend,
+                out uint result, out bool carry, out bool overflow);
+            SetBcdFlags(result, carry, overflow);
+
+            // rbrb2 (11b)  m_au = m_at; read at m_aob                                                 4
+            await TrailingFetchAsync();                // rbrb2 — the instruction's one read
+            if (_busFaulted)
+            {
+                return;
+            }
+
+            // rbrb3 (238)  m_ird = m_ir; set_8(m_da[rx], m_aluo); m_au = m_pc + 2                     2
+            _d[destinationReg] = (_d[destinationReg] & 0xFFFFFF00u) | result;   // rbrb3 — set_8
+            await IdleAsync();                         // rbrb3 — the shape's 2, after the read
+            return;
+        }
+
+        // the memory form: -(Ay),-(Ax), the source's byte first and both before the store
+        //
+        // asbb1 (107)  m_alub = m_dbin; m_pc = m_au; m_dcr = 0; m_au = m_da[ry] - (ry < 15 ? 1 : 2)   2
+        await IdleAsync();                             // asbb1 — the source's decrement, leading
+
+        // asbb2 (135)  m_aob = m_au; m_da[ry] = m_au; alu_and8(m_dbin, 0xffff)                        0
+        uint sourceAddress = GetA(sourceReg) - (sourceReg == 7 ? 2u : 1u);   // asbb2 — the commit
+        SetA(sourceReg, sourceAddress);
+
+        // asbb3 (136)  m_au = m_da[rx] - (rx < 15 ? 1 : 2); read at m_aob, m_aob & 1 ? 0x00ff : 0xff00
+        //              m_edb >>= 8                                                                    4
+        uint source = await ReadByteAsync(sourceAddress);
+        if (_busFaulted)
+        {
+            await ChargeAbortedReadAsync();
+            return;
+        }
+
+        // asbb4 (04e)  m_aob = m_au; m_ir = m_irc; m_alub = m_dbin; m_at = m_au; m_da[rx] = m_au
+        //              read at m_aob, m_aob & 1 ? 0x00ff : 0xff00; m_edb >>= 8                        4
+        uint destinationAddress = GetA(destinationReg) - (destinationReg == 7 ? 2u : 1u);
+        SetA(destinationReg, destinationAddress);
+        uint destination = await ReadByteAsync(destinationAddress);
+        if (_busFaulted)
+        {
+            await ChargeAbortedReadAsync();
+            return;
+        }
+
+        // asbb5 (040)  m_aob = m_pc; alu_abcd8(m_alub, m_dbin); sr_xnzvc_u()                          0
+        BcdCore(source, destination, subtract: false, extend,
+            out uint sum, out bool sumCarry, out bool sumOverflow);
+        SetBcdFlags(sum, sumCarry, sumOverflow);
+
+        // asbb6 (113)  m_au = m_at; read at m_aob                                                     4
+        await TrailingFetchAsync();                    // asbb6 — the read, before the store
+        if (_busFaulted)
+        {
+            return;
+        }
+
+        // morw2 (38d)  m_aob = m_au; m_ird = m_ir; set_8xl(m_dbout, m_aluo); m_au = m_pc + 2
+        //              write m_dbout at m_aob                                                         4
+        await WriteByteAsync(destinationAddress, (byte)sum);
+    }
+
+    /// <summary>
+    /// <b>SBCD</b> — packed BCD subtraction, the same two forms and the same state names as
+    /// <see cref="AddBcdAsync"/>: the ROM duplicates the script per ALU operation (`alu_sbcd8` where
+    /// `ABCD` has `alu_abcd8`), and a state may be named once in a method, so the mnemonics are two
+    /// methods — `bcsr2`'s ruling in the bit operations, one family over.
+    /// </summary>
+    async ValueTask SubtractBcdAsync(ushort op)
+    {
+        int sourceReg = op & 0x7;
+        int destinationReg = (op >> 9) & 0x7;
+        bool extend = (_sr & FlagX) != 0;
+
+        if ((op & 0x0008) == 0)
+        {
+            //   ours: `m_alub`/`m_dbin` are the two registers' low bytes as they stand, and
+            //   `sr_xnzvc_u` runs on the adjusted result.
+            //
+            // rbrb1 (1cd)  m_aob = m_au; m_ir = m_irc; m_pc = m_au; m_at = ext32(m_da[ry])
+            //              alu_sbcd8(m_da[ry], m_da[rx]); sr_xnzvc_u()                                0
+            BcdCore(_d[sourceReg] & 0xFF, _d[destinationReg] & 0xFF, subtract: true, extend,
+                out uint result, out bool carry, out bool overflow);
+            SetBcdFlags(result, carry, overflow);
+
+            // rbrb2 (11b)  m_au = m_at; read at m_aob                                                 4
+            await TrailingFetchAsync();                // rbrb2 — the instruction's one read
+            if (_busFaulted)
+            {
+                return;
+            }
+
+            // rbrb3 (238)  m_ird = m_ir; set_8(m_da[rx], m_aluo); m_au = m_pc + 2                     2
+            _d[destinationReg] = (_d[destinationReg] & 0xFFFFFF00u) | result;   // rbrb3 — set_8
+            await IdleAsync();                         // rbrb3 — the shape's 2, after the read
+            return;
+        }
+
+        // the memory form: -(Ay),-(Ax), the source's byte first and both before the store
+        //
+        // asbb1 (107)  m_alub = m_dbin; m_pc = m_au; m_dcr = 0; m_au = m_da[ry] - (ry < 15 ? 1 : 2)   2
+        await IdleAsync();                             // asbb1 — the source's decrement, leading
+
+        // asbb2 (135)  m_aob = m_au; m_da[ry] = m_au; alu_and8(m_dbin, 0xffff)                        0
+        uint sourceAddress = GetA(sourceReg) - (sourceReg == 7 ? 2u : 1u);   // asbb2 — the commit
+        SetA(sourceReg, sourceAddress);
+
+        // asbb3 (136)  m_au = m_da[rx] - (rx < 15 ? 1 : 2); read at m_aob, m_aob & 1 ? 0x00ff : 0xff00
+        //              m_edb >>= 8                                                                    4
+        uint source = await ReadByteAsync(sourceAddress);
+        if (_busFaulted)
+        {
+            await ChargeAbortedReadAsync();
+            return;
+        }
+
+        // asbb4 (04e)  m_aob = m_au; m_ir = m_irc; m_alub = m_dbin; m_at = m_au; m_da[rx] = m_au
+        //              read at m_aob, m_aob & 1 ? 0x00ff : 0xff00; m_edb >>= 8                        4
+        uint destinationAddress = GetA(destinationReg) - (destinationReg == 7 ? 2u : 1u);
+        SetA(destinationReg, destinationAddress);
+        uint destination = await ReadByteAsync(destinationAddress);
+        if (_busFaulted)
+        {
+            await ChargeAbortedReadAsync();
+            return;
+        }
+
+        // asbb5 (040)  m_aob = m_pc; alu_sbcd8(m_alub, m_dbin); sr_xnzvc_u()                          0
+        BcdCore(source, destination, subtract: true, extend,
+            out uint difference, out bool diffCarry, out bool diffOverflow);
+        SetBcdFlags(difference, diffCarry, diffOverflow);
+
+        // asbb6 (113)  m_au = m_at; read at m_aob                                                     4
+        await TrailingFetchAsync();                    // asbb6 — the read, before the store
+        if (_busFaulted)
+        {
+            return;
+        }
+
+        // morw2 (38d)  m_aob = m_au; m_ird = m_ir; set_8xl(m_dbout, m_aluo); m_au = m_pc + 2
+        //              write m_dbout at m_aob                                                         4
+        await WriteByteAsync(destinationAddress, (byte)difference);
+    }
 }

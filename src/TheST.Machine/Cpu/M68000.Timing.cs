@@ -162,6 +162,15 @@ public sealed partial class M68000
                     return 0;
                 }
 
+                // NBCD is a script too (M68000.Scripts.cs): `nbcr1`/`nbcr2`/`nbcr3` in a register and
+                // `nbcm1`/`asbb6`/`morw2` in memory are its clocks. The single-operand row below claims
+                // `0x4800` by its opmode and has always answered 0 for NBCD — the register form's 2
+                // lived in the handler's `_own`, charged after the store rather than at `nbcr3`
+                if (IsScriptedBcdNegate(op))
+                {
+                    return 0;
+                }
+
                 if ((op & 0xFFF8) == 0x4180 || (op & 0xFFF8) == 0x4100)
                 {
                     // CHK is scripted (M68000.Scripts.cs): chkm1/chkr1, chkr2 and chkr3 are its own
@@ -325,10 +334,14 @@ public sealed partial class M68000
             return 2;
         }
 
-        // ABCD/SBCD: 2 clocks, both forms (the corpus's own run is 2 for Dn,Dn and for -(An),-(An))
-        if ((op & 0xF1F0) == 0xC100 || (op & 0xF1F0) == 0x8100)
+        // ABCD/SBCD are scripts (M68000.Scripts.cs): the memory form's 2 are `asbb1`'s — the source's
+        // decrement, the first state of the shape — and the register form has none of its own (its 6
+        // are `rbrb2`'s read and `rbrb3`'s idle). This row charged both `_own` 2, which the closing
+        // steps then spent after the store; the test has to stand above the ADDX row below, whose
+        // `(op & 0xF130) == 0x8100` claims `SBCD Dn,Dn` by accident and answered its 2
+        if (IsScriptedBcdArithmetic(op))
         {
-            return 2;
+            return 0;
         }
 
         // ADDX/SUBX: 2 on a data register (4 when long), nothing on memory

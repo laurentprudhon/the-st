@@ -836,33 +836,19 @@ public sealed partial class M68000
                     return;
                 }
 
-                // NBCD: 0 - operand - X, in packed BCD (UM §4.2)
+                // NBCD is a script (M68000.Scripts.cs): nbcr1/nbcr2/nbcr3 in a register, and
+                // nbcm1/asbb6/morw2 in memory after the byte EA block — and its PC-relative and
+                // immediate encodings, which the ROM has no script for, trap inside the method where
+                // the EA is decided. Until the port this block read address 0 and stored to it.
+                if (IsScriptedBcdNegate(op))
                 {
-                    uint nbcdAddress = mode == 0 ? 0 : await EaAddressAsync(mode, reg, 0);
-                    if (_busFaulted) return;
-
-                    uint nv = mode == 0 ? _d[reg] & 0xFF : await ReadAtAsync(nbcdAddress, 0);
-                    if (_busFaulted) return;
-
-                    BcdCore(nv, 0, subtract: true, (_sr & FlagX) != 0, out uint nbcdResult, out bool carry, out bool overflow);
-                    SetBcdFlags(nbcdResult, carry, overflow);
-
-                    if (mode == 0)
-                    {
-                        _d[reg] = (_d[reg] & 0xFFFFFF00) | nbcdResult;
-                        // `nbcr3` ends on `set_8` and a 2-clock idle: the register form is 6 clocks
-                        // (one read and one idle), the memory forms have no such state and are exact
-                        // (403 records)
-                        _own = 2;
-                    }
-                    else
-                    {
-                        await WriteAtAsync(nbcdAddress, 0, nbcdResult);
-                        if (_busFaulted) return;
-                    }
-
+                    await NegateBcdAsync(op);
                     return;
                 }
+
+                // nothing else reaches this block: SWAP, EXT, MOVEM's store, PEA and NBCD are the
+                // whole of `0100 1000 …`, and every one of them returned above
+                return;
             }
 
             case 0xA:   // TST / TAS
@@ -1368,9 +1354,9 @@ public sealed partial class M68000
         int reg = FtuRegister;
         int size = FtuSize;
 
-        if ((op & 0xF1F0) == 0x8100)   // SBCD
+        if (IsScriptedBcdArithmetic(op))   // SBCD — scripted (M68000.Scripts.cs)
         {
-            await BcdAsync(op, subtract: true);
+            await SubtractBcdAsync(op);
             return;
         }
 
@@ -1685,9 +1671,9 @@ public sealed partial class M68000
         int reg = FtuRegister;
         int size = FtuSize;
 
-        if ((op & 0xF1F0) == 0xC100)   // ABCD
+        if (IsScriptedBcdArithmetic(op))   // ABCD — scripted (M68000.Scripts.cs)
         {
-            await BcdAsync(op, subtract: false);
+            await AddBcdAsync(op);
             return;
         }
 
@@ -1809,47 +1795,6 @@ public sealed partial class M68000
         {
             _sr = (ushort)(_sr & ~FlagZ);
         }
-    }
-
-    /// <summary>
-    /// ABCD / SBCD — packed BCD between two bytes, with the extend bit as the carry in; -(Ay),-(Ax)
-    /// for the memory form (both bytes read before either is written, the source first).
-    /// </summary>
-    async ValueTask BcdAsync(ushort op, bool subtract)
-    {
-        int sourceReg = op & 0x7;
-        int destinationReg = (op >> 9) & 0x7;
-        bool predecrement = (op & 0x0008) != 0;
-
-        uint source;
-        uint destination;
-
-        if (predecrement)
-        {
-            source = await PredecrementAsync(sourceReg, 0);
-            if (_busFaulted) return;
-            destination = await PredecrementAsync(destinationReg, 0);
-            if (_busFaulted) return;
-        }
-        else
-        {
-            source = _d[sourceReg] & 0xFF;
-            destination = _d[destinationReg] & 0xFF;
-        }
-
-        BcdCore(source, destination, subtract, (_sr & FlagX) != 0, out uint result, out bool carry, out bool overflow);
-        SetBcdFlags(result, carry, overflow);
-
-        if (predecrement)
-        {
-            await WriteAtAsync(GetA(destinationReg), 0, result);
-            if (_busFaulted) return;
-        }
-        else
-        {
-            _d[destinationReg] = (_d[destinationReg] & 0xFFFFFF00) | result;
-        }
-
     }
 
     async ValueTask LineDAsync(ushort op)   // ADD / ADDX / ADDA
