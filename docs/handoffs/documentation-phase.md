@@ -498,7 +498,7 @@ after the first charting, which is why their numbers (#118, #119) sit out of ord
 | [#118](https://github.com/laurentprudhon/the-st/issues/118) | Part 6A — TOS: the system, the trap interface, the boot in code | 6.1–6.3 | #105, #110, #114 |
 | [#119](https://github.com/laurentprudhon/the-st/issues/119) | Part 6B — TOS: the API by function, the desktop, the hardware bridge | 6.4–6.10 | #105, #118 |
 | [#116](https://github.com/laurentprudhon/the-st/issues/116) | appendices, the archive move and the redirect sweep | A–D | #105, #106, #113, #115, #119 |
-| [#117](https://github.com/laurentprudhon/the-st/issues/117) | the phase's verification sweep and audit | — | #105, #116 |
+| [#117](https://github.com/laurentprudhon/the-st/issues/117) | the phase's verification sweep and audit | — | #105, #116, **#119** (corrected 2026-11-30: the row omitted #119, which the blocking order and the closing sentence below both require) |
 
 The blocking order is:
 

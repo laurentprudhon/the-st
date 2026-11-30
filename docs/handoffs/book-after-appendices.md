@@ -5,10 +5,14 @@ six fixtures failing as they should). Part 5 closed in #115; #116 shipped the ap
 redirect sweep. Working tree `/opt/data/the-st` is on `main`; if another session is in it, take a worktree
 (`git worktree add ../the-st-wt/<topic> -b <topic> origin/main`).
 
-**Next: #117** — the phase's verification sweep and its own audit (`docs/handoffs/documentation-audit.md`), then
-Part 6 at #118/#119. #117 does not write chapters: it re-runs the protocol over all 38 files, re-checks the redirect
-sweep, and writes the phase's audit. Every ticket repeats the brief's §0: post the plan as a comment and wait for the
-owner's go before writing.
+**Next: #118 and #119 — Part 6, TOS — then #117.** Corrected 2026-11-30, the day this was written: the line above
+said #117 next, and that is wrong. The brief's blocking order (§11: `#116 → #117 verification (needs #113, #115,
+#119)`) and its closing sentence ("#117 is last and is the phase's own audit") both put Part 6 first; only the
+ticket table's row for #117 omitted #119. #117's deliverables are what settle it: one row per chapter of the *book*,
+the phase's DoD walked item by item, and the map closed — none of which can be true with ten chapters unwritten. So
+Part 6 lands first, and #117 re-reads 44 chapters and regenerates D (whose index stops at the 34 written today).
+
+Every ticket repeats the brief's §0: post the plan as a comment and wait for the owner's go before writing.
 
 ## What #116 shipped, in four commits
 
