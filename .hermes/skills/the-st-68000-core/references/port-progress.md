@@ -22,7 +22,8 @@ record.
   `ABCD` 2, `SBCD` 2 — 12 shapes, three methods) and **`LEA` + `PEA`** (7 + 7 shapes, two methods —
   held local, see below). `IsScripted*` in `M68000.Scripts.cs` is the ledger — one predicate per
   family, and a family's row in `M68000.Timing.cs` goes when its script lands.
-- **`LEA`/`PEA` landed** (`3ac0cce`, docs beside it, bless after them): both files were exact-clock
+- **`LEA`/`PEA` landed** (the `script(#94)`, `docs(#94)` and `gate(#94)` commits of 2026-11-30, on top of
+  `ada767d`; the bar is `063181c8…` / `29f97fa5…`, desktop executed 602, 34 335.2 pops): both files were exact-clock
   before and after, and the *boot* moved anyway — `.digest`/`.stream` both new — because the port moves
   bus instants inside the instruction, and the machine notices phase only where a device is sampled
   (interrupt acceptance; the FDC status poll, first real path change at frame 302). **The desktop figure

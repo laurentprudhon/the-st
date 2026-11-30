@@ -45,7 +45,7 @@ cd "$root" || exit 1
 EXPECT_MAME_TOTAL=317500
 EXPECT_MAME_EXACT=317500
 EXPECT_MAME_FILES=127
-# The blessed pair. Re-blessed 2026-11-30 for `#94`'s `LEA`/`PEA` port (`3ac0cce`): both files were
+# The blessed pair. Re-blessed 2026-11-30 for `#94`'s `LEA`/`PEA` port (`c01f065`): both files were
 # exact-clock before and after, and the boot still moved, because the port moves *where inside an
 # instruction* its accesses sit — the machine sees that as phase (an interrupt accepted at the previous
 # boundary, an FDC status poll that sees the controller a few clocks later). Measured with this harness on
