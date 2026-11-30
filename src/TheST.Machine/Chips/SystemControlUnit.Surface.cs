@@ -166,6 +166,15 @@ public sealed partial class SystemControlUnit
         /// </summary>
         public bool SLOAD => Strobe(Wires.SoundLoad);
 
+        /// <summary>
+        /// `SREQ` — Sound's refill request (design §5's table, the one input in the internal half that
+        /// this chip answers rather than computes). A level, sampled: it names the `SADSEL` term of
+        /// sheet 23's table, so the internal slot is sound's while it is high outside the window.
+        /// Nothing drives it on this machine yet — the requester, the FIFO and the byte split are
+        /// U401's (`research/gst-shifter-implementation.md` §3.7) and #135's.
+        /// </summary>
+        public bool SREQ => Level(Wires.SoundRequest);
+
         /// <summary>The display window: a level, 200 records a frame, two subscribers (Video, Timer B).</summary>
         public bool DE => Level(Wires.De);
 

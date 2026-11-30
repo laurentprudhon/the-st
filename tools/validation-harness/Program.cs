@@ -70,6 +70,9 @@ internal static class Program
             case "check-phases":
                 return PhaseChecks.Run();
 
+            case "check-address-path":
+                return AddressPathChecks.Run();
+
             case "check-scu-trace":
 #if DEBUG
                 return ChipTraceChecks.Run(ChipTraceChecks.Kind.Scu, args[1..]);
@@ -177,6 +180,9 @@ internal static class Program
               check-phases                       #133: the eight phase outputs as values of the chip's
                                                  clock — RAS at phase 0, CAS at 2, DCYC one after
                                                  TIME1, the slot classes TIME0's two polarities
+              check-address-path                 #134: sheet 23's table as one decode — five rows, the
+                                                 contested slot, the complementary request terms, the
+                                                 class as the phase, and the CAS-less refresh
               check-scu-trace [--re-bless] [--scripted-only | --boot-only] [--boot N]
                                                  #132: the witness — one line per System Control Unit
                                                  wake (a golden), and the boot's per-wake hash chain.

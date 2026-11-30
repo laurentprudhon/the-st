@@ -219,6 +219,19 @@ else
     bad "phases — see $stampdir/check-phases.log"
 fi
 
+# ---- the address select (#134) ---------------------------------------------------------------
+# The multiplexed address is one decode over four select terms (sheet 23's printed table) and ten
+# 4:1 muxes (sheet 25); the refresh cycle is CAS-less because the bank select drops it, not because
+# the phase does — sheet 22's CAS equation carries no ADDRSEL term, so it cannot see the owner. The
+# rows are the sheet's, driven both ways where the table prints an `X`; the chip's functions are
+# called and never asked for the expected value. Pure: a constructed machine, no engine run.
+step "address-path — sheet 23's five rows, the contested slot, and the CAS-less refresh (#134)"
+if harness Debug check-address-path | tee "$stampdir/check-address-path.log"; then
+    ok "address-path: $(grep -c '   ok ' "$stampdir/check-address-path.log") assertions"
+else
+    bad "address-path — see $stampdir/check-address-path.log"
+fi
+
 # ---- the witness (#132) --------------------------------------------------------------------
 # The boot pair says *that* something moved and never what, and it cannot see anything the machine
 # does not record: a register nobody reads, the counters between records, `nextDeadline` at all. These
