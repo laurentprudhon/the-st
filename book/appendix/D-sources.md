@@ -4,7 +4,7 @@ Where did any claim in this book come from — and what does a citation's number
 
 > **In one page.** Two kinds of source stand behind the book. The first is the campaign's ledger: **112** entries,
 > one number each, stable for the whole campaign — a study's number 47 is this appendix's row 47, and the number
-> never changes when a chapter is added. The second is the repository's own: **71** files under `research/`,
+> never changes when a chapter is added. The second is the repository's own: **72** files under `research/`,
 > `design/`, `docs/`, `scripts/`, `tests/` and `atari-st-hardware/`, each listed with the chapters that name it.
 > What is not an entry is deliberate: a service manual or a schematic is a document a chapter opens at a sheet, not
 > a work the campaign read once and numbered.
@@ -143,7 +143,7 @@ renders, kept in the repository so that the book's citations do not depend on a 
 
 ## 3. The repository's own sources
 
-**71** files, each with the chapters that name it. A study's own subject is in `research/README.md`; this table adds what that index does not carry — the design, docs and script files a chapter cites, beside the studies it also read.
+**72** files, each with the chapters that name it. A study's own subject is in `research/README.md`; this table adds what that index does not carry — the design, docs and script files a chapter cites, beside the studies it also read.
 
 | path | what it is | the chapters that cite it |
 |---|---|---|
@@ -182,16 +182,17 @@ renders, kept in the repository so that the book's citations do not depend on a 
 | `docs/adr/0007-same-instant-order-is-arrival-order.md` | Same-instant order is arrival order: the machine has no priority table | 4.2 |
 | `docs/adr/0008-the-schedulers-rules.md` | The scheduler's rules: a store, two writes, a horizon, and a digest | 4.2, 4.3, 4.8 |
 | `docs/adr/0009-the-68000-core-on-the-bus-contract.md` | The 68000 core is three nested machines on one bus contract | 2.3, 3.3, 4.2, 4.3 |
-| `docs/adr/0010-tos-image-provisioning.md` | 0010 — EmuTOS ships as the boot image; TOS 1.62 is a user-supplied file | 2.1, 4.8 |
+| `docs/adr/0010-tos-image-provisioning.md` | 0010 — EmuTOS ships as the boot image; TOS 1.62 is a user-supplied file | 2.1, 4.8, 6.1 |
 | `docs/adr/0011-memory-owns-the-slot.md` | The System Control Unit owns the slot: one counter, one owner equation, three client kinds | 3.2, 3.3, 3.4, 3.5, 4.1, 4.2, 4.5, 4.7 |
 | `docs/adr/0012-the-shifter-commits-a-screen.md` | The Shifter commits a screen, not a pixel stream | 2.5, 2.6, 4.5 |
 | `docs/adr/0013-the-mfp-is-one-encoder-on-one-line.md` | The MFP is one encoder on one line | 2.1, 2.3, 2.9, 3.1, 4.2, 4.4, 4.6 |
 | `docs/adr/0014-the-stores-are-data-structures.md` | The stores are data structures, not chips: `Ram`, `Rom`, and the System Control Unit | 2.1, 4.1, 4.8 |
 | `docs/adr/0015-the-core-is-the-silicon.md` | The core is the silicon: the manual's names outside, the parts' names inside | 4.8 |
 | `docs/adr/0016-three-projects-three-namespaces.md` | Three projects, three namespaces: the Machine, the Emulator and the Windows host | 4.8 |
-| `docs/handoffs/documentation-phase.md` | Handoff — the documentation phase: one authoritative reference, the machine and the emulator | 2.1, 2.2, 2.4, 2.5, 4.4, 4.7, 4.8, 5.6 |
+| `docs/handoffs/documentation-phase.md` | Handoff — the documentation phase: one authoritative reference, the machine and the emulator | 2.1, 2.2, 2.4, 2.5, 4.4, 4.7, 4.8, 5.6, 6.1 |
 | `research/archive/software/01-boot-process.md` | Atari ST Boot Process and Disk Loading | 1.3 |
 | `research/archive/software/01-boot-sector-and-disk-format.md` | Boot Sector, Disk Format, and File System | 1.3, 1.4 |
+| `research/archive/software/02-apis-bios-gemdos-xbios.md` | BIOS, GEMDOS, XBIOS API Reference | 6.1 |
 | `research/archive/ste-hardware-overview.md` | Atari STE hardware overview for emulation | 2.4 |
 | `research/blitter-implementation.md` | The Blitter (C101643) at the silicon level | 2.1, 2.3, 3.3, 4.4, 4.5, 4.7 |
 | `research/bus-arbitration.md` | How the STE allocates access to the RAM bus | 2.1, 2.3, 3.3, 4.1 |
