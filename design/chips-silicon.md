@@ -122,3 +122,68 @@ could name — instant, reason, counters, appended records, deadline at the grid
 fifth (the chip's own *pending* obligations at a wake, the byte lanes of a record, a second chip's reaction
 inside the same instant) and will then extend the line and re-bless with the summary quoted. Nothing in this
 document says the list is closed; saying so would be the same mistake as quoting a green trace as fidelity.
+
+## 4. The MFP, read through its datasheet and its two oracles (#137)
+
+The campaign's closing section, and the shape the next chip's campaign can copy: **the datasheet is the
+authority, the two vendored emulators are peers, and a divergence is a verdict with a line number, never a
+preference.** `hatari/src/mfp.c` and `steemsse-V4.2.0_R10/steem/mfp.cpp` are in the tree; both were opened
+and read for this table, and every cell names the symbol the behaviour lives in. A cell that says "neither"
+is a finding too — the two oracles agree far more often than not, and where they agree against the
+datasheet the datasheet still wins.
+
+### 4.1 What the three models agree on
+
+These are the parts of the part that needed no adjudication, and the model's own rows against them:
+
+| behaviour | the datasheet | Hatari | Steem | ours |
+|---|---|---|---|---|
+| prescaler ladder `0000` stop, `0001`–`0111` ÷4…÷200 | documented | `MFPDiv[]` | `mfp_timer_prescale[]` | `Divider()` |
+| data `00` means 256 | documented | `TimerData == 0 → 256` | `BYTE_00_TO_256` | `_r[..] == 0 ? 256 : …` |
+| `GPIP` bit *n* → source `0,1,2,3,6,7,14,15` | derived, §3.1 | `MFP_GPIP_LineToIntNumber[]` | `mfp_gpip_irq[]` | `GpipChannel()` |
+| the edge detector is `GPIP ⊕ AER` and fires on the **fall** | documented | `MFP_GPIP_Update_Interrupt` | `old_1_to_0_detector_input` in `iow.cpp` | `EvaluateEdges` |
+| a change of `AER` is itself an interrupt-producing transition | documented | re-runs the update on the write | re-runs it on the write | re-runs `EvaluateEdges` |
+| the timer's channel: A 13, B 8, C 5, D 4 | documented | `MFP_INT_TIMER_A…D` | `mfp_timer_irq[] = {13,8,5,4}` | `SetPending(13/8/5/4)` |
+| `IMR` is a second enable, `IPR & IMR` is the request | documented | `(IPRA & IMRA) \| (IPRB & IMRB)` | `UpdateNextIrq` | `Connected() = pending & enabled & masked` |
+| source *n* is the priority, and "at or above" blocks | documented | `ISRA & 0xe0` for A | strictly-higher (diverges) | `Selected()` |
+| the vector is `(VR & 0xF0) + channel` | documented | `MFP_ConvertIntNumber` | `Iack()` | `TryVector` |
+| a stale acknowledge is a bus error → vector 24 | documented | a TODO | modelled | `StaleAcknowledges`, vector 24 |
+
+### 4.2 Where the oracles diverge from the datasheet, and what we did
+
+| # | the question | what each oracle does | the verdict |
+|---|---|---|---|
+| 1 | **`TAI`'s edge polarity in event-count mode** | Hatari gates on `AER` bit 4 (`MFP_TimerA_Set_Line_Input`: `Bit != AER_bit → return`); Steem gates on `AER & MFP_GPIP_ACIA_MASK` at the frame end *and* at `SoundStop` (`mmu.cpp`) | **follow the datasheet**: the count pulse is "the active transition as defined by the associated Interrupt Channel's edge bit" — the same rule as the port, one comparison. Both oracles are doing the same thing in two places; ours is one (`ApplyTaiTransition`) |
+| 2 | **the `I3`/`I4` cross-talk** | Hatari: absent — `MFP_TimerA_Set_Line_Input` sets only `MFP_INT_TIMER_A`. Steem: present, unconditionally (`TimerATick` → `GetInterrupt(MFP_INT_ACIA)` after every tick, with the datasheet sentence quoted in the comment) | **datasheet** ("the interrupt channel associated with the input … is allowed to function normally"): built, `SetPending(GpipChannel(4))` beside the count |
+| 3 | **the 74LS164 delay** | neither models it — Hatari's comment says why ("we don't take into account this delay of 32 CPU cycles") | ours is the delayed copy, as a **date** (128 ticks) in the deadline minimum; a model that counted at the record's instant fails `check-timer-a`'s first half |
+| 4 | **the `GPIP` write** | Hatari: `GPIP = (old & ~DDR) \| (data & DDR)` — input bits keep the pin. Steem: `gpip_buffer` keeps the old output bits for the input ones (`iow.cpp:1547`) | **ours stores the whole byte** (the datasheet's latch), which is what makes the read-modify-write corner hold; the *write-moves-no-input* half is blocked by #130 (§4.3) |
+| 5 | **the `GPIP` read** | Hatari writes the pin levels back into its `GPIP` field on every read (`MFP_GPIP_ReadByte_Main`) — so a read *is* the multiplexer, for free. Steem keeps `reg[GPIP]` (inputs) and `gpip_buffer` (outputs) apart | the datasheet's multiplexer is ours to build and is **not landed** (§4.3) — the shape we kept is Hatari's, one register byte |
+| 6 | **pulse-width modes `1001`–`1111`** | Hatari folds them into delay mode (`TimerControl > 8 → &= 0x07`); Steem "very unlikely, not emulated" | **ruled out** with the board's evidence (design §10.7) |
+| 7 | **the prescaler's indeterminate first period** | both take the clean restart | ours too, stated as the model choice it is (§10.8) |
+| 8 | **a data write while the timer runs** | Hatari: applied at the next timeout (`MFP_StartTimer_AB` off `TAADR`); Steem: `period_change` at the roll-over | datasheet ("not loaded into the timer until the timer counts through 01") — #136 landed it; ours reloads from the register at the roll-over |
+| 9 | **what a counter read answers** | Hatari: recomputed from the cycles remaining (`MFP_ReadTimer_AB`); Steem: `CalcTimerCounter` at the read | datasheet: the `DS`-latched capture — #136 landed it; both oracles are "live", and the datasheet is not |
+| 10 | **the even lane of the window** | Hatari: not in `ioMemTabST.c` at all, so `IoMem_BusErrorEvenRead`; Steem: `iow.cpp` decodes `$FFFA00 + n`, `n` from the register number — the even offsets are simply never produced | **the decode faults the even byte** (#137, `SystemControlUnit.AccessIo`); `$FFFA30`'s mirror exists in no oracle — it is the model's own choice, stated |
+| 11 | **`FDINT` → `GPIP5`** | Hatari drives it (`fdc.c:2266/2302`, `MFP_GPIP_Set_Line_Input(…, MFP_GPIP_LINE_FDC_HDC, …)`); Steem drives its own ghost | **not wired**, and the reason is TOS, not the part: `disk_interrupts`, `check-gpip-port`'s counted note, #125's measurement re-taken by #137 (§4.3) |
+
+Two lessons the table makes legible, and both are the skill's own rules arriving with names attached:
+**an oracle's silence is a finding** (Steem's timer A has no `AER` gate at the count site at all; Hatari's
+`fdc.c` drives a line our machine's probe cannot retire), and **agreement is not authority** (both oracles
+answer a counter read live, both fold the pulse-width modes away, and both are wrong against the datasheet
+in the first and merely economical in the second).
+
+### 4.3 The MFP's open half, with its number
+
+The port's read-multiplexer — "when the `GPIP` is read, data will be passed directly from the bits of the
+data register for pins which are defined as outputs", input pins "from the input buffers" — was built,
+measured and **not landed**. EmuTOS's `bios/mfp.c`'s `timeout_gpip` polls `GPIP` bit 5 for the FDC's
+`INTRQ`, and once the read answers the pins, TOS's floppy and ACSI probes become honest: they wait for a
+completion this machine's FDC and ACSI models do not deliver, and the boot never reaches the desktop in
+1 600 frames (a 4-second retry loop at `e02fe4`, `f131-330@e02fe4/4000ms` and its repeats), against frame
+603 on the blessed tree with the pair `01dd3918…` / `f4b8d6ff…` byte-identical. `#125` measured the same
+trap from the other side, with `GPIP5` alone, and left `Disk.cs`'s comment as the record.
+
+So the model keeps Hatari's shape (one register byte, the input bits written by the drivers) and the
+**datasheet's write semantics** (the whole byte), which is a hybrid: it has the read-modify-write corner the
+study calls worth having, and it does not have "a write to the data register does not change an input
+buffer". The next ticket that owns #130's acknowledge path lands the multiplexer *and* the `FDINT` driver
+together, and `check-gpip-port`'s two `note` lines are what it turns into assertions.

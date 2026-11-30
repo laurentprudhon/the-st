@@ -52,8 +52,8 @@ sixteen of its sources, over the one `IRQ` line (`U203.32`).
 | Arrives as | Wire | Rate | How Timers and events treats it |
 |---|---|---|---|
 | `DE`, second subscriber | `System Control Unit → Timers and events` (`TBI`, pin 20) | 200 counts/frame (of the wire's 400 records: 200 asserting + 200 releasing) | **event count** for Timer B: one count per active line, counted on the asserting edge, whatever the CPU is doing |
-| sound frame end | `SINT` (`U400.105`) | per frame end | sets source 15's pending bit at the record instant; **Timer A counts the edge 128 ticks later** (`TAI`, through the 74LS164) |
-| floppy / disk DMA completion | `FDINT`, `DINT` (one shared line) | per completion | sets source 7's pending bit; nothing else |
+| sound frame end | `SINT` (`U400.105`) | per frame end | drives `GPIP7` (`XSINT`), sets source 15's pending bit on its falling XOR, and **Timer A counts the same transition 128 ticks later** (`TAI`, through the 74LS164) — **landed 2026-11-30, #137** |
+| floppy / disk DMA completion | `FDINT`, `DINT` (one shared line) | per completion | **not wired, and counted**: `GPIP5` is shared with `HDINT`, and TOS's ACSI probe reads a floppy interrupt as a hard-disk answer it cannot retire (#125's measurement, re-measured by #137 — §7) |
 | blitter completion | `BINT` | per blit | sets source 3's pending bit; nothing else |
 | keyboard ACIA event | `N6850` → `GPI4` | per key or mouse event | sets source 6's pending bit |
 | register writes and reads | `MFPCS` | per access | writes are one subscription each; reads answer the cycle |
@@ -65,13 +65,27 @@ because a cursor only moves
 when the chip is awake: a quiet chip then falls arbitrarily far behind a log that keeps being written,
 and the scan restarts at the window's oldest record instead of answering "nothing" — a silent loss no
 digest can see. #43's assertion 8 found it on `DE` (`a cursor at seq 380464 is below the window`) and
-#50 removed the need for the 4 096-record window it had been given. `SINT`, `FDINT`/`DINT` and `BINT`
-are still read by cursor because Sound, Disk and the Blitter are stubs and those wires carry no
-records; each becomes the same arm as its driver lands. `GPI4` is not a cursor at all — it is a `GPIP`
-level that a register read answers.
+#50 removed the need for the 4 096-record window it had been given. `SINT` is an arm since #137 — the wire carries no records
+in the boot (Sound is a stub) but a `Sink` step and a future sound chip drive it, and the port's pin 7 is
+where it lands. `FDINT`/`DINT` and `BINT` are still read by cursor because Disk and the Blitter cannot
+retire what TOS then waits for (`FDINT`, §7) or are absent (`BINT`, §10); each becomes the same arm as
+its consumer lands. `GPI4` is not a cursor at all — it is a `GPIP` level that a register read answers.
+
+> **Landed — 2026-11-30 (ticket #137).** The wait is now `WaitFor(min(aedge, aexp, bexp, cexp, dexp),`
+> `MFPCS, DE, SINT, FDINT)` — **four event inputs**, so the engine's awaiter grew from one wire and a date
+> (`Chip.cs`, `WaitForAwaiter`, `Engine.WaitForEither`) to three further ones. `FDINT` is passed as the
+> absent channel (id 0) until its consumer exists: the subscription is built, and the pin is left to the
+> ticket that can wire it without breaking TOS's probes.
+>
+> **And the wait carries a date of its own**: the delayed `TAI` transition (§3) is an instant this chip
+> armed from a record, so it is in the deadline minimum and not a lazy check at the next wake. The
+> 74LS164 is modelled as its eight stages, not as one constant with a single pending transition: a
+> three-tick pulse (`SINT` asserted and released) must reach `TAI` as a three-tick pulse, and a
+> one-slot model loses the assertion and counts the release instead (measured by #137's
+> `check-timer-a`: the count landed one transition late).
 
 **Timers and events declares one `nextDeadline`** (ADR 0008 §5): the minimum over the counters that can assert a
-pending bit — **A, B and C**. Timer D is arithmetic (Q1): its only purpose is the USART baud clock, the
+pending bit — **A, B and C**, and over the delayed `TAI` transition (`aedge`, #137). Timer D is arithmetic (Q1): its only purpose is the USART baud clock, the
 USART is a stub, so its expiry nothing can observe. The assertion is unchanged: *if `nextDeadline` is
 set, a queued `Resume` for Timers and events exists at or before it.*
 
@@ -125,6 +139,24 @@ MFP clock    = 2.4576 MHz  (Y200, X1/X2 pins 17/18 — a third crystal, not CLK4
   > move by one wake — TOS leaves `TBCR` counting `DE`, so `bexp=none` throughout, which is the reading
   > the witness's `bexp` field was added for.
 - **Timer A** is an event counter on `SINT`, at `TAADR` events.
+
+  > **Landed — 2026-11-30 (ticket #137).** Timer A exists: `_aCounter`, `_aExpiry`, `_aRemainder`,
+  > `_aLatch` and the shift register's `_tai` queue, `CountTimerA` on the delayed edge and `ExpireTimerA`
+  > for interval mode, slot 2, source 13 (`IPRA` bit 5), reload from `TADR` at the roll-over. `TADR`'s
+  > read answers Timer A's own `DS` latch — the lie #136 left standing (`case 0x1F: return
+  > (byte)_cCounter;`) is gone. The edge is `SINT`'s level 128 ticks later (`U900` pin 13, `Q7`; §10.1),
+  > and the active transition is the one whose level equals `AER` bit 4 — the datasheet's "as defined by
+  > the associated Interrupt Channel's edge bit", `I4` being `TAI`'s channel. **The documented cross-talk
+  > is built**: the same transition sets channel 6 ("the interrupt channel associated with the input (I3
+  > for TBI or I4 for TAI) is allowed to function normally") — one place, `ApplyTaiTransition`, both
+  > effects. Steem models it too (`TimerATick`: `GetInterrupt(MFP_INT_ACIA)` after every tick, the
+  > datasheet sentence quoted there); Hatari does not.
+  >
+  > **What the model does not do, and states:** the input rate bound ("the input must remain in each
+  > state for four periods of the timer clock", ~52 master ticks) is not a filter here — nothing on this
+  > board comes within three orders of magnitude of it (one `SINT` a frame, 160 000 ticks), and a filter
+  > would be a model choice with no witness. A second transition inside the 4 µs window is *kept*, not
+  > collapsed: eight stages, eight transitions in flight, a ninth lost — the part's own depth.
 - **Timer D** counts and can be read back, and sets no pending bit while the USART is a stub.
 
 ## 4. The event selector — one rule, no table
@@ -200,7 +232,7 @@ exactly while such a source exists.
 
 | Register | Write semantics |
 |---|---|
-| `GPIP` `$FA01` | outputs write the latch; inputs read the driven level |
+| `GPIP` `$FA01` | outputs write the latch; inputs read the driven level — see §7 for what the model does today, and what it does not |
 | `AER` `$FA03` | stores; a change is re-evaluated as an edge (see §7) |
 | `DDR` `$FA05` | stores; a change is re-evaluated as an edge; `0x00` = all inputs at reset |
 | `IERA/B` `$FA07/.09` | stores, **and clears the pending bits it disables** (`IPR &= IER`) |
@@ -231,9 +263,18 @@ software write is logged on every write, value and register.
 > The rows are `check-mfp-corners`' armed-write and latch scenarios.
 
 `A0` is not decoded by the MFP — five register-select lines (`RS1–RS5`, pins 2–6) carry `A1–A5`
-(`derived`) — so all thirty-two registers sit at odd addresses and the even ones alias. A word access to
-an odd address is an address error on the 68000, so none of this is reachable in practice; the model
-stores bytes.
+(`derived`) — so all thirty-two registers sit at odd addresses, and `DS` (pin 47) is tied to the **lower**
+data strobe (`XLDS`), which is why the vector byte "must be located in the low byte of the data word".
+
+> **Decided — 2026-11-30 (ticket #137, #130's row 5).** The even byte of `$FFFA00–$FFFA3F` is **not the
+> MFP's and answers nothing**: an access whose address is even faults in `SystemControlUnit.AccessIo`,
+> before the register file is reached (`Register()` is handed `address & 0x3F` and cannot tell the lanes
+> apart, so the decode is the only place the decision can live). Hatari agrees by omission — `ioMemTabST.c`
+> lists `$fffa01`…`$fffa3f` only, and its unassigned bytes take `IoMem_BusErrorEvenRead`. The row is
+> `check-gpip-port`'s even-lane scenario. **The `$FFFA30` mirror is the model's own choice**, stated as one:
+> the board does not decode it (the second MFP a TT carries sits at `$FFFA80`), and it is kept because
+> nothing in the corpus reaches it and removing it would change no golden — it is an *alias* of
+> `$FFFA00–$FFFA0F`, not a copy, so the port's read answers there too.
 
 ## 7. `GPIP`, `AER`, and the USART stub
 
@@ -264,6 +305,26 @@ why a write to `AER` or `DDR` is itself re-evaluated as a possible edge.
 
 A `GPIP` read is a **sample**, never a wake: the pin level at the reader's instant, no record, no
 subscription. Its changes are anchored (§8).
+
+> **Half-landed — 2026-11-30 (ticket #137), and the half that did not land is named with its number.**
+> **The lines are real**: `_r[0x01]` holds the level each line carries, a driver moves it
+> (`DrivePin`, the one entry the wires and the tests share), `DDR` decides which bits are the data
+> register's and which the line's, and the edge detector compares what the register now holds — so a
+> driven edge fires its channel and a driver loses to an output. `SINT` is wired that way (`GPIP7`), and
+> `check-gpip-port` asserts it.
+>
+> **Not landed: the datasheet's read-multiplexer.** "A write to the data register does not change an input
+> buffer" — the datasheet's own sentence — needs a latch separate from the input buffers; this model keeps
+> Hatari's shape (one register byte, the input bits written by the drivers) and therefore still lets a
+> `GPIP` write move an input. The multiplexer was built, and measuring it settled the question: with the
+> read answering the pins, TOS's device probing becomes honest (`timeout_gpip`,
+> `bios/mfp.c`, polls `GPIP` bit 5 for the FDC's `INTRQ`), and this machine's FDC and ACSI models cannot
+> retire what the probes then wait for — **the desktop is never reached in 1 600 frames**, and the run
+> sits in a 4-second retry loop at `e02fe4`, repeating every 331 frames (`f131-330@e02fe4/4000ms`,
+> `f462-661`, `f794-993`, `f1125-1324`), where the blessed tree reaches it at 603. #125 measured the same
+> trap from the other side with `GPIP5` alone (`Disk.cs`'s comment). So the port's second half belongs
+> with #130's acknowledge path and the device models, and `check-gpip-port` prints it as a counted note
+> rather than an assertion.
 
 > **Landed — 2026-11-30 (ticket #136).** The model now implements this table, and the channel numbers
 > are the datasheet's, not the bit numbers: `GPIP` bit *n* is source *n* only for *n* ≤ 3, then
@@ -300,7 +361,7 @@ subscription. Its changes are anchored (§8).
 |---|---|
 | the whole register file | **every software write** — register, value |
 | each counter | **every expiry** — C 200/frame, B one per `TBDR` events or one per period in interval mode, A one per sound frame end at `TAADR`, D while it runs |
-| `GPIP` | **every external level change** — the instant a pending bit moves with no write to blame |
+| `GPIP` | **every external level change** — the instant a pending bit moves with no write to blame (slot 4, value `(levels << 8) | bit`; #137) |
 
 Every other instant is arithmetic: a counter's value between two expiries, the selected source (a pure
 function of the bits), the `IRQ` level, and the vector byte (recorded once, at the `IACK`). `DE` counts
@@ -349,3 +410,25 @@ them here. A second source would fire twice and the digest would not see it (two
 6. **The exact IACK latency is not modelled beyond the CPU's sampling window.** Hatari and NeoST hold `IRQ`
    invisible to the CPU for 4 cycles after it asserts; ADR 0009 already samples interrupts in the
    instruction's last bus cycle inside a 4-clock window, so the delay is subsumed rather than duplicated.
+7. **The pulse-width modes (`1001`–`1111`) are `not modelled`.** `documented`, and nothing on this board
+   uses them: `TAO`/`TBO`/`TCO` reach no net, `TDO` only feeds `TC`/`RC`, and no compiled title in the
+   corpus programs a mode above `1000` (the field's own rule, `references/software-usage-evidence.md`).
+   Hatari folds them into delay mode (`MFP_StartTimer_AB`: "pulse mode → delay mode", clearing bit 3);
+   Steem says they are "very unlikely, not emulated". The ruling is the same as theirs and the reason is
+   the board's, not theirs: a mode whose only output is a pin nobody reads is a timeline nobody can
+   falsify.
+8. **The prescaler's indeterminate first period is a model choice.** "The first time out pulse will occur
+   at an indeterminate time no less than one nor more than 200 timer clock cycles": the model takes the
+   clean restart (`t + data × divider`), which is the datasheet's own ceiling and what Hatari does. A
+   carrier that depends on where the prescaler's phase was would be a second state with no witness.
+9. **`BINT` (pin 3 / source 3) is `not modelled`, and the negative evidence is named**: the Blitter is
+   absent from this machine (#30; the Blitter's range faults instead, `design/walking-skeleton.md` §1), so
+   nothing drives the line. The port
+   reads its tied level and its source never selects; the day the Blitter lands, `DrivePin(3, …)` is the
+   whole change.
+10. **The USART is a declared stub, and its contract is three sentences** (`research/standard-parts-
+   implementation.md` §3.2): `UCR`'s `CLK` bit selects ÷1 or ÷16; a received word is transferred to the
+   buffer only if the previous one was read; an overrun "occurs when a received word is due to be
+   transferred to the receive buffer, but the receive buffer is full", and neither the buffer nor the
+   status is overwritten. That is what a future USART inherits — `TSR` answering transmitter-empty
+   (`0x80`) and `RSR` `0x00` is today's whole behaviour, and no source of 9–12 ever sets.

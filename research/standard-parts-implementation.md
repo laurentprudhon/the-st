@@ -232,6 +232,20 @@ The datasheet gives four timers and exactly two auxiliary inputs, `TAI` and `TBI
 | `RS1`–`RS5` are `A1`–`A5`, every register odd | `index & 0x3F` and the mirrored block at `$FFFA30` | **aligned** for the even-alias rule; the mirror is the model's own choice |
 | the USART answers transmitter-empty and never receives | `TSR` returns `0x80`, `RSR` `0x00` | **by ruling** |
 
+`documented` **Landed — 2026-11-30 (ticket #137), four rows of the table above.** `#136` closed rows 1 and 6
+and part of 4; this ticket closes row 2 (**Timer A exists**: an event counter on `TAI` — `SINT` through the
+74LS164, 128 master ticks — with `TAADR` as the reload, source 13 on `IPRA` bit 5, slot 2, interval mode
+beside it, `TADR` answering its own `DS` latch), row 7 (**the `I3`/`I4` cross-talk is built**: the same
+transition sets channel 6, one function, both effects), row 5's *driver* half (`SINT` moves `GPIP7` through
+`DrivePin`, the one entry the wires and the tests share) and row 5's decode half (the even byte of
+`$FFFA00–$FFFA3F` faults in `SystemControlUnit.AccessIo`). Row 5's *read* half — "a `GPIP` read returns the
+latch for outputs and the pin for inputs" — did **not** land, and the measurement that stopped it is the
+campaign's sharpest finding: the datasheet's read-multiplexer makes TOS's own device probing honest
+(`timeout_gpip` polls `GPIP` bit 5), and this machine's FDC and ACSI models cannot retire what the probes
+then wait for — the desktop is never reached in 1 600 frames, against 603 on the blessed tree. So the
+chapter's "the read is not a window on the pins" stays open, with `design/timers-and-events.md` §7 as its
+home and #130's acknowledge path as its blocker.
+
 ---
 
 ## 4. `U301` — the WD1772 floppy controller
