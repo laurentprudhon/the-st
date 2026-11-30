@@ -3211,7 +3211,13 @@ public sealed partial class M68000
         //   and the refill `RefillAsync`'s (`malw3` with the `b`/`mmrw3` behind it, named there) — one
         //   helper each, the listing's states named where the code expands them.
         //
+        //   ours: the byte form has its own copies of the three states (`bsri1`–`bsri3`), and they
+        //   differ in where the return address is latched — `m_at = m_pc` against the word form's
+        //   `m_at = m_au` — and in the target's operand (`ext32(m_ftu)`, the opcode's low byte, against
+        //   `ext32(m_dbin)`, the queue's word). Both name the word after the opcode, which is `_au`.
+        //
         // bsrw1 (0a9)  m_at = m_au; alu_and(m_au, 0xffff); m_au = m_da[m_sp] - 4                      2
+        // bsri1 (089)  m_at = m_pc; alu_and(m_pc, 0xffff); m_au = m_da[m_sp] - 4                      2
         await IdleAsync();                                 // bsrw1 — `alu r=0 c=1`, the transfer's own 2
 
         // `A7 = stack` inside `PushReturnAddressAsync` is bsrw2's `m_da[m_sp] = m_au`: the stack pointer
@@ -3497,6 +3503,8 @@ public sealed partial class M68000
         //
         // bsrw2 (10e)  m_aob = m_au; m_dbout = high16(m_at); m_da[m_sp] = m_au; m_au = m_au + 2;
         //              write m_dbout at m_aob                                                         4
+        // bsri2 (102)  m_aob = m_au; m_dbout = high16(m_at); m_da[m_sp] = m_au; m_au = m_au + 2;
+        //              write m_dbout at m_aob                                                         4
         // jsaw2 (271)  m_aob = m_au; m_dbout = high16(m_pc); m_da[m_sp] = m_au; m_au = m_au + 2;
         //              write m_dbout at m_aob                                                         4
         await WriteWordAsync(stack, (ushort)High16(value));
@@ -3506,6 +3514,8 @@ public sealed partial class M68000
         }
 
         // bsrw3 (0aa)  m_aob = m_au; m_dbout = m_aluo; m_au = ext32(m_dbin) + m_pc;
+        //              write m_dbout at m_aob                                                         4
+        // bsri3 (0a8)  m_aob = m_au; m_dbout = m_aluo; m_au = ext32(m_ftu) + m_pc;
         //              write m_dbout at m_aob                                                         4
         // jsaw3 (272)  m_aob = m_au; m_ir = m_irc; m_dbout = m_pc; m_au = m_at + 2;
         //              write m_dbout at m_aob                                                         4
