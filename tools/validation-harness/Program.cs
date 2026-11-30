@@ -64,6 +64,9 @@ internal static class Program
             case "check-loader":
                 return LoaderChecks.Run();
 
+            case "check-scu-registers":
+                return RegisterChecks.Run();
+
             case "check-scu-trace":
 #if DEBUG
                 return ChipTraceChecks.Run(ChipTraceChecks.Kind.Scu, args[1..]);
@@ -165,6 +168,9 @@ internal static class Program
               check-view                         #126: the drive view's projection against §6's E5 rows
               check-loader                       #123: the five image readers, the geometry table, the
                                                  layout, the mask and the write-back store
+              check-scu-registers                #133: the System Control Unit's register block — the
+                                                 read nets written down once, $FF8000–$FF8265 swept,
+                                                 and no address answers that the design did not name
               check-scu-trace [--re-bless] [--scripted-only | --boot-only] [--boot N]
                                                  #132: the witness — one line per System Control Unit
                                                  wake (a golden), and the boot's per-wake hash chain.

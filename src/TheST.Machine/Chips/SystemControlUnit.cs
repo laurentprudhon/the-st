@@ -11,7 +11,7 @@ namespace TheST.Machine.Chips;
 /// window) and the bus (the CPU's assertion, a subscription). That is what the engine's several-wakes
 /// rule exists for: a chip whose timeline is its own must still answer whoever writes to it.
 /// </summary>
-public sealed class SystemControlUnit : Chip
+public sealed partial class SystemControlUnit : Chip
 {
     // ---- the slot grid (design/system-control-unit.md §3) -----------------------------------
     /// <summary>One bus cycle: 16 ticks (500 ns) — one internal slot, then one external slot.</summary>
@@ -104,6 +104,7 @@ public sealed class SystemControlUnit : Chip
         _machine = machine;
         _ram = ram;
         _rom = rom;
+        Pads = new Pins(this);
         Reset();
     }
 
@@ -795,28 +796,39 @@ public sealed class SystemControlUnit : Chip
         switch (address)
         {
             case 0xFF8001:
-                if (isWrite) _memConfig = (byte)(writeValue & 0x0F);
-                else data = _memConfig;
+                // RCONFIG / WCONFIG: the MMU's bank sizes (sheet 3). Four bits reach the array's
+                // decode, and a load answers the latch — no word-lane mirroring, because the field
+                // is the byte and nothing reads a word out of it.
+                if (isWrite)
+                {
+                    WriteRegister(address, (byte)(writeValue & 0xFF));
+                }
+                else
+                {
+                    data = ReadRegister(address);
+                }
+
                 return;
 
             case 0xFF8201:
             case 0xFF8203:
+            case 0xFF8205:
             case 0xFF820A:
             case 0xFF820D:
             case 0xFF820F:
             {
+                // The video base (`RVIDBH/BL/BM`), the sync selector (`RSFAB`) and the line offset
+                // (`RLOC*`) — the block's read nets that the decode also reaches as a window. A word
+                // load mirrors the byte into both lanes, which is the 8-bit register on a 16-bit bus.
                 if (isWrite)
                 {
-                    _regs[index] = (byte)(writeValue & 0xFF);
+                    WriteRegister(address, (byte)(writeValue & 0xFF));
                     RegisterWrites++;
-                    if (address == 0xFF820A)
-                    {
-                        _romAtZero = false;   // the first sync-mode write releases the ROM from zero
-                    }
                 }
                 else
                 {
-                    data = size == 0 ? _regs[index] : (ushort)((int)_regs[index] | ((int)_regs[index] << 8));
+                    byte held = ReadRegister(address);
+                    data = size == 0 ? held : (ushort)(held | (held << 8));
                 }
 
                 return;
@@ -866,11 +878,13 @@ public sealed class SystemControlUnit : Chip
         {
             if (isWrite)
             {
-                _regs[index] = (byte)(writeValue & 0xFF);
+                // A store the decoder reaches with no register behind it: the cell bank latches the
+                // byte and no read net answers it back (`HasReadNet`'s complement).
+                WriteRegister(address, (byte)(writeValue & 0xFF));
             }
             else
             {
-                data = 0xFF;
+                data = NoReadImage;
             }
 
             return;

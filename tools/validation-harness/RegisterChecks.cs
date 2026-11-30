@@ -1,0 +1,386 @@
+// ============================================================================================
+// check-scu-registers — #133, block 1: the System Control Unit's register block answers a load
+// because the design gives the address a **read net**, and never because a model chose to mirror
+// its store.
+//
+// The design draws the two nets separately (study §3.5): the state is `RLC` cells read through
+// `SAB` sense bits, and each software-visible register has a `W…` and an `R…` twin — `WVIDBHB`
+// beside `RVIDBHB`, `WCONFIGB` beside `RCONFIGB`, `WSFB*`/`RSFB*`. That is why `$FF8001` reads
+// back its bank-size field (the study's open question q9, settled by the netlist rather than by an
+// emulator): it has `RCONFIG`, not a mirror.
+//
+// **The list below is written from the net names, never read from the chip.** An expectation taken
+// from the implementation cannot fail, and this check exists precisely for the failure no digest
+// can see: `ReadRegister` answering `_regs[i]` for every address is a block that passes every
+// digest, every trace and every boot, and proves nothing about the part.
+//
+// The sweep is $FF8000–$FF8265, one class per address, and no address unclassified:
+//
+//   read net        the design draws an `R…` twin — a store is answered back
+//   write only      a store latches into the cell bank; a load leaves the idle image
+//   read-only       the video counter's pair: no `W…` net, and the counter it reads is not built
+//   another package the two windows the decode hands to Video (the palette, the Shifter)
+// ============================================================================================
+
+using TheST.Machine.Chips;
+using MachineModel = TheST.Machine.Machine;
+
+namespace TheST.Harness;
+
+internal static class RegisterChecks
+{
+    static int _failures;
+    static int _notes;
+
+    /// <summary>The sweep, and it is the ticket's own bounds.</summary>
+    const uint First = 0xFF8000;
+    const uint Last = 0xFF8265;
+
+    /// <summary>
+    /// The design's **read** nets inside the sweep (study §3.5). Seven addresses, and every one is a
+    /// net the drawings name:
+    ///
+    /// <code>
+    /// $FF8001  RCONFIG     the MMU's bank sizes and address mapping   (sheet 3)
+    /// $FF8201  RVIDBHB    video base, high byte                       (sheet 4)
+    /// $FF8203  RVIDBHM    video base, middle byte                     (sheet 12)
+    /// $FF8205  RVIDBHL    video base, low byte                        (sheet 15)
+    /// $FF820A  RSFAB      the sync selector's own latch                (sheet 29)
+    /// $FF820D  RLOCL      line offset, low byte                       (sheet 15)
+    /// $FF820F  RLOCH      line offset, high byte / line width         (sheet 15)
+    /// </code>
+    /// </summary>
+    static readonly uint[] ReadNets =
+    [
+        0xFF8001, 0xFF8201, 0xFF8203, 0xFF8205, 0xFF820A, 0xFF820D, 0xFF820F,
+    ];
+
+    /// <summary>
+    /// The video counter's read-only pair (sheet 15: the separate pair beside the base's latches, which
+    /// is what makes `$FF8207`/`$FF8209` read the *running* counter). A read net exists in the design
+    /// and the counter does not exist in this model: a counted not-built path, not a mirror.
+    /// </summary>
+    static readonly uint[] CounterPair = [0xFF8207, 0xFF8209];
+
+    const uint PaletteFirst = 0xFF8240, PaletteLast = 0xFF825F;
+    const uint ShifterFirst = 0xFF8260, ShifterLast = 0xFF8265;
+
+    internal static int Run()
+    {
+        _failures = 0;
+        _notes = 0;
+
+        Console.WriteLine("check-scu-registers — #133: the block's read nets, written down once (study §3.5)");
+        Console.WriteLine();
+
+        var machine = new MachineModel();
+        SystemControlUnit scu = machine.SystemControlUnit;
+
+        Coverage(scu);
+        TheReadNetsAnswer(scu);
+        NothingElseAnswers(scu);
+        TheStoresLatch(scu);
+        TheCounterPair(scu);
+        TheThreeBaseBytes(scu);
+        TheConfigField(scu);
+
+        Console.WriteLine();
+        Console.WriteLine(_failures == 0
+            ? $"scu-registers PASS — {_notes} counted gap(s)"
+            : $"scu-registers FAIL — {_failures} assertion(s)");
+        return _failures == 0 ? 0 : 1;
+    }
+
+    // ---- 1. every address in the sweep is classified, once -----------------------------------
+
+    static void Coverage(SystemControlUnit scu)
+    {
+        Console.WriteLine("the sweep — $FF8000–$FF8265, one class per address");
+
+        int readNets = 0, counter = 0, palette = 0, shifter = 0, writeOnly = 0;
+        bool oneClassEach = true;
+        string firstDouble = string.Empty;
+
+        for (uint address = First; address <= Last; address++)
+        {
+            int classes =
+                (IsReadNet(address) ? 1 : 0)
+                + (IsCounter(address) ? 1 : 0)
+                + (address is >= PaletteFirst and <= PaletteLast ? 1 : 0)
+                + (address is >= ShifterFirst and <= ShifterLast ? 1 : 0);
+
+            if (classes > 1)
+            {
+                oneClassEach = false;
+                if (firstDouble.Length == 0)
+                {
+                    firstDouble = $"${address:X6} is in {classes} classes";
+                }
+            }
+
+            readNets += IsReadNet(address) ? 1 : 0;
+            counter += IsCounter(address) ? 1 : 0;
+            palette += address is >= PaletteFirst and <= PaletteLast ? 1 : 0;
+            shifter += address is >= ShifterFirst and <= ShifterLast ? 1 : 0;
+            writeOnly += IsWriteOnly(address) ? 1 : 0;
+        }
+
+        int total = (int)(Last - First + 1);
+
+        Check(oneClassEach && readNets + counter + palette + shifter + writeOnly == total,
+            "every address in the range is exactly one class — no address unaccounted for",
+            $"{Program.Number(total)} addresses: {readNets} read net(s), {counter} counter, " +
+            $"{palette} palette, {shifter} Shifter, {Program.Number(writeOnly)} write only" +
+            (firstDouble.Length == 0 ? string.Empty : $" — {firstDouble}"));
+
+        Check(readNets == ReadNets.Length,
+            "the design's read-net list is the seven the sweep meets, and the sweep meets only those",
+            $"{ReadNets.Length} address(es) named, {readNets} found");
+        Console.WriteLine();
+    }
+
+    // ---- 2. the read nets answer what was stored --------------------------------------------
+
+    static void TheReadNetsAnswer(SystemControlUnit scu)
+    {
+        Console.WriteLine("the read nets — a store is answered back, twice, with two different bytes");
+
+        foreach (uint address in ReadNets)
+        {
+            bool answered = true;
+            string detail = string.Empty;
+
+            foreach (byte value in new byte[] { 0x5A, 0xC3 })
+            {
+                scu.WriteRegister(address, value);
+                byte measured = scu.ReadRegister(address);
+                byte expected = address == 0xFF8001 ? (byte)(value & 0x0F) : value;
+
+                if (answered && measured != expected)
+                {
+                    answered = false;
+                    detail = $"${address:X6} = {measured:X2}, the store put {expected:X2}";
+                }
+            }
+
+            Check(answered, $"${address:X6} answers the byte its write net latched",
+                answered ? $"${address:X6}: 5A → 5A, C3 → C3" : detail);
+        }
+
+        Console.WriteLine();
+    }
+
+    // ---- 3. and nothing else does -----------------------------------------------------------
+
+    static void NothingElseAnswers(SystemControlUnit scu)
+    {
+        Console.WriteLine("the mirroring defect — no address outside the list answers a byte");
+
+        int answering = 0;
+        string firstWrong = string.Empty;
+
+        for (uint address = First; address <= Last; address++)
+        {
+            if (address is >= PaletteFirst and <= ShifterLast)
+            {
+                continue;   // another package's window: asserted below, not answered here
+            }
+
+            scu.WriteRegister(address, 0xA5);
+
+            if (scu.ReadRegister(address) != SystemControlUnit.NoReadImage)
+            {
+                answering++;
+                if (firstWrong.Length == 0)
+                {
+                    firstWrong = $"${address:X6} answered {scu.ReadRegister(address):X2}";
+                }
+            }
+        }
+
+        Check(answering == ReadNets.Length,
+            "only the design's read nets answer — a block that mirrors its store fails this row",
+            $"{answering} answering addresses of {Program.Number(Last - First + 1)} swept, " +
+            $"{ReadNets.Length} on the design's list" +
+            (firstWrong.Length == 0 ? string.Empty : $" — {firstWrong}"));
+
+        Check(scu.ReadRegister(0xFF8200) == SystemControlUnit.NoReadImage
+              && scu.ReadRegister(0xFF8265) == SystemControlUnit.NoReadImage,
+            "the windows' edges float: $FF8200 has no net and $FF8265 is the Shifter's",
+            $"$FF8200 = {scu.ReadRegister(0xFF8200):X2}, $FF8265 = {scu.ReadRegister(0xFF8265):X2}");
+
+        Check(!SystemControlUnit.HasReadNet(PaletteFirst) && !SystemControlUnit.HasReadNet(ShifterFirst)
+              && !SystemControlUnit.HasReadNet(ShifterLast),
+            "the palette and the Shifter windows are decoded out of this block, not answered by it",
+            $"$FF8240–$FF825F and $FF8260–$FF8265: another package's read nets (Video's)");
+        Console.WriteLine();
+    }
+
+    // ---- 4. a store latches whether or not a read net exists ---------------------------------
+
+    static void TheStoresLatch(SystemControlUnit scu)
+    {
+        Console.WriteLine("the write side — the cell bank latches every store the decode accepts");
+
+        bool latched = true;
+        string detail = string.Empty;
+        int checkedStores = 0;
+
+        for (uint address = First; address <= Last; address++)
+        {
+            if (IsCounter(address) || address is >= PaletteFirst and <= ShifterLast || address == 0xFF8001)
+            {
+                continue;   // no write net here, or a four-bit field asserted in its own row below
+            }
+
+            byte value = (byte)(0x37 ^ (address & 0xFF));
+            scu.WriteRegister(address, value);
+            checkedStores++;
+
+            if (scu.HeldAt(address) != value)
+            {
+                latched = false;
+                if (detail.Length == 0)
+                {
+                    detail = $"${address:X6} holds {scu.HeldAt(address):X2}, the store put {value:X2}";
+                }
+            }
+        }
+
+        Check(latched, "every accepted store reaches the cell bank, read net or not",
+            $"{Program.Number(checkedStores)} store(s), 0 difference(s)" +
+            (detail.Length == 0 ? string.Empty : $" — {detail}"));
+        Console.WriteLine();
+    }
+
+    // ---- 5. the counter's pair is read-only --------------------------------------------------
+
+    static void TheCounterPair(SystemControlUnit scu)
+    {
+        Console.WriteLine("the counter's pair — a read net and no write net (sheet 15)");
+
+        bool unchanged = true;
+
+        foreach (uint address in CounterPair)
+        {
+            byte before = scu.HeldAt(address);
+            scu.WriteRegister(address, 0x5A);
+
+            if (scu.HeldAt(address) != before)
+            {
+                unchanged = false;
+            }
+        }
+
+        Check(unchanged, "a store to $FF8207/$FF8209 changes nothing — the design draws no write net",
+            "both cells hold their previous byte after a store of 5A");
+
+        bool silent = true;
+        foreach (uint address in CounterPair)
+        {
+            silent &= scu.ReadRegister(address) == SystemControlUnit.NoReadImage;
+        }
+
+        Note(silent,
+            "the counter itself is not built: its two read nets answer the idle image, counted here",
+            "$FF8207/$FF8209 → FF (the video counter, study §3.4 — a not-built path, not a mirror)");
+
+        Check(SystemControlUnit.HasReadNet(0xFF8207) == false && SystemControlUnit.HasWriteNet(0xFF8207) == false,
+            "the pair's asymmetry is in the one place: no read net in the model, no write net in the design",
+            "HasReadNet($FF8207) = False, HasWriteNet($FF8207) = False");
+        Console.WriteLine();
+    }
+
+    // ---- 6. the video base's three bytes are three registers ---------------------------------
+
+    static void TheThreeBaseBytes(SystemControlUnit scu)
+    {
+        Console.WriteLine("the video base — `RVIDBH/BL/BM` beside `WVIDBH/BL/BM`, three bytes, three latches");
+
+        scu.WriteRegister(0xFF8201, 0x12);
+        scu.WriteRegister(0xFF8203, 0x34);
+        scu.WriteRegister(0xFF8205, 0x56);
+
+        bool independent =
+            scu.ReadRegister(0xFF8201) == 0x12
+            && scu.ReadRegister(0xFF8203) == 0x34
+            && scu.ReadRegister(0xFF8205) == 0x56;
+
+        Check(independent,
+            "the three bytes of the base are three registers, not one aliased cell",
+            "$FF8201 = 12, $FF8203 = 34, $FF8205 = 56 after writing 12/34/56");
+        Console.WriteLine();
+    }
+
+    // ---- 7. RCONFIG keeps its four bits ------------------------------------------------------
+
+    static void TheConfigField(SystemControlUnit scu)
+    {
+        Console.WriteLine("`RCONFIG` — the bank-size field and the two bits above it (sheet 3, study §5.5)");
+
+        scu.WriteRegister(0xFF8001, 0xF3);
+        Check(scu.ReadRegister(0xFF8001) == 0x03,
+            "the four decoded bits latch and the four above them are not storage",
+            "WCONFIG ← F3 reads back 03");
+
+        scu.WriteRegister(0xFF8001, 0x04);
+        Check(scu.ReadRegister(0xFF8001) == 0x04,
+            "1 MB is code 1 in bits [3:2] — the value the machine boots with",
+            "WCONFIG ← 04 reads back 04");
+        Console.WriteLine();
+    }
+
+    // ---- the classes -------------------------------------------------------------------------
+
+    static bool IsReadNet(uint address)
+    {
+        foreach (uint net in ReadNets)
+        {
+            if (net == address)
+            {
+                return true;
+            }
+        }
+
+        return false;
+    }
+
+    static bool IsCounter(uint address)
+    {
+        foreach (uint net in CounterPair)
+        {
+            if (net == address)
+            {
+                return true;
+            }
+        }
+
+        return false;
+    }
+
+    static bool IsWriteOnly(uint address) =>
+        !IsReadNet(address) && !IsCounter(address)
+        && address is not (>= PaletteFirst and <= PaletteLast)
+        && address is not (>= ShifterFirst and <= ShifterLast);
+
+    static void Check(bool condition, string what, string? detail = null)
+    {
+        if (!condition)
+        {
+            _failures++;
+        }
+
+        Console.WriteLine($"   {(condition ? "ok  " : "FAIL")}  {what}{(detail is null ? string.Empty : $" — {detail}")}");
+    }
+
+    static void Note(bool condition, string what, string detail)
+    {
+        _notes++;
+        Console.WriteLine($"   {(condition ? "note" : "FAIL")}  {what} — {detail}");
+
+        if (!condition)
+        {
+            _failures++;
+        }
+    }
+}

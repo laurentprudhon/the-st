@@ -193,6 +193,19 @@ else
     bad "view"
 fi
 
+# ---- the SCU's register block (#133) -------------------------------------------------------
+# The block's read nets are a *decision* and no trace can carry it: a model that answers
+# `_regs[i]` for every address passes every digest and proves nothing about the part. This row
+# sweeps $FF8000–$FF8265, classifies every address from the design's own net names (study §3.5),
+# and asserts that only the addresses the drawings give an `R…` twin answer a load. Pure: a
+# constructed machine and the block's accessors, no engine run.
+step "scu-registers — the read nets written down once, $FF8000–$FF8265 swept (#133)"
+if harness Debug check-scu-registers | tee "$stampdir/check-scu-registers.log"; then
+    ok "scu-registers: $(grep -c '   ok ' "$stampdir/check-scu-registers.log") assertions, $(grep -c '   note ' "$stampdir/check-scu-registers.log") counted gap(s)"
+else
+    bad "scu-registers — see $stampdir/check-scu-registers.log"
+fi
+
 # ---- the witness (#132) --------------------------------------------------------------------
 # The boot pair says *that* something moved and never what, and it cannot see anything the machine
 # does not record: a register nobody reads, the counters between records, `nextDeadline` at all. These

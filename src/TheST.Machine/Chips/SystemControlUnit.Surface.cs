@@ -1,0 +1,308 @@
+// ============================================================================================
+// SystemControlUnit.Surface.cs — the chip's edge: the pads outside, and the register block as the
+// two nets it is (design/system-control-unit.md §8, study §3.5, #133).
+//
+// PADS. §8's crossing list is the surface, one member per signal, and its "never" list is the
+// boundary: the slot decisions, the owner equation, the 8-phase counter, the DRAM address latch,
+// the refresh counter, the fetch buffer's occupancy, the per-word fetch addresses and the counters'
+// progress have no pad here, because none of them ever leaves the package. A member named for one of
+// those is the layer leak this file exists to prevent.
+//
+// A pad is a *level* the engine's wires carry, never a view of the chip's insides — so a reader of
+// `Pads` reads the same records the machine's other chips do. A strobe is the one exception and it
+// is stated in the member: a record is a pulse, and what the ring still holds afterwards is not the
+// pin's state (ADR 0008 §6).
+//
+// REGISTERS. The state is `RLC` cells read through `SAB` sense bits — 21 latches, 87 read cells, two
+// port pairs per bit — and every software-visible register has a *write* net and a *read* net drawn
+// separately: `WVIDBHB` beside `RVIDBHB`, `WCONFIGB` beside `RCONFIGB`, `WSFB*`/`RSFB*` (sheets 3, 4,
+// 12, 15). A register therefore answers a load because the design gives it a read net, never because
+// a model chose to mirror it — which is the whole of the ticket's first block, and the answer to the
+// study's §7 q9 (`$FF8001` is `RCONFIG`/`WCONFIG`, not a mirror).
+//
+// The byte store stays: the two ports are a slot's *timing*, which the chip already owns, and the
+// array is the *state*. A two-port register-bank type was offered and refused by the owner
+// (2026-11-29), and this file is the decision's single home.
+// ============================================================================================
+
+namespace TheST.Machine.Chips;
+
+public sealed partial class SystemControlUnit
+{
+    // ---- the register block -----------------------------------------------------------------
+    // $FF8000-$FF9FFF, byte indexed. The decode hands the block an address inside that window and
+    // nothing above it; the two scalars ($FF8001's config and the overlay flag) are the only state
+    // the block keeps outside the array.
+
+    /// <summary>
+    /// The idle image: what a load of an address the design gives no read net leaves on the bus. It
+    /// is the floating data lanes, not a register's value — nothing drives them, and 0xFF is what the
+    /// machine reads everywhere else that has no device.
+    /// </summary>
+    public const byte NoReadImage = 0xFF;
+
+    /// <summary>
+    /// The block's **read** nets, by the names study §3.5 reads off the drawings. Every one of these
+    /// has an `R…` twin on a sheet; every other address in the window has none, and a load of it must
+    /// leave the idle image. The list is this file's `NoRead` set, written as its complement.
+    ///
+    /// <para>
+    /// `$FF8207`/`$FF8209` (the counter's own read-only pair) are *not* here: the design gives them a
+    /// read net and no write net, but the counter they read is not built — see <see cref="HasWriteNet"/>.
+    /// </para>
+    /// </summary>
+    public static bool HasReadNet(uint address) => address switch
+    {
+        0xFF8001 => true,   // RCONFIG    — the MMU's bank sizes and address mapping (sheet 3)
+        0xFF8201 => true,   // RVIDBHB    — video base, high byte (sheet 4)
+        0xFF8203 => true,   // RVIDBHM    — video base, middle byte (sheet 12)
+        0xFF8205 => true,   // RVIDBHL    — video base, low byte (sheet 15)
+        0xFF820A => true,   // RSFAB      — the sync selector, the block's own latch (sheet 29)
+        0xFF820D => true,   // RLOCL      — line offset, low byte (sheet 15)
+        0xFF820F => true,   // RLOCH      — line offset / line width (sheet 15)
+        _ => false,
+    };
+
+    /// <summary>
+    /// The block's **write** nets. Two addresses in the window are read-only — the video counter's
+    /// pair, `$FF8207`/`$FF8209`, whose `RVIDBH*` twin reads the running counter rather than a latch —
+    /// and a store to either is not a store: the design draws no `W…` net, so it changes nothing.
+    ///
+    /// <para>
+    /// Every other address the decode accepts is latched, whether or not the design draws a write net
+    /// for that combination: the array *is* the decode's cell bank, and a store the decoder reaches
+    /// with no register behind it latches into a cell nothing reads back. That is the same
+    /// asymmetry — no write net drawn, no read net either — seen from the other side.
+    /// </para>
+    /// </summary>
+    public static bool HasWriteNet(uint address) => address is not (0xFF8207 or 0xFF8209);
+
+    /// <summary>
+    /// The byte the block holds at an address, whatever the nets say. The state, for a reader who
+    /// needs to tell "the store did not latch it" from "the store latched it and nothing reads it" —
+    /// the witness's register fold is this over the whole array.
+    /// </summary>
+    public byte HeldAt(uint address) =>
+        address == 0xFF8001 ? _memConfig : _regs[address - 0xFF8000];
+
+    /// <summary>
+    /// A load's answer: the register's byte when the design gives the address a read net, and the
+    /// idle image when it does not. This is the one place the decision lives — a block that answered
+    /// `_regs[i]` for everything would pass every digest and prove nothing (the wiring's defect, and
+    /// the reason `check-scu-registers` exists).
+    /// </summary>
+    public byte ReadRegister(uint address) => HasReadNet(address) ? HeldAt(address) : NoReadImage;
+
+    /// <summary>
+    /// A store's effect. `RCONFIG` keeps four bits — the design decodes the bank-size field and no
+    /// more (sheet 3, study §5.5) — and the sync selector's first store releases the overlay at
+    /// address zero, which is why the flag is written here rather than in the caller.
+    /// </summary>
+    public void WriteRegister(uint address, byte value)
+    {
+        if (address == 0xFF8001)
+        {
+            _memConfig = (byte)(value & 0x0F);
+            return;
+        }
+
+        if (address is 0xFF8207 or 0xFF8209)
+        {
+            return;   // no write net: the counter is read-only
+        }
+
+        _regs[address - 0xFF8000] = value;
+
+        if (address == 0xFF820A)
+        {
+            _romAtZero = false;   // the first sync-mode store releases the overlay at address zero
+        }
+    }
+
+    // ---- the pads (§8's crossing list, and nothing from its "never" list) --------------------
+
+    /// <summary>
+    /// The signals `design/system-control-unit.md` §8 lists as crossing the package boundary, plus
+    /// the four nets study §3.7 names behind the ones that are not obvious. Directions are the
+    /// design's: an output is a level this chip drives, an input one it samples.
+    /// </summary>
+    public sealed class Pins
+    {
+        readonly SystemControlUnit _scu;
+
+        internal Pins(SystemControlUnit scu) => _scu = scu;
+
+        /// <summary>A level on a wire, at the chip's own clock.</summary>
+        bool Level(Channel wire) => (_scu.Engine.ValueAt(wire, _scu.Clock) & 0xFFFF) != 0;
+
+        /// <summary>The newest value a wire carries at the chip's clock.</summary>
+        ushort Held(Channel wire) => (ushort)(_scu.Engine.ValueAt(wire, _scu.Clock) & 0xFFFF);
+
+        /// <summary>
+        /// A strobe: true only in the phase the chip stamped it in. A record is a pulse, and the value
+        /// the wire's ring still carries afterwards is the last pulse's, not the pin's state.
+        /// </summary>
+        bool Strobe(Channel wire)
+        {
+            ValueLog log = _scu.Engine.Log(wire);
+            int at = log.IndexAtOrBefore(_scu.Clock);
+            return at >= 0 && log[at].Instant == _scu.Clock;
+        }
+
+        // ---- the video stream ----------------------------------------------------------------
+
+        /// <summary>
+        /// <c>DCYC</c> — the word-load strobe, one per four-word group, appended as the group's single
+        /// record. `SNDEN` takes the inverted form of the same enable, which is why the blanking rule
+        /// needs no second gate (sheet 21, study §5.2). The STE Shifter calls this net <c>LOAD</c>.
+        /// </summary>
+        public bool DCYC => Strobe(Wires.Group);
+
+        /// <summary>
+        /// `SLOAD` — the refill answer, one word per granted blanking slot. The requester is Sound's
+        /// (`SREQ`), and nothing in this model drives either side yet, so the pad carries no pulse:
+        /// the crossing is named and unwired, and `check-scu-trace`'s scripted leg is where a driver
+        /// would show up first.
+        /// </summary>
+        public bool SLOAD => Strobe(Wires.SoundLoad);
+
+        /// <summary>The display window: a level, 200 records a frame, two subscribers (Video, Timer B).</summary>
+        public bool DE => Level(Wires.De);
+
+        /// <summary>Composite blanking: a level, 313 records a frame.</summary>
+        public bool BLANK => Level(Wires.Blank);
+
+        // ---- the interrupt request and its combiner ------------------------------------------
+
+        /// <summary>The resolved three-lane request, <c>max(MFP 6, VBL 4, HBL 2)</c>.</summary>
+        public bool IPL0 => (Held(Wires.Ipl) & 0x1) != 0;
+        public bool IPL1 => (Held(Wires.Ipl) & 0x2) != 0;
+        public bool IPL2 => (Held(Wires.Ipl) & 0x4) != 0;
+
+        /// <summary>The MFP's single line in — the combiner's level-6 input (sheet 28).</summary>
+        public bool MFPINT => Level(Wires.Irq);
+
+        /// <summary>The vertical compare's latch: the frame's own request, level 4 here.</summary>
+        public bool VINT => _scu._vbl;
+
+        /// <summary>The horizontal compare's latch: the line's, level 2 here.</summary>
+        public bool HINT => _scu._hbl;
+
+        /// <summary>
+        /// `DISKINT` — the DMA controller's interrupt, a combiner input on sheet 28. It has no driver
+        /// in this machine: U300's completion reaches the MFP's `GPIP5`, not this encoder, and that
+        /// line is the one `chips-silicon.md` §4.3 measures as not landable yet.
+        /// </summary>
+        public bool DISKINT => false;
+
+        /// <summary>`HDINT` — the hard disk's interrupt: no ACSI device on this machine.</summary>
+        public bool HDINT => false;
+
+        /// <summary>`FDINT` — the floppy controller's completion, the crossing U300 raises.</summary>
+        public bool FDINT => Level(Wires.FloppyDone);
+
+        /// <summary>
+        /// `DINT` — the disk DMA's own end-of-transfer interrupt. U300 raises `RDY` and the burst is
+        /// this chip's (§14); the interrupt term itself is not driven, so the pad is silent.
+        /// </summary>
+        public bool DINT => false;
+
+        /// <summary>`BINT` — the Blitter's interrupt, pin 60 of the board symbol, unexplained (§3.7). No Blitter.</summary>
+        public bool BINT => Level(Wires.BlitterDone);
+
+        /// <summary>`EINT3`, `EINT5`, `EINT7` — the external interrupt pads: nothing on the 1040STE drives them.</summary>
+        public bool EINT3 => false;
+        public bool EINT5 => false;
+        public bool EINT7 => false;
+
+        // ---- sync and the two scroll nets ----------------------------------------------------
+
+        /// <summary>
+        /// `INTERLACE` — the field-parity output of the vertical block behind `$FF820A` bit 0, the
+        /// internal/external sync selector; **not** a display mode. Tied inactive here: no ST or STE
+        /// interlaces, and the study records the tie-off as right for the reason not the fate
+        /// (§5.6). The selector's own byte is the block's register.
+        /// </summary>
+        public bool INTERLACE => false;
+
+        /// <summary>
+        /// `NOSCROLL`/`SCRSEL` (sheets 10, 29) — the STE's hard-scroll mode pair. The model keeps
+        /// `$FF8260` in the Shifter's store, so this chip has no copy of the bit to sample: the pads
+        /// answer false, and the split is a finding on the ticket rather than a level to invent.
+        /// </summary>
+        public bool NOSCROLL => false;
+        public bool SCRSEL => false;
+
+        /// <summary>
+        /// `OVERLAP` (sheet 2) — the `$FF820A` overlap bit of the sync block. Recorded as a fidelity
+        /// gap and not modelled: neither the reconstruction nor a vendored emulator has an overscan
+        /// stretch (design §4, consequence 4).
+        /// </summary>
+        public bool OVERLAP => false;
+
+        // ---- the acknowledge, the select and the relay --------------------------------------
+
+        /// <summary><c>DTACK</c>: the answer's flip-flop (sheet 8) — a pulse in the phase it answers in.</summary>
+        public bool DTACK => Strobe(Wires.Answer) && (Held(Wires.Answer) & 0x0001) != 0;
+
+        /// <summary><c>BERR</c>: the decode's comparison chain (sheet 11) — the same pulse, the other lane.</summary>
+        public bool BERR => Strobe(Wires.Answer) && (Held(Wires.Answer) & 0x0002) != 0;
+
+        /// <summary>
+        /// `CS` — the shifter's region select. The decode produces it and this chip answers the
+        /// access directly; no subscriber exists, so no record carries the pad. Named, unwired.
+        /// </summary>
+        public bool CS => Strobe(Wires.ShifterSelect);
+
+        /// <summary>`MFPCS` — one record per MFP access: the crossing that wakes the timer chip.</summary>
+        public bool MFPCS => Strobe(Wires.MfpSelect);
+
+        /// <summary>`SNDCS` — the sound page's select. As <see cref="CS"/>: decoded, no record.</summary>
+        public bool SNDCS => Strobe(Wires.SoundSelect);
+
+        /// <summary>`FCS` — U300's select. As <see cref="CS"/>: decoded, no record.</summary>
+        public bool FCS => Strobe(Wires.DiskSelect);
+
+        /// <summary>`N6850` — the keyboard ACIA's select. As <see cref="CS"/>: decoded, no record.</summary>
+        public bool N6850 => Strobe(Wires.ControllersSelect);
+
+        /// <summary>
+        /// `JOYWE`/`JOYWL` — the two joypad write strobes of the controller port. The port's registers
+        /// are the pad block's (`design/crossings.md`), and this machine's controllers answer through
+        /// their own decode: the pads are silent.
+        /// </summary>
+        public bool JOYWE => false;
+        public bool JOYWL => false;
+
+        /// <summary>
+        /// `RDY` — U300's request for one sixteen-byte burst (pin 38, active low): a level from the
+        /// DMA controller, which is what wakes this chip to perform the cycles (§14).
+        /// </summary>
+        public bool RDY => Level(Wires.DiskReady);
+
+        /// <summary>
+        /// `BR` — the grant relay's request out to the CPU. The burst is performed here without a
+        /// granted bus (`Disk.PerformBurst` after U300's `RDY`), so the relay's six class-1 records
+        /// exist in the catalogue and not in the machine: the pad is silent by construction.
+        /// </summary>
+        public bool BR => false;
+
+        // ---- the test pair, kept as the labelled unknown §3.7 asks for ----------------------
+
+        /// <summary>
+        /// `TEST` (pin 74) and `ITESTB`: a test-mode pair whose behaviour no document in the archive
+        /// states — and which the board answers anyway, since `TEST` is tied inactive on the 1040STE
+        /// (§5.7). A labelled `unknown`, not a guess.
+        /// </summary>
+        public bool TEST => false;
+        public bool ITEST => false;
+    }
+
+    /// <summary>
+    /// The pads (ADR 0015 §1–§2 applied to a part without microcode). A nested type is a *place*,
+    /// reached through this accessor — named <c>Pads</c> because C# will not let a member and a
+    /// nested type carry one name (CS0102), and because the die calls this edge block the pads:
+    /// <c>scu.Pads.DE</c>, <c>scu.Pads.DCYC</c>.
+    /// </summary>
+    public Pins Pads { get; }
+}
