@@ -244,7 +244,11 @@ public sealed partial class M68000
                 return 0;
 
             case 0x6:
-                return 0;                                           // Bcc/BSR: leading, set by the family
+                // both families of the line are scripts (M68000.Scripts.cs) and their clocks lead
+                // inside the script: `bbci1`/`bbcw1` charge 2 before anything moves, `bbci2`/`bbcw3`
+                // add 2 when the branch falls through (one 4-clock run here), and `bsrw1`/`bsri1` are
+                // `BSR`'s own 2 — so the table keeps nothing for the line
+                return 0;
 
             case 0x7:
                 // MOVEQ: rlql1 and the one closing read, no idle at all (2 500 records). The line
@@ -397,7 +401,7 @@ public sealed partial class M68000
         int line = op >> 12;
         if (line == 0x6)
         {
-            return true;                                        // Bcc, BSR
+            return true;                                        // Bcc, BSR — scripted, so `_own` is 0
         }
 
         if (line == 0x5)

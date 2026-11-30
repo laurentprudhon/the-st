@@ -198,6 +198,14 @@ public sealed partial class M68000
     /// </summary>
     static bool IsScriptedBranch(ushort op) => (op >> 12) == 0x6 && ((op >> 8) & 0xF) == 1;
 
+    /// <summary>
+    /// Line 6's <b>conditional branches</b> — every condition but 1, which is `BSR`'s. The byte form
+    /// and the word form are two listings (`bbci1`… against `bbcw1`…), and the family is the one place
+    /// the opcode's own low byte is an operand, so a `Bcc.b` is the whole line's shape with no
+    /// extension word.
+    /// </summary>
+    static bool IsScriptedConditionalBranch(ushort op) => (op >> 12) == 0x6 && ((op >> 8) & 0xF) != 1;
+
     static bool IsScriptedJump(ushort op) => (op & 0xFFC0) is 0x4EC0 or 0x4ED0;
 
     static bool IsScriptedJsr(ushort op) => (op & 0xFFC0) == 0x4E80;
@@ -3232,6 +3240,112 @@ public sealed partial class M68000
         // an odd target aborts on that fetch, and this family is scripted: the aborting state's own 4 is the
         // port's to charge (the shape table carried it in BSR's row, and that row is gone)
         await ChargeAbortedReadAsync();
+    }
+
+    // ---- the conditional branches -------------------------------------------------------------
+    //
+    // `Bcc` is two scripts and not one, because the byte form's displacement is the opcode's own low
+    // byte (`m_ftu`) and the word form's is the queue's word (`m_dbin`) — and the ROM gives the byte
+    // form its own copies of the two leading states (`bbci1`, `bbci2` for `bbcw1`, `bbcw3`). The taken
+    // arm is one state for both listing sizes: `bbci3`'s read at the target, then `b`/`mmrw3`.
+    //
+    //   byte, taken    bbci1 → bbci3 → b + mmrw3              10 clocks, two reads
+    //   byte, fall     bbci1 → bbci2 → b + mmrw3               8 clocks, one read
+    //   word, taken    bbcw1 → bbci3 → b + mmrw3              10 clocks, two reads
+    //   word, fall     bbcw1 → bbcw3 → malw3 → b + mmrw3      12 clocks, two reads
+    //
+    // The word form's fall-through is the family's one long path: `bbcw3`'s `m_au = m_pc + 2` is the
+    // fall-through's own word, `malw3` reads it, and the pair reads the word behind. The byte form's
+    // `bbci2` stops at `m_pc + 2`, so its fall-through is one read — and the corpus's clock column
+    // says the same 8 against 12 on every record of the two shapes.
+    //
+    // `microcode-walk.py` printed the *word* listing for a byte-form opcode until this batch: its
+    // generator's `i` mode passed the instruction's operand list where the mask belongs, so the
+    // `# Avoid the rel16 case when looking for rel8` branch never fired (`bbci1`/`bbci2` against the
+    // word form's `bbcw1`/`bbcw3`). The tool is fixed; the corpus is what says which listing is real.
+
+    /// <summary>
+    /// `Bcc` — the byte form's `bbci1`/`bbci2` and the word form's `bbcw1`/`bbcw3`, the shared taken
+    /// arm `bbci3`, the word form's `malw3`, and the loop's `b`/`mmrw3`.
+    /// </summary>
+    async ValueTask BranchAsync(ushort op)
+    {
+        int condition = (op >> 8) & 0xF;
+        int displacement = op & 0xFF;
+        bool wordForm = displacement == 0;
+
+        if (wordForm)
+        {
+            // the word form's displacement is the queue's own word (`bbcw1` takes `ext32(m_dbin)`) —
+            // peeked here, consumed where the branch decides what to do with the stream: free when
+            // taken (the target's two reads are the only ones), a real fetch when falling through
+            displacement = (short)_ir;
+        }
+        else if (displacement >= 0x80)
+        {
+            // the 68000 has no 32-bit branch form: 0xFF is a displacement of −1, not an escape (adding
+            // the 68020's long form here turned every "branch back one byte" into a four-byte read)
+            displacement -= 0x100;
+        }
+
+        //   ours: the first state's `m_t` is `Condition(condition)` in the test below — the fourteen
+        //   conditions are fourteen ALU texts (`m_t = !(m_sr & SR_Z)` for `bne`, `m_t = 1` for `bra`),
+        //   one state — and its `m_au` is the target this core computes from the boundary instead of
+        //   stepping the adder. The word form's peek of the queue's word is the same state's
+        //   `m_dbin`, and the pop that consumes it is `JumpWordAsync(0)` below, which costs no read.
+        //
+        // bbci1 (308)  m_t = !(m_sr & SR_Z); m_au = m_pc + ext32(m_ftu)                               2
+        // bbcw1 (068)  m_t = !(m_sr & SR_Z); m_au = ext32(m_dbin) + m_pc                              2
+        long target = (long)_opcodeAddress + 2 + displacement;
+
+        if (Condition(condition))
+        {
+            await ClocksAsync(2);                         // bbci1/bbcw1 — the transfer's own 2
+
+            if (wordForm)
+            {
+                await JumpWordAsync(0);                   // free: the stream is abandoned
+                if (_busFaulted)
+                {
+                    return;
+                }
+            }
+
+            // an odd target's fault is `bbci3`'s read, and `m_pc` has not moved since the boundary:
+            // it saves the extension word's own address (`opcode + 2`), not the word behind the queue
+            // — the one measured record of the family (a rel16 branch to an odd address, saved
+            // `00de2886` for an opcode at `00de2884`)
+            FrameSavesOnFetch(_opcodeAddress + 2);
+            await RefillAsync((uint)target);              // bbci3 then `b`/`mmrw3`: the target's pair
+            if (_busFaulted)
+            {
+                // the refill's first read is the branch's own (`bbci3`), so an odd target pays the
+                // aborting state's 4 on top of the abandoned cycle's (669 records of the file)
+                await ChargeAbortedReadAsync();
+                return;
+            }
+        }
+        else
+        {
+            //   ours: the not-taken arm's two leading states are one run here — no bus cycle lies
+            //   between `bbci1`/`bbcw1` and `bbci2`/`bbcw3`, so a single 4-clock charge is the same
+            //   two instants. The word form's third state is `malw3`, which is the `FetchAsync` below
+            //   (that state is named in `RefillAsync`, where a transfer's first read lands); the byte
+            //   form has none, which is its one read against the word form's two.
+            //
+        // bbci2 (045)  m_ird = m_ir; m_au = m_pc + 2                                                  2
+        // bbcw3 (085)  m_ird = m_ir; m_au = m_pc + 2                                                  2
+            await ClocksAsync(4);                         // not taken: 8 clocks (byte) or 12 (word)
+
+            if (wordForm)
+            {
+                await FetchAsync();                       // malw3 — the fall-through's own read
+                if (_busFaulted)
+                {
+                    return;
+                }
+            }
+        }
     }
 
     /// <summary>

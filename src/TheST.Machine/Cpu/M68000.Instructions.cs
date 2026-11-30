@@ -1201,76 +1201,23 @@ public sealed partial class M68000
 
     async ValueTask Line6Async(ushort op)
     {
-        int condition = (op >> 8) & 0xF;
-
         if (IsScriptedBranch(op))   // BSR
         {
-            // scripted (M68000.Scripts.cs): bsrw1..bsrw3 take the displacement out of the queue itself, so
-            // the word form costs no read and the return address is latched after the pop (1 271 records
-            // wanted the target in the frame, and the six `BSR.w` records wanted the free extension word)
+            // scripted (M68000.Scripts.cs): the two prologues bsrw1..bsrw3/bsri1..bsri3 take the
+            // displacement out of the queue itself or from the opcode, so the word form costs no read
+            // and the return address is latched after the pop (1 271 records wanted the target in the
+            // frame, and the six `BSR.w` records wanted the free extension word)
             await BranchSubroutineAsync(op);
             return;
         }
 
-        int displacement = op & 0xFF;
-        long opcodeAddress = _au - 2;
-        bool wordForm = displacement == 0;
-
-        if (wordForm)
+        // the conditional branches are a script too (M68000.Scripts.cs): `bbci1`/`bbci2` for the byte
+        // form, `bbcw1`/`bbcw3`/`malw3` for the word one, and the taken arm's `bbci3` + `b`/`mmrw3`.
+        // The two are the whole line: `IsScriptedConditionalBranch` is every condition but `BSR`'s
+        if (IsScriptedConditionalBranch(op))
         {
-            // the word form's displacement is the queue's own word (`bbcw1` takes it out of
-            // `m_dbin`) — peeked here, consumed where the branch decides what to do with the
-            // stream: free when taken (`bbci3` and the target's pair are the only reads), a real
-            // fetch when falling through (`bbcw3` + `malw3` refill at `m_pc + 2`), 5 + 9 records
-            displacement = (short)_ir;
+            await BranchAsync(op);
         }
-        else if (displacement >= 0x80)
-        {
-            // the 68000 has no 32-bit branch form: 0xFF is a displacement of −1, not an escape (adding
-            // the 68020's long form here turned every "branch back one byte" into a four-byte read)
-            displacement -= 0x100;
-        }
-
-        if (_busFaulted) return;
-
-        // the target is relative to the address after the opcode word (UM §2.2's branch rule)
-        long target = opcodeAddress + 2 + displacement;
-
-        if (Condition(condition))
-        {
-            await ClocksAsync(2);                                   // taken: 10 clocks, 2 of them its own
-
-            if (wordForm)
-            {
-                await JumpWordAsync(0);                             // free: the stream is abandoned
-                if (_busFaulted) return;
-            }
-
-            // an odd target's fault is `bbci3`'s read, and `m_pc` has not moved since the boundary:
-            // it saves the extension word's own address (`opcode + 2`), not the word behind the queue
-            // — the one measured record of the family (a rel16 branch to an odd address, saved
-            // `00de2886` for an opcode at `00de2884`)
-            FrameSavesOnFetch(_opcodeAddress + 2);
-            await RefillAsync((uint)target);
-            if (_busFaulted)
-            {
-                // the refill's first read is the branch's own (`bbci3`), so an odd target pays the
-                // aborting state's 4 on top of the abandoned cycle's (669 records of the file)
-                await ChargeAbortedReadAsync();
-                return;
-            }
-        }
-        else
-        {
-            await ClocksAsync(4);                                   // not taken: 8 clocks, 4 of them its own
-
-            if (wordForm)
-            {
-                await FetchAsync();                                 // the fall-through's own read
-                if (_busFaulted) return;
-            }
-        }
-
     }
 
     // ---- lines 8 … D: the two-operand families ---------------------------------------------
