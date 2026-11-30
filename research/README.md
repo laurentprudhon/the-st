@@ -14,6 +14,7 @@ that superseded it.
 | `research/68000-silicon/`, `research/blitter-silicon/`, `research/gstmcu-silicon/`, `research/gstshifter-silicon/` | the die pictures, schematics and nomenclature behind the four silicon studies — supporting material, cited by those studies |
 | `research/magazines/` | the magazine census by country, and what the OCR pass made readable |
 | `research/vendor/` | pinned upstream sources (the 68000 microcode listing and its generator); git-ignored, fetched by `scripts/fetch-m68000-microcode.sh` |
+| `research/ledger.json` | the campaign's citation ledger — 112 ids, one per URL, stable for the whole campaign; the snapshot `book/appendix/D-sources.md` renders (the working copy is shared across the project's devices) |
 | `research/archive/` | the epoch-1 documents that the book supersedes, moved here on 2026-11-30, each with a header naming its successor |
 
 ## 2. The archive, and where the epoch-1 documents went

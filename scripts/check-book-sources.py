@@ -15,6 +15,7 @@ Checks
                 the file the `code` cell names, the row ids the register actually carries
   7 register-copy Part 4.7's `row` tables against `design/emulator-limitations.md`: every non-settled
                 row printed once, in the table its state names, and no settled row printed
+  8 appendix-render A, B and D equal what `book/tools/render-appendices.py` renders from the tree
 
 Citations are numbered **per chapter**, in `## Where this comes from`: a reader can follow any
 chapter without another file open. Paths in the `tos1x` tree and in EmuTOS are external and are
@@ -335,6 +336,43 @@ def check_register_copy(ch: Chapter) -> list[str]:
     return out
 
 
+# --- the appendices that are generated -------------------------------------------------------
+# A, B and D are rendered from the repository's own records by book/tools/render-appendices.py.
+# The check is the file against a fresh render, so a hand edit or a moved source cannot pass
+# silently — and C, which is written prose, is not in this table.
+APPENDIX_RENDER = {"A-pin-tables.md": "A", "B-the-unknowns.md": "B", "D-sources.md": "D"}
+
+
+def _renderer():
+    import importlib.util
+    path = ROOT / "book" / "tools" / "render-appendices.py"
+    spec = importlib.util.spec_from_file_location("render_appendices", path)
+    assert spec is not None and spec.loader is not None, path
+    mod = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(mod)
+    return mod
+
+
+def check_appendix_render(ch: Chapter) -> list[str]:
+    """A generated appendix must equal what the generator renders from the tree."""
+    name = ch.path.name
+    kind = APPENDIX_RENDER.get(name)
+    if kind is None:
+        return []
+    try:
+        mod = _renderer()
+        want = {"A": mod.render_A, "B": mod.render_B, "D": mod.render_D}[kind]()
+    except Exception as exc:  # a missing source is the chapter's problem, not the run's
+        return [f"appendix-render: could not render `{name}` ({type(exc).__name__}: {exc})"]
+    have = "\n".join(ch.lines) + "\n"
+    if have == want:
+        return []
+    a, b = have.splitlines(), want.splitlines()
+    first = next((k for k in range(min(len(a), len(b))) if a[k] != b[k]), min(len(a), len(b)))
+    return [f"appendix-render: `{name}` differs from the generator at line {first + 1}; "
+            f"run book/tools/render-appendices.py"]
+
+
 def check_citations(ch: Chapter) -> list[str]:
     """A chapter cites either by number or by path.
 
@@ -438,7 +476,8 @@ def main() -> int:
         problems = check_structure(ch) + check_provenance(ch)
         p, ext = check_paths(ch)
         external += ext
-        problems += p + check_citations(ch) + check_model_table(ch) + check_register_copy(ch)
+        problems += (p + check_citations(ch) + check_model_table(ch) + check_register_copy(ch)
+                     + check_appendix_render(ch))
         if not a.no_manifest:
             problems += check_manifest(ch, root)
         name = f.relative_to(ROOT) if ROOT in f.parents else f

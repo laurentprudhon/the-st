@@ -313,13 +313,13 @@
       "id": "A",
       "file": "appendix/A-pin-tables.md",
       "title": "Pin tables",
-      "status": "planned"
+      "status": "written"
     },
     {
       "id": "B",
       "file": "appendix/B-the-unknowns.md",
       "title": "The unknowns",
-      "status": "planned"
+      "status": "written"
     },
     {
       "id": "C",
@@ -331,7 +331,7 @@
       "id": "D",
       "file": "appendix/D-sources.md",
       "title": "Sources",
-      "status": "planned"
+      "status": "written"
     }
   ]
 }

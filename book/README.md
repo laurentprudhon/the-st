@@ -19,6 +19,7 @@ superseded it.
 | **I am implementing an emulator** — how does this project model time and the chips | Part 4, after Part 3; what the model has of each part is 4.4–4.6, the register of what nobody knows is 4.7, and the file that owns a behaviour is 4.8. |
 | **I am programming the 68000** — instruction by instruction, with cycles and bus signals | Part 5, alone. It needs nothing before it. |
 | **I am programming TOS** — which call, what it promises, what it does to the hardware | Part 6, then the bridge table in 6.10. |
+| **I want a lookup** — a pin, a source, a word, an open question | Appendix A (every part's pins), D (the ledger and the paths), C (the vocabulary), B (what nobody knows, and what would settle it). |
 
 ## The parts
 
@@ -64,7 +65,7 @@ the truth about the book's own subject more than a tidy story.
 ## Building and checking
 
 ```sh
-scripts/verify-book.sh                    # the gate: manifest, six checks per chapter, the fixtures
+scripts/verify-book.sh                    # the gate: manifest, eight checks per chapter, the appendices, the fixtures
 scripts/verify-book.sh book/part-2/2.2-the-chips.md   # one chapter
 python3 scripts/generate-book-manifest.py # regenerate the manifest from the brief's tables
 ```
