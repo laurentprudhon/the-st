@@ -188,6 +188,15 @@ an address register, `483a`–`483f` for PC-relative, immediate and the invalid 
 no script in the ROM and no record in either corpus, and the handler had run them against address 0 —
 `TAS`'s mode 1, row 81, one family over and six encodings wider.
 
+**`#125` re-blessed the pair on the owner's blessing** (2026-11-30, the drive in the machine, `66d2dfb`:
+TOS finds two drives, so its boot takes a different path through the FDC probe). `run.digest` is now
+`01dd3918d024a164317d9f932da68f2d198f6dfe450072f76f2e4ad74ef42c87` with `run.stream`
+`f4b8d6ff174ebd03479bbf4d808ce3da1b468a058e54283df4df685650f00459`; unlike every re-bless before it,
+**the desktop frame moved too** — 602 → 603, `_frclock_at_desktop` 596 → 597, 34 122.2 → 34 316.9 pops a
+frame — which is the shape of a *machine* that changed rather than a placement inside one instant, and the
+corpus stays 317 500 / 317 500 on both columns. The pair this replaces (`b78fe7c2…` / `4378575c…`, in force
+since `3a3b2a7`/`0c26c32`) is history.
+
 **The corpus is closed on both columns, so what is left there is not a family's.** The two corpora's
 own disagreements, which must never be subtracted from MAME's, are the whole of CLK's residue and they
 are now measured per shape (row 81's session, `--clocks` grouped by the record's own operand text):

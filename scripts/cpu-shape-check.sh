@@ -44,15 +44,15 @@ cd "$root" || exit 1
 EXPECT_MAME_TOTAL=317500
 EXPECT_MAME_EXACT=317500
 EXPECT_MAME_FILES=127
-# The blessed pair. Re-blessed 2026-11-29 at the MOVEM port (`a3f8161`, rebased): the instruction's closing
-# read now lands **after** the walk (`mmrw2`/`mmaw2`+`mmrw3`, where the handler prefetched it before
-# the last transfer) and a long `-(An)` store writes its low word first (`push4` before `push5`) — so
-# EmuTOS's own MOVEMs re-order bus cycles inside one instant: the desktop frame (602), `_frclock`
-# (596), the pops, the instructions and the bus cycles are all unmoved, and the parent `9242b73` still
-# reproduces `7f146ce6… / 71ea4c13…`. The owner's blessing.
-EXPECT_DIGEST=b78fe7c2
-EXPECT_STREAM=4378575c
-EXPECT_DESKTOP=602
+# The blessed pair. Re-blessed 2026-11-30 for `#125` (the drive in the machine, `66d2dfb`): TOS now
+# finds two drives, so its boot takes a different path through the FDC probe — the desktop frame (603),
+# `_frclock` (597), the 34 316.9 pops a frame and the instruction and bus-cycle counts all move with it,
+# which is a *machine* that changed and not a placement. The parent `66d2dfb` reproduces
+# `01dd3918… / f4b8d6ff…` exactly in a worktree, and the owner blessed that pair on 2026-11-30.
+# (The pair this replaces — `b78fe7c2… / 4378575c…`, desktop 602 — was the MOVEM port's, `a3f8161`.)
+EXPECT_DIGEST=01dd3918
+EXPECT_STREAM=f4b8d6ff
+EXPECT_DESKTOP=603
 G8_SLACK=0.3
 G8_BUDGET=10.0
 # The freeze test's mode: `audit` while the surface is still the pre-#85 one (a divergence list is
