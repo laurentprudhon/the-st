@@ -451,6 +451,23 @@ Then stop: a moved pair is the owner's re-bless (`the-st-94-port-next.md` §2), 
 and the re-bless edits `EXPECT_DIGEST`/`EXPECT_STREAM`/`EXPECT_DESKTOP` in `scripts/cpu-shape-check.sh`
 and nothing else in that file.
 
+**A port whose whole content is an idle's position has no witness but the fold.** `cpu-tests --trace`
+prints the core's **bus cycles only** — the `n` rows are the *corpus's*, and the `cycles:` line counts
+non-`n` rows on both sides (`CpuTestsCommand.cs`) — so a state that spends clocks and touches nothing
+(`leax0`/`leax4`, `peax0`/`peax4`) cannot be placed from a trace, and "first difference at row 0" on a
+record with internal clocks is the instrument, not a placement. Read the side from the listing and let
+the boot grade it: the `LEA`/`PEA` port was 2 500 / 2 500 and exact-clock on both files before and after,
+and moved the bar's desktop figure 603 → 640.
+**Prove "timing, not a value" with a trace diff, not with the counters**, and read the divergence by
+kind: single-instruction differences at an interrupt's preemption point are *phase* (the 4-clock IPL
+rule — 3 393 of them here from frame 11), while a divergence longer than two instructions is a real
+path change, i.e. a device answered differently (here the first is at frame 302, the FDC status poll at
+`e02fda`/`e02fe2`). And **check the desktop figure before believing it moved the machine**: the harness
+detects the desktop from a **once-per-frame PC sample** (`BootCommand.cs:319`), so a tree can *execute*
+the desktop text at the same frame as its parent and still be reported 37 frames later — replaying the
+sampling over the two `boot --trace` streams (the last instruction before each `k × 640 000` ticks)
+reproduces the reported 603 and 640 exactly, and both trees enter `e2b394` at frame 601.
+
 **A third:** measure *which* placement moved before writing it down. The instruments separate cleanly —
 `--trace <record>` on both trees for the bus order (a memory shift is `r operand, r prefetch, w write` in
 the reference and was `r, w, r`), `--reads` over a whole file for the fetch addresses (identical on both

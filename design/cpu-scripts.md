@@ -131,6 +131,8 @@ size (`IsScriptedSingleOperandLong`, `IsScriptedSingleOperandWord` and `IsScript
 | `ASR`'s C and X past the width (all three sizes) | the `lastOut` rule in `Shift` | 6 lines | 534 (`ASR.b`), 292 (`ASR.l`), 465 (`ASR.w`) | the two small files 2 500 / 2 500 (they were already exact-clock: this was flags alone), `ASR.w` 2 500 |
 | `MOVEfromSR` / `MOVEtoCCR` / `MOVEtoSR` — two scripts, one method | 8 EA shapes × 3 blocks | ~150 (`MoveToStatusAsync`, `StatusWriteRefillAsync`, `FrameCounterForExtensionShape`) | 2 500 a file, three files | **2 500 / 2 500** each (were 2 251 / 2 211 / 2 377), **every record exact-clock** (was 163 / 159 / 1 360) |
 | `Bcc`'s odd-target frame (one record, a rel16 branch to an odd address) | `bbci3` | 1 line (`FrameSavesOnFetch(_opcodeAddress + 2)`) | 1 | **5 000 / 5 000** (`Bcc` and `DBcc`), and its clock column is untouched: 3 715 exact both sides — the branch shapes are still the table's, not a script's |
+| `LEA` (seven forms: `(An)`, `(d16,An)`, `(d8,An,Xn)`, `(xxx).w`, `(xxx).l`, `(d16,PC)`, `(d8,PC,Xn)`) | 7 | ~90 (`LeaAsync`) | 2 500 in `LEA` | **2 500 / 2 500**, exact-clock unchanged — the port moves *where* the indexed 2 clocks sit, not the total |
+| `PEA` (the same seven) | 7 | ~130 (`PeaAsync`) | 2 500 in `PEA` | **2 500 / 2 500**, exact-clock unchanged — **the read lands before the two stores** for five of the seven classes |
 `MOVEM` was the one row of this table that was **not a script**, and it is the honest counter-example to the
 recipe: the family's loop was already the right shape and every clock of it is a bus read, so what the
 corpus caught was three *placements*. (`#94`'s fourth port wrote the family as four scripts over the
@@ -148,6 +150,27 @@ last register — `fc 5`, 4 clocks — and 1 331 clean records were exactly that
 one was already exact. No charge was added to `M68000.Timing.cs`: the table's `MOVEM` row was right all
 along, and `movem_*_list` has **zero idle states** (`10 bus accesses, 0 idle`), which is what the class
 listing says before any clock is measured.
+
+`LEA` and `PEA` are the two **pure-address** families, and they are the campaign's cleanest case of a
+port whose whole content is a *placement*: either file was 2 500 / 2 500 state and 2 500 exact-clock
+before and after, because the totals do not move — only *where* inside the instruction an access sits,
+which `cpu-tests` cannot see. Two facts, both the listing's: the indexed block's first 2 clocks are
+spent **before** the index word is read (`leax0`/`peax0`) and its second 2 after the address is built
+(`leax4`/`peax4`), where `EaAddressAsync`'s charge rides `prefetch: true` — read first, then charge; and
+`PEA` **reads the instruction stream before it pushes** for `(An)`, `(d16,An)`, `(d8,An,Xn)` and the two
+PC-relative classes (`peaa1`, `pead3`, `peax5`), while the two absolute classes store first and read last
+(`mawl3` ends on `m_pc + 2`). The illegal half is the third fact: modes 0, 1, 3, 4 and mode 7's four data
+registers have no script and no table entry for either family, and the EA machine answered address 0 —
+`LEA D0,A0` wrote 0 into an address register. Both trap vector 4 now, inside the method where the class
+is decided. **The folds move** — and the traces say why, and say that the *desktop frame* is the bar's own
+sampling: both trees execute the desktop text first at the same frame (601), while the harness's
+`frames_to_desktop` is the first frame whose once-per-frame PC sample lands in the desktop's text
+(`BootCommand.cs:319`), which reads 603 against 640 for that reason alone. The machine's own
+divergences are phase-only at interrupts from frame 11 and a real path change from frame 302 in the
+FDC status poll (`e02fda`/`e02fe2`), where a 2-clock phase becomes a different poll count. So the
+port's whole content is *when inside an instruction the accesses sit*, and the corpus — which grades the
+CPU alone — cannot see it. The pair is the owner's to bless.
+
 
 Row 79 completed the table — MAME's corpus is now 317 500 / 317 500 — and three of its five findings are
 about the *frame's saved counter*, which is the one thing a shape table cannot express. `CMPM` moves

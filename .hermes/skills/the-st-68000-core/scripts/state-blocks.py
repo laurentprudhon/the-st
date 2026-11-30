@@ -11,6 +11,9 @@ where the statements are the listing's own, with the engine's boilerplate droppe
 collapsed — i.e. the text a state line pastes, in order. Add the charge from
 `scripts/comment-states.py --index` and pad to column 104.
 
+Set `THE_ST_ROOT` to the tree you are converting in (a worktree, not the primary checkout): the microcode
+lives under `<root>/research/vendor/m68000`.
+
 Dropped (what the convention elides): `m_base_ssw`, the suspension block and its `m_inst_substate`,
 every `m_icount`, the odd-address branch, `set_ftu_const()`, `m_inst_state = …`, the `m_next_state`
 trace lines, `m_irc = m_edb` / `m_dbin = m_edb`, and the per-state `// alu r=…` comment. A read
@@ -29,7 +32,8 @@ import sys
 ROOT = os.environ.get("THE_ST_ROOT", "/opt/data/the-st")
 WALK = os.path.join(ROOT, "scripts", "microcode-walk.py")
 
-LABEL = re.compile(r"^// ([0-9a-f]{3}) ([a-z][a-z0-9_]*)$")
+# A state's name may carry `#` (`e#w1`, `o#l1`); without it those states print as nothing.
+LABEL = re.compile(r"^// ([0-9a-f]{3}) ([a-z][a-z0-9_#]*)$")
 BOILER = re.compile(
     r"^(m_base_ssw\s*=|m_edb\s*=\s*m_(opcodes|program)\.|m_icount\s*[-+]?=|if\(|else$|\}|"
     r"return;|m_inst_substate|m_inst_state\s*=|set_ftu_const\(\)|m_next_state|m_irc = m_edb|"

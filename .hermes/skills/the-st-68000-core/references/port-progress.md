@@ -10,15 +10,26 @@ record.
   stayed closed through every port so far (a port moves placements, not totals — see
   `references/comments-pass.md` §6).
 - The **comments pass has no script family left**: every red shape is a handler, so it waits on its
-  port. `scripts/comments-inventory.py --jobs 10` on the `BCD` tree reads **70 of 1 331 shapes
-  red — 35 with states missing, 35 order-test only**.
+  port. `scripts/comments-inventory.py --jobs 10` on the `LEA`/`PEA` tree reads **56 of 1 331 shapes
+  red — 21 with states missing** (`EXG` 3, `Bcc` 2, `MOVEP` 4, and one each of `DBcc`, `EXT`, `LINK`,
+  `MOVEQ`, MOVE from/to USP, `RTE`, `RTR`, `RTS`, `STOP`, `SWAP`, `TRAPV`) **and 35 order-test only**
+  (`DIVU`/`DIVS`/`MULS` 11 each and the two `ILLEGAL_LINE` entries, which are the owner's).
 - Ported so far: `MOVE`/`MOVEA`, the ALU longs, the operand pair and the memory tail, the word/byte EA
   class, the immediates, the quicks, the single-operand five, `CMP`/`CMPM`, `MUL`/`DIV`, `JSR`/`JMP`,
   `CHK`, `ADDA.w`/`SUBA.w`, `ADDX`/`SUBX`, the status moves, the **bit operations** (69 shapes, five
   methods), the **shifts and rotates** (104 shapes, eight methods), **`MOVEM`** (28 shapes, five
-  methods), **`Scc` + `TAS`** (16 shapes, two methods) and the **packed-decimal group** (`NBCD` 8,
-  `ABCD` 2, `SBCD` 2 — 12 shapes, three methods). `IsScripted*` in `M68000.Scripts.cs` is the ledger —
-  one predicate per family, and a family's row in `M68000.Timing.cs` goes when its script lands.
+  methods), **`Scc` + `TAS`** (16 shapes, two methods), the **packed-decimal group** (`NBCD` 8,
+  `ABCD` 2, `SBCD` 2 — 12 shapes, three methods) and **`LEA` + `PEA`** (7 + 7 shapes, two methods —
+  held local, see below). `IsScripted*` in `M68000.Scripts.cs` is the ledger — one predicate per
+  family, and a family's row in `M68000.Timing.cs` goes when its script lands.
+- **`LEA`/`PEA` are ported on `94-comments` and NOT pushed** (`3ac0cce` and the `docs(#94)` commit beside it): both files were
+  exact-clock before and after, and the *boot* moved anyway — `.digest`/`.stream` both new — because
+  the port moves bus instants inside the instruction, and the machine notices phase only where a device
+  is sampled (interrupt acceptance; the FDC status poll, first real path change at frame 302). The
+  **desktop figure is the bar's own sampling artefact**: `frames_to_desktop` is the first frame whose
+  once-per-frame PC sample lands in the desktop text (`BootCommand.cs:319`), and both trees execute
+  `e2b394` first at frame 601. Re-cut the bar on the pair, and re-express the desktop row before it is
+  used again.
 - **The fold bar is the parent's, and it is not always `main`'s.** The `MOVEM` pair
   (`b78fe7c2…` / `4378575c…`, desktop 602) was `main`'s until `#125` put the drive in the machine:
   its drive detection moves the boot to `01dd3918…` / `f4b8d6ff…`, desktop 603, 34 316.9 pops a frame,
@@ -139,20 +150,29 @@ named once in a method — `bcsr2`'s ruling in the bit operations, one family ov
 
 | family | shapes | | family | shapes |
 |---|---|---|---|---|
-| `LEA` / `PEA` | 7 / 7 | | `MOVEP` | 4 |
-| `EXG` | 3 | | `Bcc` | 2 |
+| `MOVEP` | 4 | | `EXG` | 3 |
+| `Bcc` | 2 | | | |
 | one each: `DBcc`, `EXT`, `LINK`, `MOVEQ`, MOVE from/to USP, `RTE`, `RTR`, `RTS`, `STOP`, `SWAP`, `TRAPV` | 12 | | | |
 
 The 35 order-test-only shapes are `DIVU`/`DIVS`/`MULS` (11 each — the loop-listing question) and the two
 `ILLEGAL_LINE` entries; they are the owner's, not a work queue.
 
-## 6. Next: `LEA` and `PEA` (14)
+## 6. Next: `MOVEP`, `EXG`, `Bcc` (9 shapes), then the twelve
 
-Both are **pure-address** families and `IndexedBlockIdleAsync` already carries their second indexed idle
-in the handler (`leax0`/`leax4`, `peax0`/`peax4`), so the port is mostly `leax0`–`leax4` + `lead1`/`lead2`,
-`peax0`–`peax5` + `paaw1`/`paaw2` + `pead1`–`pead3`. Then `MOVEP` (4), `EXG` (3), `Bcc` (2) and the
-twelve one-shape families — the smallest are `RTS`/`RTR`/`RTE`/`STOP`/`TRAPV`/`SWAP`/`EXT`/`LINK`, whose
-listings are two to five states and whose methods already exist as handlers.
+`LEA`/`PEA` landed (`1c039c5`) and left one lesson worth carrying: **a port can be invisible to both
+corpus columns and still move the boot** — see §0's paragraph. `MOVEP` is four byte accesses and no
+residue (`M68000.Timing.cs` already answers 0, and its 5 000 records are exact), so the port is the
+*names* plus whatever placement its listing turns out to have; `EXG` is `exge1`/`exge2`… and `Bcc` is
+`bbcw1`/`bbcw3`, both two- and three-state listings. The twelve one-shape families are the smallest
+(`RTS`/`RTR`/`RTE`/`STOP`/`TRAPV`/`SWAP`/`EXT`/`LINK`), and the returns already pay their
+`ChargeAbortedReadAsync` from row 82's session.
+
+**Two instrument traps from the `LEA`/`PEA` batch:** `cpu-tests --trace` prints the core's **bus
+cycles only**
+(the `n` runs are the corpus's rows, `CpuTestsCommand.cs:641`), so an idle's side of a read cannot be
+graded there — listing and fold are the witnesses; and `--complete`'s "no states in the listing" is the
+ROM's own illegal set, so sweep the whole opcode block (8 of `LEA`'s 64 are illegal, and `41c8` is
+mode 1, not `LEA (A0)` — that is `41d0`).
 
 ## 7. Verification, unchanged
 
