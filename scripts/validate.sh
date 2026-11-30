@@ -206,6 +206,19 @@ else
     bad "scu-registers — see $stampdir/check-scu-registers.log"
 fi
 
+# ---- the SCU's phases (#133) ---------------------------------------------------------------
+# The timetable is a decode of a phase ring, and the ring is one macro cell whose internals no
+# netlist shows — so the model's vocabulary is the grid, not a gate graph. The rows are sheet 48's
+# waveform in the chart's own numbers (RAS at 0 and 8, CAS two numbers later, DCYC one number after
+# TIME1) and ADR 0009's answering rule recomputed in the check; the chip's functions are called and
+# never asked for the expected value. Pure arithmetic, no emulation.
+step "phases — RAS at phase 0, CAS at 2, DCYC one after TIME1, TIME0's polarities (#133)"
+if harness Debug check-phases | tee "$stampdir/check-phases.log"; then
+    ok "phases: $(grep -c '   ok ' "$stampdir/check-phases.log") assertions"
+else
+    bad "phases — see $stampdir/check-phases.log"
+fi
+
 # ---- the witness (#132) --------------------------------------------------------------------
 # The boot pair says *that* something moved and never what, and it cannot see anything the machine
 # does not record: a register nobody reads, the counters between records, `nextDeadline` at all. These

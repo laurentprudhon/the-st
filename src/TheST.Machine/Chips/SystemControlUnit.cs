@@ -30,8 +30,13 @@ public sealed partial class SystemControlUnit : Chip
     public const int LinesPerFrame = Ticks.LinesPerFrameRounded;
 
     // ---- the display window (design/video.md §3) ------------------------------------------
-    /// <summary>Cycles into the line at which <c>DE</c> is asserted (28 pixel clocks = 56 ticks).</summary>
-    public const int DeAssertOffset = 56;
+    /// <summary>
+    /// Ticks into the line at which <c>DE</c> is asserted: three windows and one slot — 28 pixel clocks
+    /// of two ticks each (video.md §3). The offset is a comparison against the line's phase, not a
+    /// schedule: the window opens when this chip's own clock says so, and the arithmetic is the phase
+    /// grid's rather than a literal.
+    /// </summary>
+    public const int DeAssertOffset = (3 * CycleTicks) + SlotTicks;
 
     /// <summary>The display area: 320 low-res pixels at 4 ticks each.</summary>
     public const int DisplayTicks = 320 * 4;
@@ -216,7 +221,7 @@ public sealed partial class SystemControlUnit : Chip
                 // external slot names a different record once anything was trimmed in between (the
                 // first symptom was a dead bus: three cycles started, no answer, the CPU suspended).
                 _assertionSeq = record.Seq;
-                _answerInstant = NextExternalSlot(record.Instant);
+                _answerInstant = AckStrobe(record.Instant);
             }
 
             _busSeenSeq = record.Seq;
@@ -429,17 +434,6 @@ public sealed partial class SystemControlUnit : Chip
     }
 
     // ---- the bus --------------------------------------------------------------------------
-
-    /// <summary>
-    /// The answering instant lies on the external slot grid: the next boundary at or after one full bus
-    /// cycle past the assertion (ADR 0009's "round up to 4 clocks", and the whole wait-state model).
-    /// </summary>
-    static long NextExternalSlot(long assertion)
-    {
-        long earliest = assertion + CycleTicks;
-        long aligned = ((earliest + CycleTicks - 1) / CycleTicks) * CycleTicks;
-        return aligned + SlotTicks;
-    }
 
     void PerformBusCycle(long instant)
     {

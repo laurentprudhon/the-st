@@ -67,6 +67,9 @@ internal static class Program
             case "check-scu-registers":
                 return RegisterChecks.Run();
 
+            case "check-phases":
+                return PhaseChecks.Run();
+
             case "check-scu-trace":
 #if DEBUG
                 return ChipTraceChecks.Run(ChipTraceChecks.Kind.Scu, args[1..]);
@@ -171,6 +174,9 @@ internal static class Program
               check-scu-registers                #133: the System Control Unit's register block — the
                                                  read nets written down once, $FF8000–$FF8265 swept,
                                                  and no address answers that the design did not name
+              check-phases                       #133: the eight phase outputs as values of the chip's
+                                                 clock — RAS at phase 0, CAS at 2, DCYC one after
+                                                 TIME1, the slot classes TIME0's two polarities
               check-scu-trace [--re-bless] [--scripted-only | --boot-only] [--boot N]
                                                  #132: the witness — one line per System Control Unit
                                                  wake (a golden), and the boot's per-wake hash chain.
