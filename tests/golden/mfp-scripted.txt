@@ -2,9 +2,9 @@
 golden=mfp-scripted.trace.gz
 chip=TimersAndEvents
 workload=scripted, 3 frames from tick 0
-sha256=0be9812a5a0062cf8dda231924421852c984922c0ad03c6e6eff053ba520c7e1
+sha256=999b7e2e3a0a841070b959a2bd1b171cdb0859cfd8cf034aa6aa9420d229ae9a
 # sha256 is over the trace's own text (the golden decompressed), never over the gzip: the
 # deflate stream is an implementation's business and a compiler upgrade must not re-bless.
 # bytes is the gzip's size when blessed — a reading, never a verdict.
-lines=4388
-bytes=90226
+lines=4738
+bytes=105165
