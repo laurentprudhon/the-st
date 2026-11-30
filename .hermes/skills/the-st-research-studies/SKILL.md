@@ -284,8 +284,15 @@ the root.
     with a dated block — never a chapter that cites a heading the invariant beneath it already overturned.
 - **Part 6 (TOS) has one extra rule**: a claim about an implementation says *which* tree — real TOS 1.62 by `file:line`
   in `th-otto/tos1x` (pinned `7c6680d`; its build is byte-identical to the shipped ROM, which is what makes the source
-  authoritative), EmuTOS by `src/…:line`. EmuTOS's routine is never presented as Atari's, and `tos1x` (no licence,
+  authoritative), EmuTOS by `file:line` in `roms/emutos-1.4/src/` (the 1.4 archive unpacked in the tree, so the path
+  opens and the checker resolves it; `roms/emutos` is not in `EXTERNAL`). EmuTOS's routine is never presented as Atari's, and `tos1x` (no licence,
   Atari-derived) is cited, never vendored.
+- **An EmuTOS comparison is made on the machine the book models, never on "EmuTOS" in general.** 1.4 ships *one*
+  Atari image for every model and detects the machine at boot (`bios/machine.c`, `has_blitter`), with the STE's arms
+  behind `CONF_WITH_STE_SHIFTER` (`include/config.h`) and `CONF_WITH_BLITTER`; TOS 1.62 UK is the STE's own image. So a
+  chapter's EmuTOS column prints the arm a **1040 STE** takes — 8 MHz, PAL, 16 colours, blitter present, DMA sound —
+  and a TT or Falcon path printed as this machine's is Part 6's fatal error in a new form. Where a routine branches on
+  the detected model, name the branch it took.
 - **The chapter procedure is `references/book-chapter.md`** — the provenance line's five forms, the gate's real
   checks, the audit table's verdict vocabulary, and the two-pass rule. Load it before writing a chapter; it is the
   difference between a chapter that passes the gate and one that can be trusted. **§8 is the Part-4 state chapter** —
