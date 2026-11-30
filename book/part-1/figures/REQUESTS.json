@@ -1,15 +1,5 @@
 [
   {
-    "id": "F-1.1-a",
-    "file": "figures/1.1-the-ste.jpg",
-    "title": "A 1040STE, front three-quarter",
-    "size": [
-      1280,
-      860
-    ],
-    "spec": "An Atari 1040 STE — the badge reading '1040 STE' legible — front three-quarter, keyboard and drive slot visible, plain or neutral background. A photograph or a museum image. It must not be a 1040ST: the badge is what distinguishes them and this book is about the STE."
-  },
-  {
     "id": "F-1.2-a",
     "file": "figures/1.2-rear-panel.jpg",
     "title": "The rear panel, every connector visible",

@@ -19,6 +19,7 @@ import datetime as dt
 import hashlib
 import json
 import re
+import struct
 import sys
 import time
 import urllib.error
@@ -56,7 +57,8 @@ def api(params: dict) -> dict:
 
 
 def info(title: str) -> dict:
-    d = api({"titles": title, "prop": "imageinfo", "iiprop": "url|size|extmetadata"})
+    d = api({"titles": title, "prop": "imageinfo", "iiprop": "url|size|extmetadata",
+             "iiurlwidth": WIDTH})
     pages = d.get("query", {}).get("pages", {})
     if not pages:
         raise SystemExit(f"not found: {title}")
@@ -70,6 +72,10 @@ def info(title: str) -> dict:
         "commons_title": page["title"],
         "commons_page": f"https://commons.wikimedia.org/wiki/{urllib.parse.quote(page['title'].replace(' ', '_'))}",
         "source_url": ii["url"],
+        # Commons now serves thumbnails only at the widths on its own list, so the rendition we store may be
+        # wider than WIDTH: record the width the API says it produced, not the one we asked for.
+        "thumb_url": ii.get("thumburl"),
+        "thumb_width": ii.get("thumbwidth"),
         "width": ii["width"],
         "height": ii["height"],
         "licence": g("LicenseShortName") or "unstated",
@@ -80,12 +86,32 @@ def info(title: str) -> dict:
     }
 
 
-def fetch(title: str) -> bytes:
-    thumb = ("https://commons.wikimedia.org/wiki/Special:FilePath/"
-             + urllib.parse.quote(title.replace("File:", "").replace(" ", "_"))
-             + f"?width={WIDTH}")
-    time.sleep(1.5)
-    return polite(thumb, timeout=120, binary=True)
+def stored_size(data: bytes) -> tuple[int, int]:
+    """The rendition's real pixel size, read from the bytes — the API's width is a request, not a promise."""
+    if data[:8] == b"\x89PNG\r\n\x1a\n":
+        w, h = struct.unpack(">II", data[16:24])
+        return w, h
+    i = 2
+    while i < len(data) - 9:
+        if data[i] != 0xFF:
+            i += 1
+            continue
+        marker = data[i + 1]
+        if marker in (0xC0, 0xC1, 0xC2):
+            h, w = struct.unpack(">HH", data[i + 5:i + 9])
+            return w, h
+        if marker in (0xD8, 0xD9) or 0xD0 <= marker <= 0xD7:
+            i += 2
+            continue
+        i += 2 + struct.unpack(">H", data[i + 2:i + 4])[0]
+    raise SystemExit("cannot read the rendition's size")
+
+
+def fetch(thumb_url: str) -> bytes:
+    """Fetch the rendition the API named — never a URL built here, which Commons may refuse."""
+    if not thumb_url:
+        raise SystemExit("the API returned no thumbnail url")
+    return polite(thumb_url, timeout=120, binary=True)
 
 
 def main() -> int:
@@ -111,7 +137,7 @@ def main() -> int:
     target = ROOT / "book" / a.target
     target.parent.mkdir(parents=True, exist_ok=True)
     meta = info(a.title)
-    data = fetch(a.title)
+    data = fetch(meta["thumb_url"])
     target.write_bytes(data)
     digest = hashlib.sha256(data).hexdigest()
 
@@ -122,7 +148,8 @@ def main() -> int:
         "file": a.target.split("/", 2)[-1],
         "note": a.note,
         **meta,
-        "stored_width": WIDTH,
+        "stored_width": stored_size(data)[0],
+        "stored_height": stored_size(data)[1],
         "bytes": len(data),
         "sha256": digest,
     })
