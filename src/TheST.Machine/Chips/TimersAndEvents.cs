@@ -20,6 +20,7 @@ public sealed class TimersAndEvents : Chip
     long _cExpiry = long.MaxValue;
     long _dExpiry = long.MaxValue;    // Timer D arms nothing while the USART is a stub (ADR 0013, #63)
     long _cRemainder;
+    long _bRemainder;
     int _cCounter;
     int _dCounter;
     int _bCounter;
@@ -72,6 +73,7 @@ public sealed class TimersAndEvents : Chip
         _irqAsserted = false;
         _cExpiry = long.MaxValue;
         _dExpiry = long.MaxValue;
+        _bExpiry = long.MaxValue;
         _bCounter = 0;
         _bLatch = 0;
         _cLatch = 0;
@@ -97,6 +99,11 @@ public sealed class TimersAndEvents : Chip
                 _selectSeq = select[index].Seq;
             }
 
+            if (Clock >= _bExpiry)
+            {
+                ExpireTimerB();
+            }
+
             if (Clock >= _cExpiry)
             {
                 ExpireTimerC();
@@ -104,7 +111,9 @@ public sealed class TimersAndEvents : Chip
 
             CountEventRecords();
 
-            await WaitFor(Math.Min(_cExpiry, _dExpiry), Wires.MfpSelect, _selectSeq, Wires.De, _deSeq);
+            // nextDeadline is the minimum over the counters that can assert a pending bit — A, B and C
+            // (design §2 and §8). Timer D is arithmetic by ruling (ADR 0013 §4), so it is not here.
+            await WaitFor(Math.Min(_bExpiry, Math.Min(_cExpiry, _dExpiry)), Wires.MfpSelect, _selectSeq, Wires.De, _deSeq);
         }
     }
 
@@ -418,7 +427,11 @@ public sealed class TimersAndEvents : Chip
         // Timer B: an event counter on DE while its mode bit is set, otherwise interval
         if ((_r[0x1B] & 0x08) != 0)
         {
+            // The counter counts `DE` records; no date. Clearing it is not tidiness: the stale date a
+            // previous interval write armed would otherwise fire once, at an instant nobody programmed,
+            // now that B is one of the deadlines `Run()` waits on.
             _bCounter = _r[0x21] == 0 ? 256 : _r[0x21];
+            _bExpiry = long.MaxValue;
         }
         else
         {
@@ -427,8 +440,8 @@ public sealed class TimersAndEvents : Chip
             _bCounter = bData;
             if (bDivider != 0)
             {
-                long remainder = 0;
-                long ticks = MfpClock.TicksFor((long)bData * bDivider, ref remainder);
+                _bRemainder = 0;
+                long ticks = MfpClock.TicksFor((long)bData * bDivider, ref _bRemainder);
                 _bExpiry = instant + Math.Max(1, ticks);
             }
             else
@@ -439,6 +452,35 @@ public sealed class TimersAndEvents : Chip
     }
 
     long _bExpiry = long.MaxValue;
+
+    /// <summary>
+    /// Timer B's own expiry — the same three steps as Timer C's, on source 8 and slot 3 (the slot the
+    /// `DE` count path already uses): the counter that expired is anchored, the pending bit is set, and
+    /// the next period is armed from the data register with the 625/48 carry kept.
+    ///
+    /// <para>
+    /// It exists because `nextDeadline` is "the minimum over the counters that can assert a pending bit
+    /// — A, B and C" (§2, §8): a register file whose `TBCR` mode table is the datasheet's, and whose
+    /// `TADR…TDDR` writes branch on bit 3, cannot compute a period and then never await it.
+    /// </para>
+    /// </summary>
+    void ExpireTimerB()
+    {
+        TimerBExpiries++;
+        Anchor(Channels.Slot(3, "timer B"), (ushort)_bCounter);
+        SetPending(8, Clock);
+
+        int bDivider = Divider(_r[0x1B] & 0x07);
+        if (bDivider == 0)
+        {
+            _bExpiry = long.MaxValue;   // stopped between the arm and the expiry: nothing to re-arm
+            return;
+        }
+
+        _bCounter = _r[0x21] == 0 ? 256 : _r[0x21];
+        long ticks = MfpClock.TicksFor((long)_bCounter * bDivider, ref _bRemainder);
+        _bExpiry = Clock + Math.Max(1, ticks);
+    }
 
     void ExpireTimerC()
     {

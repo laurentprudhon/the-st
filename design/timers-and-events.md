@@ -59,7 +59,9 @@ sixteen of its sources, over the one `IRQ` line (`U203.32`).
 | register writes and reads | `MFPCS` | per access | writes are one subscription each; reads answer the cycle |
 
 **An input with a driver is an arm of this chip's wake, never a cursor it advances itself.** `DE` is
-armed (`Run`: `WaitFor(min(cExpiry, dExpiry), MFPCS, select, DE, deSeq)`), because a cursor only moves
+armed (`Run`: `WaitFor(min(bExpiry, min(cExpiry, dExpiry)), MFPCS, select, DE, deSeq)` — **corrected
+2026-11-30, #136**: §2 printed `min(cExpiry, dExpiry)` while `_bExpiry` was computed and never awaited),
+because a cursor only moves
 when the chip is awake: a quiet chip then falls arbitrarily far behind a log that keeps being written,
 and the scan restarts at the window's oldest record instead of answering "nothing" — a silent loss no
 digest can see. #43's assertion 8 found it on `DE` (`a cursor at seq 380464 is below the window`) and
@@ -107,6 +109,21 @@ MFP clock    = 2.4576 MHz  (Y200, X1/X2 pins 17/18 — a third crystal, not CLK4
 - **Timer B** is an event counter, never a period: a prescaler-driven B would disagree with the beam on
   every line that is not exactly 2 048 ticks. Its expiries are the only Timer B instants; its *counts* are
   the `DE` records, which already exist (`crossings.md` §2).
+
+  > **Correction — 2026-11-30 (ticket #136).** The sentence above is true of *this board's use*, not of the
+  > part, and the model must not take it as a licence to compute a period and discard it: `TBCR`'s mode
+  > table is the datasheet's (`0000` stops, `0001`–`0111` are the seven prescalers, `1000` is event
+  > count), and `TADR…TDDR` writes already branch on bit 3. A program that writes `TBCR = 0x01` clocks
+  > Timer B from the prescaler, and until this ticket the model armed `_bExpiry` for exactly that case and
+  > never awaited it — `Run()` waited on `min(C, D)`, so the counter never expired while §2 and §8 both
+  > promised a deadline that was "the minimum over A, B and C". **Landed: B is armed.** `Run()` waits on
+  > `min(B, C, D)`, `ExpireTimerB` mirrors `ExpireTimerC` (anchor on slot 3, pending source 8, re-arm from
+  > the data register), the 625/48 carry is its own `_bRemainder` (the B path declared a local and dropped
+  > it), and the event-count branch clears `_bExpiry` so a stale interval date cannot fire once at an
+  > instant nobody programmed. **Measured, both ways:** the scripted leg shows `dl=none → 513069` at the
+  > `TBCR = 0x01` write and a `timerB` expiry there (`pend c000 → c100`), and the boot's own chain did not
+  > move by one wake — TOS leaves `TBCR` counting `DE`, so `bexp=none` throughout, which is the reading
+  > the witness's `bexp` field was added for.
 - **Timer A** is an event counter on `SINT`, at `TAADR` events.
 - **Timer D** counts and can be read back, and sets no pending bit while the USART is a stub.
 
@@ -282,7 +299,7 @@ subscription. Its changes are anchored (§8).
 | Log | Anchor at |
 |---|---|
 | the whole register file | **every software write** — register, value |
-| each counter | **every expiry** — C 200/frame, B one per `TBDR` events, A one per sound frame end at `TAADR`, D while it runs |
+| each counter | **every expiry** — C 200/frame, B one per `TBDR` events or one per period in interval mode, A one per sound frame end at `TAADR`, D while it runs |
 | `GPIP` | **every external level change** — the instant a pending bit moves with no write to blame |
 
 Every other instant is arithmetic: a counter's value between two expiries, the selected source (a pure
