@@ -462,3 +462,10 @@ A second trap of the same batch: **the surest sign a port is clock-neutral is th
 exact-clock before and after.** The bit operations were; what moved was the placement of the register
 form's 2/4 clocks (the listing charges them *after* the read, `_own` charged them before it) and the
 memory form's fetch-before-write. Expect the same of every family whose handler carried an `_own`.
+
+**A red folds row can be `main`'s and not yours.** The bar in `scripts/cpu-shape-check.sh` is a constant,
+and another session's landing can move the pair before its re-bless lands — `#125`'s drive detection did
+(`01dd3918…`, desktop 603, on a tree whose gate still wanted `b78fe7c2…` at 602). Run the **parent's own
+boot** in the detached worktree first: when the parent reads the same digest and stream as your child, the
+port moved nothing, the bar is stale, and the re-bless is asked for once with the commit that moved it
+named — never as your port's. Charging a session with someone else's placement re-litigates a ruled datum.

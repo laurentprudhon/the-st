@@ -607,7 +607,11 @@ shape — never a family's pass count, because these files were all green on sta
    charges one. `IndexedBlockIdleAsync` is the second, and it is the only place a *pure address* family
    takes a charge of its own.
 6. **`NBCD`'s register form ends on 2 clocks** (`nbcr3`: `set_8` + `m_icount -= 2`); the memory forms have
-   no such state and were exact. One `_own`.
+   no such state and were exact. One `_own`. **Correction — `#94`'s sixth port (2026-11-30):** the `_own`
+   is gone. `nbcr3` is named where it runs and spends its 2 through `IdleAsync`, and the memory form's
+   own 2 turned out to be **`asbb1`'s**, the source's decrement — the *first* state of the `-(Ay),-(Ax)`
+   shape, which the table's trailing `_own` charged after the store. This row is the residue session's
+   record, not the campaign's end state.
 7. **The bit operation's own charge is a function of the bit position**, and that is `LENGTH.md` §6's open
    datum, settled from CLK's source: `did_bit_op` sets `dynamic_instruction_length_ = int(bit > 15)` and
    `BCHG_BSET_Dn` spends `IdleBus(1 + …)` (`BCLR_Dn`: `2 + …`). 6 → 8 clocks above bit 15, static forms
