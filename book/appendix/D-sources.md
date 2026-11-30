@@ -2,24 +2,23 @@
 
 Where did any claim in this book come from — and what does a citation's number mean?
 
-> **In one page.** Two kinds of source stand behind the book. The first is outside the repository: **112** of them,
+> **In one page.** Two kinds of source stand behind the book. The first is the campaign's ledger: **112** entries,
 > one number each, stable for the whole campaign — a study's number 47 is this appendix's row 47, and the number
 > never changes when a chapter is added. The second is the repository's own: **71** files under `research/`,
-> `design/`, `docs/`, `scripts/`, `tests/` and `atari-st-hardware/`, each listed with the chapters that name it, so
-> a reader can go from a chapter to the file its claim was made from. What is not listed is deliberate: the vendors'
-> manuals, the vendored emulators and the two external TOS trees are documents a chapter opens at a sheet or a line,
-> not sources with a number.
+> `design/`, `docs/`, `scripts/`, `tests/` and `atari-st-hardware/`, each listed with the chapters that name it.
+> What is not an entry is deliberate: a service manual or a schematic is a document a chapter opens at a sheet, not
+> a work the campaign read once and numbered.
 
 ## 1. How to read a citation
 
 The book cites in one of two ways, and never both in one section. By path: a `*Sources:*` line names a repository file
-and its section, and §3 below is the index of those paths. By number: `[n]` is row `n` of §2, an external work — a
-vendor manual, a recovered design archive, a forum measurement, a paper. The numbering is the campaign's and is shared
-with the studies in `research/`, which is why an id quoted in a study resolves here: one URL, one id, for every
-document the project has read. The ledger itself is `research/ledger.json` — the snapshot this appendix renders, kept
-in the repository so that the book's citations do not depend on a file outside it.
+and its section, and §3 below is the index of those paths. By number: `[n]` is row `n` of §2, an entry of the
+campaign's ledger — a vendor manual, a recovered design archive, a forum measurement, a paper. The numbering is shared
+with the studies in `research/`, which is why a number quoted in a study resolves here: one entry per document read,
+one number, and the number never changes. The ledger itself is `research/ledger.json` — the snapshot this appendix
+renders, kept in the repository so that the book's citations do not depend on a file outside it.
 
-*Sources: `docs/handoffs/silicon-research-per-chip.md` §1 (the ledger's one-id-per-URL rule); `research/README.md` §3 (the studies and the chapters they feed); `research/ledger.json`.*
+*Sources: `research/ledger.json` (the entries and their ids); `research/README.md` §3 (the studies and the chapters they feed); `book/README.md` §"How this book is sourced".*
 
 ## 2. The ledger
 
@@ -144,7 +143,7 @@ in the repository so that the book's citations do not depend on a file outside i
 
 ## 3. The repository's own sources
 
-**71** files, each with the chapters that name it. A study's own title is in `research/README.md`; this table answers the other direction, from a chapter to what it read.
+**71** files, each with the chapters that name it. A study's own subject is in `research/README.md`; this table adds what that index does not carry — the design, docs and script files a chapter cites, beside the studies it also read.
 
 | path | what it is | the chapters that cite it |
 |---|---|---|
@@ -224,18 +223,19 @@ in the repository so that the book's citations do not depend on a file outside i
 
 ## 4. What is not listed, and why
 
-The vendored trees (`hatari/`, `neost/`, `steemsse-V4.2.0_R10/`) are checked in as documentation archives, and a
-chapter cites them at a file and a line — they are witnesses, not works with an id. The vendors' manuals and the
-service manuals stay in `atari-st-hardware/docs/downloads/` and are cited at a sheet, because a reprint of a manual is
-not a source. The two TOS trees (`th-otto/tos1x` at its pinned commit, and EmuTOS) are external and cited by
-`file:line` and `src/…:line`; the gate lists them and does not resolve them. Each of these has its own rule stated in
-the chapter that first needs it, and none of them is a URL the campaign's ledger tracks.
+The ledger tracks what the studies read, and that includes the emulators and the vendored trees: Steem SSE's
+distribution and its two IKBD documents are ids 70–72 — the last two are paths inside the vendored tree, entry for a
+file that has no URL — Hatari's sources are ids 29–33 and 42–45, and four EmuTOS files are ids 65–68. What is *not* an
+entry is the kind of document a chapter opens at a sheet: the service manuals, the schematics and the vendor
+datasheets in `atari-st-hardware/docs/downloads/` are primary documents, cited by sheet and page, and a reprint of a
+manual is not a work the campaign read once. The `tos1x` tree has no entry yet either: Part 6 pins it by commit and
+cites it by `file:line`, and the gate lists those paths without resolving them.
 
-*Sources: `book/README.md` §"How this book is sourced"; `docs/adr/0010-tos-image-provisioning.md` (the pinned TOS); `docs/handoffs/documentation-phase.md` §5 (the provenance rule).*
+*Sources: `research/ledger.json` (ids 29–33, 42–45, 64–72); `book/README.md` §"How this book is sourced"; `docs/adr/0010-tos-image-provisioning.md` (the pinned TOS); `docs/handoffs/documentation-phase.md` §5 (the provenance rule).*
 
 ## Where this comes from
 
 1. `research/ledger.json` — the campaign's ledger, 112 entries; the working copy is shared across the project's devices and this file is its snapshot.
 2. The `*Sources:*` line of every chapter — the path citations §3 indexes.
-3. `docs/handoffs/silicon-research-per-chip.md` §1 — the ledger's id rule.
+3. `research/ledger.json` — the entries, their ids and the two paths that stand in for a URL.
 4. `book/README.md` — the sourcing rules a chapter obeys.

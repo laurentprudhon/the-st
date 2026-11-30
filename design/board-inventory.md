@@ -217,9 +217,11 @@ and the part's own datasheet behaviour), not of the net.
 
 ### 3.1 U100 — MC68000, PLCC68 (C398061-001)
 
-Sheet 1 (printed p59). 24 pins of the symbol resolved cleanly (V); the remainder of the
-symbol is drawn on staggered rows whose pin numbers could not be separated, and are listed
-as `unverified` with no number.
+Sheet 1 (printed p59). Every pin whose number could be paired is tagged `V` in the table
+below; the remainder of the symbol is drawn on staggered rows whose pin numbers could not be
+separated, and are listed as `unverified` with no number.
+**Corrected 2026-11-30 (#116):** this note said "24 pins … resolved cleanly", a count of the
+earliest extraction's rows — the table it introduces carries every paired pin.
 
 | Pin | Signal | Dir | Active | Tag |
 |---|---|---|---|---|
@@ -270,8 +272,9 @@ same function is inside U400 and U101 is not fitted (see §6).
 
 **Read from the drawing, 2026-11-28.** The service manual's sheet 1 is a *vector* page whose text layer
 carries the symbol's own pin numbers and names, and the owner read the arbitration block off a 600 dpi crop to
-confirm the alignment (`design/emulator-limitations.md` B4). The table above was a 68000-shaped transcription
-and is replaced by this one; every row here is `V`.
+confirm the alignment (`design/emulator-limitations.md` B4). Every named row below is `V`.
+**Corrected 2026-11-30 (#116):** this note said "the table above", and claimed every row `V` — the table is
+below, and its last row is the eight pins the symbol leaves unnamed.
 
 | Pin | Signal | Dir | Active | Note |
 |---|---|---|---|---|
@@ -564,7 +567,7 @@ Sheet 4. Both edges resolved.
 
 ### 3.6 U300 — DMA controller, 40-pin DIP (C398739-001)
 
-Sheet 3 (printed p61). Complete.
+Sheet 3 (printed p61). Every pin numbered; the corrections below qualify three of the direction cells.
 
 | Pin | Signal | Dir | Active | Tag |
 |---|---|---|---|---|
@@ -605,7 +608,7 @@ Sheet 3 (printed p61). Complete.
 
 ### 3.7 U301 — WD1772 FDC, 28-pin DIP (C026028-002)
 
-Sheet 3. Complete.
+Sheet 3. Every pin numbered and tagged `V`.
 
 | Pin | Signal | Dir | Active | Tag |
 |---|---|---|---|---|
@@ -756,8 +759,9 @@ keyboard test checks for 500 kHz on its pin 3), `U200` is MIDI.
 
 ### 3.11 U302 — 74LS245 octal transceiver, 20-pin
 
-Sheet 3. Standard pinout; the extracted rows confirm it (A-side 2,4,6,8,11,13,15,17;
-B-side 18,17,16,15,14,13,12,11; `DIR` on 1, `/OE` on 19).
+Sheet 3. Standard pinout; the extracted rows confirm it (A-side pins 2–9, B-side pins 11–18,
+`DIR` on 1, `/OE` on 19). **Corrected 2026-11-30 (#116):** this note listed a mixed pin set that
+double-counted 11–17 against the table's own ranges.
 
 | Pin | Signal | Dir | Active | Tag |
 |---|---|---|---|---|

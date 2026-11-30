@@ -15,6 +15,7 @@ what it rendered. C (the glossary) is written prose and is not generated.
 """
 from __future__ import annotations
 
+import collections
 import json
 import re
 import sys
@@ -77,7 +78,26 @@ def bare(cell: str) -> str:
 
 
 def cells(line: str) -> list[str]:
-    return [c.strip() for c in line.strip().strip("|").split("|")]
+    """Split a table row on unescaped pipes; a register cell may quote `a \\| b` inside backticks."""
+    body = line.strip()
+    body = body[1:] if body.startswith("|") else body
+    body = body[:-1] if body.endswith("|") else body
+    out, cur, i = [], "", 0
+    while i < len(body):
+        ch = body[i]
+        if ch == "\\" and i + 1 < len(body) and body[i + 1] == "|":
+            cur += "|"
+            i += 2
+            continue
+        if ch == "|":
+            out.append(cur.strip())
+            cur = ""
+            i += 1
+            continue
+        cur += ch
+        i += 1
+    out.append(cur.strip())
+    return out
 
 
 def wrap(text: str, width: int = 118) -> str:
@@ -114,7 +134,7 @@ def inventory_parts() -> list[dict]:
         if line.startswith("|"):
             cur["table"].append(line)
         elif line.strip() == "":
-            if cur["prose"] or cur["table"]:
+            if cur["prose"] and cur["prose"][-1] != "":
                 cur["prose"].append("")
         else:
             cur["prose"].append(line)
@@ -123,6 +143,26 @@ def inventory_parts() -> list[dict]:
             p["prose"].pop(0)
         while p["prose"] and p["prose"][-1] == "":
             p["prose"].pop()
+        # keep the inventory's own blocks: a paragraph, a blockquote correction or a `####` label stays whole
+        blocks, cur_block = [], []
+        for line in p["prose"]:
+            if line == "" or line.startswith("#"):
+                if cur_block:
+                    blocks.append(cur_block)
+                    cur_block = []
+                if line.startswith("#"):
+                    blocks.append([line])
+                continue
+            if line.startswith(">") and cur_block and not cur_block[0].startswith(">"):
+                blocks.append(cur_block)
+                cur_block = []
+            if not line.startswith(">") and cur_block and cur_block[0].startswith(">"):
+                blocks.append(cur_block)
+                cur_block = []
+            cur_block.append(line)
+        if cur_block:
+            blocks.append(cur_block)
+        p["blocks"] = blocks
         p["rows"] = sum(1 for l in p["table"]
                         if cells(l)[0] != "Pin" and not re.fullmatch(r"[-: ]+", cells(l)[0]))
     return parts
@@ -131,51 +171,67 @@ def inventory_parts() -> list[dict]:
 def render_A() -> str:
     parts = inventory_parts()
     rows = sum(p["rows"] for p in parts)
-    with_table = sum(1 for p in parts if p["table"])
     without = [p for p in parts if not p["table"]]
+    tags = collections.Counter()
+    for p in parts:
+        for line in p["table"]:
+            c = cells(line)
+            if len(c) == 5 and c[0] != "Pin":
+                head = re.match(r"([A-Z]\*?)\b", c[-1].strip())
+                if head:
+                    tags[head.group(1)] += 1
     out = ["# A — Pin tables", "",
            "Which pin is which, on every part this machine has? It is a lookup: one table per part, as the board's",
            "drawings were read, with the grade of every reading beside it.", "",
-           "> **In one page.** The machine has sixteen parts on its pin list and twelve of them could be read pin by",
-           f"> pin — {rows} rows in all. Four could not, and their sections say why: two symbols are drawn on rotated",
-           "> blocks that were never extracted, one part's two halves could not be told apart, and the 555's numbers",
-           "> are incomplete. Every row carries the tag the reading earned — `V` read off the symbol and confirmed,",
-           "> `V*` a standard part's pinout confirmed against the sheet, `U` unverified — so a pin number here is",
-           "> never surer than its tag says. The reading itself, the sheets and the residue are",
-           "> `design/board-inventory.md` §3 and §6; this appendix is that table, nothing added.", ""]
+           "> **In one page.** The machine's pin list has sixteen parts; twelve carry a table — "
+           f"{rows} rows in all — and four do not, and",
+           "> their sections say why. Every row carries the grade its reading earned: `V` read off the symbol, `V*` a",
+           "> staggered row cross-checked against the standard part, `D` read from the 600 dpi photographic scan,",
+           "> `U` not legible. So a pin number here is never surer than its tag, and a row whose number could not be",
+           "> separated from its neighbour's is printed without one. A section is the inventory's note, its dated",
+           "> corrections and its table, in that order; where a correction and a row disagree, the correction is the",
+           "> later reading and the appendix prints both rather than choosing for the reader.", ""]
     out += ["## 1. What a pin table here is, and what its tags mean", "",
             wrap("A row is a **device pin**, not a net: `Uxxx.PIN` is the designator on the board and the number on "
-                 "the part, and the signal, its direction and its active level are properties of the device — the "
-                 "net it lands on is a different question, and §4 of the inventory answers that one. The format is "
-                 "the inventory's own, and so are the three tags: `V` is a pin read off the symbol and confirmed "
-                 "(by count, by the datasheet's pinout, or by the owner's eyes on a crop); `V*` is a standard part "
-                 "whose pinout the extracted rows confirm against the sheet; `U` is unverified — the number is "
-                 "there, or the signal is, but one of the two was not read cleanly. A pin whose number could not be "
-                 "separated from its neighbour's is listed without a number and tagged `U`, and an unnumbered row "
-                 "is a gap rather than a claim."), "",
-            wrap(f"A row is never the whole story of a part: the sections carry the inventory's own note (which "
-                 f"sheet, what resolved, what did not), because a table read without its caveat is a table that "
-                 f"claims more than the reading does. Four parts have no table at all — {', '.join(p['title'].split(' — ')[0] for p in without)} — "
-                 f"and their sections keep the sentence that says why."), "",
-            "*Sources: `design/board-inventory.md` §1.5 (what \"verified\" means, and the tag); §3's own format "
-            "line; §6 (the reading's open questions).*", ""]
+                 "the part, and the signal, its direction and its active level are properties of the device — the net "
+                 "it lands on is a different question, and §4 of the inventory answers that one. The format is the "
+                 "inventory's own, and so are its four tags. `V` is a pin whose number and name were both read from "
+                 "the drawing with the pairing unambiguous. `V*` is a number read from a staggered symbol row, whose "
+                 "name order was verified and whose position was cross-checked against the datasheet-standard part. "
+                 "`D` is a number read from the 600 dpi photographic scan — a page with no text layer — and "
+                 "corroborated by the completeness of a pin run against its `V` neighbours. `U` is not legible or "
+                 "not extracted, and it asserts no number at all: an unnumbered row is a gap, not a claim."), "",
+            wrap("A row is never the whole story of a part, so each section carries the inventory's own note and its "
+                 "dated corrections — which sheet, what resolved, what did not — because a table read without its "
+                 "caveat claims more than the reading does. Where a correction and a row of the table beside it "
+                 "disagree, the correction is the later reading; this is the one place in the book where a reading's "
+                 "history is printed, because the grade of a pin number is what the reader came for. Four parts have "
+                 f"no table at all — {', '.join(p['title'].split(' — ')[0] for p in without)} — and their sections "
+                 f"keep the sentence that says why."), "",
+            "*Sources: `design/board-inventory.md` §1.5 (what \"verified\" means, and the four tags); §3's own "
+            "format line; §6 (the reading's open questions).*", ""]
     for i, p in enumerate(parts, start=2):
         out.append(f"## {i}. {p['title']}")
         out.append("")
-        if p["prose"]:
-            out.append(wrap(" ".join(x.strip() for x in p["prose"] if x.strip())))
-            out.append("")
-        else:
+        if not p["blocks"] and not p["table"]:
             out.append("No table: the part's pins were not extracted, and the inventory's section says why.")
+            out.append("")
+        for block in p["blocks"]:
+            if block[0].startswith("#"):
+                out.append("**" + block[0].lstrip("# ").strip() + "**")
+            elif block[0].startswith(">"):
+                out += block
+            else:
+                out.append(wrap(" ".join(x.strip() for x in block)))
             out.append("")
         for line in p["table"]:
             out.append(line)
         out.append("")
-        out.append(f"*Sources: `design/board-inventory.md` §3.{p['num']} — the reading, its tag and its caveat.*")
+        out.append(f"*Sources: `design/board-inventory.md` §3.{p['num']} — the reading, its tags and its caveats.*")
         out.append("")
     out += ["## Where this comes from", "",
             "1. `design/board-inventory.md` §3.1–§3.16 — the pin list this appendix renders, unchanged.",
-            "2. `design/board-inventory.md` §1.5 — what a tag means and how a pin was read.",
+            "2. `design/board-inventory.md` §1.5 — what a tag means and how each pin was read.",
             "3. `design/board-inventory.md` §2.1–§2.3 — the designators, house numbers and packages the headings use.",
             "4. `design/board-inventory.md` §6 — the readings still owed, and the crop each one needs.", ""]
     return rewrap_box("\n".join(out).rstrip() + "\n")
@@ -247,7 +303,7 @@ def render_B() -> str:
            "",
            "> **In one page.** The register holds "
            f"**{len(rows)}** questions and **{n_open + n_un + n_task}** of them are not settled: **{n_open}** that "
-           f"nobody has published and no drawing decides, **{n_un}** that would need a decapped die, and **{n_task}** "
+           f"nobody has published and no test in this tree settles, **{n_un}** that would need a decapped die, and **{n_task}** "
            f"that are tasks with a route already known ({len(read)} readings, {len(ours)} tests in this tree, "
            f"{len(derived)} value the record's arithmetic already gives). Each row here is the register's own: the "
            "question, what settles it, and what is already known — no model commentary, because that is 4.7's job, "
@@ -269,9 +325,10 @@ def render_B() -> str:
             "`scripts/check-book-sources.py` check 7.*", ""]
     out += ["## 2. The open rows", "",
             wrap(f"**{n_open}** rows. None of them can be closed by work in this repository: each needs a board, a "
-                 f"scope, a modified machine or a program the machine runs. The state words in this section are the "
-                 f"register's: `open` means nobody has published it and no drawing decides it, and a row whose "
-                 f"route is a reading rather than a scope says so in its own text."), ""]
+                 f"scope, a modified machine or a program the machine runs. `open` is the register's word for a "
+                 f"question nobody has published an answer to and no test in this tree settles — a few of these rows "
+                 f"would be closed by a 600 dpi read of a drawing rather than a scope, which the row's own text "
+                 f"says."), ""]
     for letter, title in GROUPS:
         group = [r for r in open_rows if r["id"].startswith(letter)]
         if not group:
@@ -286,11 +343,13 @@ def render_B() -> str:
             "which rows are `open`.*", ""]
     out += ["## 3. Why eight of them need a die", "",
             wrap("A row is `unmeasurable` when the only instrument that would answer it is a microscope on the "
-                 "silicon: the mask revision a shipped part carries, a pad's existence under a symbol that omits "
-                 "it, a table inside a ROM inside a package. No STE custom has been decapped, and the 68000's test "
-                 "mode — whose stimulus a tester drives — is the one case where the route is a tester rather than a "
-                 "decap. These rows are recorded, not chased: an answer would edit a value, not a decision, and the "
-                 "book's job is to say which questions are of that kind."), "",
+                 "silicon or a worn part on a bench: which mask revision a shipped custom carries (B10's three "
+                 "blitter revisions, and M6's three customs that have never been decapped), the drive's mechanics "
+                 "and the medium's chemistry (head alignment and azimuth, write current against coercivity, and the "
+                 "dropout a worn medium produces — A1 to A3), and the 68000's own die (the clock generator beyond "
+                 "the `E` divider, the differences between die revisions, and why the microcode rows are laid out "
+                 "as they are — C3 to C5). No STE custom has been decapped, and an answer would edit a value, not a "
+                 "decision."), "",
             "*Sources: `design/emulator-limitations.md` §\"How to read an entry\" (`unmeasurable`), and the "
             "`unmeasurable` rows of §§1–8.*", ""]
     out += ["## 4. The unmeasurable rows", "",
@@ -353,25 +412,24 @@ def render_D() -> str:
     out = ["# D — Sources", "",
            "Where did any claim in this book come from — and what does a citation's number mean?",
            "",
-           f"> **In one page.** Two kinds of source stand behind the book. The first is outside the repository: "
-           f"**{len(sources)}** of them, one number each, stable for the whole campaign — a study's number 47 is this "
+           f"> **In one page.** Two kinds of source stand behind the book. The first is the campaign's ledger: "
+           f"**{len(sources)}** entries, one number each, stable for the whole campaign — a study's number 47 is this "
            f"appendix's row 47, and the number never changes when a chapter is added. The second is the repository's "
            f"own: **{len(cited)}** files under `research/`, `design/`, `docs/`, `scripts/`, `tests/` and "
-           f"`atari-st-hardware/`, each listed with the chapters that name it, so a reader can go from a chapter to "
-           f"the file its claim was made from. What is not listed is deliberate: the vendors' manuals, the vendored "
-           f"emulators and the two external TOS trees are documents a chapter opens at a sheet or a line, not "
-           f"sources with a number.", ""]
+           f"`atari-st-hardware/`, each listed with the chapters that name it. What is not an entry is deliberate: a "
+           f"service manual or a schematic is a document a chapter opens at a sheet, not a work the campaign read "
+           f"once and numbered.", ""]
     out += ["## 1. How to read a citation", "",
             wrap("The book cites in one of two ways, and never both in one section. By path: a `*Sources:*` line "
                  "names a repository file and its section, and §3 below is the index of those paths. By number: "
-                 "`[n]` is row `n` of §2, an external work — a vendor manual, a recovered design archive, a forum "
-                 "measurement, a paper. The numbering is the campaign's and is shared with the studies in "
-                 "`research/`, which is why an id quoted in a study resolves here: one URL, one id, for every "
-                 "document the project has read. The ledger itself is `research/ledger.json` — the snapshot this "
+                 "`[n]` is row `n` of §2, an entry of the campaign's ledger — a vendor manual, a recovered design "
+                 "archive, a forum measurement, a paper. The numbering is shared with the studies in `research/`, "
+                 "which is why a number quoted in a study resolves here: one entry per document read, one number, "
+                 "and the number never changes. The ledger itself is `research/ledger.json` — the snapshot this "
                  "appendix renders, kept in the repository so that the book's citations do not depend on a file "
                  "outside it."), "",
-            "*Sources: `docs/handoffs/silicon-research-per-chip.md` §1 (the ledger's one-id-per-URL rule); "
-            "`research/README.md` §3 (the studies and the chapters they feed); `research/ledger.json`.*", ""]
+            "*Sources: `research/ledger.json` (the entries and their ids); `research/README.md` §3 (the studies and "
+            "the chapters they feed); `book/README.md` §\"How this book is sourced\".*", ""]
     out += ["## 2. The ledger", "",
             f"**{len(sources)}** ids, in number order. A study's `[n]` is the row with id `n`.", "",
             "| id | source | url |", "|---|---|---|"]
@@ -380,8 +438,9 @@ def render_D() -> str:
     out += ["", "*Sources: `research/ledger.json` (version " + str(ledger.get("version", 1)) + ") — rendered, not "
             "retyped; the studies quote the same ids in their `## Sources` blocks.*", ""]
     out += ["## 3. The repository's own sources", "",
-            f"**{len(cited)}** files, each with the chapters that name it. A study's own title is in "
-            "`research/README.md`; this table answers the other direction, from a chapter to what it read.", "",
+            f"**{len(cited)}** files, each with the chapters that name it. A study's own subject is in "
+            "`research/README.md`; this table adds what that index does not carry — the design, docs and script "
+            "files a chapter cites, beside the studies it also read.", "",
             "| path | what it is | the chapters that cite it |", "|---|---|---|"]
     for path in sorted(cited):
         what = first_heading(ROOT / path) if path.endswith(".md") else "—"
@@ -389,21 +448,23 @@ def render_D() -> str:
     out += ["", "*Sources: the `*Sources:*` lines of the 34 chapters, and the chapters' `Where this comes from` "
             "lists; the chapter ids are the files' own numbers.*", ""]
     out += ["## 4. What is not listed, and why", "",
-            wrap("The vendored trees (`hatari/`, `neost/`, `steemsse-V4.2.0_R10/`) are checked in as documentation "
-                 "archives, and a chapter cites them at a file and a line — they are witnesses, not works with an "
-                 "id. The vendors' manuals and the service manuals stay in `atari-st-hardware/docs/downloads/` and "
-                 "are cited at a sheet, because a reprint of a manual is not a source. The two TOS trees "
-                 "(`th-otto/tos1x` at its pinned commit, and EmuTOS) are external and cited by `file:line` and "
-                 "`src/…:line`; the gate lists them and does not resolve them. Each of these has its own rule "
-                 "stated in the chapter that first needs it, and none of them is a URL the campaign's ledger "
-                 "tracks."), "",
-            "*Sources: `book/README.md` §\"How this book is sourced\"; `docs/adr/0010-tos-image-provisioning.md` "
-            "(the pinned TOS); `docs/handoffs/documentation-phase.md` §5 (the provenance rule).*", ""]
+            wrap("The ledger tracks what the studies read, and that includes the emulators and the vendored trees: "
+                 "Steem SSE's distribution and its two IKBD documents are ids 70–72 — the last two are paths inside "
+                 "the vendored tree, entry for a file that has no URL — Hatari's sources are ids 29–33 and 42–45, "
+                 "and four EmuTOS files are ids 65–68. What is *not* an entry is the kind of document a chapter "
+                 "opens at a sheet: the service manuals, the schematics and the vendor datasheets in "
+                 "`atari-st-hardware/docs/downloads/` are primary documents, cited by sheet and page, and a reprint "
+                 "of a manual is not a work the campaign read once. The `tos1x` tree has no entry yet either: Part 6 "
+                 "pins it by commit and cites it by `file:line`, and the gate lists those paths without resolving "
+                 "them."), "",
+            "*Sources: `research/ledger.json` (ids 29–33, 42–45, 64–72); `book/README.md` §\"How this book is "
+            "sourced\"; `docs/adr/0010-tos-image-provisioning.md` (the pinned TOS); "
+            "`docs/handoffs/documentation-phase.md` §5 (the provenance rule).*", ""]
     out += ["## Where this comes from", "",
             f"1. `research/ledger.json` — the campaign's ledger, {len(sources)} entries; the working copy is shared "
             "across the project's devices and this file is its snapshot.",
             "2. The `*Sources:*` line of every chapter — the path citations §3 indexes.",
-            "3. `docs/handoffs/silicon-research-per-chip.md` §1 — the ledger's id rule.",
+            "3. `research/ledger.json` — the entries, their ids and the two paths that stand in for a URL.",
             "4. `book/README.md` — the sourcing rules a chapter obeys.", ""]
     return rewrap_box("\n".join(out).rstrip() + "\n")
 

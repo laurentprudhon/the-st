@@ -3,11 +3,12 @@
 Which questions about this machine can nobody in this repository answer — and what would settle each?
 
 > **In one page.** The register holds **76** questions and **50** of them are not settled: **32** that nobody has
-> published and no drawing decides, **8** that would need a decapped die, and **10** that are tasks with a route
-> already known (6 readings, 3 tests in this tree, 1 value the record's arithmetic already gives). Each row here is
-> the register's own: the question, what settles it, and what is already known — no model commentary, because that
-> is 4.7's job, and no state word in a column, because the state is the section's. The evidence, the adjudication
-> and the dated corrections stay in `design/emulator-limitations.md`, which every section's source line names.
+> published and no test in this tree settles, **8** that would need a decapped die, and **10** that are tasks with a
+> route already known (6 readings, 3 tests in this tree, 1 value the record's arithmetic already gives). Each row
+> here is the register's own: the question, what settles it, and what is already known — no model commentary,
+> because that is 4.7's job, and no state word in a column, because the state is the section's. The evidence, the
+> adjudication and the dated corrections stay in `design/emulator-limitations.md`, which every section's source line
+> names.
 
 ## 1. What this appendix is, and how it differs from 4.7
 
@@ -24,14 +25,15 @@ cites by path, and Appendix D's §2 is the table those ids point at.
 ## 2. The open rows
 
 **32** rows. None of them can be closed by work in this repository: each needs a board, a scope, a modified machine or
-a program the machine runs. The state words in this section are the register's: `open` means nobody has published it
-and no drawing decides it, and a row whose route is a reading rather than a scope says so in its own text.
+a program the machine runs. `open` is the register's word for a question nobody has published an answer to and no test
+in this tree settles — a few of these rows would be closed by a 600 dpi read of a drawing rather than a scope, which
+the row's own text says.
 
 ### The Blitter — `U101` (B8, B9)
 
 | row | question | what settles it, and what is already known |
 |---|---|---|
-| B8 | What a bus error does to a blit in flight | !busOe`), and nothing else says anything: no vendor sentence, no forum measurement, and the EmuTOS-devel threads show emulators disagreeing about whether the blitter generates bus errors at all. Recorded, not chased: provoking it needs a cartridge or a hardware fault. |
+| B8 | What a bus error does to a blit in flight | Cwik's RTL terminates the cycle (`busEnd = !rBerr | !rDtack | !busOe`), and nothing else says anything: no vendor sentence, no forum measurement, and the EmuTOS-devel threads show emulators disagreeing about whether the blitter generates bus errors at all. Recorded, not chased: provoking it needs a cartridge or a hardware fault. |
 | B9 | The design's `XCS`/`XIDS` pads against the board's symbol — the symbol has neither | The board's symbol names 60 pins and there is **no `CS` and no `DS`** among them, while the design's pad ring has `XCS` and `XIDS`. So either those pads are tied off on this board (the decode runs from `FC0–2` + address, which is why `FC` is on the symbol at all) or the symbol omits them. A read of pad sheet 11 at 600 dpi shows whether each is an `IPAD`, an `OPAD` or a `TS` driver — and a continuity beep on a board would settle it outright. |
 
 ### The System Control Unit — `U400` (G4, G5, G6, G7, G8, G9, G10)
@@ -103,11 +105,12 @@ and no drawing decides it, and a row whose route is a reading rather than a scop
 
 ## 3. Why eight of them need a die
 
-A row is `unmeasurable` when the only instrument that would answer it is a microscope on the silicon: the mask
-revision a shipped part carries, a pad's existence under a symbol that omits it, a table inside a ROM inside a
-package. No STE custom has been decapped, and the 68000's test mode — whose stimulus a tester drives — is the one case
-where the route is a tester rather than a decap. These rows are recorded, not chased: an answer would edit a value,
-not a decision, and the book's job is to say which questions are of that kind.
+A row is `unmeasurable` when the only instrument that would answer it is a microscope on the silicon or a worn part on
+a bench: which mask revision a shipped custom carries (B10's three blitter revisions, and M6's three customs that have
+never been decapped), the drive's mechanics and the medium's chemistry (head alignment and azimuth, write current
+against coercivity, and the dropout a worn medium produces — A1 to A3), and the 68000's own die (the clock generator
+beyond the `E` divider, the differences between die revisions, and why the microcode rows are laid out as they are —
+C3 to C5). No STE custom has been decapped, and an answer would edit a value, not a decision.
 
 *Sources: `design/emulator-limitations.md` §"How to read an entry" (`unmeasurable`), and the `unmeasurable` rows of §§1–8.*
 

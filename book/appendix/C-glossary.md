@@ -2,7 +2,7 @@
 
 What do this book's words mean, and where is each one worked out in full?
 
-> **In one page.** Sixty words, in six groups: the machine and the model it is rebuilt as, the board's parts,
+> **In one page.** Fifty-nine words, in six groups: the machine and the model it is rebuilt as, the board's parts,
 > time, video, sound and the medium, the 68000's own terms, and the book's terms for its own apparatus. Each entry
 > is the sense the chapter uses, compressed to a paragraph, and each names the chapter that says it in full — a
 > glossary entry here is a pointer with a definition attached, never the last word. Where the project has retired a
@@ -13,8 +13,9 @@ What do this book's words mean, and where is each one worked out in full?
 ### The machine
 
 The one computer this book is about: a mature-production Atari 1040STE with 1 MB of RAM, TOS 1.62, PAL video and
-the French Peritel output. It is not a family and not a configuration — the book describes this machine and says
-nothing about the others.
+the French Peritel output — not a family and not a menu of configurations. Two things do vary among machines that
+all say 1040STE: the memory is on plug-in modules, so a 520 and a 1040 differ by two of them, and later boards fold
+the blitter into another chip. Where either matters, the chapter says which machine it is describing.
 
 _Avoid_: target, profile, configuration, preset, model.
 *In full: `book/part-1/1.1-the-machine.md` §1 and §4.*
@@ -30,11 +31,11 @@ _Avoid_: —
 
 ### TOS
 
-The operating system in the machine's ROMs: it initialises the hardware, boots into the desktop and offers the
-traps a program calls. A program never sees the layers; it calls a trap and TOS decides what runs.
+The operating system the machine's ROMs carry — TOS 1.62 on the machine this book describes. It is what provides
+the desktop and starts the program on a disk, and it is the reason a machine with no disk at all is still usable.
 
 _Avoid_: —
-*In full: `book/part-1/1.3-using-it.md` §1.*
+*In full: `book/part-1/1.3-using-it.md` §2; `book/part-1/1.1-the-machine.md` §4.*
 
 ### Monitor
 
@@ -79,12 +80,12 @@ _Avoid_: fidelity level, coverage, completeness, accuracy level.
 
 ### Declared
 
-The column that says why a row is not `modelled`: `scope` (outside the declared scope), `code to follow`,
-`by ruling`, or `record open` with the register row that holds the doubt. Most of its values are placeholders, not
-defects.
+The column that says why a row is not `modelled`: `scope` (outside the declared scope), `code to follow` for a
+settled claim the code has not reached, `by ruling` for a value a later build fills in, `record open (row)` where
+the record is silent, and `—` where there is nothing to declare. Most of its values are placeholders, not defects.
 
 _Avoid_: status, TODO.
-*In full: `book/part-4/4.4-what-is-not-modelled.md` §5; `book/part-4/4.6-the-peripherals-modelled.md` §1.*
+*In full: `book/part-4/4.5-the-customs-modelled.md` §1; `book/part-4/4.4-what-is-not-modelled.md` §5.*
 
 ### Stub
 
@@ -182,8 +183,10 @@ _Avoid_: keyboard controller.
 
 ### Bus
 
-The wires a cycle happens on. The machine has two: the processor's bus (address, data, control and function codes)
-and the internal memory bus, joined by a transceiver — and the second one is the controller's.
+The wires a cycle happens on. The machine has two interfaces that both look like buses: the processor's — `A1–A23`
+(a word is the smallest unit), `D0–D15` and the control group — and the DRAM interface, whose address is multiplexed
+nine bits of row and then nine of column on the same wires, and which the memory controller owns. The part that
+separates the two is the display chip; the data bus reaches the peripheral chips through an octal transceiver.
 
 _Avoid_: system bus, bus system.
 *In full: `book/part-2/2.3-buses-and-signals.md` §1.*
@@ -207,8 +210,9 @@ _Avoid_: delay, stall.
 
 ### Bus grant
 
-The processor's permission for another master to take the bus: request, grant, acknowledge. On this board the grant
-is cycle-granular, and the controller performs the cycle the other master asked for.
+The processor's permission for another master to take the bus: request, grant, acknowledge. Two clients ask
+differently — the blitter, which drives addresses and takes the acknowledge itself, and the disk path, which asks
+through the memory controller, and the controller then performs the burst.
 
 _Avoid_: arbitration, bus request.
 *In full: `book/part-2/2.3-buses-and-signals.md` §4; `book/part-3/3.3-bus-slots-and-arbitration.md` §4.*
@@ -228,8 +232,10 @@ for the part-level evidence, cited by those chapters.*
 
 ### Oscillator
 
-A crystal circuit that produces one fixed frequency. The board fits two that matter: a 32.084988 MHz master for the
-video and controller tree, and an 8.010613 MHz one for the processor.
+A crystal circuit that produces one fixed frequency. The board has three that matter: an 8.010613 MHz oscillator
+for the processor cluster, a 32.084988 MHz master for the video and controller tree (32.215905 MHz in the NTSC
+build, one or the other fitted, never both), and a 2.4576 MHz crystal on the MFP that clocks that chip's timers and
+nothing else.
 
 _Avoid_: crystal, master clock, clock source.
 *In full: `book/part-3/3.1-clocks.md` §1.*
@@ -253,19 +259,22 @@ _Avoid_: emulated time, cycle count, timestamp.
 
 ### Instant
 
-One point on machine time, drained completely before time moves: the queue in arrival order, then each chip's held
-dates. An instant is the model's unit of "at the same moment".
+One point on machine time, finished only when nothing at that instant remains — including entries born while it is
+being drained. Ordering inside it is arrival order, the sequence number an entry draws when it is inserted; a date
+draws its number when it is armed, which is how a chip's held instant takes the place its queued entry would have
+had.
 
 _Avoid_: tick, step.
 *In full: `book/part-4/4.2-time-and-ordering.md` §4.*
 
 ### Subscription
 
-A chip's standing request to be resumed when a wire it cares about is touched. It carries a date, a deadline and
-the chip to resume, and it is one of the five verbs.
+The verb a chip uses to be resumed when a wire it watches is touched: it names the wire, the sequence number the
+chip has already seen, and the chip to resume — where a *dated read* names the instant instead. It is one of the
+five verbs a virtual chip has.
 
 _Avoid_: wake, trigger, callback, listener, event handler.
-*In full: `book/part-4/4.2-time-and-ordering.md` §2 and §5.*
+*In full: `book/part-4/4.2-time-and-ordering.md` §2 and §5; `book/part-4/4.3-how-a-chip-is-modelled.md` §2.*
 
 ### Same-tick ordering
 
@@ -345,17 +354,17 @@ for the slot arithmetic those chapters print.*
 
 ### Group
 
-Four display words, as the Shifter takes them: sixteen pixels in low resolution, eight in medium, four in mono. A
-transfer into the shift path is always four words, whatever the mode, because four words is the depth of the chip's
-buffer.
+Four display words — sixty-four bits — as the Shifter takes them: sixteen pixels in low resolution, thirty-two in
+medium, sixty-four in mono. A transfer into the shift path is always those four words, whatever the mode; what the
+mode changes is how the four shift registers are chained, never how much moves.
 
 _Avoid_: block, chunk.
-*In full: `book/part-2/2.5-subsystem-video.md` §2.*
+*In full: `book/part-2/2.5-subsystem-video.md` §3.*
 
 ### Palette
 
-The sixteen colour registers the Shifter holds: three-bit components in a rotated nibble, written by software and
-read out by the pixel path.
+The sixteen colour registers the Shifter holds: each twelve bits wide, four per channel, written as a rotated
+nibble and read out by the pixel path. Twelve digital lines leave the package, four per channel.
 
 _Avoid_: colour table, CLUT.
 *In full: `book/part-2/2.5-subsystem-video.md` §5.*
@@ -370,8 +379,9 @@ _Avoid_: sound buffer, DMA block.
 
 ### Sector
 
-The unit the floppy controller transfers: a header with its address and a block of data, 512 bytes on this machine,
-found by the drive's own electronics and handed over in bursts.
+The unit the floppy controller transfers: a header holding its address, then a block of data — 512 bytes on this
+machine. The controller finds it by comparing track, sector and CRC, up to four revolutions, and hands the data
+over in bursts.
 
 _Avoid_: block, cluster.
 *In full: `book/part-2/2.7-subsystem-disk.md` §3; `book/part-1/1.4-media-and-formats.md` §2.*
@@ -386,8 +396,9 @@ _Avoid_: cylinder.
 
 ### Burst
 
-The DMA controller's transfer granule: sixteen bytes as eight words, about four microseconds of bus, eighteen
-hundred of them in a second.
+The DMA controller's transfer granule: sixteen bytes as eight words, thirty-two clocks, 4 µs of bus. A 512-byte
+sector is thirty-two bursts — 128 µs, 0.78 % of the sector's time — and a drive streaming continuously asks for one
+every 16.4 ms.
 
 _Avoid_: block transfer.
 *In full: `book/part-2/2.7-subsystem-disk.md` §4.*
@@ -400,8 +411,10 @@ numbers those chapters print.*
 
 ### Addressing mode
 
-How an instruction names its operand: fourteen modes in all, twelve of them encoded in the opcode, and the other
-two — absolute short and long — sharing an encoding.
+How an instruction names its operand. A six-bit field — three bits of mode, three of register — holds twelve
+effective-address modes; the manual's table counts fourteen because it also counts quick immediate, a value packed
+into the instruction's own bits, and implied, a register named without an operand field. Both counts are the same
+hardware counted two ways.
 
 _Avoid_: operand form, EA.
 *In full: `book/part-5/5.1-the-programming-model.md` §5.*
@@ -433,8 +446,9 @@ _Avoid_: fault, trap.
 
 ### Exception frame
 
-The words the processor pushes before the handler runs: seven, six or three, decided by the exception's group, in a
-fixed order that is not the order the frame reads in.
+The words the processor pushes before the handler runs, decided by the exception's group: none for reset, seven
+for the two group-0 faults, and three for trace, interrupt, illegal instruction, privilege violation, `TRAP`,
+`TRAPV`, `CHK` and zero divide. The order is fixed, and it is not the order the frame reads in.
 
 _Avoid_: stack frame, context.
 *In full: `book/part-5/5.4-exceptions-and-interrupts.md` §2.*
