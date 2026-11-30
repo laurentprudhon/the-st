@@ -61,14 +61,11 @@ claim in its own right. `tos1x` has no licence: cite by path and commit, never v
 
 ## The owner's open decisions, recorded here because they gate later work
 
-- **#139 — ruled, and its plan is posted** (the ticket's comment, 2026-11-30). The owner's definitions, from the
-  programming manual: *clock period* = one complete clock cycle; *state* = **half** a clock period; *clock phase* =
-  the high or low portion of the clock; *bus cycle* = normally **8 states = 4 clock periods**. So **5.5 and 3.1 keep
-  their words** — 5.5's eight states over four clocks are the manual's own, and 3.1's 31.25 ns is a phase of the
-  *16 MHz* node — and **5.3 is the chapter that moves**: its "state" (a microword, two clocks) becomes a
-  **microword** (two clock periods, four states; eight when the word performs a bus cycle). 5.6's "sixteen phases to
-  a bus cycle" gets its clock named, and C's *Phase*/*Bus cycle*/*Micro-state* entries follow (with *Clock period*
-  and *State* added). Not part of #118; the ticket's three questions are open.
+- **#139 — closed at `3cd2bc0`.** The manual's definitions (a state is half a clock period, a phase the high or low
+  portion, a bus cycle 8 states = 4 clock periods) left 5.5 as written and renamed 5.3's unit to **microword**; 5.6
+  now names its clock (31.25 ns is a phase of the 16 MHz node), 3.1 gained the CPU's phase, 5.7's wait state is one
+  clock period, and C has *Microword*, *Clock period* and *State* with *Phase* redefined (61 entries). Nothing for
+  Part 6 to inherit except the vocabulary itself.
 - **The two U401 pin readings — the crops are cut and committed** (600 dpi, from `ste_fsm_1991.pdf` sheet 4, PDF
   page 67): `design/crops/u401-34-fclk.png` and `design/crops/u401-73-75.png`, with the rectangles and the source's
   hash in `design/crops/README.md`. They read **73 LOWP, 74 GND, 75 GND** with all
