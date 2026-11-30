@@ -12,6 +12,9 @@ ticket table's row for #117 omitted #119. #117's deliverables are what settle it
 the phase's DoD walked item by item, and the map closed — none of which can be true with ten chapters unwritten. So
 Part 6 lands first, and #117 re-reads 44 chapters and regenerates D (whose index stops at the 34 written today).
 
+The ticket-level brief for that first session is `docs/handoffs/book-part-6a.md` — what #116 changed under Part 6,
+the two-tree rule, and the owner's open decisions.
+
 Every ticket repeats the brief's §0: post the plan as a comment and wait for the owner's go before writing.
 
 ## What #116 shipped, in four commits
