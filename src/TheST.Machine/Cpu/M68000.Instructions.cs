@@ -77,21 +77,6 @@ public sealed partial class M68000
     }
 
     // ---- effective addressing -------------------------------------------------------------
-    /// <summary>
-    /// The second half of the indexed EA block, for the two families that charge nothing of their
-    /// own: MAME's <c>leax0</c> and <c>peax0</c> spend 2 clocks before the index word is examined and
-    /// <c>leax4</c>/<c>peax4</c> 2 more after the address is built, while <see cref="EaAddressAsync"/>
-    /// charges only the first — so <c>LEA</c> (842 records) and <c>PEA</c> (783) were exactly 2 short
-    /// on every indexed shape. Both listings' footers say "idle states: 2".
-    /// </summary>
-    async ValueTask IndexedBlockIdleAsync(int mode, int reg)
-    {
-        if (mode == 6 || (mode == 7 && reg == 3))
-        {
-            await ClocksAsync(2);
-        }
-    }
-
     async ValueTask<uint> EaAddressAsync(int mode, int reg, int size)
     {
         // the effective address's own clocks (M68000.Timing.cs): a predecrement or an indexed address
@@ -665,13 +650,14 @@ public sealed partial class M68000
             return;
         }
 
-        // LEA
-        if ((op & 0x01C0) == 0x01C0)
+        // LEA — scripted (M68000.Scripts.cs): leaa1/leaa2, lead1/lead2, leax0-leax4 and the
+        // absolutes' laaw1/laal1/laal2 are the whole instruction — the address is the result, so
+        // the EA block's states are its clocks and it has no `_own`. The script also traps the eight
+        // encodings the part does not decode (modes 0, 1, 3, 4 and mode 7's four data registers),
+        // which the EA machine ran against address 0.
+        if (IsScriptedLea(op))
         {
-            uint address = await EaAddressAsync(mode, reg, 2);
-            if (_busFaulted) return;
-            await IndexedBlockIdleAsync(mode, reg);
-            SetA((op >> 9) & 0x7, address);
+            await LeaAsync(op);
             return;
         }
 
@@ -825,14 +811,15 @@ public sealed partial class M68000
                     return;
                 }
 
-                if ((op & 0xFFC0) == 0x4840)   // PEA <ea>
+                // PEA is a script (M68000.Scripts.cs): peaa1, pead1-pead3, peax0-peax6 and the
+                // absolutes' paaw1/paaw2, paal1/paal2 — and the instruction's read lands BEFORE the
+                // two stores for the effective-address classes and AFTER them for the absolutes.
+                // The handler wrote first and let the closing fetch follow (exact on the clock
+                // column, wrong on the bus), and it pushed address 0 for the modes the part does not
+                // decode — both fixed in the method, where the class is decided.
+                if (IsScriptedPea(op))
                 {
-                    uint effective = await EaAddressAsync(mode, reg, 2);
-                    if (_busFaulted) return;
-                    await IndexedBlockIdleAsync(mode, reg);
-                    uint stack = A7 - 4;
-                    A7 = stack;
-                    await WriteLongAsync(stack, effective);
+                    await PeaAsync(op);
                     return;
                 }
 

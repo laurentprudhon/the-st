@@ -145,6 +145,14 @@ public sealed partial class M68000
                     return 0;
                 }
 
+                // LEA and PEA are scripts (M68000.Scripts.cs): the two pure-address families, whose
+                // only clocks are the EA block's own — `leax0`/`peax0`'s 2 before the index word and
+                // `leax4`/`peax4`'s 2 after the address is built — so neither charges an `_own`
+                if (IsScriptedLea(op) || IsScriptedPea(op))
+                {
+                    return 0;
+                }
+
                 if ((op & 0xFFF8) == 0x4840 || (op & 0xFFF8) == 0x4880 || (op & 0xFFF8) == 0x48C0)
                 {
                     return 0;                                       // SWAP, EXT.W, EXT.L

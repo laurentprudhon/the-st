@@ -6946,4 +6946,358 @@ public sealed partial class M68000
         //              write m_dbout at m_aob                                                         4
         await WriteByteAsync(destinationAddress, (byte)difference);
     }
+
+    // =========================================================================================
+    // LEA and PEA — the two pure-address families
+    // =========================================================================================
+    //
+    // Neither reads nor writes the operand: the effective address *is* the result, so each script is
+    // the EA block and nothing else, and every clock in it belongs to a state of that block. Both
+    // were handlers through `EaAddressAsync` + `IndexedBlockIdleAsync` + `WriteLongAsync`, and the
+    // clock column was exact on both files — 2 500 / 2 500 and 2 500 exact-clock either side — which
+    // is the point: what the port moves is where the accesses sit, and only the trace sees it.
+    //
+    // Two facts separate the listings from that EA machine:
+    //
+    // 1. **The indexed block spends its first 2 clocks *before* the index word is read, and its
+    //    second 2 after the address is built** (`leax0`/`peax0`, then `leax4`/`peax4`), where
+    //    `EaAddressAsync` charged 2 with `prefetch: true` — the read first, then the charge. Totals
+    //    agree (4 + 4 either way); the order does not: `--trace 0` on `LEA (d8,A2,Xn)` read
+    //    `r, r` on the old tree against the reference's `n 2, r, n 2, r`.
+    // 2. **PEA reads the instruction stream before it pushes** for `(An)` (`peaa1`), `(d16,An)`
+    //    (`pead3`), `(d8,An,Xn)` (`peax5`) and their PC-relative twins, and **after the two stores**
+    //    for the two absolute classes (`paaw1`/`paal2` read the address words, `mawl3` ends on
+    //    `m_pc + 2`). `--trace 4` on `PEA (d16,A1)`: ours wrote, wrote, then read; the reference
+    //    reads, reads, writes, writes — the BCD group's "read before the store" one family over.
+    //
+    // Neither family charges an `_own`: `M68000.Timing.cs` keeps nothing for them.
+
+    /// <summary>
+    /// <b>LEA</b>, line 4's opmode 111 (`0100 <An> 111 <ea>`): the register is `(op &gt;&gt; 9) &amp; 7` and
+    /// the legal classes are `(An)`, `(d16,An)`, `(d8,An,Xn)` and mode 7's five. Mask `0xF1C0` — the
+    /// line and the opmode together, so it cannot claim another line's `111` group.
+    /// </summary>
+    static bool IsScriptedLea(ushort op) => (op & 0xF1C0) == 0x41C0;
+
+    /// <summary>
+    /// <b>PEA</b>, `0100 1000 01 <ea>` — the encoding `SWAP` leaves (mode 0) and the four modes it
+    /// shares with it are the ones the part does not decode (below).
+    /// </summary>
+    static bool IsScriptedPea(ushort op) => (op & 0xFFC0) == 0x4840;
+
+    /// <summary>
+    /// <b>LEA</b>: the address into an address register, through the classes' own states. A register
+    /// form is 4 clocks (`leaa2`'s one read), `(d16,An)` 8 (`lead2` + the pair), an indexed shape 12
+    /// (`leax0` 2, the index word's read, `leax4` 2, the pair) and `(xxx).l` 12 (two address words and
+    /// the pair).
+    /// </summary>
+    async ValueTask LeaAsync(ushort op)
+    {
+        int mode = FtuMode;
+        int reg = FtuRegister;
+        int destination = (op >> 9) & 0x7;
+
+        if (mode is 0 or 1 or 3 or 4 || (mode == 7 && reg >= 4))
+        {
+            // `LEA` is address-only and the part decodes exactly four forms — `lea ais` (`41d0 f1f8`),
+            // `lea dais` (`41f0 f1f8`), `lea adr16/adr32/dpc/dpci` (`41f8`…`41fb f1ff`). Modes 0, 1, 3
+            // and 4 and mode 7's four data registers have no script in the ROM and no entry in MAME's
+            // table, and no record in either corpus. Through `EaAddressAsync` a register-direct mode
+            // answered address 0 — so `LEA D0,A0` wrote 0 into an address register: `NBCD`'s and
+            // `TAS`'s disease one block over, eight encodings wide.
+            await EnterExceptionAsync(4, 0);
+            return;
+        }
+
+        switch (mode)
+        {
+            case 2:                                        // ais — leaa1, leaa2
+            {
+                // leaa1 (2f1)  m_aob = m_au; m_ir = m_irc; m_movemr = m_dbin; m_pc = m_au
+                //              m_at = m_da[ry]; m_ftu = m_dbin                                        0
+                uint address = GetA(reg);
+                SetA(destination, address);                // leaa2 — m_da[rx] = m_at, before the read
+
+                // leaa2 (066)  m_ird = m_ir; m_da[rx] = m_at; m_au = m_pc + 2; read at m_aob          4
+                await TrailingFetchAsync();                // leaa2 — the instruction's one read
+                return;
+            }
+
+            case 5:                                        // das — lead1, lead2
+            case 7 when reg == 2:                          // dpc — the same two states, base `m_pc`
+            {
+                // lead1 (2f2)  m_aob = m_au; m_au = ext32(m_dbin) + m_da[ry]                          0
+                ushort displacement = await FetchAsync();
+                if (_busFaulted)
+                {
+                    return;
+                }
+
+                //   ours: `lead1`'s base is `m_da[ry]` here and `m_pc` for `(d16,PC)` — the one
+                //   statement the two listings differ in, `ReadSmallEaAsync`'s `adsw1` pair one
+                //   family over.
+                uint address = (mode == 5 ? GetA(reg) : ConsumedAddress) + Ext32(displacement);
+                SetA(destination, address);                // lead2 — m_da[rx] = m_au, before the read
+
+                // lead2 (309)  m_da[rx] = m_au; m_au = m_pc + 4; read at m_aob                        4
+                await TrailingFetchAsync();                // lead2 — the instruction's own read
+                return;
+            }
+
+            case 6:                                        // dais — leax0 … leax4
+            case 7 when reg == 3:                          // dpci — the same four states, base `m_pc`
+            {
+                // leax0 (1fb)  alu_ext(m_dbin)                                                        2
+                await IdleAsync();                         // leax0 — the 2 before the index word
+
+                // leax1 (3ea)  m_aob = m_au; m_t = m_irc & 0x0800; m_au = m_da[ry] + ext32(m_aluo)    0
+                // leax2 (130)  m_au = ext32(m_da[map_sp(m_irc >> 12)]) + m_au; read at m_aob
+                //              step_movem()                                                           4
+                // leax3 (1f0)  m_au = m_da[map_sp(m_irc >> 12)] + m_au; read at m_aob; step_movem()   4
+                ushort extension = await FetchAsync();      // leax2/leax3 — the index word's read
+                if (_busFaulted)
+                {
+                    return;
+                }
+
+                //   ours: `leax1`'s base is `m_da[ry]` here and `m_pc` for `(d8,PC,Xn)`; `leax2` is
+                //   the long index's `ext32` and `leax3` the word index's sign-extended add, decided
+                //   inside `IndexValue`; `step_movem()` is `PREN`'s walk, named where this core steps
+                //   it. The address is one expression, so the branch `m_t` takes is `IndexValue`'s.
+                uint baseAddress = mode == 6 ? GetA(reg) : ConsumedAddress;
+                uint address = baseAddress + (uint)ExtensionDisplacement(extension) + IndexValue(extension);
+
+                // leax4 (30a)  m_da[rx] = m_au; m_au = m_pc + 4                                       2
+                SetA(destination, address);                // leax4 — m_da[rx] = m_au
+                await IdleAsync();                         // leax4 — the 2 after the address is built
+                return;
+            }
+
+            case 7 when reg == 0:                          // adr16 — laaw1
+            {
+                // laaw1 (275)  m_aob = m_au; m_da[rx] = ext32(m_dbin); m_au = m_au + 2; read at m_aob 4
+                BeginFetchState();                         // laaw1 — m_aob = m_au, no `m_pc` of its own
+                ushort absolute = await FetchAsync();       // laaw1 — the address word's own read
+                if (_busFaulted)
+                {
+                    return;
+                }
+
+                //   ours: the listing writes `m_da[rx]` before its read, and this core's one pop
+                //   issues the read and hands the word over together — one statement's order, and
+                //   no record in either corpus has this read fault.
+                SetA(destination, Ext32(absolute));         // laaw1 — m_da[rx] = ext32(m_dbin)
+                return;                                    // the closing pair's read is the loop's
+            }
+
+            default:                                       // adr32 (reg 1) — laal1, laal2
+            {
+                // laal1 (3e4)  m_aob = m_au; set_16h(m_da[rx], m_dbin); m_au = m_au + 2
+                //              read at m_aob                                                          4
+                ushort high = await FetchAsync();
+                if (_busFaulted)
+                {
+                    return;
+                }
+
+                BeginFetchState();                         // laal2 — m_pc = m_au
+
+                // laal2 (2bd)  m_aob = m_au; m_pc = m_au; set_16l(m_da[rx], m_dbin); m_au = m_au + 2
+                //              read at m_aob                                                          4
+                ushort low = await FetchAsync();
+                if (_busFaulted)
+                {
+                    return;
+                }
+
+                //   ours: the listing sets the register by halves between its two reads (`set_16h`
+                //   at `laal1`, `set_16l` at `laal2`); one 32-bit write after both gives the same
+                //   value, and only a fault between the words could tell them apart.
+                SetA(destination, Merge16_32(high, low));
+                return;                                    // the closing pair's read is the loop's
+            }
+        }
+    }
+
+    /// <summary>
+    /// <b>PEA</b>: the address pushed as a long at `A7 - 4`, high word first. The instruction's read
+    /// lands **before** the two stores for the effective-address classes and **after** them for the
+    /// two absolutes, and that placement is the port.
+    /// </summary>
+    async ValueTask PeaAsync(ushort op)
+    {
+        int mode = FtuMode;
+        int reg = FtuRegister;
+
+        if (mode is 0 or 1 or 3 or 4 || (mode == 7 && reg >= 4))
+        {
+            // `pea` decodes seven forms — `ais`, `das`, `dais` (`4850`/`4868`/`4870 fff8`) and
+            // `adr16`, `adr32`, `dpc`, `dpci` (`4878`…`487b ffff`) — and the four modes it shares
+            // with `SWAP`/`EXT` are not among them: no ROM script, no MAME entry, no corpus record.
+            // The handler pushed address 0 for them (`EaAddressAsync`'s register-direct answer).
+            await EnterExceptionAsync(4, 0);
+            return;
+        }
+
+        uint address;
+        bool pushBeforeTheRead;                            // the absolutes: `mawl3` ends on `m_pc + 2`
+
+        switch (mode)
+        {
+            case 2:                                        // ais — peaa1
+            {
+                // peaa1 (17c)  m_aob = m_au; m_ir = m_irc; m_pc = m_au; m_at = m_da[ry]
+                //              m_au = m_da[m_sp] - 4; alu_and(m_da[ry], 0xffff); read at m_aob        4
+                await TrailingFetchAsync();                // peaa1 — the read, before the push
+                if (_busFaulted)
+                {
+                    return;
+                }
+
+                address = GetA(reg);
+                pushBeforeTheRead = false;
+                break;
+            }
+
+            case 5:                                        // das — pead1, pead2, pead3
+            case 7 when reg == 2:                          // dpc — the same three, base `m_pc`
+            {
+                // pead1 (17d)  m_aob = m_au; m_at = m_da[ry]; m_au = m_au + 2; alu_and(m_dbin, 0xffff)
+                //              read at m_aob                                                          4
+                ushort displacement = await FetchAsync();
+                if (_busFaulted)
+                {
+                    return;
+                }
+
+                //   ours: `m_at` is `m_da[ry]` here and `m_pc` for `(d16,PC)` — the listing's one
+                //   differing statement between the two classes.
+                //
+                // pead2 (17e)  m_aob = m_au; m_ir = m_irc; m_pc = m_au; m_au = ext32(m_aluo) + m_at   0
+                address = (mode == 5 ? GetA(reg) : ConsumedAddress) + Ext32(displacement);
+
+                // pead3 (17f)  m_at = m_au; alu_and(m_au, 0xffff); m_au = m_da[m_sp] - 4
+                //              read at m_aob                                                          4
+                await TrailingFetchAsync();                // pead3 — the read, before the push
+                if (_busFaulted)
+                {
+                    return;
+                }
+
+                pushBeforeTheRead = false;
+                break;
+            }
+
+            case 6:                                        // dais — peax0 … peax5
+            case 7 when reg == 3:                          // dpci — the same six, base `m_pc`
+            {
+                // peax0 (1ff)  alu_ext(m_dbin)                                                        2
+                await IdleAsync();                         // peax0 — the 2 before the index word
+
+                // peax1 (3ee)  m_aob = m_au; m_t = m_irc & 0x0800; m_au = m_da[ry] + ext32(m_aluo)    0
+                // peax2 (134)  m_au = ext32(m_da[map_sp(m_irc >> 12)]) + m_au; read at m_aob
+                //              step_movem()                                                           4
+                // peax3 (1f4)  m_au = m_da[map_sp(m_irc >> 12)] + m_au; read at m_aob; step_movem()   4
+                ushort extension = await FetchAsync();      // peax2/peax3 — the index word's read
+                if (_busFaulted)
+                {
+                    return;
+                }
+
+                //   ours: `peax1`'s base is `m_da[ry]` here and `m_pc` for `(d8,PC,Xn)`; `peax2` is
+                //   the long index and `peax3` the word one, decided inside `IndexValue`.
+                uint baseAddress = mode == 6 ? GetA(reg) : ConsumedAddress;
+                address = baseAddress + (uint)ExtensionDisplacement(extension) + IndexValue(extension);
+
+                // peax4 (218)  m_ir = m_irc; m_at = m_au; alu_and(m_au, 0xffff); m_au = m_pc + 4      2
+                await IdleAsync();                         // peax4 — the 2 after the address is built
+
+                // peax5 (219)  m_aob = m_au; m_pc = m_au; m_au = m_da[m_sp] - 4; read at m_aob        4
+                await TrailingFetchAsync();                // peax5 — the read, before the push
+                if (_busFaulted)
+                {
+                    return;
+                }
+
+                pushBeforeTheRead = false;
+                break;
+            }
+
+            case 7 when reg == 0:                          // adr16 — paaw1, paaw2, mawl3
+            {
+                BeginFetchState();                         // paaw1 — m_pc = m_au
+
+                // paaw1 (178)  m_aob = m_au; m_pc = m_au; m_at = ext32(m_dbin); m_au = m_da[m_sp] - 4
+                //              read at m_aob                                                          4
+                ushort absolute = await FetchAsync();
+                if (_busFaulted)
+                {
+                    return;
+                }
+
+                address = Ext32(absolute);
+                pushBeforeTheRead = true;
+                break;
+            }
+
+            default:                                       // adr32 (reg 1) — paal1, paal2
+            {
+                // paal1 (1fa)  m_aob = m_au; set_16h(m_at, m_dbin); m_au = m_au + 2; read at m_aob    4
+                ushort high = await FetchAsync();
+                if (_busFaulted)
+                {
+                    return;
+                }
+
+                BeginFetchState();                         // paal2 — m_pc = m_au
+
+                // paal2 (15f)  m_aob = m_au; m_pc = m_au; set_16l(m_at, m_dbin); m_au = m_da[m_sp] - 4
+                //              read at m_aob                                                          4
+                ushort low = await FetchAsync();
+                if (_busFaulted)
+                {
+                    return;
+                }
+
+                address = Merge16_32(high, low);
+                pushBeforeTheRead = true;
+                break;
+            }
+        }
+
+        if (pushBeforeTheRead)
+        {
+            // the absolutes read their two address words and then store; the instruction's last read
+            // is the closing pair's, after `mawl3` — so nothing is fetched again here.
+
+            // paaw2 (10a)  m_aob = m_au; m_dbout = high16(m_at); m_da[m_sp] = m_au
+            //              m_au = m_au + 2; write m_dbout at m_aob                                4
+            uint absoluteStack = A7 - 4;
+            A7 = absoluteStack;                            // paaw2 — m_da[m_sp] = m_au
+            await WriteWordAsync(absoluteStack, (ushort)High16(address));
+            if (_busFaulted)
+            {
+                return;
+            }
+
+            // mawl3 (348)  m_aob = m_au; m_ird = m_ir; m_dbout = m_at; m_au = m_pc + 2
+            //              write m_dbout at m_aob                                                 4
+            await WriteWordAsync(absoluteStack + 2, (ushort)Low16(address));
+            return;
+        }
+
+        // peax6 (106)  m_aob = m_au; m_dbout = high16(m_at); m_da[m_sp] = m_au
+        //              m_au = m_au + 2; write m_dbout at m_aob                                4
+        uint stack = A7 - 4;
+        A7 = stack;                                        // peax6 — m_da[m_sp] = m_au
+        await WriteWordAsync(stack, (ushort)High16(address));
+        if (_busFaulted)
+        {
+            return;
+        }
+
+        // morw2 (38d)  m_aob = m_au; m_ird = m_ir; m_dbout = m_aluo; m_au = m_pc + 2
+        //              write m_dbout at m_aob                                                 4
+        await WriteWordAsync(stack + 2, (ushort)Low16(address));
+    }
 }
