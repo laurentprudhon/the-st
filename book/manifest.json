@@ -285,25 +285,25 @@
           "id": "6.7",
           "file": "part-6/6.7-vdi.md",
           "title": "VDI",
-          "status": "planned"
+          "status": "written"
         },
         {
           "id": "6.8",
           "file": "part-6/6.8-aes-and-the-desktop.md",
           "title": "AES and the desktop",
-          "status": "planned"
+          "status": "written"
         },
         {
           "id": "6.9",
           "file": "part-6/6.9-interrupts-and-timers.md",
           "title": "Interrupts and timers",
-          "status": "planned"
+          "status": "written"
         },
         {
           "id": "6.10",
           "file": "part-6/6.10-where-tos-meets-the-hardware.md",
           "title": "Where TOS meets the hardware",
-          "status": "planned"
+          "status": "written"
         }
       ]
     }

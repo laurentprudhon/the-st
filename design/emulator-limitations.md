@@ -131,6 +131,7 @@ document that the study did not use.
 | M6 | The shipped mask of the three customs that have no decap (U400, U401, U300) | **`unmeasurable`** | No STE custom has been decapped, so the mask cannot be read off a die; the GSTMCU's archive holds three revisions differing in cell count, and the Shifter and DMA have no drawing at all (`research/gstmcu-silicon-implementation.md` §9, `research/gst-shifter-implementation.md` §8). It matters only for which stack a settled behaviour lives in — never for what the machine does. |
 | M7 | The readings still owed on the board | **`read`** | `design/board-inventory.md` §6's remaining items: U400's `MAL0`–`MAL9`, `CLK` and ground pins; the two "all pins unverified" symbols (`U502`/`U503`, `U508`); and the redraw-versus-photographic-scan check for the GSTMCU. Every one is a crop and the owner's eyes, and none blocks a model change. |
 | M8 | What a 1 MB machine answers between `$100000` and `$3FFFFF` — the RAM window is 4 MB and 1 MB is fitted | **`open`** | *Added 2026-11-28 by book 2.4.* The decode compares only the address bits the fitted banks need (`research/gstmcu-silicon-implementation.md` §6 item 8), which leaves two readings: the window mirrors the fitted RAM, or the upper 3 MB is not decoded at all. Nobody published either. Hatari models the second (void: reads 0, no fault) and says so in `hatari/src/cpu/memory.c` `memory_map_Standard_RAM`; our own model does not answer it yet. Settles it: a program that writes a pattern below `$100000` and reads the same offsets at `$200000` — a mirror shows the pattern, a void shows zeros — or a scope on `RAS0`/`CAS0` during such an access. Nothing in the model depends on it until a program walks the window. |
+| M9 | What the processor is presented with at addresses 0 and 4 after a reset — the ROM's own header, or something the decode installs there | **`read`** | *Added 2026-11-30 by book 6.3 §1 and 6.10.* The image is built for the answer (a two-byte branch, then `reseth: dc.l _main` at offset 4 — `bios/startup.S:114-119`), and every machine that runs the ROM must present those two longwords; but nothing in the tree says which part answers the fetch or how the decoder arranges it. Settles it: Hatari's reset path (`hatari/src/cpu/memory.c`) against the STE hardware notes, or a reading of U400's sheet for what the decode drives at reset — a `read`, not a scope. Nothing in the model depends on it today: the model starts the processor at the ROM's first word. |
 
 ## 6. The four standard parts (U203, U301, U200/U201, U202)
 
@@ -231,8 +232,8 @@ sixteen and four of the chips' residuals lived only in their studies. Two are on
 three on the Shifter, six on the DMA controller, two machine-level, eight on the drive and the medium, three on the
 IKBD and one on the 68000; eight more rows in the sections above are `unmeasurable`. None of the thirty-two can be
 closed by work in this repository, every one has its experiment written down, and the rows whose route is a
-*reading* rather than a scope are named as such — B9 among the open ones, and the six `read` rows S9, G11, D8, M1,
-M7 and C2.
+*reading* rather than a scope are named as such — B9 among the open ones, and the seven `read` rows S9, G11, D8, M1,
+M7, C2 and M9.
 
 > **Correction — 2026-11-29.** The paragraph above read "twenty-five rows", "seven on the DMA controller", "three on
 > the medium" and "four machine-level", which disagrees with the tables in §§1–8 and with `book/part-2/2.7` §7's

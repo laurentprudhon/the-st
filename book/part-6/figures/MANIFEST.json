@@ -27,5 +27,24 @@
     "height": 1166,
     "bytes": 6191,
     "sha256": "6241e0f85d646522bc8c068df67bd62c6a82b2ba58f4717d9b9179446a53faf8"
+  },
+  {
+    "file": "6.9-interrupts-and-timers.svg",
+    "chapter": "book/part-6/6.9-interrupts-and-timers.md",
+    "note": "one frame, four timer C expiries, one carry on the fourth",
+    "drawn_by": "book/tools/draw-timing.py",
+    "evidence": "derived: the chapter's own grid and signal tables — the arithmetic in its prose, not a measurement",
+    "clocks": 16.0,
+    "phase_ns": 312500.0,
+    "lanes": [
+      "timer C",
+      "carry",
+      "VBL"
+    ],
+    "segments": 18,
+    "width": 1180,
+    "height": 360,
+    "bytes": 3823,
+    "sha256": "b4d25cce9633fca805ed0d8bc561befeb930e204b77614a7ee7ce68d21636544"
   }
 ]

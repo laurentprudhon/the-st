@@ -2,9 +2,9 @@
 
 Which questions about this machine can nobody in this repository answer — and what would settle each?
 
-> **In one page.** The register holds **76** questions and **50** of them are not settled: **32** that nobody has
-> published and no test in this tree settles, **8** that would need a decapped die, and **10** that are tasks with a
-> route already known (6 readings, 3 tests in this tree, 1 value the record's arithmetic already gives). Each row
+> **In one page.** The register holds **77** questions and **51** of them are not settled: **32** that nobody has
+> published and no test in this tree settles, **8** that would need a decapped die, and **11** that are tasks with a
+> route already known (7 readings, 3 tests in this tree, 1 value the record's arithmetic already gives). Each row
 > here is the register's own: the question, what settles it, and what is already known — no model commentary,
 > because that is 4.7's job, and no state word in a column, because the state is the section's. The evidence, the
 > adjudication and the dated corrections stay in `design/emulator-limitations.md`, which every section's source line
@@ -133,7 +133,7 @@ C3 to C5). No STE custom has been decapped, and an answer would edit a value, no
 
 ## 5. The rows that are tasks, not unknowns
 
-**10** rows: 6 readings from a drawing (a 600 dpi crop and the owner's eyes), 3 tests in this tree, 1 value the record's arithmetic already gives. A task is not a doubt: the route is known, and the row says what the route is.
+**11** rows: 7 readings from a drawing (a 600 dpi crop and the owner's eyes), 3 tests in this tree, 1 value the record's arithmetic already gives. A task is not a doubt: the route is known, and the row says what the route is.
 
 | row | question | what settles it, and what is already known |
 |---|---|---|
@@ -144,6 +144,7 @@ C3 to C5). No STE custom has been decapped, and an answer would edit a value, no
 | M1 | Which nets are open-collector / multi-driver ([#23](https://github.com/laurentprudhon/the-st/issues/23)) | A schematic read, not a measurement — and the blitter's contribution is already known: `BR` and `BGACK` are **wired-OR** (open-drain on the 68000 side and on this chip's pads), `BG` is point-to-point, and the blitter's `BGO`→`BGACKI` is a second segment of the same chain. |
 | M2 | The real pin-event rate ([#18](https://github.com/laurentprudhon/the-st/issues/18)) | An *emulator* measurement: instrument a reference emulator. Nothing to do with a board. |
 | M7 | The readings still owed on the board | `design/board-inventory.md` §6's remaining items: U400's `MAL0`–`MAL9`, `CLK` and ground pins; the two "all pins unverified" symbols (`U502`/`U503`, `U508`); and the redraw-versus-photographic-scan check for the GSTMCU. Every one is a crop and the owner's eyes, and none blocks a model change. |
+| M9 | What the processor is presented with at addresses 0 and 4 after a reset — the ROM's own header, or something the decode installs there | *Added 2026-11-30 by book 6.3 §1 and 6.10.* The image is built for the answer (a two-byte branch, then `reseth: dc.l _main` at offset 4 — `bios/startup.S:114-119`), and every machine that runs the ROM must present those two longwords; but nothing in the tree says which part answers the fetch or how the decoder arranges it. Settles it: Hatari's reset path (`hatari/src/cpu/memory.c`) against the STE hardware notes, or a reading of U400's sheet for what the decode drives at reset — a `read`, not a scope. Nothing in the model depends on it today: the model starts the processor at the ROM's first word. |
 | P4 | The `XSINT`→`TAI` delay's exact value on *this* build | 8 stages at `CLK2`'s 2 MHz is 4 µs = 32 CPU clocks, and the STE article and Hatari's comment agree. A frequency counter on `TAI` against a DMA-sound frame end would show it; until then Timer A's pending instant is 128 master ticks late, one constant (`design/timers-and-events.md` §10.1). |
 | C1 | A complete nanocode bit map (the ~40 named fields, not the 68-bit assignment) | Two working cores decode it — FX68K identifies all control lines, rm68000 decodes 199 — but neither publishes a bit-level table. FX68K's RTL is public, so the map is a reading of that source, not a measurement: a session, not a board. |
 | C2 | The `IRD` PLA bank's truth tables | Nobody has published them, and the block statement ("a ton of PLAs") is where the record stops. The die is photographed and delayered; a PLA plane at the archive's resolution would be read, not measured. Until then `Decode`'s families are the manual's list, which the study says plainly. |
@@ -166,4 +167,4 @@ the part's chapter prints, and a line in `design/emulator-limitations.md` saying
 2. `design/emulator-limitations.md` §10 — the closing list that decides the `open` set.
 3. `book/part-4/4.7-what-we-do-not-know.md` — the same questions, read as the model's cost.
 
-*76 rows in the register; 50 printed here; 26 settled rows stayed in the register.*
+*77 rows in the register; 51 printed here; 26 settled rows stayed in the register.*

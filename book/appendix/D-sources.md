@@ -165,12 +165,12 @@ renders, kept in the repository so that the book's citations do not depend on a 
 | `design/crossings.md` | The crossing catalogue — a subscription table | 2.1, 2.3, 2.4, 2.5, 2.6, 2.7, 2.9, 3.2, 3.4, 3.5, 4.1, 4.2, 4.3, 4.4, 4.5, 4.6, 5.5 |
 | `design/disk-drive-model.md` | The disk drive model — state, track map, write path, and the view | 2.7, 4.6, 4.7, 4.8 |
 | `design/disk-path.md` | The disk path — image model, track, deadlines, registers, drives | 1.2, 1.3, 1.4, 2.1, 2.7, 3.5, 4.5, 4.6, 4.7 |
-| `design/emulator-limitations.md` | Documented emulator limitations — the questions a board would settle, and what the record already settles | 1.5, 2.3, 2.4, 2.5, 2.6, 2.7, 2.8, 2.9, 3.3, 3.4, 3.5, 4.4, 4.5, 4.6, 4.7, 5.3 |
+| `design/emulator-limitations.md` | Documented emulator limitations — the questions a board would settle, and what the record already settles | 1.5, 2.3, 2.4, 2.5, 2.6, 2.7, 2.8, 2.9, 3.3, 3.4, 3.5, 4.4, 4.5, 4.6, 4.7, 5.3, 6.9 |
 | `design/scheduler.md` | The scheduler — the loop, the store, the assertions | 4.2, 4.3 |
 | `design/st-ste-equivalence.md` | ST → STE equivalence, and the composite naming scheme | 2.3, 2.4 |
 | `design/subsystems-spec.md` | Subsystems specification | 1.2, 1.3, 1.5, 2.1, 2.3, 2.4, 2.5, 2.6, 2.7, 2.8, 3.3, 4.1, 4.4, 4.5 |
 | `design/system-control-unit.md` | The System Control Unit — the counter, the owner equation, the stores, the clients | 2.1, 2.3, 2.4, 2.5, 2.6, 3.2, 3.4, 3.5, 4.1, 4.5, 4.7 |
-| `design/timers-and-events.md` | The Timers and events chip — one encoder, four counters, one line | 2.9, 3.1, 3.5, 4.2, 4.6, 4.7 |
+| `design/timers-and-events.md` | The Timers and events chip — one encoder, four counters, one line | 2.9, 3.1, 3.5, 4.2, 4.6, 4.7, 6.10 |
 | `design/validation.md` | What proves the timing model — the validation plan | 4.8 |
 | `design/video.md` | The Video chip — the shifter, the screen, and what it never records | 2.5, 2.6, 3.2, 4.5, 4.6, 4.8 |
 | `design/virtual-chips.md` | Virtual chips and their pins | 4.1, 4.5, 4.6, 4.8 |
@@ -202,7 +202,7 @@ renders, kept in the repository so that the book's citations do not depend on a 
 | `research/floppy-media-and-images.md` | The drive, the medium and the images | 1.1, 1.3, 1.4, 1.5, 4.7 |
 | `research/gst-shifter-implementation.md` | The GST Shifter (C300588-001) at the silicon level | 2.1, 2.3, 2.4, 2.5, 2.6, 3.2, 4.5, 4.7 |
 | `research/gstmcu-silicon-implementation.md` | The GSTMCU (C300589-001) at the silicon level | 2.1, 2.3, 2.4, 2.5, 2.6, 3.1, 3.2, 3.3, 3.4, 3.5, 4.5, 4.7 |
-| `research/ikbd-implementation.md` | The IKBD (HD6301V1): the link, the commands and the two packet families | 1.2, 1.5, 2.1, 2.2, 2.8, 4.4, 4.6, 4.7 |
+| `research/ikbd-implementation.md` | The IKBD (HD6301V1): the link, the commands and the two packet families | 1.2, 1.5, 2.1, 2.2, 2.8, 4.4, 4.6, 4.7, 6.9 |
 | `research/m68000-silicon-implementation.md` | The Motorola 68000 at the silicon level | 4.7, 5.1, 5.2, 5.3 |
 | `research/memory-bus-slots.md` | STE memory controller — DRAM bus slot allocation per scanline | 3.2, 3.3, 3.4, 3.5, 4.7 |
 | `research/pin-event-rate.md` | Pin event rate: how many cross-chip signals per frame? | 3.5 |
