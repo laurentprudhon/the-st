@@ -102,9 +102,14 @@ column, not the comments, is what caught it.
    is a shared tail the new rule leaves unordered (the expired arm's name below the tail's text), which
    is honest and is said in the method's `ours:` paragraph. FINDINGS row 89, `design/cpu-scripts.md`
    and both skill copies carry the rule.
-3. **`TRAPV`'s `trpv3` read**, if the trace's fidelity is wanted: the record's first transaction is a
-   program read at `pc + 4` (`0x8098C` on record 1 of the file) — a position this queue does not name,
-   which is the whole of the question. The clock column cannot see it either way.
+3. ~~`TRAPV`'s `trpv3` read~~ — **modelled, 2026-12-01.** The record's first transaction *is* a program
+   read at `pc + 4` (my earlier reread of the JSON misread the harness's `PcShift`: the trace's `pc` is
+   the record's `initial.pc − 4`). `EnterExceptionAsync` now takes `leadingReadAt`: its leading 4 is
+   that read instead of an idle, issued **after** the status raise, which is `trpv3`'s own order and why
+   the read is FC 6 even from user mode. `--trace 1` opens `r fc6 080988 a7f1` on both sides, 8 cycles
+   each; the file stays 2 500 / 2 500 exact-clock, the corpus 317 500 on both columns, and the folds
+   byte-identical. FINDINGS row 91; #138, the 24-bit address mask and the entry's trailing `n 2` are the
+   three differences left on that record, and none is TRAPV's.
 4. ~~#142~~ — **done, 2026-12-01.** The decode names the table's seven terms per family and answers
    `Family.Illegal` for the rest of the space (`LEA` 224 words, `PEA` 28; `LEA D0,A0`, `PEA (A0)+`, mode
    7's four data registers). The scripts still claim the whole space — the trap and its clocks are

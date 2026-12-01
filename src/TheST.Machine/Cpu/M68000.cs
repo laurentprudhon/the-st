@@ -1272,21 +1272,39 @@ public sealed partial class M68000 : Chip
     /// Exception entry as a script with the bus work in it (ADR 0009 §7). The acknowledge sits between
     /// the PCL stack write and the rest of the frame; the mask is raised before it.
     /// </summary>
-    async ValueTask EnterExceptionAsync(int vector, int level)
+    /// <param name="leadingReadAt">The entry's leading 4 clocks are the caller's own state, and that
+    /// state is a program read at this address: `TRAPV`'s `trpv3` reads the word two past its opcode —
+    /// the prefetch the entry abandons — where every other entry's leading 4 is an idle (FINDINGS row
+    /// 88's one divergence, closed). The status register is raised first, which is `trpv3`'s own order,
+    /// so the read is a supervisor cycle even when the instruction ran in user mode; the frame still
+    /// saves the status it replaced.</param>
+    async ValueTask EnterExceptionAsync(int vector, int level, uint? leadingReadAt = null)
     {
         Emulator.Exceptions++;
         VectorToFtu(vector);    // `tvn_to_ftu`: the entry's vector lands in the field register first
         _tpend = false;         // the exception owed is taken; the trace bit itself is the handler's to clear
-
-        // the entry's own clocks, before the frame is written: every entry in the corpus's traces is an
-        // `n 4` there, then the frame, the vector, `n 2`, the handler's two fetches (M68000.Timing.cs)
-        await ClocksAsync(4);
 
         ushort oldSr = _sr;
         _sr = (ushort)((_sr | 0x2000) & ~0x8000);
         if (level != 0)
         {
             _sr = (ushort)((_sr & ~0x0700) | (level << 8));   // the mask is I2–I0, bits 8–10
+        }
+
+        // the entry's own clocks, before the frame is written: every entry in the corpus's traces is an
+        // `n 4` there — except `TRAPV`'s, whose script spends a read in its place — then the frame, the
+        // vector, `n 2`, the handler's two fetches (M68000.Timing.cs)
+        if (leadingReadAt is uint readAt)
+        {
+            await ReadTargetAsync(readAt);
+            if (_busFaulted)
+            {
+                return;         // the entry aborted on its own read: the boundary takes the bus error
+            }
+        }
+        else
+        {
+            await ClocksAsync(4);
         }
 
         // the saved program counter: the address of the word in the queue for a group-0/2 frame (the

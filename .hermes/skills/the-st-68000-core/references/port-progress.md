@@ -209,11 +209,12 @@ like §5's name-only work, and it is not, in two places:
   `counter exp 14(3/0)` with the comment "fetch useless operand", the M68000UM's number. The boot's
   `dbra` exits are this path: it moves the folds.
 
-Two divergences recorded rather than fixed: `TRAPV`'s `trpv3` read is not issued (`EnterExceptionAsync`
-charges the entry's `n 4` instead — 4 clocks either way, and the file is exact on both columns), and
-`DBcc`'s **order-test finding** — the ROM prints `dbcc6`/`bbci3` (the true-condition arm) *between*
-`dbcc3` and `dbcc4` — which closed with the checker change below (`#94`, the execution order leaves
-alternative arms unordered).
+Both divergences this batch recorded are **closed**. `TRAPV`'s `trpv3` read was not issued
+(`EnterExceptionAsync` charged the entry's `n 4` instead — 4 clocks either way, and the file was exact on
+both columns); `EnterExceptionAsync` now takes a `leadingReadAt` address and `TRAPV` passes `_au + 2`, so
+the entry's leading 4 is that program read, raised-after-SR as `trpv3` has it (FINDINGS row 91).
+`DBcc`'s order-test finding — the ROM prints `dbcc6`/`bbci3` between `dbcc3` and `dbcc4` — closed with
+the checker change below (`#94`: the execution order leaves alternative arms unordered).
 
 Two traps the batch paid for, beyond §5's three: (4) **the corpus cannot sample a boundary its generator
 never drew** — a path the listing has and no record reaches is graded by the folds and by a second

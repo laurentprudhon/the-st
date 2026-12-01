@@ -7913,9 +7913,14 @@ public sealed partial class M68000
             return;                              // the closing steps issue the state's one read
         }
 
+        //   ours: `m_aob` is `trpv1`'s — the word **two** past the opcode, the prefetch the entry
+        //   abandons — and that read is this state's 4 (the record's first transaction), where every
+        //   other entry charges an `n 4` (FINDINGS row 88's one divergence). The entry raises SR first,
+        //   as `trpv3` does, so the read is supervisor space even when the instruction ran in user mode.
+        //
         // trpv3 (022)  m_sr = (m_sr & ~SR_T) | SR_S; update_user_super(); update_interrupt()
         //              m_au = m_da[16] - 2; alu_and(m_pc, 0xffff); read at m_aob                      4
-        await EnterExceptionAsync(7, 0);
+        await EnterExceptionAsync(7, 0, leadingReadAt: _au + 2);
     }
 
     /// <summary>
