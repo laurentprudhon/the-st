@@ -213,6 +213,47 @@ public sealed partial class M68000
     static bool IsScriptedUnlink(ushort op) => (op & 0xFFF8) == 0x4E58;
 
     /// <summary>
+    /// `RTS` — the one return that takes its address off the stack (`rts1`…`rts3` and the pair). Its
+    /// clocks are its four reads: the address's two words and the target's pair.
+    /// </summary>
+    static bool IsScriptedReturn(ushort op) => op == 0x4E75;
+
+    /// <summary>
+    /// `RTE` and `RTR` — the returns that pop a status word first. MAME's `rte_df` and `rtr_df` share
+    /// all four of their states (`rtr1`…`rtr4`) and the tail `jmal2`, so one method serves both and
+    /// names the four once.
+    /// </summary>
+    static bool IsScriptedReturnFromInterrupt(ushort op) => op is 0x4E73 or 0x4E77;
+
+    /// <summary>`LINK An,#d` — `link1`…`link4` + `mmiw2`, the state that publishes the stack pointer.</summary>
+    static bool IsScriptedLink(ushort op) => (op & 0xFFF8) == 0x4E50;
+
+    /// <summary>`MOVE An,USP` (`lusp1` + `leaa2`) and `MOVE USP,An` (`susp1` + `extr2`).</summary>
+    static bool IsScriptedUserStackMove(ushort op) => (op & 0xFFF0) == 0x4E60;
+
+    /// <summary>`STOP #sr` — `stop1` + `aaa01`, the two states the machine stops inside.</summary>
+    static bool IsScriptedStop(ushort op) => op == 0x4E72;
+
+    /// <summary>`TRAPV` — `trpv1`…`trpv3`, then the exception entry's own states.</summary>
+    static bool IsScriptedTrapOnOverflow(ushort op) => op == 0x4E76;
+
+    /// <summary>
+    /// Line 5's `DBcc` — size 3 with mode 1, which is the only encoding of that block in the line
+    /// (`Scc` has every mode but 1). Its clocks lead: `dbcc1`'s 2 before anything is read.
+    /// </summary>
+    static bool IsScriptedDecrementBranch(ushort op) =>
+        (op >> 12) == 0x5 && ((op >> 6) & 0x3) == 3 && ((op >> 3) & 0x7) == 1;
+
+    /// <summary>`SWAP Dn` — `swap1`/`swap2`: the exchange and its two flag halves.</summary>
+    static bool IsScriptedSwap(ushort op) => (op & 0xFFF8) == 0x4840;
+
+    /// <summary>`EXT.L Dn` — `extr1`/`extr2`. `EXT.W` is the word block's `nnrw1`/`roaw2`.</summary>
+    static bool IsScriptedExtendLong(ushort op) => (op & 0xFFF8) == 0x48C0;
+
+    /// <summary>`MOVEQ` — line 7 is the family and nothing else.</summary>
+    static bool IsScriptedMoveQuick(ushort op) => (op >> 12) == 0x7;
+
+    /// <summary>
     /// Line C's <b>EXG</b> — the three encodings `1100 xxx 1 01000|01001|10001 yyy`: bits 7-3 are the
     /// form and the two register fields are the operands. No other instruction of the line has bit 8
     /// set with those bits 7-3, which is why the mask is the decode table's own.
@@ -7647,5 +7688,425 @@ public sealed partial class M68000
         // morw2 (38d)  m_aob = m_au; m_ird = m_ir; m_dbout = m_aluo; m_au = m_pc + 2
         //              write m_dbout at m_aob                                                 4
         await WriteWordAsync(stack + 2, (ushort)Low16(address));
+    }
+    // =========================================================================================
+    // The one-shape families — the twelve the inventory left, one listing and one method each
+    // =========================================================================================
+    //
+    // The inventory's last twelve shapes are twelve *handlers*: nothing in the C# expanded their
+    // listings, so their states could not be named (`references/comments-pass.md` §1). Each one is a
+    // script now, with its own method here, and every one of them was 2 500 / 2 500 **and**
+    // exact-clock before the port — `M68000.Timing.cs` answered 0 for all twelve — so what these
+    // methods add is the states' names and the order they run in, not a clock. Three carry a
+    // behaviour the handler did not have, each named in its own paragraph: `LINK`'s two commits,
+    // `STOP`'s queue pop in place of a bus read, and `SWAP`'s two flag halves.
+    //
+    // Their listings are short — two states for `SWAP`, `EXT.L`, `MOVEQ` and each `MOVE` to/from USP;
+    // three for `RTS`; four for `LINK` and for the returns' frame; ten for `DBcc`, the only one of the
+    // twelve with a counter. `M68000.cs`'s `CloseInstructionAsync` already names the pair every
+    // fall-through ends on, so these methods name their own states and let the helper's block carry
+    // `b`/`mmrw3`.
+
+    /// <summary>
+    /// `MOVEQ #data,Dn` — the value is the opcode's own low byte, sign-extended, and the instruction
+    /// has no idle state at all: `rlql1` is the write and the flags, and the instruction's one read is
+    /// the closing pair's. That is 4 clocks, and the line's "size" and "mode" fields are part of the
+    /// value — which is why the plain two-operand row used to claim the family and charge it
+    /// (`M68000.Timing.cs`'s `case 0x7` stands above it for that reason).
+    /// </summary>
+    async ValueTask MoveQuickAsync(ushort op)
+    {
+        int data = op & 0xFF;
+        if (data >= 0x80)
+        {
+            data -= 0x100;
+        }
+
+        // rlql1 (23b)  m_aob = m_au; m_ir = m_irc; m_pc = m_au; m_da[rx] = ext32(m_ftu)
+        //              m_au = m_au + 2; alu_and(m_ftu, 0xffff); sr_nzvc()                             0
+        _d[(op >> 9) & 0x7] = (uint)data;
+        SetLogicFlags((uint)data, 2);
+    }
+
+    /// <summary>
+    /// `SWAP Dn` — `swap1` is the exchange's first half and its flags, `swap2` the register's commit
+    /// and the second half of the flags with the instruction's one read. No idle, 4 clocks.
+    /// </summary>
+    async ValueTask SwapAsync(ushort op)
+    {
+        int reg = FtuRegister;
+        uint operand = _d[reg];
+
+        //   ours: the exchange is one expression — `swap1`'s `set_16h(m_at, m_da[ry])` is where the
+        //   low half waits for `swap2`'s merge — and the listing's two partial flag updates are the
+        //   one 32-bit update `SetLogicFlags` makes of them: `sr_nzvc` on the high word clears V and C
+        //   and computes N/Z from it, then `sr_nz_u` on the low word re-computes N (the result's own
+        //   top bit) and can only *clear* Z, so Z means both halves were zero. The register the state
+        //   writes is the one the ALU read, so the operand is latched first (`m_alub`).
+        //
+        // swap1 (341)  m_aob = m_au; m_ir = m_irc; m_alub = m_da[ry]; m_pc = m_au
+        //              set_16h(m_at, m_da[ry]); alu_and(high16(m_da[ry]), 0xffff); sr_nzvc()          0
+        uint result = (operand >> 16) | (operand << 16);
+
+        // swap2 (342)  m_ird = m_ir; m_da[ry] = merge_16_32(high16(m_at), m_aluo); m_au = m_au + 2
+        //              alu_and(m_alub, 0xffff); sr_nz_u(); read at m_aob                              4
+        _d[reg] = result;
+        SetLogicFlags(result, 2);
+    }
+
+    /// <summary>
+    /// `EXT.L Dn` — `extr1` is the sign extension and its flags, `extr2` the register's commit and the
+    /// instruction's one read: 4 clocks and no idle. `extr2` is also `MOVE USP,An`'s tail
+    /// (<see cref="MoveFromUserStackAsync"/>), which is why it is named in both methods — the ROM has
+    /// it in both listings.
+    /// </summary>
+    async ValueTask ExtendLongAsync(ushort op)
+    {
+        int reg = FtuRegister;
+
+        // extr1 (232)  m_aob = m_au; m_ir = m_irc; m_pc = m_au; m_at = ext32(m_da[ry])
+        //              alu_and(m_da[ry], 0xffff); sr_nzvc()                                           0
+        uint value = (uint)(int)(short)(_d[reg] & 0xFFFF);
+        SetLogicFlags(value, 2);
+
+        // extr2 (233)  m_ird = m_ir; m_da[ry] = m_at; m_au = m_pc + 2; read at m_aob                  4
+        _d[reg] = value;
+    }
+
+    /// <summary>
+    /// `MOVE An,USP` — `lusp1` latches the register and `leaa2` publishes it as the *other* stack
+    /// pointer, with the instruction's one read. `leaa2` is `LEA`'s tail, named in
+    /// <see cref="LeaAsync"/>, and its destination here is `m_da[15]`: the ROM draws no state of its
+    /// own for this move, so neither does this method.
+    /// </summary>
+    async ValueTask MoveToUserStackAsync(ushort op)
+    {
+        // lusp1 (2f5)  m_aob = m_au; m_ir = m_irc; m_movemr = m_dbin; m_pc = m_au; m_at = m_da[ry]
+        //              m_ftu = m_dbin                                                                 0
+        _usp = GetA(op & 0x7);
+    }
+
+    /// <summary>
+    /// `MOVE USP,An` — `susp1` latches the user stack pointer and `extr2` writes it into the address
+    /// register with the instruction's one read (4 clocks, no idle). The value is the whole 32 bits:
+    /// the state's `m_da[ry] = m_at` has no size field.
+    /// </summary>
+    async ValueTask MoveFromUserStackAsync(ushort op)
+    {
+        //   ours: the two states' latch and commit are one local and one `SetA` — `m_dcr`/`m_at` of
+        //   susp1 are the value read out of `m_da[15]`, and extr2's `m_da[ry] = m_at` is the write.
+        //
+        // susp1 (230)  m_aob = m_au; m_ir = m_irc; m_pc = m_au; m_dcr = m_da[15]; m_at = m_da[15]
+        //              m_au = m_da[ry]                                                                0
+        // extr2 (233)  m_ird = m_ir; m_da[ry] = m_at; m_au = m_pc + 2; read at m_aob                  4
+        SetA(op & 0x7, _usp);
+    }
+
+    /// <summary>
+    /// `LINK An,#d` — `link1` latches the register, `link2` reads the displacement, `link3`/`link4`
+    /// push the old value high word first, and `mmiw2` publishes the new stack pointer as it issues the
+    /// instruction's one read. Four accesses and 16 clocks, no idle state.
+    /// <para>
+    /// Two commits are the listing's and neither was the handler's: the register is written in
+    /// `link3`, <b>before</b> the first store, so a fault there leaves `An` moved; and the stack
+    /// pointer in `mmiw2`, <b>after</b> both, so a fault leaves it where it stood. The old value is
+    /// latched first (`link1`'s `m_at`) because `LINK A7,#d` names one register twice, and the new
+    /// stack pointer is the displacement plus the register's new value (`link4`'s
+    /// `m_au = ext32(m_dbin) + m_da[ry]`) — never the old one.
+    /// </para>
+    /// </summary>
+    async ValueTask LinkAsync(ushort op)
+    {
+        int reg = FtuRegister;
+
+        // link1 (30b)  m_aob = m_au; m_at = m_da[ry]; m_au = m_au + 2; alu_and(m_da[ry], 0xffff)      0
+        uint previous = GetA(reg);
+
+        // link2 (2b5)  m_pc = m_au; m_au = m_da[m_sp] - 4; read at m_aob                              4
+        uint stack = A7 - 4;
+        short displacement = (short)await FetchAsync();
+        if (_busFaulted)
+        {
+            await ChargeAbortedReadAsync();
+            return;
+        }
+
+        // link3 (30c)  m_aob = m_au; m_ir = m_irc; m_dbout = high16(m_at); m_da[ry] = m_au
+        //              m_au = m_au + 2; write m_dbout at m_aob                                        4
+        SetA(reg, stack);
+        await WriteWordAsync(stack, (ushort)High16(previous));
+        if (_busFaulted)
+        {
+            return;
+        }
+
+        // link4 (30d)  m_aob = m_au; m_dbout = m_aluo; m_au = ext32(m_dbin) + m_da[ry]
+        //              write m_dbout at m_aob                                                         4
+        await WriteWordAsync(stack + 2, (ushort)Low16(previous));
+        if (_busFaulted)
+        {
+            return;
+        }
+
+        // mmiw2 (349)  m_aob = m_pc; m_ird = m_ir; m_da[m_sp] = m_au; m_au = m_pc + 2; read at m_aob  4
+        A7 = stack + (uint)displacement;
+    }
+
+    /// <summary>
+    /// `STOP #sr` — `stop1` takes the status word out of the queue and `aaa01` loads it and rolls the
+    /// adder back, because the machine stops *inside* the instruction (MAME's `aaa01` does
+    /// `m_au = m_au - 2`; #76's measurement of the single-step seam).
+    /// <para>
+    /// <b>The status word is a queue word, not a read.</b> Both states spend 2 clocks and touch
+    /// nothing, so the instruction is 4 clocks and <b>no</b> bus cycle — and the handler's `FetchAsync`
+    /// issued one, refilling the slot behind the head for an instruction that never consumes it. The
+    /// corpus's clock column cannot see the difference (4 either way); its record for a supervisor
+    /// `STOP` is `n 4` alone, and `--trace` reads `n 4` on both sides now.
+    /// </para>
+    /// </summary>
+    async ValueTask StopAsync(ushort op)
+    {
+        if (!Supervisor)
+        {
+            await EnterExceptionAsync(8, 0);
+            return;
+        }
+
+        // stop1 (3a2)  m_ird = m_ir; m_movemr = m_dbin; m_pc = m_au; m_ftu = m_dbin; m_au = m_au + 2
+        //              alu_and(m_dbin, 0x0000)                                                        2
+        ushort status = await JumpWordAsync(0);
+        await IdleAsync();
+
+        // aaa01 (327)  m_ird = m_ir; m_pc = m_au; m_sr = m_isr = m_ftu & (SR_CCR|SR_SR)
+        //              update_user_super(); update_interrupt(); m_au = m_au - 2; debugger_wait_hook() 2
+        _sr = (ushort)(status & DefinedSr);
+        await IdleAsync();
+        _stopped = true;
+        // the machine's loop keeps the successor so an `RTE` resumes past the STOP; the single-step
+        // seam reports the opcode's own address instead (#76)
+        _flowTransferred = true;
+    }
+
+    /// <summary>
+    /// `TRAPV` — `trpv1` tests V, `trpv2` is the fall-through's one read (4 clocks), and `trpv3` is the
+    /// entry's first state (4 + the frame).
+    /// <para>
+    /// The trap path's `trpv3` read is the one statement this core does not issue: the instruction's
+    /// read at `m_aob`, before the frame, where <see cref="EnterExceptionAsync"/> charges the entry's
+    /// own `n 4` instead. Both are 4 clocks, and the file is exact on both columns either way (34
+    /// clocks on all 1 250 trap records) — but the trace separates them, and the record's first
+    /// transaction is that read. `chkr2`'s trap is the same entry (`trap1`…`trap9`, pasted once in
+    /// <see cref="CheckAsync"/>), so this read is the family's only divergence from its listing.
+    /// </para>
+    /// </summary>
+    async ValueTask TrapOnOverflowAsync(ushort op)
+    {
+        //   ours: `m_isr` is MAME's own copy of the status register; this core tests `_sr`, the one the
+        //   machine's flags live in.
+        //
+        // trpv1 (06d)  m_aob = m_au; m_ir = m_irc; m_t = m_isr & SR_V; m_alub = m_dbin; m_ftu = m_sr  0
+        if ((_sr & FlagV) == 0)
+        {
+            // trpv2 (0e2)  m_ird = m_ir; m_pc = m_au; m_au = m_au + 2; read at m_aob                  4
+            return;                              // the closing steps issue the state's one read
+        }
+
+        // trpv3 (022)  m_sr = (m_sr & ~SR_T) | SR_S; update_user_super(); update_interrupt()
+        //              m_au = m_da[16] - 2; alu_and(m_pc, 0xffff); read at m_aob                      4
+        await EnterExceptionAsync(7, 0);
+    }
+
+    /// <summary>
+    /// `RTS` — the return address's two words (`rts1`, `rts2`, data space), then `rts3`: the stack
+    /// pointer moves past them, the target is read in <b>program</b> space, and the closing pair refills
+    /// the queue behind it. Four reads and 16 clocks, no idle — and an odd target faults on `rts3`'s
+    /// read, which is the state whose 4 the return owes (`ChargeAbortedReadAsync`, 1 237 records).
+    /// </summary>
+    async ValueTask ReturnFromSubroutineAsync(ushort op)
+    {
+        //   ours: the pair is one `ReadLongAsync` — the high word at the stack pointer, the low one at
+        //   `SP + 2`, merged as `set_16h`/`merge_16_32` do.
+        //
+        // rts1 (126)  m_aob = m_da[m_sp]; m_au = m_da[m_sp] + 2; alu_and(m_dbin, 0xffff)
+        //             read at m_aob                                                                   4
+        // rts2 (116)  m_aob = m_au; set_16h(m_at, m_dbin); m_au = m_au + 2; read at m_aob             4
+        uint target = await ReadLongAsync(A7);
+        if (_busFaulted)
+        {
+            await ChargeAbortedReadAsync();
+            return;
+        }
+
+        // rts3 (303)  m_aob = merge_16_32(high16(m_at), m_dbin); m_da[m_sp] = m_au
+        //             m_au = merge_16_32(high16(m_at), m_dbin) + 2; read at m_aob                     4
+        A7 += 4;                                     // rts3 — m_da[m_sp] = m_au, before its read
+        await RefillAsync(target);                   // rts3's read is the refill's first, `b`+`mmrw3` the second
+        await ChargeAbortedReadAsync();
+    }
+
+    /// <summary>
+    /// `RTE` and `RTR` — one method for two listings, because MAME's `rte_df` and `rtr_df` are the same
+    /// four states (`rtr1`…`rtr4`) and the same tail (`jmal2`, then the pair): the status word at the
+    /// stack pointer, the return address's two words, the target's read. No idle state; 20 clocks.
+    /// <para>
+    /// The status word is applied at `rtr4`, after the address's low word has been read and
+    /// <b>before</b> the target's read, and only its defined bits are taken: `RTE` loads
+    /// `m_ftu & (SR_CCR|SR_SR)` — it <em>is</em> the whole register — while `RTR` keeps the processor
+    /// status and takes only the condition codes, `(m_ftu & SR_CCR) | (m_sr & SR_SR)`. The stack
+    /// pointer is committed before the status is applied, which is what lets the user/supervisor swap
+    /// happen afterwards. `RTE` tests privilege before its first access; `RTR` does not.
+    /// </para>
+    /// </summary>
+    async ValueTask ReturnFromInterruptAsync(ushort op)
+    {
+        bool fromException = op == 0x4E73;
+
+        if (fromException && !Supervisor)
+        {
+            await EnterExceptionAsync(8, 0);
+            return;
+        }
+
+        bool wasSupervisor = (_sr & 0x2000) != 0;
+
+        // rtr1 (12a)  m_aob = m_da[m_sp]; m_au = m_da[m_sp] + 2; alu_and(m_dbin, 0xffff)
+        //             read at m_aob                                                                   4
+        ushort status = await ReadWordAsync(A7);
+        if (_busFaulted)
+        {
+            await ChargeAbortedReadAsync();
+            return;
+        }
+
+        A7 += 2;
+
+        //   ours: the two words are one `ReadLongAsync` at the stack pointer, and `m_ftu = m_dbin` is
+        //   `status` — the state latches the word it read first, which is the status register.
+        //
+        // rtr2 (12b)  m_aob = m_au; m_movemr = m_dbin; m_ftu = m_dbin; m_au = m_au + 2; read at m_aob 4
+        // rtr3 (3c5)  m_aob = m_au; m_at = ext32(m_dbin); m_au = m_au + 2                             0
+        uint target = await ReadLongAsync(A7);
+        if (_busFaulted)
+        {
+            await ChargeAbortedReadAsync();
+            return;
+        }
+
+        //   ours: the stack pointer's commit is the call below, and `SR_SR` is `SR_I|SR_S|SR_T`
+        //   (MAME's own mask) — so `RTR` keeps the old interrupt mask, the supervisor bit and the trace
+        //   bit and takes X/N/Z/V/C from the word it popped, while `RTE` loads the whole defined
+        //   register (`rte_df`'s `m_new_sr = m_isr = m_ftu & (SR_CCR|SR_SR)`), then `update_user_super`.
+        //
+        // rtr4 (302)  set_16h(m_at, m_dbin); m_da[m_sp] = m_au
+        //             m_sr = m_isr = (m_ftu & SR_CCR) | (m_sr & SR_SR); read at m_aob                 4
+        A7 += 4;                                     // rtr4 — m_da[m_sp] = m_au, before the status
+        _sr = fromException
+            ? (ushort)(status & DefinedSr)
+            : (ushort)((status & 0x001F) | (_sr & 0xA700));
+
+        bool nowSupervisor = (_sr & 0x2000) != 0;
+        if (wasSupervisor && !nowSupervisor)
+        {
+            // update_user_super — the two stack pointers change places with the mode
+            uint userStack = _usp;
+            _usp = A7;
+            A7 = userStack;
+        }
+
+        // jmal2 (2b3)  m_aob = merge_16_32(high16(m_at), m_dbin)
+        //              m_au = merge_16_32(high16(m_at), m_dbin) + 2; read at m_aob                    4
+        await RefillAsync(target);
+        await ChargeAbortedReadAsync();
+    }
+
+    /// <summary>
+    /// `DBcc Dn,#d` — the counter branch. `dbcc1` evaluates the condition and builds the target,
+    /// `dbcc2`/`dbcc3` decrement it and read the target, `dbcc4`/`roaw2` write the counter back and
+    /// read the target's second word, and `dbcc6`/`bbci3`/`dbcc5` are the two paths that do not branch.
+    /// <para>
+    /// Two of the three paths have records and the third does not. The condition true is 12 clocks —
+    /// `dbcc1`, `dbcc6`, then the two reads `bbci3` and the closing pair — and leaves the counter alone
+    /// (1 257 records). The decrement that branches is 10: `dbcc1`, `dbcc3`'s read of the target, then
+    /// `dbcc4`/`roaw2`'s read with the counter's commit (611). The 632 odd-target records are
+    /// `dbcc3`'s read faulting, which owes its state's own 4 (<see cref="ChargeAbortedReadAsync"/>).
+    /// The third path — the decrement that reaches `-1`, `dbcc5`'s read then `dbcc4` — is 14 clocks and
+    /// has <b>no</b> record: every one of the file's 2 500 has a counter of 40 or more.
+    /// </para>
+    /// </summary>
+    async ValueTask DecrementAndBranchAsync(ushort op)
+    {
+        int reg = FtuRegister;
+
+        //   ours: the condition is a flag test, not a machine state — `Condition` reads `_sr` — and the
+        //   target `dbcc1` builds is this core's `ConsumedAddress` plus the queue's own word, taken
+        //   where the branch takes it. The 2 clocks below are `dbcc1`'s, on every path.
+        //
+        // dbcc1 (06c)  m_t = 0; m_au = ext32(m_dbin) + m_pc                                          2
+        bool satisfied = Condition((op >> 8) & 0xF);
+        uint counter = (uint)((short)(_d[reg] & 0xFFFF) - 1) & 0xFFFF;
+
+        if (satisfied)
+        {
+            //   ours: `dbcc1`'s 2 and `dbcc6`'s are one run above the read, and `bbci3`'s read is the
+            //   displacement's pop — the slot behind it is refilled, which is the word the closing pair
+            //   then reads.
+            //
+            // dbcc6 (0c6)  m_ird = m_ir; m_au = m_pc + 2                                              2
+            // bbci3 (0c5)  m_aob = m_au; m_au = m_au + 2; read at m_aob                               4
+            await ClocksAsync(4);
+            await FetchAsync();
+            return;
+        }
+
+        await IdleAsync();                           // dbcc1's 2, before anything is read
+
+        if (counter != 0xFFFF)
+        {
+            //   ours: the displacement is the queue's own word, so its pop is free — the fetch it would
+            //   issue is the one the branch abandons (611 records read the target's pair only).
+            //
+            // dbcc2 (046)  m_aob = m_au; m_alub = m_da[ry]; m_at = m_au; m_au = m_pc + 2
+            //              alu_and(m_da[ry], 0xffff)                                                  0
+            short displacement = (short)await JumpWordAsync(0);
+            if (_busFaulted)
+            {
+                return;
+            }
+
+            //   ours: `m_t` is the counter's test in this core — the decrement above — and
+            //   `m_pc = m_au` is the frame's own declaration below.
+            //
+            // dbcc3 (175)  m_t = m_isr & SR_Z; m_pc = m_au; m_au = m_at + 2; alu_add(m_alub, 0xffff)
+            //              read at m_aob                                                              4
+            FrameSavesOnFetch(_au);
+            uint target = ConsumedAddress + (uint)displacement;
+            await RefillAsync(target);
+            if (_busFaulted)
+            {
+                await ChargeAbortedReadAsync();
+                return;
+            }
+
+            //   ours: `roaw2` is the word block's own tail (`AluWordAsync`'s), the ROM sharing it; here
+            //   its `set_16l` is the counter and its read is the refill's second.
+            //
+            // dbcc4 (0c7)  m_aob = m_au; m_ir = m_irc; m_pc = m_au; m_au = m_au + 2                   0
+            // roaw2 (08b)  m_ird = m_ir; set_16l(m_da[ry], m_aluo); m_au = m_pc + 2; read at m_aob    4
+            _d[reg] = Set16L(_d[reg], (ushort)counter);
+            return;
+        }
+
+        //   ours: the counter reached −1 and the branch still read the target; the listing then reads
+        //   the stream's own word before `dbcc4`'s second read. No record has this path (above).
+        //
+        // dbcc5 (007)  m_aob = m_pc; m_ird = m_ir; m_au = m_pc + 2; read at m_aob                     4
+        await ClocksAsync(4);
+        await FetchAsync();
+        if (_busFaulted)
+        {
+            return;
+        }
+
+        _d[reg] = Set16L(_d[reg], (ushort)counter);
     }
 }

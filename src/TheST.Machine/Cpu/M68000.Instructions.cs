@@ -62,7 +62,7 @@ public sealed partial class M68000
             case 0x4: await Line4Async(op); break;
             case 0x5: await Line5Async(op); break;
             case 0x6: await Line6Async(op); break;
-            case 0x7: await MoveQAsync(op); break;
+            case 0x7: await MoveQuickAsync(op); break;
             case 0x8: await Line8Async(op); break;
             case 0x9: await Line9Async(op); break;
             case 0xA: await EnterExceptionAsync(10, 0); break;
@@ -337,14 +337,6 @@ public sealed partial class M68000
         await WriteEaAsync(destinationMode, destinationReg, size, value);
         if (_busFaulted) return;
 
-    }
-
-    async ValueTask MoveQAsync(ushort op)
-    {
-        int data = op & 0xFF;
-        if (data >= 0x80) data -= 0x100;
-        _d[(op >> 9) & 0x7] = (uint)data;
-        SetLogicFlags((uint)data, 2);
     }
 
     // ---- line 0: immediate and bit operations ---------------------------------------------
@@ -719,10 +711,9 @@ public sealed partial class M68000
 
             case 0x8:   // NBCD / SWAP / EXT / PEA
             {
-                if ((op & 0xFFF8) == 0x4840)   // SWAP Dn
+                if (IsScriptedSwap(op))   // SWAP Dn — scripted (M68000.Scripts.cs): swap1/swap2
                 {
-                    _d[reg] = (_d[reg] >> 16) | (_d[reg] << 16);
-                    SetLogicFlags(_d[reg], 2);
+                    await SwapAsync(op);
                     return;
                 }
 
@@ -733,10 +724,9 @@ public sealed partial class M68000
                     return;
                 }
 
-                if ((op & 0xFFF8) == 0x48C0)   // EXT.L Dn
+                if (IsScriptedExtendLong(op))   // EXT.L Dn — scripted: extr1/extr2
                 {
-                    _d[reg] = (uint)(int)(short)(_d[reg] & 0xFFFF);
-                    SetLogicFlags(_d[reg], 2);
+                    await ExtendLongAsync(op);
                     return;
                 }
 
@@ -876,73 +866,25 @@ public sealed partial class M68000
                 await TrailingFetchAsync();      // rset5  read at m_pc (the instruction's one access)
                 return;
 
-            case 0x4E73:   // RTE
-                await RteAsync();
+            case 0x4E73:   // RTE — scripted (M68000.Scripts.cs): rte_df's rtr1..rtr4 + jmal2
+                await ReturnFromInterruptAsync(op);
                 return;
 
-            case 0x4E75:   // RTS
-            {
-                _au = await ReadLongAsync(A7);
-                if (_busFaulted)
-                {
-                    await ChargeAbortedReadAsync();
-                    return;
-                }
-
-                A7 += 4;
-                await RefillAsync(_au);
-
-                // an odd return address aborts the refill's first read: the state's own 4 is the
-                // return's to charge (1 237 records of the file were exactly 4 short)
-                await ChargeAbortedReadAsync();
-                return;
-            }
-
-            case 0x4E76:   // TRAPV
-                if ((_sr & FlagV) != 0) await EnterExceptionAsync(7, 0);
+            case 0x4E75:   // RTS — scripted (M68000.Scripts.cs): rts1..rts3 + the pair
+                await ReturnFromSubroutineAsync(op);
                 return;
 
-            case 0x4E77:   // RTR
-            {
-                ushort status = await ReadWordAsync(A7);
-                if (_busFaulted)
-                {
-                    await ChargeAbortedReadAsync();
-                    return;
-                }
-
-                A7 += 2;
-                _sr = (ushort)((_sr & 0xFF00) | (status & 0xFF));
-                _au = await ReadLongAsync(A7);
-                if (_busFaulted)
-                {
-                    await ChargeAbortedReadAsync();
-                    return;
-                }
-
-                A7 += 4;
-                await RefillAsync(_au);
-                await ChargeAbortedReadAsync();
+            case 0x4E76:   // TRAPV — scripted: trpv1/trpv2 on the fall-through, trpv3 then the entry
+                await TrapOnOverflowAsync(op);
                 return;
-            }
 
-            case 0x4E72:   // STOP
-            {
-                if (!Supervisor)
-                {
-                    await EnterExceptionAsync(8, 0);
-                    return;
-                }
-
-                _sr = await FetchAsync();
-                _stopped = true;
-                // the machine stops *inside* the instruction: MAME's `aaa01` cancels the closing
-                // prefetch (`m_au = m_au - 2`, twice), so a stopped CPU's counter is left on the STOP
-                // *opcode's* address (1 230 records). The single-step seam reports that (#76); the
-                // machine's own loop keeps the successor, which is where an `RTE` must resume.
-                _flowTransferred = true;
+            case 0x4E77:   // RTR — scripted: rtr_df is rte_df's four states and their tail
+                await ReturnFromInterruptAsync(op);
                 return;
-            }
+
+            case 0x4E72:   // STOP — scripted: stop1 + aaa01, and the status word is a queue word
+                await StopAsync(op);
+                return;
         }
 
         if ((op & 0xFFF0) == 0x4E40)   // TRAP #n
@@ -951,15 +893,14 @@ public sealed partial class M68000
             return;
         }
 
-        if ((op & 0xFFF8) == 0x4E50)   // LINK
+        if (IsScriptedLink(op))   // LINK
         {
-            uint immediate = (uint)(short)await FetchAsync();
-            uint previous = GetA(reg);      // latched before A7 moves: `LINK A7,#` is the same register
-            uint stack = A7 - 4;
-            A7 = stack;
-            await WriteLongAsync(stack, previous);
-            SetA(reg, stack);
-            A7 += immediate;
+            // scripted (M68000.Scripts.cs): link1..link4 + mmiw2. The handler wrote `An` *after* both
+            // stores and the stack pointer *before* them; the listing has it the other way round on
+            // both (link3 commits the register before the first store, mmiw2 publishes the stack
+            // pointer after the second), so a faulting store leaves the two registers where the part
+            // does
+            await LinkAsync(op);
             return;
         }
 
@@ -973,8 +914,10 @@ public sealed partial class M68000
             return;
         }
 
-        if ((op & 0xFFF0) == 0x4E60)   // MOVE An,USP (bit 3 clear) / MOVE USP,An (bit 3 set)
+        if (IsScriptedUserStackMove(op))   // MOVE An,USP (bit 3 clear) / MOVE USP,An (bit 3 set)
         {
+            // scripted (M68000.Scripts.cs): lusp1 + leaa2 one way, susp1 + extr2 the other, neither
+            // with a state of its own for the write — `leaa2` is LEA's tail and `extr2` EXT.L's
             if (!Supervisor)
             {
                 await EnterExceptionAsync(8, 0);
@@ -983,11 +926,11 @@ public sealed partial class M68000
 
             if ((op & 0x0008) != 0)
             {
-                SetA(op & 0x7, _usp);
+                await MoveFromUserStackAsync(op);
             }
             else
             {
-                _usp = GetA(op & 0x7);
+                await MoveToUserStackAsync(op);
             }
 
             return;
@@ -1015,51 +958,6 @@ public sealed partial class M68000
         await EnterExceptionAsync(4, 0);
     }
 
-    uint _sspOrUsp() => A7;
-
-    async ValueTask RteAsync()
-    {
-        if (!Supervisor)
-        {
-            await EnterExceptionAsync(8, 0);
-            return;
-        }
-
-        ushort status = await ReadWordAsync(A7);
-        if (_busFaulted)
-        {
-            await ChargeAbortedReadAsync();
-            return;
-        }
-
-        A7 += 2;
-        uint pc = await ReadLongAsync(A7);
-        if (_busFaulted)
-        {
-            await ChargeAbortedReadAsync();
-            return;
-        }
-
-        A7 += 4;
-
-        bool wasSupervisor = (_sr & 0x2000) != 0;
-        _sr = status;
-        bool nowSupervisor = (_sr & 0x2000) != 0;
-
-        if (wasSupervisor && !nowSupervisor)
-        {
-            uint userStack = _usp;
-            _usp = A7;
-            A7 = userStack;
-        }
-
-        _au = pc;
-        await RefillAsync(_au);
-
-        // an odd target aborts the refill's first read, and the aborting state's own 4 is the return's
-        await ChargeAbortedReadAsync();
-    }
-
     // ---- line 5: ADDQ/SUBQ, Scc, DBcc ------------------------------------------------------
 
     async ValueTask Line5Async(ushort op)
@@ -1073,8 +971,6 @@ public sealed partial class M68000
 
         if (size == 3)
         {
-            int condition = (op >> 8) & 0xF;
-
             // Scc is a script (M68000.Scripts.cs): sccr1/sccr2/roaw2/nbcr3 in a register and
             // sccb1/sccb3/sccb2/morw2 in memory, and its 2 clocks when the condition holds are
             // `nbcr3`'s — so nothing is charged here and no `_own` is set
@@ -1084,53 +980,12 @@ public sealed partial class M68000
                 return;
             }
 
-            if (mode == 1)   // DBcc
+            // DBcc is a script (M68000.Scripts.cs): dbcc1's leading 2, the two paths that fall
+            // through (dbcc6/bbci3 and dbcc5) and the two that branch (dbcc3, then dbcc4/roaw2), with
+            // the counter's commit after the last read and the target's read as the refill's first
+            if (IsScriptedDecrementBranch(op))
             {
-                if (!Condition(condition))
-                {
-                    uint counter = (uint)((short)(_d[reg] & 0xFFFF) - 1) & 0xFFFF;
-                    // the counter is written *after* the instruction's last fetch: the microcode's
-                    // `dbcc3` adds −1 into the ALU and only `dbcc4`/`dbcc5` write it back, so a branch
-                    // whose target is odd enters the address error with the register untouched (632
-                    // records of the DBcc file)
-                    if (counter != 0xFFFF)
-                    {
-                        await ClocksAsync(2);                       // a taken DBcc (M68000.Timing.cs)
-                        // the displacement is the queue's own word: a branch abandons the stream it
-                        // would refill, so the pop is free (`dbcc6`'s idle is the only charge and the
-                        // reads in the record are the target's pair — 611 records were 4 clocks long
-                        // while the pop was a bus read)
-                        short displacement = (short)await JumpWordAsync(0);
-                        if (_busFaulted) return;
-                        // `dbcc3` moves `m_pc` past the displacement before it reads the target, so a
-                        // fault there saves that word — the adder's own value, which is why this shape
-                        // declares its frame where the refill's default would save `PC` (632 faulting
-                        // records measured it)
-                        FrameSavesOnFetch(_au);
-                        uint target = ConsumedAddress + (uint)displacement;
-                        await RefillAsync(target);
-                        if (_busFaulted)
-                        {
-                            // the refill's first read is the branch's own (`dbcc3`), so an odd target
-                            // pays the aborting state's 4 — `Cycle` charges only the abandoned cycle's
-                            // (632 records)
-                            await ChargeAbortedReadAsync();
-                            return;
-                        }
-                        _d[reg] = Set16L(_d[reg], (ushort)(counter));
-                        return;
-                    }
-
-                    await ClocksAsync(4);                           // a falling-through DBcc
-                    await FetchAsync();   // the displacement is consumed either way
-                    if (_busFaulted) return;
-                    _d[reg] = Set16L(_d[reg], (ushort)(counter));
-                    return;
-                }
-
-                // the condition is true: no decrement at all, and the counter is left as it was
-                await ClocksAsync(4);
-                await FetchAsync();
+                await DecrementAndBranchAsync(op);
                 return;
             }
         }

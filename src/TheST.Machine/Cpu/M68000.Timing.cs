@@ -159,6 +159,11 @@ public sealed partial class M68000
                     return 0;
                 }
 
+                // SWAP and EXT.L are scripts (M68000.Scripts.cs): `swap1`/`swap2` and `extr1`/`extr2`
+                // have no idle state between them, so their clocks are their reads. EXT.W is the word
+                // block's `nnrw1`/`roaw2` — already a script — and the row has to stand for all three
+                // in any case, because the single-operand row below reads EXT.L's size field as a long
+                // operation and would charge it 2
                 if ((op & 0xFFF8) == 0x4840 || (op & 0xFFF8) == 0x4880 || (op & 0xFFF8) == 0x48C0)
                 {
                     return 0;                                       // SWAP, EXT.W, EXT.L
@@ -203,7 +208,10 @@ public sealed partial class M68000
 
                 if ((op & 0xFFC0) == 0x4E40)
                 {
-                    return 0;                                       // TRAP: the entry charges its own 4
+                    // TRAP: the entry charges its own 4 — and `STOP`'s `0x4E72` lands on this mask
+                    // too. `STOP` is a script now (`stop1`/`aaa01`, 2 + 2 and no bus cycle); it
+                    // answered 0 here before the port as well, so no record moved on this row
+                    return 0;
                 }
 
                 if ((op & 0xFFC0) == 0x4000)
@@ -217,7 +225,9 @@ public sealed partial class M68000
                     return size == 2 && mode == 0 ? 2 : 0;
                 }
 
-                return 0;                                           // MOVEM, LINK, UNLK, RTS, RTR, RTE
+                // MOVEM, LINK, UNLK, RTS, RTR, RTE, STOP and the two USP moves: every one of them is
+                // a script (M68000.Scripts.cs) and carries its own states, so nothing is charged here
+                return 0;
 
             case 0x5:
                 // the long quicks are scripts (M68000.Scripts.cs): raql1 and the family's tail
@@ -240,7 +250,10 @@ public sealed partial class M68000
 
                 // Scc is a script (M68000.Scripts.cs): `sccr1`…`nbcr3` in a register, where the 2 the
                 // condition's true answer costs is `nbcr3`'s own state charge, and `sccb1`…`morw2` in
-                // memory — so the table keeps nothing for either form. DBcc's clocks lead
+                // memory — so the table keeps nothing for either form. DBcc is a script too, and its
+                // clocks lead: `dbcc1`'s 2 before any read, then the shape's own states — 10 clocks on
+                // a branch, 12 on a true condition, and 14 when the counter expires (`dbcc5`'s useless
+                // read, which no corpus record carries and the boot's `dbra` exits do)
                 return 0;
 
             case 0x6:
@@ -251,7 +264,8 @@ public sealed partial class M68000
                 return 0;
 
             case 0x7:
-                // MOVEQ: rlql1 and the one closing read, no idle at all (2 500 records). The line
+                // MOVEQ is a script now (`MoveQuickAsync`): `rlql1` and the one closing read, no idle
+                // at all (2 500 records). The line
                 // falls through to AluOwnClocks otherwise, where the plain two-operand long row
                 // claims it by accident — its "size" field is the MOVEQ value's top two bits and its
                 // "mode" field is part of the value, so 1 081 records read 2 clocks long and 123 4
