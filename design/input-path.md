@@ -111,7 +111,7 @@ rather than stylistic:
 | shape | who does it | what it costs, and what it gives |
 |---|---|---|
 | the **documented protocol** as a state machine | Hatari, whose header says so (*"Due to lack of real HD6301 emulation, those commands are handled by functionally equivalent code that tries to be as close as possible to a real HD6301"*), and Steem's high-level mode (`ikbd.cpp`) | cheapest; correct on everything the document names, and silently its own thing wherever the firmware is not the document |
-| a **6801 core running the ROM** | Steem's low-level mode (`3rdparty/6301`, 5 755 lines, GPL-3 — licence-compatible with this repo, which is GPL-3) | exact by construction, and needs the 4 kB image as a runtime asset: it is **not in the tree** (Steem loads it from a file beside the binary and CRC-checks it), and it hands the reader an instruction stream instead of the machine |
+| a **6801 core running the ROM** | Steem's low-level mode (`3rdparty/6301`, 5 755 lines, GPL-3 — a *design* reference, not a source to port: this project is Apache-2.0) | exact by construction, and needs the 4 kB image as a runtime asset: it is **not in the tree** (Steem loads it from a file beside the binary and CRC-checks it), and it hands the reader an instruction stream instead of the machine |
 | **the ROM transposed into C#** — ruled | ours | the reader reads the firmware's structure in the project's own language; no core and no ROM file; what is lost is exactly what [#143](https://github.com/laurentprudhon/the-st/issues/143) defers |
 
 **The routine map, read out of the listing** (`steemsse-V4.2.0_R10/steem/doc/SSE/Atari ST 6301 Rom
@@ -164,11 +164,19 @@ that loads or executes 6301 code.
 | **stubbed, and how** | `$20`/`$21`/`$22` answer **nothing** — there is no RAM to read and no code to run, and silence is the protocol's own failure mode (§4.4), not a fabricated zero |
 | **left behind as model choices** | the column period K1, the reset window's length K4 and the floating-line question K3 — §5, each with its probe in the register |
 
-**Licence position, said plainly.** The logic is **Atari's program re-expressed**, not an independent
-implementation: the tree carries the ROM only inside the GPL-3 Steem distribution, this repository is GPL-3
-as well, and the owner's instruction accepts the transcription. The evidence it is a transcription is the
-address in every comment; a reader must not mistake this C# for a clean-room model, and a method that cannot
-name its ROM address does not belong in the file.
+**Licence position, said plainly.** The project is **Apache-2.0** (`LICENSE`; the GPL-3 text the tree
+carried until 2026-12-01 is corrected in the README's Licence section and in `NOTICE`), so two facts follow
+and neither is a technicality:
+
+- **the transcription is this repository's C# and Atari's logic at the same time.** The disassembly and the
+  RAM map are read out of the **read-only GPL-3** Steem SSE reference tree; the tree carries **no ROM image**
+  at all — Steem loads it from a file beside its binary and CRC-checks it (`ikbd.cpp:1550-1571`). `NOTICE`
+  names the artefact in the project's own voice, the address in every method is the evidence it is a
+  transcription, and a method that cannot name its ROM address does not belong in the file.
+- **Steem's 6301 core cannot be ported into this tree** — it is GPL-3 and this project is not. So
+  [#143](https://github.com/laurentprudhon/the-st/issues/143), if it is ever taken, is a **fresh core written
+  here**, with Steem's file as a design reference; a copy is licence-incompatible and a "port" that keeps its
+  structure would be the same act with a different name.
 
 ## 4. The command sink, the packets, and the two buffers
 
