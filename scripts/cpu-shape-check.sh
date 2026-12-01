@@ -86,20 +86,18 @@ EXPECT_MAME_FILES=127
 # 1 109 fewer bus cycles are those two net — one added per `dbra` exit, one removed per `STOP` — and
 # 34 332.3 pops a frame against `#135`'s 34 335.2. Measured on the tree that pushes (`9383989` rebased),
 # not quoted from the pre-rebase branch, whose pair (`4ce3a66f… / 3b91556c…`) is history.
-EXPECT_DIGEST=d8fd571c
-EXPECT_STREAM=3dbfa0ed
-EXPECT_DESKTOP=602
 # Re-blessed a second time on the same day for `#140` (the device answer), on the rebased tip. This one is a
-# *machine* that changed, like
-# `#125`'s: the port's read became the datasheet's multiplexer and `GPIP5` got its driver, so EmuTOS's
+# *machine* that changed, like `#125`'s: the port's read became the datasheet's multiplexer and `GPIP5` got its driver, so EmuTOS's
 # device probing is honest and waits out its own probes — the floppy's on an empty drive and the ACSI
 # port's silence. The desktop text is first executed at 1 123 (was 602), 8 751 322 instructions (was
 # 4 151 993), 20 922 499 bus cycles (10 385 890), 30 274 560 digest words (15 299 269) and 40 487.4 pops
 # a frame (34 335.2). `--frames 1 400` because an honest boot needs them; the run still stops 150 frames
-# after the desktop (frame 1 273). Asked with both shas before the commit.
-EXPECT_DIGEST=d8fd571c
-EXPECT_STREAM=3dbfa0ed
-EXPECT_DESKTOP=602
+# after the desktop (frame 1 273). **Blessed on the owner's word of 2026-12-01**, and re-measured once more
+# on this rebased tip (the same desktop frame and 8 751 322 instructions, 764 fewer bus cycles from `#94`'s
+# two placements, 30 284 013 digest words, 40 486.2 pops a frame).
+EXPECT_DIGEST=f5de0491
+EXPECT_STREAM=ed9ba5d1
+EXPECT_DESKTOP=1123
 G8_SLACK=0.3
 G8_BUDGET=11.0
 # The freeze test's mode: `audit` while the surface is still the pre-#85 one (a divergence list is

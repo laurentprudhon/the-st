@@ -512,8 +512,8 @@ a fabrication, and the boot is EmuTOS's honest probing.
 
 **The pair moved, and it is the fifth shape a fold has** — a machine whose device answer changed, which is
 `#125`'s kind: `boot --frames 1400` (the canonical command is longer because an honest boot is), `run.digest`
-`f59fc824…` / `run.stream` `7fa731ad…`, desktop text first executed at **frame 1 123** (was 602), 8 751 322
-instructions (4 151 993), 20 922 499 bus cycles (10 385 890), 30 274 560 digest words (15 299 269), 40 487.4
+`f5de0491…` / `run.stream` `ed9ba5d1…`, desktop text first executed at **frame 1 123** (was 602), 8 751 322
+instructions (4 151 993), 20 921 735 bus cycles (10 385 890), 30 284 013 digest words (15 299 269), 40 486.2
 pops a frame (34 335.2). The witness's chains moved with the guest's polls — `boot-scu-wakes` 3 505 393 →
-4 153 318 and `boot-mfp-wakes` 41 217 → 82 962 — because a polling loop that now waits reads `GPIP` while it
-waits, and every read is a record this chip sees. Measured and posted on #140; the blessing is the owner's.
+4 153 287 and `boot-mfp-wakes` 41 217 → 82 962 — because a polling loop that now waits reads `GPIP` while it
+waits, and every read is a record this chip sees. Measured, posted and blessed on #140 (owner's word, 2026-12-01, re-measured on the rebased tip).

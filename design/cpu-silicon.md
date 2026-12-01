@@ -232,8 +232,8 @@ bookkeeping field that turned out to be a latch).
 ## 6. The bar every landing holds
 
 - `--corpus mame`: **317 500 / 317 500** state **and** exact-clock `317 500` — one oracle, both columns.
-- `boot --frames 1400` from the repo root: `run.digest` `f59fc824…` / `run.stream` `7fa731ad…`, the
-  **desktop text first executed at frame 1123**, 40 487.4 pops a frame (re-blessed eight times by the owner —
+- `boot --frames 1400` from the repo root: `run.digest` `f5de0491…` / `run.stream` `ed9ba5d1…`, the
+  **desktop text first executed at frame 1123**, 40 486.2 pops a frame (re-blessed eight times by the owner —
   `#92`'s `RESET` placements, FINDINGS row 82, `#94`'s bit operations, row 83, its shifts and rotates,
   row 84, its `MOVEM`, row 85, its `LEA`/`PEA`, row 86, `#125`'s drive detection, 2026-11-30, which is
   a *machine* that changed rather than a placement, `#134`'s refresh payload the same day, which is a
@@ -274,9 +274,9 @@ It prints one table and exits 0 only if all four rows hold. The run of 2026-11-2
 
 1. **corpus mame** — the gate, both columns: `--corpus mame` state 317 500 of 317 500 *and* exact-clock
    317 500. A ticket that cannot hold both does not land.
-2. **folds** — a Debug `boot --frames 1400` **from the repo root**: `run.digest` `f59fc824…` /
-   `run.stream` `7fa731ad…` with the frame the guest first **executes** the desktop's text (1123, read from
-   the instruction observer) and the pops a frame (40 487.4) quoted; the once-a-frame PC sample
+2. **folds** — a Debug `boot --frames 1400` **from the repo root**: `run.digest` `f5de0491…` /
+   `run.stream` `ed9ba5d1…` with the frame the guest first **executes** the desktop's text (1123, read from
+   the instruction observer) and the pops a frame (40 486.2) quoted; the once-a-frame PC sample
    (`desktop_frames_sampled`: 640 on the parent, 1126 here) is printed beside them and never gated (#141).
    `1400` frames because `#140` made the device probing honest: the desktop arrives after EmuTOS has waited
    out its floppy and ACSI probes, at frame 1123 instead of 602. This campaign is a re-expression, so a moved

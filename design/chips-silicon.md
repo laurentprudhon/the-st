@@ -200,11 +200,12 @@ that nothing else answers in its place. `#125` had measured the same trap from t
 alone, and left `Disk.cs`'s comment as the record.
 
 **The price is the boot's own time, and it is the pair's fifth movement.** `boot --frames 1400` (the run now
-stops 150 frames after the desktop, at frame 1 273): `run.digest` `f59fc824…` / `run.stream` `7fa731ad…`,
-desktop text first executed at **frame 1 123** (was 602), 8 751 322 instructions (4 151 993), 20 922 499 bus
-cycles (10 385 890), 30 274 560 digest words (15 299 269), 40 487.4 pops a frame (34 335.2). It is the
+stops 150 frames after the desktop, at frame 1 273): `run.digest` `f5de0491…` / `run.stream` `ed9ba5d1…`,
+desktop text first executed at **frame 1 123** (was 602), 8 751 322 instructions (4 151 993), 20 921 735 bus
+cycles (10 385 890), 30 284 013 digest words (15 299 269), 40 486.2 pops a frame (34 335.2). **Blessed on the
+owner's word of 2026-12-01**, re-measured once on the rebased tip. It is the
 *fifth* shape a fold has, and the one before `#125`'s kind is closest to: a machine that changed, because its
-device answer changed. Measured and posted on #140; the blessing is the owner's.
+device answer changed. Measured, posted and **blessed** on #140 (owner's word, 2026-12-01).
 
 ## 5. The System Control Unit, read back through its own campaign (#133–#135)
 
