@@ -43,8 +43,10 @@ in its head) and the resolution comment that closed it.
 
 ## 3. What is left, in order
 
-1. **`#25` — the image's keyboard tables.** The input path's build order is now unblocked and has nothing waiting on a
-   decision: `#25`'s table, then `#21`'s link and ACIA, then `#12`'s window, capture and selector.
+1. ~~**`#25` — the image's keyboard tables.**~~ **Done, 2026-12-01** — the table shipped as
+   `research/keyboard-layouts.md` with `research/keyboard-layouts.json` and `scripts/derive-keyboard-layouts.py`; read
+   `docs/handoffs/book-after-keyboard-layouts.md` for the state and the next move. The input path's build order is now
+   `#21`'s link and ACIA, then `#12`'s window, capture and selector.
 2. **`#130` — the model behind Parts 2 and 3**, the eleven chip-level gaps the book now prints. Its chapters are 4.5
    and 4.6; a chip landing there invalidates boxes the sweep just corrected, and 4.8's file census (now 40) goes stale
    first.

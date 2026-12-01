@@ -10,11 +10,11 @@ that superseded it.
 
 | path | holds |
 |---|---|
-| `research/*.md` | the 31 studies: the evidence for the machine's parts, the model's constraints, and the media and software the project needed to understand |
+| `research/*.md` | the 32 studies: the evidence for the machine's parts, the model's constraints, and the media and software the project needed to understand |
 | `research/68000-silicon/`, `research/blitter-silicon/`, `research/gstmcu-silicon/`, `research/gstshifter-silicon/` | the die pictures, schematics and nomenclature behind the four silicon studies — supporting material, cited by those studies |
 | `research/magazines/` | the magazine census by country, and what the OCR pass made readable |
 | `research/vendor/` | pinned upstream sources (the 68000 microcode listing and its generator); git-ignored, fetched by `scripts/fetch-m68000-microcode.sh` |
-| `research/ledger.json` | the campaign's citation ledger — 112 ids, one per URL, stable for the whole campaign; the snapshot `book/appendix/D-sources.md` renders (the working copy is shared across the project's devices) |
+| `research/ledger.json` | the campaign's citation ledger — 122 ids, one per URL, stable for the whole campaign; the snapshot `book/appendix/D-sources.md` renders (the working copy is shared across the project's devices) |
 | `research/archive/` | the epoch-1 documents that the book supersedes, moved here on 2026-11-30, each with a header naming its successor |
 
 ## 2. The archive, and where the epoch-1 documents went
@@ -58,6 +58,7 @@ Part 6, which is not written. A study that is no longer kept here says so in its
 | `research/gstmcu-reconstructions.md` | Open-source RTL reconstructions of the Atari ST/STE chipset | — |
 | `research/gstmcu-silicon-implementation.md` | The GSTMCU (C300589-001) at the silicon level | 2.1, 2.3, 2.4, 2.5, 2.6, 3.1, 3.2, 3.3, 3.4, 3.5, 4.5, 4.7 |
 | `research/ikbd-implementation.md` | The IKBD (HD6301V1): the link, the commands and the two packet families | 1.2, 1.5, 2.1, 2.2, 2.8, 4.4, 4.6, 4.7 |
+| `research/keyboard-layouts.md` | The keyboard layouts the images carry: per image, its tables, Alt layer, dead lists and charset | 1.5 |
 | `research/m68000-silicon-implementation.md` | The Motorola 68000 at the silicon level | 4.7, 5.1, 5.2, 5.3 |
 | `research/mame-microcode-core.md` | The microcoded 68000, and what it would take to run its microcode here | — |
 | `research/memory-bus-slots.md` | STE memory controller — DRAM bus slot allocation per scanline | 3.2, 3.3, 3.4, 3.5, 4.7 |

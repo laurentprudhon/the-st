@@ -2,9 +2,9 @@
 
 Where did any claim in this book come from — and what does a citation's number mean?
 
-> **In one page.** Two kinds of source stand behind the book. The first is the campaign's ledger: **112** entries,
+> **In one page.** Two kinds of source stand behind the book. The first is the campaign's ledger: **122** entries,
 > one number each, stable for the whole campaign — a study's number 47 is this appendix's row 47, and the number
-> never changes when a chapter is added. The second is the repository's own: **73** files under `research/`,
+> never changes when a chapter is added. The second is the repository's own: **74** files under `research/`,
 > `design/`, `docs/`, `scripts/`, `tests/` and `atari-st-hardware/`, each listed with the chapters that name it.
 > What is not an entry is deliberate: a service manual or a schematic is a document a chapter opens at a sheet, not
 > a work the campaign read once and numbered.
@@ -24,7 +24,7 @@ it.
 
 ## 2. The ledger
 
-**112** ids, in number order. A study's `[n]` is the row with id `n`.
+**122** ids, in number order. A study's `[n]` is the row with id `n`.
 
 | id | source | url |
 |---|---|---|
@@ -140,12 +140,22 @@ it.
 | 110 |  | https://info-coach.fr/atari/hardware/FD-Hard.php |
 | 111 |  | https://www.retrotechnology.com/herbs_stuff/drive.html |
 | 112 |  | https://bitsavers.trailing-edge.com/pdf/santaClaraUniversity/IIST/Katz_-_Erase_Profiles_of_Floppy_Disk_Heads_1984.pdf |
+| 113 |  | https://github.com/emutos/emutos/blob/master/bios/keyb_fr.h |
+| 114 |  | https://github.com/emutos/emutos/blob/master/bios/ikbd.h |
+| 115 |  | https://github.com/hatari/hatari/blob/master/src/str.c |
+| 116 |  | https://github.com/th-otto/tos1x/blob/master/bios/keytbl.c |
+| 117 |  | https://www.unicode.org/Public/MAPPINGS/ISO8859/8859-2.TXT |
+| 118 |  | https://www.unicode.org/Public/MAPPINGS/ISO8859/8859-9.TXT |
+| 119 |  | https://www.atariworld.org/download.php?id=104 |
+| 120 |  | https://raw.githubusercontent.com/Abdess/retrobios/e9ef630b3afde71523b56c902bc79efda3abf4b4/bios/Atari/ST/tos162uk.img |
+| 121 |  | https://github.com/th-otto/tos1x/blob/master/bios/chardev.S |
+| 122 |  | https://github.com/emutos/emutos/blob/master/bios/keyb_gr.h |
 
 *Sources: `research/ledger.json` (version 1) — rendered, not retyped; the studies quote the same ids in their `## Sources` blocks.*
 
 ## 3. The repository's own sources
 
-**73** files, each with the chapters that name it. A study's own subject is in `research/README.md`; this table adds what that index does not carry — the design, docs and script files a chapter cites, beside the studies it also read.
+**74** files, each with the chapters that name it. A study's own subject is in `research/README.md`; this table adds what that index does not carry — the design, docs and script files a chapter cites, beside the studies it also read.
 
 | path | what it is | the chapters that cite it |
 |---|---|---|
@@ -205,6 +215,7 @@ it.
 | `research/gst-shifter-implementation.md` | The GST Shifter (C300588-001) at the silicon level | 2.1, 2.3, 2.4, 2.5, 2.6, 3.2, 4.5, 4.7 |
 | `research/gstmcu-silicon-implementation.md` | The GSTMCU (C300589-001) at the silicon level | 2.1, 2.3, 2.4, 2.5, 2.6, 3.1, 3.2, 3.3, 3.4, 3.5, 4.5, 4.7 |
 | `research/ikbd-implementation.md` | The IKBD (HD6301V1): the link, the commands and the two packet families | 1.2, 1.5, 2.1, 2.2, 2.8, 4.4, 4.6, 4.7, 6.9 |
+| `research/keyboard-layouts.md` | The keyboard layouts the images carry — one table per image | 1.5 |
 | `research/m68000-silicon-implementation.md` | The Motorola 68000 at the silicon level | 4.7, 5.1, 5.2, 5.3 |
 | `research/memory-bus-slots.md` | STE memory controller — DRAM bus slot allocation per scanline | 3.2, 3.3, 3.4, 3.5, 4.7 |
 | `research/pin-event-rate.md` | Pin event rate: how many cross-chip signals per frame? | 3.5 |
@@ -243,7 +254,7 @@ own `*Sources:*` line carries the path and this table does not.
 
 ## Where this comes from
 
-1. `research/ledger.json` — the campaign's ledger, 112 entries; the working copy is shared across the project's devices and this file is its snapshot.
+1. `research/ledger.json` — the campaign's ledger, 122 entries; the working copy is shared across the project's devices and this file is its snapshot.
 2. The `*Sources:*` line of every chapter — the path citations §3 indexes.
 3. `research/ledger.json` — the entries, their ids and the two paths that stand in for a URL.
 4. `book/README.md` — the sourcing rules a chapter obeys.

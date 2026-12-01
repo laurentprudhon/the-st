@@ -672,6 +672,66 @@
       "url": "https://bitsavers.trailing-edge.com/pdf/santaClaraUniversity/IIST/Katz_-_Erase_Profiles_of_Floppy_Disk_Heads_1984.pdf",
       "title": "",
       "accessed": "2026-11-28"
+    },
+    {
+      "id": 113,
+      "url": "https://github.com/emutos/emutos/blob/master/bios/keyb_fr.h",
+      "title": "",
+      "accessed": "2026-12-01"
+    },
+    {
+      "id": 114,
+      "url": "https://github.com/emutos/emutos/blob/master/bios/ikbd.h",
+      "title": "",
+      "accessed": "2026-12-01"
+    },
+    {
+      "id": 115,
+      "url": "https://github.com/hatari/hatari/blob/master/src/str.c",
+      "title": "",
+      "accessed": "2026-12-01"
+    },
+    {
+      "id": 116,
+      "url": "https://github.com/th-otto/tos1x/blob/master/bios/keytbl.c",
+      "title": "",
+      "accessed": "2026-12-01"
+    },
+    {
+      "id": 117,
+      "url": "https://www.unicode.org/Public/MAPPINGS/ISO8859/8859-2.TXT",
+      "title": "",
+      "accessed": "2026-12-01"
+    },
+    {
+      "id": 118,
+      "url": "https://www.unicode.org/Public/MAPPINGS/ISO8859/8859-9.TXT",
+      "title": "",
+      "accessed": "2026-12-01"
+    },
+    {
+      "id": 119,
+      "url": "https://www.atariworld.org/download.php?id=104",
+      "title": "",
+      "accessed": "2026-12-01"
+    },
+    {
+      "id": 120,
+      "url": "https://raw.githubusercontent.com/Abdess/retrobios/e9ef630b3afde71523b56c902bc79efda3abf4b4/bios/Atari/ST/tos162uk.img",
+      "title": "",
+      "accessed": "2026-12-01"
+    },
+    {
+      "id": 121,
+      "url": "https://github.com/th-otto/tos1x/blob/master/bios/chardev.S",
+      "title": "",
+      "accessed": "2026-12-01"
+    },
+    {
+      "id": 122,
+      "url": "https://github.com/emutos/emutos/blob/master/bios/keyb_gr.h",
+      "title": "",
+      "accessed": "2026-12-01"
     }
   ]
 }

@@ -4,7 +4,8 @@ Written 2026-12-01 (#117), on the tree at `10ee938` plus this ticket's commits; 
 and the sha it was green at is named in the ticket's resolution comment and in the handoff that follows this file.
 
 > **In one page.** The phase wrote 44 chapters and four appendices, each read a second time by a session that did not
-> write it: **48 audits, 1 475 units read, 930 `found`, 303 `overstated`, 163 `wrong source`, 75 `not found`, 4 cut**.
+> write it: **48 audits, 1 476 units read, 931 `found`, 303 `overstated`, 163 `wrong source`, 75 `not found`, 4 cut**
+> (1 475 / 930 at the phase's close, 2026-12-01; #25 added one `found` row to 1.5's audit the same day).
 > Every `not found` row cuts or re-sources its paragraph — 20 of them carry no per-row marker and are reconciled in §3
 > by the chapter line that satisfies each. The sweep re-read all 44 boxes and first sections and the appendices' prose
 > (§4), walked the phase's six DoD items (§5) and the README's seven routes (§6). The gate is green over 48/48 files,
@@ -43,7 +44,7 @@ own reading is narrower and is §4's.
 | `part-1/1.2-what-you-plug-in` | 11 | 9 | 2 | 0 | 0 | 0 | 0 |
 | `part-1/1.3-using-it` | 13 | 10 | 3 | 0 | 0 | 0 | 0 |
 | `part-1/1.4-media-and-formats` | 10 | 9 | 1 | 0 | 0 | 0 | 0 |
-| `part-1/1.5-the-emulator-from-where-you-sit` | 17 | 17 | 0 | 0 | 0 | 0 | 0 |
+| `part-1/1.5-the-emulator-from-where-you-sit` | 18 | 18 | 0 | 0 | 0 | 0 | 0 |
 | `part-2/2.1-the-machine-as-components` | 38 | 22 | 8 | 6 | 2 | 0 | 0 |
 | `part-2/2.2-the-chips` | 15 | 12 | 2 | 0 | 0 | 1 | 0 |
 | `part-2/2.3-buses-and-signals` | 59 | 39 | 7 | 8 | 3 | 2 | 0 |
@@ -83,7 +84,7 @@ own reading is narrower and is §4's.
 | `part-6/6.7-vdi` | 25 | 19 | 0 | 6 | 0 | 0 | 0 |
 | `part-6/6.8-aes-and-the-desktop` | 22 | 6 | 2 | 13 | 1 | 0 |  **12** |
 | `part-6/6.9-interrupts-and-timers` | 29 | 18 | 2 | 9 | 0 | 0 | 0 |
-| **48 files** | **1475** | **930** | **303** | **163** | **75** | **4** | **20** |
+| **48 files** | **1476** | **931** | **303** | **163** | **75** | **4** | **20** |
 
 `unmarked` counts `not found` rows that carry no `→ fixed`/action marker of their own; each is reconciled by number in §3, and the phase's rule is that the resolved count is zero.
 

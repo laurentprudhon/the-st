@@ -54,6 +54,23 @@ case "${1:-}" in
         fail=1
       fi
     done
+    # The layout table is data a script derives (#25): its numbers may not drift from the tree, and
+    # the check ships a fixture that must fail — a check that has only printed ok has been tested by nothing.
+    printf '%-56s' 'research/keyboard-layouts.md (derived)'
+    if out=$(python3 scripts/derive-keyboard-layouts.py --check 2>&1); then
+      echo "ok"
+    else
+      echo "FAIL"
+      printf '%s\n' "$out" | head -3 | sed 's/^/    /'
+      fail=1
+    fi
+    printf '%-56s' 'scripts/tests/fixtures/keyboard-layouts-stale.md'
+    if out=$(python3 scripts/derive-keyboard-layouts.py --check --study scripts/tests/fixtures/keyboard-layouts-stale.md 2>&1); then
+      echo "FAIL (did not fail)"
+      fail=1
+    else
+      printf '%s\n' "$out" | grep -q 'stale' && echo "fails as it should (a stale generated block)" || { echo "FAIL (wrong reason)"; printf '%s\n' "$out" | sed 's/^/    /'; fail=1; }
+    fi
     exit "$fail"
     ;;
   "")

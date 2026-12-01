@@ -110,6 +110,20 @@ position prints while the latch is on (`roms/emutos-1.4/src/bios/ikbd.c:849-851`
 who latches Caps on the machine therefore gets capitals, and a reader who latches it on the host gets the character
 their own keyboard produces; neither is a special case.
 
+**Ruling — owner, 2026-12-01, given on the plan for #25.** Two facts came out of reading the images, and both
+widen this section rather than change it:
+
+- **The character set is part of what is read, not a constant.** The codes above `$7F` in a table are the image's
+  own: eleven of the sixteen supported EmuTOS images print the ST's set, four (Czech, Hungarian, Polish,
+  Romanian) print ISO 8859-2, and Turkish prints ISO 8859-9. So the join is the typed character → a code in the
+  image's set → a key position, and the middle step is a table of its own. #25 ships it
+  (`research/keyboard-layouts.md`).
+- **A non-Latin image is not supported, and it takes step 4's path.** The Greek and Russian images carry their
+  national letters in a second full table reached by the image's own key toggle, which starts off; the project
+  supports the Latin layouts only (the owner's ruling of 2026-12-01), so such an image is an image "with no table
+  shipped" for this section's purposes. The emulator boots the default language and flags the mismatch, and
+  ADR 0010's selection passes over the image for the same reason.
+
 ### 3.3 A keystroke's path
 
 1. The host resolves the physical key into a **character**, by its own layout, with its own dead-key and AltGr
@@ -263,6 +277,7 @@ plugging, not selecting a model.
 | `docs/adr/0010` §3 | its sentence that the layout table exists "so host keystrokes reach the IKBD as the right scancodes" now dates: the mapping is by character, and the table is the image's, read before boot | 2026-12-01 |
 | ticket #25 | its deliverable is **the per-image table** — for every scancode and each state the image's decoder uses (unshifted, shifted, Caps), the character the image prints, plus the image's Alt list and its dead-key lists, with the image's identity and the country byte it was read from — not a rule that turns a host key into a scancode | 2026-12-01 |
 | `book/part-1/1.5` §§2–3 | rewritten to this record; the audit row that called the keyboard table `ours` becomes `found` | 2026-12-01 |
+| `book/part-1/1.5` §2 | one sentence: a Greek or Russian image is flagged and runs the default language, because the project supports the Latin layouts | 2026-12-01 |
 
 ## 7. What this does not decide
 
