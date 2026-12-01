@@ -53,7 +53,13 @@ seam and neither blocks the other. **#12 is a HITL ticket** and needs an interac
    shifted positions; `1.62-cz` prints nothing above `$7F`).
 5. **The seam**: events posted between machine runs, stamped with the machine's own drained instant, drained in
    arrival order; no host clock inside the machine. `TheST.Machine` has no `System.IO` and no window (ADR 0016).
-6. **The project is Apache-2.0** (this session's correction, `a5569bf`): `LICENSE` was GPL-3 from the initial
+6. **The emulated input devices are three: the keyboard, the mouse and a joystick** (four directions and its
+   first fire button). **Pads and the pen are not emulated** (owner, 2026-12-01); their registers decode and
+   answer the idle state of an empty port, and no host control produces them — `design/input-path.md` §8,
+   ADR 0017 §3.7's dated correction, `crossings.md` §8's note that `PEN`/`PAD*` have no producer. A pad's
+   second button and an analogue stick read as directions are **out**, which narrows ADR 0017 §3.7's original
+   paragraph.
+7. **The project is Apache-2.0** (this session's correction, `a5569bf`): `LICENSE` was GPL-3 from the initial
    commit. `NOTICE` now opens with the project's licence and declares the firmware transcription. **Steem's
    6301 core is GPL-3 and cannot be ported into this tree**; the ROM image is not in the tree at all
    (`ikbd.cpp:1550-1571` loads it from a file beside the binary and CRC-checks it).
@@ -93,6 +99,11 @@ seam and neither blocks the other. **#12 is a HITL ticket** and needs an interac
   2026-11-11 and the rate is now filled (2026-12-01). The crossing itself never moved.
 - **`design/walking-skeleton.md` §1's Controllers row** is still the stub's contract; it stays valid for that
   map and #149 is where typing is accepted.
+- **#21's 2026-11-01 comment** said `$FF9200`/`$FF9202` would be implemented and the ADC stubbed; the scope
+  ruling of 2026-12-01 supersedes it with idle answers only (a comment on the closed ticket records it). Read
+  the ticket's newest comment, not the older ones.
+- **`book/part-1/1.5` §3** still describes plugging a pad into a socket and its second fire line; it is the
+  reader's chapter and follows the scope ruling at the next book pass — do not "fix" it here.
 - **`book/part-2/2.8` §5 and §8** describe a stub and four open questions; the design has now answered the
   shape of K1 (narrowed), K4's rule (modelled on Hatari's), and added the matrix, the quadrature and the
   transcription the chapter does not describe. **Do not rewrite the book for a design** — the build's ticket
