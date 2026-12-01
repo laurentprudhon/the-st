@@ -449,8 +449,8 @@ fi
 # now waits out its own probes — the floppy's on an empty drive (1.5 s a poll, TEAC §12.2(1)) and the
 # ACSI port's silence (3 s) — and the desktop is executed at frame 1 123 instead of 602, where a
 # fabricated `GPIP` read had been answering "the device finished" on the first poll. The harness then
-# runs 150 more frames to let the AES event loop settle before it reads the OS's own counters, and the
-# rate window starts 100 frames into the desktop (see `BootCommand`'s note). `boot` exits 0 only when
+# runs 150 more frames to let the AES event loop settle before it reads the OS's own counters. `boot` exits
+# 0 only when
 # the desktop was reached AND G5 and G6 are green, so this row is three gate rows in one run. Debug,
 # because G3's assertions exist only there.
 #
@@ -518,10 +518,11 @@ fi
 # ---- G8: the frame budget -----------------------------------------------------------------
 # Release, because a Debug frame carries the per-instant digest and the seven assertions: its wall
 # time is a measurement of the instruments (validation.md §2). The row is the mean wall time of one
-# frame against the 10 ms of the 20 ms budget (50 Hz with 2x headroom, #38's ruling), and it is reported with n, the host, the core count and
+# frame against the 11 ms of the 20 ms budget (50 Hz with 2x headroom, #38's ruling as re-cut by the owner on
+# 2026-12-01 for #140: an honest device answer costs the guest its polling), and it is reported with n, the host, the core count and
 # the crossing count the run actually had — the same mean on another host means nothing (§4), which
 # is why the numbers are printed beside the verdict and kept in run.state.
-step "G8 — the frame budget (Release: mean frame <= 10 ms of the 20 ms frame)"
+step "G8 — the frame budget (Release: mean frame <= 11 ms of the 20 ms frame)"
 harness Release boot --frames 800 --out "$stampdir/g8" >"$stampdir/g8.log" 2>&1
 g8state="$stampdir/g8/run.state"
 if [ ! -f "$g8state" ]; then
@@ -535,9 +536,9 @@ else
     percycle=$(grep -E '^pops_per_bus_cycle=' "$g8state" | cut -d= -f2)
     g8=$(grep -E '^g8=' "$g8state" | cut -d= -f2)
     if [ "$g8" = "green" ]; then
-        ok "G8: ${mean} ms a frame of 20.00 (budget 10.00) — n ${n}, ${cpu} × ${cores}, ${pops} pops a frame (${percycle} a bus cycle)"
+        ok "G8: ${mean} ms a frame of 20.00 (budget 11.00) — n ${n}, ${cpu} × ${cores}, ${pops} pops a frame (${percycle} a bus cycle)"
     else
-        bad "G8: ${mean} ms a frame of 20.00 (budget 10.00) — n ${n}, ${cpu} × ${cores}, ${pops} pops a frame (${percycle} a bus cycle); see $stampdir/g8/run.report"
+        bad "G8: ${mean} ms a frame of 20.00 (budget 11.00) — n ${n}, ${cpu} × ${cores}, ${pops} pops a frame (${percycle} a bus cycle); see $stampdir/g8/run.report"
     fi
 fi
 

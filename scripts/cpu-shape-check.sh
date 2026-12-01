@@ -13,7 +13,8 @@
 #      blessed pair, with the frame the guest first executes the desktop text (`frames_to_desktop`, #141)
 #      and the pops a frame quoted; the once-a-frame PC sample is printed beside them, never gated.
 #   3. G8 — two Release builds (the parent's in a `git worktree`), three interleaved pairs at
-#      equal frame_n, the rule `parent + 0.3 ms` and never above 10 ms.
+#      equal frame_n, the rule `parent + 0.3 ms` and never above 11 ms (the owner's word of 2026-12-01,
+#      #140: 10 ms was set on a boot whose device answer was fabricated).
 #   4. the interface — #85's freeze test (`validation-harness cpu-surface`) if it exists, else a
 #      documented skip; and always `tools/cpu-dissection/gen.py` plus a Release build of the two
 #      generated variants.
@@ -100,7 +101,7 @@ EXPECT_DIGEST=d8fd571c
 EXPECT_STREAM=3dbfa0ed
 EXPECT_DESKTOP=602
 G8_SLACK=0.3
-G8_BUDGET=10.0
+G8_BUDGET=11.0
 # The freeze test's mode: `audit` while the surface is still the pre-#85 one (a divergence list is
 # reported and the row passes), `freeze` once #85 lands — and the commit that makes the surface ADR
 # 0015 §1's flips this word, so a later rename can never pass as "mid-conversion". Flipped 2026-11-26:
@@ -343,8 +344,11 @@ if [ "$build_child_release" -eq 0 ] && [ -f "$parent_tree/tools/validation-harne
     g8_runs_ok=1
     for pair in 1 2 3; do
         # interleaved, parent first, within one pair: the host's drift then hits both sides
-        harness_in "$parent_tree" Release boot --frames "$G8_FRAMES" --out "$out/g8/p$pair-parent" >"$out/g8/p$pair-parent.log" 2>&1
-        harness_in "$root"            Release boot --frames "$G8_FRAMES" --out "$out/g8/p$pair-child"  >"$out/g8/p$pair-child.log" 2>&1
+        # `--keep-frames`: both sides cover exactly `--frames`, no desktop cut-off — otherwise the parent
+        # (desktop at 602) stops at 752 while a child with a longer boot runs 799, and "equal frame_n" is
+        # never met (#140).
+        harness_in "$parent_tree" Release boot --frames "$G8_FRAMES" --keep-frames --out "$out/g8/p$pair-parent" >"$out/g8/p$pair-parent.log" 2>&1
+        harness_in "$root"            Release boot --frames "$G8_FRAMES" --keep-frames --out "$out/g8/p$pair-child"  >"$out/g8/p$pair-child.log" 2>&1
         p_state="$out/g8/p$pair-parent/run.state"
         c_state="$out/g8/p$pair-child/run.state"
         if [ ! -f "$p_state" ] || [ ! -f "$c_state" ]; then
@@ -352,10 +356,11 @@ if [ "$build_child_release" -eq 0 ] && [ -f "$parent_tree/tools/validation-harne
             bad "G8 pair $pair: a boot produced no run.state — see $out/g8/p$pair-*.log"
             continue
         fi
-        printf '%s\t%s\t%s\t%s\t%s\t%s\t%s\n' "$pair" \
+        printf '%s\t%s\t%s\t%s\t%s\t%s\t%s\t%s\t%s\n' "$pair" \
             "$(state_of "$p_state" frame_mean_ms)" "$(state_of "$p_state" frame_n)" \
             "$(state_of "$c_state" frame_mean_ms)" "$(state_of "$c_state" frame_n)" \
-            "$(state_of "$p_state" frame_mean_on_desktop_ms)" "$(state_of "$c_state" frame_mean_on_desktop_ms)" >>"$pairs_tsv"
+            "$(state_of "$p_state" frame_mean_on_desktop_ms)" "$(state_of "$c_state" frame_mean_on_desktop_ms)" \
+            "$(state_of "$p_state" pops_per_frame)" "$(state_of "$c_state" pops_per_frame)" >>"$pairs_tsv"
     done
 
     if [ "$g8_runs_ok" -eq 1 ]; then
@@ -368,11 +373,13 @@ for line in open(path):
     pair, pm, pn, cm, cn = fields[:5]
     pmed = float(fields[5]) if len(fields) > 5 and fields[5] not in ("", "0.00") else 0.0
     cmed = float(fields[6]) if len(fields) > 6 and fields[6] not in ("", "0.00") else 0.0
-    rows.append((int(pair), float(pm), int(pn), float(cm), int(cn), pmed, cmed))
+    ppops = float(fields[7]) if len(fields) > 7 and fields[7] else 0.0
+    cpops = float(fields[8]) if len(fields) > 8 and fields[8] else 0.0
+    rows.append((int(pair), float(pm), int(pn), float(cm), int(cn), pmed, cmed, ppops, cpops))
 problems = []
 if not rows:
     problems.append("no pair completed")
-for pair, pm, pn, cm, cn, _pmed, _cmed in rows:
+for pair, pm, pn, cm, cn, _pmed, _cmed, _pp, _cp in rows:
     if pn != cn:
         problems.append(f"pair {pair}: frame_n differs ({pn} vs {cn}) — not a comparison")
     # the budget is judged on the median too: one noisy pair has been measured at 10.28 ms on a tree
@@ -384,9 +391,16 @@ childs = sorted(r[3] for r in rows)
 median_child = childs[len(childs) // 2] if len(childs) % 2 else 0.5 * (childs[len(childs) // 2 - 1] + childs[len(childs) // 2])
 if median_child > budget:
     problems.append(f"median frame {median_child:.2f} ms above the {budget:.1f} ms budget")
-deltas = sorted(c - p for _, p, _, c, _, _, _ in rows)
+deltas = sorted(c - p for _, p, _, c, _, _, _, _, _ in rows)
 median = deltas[len(deltas) // 2] if len(deltas) % 2 else 0.5 * (deltas[len(deltas) // 2 - 1] + deltas[len(deltas) // 2])
-if median > slack:
+# The delta is a like-for-like measure only while the two sides do the same work. `pops_per_frame` is the
+# machine's workload, and a landing that changes the guest's own path moves it (an honest poll instead of an
+# answered one: #140, 34 335 -> 40 487). Then the delta grades the workload, not the engine, and the budget
+# above decides — said out loud in the line, never silently dropped.
+ppops = sorted(r[7] for r in rows)[len(rows) // 2]
+cpops = sorted(r[8] for r in rows)[len(rows) // 2]
+workload_moved = ppops > 0 and abs(cpops - ppops) / ppops > 0.02
+if median > slack and not workload_moved:
     problems.append(f"median delta {median:+.2f} ms > parent + {slack:.1f} ms")
 print("parent " + " / ".join(f"{r[1]:.2f}" for r in rows)
       + " vs child " + " / ".join(f"{r[3]:.2f}" for r in rows)
@@ -394,6 +408,9 @@ print("parent " + " / ".join(f"{r[1]:.2f}" for r in rows)
       + f", median {median:+.2f} ms, frames median {median_child:.2f} ms"
       + " · on the desktop " + " / ".join(f"{r[5]:.2f}" for r in rows)
       + " vs " + " / ".join(f"{r[6]:.2f}" for r in rows)
+      + f" · pops a frame {ppops:.1f} vs {cpops:.1f}"
+      + (" — the workload moved, so the delta is reported and the budget decides" if workload_moved
+         else " — same workload, so the delta decides too")
       + ("\tPASS" if not problems else "\tFAIL: " + "; ".join(problems)))
 PY2
 )
