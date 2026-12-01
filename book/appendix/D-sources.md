@@ -11,12 +11,14 @@ Where did any claim in this book come from — and what does a citation's number
 
 ## 1. How to read a citation
 
-The book cites in one of two ways, and never both in one section. By path: a `*Sources:*` line names a repository file
-and its section, and §3 below is the index of those paths. By number: `[n]` is row `n` of §2, an entry of the
-campaign's ledger — a vendor manual, a recovered design archive, a forum measurement, a paper. The numbering is shared
-with the studies in `research/`, which is why a number quoted in a study resolves here: one entry per document read,
-one number, and the number never changes. The ledger itself is `research/ledger.json` — the snapshot this appendix
-renders, kept in the repository so that the book's citations do not depend on a file outside it.
+The book cites in one of two ways, by path or by number. A section rarely needs both, and where it does the number
+follows the path, because a drawing and its sheet's id are two facts about one claim. By path: a `*Sources:*` line
+names a repository file and its section, and §3 below is the index of those paths. By number: `[n]` is row `n` of §2,
+an entry of the campaign's ledger — a vendor manual, a recovered design archive, a forum measurement, a paper. The
+numbering is shared with the studies in `research/`, which is why a number quoted in a study resolves here: one entry
+per document read, one number, and the number never changes. The ledger itself is `research/ledger.json` — the
+snapshot this appendix renders, kept in the repository so that the book's citations do not depend on a file outside
+it.
 
 *Sources: `research/ledger.json` (the entries and their ids); `research/README.md` §3 (the studies and the chapters they feed); `book/README.md` §"How this book is sourced".*
 
@@ -221,17 +223,21 @@ renders, kept in the repository so that the book's citations do not depend on a 
 | `tests/680x0/LENGTH.md` | The `length` column, measured | 5.2, 5.3, 5.4, 5.7 |
 | `tests/680x0/README.md` | The 680x0 corpus (vendored) | 5.1, 5.2, 5.3, 5.5, 5.6, 5.7 |
 
-*Sources: the `*Sources:*` lines of the 34 chapters, and the chapters' `Where this comes from` lists; the chapter ids are the files' own numbers.*
+*Sources: the `*Sources:*` lines of the 44 chapters — the 37 that name a repository path — and the chapters' `Where this comes from` lists; the chapter ids are the files' own numbers.*
 
 ## 4. What is not listed, and why
 
 The ledger tracks what the studies read, and that includes the emulators and the vendored trees: Steem SSE's
 distribution and its two IKBD documents are ids 70–72 — the last two are paths inside the vendored tree, entry for a
-file that has no URL — Hatari's sources are ids 29–33 and 42–45, and four EmuTOS files are ids 65–68. What is *not* an
-entry is the kind of document a chapter opens at a sheet: the service manuals, the schematics and the vendor
-datasheets in `atari-st-hardware/docs/downloads/` are primary documents, cited by sheet and page, and a reprint of a
-manual is not a work the campaign read once. The `tos1x` tree has no entry yet either: Part 6 pins it by commit and
-cites it by `file:line`, and the gate lists those paths without resolving them.
+file that has no URL — Hatari's sources are ids 29, 30, 33, 34, 42, 43 and 45, and four EmuTOS files are ids 65–68;
+the block they sit in also holds Atari's blitter manual (31), the MiSTer reconstruction (32), a real-STE measurement
+(36) and the WD1772's specification (44). What is *not* an entry is the kind of document a chapter opens at a sheet:
+the service manuals, the schematics and the vendor datasheets in `atari-st-hardware/docs/downloads/` are primary
+documents, cited by sheet and page, and a reprint of a manual is not a work the campaign read once. The `tos1x` tree
+has no entry yet either: Part 6 pins it by commit and cites it by `file:line`, and the gate lists those paths without
+resolving them. The vendored EmuTOS tree is not indexed either: `roms/emutos-1.4/src/` is cited by eight chapters and
+the gate resolves it, but its files are the source of a build rather than works the campaign read, so each chapter's
+own `*Sources:*` line carries the path and this table does not.
 
 *Sources: `research/ledger.json` (ids 29–33, 42–45, 64–72); `book/README.md` §"How this book is sourced"; `docs/adr/0010-tos-image-provisioning.md` (the pinned TOS); `docs/handoffs/documentation-phase.md` §5 (the provenance rule).*
 

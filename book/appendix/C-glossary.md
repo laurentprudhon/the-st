@@ -127,7 +127,7 @@ _Avoid_: GLUE, MMU.
 ### GST Shifter
 
 The custom `U401` that turns display words into pixels: it shifts the words out, holds the sixteen-entry palette,
-and drives `DE`, `BLANK` and the three colour buses.
+drives the three colour buses, and takes `DE` and `BLANK` from the GSTMCU rather than making them.
 
 _Avoid_: video chip, shifter.
 *In full: `book/part-2/2.2-the-chips.md` §2; `book/part-2/2.5-subsystem-video.md` §3.*
@@ -171,7 +171,7 @@ The WD1772, `U301`: the floppy controller that turns the drive's analogue signal
 header, and hands the data over as the DMA controller asks for it.
 
 _Avoid_: disk controller.
-*In full: `book/part-2/2.7-subsystem-disk.md` §2.*
+*In full: `book/part-2/2.7-subsystem-disk.md`, its opening and §2.*
 
 ### IKBD
 
@@ -223,7 +223,7 @@ The part that turns an address into chip selects. Exactly one part on this board
 and a decode is not a device: an address that decodes is not proof that anything answers there.
 
 _Avoid_: chip select logic, address map.
-*In full: `book/part-2/2.4-memory-map.md` §2.*
+*In full: `book/part-2/2.4-memory-map.md`, its opening and §2.*
 
 *Sources: the chapters named in each entry; `research/standard-parts-implementation.md` and the two custom studies
 for the part-level evidence, cited by those chapters.*
@@ -242,9 +242,9 @@ _Avoid_: crystal, master clock, clock source.
 
 ### Clock domain
 
-A set of parts that run from one clock source. The machine has three — the video and controller tree, the
-sound-and-floppy path, and the MFP's own crystal — and a signal that crosses between two of them is where a phase
-becomes a delay.
+A set of parts that run from one clock source. The machine has three — the video and controller tree on the 32 MHz
+master, the processor cluster on its own 8.010613 MHz oscillator, and the MFP on its 2.4576 MHz crystal — and a signal
+that crosses between two of them is where a phase becomes a delay.
 
 _Avoid_: domain, sync group, clock island.
 *In full: `book/part-3/3.1-clocks.md` §2.*
@@ -388,8 +388,8 @@ _Avoid_: colour table, CLUT.
 
 ### Sample frame
 
-A block of words the controller fetches for the sampled-sound path: the memory holds a frame base, a running count
-and a frame top, and each sample takes one 16-bit word.
+A block of words the controller fetches for the sampled-sound path: a frame base, a running count and a frame top live
+in the memory controller and point at it, and each sample takes one 16-bit word.
 
 _Avoid_: sound buffer, DMA block.
 *In full: `book/part-2/2.6-subsystem-sound.md` §3.*

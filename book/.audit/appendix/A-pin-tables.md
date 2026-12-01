@@ -44,3 +44,16 @@ compared to the inventory cell for cell by check 8 (`appendix-render`), which is
 - **`U401` pin 73's name** — `names illegible` against `LOWP, and unused`. §6 item 18.
 - **The length.** A is 653 lines: the book's 150–600 line guide is for prose chapters, and this one is 326 table rows
   plus the inventory's notes. Splitting it by part would break the lookup it exists for.
+
+---
+
+## Sweep — 2026-12-01 (the phase's re-read, #117)
+
+Reader: one reader over the appendices. Scope: the `In one page` box, §1, and every paragraph the checker flagged with a reserved word.
+Units read: **30** — found 29, overstated 1, wrong 0, wrong source 0, not found 0.
+
+| # | § | the claim, as the reader wrote it | verdict |
+|---|---|---|---|
+| 1 | box | sixteen parts, twelve with a table, 326 rows, four without; four tags; a numbered-but-unseparated row is printed without a number; a section is note, correction | overstated |
+
+*Each row was re-opened against the source before it was acted on. The chapter carries the fixes it earned; the three rows the sweep examined and left standing are named in `docs/handoffs/documentation-audit.md` §7.*

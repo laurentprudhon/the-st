@@ -293,9 +293,14 @@ Rules for it:
    "Where this comes from" list (and the reverse: a listed id never cited);
 4. **a label-less extrapolation** — a paragraph that uses a word from the reserved set (`measured`, `exactly`,
    `always`, `never`, `the hardware does`) while its sources are all `inferred`/`#107`. This one is a warning, not a
-   failure: it flags the paragraphs a second reader should look at first;
+   failure: it flags the paragraphs a second reader should look at first. *(Implemented 2026-12-01, #117, as check 9:
+   the condition it can check is a reserved word in a section whose `*Sources:*` names no ledger id and no `research/`
+   path — 74 paragraphs across the 48 files at `10ee938`. It prints `warn` lines and never enters the exit code.)*
 5. **a manifest mismatch** — a chapter file with no entry in `book/manifest.json` (title, part, order, sources
-   count, audit state), or an entry with no file.
+   count, audit state), or an entry with no file. *(Corrected 2026-12-01, #117: the manifest carries `{id, file, title,
+   status}` and no audit field — the audit's counts are `docs/handoffs/documentation-audit.md`, one row per file. Nothing
+   generates them into the manifest, and the owner ruled that nothing should: the 13 audits that record their `found`
+   rows as a prose list would make the generator guess.)*
 
 It runs from `scripts/verify-book.sh` (the wrapper, next to `verify-research.sh`) and its exit code is the
 chapter's gate: a chapter is not done while the checker fails on it.
@@ -463,15 +468,19 @@ A reader of the finished book can do all of these without opening a document out
 1. `book/` holds the 44 chapters and 4 appendices of §3, each with its `In one page` box, its provenance lines,
    its `Where this comes from`, and its `.audit.md` with zero `not found` rows.
 2. `scripts/check-book-sources.py` and `scripts/verify-book.sh` are green over the whole directory, and the
-   manifest lists every chapter with its audit state.
-3. `book/README.md` is a real entry point: the four reading paths, the map of the machine in one page, and the
-   chapter index with one line each.
+   manifest lists every chapter with its audit state. *(Corrected 2026-12-01, #117: see §5.2's item 5 — the audit state
+   is the phase audit's table, not a manifest field.)*
+3. `book/README.md` is a real entry point: the reading paths, the map of the machine in one page, and the
+   chapter index with one line each. *(Corrected 2026-12-01, #117: the README prints **seven** routes, not four — §2's
+   five readers plus the frame walk and the lookup — and the sweep walks the seven it prints. The one-page map was
+   missing and was written by #117, from 2.1 §1's own parts table.)*
 4. The archive move is done, every moved file carries its header, and `research/README.md` indexes the archive.
 5. `GLOSSARY.md` and Appendix C agree; `GLOSSARY.md` is the stub that points at the appendix. **Corrected
    2026-11-30 (#116, the owner's ruling):** the two files are different documents — `GLOSSARY.md` is the project's
    vocabulary and stays whole; Appendix C is the book's, written for the reader. There is no stub.
-6. The phase's audit (#119) is written into `docs/handoffs/documentation-audit.md`: one row per chapter, the checker's
-   output, the `not found` counts, and the residue.
+6. The phase's audit (#117) is written into `docs/handoffs/documentation-audit.md`: one row per chapter, the checker's
+   output, the `not found` counts, and the residue. *(Corrected 2026-12-01: the ticket number was #119's, which is Part
+   6B; the phase's audit is #117's.)*
 
 ---
 

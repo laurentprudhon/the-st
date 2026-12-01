@@ -24,10 +24,10 @@ cites by path, and Appendix D's §2 is the table those ids point at.
 
 ## 2. The open rows
 
-**32** rows. None of them can be closed by work in this repository: each needs a board, a scope, a modified machine or
-a program the machine runs. `open` is the register's word for a question nobody has published an answer to and no test
-in this tree settles — a few of these rows would be closed by a 600 dpi read of a drawing rather than a scope, which
-the row's own text says.
+**32** rows. None of them can be closed by work in this repository: each needs a board, a scope, a modified machine, a
+program the machine runs or a 600 dpi read of a drawing. `open` is the register's word for a question nobody has
+published an answer to and no test in this tree settles — a few of these rows would be closed by a 600 dpi read of a
+drawing rather than a scope, which the row's own text says.
 
 ### The Blitter — `U101` (B8, B9)
 
@@ -103,7 +103,7 @@ the row's own text says.
 
 *Sources: `design/emulator-limitations.md` §§1–8 for each row's text; §10 for the list that decides which rows are `open`.*
 
-## 3. Why eight of them need a die
+## 3. Why eight of them need a die, a bench or a worn part
 
 A row is `unmeasurable` when the only instrument that would answer it is a microscope on the silicon or a worn part on
 a bench: which mask revision a shipped custom carries (B10's three blitter revisions, and M6's three customs that have

@@ -25,3 +25,17 @@ check 8**; this read covered the five prose paragraphs.
   slashes, and `research/68000-silicon/nomenclature.md` renumbered onto the campaign's ids.
 - **`research/68000-silicon/nomenclature.md` is at 24 % coverage** against the research gate's 30 %, as it was before
   this ticket; its citations are now correct, its coverage is not.
+
+---
+
+## Sweep — 2026-12-01 (the phase's re-read, #117)
+
+Reader: one reader over the appendices. Scope: the `In one page` box, §1, and every paragraph the checker flagged with a reserved word.
+Units read: **10** — found 8, overstated 0, wrong 2, wrong source 0, not found 0.
+
+| # | § | the claim, as the reader wrote it | verdict |
+|---|---|---|---|
+| 109 | §1 ¶1 | the book cites by path or by number, "and never both in one section" | wrong |
+| 115 | §4 ¶1 | Steem SSE is ids 70–72 (the last two tree paths, no URL); "Hatari's sources are ids 29–33 and 42–45"; four EmuTOS files are 65–68 | wrong |
+
+*Each row was re-opened against the source before it was acted on. The chapter carries the fixes it earned; the three rows the sweep examined and left standing are named in `docs/handoffs/documentation-audit.md` §7.*

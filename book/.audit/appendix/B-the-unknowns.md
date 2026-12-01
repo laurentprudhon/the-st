@@ -24,3 +24,17 @@ entry", §§1–8, §10), `book/part-4/4.7-what-we-do-not-know.md` §1 and `scri
 ## What this audit did not settle
 
 Nothing: B's rows are the register's, and both directions are checked mechanically.
+
+---
+
+## Sweep — 2026-12-01 (the phase's re-read, #117)
+
+Reader: one reader over the appendices. Scope: the `In one page` box, §1, and every paragraph the checker flagged with a reserved word.
+Units read: **8** — found 6, overstated 2, wrong 0, wrong source 0, not found 0.
+
+| # | § | the claim, as the reader wrote it | verdict |
+|---|---|---|---|
+| 33 | §2 | 32 rows; "none of them can be closed by work in this repository: each needs a board, a scope, a modified machine or a program the machine runs" | overstated |
+| 34 | §3 | "Why eight of them need a die"; `unmeasurable` = "a microscope on the silicon or a worn part on a bench" | overstated |
+
+*Each row was re-opened against the source before it was acted on. The chapter carries the fixes it earned; the three rows the sweep examined and left standing are named in `docs/handoffs/documentation-audit.md` §7.*

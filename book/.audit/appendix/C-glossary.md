@@ -41,3 +41,22 @@ The fourteen rows below are as the reader wrote them; each was opened in its sou
   not an omission; the shared terms carry `GLOSSARY.md`'s lists verbatim and the checker enforces exactly that.
 - **Nothing here is cross-checked by a machine against its chapter's wording** — only against the chapter's
   existence and the shared `_Avoid_` lists. The second read is the instrument for meaning, and it has run once.
+
+---
+
+## Sweep — 2026-12-01 (the phase's re-read, #117)
+
+Reader: one reader over the appendices. Scope: the `In one page` box, §1, and every paragraph the checker flagged with a reserved word.
+Units read: **69** — found 62, overstated 3, wrong 2, wrong source 2, not found 0.
+
+| # | § | the claim, as the reader wrote it | verdict |
+|---|---|---|---|
+| 53 | 14 GST Shifter | `U401` shifts words out, holds the palette, "drives `DE`, `BLANK` and the three colour buses" | wrong |
+| 58 | 19 FDC | "turns the drive's analogue signal into bytes, finds a sector by its header, and hands the data over as the DMA controller asks" | wrong source |
+| 64 | 25 Decoder | exactly one decoder on the board, the GSTMCU; "a decode is not a device: an address that decodes is not proof that anything answers there" | wrong source |
+| 66 | 27 Clock domain | three domains: "the video and controller tree, the sound-and-floppy path, and the MFP's own crystal" | wrong |
+| 83 | 44 Sample frame | a block of words the controller fetches; "the memory holds a frame base, a running count and a frame top" | overstated |
+| 88 | 49 Status register | sixteen bits; "the trace bits"; the mask; "the five arithmetic flags" | overstated |
+| 107 | Where this comes from | the book's vocabulary, not the project's; `GLOSSARY.md` owns the retired synonyms; "every entry above names the chapter that uses the word in full" | overstated |
+
+*Each row was re-opened against the source before it was acted on. The chapter carries the fixes it earned; the three rows the sweep examined and left standing are named in `docs/handoffs/documentation-audit.md` §7.*

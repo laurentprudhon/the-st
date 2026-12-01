@@ -16,6 +16,9 @@ Checks
   7 register-copy Part 4.7's `row` tables against `design/emulator-limitations.md`: every non-settled
                 row printed once, in the table its state names, and no settled row printed
   8 appendix-render A, B and D equal what `book/tools/render-appendices.py` renders from the tree
+  9 reserved-word  **a warning, never a failure**: a paragraph using `measured`, `exactly`, `always`,
+                `never` or "the hardware does" in a section whose `*Sources:*` names no ledger id and no
+                `research/` path — the paragraphs the brief §5.2.4 wants a second reader to meet first
 
 Citations are numbered **per chapter**, in `## Where this comes from`: a reader can follow any
 chapter without another file open. Paths in the `tos1x` tree and in EmuTOS are external and are
@@ -112,6 +115,40 @@ def _has_sources(body: list[tuple[int, str]]) -> bool:
                 if nxt.strip().endswith("*"):
                     return True
     return False
+
+
+RESERVED = re.compile(r"\b(measured|exactly|always|never)\b|the hardware does", re.I)
+SOURCES_BLOCK = re.compile(r"\*Sources:(.*?)\*", re.S)
+
+
+def check_reserved(ch: Chapter) -> list[str]:
+    """Check 9, a warning: a strong word standing on sources that name no study and no ledger id.
+
+    The brief asks for it as a warning (`docs/handoffs/documentation-phase.md` §5.2.4) because it flags
+    the paragraphs a second reader should meet first, not a defect: the sentence may be right and the
+    section's sources may simply be the book's own arithmetic. It never enters the exit code.
+    """
+    out = []
+    for line_no, heading, body in ch.sections():
+        text = "\n".join(t for _, t in body)
+        block = SOURCES_BLOCK.search(text)
+        if not block:
+            continue                                    # check 2 reports the missing provenance
+        if "research/" in block.group(1) or re.search(r"\[\d+\]", block.group(1)):
+            continue
+        block_lines: list[tuple[int, str]] = []
+        for at, text_line in body + [(10**9, "")]:
+            if text_line.strip():
+                block_lines.append((at, text_line))
+                continue
+            if block_lines:
+                first = block_lines[0][0]
+                piece = " ".join(t.strip() for _, t in block_lines)
+                if (not piece.startswith(("#", "|", ">", "```", "*", "-", "![", "1.", "2.", "3."))
+                        and RESERVED.search(piece)):
+                    out.append(f"line {first}: {heading.strip().lstrip('# ')} — {piece[:60]}…")
+            block_lines = []
+    return out
 
 
 def check_provenance(ch: Chapter) -> list[str]:
@@ -522,7 +559,7 @@ def main() -> int:
         print("no files to check")
         return 2
 
-    failed, external = 0, 0
+    failed, external, warned = 0, 0, 0
     for f in files:
         ch = Chapter(f)
         problems = check_structure(ch) + check_provenance(ch)
@@ -540,6 +577,9 @@ def main() -> int:
                 print(f"  {prob}")
         else:
             print(f"ok   {name}")
+            for warning in check_reserved(ch):
+                print(f"  warn {warning}")
+                warned += 1
 
     if not a.no_manifest:
         for problem in check_figure_manifests(root):
@@ -548,6 +588,9 @@ def main() -> int:
 
     note = f" ({external} external citations listed, not resolved)" if external else ""
     print(f"\n{len(files) - failed}/{len(files)} files pass{note}")
+    if warned:
+        print(f"{warned} warnings — reserved words on sources that name no study: read those paragraphs first "
+              f"(brief §5.2.4; a warning never fails the gate)")
     return 1 if failed else 0
 
 

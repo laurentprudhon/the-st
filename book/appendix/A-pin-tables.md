@@ -7,9 +7,10 @@ drawings were read, with the grade of every reading beside it.
 > not, and their sections say why. Every row carries the grade its reading earned: `V` read off the symbol, `V*` a
 > staggered row cross-checked against the standard part, `D` read from the 600 dpi photographic scan, `U` not
 > legible. So a pin number here is never surer than its tag, and a row whose number could not be separated from its
-> neighbour's is printed without one. A section is the inventory's note, its dated corrections and its table, in
-> that order; where a correction and a row disagree, the correction is the later reading and the appendix prints
-> both rather than choosing for the reader.
+> neighbour's says so in the tag — `U (row not resolved)` — rather than printing a number it cannot support. A
+> section is the inventory's own text, copied in the inventory's order, with a dated correction beside the rows it
+> qualifies; where a correction and a row disagree, the correction is the later reading and the appendix prints both
+> rather than choosing for the reader.
 
 ## 1. What a pin table here is, and what its tags mean
 

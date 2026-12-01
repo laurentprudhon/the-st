@@ -188,8 +188,9 @@ def render_A() -> str:
            "> their sections say why. Every row carries the grade its reading earned: `V` read off the symbol, `V*` a",
            "> staggered row cross-checked against the standard part, `D` read from the 600 dpi photographic scan,",
            "> `U` not legible. So a pin number here is never surer than its tag, and a row whose number could not be",
-           "> separated from its neighbour's is printed without one. A section is the inventory's note, its dated",
-           "> corrections and its table, in that order; where a correction and a row disagree, the correction is the",
+           "> separated from its neighbour's says so in the tag — `U (row not resolved)` — rather than printing a number",
+           "> it cannot support. A section is the inventory's own text, copied in the inventory's order, with a dated",
+           "> correction beside the rows it qualifies; where a correction and a row disagree, the correction is the",
            "> later reading and the appendix prints both rather than choosing for the reader.", ""]
     out += ["## 1. What a pin table here is, and what its tags mean", "",
             wrap("A row is a **device pin**, not a net: `Uxxx.PIN` is the designator on the board and the number on "
@@ -325,7 +326,7 @@ def render_B() -> str:
             "`scripts/check-book-sources.py` check 7.*", ""]
     out += ["## 2. The open rows", "",
             wrap(f"**{n_open}** rows. None of them can be closed by work in this repository: each needs a board, a "
-                 f"scope, a modified machine or a program the machine runs. `open` is the register's word for a "
+                 f"scope, a modified machine, a program the machine runs or a 600 dpi read of a drawing. `open` is the register's word for a "
                  f"question nobody has published an answer to and no test in this tree settles — a few of these rows "
                  f"would be closed by a 600 dpi read of a drawing rather than a scope, which the row's own text "
                  f"says."), ""]
@@ -341,7 +342,7 @@ def render_B() -> str:
         out.append("")
     out += ["*Sources: `design/emulator-limitations.md` §§1–8 for each row's text; §10 for the list that decides "
             "which rows are `open`.*", ""]
-    out += ["## 3. Why eight of them need a die", "",
+    out += ["## 3. Why eight of them need a die, a bench or a worn part", "",
             wrap("A row is `unmeasurable` when the only instrument that would answer it is a microscope on the "
                  "silicon or a worn part on a bench: which mask revision a shipped custom carries (B10's three "
                  "blitter revisions, and M6's three customs that have never been decapped), the drive's mechanics "
@@ -420,7 +421,9 @@ def render_D() -> str:
            f"service manual or a schematic is a document a chapter opens at a sheet, not a work the campaign read "
            f"once and numbered.", ""]
     out += ["## 1. How to read a citation", "",
-            wrap("The book cites in one of two ways, and never both in one section. By path: a `*Sources:*` line "
+            wrap("The book cites in one of two ways, by path or by number. A section rarely needs both, and where it "
+                 "does the number follows the path, because a drawing and its sheet's id are two facts about one "
+                 "claim. By path: a `*Sources:*` line "
                  "names a repository file and its section, and §3 below is the index of those paths. By number: "
                  "`[n]` is row `n` of §2, an entry of the campaign's ledger — a vendor manual, a recovered design "
                  "archive, a forum measurement, a paper. The numbering is shared with the studies in `research/`, "
@@ -445,18 +448,24 @@ def render_D() -> str:
     for path in sorted(cited):
         what = first_heading(ROOT / path) if path.endswith(".md") else "—"
         out.append(f"| `{path}` | {what} | {', '.join(sorted(cited[path]))} |")
-    out += ["", "*Sources: the `*Sources:*` lines of the 34 chapters, and the chapters' `Where this comes from` "
-            "lists; the chapter ids are the files' own numbers.*", ""]
+    naming = set().union(*cited.values()) if cited else set()
+    out += ["", f"*Sources: the `*Sources:*` lines of the {len(book_chapters())} chapters — the {len(naming)} that name "
+            f"a repository path — and the chapters' `Where this comes from` lists; the chapter ids are the files' own "
+            "numbers.*", ""]
     out += ["## 4. What is not listed, and why", "",
             wrap("The ledger tracks what the studies read, and that includes the emulators and the vendored trees: "
                  "Steem SSE's distribution and its two IKBD documents are ids 70–72 — the last two are paths inside "
-                 "the vendored tree, entry for a file that has no URL — Hatari's sources are ids 29–33 and 42–45, "
-                 "and four EmuTOS files are ids 65–68. What is *not* an entry is the kind of document a chapter "
+                 "the vendored tree, entry for a file that has no URL — Hatari's sources are ids 29, 30, 33, 34, 42, "
+                 "43 and 45, and four EmuTOS files are ids 65–68; the block they sit in also holds Atari's blitter "
+                 "manual (31), the MiSTer reconstruction (32), a real-STE measurement (36) and the WD1772's "
+                 "specification (44). What is *not* an entry is the kind of document a chapter "
                  "opens at a sheet: the service manuals, the schematics and the vendor datasheets in "
                  "`atari-st-hardware/docs/downloads/` are primary documents, cited by sheet and page, and a reprint "
                  "of a manual is not a work the campaign read once. The `tos1x` tree has no entry yet either: Part 6 "
                  "pins it by commit and cites it by `file:line`, and the gate lists those paths without resolving "
-                 "them."), "",
+                 "them. The vendored EmuTOS tree is not indexed either: `roms/emutos-1.4/src/` is cited by eight "
+                 "chapters and the gate resolves it, but its files are the source of a build rather than works the "
+                 "campaign read, so each chapter's own `*Sources:*` line carries the path and this table does not."), "",
             "*Sources: `research/ledger.json` (ids 29–33, 42–45, 64–72); `book/README.md` §\"How this book is "
             "sourced\"; `docs/adr/0010-tos-image-provisioning.md` (the pinned TOS); "
             "`docs/handoffs/documentation-phase.md` §5 (the provenance rule).*", ""]

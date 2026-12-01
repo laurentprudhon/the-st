@@ -17,9 +17,31 @@ superseded it.
 | **I want to know what the board is** — which chip does what, on which pin, at which clock | Part 1.1, then all of Part 2. |
 | **I want to know what happens in a frame** — why a border opens where it does, why DMA and video collide | Part 3, after Part 2. |
 | **I am implementing an emulator** — how does this project model time and the chips | Part 4, after Part 3; what the model has of each part is 4.4–4.6, the register of what nobody knows is 4.7, and the file that owns a behaviour is 4.8. |
-| **I am programming the 68000** — instruction by instruction, with cycles and bus signals | Part 5, alone. It needs nothing before it. |
+| **I am programming the 68000** — instruction by instruction, with cycles and bus signals | Part 5, then 3.3 for the bus it sits on. |
 | **I am programming TOS** — which call, what it promises, what it does to the hardware | Part 6, then the bridge table in 6.10. |
 | **I want a lookup** — a pin, a source, a word, an open question | Appendix A (every part's pins), D (the ledger and the paths), C (the vocabulary), B (what nobody knows, and what would settle it). |
+
+## The machine in one page
+
+The 1040STE is one processor, **one** part that owns the memory and decodes every address, and a handful of engines it
+feeds. This is the whole machine at the level of a job; 2.1 §1 draws it as parts and wires, and each row names the
+chapter that owns it.
+
+| the job | the parts | the chapter |
+|---|---|---|
+| **compute** — run the program | the 68000, 8 MHz, 16-bit data and 24-bit addresses | 5.1 |
+| **memory and decode** — hold the RAM, answer every access, fetch what the display and the samples need | the GSTMCU, 1 MB of RAM, 256 KB of TOS ROM | 2.4 |
+| **the display** — four-word groups to pixels, through a window the controller opens | the Shifter and the output stage | 2.5 |
+| **the sound** — three tones, a noise channel, and a sampled path with two converters | the PSG, two DACs and the LMC1992 | 2.6 |
+| **input** — everything pressed, moved or plugged in | the keyboard, mouse and joysticks on one serial link, the paddles and pen as pulse widths; the two ACIAs and the MFP carry the link and its interrupt | 2.8 |
+| **storage** — a sector is thirty-two stolen bursts | the FDC, its DMA controller, the drives and ACSI | 2.7 |
+| **taking turns** — who gets the bus, and who is told when something happened | one other bus master (the blitter), one interrupt concentrator | 2.9, 3.3 |
+| **time** — the clocks a frame is made of, and the fetch that is slipped into it | the 32 MHz oscillator, the Shifter's counters, refresh | 3.1–3.4 |
+| **the model** — the same machine, as this project implements it | the chips, the instants between them, and the file that owns each behaviour | 4.1, 4.4–4.8 |
+| **TOS** — the system a program calls, and the hardware each call ends on | the traps, the five layers, and the bridge to the machine | 6.1, 6.10 |
+
+*Sources: 2.1 §1 (the parts, their detail and the jobs), §§2–7 (each job's chapter in Part 2); Parts 3, 4 and 6 for the
+rows that do not live in Part 2.*
 
 ## The parts
 
