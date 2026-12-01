@@ -1,0 +1,31 @@
+[
+  {
+    "file": "6.5-xbios.svg",
+    "chapter": "book/part-6/6.5-xbios.md",
+    "note": "the sixty-six slots of trap 14, to scale, 13 bands, from the chapter's band table",
+    "drawn_by": "book/tools/draw-blocks.py",
+    "evidence": "derived: the chapter's own band table; the ranges come from the sources it names",
+    "bands": 13,
+    "width": 760,
+    "height": 709.3030303030304,
+    "bytes": 7324,
+    "sha256": "df66d13fd5bf76e90841de410acd74f54bff48891ea3bfcbb5cc4def852a56ce"
+  },
+  {
+    "file": "6.6-gemdos.svg",
+    "chapter": "book/part-6/6.6-gemdos.md",
+    "note": "",
+    "drawn_by": "book/tools/draw-blocks.py",
+    "evidence": "derived: the chapter's own block and edge tables",
+    "blocks": 7,
+    "edges": 6,
+    "groups": [
+      "memory",
+      "storage"
+    ],
+    "width": 520,
+    "height": 1166,
+    "bytes": 6191,
+    "sha256": "6241e0f85d646522bc8c068df67bd62c6a82b2ba58f4717d9b9179446a53faf8"
+  }
+]

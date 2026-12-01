@@ -134,6 +134,14 @@ GEOMETRY = {
             "sr_write": (0, 3, 1),
             "pch": (0, 4, 1),
             "vector_read": (0, 5, 1),
+            # 6.6's descent: one Fread from the trap to the controller's data register
+            "ftrap": (0, 0, 1),
+            "fenter": (0, 1, 1),
+            "fosif": (0, 2, 1),
+            "fsft": (0, 3, 1),
+            "fbcb": (0, 4, 1),
+            "fblk": (0, 5, 1),
+            "ffdc": (0, 6, 1),
         },
     },
 }
@@ -470,11 +478,37 @@ BAND_COLOURS = {
     "rom": ("#1f4e79", "#ffffff"),
     "cartridge": ("#8a5a00", "#ffffff"),
     "io": ("#6a3d9a", "#ffffff"),
+    # a band chart that is not an address space (6.5's slot map): the same bar, the same arithmetic
+    "input": ("#3c6e9f", "#ffffff"),
+    "screen": ("#8a5a00", "#ffffff"),
+    "storage": ("#2e7d6f", "#ffffff"),
+    "sound": ("#6a3d9a", "#ffffff"),
+    "system": ("#5f5f5f", "#ffffff"),
+    "hole": ("#e6e6e6", "#444444"),
 }
 
 
-def build_bands(chapter: Path, bands: list[dict]) -> tuple[str, int, int]:
-    """The address space as a proportional bar: the point is how much of the space each window is."""
+def read_band_figure(chapter: Path) -> dict:
+    """An optional `figure` fence over a `bands` table: `title`, and `ruler` (a hex step) if the space is not the
+    address space. A band chart of something else — 6.5's slot map — must not be labelled "the 24-bit address
+    space", and its ruler must count slots, not megabytes."""
+    fig = {"title": "the 24-bit address space, to scale", "ruler": None, "_fenced": False}
+    m = re.search(r"^```figure\n(.*?)^```", chapter.read_text(), re.S | re.M)
+    if not m:
+        return fig
+    fig["_fenced"] = True
+    for row in m.group(1).splitlines():
+        if not row.strip().startswith("|"):
+            continue
+        cells = [c.strip() for c in row.strip().strip("|").split("|")]
+        if len(cells) >= 2 and cells[0] in fig and cells[1]:
+            fig[cells[0]] = cells[1]
+    return fig
+
+
+def build_bands(chapter: Path, bands: list[dict], fig: dict | None = None) -> tuple[str, int, int]:
+    """A proportional bar over a band table: the point is how much of the space each band is."""
+    fig = fig or {"title": "the 24-bit address space, to scale", "ruler": None}
     size = max(int(b["end"], 16) for b in bands) + 1
     top, left, bar_w, height = 54, 150, 168, 620
     width = 760
@@ -484,7 +518,7 @@ def build_bands(chapter: Path, bands: list[dict]) -> tuple[str, int, int]:
         f'viewBox="0 0 {width} {height + top + 40}" font-family="{FONT}">',
         f'<rect width="{width}" height="{height + top + 40}" fill="#ffffff"/>',
         f'<text x="{left}" y="30" fill="#111111" font-size="14.5" font-weight="600">'
-        f'the 24-bit address space, to scale</text>',
+        f'{esc(fig["title"])}</text>',
     ]
     labels = []
     last_y = -1e9
@@ -509,13 +543,24 @@ def build_bands(chapter: Path, bands: list[dict]) -> tuple[str, int, int]:
                    f'{esc(b.get("note", ""))}</text>')
         out.append(f'<text x="{left + bar_w + 32}" y="{ly + 31:.1f}" fill="#888888" font-size="9.5">'
                    f'{esc(b["start"])}–{esc(b["end"])}</text>')
-    # the ruler: eight marks at 2 MB steps
-    for mb in range(0, 17, 2):
-        y = top + (mb << 20) * scale
-        out.append(f'<line x1="{left - 6}" y1="{y:.1f}" x2="{left}" y2="{y:.1f}" stroke="#999999" '
-                   f'stroke-width="0.8"/>')
-        out.append(f'<text x="{left - 12}" y="{y + 3.5:.1f}" fill="#777777" font-size="9.5" '
-                   f'text-anchor="end">${(mb << 20):06X}</text>')
+    # the ruler: 2 MB steps in the address space, or the figure's own step over a band chart of something else
+    if fig.get("ruler"):
+        step = int(fig["ruler"], 16)
+        mark = 0
+        while mark <= size:
+            y = top + mark * scale
+            out.append(f'<line x1="{left - 6}" y1="{y:.1f}" x2="{left}" y2="{y:.1f}" stroke="#999999" '
+                       f'stroke-width="0.8"/>')
+            out.append(f'<text x="{left - 12}" y="{y + 3.5:.1f}" fill="#777777" font-size="9.5" '
+                       f'text-anchor="end">${mark:02X}</text>')
+            mark += step
+    else:
+        for mb in range(0, 17, 2):
+            y = top + (mb << 20) * scale
+            out.append(f'<line x1="{left - 6}" y1="{y:.1f}" x2="{left}" y2="{y:.1f}" stroke="#999999" '
+                       f'stroke-width="0.8"/>')
+            out.append(f'<text x="{left - 12}" y="{y + 3.5:.1f}" fill="#777777" font-size="9.5" '
+                       f'text-anchor="end">${(mb << 20):06X}</text>')
     total = max(height + top + 34, (labels[-1][1] + 40) if labels else 0)
     out.insert(1, f'<rect width="{width}" height="{total}" fill="#ffffff"/>')
     out[0] = out[0].replace(f'height="{height + top + 40}"', f'height="{total}"').replace(
@@ -531,7 +576,8 @@ def main_bands(chapter: Path) -> int:
         for b in bands:
             print(f"band {b['start']}-{b['end']:<8} {b['kind']:<9} {b['what']}")
         return 0
-    svg, width, height = build_bands(chapter, bands)
+    fig = read_band_figure(chapter)
+    svg, width, height = build_bands(chapter, bands, fig)
     target = chapter.parent / "figures" / f"{chapter.stem}.svg"
     target.parent.mkdir(parents=True, exist_ok=True)
     target.write_text(svg)
@@ -544,7 +590,8 @@ def main_bands(chapter: Path) -> int:
     entries.append({
         "file": target.name,
         "chapter": chapter.relative_to(ROOT).as_posix(),
-        "note": f"the 24-bit address space to scale, {len(bands)} windows, from the chapter's band table",
+        "note": (f"{fig['title']}, {len(bands)} bands, from the chapter's band table" if fig.get("_fenced")
+                 else f"the 24-bit address space to scale, {len(bands)} windows, from the chapter's band table"),
         "drawn_by": "book/tools/draw-blocks.py",
         "evidence": "derived: the chapter's own band table; the ranges come from the sources it names",
         "bands": len(bands),
