@@ -211,9 +211,9 @@ like §5's name-only work, and it is not, in two places:
 
 Two divergences recorded rather than fixed: `TRAPV`'s `trpv3` read is not issued (`EnterExceptionAsync`
 charges the entry's `n 4` instead — 4 clocks either way, and the file is exact on both columns), and
-`DBcc` carries the batch's **one order-test finding**: the ROM prints `dbcc6`/`bbci3` (the true-condition
-arm) *between* `dbcc3` and `dbcc4`, and no C# layout satisfies both that order and the code's — the
-`MUL`/`DIV` class, filed not fixed.
+`DBcc`'s **order-test finding** — the ROM prints `dbcc6`/`bbci3` (the true-condition arm) *between*
+`dbcc3` and `dbcc4` — which closed with the checker change below (`#94`, the execution order leaves
+alternative arms unordered).
 
 Two traps the batch paid for, beyond §5's three: (4) **the corpus cannot sample a boundary its generator
 never drew** — a path the listing has and no record reaches is graded by the folds and by a second
@@ -228,12 +228,16 @@ place (577/2 500 for one build, `sr` the only differing field).
 |---|---|
 | none on the script side | 0 |
 
-Every red shape the inventory prints now is an **order-test finding** — `DIVU`/`DIVS`/`MULS` (11 each,
-the loop-listing question), `DBcc` (the arm interleaved) and the two `ILLEGAL_LINE` entries. They are
-the owner's: an order test that reads the listing's own `goto`s (a per-execution order) would close
-them, and that is a checker change, not a port. `#142` (the illegal `LEA`/`PEA` encodings still named in
-`M68000.Decode.cs`) is a ticket, not a port's business: no corpus record can see it, because the surface
-grades records.
+**Nothing.** The inventory read 36 red of 1 331 after this batch — `DIVU`/`DIVS`/`MULS` (11 each, the
+loop-listing question), `DBcc` (the arm interleaved) and the two `ILLEGAL_LINE` entries, every one an
+order-test finding with no state missing — and 0 after the checker change of 2026-12-01: `--complete`
+now takes its order from the listing's own `goto`s and asks only that no state be named before a state
+that must execute before it on every path (its dominator). The printed text was never an order: a loop's
+layout interleaves its chains and prints an arm between another arm's states, and a structured loop with
+its last-bit exit inside the body is no rotation of it. The check still catches a block pasted one state
+too high (a swap of `stop1`/`aaa01` in a copy reads a finding), which is what the text test was for.
+`#142` (the illegal `LEA`/`PEA` encodings still named in `M68000.Decode.cs`) stays a ticket, not a
+port's business: no corpus record can see it, because the surface grades records.
 
 **Three instrument traps from this batch.** (1) **A listing can be the tool's** — §5, and the fix is
 in `microcode-walk.py`, never in the vendored generator. (2) **A trailing comment is a code line to the

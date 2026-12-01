@@ -128,7 +128,8 @@ lines, and `--complete` reads across files so the script's listing is still sati
 runs one method at a time** (`fc33348`): a listing whose states live in three helpers — `adsl1` in
 `ReadLongEaAsync`, `adsl2`/`adsl3` in `ReadLongOperandFromStreamAsync`, `roml1`..`roml3` in
 `AluIntoDataRegisterAsync` — cannot be compared as one file-order sequence, but each method's own
-sequence must follow the listing, which is the check that catches a block pasted one state too high.
+sequence must respect the listing's execution order (below), which is the check that catches a block
+pasted one state too high.
 States named **once** only, still: a helper's state shared with another method says nothing by position, so
 do not name a helper's state again at a call site *to make a listing complete* — the helper's line already
 satisfies `--complete`. The one exception is a state that genuinely is two things in two methods (below).
@@ -180,19 +181,22 @@ in; never name a head in two `case`s to force a listing complete.
   finding.** MAME's ROM emits `mulm3` before `mulm6` for `MULU Dn,Dn` (`c0c0`) and *after* it for
   `MULS Dn,Dn` (`c1c0`), while one loop expands both — so `--complete --op c1c0` reports an inversion
   whatever the line's position (moving it after the exit flips the finding onto `c0c0`). Put the line
-  where the code runs the state, run `--complete` for **both** opcodes before deciding, and file the
-  inversion on the ticket with the two resolutions (an order test that reads execution order, or a
-  method split as a port slice). Do not move the line off its statement to please one listing.
-- **A loop's listing order is a layout of a graph, so a loop family cannot read 0 — and that is a
-  finding, not a mistake.** The ROM prints the states of a loop as its chains interleaved, one call
-  site per operation is all a structured loop has, and `divide` is the proof: `dvum5`/`dvum6` are the
-  same shifter call (17th/22nd in the listing), `dvum8`/`dvum7` the same subtract (18th/19th),
-  `dvumc` (21st) sits inside the last-bit `if` that `dvumb`'s test (20th) follows — no placement is
-  ascending, and `DIVS` adds two more of the same kind (`dvs0e`, and `dvs1c` last-of-listing against
-  the shared tails `leaa2`/`dvum4` it prints before). Name each block where its statement runs, say in
-  the `ours:` paragraph which positional facts force the inversion, and file it: `MULS`, `DIVU` and
-  `DIVS` now carry that one class of finding, which is the case for an order test that reads the
-  listing's own `goto`s (a per-execution order) rather than its text.
+  where the code runs the state and run `--complete` for **both** opcodes: since the order test reads
+  execution (`#94`) both read 0, and a method split is no longer needed to please the text. Do not move
+  the line off its statement either way.
+- **A printed listing is a layout, not an execution order — the order test reads the `goto`s.**
+  The ROM prints a loop's states as its chains interleaved, one call site per operation is all a
+  structured loop has, and `divide` is the proof: `dvum5`/`dvum6` are the same shifter call
+  (17th/22nd in the text), `dvum8`/`dvum7` the same subtract (18th/19th), `dvumc` (21st) sits inside
+  the last-bit `if` that `dvumb`'s test (20th) follows. No placement is ascending, and a `while` with
+  its exit inside the body is no rotation of the text — so `--complete` asks only what execution
+  forces: **no state may be named before a state that must execute before it on every path** (its
+  dominator). A block pasted one state too high is still a finding, an alternative arm is unordered,
+  and a loop is legal in any rotation. This is the rule that closed `DIVU`/`DIVS`/`MULS`'s and `DBcc`'s
+  inversions (`#94`); the old text-order test called all 36 of the inventory's remaining shapes
+  findings for a campaign. Name each block where its statement runs and keep saying in the `ours:`
+  paragraph which positional facts put it there — a reader still needs to know why `dvumc` is above
+  `dvumb`.
 - **A state the ROM keeps in both listings of a family may be named in both methods** — `dvur2`/
   `dvur3` (the divide's own copies of `trap1`/`trap2`) and `dvum4`/`dvuma` (its copies of the closing
   pair) sit at the same addresses in `--op 80c0` and `--op 81c0`, so `DivideUnsignedAsync` and
@@ -325,11 +329,14 @@ in; never name a head in two `case`s to force a listing complete.
   SR_SR)`); writing it as `(_sr & DefinedSr)` keeps the *old* condition codes whenever the popped word
   clears them — 1 923 records of `RTR`, `sr` the only differing field. `RTE` is the other mask
   (`m_ftu & (SR_CCR|SR_SR)` = `0xA71F`).
-- **An arm the ROM prints between another arm's states cannot be placed in listing order, and that is a
-  finding of the `MUL`/`DIV` class, not a misplacement.** `DBcc` prints `dbcc6`/`bbci3` (the
-  true-condition arm) *between* `dbcc3` and `dbcc4`; the code tests the condition first, so the
-  satisfied arm's lines sit before the decrement path's. Name each block where it runs, say so in the
-  `ours:` paragraph, and file it — do not reorder the code to please the checker.
+- **An arm the ROM prints between another arm's states is legal to name where it runs.** `DBcc` prints
+  `dbcc6`/`bbci3` (the true-condition arm) *between* `dbcc3` and `dbcc4`; the code tests the condition
+  first, so the satisfied arm's lines sit before the decrement path's. The execution order the checker
+  reads leaves alternative arms unordered, so this is 0 (`#94`); say which facts put the block there in
+  the `ours:` paragraph, and never reorder the code to please the printed text. The one thing to watch
+  is a **shared tail**: `dbcc4`'s statements serve both the decrement that branches and the expired
+  path, so the expired state `dbcc5` is named *after* a state it precedes on its own path — a helper
+  (`RefillFromAsync`) is the honest home when that tail grows a second caller.
 - **A state named `m_sr`/`m_isr` is a status register, and a `m_sr = ...` line in a return's listing is
   the whole state's business.** `STOP`'s `aaa01` and `rtr4` both mask what they load; pasting the word
   without the mask (or with the wrong one) passes `--check` — the charge and the name are what it reads

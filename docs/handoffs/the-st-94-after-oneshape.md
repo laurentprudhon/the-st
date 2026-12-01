@@ -90,9 +90,18 @@ column, not the comments, is what caught it.
    (`4ce3a66f…` / `3b91556c…`), a concurrent session then landed `#135` and re-blessed underneath it,
    and the owner asked for the re-check rather than a quote — **a bless names a tree, so measure on the
    tree that pushes, after the rebase, every time.**
-2. **The 36 order-test-only shapes** are the owner's, and one of them is now `DBcc`'s: an order test
-   that reads the listing's own `goto`s (a per-execution order) rather than its text would close the
-   loop families and this one at once. A checker change, not a work queue.
+2. ~~The 36 order-test-only shapes~~ — **closed, 2026-12-01**, by the checker change this item named:
+   `--complete` now takes its order from the listing's own `goto`s (plus the fall-through a state has
+   when it ends on neither a `goto` nor a `return`) and asks one thing — **no state named before a
+   state that must execute before it on every path** (its dominator). The printed text was never an
+   order: a loop's layout interleaves its chains, an arm can be printed between another arm's states,
+   and a structured loop with its last-bit exit inside the body is no rotation of that text. Inventory
+   **36 → 0 red of 1 331**, with the two `ILLEGAL_LINE` entries reclassified as what they are — **not
+   scripts** (no listing; `--complete` exits 2, the inventory counts them apart). The check still
+   catches a misplacement: swapping `stop1`/`aaa01` in a copy reads one. `DBcc`'s `dbcc4`/`dbcc5` pair
+   is a shared tail the new rule leaves unordered (the expired arm's name below the tail's text), which
+   is honest and is said in the method's `ours:` paragraph. FINDINGS row 89, `design/cpu-scripts.md`
+   and both skill copies carry the rule.
 3. **`TRAPV`'s `trpv3` read**, if the trace's fidelity is wanted: the record's first transaction is a
    program read at `pc + 4` (`0x8098C` on record 1 of the file) — a position this queue does not name,
    which is the whole of the question. The clock column cannot see it either way.
@@ -119,3 +128,8 @@ column, not the comments, is what caught it.
 5. **A detail line that fits the column exactly glues its charge on.** The renderer's wrapped output is
    the safe paste; a hand-edited state line is how a 106-wide line and a missing charge arrive (both
    were findings here, and both were one paragraph's worth of hand editing).
+6. **A printed listing is a layout, not an order — read the `goto`s.** The order test's finding set was
+   the checker's, not the code's: six months of `ours:` paragraphs explained inversions the text test
+   could not forgive, and the two divides could not have been laid out to satisfy it at all. Before
+   filing an inversion again, ask what the listing's own edges say: alternative arms are unordered, a
+   loop is a cycle, and only a state that must run first can be placed first.

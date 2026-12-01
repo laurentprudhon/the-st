@@ -800,17 +800,27 @@ The checker is `scripts/comment-states.py` (stdlib only, needs the pinned microc
 
 ```sh
 python3 scripts/comment-states.py --check FILE...              # every formatted comment in the files
-python3 scripts/comment-states.py --complete --op 4e70 FILE... # every state of that listing, in order
+python3 scripts/comment-states.py --complete --op 4e70 FILE... # every state of that listing, once each
 python3 scripts/comment-states.py --index | grep rset          # the index it checks against
 ```
 
 It builds the state index from the generator's whole-ROM dump (`m68000gen.py sdf`) and checks four things:
 the `(name, addr)` pair is a state the ROM has, the charge is that state's own, the line ends at column
 104, and a state is not commented twice inside one method; `--complete` additionally requires an opcode's
-whole script, once each and in listing order — **read across every file it is given**, in the order given,
-because a listing is not always one file's, and **one method at a time**, because a tail two scripts share is
-one helper (so a listing's states are named where each is expanded, and the file's global order is not the
-listing's; within one method the order must still hold). A state's name may carry `#` (`e#w1`, `o#w1`): a name
+whole script, once each, and **no state named before one that must execute before it** — read across every
+file it is given, in the order given, because a listing is not always one file's, and **one method at a
+time**, because a tail two scripts share is one helper (so a listing's states are named where each is
+expanded, and the file's global order is not the listing's).
+
+The order it checks is the listing's **execution**, read from its own `goto`s (a state that ends on neither
+a `goto` nor a `return` falls through into the one printed next), never its printed text. The generator
+prints a script's layout, and a loop's layout interleaves its chains (`dvum5`/`dvum6` are one shifter call,
+17th and 22nd in the text) and can put an arm between another arm's states (`DBcc`'s `dbcc6`/`bbci3`);
+a structured loop with its last-bit exit inside the body names states in an order that is no rotation of
+that text, which is why the text test called `DIVU`, `DIVS`, `MULS` and `DBcc` findings for a whole
+campaign. The rule that replaces it is one line — a state may not be named before a state that must execute
+before it on **every** path (its dominator) — so a block pasted one state too high is still a finding, an
+alternative arm is not, and a loop is legal in any rotation. A state's name may carry `#` (`e#w1`, `o#w1`): a name
 the label pattern cannot match is not a name the index has, and the state *before* such a block then absorbs
 its charge — `chkr4`, `dvs1c`, `roml3` and five more read 4 that charge 0 or 2 until the pattern took the
 `#`. It cannot check that the C# *is* the state — no instrument

@@ -4356,11 +4356,11 @@ public sealed partial class M68000
         //   ours: the listing lays this loop out as its two chains interleaved — `dvum5`, `dvum8`,
         //   `dvum7`, `dvumb`, `dvumc` (the states a 0-in shift goes through), then `dvum6`, `dvum9`,
         //   `dvume` and the two exits — while this method has one call site per operation. So the lines
-        //   cannot all come out in listing order: `dvum6` shares its call with `dvum5` and lands 22nd
-        //   where `dvum8`/`dvum7` are 18th/19th, `dvumc` (21st) sits inside the loop's last-bit `if` while
-        //   `dvumb`'s test (20th) follows it, and `dvumd`/`dvumf` (25th/26th) precede that test in the
-        //   source. `--complete --op 80c0` reads that one inversion, and no placement answers it without
-        //   moving a line off its statement (filed on #94); the states are exact — 2 500/2 500.
+        //   cannot all come out in the printed order: `dvum6` shares its call with `dvum5` and lands
+        //   22nd where `dvum8`/`dvum7` are 18th/19th, `dvumc` (21st) sits inside the loop's last-bit `if`
+        //   while `dvumb`'s test (20th) follows it, and `dvumd`/`dvumf` (25th/26th) precede that test in
+        //   the source. The order test reads the listing's `goto`s (`#94`), where a loop is legal in any
+        //   rotation, so `--complete --op 80c0` reads 0; the states are exact — 2 500/2 500.
         while (true)
         {
             // dvum5 / dvum6 — the shift: the pair moves left one bit, doubling the remainder and pulling
@@ -4732,9 +4732,10 @@ public sealed partial class M68000
         // way depends on the last comparison's borrow, so the epilogue starts with that branch.
         //
         //   ours: `dvs0e` is stated here, after `dvs0a` and `dvs0f`, because this is where the branch
-        //   runs; the listing puts it 26th, between `dvs0d` and `dvs0a`, so `--complete` reads one of
-        //   this family's two inversions (the other is `dvs1c`'s, below) and the line stays on its
-        //   statement. The state's own statement is the same carry test as `dvs0d`'s, at the loop's exit.
+        //   runs; the listing prints it 26th, between `dvs0d` and `dvs0a`, which is a layout the
+        //   execution order does not demand (`#94`: the test reads the `goto`s), so the line stays on
+        //   its statement and `--complete` reads 0. The state's own statement is the same carry test as
+        //   `dvs0d`'s, at the loop's exit.
         //
         // dvs0e (32d)  m_t = m_isr & SR_C                                                             2
         flag = (_isr & FlagC) != 0;
@@ -4917,8 +4918,9 @@ public sealed partial class M68000
         // quotient), then leaa2.
         //
         //   ours: `dvs1c` closes the method but is the listing's last state (43rd); `leaa2` (41st) and
-        //   `dvum4` (42nd) are the shared tails both divisions expand, printed after it here — so
-        //   `--complete` counts that inversion with `dvs0e`'s and the line stays on its statement.
+        //   `dvum4` (42nd) are the shared tails both divisions expand, printed after it here. That is a
+        //   tail's second home, not an inversion the execution order demands, so the line stays on its
+        //   statement and `--complete --op 81c0` reads 0.
         //
         // dvs1c (251)  m_aob = m_pc; m_ir = m_irc; set_16h(m_at, m_aluo); m_au = m_pc + 2
         //              alu_and(m_alub, 0xffff); sr_nzvc()                                             0

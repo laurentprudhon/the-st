@@ -10,7 +10,9 @@ listing. So group the records by their operand text with the registers and the l
 `scripts/comment-states.py --complete --op <op> src/TheST.Machine/Cpu/*.cs`.
 
 Prints the opcodes that do not read 0 with the states they still name, aggregated by state; the full
-list goes to `--out`. A family the corpus does not carry cannot be inventaried this way.
+list goes to `--out`. A family the corpus does not carry cannot be inventaried this way, and an opcode
+whose listing is empty is **not a script** — the illegal lines have no microcode to name — so it is
+counted apart, not as red (`comment-states.py` exits 2 for it).
 """
 import argparse
 import collections
@@ -71,10 +73,12 @@ def main():
     groups = shapes()
     print(f"comments-inventory: {len(groups)} instruction shapes in the corpus", file=sys.stderr)
 
-    red = {}
+    red, scripts = {}, {}
     with concurrent.futures.ThreadPoolExecutor(max_workers=args.jobs) as pool:
         for key, op, text, code, missing in pool.map(lambda kv: check(kv, files), groups.items()):
-            if code != 0:
+            if code == 2:
+                scripts[key] = (op, text)
+            elif code != 0:
                 red[key] = (op, text, missing or ["(order test / something else)"])
 
     with open(args.out, "w") as handle:
@@ -83,6 +87,10 @@ def main():
             handle.write(f"{op}  {text:<28} {' '.join(missing)}\n")
 
     print(f"comments-inventory: {len(red)} of {len(groups)} shapes still red -> {args.out}", file=sys.stderr)
+    if scripts:
+        names = ", ".join(f"{op} {text.strip()}" for op, text in sorted(scripts.values()))
+        print(f"comments-inventory: {len(scripts)} shape(s) are not scripts (no listing): {names}",
+              file=sys.stderr)
     states = collections.Counter()
     for _, _, missing in red.values():
         for state in missing:

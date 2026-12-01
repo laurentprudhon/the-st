@@ -25,9 +25,12 @@ What it checks, and nothing else:
   · the line ends at column 104 (the charge right-aligned there), and continuation lines of the
     same state carry no name of their own;
   · a state is not commented twice inside one method;
-  · with `--complete`, every state of the opcode's listing appears, once, in listing order —
-    read across **every** file given (the closing pair `b`/`mmrw3` is the loop's, in `M68000.cs`,
-    while the script that falls through to it is in `M68000.Scripts.cs`).
+  · with `--complete`, every state of the opcode's listing appears once, and no state is named
+    before one that must execute before it — the order is the listing's `goto`s, not its text
+    (the generator prints a loop's chains interleaved, so a script's *printed* order is a layout
+    of a graph and a structured loop laid out one call site per operation cannot follow it). Read
+    across **every** file given (the closing pair `b`/`mmrw3` is the loop's, in `M68000.cs`, while
+    the script that falls through to it is in `M68000.Scripts.cs`).
 
 It cannot check that the C# *is* the state — no instrument reads a comment (`design/cpu-silicon.md`
 §5). It checks the comment against the listing, which is what makes the comment checkable at all.
@@ -64,6 +67,9 @@ FUSED = re.compile(rf"^\+\s*({NAME})\s+\(([0-9a-f]{{3}})\)\s*")
 CHARGE = re.compile(r"(\d+(?:\+\d+)?)\s*$")
 CONTINUATION = re.compile(r"^\s*//\s{2,}\S")
 OURS = re.compile(r"^\s*//\s+ours:")
+# `goto <state>;` — the microcode's own control flow, i.e. the execution order a printed listing
+# only lays out.
+GOTO = re.compile(rf"\bgoto\s+({NAME})\s*;")
 LABEL = re.compile(rf"^\s*//\s+([0-9a-f]{{3}})\s+({NAME})\s*$")
 METHOD = re.compile(r"^\s{4}(?:public|private|internal|protected|static|async|sealed|override|void|ValueTask|Task|bool|uint|int|ushort|byte)\b")
 
@@ -101,16 +107,79 @@ def state_index():
 
 
 def opcode_listing(opcode):
-    """The `(name, addr)` states of one opcode's script, in listing order."""
+    """The opcode's listing: the `(name, addr)` states in the ROM's printed order, and the edges.
+
+    The printed order is the generator's *layout*, not an execution order: a loop comes out as its
+    chains interleaved (`dvum5`/`dvum6` are the same shifter, 17th and 22nd). Execution is the
+    `goto`s, plus the fall-through a state has when it ends on neither a `goto` nor a `return` — the
+    generator prints states in the order the code runs them when it can, and a state with no branch
+    of its own simply runs into the next one printed.
+    """
     done = subprocess.run([sys.executable, WALK, "--op", opcode], capture_output=True, text=True)
     if done.returncode != 0:
         sys.exit(f"comment-states: microcode-walk.py --op {opcode} failed:\n{done.stderr.strip()}")
-    found = []
+    order, edges, last, current = [], {}, {}, None
     for line in done.stdout.splitlines():
         label = LABEL.match(line)
         if label:
-            found.append((label.group(2), label.group(1)))
-    return found
+            current = (label.group(2), label.group(1))
+            order.append(current)
+            edges[current] = []
+            continue
+        if current is None or not line.strip():
+            continue
+        last[current] = line.strip()
+        for target in GOTO.findall(line):
+            if target not in edges[current]:
+                edges[current].append(target)
+
+    for index, state in enumerate(order):
+        tail = last.get(state, "")
+        if edges[state] or tail.startswith("goto") or tail == "return;":
+            continue
+        if index + 1 < len(order):
+            edges[state].append(order[index + 1])
+    return order, edges
+
+
+def dominators(order, edges):
+    """`state` → the states that must execute before it on **every** path, itself included.
+
+    A script's entry is the first state the generator prints. A state the listing never reaches from
+    that entry has no execution order to state, so it is left out and the order test says nothing
+    about it.
+    """
+    if not order:
+        return {}, set()
+    entry = order[0]
+    known = set(order)
+    reachable = {entry}
+    changed = True
+    while changed:
+        changed = False
+        for state in list(reachable):
+            for target in edges.get(state, ()):
+                if target in known and target not in reachable:
+                    reachable.add(target)
+                    changed = True
+
+    above = {state: set(reachable) for state in reachable}
+    above[entry] = {entry}
+    changed = True
+    while changed:
+        changed = False
+        for state in reachable:
+            if state == entry:
+                continue
+            predecessors = [p for p in reachable if state in edges.get(p, ())]
+            crossed = set() if not predecessors else set(reachable)
+            for predecessor in predecessors:
+                crossed &= above[predecessor]
+            settled = crossed | {state}
+            if settled != above[state]:
+                above[state] = settled
+                changed = True
+    return above, reachable
 
 
 def fused_pairs(state):
@@ -188,7 +257,7 @@ def check_file(path, index, findings):
 
 
 def check_complete(paths, index, opcode, findings):
-    """The opcode's whole listing, once each and in order — read across **every** file given.
+    """The opcode's whole listing, once each, in an order its execution allows — across all files.
 
     A listing is not always one file's: the closing pair `b` (363) + `mmrw3` (34c) is the loop's
     (`M68000.cs`), while the script that falls through to it is a method of `M68000.Scripts.cs`, so
@@ -196,49 +265,65 @@ def check_complete(paths, index, opcode, findings):
     between the two are the same check. The files are read in the order they are given and each in
     line order.
 
-    **Order is checked per method**, because the code mirrors the microcode's own reuse: a tail two
-    scripts share is one helper (`RefillFromAsync`, `PushReturnAddressAsync`), so a listing's states
-    are named where each is expanded and the file's global order is not the listing's. Within one
-    method the states must still follow the listing — that is what catches a block pasted one state
-    too high. And the test reads only the states named **once** in the files: a state shared with
-    another method (`mmrw3` is also a script's own last state) is named where that other method needs
-    it, so its position says nothing about this listing's; its presence still counts.
-    """
-    wanted = opcode_listing(opcode)
-    if not wanted:
-        sys.exit(f"comment-states: --op {opcode} has no states in the listing")
+    **Order is checked per method, against the listing's `goto`s.** The code mirrors the microcode's
+    own reuse: a tail two scripts share is one helper (`RefillFromAsync`, `PushReturnAddressAsync`),
+    so a listing's states are named where each is expanded and the file's global order is not the
+    listing's. Within one method, no state may be named before a state that must execute before it
+    on every path — *that* is what catches a block pasted one state too high, and it is what a
+    structured loop can satisfy. The printed listing cannot be the test: the generator prints a
+    loop's chains interleaved (`dvum5`/`dvum6` are one shifter call, 17th and 22nd), and a loop
+    written as a `while` with its last-bit exit inside it names states in an order no rotation of
+    that text has (`DIVU`, `DIVS`). Alternative arms — the `DBcc` true-condition arm the ROM prints
+    between the decrement's states — are unordered by construction and so are not findings.
 
-    found = []      # (segment, pair): segment = (file index, method number)
+    The test reads only the states named **once** in the files: a state shared with another method
+    (`mmrw3` is also a script's own last state) is named where that other method needs it, so its
+    position says nothing about this listing's; its presence still counts.
+    """
+    order, edges = opcode_listing(opcode)
+    if not order:
+        # Not a script: the ROM's table has no states for this opcode (the illegal lines, `aff1` and
+        # `facb`, whose behaviour is the exception entry's). Exit 2 says so, apart from a finding.
+        print(f"comment-states: --op {opcode} has no states in the listing — not a script",
+              file=sys.stderr)
+        raise SystemExit(2)
+    above, reachable = dominators(order, edges)
+
+    named = []      # (segment, pair, line number): segment = (file index, method number)
     for file_index, path in enumerate(paths):
         with open(path, "r", encoding="utf-8") as f:
             lines = f.read().splitlines()
         method_no = 0
-        for line in lines:
+        for number, line in enumerate(lines, start=1):
             if METHOD.match(line) and "(" in line:
                 method_no += 1
             state = STATE.match(line)
             if state:
                 for pair in fused_pairs(state):
-                    found.append(((file_index, method_no), pair))
+                    named.append(((file_index, method_no), pair, number))
 
     label = " ".join(paths)
     seen = {}
-    for _, pair in found:
+    for _, pair, _ in named:
         seen[pair] = seen.get(pair, 0) + 1
 
-    for pair in wanted:
+    for pair in order:
         if pair not in seen:
             findings.append(f"{label}: the listing's `{pair[0]} ({pair[1]})` is not commented")
 
-    position = {pair: index_of for index_of, pair in enumerate(wanted)}
     by_method = {}
-    for segment, pair in found:
-        if pair in position and seen[pair] == 1:
-            by_method.setdefault(segment, []).append(position[pair])
-    for segment, positions in by_method.items():
-        if positions != sorted(set(positions)):
-            findings.append(f"{label}: `{opcode}`'s states are not in listing order in "
-                            f"{paths[segment[0]]} (method {segment[1]})")
+    for segment, pair, number in named:
+        if pair in above and seen[pair] == 1:
+            by_method.setdefault(segment, []).append((pair, number))
+    for segment, states in by_method.items():
+        where = paths[segment[0]]
+        for later_index, (later, later_line) in enumerate(states):
+            for earlier, earlier_line in states[later_index + 1:]:
+                if earlier != later and earlier in above[later]:
+                    findings.append(
+                        f"{label}: `{earlier[0]} ({earlier[1]})` must execute before "
+                        f"`{later[0]} ({later[1]})`, and is named after it "
+                        f"({where}:{earlier_line} against :{later_line}, method {segment[1]})")
     return findings
 
 

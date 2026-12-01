@@ -935,7 +935,11 @@ gap list against §5–§13 of the silicon reading. Three rules it already state
   once in `M68000.cs`'s `CloseInstructionAsync`/`TrailingFetchAsync` (every fall-through ends on it and NOP's
   whole listing is it), so `--complete` reads the files it is given **in the order given** —
   `--complete --op 4e90 M68000.Scripts.cs M68000.cs` — and its order test reads only states named once, because
-  a shared state (`mmrw3` is also a script's own read) is named where that other method needs it.
+  a shared state (`mmrw3` is also a script's own read) is named where that other method needs it. The order it
+  checks is the listing's **execution** (its `goto`s, plus fall-through), not the printed text: no state may be
+  named before a state that must execute before it on every path (a dominator), so a loop is legal in any
+  rotation and an alternative arm is unordered — reading the text instead called 36 shapes findings until
+  `#94`'s checker change.
   The format, the guard and the models are `design/cpu-scripts.md`'s last section; `references/comments-pass.md`
   carries the pass's procedure — convert as many methods per session as the context holds, one commit each,
   and write the handoff when the context is full — not once per instruction.
