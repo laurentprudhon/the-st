@@ -9,7 +9,7 @@ and the sha it was green at is named in the ticket's resolution comment and in t
 > by the chapter line that satisfies each. The sweep re-read all 44 boxes and first sections and the appendices' prose
 > (§4), walked the phase's six DoD items (§5) and the README's seven routes (§6). The gate is green over 48/48 files,
 > six fixtures fail as they should, and **74 paragraphs** carry a reserved word on sources that name no study — the
-> list the brief asked a second reader to meet first. The phase closes with **one chapter provisional**, 1.5, because
+> list the brief asked a second reader to meet first. **71** after the sweep's own fixes, down from 74 at `10ee938`. The phase closes with **one chapter provisional**, 1.5, because
 > no chip boots yet (your ruling, §5). What is still thin is written down in §7 rather than hidden.
 
 ## 1. What this table is, and the three things it does not claim
@@ -150,8 +150,9 @@ found. The ten that changed what a reader would believe:
 | the MFP's vector base in the low nibble, and the S bit "clearing the in-service bit itself" | 6.9 §4 | the base is the high nibble; S is *software* end-of-interrupt, and `timercint` writes `MFP_ISRB` at the end of every pass |
 | "Hatari's sources are ids 29–33 and 42–45" | D §4 | Hatari's are 29, 30, 33, 34, 42, 43 and 45; the block also holds Atari's manual, the MiSTer reconstruction, a measurement and the WD1772's spec |
 
-The reserved-word list the ninth check prints (74 paragraphs at `10ee938`) is what the readers were told to meet
-first, and the paragraphs inside their scope are in the rows above.
+The reserved-word list the ninth check prints — 74 paragraphs at `10ee938`, 71 after this sweep's fixes — is what the
+readers were told to meet first, and the paragraphs inside their scope are in the rows above. Three of the 74 were the
+sweep's own: a re-pointed source or a rewritten sentence took them off the list.
 
 ## 5. The phase's DoD, walked
 

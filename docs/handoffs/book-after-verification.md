@@ -7,7 +7,7 @@ this file lands in the commit after it. Every number below was read from the tre
 
 ```bash
 cd /opt/data/the-st-wt/sweep117        # this session's worktree, branch `sweep117`
-scripts/verify-book.sh                 # 48/48 files, six fixtures, appendices current, 74 warnings
+scripts/verify-book.sh                 # 48/48 files, six fixtures, appendices current, 71 warnings
 python3 scripts/audit-census.py --check # the audit file's table equals a fresh census
 cd /opt/data/the-st && git log --oneline -4
 ```
@@ -22,7 +22,7 @@ file.
 |---|---|
 | `docs/handoffs/documentation-audit.md` | the phase's audit: the 48-file census (generated), the 20 `not found` rows without a per-row marker reconciled by line, the 557-unit re-read and the ten finds that changed a chapter, the DoD walked, the seven README routes walked, and what is still thin |
 | `scripts/audit-census.py` | the census from the audits themselves: 35 tables of verdicts, 13 numbered `found` lists, six hand-reconciled overrides with their reasons, `--write`/`--check` against the audit file. **1 475 units: 930 found, 303 overstated, 163 wrong source, 75 not found, 4 cut** |
-| `scripts/check-book-sources.py` check 9 | a warning, never a failure: a paragraph using `measured`, `exactly`, `always`, `never` or "the hardware does" in a section whose `*Sources:*` names no ledger id and no `research/` path — **74 paragraphs** at `4f291de`, printed by `--all` |
+| `scripts/check-book-sources.py` check 9 | a warning, never a failure: a paragraph using `measured`, `exactly`, `always`, `never` or "the hardware does" in a section whose `*Sources:*` names no ledger id and no `research/` path — **71 paragraphs** at `4f291de`, 74 at `10ee938`, printed by `--all` |
 | `book/README.md` §"The machine in one page" | ten rows, one per job, from 2.1 §1's own parts table; and the 68000 route now says "then 3.3 for the bus it sits on" |
 | every chapter's `book/.audit/…` | a dated `## Sweep — 2026-12-01` section: the reader, the units it read, the tally, and its non-`found` rows |
 | `docs/handoffs/documentation-phase.md` | four dated corrections: §5.2's items 4 and 5, §10.2, §10.3, and §10.6's wrong ticket number |
