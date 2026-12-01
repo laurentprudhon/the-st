@@ -13,7 +13,7 @@ rules, the link's byte timing, the ACIA's one-byte buffer and overrun, and the c
 > [#143](https://github.com/laurentprudhon/the-st/issues/143) — §4 (one character at a time, both buffers),
 > §5 (the four model values, the reset window modelled, its length's coupling recorded), and two widenings:
 > **the matrix scan is modelled** (§5.2, *"the user must understand how the keyboard works"*) and **the pointer
-> and the pad are modelled as their port lines**, quadrature pairs and switches (*"same for mouse and
+> and the joystick are modelled as their port lines**, quadrature pairs and switches (*"same for mouse and
 > joysticks : we must write code that reflects the real hardware"*). §1, §2, §6 and §7 are ADR 0017's, ADR
 > 0016's, the study's and the board's, written down here so the build does not re-derive them. And one scope
 > ruling: **the keyboard, the mouse and joysticks are emulated; pads and the pen are not** (§8).
@@ -324,7 +324,7 @@ wheels (the host's counts are the ball — ADR 0017 §3.4), the enhanced-port **
 (`IKBD_SendRelMousePacket`). So this is the one row of §5.5 where the model deliberately goes beyond the
 oracle — on the owner's instruction, with the ROM's own scan walk and the port's own lines as the authority
 and Hatari silent rather than dissenting. The cost is one 120-byte table, a Gray decoder and 454 self-wakes a
-frame; the gain is that the keyboard, the pointer and the pad are a machine the reader can follow.
+frame; the gain is that the keyboard, the pointer and the joystick are a machine the reader can follow.
 
 ### 5.3 The reset window (K4) — modelled, as two latches inside the reset's own window
 
