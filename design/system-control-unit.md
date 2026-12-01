@@ -414,9 +414,11 @@ and neither moves an instant — both witness legs are the same committed golden
 re-blessed and then withdrawn by the owner the same day (*"keep the memory refresh records"*), and the record
 was then made to carry the counter's value instead of the four-line index. So the scripted golden is
 `4aaebd97…` (15 112 lines → 15 112, **232** lines' `fold`/`records` moved, first divergent instant 8 192)
-and the boot chain `9fdbeec8…` with its **wake count unchanged** (3 505 087 → 3 505 087) — a record's
-payload, not a behaviour change. The canonical pair moved once for it (`01dd3918…`/`f4b8d6ff…` →
-the shas in `tests/680x0/FINDINGS.md`), desktop 603, instructions 4 155 025.
+and the boot chain `25b324eb…` — whose wake count moved for `#94`'s `LEA`/`PEA` placement on the same day
+(3 505 087 → 3 505 393), not for this. The canonical pair moved for both (`01dd3918…`/`f4b8d6ff…` →
+`063181c8…`/`29f97fa5…` for the placement → `a1bf6a9c…`/`054b88c3…` for the payload; `tests/680x0/FINDINGS.md`
+has the row), with 4 152 459 instructions, 34 335.2 pops a frame and the desktop text first executed at frame
+602 unchanged across the payload movement.
 
 - **The pads are §8's crossing list and nothing else.** One member per signal that leaves the package, the
   nets §3.7 names behind the non-obvious ones (`MFPINT`, `VINT`, `HINT`, `DISKINT`, `BINT`, `INTERLACE`,

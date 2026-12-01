@@ -34,10 +34,11 @@ silicon* ([#82](https://github.com/laurentprudhon/the-st/issues/82)). Shape:
 - **The campaign is a re-expression under a closed corpus.** The gate is closed on both columns — MAME
   `317 500 / 317 500` state *and* exact-clock, 127 of 127 files — and CLK stands beside it at 863 265
   state / 819 372 exact-clock with its residue classes measured to be conventions, at its ceiling. The
-  blessed fold pair is `run.digest` `063181c8…` / `run.stream` `29f97fa5…` (re-blessed six times by the
-  `#92`, `#94` and `#125` rulings — a placement the die has differently is the one exception, rows 82 to
-  86; `#125`'s is a machine that changed, not a placement, and `#94`'s `LEA`/`PEA` is a *placement the
-  machine answers*, see row 86),
+  blessed fold pair is `run.digest` `a1bf6a9c…` / `run.stream` `054b88c3…` (re-blessed six times by the
+  `#92`, `#94`, `#125` and `#134` rulings — a placement the die has differently is the one exception, rows 82
+  to 86; `#125`'s is a machine that changed, `#94`'s `LEA`/`PEA` a *placement the machine answers* (row 86),
+  and `#134`'s the System Control Unit's refresh payload, which is neither: a record's value, with every count
+  in the run identical),
   the desktop text first executed at frame 602,
   `_frclock_at_desktop` 596, 34 335.2 pops a frame; `validate.sh` PASS with **G8 8.94 ms at n 751**.
   The desktop figure is read from the instruction observer and not from a once-a-frame PC sample (#141):
@@ -561,11 +562,11 @@ Three layers, three kinds of code, and none of them a table:
 - **A public member outside the frozen list** — added, renamed, or missing — fails #85's reflection test.
 - **Any corpus record moves**: MAME must hold `317 500 / 317 500` on state *and* exact-clock, CLK must
   hold 863 265 with an identical red-file set, at every landing.
-- **The fold pair moves** (`063181c8…` / `29f97fa5…`, desktop text first executed at frame 602,
+- **The fold pair moves** (`a1bf6a9c…` / `054b88c3…`, desktop text first executed at frame 602,
   34 335.2 pops) — a bug report, on the spot, not a re-bless (a placement the *die* has differently is
   the one exception, and it is the owner's to bless: `#92` row 82, `#94` rows 83 to 86, `#125` on
-  2026-11-30), and a desktop figure read from the once-a-frame PC sample is not evidence of anything
-  (#141).
+  2026-11-30, `#134`'s payload the same day), and a desktop figure read from the once-a-frame PC sample is
+  not evidence of anything (#141).
 - **G8 above `parent + 0.3 ms`** at equal `frame_n` over 3 interleaved Release pairs, or above 10 ms —
   the re-expression cost more than the machine can pay.
 - **A field that cannot be cited** to a patent section, the silicon record, the instrument boundary of §6,

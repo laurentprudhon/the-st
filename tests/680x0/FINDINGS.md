@@ -198,19 +198,23 @@ frame — which is the shape of a *machine* that changed rather than a placement
 corpus stays 317 500 / 317 500 on both columns. The pair this replaces (`b78fe7c2…` / `4378575c…`, in force
 since `3a3b2a7`/`0c26c32`) is history.
 
-**`#134` re-blessed the pair again the same day, and this time nothing about the machine or a placement moved —
-a *record's payload* did.** The System Control Unit's refresh anchor had carried the model's four-line index;
-with the counter now built (ten stages on the 2 µs tap, `RA9`…`RA0`) the owner asked for the register's own
-value in it, so 232 of the 233 line-start anchors in a 3-frame scripted leg carry a different number and
-`run.digest` is now `020ddfa577eccea3a2b31025e3be8d3eb2e0a4f6a8c0bec32af988b7eb61f7c2` with `run.stream`
-`6b0c5d9ae71ac861e15fd30b9e7b0f875d429406e768171bebcde726b0a513bd`. **No record was added or removed** —
-`records appended` is 88 732 908 before and after, the batch count 15 323 744 either side, desktop 603,
-instructions 4 155 025, 34 316.9 pops a frame — which is the third shape a fold can have: a hash that moves
-with every count identical. The first was a machine (`#125`), the second a placement (`#92`, `#94`); this one
-is a record, and it is the shape to expect from a witness's payload rather than from the machine. The run is
-`runs/20261130T233443Z/boot/`, and the scripted golden moved with it (`4aaebd97…`, 15 112 lines → 15 112, 232
-moved, fields `fold, records`, first divergent instant 8 192) while the boot chain's hash moved with its wake
-count *unchanged* (3 505 087 → 3 505 087, `9fdbeec8…`).
+**`#134` moved the pair once more on the same day, and it is the third shape a fold can have: nothing about
+the machine or a placement changed — a *record's payload* did.** The System Control Unit's refresh anchor had
+carried the model's four-line index; with the counter now built (ten stages on the 2 µs tap, `RA9`…`RA0`) the
+owner asked for the register's own value in it (*"Log the counter's real value"*), so 232 of the 233
+line-start anchors in a 3-frame scripted leg carry a different number. On the tree that carries both `#94`'s
+placement and this payload (`runs/20261130T235941Z/boot/`), `run.digest` is
+`a1bf6a9c0243a1b1563e606a40ae35df14550e54de40453216b2c12053f8405f` with `run.stream`
+`054b88c3473667848fa286ccf5038eabbacfdd395762e86b2c103e50cb431c28` — against `#94`'s `063181c8…` /
+`29f97fa5…` for the placement alone. **No record was added or removed and no instant moved**: 88 650 694
+records appended and 15 299 266 batches either way, 4 152 459 instructions, 10 385 890 bus cycles, 34 335.2
+pops a frame, the desktop text first executed at frame 602 — every count identical, the bytes different. A
+hash that moves with every count identical is a payload, and it is told apart from `#94`'s placement (a
+machine that answers timing) and from `#125`'s (a machine that changed) by exactly that. The scripted golden
+did not move with either placement — it never launches the CPU — and it moved here for the payload alone
+(`4aaebd97…`, 15 112 lines → 15 112, 232 moved, fields `fold, records`, first divergent instant 8 192); the two
+boot chains moved with `#94`'s placement (3 505 087 → 3 505 393 wakes, `9fdbeec8…` → `25b324eb…`;
+41 212 → 41 217, `f2efd26a…` → `fe53ad8b…`) and only their SCU leg moved again with the payload.
 
 **The corpus is closed on both columns, so what is left there is not a family's.** The two corpora's
 own disagreements, which must never be subtracted from MAME's, are the whole of CLK's residue and they

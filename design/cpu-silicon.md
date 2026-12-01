@@ -232,11 +232,12 @@ bookkeeping field that turned out to be a latch).
 ## 6. The bar every landing holds
 
 - `--corpus mame`: **317 500 / 317 500** state **and** exact-clock `317 500` — one oracle, both columns.
-- `boot --frames 800` from the repo root: `run.digest` `063181c8…` / `run.stream` `29f97fa5…`, the
+- `boot --frames 800` from the repo root: `run.digest` `a1bf6a9c…` / `run.stream` `054b88c3…`, the
   **desktop text first executed at frame 602**, 34 335.2 pops a frame (re-blessed six times by the owner —
   `#92`'s `RESET` placements, FINDINGS row 82, `#94`'s bit operations, row 83, its shifts and rotates,
   row 84, its `MOVEM`, row 85, its `LEA`/`PEA`, row 86, and `#125`'s drive detection, 2026-11-30, which is
-  a *machine* that changed rather than a placement). The desktop figure is the frame the guest **executes**
+  a *machine* that changed rather than a placement — and `#134`'s refresh payload the same day, which is a
+  *record* that changed rather than either: its counts are `#94`'s row's exactly). The desktop figure is the frame the guest **executes**
   the desktop's text, read from the instruction observer — the old `frames_to_desktop` was a once-a-frame
   PC sample and measured the sample grid (#141). The run ends 150 frames after that frame, so two trees of
   one machine run the same number of frames and G8's `frame_n` comparison compares something.
@@ -271,8 +272,8 @@ It prints one table and exits 0 only if all four rows hold. The run of 2026-11-2
 
 1. **corpus mame** — the gate, both columns: `--corpus mame` state 317 500 of 317 500 *and* exact-clock
    317 500. A ticket that cannot hold both does not land.
-2. **folds** — a Debug `boot --frames 800` **from the repo root**: `run.digest` `063181c8…` /
-   `run.stream` `29f97fa5…` with the frame the guest first **executes** the desktop's text (602, read from
+2. **folds** — a Debug `boot --frames 800` **from the repo root**: `run.digest` `a1bf6a9c…` /
+   `run.stream` `054b88c3…` with the frame the guest first **executes** the desktop's text (602, read from
    the instruction observer) and the pops a frame (34 335.2) quoted; the once-a-frame PC sample
    (`desktop_frames_sampled`: 603 on the parent, 640 here) is printed beside them and never gated (#141). This campaign is a re-expression, so a moved
    pair is a bug it introduced, not a re-bless to ask for — with one exception, and it is the owner's: a

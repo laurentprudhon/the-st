@@ -179,8 +179,9 @@ measured and **not landed**. EmuTOS's `bios/mfp.c`'s `timeout_gpip` polls `GPIP`
 `INTRQ`, and once the read answers the pins, TOS's floppy and ACSI probes become honest: they wait for a
 completion this machine's FDC and ACSI models do not deliver, and the boot never reaches the desktop in
 1 600 frames (a 4-second retry loop at `e02fe4`, `f131-330@e02fe4/4000ms` and its repeats), against frame
-603 on the blessed tree with the pair then blessed, `01dd3918…` / `f4b8d6ff…`, byte-identical (the pair
-since `#134`, 2026-11-30, is `020ddfa5…` / `6b0c5d9a…`). `#125` measured the same
+603 on the blessed tree — 602 by #141's executed-text definition — with the pair then blessed, `01dd3918…` /
+`f4b8d6ff…`, byte-identical (the pair since `#134`, 2026-11-30, is `a1bf6a9c…` / `054b88c3…`; `#94`'s
+placement moved it first the same day). `#125` measured the same
 trap from the other side, with `GPIP5` alone, and left `Disk.cs`'s comment as the record.
 
 So the model keeps Hatari's shape (one register byte, the input bits written by the drivers) and the

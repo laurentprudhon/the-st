@@ -61,8 +61,15 @@ EXPECT_MAME_FILES=127
 # two trees of one machine run the same number of frames and G8's `frame_n` comparison is meaningful.
 # (The pair this replaces — `01dd3918… / f4b8d6ff…`, desktop 603 sampled — was `#125`'s drive detection,
 # `66d2dfb`; before that `b78fe7c2… / 4378575c…` was the MOVEM port's, `a3f8161`.)
-EXPECT_DIGEST=063181c8
-EXPECT_STREAM=29f97fa5
+#
+# Re-blessed again 2026-11-30 for `#134` (the System Control Unit's counters) on top of the `#94`
+# placement: the refresh anchor's payload became the counter's `RA9`…`RA0` at the owner's request
+# ("Log the counter's real value"), so 232 line-start records carry a different value — a *record*
+# that changed, which is the third shape a fold has: the records, batches, instructions, bus cycles,
+# pops a frame and the desktop frame are all identical to `#94`'s row (`063181c8… / 29f97fa5…`), and
+# only the bytes differ. Both movements are in this pair; the owner blessed it as one.
+EXPECT_DIGEST=a1bf6a9c
+EXPECT_STREAM=054b88c3
 EXPECT_DESKTOP=602
 G8_SLACK=0.3
 G8_BUDGET=10.0
