@@ -1,19 +1,20 @@
 #if DEBUG
 // ============================================================================================
-// check-gpip-port — #137: the eight lines as pins, and the half of the port that could land.
+// check-gpip-port — #137 and #140: the eight lines as pins, the multiplexer, and the disk's line.
 //
-// **What landed, and what did not.** The port's *drivers* are real: a line is moved by a driver
-// (`DrivePin`, fed by the `SINT` and `FDINT` wires and by a `Pin` step), the register's input bits
-// hold those levels, `DDR` decides which bits are an output's, and the edge detector compares what
-// the register now holds. The **read-multiplexer** — the datasheet's separate latch, so that a write
-// to the data register cannot move an input buffer — did **not** land, and the rows below say so
-// instead of pretending otherwise: EmuTOS's device probes read this register (`timeout_gpip` polls
-// `GPIP` bit 5 for the FDC's `INTRQ`), and with the multiplexer in place this machine's FDC and ACSI
-// models cannot retire what the probes then wait for. Measured 2026-11-30: the desktop is never
-// reached in 1 600 frames and the run sits in a 4-second retry loop (`f131-330@e02fe4/4000ms`,
-// `f462-661`, `f794-993`, `f1125-1324`), where the blessed tree reaches it at 603. #125 measured the
-// same trap from the other side, with `GPIP5` alone. The gap is `design/timers-and-events.md` §7's
-// open half and #130's acknowledge path.
+// **What this row is for.** The port is a *read path*, and a read path is landable only when the
+// software that polls it can be satisfied — EmuTOS's `timeout_gpip` (`bios/mfp.c`) spins on `GPIP`
+// bit 5 for the FDC's `INTRQ`, and the ACSI probe spins on the same bit for the port's `_IRQ`. #137
+// landed the drivers (a line is moved by `DrivePin`, `DDR` decides which bits are the data
+// register's, the edge detector compares what the port now holds) and measured the two halves it
+// could not land: the datasheet's **read-multiplexer** and the **`FDINT` driver on `GPIP5`**. With
+// the multiplexer alone the machine never reached the desktop in 1 600 frames — a 4-second retry
+// loop, because the devices behind the line could not retire what the honest probe waited for.
+//
+// **#140 landed both**, in that order: the FDC refuses a search it cannot complete on an empty drive
+// and the ACSI probe reaches the port instead of the floppy controller, and then the port's read
+// became the multiplexer and the line got its driver. The two rows that were counted `note`s are
+// assertions now, and the boot's `waits=` no longer carries the floppy retry loop.
 // ============================================================================================
 
 using TheST.Machine.Chips;
@@ -35,8 +36,9 @@ internal static class MfpPortChecks
         TheWireDrivers();
         TheOutputIsTheRegister();
         TheReadModifyTheWrite();
+        TheWriteMovesNoInput();
+        TheDiskLine();
         TheEvenLaneAnswersNothing();
-        NotLanded();
 
         Console.WriteLine();
         Console.WriteLine(Failures == 0 ? "gpip-port PASS" : $"gpip-port FAIL — {Failures} assertion(s)");
@@ -189,20 +191,72 @@ internal static class MfpPortChecks
     }
 
     /// <summary>
-    /// The counted gap, printed rather than asserted: the two halves of the port that #130 owns, with
-    /// the numbers that stopped them, so the next session reads why and not a shrug.
+    /// The datasheet's read-multiplexer (#140): "when the `GPIP` is read, data will be passed directly
+    /// from the bits of the data register for pins which are defined as outputs", inputs "from the
+    /// input buffers" — so "a write to the data register does not change an input buffer". With every
+    /// line an input, a write of $00 or $FF to the data register moves none of them and fires no edge.
     /// </summary>
-    static void NotLanded()
+    static void TheWriteMovesNoInput()
     {
         Console.WriteLine();
-        Console.WriteLine("Not landed, and counted — #130's chain");
-        Console.WriteLine("   note  the read-multiplexer (a separate latch, so a GPIP write cannot move an input):");
-        Console.WriteLine("         with it in place the boot takes EmuTOS's honest device probing, and this");
-        Console.WriteLine("         machine never reaches the desktop in 1 600 frames — a 4-second retry loop at");
-        Console.WriteLine("         e02fe4, repeating every 331 frames (measured 2026-11-30, #137)");
-        Console.WriteLine("   note  the `FDINT` driver on GPIP5: measured the same way, and by #125 from the other");
-        Console.WriteLine("         side — `GPIP5` is shared with `HDINT`, and TOS's ACSI probe reads a floppy");
-        Console.WriteLine("         interrupt as a hard-disk answer it cannot retire");
+        Console.WriteLine("The multiplexer — a write to the data register does not change an input buffer");
+
+        var bench = new Bench();
+        bench.Write(1 * Step, Mfp.Ddr, 0x00);        // every line an input
+        bench.Write(2 * Step, Mfp.Aer, 0x00);        // a falling pin is an edge
+        bench.Write(3 * Step, Mfp.Iprb, 0x00);       // nothing pending from the setup
+        int rest = bench.Read(4 * Step, Mfp.Gpip);
+        bench.Write(5 * Step, Mfp.Gpip, 0x00);       // a program writes zeros over the whole port
+        int afterZero = bench.Read(6 * Step, Mfp.Gpip);
+        bench.Write(7 * Step, Mfp.Gpip, 0xFF);       // and then ones
+        int afterOnes = bench.Read(8 * Step, Mfp.Gpip);
+        bench.RunTo((8 * Step) + AnswerSlack);
+
+        Check(bench.Answer(rest) == Rest && bench.Answer(afterZero) == Rest,
+            "a write of zero to GPIP moves no input buffer — the read still answers the lines",
+            $"GPIP answered {bench.Answer(rest):x2} at rest and {bench.Answer(afterZero):x2} after the write — expected {Rest:x2} both times");
+
+        Check(bench.Answer(afterOnes) == Rest,
+            "and a write of ones moves none either: the latch is not the pin",
+            $"GPIP answered {bench.Answer(afterOnes):x2} — expected {Rest:x2}, with the data register left at $FF");
+
+        Check((bench.Timers.Sample().Pending & 0x00FB) == 0,
+            "and no edge fired: the buffers never moved, so no XOR fell",
+            $"pending {bench.Timers.Sample().Pending:x4} after two writes that changed only the latch");
+    }
+
+    /// <summary>
+    /// `GPIP5`'s driver (#140): the WD1772's `INTRQ` through the GSTMCU's NOR, active low — a
+    /// completion is a `DiskDone` record with 0. The pin follows the wire, its falling edge is source
+    /// 7 (`IPRB` bit 7), and the release leaves the pin high again.
+    /// </summary>
+    static void TheDiskLine()
+    {
+        Console.WriteLine();
+        Console.WriteLine("The disk's line — FDINT drives GPIP5, and its edge is source 7");
+
+        var bench = new Bench();
+        bench.Write(1 * Step, Mfp.Ddr, 0x00);
+        bench.Write(2 * Step, Mfp.Aer, 0x00);
+        bench.Write(3 * Step, Mfp.Iprb, 0x00);
+        int idle = bench.Read(4 * Step, Mfp.Gpip);
+        bench.DiskDone(5 * Step, asserted: true);    // the FDC completed: FDINT is 0
+        int done = bench.Read(6 * Step, Mfp.Gpip);
+        bench.DiskDone(7 * Step, asserted: false);   // the status read cleared it
+        int released = bench.Read(8 * Step, Mfp.Gpip);
+        bench.RunTo((8 * Step) + AnswerSlack);
+
+        Check(bench.Answer(idle) == Rest && bench.Answer(done) == (Rest & ~0x20),
+            "a completion on FDINT drives GPIP5 low",
+            $"GPIP answered {bench.Answer(idle):x2} idle and {bench.Answer(done):x2} asserted — expected {Rest & ~0x20:x2}");
+
+        Check(bench.Answer(released) == Rest,
+            "the release is the level, not an edge: the pin is high again",
+            $"GPIP answered {bench.Answer(released):x2} — expected {Rest:x2}");
+
+        Check((bench.Timers.Sample().Pending & 0x0080) != 0,
+            "and the falling edge reached the source the datasheet maps it to — GPIP5 is channel 7",
+            $"pending {bench.Timers.Sample().Pending:x4} (IPRB bit 7 is 0x0080)");
     }
 }
 #endif

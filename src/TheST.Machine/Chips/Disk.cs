@@ -357,16 +357,17 @@ public sealed class Disk : Chip, IFdcSignals
 
     /// <summary>
     /// <c>INTRQ</c> (pin 28) into the GSTMCU's NOR, appended as the <c>FDINT</c> crossing — active low,
-    /// the bit a program polling <c>GPIP</c> bit 5 would see.
+    /// which is the level a program polling <c>GPIP</c> bit 5 sees.
     ///
     /// <para>
-    /// <b>The MFP side of the combiner is #130's row 3, and this session measured why it cannot land
-    /// alone.</b> Wired straight through to <c>GPIP</c> bit 5 — level only, and again with source 7's
-    /// pending bit — TOS's drive probe takes the interrupt and never recovers: the boot stopped reaching
-    /// the desktop at 1 200 and at 1 600 frames. Disconnected, the same tree reaches the desktop at frame
-    /// 603 with two drives registered. So the pin is recorded and the <c>I05</c>/source-7 path is left
-    /// unbuilt rather than half-built: a level that raises an interrupt the acknowledge path cannot
-    /// retire is a fabricated input, and TOS is the falsifier that says so.
+    /// <b>The MFP side is wired since #140, and it needed both halves under it.</b> Wired alone (#125,
+    /// #137) the line put TOS's drive probe in a 4-second retry loop and the desktop never arrived:
+    /// <c>GPIP5</c> is shared with the ACSI port's <c>HDINT</c>, and the probe's command bytes were
+    /// reaching this controller instead of the port — an empty drive's command then hung BUSY for ever
+    /// and the probe read the floppy's completion as the hard disk's answer. With the ACSI face
+    /// (<see cref="AcsiSilence"/>) and the port's read-multiplexer in place the level is honest: the
+    /// FDC's completion is the floppy's, the port answers its own silence, and the boot reaches the
+    /// desktop with no command dropped.
     /// </para>
     /// </summary>
     public void Interrupt(bool asserted, long instant)

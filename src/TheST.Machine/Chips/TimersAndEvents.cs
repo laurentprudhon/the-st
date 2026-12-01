@@ -47,6 +47,14 @@ public sealed class TimersAndEvents : Chip
     ushort _xorPrev;
     ushort _xorInputs;
 
+    /// <summary>
+    /// The input buffers: the level each of the eight lines carries, written by the drivers
+    /// (<see cref="DrivePin"/>) and by nothing else. The datasheet's other half of the port — the
+    /// data register's latch is <c>_r[0x01]</c>, and "a write to the data register does not change an
+    /// input buffer" is exactly this field's existence (#140).
+    /// </summary>
+    byte _inputs;
+
     // the event selector
     ushort _pending;      // IPRA in the high byte, IPRB in the low byte
     ushort _enabled;      // IERA/IERB
@@ -79,7 +87,8 @@ public sealed class TimersAndEvents : Chip
     {
         Array.Clear(_r);
         _r[0x05] = 0x00;      // DDR: all inputs
-        _r[0x01] = LinesAtRest;  // GPIP: the lines' levels at rest (see `LinesAtRest`)
+        _r[0x01] = 0x00;      // GPIP: the data register's latch — nothing written yet
+        _inputs = LinesAtRest;   // the input buffers: the lines' levels at rest (see `LinesAtRest`)
         _r[0x03] = 0x00;      // AER
         _pending = 0;
         _enabled = 0;
@@ -100,7 +109,7 @@ public sealed class TimersAndEvents : Chip
         _bLatch = 0;
         _cLatch = 0;
         _dLatch = 0;
-        _xorPrev = (ushort)((_r[0x01] & ~_r[0x05]) ^ (_r[0x03] & ~_r[0x05]));
+        _xorPrev = (ushort)((LineLevels() ^ (_r[0x03] & ~_r[0x05])) & ~_r[0x05]);
         _xorInputs = (ushort)(~_r[0x05] & 0xFF);
     }
 
@@ -112,16 +121,14 @@ public sealed class TimersAndEvents : Chip
     /// the display's rest level.
     ///
     /// <para>
-    /// **The image is a model choice, and #137 measured what it decides.** EmuTOS's monitor test is
-    /// `*gpip & 0x80` (`bios/screen.c`'s `shifter_get_monitor_type`): bit 7 set is a colour monitor. With
-    /// this image the boot's second read (after `mfp_init` writes the register) answers 0 and the ROM
-    /// runs its mono path, which is the desktop the machine is blessed on. Changing the image — or
-    /// answering the read from a separate pin buffer (the datasheet's multiplexer) — moves the boot into
-    /// the colour path *and* into honest device probing that this machine's FDC and ACSI models cannot
-    /// yet retire: measured 2026-11-30, the desktop is never reached in 1 600 frames, and the run shows a
-    /// 4-second retry loop at `e02fe4` (`f131-330`, `f462-661`, `f794-993`, `f1125-1324`). That is
-    /// #125's finding reproduced, and `design/timers-and-events.md` §7 records it as the port's open
-    /// half.
+    /// **The image is a model choice, and it now decides the machine's monitor.** EmuTOS's test is
+    /// `*gpip & 0x80` (`bios/screen.c`'s `shifter_get_monitor_type`): bit 7 set is a colour monitor, and
+    /// with this image the pin answers that — so the machine runs the colour path and the desktop is the
+    /// colour one. Before #140 the read answered the *data register*, which `mfp_init` had just zeroed,
+    /// so the boot took the mono path; that was the port's fabricated half deciding a display mode.
+    /// #137 measured what the multiplexer costs when the devices behind `GPIP5` cannot retire an honest
+    /// probe (1 600 frames without a desktop, a 4-second retry loop at `e02fe4`); #140 landed the device
+    /// answers first and then the port, and `design/timers-and-events.md` §7 carries both.
     /// </para>
     /// </summary>
     const byte LinesAtRest = 0xFB;
@@ -174,7 +181,7 @@ public sealed class TimersAndEvents : Chip
                 Wires.MfpSelect, _selectSeq,
                 Wires.De, _deSeq,
                 Wires.SoundFrameEnd, _sintSeq,
-                default, long.MinValue);   // FDINT: see `ApplyInputs` — measured, not yet wireable
+                Wires.FloppyDone, _fdintSeq);
         }
     }
 
@@ -191,6 +198,7 @@ public sealed class TimersAndEvents : Chip
 
     long _deSeq = long.MinValue;
     long _sintSeq = long.MinValue;
+    long _fdintSeq = long.MinValue;
 
     /// <summary>
     /// Takes every input record at or before this chip's clock and lets it move the line it drives:
@@ -244,15 +252,31 @@ public sealed class TimersAndEvents : Chip
             _sintSeq = record.Seq;
         }
 
-        // `FDINT` is **not** wired, and the reading is #125's, re-measured here (#137): a disk
-        // completion on `GPIP5` — the level, and again the source-7 pending bit — puts this machine in a
-        // 4-second retry loop and the desktop never arrives (1 600 frames, `waits` shows
-        // `f131-330@e02fe4/4000ms/fdc0w0r` and its repeats; with the line disconnected the same tree
-        // reaches the desktop at 603). The board shares `GPIP5` between `FDINT` and `HDINT`, and TOS's
-        // ACSI probe polls it through `timeout_gpip`: a floppy interrupt during that probe is read as a
-        // hard-disk answer the machine cannot retire. The pin is the port's business; the *consumer*
-        // (#130's acknowledge path) is not built, so the line stays tied and the gap is counted rather
-        // than faked.
+        // `FDINT` is the WD1772's `INTRQ` (pin 28) through the GSTMCU's NOR, and the wire carries the
+        // *line's* level — active low, `0` = a completion is pending — because that is what the MFP's
+        // `I05` samples (`Disk.Interrupt` writes it that way). The board shares the line with the
+        // ACSI port's `_IRQ`: `*DISKINT` = NOR(FDINT, HDINT), so `GPIP5` is low while *either* device
+        // asserts. On this machine the ACSI face has no device on it (`Disk.AcsiAccesses` counts the
+        // probes), so `HDINT` idles high and the pin is the floppy's alone. Wiring the floppy's half
+        // needed #140's two halves under it: the FDC refusing what it cannot do on an empty drive,
+        // and the ACSI probe reaching the port instead of the FDC — without them a floppy interrupt
+        // during the probe was read as a hard-disk answer nothing could retire.
+        ValueLog fdint = Engine.Log(Wires.FloppyDone);
+        for (int index = fdint.IndexAfter(_fdintSeq); index >= 0 && index < fdint.Count; index = fdint.IndexAfter(_fdintSeq))
+        {
+            Record record = fdint[index];
+            if (record.Instant > Clock)
+            {
+                break;
+            }
+
+            if (DrivePin(5, (record.Value & 0x0001) != 0, record.Instant))
+            {
+                AnchorPort(5);
+            }
+
+            _fdintSeq = record.Seq;
+        }
     }
 
     /// <summary>
@@ -387,8 +411,8 @@ public sealed class TimersAndEvents : Chip
             return false;
         }
 
-        bool was = (_r[0x01] & mask) != 0;
-        _r[0x01] = level ? (byte)(_r[0x01] | mask) : (byte)(_r[0x01] & ~mask);
+        bool was = (_inputs & mask) != 0;
+        _inputs = level ? (byte)(_inputs | mask) : (byte)(_inputs & ~mask);
 
         if (was == level)
         {
@@ -409,24 +433,24 @@ public sealed class TimersAndEvents : Chip
     }
 
     /// <summary>
-    /// The level every line carries: the register's bit, which is the data register's latch where `DDR`
-    /// says output and the input buffer's level where it says input — Hatari's own shape (`MFP_STRUCT.GPIP`
-    /// is both, and `MFP_GPIP_ReadByte_Main` writes the pin levels back into it), and the shape this model
-    /// had by accident before it had drivers.
-    ///
-    /// <para>
-    /// **`_r[0x01]` is therefore two things, and #137 makes the second one real:** a driver writes its
-    /// line's level here (<see cref="DrivePin"/>), a software write stores the whole byte, and the read
-    /// answers the register. What the datasheet separates — the latch and the input buffers — collapses
-    /// into one byte, exactly as in the oracle, and the datasheet's read-modify-write consequence survives
-    /// it: the port is read (the pins' levels), written back (the same levels), and a `DDR` write then
-    /// drives them. What does *not* survive is the datasheet's narrower statement that "a write to the
-    /// data register does not change an input buffer": a write still moves an input's bit here, which is
-    /// what keeps EmuTOS's probes (and the blessed boot) where they are. The gap is
-    /// `design/timers-and-events.md` §7's open half, with the measurement.
-    /// </para>
+    /// The level every line carries, and the datasheet's own multiplexer: the data register's bit for
+    /// a pin <c>DDR</c> calls an output, the input buffer's level for the rest. "When the <c>GPIP</c>
+    /// is read, data will be passed directly from the bits of the data register for pins which are
+    /// defined as outputs" (MC68901), and "a write to the data register does not change an input
+    /// buffer" — the sentence this model could not keep while one byte was both.
     /// </summary>
-    byte LineLevels() => _r[0x01];
+    /// <para>
+    /// <b>The two halves are now two fields.</b> <c>_r[0x01]</c> is the latch a software write
+    /// stores (<see cref="Register"/>), <c>_inputs</c> is the buffer a driver moves
+    /// (<see cref="DrivePin"/>), and this line is the mux between them, sampled by every read and by
+    /// the edge detector. The port therefore has the read-modify-write corner <c>#137</c> kept (a
+    /// program reads the levels, writes them back, and <c>DDR</c> then drives them) *and* the
+    /// datasheet's narrower statement — writing <c>$FF</c> to <c>GPIP</c> moves no input line.
+    /// <c>#140</c> landed the second half once the two devices behind <c>GPIP5</c> could each retire
+    /// what a poll waits for; the measurement that stopped it in <c>#137</c> is now the boot's
+    /// <c>waits=</c> with no floppy retry loop in it.
+    /// </para>
+    byte LineLevels() => (byte)((_r[0x01] & _r[0x05]) | (_inputs & ~_r[0x05]));
 
     // ---- the register file ----------------------------------------------------------------
     /// <summary>
@@ -586,15 +610,13 @@ public sealed class TimersAndEvents : Chip
     /// counter as the last `DS` transition captured it (<see cref="CaptureCounters"/>).
     ///
     /// <para>
-    /// **`GPIP` is a store here, and that is the port's open half.** The datasheet multiplexes: the data
-    /// register's latch for pins `DDR` calls outputs, the input buffers for the rest, so "a write to the
-    /// data register does not change an input buffer". This model keeps Hatari's shape instead — the
-    /// register's input bits *are* the buffers (<see cref="LineLevels"/>) — because the multiplexer was
-    /// built, measured and withdrawn: with the read answering the pins, EmuTOS's `timeout_gpip`
-    /// (`bios/mfp.c`) sees the FDC's real `INTRQ`, and this machine's FDC and ACSI models cannot retire
-    /// what TOS's probes then wait for — 1 600 frames without a desktop, against 603 on the pair the owner
-    /// blessed. `design/timers-and-events.md` §7 and `design/chips-silicon.md` §4.3 carry the numbers;
-    /// #130's acknowledge path and the device models are the blocker.
+    /// **`GPIP`'s read is the multiplexer** (<see cref="LineLevels"/>): the data register's latch where
+    /// `DDR` says output, the input buffer where it says input. The two halves were one byte until
+    /// `#140`, and the reason was measured rather than assumed: answering the pins made EmuTOS's
+    /// `timeout_gpip` (`bios/mfp.c`) wait on the FDC's real `INTRQ`, and the two devices behind
+    /// `GPIP5` could not retire it — 1 600 frames without a desktop, against 602. The device answers
+    /// landed first (`#140`: the FDC refuses on an empty drive, the ACSI probe reaches the port), and
+    /// the pin followed them.
     /// </para>
     /// </summary>
     ushort ReadRegister(int index)
@@ -969,8 +991,8 @@ public sealed class TimersAndEvents : Chip
         return true;
     }
 
-    /// <summary>The GPIP line levels — the register's answer, sampled, never a wake.</summary>
-    public byte Gpip => _r[0x01];
+    /// <summary>The GPIP line levels — the multiplexer's answer, sampled, never a wake.</summary>
+    public byte Gpip => LineLevels();
 
     // ---- the witness's window (#132) -------------------------------------------------------
     /// <summary>
@@ -990,7 +1012,7 @@ public sealed class TimersAndEvents : Chip
     public TraceSample Sample() =>
         new(_aCounter, _bCounter, _cCounter, _dCounter,
             _aExpiry, NextTaiEdge, _cExpiry, _dExpiry, _bExpiry, _aRemainder, _cRemainder,
-            _r[0x01], _pending, _enabled, _masked, _inService, _irqAsserted);
+            LineLevels(), _pending, _enabled, _masked, _inService, _irqAsserted);
 
     /// <summary>
     /// The register file's answers at an instant: what a read of each of the 64 addresses would answer,
@@ -1071,7 +1093,7 @@ public sealed class TimersAndEvents : Chip
     /// </summary>
     void EvaluateEdges(long instant)
     {
-        ushort level = _r[0x01];
+        ushort level = LineLevels();
         ushort aer = (ushort)(_r[0x03] & 0xFF);
         ushort ddr = (ushort)(_r[0x05] & 0xFF);
         ushort inputs = (ushort)(~ddr & 0xFF);

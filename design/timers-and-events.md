@@ -53,7 +53,7 @@ sixteen of its sources, over the one `IRQ` line (`U203.32`).
 |---|---|---|---|
 | `DE`, second subscriber | `System Control Unit → Timers and events` (`TBI`, pin 20) | 200 counts/frame (of the wire's 400 records: 200 asserting + 200 releasing) | **event count** for Timer B: one count per active line, counted on the asserting edge, whatever the CPU is doing |
 | sound frame end | `SINT` (`U400.105`) | per frame end | drives `GPIP7` (`XSINT`), sets source 15's pending bit on its falling XOR, and **Timer A counts the same transition 128 ticks later** (`TAI`, through the 74LS164) — **landed 2026-11-30, #137** |
-| floppy / disk DMA completion | `FDINT`, `DINT` (one shared line) | per completion | **not wired, and counted**: `GPIP5` is shared with `HDINT`, and TOS's ACSI probe reads a floppy interrupt as a hard-disk answer it cannot retire (#125's measurement, re-measured by #137 — §7) |
+| floppy / disk DMA completion | `FDINT`, `DINT` (one shared line) | per completion | drives `GPIP5` (source 7) — **landed 2026-12-01, #140**: the WD1772's `INTRQ` through the GSTMCU's NOR, after the two devices behind the line learned to retire what a poll waits for (§7) |
 | blitter completion | `BINT` | per blit | sets source 3's pending bit; nothing else |
 | keyboard ACIA event | `N6850` → `GPI4` | per key or mouse event | sets source 6's pending bit |
 | register writes and reads | `MFPCS` | per access | writes are one subscription each; reads answer the cycle |
@@ -69,15 +69,16 @@ digest can see. #43's assertion 8 found it on `DE` (`a cursor at seq 380464 is b
 in the boot (nothing drives `SREQ`, so no frame end happens) but a `Sink` step and the System Control Unit's
 own sound channel drive it, and the port's pin 7 is where it lands. **Named 2026-12-01 (#135):** the driver
 exists now — `AtSoundBoundary` fires the pair on `Wires.SoundFrameEnd`, 15 ticks apart — and the boot is still
-quiet because the requester (U401's four-word FIFO) is the missing half. `FDINT`/`DINT` and `BINT` are still read by cursor because Disk and the Blitter cannot
-retire what TOS then waits for (`FDINT`, §7) or are absent (`BINT`, §10); each becomes the same arm as
-its consumer lands. `GPI4` is not a cursor at all — it is a `GPIP` level that a register read answers.
+quiet because the requester (U401's four-word FIFO) is the missing half. `FDINT` is an arm since #140 (the floppy's `INTRQ` on `GPIP5`, with the ACSI port's `_IRQ` as the line's
+other driver and no device on it); `BINT` is still read by cursor because the Blitter is absent (§10) and
+becomes the same arm when it lands. `GPI4` is not a cursor at all — it is a `GPIP` level that a register read answers.
 
-> **Landed — 2026-11-30 (ticket #137).** The wait is now `WaitFor(min(aedge, aexp, bexp, cexp, dexp),`
-> `MFPCS, DE, SINT, FDINT)` — **four event inputs**, so the engine's awaiter grew from one wire and a date
-> (`Chip.cs`, `WaitForAwaiter`, `Engine.WaitForEither`) to three further ones. `FDINT` is passed as the
-> absent channel (id 0) until its consumer exists: the subscription is built, and the pin is left to the
-> ticket that can wire it without breaking TOS's probes.
+> **Landed — 2026-11-30 (ticket #137), and completed 2026-12-01 (#140).** The wait is
+> `WaitFor(min(aedge, aexp, bexp, cexp, dexp), MFPCS, DE, SINT, FDINT)` — **four event inputs**, so the
+> engine's awaiter grew from one wire and a date (`Chip.cs`, `WaitForAwaiter`, `Engine.WaitForEither`) to
+> three further ones. `FDINT` was passed as the absent channel (id 0) for one day: **#140 wires it**, and
+> the two device answers that had to land first are its own (the FDC's refusal is *not* one of them —
+> measured, see §7's correction).
 >
 > **And the wait carries a date of its own**: the delayed `TAI` transition (§3) is an instant this chip
 > armed from a record, so it is in the deadline minimum and not a lazy check at the next wake. The
@@ -308,26 +309,31 @@ why a write to `AER` or `DDR` is itself re-evaluated as a possible edge.
 A `GPIP` read is a **sample**, never a wake: the pin level at the reader's instant, no record, no
 subscription. Its changes are anchored (§8).
 
-> **Half-landed — 2026-11-30 (ticket #137), and the half that did not land is named with its number.**
-> **The lines are real**: `_r[0x01]` holds the level each line carries, a driver moves it
-> (`DrivePin`, the one entry the wires and the tests share), `DDR` decides which bits are the data
-> register's and which the line's, and the edge detector compares what the register now holds — so a
-> driven edge fires its channel and a driver loses to an output. `SINT` is wired that way (`GPIP7`), and
-> `check-gpip-port` asserts it.
+> **Landed — 2026-12-01 (ticket #140), and the two halves in the order the measurement forced.** **The
+> lines are real**: `_r[0x01]` the data register's latch, `_inputs` the input buffers a driver moves
+> (`DrivePin`, the one entry the wires and the tests share), `DDR` deciding which bit answers from which,
+> and the edge detector comparing the multiplexer's output. A driven edge fires its channel, a driver
+> loses to an output, and **a write to the data register moves no input** — the datasheet's sentence this
+> model could not keep while one byte was both.
 >
-> **Not landed: the datasheet's read-multiplexer.** "A write to the data register does not change an input
-> buffer" — the datasheet's own sentence — needs a latch separate from the input buffers; this model keeps
-> Hatari's shape (one register byte, the input bits written by the drivers) and therefore still lets a
-> `GPIP` write move an input. The multiplexer was built, and measuring it settled the question: with the
-> read answering the pins, TOS's device probing becomes honest (`timeout_gpip`,
-> `bios/mfp.c`, polls `GPIP` bit 5 for the FDC's `INTRQ`), and this machine's FDC and ACSI models cannot
-> retire what the probes then wait for — **the desktop is never reached in 1 600 frames**, and the run
-> sits in a 4-second retry loop at `e02fe4`, repeating every 331 frames (`f131-330@e02fe4/4000ms`,
-> `f462-661`, `f794-993`, `f1125-1324`), where the blessed tree reaches it at 603. #125 measured the same
-> trap from the other side with `GPIP5` alone (`Disk.cs`'s comment). So the port's second half belongs
-> with #130's acknowledge path and the device models, and `check-gpip-port` prints it as a counted note
-> rather than an assertion.
-
+> **What had to land first, and what it cost.** With the multiplexer alone (#137's tree) the boot never
+> reached the desktop in 1 600 frames: `timeout_gpip` (`bios/mfp.c`) polls `GPIP` bit 5 for the FDC's
+> `INTRQ`, and the two devices behind that line could not retire what an honest probe waits for. #140
+> found the actual causes by measurement, and they were not the floppy controller:
+> **the ACSI probe's CDB bytes were reaching the WD1772** (mode bit 3, `HDCS`, was ignored — `$FF8606`
+> bit 3 now selects the port at `J301`, whose undriven byte is `$FF` and which raises no interrupt), so
+> the probe executed `$80`/`$A0`/`$C0` as floppy commands on an empty drive and left the controller BUSY
+> (11 command writes dropped in the boot). **The ticket's own A1 — "make the FDC complete on an empty
+> drive" — was built, measured and reverted**: refusing the search with Record Not Found at four nominal
+> revolutions (800 ms) makes TOS retry the read six times where it abandons a timed-out one, and the
+> desktop moved from frame 1 123 to **1 395**, with 4.8-second stalls in `timeout_gpip` that the honest
+> machine does not have. The empty drive keeps its hang (TEAC §12.2(1), Hatari's `fdc.c`, the 2026-11-28
+> ruling); what changed is that nothing else answers in its place.
+>
+> **The price is the boot's own time**, and it is the owner's to bless: the fabricated `GPIP` read had
+> been handing TOS an instant "the device answered", and an honest machine waits out its probes — see
+> `design/chips-silicon.md` §4.3's pair row for the frame and the shas.
+>
 > **Landed — 2026-11-30 (ticket #136).** The model now implements this table, and the channel numbers
 > are the datasheet's, not the bit numbers: `GPIP` bit *n* is source *n* only for *n* ≤ 3, then
 > `GPIP4`→6, `GPIP5`→7, `GPIP6`→14, `GPIP7`→15 — because the four USART channels take 9–12 and the

@@ -251,6 +251,7 @@ internal static class DiskChecks
         bench.Run(Second);
 
         var disk = bench.Machine.Disk;
+        byte gpipAsserted = bench.Machine.Timers.Gpip;   // sampled while INTRQ is up, before the read clears it
         ValueLog fdint = bench.Machine.Engine.Log(Wires.FloppyDone);
         Check(disk.Fdc.Interrupts >= 1,
             "a Restore completes and raises INTRQ",
@@ -267,8 +268,11 @@ internal static class DiskChecks
             "a status read clears INTRQ and FDINT returns to inactive-high",
             $"FDINT records {fdint.Count}, level ${(fdint.Count > 0 ? fdint[fdint.Count - 1].Value : 0):X4}");
         Check((bench.Machine.Timers.Gpip & 0x20) != 0,
-            "the MFP's I05 is not wired yet — #130's acknowledge path, and #125's record says why",
-            $"GPIP bit 5 = {(bench.Machine.Timers.Gpip & 0x20) != 0} (a level that raises an interrupt nothing can retire)");
+            "and the MFP's port follows the release: GPIP bit 5 high again",
+            $"GPIP = ${bench.Machine.Timers.Gpip:x2} after the status read");
+        Check((gpipAsserted & 0x20) == 0,
+            "the MFP's I05 answers it: GPIP bit 5 low while FDINT asserts, and source 7 pending",
+            $"GPIP = ${gpipAsserted:x2} while INTRQ is up, IPRB bit 7 = {((bench.Machine.Timers.Sample().Pending >> 7) & 1)}");
 
         Console.WriteLine();
     }
