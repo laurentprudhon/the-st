@@ -424,3 +424,27 @@ _Avoid_: reference emulator, baseline
 The first end-to-end build of the emulator: it boots the TOS image to GEM and demonstrates the
 timing model on real software, before any device is complete.
 _Avoid_: prototype, MVP, spike
+
+### Scancode
+
+The byte the IKBD sends for a key: a **matrix position**, not a character — a make code plain and a
+break code OR `$80`. What a position prints is the operating system's business, and each image
+carries its own table for it. The model transmits scancodes and never learns what they type.
+_Avoid_: key code, ASCII code, keystroke
+
+### Key layout
+
+The table inside an operating-system image that turns a scancode and the shift state into a
+character — `keytbl_<lang>_{norm,shift}[]` in EmuTOS, 128 entries indexed by position, one pair per
+language; TOS 1.62 carries its own inside the image. The emulator reads the image's language from its
+header before boot and types through that image's layout, which is why the same typed character can
+sit at different keys on a French image and a UK one.
+_Avoid_: keymap, keyboard driver, translation table
+
+### Mouse count
+
+The mouse's unit of motion: one step of the quadrature the port reports, about 200 to the inch. The
+desktop turns counts into pointer motion with its own speed setting, so a count is not a pixel. The
+emulator's conversion is fixed in ADR 0017 §3.4: one count per emulated pixel of displayed motion,
+with the remainder carried.
+_Avoid_: pixel, delta, tick

@@ -64,6 +64,14 @@ Every other image is selected by its own language subtag (`fr`, `de`, `es`, `it`
 The per-image **keyboard layout** table this rule depends on is its own task ticket (§8): which keys
 each national layout remaps, so host keystrokes reach the IKBD as the right scancodes.
 
+> **Dated note, 2026-12-01 (ADR 0017).** The sentence above is the reading of 2026-11-07 and half of it
+> has moved. The mapping is **by character**: the host delivers the character the user typed, and the
+> image's own layout table is what turns it into a scancode — read from the image before boot, not
+> assumed from the host's keyboard (ADR 0017 §3.1–§3.3). What this section still owns is unchanged and
+> is what makes that possible: **which image the machine runs**, chosen from the host's UI language, so
+> that the image's layout and the user's keyboard are normally the same one (the `no`/`se` bullet
+> above is the exception the mapping has to correct by identity, ADR 0017 §3.2).
+
 ## 4. TOS 1.62: a user-supplied file, never fetched
 
 The user drops a TOS 1.62 image in the emulator directory. Nothing is downloaded, so there is no
