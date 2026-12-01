@@ -66,8 +66,10 @@ when the chip is awake: a quiet chip then falls arbitrarily far behind a log tha
 and the scan restarts at the window's oldest record instead of answering "nothing" — a silent loss no
 digest can see. #43's assertion 8 found it on `DE` (`a cursor at seq 380464 is below the window`) and
 #50 removed the need for the 4 096-record window it had been given. `SINT` is an arm since #137 — the wire carries no records
-in the boot (Sound is a stub) but a `Sink` step and a future sound chip drive it, and the port's pin 7 is
-where it lands. `FDINT`/`DINT` and `BINT` are still read by cursor because Disk and the Blitter cannot
+in the boot (nothing drives `SREQ`, so no frame end happens) but a `Sink` step and the System Control Unit's
+own sound channel drive it, and the port's pin 7 is where it lands. **Named 2026-12-01 (#135):** the driver
+exists now — `AtSoundBoundary` fires the pair on `Wires.SoundFrameEnd`, 15 ticks apart — and the boot is still
+quiet because the requester (U401's four-word FIFO) is the missing half. `FDINT`/`DINT` and `BINT` are still read by cursor because Disk and the Blitter cannot
 retire what TOS then waits for (`FDINT`, §7) or are absent (`BINT`, §10); each becomes the same arm as
 its consumer lands. `GPI4` is not a cursor at all — it is a `GPIP` level that a register read answers.
 

@@ -1,9 +1,9 @@
 # the-st — #140, the device answer: the FDC completes, the ACSI probe retires, and `GPIP5` can be wired
 
 **Repo**: `/opt/data/the-st` (clone of `github.com/laurentprudhon/the-st`) — `date -u` at verification
-**2026-12-01 06:35 UTC**. `origin/main` = **the tip this file lands on** — this session's three commits
-(`5513479` the combiner, `28dff34` the sound channel and its three pins, and the closure that carries this
-file) on top of `f1149b5`. `#135` closed on the same day; `#94`'s CPU session is landing on the same `main` and moving the
+**2026-12-01 06:45 UTC**. `origin/main` = **the tip this file lands on** — this session's four commits
+(`5513479` the combiner, `28dff34` the sound channel and its three pins, the closure the document edits ride
+in, and the comment sweep, both after them) on top of `f1149b5`. `#135` closed on the same day; `#94`'s CPU session is landing on the same `main` and moving the
 pair — read §6 before quoting any sha.
 **Ticket**: [#140](https://github.com/laurentprudhon/the-st/issues/140), `wayfinder:task`, **open, 0 open
 blockers**, assigned nobody. It blocks `#137`'s second half. Its body is the spec; `design/timers-and-events.md`

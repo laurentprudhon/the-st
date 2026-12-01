@@ -197,10 +197,11 @@ public sealed partial class SystemControlUnit
         public bool DCYC => Strobe(Wires.Group);
 
         /// <summary>
-        /// `SLOAD` — the refill answer, one word per granted blanking slot. The requester is Sound's
-        /// (`SREQ`), and nothing in this model drives either side yet, so the pad carries no pulse:
-        /// the crossing is named and unwired, and `check-scu-trace`'s scripted leg is where a driver
-        /// would show up first.
+        /// `SLOAD` — the refill answer, one word per granted slot. **Driven since #135**: `SoundSlot`
+        /// asserts it at the slot's +2 phase (`SoundLoadStrobe`, sheet 21's `NA3(ADDRSELB, TIME1,
+        /// SNDEN)`) whenever the address path grants the sound counter a word. The *requester* is
+        /// still nobody's here — `SREQ` has no driver on this machine — so on every run the boot
+        /// makes, the pulse never happens; `check-sound-boundary` is where it does.
         /// </summary>
         public bool SLOAD => Strobe(Wires.SoundLoad);
 
@@ -208,8 +209,9 @@ public sealed partial class SystemControlUnit
         /// `SREQ` — Sound's refill request (design §5's table, the one input in the internal half that
         /// this chip answers rather than computes). A level, sampled: it names the `SADSEL` term of
         /// sheet 23's table, so the internal slot is sound's while it is high outside the window.
-        /// Nothing drives it on this machine yet — the requester, the FIFO and the byte split are
-        /// U401's (`research/gst-shifter-implementation.md` §3.7) and #135's.
+        /// **Its consumer is built and its driver is not**: #135's slot service fetches one word per
+        /// granted slot while this stands (with `SCNTL`'s enable), and the requester, the four-word
+        /// FIFO and the byte split are U401's (`research/gst-shifter-implementation.md` §3.7).
         /// </summary>
         public bool SREQ => Level(Wires.SoundRequest);
 
