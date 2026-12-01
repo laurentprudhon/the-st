@@ -1356,12 +1356,14 @@ public sealed partial class M68000 : Chip
         }
         else
         {
-            // the six-byte frame, lowest address first: status register, program counter high, low
+            // the six-byte frame, in the die's order: the low program counter word, the status
+            // register, then the high one (the corpus's `transactions` show it on every `TRAP`
+            // record, and the layout they land in is the same either way — #138)
             uint frame = _ssp - 6;
             _ssp = frame;
             await WriteWordAsync(frame + 4, (ushort)returnPc);
-            await WriteWordAsync(frame + 2, (ushort)(returnPc >> 16));
             await WriteWordAsync(frame, (ushort)(oldSr & DefinedSr));
+            await WriteWordAsync(frame + 2, (ushort)(returnPc >> 16));
         }
 
         if (_busFaulted)
