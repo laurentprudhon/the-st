@@ -43,6 +43,7 @@ internal static class DiskChecks
         Counter();
         DriveSelect();
         Interrupt();
+        Acsi();
         Burst();
         NoDisk();
 
@@ -273,7 +274,63 @@ internal static class DiskChecks
     }
 
     // =========================================================================================
-    // F. The burst: 32 of them a sector, 4 µs each, the counter +16 at each and never between,
+    // F. The ACSI face (#140): mode bit 3 asserts HDCS, and the device window is then the port at
+    //    J301 — a machine with no hard disk, so a command block's bytes go nowhere, a read answers
+    //    the undriven bus, and the floppy controller is not addressed by any of it. FDCS puts the
+    //    same byte back on the WD1772.
+    // =========================================================================================
+    static void Acsi()
+    {
+        Console.WriteLine("The ACSI face — mode bit 3 asserts HDCS, and the window is the port, not the FDC");
+
+        var bench = new Bench();
+        bench
+            .MoveB(0x07, 0xFF8800)
+            .MoveB(0xFF, 0xFF8802)
+            .MoveB(0x0E, 0xFF8800)
+            .MoveB(0xBC, 0xFF8802)       // drive A selected, side 0
+            .MoveW(0x0008, 0xFF8606)     // HDCS: the device window is the ACSI port
+            .MoveB(0x0000, 0xFF8604)     // TEST UNIT READY's first CDB byte
+            .MoveB(0x0080, 0xFF8604)     // and a Read Sector opcode, if it ever reached the FDC
+            .LoadB(0xFF8604, 0)          // D0 ← the port's answer
+            .LoadW(0xFF8606, 1)          // D1 ← the DMA status word
+            .Stop();
+        bench.Run(Second);
+
+        var disk = bench.Machine.Disk;
+        Check(disk.Fdc.Commands == 0 && !disk.Fdc.Running && disk.AcsiAccesses == 3,
+            "with HDCS asserted the window's bytes reach the port and no FDC command is taken",
+            $"FDC commands = {disk.Fdc.Commands}, Running = {disk.Fdc.Running}, ACSI accesses = {disk.AcsiAccesses}");
+        Check(bench.Machine.Cpu.D0 == Disk.AcsiSilence,
+            "and a read answers the port's undriven byte — all ones, for the device that is not there",
+            $"D0 = ${bench.Machine.Cpu.D0:X2} (the silence = ${Disk.AcsiSilence:X2}; TOS's probe reads a non-zero status and stops)");
+        Check((bench.Machine.Cpu.D1 & 0x0004) == 0,
+            "the status's request bit is not the FDC's while HDCS is asserted",
+            $"status = ${bench.Machine.Cpu.D1:X4} (bit 2 clear: nothing drives HDRQ)");
+
+        var fdc = new Bench();
+        fdc
+            .MoveB(0x07, 0xFF8800)
+            .MoveB(0xFF, 0xFF8802)
+            .MoveB(0x0E, 0xFF8800)
+            .MoveB(0xBC, 0xFF8802)
+            .MoveW(0x0008, 0xFF8606)     // HDCS
+            .MoveB(0x0080, 0xFF8604)     // the byte, with the port selected
+            .MoveW(0x0000, 0xFF8606)     // FDCS: the FDC's command register
+            .MoveB(0x0080, 0xFF8604)     // the same byte, now a Read Sector
+            .Stop();
+        fdc.Run(Second);
+
+        var fdcDisk = fdc.Machine.Disk;
+        Check(fdcDisk.Fdc.Commands == 1 && fdcDisk.Fdc.IgnoredCommands == 0,
+            "and the same byte is the FDC's again the moment FDCS returns — one command, and it is that one",
+            $"FDC commands = {fdcDisk.Fdc.Commands}, ignored = {fdcDisk.Fdc.IgnoredCommands}, ACSI accesses = {fdcDisk.AcsiAccesses}");
+
+        Console.WriteLine();
+    }
+
+    // =========================================================================================
+    // G. The burst: 32 of them a sector, 4 µs each, the counter +16 at each and never between,
     //    the count down at the sector's end, and the bytes in RAM.
     // =========================================================================================
     static void Burst()

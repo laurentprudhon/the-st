@@ -123,6 +123,21 @@ public sealed class Disk : Chip, IFdcSignals
     /// <summary>Accesses inside <c>$FF8600–$FF860F</c> this part does not answer.</summary>
     public long UnbuiltAccesses { get; private set; }
 
+    /// <summary>
+    /// Every access to the ACSI face — the device window with <c>HDCS</c> asserted (<c>$FF8606</c>
+    /// bit 3). The port has no device on this machine, so the count is the whole of what it does.
+    /// </summary>
+    public long AcsiAccesses { get; private set; }
+
+    /// <summary>
+    /// The byte an undriven device bus answers: <c>CD0–CD7</c> reach the ACSI buffer (<c>U307</c>),
+    /// and with nothing on <c>J301</c> its inputs float high — the whole byte reads 1, the same
+    /// "undriven reads ones" rule the window's upper half follows (§4.6). It is also what retires
+    /// TOS's probe: `send_command` takes a non-zero status as a refusal and stops (`bios/acsi.c`),
+    /// where a zero would read as a command the device accepted.
+    /// </summary>
+    public const ushort AcsiSilence = 0x00FF;
+
     /// <summary>Mode words that toggled the direction and reset the FIFOs and the count.</summary>
     public long Resets { get; private set; }
 
@@ -210,9 +225,34 @@ public sealed class Disk : Chip, IFdcSignals
             return _lastWindow;
         }
 
+        // The device window reaches one of *two* devices: mode bit 3 asserts HDCS (the ACSI port at
+        // J301) or FDCS (the WD1772 behind it) — §4.6's table, Atari's own guide. Without it the
+        // ACSI probe's command bytes land on the floppy controller instead, which is exactly what
+        // #140 measured: the probe's TEST UNIT READY 0x00/0x80/0xA0 bytes became Read Sector
+        // commands on an empty drive, and the FDC was left BUSY by a device that was never asked.
+        if ((_mode & ModeHdc) != 0)
+        {
+            return AcsiWindow(value, isWrite);
+        }
+
         // the device window: which FDC register it reaches is the mode word's CA2:CA1
         int register = (_mode & (ModeCa2 | ModeCa1)) >> 1;
         ushort answer = _fdc.Register(register, value, isWrite, instant);
+        _lastWindow = isWrite ? value : answer;
+        return answer;
+    }
+
+    /// <summary>
+    /// The ACSI face: the port with no device on it. A write is the command block's byte and goes
+    /// nowhere (there is nothing to hand it to), a read answers the undriven bus. Neither raises
+    /// `HDINT` (the port's own interrupt, `J301.10`), because no device asserts it — which is why
+    /// TOS's ACSI probes can only end on their own time-out, and why `GPIP5` carries the floppy's
+    /// interrupt alone on this machine (`*DISKINT` = NOR of the two).
+    /// </summary>
+    ushort AcsiWindow(ushort value, bool isWrite)
+    {
+        AcsiAccesses++;
+        ushort answer = isWrite ? (ushort)0 : AcsiSilence;
         _lastWindow = isWrite ? value : answer;
         return answer;
     }
@@ -256,7 +296,10 @@ public sealed class Disk : Chip, IFdcSignals
             status |= StatusCountNotZero;
         }
 
-        if (_fdc.DataRequest(instant))
+        // Bit 2 is the *selected* device's request line: FDRQ from the WD1772 while FDCS is
+        // asserted, HDRQ from the ACSI port while HDCS is. Nothing drives HDRQ on this machine, so
+        // the bit is clear in the ACSI window even while a floppy transfer runs (`design §4.6`).
+        if ((_mode & ModeHdc) == 0 && _fdc.DataRequest(instant))
         {
             status |= StatusDataRequest;
         }
