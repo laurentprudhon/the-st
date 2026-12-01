@@ -219,11 +219,24 @@ if git worktree add --detach --quiet "$parent_tree" "$parent_sha" >"$out/parent-
     if ! diff -rq --exclude=bin --exclude=obj "$root/tools/validation-harness" "$parent_tree/tools/validation-harness" >/dev/null 2>&1; then
         cp -a "$root/tools/validation-harness/"*.cs "$root/tools/validation-harness/"*.csproj "$parent_tree/tools/validation-harness/"
         rm -rf "$parent_tree/tools/validation-harness/bin" "$parent_tree/tools/validation-harness/obj"
+        copied_harness=1
         ok "parent harness: the child's, so both sides of G8 are one instrument"
     fi
     if ( cd "$parent_tree" && dotnet build TheST.sln -c Release >"$out/parent-build-Release.log" 2>&1 ); then
         build_parent_release=0
         ok "parent Release: built"
+    elif [ -n "${copied_harness:-}" ]; then
+        # The child's instrument names a member the parent's machine does not have (a row this landing
+        # added). Then the two sides cannot share one instrument, and the parent's own is the only one
+        # that compiles against it — G8 measures the same *machine*, which is what the bar is about.
+        git -C "$parent_tree" checkout -- tools/validation-harness
+        rm -rf "$parent_tree/tools/validation-harness/bin" "$parent_tree/tools/validation-harness/obj"
+        if ( cd "$parent_tree" && dotnet build TheST.sln -c Release >"$out/parent-build-Release.log" 2>&1 ); then
+            build_parent_release=0
+            ok "parent Release: built with the parent's own harness (the child's names a member it lacks)"
+        else
+            bad "parent Release build failed — see $out/parent-build-Release.log (G8 cannot be subtacted from nothing)"
+        fi
     else
         bad "parent Release build failed — see $out/parent-build-Release.log (G8 cannot be subtacted from nothing)"
     fi
@@ -339,9 +352,10 @@ if [ "$build_child_release" -eq 0 ] && [ -f "$parent_tree/tools/validation-harne
             bad "G8 pair $pair: a boot produced no run.state — see $out/g8/p$pair-*.log"
             continue
         fi
-        printf '%s\t%s\t%s\t%s\t%s\n' "$pair" \
+        printf '%s\t%s\t%s\t%s\t%s\t%s\t%s\n' "$pair" \
             "$(state_of "$p_state" frame_mean_ms)" "$(state_of "$p_state" frame_n)" \
-            "$(state_of "$c_state" frame_mean_ms)" "$(state_of "$c_state" frame_n)" >>"$pairs_tsv"
+            "$(state_of "$c_state" frame_mean_ms)" "$(state_of "$c_state" frame_n)" \
+            "$(state_of "$p_state" frame_mean_on_desktop_ms)" "$(state_of "$c_state" frame_mean_on_desktop_ms)" >>"$pairs_tsv"
     done
 
     if [ "$g8_runs_ok" -eq 1 ]; then
@@ -350,12 +364,15 @@ import sys
 path, slack, budget = sys.argv[1], float(sys.argv[2]), float(sys.argv[3])
 rows = []
 for line in open(path):
-    pair, pm, pn, cm, cn = line.rstrip("\n").split("\t")
-    rows.append((int(pair), float(pm), int(pn), float(cm), int(cn)))
+    fields = line.rstrip("\n").split("\t")
+    pair, pm, pn, cm, cn = fields[:5]
+    pmed = float(fields[5]) if len(fields) > 5 and fields[5] not in ("", "0.00") else 0.0
+    cmed = float(fields[6]) if len(fields) > 6 and fields[6] not in ("", "0.00") else 0.0
+    rows.append((int(pair), float(pm), int(pn), float(cm), int(cn), pmed, cmed))
 problems = []
 if not rows:
     problems.append("no pair completed")
-for pair, pm, pn, cm, cn in rows:
+for pair, pm, pn, cm, cn, _pmed, _cmed in rows:
     if pn != cn:
         problems.append(f"pair {pair}: frame_n differs ({pn} vs {cn}) — not a comparison")
     # the budget is judged on the median too: one noisy pair has been measured at 10.28 ms on a tree
@@ -367,7 +384,7 @@ childs = sorted(r[3] for r in rows)
 median_child = childs[len(childs) // 2] if len(childs) % 2 else 0.5 * (childs[len(childs) // 2 - 1] + childs[len(childs) // 2])
 if median_child > budget:
     problems.append(f"median frame {median_child:.2f} ms above the {budget:.1f} ms budget")
-deltas = sorted(c - p for _, p, _, c, _ in rows)
+deltas = sorted(c - p for _, p, _, c, _, _, _ in rows)
 median = deltas[len(deltas) // 2] if len(deltas) % 2 else 0.5 * (deltas[len(deltas) // 2 - 1] + deltas[len(deltas) // 2])
 if median > slack:
     problems.append(f"median delta {median:+.2f} ms > parent + {slack:.1f} ms")
@@ -375,6 +392,8 @@ print("parent " + " / ".join(f"{r[1]:.2f}" for r in rows)
       + " vs child " + " / ".join(f"{r[3]:.2f}" for r in rows)
       + f" ms at n {rows[0][2]}, deltas " + " / ".join(f"{d:+.2f}" for d in deltas)
       + f", median {median:+.2f} ms, frames median {median_child:.2f} ms"
+      + " · on the desktop " + " / ".join(f"{r[5]:.2f}" for r in rows)
+      + " vs " + " / ".join(f"{r[6]:.2f}" for r in rows)
       + ("\tPASS" if not problems else "\tFAIL: " + "; ".join(problems)))
 PY2
 )
