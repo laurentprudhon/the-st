@@ -445,18 +445,22 @@ else
 fi
 
 # ---- the boot: the desktop, and the boot's half of G3, G5 and G6 ---------------------------
-# 800 frames is the measured boot with room to spare: EmuTOS reaches the desktop at frame 574 on
-# this image, and the harness runs 150 more frames to let the AES event loop settle before it reads
-# the OS's own counters. `boot` exits 0 only when the desktop was reached AND G5 and G6 are green,
-# so this row is three gate rows in one run. Debug, because G3's assertions exist only there.
+# 1 400 frames is the measured boot with room to spare: #140 made the device probing honest, so EmuTOS
+# now waits out its own probes — the floppy's on an empty drive (1.5 s a poll, TEAC §12.2(1)) and the
+# ACSI port's silence (3 s) — and the desktop is executed at frame 1 123 instead of 602, where a
+# fabricated `GPIP` read had been answering "the device finished" on the first poll. The harness then
+# runs 150 more frames to let the AES event loop settle before it reads the OS's own counters, and the
+# rate window starts 100 frames into the desktop (see `BootCommand`'s note). `boot` exits 0 only when
+# the desktop was reached AND G5 and G6 are green, so this row is three gate rows in one run. Debug,
+# because G3's assertions exist only there.
 #
 # #125 moved this row's pair by one frame and by the drive bitmap: with the real Disk chip the probe is
 # *answered* — the drive is there, the motor spins, TRACK0 is true — so TOS registers two drives
 # (`_drvbits` $03) and its boot-sector read against an empty drive is what fails, where the stub
-# answered silence and TOS registered none. Desktop at 603 (was 602); the new digest is quoted on the
-# ticket and awaits the owner's re-bless.
+# answered silence and TOS registered none. #140 moved it by 521 frames and doubled the records; the
+# digest is quoted on the ticket and awaits the owner's re-bless.
 step "boot — EmuTOS to the GEM desktop (G5, G6), assertions silent through it (G3)"
-if harness Debug boot --frames 800 --out "$stampdir/boot" >"$stampdir/boot.log" 2>&1; then
+if harness Debug boot --frames 1400 --out "$stampdir/boot" >"$stampdir/boot.log" 2>&1; then
     desktop=$(grep -oE 'reached the desktop at [0-9]+' "$stampdir/boot/run.report" | head -1)
     ok "boot: ${desktop:-reached the desktop}"
     if grep -q "ASSERTION" "$stampdir/boot.log" "$stampdir/boot/run.state" 2>/dev/null; then

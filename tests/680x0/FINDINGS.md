@@ -274,6 +274,27 @@ The SCU's boot chain moved with the wake count *identical* — 3 505 393 → 3 5
 2026-12-01**, asked with both shas before the commit; the block that moved nothing (`5513479`, the combiner) is
 the control.
 
+**#140's pair, the fifth shape — the machine that reads the device answer changed.** The MFP's `GPIP` read
+became the datasheet's multiplexer (the data register's latch for outputs, the input buffers for inputs) and
+`GPIP5` got its driver (the WD1772's `INTRQ` through the GSTMCU's NOR) — but only after the two devices behind
+that line learned to retire what a poll waits for: `$FF8606` bit 3 (`HDCS`) now puts the ACSI port on the
+device window instead of the flip-flop controller, and the port answers its own silence. The boot is then
+EmuTOS's honest device probing, and it costs its own time: **8 751 322 instructions** (was 4 151 993),
+**20 922 499 bus cycles** (10 385 890), **30 274 560 digest words** (15 299 269), 40 487.4 pops a frame
+(34 335.2), and the desktop text first executed at **frame 1 123** (602) — on `boot --frames 1400`, which the
+canonical run now is, because the desktop arrives after the probes rather than before them. `run.digest`
+`f59fc824801fa3150075fb0b63bd1197347c7aa239b1bd69abed17162895839d`, `run.stream`
+`7fa731ad257e5b3c023d44add984f6c85aa553e8d834c6df93c509ad038bfee2`; the run still stops 150 frames after the
+desktop (frame 1 273), and `desktop_frames_sampled` is 1126. The witness moved with it and for a stated
+reason: the guest's polls now read `GPIP` while they wait, so the MFP is woken by those bus cycles —
+`boot-mfp-wakes` **41 217 → 82 962** (first moved at frame 1), `boot-scu-wakes` **3 505 393 → 4 153 318**,
+`scu-scripted` 15 112 lines → 15 112 with 11 moved in the `reason` column (first divergent instant
+1 105 944), `mfp-scripted` 4 738 lines → 4 738, 0 moved. **The ticket's own A1 was built, measured and
+reverted**: refusing a search on an empty drive with Record Not Found at four nominal revolutions makes TOS
+retry the read six times where it abandons a timed-out one, and the desktop moved *back* to frame 1 395 with
+4.8-second stalls in `timeout_gpip`; the empty drive keeps its hang (TEAC §12.2(1)), which is the owner's
+ruling of 2026-11-28. The pair is **measured and posted on #140, and the blessing is the owner's**.
+
 **The corpus is closed on both columns, so what is left there is not a family's.** The two corpora's
 own disagreements, which must never be subtracted from MAME's, are the whole of CLK's residue and they
 are now measured per shape (row 81's session, `--clocks` grouped by the record's own operand text):

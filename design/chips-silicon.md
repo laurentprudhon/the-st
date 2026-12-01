@@ -173,23 +173,38 @@ in the first and merely economical in the second).
 
 ### 4.3 The MFP's open half, with its number
 
-The port's read-multiplexer — "when the `GPIP` is read, data will be passed directly from the bits of the
-data register for pins which are defined as outputs", input pins "from the input buffers" — was built,
-measured and **not landed**. EmuTOS's `bios/mfp.c`'s `timeout_gpip` polls `GPIP` bit 5 for the FDC's
-`INTRQ`, and once the read answers the pins, TOS's floppy and ACSI probes become honest: they wait for a
-completion this machine's FDC and ACSI models do not deliver, and the boot never reaches the desktop in
-1 600 frames (a 4-second retry loop at `e02fe4`, `f131-330@e02fe4/4000ms` and its repeats), against frame
-603 on the blessed tree — 602 by #141's executed-text definition — with the pair then blessed, `01dd3918…` /
-`f4b8d6ff…`, byte-identical (the pair since `#135`, 2026-12-01, is `9237fee6…` / `3b63f6b8…`, and `#134`'s
-was `a1bf6a9c…` / `054b88c3…`; `#94`'s
-placement moved it first the same day). `#125` measured the same
-trap from the other side, with `GPIP5` alone, and left `Disk.cs`'s comment as the record.
+**The port's read-multiplexer — "when the `GPIP` is read, data will be passed directly from the bits of the
+data register for pins which are defined as outputs", input pins "from the input buffers" — landed on
+2026-12-01 (#140), after two refusals and one measurement that overturned the second.**
 
-So the model keeps Hatari's shape (one register byte, the input bits written by the drivers) and the
-**datasheet's write semantics** (the whole byte), which is a hybrid: it has the read-modify-write corner the
-study calls worth having, and it does not have "a write to the data register does not change an input
-buffer". The next ticket that owns #130's acknowledge path lands the multiplexer *and* the `FDINT` driver
-together, and `check-gpip-port`'s two `note` lines are what it turns into assertions.
+`#137` built it, measured it and **withdrew it**: EmuTOS's `bios/mfp.c`'s `timeout_gpip` polls `GPIP` bit 5
+for the FDC's `INTRQ`, and with the read answering the pins the probes became honest and waited for
+completions the machine did not deliver — no desktop in 1 600 frames, a 4-second retry loop at `e02fe4`
+(`f131-330@e02fe4/4000ms` and its repeats), against frame 603 on the tree blessed then. The diagnosis it
+wrote down was that the devices had to learn to retire what the probes wait for.
+
+`#140` found the actual defect by measurement, and it was not the floppy controller: **the ACSI probe's CDB
+bytes were reaching the WD1772**, because mode bit 3 (`HDCS`) was ignored and every device-window access went
+to the FDC. The probe's `$80`/`$A0`/`$C0` bytes executed as floppy commands against a drive with no diskette,
+which hung BUSY and dropped the commands behind it. With the port on the window (`$FF8606` bit 3; the
+undriven bus answers `$FF`, which is what retires TOS's `send_command`), with `GPIP5` driven by the WD1772's
+`INTRQ` through the GSTMCU's NOR, and with the read the datasheet's multiplexer, the boot runs EmuTOS's honest
+device probing and reaches the desktop.
+
+**And the ticket's own first slice was built, measured and reverted.** It asked for the FDC to *refuse* a
+search it cannot complete on an empty drive (Record Not Found at four revolutions). Built, it makes TOS retry
+the read six times where it abandons a timed-out one: the desktop moves from frame 1 123 to **1 395**, with
+4.8-second stalls in `timeout_gpip` that the honest machine does not have. The empty drive keeps its hang —
+TEAC §12.2(1), Hatari's `"will wait forever"` note, the owner's ruling of 2026-11-28 — and what changed is
+that nothing else answers in its place. `#125` had measured the same trap from the other side, with `GPIP5`
+alone, and left `Disk.cs`'s comment as the record.
+
+**The price is the boot's own time, and it is the pair's fifth movement.** `boot --frames 1400` (the run now
+stops 150 frames after the desktop, at frame 1 273): `run.digest` `f59fc824…` / `run.stream` `7fa731ad…`,
+desktop text first executed at **frame 1 123** (was 602), 8 751 322 instructions (4 151 993), 20 922 499 bus
+cycles (10 385 890), 30 274 560 digest words (15 299 269), 40 487.4 pops a frame (34 335.2). It is the
+*fifth* shape a fold has, and the one before `#125`'s kind is closest to: a machine that changed, because its
+device answer changed. Measured and posted on #140; the blessing is the owner's.
 
 ## 5. The System Control Unit, read back through its own campaign (#133–#135)
 

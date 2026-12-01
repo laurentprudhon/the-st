@@ -34,12 +34,15 @@ silicon* ([#82](https://github.com/laurentprudhon/the-st/issues/82)). Shape:
 - **The campaign is a re-expression under a closed corpus.** The gate is closed on both columns — MAME
   `317 500 / 317 500` state *and* exact-clock, 127 of 127 files — and CLK stands beside it at 863 265
   state / 819 372 exact-clock with its residue classes measured to be conventions, at its ceiling. The
-  blessed fold pair is `run.digest` `9237fee6…` / `run.stream` `3b63f6b8…` (re-blessed seven times by the
+  blessed fold pair is `run.digest` `f59fc824…` / `run.stream` `7fa731ad…` (re-blessed eight times by the
   `#92`, `#94`, `#125`, `#134` and `#135` rulings — a placement the die has differently is the one exception,
   rows 82 to 86; `#125`'s is a machine that changed, `#94`'s `LEA`/`PEA` a *placement the machine answers*
   (row 86), `#134`'s the System Control Unit's refresh payload, which is neither: a record's value, with every
   count in the run identical, and `#135`'s a **load** whose answer changed — `$FF8901` stopped answering the
-  idle image and answers `SCNTL`, with one divergent instant and 466 instructions of 4 152 459),
+  idle image and answers `SCNTL`, with one divergent instant and 466 instructions of 4 152 459; `#140`'s,
+  the eighth, a *machine* whose device answer became honest — `GPIP`'s read is the datasheet's multiplexer
+  and `GPIP5` its driver, so EmuTOS waits out its probes: 8 751 322 instructions, 20 922 499 bus cycles
+  and desktop text first executed at frame 1123, on a `boot --frames 1400`),
   the desktop text first executed at frame 602,
   `_frclock_at_desktop` 596, 34 335.2 pops a frame; `validate.sh` PASS with **G8 8.94 ms at n 751**.
   The desktop figure is read from the instruction observer and not from a once-a-frame PC sample (#141):
@@ -563,11 +566,11 @@ Three layers, three kinds of code, and none of them a table:
 - **A public member outside the frozen list** — added, renamed, or missing — fails #85's reflection test.
 - **Any corpus record moves**: MAME must hold `317 500 / 317 500` on state *and* exact-clock, CLK must
   hold 863 265 with an identical red-file set, at every landing.
-- **The fold pair moves** (`9237fee6…` / `3b63f6b8…`, desktop text first executed at frame 602,
-  34 335.2 pops) — a bug report, on the spot, not a re-bless (a placement the *die* has differently is
-  the one exception, and it is the owner's to bless: `#92` row 82, `#94` rows 83 to 86, `#125` on
-  2026-11-30, `#134`'s payload the same day, `#135`'s `SCNTL` load on 2026-12-01), and a desktop figure read
-  from the once-a-frame PC sample is
+- **The fold pair moves** (`f59fc824…` / `7fa731ad…`, desktop text first executed at frame 1123,
+  40 487.4 pops, on `boot --frames 1400`) — a bug report, on the spot, not a re-bless (a placement the *die*
+  has differently is the one exception, and it is the owner's to bless: `#92` row 82, `#94` rows 83 to 86,
+  `#125` on 2026-11-30, `#134`'s payload the same day, `#135`'s `SCNTL` load on 2026-12-01, `#140`'s
+  device answer), and a desktop figure read from the once-a-frame PC sample is
   not evidence of anything (#141).
 - **G8 above `parent + 0.3 ms`** at equal `frame_n` over 3 interleaved Release pairs, or above 10 ms —
   the re-expression cost more than the machine can pay.

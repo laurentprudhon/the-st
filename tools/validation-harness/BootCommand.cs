@@ -356,11 +356,19 @@ internal static class BootCommand
                     // The rate window is whole frames once the desktop is up — the PC wanders through the
                     // AES event loop and in and out of the desktop's text, so the window is a frame count,
                     // not a condition on the program counter.
-                    if (frame == desktopFrames + 1)
+                    //
+                    // It starts **100 frames in**, not on the desktop's own frame (#140's measurement).
+                    // "The desktop" is the frame the guest first *executes* its text (#141), and that frame
+                    // can still be a transition: the AES is painting and the last device probe is running,
+                    // and a window placed on it read 3 990 groups and 399 DE records a frame against the
+                    // catalogue's 4 000/400 — a 0.25 % deficit that was the transition, not the machine (the
+                    // same run measures exactly 4 000/400 a hundred frames later). G5 asserts the
+                    // steady-state rate the catalogue names, so the window belongs in the steady state.
+                    if (frame == desktopFrames + 101)
                     {
                         rateFrom = RateSample.Of(machine);
                     }
-                    else if (frame == desktopFrames + 1 + RateWindow)
+                    else if (frame == desktopFrames + 101 + RateWindow)
                     {
                         rateTo = RateSample.Of(machine);
                     }
@@ -441,16 +449,21 @@ internal static class BootCommand
 
         if (rateFrom is { } from && rateTo is { } to)
         {
-            long windowFrames = RateWindow;
             g5Green = true;
+            // The window is four *frames asked for*, but `Engine.Run(t)` stops at the last instant it
+            // drained, so the two samples can sit a few microseconds inside their boundaries and the
+            // counts then belong to slightly different spans. The rates are therefore divided by the
+            // span the samples actually cover, in frames.
+            long windowTicks = to.Time - from.Time;
+            double windowFrames = windowTicks / (double)TheST.Machine.Ticks.Frame;
             foreach ((string name, long measured, long designed) in new[]
             {
-                ("video groups", (to.Groups - from.Groups) / windowFrames, 4_000),
-                ("DE records", (to.DeRecords - from.DeRecords) / windowFrames, 400),
-                ("video chunks", (to.Chunks - from.Chunks) / windowFrames, 4_000),
-                ("Timer B counts", (to.TimerBCounts - from.TimerBCounts) / windowFrames, 200),
-                ("HBL (per 2 frames)", (to.Hbl - from.Hbl) * 2 / windowFrames, 625),
-                ("VBL", (to.Vbl - from.Vbl) / windowFrames, 1),
+                ("video groups", (long)Math.Round((to.Groups - from.Groups) / windowFrames), 4_000),
+                ("DE records", (long)Math.Round((to.DeRecords - from.DeRecords) / windowFrames), 400),
+                ("video chunks", (long)Math.Round((to.Chunks - from.Chunks) / windowFrames), 4_000),
+                ("Timer B counts", (long)Math.Round((to.TimerBCounts - from.TimerBCounts) / windowFrames), 200),
+                ("HBL (per 2 frames)", (long)Math.Round((to.Hbl - from.Hbl) * 2 / windowFrames), 625),
+                ("VBL", (long)Math.Round((to.Vbl - from.Vbl) / windowFrames), 1),
             })
             {
                 bool exact = measured == designed;
@@ -751,7 +764,7 @@ internal static class BootCommand
     /// chips that produce it. A sample is a whole-frame boundary; the row divides two samples by the
     /// number of frames between them, so a rate that is right per frame cannot be right by accident.
     /// </summary>
-    readonly record struct RateSample(long Groups, long DeRecords, long Chunks, long TimerBCounts, long Hbl, long Vbl)
+    readonly record struct RateSample(long Groups, long DeRecords, long Chunks, long TimerBCounts, long Hbl, long Vbl, long Time)
     {
         internal static RateSample Of(MachineModel machine) => new(
             machine.SystemControlUnit.GroupDeliveries,
@@ -759,7 +772,8 @@ internal static class BootCommand
             machine.Video.ChunkWrites,
             machine.Timers.DeCounts,
             machine.SystemControlUnit.HblRecords,
-            machine.SystemControlUnit.VblRecords);
+            machine.SystemControlUnit.VblRecords,
+            machine.Engine.MachineTime);
     }
 
     static bool ManifestAccepts(string manifestPath, string file, string sha256)
