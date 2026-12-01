@@ -89,6 +89,14 @@ internal static class Program
                 return 1;
 #endif
 
+            case "check-sound-boundary":
+#if DEBUG
+                return SoundChecks.Run();
+#else
+                Console.Error.WriteLine("check-sound-boundary: the check runs the machine's clock — Debug only, with the rest of the harness's chip rows");
+                return 1;
+#endif
+
             case "check-ipl":
 #if DEBUG
                 return CombinerChecks.Run();
@@ -216,6 +224,9 @@ internal static class Program
               check-ipl                          #135: the nine interrupt inputs and the three levels
                                                  the manual prints — the 74LS148's one code, and the
                                                  four nets that enter the package and own no lane
+              check-sound-boundary               #135: the memo's four registers, the count == top
+                                                 equality and its held condition, the mid-frame top
+                                                 write, and SINT's 480 ns record pair
               check-scu-trace [--re-bless] [--scripted-only | --boot-only] [--boot N]
                                                  #132: the witness — one line per System Control Unit
                                                  wake (a golden), and the boot's per-wake hash chain.

@@ -179,6 +179,15 @@ public sealed partial class SystemControlUnit : Chip
             WakeLoops++;
             ConsumeBusRecords();
 
+            // the request's cursor is only worth moving while the channel plays: a stopped channel's
+            // requester asks for nothing, and this chip wakes 38 002 times a frame — a wire lookup
+            // and a ring search on every one of them costs G8 a fifth of its budget for a log that
+            // is empty on every run this machine makes today
+            if (SoundEnabled)
+            {
+                ConsumeSoundRequest();
+            }
+
             while (NextEvent() <= Clock)
             {
                 HandleEvent(Clock);
@@ -196,7 +205,12 @@ public sealed partial class SystemControlUnit : Chip
             }
 
             long due = NextEvent();
-            await WaitFor(_answerInstant >= 0 ? Math.Min(due, _answerInstant) : due, Wires.Bus, _busSeenSeq);
+            await WaitFor(
+                _answerInstant >= 0 ? Math.Min(due, _answerInstant) : due,
+                Wires.Bus, _busSeenSeq,
+                SoundEnabled ? Wires.SoundRequest : default, _sreqSeq,
+                default, 0,
+                default, 0);
         }
     }
 
@@ -229,6 +243,42 @@ public sealed partial class SystemControlUnit : Chip
     }
 
     /// <summary>
+    /// The sound request's last record seen. A cursor and not a count: the subscription is what
+    /// wakes this chip when the level moves, and the cursor is what makes each record act once.
+    /// </summary>
+    long _sreqSeq = long.MinValue;
+
+    /// <summary>
+    /// Drains `SREQ`'s records up to this chip's clock. The level itself is read from the wire
+    /// (`Pads.SREQ`, sampled at the chip's own clock); this scan only keeps the subscription's
+    /// cursor honest, so a record already applied can never fire the awaiter a second time.
+    /// </summary>
+    void ConsumeSoundRequest()
+    {
+        ValueLog request = Engine.Log(Wires.SoundRequest);
+
+        for (int index = request.IndexAfter(_sreqSeq); index >= 0 && index < request.Count; index++)
+        {
+            Record record = request[index];
+            if (record.Instant > Clock)
+            {
+                break;
+            }
+
+            _sreqSeq = record.Seq;
+        }
+    }
+
+    /// <summary>
+    /// Whether the address path owes this channel a refill slot: an internal slot outside the
+    /// display window while the request stands (`SADSEL = ~HDE1 &amp; SREQ`, sheet 20) **and** the
+    /// channel plays. The second term is the requester's, not the select's: a stopped channel's
+    /// FIFO asks for nothing, so a standing request with `SCNTL`'s enable clear must not make this
+    /// chip wake every window for a word nothing wants.
+    /// </summary>
+    bool SoundSlotIsOwed() => SoundEnabled && !_de && Pads.SREQ;
+
+    /// <summary>
     /// Every instant the chip's own counters have an opinion about: the <c>DE</c> edges of the window,
     /// the group boundaries inside it, the end of the line, and the <c>HBL</c> pulse's release.
     /// </summary>
@@ -240,6 +290,22 @@ public sealed partial class SystemControlUnit : Chip
         if (_hbl && _hblReleaseAt >= Clock && _hblReleaseAt < next)
         {
             next = _hblReleaseAt;
+        }
+
+        // the sound channel's own two dates: the pulse's release, and the refill slot the address
+        // path grants this chip while `SREQ` stands outside the window and the channel plays
+        if (_sintReleaseAt >= Clock && _sintReleaseAt < next)
+        {
+            next = _sintReleaseAt;
+        }
+
+        if (SoundSlotIsOwed())
+        {
+            long slot = SoundSlotAt();
+            if (slot < next)
+            {
+                next = slot;
+            }
         }
 
         bool active = _line >= FirstActiveLine && _line < FirstActiveLine + ActiveLines;
@@ -284,6 +350,18 @@ public sealed partial class SystemControlUnit : Chip
             _hbl = false;
             _hblReleaseAt = -1;
             RecomputeIpl(instant);
+            return;
+        }
+
+        if (_sintReleaseAt >= 0 && instant == _sintReleaseAt)
+        {
+            ReleaseSoundInterrupt(instant);
+            return;
+        }
+
+        if (SoundSlotIsOwed() && instant == SoundSlotAt())
+        {
+            SoundSlot(instant);
             return;
         }
 
@@ -348,13 +426,13 @@ public sealed partial class SystemControlUnit : Chip
         _groupIndex = 0;
         _de = false;
 
-        // The three counters' clocks, each where the design puts it: the video address reloads from
-        // the base plus this line's offset (`FRAME`'s pulse and `WLOC*`, §5.3), the refresh walk is
-        // arithmetic on the 2 µs tap and is anchored one expiry in four (§12), and the sound counter
-        // takes the word a line granted `SREQ` (sheet 17; the requester is #135's).
+        // The two counters whose clock is the line's, each where the design puts it: the video
+        // address reloads from the base plus this line's offset (`FRAME`'s pulse and `WLOC*`, §5.3),
+        // and the refresh walk is arithmetic on the 2 µs tap, anchored one expiry in four (§12).
+        // The sound counter's clock is not the line's and never was: it is the granted slot, served
+        // by `SoundSlot` while the channel plays (#135).
         BeginVideoLine();
         AdvanceRefresh(instant);
-        AdvanceSound(Pads.SREQ ? 1 : 0);
 
         // The refresh row is anchored once in four lines — the cadence the witness was built around, 78
         // records a frame — because the owner kept the records: "not many records a frame, i revert my
@@ -768,6 +846,16 @@ public sealed partial class SystemControlUnit : Chip
             return;
         }
 
+        // ---- the sound channel's own registers (the memo's map: $FF8901, $FF8903–13) ------
+        // `$FF8900–$FF89FF` used to fall through to the block's flat array (a latch nothing read
+        // back). The memo's ten addresses are the channel's now; the rest of the page keeps the
+        // block's behaviour, because the memo's map does not name it and no software in the corpus
+        // reads it.
+        if (AccessSoundChannel(instant, address, isWrite, ref data, writeValue))
+        {
+            return;
+        }
+
         if (address < 0xFF9000)
         {
             AccessShifterOrDma(instant, address, size, isWrite, lane, writeValue, ref data, ref faulted);
@@ -946,6 +1034,10 @@ public sealed partial class SystemControlUnit : Chip
         _hblReleaseAt = -1;
         _videoAddress = 0;
         _soundAddress = 0;
+        _soundFrameBase = 0;
+        _soundFrameTop = 0;
+        _sintReleaseAt = -1;
+        _soundWindow = -1;
         _refreshRow = 0;
         _busAddress = 0;
     }

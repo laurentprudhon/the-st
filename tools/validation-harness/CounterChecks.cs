@@ -333,7 +333,7 @@ internal static class CounterChecks
 
     static void TheSoundCounter()
     {
-        Console.WriteLine("the sound counter — `SNDCLK` is the granted slot, and nothing grants one yet (sheet 17, #135)");
+        Console.WriteLine("the sound counter — `SNDCLK` is the granted slot, and this machine grants none (sheet 17)");
 
         var idle = new Bench();
         idle.RunTo(3 * SystemControlUnit.LineTicks);
@@ -342,14 +342,20 @@ internal static class CounterChecks
             "with `SREQ` low the counter holds its reset value — a counted zero, not a guessed rate",
             $"${idle.Scu.SoundAddress:X5} after three lines (no requester on this machine)");
 
+        // #135 replaced this row's expectation. It used to assert one word *a line* — the grain the
+        // model took for want of a per-slot event — and a line with `SREQ` standing gave two bytes.
+        // The counter's clock is the granted slot now (`SystemControlUnit.Sound.cs`), and its rate is
+        // `check-sound-boundary`'s row: one word a slot while the channel plays. What this row still
+        // owns is the machine's own case: a standing request with the channel's enable clear fetches
+        // nothing at all, which is the counted zero the boot runs on.
         var pending = new Bench();
         pending.RequestSound(at: 100);
         pending.RunTo(2 * SystemControlUnit.LineTicks);
 
-        Check(pending.Scu.SoundAddress == 2 * 2,
-            "with `SREQ` standing the counter takes one word a line — the model's grain, not the part's cadence",
-            $"${pending.Scu.SoundAddress:X5} after two lines: 2 words × 2 bytes " +
-            "(the memo's four words back to back are the requester's, #135)");
+        Check(pending.Scu.SoundAddress == 0 && !pending.Scu.SoundEnabled,
+            "and with `SREQ` standing but `SCNTL`'s enable clear the counter still holds — nothing is playing",
+            $"${pending.Scu.SoundAddress:X5} after two lines with SREQ high: a stopped channel's requester " +
+            "asks for nothing, and the slot's owner is unchanged (check-address-path)");
         Console.WriteLine();
     }
 

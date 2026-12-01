@@ -65,13 +65,29 @@ public sealed partial class SystemControlUnit
         0xFF820A => true,   // SYNCSEL    — the sync selector's stored bit (sheet 29, study §5.6)
         0xFF820D => true,   // RLOCL      — line offset, low byte (sheet 15)
         0xFF820F => true,   // RLOCH      — line offset / line width (sheet 15)
+
+        // the sound channel's own block (the April 1988 memo's map, #135): `SCNTL`, the frame's
+        // base and top — all R/W — and the counter's read-only triple, which answers the running
+        // address rather than a latch
+        0xFF8901 => true,   // SCNTL      — sound control: bit 0 playing, bit 1 repeat
+        0xFF8903 => true,   // frame base, high byte
+        0xFF8905 => true,   // frame base, middle byte
+        0xFF8907 => true,   // frame base, low byte
+        0xFF8909 => true,   // the counter, high byte (no write net)
+        0xFF890B => true,   // the counter, middle byte (no write net)
+        0xFF890D => true,   // the counter, low byte (no write net)
+        0xFF890F => true,   // frame top, high byte
+        0xFF8911 => true,   // frame top, middle byte
+        0xFF8913 => true,   // frame top, low byte
         _ => false,
     };
 
     /// <summary>
-    /// The block's **write** nets. Two addresses in the window are read-only — the video counter's
-    /// pair, `$FF8207`/`$FF8209`, whose `RVIDBH*` twin reads the running counter rather than a latch —
-    /// and a store to either is not a store: the design draws no `W…` net, so it changes nothing.
+    /// The block's **write** nets. Five addresses in the window are read-only — the video counter's
+    /// pair, `$FF8207`/`$FF8209`, whose `RVIDBH*` twin reads the running counter rather than a latch,
+    /// and the sound counter's triple, `$FF8909/0B/0D`, which the April 1988 memo marks "read only"
+    /// because it answers the running sound address (#135) — and a store to any of them is not a
+    /// store: the design draws no `W…` net, so it changes nothing.
     ///
     /// <para>
     /// Every other address the decode accepts is latched, whether or not the design draws a write net
@@ -80,7 +96,9 @@ public sealed partial class SystemControlUnit
     /// asymmetry — no write net drawn, no read net either — seen from the other side.
     /// </para>
     /// </summary>
-    public static bool HasWriteNet(uint address) => address is not (0xFF8207 or 0xFF8209);
+    public static bool HasWriteNet(uint address) => address is not (
+        0xFF8207 or 0xFF8209 or                            // the video counter's read-only pair
+        0xFF8909 or 0xFF890B or 0xFF890D);                 // the sound counter's read-only triple
 
     /// <summary>
     /// The byte the block holds at an address, whatever the nets say. The state, for a reader who
@@ -95,6 +113,12 @@ public sealed partial class SystemControlUnit
         // is the video counter's own bytes, which is what makes them read-only rather than stored
         0xFF8207 => (byte)((_videoAddress >> 8) & 0xFF),
         0xFF8209 => (byte)(_videoAddress & 0xFF),
+
+        // the sound counter's triple is the same shape one page along: "the current value of the
+        // sound address counter" (the memo), so the state at those addresses *is* the counter
+        0xFF8909 => (byte)((_soundAddress >> 16) & 0xFF),
+        0xFF890B => (byte)((_soundAddress >> 8) & 0xFF),
+        0xFF890D => (byte)(_soundAddress & 0xFF),
 
         _ => _regs[address - 0xFF8000],
     };

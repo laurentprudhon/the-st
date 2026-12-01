@@ -255,14 +255,23 @@ else
 fi
 
 # ---- the chip's outward faces (#135) --------------------------------------------------------
-# The combiner's *table*: nine named inputs, the three levels the manual prints, and the four nets
-# that enter the package and own no lane. It runs the machine (the two simultaneous inputs and the
-# FDINT row), so it is Debug, and it takes no expectation from the chip's own helper.
+# Two rows a golden cannot carry: the combiner's *table* (nine named inputs, the three levels the
+# manual prints, and the four nets that enter the package and own no lane) and the sound channel's
+# *sentences* (the memo's four: the boundary is `count == top`, the values take effect at it, a held
+# condition makes the pre-enable writes immediate, and `SINT` is a 480 ns pulse — two records apart).
+# Both run the machine, so both are Debug; neither takes an expectation from the chip's own helper.
 step "ipl — the nine inputs, the manual's three levels, and the four nets with no lane (#135)"
 if harness Debug check-ipl | tee "$stampdir/check-ipl.log"; then
     ok "ipl: $(grep -c '   ok ' "$stampdir/check-ipl.log") assertions"
 else
     bad "ipl — see $stampdir/check-ipl.log"
+fi
+
+step "sound-boundary — the memo's registers, count == top, the mid-frame write, SINT's pair (#135)"
+if harness Debug check-sound-boundary | tee "$stampdir/check-sound-boundary.log"; then
+    ok "sound-boundary: $(grep -c '   ok ' "$stampdir/check-sound-boundary.log") assertions"
+else
+    bad "sound-boundary — see $stampdir/check-sound-boundary.log"
 fi
 
 # ---- the witness (#132) --------------------------------------------------------------------
