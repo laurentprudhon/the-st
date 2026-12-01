@@ -237,6 +237,13 @@ not a relay that could be collapsed away.
 > mouse records, 23 ms. The level the row carries into the machine is `N6850` → `GPIP4` → MFP source 6, per
 > #28's comment on #21, and Controllers owes the level and its changes, never the interrupt.
 >
+> **What drives the first row now — 2026-12-01, #21.** The joystick's four directions and its **first** fire
+> button are the only lanes here with a producer; `PEN` and `PAD0X`–`PAD1Y` have none, because **pads and the
+> pen are not emulated** (owner's instruction 2026-12-01; `design/input-path.md` §8). Those pins rest inactive
+> and a constant level changes no instant — the same treatment `walking-skeleton.md` §5 gives `GPIP`'s tied
+> lines. The row stays in the table because the pins exist on the board and the wiring is what the reader is
+> looking at.
+>
 > **The one cost at idle is the chip's own cadence, and it is not a crossing**: Controllers resumes **once per
 > matrix column** — 1 408 ticks, 15 to a pass, ≈454 resumes a frame — because the scan is the model's
 > (owner's instruction, 2026-12-01: the reader must see how the keyboard works, and the pointer is its port's

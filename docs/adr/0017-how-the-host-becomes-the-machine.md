@@ -233,6 +233,17 @@ no paddle, and the pen has nothing to point with.
 The socket is **session state, not configuration**: the machine is still one machine, and switching a socket is
 plugging, not selecting a model.
 
+> **Correction — 2026-12-01** (owner's instruction, after #21's resolution): *"we emulate the keyboard, mouse
+> and joysticks, but not pads and pen"*. The paragraph above let a **pad** cross — a d-pad, a second fire
+> button, and an analogue stick read as directions. None of that is in v1. What crosses is a **joystick**: its
+> four directions and **its first fire button**, which the keyboard controller reports as `$FE`/`$FF` records.
+> A joypad's second button (`$FF9200`'s bits) and an analogue pad or paddle (`$FF9211`–`$FF9217`) are **not
+> emulated** — those registers decode and answer the idle state of an empty port, and no host control produces
+> them (owner's instruction of 2026-12-01; `design/input-path.md` §8). The socket paragraph stands unchanged:
+> the *joystick* is plugged into whichever port the user chooses, defaulting to the second. The paddle-and-pen
+> sentence stands too, and is now one sentence with the pad. `book/part-1/1.5` §3's pad paragraph follows at
+> the next book pass.
+
 ## 4. Invariants
 
 1. **A keystroke that carries a character is typed; one that does not is sent by position.** There is no third

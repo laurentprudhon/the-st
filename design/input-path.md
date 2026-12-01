@@ -15,7 +15,8 @@ rules, the link's byte timing, the ACIA's one-byte buffer and overrun, and the c
 > **the matrix scan is modelled** (§5.2, *"the user must understand how the keyboard works"*) and **the pointer
 > and the pad are modelled as their port lines**, quadrature pairs and switches (*"same for mouse and
 > joysticks : we must write code that reflects the real hardware"*). §1, §2, §6 and §7 are ADR 0017's, ADR
-> 0016's, the study's and the board's, written down here so the build does not re-derive them.
+> 0016's, the study's and the board's, written down here so the build does not re-derive them. And one scope
+> ruling: **the keyboard, the mouse and joysticks are emulated; pads and the pen are not** (§8).
 
 Sources: `research/ikbd-implementation.md` (the protocol study, §-numbered below), `research/standard-parts-implementation.md`
 §5 (the two ACIAs, the pins, the ÷64 and ÷16 arithmetic), `design/virtual-chips.md` §7 (Controllers),
@@ -34,7 +35,7 @@ receives make and break bytes and knows nothing about characters."* So the bound
 | a character, resolved by the host's own layout and composition, plus the physical key's block | a **scancode** and the shift state its image's table requires | a cell of the matrix closes; the scan finds it and the table names the byte (§5.2) |
 | a key with no character — an arrow, a function key, a modifier | a **scancode**, by position | the same two bytes, by the same cell |
 | pointer motion in window pixels and the two buttons | **counts**, one per emulated pixel, fraction carried (ADR 0017 §3.4) | the counts advance the port's **quadrature pairs**, the scan samples them, the decoder accumulates and a record is built (§5.2) |
-| a pad's four directions and its fire buttons | the port's **four switch lines and two fire lines** | the lines are held, the scan samples them, and the record is built from what it sampled (§5.2) |
+| a joystick's four directions and its **first** fire button | the port's **four switch lines and one fire line** | the lines are held, the scan samples them, and the record is built from what it sampled (§5.2) |
 
 Three consequences are design constraints, not commentary:
 
@@ -273,8 +274,8 @@ it produces. So the model's machine side holds three things the reader can look 
 - **the reset's stuck-key scan**: at `$80 $01` the model walks all fifteen columns once and emits a **break**
   (`| $80`) for every closed cell **before** `$F1`, which is the firmware's own order and the reason a boot
   that holds a key sees `$9D`, `$F1`, `$1D`, `$38`, `$53` (§9.7);
-- **the joystick and its buttons are sampled by the same pass**, through `DR4` (directions) and `DR2`
-  (buttons), so a pad's change is reported at the next pass rather than at the host's event — the sampling
+- **the joystick and its button are sampled by the same pass**, through `DR4` (directions) and `DR2`
+  (buttons), so a joystick's change is reported at the next pass rather than at the host's event — the sampling
   instant the reader is meant to see;
 - **a report's latency is the scan's**, not the host's: a key press reaches the wire at the pass that reads
   its column, bounded by one column period.
@@ -287,15 +288,15 @@ register keeps K1 open with its probe (a scope on `DR1`), and the model's value 
 someone measures it. The rate this adds is the chip's **own** cadence, not a crossing: 15 resumes a pass,
 **one resume a column, ≈454 a frame** at 50 Hz.
 
-**The pointer and the pad are lines, not counts** — owner's instruction, same day: *"same for mouse and
-joysticks : we must write code that reflects the real hardware"*. So the four direction lines and the two fire
-lines are the model's, and the counts the host offers (ADR 0017 §3.4) enter through the hardware's own shape:
+**The pointer and the joystick are lines, not counts** — owner's instruction, same day: *"same for mouse and
+joysticks : we must write code that reflects the real hardware"*. So the four direction lines and the fire
+line are the model's, and the counts the host offers (ADR 0017 §3.4) enter through the hardware's own shape:
 
 | the line | what drives it | what the model does |
 |---|---|---|
 | `UP`, `DOWN`, `LEFT`, `RIGHT` — the port's four direction pins | **a mouse**: two **quadrature pairs** (`LEFT`/`RIGHT` one axis, `UP`/`DOWN` the other), the two lines of a pair 90° apart, so a full cycle is the Gray walk `00 → 01 → 11 → 10` | the host's counts feed a **per-axis pending count**; each column sample advances that axis's phase **one state** and takes one count off the queue — the model never fabricates a jump the real encoder cannot make |
 | the same four pins | **a joystick**: four switches to ground, any number closed at once | the host's stick state *is* the four levels; the model holds them and the scan reads them |
-| `BUTTON` / the second fire line (`DR2`) | the mouse's two buttons and the pad's two | the model holds the levels; the scan samples them in the same pass |
+| `BUTTON` / the second fire line (`DR2`) | the mouse's two buttons and a **joystick's single fire line** — the second fire line and the pad's extra buttons are the joypad's, and no pad is emulated (§8) | the model holds the levels; the scan samples them in the same pass |
 | `DR2`'s buffer select (`$01`/`$FE`) | the firmware, every column | the model **reproduces it**: while a column is driven low the joystick's pins are off `DR4` (step 1), and they return when the column is released (step 4) — which is why the stick and the mouse share those four lines without fighting |
 
 **The quadrature decode is the model's, and it is the firmware's algorithm**, not a pass-through: at each
@@ -486,12 +487,28 @@ light pen's `$FF9220`/`$FF9222` are the same chip's.
 > correction is listed here rather than fixed in a comment so that a reader of the partition audit and a
 > reader of the code meet the same sentence.
 
-The block's own fidelity is bounded by the 2026-11-01 ruling recorded on this ticket: **`$FF9200`/`$FF9202`
-are implemented, the mouse/joystick scan is implemented, and the ADC is stubbed** — reads answer a defined
-value rather than a conversion, as `design/emulator-limitations.md` G5 already records. The pad's state
-therefore has two views and one source: the IKBD's `$FE`/`$FF` records for a standard joystick, and the
-joypad register's button bits for a pad, both fed from the same host pad state of §1's third row (ADR 0017
-§3.7: the pad's socket is session state, defaulting to the second port).
+**What the block answers, and what the model does not emulate.** Two rulings, in order. The 2026-11-01 defer
+said `$FF9200`/`$FF9202` were to be implemented and the ADC stubbed; the owner's instruction of 2026-12-01
+narrowed that to a **scope**:
+
+> we emulate the keyboard, mouse and joysticks, but not pads and pen
+
+So the registers decode (they are Controllers', per the correction above) and each answers **the idle state of
+an empty port**, never a device:
+
+| the register | what the model answers |
+|---|---|
+| `$FF9200`/`$FF9202` | fire bits released, no DIP switch set — **word access only**, as `hatari/src/joy.c:403-417` has it; a byte access at `$FF9200` is refused the way the hardware refuses it |
+| `$FF9211`/`$FF9213`/`$FF9215`/`$FF9217` | a **defined constant** — the ADC's reading for nothing plugged in, never a conversion (G5) |
+| `$FF9220`/`$FF9222` | the same: decode, answer a constant, no pen |
+
+**No host path feeds any of them.** The host's stick control (ADR 0017 §3.7) produces a **joystick** — four
+directions and its first fire button — and that crosses through the IKBD's `$FE`/`$FF` records, not through
+this block. A joypad's second button, an analogue stick read as directions, a paddle and the pen are all out by
+the same instruction; ADR 0017 §3.7 carries the dated correction, and `book/part-1/1.5` §3's pad paragraph
+follows at the next book pass. **The reversal is one ruling, not a redesign**: the registers already decode, so
+a pad becomes a host control and a few bits in the scan, and a paddle becomes G5's law — which is why the
+deferral costs nothing to keep open.
 
 ## 9. Crossings and rates
 
@@ -503,7 +520,7 @@ user does"*:
 |---|---|---|---|
 | a keystroke | 2 (make, break) | 2 | 2 × 40 960 |
 | a mouse record | 3 | 3 | 3 × 40 960 |
-| a pad event | 2 | 2 | 2 × 40 960 |
+| a joystick event | 2 | 2 | 2 × 40 960 |
 | a boot's handshake | 1 out, 1 in | 2 | 2 × 40 960 |
 | idle | 0 | 0 | — |
 
@@ -543,5 +560,5 @@ needs the FIFO, the leaf or a second wake shape.
 | a title that depends on the six known reset-window pairs | §5.3 — the quirk has to be modelled, and K4's rule has to be settled first |
 | a program that measures the reset handshake | §5.1 — the one-character latency becomes observable and the value has to be argued from hardware |
 | a character in an accepted image's set that no position prints, or two positions that both print it in one block | §6's step 3 — the block table gains a row, or the join is wrong |
-| a paddle or pen title | G5 and §8's stub — the defer's reversal condition is a title that needs it |
+| a title that needs a **pad** (its second button, an analogue stick read as directions), a **paddle** or the **pen** | §8's scope: pads and the pen are out by the 2026-12-01 instruction, so a title graduates them — a host control and a few scan bits for a pad, G5's law for a paddle |
 | a host that cannot deliver composed text | ADR 0017 §8's fourth row, and §6's step 1 with it |
