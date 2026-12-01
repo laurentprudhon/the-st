@@ -221,8 +221,15 @@ public sealed partial class SystemControlUnit
         /// <summary>`HDINT` — the hard disk's interrupt: no ACSI device on this machine.</summary>
         public bool HDINT => false;
 
-        /// <summary>`FDINT` — the floppy controller's completion, the crossing U300 raises.</summary>
-        public bool FDINT => Level(Wires.FloppyDone);
+        /// <summary>
+        /// `FDINT` — the floppy controller's completion, the crossing U300 raises. **Active low**:
+        /// `Disk.Interrupt` writes 0 for asserted and 1 for released (the same convention
+        /// `Wires.FloppyDone` carries), so the pad inverts. The polarity is a finding rather than a
+        /// style: this pad read the raw level until #135's `check-ipl` drove the line and found it
+        /// answering "not asserted" at the instant the controller asserted — nothing had ever read
+        /// it, so nothing had ever seen it wrong.
+        /// </summary>
+        public bool FDINT => !Level(Wires.FloppyDone);
 
         /// <summary>
         /// `DINT` — the disk DMA's own end-of-transfer interrupt. U300 raises `RDY` and the burst is

@@ -922,19 +922,6 @@ public sealed partial class SystemControlUnit : Chip
         RecomputeIpl(instant);
     }
 
-    /// <summary><c>max(6, 4, 2)</c> — one three-lane record per change (crossings.md §4).</summary>
-    void RecomputeIpl(long instant)
-    {
-        int level = Math.Max(_mfpLevel, Math.Max(_vbl ? 4 : 0, _hbl ? 2 : 0));
-        if (level == _resolvedLevel)
-        {
-            return;
-        }
-
-        _resolvedLevel = level;
-        Write(instant, Wires.Ipl, 0x0007, (ushort)(level & 0x7));
-    }
-
     /// <summary>What the CPU sees on <c>IPL0–IPL2</c> at an instant.</summary>
     public int ResolvedLevelAt(long instant) => Engine.ValueAt(Wires.Ipl, instant) & 0x7;
 

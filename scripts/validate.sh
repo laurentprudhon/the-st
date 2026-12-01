@@ -254,6 +254,17 @@ else
     bad "counters — see $stampdir/check-counters.log"
 fi
 
+# ---- the chip's outward faces (#135) --------------------------------------------------------
+# The combiner's *table*: nine named inputs, the three levels the manual prints, and the four nets
+# that enter the package and own no lane. It runs the machine (the two simultaneous inputs and the
+# FDINT row), so it is Debug, and it takes no expectation from the chip's own helper.
+step "ipl — the nine inputs, the manual's three levels, and the four nets with no lane (#135)"
+if harness Debug check-ipl | tee "$stampdir/check-ipl.log"; then
+    ok "ipl: $(grep -c '   ok ' "$stampdir/check-ipl.log") assertions"
+else
+    bad "ipl — see $stampdir/check-ipl.log"
+fi
+
 # ---- the witness (#132) --------------------------------------------------------------------
 # The boot pair says *that* something moved and never what, and it cannot see anything the machine
 # does not record: a register nobody reads, the counters between records, `nextDeadline` at all. These
