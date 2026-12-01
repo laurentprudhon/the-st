@@ -198,7 +198,7 @@ answers and is silent where it is silent:
 | `$12`, `$08`, `$0B xx xx`, `$0F`/`$10`, `$07 xx` | **nothing** | the desktop's set-up is silent writes (§4.5); a sink that consumes their counts is the whole reason the parser stays aligned |
 | `$0D` | `$F7` + 5 | a program in absolute mode asks |
 | `$16` | `$FD` + 2 | the joystick's interrogation |
-| `$1C` | `$FC` + 6 | the clock, if §5.3 models it |
+| `$1C` | `$FC` + 6 | the clock, which §5.4 models |
 | `$87`–`$9A` | `$F6` + 7, padded | the status family: the reply minus its header is re-sendable by construction |
 | `$20`, `$21`, `$22` | **nothing** | they are the door into the 6301: with no core there is no RAM to read and no code to run, and silence is the protocol's own failure mode (§4.4) |
 | every other byte | nothing | NOPs by the document's own rule |
@@ -223,8 +223,8 @@ the reason it is worth modelling at all.
 
 > **Ruling — owner, 2026-12-01, on this ticket's question 3**: *"Q3. ok with your recommendations, but
 > check what hatari does here"*. Taken as the four values below **and** the check it asks for: §5.5 is
-> `hatari/src/ikbd.c` row by row, and it changed one row's picture — §5.3 is re-posed rather than flipped,
-> because the ruling accepted "not modelled" on a premise the check weakens.
+> `hatari/src/ikbd.c` row by row, and it overturned one row's premise — the reset window *does* have a general
+> rule there, so the row was re-posed and answered separately (*"model it"*, §5.3).
 
 Each value lands in `design/emulator-limitations.md` §7 as a dated **model choice**, never as a hardware
 fact, with the probe that would settle it.
