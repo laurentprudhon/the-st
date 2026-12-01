@@ -309,8 +309,42 @@ internal static class DiskChecks
             "and a read answers the port's undriven byte — all ones, for the device that is not there",
             $"D0 = ${bench.Machine.Cpu.D0:X2} (the silence = ${Disk.AcsiSilence:X2}; TOS's probe reads a non-zero status and stops)");
         Check((bench.Machine.Cpu.D1 & 0x0004) == 0,
-            "the status's request bit is not the FDC's while HDCS is asserted",
+            "the status's request bit is quiet in the port's window with no transfer running",
             $"status = ${bench.Machine.Cpu.D1:X4} (bit 2 clear: nothing drives HDRQ)");
+
+        // The same bit, with the FDC *asking*: a request is a level over a transfer, so it is staged on
+        // the model (a program cannot hold one) and the status word is read at that instant in both
+        // windows. FDCS must carry it, HDCS must not — the bit follows the select, not the floppy.
+        var requesting = new Bench(media: true);
+        requesting
+            .MoveB(0x07, 0xFF8800)
+            .MoveB(0xFF, 0xFF8802)
+            .MoveB(0x0E, 0xFF8800)
+            .MoveB(0xBC, 0xFF8802)       // drive A on the board's selects, side 0
+            .Stop();
+        requesting.Run(Second);
+        var rdisk = requesting.Machine.Disk;
+        long requestAt = requesting.Machine.Engine.MachineTime;
+        rdisk.Fdc.SelectDrive(requestAt, true);
+        rdisk.Fdc.SelectDensity(requestAt, true);
+        rdisk.Fdc.Register(Floppy.TrackRegisterIndex, 0, true, requestAt);
+        rdisk.Fdc.Register(Floppy.SectorRegisterIndex, 1, true, requestAt);
+        rdisk.Fdc.Register(Floppy.CommandRegister, 0x88, true, requestAt);   // Read Sector, h = 1
+        for (int step = 0; step < 4_000 && !rdisk.Fdc.DataRequest(requestAt); step++)
+        {
+            requestAt += 20_000;
+            requesting.Machine.Engine.Run(requestAt);
+        }
+
+        bool asking = rdisk.Fdc.DataRequest(requestAt);
+        rdisk.Register(6, 0x0000, true, requestAt);     // FDCS
+        ushort fdcWord = rdisk.Status(requestAt);
+        rdisk.Register(6, 0x0008, true, requestAt);     // HDCS
+        ushort acsiWord = rdisk.Status(requestAt);
+
+        Check(asking && (fdcWord & 0x0004) != 0 && (acsiWord & 0x0004) == 0,
+            "and with the FDC asking, bit 2 follows the select: set on FDCS, clear on HDCS",
+            $"FDC request = {asking} (running {rdisk.Fdc.Running}, commands {rdisk.Fdc.Commands}, sector {rdisk.Fdc.Status(requestAt) & 0xFF:x2}), status on FDCS = ${fdcWord:X4}, on HDCS = ${acsiWord:X4}");
 
         var fdc = new Bench();
         fdc
