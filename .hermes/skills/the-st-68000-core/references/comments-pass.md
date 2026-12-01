@@ -520,3 +520,12 @@ and another session's landing can move the pair before its re-bless lands — `#
 boot** in the detached worktree first: when the parent reads the same digest and stream as your child, the
 port moved nothing, the bar is stale, and the re-bless is asked for once with the commit that moved it
 named — never as your port's. Charging a session with someone else's placement re-litigates a ruled datum.
+
+And the mirror of it: **a bless names a tree, so never quote a pair measured before a rebase.** A
+concurrent session can move the bar *and* bless its own movement while your port is in flight — `#135`'s
+SCU payload did, the same day `#94`'s twelve-family batch was being graded on the tip before it. The rebase is clean,
+the corpus is closed and every `--complete` still reads 0, so nothing looks wrong; the only symptom is
+that the digest you were about to bless belongs to a tree that no longer exists. Re-run the parent's boot
+on the **new** tip (it must reproduce the new bar), then the child's, and bless what the rebased branch
+actually prints — and say in the commit that the pair was measured twice, so the next reader does not
+diff two blesses and see a ghost.

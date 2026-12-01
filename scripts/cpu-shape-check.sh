@@ -75,8 +75,18 @@ EXPECT_MAME_FILES=127
 # and 88 650 694 records are `#134`'s row's exactly, and the one divergent instant — SR 2708 → 2704 at tick
 # 1 506 200 inside `_check_read_byte` — is 466 instructions fewer (0.011 %) over the run. The owner's word,
 # asked with both shas before the commit.
-EXPECT_DIGEST=9237fee6
-EXPECT_STREAM=3b63f6b8
+# Re-blessed 2026-12-01 again, on the same day and the second time, for `#94`'s twelve one-shape families
+# (the owner asked for the re-check when a concurrent session's bless landed underneath them). This is a
+# **time** that changed and nothing else: 4 151 993 instructions and the desktop text first executed at
+# 602 are `#135`'s row's exactly, and the two movers are both cycle placements — `STOP`'s status word is
+# the decoder's queue word and no longer reads a bus cycle (2 300 records had one too many), and `DBcc`'s
+# counter-expired arm costs 14 clocks with `dbcc5`'s wasted read where the handler charged 12 (invisible
+# to the corpus: its 2 500 counters start at 40; `Steem SSE`'s table and the M68000UM both say 14). The
+# 1 109 fewer bus cycles are those two net — one added per `dbra` exit, one removed per `STOP` — and
+# 34 332.3 pops a frame against `#135`'s 34 335.2. Measured on the tree that pushes (`9383989` rebased),
+# not quoted from the pre-rebase branch, whose pair (`4ce3a66f… / 3b91556c…`) is history.
+EXPECT_DIGEST=d8fd571c
+EXPECT_STREAM=3dbfa0ed
 EXPECT_DESKTOP=602
 G8_SLACK=0.3
 G8_BUDGET=10.0

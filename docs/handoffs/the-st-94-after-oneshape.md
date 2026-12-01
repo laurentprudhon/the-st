@@ -85,11 +85,11 @@ column, not the comments, is what caught it.
 
 ## 3. What is left, in order
 
-1. **The re-bless** — the owner's: `d8fd571c…` / `3dbfa0ed…` at desktop 602, with the two behaviour
-   changes §1 names as its argument. Then `EXPECT_DIGEST`/`EXPECT_STREAM`/`EXPECT_DESKTOP` in
-   `scripts/cpu-shape-check.sh` and nothing else in that file, re-run the gate, push. **If `main` has
-   moved again since, re-measure first** — a bless names a tree, and this one has already been
-   overtaken once.
+1. ~~The re-bless~~ — **done, on the owner's word**: `d8fd571c…` / `3dbfa0ed…` at desktop 602 is the
+   bar (2026-12-01). The lesson it cost is worth keeping: the pair was first measured on `5265edc`
+   (`4ce3a66f…` / `3b91556c…`), a concurrent session then landed `#135` and re-blessed underneath it,
+   and the owner asked for the re-check rather than a quote — **a bless names a tree, so measure on the
+   tree that pushes, after the rebase, every time.**
 2. **The 36 order-test-only shapes** are the owner's, and one of them is now `DBcc`'s: an order test
    that reads the listing's own `goto`s (a per-execution order) rather than its text would close the
    loop families and this one at once. A checker change, not a work queue.
