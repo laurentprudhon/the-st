@@ -18,8 +18,15 @@ hardware question, a row in `design/emulator-limitations.md` — never a guess i
 note written for the core's author carries no `*Sources:*` line, so it can be quoted for neither a fact nor a
 structure: re-source every claim from the manual, the study or the corpus, and where the chapter's value moves a
 claim on that page, correct the page in place with a date — it is the page an ADR sends a reader to, and a chapter
-that cites it is a chapter that has not read its own sources. The plan's splits section names that page explicitly,
-otherwise the chapter silently becomes a second copy of the page it was meant to replace.
+that cites it is a chapter that has not read its own sources. **Its numbers are the first thing to distrust**: an
+epoch-1 page files calls under the wrong trap and the wrong number (`Malloc` as "GEMDOS function 72 / TRAP #14", where
+72 is `$48` and goes through trap 1), so take the *promise* from the page and the number, the dispatch and the
+implementation from the tree. The plan's splits section names that page explicitly,
+otherwise the chapter silently becomes a second copy of the page it was meant to replace. **The plan's row is where
+that page's wording enters first**: a row is written faster than a chapter and the page is the nearest prose, so a row
+copied from it carries the error into the plan, the chapter inherits it, and the second read then has to repair the
+plan's `As written` block as well as the sentence. Write each row from the primary source at the moment you write the
+row, not from the page you read last.
 
 **An approved plan's wording does not license a sentence the record does not carry.** When a planned claim outruns the
 evidence — the plan says a register behaves one way while the register row marks that case `open` — the chapter prints
@@ -81,6 +88,34 @@ Its sections, in this order, are what the owner reads:
 7. **"What this plan does not do"** — the exclusions, in the neighbours' vocabulary.
 8. **The defaults stated once** ("three chapters on one go, the command table by family, the drive states in §6"), so
    that a one-word go is actionable.
+
+**Every `file:line` a plan carries is re-read with `grep -n` immediately before it is posted.** A row's anchor is
+usually written from a window read earlier in the session, and a plan here went up with four anchors one line off —
+the file and the member right, the number wrong, which is precisely the defect the chapter then inherits and the
+gate cannot see. Grep the symbol per row, print the numbers, correct the row; the same pass catches a symbol renamed
+since the study quoted it. An anchor that cannot be located this way is an anchor that chapter cannot be written from.
+
+**A row whose mechanism no source in hand states names an open witness rather than asserting the mechanism.** Sources
+imply mechanisms they never state — a ROM header laid out as a two-byte branch followed by a reset pointer implies
+how the machine's first fetch reads it, and no document in the tree says so. Write the row as what the bytes imply,
+name the witness that would close it (an emulator's reset path, the hardware notes, a sheet), and say that a chapter
+without that witness states the implication and names the gap. An asserted mechanism is the one defect the second
+read cannot repair, because there is nothing to check it against.
+
+**A plan for apparatus says what each artefact is, in one line, before its §-table.** The owner holds the book's map,
+not the ticket's letters: a plan whose rows are `A`, `B`, `C`, `D` and whose questions are numbered invites "what are A
+B C D" before he can answer anything, and a ticket named by number gets "remind me what that ticket is about". Give
+each artefact a line — what it is, who reads it, what it renders or cites — and treat the plan as also the place where
+a reader who joined the project after the chart was drawn learns the cast. The §-tables come after that, because they
+assume it.
+
+**A plan that found the record wrong says so at its head, before the splits.** Reading for the plan recounts the
+numbers the ticket and brief assert — how many files a move touches, how many rows the register holds, how many ids
+the ledger carries, how many checks the gate runs — and a stale one is a dated correction the plan lands with the
+work, not a figure carried into a row. State each as "says X, holds Y (recounted)", because the next session quotes
+the plan. **Where the record has its own parser, use it** — `design/emulator-limitations.md`'s counts come from
+`register_states()` in `scripts/check-book-sources.py` (loaded with `importlib` after `os.chdir` to the repo root),
+which applies §10's closing list and expands span rows, and a hand regex over the state cells disagrees with it.
 
 **The answers come back as a numbered list, and they are recorded in the same comment.** PATCH a dated
 `Rulings — owner` block to the head of the plan (which of the questions was answered and how, one line each), edit the
@@ -150,16 +185,33 @@ python3 scripts/generate-book-manifest.py --check  # manifest and the README's T
 |---|---|---|
 | **structure** | no `# ` title, no `In one page` box, no numbered `## n.` section, or the last `## ` heading is not `Where this comes from` | restore the order — `book/_template.md` is the skeleton, copy it |
 | **provenance** | a numbered section carries no `*Sources:` block | cite the section, or fold the claim into one that is cited |
-| **paths** | a cited repository path, or a `](figures/…)` link, does not resolve | open the file and find the right section; a renumbered § is the usual cause. Paths in the `tos1x` and EmuTOS trees are external — listed, never resolved. **The check resolves files and figure links only — a `§` number is never validated**, so a chapter can be green with a citation whose section does not exist or does not say the thing: open every cited § yourself, and expect the second read's `wrong source` rows to be exactly that. **The same holds for a cross-reference *inside* the chapter or to a list in another document** ("§7 of the scheduler's assertions", "§6 of this chapter's own subject"): one pointed at nothing and the other at a table of eight, and no check looks at either |
-| **citations** | a `[n]` has no entry, an entry is never cited, or a chapter half-uses numbering | cite by path **or** by number, never a mixture: drop the numbering or complete it |
+| **paths** | a cited repository path, or a `](figures/…)` link, does not resolve | open the file and find the right section; a renumbered § is the usual cause. Paths in the `tos1x` tree are external — listed, never resolved — while EmuTOS's are vendored (`roms/emutos-1.4/src/`) and so are resolved like ours. **The check resolves files and figure links only — a `§` number is never validated**, so a chapter can be green with a citation whose section does not exist or does not say the thing: open every cited § yourself, and expect the second read's `wrong source` rows to be exactly that. **The same holds for a cross-reference *inside* the chapter or to a list in another document** ("§7 of the scheduler's assertions", "§6 of this chapter's own subject"): one pointed at nothing and the other at a table of eight, and no check looks at either |
+| **citations** | a `[n]` has no entry, an entry is never cited, a chapter half-uses numbering, **or the body carries any bracketed digit that is not a citation** — an array subscript like `contrl[0]` or `intin[3]` is read as an id and fails with `[0] is not in Where this comes from` | cite by path **or** by number, never a mixture: drop the numbering or complete it, and write a subscript in words ("the control array's first word") — backticks do not protect it |
 | **model-table** | a table whose header carries `state` plus `register row` or `declared` has a state outside the four words, a `declared` outside the five values, a `code` file that does not resolve, or a register id the register does not carry | fix the cell. A bare name in `code` is a file in `src/TheST.Machine/Chips/`; `—` is legal in both pointer columns. The check is header-triggered, so a new state chapter is covered by writing its table |
 | **manifest** | the file is not listed, or its `status` disagrees with the tree | `python3 scripts/generate-book-manifest.py` — one run rewrites `manifest.json` and the README's TOC and flips a new chapter's row from `planned` to `written`; run it before the gate, not after |
+| **appendix-render** | a generated appendix differs from what `book/tools/render-appendices.py` renders from the tree | run the generator; never hand-edit a generated appendix. The check is keyed on the appendix's path, and the stage in `verify-book.sh` runs the same comparison for the whole book |
 
-**`src/` is on the external list, so this project's own code is never path-checked.** The external list exists for the
-EmuTOS tree (`src/…:line`), and our code sits under the same prefix: a chapter's `src/TheST.Machine/Chip.cs` is
-*listed, never resolved*, and a typo, a renamed type or a file that moved all pass green. Before trusting the gate on a
-chapter that cites code, extract every backticked path from it and test existence yourself — a `re.finditer` over
-`\.(cs|md|json|py|sh)` plus `Path.exists()`, skipping the `tos1x`, EmuTOS and vendored trees — and fix what fails.
+**`src/` is on the external list, so this project's own code is never path-checked.** That entry was written for the
+EmuTOS tree, which is now vendored and cited from its own base — but our code sits under the same prefix: a chapter's
+`src/TheST.Machine/Chip.cs` is *listed, never resolved*, and a typo, a renamed type or a file that moved all pass green.
+Before trusting the gate on a chapter that cites code, extract every backticked path from it and test existence
+yourself — a `re.finditer` over `\.(cs|md|json|py|sh)` plus `Path.exists()`, skipping the `tos1x`, EmuTOS and
+vendored trees — and fix what fails.
+
+**Whether a citation is checked at all is decided by the prefix it starts with, so read the checker's tuples before
+promising what the gate will catch.** `EXTERNAL` is tested first and `INTERNAL` second: a target starting one of the
+external prefixes (`bios/`, `bdos/`, `vdi/`, `aes/`, `common/`, `desk/`, `system/`, `glue/`, `listings/`, `src/`,
+`include/`, `lib/`, `tools/`, `toslib/`) is counted as external and skipped, and one matching no internal prefix is
+skipped too — so **vendoring a tree into the repository does not make its citations checked** until its prefix leaves
+`EXTERNAL`. A plan that tells the owner "the gate will catch that" owes the tuple edit in the same commit and a probe
+in both directions on a copy — a real member passes, a member that does not exist fails naming its line — because the
+owner reads that sentence as a fact about the gate, and a promise the checker does not keep is the plan's own defect.
+
+**A chapter cross-refers to its neighbours by number, not by path.** `6.2 §3` is a claim a reader can follow and no
+check resolves; a backticked `book/part-6/6.6-gemdos.md` is an internal path, so a part written out of order goes red
+on its own forward references the moment the chapter before the neighbour lands. Write the number while the file does
+not exist and leave it a number once it does — the part's chapters read that way already — and treat a link into a
+sibling as a claim about a file that must exist in the same commit.
 
 **A path split across a line is not a path to the checker.** The path expression sees one backticked token on one
 line, so a `*Sources:*` line wrapped as `research/gst-shifter-` / `implementation.md` ships broken while every check
@@ -178,19 +230,33 @@ the chapters' own commit.
 document and its section, and `Where this comes from` is the bibliography. Or by number: `[2]` is item 2 of that list,
 and then every number and every entry must be cited both ways, which the gate enforces.
 
+**A chapter that prints a record's rows inherits the record's citation form.** The register's cells quote ledger ids as
+`[48]`, and copying them verbatim turns a path-cited appendix into a half-numbered chapter: the gate reports an id with
+no entry *and* entries never cited, and both quick repairs are worse than the third — dropping the brackets silently,
+or numbering fifty bibliography entries nobody reads. Render the id in the chapter's own form (`ledger 48`), say once in
+the section that needs it that those numbers are the sources appendix's table, and leave the register's own text alone.
+
 **A `*Sources:*` block may be at most seven lines.** The checker looks for the closing italics only six lines past the
 opener, so an eight-line block reads as *no provenance line at all* and the section fails a check it satisfies — the
 one failure whose message is misleading. Wrap at seven lines and merge the citations if a rewrite runs long.
+
+**A provenance block's continuation lines carry no `>`.** The marker belongs to the box and to a deep dive; put it on a
+`*Sources:*` continuation and the paragraph renders as a blockquote of its own while the line still looks right in the
+source — the citation then reads as commentary, and the gate's window counts lines that no longer form one block. Write
+the continuation flush left, with the opening `*` closed only at the end.
 
 **Never run a bulk re-wrap over a finished chapter.** A mechanical pass that joins and rewraps long prose lines also
 rewraps every `*Sources:*` continuation line; a block that grows to eight lines then fails a check the section
 satisfies, so a cosmetic tidy-up reads as a provenance failure — or, if nobody re-runs the gate, ships one. Rewrap only
 the paragraph you edited, and re-run the gate straight after it.
 
-**The gate is proven by fixtures, not by passing it.** The wrapper runs five fixtures that must each fail for their own
-reason — including `bad-model-table.md`, whose four wrong cells the `model-table` check must name — and a new check gets
-negative-tested on a real document: copy the chapter, break one cell (a retired register id is enough) and confirm the
-check fires. The defects worth catching are the ones a green run cannot see.
+**The gate is proven by fixtures, not by passing it.** The wrapper runs one fixture per check, each of which must fail
+for its own reason — including `bad-model-table.md`, whose four wrong cells the `model-table` check must name — and a
+new check gets negative-tested on a real document: copy the chapter, break one cell (a retired register id is enough)
+and confirm the check fires. **A check keyed on the file's name makes that copy pass silently**: the copy is called
+something else, the check returns early, and the green run proves nothing. Trigger on the content shape instead — the
+`_Avoid_:` line, a `row` column whose cells are register ids — or keep the file name and put the copy in a directory
+of its own. The defects worth catching are the ones a green run cannot see.
 
 **A vendor manual that covers several parts has its numbers twice, and the wrong copy reads plausibly.** Read the
 section's own scope sentence before quoting a table: one manual's "8-bit instruction timing" section belongs to the
@@ -272,8 +338,10 @@ Verdicts, and what each one obliges:
   into `overstated` to save the sentence.
 
 Every paragraph gets a row; the table is committed at `book/.audit/<the chapter's own path>.md` — a parallel tree, so
-a chapter directory holds chapters and nothing else. A chapter with a `not found` row is not done, whatever the gate
-says.
+a chapter directory holds chapters and nothing else, with the chapter's **own file name** including its number
+(`6.1-tos-as-a-product.md`, not `tos-as-a-product.md`): a path built from the title loses the prefix and the audit
+lands beside the chapter it audits under a name nothing links. A chapter with a `not found` row is not done, whatever
+the gate says.
 
 - **Brief the delegated reader like a checker, not a reviewer.** Give it the chapter path, the source list, the known
   trap (a *reading* quoted against a study's adjudication, and a stale study against a design file's correction), and
@@ -282,13 +350,34 @@ says.
   per prose paragraph, and a paragraph here is five to seven lines**: a 250–300-line chapter with seven sections and
   its deep dives is 30–45 rows, so a table of twenty for that size means it read the section headings, and a table
   that matches the paragraph count is the audit you wanted. `templates/second-reader-brief.md` is the brief this
-  project reuses — copy it and fill the chapter path and the source list.
+  project reuses — copy it and fill the chapter path and the source list. **Give it the corpus's absolute path**
+  (`tests/680x0/mame/`, and the vendored microcode under `research/vendor/`): a fresh worktree does not carry the
+  git-ignored corpora, and a reader that cannot open them cannot verify a measured column or a walk — it will mark
+  them `not found` and cost you the pass.
+- **Have each reader write its table to a scratch path and return only the counts and the non-`found` rows.** Three
+  readers over a part return eighty-odd rows of prose; asking them to answer in a file (`cache/scratch/audit-<chapter>.md`)
+  and to reply with row count, verdict counts and the non-`found` list keeps the parent's context for the work of applying
+  the findings, and it survives the child's transcript being truncated. Then copy each file to its `book/.audit/` path
+  with the `## What this audit changed` section appended — the reader cannot write there while the chapter is frozen.
+- **Every note is a finding, including the ones under `found`.** A reader puts its caveats where it noticed them: the
+  row reads `found` and the note says the chapter's phrase is loose ("48 bytes of pointers" over fields that are not
+  pointers), that a citation's range is one line off (the descriptor at `:164-167`, not `:167-172`), or that the claim is
+  true but not the path the machine takes. Read all the notes before declaring a chapter clean, and open the ranges the
+  notes name — those repairs cost one edit each and no check sees them.
 - **One reader per chapter, dispatched together, every file frozen.** A three-chapter part is three readers in one
   call, each with its own source list and trap list and the same output bound: they finish in minutes, they cannot
   see each other's findings, and one reader over three chapters returns a shallow pass on two of them. **A table is
   one row**, so a lookup chapter of 200 lines with seven tables legitimately returns 25–35 rows — a low count is not
   a shallow read when the prose paragraphs are few; a 250-line chapter of continuous prose is where 30–45 is the
   test.
+- **A generated appendix is read for its prose, not its rows.** Its tables are already proven: the render check
+  compares them to the document they came from, byte for byte, and no reader improves on that. So the delegated
+  reader gets the box and each section's written paragraphs, one row per paragraph, and the brief says the tables are
+  out of scope. Handing a reader 326 pin rows spends the pass on a spot check and returns less than the renderer
+  already knows; the written prose — the box's counts, a section's why, a split against a neighbouring chapter — is
+  the only part no script reads. **Say which was which in the audit**: "the tables are compared by the render check;
+  the box and eleven paragraphs were read" is a coverage claim that can be checked, while a table of one row per
+  paragraph over a 326-row appendix is a fabricated one.
 - **A reader misattributes row ids and sections as readily as it misreads a claim.** It will name a register row
   that belongs to a neighbouring question, and a design § one section off; the id exists and the § exists, so neither
   the gate nor a grep catches it. Check the row's *subject* against the claim and open every § the reader names. Its
@@ -326,6 +415,20 @@ says.
   coverage claim stays checkable. A corrected row's verdict is written **`overstated → fixed`** (or
   `wrong source → fixed`, `not found → fixed`) rather than overwritten with `found`: the file's value is the record of
   what the second read caught, and a clean table from a visibly repaired chapter reads as a fabrication.
+- **The verdict vocabulary is closed, and an ad-hoc brief is how it opens.** Seven readers dispatched with a
+  hand-written brief instead of the template's output block returned seven vocabularies — `partial`, `count-off`,
+  `bad-source`, `overreach`, `imprecise`, `weak`, `unsupported` — and 219 rows whose tallies could not be summed or
+  compared across chapters. Dispatch each reader with `templates/second-reader-brief.md`'s output section **verbatim**,
+  and when the tables come back mixed anyway, recompute the tally yourself by mapping each reader's word onto the five
+  (`partial`/`imprecise` → `overstated`; `bad-source` → `wrong source`; `count-off`/`overreach`/`unsupported` →
+  `wrong`), keep the reader's own word in the note, and quote only the recomputed numbers in the commit message and the
+  ticket — a tally copied from seven self-reports is several vocabularies pretending to be one. **A count is also a
+  claim: a reader's `count-off` row is `wrong` even when every sentence around it is true.**
+- **A chapter whose deliverable is a table is audited by coverage, not only by claim.** The bridge chapter that names,
+  slot by slot, the register a service ends on is checked in both directions before the reader sees it: every slot
+  number appears exactly once (a `Counter` over the rows against the image's count word) and every row names a section
+  that exists. A reader finds a wrong row; only that pass finds a slot nobody named — and the slot that goes missing is
+  usually a live one, because the holes are the rows everyone remembers.
 - **Audit the summary box against the body, not the other way round.** The `In one page` box is where an unsourced
   claim survives longest: it restates the chapter at a level where nobody re-checks it, and both a checker and a
   reader meet it first. Every sentence in the box must be a compression of a row below; a box asserting "two devices
@@ -381,6 +484,12 @@ says.
   `wrong source`, grep `book/` for the citation string before repairing one file — the same path and § are usually
   named in an earlier chapter for the same claim, and neither gate can see it, because a path check tests that the
   file exists and never that the section says it.
+- **A glossary is audited entry by entry, and its defects are the numbers and the enumerations, not the prose.**
+  Sixty short definitions read clean and still reverse a group's pixel count (four words of sixty-four bits are
+  16/32/64 pixels across the three modes, not 16/8/4), print a palette three bits wide where the register is twelve
+  bits four per channel, attribute a manual's fourteen addressing modes to the wrong two, and give a frame "seven,
+  six or three" words where the table says none, seven and three. Open the chapter's **number** for each entry, not
+  its sentence: those four were the whole substantive yield of a 59-entry read, and no gate sees any of them.
 - **An emulator is a witness, not a document.** A claim whose only support is a working emulator's behaviour is
   `implemented`, and the chapter must say so; it may not be promoted to a hardware reading by dropping the label.
   Two shapes recur: a **range** copied from the model (`$FF8A00–$FF8A3F`, the walking skeleton's decode span, against
@@ -419,9 +528,31 @@ the order):
 
 - **No stub chapters.** A chapter exists as a file when it has prose; until then it is a `status: planned` row in
   `book/manifest.json`, because an empty file a reader can open is a lie with a filename.
+- **Every markdown file under `book/` is checked as a chapter, appendices included.** The checker globs the tree, so an
+  appendix needs the same skeleton — title, `In one page` box, numbered `## n.` sections, `## Where this comes from`
+  last — and a `*Sources:*` line per section: a glossary or a pin index left as one long unnumbered list fails
+  structure, and the plan should build it in numbered sections from the start (a glossary keeps its entries' order and
+  cuts at the boundaries it already has). Two shapes follow. An appendix that copies the register must put its tables
+  under `## 2.`, `## 4.` and `## 5.`, because the register-copy check finds them by those headings. And a generated
+  appendix — pins, unknowns, sources — belongs to a script in `book/tools/` with a `--check` mode, wired into
+  `verify-book.sh` as its own stage on the manifest's pattern, so the file cannot drift from the document it renders;
+  negative-test that stage on a copy with one cell changed before trusting it. **A stage alone is not enough**: the same
+  comparison belongs in the checker as a check keyed on the appendix's own path, so a single-file run
+  (`verify-book.sh book/appendix/A-….md`) fails too — and the fixture that proves it should be the real appendix with
+  one cell broken, so the failure names that cell's line rather than "something differs". **Copy the record's
+  markdown; do not re-flow it.** A table cell can escape a pipe inside backticks (`a \| b` is one cell), so split on
+  unescaped pipes or the row truncates mid-clause and the copy is silently short; and keep each paragraph, blockquote
+  and `####` label as its own block — joining a section's lines into one paragraph buries the dated corrections that
+  qualify the table below it and turns a subheading into prose. **An appendix of a record's rows is exempt from the
+  150–600-line band** §4 sets for a prose chapter: its length is the record's, and splitting it by part destroys the
+  lookup it exists for.
 - **The manifest's title is not the H1.** It is derived from the file name (`2.5-subsystem-video.md` →
   `Subsystem video`), so a chapter whose `# ` title reads differently is not a drift the gate sees, and renaming one to
   match the other is not work; the file name is what the generator and the README's TOC follow.
+- **The file name comes from the brief's §3 row, not from the plan's prose.** A plan calls the chapter by the subject
+  it argues ("the system"); the brief's row carries the slug the manifest, the README and every handoff already cite
+  (`6.1-tos-as-a-product.md`). List the part's directory — or read the brief's row — before writing the first file, or
+  the chapter lands under a name no other document knows and the rename costs a second commit.
 - **A chapter is 150–600 lines.** Longer means it is two chapters; shorter means the deep dives are missing. A
   table-heavy chapter undercounts lines badly — 300-character rows make a 19 KB chapter read as 195 lines — so compare
   its bytes with a chapter you know rather than its `wc -l`.
@@ -439,8 +570,11 @@ the order):
   **paraphrase presented as an excerpt**, **`<param>` text reflowed into inline `//` comments**, and **"the whole
   surface" claimed over a block that elides members** — `Anchor` was absent from a class shown as the whole route to
   the machine. If members are elided for length, name them in the prose around the block.
-- **Glossary in the same commit**: a chapter that needs a term `GLOSSARY.md` lacks adds it there (and to the
-  appendix), or a later reader meets a synonym and thinks it is a second thing. An entry can also lag a *decision*:
+- **Glossary in the same commit, and in the right one of the two.** A chapter that needs a term the project's
+  `GLOSSARY.md` lacks adds it there, and the book's glossary (the appendix) gets an entry of its own when the term is
+  one a reader meets — the two files serve different readers and neither is a copy of the other, so the book's entry
+  carries the reader's wording and the project's `_Avoid_` line, not the design session's phrasing. Without that, a
+  later reader meets a synonym and thinks it is a second thing. An entry can also lag a *decision*:
   when a chapter's subject **is** the term, check the entry against the newest ADR revision rather than against
   itself — a glossary still saying "the machine has two clock domains" several revisions after a third was added is a
   contradiction no gate can see, and a chapter built on the term inherits it.
@@ -488,9 +622,14 @@ def norm_replace(text, old, new):
 
 - **Diagrams are generated**, from tables carried in the chapter, by a script in `book/tools/` that prints the table it
   drew, so a diagram cannot drift from its text: `draw-blocks.py` for a block diagram or an address map (`blocks` and
-  `edges` fences in the chapter, layout in the script, geometry audited arithmetically) and `draw-timing.py` for a
-  timing diagram (`grid`: clocks, phase width, window, slot; `signals`: row, lane, from, to, level, and optional
-  `pitch`/`count` for a cadence; `figure`: title, note). The timing tool fills every gap a lane's table leaves with
+  `edges` fences in  the chapter, layout in the script, geometry audited arithmetically) and `draw-timing.py` for a
+  timing diagram (`grid`: clocks, the grid's step in ns, window, slot; `signals`: row, lane, from, to, level, and
+  optional `pitch`/`count` for a cadence; `figure`: title, note). The same script draws a `bands` fence as a
+  to-scale bar — `start`, `end` in hex, the bar sized to the largest end — which is how a *proportion* becomes a
+  picture: an address space, or a trap table's live and dead slots. A bar over anything else a table already lists
+  needs a caption that names what to look at, or it reads as decoration. The step is a quarter clock (31.25 ns at 8 MHz),
+  which is *not* the manual's phase — a phase is the high or low half of a clock — so the fences and the captions say
+  "step". The timing tool fills every gap a lane's table leaves with
   level 0 — *a lane is low unless the table says otherwise* — and its audit is fatal on an edge off the phase grid,
   two lanes on one row, a repeat past the line, and a label on a lane. Recipe and the audit's failure modes:
   `references/schematic-figures.md`.
@@ -505,9 +644,17 @@ def norm_replace(text, old, new):
   layout keys its `cells` by stage id, so a new chain adds its own ids to `GEOMETRY` with a comment naming the
   chapter; an edge's `group` must be one of the nine `GROUPS` keys (`bus`, `memory`, `video`, `sound`, `interrupt`,
   `select`, `input`, `grant`, `storage`) or the run dies with `KeyError`; and a fence's `detail` text is printed
-  literally, so markdown emphasis ships as asterisks. To look at a finished SVG, serve its directory
+  literally, so markdown emphasis ships as asterisks and a backticked name ships with its backticks. **The canvas is
+  sized by the layout's `rows` list, not by the cells a figure uses**, so a new chain reuses the existing row indices —
+  appending rows to `rows` lengthens every figure that shares that layout, the shipped ones included. To look at a finished SVG, serve its directory
   (`python3 -m http.server <port>`, backgrounded) and screenshot a small HTML wrapper at the SVG's own width — a
   viewer at another width crops the right-hand third and reads as a missing box.
+- **A `bands` fence is an address-space chart until its `figure` fence says otherwise.** The bar's title and its 2 MB
+  ruler are hard-coded, so a proportional bar over something else — a trap table's live and dead slots — carries a
+  `figure` fence giving `title` and a `ruler` step in the same hex units as the fence, and the default path is left
+  byte-identical for the chapters that already draw the address space. The two tools' `figure` fences are **not the
+  same shape**: `draw-blocks.py` reads `key | value` rows, `draw-timing.py` reads one row `| title | note |`, and a
+  two-row fence under the timing tool prints its `note` as the picture's title.
 - **A mapping's wire count is arithmetic the caption has to agree with.** A two-column mapping of N parts onto M
   boxes with W wires says something exact: each extra wire is a part cut in half, and a converging pair is a merge.
   A caption saying "two are cut in half" over ten parts and twelve wires was wrong by one, and the chapter's own §2
@@ -558,7 +705,9 @@ A chapter is finished when its ticket is closed and the next session can start w
 1. **Regenerate, gate the whole book, then commit.** `python3 scripts/generate-book-manifest.py`, then
    `scripts/verify-book.sh` across every chapter: a per-chapter run proves neither the manifest nor the figure check.
 2. **Say in the commit message what the second read caught** — the row and verdict counts, `not found` at zero, and
-   any correction landed in an earlier chapter. That message is the only place the audits are summed.
+   any correction landed in an earlier chapter. That message is the only place the audits are summed. **Count the
+   verdicts by parsing the audit tables** (a `Counter` over the rows), never from memory: a remembered tally is wrong
+   by a dozen, and this message is what a later session quotes as the part's record.
 3. **Push under the other-writers rules** (SKILL.md: worktree, rebase, `--ff-only` into the shared tree, both refs
    printing the same sha).
 4. **PATCH the plan comment with an "As written" block** when the evidence moved a planned claim — never a second
@@ -571,7 +720,9 @@ A chapter is finished when its ticket is closed and the next session can start w
 6. **Write the next handoff** (`docs/handoffs/book-after-part-<x>.md`): the state at the pushed sha, what exists, the
    rulings that now decide arguments, the next ticket, the open items in the order they will bite, the commands, the
    traps, and the next session's first three moves. It is a dated record and is never rewritten later; it stays short
-   because the durable traps live here in this file.
+   because the durable traps live here in this file. **Write it after the session's last code commit**, or re-point its
+   head line in whatever commit lands next: the brief's first line names a sha, and one commit after it makes that
+   line false while the rest of the file reads as current.
 
 ## 8. A chapter that states what the model does (Part 4's state chapters)
 
@@ -630,7 +781,11 @@ handled can be dead three ways, and reading the switch alone misses two of them:
 **Recompute every count from the register's own tables before printing it.** The index's prose drifts: its per-chip
 sentence can disagree with the tables beneath it and with a chapter that already printed a count for one path. Parse
 `design/emulator-limitations.md`'s tables, count `open` and `unmeasurable` separately, and write the number the tables
-hold — then land the corrected sentence in the register, dated, in the same commit.
+hold — then land the corrected sentence in the register, dated, in the same commit. **Count with the gate's own
+parser, not a fresh regex**: `register_states()` in `scripts/check-book-sources.py` takes the `open` set from §10's
+closing list (span rows expanded) and reads a cell's first state word, so a hand scan of the state cells came out
+four rows short of what the copy check would enforce, and a plan built on the hand count would have printed a wrong
+total.
 
 **The book's own `unknown`s are the register's completeness test.** The chapter that indexes the record is written
 last, which makes it the one place every `unknown` the book already prints can be checked at once: `grep -rn
@@ -654,7 +809,9 @@ published pairs and `open` for its rule; another reads `measured-elsewhere, cove
 cells classifies both wrongly. Negative-test the check on a copy of the chapter four ways — drop a row, move a row
 to the other table, print a settled row, and **prove it stays silent on a `row` column of drawing rows** — before
 trusting a green run: a header-triggered check is exactly the kind that passes its own chapter and reddens a
-neighbour.
+neighbour. **The trigger is also a trap for a chapter that wants to show a selection**: print three register rows
+under a `row` header and the check reads the chapter as the copy and demands all thirty-two open ones — name the
+column `id`, print the three, and send the reader to the register's own copy for the rest.
 
 **An index chapter's prose classifies every row, and its counts sum to the table.** "Most of these are bounds" is an
 adjective standing in for a partition, and the list under it never covers the table: name the groups, name the rows
@@ -684,8 +841,9 @@ the parts settle, with the rest of the chapter unchanged.
 A picture is sourced like a claim, and there are only three ways for one to enter the book:
 
 - **`book/tools/fetch-figure.py <target> "<Commons title>" --note "<what it shows>"`** for a photograph or
-  screenshot: it pulls a 1600 px rendition and writes the provenance entry itself (Commons title and page, licence,
-  author, retrieval date, sha256). A picture cannot arrive without a record. Commons rate-limits hard — the script
+  screenshot: it fetches the rendition the API names — Commons serves only the widths on its own list, so a request for
+  1600 can come back as 1920 — and writes the provenance entry itself (Commons title and page, licence, author,
+  retrieval date, the size measured from the saved bytes, sha256). A picture cannot arrive without a record. Commons rate-limits hard — the script
   backs off, and a batch of eight figures takes a couple of minutes.
 - **A crop of a document in the tree** (Atari's drawings) goes through a script in `book/tools/` that records the
   rectangle and hashes the source, like `crop-schematic.py` does for 2.2.
@@ -697,3 +855,10 @@ A picture is sourced like a claim, and there are only three ways for one to ente
 Check a photograph's *subject* before trusting its caption: Commons titles are unreliable, and a file named for an STE
 held a 1040ST with a legible badge. If the picture is not what the chapter needs, caption it as what it is or request the
 right one — never narrate the discrepancy in the chapter (§5).
+
+**When no available picture meets the request's own acceptance criterion**, do not keep the placeholder alive and do
+not invent a caption that claims the criterion: use the best picture there is, caption it as what it actually shows,
+say in the commit message which part of the request it does not satisfy and why nothing better exists (the whole
+licence-cleared set held two of that machine, by one photographer, with the same blown-out badge), and offer the
+owner's own camera as the replacement. A pending request that no source can fill is a decision for him, and the
+figure plus its stated limitation is what lets him make it.

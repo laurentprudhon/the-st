@@ -158,6 +158,16 @@ attached.**
   get no answer; the same set as one line each — decision, recommendation, alternative — comes back submitted. Keep
   the recommendation first in every choice, keep the consequence to one sentence above the form, and if the first
   pass times out, re-ask compactly instead of proceeding on silence or splitting it into a chain of single questions.
+  **When the plan is otherwise ruled and only one detail timed out, do the ruled work and put that single question as
+  one line at the end of the reply** — the rule against building on silence protects the dependent artefact, not the
+  whole ticket. **A question that outlives the session goes into the handoff, not into hope**: a short `The owner's
+  open decisions` block — the question, its options, your recommendation, and what it gates — is what the next
+  session reads, and it stops the same question being asked from scratch a week later.
+- **Ask the pending questions in the message body, as a numbered list; keep the form for a blocking choice.** The
+  owner answers "1. … 2. …" in prose, inside the turn, and gives a one-word ruling on each line; a form carrying three
+  or four options with a sentence of consequence each came back `unanswered` twice in a session, and `unanswered` is
+  not a refusal. One line per question — the decision, your recommendation, the cost — with the consequence kept to a
+  clause in the body above; use the form only when the work genuinely stops until the choice returns.
 - **A plan comment has a shape, and the owner checks the plan against it.** The splits against every neighbouring
   chapter and part, a `§ | claim | sources | figure` row per section, one figure decision per chapter with its reason,
   the register rows listed before the prose, and three to five questions each with the consequence of its options.
@@ -205,13 +215,20 @@ carries the project's records (`adr/`, `handoffs/`, `agents/`) and stays that wa
 the root.
 
 - **A study keeps doing what it did** — evidence, labels, tiers, the register — and it gains a header line naming the
-  chapters it feeds, so a reader can follow evidence → book in one hop.
+  chapters it feeds, so a reader can follow evidence → book in one hop. **That map can be computed instead of typed**:
+  an archive index that derives it from the book's own `*Sources:*` lines cannot drift from the chapters, and it is the
+  cheaper route when a batch of studies would each need a hand-written line — the header is for a study that wants to
+  say it in its own words.
 - **The book's rule is stronger than the gate's**: every numbered section names its sources on its own line
   (`*Sources: `research/<study>.md` §x; ledger [n].*`), the claim's label travels with it, and every chapter is read a
   second time against those sources with a verdict per paragraph in `book/.audit/<the chapter's own path>.md` — a
   parallel tree, so a chapter directory holds chapters and nothing else. One line per *section*, not per paragraph:
   that is the owner's granularity, and the second read is what covers the paragraphs. `scripts/verify-book.sh` is the
-  mechanical half; the second read is not optional.
+  mechanical half; the second read is not optional. **A `*Sources:*` line's sections are claims, not a reading list**:
+  the verdict a first draft earns most often is `wrong source` — the claim cited to the section beside the one that
+  says it — so each named section is the one whose own scope sentence covers that paragraph, and the scope sentence
+  is worth re-reading before citing it (two sections of one manual can describe two different machines, and a design
+  file's "chapter 7" can be the wrong one).
 - **The book states what is true, not how we found out.** No chapter narrates a correction, a disagreement between two
   documents, or a superseded number: the reader gets the latest confirmed value, once. Where an old value is still in
   circulation and a reader will meet it, name the *consequence* — "`U201` is the keyboard link, whatever a case label
@@ -262,6 +279,13 @@ the root.
   a driver or an owner, grep the design file for its own `Correction — ` blocks and the study for `## Conflicts`; a
   chapter that quotes the inventory, or a study a later correction overtook, reproduces a defect the campaign already
   closed — and it is the error a second read is most likely to catch.
+- **Two chapters of one part disagreeing is a defect too, and the neighbour is usually where it is fixed.** A chapter
+  that restates a fact another chapter owns — a byte's lane, the order of an entry, what a "state" is — can contradict
+  it in one clause and still pass its own audit, because the audit reads sources and the neighbour is not one. Sweep
+  the part's neighbours for the facts a chapter borrows, and when two disagree do not quietly pick one: fix the one
+  that is wrong against the source in the same commit, and **file a unit or vocabulary clash as a ticket** for the
+  owner, because which of the two units moves is his ruling, not the chapter's. A part where one chapter's "state" is a
+  microword and the next's is half a clock is unreadable even though every sentence is true.
 - **When the book and a study disagree, that is a bug in one of them** — fix it in place with a date and land the
   correction in both, per the landing rules above. Never leave the reader with two answers. The fix is *silent in the
   book*: the chapter states the corrected value, the study keeps the evidence and the history, and neither one explains
@@ -285,14 +309,42 @@ the root.
 - **Part 6 (TOS) has one extra rule**: a claim about an implementation says *which* tree — real TOS 1.62 by `file:line`
   in `th-otto/tos1x` (pinned `7c6680d`; its build is byte-identical to the shipped ROM, which is what makes the source
   authoritative), EmuTOS by `file:line` in `roms/emutos-1.4/src/` (the 1.4 archive unpacked in the tree, so the path
-  opens and the checker resolves it; `roms/emutos` is not in `EXTERNAL`). EmuTOS's routine is never presented as Atari's, and `tos1x` (no licence,
-  Atari-derived) is cited, never vendored.
+  opens and the checker resolves it; `roms/emutos` is not in `EXTERNAL`). The two forms are absolute: a bare
+  `bios/startup.S:1471` is TOS 1.62, and EmuTOS is never cited bare — once the archive is unpacked the two trees share
+  file names inside one repository, so only the prefix says which system a line belongs to. EmuTOS's routine is never presented as Atari's, and `tos1x` (no licence,
+  Atari-derived) is cited, never vendored. **Read that tree outside the clone**: `git clone --depth 1` at the pinned
+  commit into the scratch directory, never into the repository, and cite the bare member path (`bios/startup.S:1399`,
+  `common/vars.S:53`) — the checker's external list already carries `bios/`, `bdos/`, `aes/`, `vdi/`, `common/`,
+  `desk/`, `system/`, `glue/` and `listings/` as trees it lists and never resolves, so the bare path is the citation
+  form and `tos1x/…` is not. The chapter names the commit in its sources; the plan's anchors are grepped first.
+  **The tree's own map is `references/tos1x-tree.md`** — the header's offsets, the two dispatchers, the trap-2 doors,
+  and the labels that are `dbf` loop counters rather than routines (`initauto` fills the auto vectors; the AUTO folder
+  is `_auto`). Read it before planning a Part 6 chapter: three of those labels read as one thing and are another.
 - **An EmuTOS comparison is made on the machine the book models, never on "EmuTOS" in general.** 1.4 ships *one*
   Atari image for every model and detects the machine at boot (`bios/machine.c`, `has_blitter`), with the STE's arms
   behind `CONF_WITH_STE_SHIFTER` (`include/config.h`) and `CONF_WITH_BLITTER`; TOS 1.62 UK is the STE's own image. So a
   chapter's EmuTOS column prints the arm a **1040 STE** takes — 8 MHz, PAL, 16 colours, blitter present, DMA sound —
   and a TT or Falcon path printed as this machine's is Part 6's fatal error in a new form. Where a routine branches on
   the detected model, name the branch it took.
+- **A build's default configuration is not the shipped artefact, and a define that shares a number's name is not that
+  number.** The tree's `config.mak` defaults to an older version and one country while the machine ships the newest
+  version in the UK language, so a chapter or plan that reads its version off a build switch (`TOSVERSION`) prints a
+  release the machine never ran. Take the version, the country and the image's size from the shipped bytes — the
+  four-byte header test the provisioning ADR records — or from that ADR's accept-list, and let the header's own
+  arithmetic (`bra.s` over the field table to the first code offset) be the check that the field table is complete.
+  - **A conditional table slot is settled from the shipped image's own table, never from the source's lines or the
+    symbol map.** The trap tables carry conditional arms (`#if TP_64 /* IDE_BOOT */`, `#if ALTRAM_SUPPORT`), and a slot
+    whose routine is in `glue/tos162uk.map` is **not** therefore live: the map proves a routine was linked, not that the
+    table calls it — `_dmaread` is in the map and XBIOS slot 42 still points at `bios_unimpl`, `_xmxalloc` is in the map
+    and GEMDOS `$44` is still `ni`. Read the artefact: the count word at the table's own address, then the vector word at
+    each slot, and compare the stub's address (`bios_unimpl`, the `ni` entry) with the routine's. **Never count the
+    table's `dc.l` lines either** — one `#if`/`#else` pair is one slot, and counting lines gave 66 where the image holds
+    65. Reading the image is what produced 41 live XBIOS slots and 50 live GEMDOS entries; a grep of the map produced the
+    wrong answer to both. Recipe and the addresses: `references/tos1x-tree.md`.
+  - **A count is a fact with many homes, and every one moves in the commit that corrects it.** The slot totals printed in
+    a part's chapter titles, its boxes, its §1 arithmetic, its band figure, its caption, its bridge table and the plan
+    comment are one number restated; correct one and grep the tree for the numeral before the gate is trusted, because
+    each copy passes its own chapter green.
 - **The chapter procedure is `references/book-chapter.md`** — the provenance line's five forms, the gate's real
   checks, the audit table's verdict vocabulary, and the two-pass rule. Load it before writing a chapter; it is the
   difference between a chapter that passes the gate and one that can be trusted. **§8 is the Part-4 state chapter** —
@@ -300,9 +352,36 @@ the root.
   register the decode makes look modelled when it is dead. **Figures** have their own recipes:
   `references/schematic-figures.md` — drawings cropped from the service manuals (rotated pages, crop rectangles
   recorded in the tool, the source hashed), the rules for photographs and screenshots, and **diagrams the book draws
-  itself** (a block diagram or a chain from `blocks`/`edges` fences, a to-scale address map from a `bands` fence;
-  `book/tools/draw-blocks.py` holds two named layouts and the chapter names one, geometry audited arithmetically and
-  the rendered picture read back before it ships).
+  itself**: block diagrams, chains and address maps from `blocks`/`edges`/`bands` fences (`book/tools/draw-blocks.py`
+  holds four named layouts — `groups`, `mapping`, `chips`, `sequence` — and the chapter's ```layout fence names one),
+  and **timing diagrams** from `grid` + `signals` fences (`book/tools/draw-timing.py`: edges on a quarter-clock grid,
+  one row per lane, the picture audited before it is written). Every generator's data lives in the chapter, layout in
+  the script, every figure is read back from its render before it ships, and **every figure is embedded** —
+  `![…](figures/…svg)` — because a `MANIFEST.json` entry with no reference in the chapter is a picture nobody sees and
+  no gate checks for.
+- **Each part lands with its own handoff, and the next session executes it as a contract.**
+  `docs/handoffs/book-after-<part>.md` carries the state (chapters written, the sha the gate was green at), the ticket
+  that comes next, the open tickets that block it, the part's figures and the traps its second readers found. State
+  lives **there**, not in memory: memory is small, union-merges across devices and a consolidation batch that must fit a
+  budget can be refused outright, and the handoff is the document the next session actually reads.
+- **The handoff's name is the part just shipped, so it describes the work after that part.** `book-after-part-5b.md`
+  is the contract for what follows 5B, not for 5B: a session told to execute "the handoff for X" reads its
+  next-ticket section rather than assuming one file per part exists.
+- **The handoff can be ahead of the shared tree.** The tree is typed in by other sessions, so the file may exist only
+  on the remote: `git fetch origin` and read `git show origin/main:docs/handoffs/<name>.md` before reporting it
+  missing, and take the state, the sha and the next ticket from that copy.
+- **A handoff's "next ticket" line is a summary, and it can be wrong: settle the order from the ticket's own
+  deliverables.** Three sources give an order — the handoff, the brief's §11 table, and the brief's blocking diagram
+  and closing prose — and they can disagree. Test each candidate against the ticket's definition of done: a sweep
+  whose deliverable is "one row per chapter" cannot run before the last part is written, whatever a table row says.
+  Take the order the deliverables allow and **correct the other sources with a date** — the handoff's next line, the
+  brief's table row, and the tracker edge — because the next session reads all three and follows whichever it opens
+  first. **Read the ticket's own blocked-by edges too, not only the brief's table**: the edges are what the tracker
+  and every later session believe, and an edge is edited rather than argued with (`addBlockedBy`/`removeBlockedBy`
+  over `gh api graphql`, both issue ids from one query). Keep the blockers that are genuinely unfinished — a closed
+  ticket under a real open blocker is an honest record of work done ahead of it, not a defect to clear. The owner
+  re-orders in flight, so an order worth debating gets one question in the plan; an order the deliverables forbid
+  gets none.
 - **A plan's totals are computed, not typed.** A chapter map that claims a count ("43 chapters") must sum its parts
   wherever the number appears — brief, map body, ticket bodies — because the next session quotes it and a wrong total
   costs a correction commit. Generate the number from the list, or assert it against the list before publishing.
@@ -316,6 +395,56 @@ the root.
   drift apart within one revision, and a checker that fires on a *header* ("any table whose header carries X and Y")
   covers every future chapter with no registration list. Negative-test it on a fixture and on a copy of a real
   chapter (break one cell) before trusting a green run.
+- **A unit ruling is checked against the source's own use of the word, and the source's sentence is quoted once rather
+  than renamed.** A manual can use one term in two senses: the 68000's programming manual says *"a bus cycle consists
+  of eight states"* for the cycle's eight half-clocks and, in the same passage, *"wait states (full clock cycles)"*.
+  Encode the ruling from the manual's own terms table and quote it: **clock period = one complete clock cycle,
+  state = half a clock period, clock phase = the high or low portion of the clock, bus cycle = eight states = four
+  clock periods.** Then derive the consequences instead of guessing them — with a state defined as half a clock, a
+  chapter's eight `S0`–`S7` over four clocks is already the manual's usage and does not move; what moves is the
+  chapter whose "state" means a two-clock microword, and a grid counted in 31.25 ns steps needs its clock named (a
+  phase of the controller's 16 MHz node, not of the 8 MHz CPU). **The owner can restate a definition from memory and
+  correct it in the same session**, so take the wording from the source's table, quote it in the plan, and re-derive
+  the site list when the second answer lands: a definition carried into a handoff before that check is a rule the next
+  session applies four times too small. Correcting the manual's quotation itself is the one repair that is always
+  wrong.
+- **The project's `GLOSSARY.md` and the book's glossary are two documents, and neither is the other's stub.** The root
+  file is the project's own vocabulary — its writers' words, its `_Avoid_` rulings, its dated corrections — and it
+  stays where it is; the book's glossary is written for the reader, names the chapter that owns each term, and may
+  share a term's name while giving the reader's wording and keeping the project's `_Avoid_` list verbatim. When a
+  chart row or a brief's definition of done says one becomes a stub of the other, **the row is what gets corrected
+  with a date**: a stub deletes the project's record, and a copy puts a design-session word in a reader's mouth. What
+  is mechanical, and worth checking, is the entry's shape — one heading, one definition, one `_Avoid_` line, no term
+  defined twice — and the shared names with their shared `_Avoid_` sets, never equality of text. Trigger that check on
+  the `_Avoid_:` line rather than on the file name, so a future appendix that defines terms is covered without a
+  registration list, and negative-test it on a copy (a shortened avoid-list, a duplicated entry) because a check
+  gated on the file's name passes its copy silently.
+- **An appendix that renders a record is generated too, and checked against a fresh render.** A pin table, a
+  register's open rows, a source index: the generator lives in `book/tools/`, has a `--check` mode, and the gate runs
+  it both as a stage of `verify-book.sh` and as a check keyed on the appendix's own path — a hand edit is otherwise
+  invisible, exactly like a figure with no manifest entry. Prove it fires with a fixture that is the real appendix
+  with one cell broken and must fail on that cell's line. Render the record **verbatim, caveats included**: the note
+  that says a pin number is unverified belongs beside the row it qualifies, and a generator that has to decide which
+  sentences are caveats is a generator nobody can check. **A record that contradicts itself is what a verbatim copy
+  exposes**, and the appendix owes the reader one sentence for it instead of a quiet choice: say at the top that the
+  record's dated correction outranks a row it disagrees with, and that this is the one place a reading's history
+  prints. Then partition the findings — an arithmetic or attribute contradiction (a count that predates the table it
+  introduces, a "complete" over a section its own correction qualifies, a pin list that double-counts its own ranges)
+  is fixed in the record itself with a date, and a genuine *reading* conflict (the table says `in`, the correction
+  says `out`) goes to the record's open-questions section to wait for the owner's eyes, never decided inside the
+  appendix. Its explanatory sections draw their examples from the rows they explain: an appendix about the
+  `unmeasurable` rows illustrated them with two that were `open`, and its box said "no drawing decides" while the
+  record's own list called one of them a reading. **A chapter that prints a record's rows inherits the
+  record's citation form** — see `references/book-chapter.md` §2. **And its audit splits the labour rather than
+  pretending**: the tables are compared to the record by the renderer check, so the delegated reader's rows are the
+  written sections and the box, and the audit file says so — a reader told to audit a 326-row table returns a section
+  summary, and an audit that implies it counted the rows is a fabrication in the record's own voice.
+- **A record the book must print has to exist in the tree.** The citation ledger lives in the agent's cache, outside
+  the clone, so an appendix that renders it can be generated and checked nowhere else. Commit a snapshot beside the
+  records (`research/ledger.json`, same shape), render from that, and say in the appendix and in the archive index
+  that the working copy is the shared one — otherwise the book's own citations depend on a file no reader and no CI
+  can open. **An id added to the shared ledger is copied into the snapshot in the same session**: nothing compares the
+  two, so a lagging snapshot fails silently and the appendix prints last week's list while every check stays green.
 - **The scaffolding is generated, never hand-maintained.** `book/manifest.json` and the README's table of contents
   come from the brief's §3 tables (`scripts/generate-book-manifest.py`), and the wrapper runs the generator with
   `--check`: a chapter cannot exist in the brief and not in the manifest, or the reverse. Unwritten chapters get **no
@@ -339,9 +468,28 @@ session will quote. Do the whole set in one pass and verify it, or the next sess
   `docs/handoffs/` and `docs/agents/` reference in the same files. Replace the shapes that only the renamed thing has
   (`docs/part-` → `book/part-`, `docs/README.md` → `book/README.md`, the checker script's name), then grep the file
   for the old prefix and justify every surviving hit in one line. The verification is the step that finishes the job.
-- **A transform script asserts its matches.** A `replace()` that finds nothing is a silent no-op: write the
-  (old, new) pairs as a list, count before/after, and fail loudly when an expected pair did not match — the leftover
-  hits in this session were exactly the pairs whose wording had already drifted.
+- **A move is one commit, and its redirect sweep is part of it.** The move's own record is a from → to table, so
+  rewrite that table into a pointer at the index that now holds the mapping **before** the sweep runs: a blanket
+  replace turns the `from` column into a second copy of the `to`, and every commit afterwards quotes a record that no
+  longer says where anything came from. Put the mapping in the archive's own README, mark it as the one place old
+  paths are printed on purpose, and let the acceptance grep exclude exactly that file — a sweep is finished when the
+  leftovers are counted and explained, not when a narrowly-scoped pattern prints nothing. **Each moved file opens with
+  a dated `Superseded —` block naming the chapter that replaced it**, above any caution block it already carries, and
+  nothing else in it is edited: the header is the whole of the move's prose.
+- **Resolve every hit against the old tree; never rewrite by prefix.** A directory prefix sends `<tree>/sub/file` into
+  the flattened destination's root and loses the subdirectory, so resolve each hit in this order — the full old path,
+  then a unique basename prefix inside the old subdirectory, then a directory reference — carry any `:line` or
+  `:range` suffix through, and assert per rule that it matched. Elided forms (`…`, `...:596-598`) take their own rule,
+  not a guess: the file they abbreviate. Print every replacement and every unresolved hit, repair by hand the few
+  shapes the script could not place, and name each of them in the commit message — the move's diff is read as the
+  proof that only paths changed.
+- **A transform script asserts its matches, persists each one, and takes its old strings from the file's own bytes.**
+  A `replace()` that finds nothing is a silent no-op: write the (old, new) pairs as a list, count before/after, and
+  fail loudly when an expected pair did not match. **Persist per pair** — read, replace, write, next — rather than
+  replacing all of them and writing once: one drifted old string then aborts a ten-edit pass whose good edits are
+  already thrown away. And the old string is the file's bytes, not your memory of them: a blockquote's `> ` prefixes
+  on every line, a wrap point you re-typed, a term an earlier pass renamed — copy the block out of the file, and when
+  a pair misses, print the neighbouring lines and rebuild the pair from those.
 - **Cite the tracker's numbers, never an invented ordinal.** Invents T1…T13 and a mid-flight insertion renumbers every
   label in the prose while the issues keep their numbers; the labels are then worse than nothing. The tracker hands out
   numbers on the first script run — use them in the brief from the opening draft, and in the ticket table too.
@@ -412,7 +560,9 @@ it — **never a ticket**. A ticket is a promise of work; "nobody can do this ye
   `research/vendor/m68000/` are git-ignored, so a worktree that looks complete answers "run
   scripts/fetch-m68000-microcode.sh first" and every corpus-mining script finds nothing: copy the pinned files from
   the shared tree and prove them with `sha256sum -c SHA256SUMS` (or run the fetch scripts) before an empty answer is
-  read as a finding, and point a delegated reader at the shared tree's copy, read-only.
+  read as a finding, and point a delegated reader at the shared tree's copy, read-only. The gate's own symptom is one
+  chapter failing `paths: research/vendor/m68000/m68000.lst does not exist` while it is green at `origin/main` —
+  that is the missing copy, not the chapter: copy it before reading a red run as a defect.
 - **Write the message to a file** and `git commit -F <path>`; never chain a heredoc into `git push`, and never pass
   one with `-m "…"` — a backticked token inside it is command substitution, so the shell *runs* it and the message
   silently loses the word. If a damaged message is already pushed, amend it (`git commit --amend -F <path>`) and
@@ -440,6 +590,10 @@ it — **never a ticket**. A ticket is a promise of work; "nobody can do this ye
   is not in the environment file, and `gh auth setup-git` still applies once per clone.
 - **Fast-forward the shared tree afterwards** (`git merge --ff-only origin/main` there) and assert with
   `git rev-parse HEAD origin/main` printing the same sha, plus `git status --short` empty.
+- **Re-run the gate after a rebase, before reporting green.** A rebase replays your commit on another session's work,
+  which may have touched `book/`, `design/` or the checker itself, so the green run you remember is a different tree's:
+  `scripts/verify-book.sh` on the rebased worktree, and once more after the `--ff-only` merge, before the sha is quoted
+  as green.
 - **If you slip and write into the shared tree, move the file into the worktree — never `rm -rf` there.** A deletion
   inside a tree another session is typing in trips the approval gate and stalls the turn, and a stray file is
   harmless once the same path is tracked; `mv` loses nothing and claims nothing.

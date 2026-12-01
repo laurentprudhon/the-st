@@ -41,14 +41,27 @@ Known traps, given by name because you cannot otherwise tell the source kinds ap
    Audit the `In one page` box sentence group by sentence group.
 7. Where the chapter marks a question `open` or `unknown`, judge whether it says so honestly and whether any other
    paragraph quietly answers it anyway.
+8. **If the chapter carries generated figures, the fences are the picture's claims.** Read each ```grid``` /
+   ```signals``` / ```figure``` fence pair against the state table the prose cites (a state is half a clock; the
+   operation's own width is a rule, not a habit), run the tool on a **copy** of the tree
+   (`python3 book/tools/draw-timing.py <chapter>`), and report separately: does the chapter **embed** each figure
+   (`![…](figures/…svg)` — a manifest entry with no reference is a figure nobody sees), does each caption match the
+   segments it labels, and does any drawn stretch have a visible cause (a wait state is an answer arriving late, not a
+   window held long).
 
 Output — nothing else: a markdown table with the header
 `| # | § | claim, in one line | source named | verdict | note |`, one row per prose paragraph in reading order (the
 box first, then each numbered section, each Deep dive as its own row, and one row per table), then `## Counts`
 (paragraphs read, rows, verdict tally) and `## The three you would fix first` (at most three rows, by number, one
-line each). Verdicts are exactly `found`, `overstated`, `wrong source`, `not found`; `not found` means the source does
-not say it at all and is a finding, not a rounding error. In the note of every row that is not `found`, quote the
-source's own words (the chapter's, for a wrong-source row). One or two lines a note.
+line each). Verdicts are exactly `found`, `overstated`, `wrong` (the claim contradicts the source outright),
+`wrong source`, `not found`; `not found` means the source does not say it at all and is a finding, not a rounding
+error. **Do not invent verdict words** — a claim the source supports more weakly than the chapter prints it is
+`overstated`, a count that does not come out is `wrong`, a citation one section off is `wrong source`; a sixth word is
+a verdict nobody downstream can add up, and it will have to be mapped back onto these five by hand. In the note of
+every row that is not `found`, quote the source's own words (the chapter's, for a wrong-source
+row). One or two lines a note. Close with `## Left to other chapters` — a contradiction this chapter surfaces but does
+not own (a neighbour's unit, order or label) belongs there and is filed, not fixed. **Compute `## Counts` from your
+own table's cells**, one pass over the rows, never from an impression of the read.
 
 ---
 

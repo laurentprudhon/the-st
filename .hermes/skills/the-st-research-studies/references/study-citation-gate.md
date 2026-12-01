@@ -49,6 +49,24 @@ Recipe, scripted, with the assertions that make it safe:
 
 Keep the old→new map in a scratch file until the push lands: it is the only record of what the renumbering meant.
 
+## When the id matches and the URL does not
+
+The gate compares strings, so two shapes look like a broken id while only one is:
+
+- **The same page, written differently** — a trailing slash, `http` against the ledger's `https`. The resource is
+  right and the id is right; normalise the study's line to the ledger's exact URL and do not renumber anything.
+- **The ledger re-pointed the id** (a page moved, a mirror replaced the original). The study still carries the old
+  destination, and every other study's citation of that id now means the new one: take the ledger's URL and leave a
+  note, because the record changed rather than the study being wrong.
+
+The ledger is the authority in both cases — never edit the ledger to match a study, which is how one typo becomes a
+campaign-wide id — and a study that was remapped for the collision above joins the same repair.
+
+**Verify across the tree, not one study**: parse every `^\[(\d+)\]\s+(\S+)` line under `research/` and `book/` and
+compare each URL to the ledger's for that id; the expected answer is zero mismatches, and a non-zero one names the
+file and the line. Run it after any remap and before the push — the gate checks the study it is pointed at and would
+otherwise leave the report of a stale id to a session that quotes it.
+
 ## Running it over a tree
 
 `scripts/verify-research.sh --all` classifies a file with a `## Sources` block and **zero** distinct sources cited as

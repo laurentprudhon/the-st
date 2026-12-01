@@ -74,6 +74,17 @@ then `Pexec(4)` into GEM (`:853-870`).
 - **`config.mak` is not the shipped build.** It defaults to `TOSVERSION=104`, `COUNTRY=de`; one tree builds 1.04,
   1.06 and 1.62, and its README lists what differs. Take the version from the shipped bytes (`60 2E 01 62`) or from
   the provisioning ADR, never from the build switch.
+- **A conditional table slot is settled from the shipped image, not from the flag and not from the map.** The trap
+  tables carry `#if TP_*` / `#if ALTRAM_SUPPORT` arms, and the map answers a different question than the one the
+  chapter asks: a symbol in `glue/tos162uk.map` means the routine was **linked**, never that the table calls it. Both
+  worked cases went the opposite way from the map's reading — `_dmaread` is in the map and XBIOS slot 42 is
+  `bios_unimpl`, `_xmxalloc` is in the map and GEMDOS `$44` is `ni`. Read the artefact instead: take the table's
+  address from the map's symbol for the table, read its **count word** (`$E009D8` holds `$0041` = 65 for the 1.62 UK
+  XBIOS table), then read the **vector word** at each slot (four bytes an entry for BIOS/XBIOS; six for GEMDOS's
+  `funcs`, whose address is `$E2A5DA`) and compare it with the stub's own address (`bios_unimpl`, the `ni` entry) — a
+  slot equal to the stub is dead whatever its `#if` arm says. **Do not count the table's `dc.l` lines**: one
+  `#if`/`#else` pair is one slot, and the arithmetic `dc.w (table_end-table)/4` includes it, so 66 lines are 65
+  entries. Print that number once, and correct every copy of it in the same commit.
 - **Labels are reused across versions**, so a `#if TOSVERSION >= …` block is part of the claim: what 1.62 does is
   what the block gives when the switch is closed for the shipped version.
 - **A label's comment can be stale** — `os_dummy`'s comment asks whether `_main` starts at `$30`; the arithmetic

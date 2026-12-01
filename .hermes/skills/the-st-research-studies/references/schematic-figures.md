@@ -42,6 +42,31 @@ pix = page.get_pixmap(dpi=300, clip=clip)     # print pix.width, pix.height and 
 pix.save(out)
 ```
 
+### A crop cut for a reading, not for a figure
+
+Sometimes the crop is not a book figure at all but the instrument for a **reading** the owner has to do: the record's
+table says one thing, its dated correction another, and only a sheet settles which. Cut it the same way and keep it —
+`design/crops/` with a `README.md` recording the source, its sha256, the page, each rect, the dpi and what each one
+shows — because the reading outlives the conversation that asked for it.
+
+- **Text-layer coordinates and clip coordinates are in different spaces on a rotated page.** `page.search_for()` returns
+  boxes in the unrotated space; `get_pixmap(clip=…)` clips in the rotated one. A rect taken straight from a search hit
+  lands on another part of the sheet, and the same rect at 600 dpi comes back blank — both are the rotation, not a
+  missing feature. Calibrate in the space the clip uses: render the **whole page at 100 dpi** (that image *is* clip
+  space), read the feature's pixel position off it, and convert with `pt = px × 72 / dpi`; or anchor on a rect a known
+  crop already uses and move in that space. Then cut at 600 dpi.
+- **Frame the row, not the label.** Put one neighbour pin above and below, and the symbol's edge in frame: a reader
+  orienting on a single number cannot tell a pin's row from the net name beside it. A 40 × 30 pt rect is ≈ 330 × 250 px
+  at 600 dpi and reads comfortably.
+- **A sheet settles a name and a number; it does not settle a direction.** These symbols draw most signals as plain
+  lines with a net label and no arrowhead, so a crop can prove `73 LOWP` and `34 FCLK` and cannot prove `in` against
+  `out`. Say in the reply which half the crop decides and which half stays the study's or the correction's argument:
+  the owner answers the question you actually asked, and a crop offered as proof of direction gets read as one.
+- **A reading that conflicts with the table is two findings, not one.** A name the table calls illegible and the sheet
+  prints is a table cell to fix; a pin the table tags `VSS` and the sheet ties to ground with its neighbours is a
+  second cell; a direction is a register row's question until a drawing with an arrow or a net-level argument closes
+  it. Fix the cells, land the row in the record's open-questions section, and let the appendix print both.
+
 ## Photographs and screenshots
 
 The same rule as a drawing — a figure is sourced and reproducible — with a narrower set of allowed sources.
@@ -50,6 +75,23 @@ The same rule as a drawing — a figure is sourced and reproducible — with a n
   licence allows the reuse.** An unattributed image from the web is never a figure, however good it is: the book's whole
   claim is that a statement can be checked back to its source, and a picture is a statement. Ask him to shoot the machine
   (case front, keyboard, drive, back panel) — he acts as our eyes for schematics already and a phone camera beats a scan.
+- **A fetched photograph is judged at the size you will ship, never by its title.** Open the rendition you saved and
+  read it: a Commons title, a thumbnail in the search result and a flash-lit case all agree on "1040 STE" while the
+  badge is washed out at the 1920 px rendition. If the picture cannot show the thing the chapter argues (a legible
+  model badge, a port, a chip), then the caption changes to what it *does* show — and to what it is — or the figure
+  changes; the claim never does. Say so in the reply rather than shipping a caption the pixels contradict. **When no
+  licensed picture meets the request's own criterion, ship the honest caption and carry the caveat in the commit
+  message and the reply** — the owner named the source, so the miss is his to overrule, not yours to paper over, and
+  the commit is where the next session learns why the figure's `alt` no longer promises the detail.
+- **A thumbnail width you ask for is not the width you store.** Wikimedia refuses sizes off its own list (HTTP 400,
+  "Use thumbnail sizes listed on …"), and when it accepts a nearby width it may serve a different one: take `iiurlwidth`
+  plus the API's own `thumburl`, and record `stored_width`/`stored_height` **measured from the saved bytes** (JPEG SOF,
+  PNG IHDR) with the file's sha256 — a provenance entry that repeats the requested width is a claim nothing can check.
+- **The machine's own photographs are few, and the badge is the detail that fails.** Commons' 1040 STE pictures are one
+  photographer's two — the case alone and the case with its SC 1224 — and in both the flash washes the badge's last
+  glyph out at any rendition, so a request for "a legible STE badge" cannot be met from there however long one searches.
+  Search before promising such a figure, and say in the reply that the owner's own camera is the remaining source
+  rather than iterating over the same two files.
 - **A scanned book in the tree is not a licence to republish it.** `anatomy_atari_st.pdf` and its neighbours are research
   sources; a crop from one is a copyright question the owner answers, not a sourcing detail to decide alone.
 - **Screenshots are captured, never collected.** Write a script under `book/tools/` that runs an emulator living in this
@@ -87,13 +129,17 @@ chapter**.
    interrupt, select, input, grant, storage) — so the legend teaches the same grouping the prose uses.
 6. **Read it back with a vision pass, then trust the arithmetic.** The vision read catches composition (is this
    readable, is the legend doing its job); it also invents defects that are not there. A geometry check that passes and
-   a picture that reads is the bar; a picture that "looks fine" with a failed audit is not. **Nothing in the tree
-   rasterises an SVG**, so the renderer is a throwaway venv in the scratch directory:
-   `python3 -m venv <scratch>/svgvenv && <scratch>/svgvenv/bin/pip install cairosvg`, then
-   `cairosvg.svg2png(url=<figure>.svg, write_to=<scratch>.png, scale=1.6, background_color="white")` and read that PNG
-   back. To inspect one label, render at `scale=3.0` and pass the region in original-image pixels. When the pass says
+   a picture that reads is the bar; a picture that "looks fine" with a failed audit is not. **The cheapest renderer is
+   the browser the harness already drives**: start `python3 -m http.server` in the chapter's `figures/` directory, open
+   `http://127.0.0.1:<port>/<figure>.svg`, set the device metrics to the figure's own width and screenshot it —
+   `file://` URLs are blocked by the browser's policy, which reads as "the page is blocked", not as a broken figure.
+   A throwaway venv with `cairosvg`
+   (`python3 -m venv <scratch>/svgvenv && <scratch>/svgvenv/bin/pip install cairosvg`, then
+   `cairosvg.svg2png(url=<figure>.svg, write_to=<scratch>.png, scale=1.6, background_color="white")`) is the fallback
+   when no browser is available. To inspect one label, render at `scale=3.0` and pass the region in original-image
+   pixels. When the pass says
    something spatial ("the label sits left of the wire"), settle it from the file: `grep` the `<text x=` and the path's
-   `M<x>,<y>` — both read `x="260"` there, and the report was wrong.
+   `M<i>x</i>,<y>` — both read `x="260"` there, and the report was wrong.
 7. **A to-scale map reads its own `bands` table.** An address-space map is a `bands` fence (start, end, what, kind,
    note) that the same tool draws as a proportional bar: proportion *is* the claim, so the scale comes from the largest
    end address and nothing is invented. Two shapes it imposes: bands of a few kilobytes come out a few pixels tall, so
@@ -108,6 +154,49 @@ chapter**.
    spine and the geometry audit fails it — put a stage's side inputs into its own `detail` sentence instead; and draw the
    **time order of one event**, which is linear even where the machine's graph loops (the acknowledge goes out and the
    vector comes back inside the same walk).
+
+### Timing diagrams: waveforms from a grid and a segment table
+
+`book/tools/draw-timing.py` draws the second family — a bus cycle, a handshake, a counters' cadence — from three fences
+in the chapter: `grid` (`clocks | step_ns | window | slot`, one row), `signals` (`row | lane | from | to | level |
+pitch | count`, one row per segment) and `figure` (`title | note`, one row). Read the tool's docstring before writing a
+fence pair; the rules it enforces are the ones below.
+
+- **`from` and `to` are clocks, not pixels or grid steps, and an edge must land on a quarter clock.** At 8 MHz a clock
+  is 125 ns; a **state** is half of it (62.5 ns) and the grid's step is a quarter (31.25 ns), so a four-clock bus cycle
+  is `0…4`, its eight states are `S_k = k/2 … (k+1)/2`, and `S_k` begins at grid step `2k`. The tool's `step_ns` is that
+  quarter — call it a **step**, never a phase, because the manual's *phase* is the high or low half of a clock; a
+  caption or docstring that calls 31.25 ns a phase is off by two, and the grid's own error message should say "quarter
+  clock" for the same reason. An edge between quarters is fatal and the script writes no figure — which is the feature:
+  a waveform that cannot say which edge it is describing is not a claim.
+- **`level` is assertion, not voltage.** `1` draws the signal in its active state, so a lane whose polarity matters says
+  so in the prose (`R/W` drawn high is a read), and a lane *carrying a value* — the function code, an address field —
+  gets **one lane per bit**, because one lane for a multi-bit code can only show that something is valid, never what.
+  A caption that claims "111 in the middle cycle" must be visible as three lanes with `FC0` rising there. **A value
+  lane must also be continuous over the cycles it spans**: a lane that breaks at every cycle boundary dips to the
+  code's `000` between them, so a caption reading `101`/`111`/`110` is contradicted by the gaps the fence drew — hold
+  the bits that do not change and pulse only the one that does.
+- **One row per lane, several segments per row.** A repeated segment (a strobe per cycle) is another row of the same
+  `lane` and `row`; the same lane on two rows is a fatal defect, as is two segments of one lane overlapping and a
+  `pitch × count` running past the line.
+- **`window` and `slot` are the memory controller's structure, not the CPU's.** Pass `—` for both when the picture is
+  the processor's own cycle; the grid validation otherwise insists that `clocks` is a whole number of windows, so a
+  five-clock cycle cannot be filed under a four-clock window. The axis label says which it is.
+- **An inserted clock needs a visible cause: the answer moves late, not long.** A wait state is `DTACK` *not* asserted
+  by the falling edge that ends `S4`, so the picture shows the device's window **opening after** its earliest legal
+  phase (2.0 in a no-wait read, 3.0 with one wait) and everything after it sliding a clock right — the data, the
+  negation, the line's end. Drawing an on-time `DTACK` and holding it longer draws a five-clock cycle whose fifth
+  clock nothing causes, and a second reader will say exactly that: the **assertion** is the claim, a window's width is
+  not. Keep the grid's count honest with it (`5` for a four-clock cycle plus one wait, never `4` with blank clocks
+  after it, and never a note saying the cycle "could be longer").
+- **Draw the operation at its own width.** A read-modify-write is byte-only — one strobe, one data lane — so a fence
+  that asserts `UDS` and drives both data halves draws a cycle no 68000 issues; look up the operation's width rule in
+  the source before copying the neighbouring figure's lane list.
+- **A generator that draws one figure per chapter is extended, not worked around.** When a chapter needs four
+  diagrams, teach the tool the pairing its sibling already has — the nth `grid` with the nth `signals` and the nth
+  `figure` row, one file per figure (`<stem>.svg` for one, `<stem>-<n>.svg` for several) — and hold the figures it
+  already draws to byte-identical regeneration (`sha256sum book/*/figures/*.svg` before and after) so a chapter in
+  another part cannot move silently. Never hand-draw the second picture to avoid the edit.
 
 ## A drawn diagram: a table in the chapter, a script, and a geometry audit
 
@@ -130,6 +219,26 @@ picture must be derived from the text and must be checkable.
 
 ## Pitfalls
 
+- **A figure nobody embeds is a figure nobody sees.** SVGs drawn and `MANIFEST.json` entries written, and no
+  `![…](figures/…svg)` line in the chapter: the checker validates the paths that exist, not the references that are
+  missing, so the gate stays green while the chapter shows four fences and no pictures. Grep the chapter for each
+  figure's own file name after a drawing run, and let the second read's row be `not found` when the chapter does not
+  show what its fence drew.
+- **The manifest writer sorts; append-then-write reorders a chapter's entries.** A tool that appends an entry and
+  re-serialises the list rewrites that chapter's `MANIFEST.json` into a different order every redraw, which reads as a
+  spurious diff in a neighbouring part's commit. `entries.sort(key=lambda e: e.get("file", ""))` before writing makes
+  the file a set again, and a redraw of an untouched chapter then produces no diff at all.
+- **The tool's evidence label is `derived`, never `documented`.** A generated figure is the chapter's tables mapped
+  onto a grid — arithmetic, not a primary source — so a caption or an opening paragraph that calls it `documented` is
+  a wrong source about the book's own apparatus. Say `derived` and name the manual figure whose shape it follows.
+- **A caption is a claim, and it is read as one.** The `figure` fence's `title | note` is audited like prose: a note
+  that says "one wait state" over a fence drawn without one, or "110 on either side" over a fence whose codes are
+  `101`, is a defect the geometry audit cannot see. Re-read every note against the segments after the last edit.
+- **A placeholder's alt text and its request id are claims, and both go with the picture.** The alt text inside `![…]`
+  is written for the *request* ("a 1040STE with its badge legible"), so a photograph that lands without its alt text
+  rewritten tells a reader — and a screen reader — something the pixels do not show, and the id left in
+  `figures/REQUESTS.json` outlives the figure and gets re-requested. Land the image, its caption, its alt text and the
+  removed request in one commit.
 - **Commit the PNG.** The reader has no PyMuPDF and no reason to run the script; the script exists so the figure can be
   re-derived and audited, not so it can be generated at read time.
 - **A figure path is a link, not a citation.** `](figures/x.png)` carries no backticks, so a path check written for
