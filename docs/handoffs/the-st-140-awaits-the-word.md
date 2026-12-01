@@ -1,8 +1,12 @@
 # the-st — #140 after the landing: the device answer is in, and two decisions are the owner's
 
 **Repo**: `/opt/data/the-st` (clone of `github.com/laurentprudhon/the-st`) — `date -u` at verification
-**2026-12-01 22:50 UTC**. `origin/main` = `9383989` (the comment sweep `#135` left). **The work is on the
-branch `140-device`, pushed, tip `27ac467`**, eight commits, working tree clean.
+**2026-12-01 22:55 UTC**. **The work is on the branch `140-device`, pushed, tip `ff6a5a3`**, nine commits,
+working tree clean. **It is based on `9383989`, and `main` has moved twice under it** (another session's `#94`
+pass, `#142`'s decode, ADR 0017): main's tip is `5a3ae96` and its pair is **`d8fd571c…` / `3dbfa0ed…`**, not
+the `9237fee6…` this branch was cut from. **The rebase is not done and its conflict is real**
+(`scripts/cpu-shape-check.sh`): the pair must be re-measured *on the rebased tip* before anything merges, the
+way `#94`'s was (`410be53`). Every number in this file and on #140 is that pre-rebase tree's.
 **Ticket**: [#140](https://github.com/laurentprudhon/the-st/issues/140), `wayfinder:task`, **open — the landing
 is done and posted; two things are the owner's and neither was answered when this file was written** (a
 `clarify` timed out). It blocks `#137`'s second half, and that blocker is **gone**.
@@ -74,5 +78,9 @@ correction) unless the owner wants its own commit.
    §17 — all of them already carry the numbers, only the word is missing.
 2. The owner's word on G8 → either the row's definition in `validate.sh` and `scripts/cpu-shape-check.sh`, or a
    ticket for the overrun with both series quoted.
-3. Merge `140-device` into `main` (fast-forward), close #140, and one line in #131's *Decisions so far*.
+3. **Rebase `140-device` onto `main` first** (the only conflict is `scripts/cpu-shape-check.sh`'s
+   `EXPECT_*`; take main's, then replace with the re-measured ones), rebuild, and re-measure the canonical
+   `boot --frames 1400` **and the four witness goldens** — `main`'s `#142`/ADR 0017/`#94` placements are in the
+   CPU's path, so the bytes will move again, and the movement #140 asks the owner to bless is the *device
+   answer's*, not these exact bytes. Then merge, close #140, and one line in #131's *Decisions so far*.
 4. `#137`'s closure, and `#130`'s row 5 loses `GPIP5` from its open half.
