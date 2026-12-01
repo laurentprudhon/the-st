@@ -92,9 +92,23 @@ The mapping is configured from the image, once, before the processor's first fet
 4. **Unknown image, unknown country, or a code with no table shipped**: the default is English (UK), and the
    mismatch is **flagged** where the loader already flags a container's mismatch — not silently guessed.
 
-What is loaded is the table #25 compiles: for every scancode and both shift states, the character that image's
-own layout prints. For EmuTOS it is the inverse of `keyb_<lang>_{norm,shift}.h`; for the accepted TOS 1.62 images
-it is the equivalent transcribed from the image's own tables, and #25 carries both with their witnesses.
+What is loaded is the table #25 compiles: for every scancode and for the states that image's own decoder
+distinguishes, the character that image prints. The decoder's state is the image's, not ours, and it is more than
+shift — the BIOS reads a `shifty` word with Shift, Caps, Alt and Ctrl in it and picks a table by it
+(`roms/emutos-1.4/src/bios/ikbd.c:580-680`). Concretely, an image carries **three 128-byte tables** — unshifted,
+shifted and Caps — plus an **Alt override list** of (scancode, character) pairs for the extra characters Alt adds,
+and **dead-key lists** for the accents whose composition is the image's own
+(`roms/emutos-1.4/src/bios/keyb_fr.h` is the French one: `keytbl_fr_norm`, `_shft`, `_caps`, `_altnorm`,
+`_altshft`, `_altcaps`, `_dead0`, `_dead1`). For EmuTOS this is in the tree, seventeen languages of it; for the
+accepted TOS 1.62 images it is the equivalent transcribed from the image's own tables, and #25 carries both with
+their witnesses.
+
+**The Caps column is read, and never used to type.** It is what the machine prints when its *own* Caps key has
+latched — a machine state the emulator neither reads nor compensates for — so the resolver takes the unshifted entry
+first, the shifted one second, and leaves the Caps column where it belongs: inside the image, deciding what a
+position prints while the latch is on (`roms/emutos-1.4/src/bios/ikbd.c:849-851` is the key that sets it). A reader
+who latches Caps on the machine therefore gets capitals, and a reader who latches it on the host gets the character
+their own keyboard produces; neither is a special case.
 
 ### 3.3 A keystroke's path
 
@@ -102,7 +116,8 @@ it is the equivalent transcribed from the image's own tables, and #25 carries bo
    composition. The emulator never reads the host's layout and never asks which one it is: the character arrives
    with the event, so there is nothing to read. That is what makes the mapping constant across host cultures.
 2. The character is looked up in the image's table (block first, main block second) and becomes a **scancode plus
-   the shift state that entry requires**.
+   the shift state that entry requires** — the unshifted entry preferred, the shifted one when that is where the
+   image prints it, and the Alt list only if the character exists nowhere else and the chord carries an Alt.
 3. **Shift is derived for a keystroke that carries a character** — sent or released to match the entry, and
    restored afterwards if it differed from what the user holds — because Shift is what decides which half of the
    layout prints, and the character already includes the user's own Shift. **For a keystroke that carries no
@@ -111,9 +126,11 @@ it is the equivalent transcribed from the image's own tables, and #25 carries bo
    user holds.
 4. **Ctrl and Alt are passed through and make nothing positional by themselves.** They change no character on
    either machine — the machine's Ctrl and Alt are modifiers a program reads — so a chord that produces no
-   character falls to the position rule by policy, and an AltGr combination that produces one is typed. On a host
-   whose layout matches the image's (which ADR 0010 arranges from the host's language) the positions coincide
-   with what a program expects anyway.
+   character falls to the position rule by policy, and an AltGr combination that produces one is typed. The image
+   keeps its own say: its Alt layer adds characters, and its own rule zeroes the character for letters under Alt
+   (`roms/emutos-1.4/src/bios/ikbd.c:638-664`), so what an Alt chord finally prints is the machine's decision when
+   the mapping only sent the position. On a host whose layout matches the image's (which ADR 0010 arranges from the
+   host's language) the positions coincide with what a program expects anyway.
 5. **No entry, no key**: the position of the host key is sent, per §3.1's third policy.
 
 Two rules travel with the path and are not new: **the machine's own repeat is the machine's** — TOS waits about
@@ -226,9 +243,10 @@ plugging, not selecting a model.
   image's matched — the normal case, since ADR 0010 selects the image from the host's language — the positions are
   the ones the program expects; the exception is a host whose layout differs from the image's, where `Ctrl`+`A` is
   whatever sits where the image's `A` is not.
-- **A dead key is composed by the host**, so the machine receives the finished character and never sees the
-  accent-key stroke. A program that composes its own accents (a word processor with its own dead-key handling)
-  therefore gets the letter, not the composition; the machine's own dead keys are unreachable through the host.
+- **A dead key is composed by the host**, so the machine receives the finished character and never sees the accent-key
+  stroke — even though the image carries its own composition lists (`keytbl_fr_dead[]`, two of them for French). A
+  program that composes its own accents (a word processor with its own dead-key handling) therefore gets the letter,
+  not the composition; the machine's own dead keys are unreachable through the host.
 - **The machine's character set bounds the correspondence.** A character outside the image's set cannot be typed
   and falls back to the host key's position, and the ASCII fallback list is the only place the emulator edits what
   the user typed.
@@ -243,7 +261,7 @@ plugging, not selecting a model.
 | where | what changes | date |
 |---|---|---|
 | `docs/adr/0010` §3 | its sentence that the layout table exists "so host keystrokes reach the IKBD as the right scancodes" now dates: the mapping is by character, and the table is the image's, read before boot | 2026-12-01 |
-| ticket #25 | its deliverable is **the per-image table** — for every scancode and both shift states, the character the image prints, with the image's identity and the country byte it was read from — not a rule that turns a host key into a scancode | 2026-12-01 |
+| ticket #25 | its deliverable is **the per-image table** — for every scancode and each state the image's decoder uses (unshifted, shifted, Caps), the character the image prints, plus the image's Alt list and its dead-key lists, with the image's identity and the country byte it was read from — not a rule that turns a host key into a scancode | 2026-12-01 |
 | `book/part-1/1.5` §§2–3 | rewritten to this record; the audit row that called the keyboard table `ours` becomes `found` | 2026-12-01 |
 
 ## 7. What this does not decide
@@ -261,7 +279,7 @@ plugging, not selecting a model.
 
 | falsifier | what it reopens |
 |---|---|
-| an accepted image whose layout cannot be described as (scancode, shift) — a key that prints a different character under a state beyond shift | §3.2's table gains the state, and the loader reads it too |
-| a title in the validation ladder that needs a character the image's set lacks, and the position fallback is visibly worse than refusing | §3.1's third policy |
+| an accepted image whose layout cannot be described by its three columns and its Alt list — a key that prints a different character under a state the decoder has and the table does not | §3.2's table gains that state, and the loader reads it too |
+| a title in the validation ladder that needs a character the image reaches only through its Alt layer or a dead-key composition | §3.1 — the resolver must then drive Alt or the composition, and the "characters come from the host" rule needs the exception written into it |
 | a host platform that cannot deliver composed text (no text input, key codes only) | §3.1's left column has to be fed from the host's layout after all, and §3.3's "never reads the host's layout" becomes false there |
 | a user's Ctrl+Alt chord failing in a title because the host's layout and the image's differ | §3.3's step 4 — the chord may need the host's layout, read and not assumed |

@@ -435,10 +435,11 @@ _Avoid_: key code, ASCII code, keystroke
 ### Key layout
 
 The table inside an operating-system image that turns a scancode and the shift state into a
-character — `keytbl_<lang>_{norm,shift}[]` in EmuTOS, 128 entries indexed by position, one pair per
-language; TOS 1.62 carries its own inside the image. The emulator reads the image's language from its
-header before boot and types through that image's layout, which is why the same typed character can
-sit at different keys on a French image and a UK one.
+character — in EmuTOS, three 128-byte tables per language (`keytbl_<lang>_norm`, `_shft`, `_caps`),
+an Alt override list and the dead-key lists; TOS 1.62 carries its own inside the image. The
+emulator reads the image's language from its header before boot and types through that image's
+layout, which is why the same typed character can sit at different keys on a French image and a UK
+one.
 _Avoid_: keymap, keyboard driver, translation table
 
 ### Mouse count
