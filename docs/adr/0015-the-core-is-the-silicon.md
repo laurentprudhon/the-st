@@ -42,9 +42,10 @@ silicon* ([#82](https://github.com/laurentprudhon/the-st/issues/82)). Shape:
   idle image and answers `SCNTL`, with one divergent instant and 466 instructions of 4 152 459; `#140`'s,
   the eighth, a *machine* whose device answer became honest — `GPIP`'s read is the datasheet's multiplexer
   and `GPIP5` its driver, so EmuTOS waits out its probes: 8 751 322 instructions, 20 922 499 bus cycles
-  and desktop text first executed at frame 1123, on a `boot --frames 1400`),
-  the desktop text first executed at frame 602,
-  `_frclock_at_desktop` 596, 34 335.2 pops a frame; `validate.sh` PASS with **G8 8.94 ms at n 751**.
+  desktop text first executed at frame 1123, `_frclock_at_desktop` 1114, 40 487.4 pops a frame, on a
+  `boot --frames 1400`); `validate.sh` green on every row but **G8 10.98 ms at n 799** (2026-12-01,
+  load 1.22) — the workload, not the emulator: 40 487 pops a frame against 34 335, at 0.296 µs a pop
+  against 0.305 — and the budget is the owner's to re-cut.
   The desktop figure is read from the instruction observer and not from a once-a-frame PC sample (#141):
   the sampled figure read 603 against 640 across two trees that both execute the desktop's text first at
   frame 602, so it was measuring the sample grid and not the machine; the run's length keys on the
