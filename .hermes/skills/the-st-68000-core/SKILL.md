@@ -945,6 +945,11 @@ gap list against §5–§13 of the silicon reading. Three rules it already state
   and write the handoff when the context is full — not once per instruction.
   (`EXG`/`LINK`/`SWAP`/`NBCD` are handlers, not scripts), the pair-ending listings and the grading order are
   `references/comments-pass.md`.
+- **An exception entry's leading 4 is an idle except where a script spends a read in its place.** `TRAPV`'s
+  `trpv3` reads the word two past its opcode — the prefetch the entry abandons — and that read is FC 6 even
+  when the instruction ran in user mode, because the entry raises `S` *before* the read (`EnterExceptionAsync`'s
+  `leadingReadAt` is that state, and the frame still saves the status it replaced). Before writing a trace
+  difference off as "the entry's shape", ask which listing state owns the leading 4.
 - **A BCD lane mistake looks like a corpus bug.** `ABCD/SBCD -(An),-(An)` read *words*; the operand is the low
   byte. For the `m68000` corpus a byte's lane is `UDS && !LDS → data>>8`, otherwise `data & 0xFF`; CLK puts a
   byte in the low lane regardless. Mixing them turns every BCD case into a false disagreement — it did, twice,
