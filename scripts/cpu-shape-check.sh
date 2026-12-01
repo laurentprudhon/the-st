@@ -68,8 +68,15 @@ EXPECT_MAME_FILES=127
 # that changed, which is the third shape a fold has: the records, batches, instructions, bus cycles,
 # pops a frame and the desktop frame are all identical to `#94`'s row (`063181c8… / 29f97fa5…`), and
 # only the bytes differ. Both movements are in this pair; the owner blessed it as one.
-EXPECT_DIGEST=a1bf6a9c
-EXPECT_STREAM=054b88c3
+# Re-blessed 2026-12-01 for `#135` (the System Control Unit's two faces) on top of `#134`'s payload: `$FF8901`
+# stopped answering the fabricated idle image (`0xFF`) and answers `SCNTL` (`0x00` at reset, the memo's state),
+# which EmuTOS's DMA-sound/monitor probe reads (`_check_read_byte`, first divergence at tick 1 506 200, frame 1).
+# A **load** that changed: the desktop text first executed at 602, 34 335.2 pops a frame, 10 385 890 bus cycles
+# and 88 650 694 records are `#134`'s row's exactly, and the one divergent instant — SR 2708 → 2704 at tick
+# 1 506 200 inside `_check_read_byte` — is 466 instructions fewer (0.011 %) over the run. The owner's word,
+# asked with both shas before the commit.
+EXPECT_DIGEST=9237fee6
+EXPECT_STREAM=3b63f6b8
 EXPECT_DESKTOP=602
 G8_SLACK=0.3
 G8_BUDGET=10.0

@@ -180,7 +180,8 @@ measured and **not landed**. EmuTOS's `bios/mfp.c`'s `timeout_gpip` polls `GPIP`
 completion this machine's FDC and ACSI models do not deliver, and the boot never reaches the desktop in
 1 600 frames (a 4-second retry loop at `e02fe4`, `f131-330@e02fe4/4000ms` and its repeats), against frame
 603 on the blessed tree — 602 by #141's executed-text definition — with the pair then blessed, `01dd3918…` /
-`f4b8d6ff…`, byte-identical (the pair since `#134`, 2026-11-30, is `a1bf6a9c…` / `054b88c3…`; `#94`'s
+`f4b8d6ff…`, byte-identical (the pair since `#135`, 2026-12-01, is `9237fee6…` / `3b63f6b8…`, and `#134`'s
+was `a1bf6a9c…` / `054b88c3…`; `#94`'s
 placement moved it first the same day). `#125` measured the same
 trap from the other side, with `GPIP5` alone, and left `Disk.cs`'s comment as the record.
 
@@ -189,3 +190,65 @@ So the model keeps Hatari's shape (one register byte, the input bits written by 
 study calls worth having, and it does not have "a write to the data register does not change an input
 buffer". The next ticket that owns #130's acknowledge path lands the multiplexer *and* the `FDINT` driver
 together, and `check-gpip-port`'s two `note` lines are what it turns into assertions.
+
+## 5. The System Control Unit, read back through its own campaign (#133–#135)
+
+The other half of the map, and the one this document was opened for: the GSTMCU has a recovered gate-level
+design instead of a datasheet, so its authority is a netlist with sheets, a reconstruction that transcribes
+it, and one April 1988 memo by the designer. The campaign ran three sessions — the surface (#133), the
+address path and the counters (#134), the two faces and the closure (#135) — and this section is the
+reading a reviewer applies to the seven files it left.
+
+**The surface is §8's crossing list and nothing else.** Every pad is a level the engine's wires carry, read
+at the chip's own clock (`Surface.cs`); the selects that are decoded but have no subscriber say so, the
+strobe pads say they are a pulse and not a pin state, and the four nets that enter the package and leave it
+as another chip's line answer `false` with their reason (`DISKINT`, `HDINT`, `BINT`, and `FDINT`'s polarity,
+which `check-ipl` found inverted the first time anything read it). §8's **never** list is the boundary: the
+slot decisions, the owner equation, the phase counter, the address latch, the refresh counter, the buffer's
+occupancy and the counters' progress have no pad, and a member named for one of them is the layer leak the
+file exists to prevent.
+
+**The state is fields with the design's names**, and the register block is the two nets it is: `HasReadNet`
+/`HasWriteNet` are the `NoRead`/`NoWrite` asymmetry written once, so a load answers a byte only where the
+drawings put an `R…` twin, and a store lifts nothing onto a lane the design drew no `W` for. The array stays
+the state — a two-port bank type was offered and refused (owner, 2026-11-29) — and the read-only pairs
+(`$FF8207/09`, `$FF8909/0B/0D`) answer a counter rather than a latch, which is what makes "read only" a
+fact about the part instead of a rule about the model.
+
+**The control is one function per decode, in the equation's order, with the sheet in the comment**:
+`SourceFor` is sheet 23's printed table, `RefreshIsOwed`/`SoundIsEnabled` are `REFB = HDE1 | SREQ` and
+`SADEN = ~HDE1 & SREQ`, `RasIsAsserted`/`CasIsAsserted`/`DataCycleStrobe` are sheet 48's waveform and sheet
+21's cells, `ResolveLevel` is sheet 28's encoder, and `AtSoundBoundary` is the memo's own sentence. The atoms
+are comments: ten 4:1 muxes on `MAD`, the `CLK` sample-and-hold's one latch delay, `TGEN`'s internals, and
+the `74LS148` the ST carried on the board.
+
+**The model choices, named where they are decided** — five, and each is one line's price to change:
+
+| choice | where | what it costs if wrong |
+|---|---|---|
+| the sound counter steps **on the grant**, not on the load | `Sound.cs` | one slot's address; unobservable to software this machine runs (study §7 q2, experiment §8.3) |
+| the sound registers' latches read back as written; the effective pair is masked to 21 bits and word-aligned | `Sound.cs` | a read-back's top three bits on the high byte (Hatari masks the store, `DMA_MaskAddressHigh`); no corpus software reads them |
+| the sound slot's gate is `HDE1`, with no second term for "horizontal blanking only" | `Sound.cs` | the memo's vertical-blanking silence is the requester's behaviour, not a second gate; sheet 20's `SADSEL` has one term |
+| an enable that ends a held boundary reloads and raises **no** pulse | `Sound.cs` | a Timer A event software never scheduled |
+| the SINT width is 15 ticks, not 16 | `Sound.cs` | 468.75 ns against the memo's 480; the part's own bound is "under two clocks" |
+
+**What this section does not decide**, stated so the next session does not read a green gate as completeness:
+
+- **Whether the shipped mask is the drawn one.** Three design revisions exist and nothing in the design
+  fixes which shipped in `C300589-001` (study §9);
+- **how many of a line's blanking slots the refresh actually spends** (32 of 48 is the budget, not a
+  measurement), which no instant depends on;
+- **`LATCH`'s payload, and the ring's wrap** (study §9) — consumers outside both netlist exports;
+- **which tap reaches which `MAL` pin** beyond the owner's ten-stage reading (§13's correction, §3.4);
+- **the sound requester** — the FIFO's depth, the byte split and "up to four words back to back" are
+  U401's (`research/gst-shifter-implementation.md` §3.7), and this chip is its consumer.
+
+**And the study's ten questions, nine of which now have a home in code**: q1 (refresh as filler) is
+`RefreshIsOwed` plus `check-address-path`; q2 (grant or load) is the first model choice above, an
+`unknown` with its experiment written down; q3 (`SINT`'s width) is 15 ticks and `check-sound-boundary`'s
+pair; q4 (a mid-frame `top` write) is the latched pair and the same check's control row; q5 (the refresh
+period) is `RefreshRowAt` and `check-refresh-walk`; q6 (the paddle law) belongs to Controllers (§4.3's
+evidence, out of this chip); q7 (313 × 512 and the `DE` edge) is Video's, with §5's contributors unchanged;
+q8 (the CPU's every second slot) is `SlotIsInternal` and `check-address-path`; q9 (`$FF8001`) is the read
+nets and `check-scu-registers`; q10 (`BINT`) is `no lane`, with the blitter study's `GPIP3` pass-through as
+the answer. The one honest `unknown` is q2, and it is labelled as one in `Sound.cs` rather than decided.

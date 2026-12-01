@@ -228,6 +228,30 @@ records appended over 15 299 266 batches, 34 335.2 pops a frame. The later place
 `BSR`'s comments) moved nothing — both boot chains still read `25b324eb…` / `fe53ad8b…` and both scripted legs
 their own goldens — which is what a placement the machine *does not* feel looks like.
 
+**#135's pair, the fourth shape — a load that changed.** `$FF8901`
+stopped answering the fabricated idle image (`0xFF`) and answers `SCNTL`, whose reset state is `0x00` — the April
+1988 memo's own "bit 0 enable (0 = disabled, reset state)". EmuTOS reads that byte in
+`shifter_get_monitor_type` (`bios/screen.c`'s `dmaplay`, XORed with `GPIP7`), and the trace names the whole
+disagreement: one instant, `boot --frames 40 --trace` against a worktree at `f1149b5`, two lines of 414 022 —
+
+```
+< 1506200 e00c4a 4e71 sr=2708 d0=00000000 … a0=ffff8901 …
+> 1506200 e00c4a 4e71 sr=2704 d0=00000000 … a0=ffff8901 …
+```
+
+— the same PC (`_check_read_byte`, `0xe00c2e`, the routine `detect_dmasound` calls on `&DMASOUND->control`), the
+same opcode, the same registers, and only SR's interrupt mask apart. The run re-converges: `run.digest`
+`9237fee60585d7d4573ea5375061d74d7499139c5e8bee3c5b8e29006aa9a316`, `run.stream`
+`3b63f6b8f03bb41aff87943489360230a328be9f0ae4d850487661bb3a23c54a`, with 4 151 993 instructions (466 fewer),
+10 385 890 bus cycles, 88 650 694 records over 15 299 269 batches (three more), 34 335.2 pops a frame and the
+desktop text first executed at frame 602 — every count but one identical, and the one that moved is the probe's
+own divergent instant. Its **scripted** leg did not move (`4aaebd97…`: the workload never reads the sound page),
+and the MFP's two did not either (`999b7e2e…` / `fe53ad8b…`: `SINT` stays quiet because nothing drives `SREQ`).
+The SCU's boot chain moved with the wake count *identical* — 3 505 393 → 3 505 393, `25b324eb…` →
+`0d6ecf36…` — which is the schema-that-did-not-change case: same wakes, a record's value different. **Blessed on
+2026-12-01**, asked with both shas before the commit; the block that moved nothing (`5513479`, the combiner) is
+the control.
+
 **The corpus is closed on both columns, so what is left there is not a family's.** The two corpora's
 own disagreements, which must never be subtracted from MAME's, are the whole of CLK's residue and they
 are now measured per shape (row 81's session, `--clocks` grouped by the record's own operand text):

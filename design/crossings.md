@@ -113,6 +113,16 @@ resumes).
 > rate and the four data records per group are unchanged; what retires is the hedge on the buffering. What
 > remains approximate is the buffer's occupancy against the Shifter's own latch.
 
+> **Correction — 2026-12-01 (#135).** The `SREQ`/`SLOAD` rows' **rates** are the requester's, and the model now
+> serves what the level asks. The counter's clock is the granted slot: while `SREQ` stands outside the display
+> window, every internal slot is the sound's (`SADEN = ~HDE1 & SREQ`, sheet 20) and the System Control Unit
+> fetches one word and asserts `SLOAD` at that slot's +2 phase — so a level held over a whole line would be
+> 48 words, not the four the FIFO asks for. The cap stays in the table because it is still the truth about
+> the machine: **U401's four-word FIFO is what drops `SREQ`** after "up to four words back to back", and
+> that requester is not built (`#135` names it; `research/gst-shifter-implementation.md` §3.7/§4.5 own it).
+> `SINT` is a pulse pair 15 ticks apart, not a level, and the same correction applies to any row that read it
+> as one: `design/system-control-unit.md` §16 has the four sentences and `check-sound-boundary` the rows.
+
 ## 3. CPU, memory and the bus
 
 | Wire | Driver | Subscriber | Resolver | Class | Wake condition | Rate/frame | Basis |

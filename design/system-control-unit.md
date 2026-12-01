@@ -446,4 +446,58 @@ has the row), with 4 152 459 instructions, 34 335.2 pops a frame and the desktop
   (§5.3's reload path is not built either); and `DISKINT`, `DINT`, `HDINT`, `EINT3/5/7` have no driver in
   this machine — the disk's completion reaches the MFP's `GPIP5`, which `chips-silicon.md` §4.3 measures as
   not landable yet. Both are pads that answer `false` with their reason in the comment, not levels to invent.
+## 16. Revision — 2026-12-01: the chip's two faces, and the campaign closed (#135)
+
+The campaign's third and last session gave the chip the two contracts it still handed on noisily: the
+interrupt combiner (§8's first row) and the sound channel (§5's `SREQ`/`SLOAD` pair). Neither is a new
+machine — both are register-and-pin contracts, which is why they were one ticket.
+
+- **The combiner is the encoder, and the levels are the manual's.** Nine nets enter sheet 28's encoder
+  (`EINT3`, `EINT5`, `EINT7`, `MFPINT`, `FDINT`, `DISKINT`, `HDINT`, `VINTB`, `HINT`) and `BINT` enters the
+  package beside them (the study's tenth, on pin 60, which two readers failed to explain), and **six of them
+  own a lane**: 7 `EINT7`, 6 `MFPINT`, 5 `EINT5`, 4 `VINTB`, 3 `EINT3`, 2 `HINT` — a 74LS148 on die cannot emit
+  two codes, so `ResolveLevel()` *is* the priority and not a table the model reads
+  (`SystemControlUnit.Combiner.cs`). The three lanes' levels are §4.3's (MFP 6, VBL 4, HBL 2); the three
+  external pins' are their own names, the convention the vendored oracle confirms on the Falcon
+  (`hatari/src/scc.c:2277`), and nothing on a 1040STE drives them. **The other four own no lane, and that is
+  a finding rather than an omission**: `FDINT`/`HDINT` leave as one NOR, `DINT` = `*DISKINT`, into the MFP's
+  `I05` (§3.1's correction of 2026-11-21), and `BINT` is the Blitter's `INT` passed through to `GPIP3`
+  (`research/blitter-implementation.md` §4.5) — a lane for any of them would be an interrupt the MFP never
+  acknowledged. `check-ipl` asserts one row per input, the encoder's answer over all 64 combinations of the
+  six, and the four nets' silence.
+- **The sound channel is the memo's, and the counter's clock is the slot.** `SCNTL` (`$FF8901`), base
+  (`$FF8903/05/07`), count (`$FF8909/0B/0D`, read only) and top (`$FF890F/11/13`) answer out of the block's
+  own cells; `AtSoundBoundary` is `count == top` evaluated continuously, with `SCNTL` bit 0 low **holding**
+  the logic in the condition; the pending base/top pair becomes the frame at a boundary, and at once while
+  the channel is off; `SINT` is a pulse **15 ticks** wide (the memo's 480 ns is 15.36 of 31.25 ns on
+  `Wires.SoundFrameEnd`, released by its own record), and the MFP sees it on `TAI` 128 ticks later.
+  `AdvanceSound`'s one-word-a-line grain is gone: `SoundSlot` serves one word per internal slot the address
+  path grants while `SREQ` stands outside the window, and asserts `SLOAD` at the slot's +2 phase
+  (`check-sound-boundary`). **The detection happens at the slot, not at every instant**: the predicate is
+  continuous, but a detection needs the counter to move, and a model that fired on the predicate alone would
+  pulse for ever on a channel enabled with `top == count`.
+- **The movement, and it is the fourth shape a fold has.** The combiner moved nothing (the pair stayed the
+  blessed one, both witness legs identical). The sound channel moved it with **every count identical** — the
+  same records, batches, instructions, bus cycles, pops a frame and desktop frame — because `$FF8901` stopped
+  answering the idle image (`0xFF`) and answered `SCNTL` (`0x00` at reset): EmuTOS's monitor detection reads
+  that byte (`bios/screen.c`'s `dmaplay`, XORed with `GPIP7`), so the *load's* answer on `MD` changed and the
+  guest's own path followed it for one instant — SR 2708 → 2704 at tick 1 506 200, inside `_check_read_byte` —
+  before re-converging. The pair moved to `9237fee6…` / `3b63f6b8…` — desktop text executed 602,
+  34 335.2 pops a frame, 10 385 890 bus cycles and 88 650 694 records identical, **466 instructions fewer**,
+  the divergence at tick 1 506 200 in `_check_read_byte` — and it was blessed on the owner's word of
+  2026-12-01, with the witness's own SCU boot chain re-blessed beside it (3 505 393 wakes either side,
+  `25b324eb…` → `0d6ecf36…`).
+- **Correction — the pen is not this chip's crossing (§13's last bullet).** §13 says "a wake on the pen pin
+  belongs to the same list as the bus answers". The silicon fact stands (sheet 33's two free-running position
+  counters, latched by the pen's edge), and the crossing is still not this chip's: **the map rules the pen
+  out of the model entirely** — the owner's *"we don't emulate the pen and the paddle"* (#131, *Out of
+  scope*) — and the ports, the ADC and the pins are **Controllers'** (`$FF9220`/`$FF9222`, `PEN` on `U400`,
+  `design/partition-audit.md`'s split, `design/emulator-limitations.md` G5). So no wake is owed here and none
+  is built: `Pads` carries no pen member, which is the standing answer rather than a gap.
+- **The files are the blocks.** `SystemControlUnit.cs` (the counter, the beam, the event loop, the bus),
+  `.Phases.cs` (the eight phases and every strobe), `.AddressPath.cs` (sheet 23's decode and the ten muxes),
+  `.Counters.cs` (the three counters and their clocks), `.Surface.cs` (the pads and the register block's two
+  nets), `.Combiner.cs` (the encoder) and `.Sound.cs` (the channel) — seven files, each headed with the
+  sheets it implements, and `design/chips-silicon.md` §5 is the campaign's own reading of them.
+
 
