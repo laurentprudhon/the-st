@@ -230,6 +230,13 @@ not a relay that could be collapsed away.
 > owning the window they would be typed into. The row itself — one class-1 crossing, driver the keyboard,
 > subscriber Controllers — stands unchanged; see `design/walking-skeleton.md` §1.
 
+> **Rate filled — 2026-12-01, #21.** The last row's `~0 idle` is right and now priced per record, since the
+> model paces the wire one character at a time (40 960 ticks, 781.25 bytes/s — `design/input-path.md` §2,
+> §9): a keystroke is 2 wakes (make, break), a mouse record 3, a pad event 2, a boot's handshake 2; idle is
+> zero bytes, and the only bound on a burst is the IKBD's own ring — six queued mouse records, 23 ms. The
+> level the row carries into the machine is `N6850` → `GPIP4` → MFP source 6, per #28's comment on #21, and
+> Controllers owes the level and its changes, never the interrupt.
+
 ## 9. What is explicitly not a crossing
 
 Kept as a list because the ticket's requirement is that these are **invisible by construction**, not by
