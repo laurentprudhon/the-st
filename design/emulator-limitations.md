@@ -184,6 +184,14 @@ correction rather than as a question.
 | K3 | What an unplugged keyboard's floating `RXD` reads as | **`open`** | `$FF` (a break condition) and noise are both plausible, and nothing published says which; whether the ST's ACIA reports `OVRN`, `FE` or silence is the same question one level up. Pull the cable mid-session on a real machine. |
 | K4 | The reset window: its length, and whether the four known command pairs are the whole rule | **`measured-elsewhere`** for the pairs, **`open`** for the rule | Hatari records `$08 $14`, `$08 $0B $14`, `$12 $14` and `$12 $1A` arriving during the self-test as the trigger for reporting mouse and joystick together, with *Barbarian* and *Hammerfist* named; nothing else in the record generalises it. A real machine with a timer between `$80 $01` and the second command would map the window. |
 
+> **K1 narrowed, not closed — 2026-12-01 (#21).** The guide's own tracking requirement puts a ceiling on a
+> pass that reads the port lines once: 2 000 counts a second with the decoder needing a sample per quadrature
+> state is 8 000 samples a second, so a pass at the band's own 5 ms (200 samples a second) could not follow a
+> 10 in/s hand. The model therefore samples the port lines **every column** — 44 µs, 22 700 samples a second,
+> 11 samples a count — which leaves the pass at **660 µs**, the band's low end, and makes the column period
+> and the pointer's tracking one fact instead of two. The row stays `open`: the 44 µs is `derived` from the
+> column block's 44 machine cycles, and a scope on `DR1` still replaces it.
+
 > **D7 — the model's choices, recorded 2026-12-01 (#21).** `design/input-path.md` is the design; the table
 > below is what it *chooses* rather than reads, so a later measurement edits one line instead of reopening a
 > decision. **None of these is a hardware fact**, and the K rows above stay open beside them.
@@ -191,7 +199,9 @@ correction rather than as a question.
 | what | the model's value | why it is a choice | the probe that would replace it |
 |---|---|---|---|
 | the reset answer's latency | `$F1` one character after the command's last byte — 40 960 ticks, ≈1.3 ms | the behaviour model has no self-test to run, so the reply queues behind the link's own pacing (input-path §5.1); Hatari's 502 000 cycles model the test the ruling removed | a real machine timing `$80 $01` → `$F1` |
-| the matrix scan period (K1) | not modelled: a key's report is on the wire at the host event's instant | the model owns the packets, not the part (input-path §3, §5.2); Hatari does the same | a scope on `DR1` — the K1 row above |
+| the matrix scan period (K1) | **modelled as the firmware's walk**: one column per resume, 15 to a pass — the column block's own 44 µs = 1 408 ticks, a pass 660 µs, ≈454 resumes a frame | the owner's instruction of 2026-12-01 is that the reader must see the scan (input-path §5.2); the block's 44 cycles are `derived`, the loop's other paths are not counted | a scope on `DR1` — the K1 row above |
+| the port lines (K1's own constraint) | the mouse's two **quadrature pairs** and the pad's four switches are sampled **every column** (22 700 samples/s), the decoder accumulates, the threshold triggers a record | sampling once a pass would give 1 515 samples/s, under the guide's own 2 000 counts/s — so the reading is attached to the column, and that arithmetic is `derived` | a 2 000-count run in one second losing a count (input-path §11) |
+| the pointer's reports | one count per quadrature state, one state per sample: at most **22 700 counts/s per axis**, and a fast flick is spread over its samples rather than applied at once | the real encoder cannot jump; the model refuses to fabricate a jump | a recording of a real mouse's edges against a scope |
 | the reset window (K4) | modelled, on Hatari's rule (two latches inside the window), with the window **equal to the reset answer's own** — one character | the rule is Hatari's T3 generalisation of the four published pairs; the length is K4 and open | a timer sweep between `$80 $01` and `$08`: the delay at which the quirk stops firing *is* the window |
 | the time-of-day clock | six packed-BCD cells, one tick a second off the machine's clock, **no tick while month = 0** | the month guard is Hatari's (T3); the tick's carrier is the machine's clock, not the ROM's 1 ms output compare | a program counting `$FC` reads against `_nvbls` |
 | `$20` / `$21` / `$22` | answer **nothing** | there is no core to load into, read from or execute — the deferral is [#143](https://github.com/laurentprudhon/the-st/issues/143) | one title that loads 6301 code |

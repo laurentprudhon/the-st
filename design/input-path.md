@@ -7,12 +7,15 @@ an image's own table says. It is the counterpart of [ADR 0017](../docs/adr/0017-
 which fixes what the *host* does and hands this ticket the far side in its §7: *"the IKBD's ring and drop
 rules, the link's byte timing, the ACIA's one-byte buffer and overrun, and the command sink."*
 
-> **Status — settled, ready for the build.** Every question this ticket put is answered and quoted where it
-> is used: §3 (`Controllers` carries a behaviour model, Hatari's method, the HD6301 deferred to
-> [#143](https://github.com/laurentprudhon/the-st/issues/143)), §4 (one character at a time, both buffers
-> modelled), §5 (the four model values, the reset window modelled, its length's coupling recorded). §1, §2,
-> §6 and §7 are ADR 0017's, ADR 0016's, the study's and the board's, written down here so the build does not
-> re-derive them.
+> **Status — settled, ready for the build.** Three rulings of 2026-12-01 and two instructions of the same
+> session are quoted where they are used: §3 — `Controllers` carries **the mask ROM's program transposed into
+> C#**, one method per ROM routine with its address, the 6801 core itself deferred to
+> [#143](https://github.com/laurentprudhon/the-st/issues/143) — §4 (one character at a time, both buffers),
+> §5 (the four model values, the reset window modelled, its length's coupling recorded), and two widenings:
+> **the matrix scan is modelled** (§5.2, *"the user must understand how the keyboard works"*) and **the pointer
+> and the pad are modelled as their port lines**, quadrature pairs and switches (*"same for mouse and
+> joysticks : we must write code that reflects the real hardware"*). §1, §2, §6 and §7 are ADR 0017's, ADR
+> 0016's, the study's and the board's, written down here so the build does not re-derive them.
 
 Sources: `research/ikbd-implementation.md` (the protocol study, §-numbered below), `research/standard-parts-implementation.md`
 §5 (the two ACIAs, the pins, the ÷64 and ÷16 arithmetic), `design/virtual-chips.md` §7 (Controllers),
@@ -28,10 +31,10 @@ receives make and break bytes and knows nothing about characters."* So the bound
 
 | what the host has | what crosses | what the machine sees |
 |---|---|---|
-| a character, resolved by the host's own layout and composition, plus the physical key's block | a **scancode** and the shift state its image's table requires | a make byte, then its break, on the wire |
-| a key with no character — an arrow, a function key, a modifier | a **scancode**, by position | the same two bytes |
-| pointer motion in window pixels and the two buttons | a **count pair** per emulated pixel, fraction carried (ADR 0017 §3.4) | `$F8`-family records |
-| a pad's four directions and its fire buttons | the port's **four switch lines and two fire lines** | either IKBD `$FE`/`$FF` records or the joypad register, per §8 |
+| a character, resolved by the host's own layout and composition, plus the physical key's block | a **scancode** and the shift state its image's table requires | a cell of the matrix closes; the scan finds it and the table names the byte (§5.2) |
+| a key with no character — an arrow, a function key, a modifier | a **scancode**, by position | the same two bytes, by the same cell |
+| pointer motion in window pixels and the two buttons | **counts**, one per emulated pixel, fraction carried (ADR 0017 §3.4) | the counts advance the port's **quadrature pairs**, the scan samples them, the decoder accumulates and a record is built (§5.2) |
+| a pad's four directions and its fire buttons | the port's **four switch lines and two fire lines** | the lines are held, the scan samples them, and the record is built from what it sampled (§5.2) |
 
 Three consequences are design constraints, not commentary:
 
@@ -83,7 +86,7 @@ character is: see §5.1 for the question that fixes this), the receive register 
 the peer starts sending, and `OVRN` is latched against the load instant. Nothing in the machine samples
 bits: the bit cells decide *when a byte exists*, never what it means.
 
-## 3. What answers behind the ACIA
+## 3. What answers behind the ACIA — the ROM, transposed into C#
 
 > **Ruling — owner, 2026-12-01, on this ticket's question 1**, quoted: *"if we want to be true to our
 > mission of a real atari STE simulation, we should simulate the HD6301 at the same level of fidelity as
@@ -91,31 +94,81 @@ bits: the bit cells decide *when a byte exists*, never what it means.
 > end user who will the study the machine architecture. and there is the question of the ROM intellectual
 > property. So i decide that we should take option 1 here, and defer a full emulation to a later version of
 > the-st emulator. in the meantime, follow the Hatari approach."*
+>
+> **Instruction — owner, 2026-12-01, later the same session**, which fixes *how* option 1 is written:
+> *"as we have the HD6301 ROM code in steem and code to execute it, we should write C# code equivalent to the
+> code inside the HD6301 (we can't replace this code as i understand demos did, but its emulation is
+> correct)"*.
 
-So `Controllers` carries a **behaviour model of the documented protocol** — the option the study's §8
-already priced as the minimum — written the way Hatari writes it: its own header states the method, *"Due
-to lack of real HD6301 emulation, those commands are handled by functionally equivalent code that tries to
-be as close as possible to a real HD6301"*, and its `ikbd.c` is the ROM's analysis turned into code. What
-we copy is the method and the shape of the model (a command decoder keyed on counts, a report generator,
-the ring), never its code: the facts come from Atari's protocol document and the ROM disassembly
-(`research/ikbd-implementation.md`), which is the tree's own evidence.
+So the model is **the mask ROM's own program, transposed into C#** — not a protocol state machine written
+from the document, and not a 6801 core running Atari's image. One method per ROM routine, the RAM map's
+cells as fields, the ports as accessors, the firmware's loop as the chip's timeline, every method carrying
+its ROM address in a comment so the reader can lay the C# beside the listing.
 
-**The defer, stated so it stays reversible.** The full HD6301 — a 6801-family core running Atari's 4 kB
-mask ROM, at the 68000's fidelity — is out of *this* version and is not an exclusion: it is filed as
-[DEFER — IKBD: emulate the HD6301 and its firmware](https://github.com/laurentprudhon/the-st/issues/143)
-with its reversal condition (a title in the validation ladder that loads or executes 6301 code, or the
-owner's own word). What the model ships, what it stubs, and what the defer leaves behind:
+**The three shapes, and why this one.** All three exist in the reference emulators, so the choice is real
+rather than stylistic:
+
+| shape | who does it | what it costs, and what it gives |
+|---|---|---|
+| the **documented protocol** as a state machine | Hatari, whose header says so (*"Due to lack of real HD6301 emulation, those commands are handled by functionally equivalent code that tries to be as close as possible to a real HD6301"*), and Steem's high-level mode (`ikbd.cpp`) | cheapest; correct on everything the document names, and silently its own thing wherever the firmware is not the document |
+| a **6801 core running the ROM** | Steem's low-level mode (`3rdparty/6301`, 5 755 lines, GPL-3 — licence-compatible with this repo, which is GPL-3) | exact by construction, and needs the 4 kB image as a runtime asset: it is **not in the tree** (Steem loads it from a file beside the binary and CRC-checks it), and it hands the reader an instruction stream instead of the machine |
+| **the ROM transposed into C#** — ruled | ours | the reader reads the firmware's structure in the project's own language; no core and no ROM file; what is lost is exactly what [#143](https://github.com/laurentprudhon/the-st/issues/143) defers |
+
+**The routine map, read out of the listing** (`steemsse-V4.2.0_R10/steem/doc/SSE/Atari ST 6301 Rom
+disassemby commented.txt`; every address below is the listing's own). This table is the build's first
+deliverable: the map is completed, in address order, before a line of C# is written.
+
+| ROM | the routine | what it does |
+|---|---|---|
+| `$F00B` | **reset entry** | `DDR1 = 0`, `DR2 = $01`, `DDR2 = 1`, `DR3 = DR4 = $FF`, `DDR3 = DDR4 = $FF`; the RAM/ROM test; `TDR = $F1` at `$F0DC`; the stuck-key scan at `$F08E` |
+| `$FECC` | **the main loop** | the column scan, the ring, the SCI's flags, the command buffer's check — one column per pass |
+| `$F1B9` | **scan one column** | `DR2 = $01`, the column pattern into `DR3`/`DR4` (with `DDR4` switched to out), `DR1` read twice, the lines released, the buffer re-selected |
+| `$F2D5` | **shift the pattern** | the 16-bit column pattern in `$8C`/`$8D`, counter `$8A`, the sixteenth shift wrapping |
+| `$F2EA` | **the key decode** | the small table at `$F2F3`, the cell's code to `$8B` |
+| `$FEE2` | **the SCI interrupt** | `OVRN` → `$FF40`, `RDRF` → `$FF04`, `TDRE` → `$FF00` (`$FD68`) |
+| `$FF04` | **receive one byte** | the buffer at `$CD`–`$D4`, counter `$CC`, flags `$CB` (bit 5 the collector's abandon flag, bit 7 a new command); the newest byte refused at 7 |
+| `$FF40` | **the overrun handler** | read `RDR`, set `WU`, spin, re-arm — the ten-bit deafness of the study's §7.5 |
+| `$FD43` | **store into the ring** | `$D9`–`$ED`, index `$D5`, wrap at 21, the `needed >= free` test against `$D7` — the whole-report drop |
+| `$FD68` | **transmit** | one byte to `RDR`, the ring's index advanced |
+| `$F132` | **the clock's tick** | `FRC` → `OCR`, `+1000` a millisecond, the BCD cells at `$82`–`$87` |
+| `$F556` | **the ring-empty test** | bit 7 of `$D7` |
+
+**The four rules the transcription follows**, each with the reason it exists:
+
+1. **One method per routine, its ROM address in the comment.** A method that spans two routines is a
+   reorganisation the reader cannot follow, and a method with no address is a claim nobody can check. A
+   routine the listing names but the model does not need is written anyway, with a comment saying who calls
+   it — deleting it is how a transcription becomes a summary.
+2. **The RAM map is the field list** (`Atari ST 6301 RAM map.txt`, beside the listing): `$82`–`$87` the
+   clock's BCD cells, `$8A` the column counter, `$8C`/`$8D` the pattern, `$9B` the key state, `$CB` the
+   receive flags, `$CC` its counter, `$CD`–`$D4` the command buffer, `$D5` the ring index, `$D7` the free
+   counter, `$D9`–`$ED` the ring. Fields carry the map's names; the address is beside the name.
+3. **The ports are accessors, because the ROM's writes are state changes**: `DR2`'s select, `DR3`/`DR4`
+   driven from the pattern with `DDR4`'s direction flip, `DR1`'s read (twice, and the second read compared —
+   that comparison **is** the debounce). A plain field assignment where the ROM changes a mode is the
+   transcription's characteristic bug.
+4. **The loop is the timeline.** The coroutine resumes at the column instant (§5.2), runs one pass of the
+   ROM's loop, and suspends; the SCI's per-byte path and the clock's 1 ms compare are its other two wake
+   causes. The firmware is a polling loop with interrupts, and the model's scheduler says so.
+
+**What the transcription cannot do, and the defer that owns it.** There is no instruction stream, so `$20`
+(load into RAM), `$21` (read it back) and `$22` (execute it) answer **nothing** — a demo's own 6301 program
+does not run, which is the owner's *"we can't replace this code as i understand demos did"* said as a
+limitation. And the firmware's *timing* is the model's (the column's 44 µs), not the instruction count's.
+Both are [#143](https://github.com/laurentprudhon/the-st/issues/143)'s, whose reversal condition is a title
+that loads or executes 6301 code.
 
 | | what it is |
 |---|---|
-| **shipped (the compatibility floor)** | the ACIA as a part (§2), the reset handshake, the command sink with its counts, both packet families, the two buffers (§4), the byte pacing (§2) |
-| **stubbed, and how** | `$20`/`$21`/`$22` (load, read and execute controller RAM) answer **nothing** — with no core there is no RAM to read and no code to run, and silence is the protocol's own failure mode (§4.4), not a fabricated zero |
-| **left behind as model choices** | the matrix scan period (K1), the reset window (K4) and the floating-line question (K3) — §5, each with its probe still in the register |
+| **shipped (the compatibility floor)** | the ACIA as a part (§2), the ROM's program as the C# of this section, both packet families, the two buffers (§4), the byte pacing (§2), the scan (§5.2) |
+| **stubbed, and how** | `$20`/`$21`/`$22` answer **nothing** — there is no RAM to read and no code to run, and silence is the protocol's own failure mode (§4.4), not a fabricated zero |
+| **left behind as model choices** | the column period K1, the reset window's length K4 and the floating-line question K3 — §5, each with its probe in the register |
 
-Two costs are accepted with the ruling and are named here so a later reader can weigh them: **a program
-that ships its own 6301 code does not run**, and the reports a real keyboard produces reach the wire at
-the host event's instant rather than at the next matrix column's pass (§5.2). Neither is observable in a
-desktop boot, and both are the price of the deferral rather than defects.
+**Licence position, said plainly.** The logic is **Atari's program re-expressed**, not an independent
+implementation: the tree carries the ROM only inside the GPL-3 Steem distribution, this repository is GPL-3
+as well, and the owner's instruction accepts the transcription. The evidence it is a transcription is the
+address in every comment; a reader must not mistake this C# for a clean-room model, and a method that cannot
+name its ROM address does not belong in the file.
 
 ## 4. The command sink, the packets, and the two buffers
 
@@ -126,8 +179,10 @@ desktop boot, and both are the price of the deferral rather than defects.
 > output ring, and no bit-level modelling** (the smallest time unit on this wire is a character; the bit
 > cells, the start-bit sync and framing detection are not modelled, and K3 stays open).
 
-**What it answers.** The table is `research/ikbd-implementation.md` §4.1, twenty-odd rows keyed on
-parameters. The model answers exactly where the protocol answers and is silent where it is silent:
+**What it answers.** The fount is the ROM's own dispatch (its command table in the listing), and
+`research/ikbd-implementation.md` §4.1 is the same table read as prose — twenty-odd rows keyed on parameters,
+which the transcription reproduces in the dispatch method of §3. The model answers exactly where the firmware
+answers and is silent where it is silent:
 
 | the command | the answer | why the model owes it |
 |---|---|---|
@@ -140,10 +195,10 @@ parameters. The model answers exactly where the protocol answers and is silent w
 | `$20`, `$21`, `$22` | **nothing** | they are the door into the 6301: with no core there is no RAM to read and no code to run, and silence is the protocol's own failure mode (§4.4) |
 | every other byte | nothing | NOPs by the document's own rule |
 
-**What it sends unprompted.** Make and break for a key; the three-byte mouse record with the button bits
-in the header's low two and the Y origin as the image set it (`$0F`/`$10`); the two-byte joystick record
-when a pad is plugged into a port and event reporting is on. Not repeats (TOS owns them, §6.5), not a
-matrix scan (the model owns the packets, not the part).
+**What it sends unprompted.** Make and break for a key, **found by the scan** (§5.2) rather than by the host
+event directly; the three-byte mouse record, whose deltas are **the accumulator the quadrature decoder filled**,
+with the button bits in the header's low two and the Y origin as the image set it (`$0F`/`$10`); the two-byte
+joystick record, built from the four lines the same pass sampled. Not repeats (TOS owns them, §6.5).
 
 **The two buffers.** The firmware's own depths, from the ROM, both modelled (the ruling above):
 
@@ -169,16 +224,98 @@ fact, with the probe that would settle it.
 ### 5.1 The reset answer's latency — one character
 
 The protocol allows 300 ms; EmuTOS waits in 300 ms steps and then drains 5 ms (`bios/ikbd.c:1041-1053`).
-A behaviour model has no self-test to run, so the value is derived from the model itself: **the reply
+The transcription carries the self-test's *structure* but not its instruction count, so the value is derived from the model itself: **the reply
 queues behind one character** (§2), ≈1.3 ms. Nothing in a boot can tell that apart from Hatari's 63 ms; a
 program that measured the handshake could, and no title in the corpus does.
 
-### 5.2 The matrix scan period (K1) — not modelled
+### 5.2 The matrix and its scan — modelled, because the code is the teaching artefact
 
-The model owns the packets, not the part (§3). The row stays open in the register with its bound
-(0.7–5 ms a pass) and its probe (a scope on `DR1`): the fact is a hardware fact whether or not a model
-needs it. What the choice costs is written down — a key's report reaches the wire at the host event's
-instant, not at the next column pass, so a burst can be a few hundred microseconds early.
+> **Instruction — owner, 2026-12-01, after this ticket's question 3**: *"the user must understand how the
+> keyboard works, so we must write code that mimicks the keyboard keys matrix scan even if we don't emulate
+> the HD6301 properly"*. This supersedes the row that said "not modelled": the scan is the thing the reader
+> learns from, so it is in the model, at behaviour fidelity rather than at the core's.
+
+**What is in it.** The keyboard is a **matrix of 120 cells**: fifteen driven lines (`DR3` bits 1–7 and `DR4`
+bits 0–7) by eight read lines (`DR1`), 94 of them populated
+(`research/ikbd-implementation.md` §6.1; the ROM's own 120-byte table at its own address, one entry per cell,
+zero where no key sits). A cell is a switch; the table names the **make code** (the "scancode") that closing
+it produces. So the model's machine side holds three things the reader can look at:
+
+| the thing | in the model | where it comes from |
+|---|---|---|
+| the switches | a 120-cell state the host sets and clears, indexed **cell = column × 8 + row** | the host's key event, through the resolver's scancode inverted through the table |
+| the table | 120 bytes, cell → make code, 94 non-zero | the ROM listing's table (`steemsse-…/Atari ST 6301 Rom disassemby commented.txt`), cross-checked cell by cell against Hatari's named keys (`sdl/keymap.c`) so that a transcription error is a failure and not a warning |
+| the walk | one column per resume, the firmware's own five steps | `research/ikbd-implementation.md` §6.2 |
+
+**The walk, as the code writes it** — the ROM's order, because the order is the lesson:
+
+1. `DR2 = $01` — deselect the 74LS244, so the joystick's pins are not driving `DR4`;
+2. drive **one** line low: the 16-bit pattern (`$8C`/`$8D` in the firmware's RAM) shifted into `DR3`/`DR4`,
+   the other fourteen driven high and their cells isolated by the matrix diodes;
+3. read `DR1`, read it again, and **re-sample at the next pass if the two differ** — the debounce is
+   read-until-stable, not a timer (`§6.3`);
+4. release the lines (`DR3 = DR4 = $FF`), re-select the joystick buffer (`DR2 = $FE`), `DR4` back to input;
+5. shift the pattern one place and store it; the sixteenth pass wraps to the first column;
+6. **compare the column against what it was on the previous pass** and emit, per changed cell,
+   `table[cell]` for a close and `table[cell] | $80` for an open — the break's bit 7 is the protocol's, and
+   this is the one place it is set.
+
+**Three behaviours that come free with the scan, and did not exist without it:**
+
+- **the reset's stuck-key scan**: at `$80 $01` the model walks all fifteen columns once and emits a **break**
+  (`| $80`) for every closed cell **before** `$F1`, which is the firmware's own order and the reason a boot
+  that holds a key sees `$9D`, `$F1`, `$1D`, `$38`, `$53` (§9.7);
+- **the joystick and its buttons are sampled by the same pass**, through `DR4` (directions) and `DR2`
+  (buttons), so a pad's change is reported at the next pass rather than at the host's event — the sampling
+  instant the reader is meant to see;
+- **a report's latency is the scan's**, not the host's: a key press reaches the wire at the pass that reads
+  its column, bounded by one column period.
+
+**The cadence, and why it is a model choice.** K1 — the loop's real cost — is open (`design/emulator-limitations.md`
+§7). The column block itself is **44 machine cycles at E = 1 MHz**, i.e. 44 µs, so the model's column period is
+**44 µs = 1 408 ticks of the 32 MHz clock** and a full pass is **660 µs**. That lands just under the study's
+0.7–5 ms bound because the loop's *other* paths (the mouse, the command buffer, the SCI) are not counted; the
+register keeps K1 open with its probe (a scope on `DR1`), and the model's value moves by one constant when
+someone measures it. The rate this adds is the chip's **own** cadence, not a crossing: 15 resumes a pass,
+**one resume a column, ≈454 a frame** at 50 Hz.
+
+**The pointer and the pad are lines, not counts** — owner's instruction, same day: *"same for mouse and
+joysticks : we must write code that reflects the real hardware"*. So the four direction lines and the two fire
+lines are the model's, and the counts the host offers (ADR 0017 §3.4) enter through the hardware's own shape:
+
+| the line | what drives it | what the model does |
+|---|---|---|
+| `UP`, `DOWN`, `LEFT`, `RIGHT` — the port's four direction pins | **a mouse**: two **quadrature pairs** (`LEFT`/`RIGHT` one axis, `UP`/`DOWN` the other), the two lines of a pair 90° apart, so a full cycle is the Gray walk `00 → 01 → 11 → 10` | the host's counts feed a **per-axis pending count**; each column sample advances that axis's phase **one state** and takes one count off the queue — the model never fabricates a jump the real encoder cannot make |
+| the same four pins | **a joystick**: four switches to ground, any number closed at once | the host's stick state *is* the four levels; the model holds them and the scan reads them |
+| `BUTTON` / the second fire line (`DR2`) | the mouse's two buttons and the pad's two | the model holds the levels; the scan samples them in the same pass |
+| `DR2`'s buffer select (`$01`/`$FE`) | the firmware, every column | the model **reproduces it**: while a column is driven low the joystick's pins are off `DR4` (step 1), and they return when the column is released (step 4) — which is why the stick and the mouse share those four lines without fighting |
+
+**The quadrature decode is the model's, and it is the firmware's algorithm**, not a pass-through: at each
+sample the pair's new state is compared with the previous one, one step forward adds **+1** and one step back
+**−1** to that axis's accumulator, and two steps at once is the impossible state the real decoder reports as a
+lost count rather than as motion. A report is built from the accumulator when it reaches the threshold
+(`$0B`'s default 1,1) or when a button changed, a delta beyond ±127 is **split** into several records, and the
+accumulator is what "resolution is never traded for the threshold" means (§5.2 of the study).
+
+**The tracking requirement is the cadence's own falsifier, and it is why sampling is per column and not per
+pass.** The guide's mouse requirement is ~200 counts per inch tracking at 10 in/s — **2 000 counts a second**
+(`research/ikbd-implementation.md` §7.4). The decoder needs the pair sampled at least once per state, i.e.
+four samples a count, so at 8 000 samples a second nothing is lost; at **44 µs a column** the model samples
+**22 700 times a second**, 11 samples a count, with margin. Had the port lines been read once per *pass*
+instead, the 660 µs figure would give 1 515 samples a second — under the requirement, and the model would
+have been manufacturing a mouse that cannot track a fast hand. That arithmetic is the reason the reading is
+attached to the column and not to the pass, and it is recorded as a derived fact, not as a measurement.
+
+**What the model still does not own, named so it is not discovered as a gap**: the mouse's ball and slotted
+wheels (the host's counts are the ball — ADR 0017 §3.4), the enhanced-port **analogue** path and its ADC law
+(G5 reserve), and the 6301's instruction stream — which is [#143](https://github.com/laurentprudhon/the-st/issues/143)'s.
+
+**The divergence this ruling makes, recorded rather than hidden.** Hatari has **no scan at all**
+(`ikbd.c:1743-1765`: a key event writes its scancode into the ring) and models the mouse as accumulated deltas
+(`IKBD_SendRelMousePacket`). So this is the one row of §5.5 where the model deliberately goes beyond the
+oracle — on the owner's instruction, with the ROM's own scan walk and the port's own lines as the authority
+and Hatari silent rather than dissenting. The cost is one 120-byte table, a Gray decoder and 454 self-wakes a
+frame; the gain is that the keyboard, the pointer and the pad are a machine the reader can follow.
 
 ### 5.3 The reset window (K4) — modelled, as two latches inside the reset's own window
 
@@ -223,8 +360,9 @@ recollection; the labels are the study's.
 
 | value | what Hatari does | where | verdict |
 |---|---|---|---|
+| **the model's shape** | a **protocol-level high-level model**: its own header says *"Due to lack of real HD6301 emulation, those commands are handled by functionally equivalent code"* | `ikbd.c:1-30` | **disagrees by instruction**: the owner's second word of the day takes the *code* from the ROM's structure instead (§3). Steem carries both extremes — a high-level model (`ikbd.cpp`) and a real core with the ROM image (`3rdparty/6301`) — which is why the choice could be made on cost rather than on availability. |
 | the reset answer's latency | waits `IKBD_RESET_CYCLES` = **502 000** 68000 cycles (≈62.8 ms) after the command, then sends `IKBD_ROM_VERSION` = `$F1` with a `IKBD_Delay_Random(0, 3000)` jitter; bytes the model's own producers try to send during the window are **dropped** | `:108`, `:637-651`, `:1022-1028` | **agrees in shape, disagrees in value**: Hatari models the self-test the ruling removes, and its 502 000 is its own choice (the comment dates it, it does not measure it). Our one character stands; the row is a model choice on both sides, and the divergence is *ours is derived from the model, theirs from the ROM's test*. |
-| the matrix scan (K1) | **no scan at all**: `IKBD_PressSTKey` writes the scancode into the output ring on the host event, and the only debounce in the file is a fast-forward helper for key repeat | `:1743-1765`, `:2834-2866` | **agrees**: K1 not modelled, and Hatari's file is the precedent. Two of its behaviours ride with it and the model copies them: joystick-monitoring mode **suppresses key reports** (`:1746`), and a press that finds no room in the ring is dropped rather than held (`:1757`, `IKBD_OutputBuffer_CheckFreeCount ( 1 )`). |
+| the matrix scan and the port lines | **no scan at all**: `IKBD_PressSTKey` writes the scancode into the output ring on the host event, the mouse is accumulated deltas (`IKBD_SendRelMousePacket`), and the only "debounce" in the file is a fast-forward helper for key repeat | `:1743-1765`, `:1384-1450`, `:2834-2866` | **disagrees, deliberately** (§5.2): the owner's instruction of 2026-12-01 puts the matrix walk, the quadrature decode and the port's own lines in the model where the oracle has none. Two of Hatari's behaviours are copied anyway: joystick-monitoring mode **suppresses key reports** (`:1746`), and a press that finds no room in the ring is dropped rather than held (`:1757`). |
 | the reset window (K4) | **modelled as two latches inside a window**, not as the four pairs — see §5.3 | `:596`, `:637-651`, `:1822-1848`, `:1960-1968` | **disagrees**, and the disagreement is worth a ruling: Hatari has a *general rule* (both-disabled-during-reset → both re-enabled), so "invent a rule from four observations" no longer describes the choice. |
 | the time-of-day clock | **modelled**: `Clock[6]` as packed BCD, `$1B` takes six bytes and ignores a non-BCD one, `$1C` answers `$FC` + six, the clock is **cleared on a cold reset and kept on a warm one**, and it **does not tick until month ≠ 0** | `:204-205`, `:247-248`, `:319-322`, `:533-560`, `:1100-1195`, `:2384-2460` | **agrees on the shape**, and adds three facts the study did not have, all copied into our model as `T3`: the month guard, "cold clears / warm keeps", and the tick's own carrier — Hatari accumulates `Clock_micro` per VBL (`:1138-1143`), which is its approximation of the part's 1 ms output compare; ours is arithmetic on the machine's clock, which is the same value without the approximation. |
 
@@ -243,10 +381,12 @@ Four rules no ruling has yet covered, read out of the same file, each `T3` and e
    for `$17`/`$18` to mean anything.
 4. **Mouse and joystick packets are generated on a cadence, not on the event**: Hatari's auto-send runs
    every `150 000` cycles (≈18.75 ms, `:612-617`, `:1790-1812`) and only after the twentieth VBL
-   (`:1813-1817`, "to avoid that TOS gets confused during its boot time"). This is Hatari's way of
-   modelling the scan pass we ruled out, and it is the one place where our model is *more* immediate than
-   an oracle: we send at the event's instant. Recorded, not copied — a 18.75 ms cadence is the thing
-   §5.2's ruling removes.
+   (`:1813-1817`, "to avoid that TOS gets confused during its boot time"). Its cadence is a *substitute* for
+   the scan this design models; ours is the column's 44 µs and its reports come from the accumulator and the
+   threshold, so the divergence is recorded and the 18.75 ms value is not copied. Hatari's twentieth-VBL gate
+   is a different fact — "we don't send keyboard data automatically within the first few VBLs to avoid that
+   TOS gets confused during its boot time" — and is **not** copied either: our model sends when the machine's
+   own state says to, and a boot that confuses TOS would be a defect to find, not a gate to install.
 
 ## 6. The resolver — settled by ADR 0017, and this is the join
 
@@ -359,6 +499,12 @@ user does"*:
 | a boot's handshake | 1 out, 1 in | 2 | 2 × 40 960 |
 | idle | 0 | 0 | — |
 
+**And the scan's own cadence, which is not a crossing**: the chip resumes **once per column**, 15 to a pass —
+**1 408 ticks a resume, 660 µs a pass, ≈454 resumes a frame** at 50 Hz, whether or not anything moves. That is
+the chip's own clock, the same kind of thing as the MFP's counters (ADR 0003: a chip is one timeline), and it
+is the one place this path costs something at idle. The alternative — reading the port lines once a pass — is
+what the tracking arithmetic in §5.2 rules out.
+
 A record burst is bounded by the ring, not by the model: six queued records is 23 ms of line. Nothing here
 needs the FIFO, the leaf or a second wake shape.
 
@@ -370,16 +516,22 @@ needs the FIFO, the leaf or a second wake shape.
   reconstruction's (`research/keyboard-layouts.md` [121], `bios/chardev.S`), and the protocol shape it must
   satisfy is the one §3–§5 model. A typed-at-desktop check runs on EmuTOS, the shipped image; a check on a
   TOS image is a second row, not a second design.
-- **K1, K3, K4's remains** — the register's rows, with their probes, unchanged.
+- **K1, K3, K4's remains** — the register's rows, with their probes, unchanged. K1's is now the scan's own
+  constant: the column period is the column block's 44 µs, which is derived, and a scope on `DR1` replaces it.
 - **Where the loader lives** — §6's contract is this document's; the loader itself is the ticket that
   builds it.
-- **The keyboard matrix, the debounce, the scan cadence** — out by §5.2's ruling.
+- **The mouse's mechanics and the ball** — the host's counts are the ball (ADR 0017 §3.4); the wheels, slotted
+  discs and their backlash are the device, not the machine.
+- **The enhanced-port analogue path** — G5's law and the EJP's resistive ladder; `$FF9211`–`$FF9217` answer a
+  defined value.
 
 ## 11. What would reopen this
 
 | falsifier | what it reopens |
 |---|---|
-| a title in the validation ladder that loads or executes 6301 code (`$20`/`$22`) | §3's shape: the behaviour model cannot answer, and the choice between a 6801 core and a user-supplied ROM returns |
+| a title in the validation ladder that loads or executes 6301 code (`$20`/`$22`) | §3's shape: the transcription cannot answer, and the 6801 core of #143 (or a user-supplied ROM in it) becomes the only way |
+| **a pointer that loses counts at the guide's own tracking rate** — 2 000 counts/s, 10 in/s — in a run the check can repeat | §5.2's cadence: the decoder or the column period is wrong, and the 11-samples-a-count margin is the first number to re-derive |
+| the scan's 120-cell table disagreeing with Hatari's named keys at any cell | §5.2's table — a transcription error, and the cross-check is the reason it is a failure rather than a warning |
 | a title that depends on the six known reset-window pairs | §5.3 — the quirk has to be modelled, and K4's rule has to be settled first |
 | a program that measures the reset handshake | §5.1 — the one-character latency becomes observable and the value has to be argued from hardware |
 | a character in an accepted image's set that no position prints, or two positions that both print it in one block | §6's step 3 — the block table gains a row, or the join is wrong |
