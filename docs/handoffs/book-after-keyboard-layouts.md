@@ -1,3 +1,15 @@
+> **EXECUTED — #21 is CLOSED** (2026-12-01). The session took this file's §3.1 and resolved the ticket:
+> `design/input-path.md` (`cc6cb8d`, widened by `0c33ede`), the licence correction (`a5569bf`, `58e8edd`),
+> the record on #21 (comment 2026-12-01), the defer at #143, and the build charted at #144 with stages
+> #145–#149. This file's §3.2 (#12, the host layer) is now the design map's frontier beside #145/#148; its
+> §3.3 (#130, #120) is unchanged. Successor handoff: `docs/handoffs/input-path-designed.md`.
+>
+> **What changed under the file below**: nothing it asserts was wrong — its §0 gate figures still hold (the book
+> was not touched), §1's table and §2's four rulings stand, and §3's ordering stands with one addition: #21's
+> build is now charted (#144) instead of implied, so the next session's frontier is a build map as well as #12.
+> The project's licence was corrected to Apache-2.0 in the same session (`a5569bf`); it is not recorded here
+> because this file never stated one.
+
 # After the keyboard layout table (#25): the input path has nothing left in front of it
 
 Written 2026-12-01 UTC, at the end of the session that executed `#25` on the handoff
