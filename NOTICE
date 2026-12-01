@@ -1,3 +1,23 @@
+The ST — licences
+==================
+
+The ST is licensed under the Apache License, Version 2.0 (the full text is in `LICENSE`).
+
+What follows declares the third-party material this repository carries, and one derived artefact the
+project owns the consequences of.
+
+
+The keyboard controller's firmware
+----------------------------------
+
+`src/TheST.Machine/Chips/` expresses the Atari ST's keyboard controller (the HD6301V1 "IKBD") as C#: a
+transcription of the mask-ROM program, routine by routine, with each routine's ROM address in a comment
+(owner's ruling of 2026-12-01, `design/input-path.md` §3). **No ROM image is bundled, required or
+redistributed**; the transcription was read from the commented disassembly and RAM map that the read-only
+Steem SSE reference tree carries, and the firmware's logic is Atari's, not this project's. A reader must not
+mistake it for a clean-room implementation: the address in every method is the evidence it is not.
+
+
 The ST — third-party notices
 ============================
 

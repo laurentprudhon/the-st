@@ -89,3 +89,16 @@ unknown or is the NTSC image.
 > described a project shipping no operating system and fetching one at run time. Both are superseded:
 > EmuTOS ships, TOS 1.62 is user-supplied, and the debug symbols come from the EmuTOS rebuild rather
 > than from a disassembly, which the project neither ships nor fetches.
+
+## Licence
+
+**The ST is licensed under the Apache License, Version 2.0** — the full text is in `LICENSE`. Third-party
+material is declared in `NOTICE`: EmuTOS 1.4 ships under GPLv2 (its own file is beside the images), the
+680x0 test corpus is used for local verification only, and the vendored emulator sources under `hatari/`,
+`neost/` and `steemsse-V4.2.0_R10/` keep their own licences and are read-only references — nothing from
+them is compiled into or linked with this project.
+
+> **Correction 2026-12-01.** This section did not exist, and `LICENSE` carried the GNU GPL v3 text from the
+> initial commit. The project's licence is Apache-2.0 (owner's instruction, 2026-12-01); the GPL-3 text is
+> in the history at `be3dcf7` and nowhere else. The vendored GPL-3 trees are unaffected — they were never
+> part of the work.
