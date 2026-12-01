@@ -35,11 +35,14 @@ G6 150/150, G3 silent).
    `f59fc824…`, stream `7fa731ad…`, desktop text first executed at **frame 1 123** (was 602), 8 751 322
    instructions (4 151 993), 30 274 560 digest words (15 299 269), 40 487.4 pops a frame (34 335.2). Posted on
    #140, in full, **before the push**, as the ticket requires. The six files carry it as *measured, awaiting*.
-2. **G8's red row.** 10.98 ms against the 10 ms bar; the parent series is 10.48 / 9.73 / 9.91 and the child
-   10.94 / 10.53 / 10.55 (median delta +0.64 ms against +0.3). The cause is the guest's work — 40 487 pops a
-   frame against 34 335, at 0.296 µs a pop against 0.305 — i.e. TOS now polls `GPIP` while it waits. The bar
-   was set on a boot that ended on the desktop; whether it is re-cut (steady state, not the probing phase),
-   kept and the overrun ticketed, or something else is the owner's call. **Do not soften it silently.**
+2. **G8's red row.** Re-run on a quiet host (load 0.14–0.99, three interleaved pairs): parent
+   9.96 / 9.38 / 9.22 ms, child 11.08 / 10.06 / 10.19 — **median delta +0.97 ms** against the +0.3 bar and a
+   median child of **10.19** against 10.0. (The first series, 10.48/9.73/9.91 vs 10.94/10.53/10.55, median
+   +0.64, was taken under load and is the flattered one; the gate's own row read 10.98 at load 1.22.) The
+   cause is the guest's work, measured: **pops track bus cycles at a fixed 2.46–2.49 in both trees**, so the
+   +6 152 pops a frame are the guest's +2 625 bus cycles a frame — ~1 300 poll iterations of
+   `while (hz_200 < next)` reading `GPIP`. The bar was set on a boot that ended on the desktop; whether it is
+   re-cut, kept and the overrun ticketed, or something else is the owner's call. **Do not soften it silently.**
 
 ## 3. The trap this ticket is made of (read before touching any of it)
 
@@ -61,6 +64,16 @@ G6 150/150, G3 silent).
   names `Disk.AcsiAccesses`). It now falls back to the parent's own harness; G8 then compares the same machine.
 - **This tree's harness quotes a different canonical command.** `FOLD_FRAMES=1400`, `validate.sh`'s boot row
   `--frames 1400`, `EXPECT_DESKTOP=1123`. A script or doc still saying 800 is stale.
+- **Where the boot's time goes, once it is honest** (`probes.log` sampled every 25 frames, bucketed by
+  symbol): `_timeout_gpip` 0 s → **11.5 s**, `clock.o`'s IKBD wait 6 s → 6 s, `_stop_until_interrupt` 4.0 →
+  3.5 s, `_acsi_request_sense`/`_send_command` 0 → 1.0 s. The 11.5 s is ~7 reads of an empty drive at 1.5 s
+  (motor on). **A blank diskette in A: moves the desktop 1 123 → 787** (–6.7 s) and leaves the FDC `idle`;
+  one *drive* would only save B's BPB read (~1.5 s), and the model cannot express "no drive B" at all
+  (`Track0 => _track == 0`).
+- **G5 read 3 990 groups / 399 DE in the diskette run, with real DMA bursts running** (4 000/400 in the
+  burst-free canonical run). One display line's worth per frame, lost while the SCU performs bursts — a
+  machine question for the SCU campaign, filed rather than explained. It is why the diskette measurement's
+  `g5` is red while its numbers are sound.
 - **The corpus is not in this worktree** (`tests/680x0/mame` is git-ignored): `cpu-shape-check`'s corpus row
   reads "not run" — quote the closed 317 500 / 317 500 from `main` rather than re-running it here.
 
