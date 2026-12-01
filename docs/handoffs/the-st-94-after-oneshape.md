@@ -105,8 +105,13 @@ column, not the comments, is what caught it.
 3. **`TRAPV`'s `trpv3` read**, if the trace's fidelity is wanted: the record's first transaction is a
    program read at `pc + 4` (`0x8098C` on record 1 of the file) — a position this queue does not name,
    which is the whole of the question. The clock column cannot see it either way.
-4. **#142** — `M68000.Decode.cs` still names the illegal `LEA`/`PEA` encodings (each mask 8 encodings
-   wider than the part). Still open on the tracker; no corpus record can see it.
+4. ~~#142~~ — **done, 2026-12-01.** The decode names the table's seven terms per family and answers
+   `Family.Illegal` for the rest of the space (`LEA` 224 words, `PEA` 28; `LEA D0,A0`, `PEA (A0)+`, mode
+   7's four data registers). The scripts still claim the whole space — the trap and its clocks are
+   theirs. No corpus record can see it, so the table is the witness: `cpu-surface` 0 divergences,
+   `--families` 303 606 / 303 606, corpus 317 500 both columns, folds byte-identical; FINDINGS row 90,
+   the ticket's comment has the rest. #89's 65 536-opcode golden is the instrument that would grade the
+   class by diff, and it does not exist yet.
 
 ## 4. Traps this session added to the method
 
