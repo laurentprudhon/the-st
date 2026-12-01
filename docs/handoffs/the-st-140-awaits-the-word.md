@@ -1,0 +1,78 @@
+# the-st — #140 after the landing: the device answer is in, and two decisions are the owner's
+
+**Repo**: `/opt/data/the-st` (clone of `github.com/laurentprudhon/the-st`) — `date -u` at verification
+**2026-12-01 22:50 UTC**. `origin/main` = `9383989` (the comment sweep `#135` left). **The work is on the
+branch `140-device`, pushed, tip `27ac467`**, eight commits, working tree clean.
+**Ticket**: [#140](https://github.com/laurentprudhon/the-st/issues/140), `wayfinder:task`, **open — the landing
+is done and posted; two things are the owner's and neither was answered when this file was written** (a
+`clarify` timed out). It blocks `#137`'s second half, and that blocker is **gone**.
+**Session type**: a build (autonomous), one ticket, three slices as its body asked — but **A1 was built,
+measured and reverted**, and the record says so.
+
+---
+
+## 1. What landed (eight commits on `140-device`)
+
+| commit | what |
+|---|---|
+| `fb076ca` | **the ACSI face** — `$FF8606` bit 3 (`HDCS`) selects the port at `J301` instead of the WD1772 |
+| `0236c1b` | **`GPIP5` and the read-multiplexer** — `_r[0x01]` the latch, `_inputs` the buffers, `LineLevels()` the mux, `FDINT` armed and driving the pin |
+| `0a607cd` | the four witness goldens, re-blessed with their summaries |
+| `6469c71`, `8220505`, `ea777ad`, `27ac467` | the record: the six files that quote the pair, the gate's boot row 800 → 1 400, G5's rate window, `cpu-shape-check`'s parent-harness fallback |
+| `ffcb34c` | the ACSI face's status row, staged so it can fail |
+
+The gate: `bash scripts/validate.sh` on `27ac467` — **689 rows, one red**: G8 10.98 ms at n 799 (host load
+1.22), log `runs/20261201T223413Z`. Everything else green, the boot included (desktop at 1 123, G5 six rates,
+G6 150/150, G3 silent).
+
+## 2. The two decisions that are NOT this session's
+
+1. **The pair.** `boot --frames 1400` (the canonical command is longer because an honest boot is), digest
+   `f59fc824…`, stream `7fa731ad…`, desktop text first executed at **frame 1 123** (was 602), 8 751 322
+   instructions (4 151 993), 30 274 560 digest words (15 299 269), 40 487.4 pops a frame (34 335.2). Posted on
+   #140, in full, **before the push**, as the ticket requires. The six files carry it as *measured, awaiting*.
+2. **G8's red row.** 10.98 ms against the 10 ms bar; the parent series is 10.48 / 9.73 / 9.91 and the child
+   10.94 / 10.53 / 10.55 (median delta +0.64 ms against +0.3). The cause is the guest's work — 40 487 pops a
+   frame against 34 335, at 0.296 µs a pop against 0.305 — i.e. TOS now polls `GPIP` while it waits. The bar
+   was set on a boot that ended on the desktop; whether it is re-cut (steady state, not the probing phase),
+   kept and the overrun ticketed, or something else is the owner's call. **Do not soften it silently.**
+
+## 3. The trap this ticket is made of (read before touching any of it)
+
+- **The FDC's empty-drive hang is right, and the ticket's A1 was wrong.** TEAC §12.2(1), Hatari's
+  `"will wait forever"` note and the 2026-11-28 ruling all say a search on a drive with no media never
+  completes, and TOS's `timeout_gpip` ends the poll. Making the part *refuse* (Record Not Found at four
+  nominal revolutions, 800 ms) was built and measured: TOS retries a refused read six times where it abandons
+  a timed-out one, and the desktop moved **1 123 → 1 395** with 4.8 s stalls at `e0a2c0`. Do not re-land it.
+- **The masked defect was `HDCS`.** `$FF8606` bit 3 was ignored, so the ACSI probe's CDB bytes executed as
+  floppy commands (`X window w $0080 mode=$0088` → Read Sector) and the controller was left BUSY. That is what
+  `disk_fdc_ignored` was counting (89 → 0). The trace that shows it: log `Execute`/`Accept` with the mode word.
+- **The boot's polls move the witness.** An honest poll reads `GPIP` while it waits, so the MFP wakes twice as
+  often (41 217 → 82 962 over 100 frames) and the SCU's `reason` column follows. Four goldens re-blessed; the
+  re-bless is idempotent (`mfp-scripted` 0 moved on the second pass).
+- **G5's rate window is fragile at the desktop's own frame.** On the frame the desktop's text is first
+  executed the AES is still painting and the last probe is still running: 3 990 groups and 399 DE records a
+  frame there, 4 000/400 a hundred frames later. The window now starts 100 frames in.
+- **`cpu-shape-check` cannot build the parent with the child's harness when a row names a new member** (ours
+  names `Disk.AcsiAccesses`). It now falls back to the parent's own harness; G8 then compares the same machine.
+- **This tree's harness quotes a different canonical command.** `FOLD_FRAMES=1400`, `validate.sh`'s boot row
+  `--frames 1400`, `EXPECT_DESKTOP=1123`. A script or doc still saying 800 is stale.
+- **The corpus is not in this worktree** (`tests/680x0/mame` is git-ignored): `cpu-shape-check`'s corpus row
+  reads "not run" — quote the closed 317 500 / 317 500 from `main` rather than re-running it here.
+
+## 4. What #137 gets
+
+The port's second half is landed (`0236c1b`) and its blocker is gone: `#137` can close on the design text
+(`design/timers-and-events.md` §7 is rewritten as landed, `design/chips-silicon.md` §4.3 carries the
+correction) unless the owner wants its own commit.
+
+## 5. The finish, exactly
+
+1. The owner's word on the pair → write it into `tests/680x0/FINDINGS.md`'s #140 paragraph (it already says
+   *"measured and posted on #140, and the blessing is the owner's"*), `design/chips-silicon.md` §4.3,
+   `design/cpu-silicon.md` §6/§7, `docs/adr/0015-the-core-is-the-silicon.md`, `design/system-control-unit.md`
+   §17 — all of them already carry the numbers, only the word is missing.
+2. The owner's word on G8 → either the row's definition in `validate.sh` and `scripts/cpu-shape-check.sh`, or a
+   ticket for the overrun with both series quoted.
+3. Merge `140-device` into `main` (fast-forward), close #140, and one line in #131's *Decisions so far*.
+4. `#137`'s closure, and `#130`'s row 5 loses `GPIP5` from its open half.
