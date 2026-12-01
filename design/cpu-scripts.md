@@ -136,6 +136,25 @@ size (`IsScriptedSingleOperandLong`, `IsScriptedSingleOperandWord` and `IsScript
 | `MOVEP` (four forms: `.w`/`.l`, each direction) | 4 | ~150 (`MovepAsync`) | 2 500 a file, two files | **2 500 / 2 500** each, exact-clock unchanged — four byte accesses and two shared tails, `mpiw3`/`mpiw4` closing the word *and* the long load |
 | `EXG` (three forms: `Dn,Dn`, `An,An`, `Dn,An`) | 3 | ~55 (`ExchangeAsync`) | 2 500 in `EXG` | **2 500 / 2 500**, exact-clock unchanged — `exge2`'s read then `rcal3`'s 2, which is where `_own`'s `prefetch: true` already put them |
 | `Bcc` (14 conditions × two sizes) | 2 scripts, **one** method | ~110 (`BranchAsync`) | 2 500 in `Bcc` | **2 500 / 2 500**, exact-clock unchanged — the byte form's `bbci1`/`bbci2` against the word's `bbcw1`/`bbcw3`/`malw3`, which the walk tool had been printing as one listing |
+| `MOVEQ #data,Dn` | 1 + the pair | ~12 (`MoveQuickAsync`) | 2 500 in `MOVE.q` | **2 500 / 2 500**, exact-clock unchanged — `rlql1` writes and flags, the closing read is the pair's; no idle state at all |
+| `SWAP Dn` | 2 | ~20 (`SwapAsync`) | 2 500 in `SWAP` | **2 500 / 2 500**, exact-clock unchanged — the exchange is `swap1`'s half plus `swap2`'s write, and the listing's two flag halves are one 32-bit update |
+| `EXT.L Dn` | 2 | ~15 (`ExtendLongAsync`) | 2 500 in `EXT.l` | **2 500 / 2 500**, exact-clock unchanged — `extr1` the sign extension and its flags, `extr2` the commit and the read (also `MOVE USP,An`'s tail) |
+| `LINK An,#d` | 4 + `mmiw2` | ~45 (`LinkAsync`) | 2 500 in `LINK` | **2 500 / 2 500**, exact-clock unchanged — and two commits move: the register at `link3` *before* the first store, the stack pointer at `mmiw2` *after* both |
+| `MOVE An,USP` / `MOVE USP,An` | 2 each | ~20 each (`MoveToUserStackAsync`, `MoveFromUserStackAsync`) | 2 500 a file | **2 500 / 2 500** each, exact-clock unchanged — neither has a write state of its own: `leaa2` is LEA's tail, `extr2` EXT.L's |
+| `STOP #sr` | 2 | ~30 (`StopAsync`) | 2 500 in `STOP` | **2 500 / 2 500**, exact-clock unchanged — and **the status word is a queue word, not a read**: `stop1` + `aaa01` are 2 + 2 clocks and no bus cycle, so the handler's one read per STOP leaves the trace (1 230 records had one bus cycle more than the reference) |
+| `RTS` | 3 + the pair | ~40 (`ReturnFromSubroutineAsync`) | 2 500 in `RTS` | **2 500 / 2 500**, exact-clock unchanged — the address's two data reads, then `rts3`'s program read at the target with the stack pointer committed first |
+| `RTE` / `RTR` | 4 + `jmal2`, **one** method | ~70 (`ReturnFromInterruptAsync`) | 2 500 each | **2 500 / 2 500** each, exact-clock unchanged — MAME's `rte_df` and `rtr_df` are the same four states; RTR keeps `SR_I\|SR_S\|SR_T` and takes X/N/Z/V/C, RTE loads the whole defined register |
+| `TRAPV` | 3 + the entry | ~25 (`TrapOnOverflowAsync`) | 2 500 in `TRAPV` | **2 500 / 2 500**, exact-clock unchanged — the trap path's `trpv3` read is the one statement this core does not issue (`EnterExceptionAsync` charges the entry's own `n 4` instead; both are 4 clocks) |
+| `DBcc Dn,#d` | 10 states, three paths | ~110 (`DecrementAndBranchAsync`) | 2 500 in `DBcc` | **2 500 / 2 500**, exact-clock unchanged — and the counter-expired path is **14** clocks with `dbcc5`'s useless read where the handler charged 12; no corpus record has a counter below 40, and the boot's `dbra` exits do |
+The twelve **one-shape families** closed the table (`#94`'s last batch): every one of them was a
+handler whose file was already 2 500 / 2 500 *and* exact-clock, so the port's content was the states'
+names — except in two, where the listing showed a behaviour the handler lacked and no record had
+sampled it: `STOP`'s status word comes out of the queue with no bus cycle, and `DBcc`'s
+counter-expired path is 14 clocks with a wasted read (`dbcc5`) where the handler had it at 12. Both
+move the machine's folds; the corpus stays closed either way. `DBcc` also carries the one order-test
+finding of the batch: the ROM prints `dbcc6`/`bbci3` (the true-condition arm) *between* `dbcc3` and
+`dbcc4`, and no C# layout can satisfy that order and the code's — the `MUL`/`DIV` class.
+
 `MOVEM` was the one row of this table that was **not a script**, and it is the honest counter-example to the
 recipe: the family's loop was already the right shape and every clock of it is a bus read, so what the
 corpus caught was three *placements*. (`#94`'s fourth port wrote the family as four scripts over the

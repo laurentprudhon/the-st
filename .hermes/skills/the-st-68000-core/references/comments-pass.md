@@ -313,6 +313,27 @@ in; never name a head in two `case`s to force a listing complete.
 - **A trailing comment is a code line.** Restoring a state name by editing the trailing comment of the
   statement (`// bsrw1 — …` → `// bsrw1/bsri1 — …`) makes the comments-only guard non-empty — correctly,
   since the guard is line-shaped. The second state's name goes on its own line *above* the statement.
+- **The corpus cannot sample a path its generator never drew, and a green file is not a witness for
+  one.** `DBcc`'s counter-expired arm (`dbcc5`'s useless read, 14 clocks) had no record at all — the
+  file's 2 500 counters start at 40 — while the handler charged it 12; the boot's `dbra` exits are that
+  path and the folds were the only instrument that moved. Before writing a path off as unreachable, ask
+  what draws the operands (here: random 16-bit data registers) and check the second implementation
+  in-tree (`steemsse-V4.2.0_R10/steem/cpu_op.cpp` carries the M68000UM's per-path cycle table with its
+  bus-cycle count, e.g. `counter exp 14(3/0)`).
+- **`SR_SR` is `SR_I|SR_S|SR_T` (`0xA700`), not the defined-SR mask `0xA71F`.** `RTR` keeps those three
+  bits of the old status and takes X/N/Z/V/C from the word it popped (`(m_ftu & SR_CCR) | (m_sr &
+  SR_SR)`); writing it as `(_sr & DefinedSr)` keeps the *old* condition codes whenever the popped word
+  clears them — 1 923 records of `RTR`, `sr` the only differing field. `RTE` is the other mask
+  (`m_ftu & (SR_CCR|SR_SR)` = `0xA71F`).
+- **An arm the ROM prints between another arm's states cannot be placed in listing order, and that is a
+  finding of the `MUL`/`DIV` class, not a misplacement.** `DBcc` prints `dbcc6`/`bbci3` (the
+  true-condition arm) *between* `dbcc3` and `dbcc4`; the code tests the condition first, so the
+  satisfied arm's lines sit before the decrement path's. Name each block where it runs, say so in the
+  `ours:` paragraph, and file it — do not reorder the code to please the checker.
+- **A state named `m_sr`/`m_isr` is a status register, and a `m_sr = ...` line in a return's listing is
+  the whole state's business.** `STOP`'s `aaa01` and `rtr4` both mask what they load; pasting the word
+  without the mask (or with the wrong one) passes `--check` — the charge and the name are what it reads
+  — and only the corpus's `sr` column sees it.
 - **A stale doc sentence survives its fix, and only the body is graded.** `Shift`'s summary said `ASR`'s
   `C` and `X` come out zero past the width while its body — and the `ASR` session's finding — says the
   sign keeps propagating. When a verified helper moves, re-read its prose against its body: the corpus

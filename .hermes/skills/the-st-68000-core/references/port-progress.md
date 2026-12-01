@@ -9,21 +9,22 @@ record.
 - The **corpus is closed**: MAME **317 500 / 317 500 state and exact-clock**, 127 files, and it has
   stayed closed through every port so far (a port moves placements, not totals — see
   `references/comments-pass.md` §6).
-- The **comments pass has no script family left**: every red shape is a handler, so it waits on its
-  port. `scripts/comments-inventory.py --jobs 10` on the `MOVEP`/`EXG`/`Bcc` tree reads
-  **47 of 1 331 shapes red — 12 with states missing** (one each of `DBcc`, `EXT.l`, `LINK`, `MOVEQ`,
-  MOVE from/to USP, `RTE`, `RTR`, `RTS`, `STOP`, `SWAP`, `TRAPV`) **and 35 order-test only**
-  (`DIVU`/`DIVS`/`MULS` 11 each and the two `ILLEGAL_LINE` entries, which are the owner's). The table
-  is `/tmp/comments-inventory-87.txt`, not committed.
+- The **comments pass has no script family left** — and, since the one-shape batch (§6), no handler
+  family either: `scripts/comments-inventory.py --jobs 10` on the twelve-family tree reads
+  **36 of 1 331 shapes red — none with states missing**, and every red one is an
+  order-test finding of the loop/layout class (`DIVU`/`DIVS`/`MULS` 11 each, `DBcc` 1 and the two
+  `ILLEGAL_LINE` entries), which is the owner's, not a work queue. The table is
+  `/tmp/comments-inventory-88.txt`, not committed.
 - Ported so far: `MOVE`/`MOVEA`, the ALU longs, the operand pair and the memory tail, the word/byte EA
   class, the immediates, the quicks, the single-operand five, `CMP`/`CMPM`, `MUL`/`DIV`, `JSR`/`JMP`,
   `CHK`, `ADDA.w`/`SUBA.w`, `ADDX`/`SUBX`, the status moves, the **bit operations** (69 shapes, five
   methods), the **shifts and rotates** (104 shapes, eight methods), **`MOVEM`** (28 shapes, five
   methods), **`Scc` + `TAS`** (16 shapes, two methods), the **packed-decimal group** (`NBCD` 8,
   `ABCD` 2, `SBCD` 2 — 12 shapes, three methods), **`LEA` + `PEA`** (7 + 7 shapes, two methods) and
-  **`MOVEP` + `EXG` + `Bcc`** (4 + 3 + 2 shapes, three methods — §5). `IsScripted*` in
-  `M68000.Scripts.cs` is the ledger — one predicate per family, and a family's row in
-  `M68000.Timing.cs` goes when its script lands.
+  **`MOVEP` + `EXG` + `Bcc`** (4 + 3 + 2 shapes, three methods — §5) and the **twelve one-shape
+  families** (`MOVEQ`, `SWAP`, `EXT.L`, `LINK`, the two USP moves, `STOP`, `RTS`, `RTE`/`RTR`,
+  `TRAPV`, `DBcc` — §6). `IsScripted*` in `M68000.Scripts.cs` is the ledger — one predicate per
+  family, and a family's row in `M68000.Timing.cs` goes when its script lands.
 - **`LEA`/`PEA` landed** (the `script(#94)`, `docs(#94)` and `gate(#94)` commits of 2026-11-30, on top of
   `ada767d`; the bar is `063181c8…` / `29f97fa5…`, desktop executed 602, 34 335.2 pops): both files were exact-clock
   before and after, and the *boot* moved anyway — `.digest`/`.stream` both new — because the port moves
@@ -188,16 +189,51 @@ one-argument call (the vendored tree stays byte-identical to its SHA256SUMS), an
 named where they belong now. **A listing can be the tool's** — and the clock column is the column the
 tool cannot fake: 8 against 12, one read against two, on every record of both shapes.
 
-## 6. The work order left, by measured shape
+## 6. The twelve one-shape families — the last batch, and two behaviour changes
+
+Twelve scripts and ten predicates, one commit's worth each of names — `MoveQuickAsync`, `SwapAsync`,
+`ExtendLongAsync`, `LinkAsync`, `MoveToUserStackAsync`, `MoveFromUserStackAsync`, `StopAsync`,
+`ReturnFromSubroutineAsync`, `ReturnFromInterruptAsync` (one method for `RTE` **and** `RTR`, whose
+`rte_df`/`rtr_df` are the same four states), `TrapOnOverflowAsync` and `DecrementAndBranchAsync`. Every
+file was 2 500 / 2 500 **and** exact-clock before the port, and every one still is — so the batch looks
+like §5's name-only work, and it is not, in two places:
+
+- **`STOP`'s status word is a queue word.** `stop1` + `aaa01` are 2 + 2 clocks and **no bus cycle**: the
+  record is `[n 4]`. The handler's `FetchAsync` refilled the slot behind the head, so 1 230 of the file's
+  records had one bus cycle more than the reference — the clock column agreed (4 either way) and the
+  `--trace` never showed it while the instruction ended there.
+- **`DBcc`'s counter-expired path is 14 clocks with a wasted read.** `dbcc3` reads the target *before*
+  it tests the decremented counter, so the expired path is that read, `dbcc5`'s useless read of the
+  displacement word, and `dbcc4`/`roaw2`'s read at the target's second word. **No corpus record can
+  see it** — the file's 2 500 counters start at 40 — and `Steem SSE`'s table (the T2 referee) reads
+  `counter exp 14(3/0)` with the comment "fetch useless operand", the M68000UM's number. The boot's
+  `dbra` exits are this path: it moves the folds.
+
+Two divergences recorded rather than fixed: `TRAPV`'s `trpv3` read is not issued (`EnterExceptionAsync`
+charges the entry's `n 4` instead — 4 clocks either way, and the file is exact on both columns), and
+`DBcc` carries the batch's **one order-test finding**: the ROM prints `dbcc6`/`bbci3` (the true-condition
+arm) *between* `dbcc3` and `dbcc4`, and no C# layout satisfies both that order and the code's — the
+`MUL`/`DIV` class, filed not fixed.
+
+Two traps the batch paid for, beyond §5's three: (4) **the corpus cannot sample a boundary its generator
+never drew** — a path the listing has and no record reaches is graded by the folds and by a second
+implementation (`Steem SSE` in-tree, `LENGTH.md`'s census), never by "the file is green"; (5) **`SR_SR`
+is `SR_I|SR_S|SR_T`, not the defined-SR mask `0xA71F`** — `RTR` keeps only those three bits and takes
+X/N/Z/V/C from the word it popped, and reading `SR_SR` as `0xA71F` left the old condition codes in
+place (577/2 500 for one build, `sr` the only differing field).
+
+## 7. The work order left, by measured shape
 
 | family | shapes |
 |---|---|
-| one each: `DBcc`, `EXT`, `LINK`, `MOVEQ`, MOVE from/to USP, `RTE`, `RTR`, `RTS`, `STOP`, `SWAP`, `TRAPV` | 12 |
+| none on the script side | 0 |
 
-The 35 order-test-only shapes are `DIVU`/`DIVS`/`MULS` (11 each — the loop-listing question) and the two
-`ILLEGAL_LINE` entries; they are the owner's, not a work queue. `#142` (the illegal `LEA`/`PEA`
-encodings still named in `M68000.Decode.cs`) is a ticket, not a port's business: no corpus record can
-see it, because the surface grades records.
+Every red shape the inventory prints now is an **order-test finding** — `DIVU`/`DIVS`/`MULS` (11 each,
+the loop-listing question), `DBcc` (the arm interleaved) and the two `ILLEGAL_LINE` entries. They are
+the owner's: an order test that reads the listing's own `goto`s (a per-execution order) would close
+them, and that is a checker change, not a port. `#142` (the illegal `LEA`/`PEA` encodings still named in
+`M68000.Decode.cs`) is a ticket, not a port's business: no corpus record can see it, because the surface
+grades records.
 
 **Three instrument traps from this batch.** (1) **A listing can be the tool's** — §5, and the fix is
 in `microcode-walk.py`, never in the vendored generator. (2) **A trailing comment is a code line to the
