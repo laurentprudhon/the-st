@@ -59,7 +59,9 @@ public sealed partial class M68000
         /// <summary>
         /// Decode one opcode. Returns false only for an encoding the part does not execute at all; every
         /// other answer names a family, `Illegal` included (the A line and the F line raise exceptions
-        /// 10 and 11 — a core that answers "unknown" for them loses TOS's trap mechanism).
+        /// 10 and 11 — a core that answers "unknown" for them loses TOS's trap mechanism). An encoding the
+        /// table has no term for is `Illegal` as well (`LEA`/`PEA`'s eight EA classes, `MOVEM`'s two): the
+        /// part raises vector 4, and the script that claims the space is where its clocks are charged.
         /// </summary>
         public static bool TryDecode(ushort opcode, out Decoded instruction)
         {
@@ -156,7 +158,13 @@ public sealed partial class M68000
                         return true;
                     }
 
-                    if ((opcode & 0x01C0) == 0x01C0) { instruction = Make(Family.Lea); return true; }
+                    // LEA and PEA answer only the encodings the part's decode table carries — seven terms
+                    // each (#142). The rest of their space has no entry and takes vector 4: `LEA D0,A0` is
+                    // not a LEA whose operand failed, it is not a LEA. The **script** still claims the
+                    // whole space (`IsScriptedLea`), because it is where the trap is raised — the decode
+                    // is the reading, the script is the clocks.
+                    if (LeaEncoded(opcode)) { instruction = Make(Family.Lea); return true; }
+                    if ((opcode & 0x01C0) == 0x01C0) { instruction = Make(Family.Illegal); return true; }
                     if ((opcode & 0x01C0) == 0x0180) { instruction = Make(Family.Chk); return true; }
 
                     if ((opcode & 0xFF00) == 0x4400 && size == 3) { instruction = Make(Family.MoveToCcr); return true; }
@@ -184,7 +192,9 @@ public sealed partial class M68000
                                 return true;
                             }
 
-                            if ((opcode & 0xFFC0) == 0x4840) { instruction = Make(Family.Pea); return true; }
+                            if (PeaEncoded(opcode)) { instruction = Make(Family.Pea); return true; }
+                            // the PEA space's unassigned EA classes are not NBCD's: no table entry, vector 4
+                            if ((opcode & 0xFFC0) == 0x4840) { instruction = Make(Family.Illegal); return true; }
                             instruction = Make(Family.Nbcd, 0);
                             return true;
                         }
@@ -318,6 +328,21 @@ public sealed partial class M68000
             _ when (opcode & 0xFFC0) == 0x4EC0 => Family.Jmp,
             _ => Family.Illegal,
         };
+
+        /// <summary>
+        /// The seven terms the part's decode table carries for LEA — `(An)`, `(d16,An)`, `(d8,An,Xn)` and
+        /// mode 7's first four registers — in any destination register (bits 11-9 are the mask's excluded
+        /// field). A register-direct, postincrement, predecrement or data-register mode 7 operand is not
+        /// this family: the table has no entry for it and the part takes vector 4 (#142).
+        /// </summary>
+        static bool LeaEncoded(ushort opcode) =>
+            (opcode & 0xF1F8) is 0x41D0 or 0x41E8 or 0x41F0
+            || (opcode & 0xF1FF) is 0x41F8 or 0x41F9 or 0x41FA or 0x41FB;
+
+        /// <summary>The same seven terms for PEA, whose whole word is fixed (`0x48xx`, bits 5-0 the EA).</summary>
+        static bool PeaEncoded(ushort opcode) =>
+            (opcode & 0xFFF8) is 0x4850 or 0x4868 or 0x4870
+            || (opcode & 0xFFFF) is 0x4878 or 0x4879 or 0x487A or 0x487B;
 
         static bool Only(ushort opcode, out Decoded instruction, Family family)
         {
