@@ -2,14 +2,14 @@
   {
     "file": "6.5-xbios.svg",
     "chapter": "book/part-6/6.5-xbios.md",
-    "note": "the sixty-six slots of trap 14, to scale, 13 bands, from the chapter's band table",
+    "note": "the sixty-five slots of trap 14, to scale, 13 bands, from the chapter's band table",
     "drawn_by": "book/tools/draw-blocks.py",
     "evidence": "derived: the chapter's own band table; the ranges come from the sources it names",
     "bands": 13,
     "width": 760,
-    "height": 709.3030303030304,
-    "bytes": 7324,
-    "sha256": "df66d13fd5bf76e90841de410acd74f54bff48891ea3bfcbb5cc4def852a56ce"
+    "height": 709.2307692307692,
+    "bytes": 7314,
+    "sha256": "87c74cc48b625339660143e57f5fa9c5440507a9f61921af0b8288c5d31b6607"
   },
   {
     "file": "6.6-gemdos.svg",
@@ -31,20 +31,20 @@
   {
     "file": "6.9-interrupts-and-timers.svg",
     "chapter": "book/part-6/6.9-interrupts-and-timers.md",
-    "note": "one frame, four timer C expiries, one carry on the fourth",
+    "note": "one frame, four timer C expiries, and the fourth one serviced",
     "drawn_by": "book/tools/draw-timing.py",
     "evidence": "derived: the chapter's own grid and signal tables — the arithmetic in its prose, not a measurement",
     "clocks": 16.0,
     "phase_ns": 312500.0,
     "lanes": [
       "timer C",
-      "carry",
+      "serviced",
       "VBL"
     ],
-    "segments": 18,
+    "segments": 13,
     "width": 1180,
     "height": 360,
-    "bytes": 3823,
-    "sha256": "b4d25cce9633fca805ed0d8bc561befeb930e204b77614a7ee7ce68d21636544"
+    "bytes": 3779,
+    "sha256": "0bd5295a8c7528997c062d483f01bad55aaafcb3f35af874516c5c3829de2ae7"
   }
 ]

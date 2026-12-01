@@ -4,7 +4,7 @@ Where did any claim in this book come from — and what does a citation's number
 
 > **In one page.** Two kinds of source stand behind the book. The first is the campaign's ledger: **112** entries,
 > one number each, stable for the whole campaign — a study's number 47 is this appendix's row 47, and the number
-> never changes when a chapter is added. The second is the repository's own: **72** files under `research/`,
+> never changes when a chapter is added. The second is the repository's own: **73** files under `research/`,
 > `design/`, `docs/`, `scripts/`, `tests/` and `atari-st-hardware/`, each listed with the chapters that name it.
 > What is not an entry is deliberate: a service manual or a schematic is a document a chapter opens at a sheet, not
 > a work the campaign read once and numbered.
@@ -143,7 +143,7 @@ renders, kept in the repository so that the book's citations do not depend on a 
 
 ## 3. The repository's own sources
 
-**72** files, each with the chapters that name it. A study's own subject is in `research/README.md`; this table adds what that index does not carry — the design, docs and script files a chapter cites, beside the studies it also read.
+**73** files, each with the chapters that name it. A study's own subject is in `research/README.md`; this table adds what that index does not carry — the design, docs and script files a chapter cites, beside the studies it also read.
 
 | path | what it is | the chapters that cite it |
 |---|---|---|
@@ -170,7 +170,7 @@ renders, kept in the repository so that the book's citations do not depend on a 
 | `design/st-ste-equivalence.md` | ST → STE equivalence, and the composite naming scheme | 2.3, 2.4 |
 | `design/subsystems-spec.md` | Subsystems specification | 1.2, 1.3, 1.5, 2.1, 2.3, 2.4, 2.5, 2.6, 2.7, 2.8, 3.3, 4.1, 4.4, 4.5 |
 | `design/system-control-unit.md` | The System Control Unit — the counter, the owner equation, the stores, the clients | 2.1, 2.3, 2.4, 2.5, 2.6, 3.2, 3.4, 3.5, 4.1, 4.5, 4.7 |
-| `design/timers-and-events.md` | The Timers and events chip — one encoder, four counters, one line | 2.9, 3.1, 3.5, 4.2, 4.6, 4.7, 6.10 |
+| `design/timers-and-events.md` | The Timers and events chip — one encoder, four counters, one line | 2.9, 3.1, 3.5, 4.2, 4.6, 4.7 |
 | `design/validation.md` | What proves the timing model — the validation plan | 4.8 |
 | `design/video.md` | The Video chip — the shifter, the screen, and what it never records | 2.5, 2.6, 3.2, 4.5, 4.6, 4.8 |
 | `design/virtual-chips.md` | Virtual chips and their pins | 4.1, 4.5, 4.6, 4.8 |
@@ -206,6 +206,7 @@ renders, kept in the repository so that the book's citations do not depend on a 
 | `research/m68000-silicon-implementation.md` | The Motorola 68000 at the silicon level | 4.7, 5.1, 5.2, 5.3 |
 | `research/memory-bus-slots.md` | STE memory controller — DRAM bus slot allocation per scanline | 3.2, 3.3, 3.4, 3.5, 4.7 |
 | `research/pin-event-rate.md` | Pin event rate: how many cross-chip signals per frame? | 3.5 |
+| `research/schematic-evidence.md` | What the schematics and the service manual settle | 6.5 |
 | `research/standard-parts-implementation.md` | The four standard parts at the board level | 2.1, 2.2, 2.3, 2.4, 2.6, 2.7, 2.8, 2.9, 3.1, 3.4, 4.4, 4.6, 4.7 |
 | `research/ste-analog-pads.md` | Do STE-era games use the enhanced controller ports and analog pads? | 2.8, 4.6 |
 | `research/ste-super-hires.md` | Is there a "Super Hi-Res" mode on the Atari STE? — and what `MWE`/`MWD`/`MWK` really carry | 2.2, 2.6 |
