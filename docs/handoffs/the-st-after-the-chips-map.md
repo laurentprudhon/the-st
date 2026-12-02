@@ -1,7 +1,8 @@
-# the-st — after the CHIPS map: both campaigns closed, and what is left is the book's own pass
+# the-st — after the CHIPS map: both campaigns and both maps closed, and what is left is #130's video gaps
 
 **Repo**: `/opt/data/the-st` (clone of `github.com/laurentprudhon/the-st`) — `date -u` at the write,
-**2026-12-02 UTC**. `origin/main` = `e80d234` (`#145` on `#138` on `#140`; `#137`'s closure landed as `1b5cc7b`).
+**2026-12-02 UTC**. `origin/main` = `e80d234` at the write, `da3c48d` after its two corrections (`#137`'s
+closure `1b5cc7b`, then the #130 handoff).
 **This file** is the successor of `docs/handoffs/the-st-137-closing-the-port.md`, which closed `#137`.
 
 ## 1. What closed, and how to read it
@@ -11,6 +12,11 @@
 `#137`'s closure comment on the ticket is the record: Timer A verified (17 rows), the port's second half
 landed by `#140` (18 rows), the rulings written down in `design/timers-and-events.md` §5, §6 and
 §10.7–§10.10, and the book's ledger re-homed by comment on `#130`.
+
+**Both maps are closed too (2026-12-02).** `#131` closed on its destination (the two chips are their silicon;
+the closing comment on the map is the record) and `#32` closed on its Done (all three stages, G1–G8 green, M1
+left to #12; its body gained the missing stage-3 line). The open tracker now has no map whose destination is
+met.
 
 **The pair on the tip** is `run.digest` `6eb496a1…` / `run.stream` `383024f4…`, desktop text first executed
 at **frame 1 123**, 8 751 322 instructions, 20 921 735 bus cycles, 30 284 013 digest words, 40 486.2 pops a
@@ -22,7 +28,7 @@ and ADR 0015 still quote the pre-`#138` pair (`f5de0491…` / `ed9ba5d1…`) and
 
 | ticket | state | who |
 |---|---|---|
-| `#131` | the map itself — destination met, *Decisions so far* carries `#137` | its closing ritual is the owner's |
+| `#131` | **closed 2026-12-02** — destination met, the closing comment is on the map | — |
 | `#130` | the book's chip-level rows — 3, 4 and 5 closed by `#136`/`#137`; 6 landed in `#134`/`#135`'s surface; 10 is `#26`'s, 11 is `#147`'s, 12–13 are `#125`/`#127`; 2 is payload | **five video behaviours** (palette byte duplication, palette rotation, the border on all 284 rows, the 21st group, the pixel counter at the edges), **one register bound** (`Video._shifter` is too short for `$FF8264/65`), and the printing pass over the cells the other tickets earned — see `docs/handoffs/the-st-130-the-video-gaps.md`. Gate = `scripts/validate.sh` + `scripts/verify-book.sh` |
 | `#144`–`#149` | the input path — the 6850, the IKBD, the resolver, the desktop row | **another session's tree**: stay out of `Chips/Controllers*`, the IKBD and the resolver |
 | `#141` | the desktop bar samples the PC once a frame — a placement port moves it 37 frames with the machine unmoved | the CPU campaign's (`#138`'s frame order landed and closed) |
