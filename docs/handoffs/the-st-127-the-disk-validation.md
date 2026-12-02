@@ -1,3 +1,16 @@
+> **EXECUTED — #127 is CLOSED**
+>
+> Landed on `main` by `bee42f8` (the `$9x`/`$B0` loops), `a7ec541` (the write direction through the
+> DMA), `4c7cd88` (IOA0 is active low; the TOS-formatted fixture) and `b1831a5` (the fidelity tables).
+> Record: the ticket's resolution comment of 2026-12-02. Gate: `scripts/validate.sh` PASS at
+> `runs/20261202T230537Z`, G8 10.94 ms of 20.00 at n 799; `check-disk` 34 → **51**.
+> The boot pair on that tip is `c637ed7a…` / `bfff33b1…` — #147's, awaiting the owner's blessing;
+> #127 moved none of it (the parent `7cb2431` reads the same), and on #127's own base it was
+> `4b4900b8…` / `721b7cae…`.
+> Follow-on: **#153** — the boot never reaches `bootcheck` (a TOS-formatted disk is read and never
+> executed); its brief is `/opt/data/handoffs/the-st-153-the-bootcheck.md`, and it is the disk map's
+> last build stage.
+
 # the-st — next: `#127`, the disk validation with real images
 
 **Repo**: `/opt/data/the-st`, tip `b5a7632` (`origin/main`, clean; 131 commits on from `#125`'s own slices).
