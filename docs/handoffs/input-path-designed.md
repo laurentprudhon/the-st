@@ -8,11 +8,15 @@ session, at the commits named.
 ## 0. Where the tree is
 
 ```bash
-cd /opt/data/the-st && git log --oneline -4
+cd /opt/data/the-st && git log --oneline -8
+# 5bc8b70 design(#21): two sentences still said 'pad' where the scope ruling means 'joystick'
+# 011ca7d docs(handoff): the scope ruling — three input devices, no pads, no pen
+# 1535f71 scope(#21): the keyboard, the mouse and joysticks are emulated — not pads, not the pen
+# 24e3f10 design(#21): two stale cross-references, and the clock is §5.4
+# 5b99bd8 docs(handoff): after the input path's design — the build charted, the 6850 the frontier
 # 58e8edd design(#21): the licence position, corrected to Apache-2.0
 # a5569bf licence: Apache-2.0, with the third-party notices that go beside it
 # 0c33ede design(#21): the ROM transposed, the scan modelled, the pointer its port's lines
-# cc6cb8d design(#21): the input path — the 6850, the IKBD behind it, and the resolver
 scripts/verify-book.sh          # unchanged by this session: the book was not touched
 ```
 
@@ -40,8 +44,8 @@ seam and neither blocks the other. **#12 is a HITL ticket** and needs an interac
    `Controllers` carries **the mask ROM's program transposed into C#** (one method per routine, its address in
    a comment, the RAM map as fields); the wire paces **one character at a time** (40 960 ticks) with the
    **7-usable command buffer and the 21-cell / 20-usable ring**; the **matrix scan is modelled** (120 cells,
-   the 120-byte table, the five-step walk, the stuck-key scan before `$F1`); the **pointer and the pad are
-   their port lines** (two quadrature pairs, four switches, sampled every column, decoded by the firmware's
+   the 120-byte table, the five-step walk, the stuck-key scan before `$F1`); the **pointer and the joystick
+   are their port lines** (two quadrature pairs, four switches, sampled every column, decoded by the firmware's
    algorithm); the **reset window** is modelled as two latches inside the reset's own window.
 2. **The cadences are derived, once**: the column period is 44 µs (1 408 ticks, the column block's 44 machine
    cycles), a pass 660 µs, ≈454 self-wakes a frame; a character is 40 960 ticks; the port lines are sampled
