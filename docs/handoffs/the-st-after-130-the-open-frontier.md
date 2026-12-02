@@ -4,9 +4,10 @@
 > `origin/main` `c84ea60`, #146's keyboard; #131 on #32 on #140 behind it). Gate `runs/20261202T063940Z` **PASS**, exit 0, G8 **10.70 ms** at n 799 (load 1.23); the parent-versus-child series is in §2. Rows: `check-video` 17
 > assertions, six reverts seen red (§1). The pair was blessed by the owner the same day (§2).
 > **The pair moved by exactly one record and was blessed the same day; the front is the input path — §4.**
-> Successor: the input path's map, [#144](https://github.com/laurentprudhon/the-st/issues/144), whose next
-> stage is [#146](https://github.com/laurentprudhon/the-st/issues/146) (in flight in another session's
-> worktree) — §4.
+> Successor: the input path's map, [#144](https://github.com/laurentprudhon/the-st/issues/144) — #146 closed,
+> [#147](https://github.com/laurentprudhon/the-st/issues/147) is in flight (its handoff is
+> `/opt/data/handoffs/the-st-147-after-146.md`), and [#148](https://github.com/laurentprudhon/the-st/issues/148)'s
+> is `/opt/data/handoffs/the-st-148-the-resolver.md` — §4.
 
 **Repo**: `/opt/data/the-st` (clone of `github.com/laurentprudhon/the-st`) — worktree
 `/opt/data/the-st-wt/130-book`. **Tip when written**: `9a66dce` (code) + `7bda9e8` (book), rebased onto `c84ea60`, 2026-12-02.
@@ -83,13 +84,14 @@ sitting. The border's 70 560 words a frame are a `Span.Fill`, not a scalar loop,
 The chips campaign's residue is closed (map [#131](https://github.com/laurentprudhon/the-st/issues/131) is
 closed; #130 was its last book claim). The open frontier:
 
-1. **[#146](https://github.com/laurentprudhon/the-st/issues/146)** — the keyboard on the wire. **In flight**:
-   `/opt/data/the-st-wt/146-ikbd` exists at `4a083da` with another session's branch. Do not start it here;
-   read that worktree first if you inherit the stage.
-2. **[#147](https://github.com/laurentprudhon/the-st/issues/147)** — the pointer and the pad: mouse records,
-   the reset window, the port block. Blocked by #146.
+1. **[#146](https://github.com/laurentprudhon/the-st/issues/146)** — the keyboard on the wire. **Closed**
+   (`a7a2525`): the chip, the matrix and the two buffers are in, built in the bench.
+2. **[#147](https://github.com/laurentprudhon/the-st/issues/147)** — the pointer and the joystick: the
+   quadrature decode, the records, the reset window's latches, the port block. **In flight** in a parallel
+   session; its handoff is `/opt/data/handoffs/the-st-147-after-146.md`.
 3. **[#148](https://github.com/laurentprudhon/the-st/issues/148)** — the resolver: character → a position in
-   the image's own table (ADR 0017's ruling as code).
+   the image's own table (ADR 0017's ruling as code). **Free, parallel-safe**, and written up:
+   `/opt/data/handoffs/the-st-148-the-resolver.md`.
 4. **[#149](https://github.com/laurentprudhon/the-st/issues/149)** — typed at the desktop: the map's
    acceptance row, and the one that proves the whole ladder.
 5. The disk's two: **#125** (the wiring) and **#127** (the validation: a boot disk, reads, writes and the
