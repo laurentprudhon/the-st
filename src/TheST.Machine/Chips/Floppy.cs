@@ -517,9 +517,20 @@ public sealed class Floppy : Chip
         else
         {
             // Type II/III: DRQ and LOST are the transfer position's, and the record type is the
-            // data mark's (FB = data, F8 = deleted).
+            // data mark's (FB = data, F8 = deleted). **The position is bounded by the data field**:
+            // a read's `_transferBytes` carries its two CRC bytes (the byte clock needs them), but
+            // nobody is meant to take those, so counting them made every completed read answer
+            // LOST the instant the head reached the CRC — and `decode_error()` in
+            // `roms/emutos-1.4/src/bios/floppy.c` reads LOST as EDRVNR. That is #153: the boot's
+            // boot-sector read served all 512 bytes, the status read after its INTRQ answered $84
+            // (0x80 motor on | 0x04 LOST), `flop_boot_read` returned -2 and `bootcheck` returned 3
+            // before `compute_cksum` was ever asked. A write's `_transferBytes` is its data field
+            // already, so this bound is the read's alone, and it is the same bound the chip
+            // publishes as its `Transfer` record (`Math.Min(_transferBytes, DataBytes)`).
             int index = TransferIndex(now);
-            if (_transferBytes > 0 && now >= _transferStart && index >= 0 && index < _transferBytes && index > _served)
+            int dataBytes = Math.Min(_transferBytes, DataBytes);
+            int dataIndex = Math.Min(index, dataBytes);
+            if (_transferBytes > 0 && now >= _transferStart && index >= 0 && dataIndex > _served && dataIndex < dataBytes)
             {
                 status |= FdcStatus.DataRequest;
             }
@@ -527,7 +538,7 @@ public sealed class Floppy : Chip
             // Once the head is past a byte nobody took, LOST is a fact about the positions — and it
             // stays a fact after the command ends, which is why the datasheet lets it latch until
             // the next command. Nothing writes it.
-            if (_transferBytes > 0 && index > _served + 1)
+            if (_transferBytes > 0 && dataIndex > _served + 1)
             {
                 status |= FdcStatus.LostData;
             }

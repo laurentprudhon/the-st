@@ -471,6 +471,15 @@ internal static class DiskChecks
             "the sector's command completed with no dropped block",
             $"{disk.Fdc.Interrupts} INTRQ edge(s), {disk.Dropouts} dropout(s)");
 
+        // #153: the status the guest reads after a whole-sector transfer. The read's byte clock
+        // carries the two CRC bytes, but the DMA only ever takes the 512 data bytes; counting the
+        // CRC in the LOST rule made every completed read answer LOST — and TOS's `decode_error()`
+        // reads LOST as EDRVNR, so its boot-sector read returned -2 and `bootcheck` returned 3.
+        byte lostAfterRead = (byte)disk.Fdc.Status(machine.Engine.MachineTime);
+        Check((lostAfterRead & FdcStatus.LostData) == 0,
+            "the status after a completed sector transfer answers LOST clear — the boot's own read (#153)",
+            $"FDC status = ${lostAfterRead:X2} after {disk.Bursts} burst(s)");
+
         Console.WriteLine();
     }
 

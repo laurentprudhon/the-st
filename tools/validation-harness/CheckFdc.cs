@@ -61,6 +61,7 @@ internal static class FdcChecks
         Console.WriteLine();
 
         ReadSector();
+        ServedReadLeavesLostClear();
         MissingIdTimesOut();
         LateReadSetsLost();
         ForceInterruptTwoBranches();
@@ -130,6 +131,37 @@ internal static class FdcChecks
         // A status read clears the interrupt — the datasheet's first way out of it.
         bench.Read(Floppy.CommandRegister);
         Check(!bench.Fdc.InterruptRequest, "reading the status register clears INTRQ");
+
+        Console.WriteLine();
+    }
+
+    // =========================================================================================
+    // A2. A read whose data bytes were all taken leaves LOST clear at completion (#153).
+    //    Before #153 the rule counted the two CRC bytes the byte clock carries as bytes "nobody
+    //    took", so every completed read answered LOST the instant the head reached them — the
+    //    boot's boot-sector read among them.
+    // =========================================================================================
+    static void ServedReadLeavesLostClear()
+    {
+        Console.WriteLine("a read that took every data byte — LOST clear at completion (#153)");
+
+        var bench = new Bench();
+        bench.Prepare(track: 0, sector: 4);
+        long dataStart = InstantOf(DataOffset(4));
+        long completion = CompletionOf(4);
+
+        for (int index = 0; index < DataBytes; index++)
+        {
+            long at = dataStart + index * Floppy.ByteTicks + 64;
+            bench.Run(at);
+            bench.Fdc.Register(Floppy.DataRegister, 0, false, at);
+        }
+
+        bench.Run(completion + 1);
+        byte status = (byte)bench.Fdc.Status(completion + 1);
+        Check((status & FdcStatus.LostData) == 0,
+            "512 of 512 data bytes served leaves LOST clear at completion — the CRC bytes are the chip's, not the DMA's",
+            $"status = ${status:X2} at completion, {bench.Fdc.LostBytes} byte(s) lost");
 
         Console.WriteLine();
     }
