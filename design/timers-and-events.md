@@ -440,3 +440,10 @@ them here. A second source would fire twice and the digest would not see it (two
    transferred to the receive buffer, but the receive buffer is full", and neither the buffer nor the
    status is overwritten. That is what a future USART inherits — `TSR` answering transmitter-empty
    (`0x80`) and `RSR` `0x00` is today's whole behaviour, and no source of 9–12 ever sets.
+
+   > **Corrected — 2026-12-02 (#137's closure): the contract is inheritance, not behaviour.** The model has
+   > no overrun path at all, because it has no receive path — `RSR` answers the constant `0x00` and `UDR`
+   > discards what is written, so there is never a second word to arrive against a full buffer. The three
+   > sentences say what a serial ticket inherits; nothing in this tree makes any of the three observable, and
+   > `check-*` has no row for them because a stub has no receive path to falsify. What *is* asserted is the
+   > stub's own shape (§7's table) and that no source of 9–12 ever sets.

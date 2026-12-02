@@ -171,6 +171,18 @@ Two lessons the table makes legible, and both are the skill's own rules arriving
 answer a counter read live, both fold the pulse-width modes away, and both are wrong against the datasheet
 in the first and merely economical in the second).
 
+> **Corrected — 2026-12-02 (#137's closure).** Three cells above describe 2026-11-30, not the tree. **Row 4**'s
+> "the *write-moves-no-input* half is blocked by #130" and **row 5**'s "not landed" were both closed by `#140`
+> on 2026-12-01: `_r[0x01]` is the data register's latch, `_inputs` the input buffers a driver moves, and
+> `LineLevels()` is the multiplexer every read and the edge detector sample — so a write to the data register
+> moves no input (which `check-gpip-port`'s three multiplexer rows assert), and the shape kept is the
+> datasheet's two stores, not Hatari's one byte. **Row 11**'s "not wired" is false for the same landing:
+> `GPIP5` follows the WD1772's `INTRQ` through the GSTMCU's NOR, its falling edge is source 7, and the three
+> `FDINT` rows of `check-gpip-port` measure it. What #125 measured and #137 re-measured — a level on `GPIP5`
+> that raises an interrupt nothing can retire — was the line wired *alone*, and #140 found the cause one chip
+> over (`$FF8606` bit 3, `HDCS`). §4.3 is the rewritten record; the cells above stay as the state on
+> 2026-11-30, because that is what the campaign knew then.
+
 ### 4.3 The MFP's open half, with its number
 
 **The port's read-multiplexer — "when the `GPIP` is read, data will be passed directly from the bits of the
@@ -206,6 +218,14 @@ cycles (10 385 890), 30 284 013 digest words (15 299 269), 40 486.2 pops a frame
 owner's word of 2026-12-01**, re-measured once on the rebased tip. It is the
 *fifth* shape a fold has, and the one before `#125`'s kind is closest to: a machine that changed, because its
 device answer changed. Measured, posted and **blessed** on #140 (owner's word, 2026-12-01).
+
+> **Corrected — 2026-12-02 (#137's closure): the shas above are the pair #140 blessed, not the tip's.** `#138`
+> re-blessed the pair on 2026-12-02 for the six-byte exception frame's write order (PCL, SR, PCH — the die's
+> order) with every count above **identical**: `run.digest` `6eb496a1…` / `run.stream` `383024f4…`, desktop
+> text first executed at frame 1 123, 8 751 322 instructions, 20 921 735 bus cycles, 30 284 013 digest words,
+> 40 486.2 pops a frame. `scripts/cpu-shape-check.sh` carries the new pair as `EXPECT_DIGEST`/`EXPECT_STREAM`;
+> `design/cpu-silicon.md` and `design/system-control-unit.md` still quote `f5de0491…` and are #138's to
+> re-date.
 
 ## 5. The System Control Unit, read back through its own campaign (#133–#135)
 
