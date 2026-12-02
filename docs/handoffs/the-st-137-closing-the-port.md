@@ -1,5 +1,15 @@
 # the-st — #137, the closure: the port's second half is in, and Timer A and the stub contract are what is left
 
+> **EXECUTED — #137 is CLOSED (2026-12-02).** The closure landed the record in `1b5cc7b` (on `origin/main`
+> `e80d234`, #145 on #138 on #140): two dated corrections in `design/chips-silicon.md` (§4.2's rows 4, 5 and
+> 11; §4.3's pair) and one in `design/timers-and-events.md` (§10.10's overrun sentence). Gate
+> `runs/20261202T005635Z` **PASS**, exit 0, 36 steps, G8 10.41 ms at n 799 (load 1.26); the closure comment
+> is https://github.com/laurentprudhon/the-st/issues/137#issuecomment-7331239460 and the issue is closed.
+> **The pair this file predicts is stale** — the tip's is `6eb496a1…` / `383024f4…`: `#140`'s counts with
+> `#138`'s re-bless (every number in §7 unchanged, desktop text still first executed at frame 1 123), and
+> #145's ACIA left it byte-identical. Rows: `check-timer-a` 17, `check-gpip-port` 18, `check-mfp-corners` 15,
+> all green. Successor: `docs/handoffs/the-st-after-the-chips-map.md`.
+
 **Repo**: `/opt/data/the-st` (clone of `github.com/laurentprudhon/the-st`) — `date -u` at verification
 **2026-12-02 00:20 UTC**. **`origin/main` = `67a5755`**, clean; `#140` merged into it and closed on the
 owner's word of 2026-12-01.
