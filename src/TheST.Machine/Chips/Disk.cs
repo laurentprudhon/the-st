@@ -103,6 +103,9 @@ public sealed class Disk : Chip, IFdcSignals
     /// cannot tell "a new sector" from "the one just finished".</summary>
     long _servedTransfer = long.MinValue;
 
+    /// <summary>The write transfer already filled — the read guard's mirror.</summary>
+    long _servedWrite = long.MinValue;
+
     // ---- reported, never gated ----------------------------------------------------------------
     /// <summary>Every read of the two registers, for the witness the stub used to carry.</summary>
     public long Reads { get; private set; }
@@ -116,9 +119,6 @@ public sealed class Disk : Chip, IFdcSignals
 
     /// <summary>Bytes the part dropped because the count was zero — status bit 0's edge.</summary>
     public long Dropouts { get; private set; }
-
-    /// <summary>Bursts the write direction owed — counted, not built (slice 4's path).</summary>
-    public long UnbuiltWrites { get; private set; }
 
     /// <summary>Accesses inside <c>$FF8600–$FF860F</c> this part does not answer.</summary>
     public long UnbuiltAccesses { get; private set; }
@@ -383,9 +383,16 @@ public sealed class Disk : Chip, IFdcSignals
         while (true)
         {
             bool live = ReadRequestLevel();
-            if (live && _fdc.Transfer is { Bytes: > 0 } transfer && transfer.Start != _servedTransfer)
+            if (live)
             {
-                await Serve();
+                if (_fdc.Transfer is { Bytes: > 0 } read && read.Start != _servedTransfer)
+                {
+                    await Serve();
+                }
+                else if (_fdc.WriteTransfer is { Bytes: > 0 } write && write.Start != _servedWrite)
+                {
+                    await Supply();
+                }
             }
 
             // Always suspend on the wire, never loop: a served transfer's DRQ stays high until the
@@ -461,12 +468,6 @@ public sealed class Disk : Chip, IFdcSignals
         long now = Clock;
 
         Write(now, Wires.DiskReady, 0xFFFF, 0x0000);
-        if ((_mode & ModeWrite) != 0)
-        {
-            UnbuiltWrites++;
-            Write(now + BurstTicks, Wires.DiskReady, 0xFFFF, 0x0001);
-            return;
-        }
 
         Span<ushort> words = stackalloc ushort[BlockBytes / 2];
         for (int index = 0; index < words.Length; index++)
@@ -478,6 +479,86 @@ public sealed class Disk : Chip, IFdcSignals
         Write(now + BurstTicks, Wires.DiskReady, 0xFFFF, 0x0001);
         Bursts++;
 
+        CountBlock();
+    }
+
+    /// <summary>
+    /// The write direction: the same burst, pulled *from* memory instead of pushed to it. The FDC
+    /// asks for each block (its <c>DRQ</c>, the read's inverted), this chip loads sixteen bytes
+    /// through the System Control Unit and hands them to the controller's data register at the
+    /// byte clock's own instants — the one place the model's two clocks meet.
+    ///
+    /// <para>
+    /// <b>One FIFO, not the part's two</b> (the recorded model choice, §5.5): a real DMA prefills
+    /// 16 bytes and refills the second buffer while the first drains. This model pulls the block at
+    /// the instant its last byte is due, which is invisible in the stream — the media receives the
+    /// same bytes at the same instants — and is where the two-buffer grant would be measured.
+    /// </para>
+    /// </summary>
+    async ValueTask Supply()
+    {
+        if (_fdc.WriteTransfer is not { } transfer || transfer.Start == _servedWrite)
+        {
+            return;
+        }
+
+        _servedWrite = transfer.Start;
+        int blocks = transfer.Bytes / BlockBytes;
+        for (int block = 0; block < blocks; block++)
+        {
+            long flushAt = _fdc.DataByteInstant(((block + 1) * BlockBytes) - 1);
+            if (Clock < flushAt)
+            {
+                await WaitFor(flushAt, Wires.FloppyRequest, _requestSeq);
+                if (Clock < flushAt)
+                {
+                    return;      // a released DRQ resumed us first: the command was abandoned
+                }
+            }
+
+            if (_fdc.WriteTransfer?.Start != transfer.Start)
+            {
+                return;          // a force interrupt ended the command mid-sector
+            }
+
+            SupplyBlock(block * BlockBytes);
+        }
+    }
+
+    /// <summary>One block *from* memory to the controller's data register, byte by byte at its instants.</summary>
+    void SupplyBlock(int first)
+    {
+        if (_sectorCount == 0)
+        {
+            // The DMA is off: the part writes zeroes and the block is lost (the read's dropout, mirrored).
+            _dmaError = true;
+            Dropouts++;
+            return;
+        }
+
+        _dmaError = false;
+        long now = Clock;
+
+        Write(now, Wires.DiskReady, 0xFFFF, 0x0000);
+
+        Span<ushort> words = stackalloc ushort[BlockBytes / 2];
+        _scu.ReadDiskBurst(now, words);
+        for (int index = 0; index < BlockBytes; index++)
+        {
+            ushort word = words[index / 2];
+            byte value = (index & 1) == 0 ? (byte)(word >> 8) : (byte)word;
+            _fdc.Register(Floppy.DataRegister, value, true, _fdc.DataByteInstant(first + index));
+        }
+
+        Write(now + BurstTicks, Wires.DiskReady, 0xFFFF, 0x0001);
+        Bursts++;
+
+        CountBlock();
+    }
+
+    /// <summary>The sector count's one decrement, once per 512 bytes — the same in both directions.</summary>
+    void CountBlock()
+    {
         _bytesInSector -= BlockBytes;
         if (_bytesInSector <= 0)
         {

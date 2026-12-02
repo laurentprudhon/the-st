@@ -46,6 +46,7 @@ internal static class DiskChecks
         Acsi();
         Burst();
         MultiSector();
+        WriteDirection();
         NoDisk();
 
         Console.WriteLine();
@@ -570,6 +571,214 @@ internal static class DiskChecks
     }
 
     // =========================================================================================
+    // H. The write direction through the DMA (#127): the same burst pulled from memory, a
+    //    sector written from RAM and read back into other RAM, the write-protect refusal that
+    //    changes nothing, and a $B0 loop that fills two sectors.
+    // =========================================================================================
+    static void WriteDirection()
+    {
+        Console.WriteLine("The write direction — the burst pulled from memory, and the round trip");
+
+        const uint source = 0x080000;
+        const uint target = 0x090000;
+        var pattern = new byte[Disk.SectorBytes];
+        for (int index = 0; index < pattern.Length; index++)
+        {
+            pattern[index] = (byte)((index * 7) + 3);
+        }
+
+        var bench = new Bench(media: true);
+        bench.Poke(source, pattern);
+        ulong version = bench.Machine.Disk.Drive(0).MediaVersion;
+        bench
+            .MoveB(0x07, 0xFF8800)
+            .MoveB(0xFF, 0xFF8802)
+            .MoveB(0x0E, 0xFF8800)
+            .MoveB(0xBC, 0xFF8802)       // drive A, side 0
+            .MoveB(0x00, 0xFF860D)       // DMA pointer $080000
+            .MoveB(0x00, 0xFF860B)
+            .MoveB(0x08, 0xFF8609)
+            .MoveW(0x0100, 0xFF8606)     // FDCS, and the write direction (it resets the count)
+            .MoveW(0x0110, 0xFF8606)     // the sector count register, direction kept
+            .MoveB(0x01, 0xFF8604)       // one sector
+            .MoveW(0x0102, 0xFF8606)     // the FDC's track register
+            .MoveB(0x00, 0xFF8604)       // track 0
+            .MoveW(0x0104, 0xFF8606)     // the FDC's sector register
+            .MoveB(0x01, 0xFF8604)       // sector 1
+            .MoveW(0x0100, 0xFF8606)     // the command register, write direction still set
+            .MoveB(0xA0, 0xFF8604)       // Write Sector, 6-revolution spin-up
+            .Stop();
+        bench.Run(4 * Second);
+
+        var machine = bench.Machine;
+        var disk = machine.Disk;
+        var scu = machine.SystemControlUnit;
+
+        Check(disk.Fdc.WriteSectors == 1 && !disk.Fdc.Running,
+            "one $A0 command runs to completion with the DMA feeding it",
+            $"WriteSectors = {disk.Fdc.WriteSectors}, Running = {disk.Fdc.Running}");
+
+        Check(disk.Bursts == 32 && scu.DiskBursts == 32,
+            "the write direction is 32 bursts too, pulled from memory through the SCU",
+            $"{disk.Bursts} bursts accounted by the controller, {scu.DiskBursts} performed by the SCU");
+
+        Check(scu.DmaAddress == source + Disk.SectorBytes,
+            "and the counter advances by the same sixteen bytes a burst",
+            $"DMA address = ${scu.DmaAddress:X6}, expected ${source + Disk.SectorBytes:X6}");
+
+        Check(disk.Drive(0).MediaVersion == version + 1,
+            "the medium gained exactly one write version",
+            $"version = {disk.Drive(0).MediaVersion}, was {version}");
+
+        // The same medium in a second machine, read back into a different window: the bytes are
+        // the medium's, not a leftover of the buffer the write read from.
+        var media = disk.Drive(0).Media!;
+        var readback = new Bench(media);
+        readback
+            .MoveB(0x07, 0xFF8800)
+            .MoveB(0xFF, 0xFF8802)
+            .MoveB(0x0E, 0xFF8800)
+            .MoveB(0xBC, 0xFF8802)
+            .MoveB(0x00, 0xFF860D)       // DMA pointer $090000
+            .MoveB(0x00, 0xFF860B)
+            .MoveB(0x09, 0xFF8609)
+            .MoveW(0x0000, 0xFF8606)     // FDCS, the read direction
+            .MoveW(0x0010, 0xFF8606)
+            .MoveB(0x01, 0xFF8604)       // one sector
+            .MoveW(0x0002, 0xFF8606)
+            .MoveB(0x00, 0xFF8604)
+            .MoveW(0x0004, 0xFF8606)
+            .MoveB(0x01, 0xFF8604)
+            .MoveW(0x0000, 0xFF8606)
+            .MoveB(0x80, 0xFF8604)       // Read Sector
+            .Stop();
+        readback.Run(4 * Second);
+
+        int mismatched = 0;
+        for (int index = 0; index < pattern.Length; index++)
+        {
+            if (readback.Machine.PeekByte(target + (uint)index) != pattern[index])
+            {
+                mismatched++;
+            }
+        }
+
+        string crc = (readback.Machine.Disk.Fdc.Status(readback.Machine.Engine.MachineTime) & FdcStatus.CrcError) == 0
+            ? "clear"
+            : "set";
+        Check(mismatched == 0,
+            "the sector read back into RAM is the written pattern — the round trip closes",
+            $"{mismatched} mismatched of {pattern.Length} at ${target:X6}; CRC bit {crc}");
+
+        // A protected disk refuses at the command's start: status bit 6, one INTRQ, no burst,
+        // no byte changed and the count still loaded.
+        var blocked = new Bench(media: true);
+        blocked.Machine.Disk.Drive(0).Media!.SetWriteProtected(true);
+        ulong blockedVersion = blocked.Machine.Disk.Drive(0).MediaVersion;
+        blocked
+            .MoveB(0x07, 0xFF8800)
+            .MoveB(0xFF, 0xFF8802)
+            .MoveB(0x0E, 0xFF8800)
+            .MoveB(0xBC, 0xFF8802)
+            .MoveB(0x00, 0xFF860D)
+            .MoveB(0x00, 0xFF860B)
+            .MoveB(0x08, 0xFF8609)
+            .MoveW(0x0100, 0xFF8606)
+            .MoveW(0x0110, 0xFF8606)
+            .MoveB(0x01, 0xFF8604)
+            .MoveW(0x0102, 0xFF8606)
+            .MoveB(0x00, 0xFF8604)
+            .MoveW(0x0104, 0xFF8606)
+            .MoveB(0x01, 0xFF8604)
+            .MoveW(0x0100, 0xFF8606)
+            .MoveB(0xA0, 0xFF8604)
+            .Stop();
+        blocked.Run(4 * Second);
+
+        var blockedDisk = blocked.Machine.Disk;
+        ushort blockedStatus = blockedDisk.Fdc.Status(blocked.Machine.Engine.MachineTime);
+        Check((blockedStatus & FdcStatus.WriteProtected) != 0 && blockedDisk.Fdc.WriteSectors == 1,
+            "a protected disk refuses the command at its start — status bit 6, one INTRQ",
+            $"status = ${blockedStatus:X2}, WriteSectors = {blockedDisk.Fdc.WriteSectors}, Interrupts = {blockedDisk.Fdc.Interrupts}");
+        Check(blockedDisk.Bursts == 0 && blockedDisk.SectorCount == 1
+            && blockedDisk.Drive(0).MediaVersion == blockedVersion,
+            "and nothing moved: no burst, the count still loaded, not one byte changed",
+            $"bursts = {blockedDisk.Bursts}, count = {blockedDisk.SectorCount}, version = {blockedDisk.Drive(0).MediaVersion}");
+
+        // $B0: the same loop the read path has, two sectors of a 1 024-byte pattern, read back.
+        var multi = new Bench(media: true);
+        var span = new byte[2 * Disk.SectorBytes];
+        for (int index = 0; index < span.Length; index++)
+        {
+            span[index] = (byte)((index * 11) + 5);
+        }
+
+        multi.Poke(source, span);
+        multi
+            .MoveB(0x07, 0xFF8800)
+            .MoveB(0xFF, 0xFF8802)
+            .MoveB(0x0E, 0xFF8800)
+            .MoveB(0xBC, 0xFF8802)
+            .MoveB(0x00, 0xFF860D)
+            .MoveB(0x00, 0xFF860B)
+            .MoveB(0x08, 0xFF8609)
+            .MoveW(0x0100, 0xFF8606)
+            .MoveW(0x0110, 0xFF8606)
+            .MoveB(0x02, 0xFF8604)       // two sectors
+            .MoveW(0x0102, 0xFF8606)
+            .MoveB(0x00, 0xFF8604)
+            .MoveW(0x0104, 0xFF8606)
+            .MoveB(0x01, 0xFF8604)
+            .MoveW(0x0100, 0xFF8606)
+            .MoveB(0xB0, 0xFF8604)       // Write Sector multiple
+            .Stop();
+        multi.Run(4 * Second);
+
+        var multiDisk = multi.Machine.Disk;
+        Check(multiDisk.Fdc.MultipleSectorWrites == 1 && multiDisk.Fdc.SectorRegister == 2
+            && multiDisk.Bursts == 64 && multiDisk.SectorCount == 0,
+            "a $B0 command fills two sectors on the DMA's count — 64 bursts, the register advanced",
+            $"MultipleSectorWrites = {multiDisk.Fdc.MultipleSectorWrites}, sector register = {multiDisk.Fdc.SectorRegister}, bursts = {multiDisk.Bursts}, count = {multiDisk.SectorCount}");
+
+        var multiMedia = multiDisk.Drive(0).Media!;
+        var multiRead = new Bench(multiMedia);
+        multiRead
+            .MoveB(0x07, 0xFF8800)
+            .MoveB(0xFF, 0xFF8802)
+            .MoveB(0x0E, 0xFF8800)
+            .MoveB(0xBC, 0xFF8802)
+            .MoveB(0x00, 0xFF860D)
+            .MoveB(0x00, 0xFF860B)
+            .MoveB(0x09, 0xFF8609)
+            .MoveW(0x0000, 0xFF8606)
+            .MoveW(0x0010, 0xFF8606)
+            .MoveB(0x02, 0xFF8604)
+            .MoveW(0x0002, 0xFF8606)
+            .MoveB(0x00, 0xFF8604)
+            .MoveW(0x0004, 0xFF8606)
+            .MoveB(0x01, 0xFF8604)
+            .MoveW(0x0000, 0xFF8606)
+            .MoveB(0x90, 0xFF8604)       // Read Sector multiple, 6-revolution spin-up
+            .Stop();
+        multiRead.Run(4 * Second);
+
+        mismatched = 0;
+        for (int index = 0; index < span.Length; index++)
+        {
+            if (multiRead.Machine.PeekByte(target + (uint)index) != span[index])
+            {
+                mismatched++;
+            }
+        }
+
+        Check(mismatched == 0,
+            "both sectors read back through $9x are the pattern the $B0 wrote",
+            $"{mismatched} mismatched of {span.Length}, MultipleSectorReads = {multiRead.Machine.Disk.Fdc.MultipleSectorReads}");
+
+        Console.WriteLine();
+    }
+
+    // =========================================================================================
     // G. No disk: the drive is selected, nothing rotates, and the controller's command never ends.
     //    TOS's own timeout is what ends the poll (the 2026-11-28 ruling); the model must not
     //    synthesise an index to make it quick.
@@ -622,7 +831,20 @@ internal static class DiskChecks
             Machine.LoadRom(rom);
         }
 
+        /// <summary>A bench on an existing medium — the round trip's second machine, on the same bytes.</summary>
+        public Bench(DiskMedia media)
+            : this()
+        {
+            Machine.Disk.Drive(0).Insert(media, 0);
+        }
+
         public TheST.Machine.Machine Machine { get; }
+
+        /// <summary>Puts bytes into RAM before the program runs — the DMA's source window.</summary>
+        public void Poke(uint address, ReadOnlySpan<byte> bytes)
+        {
+            bytes.CopyTo(Machine.Ram.MachineBytes[(int)address..]);
+        }
 
         public Bench MoveW(ushort value, uint address)
         {

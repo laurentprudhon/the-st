@@ -824,6 +824,33 @@ public sealed partial class SystemControlUnit : Chip
         DiskBursts++;
     }
 
+    /// <summary>
+    /// The other direction of the same burst: sixteen bytes *from* memory for the controller's
+    /// write path. The pin sequence is the read's — <c>RDY</c>, eight word cycles, the count — and
+    /// the counter advances by the same sixteen bytes; only the access flips from a store to a
+    /// load. A word the decode cannot reach reads back as zero, which is the same "nothing there"
+    /// the read path writes past.
+    /// </summary>
+    public void ReadDiskBurst(long instant, Span<ushort> words)
+    {
+        _ = instant;
+        int at = (int)(_dmaAddress & 0x3FFFFF);
+        for (int index = 0; index < words.Length; index++)
+        {
+            int physical = TranslateRam((uint)(at + (index * 2)));
+            ushort value = 0;
+            if (physical >= 0)
+            {
+                AccessRam(physical, 1, false, 0, 0, ref value);
+            }
+
+            words[index] = value;
+        }
+
+        _dmaAddress = (uint)((at + (words.Length * 2)) & 0x3FFFFF);
+        DiskBursts++;
+    }
+
 
     void AccessIo(long instant, uint address, int size, bool isWrite, int lane, ushort writeValue, ref ushort data, ref bool faulted)
     {

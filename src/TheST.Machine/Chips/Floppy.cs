@@ -268,6 +268,15 @@ public sealed class Floppy : Chip
         ? new ReadTransfer(_transferStart, Math.Min(_transferBytes, DataBytes))
         : null;
 
+    /// <summary>
+    /// The live write transfer, or null: the window the DMA has to *fill*, sixteen bytes at a
+    /// time, one level of <c>DRQ</c> per block in the other direction. Its <c>Start</c> keys the
+    /// Disk chip's served-transfer guard exactly as the read's does, so a 32-block fill happens once.
+    /// </summary>
+    public ReadTransfer? WriteTransfer => _transferBytes > 0 && _writing
+        ? new ReadTransfer(_transferStart, Math.Min(_transferBytes, DataBytes))
+        : null;
+
     /// <summary>The instant the transfer's byte <paramref name="index"/> is under the head.</summary>
     public long DataByteInstant(int index) => ByteInstant(_transferOffset + index, _transferStart);
 
@@ -951,74 +960,108 @@ public sealed class Floppy : Chip
             return;
         }
 
-        int dataBytes = 128 << Math.Min(size, 7);
-
-        // The three A1 and the mark precede the transfer, so the gate opens at the instant the head
-        // reaches the first gap-2 byte — 16 bytes before the first data byte, at *this track's*
-        // cadence. The drive's window answers exactly this instant since #129 (its own
-        // NextInstantOf was the last nominal arithmetic); what the gate then spans is the part's own
-        // clock, not the track's: the 531 bytes below are 531 × 1 024 = 543 744 ticks whatever the
-        // track's length (design §5.1's local mixed rate — the sector write on a long track covers
-        // 534 track bytes; #122's boundary).
-        long gateStart = ByteInstant(dataMark + 1 - 16, dataStart);
-        if (_drive.WindowOf(_register[2], gateStart) is not { } window)
+        long end = dataStart;
+        while (true)
         {
-            RefusedWrites++;
-            _result |= FdcStatus.WriteProtected;
-            Complete(dataStart, keepMotor);
-            return;
-        }
+            int dataBytes = 128 << Math.Min(size, 7);
 
-        // The command's own feature set (design §2.3): a standard write may supply a deleted mark, and
-        // a 1 024-byte data field would be a long sector the standard path cannot create. §5.1's rule
-        // is "refused before the media changes" — so the transfer never starts.
-        var features = (deletedMark ? MediaFeature.DeletedDam : MediaFeature.None)
-            | (dataBytes > DataBytes ? MediaFeature.LongSector : MediaFeature.None);
-        if (!_drive.CanWrite(WriteScope.Standard, features))
-        {
-            RefusedWrites++;
-            _result |= FdcStatus.WriteProtected;
-            Complete(dataStart, keepMotor);
-            return;
-        }
+            // The three A1 and the mark precede the transfer, so the gate opens at the instant the head
+            // reaches the first gap-2 byte — 16 bytes before the first data byte, at *this track's*
+            // cadence. The drive's window answers exactly this instant since #129 (its own
+            // NextInstantOf was the last nominal arithmetic); what the gate then spans is the part's own
+            // clock, not the track's: the 531 bytes below are 531 × 1 024 = 543 744 ticks whatever the
+            // track's length (design §5.1's local mixed rate — the sector write on a long track covers
+            // 534 track bytes; #122's boundary).
+            long gateStart = ByteInstant(dataMark + 1 - 16, dataStart);
+            if (_drive.WindowOf(_register[2], gateStart) is not { } window)
+            {
+                RefusedWrites++;
+                _result |= FdcStatus.WriteProtected;
+                Complete(dataStart, keepMotor);
+                return;
+            }
 
-        _transferOffset = dataMark + 1;
-        _transferBytes = dataBytes;
-        _transferStart = dataStart;
-        Array.Clear(_writeBytes, 0, dataBytes);
-        _writing = true;
+            // The command's own feature set (design §2.3): a standard write may supply a deleted mark, and
+            // a 1 024-byte data field would be a long sector the standard path cannot create. §5.1's rule
+            // is "refused before the media changes" — so the transfer never starts.
+            var features = (deletedMark ? MediaFeature.DeletedDam : MediaFeature.None)
+                | (dataBytes > DataBytes ? MediaFeature.LongSector : MediaFeature.None);
+            if (!_drive.CanWrite(WriteScope.Standard, features))
+            {
+                RefusedWrites++;
+                _result |= FdcStatus.WriteProtected;
+                Complete(dataStart, keepMotor);
+                return;
+            }
 
-        // The write's span is the part's own 32 µs clock and stays it on any track: the data field
-        // and its two CRC bytes take (dataBytes + 2) × 1 024 ticks, which is 531 part-bytes' worth of
-        // the track on the ST's own and 534 track bytes on a 6 283-byte one (§5.1's mixed rate, #122).
-        long end = dataStart + (long)(dataBytes + 2) * ByteTicks + CompletionDelayTicks;
-        if (!await SettleAt(end))
-        {
+            _transferOffset = dataMark + 1;
+            _transferBytes = dataBytes;
+            _transferStart = dataStart;
+            _served = -1;
+            Array.Clear(_writeBytes, 0, dataBytes);
+            _writing = true;
+
+            // The write's <c>DRQ</c> is the read's inverted: the part asks the DMA for each block and
+            // the bytes arrive through the data register (the Disk chip's `Supply`). The level spans
+            // the data field, as the read's does, so a released level still tells the DMA the field
+            // ended.
+            _signals?.Request(true, dataStart);
+
+            // The write's span is the part's own 32 µs clock and stays it on any track: the data field
+            // and its two CRC bytes take (dataBytes + 2) × 1 024 ticks, which is 531 part-bytes' worth of
+            // the track on the ST's own and 534 track bytes on a 6 283-byte one (§5.1's mixed rate, #122).
+            end = dataStart + (long)(dataBytes + 2) * ByteTicks + CompletionDelayTicks;
+
+            // The field is over at the first CRC byte: the level falls there, while the command still
+            // has its 24 µs to run. Written before the settle, as the read path does — a chip that
+            // resumed at `end` may not date a record behind its own clock.
+            _signals?.Request(false, dataStart + (long)dataBytes * ByteTicks);
+
+            if (!await SettleAt(end))
+            {
+                _writing = false;
+                return;
+            }
+
+            // A byte the software never supplied is written as zero and the command is not terminated
+            // (the datasheet's write-side LOST rule). Bytes skipped along the way are already zero.
+            int missed = _served + 1 < _transferBytes ? _transferBytes - _served - 1 : 0;
+            if (missed > 0)
+            {
+                LostBytes += missed;
+                _result |= FdcStatus.LostData;
+            }
+
+            bool accepted = _drive.WriteSector(gateStart, window with { Deleted = deletedMark }, Compose(deletedMark, dataBytes));
+            if (accepted)
+            {
+                _readValidFrom = window.EndTick + ReadAfterWriteTicks;
+            }
+            else
+            {
+                RefusedWrites++;
+                _result |= FdcStatus.WriteProtected;   // the chip's only refusal bit
+            }
+
             _writing = false;
-            return;
+
+            // Multiple sectors: the part advances its sector register and re-runs the search from the
+            // instant the last sector ended, while the DMA's terminal count still has sectors in it —
+            // the read path's loop, mirrored. With no DMA on the bench the command is the one sector.
+            int remaining = _signals?.SectorCount ?? 0;
+            if (!multiple || remaining <= 0)
+            {
+                break;
+            }
+
+            _register[2] = (byte)(_register[2] + 1);
+            if (!Search(end, _register[1], _register[2], out dataMark, out dataStart, out _, out size))
+            {
+                await RecordNotFound(end, keepMotor);
+                return;
+            }
         }
 
-        // A byte the software never supplied is written as zero and the command is not terminated
-        // (the datasheet's write-side LOST rule). Bytes skipped along the way are already zero.
-        int missed = _served + 1 < _transferBytes ? _transferBytes - _served - 1 : 0;
-        if (missed > 0)
-        {
-            LostBytes += missed;
-            _result |= FdcStatus.LostData;
-        }
-
-        bool accepted = _drive.WriteSector(gateStart, window with { Deleted = deletedMark }, Compose(deletedMark, dataBytes));
-        if (accepted)
-        {
-            _readValidFrom = window.EndTick + ReadAfterWriteTicks;
-        }
-        else
-        {
-            RefusedWrites++;
-            _result |= FdcStatus.WriteProtected;   // the chip's only refusal bit
-        }
-
-        _writing = false;
         Complete(end, keepMotor);
     }
 
