@@ -162,6 +162,14 @@ internal static class Program
                 return 1;
 #endif
 
+            case "check-controllers":
+#if DEBUG
+                return ControllersChecks.Run();
+#else
+                Console.Error.WriteLine("check-controllers: the check drives chips through the engine — Debug only");
+                return 1;
+#endif
+
             case "make-disk":
                 return MakeDiskCommand.Run(args[1..]);
 
@@ -257,6 +265,9 @@ internal static class Program
                                                  TDRE at 40 960 ticks, one-byte receive with OVRN,
                                                  IRQ as a level into GPIP4, the ÷16 second instance,
                                                  and the unprogrammed gate
+              check-controllers                  #146: the keyboard on the wire — the reset handshake,
+                                                 the command sink and its two buffers, the 120-cell
+                                                 matrix and its walk at 1 408 ticks, the clock
               make-disk PATH [--tracks N] [--sides N] [--sectors N]
                                                  #125: a fresh ST-format .st from the layout's own table —
                                                  the boot's drive with nothing to boot

@@ -11,7 +11,7 @@ namespace TheST.Machine.Chips;
 /// counts, and <c>SINT</c> / <c>FDINT</c>, which drive <c>GPIP7</c> and <c>GPIP5</c>. An input with a
 /// driver is an arm, never a cursor it advances itself (#50).
 /// </summary>
-public sealed class TimersAndEvents : Chip
+public sealed class TimersAndEvents : Chip, IGpipPins
 {
     readonly Machine _machine;
     readonly SystemControlUnit _scu;

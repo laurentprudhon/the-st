@@ -109,14 +109,20 @@ public sealed class Sound : Stub
 }
 
 /// <summary>
-/// Controllers (walking-skeleton.md §1): <c>$FFFC00</c>/<c>$FFFC02</c> (ACIA), <c>$FFFC04</c>/<c>6</c>
-/// (MIDI), and the joystick ports. It answers "transmitter empty, no received byte" and delivers no
-/// IKBD byte: TOS gives up after its own 300 ms timeout, and a phantom key would change the desktop
-/// state with no input path behind it.
+/// The keyboard link's stub (<c>walking-skeleton.md</c> §1): <c>$FFFC00</c>/<c>$FFFC02</c> (ACIA),
+/// <c>$FFFC04</c>/<c>6</c> (MIDI), and the joystick ports. It answers "transmitter empty, no received
+/// byte" and delivers no IKBD byte: TOS gives up after its own 300 ms timeout, and a phantom key would
+/// change the desktop state with no input path behind it.
+///
+/// <para>
+/// <b>It is the stub, and it is named so</b> (#146): the real chip is <see cref="Controllers"/>, built
+/// from the two <see cref="Acia6850"/> parts and the IKBD's transposed program, and the machine keeps
+/// this one until #149 wires it — the boot pair is the proof the two are not mixed.
+/// </para>
 /// </summary>
-public sealed class Controllers : Stub
+public sealed class ControllersStub : Stub
 {
-    public Controllers()
+    public ControllersStub()
         : base("Controllers")
     {
     }

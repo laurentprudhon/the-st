@@ -30,4 +30,12 @@ public static class Channels
 
     public static readonly Channel MidiAciaReceive =
         new(ChannelKind.Internal, 0x42, "ACIA MIDI receive");
+
+    /// <summary>
+    /// The IKBD's inbound byte (#146): the keyboard ACIA's <c>TXD</c> reaches the processor's <c>RXD</c>
+    /// one character later, so the part's <c>Transmit</c> appends here at <c>instant + 40 960</c> and the
+    /// chip's coroutine wakes on that date. A bus write cannot wake a chip that awaits a date, so the
+    /// command sink is a log the chip both writes and subscribes to (<c>engine-seams.md</c>).
+    /// </summary>
+    public static readonly Channel KeyboardCommand = new(ChannelKind.Internal, 0x43, "IKBD command");
 }

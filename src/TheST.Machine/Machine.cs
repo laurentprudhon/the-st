@@ -32,7 +32,12 @@ public sealed class Machine
         Cpu = new M68000(Engine, CpuId);
 
         Sound = new Sound();
-        Controllers = new Controllers();
+
+        // The keyboard link's stub. The real chip is `Chips/Controllers` (#146) — the two ACIAs, the
+        // IKBD's transposed program, the 120-cell matrix and its walk — and it is built by the test
+        // path only: #149 is the acceptance row that types at the boot, and it is the stage that
+        // wires this member. Until then it answers $02/$00 and the boot pair cannot move.
+        Controllers = new ControllersStub();
 
         // The disk system is the DMA controller U300 with the WD1772 U301 behind its device window,
         // plus the two drives the board wires to them; the PSG's port A is the board's select lines
@@ -56,7 +61,7 @@ public sealed class Machine
     public TimersAndEvents Timers { get; }
     public Sound Sound { get; }
     public Disk Disk { get; }
-    public Controllers Controllers { get; }
+    public ControllersStub Controllers { get; }
     public M68000 Cpu { get; }
 
     /// <summary>Copies the boot image into the ROM store (the provisioning path, ADR 0010).</summary>

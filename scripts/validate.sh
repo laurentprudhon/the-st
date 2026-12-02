@@ -348,6 +348,20 @@ else
     bad "acia — see $stampdir/check-acia.log"
 fi
 
+# ---- the keyboard link's chip (#146) --------------------------------------------------------
+# The ROM's program transposed into C#: the reset handshake (the command lands one character after
+# the write, $F1 one character after that), the command sink and its two buffers (7 usable in,
+# 21 cells / 20 usable out), the 120-cell matrix whose 95 populated cells are exactly the scan
+# codes Hatari's key map names, the fifteen-column walk at 1 408 ticks, the debounce, and the
+# clock. The chip is built in the bench: Machine's member is still the stub, and row 9 is the
+# assertion; the boot pair is quoted in the ticket's resolution comment.
+step "controllers — the keyboard on the wire (#146)"
+if harness Debug check-controllers | tee "$stampdir/check-controllers.log"; then
+    ok "controllers: $(grep -c '   ok ' "$stampdir/check-controllers.log") assertions"
+else
+    bad "controllers — see $stampdir/check-controllers.log"
+fi
+
 # ---- G7: a ring never answers from outside its window ------------------------------------
 # The one failure a digest structurally cannot see: a record overwritten under a live sampler changes
 # an answer while the record stream stays identical, so two runs agree and both are wrong (ADR 0004).
