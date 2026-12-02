@@ -184,6 +184,15 @@ correction rather than as a question.
 | K3 | What an unplugged keyboard's floating `RXD` reads as | **`open`** | `$FF` (a break condition) and noise are both plausible, and nothing published says which; whether the ST's ACIA reports `OVRN`, `FE` or silence is the same question one level up. Pull the cable mid-session on a real machine. |
 | K4 | The reset window: its length, and whether the four known command pairs are the whole rule | **`measured-elsewhere`** for the pairs, **`open`** for the rule | Hatari records `$08 $14`, `$08 $0B $14`, `$12 $14` and `$12 $1A` arriving during the self-test as the trigger for reporting mouse and joystick together, with *Barbarian* and *Hammerfist* named; nothing else in the record generalises it. A real machine with a timer between `$80 $01` and the second command would map the window. |
 
+> **K4 built, its length still open — 2026-12-02 (#147).** The two latches are in `Chips/Controllers` and
+> asserted (`check-controllers` rows 25–26: `$08`+`$14` inside the window keep both reports; `$12`+`$1A`
+> inside it re-enable both). The window's reach, measured, is the reset's own instant — `$F1` is handed to
+> the ACIA in the same pass it is queued — so the quirk fires only for a command that lands with the reset,
+> and the check delivers the two through the sink rather than the wire. Two model choices ride the same
+> build and are recorded here rather than hidden: `$16`'s **port-0 byte is 0** (the model has one joystick,
+> port 1's; port 0 is the mouse, and a mouse has no switches) and the monitoring pair's port-0 nibble is
+> likewise 0. Neither is a hardware fact: both are what an empty socket answers in a model with one stick.
+
 > **K1 narrowed, not closed — 2026-12-01 (#21).** The guide's own tracking requirement puts a ceiling on a
 > pass that reads the port lines once: 2 000 counts a second with the decoder needing a sample per quadrature
 > state is 8 000 samples a second, so a pass at the band's own 5 ms (200 samples a second) could not follow a

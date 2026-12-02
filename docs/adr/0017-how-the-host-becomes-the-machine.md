@@ -179,6 +179,14 @@ The rest of the pointer, decided in the same ruling:
   ST has neither.
 - The host's Y grows downward and the ST's default origin is at the top (`$10`'s default sense), so ΔY is negated
   on the way in; a program that inverts the sense with `$0F` changes the machine's side, not the emulator's.
+
+  > **Correction — 2026-12-02 (#147), against the guide it cites.** "Negated on the way in" is inverted.
+  > With `$10` the guide says "this causes mouse motion **toward the user to be positive**" (`IKBD Atari
+  > Corp.txt:367-370`), and the host's `dy` is positive toward the user, so the default reports it
+  > **unchanged**; `$0F` is the negation. Hatari agrees by construction: `Mouse.YAxis = 1 /* Y origin at
+  > top */` and `ByteRelY * YAxis` with `DeltaY` set from SDL's downward-positive motion (`ikbd.c:568`,
+  > `:1208`, `:1415`). `design/input-path.md` §5.2 already has it right ("up the screen negative with the
+  > default Y origin at the top"); `check-controllers` row 16 measures both senses.
 - **The pointer is captured while the machine has it** — relative motion needs it, and a pointer that stops at
   the window edge is a machine whose mouse has run out of desk. It is released when the window loses focus and
   from the host's own control (§3.6); no key is taken for the purpose.

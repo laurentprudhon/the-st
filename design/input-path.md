@@ -365,6 +365,14 @@ caught by Hatari (63 ms) and missed here. So the register carries **two rows**, 
 between `$80 $01` and `$08`, sweeping the delay until the quirk stops firing). The second row is what says
 whether our window is short or Hatari's is long.
 
+> **Measured — 2026-12-02 (#147).** The two latches are built (`$08`'s `_mouseEnabledInWindow`, the
+> both-disabled rule), and the window's **reach is the reset's own instant**: `$F1` is queued and handed to
+> the ACIA in the same pass, so a wire byte — 1.28 ms behind its write — can never land inside it. The
+> check drives the two latches through the command sink at that instant, and says so; the quirk is therefore
+> reachable by a program only if its `$08` is already in the command buffer when the reset lands. That is
+> the price of §5.1's answer, not a defect of the latches, and K4's row is what would shorten or lengthen
+> it.
+
 ### 5.4 The machine's time-of-day clock — modelled
 
 `$1B`/`$1C` answer from six packed-BCD cells ticked once a second off the machine's own clock: one wake a
@@ -496,6 +504,16 @@ light pen's `$FF9220`/`$FF9222` are the same chip's.
 > reads either block during a boot, so no digest moves — it is a decode fact the build corrects, and the
 > correction is listed here rather than fixed in a comment so that a reader of the partition audit and a
 > reader of the code meet the same sentence.
+
+> **Correction — 2026-12-02 (#147), measured on `boot --frames 1400`.** The sentence above's *last clause*
+> is false: **EmuTOS reads the block at boot**. Its `detect_dip_switches` probes `$FF9201` with
+> `check_read_byte` (`roms/emutos-1.4/src/bios/machine.c:339`), then `setvalue_swi` reads the word at
+> `$FF9200` for the switch byte (`:355`). The range used to answer **Sound's flat register**, i.e. `$00` at
+> every address — a byte that told the guest "DIP bit 7 on", so it cleared `SND_8BIT` from the `_SND` cookie
+> (`:445`) and, in `setvalue_fdc`, named the **AJAX** controller (`:491`). Corrected, the block answers the
+> empty port (`$FF` at `$FF9201`, `$FFFF` at the word), and the guest keeps 8-bit DMA sound and the WD1772.
+> The cost is the canonical boot pair: three instructions fewer of 8 751 322, the desktop still first
+> executed at frame 1 123 — **the owner's re-bless, asked on #147 with both shas**.
 
 **What the block answers, and what the model does not emulate.** Two rulings, in order. The 2026-11-01 defer
 said `$FF9200`/`$FF9202` were to be implemented and the ADC stubbed; the owner's instruction of 2026-12-01
