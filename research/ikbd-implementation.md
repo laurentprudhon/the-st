@@ -306,6 +306,13 @@ mapped to the remaining ones", with `DR1` the rows.[72][71] `derived` That is **
 lines = 120 positions**, and the 120-byte scan-code table at `$F319` is exactly 8 × 15 — the count is
 confirmed twice, by the register widths and by the table's length.[72]
 
+> **Correction — 2026-12-02 (#146).** The table is **96 bytes at `$F311`**, not 120 at `$F319`: twelve drive
+> lines (4–15) at `(column − 4) × 8 + row + 1`, plus the four modifier keys on the scan's own path
+> (`$F1FE`'s masks, `$F206`'s codes `CTRL $1D`, `LSHIFT $2A`, `ALT $38`, `RSHIFT $36`). In the 120-cell view
+> that is **95 populated cells** — 91 table bytes and those four keys — and Hatari's key map names exactly
+> those 95 scan codes. The register widths do still confirm 15 × 8; what they do not confirm is a single
+> 120-byte table in the ROM image.
+
 `documented` The ST's keyboard has 94 keys and the table has 120 cells, so the mapping is a **table and not
 an arithmetic**: the unfitted positions read zero, they cluster in the low drive lines of rows 1–4 and in the
 `DR3` columns of rows 5–7, and the ISO key and the function-key block sit where a rectangular fill would have

@@ -256,6 +256,16 @@ it produces. So the model's machine side holds three things the reader can look 
 | the table | 120 bytes, cell → make code, 94 non-zero | the ROM listing's table (`steemsse-…/Atari ST 6301 Rom disassemby commented.txt`), cross-checked cell by cell against Hatari's named keys (`sdl/keymap.c`) so that a transcription error is a failure and not a warning |
 | the walk | one column per resume, the firmware's own five steps | `research/ikbd-implementation.md` §6.2 |
 
+> **Correction — 2026-12-02 (#146).** The "94 populated" above, and the table row's "120 bytes … 94
+> non-zero", are the keyboard's **key count**; the ROM populates **95 cells**, from two paths. Its table is
+> **96 bytes at `$F311`** — the twelve drive lines 4–15, indexed `(column − 4) × 8 + row + 1` by the lookup
+> at `$F2F7`'s own `ldx #f311` — and the four modifier keys come from the scan's separate path for columns
+> 1–4 (`$F1FE`'s masks `$04 $08 $10 $20`, `$F206`'s codes `CTRL $1D`, `LSHIFT $2A`, `ALT $38`,
+> `RSHIFT $36`; `RSHIFT` lands on cell 29, in drive line 4's group). 91 non-zero table bytes plus those four
+> keys is **95 populated cells**, and the set is exactly the 95 scan codes `keymap.c` names — so the cell's
+> 94 is the count of keys on the keyboard, not of cells the ROM lights. `check-controllers` builds the
+> expected table from the two paths independently and asserts the bijection cell by cell (row 13).
+
 **The walk, as the code writes it** — the ROM's order, because the order is the lesson:
 
 1. `DR2 = $01` — deselect the 74LS244, so the joystick's pins are not driving `DR4`;
