@@ -77,8 +77,23 @@ visible    = cycles 28…448 = 420 cycles = 1 680 ticks = 52.5 µs
   **overshoot** that decides where the next line's first pixels sit, and the **336-pixel opening**
   (write `$FF8265 > 0`, then `$FF8264 = 0`: the shift registers are already loaded, so the line starts
   16 pixels early).
-- **The counter is anchored once per visible line** (§8) and carried across lines by the derivation —
-  that is the whole cost of Option B.
+- **The counter is anchored once per *delivered* line** (§8) and carried across lines by the derivation —
+  that is the whole cost of Option B. *(Corrected 2026-12-02, #130: see the block at the end of this section.)*
+
+> **Correction — 2026-12-02 (ticket #130, the low-res path).** The counter's **edge reloads** are modelled and
+> the other two effects are not yet. `Video.PixelPhase` is the phase the counter holds when `DE` opens: the
+> `$FF8264` offset (`1`–`15`) when no prefetch loaded the buffer, `0` otherwise. A non-zero phase misses the
+> window's first and last reload, so those sixteen pixels each are palette colour 0 — the "starts sixteen pixels
+> late and ends sixteen short" row of the book — and `check-video` counts 576 of the window's 640 columns carrying
+> the fetched colour against the unscrolled control's 640. The **overshoot** that decides the next line's first
+> pixels and the **336-pixel opening** (`$FF8265 > 0`, then `$FF8264 = 0`) stay `by ruling (payload)`: they move
+> pixels, not an instant, and the 0–15 px shift itself is a value.
+>
+> `$FF8265 ≠ 0` is modelled as the count it asks for — 21 deliveries a line, 4 200 a frame — delivered at the
+> instant the window closes rather than as the `PRELOAD` group the controller issues before `DE`:
+> `DeAssertOffset` is 56 ticks and a group is 64, so the group cannot be issued a whole group before the window
+> inside the same line. The `PRELOAD` instant is therefore a model choice, not a hardware reading, and the shift
+> it would buy is payload besides.
 
 ## 4. The register file
 
@@ -207,11 +222,17 @@ Every other instant of the counter is arithmetic. The palette and the mode are l
 because a write is precisely what changes them (ADR 0008 §6's "a register that changes only on a
 software write is logged on every write").
 
+> **Correction — 2026-12-02 (#130).** The counter's anchor fires at each line the window actually delivers — 200 a
+> frame, not the 284 visible lines this table said: the 39 upper and 45 lower border rows carry no delivery to
+> anchor at, and an anchor added for them would be a record nothing reads, which moves the boot pair for no claim.
+> The payload stays the display row the line starts.
+
 **`nextDeadline`: absent**, deliberately. ADR 0008 §5 already excludes Video (driven by deliveries,
 selects and levels; its output is phase). Nothing new here.
 
-**Rate test (G5):** 4 000 group deliveries/frame, 4 000 chunk writes in low res (8 000 medium, 16 000
-mono), 284 counter anchors, ≤ 939 register writes in the worst raster demo.
+**Rate test (G5):** 4 000 group deliveries/frame — 4 200 on a line whose `$FF8265` is non-zero (GEM does not
+scroll, so the unscrolled rate stays exact) — 4 000 chunk writes in low res (8 000 medium, 16 000 mono), 200
+counter anchors, ≤ 939 register writes in the worst raster demo.
 
 ## 9. The output-stage seam
 

@@ -257,7 +257,13 @@ Four things that look like they belong here and do not:
 | `$FF8201/03/0D` video base | U400 | the address the counter reloads at the frame boundary |
 | `$FF820F` line width | U400 | words skipped after each line |
 | `$FF8205/07/09` video counter | U400 | the running fetch address, readable |
-| `$FF8265` pixel offset, `$FF8264` prefetch | **U401** | the shift offset applied **here**, and the extra group U400 must fetch |
+| `$FF8265` pixel offset + prefetch, `$FF8264` pixel offset alone | **U401** | the shift offset applied **here**, and the extra group U400 must fetch |
+
+> **Correction — 2026-12-02 (#130).** The row above used to read "`$FF8265` pixel offset, `$FF8264` prefetch", which
+> is the two labels the wrong way round: `$FF8265` is the register whose non-zero value asks for the extra group —
+> as the paragraph below states — and Hatari's own STE decode labels `0xff8264` "STE horizontal fine scrolling (no
+> prefetch)" and `0xff8265` without that qualifier.[18][2] `design/video.md` §6 prints the same assignment, and
+> `check-video` counts 21 deliveries a line at `$FF8265 = 1` against 20 at zero.[18] The rest of §4.7 stands.
 
 `derived` The offset is added in the shift path, after the group has been assembled: the chip does not fetch differently, it shifts differently, and the memory controller's only response is the one extra group that `$FF8265 ≠ 0` asks for. Nothing is split between the chips — the address arithmetic is entirely U400's and the pixel arithmetic entirely this chip's.[18][2]
 
