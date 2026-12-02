@@ -421,6 +421,7 @@ r(0) = 39.5000   r(79) = 24.6875   r(81) = 24.3125
 | write through the DMA | **exact bytes**; one FIFO, each block pulled at its last byte's instant | #127; `Disk.Supply`, `SystemControlUnit.ReadDiskBurst`; the two-buffer prefill is D10 |
 | multiple-sector commands (`$9x`/`$B0`) | **end on the DMA's terminal count**, the part advancing its own sector register | a model choice: the part has no count pin, and Hatari's loop reads on to RNF (`hatari/src/fdc.c` `FDCEMU_RUN_READSECTORS_MULTI`) — the divergence is recorded, not copied |
 | side select (`IOA0` of PSG port A) | **active low**: bit high = side 0, bit low = side 1 | `convert_drive_and_side` (EmuTOS), `FDC_SetDriveSide` (Hatari); #127 corrected the model's inverted reading |
+| `LOST DATA` / `DRQ` on a sector command | **computed from the transfer position, bounded by the data field** (the same bound the chip publishes as its `Transfer` record) | a read's byte clock carries its two CRC bytes, and counting them as bytes "nobody took" made *every* completed read answer LOST: TOS's `decode_error()` reads LOST as `EDRVNR`, so its boot-sector read returned −2, `bootcheck` returned 3 and no TOS disk's boot sector was ever executed (#153). A write's transfer is its data field already, so the bound is the read's alone |
 | analogue, coercivity, residual, wear | **not modelled** | A1–A3, A5 |
 
 ## 8. Decisions (owner)

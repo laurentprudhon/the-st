@@ -24,6 +24,10 @@ namespace TheST.Harness;
 /// FIFO drains the FDC faster than the byte clock can lose one. Our model has no DMA yet (#125), and
 /// #121's own acceptance asks for the datasheet's late-read rule, so LOST is set here — the
 /// divergence is the missing FIFO, not the controller. Recorded, not hidden.
+/// **2026-12-02, #153**: the rule's bound is now the data field, as the machine's own transfer is;
+/// counting the read's two CRC bytes made every *completed* read answer LOST, which is the branch
+/// TOS's `decode_error()` reads as `EDRVNR` — its boot-sector read returned −2 and no TOS disk's
+/// boot sector was ever executed. The late-read rule itself is unchanged (`LateReadSetsLost`).
 /// </para>
 ///
 /// <para>
