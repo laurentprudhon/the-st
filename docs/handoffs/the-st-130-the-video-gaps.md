@@ -1,5 +1,21 @@
 # the-st — #130, the book's rows: five video behaviours, one register bound, and the printing other tickets closed
 
+> **EXECUTED — #130 is CLOSED (2026-12-02).** The commits are `388a9d2` (the five behaviours and
+> `check-video`, 17 assertions), `064808b` (the book's pass, 4.5/4.6/4.8 and two dated corrections in
+> `design/video.md`, one in `research/gst-shifter-implementation.md` §4.7) and `00e2025` (both scripted
+> witnesses and both boot chains re-blessed — one record, the same wake counts), on `origin/main`
+> `4a083da`. Gate `runs/20261202T063337Z` **PASS**, exit 0, G8 **10.81 ms** at n 799 (load 0.68); the
+> parent-versus-child series is parent 10.62/10.77/10.40 against child 10.80/10.64/10.60 at load
+> 0.34–0.80. **§4's prediction "no pair movement" for the bound was wrong**: the store used to fall off
+> the array, so landing it adds one anchor — `$FF8265`'s write at EmuTOS's `Setrez`
+> (`roms/emutos-1.4/src/bios/screen.c:586`). The pair is `abfac41f…` / `527c8500…` against the parent's
+> `6eb496a1…` / `383024f4…`, every count identical (`instructions=8751322`, `bus_cycles=20921735`,
+> `groups=5084000`, `chunks=5084000`, `de_records=508400`, `frames_to_desktop=1123`,
+> `pops_per_frame=40486.2`), `run.stream` differing in **one** word — the blessing is asked on the issue
+> and not assumed. Everything else in §1–§7 stands as written; §3's `Rows line - FirstActiveLine outside
+> [0, 200)` describes the pre-fix guard, and the fix maps a row to its line, not line − 39. Successor:
+> `docs/handoffs/the-st-after-130-the-open-frontier.md`.
+
 **Repo**: `/opt/data/the-st` (clone of `github.com/laurentprudhon/the-st`) — worktree at `/opt/data/the-st-wt/130-book`.
 **Ticket**: [#130](https://github.com/laurentprudhon/the-st/issues/130) (`wayfinder:task`, unassigned).
 **Tip when written**: `0a50888` (`#145` on `#138` on `#140`), 2026-12-02. **Written after** #131 and #32 were
