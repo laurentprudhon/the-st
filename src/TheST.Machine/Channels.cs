@@ -19,4 +19,15 @@ public static class Channels
     /// wire — writing the command register appends here, and the coroutine's wait is what it wakes.
     /// </summary>
     public static readonly Channel FloppyCommand = new(ChannelKind.Internal, 0x40, "FDC command");
+
+    /// <summary>
+    /// The two ACIAs' receive offers (#145): the peer starts a character and the part loads it one
+    /// character time later. Each part has its own log, because a shared one would wake the keyboard's
+    /// coroutine for a byte the MIDI link offered — a wake with no cause.
+    /// </summary>
+    public static readonly Channel KeyboardAciaReceive =
+        new(ChannelKind.Internal, 0x41, "ACIA IKBD receive");
+
+    public static readonly Channel MidiAciaReceive =
+        new(ChannelKind.Internal, 0x42, "ACIA MIDI receive");
 }

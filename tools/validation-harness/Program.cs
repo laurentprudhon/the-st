@@ -154,6 +154,14 @@ internal static class Program
                 return 1;
 #endif
 
+            case "check-acia":
+#if DEBUG
+                return AciaChecks.Run();
+#else
+                Console.Error.WriteLine("check-acia: the check drives a chip through the engine — Debug only");
+                return 1;
+#endif
+
             case "make-disk":
                 return MakeDiskCommand.Run(args[1..]);
 
@@ -245,6 +253,10 @@ internal static class Program
               check-gpip-port                    #137: the eight lines as pins — the latch, the input
                                                  buffers, the read-multiplexer over DDR, the
                                                  read-modify-write, and the even lane that faults
+              check-acia                         #145: the MC6850 as a part — the master reset's $02,
+                                                 TDRE at 40 960 ticks, one-byte receive with OVRN,
+                                                 IRQ as a level into GPIP4, the ÷16 second instance,
+                                                 and the unprogrammed gate
               make-disk PATH [--tracks N] [--sides N] [--sectors N]
                                                  #125: a fresh ST-format .st from the layout's own table —
                                                  the boot's drive with nothing to boot

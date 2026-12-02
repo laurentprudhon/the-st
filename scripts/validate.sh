@@ -335,6 +335,19 @@ else
     bad "gpip-port — see $stampdir/check-gpip-port.log"
 fi
 
+# ---- the keyboard link's part (#145) --------------------------------------------------------
+# The MC6850 as a part: EmuTOS's two control writes answered $02, TDRE returning at 40 960 ticks
+# (40960 = 10 bits x 64 ticks at 500 kHz / 64), one-byte receive with the new word lost on
+# overrun, IRQ as a level into GPIP4, the ÷16 second instance with no peer, and the unprogrammed
+# gate. The part is not wired into Machine in this stage, and the check's last row says so; row 7
+# of the ticket is the boot pair, quoted in the resolution comment.
+step "acia — the 6850 as a part, one class and two instances (#145)"
+if harness Debug check-acia | tee "$stampdir/check-acia.log"; then
+    ok "acia: $(grep -c '   ok ' "$stampdir/check-acia.log") assertions"
+else
+    bad "acia — see $stampdir/check-acia.log"
+fi
+
 # ---- G7: a ring never answers from outside its window ------------------------------------
 # The one failure a digest structurally cannot see: a record overwritten under a live sampler changes
 # an answer while the record stream stays identical, so two runs agree and both are wrong (ADR 0004).
