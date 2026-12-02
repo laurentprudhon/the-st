@@ -1,6 +1,6 @@
 #if DEBUG
 // ============================================================================================
-// check-controllers — #146: the keyboard on the wire.
+// check-controllers — #146's keyboard on the wire, and #147's pointer, stick and port block.
 //
 // **The chip is not in `Machine` yet.** `Controllers` is still the stub (`$02` for ever, now named
 // `ControllersStub`), and the boot pair is the gate's proof of it: the stub's `$FFFC00` read is the
@@ -31,6 +31,42 @@
 // table has 94 non-zero entries; the ROM's own data (the 96 bytes at `$F311`, the four modifier
 // codes at `$F206`) carries **95**, and that set is exactly the 95 scan codes `keymap.c` names.
 // Row 13 asserts the bijection and would fail on a 94-entry table.
+//
+// ---- #147: the pointer, the stick, the reset window's latches and the port block -------------
+//
+// **Oracle comparison, read and not run** (`hatari/src/ikbd.c`, `joy.c`, the Atari guide vendored at
+// `steemsse-V4.2.0_R10/3rdparty/doc/IKBD Atari Corp.txt`):
+//   - the record's header order is the guide's: `%111110xy` with **y the right button and x the
+//     left** (`:67-72`), i.e. `$F8 | (right << 0) | (left << 1)`, which is EmuTOS's
+//     `RIGHT_BUTTON_DOWN 0x01` / `LEFT_BUTTON_DOWN 0x02`;
+//   - **ΔY's sense is a set command**: `$10` (the default) makes "motion toward the user positive"
+//     and `$0F` inverts it (the guide `:354-370`). The host's `dy` grows downward, so the default
+//     reports it unchanged — ADR 0017 §3.4's sentence "ΔY is negated on the way in" is corrected by
+//     this stage's record (the design's own §5.2 sentence — "up the screen negative" — is the guide's);
+//   - the ±127 split, the threshold that never trades resolution and the accumulation while a record
+//     is in flight are the guide's `:56-79`;
+//   - the stick's record is `%1111111x` then `%x000yyyy` (trigger bit 7, directions 0–3 up, down,
+//     left, right — `:110-118`), the interrogation is `$FD` + two (`:120-131`), monitoring is a pair
+//     `%000000xy` / `%nnnnmmmm` at the rate the byte names (`:440-450`), fire monitoring is eight
+//     samples to a byte (`:452-466`), and `$1A` switches both off (`:487-495`);
+//   - the reset window's two latches are **Hatari's** (`IKBD_Cmd_RelMouseMode`'s
+//     `bMouseEnabledDuringReset` at `:1960-1968`, `IKBD_Cmd_ReturnJoystickAuto`'s two arms at
+//     `:2221-2239`, `IKBD_CheckResetDisableBug` at `:1818-1848`), ruled into the model by the owner
+//     (§5.3, "model it"), because the ROM keeps two independent mode bytes and the guide's own
+//     power-up paragraph names both reporting modes at once;
+//   - the port block answers **the empty port** (`joy.c:403-417` and `:585-599`), and its two word
+//     registers refuse a byte access as a bus error — the rule row 27 measures;
+//   - Hatari has **no quadrature pair**: `IKBD_SendRelMousePacket` accumulates `DeltaX/DeltaY` in its
+//     own fields (`:1384-1450`) and `Joy_StePadButtons*` reads a host configuration. The model holds
+//     the port's four lines and walks the pairs, on the owner's instruction (§5.2).
+//
+// **Two premises this check measures and corrects, both stated where they are asserted**: the
+// ticket's row 5 says a `$08` + `$14` pair outside the window "reports mouse only" — it reports the
+// **stick** only, because `$14` makes port 0 a stick (`IKBD_Cmd_ReturnJoystickAuto` sets
+// `MouseMode = AUTOMODE_OFF`, and the guide: "any mouse command then causes port 0 to again be
+// scanned as if it were a mouse"); and the reset window's length is the reset's own instant (#146's
+// measurement), so rows 25 and 26 drive the two latches through the command sink — the wire's own
+// 1.28 ms a byte cannot reach an instantaneous window (design §5.3's recorded coupling, K4 open).
 // ============================================================================================
 
 using TheST.Machine;
@@ -108,6 +144,19 @@ internal static class ControllersChecks
         TheDebounceResamplesRatherThanReports();
         TheTableIsHatariKeys();
         TheScanIsOneResumeAColumn();
+        ThePointerRecord();
+        TheYOrigin();
+        TheSplitAndTheWholeDrop();
+        TheGrayWalkAndTheFlick();
+        TheTrackingRequirement();
+        TheStickEvent();
+        TheInterrogation();
+        TheMonitoringMode();
+        TheTriggerMonitoring();
+        TheResetWindowLatches();
+        TheBothDisabledRule();
+        ThePortBlock();
+        ThePortBlockDecode();
 
         Console.WriteLine();
         Console.WriteLine(_failures == 0 ? "controllers PASS" : $"controllers FAIL — {_failures} assertion(s)");
@@ -644,6 +693,502 @@ internal static class ControllersChecks
             $"gap={bench.Chip.BestColumnGap}..{bench.Chip.WorstColumnGap} ticks — expected 1 408 (44 µs at 32 MHz)");
     }
 
+
+    // =========================================================================================
+    // 15. The pointer's record: $F8 | (right << 0) | (left << 1), then ΔX and ΔY.
+    // =========================================================================================
+    static void ThePointerRecord()
+    {
+        Console.WriteLine();
+        Console.WriteLine("15. The pointer's record — $FA for a left press with motion, $F9 for a right press alone");
+
+        var bench = new Bench();
+        bench.Program(1_000);
+
+        long at = 2 * Column;                       // a column instant: the next pass spends the counts
+        bench.Chip.Move(1, 1, left: true, right: false, at);
+
+        long cursor = at;
+        byte header = Await(bench, ref cursor);
+        byte dx = Await(bench, ref cursor);
+        byte dy = Await(bench, ref cursor);
+
+        Check(header == 0xFA && dx == 0x01 && dy == 0x01,
+            "a left press with one count each way is $FA, ΔX +1, ΔY +1 — right is bit 0, left bit 1",
+            $"read ${header:x2} ${dx:x2} ${dy:x2} — expected $FA $01 $01 (the guide's %111110xy)");
+
+        var alone = new Bench();
+        alone.Program(1_000);
+        alone.Chip.Move(0, 0, left: false, right: true, 2 * Column);
+
+        long cursor2 = 2 * Column;
+        byte header2 = Await(alone, ref cursor2);
+        byte dx2 = Await(alone, ref cursor2);
+        byte dy2 = Await(alone, ref cursor2);
+
+        Check(header2 == 0xF9 && dx2 == 0 && dy2 == 0 && alone.Chip.MouseRecords == 1,
+            "a right press alone is one $F9 record with two zero deltas — a press needs no motion",
+            $"read ${header2:x2} ${dx2:x2} ${dy2:x2}, records={alone.Chip.MouseRecords} " +
+            "(the four headers $F8–$FB are one record shape, the guide's own note)");
+    }
+
+    // =========================================================================================
+    // 16. ΔY's sign: $10 (the default) reports the host's downward dy, $0F negates it.
+    // =========================================================================================
+    static void TheYOrigin()
+    {
+        Console.WriteLine();
+        Console.WriteLine("16. ΔY's sense — $10 reports the host's downward dy unchanged, $0F negates it");
+
+        var top = new Bench();
+        top.Program(1_000);
+        long cursor = 2 * Column;
+        top.Chip.Move(0, 4, left: false, right: false, cursor);
+        int down = SumDy(Records(top, ref cursor), out int records);
+
+        Check(down == 4 && top.Chip.YOrigin == 1,
+            "with $10 (the default) a four-count move toward the user is ΔY +4 — the guide's own sign",
+            $"ΔY sums to {(down > 0 ? "+" : string.Empty)}{down} over {records} record(s), y origin {top.Chip.YOrigin} " +
+            "(the guide: \"$10 … motion toward the user is positive\"); ADR 0017 §3.4's \"negated on the way in\" is corrected here");
+
+        var bottom = new Bench();
+        bottom.Program(1_000);
+        SendCommand(bottom, 2_000, [0x0F]);          // $F... no: $0F is one byte, so $FB7C's arm
+        bottom.Run(90_000);
+        long cursor2 = bottom.Engine.MachineTime;
+        bottom.Chip.Move(0, 4, left: false, right: false, cursor2);
+        int up = SumDy(Records(bottom, ref cursor2), out int records2);
+
+        Check(up == -4 && bottom.Chip.YOrigin == -1,
+            "and after $0F the same move reports ΔY −4 — the origin is a set command, not a wire property",
+            $"ΔY sums to {up} over {records2} record(s), y origin {bottom.Chip.YOrigin} " +
+            "(the guide: \"$0F … toward the user to be negative\")");
+    }
+
+    // =========================================================================================
+    // 17-18. The ±127 split, and a whole record dropped when the ring has no room.
+    // =========================================================================================
+    static void TheSplitAndTheWholeDrop()
+    {
+        Console.WriteLine();
+        Console.WriteLine("17. A 300-count move — three records whose deltas sum to 300, split before the ring");
+
+        var bench = new Bench();
+        bench.Program(1_000);
+        bench.Run(2 * Column);
+
+        // The link is busy for 18 characters (523 columns): six reports, exactly row 4's backlog, so the
+        // hand's 300 counts accumulate the way the guide says motion does while a record is in flight.
+        int queued = 0;
+        for (int report = 0; report < 6; report++)
+        {
+            if (bench.Chip.QueueReport([(byte)(0xC0 + report), (byte)report, (byte)report]))
+            {
+                queued++;
+            }
+        }
+
+        long at = bench.Engine.MachineTime;
+        bench.Chip.Move(300, 0, left: false, right: false, at + 1);
+
+        long cursor = at;
+        for (int index = 0; index < 18; index++)      // the backlog, one byte a character
+        {
+            Await(bench, ref cursor);
+        }
+
+        var records = Records(bench, ref cursor, limit: 8);
+        int sum = SumDy(records, out _);
+        int total = 0;
+        var deltas = new List<int>();
+        foreach ((byte _, int dx2, int _) in records)
+        {
+            total += dx2;
+            deltas.Add(dx2);
+        }
+
+        Check(queued == 6 && total == 300 && records.Count == 3 && deltas[0] == 127 && deltas[1] == 127,
+            "300 counts behind a busy link are three records — 127, 127 and the remainder — summing to 300",
+            $"{queued} backlog report(s); deltas {string.Join(", ", deltas)} summing to {total} over {records.Count} record(s) " +
+            "(a byte is −128…127, and the split is the builder's, before the ring)");
+
+        Console.WriteLine();
+        Console.WriteLine("18. The ring's whole-report rule — the seventh record is refused, and its motion with it");
+
+        var full = new Bench();
+        full.Program(1_000);
+        full.Run(2 * Column);
+        for (int report = 0; report < 6; report++)
+        {
+            full.Chip.QueueReport([0xF8, (byte)report, (byte)report]);
+        }
+
+        full.Chip.QueueReport([0x1C]);          // a key's make: one byte, and the last cell the store can take
+        int used = full.Chip.RingUsed;
+        full.Chip.Move(0, 0, left: false, right: true, full.Engine.MachineTime + 1);   // a button, no motion
+        full.Run(full.Engine.MachineTime + Column * 2);
+
+        Check(full.Chip.DroppedReports == 1 && full.Chip.MouseRecords == 0 && used == 19,
+            "six three-byte records and one make fill 19 of 20 usable cells, and the next is refused whole",
+            $"used={used} of 21 cells before the press, dropped={full.Chip.DroppedReports}, " +
+            $"queued={full.Chip.MouseRecords} — the store test is needed >= free ($FD34), and $F57B clears the delta");
+    }
+
+    // =========================================================================================
+    // 19. The Gray walk: the table, and a 100-count flick as 100 single-state advances.
+    // =========================================================================================
+    static void TheGrayWalkAndTheFlick()
+    {
+        Console.WriteLine();
+        Console.WriteLine("19. The quadrature decode — the walk 00 → 01 → 11 → 10, one state a column");
+
+        int forward = 0;
+        int back = 0;
+        int still = 0;
+        for (int from = 0; from < 4; from++)
+        {
+            for (int to = 0; to < 4; to++)
+            {
+                int step = Controllers.QuadratureStep(from, to);
+                int expected = to == ((from + 1) & 3) ? 1 : to == ((from + 3) & 3) ? -1 : 0;
+                if (step != expected)
+                {
+                    still = -99;
+                }
+
+                if (expected == 1) forward++;
+                else if (expected == -1) back++;
+                else still++;
+            }
+        }
+
+        Check(still == 8 && forward == 4 && back == 4,
+            "of the sixteen pairs four step forward (+1), four back (−1) and eight are 0 — no change, or the jump",
+            $"forward={forward}, back={back}, zero={still} (a two-state jump is a lost count, never motion, §5.2)");
+
+        var bench = new Bench();
+        bench.Program(1_000);
+        SendCommand(bench, 2_000, [0x0B, 0x7F, 0x7F]);   // threshold 127: nothing drains while the hand moves
+
+        long column = 90 * Column;                        // 126 720, a column instant
+        bench.Run(column);
+        bench.Chip.Move(100, 0, left: false, right: false, column + 1);
+
+        bench.Run(column + (50 * Column));
+        int half = bench.Chip.Accumulator(0);
+        bench.Run(column + (100 * Column));
+        int whole = bench.Chip.Accumulator(0);
+
+        Check(half == 50 && whole == 100 && bench.Chip.Pending(0) == 0,
+            "a 100-count flick reaches 50 after fifty columns and 100 after a hundred — one state a sample",
+            $"accumulator {half} after 50 columns, {whole} after 100, pending={bench.Chip.Pending(0)}, " +
+            $"records={bench.Chip.MouseRecords} (the threshold is 127, so nothing was reported yet)");
+        Check(bench.Chip.CountsSpent == 100 && bench.Chip.Phase(0) == (100 & 3),
+            "and 100 samples spent 100 counts, four of them a full turn of the pair",
+            $"counts spent={bench.Chip.CountsSpent}, phase={bench.Chip.Phase(0)} — 100 mod 4 = {100 & 3}");
+    }
+
+    // =========================================================================================
+    // 20. The tracking requirement: 2 000 counts in one second, none lost.
+    // =========================================================================================
+    static void TheTrackingRequirement()
+    {
+        Console.WriteLine();
+        Console.WriteLine("20. The guide's own tracking rate — 200 cpi at 10 in/s, 2 000 counts in one second");
+
+        var bench = new Bench();
+        bench.Program(1_000);
+
+        long column = 90 * Column;
+        bench.Run(column);
+        long start = bench.Engine.MachineTime;
+        bench.Chip.Move(2_000, 0, left: false, right: false, start + 1);
+
+        long cursor = start;
+        var records = Records(bench, ref cursor, limit: 128);
+        int total = 0;
+        foreach ((byte _, int dx, int _) in records)
+        {
+            total += dx;
+        }
+
+        long elapsed = bench.Engine.MachineTime - start;
+        Check(total == 2_000 && bench.Chip.Pending(0) == 0 && bench.Chip.CountsSpent == 2_000,
+            "2 000 counts in one second are all spent and all reported — a column samples one, so nothing is lost",
+            $"reported={total} over {records.Count} record(s), spent={bench.Chip.CountsSpent}, " +
+            $"pending={bench.Chip.Pending(0)}, elapsed={elapsed} ticks of {Second} " +
+            $"(a per-pass sample would be 1 515 a second and would leave {2_000 - 1_515} counts behind)");
+    }
+
+    // =========================================================================================
+    // 21-22. The stick: its record, its trigger, and the interrogation.
+    // =========================================================================================
+    static void TheStickEvent()
+    {
+        Console.WriteLine();
+        Console.WriteLine("21. The stick — $FF and %x000yyyy, at the pass that read the same four pins");
+
+        var bench = new Bench();
+        bench.Program(1_000);
+
+        long cursor = 2 * Column;
+        bench.Chip.Stick(up: false, down: true, left: false, right: false, trigger: false, cursor);
+        byte header = Await(bench, ref cursor);
+        byte level = Await(bench, ref cursor);
+
+        Check(header == 0xFF && level == 0x02,
+            "a stick pushed down reports $FF $02 — port 1's header, the down switch in bit 1",
+            $"read ${header:x2} ${level:x2} — expected $FF $02 (up, down, left, right are bits 0–3)");
+
+        bench.Chip.Stick(up: true, down: false, left: false, right: false, trigger: true, cursor);
+        byte header2 = Await(bench, ref cursor);
+        byte level2 = Await(bench, ref cursor);
+
+        Check(header2 == 0xFF && level2 == 0x81 && bench.Chip.StickRecords == 2,
+            "and up with the trigger is $FF $81 — the trigger is bit 7, and the change is reported at the pass",
+            $"read ${header2:x2} ${level2:x2}, records={bench.Chip.StickRecords} " +
+            $"(the pins: DR4 = ${bench.Chip.DirectionLines:x2}, where a closed switch reads 0)");
+
+        Check((bench.Chip.DirectionLines & 0x10) == 0 && (bench.Chip.ButtonLines & 0x04) == 0,
+            "the same DR4 pins carry the stick after the column, and the trigger pulls DR2's bit 2 low",
+            $"DR4=${bench.Chip.DirectionLines:x2} (up is bit 4, closed reads 0), DR2=${bench.Chip.ButtonLines:x2} " +
+            "(bit 0 low selects the 74LS244, bit 2 is the trigger, 0 = closed)");
+    }
+
+    static void TheInterrogation()
+    {
+        Console.WriteLine();
+        Console.WriteLine("22. $16 — the interrogation: $FD, port 0's level, then port 1's");
+
+        var bench = new Bench();
+        bench.Program(1_000);
+
+        // $15 first: interrogation mode reports nothing unprompted, so the reply is the only record.
+        SendCommand(bench, 2_000, [0x15]);
+        bench.Chip.Stick(up: false, down: false, left: true, right: false, trigger: true, 50_000);
+        SendCommand(bench, 50_001, [0x16]);
+
+        long lands = 50_001 + Char;
+        long cursor = lands;
+        byte header = Await(bench, ref cursor);
+        byte port0 = Await(bench, ref cursor);
+        byte port1 = Await(bench, ref cursor);
+
+        Check(header == 0xFD && port0 == 0x00 && port1 == 0x84,
+            "$16 answers $FD, an empty port 0 and port 1's own level — left and the trigger",
+            $"read ${header:x2} ${port0:x2} ${port1:x2} — expected $FD $00 $84 " +
+            "(port 0 is the mouse here: no stick is plugged into it, so no switch is closed)");
+    }
+
+    // =========================================================================================
+    // 23-24. $17's monitored pair and $18's trigger byte, and the key reports they silence.
+    // =========================================================================================
+    static void TheMonitoringMode()
+    {
+        Console.WriteLine();
+        Console.WriteLine("23. $17 0A — a pair every tenth of a second, and no key report while it is on");
+
+        var bench = new Bench();
+        bench.Program(1_000);
+        SendCommand(bench, 2_000, [0x17, 0x0A]);
+
+        long lands = 2_000 + (3 * Char);
+        bench.Chip.Press(0x1C, lands + Char);     // Return, inside the monitoring window: it must not report
+        bench.Chip.Stick(up: false, down: true, left: false, right: false, trigger: false, lands + Char);
+
+        long cursor = lands;
+        var bytes = new List<(byte Value, long Instant)>();
+        for (int index = 0; index < 6 && TryAwait(bench, ref cursor, out byte value, out long instant, silence: 200 * Char); index++)
+        {
+            bytes.Add((value, instant));
+        }
+
+        int pairs = bytes.Count / 2;
+        long gap = bytes.Count >= 4 ? bytes[2].Instant - bytes[0].Instant : 0;
+        bool keyReport = false;
+        foreach ((byte value, long _) in bytes)
+        {
+            if (value == 0x1C || value == 0x9C)
+            {
+                keyReport = true;
+            }
+        }
+
+        Check(pairs >= 2 && Math.Abs(gap - (Second / 10)) <= Column && !keyReport,
+            "$17 0A sends a two-byte pair every 3 200 000 ticks and the key pressed meanwhile never appears",
+            $"{pairs} pair(s) read ({bytes.Count} bytes), gap={gap} ticks against 3 200 000 (0x0A hundredths of 32 MHz, " +
+            $"read at a column's granularity), " +
+            $"key report={keyReport}, mode={bench.Chip.Mode}, mouse on={bench.Chip.MouseOn}");
+        Check(bytes.Count >= 2 && bytes[1].Value == 0x02,
+            "and the pair carries the stick's level in its second byte (%nnnnmmmm, port 1 in the low nibble)",
+            $"first pair ${bytes[0].Value:x2} ${(bytes.Count > 1 ? bytes[1].Value : 0):x2} — expected $00 $02 (down)");
+    }
+
+    static void TheTriggerMonitoring()
+    {
+        Console.WriteLine();
+        Console.WriteLine("24. $18 — the trigger alone, eight samples to a byte, the first sample the MSB");
+
+        var bench = new Bench();
+        bench.Program(1_000);
+
+        SendCommand(bench, 2_000, [0x18]);                       // the mode, before anything is held
+        bench.Chip.Stick(up: false, down: false, left: false, right: false, trigger: true, 50_000);
+
+        long cursor = 2_000 + Char;
+        Await(bench, ref cursor);                                // the byte the trigger lands inside
+        byte held = Await(bench, ref cursor);                    // and the first byte wholly after it
+
+        bench.Chip.Stick(up: false, down: false, left: false, right: false, trigger: false, cursor);
+        Await(bench, ref cursor);                                // the byte the release lands inside
+        byte released = Await(bench, ref cursor);                // and the first byte wholly after it
+
+        Check(held == 0xFF && released == 0x00 && bench.Chip.FireBytes >= 3,
+            "a held trigger is $FF — eight samples of 1 — and a byte wholly after the release is $00",
+            $"read a mixed byte, then ${held:x2} while held and ${released:x2} after the release; bytes={bench.Chip.FireBytes} " +
+            $"(8 samples of {Char / 8} ticks a byte, {Char} a character)");
+    }
+
+    // =========================================================================================
+    // 25-26. The reset window's two latches.
+    // =========================================================================================
+    static void TheResetWindowLatches()
+    {
+        Console.WriteLine();
+        Console.WriteLine("25. $08 inside the window, then $14 — the mouse and the stick both report");
+
+        var inside = new Bench();
+        inside.Program(1_000);
+        long at = 2 * Column;
+        inside.Chip.ReceiveByte(0x80, at);
+        inside.Chip.ReceiveByte(0x01, at);         // the reset: the window opens, $F1 is queued
+        inside.Chip.ReceiveByte(0x08, at);         // inside it
+        inside.Chip.ReceiveByte(0x14, at);         // and still inside
+
+        Check(inside.Chip.MouseOn && inside.Chip.Mode == StickMode.Events && inside.Chip.BothReporting,
+            "a $08 and a $14 landed together are both kept — port 0 stays the mouse and port 1 reports events",
+            $"mouse on={inside.Chip.MouseOn}, mode={inside.Chip.Mode}, both={inside.Chip.BothReporting} (Barbarian's case)");
+
+        var outside = new Bench();
+        outside.Program(1_000);
+        outside.Chip.ReceiveByte(0x80, at);
+        outside.Chip.ReceiveByte(0x01, at);
+        outside.Run(at);                            // $F1 leaves: the window closes
+        outside.Chip.ReceiveByte(0x08, at + 1);
+        outside.Chip.ReceiveByte(0x14, at + 1);
+
+        Check(outside.Chip.Mode == StickMode.Events && !outside.Chip.MouseOn,
+            "the same pair outside the window leaves the stick only — $14 makes port 0 a stick",
+            $"mouse on={outside.Chip.MouseOn}, mode={outside.Chip.Mode} " +
+            "(the ticket's \"reports mouse only\" is corrected: $14 sets MouseMode off, hatari ikbd.c:2218-2219)");
+    }
+
+    static void TheBothDisabledRule()
+    {
+        Console.WriteLine();
+        Console.WriteLine("26. $12 then $1A inside the window — both reporting modes come back on");
+
+        var bench = new Bench();
+        bench.Program(1_000);
+        long at = 2 * Column;
+        bench.Chip.ReceiveByte(0x80, at);
+        bench.Chip.ReceiveByte(0x01, at);
+        bench.Chip.ReceiveByte(0x12, at);
+        bench.Chip.ReceiveByte(0x1A, at);
+
+        Check(bench.Chip.MouseOn && bench.Chip.Mode == StickMode.Events && bench.Chip.BothReporting,
+            "$12 and $1A inside the window are both undone — relative mouse and joystick events return",
+            $"mouse on={bench.Chip.MouseOn}, mode={bench.Chip.Mode}, both={bench.Chip.BothReporting} (Hammerfist's case)");
+
+        bench.Run(at);
+        long cursor = at;
+        byte version = Await(bench, ref cursor);   // the reset's own answer, still in the ring
+
+        bench.Chip.Move(0, 0, left: true, right: false, cursor);
+        byte header = Await(bench, ref cursor);
+        byte dx = Await(bench, ref cursor);
+        byte dy = Await(bench, ref cursor);
+
+        Check(version == 0xF1 && header == 0xFA && dx == 0 && dy == 0,
+            "and the buttons ride in the mouse record while the stick has its own header",
+            $"$F1 read first, then ${header:x2} ${dx:x2} ${dy:x2} — expected $FA $00 $00");
+
+        bench.Chip.Stick(up: true, down: false, left: false, right: false, trigger: false, cursor);
+        byte stick = Await(bench, ref cursor);
+        byte level = Await(bench, ref cursor);
+        Check(stick == 0xFF && level == 0x01,
+            "with the stick reported as $FF instead of $FE — port 0 is still the mouse",
+            $"read ${stick:x2} ${level:x2} — expected $FF $01");
+    }
+
+    // =========================================================================================
+    // 27-28. The port block: the empty port's answers, and the decode that reaches this chip.
+    // =========================================================================================
+    static void ThePortBlock()
+    {
+        Console.WriteLine();
+        Console.WriteLine("27. $FF9200 — the empty port, word access only; the pads' constant; nothing moves them");
+
+        var bench = new BusBench();
+        bench.Read(1_000, 0xFF9200);                     // word: the joypad register
+        bench.Read(1_400, 0xFF9200, bytes: true);        // byte at the same register: refused
+        bench.Read(1_800, 0xFF9202);
+        bench.Read(2_200, 0xFF9211, bytes: true);
+        bench.Read(2_600, 0xFF9213, bytes: true);
+        bench.Read(3_000, 0xFF9215, bytes: true);
+        bench.Read(3_400, 0xFF9217, bytes: true);
+        bench.Read(3_800, 0xFF9220);
+        bench.Read(4_200, 0xFF9222);
+        bench.Write(4_600, 0xFF9200, 0x1234);            // software pokes it
+        bench.Read(5_000, 0xFF9200);
+        bench.RunTo(6_000);
+
+        var answers = bench.Driver.Answers;
+        Check(answers.Count == 10 && answers[0] == 0xFFFF && answers[2] == 0xFFFF && answers[9] == 0xFFFF,
+            "$FF9200 and $FF9202 answer the empty port's released fire bits — and a write changes nothing",
+            $"{answers.Count} answers: ${answers[0]:x4}, ${answers[2]:x4}, ${answers[9]:x4} " +
+            "(Hatari's $ff = 0xff | DIP << 8, joy.c:403-417)");
+        Check(bench.Machine.SystemControlUnit.BusFaults == 1 && answers[1] == 0x0000,
+            "a byte access at $FF9200 is a bus error, not a byte of the word",
+            $"bus faults=1, the byte read answered ${answers[1]:x4} (no MD record at its answer), " +
+            "as joy.c refuses a SIZE_BYTE access at the register");
+        Check(answers[3] == 0x24 && answers[4] == 0x24 && answers[5] == 0x24 && answers[6] == 0x24,
+            "$FF9211/13/15/17 answer the pads' neutral constant — a defined value, never a conversion",
+            $"answered ${answers[3]:x2} ${answers[4]:x2} ${answers[5]:x2} ${answers[6]:x2} " +
+            "(STE_JOY_ANALOG_MID_VALUE = $24, joy.c:32 and :630; G5's law is still open)");
+        Check(answers[7] == 0x0000 && answers[8] == 0x0000,
+            "and the pen's two coordinates answer zero — the addresses decode at last",
+            $"$FF9220 ${answers[7]:x4}, $FF9222 ${answers[8]:x4} (joy.c:585-599: \"Lightpen is not supported\")");
+    }
+
+    static void ThePortBlockDecode()
+    {
+        Console.WriteLine();
+        Console.WriteLine("28. The decode — every address of the block reaches Controllers and none reaches Sound");
+
+        var bench = new BusBench();
+        for (int index = 0; index < 24; index++)         // $FF9200-$FF9217, address by address
+        {
+            bench.Read(1_000 + (index * 200), (uint)(0xFF9200 + index), bytes: true);
+        }
+
+        bench.Read(6_000, 0xFF9220);
+        bench.Read(6_400, 0xFF9222);
+        bench.RunTo(7_000);
+
+        long controllers = bench.Machine.Controllers.Reads;
+        long sound = bench.Machine.Sound.Reads;
+        var answers = bench.Driver.Answers;
+
+        Check(controllers == 26 && sound == 0,
+            "all twenty-six accesses are Controllers' — Sound's register file is never touched",
+            $"controllers reads={controllers}, sound reads={sound}, alarms={bench.Machine.SystemControlUnit.BusFaults} " +
+            "($FF9200–$FF9217 and $FF9220/$FF9222; the \"Microwire\" label that routed them to Sound is corrected)");
+        Check(answers[23] == 0x24 && answers[24] == 0x0000 && answers[25] == 0x0000,
+            "and the block's own answers arrived: $FF9217's constant and the pen's two zeroes",
+            $"$FF9217 answered ${answers[23]:x2}, $FF9220 ${answers[24]:x4}, $FF9222 ${answers[25]:x4}");
+    }
+
     // =========================================================================================
     // The instruments.
     // =========================================================================================
@@ -674,22 +1219,64 @@ internal static class ControllersChecks
     }
 
     /// <summary>The next byte the wire carries, polled in column steps so no load instant is skipped.</summary>
-    static byte Await(Bench bench, ref long from)
+    static byte Await(Bench bench, ref long from) =>
+        TryAwait(bench, ref from, out byte value, out _) ? value : (byte)0xFF;
+
+    /// <summary>
+    /// The wire's next byte and the instant the register held it. A poll every column, so the instant is
+    /// the read's own; <paramref name="silence"/> is how long to wait before the wire counts as quiet.
+    /// </summary>
+    static bool TryAwait(Bench bench, ref long from, out byte value, out long instant, long? silence = null)
     {
-        long limit = from + 40 * Char;
+        long limit = from + (silence ?? (40 * Char));
         for (long t = from; t <= limit; t += Column)
         {
             int status = bench.Read(0x00, t);
             if ((status & 0x01) != 0)
             {
-                byte value = bench.Read(0x02, t);
+                value = bench.Read(0x02, t);
+                instant = t;
                 from = t + 1;
-                return value;
+                return true;
             }
         }
 
+        value = 0xFF;
+        instant = limit;
         from = limit;
-        return 0xFF;
+        return false;
+    }
+
+    /// <summary>Every relative record the wire carries from the cursor until the wire goes quiet.</summary>
+    static List<(byte Header, int Dx, int Dy)> Records(Bench bench, ref long cursor, int limit = 64)
+    {
+        var records = new List<(byte, int, int)>();
+        while (records.Count < limit && TryAwait(bench, ref cursor, out byte header, out _))
+        {
+            if (header < 0xF8 || header > 0xFB)
+            {
+                continue;   // not a relative record
+            }
+
+            TryAwait(bench, ref cursor, out byte dx, out _);
+            TryAwait(bench, ref cursor, out byte dy, out _);
+            records.Add((header, (sbyte)dx, (sbyte)dy));
+        }
+
+        return records;
+    }
+
+    /// <summary>The records' ΔY, summed, and how many there were.</summary>
+    static int SumDy(List<(byte Header, int Dx, int Dy)> records, out int count)
+    {
+        int sum = 0;
+        foreach ((byte _, int _, int dy) in records)
+        {
+            sum += dy;
+        }
+
+        count = records.Count;
+        return sum;
     }
 
     /// <summary>A command's bytes, spaced one character apart — the host polls TDRE between them.</summary>
@@ -783,6 +1370,48 @@ internal static class ControllersChecks
         public byte Data(long at) => Read(0x02, at);
 
         public int Status(long at) => Read(0x00, at);
+    }
+
+    /// <summary>
+    /// A machine's bus, driven by the harness's script: the port block decodes in the System Control Unit,
+    /// so its rows cannot be measured through the chip's own register method (check-sound-boundary's
+    /// bench shape).
+    /// </summary>
+    sealed class BusBench
+    {
+        readonly List<WorkloadDriver.Step> _steps = [];
+        readonly WorkloadDriver _driver;
+        bool _launched;
+
+        internal BusBench()
+        {
+            Machine = new TheST.Machine.Machine();
+            _driver = new WorkloadDriver(Machine.Engine, _steps);
+            Machine.Engine.Add(_driver);
+            Machine.SystemControlUnit.Launch();
+        }
+
+        internal TheST.Machine.Machine Machine { get; }
+
+        internal WorkloadDriver Driver => _driver;
+
+        /// <summary>A read; <paramref name="bytes"/> asks for the size bit clear at an even address.</summary>
+        internal void Read(long at, uint address, bool bytes = false) =>
+            _steps.Add(new WorkloadDriver.Step(at, WorkloadDriver.StepKind.Read, address, 0, bytes));
+
+        internal void Write(long at, uint address, ushort value, bool bytes = false) =>
+            _steps.Add(new WorkloadDriver.Step(at, WorkloadDriver.StepKind.Write, address, value, bytes));
+
+        internal void RunTo(long instant)
+        {
+            if (!_launched)
+            {
+                _driver.Launch();
+                _launched = true;
+            }
+
+            Machine.Engine.Run(instant);
+        }
     }
 }
 #endif

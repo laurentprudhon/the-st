@@ -38,10 +38,25 @@ namespace TheST.Machine.Chips;
 /// </para>
 ///
 /// <para>
+/// <b>The pointer and the stick are lines, not counts</b> (owner's instruction, 2026-12-01: <i>"same for
+/// mouse and joysticks : we must write code that reflects the real hardware"</i>). The host offers counts;
+/// the model holds the port's four direction lines, and <b>the scan advances each axis's pair one state a
+/// column</b> along the Gray walk <c>00 → 01 → 11 → 10</c> — the decoder takes +1 forward, −1 back, and
+/// reads a two-state jump as a lost count rather than as motion (§5.2). The accumulator is the record's
+/// delta; the threshold (<c>$0B</c>, default 1,1) or a button change builds the <c>$F8</c> record, and a
+/// delta beyond ±127 is split before the ring. The stick is the same four pins read after the column has
+/// released them (<c>DR2 = $FE</c> reselects the 74LS244), so a switch or trigger change is reported at
+/// the pass that read it. This is the second row where the model goes beyond the oracle: Hatari has no
+/// quadrature pair and accumulates deltas in its own fields (<c>IKBD_SendRelMousePacket</c>).
+/// </para>
+///
+/// <para>
 /// <b>What it does not model, named so it is not rediscovered as a gap</b>: the 6301's instruction
 /// stream (<c>$20</c>/<c>$21</c>/<c>$22</c> answer nothing — #143), the self-test's instruction count
-/// (the reset answer is one character, §5.1), the pointer, the joystick, the monitoring modes and the
-/// reset window's two latches (#147), and the port block (<c>$FF9200</c>… — #147's decode correction).
+/// (the reset answer is one character, §5.1), the pads and the pen (§8's scope ruling: their registers
+/// decode and answer the empty port, and no host path feeds them), the mouse's ball and slotted wheels
+/// (the host's counts <i>are</i> the ball, ADR 0017 §3.4) and the absolute-position mode (<c>$09</c>,
+/// <c>$0C</c>–<c>$0E</c>: consumed, no internal position kept).
 /// </para>
 /// </summary>
 public sealed class Controllers : Chip, IAciaSignals
@@ -86,6 +101,45 @@ public sealed class Controllers : Chip, IAciaSignals
 
     /// <summary>The keyboard ACIA's <c>IRQ</c> reaches <c>GPIP4</c>, MFP source 6 (design §2 item 4).</summary>
     public const int GpipIrqBit = 4;
+
+    /// <summary>The pointer's two axes: 0 is X (LEFT/RIGHT), 1 is Y (UP/DOWN) (design §5.2).</summary>
+    public const int Axes = 2;
+
+    /// <summary>The port's four direction switches, in the record's own bit order: up, down, left, right.</summary>
+    public const int Up = 0x01;
+    public const int Down = 0x02;
+    public const int Left = 0x04;
+    public const int Right = 0x08;
+
+    /// <summary>The stick's trigger is bit 7 of its record (<c>%x000yyyy</c>, research §5.3).</summary>
+    public const byte Trigger = 0x80;
+
+    /// <summary>Port 1's two-byte event header: <c>$FE</c> is port 0, <c>$FF</c> port 1 (research §5.1).</summary>
+    public const byte Stick0Header = 0xFE;
+    public const byte Stick1Header = 0xFF;
+
+    /// <summary>The relative mouse record's header; its low two bits are right (bit 0) and left (bit 1).</summary>
+    public const byte MouseHeader = 0xF8;
+
+    // ---- the port block's idle answers (design §8) -------------------------------------------
+
+    /// <summary>
+    /// <c>$FF9200</c>/<c>$FF9202</c> with nothing plugged in: every fire bit released and no DIP switch
+    /// set — the word <c>Hatari</c> builds for an STE with no pad (<c>joy.c:403-417</c>, <c>nData = 0xFF</c>
+    /// then <c>DIP = 0xFF</c>).
+    /// </summary>
+    public const ushort PadIdleWord = 0xFFFF;
+
+    /// <summary>
+    /// The pads' analogue positions with nothing plugged in: Hatari's own neutral,
+    /// <c>STE_JOY_ANALOG_MID_VALUE</c> = <c>$24</c> (<c>joy.c:32</c>, the default of
+    /// <c>Joy_GetStickAnalogData</c> at <c>:630</c>). A defined constant, never a conversion — G5.
+    /// </summary>
+    public const byte PadAnalogIdle = 0x24;
+
+    /// <summary>The pen's two coordinates with no pen: <c>$0000</c> (<c>joy.c:585-599</c>, "Lightpen is not supported").</summary>
+    public const ushort PenIdleWord = 0x0000;
+
 
     // =========================================================================================
     // The 120-byte table, cell → make code, cell = column × 8 + row. Columns 1–3 are the modifier
@@ -152,6 +206,74 @@ public sealed class Controllers : Chip, IAciaSignals
     /// <summary>The one-hot drive pattern ($8C/$8D), inverse sense: one bit low across 15 lines.</summary>
     ushort _pattern = 0x0002;
 
+    // ---- the pointer (port 0): two quadrature pairs on DR4's low four bits -------------------
+    /// <summary>
+    /// The host's counts, in arrival order (design §7.1's queue — a count is not a cell). Each entry
+    /// carries the two button levels as they were at that instant, because a press is what builds a
+    /// record with no motion in it.
+    /// </summary>
+    readonly List<(long Instant, int Dx, int Dy, bool Left, bool Right)> _pointerEvents = [];
+
+    /// <summary>Port 1's levels in arrival order — the stick's queue, drained by the same pass.</summary>
+    readonly List<(long Instant, int Levels, bool Trigger)> _stickEvents = [];
+
+    /// <summary>The counts each axis still owes the port — the queue the scan drains a state at a time.</summary>
+    readonly int[] _pending = new int[Axes];
+
+    /// <summary>The pair's state on the Gray walk, per axis: 0 = 00, 1 = 01, 2 = 11, 3 = 10.</summary>
+    readonly int[] _phase = new int[Axes];
+
+    /// <summary>What the decoder has counted, per axis — the record's raw delta, before the ±127 split.</summary>
+    readonly int[] _decoded = new int[Axes];
+
+    /// <summary><c>$0B</c>'s two bytes: the count an axis needs before a record is built (default 1,1).</summary>
+    readonly int[] _threshold = [1, 1];
+
+    /// <summary><c>$10</c>'s default sense: the record's Y grows downward, as the host's does; <c>$0F</c> is −1.</summary>
+    int _yOrigin = 1;
+
+    /// <summary>True while state-0 is scanned as a mouse (<c>$08</c>); <c>$12</c>/<c>$14</c> clear it (§5.2).</summary>
+    bool _mouseOn = true;
+
+    /// <summary>The two buttons as the lines carry them now: bit 0 right, bit 1 left.</summary>
+    int _buttons;
+
+    /// <summary>The low two bits of the last header queued (<c>$C1</c>) — a button change is the trigger.</summary>
+    int _reportedButtons;
+
+    // ---- the stick (port 1): four switches and a trigger, on DR4's top four bits and DR2 ------
+    /// <summary>Port 1's switches, one bit each (up, down, left, right), 1 = closed.</summary>
+    int _stick;
+
+    /// <summary>Port 1's trigger — the same DR2 line as the mouse's right button (§5.2's table).</summary>
+    bool _trigger;
+
+    /// <summary>The level the event path last queued — <c>$A4</c>, cleared to 0 by <c>$14</c> and the reset.</summary>
+    int _reportedStick;
+    bool _reportedTrigger;
+
+    /// <summary><c>$14</c>'s event mode is the default; <c>$15</c>–<c>$18</c>/<c>$1A</c> replace it.</summary>
+    StickMode _stickMode = StickMode.Events;
+
+    /// <summary><c>$17</c>'s date: the next monitored pair, in hundredths of a second (<c>rate × 320 000</c>).</summary>
+    long _monitorAt = long.MaxValue;
+    long _monitorTicks;
+
+    /// <summary><c>$18</c>: eight samples of the trigger a byte, one every <c>CharacterTicks / 8</c>.</summary>
+    long _fireAt = long.MaxValue;
+    int _fireSample;
+    int _fireBits;
+
+    // ---- the reset window's two latches (§5.3) ----------------------------------------------
+    /// <summary><c>$08</c> inside the window: the mouse was enabled during the reset.</summary>
+    bool _mouseEnabledInWindow;
+
+    /// <summary><c>$12</c>/<c>$1A</c> inside it, and the both-disabled rule that re-enables them.</summary>
+    bool _mouseDisabled;
+    bool _stickDisabled;
+    bool _bothReporting;
+
+
     // ---- the command buffer ($CB-$D4) --------------------------------------------------------
     readonly byte[] _buffer = new byte[CommandBuffer + 1];
 
@@ -176,7 +298,12 @@ public sealed class Controllers : Chip, IAciaSignals
     // ---- the coroutine's dates and cursors ---------------------------------------------------
     long _nextColumn;
     long _nextSecond;
-    long _transmitAt = long.MaxValue;
+    /// <summary>
+    /// The instant the transmitter may start its next byte: one character after the last one began,
+    /// because the line carries one byte at a time. It is the firmware's <c>TDRE</c> wait, and it is
+    /// what keeps a burst's first byte off a character still in flight (row 20 measures it).
+    /// </summary>
+    long _transmitAt;
     long _commandSeq = long.MinValue;
 
     bool _resetWindowOpen;
@@ -201,6 +328,29 @@ public sealed class Controllers : Chip, IAciaSignals
     public long LastColumnAt { get; private set; } = -1;
     public long WorstColumnGap { get; private set; }
     public long BestColumnGap { get; private set; } = long.MaxValue;
+
+    // ---- the pointer and the stick, reported the same way ------------------------------------
+    /// <summary>Pointer offers the host made (a count is not a key: one call may carry many).</summary>
+    public long PointerEvents { get; private set; }
+
+    /// <summary>Stick levels the host posted.</summary>
+    public long StickEvents { get; private set; }
+
+    /// <summary>Counts the scan has spent, both axes together — the tracking row's own figure.</summary>
+    public long CountsSpent { get; private set; }
+
+    /// <summary>Two-state jumps the decoder refused to read as motion (§5.2).</summary>
+    public long LostCounts { get; private set; }
+
+    /// <summary>Relative records the builder queued (<c>$F8</c>–<c>$FB</c>).</summary>
+    public long MouseRecords { get; private set; }
+
+    /// <summary>Stick event records the pass queued (<c>$FE</c>/<c>$FF</c>).</summary>
+    public long StickRecords { get; private set; }
+
+    /// <summary><c>$17</c>'s pairs and <c>$18</c>'s bytes, counted apart so a check can tell them.</summary>
+    public long MonitoredPairs { get; private set; }
+    public long FireBytes { get; private set; }
 
     public Controllers(Engine engine, int id, string name, IGpipPins pins)
         : base(engine, id, name)
@@ -278,6 +428,74 @@ public sealed class Controllers : Chip, IAciaSignals
     public bool CellOf(byte make, out int cell) => _cells.TryGetValue(make, out cell);
 
     // =========================================================================================
+    // The host's other end: the pointer's counts and the stick's switches (design §5.2, §7.1).
+    // Neither is a cell — a key closes a matrix position, a pointer offers counts and a stick
+    // offers four levels — so each has its own queue and its own instant, stamped with the
+    // machine's drained clock at the moment it was posted.
+    // =========================================================================================
+
+    /// <summary>
+    /// The pointer moved by <paramref name="dx"/> and <paramref name="dy"/> counts, with the two
+    /// button levels as they are now. Both counts are in the host's own sense — <c>dy</c> grows
+    /// downward, which is <c>$10</c>'s default origin (ADR 0017 §3.4) — and the scan spends them one
+    /// state a column, so the record's timing is the scan's and never the host's.
+    /// </summary>
+    public void Move(int dx, int dy, bool left, bool right, long instant)
+    {
+        _pointerEvents.Add((Math.Max(instant, Engine.MachineTime), dx, dy, left, right));
+        PointerEvents++;
+    }
+
+    /// <summary>
+    /// Port 1's four switches and its trigger — the host's joystick (ADR 0017 §3.7). The levels are
+    /// held as the handler holds them; the pass that reads them after the column decides what to
+    /// report, which is why a change is reported at that pass and not at this call.
+    /// </summary>
+    public void Stick(bool up, bool down, bool left, bool right, bool trigger, long instant)
+    {
+        int bits = (up ? Up : 0) | (down ? Down : 0) | (left ? Left : 0) | (right ? Right : 0);
+        _stickEvents.Add((Math.Max(instant, Engine.MachineTime), bits, trigger));
+        StickEvents++;
+    }
+
+    /// <summary>Counts still owed to one axis — 0 when the scan has caught up with the hand.</summary>
+    public int Pending(int axis) => _pending[axis];
+
+    /// <summary>The pair's state on the Gray walk, per axis (0 = 00, 1 = 01, 2 = 11, 3 = 10).</summary>
+    public int Phase(int axis) => _phase[axis];
+
+    /// <summary>The decoder's count, per axis, before the record builder drains it.</summary>
+    public int Accumulator(int axis) => _decoded[axis];
+
+    /// <summary><c>$0B</c>'s threshold for one axis.</summary>
+    public int Threshold(int axis) => _threshold[axis];
+
+    /// <summary><c>$10</c>'s +1 or <c>$0F</c>'s −1 — the record's Y sense, not the wire's.</summary>
+    public int YOrigin => _yOrigin;
+
+    /// <summary>True while port 0 is scanned as a mouse rather than as a stick (§5.2, §5.3).</summary>
+    public bool MouseOn => _mouseOn;
+
+    /// <summary>Port 1's switches as the last pass read them.</summary>
+    public int StickLevel => _stick;
+
+    /// <summary>Port 1's trigger as the last pass read it.</summary>
+    public bool TriggerLevel => _trigger;
+
+    /// <summary>The stick's reporting mode (<c>$14</c>/<c>$15</c>/<c>$17</c>/<c>$18</c>/<c>$1A</c>).</summary>
+    public StickMode Mode => _stickMode;
+
+    /// <summary>True when the both-disabled-inside-the-reset rule re-enabled the two modes (§5.3).</summary>
+    public bool BothReporting => _bothReporting;
+
+    /// <summary>The buttons as the two lines carry them: bit 0 right, bit 1 left.</summary>
+    public bool LeftButton => (_buttons & 0x02) != 0;
+
+    /// <summary>The right button — the same line as the stick's trigger on <c>DR2</c>.</summary>
+    public bool RightButton => (_buttons & 0x01) != 0;
+
+
+    // =========================================================================================
     // IAciaSignals: the keyboard ACIA's two pins into the processor.
     // =========================================================================================
 
@@ -335,9 +553,20 @@ public sealed class Controllers : Chip, IAciaSignals
             wake = _nextSecond;
         }
 
-        if (_transmitAt < wake)
+        if (RingUsed > 0 && _transmitAt > Clock && _transmitAt < wake)
         {
             wake = _transmitAt;
+        }
+
+        // $17's rate and $18's eight-a-byte sampling are the chip's own dates, like the clock's second.
+        if (_monitorAt < wake)
+        {
+            wake = _monitorAt;
+        }
+
+        if (_fireAt < wake)
+        {
+            wake = _fireAt;
         }
 
         return wake;
@@ -367,7 +596,21 @@ public sealed class Controllers : Chip, IAciaSignals
             worked = true;
         }
 
-        if (_transmitAt != long.MaxValue && Clock >= _transmitAt && RingUsed > 0)
+        if (_stickMode == StickMode.Monitoring && Clock >= _monitorAt)
+        {
+            SendMonitoredPair();
+            _monitorAt += _monitorTicks;
+            worked = true;
+        }
+
+        if (_stickMode == StickMode.FireMonitoring && Clock >= _fireAt)
+        {
+            SampleTrigger();
+            _fireAt += CharacterTicks / 8;
+            worked = true;
+        }
+
+        if (RingUsed > 0 && Clock >= _transmitAt)
         {
             TransmitOne();
             worked = true;
@@ -545,6 +788,63 @@ public sealed class Controllers : Chip, IAciaSignals
 
                 break;
 
+            // $FAB9 — $08: port 0 is the mouse again; the counts before the command are not reported.
+            case 0x08:
+                MouseRelative();
+                break;
+
+            // $FB0B — $0B: two bytes, one an axis, and the accumulator cleared with them.
+            case 0x0B:
+                SetThreshold();
+                break;
+
+            // $FB7C — $0F: Y origin at the bottom (toward the user becomes negative).
+            case 0x0F:
+                _yOrigin = -1;
+                break;
+
+            // $FB82 — $10: Y origin at the top, the default (toward the user positive).
+            case 0x10:
+                _yOrigin = 1;
+                break;
+
+            // $FB88 — $12: no mouse records, and the window's first latch.
+            case 0x12:
+                MouseOff();
+                break;
+
+            // $F9C1 — $14: joystick event reporting, the default mode.
+            case 0x14:
+                StickEventsOn();
+                break;
+
+            // $F9C5 — $15: interrogation mode — nothing unprompted, $16 asks.
+            case 0x15:
+                _stickMode = StickMode.Interrogation;
+                break;
+
+            // $F9CC — $16: the interrogation's own record, valid in either joystick mode.
+            case 0x16:
+                // Port 0 is the mouse in this model and a mouse has no stick, so its byte is zero;
+                // port 1 is the host's stick (design §8: no pad, one joystick).
+                QueueReport([0xFD, 0x00, (byte)((_stick & 0x0F) | (_trigger ? Trigger : 0x00))]);
+                break;
+
+            // $F9F3 — $17: the pair every rate hundredths of a second.
+            case 0x17:
+                StickMonitoring();
+                break;
+
+            // $FA12 — $18: the trigger, eight samples to a byte.
+            case 0x18:
+                StickFireMonitoring();
+                break;
+
+            // $FA41 — $1A: no joystick events, and the window's second latch.
+            case 0x1A:
+                SticksOff();
+                break;
+
             case 0x1B:
                 SetClock();
                 break;
@@ -554,14 +854,9 @@ public sealed class Controllers : Chip, IAciaSignals
                 break;
 
             case 0x0D:
-                // The absolute position: the pointer's, and #147's to fill (Sentinel's $AA–$AD).
+                // The absolute position: no internal position is kept ($09/$0C–$0E are consumed and
+                // dropped), so the record is the idle image rather than a fabricated coordinate.
                 QueueReport([0xF7, 0, 0, 0, 0, 0]);
-                break;
-
-            case 0x16:
-                // The joysticks' interrogation: $FD and one byte a stick; nothing is plugged in, so
-                // the idle image is $FF each (design §8: no pad, and #147 owns the record).
-                QueueReport([0xFD, 0xFF, 0xFF]);
                 break;
 
             case 0x20:
@@ -599,6 +894,348 @@ public sealed class Controllers : Chip, IAciaSignals
     }
 
     // =========================================================================================
+    // The mouse commands ($FAB9–$FB88). Each one is a mode bit the scan reads, and two of them
+    // are the reset window's latches (§5.3).
+    // =========================================================================================
+
+    /// <summary>$FAB9 — <c>$08</c>: relative mouse reporting, port 0 scanned as the mouse again.</summary>
+    void MouseRelative()
+    {
+        _mouseOn = true;
+        _decoded[0] = 0;   // $FAB9 clears $BC/$BD: motion from before the command is not reported
+        _decoded[1] = 0;
+        if (ResetWindowOpen)
+        {
+            _mouseEnabledInWindow = true;
+        }
+    }
+
+    /// <summary>$FB0B — <c>$0B</c>: the threshold per axis, and the accumulator cleared with it.</summary>
+    void SetThreshold()
+    {
+        _threshold[0] = _buffer[1];
+        _threshold[1] = _buffer[2];
+        _decoded[0] = 0;
+        _decoded[1] = 0;
+    }
+
+    /// <summary>$FB88 — <c>$12</c>: the mouse's mode bit clears, and the window's latch notes it.</summary>
+    void MouseOff()
+    {
+        _mouseOn = false;
+        _mouseDisabled = true;
+        CheckBothDisabled();
+    }
+
+    /// <summary>
+    /// $F9C1 — <c>$14</c>: joystick event reporting. Port 0 is a stick from now on, unless the reset's
+    /// window is still open and the program latched either of the two mouse commands (§5.3) — which is
+    /// the one place this model reports a mouse <b>and</b> a stick at the same time.
+    /// </summary>
+    void StickEventsOn()
+    {
+        _stickMode = StickMode.Events;
+        _mouseOn = ResetWindowOpen && (_mouseEnabledInWindow || _mouseDisabled);
+        if (_mouseOn)
+        {
+            _bothReporting = true;
+        }
+
+        _reportedStick = 0;   // $FA47 clears $A4/$A5, so the level the port holds now is compared again
+        _reportedTrigger = false;
+    }
+
+    /// <summary>$F9F3 — <c>$17</c>: the pair every <c>rate</c> hundredths of a second, mouse off.</summary>
+    void StickMonitoring()
+    {
+        _stickMode = StickMode.Monitoring;
+        _mouseOn = false;
+        _monitorTicks = Math.Max(1, (int)_buffer[1]) * (SecondTicks / 100);
+        _monitorAt = Clock + _monitorTicks;
+    }
+
+    /// <summary>$FA12 — <c>$18</c>: the trigger, eight samples to a byte, the first sample the MSB.</summary>
+    void StickFireMonitoring()
+    {
+        _stickMode = StickMode.FireMonitoring;
+        _mouseOn = false;
+        _fireSample = 0;
+        _fireBits = 0;
+        _fireAt = Clock + (CharacterTicks / 8);
+    }
+
+    /// <summary>$FA41 — <c>$1A</c>: no joystick events, and the window's second latch.</summary>
+    void SticksOff()
+    {
+        _stickMode = StickMode.Off;
+        _stickDisabled = true;
+        CheckBothDisabled();
+    }
+
+    /// <summary>
+    /// The both-disabled rule (<c>design/input-path.md</c> §5.3; Hatari's <c>IKBD_CheckResetDisableBug</c>,
+    /// <c>ikbd.c:1818-1848</c>): with the reset's window still open, a program that switched <b>both</b>
+    /// reporting modes off gets both back — relative mouse and joystick events — and the buttons ride in
+    /// the mouse record while the stick goes on <c>$FF</c>. <i>Barbarian</i> and <i>Hammerfist</i> are
+    /// Hatari's two named cases.
+    /// </summary>
+    void CheckBothDisabled()
+    {
+        if (!ResetWindowOpen || !_mouseDisabled || !_stickDisabled)
+        {
+            return;
+        }
+
+        _mouseOn = true;
+        _stickMode = StickMode.Events;
+        _bothReporting = true;
+    }
+
+    /// <summary>
+    /// <c>$17</c>'s two bytes: <c>%000000xy</c> is the two triggers (y is joystick 1's, and port 0 has
+    /// no trigger), then <c>%nnnnmmmm</c> — port 0's levels in the high nibble, port 1's in the low one
+    /// (research §5.3). Port 0 is a mouse here, so its nibble is empty.
+    /// </summary>
+    void SendMonitoredPair()
+    {
+        var pair = new byte[] { (byte)(_trigger ? 0x02 : 0x00), (byte)(_stick & 0x0F) };
+        if (QueueReport(pair))
+        {
+            MonitoredPairs++;
+        }
+    }
+
+    /// <summary><c>$18</c>'s sample: one read of the trigger, shifted into the byte from the top.</summary>
+    void SampleTrigger()
+    {
+        _fireSample = (_fireSample << 1) | (_trigger ? 1 : 0);
+        if (++_fireBits < 8)
+        {
+            return;
+        }
+
+        if (QueueReport([(byte)_fireSample]))
+        {
+            FireBytes++;
+        }
+
+        _fireSample = 0;
+        _fireBits = 0;
+    }
+
+    // =========================================================================================
+    // $FB8E — the port's own pass. DR4's four lines are the pointer's two quadrature pairs while a
+    // column is driven, and the stick's four switches once the column has released them; DR2's
+    // bit 0 is the buffer select that swaps them and bits 1–2 the two triggers (§5.2's table).
+    // =========================================================================================
+
+    /// <summary>
+    /// <c>DR4</c> as this instant leaves it: the two pairs' states, X on bits 0–1 and Y on bits 2–3
+    /// (bit 0 XB, bit 1 XA, bit 2 YA, bit 3 YB — the port's own wiring), and port 1's four switches
+    /// in the top nibble, active low, no movement high (Steem's register table is the witness).
+    /// </summary>
+    public byte DirectionLines => (byte)(_phase[0] | (_phase[1] << 2) | ((~_stick & 0x0F) << 4));
+
+    /// <summary>
+    /// <c>DR2</c> with the 74LS244 selected: bit 0 low, bit 1 the left button or port 0's trigger,
+    /// bit 2 the right button or port 1's trigger — <b>0 for closed</b>, the ROM's own sense
+    /// (<c>$FB9E</c>'s "0 for on"). The two buttons and the stick's root share the lines, which is
+    /// why a stick press is a mouse press too while the mouse is the port's device.
+    /// </summary>
+    public byte ButtonLines
+    {
+        get
+        {
+            byte lines = 0xFE;
+            if (LeftButton)
+            {
+                lines &= 0xFD;
+            }
+
+            if (RightButton || _trigger)
+            {
+                lines &= 0xFB;
+            }
+
+            return lines;
+        }
+    }
+
+    /// <summary>
+    /// One pass of the port at the instant the column's two reads agreed: the pairs step, the decoder
+    /// counts, and each family's record is built from what this pass read — a pointer's report is as
+    /// old as its column, never as old as the host's event (§5.2's sampling instant).
+    /// </summary>
+    void PortPass()
+    {
+        if (_mouseOn)
+        {
+            StepAxis(0);
+            StepAxis(1);
+
+            // $FB9C: the buttons are on DR2, in the same pass — a press is a record with no motion
+            // in it, and it goes even when the ring is busy ($F581's own arm).
+            if (_buttons != _reportedButtons || (RingEmpty && ThresholdReached()))
+            {
+                SendMouseRecord();
+            }
+        }
+
+        // $FBAF: the stick, on the same four pins once the column has released them. A switch or a
+        // trigger is reported at the pass that read it, which is the sampling instant the reader is
+        // meant to see (design §5.2).
+        if (_stickMode == StickMode.Events && (_stick != _reportedStick || _trigger != _reportedTrigger))
+        {
+            if (QueueReport([Stick1Header, (byte)((_stick & 0x0F) | (_trigger ? Trigger : 0x00))]))
+            {
+                StickRecords++;
+            }
+
+            _reportedStick = _stick;
+            _reportedTrigger = _trigger;
+        }
+    }
+
+    /// <summary>
+    /// $F3E3 — one axis's sample: the pair takes the next state of the walk in the direction the
+    /// pending counts name, and the decoder compares it with the state the last sample left. One step
+    /// forward is +1, one step back is −1, and a two-state jump is the transition a real encoder cannot
+    /// make — a <b>lost count</b>, never motion (§5.2). One count a column is the tracking requirement's
+    /// own arithmetic: 22 727 samples a second against the guide's 2 000 counts a second.
+    /// </summary>
+    void StepAxis(int axis)
+    {
+        int pending = _pending[axis];
+        if (pending == 0)
+        {
+            return;
+        }
+
+        int direction = Math.Sign(pending);
+        _pending[axis] = pending - direction;
+
+        int from = _phase[axis];
+        int to = (from + direction) & 3;
+        _phase[axis] = to;
+
+        int step = QuadratureStep(from, to);
+        if (step == 0)
+        {
+            LostCounts++;
+            return;
+        }
+
+        _decoded[axis] += step;
+        CountsSpent++;
+    }
+
+    /// <summary>
+    /// The Gray walk, as a table would have it: <c>00 → 01 → 11 → 10</c> is forward (+1), the reverse
+    /// is −1, and the two diagonal transitions — <c>00 ↔ 11</c> and <c>01 ↔ 10</c> — are the states a
+    /// pair skipping a step lands in. Zero, and the caller counts a lost count.
+    /// </summary>
+    public static int QuadratureStep(int from, int to)
+    {
+        if (to == ((from + 1) & 3))
+        {
+            return 1;
+        }
+
+        if (to == ((from + 3) & 3))
+        {
+            return -1;
+        }
+
+        return 0;
+    }
+
+    /// <summary>True while the ring holds nothing — <c>$D7</c>'s bit 7, the gate the mouse path reads.</summary>
+    public bool RingEmpty => RingUsed == 0;
+
+    /// <summary>Has either axis reached its threshold? (<c>$0B</c>'s two bytes, default 1,1.)</summary>
+    bool ThresholdReached() =>
+        Math.Abs(_decoded[0]) >= _threshold[0] || Math.Abs(_decoded[1]) >= _threshold[1];
+
+    /// <summary>
+    /// $F571/$F581 — the record builder. The header's low two bits are the buttons (bit 0 right, bit 1
+    /// left — the guide's own order), ΔX and ΔY are the accumulators, and a delta beyond ±127 is
+    /// <b>split</b> into several records before the ring, because resolution is never traded for the
+    /// threshold (§5.2). The Y sign is the origin command's: <c>$10</c> reports the host's downward
+    /// <c>dy</c> unchanged, <c>$0F</c> negates it. A record the ring refuses is dropped <b>whole</b> and
+    /// the motion with it — the firmware clears <c>$BC</c>/<c>$BD</c> on a refused store (<c>$F57B</c>).
+    /// </summary>
+    void SendMouseRecord()
+    {
+        while (true)
+        {
+            int dx = OneByte(_decoded[0]);
+            int dy = OneByte(_decoded[1]);
+            bool buttonChange = _buttons != _reportedButtons;
+
+            if (!buttonChange && !ThresholdReached())
+            {
+                return;
+            }
+
+            if (QueueReport([(byte)(MouseHeader | _buttons), (byte)(sbyte)dx, (byte)(sbyte)(dy * _yOrigin)]))
+            {
+                MouseRecords++;
+            }
+
+            _decoded[0] -= dx;
+            _decoded[1] -= dy;
+            _reportedButtons = _buttons;
+        }
+    }
+
+    /// <summary>One record carries a two's complement byte: −128…127, the rest waits for the next one.</summary>
+    static int OneByte(int delta) => delta > 127 ? 127 : delta < -128 ? -128 : delta;
+
+    // =========================================================================================
+    // The port block ($FF9200–$FF9217, $FF9220/$FF9222) — the pads' and the pen's registers, which
+    // decode and answer the empty port (design §8's scope ruling: no pad, no pen).
+    // =========================================================================================
+
+    /// <summary>
+    /// The block's answer, shared by the stub the machine carries today and the chip #149 wires:
+    /// <c>$FF9200</c>/<c>$FF9202</c> and the pen's two coordinates are <b>word-only</b> — a byte
+    /// access is a bus error, as the hardware refuses it (<c>hatari/src/joy.c:403-417</c> for the
+    /// joypad register and <c>:591-596</c> for the pen) — and the block's other cells answer the
+    /// pulled-up idle. Nothing in the corpus drives any of them (§8), and the host's joystick crosses
+    /// as IKBD records, never through here.
+    /// </summary>
+    public static ushort PortAnswer(uint address, int size, out bool faulted)
+    {
+        faulted = false;
+
+        if (address is 0xFF9200 or 0xFF9202 or 0xFF9220 or 0xFF9222)
+        {
+            if (size == 0)
+            {
+                faulted = true;   // word access only
+                return 0;
+            }
+
+            return address < 0xFF9220 ? PadIdleWord : PenIdleWord;
+        }
+
+        if (address is 0xFF9211 or 0xFF9213 or 0xFF9215 or 0xFF9217)
+        {
+            return PadAnalogIdle;
+        }
+
+        return 0x00FF;   // an unassigned cell of the block: idle, never a device
+    }
+
+    /// <summary>The block, as the bus reaches this chip (the machine's decode hands it the address).</summary>
+    public ushort PortBlock(uint address, int size, ushort value, bool isWrite, out bool faulted)
+    {
+        _ = value;
+        _ = isWrite;
+        return PortAnswer(address, size, out faulted);
+    }
+
+    // =========================================================================================
     // $F00B/$F010/$F08E/$F0DC — the reset: the stuck-key walk, the key state cleared, the scan
     // restarted, and $F1 queued as the version byte. The breaks come before the version byte, which
     // is what a boot that holds a key observes (research/ikbd-implementation.md §9.7).
@@ -610,6 +1247,28 @@ public sealed class Controllers : Chip, IAciaSignals
         _resetWindowOpen = true;
         _resetWindowClosesAt = -1;
         StuckKeyBreaks = 0;
+
+        // $F00B's defaults: port 0 is the mouse, the threshold is 1,1, the Y origin is the top, the
+        // stick is in event mode — and the two latches start clear (§5.3). The encoder's phase is the
+        // hand's, not the firmware's, so it survives; the accumulator is the firmware's and it clears.
+        _mouseOn = true;
+        _yOrigin = 1;
+        _threshold[0] = 1;
+        _threshold[1] = 1;
+        _stickMode = StickMode.Events;
+        _reportedStick = 0;
+        _reportedTrigger = false;
+        _decoded[0] = 0;
+        _decoded[1] = 0;
+        _reportedButtons = 0;   // $C1 is a cell the reset clears; the compare is against zero
+        _mouseEnabledInWindow = false;
+        _mouseDisabled = false;
+        _stickDisabled = false;
+        _bothReporting = false;
+        _monitorAt = long.MaxValue;
+        _fireAt = long.MaxValue;
+        _fireBits = 0;
+        _fireSample = 0;
 
         for (int column = 1; column <= Columns; column++)
         {
@@ -688,6 +1347,16 @@ public sealed class Controllers : Chip, IAciaSignals
         }
 
         byte previous = _previous[_column - 1];
+
+        // The port's pass rides the same instant the two reads agreed on: the pointer's pairs step,
+        // the decoder counts, and the stick's switches are read on the same four pins (§5.2).
+        PortPass();
+
+        // $F3CB's dispatch is the guide's sentence "nothing but the joystick": while $17/$18 is on the
+        // matrix still walks and its changes are not reported, so the key state stays right for the
+        // moment the mode ends.
+        bool monitoring = _stickMode is StickMode.Monitoring or StickMode.FireMonitoring;
+
         for (int row = 0; row < Rows; row++)
         {
             int bit = 1 << row;
@@ -699,7 +1368,7 @@ public sealed class Controllers : Chip, IAciaSignals
             }
 
             byte code = Scancodes[(_column - 1) * 8 + row];
-            if (code == 0)
+            if (code == 0 || monitoring)
             {
                 continue;
             }
@@ -764,11 +1433,6 @@ public sealed class Controllers : Chip, IAciaSignals
             _free--;
         }
 
-        if (_transmitAt == long.MaxValue)
-        {
-            _transmitAt = Clock;
-        }
-
         return true;
     }
 
@@ -790,7 +1454,7 @@ public sealed class Controllers : Chip, IAciaSignals
         }
 
         BytesSent++;
-        _transmitAt = _free == RingCells ? long.MaxValue : Clock + CharacterTicks;
+        _transmitAt = Clock + CharacterTicks;   // one byte at a time: the transmitter's own TDRE
 
         Keyboard.Receive(value, Clock);
     }
@@ -915,7 +1579,8 @@ public sealed class Controllers : Chip, IAciaSignals
     /// <summary>
     /// The host's queued events up to <paramref name="until"/>, in arrival order. The scan calls it twice:
     /// once at the column's start and once 10 µs in, which is what makes the debounce a measurement
-    /// rather than a comment.
+    /// rather than a comment. The pointer and the stick ride the same queue — an event stamped inside a
+    /// column is visible to that column's second read, and the pair steps once per stable column.
     /// </summary>
     bool ApplyEvents(long until)
     {
@@ -928,6 +1593,56 @@ public sealed class Controllers : Chip, IAciaSignals
             any = true;
         }
 
+        while (_pointerEvents.Count > 0 && _pointerEvents[0].Instant <= until)
+        {
+            (long _, int dx, int dy, bool left, bool right) = _pointerEvents[0];
+            _pointerEvents.RemoveAt(0);
+
+            // Port 0 scanned as a stick (a mouse command has not been the last one) has no encoder:
+            // the counts are the host's hand on a device the machine is not reading (§5.2).
+            if (_mouseOn)
+            {
+                _pending[0] += dx;
+                _pending[1] += dy;
+            }
+
+            _buttons = (right ? 0x01 : 0x00) | (left ? 0x02 : 0x00);
+            any = true;
+        }
+
+        while (_stickEvents.Count > 0 && _stickEvents[0].Instant <= until)
+        {
+            (long _, int levels, bool trigger) = _stickEvents[0];
+            _stickEvents.RemoveAt(0);
+            _stick = levels;
+            _trigger = trigger;
+            any = true;
+        }
+
         return any;
     }
+}
+
+/// <summary>
+/// The stick's reporting modes, one per command the guide's table names (<c>$14</c> events,
+/// <c>$15</c> interrogation, <c>$17</c> monitoring, <c>$18</c> the trigger, <c>$1A</c> off). The
+/// firmware keeps them in one byte (<c>$CA</c>, bit 5 enabling and bits 0–4 naming the mode), which is
+/// why they are mutually exclusive here too.
+/// </summary>
+public enum StickMode
+{
+    /// <summary><c>$14</c> — a record for each switch or trigger that changes (the default).</summary>
+    Events,
+
+    /// <summary><c>$15</c> — nothing unprompted; <c>$16</c> asks.</summary>
+    Interrogation,
+
+    /// <summary><c>$17</c> — the two-byte pair at the rate the command names.</summary>
+    Monitoring,
+
+    /// <summary><c>$18</c> — the trigger, eight samples to a byte.</summary>
+    FireMonitoring,
+
+    /// <summary><c>$1A</c> — no events at all until another mode command.</summary>
+    Off,
 }

@@ -275,7 +275,10 @@ internal static class Program
                                                  and the unprogrammed gate
               check-controllers                  #146: the keyboard on the wire — the reset handshake,
                                                  the command sink and its two buffers, the 120-cell
-                                                 matrix and its walk at 1 408 ticks, the clock
+                                                 matrix and its walk at 1 408 ticks, the clock;
+                                                 #147: the pointer's quadrature pairs and its $F8
+                                                 record, the stick's records and monitoring modes,
+                                                 the reset window's two latches, the port block
               check-video                        #130: the Shifter's bound ($FF8264/65 store and read
                                                  back), a palette byte write's $0707 and its rotated
                                                  pixel, the border on all 284 rows, the 21st group a

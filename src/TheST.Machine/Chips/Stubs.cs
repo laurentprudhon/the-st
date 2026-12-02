@@ -49,8 +49,14 @@ public abstract class Stub
 
 /// <summary>
 /// Sound (walking-skeleton.md §1): <c>$FF8800</c>/<c>$FF8802</c> (PSG select/data), <c>$FF8900</c>…
-/// (DMA sound), <c>$FF9200–$FF9217</c> (Microwire). It asserts no <c>SREQ</c>, so the System Control
-/// Unit's owner equation never picks it and the refill row stays unexercised.
+/// (DMA sound) and the Microwire registers at <c>$FF8922</c>/<c>$FF8924</c>. It asserts no <c>SREQ</c>,
+/// so the System Control Unit's owner equation never picks it and the refill row stays unexercised.
+///
+/// <para>
+/// <b>It does not own <c>$FF9200</c>–<c>$FF9217</c></b> (#147's correction): that is the joypads' and the
+/// pads' block, and it is Controllers'. The range used to arrive here under a "Microwire" label that
+/// predates the 2026-11-11 ruling moving Microwire to <c>$FF8922</c>/<c>$FF8924</c>.
+/// </para>
 ///
 /// <para>
 /// <b>Port A is here because the disk selects are not the FDC's</b>: <c>IOA0</c> is the side select and
@@ -145,5 +151,22 @@ public sealed class ControllersStub : Stub
         }
 
         return base.Register(offset, value, isWrite);
+    }
+
+    /// <summary>
+    /// The port block (<c>$FF9200</c>–<c>$FF9217</c>, <c>$FF9220</c>/<c>$FF9222</c>) — the joypads'
+    /// fire bits, the pads' analogue positions and the pen's coordinates, all answered as the empty
+    /// port (<c>design/input-path.md</c> §8). The answer is <see cref="Controllers.PortAnswer"/>'s, the
+    /// same one the real chip gives, so #149's wiring moves the call and not the bytes.
+    /// </summary>
+    public ushort PortBlock(uint address, int size, ushort value, bool isWrite, out bool faulted)
+    {
+        _ = value;
+        if (!isWrite)
+        {
+            Reads++;
+        }
+
+        return Controllers.PortAnswer(address, size, out faulted);
     }
 }

@@ -884,8 +884,22 @@ public sealed partial class SystemControlUnit : Chip
             return;
         }
 
-        // ---- Microwire and DMA sound: Sound ------------------------------------------------
-        if ((address >= 0xFF9200 && address <= 0xFF9217) || (address >= 0xFF8900 && address <= 0xFF89FF))
+        // ---- the port block: the joypads, the pads and the pen — Controllers -------------------
+        // $FF9200–$FF9217 is the joypad and pads block and $FF9220/$FF9222 the light pen's; they are
+        // Controllers' (design/subsystems-spec.md §1, partition-audit's address row, and
+        // design/input-path.md §8's correction). The range used to be routed to Sound under a
+        // "Microwire" label written before the 2026-11-11 ruling that moved Microwire to
+        // $FF8922/$FF8924, and $FF9220/$FF9222 decoded nowhere at all. Nothing in the corpus drives
+        // either block, and the chip answers the empty port: no pad, no pen (§8's scope ruling).
+        if ((address >= 0xFF9200 && address <= 0xFF9217) || (address >= 0xFF9220 && address <= 0xFF9222))
+        {
+            data = _machine.Controllers.PortBlock(address, size, writeValue, isWrite, out bool portFault);
+            faulted = portFault;
+            return;
+        }
+
+        // ---- Microwire and DMA sound: Sound -------------------------------------------------
+        if (address >= 0xFF8900 && address <= 0xFF89FF)
         {
             data = _machine.Sound.Register((int)(address & 0xFF), writeValue, isWrite);
             return;

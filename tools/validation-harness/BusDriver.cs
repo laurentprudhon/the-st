@@ -77,7 +77,13 @@ internal sealed class WorkloadDriver : Chip
         Pin,
     }
 
-    internal readonly record struct Step(long Instant, StepKind Kind, uint Address, ushort Value);
+    /// <summary>
+    /// One step of the script. <paramref name="Byte"/> asks for a <b>byte</b> access at an even
+    /// address — the control word's size bit clear with the lane at 0, which is how the 68000
+    /// reaches a byte register on an even address and how a word-only register refuses it (#147's
+    /// <c>$FF9200</c> row). An odd address is a byte access already.
+    /// </summary>
+    internal readonly record struct Step(long Instant, StepKind Kind, uint Address, ushort Value, bool Byte = false);
 
     async ValueTask Drive()
     {
@@ -115,11 +121,11 @@ internal sealed class WorkloadDriver : Chip
                 continue;
             }
 
-            await Access(step.Kind == StepKind.Write, step.Address, step.Value);
+            await Access(step.Kind == StepKind.Write, step.Address, step.Value, step.Byte);
         }
     }
 
-    async ValueTask Access(bool write, uint address, ushort value)
+    async ValueTask Access(bool write, uint address, ushort value, bool bytes = false)
     {
         long at = Math.Max(Clock, _engine.MachineTime);
 
@@ -128,7 +134,9 @@ internal sealed class WorkloadDriver : Chip
         // with A1 = 1 and the byte on D7..D0, which is how the chip-side decode puts the address
         // back together (`| (lane & 1)`).
         bool odd = (address & 1) != 0;
-        ushort control = (ushort)((write ? 0x0100 : 0) | (odd ? 0x0001 : 0x0010) | (1 << 12));
+        bool byteAccess = odd || bytes;
+        int lane = byteAccess ? (int)(address & 1) : 0x10;
+        ushort control = (ushort)((write ? 0x0100 : 0) | lane | (1 << 12));
 
         Write(at, Wires.Bus, 0xFF00, (ushort)(address >> 16));
         Write(at, Wires.Bus, 0xFFFE, (ushort)(address & 0xFFFE));
