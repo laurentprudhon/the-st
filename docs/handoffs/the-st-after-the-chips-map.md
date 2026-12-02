@@ -23,7 +23,7 @@ and ADR 0015 still quote the pre-`#138` pair (`f5de0491…` / `ed9ba5d1…`) and
 | ticket | state | who |
 |---|---|---|
 | `#131` | the map itself — destination met, *Decisions so far* carries `#137` | its closing ritual is the owner's |
-| `#130` | the book's eleven chip-level rows — 3, 4 and 5 closed and re-homed by comment | **the book's own pass**: part 4.6 still prints `code to follow` for Timer A, the port-to-channel map, the edge rule and the even byte; rows 1, 2 and 6–11 untouched. Gate = `scripts/verify-book.sh`; a row's claim is never edited by a chip session |
+| `#130` | the book's chip-level rows — 3, 4 and 5 closed by `#136`/`#137`; 6 landed in `#134`/`#135`'s surface; 10 is `#26`'s, 11 is `#147`'s, 12–13 are `#125`/`#127`; 2 is payload | **five video behaviours** (palette byte duplication, palette rotation, the border on all 284 rows, the 21st group, the pixel counter at the edges), **one register bound** (`Video._shifter` is too short for `$FF8264/65`), and the printing pass over the cells the other tickets earned — see `docs/handoffs/the-st-130-the-video-gaps.md`. Gate = `scripts/validate.sh` + `scripts/verify-book.sh` |
 | `#144`–`#149` | the input path — the 6850, the IKBD, the resolver, the desktop row | **another session's tree**: stay out of `Chips/Controllers*`, the IKBD and the resolver |
 | `#141` | the desktop bar samples the PC once a frame — a placement port moves it 37 frames with the machine unmoved | the CPU campaign's (`#138`'s frame order landed and closed) |
 | `#150` | the bus address is 24 bits — a read through an exception vector used all 32 | filed by the input-path session; the core's |
