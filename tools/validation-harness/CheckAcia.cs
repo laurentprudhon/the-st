@@ -2,11 +2,10 @@
 // ============================================================================================
 // check-acia — #145: the MC6850 as a part, one class and two instances.
 //
-// **The part is not in `Machine` yet.** `Controllers` is still the stub (`$02` for ever), and the
-// boot's digest is the gate's proof of it: a part that clears `TDRE` for 40 960 ticks would put
-// EmuTOS's `ikbd_writew($8001)` into a 1.28 ms spin the stub never had. The row that says the part
-// is absent is `TheMachineStillAnswersTheStub()` — row 7 of the ticket's Done-when list is the boot
-// pair, quoted in the resolution comment beside this check's log.
+// **The part is in `Machine` since #149** — `Machine.Controllers` is `Controllers`, and the boot's pair
+// moved because of it (the owner blessed `c637ed7a…` / `bfff33b1…` for #147's port block; #149's own
+// transmitter reading is quoted in its resolution comment). The row that says the part is the machine's
+// is `TheMachineCarriesThePart()`; it is a *reading*, and the boot pair is the acceptance.
 //
 // **The bench is the machine's own decode, one window wide**: `$FFFC00`/`$FFFC02` are the keyboard's
 // and `$FFFC04`/`$FFFC06` MIDI's, with the odd-byte aliases — bit 1 selects data, bit 2 selects the
@@ -67,7 +66,7 @@ internal static class AciaChecks
         TheSecondInstance();
         TheDivisorArithmetic();
         TheUnprogrammedGate();
-        TheMachineStillAnswersTheStub();
+        TheMachineCarriesThePart();
 
         Console.WriteLine();
         Console.WriteLine(_failures == 0 ? "acia PASS" : $"acia FAIL — {_failures} assertion(s)");
@@ -390,20 +389,22 @@ internal static class AciaChecks
     }
 
     // =========================================================================================
-    // 8. Row 7 of the ticket, the half a check can hold: the machine still answers the stub.
+    // 8. Row 7 of the ticket, the half a check can hold: the machine carries the part (#149).
     // =========================================================================================
-    static void TheMachineStillAnswersTheStub()
+    static void TheMachineCarriesThePart()
     {
         Console.WriteLine();
-        Console.WriteLine("The machine — the part is not wired in, so the boot cannot move");
+        Console.WriteLine("The machine — the part is wired in, and its reset state is the datasheet's");
 
         var machine = new TheST.Machine.Machine();
-        ushort status = machine.Controllers.Register(0x00, 0x00, false);
-        ushort data = machine.Controllers.Register(0x02, 0x00, false);
+        long at = 1_000;
+        machine.Controllers.Register(0x00, 0x03, true, at);              // master reset
+        ushort status = machine.Controllers.Register(0x00, 0x00, false, at);
+        ushort data = machine.Controllers.Register(0x02, 0x00, false, at);
 
         Check(status == 0x02 && data == 0x00,
-            "Controllers still answers the stub's $02/$00 — #146 wires the part, not this stage",
-            $"$FFFC00 ${status:x2}, $FFFC02 ${data:x2}");
+            "Machine.Controllers answers $02 / $00 out of the part, not the stub — #149's wiring",
+            $"$FFFC00 ${status:x2}, $FFFC02 ${data:x2}; the boot's own pair is quoted on #149");
     }
 
     static void Check(bool condition, string what, string? detail = null)

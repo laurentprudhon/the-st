@@ -2,10 +2,11 @@
 // ============================================================================================
 // check-controllers — #146's keyboard on the wire, and #147's pointer, stick and port block.
 //
-// **The chip is not in `Machine` yet.** `Controllers` is still the stub (`$02` for ever, now named
-// `ControllersStub`), and the boot pair is the gate's proof of it: the stub's `$FFFC00` read is the
-// `TDRE` the ROM's `ikbd_writew($8001)` sees, and a part with a 40 960-tick transmitter would make
-// the second write spin. The part is built in the bench, as #145 built the ACIA and #121 the WD1772.
+// **The chip is in `Machine` since #149.** `Machine.Controllers` is `Controllers` — the two ACIAs, the
+// transposed firmware, the matrix — and the boot pair moved when it landed: a part with a 40 960-tick
+// transmitter makes EmuTOS's second `ikbd_writew($8001)` write spin a character, and the pair #149
+// reports is the transmitter's. Row 9 is the wiring row (the part is the member, and TDRE is held for
+// one character); the boot pair, quoted in the resolution comment, is the acceptance.
 //
 // **The expected instants are arithmetic, written as literals.** Ten bits × 640 ticks a bit at
 // ÷64 is 40 960 a character, in each direction: a byte the host writes reaches the IKBD one
@@ -138,7 +139,7 @@ internal static class ControllersChecks
         TheTwoBuffersAndTheirDropRules();
         TheClock();
         TheCoreDoorIsSilent();
-        TheMachineStillAnswersTheStub();
+        ThePartIsTheMachines();
         TheColumnIsTheLatency();
         TheStuckKeyScanPrecedesTheVersion();
         TheDebounceResamplesRatherThanReports();
@@ -474,20 +475,38 @@ internal static class ControllersChecks
     }
 
     // =========================================================================================
-    // Row 9. The machine still answers the stub: the boot's pair is the gate's, quoted in the record.
+    // Row 9 (#149). The part is the machine's now: `Machine.Controllers` is `Controllers`, its two
+    // ACIAs are the engine's, and a data write holds TDRE for one character — the fact the stub
+    // fabricated and the reason the boot's own pair moved.
     // =========================================================================================
-    static void TheMachineStillAnswersTheStub()
+    static void ThePartIsTheMachines()
     {
         Console.WriteLine();
-        Console.WriteLine("9. The machine — the chip is built in the bench, so the boot pair cannot move");
+        Console.WriteLine("9. The machine — Machine.Controllers is the part, and its ACIA holds a character's time");
 
         var machine = new TheST.Machine.Machine();
-        ushort status = machine.Controllers.Register(0x00, 0x00, false);
-        ushort data = machine.Controllers.Register(0x02, 0x00, false);
+        long at = 1_000;
+        machine.Controllers.Register(0x00, 0x03, true, at);              // the part's only reset
+        ushort status = machine.Controllers.Register(0x00, 0x00, false, at);
+        ushort data = machine.Controllers.Register(0x02, 0x00, false, at);
+        machine.Controllers.Register(0x00, EmuTosControl, true, at);     // $96: ÷64, RIE
+        machine.Controllers.Register(0x02, 0x01, true, at);              // a byte into the IKBD
+        ushort inFlight = machine.Controllers.Register(0x00, 0x00, false, at);
+        ushort spent = machine.Controllers.Register(0x00, 0x00, false, at + Controllers.CharacterTicks);
 
+        Check(machine.Controllers is Controllers
+              && machine.Controllers.Keyboard.Id == TheST.Machine.Machine.ControllersId
+              && machine.Controllers.Midi.Id == TheST.Machine.Machine.ControllersId + 1,
+            "Machine.Controllers is the part — U201 and U200 as two instances of one class, both the engine's",
+            $"type={machine.Controllers.GetType().Name}, U201 id={machine.Controllers.Keyboard.Id}, " +
+            $"U200 id={machine.Controllers.Midi.Id} (one peer in scope, one out of it)");
         Check(status == 0x02 && data == 0x00,
-            "Machine.Controllers is still the stub — $FFFC00 $02 and $FFFC02 $00",
-            $"$FFFC00 ${status:x2}, $FFFC02 ${data:x2}; the boot pair is quoted in the resolution comment");
+            "its reset state answers the datasheet's $02 / $00 — the two bytes the stub fabricated, now the part's own",
+            $"$FFFC00 ${status:x2}, $FFFC02 ${data:x2} immediately after the master reset");
+        Check((inFlight & 0x02) == 0 && (spent & 0x02) != 0,
+            "a data write clears TDRE for one character — the stub answered $02 for ever, so #149's pair moves",
+            $"status ${inFlight:x2} at the write's own instant, ${spent:x2} at +{Controllers.CharacterTicks} ticks " +
+            "(the boot's second $80 $01 write now spins a character; the pair is quoted in the resolution comment)");
     }
 
     // =========================================================================================
@@ -1176,7 +1195,7 @@ internal static class ControllersChecks
         bench.Read(6_400, 0xFF9222);
         bench.RunTo(7_000);
 
-        long controllers = bench.Machine.Controllers.Reads;
+        long controllers = bench.Machine.Controllers.PortReads;
         long sound = bench.Machine.Sound.Reads;
         var answers = bench.Driver.Answers;
 

@@ -421,6 +421,24 @@ public sealed class Controllers : Chip, IAciaSignals
     /// <summary>True while a key's cell is closed — the matrix, for a check.</summary>
     public bool CellClosed(int cell) => _closed[cell];
 
+    /// <summary>Cells the host is holding closed — the witness that a run left no key stuck (ADR 0017 §3.3).</summary>
+    public int PressedCells
+    {
+        get
+        {
+            int count = 0;
+            for (int cell = 0; cell < Cells; cell++)
+            {
+                if (_closed[cell])
+                {
+                    count++;
+                }
+            }
+
+            return count;
+        }
+    }
+
     /// <summary>One byte of the table, cell → make code (0 where no key sits).</summary>
     public static byte Scancode(int cell) => Scancodes[cell];
 
@@ -1231,9 +1249,16 @@ public sealed class Controllers : Chip, IAciaSignals
     public ushort PortBlock(uint address, int size, ushort value, bool isWrite, out bool faulted)
     {
         _ = value;
-        _ = isWrite;
+        if (!isWrite)
+        {
+            PortReads++;
+        }
+
         return PortAnswer(address, size, out faulted);
     }
+
+    /// <summary>Reads of the port block — the decode's witness (a block nothing routes here reads zero).</summary>
+    public long PortReads { get; private set; }
 
     // =========================================================================================
     // $F00B/$F010/$F08E/$F0DC — the reset: the stuck-key walk, the key state cleared, the scan

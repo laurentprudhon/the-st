@@ -33,11 +33,12 @@ public sealed class Machine
 
         Sound = new Sound();
 
-        // The keyboard link's stub. The real chip is `Chips/Controllers` (#146) — the two ACIAs, the
-        // IKBD's transposed program, the 120-cell matrix and its walk — and it is built by the test
-        // path only: #149 is the acceptance row that types at the boot, and it is the stage that
-        // wires this member. Until then it answers $02/$00 and the boot pair cannot move.
-        Controllers = new ControllersStub();
+        // The keyboard link, as the board carries it: U201 (the keyboard's ACIA) and U200 (MIDI's),
+        // both inside `Chips/Controllers` behind the IKBD's transposed program, the 120-cell matrix
+        // and its walk. It is wired here, not in the test path (#149): the part answers the boot's
+        // own handshake — `$80 $01` and the `$F1` that follows one character later — and its IRQ
+        // leaves on `GPIP4`, which is why the constructor takes the machine's Timers.
+        Controllers = new Controllers(Engine, ControllersId, "Controllers", Timers);
 
         // The disk system is the DMA controller U300 with the WD1772 U301 behind its device window,
         // plus the two drives the board wires to them; the PSG's port A is the board's select lines
@@ -50,6 +51,9 @@ public sealed class Machine
         Engine.Add(Video);
         Engine.Add(Timers);
         Engine.Add(Disk);
+        Engine.Add(Controllers);
+        Engine.Add(Controllers.Keyboard);   // U201's own coroutine: the character's instant
+        Engine.Add(Controllers.Midi);       // U200's, with no peer: it can never transmit or receive
     }
 
     public Engine Engine { get; }
@@ -61,7 +65,7 @@ public sealed class Machine
     public TimersAndEvents Timers { get; }
     public Sound Sound { get; }
     public Disk Disk { get; }
-    public ControllersStub Controllers { get; }
+    public Controllers Controllers { get; }
     public M68000 Cpu { get; }
 
     /// <summary>Copies the boot image into the ROM store (the provisioning path, ADR 0010).</summary>
@@ -78,6 +82,7 @@ public sealed class Machine
         Video.Launch();
         Timers.Launch();
         Disk.Launch();          // launches the WD1772's coroutine behind its device window too
+        Controllers.Launch();   // launches both ACIAs' coroutines with its own
         Cpu.Launch();
     }
 

@@ -891,7 +891,7 @@ public sealed partial class SystemControlUnit : Chip
         // ---- the keyboard ACIA and MIDI: Controllers ---------------------------------------
         if (address >= 0xFFFC00 && address <= 0xFFFC07)
         {
-            data = _machine.Controllers.Register((int)(address - 0xFFFC00), writeValue, isWrite);
+            data = _machine.Controllers.Register((int)(address - 0xFFFC00), writeValue, isWrite, instant);
             return;
         }
 
