@@ -452,6 +452,17 @@ main block position by position. So #21's build ships **one table of position �
 is data with a witness rather than a heuristic. (ADR 0017 §3.5's four PC-less keys are positions too —
 Help `$62`, Undo `$61` — and they are in that table by name.)
 
+> **Correction — 2026-12-02 (#148, built).** Two numbers in the paragraph above are wrong, and the
+> check pins the measured ones. **The keypad's block holds eighteen positions and `=` `$61` is not one
+> of them.** Hatari's switch does have nineteen keypad-grouped arms, but the last
+> (`SDLK_KP_EQUALS → $61`, `keymap.c:218`) names a *host* key: `$61` is Undo in the main block — ADR
+> 0017 §3.5's own row says the ST has no keypad `=` at all — and filing it here would make Undo answer
+> as the keypad's `=`. **The table ships 95 entries, not 94**: the switch names exactly 95 scan codes
+> (77 main + 18 keypad), which is `research/ikbd-implementation.md` §6.1's 2026-12-02 correction —
+> 91 table bytes plus the four modifier keys `$1D`, `$2A`, `$36`, `$38`. The table is
+> `src/TheST.Emulator/Input/KeyboardPositions.cs`, one row per position with the switch arm in a
+> comment, and `check-resolver` asserts 95 = 77 + 18, `$61` main, and the eighteen keypad positions.
+
 **Where it lives, and what it needs first.** In `TheST.Emulator` (ADR 0016; ADR 0017 §5), as a pure
 function from (character, block, held modifiers) to the bytes to send. It needs the image's layout **before
 the machine's first fetch**, and no TOS loader exists in the Emulator yet — the harness reads the image and
