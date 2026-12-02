@@ -500,6 +500,21 @@ What the host may *not* do: write the ACIA's registers directly (that would bypa
 ring), or hand the chip a byte without a block/position (that would be a character the machine cannot
 type).
 
+> **Measured — 2026-12-02 (#149), and it settles the harness's injection shape.** `boot --type "abc"`
+> posts one character a frame, and the row reads EmuTOS's own ring (`_ikbdiorec`, `bios/iorec.h`)
+> back. Two facts come out of the run and neither was predicted here:
+>
+> - **A burst pressed at one instant is reported in the scan's phase order, not in typing order.** All
+>   three cells closing at one boundary came back `c b a` — the walk was at column 4 when they closed,
+>   so it reached `c` (column 4), `b` (column 5), then `a` (column 2, one pass later). That is the
+>   machine, not a defect: a continuous scan cannot report a simultaneous press in an order it does
+>   not have. The harness therefore types **one character a frame boundary**, each held one frame, and
+>   the row's order is the typist's.
+> - **The ring's store is `tail += 4` then write** (`bios/ikbd.c:157-173`), so a probe that reads
+>   `[tail, now]` mis-names every record by one: the read-back walks `(tail, now]`. The first record
+>   the boot pushes after the injection is at the ring's first cell *after* the old tail, and a
+>   harness that reads the old tail finds the empty cell 0.
+
 ## 8. The port block, and the decode correction
 
 `$FF9200`/`$FF9202` (joypad fire buttons and, on a MegaSTE, the DIP switches — **word access only**,

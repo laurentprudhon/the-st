@@ -544,6 +544,53 @@ else
     bad "boot: see $stampdir/boot.log and $stampdir/boot/run.state"
 fi
 
+# ---- G9: typed at the desktop (#149) -------------------------------------------------------
+# The map's destination row. The host's characters (ADR 0017 §3.3 step 1) resolve through #148's
+# per-image tables into make/break bytes, the machine stamps them with its own drained instant, the
+# ACIA and the IKBD pace them a character each, and EmuTOS's own ring (`_ikbdiorec`, the address from
+# the image's .sym) holds the image's characters at the image's positions. Four boots: two identical
+# (G1's rule on the typed run), one with the scheduler perturbed (G2's), and the French image typing
+# the same host characters at its own positions — ADR 0017's ruling measured end to end.
+#
+# The typed boot's pair is **not** the canonical one and is never compared to it: `--type` changes
+# the record stream on purpose, and its identity is the three-way comparison below.
+step "G9 — typed at the desktop: the host's characters through the resolver, the seam and the wire"
+harness Debug boot --frames 1400 --type abc --out "$stampdir/typed-a" >"$stampdir/typed-a.log" 2>&1; ta=$?
+harness Debug boot --frames 1400 --type abc --out "$stampdir/typed-b" >"$stampdir/typed-b.log" 2>&1; tb=$?
+harness Debug boot --frames 1400 --type abc --inject --out "$stampdir/typed-g2" >"$stampdir/typed-g2.log" 2>&1; tc=$?
+harness Debug boot --frames 1400 --image roms/emutos-1.4/etos256fr.img --type abc --out "$stampdir/typed-fr" >"$stampdir/typed-fr.log" 2>&1; tf=$?
+if [ -f "$stampdir/typed-a/run.state" ] && [ -f "$stampdir/typed-fr/run.state" ]; then
+    g9=$(grep -E '^g9=' "$stampdir/typed-a/run.state" | cut -d= -f2)
+    g9fr=$(grep -E '^g9=' "$stampdir/typed-fr/run.state" | cut -d= -f2)
+    uk_positions=$(grep -E '^type_positions=' "$stampdir/typed-a/run.state" | cut -d= -f2)
+    fr_positions=$(grep -E '^type_positions=' "$stampdir/typed-fr/run.state" | cut -d= -f2)
+    uk_read=$(grep -E '^type_read=' "$stampdir/typed-a/run.state" | cut -d= -f2)
+    fr_read=$(grep -E '^type_read=' "$stampdir/typed-fr/run.state" | cut -d= -f2)
+    if [ "$g9" = "green" ] && [ "$g9fr" = "green" ]; then
+        ok "G9: the UK image types $(grep -E '^type_chars=' "$stampdir/typed-a/run.state" | cut -d= -f2) at \$-$uk_positions and TOS's ring holds $uk_read"
+        if [ "$uk_positions" != "$fr_positions" ]; then
+            ok "G9: the French image types the same characters at its own positions (\$-$fr_positions) and its ring holds $fr_read — the image's table, not the host's"
+        else
+            bad "G9: the French image resolved to the UK positions (\$-$fr_positions) — the resolver is not reading the image's table"
+        fi
+        if harness Debug diff --a "$stampdir/typed-a" --b "$stampdir/typed-b" | tee "$stampdir/typed-g1-diff.log" | grep -q 'identical'; then
+            ok "G9: two typed runs are byte-identical — the injection point is the harness's, never the host's speed"
+        else
+            bad "G9: two typed runs differ — $(head -3 "$stampdir/typed-g1-diff.log" | tr '\n' ' ')"
+        fi
+        if harness Debug diff --a "$stampdir/typed-a" --b "$stampdir/typed-g2" | tee "$stampdir/typed-g2-diff.log" | grep -q 'identical'; then
+            ok "G9: the perturbed run (--inject) is identical — the typed boot's digest is the machine's"
+        else
+            bad "G9: injection changed the typed stream — $(head -3 "$stampdir/typed-g2-diff.log" | tr '\n' ' ')"
+        fi
+    else
+        bad "G9: the typed boot is $g9 (UK, exit $ta) / $g9fr (French, exit $tf) — see $stampdir/typed-a.log"
+        grep -E '^  ' "$stampdir/typed-a/run.report" | sed -n '/G9/,/^$/p' | sed 's/^/       /'
+    fi
+else
+    bad "G9: a typed boot wrote no run.state (exits $ta/$tb/$tc/$tf) — see $stampdir/typed-*.log"
+fi
+
 # ---- G1 / G2 on the machine's own trace ----------------------------------------------------
 # The synthetic trace above proves the scheduler's determinism; this proves it on EmuTOS's boot,
 # where the workload is real (a ROM's instruction mix, the beam, the MFP, the RAM refresh, the RTC
