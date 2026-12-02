@@ -301,7 +301,11 @@ internal static class Program
               image-report [--tracks] PATH...     #123: what the loader makes of a real file — geometry,
                                                  the six flags, the sectors and a digest of each
               boot [--frames N] [--inject] [--out DIR] [--image PATH] [--trace]
-                                                 the machine's own trace: EmuTOS to the GEM desktop
+                   [--type TEXT] [--type-frame N] [--layouts PATH]
+                                                 the machine's own trace: EmuTOS to the GEM desktop;
+                                                 --type types the host's characters at a fixed frame
+                                                 boundary (the desktop + 20) and reads TOS's own ring
+                                                 back — G9 (#149)
               diff --a DIR --b DIR
                                                  compare two runs' digest streams: the first differing
                                                  batch, the instant it drained at, and each run's tail

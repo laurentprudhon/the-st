@@ -2,6 +2,7 @@ using System.Globalization;
 using System.Linq;
 using System.Security.Cryptography;
 using System.Text;
+using TheST.Emulator.Input;
 using TheST.Emulator.Media;
 using TheST.Machine;
 using MachineModel = TheST.Machine.Machine;
@@ -9,14 +10,25 @@ using MachineModel = TheST.Machine.Machine;
 namespace TheST.Harness;
 
 /// <summary>
-/// <c>boot</c> — the machine's own trace (design/validation.md §3, G1/G2/G6). It boots
-/// <c>roms/emutos-1.4/etos256uk.img</c> — hash-checked against the manifest before the first
-/// instruction — and runs to the GEM desktop.
+/// <c>boot</c> — the machine's own trace (design/validation.md §3, G1/G2/G6, and G9 with
+/// <c>--type</c>). It boots <c>roms/emutos-1.4/etos256uk.img</c> — hash-checked against the manifest
+/// before the first instruction — and runs to the GEM desktop.
 /// </summary>
 internal static class BootCommand
 {
     const string DefaultImage = "roms/emutos-1.4/etos256uk.img";
     const string DefaultManifest = "roms/emutos-1.4-manifest.json";
+
+    /// <summary>The image-side tables #148 built (ADR 0017 §3.2): the character → position join.</summary>
+    const string DefaultLayouts = "research/keyboard-layouts.json";
+
+    /// <summary>
+    /// The frame after the desktop at which the host posts its characters when <c>--type-frame</c> is
+    /// not given: twenty frames of settle, so the AES event loop is already waiting on the keyboard —
+    /// and a fixed boundary, because the injection point is the harness's and never the host's speed
+    /// (design/input-path.md §7).
+    /// </summary>
+    const int TypeAfterDesktop = 20;
 
     /// <summary>EmuTOS's own sysvars, from the image's .sym (etos256uk.sym): LONGs at these addresses.</summary>
     const uint Frclock = 0x466;
@@ -49,6 +61,9 @@ internal static class BootCommand
         bool trace = false;
         bool ringAtEnd = false;
         int probeEvery = 25;
+        string? typeText = null;
+        int typeFrameAsked = -1;
+        string layoutsPath = DefaultLayouts;
 
         for (int index = 0; index < args.Length; index++)
         {
@@ -64,6 +79,34 @@ internal static class BootCommand
 
                 case "--inject":
                     inject = true;
+                    break;
+
+                case "--type":
+                    // The host's characters, as the host's own layout produced them (ADR 0017 §3.3
+                    // step 1: a character crosses, never a key). Posted at one fixed frame boundary.
+                    if (++index >= args.Length)
+                    {
+                        return Program.Unknown(args[index - 1]);
+                    }
+
+                    typeText = args[index];
+                    break;
+
+                case "--type-frame":
+                    if (++index >= args.Length || !int.TryParse(args[index], NumberStyles.Integer, CultureInfo.InvariantCulture, out typeFrameAsked) || typeFrameAsked <= 0)
+                    {
+                        return Program.Unknown(args[Math.Max(index - 1, 0)]);
+                    }
+
+                    break;
+
+                case "--layouts":
+                    if (++index >= args.Length)
+                    {
+                        return Program.Unknown(args[index - 1]);
+                    }
+
+                    layoutsPath = args[index];
                     break;
 
                 case "--trace":
@@ -144,6 +187,42 @@ internal static class BootCommand
         {
             Console.Error.WriteLine($"boot FAILED — {symPath} carries no _deskstart");
             return 1;
+        }
+
+        // ---- G9: the host's characters, resolved through the image's own tables ------------------
+        // The resolver is #148's (`TheST.Emulator/Input`), and the image names the layout: nothing
+        // here reads the host's keyboard, and the expected character is the image's own code, so the
+        // row measures the join end to end rather than a table agreeing with itself (ADR 0017 §3.1).
+        KeyResolver? typing = null;
+        TypedKey[] typed = [];
+        uint ringAddress = 0;
+        if (typeText is not null)
+        {
+            if (!symbols.TryGetValue("_ikbdiorec", out ringAddress))
+            {
+                Console.Error.WriteLine($"boot FAILED — {symPath} carries no _ikbdiorec (the read-back's address)");
+                return 1;
+            }
+
+            KeyboardLayouts tables;
+            try
+            {
+                tables = KeyboardLayouts.Load(layoutsPath);
+            }
+            catch (Exception error) when (error is IOException or InvalidDataException or KeyNotFoundException)
+            {
+                Console.Error.WriteLine($"boot FAILED — the layouts do not load from {layoutsPath}: {error.Message}");
+                return 1;
+            }
+
+            KeyboardLayout layout = tables.LayoutOf(Path.GetFileName(image));
+            typing = new KeyResolver(tables, layout.Id);
+            typed = ResolveTyped(typing, layout, typeText, out string? refusal);
+            if (refusal is not null)
+            {
+                Console.Error.WriteLine($"boot FAILED — {refusal}");
+                return 1;
+            }
         }
 
         var machine = new MachineModel();
@@ -241,6 +320,20 @@ internal static class BootCommand
         int lastFrame = 0;
         long frclockAtDesktop = 0;
         int desktopPcFrames = 0;
+
+        // ---- G9's state: when the host posts, and what the machine's own ring received ----------
+        // `typeFrame` is derived the moment the desktop is up (a fixed boundary, `desktop + 20`), and
+        // the breaks go at the boundary after it, so the matrix's own scan sees a press and a release
+        // as two states. The read-back walks `_ikbdiorec`'s records as the ring pushes them — never a
+        // symbol reconstructed from memory: the structure is `bios/iorec.h`'s (buf, size, head, tail).
+        int typeFrame = -1;
+        int typeReleaseFrame = -1;
+        int ringSize = -1;
+        int ringTail = -1;
+        long typePostedAt = 0;
+        int typeBytesPosted = 0;
+        var received = new List<RingRecord>();
+        var posted = new List<string>();
 
         try
         {
@@ -359,6 +452,41 @@ internal static class BootCommand
                 {
                     desktopFrames = desktopExecutedFrames;
                     frclockAtDesktop = machine.PeekLong(Frclock);
+                }
+
+                // ---- G9: the host types at a fixed boundary; the machine's own ring is read back ----
+                if (typing is not null && typeFrame < 0 && desktopFrames > 0)
+                {
+                    typeFrame = typeFrameAsked > 0 ? typeFrameAsked : desktopFrames + TypeAfterDesktop;
+                    typeReleaseFrame = typeFrame + 1;
+                }
+
+                // One character a frame boundary, each held for one frame: the scan is continuous and
+                // seventeen columns will report a burst pressed at one instant in *its own* phase order,
+                // not in typing order (measured: `abc` typed at one instant came back `c b a`, which is
+                // the walk reaching columns 4, 5, then 2). A frame apart is deterministic and is what a
+                // typist does.
+                if (typing is not null && typed.Length > 0 && typeFrame > 0 && frame >= typeFrame && frame < typeFrame + typed.Length)
+                {
+                    // The instant is the machine's drained one: the chip stamps each event with
+                    // `Math.Max(at, MachineTime)` and the harness never names an instant of its own
+                    // between runs (design/input-path.md §7).
+                    if (frame == typeFrame)
+                    {
+                        typePostedAt = machine.Engine.MachineTime;
+                    }
+
+                    typeBytesPosted += PostKeys(typing, machine, typed.AsSpan(frame - typeFrame, 1), down: true, machine.Engine.MachineTime, posted, frame);
+                }
+
+                if (typing is not null && typed.Length > 0 && typeReleaseFrame > 0 && frame >= typeReleaseFrame && frame < typeReleaseFrame + typed.Length)
+                {
+                    typeBytesPosted += PostKeys(typing, machine, typed.AsSpan(frame - typeReleaseFrame, 1), down: false, machine.Engine.MachineTime, posted, frame);
+                }
+
+                if (typing is not null && typeFrame > 0 && frame >= typeFrame)
+                {
+                    ReadRing(machine, ringAddress, received, ref ringSize, ref ringTail, frame);
                 }
 
                 if (desktopFrames > 0)
@@ -523,6 +651,46 @@ internal static class BootCommand
             g6.Add("  the boot never reached the desktop");
         }
 
+        // ---- G9: typed at the desktop (design/validation.md §3) ---------------------------------
+        // The rows, in the ticket's own order: the desktop arrived with characters typed at it; the
+        // machine's own ring holds the image's characters at the image's positions; no key was left
+        // stuck. The identity of the typed run twice is the gate's G1/G2 on this command.
+        var g9 = new List<string>();
+        bool g9Green = false;
+        if (typing is null)
+        {
+            g9.Add("  not measured — no --type was given (the untyped boot is G5/G6's)");
+        }
+        else if (desktopFrames < 0)
+        {
+            g9.Add("  the boot never reached the desktop, so the host never typed");
+        }
+        else
+        {
+            bool ordered = received.Count >= typed.Length;
+            for (int index = 0; index < typed.Length && ordered; index++)
+            {
+                ordered = received[index].Scancode == typed[index].Position
+                          && received[index].Character == typed[index].Code;
+            }
+
+            bool noStuckKey = typing.PendingCount == 0 && machine.Controllers.PressedCells == 0;
+            g9Green = ordered && noStuckKey && typeBytesPosted > 0;
+            g9.Add($"  the host typed \"{typeText}\" at frames {typeFrame}–{typeFrame + typed.Length - 1} " +
+                $"(desktop executed at {desktopFrames}), each key held one frame; {typeBytesPosted} byte(s) posted, " +
+                $"the first at tick {typePostedAt}");
+            g9.Add("  the wire, as the host posted it: " + string.Join(" ", posted));
+            g9.Add("  the machine's buffer, read through the image's own _ikbdiorec: " +
+                string.Join(", ", received.Select(r =>
+                    $"f{r.Frame} @{r.At} ${r.Shift:x2} ${r.Scancode:x2} ${r.Character:x2}")));
+            g9.Add("  expected (the image's own table, #148's resolver): " +
+                string.Join(", ", typed.Select(k =>
+                    $"${k.Position:x2}→${k.Code:x2}{(k.NeedsShift ? " (shift)" : string.Empty)}")) +
+                $" {(ordered ? "(in order: ok)" : "(MISMATCH)")}");
+            g9.Add($"  no key left stuck: resolver pending {typing.PendingCount}, cells closed {machine.Controllers.PressedCells} " +
+                $"{(noStuckKey ? "(ok)" : "(MISMATCH)")}");
+        }
+
         if (desktopFrames >= 0)
         {
             gate.Add($"g5={(g5Green ? "green" : "red")}");
@@ -535,6 +703,10 @@ internal static class BootCommand
         }
 
         gate.Add(budgetMeasured ? $"g8={(g8Green ? "green" : "red")}" : "g8=not measured (Debug: the assertions would be the measurement)");
+        if (typing is not null)
+        {
+            gate.Add($"g9={(g9Green ? "green" : "red")}");
+        }
 
         var state = new List<string>
         {
@@ -598,6 +770,15 @@ internal static class BootCommand
             $"g5={(desktopFrames < 0 ? "not measured" : g5Green ? "green" : "red")}",
             $"g6={(desktopFrames < 0 ? "not measured" : g6Green ? "green" : "red")}",
             $"g8={(budgetMeasured ? g8Green ? "green" : "red" : "not measured")}",
+            $"type={(typeText is null ? "none" : typeText)}",
+            $"type_frame={(typeFrame < 0 ? "never" : typeFrame.ToString(CultureInfo.InvariantCulture))}",
+            $"type_bytes={typeBytesPosted.ToString(CultureInfo.InvariantCulture)}",
+            $"type_records={received.Count.ToString(CultureInfo.InvariantCulture)}",
+            $"type_positions={string.Join(",", typed.Select(k => k.Position.ToString("x2", CultureInfo.InvariantCulture)))}",
+            $"type_chars={string.Join(",", typed.Select(k => k.Code.ToString("x2", CultureInfo.InvariantCulture)))}",
+            $"type_read={string.Join(",", received.Select(r => $"{r.Scancode:x2}/{r.Character:x2}"))}",
+            $"type_at_tick={typePostedAt.ToString(CultureInfo.InvariantCulture)}",
+            $"g9={(typing is null ? "not measured" : g9Green ? "green" : "red")}",
             $"config={configuration}",
             $"cpu={cpuName}",
             $"cores={Environment.ProcessorCount.ToString(CultureInfo.InvariantCulture)}",
@@ -698,6 +879,9 @@ internal static class BootCommand
         report.Add("G6 — the machine's own clocks, read from the OS (design/validation.md §3):");
         report.AddRange(g6);
         report.Add(string.Empty);
+        report.Add("G9 — typed at the desktop (#149: the resolver, the seam and the wire, end to end):");
+        report.AddRange(g9);
+        report.Add(string.Empty);
         report.Add("G8 — the frame budget (design/validation.md §3):");
 
 #if DEBUG
@@ -757,7 +941,9 @@ internal static class BootCommand
         }
 
         report.Add($"  _drvbits at the desktop {drvbits:x2} — TOS's own drive bitmap: {(drvbits == 0 ? "no drive answered (zero drives registered)" : $"{System.Numerics.BitOperations.PopCount((uint)drvbits)} drive(s)")}");
-        report.Add($"  keyboard                the IKBD/ACIA stub was read {Program.Number(machine.Controllers.Reads)} time(s) and produced no byte; the ROM's own 300 ms timeout (15 frames) is what carried the boot past it");
+        report.Add($"  keyboard                the IKBD's byte counters: {Program.Number(machine.Controllers.ReceivedBytes)} received, " +
+            $"{Program.Number(machine.Controllers.BytesSent)} sent, {Program.Number(machine.Controllers.Resets)} reset(s), " +
+            $"{Program.Number(machine.Controllers.RefusedBytes)} refused, {Program.Number(machine.Controllers.IgnoredBytes)} ignored");
         report.Add($"  machine time            {Program.Number(machine.Engine.MachineTime)} ticks ({machine.Engine.MachineTime / (double)TheST.Machine.Ticks.Frame:F1} frames of emulated time) in {clock.Elapsed.TotalSeconds:F1} s of host time");
 
         File.WriteAllLines(Path.Combine(directory, "run.report"), report);
@@ -775,11 +961,12 @@ internal static class BootCommand
             return 2;
         }
 
-        if (!g5Green || !g6Green || (budgetMeasured && !g8Green))
+        if (!g5Green || !g6Green || (budgetMeasured && !g8Green) || (typing is not null && !g9Green))
         {
             Console.Error.WriteLine(
                 $"boot: reached the desktop at frame {desktopFrames}, but G5 is {(g5Green ? "green" : "red")}, " +
-                $"G6 is {(g6Green ? "green" : "red")} and G8 is {(budgetMeasured ? g8Green ? "green" : $"red ({meanFrameMs:F2} ms a frame of {BudgetMs:F2})" : "not measured in Debug")} — see run.report");
+                $"G6 is {(g6Green ? "green" : "red")} and G8 is {(budgetMeasured ? g8Green ? "green" : $"red ({meanFrameMs:F2} ms a frame of {BudgetMs:F2})" : "not measured in Debug")}" +
+                $"{(typing is null ? string.Empty : $", and G9 is {(g9Green ? "green" : "red")}")} — see run.report");
             return 1;
         }
 
@@ -801,6 +988,126 @@ internal static class BootCommand
             machine.SystemControlUnit.HblRecords,
             machine.SystemControlUnit.VblRecords,
             machine.Engine.MachineTime);
+    }
+
+    /// <summary>
+    /// One character of <c>--type</c>, resolved before the run: the stroke the resolver takes, the
+    /// position and the image's own code the row expects back out of TOS's ring. A character the
+    /// image cannot type (no entry, or a fallback that names no host key) is a refusal, never a
+    /// fabricated key (ADR 0017 §3.1's third policy needs the host's own position, and a harness
+    /// given characters has none).
+    /// </summary>
+    readonly record struct TypedKey(int Character, int Code, KeyStroke Stroke, int Position, bool NeedsShift);
+
+    /// <summary>One four-byte record as TOS's ring wrote it: <c>shifty</c>, <c>scancode</c>, <c>ascii</c>.</summary>
+    readonly record struct RingRecord(int Frame, int At, byte Shift, byte Scancode, int Character);
+
+    static TypedKey[] ResolveTyped(KeyResolver typing, KeyboardLayout layout, string text, out string? refusal)
+    {
+        refusal = null;
+        var keys = new List<TypedKey>(text.Length);
+        Span<KeyTarget> targets = stackalloc KeyTarget[KeyResolver.MaxTargets];
+
+        for (int index = 0; index < text.Length;)
+        {
+            int character = char.ConvertToUtf32(text, index);
+            int width = char.IsSurrogatePair(text, index) ? 2 : 1;
+            int host = keys.Count + 1;      // never 0: the resolver keys its pending wrappers by it
+            var stroke = new KeyStroke(character, KeyBlock.Main, host, HeldModifiers.None);
+            int count = typing.Resolve(stroke, targets);
+
+            if (count != 1 || targets[0].Source == ResolutionSource.Position)
+            {
+                refusal = $"the image's table cannot type {char.ConvertFromUtf32(character)} " +
+                    $"(U+{character:X4}: {count} target(s), source {(count == 1 ? targets[0].Source.ToString() : "none")})";
+                return [];
+            }
+
+            int code = layout.Charset.ToCode(character);
+            if (code < 0)
+            {
+                refusal = $"the image's charset has no code for U+{character:X4}";
+                return [];
+            }
+
+            keys.Add(new TypedKey(character, code, stroke, targets[0].Position, targets[0].NeedsShift));
+            index += width;
+        }
+
+        return [.. keys];
+    }
+
+    /// <summary>
+    /// Posts one stroke's bytes as the host: a wire byte below <c>$80</c> is a make, one at or above
+    /// it a break (the resolver's own polarity). The chip stamps each with the machine's drained
+    /// instant, so a run is reproducible given the same injection points (design/input-path.md §7).
+    /// </summary>
+    static int PostKeys(KeyResolver typing, MachineModel machine, ReadOnlySpan<TypedKey> keys, bool down, long instant, List<string> log, int frame)
+    {
+        Span<byte> bytes = stackalloc byte[KeyResolver.MaxPressBytes];
+        int posted = 0;
+        foreach (TypedKey key in keys)
+        {
+            int count = down ? typing.Press(key.Stroke, bytes) : typing.Release(key.Stroke, bytes);
+            for (int index = 0; index < count; index++)
+            {
+                byte value = bytes[index];
+                if (value < 0x80)
+                {
+                    machine.Controllers.Press(value, instant);
+                }
+                else
+                {
+                    machine.Controllers.Release((byte)(value & 0x7F), instant);
+                }
+
+                log?.Add($"f{frame} {(down ? "make" : "break")} ${value:x2}");
+                posted++;
+            }
+        }
+
+        return posted;
+    }
+
+    /// <summary>
+    /// TOS's own ring (<c>_ikbdiorec</c>, <c>bios/iorec.h</c>): <c>buf</c>, <c>size</c>, <c>head</c>,
+    /// <c>tail</c> — four-byte records, the tail's own step. What is read here is the records the ring
+    /// <i>pushed</i> since the last sample, at their own positions, so a character the AES consumes
+    /// between two samples is still counted (the buffer's cells are not cleared on a pop).
+    /// </summary>
+    static void ReadRing(MachineModel machine, uint iorec, List<RingRecord> into, ref int size, ref int tail, int frame)
+    {
+        if (size < 0)
+        {
+            size = machine.PeekWord(iorec + 4);
+            tail = machine.PeekWord(iorec + 8);
+            return;
+        }
+
+        int now = machine.PeekWord(iorec + 8);
+        if (size <= 0 || now == tail)
+        {
+            return;
+        }
+
+        // $FD34's store is `tail += 4` *then* write (bios/ikbd.c:157-173), so the record a push
+        // leaves behind sits at the new tail, and the cell at the old one is the previous record
+        // (or the empty cell 0). Reading [tail, now] would therefore mis-name every record by one.
+        uint buffer = machine.PeekLong(iorec);
+        int width = ((now - tail) % size + size) % size;
+        for (int step = 4; step <= width; step += 4)
+        {
+            int at = (tail + step) % size;
+            uint address = buffer + (uint)at;
+            into.Add(new RingRecord(
+                frame,
+                at,
+                machine.PeekByte(address),
+                machine.PeekByte(address + 1),
+                machine.PeekWord(address + 2)));
+        }
+
+        tail = now;
     }
 
     static bool ManifestAccepts(string manifestPath, string file, string sha256)
