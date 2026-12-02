@@ -1,3 +1,21 @@
+> **EXECUTED — #153 is CLOSED**
+>
+> Landed on `main` by `78dc5d1` (the LOST bound) and `b6da06c` (the fidelity row). **The answer**: the
+> boot *did* reach `blkdev_boot` (`bootflags` was $00 — candidate 1 false) and `bootcheck` *did* call
+> `flop_boot_read`; that call returned **−2 (`EDRVNR`)** because the FDC's status after a transfer that
+> served all 512 bytes answered **$84** (motor on | **LOST DATA**), and `decode_error()` reads LOST as
+> `EDRVNR`. LOST was the model's own rule counting a read's two CRC bytes as bytes "nobody took", so
+> every completed read answered it. The Type II/III position is now bounded by the data field, and a
+> `$1234` + `bra.s *` boot sector **hangs the boot** where it used to reach the desktop at 787.
+> `check-fdc` 60 → **61**, `check-disk` 51 → **52** (both rows red on `e42e822`). Gate:
+> `scripts/validate.sh` PASS at `runs/20261202T234037Z` except G8 11.85 ms of 11.00 (a sibling session's
+> Debug `--inject` boot on the host; three interleaved Release pairs read median parent 11.59 / this tree
+> 11.64). The no-media boot is untouched: desktop 1123, pair `c637ed7a…` / `bfff33b1…` — #147's.
+> **The disk map's build is complete**: a TOS disk boots, a formatted volume mounts (256 bursts / 17
+> commands, desktop 701) and a real disk's `AUTO` folder runs.
+> Frontier after this: `#12` (the host layer's design) and `#106` (the book's Part 1), both already free
+> — no successor brief is written because neither is this map's machine work.
+
 # the-st — next: `#153`, why the boot never reaches `bootcheck`
 
 **Repo**: `/opt/data/the-st` (`origin/main` = the tip this file lands on; `git status --short` empty at
