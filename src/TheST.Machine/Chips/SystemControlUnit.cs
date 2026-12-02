@@ -48,8 +48,27 @@ public sealed partial class SystemControlUnit : Chip
     public const int FirstActiveLine = 39;
     public const int ActiveLines = 200;
 
-    /// <summary>Groups delivered on an active line: 1 280 dry ticks ÷ 64.</summary>
+    /// <summary>Groups delivered on an active line: 1 280 dry ticks ÷ 64 — twenty, before the prefetch's extra one.</summary>
     public const int GroupsPerLine = DisplayTicks / GroupTicks;
+
+    /// <summary>
+    /// The groups a line asks for: twenty, plus the one `$FF8265`'s prefetch buys (video.md §6) — 21
+    /// deliveries a line and 4 200 a frame, against G5's 4 000 for the unscrolled boot.
+    /// </summary>
+    int GroupsThisLine => GroupsPerLine + PrefetchGroups;
+
+    /// <summary>The extra group the prefetch asks for, read off Video's own bit when this chip schedules.</summary>
+    int PrefetchGroups => _machine.Video.PrefetchGroups;
+
+    /// <summary>
+    /// The instant a line's group number <paramref name="index"/> is delivered at: one every 64 ticks
+    /// from `DE`'s release. A prefetch's line delivers twenty-one, the last of them at the instant the
+    /// window closes — the count `$FF8265` buys, not the early `LOAD`'s instant: `DE` opens 56 ticks
+    /// into the line, so a group cannot be issued a whole 64 ticks before it inside the same line, and
+    /// the value's other half (the shift) is payload anyway (design/video.md §6).
+    /// </summary>
+    long GroupInstant(long lineStart, int index) =>
+        lineStart + DeAssertOffset + ((long)index * GroupTicks);
 
     /// <summary>Vertical blanking starts here; <c>VBL</c> is asserted for 20 lines.</summary>
     public const int FirstBlankLine = FirstActiveLine + ActiveLines;
@@ -317,17 +336,21 @@ public sealed partial class SystemControlUnit : Chip
         long deAssert = lineStart + DeAssertOffset;
         long deRelease = deAssert + DisplayTicks;
 
+        // the next group: the twentieth at `DE`'s close, and with a prefetch the twenty-first there too
+        if (_groupIndex < GroupsThisLine)
+        {
+            long group = GroupInstant(lineStart, _groupIndex);
+            if (group >= Clock && group < next)
+            {
+                next = group;
+            }
+        }
+
         if (!_de)
         {
             // the window has not opened yet on this line, or has already closed: either way the
-            // only remaining event is the end of the line
+            // remaining event is the window's own edge
             return Clock <= deAssert ? Math.Min(next, deAssert) : next;
-        }
-
-        long group = deAssert + (long)_groupIndex * GroupTicks;
-        if (_groupIndex < GroupsPerLine && group >= Clock && group < next)
-        {
-            next = group;
         }
 
         if (deRelease >= Clock && deRelease < next)
@@ -371,20 +394,19 @@ public sealed partial class SystemControlUnit : Chip
         if (active && !_de && instant == lineStart + DeAssertOffset)
         {
             _de = true;
-            _groupIndex = 0;
             Write(instant, Wires.De, 0x0001, 0x0001);
             DeRecords++;
-            DeliverGroup(instant);
-            return;
         }
 
-        if (_de && _groupIndex < GroupsPerLine && instant == lineStart + DeAssertOffset + (long)_groupIndex * GroupTicks)
+        // the window's first group is due at this same instant
+        if (active && _groupIndex < GroupsThisLine && instant == GroupInstant(lineStart, _groupIndex))
         {
             DeliverGroup(instant);
-            return;
+            // a prefetch's twenty-first group is delivered at the instant the window closes, so the
+            // release is due in this same wake — after it, in this order
         }
 
-        if (_de && instant == lineStart + DeAssertOffset + DisplayTicks)
+        if (active && _de && _groupIndex >= GroupsThisLine && instant == lineStart + DeAssertOffset + DisplayTicks)
         {
             _de = false;
             Write(instant, Wires.De, 0x0001, 0x0000);
@@ -878,7 +900,12 @@ public sealed partial class SystemControlUnit : Chip
 
         if (address >= 0xFF8240 && address <= 0xFF825F)
         {
-            data = _machine.Video.RegisterPalette((int)((address - 0xFF8240) >> 1), writeValue, isWrite);
+            // a byte write reaches a 16-bit register: the 68000 puts the byte on both halves of the
+            // bus and the palette's latch takes the whole word, so `move.b #7,$FF8240` reads back
+            // `$0707` (design/video.md §4, S2). The size lives here and only here — Video is handed
+            // the word the latch would hold, which is what its anchor records.
+            ushort value = size == 0 ? (ushort)((writeValue & 0xFF) * 0x0101) : writeValue;
+            data = _machine.Video.RegisterPalette((int)((address - 0xFF8240) >> 1), value, isWrite);
             return;
         }
 

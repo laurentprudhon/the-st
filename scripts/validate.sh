@@ -362,6 +362,19 @@ else
     bad "controllers — see $stampdir/check-controllers.log"
 fi
 
+# ---- the Shifter's open behaviours (#130) ---------------------------------------------------
+# The model's screen had no witness at all: G5 counts groups, G6 reads the boot's symbols and M1 is
+# the owner's eyes. Five rows, each driven through the real bus so the decode is part of the claim —
+# the bound ($FF8264/$FF8265 are stores, not dropped array writes), the palette's byte duplication
+# and its rotation at the pixel, the border on all 284 rows, the twenty-first group a scrolled line
+# fetches (and G5's 4 000 when it does not), and the pixel counter's missed edge reloads.
+step "video — the bound, the palette, the border, the 21st group, the counter (#130)"
+if harness Debug check-video | tee "$stampdir/check-video.log"; then
+    ok "video: $(grep -c '   ok ' "$stampdir/check-video.log") assertions"
+else
+    bad "video — see $stampdir/check-video.log"
+fi
+
 # ---- G7: a ring never answers from outside its window ------------------------------------
 # The one failure a digest structurally cannot see: a record overwritten under a live sampler changes
 # an answer while the record stream stays identical, so two runs agree and both are wrong (ADR 0004).

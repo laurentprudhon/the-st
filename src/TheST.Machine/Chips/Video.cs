@@ -4,9 +4,11 @@ namespace TheST.Machine.Chips;
 /// The Video chip (design/video.md, ADR 0012): the shifter, the palette, the pixel counter and — the
 /// reason it is a real chip and not a stub — the two committed screens it writes a chunk at a time.
 ///
-/// Its work is driven by the System Control Unit's group delivery (one chunk per group in low res) and
-/// by the display window. It takes no <c>nextDeadline</c>: every iteration is ended by a subscription,
-/// which is exactly the shape ADR 0008 §5 asks for.
+/// Its work is driven by the System Control Unit's group delivery (one chunk per group in low res),
+/// by the window's edges and by the beam: one wake per line row lays that row's border in the colour 0
+/// in force, and each group delivery paints the sixteen pixels the window asked for. It takes no
+/// <c>nextDeadline</c>: every iteration is ended by a subscription or by the line's own date, which is
+/// exactly the shape ADR 0008 §5 asks for.
 /// </summary>
 public sealed class Video : Chip
 {
@@ -21,25 +23,38 @@ public sealed class Video : Chip
     /// <summary>Where the display area starts inside the colour buffer: 100 low-res pixels of border.</summary>
     public const int LeftBorderColumns = 100;
 
+    /// <summary>A low-res group's span: sixteen pixels, each two columns at the 16 MHz reference.</summary>
+    const int GroupColumns = 32;
+
+    /// <summary>The window's fetched picture: 320 low-res pixels, 640 columns.</summary>
+    const int PictureColumns = 640;
+
     readonly Machine _machine;
 
     readonly ushort[] _colour = new ushort[ColourColumns * ColourRows];
     readonly ushort[] _mono = new ushort[MonoColumns * MonoRows];
 
+    /// <summary>The sixteen latches, in the part's own order — `0 3 2 1` for the weights `1 8 4 2`.</summary>
     readonly ushort[] _palette = new ushort[16];
-    readonly byte[] _shifter = new byte[0x24];      // $FF8260 … $FF8265, byte indexed
+
+    /// <summary>
+    /// `$FF8260` … `$FF8265`, byte indexed (<c>offset &amp; 0x3F</c>). Six registers: the bound covers
+    /// the two fine-scroll registers, whose stores used to fall off the end of a 0x24 array.
+    /// </summary>
+    readonly byte[] _shifter = new byte[0x26];
 
     readonly ushort[] _words = new ushort[4];
 
     long _groupSeq = long.MinValue;
-    long _deAssertedAt = -1;
-    int _column;
     int _row = -1;
 
     // ---- reported, never gated -----------------------------------------------------------
     public long ChunkWrites { get; private set; }
     public long GroupWrites { get; private set; }
+
+    /// <summary>Display lines whose window delivered its last group — 200 a frame.</summary>
     public long LineCompletions { get; private set; }
+
     public long FrameCompletions { get; private set; }
     public long LineAnchors { get; private set; }
 
@@ -57,6 +72,29 @@ public sealed class Video : Chip
     public ReadOnlySpan<ushort> ColourScreen => _colour;
 
     public ReadOnlySpan<ushort> MonoScreen => _mono;
+
+    /// <summary>
+    /// `$FF8265 ≠ 0`: the shifter asks the controller for the group in advance — four `LOAD`s issued
+    /// before `DE` opens, one extra group a line (design/video.md §6; the study's `PRELOAD`,
+    /// research/gst-shifter-implementation.md §4.2). The count is the System Control Unit's, so this is
+    /// the bit it reads when it schedules — the same no-wire path `$FF8260`'s direction takes.
+    /// </summary>
+    public bool Prefetch => (_shifter[0x25] & 0x0F) != 0;
+
+    /// <summary>How far the prefetch moves the line's first `LOAD` back: one group, or none.</summary>
+    public int PrefetchGroups => Prefetch ? 1 : 0;
+
+    /// <summary>
+    /// The pixel counter's phase at the window's edge — what decides whether the window's first and
+    /// last reload happen. The counter is enabled at `DE`'s edges; a fine-scroll offset that reaches
+    /// the shift path without a prefetch leaves it out of step with the group boundary, the reload
+    /// control misses the edge reloads, and their sixteen pixels are palette colour 0 (design/video.md
+    /// §3, §6; the study's "every other 16 pixels background" is the same missed reload).
+    /// </summary>
+    public int PixelPhase => Prefetch ? 0 : _shifter[0x24] & 0x0F;
+
+    /// <summary>The fine-scroll offset the part holds, 0–15 px — a value, applied in the shift path (payload).</summary>
+    public int PixelOffset => _shifter[0x24] & 0x0F;
 
     public void Launch()
     {
@@ -89,26 +127,86 @@ public sealed class Video : Chip
     }
 
     /// <summary>
+    /// The border a row carries, laid at the row's first delivery and before its pixels, so a mid-frame
+    /// `$FF8240` write recolours the surround line by line. A display row's ends are two spans; the
+    /// frame's two border bands have no delivery of their own, so the top 39 rows are written when the
+    /// beam reaches the first display line and the bottom 45 when it leaves the last — between them the
+    /// frame's 284 rows all carry palette colour 0 outside the window (design/video.md §5).
+    /// </summary>
+    void RowStart(int line)
+    {
+        FillBorder(line, 0, LeftBorderColumns);
+        FillBorder(line, LeftBorderColumns + PictureColumns, ColourColumns);
+
+        if (line == Chips.SystemControlUnit.FirstActiveLine)
+        {
+            FillBand(0, line);
+        }
+        else if (line == Chips.SystemControlUnit.FirstActiveLine + Chips.SystemControlUnit.ActiveLines - 1)
+        {
+            FillBand(line + 1, ColourRows);
+        }
+    }
+
+    void FillBand(int firstRow, int lastRow)
+    {
+        for (int row = firstRow; row < lastRow; row++)
+        {
+            FillBorder(row, 0, ColourColumns);
+        }
+    }
+
+    /// <summary>
     /// One group delivery = one chunk: four words shifted out as sixteen pixels, each resolved through
     /// the palette and written twice across (a low-res pixel is 2 columns at the 16 MHz reference).
+    ///
+    /// The chunk's column is arithmetic on the instant — column = (instant − `DE`'s release) ÷ a group
+    /// — never a running accumulator, so the window's edges are where the beam says they are. The
+    /// prefetch's twenty-first group is delivered as the window closes and paints nothing; the window
+    /// carries twenty. When the pixel counter missed its edge reloads (<see cref="PixelPhase"/>), the window's
+    /// first and last group are the ones that never load: their columns keep the border colour the row
+    /// was filled with, which is the "starts sixteen pixels late and ends sixteen short" row.
     /// </summary>
     void PaintGroup(long instant)
     {
         int line = _machine.SystemControlUnitLineAt(instant);
-        int row = line - Chips.SystemControlUnit.FirstActiveLine;
-        if (row < 0 || row >= ColourRows)
+        if (line >= ColourRows)
         {
             return;
         }
 
-        if (row != _row)
+        if (line != _row)
         {
-            _row = row;
-            _deAssertedAt = instant;
-            _column = LeftBorderColumns;
-            FillBorder(row, 0, LeftBorderColumns);
-            Anchor(Channels.Slot(0, "pixel counter"), (ushort)row);
+            _row = line;
+            RowStart(line);
+
+            // the anchor's payload stays the row inside the display (line 39 is row 0): a record's
+            // payload is a member of the stream, so it moves the boot pair and the counter's own
+            // carried value is a question for the owner, not a quiet edit here.
+            Anchor(Channels.Slot(0, "pixel counter"), (ushort)(line - Chips.SystemControlUnit.FirstActiveLine));
             LineAnchors++;
+        }
+
+        long lineStart = instant - (instant % Chips.SystemControlUnit.LineTicks);
+        int group = (int)((instant - lineStart - Chips.SystemControlUnit.DeAssertOffset) / Chips.SystemControlUnit.GroupTicks);
+        if (group < 0 || group >= Chips.SystemControlUnit.GroupsPerLine)
+        {
+            return;   // the prefetch's twenty-first group closes the window; the window carries twenty
+        }
+
+        if (group == Chips.SystemControlUnit.GroupsPerLine - 1)
+        {
+            LineCompletions++;
+
+            if (line == Chips.SystemControlUnit.FirstActiveLine + Chips.SystemControlUnit.ActiveLines - 1)
+            {
+                FrameCompletions++;
+            }
+        }
+
+        if (PixelPhase != 0 && (group == 0 || group == Chips.SystemControlUnit.GroupsPerLine - 1))
+        {
+            return;   // a reload the counter missed: the sixteen pixels stay palette colour 0
         }
 
         // the four words the System Control Unit put on MD0–MD15 at this instant. Four records, not
@@ -126,6 +224,7 @@ public sealed class Video : Chip
             _words[word] = md[first + word].Value;
         }
 
+        int column = LeftBorderColumns + (group * GroupColumns);
         for (int pixel = 0; pixel < 16; pixel++)
         {
             int bit = 15 - pixel;
@@ -135,41 +234,51 @@ public sealed class Video : Chip
                 (((_words[2] >> bit) & 1) << 2) |
                 (((_words[3] >> bit) & 1) << 3);
 
-            ushort rgb = _palette[colour];
-            int column = _column + pixel * 2;
-            if (column + 1 < ColourColumns)
-            {
-                _colour[row * ColourColumns + column] = rgb;
-                _colour[row * ColourColumns + column + 1] = rgb;
-            }
+            ushort rgb = Rotate(_palette[colour]);
+            _colour[(line * ColourColumns) + column + (pixel * 2)] = rgb;
+            _colour[(line * ColourColumns) + column + (pixel * 2) + 1] = rgb;
         }
 
-        _column += 32;
         ChunkWrites++;
         GroupWrites++;
-
-        if (_column >= LeftBorderColumns + 640)
-        {
-            FillBorder(row, LeftBorderColumns + 640, ColourColumns);
-            LineCompletions++;
-            if (row == ColourRows - 1)
-            {
-                FrameCompletions++;
-            }
-        }
     }
 
     void FillBorder(int row, int from, int to)
     {
-        ushort colour = _palette[0];
-        for (int column = from; column < to && column < ColourColumns; column++)
+        // one span fill, not a loop: the two bands are 70 560 words a frame, and a scalar fill there
+        // is a measurable share of G8's 11 ms budget (the vectorised `Fill` is the store path a
+        // frame-rate instrument can afford)
+        int end = Math.Min(to, ColourColumns);
+        if (end > from)
         {
-            _colour[row * ColourColumns + column] = colour;
+            _colour.AsSpan((row * ColourColumns) + from, end - from).Fill(Rotate(_palette[0]));
         }
     }
 
+    /// <summary>
+    /// The part's register order rotated into the 0RGB word the screen holds. Atari's register table
+    /// gives a channel's four bits as `0 3 2 1` encoding the weights `1 8 4 2`: the field's most
+    /// significant bit carries weight 1 and its next bit weight 8, one left rotation of the nibble with
+    /// the low bit dropped in above the old most significant one. So `$0777` is 14/15 red and full red
+    /// is `$0F00` (research/gst-shifter-implementation.md §3.6).
+    /// </summary>
+    static ushort Rotate(ushort word) =>
+        (ushort)((RotateNibble(word >> 12) << 12)
+                 | (RotateNibble((word >> 8) & 0x0F) << 8)
+                 | (RotateNibble((word >> 4) & 0x0F) << 4)
+                 | RotateNibble(word & 0x0F));
+
+    static int RotateNibble(int nibble) => ((nibble << 1) & 0x0F) | ((nibble >> 3) & 0x01);
+
     // ---- the register file ----------------------------------------------------------------
 
+    /// <summary>
+    /// The palette latches: sixteen words, stored in the part's own order and answered back exactly as
+    /// written, because a load is the latch (design/video.md §4). The rotation into RGB happens at the
+    /// pixel (<see cref="Rotate"/>), never here. A byte write arrives already duplicated into both
+    /// halves — the 68000 puts the byte on both halves of the bus and the latch takes the word — which
+    /// is the System Control Unit's size-and-lane fact, not this chip's.
+    /// </summary>
     public ushort RegisterPalette(int index, ushort value, bool isWrite)
     {
         if (index < 0 || index >= 16)
@@ -187,8 +296,9 @@ public sealed class Video : Chip
     }
 
     /// <summary>
-    /// The Shifter's own registers. <c>$FF8260</c> is written by software and read back; <c>$FF8264</c>
-    /// and <c>$FF8265</c> hold the pixel offset (0–15).
+    /// The Shifter's own registers. <c>$FF8260</c>/<c>$FF8261</c> are the mode and the plane mode;
+    /// <c>$FF8264</c> and <c>$FF8265</c> hold the pixel offset (0–15) and the prefetch bit, and they
+    /// read back what was written — the bound this array now carries.
     /// </summary>
     public ushort RegisterShifter(int offset, ushort value, bool isWrite)
     {
@@ -214,6 +324,4 @@ public sealed class Video : Chip
         _ = address;
         _ = value;
     }
-
-    int PixelOffset => (_shifter[0x20] & 0x0F) | (_shifter[0x21] & 0x0F);
 }

@@ -170,6 +170,14 @@ internal static class Program
                 return 1;
 #endif
 
+            case "check-video":
+#if DEBUG
+                return VideoChecks.Run();
+#else
+                Console.Error.WriteLine("check-video: the check drives the bus and reads the screen — Debug only");
+                return 1;
+#endif
+
             case "make-disk":
                 return MakeDiskCommand.Run(args[1..]);
 
@@ -268,6 +276,10 @@ internal static class Program
               check-controllers                  #146: the keyboard on the wire — the reset handshake,
                                                  the command sink and its two buffers, the 120-cell
                                                  matrix and its walk at 1 408 ticks, the clock
+              check-video                        #130: the Shifter's bound ($FF8264/65 store and read
+                                                 back), a palette byte write's $0707 and its rotated
+                                                 pixel, the border on all 284 rows, the 21st group a
+                                                 scrolled line fetches, and the pixel counter's edges
               make-disk PATH [--tracks N] [--sides N] [--sectors N]
                                                  #125: a fresh ST-format .st from the layout's own table —
                                                  the boot's drive with nothing to boot
