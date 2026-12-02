@@ -1,6 +1,6 @@
 # the-st — after #130: the chips' residue is closed, the pair awaits a word, and the frontier is the input path
 
-> **AFTER #130 (2026-12-02).** The code is `9a66dce`, the book `7bda9e8`, the witnesses `398cfc5` (rebased onto
+> **AFTER #130 (2026-12-02) — the ticket is open only on the pair's blessing.** The code is `9a66dce`, the book `7bda9e8`, the witnesses `398cfc5` (rebased onto
 > `origin/main` `c84ea60`, #146's keyboard; #131 on #32 on #140 behind it). Gate `runs/20261202T063940Z` **PASS**, exit 0, G8 **10.70 ms** at n 799 (load 1.23); the parent-versus-child series is in §2. Rows: `check-video` 17
 > assertions, six reverts seen red (§1). The blessing request is on the issue and **unanswered** — §2.
 > **The pair moved by exactly one record and is NOT blessed yet — §2 is the question the owner still owes.**
