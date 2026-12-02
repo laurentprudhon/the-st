@@ -1,10 +1,11 @@
 # the-st — #130, the book's rows: five video behaviours, one register bound, and the printing other tickets closed
 
-> **EXECUTED — #130 is CLOSED (2026-12-02).** The commits are `388a9d2` (the five behaviours and
-> `check-video`, 17 assertions), `064808b` (the book's pass, 4.5/4.6/4.8 and two dated corrections in
-> `design/video.md`, one in `research/gst-shifter-implementation.md` §4.7) and `00e2025` (both scripted
-> witnesses and both boot chains re-blessed — one record, the same wake counts), on `origin/main`
-> `4a083da`. Gate `runs/20261202T063337Z` **PASS**, exit 0, G8 **10.81 ms** at n 799 (load 0.68); the
+> **EXECUTED — #130 is CLOSED (2026-12-02).** The commits are `9a66dce` (the five behaviours and
+> `check-video`, 17 assertions), `7bda9e8` (the book's pass, 4.5/4.6/4.8 and two dated corrections in
+> `design/video.md`, one in `research/gst-shifter-implementation.md` §4.7) and `398cfc5` (both scripted
+> witnesses and both boot chains re-blessed — one record, the same wake counts), rebased onto
+> `origin/main` `c84ea60` (#146's keyboard landed while this session ran). Gate `runs/20261202T063940Z`
+> **PASS**, exit 0, G8 **10.70 ms** at n 799 (load 1.23); the
 > parent-versus-child series is parent 10.62/10.77/10.40 against child 10.80/10.64/10.60 at load
 > 0.34–0.80. **§4's prediction "no pair movement" for the bound was wrong**: the store used to fall off
 > the array, so landing it adds one anchor — `$FF8265`'s write at EmuTOS's `Setrez`

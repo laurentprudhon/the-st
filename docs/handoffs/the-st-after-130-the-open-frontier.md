@@ -1,8 +1,7 @@
 # the-st — after #130: the chips' residue is closed, the pair awaits a word, and the frontier is the input path
 
-> **AFTER #130 (2026-12-02).** The code is `388a9d2`, the book `064808b`, the witnesses `00e2025` (on
-> `origin/main` `4a083da`, #131 on #32 on #140). Gate `runs/20261202T063337Z` **PASS**, exit 0, G8
-> **10.81 ms** at n 799 (load 0.68); the parent-versus-child series is in §2. Rows: `check-video` 17
+> **AFTER #130 (2026-12-02).** The code is `9a66dce`, the book `7bda9e8`, the witnesses `398cfc5` (rebased onto
+> `origin/main` `c84ea60`, #146's keyboard; #131 on #32 on #140 behind it). Gate `runs/20261202T063940Z` **PASS**, exit 0, G8 **10.70 ms** at n 799 (load 1.23); the parent-versus-child series is in §2. Rows: `check-video` 17
 > assertions, six reverts seen red (§1). The blessing request is on the issue and **unanswered** — §2.
 > **The pair moved by exactly one record and is NOT blessed yet — §2 is the question the owner still owes.**
 > Successor: the input path's map, [#144](https://github.com/laurentprudhon/the-st/issues/144), whose next
@@ -10,7 +9,7 @@
 > worktree) — §4.
 
 **Repo**: `/opt/data/the-st` (clone of `github.com/laurentprudhon/the-st`) — worktree
-`/opt/data/the-st-wt/130-book`. **Tip when written**: `388a9d2` (code) + `064808b` (book), 2026-12-02.
+`/opt/data/the-st-wt/130-book`. **Tip when written**: `9a66dce` (code) + `7bda9e8` (book), rebased onto `c84ea60`, 2026-12-02.
 
 ## 1. What landed
 
