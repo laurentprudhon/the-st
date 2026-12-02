@@ -103,8 +103,20 @@ EXPECT_MAME_FILES=127
 # `a125e10` reproduces `f5de0491… / ed9ba5d1…` in a detached worktree at `--frames 1 400`, and the two
 # streams' first difference is batch 32 of 30 284 013 with the instant window unmoved. **Blessed on the
 # owner's word of 2026-12-01**, asked with both shas and the parent's own boot.
-EXPECT_DIGEST=6eb496a1
-EXPECT_STREAM=383024f4
+# Re-blessed 2026-12-02 for `#150` (the bus address is 24 bits), on the point the chips campaign closed on:
+# `7690250`, `#145`'s ACIA and `#130`'s video. That tip boots `abfac41f… / 527c8500…` — `#130`'s own
+# movement, first differing from the previous pair at batch 67 720 (instant ~2.4 M ticks), which never
+# reached these constants and left main's fold row red. This pair carries both: `#130`'s records and
+# `#150`'s five. A **record** moved for `#150` and nothing else: the boot ROM's first frame drives five
+# short absolutes at `$FF8001`/`$FF8006` (`$8001` sign-extended to `$FFFF8001`), and their address record
+# now carries the pads' 24 bits — `00ff` where it carried `ffff`, which is what the reference records too
+# (`TRAPV` record 1 reads `f6b54c` for the vector `86F6B54C`). The chip decoded the same address before
+# and after (the System Control Unit masks the bus to 24 bits), so 8 751 322 instructions, 20 921 735 bus
+# cycles, 30 284 013 digest words, 40 486.2 pops a frame and the desktop text first executed at 1 123 are
+# `#138`'s row's exactly; `#150`'s first difference is batch 14 of 30 284 013 with the instant window
+# unmoved. **Blessed on the owner's word of 2026-12-02**, asked with both shas and the parent's own boot.
+EXPECT_DIGEST=4b4900b8
+EXPECT_STREAM=721b7cae
 EXPECT_DESKTOP=1123
 G8_SLACK=0.3
 G8_BUDGET=11.0
