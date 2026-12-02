@@ -124,7 +124,7 @@ internal static class ResolverChecks
         var unmapped = new List<string>();
         var brokenRoundTrips = new List<string>();
         var entries = 0;
-        foreach (var layout in data.Layouts.Values)
+        foreach (var layout in Sorted(data))
         {
             foreach (var column in ThreeColumns)
             {
@@ -171,7 +171,7 @@ internal static class ResolverChecks
         var outside = new List<string>();
         var unmappedAlt = new List<string>();
         var zeroed = new List<string>();
-        foreach (var layout in data.Layouts.Values)
+        foreach (var layout in Sorted(data))
         {
             foreach (var pair in layout.Alt.Pairs)
             {
@@ -241,7 +241,7 @@ internal static class ResolverChecks
         var totalLost = 0;
         Span<KeyTarget> targets = stackalloc KeyTarget[KeyResolver.MaxTargets];
 
-        foreach (var layout in data.Layouts.Values)
+        foreach (var layout in Sorted(data))
         {
             var resolver = new KeyResolver(data, layout.Id);
             var entries = 0;
@@ -327,7 +327,7 @@ internal static class ResolverChecks
         var wrong = new List<string>();
         Span<KeyTarget> targets = stackalloc KeyTarget[KeyResolver.MaxTargets];
 
-        foreach (var layout in data.Layouts.Values)
+        foreach (var layout in Sorted(data))
         {
             var resolver = new KeyResolver(data, layout.Id);
             for (var position = 0; position < KeyboardLayout.Columns; position++)
@@ -419,7 +419,7 @@ internal static class ResolverChecks
         var shiftedMainOne = new List<string>();
         var wrong = new List<string>();
         Span<KeyTarget> targets = stackalloc KeyTarget[KeyResolver.MaxTargets];
-        foreach (var layout in data.Layouts.Values)
+        foreach (var layout in Sorted(data))
         {
             var resolver = new KeyResolver(data, layout.Id);
 
@@ -458,7 +458,7 @@ internal static class ResolverChecks
 
         Check(keypadOne == 22, "keypad '1' resolves to $6D in all 22 layouts", $"{keypadOne} of {data.Layouts.Count}");
         Check(mainOne == 22, "main-row '1' resolves to $02 in all 22 layouts",
-            $"{mainOne} of {data.Layouts.Count}; Shift required on {shiftedMainOne.Count}: {string.Join(", ", shiftedMainOne)}");
+            $"{mainOne} of {data.Layouts.Count}; Shift required on {shiftedMainOne.Count}: {string.Join(", ", shiftedMainOne.OrderBy(id => id, StringComparer.Ordinal))}");
         Check(wrong.Count == 0, "no layout answers a keypad character from the wrong block or from $61", $"{wrong.Count} wrong{First(wrong)}");
 
         // The fallback the criterion asks for, on the layout every keyboard has in common: a letter is not
@@ -716,6 +716,14 @@ internal static class ResolverChecks
             Console.WriteLine($"   FAIL  {what}{(detail is null ? string.Empty : $" — {detail}")}");
         }
     }
+
+    /// <summary>
+    /// The layouts in id order. The loader keeps them in an immutable dictionary, whose enumeration order
+    /// is hash-based and therefore differs from process to process — and this check's log is quoted, so the
+    /// lines must come out in the same order twice.
+    /// </summary>
+    static IEnumerable<KeyboardLayout> Sorted(KeyboardLayouts data) =>
+        data.Layouts.Values.OrderBy(l => l.Id, StringComparer.Ordinal);
 
     static byte[] Table(KeyboardLayout layout, KeyColumn column) =>
         column == KeyColumn.Normal ? layout.Normal : column == KeyColumn.Shifted ? layout.Shifted : layout.Caps;
