@@ -95,8 +95,16 @@ EXPECT_MAME_FILES=127
 # after the desktop (frame 1 273). **Blessed on the owner's word of 2026-12-01**, and re-measured once more
 # on this rebased tip (the same desktop frame and 8 751 322 instructions, 764 fewer bus cycles from `#94`'s
 # two placements, 30 284 013 digest words, 40 486.2 pops a frame).
-EXPECT_DIGEST=f5de0491
-EXPECT_STREAM=ed9ba5d1
+# Re-blessed 2026-12-01 for `#138` (the short exception frame's write order), on the tip that carries the
+# disk path (`a125e10`). An **ordering** moved and nothing else: the six-byte frame's words now go out
+# PCL, `SR`, PCH — the order the corpus's `transactions` show on every `TRAP` record, and the die's own —
+# where they went PCL, PCH, `SR`. 8 751 322 instructions, 20 921 735 bus cycles, 30 284 013 digest words,
+# 40 486.2 pops a frame and the desktop text first executed at 1 123 are `#140`'s row's exactly; the parent
+# `a125e10` reproduces `f5de0491… / ed9ba5d1…` in a detached worktree at `--frames 1 400`, and the two
+# streams' first difference is batch 32 of 30 284 013 with the instant window unmoved. **Blessed on the
+# owner's word of 2026-12-01**, asked with both shas and the parent's own boot.
+EXPECT_DIGEST=6eb496a1
+EXPECT_STREAM=383024f4
 EXPECT_DESKTOP=1123
 G8_SLACK=0.3
 G8_BUDGET=11.0
