@@ -193,6 +193,26 @@ else
     bad "view"
 fi
 
+# ---- the resolver (#148) -------------------------------------------------------------------
+# A character becomes a position in the image's own table (design/input-path.md §6). Nothing here
+# runs in a machine — no engine, no clock, no digest — so the row runs in both configurations and
+# prints one line. The load-bearing row is the bijection over all 22 layouts (3 290 column entries,
+# 2 640 exact and 650 duplicates that print the same code), and beside it the rows pin the Caps
+# column never being searched, the block table (keypad `1` vs main-row `1`, Undo in the main block,
+# eighteen keypad positions), the two Swedish layouts' six shifted disagreements, 1.62-cz's one code
+# above `$7F`, the ASCII fallback list and the Shift wrapper.
+step "resolver — character → position over all 22 layouts (#148)"
+if harness Debug check-resolver | tee "$stampdir/check-resolver.log"; then
+    debug_assertions=$(grep -c '   ok ' "$stampdir/check-resolver.log")
+    if harness Release check-resolver >"$stampdir/check-resolver-release.log" 2>&1; then
+        ok "resolver: $debug_assertions assertions, Debug and Release"
+    else
+        bad "resolver — the Release run failed, see $stampdir/check-resolver-release.log"
+    fi
+else
+    bad "resolver — see $stampdir/check-resolver.log"
+fi
+
 # ---- the SCU's register block (#133) -------------------------------------------------------
 # The block's read nets are a *decision* and no trace can carry it: a model that answers
 # `_regs[i]` for every address passes every digest and proves nothing about the part. This row

@@ -10,6 +10,9 @@
 //   check-cadence      #128/#129 — the byte instants on a track that is not 6 250 bytes, drive's included.
 //   check-view         #126 — the drive view's projection, in TheST.Emulator: the geometry, the seam,
 //                      the seek, the window and the splice, NoDisk — §6's E5 rows as assertions.
+//   check-resolver     #148 — character → position in the image's own table, over all 22 layouts:
+//                      the bijection, the Caps column never searched, the block table, the two se
+//                      layouts, 1.62-cz, the ASCII fallback list and the Shift wrapper. No engine.
 //   check-scu-trace    #132 — the witness: a per-wake trace of the System Control Unit, a committed
 //                      golden, the boot's hash chain, and a re-bless that prints its diff.
 //   check-mfp-trace    #132 — the same instrument for Timers and events.
@@ -57,6 +60,9 @@ internal static class Program
 
             case "check-view":
                 return ViewChecks.Run();
+
+            case "check-resolver":
+                return ResolverChecks.Run(args[1..]);
 
             case "check-disk":
                 return DiskChecks.Run();
@@ -228,6 +234,12 @@ internal static class Program
               check-disk                         #125: U300 and U301 in the machine — the decode, the
                                                  drives, the interrupt, the burst and no-disk
               check-view                         #126: the drive view's projection against §6's E5 rows
+              check-resolver [--data PATH]       #148: a character becomes a position in the image's own
+                                                 table — the 22 layouts' bijection, the Caps column never
+                                                 searched, the block (keypad 1 = $6D, main 1 = $02, $61
+                                                 main), the two se layouts, 1.62-cz, the ASCII fallback
+                                                 list and the Shift wrapper. Default data:
+                                                 research/keyboard-layouts.json
               check-loader                       #123: the five image readers, the geometry table, the
                                                  layout, the mask and the write-back store
               check-scu-registers                #133: the System Control Unit's register block — the
