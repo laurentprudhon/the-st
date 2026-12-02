@@ -4,8 +4,8 @@
 **2026-12-01 23:30 UTC**. The work is on branch **`140-device`** (pushed before this file), based on
 `9383989`; **`main` is at `5a3ae96`** and its pair is `d8fd571c… / 3dbfa0ed…`, so the branch must be
 rebased and the pair re-measured before anything merges (§6).
-**Ticket**: [#140](https://github.com/laurentprudhon/the-st/issues/140) — open. The landing is done; the
-pair's blessing is the owner's and was not given when this file was written.
+**Ticket**: [#140](https://github.com/laurentprudhon/the-st/issues/140) — **closed on the owner's word of
+2026-12-01**: the pair is blessed, the budget is 11 ms, and the branch is merged into `main`.
 **Session type**: a build plus two owner's rulings taken by voice (`clarify` timed out twice): the G8
 budget moved to 11 ms, and the SCU question was answered by measurement.
 
@@ -103,15 +103,18 @@ moved, §1) and on the budget before the re-cut, corpus "not run" (the corpus is
 
 ## 6. What remains, in order
 
-1. **The pair's blessing** — `boot --frames 1400`, digest `f59fc824…`, stream `7fa731ad…`, desktop text first
-   executed at frame 1 123 (was 602), 8 751 322 instructions (4 151 993), 30 274 560 digest words
-   (15 299 269), 174 940 472 records (88 650 694), 40 487.4 pops a frame (34 335.2). Posted on #140.
-2. **The rebase onto `main`** (only conflict: `scripts/cpu-shape-check.sh`'s `EXPECT_*`), then **re-measure
-   the canonical run and the four witness goldens** — `main`'s `#142`, ADR 0017 and `#94` placements are in the
-   CPU's path, so the bytes move again on their own.
+1. ~~The pair's blessing~~ — **given**, and re-measured on the rebased tip: `boot --frames 1400`, digest
+   `f5de0491…`, stream `ed9ba5d1…`, desktop text first executed at frame 1 123 (was 602), 8 751 322
+   instructions (4 151 993), 20 921 735 bus cycles, 30 284 013 digest words, 40 486.2 pops a frame.
+2. ~~The rebase onto `main`~~ — **done** (one conflict, `scripts/cpu-shape-check.sh`'s `EXPECT_*`), and the
+   canonical run and the four witness goldens re-measured on the tip: the desktop frame and the instruction
+   count unmoved, 764 fewer bus cycles from `#94`'s two placements, `scu` boot 4 153 287 wakes, `mfp` boot
+   82 962, both scripted legs unmoved.
 3. **Nothing left on G5** (§4): the SCU is cleared by a census, the row divides by machine-frame time with a
    +-0.5 % band and the catalogue carries the model's rounded 313 lines (626 HBL per two frames).
-4. Merge, close #140, one line in #131's *Decisions so far*; then #137's closure and #130's row 5.
+4. ~~Merge, close #140~~ — merged into `main` on the owner's word; one line in #131's *Decisions so far*.
+   Left for whoever takes them: **#137's closure** (its blocker is gone) and **#130's row 5** losing `GPIP5`
+   from its open half.
 
 ## 7. Traps this session paid for
 
