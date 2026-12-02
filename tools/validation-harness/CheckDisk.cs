@@ -185,7 +185,7 @@ internal static class DiskChecks
             .MoveB(0x07, 0xFF8800)       // select the PSG's register 7: the port directions
             .MoveB(0xFF, 0xFF8802)       // both ports outputs
             .MoveB(0x0E, 0xFF8800)       // register 14: port A's data
-            .MoveB(0xBC, 0xFF8802)       // bit 1 low = drive A selected, bit 0 low = side 0
+            .MoveB(0xBC, 0xFF8802)       // bit 1 low = drive A selected, bit 0 high = side 0 (IOA0 is active low)
             .Stop();
         bench.Run(Second);
 
@@ -211,13 +211,25 @@ internal static class DiskChecks
             .MoveB(0x07, 0xFF8800)
             .MoveB(0xFF, 0xFF8802)
             .MoveB(0x0E, 0xFF8800)
-            .MoveB(0xBD, 0xFF8802)       // bit 1 low, bit 0 high: drive A, side 1
+            .MoveB(0xBD, 0xFF8802)       // bit 1 low, bit 0 high: drive A, side 0
             .Stop();
         bench.Run(Second);
-        Check(bench.Machine.Disk.SelectedDrive == 0 && bench.Machine.Disk.Drive(0).SideSelected
-                && bench.Machine.Disk.Drive(1).SideSelected,
-            "the side select is one line to both drives, and bit 0 high is side 1",
-            "both drives report side 1 — the same line reaches both connectors");
+        Check(bench.Machine.Disk.SelectedDrive == 0 && !bench.Machine.Disk.Drive(0).SideSelected
+                && !bench.Machine.Disk.Drive(1).SideSelected,
+            "the side select is one line to both drives, and bit 0 high is side 0 (IOA0 is active low)",
+            "both drives report side 0 — the same line reaches both connectors");
+
+        bench = new Bench();
+        bench
+            .MoveB(0x07, 0xFF8800)
+            .MoveB(0xFF, 0xFF8802)
+            .MoveB(0x0E, 0xFF8800)
+            .MoveB(0xBC, 0xFF8802)       // bit 1 low, bit 0 low: drive A, side 1
+            .Stop();
+        bench.Run(Second);
+        Check(bench.Machine.Disk.Drive(0).SideSelected && bench.Machine.Disk.Drive(1).SideSelected,
+            "and bit 0 low is side 1 — the polarity EmuTOS's convert_drive_and_side and Hatari's FDC_SetDriveSide both write",
+            "both drives report side 1");
 
         bench = new Bench();
         bench
@@ -246,7 +258,7 @@ internal static class DiskChecks
             .MoveB(0x07, 0xFF8800)
             .MoveB(0xFF, 0xFF8802)
             .MoveB(0x0E, 0xFF8800)
-            .MoveB(0xBC, 0xFF8802)       // drive A, side 0
+            .MoveB(0xBC, 0xFF8802)       // drive A, side 0 (bit 0 high)
             .MoveW(0x0000, 0xFF8606)     // the FDC's command register
             .MoveB(0x08, 0xFF8604)       // Restore, h = 1 (no spin-up wait)
             .Stop();
@@ -322,7 +334,7 @@ internal static class DiskChecks
             .MoveB(0x07, 0xFF8800)
             .MoveB(0xFF, 0xFF8802)
             .MoveB(0x0E, 0xFF8800)
-            .MoveB(0xBC, 0xFF8802)       // drive A on the board's selects, side 0
+            .MoveB(0xBC, 0xFF8802)       // drive A on the board's selects, side 0 (bit 0 high)
             .Stop();
         requesting.Run(Second);
         var rdisk = requesting.Machine.Disk;
@@ -382,7 +394,7 @@ internal static class DiskChecks
             .MoveB(0x07, 0xFF8800)
             .MoveB(0xFF, 0xFF8802)
             .MoveB(0x0E, 0xFF8800)
-            .MoveB(0xBC, 0xFF8802)       // drive A, side 0
+            .MoveB(0xBC, 0xFF8802)       // drive A, side 0 (bit 0 high)
             .MoveB(0x00, 0xFF860D)       // DMA pointer $080000: low, mid, high
             .MoveB(0x00, 0xFF860B)
             .MoveB(0x08, 0xFF8609)
@@ -476,7 +488,7 @@ internal static class DiskChecks
             .MoveB(0x07, 0xFF8800)
             .MoveB(0xFF, 0xFF8802)
             .MoveB(0x0E, 0xFF8800)
-            .MoveB(0xBC, 0xFF8802)       // drive A, side 0
+            .MoveB(0xBC, 0xFF8802)       // drive A, side 0 (bit 0 high)
             .MoveB(0x00, 0xFF860D)       // DMA pointer $080000: low, mid, high
             .MoveB(0x00, 0xFF860B)
             .MoveB(0x08, 0xFF8609)
@@ -594,7 +606,7 @@ internal static class DiskChecks
             .MoveB(0x07, 0xFF8800)
             .MoveB(0xFF, 0xFF8802)
             .MoveB(0x0E, 0xFF8800)
-            .MoveB(0xBC, 0xFF8802)       // drive A, side 0
+            .MoveB(0xBC, 0xFF8802)       // drive A, side 0 (bit 0 high)
             .MoveB(0x00, 0xFF860D)       // DMA pointer $080000
             .MoveB(0x00, 0xFF860B)
             .MoveB(0x08, 0xFF8609)

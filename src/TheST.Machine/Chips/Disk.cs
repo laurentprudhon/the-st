@@ -338,7 +338,15 @@ public sealed class Disk : Chip, IFdcSignals
         }
 
         _fdc.SelectDrive(instant, selected >= 0);
-        _fdc.SelectSide(instant, (port & 0x01) != 0);
+        // IOA0 is the side select and it is **active low**: bit 0 high is side 0, bit 0 low is
+        // side 1. Two primary sources agree and the machine read the other way until #127:
+        // EmuTOS's `convert_drive_and_side` starts from 0x07 (`side 0`) and clears bit 0 for
+        // side 1 (`roms/emutos-1.4/src/bios/floppy.c`), and Hatari's `FDC_SetDriveSide` computes
+        // `Side = (~io_porta_new) & 0x01` (`hatari/src/fdc.c`). With the polarity inverted every
+        // in-machine read of side 0 landed on side 1 — measured by the boot's boot-sector read:
+        // TOS asked for track 0 sector 1 side 0 sixteen times and the controller answered the
+        // zeros of side 1, so the checksum could never pass.
+        _fdc.SelectSide(instant, (port & 0x01) == 0);
         _fdc.SelectDensity(instant, true);      // the ST's drives are double density only
     }
 
