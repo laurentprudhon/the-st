@@ -1,5 +1,24 @@
 # Handoff — #125: the disk is in the machine; the boot with a mounted image is still owed
 
+> **Addendum, later the same day — read this before anything below.** The tree moved 131 commits and
+> three of this file's statements are now history:
+>
+> - **The MFP half is built.** `#140` (`c64c40a scu(#140): GPIP5 and the read-multiplexer`, and the
+>   ACSI face) wired `I05` on the datasheet's terms and `Chips/TimersAndEvents.cs` now consumes
+>   `Wires.FloppyDone` itself; `check-disk` grew to **34 assertions** and the one that said "not wired
+>   yet" is gone. The measurement below still explains why #125 could not land it alone.
+> - **The disk boot works.** `boot --frames 900 --floppy blank-9spt.st`: **512 bursts** (16 sectors)
+>   through the SCU, FDC idle, 0 dropouts, desktop at **787** — faster than the empty-drive path,
+>   because a valid-but-unbootable disk completes the probe instead of being timed out. The 11 ms
+>   abort below was #140's two halves, not a TOS quirk.
+> - **The pair is blessed with the drive detection in it.** Today's `origin/main` boots to the desktop
+>   at **1123** with `_drvbits=$03`, digest `4b4900b8…`, stream `721b7cae…` — the campaign's own fold.
+>   The "awaiting a re-bless" sentence below is satisfied de facto.
+>
+> What this file still owns: the two model choices (one FIFO, the computed burst), the FDC fixes, and
+> the two handoff premises that were wrong. The *slices* it lists are now `#127`'s (`$9x`
+> multi-sector reads are on the path to a bootable TOS disk; the write direction is its write-back).
+
 Written 2026-11-29, at the end of the #95 §3 / #125 session. Supersedes
 `/opt/data/handoffs/the-st-95-125-disk-wiring.md`, whose plan this session executed and whose two
 premises the measurements corrected (below, "What the handoff had wrong").
