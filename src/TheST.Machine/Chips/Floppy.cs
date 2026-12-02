@@ -172,10 +172,11 @@ public sealed class Floppy : Chip
     public long UnsupportedCommands { get; private set; }
 
     /// <summary>
-    /// <c>m</c> = 1 on a Read Sector (<c>$9x</c>): the model reads the one sector and stops. A
-    /// multiple-sector read ends on the DMA's sector count, which is #125's register, so the "until
-    /// the counter runs out" half cannot be answered here; the opcode is served as <c>$8x</c> and
-    /// counted, so the difference is visible in the record rather than implied.
+    /// <c>m</c> = 1 on a Read Sector (<c>$9x</c>): the loop reads consecutive sectors, one per
+    /// <see cref="IFdcSignals.SectorCount"/> until the DMA's terminal count reaches zero — the
+    /// part's own input on this board, which is why the seam carries it. Set on a bench with no
+    /// DMA (the seam is null) the command serves the one sector and stops, because no counter
+    /// exists to end it.
     /// </summary>
     public long MultipleSectorReads { get; private set; }
 
@@ -817,36 +818,59 @@ public sealed class Floppy : Chip
             return;
         }
 
-        _result = (byte)((_drive.WriteProtected ? FdcStatus.WriteProtected : 0) | (deleted ? FdcStatus.RecordType : 0));
-
-        // The sector's CRC covers A1A1A1 + the data mark + the 512 bytes; a mismatch is the
-        // datasheet's CRC ERROR and the transfer still happens.
-        if (!DataCrcOk(dataMark))
+        long end = dataStart;
+        while (true)
         {
-            _result |= FdcStatus.CrcError;
-        }
+            _result = (byte)((_drive.WriteProtected ? FdcStatus.WriteProtected : 0) | (deleted ? FdcStatus.RecordType : 0));
 
-        _transferOffset = dataMark + 1;        // the data mark itself is not a transferred byte
-        _transferBytes = SectorTransferBytes;
-        _transferStart = dataStart;
+            // The sector's CRC covers A1A1A1 + the data mark + the 512 bytes; a mismatch is the
+            // datasheet's CRC ERROR and the transfer still happens.
+            if (!DataCrcOk(dataMark))
+            {
+                _result |= FdcStatus.CrcError;
+            }
 
-        // DRQ rises on the data field's first byte: the level the DMA's FIFO fill is clocked by
-        // (pin 27). It is a level over the transfer, not one record a byte — the byte positions
-        // are arithmetic and the reader computes them (`Floppy.Transfer`).
-        _signals?.Request(true, dataStart);
+            _transferOffset = dataMark + 1;        // the data mark itself is not a transferred byte
+            _transferBytes = SectorTransferBytes;
+            _transferStart = dataStart;
+            _served = -1;
 
-        // The command ends 24 µs after the last CRC byte, and that byte has its own instant on this
-        // track: the instant of the byte at the transfer's end offset, computed from the index — not
-        // 514 × 1 024 from dataStart, which on a 6 283-byte track drifts 5.4 ticks a byte inside the
-        // transfer and 2 765 ticks over it.
-        long end = ByteInstant(_transferOffset + _transferBytes, dataStart) + CompletionDelayTicks;
+            // DRQ rises on the data field's first byte: the level the DMA's FIFO fill is clocked by
+            // (pin 27). It is a level over the transfer, not one record a byte — the byte positions
+            // are arithmetic and the reader computes them (`Floppy.Transfer`).
+            _signals?.Request(true, dataStart);
 
-        // The data field is over at the first CRC byte: DRQ falls there, while the command still
-        // has 24 µs to run.
-        _signals?.Request(false, ByteInstant(_transferOffset + DataBytes, dataStart));
-        if (!await SettleAt(end))
-        {
-            return;
+            // The command ends 24 µs after the last CRC byte, and that byte has its own instant on this
+            // track: the instant of the byte at the transfer's end offset, computed from the index — not
+            // 514 × 1 024 from dataStart, which on a 6 283-byte track drifts 5.4 ticks a byte inside the
+            // transfer and 2 765 ticks over it.
+            end = ByteInstant(_transferOffset + _transferBytes, dataStart) + CompletionDelayTicks;
+
+            // The data field is over at the first CRC byte: DRQ falls there, while the command still
+            // has 24 µs to run.
+            _signals?.Request(false, ByteInstant(_transferOffset + DataBytes, dataStart));
+            if (!await SettleAt(end))
+            {
+                return;
+            }
+
+            // Multiple sectors: the part advances its own sector register and re-runs the search from
+            // the instant the last sector ended, while the DMA's terminal count still has sectors in
+            // it. With no DMA on the bench there is no counter, so the command is the single sector it
+            // always was. Every wait goes through SettleAt, so a `$D0` mid-transfer stops the loop
+            // exactly as it stops the single-sector path.
+            int remaining = _signals?.SectorCount ?? 0;
+            if ((command & 0x10) == 0 || remaining <= 0)
+            {
+                break;
+            }
+
+            _register[2] = (byte)(_register[2] + 1);
+            if (!Search(end, _register[1], _register[2], out dataMark, out dataStart, out deleted, out _))
+            {
+                await RecordNotFound(end, keepMotor);
+                return;
+            }
         }
 
         Complete(end, keepMotor);
@@ -1715,6 +1739,15 @@ public interface IFdcSignals
 
     /// <summary><c>INTRQ</c>: high from a command's completion until a status read or a new command.</summary>
     void Interrupt(bool asserted, long instant);
+
+    /// <summary>
+    /// The DMA's terminal count — the sector count at <c>$FF8604</c> with mode bit 4 set, which the
+    /// part decrements once per 512 bytes. It is the controller's own input on this board: a
+    /// multiple-sector command (<c>$9x</c>/<c>$B0</c>) ends when it reaches zero, which is why the
+    /// loop asks the board rather than deciding for itself. Hatari's <c>FDC_DMA_GetSectorCount</c>
+    /// is the same shape.
+    /// </summary>
+    int SectorCount { get; }
 }
 
 /// <summary>

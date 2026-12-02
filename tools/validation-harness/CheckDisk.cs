@@ -45,6 +45,7 @@ internal static class DiskChecks
         Interrupt();
         Acsi();
         Burst();
+        MultiSector();
         NoDisk();
 
         Console.WriteLine();
@@ -456,6 +457,114 @@ internal static class DiskChecks
         Check(disk.Fdc.Interrupts >= 1 && disk.Dropouts == 0,
             "the sector's command completed with no dropped block",
             $"{disk.Fdc.Interrupts} INTRQ edge(s), {disk.Dropouts} dropout(s)");
+
+        Console.WriteLine();
+    }
+
+    // =========================================================================================
+    // G. Multiple-sector reads (#127): one $9x command, the part advancing its own sector
+    //    register, the DMA's terminal count ending the loop — and the count proving the loop
+    //    ran, not a belief about TOS.
+    // =========================================================================================
+    static void MultiSector()
+    {
+        Console.WriteLine("Multiple sectors — one $9x command, the DMA's count ending the loop");
+
+        var bench = new Bench(media: true);
+        bench
+            .MoveB(0x07, 0xFF8800)
+            .MoveB(0xFF, 0xFF8802)
+            .MoveB(0x0E, 0xFF8800)
+            .MoveB(0xBC, 0xFF8802)       // drive A, side 0
+            .MoveB(0x00, 0xFF860D)       // DMA pointer $080000: low, mid, high
+            .MoveB(0x00, 0xFF860B)
+            .MoveB(0x08, 0xFF8609)
+            .MoveW(0x0010, 0xFF8606)     // the sector count register
+            .MoveB(0x03, 0xFF8604)       // three sectors
+            .MoveW(0x0002, 0xFF8606)     // the FDC's track register
+            .MoveB(0x00, 0xFF8604)       // track 0
+            .MoveW(0x0004, 0xFF8606)     // the FDC's sector register
+            .MoveB(0x01, 0xFF8604)       // starting at sector 1
+            .MoveW(0x0000, 0xFF8606)     // the command register, and the read direction
+            .MoveB(0x90, 0xFF8604)       // Read Sector multiple, 6-revolution spin-up
+            .Stop();
+        bench.Run(4 * Second);
+
+        var machine = bench.Machine;
+        var disk = machine.Disk;
+        var scu = machine.SystemControlUnit;
+
+        Check(disk.Fdc.MultipleSectorReads == 1 && disk.Fdc.SectorRegister == 3,
+            "one $9x command reads sectors 1, 2 and 3 — the part advances its sector register once per sector it goes on to read",
+            $"MultipleSectorReads = {disk.Fdc.MultipleSectorReads}, sector register = {disk.Fdc.SectorRegister} (started at 1, terminal count after the third)");
+
+        Check(disk.Bursts == 96 && scu.DiskBursts == 96,
+            "three sectors are 96 bursts through the SCU, one DRQ level each",
+            $"{disk.Bursts} bursts raised by the controller, {scu.DiskBursts} performed by the SCU");
+
+        Check(disk.SectorCount == 0 && (disk.Status(machine.Engine.MachineTime) & Disk.StatusCountNotZero) == 0,
+            "the DMA's terminal count ends the command: three decrements, bit 1 falling",
+            $"count = {disk.SectorCount}, status = ${disk.Status(machine.Engine.MachineTime):X4}");
+
+        uint expected = 0x080000 + (3 * Disk.SectorBytes);
+        Check(scu.DmaAddress == expected,
+            "the counter advanced one sector a command's sector — 1 536 bytes in all",
+            $"DMA address = ${scu.DmaAddress:X6}, expected ${expected:X6}");
+
+        int mismatched = 0;
+        int firstBad = -1;
+        for (int sector = 1; sector <= 3; sector++)
+        {
+            for (int index = 0; index < Disk.SectorBytes; index++)
+            {
+                uint address = (uint)(0x080000 + ((sector - 1) * Disk.SectorBytes) + index);
+                if (machine.PeekByte(address) == DiskLayout.Payload(sector, index))
+                {
+                    continue;
+                }
+
+                mismatched++;
+                if (firstBad < 0)
+                {
+                    firstBad = (sector - 1) * Disk.SectorBytes + index;
+                }
+            }
+        }
+
+        Check(mismatched == 0,
+            "the 1 536 bytes in RAM are sectors 1, 2 and 3 in machine order",
+            $"{mismatched} mismatched{(firstBad < 0 ? string.Empty : $", first at +{firstBad}")}");
+
+        Check(disk.Fdc.Interrupts == 1 && disk.Fdc.Commands == 1,
+            "one command, one INTRQ — the interrupt is the command's, not the sector's",
+            $"{disk.Fdc.Commands} command(s), {disk.Fdc.Interrupts} INTRQ edge(s)");
+
+        // The same count under a single-sector command is not the command's: $88 reads one sector
+        // and leaves the counter at two. That is the row that separates the loop from the register.
+        var single = new Bench(media: true);
+        single
+            .MoveB(0x07, 0xFF8800)
+            .MoveB(0xFF, 0xFF8802)
+            .MoveB(0x0E, 0xFF8800)
+            .MoveB(0xBC, 0xFF8802)
+            .MoveB(0x00, 0xFF860D)
+            .MoveB(0x00, 0xFF860B)
+            .MoveB(0x08, 0xFF8609)
+            .MoveW(0x0010, 0xFF8606)
+            .MoveB(0x03, 0xFF8604)       // three sectors loaded, as a multiple read would
+            .MoveW(0x0002, 0xFF8606)
+            .MoveB(0x00, 0xFF8604)
+            .MoveW(0x0004, 0xFF8606)
+            .MoveB(0x01, 0xFF8604)
+            .MoveW(0x0000, 0xFF8606)
+            .MoveB(0x80, 0xFF8604)       // Read Sector, one only
+            .Stop();
+        single.Run(4 * Second);
+
+        Check(single.Machine.Disk.Bursts == 32 && single.Machine.Disk.SectorCount == 2
+            && single.Machine.Disk.Fdc.SectorRegister == 1,
+            "a $88 command reads its one sector and leaves the counter and the register alone",
+            $"bursts = {single.Machine.Disk.Bursts}, count = {single.Machine.Disk.SectorCount}, sector register = {single.Machine.Disk.Fdc.SectorRegister}");
 
         Console.WriteLine();
     }
