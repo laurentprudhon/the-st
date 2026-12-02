@@ -524,7 +524,8 @@ light pen's `$FF9220`/`$FF9222` are the same chip's.
 > (`:445`) and, in `setvalue_fdc`, named the **AJAX** controller (`:491`). Corrected, the block answers the
 > empty port (`$FF` at `$FF9201`, `$FFFF` at the word), and the guest keeps 8-bit DMA sound and the WD1772.
 > The cost is the canonical boot pair: three instructions fewer of 8 751 322, the desktop still first
-> executed at frame 1 123 — **the owner's re-bless, asked on #147 with both shas**.
+> executed at frame 1 123 — **blessed by the owner on 2026-12-02** (`c637ed7a…` / `bfff33b1…`, asked on
+> #147 with both shas and the parent's own boot).
 
 **What the block answers, and what the model does not emulate.** Two rulings, in order. The 2026-11-01 defer
 said `$FF9200`/`$FF9202` were to be implemented and the ADC stubbed; the owner's instruction of 2026-12-01

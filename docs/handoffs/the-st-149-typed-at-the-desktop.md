@@ -37,9 +37,9 @@ machine's drained instant, and the boot's own handshake runs on the part. Then `
 harness posts the host's characters at a fixed frame boundary through #148's resolver into `Controllers.Press`
 (one character at a time, stamped with the machine's drained instant), and the row reads TOS's keyboard buffer
 back through the booted image's `.sym`. Two images (etos256uk, etos256fr) type the same host characters and
-produce the image's own characters. **The canonical pair moves and this is the owner's re-bless** — quote both
-shas, the counts and frames_to_desktop, posted on #147 AND #149 (the first ask, on #147, is the port block's 3
-instructions; this stage's is the transmitter's), or ask once for both if he prefers.
+produce the image's own characters. **The canonical pair moves again and this is the owner's re-bless** — #147's 3 instructions (the port
+block's DIP probe) were blessed on 2026-12-02 and `EXPECT_DIGEST`/`EXPECT_STREAM` carry that pair; this
+stage's movement is the transmitter's, so quote both new shas, the counts and frames_to_desktop on #149.
 
 Record: resolution comment on #149 with the check's own lines pasted from runs/<stamp>/, close, one line on
 #144's Decisions so far (the map's destination reached), a comment on #152 naming what it inherits, stamp
@@ -66,10 +66,11 @@ this handoff and write the successor (the map is then done; the next frontier is
 - **Gate `runs/20261202T224912Z`**: **808 `ok` rows, one red — `G8: 12.74 ms`** at n 799 under another
   session's load (`loadavg` 3.5–4.0 during the row; `pops_per_frame` 37 500.9 unchanged). Parent series at the
   same load: 11.58 / 11.09 ms against the child's 11.28 / 11.20 — both sides above the 11.0 budget.
-- **The canonical pair, awaiting the blessing**: `c637ed7a…` / `bfff33b1…`, `frames_to_desktop=1123`,
-  `instructions=8751319`, 40 486.2 pops a frame, on `boot --frames 1400`. The parent `4d9f931` is
-  `4b4900b8…` / `721b7cae…` with 8 751 322. `scripts/cpu-shape-check.sh`'s `EXPECT_DIGEST`/`EXPECT_STREAM`
-  **still carry the parent's pair** — the fold row is red on purpose.
+- **The canonical pair, blessed by the owner on 2026-12-02**: `c637ed7a…` / `bfff33b1…`,
+  `frames_to_desktop=1123`, `instructions=8751319`, 40 486.2 pops a frame, on `boot --frames 1400`. The
+  parent `4d9f931` was `4b4900b8…` / `721b7cae…` with 8 751 322 (the `#147` port block's 3 instructions).
+  `scripts/cpu-shape-check.sh`'s `EXPECT_DIGEST`/`EXPECT_STREAM` carry the blessed pair — **#149 moves it
+  again and owes its own ask** (a real transmitter: the boot's second `$80 $01` write spins 40 960 ticks).
 - `check-controllers` prints **59** assertions and ends `controllers PASS`; `check-acia` **40**;
   `check-resolver` is #148's (`d141ce8`, all 22 layouts).
 - The corpus: `tests/680x0/mame` is not in a fresh worktree — symlink it
@@ -162,8 +163,8 @@ If a slice does not fit one sitting, the split is (wiring) then (typing + read-b
 4. `etos256fr` types the same host characters and yields the French image's characters.
 5. Debug and Release build with 0 warnings; the Release assemblies carry no `Digest` member and no
    `ASSERTION` literal.
-6. The pair's ask: both shas, the word counts, `frames_to_desktop`, on #147 and #149 (or one ask for both, said
-   so).
+6. The pair's ask: both shas, the word counts, `frames_to_desktop`, posted on #149 with the parent's own
+   boot — #147's ask is spent (blessed 2026-12-02), this one is the transmitter's.
 7. The gate's stamp, its `ok` row count and any red row's parent series.
 8. Record order: the check's lines pasted from `runs/<stamp>/`; the closure comment on #149; close; one line
    on #144's *Decisions so far* naming the destination reached; the stamp on this file; the successor handoff

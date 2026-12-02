@@ -232,7 +232,7 @@ bookkeeping field that turned out to be a latch).
 ## 6. The bar every landing holds
 
 - `--corpus mame`: **317 500 / 317 500** state **and** exact-clock `317 500` — one oracle, both columns.
-- `boot --frames 1400` from the repo root: `run.digest` `4b4900b8…` / `run.stream` `721b7cae…`, the
+- `boot --frames 1400` from the repo root: `run.digest` `c637ed7a…` / `run.stream` `bfff33b1…`, the
   **desktop text first executed at frame 1123**, 40 486.2 pops a frame (re-blessed ten times by the owner —
   `#92`'s `RESET` placements, FINDINGS row 82, `#94`'s bit operations, row 83, its shifts and rotates,
   row 84, its `MOVEM`, row 85, its `LEA`/`PEA`, row 86, `#125`'s drive detection, 2026-11-30, which is
@@ -243,7 +243,10 @@ bookkeeping field that turned out to be a latch).
   **ordering** that moved and nothing else, `#130`'s video and controllers, 2026-12-02, a *record* movement
   whose pair never reached these constants (main's fold row was red until #150's landing), and `#150`'s
   24-bit bus address, 2026-12-02, a **record** whose only mover is the boot ROM's five `$FFFF80xx` address
-  records). The desktop figure is the frame the guest **executes**
+  records, and `#147`'s port block, 2026-12-02, the fifth shape again — a **load's** answer, the pulled-up
+  idle `$FF` where Sound's flat `$00` used to tell EmuTOS's `detect_dip_switches` that DIP bit 7 was off:
+  8 751 322 → **8 751 319** instructions, desktop 1123, every other count unchanged). The desktop figure is
+  the frame the guest **executes**
   the desktop's text, read from the instruction observer — the old `frames_to_desktop` was a once-a-frame
   PC sample and measured the sample grid (#141). The run ends 150 frames after that frame, so two trees of
   one machine run the same number of frames and G8's `frame_n` comparison compares something.
@@ -278,8 +281,8 @@ It prints one table and exits 0 only if all four rows hold. The run of 2026-11-2
 
 1. **corpus mame** — the gate, both columns: `--corpus mame` state 317 500 of 317 500 *and* exact-clock
    317 500. A ticket that cannot hold both does not land.
-2. **folds** — a Debug `boot --frames 1400` **from the repo root**: `run.digest` `4b4900b8…` /
-   `run.stream` `721b7cae…` with the frame the guest first **executes** the desktop's text (1123, read from
+2. **folds** — a Debug `boot --frames 1400` **from the repo root**: `run.digest` `c637ed7a…` /
+   `run.stream` `bfff33b1…` with the frame the guest first **executes** the desktop's text (1123, read from
    the instruction observer) and the pops a frame (40 486.2) quoted; the once-a-frame PC sample
    (`desktop_frames_sampled`: 640 on the parent, 1126 here) is printed beside them and never gated (#141).
    `1400` frames because `#140` made the device probing honest: the desktop arrives after EmuTOS has waited

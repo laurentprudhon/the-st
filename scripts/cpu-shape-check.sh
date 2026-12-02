@@ -115,8 +115,19 @@ EXPECT_MAME_FILES=127
 # cycles, 30 284 013 digest words, 40 486.2 pops a frame and the desktop text first executed at 1 123 are
 # `#138`'s row's exactly; `#150`'s first difference is batch 14 of 30 284 013 with the instant window
 # unmoved. **Blessed on the owner's word of 2026-12-02**, asked with both shas and the parent's own boot.
-EXPECT_DIGEST=4b4900b8
-EXPECT_STREAM=721b7cae
+# Re-blessed 2026-12-02 for `#147` (the port block decodes to Controllers), on `1e4b9d8`. A **load's
+# answer** moved and nothing else: EmuTOS's `detect_dip_switches` probes `$FF9201` through
+# `check_read_byte` (`roms/emutos-1.4/src/bios/machine.c:339`) and `setvalue_swi` reads `$FF9200`'s word
+# (`:355`). The range used to answer **Sound's** flat register — `$00` at every address — which told the
+# guest DIP bit 7 was off: it cleared `SND_8BIT` from the `_SND` cookie (`:445`) and named an **AJAX** FDC
+# (`:491`). Corrected it answers the pulled-up idle `$FF` / the empty port, and the guest keeps 8-bit DMA
+# sound and the WD1772. `instructions` **8 751 322 → 8 751 319**, `frames_to_desktop` 1 123, 20 921 735 bus
+# cycles, 30 284 013 digest words and 40 486.2 pops a frame unchanged; the first difference is batch 55 559
+# of 30 284 013 (instant ≈ 1 510 648), the `tst.b` after `check_read_byte($FF9201)` with Z set on the parent
+# and N on the child. **Blessed on the owner's word of 2026-12-02** (*"bless"*, on #147, with both shas and
+# the parent's own boot). `#149`'s wiring moves it again and owes its own ask.
+EXPECT_DIGEST=c637ed7a
+EXPECT_STREAM=bfff33b1
 EXPECT_DESKTOP=1123
 G8_SLACK=0.3
 G8_BUDGET=11.0
