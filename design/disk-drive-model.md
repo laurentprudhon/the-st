@@ -418,6 +418,9 @@ r(0) = 39.5000   r(79) = 24.6875   r(81) = 24.3125
 | write bytes, ID, CRC, gap window | **exact** at the byte level | the FDC's stream; the block model |
 | write splice | **marked**; exact phase unknown | A6/A9 |
 | erase | **500 µs/1 ms** default; trim flag | A10 |
+| write through the DMA | **exact bytes**; one FIFO, each block pulled at its last byte's instant | #127; `Disk.Supply`, `SystemControlUnit.ReadDiskBurst`; the two-buffer prefill is D10 |
+| multiple-sector commands (`$9x`/`$B0`) | **end on the DMA's terminal count**, the part advancing its own sector register | a model choice: the part has no count pin, and Hatari's loop reads on to RNF (`hatari/src/fdc.c` `FDCEMU_RUN_READSECTORS_MULTI`) — the divergence is recorded, not copied |
+| side select (`IOA0` of PSG port A) | **active low**: bit high = side 0, bit low = side 1 | `convert_drive_and_side` (EmuTOS), `FDC_SetDriveSide` (Hatari); #127 corrected the model's inverted reading |
 | analogue, coercivity, residual, wear | **not modelled** | A1–A3, A5 |
 
 ## 8. Decisions (owner)

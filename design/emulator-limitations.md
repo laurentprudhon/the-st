@@ -119,6 +119,14 @@ document that the study did not use.
 | D11 | What the reserved mode bits (0 and 5) do, and whether bit 6 is ignored at the pin or only in the models | **`open`** | Three emulators ignore the three bits and no document assigns them (`research/dma-controller-implementation.md` §5.5). A write-and-read on a real chip answers it in one line; nothing in our model depends on it. |
 | D12 | Why `DRQ` is measurably shorter on the last two bytes of a sector | **`open`** | The field literature records the irregularity and no document explains it; it is where the FIFO's flush meets the device's last request (`research/dma-controller-implementation.md` §8). A scope on `DRQ` across a sector boundary with a known image measures the two-byte tail. |
 
+> **2026-12-02, #127 — the write direction landed, D10 stays open.** `Disk.Supply` pulls each
+> sixteen-byte block *from* memory through `SystemControlUnit.ReadDiskBurst` and hands its bytes to
+> the controller's data register at the block's own instants; a sector written from RAM and read back
+> into a different window round-trips byte for byte (`check-disk`, the write-direction rows). The
+> model still has **one** FIFO: nothing prefills two blocks before the gate opens, so D10's 32-byte
+> prefill and its grant remain the part of this path no instrument here measures. The row is not
+> closed by the landing.
+
 ## 5. Machine-level questions
 
 | # | question | state | what settles it |
