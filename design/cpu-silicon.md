@@ -134,7 +134,7 @@ The inventory is ADR 0015 §4 (adopt / derive / delete / time / plumbing); this 
 | `_au` | `AU`, `AUH`, `AUL` | §5.2, §10.1 | Registers (`AU`) / Address (the halves and the adder) | **the hardware's program counter**; `PC` is a view |
 | `_at` | `AT` | §5.2 | Registers (`AT`) / Address (its lane) | the address of the word in `IR`; a jump's target |
 | `_dt` | `DT` | §5.2 | Registers | the last accessed address/operand |
-| `_aob` | `AOB` | §5.2 | Registers (`AOB`) / Address (its lane) / Pins (`A1–A23`) | what goes out on the pads; a fault's address |
+| `_aob` | `AOB` | §5.2 | Registers (`AOB`) / Address (its lane) / Pins (`A1–A23`) | the address the adder produced, 32 bits (a fault's frame saves it); the pads carry its low 24 — `Cycle` masks at the pin (#150) |
 | `_dbin`, `_dob` | `DBIN`, `DOB` | §5.2 | Registers / Data (their lanes) / Pins (`D0–D15`) | the read's latch, the write's buffer |
 | `_aluo`, `_alub`, `_alue` | `ALUO`, `ALUB`, `ALUE` | §5.2, §10.1 | Registers (`ALUO`/`ALUB`/`ALUE`) / Data (the ALU and the shift pair) | 16 bits each; the shift pair is `ALUO`:`ALUE` |
 | `_isr` | `ISR` (the ALU's flag latch) | §5.2, §5.3 | Registers / Data (the matrix writes it) | a *stage* of `PSW`'s flags, not `PSW` |

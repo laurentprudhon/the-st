@@ -529,8 +529,16 @@ public sealed partial class M68000 : Chip
 
         long asserted = Clock;
 
-        // the pads' buffers: AOB is the level the address lines take, DOB what the part drives for a
-        // write (and nothing for a read, where the slave owns the lanes)
+        // #150: the pads carry `A1`–`A23` and no `A24`–`A31`, so the bus address is 24 bits however
+        // wide the register that supplied it — the reference reads a vector's handler at the value's
+        // low 24 bits (`86F6B54C` → `F6B54C`). The mask is the **pads'**, never the registers': `PC`
+        // and `AU` keep 32 bits (the corpus's `final.pc` is `86F6B54C`) and so does `AOB`'s latch,
+        // which is the value a fault's frame saves (`_faultAddress`, below).
+        uint busAddress = address & 0x00FFFFFF;
+
+        // the pads' buffers: AOB holds the address the adder produced, the full 32 bits, while the
+        // lines carry its low 24; DOB is what the part drives for a write (and nothing for a read,
+        // where the slave owns the lanes)
         LatchAob(address);
         _dob = isWrite ? writeData : (ushort)0;
 
@@ -539,11 +547,11 @@ public sealed partial class M68000 : Chip
         ushort control = (ushort)(
             (isWrite ? 0x0100 : 0) |
             ((size == 0 ? 0 : 1) << 4) |
-            ((address & 1) != 0 ? 1 : 0) |
+            ((busAddress & 1) != 0 ? 1 : 0) |
             (FunctionCode(access) << 12));
 
-        Write(asserted, Wires.Bus, 0xFF00, (ushort)(address >> 16));
-        Write(asserted, Wires.Bus, 0xFFFE, (ushort)(address & 0xFFFE));
+        Write(asserted, Wires.Bus, 0xFF00, (ushort)(busAddress >> 16));
+        Write(asserted, Wires.Bus, 0xFFFE, (ushort)(busAddress & 0xFFFE));
         Write(asserted, Wires.Bus, 0xFFFF, control);
         Write(asserted, Wires.Bus, 0xFFFF, isWrite ? writeData : (ushort)0);
 
@@ -565,7 +573,7 @@ public sealed partial class M68000 : Chip
         _dt = isWrite ? writeData : data;   // the last operand transferred, either direction
 
 #if DEBUG
-        Emulator.CycleObserver?.Invoke(isWrite, FunctionCode(access), address, isWrite ? writeData : data);
+        Emulator.CycleObserver?.Invoke(isWrite, FunctionCode(access), busAddress, isWrite ? writeData : data);
 #endif
 
         // the release: AS high, and Z on the data lanes — a record of its own, and the lane that
