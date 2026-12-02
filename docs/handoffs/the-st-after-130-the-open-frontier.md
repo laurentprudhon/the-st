@@ -1,9 +1,9 @@
 # the-st — after #130: the chips' residue is closed, the pair awaits a word, and the frontier is the input path
 
-> **AFTER #130 (2026-12-02) — the ticket is open only on the pair's blessing.** The code is `9a66dce`, the book `7bda9e8`, the witnesses `398cfc5` (rebased onto
+> **AFTER #130 (2026-12-02) — #130 is closed and its pair blessed.** The code is `9a66dce`, the book `7bda9e8`, the witnesses `398cfc5` (rebased onto
 > `origin/main` `c84ea60`, #146's keyboard; #131 on #32 on #140 behind it). Gate `runs/20261202T063940Z` **PASS**, exit 0, G8 **10.70 ms** at n 799 (load 1.23); the parent-versus-child series is in §2. Rows: `check-video` 17
-> assertions, six reverts seen red (§1). The blessing request is on the issue and **unanswered** — §2.
-> **The pair moved by exactly one record and is NOT blessed yet — §2 is the question the owner still owes.**
+> assertions, six reverts seen red (§1). The pair was blessed by the owner the same day (§2).
+> **The pair moved by exactly one record and was blessed the same day; the front is the input path — §4.**
 > Successor: the input path's map, [#144](https://github.com/laurentprudhon/the-st/issues/144), whose next
 > stage is [#146](https://github.com/laurentprudhon/the-st/issues/146) (in flight in another session's
 > worktree) — §4.

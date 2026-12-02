@@ -1,6 +1,6 @@
 # the-st — #130, the book's rows: five video behaviours, one register bound, and the printing other tickets closed
 
-> **EXECUTED — #130's work is done (2026-12-02); the ticket stays OPEN on one word: the pair's blessing.**
+> **EXECUTED — #130 is CLOSED (2026-12-02): the owner blessed the folds ("bless the folds", on the pair posted).**
 > The commits are `9a66dce` (the five behaviours and
 > `check-video`, 17 assertions), `7bda9e8` (the book's pass, 4.5/4.6/4.8 and two dated corrections in
 > `design/video.md`, one in `research/gst-shifter-implementation.md` §4.7) and `398cfc5` (both scripted
@@ -13,8 +13,7 @@
 > (`roms/emutos-1.4/src/bios/screen.c:586`). The pair is `abfac41f…` / `527c8500…` against the parent's
 > `6eb496a1…` / `383024f4…`, every count identical (`instructions=8751322`, `bus_cycles=20921735`,
 > `groups=5084000`, `chunks=5084000`, `de_records=508400`, `frames_to_desktop=1123`,
-> `pops_per_frame=40486.2`), `run.stream` differing in **one** word — the blessing is asked on the issue
-> and not assumed. Everything else in §1–§7 stands as written; §3's `Rows line - FirstActiveLine outside
+> `pops_per_frame=40486.2`), `run.stream` differing in **one** word — blessed by the owner the same day. Everything else in §1–§7 stands as written; §3's `Rows line - FirstActiveLine outside
 > [0, 200)` describes the pre-fix guard, and the fix maps a row to its line, not line − 39. Successor:
 > `docs/handoffs/the-st-after-130-the-open-frontier.md`.
 
