@@ -217,7 +217,8 @@ own stale premises and the bus contract they hid were load-bearing.
   words" sentence), `design/subsystems-spec.md` §3 (the chain's order, the disk's burst, the window),
   `research/blitter-implementation.md` §4.1 (`FXSR`), and `design/emulator-limitations.md` (B5 closed as a
   *caller's* formula — the chip never computes a mask — with B11 and B12 added).
-- **The build**: [#162](https://github.com/laurentprudhon/the-st/issues/162) the core's arbitration unit,
+- **The build**: [#162](https://github.com/laurentprudhon/the-st/issues/162) the core's arbitration unit — brief at
+  [`the-st-162-the-core-arbitration-unit.md`](the-st-162-the-core-arbitration-unit.md) —,
   [#163](https://github.com/laurentprudhon/the-st/issues/163) the wire set, the relay station and the disk's
   burst made real, [#164](https://github.com/laurentprudhon/the-st/issues/164) U101's engine with no decode,
   [#165](https://github.com/laurentprudhon/the-st/issues/165) the decode flip. #30 closed, #1 carries one line,
