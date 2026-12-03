@@ -1,8 +1,8 @@
 # the-st — #157: the PSG, built from the datasheet
 
 **Repo**: `/opt/data/the-st` (clone of `github.com/laurentprudhon/the-st`) — `date -u` at writing
-**2026-12-03**, `origin/main` = **`1560c18`** (the sound design #26, the LMC study #155, the build map
-#156).
+**2026-12-03**, `origin/main` = **`f8b36eb`** (the sound design #26, the LMC study #155, the build map
+#156, and this handoff's own `IOA6` and LFSR corrections).
 **Ticket handed over**: **#157** — *"Sound: the PSG — the register file, the counters, the ports and
 the readback"*, `wayfinder:task`, on map **#156**, 0 blockers. It is the first stage of the sound
 build; **#158** (requester) and **#159** (Microwire/LMC) are the other frontier tickets and can run in
