@@ -61,6 +61,9 @@ internal static class Program
             case "check-view":
                 return ViewChecks.Run();
 
+            case "check-input-view":
+                return InputViewChecks.Run();
+
             case "check-resolver":
                 return ResolverChecks.Run(args[1..]);
 
@@ -242,6 +245,9 @@ internal static class Program
               check-disk                         #125: U300 and U301 in the machine — the decode, the
                                                  drives, the interrupt, the burst and no-disk
               check-view                         #126: the drive view's projection against §6's E5 rows
+              check-input-view                   #152: the input views — the matrix, the ball's two
+                                                 wheels, the stick's contacts and the state strip, drawn
+                                                 from one Controllers.Sample, with the purity and mirror rows
               check-resolver [--data PATH]       #148: a character becomes a position in the image's own
                                                  table — the 22 layouts' bijection, the Caps column never
                                                  searched, the block (keypad 1 = $6D, main 1 = $02, $61

@@ -193,6 +193,22 @@ else
     bad "view"
 fi
 
+# ---- the input views (#152) ----------------------------------------------------------------
+# The same three faces the drive view has, for the input path: one Controllers.Sample(now) drawn as
+# the 15 × 8 matrix (the make code in its square, the lit line, the debounced re-sample), the ball's
+# two slotted wheels on the Gray walk with the counts still owed and the threshold a report waits on,
+# the stick's four contacts and its trigger from DR4/DR2 with the record the chip queues, and the
+# state strip (the five modes, the reset window and its latches, the ring and the counters). The rows
+# drive the real chip and read the bytes off the ACIA, so a projection that invented a state cannot
+# pass; the last two are the guards every projection owes — the mirror by reflection, and no
+# TheST.Machine type in the Emulator's public surface (ADR 0016 §2).
+step "input-view — the matrix, the ball, the stick and the strip, from one sample (#152)"
+if harness Debug check-input-view | tee "$stampdir/check-input-view.log"; then
+    ok "input-view: $(grep -c '   ok ' "$stampdir/check-input-view.log") assertions"
+else
+    bad "input-view — see $stampdir/check-input-view.log"
+fi
+
 # ---- the resolver (#148) -------------------------------------------------------------------
 # A character becomes a position in the image's own table (design/input-path.md §6). Nothing here
 # runs in a machine — no engine, no clock, no digest — so the row runs in both configurations and
