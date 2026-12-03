@@ -211,7 +211,7 @@ own stale premises and the bus contract they hid were load-bearing.
   into `U400`; one suspension per **bus access**; one function over the die's two tables with the sixteen rows
   readable as comments; the **64-access window as the master's own `AS`-edge counter**; the decode flip gated on
   a **pixel-identical desktop**; and one new ADR.
-- **ADR 0018** wrote the rules; **`design/blitter.md`** is the chip; the corrections landed **before** the
+- **ADR 0019** wrote the rules; **`design/blitter.md`** is the chip; the corrections landed **before** the
   sentences they contradict in `design/virtual-chips.md` §8 (pins, "4 per word", `$FF8A00–$FF8A3E`, `U101.13`,
   "disk DMA is the only mediated burst"), `design/crossings.md` §5 (the three rows and the "release between
   words" sentence), `design/subsystems-spec.md` §3 (the chain's order, the disk's burst, the window),

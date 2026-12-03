@@ -134,7 +134,7 @@ Blitter's is a direct one, and it is the only asymmetry between the two bus mast
 > more than a frame, in the documented non-HOG mode. (c) `HALT`/`VMA`/`VPA`/`IPL*` are not on this part, and
 > `BERR` is an input: the pin list on the §1 row was corrected with the same date.
 
-> **Correction — 2026-12-03** (ticket #30's rulings, [ADR 0018](../docs/adr/0018-the-bus-is-owned-in-turns.md)).
+> **Correction — 2026-12-03** (ticket #30's rulings, [ADR 0019](../docs/adr/0019-the-bus-is-owned-in-turns.md)).
 > Three things the blocks above left open are now decided, and one of them changes the shape of this
 > section. (a) **The chain's order is CPU → U101 → U400**, not "unknown": the CPU grants the Blitter on
 > `BGI` 28, the Blitter drives `BGO` 37 onward to the System Control Unit, and the acknowledge comes back
