@@ -149,6 +149,32 @@ no drive is selected. A data-port read answers the selected register; the select
 next address, and a write to `$FF8800` changes only the select. The select cannot be read back — the
 part has no register for it.
 
+> **Added — 2026-12-03 (#157, the build).** The build takes this section's cleared state as a
+> **declared seed, not a datasheet fact**: the part has a `RESET` pin and no source says which latches
+> it clears, so "registers zero, both ports inputs, the counters at zero and the shift register at
+> Hatari's seed of 1" is the model's choice (`design/emulator-limitations.md` §6, the reset row).
+> Four consequences the build fixed in writing the check:
+>
+> - **A read at `$FF8800` answers the selected register**, not a released bus. The build first read
+>   this section's "the select cannot be read back" as "the control address answers nothing" and put
+>   `$FF` on the cycle; the boot's own trace then moved EmuTOS's registers at `$E05838`, inside
+>   `_sndstatus`. The ROM is the authority: `Giaccess` writes the select and then reads the *control*
+>   address back (`bios/sound.c:101-106`: `PSG->control = reg; … value = PSG->control;`), and
+>   `set_psg_porta` does the same for the floppy's port-A shadow (`bios/floppy.c:1411-1412`). Hatari
+>   models the same answer (`hatari/src/psg.c:510-530`). What *cannot* be read back is the select
+>   **byte** — the selected register's value comes back, not the number that selected it.
+> - **The registers hold only their implemented bits** — tone 12 (eight fine, four coarse), noise 5,
+>   level 5 (bit 4 the envelope mode), envelope period 16, shape 4 — so a `$FF` write to `R1` reads
+>   back `$0F`. `R7` is the one full byte: its top two bits are the ports' directions and its middle
+>   six the mixer, so masking it to `$3F` (as one oracle does) would lose both directions.
+> - **A write to `RD` restarts the envelope**, position and counter both — the sync-buzzer behaviour
+>   Hatari's author measured on real hardware (`hatari/src/sound.c:60-68`), which the datasheet does
+>   not state either.
+> - **The counters count up** and reset when they reach the period, which is what lets a period
+>   written mid-phase extend or restart the phase by itself (`hatari/src/sound.c:47-57`, measured
+>   against a real STF capture); the datasheet describes a countdown. `TP`/`NP`/`EP` = 0 behave as 1
+>   for the same reason — the compare comes after the increment.
+
 ## 4. The requester — the sample clock, the FIFO and the byte split
 
 ### 4.1 The FIFO is four words

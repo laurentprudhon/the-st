@@ -1,4 +1,35 @@
-# the-st — #157: the PSG, built from the datasheet
+> **EXECUTED — #157 is CLOSED**
+>
+> Landed on `157-psg` by `0aff216` (the part, `check-sound`, its registration in `Program.cs` and
+> `scripts/validate.sh`) and `c81fefd` (the System Control Unit's boot chain re-blessed); the design's
+> dated note, the two limitations rows and this stamp follow. **`Sound` is the YM2149** — sixteen
+> registers at `$FF8800`/`$FF8802` with the select held, the three tone counters, the noise register,
+> the envelope's four shape bits, the `R14`/`R15` latches and a declared reset — `Chips/Stubs.cs` is
+> gone (the machine has no stub left), and `check-sound` holds **39 assertions**, every one the
+> datasheet's arithmetic recomputed in the harness. Six deliberate defects were run against it and each
+> turned a row red.
+>
+> Gate `runs/20261203T232133Z`: **every row green except G8** (12.51 ms of the 11.00 budget), measured
+> while a sibling session's own gate was booting this host. Five interleaved Release pairs, load sampled
+> beside each: parent `eddd82e` 12.10 / 11.70 / 11.36 / 12.64 / 12.00 ms, this tree 12.09 / 11.29 /
+> 11.17 / 12.30 / 11.84 ms — the child is never slower and both sit above the budget on this host
+> today, so the row is the load, not the landing; a clean series is owed when the host clears.
+>
+> **The boot pair moved, and the blessing is asked.** This tree `78e5823b…` / `040b1316…`, parent
+> `eddd82e` `6aa71a0e…` / `d3e853f3…`, **every count identical** (instructions 6 203 510, bus cycles
+> 14 730 748, pops 39 077.2 a frame, desktop 787): EmuTOS reads `$FF8800` back during its sound init
+> and the answer changed from the stub's select byte (`$0E`) to the register's content (`$87`) — one
+> record's payload, not the guest's path. `scripts/cpu-shape-check.sh`'s expectations are untouched.
+> The witness moved with it inside the instrument's own authority: wakes 4 035 452 → 4 035 452, the
+> ladder first moved at frame 25, the same frame as the boot's own first differing record.
+>
+> **A fact the build corrected in the design**: a read at `$FF8800` answers the selected register
+> (EmuTOS's `Giaccess` and its port-A shadow read the control address back, `bios/sound.c:101-106`,
+> `bios/floppy.c:1411-1412`); the model first answered the released bus and the boot's trace said no.
+>
+> Record: the closure comment on #157. Successors: **#158** (the requester) and **#159** (the
+> Microwire/LMC) in parallel, then **#160** (the block) — `docs/handoffs/the-st-158-159-the-sound-frontier.md`.
+
 
 **Repo**: `/opt/data/the-st` (clone of `github.com/laurentprudhon/the-st`) — `date -u` at writing
 **2026-12-03**, `origin/main` = **`f8b36eb`** (the sound design #26, the LMC study #155, the build map
