@@ -134,6 +134,7 @@ Port A carries the board's functions, not the keyboard's:
 | `IOA1`, `IOA2` | 1, 2 | drive 0 and drive 1 selects (active low) |
 | `IOA3`, `IOA4` | 3, 4 | RS-232 `RTS`/`DTR` (serial out of scope) |
 | `IOA5` | 5 | parallel `STROBE` (printer out of scope) |
+| `IOA6` | 6 | general-purpose output (`GPO`), unused |
 | `IOA7` | 7 | unconnected |
 
 Port B is the printer's data bus. `Controllers` owns what the pins **do**; Sound owns the bits that
