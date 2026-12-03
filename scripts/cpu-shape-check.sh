@@ -126,6 +126,16 @@ EXPECT_MAME_FILES=127
 # of 30 284 013 (instant ≈ 1 510 648), the `tst.b` after `check_read_byte($FF9201)` with Z set on the parent
 # and N on the child. **Blessed on the owner's word of 2026-12-02** (*"bless"*, on #147, with both shas and
 # the parent's own boot). `#149`'s wiring moves it again and owes its own ask.
+#
+# **Moved by `#149` on 2026-12-03, and the constants above are untouched until the owner blesses** (asked on
+# #149 with both shas and the parent's own boot, `3bf3e61`). The measured pair on the tip is
+# **`6aa71a0e…` / `d3e853f3…`**, `frames_to_desktop` **787** (was 1 123), `instructions` **6 203 510** (8 751 319),
+# 21 790 369 digest words (30 282 927), 14 730 748 bus cycles, 39 077.2 pops a frame — identical on the
+# pre-rebase and the post-rebase tips. Two causes, both measured: the boot's own handshake meets a real ACIA
+# (first divergence tick 6 531 176, frame 10, `_bcostat4+$4`, `d0` `$FFFFFF02 → $FFFFFF00` — the status byte's
+# `TDRE`), and EmuTOS's clock read over the same link (`clock.c:985`'s `$1C`) answers where the stub's silence
+# had cost two 2 s waits (`clock.o+$2f2`, frames 153–251 and 253–351 of the parent's boot). **The fold row is red
+# until that blessing lands**: it is the owner's, not a regression, and never a session's to edit.
 EXPECT_DIGEST=c637ed7a
 EXPECT_STREAM=bfff33b1
 EXPECT_DESKTOP=1123

@@ -1,5 +1,36 @@
 # the-st — after #147: wire the keyboard, type at the desktop, and close the map
 
+> **EXECUTED — #149 is CLOSED (2026-12-03).** The map's destination row landed in four commits on
+> `3bf3e61` (`6ab2a2e` wire, `b600556` boot, `0b99208` gate, `9d842d3` witness), rebased onto `e409aae`
+> (#127/#153's disk landings) and onto `74e5210` (a handoff document). Gate `runs/20261203T001825Z`:
+> **911 `ok` rows, one red — G8 12.30 ms at n 799**, measured while a peer session's harness held a core
+> (`ps` showed a second `validation-harness` at 103 %, `loadavg` 0.7 → 2.9); the interleaved parent series at
+> `--frames 800 --keep-frames` (both sides n 799, load 1.2–1.3) is parent **11.00 / 11.32 / 11.09** vs child
+> **11.45 / 11.82 / 11.58** ms, i.e. **+0.49 ms median and both sides above 11.0 on this host**. The record is
+> https://github.com/laurentprudhon/the-st/issues/149#issuecomment-7363342126 and the issue is closed.
+>
+> **The pair this brief predicted would move did move, and the blessing is the only thing outstanding**: the
+> canonical boot pair is `6aa71a0e…` / `d3e853f3…`, `frames_to_desktop` 1 123 → **787**, `instructions`
+> 8 751 319 → **6 203 510**, digest words 30 282 927 → 21 790 369, bus cycles 20 921 735 → 14 730 748, pops a
+> frame 40 486.2 → 39 077.2 — **identical on the pre-rebase and post-rebase tips**. `EXPECT_DIGEST` /
+> `EXPECT_STREAM` / `EXPECT_DESKTOP` are untouched: the ask is posted, the owner has not blessed yet.
+>
+> Rows: `check-controllers` **61** (from 59; row 9 is the wiring row, three assertions), `check-acia` 40,
+> `check-resolver` 77; G9 is four boots in `scripts/validate.sh` and a row in `design/validation.md` §3; both
+> fold witness chains re-blessed (`boot-scu-wakes.txt` 4 153 323 → 4 035 452 wakes; `boot-mfp-wakes.txt`
+> 82 967 → 129 801). Successor: **`docs/handoffs/the-st-152-the-input-views.md`** (the free parallel stage);
+> the next frontier is **#12**, a grilling session that needs the owner.
+>
+> **Two predictions this brief got wrong, stated rather than rewritten.** (1) It named the handshake's
+> transmitter as the pair's cause; that is only the *first* divergence (tick 6 531 176, frame 10, `_bcostat4+$4`
+> — the ACIA's status byte, `$02` → `$00`). The desktop moved 336 frames because EmuTOS reads its clock over
+> the same link (`clock.c:985`'s `$1C`) and the stub's silence had been costing two 2 s waits — the brief's §6
+> "the desktop must still arrive" is true and the *direction* was not namely predictable. (2) It said a
+> `--type` posts "one character at a time"; a burst at one instant comes back in the scan's *phase* order
+> (`abc` → `c b a`), so the harness types one character a **frame**. Both are written into
+> `design/input-path.md` §7.
+
+
 **Repo**: `/opt/data/the-st` (clone of `github.com/laurentprudhon/the-st`) — `date -u` at writing
 **2026-12-02T23:20Z**, `origin/main` = **`1e4b9d8`**.
 **Ticket handed over**: **`#149`** — *"Typed at the desktop: the acceptance row"*, wayfinder:task, **0
