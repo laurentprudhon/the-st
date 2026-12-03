@@ -207,7 +207,7 @@ own stale premises and the bus contract they hid were load-bearing.
 - **The rulings, verbatim**, in the ticket's answer comment and in `handoffs/30-rulings.md` (workspace): one
   transfer primitive with the disk migrated and the protocol as the silicon describes it (the CPU → `U101` →
   `U400` chain, the relay modelled, `BR`/`BGACK` wired-OR with two real drivers, no priority rank); the CPU's
-  half as the manual's five-state machine in the core's **BUS CONTROL** block; the part **discrete**, not folded
+  half as the manual's own state machine — seven states, seventeen transitions, tabulated, in the core's **BUS CONTROL** block; the part **discrete**, not folded
   into `U400`; one suspension per **bus access**; one function over the die's two tables with the sixteen rows
   readable as comments; the **64-access window as the master's own `AS`-edge counter**; the decode flip gated on
   a **pixel-identical desktop**; and one new ADR.

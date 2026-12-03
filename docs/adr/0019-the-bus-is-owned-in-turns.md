@@ -6,7 +6,8 @@ the System Control Unit, and the acknowledge comes back through the relay. `BR` 
 and therefore carry two drivers each; `BG` is point-to-point, in two segments. There is no priority table:
 the CPU is the lowest master by the manual's own sentence, and the disk wins over the blitter by
 politeness, not by rank. The window a master holds the bus for is that master's **own counter** of `AS`
-edges, not a scheduler concept. And the CPU's half of the protocol is a five-state unit in the core, in
+edges, not a scheduler concept. And the CPU's half of the protocol is the manual's own state machine — **seven states in (a)**, which is the 3-wire
+diagram this board uses — in the core, in
 the block the die's floorplan calls **BUS CONTROL**.
 
 **Status**: accepted (2026-12-03), on the owner's answers during ticket
@@ -32,7 +33,8 @@ Four things the machine already had made that answer cheap to state and impossib
   `BGO` 37 out, `BGACK` 29 out, `BGKI` 40 in on U101, with `XCPUBG` and `XBLTBG` the two segments — the
   Blitter is a **station**, not a requester that bypasses the memory controller.
 - The manual's arbitration chapter (`M68000 User's Manual` §5.2–5.3, Figure 5-18) specifies the CPU's
-  side as a five-state finite-state machine with synchronised inputs, not as a fixed delay.
+  side as a finite-state machine with synchronised inputs, not as a fixed delay — seven states, seventeen
+transitions, which §4.1 tabulates from the print.
 
 ## Decision
 
@@ -77,7 +79,7 @@ The arbitration unit lives in `M68000`, in the block the floorplan names **BUS C
 · arbitration"*), and it is the manual's Figure 5-18 machine:
 
 - inputs `R` (synchronised `BR`) and `A` (synchronised `BGACK`), outputs `G` (`BG`) and `T` (the internal
-  three-state control), five states;
+  three-state control), **seven states** in diagram (a) — the one a 3-wire machine uses, which is this board;
 - an asynchronous input is sampled on the falling edge of the clock and valid internally after the next
   falling edge (one clock, maximum); a state change happens on the next rising edge after that;
 - **no state change while the bus is in S0 or S1**;
@@ -86,6 +88,46 @@ The arbitration unit lives in `M68000`, in the block the floorplan names **BUS C
 - `T` places `A`/`D`/control in high impedance **when `AS` is negated**;
 - `G` is negated only after `A` (the acknowledge) is negated; the request is negated after the acknowledge
   is asserted.
+
+### 4.1 The seven states, and the seventeen transitions
+
+The print leaves diagram (a)'s circles **unnumbered** — the numbers `STATE 0`–`STATE 4` belong to diagram (b),
+the 2-wire degenerate machine, and using its count for (a) was this ADR's first error. The states below are
+named by position, with the `G`/`T` pattern the ink carries (`G` = `BG` asserted, `T` = the three-state
+control). `R`/`A` are the synchronised inputs; an overbar negates; an input pair with no edge means **the
+state does not change**.
+
+| state | `G`/`T` | → | on | to |
+|---|---|---|---|---|
+| top | `ḠṪ` | top | `R̄Ā` | stay (idle) |
+| top | | left | `RĀ` | grant asserted, bus still driven |
+| top | | upper-right | `XA` | an acknowledge arrives while idle → `ḠT` |
+| upper-right | `ḠT` | top | `R̄Ā` | idle again |
+| upper-right | | upper-right | `R̄A` | stay |
+| upper-right | | lower-right | `RX` | a request → grant |
+| lower-right | `GT` | bottom | `XX` | grant settled |
+| bottom | `GT` | bottom | `RA` | stay |
+| bottom | | top | `R̄Ā` | release |
+| bottom | | lower-left | `RĀ` | stay granted |
+| left | `GT` | lower-left | `XX` | grant, no acknowledge yet |
+| lower-left | `GT` | lower-left | `RĀ` | stay |
+| lower-left | | top | `R̄Ā` | release |
+| lower-left | | centre | `XA` | the acknowledge arrives → `ḠT` |
+| centre | `ḠT` | top | `R̄Ā` | idle again |
+| centre | | upper-right | `R+A` | a request while the bus is given up |
+| centre | | bottom | `R̄A` | the acknowledge is still held → back to granted |
+
+Two things this table settles that the prose above could not: **the state that is `ḠT` is the release
+handshake** (`G` dropped, `T` still asserted — the CPU waiting for the acknowledge), and **the request path
+passes through it**, which is why the acquire takes four clocks rather than one.
+
+**Two labels the print does not make easy, both carried as `ours`:** the `R+A` on `centre → upper-right`
+sits a few points below its line, and the ink is unambiguous but the arrow's ownership is a reading; the
+`R̄Ā` on `bottom → top` comes from a long curve that bulges left, and its label was read as over `R` only
+until the stroke widths were measured. Both are the kind of thing a scope on `BG`/`BGACK` would confirm, and
+neither changes the row count: **seventeen transitions**, plus the S0/S1 hold and the decided-but-`AS`-not-
+yet-asserted delay, which #162 turns into `check-arbitration`'s nineteen rows.
+
 
 **Amendment to ADR 0015 §1.1.** That ADR kept arbitration out of the core's scope and its freeze test
 asserts the *member list*, not the members' values (`SurfaceCommand.cs:306` asserts each `Pins` member is
