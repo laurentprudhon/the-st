@@ -12,8 +12,12 @@
 > **The pair this brief predicted would move did move, and the blessing is the only thing outstanding**: the
 > canonical boot pair is `6aa71a0e…` / `d3e853f3…`, `frames_to_desktop` 1 123 → **787**, `instructions`
 > 8 751 319 → **6 203 510**, digest words 30 282 927 → 21 790 369, bus cycles 20 921 735 → 14 730 748, pops a
-> frame 40 486.2 → 39 077.2 — **identical on the pre-rebase and post-rebase tips**. `EXPECT_DIGEST` /
-> `EXPECT_STREAM` / `EXPECT_DESKTOP` are untouched: the ask is posted, the owner has not blessed yet.
+> frame 40 486.2 → 39 077.2 — **identical on the pre-rebase and post-rebase tips**. **The owner blessed it on
+> 2026-12-03** (*"bless the folds"*, on #149's ask): the constants are `6aa71a0e` / `d3e853f3` / `787` in
+> `84268cf`, and `scripts/cpu-shape-check.sh 3bf3e61` (`runs/20261203T220640Z`) grades **folds PASS**, corpus
+> PASS, interface PASS and **G8 FAIL** — median delta **+0.40 ms** over the parent (parent 10.99 / 11.01 / 10.72,
+> child 11.39 / 11.23 / 11.15 at n 799) against the owner's `parent + 0.3 ms` slack, and the median frame
+> 11.23 above the 11.0 budget. That rule is the owner's, is asked on #149, and was not softened here.
 >
 > Rows: `check-controllers` **61** (from 59; row 9 is the wiring row, three assertions), `check-acia` 40,
 > `check-resolver` 77; G9 is four boots in `scripts/validate.sh` and a row in `design/validation.md` §3; both

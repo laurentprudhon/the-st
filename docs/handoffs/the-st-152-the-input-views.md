@@ -68,11 +68,13 @@ ring). #152 is the last build the map filed; when it closes, the map is complete
   n 799, load 1.2–1.3): parent **11.00 / 11.32 / 11.09** vs child **11.45 / 11.82 / 11.58** ms — **both sides
   above the 11.0 budget on this host**, delta +0.49 ms, which is the keyboard link's 454 column wakes a frame
   (`design/input-path.md` §9). **Expect a red G8 too**: this host reads 11–12.3 ms for the same tree across runs.
-- **The canonical pair moved with #149 and is awaiting the owner's blessing**: `6aa71a0e…` / `d3e853f3…`,
-  `frames_to_desktop=787`, `instructions=6203510`, 21 790 369 digest words, 14 730 748 bus cycles, 39 077.2 pops
-  a frame, on `boot --frames 1400`. `scripts/cpu-shape-check.sh` still carries `c637ed7a` / `bfff33b1` /
-  `1123`, so **its fold row is red until the owner blesses** — quote it as "the pair awaits the blessing",
-  never as a regression, and do not edit the constants.
+- **The canonical pair moved with #149 and the owner blessed it on 2026-12-03**: `6aa71a0e…` / `d3e853f3…` /
+  `787`, `instructions=6203510`, 21 790 369 digest words, 14 730 748 bus cycles, 39 077.2 pops a frame, on
+  `boot --frames 1400`; the constants are in `84268cf` and the shape check's fold row is **PASS**
+  (`runs/20261203T220640Z`). **Its G8 row is red and it is the keyboard link's price**: median delta
+  **+0.40 ms** over the parent against the owner's `parent + 0.3 ms` slack, median frame 11.23 above the 11.0
+  budget — the slack is the owner's and is asked on #149; do not widen it, and do not read the parent's
+  10.72–11.01 as headroom.
 - `check-controllers` **61** assertions, `check-acia` 40, `check-resolver` 77, `check-view` (the precedent)
   green. G9 is four boots in `scripts/validate.sh` (`typed-a`, `typed-b`, `typed-g2`, `typed-fr`).
 - The corpus: `tests/680x0/mame` is not in a fresh worktree — symlink it (above) or the shape check's corpus
