@@ -415,6 +415,34 @@ Four rules no ruling has yet covered, read out of the same file, each `T3` and e
    TOS gets confused during its boot time" — and is **not** copied either: our model sends when the machine's
    own state says to, and a boot that confuses TOS would be a defect to find, not a gate to install.
 
+### 5.7 The input views — the host's projection of this section (#152)
+
+> **Built — 2026-12-03 (#152).** The input path's faces are drawn the way #126 drew the drive's:
+> `Controllers.Sample(long now)` gathers one `ControllersView` — the 120 cells and their make codes, the
+> driven column and its pattern, `DR1` at that column, the two quadrature pairs, port 1's four switches
+> and trigger with the two port bytes, the modes, the reset window and the counters, every field an
+> existing accessor and nothing cached — and `ControllersViewProjection.Of(sample)` in `TheST.Emulator`
+> is a pure function of that one sample: the 15 × 8 matrix with the make code in each square and the lit
+> line, the ball's two wheels at their Gray states with the counts still owed, the accumulator and
+> `$0B`'s mark, the stick's four contacts and trigger taken from `DR4`'s top nibble and `DR2`'s bit 2
+> (with the `$FF` + `%x000yyyy` record and the mode that produces it), and the state strip
+> (`$14`/`$15`/`$17`/`$18`/`$1A`, the both-disabled rule, the window's two instants, the ring's use, the
+> counters). `check-input-view` prints one row per sentence of the ticket's acceptance list, drives the
+> real chip and reads the make, the break and the `$FF` record off the ACIA, and closes with the two
+> guards every projection owes (`references/host-view.md`): the same sample answers identically after
+> the machine has moved on, and the mirror enum names exactly the model's members by reflection.
+>
+> **Two sentences the code settles.** The sample's `Phase` is the **index** into the walk's four states
+> (0 = `00`, 1 = `01`, 2 = `11`, 3 = `10` — the model's own numbering), so the picture names the state
+> from that table and never from the index's bits: printing the bits would draw `10` where the walk says
+> `11`. And the picture draws the **contact lines**, not `StickLevel` — a closed switch is a low line,
+> the port's own sense — so the stick on screen cannot be one the port is not carrying. The model's
+> `DR4` nibble carries the phase *index*, which no software sees: TOS reads the IKBD's `$F8` records, and
+> the quadrature lines never leave the chip. What the view does not draw, named so it is not
+> rediscovered as a gap: a timeline (a pure function of one sample has no past, as
+> `design/disk-drive-model.md` §6 says of the drive), the absolute-position mode's position
+> (`$09`/`$0C`–`$0E` keep none), and the pads and the pen (§8's scope).
+
 ## 6. The resolver — settled by ADR 0017, and this is the join
 
 ADR 0017 §3.1–§3.3 decides the rule; #25 ships the data; this section is the arithmetic between them,
