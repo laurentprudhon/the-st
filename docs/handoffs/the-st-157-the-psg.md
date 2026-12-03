@@ -92,7 +92,7 @@ Every row below is the latest word; the citation is the study section.
 | numbers | `TP` 284 → **440.1 Hz** (A4); `TP` 254 → 492.1 Hz; `TP` 1 → 125 kHz; `NP` 1 → 125 kHz | §6.3 |
 | ports | R14/R15 latches with pull-ups; unwritten input reads `$FF`; port A: `IOA0` side select, `IOA1`/`IOA2` drive 0/1, `IOA3`/`IOA4` RTS/DTR, `IOA5` STROBE, `IOA6` GPO, `IOA7` n/c; port B is the printer's data bus `D0`–`D7` | §6.1–6.2 |
 | clock provenance | the board's net is `CLK2`; the old "from `SCLK/4`" provenance is stale — `SCLK/4` is 2.0027 MHz, a third of a percent sharp | §6.1 |
-| LFSR | **not in the datasheet**: the study gives the noise period formula, not the polynomial. The standard 17-stage, taps 17/14 is the working implementations' choice (`hatari/src/sound.c:971`) — mark it `inferred` | §6.4 / Hatari |
+| LFSR | **not in the study**: the study records the noise period formula, not the polynomial. The standard 17-stage, taps 17/14 is the working implementations' choice (`hatari/src/sound.c:971`) — mark it `inferred` | §6.4 / Hatari |
 | reset | the datasheet has a `RESET` pin; the exact cleared state (registers, ports, counters) is **not** in the study — a seed, not a fact | §6.1/§6.2 |
 
 Two corrections to the study's own §6.4 table, because they would mislead the build:

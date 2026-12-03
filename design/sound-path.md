@@ -119,8 +119,8 @@ functions are formulas over the registers, not tables:
 
 The counters are the PSG's own: the tone and noise generators are clocked at 2 MHz ÷ 16 = 125 kHz;
 the envelope counter at `32 × fE`, whose maximum is 250 kHz. The noise generator is the standard
-**17-stage LFSR with taps 17 and 14** (`hatari/src/sound.c:971`; the datasheet gives the noise period
-formula but not the polynomial — `inferred` from the working implementations).
+**17-stage LFSR with taps 17 and 14** (`hatari/src/sound.c:971`; the study records the noise period
+formula, not the polynomial — the sequence is `inferred` from the working implementations).
 
 ### 3.3 The ports
 
