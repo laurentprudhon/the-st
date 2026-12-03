@@ -162,6 +162,12 @@ One commit per face, each with its own rows:
   variable): escape it, and run `bash -n scripts/validate.sh` before the gate.
 - **The Release row greps the assemblies for `Digest` and `ASSERTION`**: name a helper `Fingerprint`, or put it
   behind `#if DEBUG`.
+- **`boot --frames 800` is not the fold pair.** A run's length keys on the desktop + 150 (937 here), so 800
+  frames stores a different digest (`9005a3cf…` against the blessed `6aa71a0e…`) — the shape check's
+  `FOLD_FRAMES=1400` is the bar, and G8's own runs are the only place `--frames 800 --keep-frames` is right.
+- **The main clone's `bin/` can be days stale** (a session that built at another commit leaves it so); a boot run
+  from `/opt/data/the-st` without a build reports a *different machine*'s numbers (measured: desktop 602,
+  4 110 085 instructions, the pre-#140 pair). Build in the tree you are measuring, or use the worktree.
 
 ## 7. Done criteria
 
