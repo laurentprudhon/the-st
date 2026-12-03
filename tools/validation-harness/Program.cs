@@ -103,6 +103,14 @@ internal static class Program
                 return 1;
 #endif
 
+            case "check-sound":
+#if DEBUG
+                return PsgChecks.Run();
+#else
+                Console.Error.WriteLine("check-sound: the check drives the bus and reads the PSG's counters — Debug only, with the rest of the harness's chip rows");
+                return 1;
+#endif
+
             case "check-ipl":
 #if DEBUG
                 return CombinerChecks.Run();
@@ -263,6 +271,11 @@ internal static class Program
               check-sound-boundary               #135: the memo's four registers, the count == top
                                                  equality and its held condition, the mid-frame top
                                                  write, and SINT's 480 ns record pair
+              check-sound                        #157: the YM2149 — the register file and the held
+                                                 select, the three tone counters, the noise LFSR,
+                                                 the envelope's four shape bits, the ports and the
+                                                 declared reset. Every row is the datasheet's
+                                                 arithmetic, recomputed in the check
               check-scu-trace [--re-bless] [--scripted-only | --boot-only] [--boot N]
                                                  #132: the witness — one line per System Control Unit
                                                  wake (a golden), and the boot's per-wake hash chain.

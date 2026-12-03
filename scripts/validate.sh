@@ -294,6 +294,18 @@ else
     bad "sound-boundary — see $stampdir/check-sound-boundary.log"
 fi
 
+# ---- the PSG (#157) -------------------------------------------------------------------------
+# The YM2149 as a part, its rows the datasheet's arithmetic: the sixteen registers and the select
+# held across accesses, the three tone counters' half-periods (TP x 128 ticks), the noise LFSR's
+# recurrence and its 2^17-1 period, the envelope's four shape bits, the two port latches and the
+# declared reset. Debug only, like every row that runs the machine.
+step "sound — the YM2149's register file, the counters, the ports and the reset (#157)"
+if harness Debug check-sound | tee "$stampdir/check-sound.log"; then
+    ok "sound: $(grep -c '   ok ' "$stampdir/check-sound.log") assertions"
+else
+    bad "sound — see $stampdir/check-sound.log"
+fi
+
 # ---- the witness (#132) --------------------------------------------------------------------
 # The boot pair says *that* something moved and never what, and it cannot see anything the machine
 # does not record: a register nobody reads, the counters between records, `nextDeadline` at all. These

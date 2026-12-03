@@ -928,7 +928,7 @@ public sealed partial class SystemControlUnit : Chip
         // ---- Microwire and DMA sound: Sound -------------------------------------------------
         if (address >= 0xFF8900 && address <= 0xFF89FF)
         {
-            data = _machine.Sound.Register((int)(address & 0xFF), writeValue, isWrite);
+            data = _machine.Sound.Page((int)(address & 0xFF), writeValue, isWrite);
             return;
         }
 
@@ -1027,7 +1027,9 @@ public sealed partial class SystemControlUnit : Chip
 
         if (address >= 0xFF8800 && address <= 0xFF88FF)
         {
-            data = _machine.Sound.Register(index & 0xFF, writeValue, isWrite);
+            // The PSG's own clock answers the cycle: its counters are advanced to this instant before
+            // the register is read or written, so a readback reflects the state the access found.
+            data = _machine.Sound.Register(index & 0xFF, writeValue, isWrite, instant);
 
             // Port A is the board's select lines, not the sound chip's business: the drives see them
             // the instant the PSG's port changes (`design/disk-path.md` §4, #125).
