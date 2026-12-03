@@ -12,9 +12,11 @@
 #   2. the folds — a Debug `boot --frames 800` from the repo root, run.digest / run.stream against the
 #      blessed pair, with the frame the guest first executes the desktop text (`frames_to_desktop`, #141)
 #      and the pops a frame quoted; the once-a-frame PC sample is printed beside them, never gated.
-#   3. G8 — two Release builds (the parent's in a `git worktree`), three interleaved pairs at
-#      equal frame_n, the rule `parent + 0.3 ms` and never above 11 ms (the owner's word of 2026-12-01,
-#      #140: 10 ms was set on a boot whose device answer was fabricated).
+#   3. G8 — two Release builds (the parent's in a `git worktree`), three interleaved pairs whose order
+#      alternates, the delta judged on the **desktop window** (149 frames a side, the same guest phase),
+#      the rule `parent + 0.3 ms` there and never above 12 ms (the owner's words of 2026-12-01 #140 and
+#      2026-12-03 #149: 10 ms was set on a boot whose device answer was fabricated, 11 ms on a host that
+#      read 11–12 itself).
 #   4. the interface — #85's freeze test (`validation-harness cpu-surface`) if it exists, else a
 #      documented skip; and always `tools/cpu-dissection/gen.py` plus a Release build of the two
 #      generated variants.
@@ -371,7 +373,7 @@ else
 fi
 
 # ============================================================================================
-# 3. G8 — three interleaved pairs of Release boots at equal frame_n, parent against child
+# 3. G8 — three interleaved pairs of Release boots, judged on the desktop window, parent against child
 # ============================================================================================
 step "G8 — three interleaved Release pairs (order alternating), judged on the desktop window"
 g8_measured="not run"
@@ -577,7 +579,7 @@ printf '| %-14s | %-96s | %-58s | %-6s |\n' "corpus mame" "$mame_measured" \
 printf '| %-14s | %-96s | %-58s | %-6s |\n' "folds" "$fold_measured" \
     "${EXPECT_DIGEST}… / ${EXPECT_STREAM}…, desktop executed $EXPECT_DESKTOP" "$fold_verdict"
 printf '| %-14s | %-96s | %-58s | %-6s |\n' "G8" "$g8_measured" \
-    "parent + ${G8_SLACK} ms at equal frame_n, never above ${G8_BUDGET} ms" "$g8_verdict"
+    "parent + ${G8_SLACK} ms on the desktop window, never above ${G8_BUDGET} ms" "$g8_verdict"
 printf '| %-14s | %-96s | %-58s | %-6s |\n' "interface" "$interface_measured" \
     "the freeze test or a documented skip; gen.py + a build of both variants" "$interface_verdict"
 echo
