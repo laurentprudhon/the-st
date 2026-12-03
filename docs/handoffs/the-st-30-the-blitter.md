@@ -198,3 +198,33 @@ that predicts one sends the next reader to someone else's ticket.
 5. `#23`'s two blitter rows folded in; the build tickets created and named from the tracker, not predicted.
 6. Record: `#30`'s resolution comment → the design-doc edits → close → one line in `#1`'s *Decisions so far* →
    this file stamped → the successor brief is the first build ticket's.
+
+## Executed — 2026-12-03
+
+All four definition-of-done items landed, and the session became an eight-question grilling because the brief's
+own stale premises and the bus contract they hid were load-bearing.
+
+- **The rulings, verbatim**, in the ticket's answer comment and in `handoffs/30-rulings.md` (workspace): one
+  transfer primitive with the disk migrated and the protocol as the silicon describes it (the CPU → `U101` →
+  `U400` chain, the relay modelled, `BR`/`BGACK` wired-OR with two real drivers, no priority rank); the CPU's
+  half as the manual's five-state machine in the core's **BUS CONTROL** block; the part **discrete**, not folded
+  into `U400`; one suspension per **bus access**; one function over the die's two tables with the sixteen rows
+  readable as comments; the **64-access window as the master's own `AS`-edge counter**; the decode flip gated on
+  a **pixel-identical desktop**; and one new ADR.
+- **ADR 0018** wrote the rules; **`design/blitter.md`** is the chip; the corrections landed **before** the
+  sentences they contradict in `design/virtual-chips.md` §8 (pins, "4 per word", `$FF8A00–$FF8A3E`, `U101.13`,
+  "disk DMA is the only mediated burst"), `design/crossings.md` §5 (the three rows and the "release between
+  words" sentence), `design/subsystems-spec.md` §3 (the chain's order, the disk's burst, the window),
+  `research/blitter-implementation.md` §4.1 (`FXSR`), and `design/emulator-limitations.md` (B5 closed as a
+  *caller's* formula — the chip never computes a mask — with B11 and B12 added).
+- **The build**: [#162](https://github.com/laurentprudhon/the-st/issues/162) the core's arbitration unit,
+  [#163](https://github.com/laurentprudhon/the-st/issues/163) the wire set, the relay station and the disk's
+  burst made real, [#164](https://github.com/laurentprudhon/the-st/issues/164) U101's engine with no decode,
+  [#165](https://github.com/laurentprudhon/the-st/issues/165) the decode flip. #30 closed, #1 carries one line,
+  #23's two arbitration rows answered.
+- **Two forks the record closed instead of the owner**: B5 (the end masks are the guest's; the one-pixel
+  argument belongs to the model's helper, `ours`, with #103 test 4) and the register file's shape (the counts
+  *are* the counters, the addresses are the adder's register, no lockout, word-only).
+- **A finding handed on**: `Disk.BurstTicks = 32` ticks is **1 µs** on this timebase while its comment and
+  `check-disk:438` call it 4 µs at 125 ns (4 µs is 128 ticks). It was unobservable behind the silent `BR`;
+  #163 settles it and stops `check-disk` asserting the constant against itself.
