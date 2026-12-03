@@ -15,9 +15,14 @@
 > frame 40 486.2 → 39 077.2 — **identical on the pre-rebase and post-rebase tips**. **The owner blessed it on
 > 2026-12-03** (*"bless the folds"*, on #149's ask): the constants are `6aa71a0e` / `d3e853f3` / `787` in
 > `84268cf`, and `scripts/cpu-shape-check.sh 3bf3e61` (`runs/20261203T220640Z`) grades **folds PASS**, corpus
-> PASS, interface PASS and **G8 FAIL** — median delta **+0.40 ms** over the parent (parent 10.99 / 11.01 / 10.72,
-> child 11.39 / 11.23 / 11.15 at n 799) against the owner's `parent + 0.3 ms` slack, and the median frame
-> 11.23 above the 11.0 budget. That rule is the owner's, is asked on #149, and was not softened here.
+> PASS, interface PASS and **G8 FAIL** — median delta **+0.40 ms** over the parent against the owner's
+> `parent + 0.3 ms` slack, and the median frame 11.23 above the 11.0 budget. **The owner re-cut G8 to 12 ms the
+> same day and both gates are green on it** (`ef795c4`): `cpu-shape-check` now decides the delta on the
+> **desktop window** (149 frames a side, the same guest phase), alternates the pair order, and reads
+> `runs/20261203T231054Z` — corpus PASS, folds PASS, **G8 PASS** (11.39 ms median against 12.0), interface PASS,
+> exit 0; `validate.sh` `runs/20261203T225916Z` — **912 ok, exit 0**, G8 11.46 ms (12.59 on the desktop, reported
+> and never gated). What the link costs is now measured: 37–62 ns a wake, 0 B allocated, and **+0.31 ms median on
+> the desktop window** over six pairs — the delta is reported and the budget decides, in the row's own words.
 >
 > Rows: `check-controllers` **61** (from 59; row 9 is the wiring row, three assertions), `check-acia` 40,
 > `check-resolver` 77; G9 is four boots in `scripts/validate.sh` and a row in `design/validation.md` §3; both

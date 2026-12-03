@@ -73,8 +73,10 @@ ring). #152 is the last build the map filed; when it closes, the map is complete
   `boot --frames 1400`; the constants are in `84268cf` and the shape check's fold row is **PASS**
   (`runs/20261203T220640Z`). **Its G8 row is red and it is the keyboard link's price**: median delta
   **+0.40 ms** over the parent against the owner's `parent + 0.3 ms` slack, median frame 11.23 above the 11.0
-  budget — the slack is the owner's and is asked on #149; do not widen it, and do not read the parent's
-  10.72–11.01 as headroom.
+  budget. **Both were re-cut by the owner on 2026-12-03** (`ef795c4`): the budget is **12 ms**, and the delta is
+  judged on the **desktop window** with the pair order alternating — both gates are green (`runs/20261203T231054Z`
+  shape check, folds/G8/interface PASS; `runs/20261203T225916Z` validate.sh, 912 ok). The link's own cost is
+  measured: 37–62 ns a wake, **+0.31 ms median on the desktop window** over six pairs.
 - `check-controllers` **61** assertions, `check-acia` 40, `check-resolver` 77, `check-view` (the precedent)
   green. G9 is four boots in `scripts/validate.sh` (`typed-a`, `typed-b`, `typed-g2`, `typed-fr`).
 - The corpus: `tests/680x0/mame` is not in a fresh worktree — symlink it (above) or the shape check's corpus
