@@ -541,13 +541,15 @@ internal static class BootCommand
         // wall time is a measurement of the instruments, not of the machine (validation.md §2's table).
         double meanFrameMs = framesTimed == 0 ? 0 : frameMsTotal / framesTimed;
         double meanDesktopMs = framesTimedOnDesktop == 0 ? 0 : frameMsOnDesktop / framesTimedOnDesktop;
-        // The budget is 11 ms of the 20 ms frame — the owner's word of 2026-12-01 (#140). It was 10 ms
-        // (#38's ruling, 2026-11-14: 50 Hz with 2x headroom, not the 5 ms #8 proposed, because crossings
-        // alone cost 9.4 ms a frame at 107 215.6 pops), and 10 ms was set on a boot whose `GPIP` read
-        // answered the device on the first poll. An honest machine polls while it waits — 40 487 pops a
-        // frame against 34 335, at 2.46 pops a bus cycle against 2.49, i.e. the guest's bill and no
-        // per-wake regression — so the bar moved to 11 ms rather than the row being called a defect.
-        const double BudgetMs = 11.0;
+        // The budget is 12 ms of the 20 ms frame — the owner's word of 2026-12-03, on #149's ask ("raise G8 to
+        // 12 ms for now"). It was 11 ms (the owner's of 2026-12-01, #140), and 10 ms before that (#38's
+        // ruling, 2026-11-14: 50 Hz with 2x headroom, not the 5 ms #8 proposed, because crossings alone cost
+        // 9.4 ms a frame at 107 215.6 pops). Each re-cut answered an honest machine rather than a defect:
+        // #140's device answer made the guest poll (40 487 pops a frame against 34 335), and #149's keyboard
+        // gives the desktop a real input link (a 454-wake column scan, measured at 37–62 ns a wake, and the
+        // AES's own event loop). On this host the parent tree reads 11.22–11.81 ms a whole run and 11.81–12.60
+        // ms on the desktop, i.e. the bar had stopped being a property of the change.
+        const double BudgetMs = 12.0;
         const double FrameMs = 20.0;
 #if DEBUG
         const bool budgetMeasured = false;
