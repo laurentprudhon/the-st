@@ -15,7 +15,7 @@ the block the die's floorplan calls **BUS CONTROL**.
 implementation research"*, *"use the latest research about the 68000 silicon implementation to design an
 implementation in the 68000 core as close as possible from the silicon"*, and — for the window —
 *"1"* on the ruling that it is the chip's own `AS`-edge counter. Shape:
-[`design/blitter.md`](../design/blitter.md); corrections owed by the same session:
+[`design/blitter.md`](../../design/blitter.md); corrections owed by the same session:
 `design/virtual-chips.md` §8, `design/crossings.md` §5, `design/subsystems-spec.md` §3,
 `design/emulator-limitations.md` B5/B11.
 
