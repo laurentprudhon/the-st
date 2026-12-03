@@ -1,3 +1,5 @@
+using System.Collections.Immutable;
+
 namespace TheST.Machine.Chips;
 
 /// <summary>
@@ -511,6 +513,82 @@ public sealed class Controllers : Chip, IAciaSignals
 
     /// <summary>The right button — the same line as the stick's trigger on <c>DR2</c>.</summary>
     public bool RightButton => (_buttons & 0x01) != 0;
+
+
+    // =========================================================================================
+    // The one accessor the host's view is built on (#152). It gathers, it does not cache: every
+    // field of ControllersView is an accessor above, read once at the caller's instant so that the
+    // four faces of `design/input-path.md` §5.2–§5.3 draw one state and cannot disagree.
+    // =========================================================================================
+
+    /// <summary>
+    /// The chip at <paramref name="now"/>: the matrix, the pointer, the stick and the state strip, as
+    /// one value. It reads no clock and writes nothing — a stale call is a stale picture, exactly the
+    /// instant it was asked for.
+    /// </summary>
+    public ControllersView Sample(long now)
+    {
+        var closed = ImmutableArray.CreateBuilder<bool>(Cells);
+        var codes = ImmutableArray.CreateBuilder<byte>(Cells);
+        for (int cell = 0; cell < Cells; cell++)
+        {
+            closed.Add(_closed[cell]);
+            codes.Add(Scancodes[cell]);
+        }
+
+        return new ControllersView(
+            Instant: now,
+            Matrix: new MatrixSample(
+                Cells: closed.MoveToImmutable(),
+                Codes: codes.MoveToImmutable(),
+                Column: _column,
+                Pattern: _pattern,
+                ReadLines: SampleColumn(_column),
+                Pressed: PressedCells),
+            Pointer: new PointerSample(
+                PhaseX: _phase[0],
+                PhaseY: _phase[1],
+                PendingX: _pending[0],
+                PendingY: _pending[1],
+                AccumulatorX: _decoded[0],
+                AccumulatorY: _decoded[1],
+                ThresholdX: _threshold[0],
+                ThresholdY: _threshold[1],
+                YOrigin: _yOrigin,
+                MouseOn: _mouseOn,
+                LeftButton: LeftButton,
+                RightButton: RightButton),
+            Stick: new StickSample(
+                Level: _stick,
+                Trigger: _trigger,
+                Mode: _stickMode,
+                DirectionLines: DirectionLines,
+                ButtonLines: ButtonLines),
+            Strip: new ControllersStrip(
+                BothReporting: _bothReporting,
+                ResetWindowOpen: _resetWindowOpen,
+                ResetWindowClosesAt: _resetWindowClosesAt,
+                RingUsed: RingUsed,
+                RingCells: RingCells,
+                BytesSent: BytesSent,
+                ReceivedBytes: ReceivedBytes,
+                RefusedBytes: RefusedBytes,
+                IgnoredBytes: IgnoredBytes,
+                DroppedReports: DroppedReports,
+                CountsSpent: CountsSpent,
+                LostCounts: LostCounts,
+                MouseRecords: MouseRecords,
+                StickRecords: StickRecords,
+                MonitoredPairs: MonitoredPairs,
+                FireBytes: FireBytes,
+                PortReads: PortReads,
+                Resets: Resets,
+                StuckKeyBreaks: StuckKeyBreaks,
+                Seconds: Seconds,
+                Passes: Passes,
+                WorstColumnGap: WorstColumnGap,
+                BestColumnGap: BestColumnGap));
+    }
 
 
     // =========================================================================================
@@ -1360,9 +1438,9 @@ public sealed class Controllers : Chip, IAciaSignals
         // event stamped inside that window is what makes the column unstable — so the second sample
         // applies the events up to start + 10 µs without moving the chip's clock (§ADR 0008 §3: an
         // `Advance` may not carry the clock past a record the chip has not drained yet).
-        byte first = Sample(_column);
+        byte first = SampleColumn(_column);
         ApplyEvents(start + DebounceTicks);
-        byte second = Sample(_column);
+        byte second = SampleColumn(_column);
 
         if (first != second)
         {
@@ -1408,7 +1486,7 @@ public sealed class Controllers : Chip, IAciaSignals
     }
 
     /// <summary><c>DR1</c> at this column: the eight rows' switches, bit 0 the first row.</summary>
-    byte Sample(int column)
+    byte SampleColumn(int column)
     {
         int first = (column - 1) * 8;
         byte bits = 0;
