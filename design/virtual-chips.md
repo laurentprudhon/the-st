@@ -189,11 +189,18 @@ its own right (`DE` from the System Control Unit to Timers and events), not a sh
 
 ### 8. Blitter — U101 ST Blitter
 
-The machine's heaviest bus client and a bus master in its own right: it drives `BR`/`BG`/`BGACK`
-**without going through the GSTMCU** (`U101.13`/`.11` are on the same net as `U400.29–.26`), taking 4
-cycles to acquire the bus, 4 per word, 4 to release. Pins: `A1–A23`, `D0–D15`, `AS/LDS/UDS`, `R/W`,
-`DTACK`, `BERR`, `FC0–FC2`, `BR`/`BG`/`BGACK`, `VMA/VPA`, `CLK`. Registers: the whole `$FF8A00–$FF8A3E`
-block.
+The machine's heaviest bus client and a **station in the grant chain**: the CPU grants it (`BGI` 28 in),
+it passes the grant on to the System Control Unit (`BGO` 37 out), and the acknowledge comes back to it
+(`BGKI` 40 in) before it acknowledges the CPU (`BGACK` 29 out). Its request is `BR` on pad 30, wired-OR
+with the GSTMCU's. It costs 4 clocks to acquire, **4 clocks per bus access — and a word is one to three
+accesses** (fill 4, copy 8, masked 12) — and 4 to release. Pins: `A1–A23`, `D0–D15`, `AS`/`UDS`/`LDS`,
+`R/W`, `DTACK`, `BERR` (in), `FC0–FC2`, `BR` 30, `BGI` 28, `BGO` 37, `BGACK` 29, `BGKI` 40, `INT` 41,
+`CLK` 34, `VCC` 1/33, `GND` 5/35, eight `N/C` — **no `HALT`, `VMA`, `VPA` or `IPL*` on this part**.
+Registers: the whole `$FF8A00–$FF8A3D` block (31 word locations: 16 halftone words, then the increments,
+addresses, end masks, counts, `HOP`/`LOP`, control and skew). The chip's design is
+[`design/blitter.md`](blitter.md); the bus rules it obeys are
+[ADR 0018](../docs/adr/0018-the-bus-is-owned-in-turns.md).
+
 
 ## Consequences worth stating
 
@@ -209,9 +216,14 @@ block.
   counter, and the decode that answers every CPU cycle.
 - **The Blitter is a chip, not a unit inside the System Control Unit.** It takes the bus by itself; folding it into
   the System Control Unit would hide a bus master inside the memory controller, which is what the two-DMA rule exists
-  to prevent.
-- **Disk DMA is the only mediated burst**; that asymmetry with the Blitter is a hardware property, not
-  a modelling choice.
+  to prevent. **Confirmed 2026-12-03 (#30)**, and the *later* CA4003290 revision that does fold the function into
+  `U400` is recorded here as a machine this model **chooses not to be**: with the function inside the memory
+  controller the relay, the wired-OR request and the 64-access phase between two masters have no wires to be seen on
+  ([ADR 0018](../docs/adr/0018-the-bus-is-owned-in-turns.md)).
+- **Both bursts are mediated, and differently.** Disk DMA is relayed by the System Control Unit (`RDY` → `BR`) and
+  its cycles are performed by `U400`; the Blitter takes the grant through its own relay. What separates them is the
+  relay chain, not mastership: **both are real transfers** after #30 (the disk's six grant records are no longer
+  catalogue-only).
 - **U400's CPU-bus pins now carry numbers** (`design/board-inventory.md` §3.4b, tag `D`), read from the
   600 dpi scan. Only `MAL0–MAL9`, `CLK` and the ground pins remain unresolved.
 

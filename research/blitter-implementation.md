@@ -355,7 +355,7 @@ conditional inversions.[2]
 | step | what happens | register / net | bus accesses |
 |---|---|---|---|
 | 1 | source word fetched at `SOURCE ADDRESS`, unless `HOP` names only the halftone or the LOP names neither operand | `$FF8A24`, stepped by `$FF8A20` | 1 read (4 clocks) |
-| 2 | the word loads into the 32-bit remainder and the 16 bits at `SKEW` are taken; on a line's first word `FXSR` forces this read even when it is not needed | `$FF8A3D` bits 0–3, 7; `SI0–SI30` | (already spent) |
+| 2 | the word loads into the 32-bit remainder and the 16 bits at `SKEW` are taken; on a line's first word `FXSR` repeats this read to prime the remainder — **only when the operation reads the source** (corrected 2026-12-03, note below the table) | `$FF8A3D` bits 0–3, 7; `SI0–SI30` | (already spent) |
 | 3 | halftone word selected by LINE NUMBER, or by the skewed source's low nibble when `SMUDGE` is set — a RAM read, not a bus read | `$FF8A3C` bits 0–3, 5; `$FF8A00–1E` | 0 |
 | 4 | `HOP` merges source and halftone into one operand: all ones / halftone / source / source AND halftone | `$FF8A3A` | 0 |
 | 5 | destination word read — **only** if the LOP names the destination or the end mask is not `$FFFF` | `$FF8A32`, `$FF8A28–2C` | 0 or 1 read |
@@ -373,6 +373,14 @@ LOGIC OP block … and the ENDMASK block are in the data path … the BLiTTER wi
 other to the destination address **without ever reading the destination**".[31] `derived` With `HOP = 0` (all
 ones) as well the source is not read either, and the whole blit is writes — which is the rectangle fill, the
 `LINE F` acceleration and every TOS solid-fill path.[31]
+
+> **Correction — 2026-12-03 (#30, owner's rulings).** Step 2 of the table above said `FXSR` forces the
+> line-start read *"even when it is not needed"*. **Both working implementations gate it on the operation
+> reading the source**: Hatari `blitter.c:732` (`fxsr && !have_fxsr && need_src`) and Steem SSE
+> `blitter.cpp:249` (`FXSR && (Op%5)!=0 && (Hop>1 || Hop==1 && Smudge)`), and the manual's own sentence for
+> operand reads is *"a read will only be performed if it is required"*. The model gates it
+> (`design/blitter.md` §4), `design/emulator-limitations.md` B11 carries the state, and `#103` test 5's
+> shape (a fill with `FXSR` set) is the falsifier.
 
 ### 4.2 One blit as a timetable
 
