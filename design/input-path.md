@@ -441,7 +441,9 @@ Four rules no ruling has yet covered, read out of the same file, each `T3` and e
 > the quadrature lines never leave the chip. What the view does not draw, named so it is not
 > rediscovered as a gap: a timeline (a pure function of one sample has no past, as
 > `design/disk-drive-model.md` §6 says of the drive), the absolute-position mode's position
-> (`$09`/`$0C`–`$0E` keep none), and the pads and the pen (§8's scope).
+> (`$09`/`$0C`–`$0E` keep none), and **the pads and the pen** — the owner's instruction of 2026-12-01
+> (*we emulate the keyboard, mouse and joysticks, but not pads and pen*): their registers answer the
+> empty port, no host path feeds them, and the view draws none of them (§8).
 
 ## 6. The resolver — settled by ADR 0017, and this is the join
 

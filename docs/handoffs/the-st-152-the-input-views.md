@@ -1,5 +1,24 @@
 # the-st — after #149: the input views (#152), the map that closed, and the frontier it leaves
 
+> **EXECUTED — #152 is CLOSED (2026-12-03).** Landed by `e05fa84` (the sample:
+> `Controllers.Sample`), `8e81c8d` (the projection and `check-input-view`, 45 rows), `f391d19` (§5.7 of
+> `design/input-path.md`) and the docs commit that carries this stamp. The gate ran on the rebased tip at
+> **`runs/20261203T234634Z` — 998 `ok` rows, no red row**, G8 **`11.59 ms`** of the 12.00 budget (12.22 on
+> the desktop, n 936, 39 077.2 pops a frame); the prediction above that G8 would be red was wrong on that
+> run, and the parent series is quoted anyway: at the same `n`, parent `9d6b780` reads 12.24 / 11.45 / 11.51
+> ms mean (desktop 12.58 / 12.12 / 12.37) against this tree's 12.05 / 11.65 / 12.32 (desktop 12.46 / 12.46 /
+> 17.04 with one spike) — median delta **+0.09 ms** on the desktop window, inside the owner's +0.3 ms. The
+> earlier, pre-rebase run of the same gate (`runs/20261203T233025Z`, 957 `ok`) was red at **13.16 ms**
+> (desktop 15.06) with a parent that read 12.43–13.21 ms beside it: the same host, two windows, and both
+> sides of every pair in one band.
+>
+> **The canonical pair did not move for this ticket.** Its own fold, taken on the pre-rebase tip, is the
+> blessed `6aa71a0e…` / `d3e853f3…`. On the rebased tip it reads `78e5823b…` / `040b1316…` — #157's PSG
+> landing, every count identical (instructions 6 203 510, bus cycles 14 730 748, pops 39 077.2, desktop
+> 787), as that ticket's own handoff records and asks the owner to bless.
+>
+> The record is #152's closure comment; the map's line is on #144, and #12 carries what the window inherits.
+
 **Repo**: `/opt/data/the-st` (clone of `github.com/laurentprudhon/the-st`) — `date -u` at writing **2026-12-03
 00:45Z**, `origin/main` = **the tip this file lands on** (`9d842d3` at the time of writing, plus this
 document's own commit).
