@@ -199,7 +199,7 @@ accesses** (fill 4, copy 8, masked 12) — and 4 to release. Pins: `A1–A23`, `
 Registers: the whole `$FF8A00–$FF8A3D` block (31 word locations: 16 halftone words, then the increments,
 addresses, end masks, counts, `HOP`/`LOP`, control and skew). The chip's design is
 [`design/blitter.md`](blitter.md); the bus rules it obeys are
-[ADR 0018](../docs/adr/0018-the-bus-is-owned-in-turns.md).
+[ADR 0019](../docs/adr/0019-the-bus-is-owned-in-turns.md).
 
 
 ## Consequences worth stating
@@ -219,7 +219,7 @@ addresses, end masks, counts, `HOP`/`LOP`, control and skew). The chip's design 
   to prevent. **Confirmed 2026-12-03 (#30)**, and the *later* CA4003290 revision that does fold the function into
   `U400` is recorded here as a machine this model **chooses not to be**: with the function inside the memory
   controller the relay, the wired-OR request and the 64-access phase between two masters have no wires to be seen on
-  ([ADR 0018](../docs/adr/0018-the-bus-is-owned-in-turns.md)).
+  ([ADR 0019](../docs/adr/0019-the-bus-is-owned-in-turns.md)).
 - **Both bursts are mediated, and differently.** Disk DMA is relayed by the System Control Unit (`RDY` → `BR`) and
   its cycles are performed by `U400`; the Blitter takes the grant through its own relay. What separates them is the
   relay chain, not mastership: **both are real transfers** after #30 (the disk's six grant records are no longer

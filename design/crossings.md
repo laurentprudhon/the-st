@@ -173,7 +173,7 @@ takes the CPU to the spurious vector 24. `IRQ`'s row is unchanged: Timers and ev
 
 | Wire | Driver | Subscriber | Resolver | Class | Wake condition | Rate/frame | Basis |
 |---|---|---|---|---|---|---|---|
-| `BR` (29 in, `BGO` 27 out) | Disk DMA, relayed by the System Control Unit; Blitter directly (`U101.30`) | CPU | **wired-OR (open collector)** | 1 | a burst wants the bus | 1 per transfer | two possible drivers — #23 must confirm the resolver. **Corrected 2026-11-28** (from `research/blitter-implementation.md` §3.4 and register row B4): this row said `U101.13`, which is `D13`; the blitter's request pad is 30, and its grant pads are `BGI` 28, `BGO` 37, `BGACK` 29, `BGKI` 40. **Settled 2026-12-03 (#30)**: two drivers it is, `U400` on `RDY`'s behalf and `U101.30`, and the resolver is wired-OR by construction (`docs/adr/0018-the-bus-is-owned-in-turns.md`) |
+| `BR` (29 in, `BGO` 27 out) | Disk DMA, relayed by the System Control Unit; Blitter directly (`U101.30`) | CPU | **wired-OR (open collector)** | 1 | a burst wants the bus | 1 per transfer | two possible drivers — #23 must confirm the resolver. **Corrected 2026-11-28** (from `research/blitter-implementation.md` §3.4 and register row B4): this row said `U101.13`, which is `D13`; the blitter's request pad is 30, and its grant pads are `BGI` 28, `BGO` 37, `BGACK` 29, `BGKI` 40. **Settled 2026-12-03 (#30)**: two drivers it is, `U400` on `RDY`'s behalf and `U101.30`, and the resolver is wired-OR by construction (`docs/adr/0019-the-bus-is-owned-in-turns.md`) |
 | `BG` (28 in / `BGI`) | CPU, in **two segments**: `XCPUBG` CPU → `U101.BGI` 28, `XBLTBG` `U101.BGO` 37 → `U400` | the requesting burst owner, through the relay | single-driver per segment | 1 | the CPU has finished its cycle | 1 per transfer | the CPU stops driving; a real state change. The relay is why a **disk** burst's grant arrives through the blitter |
 | `BGACK` (26) | the burst owner: Blitter `U101.29`, or the System Control Unit `U400.26` | CPU, through `U101.BGKI` 40 when the System Control Unit acknowledges | **wired-OR** | 1 | the device has taken / released the bus | 2 per transfer (assert + release) | the release is a crossing: the CPU resumes. Two asserted at once is a **reported conflict**, not an arbitration |
 | `RDY` (38 → 135) | Disk | System Control Unit | single-driver, active low | 1 | **one sixteen-byte FIFO has filled** — a burst, not a transfer | ~39 bursts a frame = 234 records (2026-11-21) | the System Control Unit's part is a relay into `BR`; the relay adds no wake |
@@ -181,7 +181,7 @@ takes the CPU to the spurious vector 24. `IRQ`'s row is unchanged: Timers and ev
 Six wakes per **ownership change**: three to acquire (`BR`, `BG`, `BGACK`), three on release. The 4-cycle
 acquire and release latencies are computed, not scheduled.
 
-> **Correction — 2026-12-03 (#30, [ADR 0018](../docs/adr/0018-the-bus-is-owned-in-turns.md)).** The
+> **Correction — 2026-12-03 (#30, [ADR 0019](../docs/adr/0019-the-bus-is-owned-in-turns.md)).** The
 > sentence that stood here said cooperative mode is *"a release between words"* and called it a second
 > transfer. Both are wrong: **the window is 64 accesses (256 clocks), counted by the master's own 7-bit
 > counter of `AS` falling edges from the `BUSY` write**, so a non-HOG blit is `ceil(accesses / 64)`

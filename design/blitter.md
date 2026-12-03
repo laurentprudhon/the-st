@@ -7,7 +7,7 @@ it passes to the System Control Unit. It owns no line mode, no mask arithmetic a
 
 **Status**: design note (2026-12-03), from ticket
 [#30](https://github.com/laurentprudhon/the-st/issues/30)'s rulings and
-[ADR 0018](../docs/adr/0018-the-bus-is-owned-in-turns.md). Study:
+[ADR 0019](../docs/adr/0019-the-bus-is-owned-in-turns.md). Study:
 [`research/blitter-implementation.md`](../research/blitter-implementation.md) §1, §3, §4, §6, §8.
 Board: [`design/board-inventory.md`](../design/board-inventory.md) §3.2. Open measurements:
 [#103](https://github.com/laurentprudhon/the-st/issues/103).
@@ -68,7 +68,7 @@ window, not the map.
 
 A word costs **4 clocks when nothing is read, 8 when one operand is read, 12 when both are**, and every
 access is 4 clocks of the bus. The loop resumes once per access — the bus cycle is the unit of suspension
-(ADR 0018 §5) — so a word is 1, 2 or 3 iterations, and a line of 16 words is 16, 32 or 48.
+(ADR 0019 §5) — so a word is 1, 2 or 3 iterations, and a line of 16 words is 16, 32 or 48.
 
 **The read set is derived, not declared.** The destination is read iff the operation's result depends on
 it (or the end mask is not `$FFFF`, or `NFSR` adds the line's last destination read); the source is read
