@@ -123,15 +123,23 @@ encoder, not the machine's.
 
 ### 4. Sound — U202 YM2149 `C025983` + U508 LMC1992
 
-- `U202`: `SD0–SD7` (the sample bus to the DACs, 8 lanes), register interface `$FF8800`/`$FF8802`,
-  `ACC` (paddle A/D input), and its own **2 MHz clock from the GSTMCU's `CLK2` net** — corrected
-  2026-11-28: it is not a divider on the Shifter's `SCLK` (`research/standard-parts-implementation.md`
-  §6.1);
-- `U508`: volume, bass, treble and mixing, driven over Microwire **from the Shifter**;
+- `U202`: `SD0–SD7` (the sample bus to the DACs, 8 lanes), the register interface `$FF8800`/`$FF8802`
+  with `SNDCS`/`SNDIR` as the two-wire select/data pair, `ACC` (paddle A/D input), the PSG's port
+  latches `R14`/`R15` (the latches are Sound's; the pin functions are Controllers', #26), and its own
+  **2 MHz clock from the GSTMCU's `CLK2` net** — corrected 2026-11-28: it is not a divider on the
+  Shifter's `SCLK` (`research/standard-parts-implementation.md` §6.1);
+- `U508`: volume, bass, treble and mixing, driven over Microwire **from the Shifter**; the LMC is a
+  **member of Sound**, so its registers, its mix and the Microwire controller are this chip's
+  (owner's ruling 2026-11-11);
+- **`$FF8920`/`$FF8921` SAMPMOD** — the sample rate and mono/stereo bits, the divider they select; on
+  the `SNDCS` page, Sound's (2026-12-02, #26);
 - **the sound-DMA requester side: the 4-word sample FIFO, `SREQ`, and the split of each fetched word
   into two bytes on `SD0–SD7`.** The pins are physically on the Shifter, the demand is this chip's —
   the sample clock is Sound's timeline, which is why Sound initiates the refill exchange and the System Control Unit
   answers it (`design/crossings.md` §2);
+- **the committed block**: a 250 kHz, 16-bit stereo block of 5,000 entries a frame, stamped with its
+  first machine tick and sample count. The PSG/DMA mix and the LMC's volume/bass/treble are applied
+  here; the Emulator resamples and captures (ADR 0018, `design/sound-path.md` §2);
 - the fetched words themselves are the System Control Unit's business; this chip consumes them.
 
 ### 5. Disk — U300 DMA controller `C398739-001` + U301 WD1772 + drive buffers

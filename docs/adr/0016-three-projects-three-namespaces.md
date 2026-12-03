@@ -133,11 +133,16 @@ TheST.WindowsHost ──▶ TheST.Emulator ──▶ TheST.Machine
 | the disk drive and media (spindle, head, track map) | **owns** | uses | — |
 | disk image formats, the block stream, write-back, `.wpt` | — | **owns** | the file dialog, the host path, read-only/permissions |
 | the screen buffer | **owns** (Video) | frames and capture | the window, the bitmap, scaling |
-| sound generation (PSG, DMA) | **owns** | mixes, resamples, captures | the audio device |
+| sound generation (PSG, DMA) **and mix** | **owns** | resamples, captures | the audio device |
 | keyboard/joystick | the IKBD/MFP paths | the ST input model and the event queue | the physical mapping (Win32 keys, XInput/DirectInput) |
 | debug, disassembler, memory explorer | its own state and snapshot | **owns** the tools | the panels |
 | capture (screenshot/video/sound) | — | **owns** the pipeline and the files | the save dialog |
 | the window and the UI | — | the view model | **owns** the controls |
+
+> **Amendment — 2026-12-02 (ticket #26).** The sound row moves the **mix** from the Emulator to the
+> Machine: Sound commits the final stereo block, PSG/DMA and the LMC1992's volume/bass/treble applied,
+> and the Emulator only resamples and captures (ADR 0018, `design/sound-path.md`). The host still owns
+> the audio device. Every other row stands.
 
 Two worked examples make the table testable:
 

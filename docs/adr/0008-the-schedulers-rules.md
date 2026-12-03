@@ -124,7 +124,7 @@ Tickets: #7 (scheduler), #10 (walking skeleton), #11 (determinism), #8 (suspensi
      it.* It is declared on exactly the five chips that own a counter publishing an expiry — **System Control Unit**
      (min over: next group boundary, next refill slot owed, next external slot owed — refresh excluded,
      2026-11-09), **Timers and events** (min over the three counters that can assert a pending bit — A, B, C; D is
-     arithmetic while the USART is a stub, 2026-11-11), **Sound** (FIFO underflow deadline, `*SINT` frame end), **Disk** (command durations,
+     arithmetic while the USART is a stub, 2026-11-11), **Sound** (next `SREQ` transition, next Microwire completion, frame boundary — #26, 2026-12-02; the FIFO underflow is internal and `*SINT` is the SCU's), **Disk** (command durations,
      sector period, DMA byte cadence — unused while the drive is a stub), **Controllers** (ACIA framing,
      paddle `ACC` window). It is **not** declared on **CPU** (every instruction ends in a read, so its
      self-wake already is the obligation), **Video** (driven by deliveries, selects and levels; its

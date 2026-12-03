@@ -171,7 +171,7 @@ pendingReads(cont)                          // one per suspended coroutine (inva
 |---|---|---|
 | System Control Unit | next group boundary, next refill slot owed, next external slot owed (**never refresh** — 2026-11-09) | the slot schedule is the machine's master timing |
 | Timers and events | four MFP counters (A/B/C/D) | expiries assert `IRQ` |
-| Sound | FIFO underflow deadline, `*SINT` frame end | the sample clock is its own |
+| Sound | next `SREQ` transition, next Microwire latch/read-back, frame boundary | the sample clock and the PSG edges are arithmetic; a CPU access is an incoming subscription, not a deadline |
 | Disk | command duration, sector period, DMA byte cadence | the platter's clock; unused while the drive is a stub |
 | Controllers | ACIA framing, paddle `ACC` window | a byte completes at a serial instant |
 

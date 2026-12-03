@@ -1,0 +1,385 @@
+# The sound path — the YM2149, the requester, the LMC1992 and the block
+
+Ticket [#26](https://github.com/laurentprudhon/the-st/issues/26). This document is the machine side of
+the sound path: what the Sound virtual chip owns, the block it commits to the host, the PSG, the DMA
+requester, the Microwire link and the LMC1992, and the timeline that ties them together. It is the
+counterpart of [ADR 0018](../docs/adr/0018-sound-commits-a-stereo-block.md), which fixes the block as
+the chip's committed state, and it amends [ADR 0016](../docs/adr/0016-three-projects-three-namespaces.md)'s
+seam row: the Machine owns generation **and mix**, the Emulator resamples and captures.
+
+> **Status — settled, ready for the build.** Ten rulings of 2026-12-02 are quoted where they are used:
+> the block is the final stereo mix, "same as video" (§2); 250 kHz / 16-bit stereo (§2.2); a 4-word FIFO
+> (§4.1); runs between external events with a machine-timestamped block (§6); Sound owns the PSG's
+> register file and SAMPMOD (§7); the LMC is datasheet-first with Hatari as its test (§5, #155); the
+> 74F374 latches hold on underrun (§4.4); the gate is D2 plus per-part `check-sound` rows and a witness
+> (§8). §5's LMC tables are settled by [#155](https://github.com/laurentprudhon/the-st/issues/155):
+> `research/lmc1992-implementation.md` reads the datasheet and tests it against Hatari, and §5.3
+> carries the values the model uses. The design is ready for the build.
+
+Sources: `research/gst-shifter-implementation.md` §3.7/§4.5/§4.6 (the requester, the byte split, the
+Microwire frame), `research/gstmcu-silicon-implementation.md` §4/§5.2 (the counters and the slot),
+`research/standard-parts-implementation.md` §6 (the YM2149), `research/ste-super-hires.md` §3 (the
+Microwire link), `research/memory-bus-slots.md` (the four-word figure), `hatari/src/dmaSnd.c` and
+`hatari/src/sound.c` (the working model and the LMC cross-check), `steemsse-V4.2.0_R10/steem/headers/shifter.h`
+and `mmu.cpp` (the four-word FIFO), and the vendored `gstshifter.v` reconstruction for the Microwire
+state machine.
+
+## 1. What crosses, and what is on each side
+
+The partition rule is the one in `design/subsystems-spec.md`: **physical location does not decide
+ownership; the timeline does**, and a counter lives with the clock that advances it. Sound owns the
+sample clock and the bytes; the System Control Unit owns the memory slot and the address counter.
+
+| what | who owns it | why |
+|---|---|---|
+| the sample clock, the 4-word FIFO, `SREQ`, the byte split | **Sound** | the sample clock is Sound's timeline; the pins are U401's but the logic is Sound's (owner's ruling, 2026-11-05) |
+| `SCNTL`, `FBASE`, `FCOUNT`, `FEND`, the 21-bit address counter, `SLOAD` | **System Control Unit** | the counter steps on a granted internal memory slot (`SADSEL = ~HDE1 & SREQ`), which is the SCU's clock |
+| the PSG's 16 registers, tone/noise/envelope counters, ports A/B | **Sound** | the PSG's own 2 MHz clock; one register file, one owner (§7) |
+| `$FF8920`/`$FF8921` SAMPMOD, the sample-rate divider | **Sound** | sample format and rate are Sound's timeline; the SCU's `SNDCS` page carries the access (§7) |
+| the Microwire controller, the LMC1992's registers and mix | **Sound** | the LMC is a Sound member; the pins are U401's, the logic is Sound's (owner's ruling, 2026-11-11) |
+| the DAC sample-and-hold, the reconstruction filter, the host device | **the Emulator / the host** | the analog tail; #12 owns the stage, the block stops before the converter |
+| `SINT` (the sound-frame-end pulse) | **System Control Unit** | the frame boundary is `count == top`; the pulse is the SCU's record, with two Timers subscribers |
+
+Two consequences are constraints, not commentary:
+
+- **The block is committed state, not a stream of records.** Sound writes a stereo sample block per
+  frame, exactly as Video writes a screen; the host reads the block, never a per-sample wire.
+- **`SREQ` is the only sound output another chip must see at its own instant.** It is the level the
+  SCU samples in blanking; every other product of the chip is either its own block or the register bus.
+
+## 2. The block — Sound's committed state
+
+### 2.1 The shape
+
+The owner's ruling is **"same as video"**: Sound commits a per-frame block the host reads, and the
+block is the **final stereo mix** — the PSG/DMA mix and the LMC1992's volume, bass, treble and source
+mix are applied inside Sound. The Emulator only resamples and captures; the host only plays.
+
+| field | value |
+|---|---|
+| grid | **250 kHz**, one entry per PSG tick (4 µs = 128 machine ticks) |
+| frame length | **5 000 entries** in a 20.000 ms frame; a count field carries the 60/71 Hz modes |
+| entry | **16-bit signed stereo, interleaved** (`L`, `R`); 4 bytes an entry |
+| block size | 20 000 bytes a frame |
+| stamp | the block's **first machine tick** (the 32 MHz timebase) and its **sample count** |
+
+The grid is the PSG's own fastest semantic edge: the envelope counter runs at `32 × fE`, whose maximum
+is 250 kHz (EP = 1); the tone and noise generators top out at 125 kHz, one sample per half-period. No
+counter in the chip changes between two 250 kHz entries, so the grid loses nothing. The DMA's samples
+are held for five entries at 50 kHz, forty at 6.25 kHz.
+
+### 2.2 Why 250 kHz is the right grid
+
+- **It is the PSG's update rate, not an arbitrary host rate.** Hatari reached the same figure from the
+  other direction: its YM2149 core has run at 250 kHz since 2017, "the base frequency used by real
+  YM2149 to handle its various counters" (`hatari/src/sound.c:34,233`), and downsamples that internal
+  buffer to the host rate.
+- **It is the smallest grid that carries every digital edge.** 500 kHz would double the block for no
+  new state; 2 MHz would be eight times the data for the same counters; 50 kHz would alias every PSG
+  tone above 25 kHz (125 kHz folds to 25 kHz).
+- **It is exact in the machine's timebase.** 4 µs = 128 ticks of the 32 MHz oscillator, so a frame is
+  exactly 5 000 entries and the block's stamp is an integer.
+
+### 2.3 The frame contract
+
+A block is published with the frame's screen as one snapshot. The owner's refinement: "the audio
+blocks should be transmitted to the host with a machine timestamp too." So the Emulator receives
+`(first_tick, count, samples)` and plays frame N's audio with frame N's video; the one-frame
+presentation latency is shared by both, and the stamp makes the alignment testable. The host's device
+period and the capture pipeline are #12's; the stamp is #26's.
+
+## 3. The PSG — U202 YM2149
+
+### 3.1 Clock, select and bus
+
+The PSG's clock is **2 MHz**, the GSTMCU's `CLK2` tap on pin 22 — not `SCLK/4`
+(`research/standard-parts-implementation.md` §6.1). `SEL` is open and has an internal pull-up, so the
+master clock equals the input clock; 2 MHz is the part's maximum with `SEL` high, and the 125 kHz
+noise ceiling is exactly 2 MHz ÷ 16.
+
+The board wires two control pins and ties the third high: `BC1` = `SNDCS`, `BDIR` = `SNDIR`, `BC2` =
+`VCC`. The register select is held until the next address; a write takes 300 ns, a read answers in
+400 ns, and the bus releases in 100 ns. Those times fit inside the 68000's 500 ns cycle, so a PSG
+access completes in the CPU's own bus cycle and never waits.
+
+### 3.2 The register file
+
+Sixteen byte registers, `$FF8800` selecting and `$FF8802` reading or writing the selected one. The
+functions are formulas over the registers, not tables:
+
+| function | registers | formula |
+|---|---|---|
+| channel A/B/C tone | `R0`/`R1`, `R2`/`R3`, `R4`/`R5` | `fT = fMaster ÷ (16 × TP)`, `TP` 12 bits |
+| noise | `R6` | `fN = fMaster ÷ (16 × NP)`, `NP` 5 bits |
+| mixer and port directions | `R7` | a `0` in a mixer bit enables that source; a `0` in `B7`/`B6` makes the port an input |
+| channel level | `R8`–`RA` | `M` = 0: a fixed 4-bit level; `M` = 1: the envelope's 5-bit output |
+| envelope period | `RB`/`RC` | `fE = fMaster ÷ (256 × EP)`; the counter runs at `32 × fE` |
+| envelope shape | `RD` | `CONT`, `ATT`, `ALT`, `HOLD` |
+| port data | `RE`/`RF` | 8-bit latches with pull-ups; an unwritten input reads `$FF` |
+
+The counters are the PSG's own: the tone and noise generators are clocked at 2 MHz ÷ 16 = 125 kHz;
+the envelope counter at `32 × fE`, whose maximum is 250 kHz. The noise generator is the standard
+**17-stage LFSR with taps 17 and 14** (`hatari/src/sound.c:971`; the datasheet gives the noise period
+formula but not the polynomial — `inferred` from the working implementations).
+
+### 3.3 The ports
+
+`R14`/`R15` are the PSG's own port latches, and the register file has one owner: **Sound**. The
+direction bits are `R7`'s top two bits; a zero makes the pin an input, and the pull-ups read `$FF`.
+Port A carries the board's functions, not the keyboard's:
+
+| pin | bit | function |
+|---|---|---|
+| `IOA0` | 0 | floppy side select (active low) |
+| `IOA1`, `IOA2` | 1, 2 | drive 0 and drive 1 selects (active low) |
+| `IOA3`, `IOA4` | 3, 4 | RS-232 `RTS`/`DTR` (serial out of scope) |
+| `IOA5` | 5 | parallel `STROBE` (printer out of scope) |
+| `IOA7` | 7 | unconnected |
+
+Port B is the printer's data bus. `Controllers` owns what the pins **do**; Sound owns the bits that
+hold them, so `Disk` reads `Sound.PortA` and the printer reads `PortB` — one register file, one owner,
+no split of `R7`'s mixed direction/mixer bits (`subsystems-spec.md`'s "owned by Controllers" is
+corrected in §9).
+
+### 3.4 Reset and readback
+
+`XRESET` clears the register file; the ports come up as inputs with pull-ups, so they read `$FF` and
+no drive is selected. A data-port read answers the selected register; the select is held until the
+next address, and a write to `$FF8800` changes only the select. The select cannot be read back — the
+part has no register for it.
+
+## 4. The requester — the sample clock, the FIFO and the byte split
+
+### 4.1 The FIFO is four words
+
+The FIFO is **four 16-bit words** (eight bytes), the figure Steem carries (`shifter.h:56`,
+`DIGITAL_SOUND_BUFFER_LEN = 4`) and the one Hatari models as eight bytes
+(`hatari/src/dmaSnd.c:117`). The RTL reconstruction's depth-8 ring (seven usable words) is the only
+8-word claim, and the Shifter study records the real depth as **unknown, T3**; its timing argument
+rules out two words, not four. The four-word figure stands, and the pin-36 logic-analyser test is the
+named falsifier (`research/gst-shifter-implementation.md` §8).
+
+`SREQ` is a **level: "not full"**. A refill takes the first blanking internal slot after `SREQ` is
+asserted, up to four words back to back, and never enters a display window (ADR 0011). One 4-word
+grant fills the FIFO, so `SREQ` deasserts and refresh gets the rest of the blanking slots — the
+memo's "holding `SREQ` low indefinitely stops refresh" has a hardware answer, not a special case.
+At 50 kHz a 4-word FIFO holds 1.25 lines, so refills cannot exceed one a line: ≤ 313 a frame, the
+catalogue's row.
+
+### 4.2 The sample clock
+
+The divider runs from `SCLK`, the 8 MHz sound clock: `÷160` = 50 kHz, `÷320` = 25 kHz, `÷640` =
+12.5 kHz, `÷1 280` = 6.25 kHz. The model's idealised 8 MHz makes the counts exact: 1 000 / 500 / 250 /
+125 words a frame in stereo. One vocabulary correction: the counter is **word-addressed** (21 bits,
+word-aligned), so the 50 kHz top rate advances **1 000 words = 2 000 bytes** a frame in stereo and
+500 words in mono. D2's "1 000" is the sample/word count, not a byte count (§8.1).
+
+### 4.3 The byte split
+
+On each sample the word leaves as **two bytes, high byte first**, on `SD0–SD7`; each byte is captured
+by its own 74F374 latch (`U502`/`U503`'s DACs), strobed by pins 19 and 20. In stereo the high byte is
+the left channel and the low byte the right; in mono each byte is a sample, so a word carries two
+mono samples and the sample clock consumes half as many words.
+
+### 4.4 Underrun and frame end
+
+The 74F374s are edge-captured latches, not zeroing registers. When the FIFO is empty (an underrun, or
+a one-shot frame that has ended), no new byte is latched and each DAC **holds its last value** — a DC
+level, not silence. The reset state clears the latches to zero, so silence before the first sample is
+zero; after it, a missing sample holds. Hatari's `DmaSnd_FIFO_PullByte` returning 0 and Steem's
+sample routine playing 0 are simplifications, not evidence.
+
+## 5. The Microwire link and the LMC1992
+
+### 5.1 The frame
+
+Writing `$FF8922` starts a transfer. The chip shifts a **16-bit field at 1 Mbit/s** — one bit per
+eight `SCLK` ticks — and gates `MWK` with the mask written at `$FF8924`. The mask **rotates** with the
+shift; a write to the mask **during** a transfer aborts it (the Systematic Error demo depends on it),
+and the mask's read-back is how software waits for completion. **The LMC1992 has no read path**:
+`$FF8922`/`$FF8924` are Sound's registers, not the part's.
+
+The documented message is **11 bits**: two to select the circuit (`10`), three for the function, six
+for the data. The shift runs sixteen bit-times (16 µs), so the Shifter's read-back completes 16 µs
+after the write; the mask lets eleven clocks leave, so the LMC latches its frame at about 11 µs. The
+part is a shift register with a latch: data is valid on the rising clock, and **nothing changes until
+ENABLE goes high**; a stream may carry surplus bits — the last nine before ENABLE are used
+(`research/lmc1992-implementation.md` §2).
+
+This is one event, not a per-bit schedule: the chip's timeline is the audio one, and a transfer is one
+record at its start and one at its completion (owner's ruling on #27,
+`research/ste-super-hires.md` §3).
+
+### 5.2 The registers
+
+The part has **eight functions**, three function bits and six data bits; six are wired on this board:
+
+| code | function | on the STE |
+|---|---|---|
+| 0 | input select | `INPUT1` = the YM2149; `OPEN` cuts it (the mute partner), 2 cuts the PSG, 3/4 unused |
+| 1 | bass | 13 levels, 2 dB/step, code 6 flat |
+| 2 | treble | 13 levels, 2 dB/step, code 6 flat |
+| 3 | master volume | 6 bits, 2 dB/step, 0 = −80 dB, 40 = 0 dB |
+| 4 | right front fader | 5 bits, 2 dB/step, 0 = −40 dB, 20 = 0 dB |
+| 5 | left front fader | 5 bits, 2 dB/step, 0 = −40 dB, 20 = 0 dB |
+| 6/7 | right/left rear fader | unused: only the front outputs reach the RCA jacks |
+
+`$FF8920`/`$FF8921` (SAMPMOD) is Sound's too: bits 0–1 select the DMA rate, bit 7 selects mono/stereo;
+the register is decoded on the `SNDCS` page, not by a new Video → Sound crossing.
+
+### 5.3 The model
+
+The datasheet is the source; Hatari's `dmaSnd.c` is the comparison (#155,
+`research/lmc1992-implementation.md` §7). The numbers the model carries:
+
+| item | value |
+|---|---|
+| volume | 6 bits, 2 dB/step; 0 = −80 dB, 40 = 0 dB; the 0 dB setting is **−1.0 dB absolute**; codes 41–63 undefined |
+| faders | 5 bits, 2 dB/step; 0 = −40 dB, 20 = 0 dB; master + fader add in dB |
+| mute | volume = −80 dB **and** selector = `OPEN` → 100 dB; there is no mute code |
+| bass/treble | ±12 dB, 13 levels, 2 dB/step, code 6 flat; **two breakpoints per band** |
+| tone corners at the STE's 6.8 nF | bass 142.6 Hz (inflection) / 845 Hz (turnover); treble 10.18 kHz / 1.65 kHz |
+| mixing | the selector gates the **PSG only**; the DMA DACs are summed after the selector at SELECT OUT → SELECT IN, so 0/2/3 cut the PSG and 1 passes it |
+| PSG/DMA level | not in the datasheet or the article; Hatari's 3/4 (−2.5 dB) is a T3 calibration, `unknown` |
+| polarity | not specified; Hatari negates the DMA, `unknown`; F4 tests it |
+| clock | the datasheet says 500 kHz max; the STE runs 1 Mbit/s — the machine wins, the row is `disputed` |
+
+The differences from Hatari, named: its tone corners are the datasheet's **inflection** frequencies at
+the 8.2 nF evaluation circuit, called "turnover" — 17–21 % low on the STE's 6.8 nF; its volume ladder
+is right but lacks the −1.0 dB insertion loss and the 100 dB mute; its mixing architecture is right;
+its 3/4 DMA level and its DMA negation are unverified. The model follows the datasheet and keeps
+Hatari's architecture where it agrees.
+
+The falsifiers are #155's F1–F5 (`research/lmc1992-implementation.md` §8): F1, a real-STE treble
++12 dB sweep whose −6 dB point is 4.65 kHz (Hatari today), 5.87 kHz (re-tuned to 6.8 nF) or 3.4 kHz
+(one-pole fit); F2 the volume ladder; F3 the two-register mute; F4 the polarity; F5 `MWK` at 1 MHz
+against the datasheet's 500 kHz.
+
+What the model still does not know: the 6.8 nF capacitor is the ST Magazine's statement (no net in
+the board inventory); the DMA sum's injection point; the PSG/DMA relative level; the polarity; the
+1 Mbit/s against 500 kHz; and whether the tone network is steeper than one pole — its two published
+breakpoints are 5.9× apart (15.4 dB) against a stated 12 dB range.
+
+## 6. The timeline
+
+### 6.1 The run grain
+
+Sound fills the block in **runs between events**, not per 4 µs entry. It wakes on:
+
+1. the next CPU access to its registers (the PSG select/data pair, the Microwire data/mask, SAMPMOD);
+2. the next `SREQ` transition (FIFO full ↔ not full);
+3. the next Microwire latch (the LMC's registers change at ~11 µs) and the Shifter's read-back
+   (~16 µs, when the mask answers the CPU);
+4. the frame boundary (640 000 ticks).
+
+Between them it fills the block in a loop, advancing the PSG counters and the DMA sample clock
+arithmetically, and suspends at the next deadline. The PSG's internal edges and the DMA's sample clock
+are not scheduler wakes and are not logged per entry; the block is state, not a record.
+
+### 6.2 What is logged
+
+ADR 0008 §6's rule is "anchors, not samples":
+
+| state | log |
+|---|---|
+| the FIFO's occupancy | one counter log; a record on each refill word and each sample drain |
+| the PSG's registers, the LMC's registers | a record on every software write/command |
+| the Microwire shift and mask | anchors at start, abort and completion |
+| the PSG's tone/noise/envelope counters | **not** logged per edge; advanced arithmetically and committed as the block |
+| the block | **state**, not a log; the host reads the latest completed block |
+
+### 6.3 The digest and the witness
+
+The block is outside the digest (Video's screen is the same case: the digest is the record fold, and
+the block is state). The witness of §8 is the per-decision trace that makes the FIFO, the divider, the
+byte split and the Microwire state machine re-checkable.
+
+## 7. The registers, and the ownership corrections
+
+| address | register | owner |
+|---|---|---|
+| `$FF8800` | PSG select | Sound |
+| `$FF8802` | PSG data | Sound |
+| `$FF8920`/`$FF8921` | SAMPMOD | **Sound** (was the SCU's in `subsystems-spec.md`) |
+| `$FF8922` | Microwire data (the shift word) | Sound |
+| `$FF8924` | Microwire mask | Sound (the LMC has no read path; these are the Shifter's registers) |
+| `$FF8900`–`$FF8913` | sound DMA control, base, count, top | System Control Unit |
+
+The dated corrections this design lands:
+
+- `subsystems-spec.md`: the Sound row owns `R14`/`R15`, the port latches and `$FF8920`/`$FF8921`; the
+  Controllers row owns the port *functions*, not the latches; the SCU row drops `$FF8921`.
+- `crossings.md`: the sound word rate is **1 000 words/frame at 50 kHz stereo**, not "1 001"; the
+  1 001 was the 20.032 ms arithmetic, and the model's frame is 20.000 ms.
+- `scheduler.md:174`: Sound's deadlines are the four of §6.1, not "FIFO underflow, `*SINT` frame end";
+  ADR 0008 §5's `nextDeadline` list carries the same dated correction.
+- `validation.md` D2: the counter is the GSTMCU's, and "1 000 bytes" becomes 1 000 words (2 000 bytes
+  in stereo); the test is #26's, not #10's.
+- ADR 0016's seam row: Machine = generation **and mix**; Emulator = resample and capture.
+
+## 8. The gate
+
+### 8.1 D2 — the counter
+
+The acceptance test of #26: with a DMA frame playing at the top rate, the SCU's sound address counter
+advances exactly **N × 1 000 words** over N frames, with no drift. The test is joint — Sound's `SREQ`
+and FIFO demand drive the SCU's counter — and it is the only row that proves the requester and the
+memory slot agree. The byte count at 50 kHz stereo is 2 000 a frame; the "1 000" is the sample/word
+count, and the design corrects the ticket's "bytes" wording.
+
+### 8.2 `check-sound` — the per-part rows, and the witness
+
+The owner's ruling is D2 **plus a `check-sound` row per part, with a witness**:
+
+| part | rows |
+|---|---|
+| PSG | tone/noise/envelope period arithmetic against §3.2; the register readback; the ports and pull-ups |
+| requester | `SREQ` = not-full; a 4-word refill; `SLOAD` on the rising edge; the byte split high-first; the held-latch underrun |
+| divider | the four rates from `SCLK`; the word counts of §4.2 |
+| Microwire | the 11-bit frame, the mask rotation, the abort, the 11 µs latch and the 16 µs read-back |
+| LMC | the eight functions (six wired), the volume/fader ladder, the 100 dB mute, the 6.8 nF tone corners, the selector/DMA mix — the datasheet values of §5.3 |
+| block | 5 000 entries, the stamp, the frame snapshot, the mono/stereo split |
+
+Every row is derived from the design's own arithmetic, not from an emulator. Hatari stays the mix
+cross-check (#155), never the gate's oracle.
+
+## 9. What is not modelled
+
+- **The DAC sample-and-hold, the reconstruction filter and the resampling bridge** — the Emulator's
+  stage (#12); the block stops before the converter.
+- **The LMC1992's analog output stage and the phono jacks** — the host's.
+- **The PSG's analog channel mix** beyond the LMC's model — the datasheet's levels are digital; the
+  resistor network is the analog tail (#12).
+- **Super Hi-Res** — there is no fourth resolution on this board (`research/ste-super-hires.md`).
+
+## 10. What is still unknown
+
+| question | state | falsifier |
+|---|---|---|
+| the FIFO's real depth | unknown; 4 words carried, 8/7 in the RTL | logic analyser on `SREQ`, pin 36, under an overrun frame |
+| the STE's tone capacitors | 6.8 nF is the ST Magazine's statement; no net names C2/C3 | F1: the treble sweep's −6 dB point (5.87 kHz vs 4.65) |
+| the PSG/DMA relative level and polarity | not specified; Hatari's 3/4 and its DMA negation are T3 | F4: a phase-coherent PSG+DMA mono sum |
+| the tone network's slope | two breakpoints 5.9× apart against a one-pole shelf's 4× | F1: the 3.4 kHz one-pole outcome |
+| 1 Mbit/s against the datasheet's 500 kHz | the machine wins; the datasheet's own row is `disputed` | F5: a scope on `MWK` during one `$07FF` transfer |
+| the DMA sum's injection point | the article's SELECT OUT → SELECT IN, no pin | board continuity |
+| the PSG's noise polynomial | inferred from the working implementations (17-stage, taps 17/14) | a datasheet that states it, or a scope on the noise pin |
+| the block's host presentation | #12; the stamp is this design's | frame N's audio played with frame N's video |
+
+## 11. Sources
+
+- `research/gst-shifter-implementation.md` — §3.7 the sound side, §4.5 one DMA-sound word, §4.6 one
+  Microwire transfer, §6 row 7, §8 the unknown depth.
+- `research/gstmcu-silicon-implementation.md` — §4 the sound counters and the memo's four sentences,
+  §5.2 the line's slot table, §8 the unmeasured depth.
+- `research/standard-parts-implementation.md` — §6 the YM2149: clock, pin table, formulas, bus, ports.
+- `research/lmc1992-implementation.md` — the LMC1992 datasheet read (#155): the eight functions, the
+  6-bit 2 dB volume ladder, the two-register mute, the 6.8 nF tone corners, the selector/DMA mix, the
+  Hatari comparison and the F1–F5 falsifiers.
+- `research/ste-super-hires.md` — §3 the Microwire link; no fourth resolution.
+- `research/memory-bus-slots.md` — the 4-word figure is Steem's, `inferred`.
+- `hatari/src/dmaSnd.c`, `hatari/src/sound.c` — the working FIFO/LMC model and the 250 kHz PSG core,
+  read-only.
+- `steemsse-V4.2.0_R10/steem/headers/shifter.h`, `mmu.cpp` — the 4-word FIFO.
+- `gyurco/gstmcu` `hdl/gstshifter.v` — the depth-8 reconstruction, the Microwire state machine.
+- `design/subsystems-spec.md`, `design/virtual-chips.md` §4, `design/crossings.md` §2,
+  `design/scheduler.md`, ADR 0001, ADR 0008, ADR 0011, ADR 0016, ADR 0018.

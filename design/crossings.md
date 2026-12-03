@@ -334,5 +334,6 @@ reading. Four corrections produced this version, each with its evidence in the t
    a queue entry and starts nothing.
 
 Rates also changed where the old arithmetic was wrong: the video fetch is **16 000 words/frame** (80 per
-active line × 200), not a per-line count multiplied by 313; the sound word rate is **1 001/frame at
-50 kHz**, not 500; and the FDC↔DMA handshake is internal to Disk, so `FDRQ` is not a crossing at all.
+active line × 200), not a per-line count multiplied by 313; the sound word rate is **1 000 words/frame
+at 50 kHz stereo** (2 000 bytes), not 1 001 or 500 — the 1 001 was the 20.032 ms arithmetic and the
+model's frame is 20.000 ms (#26); and the FDC↔DMA handshake is internal to Disk, so `FDRQ` is not a crossing at all.
