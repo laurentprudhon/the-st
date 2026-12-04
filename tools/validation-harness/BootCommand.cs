@@ -260,10 +260,16 @@ internal static class BootCommand
                 traceWriter.WriteLine($"{instant} {pc:x6} {opcode:x4} sr={machine.Cpu.SR:x4} d0={machine.Cpu.D0:x8} d1={machine.Cpu.D1:x8} a0={machine.Cpu.A0:x8} a1={machine.Cpu.A1:x8} a6={machine.Cpu.A6:x8} a7={machine.Cpu.A7:x8}");
             }
 
-            ring.Enqueue($"{instant} {pc:x6} {opcode:x4}");
-            while (ring.Count > 40)
+            // --ring keeps the last 40 instructions for probes.log; without it the queue is never read
+            // (#166). Formatting and enqueueing on every instruction is ~1.65 ms a frame of harness rent
+            // on a 1400-frame boot, so the whole block is behind the flag rather than paying it always.
+            if (ringAtEnd)
             {
-                ring.Dequeue();
+                ring.Enqueue($"{instant} {pc:x6} {opcode:x4}");
+                while (ring.Count > 40)
+                {
+                    ring.Dequeue();
+                }
             }
         };
 
