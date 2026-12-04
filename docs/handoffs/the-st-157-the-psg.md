@@ -22,11 +22,12 @@
 > identical — `78e5823b…` / `040b1316…`, every count unchanged — which is why the run above still
 > describes the tip.
 >
-> **The boot pair moved, and the blessing is asked.** This tree `78e5823b…` / `040b1316…`, parent
-> `eddd82e` `6aa71a0e…` / `d3e853f3…`, **every count identical** (instructions 6 203 510, bus cycles
-> 14 730 748, pops 39 077.2 a frame, desktop 787): EmuTOS reads `$FF8800` back during its sound init
-> and the answer changed from the stub's select byte (`$0E`) to the register's content (`$87`) — one
-> record's payload, not the guest's path. `scripts/cpu-shape-check.sh`'s expectations are untouched.
+> **The boot pair moved, and the owner blessed it the same evening** (*"bless the folds"*,
+> 2026-12-03): `9b86fff` carries the pair in `scripts/cpu-shape-check.sh`. This tree `78e5823b…` /
+> `040b1316…`, parent `eddd82e` `6aa71a0e…` / `d3e853f3…`, **every count identical** (instructions
+> 6 203 510, bus cycles 14 730 748, pops 39 077.2 a frame, desktop 787): EmuTOS's port-A shadow reads
+> `$FF8800` back and the answer changed from the stub's select byte (`$0E`) to the register's content
+> (`$87`) — one record's payload, not the guest's path.
 > The witness moved with it inside the instrument's own authority: wakes 4 035 452 → 4 035 452, the
 > ladder first moved at frame 25, the same frame as the boot's own first differing record.
 >

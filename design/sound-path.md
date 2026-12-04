@@ -157,12 +157,17 @@ part has no register for it.
 >
 > - **A read at `$FF8800` answers the selected register**, not a released bus. The build first read
 >   this section's "the select cannot be read back" as "the control address answers nothing" and put
->   `$FF` on the cycle; the boot's own trace then moved EmuTOS's registers at `$E05838`, inside
->   `_sndstatus`. The ROM is the authority: `Giaccess` writes the select and then reads the *control*
->   address back (`bios/sound.c:101-106`: `PSG->control = reg; … value = PSG->control;`), and
->   `set_psg_porta` does the same for the floppy's port-A shadow (`bios/floppy.c:1411-1412`). Hatari
->   models the same answer (`hatari/src/psg.c:510-530`). What *cannot* be read back is the select
->   **byte** — the selected register's value comes back, not the number that selected it.
+>   `$FF` on the cycle; the boot's own trace then moved EmuTOS's registers at `$E05838` — and the ROM
+>   is the authority. The routine is `set_psg_porta`, the floppy's port-A shadow: `PSG->control =
+>   PSG_PORT_A; old_a = PSG->control;` (`bios/floppy.c:1405-1420`), and `Giaccess` reads the control
+>   address back the same way (`bios/sound.c:101-106`). Hatari models the same answer
+>   (`hatari/src/psg.c:510-530`). What *cannot* be read back is the select **byte** — the selected
+>   register's value comes back, not the number that selected it.
+>   *(Corrected 2026-12-03 by #157's bless: the first cut of this note placed `$E05838` inside
+>   `_sndstatus`. That symbol is at `$E056A8` in `etos256uk.sym`, the image the boot runs; the
+>   `$E0582C` one I quoted belongs to another language image's table. `$E05838` sits in `floppy.o`
+>   (`+$C4`), whose port-A shadow is the statement above — the correction keeps the verdict and fixes
+>   the routine.)*
 > - **The registers hold only their implemented bits** — tone 12 (eight fine, four coarse), noise 5,
 >   level 5 (bit 4 the envelope mode), envelope period 16, shape 4 — so a `$FF` write to `R1` reads
 >   back `$0F`. `R7` is the one full byte: its top two bits are the ports' directions and its middle
