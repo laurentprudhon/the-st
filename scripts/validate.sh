@@ -97,6 +97,21 @@ else
     bad "G4"
 fi
 
+# ---- the bus's arbitration (#162) ------------------------------------------------------------
+# The core's half of the bus protocol — the manual's Figure 5-18(a) in BUS CONTROL. Its rows are
+# the design's table (ADR 0019 §4.1, seventeen transitions written as (state, R, A) → (state, G, T)),
+# the S0/S1 hold, the delayed grant, the two-stage synchroniser, and the hook: an instruction run
+# with BR asserted ends its cycle with BG up, and the same instruction with none ends it with BG
+# down and the unit still in `top`. That last pair is the "inert without a requester" claim in
+# executable form — the corpus and the boot pair are the same claim at scale, and this row is what
+# a future wiring ticket can move without silently changing what the unit does.
+step "arbitration — BUS CONTROL: seven states, seventeen transitions, the hold, the delay (#162)"
+if harness Debug check-arbitration | tee "$stampdir/check-arbitration.log"; then
+    ok "arbitration: $(grep -c '   ok ' "$stampdir/check-arbitration.log") assertions, 17 transitions of ADR 0019 §4.1"
+else
+    bad "arbitration — see $stampdir/check-arbitration.log"
+fi
+
 # ---- the stores --------------------------------------------------------------------------
 step "stores — Ram / Rom: the pins, machine byte order, lane isolation (ADR 0014)"
 if harness Debug check-stores | tee "$stampdir/check-stores.log"; then
