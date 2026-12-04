@@ -519,6 +519,17 @@ public sealed partial class M68000 : Chip
             return false;
         }
 
+        // BUS CONTROL, the first instant (ADR 0019 §4; #162): the processor has decided on this cycle
+        // and has not asserted AS yet — the manual's S0/S1 window, where the arbitration machine may not
+        // change state, and where a request that arrives is granted one rising edge late (§5.3,
+        // Figure 5-21). The reverse question is the one #163's wire asks: a cycle may not begin while
+        // the part has granted the bus away (`!Arbitration.OwnsBus`) — AS stays negated until the
+        // acknowledgement is negated, and that wait *is* the acknowledgement's own wire record. Nothing
+        // can grant this bus away before that ticket lands (the unit's inputs are the bench's, not the
+        // machine's), so `Cycle` always begins from `top` today and `check-arbitration` asserts the
+        // predicate itself.
+        Arbitration.CycleBegins();
+
         long asserted = Clock;
         uint busAddress = address & 0x00FFFFFF;
 
@@ -537,6 +548,10 @@ public sealed partial class M68000 : Chip
         Write(asserted, Wires.Bus, 0xFFFF, isWrite ? writeData : (ushort)0);
 
         Emulator.BusCycles++;
+
+        // S2: AS, the data strobes and R/W are driven — the arbitration machine may change state again
+        Arbitration.StrobesAsserted();
+
         return true;
     }
 
@@ -563,6 +578,10 @@ public sealed partial class M68000 : Chip
 #endif
 
         Write(answerInstant, Wires.Bus, 0x8000, 0x8000);
+
+        // S7 → S0: the strobes are negated and the cycle is over. A request this cycle saw is granted
+        // **at the end of the cycle that saw it** (§5.2.2), which is the last thing this cycle does.
+        Arbitration.CycleEnds();
 
         if (faulted)
         {
