@@ -310,12 +310,15 @@ else
     bad "sound-boundary — see $stampdir/check-sound-boundary.log"
 fi
 
-# ---- the PSG (#157) -------------------------------------------------------------------------
+# ---- the PSG (#157) and the requester (#158) ------------------------------------------------
 # The YM2149 as a part, its rows the datasheet's arithmetic: the sixteen registers and the select
 # held across accesses, the three tone counters' half-periods (TP x 128 ticks), the noise LFSR's
 # recurrence and its 2^17-1 period, the envelope's four shape bits, the two port latches and the
-# declared reset. Debug only, like every row that runs the machine.
-step "sound — the YM2149's register file, the counters, the ports and the reset (#157)"
+# declared reset. #158 adds the requester, 23 rows: `SREQ` as a level and the four-word grant, the
+# divider's four rates and the frame counts (1 000/500/250/125), the high-byte-first split and mono's
+# two samples a word, the held latch under an underrun and a frame end, and D2 (the counter's
+# 1 000 words a frame over three frames, no drift). Debug only, like every row that runs the machine.
+step "sound — the YM2149 (#157) and the requester (#158): the registers, the counters, the ports, the FIFO, the divider, the split and D2"
 if harness Debug check-sound | tee "$stampdir/check-sound.log"; then
     ok "sound: $(grep -c '   ok ' "$stampdir/check-sound.log") assertions"
 else

@@ -1,48 +1,57 @@
 namespace TheST.Machine.Chips;
 
 /// <summary>
-/// U202, the YM2149 — the PSG's sixteen registers, its three tone counters, the noise shift register,
-/// the envelope generator and the two port latches (`design/sound-path.md` §3,
-/// `research/standard-parts-implementation.md` §6). Ticket #157, the sound build's first stage.
+/// The Sound virtual chip — one timeline with three parts' pins on it. Ticket #157 built the PSG
+/// (U202, `design/sound-path.md` §3); **#158 adds the requester** (U401's `SREQ`, `SLOAD` and the
+/// four-word FIFO, the sample clock and the byte split, §4). The Microwire link and the LMC1992
+/// (U508) are #159's, and the committed stereo block is #160's.
 ///
 /// <para>
-/// <b>Its clock is <c>CLK2</c>'s 2 MHz, not a divider on <c>SCLK</c>.</b> Three witnesses agree: the
-/// datasheet's 2 MHz maximum with <c>SEL</c> high (2.4576 MHz would be over the part's limit), Atari's
-/// own prose ("the clock input is 2 MHz; the frequency response range is 30 Hz to 125 kHz") and the
-/// arithmetic that closes it — 125 kHz is exactly 2 MHz ÷ 16, the noise generator's fastest setting
-/// (§6.1). The old "from <c>SCLK</c>/4" provenance is 2.0027 MHz, a third of a percent sharp.
+/// <b>The PSG's clock is <c>CLK2</c>'s 2 MHz, not a divider on <c>SCLK</c>.</b> Three witnesses
+/// agree: the datasheet's 2 MHz maximum with <c>SEL</c> high (2.4576 MHz would be over the part's
+/// limit), Atari's own prose ("the clock input is 2 MHz; the frequency response range is 30 Hz to
+/// 125 kHz") and the arithmetic that closes it — 125 kHz is exactly 2 MHz ÷ 16, the noise
+/// generator's fastest setting (§6.1). The old "from <c>SCLK</c>/4" provenance is 2.0027 MHz, a third
+/// of a percent sharp.
 /// </para>
 ///
 /// <para>
-/// <b>The grain is 250 kHz and the counters are arithmetic.</b> Every generator is a formula over the
-/// register file, and 250 kHz is the fastest edge in the part — the envelope counter at <c>EP</c> = 1 —
-/// so no counter can change between two steps, and <see cref="Advance"/> moves all of them to the
-/// instant the bus observes in one division each. There is no coroutine, no deadline and no record
-/// here: the PSG asserts no wire, and the stereo block that consumes its state is #160's
-/// (`design/sound-path.md` §6.1, §6.2).
+/// <b>The PSG's grain is 250 kHz and its counters are arithmetic.</b> Every generator is a formula
+/// over the register file, and 250 kHz is the fastest edge in the part — the envelope counter at
+/// <c>EP</c> = 1 — so no counter can change between two steps, and <see cref="AdvanceTo"/> moves all
+/// of them to the instant the bus observes in one division each. There is no per-edge record.
 /// </para>
 ///
 /// <para>
-/// <b>Two faces, two address blocks.</b> <see cref="Register"/> is the PSG at <c>$FF8800</c>/<c>$FF8802</c>
-/// — the part decodes only <c>A1</c> (`hatari/src/sound.c`'s note: "only bit 1 of <c>$ff88xx</c> is
-/// useful"), which is why the offset's bit 1 is the select/data split. <see cref="Page"/> is the rest
-/// of the <c>SNDCS</c> page — <c>SAMPMOD</c> at <c>$FF8920</c>/<c>$FF8921</c> and the Microwire
-/// latches at <c>$FF8922</c>/<c>$FF8924</c> — still the walking skeleton's flat store, and #158/#159's.
-/// One register file would be the trap the study names ("three interfaces, one register file").
+/// <b>The requester is a coroutine, because its <c>SREQ</c> is a wire another chip subscribes
+/// to.</b> A bus write cannot wake a chip that awaits a date
+/// (<c>the-st-virtual-chips</c> <c>references/engine-seams.md</c>), so the System Control Unit wakes
+/// the requester through <see cref="ChannelEnabled"/> on the <c>SCNTL</c> edge it holds, the slot it
+/// grants arrives as a <c>SLOAD</c> record, and the chip publishes <c>SREQ</c> on level changes —
+/// never one record per sample: the drains are arithmetic inside <see cref="AdvanceTo"/>, and the
+/// run wakes only where the level can cross (a full FIFO's next drain, or the next refill).
 /// </para>
 /// </summary>
-public sealed class Sound
+public sealed class Sound : Chip
 {
     /// <summary>The register array: sixteen bytes, <c>R0</c>–<c>R15</c>.</summary>
     public const int RegisterCount = 16;
 
     /// <summary>
-    /// The counters' own grain: one step every 128 oscillator ticks — 250 kHz, four microseconds. It is
-    /// <c>Clocks.Psg</c>'s 2 MHz divided by eight (16 ticks a PSG clock), and it is an integer by
+    /// The PSG counters' own grain: one step every 128 oscillator ticks — 250 kHz, four microseconds.
+    /// It is <c>Clocks.Psg</c>'s 2 MHz divided by eight (16 ticks a PSG clock), and it is an integer by
     /// construction, which is why a period is a whole number of ticks and there is no floating point
     /// anywhere in this file.
     /// </summary>
     public const long StepTicks = 128;
+
+    /// <summary>
+    /// `SREQ`'s FIFO is **four 16-bit words** (eight bytes): Steem's
+    /// <c>DIGITAL_SOUND_BUFFER_LEN = 4</c> (`shifter.h:56`) and Hatari's eight bytes
+    /// (`dmaSnd.c:117`). The RTL reconstruction's depth-8 ring is the only 8-word claim, and the
+    /// Shifter study records the real depth as **unknown, T3** (`design/sound-path.md` §4.1).
+    /// </summary>
+    public const int FifoDepth = 4;
 
     // ---- the register file -----------------------------------------------------------------
     readonly byte[] _r = new byte[RegisterCount];
@@ -77,16 +86,59 @@ public sealed class Sound
     int _envelopePosition;
     long _envelopeSteps;
 
-    // ---- the SNDCS page's other registers (#158/#159) ----------------------------------------
+    // ---- the SNDCS page's other registers (#158 SAMPMOD, #159 the Microwire) ------------------
     readonly byte[] _page = new byte[0x100];
 
+    // ---- the requester: the sample clock (SAMPMOD `$FF8920`/`$FF8921`, §4.2) -----------------
+    byte _sampleMode;
+
+    // ---- the requester: the four-word FIFO (§4.1) --------------------------------------------
+    readonly ushort[] _fifo = new ushort[FifoDepth];
+    int _fifoHead;
+    int _fifoTail;
+    int _fifoCount;
+
+    /// <summary>The cursor over <c>SLOAD</c>'s records — a subscription's discriminator, never a count.</summary>
+    long _loadSeq = long.MinValue;
+
+    /// <summary>The instant of the next sample the divider will produce, while the channel plays.</summary>
+    long _nextSample;
+
+    /// <summary>`SCNTL` bit 0 as the System Control Unit holds it: a stopped channel asks for nothing.</summary>
+    bool _playing;
+
+    /// <summary>The level last published on `Wires.SoundRequest` — a silent wire reads low, so this starts false.</summary>
+    bool _sreqLevel;
+
+    /// <summary>True once the coroutine runs — an unlaunched part is not in the machine and drives nothing.</summary>
+    bool _launched;
+
+    // ---- the requester: the split (§4.3) and the held latches (§4.4) --------------------------
+    byte _leftLatch;
+    byte _rightLatch;
+
+    /// <summary>Mono: which half of the word the next sample takes — 0 the high byte, 1 the low.</summary>
+    int _monoPhase;
+
+    /// <summary>The word a mono sample is half-way through.</summary>
+    ushort _monoWord;
+
+    // ---- the requester's reported counters ---------------------------------------------------
+    long _wordsLatched;
+    long _samplesDrained;
+    long _underruns;
+    long _slotOverruns;
+    long _requestEdges;
+
     /// <summary>The part at power-on: the declared reset seed, dated at the machine's own zero.</summary>
-    public Sound() => Reset(0);
+    public Sound(Engine engine, int id, string name)
+        : base(engine, id, name) => Reset(0);
 
     /// <summary>
     /// The part's power-on and <c>XRESET</c> state, in <paramref name="instant"/>'s terms: the
     /// register file cleared — so <c>R7</c> = 0 makes both ports **inputs**, and the pull-ups make them
-    /// read <c>$FF</c> — the counters at zero, and the shift register at its seed.
+    /// read <c>$FF</c> — the counters at zero, the shift register at its seed, the FIFO empty and the
+    /// two byte latches at 0 (silence before the first sample, §4.4).
     /// <para>
     /// The exact cleared state is **declared, not a datasheet fact**: a `RESET` pin exists, but no
     /// source says which latches it clears, so this is the seed the model chose
@@ -115,8 +167,44 @@ public sealed class Sound
         _envelopePosition = 0;
         _envelopeSteps = 0;
 
+        _sampleMode = 0;
+        _fifoHead = 0;
+        _fifoTail = 0;
+        _fifoCount = 0;
+        _nextSample = instant;
+        _playing = false;
+        _monoPhase = 0;
+        _monoWord = 0;
+        _leftLatch = 0;
+        _rightLatch = 0;
+        _wordsLatched = 0;
+        _samplesDrained = 0;
+        _underruns = 0;
+        _slotOverruns = 0;
+        _requestEdges = 0;
+
+        // The wire keeps its last record: a reset that was asking stops asking, and the level it
+        // published is retracted here rather than left standing for a requester that is gone.
+        if (_sreqLevel)
+        {
+            _sreqLevel = false;
+            Write(instant, Wires.SoundRequest, 0xFFFF, 0x0000);
+        }
+
         Reads = 0;
         Writes = 0;
+    }
+
+    /// <summary>
+    /// Starts the requester's coroutine, at the instant the machine starts. A chip that is built but
+    /// never launched drives no pin: the benches that run the System Control Unit against a scripted
+    /// `SREQ` build `Sound` as a member of the machine and never start it, and their wire must stay
+    /// theirs (the MFP bench's idiom, `engine-seams.md`).
+    /// </summary>
+    public void Launch()
+    {
+        _launched = true;
+        _ = Run();
     }
 
     // ---- the bus ---------------------------------------------------------------------------
@@ -129,7 +217,7 @@ public sealed class Sound
     /// </summary>
     public ushort Register(int offset, ushort value, bool isWrite, long instant)
     {
-        Advance(instant);
+        AdvanceTo(instant);
 
         if ((offset & 0x02) == 0)
         {
@@ -166,23 +254,52 @@ public sealed class Sound
     }
 
     /// <summary>
-    /// The rest of the <c>SNDCS</c> page: <c>SAMPMOD</c> at <c>$FF8920</c>/<c>$FF8921</c> and the
-    /// Microwire data and mask at <c>$FF8922</c>/<c>$FF8924</c> (`design/sound-path.md` §7 — both
-    /// Sound's). Still the walking skeleton's flat store: the divider is #158's and the Microwire
-    /// controller #159's, and until one of them lands this face answers what software wrote and nothing
-    /// else (the "not built" path, ADR 0008's stub rule).
+    /// The rest of the <c>SNDCS</c> page. **SAMPMOD** (<c>$FF8920</c>, and its byte at
+    /// <c>$FF8921</c>) is this ticket's: bits 0–1 select the DMA rate, bit 7 mono/stereo, and the
+    /// divider it programs is the requester's (§4.2, §5.2). The Microwire latches at
+    /// <c>$FF8922</c>/<c>$FF8924</c> are still the walking skeleton's flat store — #159's.
+    /// <para>
+    /// The instant is the bus cycle's, because a rate written here takes effect at the next sample
+    /// boundary the requester computes: a chip that read <see cref="Chip.Clock"/> would date a write
+    /// a wake early.
+    /// </para>
     /// </summary>
-    public ushort Page(int offset, ushort value, bool isWrite)
+    public ushort Page(int offset, ushort value, bool isWrite, long instant)
     {
+        int index = offset & 0xFF;
+
         if (isWrite)
         {
-            _page[offset & 0xFF] = (byte)value;
+            AdvanceTo(instant);
+
+            if (index == 0x20 || index == 0x21)
+            {
+                // The register is 16-bit at `$FF8920` and its byte at `$FF8921`; only bits 0–1 (the
+                // rate) and bit 7 (mono) exist on the STE — Hatari masks the same way
+                // (`dmaSnd.c:1027`, `& 0x8f`).
+                _sampleMode = (byte)(value & 0x8F);
+                Writes++;
+                return 0;
+            }
+
+            _page[index] = (byte)value;
             Writes++;
             return 0;
         }
 
         Reads++;
-        return _page[offset & 0xFF];
+
+        if (index == 0x20)
+        {
+            return SampleMode;
+        }
+
+        if (index == 0x21)
+        {
+            return (ushort)(SampleMode & 0xFF);
+        }
+
+        return _page[index];
     }
 
     /// <summary>
@@ -245,7 +362,7 @@ public sealed class Sound
     /// A period written below the counter starts a new phase at the next step, and one written above it
     /// extends the current phase — the measured behaviour of a counter that counts up ("unlike what is
     /// written in Yamaha documentation", `hatari/src/sound.c:47-57`). Clamping the counter below the new
-    /// period is what makes that exact in <see cref="Advance"/>'s division rather than a special case.
+    /// period is what makes that exact in <see cref="AdvanceTo"/>'s division rather than a special case.
     /// </summary>
     void ClampTone(int channel)
     {
@@ -277,12 +394,21 @@ public sealed class Sound
     // ---- the counters ----------------------------------------------------------------------
 
     /// <summary>
-    /// Moves every counter to <paramref name="instant"/> — a whole number of 250 kHz steps, with the
-    /// remainder left pending in <see cref="_clock"/> so a long run of reads never drifts. The periods
-    /// are constant between two calls (only a register write changes one, and a write advances first),
-    /// so each generator is one division and one modulo, and the LFSR is the only loop.
+    /// Moves every counter and the requester to <paramref name="instant"/> — the PSG to a whole number
+    /// of 250 kHz steps with the remainder left pending in <see cref="_clock"/>, and the sample clock
+    /// one byte at a time along the divider's grid. Monotone: an earlier instant is ignored.
+    /// <para>
+    /// The PSG's periods are constant between two calls (only a register write changes one, and a write
+    /// advances first), so each generator is one division and one modulo, and the LFSR is the only loop.
+    /// </para>
     /// </summary>
-    public void Advance(long instant)
+    public void AdvanceTo(long instant)
+    {
+        AdvanceCounters(instant);
+        AdvanceRequester(instant);
+    }
+
+    void AdvanceCounters(long instant)
     {
         long steps = (instant - _clock) / StepTicks;
 
@@ -359,6 +485,211 @@ public sealed class Sound
 
         _noiseRegister = high ? (_noiseRegister >> 1) ^ 0x12000 : _noiseRegister >> 1;
         _noiseHigh = high;
+    }
+
+    // ---- the requester: the sample clock and the split (§4.2–§4.4) --------------------------
+
+    /// <summary>
+    /// The sample clock and the byte split as arithmetic, the way the PSG's counters are: while the
+    /// channel plays, every sample instant up to <paramref name="instant"/> is one byte out of the
+    /// FIFO (two halves of a word in mono, where a word carries two samples), and the two
+    /// <c>74F374</c>s hold the last byte each. An empty FIFO is an **underrun**: no byte is latched and
+    /// the latches hold their value — a DC level, not silence (§4.4; Hatari returning 0 is a
+    /// simplification, not evidence).
+    /// </summary>
+    void AdvanceRequester(long instant)
+    {
+        // The clock runs while the channel plays **and** while the FIFO still holds words: a frame
+        // that ends with two words buffered plays those two out before the latches hold (§4.4's
+        // "a one-shot frame that has ended" is the empty FIFO, not the stopped channel).
+        while ((_playing || _fifoCount > 0) && _nextSample <= instant)
+        {
+            DrainSample();
+            _nextSample += SampleTicks;
+        }
+    }
+
+    /// <summary>
+    /// One sample out of the FIFO. In stereo the word's high byte is the left channel and its low byte
+    /// the right; in mono each byte is a sample, so the two halves of one word leave on two consecutive
+    /// sample instants and both converters see the same byte (`dmaSnd.c:599-612` reads one byte per
+    /// mono sample and feeds it to both channels).
+    /// </summary>
+    void DrainSample()
+    {
+        _samplesDrained++;
+
+        if (Mono)
+        {
+            // Two samples a word, and the word stays in hand between them: the second sample takes
+            // the low byte of the *same* word, never the next one's.
+            if (_monoPhase == 1)
+            {
+                byte low = (byte)_monoWord;
+
+                _monoPhase = 0;
+                _leftLatch = low;
+                _rightLatch = low;
+                return;
+            }
+
+            if (_fifoCount == 0)
+            {
+                _underruns++;
+                return;
+            }
+
+            _monoWord = Pop();
+            byte high = (byte)(_monoWord >> 8);
+
+            _monoPhase = 1;
+            _leftLatch = high;
+            _rightLatch = high;
+            return;
+        }
+
+        if (_fifoCount == 0)
+        {
+            _underruns++;
+            return;
+        }
+
+        ushort word = Pop();
+
+        _leftLatch = (byte)(word >> 8);
+        _rightLatch = (byte)word;
+    }
+
+    ushort Pop()
+    {
+        ushort word = _fifo[_fifoTail];
+        _fifoTail = (_fifoTail + 1) % FifoDepth;
+        _fifoCount--;
+        return word;
+    }
+
+    /// <summary>
+    /// One word on the rising edge of `SLOAD` — the slot the System Control Unit granted, whose fetched
+    /// word the strobe's record carries (`design/sound-path.md` §4.1: "the sound port should latch the
+    /// memory data on the rising edge"). A grant into a full FIFO is **dropped and counted**: the part
+    /// has four words and no fifth cell, and a check that saw five latched would be watching a model
+    /// that grew one.
+    /// </summary>
+    void Latch(ushort word)
+    {
+        if (_fifoCount >= FifoDepth)
+        {
+            _slotOverruns++;
+            return;
+        }
+
+        _fifo[_fifoHead] = word;
+        _fifoHead = (_fifoHead + 1) % FifoDepth;
+        _fifoCount++;
+        _wordsLatched++;
+    }
+
+    /// <summary>
+    /// The channel's enable as the System Control Unit holds it (`SCNTL` bit 0). The requester's ask is
+    /// gated by it, as Steem's <c>SREQ = SoundFifoIdx &lt; 4 &amp;&amp; SOUNDPLAY</c> is: a stopped
+    /// channel asks for nothing (`SystemControlUnit.Sound.cs` §"a stopped channel's FIFO asks for
+    /// nothing"). Called at the <c>SCNTL</c> write's own instant, because that write is the only thing
+    /// that can raise the level and it cannot resume a coroutine by itself.
+    /// </summary>
+    public void ChannelEnabled(long instant, bool playing)
+    {
+        if (playing == _playing)
+        {
+            return;
+        }
+
+        _playing = playing;
+
+        // The divider's phase starts at the enable: the first sample is one period later, and a
+        // re-enable after a stop restarts the grid rather than replaying the samples it missed. Both
+        // are model choices (§10's open rows): no source says whether the divider free-runs.
+        if (playing)
+        {
+            _nextSample = instant + SampleTicks;
+        }
+
+        PublishRequest(instant);
+    }
+
+    /// <summary>
+    /// `SREQ` — a level: "not full", held while the channel plays. One record per change, and none
+    /// while the channel is stopped, so a machine whose sound never starts (every boot this tree makes
+    /// today) carries no record from this face at all.
+    /// </summary>
+    void PublishRequest(long instant)
+    {
+        bool wanted = _playing && _fifoCount < FifoDepth;
+
+        if (wanted == _sreqLevel)
+        {
+            return;
+        }
+
+        if (!_launched)
+        {
+            return;
+        }
+
+        _sreqLevel = wanted;
+        _requestEdges++;
+        Write(instant, Wires.SoundRequest, 0xFFFF, (ushort)(wanted ? 1 : 0));
+    }
+
+    /// <summary>
+    /// The requester's coroutine: drain what the clock owes, publish the level, then sleep until the
+    /// next thing that can move it — the next sample while the FIFO is full (its first drain is what
+    /// raises `SREQ`), or the next `SLOAD` (a refill, or nothing at all while it is stopped).
+    /// </summary>
+    async ValueTask Run()
+    {
+        while (true)
+        {
+            ConsumeLoads();
+            AdvanceTo(Clock);
+            PublishRequest(Clock);
+
+            if (_playing || _fifoCount > 0)
+            {
+                // A date and the refill's wire: whichever comes first. The date is where the FIFO
+                // can next change — a drain that raises `SREQ` when it is full, and the tail a
+                // stopped channel plays out.
+                await WaitFor(_nextSample, Wires.SoundLoad, _loadSeq);
+            }
+            else
+            {
+                // `ReadNext` is inclusive of its instant: the strobe at `Clock` is already consumed,
+                // so the wait starts one tick on — with `from == Clock` the chip re-reads it and
+                // never suspends, and the machine spins on one instant.
+                await ReadNext(Clock + 1, Wires.SoundLoad);
+            }
+        }
+    }
+
+    /// <summary>
+    /// Applies every `SLOAD` record up to the chip's clock, once each — a cursor over the wire, so a
+    /// record already latched can never fill the FIFO twice.
+    /// </summary>
+    void ConsumeLoads()
+    {
+        ValueLog loads = Engine.Log(Wires.SoundLoad);
+
+        for (int index = loads.IndexAfter(_loadSeq); index >= 0 && index < loads.Count; index++)
+        {
+            Record record = loads[index];
+
+            if (record.Instant > Clock)
+            {
+                break;
+            }
+
+            _loadSeq = record.Seq;
+            Latch(record.Value);
+        }
     }
 
     // ---- the register file's own numbers ---------------------------------------------------
@@ -488,6 +819,57 @@ public sealed class Sound
 
     /// <summary>Port B, the parallel port's data lines, on the same rule (direction bit 6).</summary>
     public byte PortB => (_r[7] & 0x40) != 0 ? _r[15] : (byte)0xFF;
+
+    // ---- the requester's own numbers -------------------------------------------------------
+
+    /// <summary>`SAMPMOD` — bits 0–1 the rate, bit 7 mono (Hatari's `&amp; 0x8f`).</summary>
+    public ushort SampleMode => _sampleMode;
+
+    /// <summary>True in mono: one byte a sample, two samples a word (§4.3).</summary>
+    public bool Mono => (_sampleMode & 0x80) != 0;
+
+    /// <summary>
+    /// The rate the register selects: codes 0…3 are 6.25/12.5/25/50 kHz, Hatari's STE table
+    /// (`dmaSnd.c:215-218`: <c>6258, 12517, 25033, 50066</c>), carried here on the idealised timebase so
+    /// every period is an exact whole number of ticks (ADR 0001).
+    /// </summary>
+    public SampleRate Rate => SampleRates.All[3 - (_sampleMode & 0x03)];
+
+    /// <summary>The divider's period in oscillator ticks — 640 at 50 kHz, 5 120 at 6.25 kHz.</summary>
+    public long SampleTicks => Rate.TicksPerSample;
+
+    /// <summary>How many words the four-word FIFO holds right now.</summary>
+    public int FifoOccupancy => _fifoCount;
+
+    /// <summary>`SREQ`'s level as the chip last published it: playing and not full.</summary>
+    public bool SoundRequest => _sreqLevel;
+
+    /// <summary>`SCNTL` bit 0 as the requester was told it.</summary>
+    public bool Playing => _playing;
+
+    /// <summary>The instant of the requester's next sample, while it plays.</summary>
+    public long NextSample => _nextSample;
+
+    /// <summary>The left <c>74F374</c>'s byte — the high byte of the word in stereo.</summary>
+    public byte LeftLatch => _leftLatch;
+
+    /// <summary>The right <c>74F374</c>'s byte — the low byte of the word in stereo.</summary>
+    public byte RightLatch => _rightLatch;
+
+    /// <summary>Words latched off `SLOAD` since reset — the refills.</summary>
+    public long WordsLatched => _wordsLatched;
+
+    /// <summary>Samples the divider has taken, drained or not.</summary>
+    public long SamplesDrained => _samplesDrained;
+
+    /// <summary>Sample instants that found the FIFO empty — the level the latches hold.</summary>
+    public long Underruns => _underruns;
+
+    /// <summary>Grants that found the FIFO full — the slot's word was dropped.</summary>
+    public long SlotOverruns => _slotOverruns;
+
+    /// <summary>How many times `SREQ` changed level.</summary>
+    public long RequestEdges => _requestEdges;
 
     // ---- reported, never gated -------------------------------------------------------------
 

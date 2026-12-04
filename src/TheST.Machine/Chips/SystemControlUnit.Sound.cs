@@ -227,6 +227,10 @@ public sealed partial class SystemControlUnit
         _regs[SoundControlCell] = value;
         RegisterWrites++;
 
+        // The requester's ask is gated by this bit, so the edge is told to the chip that owns it:
+        // `SREQ` is a wire it publishes, and a wire is the only level this chip can subscribe to.
+        _machine.Sound.ChannelEnabled(instant, SoundEnabled);
+
         if (wasEnabled || !SoundEnabled)
         {
             return;
@@ -255,6 +259,7 @@ public sealed partial class SystemControlUnit
         if (_soundFrameBase == _soundFrameTop && !SoundRepeats)
         {
             _regs[SoundControlCell] &= 0xFE;
+            _machine.Sound.ChannelEnabled(Clock, false);
         }
     }
 
@@ -302,11 +307,18 @@ public sealed partial class SystemControlUnit
             }
         }
 
+        // The word the slot put on MD0–MD15. Read *before* the counter moves: the address names the
+        // word this slot is delivering, and `AdvanceSound` is the next slot's.
+        ushort word = ReadSoundMemory(_soundAddress);
+
         AdvanceSound(1);
         SoundFetches++;
 
-        // `SLOAD` — the sound port latches the memory data on the rising edge of this strobe
-        Write(instant, Wires.SoundLoad, 0xFFFF, 0x0001);
+        // `SLOAD` — the sound port latches the memory data on the rising edge of this strobe, so the
+        // record carries the **word the slot fetched**: the requester's FIFO is written from this
+        // value, and one record per word is the crossing (the group's four words are four records on
+        // `md`; this one is the sound port's whole transfer, `design/sound-path.md` §4.1).
+        Write(instant, Wires.SoundLoad, 0xFFFF, word);
     }
 
     /// <summary>
@@ -327,6 +339,7 @@ public sealed partial class SystemControlUnit
         if (!SoundRepeats)
         {
             _regs[SoundControlCell] &= 0xFE;
+            _machine.Sound.ChannelEnabled(instant, false);
 
             if (empty)
             {
