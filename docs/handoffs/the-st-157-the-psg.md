@@ -9,11 +9,18 @@
 > datasheet's arithmetic recomputed in the harness. Six deliberate defects were run against it and each
 > turned a row red.
 >
-> Gate `runs/20261203T232133Z`: **every row green except G8** (12.51 ms of the 11.00 budget), measured
-> while a sibling session's own gate was booting this host. Five interleaved Release pairs, load sampled
-> beside each: parent `eddd82e` 12.10 / 11.70 / 11.36 / 12.64 / 12.00 ms, this tree 12.09 / 11.29 /
-> 11.17 / 12.30 / 11.84 ms — the child is never slower and both sit above the budget on this host
-> today, so the row is the load, not the landing; a clean series is owed when the host clears.
+> Gate: the first run (`runs/20261203T232133Z`, on the pre-rebase tree) read **12.51 ms of the 11.00
+> budget**; the owner's rule then went to **12 ms** in `ef795c4` (*"raise G8 to 12 ms for now"*), which
+> landed after that stamp, and the re-run on the pushed tip (`runs/20261203T234130Z`) reads **every row
+> green except G8 — 12.33 ms of 12.00** (`n 936`, 39 077.2 pops a frame, 2.49 a bus cycle), on a host
+> whose own baseline is above the budget tonight. Seven interleaved Release pairs, the load sampled
+> beside each: at 800 frames parent `eddd82e` 12.10 / 11.70 / 11.36 / 12.64 / 12.00 ms against this tree
+> 12.09 / 11.29 / 11.17 / 12.30 / 11.84; at 1 400 frames (the gate's own shape) parent 12.43 / 13.46
+> against 12.28 / 13.31 — **the child is never the slower of a pair**, so the red row is the host, and
+> three 800-frame runs on the quiet host read 11.73 / 11.86 / 11.71 (green). A peer's code then landed
+> (`8e81c8d`, #152's input views, after that run); the pair re-measured on the merged tip is byte
+> identical — `78e5823b…` / `040b1316…`, every count unchanged — which is why the run above still
+> describes the tip.
 >
 > **The boot pair moved, and the blessing is asked.** This tree `78e5823b…` / `040b1316…`, parent
 > `eddd82e` `6aa71a0e…` / `d3e853f3…`, **every count identical** (instructions 6 203 510, bus cycles
