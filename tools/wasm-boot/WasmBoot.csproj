@@ -1,0 +1,44 @@
+<Project Sdk="Microsoft.NET.Sdk.WebAssembly">
+
+  <!--
+    The browser runner (#170): the machine, unchanged, driven through the same 1400-frame loop
+    `tools/validation-harness` uses, published for WebAssembly. This is a harness — it is not
+    part of `src/TheST.Machine`, which carries no `#if WASM` and no browser code (ADR 0016).
+
+    Two lowerings, one project:
+      dotnet publish -c Debug                      -> the correctness build (the digest exists only here)
+      dotnet publish -c Release                    -> the interpreter build
+      dotnet publish -c Release -p:WasmAot=true    -> Mono AOT (-p:RunAOTCompilation=true)
+
+    `Microsoft.NET.Sdk.WebAssembly` is the SDK for non-Blazor browser apps (the `wasmbrowser`
+    template is that SDK's shape, not a dependency). `SelfContained` is set explicitly because
+    SDK 11.0.100 stopped setting it for browser-wasm projects (dotnet/runtime#137310) and the build
+    otherwise fails in `WasmApp.Common.targets` with an empty `MicrosoftNetCoreAppRuntimePackDir`.
+  -->
+  <PropertyGroup>
+    <TargetFramework>net11.0</TargetFramework>
+    <OutputType>Exe</OutputType>
+    <RuntimeIdentifier>browser-wasm</RuntimeIdentifier>
+    <SelfContained>true</SelfContained>
+    <Nullable>enable</Nullable>
+    <ImplicitUsings>enable</ImplicitUsings>
+    <AllowUnsafeBlocks>true</AllowUnsafeBlocks>
+    <InvariantGlobalization>true</InvariantGlobalization>
+    <WasmEnableHotReload>false</WasmEnableHotReload>
+    <WasmMainJSPath>wwwroot/main.js</WasmMainJSPath>
+
+    <!-- AOT is the fast lowering; the interpreter is the small one. IL is stripped after AOT so the
+         download does not carry both. -->
+    <RunAOTCompilation Condition="'$(WasmAot)' == 'true'">true</RunAOTCompilation>
+    <WasmStripILAfterAOT Condition="'$(WasmAot)' == 'true'">true</WasmStripILAfterAOT>
+
+    <!-- The Debug boot holds both folds for a whole run: one word per drain batch, ~25 M words a
+         fold, i.e. ~400 MB of `ulong`. A 32 MB initial heap would grow by doubling into that. -->
+    <WasmInitialHeapSize Condition="'$(WasmHeap)' != ''">$(WasmHeap)</WasmInitialHeapSize>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <ProjectReference Include="../../src/TheST.Machine/TheST.Machine.csproj" />
+  </ItemGroup>
+
+</Project>
