@@ -206,6 +206,33 @@ The divider runs from `SCLK`, the 8 MHz sound clock: `÷160` = 50 kHz, `÷320` =
 word-aligned), so the 50 kHz top rate advances **1 000 words = 2 000 bytes** a frame in stereo and
 500 words in mono. D2's "1 000" is the sample/word count, not a byte count (§8.1).
 
+> **Added — 2026-12-04 (#158, the build).** The requester is `Sound`'s coroutine and its state, and
+> four things this section did not say are now facts of the model:
+>
+> - **`SAMPMOD` was decoded nowhere.** `$FF8920`/`$FF8921` fell into the System Control Unit's
+>   catch-all latch — `AccessShifterOrDma`'s `$FF8000–$FF8FFF` window — so `Sound.Page` had never
+>   been reached by a single access, and a page that answers everything hid it. #158 routes
+>   `$FF8920–$FF892F` to `Sound` at last (§7). The boot never reads the register, so the boot pair
+>   did not move.
+> - **The divider's phase starts at the enable.** `SCNTL`'s rising edge sets the first sample one
+>   period later, and a re-enable after a stop restarts the grid rather than replaying the samples it
+>   missed. No source says whether the divider free-runs; this is a model choice
+>   (`design/emulator-limitations.md` §6 P7).
+> - **A stop lets the FIFO play out.** The sample clock runs while the channel plays **and** while
+>   the FIFO still holds words, so a one-shot frame that ends with two words buffered plays those two
+>   before the latches hold (§4.4's "a frame that has ended" is the empty FIFO, not the stopped
+>   channel). `SREQ` is gated by the enable — Steem's `SOUNDPLAY` — so a stopped channel asks for
+>   nothing (§6.1's fourth event is the *level*, not the clock).
+> - **`SREQ` chatters at the sample clock, and that is the design's own rate.** The FIFO fills, the
+>   level deasserts, the next drain raises it and the next slot fills it again: two records a sample
+>   at the top rate, which is §6.2's "a record on each refill word and each sample drain" seen from
+>   the wire. A `check-sound` row bounds it at two a sample, so a per-tick publish would fail.
+>
+> The byte split's mono rule is exact in one place: a word's two halves leave on **two consecutive
+> sample instants**, so the mono word count is half the sample count and both `74F374`s see the same
+> byte at each sample (`hatari/src/dmaSnd.c:599-612`).
+
+
 ### 4.3 The byte split
 
 On each sample the word leaves as **two bytes, high byte first**, on `SD0–SD7`; each byte is captured
@@ -336,6 +363,12 @@ byte split and the Microwire state machine re-checkable.
 | `$FF8922` | Microwire data (the shift word) | Sound |
 | `$FF8924` | Microwire mask | Sound (the LMC has no read path; these are the Shifter's registers) |
 | `$FF8900`–`$FF8913` | sound DMA control, base, count, top | System Control Unit |
+
+> **Added — 2026-12-04 (#158).** The two `Sound` rows above are decoded by the System Control Unit's
+> `SNDCS` page and handed to `Sound.Page(...)`; until #158 the range fell through to the block's
+> catch-all latch and no access ever reached the chip. The Microwire latches at `$FF8922`/`$FF8924`
+> are still that page's flat store — #159's.
+
 
 The dated corrections this design lands:
 
