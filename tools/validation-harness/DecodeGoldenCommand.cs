@@ -8,7 +8,7 @@
 // · family  — `Decode.TryDecode`'s answer (the A1 entry point after #89's refactor). It must
 //             answer every word: `false` is a finding, not a row.
 // · handler — the path that *actually claimed* the word, read off the dispatch and never
-//             re-derived here: the three `IsScripted*` tests at the top of `ExecuteAsync`
+//             re-derived here: the three `Decode.IsScripted*` tests at the top of `DispatchInstruction`
 //             (`alu-word`, `immediate-word`, `quick-word`), else the `switch (op >> 12)` case
 //             (`line:0` … `line:e`; `$A`/`$F` are those cases too — the part raises 10 and 11
 //             rather than reaching a handler), else the script a handler hands the word to

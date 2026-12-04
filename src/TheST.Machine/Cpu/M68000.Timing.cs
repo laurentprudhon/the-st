@@ -59,13 +59,13 @@ public sealed partial class M68000
         {
             case 0x0:
                 // the long immediates are scripts (M68000.Scripts.cs): o#l1/o#w1 and the family's tail
-                if (IsScriptedImmediateLong(op))
+                if (Decode.IsScriptedImmediateLong(op))
                 {
                     return 0;
                 }
 
                 // …and so are the word forms: o#w1 and the word tails are their clocks
-                if (IsScriptedImmediateWord(op))
+                if (Decode.IsScriptedImmediateWord(op))
                 {
                     return 0;
                 }
@@ -93,14 +93,14 @@ public sealed partial class M68000
                 // spends its own trailing fetch (`mmrw3`, `bcsm1`, `bclm2`). Checked against every
                 // record of the three files before the port: 410/410 BCHG, 413/413 BCLR, 389/389
                 // BSET.
-                if (IsScriptedBitOperation(op))
+                if (Decode.IsScriptedBitOperation(op))
                 {
                     return 0;
                 }
 
                 // MOVEP is a script too (M68000.Scripts.cs): `mpiw1`…`mpol3` are its four byte
                 // accesses, and the family has no residue at all (5 000 records exact before the port)
-                if (IsScriptedMovep(op))
+                if (Decode.IsScriptedMovep(op))
                 {
                     return 0;
                 }
@@ -111,7 +111,7 @@ public sealed partial class M68000
             case 0x4:
                 // JMP and JSR are scripted (M68000.Scripts.cs): their own clocks lead inside the script,
                 // because a transfer never runs the closing fetch that spends `_own`
-                if (IsScriptedJump(op) || IsScriptedJsr(op))
+                if (Decode.IsScriptedJump(op) || Decode.IsScriptedJsr(op))
                 {
                     return 0;
                 }
@@ -119,34 +119,34 @@ public sealed partial class M68000
                 // MOVEM's store forms are scripts: the walk is one bus cycle a register and the ROM's
                 // footers read "0 idle states", so the family has no residue at all — its 2 clocks
                 // on the indexed class are `stmx2`'s own state, charged where the state is
-                if (IsScriptedMovem(op))
+                if (Decode.IsScriptedMovem(op))
                 {
                     return 0;
                 }
 
                 // NOT/CLR/NEG/NEGX/TST .l are scripted (M68000.Scripts.cs): their RMW block's states are
                 // their clocks, and the row below never charged the memory shapes any
-                if (IsScriptedSingleOperandLong(op))
+                if (Decode.IsScriptedSingleOperandLong(op))
                 {
                     return 0;
                 }
 
                 // …and so are the .w forms: the word block (adrw1/adrw2 … nnmw1 + morw2) is its clocks
-                if (IsScriptedSingleOperandWord(op))
+                if (Decode.IsScriptedSingleOperandWord(op))
                 {
                     return 0;
                 }
 
                 // …and the .b forms, over the same block (this row never charged a byte anything —
                 // the byte clock column was the scripts' all along; the CLR read was the one gap)
-                if (IsScriptedSingleOperandByte(op))
+                if (Decode.IsScriptedSingleOperandByte(op))
                 {
                     return 0;
                 }
 
                 // the three status moves are scripts: their idle states and the queue's refill after
                 // the status write are theirs (the rows below carried the Dn form's 2 only)
-                if (IsScriptedMoveToStatus(op))
+                if (Decode.IsScriptedMoveToStatus(op))
                 {
                     return 0;
                 }
@@ -154,7 +154,7 @@ public sealed partial class M68000
                 // LEA and PEA are scripts (M68000.Scripts.cs): the two pure-address families, whose
                 // only clocks are the EA block's own — `leax0`/`peax0`'s 2 before the index word and
                 // `leax4`/`peax4`'s 2 after the address is built — so neither charges an `_own`
-                if (IsScriptedLea(op) || IsScriptedPea(op))
+                if (Decode.IsScriptedLea(op) || Decode.IsScriptedPea(op))
                 {
                     return 0;
                 }
@@ -176,7 +176,7 @@ public sealed partial class M68000
                 // answered 0) — and the row that was meant to carry the 2 tested
                 // `(op & 0xFF00) == 0x4AC0`, which masks off the byte it tests for and fired on
                 // nothing (FINDINGS row 81, the second of its kind).
-                if (IsScriptedTas(op))
+                if (Decode.IsScriptedTas(op))
                 {
                     return 0;
                 }
@@ -185,7 +185,7 @@ public sealed partial class M68000
                 // `nbcm1`/`asbb6`/`morw2` in memory are its clocks. The single-operand row below claims
                 // `0x4800` by its opmode and has always answered 0 for NBCD — the register form's 2
                 // lived in the handler's `_own`, charged after the store rather than at `nbcr3`
-                if (IsScriptedBcdNegate(op))
+                if (Decode.IsScriptedBcdNegate(op))
                 {
                     return 0;
                 }
@@ -195,7 +195,7 @@ public sealed partial class M68000
                     // CHK is scripted (M68000.Scripts.cs): chkm1/chkr1, chkr2 and chkr3 are its own
                     // six clocks — the row below was the measured shape, and it charged the trap path
                     // its success path's state
-                    return IsScriptedChk(op) ? 0 : 6;
+                    return Decode.IsScriptedChk(op) ? 0 : 6;
                 }
 
                 if (op == 0x4E70)
@@ -231,13 +231,13 @@ public sealed partial class M68000
 
             case 0x5:
                 // the long quicks are scripts (M68000.Scripts.cs): raql1 and the family's tail
-                if (IsScriptedQuickLong(op))
+                if (Decode.IsScriptedQuickLong(op))
                 {
                     return 0;
                 }
 
                 // …and the word quicks: raqw1/maqw1 and roaw2/morw2 are theirs
-                if (IsScriptedQuickWord(op))
+                if (Decode.IsScriptedQuickWord(op))
                 {
                     return 0;
                 }
@@ -281,7 +281,7 @@ public sealed partial class M68000
                 // 2 500 records), so the byte form adds nothing here
                 return 0;
 
-            case 0xE when IsScriptedShift(op):
+            case 0xE when Decode.IsScriptedShift(op):
                 // the shifts and rotates are scripts (M68000.Scripts.cs): `srrw3`/`srrl3` repeat once
                 // per turn, so the run's own states are the instruction's clocks and the table charges
                 // nothing — either count home, all three sizes, and the memory forms (`stmw2`'s read).
@@ -289,7 +289,7 @@ public sealed partial class M68000
                 // or rotate shape is measured by shape any more
                 return 0;
 
-            case 0xC when IsScriptedMovem(op):
+            case 0xC when Decode.IsScriptedMovem(op):
                 // the load forms are scripts too, and this row has to come **before** the ALU's: a
                 // MOVEM load's opcode field reads as the two-operand long's opmode 6 (0x4C90's bits
                 // 11-9 are 110), so `IsScriptedAluLong` claimed the family by accident — both
@@ -309,7 +309,7 @@ public sealed partial class M68000
         // MOVE/MOVEA in size 1 and 2 are scripts (M68000.Scripts.cs): the source block and the
         // destination class's tail are their clocks, and the shape rows below never charged the
         // `(An)+` destinations correctly (they read size 3 off the opcode and answered 4)
-        if (IsScriptedMove(op))
+        if (Decode.IsScriptedMove(op))
         {
             return 0;
         }
@@ -317,7 +317,7 @@ public sealed partial class M68000
         // CMPM is a script of its own (M68000.Scripts.cs): its four states carry no idle clock at
         // all (the listing's footer: 6 accesses, 0 idle states), and its long form's opmode is the one
         // the two-operand long's row below reads — 82 records of CMP.l were charge 4 by it
-        if (IsScriptedCmpm(op))
+        if (Decode.IsScriptedCmpm(op))
         {
             return 0;
         }
@@ -331,7 +331,7 @@ public sealed partial class M68000
         // and matches the word forms of the whole ALU block. Charged through them, every register form
         // came out 2 clocks long. A masked row is a claim on a *neighbour* until the port proves
         // otherwise, so a scripted family's own-clocks test belongs above all of them.
-        if (IsScriptedMultiply(op) || IsScriptedDivide(op))
+        if (Decode.IsScriptedMultiply(op) || Decode.IsScriptedDivide(op))
         {
             return 0;
         }
@@ -341,21 +341,21 @@ public sealed partial class M68000
         // ALU opmodes 2 and 6, so IsScriptedAluLong answered 0 for them by accident, and their clock
         // column was the scripts' while no script existed (the memory forms were 2 short, the
         // register forms 4)
-        if (IsScriptedExchangeLong(op))
+        if (Decode.IsScriptedExchangeLong(op))
         {
             return 0;
         }
 
         // the ported long families are scripted (M68000.Scripts.cs): the script's own states are
         // their clocks, so the measure-by-shape table must not charge them at all
-        if (IsScriptedAluLong(op))
+        if (Decode.IsScriptedAluLong(op))
         {
             return 0;
         }
 
         // …and so are their word forms, including ADDA.w/SUBA.w/CMPA.w — the rows below charge them 4
         // and 2, which is the register form's number and not the shape's
-        if (IsScriptedAluWord(op))
+        if (Decode.IsScriptedAluWord(op))
         {
             return 0;
         }
@@ -363,7 +363,7 @@ public sealed partial class M68000
         // EXG is a script now (M68000.Scripts.cs): `exge2` is the read and `rcal3` the 2 clocks after
         // it, where this row charged an `_own` that the closing steps spent — `prefetch: true` issues
         // its read before its charge, so the two instants are the same and the boot did not move
-        if (IsScriptedExchange(op))
+        if (Decode.IsScriptedExchange(op))
         {
             return 0;
         }
@@ -373,7 +373,7 @@ public sealed partial class M68000
         // are `rbrb2`'s read and `rbrb3`'s idle). This row charged both `_own` 2, which the closing
         // steps then spent after the store; the test has to stand above the ADDX row below, whose
         // `(op & 0xF130) == 0x8100` claims `SBCD Dn,Dn` by accident and answered its 2
-        if (IsScriptedBcdArithmetic(op))
+        if (Decode.IsScriptedBcdArithmetic(op))
         {
             return 0;
         }
@@ -427,7 +427,7 @@ public sealed partial class M68000
         {
             // JMP/JSR are scripted: their leading run is the script's own (and `_own` is 0), so this
             // answers true only to keep the meaning of the predicate — a transfer's clocks lead
-            return IsScriptedJsr(op) || IsScriptedJump(op);
+            return Decode.IsScriptedJsr(op) || Decode.IsScriptedJump(op);
         }
 
         return false;

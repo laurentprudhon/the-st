@@ -14,9 +14,9 @@ namespace TheST.Machine.Cpu;
 /// </para>
 ///
 /// <para>
-/// The families are ported one at a time and the predicate beside them is the port's own ledger: a
-/// family is scripted when the decode routes it here and its entry in <c>M68000.Timing.cs</c> is
-/// gone, because a script carries its own clocks. <b>OR.l was the first</b>; the two-operand longs
+/// The families are ported one at a time and the decode's own **scripted terms** are the port's ledger
+/// (<c>M68000.Decode.cs</c>, "the scripted terms"): a family is scripted when a term there routes its
+/// word here and its entry in <c>M68000.Timing.cs</c> is gone, because a script carries its own clocks. <b>OR.l was the first</b>; the two-operand longs
 /// followed (AND, EOR, ADD, SUB, CMP) and their address-register forms (ADDA, SUBA, CMPA). All of
 /// them are the <em>same</em> state blocks: the operand's two words, three destination tails, and the
 /// shape's closing idle run — so a family is a dispatch (<see cref="AluLongShapeAsync"/>) and an
@@ -25,255 +25,6 @@ namespace TheST.Machine.Cpu;
 /// </summary>
 public sealed partial class M68000
 {
-    /// <summary>
-    /// The families whose clocks are carried by a script instead of <c>M68000.Timing.cs</c>'s table.
-    /// This predicate is the ledger: a family is added here when its script lands, and its row in the
-    /// table is deleted — one place to read what is ported and what is still measured by shape.
-    /// </summary>
-    /// <remarks>
-    /// The encoding, not a list of mnemonics: the two-operand longs are opmode 2 (<c>&lt;ea&gt;,Dn</c>)
-    /// and opmode 6 (<c>Dn,&lt;ea&gt;</c>) on lines 8, 9, B, C and D, and the address-register forms are
-    /// opmode 7 on lines 9, B and D. Opmode 7 on line 8 is <c>DIVS</c> and on line C is <c>MULS</c>,
-    /// which are not ALU scripts; <c>EXG Dn,An</c> shares line C's opmode 6, and <c>CMPM.l</c> shares
-    /// line B's (<c>CMPM</c>'s size field is two bits wide, so its long form lands on the opmode
-    /// <c>EOR</c> uses).
-    /// </remarks>
-    static bool IsScriptedAluLong(ushort op)
-    {
-        int line = op >> 12;
-        int opmode = (op >> 6) & 0x7;
-
-        if (line is not (0x8 or 0x9 or 0xB or 0xC or 0xD)
-            || (op & 0xF1F8) == 0xC188                          // EXG Dn,An
-            || IsScriptedCmpm(op)                               // CMPM — *not* CMPA.l with a mode-1 source
-            || IsScriptedMovem(op))                             // MOVEM's opmode 6 on line C
-        {
-            return false;
-        }
-
-        return opmode is 2 or 6 || (opmode == 7 && line is 0x9 or 0xB or 0xD);
-    }
-
-    /// <summary>
-    /// Line 0's <b>long immediates</b> — `ori`/`andi`/`eori`/`addi`/`subi`/`cmpi` in size 2, whose
-    /// operand block is the two program reads `o#l1`/`o#w1` and whose destination is the `mode.reg`
-    /// field. Not the bit operations (`0x08xx` static, `0x01xx` with a register bit number), not
-    /// `MOVEP`, and not the to-CCR/to-SR forms (`mode 7, reg 4`), which are their own block — and not
-    /// the byte and word sizes, which still measure by shape.
-    /// </summary>
-    static bool IsScriptedImmediateLong(ushort op)
-    {
-        int line = op >> 12;
-        int size = (op >> 6) & 0x3;
-        int operation = (op >> 9) & 0x7;
-        int mode = (op >> 3) & 0x7;
-        int reg = op & 0x7;
-
-        // line 0, long, and bit 8 clear: 0x01xx is the register bit-operation block, 0x08xx the static
-        // one (whose mnemonic field reads 4), and MOVEP lives in 0x0108-0x010F
-        if (line != 0x0 || size != 2 || (op & 0x0100) != 0 || operation is 4 or 7)
-        {
-            return false;
-        }
-
-        return mode != 7 || reg != 4;                      // (mode 7, reg 4) is to-CCR / to-SR
-    }
-
-    /// <summary>
-    /// Line 0's <b>MOVEP</b> — mode 001 with bit 8 set: an address register in bits 2-0 and the form
-    /// in bits 7-6, so the opcode's own size field is part of the form and a word form reads as size 0.
-    /// The block sits inside the bit operations' space (`mode = 1`, which no bit operation may use),
-    /// and it is the one encoding of the line whose operand is four byte accesses.
-    /// </summary>
-    static bool IsScriptedMovep(ushort op) =>
-        (op >> 12) == 0x0 && (op & 0x0100) != 0 && ((op >> 3) & 0x7) == 1;
-
-    /// <summary>
-    /// Line 0's <b>bit operations</b> — `BTST`/`BCHG`/`BCLR`/`BSET`, bit 8 selecting where the bit
-    /// number lives (a data register's value, or the static form's extension word). Not `MOVEP`,
-    /// which shares the block's bit 8 with `mode = 1` and stays a handler, and not the immediates,
-    /// whose mnemonic field is 0-3 with bit 8 clear.
-    /// </summary>
-    static bool IsScriptedBitOperation(ushort op)
-    {
-        if ((op >> 12) != 0x0)
-        {
-            return false;
-        }
-
-        return (op & 0x0100) != 0 ? ((op >> 3) & 0x7) != 1 : (op & 0x0F00) == 0x0800;
-    }
-
-    /// <summary>
-    /// Line E's <b>shifts and rotates</b> — every kind, every size, and both count homes. The family's
-    /// clocks are the run's states (`srrw3`/`srrl3`, one per turn), so nothing is left to the table.
-    /// </summary>
-    static bool IsScriptedShift(ushort op) => (op >> 12) == 0xE;
-
-    /// <summary>
-    /// Line 5's <b>long quicks</b> — `addq.l`/`subq.l`, a value in the opcode's own field and no
-    /// extension word. Size 3 on line 5 is `Scc`/`DBcc`, which is a different family with its own
-    /// leading charge.
-    /// </summary>
-    static bool IsScriptedQuickLong(ushort op) =>
-        (op >> 12) == 0x5 && ((op >> 6) & 0x3) == 2;
-
-    /// <summary>
-    /// The two-operand families in <b>size 1</b> — `or/and/eor/add/sub .w` in both directions plus
-    /// `ADDA`/`SUBA`/`CMPA` — and the two line-level families that share their tails, line 0's word
-    /// immediates and line 5's word quicks (see <see cref="IsScriptedImmediateWord"/> and
-    /// <see cref="IsScriptedQuickWord"/>).
-    /// </summary>
-    /// <remarks>
-    /// The opmode field is <b>not</b> the long forms' one: it carries the size bits, so the word forms
-    /// are opmode 1 (`&lt;ea&gt;,Dn`), 3 (`&lt;ea&gt;,An`) and 5 (`Dn,&lt;ea&gt;`), and opmode 7 is the
-    /// long address-register form. Three neighbours hide inside those opmodes and each is another
-    /// instruction: <c>DIVU</c> (line 8 opmode 3), <c>MULU</c> (line C opmode 3), <c>DIVS</c>/
-    /// <c>MULS</c> (opmode 7) and <c>CMPM.w</c> (line B opmode 5 with mode 1, because <c>CMPM</c>'s size
-    /// field is two bits wide). `An` direct is a source only for ADD/SUB/CMP.
-    /// </remarks>
-    static bool IsScriptedAluWord(ushort op)
-    {
-        int line = op >> 12;
-        int opmode = (op >> 6) & 0x7;
-        int mode = (op >> 3) & 0x7;
-
-        if (line is not (0x8 or 0x9 or 0xB or 0xC or 0xD))
-        {
-            return false;
-        }
-
-        // Three more neighbours, all of them in opmode 5 with mode 0 and all of them already green:
-        // `EXG Dn,Dn` shares line C's, `ADDX.w`/`SUBX.w` share lines D's and 9's, and `CMPM.w` (whose
-        // size field is two bits wide) shares line B's
-        if ((op & 0xF1F8) is 0xC140 or 0xC148 or 0xC188 || (op & 0xF130) is 0xD100 or 0x9100)
-        {
-            return false;
-        }
-
-        if (opmode == 3 || opmode == 7)
-        {
-            return opmode == 3 && line is 0x9 or 0xB or 0xD;    // ADDA.w/SUBA.w/CMPA.w; 8 and C are DIVU/MULU
-        }
-
-        if (opmode == 5)
-        {
-            return (op & 0xF138) != 0xB108 && mode != 1;        // CMPM.w shares EOR's opmode
-        }
-
-        return opmode == 1 && (mode != 1 || line is 0x9 or 0xB or 0xD);
-    }
-
-    /// <summary>
-    /// Line 0's <b>word immediates</b> — `ori`/`andi`/`eori`/`addi`/`subi`/`cmpi` in size 1: `o#w1`
-    /// then the destination's word tail. Same exclusions as the long forms (the bit operations, and the
-    /// to-CCR/to-SR block, which is `mode 7, reg 4` and its own script).
-    /// </summary>
-    static bool IsScriptedImmediateWord(ushort op)
-    {
-        if ((op >> 12) != 0x0 || ((op >> 6) & 0x3) != 1 || (op & 0x0100) != 0)
-        {
-            return false;
-        }
-
-        if (((op >> 9) & 0x7) is 4 or 7 || ((op >> 3) & 0x7) == 1)
-        {
-            return false;                                        // the bit operations, and `An` direct
-        }
-
-        return (op & 0x00FF) is not (0x3C or 0x7C);              // to CCR / to SR
-    }
-
-    /// <summary>
-    /// Line 5's <b>word quicks</b> — `addq.w`/`subq.w`, the value in the opcode and no extension word.
-    /// Size 3 on line 5 is `Scc`/`DBcc`, which is another family with a leading charge.
-    /// </summary>
-    static bool IsScriptedQuickWord(ushort op) =>
-        (op >> 12) == 0x5 && ((op >> 6) & 0x3) == 1;
-
-    /// <summary>
-    /// The <b>control transfers</b> — `BSR` (line 6's condition field 1, not the conditional branches),
-    /// `JMP` and `JSR` (line 4's two opcode ranges) and `UNLK`. Their scripts are in this file;
-    /// `M68000.Timing.cs` charges nothing for them.
-    /// </summary>
-    static bool IsScriptedBranch(ushort op) => (op >> 12) == 0x6 && ((op >> 8) & 0xF) == 1;
-
-    /// <summary>
-    /// Line 6's <b>conditional branches</b> — every condition but 1, which is `BSR`'s. The byte form
-    /// and the word form are two listings (`bbci1`… against `bbcw1`…), and the family is the one place
-    /// the opcode's own low byte is an operand, so a `Bcc.b` is the whole line's shape with no
-    /// extension word.
-    /// </summary>
-    static bool IsScriptedConditionalBranch(ushort op) => (op >> 12) == 0x6 && ((op >> 8) & 0xF) != 1;
-
-    static bool IsScriptedJump(ushort op) => (op & 0xFFC0) is 0x4EC0 or 0x4ED0;
-
-    static bool IsScriptedJsr(ushort op) => (op & 0xFFC0) == 0x4E80;
-
-    static bool IsScriptedUnlink(ushort op) => (op & 0xFFF8) == 0x4E58;
-
-    /// <summary>
-    /// `RTS` — the one return that takes its address off the stack (`rts1`…`rts3` and the pair). Its
-    /// clocks are its four reads: the address's two words and the target's pair.
-    /// </summary>
-    static bool IsScriptedReturn(ushort op) => op == 0x4E75;
-
-    /// <summary>
-    /// `RTE` and `RTR` — the returns that pop a status word first. MAME's `rte_df` and `rtr_df` share
-    /// all four of their states (`rtr1`…`rtr4`) and the tail `jmal2`, so one method serves both and
-    /// names the four once.
-    /// </summary>
-    static bool IsScriptedReturnFromInterrupt(ushort op) => op is 0x4E73 or 0x4E77;
-
-    /// <summary>`LINK An,#d` — `link1`…`link4` + `mmiw2`, the state that publishes the stack pointer.</summary>
-    static bool IsScriptedLink(ushort op) => (op & 0xFFF8) == 0x4E50;
-
-    /// <summary>`MOVE An,USP` (`lusp1` + `leaa2`) and `MOVE USP,An` (`susp1` + `extr2`).</summary>
-    static bool IsScriptedUserStackMove(ushort op) => (op & 0xFFF0) == 0x4E60;
-
-    /// <summary>`STOP #sr` — `stop1` + `aaa01`, the two states the machine stops inside.</summary>
-    static bool IsScriptedStop(ushort op) => op == 0x4E72;
-
-    /// <summary>`TRAPV` — `trpv1`…`trpv3`, then the exception entry's own states.</summary>
-    static bool IsScriptedTrapOnOverflow(ushort op) => op == 0x4E76;
-
-    /// <summary>
-    /// Line 5's `DBcc` — size 3 with mode 1, which is the only encoding of that block in the line
-    /// (`Scc` has every mode but 1). Its clocks lead: `dbcc1`'s 2 before anything is read.
-    /// </summary>
-    static bool IsScriptedDecrementBranch(ushort op) =>
-        (op >> 12) == 0x5 && ((op >> 6) & 0x3) == 3 && ((op >> 3) & 0x7) == 1;
-
-    /// <summary>`SWAP Dn` — `swap1`/`swap2`: the exchange and its two flag halves.</summary>
-    static bool IsScriptedSwap(ushort op) => (op & 0xFFF8) == 0x4840;
-
-    /// <summary>`EXT.L Dn` — `extr1`/`extr2`. `EXT.W` is the word block's `nnrw1`/`roaw2`.</summary>
-    static bool IsScriptedExtendLong(ushort op) => (op & 0xFFF8) == 0x48C0;
-
-    /// <summary>`MOVEQ` — line 7 is the family and nothing else.</summary>
-    static bool IsScriptedMoveQuick(ushort op) => (op >> 12) == 0x7;
-
-    /// <summary>
-    /// Line C's <b>EXG</b> — the three encodings `1100 xxx 1 01000|01001|10001 yyy`: bits 7-3 are the
-    /// form and the two register fields are the operands. No other instruction of the line has bit 8
-    /// set with those bits 7-3, which is why the mask is the decode table's own.
-    /// </summary>
-    static bool IsScriptedExchange(ushort op) => (op & 0xF1F8) is 0xC140 or 0xC148 or 0xC188;
-
-    /// <summary>
-    /// <b>MOVE</b> in size 1 and 2, and <b>MOVEA</b> (which is the same instruction with destination
-    /// mode 1). Lines 3 and 2 carry nothing else, so the test is the line; size 0 (line 1) stays
-    /// measured by shape.
-    /// </summary>
-    /// <remarks>
-    /// The family's whole difficulty is that its destination tail is <em>not</em> the ALU families'
-    /// tail for the same effective address: a MOVE writes and then issues its closing read, where
-    /// `morw1`/`morl1` fetch first, so the read's position inside the instruction is per destination
-    /// class and set by the script. The source block is the ALU families' own, unchanged
-    /// (<see cref="ReadWordSourceAsync"/>, <see cref="ReadLongSourceAsync"/>).
-    /// </remarks>
-    static bool IsScriptedMove(ushort op) => (op >> 12) is 0x2 or 0x3;
-
     // =========================================================================================
     // The two-operand longs — `or/and/eor/add/sub .l` in both directions, and ADDA/SUBA/CMPA
     // =========================================================================================
@@ -819,17 +570,6 @@ public sealed partial class M68000
     // =========================================================================================
 
     /// <summary>
-    /// <b>CMPM</b> — <c>cmpm.b/.w/.l (Ay)+,(Ax)+</c>, line B opmode 5 with the source mode 1. The
-    /// size field is two bits wide (a byte form of a line-B instruction is size 0, but MAME's
-    /// <c>cmpm</c> block is one block for 0 and 1), so the long form lands on <c>EOR</c>'s opmode and
-    /// the word form on the word ALU's: the exclusion in <see cref="IsScriptedAluLong"/> and
-    /// <see cref="IsScriptedAluWord"/> is this family, and size 3 (<c>CMPM</c> takes no size 3) stays
-    /// out of the script.
-    /// </summary>
-    static bool IsScriptedCmpm(ushort op) =>
-        (op & 0xF138) == 0xB108 && ((op >> 6) & 0x3) != 3;
-
-    /// <summary>
     /// <c>cmpm</c> — <c>cmpm_b/w/l_aips_aipd</c>, one state list for sizes 0 and 1 (<c>cmmw1</c>…
     /// <c>cmmw4</c>) and a four-read one for size 2 (<c>cmml1</c>…<c>cmml7</c>). Three facts the
     /// generic <c>CMP</c> handler could not have, each measured on the last 162/165 records of
@@ -967,15 +707,6 @@ public sealed partial class M68000
     // =========================================================================================
     // The status-register moves — MOVE from SR, MOVE to CCR, MOVE to SR
     // =========================================================================================
-
-    /// <summary>
-    /// The three status moves: <c>move.w sr,&lt;ea&gt;</c> (<c>0x40C0</c>), <c>move.w &lt;ea&gt;,ccr</c>
-    /// (<c>0x44C0</c>) and <c>move.w &lt;ea&gt;,sr</c> (<c>0x46C0</c>) — one block each, every mode and
-    /// register inside it. <c>0x42C0</c> (<c>MOVE from CCR</c>) is <b>not</b> here: it is 68010+ and
-    /// traps as an illegal instruction, which is what EmuTOS's CPU probe reads.
-    /// </summary>
-    static bool IsScriptedMoveToStatus(ushort op) =>
-        (op & 0xFFC0) is 0x40C0 or 0x44C0 or 0x46C0;
 
     /// <summary>
     /// <c>move_sr_*</c>, <c>move_*_ccr</c> and <c>move_*_sr</c>. Two scripts, not three: the to-CCR and
@@ -1310,43 +1041,6 @@ public sealed partial class M68000
         Not,
         Tst
     }
-
-    /// <summary>
-    /// The five families over one size field: <b>NOT</b>, <b>CLR</b>, <b>NEG</b>, <b>NEGX</b> and
-    /// <b>TST</b> — one RMW block per size, so one predicate per size. Everything the size field excludes
-    /// from these five operation fields is another instruction and stays where it is: `MOVE from SR`
-    /// (<c>0x40C0</c>), `MOVE from CCR` (<c>0x42C0</c>), `MOVE to CCR` (<c>0x44C0</c>), `MOVE to SR`
-    /// (<c>0x46C0</c>), `TAS` (<c>0x4AC0</c>) — all size 3 — and `MOVEM`/`LEA`/`CHK`, which are size 3 as
-    /// well. `An` direct is not an alterable EA, and the corpus carries no PC-relative or immediate shape
-    /// for these five (`0x4AFC` is `ILLEGAL`).
-    /// </summary>
-    static bool IsScriptedSingleOperand(ushort op, int size)
-    {
-        if ((op >> 12) != 0x4 || ((op >> 6) & 0x3) != size)
-        {
-            return false;
-        }
-
-        int operation = (op >> 8) & 0xF;
-        int mode = (op >> 3) & 0x7;
-        int reg = op & 0x7;
-
-        if (mode == 1 || (mode == 7 && reg > 1))
-        {
-            return false;
-        }
-
-        // the operation field is bits 11-8 (four bits: the five families are 0x0 NEGX, 0x2 CLR, 0x4 NEG,
-        // 0x6 NOT, 0xA TST). Reading it as bits 11-9 makes 0x4180 — `CHK` — look like NEGX.l, and that
-        // costs CHK 896 records: 0x4180 is 0100 0001 10 mmm rrr, so its "size" field really is 10
-        return operation is 0x0 or 0x2 or 0x4 or 0x6 or 0xA;
-    }
-
-    static bool IsScriptedSingleOperandLong(ushort op) => IsScriptedSingleOperand(op, 2);
-
-    static bool IsScriptedSingleOperandWord(ushort op) => IsScriptedSingleOperand(op, 1);
-
-    static bool IsScriptedSingleOperandByte(ushort op) => IsScriptedSingleOperand(op, 0);
 
     static SingleOperand SingleOperandKindOf(ushort op) => ((op >> 8) & 0xF) switch
     {
@@ -3715,16 +3409,6 @@ public sealed partial class M68000
     // =========================================================================================
 
     /// <summary>
-    /// The long <c>ADDX</c>/<c>SUBX</c>: opmode 2 (<c>&lt;ea&gt;,Dn</c>) and opmode 6
-    /// (<c>Dn,&lt;ea&gt;</c>) on lines 9 and D with the size field at 2. Those are the two opmodes the
-    /// two-operand longs use, so <see cref="IsScriptedAluLong"/> already answers 0 clocks for them —
-    /// this predicate is the one that says <em>why</em>: they are the <c>asxl</c>/<c>rorl</c> block,
-    /// not the ALU tails. A byte or a word is not here: those are still measured by shape.
-    /// </summary>
-    static bool IsScriptedExchangeLong(ushort op) =>
-        ((op & 0xF130) is 0x9100 or 0xD100) && ((op >> 6) & 0x3) == 2;
-
-    /// <summary>
     /// ADDX.l / SUBX.l — two scripts, and both step their operands <b>a word at a time</b>, which is
     /// the one place they differ from the other long forms.
     ///
@@ -3877,15 +3561,6 @@ public sealed partial class M68000
     // for all five (the loop tests `au & 0x3f` and the MUL loops run sixteen bit-positions, the divide
     // sixteen bits of quotient). Measured, not chosen: with 15 every non-faulting record of the four
     // loops reproduces the corpus's own internal clocks, its destination register and its flags.
-
-    /// <summary>MULU (bit 8 clear) and MULS — line C, opmode 3.</summary>
-    static bool IsScriptedMultiply(ushort op) => (op & 0xF1C0) is 0xC0C0 or 0xC1C0;
-
-    /// <summary>DIVU (bit 8 clear) and DIVS — line 8, opmode 3.</summary>
-    static bool IsScriptedDivide(ushort op) => (op & 0xF1C0) is 0x80C0 or 0x81C0;
-
-    /// <summary>CHK — line 4, bits 8-6 = 110 (LEA's 111 is a different family).</summary>
-    static bool IsScriptedChk(ushort op) => (op & 0xF1C0) == 0x4180;
 
     /// <summary>
     /// MAME's <c>m_pc</c> while one of these families reads its operand: the boundary leaves it at the
@@ -6179,14 +5854,6 @@ public sealed partial class M68000
     // exact on both columns — and the *instants* do, which is why `--trace` and the folds, not the
     // corpus, are this port's verdict (references/comments-pass.md §6).
 
-    /// <summary>
-    /// The <b>MOVEM</b> family — line 4's store forms and line C's load forms, both sizes and every
-    /// addressing class. Its clocks are its bus cycles: the ROM's footers read "10 bus accesses, 0
-    /// idle states" on every class but the indexed one's own 2, which is `stmx2`/`ldmx1` below — so
-    /// <c>M68000.Timing.cs</c> charges nothing for the family.
-    /// </summary>
-    static bool IsScriptedMovem(ushort op) => (op & 0xFF80) is 0x4880 or 0x4C80;
-
     /// <summary>The register an encoder line names: D0–D7 for lines 0–7, A0–A7 above them.</summary>
     uint MovemRegister(int line) => line < 8 ? _d[line] : GetA(line - 8);
 
@@ -6857,18 +6524,6 @@ public sealed partial class M68000
     // on both sides of the move.
 
     /// <summary>
-    /// Line 5's <b>Scc</b> — every mode but 1, which is `DBcc`'s.
-    /// </summary>
-    static bool IsScriptedScc(ushort op) =>
-        (op >> 12) == 0x5 && (op & 0x00C0) == 0x00C0 && ((op >> 3) & 0x7) != 1;
-
-    /// <summary>
-    /// <b>TAS</b>, `0100 1010 11 <ea>` — the encoding `TST` leaves empty (its size field is 3), and
-    /// the modes 2-7 it shares with it.
-    /// </summary>
-    static bool IsScriptedTas(ushort op) => (op & 0xFFC0) == 0x4AC0;
-
-    /// <summary>
     /// <b>Scc</b>: the condition's answer is `m_t`, and the byte written is the listing's own —
     /// `alu_or8(m_aluo, 0xff)` for `sccb2`/`sccr2`, the uncharged zero `sccb1`'s `alu_and8(0, 0)`
     /// leaves in `m_aluo` otherwise. A register's 2 clocks when it holds are `nbcr3`'s; when it does
@@ -7030,18 +6685,6 @@ public sealed partial class M68000
     //    before its charge, so `nbcr1`/`rbrb1`'s ALU and `set_8` sat on the same side of the read as
     //    the listing puts them — and a register write is no bus cycle, so the two register forms were
     //    never visible to the bus at all (`--trace`: `r fc2`, `n 2` on both trees).
-
-    /// <summary>
-    /// <b>NBCD</b>, `0100 1000 00 <ea>` — the negate form: `0 − operand − X` in packed BCD.
-    /// </summary>
-    static bool IsScriptedBcdNegate(ushort op) => (op & 0xFFC0) == 0x4800;
-
-    /// <summary>
-    /// <b>ABCD</b> (`0xC100`) and <b>SBCD</b> (`0x8100`): bits 11-8 and 7-4 fix the family, bit 3 the
-    /// form — two data registers when clear, `-(Ay),-(Ax)` when set.
-    /// </summary>
-    static bool IsScriptedBcdArithmetic(ushort op) =>
-        (op & 0xF1F0) is 0xC100 or 0x8100;
 
     /// <summary>
     /// <b>NBCD</b>: the register's low byte or the byte the EA block read, negated in packed BCD. A
@@ -7355,19 +6998,6 @@ public sealed partial class M68000
     //    reads, reads, writes, writes — the BCD group's "read before the store" one family over.
     //
     // Neither family charges an `_own`: `M68000.Timing.cs` keeps nothing for them.
-
-    /// <summary>
-    /// <b>LEA</b>, line 4's opmode 111 (`0100 <An> 111 <ea>`): the register is `(op &gt;&gt; 9) &amp; 7` and
-    /// the legal classes are `(An)`, `(d16,An)`, `(d8,An,Xn)` and mode 7's five. Mask `0xF1C0` — the
-    /// line and the opmode together, so it cannot claim another line's `111` group.
-    /// </summary>
-    static bool IsScriptedLea(ushort op) => (op & 0xF1C0) == 0x41C0;
-
-    /// <summary>
-    /// <b>PEA</b>, `0100 1000 01 <ea>` — the encoding `SWAP` leaves (mode 0) and the four modes it
-    /// shares with it are the ones the part does not decode (below).
-    /// </summary>
-    static bool IsScriptedPea(ushort op) => (op & 0xFFC0) == 0x4840;
 
     /// <summary>
     /// <b>LEA</b>: the address into an address register, through the classes' own states. A register

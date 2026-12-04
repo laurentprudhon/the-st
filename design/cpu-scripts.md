@@ -92,7 +92,7 @@ not move, and the boot still reaches the desktop (§5).
 
 ## 4. The ledger, and what a family costs
 
-`IsScriptedAluLong` in `M68000.Scripts.cs` is the ledger of ported families; the single-operand
+`Decode.IsScriptedAluLong` in `M68000.Decode.cs` (the scripted terms) is the ledger of ported families; the single-operand
 families are the exception — their ledger is `IsScriptedSingleOperand(op, size)` with one predicate per
 size (`IsScriptedSingleOperandLong`, `IsScriptedSingleOperandWord` and `IsScriptedSingleOperandByte`).
 
