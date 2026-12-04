@@ -2219,3 +2219,51 @@ here**. The pops, the bus cycles, the suspension counts and the denominators are
 absolute long simply changes *which* read delivers which word and where the store falls between them. §20's,
 §22's and §24's figures keep the standing they had after §27 — still pre-queue, still needing a re-take — and
 this page adds nothing to that debt.
+
+## 29. #168: the coroutine is the project's own builder — 10.86 → 6.46 ms a frame, 0.00 MB allocated
+
+The owner's `#167` rulings (1A, 2A) replaced `.NET 11`'s runtime-async with `SimTask`: a
+`[AsyncMethodBuilder]` pair in `src/TheST.Machine/SimTask.cs` (`ISimContinuation` instead of `Action`,
+`ISimAwaiter` instead of the runtime's awaiter interface, a pooled `Box<TStateMachine>` per state-machine
+type), together with the engine's scheduling fast paths — the 16-slot same-instant FIFO `_imm`, the dense
+`_datedList` behind a cached `_minDateInstant`, `SubscriberSet` embedded on `ValueLog`, a pooled `Resume`
+with its `Reason` behind `#if DEBUG`, and the 32/24-byte one-channel awaiters.
+
+Six alternating Release pairs, `boot --frames 1400`, `frame_n = 936`, two prebuilt trees, no build between
+runs, `loadavg` 0.68–1.11. A is `9838541` (`main` with the `#166` `--ring` guard), B is the `#168` tree.
+
+| Pair | Order | parent overall / desktop | SimTask overall / desktop | Δ overall | alloc B | load |
+|---|---|---:|---:|---:|---:|---:|
+| 1 | AB | 10.88 / 12.08 ms | 6.37 / 6.67 ms | 4.51 | 0.00 MB | 0.68 |
+| 2 | BA | 11.08 / 12.67 ms | 6.39 / 6.70 ms | 4.69 | 0.00 MB | 0.75 |
+| 3 | AB | 10.74 / 11.56 ms | 6.45 / 6.71 ms | 4.29 | 0.00 MB | 0.89 |
+| 4 | BA | 10.98 / 12.34 ms | 6.39 / 6.95 ms | 4.59 | 0.00 MB | 0.92 |
+| 5 | AB | 10.69 / 11.64 ms | 6.50 / 6.99 ms | 4.19 | 0.00 MB | 0.94 |
+| 6 | BA | 10.77 / 11.90 ms | 6.67 / 7.25 ms | 4.10 | 0.00 MB | 1.11 |
+| **mean** | **6/6** | **10.86 / 12.03 ms** | **6.46 / 6.88 ms** | **4.40 / 5.15** | **10.56 → 0.00 MB** | — |
+
+**An earlier series of the same two binaries was discarded, and it is quoted here because it was paid
+for**: run at 22:25 the same protocol read parent 11.72 / 13.98 / 16.17 / 25.94 / 28.20 / 11.77 and child
+7.43 / 8.65 / 9.50 / 7.50 / 9.24 / 18.34 — a host episode, not the change, since the *parent* moved by
+2.5× with identical bytes. `dotnet build-server shutdown`, 45 s of quiet, and a two-run probe (6.30 / 6.67)
+confirmed the box before the series above was taken.
+
+| | parent (`9838541`) | `#168` |
+|---|---|---|
+| G8 (Release, gate) | 10.64 ms of 20.00 (`runs/20261204T215233Z`) | **6.65 ms of 20.00 (desktop 6.97)**, n 936 (`runs/20261204T223049Z`) |
+| `alloc_mb_per_frame` / `gc_ms_per_frame` | 10.56 / 0.16 | **0.00 / 0.00** |
+| `pops_per_frame` | 39 077.2 (2.49 a bus cycle) | **39 077.2 (2.49)** — identical |
+| Debug folds (1400 frames) | `78e5823b…` / `040b1316…` | **identical**, desktop 787, 6 203 510 instructions, 14 730 748 bus cycles |
+| corpus | 317,500 / 317,500 | **317,500 / 317,500**, 0 failed |
+
+**The preview flag was already dead weight, and the proof is a byte comparison, not a timing.**
+`<Features>runtime-async=on</Features>` came out of `TheST.Machine.csproj` in this landing: with no
+`ValueTask` coroutine left in the assembly, the two builds produce **the same `TheST.Machine.dll`**
+(`md5 c2b808d7cfe4659b9ae5a462f58e45c1`) and `strings | grep -c AsyncHelpers` reads 0 on both. Removing a
+flag that changes nothing is a dependency removed at zero risk — and it is why no A/B pair is claimed for
+it, since there is nothing to measure.
+
+**What this leaves to `#169`:** the CPU's own depth — `Cycle` as a nested async frame on each of the
+15,721 bus cycles a frame, `ClocksAsync`'s 4,271 redundant `Answer` arms, and the `async` line dispatchers
+— plus the device chips' cached logs. The study priced them at ~1.5 ms together with the device cleanup,
+which is the difference between this 6.46 ms and the prototype's 5.45 ms.
