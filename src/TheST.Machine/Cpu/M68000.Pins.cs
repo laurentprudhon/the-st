@@ -77,18 +77,26 @@ public sealed partial class M68000
 
         // A1–A23 and D0–D15 are the buffers, not the record: a pad is a level and the level survives
         // the cycle that put it there (ADR 0015's AOB/DOB/DT).
+        //
+        // **T is the bus's three-state control**, and the manual's sentence is exact: `T` places the
+        // address, data and control buses in high impedance **when `AS` is negated** (§5.3). Between
+        // cycles with a grant outstanding, therefore, the pads are not driven and every level below
+        // reads false — the honest answer for a pad in high impedance. In `top` (the processor owns the
+        // bus) `T` is negated and nothing changes; with no requester it is never asserted at all.
 
-        bool AddressBit(int bit) => ((_cpu._aob >> bit) & 1) != 0;
+        bool ThreeStated => _cpu.Arbitration.ThreeState && !Current().Asserted;
 
-        bool DataBit(int bit) => ((_cpu._dt >> bit) & 1) != 0;
+        bool AddressBit(int bit) => !ThreeStated && ((_cpu._aob >> bit) & 1) != 0;
 
-        bool ControlBit(int mask) => (Current().Control & mask) != 0;
+        bool DataBit(int bit) => !ThreeStated && ((_cpu._dt >> bit) & 1) != 0;
+
+        bool ControlBit(int mask) => !ThreeStated && (Current().Control & mask) != 0;
 
         /// <summary>Word (`size`=1) or byte (`size`=0), from the control word's bit 4.</summary>
         bool Word => ControlBit(0x0010);
 
         /// <summary>A byte access on an odd address, from the control word's low nibble.</summary>
-        bool OddLane => (Current().Control & 0x0F) != 0;
+        bool OddLane => !ThreeStated && (Current().Control & 0x0F) != 0;
 
         // ---- the address bus: A1–A23, and no A0 ------------------------------------------------
         public bool A1 => AddressBit(1);
@@ -181,15 +189,19 @@ public sealed partial class M68000
         public bool IPL1 => (Level & 0x2) != 0;
         public bool IPL2 => (Level & 0x4) != 0;
 
-        // ---- arbitration and the 6800 group: pins in §8.1's list, no protocol behind them ------
-        /// <summary>Bus request: the campaign keeps arbitration out of scope (ADR 0015 §1.1).</summary>
-        public bool BR => false;
+        // ---- arbitration: the pins of §8.1's list, and the unit behind them (#162) --------------
+        // BR and BGACK are the part's **inputs**, BG its **output**. The requesters' wires arrive with
+        // #163; until then the levels are the ones the BUS CONTROL unit holds, and nothing in the
+        // machine drives them, so all three read false for the whole boot (ADR 0019 §4).
 
-        /// <summary>Bus grant: as <see cref="BR"/>.</summary>
-        public bool BG => false;
+        /// <summary>Bus request — an input: the requesters' wired-OR, as the pin sees it.</summary>
+        public bool BR => _cpu.Arbitration.Br;
 
-        /// <summary>Bus grant acknowledge: as <see cref="BR"/>.</summary>
-        public bool BGACK => false;
+        /// <summary>Bus grant — an output: the arbitration unit's `G` (`BUS CONTROL`, ADR 0019 §4).</summary>
+        public bool BG => _cpu.Arbitration.Grant;
+
+        /// <summary>Bus grant acknowledge — an input: the new master's acknowledgement.</summary>
+        public bool BGACK => _cpu.Arbitration.Bgack;
 
         /// <summary>The 6800 group's E: a level and nothing else — the owner's ruling.</summary>
         public bool E => false;
