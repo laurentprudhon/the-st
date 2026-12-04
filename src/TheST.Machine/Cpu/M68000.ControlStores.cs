@@ -77,10 +77,11 @@ public sealed partial class M68000
     // ============================================================================================
 
     /// <summary>
-    /// The ALU's operation select for the two-operand long families — MAME's <c>r=</c> field
-    /// (2 add, 4 and, 5 sub, 13 eor, 14 or).
+    /// The ALU's operation select — MAME's <c>r=</c> field (2 add, 4 and, 5 sub, 13 eor, 14 or), named
+    /// once here and used by the two-operand families, the single-operand block and the immediate forms
+    /// (`Decode.A2` answers with this name, so a script does not translate the mnemonic a second time).
     /// </summary>
-    enum AluLong
+    internal enum AluLong
     {
         Or,
         And,

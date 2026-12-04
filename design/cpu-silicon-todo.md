@@ -21,7 +21,7 @@ will not.
 | §6.2 the counters are not counters (5 loops) | 5 | 1 | 4 |
 | §7 A1/A2/A3, 149 terms, A0/A0S, 10-bit address | 5 | 2 | 3 |
 | §8 microcode word: formats, CBC, access label | 5 | 1 | 4 |
-| §9 nanocode word, its fields, the IRD PLA bank | 5 | 2 | 3 |
+| §9 nanocode word, its fields, the IRD PLA bank | 5 | 4 | 1 |
 | §10.1 ALU organisation, constants ROM, AU→PC | 5 | 3 | 2 |
 | §10.2 the 15 × 5 control matrix | 5 | 1 | 4 |
 | §10.3 bit ops via DCR, BCD correction factor | 3 | 1 | 2 |
@@ -122,7 +122,7 @@ because the loop counts are already the microcode's.
 
 | claim | code | verdict |
 |---|---|---|
-| three PLAs on the instruction register: `A1`, `A2`, `A3` | `Decode.Line` + `Decode.TryDecode` are `A1` (the entry: "is this yours"); `A2`/`A3` do not exist — a script that needs the after-immediate or after-EA entry calls the other block directly | **difference** |
+| three PLAs on the instruction register: `A1`, `A2`, `A3` | `Decode.A1` is the entry ("is this yours"); `Decode.A2` answers after an immediate (`(AluLong Operation, ImmediateFeed Feed)`) and `Decode.A3` after an effective address (`EaUse`), both keyed on the instruction register, and the plane's other two outputs are `Decode.Ioc` and `Decode.Priv` — the golden's trap column prints those two rather than re-deriving them. `A3` answers `None` for a family with two addresses: the per-address phase is the script's own state until the IRD bank names it | **aligned**, with the phase caveat |
 | 149 `A1` terms, 129 opcode-keyed + 20 EA-keyed | `Decode`'s predicates: 78 families, the EA-keyed part implicit in the scripts' EA machine | **difference** (functional, not tabular) |
 | `A0` (exception at a boundary) and `A0S` (reset/bus error/address error) | none — `EnterExceptionAsync` is called from the boundary and from the fault sites | **difference** |
 | a 10-bit address addressing both ROMs | n/a | n/a |
@@ -144,7 +144,7 @@ because the loop counts are already the microcode's.
 |---|---|---|
 | 336 × 68 (66 driven) datapath words | the atoms in `M68000.ControlStores.cs` (NanoStore block) are the 66 bits' vocabulary, one method a field set | **aligned in kind** |
 | ~40 fields named: transfers, AU constant select, destinations, mid-state, ALU mode | the transfers and ALU mode are methods; the **AU constant select has no member** (`_au + 2` is C# arithmetic); the "mid-state" 4-bit field has no equivalent (its effects are inline: `_sr` writes, `PrefetchAsync`) | **difference** |
-| ~70 of ~200 control signals come from the ROMs; the rest from PLAs keyed on `IRD` | `Decode` is that layer for *family, size, mode, register* only; "which register file `RX`/`RY` mean" is decided inside each script | **difference** |
+| ~70 of ~200 control signals come from the ROMs; the rest from PLAs keyed on `IRD` | `Decode` is that layer for *family, size, mode, register*, for **which vector** (`Decode.Vector`, one named class per encoding, read at every exception site), for **which register file** (`RegisterFile` / `DestinationFile`, read at the eight ALU-destination tails, with `AT`, `USP` and a `MOVEM` list named and not yet answered) and for **which size** (`Decode.OperandSize`, where `Make`'s override — `MOVEM`'s bit 6, a shift's memory form — is the operand's and the raw field is the encoding's) | **aligned** |
 | the nanocode is not the whole control | the ADR and the code agree (the enumerate-the-three-layers rule) | **aligned** |
 
 ## §10.1 The arithmetic
@@ -164,7 +164,7 @@ because the loop counts are already the microcode's.
 | 15 rows × 5 columns, a row per instruction shape from a PLA | `AluOwnClocks`/`IsScripted*` in `M68000.Timing.cs` are a *timing* ledger, not a row table; the ALU operation is a `switch` in the script | **difference** |
 | the column comes from three nanocode bits (NIF0–NIF2); no column line → no register update | no such select: each script names its operation directly | **difference** |
 | column 1's two entries, selected by initiate/finish | the two-pass 32-bit flag update is `SetLongFlags`'s `_u` half | **difference** (mechanism not modelled) |
-| `INHCC` suppresses flags (address-register destinations) | "no flag call" per script (e.g. `AluIntoAddressRegisterAsync`) | **aligned in effect** |
+| `INHCC` suppresses flags (address-register destinations) | "no flag call" in the address branch of `AluIntoRegisterAsync` | **aligned in effect** |
 | 13 function sets in the die dump | `Shift`'s `kind` switch and `Alu*` methods cover the same operations | **aligned in effect** |
 
 ## §10.3 Bit manipulation and BCD

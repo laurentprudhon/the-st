@@ -338,7 +338,8 @@ public sealed partial class M68000
                 return;
             }
 
-            await AluIntoDataRegisterAsync(rx, kind, source.Value, clocks: ClosingIdleClocks(mode, reg));
+            await AluIntoRegisterAsync(Decode.DestinationFile(op), rx, kind, source.Value,
+                                       clocks: ClosingIdleClocks(mode, reg));
             return;
         }
 
@@ -351,7 +352,8 @@ public sealed partial class M68000
                     return;                                // OR/AND/ADD/SUB have no Dn,Dn form here
                 }
 
-                await AluIntoDataRegisterAsync(reg, kind, _d[rx], clocks: 4);   // roal1..roal4
+                // roal1..roal4
+                await AluIntoRegisterAsync(Decode.DestinationFile(op), reg, kind, _d[rx], clocks: 4);
                 return;
             }
 
@@ -377,7 +379,8 @@ public sealed partial class M68000
             return;
         }
 
-        await AluIntoAddressRegisterAsync(rx, kind, operand.Value, clocks: ClosingIdleClocks(mode, reg));
+        await AluIntoRegisterAsync(Decode.DestinationFile(op), rx, kind, operand.Value,
+                                   clocks: ClosingIdleClocks(mode, reg));
     }
 
     /// <summary>
@@ -627,14 +630,49 @@ public sealed partial class M68000
     // ---- the destination tails, one per place a result goes --------------------------------
 
     /// <summary>
-    /// One helper over two listings: <c>roml1</c>/<c>roml2</c> for a memory source (<c>--op 8090</c>)
-    /// and <c>rorl1</c>/<c>rorl2</c>/<c>rorl3</c> for a register one (<c>--op c080</c>), both ending on
-    /// the shared tail <c>roml3</c> — the operand ALUed into Dn, word by word: the low half and the
-    /// instruction's own prefetch between the halves, then the high half. <paramref name="clocks"/> is
-    /// the shape's closing idle run (see <see cref="ClosingIdleClocks"/>).
+    /// The ALU's result into a register — <b>one</b> destination tail over its two listings, selected
+    /// by the decode's register-file answer (<see cref="Decode.DestinationFile"/>): a data register
+    /// (`roml*`/`roal*`) or an address register (`romm*`/`rorm*` — ADDA/SUBA, whose flags do not move).
+    /// The structure is the listing's in both: the low half, the instruction's one read, then the high
+    /// half. <paramref name="clocks"/> is the shape's closing idle run (see
+    /// <see cref="ClosingIdleClocks"/>).
     /// </summary>
-    async SimTask AluIntoDataRegisterAsync(int rx, AluLong kind, uint source, int clocks)
+    async SimTask AluIntoRegisterAsync(Decode.RegisterFile file, int rx, AluLong kind, uint source,
+                                       int clocks)
     {
+        if (file == Decode.RegisterFile.Address)
+        {
+            //   ours: the word forms' two source classes are one call — `AluLongOp` below — where the
+            //   listing has `romm1` for a memory operand and `rorm1` for a register or immediate one, and
+            //   both end on `rorm2`/`rorm3` and the shared tail `roml3` (named once, in the data
+            //   register's block below). The 32-bit ALU is one call where `rorm3` is the high half's
+            //   carry, and `IdleAsync(clocks)` spends `rorm3`'s 2 and `roml3`'s 2 *after* `set_16h`
+            //   where the listing runs `rorm3` before it. The long forms reach this block from
+            //   `rorl1`/`roml1` (`--op d1c0`/`d1d0`), the quicks into `An` from `raql1` (`--op 5088`), and
+            //   SUBA's listings are the same states with `alu_sub`/`alu_subc`.
+            //
+            // romm1 (1c7)  m_aob = m_au; m_ir = m_irc; m_pc = m_au; m_at = ext32(m_dbin)
+            //              alu_add(m_dbin, m_da[rx])                                                  0
+            // rorm1 (1c9)  m_aob = m_au; m_ir = m_irc; m_pc = m_au; m_at = ext32(m_da[ry])
+            //              alu_add(m_da[ry], m_da[rx])                                                0
+            // rorm2 (3c8)  set_16l(m_da[rx], m_aluo); read at m_aob                                   4
+            // rorm3 (25f)  alu_addc(high16(m_at), high16(m_da[rx]))                                   2
+            uint addressDestination = GetA(rx);
+
+            AluLongOp(source, addressDestination, kind);              // romm1 — alu_add(m_dbin, m_da[rx])
+            uint addressResult = _aluo;
+
+            SetA(rx, (addressDestination & 0xFFFF0000) | Low16(addressResult));    // 25c — set_16l on An
+
+            await TrailingFetchAsync();                        // rorm2
+            if (_busFaulted) return;
+
+            SetA(rx, (GetA(rx) & 0xFFFF) | (High16(addressResult) << 16));  // 25d — set_16h on An
+
+            await IdleAsync(clocks);
+            return;
+        }
+
         //   ours: the long ALU is one `AluLongOp` where the listing splits it into a half per state —
         //   `roml1`/`roml2`'s low and high halves for a memory source, `rorl1`/`rorl3`'s for a register
         //   one — and the closing idle run (`clocks`, `ClosingIdleClocks`) belongs to the shape, not to
@@ -672,43 +710,6 @@ public sealed partial class M68000
         Set16H(rx, High16(result));                        // 25d — set_16h
 
         await IdleAsync(clocks);                           // the shape's closing idle clocks
-    }
-
-    /// <summary>
-    /// The same word-by-word ALU into an <b>address</b> register (ADDA/SUBA): the two
-    /// <c>set_16l</c>/<c>set_16h</c> writes are the destination's, and the flags do not move at all —
-    /// MAME's nanocode says <c>i=.......</c> on every state of these shapes.
-    /// </summary>
-    async SimTask AluIntoAddressRegisterAsync(int rx, AluLong kind, uint source, int clocks)
-    {
-        //   ours: the word forms' two source classes are one call — `AluLongOp` below — where the
-        //   listing has `romm1` for a memory operand and `rorm1` for a register or immediate one, and
-        //   both end on `rorm2`/`rorm3` and the shared tail `roml3` (named once, where both listings
-        //   of `AluIntoDataRegisterAsync` end). The 32-bit ALU is one call where `rorm3` is the high
-        //   half's carry, and `IdleAsync(clocks)` spends `rorm3`'s 2 and `roml3`'s 2 *after* `set_16h`
-        //   where the listing runs `rorm3` before it. The long forms reach this helper from
-        //   `rorl1`/`roml1` (`--op d1c0`/`d1d0`), the quicks into `An` from `raql1` (`--op 5088`), and
-        //   SUBA's listings are the same states with `alu_sub`/`alu_subc`.
-        //
-        // romm1 (1c7)  m_aob = m_au; m_ir = m_irc; m_pc = m_au; m_at = ext32(m_dbin)
-        //              alu_add(m_dbin, m_da[rx])                                                      0
-        // rorm1 (1c9)  m_aob = m_au; m_ir = m_irc; m_pc = m_au; m_at = ext32(m_da[ry])
-        //              alu_add(m_da[ry], m_da[rx])                                                    0
-        // rorm2 (3c8)  set_16l(m_da[rx], m_aluo); read at m_aob                                       4
-        // rorm3 (25f)  alu_addc(high16(m_at), high16(m_da[rx]))                                       2
-        uint destination = GetA(rx);
-
-        AluLongOp(source, destination, kind);              // roml1 — alu_add(m_dbin, m_da[rx])
-        uint result = _aluo;
-
-        SetA(rx, (destination & 0xFFFF0000) | Low16(result));    // 25c — set_16l on An
-
-        await TrailingFetchAsync();                        // roml2
-        if (_busFaulted) return;
-
-        SetA(rx, (GetA(rx) & 0xFFFF) | (High16(result) << 16));  // 25d — set_16h on An
-
-        await IdleAsync(clocks);
     }
 
     /// <summary>
@@ -1010,9 +1011,8 @@ public sealed partial class M68000
         bool toStatus = (op & 0xFFC0) == 0x46C0;
 
         // the privilege check is the script's first state, before any effective address is built
-        if (toStatus && !Supervisor)
+        if (await PrivilegeCheckAsync(op))
         {
-            await EnterExceptionAsync(8, 0);
             return;
         }
 
@@ -1203,7 +1203,10 @@ public sealed partial class M68000
     /// </summary>
     async SimTask ImmediateLongAsync(ushort op)
     {
-        int operation = (op >> 9) & 0x7;
+        // A2 (M68000.Decode.cs) is the entry after the immediate's two words are in the buffer: which
+        // register file the value lands in, and which ALU operation it feeds. The script used to re-derive
+        // both from bits 11-9 and the mode field, in two copies (this one and the word form's).
+        var (kind, feed) = Decode.A2(op);
         int mode = FtuMode;
         int reg = FtuRegister;
 
@@ -1215,42 +1218,28 @@ public sealed partial class M68000
 
         uint value = immediate.Value;
 
-        if (operation == 6)                                // CMPI — a comparison, nothing is written
+        if (feed == Decode.ImmediateFeed.CompareDataRegister)          // CMPI — a comparison, nothing is written
         {
-            if (mode == 0)
-            {
-                await CompareLongTailAsync(value, _d[reg], clocks: 2);    // rcal1, rcal2, rcal3
-                return;
-            }
-
-            uint? address = await ReadLongEaAsync(mode, reg);
-            if (address is null)
-            {
-                return;
-            }
-
-            await CompareLongTailAsync(value, Merge16_32(_alub, _dbin), clocks: 0);   // cpdl1, cpdl2
+            await CompareLongTailAsync(value, _d[reg], clocks: 2);    // rcal1, rcal2, rcal3
             return;
         }
 
-        AluLong kind = operation switch
+        if (feed == Decode.ImmediateFeed.DataRegister)
         {
-            0 => AluLong.Or,
-            1 => AluLong.And,
-            2 => AluLong.Sub,
-            3 => AluLong.Add,
-            _ => AluLong.Eor,
-        };
-
-        if (mode == 0)                                     // roal1 (free), roal2, roal3, roal4
-        {
-            await AluIntoDataRegisterAsync(reg, kind, value, clocks: 4);
+            // roal1 (free), roal2, roal3, roal4
+            await AluIntoRegisterAsync(Decode.DestinationFile(op), reg, kind, value, clocks: 4);
             return;
         }
 
         uint? destination = await ReadLongEaAsync(mode, reg);
         if (destination is null)
         {
+            return;
+        }
+
+        if (feed == Decode.ImmediateFeed.CompareMemory)
+        {
+            await CompareLongTailAsync(value, Merge16_32(_alub, _dbin), clocks: 0);   // cpdl1, cpdl2
             return;
         }
 
@@ -1277,13 +1266,13 @@ public sealed partial class M68000
 
         if (mode == 1)                                     // raql1 — An, no flags, two set_16 writes
         {
-            await AluIntoAddressRegisterAsync(reg, kind, (uint)data, clocks: 4);
+            await AluIntoRegisterAsync(Decode.DestinationFile(op), reg, kind, (uint)data, clocks: 4);
             return;
         }
 
         if (mode == 0)                                     // raql1 (free), roal2, roal3, roal4
         {
-            await AluIntoDataRegisterAsync(reg, kind, (uint)data, clocks: 4);
+            await AluIntoRegisterAsync(Decode.DestinationFile(op), reg, kind, (uint)data, clocks: 4);
             return;
         }
 
@@ -1384,6 +1373,11 @@ public sealed partial class M68000
     {
         SingleOperand kind = SingleOperandKindOf(op);
 
+        // A3 (M68000.Decode.cs): the entry after the effective address — is the operand read, or read and
+        // written back? TST is the one of the five that does not write, and the plane is where that is
+        // decided, not each of this block's four tails.
+        bool writesBack = Decode.A3(op) == Decode.EaUse.ReadModifyWrite;
+
         int mode = FtuMode;
         int reg = FtuRegister;
 
@@ -1391,7 +1385,7 @@ public sealed partial class M68000
         {
             //   ours: the head is `nnrl1` for the four that write back and `tsrl1` for `TST` — the ALU
             //   and its `sr_nzvc`, with `tsrl1`'s `m_at` the register latch — and the closing pair is
-            //   `roal4` (`set_16h` and the 2 clocks), named in `AluIntoDataRegisterAsync`.
+            //   `roal4` (`set_16h` and the 2 clocks), named in `AluIntoRegisterAsync`.
             //
             // nnrl1 (137)  m_aob = m_au; m_ir = m_irc; m_pc = m_au; m_au = m_au + 2; alu_not(m_da[ry])
             //              sr_nzvc()                                                                  0
@@ -1401,7 +1395,7 @@ public sealed partial class M68000
             uint result = SingleOperandResult(kind, register);
             SetSingleOperandFlags(kind, register, result, 2);
 
-            if (kind == SingleOperand.Tst)
+            if (!writesBack)
             {
                 // tsrl2 (362)  m_ird = m_ir; alu_and(high16(m_da[ry]), 0xffff); sr_nz_u()
                 //              read at m_aob                                                          4
@@ -1442,7 +1436,7 @@ public sealed partial class M68000
         uint outcome = SingleOperandResult(kind, operand);
         SetSingleOperandFlags(kind, operand, outcome, 2);
 
-        if (kind == SingleOperand.Tst)
+        if (!writesBack)
         {
             return;                                        // tsml2 — nothing is written back
         }
@@ -1489,6 +1483,10 @@ public sealed partial class M68000
     {
         SingleOperand kind = SingleOperandKindOf(op);
 
+        // A3 (M68000.Decode.cs): as in the long block, the plane says whether the operand is read or read
+        // and written back — `TST` is the one that is not.
+        bool writesBack = Decode.A3(op) == Decode.EaUse.ReadModifyWrite;
+
         int mode = FtuMode;
         int reg = FtuRegister;
 
@@ -1506,7 +1504,7 @@ public sealed partial class M68000
             uint result = SingleOperandResult(kind, register);
             SetSingleOperandFlags(kind, register, result, size);
 
-            if (kind == SingleOperand.Tst)
+            if (!writesBack)
             {
                 await TrailingFetchAsync();                // mmrw3 — the instruction's one read
                 return;
@@ -1542,7 +1540,7 @@ public sealed partial class M68000
         await TrailingFetchAsync();                        // nnmw1/tsmw1 — m_pc = m_au, the one read
         if (_busFaulted) return;
 
-        if (kind == SingleOperand.Tst)
+        if (!writesBack)
         {
             return;                                        // mmrw3 closes; nothing is written back
         }
@@ -1782,7 +1780,7 @@ public sealed partial class M68000
     //  (3) `ADDA`/`SUBA`/`CMPA` in size 1 are the **long** tails. A word source is sign-extended
     //      (`m_at = ext32(m_dbin)` in `romm1`/`cpmm1`) and the ALU runs twice — `alu_add`/`alu_sub` on
     //      the low half, `alu_addc`/`alu_subc` on the high — which is exactly what
-    //      `AluIntoAddressRegisterAsync` and the long compare tail already expand. That reuse is where
+    //      `AluIntoRegisterAsync` and the long compare tail already expand. That reuse is where
     //      the timing table's flat 4 was measured short: `ADDA.w` was 144 exact of 2 500.
     //
     // The register-destination and memory-destination word tails are shared by three families that are
@@ -1846,7 +1844,8 @@ public sealed partial class M68000
                 return;
             }
 
-            await AluIntoAddressRegisterAsync(rx, kind, extended, clocks: 4); // romm1, rorm2, rorm3, roml3
+            // romm1, rorm2, rorm3, roml3
+            await AluIntoRegisterAsync(Decode.DestinationFile(op), rx, kind, extended, clocks: 4);
             return;
         }
 
@@ -1878,7 +1877,9 @@ public sealed partial class M68000
     /// </summary>
     async SimTask ImmediateWordAsync(ushort op)
     {
-        int operation = (op >> 9) & 0x7;
+        // A2 (M68000.Decode.cs): the entry after `o#w1` — the value's destination and the ALU operation it
+        // feeds, named once for the word form and the long one.
+        var (kind, feed) = Decode.A2(op);
         int mode = FtuMode;
         int reg = FtuRegister;
 
@@ -1889,23 +1890,14 @@ public sealed partial class M68000
             return;
         }
 
-        AluLong kind = operation switch
+        if (feed == Decode.ImmediateFeed.CompareDataRegister)      // rcaw1/rcaw2 — nothing is written
         {
-            0 => AluLong.Or,
-            1 => AluLong.And,
-            2 => AluLong.Sub,
-            3 => AluLong.Add,
-            _ => AluLong.Eor,
-        };
+            await CompareWordTailAsync(immediate, _d[reg] & 0xFFFF);
+            return;
+        }
 
-        if (mode == 0)                                             // roaw1/roaw2, rcaw1/rcaw2
+        if (feed == Decode.ImmediateFeed.DataRegister)             // roaw1/roaw2
         {
-            if (operation == 6)
-            {
-                await CompareWordTailAsync(immediate, _d[reg] & 0xFFFF);
-                return;
-            }
-
             await AluWordIntoDataRegisterAsync(reg, kind, immediate);
             return;
         }
@@ -1916,7 +1908,7 @@ public sealed partial class M68000
             return;
         }
 
-        if (operation == 6)                                        // cpdw1 + mmrw3 — nothing is written
+        if (feed == Decode.ImmediateFeed.CompareMemory)            // cpdw1 + mmrw3 — nothing is written
         {
             await CompareWordTailAsync(immediate, _dbin);
             return;
@@ -1944,7 +1936,7 @@ public sealed partial class M68000
 
         if (mode == 1)                                             // raql1, roal2, roal3, roal4
         {
-            await AluIntoAddressRegisterAsync(reg, kind, (uint)data, clocks: 4);
+            await AluIntoRegisterAsync(Decode.DestinationFile(op), reg, kind, (uint)data, clocks: 4);
             return;
         }
 
@@ -3481,7 +3473,7 @@ public sealed partial class M68000
             }
 
             default:                                           // (An)+, -(An), Dn… : not a JMP encoding
-                await EnterExceptionAsync(4, 0);
+                await EnterExceptionAsync((int)Decode.Vector(op), 0);
                 return;
         }
 
@@ -3609,7 +3601,7 @@ public sealed partial class M68000
             }
 
             default:                                           // Dn, (An)+, -(An), #imm : not a JSR encoding
-                await EnterExceptionAsync(4, 0);
+                await EnterExceptionAsync((int)Decode.Vector(op), 0);
                 return;
         }
 
@@ -4296,7 +4288,7 @@ public sealed partial class M68000
         await IdleAsync();
         if (zero)
         {
-            //   ours: the entry is `EnterExceptionAsync(5, 0)`'s code, and this listing gives its first two
+            //   ours: the entry is `Decode.Vector(op)`'s code, and this listing gives its first two
             //   states labels of their own — `dvur2`/`dvur3` rather than CHK's `trap1`/`trap2`, the second
             //   fusing `b`'s `m_pc = m_au` into the status-register move. `trap3`…`trap9` and the closing
             //   pair are the same ROM states, so they are pasted once, in `CheckAsync`'s block, and not
@@ -4306,7 +4298,7 @@ public sealed partial class M68000
             // dvur2 (0e3)  m_ftu = m_sr; m_au = m_pc - 2                                              2
             // dvur3 (217)  m_sr = (m_sr & ~SR_T) | SR_S; update_user_super(); update_interrupt()
             //              m_pc = m_au; alu_and(m_au, 0xffff); m_au = m_da[16] - 2                    2
-            await EnterExceptionAsync(5, 0);
+            await EnterExceptionAsync((int)Decode.Vector(op), 0);
             return;
         }
 
@@ -4567,7 +4559,7 @@ public sealed partial class M68000
             // dvur2 (0e3)  m_ftu = m_sr; m_au = m_pc - 2                                              2
             // dvur3 (217)  m_sr = (m_sr & ~SR_T) | SR_S; update_user_super(); update_interrupt()
             //              m_pc = m_au; alu_and(m_au, 0xffff); m_au = m_da[16] - 2                    2
-            await EnterExceptionAsync(5, 0);
+            await EnterExceptionAsync((int)Decode.Vector(op), 0);
             return;
         }
 
@@ -5025,7 +5017,7 @@ public sealed partial class M68000
         SrNzvc();
         await IdleAsync();
 
-        //   ours: the trap path is the exception entry's code, not this method's — `EnterExceptionAsync(6, 0)`,
+        //   ours: the trap path is the exception entry's code, not this method's — `Decode.Vector(op)`,
         //   which `chkr2`'s branch below and `chkr3`'s sign test both call — so its states are pasted once
         //   here, in the listing's order, rather than expanded by CHK. The entry closes on the handler's
         //   fetch, the pair `b`/`mmrw3` (`RefillAsync`'s second half, named there), and `chkr4` below is
@@ -5049,7 +5041,7 @@ public sealed partial class M68000
         // trap9 (11c)  (no statement of its own: the `n 2` the vector's read is followed by)          2
         if (outOfRange)
         {
-            await EnterExceptionAsync(6, 0);                  // chkr2 branches straight to the trap
+            await EnterExceptionAsync((int)Decode.Vector(op), 0);   // chkr2 branches straight to the trap
             return;
         }
 
@@ -5058,7 +5050,7 @@ public sealed partial class M68000
         await IdleAsync();
         if (negative)
         {
-            await EnterExceptionAsync(6, 0);
+            await EnterExceptionAsync((int)Decode.Vector(op), 0);
             return;
         }
 
@@ -6227,7 +6219,7 @@ public sealed partial class M68000
         // decodes the opcode first: an illegal form raises the exception with no extension word read
         if (mode is 0 or 1 or 3 || (mode == 7 && reg >= 2))
         {
-            await EnterExceptionAsync(4, 0);
+            await EnterExceptionAsync((int)Decode.Vector(op), 0);
             return;
         }
 
@@ -6237,7 +6229,8 @@ public sealed partial class M68000
             return;
         }
 
-        int size = (op & 0x0040) != 0 ? 2 : 1;      // 1 = word, 2 = long — the opcode's size bit
+        // the bank's size answer — MOVEM's bit 6 (word/long), not the encoding's size code
+        int size = Decode.OperandSize(op);
 
         ushort mask;
         uint address;
@@ -6396,7 +6389,7 @@ public sealed partial class M68000
     /// </summary>
     async SimTask MovemPredecrementAsync(ushort op)
     {
-        if ((op & 0x0040) != 0)
+        if (Decode.OperandSize(op) == 2)
         {
             await MovemPredecrementLongAsync(op);
             return;
@@ -6513,7 +6506,7 @@ public sealed partial class M68000
         // the test comes before the mask's fetch, as in the store direction
         if (mode is 0 or 1 or 4)
         {
-            await EnterExceptionAsync(4, 0);
+            await EnterExceptionAsync((int)Decode.Vector(op), 0);
             return;
         }
 
@@ -6523,7 +6516,7 @@ public sealed partial class M68000
             return;
         }
 
-        int size = (op & 0x0040) != 0 ? 2 : 1;
+        int size = Decode.OperandSize(op);          // MOVEM's bit 6, not the encoding's size code
 
         // MAME's two PC-relative classes (`movem_l_dpc_list`, `movem_l_axpc_list`) set
         // `m_base_ssw = SSW_PROGRAM | SSW_R` for the address's states and never reset it, so the
@@ -6750,7 +6743,7 @@ public sealed partial class M68000
     /// </summary>
     async SimTask MovemPostIncrementAsync(ushort op)
     {
-        int size = (op & 0x0040) != 0 ? 2 : 1;
+        int size = Decode.OperandSize(op);          // MOVEM's bit 6, not the encoding's size code
         int reg = FtuRegister;
 
         // popm1 (123)  m_aob = m_au; m_movemr = m_dbin; m_ftu = m_dbin; m_au = m_au + 2; read at m_aob4
@@ -6957,7 +6950,7 @@ public sealed partial class M68000
         {
             // an address register is not a data EA, and no script in the ROM decodes this form —
             // the part raises vector 4 (MAME's table has no entry; the corpus carries no record)
-            await EnterExceptionAsync(4, 0);
+            await EnterExceptionAsync((int)Decode.Vector(op), 0);
             return;
         }
 
@@ -7069,7 +7062,7 @@ public sealed partial class M68000
             // address 0 and the three mode-7 classes answered `m_pc` — so the instruction read low
             // memory and stored the negate of what it found there. The part raises vector 4, which
             // is `TAS`'s mode 1 one encoding over (row 81's finding).
-            await EnterExceptionAsync(4, 0);
+            await EnterExceptionAsync((int)Decode.Vector(op), 0);
             return;
         }
 
@@ -7396,7 +7389,7 @@ public sealed partial class M68000
             // table, and no record in either corpus. Through `EaAddressAsync` a register-direct mode
             // answered address 0 — so `LEA D0,A0` wrote 0 into an address register: `NBCD`'s and
             // `TAS`'s disease one block over, eight encodings wide.
-            await EnterExceptionAsync(4, 0);
+            await EnterExceptionAsync((int)Decode.Vector(op), 0);
             return;
         }
 
@@ -7526,7 +7519,7 @@ public sealed partial class M68000
             // `adr16`, `adr32`, `dpc`, `dpci` (`4878`…`487b ffff`) — and the four modes it shares
             // with `SWAP`/`EXT` are not among them: no ROM script, no MAME entry, no corpus record.
             // The handler pushed address 0 for them (`EaAddressAsync`'s register-direct answer).
-            await EnterExceptionAsync(4, 0);
+            await EnterExceptionAsync((int)Decode.Vector(op), 0);
             return;
         }
 
@@ -7868,9 +7861,8 @@ public sealed partial class M68000
     /// </summary>
     async SimTask StopAsync(ushort op)
     {
-        if (!Supervisor)
+        if (await PrivilegeCheckAsync(op))
         {
-            await EnterExceptionAsync(8, 0);
             return;
         }
 
@@ -7920,7 +7912,7 @@ public sealed partial class M68000
         //
         // trpv3 (022)  m_sr = (m_sr & ~SR_T) | SR_S; update_user_super(); update_interrupt()
         //              m_au = m_da[16] - 2; alu_and(m_pc, 0xffff); read at m_aob                      4
-        await EnterExceptionAsync(7, 0, leadingReadAt: _au + 2);
+        await EnterExceptionAsync((int)Decode.Vector(op), 0, leadingReadAt: _au + 2);
     }
 
     /// <summary>
@@ -7968,9 +7960,8 @@ public sealed partial class M68000
     {
         bool fromException = op == 0x4E73;
 
-        if (fromException && !Supervisor)
+        if (await PrivilegeCheckAsync(op))     // RTE is privileged, RTR is not — the decode's PRIV says which
         {
-            await EnterExceptionAsync(8, 0);
             return;
         }
 

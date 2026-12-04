@@ -86,6 +86,9 @@ public sealed partial class M68000
             cpu._frameFetchPcDeclared = false;
             cpu._frameInstructionWordDeclared = false;
             cpu.SetFtu(state.Prefetch0);
+#if DEBUG
+            cpu.Emulator.LastDispatch = null;   // §89's golden: the next step's claim, never this one's
+#endif
 
             cpu._halted = false;
             cpu._stopped = false;

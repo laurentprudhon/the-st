@@ -210,6 +210,14 @@ internal static class Program
             case "cpu-tests":
                 return CpuTestsCommand.Run(args[1..]);
 
+            case "decode-golden":
+#if DEBUG
+                return DecodeGoldenCommand.Run(args[1..]);
+#else
+                Console.Error.WriteLine("decode-golden: the dispatch record is a Debug instrument — the table is a Debug-only row");
+                return 1;
+#endif
+
             case "cpu-surface":
                 return SurfaceCommand.Run(args[1..]);
 
@@ -347,6 +355,11 @@ internal static class Program
                                                  transactions, --reads writes every record's fetch
                                                  addresses beside the reference's (Debug only), --clocks
                                                  dumps one line per record for the per-family deltas
+              decode-golden [--write] [--file PATH]
+                                                 #89: the 65 536-word table — opcode, decoded family,
+                                                 the dispatch path that claims it, the static trap —
+                                                 against tests/680x0/decode-golden.txt. --write
+                                                 regenerates the file (Debug only)
               run [--frames N] [--inject] [--out DIR]
                                                  the synthetic trace; writes run.digest, run.state and
                                                  run.report into DIR (default runs/<stamp>/)

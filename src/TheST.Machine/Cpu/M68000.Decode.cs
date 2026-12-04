@@ -1,22 +1,42 @@
 // ============================================================================================
-// M68000.Decode.cs — the decode: `Line` → `Family` (ADR 0015 §1, §10; tickets #85, #89).
+// M68000.Decode.cs — the decode: the A1 PLA's terms as named C# (ADR 0015 §1, §10; #85, #89).
 //
-// The die decodes an instruction word in three levels, and this file is the top two of them:
+// The die decodes an instruction word in three levels, and this file is the first of them:
 //
-//   · **`Line`** — the opcode's top nibble. Not an architectural concept: it is the A1 PLA's coarsest
-//     term, the *address partition* that says which block of the 65 536 encodings this is (tutorial §10
-//     calls the same partition "the family selected by the top nibble"; the microcode dumps call it a
-//     line, and only `$A` and `$F` are named in the manual, because only those raise exceptions).
+//   · **A1** — the entry PLA on `IRD`: the term that claims the word, 149 of them in the dumped
+//     table (129 keyed on opcode bits, 20 on the effective-address field alone), with inhibit lines
+//     between terms. C# shape: `A1` is one `switch` on the line, each `case` an `Enter…` method
+//     named for the term group it stands for (`EnterMove`, `EnterImmediateOrBit`,
+//     `EnterSinglePurpose`, `EnterAluTwoOperand`, …), and the groups are written in the PLA's order
+//     where the order decides (`0x4180` is CHK, not NEGX.l — the LEA/CHK terms inhibit the NEGX
+//     case; FINDINGS row 71). The 20 EA-keyed terms are LEA's and PEA's, kept out of the line's
+//     `case` because they key on the EA field, not on the line.
 //   · **`Family`** — one of the manual's §5 instruction families. One predicate each, named with the
-//     manual's own word, because a reader who assembles `ADDX` must find `Addx`.
+//     manual's own word, because a reader who assembles `ADDX` must find `Addx`. `FamilyOf` is the
+//     aggregate, composed from those predicates and never a second table: `decode-golden` asserts it
+//     agrees with `A1` on all 65 536 words.
 //
 // The predicates are transcribed from the conditions the *core* already executes (`M68000.Instructions.cs`
 // and `M68000.Scripts.cs`), not from a reading of the manual: those conditions are 100 % green on both
 // corpus columns, so a disagreement between this file and them is a bug in this file by construction.
 //
-// The third level of the hardware — the PLA bank keyed on `IRD`, which turns a decoded word into ~130
-// control lines (which register file RX/RY mean, the size, the vector) — is `Decoded`'s fields plus the
-// scripts' own `IsScripted*` ledger; #89 fills it term by term.
+//   · **A2 and A3** — the two further entries, off the one shared AND plane that also raises
+//     `IOC` (invalid opcode) and `PRIV` (privileged) — all four keyed on `IRD`
+//     (`m68000-silicon-implementation.md` §7). `A2` answers after an immediate operand is in the
+//     buffer: which ALU operation it feeds and which register file it lands in. `A3` answers after
+//     an effective address is computed: read, read-modify-write, write, stack walk or address.
+//     `Ioc` is the word no term claims; `Priv` is the encoding that requires supervisor. All four
+//     are `internal`: they are the die's names, not the manual's, and the surface is the manual's
+//     (ADR 0015 §1) — the golden and the core reach them, a consumer of the part does not.
+//
+// The second level of the hardware, the PLA bank keyed on `IRD` (~130 of the ~200 control lines:
+// which register file, which size, which vector, which exception), is `Decoded`'s fields plus the
+// scripts' own `IsScripted*` ledger; #89 fills it term by term, `tests/680x0/decode-golden.txt` the
+// Witness at every step. **Which vector** is named here (`ExceptionVector`, `Vector`): the sites that
+// enter the part's exception code read it instead of a literal. **Which register file** is
+// `RegisterFile`/`DestinationFile`, read at the eight ALU-destination tails, and **which size** is
+// `OperandSize` — the fields whose encoding value is not the operand's (`MOVEM`'s bit 6, a shift's
+// memory form) overridden once in `Make`.
 // ============================================================================================
 
 namespace TheST.Machine.Cpu;
@@ -46,7 +66,8 @@ public sealed partial class M68000
                                           int SourceMode, int SourceRegister, int Condition);
 
     /// <summary>
-    /// The decode, as the hardware's two levels: the line partition and the family predicates.
+    /// The decode, as the hardware's levels: `A1` (the entry, one `Enter…` per term group) and the
+    /// family predicates the aggregate is composed from.
     /// </summary>
     public static class Decode
     {
@@ -57,6 +78,22 @@ public sealed partial class M68000
         public static int Size(ushort opcode) => (opcode >> 6) & 0x3;
 
         /// <summary>
+        /// **The bank's size output** — the operand's size, keyed on `IRD`: the decoded record's
+        /// <see cref="Decoded.Size"/>, with <see cref="Make"/>'s override where the encoding's two-bit
+        /// field is not the operand's (`MOVEQ`, `EXT`, `DIVU`/`DIVS`, `MULU`/`MULS`, `ADDA`/`SUBA`/
+        /// `CMPA`, `MOVEM`'s bit 6, and a shift's memory form, whose field reads 3 for a word).
+        /// <para>
+        /// <see cref="Size"/> is the encoding's own field and stays that: the clocks table keys on it
+        /// (`InstructionOwnClocks` charges a shape, not an operand), and so does every test that asks
+        /// *which form* the word is (a shift's memory form, `MOVEM`'s bit 6). `FtuSize` is that byte's
+        /// latch in `M68000.ControlStores.cs`, so a handler reading it reads the same field — which for
+        /// those families is the operand's size too. A script that wants the number it hands
+        /// `Set16L`/`SizeBytes` on a family whose field is *not* the operand's asks here.
+        /// </para>
+        /// </summary>
+        internal static int OperandSize(ushort opcode) => A1(opcode).Size;
+
+        /// <summary>
         /// Decode one opcode. Returns false only for an encoding the part does not execute at all; every
         /// other answer names a family, `Illegal` included (the A line and the F line raise exceptions
         /// 10 and 11 — a core that answers "unknown" for them loses TOS's trap mechanism). An encoding the
@@ -65,249 +102,278 @@ public sealed partial class M68000
         /// </summary>
         public static bool TryDecode(ushort opcode, out Decoded instruction)
         {
+            instruction = A1(opcode);
+            return true;
+        }
+
+        /// <summary>
+        /// **A1** — the entry PLA: one term group per line, in the table's order. `$A` and `$F` have no
+        /// term (they raise 10 and 11), and the decode still answers them: `Illegal`.
+        /// </summary>
+        static Decoded A1(ushort opcode) => Line(opcode) switch
+        {
+            0x1 or 0x2 or 0x3 => EnterMove(opcode),
+            0x7 => EnterMoveQuick(opcode),
+            0x0 => EnterImmediateOrBit(opcode),
+            0x4 => EnterSinglePurpose(opcode),
+            0x5 => EnterQuickConditionAndDecrement(opcode),
+            0x6 => EnterBranches(opcode),
+            0x8 or 0x9 or 0xB or 0xC or 0xD => EnterAluTwoOperand(opcode),
+            0xE => EnterShifts(opcode),
+            _ => Make(opcode, Family.Illegal),
+        };
+
+        // ---- A1's term groups ------------------------------------------------------------------
+
+        /// <summary>
+        /// `$1`–`$3`: **MOVE and MOVEA**, the destination's mode field saying which. The only group whose
+        /// decoded fields are the *destination* in `Mode`/`Register` and the source in
+        /// `SourceMode`/`SourceRegister` (the manual's own reading for this family).
+        /// </summary>
+        static Decoded EnterMove(ushort opcode)
+        {
             int line = Line(opcode);
-            int size = Size(opcode);
+            int moveSize = line == 0x1 ? 0 : line == 0x3 ? 1 : 2;
+            Family family = ((opcode >> 6) & 0x7) == 1 ? Family.Movea : Family.Move;
+            return new Decoded(family, line, moveSize, opcode & 0x7, (opcode >> 9) & 0x7,
+                               (opcode >> 3) & 0x7, opcode & 0x7, 0);
+        }
+
+        /// <summary>`$7`: **MOVEQ** — the line is the family and nothing else.</summary>
+        static Decoded EnterMoveQuick(ushort opcode) => Make(opcode, Family.Moveq, 2);
+
+        /// <summary>
+        /// `$0`: the **immediate and bit block** — the six immediates (operation in bits 11-9), the bit
+        /// operations (bit 8 selects the register form, `$08xx` the static one; operation in bits 7-6),
+        /// MOVEP (mode 001 with bit 8 set), and the two status-register immediates.
+        /// </summary>
+        static Decoded EnterImmediateOrBit(ushort opcode)
+        {
             int mode = (opcode >> 3) & 0x7;
             int register = opcode & 0x7;
-            int destinationRegister = (opcode >> 9) & 0x7;
-            int sourceMode = (opcode >> 3) & 0x7;
-            int sourceRegister = opcode & 0x7;
-            int condition = (opcode >> 8) & 0xF;
+            int size = Size(opcode);
+            int operation = (opcode >> 9) & 0x7;
+            bool registerForm = (opcode & 0x0100) != 0;
 
-            Decoded Make(Family family, int withSize = -1) => new(
-                family, line, withSize < 0 ? size : withSize, mode, register,
-                sourceMode, sourceRegister, condition);
-
-            switch (line)
+            // MOVE to CCR / to SR: mode 7, register 4, a size of 0 or 1, and operation 0/1/5
+            if (!registerForm && mode == 7 && register == 4 && size <= 1
+                && operation is 0 or 1 or 5)
             {
-                // ---- $1–$3: MOVE and MOVEA, the destination's mode field says which ------------------
-                case 0x1:
-                case 0x2:
-                case 0x3:
+                return Make(opcode, operation switch
                 {
-                    int moveSize = line == 0x1 ? 0 : line == 0x3 ? 1 : 2;
-                    Family family = ((opcode >> 6) & 0x7) == 1 ? Family.Movea : Family.Move;
-                    instruction = new Decoded(family, line, moveSize, opcode & 0x7, destinationRegister,
-                                              (opcode >> 3) & 0x7, opcode & 0x7, 0);
-                    return true;
-                }
-
-                case 0x7:
-                    instruction = Make(Family.Moveq, 2);
-                    return true;
-
-                // ---- $0: the immediate and bit block --------------------------------------------
-                case 0x0:
-                {
-                    bool registerForm = (opcode & 0x0100) != 0;
-
-                    // MOVE to CCR / to SR: mode 7, register 4, a size of 0 or 1, and operation 0/1/5
-                    if (!registerForm && mode == 7 && register == 4 && size <= 1
-                        && destinationRegister is 0 or 1 or 5)
-                    {
-                        instruction = Make(destinationRegister switch
-                        {
-                            0 => Family.Ori,
-                            1 => Family.Andi,
-                            _ => Family.Eori,
-                        });
-                        return true;
-                    }
-
-                    // MOVEP lives in the bit-operation space: mode 001, bit 8 set, its own bits 7-6
-                    if (registerForm && mode == 1)
-                    {
-                        instruction = Make(Family.Movep);
-                        return true;
-                    }
-
-                    // the bit operations: dynamic (bit 8) and static ($08xx), the operation in bits 7-6
-                    if (registerForm || (opcode & 0x0F00) == 0x0800)
-                    {
-                        instruction = Make(((opcode >> 6) & 0x3) switch
-                        {
-                            0 => Family.Btst,
-                            1 => Family.Bchg,
-                            2 => Family.Bclr,
-                            _ => Family.Bset,
-                        });
-                        return true;
-                    }
-
-                    // the six immediates, the operation in bits 11-9
-                    instruction = Make(destinationRegister switch
-                    {
-                        0 => Family.Ori,
-                        1 => Family.Andi,
-                        2 => Family.Subi,
-                        3 => Family.Addi,
-                        5 => Family.Eori,
-                        6 => Family.Cmpi,
-                        _ => Family.Illegal,
-                    });
-                    return true;
-                }
-
-                // ---- $4: the single-purpose block ----------------------------------------------
-                case 0x4:
-                {
-                    // MOVE from CCR is 68010: EmuTOS's own probe relies on this trapping (bios/processor.S)
-                    if ((opcode & 0xFF00) == 0x4200 && size == 3)
-                    {
-                        instruction = Make(Family.Illegal);
-                        return true;
-                    }
-
-                    // LEA and PEA answer only the encodings the part's decode table carries — seven terms
-                    // each (#142). The rest of their space has no entry and takes vector 4: `LEA D0,A0` is
-                    // not a LEA whose operand failed, it is not a LEA. The **script** still claims the
-                    // whole space (`IsScriptedLea`), because it is where the trap is raised — the decode
-                    // is the reading, the script is the clocks.
-                    if (LeaEncoded(opcode)) { instruction = Make(Family.Lea); return true; }
-                    if ((opcode & 0x01C0) == 0x01C0) { instruction = Make(Family.Illegal); return true; }
-                    if ((opcode & 0x01C0) == 0x0180) { instruction = Make(Family.Chk); return true; }
-
-                    if ((opcode & 0xFF00) == 0x4400 && size == 3) { instruction = Make(Family.MoveToCcr); return true; }
-                    if ((opcode & 0xFF00) == 0x4600 && size == 3) { instruction = Make(Family.MoveToSr); return true; }
-
-                    switch ((opcode >> 8) & 0xF)
-                    {
-                        case 0x0:
-                            instruction = Make(size == 3 ? Family.MoveFromSr : Family.Negx);
-                            return true;
-                        case 0x2: instruction = Make(Family.Clr); return true;
-                        case 0x4: instruction = Make(Family.Neg); return true;
-                        case 0x6: instruction = Make(Family.Not); return true;
-                        case 0xA:
-                            instruction = Make((opcode & 0x00C0) == 0x00C0 ? Family.Tas : Family.Tst);
-                            return true;
-                        case 0x8:
-                        {
-                            if ((opcode & 0xFFF8) == 0x4840) { instruction = Make(Family.Swap); return true; }
-                            if ((opcode & 0xFFF8) == 0x4880) { instruction = Make(Family.Ext, 1); return true; }
-                            if ((opcode & 0xFFF8) == 0x48C0) { instruction = Make(Family.Ext, 2); return true; }
-                            if ((opcode & 0xFF80) == 0x4880 && (opcode & 0x0038) >= 0x10)
-                            {
-                                instruction = Make(Family.Movem);
-                                return true;
-                            }
-
-                            if (PeaEncoded(opcode)) { instruction = Make(Family.Pea); return true; }
-                            // the PEA space's unassigned EA classes are not NBCD's: no table entry, vector 4
-                            if ((opcode & 0xFFC0) == 0x4840) { instruction = Make(Family.Illegal); return true; }
-                            instruction = Make(Family.Nbcd, 0);
-                            return true;
-                        }
-
-                        case 0xC:
-                            instruction = Make(Family.Movem);
-                            return true;
-
-                        case 0xE:
-                            instruction = Make(Miscellaneous(opcode));
-                            return true;
-                    }
-
-                    instruction = Make(Family.Illegal);
-                    return true;
-                }
-
-                // ---- $5: quick, condition and decrement-and-branch ------------------------------
-                case 0x5:
-                    instruction = Make(size == 3
-                        ? (mode == 1 ? Family.Dbcc : Family.Scc)
-                        : ((opcode & 0x0100) != 0 ? Family.Subq : Family.Addq));
-                    return true;
-
-                // ---- $6: the branches ----------------------------------------------------------
-                case 0x6:
-                    instruction = Make(condition switch
-                    {
-                        0x0 => Family.Bra,
-                        0x1 => Family.Bsr,
-                        _ => Family.Bcc,
-                    });
-                    return true;
-
-                // ---- $8–$D: the two-operand ALU block and its odd members -----------------------
-                case 0x8:
-                {
-                    if ((opcode & 0xF1F0) == 0x8100) { instruction = Make(Family.Sbcd, 0); return true; }
-                    if (((opcode >> 6) & 0x4) != 0 && size != 3) { instruction = Make(Family.Or); return true; }
-                    if (size == 3)
-                    {
-                        instruction = Make(((opcode >> 6) & 0x7) == 7 ? Family.Divs : Family.Divu, 1);
-                        return true;
-                    }
-
-                    instruction = Make(Family.Or);
-                    return true;
-                }
-
-                case 0x9:
-                {
-                    if ((opcode & 0xF130) == 0x9100 && size != 3) { instruction = Make(Family.Subx); return true; }
-                    if (((opcode >> 6) & 0x4) != 0 && size != 3) { instruction = Make(Family.Sub); return true; }
-                    if (size == 3) { instruction = Make(Family.Suba, ((opcode >> 6) & 0x7) == 7 ? 2 : 1); return true; }
-                    instruction = Make(Family.Sub);
-                    return true;
-                }
-
-                case 0xB:
-                {
-                    if ((opcode & 0xF138) == 0xB108 && size != 3) { instruction = Make(Family.Cmpm); return true; }
-                    if ((opcode & 0x0100) != 0 && size != 3) { instruction = Make(Family.Eor); return true; }
-                    if (size == 3) { instruction = Make(Family.Cmpa, ((opcode >> 6) & 0x7) == 7 ? 2 : 1); return true; }
-                    instruction = Make(Family.Cmp);
-                    return true;
-                }
-
-                case 0xC:
-                {
-                    if ((opcode & 0xF1F0) == 0xC100) { instruction = Make(Family.Abcd, 0); return true; }
-                    if ((opcode & 0xF1F8) is 0xC140 or 0xC148 or 0xC188) { instruction = Make(Family.Exg); return true; }
-                    if (size == 3)
-                    {
-                        instruction = Make(((opcode >> 6) & 0x7) == 3 ? Family.Mulu : Family.Muls, 1);
-                        return true;
-                    }
-
-                    instruction = Make(Family.And);
-                    return true;
-                }
-
-                case 0xD:
-                {
-                    if ((opcode & 0xF130) == 0xD100 && size != 3) { instruction = Make(Family.Addx); return true; }
-                    if (((opcode >> 6) & 0x4) != 0 && size != 3) { instruction = Make(Family.Add); return true; }
-                    if (size == 3) { instruction = Make(Family.Adda, ((opcode >> 6) & 0x7) == 7 ? 2 : 1); return true; }
-                    instruction = Make(Family.Add);
-                    return true;
-                }
-
-                // ---- $E: the shifts ------------------------------------------------------------
-                case 0xE:
-                {
-                    int kind = size == 3 ? (opcode >> 9) & 0x3 : (opcode >> 3) & 0x3;
-                    bool left = (opcode & 0x0100) != 0;
-                    instruction = Make((kind, left) switch
-                    {
-                        (0, false) => Family.Asr,
-                        (0, true) => Family.Asl,
-                        (1, false) => Family.Lsr,
-                        (1, true) => Family.Lsl,
-                        (2, false) => Family.Roxr,
-                        (2, true) => Family.Roxl,
-                        (3, false) => Family.Ror,
-                        _ => Family.Rol,
-                    });
-                    return true;
-                }
+                    0 => Family.Ori,
+                    1 => Family.Andi,
+                    _ => Family.Eori,
+                });
             }
 
-            // $A and $F are not "unknown": they raise exceptions 10 and 11 (tutorial §10)
-            instruction = Make(Family.Illegal);
-            return true;
+            // MOVEP lives in the bit-operation space: mode 001, bit 8 set, its own bits 7-6
+            if (registerForm && mode == 1)
+            {
+                return Make(opcode, Family.Movep);
+            }
+
+            // the bit operations: dynamic (bit 8) and static ($08xx), the operation in bits 7-6
+            if (registerForm || (opcode & 0x0F00) == 0x0800)
+            {
+                return Make(opcode, ((opcode >> 6) & 0x3) switch
+                {
+                    0 => Family.Btst,
+                    1 => Family.Bchg,
+                    2 => Family.Bclr,
+                    _ => Family.Bset,
+                });
+            }
+
+            // the six immediates, the operation in bits 11-9
+            return Make(opcode, operation switch
+            {
+                0 => Family.Ori,
+                1 => Family.Andi,
+                2 => Family.Subi,
+                3 => Family.Addi,
+                5 => Family.Eori,
+                6 => Family.Cmpi,
+                _ => Family.Illegal,
+            });
+        }
+
+        /// <summary>
+        /// `$4`: the **single-purpose block**. Read in the PLA's inhibit order, which decides words:
+        /// MOVE from CCR (a 68010 instruction — EmuTOS's processor probe relies on it trapping) before
+        /// the LEA terms, then the LEA terms themselves, then CHK's (`0x4180` is CHK because the CHK
+        /// term inhibits NEGX's, FINDINGS row 71), then the status moves, then the opcode-keyed block.
+        /// </summary>
+        static Decoded EnterSinglePurpose(ushort opcode)
+        {
+            int size = Size(opcode);
+
+            // MOVE from CCR is 68010: EmuTOS's own probe relies on this trapping (bios/processor.S)
+            if ((opcode & 0xFF00) == 0x4200 && size == 3)
+            {
+                return Make(opcode, Family.Illegal);
+            }
+
+            // the EA-keyed group, first term: LEA. And the two terms that inhibit the block below it.
+            // The **script** still claims the whole space (`IsScriptedLea`), because it is where the
+            // trap is raised — the decode is the reading, the script is the clocks.
+            if (LeaEncoded(opcode)) return Make(opcode, Family.Lea);
+            if ((opcode & 0x01C0) == 0x01C0) return Make(opcode, Family.Illegal);
+            if ((opcode & 0x01C0) == 0x0180) return Make(opcode, Family.Chk);
+
+            if ((opcode & 0xFF00) == 0x4400 && size == 3) return Make(opcode, Family.MoveToCcr);
+            if ((opcode & 0xFF00) == 0x4600 && size == 3) return Make(opcode, Family.MoveToSr);
+
+            switch ((opcode >> 8) & 0xF)
+            {
+                case 0x0:
+                    return Make(opcode, size == 3 ? Family.MoveFromSr : Family.Negx);
+                case 0x2: return Make(opcode, Family.Clr);
+                case 0x4: return Make(opcode, Family.Neg);
+                case 0x6: return Make(opcode, Family.Not);
+                case 0xA:
+                    return Make(opcode, (opcode & 0x00C0) == 0x00C0 ? Family.Tas : Family.Tst);
+                case 0x8:
+                {
+                    if ((opcode & 0xFFF8) == 0x4840) return Make(opcode, Family.Swap);
+                    if ((opcode & 0xFFF8) == 0x4880) return Make(opcode, Family.Ext, 1);
+                    if ((opcode & 0xFFF8) == 0x48C0) return Make(opcode, Family.Ext, 2);
+                    if ((opcode & 0xFF80) == 0x4880 && (opcode & 0x0038) >= 0x10)
+                    {
+                        return Make(opcode, Family.Movem, MovemSize(opcode));
+                    }
+
+                    // the EA-keyed group, second term: PEA — after MOVEM, because the two share $48xx
+                    if (PeaEncoded(opcode)) return Make(opcode, Family.Pea);
+                    // the PEA space's unassigned EA classes are not NBCD's: no table entry, vector 4
+                    if ((opcode & 0xFFC0) == 0x4840) return Make(opcode, Family.Illegal);
+                    return Make(opcode, Family.Nbcd, 0);
+                }
+
+                case 0xC: return Make(opcode, Family.Movem, MovemSize(opcode));
+                case 0xE: return Make(opcode, Miscellaneous(opcode));
+            }
+
+            return Make(opcode, Family.Illegal);
+        }
+
+        /// <summary>
+        /// `$5`: **ADDQ/SUBQ** in three sizes, and the block's size 3 — Scc (every mode but 1) and
+        /// DBcc (mode 1), which the mode field separates.
+        /// </summary>
+        static Decoded EnterQuickConditionAndDecrement(ushort opcode)
+        {
+            int size = Size(opcode);
+            int mode = (opcode >> 3) & 0x7;
+            return Make(opcode, size == 3
+                ? (mode == 1 ? Family.Dbcc : Family.Scc)
+                : ((opcode & 0x0100) != 0 ? Family.Subq : Family.Addq));
+        }
+
+        /// <summary>`$6`: **BRA** (condition 0), **BSR** (1) and the conditional branches (2–15).</summary>
+        static Decoded EnterBranches(ushort opcode) => Make(opcode, ((opcode >> 8) & 0xF) switch
+        {
+            0x0 => Family.Bra,
+            0x1 => Family.Bsr,
+            _ => Family.Bcc,
+        });
+
+        /// <summary>
+        /// `$8`, `$9`, `$B`, `$C`, `$D`: the **two-operand ALU block**, one `Enter…` per line because
+        /// each line carries members that are not the family's (`SBCD` on 8, `SUBX`/`SUBA` on 9,
+        /// `CMPM`/`EOR`/`CMPA` on B, `ABCD`/`EXG`/`MUL` on C, `ADDX`/`ADDA` on D).
+        /// </summary>
+        static Decoded EnterAluTwoOperand(ushort opcode) => Line(opcode) switch
+        {
+            0x8 => EnterOr(opcode),
+            0x9 => EnterSub(opcode),
+            0xB => EnterCmp(opcode),
+            0xC => EnterAnd(opcode),
+            _ => EnterAdd(opcode),
+        };
+
+        /// <summary>`$8`: **OR**, **DIVU/DIVS** (size 3, bit 8 clear/set) and **SBCD** (the `$8100` term).</summary>
+        static Decoded EnterOr(ushort opcode)
+        {
+            int size = Size(opcode);
+            if ((opcode & 0xF1F0) == 0x8100) return Make(opcode, Family.Sbcd, 0);
+            if (((opcode >> 6) & 0x4) != 0 && size != 3) return Make(opcode, Family.Or);
+            if (size == 3)
+            {
+                return Make(opcode, ((opcode >> 6) & 0x7) == 7 ? Family.Divs : Family.Divu, 1);
+            }
+
+            return Make(opcode, Family.Or);
+        }
+
+        /// <summary>`$9`: **SUB**, **SUBX** (the `$9100` term, byte and word), **SUBA** (size 3).</summary>
+        static Decoded EnterSub(ushort opcode)
+        {
+            int size = Size(opcode);
+            if ((opcode & 0xF130) == 0x9100 && size != 3) return Make(opcode, Family.Subx);
+            if (((opcode >> 6) & 0x4) != 0 && size != 3) return Make(opcode, Family.Sub);
+            if (size == 3) return Make(opcode, Family.Suba, ((opcode >> 6) & 0x7) == 7 ? 2 : 1);
+            return Make(opcode, Family.Sub);
+        }
+
+        /// <summary>`$B`: **CMP**, **CMPM** (the `$B108` term), **EOR** (bit 8), **CMPA** (size 3).</summary>
+        static Decoded EnterCmp(ushort opcode)
+        {
+            int size = Size(opcode);
+            if ((opcode & 0xF138) == 0xB108 && size != 3) return Make(opcode, Family.Cmpm);
+            if ((opcode & 0x0100) != 0 && size != 3) return Make(opcode, Family.Eor);
+            if (size == 3) return Make(opcode, Family.Cmpa, ((opcode >> 6) & 0x7) == 7 ? 2 : 1);
+            return Make(opcode, Family.Cmp);
+        }
+
+        /// <summary>`$C`: **AND**, **ABCD** (the `$C100` term), **EXG** (three encodings), **MULU/MULS** (size 3).</summary>
+        static Decoded EnterAnd(ushort opcode)
+        {
+            int size = Size(opcode);
+            if ((opcode & 0xF1F0) == 0xC100) return Make(opcode, Family.Abcd, 0);
+            if ((opcode & 0xF1F8) is 0xC140 or 0xC148 or 0xC188) return Make(opcode, Family.Exg);
+            if (size == 3)
+            {
+                return Make(opcode, ((opcode >> 6) & 0x7) == 3 ? Family.Mulu : Family.Muls, 1);
+            }
+
+            return Make(opcode, Family.And);
+        }
+
+        /// <summary>`$D`: **ADD**, **ADDX** (the `$D100` term, byte and word), **ADDA** (size 3).</summary>
+        static Decoded EnterAdd(ushort opcode)
+        {
+            int size = Size(opcode);
+            if ((opcode & 0xF130) == 0xD100 && size != 3) return Make(opcode, Family.Addx);
+            if (((opcode >> 6) & 0x4) != 0 && size != 3) return Make(opcode, Family.Add);
+            if (size == 3) return Make(opcode, Family.Adda, ((opcode >> 6) & 0x7) == 7 ? 2 : 1);
+            return Make(opcode, Family.Add);
+        }
+
+        /// <summary>
+        /// `$E`: the **shifts and rotates** — the kind is bits 10-9 for the memory form and bits 4-3
+        /// for the register form, and bit 8 says the direction.
+        /// </summary>
+        static Decoded EnterShifts(ushort opcode)
+        {
+            int size = Size(opcode);
+            int kind = size == 3 ? (opcode >> 9) & 0x3 : (opcode >> 3) & 0x3;
+            bool left = (opcode & 0x0100) != 0;
+            Family family = (kind, left) switch
+            {
+                (0, false) => Family.Asr,
+                (0, true) => Family.Asl,
+                (1, false) => Family.Lsr,
+                (1, true) => Family.Lsl,
+                (2, false) => Family.Roxr,
+                (2, true) => Family.Roxl,
+                (3, false) => Family.Ror,
+                _ => Family.Rol,
+            };
+
+            // size 3 is the memory form, which shifts one word: the field is the form, not the
+            // operand's size (the script's bits-5-3 branch is the same fact)
+            return Make(opcode, family, size == 3 ? 1 : size);
         }
 
         /// <summary>The `$4E4x`–`$4E7x` block: a fixed shape per whole opcode, dispatched on the word.</summary>
@@ -343,6 +409,576 @@ public sealed partial class M68000
         static bool PeaEncoded(ushort opcode) =>
             (opcode & 0xFFF8) is 0x4850 or 0x4868 or 0x4870
             || (opcode & 0xFFFF) is 0x4878 or 0x4879 or 0x487A or 0x487B;
+
+        /// <summary>
+        /// The decoded record for one term — the five fields the scripts read. `withSize` overrides the
+        /// instruction's size bits where the encoding's size field is not the operand's (`MOVEQ`, `EXT`,
+        /// `DIVU`, `ADDA`, …). A field a family does not use is 0, which is what the encoding says.
+        /// </summary>
+        static Decoded Make(ushort opcode, Family family, int withSize = -1)
+        {
+            int size = Size(opcode);
+            return new Decoded(family, Line(opcode), withSize < 0 ? size : withSize,
+                               (opcode >> 3) & 0x7, opcode & 0x7,
+                               (opcode >> 3) & 0x7, opcode & 0x7,
+                               (opcode >> 8) & 0xF);
+        }
+
+        // ---- the IRD plane: A2, A3, IOC and PRIV -----------------------------------------------
+        //
+        // One AND matrix keyed on the instruction register, four outputs (`m68000-silicon-implementation.md`
+        // §7: "A2 is used after an immediate operand; A3 after an effective-address calculation … A2/A3 share
+        // one AND matrix which also produces the invalid-opcode (IOC) and privileged (PRIV) signals"). In C#
+        // they are four functions over the same word — and the point of naming them is that the script which
+        // needs one of those answers as second-hand knowledge no longer re-derives it.
+        //
+        // All four are `internal`: the plane's vocabulary is the die's, not the manual's, so it sits outside
+        // ADR 0015 §1's frozen surface. `decode-golden` reads `Ioc`/`Priv` (its trap column is now the
+        // decode's own answer, not the harness's second derivation) and `the-st-68000-core`'s
+        // `references/decode-golden.md` says why that matters.
+
+        /// <summary>
+        /// What an immediate operand feeds — **A2**'s answer once the operand's word is in the buffer.
+        /// The hardware's answer is the next micro-address; the C# answer names the register file and the
+        /// operation, because the addresses that differ are the scripts' own states (`M68000.Scripts.cs`)
+        /// and a switch over arm numbers is the interpreter ADR 0015 §10 refuses.
+        /// </summary>
+        internal enum ImmediateFeed
+        {
+            /// <summary>No immediate operand: the family takes none, or its extension word is not a value (a bit number).</summary>
+            None,
+
+            /// <summary>A data register: the value goes through the ALU's long or word form into `Dn`.</summary>
+            DataRegister,
+
+            /// <summary>An alterable effective address: the address is built first, then the value is worked into memory.</summary>
+            Memory,
+
+            /// <summary>`CMPI` against a data register — the ALU's subtraction, its result discarded.</summary>
+            CompareDataRegister,
+
+            /// <summary>`CMPI` against memory — the same subtraction, and nothing is written.</summary>
+            CompareMemory,
+
+            /// <summary>`ORI`/`ANDI`/`EORI` to `SR`: the status register, and the encoding PRIV guards.</summary>
+            StatusRegister,
+
+            /// <summary>…to `CCR`, which is the same operation and not privileged.</summary>
+            ConditionCodes,
+        }
+
+        /// <summary>
+        /// What a computed effective address serves — **A3**'s answer once the address is built.
+        /// <para>
+        /// The hardware asks A3 once per address, so a family with two of them is asked twice and the
+        /// answer differs by *phase* — `OR.l &lt;ea&gt;,Dn` reads its source and writes its destination.
+        /// Those families keep the phase as their scripts' own state (the ROM's continuation), so their
+        /// answer here is <see cref="None"/>: the IRD bank's slice names the phase, and only then can this
+        /// answer for them. What is load-bearing today is the single-operand block's question — is the
+        /// operand read, or read and written back — which the corpus grades the moment it is wrong.
+        /// </para>
+        /// </summary>
+        internal enum EaUse
+        {
+            /// <summary>No effective address is built, or the family builds two and keeps the phase itself.</summary>
+            None,
+
+            /// <summary>A source operand: the bus reads it and nothing writes it back (`TST`, `CMP`, `CHK`, `MUL`, `DIV`).</summary>
+            Read,
+
+            /// <summary>An alterable destination: the bus reads it, the ALU works on the value, the bus writes it back.</summary>
+            ReadModifyWrite,
+
+            /// <summary>A destination written without a read (`MOVE` from `SR`, `Scc`).</summary>
+            Write,
+
+            /// <summary>A walk at the address: `MOVEM`'s register list, `MOVEP`'s four bytes.</summary>
+            Stack,
+
+            /// <summary>The address is the result, or a control transfer's target (`LEA`, `PEA`, `JMP`, `JSR`).</summary>
+            Address,
+        }
+
+        /// <summary>
+        /// **A2** — the entry after an immediate operand: which ALU operation the value feeds and which
+        /// register file it lands in. `A1` has already said the word is line 0's immediate block; A2's
+        /// terms are the six operations against the three destinations (a data register, an alterable
+        /// address, the status register), plus the fourth that `CMPI` needs (the same subtraction, and
+        /// nothing written). The operation is the nano store's own name for the ALU's function
+        /// (<see cref="AluLong"/>), so the script does not translate the mnemonic a second time.
+        /// </summary>
+        internal static (AluLong Operation, ImmediateFeed Feed) A2(ushort opcode)
+        {
+            Decoded decoded = A1(opcode);
+            int mode = decoded.Mode;
+            int register = decoded.Register;
+
+            // the status-register forms: bit 6 clear is CCR and set is SR — the SR form is the one PRIV guards
+            if (decoded.Family is Family.Ori or Family.Andi or Family.Eori && mode == 7 && register == 4)
+            {
+                return (AluOperation(decoded.Family),
+                        Size(opcode) == 0 ? ImmediateFeed.ConditionCodes : ImmediateFeed.StatusRegister);
+            }
+
+            if (decoded.Family is not (Family.Ori or Family.Andi or Family.Eori
+                                       or Family.Addi or Family.Subi or Family.Cmpi))
+            {
+                return (default, ImmediateFeed.None);
+            }
+
+            AluLong operation = AluOperation(decoded.Family);
+            if (decoded.Family == Family.Cmpi)
+            {
+                return (operation, mode == 0 ? ImmediateFeed.CompareDataRegister : ImmediateFeed.CompareMemory);
+            }
+
+            return (operation, mode == 0 ? ImmediateFeed.DataRegister : ImmediateFeed.Memory);
+        }
+
+        /// <summary>
+        /// **A3** — the entry after an effective address: what the address serves. Only the families whose
+        /// address is used one way are answered here (see <see cref="EaUse"/>); everything else is `None`
+        /// and its continuation is the script's own state.
+        /// </summary>
+        internal static EaUse A3(ushort opcode)
+        {
+            Decoded decoded = A1(opcode);
+            int mode = decoded.Mode;
+
+            switch (decoded.Family)
+            {
+                case Family.Lea:
+                case Family.Pea:
+                case Family.Jmp:
+                case Family.Jsr:
+                    return EaUse.Address;
+
+                case Family.Movem:
+                case Family.Movep:
+                    return EaUse.Stack;
+
+                case Family.MoveFromSr:
+                case Family.Scc:
+                    return EaUse.Write;
+
+                case Family.MoveToSr:
+                case Family.MoveToCcr:
+                case Family.Tst:
+                case Family.Cmp:
+                case Family.Cmpa:
+                case Family.Cmpi:
+                case Family.Chk:
+                case Family.Mulu:
+                case Family.Muls:
+                case Family.Divu:
+                case Family.Divs:
+                    return EaUse.Read;
+
+                case Family.Neg:
+                case Family.Negx:
+                case Family.Clr:
+                case Family.Not:
+                case Family.Tas:
+                case Family.Nbcd:
+                case Family.Addx:
+                case Family.Subx:
+                case Family.Abcd:
+                case Family.Sbcd:
+                    return EaUse.ReadModifyWrite;
+
+                // the address-register destinations (`<ea>,An`) are read whether or not a bus is touched
+                case Family.Add:
+                case Family.Sub:
+                case Family.And:
+                case Family.Or:
+                case Family.Eor:
+                    return ((opcode >> 6) & 0x7) == 7 ? EaUse.Read : EaUse.None;
+
+                // the immediates and the quicks land on an alterable address or on a register
+                case Family.Ori:
+                case Family.Andi:
+                case Family.Eori:
+                case Family.Addi:
+                case Family.Subi:
+                case Family.Addq:
+                case Family.Subq:
+                    return mode >= 2 ? EaUse.ReadModifyWrite : EaUse.None;
+
+                // the bit operations: BTST reads, the three others write the bit back
+                case Family.Btst:
+                    return EaUse.Read;
+                case Family.Bchg:
+                case Family.Bclr:
+                case Family.Bset:
+                    return EaUse.ReadModifyWrite;
+
+                // a memory shift is a read-modify-write; the register forms are the register's own
+                case Family.Asl:
+                case Family.Asr:
+                case Family.Lsl:
+                case Family.Lsr:
+                case Family.Rol:
+                case Family.Ror:
+                case Family.Roxl:
+                case Family.Roxr:
+                    // the encoding's own field, not `OperandSize`: size 3 is the memory form
+                    return Size(opcode) == 3 ? EaUse.ReadModifyWrite : EaUse.None;
+
+                default:
+                    return EaUse.None;
+            }
+        }
+
+        /// <summary>
+        /// **IOC** — the invalid-opcode signal (vector 4): the word no `A1` term claims.
+        /// <para>
+        /// What the plane does not carry yet, and it is a fidelity gap rather than a shape one: the die's
+        /// A3 terms are per (operation, address class), so an <em>unalterable</em> destination — mode 001,
+        /// or mode 111 with a register the table has no write form for — has no term and raises IOC. This
+        /// plane has no term for that either, so `0x8180` (`OR.l D0,A0`) answers `Or` and no trap where the
+        /// part raises vector 4, and its script returns without doing anything. Every write-form family
+        /// shares the class; it is one ticket, not one family, and FINDINGS row 92 has the count: **9 796
+        /// words** of the 65 536.
+        /// </para>
+        /// </summary>
+        internal static bool Ioc(ushort opcode) => A1(opcode).Family == Family.Illegal;
+
+        /// <summary>
+        /// **PRIV** — the privileged-encoding signal (vector 8): `MOVE` to `SR`, `STOP`, `RESET`, `RTE`,
+        /// `MOVE USP`, and `ORI`/`ANDI`/`EORI` to `SR`. The machine's check is this signal ANDed with the
+        /// status register's `S` bit, and it stands where the microcode branches to `S_PRIVILEDGE` — before
+        /// the family's first access. `MOVE` <em>from</em> `SR` is not privileged on the 68000, and `RTR` is
+        /// not either, which is why the set is named rather than derived from "the SR is touched".
+        /// </summary>
+        internal static bool Priv(ushort opcode)
+        {
+            Decoded decoded = A1(opcode);
+            return decoded.Family switch
+            {
+                Family.MoveToSr or Family.Stop or Family.Reset or Family.Rte or Family.MoveUsp => true,
+                Family.Ori or Family.Andi or Family.Eori =>
+                    decoded.Mode == 7 && decoded.Register == 4 && decoded.Size == 1,
+                _ => false,
+            };
+        }
+
+        /// <summary>
+        /// **The bank's register-file output** — which file the register an operand slot names lives
+        /// in: "if RX and RY are address or data registers … or if RX is actually the temporary
+        /// register, the USP, or actually from a MOVEM register list"
+        /// (`m68000-silicon-implementation.md` §9). The die states the answer for the two index
+        /// registers the nano word selects; here it is one value per slot.
+        /// <para>
+        /// `Temporary` (`AT`, the address temporary), `Usp` and `MovemList` are named because the bank
+        /// answers them: `AT` and `USP` are the core's `_at`/`_usp` fields, and a `MOVEM` walk's file is
+        /// its list's line, which `MovemRegister`/`SetMovemRegister` already names — the walk is not an
+        /// RX/RY question (trap 4 of the brief), so no function here returns those three yet.
+        /// </para>
+        /// </summary>
+        internal enum RegisterFile
+        {
+            /// <summary>No ALU-destination answer: the encoding has no register destination, or its script names one the bank does not cover yet.</summary>
+            None = 0,
+
+            /// <summary>`D0`–`D7` — the data half of the register file.</summary>
+            Data,
+
+            /// <summary>`A0`–`A7` — the address half.</summary>
+            Address,
+
+            /// <summary>`AT`, the address temporary — the bank's third file.</summary>
+            Temporary,
+
+            /// <summary>The user stack pointer, selected by `MOVE USP` (`susp1`/`lusp1`).</summary>
+            Usp,
+
+            /// <summary>`MOVEM`'s register list — a line of the mask, not an RX/RY slot.</summary>
+            MovemList,
+        }
+
+        /// <summary>
+        /// **The register file of the ALU's destination**, keyed on `IRD` — the answer the destination
+        /// tails ask, so one method serves a data-register write and an address-register one.
+        /// <para>
+        /// The phase is in the name, because the bank is asked once per operand and the phase is the
+        /// script's own state (the same reason <see cref="A3"/> answers `None` for a two-address
+        /// family): this answers the *destination* slot, which is the one the eight tails write, and
+        /// the source slot's file stays with the effective-address machinery. So it is not
+        /// `File(op)` — a single answer for both operands would be the guess `A3` refused.
+        /// </para>
+        /// <para>
+        /// The families below are the ones whose destination is one of the two ALU tails' listings;
+        /// everything else answers <see cref="RegisterFile.None"/> because its script writes its
+        /// destination itself (`MOVE`, `MOVEM`'s walk, `MUL`/`DIV`'s own latch, the single-operand
+        /// block). The answer grows with each port; `decode-golden` cannot see it (no column carries a
+        /// register number), so the corpus is its witness — a wrong file writes the wrong register.
+        /// </para>
+        /// </summary>
+        internal static RegisterFile DestinationFile(ushort opcode)
+        {
+            Decoded decoded = A1(opcode);
+            switch (decoded.Family)
+            {
+                // `<ea>,Dn`, and `Dn,<ea>`'s register form: the destination is a data register
+                case Family.Add:
+                case Family.Sub:
+                case Family.And:
+                case Family.Or:
+                case Family.Eor:
+                    return RegisterFile.Data;
+
+                // ADDA/SUBA/CMPA in either size: bits 11-9 are an address register (the word forms
+                // decode as the same families, `withSize` 1)
+                case Family.Adda:
+                case Family.Suba:
+                case Family.Cmpa:
+                    return RegisterFile.Address;
+
+                // the immediates land on Dn, or on an alterable address (there is no `#…,An` form)
+                case Family.Ori:
+                case Family.Andi:
+                case Family.Eori:
+                case Family.Addi:
+                case Family.Subi:
+                    return decoded.Mode == 0 ? RegisterFile.Data : RegisterFile.None;
+
+                // the quicks land on Dn or on An
+                case Family.Addq:
+                case Family.Subq:
+                    return decoded.Mode switch
+                    {
+                        0 => RegisterFile.Data,
+                        1 => RegisterFile.Address,
+                        _ => RegisterFile.None,
+                    };
+
+                default:
+                    return RegisterFile.None;
+            }
+        }
+
+        /// <summary>The ALU operation an immediate form runs — one name, the nano store's.</summary>
+        static AluLong AluOperation(Family family) => family switch
+        {
+            Family.Ori => AluLong.Or,
+            Family.Andi => AluLong.And,
+            Family.Eori => AluLong.Eor,
+            Family.Addi => AluLong.Add,
+            _ => AluLong.Sub,                    // SUBI, and CMPI's subtraction whose result is dropped
+        };
+
+        /// <summary>
+        /// **The IRD bank's vector output** — where the machine goes when *this* instruction raises.
+        /// <para>
+        /// The bank's truth tables are not published (`m68000-silicon-implementation.md` §12), so this is
+        /// a named decision, not a transcription: one member per class the part's exception PLAs
+        /// distinguish. `None` is an instruction that raises nothing of its own; `Trap` is the base
+        /// (vector 32) of `TRAP #n`'s table, whose number is the opcode's own field; `Trace` is the
+        /// boundary's vector, not any instruction's. `Illegal` is both the word `A1` has no term for and
+        /// the effective-address class a family's term list refuses.
+        /// </para>
+        /// </summary>
+        internal enum ExceptionVector
+        {
+            None = 0,
+            Illegal = 4,
+            DivideByZero = 5,
+            Check = 6,
+            Trapv = 7,
+            Privilege = 8,
+            Trace = 9,
+            LineA = 10,
+            LineF = 11,
+            Trap = 32,
+        }
+
+        /// <summary>
+        /// **The bank's vector decision, keyed on `IRD`** — the instruction's own exception vector, or
+        /// <see cref="ExceptionVector.None"/> when the encoding raises nothing by itself. The sites that
+        /// enter the part's exception code read this instead of a literal, so the number is stated once,
+        /// in the decode, and the scripts name a class.
+        /// <para>
+        /// A vector is not a trap class: `Ioc`/`Priv` answer *whether* an encoding traps, statically;
+        /// this answers *where* the machine goes when it does. `CHK`'s 6 and a divide's 5 are runtime
+        /// decisions (`the value, not the encoding`), and `TRAP #n` has a family and no trap class — so
+        /// this never moves the golden's trap column, which is `Ioc`/`Priv`.
+        /// </para>
+        /// <para>
+        /// The effective-address arms below are the term lists of the families whose scripts raise the
+        /// trap themselves: `JMP`/`JSR`'s control-transfer classes, `MOVEM`'s two directions, `TAS` and
+        /// `NBCD`'s data-alterable classes. The rest of the plane's per-operation class list — the
+        /// 9 796 words of FINDINGS row 92 — belongs to `#154`; `Ioc` says so out loud.
+        /// </para>
+        /// </summary>
+        internal static ExceptionVector Vector(ushort opcode)
+        {
+            int line = Line(opcode);
+            if (line == 0xA) return ExceptionVector.LineA;
+            if (line == 0xF) return ExceptionVector.LineF;
+
+            Decoded decoded = A1(opcode);
+            if (decoded.Family == Family.Illegal) return ExceptionVector.Illegal;
+            if (Priv(opcode)) return ExceptionVector.Privilege;
+
+            return decoded.Family switch
+            {
+                Family.Chk => ExceptionVector.Check,
+                Family.Trapv => ExceptionVector.Trapv,
+                Family.Trap => (ExceptionVector)((int)ExceptionVector.Trap + (opcode & 0xF)),
+                Family.Divu or Family.Divs => ExceptionVector.DivideByZero,
+
+                // the classes each script itself refuses (its `EnterExceptionAsync` arm)
+                Family.Jmp or Family.Jsr =>
+                    ControlTransferEaEncoded(opcode) ? ExceptionVector.None : ExceptionVector.Illegal,
+                Family.Movem =>
+                    MovemEaEncoded(opcode) ? ExceptionVector.None : ExceptionVector.Illegal,
+                Family.Tas =>
+                    DataAlterableEncoded(opcode) ? ExceptionVector.None : ExceptionVector.Illegal,
+                Family.Nbcd =>
+                    DataAlterableEncoded(opcode) ? ExceptionVector.None : ExceptionVector.Illegal,
+
+                _ => ExceptionVector.None,
+            };
+        }
+
+        /// <summary>
+        /// `JMP`/`JSR`: the control-transfer classes the part decodes — `(An)`, `(d16,An)`,
+        /// `(d8,An,Xn)` and mode 7's four (absolute and PC-relative). A register-direct, postincrement,
+        /// predecrement or mode 7 data register is not a control-transfer target; the script raises 4.
+        /// </summary>
+        static bool ControlTransferEaEncoded(ushort opcode)
+        {
+            int mode = (opcode >> 3) & 0x7;
+            int register = opcode & 0x7;
+            return mode is 2 or 5 or 6 || (mode == 7 && register <= 3);
+        }
+
+        /// <summary>
+        /// `MOVEM`: the two directions have different class lists — the load adds `(An)+`, the store
+        /// adds `-(An)`, and the PC-relative forms exist only in the load direction.
+        /// </summary>
+        static bool MovemEaEncoded(ushort opcode)
+        {
+            int mode = (opcode >> 3) & 0x7;
+            int register = opcode & 0x7;
+            bool load = (opcode & 0x0400) != 0;
+            return mode switch
+            {
+                2 or 5 or 6 => true,
+                3 => load,
+                4 => !load,
+                7 => register <= (load ? 3 : 1),
+                _ => false,
+            };
+        }
+
+        /// <summary>
+        /// `MOVEM`'s transfer width: **bit 6, not the size code** — 0 is word, 1 is long, so the raw
+        /// field reads 2 and 3 where the operand is 1 and 2. The one place the decode says it, so the
+        /// scripts stop spelling `(op &amp; 0x0040) != 0 ? 2 : 1` at each of their four size sites.
+        /// </summary>
+        static int MovemSize(ushort opcode) => (opcode & 0x0040) != 0 ? 2 : 1;
+
+        /// <summary>
+        /// The data-alterable classes `TAS` and `NBCD` decode: a register, `(An)`, `(An)+`, `-(An)`,
+        /// both displacements and mode 7's first two registers. An address register, PC-relative and the
+        /// immediate have no write form, so the part has no term for them.
+        /// </summary>
+        static bool DataAlterableEncoded(ushort opcode)
+        {
+            int mode = (opcode >> 3) & 0x7;
+            int register = opcode & 0x7;
+            return mode != 1 && !(mode == 7 && register >= 2);
+        }
+
+
+        /// <summary>
+        /// The family aggregate, composed from the 78 predicates below and never a second table (§89).
+        /// `decode-golden` asserts it agrees with `A1` on all 65 536 words, so the predicates and the
+        /// entry points cannot drift apart.
+        /// </summary>
+        public static Family FamilyOf(ushort opcode)
+        {
+            if (Abcd(opcode, out _)) return Family.Abcd;
+            if (Add(opcode, out _)) return Family.Add;
+            if (Adda(opcode, out _)) return Family.Adda;
+            if (Addi(opcode, out _)) return Family.Addi;
+            if (Addq(opcode, out _)) return Family.Addq;
+            if (Addx(opcode, out _)) return Family.Addx;
+            if (And(opcode, out _)) return Family.And;
+            if (Andi(opcode, out _)) return Family.Andi;
+            if (Asl(opcode, out _)) return Family.Asl;
+            if (Asr(opcode, out _)) return Family.Asr;
+            if (Bcc(opcode, out _)) return Family.Bcc;
+            if (Bchg(opcode, out _)) return Family.Bchg;
+            if (Bclr(opcode, out _)) return Family.Bclr;
+            if (Bra(opcode, out _)) return Family.Bra;
+            if (Bset(opcode, out _)) return Family.Bset;
+            if (Bsr(opcode, out _)) return Family.Bsr;
+            if (Btst(opcode, out _)) return Family.Btst;
+            if (Chk(opcode, out _)) return Family.Chk;
+            if (Clr(opcode, out _)) return Family.Clr;
+            if (Cmp(opcode, out _)) return Family.Cmp;
+            if (Cmpa(opcode, out _)) return Family.Cmpa;
+            if (Cmpi(opcode, out _)) return Family.Cmpi;
+            if (Cmpm(opcode, out _)) return Family.Cmpm;
+            if (Dbcc(opcode, out _)) return Family.Dbcc;
+            if (Divs(opcode, out _)) return Family.Divs;
+            if (Divu(opcode, out _)) return Family.Divu;
+            if (Eor(opcode, out _)) return Family.Eor;
+            if (Eori(opcode, out _)) return Family.Eori;
+            if (Exg(opcode, out _)) return Family.Exg;
+            if (Ext(opcode, out _)) return Family.Ext;
+            if (Illegal(opcode, out _)) return Family.Illegal;
+            if (Jmp(opcode, out _)) return Family.Jmp;
+            if (Jsr(opcode, out _)) return Family.Jsr;
+            if (Lea(opcode, out _)) return Family.Lea;
+            if (Link(opcode, out _)) return Family.Link;
+            if (Lsl(opcode, out _)) return Family.Lsl;
+            if (Lsr(opcode, out _)) return Family.Lsr;
+            if (Move(opcode, out _)) return Family.Move;
+            if (Movea(opcode, out _)) return Family.Movea;
+            if (MoveFromSr(opcode, out _)) return Family.MoveFromSr;
+            if (Movem(opcode, out _)) return Family.Movem;
+            if (Movep(opcode, out _)) return Family.Movep;
+            if (Moveq(opcode, out _)) return Family.Moveq;
+            if (MoveToCcr(opcode, out _)) return Family.MoveToCcr;
+            if (MoveToSr(opcode, out _)) return Family.MoveToSr;
+            if (MoveUsp(opcode, out _)) return Family.MoveUsp;
+            if (Muls(opcode, out _)) return Family.Muls;
+            if (Mulu(opcode, out _)) return Family.Mulu;
+            if (Nbcd(opcode, out _)) return Family.Nbcd;
+            if (Neg(opcode, out _)) return Family.Neg;
+            if (Negx(opcode, out _)) return Family.Negx;
+            if (Nop(opcode, out _)) return Family.Nop;
+            if (Not(opcode, out _)) return Family.Not;
+            if (Or(opcode, out _)) return Family.Or;
+            if (Ori(opcode, out _)) return Family.Ori;
+            if (Pea(opcode, out _)) return Family.Pea;
+            if (Reset(opcode, out _)) return Family.Reset;
+            if (Rol(opcode, out _)) return Family.Rol;
+            if (Ror(opcode, out _)) return Family.Ror;
+            if (Roxl(opcode, out _)) return Family.Roxl;
+            if (Roxr(opcode, out _)) return Family.Roxr;
+            if (Rte(opcode, out _)) return Family.Rte;
+            if (Rtr(opcode, out _)) return Family.Rtr;
+            if (Rts(opcode, out _)) return Family.Rts;
+            if (Sbcd(opcode, out _)) return Family.Sbcd;
+            if (Scc(opcode, out _)) return Family.Scc;
+            if (Stop(opcode, out _)) return Family.Stop;
+            if (Sub(opcode, out _)) return Family.Sub;
+            if (Suba(opcode, out _)) return Family.Suba;
+            if (Subi(opcode, out _)) return Family.Subi;
+            if (Subq(opcode, out _)) return Family.Subq;
+            if (Subx(opcode, out _)) return Family.Subx;
+            if (Swap(opcode, out _)) return Family.Swap;
+            if (Tas(opcode, out _)) return Family.Tas;
+            if (Trap(opcode, out _)) return Family.Trap;
+            if (Trapv(opcode, out _)) return Family.Trapv;
+            if (Tst(opcode, out _)) return Family.Tst;
+            if (Unlk(opcode, out _)) return Family.Unlk;
+            return Family.Illegal;
+        }
 
         static bool Only(ushort opcode, out Decoded instruction, Family family)
         {

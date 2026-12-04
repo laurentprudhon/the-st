@@ -1277,7 +1277,7 @@ public sealed partial class M68000 : Chip
             _tpend = T;
             if (_tpend)
             {
-                await EnterExceptionAsync(9, 0);
+                await EnterExceptionAsync((int)Decode.ExceptionVector.Trace, 0);
                 continue;
             }
 
@@ -1361,6 +1361,28 @@ public sealed partial class M68000 : Chip
         ValueLog log = _iplLog;
         int index = log.IndexAtOrBefore(instant);
         return index < 0 ? 0 : log[index].Instant;
+    }
+
+    /// <summary>
+    /// The `PRIV` signal ANDed with the machine's `S` bit: the one place the part takes vector 8.
+    /// <para>
+    /// In the hardware the check is a state the microcode branches to before the family's first access
+    /// (`andi_i16u_sr`'s `S_PRIVILEDGE`, whose position is why a user-mode `ORI` to `SR` never reads its
+    /// immediate word). The signal is the decode's (`Decode.Priv`, ADR 0015 §10's first level) and the `S`
+    /// bit is the machine's; this method is their AND, and every site that used to spell the condition
+    /// itself calls it instead. It answers whether it trapped, so the sites read
+    /// <c>if (await PrivilegeCheckAsync(op)) return;</c>.
+    /// </para>
+    /// </summary>
+    async SimTask<bool> PrivilegeCheckAsync(ushort op)
+    {
+        if (!Decode.Priv(op) || Supervisor)
+        {
+            return false;
+        }
+
+        await EnterExceptionAsync((int)Decode.Vector(op), 0);
+        return true;
     }
 
     /// <summary>

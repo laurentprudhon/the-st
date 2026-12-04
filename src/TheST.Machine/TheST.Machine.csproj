@@ -23,4 +23,14 @@
     -->
   </PropertyGroup>
 
+  <!--
+    §89's decode golden: `tools/validation-harness decode-golden` reads the `#if DEBUG` dispatch
+    record (`Instruments.LastDispatch`). Internal, not public, so ADR 0015 §1's surface freeze is
+    untouched; the command itself is Debug-only, like every other harness row that reads a
+    per-record instrument.
+  -->
+  <ItemGroup>
+    <InternalsVisibleTo Include="validation-harness" />
+  </ItemGroup>
+
 </Project>

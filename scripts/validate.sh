@@ -9,7 +9,8 @@
 # half of G3
 # (assertions 1, 2, 6 and 7 must stay silent through every run), G7 (retention under a live reader),
 # ADR 0008 §6's "never release" (the digest is absent from a Release build), ADR 0014's falsifier
-# (no chip holds a store), the witness (#132: the System Control Unit's and Timers and events'
+# (no chip holds a store), the decode's 65 536-word table (#89: the family, the dispatch path and the
+# static trap, against tests/680x0/decode-golden.txt), the witness (#132: the System Control Unit's and Timers and events'
 # per-wake traces against their goldens, and each one's boot hash chain), the MFP's cheap rows (#136:
 # the channel map and the three datasheet corners), the boot to the GEM desktop
 # (G5, G6), G1/G2 on that boot, and G8 — the frame budget, in Release, with the host and the crossing
@@ -448,6 +449,21 @@ if [ -z "$boundary" ]; then
 else
     bad "a chip found a private handle on a store:"
     printf '%s\n' "$boundary"
+fi
+
+# ---- the decode's total table (#89) -------------------------------------------------------
+# One line per word of the 65 536, generated on the parent tree with this instrument added and
+# nothing else changed: the decoded family, the dispatch path that actually claims the word (read
+# off the dispatch, never re-derived — the three top-level script tests, the line's case, then the
+# script a handler hands it to), and the word's static trap. It changes no answer, so this row is
+# a diff, not a verdict: a line that moves is a decode change nobody declared, and the FINDINGS
+# line says which. The distribution it prints is the table's first fact (Move 10 752, Illegal
+# 9 925, Moveq 4 096, …). Debug only: the dispatch record is a per-record instrument.
+step "decode-golden — the decode's answer for all 65 536 words, against tests/680x0/decode-golden.txt (#89)"
+if harness Debug decode-golden | tee "$stampdir/decode-golden.log"; then
+    ok "decode-golden: $(grep -oE '[0-9,]+ / [0-9,]+ words match' "$stampdir/decode-golden.log" | tail -1)"
+else
+    bad "decode-golden: the table differs from tests/680x0/decode-golden.txt — see $stampdir/decode-golden.log"
 fi
 
 # ---- the core's public surface (ADR 0015 §1, #85) ---------------------------------------

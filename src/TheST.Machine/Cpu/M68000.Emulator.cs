@@ -228,7 +228,8 @@ public sealed partial class M68000
                 case M68000.Family.Ror:
                 case M68000.Family.Roxl:
                 case M68000.Family.Roxr:
-                    if (d.Size == 3) return $"{name} {one}";
+                    // the encoding's own field, not `d.Size`: size 3 is the memory form (one word)
+                    if (M68000.Decode.Size(opcode) == 3) return $"{name} {one}";
                     if ((opcode & 0x0020) != 0) return $"{name}{size} D{(opcode >> 9) & 0x7},D{opcode & 0x7}";
                     {
                         int count = (opcode >> 9) & 0x7;
@@ -283,6 +284,13 @@ public sealed partial class M68000
 #if DEBUG
         // ---- the per-record instruments (--trace / --clocks print them) --------------------------
         /// <summary>
+        /// The dispatch path the current word took (§89's decode golden): `alu-word`, `line:4`,
+        /// `script:lea`, … — the entry point that claimed it, written by the dispatch itself and read
+        /// by `decode-golden` and nothing else. `internal`, so ADR 0015 §1's surface does not grow.
+        /// </summary>
+        internal string? LastDispatch;
+
+        /// <summary>
         /// Every bus cycle the core performs, as the corpus's own <c>transactions</c> record it —
         /// write?, function code, address, data. It exists so the core's cycle list can be printed
         /// beside a record's reference trace (ADR 0009 §4's revision: that trace is the bar).
@@ -322,4 +330,18 @@ public sealed partial class M68000
     /// the part's. It owns the counters and the per-record instruments, never the part's state.
     /// </summary>
     public Instruments Emulator { get; }
+
+    /// <summary>
+    /// Records the dispatch path that claimed the current word (§89's decode golden). One call per
+    /// claim, from the dispatch itself — the three top-level script tests, the line's `case`, and the
+    /// script a handler hands the word to. `[Conditional("DEBUG")]` erases the call in Release, and
+    /// `Instruments.LastDispatch` is internal, so neither the Release loop nor the surface sees it.
+    /// </summary>
+    [System.Diagnostics.Conditional("DEBUG")]
+    void Claim(string path)
+    {
+#if DEBUG
+        Emulator.LastDispatch = path;
+#endif
+    }
 }

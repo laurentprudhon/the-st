@@ -34,10 +34,21 @@ public sealed partial class M68000
 
     SimTask DispatchInstruction(ushort op)
     {
-        if (IsScriptedAluWord(op)) return AluWordAsync(op);
-        if (IsScriptedImmediateWord(op)) return ImmediateWordAsync(op);
-        if (IsScriptedQuickWord(op)) return QuickWordAsync(op);
+        // The *word* forms of the two-operand ALU families — with line 0's word immediates and line 5's
+        // word quicks, which share their tails — are one script block (M68000.Scripts.cs), and they are
+        // dispatched here rather than in the line handlers: a word form's opmode field carries the size
+        // bits, so `IsScriptedAluWord` is a test every one of the five line handlers would repeat, and
+        // each of them is full of neighbours (DIVU, MULU, CMPM, SBCD) that share an opmode with it.
+        if (IsScriptedAluWord(op)) { Claim("alu-word"); return AluWordAsync(op); }
+        if (IsScriptedImmediateWord(op)) { Claim("immediate-word"); return ImmediateWordAsync(op); }
+        if (IsScriptedQuickWord(op)) { Claim("quick-word"); return QuickWordAsync(op); }
 
+        // §89's golden reads the path the word actually takes, and it is written here, by the dispatch
+        // itself: the three tests above, then this line's own `case`, then whichever script the handler
+        // hands the word to (each `Claim` below overwrites the line's). `Claim` is
+        // `[Conditional("DEBUG")]` and the string is internal, so the Release loop and ADR 0015 §1's
+        // surface are both untouched.
+        Claim($"line:{op >> 12:x}");
         return (op >> 12) switch
         {
             0x0 => Line0Async(op),
@@ -47,17 +58,28 @@ public sealed partial class M68000
             0x4 => Line4Async(op),
             0x5 => Line5Async(op),
             0x6 => Line6Async(op),
-            0x7 => MoveQuickAsync(op),
+            // line 7 is MOVEQ whole: the family is its own script (`IsScriptedMoveQuick`)
+            0x7 => Claimed("script:moveq", MoveQuickAsync(op)),
             0x8 => Line8Async(op),
             0x9 => Line9Async(op),
-            0xA => EnterExceptionAsync(10, 0),
+            // $A and $F are not handlers: the decode answers `Illegal`, the part raises 10 and 11
+            0xA => EnterExceptionAsync((int)Decode.Vector(op), 0),
             0xB => LineBAsync(op),
             0xC => LineCAsync(op),
             0xD => LineDAsync(op),
-            0xE => LineEAsync(op),
-            _ => EnterExceptionAsync(11, 0),
+            // line E is the shifts and nothing else (`IsScriptedShift`)
+            0xE => Claimed("script:shift", LineEAsync(op)),
+            _ => EnterExceptionAsync((int)Decode.Vector(op), 0),
         };
     }
+
+    /// <summary>The claim, then the handler's task — the dispatch's own shape in one expression.</summary>
+    SimTask Claimed(string path, SimTask task)
+    {
+        Claim(path);
+        return task;
+    }
+
 
     // ---- effective addressing -------------------------------------------------------------
     async SimTask<uint> EaAddressAsync(int mode, int reg, int size)
@@ -268,7 +290,7 @@ public sealed partial class M68000
     // ---- MOVE ------------------------------------------------------------------------------
 
     SimTask MoveAsync(ushort op, int size)
-        => IsScriptedMove(op) ? MoveScriptAsync(op, size) : MoveByteAsync(op, size);
+        => IsScriptedMove(op) ? Claimed("script:move", MoveScriptAsync(op, size)) : MoveByteAsync(op, size);
 
     async SimTask MoveByteAsync(ushort op, int size)
     {
@@ -327,9 +349,23 @@ public sealed partial class M68000
 
         if ((op & 0x0100) == 0 && mode == 7 && reg == 4 && size <= 1 && (operation == 0 || operation == 1 || operation == 5))
             return ImmediateToCcrOrSrAsync(op, operation);
-        if (IsScriptedImmediateLong(op)) return ImmediateLongAsync(op);
-        if (IsScriptedMovep(op)) return MovepAsync(op);
-        if ((op & 0x0100) != 0 || (op & 0x0F00) == 0x0800) return BitOperationAsync(op);
+
+        // the long immediates are scripts (M68000.Scripts.cs): o#l1/o#w1 and #79's tails
+        if (IsScriptedImmediateLong(op)) return Claimed("script:immediate-long", ImmediateLongAsync(op));
+
+        // MOVEP sits in the bit-operation block's space: mode 001 (address-register direct, which no bit
+        // operation can use) with bit 8 set — and it is a script now (M68000.Scripts.cs: mpiw1…mpol3),
+        // its four byte accesses being the states. Its own bits 7-6 are the form, so a word form has
+        // size 0 — testing size here sent every MOVEP.w memory → register into the bit-operation path,
+        // where it silently did nothing.
+        if (IsScriptedMovep(op)) return Claimed("script:movep", MovepAsync(op));
+
+        // the bit operations: bit 8 selects the register form (BITNUM in Dn), the 0x08xx block is the
+        // static form (bit number in the instruction word's bits 11-9). Reading bit 8 as "immediate"
+        // sent every static form (BTST #0,D1 and friends) down the immediate-arithmetic path instead,
+        // where operation 4 means nothing and the flags were left as they were. The four are scripts
+        // (M68000.Scripts.cs), one method each and a fifth for `BTST Dn,#data`.
+        if ((op & 0x0100) != 0 || (op & 0x0F00) == 0x0800) return Claimed("script:bit-operation", BitOperationAsync(op));
         return Line0ImmediateBodyAsync(size, mode, reg, operation);
     }
 
@@ -422,15 +458,14 @@ public sealed partial class M68000
     {
         const ushort DefinedSr = 0xA71F;
 
-        bool toStatusRegister = ((op >> 6) & 0x1) != 0;
+        bool toStatusRegister = Decode.Priv(op);
 
         // the privilege check IS the script's first state — `andi_i16u_sr` branches to
         // S_PRIVILEDGE before `o#w1`, so a user-mode record never reads the immediate word and
         // pays no bus cycle for it (1 207 + 1 301 + 1 222 records were 4 clocks over until the
         // fetch moved behind this test)
-        if (toStatusRegister && !Supervisor)
+        if (await PrivilegeCheckAsync(op))
         {
-            await EnterExceptionAsync(8, 0);
             return;
         }
 
@@ -482,13 +517,49 @@ public sealed partial class M68000
 
     SimTask Line4Async(ushort op)
     {
-        if (IsScriptedMoveToStatus(op)) return MoveToStatusAsync(op);
-        if ((op & 0xFF00) == 0x4200 && ((op >> 6) & 0x3) == 0x3) return EnterExceptionAsync(4, 0);
-        if (IsScriptedSingleOperandLong(op)) return SingleOperandLongAsync(op);
-        if (IsScriptedSingleOperandWord(op)) return SingleOperandWordOrByteAsync(op, 1);
-        if (IsScriptedSingleOperandByte(op)) return SingleOperandWordOrByteAsync(op, 0);
-        if (IsScriptedLea(op)) return LeaAsync(op);
-        if ((op & 0x01C0) == 0x0180) return CheckAsync(op);
+        // MOVE to SR / to CCR — the 0x46xx and 0x44xx blocks otherwise collide with NOT and NEG/CLR.
+        // Scripted (M68000.Scripts.cs): both read their operand, idle 4 clocks and refill the queue;
+        // MOVE from SR is the same block in the other direction (`0x40C0`, below in the line-4 cases)
+        if (IsScriptedMoveToStatus(op)) return Claimed("script:status-move", MoveToStatusAsync(op));
+
+        // MOVE from CCR (0x42C0–0x42FF, i.e. the whole 0x42xx block with operand size 11) is a 68010
+        // instruction: on this 68000 it is not an instruction at all. Executing it was not a cosmetic
+        // problem — EmuTOS's _detect_cpu probes exactly here first (bios/processor.S: MOVEW_CCR_D0,
+        // commented "legal on 68010+") and only an illegal-instruction trap tells it "68000". With the
+        // probe silently succeeding, _mcpu came back non-zero, _longframe was set, and every exception
+        // frame afterwards carried a word the 68000 does not push: the first BIOS trap read its
+        // argument two bytes high (a0 = $74CA0000 instead of $000074CA) and the ROM panicked at
+        // _getmpb, about 170 frames into the boot.
+        if ((op & 0xFF00) == 0x4200 && ((op >> 6) & 0x3) == 0x3) return EnterExceptionAsync((int)Decode.Vector(op), 0);
+
+        // scripted (M68000.Scripts.cs): NOT/CLR/NEG/NEGX/TST .l — one RMW block (nnml1 -> nnml2 ->
+        // morw2, or tsml1/tsml2 for TST), which is where the table had nothing to charge: CLR.l's
+        // clock column was 8 short on 1 580 records because the microcode charges two states there
+        if (IsScriptedSingleOperandLong(op)) return Claimed("script:single-operand-long", SingleOperandLongAsync(op));
+
+        // and the same five in .w, over the word block: adrw1/adrw2, pinw1/pinw2, pdcw1/pdcw2,
+        // adsw1/adsw2, aixw*, abwl1/abll3, then nnmw1 + morw2 (TST: tsmw1 + mmrw3)
+        if (IsScriptedSingleOperandWord(op)) return Claimed("script:single-operand-word", SingleOperandWordOrByteAsync(op, 1));
+
+        // and in .b over the *same* block — the byte forms are the word ones with a lane and a
+        // one-byte unit step (A7's step stays two). CLR reads the byte it zeroes, which is the
+        // whole of the byte clock column: 4 clocks on every memory record
+        if (IsScriptedSingleOperandByte(op)) return Claimed("script:single-operand-byte", SingleOperandWordOrByteAsync(op, 0));
+
+        // LEA — scripted (M68000.Scripts.cs): leaa1/leaa2, lead1/lead2, leax0-leax4 and the
+        // absolutes' laaw1/laal1/laal2 are the whole instruction — the address is the result, so
+        // the EA block's states are its clocks and it has no `_own`. The script also traps the eight
+        // encodings the part does not decode (modes 0, 1, 3, 4 and mode 7's four data registers),
+        // which the EA machine ran against address 0.
+        if (IsScriptedLea(op)) return Claimed("script:lea", LeaAsync(op));
+
+        // CHK (bits 8-6 = 110) — scripted (M68000.Scripts.cs): `CHK <ea>,Dn` traps when a *signed* Dn
+        // is outside 0 … bound, and the two subtraction states that decide it are the whole
+        // instruction — chkm1/chkr1, chkr2 and chkr3 are its six clocks, chkr2 branching straight to
+        // the trap is why the trap path is four. The flags left behind are the *second* comparison's —
+        // N and Z from the value, V and C cleared — and its three shapes' frames were two bytes high on
+        // all 410 failing records until the predecrement write path began a fetch state.
+        if ((op & 0x01C0) == 0x0180) return Claimed("script:chk", CheckAsync(op));
         return Line4BodyAsync(op);
     }
 
@@ -537,11 +608,12 @@ public sealed partial class M68000
 
                 if (sz == 3)   // MOVE from SR — scripted: it reads the destination, then stores
                 {
+                    Claim("script:status-move");
                     await MoveToStatusAsync(op);
                     return;
                 }
 
-                await EnterExceptionAsync(4, 0);   // MOVE from CCR is 68010+
+                await EnterExceptionAsync((int)Decode.Vector(op), 0);   // MOVE from CCR is 68010+
                 return;
             }
 
@@ -605,6 +677,7 @@ public sealed partial class M68000
             {
                 if (IsScriptedSwap(op))   // SWAP Dn — scripted (M68000.Scripts.cs): swap1/swap2
                 {
+                    Claim("script:swap");
                     await SwapAsync(op);
                     return;
                 }
@@ -618,6 +691,7 @@ public sealed partial class M68000
 
                 if (IsScriptedExtendLong(op))   // EXT.L Dn — scripted: extr1/extr2
                 {
+                    Claim("script:ext");
                     await ExtendLongAsync(op);
                     return;
                 }
@@ -629,6 +703,7 @@ public sealed partial class M68000
                 // one zero byte per movem and walked its pointer down through the stack".
                 if (IsScriptedMovem(op) && (op & 0x0038) >= 0x10)
                 {
+                    Claim("script:movem");
                     await MovemStoreAsync(op);
                     return;
                 }
@@ -641,6 +716,7 @@ public sealed partial class M68000
                 // decode — both fixed in the method, where the class is decided.
                 if (IsScriptedPea(op))
                 {
+                    Claim("script:pea");
                     await PeaAsync(op);
                     return;
                 }
@@ -651,6 +727,7 @@ public sealed partial class M68000
                 // the EA is decided. Until the port this block read address 0 and stored to it.
                 if (IsScriptedBcdNegate(op))
                 {
+                    Claim("script:nbcd");
                     await NegateBcdAsync(op);
                     return;
                 }
@@ -669,6 +746,7 @@ public sealed partial class M68000
                 // before row 81 put that charge in the handler; the script carries it now.
                 if (IsScriptedTas(op))
                 {
+                    Claim("script:tas");
                     await TestAndSetAsync(op);
                     return;
                 }
@@ -680,6 +758,7 @@ public sealed partial class M68000
             }
 
             case 0xC:   // MOVEM memory → registers — scripted (M68000.Scripts.cs): popm*/ldmr*
+                Claim("script:movem");
                 await MovemLoadAsync(op);
                 return;
 
@@ -688,7 +767,7 @@ public sealed partial class M68000
                 return;
         }
 
-        await EnterExceptionAsync(4, 0);   // illegal / unimplemented
+        await EnterExceptionAsync((int)Decode.Vector(op), 0);   // illegal / unimplemented
     }
 
 
@@ -703,9 +782,8 @@ public sealed partial class M68000
                 return;
 
             case 0x4E70:   // RESET
-                if (!Supervisor)
+                if (await PrivilegeCheckAsync(op))
                 {
-                    await EnterExceptionAsync(8, 0);
                     return;
                 }
 
@@ -759,29 +837,34 @@ public sealed partial class M68000
                 return;
 
             case 0x4E73:   // RTE — scripted (M68000.Scripts.cs): rte_df's rtr1..rtr4 + jmal2
+                Claim("script:rte");
                 await ReturnFromInterruptAsync(op);
                 return;
 
             case 0x4E75:   // RTS — scripted (M68000.Scripts.cs): rts1..rts3 + the pair
+                Claim("script:rts");
                 await ReturnFromSubroutineAsync(op);
                 return;
 
             case 0x4E76:   // TRAPV — scripted: trpv1/trpv2 on the fall-through, trpv3 then the entry
+                Claim("script:trapv");
                 await TrapOnOverflowAsync(op);
                 return;
 
             case 0x4E77:   // RTR — scripted: rtr_df is rte_df's four states and their tail
+                Claim("script:rtr");
                 await ReturnFromInterruptAsync(op);
                 return;
 
             case 0x4E72:   // STOP — scripted: stop1 + aaa01, and the status word is a queue word
+                Claim("script:stop");
                 await StopAsync(op);
                 return;
         }
 
         if ((op & 0xFFF0) == 0x4E40)   // TRAP #n
         {
-            await EnterExceptionAsync(32 + (op & 0xF), 0);
+            await EnterExceptionAsync((int)Decode.Vector(op), 0);
             return;
         }
 
@@ -792,6 +875,7 @@ public sealed partial class M68000
             // both (link3 commits the register before the first store, mmiw2 publishes the stack
             // pointer after the second), so a faulting store leaves the two registers where the part
             // does
+            Claim("script:link");
             await LinkAsync(op);
             return;
         }
@@ -802,6 +886,7 @@ public sealed partial class M68000
             // boundary's word and the stack pointer committed after both reads. An odd An therefore enters
             // the address error with the stack pointer untouched and saves `opcode + 4` — which is the
             // 1 115 records the file was red on, in both columns
+            Claim("script:unlink");
             await UnlinkAsync(op);
             return;
         }
@@ -810,18 +895,19 @@ public sealed partial class M68000
         {
             // scripted (M68000.Scripts.cs): lusp1 + leaa2 one way, susp1 + extr2 the other, neither
             // with a state of its own for the write — `leaa2` is LEA's tail and `extr2` EXT.L's
-            if (!Supervisor)
+            if (await PrivilegeCheckAsync(op))
             {
-                await EnterExceptionAsync(8, 0);
                 return;
             }
 
             if ((op & 0x0008) != 0)
             {
+                Claim("script:move-usp");
                 await MoveFromUserStackAsync(op);
             }
             else
             {
+                Claim("script:move-usp");
                 await MoveToUserStackAsync(op);
             }
 
@@ -833,6 +919,7 @@ public sealed partial class M68000
             // scripted (M68000.Scripts.cs): the seven `jsr_*` scripts — the target's read before the push,
             // the shape's own leading idle run, the free extension word, and a frame that saves the counter
             // past the last extension word
+            Claim("script:jsr");
             await JumpSubroutineAsync(op);
             return;
         }
@@ -843,11 +930,12 @@ public sealed partial class M68000
             // fetch state — so an odd target's frame saves `opcode + 2` on every shape (911 records), and
             // the shape's idle run is charged here because a jump never runs the closing fetch that spends
             // `_own` (which is why the clock column was short by 2/4/6/8 per shape before the port)
+            Claim("script:jmp");
             await JumpAsync(op);
             return;
         }
 
-        await EnterExceptionAsync(4, 0);
+        await EnterExceptionAsync((int)Decode.Vector(op), 0);
     }
 
     // ---- line 5: ADDQ/SUBQ, Scc, DBcc ------------------------------------------------------
@@ -857,11 +945,19 @@ public sealed partial class M68000
         int size = FtuSize;
         if (size == 3)
         {
-            if (IsScriptedScc(op)) return SetConditionAsync(op);
-            if (IsScriptedDecrementBranch(op)) return DecrementAndBranchAsync(op);
+            // Scc is a script (M68000.Scripts.cs): sccr1/sccr2/roaw2/nbcr3 in a register and
+            // sccb1/sccb3/sccb2/morw2 in memory, and its 2 clocks when the condition holds are
+            // `nbcr3`'s — so nothing is charged here and no `_own` is set
+            if (IsScriptedScc(op)) return Claimed("script:scc", SetConditionAsync(op));
+
+            // DBcc is a script (M68000.Scripts.cs): dbcc1's leading 2, the two paths that fall
+            // through (dbcc6/bbci3 and dbcc5) and the two that branch (dbcc3, then dbcc4/roaw2), with
+            // the counter's commit after the last read and the target's read as the refill's first
+            if (IsScriptedDecrementBranch(op)) return Claimed("script:dbcc", DecrementAndBranchAsync(op));
         }
 
-        if (IsScriptedQuickLong(op)) return QuickLongAsync(op);
+        // the long quicks are scripts (M68000.Scripts.cs): raql1/maql1 and #79's tails
+        if (IsScriptedQuickLong(op)) return Claimed("script:quick-long", QuickLongAsync(op));
 
         int data = (op >> 9) & 0x7;
         if (data == 0) data = 8;
@@ -931,8 +1027,16 @@ public sealed partial class M68000
 
     SimTask Line6Async(ushort op)
     {
-        if (IsScriptedBranch(op)) return BranchSubroutineAsync(op);
-        return IsScriptedConditionalBranch(op) ? BranchAsync(op) : default;
+        // scripted (M68000.Scripts.cs): the two prologues bsrw1..bsrw3/bsri1..bsri3 take the
+        // displacement out of the queue itself or from the opcode, so the word form costs no read
+        // and the return address is latched after the pop (1 271 records wanted the target in the
+        // frame, and the six `BSR.w` records wanted the free extension word)
+        if (IsScriptedBranch(op)) return Claimed("script:bsr", BranchSubroutineAsync(op));
+
+        // the conditional branches are a script too (M68000.Scripts.cs): `bbci1`/`bbci2` for the byte
+        // form, `bbcw1`/`bbcw3`/`malw3` for the word one, and the taken arm's `bbci3` + `b`/`mmrw3`.
+        // The two are the whole line: `IsScriptedConditionalBranch` is every condition but `BSR`'s
+        return IsScriptedConditionalBranch(op) ? Claimed("script:bcc", BranchAsync(op)) : default;
     }
 
     // ---- lines 8 … D: the two-operand families ---------------------------------------------
@@ -945,6 +1049,7 @@ public sealed partial class M68000
 
         if (IsScriptedBcdArithmetic(op))   // SBCD — scripted (M68000.Scripts.cs)
         {
+            Claim("script:sbcd");
             await SubtractBcdAsync(op);
             return;
         }
@@ -955,6 +1060,7 @@ public sealed partial class M68000
             {
                 // the long forms are scripted (M68000.Scripts.cs): the shape's read block and the
                 // RMW tail, in the microcode's order, charging their own clocks
+                Claim("script:alu-long");
                 await AluLongAsync(op);
                 return;
             }
@@ -979,10 +1085,12 @@ public sealed partial class M68000
             // alu_over) where the old handler set V alone
             if ((op & 0x0100) != 0)
             {
+                Claim("script:divs");
                 await DivideSignedAsync(op);
             }
             else
             {
+                Claim("script:divu");
                 await DivideUnsignedAsync(op);
             }
 
@@ -991,6 +1099,7 @@ public sealed partial class M68000
 
         if (size == 2)
         {
+            Claim("script:alu-long");
             await AluLongAsync(op);                // or.l <ea>, Dn — scripted
             return;
         }
@@ -1013,10 +1122,12 @@ public sealed partial class M68000
         {
             if (size == 2)
             {
+                Claim("script:subx-long");
                 await ExchangeLongAsync(op, subtract: true);    // subx.l — scripted
                 return;
             }
 
+            Claim("script:subx");
             await ExchangeArithmeticAsync(op, subtract: true);
             return;
         }
@@ -1025,6 +1136,7 @@ public sealed partial class M68000
         {
             if (size == 2)
             {
+                Claim("script:alu-long");
                 await AluLongAsync(op);            // sub.l Dn,<ea> — scripted
                 return;
             }
@@ -1045,6 +1157,7 @@ public sealed partial class M68000
         {
             if (((op >> 6) & 0x7) == 7)
             {
+                Claim("script:alu-long");
                 await AluLongAsync(op);            // suba.l <ea>,An — scripted
                 return;
             }
@@ -1056,6 +1169,7 @@ public sealed partial class M68000
 
         if (size == 2)
         {
+            Claim("script:alu-long");
             await AluLongAsync(op);                // sub.l <ea>,Dn — scripted
             return;
         }
@@ -1184,8 +1298,9 @@ public sealed partial class M68000
     SimTask LineBAsync(ushort op)   // CMP / CMPA / EOR / CMPM
     {
         int size = FtuSize;
-        if ((op & 0xF138) == 0xB108 && size != 3) return CompareMemoryAsync(op);
-        if (size == 2 || (size == 3 && ((op >> 6) & 0x7) == 7)) return AluLongAsync(op);
+        if ((op & 0xF138) == 0xB108 && size != 3)   // CMPM — scripted (M68000.Scripts.cs)
+            return Claimed("script:cmpm", CompareMemoryAsync(op));
+        if (size == 2 || (size == 3 && ((op >> 6) & 0x7) == 7)) return Claimed("script:alu-long", AluLongAsync(op));
         return LineBBodyAsync(op, FtuMode, FtuRegister, size);
     }
 
@@ -1196,6 +1311,7 @@ public sealed partial class M68000
         {
             if (size == 2)
             {
+                Claim("script:alu-long");
                 await AluLongAsync(op);        // eor.l Dn,<ea> — scripted
                 return;
             }
@@ -1230,6 +1346,7 @@ public sealed partial class M68000
         {
             if (((op >> 6) & 0x7) == 7)
             {
+                Claim("script:alu-long");
                 await AluLongAsync(op);        // cmpa.l <ea>,An — scripted
                 return;
             }
@@ -1243,6 +1360,7 @@ public sealed partial class M68000
 
         if (size == 2)
         {
+            Claim("script:alu-long");
             await AluLongAsync(op);            // cmp.l <ea>,Dn — scripted
             return;
         }
@@ -1261,6 +1379,7 @@ public sealed partial class M68000
 
         if (IsScriptedBcdArithmetic(op))   // ABCD — scripted (M68000.Scripts.cs)
         {
+            Claim("script:abcd");
             await AddBcdAsync(op);
             return;
         }
@@ -1269,6 +1388,7 @@ public sealed partial class M68000
         // the instruction's one read, and rcal3 spends the form's 2 clocks after it
         if (IsScriptedExchange(op))
         {
+            Claim("script:exg");
             await ExchangeAsync(op);
             return;
         }
@@ -1277,6 +1397,7 @@ public sealed partial class M68000
         {
             if (size == 2)
             {
+                Claim("script:alu-long");
                 await AluLongAsync(op);            // and.l Dn,<ea> — scripted
                 return;
             }
@@ -1298,12 +1419,14 @@ public sealed partial class M68000
             // scripted (M68000.Scripts.cs): M x sum(b_i · 2^i) as sixteen shift-add states, so the clock
             // is the loop's own length — 38 + 2n on set bits for MULU, 38 + 2k on Booth digits for MULS
             // (which is why the old table's `34 + 2 x popcount` was wrong on 60 % of the records)
+            Claim("script:mul");
             await MultiplyAsync(op);
             return;
         }
 
         if (size == 2)
         {
+            Claim("script:alu-long");
             await AluLongAsync(op);                // and.l <ea>,Dn — scripted
             return;
         }
@@ -1378,9 +1501,11 @@ public sealed partial class M68000
     SimTask LineDAsync(ushort op)   // ADD / ADDX / ADDA
     {
         int size = FtuSize;
-        if ((op & 0xF130) == 0xD100 && size != 3)
-            return size == 2 ? ExchangeLongAsync(op, subtract: false) : ExchangeArithmeticAsync(op, subtract: false);
-        if (size == 2 || (size == 3 && ((op >> 6) & 0x7) == 7)) return AluLongAsync(op);
+        if ((op & 0xF130) == 0xD100 && size != 3)   // ADDX — scripted (M68000.Scripts.cs)
+            return size == 2
+                ? Claimed("script:addx-long", ExchangeLongAsync(op, subtract: false))   // addx.l
+                : Claimed("script:addx", ExchangeArithmeticAsync(op, subtract: false));
+        if (size == 2 || (size == 3 && ((op >> 6) & 0x7) == 7)) return Claimed("script:alu-long", AluLongAsync(op));
         return LineDBodyAsync(op, FtuMode, FtuRegister, size);
     }
 
@@ -1391,6 +1516,7 @@ public sealed partial class M68000
         {
             if (size == 2)
             {
+                Claim("script:alu-long");
                 await AluLongAsync(op);            // add.l Dn,<ea> — scripted
                 return;
             }
@@ -1411,6 +1537,7 @@ public sealed partial class M68000
         {
             if (((op >> 6) & 0x7) == 7)
             {
+                Claim("script:alu-long");
                 await AluLongAsync(op);            // adda.l <ea>,An — scripted
                 return;
             }
@@ -1422,6 +1549,7 @@ public sealed partial class M68000
 
         if (size == 2)
         {
+            Claim("script:alu-long");
             await AluLongAsync(op);                // add.l <ea>,Dn — scripted
             return;
         }

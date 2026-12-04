@@ -39,7 +39,10 @@ bash scripts/cpu-shape-check.sh 82b5580     # corpus (both columns), folds, G8, 
   interface is transported).
 - [x] **3. Atoms.** (`M68000.Micro.cs` → `M68000.ControlStores.cs`, the two stores' vocabulary, documented as MicroStore/NanoStore blocks) `M68000.ControlStores.cs` with `NanoStore` — the elementary operations (transfers, the AU
   constant select, the ALU mode and its flags, the idle state, the queue helpers) — and the IRD-keyed bank's
-  fields (`RegisterFile(rx)`, the size, the vector) as named methods over the atoms.
+  fields (`RegisterFile(rx)`, the size, the vector) as named methods over the atoms. The **vector** half is
+  now named in the decode (`Decode.Vector`, one class per encoding) and read at every exception site; the
+  register file is `Decode.DestinationFile` (one ALU-destination method takes it) and the size is
+  `Decode.OperandSize`, with `AT`/`USP`/a `MOVEM` list named and not yet answered.
 - [x] **4. Scripts.** (`M68000.Scripts.cs` is already one method per shape, and it calls the ControlStores vocabulary; nothing to move) One script per shape, named by the shape the microcode names (`SingleOperandLongAsync`,
   `AluLongShapeAsync`, …), each calling only `NanoStore` methods — no raw field arithmetic left in a script.
 - [x] **5. Decode.** (+ the seam nested as `M68000.SingleStep`, the freeze row live in `validate.sh` and `SURFACE_MODE=freeze`, 0 divergences) (`M68000.Decode.cs`: `Line` + `Family` + 78 predicates; `Instruments.Instruction`/`Family`/`BusState`/`EntryStep`/`Interrupt`; witnessed 303 606/303 606 records) `Line` + `Family` + 78 `public static bool <Family>(ushort, out Decoded)` whose names are

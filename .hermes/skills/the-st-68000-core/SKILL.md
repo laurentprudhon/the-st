@@ -346,7 +346,7 @@ second witness, not a reason to skip one.
   then `set_16l` and the one read, and **no closing idle** (`roaw2` ends the script) — `OR.w Dn,Dn` 4
   clocks, `OR.l Dn,Dn` 6. `morw1` + `morw2` ALUs **before** the closing prefetch (the long's `morl1`
   fetches first). `ADDA.w`/`SUBA.w`/`CMPA.w` are the **long** tails: sign-extend the word
-  (`romm1`/`cpmm1` do `m_at = ext32(m_dbin)`) and reuse `AluIntoAddressRegisterAsync` / the long compare
+  (`romm1`/`cpmm1` do `m_at = ext32(m_dbin)`) and reuse `AluIntoRegisterAsync`'s address branch / the long compare
   tail. Line 0's word immediates read `o#w1` **before** the destination's extension word (the old handlers
   had it the other way round, which is a *wrong value* on every indexed/absolute destination). And the
   opmode field carries the size bits, so 1 = `<ea>,Dn`, 3 = `<ea>,An`, 5 = `Dn,<ea>` — which makes
@@ -584,7 +584,7 @@ second witness, not a reason to skip one.
 - **The two-operand longs are all scripted (2026-11-19, #79), so a new ALU family is a `case`, not a file.**
   `AluLongAsync` keys on the line and passes an `AluLong` value into `AluLongShapeAsync`, which handles the
   three destinations (`<ea>,Dn`, `Dn,<ea>`, `->An`) over one shared operand block and three tails
-  (`AluIntoDataRegisterAsync`, `AluIntoMemoryLongAsync`, `AluIntoAddressRegisterAsync`) plus
+  (`AluIntoRegisterAsync` — one method, a data branch and an address branch — `AluIntoMemoryLongAsync`) plus
   `CompareLongAsync`. Four things to know before touching it: (1) **`CMP`'s tail is its own** — both ALU
   halves run *before* the closing prefetch (`cpml1`, `cpml2`, `rcal3`), because it is the destination's
   stores that put a fetch between the halves in the RMW tail, and `extend: false` keeps X; (2)

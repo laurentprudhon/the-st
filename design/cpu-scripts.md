@@ -617,7 +617,7 @@ so there is no closing idle and `OR.w Dn,Dn` is 4 clocks where `OR.l Dn,Dn` is 6
 `morw1` + `morw2` and the ALU runs **before** the closing prefetch, where the long form's `morl1` fetches
 first. (3) `ADDA.w`/`SUBA.w`/`CMPA.w` are the **long** tails: a word source is sign-extended (`romm1`/
 `cpmm1`: `m_at = ext32(m_dbin)`) and the ALU runs twice, `alu_add`/`alu_sub` then `alu_addc`/`alu_subc`,
-which is what `AluIntoAddressRegisterAsync` already expands — and it is where the timing table's flat 4 was
+which is what `AluIntoRegisterAsync`'s address branch already expands — and it is where the timing table's flat 4 was
 measured short (`ADDA.w` was 144 exact of 2 500). Their red records were all in a PC-relative or an absolute
 source: the line-0 immediates read `o#w1` **before** the destination's extension word, and the old handlers
 read them the other way round.
@@ -776,7 +776,7 @@ what the code does not contain: the `_own` charge before it (the clock table's r
 
 **One pair of statements can be two states, and then both are named.** When the listing picks a state by
 a class the C# does not branch on, the two state lines sit above the pair in the listing's order and the
-`ours:` paragraph says which class selects which: `AluIntoDataRegisterAsync`'s `roml1`/`rorl1` (a memory
+`ours:` paragraph says which class selects which: `AluIntoRegisterAsync`'s `roml1`/`rorl1` (a memory
 source against a register one), and `MoveStoreAsync`'s `rrgw1`/`mrgw1` and `rrgl1`/`mrgl1` (a source that
 cost a bus cycle against one that did not). `--complete` reads both listings green that way, because the
 read they share keeps a line of its own (`roml3`, `rrgw2`). The same rule separates the immediates: line
@@ -789,7 +789,8 @@ listings'.** The die reuses tails the way a program reuses functions, so the C# 
 copy silently leaves the other wrong: `RefillAsync` is `malw3` + `b`/`mmrw3`, `RefillFromAsync` is that pair
 when the script's own last state *is* the target's read (`bbci3`, `jsrd3`), `PushReturnAddressAsync` is the
 return address's two writes for both call families (`bsrw2`/`bsrw3` and `jsaw2`/`jsaw3`, one helper, two
-listings), `AluIntoDataRegisterAsync` is `roml1`–`roml3` and `rorl1`–`rorl3`, and the closing pair is
+listings), `AluIntoRegisterAsync` holds two of them (`roml1`–`roml3` and `rorl1`–`rorl3` in its data
+branch, `romm1`/`rorm1`–`rorm3` in its address one), and the closing pair is
 `CloseInstructionAsync`/`TrailingFetchAsync`. A script that ends on a shared part *calls* it and names the
 part in prose; no script re-expands a tail inline, because the second copy is where the two scripts drift
 apart. The checker's `--complete` reads across every file, so a state named in the helper still satisfies

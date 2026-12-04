@@ -70,12 +70,12 @@ not blocks of their own; CMP's classes closed the same way, on `rcaw1`/`rcaw2`, 
 (`scripts/comments-inventory.py`) as the work order: after that batch it reads **329 of 1 331 shapes
 red — 294 with states missing, 35 red only on the order test**, and of the 294 the script-side
 remainder is small and easy to mistake for closed: `ADDA.w`/`SUBA.w`'s `romm1`/`rorm1`…`rorm3` in
-`AluIntoAddressRegisterAsync` (24 shapes) and `ADDX`/`SUBX`'s `asxw1`…`asxw5`/`asx*b`/`asxl1`…`asxl8`
+`AluIntoRegisterAsync`'s address branch (24 shapes) and `ADDX`/`SUBX`'s `asxw1`…`asxw5`/`asx*b`/`asxl1`…`asxl8`
 (6) — both closed, and the pass then read 299 red with the script side empty. **The first port (the bit
 operations, 69 shapes) took it to 230: 195 with states missing, 35 order-test only.** Everything left on
 the 195 is a handler family, so it waits on its port (`references/port-progress.md` is the ledger).
 
-`AluIntoDataRegisterAsync` is one helper over **two** listings: `roml1`–`roml3` for a memory source and
+`AluIntoRegisterAsync`'s data branch is one helper over **two** listings: `roml1`–`roml3` for a memory source and
 `rorl1`–`rorl3` for a register source, both ending on the **same** tail `roml3` (2 clocks — the old
 "the last state's charge differs (4 against 2)" was the index's `#` label bug, not the ROM). Name both sets
 in the one block, each in the file's order — `--complete` filters to the listing it was asked for, so both
@@ -121,13 +121,13 @@ method's states; the answer is usually yes at the end:
 | `RefillAsync` | `malw3` + the pair, for a transfer that must refill two words |
 | `RefillFromAsync(target, first)` | the pair alone, when the script's own last state *is* the target's read (`bbci3`, `jsrd3`) |
 | `PushReturnAddressAsync` | `bsrw2`/`bsrw3` and `jsaw2`/`jsaw3` — one helper, two listings |
-| `AluIntoDataRegisterAsync` | `roml1`/`roml2` + `rorl1`–`rorl3`, both on the shared `roml3` tail |
+| `AluIntoRegisterAsync` (data branch) | `roml1`/`roml2` + `rorl1`–`rorl3`, both on the shared `roml3` tail |
 
 A script that ends on a shared part *calls* it and names it in prose; the helper carries the state
 lines, and `--complete` reads across files so the script's listing is still satisfied. **The order test
 runs one method at a time** (`fc33348`): a listing whose states live in three helpers — `adsl1` in
 `ReadLongEaAsync`, `adsl2`/`adsl3` in `ReadLongOperandFromStreamAsync`, `roml1`..`roml3` in
-`AluIntoDataRegisterAsync` — cannot be compared as one file-order sequence, but each method's own
+`AluIntoRegisterAsync` — cannot be compared as one file-order sequence, but each method's own
 sequence must respect the listing's execution order (below), which is the check that catches a block
 pasted one state too high.
 States named **once** only, still: a helper's state shared with another method says nothing by position, so
