@@ -361,7 +361,7 @@ public sealed class Acia6850 : Chip
     // a chip awaiting only a date can never be woken by a write).
     // =========================================================================================
 
-    async ValueTask Run()
+    async SimTask Run()
     {
         while (true)
         {

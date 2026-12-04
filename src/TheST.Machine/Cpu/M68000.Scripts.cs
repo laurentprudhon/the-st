@@ -285,7 +285,7 @@ public sealed partial class M68000
     /// whose opmode is not enough: CMP reads and sets flags, CMPA does the same against <c>An</c>, and
     /// EOR writes.
     /// </summary>
-    async ValueTask AluLongAsync(ushort op)
+    async SimTask AluLongAsync(ushort op)
     {
         switch (op >> 12)
         {
@@ -323,7 +323,7 @@ public sealed partial class M68000
     /// One family in its three directions. The operand's read block is shared by all of them; only the
     /// tail differs, and `ADD.l An,Dn` (mode 1) is the shape OR.l does not have.
     /// </summary>
-    async ValueTask AluLongShapeAsync(ushort op, AluLong kind)
+    async SimTask AluLongShapeAsync(ushort op, AluLong kind)
     {
         int opmode = (op >> 6) & 0x7;
         int rx = (op >> 9) & 0x7;
@@ -396,7 +396,7 @@ public sealed partial class M68000
     /// The PC-relative shapes use <see cref="ReadLongOperandFromStreamAsync"/> instead: their first
     /// word carries the instruction stream's bus status.
     /// </remarks>
-    async ValueTask ReadLongOperandAsync(uint address)
+    async SimTask ReadLongOperandAsync(uint address)
     {
         // adrl1, adrl2 — the operand's two words, each state one read (`microcode-walk.py --op 8090`).
         // The two source classes that rename the pair are named here too, where the reads are: `ablw3`
@@ -427,7 +427,7 @@ public sealed partial class M68000
     /// adsl2, adsl3 as the PC-relative shapes read them — the high word with the instruction stream's
     /// bus status (<see cref="ReadOperandProgramAsync"/>), the low one as a data read.
     /// </summary>
-    async ValueTask ReadLongOperandFromStreamAsync(uint address)
+    async SimTask ReadLongOperandFromStreamAsync(uint address)
     {
         // adsl2, adsl3 — the PC-relative shapes' pair: the same two reads, the first one a program read
         // so a fault frames an access class (`--op 80b1`).
@@ -450,7 +450,7 @@ public sealed partial class M68000
     /// direct (no bus cycle at all), an immediate or a PC-relative shape (both out of the queue), or
     /// anything with an address. <c>null</c> when a bus cycle faulted, which ends the instruction.
     /// </summary>
-    async ValueTask<uint?> ReadLongSourceAsync(int mode, int reg)
+    async SimTask<uint?> ReadLongSourceAsync(int mode, int reg)
     {
         switch (mode)
         {
@@ -477,7 +477,7 @@ public sealed partial class M68000
     /// <c>(d8,PC,Xn)</c> — read out of the instruction stream, and their first word carries the
     /// stream's bus status — and an immediate, whose two words are the queue's own.
     /// </summary>
-    async ValueTask<bool> ReadLongStreamOrImmediateAsync(int reg)
+    async SimTask<bool> ReadLongStreamOrImmediateAsync(int reg)
     {
         if (reg == 4)                                      // imm32 — e#l1, e#w1
         {
@@ -523,7 +523,7 @@ public sealed partial class M68000
     /// leaves the register where it was; the predecrement's own decrement commits before the read
     /// (<c>pdcl2</c>), because the CPU has already moved the register when the cycle is issued.
     /// </remarks>
-    async ValueTask<uint?> ReadLongEaAsync(int mode, int reg)
+    async SimTask<uint?> ReadLongEaAsync(int mode, int reg)
     {
         uint address;
 
@@ -633,7 +633,7 @@ public sealed partial class M68000
     /// instruction's own prefetch between the halves, then the high half. <paramref name="clocks"/> is
     /// the shape's closing idle run (see <see cref="ClosingIdleClocks"/>).
     /// </summary>
-    async ValueTask AluIntoDataRegisterAsync(int rx, AluLong kind, uint source, int clocks)
+    async SimTask AluIntoDataRegisterAsync(int rx, AluLong kind, uint source, int clocks)
     {
         //   ours: the long ALU is one `AluLongOp` where the listing splits it into a half per state —
         //   `roml1`/`roml2`'s low and high halves for a memory source, `rorl1`/`rorl3`'s for a register
@@ -679,7 +679,7 @@ public sealed partial class M68000
     /// <c>set_16l</c>/<c>set_16h</c> writes are the destination's, and the flags do not move at all —
     /// MAME's nanocode says <c>i=.......</c> on every state of these shapes.
     /// </summary>
-    async ValueTask AluIntoAddressRegisterAsync(int rx, AluLong kind, uint source, int clocks)
+    async SimTask AluIntoAddressRegisterAsync(int rx, AluLong kind, uint source, int clocks)
     {
         //   ours: the word forms' two source classes are one call — `AluLongOp` below — where the
         //   listing has `romm1` for a memory operand and `rorm1` for a register or immediate one, and
@@ -717,7 +717,7 @@ public sealed partial class M68000
     /// and the low word goes out first: the chip's ALU is sixteen bits wide, so a long write is two
     /// word cycles, `m_au - 2` in between.
     /// </summary>
-    async ValueTask AluIntoMemoryLongAsync(uint source, uint address, AluLong kind)
+    async SimTask AluIntoMemoryLongAsync(uint source, uint address, AluLong kind)
     {
         // morl1 (29d)  m_aob = m_au; m_ir = m_irc; m_pc = m_au; m_au = m_at; alu_or(m_da[rx], m_dbin);
         //              sr_nzvc(); read at m_aob                                                       4
@@ -747,7 +747,7 @@ public sealed partial class M68000
     /// fetch between the halves there), and the flags are all the instruction leaves. X is untouched:
     /// a comparison is not an arithmetic operation.
     /// </summary>
-    async ValueTask CompareLongAsync(ushort op)
+    async SimTask CompareLongAsync(ushort op)
     {
         int rx = (op >> 9) & 0x7;
         int mode = FtuMode;
@@ -776,7 +776,7 @@ public sealed partial class M68000
     /// rcal3's run: 2 for a shape whose script ends on it (`cmp.l <ea>,Dn`, `cmpi.l #,Dn`), 0 for one
     /// that ends on the prefetch (`cpdl2` — the CMPI shapes with a memory destination).
     /// </param>
-    async ValueTask CompareLongTailAsync(uint source, uint destination, int clocks)
+    async SimTask CompareLongTailAsync(uint source, uint destination, int clocks)
     {
         //   ours: the `<ea>` source's pair and the register source's are the listing's own — `cpmm1`/
         //   `cprm2` (`--op b0d0`) and `cprl1`/`cprl2` (`--op b1c0`) — over one `AluLongOp` where the
@@ -850,7 +850,7 @@ public sealed partial class M68000
     /// A faulting record's clocks are the aborted read's own 4 (<see cref="ChargeAbortedReadAsync"/>)
     /// on top of the cycle's, at every read and in both sizes.
     /// </summary>
-    async ValueTask CompareMemoryAsync(ushort op)
+    async SimTask CompareMemoryAsync(ushort op)
     {
         int rx = (op >> 9) & 0x7;                          // the destination: the second An
         int ry = op & 0x7;                                 // the source
@@ -1002,7 +1002,7 @@ public sealed partial class M68000
     /// A fault at the operand's read costs the aborting state's own 4 on every shape but the
     /// predecrement block, exactly as in the memory shifts (the same measure: 242 + 444 records).
     /// </summary>
-    async ValueTask MoveToStatusAsync(ushort op)
+    async SimTask MoveToStatusAsync(ushort op)
     {
         int mode = FtuMode;
         int reg = FtuRegister;
@@ -1126,7 +1126,7 @@ public sealed partial class M68000
     /// word. <see cref="RefillAsync"/> is the pair and it marks the flow transferred, so the closing
     /// steps do not fetch a third word behind them.
     /// </summary>
-    async ValueTask StatusWriteRefillAsync()
+    async SimTask StatusWriteRefillAsync()
     {
         await ClocksAsync(4);                              // `mstw1`/`stiw*`: two idle states
         await RefillAsync(_au);
@@ -1183,7 +1183,7 @@ public sealed partial class M68000
     /// frame's counter moves at it. `m_dt` is the immediate in MAME's own register; here it is the
     /// returned value, because nothing else in a long immediate shape reads it.
     /// </summary>
-    async ValueTask<uint?> ReadLongImmediateAsync()
+    async SimTask<uint?> ReadLongImmediateAsync()
     {
         // o#l1 (3e0)  m_aob = m_au; set_16h(m_dt, m_dbin); m_au = m_au + 2; read at m_aob             4
         ushort high = await FetchAsync();                  // 3e0 o#l1 — set_16h(m_dt, m_dbin)
@@ -1201,7 +1201,7 @@ public sealed partial class M68000
     /// what the table could not say is <em>where</em> those two reads sit and that the register tail
     /// ends on two idle states (roal3, roal4) rather than the closing fetch.
     /// </summary>
-    async ValueTask ImmediateLongAsync(ushort op)
+    async SimTask ImmediateLongAsync(ushort op)
     {
         int operation = (op >> 9) & 0x7;
         int mode = FtuMode;
@@ -1263,7 +1263,7 @@ public sealed partial class M68000
     /// runs the same tails as the immediates. An address register takes the whole 32 bits and moves no
     /// flags (MAME's raql1 says `m=.....`, the empty flag mask).
     /// </summary>
-    async ValueTask QuickLongAsync(ushort op)
+    async SimTask QuickLongAsync(ushort op)
     {
         int data = (op >> 9) & 0x7;
         if (data == 0)
@@ -1380,7 +1380,7 @@ public sealed partial class M68000
     /// to omit (`tsrl2` ends the script).
     /// </para>
     /// </summary>
-    async ValueTask SingleOperandLongAsync(ushort op)
+    async SimTask SingleOperandLongAsync(ushort op)
     {
         SingleOperand kind = SingleOperandKindOf(op);
 
@@ -1485,7 +1485,7 @@ public sealed partial class M68000
     /// timing-table edit.
     /// </para>
     /// </summary>
-    async ValueTask SingleOperandWordOrByteAsync(ushort op, int size)
+    async SimTask SingleOperandWordOrByteAsync(ushort op, int size)
     {
         SingleOperand kind = SingleOperandKindOf(op);
 
@@ -1563,7 +1563,7 @@ public sealed partial class M68000
     /// unit step is a byte for the byte forms, except on <c>A7</c>, whose byte forms step by two —
     /// MAME's `m_au = m_da[ry] + (ry &lt; 15 ? 1 : 2)` in `pinw1`/`pdcw1`.
     /// </summary>
-    async ValueTask<uint?> ReadSmallEaAsync(int mode, int reg, int size)
+    async SimTask<uint?> ReadSmallEaAsync(int mode, int reg, int size)
     {
         int step = size == 1 || reg == 7 ? 2 : 1;
         uint address;
@@ -1794,7 +1794,7 @@ public sealed partial class M68000
     /// ADDA/SUBA/CMPA, which are the long tails) or `Dn,<ea>` (opmode 5, where mode 0 is `EOR.w Dn,Dn`
     /// and the only one of these shapes that writes a register).
     /// </summary>
-    async ValueTask AluWordAsync(ushort op)
+    async SimTask AluWordAsync(ushort op)
     {
         int line = op >> 12;
         int opmode = (op >> 6) & 0x7;
@@ -1876,7 +1876,7 @@ public sealed partial class M68000
     /// out of the stream <b>before</b> the destination's extension word, which is the whole reason the
     /// old handlers read them the other way round on every indexed and absolute destination.
     /// </summary>
-    async ValueTask ImmediateWordAsync(ushort op)
+    async SimTask ImmediateWordAsync(ushort op)
     {
         int operation = (op >> 9) & 0x7;
         int mode = FtuMode;
@@ -1930,7 +1930,7 @@ public sealed partial class M68000
     /// field, a zero meaning 8), so the script starts at the destination and runs the same three tails.
     /// An address register takes the whole 32 bits and moves no flags (`raql1`'s `m=.....`).
     /// </summary>
-    async ValueTask QuickWordAsync(ushort op)
+    async SimTask QuickWordAsync(ushort op)
     {
         int data = (op >> 9) & 0x7;
         if (data == 0)
@@ -1991,7 +1991,7 @@ public sealed partial class M68000
     /// shared `mpow2`/`mpow3` (long). Bits 7-6 are the form: `00`/`01` memory → register,
     /// `10`/`11` register → memory, word then long.
     /// </summary>
-    async ValueTask MovepAsync(ushort op)
+    async SimTask MovepAsync(ushort op)
     {
         int dataReg = (op >> 9) & 0x7;
         int addressReg = op & 0x7;
@@ -2164,7 +2164,7 @@ public sealed partial class M68000
     /// word (`o#w1`, one read), the register form out of a data register — then the operation's own
     /// script.
     /// </summary>
-    async ValueTask BitOperationAsync(ushort op)
+    async SimTask BitOperationAsync(ushort op)
     {
         int operation = (op >> 6) & 0x3;   // 0 BTST, 1 BCHG, 2 BCLR, 3 BSET
         bool registerBit = (op & 0x0100) != 0;
@@ -2186,7 +2186,7 @@ public sealed partial class M68000
     /// `btsr3`/`bcsr4` (either, by the bit number's bit 4; `bcsr4` writes the low half back
     /// unchanged); the memory byte ends on `btsm1` and the closing read.
     /// </summary>
-    async ValueTask BitTestAsync(ushort op, uint bitNumber)
+    async SimTask BitTestAsync(ushort op, uint bitNumber)
     {
         int reg = FtuRegister;
 
@@ -2232,7 +2232,7 @@ public sealed partial class M68000
     /// the EA's immediate (`e#w1`), `btsi1` latches the number, and the tail is the same pair with
     /// the byte ALU (`alu_and8`) on `m_dt` instead of the register's `alu_and`.
     /// </summary>
-    async ValueTask BitTestImmediateAsync(uint bitNumber)
+    async SimTask BitTestImmediateAsync(uint bitNumber)
     {
         // btsi1 (0ab)  m_aob = m_au; m_ir = m_irc; m_pc = m_au; m_dcr = m_da[rx]
         //              set_16h(m_dt, high16(m_at))                                                    0
@@ -2257,7 +2257,7 @@ public sealed partial class M68000
     /// `BSET`'s is `alu_or`. The low half below 16 (`bcsr4`), the high one at 16 and above
     /// (`bcsr3`, then `bcsr5`'s `set_16h`); the memory byte reads (`bcsm1`) before it writes.
     /// </summary>
-    async ValueTask BitChangeAsync(ushort op, uint bitNumber)
+    async SimTask BitChangeAsync(ushort op, uint bitNumber)
     {
         int reg = FtuRegister;
 
@@ -2319,7 +2319,7 @@ public sealed partial class M68000
     /// register form clears the low word at `bclr4` + `bcsr4`, or the high one across `bclr3`,
     /// `bclr5` and `bcsr5`.
     /// </summary>
-    async ValueTask BitClearAsync(ushort op, uint bitNumber)
+    async SimTask BitClearAsync(ushort op, uint bitNumber)
     {
         int reg = FtuRegister;
 
@@ -2384,7 +2384,7 @@ public sealed partial class M68000
     /// `BSET` — `BCHG`'s script with `alu_or` under it: `bcsr2` sets, `bcsr4`/`bcsr5` commit the low
     /// or the high half, and the memory form reads (`bcsm1`) before it writes (`bcsm2`).
     /// </summary>
-    async ValueTask BitSetAsync(ushort op, uint bitNumber)
+    async SimTask BitSetAsync(ushort op, uint bitNumber)
     {
         int reg = FtuRegister;
 
@@ -2446,7 +2446,7 @@ public sealed partial class M68000
     /// with no bus cycle and no idle), `set_16l` <em>before</em> the instruction's one read, and no
     /// closing idle. `X` follows `C` for ADD/SUB and stays put for OR/AND/EOR.
     /// </summary>
-    async ValueTask AluWordIntoDataRegisterAsync(int rx, AluLong kind, uint source)
+    async SimTask AluWordIntoDataRegisterAsync(int rx, AluLong kind, uint source)
     {
         uint destination = _d[rx] & 0xFFFF;
         //   ours: the two sources' ALU states are one call — `WordAlu` then `SetWordFlags` — where the
@@ -2479,7 +2479,7 @@ public sealed partial class M68000
     /// comparison: the subtract and its flags, the one read, nothing written and no closing idle. The
     /// long compare's `rcal3` is a long-shape state and the word form does not have it.
     /// </summary>
-    async ValueTask CompareWordTailAsync(uint source, uint destination)
+    async SimTask CompareWordTailAsync(uint source, uint destination)
     {
         uint result = WordAlu(AluLong.Sub, source, destination);
         //   ours: one subtract and one flags call carry four heads — `cpmw1` when the operand came from
@@ -2506,7 +2506,7 @@ public sealed partial class M68000
     /// closing prefetch (the long tail fetches first), and the store follows it, so an odd destination
     /// still leaves the flags of the operation that was made.
     /// </summary>
-    async ValueTask AluWordIntoMemoryAsync(uint source, uint address, AluLong kind)
+    async SimTask AluWordIntoMemoryAsync(uint source, uint address, AluLong kind)
     {
         uint destination = _dbin;
         uint result = WordAlu(kind, source, destination);
@@ -2615,7 +2615,7 @@ public sealed partial class M68000
     /// One <c>MOVE</c>/<c>MOVEA</c>: the source block the ALU families use, the flags the move sets
     /// (not the store), then the destination class's own tail.
     /// </summary>
-    async ValueTask MoveScriptAsync(ushort op, int size)
+    async SimTask MoveScriptAsync(ushort op, int size)
     {
         int sourceMode = (op >> 3) & 0x7;
         int sourceReg = op & 0x7;
@@ -2659,7 +2659,7 @@ public sealed partial class M68000
     /// The destination class's tail — one block per row of the table above, the states in the
     /// microcode's order.
     /// </summary>
-    async ValueTask MoveStoreAsync(int mode, int reg, int size, uint value, bool sourceTakesNoBusCycle)
+    async SimTask MoveStoreAsync(int mode, int reg, int size, uint value, bool sourceTakesNoBusCycle)
     {
         switch (mode)
         {
@@ -3047,7 +3047,7 @@ public sealed partial class M68000
     /// (`we` for 4, then the entry's `n 8`), so an aborted store is 8 clocks and every faulting record of
     /// the family was exactly 4 short without the second half (1 042 records).
     /// </summary>
-    async ValueTask WriteMoveWordAsync(uint address, ushort data)
+    async SimTask WriteMoveWordAsync(uint address, ushort data)
     {
         await WriteWordAsync(address, data);
         if (_busFaulted && _addressError)
@@ -3061,7 +3061,7 @@ public sealed partial class M68000
     /// first**, then the low one at <c>address + 2</c> (the <c>-(An)</c> form is the exception and writes
     /// it in the block above), with the class's two flag updates where the microcode puts them.
     /// </summary>
-    async ValueTask WriteMoveAsync(uint address, int size, uint value, MoveLongFlags flags)
+    async SimTask WriteMoveAsync(uint address, int size, uint value, MoveLongFlags flags)
     {
         if (size == 1)
         {
@@ -3231,7 +3231,7 @@ public sealed partial class M68000
     /// default rule would give: 1 271 records of the file, `saved − opcode` = the displacement.
     /// </para>
     /// </summary>
-    async ValueTask BranchSubroutineAsync(ushort op)
+    async SimTask BranchSubroutineAsync(ushort op)
     {
         int displacement = op & 0xFF;
 
@@ -3309,7 +3309,7 @@ public sealed partial class M68000
     /// `Bcc` — the byte form's `bbci1`/`bbci2` and the word form's `bbcw1`/`bbcw3`, the shared taken
     /// arm `bbci3`, the word form's `malw3`, and the loop's `b`/`mmrw3`.
     /// </summary>
-    async ValueTask BranchAsync(ushort op)
+    async SimTask BranchAsync(ushort op)
     {
         int condition = (op >> 8) & 0xF;
         int displacement = op & 0xFF;
@@ -3402,7 +3402,7 @@ public sealed partial class M68000
     /// never runs it — which is why the jump's clock column sat at −2/−4/+6/−8 per shape before this port.
     /// </para>
     /// </summary>
-    async ValueTask JumpAsync(ushort op)
+    async SimTask JumpAsync(ushort op)
     {
         int mode = FtuMode;
         int reg = FtuRegister;
@@ -3519,7 +3519,7 @@ public sealed partial class M68000
     /// are the stacked copy of that counter, so both are `_au` at one instant.
     /// </para>
     /// </summary>
-    async ValueTask JumpSubroutineAsync(ushort op)
+    async SimTask JumpSubroutineAsync(ushort op)
     {
         int mode = FtuMode;
         int reg = FtuRegister;
@@ -3646,7 +3646,7 @@ public sealed partial class M68000
     /// The listing's two pairs are the same two writes — <c>BSR</c>'s and <c>JSR</c>'s — so one helper
     /// names both, each pair where its write is.
     /// </summary>
-    async ValueTask PushReturnAddressAsync(uint value)
+    async SimTask PushReturnAddressAsync(uint value)
     {
         uint stack = A7 - 4;
         A7 = stack;
@@ -3685,7 +3685,7 @@ public sealed partial class M68000
     /// `m_pc = m_au` of unlk1 is also the frame's saved counter for an odd `An`: `opcode + 4`, the
     /// boundary's word, not the word before it.
     /// </summary>
-    async ValueTask UnlinkAsync(ushort op)
+    async SimTask UnlinkAsync(ushort op)
     {
         int reg = FtuRegister;
 
@@ -3752,7 +3752,7 @@ public sealed partial class M68000
     /// (<c>asxl7</c>), and the two halves are ALUed word by word.
     /// </para>
     /// </summary>
-    async ValueTask ExchangeLongAsync(ushort op, bool subtract)
+    async SimTask ExchangeLongAsync(ushort op, bool subtract)
     {
         int rx = (op >> 9) & 0x7;
         int ry = op & 0x7;
@@ -3916,7 +3916,7 @@ public sealed partial class M68000
     /// fault frame a *program* access, and it is the one field the old handlers had wrong on every
     /// PC-relative record.
     /// </remarks>
-    async ValueTask<uint?> ReadWordSourceAsync(int mode, int reg)
+    async SimTask<uint?> ReadWordSourceAsync(int mode, int reg)
     {
         uint value;
 
@@ -4063,7 +4063,7 @@ public sealed partial class M68000
     /// untouched. Clocks: 4 for the read + 2 × 16 for the rotates + 2n for the adds + 2 for the closing
     /// state = 38 + 2n, the manual's own formula, emerging from the loop instead of from a table.</para>
     /// </remarks>
-    async ValueTask MultiplyAsync(ushort op)
+    async SimTask MultiplyAsync(ushort op)
     {
         bool signed = (op & 0x0100) != 0;
         int rx = (op >> 9) & 0x7;
@@ -4251,7 +4251,7 @@ public sealed partial class M68000
     /// untouched. The manual says V; the corpus's 585 DIVU and 874 DIVS overflow records all want
     /// <c>N|V</c>, and that difference is 1 459 records of the gate.</para>
     /// </remarks>
-    async ValueTask DivideUnsignedAsync(ushort op)
+    async SimTask DivideUnsignedAsync(ushort op)
     {
         int rx = (op >> 9) & 0x7;
         int mode = FtuMode;
@@ -4510,7 +4510,7 @@ public sealed partial class M68000
     /// working register: quotient in the low word, remainder in the high, which is also why this
     /// instruction's destination is written once rather than half at a time.</para>
     /// </remarks>
-    async ValueTask DivideSignedAsync(ushort op)
+    async SimTask DivideSignedAsync(ushort op)
     {
         int rx = (op >> 9) & 0x7;
         int mode = FtuMode;
@@ -4983,7 +4983,7 @@ public sealed partial class M68000
     /// 1 447 records carry vector 6 (the trap) and 1 053 vector 3 (an address error on a memory
     /// operand), so CHK's trap path is <em>not</em> latent, unlike the trace exception's.</para>
     /// </remarks>
-    async ValueTask CheckAsync(ushort op)
+    async SimTask CheckAsync(ushort op)
     {
         int rx = (op >> 9) & 0x7;
         int mode = FtuMode;
@@ -5098,7 +5098,7 @@ public sealed partial class M68000
     /// Line E's <b>dispatcher</b>: the direction is bit 8, and the operation lives in two places —
     /// bits 4-3 of a register form and bits 10-9 of a memory one, where bits 5-3 are the EA's mode.
     /// </summary>
-    async ValueTask LineEAsync(ushort op)
+    async SimTask LineEAsync(ushort op)
     {
         bool left = (op & 0x0100) != 0;
         bool memory = (op & 0x00C0) == 0x00C0;
@@ -5134,7 +5134,7 @@ public sealed partial class M68000
     /// equal to the operand's own sign (`Shift` says where that comes from). CLK's suite follows the
     /// manual here instead, which is a documented split — 2 673 of its records, and none of MAME's.
     /// </summary>
-    async ValueTask ShiftArithmeticRightAsync(ushort op)
+    async SimTask ShiftArithmeticRightAsync(ushort op)
     {
         int reg = FtuRegister;
 
@@ -5242,7 +5242,7 @@ public sealed partial class M68000
     /// `ASL` — the arithmetic left shift, the one kind that moves `V`: it is set when the sign changes
     /// at any turn of the run.
     /// </summary>
-    async ValueTask ShiftArithmeticLeftAsync(ushort op)
+    async SimTask ShiftArithmeticLeftAsync(ushort op)
     {
         int reg = FtuRegister;
 
@@ -5350,7 +5350,7 @@ public sealed partial class M68000
     /// `LSR` — the logical right shift: zeros in at the top, so past the width the last bit out is zero
     /// and `C` and `X` follow it — the rule the arithmetic kind does not share.
     /// </summary>
-    async ValueTask ShiftLogicalRightAsync(ushort op)
+    async SimTask ShiftLogicalRightAsync(ushort op)
     {
         int reg = FtuRegister;
 
@@ -5458,7 +5458,7 @@ public sealed partial class M68000
     /// `LSL` — the logical left shift: zeros in at the bottom, and `V` is not affected by a logical
     /// shift at all.
     /// </summary>
-    async ValueTask ShiftLogicalLeftAsync(ushort op)
+    async SimTask ShiftLogicalLeftAsync(ushort op)
     {
         int reg = FtuRegister;
 
@@ -5567,7 +5567,7 @@ public sealed partial class M68000
     /// the run writes `X` itself, and at a count of zero the ring does not turn — `X` stands and `C`
     /// takes its value.
     /// </summary>
-    async ValueTask RotateThroughExtendRightAsync(ushort op)
+    async SimTask RotateThroughExtendRightAsync(ushort op)
     {
         int reg = FtuRegister;
 
@@ -5675,7 +5675,7 @@ public sealed partial class M68000
     /// `ROXL` — the rotate left through extend, `ROXR`'s ring the other way: `C` and `X` both follow
     /// the bit that leaves the top, and `V` is cleared.
     /// </summary>
-    async ValueTask RotateThroughExtendLeftAsync(ushort op)
+    async SimTask RotateThroughExtendLeftAsync(ushort op)
     {
         int reg = FtuRegister;
 
@@ -5783,7 +5783,7 @@ public sealed partial class M68000
     /// `ROR` — the plain rotate right: a ring of width bits with no extend in it, so `X` is untouched
     /// and `C` is the last bit that came round.
     /// </summary>
-    async ValueTask RotateRightAsync(ushort op)
+    async SimTask RotateRightAsync(ushort op)
     {
         int reg = FtuRegister;
 
@@ -5891,7 +5891,7 @@ public sealed partial class M68000
     /// `ROL` — the plain rotate left: `ROR`'s ring the other way, `X` untouched and `C` the last bit
     /// that came round.
     /// </summary>
-    async ValueTask RotateLeftAsync(ushort op)
+    async SimTask RotateLeftAsync(ushort op)
     {
         int reg = FtuRegister;
 
@@ -6216,7 +6216,7 @@ public sealed partial class M68000
     /// class's address block, the walk (`stmr5` a word a turn, `stmr4`+`stmr6` a long), then
     /// `mmrw2`'s closing latch and the instruction's closing read.
     /// </summary>
-    async ValueTask MovemStoreAsync(ushort op)
+    async SimTask MovemStoreAsync(ushort op)
     {
         int mode = FtuMode;
         int reg = FtuRegister;
@@ -6394,7 +6394,7 @@ public sealed partial class M68000
     /// `push4`'s low one) — so a state named once per method means one method per listing, the shifts'
     /// ruling one family over.
     /// </summary>
-    async ValueTask MovemPredecrementAsync(ushort op)
+    async SimTask MovemPredecrementAsync(ushort op)
     {
         if ((op & 0x0040) != 0)
         {
@@ -6447,7 +6447,7 @@ public sealed partial class M68000
     /// `push5` the high one below it — memory still reads high-then-low, but the access order is
     /// inverted, which is why an odd base faults on the low word at `A − 2`.
     /// </summary>
-    async ValueTask MovemPredecrementLongAsync(ushort op)
+    async SimTask MovemPredecrementLongAsync(ushort op)
     {
         int reg = FtuRegister;
 
@@ -6504,7 +6504,7 @@ public sealed partial class M68000
     /// register also starts the next read — so a clean transfer ends with one discarded read past the
     /// last register, which is the whole of its clock.
     /// </summary>
-    async ValueTask MovemLoadAsync(ushort op)
+    async SimTask MovemLoadAsync(ushort op)
     {
         int mode = FtuMode;
         int reg = FtuRegister;
@@ -6685,7 +6685,7 @@ public sealed partial class M68000
     /// the one after it), `ldmr4` alone for a word (`ext32` into the register). Returns the address of
     /// the last read, which is the discarded read-ahead and the value `An` takes.
     /// </summary>
-    async ValueTask<uint> MovemLoadWalkAsync(int size, int line, uint address, ushort word, bool programBus)
+    async SimTask<uint> MovemLoadWalkAsync(int size, int line, uint address, ushort word, bool programBus)
     {
         while (true)
         {
@@ -6748,7 +6748,7 @@ public sealed partial class M68000
     /// after the whole transfer**: any fault leaves it where it stood, and `MOVEM.l (A0)+,A0` takes
     /// the address because `popm6` runs after the loads.
     /// </summary>
-    async ValueTask MovemPostIncrementAsync(ushort op)
+    async SimTask MovemPostIncrementAsync(ushort op)
     {
         int size = (op & 0x0040) != 0 ? 2 : 1;
         int reg = FtuRegister;
@@ -6881,7 +6881,7 @@ public sealed partial class M68000
     /// leaves in `m_aluo` otherwise. A register's 2 clocks when it holds are `nbcr3`'s; when it does
     /// not, `roaw2` is the store and the instruction's read in one state, at 4.
     /// </summary>
-    async ValueTask SetConditionAsync(ushort op)
+    async SimTask SetConditionAsync(ushort op)
     {
         int mode = FtuMode;
         int reg = FtuRegister;
@@ -6948,7 +6948,7 @@ public sealed partial class M68000
     /// between the read and the store, which the handler charged as an `IdleAsync` and which is the
     /// residue row 81 closed — never on the fault path.
     /// </summary>
-    async ValueTask TestAndSetAsync(ushort op)
+    async SimTask TestAndSetAsync(ushort op)
     {
         int mode = FtuMode;
         int reg = FtuRegister;
@@ -7055,7 +7055,7 @@ public sealed partial class M68000
     /// register is 6 clocks — `nbcr2`'s read and `nbcr3`'s idle 2 — and memory is the EA block's,
     /// the read `asbb6`, and the store `morw2`.
     /// </summary>
-    async ValueTask NegateBcdAsync(ushort op)
+    async SimTask NegateBcdAsync(ushort op)
     {
         int mode = FtuMode;
         int reg = FtuRegister;
@@ -7130,7 +7130,7 @@ public sealed partial class M68000
     /// and the destination's byte (both before either is written, the source first) around `asbb1`'s
     /// 2 clocks and the ALU's own state.
     /// </summary>
-    async ValueTask AddBcdAsync(ushort op)
+    async SimTask AddBcdAsync(ushort op)
     {
         int sourceReg = op & 0x7;
         int destinationReg = (op >> 9) & 0x7;
@@ -7212,7 +7212,7 @@ public sealed partial class M68000
     /// `ABCD` has `alu_abcd8`), and a state may be named once in a method, so the mnemonics are two
     /// methods — `bcsr2`'s ruling in the bit operations, one family over.
     /// </summary>
-    async ValueTask SubtractBcdAsync(ushort op)
+    async SimTask SubtractBcdAsync(ushort op)
     {
         int sourceReg = op & 0x7;
         int destinationReg = (op >> 9) & 0x7;
@@ -7311,7 +7311,7 @@ public sealed partial class M68000
     /// `EXG` — `exge1` (the two register reads, 0 clocks), `exge2` (both writes and the instruction's
     /// read, 4) and `rcal3` (`m_ird = m_ir; m_au = m_pc + 2`, the 2 clocks after it).
     /// </summary>
-    async ValueTask ExchangeAsync(ushort op)
+    async SimTask ExchangeAsync(ushort op)
     {
         int rx = (op >> 9) & 0x7;
         int ry = op & 0x7;
@@ -7382,7 +7382,7 @@ public sealed partial class M68000
     /// (`leax0` 2, the index word's read, `leax4` 2, the pair) and `(xxx).l` 12 (two address words and
     /// the pair).
     /// </summary>
-    async ValueTask LeaAsync(ushort op)
+    async SimTask LeaAsync(ushort op)
     {
         int mode = FtuMode;
         int reg = FtuRegister;
@@ -7515,7 +7515,7 @@ public sealed partial class M68000
     /// lands **before** the two stores for the effective-address classes and **after** them for the
     /// two absolutes, and that placement is the port.
     /// </summary>
-    async ValueTask PeaAsync(ushort op)
+    async SimTask PeaAsync(ushort op)
     {
         int mode = FtuMode;
         int reg = FtuRegister;
@@ -7716,7 +7716,7 @@ public sealed partial class M68000
     /// value — which is why the plain two-operand row used to claim the family and charge it
     /// (`M68000.Timing.cs`'s `case 0x7` stands above it for that reason).
     /// </summary>
-    async ValueTask MoveQuickAsync(ushort op)
+    async SimTask MoveQuickAsync(ushort op)
     {
         int data = op & 0xFF;
         if (data >= 0x80)
@@ -7734,7 +7734,7 @@ public sealed partial class M68000
     /// `SWAP Dn` — `swap1` is the exchange's first half and its flags, `swap2` the register's commit
     /// and the second half of the flags with the instruction's one read. No idle, 4 clocks.
     /// </summary>
-    async ValueTask SwapAsync(ushort op)
+    async SimTask SwapAsync(ushort op)
     {
         int reg = FtuRegister;
         uint operand = _d[reg];
@@ -7762,7 +7762,7 @@ public sealed partial class M68000
     /// (<see cref="MoveFromUserStackAsync"/>), which is why it is named in both methods — the ROM has
     /// it in both listings.
     /// </summary>
-    async ValueTask ExtendLongAsync(ushort op)
+    async SimTask ExtendLongAsync(ushort op)
     {
         int reg = FtuRegister;
 
@@ -7781,7 +7781,7 @@ public sealed partial class M68000
     /// <see cref="LeaAsync"/>, and its destination here is `m_da[15]`: the ROM draws no state of its
     /// own for this move, so neither does this method.
     /// </summary>
-    async ValueTask MoveToUserStackAsync(ushort op)
+    async SimTask MoveToUserStackAsync(ushort op)
     {
         // lusp1 (2f5)  m_aob = m_au; m_ir = m_irc; m_movemr = m_dbin; m_pc = m_au; m_at = m_da[ry]
         //              m_ftu = m_dbin                                                                 0
@@ -7793,7 +7793,7 @@ public sealed partial class M68000
     /// register with the instruction's one read (4 clocks, no idle). The value is the whole 32 bits:
     /// the state's `m_da[ry] = m_at` has no size field.
     /// </summary>
-    async ValueTask MoveFromUserStackAsync(ushort op)
+    async SimTask MoveFromUserStackAsync(ushort op)
     {
         //   ours: the two states' latch and commit are one local and one `SetA` — `m_dcr`/`m_at` of
         //   susp1 are the value read out of `m_da[15]`, and extr2's `m_da[ry] = m_at` is the write.
@@ -7817,7 +7817,7 @@ public sealed partial class M68000
     /// `m_au = ext32(m_dbin) + m_da[ry]`) — never the old one.
     /// </para>
     /// </summary>
-    async ValueTask LinkAsync(ushort op)
+    async SimTask LinkAsync(ushort op)
     {
         int reg = FtuRegister;
 
@@ -7866,7 +7866,7 @@ public sealed partial class M68000
     /// `STOP` is `n 4` alone, and `--trace` reads `n 4` on both sides now.
     /// </para>
     /// </summary>
-    async ValueTask StopAsync(ushort op)
+    async SimTask StopAsync(ushort op)
     {
         if (!Supervisor)
         {
@@ -7901,7 +7901,7 @@ public sealed partial class M68000
     /// <see cref="CheckAsync"/>), so this read is the family's only divergence from its listing.
     /// </para>
     /// </summary>
-    async ValueTask TrapOnOverflowAsync(ushort op)
+    async SimTask TrapOnOverflowAsync(ushort op)
     {
         //   ours: `m_isr` is MAME's own copy of the status register; this core tests `_sr`, the one the
         //   machine's flags live in.
@@ -7929,7 +7929,7 @@ public sealed partial class M68000
     /// the queue behind it. Four reads and 16 clocks, no idle — and an odd target faults on `rts3`'s
     /// read, which is the state whose 4 the return owes (`ChargeAbortedReadAsync`, 1 237 records).
     /// </summary>
-    async ValueTask ReturnFromSubroutineAsync(ushort op)
+    async SimTask ReturnFromSubroutineAsync(ushort op)
     {
         //   ours: the pair is one `ReadLongAsync` — the high word at the stack pointer, the low one at
         //   `SP + 2`, merged as `set_16h`/`merge_16_32` do.
@@ -7964,7 +7964,7 @@ public sealed partial class M68000
     /// happen afterwards. `RTE` tests privilege before its first access; `RTR` does not.
     /// </para>
     /// </summary>
-    async ValueTask ReturnFromInterruptAsync(ushort op)
+    async SimTask ReturnFromInterruptAsync(ushort op)
     {
         bool fromException = op == 0x4E73;
 
@@ -8040,7 +8040,7 @@ public sealed partial class M68000
     /// has <b>no</b> record: every one of the file's 2 500 has a counter of 40 or more.
     /// </para>
     /// </summary>
-    async ValueTask DecrementAndBranchAsync(ushort op)
+    async SimTask DecrementAndBranchAsync(ushort op)
     {
         int reg = FtuRegister;
 

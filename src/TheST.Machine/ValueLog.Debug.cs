@@ -59,7 +59,7 @@ public sealed partial class ValueLog
         Log(new InvalidOperationException($"ASSERTION 8 failed — {Channel.Name}: {detail} (#43 rule 3; design/scheduler.md §4)"));
 
     // A chip's coroutine is launched fire-and-forget (`_ = Run()`), so an exception thrown inside it is
-    // captured in a ValueTask nobody observes and the machine simply stops doing work — a stall, not a
+    // captured in a SimTask nobody observes and the machine simply stops doing work — a stall, not a
     // failure. Printing before throwing makes a window violation visible in the harness log.
     static InvalidOperationException Log(InvalidOperationException failure)
     {

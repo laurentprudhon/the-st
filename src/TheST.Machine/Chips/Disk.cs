@@ -386,7 +386,7 @@ public sealed class Disk : Chip, IFdcSignals
     // last byte's instant is the only date the FIFO needs, and RDY is the four microseconds after it.
     // =========================================================================================
 
-    async ValueTask Run()
+    async SimTask Run()
     {
         while (true)
         {
@@ -429,7 +429,7 @@ public sealed class Disk : Chip, IFdcSignals
         return live;
     }
 
-    async ValueTask Serve()
+    async SimTask Serve()
     {
         if (_fdc.Transfer is not { } transfer || transfer.Start == _servedTransfer)
         {
@@ -503,7 +503,7 @@ public sealed class Disk : Chip, IFdcSignals
     /// same bytes at the same instants — and is where the two-buffer grant would be measured.
     /// </para>
     /// </summary>
-    async ValueTask Supply()
+    async SimTask Supply()
     {
         if (_fdc.WriteTransfer is not { } transfer || transfer.Start == _servedWrite)
         {

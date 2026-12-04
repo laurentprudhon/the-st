@@ -621,7 +621,7 @@ public sealed class Controllers : Chip, IAciaSignals
     // three.
     // =========================================================================================
 
-    async ValueTask Run()
+    async SimTask Run()
     {
         _nextColumn = Clock + ColumnTicks;
         _nextSecond = Clock + SecondTicks;

@@ -252,3 +252,34 @@ struck it: clause 4 now says a runtime regression is met by pinning the last wor
 against a .NET 11 miss survives while the falsified condition (*"unavailable or unhelpful"*) does not. What the measurement does settle is that .NET
 11's runtime is not a bet any more — it is the largest single perf result the project has landed, and it
 cost the source nothing (FINDINGS §19).
+
+## Revision — 2026-12-04, tickets #167 and #168: the coroutine is the project's own builder
+
+The 2026-11-15 revision recorded that .NET 11's runtime-async was worth 23 % of the frame. This
+revision records what replaced it, on the owner's ruling (Decision 1A, 2026-12-04): the machine's
+`async` methods return `SimTask`/`SimTask<T>`, a `[AsyncMethodBuilder]` pair in
+`src/TheST.Machine/SimTask.cs`, and `<Features>runtime-async=on</Features>` is gone from the project
+file.
+
+- **What it is.** `ISimContinuation` replaces `Action`, so no delegate is allocated on a suspension;
+  `ISimAwaiter` replaces `ICriticalNotifyCompletion` on the awaiters the engine hands out, so a struct
+  awaiter is never boxed; and each `async` method's state machine lives in a pooled
+  `Box<TStateMachine>` drawn from an intrusive free list per state-machine type. The source stays
+  ordinary `async`/`await` — the only visible change at a coroutine is its return type.
+- **What it measured.** #168's six alternating Release pairs, `boot --frames 1400`, `frame_n = 936`,
+  against the `#166`-corrected parent: **−3.75 ms overall / −4.10 ms on the desktop (6/6)**,
+  10.45 → 6.72 ms overall, `alloc_mb_per_frame` **10.56 → 0.00**, `gc_ms_per_frame` 0.16 → 0.00, with
+  both folds, every machine counter and 317,500 / 317,500 MAME instructions unchanged.
+- **The pool is process-wide, on purpose (Decision 2A).** `s_free` and the pending-continuation slot
+  are plain statics: **one `Machine` at a time per process is the documented assumption**, and
+  `[ThreadStatic]` measured +0.41 ms a frame (6/6) for a parallel-multi-machine isolation that no test
+  path needs. Two machines run concurrently on two threads would corrupt both pools. That is the
+  trade, written here rather than discovered later.
+- **The cold-start cost is real and bounded.** The builder generates about 121 distinct state-machine
+  types per process, so Tier-0 → Tier-1 compilation over the first ~50 frames costs ~0.15 s once. The
+  study's cold-start window (`--frames 60`, both sides with `--ring` guarded) read 14.70 ms a frame
+  against the parent's 16.12 for the full landing; the cost belongs to this lowering and does not
+  compound. Steady state is the number the gate measures, after one warm-up frame.
+- **The ADR's own sentence is unchanged.** .NET 11 remains the runtime — the language, the GC and the
+  toolchain are still the bet — and the falsifier's resolution (pin the last working 11.x on a runtime
+  regression) still stands. What changes is only how *this project's* assemblies lower `async`.

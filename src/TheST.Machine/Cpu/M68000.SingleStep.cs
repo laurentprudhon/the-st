@@ -115,7 +115,7 @@ public sealed partial class M68000
         /// interrupt sampling, no STOP wait. The instruction counter and the observer see it exactly as the
         /// machine's loop would, and the closing steps are the same ones (one fetch, then the shift).
         /// </summary>
-        public static async ValueTask StepAsync(M68000 cpu)
+        public static async SimTask StepAsync(M68000 cpu)
         {
             ushort opcode = cpu._ird;
             cpu.Emulator.ExecutingWord = opcode;

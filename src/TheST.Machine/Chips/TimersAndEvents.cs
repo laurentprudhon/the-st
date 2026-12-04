@@ -14,6 +14,10 @@ namespace TheST.Machine.Chips;
 public sealed class TimersAndEvents : Chip, IGpipPins
 {
     readonly Machine _machine;
+    readonly ValueLog _selectLog;
+    readonly ValueLog _deLog;
+    readonly ValueLog _sintLog;
+    readonly ValueLog _fdintLog;
     readonly SystemControlUnit _scu;
 
     readonly byte[] _r = new byte[0x40];      // the byte register file, index = low address byte
@@ -79,6 +83,10 @@ public sealed class TimersAndEvents : Chip, IGpipPins
         : base(engine, id, "TimersAndEvents")
     {
         _machine = machine;
+        _selectLog = engine.Log(Wires.MfpSelect);
+        _deLog = engine.Log(Wires.De);
+        _sintLog = engine.Log(Wires.SoundFrameEnd);
+        _fdintLog = engine.Log(Wires.FloppyDone);
         _scu = scu;
         Reset();
     }
@@ -138,11 +146,11 @@ public sealed class TimersAndEvents : Chip, IGpipPins
         _ = Run();
     }
 
-    async ValueTask Run()
+    async SimTask Run()
     {
         while (true)
         {
-            ValueLog select = Engine.Log(Wires.MfpSelect);
+            ValueLog select = _selectLog;
             int index = select.IndexAfter(_selectSeq);
 
             if (index >= 0 && index < select.Count && select[index].Instant <= Clock)
@@ -218,7 +226,7 @@ public sealed class TimersAndEvents : Chip, IGpipPins
     /// </summary>
     void ApplyInputs()
     {
-        ValueLog de = Engine.Log(Wires.De);
+        ValueLog de = _deLog;
         for (int index = de.IndexAfter(_deSeq); index >= 0 && index < de.Count; index = de.IndexAfter(_deSeq))
         {
             Record record = de[index];
@@ -235,7 +243,7 @@ public sealed class TimersAndEvents : Chip, IGpipPins
             _deSeq = record.Seq;
         }
 
-        ValueLog sint = Engine.Log(Wires.SoundFrameEnd);
+        ValueLog sint = _sintLog;
         for (int index = sint.IndexAfter(_sintSeq); index >= 0 && index < sint.Count; index = sint.IndexAfter(_sintSeq))
         {
             Record record = sint[index];
@@ -261,7 +269,7 @@ public sealed class TimersAndEvents : Chip, IGpipPins
         // needed #140's two halves under it: the FDC refusing what it cannot do on an empty drive,
         // and the ACSI probe reaching the port instead of the FDC — without them a floppy interrupt
         // during the probe was read as a hard-disk answer nothing could retire.
-        ValueLog fdint = Engine.Log(Wires.FloppyDone);
+        ValueLog fdint = _fdintLog;
         for (int index = fdint.IndexAfter(_fdintSeq); index >= 0 && index < fdint.Count; index = fdint.IndexAfter(_fdintSeq))
         {
             Record record = fdint[index];

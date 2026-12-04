@@ -76,6 +76,7 @@ public sealed partial class SystemControlUnit : Chip
     const int Registers = 0;
 
     readonly Ram _ram;
+    readonly ValueLog _busLog;
     readonly Rom _rom;
     readonly Machine _machine;
 
@@ -127,6 +128,7 @@ public sealed partial class SystemControlUnit : Chip
     {
         _machine = machine;
         _ram = ram;
+        _busLog = engine.Log(Wires.Bus);
         _rom = rom;
         Pads = new Pins(this);
         Reset();
@@ -189,7 +191,7 @@ public sealed partial class SystemControlUnit : Chip
         _ = Run();
     }
 
-    async ValueTask Run()
+    async SimTask Run()
     {
         BeginLine(0);
 
@@ -207,9 +209,11 @@ public sealed partial class SystemControlUnit : Chip
                 ConsumeSoundRequest();
             }
 
-            while (NextEvent() <= Clock)
+            long due = NextEvent();
+            while (due <= Clock)
             {
                 HandleEvent(Clock);
+                due = NextEvent();
             }
 
             if (_answerInstant >= 0 && Clock >= _answerInstant)
@@ -223,13 +227,20 @@ public sealed partial class SystemControlUnit : Chip
                 _assertionSeq = -1;
             }
 
-            long due = NextEvent();
-            await WaitFor(
-                _answerInstant >= 0 ? Math.Min(due, _answerInstant) : due,
-                Wires.Bus, _busSeenSeq,
-                SoundEnabled ? Wires.SoundRequest : default, _sreqSeq,
-                default, 0,
-                default, 0);
+            long wakeAt = _answerInstant >= 0 && _answerInstant < due ? _answerInstant : due;
+            if (SoundEnabled)
+            {
+                await WaitFor(
+                    wakeAt,
+                    Wires.Bus, _busSeenSeq,
+                    Wires.SoundRequest, _sreqSeq,
+                    default, 0,
+                    default, 0);
+            }
+            else
+            {
+                await WaitFor(wakeAt, Wires.Bus, _busSeenSeq);
+            }
         }
     }
 
@@ -239,7 +250,7 @@ public sealed partial class SystemControlUnit : Chip
     /// </summary>
     void ConsumeBusRecords()
     {
-        ValueLog bus = Engine.Log(Wires.Bus);
+        ValueLog bus = _busLog;
 
         for (int index = bus.IndexAfter(_busSeenSeq); index >= 0 && index < bus.Count; index++)
         {
@@ -550,7 +561,7 @@ public sealed partial class SystemControlUnit : Chip
 
     void PerformBusCycle(long instant)
     {
-        ValueLog log = Engine.Log(Wires.Bus);
+        ValueLog log = _busLog;
         int at = log.IndexAt(_assertionSeq);
         if (at < 0 || at + 3 >= log.Count)
         {

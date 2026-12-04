@@ -552,7 +552,7 @@ public sealed class Floppy : Chip
     // write appends is the chip's own bus wake — or on the motor's stop date, whichever is first.
     // =========================================================================================
 
-    async ValueTask Run()
+    async SimTask Run()
     {
         while (true)
         {
@@ -610,7 +610,7 @@ public sealed class Floppy : Chip
         return log.Count > 0 && log[log.Count - 1].Seq > _commandSeq;
     }
 
-    async ValueTask Execute(ushort command)
+    async SimTask Execute(ushort command)
     {
         long at = _pendingAt;
         Commands++;
@@ -672,7 +672,7 @@ public sealed class Floppy : Chip
     // Type I — Restore, Seek, Step, Step In, Step Out.
     // =========================================================================================
 
-    async ValueTask TypeOne(ushort command, long at)
+    async SimTask TypeOne(ushort command, long at)
     {
         int operation = command >> 4;
         int rate = StepMilliseconds(command & 3);
@@ -797,7 +797,7 @@ public sealed class Floppy : Chip
     // discovers by arithmetic and then waits out the same four revolutions when the field is absent.
     // =========================================================================================
 
-    async ValueTask ReadSector(ushort command, long at)
+    async SimTask ReadSector(ushort command, long at)
     {
         bool keepMotor = (command & 0x08) != 0;
         bool settling = (command & 0x04) != 0;
@@ -906,7 +906,7 @@ public sealed class Floppy : Chip
     // command's end (`design/disk-drive-model.md` §4), the same rule as the read's handful of wakes.
     // =========================================================================================
 
-    async ValueTask WriteSector(ushort command, long at)
+    async SimTask WriteSector(ushort command, long at)
     {
         bool multiple = (command & 0x10) != 0;
         bool keepMotor = (command & 0x08) != 0;
@@ -1106,7 +1106,7 @@ public sealed class Floppy : Chip
     // A byte the software is late with is written as zero (the datasheet), never a wrap.
     // =========================================================================================
 
-    async ValueTask WriteTrack(ushort command, long at)
+    async SimTask WriteTrack(ushort command, long at)
     {
         bool keepMotor = (command & 0x08) != 0;   // h; the block's low bits are accepted, not decoded
 
@@ -1241,7 +1241,7 @@ public sealed class Floppy : Chip
     /// <summary>
     /// Type III — Read Address: the first ID field that passes its CRC is delivered as six bytes.
     /// </summary>
-    async ValueTask ReadAddress(ushort command, long at)
+    async SimTask ReadAddress(ushort command, long at)
     {
         bool keepMotor = (command & 0x08) != 0;
 
@@ -1289,7 +1289,7 @@ public sealed class Floppy : Chip
     // Type IV — Force Interrupt, and the two-branch status rule the datasheet states.
     // =========================================================================================
 
-    async ValueTask ForceInterrupt(ushort command, long at)
+    async SimTask ForceInterrupt(ushort command, long at)
     {
         _aborted = true;              // whatever was running stops here
 
@@ -1335,7 +1335,7 @@ public sealed class Floppy : Chip
     /// The motor rule: with <c>h</c> = 0 and <c>MO</c> low the chip waits six revolutions before it
     /// executes the command. Returns the instant work may start, or −1 when a newer command arrived.
     /// </summary>
-    async ValueTask<long> SpinUp(long at)
+    async SimTask<long> SpinUp(long at)
     {
         if (_drive.RevolutionTicks <= 0)
         {
@@ -1403,7 +1403,7 @@ public sealed class Floppy : Chip
     }
 
     /// <summary>Suspends until <paramref name="instant"/> unless a newer command arrives first.</summary>
-    async ValueTask<bool> SettleAt(long instant)
+    async SimTask<bool> SettleAt(long instant)
     {
         if (instant > Clock)
         {
@@ -1509,7 +1509,7 @@ public sealed class Floppy : Chip
     /// Found. That instant is the falsifier's "a missing ID times out at four revolutions" — the
     /// search's own deadline, not a lookup miss.
     /// </summary>
-    async ValueTask RecordNotFound(long start, bool keepMotor)
+    async SimTask RecordNotFound(long start, bool keepMotor)
     {
         long deadline = start + SearchRevolutions * _drive.RevolutionTicks;
         if (!await SettleAt(deadline))

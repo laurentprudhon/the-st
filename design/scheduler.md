@@ -46,6 +46,41 @@ in its slot: yes. Bus turnaround where I sample the value I just drove: yes. Eve
 to its next read, or — in an iteration with no read — to a `WriteAndWait`. An iteration with no
 suspension at all is a bug, and the debug write cap per resume says so.
 
+### 1a. The lowering, and the engine's fast paths (#167, #168)
+
+`async` here means `SimTask`: the five verbs above are awaited exactly as before, and a coroutine's
+signature says `async SimTask` / `async SimTask<T>` where it used to say `ValueTask`. The builder is
+`src/TheST.Machine/SimTask.cs` and the source never names it anywhere else.
+
+- **One state machine per `async` method, pooled.** `ISimContinuation` replaces `Action`, so a
+  suspension allocates no delegate; `ISimAwaiter` replaces the runtime's awaiter interface, so the
+  struct awaiters `WaitFor`, `WriteAndWait` and `ReadAt` hand out are never boxed; and a suspension
+  parks a `Box<TStateMachine>` drawn from an intrusive free list per state-machine type, which the
+  resume calls `MoveNext()` on.
+- **The pool is one per process, not per thread** (Decision 2A, 2026-12-04): **one `Machine` runs at a
+  time per process.** A second machine driven concurrently on another thread would corrupt both pools.
+  `[ThreadStatic]` is the shape to reach for if that assumption ever changes; it measured +0.41 ms a
+  frame to avoid.
+- **`SimNode.Version` is the completion test, not `_node is null`.** A caller that stores a task handle
+  across `Engine.Run` and polls `IsCompleted` afterwards — the single-step driver, and therefore every
+  MAME corpus case — would otherwise read the recycled node and see `false` after completion.
+- **The fast paths change *where* a resume waits, never *when* it fires.**
+  - `_imm`, a 16-slot power-of-two same-instant FIFO, draining resumes at `instant == MachineTime`
+    before the heap queue: measured, 99.9 % of instants carry exactly that entry (`21 759 287` of
+    `21 790 369`).
+  - `_datedList` plus `_minDateInstant`, so a batch's minimum over the chips' own dates is a cached
+    pass over a dense array instead of two walks across all nine chips per instant.
+  - `SubscriberSet` embedded on the `ValueLog` with a one-subscriber inline case, so
+    `AppendRecordAndFire` looks up each channel table once.
+  - `Resume` pooled, and its `Reason` behind `#if DEBUG`: in Release the field was 32 bytes of an 80-byte
+    object read only by a Debug instrument.
+  - `WaitForOneAwaiter` (32 bytes) and `WaitUntilAwaiter` (24 bytes) beside the four-channel
+    `WaitForAwaiter` (88), because 98 % of waits name zero or one channel.
+- **The invariant all of it keeps:** same records, same instants, same order. An entry taken from
+  `_imm` or from the heap queue still sets the chip's clock to the instant before running it, still
+  clears the losing date, and still runs the chip to its next suspension. The fold pair, the corpus and
+  the witnesses are the proof, and #168 landed them byte-identical.
+
 ## 2. The queue
 
 Two entry kinds only (ADR 0006):

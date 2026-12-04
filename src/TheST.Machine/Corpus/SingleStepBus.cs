@@ -66,7 +66,7 @@ public sealed class SingleStepBus : Chip
 
     public void Launch() => _ = Run();
 
-    async ValueTask Run()
+    async SimTask Run()
     {
         while (true)
         {

@@ -70,12 +70,15 @@ public abstract class Chip
     /// <summary>The arrival number the date drew when it was armed — its place among same-instant entries.</summary>
     internal long DateSeq { get; private set; }
 
-    internal Action? DateContinuation { get; private set; }
+    internal ISimContinuation? DateContinuation { get; private set; }
 
     /// <summary>True while this chip holds a date of its own. Cleared when any wake resumes it.</summary>
     internal bool HasDate { get; private set; }
 
-    internal void HoldDate(long instant, long seq, Action continuation)
+    /// <summary>Slot inside <c>Engine._datedList</c>, or -1 when not holding a date.</summary>
+    internal int DatedSlot = -1;
+
+    internal void HoldDate(long instant, long seq, ISimContinuation continuation)
     {
         DateInstant = instant;
         DateSeq = seq;
@@ -84,9 +87,9 @@ public abstract class Chip
     }
 
     /// <summary>Takes the held date and clears it — the one caller is the engine, when it fires.</summary>
-    internal Action TakeDate()
+    internal ISimContinuation TakeDate()
     {
-        Action continuation = DateContinuation!;
+        ISimContinuation continuation = DateContinuation!;
         DateContinuation = null;
         HasDate = false;
         return continuation;
@@ -161,9 +164,10 @@ public abstract class Chip
     /// <c>await WaitFor(t, wire)</c> — whichever comes first: the wire's next record, or the date. The
     /// shape a chip with a counter and an input needs, and the reason the engine arms several wakes.
     /// </summary>
-    protected WaitForAwaiter WaitFor(long instant, Channel channel, long afterSeq = long.MinValue)
-        => new(this, channel, instant, afterSeq, default, long.MinValue, default, long.MinValue,
-            default, long.MinValue);
+    protected WaitForOneAwaiter WaitFor(long instant, Channel channel, long afterSeq = long.MinValue)
+        => new(this, channel, instant, afterSeq);
+
+    protected WaitUntilAwaiter WaitUntil(long instant) => new(this, instant);
 
     /// <summary>
     /// <c>await WaitFor(t, wire1, after1, wire2, after2, wire3, after3, wire4, after4)</c> — the date
@@ -196,7 +200,7 @@ public abstract class Chip
 /// <see cref="Channel"/> whose id is 0 is an absent input — id 0 belongs to the synthetic fixture's
 /// wire, so no real wire can ever answer to it.
 /// </summary>
-public readonly struct WaitForAwaiter : System.Runtime.CompilerServices.ICriticalNotifyCompletion
+public readonly struct WaitForAwaiter : ISimAwaiter
 {
     readonly Chip _chip;
     readonly Channel _channel;
@@ -242,16 +246,18 @@ public readonly struct WaitForAwaiter : System.Runtime.CompilerServices.ICritica
     {
     }
 
-    public void OnCompleted(Action continuation) =>
+    public void Register(ISimContinuation continuation) =>
         _chip.Engine.WaitForEither(
             _chip, _instant, _channel, _afterSeq, _second, _secondSeq, _third, _thirdSeq, _fourth, _fourthSeq,
             continuation);
+
+    public void OnCompleted(Action continuation) => Register(new ActionContinuation(continuation));
 
     public void UnsafeOnCompleted(Action continuation) => OnCompleted(continuation);
 }
 
 /// <summary>The awaiter of <c>await WriteAndWait</c>. It always suspends — that is what it is for.</summary>
-public readonly struct WriteAndWaitAwaiter : System.Runtime.CompilerServices.ICriticalNotifyCompletion
+public readonly struct WriteAndWaitAwaiter : ISimAwaiter
 {
     readonly Chip _chip;
     readonly long _instant;
@@ -277,8 +283,10 @@ public readonly struct WriteAndWaitAwaiter : System.Runtime.CompilerServices.ICr
     {
     }
 
-    public void OnCompleted(Action continuation)
+    public void Register(ISimContinuation continuation)
         => _chip.Engine.SuspendForWriteAndWait(_chip, _instant, _channel, _mask, _value, continuation);
+
+    public void OnCompleted(Action continuation) => Register(new ActionContinuation(continuation));
 
     public void UnsafeOnCompleted(Action continuation) => OnCompleted(continuation);
 }
@@ -288,7 +296,7 @@ public readonly struct WriteAndWaitAwaiter : System.Runtime.CompilerServices.ICr
 /// chip's own clock completes without a queue entry, an allocation or a suspension (measured at 6.79 ns
 /// by #8). A device model that suspends always is the bug this path exposes.
 /// </summary>
-public readonly struct ReadAtAwaiter : System.Runtime.CompilerServices.ICriticalNotifyCompletion
+public readonly struct ReadAtAwaiter : ISimAwaiter
 {
     readonly Chip _chip;
     readonly long _instant;
@@ -325,8 +333,10 @@ public readonly struct ReadAtAwaiter : System.Runtime.CompilerServices.ICritical
 
     public ushort GetResult() => _chip.Engine.ValueAt(_channel, _instant);
 
-    public void OnCompleted(Action continuation)
+    public void Register(ISimContinuation continuation)
         => _chip.Engine.SuspendForReadAt(_chip, _instant, continuation);
+
+    public void OnCompleted(Action continuation) => Register(new ActionContinuation(continuation));
 
     public void UnsafeOnCompleted(Action continuation) => OnCompleted(continuation);
 }
@@ -336,7 +346,7 @@ public readonly struct ReadAtAwaiter : System.Runtime.CompilerServices.ICritical
 /// value is on the stack and no subscription is registered — which is what stops a write from firing a
 /// subscription it created itself (ADR 0008 §1).
 /// </summary>
-public readonly struct ReadNextAwaiter : System.Runtime.CompilerServices.ICriticalNotifyCompletion
+public readonly struct ReadNextAwaiter : ISimAwaiter
 {
     readonly Chip _chip;
     readonly long _from;
@@ -356,8 +366,62 @@ public readonly struct ReadNextAwaiter : System.Runtime.CompilerServices.ICritic
 
     public ushort GetResult() => _chip.Engine.Log(_channel).NextValue(_from);
 
-    public void OnCompleted(Action continuation)
+    public void Register(ISimContinuation continuation)
         => _chip.Engine.Subscribe(_chip, _channel, _from, continuation);
 
+    public void OnCompleted(Action continuation) => Register(new ActionContinuation(continuation));
+
+    public void UnsafeOnCompleted(Action continuation) => OnCompleted(continuation);
+}
+
+/// <summary>Compact single-channel WaitFor awaiter (32 B vs 88 B, no 2nd/3rd/4th channel checks).</summary>
+public readonly struct WaitForOneAwaiter : ISimAwaiter
+{
+    readonly Chip _chip;
+    readonly Channel _channel;
+    readonly long _instant;
+    readonly long _afterSeq;
+
+    internal WaitForOneAwaiter(Chip chip, Channel channel, long instant, long afterSeq)
+    {
+        _chip = chip;
+        _channel = channel;
+        _instant = instant;
+        _afterSeq = afterSeq;
+    }
+
+    public WaitForOneAwaiter GetAwaiter() => this;
+
+    public bool IsCompleted =>
+        _instant <= _chip.Clock
+        || _chip.Engine.Log(_channel).HasRecordAfter(_afterSeq);
+
+    public void GetResult() { }
+
+    public void Register(ISimContinuation continuation) =>
+        _chip.Engine.WaitForOne(_chip, _instant, _channel, _afterSeq, continuation);
+
+    public void OnCompleted(Action continuation) => Register(new ActionContinuation(continuation));
+    public void UnsafeOnCompleted(Action continuation) => OnCompleted(continuation);
+}
+
+/// <summary>Date-only awaiter: holds a date on the chip with zero wire subscription.</summary>
+public readonly struct WaitUntilAwaiter : ISimAwaiter
+{
+    readonly Chip _chip;
+    readonly long _instant;
+
+    internal WaitUntilAwaiter(Chip chip, long instant)
+    {
+        _chip = chip;
+        _instant = instant;
+    }
+
+    public WaitUntilAwaiter GetAwaiter() => this;
+    public bool IsCompleted => _instant <= _chip.Clock;
+    public void GetResult() { }
+    public void Register(ISimContinuation continuation) =>
+        _chip.Engine.WaitUntil(_chip, _instant, continuation);
+    public void OnCompleted(Action continuation) => Register(new ActionContinuation(continuation));
     public void UnsafeOnCompleted(Action continuation) => OnCompleted(continuation);
 }

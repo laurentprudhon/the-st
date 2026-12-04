@@ -361,7 +361,7 @@ public sealed partial class Engine
 
         foreach (SubscriberSet set in SubscriberSets())
         {
-            foreach (Subscriber subscriber in set.Pending)
+            foreach (Subscriber subscriber in set.AllPending())
             {
                 if (subscriber.Token == subscriber.Chip.WakeToken)
                 {
@@ -423,7 +423,7 @@ public sealed partial class Engine
 
         foreach (SubscriberSet set in SubscriberSets())
         {
-            foreach (Subscriber subscriber in set.Pending)
+            foreach (Subscriber subscriber in set.AllPending())
             {
                 if (ReferenceEquals(subscriber.Chip, chip))
                 {

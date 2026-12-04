@@ -59,6 +59,9 @@ public sealed partial class ValueLog
 
     public Channel Channel { get; }
 
+    /// <summary>Engine's subscriber set for this channel, cached directly on the log to avoid a second table lookup.</summary>
+    internal object? Subscribers;
+
     /// <summary>
     /// True for a log the machine owns, false for a probe a test builds for itself. A verifying log
     /// refuses (in a debug build) to answer from an instant it no longer holds: the answer would be

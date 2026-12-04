@@ -30,6 +30,9 @@ public sealed class Video : Chip
     const int PictureColumns = 640;
 
     readonly Machine _machine;
+    readonly ValueLog _groupLog;
+    readonly ValueLog _deLog;
+    readonly ValueLog _mdLog;
 
     readonly ushort[] _colour = new ushort[ColourColumns * ColourRows];
     readonly ushort[] _mono = new ushort[MonoColumns * MonoRows];
@@ -62,6 +65,9 @@ public sealed class Video : Chip
         : base(engine, id, "Video")
     {
         _machine = machine;
+        _groupLog = engine.Log(Wires.Group);
+        _deLog = engine.Log(Wires.De);
+        _mdLog = engine.Log(Wires.Md);
 
         // mono is paper white on black by default
         Array.Fill(_palette, (ushort)0x0777);
@@ -101,11 +107,11 @@ public sealed class Video : Chip
         _ = Run();
     }
 
-    async ValueTask Run()
+    async SimTask Run()
     {
         while (true)
         {
-            ValueLog groups = Engine.Log(Wires.Group);
+            ValueLog groups = _groupLog;
             int index = groups.IndexAfter(_groupSeq);
 
             if (index < 0 || index >= groups.Count)
@@ -117,7 +123,7 @@ public sealed class Video : Chip
             Record delivery = groups[index];
             _groupSeq = delivery.Seq;
 
-            if (Engine.ValueAt(Wires.De, delivery.Instant) == 0)
+            if (_deLog.ValueAt(delivery.Instant) == 0)
             {
                 continue;   // a group outside the window paints nothing
             }
@@ -212,7 +218,7 @@ public sealed class Video : Chip
         // the four words the System Control Unit put on MD0–MD15 at this instant. Four records, not
         // one: the ring's capacity covers four words plus the base, and this is the read that makes
         // `MD`'s floor five rather than one (FINDINGS §10).
-        ValueLog md = Engine.Log(Wires.Md);
+        ValueLog md = _mdLog;
         int first = md.IndexAtOrBefore(instant) - 3;
         if (first < 0)
         {

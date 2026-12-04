@@ -110,14 +110,36 @@ public sealed partial class Engine
     public void Add(Chip chip) => _chips.Add(chip);
 
     /// <summary>The append-only log of a wire or of a chip's internal register. Created on first use.</summary>
+    [System.Runtime.CompilerServices.MethodImpl(System.Runtime.CompilerServices.MethodImplOptions.AggressiveInlining)]
     public ValueLog Log(Channel channel)
     {
         if (channel.Kind == ChannelKind.Wire)
         {
-            EnsureSlots(ref _wireLogs, channel.Id);
-            return _wireLogs[channel.Id] ??= NewLog(channel);
+            ValueLog?[] table = _wireLogs;
+            int id = channel.Id;
+            if ((uint)id < (uint)table.Length)
+            {
+                ValueLog? existing = table[id];
+                if (existing is not null)
+                {
+                    return existing;
+                }
+            }
+
+            return LogWireSlow(channel);
         }
 
+        return LogInternal(channel);
+    }
+
+    ValueLog LogWireSlow(Channel channel)
+    {
+        EnsureSlots(ref _wireLogs, channel.Id);
+        return _wireLogs[channel.Id] ??= NewLog(channel);
+    }
+
+    ValueLog LogInternal(Channel channel)
+    {
         EnsureSlots(ref _internalLogs, channel.Id);
         return _internalLogs[channel.Id] ??= NewLog(channel);
     }
@@ -206,21 +228,36 @@ public sealed partial class Engine
     /// </summary>
     long NextInstant()
     {
-        long next = _queue.TryPeek(out _, out Key head) ? head.Instant : long.MaxValue;
+        long next = _queue.Count > 0 && _queue.TryPeek(out _, out Key head) ? head.Instant : long.MaxValue;
         if (_datedChips == 0)
         {
             return next;
         }
 
-        foreach (Chip chip in _chips)
+        if (_minDateDirty)
         {
-            if (chip.HasDate && chip.DateInstant < next)
+            RecomputeMinDate();
+        }
+
+        return _minDateInstant < next ? _minDateInstant : next;
+    }
+
+    void RecomputeMinDate()
+    {
+        long min = long.MaxValue;
+        Chip[] dated = _datedList;
+        int count = _datedChips;
+        for (int i = 0; i < count; i++)
+        {
+            long d = dated[i].DateInstant;
+            if (d < min)
             {
-                next = chip.DateInstant;
+                min = d;
             }
         }
 
-        return next;
+        _minDateInstant = min;
+        _minDateDirty = false;
     }
 
     /// <summary>
@@ -233,46 +270,92 @@ public sealed partial class Engine
         int due = 0;
         if (_datedChips > 0)
         {
-            foreach (Chip chip in _chips)
+            if (_minDateDirty)
             {
-                if (chip.HasDate && chip.DateInstant == t)
+                RecomputeMinDate();
+            }
+
+            if (_minDateInstant <= t)
+            {
+                Chip[] dated = _datedList;
+                int count = _datedChips;
+                for (int i = 0; i < count; i++)
                 {
-                    if (due == _dueChips.Length)
+                    Chip chip = dated[i];
+                    if (chip.DateInstant == t)
                     {
-                        Array.Resize(ref _dueChips, _dueChips.Length * 2);
-                    }
+                        if (due == _dueChips.Length)
+                        {
+                            Array.Resize(ref _dueChips, _dueChips.Length * 2);
+                        }
 
-                    // insertion sort by the arrival number: at most a handful of chips, and the dates
-                    // that share an instant are rare enough that this is cheaper than any structure
-                    int at = due++;
-                    while (at > 0 && _dueChips[at - 1].DateSeq > chip.DateSeq)
-                    {
-                        _dueChips[at] = _dueChips[at - 1];
-                        at--;
-                    }
+                        // insertion sort by the arrival number: at most a handful of chips, and the dates
+                        // that share an instant are rare enough that this is cheaper than any structure
+                        int at = due++;
+                        while (at > 0 && _dueChips[at - 1].DateSeq > chip.DateSeq)
+                        {
+                            _dueChips[at] = _dueChips[at - 1];
+                            at--;
+                        }
 
-                    _dueChips[at] = chip;
+                        _dueChips[at] = chip;
+                    }
                 }
             }
         }
 
+        _draining = true;
         int next = 0;
         while (true)
         {
-            bool queued = _queue.TryPeek(out Entry? entry, out Key key) && key.Instant == t;
+            bool imm = _immCount > 0;
             bool dated = next < due;
-            if (!queued && !dated)
+            Key key = default;
+            bool queued = _queue.Count > 0 && _queue.TryPeek(out _, out key) && key.Instant == t;
+
+            if (!imm && !dated && !queued)
             {
+                _draining = false;
                 return;
             }
 
-            if (dated && (!queued || _dueChips[next].DateSeq < key.Seq))
+            // Pick smallest Seq among the (at most 3) ready sources at instant t
+            long bestSeq = long.MaxValue;
+            int pick = 0; // 1 = dated, 2 = imm, 3 = queued
+
+            if (dated)
             {
-                ExecuteDate(_dueChips[next++], t);
-                continue;
+                bestSeq = _dueChips[next].DateSeq;
+                pick = 1;
             }
 
-            Execute(_queue.Dequeue(), t);
+            if (imm)
+            {
+                long immSeq = _imm[_immHead].Seq;
+                if (immSeq < bestSeq)
+                {
+                    bestSeq = immSeq;
+                    pick = 2;
+                }
+            }
+
+            if (queued && key.Seq < bestSeq)
+            {
+                pick = 3;
+            }
+
+            if (pick == 2)
+            {
+                ExecuteImmediate(t);
+            }
+            else if (pick == 1)
+            {
+                ExecuteDate(_dueChips[next++], t);
+            }
+            else
+            {
+                Execute(_queue.Dequeue(), t);
+            }
         }
     }
 
@@ -280,30 +363,74 @@ public sealed partial class Engine
     // thousands of batches a frame and a fresh array per batch would be garbage in the hot loop.
     Chip[] _dueChips = new Chip[8];
 
-    // How many chips hold a date of their own. Kept incrementally: NextInstant's whole cost control is
-    // "scan only when this is non-zero".
+    // Dense list of ONLY the chips currently holding a date (typically 2-3 vs all 9 chips),
+    // plus cached minimum date so NextInstant() is O(1) and DrainInstant() skips date scans when t < _minDateInstant.
+    Chip[] _datedList = new Chip[16];
     int _datedChips;
+    long _minDateInstant = long.MaxValue;
+    bool _minDateDirty;
 
     /// <summary>
     /// Holds a chip's date instead of enqueuing it (#40). The arrival number is drawn now, at arm time,
     /// so the date's place among same-instant entries is the one it would have had as a queue entry.
     /// </summary>
-    void HoldDate(Chip chip, long instant, Action continuation)
+    void HoldDate(Chip chip, long instant, ISimContinuation continuation)
     {
         if (!chip.HasDate)
         {
-            _datedChips++;
+            if (_datedChips == _datedList.Length)
+            {
+                Array.Resize(ref _datedList, _datedList.Length * 2);
+            }
+
+            chip.DatedSlot = _datedChips;
+            _datedList[_datedChips++] = chip;
+        }
+        else if (chip.DateInstant == _minDateInstant && instant > _minDateInstant)
+        {
+            _minDateDirty = true;
         }
 
         chip.HoldDate(instant, _arrival++, continuation);
+        if (instant < _minDateInstant)
+        {
+            _minDateInstant = instant;
+        }
+    }
+
+    void RemoveDatedSlot(Chip chip, long oldInstant)
+    {
+        int slot = chip.DatedSlot;
+        int last = --_datedChips;
+        if (slot != last)
+        {
+            Chip moved = _datedList[last];
+            _datedList[slot] = moved;
+            moved.DatedSlot = slot;
+        }
+
+        _datedList[last] = null!;
+        chip.DatedSlot = -1;
+
+        if (_datedChips == 0)
+        {
+            _minDateInstant = long.MaxValue;
+            _minDateDirty = false;
+        }
+        else if (oldInstant == _minDateInstant)
+        {
+            _minDateDirty = true;
+        }
     }
 
     /// <summary>Drops a chip's held date because another wake resumed it first — the losing arm, never enqueued.</summary>
     void DropDate(Chip chip)
     {
-        if (chip.DropDate())
+        if (chip.HasDate)
         {
-            _datedChips--;
+            long oldInstant = chip.DateInstant;
+            chip.DropDate();
+            RemoveDatedSlot(chip, oldInstant);
         }
     }
 
@@ -319,13 +446,14 @@ public sealed partial class Engine
             return;
         }
 
-        _datedChips--;
-        Action continuation = chip.TakeDate();
+        long oldInstant = chip.DateInstant;
+        ISimContinuation continuation = chip.TakeDate();
+        RemoveDatedSlot(chip, oldInstant);
         chip.Disarm();
         chip.Clock = t;
         WakeDispatch(chip, WakeReason.AtDate);
         BeforeResume(chip);
-        continuation();
+        continuation.MoveNext();
         AfterResume(chip);
     }
 
@@ -358,7 +486,7 @@ public sealed partial class Engine
     /// <c>await WriteAndWait(t, …)</c>: the record is appended and the writer resumes at <paramref name="t"/>,
     /// behind whatever that record — and that instant — set running (ADR 0008 §2).
     /// </summary>
-    internal void SuspendForWriteAndWait(Chip chip, long t, Channel channel, ushort mask, ushort value, Action continuation)
+    internal void SuspendForWriteAndWait(Chip chip, long t, Channel channel, ushort mask, ushort value, ISimContinuation continuation)
     {
         OnWriteAndWait(chip, t);
         OnWireWrite(chip, t);
@@ -369,7 +497,7 @@ public sealed partial class Engine
         if (t <= MachineTime)
         {
             AppendRecordAndFire(t, channel, chip.Id, mask, value);
-            Enqueue(new Resume(chip, continuation, t, token, WakeReason.OnOwnWrite(channel)));
+            EnqueueResume(chip, continuation, t, token, WakeReason.OnOwnWrite(channel));
         }
         else
         {
@@ -383,7 +511,7 @@ public sealed partial class Engine
     /// <c>await ReadAt(t, …)</c> — a dated read the chip computed for itself. The date stays in the chip
     /// (#40); a date already reached is the same-instant resume <see cref="WaitForEither"/> would give.
     /// </summary>
-    internal void SuspendForReadAt(Chip chip, long t, Action continuation)
+    internal void SuspendForReadAt(Chip chip, long t, ISimContinuation continuation)
     {
         OnRead(chip, t);
 
@@ -392,7 +520,7 @@ public sealed partial class Engine
 
         if (t <= MachineTime)
         {
-            Enqueue(new Resume(chip, continuation, MachineTime, token, WakeReason.AtDate));
+            EnqueueResume(chip, continuation, MachineTime, token, WakeReason.AtDate);
             return;
         }
 
@@ -403,24 +531,18 @@ public sealed partial class Engine
     /// <c>await ReadNext(from, …)</c> — a subscription. Registration order is firing order; the
     /// round-trip through the wire is the crossing (ADR 0006), never a handshake.
     /// </summary>
-    internal void Subscribe(Chip chip, Channel channel, long from, Action continuation)
+    internal void Subscribe(Chip chip, Channel channel, long from, ISimContinuation continuation)
         => Subscribe(chip, channel, from, continuation, long.MinValue);
 
-    internal void Subscribe(Chip chip, Channel channel, long from, Action continuation, long afterSeq)
+    internal void Subscribe(Chip chip, Channel channel, long from, ISimContinuation continuation, long afterSeq)
     {
         OnRead(chip, from);
 
         long token = chip.Arm();
         Subscriptions++;
 
-        List<Subscriber> subscribers = SubscribersOf(channel).Pending;
-        int index = 0;
-        while (index < subscribers.Count && subscribers[index].From <= from)
-        {
-            index++;   // equal instants keep registration order
-        }
-
-        subscribers.Insert(index, new Subscriber(from, chip, continuation, token, afterSeq));
+        SubscriberSet set = SubscribersOf(channel);
+        set.InsertOrdered(new Subscriber(from, chip, continuation, token, afterSeq));
     }
 
     /// <summary>
@@ -428,9 +550,42 @@ public sealed partial class Engine
     /// wakes are armed under one continuation; the first to fire resumes the chip and the other is
     /// dropped as stale. This is the shape that lets a chip with a counter also answer a wire.
     /// </summary>
-    internal void WaitForEither(Chip chip, long instant, Channel channel, long afterSeq, Action continuation)
-        => WaitForEither(chip, instant, channel, afterSeq, default, long.MinValue, default, long.MinValue,
-            default, long.MinValue, continuation);
+    internal void WaitForOne(Chip chip, long instant, Channel channel, long afterSeq, ISimContinuation continuation)
+    {
+        if (instant <= MachineTime)
+        {
+            EnqueueResume(chip, continuation, MachineTime, chip.WakeToken, WakeReason.AtDate);
+            return;
+        }
+
+        OnRead(chip, instant);
+
+        if (instant != long.MaxValue)
+        {
+            chip.Arm();
+            ReadSuspensions++;
+            HoldDate(chip, instant, continuation);
+        }
+
+        AddSubscriber(chip, channel, afterSeq, continuation);
+    }
+
+    internal void WaitUntil(Chip chip, long instant, ISimContinuation continuation)
+    {
+        if (instant <= MachineTime)
+        {
+            EnqueueResume(chip, continuation, MachineTime, chip.WakeToken, WakeReason.AtDate);
+            return;
+        }
+
+        OnRead(chip, instant);
+        chip.Arm();
+        ReadSuspensions++;
+        HoldDate(chip, instant, continuation);
+    }
+
+    internal void WaitForEither(Chip chip, long instant, Channel channel, long afterSeq, ISimContinuation continuation)
+        => WaitForOne(chip, instant, channel, afterSeq, continuation);
 
     /// <summary>
     /// The same awaiter with **three further** event inputs (a <see cref="Channel"/> id of 0 is an absent
@@ -450,12 +605,12 @@ public sealed partial class Engine
         long thirdSeq,
         Channel fourth,
         long fourthSeq,
-        Action continuation)
+        ISimContinuation continuation)
     {
         if (instant <= MachineTime)
         {
             // a date already reached: resolve on the stack, no wake at all
-            Enqueue(new Resume(chip, continuation, MachineTime, chip.WakeToken, WakeReason.AtDate));
+            EnqueueResume(chip, continuation, MachineTime, chip.WakeToken, WakeReason.AtDate);
             return;
         }
 
@@ -495,28 +650,13 @@ public sealed partial class Engine
     /// the chip and every other arm of the same token goes stale (<see cref="Chip.Armed"/> counts them
     /// all, which is assertion 2's cheap side).
     /// </summary>
-    void AddSubscriber(Chip chip, Channel channel, long afterSeq, Action continuation)
+    void AddSubscriber(Chip chip, Channel channel, long afterSeq, ISimContinuation continuation)
     {
         long token = chip.Arm();
         Subscriptions++;
 
-        List<Subscriber> subscribers = SubscribersOf(channel).Pending;
-
-        // A chip holds at most one pending subscription per (wire, cursor): re-arming the same
-        // afterSeq — what a chip woken by something else does on every resume — replaces the entry
-        // instead of appending a second one. Left to append, a chip woken n times between two records
-        // of a wire leaves n dead entries behind, and the next record tears them out one RemoveAt and
-        // one stale wake at a time (#50: 16 dead `DE` entries a record, 6 400 a frame, on 400 records).
-        for (int index = 0; index < subscribers.Count; index++)
-        {
-            if (subscribers[index].AfterSeq == afterSeq && ReferenceEquals(subscribers[index].Chip, chip))
-            {
-                subscribers[index] = new Subscriber(chip.Clock, chip, continuation, token, afterSeq);
-                return;
-            }
-        }
-
-        subscribers.Add(new Subscriber(chip.Clock, chip, continuation, token, afterSeq));
+        SubscriberSet set = SubscribersOf(channel);
+        set.AddOrReplace(new Subscriber(chip.Clock, chip, continuation, token, afterSeq));
     }
 
     /// <summary>
@@ -537,6 +677,114 @@ public sealed partial class Engine
         AppendRecord(instant, log, chip.Id, 0xFFFF, value);
     }
 
+    struct ImmediateResume
+    {
+        public Chip Chip;
+        public ISimContinuation Continuation;
+        public long Token;
+        public long Seq;
+#if DEBUG
+        public WakeReason Reason;
+#endif
+    }
+
+    ImmediateResume[] _imm = new ImmediateResume[16];
+    int _immHead;
+    int _immTail;
+    int _immCount;
+    bool _draining;
+
+    void ExecuteImmediate(long t)
+    {
+        Pops++;
+        ref ImmediateResume slot = ref _imm[_immHead];
+        Chip chip = slot.Chip;
+        ISimContinuation cont = slot.Continuation;
+        long token = slot.Token;
+#if DEBUG
+        WakeReason reason = slot.Reason;
+#endif
+        slot.Chip = null!;
+        slot.Continuation = null!;
+        _immHead = (_immHead + 1) & (_imm.Length - 1);
+        _immCount--;
+
+        if (token != chip.WakeToken)
+        {
+            StaleWakes++;
+            return;
+        }
+
+        DropDate(chip);
+        chip.Disarm();
+        chip.Clock = t;
+#if DEBUG
+        WakeDispatch(chip, reason);
+#endif
+        BeforeResume(chip);
+        cont.MoveNext();
+        AfterResume(chip);
+    }
+
+    void GrowImmediate()
+    {
+        int oldLen = _imm.Length;
+        var grown = new ImmediateResume[oldLen * 2];
+        for (int i = 0; i < _immCount; i++)
+        {
+            grown[i] = _imm[(_immHead + i) & (oldLen - 1)];
+        }
+        _imm = grown;
+        _immHead = 0;
+        _immTail = _immCount;
+    }
+
+    Resume? _freeResume;
+
+    void EnqueueResume(Chip chip, ISimContinuation continuation, long instant, long token, WakeReason reason)
+    {
+        if (_draining && instant == MachineTime)
+        {
+            if (_immCount == _imm.Length)
+            {
+                GrowImmediate();
+            }
+
+            ref ImmediateResume slot = ref _imm[_immTail];
+            slot.Chip = chip;
+            slot.Continuation = continuation;
+            slot.Token = token;
+            slot.Seq = _arrival++;
+#if DEBUG
+            slot.Reason = reason;
+#endif
+            _immTail = (_immTail + 1) & (_imm.Length - 1);
+            _immCount++;
+            return;
+        }
+
+        Resume? r = _freeResume;
+        if (r is not null)
+        {
+            _freeResume = r.NextFree;
+            r.NextFree = null;
+            r.Reset(chip, continuation, instant, token, reason);
+        }
+        else
+        {
+            r = new Resume(chip, continuation, instant, token, reason);
+        }
+
+        _queue.Enqueue(r, new Key(instant, _arrival++));
+    }
+
+    void ReturnResume(Resume resume)
+    {
+        resume.ClearRefs();
+        resume.NextFree = _freeResume;
+        _freeResume = resume;
+    }
+
     void Execute(Entry entry, long t)
     {
         Pops++;
@@ -544,7 +792,15 @@ public sealed partial class Engine
         switch (entry)
         {
             case Resume resume:
-                if (resume.Token != resume.Chip.WakeToken)
+                Chip chip = resume.Chip;
+                ISimContinuation cont = resume.Continuation;
+                long token = resume.Token;
+#if DEBUG
+                WakeReason reason = resume.Reason;
+#endif
+                ReturnResume(resume);
+
+                if (token != chip.WakeToken)
                 {
                     StaleWakes++;
                     return;   // another wake already resumed this chip
@@ -552,23 +808,25 @@ public sealed partial class Engine
 
                 // a wire fire owns the chip: its held date is dropped here, never enqueued (#40), so
                 // this is the moment the losing arm costs nothing at all
-                DropDate(resume.Chip);
+                DropDate(chip);
 
                 // A Resume sets the chip's clock to the instant it resumes at, before the chip runs: it
                 // can then neither read nor write an earlier instant (assertion 7).
-                resume.Chip.Disarm();
-                resume.Chip.Clock = t;
-                WakeDispatch(resume.Chip, resume.Reason);
-                BeforeResume(resume.Chip);
-                resume.Continuation();
-                AfterResume(resume.Chip);
+                chip.Disarm();
+                chip.Clock = t;
+#if DEBUG
+                WakeDispatch(chip, reason);
+#endif
+                BeforeResume(chip);
+                cont.MoveNext();
+                AfterResume(chip);
                 break;
 
             case ApplyWrite apply:
                 AppendRecordAndFire(t, apply.Channel, apply.Driver, apply.Mask, apply.Value);
                 if (apply.Waiter is { } waiter && apply.WaiterContinuation is { } continuation)
                 {
-                    Enqueue(new Resume(waiter, continuation, t, apply.WaiterToken, WakeReason.OnOwnWrite(apply.Channel)));
+                    EnqueueResume(waiter, continuation, t, apply.WaiterToken, WakeReason.OnOwnWrite(apply.Channel));
                 }
 
                 break;
@@ -581,15 +839,36 @@ public sealed partial class Engine
     /// already seen — which is what makes two records at one instant, and a re-armed wake at the same
     /// instant, unambiguous.
     /// </summary>
-    void FireSubscriptions(Channel channel, long t, long seq)
+    void FireSubscriptionsSet(SubscriberSet set, Channel channel, long t, long seq)
     {
-        SubscriberSet? set = SubscribersFor(channel);
-        if (set is null)
+
+        // Fast path: 0 or 1 subscriber (99.9% of wires — no List indexing, no RemoveAt shift)
+        if (set.HasSingle)
+        {
+            Subscriber subscriber = set.Single;
+            if (subscriber.From <= t && subscriber.AfterSeq < seq)
+            {
+                set.HasSingle = false;
+                set.Single = default;
+                if (subscriber.Token == subscriber.Chip.WakeToken)
+                {
+                    EnqueueResume(subscriber.Chip, subscriber.Continuation, t, subscriber.Token, WakeReason.OnWire(channel, seq));
+                }
+                else
+                {
+                    StaleWakes++;
+                }
+            }
+
+            return;
+        }
+
+        List<Subscriber>? subscribers = set.Extra;
+        if (subscribers is null || subscribers.Count == 0)
         {
             return;
         }
 
-        List<Subscriber> subscribers = set.Pending;
         for (int index = 0; index < subscribers.Count;)
         {
             Subscriber subscriber = subscribers[index];
@@ -602,7 +881,7 @@ public sealed partial class Engine
             subscribers.RemoveAt(index);
             if (subscriber.Token == subscriber.Chip.WakeToken)
             {
-                Enqueue(new Resume(subscriber.Chip, subscriber.Continuation, t, subscriber.Token, WakeReason.OnWire(channel, seq)));
+                EnqueueResume(subscriber.Chip, subscriber.Continuation, t, subscriber.Token, WakeReason.OnWire(channel, seq));
             }
             else
             {
@@ -613,9 +892,15 @@ public sealed partial class Engine
 
     void AppendRecordAndFire(long instant, Channel channel, int driver, ushort mask, ushort value)
     {
-        long seq = _recordSeq;
-        AppendRecord(instant, channel, driver, mask, value);
-        FireSubscriptions(channel, instant, seq);
+        long seq = _recordSeq++;
+        var record = new Record(instant, seq, channel, driver, mask, value);
+        ValueLog log = Log(channel);
+        log.Append(record);
+        AfterRecordAppended(record);
+        if (log.Subscribers is SubscriberSet set)
+        {
+            FireSubscriptionsSet(set, channel, instant, seq);
+        }
     }
 
     void AppendRecord(long instant, Channel channel, int driver, ushort mask, ushort value)
@@ -634,26 +919,28 @@ public sealed partial class Engine
     /// A channel's pending subscribers, or <c>null</c> when it has never had one — which is the fire
     /// path's whole test, and the common answer: a record's channel usually has one subscriber or none.
     /// </summary>
-    SubscriberSet? SubscribersFor(Channel channel)
-    {
-        if (channel.Kind == ChannelKind.Wire)
-        {
-            return channel.Id < _wireSubscribers.Length ? _wireSubscribers[channel.Id] : null;
-        }
-
-        return channel.Id < _internalSubscribers.Length ? _internalSubscribers[channel.Id] : null;
-    }
-
     SubscriberSet SubscribersOf(Channel channel)
     {
+        ValueLog log = Log(channel);
+        if (log.Subscribers is SubscriberSet cached)
+        {
+            return cached;
+        }
+
+        SubscriberSet created;
         if (channel.Kind == ChannelKind.Wire)
         {
             EnsureSlots(ref _wireSubscribers, channel.Id);
-            return _wireSubscribers[channel.Id] ??= new SubscriberSet(channel);
+            created = _wireSubscribers[channel.Id] ??= new SubscriberSet(channel);
+        }
+        else
+        {
+            EnsureSlots(ref _internalSubscribers, channel.Id);
+            created = _internalSubscribers[channel.Id] ??= new SubscriberSet(channel);
         }
 
-        EnsureSlots(ref _internalSubscribers, channel.Id);
-        return _internalSubscribers[channel.Id] ??= new SubscriberSet(channel);
+        log.Subscribers = created;
+        return created;
     }
 
     /// <summary>Every channel that has ever held a subscriber — for the assertions, which walk them all.</summary>
@@ -695,17 +982,49 @@ public sealed partial class Engine
     // ---- The queue: two entry kinds, keyed (instant, seq) and nothing else -------------------
     abstract class Entry(long instant)
     {
-        public long Instant { get; } = instant;
+        public long Instant { get; protected set; } = instant;
     }
 
-    sealed class Resume(Chip chip, Action continuation, long instant, long token, WakeReason reason) : Entry(instant)
+    sealed class Resume : Entry
     {
-        public Chip Chip { get; } = chip;
-        public Action Continuation { get; } = continuation;
-        public long Token { get; } = token;
-
+        public Chip Chip;
+        public ISimContinuation Continuation;
+        public long Token;
+        public Resume? NextFree;
+#if DEBUG
         /// <summary>Why this resume fires — the witness's one fact the chip cannot observe (#132).</summary>
-        public WakeReason Reason { get; } = reason;
+        public WakeReason Reason;
+#endif
+        public Resume(Chip chip, ISimContinuation continuation, long instant, long token, WakeReason reason) : base(instant)
+        {
+            Chip = chip;
+            Continuation = continuation;
+            Token = token;
+#if DEBUG
+            Reason = reason;
+#else
+            _ = reason;
+#endif
+        }
+
+        public void Reset(Chip chip, ISimContinuation continuation, long instant, long token, WakeReason reason)
+        {
+            Instant = instant;
+            Chip = chip;
+            Continuation = continuation;
+            Token = token;
+#if DEBUG
+            Reason = reason;
+#else
+            _ = reason;
+#endif
+        }
+
+        public void ClearRefs()
+        {
+            Chip = null!;
+            Continuation = null!;
+        }
     }
 
     sealed class ApplyWrite(
@@ -714,7 +1033,7 @@ public sealed partial class Engine
         ushort mask,
         ushort value,
         Chip? waiter,
-        Action? waiterContinuation,
+        ISimContinuation? waiterContinuation,
         long instant,
         long waiterToken) : Entry(instant)
     {
@@ -723,7 +1042,7 @@ public sealed partial class Engine
         public ushort Mask { get; } = mask;
         public ushort Value { get; } = value;
         public Chip? Waiter { get; } = waiter;
-        public Action? WaiterContinuation { get; } = waiterContinuation;
+        public ISimContinuation? WaiterContinuation { get; } = waiterContinuation;
         public long WaiterToken { get; } = waiterToken;
     }
 
@@ -741,9 +1060,89 @@ public sealed partial class Engine
     sealed class SubscriberSet(Channel channel)
     {
         public Channel Channel { get; } = channel;
+        public bool HasSingle;
+        public Subscriber Single;
+        public List<Subscriber>? Extra;
 
-        public List<Subscriber> Pending { get; } = [];
+        public void AddOrReplace(in Subscriber sub)
+        {
+            if (HasSingle)
+            {
+                if (Single.AfterSeq == sub.AfterSeq && ReferenceEquals(Single.Chip, sub.Chip))
+                {
+                    Single = sub;
+                    return;
+                }
+
+                // Promote to list (rare: ≥2 subscribers on one wire)
+                Extra ??= new List<Subscriber>(4);
+                Extra.Add(Single);
+                HasSingle = false;
+                Single = default;
+                Extra.Add(sub);
+                return;
+            }
+
+            if (Extra is null || Extra.Count == 0)
+            {
+                HasSingle = true;
+                Single = sub;
+                return;
+            }
+
+            for (int index = 0; index < Extra.Count; index++)
+            {
+                if (Extra[index].AfterSeq == sub.AfterSeq && ReferenceEquals(Extra[index].Chip, sub.Chip))
+                {
+                    Extra[index] = sub;
+                    return;
+                }
+            }
+
+            Extra.Add(sub);
+        }
+
+        public void InsertOrdered(in Subscriber sub)
+        {
+            if (!HasSingle && (Extra is null || Extra.Count == 0))
+            {
+                HasSingle = true;
+                Single = sub;
+                return;
+            }
+
+            Extra ??= new List<Subscriber>(4);
+            if (HasSingle)
+            {
+                Extra.Add(Single);
+                HasSingle = false;
+                Single = default;
+            }
+
+            int index = 0;
+            while (index < Extra.Count && Extra[index].From <= sub.From)
+            {
+                index++;
+            }
+
+            Extra.Insert(index, sub);
+        }
+
+        public IEnumerable<Subscriber> AllPending()
+        {
+            if (HasSingle)
+            {
+                yield return Single;
+            }
+            else if (Extra is not null)
+            {
+                foreach (Subscriber s in Extra)
+                {
+                    yield return s;
+                }
+            }
+        }
     }
 
-    readonly record struct Subscriber(long From, Chip Chip, Action Continuation, long Token, long AfterSeq);
+    readonly record struct Subscriber(long From, Chip Chip, ISimContinuation Continuation, long Token, long AfterSeq);
 }

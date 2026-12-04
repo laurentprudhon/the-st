@@ -240,7 +240,7 @@ public sealed partial class M68000 : Chip
     /// fetch is the fall-through the control transfer is about to abandon, and an exception entry's
     /// charges must not, because the handler's refill has not happened yet.
     /// </param>
-    async ValueTask ClocksAsync(int cpuClocks, bool prefetch = false)
+    async SimTask ClocksAsync(int cpuClocks, bool prefetch = false)
     {
         if (cpuClocks <= 0)
         {
@@ -495,7 +495,7 @@ public sealed partial class M68000 : Chip
     /// have boxed does not exist. Same records, same instants, same order.
     /// </para>
     /// </summary>
-    async ValueTask<BusResult> Cycle(uint address, int size, bool isWrite, ushort writeData,
+    async SimTask<BusResult> Cycle(uint address, int size, bool isWrite, ushort writeData,
                                      AccessClass access = AccessClass.Data)
     {
         bool isCpuSpace = access == AccessClass.CpuSpace;
@@ -596,7 +596,7 @@ public sealed partial class M68000 : Chip
 
     // ---- memory helpers: forwarders, one leaf a shape ----------------------------------------
 
-    async ValueTask<ushort> ReadCycleAsync(uint address, int size, int pcAdvance)
+    async SimTask<ushort> ReadCycleAsync(uint address, int size, int pcAdvance)
     {
         BusResult result = await Cycle(address, size, false, 0);
         if (result.Faulted)
@@ -612,7 +612,7 @@ public sealed partial class M68000 : Chip
         return result.Data;
     }
 
-    async ValueTask<byte> ReadByteCycleAsync(uint address)
+    async SimTask<byte> ReadByteCycleAsync(uint address)
     {
         BusResult result = await Cycle(address, 0, false, 0);
         if (result.Faulted)
@@ -624,7 +624,7 @@ public sealed partial class M68000 : Chip
         return (byte)result.Data;
     }
 
-    async ValueTask WriteCycleAsync(uint address, int size, ushort value)
+    async SimTask WriteCycleAsync(uint address, int size, ushort value)
     {
         BusResult result = await Cycle(address, size, true, value);
         if (result.Faulted)
@@ -634,11 +634,11 @@ public sealed partial class M68000 : Chip
         }
     }
 
-    ValueTask<ushort> ReadWordAsync(uint address) => ReadCycleAsync(address, 1, 0);
+    SimTask<ushort> ReadWordAsync(uint address) => ReadCycleAsync(address, 1, 0);
 
-    ValueTask<byte> ReadByteAsync(uint address) => ReadByteCycleAsync(address);
+    SimTask<byte> ReadByteAsync(uint address) => ReadByteCycleAsync(address);
 
-    async ValueTask<uint> ReadLongAsync(uint address)
+    async SimTask<uint> ReadLongAsync(uint address)
     {
         ushort high = await ReadWordAsync(address);
         if (_busFaulted) return 0;
@@ -646,11 +646,11 @@ public sealed partial class M68000 : Chip
         return ((uint)high << 16) | low;
     }
 
-    ValueTask WriteWordAsync(uint address, ushort value) => WriteCycleAsync(address, 1, value);
+    SimTask WriteWordAsync(uint address, ushort value) => WriteCycleAsync(address, 1, value);
 
-    ValueTask WriteByteAsync(uint address, byte value) => WriteCycleAsync(address, 0, value);
+    SimTask WriteByteAsync(uint address, byte value) => WriteCycleAsync(address, 0, value);
 
-    async ValueTask WriteLongAsync(uint address, uint value)
+    async SimTask WriteLongAsync(uint address, uint value)
     {
         await WriteWordAsync(address, (ushort)(value >> 16));
         if (_busFaulted) return;
@@ -667,7 +667,7 @@ public sealed partial class M68000 : Chip
     /// is the hardware's, and it is what a MAME-true exception frame saves (the position the fetch
     /// moved to, `FetchPosition`).
     /// </summary>
-    async ValueTask PrefetchAsync()
+    async SimTask PrefetchAsync()
     {
         if (_busFaulted || _ircValid || _queueShort)
         {
@@ -700,7 +700,7 @@ public sealed partial class M68000 : Chip
     /// A fault here is a <em>fetch</em> fault (<see cref="_faultIsFetch"/>), which is what the frame's
     /// status word records.
     /// </summary>
-    async ValueTask<ushort> ReadProgramAsync(uint address)
+    async SimTask<ushort> ReadProgramAsync(uint address)
     {
         // the queue trails the fetch pointer by one word, which is the whole of the frame's rule:
         // a group-0/2 frame saves the address of the word in IR, and it is set by the read, not by a
@@ -724,7 +724,7 @@ public sealed partial class M68000 : Chip
     /// instruction performs exactly its own word count of fetches (Cwik's rule: one word fetches once
     /// at <c>pc + 4</c>, four words fetch four times).
     /// </summary>
-    async ValueTask<ushort> FetchAsync()
+    async SimTask<ushort> FetchAsync()
     {
         if (_busFaulted)
         {
@@ -771,7 +771,7 @@ public sealed partial class M68000 : Chip
     /// already issued it before its write, so its store fault leaves the fetch in the trace.
     /// </para>
     /// </summary>
-    async ValueTask CloseInstructionAsync()
+    async SimTask CloseInstructionAsync()
     {
         if (_queueShort)
         {
@@ -823,7 +823,7 @@ public sealed partial class M68000 : Chip
     /// here (<c>Prefetch(); Prefetch();</c> after the store, one of them before it for a source that
     /// took no bus cycle), which is why these two reads are the ones the corpus counts.
     /// </summary>
-    async ValueTask CloseAfterLongDestinationAsync()
+    async SimTask CloseAfterLongDestinationAsync()
     {
         if (_busFaulted)
         {
@@ -887,7 +887,7 @@ public sealed partial class M68000 : Chip
     /// once per instruction, before the write for class 0 and at the closing steps otherwise; a fault
     /// that comes first cancels it, and the corpus's traces count exactly that difference.
     /// </summary>
-    async ValueTask TrailingFetchAsync()
+    async SimTask TrailingFetchAsync()
     {
         if (_trailingFetched)
         {
@@ -925,7 +925,7 @@ public sealed partial class M68000 : Chip
     /// closing steps are for an instruction that fell through, so a refilled queue sets
     /// <see cref="_flowTransferred"/> and the loop skips them.
     /// </summary>
-    async ValueTask RefillAsync(uint target)
+    async SimTask RefillAsync(uint target)
     {
         _flowTransferred = true;
 
@@ -962,7 +962,7 @@ public sealed partial class M68000 : Chip
     /// script's own last state was the target's read (<c>bbci3</c> for <c>JMP</c>, <c>jsrd3</c> for
     /// <c>JSR</c>) and that read's result is <paramref name="first"/>.
     /// </summary>
-    async ValueTask RefillFromAsync(uint target, ushort first)
+    async SimTask RefillFromAsync(uint target, ushort first)
     {
         _flowTransferred = true;
         _ird = first;
@@ -983,7 +983,7 @@ public sealed partial class M68000 : Chip
         _au = target;
     }
 
-    async ValueTask<uint> FetchLongAsync()
+    async SimTask<uint> FetchLongAsync()
     {
         uint high = await FetchAsync();
         if (_busFaulted) return 0;
@@ -1004,7 +1004,7 @@ public sealed partial class M68000 : Chip
     /// cycle (a register or an immediate) is the other half of the class and is handled at the store.
     /// </para>
     /// </summary>
-    async ValueTask<uint> FetchMoveAbsoluteLongAsync()
+    async SimTask<uint> FetchMoveAbsoluteLongAsync()
     {
         //   ours: the address's two words for one read. The class's first read is `ralw1`/`rall1` when
         //   the source took no bus cycle and `malw1`/`mall1` when it was a memory operand — whose
@@ -1041,7 +1041,7 @@ public sealed partial class M68000 : Chip
     /// of an instruction whose queue holds its own consumed words (the absolute-long pair, read at the
     /// stream's own next two addresses) use it, so there is nothing to shift.
     /// </summary>
-    async ValueTask<ushort> ReadQueueWordAsync(uint address)
+    async SimTask<ushort> ReadQueueWordAsync(uint address)
     {
         _at = address - 2;
 
@@ -1059,7 +1059,7 @@ public sealed partial class M68000 : Chip
 
     // ---- reset ---------------------------------------------------------------------------
 
-    async ValueTask ResetSequenceAsync()
+    async SimTask ResetSequenceAsync()
     {
         _sr = 0x2700;
         _halted = false;
@@ -1100,7 +1100,7 @@ public sealed partial class M68000 : Chip
         _ = Run();
     }
 
-    async ValueTask Run()
+    async SimTask Run()
     {
         await ResetSequenceAsync();
         if (_halted)
@@ -1198,7 +1198,7 @@ public sealed partial class M68000 : Chip
         }
     }
 
-    async ValueTask WaitForStop()
+    async SimTask WaitForStop()
     {
         // A stopped CPU leaves STOP only by *taking* an interrupt — never by any wake. Two samples per
         // level: one at the change, and, when the level is takeable but younger than the four-clock
@@ -1230,7 +1230,7 @@ public sealed partial class M68000 : Chip
     /// Takes the interrupt the <c>IPL</c> lanes present, if one is takeable. Returns whether an
     /// interrupt was actually entered — the STOP loop must stay stopped when this answers false.
     /// </summary>
-    async ValueTask<bool> CheckInterruptAsync()
+    async SimTask<bool> CheckInterruptAsync()
     {
         // INL: the pins, latched at this boundary (the part holds them; the boundary is when we look)
         _inl = Engine.ValueAt(Wires.Ipl, Clock) & 0x7;
@@ -1286,7 +1286,7 @@ public sealed partial class M68000 : Chip
     /// 88's one divergence, closed). The status register is raised first, which is `trpv3`'s own order,
     /// so the read is a supervisor cycle even when the instruction ran in user mode; the frame still
     /// saves the status it replaced.</param>
-    async ValueTask EnterExceptionAsync(int vector, int level, uint? leadingReadAt = null)
+    async SimTask EnterExceptionAsync(int vector, int level, uint? leadingReadAt = null)
     {
         Emulator.Exceptions++;
         VectorToFtu(vector);    // `tvn_to_ftu`: the entry's vector lands in the field register first
@@ -1394,7 +1394,7 @@ public sealed partial class M68000 : Chip
         _busFaulted = false;
     }
 
-    async ValueTask TakeFaultAsync(uint address, bool addressError)
+    async SimTask TakeFaultAsync(uint address, bool addressError)
     {
         _busFaulted = false;   // the fault is being taken, not still pending
         _faultAddress = address;

@@ -662,7 +662,7 @@ internal static class CpuTestsCommand
     /// </summary>
     static string? Step(M68000 cpu, Engine engine, SingleStepBus bus, JsonElement final, Corpus corpus)
     {
-        ValueTask step = M68000.SingleStep.StepAsync(cpu);
+        SimTask step = M68000.SingleStep.StepAsync(cpu);
         int guard = 0;
 
         while (!step.IsCompleted)

@@ -203,7 +203,7 @@ public sealed partial class M68000
     /// still the instruction stream while the address is being resolved — so a fault records a program
     /// access in the frame's status word. It is not a fetch: the saved counter does not move.
     /// </summary>
-    async ValueTask<ushort> ReadOperandProgramAsync(uint address)
+    async SimTask<ushort> ReadOperandProgramAsync(uint address)
     {
         BusResult result = await Cycle(address, 1, false, 0, AccessClass.Program);
         if (result.Faulted)
@@ -274,7 +274,7 @@ public sealed partial class M68000
     /// fall-through instruction of the same shape reads a third, and why `BSR.w` is 18 clocks like `BSR.b`.
     /// Each word past the first is one read at the fetch pointer (<c>jmal1</c>, <c>jmal2</c>).
     /// </summary>
-    async ValueTask<ushort> JumpWordAsync(int index)
+    async SimTask<ushort> JumpWordAsync(int index)
     {
         if (index > 0)
         {
@@ -296,7 +296,7 @@ public sealed partial class M68000
     /// the value the script declared (see <see cref="FrameSavesOnFetch"/>) and costs the aborted read's
     /// own 4 (<see cref="ChargeAbortedReadAsync"/>).
     /// </summary>
-    async ValueTask<ushort> ReadTargetAsync(uint address)
+    async SimTask<ushort> ReadTargetAsync(uint address)
     {
         BusResult result = await Cycle(address, 1, false, 0, AccessClass.Program);
         if (result.Faulted)
@@ -316,7 +316,7 @@ public sealed partial class M68000
     /// (ticket #78's second number), not a convention, so a script that changes its shape has to show
     /// it in the clock column.
     /// </summary>
-    ValueTask IdleAsync(int clocks = 2) => ClocksAsync(clocks);
+    SimTask IdleAsync(int clocks = 2) => ClocksAsync(clocks);
 
     /// <summary>
     /// The extra 4 clocks an aborted <b>read</b> costs. The microcode's faulting state charges its own
@@ -329,7 +329,7 @@ public sealed partial class M68000
     /// were exactly 4 short without it, and 6 922 table-charged ones were exactly 4 short <em>with</em>
     /// it, which is the same fact from the other side.
     /// </summary>
-    async ValueTask ChargeAbortedReadAsync()
+    async SimTask ChargeAbortedReadAsync()
     {
         if (_addressError)
         {

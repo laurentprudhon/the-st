@@ -12,7 +12,7 @@ public sealed partial class M68000
     /// <summary>The number of significant bits of a quotient — a divide's own clock counts them.</summary>
     static int BitLength(uint value) => value == 0 ? 0 : 32 - System.Numerics.BitOperations.LeadingZeroCount(value);
 
-    async ValueTask ExecuteAsync(ushort op)
+    async SimTask ExecuteAsync(ushort op)
     {
         // the emulator's own view of "the instruction being executed" (ADR 0015 §1.1): set here and
         // cleared at the closing steps, so Instruments.Instruction/Family are never a word behind
@@ -77,7 +77,7 @@ public sealed partial class M68000
     }
 
     // ---- effective addressing -------------------------------------------------------------
-    async ValueTask<uint> EaAddressAsync(int mode, int reg, int size)
+    async SimTask<uint> EaAddressAsync(int mode, int reg, int size)
     {
         // the effective address's own clocks (M68000.Timing.cs): a predecrement or an indexed address
         // costs 2, charged once per instruction because two predecrements share one (ADDX -(An),-(An))
@@ -170,7 +170,7 @@ public sealed partial class M68000
         return value;
     }
 
-    async ValueTask<uint> ReadEaAsync(int mode, int reg, int size)
+    async SimTask<uint> ReadEaAsync(int mode, int reg, int size)
     {
         switch (mode)
         {
@@ -192,7 +192,7 @@ public sealed partial class M68000
         return await ReadLongAsync(address);
     }
 
-    async ValueTask<uint> ReadImmediateAsync(int size)
+    async SimTask<uint> ReadImmediateAsync(int size)
     {
         if (size == 2)
         {
@@ -204,7 +204,7 @@ public sealed partial class M68000
         return size == 0 ? (word & 0xFF) : word;
     }
 
-    async ValueTask WriteEaAsync(int mode, int reg, int size, uint value)
+    async SimTask WriteEaAsync(int mode, int reg, int size, uint value)
     {
         switch (mode)
         {
@@ -284,7 +284,7 @@ public sealed partial class M68000
 
     // ---- MOVE ------------------------------------------------------------------------------
 
-    async ValueTask MoveAsync(ushort op, int size)
+    async SimTask MoveAsync(ushort op, int size)
     {
         int sourceReg = op & 0x7;
         int sourceMode = (op >> 3) & 0x7;
@@ -341,7 +341,7 @@ public sealed partial class M68000
 
     // ---- line 0: immediate and bit operations ---------------------------------------------
 
-    async ValueTask Line0Async(ushort op)
+    async SimTask Line0Async(ushort op)
     {
         int size = FtuSize;
         int mode = FtuMode;
@@ -447,14 +447,14 @@ public sealed partial class M68000
     uint AddValue(uint left, uint right, int size) => (left + right) & SizeMask(size);
     uint SubtractValue(uint left, uint right, int size) => (left - right) & SizeMask(size);
 
-    async ValueTask<uint> ReadAtAsync(uint address, int size)
+    async SimTask<uint> ReadAtAsync(uint address, int size)
     {
         if (size == 0) return await ReadByteAsync(address);
         if (size == 1) return await ReadWordAsync(address);
         return await ReadLongAsync(address);
     }
 
-    async ValueTask WriteAtAsync(uint address, int size, uint value)
+    async SimTask WriteAtAsync(uint address, int size, uint value)
     {
         if (size == 0) await WriteByteAsync(address, (byte)value);
         else if (size == 1) await WriteWordAsync(address, (ushort)value);
@@ -465,7 +465,7 @@ public sealed partial class M68000
     /// ORI / ANDI / EORI to CCR and to SR — the same three operations on the status register, with the
     /// SR forms privileged and their unused bits written back as zero.
     /// </summary>
-    async ValueTask ImmediateToCcrOrSrAsync(ushort op, int operation)
+    async SimTask ImmediateToCcrOrSrAsync(ushort op, int operation)
     {
         const ushort DefinedSr = 0xA71F;
 
@@ -527,7 +527,7 @@ public sealed partial class M68000
 
     // ---- line 4 ----------------------------------------------------------------------------
 
-    async ValueTask Line4Async(ushort op)
+    async SimTask Line4Async(ushort op)
     {
         int mode = FtuMode;
         int reg = FtuRegister;
@@ -800,7 +800,7 @@ public sealed partial class M68000
     }
 
 
-    async ValueTask MiscAsync(ushort op)
+    async SimTask MiscAsync(ushort op)
     {
         int mode = FtuMode;
         int reg = FtuRegister;
@@ -960,7 +960,7 @@ public sealed partial class M68000
 
     // ---- line 5: ADDQ/SUBQ, Scc, DBcc ------------------------------------------------------
 
-    async ValueTask Line5Async(ushort op)
+    async SimTask Line5Async(ushort op)
     {
         int data = (op >> 9) & 0x7;
         if (data == 0) data = 8;
@@ -1054,7 +1054,7 @@ public sealed partial class M68000
 
     // ---- line 6: branches ------------------------------------------------------------------
 
-    async ValueTask Line6Async(ushort op)
+    async SimTask Line6Async(ushort op)
     {
         if (IsScriptedBranch(op))   // BSR
         {
@@ -1077,7 +1077,7 @@ public sealed partial class M68000
 
     // ---- lines 8 … D: the two-operand families ---------------------------------------------
 
-    async ValueTask Line8Async(ushort op)   // OR / DIVU / DIVS / SBCD
+    async SimTask Line8Async(ushort op)   // OR / DIVU / DIVS / SBCD
     {
         int mode = FtuMode;
         int reg = FtuRegister;
@@ -1143,7 +1143,7 @@ public sealed partial class M68000
         SetLogicFlags(combined, size);
     }
 
-    async ValueTask Line9Async(ushort op)   // SUB / SUBX / SUBA
+    async SimTask Line9Async(ushort op)   // SUB / SUBX / SUBA
     {
         int mode = FtuMode;
         int reg = FtuRegister;
@@ -1208,7 +1208,7 @@ public sealed partial class M68000
         SetSubFlags(source, destination, difference, size);
     }
 
-    async ValueTask ExchangeArithmeticAsync(ushort op, bool subtract)
+    async SimTask ExchangeArithmeticAsync(ushort op, bool subtract)
     {
         int size = FtuSize;
         int sourceReg = op & 0x7;
@@ -1299,7 +1299,7 @@ public sealed partial class M68000
     /// through the EA machine.
     /// </para>
     /// </summary>
-    async ValueTask<uint> PredecrementAsync(int reg, int size)
+    async SimTask<uint> PredecrementAsync(int reg, int size)
     {
         if (size == 2)
         {
@@ -1321,7 +1321,7 @@ public sealed partial class M68000
         return await ReadAtAsync(address, size);
     }
 
-    async ValueTask LineBAsync(ushort op)   // CMP / CMPA / EOR / CMPM
+    async SimTask LineBAsync(ushort op)   // CMP / CMPA / EOR / CMPM
     {
         int mode = FtuMode;
         int reg = FtuRegister;
@@ -1394,7 +1394,7 @@ public sealed partial class M68000
         SetCompareFlags(operand, current2, (current2 - operand) & SizeMask(size), size);
     }
 
-    async ValueTask LineCAsync(ushort op)   // AND / MULU / MULS / ABCD / EXG
+    async SimTask LineCAsync(ushort op)   // AND / MULU / MULS / ABCD / EXG
     {
         int mode = FtuMode;
         int reg = FtuRegister;
@@ -1516,7 +1516,7 @@ public sealed partial class M68000
         }
     }
 
-    async ValueTask LineDAsync(ushort op)   // ADD / ADDX / ADDA
+    async SimTask LineDAsync(ushort op)   // ADD / ADDX / ADDA
     {
         int mode = FtuMode;
         int reg = FtuRegister;
