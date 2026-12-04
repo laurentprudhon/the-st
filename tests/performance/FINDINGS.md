@@ -2267,3 +2267,62 @@ it, since there is nothing to measure.
 15,721 bus cycles a frame, `ClocksAsync`'s 4,271 redundant `Answer` arms, and the `async` line dispatchers
 — plus the device chips' cached logs. The study priced them at ~1.5 ms together with the device cleanup,
 which is the difference between this 6.46 ms and the prototype's 5.45 ms.
+
+## 30. #169: the CPU's depth and the devices' logs — 6.46 → 5.60 ms a frame, and the bar at 6 ms
+
+`#169` finishes the campaign `#168` started. Three changes on the CPU and one on each remaining device:
+
+- **`Cycle` becomes three functions.** `BeginCycle` is synchronous (the address-error test returning
+  `false`, the `AOB`/`DOB` latch, the four `Bus` records, `BusCycles++`); the caller writes its own
+  `await WaitFor(long.MaxValue, Wires.Answer, _answerSeq)`; `EndCycle` is synchronous (the answer sample,
+  `_answerSeq`, `_dt`, the release record, the fault latch, the post-increment settle). One coroutine frame
+  per bus cycle disappears — 15,721 of them a frame, on a stack that is 5–9 frames deep.
+- **`ClocksAsync` waits on its date alone** (`WaitUntil`, no `Answer` arm): 4,271 redundant subscriptions
+  and their queue entries a frame, gone.
+- **The line dispatchers are non-async tail calls** (`ExecuteAsync`, `MoveAsync`, `Line0/4/5/6/9/B/D/E`,
+  and `LineEAsync`'s switch expression), keeping the exact predicate order — `SUBX`/`ADDX` before
+  `AluLongAsync`, `IsScriptedMoveToStatus` and the `0x4200` size-3 check before `SingleOperand`.
+- **The devices cache their logs** (`_busLog` on the System Control Unit with a one-pass `NextEvent` and a
+  one-channel `WaitFor(next, Wires.Bus, _busSeq)`; `_groupLog`/`_deLog`/`_mdLog` on Video;
+  `_selectLog`/`_deLog`/`_sintLog`/`_fdintLog` on Timers and events).
+
+Six alternating Release pairs, `boot --frames 1400`, `frame_n = 936`, A = `#168`'s tree, B = this one,
+`loadavg` 0.79–0.96:
+
+| Pair | Order | `#168` overall / desktop | `#169` overall / desktop | Δ overall | load |
+|---|---|---:|---:|---:|---:|
+| 1 | AB | 6.75 / 7.10 ms | 5.64 / 5.93 ms | 1.11 | 0.79 |
+| 2 | BA | 6.37 / 6.55 ms | 5.56 / 5.78 ms | 0.81 | 0.83 |
+| 3 | AB | 6.35 / 6.69 ms | 5.55 / 5.99 ms | 0.80 | 0.93 |
+| 4 | BA | 6.22 / 6.39 ms | 5.69 / 5.85 ms | 0.53 | 0.94 |
+| 5 | AB | 6.47 / 6.64 ms | 5.54 / 5.67 ms | 0.93 | 0.95 |
+| 6 | BA | 6.62 / 7.11 ms | 5.62 / 6.00 ms | 1.00 | 0.96 |
+| **mean** | **6/6** | **6.46 / 6.75 ms** | **5.60 / 5.87 ms** | **0.86 / 0.88** | — |
+
+**The whole campaign, end to end**, on the same protocol (`boot --frames 1400`, `frame_n = 936`, six
+alternating pairs each, `main`'s machine code at `9838541` as the parent):
+
+| | overall | desktop | alloc / frame | GC / frame |
+|---|---:|---:|---:|---:|
+| `main` (`9838541`, `--ring` guarded) | 10.86 ms | 12.03 ms | 10.56 MB | 0.16 ms |
+| `#168` (SimTask + engine fast paths) | 6.46 ms | 6.88 ms | 0.00 MB | 0.00 ms |
+| `#169` (CPU depth + device logs) | **5.60 ms** | **5.87 ms** | **0.00 MB** | **0.00 ms** |
+
+That is **1.94× a whole run and 2.05× on the desktop**, with the steady state at 5.6 ms of the 20 ms frame
+and ~14.4 ms of headroom for the Blitter, the DMA sound and the host's rendering.
+
+### Inertness and the witnesses
+
+- Debug 1400-frame folds byte-identical to `main`: `78e5823b…` / `040b1316…`, desktop 787, 6 203 510
+  instructions, 14 730 748 bus cycles, `pops_per_frame` 39 077.2.
+- MAME corpus, Debug: **317,500 / 317,500 passed, 0 failed**.
+- `check-scu-trace` and `check-mfp-trace`: PASS (both are gate rows).
+- Gate: **998 ok, 0 FAIL**, `PASS`.
+
+### The bar moves to 6 ms
+
+`BudgetMs` (harness), `G8_BUDGET` (`cpu-shape-check.sh`) and the G8 row's text (`validate.sh`, which now
+reads `frame_budget_ms` from the run rather than spelling the number again) go 12 → 6 on the owner's
+instruction of 2026-12-04 (`#167` Decision 4c). The gate's own G8 reads **5.73 ms**, so the row is green
+with ~0.4–0.5 ms of margin: it is a steady-state measure and a loaded host still reds it for byte-identical
+code, exactly as it did at 12.

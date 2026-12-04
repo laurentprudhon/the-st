@@ -43,6 +43,24 @@ Consequences: `DTACK` answering at least one bus cycle out makes the per-instruc
 structural (a fetch read is never already-satisfied), and `IACK` is the same three steps with
 `FC=111` — only the lanes it reads afterwards differ.
 
+> **2026-12-04 (#169): the cycle is three functions, and that is the shape the code takes.**
+>
+> `Cycle` used to be one `async` method — the address-error test, the four `Bus` records,
+> `await WaitFor(answer)`, the release and the settle, all in one body. Every caller awaited it, so the
+> suspension held **two** coroutine frames on each of the 15,721 bus cycles a frame, on a CPU stack that is
+> already 5–9 frames deep. It is now `BeginCycle` (synchronous: the address-error test returning `false`,
+> the `AOB`/`DOB` latch, the four records) → the caller's own
+> `await WaitFor(long.MaxValue, Wires.Answer, _answerSeq)` → `EndCycle` (synchronous: the answer sample,
+> `_answerSeq`, `_dt`, the release record, the fault latch, the post-increment). The three phases are the
+> three steps above, and the suspension now belongs to the frame that was already there.
+>
+> Two corollaries landed with it. `ClocksAsync` waits on its own date alone (`WaitUntil`, no `Answer` arm;
+> 4,271 redundant subscriptions a frame), and the line dispatchers are non-async tail calls, so an
+> instruction pays no state machine of its own on the way to its family's first suspension — with the
+> dispatch predicates in their exact original order, because `SUBX`/`ADDX` ahead of `AluLongAsync` moves the
+> digest. Nothing about the machine moved: same records, same instants, same order, folds byte-identical
+> (`78e5823b…` / `040b1316…`), 317,500 / 317,500 corpus, and the frame 6.46 → **5.60 ms** (6/6 pairs).
+
 *Corrections owed when this ticket closes:* ADR 0005 §Decision's `await Read(t_response, dataWire)`
 gets a dated revision note; `research/core-comparison.md` §5.3's `Result.cycles` gets a correction
 block (the derivation stays, the field is withdrawn).
