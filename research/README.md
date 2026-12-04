@@ -10,7 +10,7 @@ that superseded it.
 
 | path | holds |
 |---|---|
-| `research/*.md` | the 32 studies: the evidence for the machine's parts, the model's constraints, and the media and software the project needed to understand |
+| `research/*.md` | the 33 studies: the evidence for the machine's parts, the model's constraints, and the media and software the project needed to understand |
 | `research/68000-silicon/`, `research/blitter-silicon/`, `research/gstmcu-silicon/`, `research/gstshifter-silicon/` | the die pictures, schematics and nomenclature behind the four silicon studies — supporting material, cited by those studies |
 | `research/magazines/` | the magazine census by country, and what the OCR pass made readable |
 | `research/vendor/` | pinned upstream sources (the 68000 microcode listing and its generator); git-ignored, fetched by `scripts/fetch-m68000-microcode.sh` |
@@ -45,6 +45,7 @@ Part 6, which is not written. A study that is no longer kept here says so in its
 
 | study | its subject | chapters that cite it |
 |---|---|---|
+| `research/async-performance-optimization.md` | Cycle-accurate STE async performance study on .NET 11: profiling, `SimTask`, Engine fast paths, `M68000` depth reduction, tradeoffs and diffs | — |
 | `research/async-runtime-options.md` | Async runtimes for a browser-hosted, multithreaded Atari STE emulator | — |
 | `research/blitter-implementation.md` | The Blitter (C101643) at the silicon level | 2.1, 2.3, 3.3, 4.4, 4.5, 4.7 |
 | `research/bus-arbitration.md` | How the STE allocates access to the RAM bus | 2.1, 2.3, 3.3, 4.1 |
