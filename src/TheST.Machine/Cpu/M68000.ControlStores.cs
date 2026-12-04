@@ -205,14 +205,14 @@ public sealed partial class M68000
     /// </summary>
     async SimTask<ushort> ReadOperandProgramAsync(uint address)
     {
-        BusResult result = await Cycle(address, 1, false, 0, AccessClass.Program);
-        if (result.Faulted)
+        if (!BeginCycle(address, 1, false, 0, AccessClass.Program))
         {
-            _busFaulted = true;
-            _faultAddress = address;
+            await ClocksAsync(4);
+            return 0;
         }
 
-        return result.Data;
+        await WaitFor(long.MaxValue, Wires.Answer, _answerSeq);
+        return EndCycle(address, false, 0, AccessClass.Program).Data;
     }
 
     /// <summary>
@@ -298,11 +298,17 @@ public sealed partial class M68000
     /// </summary>
     async SimTask<ushort> ReadTargetAsync(uint address)
     {
-        BusResult result = await Cycle(address, 1, false, 0, AccessClass.Program);
+        if (!BeginCycle(address, 1, false, 0, AccessClass.Program))
+        {
+            await ClocksAsync(4);
+            _faultIsFetch = true;
+            return 0;
+        }
+
+        await WaitFor(long.MaxValue, Wires.Answer, _answerSeq);
+        BusResult result = EndCycle(address, false, 0, AccessClass.Program);
         if (result.Faulted)
         {
-            _busFaulted = true;
-            _faultAddress = address;
             _faultIsFetch = true;
             return 0;
         }

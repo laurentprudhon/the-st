@@ -118,11 +118,18 @@ public sealed partial class M68000 : Chip
     // The counters, the observers and the per-record instruments are the emulator's interface, not
     // the part's: they live in M68000.Emulator.cs behind `Instruments` (ADR 0015 §6, #85).
 
+    readonly ValueLog _answerLog;
+    readonly ValueLog _mdLog;
+    readonly ValueLog _iplLog;
+
     public M68000(Engine engine, int id)
         : base(engine, id, "CPU")
     {
         Emulator = new Instruments(this);
         Pads = new Pins(this);
+        _answerLog = engine.Log(Wires.Answer);
+        _mdLog = engine.Log(Wires.Md);
+        _iplLog = engine.Log(Wires.Ipl);
     }
 
     // ---- registers -----------------------------------------------------------------------
@@ -256,7 +263,7 @@ public sealed partial class M68000 : Chip
 #if DEBUG
         Emulator.ClockObserver?.Invoke(cpuClocks);
 #endif
-        await WaitFor(Clock + cpuClocks * Instruments.TicksPerCpuClock, Wires.Answer, _answerSeq);
+        await WaitUntil(Clock + cpuClocks * Instruments.TicksPerCpuClock);
     }
 
     // ---- flags ---------------------------------------------------------------------------
@@ -495,14 +502,11 @@ public sealed partial class M68000 : Chip
     /// have boxed does not exist. Same records, same instants, same order.
     /// </para>
     /// </summary>
-    async SimTask<BusResult> Cycle(uint address, int size, bool isWrite, ushort writeData,
-                                     AccessClass access = AccessClass.Data)
+    bool BeginCycle(uint address, int size, bool isWrite, ushort writeData, AccessClass access)
     {
         bool isCpuSpace = access == AccessClass.CpuSpace;
         bool isProgram = access == AccessClass.Program;
 
-        // an address error is not a bus cycle: a word access at an odd address never reaches the
-        // wire, and the group-0 frame records what it was trying to reach (ADR 0009 §7)
         if (!isCpuSpace && size == 1 && (address & 1) != 0)
         {
             _faultAddress = address;
@@ -512,38 +516,15 @@ public sealed partial class M68000 : Chip
             _busFaulted = true;
             _faultProgram = isProgram;
             SettlePostIncrement(isWrite);
-
-            // the abandoned cycle: the hardware asserts nothing, but an address error's length carries
-            // the microcode's charge for it — MAME's `re`/`we` transaction (AS never asserted) is that
-            // cycle, and every faulting record of every scripted family was short without it. The 4
-            // here is the abort alone. The microcode also charges the aborting <em>state</em> its own 4,
-            // so an aborted <b>read</b> costs 8 in total and an aborted write 4 — but the shape table
-            // (`M68000.Timing.cs`) was measured on records that include that 4, so an unported family
-            // already carries it in its row and would be double-charged. The extra 4 therefore lives in
-            // the scripts (`ChargeAbortedReadAsync`, called by the operand blocks), i.e. in the families
-            // whose clocks are the microcode's own; it is paid by the port, family by family.
-            await ClocksAsync(4);
-
-            return new BusResult(0, true, false);
+            return false;
         }
 
         long asserted = Clock;
-
-        // #150: the pads carry `A1`–`A23` and no `A24`–`A31`, so the bus address is 24 bits however
-        // wide the register that supplied it — the reference reads a vector's handler at the value's
-        // low 24 bits (`86F6B54C` → `F6B54C`). The mask is the **pads'**, never the registers': `PC`
-        // and `AU` keep 32 bits (the corpus's `final.pc` is `86F6B54C`) and so does `AOB`'s latch,
-        // which is the value a fault's frame saves (`_faultAddress`, below).
         uint busAddress = address & 0x00FFFFFF;
 
-        // the pads' buffers: AOB holds the address the adder produced, the full 32 bits, while the
-        // lines carry its low 24; DOB is what the part drives for a write (and nothing for a read,
-        // where the slave owns the lanes)
         LatchAob(address);
         _dob = isWrite ? writeData : (ushort)0;
 
-        // the control word: `R/W`, the size, the lane, and the class's function code — §8.1's pins as
-        // one record (the pins read it back; see `Pins`)
         ushort control = (ushort)(
             (isWrite ? 0x0100 : 0) |
             ((size == 0 ? 0 : 1) << 4) |
@@ -556,28 +537,31 @@ public sealed partial class M68000 : Chip
         Write(asserted, Wires.Bus, 0xFFFF, isWrite ? writeData : (ushort)0);
 
         Emulator.BusCycles++;
-        await WaitFor(long.MaxValue, Wires.Answer, _answerSeq);
+        return true;
+    }
 
+    BusResult EndCycle(uint address, bool isWrite, ushort writeData, AccessClass access)
+    {
+        bool isProgram = access == AccessClass.Program;
         long answerInstant = Clock;
-        ValueLog answers = Engine.Log(Wires.Answer);
+        ValueLog answers = _answerLog;
         int consumed = answers.IndexAtOrBefore(answerInstant);
         if (consumed >= 0)
         {
             _answerSeq = answers[consumed].Seq;
         }
 
-        ushort answer = Engine.ValueAt(Wires.Answer, answerInstant);
+        ushort answer = answers.ValueAt(answerInstant);
         bool faulted = (answer & 0x0002) != 0;
         bool vector = (answer & 0x0004) != 0;
-        ushort data = isWrite ? (ushort)0 : Engine.ValueAt(Wires.Md, answerInstant);
-        _dt = isWrite ? writeData : data;   // the last operand transferred, either direction
+        ushort data = isWrite ? (ushort)0 : _mdLog.ValueAt(answerInstant);
+        _dt = isWrite ? writeData : data;
 
 #if DEBUG
+        uint busAddress = address & 0x00FFFFFF;
         Emulator.CycleObserver?.Invoke(isWrite, FunctionCode(access), busAddress, isWrite ? writeData : data);
 #endif
 
-        // the release: AS high, and Z on the data lanes — a record of its own, and the lane that
-        // tells a release from an assertion
         Write(answerInstant, Wires.Bus, 0x8000, 0x8000);
 
         if (faulted)
@@ -587,24 +571,36 @@ public sealed partial class M68000 : Chip
             _faultProgram = isProgram;
         }
 
-        // the register goes back only for a faulted *write*: a read that faults has already moved it
-        // (the corpus measures both directions, and they differ)
         SettlePostIncrement(faulted && isWrite);
-
         return new BusResult(data, faulted, vector);
     }
 
-    // ---- memory helpers: forwarders, one leaf a shape ----------------------------------------
+    async SimTask<BusResult> Cycle(uint address, int size, bool isWrite, ushort writeData,
+                                   AccessClass access = AccessClass.Data)
+    {
+        if (!BeginCycle(address, size, isWrite, writeData, access))
+        {
+            await ClocksAsync(4);
+            return new BusResult(0, true, false);
+        }
+
+        await WaitFor(long.MaxValue, Wires.Answer, _answerSeq);
+        return EndCycle(address, isWrite, writeData, access);
+    }
+
+    // ---- memory helpers: direct leaf awaits (no extra Cycle wrapper frame!) -----------------
 
     async SimTask<ushort> ReadCycleAsync(uint address, int size, int pcAdvance)
     {
-        BusResult result = await Cycle(address, size, false, 0);
-        if (result.Faulted)
+        if (!BeginCycle(address, size, false, 0, AccessClass.Data))
         {
-            _busFaulted = true;
-            _faultAddress = address;
+            await ClocksAsync(4);
+            return 0;
         }
-        else if (pcAdvance != 0)
+
+        await WaitFor(long.MaxValue, Wires.Answer, _answerSeq);
+        BusResult result = EndCycle(address, false, 0, AccessClass.Data);
+        if (!result.Faulted && pcAdvance != 0)
         {
             _au += (uint)pcAdvance;
         }
@@ -614,24 +610,26 @@ public sealed partial class M68000 : Chip
 
     async SimTask<byte> ReadByteCycleAsync(uint address)
     {
-        BusResult result = await Cycle(address, 0, false, 0);
-        if (result.Faulted)
+        if (!BeginCycle(address, 0, false, 0, AccessClass.Data))
         {
-            _busFaulted = true;
-            _faultAddress = address;
+            await ClocksAsync(4);
+            return 0;
         }
 
-        return (byte)result.Data;
+        await WaitFor(long.MaxValue, Wires.Answer, _answerSeq);
+        return (byte)EndCycle(address, false, 0, AccessClass.Data).Data;
     }
 
     async SimTask WriteCycleAsync(uint address, int size, ushort value)
     {
-        BusResult result = await Cycle(address, size, true, value);
-        if (result.Faulted)
+        if (!BeginCycle(address, size, true, value, AccessClass.Data))
         {
-            _busFaulted = true;
-            _faultAddress = address;
+            await ClocksAsync(4);
+            return;
         }
+
+        await WaitFor(long.MaxValue, Wires.Answer, _answerSeq);
+        EndCycle(address, true, value, AccessClass.Data);
     }
 
     SimTask<ushort> ReadWordAsync(uint address) => ReadCycleAsync(address, 1, 0);
@@ -681,7 +679,14 @@ public sealed partial class M68000 : Chip
         // statement with that value. Leaving the adder itself at the access is what the AU/PC split
         // still owes (#87's last step, bounded by the two measurements in the plan's §8).
         CopyAuToPc(address);
-        BusResult result = await Cycle(address, 1, false, 0, AccessClass.Program);
+        if (!BeginCycle(address, 1, false, 0, AccessClass.Program))
+        {
+            await ClocksAsync(4);
+            _faultIsFetch = true;
+            return;
+        }
+        await WaitFor(long.MaxValue, Wires.Answer, _answerSeq);
+        BusResult result = EndCycle(address, false, 0, AccessClass.Program);
         if (result.Faulted)
         {
             _busFaulted = true;
@@ -707,11 +712,17 @@ public sealed partial class M68000 : Chip
         // subtraction on the counter
         _at = address - 2;
 
-        BusResult result = await Cycle(address, 1, false, 0, AccessClass.Program);
+        if (!BeginCycle(address, 1, false, 0, AccessClass.Program))
+        {
+            await ClocksAsync(4);
+            _faultIsFetch = true;
+            return 0;
+        }
+
+        await WaitFor(long.MaxValue, Wires.Answer, _answerSeq);
+        BusResult result = EndCycle(address, false, 0, AccessClass.Program);
         if (result.Faulted)
         {
-            _busFaulted = true;
-            _faultAddress = address;
             _faultIsFetch = true;
             return 0;
         }
@@ -740,11 +751,16 @@ public sealed partial class M68000 : Chip
             uint address = FetchPosition;
             _at = address - 2;
 
-            BusResult result = await Cycle(address, 1, false, 0, AccessClass.Program);
+            if (!BeginCycle(address, 1, false, 0, AccessClass.Program))
+            {
+                await ClocksAsync(4);
+                _faultIsFetch = true;
+                return 0;
+            }
+            await WaitFor(long.MaxValue, Wires.Answer, _answerSeq);
+            BusResult result = EndCycle(address, false, 0, AccessClass.Program);
             if (result.Faulted)
             {
-                _busFaulted = true;
-                _faultAddress = address;
                 _faultIsFetch = true;
                 return 0;
             }
@@ -806,9 +822,41 @@ public sealed partial class M68000 : Chip
         // rrgl2 (278)  m_ird = m_ir; m_da[rx] = m_at; alu_and(high16(m_da[ry]), 0xffff); read at m_aob4
         if (!_busFaulted)
         {
-            await ClocksAsync(_own, prefetch: true);   // the instruction's own work, before its closing fetch
-            _own = 0;
-            await TrailingFetchAsync();
+            if (_own > 0)
+            {
+                await ClocksAsync(_own, prefetch: true);
+                _own = 0;
+            }
+
+            if (!_trailingFetched)
+            {
+                _trailingFetched = true;
+                if (!_ircValid)
+                {
+                    uint address = FetchPosition;
+                    _at = address - 2;
+                    CopyAuToPc(address);
+                    if (!BeginCycle(address, 1, false, 0, AccessClass.Program))
+                    {
+                        await ClocksAsync(4);
+                        _faultIsFetch = true;
+                    }
+                    else
+                    {
+                        await WaitFor(long.MaxValue, Wires.Answer, _answerSeq);
+                        BusResult result = EndCycle(address, false, 0, AccessClass.Program);
+                        if (result.Faulted)
+                        {
+                            _faultIsFetch = true;
+                        }
+                        else
+                        {
+                            _irc = result.Data;
+                            _ircValid = true;
+                        }
+                    }
+                }
+            }
         }
 
         _ird = _ir;
@@ -905,11 +953,16 @@ public sealed partial class M68000 : Chip
         _at = address - 2;
         CopyAuToPc(address);                      // m_pc = m_au, the adder's position derived — see PrefetchAsync
 
-        BusResult result = await Cycle(address, 1, false, 0, AccessClass.Program);
+        if (!BeginCycle(address, 1, false, 0, AccessClass.Program))
+        {
+            await ClocksAsync(4);
+            _faultIsFetch = true;
+            return;
+        }
+        await WaitFor(long.MaxValue, Wires.Answer, _answerSeq);
+        BusResult result = EndCycle(address, false, 0, AccessClass.Program);
         if (result.Faulted)
         {
-            _busFaulted = true;
-            _faultAddress = address;
             _faultIsFetch = true;
             return;
         }
@@ -945,15 +998,42 @@ public sealed partial class M68000 : Chip
         //
         // malw3 (1e1)  m_aob = m_au; m_movemr = m_dbin; m_pc = m_au; m_ftu = m_dbin; m_au = m_au + 2;
         //              read at m_aob                                                                  4
-        ushort first = await ReadProgramAsync(target);
-        if (_busFaulted)
+        _at = target - 2;
+        if (!BeginCycle(target, 1, false, 0, AccessClass.Program))
         {
+            await ClocksAsync(4);
+            _faultIsFetch = true;
+            return;
+        }
+        await WaitFor(long.MaxValue, Wires.Answer, _answerSeq);
+        BusResult r1 = EndCycle(target, false, 0, AccessClass.Program);
+        if (r1.Faulted)
+        {
+            _faultIsFetch = true;
             return;
         }
 
-        // b (363) + mmrw3 (34c)  m_aob = m_au; m_ir = m_irc; m_pc = m_au; m_au = m_au + 2;
-        //              m_ird = m_ir; read at m_aob                                                  0+4
-        await RefillFromAsync(target, first);
+        _ird = r1.Data;
+        uint second = target + 2;
+        _pc = second;
+        _at = second - 2;
+        if (!BeginCycle(second, 1, false, 0, AccessClass.Program))
+        {
+            await ClocksAsync(4);
+            _faultIsFetch = true;
+            return;
+        }
+        await WaitFor(long.MaxValue, Wires.Answer, _answerSeq);
+        BusResult r2 = EndCycle(second, false, 0, AccessClass.Program);
+        if (r2.Faulted)
+        {
+            _faultIsFetch = true;
+            return;
+        }
+
+        _ir = r2.Data;
+        _ircValid = false;
+        _au = target;
     }
 
     /// <summary>
@@ -1045,11 +1125,17 @@ public sealed partial class M68000 : Chip
     {
         _at = address - 2;
 
-        BusResult result = await Cycle(address, 1, false, 0, AccessClass.Program);
+        if (!BeginCycle(address, 1, false, 0, AccessClass.Program))
+        {
+            await ClocksAsync(4);
+            _faultIsFetch = true;
+            return 0;
+        }
+
+        await WaitFor(long.MaxValue, Wires.Answer, _answerSeq);
+        BusResult result = EndCycle(address, false, 0, AccessClass.Program);
         if (result.Faulted)
         {
-            _busFaulted = true;
-            _faultAddress = address;
             _faultIsFetch = true;
             return 0;
         }
@@ -1147,6 +1233,7 @@ public sealed partial class M68000 : Chip
             SetFtu(opcode);
             Emulator.Observer?.Invoke(Clock, opcode, _au - 2);
             await ExecuteAsync(opcode);
+            Emulator.InInstruction = false;
 
             // the closing steps: an instruction that fell through fetches its last word here. A
             // faulting instruction keeps its trailing fetch only when the class puts the fetch before
@@ -1209,7 +1296,7 @@ public sealed partial class M68000 : Chip
         while (true)
         {
             long seq = Engine.Log(Wires.Ipl).Count > 0 ? Engine.Log(Wires.Ipl)[^1].Seq : long.MinValue;
-            _inl = Engine.ValueAt(Wires.Ipl, Clock) & 0x7;
+            _inl = _iplLog.ValueAt(Clock) & 0x7;
             int level = _inl;
             bool takeable = level != 0 && (level > InterruptMask || level == 7);
             await WaitFor(takeable ? Clock + 4 * Instruments.TicksPerCpuClock : long.MaxValue, Wires.Ipl, seq);
@@ -1233,7 +1320,7 @@ public sealed partial class M68000 : Chip
     async SimTask<bool> CheckInterruptAsync()
     {
         // INL: the pins, latched at this boundary (the part holds them; the boundary is when we look)
-        _inl = Engine.ValueAt(Wires.Ipl, Clock) & 0x7;
+        _inl = _iplLog.ValueAt(Clock) & 0x7;
         int level = _inl;
         if (level == 0)
         {
@@ -1271,7 +1358,7 @@ public sealed partial class M68000 : Chip
 
     long LastIplChangeAt(long instant)
     {
-        ValueLog log = Engine.Log(Wires.Ipl);
+        ValueLog log = _iplLog;
         int index = log.IndexAtOrBefore(instant);
         return index < 0 ? 0 : log[index].Instant;
     }

@@ -152,7 +152,10 @@ EXPECT_DIGEST=78e5823b
 EXPECT_STREAM=040b1316
 EXPECT_DESKTOP=787
 G8_SLACK=0.3
-G8_BUDGET=12.0
+# The owner's word of 2026-12-04 (#167 Decision 4c, "change G8 budget to 6 ms"): the child's median
+# desktop frame must be within G8_SLACK of its parent's and never above this. It was 12.0 until the
+# async campaign (#168/#169) put the machine at 5.45 ms a run and 5.55 ms on the desktop.
+G8_BUDGET=6.0
 # The freeze test's mode: `audit` while the surface is still the pre-#85 one (a divergence list is
 # reported and the row passes), `freeze` once #85 lands — and the commit that makes the surface ADR
 # 0015 §1's flips this word, so a later rename can never pass as "mid-conversion". Flipped 2026-11-26:

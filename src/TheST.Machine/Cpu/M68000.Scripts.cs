@@ -5098,23 +5098,23 @@ public sealed partial class M68000
     /// Line E's <b>dispatcher</b>: the direction is bit 8, and the operation lives in two places —
     /// bits 4-3 of a register form and bits 10-9 of a memory one, where bits 5-3 are the EA's mode.
     /// </summary>
-    async SimTask LineEAsync(ushort op)
+    SimTask LineEAsync(ushort op)
     {
         bool left = (op & 0x0100) != 0;
         bool memory = (op & 0x00C0) == 0x00C0;
         int kind = memory ? (op >> 9) & 0x3 : (op >> 3) & 0x3;
 
-        switch (kind * 2 + (left ? 1 : 0))
+        return (kind * 2 + (left ? 1 : 0)) switch
         {
-            case 0: await ShiftArithmeticRightAsync(op); return;
-            case 1: await ShiftArithmeticLeftAsync(op); return;
-            case 2: await ShiftLogicalRightAsync(op); return;
-            case 3: await ShiftLogicalLeftAsync(op); return;
-            case 4: await RotateThroughExtendRightAsync(op); return;
-            case 5: await RotateThroughExtendLeftAsync(op); return;
-            case 6: await RotateRightAsync(op); return;
-            default: await RotateLeftAsync(op); return;
-        }
+            0 => ShiftArithmeticRightAsync(op),
+            1 => ShiftArithmeticLeftAsync(op),
+            2 => ShiftLogicalRightAsync(op),
+            3 => ShiftLogicalLeftAsync(op),
+            4 => RotateThroughExtendRightAsync(op),
+            5 => RotateThroughExtendLeftAsync(op),
+            6 => RotateRightAsync(op),
+            _ => RotateLeftAsync(op),
+        };
     }
 
     /// <summary>

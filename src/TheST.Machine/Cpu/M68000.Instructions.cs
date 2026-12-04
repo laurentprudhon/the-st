@@ -12,68 +12,51 @@ public sealed partial class M68000
     /// <summary>The number of significant bits of a quotient — a divide's own clock counts them.</summary>
     static int BitLength(uint value) => value == 0 ? 0 : 32 - System.Numerics.BitOperations.LeadingZeroCount(value);
 
-    async SimTask ExecuteAsync(ushort op)
+    SimTask ExecuteAsync(ushort op)
     {
-        // the emulator's own view of "the instruction being executed" (ADR 0015 §1.1): set here and
-        // cleared at the closing steps, so Instruments.Instruction/Family are never a word behind
         Emulator.ExecutingWord = op;
         Emulator.InInstruction = true;
-        // the internal clock (M68000.Timing.cs): the family's own work, charged before the closing
-        // fetch — or before the instruction's first access, for the families whose clocks lead
         int own = InstructionOwnClocks(op);
         if (LeadsOwnClocks(op))
         {
-            await ClocksAsync(own);
-        }
-        else
-        {
-            _own = own;
+            return ExecuteWithLeadingClocksAsync(op, own);
         }
 
-        // The *word* forms of the two-operand ALU families — with line 0's word immediates and line 5's
-        // word quicks, which share their tails — are one script block (M68000.Scripts.cs), and they are
-        // dispatched here rather than in the line handlers: a word form's opmode field carries the size
-        // bits, so `IsScriptedAluWord` is a test every one of the five line handlers would repeat, and
-        // each of them is full of neighbours (DIVU, MULU, CMPM, SBCD) that share an opmode with it.
-        if (IsScriptedAluWord(op))
-        {
-            await AluWordAsync(op);
-            return;
-        }
+        _own = own;
+        return DispatchInstruction(op);
+    }
 
-        if (IsScriptedImmediateWord(op))
-        {
-            await ImmediateWordAsync(op);
-            return;
-        }
+    async SimTask ExecuteWithLeadingClocksAsync(ushort op, int own)
+    {
+        await ClocksAsync(own);
+        await DispatchInstruction(op);
+    }
 
-        if (IsScriptedQuickWord(op))
-        {
-            await QuickWordAsync(op);
-            return;
-        }
+    SimTask DispatchInstruction(ushort op)
+    {
+        if (IsScriptedAluWord(op)) return AluWordAsync(op);
+        if (IsScriptedImmediateWord(op)) return ImmediateWordAsync(op);
+        if (IsScriptedQuickWord(op)) return QuickWordAsync(op);
 
-        switch (op >> 12)
+        return (op >> 12) switch
         {
-            case 0x0: await Line0Async(op); break;
-            case 0x1: await MoveAsync(op, 0); break;
-            case 0x2: await MoveAsync(op, 2); break;
-            case 0x3: await MoveAsync(op, 1); break;
-            case 0x4: await Line4Async(op); break;
-            case 0x5: await Line5Async(op); break;
-            case 0x6: await Line6Async(op); break;
-            case 0x7: await MoveQuickAsync(op); break;
-            case 0x8: await Line8Async(op); break;
-            case 0x9: await Line9Async(op); break;
-            case 0xA: await EnterExceptionAsync(10, 0); break;
-            case 0xB: await LineBAsync(op); break;
-            case 0xC: await LineCAsync(op); break;
-            case 0xD: await LineDAsync(op); break;
-            case 0xE: await LineEAsync(op); break;
-            default: await EnterExceptionAsync(11, 0); break;
-        }
-
-        Emulator.InInstruction = false;   // the boundary: Family is null, Instruction reads "—" (§1.1)
+            0x0 => Line0Async(op),
+            0x1 => MoveAsync(op, 0),
+            0x2 => MoveAsync(op, 2),
+            0x3 => MoveAsync(op, 1),
+            0x4 => Line4Async(op),
+            0x5 => Line5Async(op),
+            0x6 => Line6Async(op),
+            0x7 => MoveQuickAsync(op),
+            0x8 => Line8Async(op),
+            0x9 => Line9Async(op),
+            0xA => EnterExceptionAsync(10, 0),
+            0xB => LineBAsync(op),
+            0xC => LineCAsync(op),
+            0xD => LineDAsync(op),
+            0xE => LineEAsync(op),
+            _ => EnterExceptionAsync(11, 0),
+        };
     }
 
     // ---- effective addressing -------------------------------------------------------------
@@ -284,21 +267,15 @@ public sealed partial class M68000
 
     // ---- MOVE ------------------------------------------------------------------------------
 
-    async SimTask MoveAsync(ushort op, int size)
+    SimTask MoveAsync(ushort op, int size)
+        => IsScriptedMove(op) ? MoveScriptAsync(op, size) : MoveByteAsync(op, size);
+
+    async SimTask MoveByteAsync(ushort op, int size)
     {
         int sourceReg = op & 0x7;
         int sourceMode = (op >> 3) & 0x7;
         int destinationMode = (op >> 6) & 0x7;
         int destinationReg = (op >> 9) & 0x7;
-
-        // the word and long forms are scripts (M68000.Scripts.cs): the source block the ALU families
-        // use, then the destination class's own tail — the one family whose store comes *before* its
-        // closing read, and therefore whose read placement is per class and not a clause
-        if (IsScriptedMove(op))
-        {
-            await MoveScriptAsync(op, size);
-            return;
-        }
 
         uint value = await ReadEaAsync(sourceMode, sourceReg, size);
         if (_busFaulted) return;
@@ -341,7 +318,7 @@ public sealed partial class M68000
 
     // ---- line 0: immediate and bit operations ---------------------------------------------
 
-    async SimTask Line0Async(ushort op)
+    SimTask Line0Async(ushort op)
     {
         int size = FtuSize;
         int mode = FtuMode;
@@ -349,39 +326,15 @@ public sealed partial class M68000
         int operation = (op >> 9) & 0x7;
 
         if ((op & 0x0100) == 0 && mode == 7 && reg == 4 && size <= 1 && (operation == 0 || operation == 1 || operation == 5))
-        {
-            await ImmediateToCcrOrSrAsync(op, operation);
-            return;
-        }
+            return ImmediateToCcrOrSrAsync(op, operation);
+        if (IsScriptedImmediateLong(op)) return ImmediateLongAsync(op);
+        if (IsScriptedMovep(op)) return MovepAsync(op);
+        if ((op & 0x0100) != 0 || (op & 0x0F00) == 0x0800) return BitOperationAsync(op);
+        return Line0ImmediateBodyAsync(size, mode, reg, operation);
+    }
 
-        // the long immediates are scripts (M68000.Scripts.cs): o#l1/o#w1 and #79's tails
-        if (IsScriptedImmediateLong(op))
-        {
-            await ImmediateLongAsync(op);
-            return;
-        }
-
-        // MOVEP sits in the bit-operation block's space: mode 001 (address-register direct, which no bit
-        // operation can use) with bit 8 set — and it is a script now (M68000.Scripts.cs: mpiw1…mpol3),
-        // its four byte accesses being the states. Its own bits 7-6 are the form, so a word form has
-        // size 0 — testing size here sent every MOVEP.w memory → register into the bit-operation path,
-        // where it silently did nothing.
-        if (IsScriptedMovep(op))
-        {
-            await MovepAsync(op);
-            return;
-        }
-
-        // the bit operations: bit 8 selects the register form (BITNUM in Dn), the 0x08xx block is the
-        // static form (bit number in the instruction word's bits 11-9). Reading bit 8 as "immediate"
-        // sent every static form (BTST #0,D1 and friends) down the immediate-arithmetic path instead,
-        // where operation 4 means nothing and the flags were left as they were. The four are scripts
-        // (M68000.Scripts.cs), one method each and a fifth for `BTST Dn,#data`.
-        if ((op & 0x0100) != 0 || (op & 0x0F00) == 0x0800)
-        {
-            await BitOperationAsync(op);
-            return;
-        }
+    async SimTask Line0ImmediateBodyAsync(int size, int mode, int reg, int operation)
+    {
 
         uint immediate = await ReadImmediateAsync(size);
         if (_busFaulted) return;
@@ -527,84 +480,23 @@ public sealed partial class M68000
 
     // ---- line 4 ----------------------------------------------------------------------------
 
-    async SimTask Line4Async(ushort op)
+    SimTask Line4Async(ushort op)
+    {
+        if (IsScriptedMoveToStatus(op)) return MoveToStatusAsync(op);
+        if ((op & 0xFF00) == 0x4200 && ((op >> 6) & 0x3) == 0x3) return EnterExceptionAsync(4, 0);
+        if (IsScriptedSingleOperandLong(op)) return SingleOperandLongAsync(op);
+        if (IsScriptedSingleOperandWord(op)) return SingleOperandWordOrByteAsync(op, 1);
+        if (IsScriptedSingleOperandByte(op)) return SingleOperandWordOrByteAsync(op, 0);
+        if (IsScriptedLea(op)) return LeaAsync(op);
+        if ((op & 0x01C0) == 0x0180) return CheckAsync(op);
+        return Line4BodyAsync(op);
+    }
+
+    async SimTask Line4BodyAsync(ushort op)
     {
         int mode = FtuMode;
         int reg = FtuRegister;
         int size = FtuSize;
-
-        // MOVE to SR / to CCR — the 0x46xx and 0x44xx blocks otherwise collide with NOT and NEG/CLR.
-        // Scripted (M68000.Scripts.cs): both read their operand, idle 4 clocks and refill the queue;
-        // MOVE from SR is the same block in the other direction (`0x40C0`, below in the line-4 cases)
-        if (IsScriptedMoveToStatus(op))
-        {
-            await MoveToStatusAsync(op);
-            return;
-        }
-
-        // MOVE from CCR (0x42C0–0x42FF, i.e. the whole 0x42xx block with operand size 11) is a 68010
-        // instruction: on this 68000 it is not an instruction at all. Executing it was not a cosmetic
-        // problem — EmuTOS's _detect_cpu probes exactly here first (bios/processor.S: MOVEW_CCR_D0,
-        // commented "legal on 68010+") and only an illegal-instruction trap tells it "68000". With the
-        // probe silently succeeding, _mcpu came back non-zero, _longframe was set, and every exception
-        // frame afterwards carried a word the 68000 does not push: the first BIOS trap read its
-        // argument two bytes high (a0 = $74CA0000 instead of $000074CA) and the ROM panicked at
-        // _getmpb, about 170 frames into the boot.
-        if ((op & 0xFF00) == 0x4200 && ((op >> 6) & 0x3) == 0x3)
-        {
-            await EnterExceptionAsync(4, 0);
-            return;
-        }
-
-        if (IsScriptedSingleOperandLong(op))
-        {
-            // scripted (M68000.Scripts.cs): NOT/CLR/NEG/NEGX/TST .l — one RMW block (nnml1 -> nnml2 ->
-            // morw2, or tsml1/tsml2 for TST), which is where the table had nothing to charge: CLR.l's
-            // clock column was 8 short on 1 580 records because the microcode charges two states there
-            await SingleOperandLongAsync(op);
-            return;
-        }
-
-        if (IsScriptedSingleOperandWord(op))
-        {
-            // and the same five in .w, over the word block: adrw1/adrw2, pinw1/pinw2, pdcw1/pdcw2,
-            // adsw1/adsw2, aixw*, abwl1/abll3, then nnmw1 + morw2 (TST: tsmw1 + mmrw3)
-            await SingleOperandWordOrByteAsync(op, 1);
-            return;
-        }
-
-        if (IsScriptedSingleOperandByte(op))
-        {
-            // and in .b over the *same* block — the byte forms are the word ones with a lane and a
-            // one-byte unit step (A7's step stays two). CLR reads the byte it zeroes, which is the
-            // whole of the byte clock column: 4 clocks on every memory record
-            await SingleOperandWordOrByteAsync(op, 0);
-            return;
-        }
-
-        // LEA — scripted (M68000.Scripts.cs): leaa1/leaa2, lead1/lead2, leax0-leax4 and the
-        // absolutes' laaw1/laal1/laal2 are the whole instruction — the address is the result, so
-        // the EA block's states are its clocks and it has no `_own`. The script also traps the eight
-        // encodings the part does not decode (modes 0, 1, 3, 4 and mode 7's four data registers),
-        // which the EA machine ran against address 0.
-        if (IsScriptedLea(op))
-        {
-            await LeaAsync(op);
-            return;
-        }
-
-        // CHK
-        if ((op & 0x01C0) == 0x0180)   // CHK (bits 8-6 = 110)
-        {
-            // scripted (M68000.Scripts.cs): `CHK <ea>,Dn` traps when a *signed* Dn is outside 0 … bound,
-            // and the two subtraction states that decide it are the whole instruction — chkm1/chkr1,
-            // chkr2 and chkr3 are its six clocks, chkr2 branching straight to the trap is why the trap
-            // path is four. The flags left behind are the *second* comparison's — N and Z from the value,
-            // V and C cleared — and its three shapes' frames were two bytes high on all 410 failing
-            // records until the predecrement write path began a fetch state.
-            await CheckAsync(op);
-            return;
-        }
 
         switch ((op >> 8) & 0xF)
         {
@@ -960,49 +852,26 @@ public sealed partial class M68000
 
     // ---- line 5: ADDQ/SUBQ, Scc, DBcc ------------------------------------------------------
 
-    async SimTask Line5Async(ushort op)
+    SimTask Line5Async(ushort op)
     {
-        int data = (op >> 9) & 0x7;
-        if (data == 0) data = 8;
-
-        int mode = FtuMode;
-        int reg = FtuRegister;
         int size = FtuSize;
-
         if (size == 3)
         {
-            // Scc is a script (M68000.Scripts.cs): sccr1/sccr2/roaw2/nbcr3 in a register and
-            // sccb1/sccb3/sccb2/morw2 in memory, and its 2 clocks when the condition holds are
-            // `nbcr3`'s — so nothing is charged here and no `_own` is set
-            if (IsScriptedScc(op))
-            {
-                await SetConditionAsync(op);
-                return;
-            }
-
-            // DBcc is a script (M68000.Scripts.cs): dbcc1's leading 2, the two paths that fall
-            // through (dbcc6/bbci3 and dbcc5) and the two that branch (dbcc3, then dbcc4/roaw2), with
-            // the counter's commit after the last read and the target's read as the refill's first
-            if (IsScriptedDecrementBranch(op))
-            {
-                await DecrementAndBranchAsync(op);
-                return;
-            }
+            if (IsScriptedScc(op)) return SetConditionAsync(op);
+            if (IsScriptedDecrementBranch(op)) return DecrementAndBranchAsync(op);
         }
 
-        // the long quicks are scripts (M68000.Scripts.cs): raql1/maql1 and #79's tails
-        if (IsScriptedQuickLong(op))
-        {
-            await QuickLongAsync(op);
-            return;
-        }
+        if (IsScriptedQuickLong(op)) return QuickLongAsync(op);
+
+        int data = (op >> 9) & 0x7;
+        if (data == 0) data = 8;
+        int mode = FtuMode;
+        int reg = FtuRegister;
 
         if (mode == 1)
         {
-            // an address register is never affected by flags, and the whole 32-bit register takes part
-            // whatever the size field says (UM: byte and word are the same as long here)
             SetA(reg, GetA(reg) + (uint)((op & 0x0100) != 0 ? -data : data));
-            return;
+            return default;
         }
 
         if (mode == 0)
@@ -1021,8 +890,14 @@ public sealed partial class M68000
             }
 
             _d[reg] = (_d[reg] & ~SizeMask(size)) | registerResult;
-            return;
+            return default;
         }
+
+        return Line5MemoryAsync(op, data, mode, reg, size);
+    }
+
+    async SimTask Line5MemoryAsync(ushort op, int data, int mode, int reg, int size)
+    {
 
         // The memory form is the one read-modify-write whose operand can carry extension words, so its
         // address is resolved once here and the store goes to that address: resolving it a second time
@@ -1054,25 +929,10 @@ public sealed partial class M68000
 
     // ---- line 6: branches ------------------------------------------------------------------
 
-    async SimTask Line6Async(ushort op)
+    SimTask Line6Async(ushort op)
     {
-        if (IsScriptedBranch(op))   // BSR
-        {
-            // scripted (M68000.Scripts.cs): the two prologues bsrw1..bsrw3/bsri1..bsri3 take the
-            // displacement out of the queue itself or from the opcode, so the word form costs no read
-            // and the return address is latched after the pop (1 271 records wanted the target in the
-            // frame, and the six `BSR.w` records wanted the free extension word)
-            await BranchSubroutineAsync(op);
-            return;
-        }
-
-        // the conditional branches are a script too (M68000.Scripts.cs): `bbci1`/`bbci2` for the byte
-        // form, `bbcw1`/`bbcw3`/`malw3` for the word one, and the taken arm's `bbci3` + `b`/`mmrw3`.
-        // The two are the whole line: `IsScriptedConditionalBranch` is every condition but `BSR`'s
-        if (IsScriptedConditionalBranch(op))
-        {
-            await BranchAsync(op);
-        }
+        if (IsScriptedBranch(op)) return BranchSubroutineAsync(op);
+        return IsScriptedConditionalBranch(op) ? BranchAsync(op) : default;
     }
 
     // ---- lines 8 … D: the two-operand families ---------------------------------------------
@@ -1321,17 +1181,16 @@ public sealed partial class M68000
         return await ReadAtAsync(address, size);
     }
 
-    async SimTask LineBAsync(ushort op)   // CMP / CMPA / EOR / CMPM
+    SimTask LineBAsync(ushort op)   // CMP / CMPA / EOR / CMPM
     {
-        int mode = FtuMode;
-        int reg = FtuRegister;
         int size = FtuSize;
+        if ((op & 0xF138) == 0xB108 && size != 3) return CompareMemoryAsync(op);
+        if (size == 2 || (size == 3 && ((op >> 6) & 0x7) == 7)) return AluLongAsync(op);
+        return LineBBodyAsync(op, FtuMode, FtuRegister, size);
+    }
 
-        if ((op & 0xF138) == 0xB108 && size != 3)   // CMPM — scripted (M68000.Scripts.cs)
-        {
-            await CompareMemoryAsync(op);
-            return;
-        }
+    async SimTask LineBBodyAsync(ushort op, int mode, int reg, int size)
+    {
 
         if ((op & 0x0100) != 0 && size != 3)   // EOR Dn,<ea>
         {
@@ -1516,23 +1375,17 @@ public sealed partial class M68000
         }
     }
 
-    async SimTask LineDAsync(ushort op)   // ADD / ADDX / ADDA
+    SimTask LineDAsync(ushort op)   // ADD / ADDX / ADDA
     {
-        int mode = FtuMode;
-        int reg = FtuRegister;
         int size = FtuSize;
+        if ((op & 0xF130) == 0xD100 && size != 3)
+            return size == 2 ? ExchangeLongAsync(op, subtract: false) : ExchangeArithmeticAsync(op, subtract: false);
+        if (size == 2 || (size == 3 && ((op >> 6) & 0x7) == 7)) return AluLongAsync(op);
+        return LineDBodyAsync(op, FtuMode, FtuRegister, size);
+    }
 
-        if ((op & 0xF130) == 0xD100 && size != 3)   // ADDX
-        {
-            if (size == 2)
-            {
-                await ExchangeLongAsync(op, subtract: false);   // addx.l — scripted
-                return;
-            }
-
-            await ExchangeArithmeticAsync(op, subtract: false);
-            return;
-        }
+    async SimTask LineDBodyAsync(ushort op, int mode, int reg, int size)
+    {
 
         if (((op >> 6) & 0x4) != 0 && size != 3)   // ADD Dn,<ea>
         {

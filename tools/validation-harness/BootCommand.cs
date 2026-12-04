@@ -547,15 +547,17 @@ internal static class BootCommand
         // wall time is a measurement of the instruments, not of the machine (validation.md §2's table).
         double meanFrameMs = framesTimed == 0 ? 0 : frameMsTotal / framesTimed;
         double meanDesktopMs = framesTimedOnDesktop == 0 ? 0 : frameMsOnDesktop / framesTimedOnDesktop;
-        // The budget is 12 ms of the 20 ms frame — the owner's word of 2026-12-03, on #149's ask ("raise G8 to
-        // 12 ms for now"). It was 11 ms (the owner's of 2026-12-01, #140), and 10 ms before that (#38's
-        // ruling, 2026-11-14: 50 Hz with 2x headroom, not the 5 ms #8 proposed, because crossings alone cost
-        // 9.4 ms a frame at 107 215.6 pops). Each re-cut answered an honest machine rather than a defect:
-        // #140's device answer made the guest poll (40 487 pops a frame against 34 335), and #149's keyboard
-        // gives the desktop a real input link (a 454-wake column scan, measured at 37–62 ns a wake, and the
-        // AES's own event loop). On this host the parent tree reads 11.22–11.81 ms a whole run and 11.81–12.60
-        // ms on the desktop, i.e. the bar had stopped being a property of the change.
-        const double BudgetMs = 12.0;
+        // The budget is 6 ms of the 20 ms frame — the owner's word of 2026-12-04, on #167's Decision 4c
+        // ("change G8 budget to 6 ms"), taken once the async campaign reached the level it describes
+        // (#169): the machine reads 5.45 ms a whole run and 5.55 ms on the desktop, so the bar leaves
+        // 0.55 / 0.45 ms. It was 12 ms (the owner's of 2026-12-03, #149: a real input link for the
+        // desktop), 11 ms before that (2026-12-01, #140: an honest device answer costs the guest its
+        // polling) and 10 ms before that (#38's ruling, 2026-11-14: 50 Hz with 2x headroom, not the 5 ms
+        // #8 proposed, because crossings alone cost 9.4 ms a frame at 107 215.6 pops). Each earlier re-cut
+        // answered an honest machine rather than a defect; this one is the first that tightens, and it is
+        // earned by 4.6 ms of measured frame time rather than by a ruling about what the guest does.
+        // It is a steady-state row: on a loaded box byte-identical code still reds it, as it did at 12.
+        const double BudgetMs = 6.0;
         const double FrameMs = 20.0;
 #if DEBUG
         const bool budgetMeasured = false;
@@ -893,11 +895,11 @@ internal static class BootCommand
         report.Add("G8 — the frame budget (design/validation.md §3):");
 
 #if DEBUG
-        report.Add($"  mean frame              {meanFrameMs,8:F2} ms of {FrameMs:F2} ms   budget {BudgetMs:F2} ms (50 %)   not measured");
+        report.Add($"  mean frame              {meanFrameMs,8:F2} ms of {FrameMs:F2} ms   budget {BudgetMs:F2} ms ({100 * BudgetMs / FrameMs:F0} %)   not measured");
         report.Add("  a Debug frame carries the per-instant digest and the seven assertions: its wall time is a");
         report.Add("  measurement of the instruments, not of the machine (validation.md §2's two-table row).");
 #else
-        report.Add($"  mean frame              {meanFrameMs,8:F2} ms of {FrameMs:F2} ms   budget {BudgetMs:F2} ms (50 %)   {(g8Green ? "green" : "RED")}   over {framesTimed} frames after the warm-up");
+        report.Add($"  mean frame              {meanFrameMs,8:F2} ms of {FrameMs:F2} ms   budget {BudgetMs:F2} ms ({100 * BudgetMs / FrameMs:F0} %)   {(g8Green ? "green" : "RED")}   over {framesTimed} frames after the warm-up");
 #endif
 
         report.Add($"  n                       {Program.Number(framesTimed)} frames timed (max {frameMsMax:F2} ms)");

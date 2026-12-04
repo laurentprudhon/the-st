@@ -653,14 +653,15 @@ fi
 # ---- G8: the frame budget -----------------------------------------------------------------
 # Release, because a Debug frame carries the per-instant digest and the seven assertions: its wall
 # time is a measurement of the instruments (validation.md §2). The row is the mean wall time of one
-# frame against the 12 ms of the 20 ms budget (50 Hz with 2x headroom, #38's ruling as re-cut by the
-# owner on 2026-12-01 for #140: an honest device answer costs the guest its polling; and again on
-# 2026-12-03, "raise G8 to 12 ms for now", #149: the desktop has a real input link and the AES its own
-# event loop, and this host's parent tree alone reads 11.22–11.81 ms). It is reported with n, the host,
+# frame against the 6 ms of the 20 ms budget (the owner's word of 2026-12-04, #167 Decision 4c —
+# "change G8 budget to 6 ms" — taken with #169, when the async campaign put the machine at 5.45 ms a
+# run and 5.55 ms on the desktop; before it, 12 ms (2026-12-03, #149), 11 ms (2026-12-01, #140) and
+# 10 ms (#38's ruling of 2026-11-14)). The figure is read from the run's own `frame_budget_ms`, never
+# spelled again here, so the row cannot disagree with the harness. It is reported with n, the host,
 # the core count, the pops and — beside them, never gated — the desktop window's own mean, because the
 # same number on another host means nothing (§4). 1 400 frames so the settle cut runs to 150 frames on
 # the desktop: at 800 the row would spend 787 of its frames in the boot and measure the easy part.
-step "G8 — the frame budget (Release: mean frame <= 12 ms of the 20 ms frame)"
+step "G8 — the frame budget (Release: mean frame <= the harness budget of the 20 ms frame)"
 harness Release boot --frames 1400 --out "$stampdir/g8" >"$stampdir/g8.log" 2>&1
 g8state="$stampdir/g8/run.state"
 if [ ! -f "$g8state" ]; then
@@ -674,10 +675,11 @@ else
     percycle=$(grep -E '^pops_per_bus_cycle=' "$g8state" | cut -d= -f2)
     g8=$(grep -E '^g8=' "$g8state" | cut -d= -f2)
     ondesk=$(grep -E '^frame_mean_on_desktop_ms=' "$g8state" | cut -d= -f2)
+    budget=$(grep -E '^frame_budget_ms=' "$g8state" | cut -d= -f2)
     if [ "$g8" = "green" ]; then
-        ok "G8: ${mean} ms a frame of 20.00 (budget 12.00, ${ondesk} on the desktop) — n ${n}, ${cpu} × ${cores}, ${pops} pops a frame (${percycle} a bus cycle)"
+        ok "G8: ${mean} ms a frame of 20.00 (budget ${budget}, ${ondesk} on the desktop) — n ${n}, ${cpu} × ${cores}, ${pops} pops a frame (${percycle} a bus cycle)"
     else
-        bad "G8: ${mean} ms a frame of 20.00 (budget 12.00, ${ondesk} on the desktop) — n ${n}, ${cpu} × ${cores}, ${pops} pops a frame (${percycle} a bus cycle); see $stampdir/g8/run.report"
+        bad "G8: ${mean} ms a frame of 20.00 (budget ${budget}, ${ondesk} on the desktop) — n ${n}, ${cpu} × ${cores}, ${pops} pops a frame (${percycle} a bus cycle); see $stampdir/g8/run.report"
     fi
 fi
 
