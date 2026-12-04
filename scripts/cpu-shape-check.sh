@@ -138,8 +138,18 @@ EXPECT_MAME_FILES=127
 # `TDRE`), and EmuTOS's clock read over the same link (`clock.c:985`'s `$1C`) answers where the stub's silence
 # had cost two 2 s waits (`clock.o+$2f2`, frames 153–251 and 253–351 of the parent's boot) — which is the whole
 # of the 336 frames the desktop moved.
-EXPECT_DIGEST=6aa71a0e
-EXPECT_STREAM=d3e853f3
+# **Moved by `#157` on 2026-12-03, and blessed by the owner the same day** (*"bless the folds"*,
+# 2026-12-03, asked with both shas, the parent's own boot and every count on #157). The pair on the tip is
+# **`78e5823b…` / `040b1316…`**, and nothing else moved: `frames_to_desktop` **787**, `instructions`
+# **6 203 510**, 21 790 369 digest words, 14 730 748 bus cycles and 39 077.2 pops a frame — all identical
+# to the parent `eddd82e`. **One cause, measured**: the PSG became the YM2149, and EmuTOS shadows the
+# port-A latch through the control address (`set_psg_porta`, `bios/floppy.c:1405-1420`: `PSG->control =
+# PSG_PORT_A; old_a = PSG->control;`) — so at `$E05838`, whose nearest symbol in **this image's own**
+# table (`etos256uk.sym`) is `floppy.o`+$C4, `d0` answers **`$0E → $87`**: the stub's stored select byte
+# becomes R14's own content. The first differing record is batch 688 629 of 21 790 369 (instant 15 765 856,
+# frame 24.6) and the SCU's per-wake chain first moves at frame 25 — one event, two instruments.
+EXPECT_DIGEST=78e5823b
+EXPECT_STREAM=040b1316
 EXPECT_DESKTOP=787
 G8_SLACK=0.3
 G8_BUDGET=12.0
