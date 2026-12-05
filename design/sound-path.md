@@ -319,6 +319,36 @@ the board inventory); the DMA sum's injection point; the PSG/DMA relative level;
 1 Mbit/s against 500 kHz; and whether the tone network is steeper than one pole — its two published
 breakpoints are 5.9× apart (15.4 dB) against a stated 12 dB range.
 
+### 5.4 The model, as built (#159)
+
+> **Added — 2026-12-04 (#159, the build).** The link and the part are `Sound`'s, and the sections
+> above are the shape. Four statements the build had to add:
+>
+> - **The shift is arithmetic with one wake.** A `$FF8922` write starts a sixteen-bit shift at 32
+>   master ticks a bit; the two instants are `+352` (the mask's eleven clocks — the LMC latches its
+>   frame) and `+512` (the sixteenth bit — the Shifter's registers answer 0 and the mask is home).
+>   Nothing is scheduled per bit: `AdvanceMicrowire` is arithmetic like the PSG's counters, and the
+>   run wakes at the latch because that instant changes state another stage reads (§6.1's third
+>   event). A bus write cannot wake a chip awaiting a date, so the transfer's start is written to the
+>   chip's own command log and the coroutine subscribes to it (`references/engine-seams.md`).
+> - **The read-backs are the rotation, not a flag.** `$FF8922` answers its unshifted remainder, so it
+>   reaches 0 at the sixteenth bit — EmuTOS's poll (`bios/dmasound.c:152-165`) terminates on it — and
+>   `$FF8924` answers the mask rotated by the bits shifted so far (the Shifter's own register; Hatari
+>   rotates the same way in `DmaSnd_InterruptHandler_Microwire`). A mask write while a transfer runs
+>   clears it: the abort the Systematic Error demo depends on.
+> - **The frame is the last eleven bits.** `(frame >> 9) & 3` is the device — `2` is the LMC — `bits
+>   8–6` the function and `bits 5–0` the value, which is exactly `MICROWIRE_COMMAND(2, f << 6 | p)`
+>   in EmuTOS. A frame for another device is ignored and counted; functions 6 and 7 (the rear faders)
+>   latch and are heard by nothing, because only the front outputs reach the RCA jacks.
+> - **The part's power-up state is declared.** The LMC has no reset pin; the model starts at the
+>   datasheet's own sentence — volume and faders at minimum, tone flat, the selector `OPEN` — and a
+>   warm reset would keep it (Hatari's rule, its `DmaSnd_Reset`'s note). `Sound.Reset` is the
+>   power-on path, not a warm one, and the check says which it asserts.
+>
+> The tone controls stay **numbers**, not a filter: the four 6.8 nF breakpoints and the two band gains
+> are §5.3's, and the shelf's shape is the block's (#160), where the mix is computed. A filter here
+> would be a second producer of the audible signal, which ADR 0018 refuses.
+
 ## 6. The timeline
 
 ### 6.1 The run grain
