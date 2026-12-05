@@ -47,12 +47,14 @@ public static partial class Bench
     [JSImport("bench.frames", "main.js")] internal static partial int FramesAsked();
     [JSImport("bench.deskstart", "main.js")] internal static partial int Deskstart();
     [JSImport("bench.now", "main.js")] internal static partial double JsNow();
+    [JSImport("bench.observer", "main.js")] internal static partial string ObserverMode();
 
     [JSExport]
     public static void Run()
     {
         int frames = FramesAsked();
         uint deskstart = (uint)Deskstart();
+        bool dropObserver = ObserverMode() == "off";
         if (deskstart == 0)
         {
             deskstart = DefaultDeskstart;
@@ -98,6 +100,9 @@ public static partial class Bench
         int framesTimed = 0;
         int framesTimedOnDesktop = 0;
         int lastFrame = 0;
+        double frameOneMs = 0;
+        double firstFiftyTotal = 0;
+        int firstFiftyN = 0;
         long allocatedAtStart = AllocatedBytes();
 
         double wallStart = JsNow();
@@ -117,6 +122,17 @@ public static partial class Bench
                 {
                     frameMsMax = frameMs;
                 }
+
+                // The warm-up's own shape: the first fifty completed frames against the steady state.
+                if (frame <= 50)
+                {
+                    firstFiftyTotal += frameMs;
+                    firstFiftyN++;
+                }
+            }
+            else
+            {
+                frameOneMs = frameMs;
             }
 
             // The desktop window opens on the frame *after* the desktop was detected — the order
@@ -132,6 +148,14 @@ public static partial class Bench
             if (desktopFrames < 0 && desktopExecutedFrames >= 0)
             {
                 desktopFrames = desktopExecutedFrames;
+
+                // The observer is the harness's desktop probe; once the desktop is found it has no
+                // work left, and a real host would not carry a per-instruction callback at all.
+                // `?observer=off` prices that rent: the desktop window is then measured without it.
+                if (dropObserver)
+                {
+                    machine.Cpu.Emulator.Observer = null;
+                }
             }
 
             if (desktopFrames > 0 && frame - desktopFrames >= SettleFrames)
@@ -158,6 +182,8 @@ public static partial class Bench
         Measure("frame_mean_ms", meanFrameMs.ToString("F3", CultureInfo.InvariantCulture), "ms", framesTimed.ToString(CultureInfo.InvariantCulture), "per completed frame, after the warm-up");
         Measure("frame_mean_on_desktop_ms", meanDesktopMs.ToString("F3", CultureInfo.InvariantCulture), "ms", framesTimedOnDesktop.ToString(CultureInfo.InvariantCulture), "the 150-frame window after the desktop");
         Measure("frame_max_ms", frameMsMax.ToString("F3", CultureInfo.InvariantCulture), "ms", framesTimed.ToString(CultureInfo.InvariantCulture), "worst completed frame");
+        Measure("frame_1_ms", frameOneMs.ToString("F3", CultureInfo.InvariantCulture), "ms", "1", "the warm-up frame the mean excludes");
+        Measure("frame_mean_first_50_ms", firstFiftyN == 0 ? "n/a" : (firstFiftyTotal / firstFiftyN).ToString("F3", CultureInfo.InvariantCulture), "ms", firstFiftyN.ToString(CultureInfo.InvariantCulture), "frames 2-50, against the steady state");
         Measure("frame_wall_ms", wallMs.ToString("F3", CultureInfo.InvariantCulture), "ms", lastFrame.ToString(CultureInfo.InvariantCulture), "one JS clock reading around the whole loop");
         Measure("frame_ratio_to_20ms", meanFrameMs <= 0 ? "n/a" : (meanFrameMs / 20.0).ToString("F4", CultureInfo.InvariantCulture), "ratio", framesTimed.ToString(CultureInfo.InvariantCulture), "the frame mean as a fraction of 50 Hz");
         Measure("instructions", machine.Cpu.Emulator.Instructions.ToString(CultureInfo.InvariantCulture), "instructions", lastFrame.ToString(CultureInfo.InvariantCulture), "the CPU's own counter");
@@ -167,6 +193,7 @@ public static partial class Bench
         Measure("pops_per_bus_cycle", machine.Cpu.Emulator.BusCycles == 0 ? "0" : (machine.Engine.Pops / (double)machine.Cpu.Emulator.BusCycles).ToString("F2", CultureInfo.InvariantCulture), "pops", "n/a", "against ADR 0006's ~4");
         Measure("alloc_mb_per_frame", framesTimed == 0 ? "n/a" : (allocatedTotal / 1048576.0 / framesTimed).ToString("F3", CultureInfo.InvariantCulture), "MB", framesTimed.ToString(CultureInfo.InvariantCulture), allocatedTotal < 0 ? "GC.GetTotalAllocatedBytes unsupported" : "process-wide");
         Measure("machine_time_ticks", machine.Engine.MachineTime.ToString(CultureInfo.InvariantCulture), "ticks", lastFrame.ToString(CultureInfo.InvariantCulture), $"{(machine.Engine.MachineTime / (double)Ticks.Frame):F1} frames of emulated time");
+        Measure("observer", dropObserver ? "off after the desktop" : "on (the harness's probe, as BootCommand keeps it)", "mode", "n/a", "the per-instruction callback's rent in the desktop window");
 
 #if DEBUG
         // One word per drain batch, written as the file the harness sha256s: `word.ToString("x16")`

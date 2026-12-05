@@ -41,6 +41,13 @@ const frames = Number(options.frames ?? 1400);
 const timeoutMs = Number(options['timeout-ms'] ?? 3_600_000);
 const rom = options.rom ?? 'etos256uk.img';
 const isolated = options.isolated === true;
+const cacheable = options.cache === true;
+const reload = options.reload === true;
+const canvas = options.canvas === true;
+// The WebAssembly SDK ships brotli/gzip siblings for every file; serving them as
+// `Content-Encoding` is what a static host does, and it makes `transferSize` the number a CDN
+// would send rather than the uncompressed one.
+const precompressed = options['no-precompressed'] !== true;
 
 const types = {
   '.html': 'text/html; charset=utf-8',
@@ -66,16 +73,31 @@ const server = createServer(async (request, response) => {
       return;
     }
     const body = await readFile(file);
+    const accepts = request.headers['accept-encoding'] ?? '';
+    let payload = body;
+    let encoding;
+    if (precompressed && accepts.includes('br')) {
+      payload = await readFile(`${file}.br`).catch(() => body);
+      encoding = payload === body ? undefined : 'br';
+    } else if (precompressed && accepts.includes('gzip')) {
+      payload = await readFile(`${file}.gz`).catch(() => body);
+      encoding = payload === body ? undefined : 'gzip';
+    }
+
     const headers = {
       'content-type': types[extname(file)] ?? 'application/octet-stream',
-      'content-length': body.length,
-      'cache-control': 'no-store',
+      'content-length': payload.length,
+      'cache-control': cacheable ? 'public, max-age=31536000, immutable' : 'no-store',
+      vary: 'accept-encoding',
     };
+    if (encoding) {
+      headers['content-encoding'] = encoding;
+    }
     if (isolated) {
       headers['cross-origin-opener-policy'] = 'same-origin';
       headers['cross-origin-embedder-policy'] = 'require-corp';
     }
-    response.writeHead(200, headers).end(body);
+    response.writeHead(200, headers).end(payload);
   } catch {
     response.writeHead(404).end('not found');
   }
@@ -113,10 +135,12 @@ page.on('requestfailed', request => {
   console.log(`DRIVER: request failed — ${request.url()} (${request.failure()?.errorText})`);
 });
 
-const url = `http://127.0.0.1:${port}/?frames=${frames}&rom=${encodeURIComponent(rom)}`;
+const url = `http://127.0.0.1:${port}/?frames=${frames}&rom=${encodeURIComponent(rom)}${options.observer ? `&observer=${encodeURIComponent(options.observer)}` : ''}`;
 console.log(`DRIVER: chromium ${browser.version()}, isolated ${isolated}, ${url}`);
 
 const started = Date.now();
+const loadavg = await readFile('/proc/loadavg', 'utf8').then(text => text.trim()).catch(() => 'n/a');
+console.log(`DRIVER: loadavg ${loadavg}`);
 try {
   await page.goto(url, { waitUntil: 'load', timeout: 60_000 });
   await page.waitForFunction('globalThis.__benchDone === true', null, { timeout: timeoutMs, polling: 500 });
@@ -127,6 +151,52 @@ try {
 
 const measured = lines.filter(line => line.startsWith('MEASURE\t')).length;
 console.log(`DRIVER: ${measured} MEASURE line(s), ${((Date.now() - started) / 1000).toFixed(1)} s wall, ${failed ? 'FAILED' : 'complete'}`);
+
+// A second load in the same context: with `--cache` the server sends a one-year immutable
+// Cache-Control, so this is the cached visit's wire cost (the first one's is in the page's own
+// MEASURE line).
+if (reload && !failed) {
+  const before = lines.length;
+  await page.reload({ waitUntil: 'load' });
+  await page.waitForFunction('globalThis.__benchDone === true', null, { timeout: timeoutMs, polling: 500 });
+  const reloaded = await page.evaluate(() => {
+    const resources = performance.getEntriesByType('resource');
+    return {
+      count: resources.length,
+      transfer: resources.reduce((total, entry) => total + entry.transferSize, 0),
+      decoded: resources.reduce((total, entry) => total + entry.decodedBodySize, 0),
+    };
+  });
+  void before;
+  console.log(`MEASURE\treload_transfer_bytes\t${reloaded.transfer}\tbytes\t${reloaded.count}\tresource timing, the cached load`);
+  console.log(`MEASURE\treload_decoded_bytes\t${reloaded.decoded}\tbytes\t${reloaded.count}\tresource timing, the cached load`);
+}
+
+// What a presenter would add: the browser's own cost of handing a 320×200 RGBA buffer to a canvas.
+// This is not the machine's frame — the shifter's output path is #12's — it is the floor a blit
+// would sit on, measured in this browser on this host.
+if (canvas) {
+  const blit = await page.evaluate(() => {
+    const element = document.createElement('canvas');
+    element.width = 320;
+    element.height = 200;
+    const context = element.getContext('2d');
+    const image = context.createImageData(320, 200);
+    for (let index = 0; index < image.data.length; index++) {
+      image.data[index] = (index * 31) & 0xff;
+    }
+
+    const passes = 200;
+    const began = performance.now();
+    for (let pass = 0; pass < passes; pass++) {
+      image.data[0] = pass & 0xff;
+      context.putImageData(image, 0, 0);
+    }
+
+    return (performance.now() - began) / passes;
+  });
+  console.log(`MEASURE\tcanvas_blit_ms\t${blit.toFixed(3)}\tms\t200\tputImageData 320x200 RGBA, the browser's own cost`);
+}
 
 await browser.close();
 server.close();
