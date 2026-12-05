@@ -1,5 +1,9 @@
 # the-st — `#89` after the bank: the register file, the size, and the one piece left
 
+> **Superseded by `the-st-89-after-the-ledger.md`**: the branch was ported onto `main`'s SimTask engine
+> (`f3eebe2`) and the `IsScripted` ledger retired into the decode (`ad4a543`). §4's first item is done;
+> the numbers in §3 belong to the pre-port tree.
+
 **Repo**: branch `89-decode-golden` at `73d58b5`, rebased on `main` `74e5210`, pushed.
 **Next ticket**: still **`#89`**, and one piece of it: the ticket's *Done* is "the dispatch is one
 named hierarchy with no opcode-mask arithmetic outside the decode (`IsScriptedX(op)`-style
