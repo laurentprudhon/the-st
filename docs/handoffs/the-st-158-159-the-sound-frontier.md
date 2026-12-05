@@ -1,5 +1,15 @@
 # the-st — next: #158 and #159, the sound build's parallel pair (and #160 behind them)
 
+> **EXECUTED — #158 is CLOSED; #159 is this brief's remaining half.** `490004c` (the requester and its
+> 23 `check-sound` rows, the SCU's slot service, the `$FF8920–$FF892F` decode and the SCU boot chain's
+> re-bless) and `01d1bc8` (the design's dated notes, P7/P8) are on `main`; the record is
+> [#158's closure comment](https://github.com/laurentprudhon/the-st/issues/158#issuecomment-7427728471).
+> The gate at `runs/20261204T234649Z` is green except G8 (6.91 ms of the 6.00 bar, the host's load —
+> a parent series quoted in the record). The boot pair moved by **a read's answer** at `$FF8921` and
+> awaits the owner's blessing: `d96821e9…` / `39b7a60b…` vs `78e5823b…` / `040b1316…`, every count
+> identical, desktop 787. **#159's brief is `docs/handoffs/the-st-159-the-microwire.md`** — read it
+> instead of §3–§4 below, which describe the pair as it was handed over.
+
 **Repo**: `/opt/data/the-st` — this brief lands with #157's close; `git worktree list` first, the PSG's
 worktree `/opt/data/the-st-wt/157-psg` is stale after the merge.
 **Tickets**: **#158** *the requester* and **#159** *the Microwire link and the LMC1992*, both
