@@ -164,6 +164,13 @@ public sealed partial class M68000
         }
 
         // ---- the bus cycle's own instants, as `Cycle` sees them ---------------------------------
+        // **The guard is exact, not a shortcut.** With the machine in `top` and neither input
+        // asserted, every edge is the identity: `Sample` shifts false onto false and
+        // `Next(top, 0, 0)` is `top`, so skipping the edges changes no state, no output and no
+        // sample a later cycle could read. What it buys is the whole of the hook's cost on a frame
+        // with no requester — 16 000 bus cycles a frame is not free on a 6 ms budget (#169).
+        bool _engaged;
+
         /// <summary>
         /// S0: the processor has decided on the next cycle and has not asserted `AS`. The window opens
         /// *before* the four assertion records are written, and its falling edge is where a request that
@@ -171,12 +178,21 @@ public sealed partial class M68000
         /// </summary>
         internal void CycleBegins()
         {
-            Bus = Window.Address;
-            Sample();
+            _engaged = Current != State.Top || Br || Bgack;
+            if (_engaged)
+            {
+                OpenWindow();
+            }
         }
 
         /// <summary>S2: `AS`, the data strobes and `R/W` are driven — the window where a state may change again.</summary>
-        internal void StrobesAsserted() => Bus = Window.Strobe;
+        internal void StrobesAsserted()
+        {
+            if (_engaged)
+            {
+                AssertStrobes();
+            }
+        }
 
         /// <summary>
         /// S7: the strobes are negated and the cycle is over. One clock's edges here, so a request the
@@ -185,9 +201,28 @@ public sealed partial class M68000
         /// </summary>
         internal void CycleEnds()
         {
+            if (!_engaged)
+            {
+                return;
+            }
+
             Bus = Window.Idle;
             Clock();
+            _engaged = false;
         }
+
+        /// <summary>
+        /// The S0/S1 instant **without the machine's guard**: the bench drives the edges itself, and
+        /// #163's per-clock drive will open the window the same way.
+        /// </summary>
+        internal void OpenWindow()
+        {
+            Bus = Window.Address;
+            Sample();
+        }
+
+        /// <summary>The strobe instant without the guard: `AS` is up and a state may change again.</summary>
+        internal void AssertStrobes() => Bus = Window.Strobe;
 
         // ---- the transition table (ADR 0019 §4.1, in the print's order) ------------------------
         // **The labels' notation, which is a trap for a reader in a hurry.** `R̄Ā` is both negated,

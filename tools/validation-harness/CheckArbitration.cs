@@ -124,7 +124,7 @@ internal static class ArbitrationChecks
         unit.Br = true;
         unit.Bgack = true;          // RX, the edge that leaves upper-right for lower-right
 
-        unit.CycleBegins();         // S0: the cycle is decided, AS is not asserted, the input is sampled
+        unit.OpenWindow();         // S0: the cycle is decided, AS is not asserted, the input is sampled
         unit.Sample();              // one clock later the input is valid
         unit.Decide();              // the rising edge inside S0/S1: no state change
 
@@ -132,7 +132,7 @@ internal static class ArbitrationChecks
             "S0/S1 hold — a decided cycle whose AS is not asserted takes no state change",
             $"{Name(Unit.State.UpperRight)} → {Name(unit.Current)} (RX ready, held)");
 
-        unit.StrobesAsserted();     // S2: AS up, the window closes
+        unit.AssertStrobes();     // S2: AS up, the window closes
         unit.Decide();
 
         Check(unit.Current == Unit.State.LowerRight,
@@ -164,7 +164,7 @@ internal static class ArbitrationChecks
     {
         var unit = new Unit();
         unit.Place(Unit.State.Top);
-        unit.CycleBegins();         // the cycle is already decided; the request arrives after this edge
+        unit.OpenWindow();         // the cycle is already decided; the request arrives after this edge
         unit.Br = true;
         unit.Sample();              // the request's own falling edge, and the one that makes it valid
         unit.Sample();
@@ -174,7 +174,7 @@ internal static class ArbitrationChecks
             "the delayed grant — a request made in S0/S1 does not assert G on the next rising edge",
             $"{Name(unit.Current)}, G={unit.Grant}");
 
-        unit.StrobesAsserted();     // AS is asserted, "to indicate to external devices that a cycle is in progress"
+        unit.AssertStrobes();     // AS is asserted, "to indicate to external devices that a cycle is in progress"
         unit.Decide();              // the second rising edge: G rises
 
         Check(unit.Current == Unit.State.Left && unit.Grant,
@@ -247,7 +247,7 @@ internal static class ArbitrationChecks
         cpu.Arbitration.Br = request;
 
         long before = cpu.Emulator.BusCycles;
-        ValueTask step = M68000.SingleStep.StepAsync(cpu);
+        SimTask step = M68000.SingleStep.StepAsync(cpu);
         int guard = 0;
         while (!step.IsCompleted)
         {
