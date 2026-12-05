@@ -383,6 +383,41 @@ The block is outside the digest (Video's screen is the same case: the digest is 
 the block is state). The witness of §8 is the per-decision trace that makes the FIFO, the divider, the
 byte split and the Microwire state machine re-checkable.
 
+### 6.4 The block, as built (#160)
+
+> **Added — 2026-12-05 (#160, the build).** The block is `Sound`'s state and the run fills it. Six
+> statements the build had to add, each of them measured by a `check-sound` row:
+>
+> - **The fill is one entry a 250 kHz step.** `AdvanceBlock` steps the counters, drains the sample
+>   clock to that step's instant and then writes the entry — so a DMA sample lands on the entry its own
+>   clock produced, never one late. A **quiet** chip (no channel carrying a level, both latches zero, the
+>   requester stopped with an empty FIFO, the tone filter at rest) clears the span and takes the counters
+>   in one division each: a silent frame costs no per-entry arithmetic, which is the boot's own case and
+>   G8's. The bulk and step forms are held against each other by a row, because a division that drifts
+>   from the counter it replaces is the one defect no entry-level row would see.
+> - **The units.** One PSG level is **512** in the 16-bit sample and one DAC byte **256**, the DMA at
+>   **3/4** of that: `psg = Σ ±level`, `dma = −byte × 256 × 3/4`, summed *before* the tone amplifier with
+>   the selector gating the PSG only (§5.3). The 3/4 and the negation are Hatari's T3 calibration, and
+>   they are declared as the model's choice — `design/emulator-limitations.md` P10 — never as a
+>   measurement; F4 is the falsifier.
+> - **The tone is Hatari's shape at the board's corners.** One first-order low shelf times one
+>   first-order high shelf, a single biquad in **Q16** (the "gain in 1/256ths at ×65536" shape), with the
+>   6.8 nF inflection frequencies — 142.6 Hz and 10 176.1 Hz — as the corners and the 2 dB ladder as the
+>   gain. **At code 6 both bands are bypassed**: a 0 dB digital filter is the wire, and rounding one is a
+>   distortion the part does not have. The slope stays `unknown` (F1, P11).
+> - **The volume is master + fader in dB**, as one Q16 gain per channel: left is the left front fader
+>   (function 5), right the right one (function 4), and the 0 dB setting carries the datasheet's −1.0 dB
+>   absolute. The mute falls out of the two registers rather than being a code: the selector cuts the PSG
+>   and the volume's −80 dB attenuates what is left, which is the 100 dB; the DMA's path keeps its 80 dB.
+> - **The stamp.** The block publishes at the frame's end with its first tick and its count, and the chip
+>   arms the frame boundary as §6.1's fourth run event, so a silent, stopped chip still turns the block
+>   over. **That wake moves `run.digest` alone**: the fold counts batches, while `run.stream`, the
+>   instruction count and `frames_to_desktop` are byte-identical (measured — §8.3).
+> - **The block found one defect in the shipped PSG.** `ChannelHigh` read `ToneEnabled || high`, which
+>   held every *enabled* channel high and made the square inaudible; no #157 row could see it, because
+>   those rows count toggles and never the gate the mix reads. Corrected to `!ToneEnabled || high`, with
+>   the correction in the property's own comment.
+
 ## 7. The registers, and the ownership corrections
 
 | address | register | owner |
@@ -437,6 +472,28 @@ The owner's ruling is D2 **plus a `check-sound` row per part, with a witness**:
 
 Every row is derived from the design's own arithmetic, not from an emulator. Hatari stays the mix
 cross-check (#155), never the gate's oracle.
+
+### 8.3 The pair the frame wake moves (#160)
+
+> **Measured — 2026-12-05 (#160).** The block's only cost on the boot is its frame wake, and it moves
+> `run.digest` **alone**. A 1400-frame Debug boot of the parent (`a350fac`, origin/main) and of the
+> #160 tip (`5dfcabd`), same image, same host:
+>
+> | reading | parent | #160 |
+> |---|---|---|
+> | `run.stream` | `39b7a60b…` | `39b7a60b…` (identical) |
+> | `run.digest` | `d96821e9…` | `0eb8eb6f…` |
+> | `instructions` | 6 203 510 | 6 203 510 |
+> | `frames_to_desktop` | 787 | 787 |
+> | `bus_cycles` | 14 730 748 | 14 730 748 |
+> | `pops_per_frame` | 39 077.2 | 39 077.2 |
+>
+> The cause is isolated, not inferred: suppressing only the chip's frame-boundary wake returns the
+> parent's digest **byte for byte** (27499fc1… on the 300-frame boot), with the stream and the counts
+> unchanged — the fold counts batches, and a wake that appends no record is one empty batch a frame.
+> **The bar in `scripts/cpu-shape-check.sh` is still #157's pair** (`78e5823b…` / `040b1316…`) while
+> main's own boot reads `d96821e9…` / `39b7a60b…`, moved by #162 and recorded by #170 without a
+> re-cut; #160 moves it a second time. The re-cut is the owner's word and is filed as #171.
 
 ## 9. What is not modelled
 
