@@ -32,8 +32,12 @@
     <RunAOTCompilation Condition="'$(WasmAot)' == 'true'">true</RunAOTCompilation>
     <WasmStripILAfterAOT Condition="'$(WasmAot)' == 'true'">true</WasmStripILAfterAOT>
 
-    <!-- The Debug boot holds both folds for a whole run: one word per drain batch, ~25 M words a
-         fold, i.e. ~400 MB of `ulong`. A 32 MB initial heap would grow by doubling into that. -->
+    <!-- The Debug boot holds both folds for a whole run: one word per drain batch, ~21.8 M words a
+         fold, i.e. ~400 MB of `ulong`. A 32 MB initial heap grows by doubling into that, and the
+         runtime's default 2 GB ceiling is exhausted while both folds are held — measured, then fixed
+         by the two properties below. Release allocates nothing and needs neither. -->
+    <WasmInitialHeapSize Condition="'$(Configuration)' == 'Debug'">1073741824</WasmInitialHeapSize>
+    <EmccMaximumHeapSize Condition="'$(Configuration)' == 'Debug'">3221225472</EmccMaximumHeapSize>
     <WasmInitialHeapSize Condition="'$(WasmHeap)' != ''">$(WasmHeap)</WasmInitialHeapSize>
   </PropertyGroup>
 
