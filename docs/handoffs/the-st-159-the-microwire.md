@@ -1,5 +1,13 @@
 # the-st — next: #159, the Microwire link and the LMC1992 (and #160 behind it)
 
+> **EXECUTED — #159 is CLOSED.** `6d6586f` (the link, the LMC's model and 16 `check-sound` rows) and
+> `643bd9f` (the design's §5.4 note, P9) are on `main`; the record is
+> [#159's closure comment](https://github.com/laurentprudhon/the-st/issues/159#issuecomment-7428358737).
+> The gate at `runs/20261205T002143Z` is green except G8 (7.13 ms of the 6.00 bar, the host — a parent
+> series in the record), and **the boot pair did not move**: `d96821e9…` / `39b7a60b…`, byte-identical
+> to #158's, because EmuTOS never reaches `lmc1992_init` (`$FF8942` answers `$00`). **#160's brief is
+> `docs/handoffs/the-st-160-the-block.md`.**
+
 **Repo**: `/opt/data/the-st-wt/159-microwire` — branch from `origin/main` **after #158 merged**; check
 `git worktree list` first (a `159-*` tree may already exist from a parallel session).
 **Ticket**: **#159** *the Microwire link and the LMC1992*, `wayfinder:task` on map **#156**. Free.
