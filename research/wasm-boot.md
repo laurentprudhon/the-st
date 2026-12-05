@@ -239,7 +239,7 @@ The ten largest files (raw / brotli-11 / gzip-9), interpreter:
   15129     5965     6773  _framework/WasmBoot.qssa7fkaox.wasm
 ```
 
-and AOT:
+and Mono AOT:
 
 ```
 6823112  1513264  2179679  _framework/dotnet.native.lj38hru5r7.wasm
@@ -252,6 +252,21 @@ and AOT:
   34585    11400    13195  _framework/System.Runtime.InteropServices.JavaScript.crbsytyfk9.wasm
   20249     5508     6393  _framework/System.Security.Cryptography.cuc6kjln97.wasm
   15129     4729     5457  _framework/WasmBoot.bs8d776d5x.wasm
+```
+
+and NativeAOT-LLVM (all 10 fetched files):
+
+```
+2497352   614313   861285  dotnet.native.wasm
+ 262144   134079   153946  etos256uk.img
+ 184683    44305    52611  dotnet.runtime.js
+  77552    19289    21832  dotnet.native.js
+  38462    10512    11702  dotnet.js
+   8721     2826     3226  dotnet.diagnostics.js
+   2368      679      824  WasmNativeAot.runtimeconfig.json
+   2222      791      917  main.js
+    566      218      261  WasmNativeAot.deps.json
+    199      102      177  index.html
 ```
 
 **Reading it.**
@@ -303,7 +318,7 @@ and AOT:
   read 20.760 / 20.770 ms against 21.006 / 20.487 for the default `-O2` — deltas −0.25 and +0.28 ms
   overall, inside this host's ±1 ms floor and disagreeing in sign with the two pairs taken on the
   pre-`#162` tree (+0.49, +0.80). The module grows 0.6 % (6 861 757 against 6 823 112 bytes).
-- **V8 CDP CPU profile of Mono AOT (68 764 samples, `WasmNativeStrip=false` so V8 reads the WASM
+- **V8 CDP CPU profile of Mono AOT (`tools/wasm-boot/profile.mjs`, 68 764 samples, `WasmNativeStrip=false` so V8 reads the WASM
   `name` section directly)** settled where the 20.6 ms goes:
   - **`mono_interp_exec_method` = 0.00%.** Mono AOT is *not* falling back to the interpreter.
   - **`SimTaskBuilder.Box<T_GSHAREDVT>.MoveNext` (4.16% self / 50.59% inclusive) +
@@ -346,20 +361,24 @@ and AOT:
 
 ---
 
-## 8. The ruling this ticket cannot make
+## 8. Closing ruling (2026-12-05)
 
-Either **WebAssembly rejoins the map** as a dated revision of ADR 0002 line 86 — now backed by a
-measured **12.63 ms overall / 14.46 ms desktop / 827 KB brotli-11** build on NativeAOT-LLVM, with
-the caveat that the compiler is experimental — or **#170 closes `not_planned`** until a supported
-.NET SDK ships one of two things:
+**#170 is closed `not_planned`; ADR 0002 line 86 ("WebAssembly leaves the map") stands.**
 
-1. **NativeAOT-LLVM graduating from `dotnet-experimental` to a supported workload** (it already
+WebAssembly *does* hold 50 Hz today at **12.63 ms overall / 14.46 ms desktop / 827 KB brotli-11**
+with zero machine changes and byte-identical folds — but only through the experimental
+`Microsoft.DotNet.ILCompiler.LLVM` (`dotnet-experimental` feed, `net10.0-browser`), not a shipped
+.NET 11 workload.
+
+**Reopening conditions:**
+
+1. **NativeAOT-LLVM graduates from `dotnet-experimental` to a supported .NET workload** (it already
    clears 50 Hz with 5.54 ms of desktop headroom and 827 KB total download, untouched).
-2. **CoreCLR browser-wasm ReadyToRun (`PublishReadyToRun=true` / RyuJIT WASM crossgen2).** Shipped
-   CoreCLR browser-wasm (`-p:UseMonoRuntime=false -p:WasmBuildNative=false`) already runs the machine
-   on SDK 11.0.100, but only in its IL interpreter (~912 ms/frame); `PublishReadyToRun=true` is not
-   yet supported for `browser-wasm` in 11.0.100 (`NETSDK1095`). When it ships, §4's method prices it
-   in one series.
+2. **CoreCLR browser-wasm ReadyToRun (`PublishReadyToRun=true` / RyuJIT WASM crossgen2) ships.**
+   Shipped CoreCLR browser-wasm (`-p:UseMonoRuntime=false -p:WasmBuildNative=false`) already runs the
+   machine on SDK 11.0.100, but only in its IL interpreter (~912 ms/frame); `PublishReadyToRun=true`
+   is not yet supported for `browser-wasm` in 11.0.100 (`NETSDK1095`). When it ships, §4's method
+   prices it in one series.
 3. **Nothing left on Mono AOT's browser side.** Profiling proved 0.00% interpreter fallback and
    exhaustive flag testing showed Mono AOT cannot clear 50 Hz on this machine without switching
    compilers.
