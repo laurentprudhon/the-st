@@ -22,38 +22,49 @@ are `tools/wasm-boot/`, and every table can be re-taken from them.
 words — with the native boot's own `instructions`, `bus_cycles` and `pops_per_frame`. A native Debug
 boot of the same tree printed the same two `sha256sum`s. Not one line of `src/TheST.Machine` changed.
 
-**It does not hold 50 Hz, and the gap is a factor, not a few percent.**
+**50 Hz depends on the compiler backend.** The shipped .NET 11 Mono AOT path misses 50 Hz in the
+desktop window (23.69–23.91 ms); **NativeAOT-LLVM** (`Microsoft.DotNet.ILCompiler.LLVM`,
+experimental) holds **50 Hz with 5.54 ms of desktop headroom** and a **2.55× smaller download**:
 
-| Release, same 936 measured frames, quiet host (`loadavg` ~1.0) | mean frame | desktop window | ratio to 20 ms | first visit, brotli-11 / raw |
+| Release, same 936 measured frames, quiet host | mean frame | desktop window | ratio to 20 ms | first visit, brotli-11 / raw |
 |---|---:|---:|---:|---:|
 | native, CoreCLR JIT, this tree | **5.58 ms** | **5.72 ms** | 0.28 / 0.29 | nothing (desktop app) |
-| WebAssembly, **Mono AOT** | **20.74 ms** | **23.91 ms** | **1.04 / 1.20** | **2.11 MB / 9.05 MB** |
-| WebAssembly, Mono **interpreter** | **184.70 ms** | **214.12 ms** | **9.24 / 10.71** | **1.19 MB / 3.79 MB** |
+| WebAssembly, **NativeAOT-LLVM** (`ILCompiler.LLVM` + `wasm-opt -O3`) | **12.63 ms** | **14.46 ms** | **0.63 / 0.72** | **827 KB / 3.07 MB** |
+| WebAssembly, **Mono AOT** (`wasm-tools` 11.0.100) | **20.57–20.74 ms** | **23.69–23.91 ms** | **1.03 / 1.18** | **2.11 MB / 9.05 MB** |
+| WebAssembly, Mono **interpreter** (`wasm-tools` 11.0.100) | **184.70 ms** | **214.12 ms** | **9.24 / 10.71** | **1.19 MB / 3.79 MB** |
+| WebAssembly, **CoreCLR browser-wasm** (`UseMonoRuntime=false`, 20 frames) | **~911.7 ms** | — | **~45.6** | — |
 
-Read from the three alternating passes of §4: AOT **20.985 / 20.821 / 20.406 ms** overall
-(mean 20.74) and **23.656 / 25.509 / 22.561 ms** on the desktop (mean 23.91); interpreter
-**183.764 / 184.032 / 186.318** and **214.026 / 213.678 / 214.643**; native from two boots on this
-tree, **5.57 / 5.61** and **5.60 / 5.84**.
+Read from the alternating passes of §4: **NativeAOT-LLVM** **12.679 / 12.581 / 12.622 ms** overall
+(mean 12.63) and **14.535 / 14.452 / 14.407 ms** on the desktop (mean 14.46, worst single frame
+18.9 / 19.4 / 22.7 ms, 0.000 MB/frame allocated, 10 s publish); **Mono AOT** in the same alternating
+series **20.695 / 20.343 / 20.657** (mean 20.57) and **23.867 / 23.582 / 23.618** (mean 23.69) — and
+20.74 / 23.91 ms in its earlier series against the interpreter; **Mono interpreter** **183.764 /
+184.032 / 186.318** and **214.026 / 213.678 / 214.643**; native from two boots on this tree, **5.57 /
+5.61** and **5.60 / 5.84**.
 
-**What that means, in the units the question was asked in.** AOT is **3.71× the native frame**
-overall and **4.18×** on the desktop, executing the same 6 203 510 instructions and the same
-14 730 748 bus cycles. The whole-run mean sits on the 20 ms line (0.74 ms over); the desktop
-window — the phase a user would sit in — is **3.91 ms short**. A 50 Hz browser build is not one flag
-away: it needs the machine's per-frame cost cut by a fifth in the desktop window, in the AOT
-lowering, with no browser feature left to spend.
+**What that means, in the units the question was asked in.**
 
-The interpreter is not a candidate at any budget and is in the table as the evidence that a browser
-target needs AOT at all: **184.70 ms a frame, 33.1× native**.
+- **NativeAOT-LLVM holds 50 Hz (1.58× real-time overall, 1.38× on the desktop)** at **2.26× native
+  overall / 2.53× on the desktop**, executing the same 6 203 510 instructions and 14 730 748 bus
+  cycles, and ships **827 KB brotli-11 total** (including the 134 KB ROM) — **2.55× smaller than Mono
+  AOT** and **1.43× smaller than even the Mono interpreter**. The catch is maturity:
+  `Microsoft.DotNet.ILCompiler.LLVM` (`10.0.0-rc.1.26357.1`) is an experimental prerelease package on
+  the `dotnet-experimental` Azure feed, targeting `net10.0-browser`, not a shipped .NET 11 workload.
+- **Shipped Mono AOT does not hold 50 Hz:** **3.71× native overall / 4.18× on the desktop** — on the
+  20 ms line overall and **3.69–3.91 ms short** in the desktop window. Profiling (§6) proved this is
+  *not* interpreter fallback (0.00% interpreter samples) but Mono's `GSHAREDVT` value-type generic
+  sharing on `SimTaskBuilder.Box<TStateMachine>.MoveNext()` plus conservative inlining.
+- **Shipped CoreCLR browser-wasm (`-p:UseMonoRuntime=false -p:WasmBuildNative=false`)** runs the
+  machine with identical counters, but has no runtime JIT and no ReadyToRun in SDK 11.0.100
+  (`NETSDK1095`), so it executes in CoreCLR's IL interpreter at **~912 ms/frame**.
+- **Mono interpreter** is 33.1× native (**184.70 ms/frame**) and only establishes that AOT is
+  mandatory.
 
-**The trade, one line each.** AOT ships **1.78× the interpreter's brotli bytes** (2.11 MB against
-1.19 MB) and buys **8.91× the speed** — and still lands outside the frame. Against what the project
-asks a user to download for the native build (nothing: it is a desktop app) the number is real; against
-a typical web page (~2 MB) the interpreter fits and AOT is at the edge.
-
-**Three levers were tested and refused.** Compiling the AOT bitcode with `-O3` instead of the SDK
-default `-Oz` is unresolved-to-negative (§6). The harness's per-instruction observer — the obvious
-suspect for inflating a wasm frame — costs **nothing measurable** (21.033 / 20.805 ms without it against
-20.74 with it, §6). And a canvas blit is 0.012 ms (§6).
+**Levers tested and refused on Mono AOT (§6).** `-O3` bitcode (vs the SDK's `-O2` default),
+`WasmDedup=false`, `wasm-opt -O3/-O4`, `-flto`, `-O=unsafe`, `-O=-gsharedvt`, the harness's
+per-instruction observer, and a 320×200 canvas blit (0.012 ms) were all measured; only Mono
+`-O=aggressive-inlining,abcrem,tailc,loop,alias-analysis` moved the desktop window (~0.7 ms), nowhere
+near the 8–9 ms NativeAOT-LLVM buys.
 
 ---
 
@@ -85,9 +96,11 @@ npx --prefix "$HOME/wasm-tools" playwright install chromium
 export PLAYWRIGHT="$HOME/wasm-tools/node_modules/playwright/index.mjs"
 export PLAYWRIGHT_BROWSERS_PATH="$HOME/wasm-tools/browsers"
 
-tools/wasm-boot/run.sh Debug                      # the correctness build: the folds
-tools/wasm-boot/run.sh Release                    # the interpreter
+tools/wasm-boot/run.sh Debug                      # Mono interpreter Debug: the folds
+tools/wasm-boot/run.sh Release                    # Mono interpreter
 tools/wasm-boot/run.sh Release -p:WasmAot=true    # Mono AOT
+tools/wasm-boot/run-nativeaot.sh Release          # NativeAOT-LLVM (experimental feed)
+tools/wasm-boot/run-nativeaot.sh Debug            # NativeAOT-LLVM Debug: the folds
 ```
 
 The browser, the publish output and the ROM stay out of the tree (`tools/wasm-boot/artifacts/` is
@@ -119,16 +132,16 @@ heap (the 2 GB default is exhausted while both folds are held — `EmccMaximumHe
 initial heap are this publish's settings), takes 334.5 s, and allocates 5.124 MB a frame in Debug,
 which is the instruments — Release allocates nothing (§4).
 
-| fact | native Debug, `main` at `2eac81f` | wasm Debug (interpreter) |
-|---|---|---|
-| `frames_to_desktop` | 787 | **787** |
-| `frame_n` | 936 | **936** |
-| `instructions` | 6 203 510 | **6 203 510** |
-| `bus_cycles` | 14 730 748 | **14 730 748** |
-| `pops_per_frame` | 39 077.2 | **39 077.2** |
-| `machine_time` | 937.0 frames | **937.0 frames** |
-| `run.digest` sha256 | `d96821e9…d1759` | **`d96821e9…d1759`** (21 790 369 words) |
-| `run.stream` sha256 | `39b7a60b…29234` | **`39b7a60b…29234`** (19 722 524 words) |
+| fact | native Debug, `main` at `2eac81f` | wasm Debug (Mono interp) | wasm Debug (NativeAOT-LLVM) |
+|---|---|---|---|
+| `frames_to_desktop` | 787 | **787** | **787** |
+| `frame_n` | 936 | **936** | **936** |
+| `instructions` | 6 203 510 | **6 203 510** | **6 203 510** |
+| `bus_cycles` | 14 730 748 | **14 730 748** | **14 730 748** |
+| `pops_per_frame` | 39 077.2 | **39 077.2** | **39 077.2** |
+| `machine_time` | 937.0 frames | **937.0 frames** | **937.0 frames** |
+| `run.digest` sha256 | `d96821e9…d1759` | **`d96821e9…d1759`** (21 790 369 words) | **`d96821e9…d1759`** (21 790 369 words) |
+| `run.stream` sha256 | `39b7a60b…29234` | **`39b7a60b…29234`** (19 722 524 words) | **`39b7a60b…29234`** (19 722 524 words) |
 
 A different desktop frame with the same folds would have been a runner bug (the observer's window); a
 different fold would have been a machine finding, to be bisected to the first differing batch. Neither
@@ -152,6 +165,20 @@ native Release boot of the same tree. The AOT run walks the same machine; only t
 | **mean** | | | **184.70 / 214.12** | **20.74 / 23.91** |
 
 (each cell is `mean frame / desktop window` in ms, `frame_n = 936`, 150 desktop frames)
+
+**NativeAOT-LLVM vs Mono AOT (three alternating passes each, same host):**
+
+| pass | order | `loadavg` at start | Mono AOT | NativeAOT-LLVM (`wasm-opt -O3`) |
+|---|---|---:|---:|---:|
+| 1 | Mono AOT → NativeAOT-LLVM | 1.49 | 20.695 / 23.867 (max 31.0) | **12.679 / 14.535** (max 18.9) |
+| 2 | NativeAOT-LLVM → Mono AOT | 1.69 | 20.343 / 23.582 (max 38.7) | **12.581 / 14.452** (max 19.4) |
+| 3 | Mono AOT → NativeAOT-LLVM | 1.66 | 20.657 / 23.618 (max 35.0) | **12.622 / 14.407** (max 22.7) |
+| **mean** | | | **20.57 / 23.69** | **12.63 / 14.46** |
+
+NativeAOT-LLVM is **1.63× faster overall (−7.94 ms/frame)** and **1.64× faster on the desktop
+(−9.22 ms/frame)** than Mono AOT, leaving **7.37 ms overall / 5.54 ms on the desktop** under the
+20 ms 50 Hz budget (2 of 3 passes never had a single frame exceed 20 ms). Running `tools/wasm-boot/run-nativeaot.sh Release`
+directly on a quiet box read **12.569 / 14.081 ms**.
 
 **How it was taken.** Each pass is its own browser (nothing carried in a cache), the order alternates
 (`interpreter, AOT, AOT, interpreter, …`) because a laptop host drifts within a session, and `loadavg`
@@ -185,17 +212,17 @@ per file and summed (`tools/wasm-boot/payload.mjs`). Then the browser's own `tra
 load and a cached reload, with the server sending the SDK's precompressed `.br` siblings as a static
 host does.
 
-| class | interpreter raw | interpreter brotli-11 | AOT raw | AOT brotli-11 |
-|---|---:|---:|---:|---:|
-| `dotnet.native.wasm` (the runtime; **the AOT lowering carries the machine here**) | 1 565 696 | 467 486 | **6 823 112** | **1 513 264** |
-| managed code, webcil (8 assemblies) | 1 535 688 | 485 016 | 1 535 688 | **364 747** |
-| the ROM image (`etos256uk.img`) | 262 144 | 134 079 | 262 144 | 134 079 |
-| JavaScript (`dotnet.js`, `dotnet.native.js`, `dotnet.runtime.js`) | 429 628 | 99 383 | 431 397 | 99 541 |
-| page (`index.html`, manifest) | 371 | 174 | 371 | 174 |
-| **total, 15 files** | **3 793 527** | **1 186 138** | **9 052 712** | **2 111 805** |
-| gzip-9 total | | 1 454 588 | | 2 907 819 |
-| **cold visit, `transferSize` sum (14 resources)** | | **1 318 229** | | **2 243 896** |
-| **cached reload, `transferSize` sum** | | **0** | | **0** |
+| class | interpreter raw | interpreter brotli-11 | Mono AOT raw | Mono AOT brotli-11 | NativeAOT-LLVM raw | NativeAOT-LLVM brotli-11 |
+|---|---:|---:|---:|---:|---:|---:|
+| `dotnet.native.wasm` | 1 565 696 | 467 486 | 6 823 112 | 1 513 264 | **2 497 352** | **614 313** |
+| managed code, webcil (8 assemblies) | 1 535 688 | 485 016 | 1 535 688 | 364 747 | **0** | **0** |
+| the ROM image (`etos256uk.img`) | 262 144 | 134 079 | 262 144 | 134 079 | 262 144 | 134 079 |
+| JavaScript (`dotnet.js`, `dotnet.native.js`, `dotnet.runtime.js`, …) | 429 628 | 99 383 | 431 397 | 99 541 | 311 640 | 77 723 |
+| page (`index.html`, manifests) | 371 | 174 | 371 | 174 | 3 133 | 999 |
+| **total** | **3 793 527** (15 files) | **1 186 138** | **9 052 712** (15 files) | **2 111 805** | **3 074 269** (10 files) | **827 114** |
+| gzip-9 total | | 1 454 588 | | 2 907 819 | | **1 106 781** |
+| **cold visit, `transferSize` sum** | | **1 318 229** | | **2 243 896** | | *(no SDK `.br`; 827 KB behind CDN brotli-11)* |
+| **cached reload, `transferSize` sum** | | **0** | | **0** | | **0** |
 
 The ten largest files (raw / brotli-11 / gzip-9), interpreter:
 
@@ -270,13 +297,33 @@ and AOT:
   found: 21.033 / 20.805 ms (desktop 23.267 / 25.365) against 20.74 / 23.91 with it. The comparison
   with the native row stays apples to apples, because `BootCommand` keeps its observer for the whole
   run.
-- **`-O3` for the AOT bitcode is unresolved, and not a lever.**
-  `-p:WasmBitcodeCompileOptimizationFlag=-O3` (verified in the build log: "Compiling assembly bitcode
-  files with -O3") read 20.760 / 20.770 ms against 21.006 / 20.487 for the default `-Oz` — deltas
-  −0.25 and +0.28 ms overall, inside this host's ±1 ms floor and disagreeing in sign with the two
-  pairs taken on the pre-`#162` tree (+0.49, +0.80). The desktop window favoured `-O3` in all four
-  pairs (−0.68, −0.93 here), which is worth re-taking only if the desktop window ever becomes the
-  target. The module grows 0.6 % (6 861 757 against 6 823 112 bytes).
+- **`-O3` for the Mono AOT bitcode is unresolved, and not a lever.** Note that `BrowserWasmApp.targets`
+  already defaults `WasmBitcodeCompileOptimizationFlag` and `EmccLinkOptimizationFlag` to **`-O2`** in
+  Release (only `EmccCompileOptimizationFlag` for C glue is `-Oz`). Raising bitcode+link to `-O3`
+  read 20.760 / 20.770 ms against 21.006 / 20.487 for the default `-O2` — deltas −0.25 and +0.28 ms
+  overall, inside this host's ±1 ms floor and disagreeing in sign with the two pairs taken on the
+  pre-`#162` tree (+0.49, +0.80). The module grows 0.6 % (6 861 757 against 6 823 112 bytes).
+- **V8 CDP CPU profile of Mono AOT (68 764 samples, `WasmNativeStrip=false` so V8 reads the WASM
+  `name` section directly)** settled where the 20.6 ms goes:
+  - **`mono_interp_exec_method` = 0.00%.** Mono AOT is *not* falling back to the interpreter.
+  - **`SimTaskBuilder.Box<T_GSHAREDVT>.MoveNext` (4.16% self / 50.59% inclusive) +
+    `SimTaskBuilder<TResult>.Box<TResult_GSHAREDVT, T_GSHAREDVT>.MoveNext` (2.36% self / 18.06%
+    inclusive) = 6.52% self time.** Disassembly (`wasm-dis`) confirms that Mono compiles `Box<T>` as
+    `GSHAREDVT`, emitting a lazy-init check, RGCTX lookup, shadow-stack spill, and `call_indirect` on
+    every coroutine wake instead of specializing and inlining `StateMachine.MoveNext()`.
+  - **Conservative inlining and shadow-stack overhead** across the hot loop: `Engine.AppendRecordAndFire`
+    (12.30%), `Engine.DrainInstant` (9.71%), `SystemControlUnit.<Run>d__140.MoveNext` (8.69%),
+    `Engine.AddSubscriber` (3.32%), `SystemControlUnit.PerformBusCycle` (2.89%), `M68000.BeginCycle`
+    (2.83%), `Engine.FireSubscriptionsSet` (2.62%), and even tiny helpers like
+    `WaitForOneAwaiter.get_IsCompleted` (2.28% self, allocating a 96-byte shadow stack frame).
+- **Other Mono AOT compiler/linker flags tested (all on `main`, none reach 50 Hz):**
+  - `-O=aggressive-inlining,abcrem,tailc,loop,alias-analysis`: small desktop win (19.74 / 22.34 ms vs
+    19.79 / 23.08 ms on an idle box).
+  - `WasmDedup=false`: slower (21.69 / 24.40 ms) and larger (9.12 MB wasm).
+  - `wasm-opt -O3`: slower (22.65 / 25.19 ms); `wasm-opt -O4` aborts in Binaryen `Flatten.cpp`.
+  - `-flto`: `wasm-ld` aborts with SIGABRT on Mono's LLVM bitcode.
+  - `-O=unsafe`: `mono-aot-cross` aborts on `CoreLib` (`opcode 397 dummy_r4const`).
+  - `-O=-gsharedvt`: ignored by `llvmonly` (byte-identical 6 823 112-byte wasm).
 
 ---
 
@@ -291,29 +338,28 @@ and AOT:
 - **Not a browser census.** One browser (Chromium 159.0.8154.6, headless shell), one host (12th Gen
   i7-12700H, WSL2). Firefox's and Safari's wasm tiering are different machines; the ratio would need
   re-taking there.
-- **Not an AOT code-quality study.** The obvious suspect for the remaining 3.71× is that `SimTask`'s
-  `Box<TStateMachine>.MoveNext()` is a *shared generic* instance, which Mono AOT does not compile — it
-  would fall back to the interpreter at run time, on the hot path. That is a hypothesis with one
-  supporting fact (the interpreter/AOT gap is far worse than a pure code-size argument predicts) and one
-  against it (`-O3` changes nothing, so the AOT'd code is not size-crippled). **It is not a
-  measurement**, and it is the first thing a follow-up would price — on the machine side, not the
-  browser side.
+- **Not a production toolchain sign-off.** NativeAOT-LLVM (`Microsoft.DotNet.ILCompiler.LLVM`
+  `10.0.0-rc.1.26357.1`) proves the machine *can* hold 50 Hz in WebAssembly at 827 KB, but it is an
+  experimental prerelease package on the `dotnet-experimental` feed (targeting `net10.0-browser`,
+  requiring explicit Emscripten `EXPORTED_RUNTIME_METHODS` when paired with .NET 11's Emscripten
+  6.0.2).
 
 ---
 
 ## 8. The ruling this ticket cannot make
 
-Either **WebAssembly rejoins the map** as a dated revision of ADR 0002 line 86 — the number that
-justifies it is §1's pair, not an impression of browsers — or **#170 closes `not_planned`** with its
-reopening condition written down. The conditions that would change today's answer, in order of size:
+Either **WebAssembly rejoins the map** as a dated revision of ADR 0002 line 86 — now backed by a
+measured **12.63 ms overall / 14.46 ms desktop / 827 KB brotli-11** build on NativeAOT-LLVM, with
+the caveat that the compiler is experimental — or **#170 closes `not_planned`** until a supported
+.NET SDK ships one of two things:
 
-1. **A cheaper coroutine lowering under AOT**, i.e. the shared-generic fallback above. It is the only
-   candidate in sight that could move 3.71× toward 1×, it is a machine-side design question, and this
-   runner prices it in one series.
-2. **A different runtime.** Browser CoreCLR (`-p:UseMonoRuntime=false`) is .NET 11's own answer to this
-   question; on 11.0.100 with this project shape it **does not link** (`undefined symbol:
-   SystemJS_ExecuteTimerCallback`, required by `BrowserHost_*` in
-   `Microsoft.NETCore.App.Runtime.browser-wasm` 11.0.0's CoreCLR-WASM bring-up). When it links, §4's
-   method prices it in one series.
-3. **Nothing else on the browser side.** AOT is the fast lowering, IL stripping is on, SIMD is on,
-   `-O3` is a no-op, the clocks are clean and a blit is free. The remaining cost is the machine's.
+1. **NativeAOT-LLVM graduating from `dotnet-experimental` to a supported workload** (it already
+   clears 50 Hz with 5.54 ms of desktop headroom and 827 KB total download, untouched).
+2. **CoreCLR browser-wasm ReadyToRun (`PublishReadyToRun=true` / RyuJIT WASM crossgen2).** Shipped
+   CoreCLR browser-wasm (`-p:UseMonoRuntime=false -p:WasmBuildNative=false`) already runs the machine
+   on SDK 11.0.100, but only in its IL interpreter (~912 ms/frame); `PublishReadyToRun=true` is not
+   yet supported for `browser-wasm` in 11.0.100 (`NETSDK1095`). When it ships, §4's method prices it
+   in one series.
+3. **Nothing left on Mono AOT's browser side.** Profiling proved 0.00% interpreter fallback and
+   exhaustive flag testing showed Mono AOT cannot clear 50 Hz on this machine without switching
+   compilers.

@@ -1,0 +1,70 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <!--
+    #170 NativeAOT-LLVM browser runner: compiles `src/TheST.Machine` (unchanged, linked as sources)
+    and `Bench.cs` with CoreCLR's NativeAOT compiler (ILC) + LLVM directly to `browser-wasm` — no
+    Mono runtime, no webcil IL assemblies, and concrete specialization for value-type generics
+    (`SimTaskBuilder.Box<TStateMachine>`).
+
+    Experimental toolchain note: `Microsoft.DotNet.ILCompiler.LLVM` is published only on the
+    `dotnet-experimental` Azure feed (not nuget.org) and targets `net10.0-browser`. This project is
+    not in `TheST.sln` so offline CI (ADR 0010) never restores it.
+
+    Drive via `tools/wasm-boot/run-nativeaot.sh [Release|Debug]`, which supplies the Emscripten
+    pack paths from `wasm-tools`.
+  -->
+  <PropertyGroup>
+    <TargetFramework>net10.0-browser</TargetFramework>
+    <RuntimeIdentifier>browser-wasm</RuntimeIdentifier>
+    <OutputType>Exe</OutputType>
+    <ImplicitUsings>enable</ImplicitUsings>
+    <Nullable>enable</Nullable>
+    <LangVersion>latest</LangVersion>
+    <AllowUnsafeBlocks>true</AllowUnsafeBlocks>
+    <DotNetJsApi>true</DotNetJsApi>
+    <PublishTrimmed>true</PublishTrimmed>
+    <InvariantGlobalization>true</InvariantGlobalization>
+    <NativeDebugSymbols>false</NativeDebugSymbols>
+    <StackTraceSupport>false</StackTraceSupport>
+    <DebugType>none</DebugType>
+    <UseAppHost>false</UseAppHost>
+    <UsingBrowserRuntimeWorkload>false</UsingBrowserRuntimeWorkload>
+    <UsingWasiRuntimeWorkload>false</UsingWasiRuntimeWorkload>
+    <UsingEmscriptenWorkload>true</UsingEmscriptenWorkload>
+    <IlcHostPackagePath Condition="$([MSBuild]::IsOSPlatform('Windows'))">$(Pkgruntime_win-x64_Microsoft_DotNet_ILCompiler_LLVM)</IlcHostPackagePath>
+    <IlcHostPackagePath Condition="!$([MSBuild]::IsOSPlatform('Windows'))">$(Pkgruntime_linux-x64_Microsoft_DotNet_ILCompiler_LLVM)</IlcHostPackagePath>
+
+    <!-- Emscripten 6.0.2 (shipped with .NET 11 wasm-tools) no longer exports HEAP* and runtime
+         helpers by default; dotnet.runtime.js from NativeAOT-LLVM expects them on Module. -->
+    <EmccFlags>$(EmccFlags) -O3 -sEXPORTED_RUNTIME_METHODS=FS,FS_createDataFile,FS_createPath,HEAP8,HEAPU8,HEAP16,HEAPU16,HEAP32,HEAPU32,HEAPF32,HEAPF64,HEAP64,HEAPU64,UTF8ArrayToString,UTF8ToString,stringToUTF8,stringToUTF8Array,lengthBytesUTF8,stackSave,stackRestore,stackAlloc,runtimeKeepalivePop,runtimeKeepalivePush,safeSetTimeout,setValue,addRunDependency,removeRunDependency,maybeExit,wasmExports</EmccFlags>
+
+    <!-- Debug holds both folds (~21.8M + 19.7M ulongs) in linear memory; Release allocates 0 MB/frame. -->
+    <EmccFlags Condition="'$(Configuration)' == 'Debug'">$(EmccFlags) -sINITIAL_MEMORY=1073741824 -sMAXIMUM_MEMORY=3221225472</EmccFlags>
+
+    <RestoreAdditionalProjectSources>
+      https://api.nuget.org/v3/index.json;
+      https://pkgs.dev.azure.com/dnceng/public/_packaging/dotnet-experimental/nuget/v3/index.json;
+    </RestoreAdditionalProjectSources>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <Compile Include="../../../src/TheST.Machine/**/*.cs"
+             Exclude="../../../src/TheST.Machine/obj/**;../../../src/TheST.Machine/bin/**"
+             LinkBase="Machine" />
+    <Compile Include="../Bench.cs" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <PackageReference Include="Microsoft.DotNet.ILCompiler.LLVM" Version="10.0.0-rc.1.26357.1" />
+    <PackageReference Condition="$([MSBuild]::IsOSPlatform('Windows'))" Include="runtime.win-x64.Microsoft.DotNet.ILCompiler.LLVM" Version="10.0.0-rc.1.26357.1" GeneratePathProperty="true" />
+    <PackageReference Condition="!$([MSBuild]::IsOSPlatform('Windows'))" Include="runtime.linux-x64.Microsoft.DotNet.ILCompiler.LLVM" Version="10.0.0-rc.1.26357.1" GeneratePathProperty="true" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <EmscriptenEnvVars Include="DOTNET_EMSCRIPTEN_LLVM_ROOT=$(EmscriptenUpstreamBinPath)" />
+    <EmscriptenEnvVars Include="DOTNET_EMSCRIPTEN_BINARYEN_ROOT=$(EmscriptenSdkToolsPath)" />
+    <EmscriptenEnvVars Include="DOTNET_EMSCRIPTEN_NODE_JS=$(EmscriptenNodeBinPath)node" />
+    <EmscriptenEnvVars Include="EM_CACHE=$(EmscriptenCacheSdkCacheDir)" />
+  </ItemGroup>
+
+</Project>
