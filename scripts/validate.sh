@@ -310,15 +310,19 @@ else
     bad "sound-boundary — see $stampdir/check-sound-boundary.log"
 fi
 
-# ---- the PSG (#157) and the requester (#158) ------------------------------------------------
+# ---- the sound path's three stages (#157, #158, #159) ---------------------------------------
 # The YM2149 as a part, its rows the datasheet's arithmetic: the sixteen registers and the select
 # held across accesses, the three tone counters' half-periods (TP x 128 ticks), the noise LFSR's
 # recurrence and its 2^17-1 period, the envelope's four shape bits, the two port latches and the
 # declared reset. #158 adds the requester, 23 rows: `SREQ` as a level and the four-word grant, the
 # divider's four rates and the frame counts (1 000/500/250/125), the high-byte-first split and mono's
 # two samples a word, the held latch under an underrun and a frame end, and D2 (the counter's
-# 1 000 words a frame over three frames, no drift). Debug only, like every row that runs the machine.
-step "sound — the YM2149 (#157) and the requester (#158): the registers, the counters, the ports, the FIFO, the divider, the split and D2"
+# 1 000 words a frame over three frames, no drift). #159 adds 16: the Microwire's 32-tick bit, the
+# LMC's 352-tick latch and the Shifter's 512-tick read-back, the mask's rotation, the abort, the eight
+# functions, the 6-bit 2 dB volume ladder with its −1.0 dB absolute, the 5-bit faders, the
+# two-register mute, the selector, the 6.8 nF corners and the part's power-up state.
+# Debug only, like every row that runs the machine.
+step "sound — the PSG (#157), the requester (#158) and the Microwire/LMC (#159): 78 rows"
 if harness Debug check-sound | tee "$stampdir/check-sound.log"; then
     ok "sound: $(grep -c '   ok ' "$stampdir/check-sound.log") assertions"
 else

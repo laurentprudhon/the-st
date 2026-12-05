@@ -277,7 +277,7 @@ internal static class Program
               check-sound-boundary               #135: the memo's four registers, the count == top
                                                  equality and its held condition, the mid-frame top
                                                  write, and SINT's 480 ns record pair
-              check-sound                        #157/#158: the YM2149 and the requester (FIFO, divider, split)
+              check-sound                        #157/#158/#159: the YM2149, the requester and the Microwire/LMC
                                                  select, the three tone counters, the noise LFSR,
                                                  the envelope's four shape bits, the ports and the
                                                  declared reset. Every row is the datasheet's

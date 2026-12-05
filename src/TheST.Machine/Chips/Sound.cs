@@ -53,6 +53,21 @@ public sealed class Sound : Chip
     /// </summary>
     public const int FifoDepth = 4;
 
+    /// <summary>One `MWK` clock: eight `SCLK` ticks at 8 MHz — 32 of the master's 32 MHz ticks (1 Mbit/s).</summary>
+    public const long MicrowireBitTicks = 32;
+
+    /// <summary>How many bits the Shifter always shifts, whatever the mask lets out (§5.1).</summary>
+    public const int MicrowireShiftBits = 16;
+
+    /// <summary>The LMC's latch: eleven clocks at the head of the shift — 352 ticks, 11 µs.</summary>
+    public const long MicrowireLatchTicks = 11 * MicrowireBitTicks;
+
+    /// <summary>The Shifter's read-back: the whole sixteen-bit shift — 512 ticks, 16 µs.</summary>
+    public const long MicrowireDoneTicks = MicrowireShiftBits * MicrowireBitTicks;
+
+    /// <summary>The LMC1992's device address on the serial link: the two bits `10` (§2, Table I).</summary>
+    public const int LmcDevice = 2;
+
     // ---- the register file -----------------------------------------------------------------
     readonly byte[] _r = new byte[RegisterCount];
 
@@ -88,6 +103,46 @@ public sealed class Sound : Chip
 
     // ---- the SNDCS page's other registers (#158 SAMPMOD, #159 the Microwire) ------------------
     readonly byte[] _page = new byte[0x100];
+
+    // ---- the Microwire link (§5.1) -----------------------------------------------------------
+    // One bit a `MWK` clock: eight `SCLK` ticks at 8 MHz, i.e. 32 of the master's — so a 16-bit
+    // shift is 512 ticks (16 µs) and the LMC's eleven clocks land at 352 (11 µs).
+    /// <summary>
+    /// The link's command log: a `$FF8922` write is a bus cycle, and a bus cycle cannot resume a
+    /// coroutine that awaits a date (`the-st-virtual-chips`, `references/engine-seams.md`). The chip
+    /// writes this log and subscribes to it, so the transfer start reaches its own run.
+    /// </summary>
+    public static readonly Channel MicrowireLog = Channels.Slot(0x44, "Microwire");
+
+    ushort _mwWord;
+    ushort _mwMask;
+
+    /// <summary>The cursor over <see cref="MicrowireLog"/>'s records.</summary>
+    long _mwSeq = long.MinValue;
+
+    /// <summary>The instant the running transfer started, or -1 when the link is idle.</summary>
+    long _mwStart = -1;
+
+    long _mwLatchedAt;
+    long _mwDoneAt;
+    bool _mwLatched;
+
+    long _mwTransfers;
+    long _mwAborts;
+    long _mwFrames;
+    long _mwIgnored;
+
+    // ---- the LMC1992 (§5.2, §5.3) — eight functions, six wired -------------------------------
+    // The part has no read path: these are Sound's latches, written when ENABLE rises at the
+    // eleventh clock, and the only way out of them is the mix (#160).
+    int _lmcInput;                       // 0 = OPEN, 1 = INPUT1 (the PSG), 2/3/4 unused
+    int _lmcBass = 6;                    // flat
+    int _lmcTreble = 6;                  // flat
+    int _lmcVolume;                      // 0 = −80 dB (the datasheet's power-up state)
+    int _lmcRightFront;
+    int _lmcLeftFront;
+    int _lmcRightRear;
+    int _lmcLeftRear;
 
     // ---- the requester: the sample clock (SAMPMOD `$FF8920`/`$FF8921`, §4.2) -----------------
     byte _sampleMode;
@@ -168,6 +223,26 @@ public sealed class Sound : Chip
         _envelopeSteps = 0;
 
         _sampleMode = 0;
+
+        _mwWord = 0;
+        _mwMask = 0;
+        _mwStart = -1;
+        _mwLatchedAt = 0;
+        _mwDoneAt = 0;
+        _mwLatched = false;
+        _mwTransfers = 0;
+        _mwAborts = 0;
+        _mwFrames = 0;
+        _mwIgnored = 0;
+        _lmcInput = 0;
+        _lmcBass = 6;
+        _lmcTreble = 6;
+        _lmcVolume = 0;
+        _lmcRightFront = 0;
+        _lmcLeftFront = 0;
+        _lmcRightRear = 0;
+        _lmcLeftRear = 0;
+
         _fifoHead = 0;
         _fifoTail = 0;
         _fifoCount = 0;
@@ -282,6 +357,35 @@ public sealed class Sound : Chip
                 return 0;
             }
 
+            if (index >= 0x22 && index <= 0x23)
+            {
+                // The shift word. A word write is the register; a byte write is its low half (the
+                // 68000 puts a byte at an odd address on the low lane, which is the only half a
+                // program can reach with `move.b`). Either starts a transfer — the part has no
+                // separate "go" (`design/sound-path.md` §5.1).
+                ushort word = index == 0x22 || (value & 0xFF00) == 0 ? value : (ushort)((_mwWord & 0xFF00) | (value & 0xFF));
+
+                StartMicrowire(word, instant);
+                Writes++;
+                return 0;
+            }
+
+            if (index >= 0x24 && index <= 0x25)
+            {
+                // The mask: a write **during** a transfer aborts it — the Systematic Error demo
+                // depends on it (`design/sound-path.md` §5.1, `research/gst-shifter-implementation.md`
+                // §4.6), and the abort is the mask's write landing on a running shift.
+                if (_mwStart >= 0)
+                {
+                    _mwAborts++;
+                    _mwStart = -1;
+                }
+
+                _mwMask = index == 0x24 ? value : (ushort)((_mwMask & 0xFF00) | (value & 0xFF));
+                Writes++;
+                return 0;
+            }
+
             _page[index] = (byte)value;
             Writes++;
             return 0;
@@ -297,6 +401,18 @@ public sealed class Sound : Chip
         if (index == 0x21)
         {
             return (ushort)(SampleMode & 0xFF);
+        }
+
+        if (index >= 0x22 && index <= 0x23)
+        {
+            ushort data = MicrowireData(instant);
+            return index == 0x22 ? data : (ushort)(data & 0xFF);
+        }
+
+        if (index >= 0x24 && index <= 0x25)
+        {
+            ushort mask = MicrowireMask(instant);
+            return index == 0x24 ? mask : (ushort)(mask & 0xFF);
         }
 
         return _page[index];
@@ -406,6 +522,7 @@ public sealed class Sound : Chip
     {
         AdvanceCounters(instant);
         AdvanceRequester(instant);
+        AdvanceMicrowire(instant);
     }
 
     void AdvanceCounters(long instant)
@@ -650,23 +767,34 @@ public sealed class Sound : Chip
         while (true)
         {
             ConsumeLoads();
+            ConsumeMicrowire();
             AdvanceTo(Clock);
             PublishRequest(Clock);
 
+            long next = long.MaxValue;
+
             if (_playing || _fifoCount > 0)
             {
-                // A date and the refill's wire: whichever comes first. The date is where the FIFO
-                // can next change — a drain that raises `SREQ` when it is full, and the tail a
-                // stopped channel plays out.
-                await WaitFor(_nextSample, Wires.SoundLoad, _loadSeq);
+                next = _nextSample;
             }
-            else
+
+            if (_mwStart >= 0)
             {
-                // `ReadNext` is inclusive of its instant: the strobe at `Clock` is already consumed,
-                // so the wait starts one tick on — with `from == Clock` the chip re-reads it and
-                // never suspends, and the machine spins on one instant.
-                await ReadNext(Clock + 1, Wires.SoundLoad);
+                // The link's two instants are the run's own events (§6.1): the LMC latches at the
+                // eleventh clock and the shift ends at the sixteenth.
+                if (!_mwLatched)
+                {
+                    next = Math.Min(next, _mwLatchedAt);
+                }
+
+                next = Math.Min(next, _mwDoneAt);
             }
+
+            // A date and two wires, whichever comes first: the refill's strobe, a new transfer's
+            // start, or the link's own instant. `long.MaxValue` is the engine's "wire only" form —
+            // it arms no date at all (a chip that armed one at the end of time would sit in the
+            // queue for the rest of the run), and it is what an idle, stopped chip waits with.
+            await WaitFor(next, Wires.SoundLoad, _loadSeq, MicrowireLog, _mwSeq, default, 0, default, 0);
         }
     }
 
@@ -674,6 +802,27 @@ public sealed class Sound : Chip
     /// Applies every `SLOAD` record up to the chip's clock, once each — a cursor over the wire, so a
     /// record already latched can never fill the FIFO twice.
     /// </summary>
+    /// <summary>
+    /// Keeps the transfer log's cursor honest: the dates it set are the run's, so the scan only has to
+    /// note that each record has been seen.
+    /// </summary>
+    void ConsumeMicrowire()
+    {
+        ValueLog log = Engine.Log(MicrowireLog);
+
+        for (int index = log.IndexAfter(_mwSeq); index >= 0 && index < log.Count; index++)
+        {
+            Record record = log[index];
+
+            if (record.Instant > Clock)
+            {
+                break;
+            }
+
+            _mwSeq = record.Seq;
+        }
+    }
+
     void ConsumeLoads()
     {
         ValueLog loads = Engine.Log(Wires.SoundLoad);
@@ -691,6 +840,200 @@ public sealed class Sound : Chip
             Latch(record.Value);
         }
     }
+
+    // ---- the Microwire link (§5.1) ------------------------------------------------------------
+
+    /// <summary>
+    /// A `$FF8922` write: the sixteen-bit shift starts at this instant. Nothing is scheduled — the
+    /// link's two instants are the arithmetic below, so the block's clock reaches them without a wake
+    /// of its own (the run's date already carries the requester's next sample).
+    /// </summary>
+    void StartMicrowire(ushort word, long instant)
+    {
+        Write(instant, MicrowireLog, 0xFFFF, word);
+        _mwWord = word;
+        _mwStart = instant;
+        _mwLatchedAt = instant + MicrowireLatchTicks;
+        _mwDoneAt = instant + MicrowireDoneTicks;
+        _mwLatched = false;
+        _mwTransfers++;
+
+        AdvanceMicrowire(instant);
+    }
+
+    /// <summary>
+    /// The link's two events, at their own instants: **the LMC latches its frame when ENABLE rises**
+    /// after the mask's eleven clocks (352 ticks), and the shift ends at sixteen (512), which is when
+    /// the Shifter's registers answer 0 and the mask is back where it started. One event each, never
+    /// a per-bit schedule (the owner's ruling on #27, `design/sound-path.md` §5.1).
+    /// </summary>
+    void AdvanceMicrowire(long instant)
+    {
+        if (_mwStart < 0)
+        {
+            return;
+        }
+
+        if (!_mwLatched && instant >= _mwLatchedAt)
+        {
+            _mwLatched = true;
+            ApplyLmcFrame((ushort)(_mwWord & 0x7FF));
+        }
+
+        if (instant >= _mwDoneAt)
+        {
+            _mwStart = -1;
+            _mwWord = 0;
+        }
+    }
+
+    /// <summary>
+    /// The eleven bits the LMC takes: the last nine before ENABLE are the function and its value, and
+    /// the two before them select the device — `10` is the LMC1992 (`research/lmc1992-implementation.md`
+    /// §2). A frame for another device is ignored and counted; the two rear faders are latched and
+    /// heard by nothing, because only the front outputs reach the RCA jacks (§1).
+    /// </summary>
+    void ApplyLmcFrame(ushort frame)
+    {
+        int device = (frame >> 9) & 0x03;
+        int function = (frame >> 6) & 0x07;
+        int data = frame & 0x3F;
+
+        if (device != LmcDevice)
+        {
+            _mwIgnored++;
+            return;
+        }
+
+        _mwFrames++;
+
+        switch (function)
+        {
+            case 0: _lmcInput = data & 0x07; break;
+            case 1: _lmcBass = data & 0x0F; break;
+            case 2: _lmcTreble = data & 0x0F; break;
+            case 3: _lmcVolume = data & 0x3F; break;
+            case 4: _lmcRightFront = data & 0x1F; break;
+            case 5: _lmcLeftFront = data & 0x1F; break;
+            case 6: _lmcRightRear = data & 0x1F; break;
+            case 7: _lmcLeftRear = data & 0x1F; break;
+        }
+    }
+
+    /// <summary>How many of the sixteen bits have left the shift register, at an instant.</summary>
+    int MicrowireBits(long instant) =>
+        _mwStart < 0
+            ? MicrowireShiftBits
+            : (int)Math.Clamp((instant - _mwStart) / MicrowireBitTicks, 0, MicrowireShiftBits);
+
+    /// <summary>
+    /// `$FF8922` as a read answers it: the unshifted remainder, so it reaches 0 at the sixteenth bit —
+    /// which is exactly how EmuTOS waits (`bios/dmasound.c:152-165`: `while (DMASOUND->microwire_data
+    /// != 0)`). Idle, it answers 0.
+    /// </summary>
+    ushort MicrowireData(long instant)
+    {
+        if (_mwStart < 0)
+        {
+            return 0;
+        }
+
+        int bits = MicrowireBits(instant);
+        return bits >= MicrowireShiftBits ? (ushort)0 : (ushort)(_mwWord & ((1 << (MicrowireShiftBits - bits)) - 1));
+    }
+
+    /// <summary>
+    /// `$FF8924` as a read answers it: the mask **rotated** by the bits shifted so far — the Shifter's
+    /// own register, with no counterpart in the LMC's datasheet (`research/lmc1992-implementation.md`
+    /// §2; Hatari's `DmaSnd_InterruptHandler_Microwire` rotates the same way).
+    /// </summary>
+    ushort MicrowireMask(long instant)
+    {
+        if (_mwStart < 0)
+        {
+            return _mwMask;
+        }
+
+        int bits = MicrowireBits(instant);
+        return bits == 0 ? _mwMask : (ushort)((_mwMask << bits) | (_mwMask >> (16 - bits)));
+    }
+
+    // ---- the LMC1992's numbers (§5.3) ------------------------------------------------------
+
+    /// <summary>True while a transfer runs — the state the abort test reads.</summary>
+    public bool MicrowireShift => _mwStart >= 0;
+
+    /// <summary>Transfers started since reset.</summary>
+    public long MicrowireTransfers => _mwTransfers;
+
+    /// <summary>Mask writes that landed on a running transfer — the abort.</summary>
+    public long MicrowireAborts => _mwAborts;
+
+    /// <summary>Frames the LMC latched (its device address, any function).</summary>
+    public long LmcFrames => _mwFrames;
+
+    /// <summary>Frames addressed to another device — ignored, and counted.</summary>
+    public long LmcIgnoredFrames => _mwIgnored;
+
+    /// <summary>The selector's code: 0 `OPEN`, 1 `INPUT1` (the PSG), 2/3/4 unused.</summary>
+    public int LmcInput => _lmcInput;
+
+    /// <summary>Bass code, 0…12 (6 is flat); 13–15 are undefined.</summary>
+    public int LmcBass => _lmcBass;
+
+    /// <summary>Treble code, 0…12 (6 is flat).</summary>
+    public int LmcTreble => _lmcTreble;
+
+    /// <summary>Master volume code, 0…40 (0 = −80 dB, 40 = 0 dB); 41–63 are undefined.</summary>
+    public int LmcVolume => _lmcVolume;
+
+    /// <summary>A fader's code, 0…20 (0 = −40 dB, 20 = 0 dB): 0 right front, 1 left front, 2/3 the unwired rear pair.</summary>
+    public int LmcFader(int channel) => channel switch
+    {
+        0 => _lmcRightFront,
+        1 => _lmcLeftFront,
+        2 => _lmcRightRear,
+        _ => _lmcLeftRear,
+    };
+
+    /// <summary>
+    /// Master volume in dB: 2 dB a step from −80, and the datasheet's **−1.0 dB absolute** at the 0 dB
+    /// setting (`research/lmc1992-implementation.md` §4). Codes above 40 are undefined; they clamp.
+    /// </summary>
+    public double LmcVolumeDb => (Math.Min(_lmcVolume, 40) * 2.0) - 80.0 - 1.0;
+
+    /// <summary>A fader in dB: 2 a step from −40, 0 dB at code 20.</summary>
+    public double LmcFaderDb(int channel) => (Math.Min(LmcFader(channel), 20) * 2.0) - 40.0;
+
+    /// <summary>The channel's total attenuation — master + fader, the cascade the signal path implies.</summary>
+    public double LmcChannelDb(int channel) => LmcVolumeDb + LmcFaderDb(channel);
+
+    /// <summary>
+    /// The datasheet's mute: volume at −80 dB **and** the selector `OPEN` gives 100 dB of attenuation.
+    /// There is no mute code — a model that only wrote volume 0 would stop at 80 (§4, F3).
+    /// </summary>
+    public bool LmcMuted => _lmcVolume == 0 && _lmcInput == 0;
+
+    /// <summary>The selector passes the PSG only when it is `INPUT1`; the DMA DACs join after it (§5.3).</summary>
+    public bool LmcPsgPasses => _lmcInput == 1;
+
+    /// <summary>Bass in dB: 2 a step, code 6 flat, ±12 dB at the ends.</summary>
+    public double LmcBassDb => (_lmcBass - 6) * 2.0;
+
+    /// <summary>Treble in dB, on the same ladder.</summary>
+    public double LmcTrebleDb => (_lmcTreble - 6) * 2.0;
+
+    /// <summary>The bass band's inflection frequency on this board's 6.8 nF: 142.6 Hz (`§5.3`).</summary>
+    public const double BassInflectionHz = 142.6;
+
+    /// <summary>The bass band's turnover frequency: 845 Hz.</summary>
+    public const double BassTurnoverHz = 845.0;
+
+    /// <summary>The treble band's inflection frequency: 10.18 kHz.</summary>
+    public const double TrebleInflectionHz = 10_176.1;
+
+    /// <summary>The treble band's turnover frequency: 1.65 kHz.</summary>
+    public const double TrebleTurnoverHz = 1_648.2;
 
     // ---- the register file's own numbers ---------------------------------------------------
 
