@@ -347,7 +347,7 @@ public sealed partial class M68000
         int reg = FtuRegister;
         int operation = (op >> 9) & 0x7;
 
-        if ((op & 0x0100) == 0 && mode == 7 && reg == 4 && size <= 1 && (operation == 0 || operation == 1 || operation == 5))
+        if (Decode.IsImmediateToStatus(op))
             return ImmediateToCcrOrSrAsync(op, operation);
 
         // the long immediates are scripts (M68000.Scripts.cs): o#l1/o#w1 and #79's tails
@@ -365,7 +365,7 @@ public sealed partial class M68000
         // sent every static form (BTST #0,D1 and friends) down the immediate-arithmetic path instead,
         // where operation 4 means nothing and the flags were left as they were. The four are scripts
         // (M68000.Scripts.cs), one method each and a fifth for `BTST Dn,#data`.
-        if ((op & 0x0100) != 0 || (op & 0x0F00) == 0x0800) return Claimed("script:bit-operation", BitOperationAsync(op));
+        if (Decode.IsScriptedBitOperation(op)) return Claimed("script:bit-operation", BitOperationAsync(op));
         return Line0ImmediateBodyAsync(size, mode, reg, operation);
     }
 
@@ -530,7 +530,7 @@ public sealed partial class M68000
         // frame afterwards carried a word the 68000 does not push: the first BIOS trap read its
         // argument two bytes high (a0 = $74CA0000 instead of $000074CA) and the ROM panicked at
         // _getmpb, about 170 frames into the boot.
-        if ((op & 0xFF00) == 0x4200 && ((op >> 6) & 0x3) == 0x3) return EnterExceptionAsync((int)Decode.Vector(op), 0);
+        if (Decode.IsMoveFromCcr(op)) return EnterExceptionAsync((int)Decode.Vector(op), 0);
 
         // scripted (M68000.Scripts.cs): NOT/CLR/NEG/NEGX/TST .l — one RMW block (nnml1 -> nnml2 ->
         // morw2, or tsml1/tsml2 for TST), which is where the table had nothing to charge: CLR.l's
@@ -682,7 +682,7 @@ public sealed partial class M68000
                     return;
                 }
 
-                if ((op & 0xFFF8) == 0x4880)   // EXT.W Dn
+                if (Decode.IsExtendWord(op))   // EXT.W Dn
                 {
                     _d[reg] = Set16L(_d[reg], (ushort)((uint)(ushort)(short)(sbyte)(_d[reg] & 0xFF)));
                     SetLogicFlags(_d[reg] & 0xFFFF, 1);
@@ -701,7 +701,7 @@ public sealed partial class M68000
                 // mode-0 form (0x4880-0x4887/0x48C0-0x48C7) is EXT.W/EXT.L Dn. Without this the
                 // instruction fell through to NBCD below, which is exactly the shape of "memset wrote
                 // one zero byte per movem and walked its pointer down through the stack".
-                if (Decode.IsScriptedMovem(op) && (op & 0x0038) >= 0x10)
+                if (Decode.IsScriptedMovemStore(op))
                 {
                     Claim("script:movem");
                     await MovemStoreAsync(op);
@@ -862,7 +862,7 @@ public sealed partial class M68000
                 return;
         }
 
-        if ((op & 0xFFF0) == 0x4E40)   // TRAP #n
+        if (Decode.IsTrap(op))   // TRAP #n
         {
             await EnterExceptionAsync((int)Decode.Vector(op), 0);
             return;
@@ -1118,15 +1118,15 @@ public sealed partial class M68000
         int reg = FtuRegister;
         int size = FtuSize;
 
-        if ((op & 0xF130) == 0x9100 && size != 3)   // SUBX
+        if (Decode.IsScriptedExchangeLong(op))   // SUBX.l — scripted (M68000.Scripts.cs)
         {
-            if (size == 2)
-            {
-                Claim("script:subx-long");
-                await ExchangeLongAsync(op, subtract: true);    // subx.l — scripted
-                return;
-            }
+            Claim("script:subx-long");
+            await ExchangeLongAsync(op, subtract: true);
+            return;
+        }
 
+        if (Decode.IsScriptedExchangeArithmetic(op))   // SUBX.b / SUBX.w — scripted
+        {
             Claim("script:subx");
             await ExchangeArithmeticAsync(op, subtract: true);
             return;
@@ -1167,7 +1167,7 @@ public sealed partial class M68000
             return;
         }
 
-        if (size == 2)
+        if (Decode.IsScriptedAluLong(op))
         {
             Claim("script:alu-long");
             await AluLongAsync(op);                // sub.l <ea>,Dn — scripted
@@ -1297,17 +1297,16 @@ public sealed partial class M68000
 
     SimTask LineBAsync(ushort op)   // CMP / CMPA / EOR / CMPM
     {
-        int size = FtuSize;
-        if ((op & 0xF138) == 0xB108 && size != 3)   // CMPM — scripted (M68000.Scripts.cs)
+        if (Decode.IsScriptedCmpm(op))   // CMPM — scripted (M68000.Scripts.cs)
             return Claimed("script:cmpm", CompareMemoryAsync(op));
-        if (size == 2 || (size == 3 && ((op >> 6) & 0x7) == 7)) return Claimed("script:alu-long", AluLongAsync(op));
-        return LineBBodyAsync(op, FtuMode, FtuRegister, size);
+        if (Decode.IsScriptedAluLong(op)) return Claimed("script:alu-long", AluLongAsync(op));
+        return LineBBodyAsync(op, FtuMode, FtuRegister, FtuSize);
     }
 
     async SimTask LineBBodyAsync(ushort op, int mode, int reg, int size)
     {
 
-        if ((op & 0x0100) != 0 && size != 3)   // EOR Dn,<ea>
+        if (Decode.IsEorToMemory(op))   // EOR Dn,<ea>
         {
             if (size == 2)
             {
@@ -1358,7 +1357,7 @@ public sealed partial class M68000
             return;
         }
 
-        if (size == 2)
+        if (Decode.IsScriptedAluLong(op))
         {
             Claim("script:alu-long");
             await AluLongAsync(op);            // cmp.l <ea>,Dn — scripted
@@ -1501,12 +1500,13 @@ public sealed partial class M68000
     SimTask LineDAsync(ushort op)   // ADD / ADDX / ADDA
     {
         int size = FtuSize;
-        if ((op & 0xF130) == 0xD100 && size != 3)   // ADDX — scripted (M68000.Scripts.cs)
-            return size == 2
-                ? Claimed("script:addx-long", ExchangeLongAsync(op, subtract: false))   // addx.l
-                : Claimed("script:addx", ExchangeArithmeticAsync(op, subtract: false));
-        if (size == 2 || (size == 3 && ((op >> 6) & 0x7) == 7)) return Claimed("script:alu-long", AluLongAsync(op));
-        return LineDBodyAsync(op, FtuMode, FtuRegister, size);
+        if (Decode.IsScriptedExchangeLong(op))   // ADDX.l — scripted (M68000.Scripts.cs)
+            return Claimed("script:addx-long", ExchangeLongAsync(op, subtract: false));
+
+        if (Decode.IsScriptedExchangeArithmetic(op))   // ADDX.b / ADDX.w — scripted
+            return Claimed("script:addx", ExchangeArithmeticAsync(op, subtract: false));
+        if (Decode.IsScriptedAluLong(op)) return Claimed("script:alu-long", AluLongAsync(op));
+        return LineDBodyAsync(op, FtuMode, FtuRegister, FtuSize);
     }
 
     async SimTask LineDBodyAsync(ushort op, int mode, int reg, int size)

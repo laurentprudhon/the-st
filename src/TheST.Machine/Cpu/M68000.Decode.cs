@@ -156,8 +156,7 @@ public sealed partial class M68000
             bool registerForm = (opcode & 0x0100) != 0;
 
             // MOVE to CCR / to SR: mode 7, register 4, a size of 0 or 1, and operation 0/1/5
-            if (!registerForm && mode == 7 && register == 4 && size <= 1
-                && operation is 0 or 1 or 5)
+            if (IsImmediateToStatus(opcode))
             {
                 return Make(opcode, operation switch
                 {
@@ -209,7 +208,7 @@ public sealed partial class M68000
             int size = Size(opcode);
 
             // MOVE from CCR is 68010: EmuTOS's own probe relies on this trapping (bios/processor.S)
-            if ((opcode & 0xFF00) == 0x4200 && size == 3)
+            if (IsMoveFromCcr(opcode))
             {
                 return Make(opcode, Family.Illegal);
             }
@@ -236,9 +235,9 @@ public sealed partial class M68000
                 case 0x8:
                 {
                     if ((opcode & 0xFFF8) == 0x4840) return Make(opcode, Family.Swap);
-                    if ((opcode & 0xFFF8) == 0x4880) return Make(opcode, Family.Ext, 1);
+                    if (IsExtendWord(opcode)) return Make(opcode, Family.Ext, 1);
                     if ((opcode & 0xFFF8) == 0x48C0) return Make(opcode, Family.Ext, 2);
-                    if ((opcode & 0xFF80) == 0x4880 && (opcode & 0x0038) >= 0x10)
+                    if (IsScriptedMovemStore(opcode))
                     {
                         return Make(opcode, Family.Movem, MovemSize(opcode));
                     }
@@ -386,7 +385,7 @@ public sealed partial class M68000
             0x4E75 => Family.Rts,
             0x4E76 => Family.Trapv,
             0x4E77 => Family.Rtr,
-            _ when (opcode & 0xFFF0) == 0x4E40 => Family.Trap,
+            _ when IsTrap(opcode) => Family.Trap,
             _ when (opcode & 0xFFF8) == 0x4E50 => Family.Link,
             _ when (opcode & 0xFFF8) == 0x4E58 => Family.Unlk,
             _ when (opcode & 0xFFF0) == 0x4E60 => Family.MoveUsp,
@@ -1047,6 +1046,18 @@ public sealed partial class M68000
     }
 
     /// <summary>
+    /// Line 0's <b>immediate to CCR / to SR</b> — `0x003C` (ORI), `0x023C` (ANDI) and `0x0A3C`
+    /// (EORI), plus their `…7C` to-SR forms: the immediate EA class (mode 7, register 4), bit 8 clear,
+    /// the encoding's size field 0 or 1, and the operation in bits 11-9 one of ORI/ANDI/EORI. Line 4's
+    /// `0x44xx`/`0x46xx` status moves are other families with their own scripts. The term is the
+    /// line's first dispatch test: without it, bit 8 read as "a bit operation" sent `ORI #imm,CCR`
+    /// down the static bit-op path, where operation 4 means nothing and the flags were left standing.
+    /// </summary>
+    internal static bool IsImmediateToStatus(ushort op) =>
+        (op >> 12) == 0x0 && (op & 0x0100) == 0 && ((op >> 3) & 0x7) == 7 && (op & 0x7) == 4
+        && ((op >> 6) & 0x3) <= 1 && ((op >> 9) & 0x7) is 0 or 1 or 5;
+
+    /// <summary>
     /// Line 0's <b>word immediates</b> — `ori`/`andi`/`eori`/`addi`/`subi`/`cmpi` in size 1: `o#w1`
     /// then the destination's word tail. Same exclusions as the long forms (the bit operations, and the
     /// to-CCR/to-SR block, which is `mode 7, reg 4` and its own script).
@@ -1120,6 +1131,15 @@ public sealed partial class M68000
     internal static bool IsScriptedTrapOnOverflow(ushort op) => op == 0x4E76;
 
     /// <summary>
+    /// `TRAP #n` — `0x4E40`–`0x4E4F`, sixteen words. Not a script: the instruction *is* its exception
+    /// entry, and the vector is `n + 32` (<see cref="Vector"/>). A dispatch decision, kept here because
+    /// the block sits one mask away from `STOP` (`0x4E72`) and `RESET` (`0x4E70`) — `M68000.Timing.cs`'s
+    /// row still uses `0xFFC0` and names both as words it swallows, which is why the core's own test is
+    /// the narrower `0xFFF0`.
+    /// </summary>
+    internal static bool IsTrap(ushort op) => (op & 0xFFF0) == 0x4E40;
+
+    /// <summary>
     /// Line 5's `DBcc` — size 3 with mode 1, which is the only encoding of that block in the line
     /// (`Scc` has every mode but 1). Its clocks lead: `dbcc1`'s 2 before anything is read.
     /// </summary>
@@ -1131,6 +1151,14 @@ public sealed partial class M68000
 
     /// <summary>`EXT.L Dn` — `extr1`/`extr2`. `EXT.W` is the word block's `nnrw1`/`roaw2`.</summary>
     internal static bool IsScriptedExtendLong(ushort op) => (op & 0xFFF8) == 0x48C0;
+
+    /// <summary>
+    /// `EXT.W Dn` — `0x4880`–`0x4887`, the mode-0 form of the `0x48xx` block that `MOVEM`'s store
+    /// shares: only a register-direct destination is the extension, which is the whole reason the word
+    /// test is `MOVEM`'s mask with the mode field clear. Not a script — it is the word block's register
+    /// tail (`nnrw1`/`roaw2`), the table's shape row charging it.
+    /// </summary>
+    internal static bool IsExtendWord(ushort op) => (op & 0xFFF8) == 0x4880;
 
     /// <summary>`MOVEQ` — line 7 is the family and nothing else.</summary>
     internal static bool IsScriptedMoveQuick(ushort op) => (op >> 12) == 0x7;
@@ -1166,6 +1194,24 @@ public sealed partial class M68000
     /// </summary>
     internal static bool IsScriptedCmpm(ushort op) =>
         (op & 0xF138) == 0xB108 && ((op >> 6) & 0x3) != 3;
+
+    /// <summary>
+    /// <b>EOR Dn,&lt;ea&gt;</b> — line B with bit 8 set below size 3. Bit 8 is the line's own split: at
+    /// size 3 it is <c>CMPA</c>'s long extent, and below it, it turns `CMP <ea>,Dn` into `EOR Dn,<ea>`.
+    /// The destination is the effective address and the source the data register, which is the reverse
+    /// of `CMP`'s operand order — the one thing a handler that read the bit as a "long" flag got wrong.
+    /// </summary>
+    internal static bool IsEorToMemory(ushort op) =>
+        (op >> 12) == 0xB && (op & 0x0100) != 0 && ((op >> 6) & 0x3) != 3;
+
+    /// <summary>
+    /// <b>MOVE from CCR</b> — the <c>0x42xx</c> block at operand size 11, i.e. `0x42C0`–`0x42FF`: a
+    /// 68010 instruction, so on this part the word is *not an instruction* and the term is a
+    /// recognition of an illegal encoding, not a script. EmuTOS's own processor probe
+    /// (<c>bios/processor.S</c>) relies on it trapping; with the probe succeeding, <c>_mcpu</c> came
+    /// back non-zero, <c>_longframe</c> was set and the first BIOS trap read arg two bytes high.
+    /// </summary>
+    internal static bool IsMoveFromCcr(ushort op) => (op & 0xFF00) == 0x4200 && ((op >> 6) & 0x3) == 0x3;
 
     /// <summary>
     /// The three status moves: <c>move.w sr,&lt;ea&gt;</c> (<c>0x40C0</c>), <c>move.w &lt;ea&gt;,ccr</c>
@@ -1223,6 +1269,16 @@ public sealed partial class M68000
     internal static bool IsScriptedExchangeLong(ushort op) =>
         ((op & 0xF130) is 0x9100 or 0xD100) && ((op >> 6) & 0x3) == 2;
 
+    /// <summary>
+    /// The byte and word <c>ADDX</c>/<c>SUBX</c> — the same <c>$D100</c>/<c>$9100</c> term as
+    /// <see cref="IsScriptedExchangeLong"/>, at the size field 0 and 1. Size 3 is <c>ADDA</c>/
+    /// <c>SUBA</c> and is not the family; the two sizes share one listing block (`asxw*`), whose
+    /// predecrement commit lands <em>before</em> the read where the long form's lands after it — which
+    /// is why the two are separate terms and not one predicate with a size argument.
+    /// </summary>
+    internal static bool IsScriptedExchangeArithmetic(ushort op) =>
+        ((op & 0xF130) is 0x9100 or 0xD100) && ((op >> 6) & 0x3) is 0 or 1;
+
     /// <summary>MULU (bit 8 clear) and MULS — line C, opmode 3.</summary>
     internal static bool IsScriptedMultiply(ushort op) => (op & 0xF1C0) is 0xC0C0 or 0xC1C0;
 
@@ -1239,6 +1295,15 @@ public sealed partial class M68000
     /// <c>M68000.Timing.cs</c> charges nothing for the family.
     /// </summary>
     internal static bool IsScriptedMovem(ushort op) => (op & 0xFF80) is 0x4880 or 0x4C80;
+
+    /// <summary>
+    /// `MOVEM`'s **store** direction — registers → memory, line 4's `0x48xx` block; the mirror
+    /// (`0x4Cxx`, line C) is the load and needs no term. The store's test carries the mode field
+    /// (`bits 5-3` non-zero) because the block's mode-0 words are `EXT.W`, another instruction: a
+    /// `MOVEM` that read the direction bit alone would walk its register list over an extension word.
+    /// </summary>
+    internal static bool IsScriptedMovemStore(ushort op) =>
+        (op & 0xFF80) == 0x4880 && (op & 0x0038) >= 0x10;
 
     /// <summary>
     /// Line 5's <b>Scc</b> — every mode but 1, which is `DBcc`'s.
