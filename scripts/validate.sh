@@ -335,9 +335,14 @@ fi
 # 1 000 words a frame over three frames, no drift). #159 adds 16: the Microwire's 32-tick bit, the
 # LMC's 352-tick latch and the Shifter's 512-tick read-back, the mask's rotation, the abort, the eight
 # functions, the 6-bit 2 dB volume ladder with its −1.0 dB absolute, the 5-bit faders, the
-# two-register mute, the selector, the 6.8 nF corners and the part's power-up state.
+# two-register mute, the selector, the 6.8 nF corners and the part's power-up state. #160 adds 28:
+# the block's grid, its stamp and the frame snapshot, the PSG's level arithmetic through the mix, the
+# DMA's bytes held for each of the four dividers (stereo and mono), the LMC's volume ratio, selector,
+# mute and the two 6.8 nF shelves measured at 5 and 12.5 kHz, and the run grain — the bulk and step
+# counter paths held against each other, the mid-frame write, and the proof that a frame of block
+# appends no record at all.
 # Debug only, like every row that runs the machine.
-step "sound — the PSG (#157), the requester (#158) and the Microwire/LMC (#159): 78 rows"
+step "sound — the PSG (#157), the requester (#158), the Microwire/LMC (#159) and the block (#160): 106 rows"
 if harness Debug check-sound | tee "$stampdir/check-sound.log"; then
     ok "sound: $(grep -c '   ok ' "$stampdir/check-sound.log") assertions"
 else

@@ -61,10 +61,11 @@ internal static class PsgChecks
 
         _failures += RequesterChecks.Run();
         _failures += MicrowireChecks.Run();
+        _failures += BlockChecks.Run();
 
         Console.WriteLine();
         Console.WriteLine(_failures == 0
-            ? "sound PASS — the PSG's arithmetic, the requester's FIFO/divider/split/D2, and the Microwire link and the LMC1992"
+            ? "sound PASS — the PSG's arithmetic, the requester's FIFO/divider/split/D2, the Microwire link and the LMC1992, and the committed block"
             : $"sound FAIL — {_failures} assertion(s)");
         return _failures == 0 ? 0 : 1;
     }

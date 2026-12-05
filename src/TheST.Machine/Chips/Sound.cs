@@ -2,9 +2,10 @@ namespace TheST.Machine.Chips;
 
 /// <summary>
 /// The Sound virtual chip — one timeline with three parts' pins on it. Ticket #157 built the PSG
-/// (U202, `design/sound-path.md` §3); **#158 adds the requester** (U401's `SREQ`, `SLOAD` and the
-/// four-word FIFO, the sample clock and the byte split, §4). The Microwire link and the LMC1992
-/// (U508) are #159's, and the committed stereo block is #160's.
+/// (U202, `design/sound-path.md` §3); #158 the requester (U401's `SREQ`, `SLOAD` and the four-word
+/// FIFO, the sample clock and the byte split, §4); #159 the Microwire link and the LMC1992 (U508,
+/// §5). **#160 adds the committed stereo block** (§2, ADR 0018): the 250 kHz mix of the PSG, the
+/// DMA's held latches and the LMC's selector/tone/volume, stamped with the frame's first tick.
 ///
 /// <para>
 /// <b>The PSG's clock is <c>CLK2</c>'s 2 MHz, not a divider on <c>SCLK</c>.</b> Three witnesses
@@ -144,6 +145,68 @@ public sealed class Sound : Chip
     int _lmcRightRear;
     int _lmcLeftRear;
 
+    // ---- the committed block (§2, ADR 0018) — the chip's audible state, never a record ---------
+    // The audio counterpart of Video's screen: one 250 kHz stereo buffer, overwritten entry by
+    // entry inside the run, stamped with the frame's first tick and its count. No per-entry, per-edge
+    // or per-sample record: the counters and the DMA clock are advanced arithmetically and committed
+    // as this block (`design/sound-path.md` §2, §6.2–§6.3).
+
+    /// <summary>One entry per PSG tick — 5 000 in a 20.000 ms frame (640 000 ÷ 128), exactly.</summary>
+    public const int BlockEntries = (int)(Ticks.Frame / StepTicks);
+
+    /// <summary>
+    /// One PSG level unit in the mix's 16-bit sample. The channel's output is `±level` — the
+    /// square is AC-coupled through the output capacitor, so it swings about zero — and three
+    /// channels of a 4-bit level top out at 3 × 15 × 512 = 23 040, inside the block's range.
+    /// </summary>
+    const int PsgUnit = 512;
+
+    /// <summary>One signed DAC byte in the same unit, before the 3/4: a byte is 8 bits to the PSG's 4.</summary>
+    const int DmaUnit = 256;
+
+    /// <summary>
+    /// The DMA's level against the PSG's: **3/4, Hatari's T3 calibration** — no datasheet or article
+    /// source carries a number (`design/sound-path.md` §5.3, `research/lmc1992-implementation.md` §6).
+    /// It is a model choice, and F4 is its falsifier, not a measurement.
+    /// </summary>
+    const int DmaLevel = 3;
+
+    /// <summary>The gain unit: Q16 — "a gain in 1/256ths at ×65536", Hatari's own shape.</summary>
+    const int GainOne = 65536;
+
+    /// <summary>16-bit signed stereo, interleaved `L`/`R`: four bytes an entry.</summary>
+    readonly short[] _block = new short[BlockEntries * 2];
+
+    /// <summary>The current block's first tick — the frame's own, on the machine's 640 000 grid.</summary>
+    long _blockStart;
+
+    /// <summary>How many entries of the current block the run has filled.</summary>
+    int _blockFilled;
+
+    /// <summary>The last **completed** block's first tick, and its count — the header the host reads.</summary>
+    long _blockStamp = -1;
+    int _blockCount;
+
+    long _blockCompletions;
+
+    // ---- the mix's two tone shelves (§5.3: one first-order section a band, cascaded) ----------
+    // Hatari's own shape: a first-order bass shelf multiplied by a first-order treble shelf gives
+    // one biquad. The corners are the board's 6.8 nF **inflection** frequencies, not the datasheet's
+    // 8.2 nF evaluation circuit and not the turnover names. The slope is `unknown` (F1): a one-pole
+    // shelf between two breakpoints 5.9× apart is the datasheet-first reading, and F1 reopens it.
+    int _toneB0;
+    int _toneB1;
+    int _toneB2;
+    int _toneA1;
+    int _toneA2;
+
+    /// <summary>Each channel's filter state (direct form I) and its Q16 volume×fader gain.</summary>
+    readonly int[] _toneX1 = new int[2];
+    readonly int[] _toneX2 = new int[2];
+    readonly int[] _toneY1 = new int[2];
+    readonly int[] _toneY2 = new int[2];
+    readonly int[] _gain = new int[2];
+
     // ---- the requester: the sample clock (SAMPMOD `$FF8920`/`$FF8921`, §4.2) -----------------
     byte _sampleMode;
 
@@ -242,6 +305,23 @@ public sealed class Sound : Chip
         _lmcLeftFront = 0;
         _lmcRightRear = 0;
         _lmcLeftRear = 0;
+
+        // The block's grid is the machine's frame, anchored at tick 0 — a reset mid-frame clears the
+        // buffer and resumes on the frame's own 640 000 grid, never on a grid of its own.
+        Array.Clear(_block);
+        long frameOffset = instant % Ticks.Frame;
+        _blockStart = instant - frameOffset;
+        _blockFilled = (int)(frameOffset / StepTicks);
+        _blockStamp = -1;
+        _blockCount = 0;
+        _blockCompletions = 0;
+
+        Array.Clear(_toneX1);
+        Array.Clear(_toneX2);
+        Array.Clear(_toneY1);
+        Array.Clear(_toneY2);
+        BuildTone();
+        BuildGains();
 
         _fifoHead = 0;
         _fifoTail = 0;
@@ -520,20 +600,100 @@ public sealed class Sound : Chip
     /// </summary>
     public void AdvanceTo(long instant)
     {
-        AdvanceCounters(instant);
+        AdvanceBlock(instant);
         AdvanceRequester(instant);
         AdvanceMicrowire(instant);
     }
 
-    void AdvanceCounters(long instant)
+    /// <summary>
+    /// Fills the committed block up to <paramref name="instant"/>: one entry a 250 kHz step, each
+    /// entry the state that step leaves — the PSG's three channels, the DMA's held latches and the
+    /// LMC's selector, tone and volume, mixed once and written to the buffer. Not a record and not a
+    /// wake: the block is state (ADR 0018), and a frame's 5 000 entries cost one span clear when
+    /// nothing is sounding and one arithmetic step each when something is.
+    /// <para>
+    /// The DMA's drain is applied at the step's own instant, **before** the entry is mixed, so a
+    /// sample reaches the block on the entry where the sample clock produced it.
+    /// </para>
+    /// </summary>
+    void AdvanceBlock(long instant)
     {
-        long steps = (instant - _clock) / StepTicks;
-
-        if (steps <= 0)
+        while (_clock + StepTicks <= instant)
         {
-            return;
+            if (Quiet)
+            {
+                // Nothing can make a sample over this stretch: no level, no latch, no tape running,
+                // the filter at rest. Clear the entries and move the counters in one division each.
+                long entries = Math.Min((instant - _clock) / StepTicks, BlockEntries - _blockFilled);
+
+                _block.AsSpan(_blockFilled * 2, (int)entries * 2).Clear();
+                AdvanceSteps(entries);
+                _blockFilled += (int)entries;
+
+                if (_blockFilled == BlockEntries)
+                {
+                    PublishBlock();
+                }
+
+                continue;
+            }
+
+            StepCounters();
+            AdvanceRequester(_clock);
+            MixEntry(_blockFilled);
+            _blockFilled++;
+
+            if (_blockFilled == BlockEntries)
+            {
+                PublishBlock();
+            }
+        }
+    }
+
+    /// <summary>
+    /// One step of every generator — the block's own grain. The bulk form below is this rule applied
+    /// `n` times; a check holds the two against each other, because a division that drifts from the
+    /// counter it replaces is the one defect no entry-level row would see.
+    /// </summary>
+    void StepCounters()
+    {
+        _clock += StepTicks;
+
+        for (int channel = 0; channel < 3; channel++)
+        {
+            int period = Math.Max(TonePeriod(channel), 1);
+
+            if (++_toneCount[channel] >= period)
+            {
+                _toneCount[channel] = 0;
+                _toneHigh[channel] = !_toneHigh[channel];
+                _toneToggles[channel]++;
+            }
         }
 
+        // The noise counter is clocked at 125 kHz: one event every second step of the grid.
+        if (++_noisePhase == 2)
+        {
+            _noisePhase = 0;
+
+            if (++_noiseCount >= Math.Max(NoisePeriod, 1))
+            {
+                _noiseCount = 0;
+                ShiftNoise();
+                _noiseShifts++;
+            }
+        }
+
+        if (++_envelopeCount >= Math.Max(EnvelopePeriod, 1))
+        {
+            _envelopeCount = 0;
+            _envelopePosition = _envelopePosition == 95 ? 32 : _envelopePosition + 1;
+            _envelopeSteps++;
+        }
+    }
+
+    void AdvanceSteps(long steps)
+    {
         _clock += steps * StepTicks;
 
         for (int channel = 0; channel < 3; channel++)
@@ -588,6 +748,162 @@ public sealed class Sound : Chip
             _envelopeSteps += envelopeEvents;
         }
     }
+
+    /// <summary>
+    /// True when nothing can make a sample over the interval the block is about to fill: no channel
+    /// carries a level, both DAC latches hold zero, the requester is stopped with an empty FIFO and
+    /// the tone filter is at rest. None of those can change without a register write (which advances
+    /// first) or a drain (excluded by the stopped channel), so one reading covers the whole stretch —
+    /// and it is what keeps a silent frame's 5 000 entries a span clear.
+    /// </summary>
+    bool Quiet =>
+        !_playing
+        && _fifoCount == 0
+        && _leftLatch == 0
+        && _rightLatch == 0
+        && !Enveloped(0) && !Enveloped(1) && !Enveloped(2)
+        && FixedLevel(0) + FixedLevel(1) + FixedLevel(2) == 0
+        && _toneX1[0] == 0 && _toneX2[0] == 0 && _toneY1[0] == 0 && _toneY2[0] == 0
+        && _toneX1[1] == 0 && _toneX2[1] == 0 && _toneY1[1] == 0 && _toneY2[1] == 0;
+
+    // ---- the block's mix (§2, §5.3) ----------------------------------------------------------
+
+    /// <summary>
+    /// One entry: the PSG's three channels summed as `±level`, gated by the LMC's selector, plus the
+    /// two DAC latches as signed bytes — the DMA joining **after** the selector, which never
+    /// attenuates it — through the tone shelves and the volume×fader gain, per channel.
+    /// </summary>
+    void MixEntry(int index)
+    {
+        int psg = 0;
+
+        for (int channel = 0; channel < 3; channel++)
+        {
+            int level = Enveloped(channel) ? EnvelopeLevel : FixedLevel(channel);
+
+            psg += ChannelHigh(channel) ? level : -level;
+        }
+
+        int psgSide = LmcPsgPasses ? psg * PsgUnit : 0;
+
+        // The DAC's byte is a signed sample, and the negation and the 3/4 are Hatari's T3
+        // calibration carried as this model's choice — no source has a number (`unknown`, F4).
+        int dmaLeft = -((sbyte)_leftLatch * DmaUnit * DmaLevel) / 4;
+        int dmaRight = -((sbyte)_rightLatch * DmaUnit * DmaLevel) / 4;
+
+        _block[index * 2] = Sample(psgSide + dmaLeft, LeftChannel);
+        _block[index * 2 + 1] = Sample(psgSide + dmaRight, RightChannel);
+    }
+
+    /// <summary>
+    /// One channel's sample: the tone shelves (flat is the wire — the model bypasses a 0 dB digital
+    /// filter rather than rounding one), then the volume and fader as one Q16 gain, then the block's
+    /// 16-bit range. Direct form I, so the state a check reads is the signal it was fed.
+    /// </summary>
+    short Sample(int input, int channel)
+    {
+        int filtered = input;
+
+        if (!ToneFlat)
+        {
+            long accumulator =
+                ((long)_toneB0 * input) +
+                ((long)_toneB1 * _toneX1[channel]) +
+                ((long)_toneB2 * _toneX2[channel]) -
+                ((long)_toneA1 * _toneY1[channel]) -
+                ((long)_toneA2 * _toneY2[channel]);
+
+            filtered = (int)((accumulator + (GainOne / 2)) >> 16);
+
+            _toneX2[channel] = _toneX1[channel];
+            _toneX1[channel] = input;
+            _toneY2[channel] = _toneY1[channel];
+            _toneY1[channel] = filtered;
+        }
+
+        long scaled = (((long)filtered * _gain[channel]) + (GainOne / 2)) >> 16;
+
+        return (short)Math.Clamp(scaled, short.MinValue, short.MaxValue);
+    }
+
+    /// <summary>
+    /// The block's first sample is the left channel, and the LMC's left fader is **function 5** —
+    /// <see cref="LmcFader"/>'s index 1, whose ladder is the left channel's. The build first paired
+    /// the block's left with the right fader; the check's two-fader row is what saw it.
+    /// </summary>
+    const int LeftChannel = 1;
+
+    /// <summary>The block's second sample is the right channel — the right front fader, function 4.</summary>
+    const int RightChannel = 0;
+
+    /// <summary>True when both bands are at their 0 dB setting — the mix's filter is the wire.</summary>
+    bool ToneFlat => _lmcBass == 6 && _lmcTreble == 6;
+
+    /// <summary>
+    /// The two shelves as one biquad, in Q16. Hatari's shape: a first-order low shelf times a
+    /// first-order high shelf (`dmaSnd.c:1378-1426`), with the board's 6.8 nF **inflection**
+    /// frequencies — 142.6 Hz and 10 176.1 Hz — as the corners and the 2 dB/step ladder as the gain.
+    /// The slope is `unknown` (F1), and this is the datasheet-first reading Hatari also makes.
+    /// </summary>
+    void BuildTone()
+    {
+        double rate = Ticks.Second / (double)StepTicks;
+        double bass = Math.Clamp(LmcBassDb, -12.0, 12.0);
+        double treble = Math.Clamp(LmcTrebleDb, -12.0, 12.0);
+
+        (double A1, double B0, double B1) low = LowShelf(bass, BassInflectionHz, rate);
+        (double A1, double B0, double B1) high = HighShelf(treble, TrebleInflectionHz, rate);
+
+        _toneA1 = Q(high.A1 + low.A1);
+        _toneA2 = Q(high.A1 * low.A1);
+        _toneB0 = Q(high.B0 * low.B0);
+        _toneB1 = Q((high.B0 * low.B1) + (high.B1 * low.B0));
+        _toneB2 = Q(high.B1 * low.B1);
+    }
+
+    /// <summary>The datasheet's master + fader cascade as one Q16 gain per channel.</summary>
+    void BuildGains()
+    {
+        // Left is the left front fader (function 5), right the right one (function 4); the 0 dB
+        // setting carries the datasheet's −1.0 dB absolute (LmcVolumeDb).
+        _gain[1] = Q(Math.Pow(10.0, LmcChannelDb(1) / 20.0));
+        _gain[0] = Q(Math.Pow(10.0, LmcChannelDb(0) / 20.0));
+    }
+
+    static int Q(double value) => (int)Math.Round(value * GainOne);
+
+    static (double A1, double B0, double B1) LowShelf(double gainDb, double corner, double rate)
+    {
+        double magnitude = Math.Pow(10.0, gainDb / 20.0);
+        double t = Math.Tan(Math.PI * corner / rate);
+        double a1 = magnitude < 1.0 ? (t - magnitude) / (t + magnitude) : (t - 1.0) / (t + 1.0);
+        double b0 = (((1.0 + a1) * (magnitude - 1.0)) / 2.0) + 1.0;
+        double b1 = (((1.0 + a1) * (magnitude - 1.0)) / 2.0) + a1;
+        return (a1, b0, b1);
+    }
+
+    static (double A1, double B0, double B1) HighShelf(double gainDb, double corner, double rate)
+    {
+        double magnitude = Math.Pow(10.0, gainDb / 20.0);
+        double t = Math.Tan(Math.PI * corner / rate);
+        double a1 = magnitude < 1.0
+            ? ((magnitude * t) - 1.0) / ((magnitude * t) + 1.0)
+            : (t - 1.0) / (t + 1.0);
+        double b0 = 1.0 + (((1.0 - a1) * (magnitude - 1.0)) / 2.0);
+        double b1 = a1 + (((a1 - 1.0) * (magnitude - 1.0)) / 2.0);
+        return (a1, b0, b1);
+    }
+
+    /// <summary>The frame's block is complete: its first tick and its count are the header the host reads.</summary>
+    void PublishBlock()
+    {
+        _blockStamp = _blockStart;
+        _blockCount = BlockEntries;
+        _blockCompletions++;
+        _blockStart += Ticks.Frame;
+        _blockFilled = 0;
+    }
+
 
     /// <summary>
     /// One white-noise event: bit 0 leaves as the generator's level and the register shifts, the
@@ -771,11 +1087,18 @@ public sealed class Sound : Chip
             AdvanceTo(Clock);
             PublishRequest(Clock);
 
-            long next = long.MaxValue;
+            long next;
 
             if (_playing || _fifoCount > 0)
             {
                 next = _nextSample;
+            }
+            else
+            {
+                // The block's own frame boundary: the one wake a silent, stopped chip still owes the
+                // host, because the block must turn over every frame whether or not it sounds
+                // (§6.1's fourth event).
+                next = _blockStart + Ticks.Frame;
             }
 
             if (_mwStart >= 0)
@@ -918,6 +1241,11 @@ public sealed class Sound : Chip
             case 6: _lmcRightRear = data & 0x1F; break;
             case 7: _lmcLeftRear = data & 0x1F; break;
         }
+
+        // The register the frame writes is the one the next entry's sample must carry: the shelves and
+        // the two gains are rebuilt at the latch, not read per entry.
+        BuildTone();
+        BuildGains();
     }
 
     /// <summary>How many of the sixteen bits have left the shift register, at an instant.</summary>
@@ -1035,6 +1363,29 @@ public sealed class Sound : Chip
     /// <summary>The treble band's turnover frequency: 1.65 kHz.</summary>
     public const double TrebleTurnoverHz = 1_648.2;
 
+    // ---- the block's own numbers (§2) -------------------------------------------------------
+
+    /// <summary>
+    /// The committed block: 16-bit signed stereo interleaved, `BlockCount` entries, the latest frame's.
+    /// The host reads it; nothing in the machine does (ADR 0018).
+    /// </summary>
+    public ReadOnlySpan<short> Block => _block;
+
+    /// <summary>The last completed block's first machine tick — the stamp; −1 until the first frame ends.</summary>
+    public long BlockFirstTick => _blockStamp;
+
+    /// <summary>The last completed block's entry count: 0 before the first frame, 5 000 at 50 Hz.</summary>
+    public int BlockCount => _blockCount;
+
+    /// <summary>How many frames' blocks the run has completed.</summary>
+    public long BlockCompletions => _blockCompletions;
+
+    /// <summary>How many entries of the current frame the run has filled.</summary>
+    public int BlockEntriesFilled => _blockFilled;
+
+    /// <summary>The Q16 gain the volume×fader cascade applies to a channel — the mix's own number.</summary>
+    public int ChannelGain(int channel) => _gain[channel];
+
     // ---- the register file's own numbers ---------------------------------------------------
 
     /// <summary>The PSG register the last select named — read back through the data port.</summary>
@@ -1101,10 +1452,16 @@ public sealed class Sound : Chip
     /// <summary>
     /// The channel's digital output: the square AND the noise, each gated by its mixer bit — a high
     /// mixer bit disables the source, so `(tone | TA) &amp; (noise | NA)` is the datasheet's equation
-    /// (`design/sound-path.md` §3.2). The level and the mix are #160's.
+    /// (`design/sound-path.md` §3.2). The level and the mix are the block's (`MixEntry`).
+    /// <para>
+    /// **#160 corrected this expression's polarity.** <see cref="ToneEnabled"/> is true when the
+    /// source is *enabled*, so the disabled case is `!ToneEnabled`: the form first written here
+    /// (`ToneEnabled || high`) held every enabled channel high and made the square inaudible — a
+    /// defect no #157 row could see, because those rows count toggles and never the gate the mix reads.
+    /// </para>
     /// </summary>
     public bool ChannelHigh(int channel) =>
-        (ToneEnabled(channel) || _toneHigh[channel]) && (NoiseEnabled(channel) || _noiseHigh);
+        (!ToneEnabled(channel) || _toneHigh[channel]) && (!NoiseEnabled(channel) || _noiseHigh);
 
     /// <summary>
     /// One 32-step block of the selected shape, as (first value, step). The datasheet's shape figure
