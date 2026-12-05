@@ -18,6 +18,10 @@
 > +0.00** — deltas +0.49 +0.31 +0.00 −0.07 −0.08 −0.22 at `loadavg` 1.6–2.5 — and the parent's own range
 > 5.96–6.33 crosses the bar by itself. Every guest count is identical (39 077.2 pops a frame, 936 timed).
 >
+> *Addendum, same evening:* the bar moved to **6.66 ms** (3 x realtime, the owner's word of 2026-12-05,
+> `cc235f8` on #167). Under it this landing is green — `runs/20261205T074558Z`, 1067 `ok`, exit 0, **G8
+> 6.11 ms of 6.66** — and a standalone Release boot on a quiet moment reads 5.86 ms.
+>
 > **The machine did not move, and it is quoted as numbers.** `cpu-tests --corpus mame`: **317 500 / 317 500**
 > exact-clock over 127 files, both columns, before and after the guard. `cpu-surface`: **0 divergences**
 > from ADR 0015 §1 — the member list is unchanged and `BR`/`BG`/`BGACK` now return real levels behind the
