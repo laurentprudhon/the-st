@@ -468,6 +468,14 @@ public sealed partial class M68000
     /// ORI / ANDI / EORI to CCR and to SR — the same three operations on the status register, with the
     /// SR forms privileged and their unused bits written back as zero.
     /// </summary>
+    /// <remarks>
+    /// The clocks are the script's own (ADR 0015 §5). `stiw1`…`stiw4` are four idle states of two
+    /// clocks each, and the to-CCR form adds **one more** four-clock state — <c>o#w1</c>, the immediate
+    /// word's own bus state, which MAME's script performs as a cycle and this core's queue answers for
+    /// free. That extra 4 is the whole of the fetch-model difference this family carries, and it is why
+    /// the two forms read 12 and 8 in the corpus's clock column rather than one number
+    /// (<c>tests/680x0/LENGTH.md</c> §5).
+    /// </remarks>
     async SimTask ImmediateToCcrOrSrAsync(ushort op, int operation)
     {
         const ushort DefinedSr = 0xA71F;
@@ -483,22 +491,26 @@ public sealed partial class M68000
             return;
         }
 
+        int clocks = 0;                                    // the script's own time, never a field
+
+        // o#w1 (00f)  the immediate word's bus state — 4 clocks and no access here, because the queue
+        //             already holds the word; the to-SR form's fetch below *is* a cycle, so only the
+        //             CCR form charges this state
+        if (!toStatusRegister)
+        {
+            clocks += 4;
+        }
+
         uint immediate = await FetchAsync();
         if (_busFaulted) return;
 
-        //   ours: the listing's four status states are the ALU and the write, and they are spent in two
-        //   places — the to-SR form runs them here (`ClocksAsync(_own)` below is the table's 8), the
-        //   to-CCR form leaves them to the closing fetch's 12, which is the table's measured number
-        //   and holds these four plus the third read this core's queue does not issue (see the line-0
-        //   row in `M68000.Timing.cs`). `stiw1` latches `_sr` for the ALU's left operand and rolls
-        //   the adder back over the immediate it read (`m_au = m_pc - 2` — a move this queue does not
-        //   need), `stiw3`'s `m_au = m_au + 2` rolls it forward again, and the fourth state's
-        //   statement is the write itself: `stiw4`'s line is on `WriteStatusRegister`, one home for
-        //   it and for the three status moves.
-        //
         // stiw1 (1cc)  m_ftu = m_sr; m_au = m_pc - 2                                                  2
+        clocks += 2;
         // stiw2 (307)  alu_or8(m_ftu, m_dt)                                                           2
+        clocks += 2;
         // stiw3 (320)  m_movemr = m_dbin; m_ftu = m_aluo; m_au = m_au + 2                            2
+        clocks += 2;
+
         ushort mask = toStatusRegister ? DefinedSr : (ushort)0x00FF;
         ushort value = (ushort)(immediate & mask);
 
@@ -511,19 +523,25 @@ public sealed partial class M68000
 
         _sr = (ushort)(_sr & DefinedSr);
 
+        // stiw4       the write itself — `WriteStatusRegister` is the one home of the store              2
+        clocks += 2;
+
         if (!toStatusRegister)
         {
-            return;                                        // to-CCR is the table's 12 and one fetch
+            // the four status states are spent before the instruction's closing fetch, and the read the
+            // closing steps issue rides inside the wait (`prefetch: true`) — the same one wait the
+            // closing helper used to make, one state earlier than it could name
+            await ClocksAsync(clocks, prefetch: true);
+            return;
         }
 
-        // the to-SR script's tail is the status moves' own: four 2-clock states (`stiw1`…`stiw4`,
-        // the table's 8) and then **two** program reads at the instruction's own next word
-        // (`malw3` then the branch's `mmrw3`), because a write to SR can change which stack and
-        // bus the CPU runs on. `CloseInstructionAsync` would issue only the first of the two, so
-        // the tail is spent here and the refill marks the flow transferred — 1 199 + 1 293 + 1 278
-        // supervisor records were exactly 4 clocks short with a single trailing fetch.
-        await ClocksAsync(_own);
-        _own = 0;
+        // the to-SR script's tail is the status moves' own: four 2-clock states (`stiw1`…`stiw4`) and
+        // then **two** program reads at the instruction's own next word (`malw3` then the branch's
+        // `mmrw3`), because a write to SR can change which stack and bus the CPU runs on.
+        // `CloseInstructionAsync` would issue only the first of the two, so the tail is spent here and
+        // the refill marks the flow transferred — 1 199 + 1 293 + 1 278 supervisor records were exactly
+        // 4 clocks short with a single trailing fetch.
+        await ClocksAsync(clocks);
         await RefillAsync(_au);
     }
 

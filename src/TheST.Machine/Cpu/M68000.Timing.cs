@@ -70,21 +70,10 @@ public sealed partial class M68000
                     return 0;
                 }
 
-                // ORI/ANDI/EORI to SR: the status register write is its own work
-                if ((op & 0xFF00) is 0x0000 or 0x0200 or 0x0A00 && (op & 0x00FF) == 0x7C)
-                {
-                    return 8;
-                }
-
-                // to *CCR* is 12 clocks, and uniformly so (7 500 records: every one of the three files
-                // sat at exactly −12 when the charge was 0): MAME's `andi_imm8_ccr` fetches the
-                // immediate word with a bus state of its own (`o#w1`, 4), rolls the counter back
-                // (`stiw1`, 2) and then runs the two status states (`stiw2`, `stiw3`, 2 each) before
-                // its closing prefetch — where this core pops both words out of the queue
-                if ((op & 0xFF00) is 0x0000 or 0x0200 or 0x0A00 && (op & 0x00FF) == 0x3C)
-                {
-                    return 12;
-                }
+                // ORI/ANDI/EORI to SR and to CCR are a script (M68000.Instructions.cs,
+                // `ImmediateToCcrOrSrAsync`): `stiw1`…`stiw4` are its four 2-clock states and the CCR
+                // form's `o#w1` the one bus state the queue answers for free, so the family charges
+                // nothing here — the row that carried 8 and 12 is gone with the mechanism (#90)
 
                 // BTST/BCHG/BCLR/BSET are scripts (M68000.Scripts.cs) and charge their own clocks:
                 // the 6-or-8 split LENGTH.md §6 could not settle from the records is the read state's
