@@ -44,10 +44,11 @@ stated, and scripts/validate.sh PASS on the pushed tree. The fold re-bless is #1
   `Sound.cs`: `ChannelHigh`'s polarity (`ToneEnabled || high` held every enabled channel high) and the
   left/right fader pairing (the block's left channel read the *right* fader).
 - **The pair**: `run.stream` is byte-identical (`39b7a60b…`), `run.digest` moved `d96821e9…` →
-  `0eb8eb6f…`, every count identical (instructions 6 203 510, desktop 787, bus 14 730 748, pops
-  39 077.2). The cause is isolated: only the chip's frame wake. **`scripts/cpu-shape-check.sh` still
-  carries #157's pair, and main had already moved past it (#158's movement, recorded by #170 without a
-  re-cut)** — the re-cut is the owner's, filed as **#171**. Do not re-cut it.
+  39b7a60b…`, every count identical (instructions 6 203 510, desktop 787, bus 14 730 748, pops
+  39 077.2). The cause is isolated: only the chip's frame wake, one empty batch a frame. **The owner
+  blessed it and the bar is re-cut** (`87ba3f1`, #171 closed): `EXPECT_DIGEST` / `EXPECT_STREAM` are
+  `0eb8eb6f…` / `39b7a60b…`, and the shape check's `folds` row is green on that tip — do not re-cut it
+  again unless a row moves.
 
 ## 2. The ticket's own premises, measured (2026-12-05)
 
@@ -86,8 +87,8 @@ stated, and scripts/validate.sh PASS on the pushed tree. The fold re-bless is #1
   has run must say "no frame yet", never publish a zero-length block.
 - **The host's resampling is #12's.** The block stops at the digital boundary — no device, no
   sample-and-hold, no resampler inside the Emulator's view (ADR 0018).
-- **The digest movement is the frame wake and it is the owner's (#171).** Quote the pair; never re-cut
-  the constant.
+- **The digest movement is the frame wake and it was blessed (#171, `87ba3f1`).** If a later change
+  moves it, quote both shas and every count and ask — the re-cut is the owner's alone.
 - **A check that reads `Sound.Block` mid-run reads the frame under construction** — read it after
   `Engine.Run` has passed a boundary.
 - **`check-sound` is Debug-only**; a row added to it is invisible to Release, so anything the Release
