@@ -31,9 +31,9 @@ export DOTNET_ROOT=/opt/data/.dotnet PATH=/opt/data/.dotnet:$PATH DOTNET_SYSTEM_
 dotnet build TheST.sln -c Debug
 
 # THE FIRST CHECK, before any picture is believed:
-#   if VideoBase still masks 0xFE on _regs[0x201], the fetch is 64 K below the screen and every
-#   comparison below is void. Land #177 (branch 165-decode, commits 5bcf931 + c617450) first, or
-#   cherry-pick those two. Then assert, in the run you compare:
+#   #177 is LANDED (merge 2ff1942, bless a9f065d): `main` carries the base fix and the picture
+#   instrument, and its pair is 998610ee… / e2b4fd2b… with EXPECT_* caught up. Still assert, in the
+#   run you compare:
 #       machine.SystemControlUnit.VideoBase == machine.PeekLong(<addr of _v_bas_ad>)
 #   On 906da9b + the fix it is $0F8000 == $0F8000; without the fix it is $0E8000 vs $0F8000.
 
