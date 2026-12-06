@@ -75,8 +75,10 @@ python3 scripts/microcode-walk.py --op 8190
 ```
 
 Then, in `M68000.Scripts.cs`: one method per shape, from the generated handler, counting **reads,
-writes and idle states**; `IsScripted<Family>` returns true so `M68000.Timing.cs` charges nothing;
-the decode routes the family to the script. Verify with
+writes and idle states** — every idle state is `clocks += 2` in the script's own frame, flushed as one
+`ClocksAsync(clocks)` at the start of the next bus access and once at the end (there is no table any
+more: `M68000.Timing.cs` died in `#90`); `IsScripted<Family>` returns true so the decode routes the
+family to the script. Verify with
 
 ```bash
 tools/validation-harness/bin/Debug/net11.0/validation-harness cpu-tests --corpus mame --file OR.l \
@@ -101,8 +103,8 @@ recognises a word: the line handlers ask `Decode.IsScriptedX(op)` for the block 
 `Decode.IsTrap`/`IsMoveFromCcr`/`IsExtendWord`/`IsEorToMemory`/`IsImmediateToStatus` for the
 recognitions that are not scripts (`#89`'s last slice). What stays a mask in `M68000.Instructions.cs`
 is an *operand* read — a register field, the sign of a quick, one family's direction, `DIVU`/`DIVS`'s
-algorithm bit inside its own block — and `M68000.Timing.cs`'s shape rows are a timing ledger, not a
-dispatch. The witness is `decode-golden`'s handler column: a term that is asked where its mask was,
+algorithm bit inside its own block. (The shape table that used to sit beside this dispatch —
+`M68000.Timing.cs` — is gone, `#90`: a family's clocks are its script's states.) The witness is `decode-golden`'s handler column: a term that is asked where its mask was,
 with the same `Claim`, changes no line of `tests/680x0/decode-golden.txt`.
 
 | family | shapes | lines | MAME records | result |
