@@ -65,6 +65,7 @@ internal static class BootCommand
         int typeFrameAsked = -1;
         string layoutsPath = DefaultLayouts;
         string? frameOut = null;
+        string? screenOut = null;
 
         for (int index = 0; index < args.Length; index++)
         {
@@ -120,6 +121,19 @@ internal static class BootCommand
                     }
 
                     frameOut = args[index];
+                    break;
+
+                case "--screen-out":
+                    // #178 phase 2: the screen RAM itself, at `_v_bas_ad`, beside the picture. The
+                    // two are different instruments — `Video.Frame` is what the Shifter painted,
+                    // 32 000 bytes at the guest's base are what the AES wrote — and only the pair
+                    // can say whether a missing glyph is the guest's or the paint's.
+                    if (++index >= args.Length)
+                    {
+                        return Program.Unknown(args[index - 1]);
+                    }
+
+                    screenOut = args[index];
                     break;
 
                 case "--trace":
@@ -589,6 +603,45 @@ internal static class BootCommand
             Console.WriteLine($"frame={(TheST.Machine.Chips.Video.ColourColumns * TheST.Machine.Chips.Video.ColourRows)} words  stamp={frameTick}  sha256={frameSha}");
         }
 
+        // ---- #178 phase 2: the screen RAM at the guest's own base --------------------------------
+        // `Video.Frame` says what the Shifter painted; this says what the AES wrote. Two different
+        // instruments, and a missing glyph or icon is only attributable when both are in hand: the
+        // guest that never drew it and the paint that dropped it look the same in the picture alone.
+        // The layout is the ST's low-res one — a 16-pixel group is eight bytes, one word a plane —
+        // and the file is the 32 000 bytes at `_v_bas_ad` followed by the sixteen palette words.
+        string screenSha = "(none)";
+        uint screenBase = 0;
+        bool screenBaseAgrees = false;
+        if (screenOut is not null)
+        {
+            if (!symbols.TryGetValue("_v_bas_ad", out uint vBasAd))
+            {
+                Console.Error.WriteLine($"boot FAILED — {symPath} carries no _v_bas_ad");
+                return 1;
+            }
+
+            screenBase = machine.PeekLong(vBasAd) & 0xFFFFF;
+            screenBaseAgrees = screenBase == machine.SystemControlUnit.VideoBase;
+
+            ReadOnlySpan<byte> ram = machine.Ram.MachineBytes;
+            using (var file = File.Create(screenOut))
+            {
+                file.Write(ram.Slice((int)screenBase, 32_000));
+
+                for (int index = 0; index < 16; index++)
+                {
+                    ushort word = machine.Video.RegisterPalette(index, 0, false);
+                    file.WriteByte((byte)(word >> 8));
+                    file.WriteByte((byte)word);
+                }
+            }
+
+            screenSha = Convert.ToHexString(
+                System.Security.Cryptography.SHA256.HashData(File.ReadAllBytes(screenOut))).ToLowerInvariant();
+            Console.WriteLine($"screen=32000 bytes+16 palette words  base=${screenBase:X6}  "
+                              + $"videobase=${machine.SystemControlUnit.VideoBase:X6}  sha256={screenSha}");
+        }
+
         // ---- G8: the frame budget (design/validation.md §3) ---------------------------------------
         // Release only. A Debug frame carries the per-instant digest and the seven assertions, so its
         // wall time is a measurement of the instruments, not of the machine (validation.md §2's table).
@@ -987,6 +1040,7 @@ internal static class BootCommand
             $"{Program.Number(machine.Blitter.SourceReads)} source / {Program.Number(machine.Blitter.DestinationReads)} destination read(s), {Program.Number(machine.Blitter.Writes)} write(s), " +
             $"{Program.Number(machine.Blitter.Grants)} grant(s), {Program.Number(machine.Blitter.Yields)} yield(s) — #165's witness that the guest found the block");
         report.Add($"  picture                 {(frameOut is null ? "not captured (add --frame-out PATH)" : $"{TheST.Machine.Chips.Video.ColourColumns} × {TheST.Machine.Chips.Video.ColourRows} words, stamp {frameTick}, sha256 {frameSha}")}");
+        report.Add($"  screen                  {(screenOut is null ? "not captured (add --screen-out PATH)" : $"32 000 bytes at ${screenBase:X6}" + (screenBaseAgrees ? " = VideoBase" : $" ≠ VideoBase ${machine.SystemControlUnit.VideoBase:X6}") + $", 16 palette words, sha256 {screenSha}")}");
         report.Add(string.Empty);
         report.Add("  emulated waits before the desktop, from the probe timeline: a run of frames whose program");
         report.Add("  counter stays inside one 16-byte box is the ROM waiting on a timeout rather than working,");
