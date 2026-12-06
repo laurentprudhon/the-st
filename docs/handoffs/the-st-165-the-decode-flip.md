@@ -1,9 +1,13 @@
 # the-st — next: #165, the decode flip — the block answers, and the desktop is the witness
 
 **Repo**: `/opt/data/the-st` (clone of `github.com/laurentprudhon/the-st`) — `date -u` at writing
-**2026-12-06**, `origin/main` = the landing of #164 plus this document.
+**2026-12-06**. `main` is **`98ee62b`**, and it already carries #164 (the engine), #163 (the wire set),
+#162 (the CPU's arbitration), #81's MOVEM decode and #154's re-blessed pair. **Every number below was
+re-taken on that tip**, not inherited from #164's brief or from the ticket.
 **Ticket handed over**: **#165** — *"The decode flip: `$FF8A00–$FF8A3F` answers, and the desktop is
 pixel-identical"*, `wayfinder:task` on map **#30**, **0 blockers** since #164 closed.
+**Next ticket after this one**: none is charted on #30 — #12 (the host layer) is interactive and #103
+needs a board, so the frontier is the owner's to chart once the desktop has been seen.
 **Session type**: a build with **one non-negotiable witness** — the owner's eyes on a frame. One
 sitting for the decode and the captures, a second for the record once he has looked.
 
@@ -20,9 +24,23 @@ desktop.
 cd /opt/data/the-st && export GH_TOKEN=$(git remote get-url origin | sed -n 's#.*x-access-token:\([^@]*\)@.*#\1#p')
 gh api -X POST repos/laurentprudhon/the-st/issues/165/assignees -f assignees[]=laurentprudhon
 git worktree add /opt/data/the-st-wt/165-decode -b 165-decode origin/main
-ln -s /opt/data/the-st/tests/680x0/mame tests/680x0/mame
-cp -a /opt/data/the-st/roms/. roms/
+
+# the three git-ignored links a fresh worktree does not have — the suite needs all three
+ln -s /opt/data/the-st/tests/680x0/mame  tests/680x0/mame
+ln -s /opt/data/the-st/tests/680x0/full  tests/680x0/full
+ln -s /opt/data/the-st/research/vendor   research/vendor
+cp -a /opt/data/the-st/roms/. roms/          # the ROMs check out empty (0 bytes) or boot refuses them
+
 export DOTNET_ROOT=/opt/data/.dotnet PATH=/opt/data/.dotnet:$PATH DOTNET_SYSTEM_GLOBALIZATION_INVARIANT=1
+dotnet build TheST.sln -c Debug                  # 0 Warning(s), 0 Error(s)
+
+# the four quick readings, with what they must say on this tip
+tools/validation-harness/bin/Debug/net11.0/validation-harness check-blitter        # PASS, 98 ok
+tools/validation-harness/bin/Debug/net11.0/validation-harness check-bus            # PASS, 17 ok
+tools/validation-harness/bin/Debug/net11.0/validation-harness check-arbitration    # PASS, 29 ok
+tools/validation-harness/bin/Debug/net11.0/validation-harness boot --frames 1400 \
+    --out runs/quick/boot    # frames_to_desktop=787, digest_sha256=abaa6970…, stream_sha256=781ad6cc…
+                             # (the slow one: cpu-tests --corpus mame = 317 500 / 317 500, ~11 min)
 
 Read first: the ticket body, design/blitter.md §8 (with its "what the flip inherits" block), §2's
 dated correction and §8.1, research/blitter-implementation.md §3.3–§3.4, ADR 0019, and §1–§5 below —
@@ -131,6 +149,25 @@ path exists and the boot pair did not move.
 - **`docs/adr/0019-the-bus-is-owned-in-turns.md` §5–§6** — the bus cycle is the quantum, and the
   window is the master's own counter. Nothing in the flip touches either.
 - **The study's §4.1 correction** (below the step table) — `FXSR` is gated; the model gates it (B11).
+
+### 4.1 The reading list, issue by issue
+
+| issue | read |
+|---|---|
+| [#164](https://github.com/laurentprudhon/the-st/issues/164) | its **closing comment** — the engine's record, the two premise corrections, the oracle table, the mutation campaign |
+| [#30](https://github.com/laurentprudhon/the-st/issues/30) | the rulings behind ADR 0019 (the window as the chip's counter, the relay, politeness) and its closure comment |
+| [#162](https://github.com/laurentprudhon/the-st/issues/162) | the CPU's BUS CONTROL unit and `check-arbitration`'s 29 rows — the machine the flip must not move |
+| [#163](https://github.com/laurentprudhon/the-st/issues/163) | the wire set, the relay station and the disk's burst — `check-bus`'s 17 rows |
+| [#10](https://github.com/laurentprudhon/the-st/issues/10) | why the absence is a **decode** fact (`design/walking-skeleton.md` §1) — the sentence this ticket retires |
+| [#103](https://github.com/laurentprudhon/the-st/issues/103) | the four board measurements that become decidable once the block answers |
+| [#12](https://github.com/laurentprudhon/the-st/issues/12) | M1 — the owner's eyes; the witness, not a ticket to open |
+
+And in the tree: EmuTOS's `roms/emutos-1.4/emutos-src-1.4.tar.gz` → `include/blitter.h` (the `UBYTE`
+fields), `vdi/vdi_raster.c` 390–420 (the no-HOG start and the `tas` loop), `vdi/vdi_line.c` 200–260 (the
+halftone RAM and `X COUNT = 1`); `hatari/src/blitter.c` 1413–1530 (the control write, the byte registers,
+`Blitter_CheckAccess_Byte`); the recovered RTL `stBlitter.sv` (the decode: `selected`, `SEL`, `wrWordSel`,
+`csRdSel` — and the `4'hF` zero); the study's §3.3 (the map's arithmetic), §3.4 (the pad ring), §4.3 (the
+window), §4.5 (the interrupt).
 
 ## 5. The traps, in the order they will bite
 
