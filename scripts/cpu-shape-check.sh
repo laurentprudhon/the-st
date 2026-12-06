@@ -163,8 +163,15 @@ EXPECT_MAME_FILES=127
 # #170's record restates that pair for the tree #162 landed on. The constants below are therefore the
 # third value, and both movements are named so that a later session can tell them apart. Filed, asked
 # and closed as #171.
-EXPECT_DIGEST=0eb8eb6f
-EXPECT_STREAM=39b7a60b
+# **Moved by `#154`'s merge on 2026-12-06, and blessed by the owner the same day** — the second bless
+# of that date, asked with both trees' boots. `#154`'s own tree (main `a350fac`) read
+# `5d3f2ab4… / 781ad6cc…`, `main`'s carried `0eb8eb6f… / 39b7a60b…`, and the merged tree reads
+# **`abaa6970… / 781ad6cc…`**: `run.stream` byte-identical to `#154`'s own, desktop executed 787,
+# **6 203 508** instructions (main's 6 203 510, two fewer), 39 077.2 pops a frame — one cause, the
+# boot's one illegal word (`0x7300`, EmuTOS's NatFeats probe) taking vector 4 now. `#81`'s session
+# re-ran the boot on its own tree and reproduced the pair byte for byte.
+EXPECT_DIGEST=abaa6970
+EXPECT_STREAM=781ad6cc
 EXPECT_DESKTOP=787
 G8_SLACK=0.3
 # The owner's word of 2026-12-05, "move the G8 gate to 6.66 ms (3 x realtime)": the child's median
