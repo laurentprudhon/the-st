@@ -16,20 +16,7 @@ public sealed partial class M68000
     {
         Emulator.ExecutingWord = op;
         Emulator.InInstruction = true;
-        int own = InstructionOwnClocks(op);
-        if (LeadsOwnClocks(op))
-        {
-            return ExecuteWithLeadingClocksAsync(op, own);
-        }
-
-        _own = own;
         return DispatchInstruction(op);
-    }
-
-    async SimTask ExecuteWithLeadingClocksAsync(ushort op, int own)
-    {
-        await ClocksAsync(own);
-        await DispatchInstruction(op);
     }
 
     SimTask DispatchInstruction(ushort op)
@@ -327,16 +314,14 @@ public sealed partial class M68000
 
         // MAME's `move_bw` blocks charge the EA's own 2 clocks **per operand**: an indexed
         // destination (`aixw1`) spends its 2 even when the source already spent one, while a
-        // predecrement is charged once per instruction (that is `_eaCharged`, and it is why
-        // `-(An),-(An)`-shaped records are right already). So the one case the shared charge gets
-        // wrong is an indexed destination behind a charged source: 2 clocks short on 65 + 67
-        // records of MOVE.b. The word and long forms are scripts and never take this path.
-        if (size == 0
+        // predecrement is charged once per instruction, and `-(An),-(An)`-shaped records are right
+        // already. So the one shape the shared charge gets wrong is an indexed destination behind a
+        // charged source: 2 clocks short on 65 + 67 records of MOVE.b. It is spent below, after the
+        // destination's write, where `aixw1`'s state is — not as a table residue. The word and long
+        // forms are scripts and never take this path.
+        bool indexedDestinationBehindChargedSource = size == 0
             && destinationMode == 6
-            && (sourceMode is 4 or 6 || (sourceMode == 7 && sourceReg == 3)))
-        {
-            _own += 2;
-        }
+            && (sourceMode is 4 or 6 || (sourceMode == 7 && sourceReg == 3));
 
         // …and the *destination* predecrement block is never charged on its own: `move_bw`'s
         // `-(An)` destination reuses the address machinery's idle instead of spending a second one
@@ -350,6 +335,12 @@ public sealed partial class M68000
         await WriteEaAsync(destinationMode, destinationReg, size, value);
         if (_busFaulted) return;
 
+        // aixw1's own idle, spent after the store and before the instruction's closing read — one
+        // wait with that read inside it (`prefetch: true`), which is where the closing steps put it
+        if (indexedDestinationBehindChargedSource)
+        {
+            await ClocksAsync(2, prefetch: true);
+        }
     }
 
     // ---- line 0: immediate and bit operations ---------------------------------------------

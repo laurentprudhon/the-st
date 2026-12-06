@@ -77,12 +77,6 @@ public sealed partial class M68000 : Chip
     // program counter rather than a data access
     ushort _opcode;
 
-    // ---- the internal clock (ADR 0009 §3, choice 3 of LENGTH.md §7) -------------------------
-    /// <summary>The instruction's own clocks, charged before its closing fetch. Set from the opcode by
-    /// <see cref="InstructionOwnClocks"/> and overridden by the data-dependent families once they have
-    /// read their operand.</summary>
-    int _own;
-
     /// <summary>True once the effective address has charged its 2 clocks: an instruction charges them
     /// once however many of its operands predecrement or index.</summary>
     bool _eaCharged;
@@ -970,12 +964,6 @@ public sealed partial class M68000 : Chip
         // rrgl2 (278)  m_ird = m_ir; m_da[rx] = m_at; alu_and(high16(m_da[ry]), 0xffff); read at m_aob4
         if (!_busFaulted)
         {
-            if (_own > 0)
-            {
-                await ClocksAsync(_own, prefetch: true);
-                _own = 0;
-            }
-
             if (!_trailingFetched)
             {
                 _trailingFetched = true;
@@ -1397,7 +1385,6 @@ public sealed partial class M68000 : Chip
             // not be the thing that answers for the instruction it follows
             Emulator.LastFrameVector = 0;
 #endif
-            _own = 0;
             _eaCharged = false;
             _faultProgram = false;
             _frameFetchPcDeclared = false;

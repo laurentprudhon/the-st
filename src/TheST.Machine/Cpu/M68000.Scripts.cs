@@ -754,13 +754,13 @@ public sealed partial class M68000
                 //   ours: `strw1`'s latch is the masked copy of `_sr` below, and `strw2` is one state
                 //   over two statements of this core — its `set_16l` is the register write, its read
                 //   is the instruction's own closing fetch (`b`/`mmrw3`, named in
-                //   `CloseInstructionAsync`). The branch's closing state, `rcal3`, is `_own`'s two
-                //   clocks and those copies, so its line is there and not here.
+                //   `CloseInstructionAsync`). The branch's closing state, `rcal3`, is the one idle
+                //   below, spent with that read inside its wait.
                 //
                 // strw1 (3a5)  m_aob = m_au; m_ir = m_irc; m_pc = m_au; m_ftu = m_sr                  0
                 // strw2 (340)  set_16l(m_da[ry], m_ftu); read at m_aob                                4
                 _d[reg] = (_d[reg] & 0xFFFF0000u) | (uint)(_sr & DefinedSr);
-                _own = 2;                                  // the one idle state
+                await ClocksAsync(2, prefetch: true);       // rcal3's one idle, the read inside it
                 return;
             }
 

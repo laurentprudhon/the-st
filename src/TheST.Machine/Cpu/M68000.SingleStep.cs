@@ -81,7 +81,6 @@ public sealed partial class M68000
             cpu._trailingFetched = false;
             cpu._queueShort = false;
             cpu._freePop = false;
-            cpu._own = 0;
             cpu._eaCharged = false;
             cpu._frameFetchPcDeclared = false;
             cpu._frameInstructionWordDeclared = false;
@@ -134,7 +133,6 @@ public sealed partial class M68000
             cpu._flowTransferred = false;
             cpu._trailingFetched = false;
             cpu._freePop = false;
-            cpu._own = 0;
             cpu._eaCharged = false;
             cpu._faultProgram = false;
             cpu._frameFetchPcDeclared = false;

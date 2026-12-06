@@ -84,7 +84,7 @@ numbers or any data-driven dispatch is the interpreter returning, and #78 refuse
 | file | today | end state |
 |---|---|---|
 | `M68000.Micro.cs` | the elementary operations, `IdleAsync`, the queue helpers, six latches | becomes `NanoStore` in `M68000.ControlStores.cs` (the atoms); its latches go to `Registers`, its charge to a script's local (#91) |
-| `M68000.Timing.cs` | the shape table's `_own` charges | **empty by #90**; its last row (`RESET`'s) goes under #93 |
+| `M68000.Timing.cs` | the shape table's `_own` charges | **deleted by #90**: its last live rows (the status immediates) are states in their script now, and every other row was already dead behind a script |
 | `M68000.Instructions.cs` | the line handlers | **dissolved by #89** into `Decode` (the terms) and `Scripts` (the bodies) |
 | `M68000.Datapath.cs`, `M68000.Counters.cs` (draft 1) | — | do not exist: the datapath *is* the three sections, and the four things that count are die blocks — `AU` in `Address`, `DCR`/`PREN`/`FTU` in `Data` |
 
