@@ -1,6 +1,7 @@
 # `the-st` — `#90` after the vocabulary: the selector, the branch unit, and the two formats
 
-**Repo**: branch `90-sequencer`, worktree `/opt/data/the-st-wt/90-sequencer`, off `main` = `f6fdef2`.
+**Repo**: branch `90-sequencer`, worktree `/opt/data/the-st-wt/90-sequencer`, off `main` = `f6fdef2` (the
+`#172` merge; `main` itself has since read `429ce29`).
 **Not merged**: the branch is PR **#179** (the timing half) and this session's commits are on top of it;
 the ticket is now whole, and the merge is the owner's word.
 **Tickets in this tree**: `#172` (the bench), `#81` (MOVEM), `#89` (the decode), `#176` (the G8 host).

@@ -1,7 +1,8 @@
 # `#90` brief — the sequencer, second half: the vocabulary
 
 **Revised** 2026-12-06 16:00 UTC on `wslc`, after the **vocabulary half** landed: `#90` is whole on the
-branch. **Tree**: `main` is `f6fdef2`; the work is on **branch `90-sequencer`**
+branch. **Tree**: the branch's base is `f6fdef2` (the `#172` merge; `main` has since read `429ce29`); the
+work is on **branch `90-sequencer`**
 (`/opt/data/the-st-wt/90-sequencer`), five commits, **PR #179**. The readings in §1/§3 were re-taken on
 that branch, not inherited — and §3's fold pair now carries the command that produced it, because the
 one it used to quote was the 1 400-frame gate boot's.
