@@ -19,9 +19,17 @@ D's job is the control (`check` must still replay the trace to the same end stat
 (FINDINGS §15) reproduces by checking the sources of record out of `115da43` before running `gen.py`; the
 contrast that remains live is `A − B` (suspension) and `B − C` (the state machine).
 
+**Since #168 both A and B run the machine's own coroutine**: the continuation is a `SimContinuation`
+struct, not an `Action`, so a suspension allocates the queue's `Wake` and nothing else. The bench's
+awaiters therefore mirror the machine's `ISimAwaiter`/`ISimContinuation` contract exactly (`Chip.cs`) —
+a hand-mirrored world is only honest while it mirrors the *current* one, and #172 is the bill for letting
+this one drift a month behind. The two contrasts above still stand, but a table taken before #168 (FINDINGS
+§15's B − C of 42.7 ns a cycle) is history: re-run `bench` rather than quoting it.
+
 The CPU is six partial files of one class since #78 split it into the die's blocks; `CpuDissection.csproj`
-links `src/TheST.Machine/Cpu/*.cs` as a glob and `gen.py` transforms every one of them. A bench that links
-a subset is a bench against another core — it stopped building for exactly that reason, and `#84`'s row 4
+links `src/TheST.Machine/Cpu/*.cs` as a glob and `gen.py` transforms every one of them, plus the two files
+`#168`/`#162` put at the project root (`SimTask.cs`, `BusGrant.cs`). A bench that links a subset is a bench
+against another core — it stopped building for exactly that reason, and `#84`'s row 4
 (`scripts/cpu-shape-check.sh`) is the row that catches it.
 
 `Channel`, `Channels`, `Wires`, `Record` and `ValueLog` are the machine's own files, also linked, so the
@@ -37,17 +45,23 @@ The workload is a real boot's bus cycles, captured once and replayed. `Trace.cs`
   long asserted | long answerInstant`;
 - `ipl.txt` — one `instant value` line per `IPL` record.
 
-It was taken from `boot --frames 300` (Release, `29a849d`) with a **temporary** capture in `M68000.Cycle`
-and `Engine.AppendRecord`, deleted before the commit — an in-engine instrument is rent (#58, FINDINGS §14).
-To take it again, re-add those two lines, run
+It was taken from `boot --frames 300` (Release, `29a849d`) with a **temporary** capture, deleted before the
+commit — an in-engine instrument is rent (#58, FINDINGS §14). `Trace.cs` still names the class it expects:
+`DissectCapture`, with one line in `M68000.BeginCycle` (the assertion), one in `EndCycle` (the answer) and
+one in `Engine.Debug.cs`'s `AfterRecordAppended` (the IPL records). To take a trace again:
 
 ```sh
-ST_DISSECT=/opt/data/cache/scratch/dissect validation-harness boot --frames 300 --out .../boot300
+dotnet build TheST.sln -c Debug           # the IPL line lives in the Debug-only partial
+ST_DISSECT=/opt/data/cache/dissect-172 tools/validation-harness/bin/Debug/net11.0/validation-harness \
+    boot --frames 120 --out /opt/data/cache/dissect-172/boot
+git checkout -- src/TheST.Machine/Cpu/M68000.cs src/TheST.Machine/Engine.Debug.cs
+rm src/TheST.Machine/Cpu/DissectCapture.cs
 ```
 
-then `git checkout -- src/TheST.Machine/Cpu/M68000.cs src/TheST.Machine/Engine.cs` and delete the capture
-class. Then the bench checks itself: at every cycle the replay must assert the same four lanes at the same
-instant, and the pass ends when the trace does.
+Then the bench checks itself: at every cycle the replay must assert the same four lanes at the same
+instant, and the pass ends when the trace does. A trace is a **workload, not a golden**: it goes stale the
+moment the CPU's cycle stream moves, and a stale one fails at the first divergent instant rather than
+reporting a number.
 
 ## Running it
 
@@ -59,19 +73,25 @@ dotnet bin/Release/net11.0/cpu-dissection.dll bench 6    # six alternating passe
 dotnet bin/Release/net11.0/cpu-dissection.dll attr       # what a suspension allocates, by site and opcode
 ```
 
-`ST_DISSECT_DIR` points at the capture directory (default `/opt/data/cache/scratch/dissect`).
+`ST_DISSECT_DIR` points at the capture directory (default `/opt/data/cache/scratch/dissect`); `check` and
+`bench` both need it.
 
 ## Three things that will fool you
 
 - **A replay must start at cycle 0.** The state at any cycle depends on all the ones before it, so a window
   of the trace is not a shorter run: it is a different machine. Cut the workload by starting the *run* at 0
   and stopping earlier, never by skipping the head.
-- **`GC.GetAllocatedBytesForCurrentThread` inside the awaiter sees only the engine's share.** The state
-  machine box and the continuation `Action` are allocated *before* `UnsafeOnCompleted` is called, so the
-  bracket has to begin at the previous suspension (`Engine.WaitForEither` keeps it). A per-await reading
-  reports 48 B — the `Wake` alone — and that number is a lie of 500 B.
-- **A `B - C` that looks too small is the finding, not a bug in the build.** The state machine costs 42.7 ns
-  a bus cycle and the suspension costs 421: the `async` keyword is free until it suspends.
+- **`GC.GetAllocatedBytesForCurrentThread` inside the awaiter sees only the engine's share.** Since #168 the
+  continuation is a struct, so there is no box and no `Action` to miss — but the attribution still brackets
+  from the previous suspension (`Engine.Attribute`), because what it is measuring is what the *script*
+  allocated between two suspensions, not what the engine allocated at one.
+- **Variant C's transform is a deletion, so the code of record writes task-returning shapes as
+  statements.** A `return` of a task, a `switch` over tasks and a ternary of them have no `void` form: inside
+  the methods `gen.py` stripped, `return E;` becomes `{ E; return; }`, and where the dispatch or a line
+  handler would have chosen its script in an expression, it now says `Claim(path); return Script(op);`
+  (#172). An expression-shaped task in the core is a generator bug the build catches, not a style choice.
+- **A `B - C` that looks too small is the finding, not a bug in the build.** The state machine cost 42.7 ns
+  a bus cycle and the suspension 421 on the pre-#168 sources: re-measure, and quote the tree it came from.
 - **The bench builds with the machine's lowering.** `CpuDissection.csproj` carries
   `<Features>runtime-async=on</Features>` since #65 L1, because it compiles the CPU's sources itself: a row
   taken without it prices the compiler's state machines and is a different row. FINDINGS §19 has both, side

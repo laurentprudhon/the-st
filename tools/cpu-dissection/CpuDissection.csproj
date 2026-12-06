@@ -16,6 +16,10 @@
     <LangVersion>latest</LangVersion>
     <InvariantGlobalization>true</InvariantGlobalization>
     <TreatWarningsAsErrors>true</TreatWarningsAsErrors>
+    <!-- `ValueLog.Subscribers` is the machine engine's subscription token: the bench's engine has no
+         subscribers of its own (one chip, one queue), so the linked field is never written here. The
+         warning is about the linked file, not about this project's code (#172). -->
+    <NoWarn>$(NoWarn);CS0649</NoWarn>
     <AssemblyName>cpu-dissection</AssemblyName>
     <RootNamespace>TheST.Dissect</RootNamespace>
     <EnableDefaultCompileItems>false</EnableDefaultCompileItems>
@@ -39,6 +43,12 @@
     <Compile Include="../../src/TheST.Machine/Wires.cs" Link="Linked/Wires.cs" />
     <Compile Include="../../src/TheST.Machine/Record.cs" Link="Linked/Record.cs" />
     <Compile Include="../../src/TheST.Machine/ValueLog.cs" Link="Linked/ValueLog.cs" />
+    <!-- #168 moved the coroutine out of the CPU directory: `SimTask`/`SimContinuation` live at the
+         project root now, and `BusGrant` arrived with #162's bus controller. The CPU's scripts await
+         the first and read the second, so the bench that compiles the CPU's sources must carry both —
+         one file, not a hand-written stub, because a stub is a different coroutine (#172). -->
+    <Compile Include="../../src/TheST.Machine/SimTask.cs" Link="Linked/SimTask.cs" />
+    <Compile Include="../../src/TheST.Machine/BusGrant.cs" Link="Linked/BusGrant.cs" />
     <!-- variants A and B: the CPU, unmodified. The core is six partial files of one class (#78 split
          it into the die's blocks), so the glob is the link: a file added to the block list is a file
          the bench compiles, and a bench that links a subset prices another core. -->
