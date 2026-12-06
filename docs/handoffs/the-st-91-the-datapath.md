@@ -3,11 +3,12 @@
 **Numbers** taken 2026-12-06 20:40 UTC on `7a19018` (`main`, the `#90` merge), Debug, from the tree root
 (the gate's stamp is `runs/20261206T202711Z`, and it is the merge commit's own row).
 **Trees in it**: `#172` (the bench), `#81` (MOVEM), `#89` (the decode), `#90` (the sequencer, whole).
-**Next ticket**: this one — `#91`, and **only §2.4 is left**. §2.1, §2.2 and §2.3's data-file half landed
-on branch `91-datapath` (`248002f`, `f7c1db0`, `0b00067` off `a9eadfa`); read
-`the-st-91-after-the-datapath.md` first — it carries the witnesses, the seven findings and what the matrix
-still needs. `#93` (the exception logic) is the only other unblocked row, and `#92` waits for `#91`'s ALU
-to say what `DCR` has to be.
+**Next ticket**: this one — `#91`, and **only §2.4's remaining families**. §2.1, §2.2, §2.3's data-file half
+and the matrix's **word and long two-operand** families landed on branch `91-datapath` (`248002f`,
+`f7c1db0`, `0b00067`, `78ef2cb`, `3acca86` off `a9eadfa`); read `the-st-91-after-the-datapath.md` first —
+it carries the witnesses, the ten findings, the G8 table per slice and what is still to move. `#93` (the
+exception logic) is the only other unblocked row, and `#92` waits for `#91`'s ALU to say what `DCR` has to
+be.
 
 ## 0. The one thing first
 
@@ -53,7 +54,9 @@ counts on `7a19018`, with the `0b00067` figure beside them:
 | `_d[…]` read or written | 207 | 176 |
 | `Set16L` / `Set16H` (the section accessors' call sites) | 27 / 9 | 26 / 10 |
 
-**The ALU today is ten methods and a five-kind enum, not a matrix.**
+**The ALU today is ten methods and a five-kind enum, not a matrix.** *(False on `3acca86` for the two-operand
+families: their tails ask the matrix for a cell. The table below still describes the families that have not
+moved — the single-operand block, ADDX/SUBX, the shifts, MUL/DIV — and their own helpers.)*
 
 | name | call sites in `Scripts.cs` | what it is |
 |---|---|---|
@@ -126,7 +129,16 @@ omission.
 **Witness**: corpus both columns, family by family, in the commits' order (the ticket's `--clocks` trick is
 not needed here — no clock moves, so a red record is a wrong transfer, not a wrong charge).
 
-### 2.4 The ALU matrix (the substantive half — take it last, and by function set)
+### 2.4 The ALU matrix — **PARTLY LANDED** (`78ef2cb`, `3acca86`; after-record §2–§3)
+
+**What is in place:** `AluRow`/`AluColumn`/`AluOp`/`AluCell` (93 of the dump's 128 cells), `Decode.AluRowOf`,
+`Alu(...)` + `FlagWrite(mask)`, `Arith`/`Logic`/`Extend`, and the word and long two-operand families asking
+for their cells. `WordAlu`, `SetWordFlags`, `AluLongOp`, `SetLongFlags` are gone.
+**What is not:** 10 `Set*Flags` sites in `Scripts.cs` (single-operand, ADDX/SUBX, TAS, SWAP/EXT), the
+legacy handlers' 28, and the shifts/BCD, whose families compute a whole shift rather than the die's one bit
+per cycle. Counts and order in the after-record's §3.
+**One measurement before any of that:** the long as *two* cells costs **+0.35 ms** and fails the bar
+(`runs/20261206T213230Z/shape`); as one pass it is +0.28. Do not re-open the two-pass form without a new A/B.
 
 15 rows × 5 columns, the row selected by the instruction word's PLA, the column by three nanocode bits,
 each cell an operation plus its `X N Z V C`. **What the dump actually gives** (`m68000gen.py:723–783`):
@@ -170,11 +182,12 @@ the same command (quote the command: the *blessed* pair `abaa6970…`/`781ad6cc�
 (G8 **6.33** of 6.66, 6.41 on the desktop, `n` 936 — `runs/20261206T202711Z`) · shape check
 `scripts/cpu-shape-check.sh <parent>` **PASS**, four rows, G8 median inside `parent + 0.3 ms` at the same
 `n` (on `#90`'s tree it read +0.17 ms).
-**On `0b00067`** (branch `91-datapath`): shape check **PASS**, four verdicts, G8 median **−0.01 ms** on
-the 149-frame desktop window against `a9eadfa` at the same `n` (parent 6.09, child 6.09,
-`runs/20261206T210854Z/shape`) — the branches' own row, from the branches' own instrument; `validate.sh`
-was not run on the branch (the shape check is the campaign's gate and the ticket's §"Verification" names
-it).
+**On `3acca86`** (branch `91-datapath`): shape check **PASS**, four verdicts, G8 median **+0.28 ms** on the
+149-frame desktop window against `a9eadfa` at the same `n`, one pair +1.65 (`runs/20261206T213713Z/shape`).
+The slices before it read −0.01 ms (naming only, `runs/20261206T210854Z`), +0.07 (word family,
+`runs/20261206T212351Z`) and **+0.35, a FAIL** (the long as two cells, `runs/20261206T213230Z`) — that last
+row is why the long runs one pass, and it is the margin to watch. `validate.sh` was not run on the branch
+(the shape check is the campaign's gate and the ticket's §"Verification" names it).
 
 The interface row of the shape check must stay green: `cpu-surface` is frozen (ADR 0015 §1) and
 `tools/cpu-dissection/gen.py` + a Release build of both variants is the row — a datapath that needs a new
