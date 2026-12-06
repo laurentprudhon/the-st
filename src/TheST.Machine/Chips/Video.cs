@@ -1,6 +1,20 @@
 namespace TheST.Machine.Chips;
 
 /// <summary>
+/// The two rasters a Shifter drives, and the reason one screen value cannot serve both: the colour
+/// raster is 840 × 284 (PAL, 15 kHz, 50 Hz) and the SM124's is 640 × 400 (its own ~71 Hz raster), so a
+/// mono machine does **not** receive the colour picture at another size (`design/video.md` §5, §10.4).
+/// </summary>
+public enum VideoRaster
+{
+    /// <summary>Low and medium res: the 840 × 284 PAL colour raster, palette applied.</summary>
+    Colour,
+
+    /// <summary>High res: the 640 × 400 SM124 raster, palette bypassed, border always black.</summary>
+    Mono
+}
+
+/// <summary>
 /// The Video chip (design/video.md, ADR 0012): the shifter, the palette, the pixel counter and — the
 /// reason it is a real chip and not a stub — the two committed screens it writes a chunk at a time.
 ///
@@ -100,9 +114,19 @@ public sealed class Video : Chip
     public ReadOnlySpan<ushort> ColourScreen => _colour;
 
     /// <summary>
+    /// The raster the Shifter is driving — `$FF8260`'s two low bits: `10` is high res (the SM124's
+    /// 640 × 400), and low (`00`) and medium (`01`) both go to the 840 × 284 colour raster. The mode
+    /// **selects** which buffer a chunk lands in (`design/video.md` §5); the model paints the colour
+    /// one, and mono's raster — its own document clock and 400 lines — is §10.4's open point.
+    /// </summary>
+    public VideoRaster Raster => (_shifter[0] & 0x03) == 0x02 ? VideoRaster.Mono : VideoRaster.Colour;
+
+    /// <summary>
     /// The last **completed** picture, 0RGB: 840 × 284 words, copied whole at the raster frame's end.
     /// This is the screen half of the Emulator's frame snapshot (ADR 0018 §1); <see cref="ColourScreen"/>
     /// stays the instrument for what the beam has painted so far, which is what <c>check-video</c> reads.
+    /// It is the **colour** raster's picture: a mono machine has its own raster and its own timing, and
+    /// the model paints none of it (<see cref="Raster"/>, `design/video.md` §10.4).
     /// </summary>
     public ReadOnlySpan<ushort> Frame => _frame;
 

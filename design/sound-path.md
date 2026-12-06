@@ -99,15 +99,25 @@ period and the capture pipeline are #12's; the stamp is #26's.
 >   entry by entry as the sample clock wakes the chip. The snapshot then copies each once more, so the
 >   value a host holds is its own — a span into the machine would be a buffer the run keeps writing,
 >   which is the defect the copy exists to avoid (500 KB a frame, ~60 µs).
-> - **The two stamps are two grids, and the design's "one frame" is not exact.** The block's frame is
->   the machine frame — 640 000 ticks, 5 000 entries at 250 kHz, 20.000 ms (ADR 0001) — while the picture
->   completes on the raster's, **313 kept lines × 2 048 = 641 024** (ADR 0001 rounds the frame's 312.5
->   lines up). The two name the same frame for a run's first **148** frames; from the 149th the picture
->   trails one frame, one more every **626** (641 024 ÷ 1 024), and at a host's 640 000-tick boundary the
->   raster is whole in only **227** of those 626 and mid-paint in the other 399. That is a model-level
->   consequence of the rounded keeper, not a measurement: fixing it means the line counter carrying
->   312.5 lines (a half-line), which moves every line payload and with it the boot pair — the owner's
->   re-bless, filed as **#173**; the host's pairing and pacing stay #12's.
+> - **The picture is a raster, and a mono machine has none in this model.** The screen half is the raster the
+>   Shifter drives: low and medium res are the 840 × 284 colour raster; high res is the SM124's **640 × 400**
+>   on its own document clock (~71 Hz, palette bypassed, border black), so a mono machine does not get the
+>   colour picture at another size (`design/video.md` §5, §10.4). The snapshot carries the raster and its
+>   geometry and answers `Picture = null` in mono — never a colour buffer relabelled 640 × 400, never an empty
+>   picture pretending to be one; `check-view`'s raster row writes `$FF8260` both ways to say so, and the
+>   enum mirror is guarded by reflection.
+> - **The two stamps are two grids, and the design's "one frame" is not exact.** A frame is the GSTMCU's
+>   vertical-sync period in the silicon — **313 lines = 160 256 clocks = 20.032 ms, 49.92 Hz**
+>   (`research/gstmcu-silicon-implementation.md` §5.3), i.e. 641 024 ticks on this model's 32 MHz — and that
+>   is the grid the picture completes on. The block completes on ADR 0001's **640 000-tick / 20.000 ms**
+>   idealisation, which the ADR chose by name "in exchange" for integral sample counts (5 000 entries at
+>   250 kHz; on hardware none of the four rates is integral per frame). The two name the same frame for a
+>   run's first **148** frames; from the 149th the picture trails one frame, one more every **626**
+>   (641 024 ÷ 1 024), and at a host's 640 000-tick boundary the raster is whole in only **227** of those 626
+>   and mid-paint in the other 399. **#173** is the owner's question — which definition the machine's frame
+>   should carry, and what the block and D2 become if it is the VBL period (5 008 entries a frame, which is
+>   exact at 250 kHz, and 1 001.6 words a frame at 50 kHz, which is not); the host's pairing and pacing stay
+>   #12's.
 > - **A snapshot refuses before the first frame.** `BlockFirstTick` and `FrameFirstTick` are −1 until a
 >   frame ends, and the projection answers `null` — "no frame yet", never a zero-length block or a
 >   blank picture.

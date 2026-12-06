@@ -105,6 +105,7 @@ internal static class ViewChecks
         Names<TrackBlockKind, BlockKind>("block kind");
         Names<MediaFeatures, MediaFeature>("media feature");
         Names<TheST.Emulator.View.DriveActivity, TheST.Machine.Chips.DriveActivity>("drive activity");
+        Names<FrameRaster, VideoRaster>("raster");
         Names<TrackBlockFlags, BlockFlags>("block flags");
 
         Console.WriteLine();
@@ -616,33 +617,34 @@ internal static class ViewChecks
             $"picture first tick {none.Machine.Video.FrameFirstTick}, block first tick {none.Machine.Sound.BlockFirstTick}, " +
             $"block count {none.Machine.Sound.BlockCount}");
 
-        // B. One frame is one value: the two sizes and both stamps.
+        // B. One frame is one value: the two sizes and both stamps, on the raster the Shifter drives.
         none.RunTo(MachineFrame);
         var first = none.Snapshot;
 
-        Check(first is { Block.Count: 5_000, Block.Samples.Length: 10_000 }
+        Check(first is { Raster: FrameRaster.Colour, Columns: 840, Rows: 284, Block.Count: 5_000, Block.Samples.Length: 10_000 }
               && first.Picture is { Columns: 840, Rows: 284, Pixels.Length: 238_560 },
             "one frame is one value: 5 000 entries (10 000 words) and 840 × 284 screen words, both stamped 0",
             first is null
                 ? "no snapshot at frame 1"
                 : $"{first.Block.Count} entries / {first.Block.Samples.Length} words, " +
-                  $"{first.Picture.Columns} × {first.Picture.Rows} = {first.Picture.Pixels.Length} words; " +
-                  $"block tick {first.Block.FirstTick}, picture tick {first.Picture.FirstTick}");
+                  $"{first.Raster} {first.Columns} × {first.Rows} with {first.Picture?.Pixels.Length ?? 0} words; " +
+                  $"block tick {first.Block.FirstTick}, picture tick {first.Picture?.FirstTick}");
 
         // C. The block's stamp is the machine frame's first tick: 640 000, and (frames − 1) a frame.
         none.RunTo(2 * MachineFrame);
         var second = none.Snapshot!;
 
         Check(second.Block.FirstTick == MachineFrame && second.Block.FirstTick == (second.Block.Frames - 1) * MachineFrame,
-            $"the block's stamp is the machine frame's first tick — 640 000 at the second, 1 × 640 000",
+            "the block's stamp is the machine frame's first tick — 640 000 at the second, 1 × 640 000",
             $"stamp {second.Block.FirstTick} = ({second.Block.Frames} − 1) × {MachineFrame}, " +
             $"{second.Block.Frames} block(s) completed");
 
         // D. The picture's stamp is the raster frame's first tick, 1 024 ticks past the block's — the two
         //    frames are not the same clock, and this is the row that says so first.
-        Check(second.Picture.FirstTick == RasterFrame && second.Picture.FirstTick != second.Block.FirstTick,
+        Check(second.Picture is { } pictureTwo
+              && pictureTwo.FirstTick == RasterFrame && pictureTwo.FirstTick != second.Block.FirstTick,
             "the picture's stamp is the raster frame's first tick — 641 024 = 313 × 2 048, 1 024 past the block's",
-            $"picture {second.Picture.FirstTick}, block {second.Block.FirstTick}; " +
+            $"picture {second.Picture?.FirstTick}, block {second.Block.FirstTick}; " +
             $"{RasterFrame} − {MachineFrame} = {RasterFrame - MachineFrame} ticks a frame");
 
         // E. It is a copy of both halves. A palette write and a PSG level after the snapshot must leave
@@ -657,9 +659,9 @@ internal static class ViewChecks
         copy.RunTo(4 * MachineFrame);
         var moved = copy.Snapshot!;
 
-        bool black = held.Picture.Span.IndexOfAnyExcept((ushort)0) < 0;
+        bool black = held.Picture is { } heldPicture && heldPicture.Span.IndexOfAnyExcept((ushort)0) < 0;
         bool silent = held.Block.Span.IndexOfAnyExcept((short)0) < 0;
-        bool recoloured = moved.Picture.Span.IndexOfAnyExcept((ushort)0) >= 0;
+        bool recoloured = moved.Picture is { } movedPicture && movedPicture.Span.IndexOfAnyExcept((ushort)0) >= 0;
         short loudest = 0;
 
         foreach (short sample in moved.Block.Span)
@@ -669,7 +671,7 @@ internal static class ViewChecks
 
         Check(black && silent && recoloured && loudest > 0,
             "the snapshot is a copy of both halves: the palette and the level written after it leave it black and silent",
-            $"held: {Differing(held.Picture.Span, moved.Picture.Span)} screen words and " +
+            $"held: {Differing(Pixels(held.Picture), Pixels(moved.Picture))} screen words and " +
             $"{Differing(held.Block.Span, moved.Block.Span)} samples differ from the frame that replaced it; " +
             $"the new picture is recoloured {recoloured}, the new block peaks at {loudest} " +
             $"(15 × 512 × 10^(−1/20) = {15 * 512 * Math.Pow(10.0, -1.0 / 20.0):N0})");
@@ -683,25 +685,27 @@ internal static class ViewChecks
         tear.Palette(0, 0x0E00);
         tear.RunTo(149 * MachineFrame);
         var atBoundary = tear.Snapshot!;
-        int torn = Differing(tear.Machine.Video.ColourScreen, atBoundary.Picture.Span);
+        int torn = Differing(tear.Machine.Video.ColourScreen, Pixels(atBoundary.Picture));
 
-        Check(atBoundary.Picture.FirstTick == whole.Picture.FirstTick
-              && atBoundary.Picture.Span.SequenceEqual(whole.Picture.Span)
+        Check(atBoundary.Picture is { } tornPicture && whole.Picture is { } wholePicture
+              && tornPicture.FirstTick == wholePicture.FirstTick
+              && tornPicture.Span.SequenceEqual(wholePicture.Span)
               && torn > 0,
             "the picture half is the completed picture, not the raster in flight — 149's boundary lands mid-paint",
-            $"both snapshots hold picture {whole.Picture.FirstTick} ({Differing(whole.Picture.Span, atBoundary.Picture.Span)} " +
-            $"words apart); the live raster already differs from it in {torn} of " +
-            $"{atBoundary.Picture.Pixels.Length} words — {torn * 100.0 / atBoundary.Picture.Pixels.Length:N0} % of the picture");
+            $"both snapshots hold picture {whole.Picture?.FirstTick} " +
+            $"({Differing(Pixels(whole.Picture), Pixels(atBoundary.Picture))} words apart); the live raster already " +
+            $"differs from it in {torn} of {atBoundary.Picture?.Pixels.Length ?? 0} words — " +
+            $"{(atBoundary.Picture is { } shown ? torn * 100.0 / shown.Pixels.Length : 0):N0} % of the picture");
 
         // G. The design's own claim, measured: the two instruments name the same frames at first.
         var grids = new FrameBench();
         grids.RunTo(148 * MachineFrame);
         var at148 = grids.Snapshot!;
 
-        Check(at148.Picture.Frames == 148 && at148.Block.Frames == 148,
+        Check(at148.Picture is { } picture148 && picture148.Frames == 148 && at148.Block.Frames == 148,
             "the picture and the block name the same frames — 148 apiece at the 148th",
-            $"{at148.Block.Frames} block(s), {at148.Picture.Frames} picture(s); " +
-            $"stamps {at148.Block.FirstTick} and {at148.Picture.FirstTick}");
+            $"{at148.Block.Frames} block(s), {at148.Picture?.Frames} picture(s); " +
+            $"stamps {at148.Block.FirstTick} and {at148.Picture?.FirstTick}");
 
         // H. And where they part: the 149th block is published 248 ticks before the 149th picture is
         //    complete, and the 1 024-tick gap means one picture a 626 frames trails from then on.
@@ -720,16 +724,39 @@ internal static class ViewChecks
             wholeBoundaries += offset >= PictureComplete || offset < DisplayStart ? 1 : 0;
         }
 
-        Check(at149.Block.Frames == 149 && at149.Picture.Frames == 148
-              && at775.Block.Frames - at775.Picture.Frames == 2
-              && at1401.Block.Frames - at1401.Picture.Frames == 3
+        Check(at149.Picture is { } picture149 && at775.Picture is { } picture775 && at1401.Picture is { } picture1401
+              && at149.Block.Frames == 149 && picture149.Frames == 148
+              && at775.Block.Frames - picture775.Frames == 2
+              && at1401.Block.Frames - picture1401.Frames == 3
               && Beat == RasterFrame / (RasterFrame - MachineFrame)
               && wholeBoundaries == 227,
             "then the grids beat: one picture a 626 host frames trails — 149, 775, 1401 — and only 227 of the 626 boundaries meet a whole raster",
-            $"{at149.Block.Frames}/{at149.Picture.Frames}, {at775.Block.Frames}/{at775.Picture.Frames}, " +
-            $"{at1401.Block.Frames}/{at1401.Picture.Frames} blocks/pictures; " +
+            $"{at149.Block.Frames}/{at149.Picture?.Frames}, {at775.Block.Frames}/{at775.Picture?.Frames}, " +
+            $"{at1401.Block.Frames}/{at1401.Picture?.Frames} blocks/pictures; " +
             $"{RasterFrame} ÷ {RasterFrame - MachineFrame} = {Beat} frames a beat, " +
             $"{wholeBoundaries} of {Beat} boundaries after picture {PictureComplete} or before line 39");
+
+        // I. The raster is the Shifter's, and a mono machine does not get the colour picture at another
+        //    size: the SM124's raster is 640 × 400 on its own document clock, and this model paints only
+        //    the colour one (`design/video.md` §5, §10.4). A colour buffer relabelled 640 × 400 — or an
+        //    empty picture — would be the fabrication this field exists to prevent.
+        var raster = new FrameBench();
+        raster.RunTo(MachineFrame);
+        var colour = raster.Snapshot!;
+        raster.Machine.Video.RegisterShifter(0, 2, true);          // `$FF8260` = 2: high res
+        var mono = raster.Snapshot!;
+        raster.Machine.Video.RegisterShifter(0, 0, true);          // back to low res
+        var colourAgain = raster.Snapshot!;
+
+        Check(colour is { Raster: FrameRaster.Colour, Columns: 840, Rows: 284 }
+              && colour.Picture is { Columns: 840, Rows: 284 }
+              && mono is { Raster: FrameRaster.Mono, Columns: 640, Rows: 400, Picture: null, Block.Count: 5_000 }
+              && colourAgain.Raster == FrameRaster.Colour && colourAgain.Picture is not null,
+            "the raster is the Shifter's — 840 × 284 with a picture in colour, the SM124's 640 × 400 and none in mono",
+            $"{colour.Raster} {colour.Columns} × {colour.Rows} with a picture; {mono.Raster} " +
+            $"{mono.Columns} × {mono.Rows} with none ({mono.Block.Count} entries either way); " +
+            $"back to {colourAgain.Raster} {colourAgain.Columns} × {colourAgain.Rows} with a picture — " +
+            "the mono raster is design/video.md §10.4's open point, not a resize");
 
         Console.WriteLine();
     }
@@ -786,6 +813,9 @@ internal static class ViewChecks
             Machine.Sound.Register(2, (ushort)level, true, at + 101);   // `R8`: channel A's level
         }
     }
+
+    /// <summary>The picture's words, or none where the raster has no picture — the rows never dereference.</summary>
+    static ReadOnlySpan<ushort> Pixels(FramePicture? picture) => picture is { } present ? present.Span : default;
 
     /// <summary>How many words two spans disagree on — the copy and tear rows' one measurement.</summary>
     static int Differing(ReadOnlySpan<ushort> left, ReadOnlySpan<ushort> right)

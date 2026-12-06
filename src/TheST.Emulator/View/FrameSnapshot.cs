@@ -1,16 +1,40 @@
 using System.Collections.Immutable;
 using TheST.Machine.Chips;
+using MachineRaster = TheST.Machine.Chips.VideoRaster;
 using MachineSound = TheST.Machine.Chips.Sound;
 using MachineVideo = TheST.Machine.Chips.Video;
 
 namespace TheST.Emulator.View;
 
 /// <summary>
-/// One committed picture of the raster: the 840 × 284 colour words, the frame's own first machine tick
-/// and how many pictures the video has completed. Its stamp is on the <b>raster's</b> grid — 313 lines
-/// × 2 048 ticks = 641 024 ticks, ADR 0001's keeper — not on the machine's 640 000-tick frame.
+/// The raster a frame snapshot belongs to, restated here so that no <c>TheST.Machine</c> type crosses the
+/// Emulator's public surface (ADR 0016 §2). The members are the model's own, name for name, and
+/// <c>check-view</c> asserts that by reflection.
+/// </summary>
+///
+/// <para>
+/// <b>It is not one screen at two sizes.</b> The colour raster is the PAL tube's 840 × 284 (15 kHz, 50 Hz);
+/// the SM124's is 640 × 400 on its own document clock (~71 Hz), palette bypassed, border always black
+/// (<c>design/video.md</c> §5, §10.4). A mono machine therefore does <i>not</i> get the colour picture
+/// relabelled — see <see cref="FrameSnapshot.Picture"/>.
+/// </para>
+public enum FrameRaster
+{
+    /// <summary>Low and medium res: the 840 × 284 PAL colour raster, palette applied.</summary>
+    Colour,
+
+    /// <summary>High res: the 640 × 400 SM124 raster, palette bypassed, border always black.</summary>
+    Mono
+}
+
+/// <summary>
+/// One committed picture of a raster: its 0RGB words, the frame's own first machine tick and how many
+/// pictures the video has completed. Its stamp is on the <b>raster's</b> grid — 313 lines × 2 048 ticks =
+/// 641 024 ticks, the GSTMCU's vertical-sync period (`research/gstmcu-silicon-implementation.md` §5.3) —
+/// not on the machine frame's 640 000.
 /// </summary>
 public sealed record FramePicture(
+    FrameRaster Raster,
     int Columns,
     int Rows,
     long FirstTick,
@@ -24,7 +48,7 @@ public sealed record FramePicture(
 /// <summary>
 /// One committed block of the sound path: 16-bit signed stereo interleaved, <see cref="Count"/> entries
 /// (5 000 at 50 Hz), the frame's own first machine tick and how many blocks the chip has completed. Its
-/// stamp is on the <b>machine's</b> grid — 640 000 ticks, the 20.000 ms frame.
+/// stamp is on the <b>machine's</b> grid — 640 000 ticks, the 20.000 ms frame ADR 0001 fixes for the host.
 /// </summary>
 public sealed record FrameBlock(
     int Count,
@@ -52,25 +76,41 @@ public sealed record FrameBlock(
 /// </para>
 ///
 /// <para>
+/// <b>The picture is the raster's, or it is absent.</b> <see cref="Raster"/> with
+/// <see cref="Columns"/> and <see cref="Rows"/> is the raster the Shifter is driving right now: 840 × 284
+/// in low and medium res. A mono machine drives the SM124's 640 × 400 on its own ~71 Hz raster, which this
+/// model does not paint (<c>design/video.md</c> §10.4) — there <see cref="Picture"/> is
+/// <see langword="null"/> and the audio half is unaffected. A colour picture relabelled 640 × 400 would be
+/// the fabrication that field exists to prevent.
+/// </para>
+///
+/// <para>
 /// <b>The stamps are two grids, and the snapshot says so instead of hiding it.</b> The block's frame is
 /// the machine frame — 640 000 ticks, 5 000 entries at 250 kHz, 20.000 ms (ADR 0001, §2 of
-/// <c>design/sound-path.md</c>). The picture's frame is the one the raster keeps, 313 lines of 2 048
-/// ticks = 641 024 (ADR 0001 rounds the frame's 312.5 lines up). The two agree for a run's first 148
-/// pictures and then part company: the picture falls one frame behind every 626 (128.2 s), which is
-/// the 1 024-tick difference beating against the 640 000 grid. <see cref="Aligned"/> is that
-/// comparison, and <c>check-view</c>'s grid row measures it against the design's own arithmetic; the
-/// host's pairing policy is #12's, not this type's.
+/// <c>design/sound-path.md</c>). The picture's frame is the raster's — 313 lines of 2 048 ticks =
+/// **641 024**, the GSTMCU's vertical-sync period in the silicon
+/// (<c>research/gstmcu-silicon-implementation.md</c> §5.3: "313 lines of 512 clocks is 20.032 ms,
+/// 49.92 Hz"). The two agree for a run's first 148 pictures and then part company: the picture falls one
+/// frame behind every 626 (128.2 s), which is the 1 024-tick difference beating against the 640 000 grid.
+/// <c>check-view</c>'s grid row measures it against the design's own arithmetic; **#173** is the owner's
+/// question of which definition the machine's frame should carry.
 /// </para>
 public sealed record FrameSnapshot(
-    FramePicture Picture,
+    FrameRaster Raster,
+    int Columns,
+    int Rows,
+    FramePicture? Picture,
     FrameBlock Block)
 {
     /// <summary>
-    /// Whether the two halves name the same frame — their stamps are equal, so the picture is the one
-    /// the block's audio belongs to. True for the first 148 frames of a run; false thereafter, and by
-    /// construction (the two grids differ by 1 024 ticks a frame), never by accident.
+    /// Whether the two halves name the same frame — their stamps are equal, so the picture is the one the
+    /// block's audio belongs to. True for a run's first frame; false thereafter while the two grids are
+    /// both in use, and by construction (1 024 ticks a frame), never by accident.
     /// </summary>
-    public bool Aligned => Picture.FirstTick == Block.FirstTick;
+    public bool NamesSameFrame => Picture is { } picture && picture.FirstTick == Block.FirstTick;
+
+    /// <summary>How many frames the picture lags the block by — 0 where there is no picture to compare.</summary>
+    public long PictureLag => Picture is { } picture ? Block.Frames - picture.Frames : 0;
 }
 
 /// <summary>
@@ -96,28 +136,48 @@ public sealed record FrameSnapshot(
 public static class FrameSnapshotProjection
 {
     /// <summary>
-    /// One snapshot of the two committed halves, or <see langword="null"/> while either has none.
+    /// One snapshot of the two committed halves, or <see langword="null"/> while the block has none. The
+    /// picture half exists only for the colour raster this model paints; a mono-mode machine answers the
+    /// SM124's geometry and no picture, because it has neither a raster nor a timing in the model yet.
     /// </summary>
     public static FrameSnapshot? Of(MachineVideo video, MachineSound sound)
     {
-        if (video.FrameFirstTick < 0 || sound.BlockFirstTick < 0 || sound.BlockCount <= 0)
+        if (sound.BlockFirstTick < 0 || sound.BlockCount <= 0)
         {
             return null;
         }
 
+        var raster = Raster(video.Raster);
         int count = sound.BlockCount;
 
         return new FrameSnapshot(
-            Picture: new FramePicture(
-                Columns: MachineVideo.ColourColumns,
-                Rows: MachineVideo.ColourRows,
-                FirstTick: video.FrameFirstTick,
-                Frames: video.FrameCompletions,
-                Pixels: ImmutableArray.Create(video.Frame)),
+            Raster: raster,
+            Columns: raster == FrameRaster.Mono ? MachineVideo.MonoColumns : MachineVideo.ColourColumns,
+            Rows: raster == FrameRaster.Mono ? MachineVideo.MonoRows : MachineVideo.ColourRows,
+            Picture: raster == FrameRaster.Colour && video.FrameFirstTick >= 0
+                ? new FramePicture(
+                    Raster: raster,
+                    Columns: MachineVideo.ColourColumns,
+                    Rows: MachineVideo.ColourRows,
+                    FirstTick: video.FrameFirstTick,
+                    Frames: video.FrameCompletions,
+                    Pixels: ImmutableArray.Create(video.Frame))
+                : null,
             Block: new FrameBlock(
                 Count: count,
                 FirstTick: sound.BlockFirstTick,
                 Frames: sound.BlockCompletions,
                 Samples: ImmutableArray.Create(sound.Block[..(count * 2)])));
     }
+
+    /// <summary>
+    /// The model's raster, mirrored — the one switch a host's copy of the enum needs, and the row
+    /// <c>check-view</c> holds by reflection.
+    /// </summary>
+    static FrameRaster Raster(MachineRaster raster) => raster switch
+    {
+        MachineRaster.Colour => FrameRaster.Colour,
+        MachineRaster.Mono => FrameRaster.Mono,
+        _ => throw new ArgumentOutOfRangeException(nameof(raster), raster, "no view counterpart")
+    };
 }

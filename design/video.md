@@ -247,9 +247,17 @@ counter anchors, ≤ 939 register writes in the worst raster demo.
 > with its raster frame's first tick — the counterpart of Sound's published block, and what the Emulator's
 > frame snapshot carries (ADR 0018 §1, `design/sound-path.md` §2.3). The "frame complete" callback below is
 > fired at the same instant, so a host that listens to it and reads `Frame` gets a whole picture; a host
-> that reads `ColourScreen` at its own frame boundary gets a mixture on 399 of every 626 frames, because
-> the raster's frame (313 lines, 641 024 ticks) is not the machine's (640 000) — measured by `check-view`
-> and filed as #173.
+> that reads `ColourScreen` at its own frame boundary gets a mixture on 399 of every 626 frames — and the
+> reason is the definition of a frame itself:
+> A frame is the GSTMCU's vertical-sync period in the silicon — 313 lines, 641 024 ticks, 20.032 ms, 49.92 Hz
+> (`research/gstmcu-silicon-implementation.md` §5.3) — while the host's 640 000-tick frame is ADR 0001's
+> idealisation; measured by `check-view`, and #173 is the owner's question of which definition the machine
+> should carry.
+>
+> **And it is the colour raster's picture only.** `Frame` is 840 × 284, the low/medium-res raster. High res
+> drives the SM124's **640 × 400** on its own document clock (~71 Hz, palette bypassed, border always black),
+> and the model paints none of it (§10.4): the frame snapshot carries the raster with its own geometry and no
+> picture, so a mono machine is never handed the colour buffer at another size.
 
 - **Three host callbacks, fired from Video's own run:** *group written* (4 000/frame), *line complete*
   (200/400), *frame complete* (50/s). They are **not wires**: no record, no subscription row, no
