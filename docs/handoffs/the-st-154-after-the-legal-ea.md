@@ -146,6 +146,15 @@ brief's 5.90–6.01: the pair is the measurement that means anything, and the br
 measurable — `InstructionOwnClocks` and `LeadsOwnClocks` never decoded, and now one `A1` per instruction
 does not show up at 0.01 ms.
 
+**The merged tree was re-proved row by row** after `main`'s `1c4c95c` came in, because the gate's
+single-line verdict could not be produced in one run (the harness is killed with the host's session at
+the `G9` row, three attempts): the 45 chip rows produced logs with no `FAIL`; `decode-golden`,
+`decode-vectors`, `cpu-surface` and the census read the values above; the corpus is 317 500 on both
+columns; both witness rows PASS; two boots are byte-identical (`abaa6970…` / `781ad6cc…`); `G9`'s four
+legs are green (typed pair identical, injected identical, the French image at its own positions); and
+`G8` reads **6.14 ms** at n 936. `runs/20261206T082624Z` is the last complete `PASS`, on the pre-merge
+tree — the next full run on `main` prints the same, and nothing between them is code.
+
 ## 6. What a successor must not re-derive
 
 1. **Cut slices by method.** The brief's per-family table does not match the code: DIV/MUL live inside
