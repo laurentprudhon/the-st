@@ -327,62 +327,124 @@ public sealed partial class M68000
             _ => EnterAdd(opcode),
         };
 
-        /// <summary>`$8`: **OR**, **DIVU/DIVS** (size 3, bit 8 clear/set) and **SBCD** (the `$8100` term).</summary>
+        /// <summary>`$8`: **OR**, **DIVU/DIVS** (size 3, bit 8 clear/set) and **SBCD** (the `$8100` term).
+        /// The two directions have different class lists (#154): `&lt;ea&gt;,Dn` takes `DataSource` (the
+        /// listing has no `or.b as dd`: an address register is not an OR source at any size), and
+        /// `Dn,&lt;ea&gt;` takes `MemoryAlterable` (the destination is a memory class, never `ds`).</summary>
         static Decoded EnterOr(ushort opcode)
         {
             int size = Size(opcode);
             if ((opcode & 0xF1F0) == 0x8100) return Make(opcode, Family.Sbcd, 0);
-            if (((opcode >> 6) & 0x4) != 0 && size != 3) return Make(opcode, Family.Or);
+
+            int mode = (opcode >> 3) & 0x7;
+            int register = opcode & 0x7;
+
             if (size == 3)
             {
-                return Make(opcode, ((opcode >> 6) & 0x7) == 7 ? Family.Divs : Family.Divu, 1);
+                Family divide = ((opcode >> 6) & 0x7) == 7 ? Family.Divs : Family.Divu;
+                return Make(opcode, DataSource(mode, register) ? divide : Family.Illegal, 1);
             }
 
-            return Make(opcode, Family.Or);
+            bool toRegister = (opcode & 0x0100) == 0;
+            bool encoded = toRegister ? DataSource(mode, register) : MemoryAlterable(mode, register);
+            return Make(opcode, encoded ? Family.Or : Family.Illegal);
         }
 
-        /// <summary>`$9`: **SUB**, **SUBX** (the `$9100` term, byte and word), **SUBA** (size 3).</summary>
+        /// <summary>`$9`: **SUB**, **SUBX** (the `$9100` term, byte and word), **SUBA** (size 3).
+        /// `<ea>,Dn` takes `DataSource` in the byte size and `DataOrAddressSource` in word and long
+        /// (`sub.w as dd` exists, `sub.b as dd` does not), `Dn,<ea>` takes `MemoryAlterable`, and SUBA
+        /// takes the address-source set (#154).</summary>
         static Decoded EnterSub(ushort opcode)
         {
             int size = Size(opcode);
             if ((opcode & 0xF130) == 0x9100 && size != 3) return Make(opcode, Family.Subx);
-            if (((opcode >> 6) & 0x4) != 0 && size != 3) return Make(opcode, Family.Sub);
-            if (size == 3) return Make(opcode, Family.Suba, ((opcode >> 6) & 0x7) == 7 ? 2 : 1);
-            return Make(opcode, Family.Sub);
+
+            int mode = (opcode >> 3) & 0x7;
+            int register = opcode & 0x7;
+
+            if (size == 3)
+            {
+                return Make(opcode, DataOrAddressSource(mode, register) ? Family.Suba : Family.Illegal,
+                    ((opcode >> 6) & 0x7) == 7 ? 2 : 1);
+            }
+
+            bool toMemory = (opcode & 0x0100) != 0;
+            bool encoded = toMemory
+                ? MemoryAlterable(mode, register)
+                : (size == 0 ? DataSource(mode, register) : DataOrAddressSource(mode, register));
+            return Make(opcode, encoded ? Family.Sub : Family.Illegal);
         }
 
-        /// <summary>`$B`: **CMP**, **CMPM** (the `$B108` term), **EOR** (bit 8), **CMPA** (size 3).</summary>
+        /// <summary>`$B`: **CMP**, **CMPM** (the `$B108` term), **EOR** (bit 8), **CMPA** (size 3).
+        /// `<ea>,Dn` is `DataSource` in the byte size and `DataOrAddressSource` above it, EOR's
+        /// destination is `DataAlterable` (it writes back to Dn or memory), and CMPA takes the
+        /// address-source set (#154).</summary>
         static Decoded EnterCmp(ushort opcode)
         {
             int size = Size(opcode);
             if ((opcode & 0xF138) == 0xB108 && size != 3) return Make(opcode, Family.Cmpm);
-            if ((opcode & 0x0100) != 0 && size != 3) return Make(opcode, Family.Eor);
-            if (size == 3) return Make(opcode, Family.Cmpa, ((opcode >> 6) & 0x7) == 7 ? 2 : 1);
-            return Make(opcode, Family.Cmp);
+
+            int mode = (opcode >> 3) & 0x7;
+            int register = opcode & 0x7;
+
+            if (size == 3)
+            {
+                return Make(opcode, DataOrAddressSource(mode, register) ? Family.Cmpa : Family.Illegal,
+                    ((opcode >> 6) & 0x7) == 7 ? 2 : 1);
+            }
+
+            if ((opcode & 0x0100) != 0)
+            {
+                return Make(opcode, DataAlterable(mode, register) ? Family.Eor : Family.Illegal);
+            }
+
+            bool encoded = size == 0 ? DataSource(mode, register) : DataOrAddressSource(mode, register);
+            return Make(opcode, encoded ? Family.Cmp : Family.Illegal);
         }
 
-        /// <summary>`$C`: **AND**, **ABCD** (the `$C100` term), **EXG** (three encodings), **MULU/MULS** (size 3).</summary>
+        /// <summary>`$C`: **AND**, **ABCD** (the `$C100` term), **EXG** (three encodings), **MULU/MULS** (size 3).
+        /// The two AND directions take OR's class lists, and MUL takes `DataSource` (#154).</summary>
         static Decoded EnterAnd(ushort opcode)
         {
             int size = Size(opcode);
             if ((opcode & 0xF1F0) == 0xC100) return Make(opcode, Family.Abcd, 0);
             if ((opcode & 0xF1F8) is 0xC140 or 0xC148 or 0xC188) return Make(opcode, Family.Exg);
+
+            int mode = (opcode >> 3) & 0x7;
+            int register = opcode & 0x7;
+
             if (size == 3)
             {
-                return Make(opcode, ((opcode >> 6) & 0x7) == 3 ? Family.Mulu : Family.Muls, 1);
+                Family multiply = ((opcode >> 6) & 0x7) == 3 ? Family.Mulu : Family.Muls;
+                return Make(opcode, DataSource(mode, register) ? multiply : Family.Illegal, 1);
             }
 
-            return Make(opcode, Family.And);
+            bool toRegister = (opcode & 0x0100) == 0;
+            bool encoded = toRegister ? DataSource(mode, register) : MemoryAlterable(mode, register);
+            return Make(opcode, encoded ? Family.And : Family.Illegal);
         }
 
-        /// <summary>`$D`: **ADD**, **ADDX** (the `$D100` term, byte and word), **ADDA** (size 3).</summary>
+        /// <summary>`$D`: **ADD**, **ADDX** (the `$D100` term, byte and word), **ADDA** (size 3).
+        /// SUB's class lists exactly (#154).</summary>
         static Decoded EnterAdd(ushort opcode)
         {
             int size = Size(opcode);
             if ((opcode & 0xF130) == 0xD100 && size != 3) return Make(opcode, Family.Addx);
-            if (((opcode >> 6) & 0x4) != 0 && size != 3) return Make(opcode, Family.Add);
-            if (size == 3) return Make(opcode, Family.Adda, ((opcode >> 6) & 0x7) == 7 ? 2 : 1);
-            return Make(opcode, Family.Add);
+
+            int mode = (opcode >> 3) & 0x7;
+            int register = opcode & 0x7;
+
+            if (size == 3)
+            {
+                return Make(opcode, DataOrAddressSource(mode, register) ? Family.Adda : Family.Illegal,
+                    ((opcode >> 6) & 0x7) == 7 ? 2 : 1);
+            }
+
+            bool toMemory = (opcode & 0x0100) != 0;
+            bool encoded = toMemory
+                ? MemoryAlterable(mode, register)
+                : (size == 0 ? DataSource(mode, register) : DataOrAddressSource(mode, register));
+            return Make(opcode, encoded ? Family.Add : Family.Illegal);
         }
 
         /// <summary>
