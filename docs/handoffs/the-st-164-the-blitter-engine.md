@@ -1,9 +1,10 @@
-> **EXECUTED — #164 is CLOSED** (2026-12-06). The engine landed in four commits: `57b94c4` (the
-> register file, the loop and the window, with `check-blitter`), `7a7476a` (the byte fields on their own
-> strobes — a premise the ticket and design §2 had wrong), `7413e7c` (the class-1 figure beside the
+> **EXECUTED — #164 is CLOSED** (2026-12-06). The engine landed in four commits: `f93a66f` (the
+> register file, the loop and the window, with `check-blitter`), `921a216` (the byte fields on their own
+> strobes — a premise the ticket and design §2 had wrong), `1d2d7ea` (the class-1 figure beside the
 > timetable) and this record. **The gate**: `runs/20261206T131135Z`, PASS, **1 215 `ok` rows**, G8
 > **6.54 ms** a frame (budget 6.66, 7.36 on the desktop) at load 1.11 — 39 077.2 pops a frame at 2.49 a
-> bus cycle. `check-blitter` **97 assertions**, `check-bus` 17, `check-arbitration` 29, the corpus
+> bus cycle. That run was made on the pre-rebase tip; the rebase carried one peer commit, `a7291f0`
+> (`docs(#90)`'s successor brief, one file under `docs/handoffs/`, which no row reads). `check-blitter` **97 assertions**, `check-bus` 17, `check-arbitration` 29, the corpus
 > **317 500/317 500**, and **the boot pair did not move**: `0eb8eb6f…` / `39b7a60b…`, 6 203 510
 > instructions, 14 730 748 bus cycles, 787 frames to the desktop — this brief's `d96821e9…` was the
 > pre-#160 pair, superseded by #171's bless (`design/sound-path.md` §8.3). The record is the ticket's
