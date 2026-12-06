@@ -1,7 +1,8 @@
 > **EXECUTED — #161 is CLOSED** (2026-12-06)
 >
-> Landed by **`361d507`** (rebased twice while `main` moved: onto `1c4c95c`, #163's bus wires, then onto
-> `87867b1`, #154's owner-blessed pair; no conflict either time): `src/TheST.Emulator/View/FrameSnapshot.cs`
+> Landed by **`361d507`** (the snapshot) and **`c433f65`** (the raster half), rebased three times while
+> `main` moved — onto `1c4c95c` (#163's bus wires), `87867b1` (#154's owner-blessed pair) and `906da9b`
+> (#172/#164's CPU scripts), no conflict on any of them: `src/TheST.Emulator/View/FrameSnapshot.cs`
 > (the picture and the block as one value, each half a copy of the chip's committed state with its own first
 > tick and count), the two committed copies in the chips (`Video.Frame` at the last group of the last active
 > line, `Sound.Block` at the frame boundary), the requester's date made `Math.Min(_nextSample, _blockStart +
@@ -9,18 +10,18 @@
 > and `check-view`'s new rows (**66 → 76**: the frame's nine, and the raster mirror). `check-sound` keeps its **107**, now reading the published
 > block; the decode, the port-A drives and D2 were already green and are quoted, not re-wired.
 >
-> **Gate `runs/20261206T135209Z`, exit 0**, 0 `FAIL` lines, on the tree pushed to `main` — every row green,
+> **Gate `runs/20261206T140151Z`, exit 0**, 0 `FAIL` lines, on the tree pushed to `main` — every row green,
 > `sound: 107`, `view: 76`, `bus: 17` (#163's row, green in this tree too), the boot to the desktop at 787,
-> G8 `frame_mean_ms=5.98` of `frame_budget_ms=6.66` (`frame_mean_on_desktop_ms=6.30`, `frame_n=936`, 39 077.2
+> G8 `frame_mean_ms=6.23` of `frame_budget_ms=6.66` (`frame_mean_on_desktop_ms=6.60`, `frame_n=936`, 39 077.2
 > pops a frame, 2.49 a bus cycle). **The pair is main's own**: `digest_sha256=abaa6970…`,
 > `stream_sha256=781ad6cc…`, instructions 6 203 508, bus 14 730 751 — `scripts/cpu-shape-check.sh`'s bar after
 > #154's 2026-12-06 bless, not a re-cut by this landing. Two points prove the landing moved nothing: on the
 > pre-#154 `main` (`1c4c95c`) this same tree read `0eb8eb6f…` / `39b7a60b…` with 6 203 510 / 14 730 748 — the
 > bless of the day — and on the pushed tree it reads #154's pair with #154's counts. Both are `main`'s numbers.
 > The gate's stdout is saved in the run directory (`validate.log`) so its rows can be re-read, not retyped.
-> (Runs `20261206T081623Z`, `20261206T132008Z` and `20261206T133000Z` are earlier measurements on earlier
-> `main`s — the host rebooted mid-run of one attempt, `main` moved twice, and the ninth row (the raster) plus
-> the mono answer arrived after the third; this stamp is the tree `main` carries.)
+> (Runs `20261206T081623Z`, `20261206T132008Z`, `20261206T133000Z` and `20261206T135209Z` are the same
+> measurement on earlier `main`s — the host rebooted mid-run of one attempt, `main` moved three times, and the
+> raster row arrived after the third; this stamp is the tree `main` carries.)
 >
 > **The brief's premise 2 was half wrong, and it is the session's finding**: the design's "one frame
 > snapshot" holds for 148 frames and then the grids part. A frame is the GSTMCU's vertical-sync period in the
