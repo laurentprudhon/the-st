@@ -1138,27 +1138,9 @@ public sealed partial class M68000
         {
             case AluOp.None:
                 return;                                  // no column driven: the latch is not written
-            case AluOp.And or AluOp.Or or AluOp.Eor or AluOp.Not:
-                Logic(op, a, b);
-                break;
-            case AluOp.Add or AluOp.AddC or AluOp.AddX or AluOp.Sub or AluOp.SubC or AluOp.SubX:
-                Arith(op, a, b);
-                break;
-            case AluOp.Ext:
-                Extend(a);
-                break;
-            case AluOp.Sla0:
-                AluSla(0);
-                break;
-            case AluOp.Sla1:
-                AluSla(1);
-                break;
-            case AluOp.Over:
-                AluOver();
-                break;
-            default:
-                throw new InvalidOperationException($"ALU cell {row}/{column} ({op}) has no body yet");
         }
+
+        RunCell(op, a, b);
 
         if (!inhibitCcr)
         {
@@ -1167,25 +1149,60 @@ public sealed partial class M68000
     }
 
     /// <summary>
-    /// A long operation: **two passes through the same row**. The low word rides column 2; the high word
-    /// rides column 3 in the arithmetic rows (`addc`/`subc`, the carry in) and column 2 again in the
-    /// logical ones (`rorl3`'s `alu_and`, no carry to carry) — the row's function set showing through —
-    /// and its flags are the `_u` form: N and Z, Z clear-only.
-    /// <para>That pair is the patent's "column 1 doubled by the initiate/finish bit" as the *listing*
-    /// uses it, and it is what makes a 32-bit result's flags the low word's XNZVC then the high word's
-    /// N|Z: `sr_nzvc` on `roml1`, `sr_nzvc_u` on `roml2`. <paramref name="inhibitCcr"/> is the `INHCC`
-    /// line — an address-register destination moves no flags (`romm1` has no `sr_` call at all).</para>
+    /// The operation a cell names, run at the width the `i=` field holds. One place, so a cell's
+    /// operation is written once however it is reached.
+    /// </summary>
+    void RunCell(AluOp op, uint a, uint b)
+    {
+        switch (op)
+        {
+            case AluOp.And or AluOp.Or or AluOp.Eor or AluOp.Not:
+                Logic(op, a, b);
+                return;
+            case AluOp.Add or AluOp.AddC or AluOp.AddX or AluOp.Sub or AluOp.SubC or AluOp.SubX:
+                Arith(op, a, b);
+                return;
+            case AluOp.Ext:
+                Extend(a);
+                return;
+            case AluOp.Sla0:
+                AluSla(0);
+                return;
+            case AluOp.Sla1:
+                AluSla(1);
+                return;
+            case AluOp.Over:
+                AluOver();
+                return;
+            default:
+                throw new InvalidOperationException($"ALU cell ({op}) has no body yet");
+        }
+    }
+
+    /// <summary>
+    /// A long operation: the row's primary cell, run **once at thirty-two bits**, and the cell's mask
+    /// into the status word.
+    /// <para>The die runs two word passes and updates the flags twice — `roml1`'s `sr_nzvc` then
+    /// `roml2`'s `sr_nzvc_u`, the column-1 doubling. This core runs the same operation in one pass
+    /// because the two are equivalent — FINDINGS row 79 measured it, and the flag rules are unchanged:
+    /// X, N, V and C from the result, Z on the whole thirty-two bits. It was measured the other way
+    /// too: two passes cost **+0.35 ms** of the desktop window against the parent (bar +0.3,
+    /// `runs/20261206T213230Z/shape`), so the two-cell form is transcribed in the table and run as one
+    /// pass here.</para>
+    /// <paramref name="inhibitCcr"/> is the `INHCC` line — an address-register destination moves no
+    /// flags (`romm1` has no `sr_` call at all).
     /// </summary>
     uint AluWide(AluRow row, uint source, uint destination, bool inhibitCcr = false)
     {
-        _aluWidth = 1;
-        Alu(row, AluColumn.Two, Low16(source), Low16(destination), inhibitCcr: inhibitCcr);
-        uint low = _aluo;
+        (AluOp op, ushort flags) = AluCell(row, AluColumn.Two);
+        _aluWidth = 2;                                     // i=.l — one pass, the whole cell
+        RunCell(op, source, destination);
 
-        AluColumn second = row is AluRow.R2 or AluRow.R5 or AluRow.R6 ? AluColumn.Three : AluColumn.Two;
-        Alu(row, second, High16(source), High16(destination), finish: true, inhibitCcr: inhibitCcr);
+        if (!inhibitCcr)
+        {
+            FlagWrite(flags);
+        }
 
-        _aluo = Merge16_32(_aluo, (ushort)low);
         return _aluo;
     }
 
@@ -1216,6 +1233,7 @@ public sealed partial class M68000
     {
         uint mask = SizeMask(_aluWidth);
         uint sign = (uint)SignBit(_aluWidth);
+        int bits = _aluWidth == 0 ? 8 : _aluWidth == 1 ? 16 : 32;
         bool subtract = op is AluOp.Sub or AluOp.SubC or AluOp.SubX;
         uint carry = op switch
         {
@@ -1226,16 +1244,20 @@ public sealed partial class M68000
 
         a &= mask;
         b &= mask;
-        uint wide = subtract ? b - a - carry : b + a + carry;
-        uint r = wide & mask;
+
+        // The sum is taken in a width above the operand's, so the carry out of the top bit is a bit of
+        // its own: at eight and sixteen bits the carry leaves the mask, and at thirty-two it leaves the
+        // word entirely (which is why the wide form cannot read it out of `wide & ~mask`).
+        ulong wide = subtract ? (ulong)b - a - carry : (ulong)b + a + carry;
+        uint r = (uint)wide & mask;
 
         _isr = 0;
         if (r == 0) _isr |= FlagZ;
         if ((r & sign) != 0) _isr |= FlagN;
-        if ((wide & ~mask) != 0) _isr |= (ushort)(FlagX | FlagC);
+        if (((wide >> bits) & 1) != 0) _isr |= (ushort)(FlagX | FlagC);
         bool v = subtract
             ? ((a ^ b) & (r ^ b) & sign) != 0
-            : (((b & a & ~wide) | (~b & ~a & wide)) & sign) != 0;
+            : (((b & a & ~r) | (~b & ~a & r)) & sign) != 0;
         if (v) _isr |= FlagV;
         _aluo = r;
     }
