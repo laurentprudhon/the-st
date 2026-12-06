@@ -144,8 +144,9 @@ map 0/listing 0 except MOVEM 212, 0 reverse · corpus MAME 317 500 state **and**
 CLK 863 265 / 1 000 060 with its per-file table byte-identical to the parent's (`3f99554`) ·
 `cpu-surface` 0 divergences, `--families` 303 606/303 606 · folds **blessed 2026-12-06**:
 `run.digest` `5d3f2ab487b0063a1bc3d152db9b3eef15133e69da8c4b75fce88168f0f9291e`, `run.stream`
-`781ad6cc0fb9aa581764075746eda6374a9039b962b93c4011aba029045cffca`, desktop 787, 39 077.2 pops a frame,
-6 203 508 instructions · witness goldens SCU `599cffce…` (4 035 901 wakes), MFP `01de61d6…` (129 800) ·
+`781ad6cc0fb9aa581764075746eda6374a9039b962b93c4011aba029045cffca` **on the merged tree, the digest is
+`abaa6970…` — the owner's second bless of 2026-12-06, after `main`'s channels arrived**, desktop 787,
+39 077.2 pops a frame, 6 203 508 instructions · witness goldens SCU `599cffce…` (4 035 901 wakes), MFP `01de61d6…` (129 800) ·
 gate `runs/20261206T080642Z` — every row green (G8 6.33 ms of the 6.66 budget) · G8 pairs at n 936:
 parent 7.44/6.91/6.32 against this tree 7.49/6.90/6.33.
 

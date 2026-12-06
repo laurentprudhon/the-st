@@ -115,10 +115,17 @@ it does not run an illegal word).
 **All three records were blessed by the owner on 2026-12-06**, and the re-bless rewrote both witness
 goldens in the same word — SCU `599cffce61c0c32dc9757c866062789e9ba087a598a3573c49f074f1e0d97c9e` at
 4 035 901 wakes, MFP `01de61d65fd3a68fbf402a616864c985b10693f772d4e198acf4386307220d60` at 129 800 — so
-**this tree's pair is the bar**: `5d3f2ab487b0063a1bc3d152db9b3eef15133e69da8c4b75fce88168f0f9291e` /
+**the branch's pair was the bar**: `5d3f2ab487b0063a1bc3d152db9b3eef15133e69da8c4b75fce88168f0f9291e` /
 `781ad6cc0fb9aa581764075746eda6374a9039b962b93c4011aba029045cffca`, replacing the parent's
-`d96821e9…` / `39b7a60b…` (which `3f99554` still reproduces in a worktree, and which `main` carries until
-this branch lands).
+`d96821e9…` / `39b7a60b…` (which `3f99554` still reproduces in a worktree).
+
+**Then `main` moved under it** (`a350fac` → `1c4c95c`: #163's bus wires and disk burst, #160's sound
+block, and #171's own bless `0eb8eb6f` / `39b7a60b`), and the merge (`2636e52`, clean) re-proved the
+tree: the stream is **unchanged** and only the digest moves, by the channels those two tickets added.
+The owner blessed the merged pair on the same day — `run.digest`
+`abaa697086078effd83d7b0c34fa81e7849fb1a72a7289cc3b2e7461b651aaed` / `run.stream`
+`781ad6cc…` — and both witness goldens needed nothing, which is the useful fact: the CPU change and
+`main`'s chip work are independent in the record stream.
 
 ## 5. The bar, measured on this tree today
 
