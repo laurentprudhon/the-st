@@ -216,7 +216,15 @@ public sealed partial class M68000
                 });
             }
 
-            // the six immediates, the operation in bits 11-9
+            // the six immediates, the operation in bits 11-9. Their destination is the listing's
+            // data-alterable set (`ori.b imm8 ds` … `ori.b imm8 adr32`: no `as`, and mode 7's
+            // registers 2–7 are not a destination), and the size field is one of the three operand
+            // sizes — 11 is the reserved field, not a fourth size (#154)
+            if (size > 2 || !DataAlterable(mode, register))
+            {
+                return Make(opcode, Family.Illegal);
+            }
+
             return Make(opcode, operation switch
             {
                 0 => Family.Ori,
