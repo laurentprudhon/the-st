@@ -258,7 +258,13 @@ public sealed partial class M68000
             // trap is raised — the decode is the reading, the script is the clocks.
             if (LeaEncoded(opcode)) return Make(opcode, Family.Lea);
             if ((opcode & 0x01C0) == 0x01C0) return Make(opcode, Family.Illegal);
-            if ((opcode & 0x01C0) == 0x0180) return Make(opcode, Family.Chk);
+            // CHK's source is the listing's `chk.w ds`…`chk.w imm` set: every class but `as` and mode
+            // 7's reserved three (#154)
+            if ((opcode & 0x01C0) == 0x0180)
+            {
+                return Make(opcode, DataSource((opcode >> 3) & 0x7, opcode & 0x7)
+                    ? Family.Chk : Family.Illegal);
+            }
 
             if ((opcode & 0xFF00) == 0x4400 && size == 3) return Make(opcode, Family.MoveToCcr);
             if ((opcode & 0xFF00) == 0x4600 && size == 3) return Make(opcode, Family.MoveToSr);
