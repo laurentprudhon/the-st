@@ -24,7 +24,8 @@ block's six accessors), and the #160 records.
 
 Deliverable: the Emulator's frame snapshot — the screen and the block as one value with the block's
 first tick and its count — plus the rows that hold it (the seam's alignment row), the witness decision
-stated, and scripts/validate.sh PASS on the pushed tree. The fold re-bless is #171, not this ticket.
+stated, and scripts/validate.sh PASS on the pushed tree. The fold pair was blessed in 87ba3f1 (#171,
+closed) — do not re-cut it.
 ```
 
 ## 1. What #160 landed, and what #161 inherits
@@ -75,7 +76,7 @@ stated, and scripts/validate.sh PASS on the pushed tree. The fold re-bless is #1
    recomputes its number from the design), or add a scripted Sound trace under #132's protocol. Do not
    add a second producer of the mix, and do not add a per-entry record.
 4. **The gate** — `scripts/validate.sh` on the tree you push; quote `run.state`'s fields
-   (`frame_mean_ms`, `frame_n`, `digest_sha256`, `pops_per_frame`); the fold row's story is #171's.
+   (`frame_mean_ms`, `frame_n`, `digest_sha256`, `pops_per_frame`); the fold row is #171's, blessed.
 
 ## 4. Traps this ticket inherits
 
@@ -101,5 +102,4 @@ stated, and scripts/validate.sh PASS on the pushed tree. The fold re-bless is #1
 3. `scripts/validate.sh` PASS on the pushed tree (or every row green except G8, with the parent series
    and the `loadavg` posted).
 4. The record as #157–#160 did it: the check's lines from `runs/<stamp>/`, the comment, close, the
-   map's closing line on #156 (and the map closed), this brief stamped, and #171 named as the open
-   bless.
+   map's closing line on #156 (and the map closed), and this brief stamped.
