@@ -1,6 +1,7 @@
 # `the-st` — `#91` the datapath: three sections, two lanes, and the ALU's 15×5 matrix
 
-**Numbers** taken 2026-12-06 17:20 UTC on `7a19018` (`main`, the `#90` merge), Debug, from the tree root.
+**Numbers** taken 2026-12-06 20:40 UTC on `7a19018` (`main`, the `#90` merge), Debug, from the tree root
+(the gate's stamp is `runs/20261206T202711Z`, and it is the merge commit's own row).
 **Trees in it**: `#172` (the bench), `#81` (MOVEM), `#89` (the decode), `#90` (the sequencer, whole).
 **Next ticket**: this one — `#91`. `#93` (the exception logic) is the only other unblocked row, and `#92`
 waits for `#91`'s ALU to say what `DCR` has to be.
