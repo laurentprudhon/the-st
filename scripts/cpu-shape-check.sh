@@ -201,9 +201,13 @@ parent_sha=$(git rev-parse --verify "$parent_ref^{commit}" 2>/dev/null) || {
 }
 parent_short=$(git rev-parse --short "$parent_sha")
 child_short=$(git rev-parse --short HEAD)
-if [ -n "$(git status --porcelain)" ]; then
+if [ -n "$(git status --porcelain --untracked-files=no)" ]; then
     tree_state="working tree dirty — the numbers are not a commit's"
 else
+    # untracked files do not make a tree dirty for this purpose: every campaign worktree carries
+    # `research/vendor` (a symlink the brief tells a session to create and never commit), so
+    # `git status --porcelain` branded every stamp "dirty" including runs of an untouched commit.
+    # What decides whether "these numbers are a commit's" is the *tracked* tree.
     tree_state="working tree clean"
 fi
 

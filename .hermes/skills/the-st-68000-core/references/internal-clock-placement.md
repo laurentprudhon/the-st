@@ -64,13 +64,20 @@ Two facts a manual reader gets wrong, both in both corpora's traces:
 
 ## 4. The mechanism
 
-- **One table, not scattered constants.** `InstructionOwnClocks(op)` + `LeadsOwnClocks(op)` in a single
-  partial file; instruction bodies set nothing except the data-dependent overrides (`MUL`/`DIV` after they
-  have read their operand, `Scc` on the condition). Constants sprinkled at the end of each handler are what a
-  previous build did, and dozens of them were wrong by margins nobody could see.
+- **No table at all (since `#90`).** `M68000.Timing.cs` is deleted: the clocks are the script's own
+  states — `clocks += 2` at each microcode line boundary the comments mark, flushed as one
+  `ClocksAsync(clocks)` at the start of the next bus access and once at the end (ADR 0015 §5). A
+  family's row survived only while its script did not charge; the last two (the `ORI`/`ANDI`/`EORI`
+  to `CCR`/`SR` pair) went with their script, and the census that proved it was a corpus run with the
+  whole table zeroed: `--clocks` on both runs, diff the `our_internal` column, and the moved records
+  are the rows that were still live (11 270 of 317 500, in six files).
 - **A charge is a wait** (`WaitFor(Clock + n × 4, Wires.Answer, _answerSeq)`), never an `Advance` — see the
   skill's §7 for the hanging-boot mechanism.
-- **Reset the per-instruction state at every boundary** (`Run`, `SingleStep.Load`, `SingleStep.StepAsync`).
+- **There is no per-instruction charge state to reset** — the counter is a local in the script's frame.
+  `_own` and `_eaCharged` are gone (`#90`); a new reset line in a script is the sign the mechanism was
+  not used. The address machinery's one idle per instruction is the *position* of its blocks:
+  `EaAddressAsync` spends it, `EaAddressAfterIdleAsync` does not, and a `-(An)` **destination** block
+  has no idle state at all (281 `MOVE.b` records say so, exactly 2 over when it spends one).
 - **Grade it with a counter, then pay for it with pairs.** `cpu-tests`' `exact-clock tests` says whether the
   table is right; a per-record dump (`--clocks FILE`) says *which* family is wrong and whether the error is a
   constant or a scatter. Expect the frame mean to *fall* and the guest to be slower per instruction

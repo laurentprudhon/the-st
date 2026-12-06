@@ -754,13 +754,13 @@ public sealed partial class M68000
                 //   ours: `strw1`'s latch is the masked copy of `_sr` below, and `strw2` is one state
                 //   over two statements of this core — its `set_16l` is the register write, its read
                 //   is the instruction's own closing fetch (`b`/`mmrw3`, named in
-                //   `CloseInstructionAsync`). The branch's closing state, `rcal3`, is `_own`'s two
-                //   clocks and those copies, so its line is there and not here.
+                //   `CloseInstructionAsync`). The branch's closing state, `rcal3`, is the one idle
+                //   below, spent with that read inside its wait.
                 //
                 // strw1 (3a5)  m_aob = m_au; m_ir = m_irc; m_pc = m_au; m_ftu = m_sr                  0
                 // strw2 (340)  set_16l(m_da[ry], m_ftu); read at m_aob                                4
                 _d[reg] = (_d[reg] & 0xFFFF0000u) | (uint)(_sr & DefinedSr);
-                _own = 2;                                  // the one idle state
+                await ClocksAsync(2, prefetch: true);       // rcal3's one idle, the read inside it
                 return;
             }
 
@@ -790,15 +790,20 @@ public sealed partial class M68000
 
         // the predecrement's 2 clocks carry no read in these three scripts — the queue is refilled
         // after the operand, not behind the decrement (`move_pais_sr` is `n 2`, `r`, `n 4`, `r`, `r`),
-        // so the idle is spent here and the EA block must not spend its own (`EaAddressAsync` would
-        // issue a prefetch inside it: 200 of MOVEtoCCR and 109 of MOVEtoSR were 4 over)
+        // so the state is spent here and the block below builds the address without one (the indexed
+        // classes keep their idle inside the block, where `aixw0` is: 200 of MOVEtoCCR and 109 of
+        // MOVEtoSR were 4 over when the block spent one here too)
+        uint address;
         if (mode == 4)
         {
-            _eaCharged = true;
-            await ClocksAsync(2);
+            await ClocksAsync(2);                          // `pdcl1`'s idle, and no read inside it
+            address = await EaAddressAfterIdleAsync(mode, reg, 1);
+        }
+        else
+        {
+            address = await EaAddressAsync(mode, reg, 1);
         }
 
-        uint address = await EaAddressAsync(mode, reg, 1);
         if (_busFaulted)
         {
             return;
@@ -3025,7 +3030,7 @@ public sealed partial class M68000
         // bbcw1 (068)  m_t = !(m_sr & SR_Z); m_au = ext32(m_dbin) + m_pc                              2
         long target = (long)_opcodeAddress + 2 + displacement;
 
-        if (Condition(condition))
+        if (Branch(BranchCondition.Cc).Level)
         {
             await ClocksAsync(2);                         // bbci1/bbcw1 — the transfer's own 2
 
@@ -3771,7 +3776,7 @@ public sealed partial class M68000
         // word, and the instruction's one bus read. The read sits *inside* the instruction, after the
         // operands are already latched, which is why a fault here saves the pc the later states leave.
         // mulm2 (3c4)  m_t = m_alue & 1; set_16l(m_da[rx], m_aluo); read at m_aob                     4
-        bool bit = (_alue & 1) != 0;
+        bool bit = Branch(BranchCondition.Ms0).Level;
         Set16L(rx, _aluo);
         await TrailingFetchAsync();
         if (_busFaulted)
@@ -3807,28 +3812,25 @@ public sealed partial class M68000
         // fetch; `AuEqualsConsumed()` at the exit puts the instruction's own position back.
         ConstToFtu(15);
         AuEqualsFtu();
+
+        // mulm4's row, as the ROM lays it out — the four words the branch unit chooses between, at
+        // NMBA | C1C0 << 6 with NMBA = 0e0 & 33f = 020: mulm6 (020) is `m_t` = 0, mulm3 (060) is 1,
+        // mulm5 (0a0) is 2, and mulm4 itself (0e0) is 3 — the next rotate. MULU's row has three arms
+        // (`cgoto` slot0/slot1/slot3: there is no subtract, so 2 and 3 are the same word's arm);
+        // MULS's has all four.
+        const int Mulm4Row = 0x020;
+        FormatII row = NextByCondition(Mulm4Row, BranchCondition.M01);
+
         while (true)
         {
-            // mulm4 — the branch is decided *before* the rotate, on the bits the register holds now. For
-            // MULU it is the next multiplier bit (bit 1). For MULS it is a Booth digit read off the low
+            // mulm4 (0e0) — the branch is decided *before* the rotate, on the bits the register holds now.
+            // For MULU it is the next multiplier bit (bit 1). For MULS it is a Booth digit read off the low
             // two bits — 01 adds, 10 subtracts, 00 and 11 do neither — which is the whole difference
             // between the two instructions' clock columns. The counter's zero test comes first, so the
             // sixteenth rotate is the one that ends the loop.
             // mulm4 (0e0)  m_t = !(m_au & 0x3f) ? 0 : m_alue & 2 ? 1 : 2; set_16l(m_pc, m_at)
             //              m_au = m_au - 1; alu_roxr32mu(m_aluo); sr_nzvc_u(); else if(m_t == 1)      2
-            int branch;
-            if (AuZeroOnSixBits)
-            {
-                branch = 0;
-            }
-            else if (signed)
-            {
-                branch = (_alue & 3) switch { 1 => 1, 2 => 2, _ => 3 };
-            }
-            else
-            {
-                branch = (_alue & 2) != 0 ? 1 : 2;
-            }
+            int arm = row.Target(Branch(row));
 
             AuMinusOne();
 
@@ -3847,12 +3849,13 @@ public sealed partial class M68000
             SrNzvcU();
             await IdleAsync();
 
-            if (branch == 0)
+            if (arm == Mulm4Row)
             {
+                // mulm6 (020) — m_t = 0: the sixteen rotations are done and the pair is the product
                 break;
             }
 
-            if (branch == 1)
+            if (arm == Mulm4Row + 0x40)
             {
                 // mulm3 — add the multiplicand to the accumulator's high half. The carry out of this
                 // sixteen-bit add is the bit the next rotate shifts back in at bit 31: the accumulator is
@@ -3863,7 +3866,7 @@ public sealed partial class M68000
                 SrNzvcU();
                 await IdleAsync();
             }
-            else if (branch == 2 && signed)
+            else if (arm == Mulm4Row + 0x80 && signed)
             {
                 // mulm5 — MULS's digit is -1: subtract the multiplicand instead. A borrow here means the
                 // accumulator went negative, and the next rotate's sign-in bit is what keeps that from
@@ -3873,6 +3876,9 @@ public sealed partial class M68000
                 SrNzvcU();
                 await IdleAsync();
             }
+
+            // the fourth arm — mulm4's own address (0e0) — is the next rotate: nothing between it and
+            // the loop's head, which is why the branch cost no statement of its own.
         }
 
         // the adder was the counter; the instruction's position comes back from the PC register, which the
@@ -3957,7 +3963,7 @@ public sealed partial class M68000
         // it leaves a borrow in C exactly when the high half is smaller, i.e. when the quotient fits.
         //
         // dvum2 (213)  m_t = m_isr & SR_Z; alu_sub(m_alub, high16(m_da[rx])); sr_nzvc()               2
-        bool zero = (_isr & FlagZ) != 0;
+        bool zero = Branch(BranchCondition.Z).Level;
         AluSub16(_alub, High16(dividend));
         SrNzvc();
         await IdleAsync();
@@ -3984,7 +3990,7 @@ public sealed partial class M68000
         //
         // dvum3 (023)  m_t = m_isr & SR_C; set_16l(m_at, high16(m_da[rx]))
         //              m_au = merge_16_32(0, m_ftu) + 1; alu_and(high16(m_da[rx]), 0xffff); sr_nzvc() 2
-        bool borrow = (_isr & FlagC) != 0;
+        bool borrow = Branch(BranchCondition.C).Level;
         at = Set16L(at, (ushort)(High16(dividend)));
         AluAnd16(High16(dividend), 0xFFFF);
         SrNzvc();
@@ -4041,7 +4047,7 @@ public sealed partial class M68000
             //
             // dvum5 (291)  m_t = m_isr & SR_N; m_au = m_au - 1; alu_sla0(m_aluo)                      2
             // dvum6 (2d0)  m_t = m_isr & SR_N; m_au = m_au - 1; alu_sla1(m_aluo)                      2
-            bool negative = (_isr & FlagN) != 0;
+            bool negative = Branch(BranchCondition.N).Level;
             AuMinusOne();
             AluSla(shiftOne ? 1u : 0u);
             SrNzvcU();
@@ -4062,7 +4068,7 @@ public sealed partial class M68000
             //              sr_nzvc()                                                                  2
             // dvum7 (2d2)  m_t = !(m_au & 0x3f); set_16l(m_at, m_aluo); alu_sub(m_alub, m_aluo)
             //              sr_nzvc()                                                                  2
-            bool last = AuZeroOnSixBits;
+            bool last = Branch(BranchCondition.Auz).Level;
             at = Set16L(at, (ushort)(_aluo));
             AluSub16(_alub, _aluo);
             SrNzvc();
@@ -4081,7 +4087,7 @@ public sealed partial class M68000
                 //
                 // dvumc (369)  m_t = m_isr & SR_C; set_16h(m_da[rx], m_aluo); alu_and(m_aluo, 0x0000) 2
                 // dvum9 (250)  set_16h(m_da[rx], m_aluo); alu_and(m_aluo, 0x0000)                     2
-                bool carry = (_isr & FlagC) != 0;
+                bool carry = Branch(BranchCondition.C).Level;
                 _d[rx] = (_d[rx] & 0xFFFF) | (_aluo << 16);
                 AluAnd16(_aluo, 0);
                 await IdleAsync();
@@ -4123,7 +4129,7 @@ public sealed partial class M68000
             // latch) are reloaded from the working register's low word, and the next shift brings in a 0.
             //
             // dvumb (3e9)  m_t = m_isr & SR_C                                                         2
-            bool restore = (_isr & FlagC) != 0;
+            bool restore = Branch(BranchCondition.C).Level;
             await IdleAsync();
             if (!restore)
             {
@@ -4220,7 +4226,7 @@ public sealed partial class M68000
         //
         // dvs03 (0c9)  m_t = (m_isr & SR_Z) ? 2 : (m_isr & SR_N) ? 1 : 0; alu_sub(m_alub, 0x0000)
         //              sr_nzvc(); else if(m_t == 1)                                                   2
-        int sign = (_isr & FlagZ) != 0 ? 2 : (_isr & FlagN) != 0 ? 1 : 0;
+        int sign = Branch(BranchCondition.Nz1).Value;
         AluSub16(_alub, 0);
         SrNzvc();
         await IdleAsync();
@@ -4280,7 +4286,7 @@ public sealed partial class M68000
         // chain), which is the "divide the magnitudes" step for the other operand.
         //
         // dvs06 (176)  m_t = m_isr & SR_N; alu_sub(m_da[rx], 0x0000)                                  2
-        flag = (_isr & FlagN) != 0;
+        flag = Branch(BranchCondition.N).Level;
         AluSub16(dividend, 0);
         await IdleAsync();
         if (flag)
@@ -4317,7 +4323,7 @@ public sealed partial class M68000
         // will not fit, and the exit is dvuma's (N and V, register untouched).
         //
         // dvs08 (216)  m_t = m_isr & SR_C; alu_and(m_at, 0xffff); sr_nzvc()                           2
-        flag = (_isr & FlagC) != 0;
+        flag = Branch(BranchCondition.C).Level;
         AluAnd16(at, 0xFFFF);
         SrNzvc();
         await IdleAsync();
@@ -4350,7 +4356,7 @@ public sealed partial class M68000
         //
         // dvs0c (2d6)  m_t = !(m_au & 0x3f); set_16l(m_at, m_aluo); alu_sub(m_alub, m_aluo)
         //              sr_nzvc()                                                                      2
-        flag = AuZeroOnSixBits;
+        flag = Branch(BranchCondition.Auz).Level;
         at = Set16L(at, (ushort)(_aluo));
         AluSub16(_alub, _aluo);
         SrNzvc();
@@ -4367,7 +4373,7 @@ public sealed partial class M68000
         // (dvs0f), no borrow to the shift that brings in a 1 (dvs0a).
         //
         // dvs0d (3ed)  m_t = m_isr & SR_C                                                             2
-        flag = (_isr & FlagC) != 0;
+        flag = Branch(BranchCondition.C).Level;
         await IdleAsync();
         if (flag)
         {
@@ -4405,7 +4411,7 @@ public sealed partial class M68000
         //   `dvs0d`'s, at the loop's exit.
         //
         // dvs0e (32d)  m_t = m_isr & SR_C                                                             2
-        flag = (_isr & FlagC) != 0;
+        flag = Branch(BranchCondition.C).Level;
         await IdleAsync();
         if (flag)
         {
@@ -4453,7 +4459,7 @@ public sealed partial class M68000
         //
         // dvs15 (211)  m_t = m_isr & SR_N; m_alub = m_alue; alu_and(high16(m_da[rx]), 0xffff)
         //              sr_nzvc()                                                                      2
-        flag = (_isr & FlagN) != 0;
+        flag = Branch(BranchCondition.N).Level;
         _alub = _alue;
         AluAnd16(High16(dividend), 0xFFFF);
         SrNzvc();
@@ -4471,7 +4477,7 @@ public sealed partial class M68000
         // remainder's, and branch on it.
         //
         // dvs16 (041)  m_t = m_isr & SR_N; set_16h(m_at, m_at); alu_and(m_alub, 0xffff); sr_nzvc()    2
-        flag = (_isr & FlagN) != 0;
+        flag = Branch(BranchCondition.N).Level;
         at = (at & 0xFFFF) | ((at & 0xFFFF) << 16);            // set_16h(m_at, m_at)
         AluAnd16(_alub, 0xFFFF);
         SrNzvc();
@@ -4486,7 +4492,7 @@ public sealed partial class M68000
     dvs1d:
         // dvs1d — negative quotient: the same two fetches, then the other pair of exits.
         // dvs1d (0c1)  m_t = m_isr & SR_N; set_16h(m_at, m_at); alu_and(m_alub, 0xffff); sr_nzvc()    2
-        flag = (_isr & FlagN) != 0;
+        flag = Branch(BranchCondition.N).Level;
         at = (at & 0xFFFF) | ((at & 0xFFFF) << 16);
         AluAnd16(_alub, 0xFFFF);
         SrNzvc();
@@ -4504,7 +4510,7 @@ public sealed partial class M68000
         //
         // dvs17 (04d)  m_aob = m_pc; m_ir = m_irc; m_t = m_isr & SR_N; set_16l(m_at, m_aluo)
         //              m_au = m_pc + 2; alu_and(m_aluo, 0xffff); sr_nzvc()                            0
-        flag = (_isr & FlagN) != 0;
+        flag = Branch(BranchCondition.N).Level;
         at = Set16L(at, (ushort)(_aluo));
         AluAnd16(_aluo, 0xFFFF);
         SrNzvc();
@@ -4527,7 +4533,7 @@ public sealed partial class M68000
         // dvs1b
         // dvs1b (0ce)  m_t = (m_isr & (SR_Z|SR_N)) != 0; m_alub = m_aluo; set_16l(m_at, m_aluo)
         //              alu_sub(high16(m_at), 0x0000)                                                  2
-        flag = (_isr & (FlagZ | FlagN)) != 0;
+        flag = Branch(BranchCondition.Nz2).Level;
         _alub = _aluo;
         at = Set16L(at, (ushort)(_aluo));
         AluSub16(High16(at), 0);
@@ -4551,7 +4557,7 @@ public sealed partial class M68000
         // dvs20
         // dvs20 (049)  m_aob = m_pc; m_t = (m_isr & (SR_Z|SR_N)) != 0; set_16l(m_at, m_aluo)
         //              m_au = m_pc + 2; alu_and(m_aluo, 0xffff); sr_nzvc()                            0
-        flag = (_isr & (FlagZ | FlagN)) != 0;
+        flag = Branch(BranchCondition.Nz2).Level;
         at = Set16L(at, (ushort)(_aluo));
         AluAnd16(_aluo, 0xFFFF);
         SrNzvc();
@@ -4568,7 +4574,7 @@ public sealed partial class M68000
         //
         // dvs1e (0ca)  m_t = m_isr & SR_N; m_alub = m_aluo; set_16l(m_at, m_aluo)
         //              alu_sub(high16(m_at), 0x0000)                                                  2
-        flag = (_isr & FlagN) != 0;
+        flag = Branch(BranchCondition.N).Level;
         _alub = _aluo;
         at = Set16L(at, (ushort)(_aluo));
         AluSub16(High16(at), 0);
@@ -4687,7 +4693,7 @@ public sealed partial class M68000
 
         // chkr2 (153)  m_t = !(m_isr & (SR_V|SR_N)); m_pc = m_au; m_au = m_au + 2;
         //              alu_and(m_alub, 0xffff); sr_nzvc()                                             2
-        bool outOfRange = (_isr & (FlagV | FlagN)) != 0;
+        bool outOfRange = !Branch(BranchCondition.Nv).Level;
         AluAnd16(_alub, 0xFFFF);
         SrNzvc();
         await IdleAsync();
@@ -4721,7 +4727,7 @@ public sealed partial class M68000
         }
 
         // chkr3 (110)  m_t = m_isr & SR_N                                                             2
-        bool negative = (_isr & FlagN) != 0;
+        bool negative = Branch(BranchCondition.N).Level;
         await IdleAsync();
         if (negative)
         {
@@ -6000,7 +6006,7 @@ public sealed partial class M68000
         // pair — `m_dbout = m_da[m_movems]` takes the register's low word on the bus, which is why
         // the long form writes `high16` first.
         LoadPren(mask);
-        while (!PrenEmpty)
+        while (!Branch(BranchCondition.Enl).Level)
         {
             int line = StepPren();
 
@@ -6081,7 +6087,7 @@ public sealed partial class M68000
         uint address = GetA(reg) - 2;
         LoadPren(mask);
 
-        while (!PrenEmpty)
+        while (!Branch(BranchCondition.Enl).Level)
         {
             int line = StepPrenReversed();                     // `r ^ 0xf`: line 0 is A7
 
@@ -6126,7 +6132,7 @@ public sealed partial class M68000
         uint address = GetA(reg) - 2;
         LoadPren(mask);
 
-        while (!PrenEmpty)
+        while (!Branch(BranchCondition.Enl).Level)
         {
             int line = StepPrenReversed();                     // `r ^ 0xf`: line 0 is A7
 
@@ -6539,7 +6545,7 @@ public sealed partial class M68000
     {
         int mode = FtuMode;
         int reg = FtuRegister;
-        bool set = Condition((op >> 8) & 0xF);
+        bool set = Branch(BranchCondition.Cc).Level;
 
         if (mode == 0)
         {
@@ -7535,7 +7541,7 @@ public sealed partial class M68000
         //   machine's flags live in.
         //
         // trpv1 (06d)  m_aob = m_au; m_ir = m_irc; m_t = m_isr & SR_V; m_alub = m_dbin; m_ftu = m_sr  0
-        if ((_sr & FlagV) == 0)
+        if (!Branch(BranchCondition.V).Level)
         {
             // trpv2 (0e2)  m_ird = m_ir; m_pc = m_au; m_au = m_au + 2; read at m_aob                  4
             return;                              // the closing steps issue the state's one read
@@ -7676,7 +7682,7 @@ public sealed partial class M68000
         //   where the branch takes it. The 2 clocks below are `dbcc1`'s, on every path.
         //
         // dbcc1 (06c)  m_t = 0; m_au = ext32(m_dbin) + m_pc                                          2
-        bool satisfied = Condition((op >> 8) & 0xF);
+        bool satisfied = Branch(BranchCondition.Cc).Level;
         uint counter = (uint)((short)(_d[reg] & 0xFFFF) - 1) & 0xFFFF;
 
         if (satisfied)

@@ -16,24 +16,18 @@ public sealed partial class M68000
     {
         Emulator.ExecutingWord = op;
         Emulator.InInstruction = true;
-        int own = InstructionOwnClocks(op);
-        if (LeadsOwnClocks(op))
-        {
-            return ExecuteWithLeadingClocksAsync(op, own);
-        }
-
-        _own = own;
         return DispatchInstruction(op);
-    }
-
-    async SimTask ExecuteWithLeadingClocksAsync(ushort op, int own)
-    {
-        await ClocksAsync(own);
-        await DispatchInstruction(op);
     }
 
     SimTask DispatchInstruction(ushort op)
     {
+        // The boundary's address selection (§7, `MICROCODE ADDRESS SELECTOR`): `A1` is the
+        // selector's default input — the entry PLA's term for this word — and `A0` replaces it when
+        // the decode raises the part's own exception, because an exception pending at a boundary
+        // takes the next address before any family state runs. The source is read here, not assumed:
+        // it is the first thing the sequencer decides about an instruction.
+        FormatI entry = Decode.Ioc(op) ? NextByA0() : NextByA1();
+
         // **A word no A1 term claims is not an instruction** (#154). The part raises vector 4 at the
         // decode — `S_ILLEGAL` is a branch to the exception's first state, before any family state, so
         // an encoding whose effective-address class the operation's term list does not carry never
@@ -42,7 +36,7 @@ public sealed partial class M68000
         // plane's own answer (`Decode.Ioc`, i.e. `A1`'s family is `Illegal`) and not a second class
         // table, and it stands before the three word-form tests and before the line switch because
         // those are *scripts*: a word with no class is no script's word.
-        if (Decode.Ioc(op))
+        if (entry.Ty is AddressSource.A0)
         {
             Claim("trap:ioc");
             return EnterExceptionAsync((int)Decode.Vector(op), 0);
@@ -88,16 +82,35 @@ public sealed partial class M68000
     }
 
     // ---- effective addressing -------------------------------------------------------------
+    /// <summary>
+    /// True for the address classes whose block spends the machinery's idle: the predecrement's
+    /// decrement (<c>pdcl1</c>) and the indexed shapes' index arithmetic (<c>aixw0</c>).
+    /// </summary>
+    static bool SpendsAddressIdle(int mode, int reg) => mode is 4 or 6 || (mode == 7 && reg == 3);
+
+    /// <summary>
+    /// The effective address, with the address machinery's idle — the block's own 2 clocks, spent
+    /// before the access it serves. An instruction has **one** such idle however many of its operands
+    /// predecrement or index (`ADDX -(An),-(An)` and `MOVE.w &lt;ea&gt;,-(An)` are one <c>n2</c> in both
+    /// corpora), so the second operand's block asks for the address alone —
+    /// <see cref="EaAddressAfterIdleAsync"/>.
+    /// </summary>
     async SimTask<uint> EaAddressAsync(int mode, int reg, int size)
     {
-        // the effective address's own clocks (M68000.Timing.cs): a predecrement or an indexed address
-        // costs 2, charged once per instruction because two predecrements share one (ADDX -(An),-(An))
-        if (!_eaCharged && (mode == 4 || mode == 6 || (mode == 7 && reg == 3)))
+        if (SpendsAddressIdle(mode, reg))
         {
-            _eaCharged = true;
             await ClocksAsync(2, prefetch: true);
         }
 
+        return await EaAddressAfterIdleAsync(mode, reg, size);
+    }
+
+    /// <summary>
+    /// The effective address alone: the machinery's idle is another state's (the instruction's first
+    /// operand block, or a script that spends the state where the listing puts it).
+    /// </summary>
+    async SimTask<uint> EaAddressAfterIdleAsync(int mode, int reg, int size)
+    {
         switch (mode)
         {
             case 2:
@@ -215,7 +228,21 @@ public sealed partial class M68000
         return size == 0 ? (word & 0xFF) : word;
     }
 
-    async SimTask WriteEaAsync(int mode, int reg, int size, uint value)
+    /// <summary>
+    /// A store to an effective address: the destination block builds the address (spending the
+    /// machinery's idle when its class has one), applies the class's own placement rules, and writes.
+    /// </summary>
+    async SimTask WriteEaAsync(int mode, int reg, int size, uint value) =>
+        await WriteEaCoreAsync(mode, reg, size, value, afterIdle: false);
+
+    /// <summary>
+    /// The same store when the instruction's **first** operand block has already spent the machinery's
+    /// idle: the address is built without a second one — `MOVE.b -(An),-(An)` is one `n2`, not two.
+    /// </summary>
+    async SimTask WriteEaAfterIdleAsync(int mode, int reg, int size, uint value) =>
+        await WriteEaCoreAsync(mode, reg, size, value, afterIdle: true);
+
+    async SimTask WriteEaCoreAsync(int mode, int reg, int size, uint value, bool afterIdle)
     {
         switch (mode)
         {
@@ -260,7 +287,8 @@ public sealed partial class M68000
         bool moveAbsoluteLong = plainMove && mode == 7 && reg == 1;
         uint address = moveAbsoluteLong
             ? await FetchMoveAbsoluteLongAsync()
-            : await EaAddressAsync(mode, reg, size);
+            : afterIdle ? await EaAddressAfterIdleAsync(mode, reg, size)
+                        : await EaAddressAsync(mode, reg, size);
         if (_busFaulted) return;
 
         // The class's other half: a source that cost no bus cycle of its own — a register or an
@@ -325,31 +353,35 @@ public sealed partial class M68000
             SetLogicFlags(value, size);
         }
 
-        // MAME's `move_bw` blocks charge the EA's own 2 clocks **per operand**: an indexed
-        // destination (`aixw1`) spends its 2 even when the source already spent one, while a
-        // predecrement is charged once per instruction (that is `_eaCharged`, and it is why
-        // `-(An),-(An)`-shaped records are right already). So the one case the shared charge gets
-        // wrong is an indexed destination behind a charged source: 2 clocks short on 65 + 67
-        // records of MOVE.b. The word and long forms are scripts and never take this path.
-        if (size == 0
-            && destinationMode == 6
-            && (sourceMode is 4 or 6 || (sourceMode == 7 && sourceReg == 3)))
+        // MAME's `move_bw` blocks charge the EA's own 2 clocks **per operand**, but the machinery's
+        // idle is one per instruction: a source that has the state spends it, and a *second* block
+        // builds its address without one. The destination block's own rule is narrower still: a
+        // `-(An)` destination has **no** idle state at all (`move_bw`'s destination reuses the
+        // machinery's — 281 records of MOVE.b are exactly 2 over when it spends one, and the
+        // corpus's `length` carries none for `D2,-(A7)` either), while an *indexed* destination
+        // spends `aixw0`'s, unless the source already spent the shared one. The word and long forms
+        // are scripts and never take this path.
+        bool sourceSpentTheIdle = SpendsAddressIdle(sourceMode, sourceReg);
+        bool destinationReusesTheIdle =
+            destinationMode == 4 || (destinationMode == 6 && sourceSpentTheIdle);
+
+        if (destinationReusesTheIdle)
         {
-            _own += 2;
+            await WriteEaAfterIdleAsync(destinationMode, destinationReg, size, value);
+        }
+        else
+        {
+            await WriteEaAsync(destinationMode, destinationReg, size, value);
         }
 
-        // …and the *destination* predecrement block is never charged on its own: `move_bw`'s
-        // `-(An)` destination reuses the address machinery's idle instead of spending a second one
-        // (`(A3)+, -(A4)` is 12 clocks: two reads and the source's block only). Suppressing it here
-        // is what `EaAddressAsync`'s charge block would otherwise add — 281 records, exactly 2 over
-        if (size == 0 && destinationMode == 4)
-        {
-            _eaCharged = true;
-        }
-
-        await WriteEaAsync(destinationMode, destinationReg, size, value);
         if (_busFaulted) return;
 
+        // aixw1's own idle, spent after the store and before the instruction's closing read — one
+        // wait with that read inside it (`prefetch: true`), which is where the closing steps put it
+        if (sourceSpentTheIdle && destinationMode == 6)
+        {
+            await ClocksAsync(2, prefetch: true);
+        }
     }
 
     // ---- line 0: immediate and bit operations ---------------------------------------------
@@ -468,6 +500,14 @@ public sealed partial class M68000
     /// ORI / ANDI / EORI to CCR and to SR — the same three operations on the status register, with the
     /// SR forms privileged and their unused bits written back as zero.
     /// </summary>
+    /// <remarks>
+    /// The clocks are the script's own (ADR 0015 §5). `stiw1`…`stiw4` are four idle states of two
+    /// clocks each, and the to-CCR form adds **one more** four-clock state — <c>o#w1</c>, the immediate
+    /// word's own bus state, which MAME's script performs as a cycle and this core's queue answers for
+    /// free. That extra 4 is the whole of the fetch-model difference this family carries, and it is why
+    /// the two forms read 12 and 8 in the corpus's clock column rather than one number
+    /// (<c>tests/680x0/LENGTH.md</c> §5).
+    /// </remarks>
     async SimTask ImmediateToCcrOrSrAsync(ushort op, int operation)
     {
         const ushort DefinedSr = 0xA71F;
@@ -483,22 +523,26 @@ public sealed partial class M68000
             return;
         }
 
+        int clocks = 0;                                    // the script's own time, never a field
+
+        // o#w1 (00f)  the immediate word's bus state — 4 clocks and no access here, because the queue
+        //             already holds the word; the to-SR form's fetch below *is* a cycle, so only the
+        //             CCR form charges this state
+        if (!toStatusRegister)
+        {
+            clocks += 4;
+        }
+
         uint immediate = await FetchAsync();
         if (_busFaulted) return;
 
-        //   ours: the listing's four status states are the ALU and the write, and they are spent in two
-        //   places — the to-SR form runs them here (`ClocksAsync(_own)` below is the table's 8), the
-        //   to-CCR form leaves them to the closing fetch's 12, which is the table's measured number
-        //   and holds these four plus the third read this core's queue does not issue (see the line-0
-        //   row in `M68000.Timing.cs`). `stiw1` latches `_sr` for the ALU's left operand and rolls
-        //   the adder back over the immediate it read (`m_au = m_pc - 2` — a move this queue does not
-        //   need), `stiw3`'s `m_au = m_au + 2` rolls it forward again, and the fourth state's
-        //   statement is the write itself: `stiw4`'s line is on `WriteStatusRegister`, one home for
-        //   it and for the three status moves.
-        //
         // stiw1 (1cc)  m_ftu = m_sr; m_au = m_pc - 2                                                  2
+        clocks += 2;
         // stiw2 (307)  alu_or8(m_ftu, m_dt)                                                           2
+        clocks += 2;
         // stiw3 (320)  m_movemr = m_dbin; m_ftu = m_aluo; m_au = m_au + 2                            2
+        clocks += 2;
+
         ushort mask = toStatusRegister ? DefinedSr : (ushort)0x00FF;
         ushort value = (ushort)(immediate & mask);
 
@@ -511,19 +555,25 @@ public sealed partial class M68000
 
         _sr = (ushort)(_sr & DefinedSr);
 
+        // stiw4       the write itself — `WriteStatusRegister` is the one home of the store              2
+        clocks += 2;
+
         if (!toStatusRegister)
         {
-            return;                                        // to-CCR is the table's 12 and one fetch
+            // the four status states are spent before the instruction's closing fetch, and the read the
+            // closing steps issue rides inside the wait (`prefetch: true`) — the same one wait the
+            // closing helper used to make, one state earlier than it could name
+            await ClocksAsync(clocks, prefetch: true);
+            return;
         }
 
-        // the to-SR script's tail is the status moves' own: four 2-clock states (`stiw1`…`stiw4`,
-        // the table's 8) and then **two** program reads at the instruction's own next word
-        // (`malw3` then the branch's `mmrw3`), because a write to SR can change which stack and
-        // bus the CPU runs on. `CloseInstructionAsync` would issue only the first of the two, so
-        // the tail is spent here and the refill marks the flow transferred — 1 199 + 1 293 + 1 278
-        // supervisor records were exactly 4 clocks short with a single trailing fetch.
-        await ClocksAsync(_own);
-        _own = 0;
+        // the to-SR script's tail is the status moves' own: four 2-clock states (`stiw1`…`stiw4`) and
+        // then **two** program reads at the instruction's own next word (`malw3` then the branch's
+        // `mmrw3`), because a write to SR can change which stack and bus the CPU runs on.
+        // `CloseInstructionAsync` would issue only the first of the two, so the tail is spent here and
+        // the refill marks the flow transferred — 1 199 + 1 293 + 1 278 supervisor records were exactly
+        // 4 clocks short with a single trailing fetch.
+        await ClocksAsync(clocks);
         await RefillAsync(_au);
     }
 
@@ -823,7 +873,7 @@ public sealed partial class M68000
                 // rset3 (0e4)  m_au = m_au - 2                                                        2
                 // rset4 (114)  m_t = !(m_au & 0x3f); if(!m_t) goto rset3                              2
                 int passes = 0;
-                while (!AuZeroOnSixBits)         // rset4  m_t = !(m_au & 0x3f)
+                while (!Branch(BranchCondition.Auz).Level)         // rset4  m_t = !(m_au & 0x3f)
                 {
                     AuPlus(-1);                  // rset3  m_au = m_au - 2
                     passes++;

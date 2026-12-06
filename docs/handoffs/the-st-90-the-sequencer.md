@@ -1,24 +1,24 @@
-# `#90` brief — the sequencer, the campaign's last design ticket
+# `#90` brief — the sequencer, second half: the vocabulary
 
-**Revised** 2026-12-06 13:55 UTC on `wslc`, after `#172` merged. **Tree**: `main` is `8a9c5b4` (the `#172`
-merge); `#81` and `#172` are both in it, and the readings in §1/§3 below were re-taken on it (not
-inherited). Most of this file is the brief written at the end of `#81`'s session (`a7291f0`); what moved
-since is marked **since #172** — where the two disagree, this file.
+**Revised** 2026-12-06 16:00 UTC on `wslc`, after the **vocabulary half** landed: `#90` is whole on the
+branch. **Tree**: the branch's base is `f6fdef2` (the `#172` merge; `main` has since read `429ce29`); the
+work is on **branch `90-sequencer`**
+(`/opt/data/the-st-wt/90-sequencer`), five commits, **PR #179**. The readings in §1/§3 were re-taken on
+that branch, not inherited — and §3's fold pair now carries the command that produced it, because the
+one it used to quote was the 1 400-frame gate boot's.
 
-**Next ticket**: **`#90`** — the map's lettered route (`#82`), the campaign's last design ticket. The only
-small thing left beside it is **`#176`** (G8's absolute budget is a host reading); take that first if you
-need a G8 verdict, because `#90`'s own bar quotes one.
+**Next ticket**: nothing on `#90` — both halves are in, and the merge is the owner's word
+(`docs/handoffs/the-st-90-after-the-vocabulary.md` is the record). The campaign's remaining design
+tickets are **`#93`** (the exception logic: `A0S`'s continuations, `SSW`, the frame orders), **`#92`**
+(what counts: `AU`'s six low bits, `PREN`'s walk, `DCR`'s one-hot line — the one condition `#90` could
+not construct) and **`#91`** (the datapath). `#92` is the smallest. The owner picks.
 
 ## 0. The one thing first
 
 ```bash
-cd /opt/data/the-st && git fetch origin && git log --oneline -1        # 8a9c5b4
-git worktree add -b 90-sequencer /opt/data/the-st-wt/90-sequencer main
-cd /opt/data/the-st-wt/90-sequencer
-ln -sfn /opt/data/the-st/tests/680x0/mame tests/680x0/mame
-ln -sfn /opt/data/the-st/tests/680x0/full tests/680x0/full
-ln -sfn /opt/data/the-st/research/vendor research/vendor
-git status --short                                                     # the three links stay uncommitted
+cd /opt/data/the-st && git fetch origin && git log --oneline -1        # f6fdef2 (main)
+git worktree list | grep 90-sequencer                                   # reuse it, do not re-create it
+cd /opt/data/the-st-wt/90-sequencer && git status --short && git log --oneline -5
 export DOTNET_ROOT=/opt/data/.dotnet PATH=/opt/data/.dotnet:$PATH DOTNET_SYSTEM_GLOBALIZATION_INVARIANT=1
 dotnet build TheST.sln -c Debug
 tools/validation-harness/bin/Debug/net11.0/validation-harness decode-golden | head -1    # 65 536/65 536
@@ -27,98 +27,107 @@ tools/validation-harness/bin/Debug/net11.0/validation-harness cpu-tests --corpus
 python3 scripts/decode-illegal-census.py | head -4                                       # 0 / 0, empty queue
 ```
 
-`tests/680x0/mame`, `tests/680x0/full` and `research/vendor/` are git-ignored and absent from a fresh
-worktree — the symlinks are the whole fix, and they must not be committed.
+`tests/680x0/mame`, `tests/680x0/full` and `research/vendor/` are already symlinked in that worktree
+(git-ignored; they must not be committed).
 
 ## 1. What the tree hands you
 
-- **The decode's family column is finished.** The census reads `0 / 0` on both tables with an empty queue
-  — the first clean reading since `#89`. `#90` does not touch `A1`.
-- **Every `Vector` arm is documentation.** No script raises a vector for a family the decode calls legal
-  (`#154` closed 51 families, `#81` closed `MOVEM`); the scripts' `EnterExceptionAsync` arms stay as the
-  ROM's refusal. A slice that changes *when* a trap is taken is a frame change.
-- **`M68000.Timing.cs` is still the whole timing ledger — and it is nine charging rows.** Measured on
-  `8a9c5b4`: `ORI`/`ANDI`/`EORI` to `SR` (8) and to `CCR` (12), `CHK` (6), `MOVE` from/to `SR` (2),
-  `ADDQ`/`SUBQ` to `An` (4/2), `ADDX`/`SUBX` on `Dn` (2/4), `ADDA`/`SUBA`/`CMPA` (2/4), and the plain long
-  two-operand residue (4 on a register/immediate source, 2 on memory). Everything scripted already
-  returns 0. Beside them: **35 sites still read `_own`**, `_eaCharged` still exists, and there are
-  **zero `clocks += 2` in the scripts** — the mechanism has not started. `LeadsOwnClocks` (4 returns) and
-  `AluOwnClocks` are the only other live code in the file.
-- **The dispatch is statements since `#172`**: `Claim(path); return Script(op);` at every arm, `Claimed`
-  deleted, and `LineEAsync`/`MoveAsync`/`Line6Async` are blocks rather than task-shaped expressions. Half
-  B's transition vocabulary lands there — a statement per case, not an expression (see trap 6 for why).
-- **The bench builds and replays again** (`#172`): `tools/cpu-dissection` speaks the machine's
-  `ISimAwaiter`/`ISimContinuation` contract, `gen.py` knows `SimTask`, and `check` replays a 120-frame
-  capture (2 064 384 cycles) to the same end state in all four variants. Its numbers are re-based in
-  `tests/performance/FINDINGS.md` §15 (A−B 104.5 ns a cycle against 421 before `#168`). The working capture
-  lives at `/opt/data/cache/dissect-172` and belongs to **`8a9c5b4`**: the first timing slice makes it
-  stale, and a stale trace is supposed to throw at the first divergent instant — re-take it with
-  `references/dissection-bench.md`'s recipe rather than debugging the bench.
+- **The timing half is done** (`2b7405b`, `0355ef0`, `9530b47`, `f29dd89`). `M68000.Timing.cs` is
+  **deleted**; `InstructionOwnClocks`, `AluOwnClocks`, `LeadsOwnClocks`, `_own`, `_eaCharged` and
+  `ExecuteWithLeadingClocksAsync` are gone. A charge is an `int clocks` in the script's frame, flushed as
+  one `ClocksAsync(clocks)` at the start of the next bus access and once at the end — with
+  `ClocksAsync(n, prefetch: true)` where the closing read rides inside the wait. The address machinery's
+  one idle per instruction is `EaAddressAsync` vs `EaAddressAfterIdleAsync`, and a `-(An)` **destination**
+  block has no idle state at all (281 `MOVE.b` records say so).
+- **The vocabulary half is in** (`8731059`): `M68000.Sequencer.cs` holds the two formats
+  (`FormatI(Ty)`, `FormatII(Nmba, Cbc)` + `Target`), the selector's two constructors (`NextByA1`,
+  `NextByA0` — the dispatcher reads `Ty`), and the branch unit: `BranchCondition`, 19 of the die's 21
+  CBC codes over 14 variables, `Branch(cbc)` answering `(C1, C0)`. Its call sites are the dispatcher,
+  `MUL`'s row (the one four-way `Target`: `020`/`060`/`0a0`/`0e0`), the divides' `auz`/`c`/`n`/`z`/
+  `nz1`/`nz2`, `RESET`'s countdown, `MOVEM`'s `enl`, `CHK`'s `nv`, `TRAPV`'s `v` and the branches' `cc`
+  (`Condition`'s fourteen, now an arm). `AuZeroOnSixBits` and `Condition(int)` are gone as properties.
+  Three of the ticket's constructors are deliberately absent, and the file says why where a reader meets
+  them: `NMA` is the next statement, `A2`/`A3` are `Decode.A2`/`A3` asked where consumed, `A0S` is a
+  *when* whose continuations are `#93`'s — and `d4`/`d4'` has no latch (`DCR` is derived), which is `#92`'s.
+- **The decode's family column is finished**: the census reads `0 / 0` on both tables with an empty
+  queue. `#90` does not touch `A1`.
+- **Every `Vector` arm is documentation.** No script raises a vector for a family the decode calls legal;
+  the scripts' `EnterExceptionAsync` arms stay as the ROM's refusal. A slice that changes *when* a trap is
+  taken is a frame change.
+- **The dispatch is statements since `#172`**: `Claim(path); return Script(op);` at every arm, and a task
+  may never be an *expression* — `tools/cpu-dissection`'s generated C variant rewrites `return E;` in a
+  void method but not a `switch`/ternary over tasks (trap 4).
+- **The bench builds and replays**: `check` replays a 120-frame capture (2 064 384 cycles) to the same end
+  state in all four variants. The capture at `/opt/data/cache/dissect-172` belongs to `8a9c5b4`; this
+  branch changes no bus instant (both folds byte-identical), so it should still replay — if it throws at
+  the first divergent instant, re-take it with `references/dissection-bench.md`'s recipe rather than
+  debugging the bench.
 
-## 2. What the ticket asks, in two halves that want this order
+## 2. What the ticket asked, and where each part is now
 
-1. **The local clock counter** (ADR 0015 §5, the owner's 2026-11-21 mechanism): a `clocks` counter local
-   to the script, `+= 2` at each microcode line boundary the comments already mark, flushed into one
-   `await ClocksAsync(clocks)` at the start of the next bus access and once at the end; no `_own`, no
-   `_eaCharged`, nothing to reset. The table's surviving rows pass their value in as a parameter.
-   **Witness: the exact-clock column** (317 500 on MAME), plus `--clocks` grouped by shape, family by
-   family. The trap is that a family whose clocks came from the table and whose script does not yet charge
-   them goes short by 2/4/6 — so the order is table-row-by-table-row, each with its own corpus run.
-   `RESET`'s 128-clock row is the one entry with no script behind it — keep it until `#93`.
-2. **The vocabulary** — `FormatI`/`FormatII` as named types constructed by the transition that chooses
-   them, the four-way branch (`NMBA`'s bits 7:6 replaced by the condition unit's C1/C0, one arm per
-   condition Galibert names), and `A0`/`A0S`. Its witness is the *absence* of a behaviour change (the
-   corpus, the folds, the golden) — do not mix it into a timing commit.
+1. **The two word formats** — `FormatI(Ty)` and `FormatII(Nmba, Cbc)` in `M68000.Sequencer.cs`, each
+   constructed by the site that chooses the transition. The patent's other three Format I fields are
+   facts the tree states elsewhere (`FC` = `AccessClass`, `NMA` = the next statement, `C/I` = the queue's
+   shifts): the header names each, because a second name would be an alias.
+2. **The four-way branch** — `Branch(cbc)` → `(C1, C0)`; `FormatII.Target` substitutes them at bits 7:6.
+   The die's 21 codes are 15 variables (the six inverses compute their base's level; the inversion is the
+   row's slot order), minus `d4`/`d4'` — 19 members. `MUL`'s row is the one four-way reader.
+3. **The exception addresses** — `A0` is `NextByA0`, read by the dispatcher at a boundary; `A0S` has no
+   constructor: its two sites differ in the continuation (no frame, a group-0 frame), which is `#93`'s.
+4. **The wait-state rule** — `ClocksAsync`'s remarks: a microword is two clocks, a bus state four, and a
+   wait stretches that wait instead of costing a counter.
+
+The witness was the **absence** of a behaviour change, and it held: the corpus on both columns, the golden,
+the vectors and the fold pair byte-identical to the parent's (the after-record's table).
 
 Read before the first line: `research/m68000-silicon-implementation.md` §6–§8 (the microcycle rule and the
-two word formats), `design/cpu-scripts.md` (the MAME-name→C# table and the recipe), ADR 0015 §5, and
-`#88`/`#86` (the pins and the latches the sequencer names).
+two word formats), `design/cpu-scripts.md` (the MAME-name→C# table and the recipe), ADR 0015 §2, §5 and
+§10, and `#88`/`#86` (the pins and the latches the sequencer names).
 
-## 3. The bar to reproduce (`8a9c5b4`, measured 2026-12-06)
+## 3. The bar to reproduce (`90-sequencer`, measured 2026-12-06 16:00 UTC)
 
-`decode-golden` 65 536/65 536 (`Illegal` 19 721) · `decode-vectors` **60 167 / 60 167** (5 369 runtime,
-nothing counted apart) · census **0 / 0**, empty queue · MAME **317 500 / 317 500 state and
-exact-clock**, 127 files · CLK 863 265 / 1 000 060, per-file table identical to `3f99554` ·
-`cpu-surface` 0 divergences, `--families` 303 606/303 606 · folds `run.digest` `abaa6970…`,
-`run.stream` `781ad6cc…`, desktop 787, 39 077.2 pops a frame, 6 203 508 instructions, 6 799 exceptions,
-14 730 751 bus cycles · gate `runs/20261206T104846Z` (every row green, G8 6.30 of 6.66 at n 936 — **that
-row is `#81`'s and was not re-taken since**) · shape check `runs/20261206T130908Z` (child `7da0e3b` **+ a
-dirty tree**, so its numbers are not a commit's; it and `…131336Z` now live in `/opt/data/the-st/runs/`):
-corpus, folds and **interface** green, G8 red on the host (`#176`).
+`decode-golden` 65 536/65 536 (`Illegal` 19 721) · `decode-vectors` **60 167 / 60 167** (5 369 runtime) ·
+census **0 / 0**, empty queue · MAME **317 500 / 317 500 state and exact-clock**, 127 files · CLK
+**863 265 / 1 000 060** beside it (819 372 exact-clock, unmoved) · folds **`abaa6970…` / `781ad6cc…`** —
+the blessed pair, read by the gate's Debug `boot --frames 1400`: desktop executed 787, 39 077.2 pops a
+frame, 6 203 508 instructions, 6 799 exceptions, 14 730 751 bus cycles · at `--frames 800` the pair is
+`92d362bc…` / `524c2002…`, and it is identical on the parent and the branch · gate **PASS**
+`runs/20261206T153143Z` (G8 **5.67** of 6.66, 5.95 on the desktop, n 936, load 0.88) · `cpu-dissection`:
+`gen.py` + Release of both variants, and `check` replays 2 064 384 cycles to the same end state in
+A/B/C/D · shape check `scripts/cpu-shape-check.sh f6fdef2` **PASS** `runs/20261206T154532Z` — four rows:
+corpus both columns, the blessed folds, G8 median **+0.17 ms** (parent 6.56/5.90/5.68 against child
+6.13/5.86/6.14 over the run; desktop 6.90/6.17/5.87 against 6.45/6.34/6.25, 149 frames a side) inside the
+`parent + 0.3` rule, and the interface (cpu-surface frozen, `gen.py` + both variants). The earlier shape
+checks' two verdicts on one machine code (`…145606Z` PASS −0.17 ms, `…150336Z` FAIL +0.56 ms) are `#176`'s
+datum and are not re-litigated here.
 
 ## 4. Traps, named before the first line
 
-1. **A timing change moves the folds.** A change in *when* a bus cycle lands moves `run.digest` and
-   sometimes `run.stream` while the record counts are identical — quote the counts, and treat a moved fold
-   as the owner's re-bless decision, never as a bug to chase.
-2. **The exact-clock column is the ticket's only real proof**, and it is all-or-nothing per family: a
-   family that goes short by 2 reads as 2 500 red records, not as "nearly done".
-3. **Do not delete a table row before its script charges the same clocks**, and do not sweep the
-   `(op >> 6) & 3` sites with it: in the scripts they are *form* tests (a shift's memory form, `MOVEM`'s
-   size) and in `Timing.cs` a *shape* key — different questions that share one expression.
-4. **A script that charges inside the EA's 2 clocks double-charges** the `-(An)`/indexed classes; the
-   charge points are enumerated in the skill's `references/internal-clock-placement.md`, and a new one
-   must be added there, not in a comment.
-5. **Slices are methods and the corpus is 10 s**: commit each verified slice before the next (another
-   session's `git commit -a` on a shared tree sweeps uncommitted edits into its own commit).
-6. **The interface row is green again — from now on a red one is yours.** `tools/cpu-dissection` links
-   `src/TheST.Machine/Cpu/*.cs` by glob, compiles two generated variants and needs a capture for `check`;
-   a restructure that makes the bench unbuildable fails the gate for a reason that is not the machine's.
-   And **a task may never be an *expression* in the code of record**: `gen.py`'s C variant is a deletion,
-   so `return E;` inside a `void` method is rewritten but a `switch`/ternary over tasks is not. The repair
-   path, the capture recipe and the numbers are `references/dissection-bench.md`.
-7. **G8 cannot be graded while another session boots on this host** (`#176`): two runs of one tree,
-   minutes apart, read −1.06 and +0.91 ms medians, while parent *and* child sat at 7.0–7.4 ms against a
-   6.66 ms budget. Before the three pairs, `ps -eo pid,args | grep validation-harness`, wait for a quiet
-   box, and quote the **parent's absolute** beside the child's.
-8. **`#88`/`#86`'s latches are the state the vocabulary names** — do not invent a sequencer object for
-   them; ADR 0015 §2's rule is that a nested type is a place, not a name.
+1. **The folds are the witness, and this half must not move them.** `abaa6970…` / `781ad6cc…` with the
+   desktop executed at 787 — quote both, quote `instructions`/`bus_cycles` so a moved fold cannot be read
+   as a workload change, and **quote the command**: that pair is the gate's `--frames 1400` boot's;
+   `boot --frames 800` reads `92d362bc…` / `524c2002…`, and the shape check compares parent ↔ child
+   there.
+2. **G8 cannot be graded while another session boots on this host** (`#176`, filed with numbers): three
+   sibling worktrees are live today, and identical code reads deltas of −0.37 … +0.82 ms. Before the three
+   pairs, sample `ps -eo **exe**` — not `ps -eo args | grep`, which matches its own pipe and reads "busy"
+   forever — wait for a quiet box, and quote the **parent's absolute** beside the child's.
+3. **Do not give the vocabulary a state it does not have.** ADR 0015 §2: a nested type is a *place*, not a
+   name, and `#88`/`#86`'s latches are the state the vocabulary names — a `FormatI` is constructed by the
+   transition that emits it, never stored on the chip.
+4. **A task may never be an *expression* in the code of record** (`#172`): `tools/cpu-dissection` links
+   `src/TheST.Machine/Cpu/*.cs` by glob and its generated C variant deletes `await`, so a `switch`/ternary
+   over tasks is not expressible. A statement per case.
+5. **Slices are methods and the corpus is 10 s**: commit each verified slice before the next — a live
+   session's `git commit -a` on a shared clone sweeps uncommitted edits into its own commit.
+6. **The interface row is green — from now on a red one is yours.** `gen.py` plus a Release build of both
+   generated variants is that row; the repair path is `references/dissection-bench.md`.
 
 ## 5. Reading list
 
-`#90`'s body (the scope, the Done clause, the traps) · `#82` (the campaign and the map) · `#88`, `#86`,
-`#87`, `#85` (the pins, the latches, the address machine, the frozen surface) · ADR 0015 §5 ·
-`research/m68000-silicon-implementation.md` §6–§8 · `design/cpu-scripts.md` (note: it still points at
-`M68000.Micro.cs`, which no longer exists — the vocabulary lives in `M68000.ControlStores.cs`) · `#172`
-(PR #175) and `docs/handoffs/the-st-81-after-the-movem-classes.md` · `tools/cpu-dissection/README.md` ·
+`#90`'s body and its comment of 2026-12-06 (the timing half's census, slices and witnesses) · `#82` (the
+campaign and the map) · `#88`, `#86`, `#87`, `#85` (the pins, the latches, the address machine, the frozen
+surface) · ADR 0015 §2, §5, §5.1, §10 · `research/m68000-silicon-implementation.md` §6–§8 ·
+`design/cpu-scripts.md` (the recipe — it no longer points at a deleted file) · `#172` (PR #175) ·
+`docs/handoffs/the-st-90-after-the-status-immediates.md` · `tools/cpu-dissection/README.md` ·
 `references/dissection-bench.md` · `#176` (the G8 host).

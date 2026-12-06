@@ -406,14 +406,6 @@ public sealed partial class M68000
     void AuPlusOne() => _au++;
 
     /// <summary>
-    /// The branch variable `auz`: the adder's **six low bits** are zero (`mulm4`'s <c>!(m_au &amp; 0x3f)</c>).
-    /// Six, not sixteen, because the loop counter is an address: the die tests the bits a small address
-    /// would carry, which is why a loop of sixteen iterations starts at 15 and ends when the low six bits
-    /// wrap.
-    /// </summary>
-    bool AuZeroOnSixBits => (_au & 0x3F) == 0;
-
-    /// <summary>
     /// The adder taking back the **consumed** position after a loop has used it as a counter: the PC
     /// register's copy, less one word. `_pc` is where the instruction stream had fetched up to when the
     /// loop began (a fetch state, measured as the consumed position + 2), and the loop issues no fetch,

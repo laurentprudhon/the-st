@@ -124,7 +124,7 @@ because the loop counts are already the microcode's.
 |---|---|---|
 | three PLAs on the instruction register: `A1`, `A2`, `A3` | `Decode.A1` is the entry ("is this yours"); `Decode.A2` answers after an immediate (`(AluLong Operation, ImmediateFeed Feed)`) and `Decode.A3` after an effective address (`EaUse`), both keyed on the instruction register, and the plane's other two outputs are `Decode.Ioc` and `Decode.Priv` — the golden's trap column prints those two rather than re-deriving them. `A3` answers `None` for a family with two addresses: the per-address phase is the script's own state until the IRD bank names it | **aligned**, with the phase caveat |
 | 149 `A1` terms, 129 opcode-keyed + 20 EA-keyed | `Decode`'s predicates: 78 families, the EA-keyed part implicit in the scripts' EA machine | **difference** (functional, not tabular) |
-| `A0` (exception at a boundary) and `A0S` (reset/bus error/address error) | none — `EnterExceptionAsync` is called from the boundary and from the fault sites | **difference** |
+| `A0` (exception at a boundary) and `A0S` (reset/bus error/address error) | `NextByA0`/`NextByA1` are the boundary's two sources and the dispatcher reads which (`M68000.Sequencer.cs`); `A0S` has no constructor — its two sites (`ResetSequenceAsync`, `TakeFaultAsync`) differ in their continuation, not in a value | **aligned in kind** (the choice is named; `A0S` is a *when*) |
 | a 10-bit address addressing both ROMs | n/a | n/a |
 | the physical row order is scrambled | n/a | n/a |
 
@@ -133,8 +133,8 @@ because the loop counts are already the microcode's.
 | claim | code | verdict |
 |---|---|---|
 | 544 × 17 words, two formats | no table: the scripts are the expansion (ADR 0015 §10 refuses the interpreter) | **aligned by construction** |
-| Format I: `FC`, `NMA`, `C`/`I`, `TY` | n/a — no next address; a script's sequence is the C# statement order | **difference** (by design) |
-| Format II: 5-bit `CBC`, `NMBA`, 4-way branch | the branch logic is `Condition(...)` in C#; a conditional script is an `if` | **difference** (by design) |
+| Format I: `FC`, `NMA`, `C`/`I`, `TY` | `FormatI(Ty)`: the transition the choosing site constructs (`NextByA1`/`NextByA0`) and the dispatcher reads; `FC` is the access's own `AccessClass`, `NMA` the next statement, `C`/`I` the queue's shifts | **aligned in kind** (the source is a value; the address is the code) |
+| Format II: 5-bit `CBC`, `NMBA`, 4-way branch | `FormatII(Nmba, Cbc)` + `Branch(cbc)` → `(C1, C0)`: the die's 21 codes as 19 members over 14 variables, asked by the loops that branch (`MUL`'s row is the four-way one — `Target` — and `cc`'s fourteen conditions are one arm) | **aligned in kind** |
 | the four-character access label (class × mode × type) | implicit: `ClocksAsync(n, prefetch:)`, `ReadProgramAsync`, `ReadOperandProgramAsync`, `IdleAsync` | **difference** — no named access class |
 | wait states and the access label drive bus timing | see §6.1 | **difference** |
 

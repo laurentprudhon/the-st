@@ -77,16 +77,6 @@ public sealed partial class M68000 : Chip
     // program counter rather than a data access
     ushort _opcode;
 
-    // ---- the internal clock (ADR 0009 §3, choice 3 of LENGTH.md §7) -------------------------
-    /// <summary>The instruction's own clocks, charged before its closing fetch. Set from the opcode by
-    /// <see cref="InstructionOwnClocks"/> and overridden by the data-dependent families once they have
-    /// read their operand.</summary>
-    int _own;
-
-    /// <summary>True once the effective address has charged its 2 clocks: an instruction charges them
-    /// once however many of its operands predecrement or index.</summary>
-    bool _eaCharged;
-
     bool _faultWrite;
     bool _faultIsFetch;
     bool _addressError;
@@ -323,6 +313,17 @@ public sealed partial class M68000 : Chip
     /// delay is therefore armed as a date on the answer wire, which has nothing pending at that moment,
     /// so the machine advances in step and the CPU resumes at exactly <c>Clock + n × 4</c> ticks.
     /// </para>
+    ///
+    /// <para>
+    /// <b>The charge is a floor, and the bus stretches it</b> (`m68000-silicon-implementation.md`
+    /// §6.1): a microword is one microcycle — two clocks — and one that must complete a bus operation
+    /// is four. A <b>wait state</b> does not cost a counter of its own: the sequencer holds the
+    /// microword at the end of its microcycle until the bus cycle reaches its last state, so every wait
+    /// lengthens *this* wait by a full period. That is why the number here is what the script's states
+    /// spend and never a measured instruction length: `Cycle`'s
+    /// <c>WaitFor(Wires.Answer)</c> resumes the core at the answer's own instant, so a slow
+    /// memory's delay lands in the state that asked for the access.
+    /// </para>
     /// </summary>
     /// <param name="prefetch">
     /// Whether an idle clock may be spent on the pipeline's prefetch — the hardware's own use of one,
@@ -471,34 +472,6 @@ public sealed partial class M68000 : Chip
         bool extend = (_sr & FlagX) != 0;
         SetSubFlags(source, destination, result, size);
         _sr = (ushort)(extend ? _sr | FlagX : _sr & ~FlagX);
-    }
-
-    bool Condition(int condition)
-    {
-        bool c = (_sr & FlagC) != 0;
-        bool v = (_sr & FlagV) != 0;
-        bool z = (_sr & FlagZ) != 0;
-        bool n = (_sr & FlagN) != 0;
-
-        return condition switch
-        {
-            0 => true,                 // T
-            1 => false,                // F
-            2 => !c && !z,             // HI
-            3 => c || z,               // LS
-            4 => !c,                   // CC
-            5 => c,                    // CS
-            6 => !z,                   // NE
-            7 => z,                    // EQ
-            8 => !v,                   // VC
-            9 => v,                    // VS
-            10 => !n,                  // PL
-            11 => n,                   // MI
-            12 => n == v,              // GE
-            13 => n != v,              // LT
-            14 => !z && (n == v),      // GT
-            _ => z || (n != v),        // LE
-        };
     }
 
     // ---- the bus -------------------------------------------------------------------------
@@ -970,12 +943,6 @@ public sealed partial class M68000 : Chip
         // rrgl2 (278)  m_ird = m_ir; m_da[rx] = m_at; alu_and(high16(m_da[ry]), 0xffff); read at m_aob4
         if (!_busFaulted)
         {
-            if (_own > 0)
-            {
-                await ClocksAsync(_own, prefetch: true);
-                _own = 0;
-            }
-
             if (!_trailingFetched)
             {
                 _trailingFetched = true;
@@ -1397,8 +1364,6 @@ public sealed partial class M68000 : Chip
             // not be the thing that answers for the instruction it follows
             Emulator.LastFrameVector = 0;
 #endif
-            _own = 0;
-            _eaCharged = false;
             _faultProgram = false;
             _frameFetchPcDeclared = false;
 
