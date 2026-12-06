@@ -50,7 +50,10 @@ worktree — the symlinks are the whole fix, and they must not be committed.
 - **The bench builds and replays again** (`#172`): `tools/cpu-dissection` speaks the machine's
   `ISimAwaiter`/`ISimContinuation` contract, `gen.py` knows `SimTask`, and `check` replays a 120-frame
   capture (2 064 384 cycles) to the same end state in all four variants. Its numbers are re-based in
-  `tests/performance/FINDINGS.md` §15 (A−B 104.5 ns a cycle against 421 before `#168`).
+  `tests/performance/FINDINGS.md` §15 (A−B 104.5 ns a cycle against 421 before `#168`). The working capture
+  lives at `/opt/data/cache/dissect-172` and belongs to **`8a9c5b4`**: the first timing slice makes it
+  stale, and a stale trace is supposed to throw at the first divergent instant — re-take it with
+  `references/dissection-bench.md`'s recipe rather than debugging the bench.
 
 ## 2. What the ticket asks, in two halves that want this order
 
