@@ -1,18 +1,22 @@
 > **EXECUTED — #161 is CLOSED** (2026-12-06)
 >
-> Landed on `161-wiring` by **`c8c64dc`**: `src/TheST.Emulator/View/FrameSnapshot.cs` (the picture and the
-> block as one value, each half a copy of the chip's committed state with its own first tick and count),
-> the two committed copies in the chips (`Video.Frame` at the last group of the last active line,
+> Landed on `161-wiring` by **`1a01f2e`** (rebased from `c8c64dc` onto `1c4c95c`, #163's bus wires — no
+> conflict; the tip's `validate.log` is the rebased run): `src/TheST.Emulator/View/FrameSnapshot.cs` (the
+> picture and the block as one value, each half a copy of the chip's committed state with its own first tick
+> and count), the two committed copies in the chips (`Video.Frame` at the last group of the last active line,
 > `Sound.Block` at the frame boundary), the requester's date made `Math.Min(_nextSample, _blockStart +
 > Ticks.Frame)` — a *sounding* chip had never armed the frame boundary and published up to a sample late —
 > and `check-view`'s eight new rows (**66 → 74**). `check-sound` keeps its **107**, now reading the published
 > block; the decode, the port-A drives and D2 were already green and are quoted, not re-wired.
 >
-> **Gate `runs/20261206T081623Z`, exit 0** on the pushed tree — every row green, `sound: 107`, `view: 74`,
-> the boot to the desktop at 787, G8 `frame_mean_ms=5.81` of `frame_budget_ms=6.66` (`frame_n=936`, 39 077.2
+> **Gate `runs/20261206T132008Z`, exit 0**, 0 `FAIL` lines, on the rebased tip — every row green,
+> `sound: 107`, `view: 74`, `bus: 17` (#163's row, green in this tree too), the boot to the desktop at 787,
+> G8 `frame_mean_ms=5.94` of `frame_budget_ms=6.66` (`frame_mean_on_desktop_ms=6.20`, `frame_n=936`, 39 077.2
 > pops a frame, 2.49 a bus cycle), and **the canonical pair unmoved** from #171's bless:
 > `digest_sha256=0eb8eb6f…`, `stream_sha256=39b7a60b…`, instructions 6 203 510, desktop 787, bus 14 730 748.
 > The gate's stdout is saved in the run directory (`validate.log`) so its rows can be re-read, not retyped.
+> (The first run, `runs/20261206T081623Z` on the pre-rebase tree, read the same pair and G8 5.81; the host
+> rebooted mid-run of the first rebased attempt, which is why the stamp above is the second.)
 >
 > **The brief's premise 2 was half wrong, and it is the session's finding**: the design's "one frame
 > snapshot" holds for 148 frames and then the grids part — the block's frame is ADR 0001's 640 000 ticks,
