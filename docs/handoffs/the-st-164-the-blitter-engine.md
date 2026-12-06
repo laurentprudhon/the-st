@@ -1,7 +1,7 @@
 > **EXECUTED — #164 is CLOSED** (2026-12-06). The engine landed in six commits: `f93a66f` (the
 > register file, the loop and the window, with `check-blitter`), `921a216` (the byte fields on their own
 > strobes — a premise the ticket and design §2 had wrong), `1d2d7ea` (the class-1 figure beside the
-> timetable), `9464957` (the line-end Y row and the byte row the mutation campaign found green),
+> timetable), `52169fd` (the line-end Y row and the byte row the mutation campaign found green — `9464957` before the rebase),
 > `c71a294`/`87867b1` (the record and the stamp).
 >
 > **The gate**: `runs/20261206T133528Z`, the script's own `PASS`, **1 218 `ok` rows**, G8 **6.18 ms** a
