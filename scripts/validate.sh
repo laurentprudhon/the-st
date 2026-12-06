@@ -488,6 +488,18 @@ else
     bad "decode-golden: the table differs from tests/680x0/decode-golden.txt — see $stampdir/decode-golden.log"
 fi
 
+# ---- the exception the machine takes (#154) -----------------------------------------------
+# The golden's trap column is the decode's static answer; this row is the machine's, one step per
+# word: the vector `EnterExceptionAsync` gave, against `Decode.Vector`. The runtime-decision
+# families (CHK, DIV, TRAPV, the branches) and MOVEM — #81's class list — are counted apart in the
+# row's own line, so the exclusion is visible at every run. Debug only, like the row above.
+step "decode-vectors — the exception the part takes, per word, against the decode's own vector (#154)"
+if harness Debug decode-vectors | tee "$stampdir/decode-vectors.log"; then
+    ok "decode-vectors: $(grep -oE '[0-9,]+ / [0-9,]+ words take' "$stampdir/decode-vectors.log" | tail -1)"
+else
+    bad "decode-vectors: a word takes a vector other than the decode's — see $stampdir/decode-vectors.log"
+fi
+
 # ---- the core's public surface (ADR 0015 §1, #85) ---------------------------------------
 # The chip's declared surface is the programmer's model, four nested types and one verb — asserted by
 # reflection against the ADR's list, in both directions (a member it names and the type lacks, a public

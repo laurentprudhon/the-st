@@ -838,13 +838,18 @@ public sealed partial class M68000
         /// <summary>
         /// **IOC** — the invalid-opcode signal (vector 4): the word no `A1` term claims.
         /// <para>
-        /// What the plane does not carry yet, and it is a fidelity gap rather than a shape one: the die's
-        /// A3 terms are per (operation, address class), so an <em>unalterable</em> destination — mode 001,
-        /// or mode 111 with a register the table has no write form for — has no term and raises IOC. This
-        /// plane has no term for that either, so `0x8180` (`OR.l D0,A0`) answers `Or` and no trap where the
-        /// part raises vector 4, and its script returns without doing anything. Every write-form family
-        /// shares the class; it is one ticket, not one family, and FINDINGS row 92 has the count: **9 796
-        /// words** of the 65 536.
+        /// "No term" is the die's sense of it, not the line's: `A1` answers a family only when the
+        /// operation's term list carries the word's **effective-address class and size**, which is what
+        /// `#154` transcribed out of the listing into the `Enter…` groups (the four sets above). So
+        /// `0x8180` (`OR.l D0,A0`) answers `Illegal` — mode 001 is not a destination of `OR`'s
+        /// `Dn,<ea>` direction — and `0x7100` (`MOVEQ` with bit 8 set) and `0x4AFC` (the canonical
+        /// `ILLEGAL`) do too. The dispatch takes this signal at the decode
+        /// (`DispatchInstruction`'s first branch), which is `S_ILLEGAL`'s position in the microcode.
+        /// </para>
+        /// <para>
+        /// The class lists are the listing's, family by family: **9 796** words of the 65 536 answered a
+        /// family and take vector 4 on the part before `#154`, and after it the decode's answer and the
+        /// listing's agree on every word but `MOVEM`'s 212, which are `#81`'s (FINDINGS row 92).
         /// </para>
         /// </summary>
         internal static bool Ioc(ushort opcode) => A1(opcode).Family == Family.Illegal;
@@ -1012,8 +1017,11 @@ public sealed partial class M68000
         /// <para>
         /// The effective-address arms below are the term lists of the families whose scripts raise the
         /// trap themselves: `JMP`/`JSR`'s control-transfer classes, `MOVEM`'s two directions, `TAS` and
-        /// `NBCD`'s data-alterable classes. The rest of the plane's per-operation class list — the
-        /// 9 796 words of FINDINGS row 92 — belongs to `#154`; `Ioc` says so out loud.
+        /// `NBCD`'s data-alterable classes. Since `#154` those classes are the decode's own answer too
+        /// (the `Enter…` groups carry the same listing terms), so the word never reaches the script that
+        /// refuses it; the arms stay because they are *this* function's answer for a word whose family is
+        /// legal and whose vector is not — and `MOVEM`'s is still the only one a script has to raise
+        /// (`#81`).
         /// </para>
         /// </summary>
         internal static ExceptionVector Vector(ushort opcode)
