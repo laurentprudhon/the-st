@@ -129,14 +129,33 @@ public sealed partial class M68000
         /// `$1`–`$3`: **MOVE and MOVEA**, the destination's mode field saying which. The only group whose
         /// decoded fields are the *destination* in `Mode`/`Register` and the source in
         /// `SourceMode`/`SourceRegister` (the manual's own reading for this family).
+        /// <para>
+        /// The class lists are the listing's, per line (#154): the destination is `dd` plus the
+        /// memory-alterable set (`aid`, `aipd`, `paid`, `dad`, `dais`, `adr16`, `adr32`) — never `as`,
+        /// which is MOVEA's `ad` — and the source is every class but `An` (a source for the word and
+        /// long forms only: `move.b as` has no term) and mode 7's last three registers. `movea.b` is
+        /// not an encoding at all: line 1's destination mode 1 has no term.
+        /// </para>
         /// </summary>
         static Decoded EnterMove(ushort opcode)
         {
             int line = Line(opcode);
             int moveSize = line == 0x1 ? 0 : line == 0x3 ? 1 : 2;
-            Family family = ((opcode >> 6) & 0x7) == 1 ? Family.Movea : Family.Move;
-            return new Decoded(family, line, moveSize, opcode & 0x7, (opcode >> 9) & 0x7,
-                               (opcode >> 3) & 0x7, opcode & 0x7, 0);
+            int destinationMode = (opcode >> 6) & 0x7;
+            int destinationRegister = (opcode >> 9) & 0x7;
+            int sourceMode = (opcode >> 3) & 0x7;
+            int sourceRegister = opcode & 0x7;
+            bool addressDestination = destinationMode == 1;
+
+            bool source = (sourceMode != 1 || line != 0x1) && (sourceMode != 7 || sourceRegister <= 4);
+            bool destination = addressDestination ? line != 0x1 : DataAlterable(destinationMode, destinationRegister);
+
+            Family family = source && destination
+                ? (addressDestination ? Family.Movea : Family.Move)
+                : Family.Illegal;
+
+            return new Decoded(family, line, moveSize, destinationMode, destinationRegister,
+                               sourceMode, sourceRegister, 0);
         }
 
         /// <summary>
@@ -410,6 +429,42 @@ public sealed partial class M68000
             _ when (opcode & 0xFFC0) == 0x4EC0 => Family.Jmp,
             _ => Family.Illegal,
         };
+
+        // ---- the listing's class lists: what each operation form claims (#154) -------------------
+        //
+        // `research/vendor/m68000/m68000.lst` — the listing this core is transcribed from — states the
+        // legal effective-address class of every operation form, as operand names (`ds` Dn, `as` An,
+        // `ais` (An), `aips` (An)+, `pais` -(An), `das` (d16,An), `dais` (d8,An,Xn), `adr16` (xxx).W,
+        // `adr32` (xxx).L, `dpc` (d16,PC), `dpci` (d8,PC,Xn), `imm` #). `A1` reads that table coarsely:
+        // a term per operation, not per class, which is why the class-invalid words used to be named a
+        // family and run. These four sets are the transcription of those names, and they are what the
+        // `Enter…` groups answer `Family.Illegal` from — the decode's class plane, not a second table
+        // beside it (`decode-golden`'s family and trap columns are the witness, per word).
+        //
+        // The sets are the listing's own, not the manual's:
+        //   · `ds` + memory alterable = every write form's destination (`dd`, `aid` … `adr32`);
+        //   · memory alterable alone = `Dn,<ea>`'s destination and a shift's memory form (no `ds`);
+        //   · the source set of `<ea>,Dn` — every class but `as` and mode 7's reserved three;
+        //   · the same set **with** `as`, for the three families whose word and long forms carry it
+        //     (`add.w as dd`, `cmp.l as dd`, `sub.w as dd` — byte forms do not).
+
+        /// <summary>`ds`, `ais`, `aips`, `pais`, `das`, `dais`, `adr16`, `adr32` — mode 0, 2–6, and mode
+        /// 7's first two registers: every class a write form accepts as its single operand.</summary>
+        static bool DataAlterable(int mode, int register) =>
+            mode is 0 or 2 or 3 or 4 or 5 or 6 || (mode == 7 && register <= 1);
+
+        /// <summary>The same set without `ds` — what the `Dn,<ea>` direction and a shift's memory form
+        /// write: mode 2–6 and mode 7's `adr16`/`adr32`.</summary>
+        static bool MemoryAlterable(int mode, int register) =>
+            mode is 2 or 3 or 4 or 5 or 6 || (mode == 7 && register <= 1);
+
+        /// <summary>The two-operand forms' `&lt;ea&gt;,Dn` source: every class but `as` (mode 1) and mode
+        /// 7's reserved three (`dpc`/`dpci`/`imm` are registers 2–4 and are legal sources).</summary>
+        static bool DataSource(int mode, int register) => mode != 1 && (mode != 7 || register <= 4);
+
+        /// <summary>`DataSource` plus `as` — ADD/SUB/CMP's word and long forms, whose listing carries
+        /// `as dd` (an address register is a source for the word and long sizes only, never a byte).</summary>
+        static bool DataOrAddressSource(int mode, int register) => mode != 7 || register <= 4;
 
         /// <summary>
         /// The seven terms the part's decode table carries for LEA — `(An)`, `(d16,An)`, `(d8,An,Xn)` and
