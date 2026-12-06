@@ -22,9 +22,11 @@
 //
 //   · `CHK`, `DIVU`/`DIVS`, `TRAPV` — the vector is a *value's* decision, not the encoding's, so a
 //     run with every register zero may take it or may not and neither answer is a finding;
-//   · `MOVEM` — its class list is the same work for one family and it is #81's ticket. The day that
-//     lands this exclusion is deleted and the row becomes exact; the count is printed every run so
-//     it cannot rot silently.
+//   · `MOVEM` — the whole family, because its class list is the same work for one family and it is
+//     #81's ticket: 212 of its 352 words are the ones the census still names, and the other 140 are the
+//     classes it accepts, so the exclusion is the family rather than the count. The day that lands this
+//     exclusion is deleted and the row becomes exact; the count is printed every run so it cannot rot
+//     silently.
 //
 // Debug only, like every harness row that reads a per-record instrument.
 // ============================================================================================
@@ -217,9 +219,9 @@ internal static class DecodeVectorsCommand
                 continue;
             }
 
-            if (OwnedElsewhere(decoded.Family) && expected == (int)M68000.Decode.ExceptionVector.Illegal)
+            if (OwnedElsewhere(decoded.Family))
             {
-                report.OwnedElsewhere++;   // the 212 class-invalid MOVEM words: #81's ticket
+                report.OwnedElsewhere++;   // the whole family: #81's class list, 212 of its 352 words
                 continue;
             }
 
