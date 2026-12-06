@@ -318,7 +318,10 @@ public sealed partial class M68000
                     if ((opcode & 0xFFF8) == 0x48C0) return Make(opcode, Family.Ext, 2);
                     if (IsScriptedMovemStore(opcode))
                     {
-                        return Make(opcode, Family.Movem, MovemSize(opcode));
+                        // the store arm's class list, the same arm's set as the load's (#81): the
+                        // dispatch still claims the block by mask, the decode answers the encoding
+                        return Make(opcode, MovemEaEncoded(opcode) ? Family.Movem : Family.Illegal,
+                            MovemSize(opcode));
                     }
 
                     // the EA-keyed group, second term: PEA — after MOVEM, because the two share $48xx
@@ -1068,14 +1071,22 @@ public sealed partial class M68000
         }
 
         /// <summary>
-        /// `MOVEM`: the two directions have different class lists — the load adds `(An)+`, the store
-        /// adds `-(An)`, and the PC-relative forms exist only in the load direction.
+        /// `MOVEM`: **the arm's whole set, the encoding's `1s` bit included** — the two directions have
+        /// different class lists (the load adds `(An)+`, the store adds `-(An)`, and the PC-relative
+        /// forms exist only in the load direction), and both carry bit 7. That bit is the encoding's own
+        /// `1s` and not a class: `0x4C00`–`0x4C7F` has a legal load class and no `1s`, and the part has
+        /// no term for it, so a class test alone let the walk run over an address the EA machine had
+        /// built for a class the encoding does not name (`#81`). It belongs to this set, not to the
+        /// class lists: `IsScriptedMovem`'s `0xFF80` mask carries it for free, which is why the fix is
+        /// here and not in that mask — the mask answers *which block claims a word*, this answers
+        /// *whether the encoding is the instruction at all*.
         /// </summary>
         static bool MovemEaEncoded(ushort opcode)
         {
             int mode = (opcode >> 3) & 0x7;
             int register = opcode & 0x7;
             bool load = (opcode & 0x0400) != 0;
+            if ((opcode & 0x0080) == 0) return false;          // the 1 in `1s`: no MOVEM without it
             return mode switch
             {
                 2 or 5 or 6 => true,
