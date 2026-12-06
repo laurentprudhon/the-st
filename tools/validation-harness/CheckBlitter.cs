@@ -584,7 +584,7 @@ internal static class BlitterChecks
         const int Words = 20 * 800;
         Check(Words == 16_000, "a full screen is 20 words a line × 800 lines × one plane-run", $"{Words} words");
 
-        (long Span, long Accesses, long Writes) Run(long at, int hop, int lop, ushort mask, bool hog)
+        (long Span, long Accesses, long Writes, long Records) Run(long at, int hop, int lop, ushort mask, bool hog)
         {
             var bench = new Bench().Stop();
             bench.Run(at);
@@ -594,12 +594,21 @@ internal static class BlitterChecks
                 source: SourceAddress, dest: DestAddress + 0x10000);
             bench.Run(start + 3_000_000);
 
-            return (bench.Chip.CompletedAt - start, bench.Chip.Accesses, bench.Chip.Writes);
+            // the whole stream, not the ring's tail: `Overwritten` counts what retention pushed out
+            long records = 0;
+            foreach (Channel net in new[] { Wires.Br, Wires.Bg, Wires.Bgack })
+            {
+                ValueLog log = bench.Machine.Engine.Log(net);
+                records += log.Overwritten + log.Count;
+            }
+
+            return (bench.Chip.CompletedAt - start, bench.Chip.Accesses, bench.Chip.Writes, records);
         }
 
-        (long fillSpan, long fillAccesses, long fillWrites) = Run(200, hop: 0, lop: 0, mask: 0xFFFF, hog: true);
-        (long copySpan, long copyAccesses, _) = Run(2_000, hop: 2, lop: 3, mask: 0xFFFF, hog: true);
-        (long maskedSpan, long maskedAccesses, _) = Run(2_000, hop: 2, lop: 3, mask: 0x00FF, hog: true);
+        (long fillSpan, long fillAccesses, long fillWrites, long fillRecords) =
+            Run(200, hop: 0, lop: 0, mask: 0xFFFF, hog: true);
+        (long copySpan, long copyAccesses, _, long copyRecords) = Run(2_000, hop: 2, lop: 3, mask: 0xFFFF, hog: true);
+        (long maskedSpan, long maskedAccesses, _, _) = Run(2_000, hop: 2, lop: 3, mask: 0x00FF, hog: true);
 
         // the accesses at four clocks each, plus the acquisition: a request 4 clocks after the write
         // and the acknowledge 4 clocks after the grant — 32 ticks, an interval and not a deadline
@@ -619,6 +628,7 @@ internal static class BlitterChecks
             $"measured {fillSpan / 32_000.0:0.00} / {copySpan / 32_000.0:0.00} / {maskedSpan / 32_000.0:0.00} ms "
             + $"for {fillAccesses} / {copyAccesses} / {maskedAccesses} accesses ({fillWrites} words filled)");
 
+
         // the shared mode: the blitter's 64 accesses then the guest's own 64, so the same screen
         // takes the blitter's time plus the guest's — the manual's "twice as long as in hog mode"
         var shared = new Bench().BusyLoop();
@@ -632,10 +642,27 @@ internal static class BlitterChecks
         long sharedAccesses = shared.Chip.Accesses;
         long yields = shared.Chip.Yields;
 
+        long sharedRecords = 0;
+        foreach (Channel net in new[] { Wires.Br, Wires.Bg, Wires.Bgack })
+        {
+            ValueLog log = shared.Machine.Engine.Log(net);
+            sharedRecords += log.Overwritten + log.Count;      // the whole stream, not the ring's tail
+        }
+
         Check(sharedAccesses == Words * 2 && !shared.Chip.Busy && sharedSpan > copySpan * 2,
             "shared, the same screen needs the guest's own turns: the blitter's 64 accesses, then the guest's",
             $"{sharedAccesses} accesses in {sharedSpan / 32_000.0:0.0} ms against {copySpan / 32_000.0:0.0} ms hogged, "
-            + $"{yields} window(s) given back");
+            + $"{yields} window(s) given back — the manual's nominal 32.0 ms is the guest at four clocks an access, "
+            + "and this bench's `move.w`/`bra` loop costs more");
+
+        // The class-1 figure for a running blit: reported, never gated (ADR 0019's consequence — a blit is
+        // not idle traffic, so the catalogue's ≈4 734 records a frame is the desktop's *idle* number and
+        // G5's row becomes workload-dependent). Hogged, the whole screen is one ownership change; shared,
+        // it is one a 64-access window, which is the number the design quotes.
+        Console.WriteLine(
+            $"   note  the class-1 figure: shared, the copied screen is {sharedRecords} ownership record(s) for "
+            + $"{sharedAccesses} accesses = {(double)sharedRecords / sharedAccesses:0.000} a word, six a window; "
+            + $"hogged, the same screen is {copyRecords} record(s) — one window, because HOG gates the timeout");
 
         Console.WriteLine();
     }
