@@ -7,7 +7,9 @@ it passes to the System Control Unit. It owns no line mode, no mask arithmetic a
 
 **Status**: design note (2026-12-03), from ticket
 [#30](https://github.com/laurentprudhon/the-st/issues/30)'s rulings and
-[ADR 0019](../docs/adr/0019-the-bus-is-owned-in-turns.md). Study:
+[ADR 0019](../docs/adr/0019-the-bus-is-owned-in-turns.md). **As built 2026-12-06 (#164)**: §2–§7 are
+the code (`src/TheST.Machine/Chips/Blitter.cs`) and `check-blitter` grades them row for row; §8's
+decode is still #165's. Study:
 [`research/blitter-implementation.md`](../research/blitter-implementation.md) §1, §3, §4, §6, §8.
 Board: [`design/board-inventory.md`](../design/board-inventory.md) §3.2. Open measurements:
 [#103](https://github.com/laurentprudhon/the-st/issues/103).
@@ -152,6 +154,57 @@ harness's own entry points in the meantime.
 The flip is its own commit and its witness is a **pixel-identical desktop**: the same TOS, before and
 after, draws the same frame, and a difference localises the bug by its shape — a whole column is the end
 mask, the last word of every line is B5, a diagonal edge is the skew.
+
+## 8.1 As built (#164), and the choices the code had to make
+
+> **Landed 2026-12-06 (#164).** `Chips/Blitter.cs` holds §2–§7; `check-blitter` (95 assertions) grades
+> them, the boot pair is **unchanged** (`0eb8eb6f…` / `39b7a60b…`, `instructions` 6 203 510, desktop
+> 787), and the decode is still shut. What follows is what the prose left open, written down where the
+> next stage reads it.
+
+- **One word is one register-file location, and two byte registers are its halves.** `$FF8A3A` is
+  `HOP` above and `LOP` below; `$FF8A3C` is `BUSY`/`HOG`/`SMUDGE`/line above and
+  `FXSR`/`NFSR`/`SKEW` below — the RTL's own read mux (`stBlitter.sv`, `ioOut`). §2's *word-only* rule
+  therefore makes a lone write at `$3D` an **odd address and a dropped access**: software reaches the
+  skew byte through the word at `$3C`, and `Register` (the harness's door until #165) takes the byte
+  offset of the word.
+- **The loop's per-word progress is state, not arithmetic.** Which access a word is on — `FXSR`'s
+  extra read, the source read, the destination read, the write — is four flags that survive the bus
+  going back, so a window's release may fall inside a word and the resume costs no second read
+  (measured: `check-blitter`'s pause row, one source read across 0 → 1 → 0 → 1).
+- **The window counts both masters' `AS` edges, and the yield waits for the counter to wrap.** The
+  counter is reset only while `BUSY` is clear (`stBlitter.sv`: `if (!busy) tmoCntr <= 0`), so at 64 the
+  chip gives the bus back and re-requests when the counter passes 128 — i.e. after the other master's
+  own 64 accesses. Two consequences, both measured: a CPU access inside the four-clock latency makes
+  the first window 63 (B1, `check-blitter`'s scripted-edge row), and a **halted** guest stalls a shared
+  blit, which is why the manual's restart loop polls `BUSY` and a HOG blit completes behind a `STOP`.
+  A pause resets the counter with `BUSY`.
+- **The handshake's intervals.** `BR` goes up four clocks after the control write, `BGACK` four clocks
+  after the grant, and the release four clocks after the last access — intervals computed from state,
+  never a `nextDeadline` (ADR 0019 §7). Politeness is read off the net's level with this chip's own
+  driver out of it, and the cursor is taken **before** the level is read so a release that lands in
+  between is not missed.
+- **A master's word cycles are not records.** The blitter performs its access through
+  `SystemControlUnit.MasterWordCycle` — the same decode the CPU's cycles use, one word of RAM or ROM
+  per access, a faulted cycle answering 0 — and publishes nothing on `Wires.Bus`, exactly as the disk
+  burst's eight words go unrecorded (`design/crossings.md` §5). The crossings a blit costs are the six
+  ownership records a window.
+- **`INT` is a pin level, driven, never a wire.** `Pads.INT` answers `BUSY`, and every `BUSY` edge
+  drives the MFP's `GPIP3` through `IGpipPins.DrivePin` (active low). The blitter never drives it while
+  idle, which is why a machine that never blits cannot move.
+
+**Two divergences between the sources, recorded rather than smoothed over.** (1) *`NFSR`'s exchange*:
+the manual says the suppressed read is replaced by a destination read, and the design takes it (§4);
+Hatari's table does not (`blitter.c:772`: *"Atari's doc wrongly states that NFSR can also do a RMW, but
+only mask can"*), and the RTL's `haveRmDest` has no `Nfsr` term. The model follows the **manual** — a
+documented sentence over a model's note — and the condition is the manual's own ("if the read is
+suppressed"), so a fill with `NFSR` gains nothing. `check-blitter`'s suppressed-read row witnesses the
+exchange as a *mix* (one source read, one destination read, four accesses) because the count alone
+cannot tell it from two source reads. (2) *What a suppressed read leaves in the remainder*: the RTL
+does not shift (`nfsrCycle` shifts at the last write instead); Hatari shifts in the last bus word. The
+model follows the RTL — no shift — because the shift register's content on that cycle is the one thing
+neither source is explicit about, and no row grades the value: the study's §4.6 already calls this
+corner "strange results". Should `#103`'s board run ever reach it, the value is the thing to measure.
 
 ## 9. What this design does not do
 

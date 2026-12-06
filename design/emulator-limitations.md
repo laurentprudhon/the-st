@@ -59,12 +59,34 @@ model does not do yet, whatever its state.
 | B9 | The design's `XCS`/`XIDS` pads against the board's symbol — the symbol has neither | **`open`**, and it is now a documented-vs-design conflict rather than a missing measurement | The board's symbol names 60 pins and there is **no `CS` and no `DS`** among them, while the design's pad ring has `XCS` and `XIDS`. So either those pads are tied off on this board (the decode runs from `FC0–2` + address, which is why `FC` is on the symbol at all) or the symbol omits them. A read of pad sheet 11 at 600 dpi shows whether each is an `IPAD`, an `OPAD` or a `TS` driver — and a continuity beep on a board would settle it outright. |
 | B10 | Which of the three revisions is the shipped mask | **`unmeasurable`** | `TA-4021` (Oct 1986), `ST-4051` (Mar 1988), `ST-4082` (Sep 1988); the Mega ST (1987) and the STE (1989) bracket them. A decap, which no STE custom has. It matters only for B1's `TMOUT` location, since the block structure is identical. |
 
+> **Built — 2026-12-06 (#164), and two rows moved from prose to code.** **B11** is the gate, and the
+> falsifier is now a row: a fill (`LOP` 0/F, `HOP` 0) with `FXSR` set performs **no** source read —
+> `check-blitter` counts the reads, and four words cost four accesses, not eight. **B6**'s level is a
+> pin: `Pads.INT` answers `BUSY`, and every `BUSY` edge drives the MFP's `GPIP3` (`IGpipPins.DrivePin`,
+> active low) — measured before and after a transfer, so the row reads `INT` and `GPIP3` together.
+> **B7**'s corner gained one half of its mechanism and not the other: the model's `NFSR` suppresses the
+> line's last source read, forces that word's destination read (the manual's exchange, §8.1 of
+> `design/blitter.md`) and steps the source by `dstY`'s rule when `XC2 & Nfsr` — Cwik's `isX` — but the
+> four sign/`FXSR`/`NFSR` combinations at `X COUNT = 1` are still unenumerated, so B7's `coverage` stays
+> `open` and `#103` is still where a sweep lands. **B12**'s drop is code: a byte access changes nothing
+> and answers nothing, and the harness's own door is word-only for the same reason.
+
 ### What B1 means for the model, in one sentence
 
 The window counter is **not** a scheduler concept we can invent: it is a 7-bit counter of `AS` falling edges
 that starts when `BUSY` is written and times out at 64, and the CPU's accesses inside the start latency count
 towards it. That is reproducible **without a board** — it needs our model to count every `AS` edge the bus
 sees, including the CPU's, from the instant `BUSY` is set.
+
+> **Built — 2026-12-06 (#164).** The counter is `Blitter`'s `_edges`, 7 bits, incremented from the
+> `BUSY` write by the chip's own accesses *and* by every exchange-begin record on `Wires.Bus` (the
+> CPU's cycles, whoever drives them), reset only while `BUSY` is clear — the RTL's `tmoCntr` line for
+> line. `check-blitter` grades both ends of the question: a shared-mode window is **64** accesses with
+> no guest traffic, and **63** with one scripted bus access inside the four-clock latency. The second
+> half of the mechanism is the one a model is tempted to smooth over: the counter wraps at 128, so the
+> chip re-requests only after the other master's own 64 accesses — a halted guest therefore stalls a
+> shared blit, and `HOG` is what completes behind a `STOP`. Board measurement is still `#103` test 1/8,
+> and nothing here changes without it.
 
 ## 2. The GSTMCU (U400)
 

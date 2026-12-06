@@ -206,6 +206,15 @@ acquire and release latencies are computed, not scheduled.
 > error (32 ticks is 1 µs) whose second victim was `check-disk`'s row asserting it against itself.
 > Both are corrected, and the row now asserts the burst's *shape*.
 
+> **Note — 2026-12-06 (#164).** A master's *own* word cycles are **not records**: the blitter's loop
+> performs one access a resume and the memory controller answers it through
+> `SystemControlUnit.MasterWordCycle`, exactly as the disk burst's eight words go unrecorded. The
+> crossings a blit costs are the ownership changes around the loop — six records per window — and that
+> is why the class-1 figure for a running blit is `ceil(accesses / 64)` changes rather than 48 000
+> records (`check-blitter`'s timetable row counts them). `INT` is the one other crossing: it is a
+> **pin level**, `BUSY` duplicated, driven onto the MFP's `GPIP3` through `TimersAndEvents.DrivePin`
+> and recorded as no wire at all, the same shape the two ACIAs' `IRQ` takes.
+
 **Correction — 2026-11-21** (U300 study, `research/dma-controller-implementation.md` §4.2). The `RDY` row's
 rate and its wake condition were both wrong by a factor of 32. The DMA controller asks for the bus **once per
 sixteen-byte FIFO fill**, not once per transfer: `RDY` is asserted for one burst (eight word cycles, 32 CPU
