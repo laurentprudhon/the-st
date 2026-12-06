@@ -134,14 +134,15 @@ internal static class BlitterChecks
         // not a convenience: EmuTOS's own struct declares them as `UBYTE` (`include/blitter.h`) and
         // the AES writes `op`, `hop`, `skew` and `status` as bytes on the live path.
         bench.Access(0x3A, 0x0200, isWrite: true, at += Step, size: 0);   // HOP = 2, the even lane
-        bench.Access(0x3B, 0x0009, isWrite: true, at += Step, size: 0);   // OP = 9, the odd lane
+        bench.Access(0x3B, 0x0006, isWrite: true, at += Step, size: 0);   // OP = 6, the odd lane (the
+                                                                          // word write above left 9 there)
         bench.Access(0x3D, 0x00C5, isWrite: true, at += Step, size: 0);   // NFSR | SKEW 5
         ushort fields = bench.Read(0x3A, at += Step);
         ushort skewByte = bench.Read(0x3C, at += Step);
 
-        Check(fields == 0x0209 && (skewByte & 0x00FF) == 0x00C5,
+        Check(fields == 0x0206 && (skewByte & 0x00FF) == 0x00C5,
             "the four byte fields are byte-addressed: HOP at $3A, OP at $3B, the skew byte at $3D",
-            $"$3A reads ${fields:X4} (wanted $0209), the $3C word's low half reads ${skewByte & 0x00FF:X4} (wanted $00C5)");
+            $"$3A reads ${fields:X4} (wanted $0206), the $3C word's low half reads ${skewByte & 0x00FF:X4} (wanted $00C5)");
 
         // BUSY is set at the end of the control write; the counts read full and the pointers their start
         bench.Poke(SourceAddress, 0xA5A5);
@@ -437,6 +438,26 @@ internal static class BlitterChecks
         Check(still0 == 0x7777 && still1 == 0x7777,
             "a zero increment holds the pointer — every word reads the same one (the common case)",
             $"${still0:X4} ${still1:X4}");
+
+        // the line's end is a Y increment, and it **replaces** the last X one (the RTL's `isX`), so the
+        // Y increments carry the wrap: two words a line from `$080000` to `$080040` is `$3E`, not `$40`
+        bench.Poke(SourceAddress, 0x1111);
+        bench.Poke(SourceAddress + 2, 0x2222);
+        bench.Poke(SourceAddress + 0x40, 0x3333);
+        bench.Poke(SourceAddress + 0x42, 0x4444);
+        long lines = bench.Fixture(at += 1_000, hop: 2, lop: 3, xCount: 2, yCount: 2, hog: true,
+            sourceX: 2, sourceY: 0x3E, destX: 2, destY: 0x7E,
+            source: SourceAddress, dest: DestAddress);
+        bench.Run(lines + 1_000);
+
+        ushort line0 = bench.Peek(DestAddress);
+        ushort line1 = bench.Peek(DestAddress + 2);
+        ushort next0 = bench.Peek(DestAddress + 0x80);
+        ushort next1 = bench.Peek(DestAddress + 0x82);
+
+        Check(line0 == 0x1111 && line1 == 0x2222 && next0 == 0x3333 && next1 == 0x4444,
+            "a line's last access steps by Y in place of X, on both pointers — the wrap is the guest's increment",
+            $"${line0:X4} ${line1:X4} at $080100/$02 and ${next0:X4} ${next1:X4} at $080180/$82");
 
         // in place: the read is part of the same word, so the XOR of the source with itself is 0
         bench.Poke(SourceAddress, 0xBEEF);
