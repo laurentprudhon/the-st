@@ -248,9 +248,12 @@ internal static class BlockChecks
         Check(same && monoChanges.Length >= 2 && monoChanges[1] - monoChanges[0] == 5
               && Math.Abs(high - expectLeft) <= 2 && Math.Abs(low - expectRight) <= 2,
             "mono: one byte a sample on both channels — `$12` then `$34`, one word's halves in a row",
-            $"entry {monoChanges[0]} holds {high} and entry {monoChanges[1]} {low}, " +
-            $"{monoChanges[1] - monoChanges[0]} entries apart (the divider's 5); both converters equal at " +
-            $"every entry: {same} ({mono.Sound.WordsLatched} word(s) latched for {mono.Sound.SamplesDrained} sample(s))");
+            monoChanges.Length < 2
+                ? $"{monoChanges.Length} change(s) in the frame — the published block carries no sample " +
+                  $"(count {mono.Sound.BlockCount}, {mono.Sound.BlockCompletions} block(s) completed)"
+                : $"entry {monoChanges[0]} holds {high} and entry {monoChanges[1]} {low}, " +
+                  $"{monoChanges[1] - monoChanges[0]} entries apart (the divider's 5); both converters equal at " +
+                  $"every entry: {same} ({mono.Sound.WordsLatched} word(s) latched for {mono.Sound.SamplesDrained} sample(s))");
         Console.WriteLine();
     }
 

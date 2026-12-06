@@ -23,6 +23,14 @@ public sealed class Video : Chip
     /// <summary>Where the display area starts inside the colour buffer: 100 low-res pixels of border.</summary>
     public const int LeftBorderColumns = 100;
 
+    /// <summary>
+    /// The raster's own frame: 313 lines kept × 2 048 ticks = **641 024** ticks (ADR 0001 rounds the
+    /// frame's 312.5 lines up to the 313 a keeping counter carries). It is therefore **not** the
+    /// machine frame of <c>Ticks.Frame</c> (640 000): the picture's grid is the one the raster keeps,
+    /// and the block's is the machine's — <c>check-view</c>'s frame row measures the 1 024-tick gap.
+    /// </summary>
+    public const long FrameTicks = (long)SystemControlUnit.LinesPerFrame * Ticks.Line;
+
     /// <summary>A low-res group's span: sixteen pixels, each two columns at the 16 MHz reference.</summary>
     const int GroupColumns = 32;
 
@@ -36,6 +44,20 @@ public sealed class Video : Chip
 
     readonly ushort[] _colour = new ushort[ColourColumns * ColourRows];
     readonly ushort[] _mono = new ushort[MonoColumns * MonoRows];
+
+    // ---- the committed picture (ADR 0012, ADR 0018 §1) — Video's state, as Sound's block is -------
+    // `_colour` is the raster in flight: the beam writes it row by row, so a reader at an arbitrary
+    // instant gets a half-painted picture. The **completed** picture is copied here at the last group
+    // of the last active line — once a frame, 477 120 bytes — and a host reads that, exactly as it
+    // reads Sound's published block. Without it the "one frame snapshot" of ADR 0018 cannot exist: the
+    // host's 640 000-tick boundary falls inside the display window on 400 of the raster's 626 frames
+    // (check-view's frame rows measure it), and a snapshot copied then would be torn.
+
+    /// <summary>The last completed picture, 0RGB — the value a host paints.</summary>
+    readonly ushort[] _frame = new ushort[ColourColumns * ColourRows];
+
+    /// <summary>The committed picture's first machine tick — −1 before the first picture completes.</summary>
+    long _frameStamp = -1;
 
     /// <summary>The sixteen latches, in the part's own order — `0 3 2 1` for the weights `1 8 4 2`.</summary>
     readonly ushort[] _palette = new ushort[16];
@@ -76,6 +98,16 @@ public sealed class Video : Chip
 
     /// <summary>The colour raster, 0RGB — what a host paints.</summary>
     public ReadOnlySpan<ushort> ColourScreen => _colour;
+
+    /// <summary>
+    /// The last **completed** picture, 0RGB: 840 × 284 words, copied whole at the raster frame's end.
+    /// This is the screen half of the Emulator's frame snapshot (ADR 0018 §1); <see cref="ColourScreen"/>
+    /// stays the instrument for what the beam has painted so far, which is what <c>check-video</c> reads.
+    /// </summary>
+    public ReadOnlySpan<ushort> Frame => _frame;
+
+    /// <summary>The committed picture's first machine tick on the raster's 641 024-tick grid; −1 until the first completes.</summary>
+    public long FrameFirstTick => _frameStamp;
 
     public ReadOnlySpan<ushort> MonoScreen => _mono;
 
@@ -210,8 +242,22 @@ public sealed class Video : Chip
             }
         }
 
+        // The picture turns over at the last group of the last active line — where `FrameCompletions`
+        // counts it — and every row of the raster then carries this frame's colour. But this group's
+        // sixteen pixels are painted *below*, and two early returns (a missed edge reload, an empty
+        // `MD` ring) leave them at palette colour 0; so the commit is taken after the paint, or on
+        // whichever return came first. That order is the whole point: a picture committed before its
+        // last group would be one group — 32 columns of the last display line — behind.
+        bool lastOfPicture = line == Chips.SystemControlUnit.FirstActiveLine + Chips.SystemControlUnit.ActiveLines - 1
+                             && group == Chips.SystemControlUnit.GroupsPerLine - 1;
+
         if (PixelPhase != 0 && (group == 0 || group == Chips.SystemControlUnit.GroupsPerLine - 1))
         {
+            if (lastOfPicture)
+            {
+                CommitPicture(instant);
+            }
+
             return;   // a reload the counter missed: the sixteen pixels stay palette colour 0
         }
 
@@ -222,6 +268,10 @@ public sealed class Video : Chip
         int first = md.IndexAtOrBefore(instant) - 3;
         if (first < 0)
         {
+            if (lastOfPicture)
+            {
+                CommitPicture(instant);
+            }
             return;
         }
 
@@ -247,6 +297,23 @@ public sealed class Video : Chip
 
         ChunkWrites++;
         GroupWrites++;
+
+        if (lastOfPicture)
+        {
+            CommitPicture(instant);
+        }
+    }
+
+    /// <summary>
+    /// The last group of the last active line is painted: every row of the raster carries this frame's
+    /// colour, so the picture is whole and <see cref="Frame"/> becomes it. The stamp is the raster
+    /// frame's **first** tick — <c>instant − instant % 641 024</c> — the counterpart of the block's
+    /// <c>BlockFirstTick</c>, and the reason the two grids can be compared at all.
+    /// </summary>
+    void CommitPicture(long instant)
+    {
+        _colour.AsSpan().CopyTo(_frame);
+        _frameStamp = instant - (instant % FrameTicks);
     }
 
     void FillBorder(int row, int from, int to)

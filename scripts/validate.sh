@@ -224,13 +224,18 @@ else
     bad "loader — see $stampdir/check-loader.log"
 fi
 
-# ---- the drive view's projection (#126) ----------------------------------------------------
+# ---- the drive view's projection (#126), and the frame snapshot (#161) -----------------------
 # The renderer is host-side (§6) and lives in TheST.Emulator; it is fed by DiskDrive.View(now) and
 # holds no state. This row is the only witness it has: §6's E5 list — the radius and the angle at
 # tracks 0/40/79/81, the sector under the head against the controller's byte position at the same
 # tick, a seek moving the head and not the media, a write's window and splice, a NoDisk view with no
 # rotation — one printed assertion each. A renderer no check can see is a picture, not a model.
-step "view — the drive view's projection against §6's E5 rows (#126)"
+# #161 adds eight rows for the Emulator's frame snapshot: the screen and the block as one value, each
+# half a copy with its own stamp — null before the first frame, 5 000 entries and 840 × 284 words at
+# frame 1, a snapshot that a later palette write and PSG level cannot reach, the picture half holding
+# the completed picture while the raster in flight is mid-paint, and the two grids: 640 000 ticks for
+# the block against the raster's 313 × 2 048, one frame of lag a 626.
+step "view — the drive view's projection (#126) and the frame snapshot (#161)"
 if harness Debug check-view | tee "$stampdir/check-view.log"; then
     ok "view: $(grep -c '   ok ' "$stampdir/check-view.log") assertions"
 else
