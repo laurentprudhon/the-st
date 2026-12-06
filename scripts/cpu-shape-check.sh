@@ -170,8 +170,18 @@ EXPECT_MAME_FILES=127
 # **6 203 508** instructions (main's 6 203 510, two fewer), 39 077.2 pops a frame — one cause, the
 # boot's one illegal word (`0x7300`, EmuTOS's NatFeats probe) taking vector 4 now. `#81`'s session
 # re-ran the boot on its own tree and reproduced the pair byte for byte.
-EXPECT_DIGEST=abaa6970
-EXPECT_STREAM=781ad6cc
+# **Moved by `#177` on 2026-12-06, and blessed by the owner the same day** (*"ok merge"*, asked with
+# both trees' boots and the gate's stamp `runs/20261206T212740Z`). `#164`'s tip read
+# **`abaa6970… / 781ad6cc…`**; the merged tree reads **`998610ee… / e2b4fd2b…`**. One cause,
+# measured: `VideoBase` masked `0xFE` on all three latches and lost `A16`, so the video fetch read
+# 64 K below the screen (TOS wrote `$0F`/`$80`/`$00` for `_v_bas_ad` `$0F8000`; the counter fetched
+# `$0E8000`), and the `MD` words the digest folds are the different words there. **Everything else is
+# identical**: `frames_to_desktop` 787, `instructions` 6 203 508, 14 730 751 bus cycles, 36 615 308
+# pops (39 077.2 a frame), `batches` 21 791 253, the scripted traces byte-identical, and the boot's
+# per-wake chain re-blessed in `a6dcddf` (4 035 901 wakes either way, top rung `3025619d…`, the ladder
+# first moving at frame 12). The picture — which no row had ever compared — is the desktop now.
+EXPECT_DIGEST=998610ee
+EXPECT_STREAM=e2b4fd2b
 EXPECT_DESKTOP=787
 G8_SLACK=0.3
 # The owner's word of 2026-12-05, "move the G8 gate to 6.66 ms (3 x realtime)": the child's median
