@@ -123,6 +123,17 @@ invents DRQ timing; two deadlines give one device two sources of truth about whi
 > computed from the track's own cadence where the image supplies one, and from 32 µs where it does not.
 > The sector period stays the only *resumable* deadline and the burst arithmetic is unchanged.
 
+> ### Note — 2026-12-05 (#163): `BurstTicks` is 128, and nothing times a burst with it
+>
+> The 4 µs the burst's eight word cycles take is **128 ticks** on the 32 MHz timebase (a tick is
+> 31.25 ns), and `Disk.BurstTicks` read `32` with a comment that called it "4 µs at 125 ns": both
+> halves were right and the unit was wrong, because 32 ticks is 1 µs. It was invisible while the
+> burst was computed behind a silent `BR`, and the constant's second victim was `check-disk`'s row,
+> which asserted the constant against the interval it timed. After #163 the burst is a real transfer
+> and the controller waits on the **acknowledge's release** rather than a date, so the constant is
+> the design's figure — eight word cycles of one bus cycle each — and `check-disk` asserts that
+> shape instead of the constant.
+>
 > ### Note — 2026-11-28, #128: which cadence the model uses, and what it leaves open
 >
 > The correction above is built: `Chips/Floppy.cs` computes a byte's instant as

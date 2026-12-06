@@ -404,6 +404,20 @@ subsystem. `RDY` is the level `U300` raises for the length of one burst, about e
 (§8's relay row stands). The six class-1 records per burst (`BR`, `BG`, `BGACK` acquire and release) are the
 catalogue's; this revision does not decide how they are recorded, only who performs the cycles.
 
+> **Note — 2026-12-05 (#163): the burst is a real transfer, and this chip relays `RDY` into `BR`.**
+> The sentence above is now built rather than declared. `Pads.BR` pulls on `RDY`'s behalf (the relay
+> adds no wake: this chip is awake for the record), the grant arrives on `Pads.BGI` 28 **through
+> `U101`'s `BGO`**, `Pads.BGACK` 26 is held for the burst, and the eight word cycles are performed
+> **one per resume** — `PerformDiskBurst`/`ReadDiskBurst` are retired (ADR 0019 §5: a master
+> computes at most one bus cycle in a resume). The records are the six the catalogue counts, in the
+> manual's order: `BR` → `BG` → `BGACK`, the grant falling where the acknowledge arrives (`G` after
+> `A`) and the acknowledge and request falling together at the end. `SourceAt`'s external select is
+> live: `IXDMAB` is `!BGACK`, so the slot answers whoever holds the bus. The word data moves through
+> the FIFO the two packages share (on the board, `MD0–MD15`); a DMA word is not a record.
+>
+> **`RDY`'s 4 µs is 128 ticks** — eight word cycles of 16 ticks at 32 MHz, not the 32 the constant
+> read (`design/disk-path.md` §3's dated note).
+
 ## 15. Revision — 2026-11-30: the two vocabularies at the chip's edge (#133)
 
 The chip had no surface: no file in `Chips/` named a pin, and its register block answered a load out of one
