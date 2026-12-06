@@ -373,7 +373,7 @@ internal static class Program
                                                  the boot's drive with nothing to boot
               image-report [--tracks] PATH...     #123: what the loader makes of a real file — geometry,
                                                  the six flags, the sectors and a digest of each
-              boot [--frames N] [--inject] [--out DIR] [--image PATH] [--trace]
+              boot [--frames N] [--inject] [--out DIR] [--image PATH] [--trace] [--frame-out PATH]
                    [--type TEXT] [--type-frame N] [--layouts PATH]
                                                  the machine's own trace: EmuTOS to the GEM desktop;
                                                  --type types the host's characters at a fixed frame

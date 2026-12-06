@@ -64,6 +64,7 @@ internal static class BootCommand
         string? typeText = null;
         int typeFrameAsked = -1;
         string layoutsPath = DefaultLayouts;
+        string? frameOut = null;
 
         for (int index = 0; index < args.Length; index++)
         {
@@ -107,6 +108,18 @@ internal static class BootCommand
                     }
 
                     layoutsPath = args[index];
+                    break;
+
+                case "--frame-out":
+                    // #165's gate: the last completed picture as a binary plus its sha256. The desktop
+                    // is the blitter's witness, and a witness needs an image that can be compared byte
+                    // for byte — this is the gate's own run producing that image, not a second boot.
+                    if (++index >= args.Length)
+                    {
+                        return Program.Unknown(args[index - 1]);
+                    }
+
+                    frameOut = args[index];
                     break;
 
                 case "--trace":
@@ -542,6 +555,40 @@ internal static class BootCommand
                 machine.Disk.Reads - waitDiskReads));
         }
 
+        // ---- #165: the desktop as an image, byte for byte --------------------------------------------
+        // `Video.Frame` is the last completed picture (840 × 284 words, 0RGB, the raster frame's own
+        // copy) — the gate's image. Written as a P6 PPM so a difference is a `cmp` and, when there is
+        // one, something the owner can look at instead of a hash.
+        string frameSha = "(none)";
+        long frameTick = -1;
+        if (frameOut is not null)
+        {
+            ReadOnlySpan<ushort> picture = machine.Video.Frame;
+            using (var file = File.Create(frameOut))
+            {
+                file.Write(System.Text.Encoding.ASCII.GetBytes(
+                    $"P6\n{TheST.Machine.Chips.Video.ColourColumns} {TheST.Machine.Chips.Video.ColourRows}\n255\n"));
+                // the picture is 0RGB with one nibble a channel (`Video.Rotate`'s word): 0–15 a channel
+                var rgb = new byte[picture.Length * 3];
+                for (int index = 0; index < picture.Length; index++)
+                {
+                    ushort word = picture[index];
+                    rgb[(index * 3) + 0] = (byte)(((word >> 8) & 0x0F) * 17);
+                    rgb[(index * 3) + 1] = (byte)(((word >> 4) & 0x0F) * 17);
+                    rgb[(index * 3) + 2] = (byte)((word & 0x0F) * 17);
+                }
+
+                file.Write(rgb);
+            }
+
+            // the hash of the file just written — spelled here, not through `DigestArtifacts`, because
+            // that type is Debug-only and a Release build must still hand out a picture (#177).
+            frameSha = Convert.ToHexString(
+                System.Security.Cryptography.SHA256.HashData(File.ReadAllBytes(frameOut))).ToLowerInvariant();
+            frameTick = machine.Video.FrameFirstTick;
+            Console.WriteLine($"frame={(TheST.Machine.Chips.Video.ColourColumns * TheST.Machine.Chips.Video.ColourRows)} words  stamp={frameTick}  sha256={frameSha}");
+        }
+
         // ---- G8: the frame budget (design/validation.md §3) ---------------------------------------
         // Release only. A Debug frame carries the per-instant digest and the seven assertions, so its
         // wall time is a measurement of the instruments, not of the machine (validation.md §2's table).
@@ -830,6 +877,10 @@ internal static class BootCommand
             $"disk_drive_motor={(machine.Disk.Drive(0).MotorOn ? "on" : "off")}",
             $"disk_drive_index={machine.Disk.Drive(0).IndexAt(machine.Engine.MachineTime).ToString(CultureInfo.InvariantCulture)}",
             $"disk_selected={machine.Disk.SelectedDrive.ToString(CultureInfo.InvariantCulture)}",
+            $"blitter_transfers={machine.Blitter.Transfers.ToString(CultureInfo.InvariantCulture)}",
+            $"blitter_accesses={machine.Blitter.Accesses.ToString(CultureInfo.InvariantCulture)}",
+            $"blitter_grants={machine.Blitter.Grants.ToString(CultureInfo.InvariantCulture)}",
+            $"blitter_yields={machine.Blitter.Yields.ToString(CultureInfo.InvariantCulture)}",
             "waits=" + string.Join(";", waits
                 .Where(w => desktopFrames < 0 || w.To < desktopFrames)
                 .OrderByDescending(w => w.To - w.From)
@@ -931,7 +982,12 @@ internal static class BootCommand
         report.Add("  digest stream           absent — a Release build carries no digest and no assertion (ADR 0008 §6)");
 #endif
         report.Add(string.Empty);
-        report.Add("the boot's two facts, measured (walking-skeleton.md §1) — not asserted:");
+        // ---- #165's two evidences: the AES actually blits, and the desktop is an image -----------
+        report.Add($"  blitter (U101)          {Program.Number(machine.Blitter.Transfers)} transfer(s), {Program.Number(machine.Blitter.Accesses)} bus access(es), " +
+            $"{Program.Number(machine.Blitter.SourceReads)} source / {Program.Number(machine.Blitter.DestinationReads)} destination read(s), {Program.Number(machine.Blitter.Writes)} write(s), " +
+            $"{Program.Number(machine.Blitter.Grants)} grant(s), {Program.Number(machine.Blitter.Yields)} yield(s) — #165's witness that the guest found the block");
+        report.Add($"  picture                 {(frameOut is null ? "not captured (add --frame-out PATH)" : $"{TheST.Machine.Chips.Video.ColourColumns} × {TheST.Machine.Chips.Video.ColourRows} words, stamp {frameTick}, sha256 {frameSha}")}");
+        report.Add(string.Empty);
         report.Add("  emulated waits before the desktop, from the probe timeline: a run of frames whose program");
         report.Add("  counter stays inside one 16-byte box is the ROM waiting on a timeout rather than working,");
         report.Add("  and its length is the ROM's own _hz_200 advanced over it (5 ms a tick):");
