@@ -112,9 +112,13 @@ and the **two witness goldens' boot legs move with it**, at the same frame: SCU 
 wakes, MFP 129 801 → 129 800 (their *scripted* legs are byte-identical; that is the register sweep, and
 it does not run an illegal word).
 
-**All three records are the owner's to bless.** The parent reproduces its own pair in a detached
-worktree at `3f99554` (`/opt/data/cache/scratch/154-parent`), and the cause is one instruction, so the
-blessing is a decision about a fidelity fix, not a hash someone has to chase.
+**All three records were blessed by the owner on 2026-12-06**, and the re-bless rewrote both witness
+goldens in the same word — SCU `599cffce61c0c32dc9757c866062789e9ba087a598a3573c49f074f1e0d97c9e` at
+4 035 901 wakes, MFP `01de61d65fd3a68fbf402a616864c985b10693f772d4e198acf4386307220d60` at 129 800 — so
+**this tree's pair is the bar**: `5d3f2ab487b0063a1bc3d152db9b3eef15133e69da8c4b75fce88168f0f9291e` /
+`781ad6cc0fb9aa581764075746eda6374a9039b962b93c4011aba029045cffca`, replacing the parent's
+`d96821e9…` / `39b7a60b…` (which `3f99554` still reproduces in a worktree, and which `main` carries until
+this branch lands).
 
 ## 5. The bar, measured on this tree today
 
