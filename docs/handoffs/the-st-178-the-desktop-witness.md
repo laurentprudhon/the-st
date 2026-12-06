@@ -32,7 +32,7 @@ dotnet build TheST.sln -c Debug
 
 # THE FIRST CHECK, before any picture is believed:
 #   if VideoBase still masks 0xFE on _regs[0x201], the fetch is 64 K below the screen and every
-#   comparison below is void. Land #177 (branch 165-decode, commits 1e3078d + bad5013) first, or
+#   comparison below is void. Land #177 (branch 165-decode, commits 5bcf931 + c617450) first, or
 #   cherry-pick those two. Then assert, in the run you compare:
 #       machine.SystemControlUnit.VideoBase == machine.PeekLong(<addr of _v_bas_ad>)
 #   On 906da9b + the fix it is $0F8000 == $0F8000; without the fix it is $0E8000 vs $0F8000.
@@ -65,10 +65,10 @@ Record: resolution comment on #178 with the four answers, the row counts, and th
 
 | sha | what |
 |---|---|
-| `1e3078d` | `boot --frame-out PATH`: the last completed picture as P6 PPM + `sha256`, stamp, size; the report gains the blitter's counters and the picture line |
-| `bad5013` | `VideoBase`: three latches are A23–A16, A15–A8, A7–A0, only `A0` dropped |
-| `7d936c5` | the decode flip: `$FF8A00–$FF8A3F` → `Blitter.Register`, `RegisterAccesses`, `check-blitter` 98 → **103** rows, the absence probe on `$FF9600` |
-| `dcc1aff` | `docs/handoffs/the-st-165-after-the-decode-flip.md` |
+| `5bcf931` | `boot --frame-out PATH`: the last completed picture as P6 PPM + `sha256`, stamp, size; the report gains the blitter's counters and the picture line |
+| `c617450` | `VideoBase`: three latches are A23–A16, A15–A8, A7–A0, only `A0` dropped |
+| `b123977` | the decode flip: `$FF8A00–$FF8A3F` → `Blitter.Register`, `RegisterAccesses`, `check-blitter` 98 → **103** rows, the absence probe on `$FF9600` |
+| `a6fb14f` | `docs/handoffs/the-st-165-after-the-decode-flip.md` |
 
 `check-blitter` **103 `ok` rows**, `check-bus` 17, `check-arbitration` 29, `check-view` 74,
 `check-scu-registers`, `check-scu-trace --scripted-only` — all PASS on that branch. **103 is the
@@ -145,7 +145,7 @@ the picture does not, it is the paint (Phase 1's fix, wider than the group windo
 dither and no glyphs, the AES never drew them and the next instrument is a `--trace` around the
 desktop's text output (`vdi/vdi_text.c`, `v_gtext`) with the font's address from the `.sym`.
 
-**Phase 3 — the flip's effect, named (Q3).** Two boots on the same base — one with `7d936c5`, one
+**Phase 3 — the flip's effect, named (Q3).** Two boots on the same base — one with `b123977`, one
 without (revert it in a scratch commit) — each with `--trace`. Diff `cpu.trace`; the first divergent
 line names an instant, a pc and an opcode; resolve the pc through the `.sym` (`NearestSymbol` is
 already in `BootCommand`). From there: is the guest reading a register whose *answer* changed (a
