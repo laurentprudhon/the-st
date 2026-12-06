@@ -38,28 +38,30 @@ public sealed partial class M68000
     /// </summary>
     async SimTask AluLongAsync(ushort op)
     {
+        AluRow row = Decode.AluRowOf(op);
+
         switch (op >> 12)
         {
             case 0x8:
-                await AluLongShapeAsync(op, AluLong.Or);
+                await AluLongShapeAsync(op);
                 return;
 
             case 0x9:
-                await AluLongShapeAsync(op, AluLong.Sub);
+                await AluLongShapeAsync(op);
                 return;
 
             case 0xC:
-                await AluLongShapeAsync(op, AluLong.And);
+                await AluLongShapeAsync(op);
                 return;
 
             case 0xD:
-                await AluLongShapeAsync(op, AluLong.Add);
+                await AluLongShapeAsync(op);
                 return;
 
             case 0xB:
                 if (((op >> 6) & 0x7) == 6)
                 {
-                    await AluLongShapeAsync(op, AluLong.Eor);     // eor_l_dd_<shape>
+                    await AluLongShapeAsync(op);                   // eor_l_dd_<shape>
                 }
                 else
                 {
@@ -74,8 +76,9 @@ public sealed partial class M68000
     /// One family in its three directions. The operand's read block is shared by all of them; only the
     /// tail differs, and `ADD.l An,Dn` (mode 1) is the shape OR.l does not have.
     /// </summary>
-    async SimTask AluLongShapeAsync(ushort op, AluLong kind)
+    async SimTask AluLongShapeAsync(ushort op)
     {
+        AluRow row = Decode.AluRowOf(op);
         int opmode = (op >> 6) & 0x7;
         int rx = (op >> 9) & 0x7;
         int mode = FtuMode;
@@ -89,7 +92,7 @@ public sealed partial class M68000
                 return;
             }
 
-            await AluIntoRegisterAsync(Decode.DestinationFile(op), rx, kind, source.Value,
+            await AluIntoRegisterAsync(Decode.DestinationFile(op), rx, row, source.Value,
                                        clocks: ClosingIdleClocks(mode, reg));
             return;
         }
@@ -98,13 +101,13 @@ public sealed partial class M68000
         {
             if (mode == 0)                                 // eor_l_dd_ds — the destination is a *register*
             {
-                if (kind != AluLong.Eor)
+                if (row != AluRow.R13)                     // only EOR has this form: row 13's Dn,Dn
                 {
-                    return;                                // OR/AND/ADD/SUB have no Dn,Dn form here
+                    return;
                 }
 
                 // roal1..roal4
-                await AluIntoRegisterAsync(Decode.DestinationFile(op), reg, kind, _d[rx], clocks: 4);
+                await AluIntoRegisterAsync(Decode.DestinationFile(op), reg, row, _d[rx], clocks: 4);
                 return;
             }
 
@@ -119,7 +122,7 @@ public sealed partial class M68000
                 return;
             }
 
-            await AluIntoMemoryLongAsync(_d[rx], address.Value, kind);
+            await AluIntoMemoryLongAsync(_d[rx], address.Value, row);
             return;
         }
 
@@ -130,7 +133,7 @@ public sealed partial class M68000
             return;
         }
 
-        await AluIntoRegisterAsync(Decode.DestinationFile(op), rx, kind, operand.Value,
+        await AluIntoRegisterAsync(Decode.DestinationFile(op), rx, row, operand.Value,
                                    clocks: ClosingIdleClocks(mode, reg));
     }
 
@@ -388,12 +391,12 @@ public sealed partial class M68000
     /// half. <paramref name="clocks"/> is the shape's closing idle run (see
     /// <see cref="ClosingIdleClocks"/>).
     /// </summary>
-    async SimTask AluIntoRegisterAsync(Decode.RegisterFile file, int rx, AluLong kind, uint source,
+    async SimTask AluIntoRegisterAsync(Decode.RegisterFile file, int rx, AluRow row, uint source,
                                        int clocks)
     {
         if (file == Decode.RegisterFile.Address)
         {
-            //   ours: the word forms' two source classes are one call — `AluLongOp` below — where the
+            //   ours: the two source classes are one call — `AluWide` below — where the
             //   listing has `romm1` for a memory operand and `rorm1` for a register or immediate one, and
             //   both end on `rorm2`/`rorm3` and the shared tail `roml3` (named once, in the data
             //   register's block below). The 32-bit ALU is one call where `rorm3` is the high half's
@@ -410,8 +413,8 @@ public sealed partial class M68000
             // rorm3 (25f)  alu_addc(high16(m_at), high16(m_da[rx]))                                   2
             uint addressDestination = GetA(rx);
 
-            AluLongOp(source, addressDestination, kind);              // romm1 — alu_add(m_dbin, m_da[rx])
-            uint addressResult = _aluo;
+            // romm1/romm2 have no `sr_` call at all: an address destination is INHCC's case.
+            uint addressResult = AluWide(row, source, addressDestination, inhibitCcr: true);
 
             SetA(rx, (addressDestination & 0xFFFF0000) | Low16(addressResult));    // 25c — set_16l on An
 
@@ -424,7 +427,7 @@ public sealed partial class M68000
             return;
         }
 
-        //   ours: the long ALU is one `AluLongOp` where the listing splits it into a half per state —
+        //   ours: the long ALU is one `AluWide` (two cells) where the listing splits it into a half per state —
         //   `roml1`/`roml2`'s low and high halves for a memory source, `rorl1`/`rorl3`'s for a register
         //   one — and the closing idle run (`clocks`, `ClosingIdleClocks`) belongs to the shape, not to
         //   a state. `roml3` is the tail both listings end on (`m_ird = m_ir`, the high half's write).
@@ -449,9 +452,7 @@ public sealed partial class M68000
         // roal4 (25b)  m_ird = m_ir; set_16h(m_da[ry], m_aluo); m_au = m_pc + 2                       2
         uint destination = _d[rx];
 
-        AluLongOp(source, destination, kind);              // roml1 — alu_or/alu_and/…(source, Dn)
-        SetLongFlags(kind, source, destination, _aluo, extend: kind is AluLong.Add or AluLong.Sub);
-        uint result = _aluo;
+        uint result = AluWide(row, source, destination);   // roml1 low, rorl3/roml2 high — the two cells
 
         Set16L(rx, Low16(result));                         // 25c — set_16l
 
@@ -469,7 +470,7 @@ public sealed partial class M68000
     /// and the low word goes out first: the chip's ALU is sixteen bits wide, so a long write is two
     /// word cycles, `m_au - 2` in between.
     /// </summary>
-    async SimTask AluIntoMemoryLongAsync(uint source, uint address, AluLong kind)
+    async SimTask AluIntoMemoryLongAsync(uint source, uint address, AluRow row)
     {
         // morl1 (29d)  m_aob = m_au; m_ir = m_irc; m_pc = m_au; m_au = m_at; alu_or(m_da[rx], m_dbin);
         //              sr_nzvc(); read at m_aob                                                       4
@@ -480,9 +481,7 @@ public sealed partial class M68000
 
         uint destination = Merge16_32(_alub, _dbin);
 
-        AluLongOp(source, destination, kind);              // morl1/morl2 — the low half, then the carry
-        SetLongFlags(kind, source, destination, _aluo, extend: kind is AluLong.Add or AluLong.Sub);
-        uint result = _aluo;
+        uint result = AluWide(row, source, destination);   // morl1 low, morl2 high — the two cells
 
         // morl2 (34d)  m_aob = m_au; m_dbout = m_aluo; m_au = m_au - 2;
         //              alu_or(high16(m_da[rx]), m_alue); sr_nzvc_u(); write m_dbout at m_aob          4
@@ -501,6 +500,8 @@ public sealed partial class M68000
     /// </summary>
     async SimTask CompareLongAsync(ushort op)
     {
+        AluRow row = Decode.AluRowOf(op);
+
         int rx = (op >> 9) & 0x7;
         int mode = FtuMode;
         int reg = FtuRegister;
@@ -515,7 +516,7 @@ public sealed partial class M68000
         }
 
         uint destination = toAddressRegister ? GetA(rx) : _d[rx];
-        await CompareLongTailAsync(source.Value, destination, clocks: 2);
+        await CompareLongTailAsync(row, source.Value, destination, clocks: 2);
     }
 
     /// <summary>
@@ -528,10 +529,10 @@ public sealed partial class M68000
     /// rcal3's run: 2 for a shape whose script ends on it (`cmp.l <ea>,Dn`, `cmpi.l #,Dn`), 0 for one
     /// that ends on the prefetch (`cpdl2` — the CMPI shapes with a memory destination).
     /// </param>
-    async SimTask CompareLongTailAsync(uint source, uint destination, int clocks)
+    async SimTask CompareLongTailAsync(AluRow row, uint source, uint destination, int clocks)
     {
         //   ours: the `<ea>` source's pair and the register source's are the listing's own — `cpmm1`/
-        //   `cprm2` (`--op b0d0`) and `cprl1`/`cprl2` (`--op b1c0`) — over one `AluLongOp` where the
+        //   `cprm2` (`--op b0d0`) and `cprl1`/`cprl2` (`--op b1c0`) — over one `AluWide` where the
         //   listing has a half per state, and `rcal3`'s `m_au = m_pc + 2` is the adder's. The state's
         //   own 2 clocks are `clocks` (0 for a CMPI whose script ends on the read, `cpdl2`). The
         //   memory destination's pair is `cpdl1`/`cpdl2` (`--op 0c90`), the same two halves with the
@@ -555,8 +556,7 @@ public sealed partial class M68000
         // cpdl2 (171)  m_ird = m_ir; alu_subc(high16(m_dt), m_alue); sr_nzvc_u(); read at m_aob       4
         // cpml2 (172)  alu_subc(m_alub, high16(m_da[rx])); sr_nzvc_u(); read at m_aob                 4
         // rcal3 (08d)  m_ird = m_ir; m_au = m_pc + 2                                                  2
-        AluLongOp(source, destination, AluLong.Sub);       // cpml1/rcal1 — alu_sub
-        SetLongFlags(AluLong.Sub, source, destination, _aluo, extend: false);
+        AluWide(row, source, destination);                 // cpml1 low, cpml2 high — row 6's NZVC (no X)
 
         await TrailingFetchAsync();                        // cpml2/rcal2 — the one read
         if (_busFaulted) return;
@@ -593,6 +593,8 @@ public sealed partial class M68000
     /// </summary>
     async SimTask CompareMemoryAsync(ushort op)
     {
+        AluRow row = Decode.AluRowOf(op);
+
         int rx = (op >> 9) & 0x7;                          // the destination: the second An
         int ry = op & 0x7;                                 // the source
         int size = FtuSize;
@@ -606,7 +608,7 @@ public sealed partial class M68000
         //   the states decide and this code keeps is each *commit* (`m_da[ry]`, `m_da[rx]`) and where it
         //   sits. The instruction register's shift (`m_ird = m_ir`) is the closing pair's, which the loop
         //   runs after this read, and the long form's two ALU halves (`alu_sub`, then `alu_subc` in
-        //   cmml7) are one `AluLongOp`: no bus cycle separates them in the listing either.
+        //   cmml7) are one `AluWide`: no bus cycle separates them in the listing either.
         //
         // cmmw1 (06b)  m_aob = m_da[ry]; m_pc = m_au; m_au = m_da[ry] + (ry < 15 ? 1 : 2)             0
         // cmml1 (06f)  m_aob = m_da[ry]; m_pc = m_au; m_au = m_da[ry] + 2                             0
@@ -669,8 +671,7 @@ public sealed partial class M68000
         //              sr_nzvc                                                                        0
             SetA(rx, destAddress + destinationStep);             // cmml6 — after both words
 
-            AluLongOp(source, destination, AluLong.Sub);         // cmml6 — alu_sub, sr_nzvc
-            SetLongFlags(AluLong.Sub, source, destination, _aluo, extend: false);
+            AluWide(row, source, destination);                   // cmml6 — alu_sub, then alu_subc
 
         // cmml7 (157)  m_ird = m_ir; alu_subc(m_alub, m_alue); sr_nzvc_u; read at m_aob               4
             await TrailingFetchAsync();                          // cmml7 — the closing prefetch
@@ -939,6 +940,8 @@ public sealed partial class M68000
     /// </summary>
     async SimTask ImmediateLongAsync(ushort op)
     {
+        AluRow row = Decode.AluRowOf(op);
+
         // A2 (M68000.Decode.cs) is the entry after the immediate's two words are in the buffer: which
         // register file the value lands in, and which ALU operation it feeds. The script used to re-derive
         // both from bits 11-9 and the mode field, in two copies (this one and the word form's).
@@ -956,14 +959,14 @@ public sealed partial class M68000
 
         if (feed == Decode.ImmediateFeed.CompareDataRegister)          // CMPI — a comparison, nothing is written
         {
-            await CompareLongTailAsync(value, _d[reg], clocks: 2);    // rcal1, rcal2, rcal3
+            await CompareLongTailAsync(row, value, _d[reg], clocks: 2);    // rcal1, rcal2, rcal3
             return;
         }
 
         if (feed == Decode.ImmediateFeed.DataRegister)
         {
             // roal1 (free), roal2, roal3, roal4
-            await AluIntoRegisterAsync(Decode.DestinationFile(op), reg, kind, value, clocks: 4);
+            await AluIntoRegisterAsync(Decode.DestinationFile(op), reg, row, value, clocks: 4);
             return;
         }
 
@@ -975,11 +978,11 @@ public sealed partial class M68000
 
         if (feed == Decode.ImmediateFeed.CompareMemory)
         {
-            await CompareLongTailAsync(value, Merge16_32(_alub, _dbin), clocks: 0);   // cpdl1, cpdl2
+            await CompareLongTailAsync(row, value, Merge16_32(_alub, _dbin), clocks: 0);   // cpdl1, cpdl2
             return;
         }
 
-        await AluIntoMemoryLongAsync(value, destination.Value, kind);   // morl1, morl2, morw2
+        await AluIntoMemoryLongAsync(value, destination.Value, row);   // morl1, morl2, morw2
     }
 
     /// <summary>
@@ -990,6 +993,8 @@ public sealed partial class M68000
     /// </summary>
     async SimTask QuickLongAsync(ushort op)
     {
+        AluRow row = Decode.AluRowOf(op);
+
         int data = (op >> 9) & 0x7;
         if (data == 0)
         {
@@ -1002,13 +1007,13 @@ public sealed partial class M68000
 
         if (mode == 1)                                     // raql1 — An, no flags, two set_16 writes
         {
-            await AluIntoRegisterAsync(Decode.DestinationFile(op), reg, kind, (uint)data, clocks: 4);
+            await AluIntoRegisterAsync(Decode.DestinationFile(op), reg, row, (uint)data, clocks: 4);
             return;
         }
 
         if (mode == 0)                                     // raql1 (free), roal2, roal3, roal4
         {
-            await AluIntoRegisterAsync(Decode.DestinationFile(op), reg, kind, (uint)data, clocks: 4);
+            await AluIntoRegisterAsync(Decode.DestinationFile(op), reg, row, (uint)data, clocks: 4);
             return;
         }
 
@@ -1018,7 +1023,7 @@ public sealed partial class M68000
             return;
         }
 
-        await AluIntoMemoryLongAsync((uint)data, address.Value, kind);  // maql1, morl2, morw2
+        await AluIntoMemoryLongAsync((uint)data, address.Value, row);  // maql1, morl2, morw2
     }
 
     // =========================================================================================
@@ -1543,12 +1548,12 @@ public sealed partial class M68000
 
             if (comparison)
             {
-                await CompareLongTailAsync(extended, GetA(rx), clocks: 2);    // cpmm1, cprm2, rcal3
+                await CompareLongTailAsync(row, extended, GetA(rx), clocks: 2);    // cpmm1, cprm2, rcal3
                 return;
             }
 
             // romm1, rorm2, rorm3, roml3
-            await AluIntoRegisterAsync(Decode.DestinationFile(op), rx, kind, extended, clocks: 4);
+            await AluIntoRegisterAsync(Decode.DestinationFile(op), rx, row, extended, clocks: 4);
             return;
         }
 
@@ -1641,7 +1646,7 @@ public sealed partial class M68000
 
         if (mode == 1)                                             // raql1, roal2, roal3, roal4
         {
-            await AluIntoRegisterAsync(Decode.DestinationFile(op), reg, kind, (uint)data, clocks: 4);
+            await AluIntoRegisterAsync(Decode.DestinationFile(op), reg, row, (uint)data, clocks: 4);
             return;
         }
 

@@ -98,10 +98,12 @@ public sealed partial class M68000
     // checkable.
     // ============================================================================================
 
+
     /// <summary>
-    /// The ALU's operation select — MAME's <c>r=</c> field (2 add, 4 and, 5 sub, 13 eor, 14 or), named
-    /// once here and used by the two-operand families, the single-operand block and the immediate forms
-    /// (`Decode.A2` answers with this name, so a script does not translate the mnemonic a second time).
+    /// The ALU's operation select — MAME's <c>r=</c> field, named once here and answered by
+    /// <see cref="Decode.A2"/> so a script does not translate the mnemonic a second time. It is the
+    /// *decode's* answer and not the matrix's: <see cref="AluRow"/> is what the cells are keyed on, and
+    /// this enum is being retired as each family moves onto it.
     /// </summary>
     internal enum AluLong
     {
@@ -122,7 +124,7 @@ public sealed partial class M68000
     /// <para>`AU`'s ±1 unit steps are deliberately <b>not</b> entries: when the adder is a loop's counter
     /// (`mulm4`, the divides) it counts in the loop's units and the listing says `m_au - 1` — see
     /// <see cref="AuMinusOne"/> and <see cref="AuPlusOne"/>. An instruction-size step is the ROM's other
-    /// entry and is a size-selected transfer (a post-increment's step), taken with §2.3's primitive.</para>
+    /// entry and is a size-selected transfer (a post-increment's step), see <see cref="ConstInstructionSize"/>.</para>
     /// </summary>
     internal enum AuConstant
     {
@@ -132,88 +134,6 @@ public sealed partial class M68000
         PlusOne = 1,
         PlusTwo = 2,
         PlusFour = 4
-    }
-
-    /// <summary>
-    /// <c>alu_or</c> / <c>alu_and</c> / <c>alu_eor</c> / <c>alu_add</c> + <c>alu_addc</c> /
-    /// <c>alu_sub</c> + <c>alu_subc</c> — one long operation, thirty-two bits wide, into
-    /// <c>m_aluo</c>. <paramref name="a"/> is the source operand and <paramref name="b"/> the
-    /// destination, so a subtract is <c>b − a</c>.
-    /// </summary>
-    /// <remarks>
-    /// The chip's ALU is <b>sixteen</b> bits wide, so a long operation is two word ALUs with the first
-    /// one's carry feeding the second — which is why MAME's states name <c>alu_add</c> and then
-    /// <c>alu_addc</c>. A thirty-two-bit operation gives the same result and the same <em>final</em>
-    /// flags, because the carry out of the low word is exactly the carry into the high one; the flags
-    /// are therefore stated once (<see cref="SetLongFlags"/>) instead of twice. What the two halves
-    /// would have shown is only an intermediate status, which no instruction's own store can observe:
-    /// the writes stay where the script puts them (low word, prefetch, high word).
-    /// </remarks>
-    void AluLongOp(uint a, uint b, AluLong kind)
-    {
-        _aluWidth = 2;
-        _aluo = kind switch
-        {
-            AluLong.Or => b | a,
-            AluLong.And => b & a,
-            AluLong.Eor => b ^ a,
-            AluLong.Sub => b - a,
-            _ => b + a
-        };
-    }
-
-    /// <summary>
-    /// <c>sr_nzvc</c> + <c>sr_nzvc_u</c> for a logic operation, <c>sr_xnzvc</c> + <c>sr_xnzvc_u</c>
-    /// for an add or a subtract (which move X with C) — the flags of one long operation.
-    /// </summary>
-    /// <remarks>
-    /// The <c>_u</c> half is Motorola's rule: the high word may <b>clear</b> Z but never set it, so a
-    /// long result is zero only when both halves are — which, on a thirty-two-bit result, is just
-    /// <c>result == 0</c>. <paramref name="extend"/> is false for a comparison (<c>CMP</c>/<c>CMPA</c>
-    /// leave X alone); the arithmetic families set X from the carry.
-    /// </remarks>
-    void SetLongFlags(AluLong kind, uint a, uint b, uint result, bool extend)
-    {
-        const uint sign = 0x8000_0000;
-        bool arithmetic = kind is AluLong.Add or AluLong.Sub;
-
-        _sr = (ushort)(_sr & ~(FlagN | FlagZ | FlagV | FlagC | (arithmetic && extend ? FlagX : 0)));
-        if (result == 0)
-        {
-            _sr |= FlagZ;
-        }
-
-        if ((result & sign) != 0)
-        {
-            _sr |= FlagN;
-        }
-
-        bool carry = false;
-        switch (kind)
-        {
-            case AluLong.Add:
-                if (((a ^ result) & (b ^ result) & sign) != 0)
-                {
-                    _sr |= FlagV;
-                }
-
-                carry = result < a || result < b;
-                break;
-
-            case AluLong.Sub:
-                if (((a ^ b) & (result ^ b) & sign) != 0)
-                {
-                    _sr |= FlagV;
-                }
-
-                carry = b < a;
-                break;
-        }
-
-        if (carry)
-        {
-            _sr |= (ushort)(extend ? FlagC | FlagX : FlagC);
-        }
     }
 
     /// <summary>
@@ -1205,7 +1125,8 @@ public sealed partial class M68000
     /// <paramref name="finish"/> is the initiate/finish bit: column 1's finish pass writes N and Z only,
     /// and any finish pass copies Z clear-only — the fixed Z of a two-pass result.
     /// </summary>
-    void Alu(AluRow row, AluColumn column, uint a, uint b = 0, bool finish = false)
+    void Alu(AluRow row, AluColumn column, uint a, uint b = 0, bool finish = false,
+             bool inhibitCcr = false)
     {
         (AluOp op, ushort flags) = AluCell(row, column);
         if (finish && column == AluColumn.One && row != AluRow.R7)
@@ -1239,7 +1160,33 @@ public sealed partial class M68000
                 throw new InvalidOperationException($"ALU cell {row}/{column} ({op}) has no body yet");
         }
 
-        FlagWrite(flags, finish);
+        if (!inhibitCcr)
+        {
+            FlagWrite(flags, finish);
+        }
+    }
+
+    /// <summary>
+    /// A long operation: **two passes through the same row**. The low word rides column 2; the high word
+    /// rides column 3 in the arithmetic rows (`addc`/`subc`, the carry in) and column 2 again in the
+    /// logical ones (`rorl3`'s `alu_and`, no carry to carry) — the row's function set showing through —
+    /// and its flags are the `_u` form: N and Z, Z clear-only.
+    /// <para>That pair is the patent's "column 1 doubled by the initiate/finish bit" as the *listing*
+    /// uses it, and it is what makes a 32-bit result's flags the low word's XNZVC then the high word's
+    /// N|Z: `sr_nzvc` on `roml1`, `sr_nzvc_u` on `roml2`. <paramref name="inhibitCcr"/> is the `INHCC`
+    /// line — an address-register destination moves no flags (`romm1` has no `sr_` call at all).</para>
+    /// </summary>
+    uint AluWide(AluRow row, uint source, uint destination, bool inhibitCcr = false)
+    {
+        _aluWidth = 1;
+        Alu(row, AluColumn.Two, Low16(source), Low16(destination), inhibitCcr: inhibitCcr);
+        uint low = _aluo;
+
+        AluColumn second = row is AluRow.R2 or AluRow.R5 or AluRow.R6 ? AluColumn.Three : AluColumn.Two;
+        Alu(row, second, High16(source), High16(destination), finish: true, inhibitCcr: inhibitCcr);
+
+        _aluo = Merge16_32(_aluo, (ushort)low);
+        return _aluo;
     }
 
     /// <summary>
