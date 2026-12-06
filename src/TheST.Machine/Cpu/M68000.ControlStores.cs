@@ -195,6 +195,15 @@ public sealed partial class M68000
     }
 
     /// <summary>
+    /// `merge_16_32(m_aluo, m_alue)` — the ALU's **16-bit pair** read as one value: `ALUO` is the high
+    /// half, `ALUE` the low one. That order is the multiply's and the divides' whole accumulator, and
+    /// reading it in one place is what keeps <c>_aluo</c>/<c>_alue</c> sixteen bits wide (the trap: the
+    /// pair's rotation is what makes MUL's low half the multiplier's residue, so widening either latch
+    /// loses the product).
+    /// </summary>
+    uint AluPair() => ((_aluo & 0xFFFF) << 16) | (_alue & 0xFFFF);
+
+    /// <summary>
     /// <c>alu_ext</c> — a word sign-extended to the ALU's width. It is the brief extension word's
     /// displacement, which the indexed scripts compute before they address anything.
     /// </summary>
@@ -207,6 +216,35 @@ public sealed partial class M68000
     /// <summary><c>set_16h</c> — the high word of a data register, the low one untouched.</summary>
     void Set16H(int dataRegister, uint value) =>
         _d[dataRegister] = (_d[dataRegister] & 0xFFFF) | ((value & 0xFFFF) << 16);
+
+    /// <summary>
+    /// `m_da[rx] = value` — the register file's **`d` destination**: the nanocode's destination field
+    /// (`d`/`a`/`pc`) selecting the data file. A long is written whole here, which is the listing's two
+    /// lane writes (`set_16l` then `set_16h`) merged into the one 32-bit cell ADR 0015 §3 keeps — the
+    /// merge is the coupler, so a script that assembles a value from two lanes says so with
+    /// <see cref="Merge16_32"/> and not with a shift.
+    /// </summary>
+    void SetD(int dataRegister, uint value) => _d[dataRegister] = value;
+
+    /// <summary>
+    /// The same destination, **sized** — a byte write changes the low byte of the low word, a word the
+    /// low word, a long the cell. `set_8`, `set_16l` and the pair of lane writes in one statement, so a
+    /// script states the instruction's size instead of restating a mask (the mask is
+    /// <see cref="SizeMask"/>, and it lives in one place).
+    /// </summary>
+    void SetD(int dataRegister, uint value, int size) =>
+        _d[dataRegister] = (_d[dataRegister] & ~SizeMask(size)) | (value & SizeMask(size));
+
+    /// <summary>
+    /// `set_16h(m_da[rx], …)` on an **address** register — `AB(h)`, the High section's lane into
+    /// `An.h`, the low half standing (a long address write's second word). The `.w`/`.l` rule is
+    /// <see cref="Set16H"/>'s: one accessor, the other file.
+    /// </summary>
+    void SetAbh(int index, uint value) => SetA(index, Set16H(GetA(index), (ushort)(value & 0xFFFF)));
+
+    /// <summary>`set_16l(m_da[rx], …)` on an address register — `AB(l)`, the Low section's lane into
+    /// `An.l` (a long address write's first word).</summary>
+    void SetAbl(int index, uint value) => SetA(index, Set16L(GetA(index), (ushort)(value & 0xFFFF)));
 
     /// <summary><c>ext32</c> — a word read as a signed 32-bit value (an extension word's payload).</summary>
     static uint Ext32(ushort word) => (uint)(int)(short)word;

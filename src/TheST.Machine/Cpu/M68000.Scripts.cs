@@ -759,7 +759,7 @@ public sealed partial class M68000
                 //
                 // strw1 (3a5)  m_aob = m_au; m_ir = m_irc; m_pc = m_au; m_ftu = m_sr                  0
                 // strw2 (340)  set_16l(m_da[ry], m_ftu); read at m_aob                                4
-                _d[reg] = (_d[reg] & 0xFFFF0000u) | (uint)(_sr & DefinedSr);
+                Set16L(reg, (uint)(_sr & DefinedSr));
                 await ClocksAsync(2, prefetch: true);       // rcal3's one idle, the read inside it
                 return;
             }
@@ -1211,7 +1211,7 @@ public sealed partial class M68000
 
             if (size == 0)
             {
-                _d[reg] = (_d[reg] & 0xFFFF_FF00) | (result & 0xFF);   // roaw2 — set_8, before the fetch
+                SetD(reg, result, 0);   // roaw2 — set_8, before the fetch
             }
             else
             {
@@ -2381,7 +2381,7 @@ public sealed partial class M68000
                 //              sr_nz_u(); read at m_aob                                               4
                 if (size == 2)
                 {
-                    _d[reg] = value;
+                    SetD(reg, value);
                 }
                 else
                 {
@@ -3894,7 +3894,7 @@ public sealed partial class M68000
         // mulm6 (020)  m_ird = m_ir; set_16h(m_pc, high16(m_at))
         //              m_da[rx] = merge_16_32(m_aluo, m_alue); m_au = m_at + 2
         //              alu_and(m_aluo, 0xffff); sr_nzvc_u()                                           2
-        _d[rx] = ((_aluo & 0xFFFF) << 16) | (_alue & 0xFFFF);
+        SetD(rx, AluPair());
         AluAnd16(_aluo, 0xFFFF);
         SrNzvcU();
         await IdleAsync();
@@ -4089,7 +4089,7 @@ public sealed partial class M68000
                 // dvumc (369)  m_t = m_isr & SR_C; set_16h(m_da[rx], m_aluo); alu_and(m_aluo, 0x0000) 2
                 // dvum9 (250)  set_16h(m_da[rx], m_aluo); alu_and(m_aluo, 0x0000)                     2
                 bool carry = Branch(BranchCondition.C).Level;
-                _d[rx] = (_d[rx] & 0xFFFF) | (_aluo << 16);
+                Set16H(rx, _aluo);
                 AluAnd16(_aluo, 0);
                 await IdleAsync();
                 //   ours: the two exits are this one `if`. `dvumf` is the taken door — `dvumc`'s carry
@@ -4104,7 +4104,7 @@ public sealed partial class M68000
                 if (!negative && carry)
                 {
                     _alub = _aluo;                            // dvumf — the remainder's high half stands
-                    _d[rx] = (_d[rx] & 0xFFFF) | (at << 16);
+                    Set16H(rx, at);
                     AluSla(0);
                 }
                 else
@@ -4158,7 +4158,7 @@ public sealed partial class M68000
         //
         // dvum0 (212)  m_ird = m_ir; set_16l(m_da[rx], m_alue); alu_sub(m_alub, m_alue); sr_nzvc()
         //              read at m_aob                                                                  4
-        _d[rx] = Set16L(_d[rx], (ushort)((_alue & 0xFFFF)));
+        Set16L(rx, _alue);
         AluSub16(_alub, _alue);
         SrNzvc();
         await TrailingFetchAsync();
@@ -4626,7 +4626,7 @@ public sealed partial class M68000
         // DIVU's is), then the closing read.
         //
         // leaa2 (066)  m_ird = m_ir; m_da[rx] = m_at; m_au = m_pc + 2; read at m_aob                  4
-        _d[rx] = at;
+        SetD(rx, at);
         await TrailingFetchAsync();
     }
 
@@ -4875,7 +4875,7 @@ public sealed partial class M68000
             }
 
             // srrl4 (257)  m_alub = m_alue; m_da[ry] = merge_16_32(m_alue, m_aluo)                    2
-            _d[reg] = longResult;                       // srrl4 — both halves merged back
+            SetD(reg, longResult);                       // srrl4 — both halves merged back
             await IdleAsync();
 
             // srrl5 (306)  m_ird = m_ir; m_au = m_pc + 2; alu_and(m_alub, 0xffff); sr_nz_u()          2
@@ -4908,7 +4908,7 @@ public sealed partial class M68000
         }
 
         // nbcr3 (253)  m_ird = m_ir; set_16l(m_da[ry], m_aluo); m_au = m_pc + 2                       2
-        _d[reg] = (_d[reg] & ~SizeMask(size)) | (result & SizeMask(size));
+        SetD(reg, result, size);
         await IdleAsync();                              // nbcr3 — the shape's closing 2
     }
 
@@ -4983,7 +4983,7 @@ public sealed partial class M68000
             }
 
             // srrl4 (257)  m_alub = m_alue; m_da[ry] = merge_16_32(m_alue, m_aluo)                    2
-            _d[reg] = longResult;                       // srrl4 — both halves merged back
+            SetD(reg, longResult);                       // srrl4 — both halves merged back
             await IdleAsync();
 
             // srrl5 (306)  m_ird = m_ir; m_au = m_pc + 2; alu_and(m_alub, 0xffff); sr_nz_u()          2
@@ -5016,7 +5016,7 @@ public sealed partial class M68000
         }
 
         // nbcr3 (253)  m_ird = m_ir; set_16l(m_da[ry], m_aluo); m_au = m_pc + 2                       2
-        _d[reg] = (_d[reg] & ~SizeMask(size)) | (result & SizeMask(size));
+        SetD(reg, result, size);
         await IdleAsync();                              // nbcr3 — the shape's closing 2
     }
 
@@ -5091,7 +5091,7 @@ public sealed partial class M68000
             }
 
             // srrl4 (257)  m_alub = m_alue; m_da[ry] = merge_16_32(m_alue, m_aluo)                    2
-            _d[reg] = longResult;                       // srrl4 — both halves merged back
+            SetD(reg, longResult);                       // srrl4 — both halves merged back
             await IdleAsync();
 
             // srrl5 (306)  m_ird = m_ir; m_au = m_pc + 2; alu_and(m_alub, 0xffff); sr_nz_u()          2
@@ -5124,7 +5124,7 @@ public sealed partial class M68000
         }
 
         // nbcr3 (253)  m_ird = m_ir; set_16l(m_da[ry], m_aluo); m_au = m_pc + 2                       2
-        _d[reg] = (_d[reg] & ~SizeMask(size)) | (result & SizeMask(size));
+        SetD(reg, result, size);
         await IdleAsync();                              // nbcr3 — the shape's closing 2
     }
 
@@ -5199,7 +5199,7 @@ public sealed partial class M68000
             }
 
             // srrl4 (257)  m_alub = m_alue; m_da[ry] = merge_16_32(m_alue, m_aluo)                    2
-            _d[reg] = longResult;                       // srrl4 — both halves merged back
+            SetD(reg, longResult);                       // srrl4 — both halves merged back
             await IdleAsync();
 
             // srrl5 (306)  m_ird = m_ir; m_au = m_pc + 2; alu_and(m_alub, 0xffff); sr_nz_u()          2
@@ -5232,7 +5232,7 @@ public sealed partial class M68000
         }
 
         // nbcr3 (253)  m_ird = m_ir; set_16l(m_da[ry], m_aluo); m_au = m_pc + 2                       2
-        _d[reg] = (_d[reg] & ~SizeMask(size)) | (result & SizeMask(size));
+        SetD(reg, result, size);
         await IdleAsync();                              // nbcr3 — the shape's closing 2
     }
 
@@ -5308,7 +5308,7 @@ public sealed partial class M68000
             }
 
             // srrl4 (257)  m_alub = m_alue; m_da[ry] = merge_16_32(m_alue, m_aluo)                    2
-            _d[reg] = longResult;                       // srrl4 — both halves merged back
+            SetD(reg, longResult);                       // srrl4 — both halves merged back
             await IdleAsync();
 
             // srrl5 (306)  m_ird = m_ir; m_au = m_pc + 2; alu_and(m_alub, 0xffff); sr_nz_u()          2
@@ -5341,7 +5341,7 @@ public sealed partial class M68000
         }
 
         // nbcr3 (253)  m_ird = m_ir; set_16l(m_da[ry], m_aluo); m_au = m_pc + 2                       2
-        _d[reg] = (_d[reg] & ~SizeMask(size)) | (result & SizeMask(size));
+        SetD(reg, result, size);
         await IdleAsync();                              // nbcr3 — the shape's closing 2
     }
 
@@ -5416,7 +5416,7 @@ public sealed partial class M68000
             }
 
             // srrl4 (257)  m_alub = m_alue; m_da[ry] = merge_16_32(m_alue, m_aluo)                    2
-            _d[reg] = longResult;                       // srrl4 — both halves merged back
+            SetD(reg, longResult);                       // srrl4 — both halves merged back
             await IdleAsync();
 
             // srrl5 (306)  m_ird = m_ir; m_au = m_pc + 2; alu_and(m_alub, 0xffff); sr_nz_u()          2
@@ -5449,7 +5449,7 @@ public sealed partial class M68000
         }
 
         // nbcr3 (253)  m_ird = m_ir; set_16l(m_da[ry], m_aluo); m_au = m_pc + 2                       2
-        _d[reg] = (_d[reg] & ~SizeMask(size)) | (result & SizeMask(size));
+        SetD(reg, result, size);
         await IdleAsync();                              // nbcr3 — the shape's closing 2
     }
 
@@ -5524,7 +5524,7 @@ public sealed partial class M68000
             }
 
             // srrl4 (257)  m_alub = m_alue; m_da[ry] = merge_16_32(m_alue, m_aluo)                    2
-            _d[reg] = longResult;                       // srrl4 — both halves merged back
+            SetD(reg, longResult);                       // srrl4 — both halves merged back
             await IdleAsync();
 
             // srrl5 (306)  m_ird = m_ir; m_au = m_pc + 2; alu_and(m_alub, 0xffff); sr_nz_u()          2
@@ -5557,7 +5557,7 @@ public sealed partial class M68000
         }
 
         // nbcr3 (253)  m_ird = m_ir; set_16l(m_da[ry], m_aluo); m_au = m_pc + 2                       2
-        _d[reg] = (_d[reg] & ~SizeMask(size)) | (result & SizeMask(size));
+        SetD(reg, result, size);
         await IdleAsync();                              // nbcr3 — the shape's closing 2
     }
 
@@ -5632,7 +5632,7 @@ public sealed partial class M68000
             }
 
             // srrl4 (257)  m_alub = m_alue; m_da[ry] = merge_16_32(m_alue, m_aluo)                    2
-            _d[reg] = longResult;                       // srrl4 — both halves merged back
+            SetD(reg, longResult);                       // srrl4 — both halves merged back
             await IdleAsync();
 
             // srrl5 (306)  m_ird = m_ir; m_au = m_pc + 2; alu_and(m_alub, 0xffff); sr_nz_u()          2
@@ -5665,7 +5665,7 @@ public sealed partial class M68000
         }
 
         // nbcr3 (253)  m_ird = m_ir; set_16l(m_da[ry], m_aluo); m_au = m_pc + 2                       2
-        _d[reg] = (_d[reg] & ~SizeMask(size)) | (result & SizeMask(size));
+        SetD(reg, result, size);
         await IdleAsync();                              // nbcr3 — the shape's closing 2
     }
 
@@ -5869,7 +5869,7 @@ public sealed partial class M68000
     {
         if (line < 8)
         {
-            _d[line] = value;
+            SetD(line, value);
         }
         else
         {
@@ -6633,7 +6633,7 @@ public sealed partial class M68000
             //              alu_or8(m_ftu, m_da[ry])                                                   0
             // tasr2 (346)  m_ird = m_ir; set_8(m_da[ry], m_aluo); m_au = m_au + 2
             //              alu_and8(m_alub, 0xffff); sr_nzvc(); read at m_aob                         4
-            _d[reg] = (_d[reg] & 0xFFFFFF00) | (uint)(value | 0x80);
+            SetD(reg, (uint)(value | 0x80), 0);     // tasr2 — set_8(m_da[ry], m_aluo)
             SetLogicFlags(value, 0);
             await TrailingFetchAsync();
             return;
@@ -6741,7 +6741,7 @@ public sealed partial class M68000
             }
 
             // nbcr3 (253)  m_ird = m_ir; set_8(m_da[ry], m_aluo); m_au = m_pc + 2                     2
-            _d[reg] = (_d[reg] & 0xFFFFFF00u) | result;   // nbcr3 — set_8(m_da[ry], m_aluo)
+            SetD(reg, result, 0);   // nbcr3 — set_8(m_da[ry], m_aluo)
             await IdleAsync();                         // nbcr3 — the shape's 2, after the read
             return;
         }
@@ -6804,7 +6804,7 @@ public sealed partial class M68000
             }
 
             // rbrb3 (238)  m_ird = m_ir; set_8(m_da[rx], m_aluo); m_au = m_pc + 2                     2
-            _d[destinationReg] = (_d[destinationReg] & 0xFFFFFF00u) | result;   // rbrb3 — set_8
+            SetD(destinationReg, result, 0);   // rbrb3 — set_8
             await IdleAsync();                         // rbrb3 — the shape's 2, after the read
             return;
         }
@@ -6886,7 +6886,7 @@ public sealed partial class M68000
             }
 
             // rbrb3 (238)  m_ird = m_ir; set_8(m_da[rx], m_aluo); m_au = m_pc + 2                     2
-            _d[destinationReg] = (_d[destinationReg] & 0xFFFFFF00u) | result;   // rbrb3 — set_8
+            SetD(destinationReg, result, 0);   // rbrb3 — set_8
             await IdleAsync();                         // rbrb3 — the shape's 2, after the read
             return;
         }
@@ -7362,7 +7362,7 @@ public sealed partial class M68000
 
         // rlql1 (23b)  m_aob = m_au; m_ir = m_irc; m_pc = m_au; m_da[rx] = ext32(m_ftu)
         //              m_au = m_au + 2; alu_and(m_ftu, 0xffff); sr_nzvc()                             0
-        _d[(op >> 9) & 0x7] = (uint)data;
+        SetD((op >> 9) & 0x7, (uint)data);
         SetLogicFlags((uint)data, 2);
     }
 
@@ -7388,7 +7388,7 @@ public sealed partial class M68000
 
         // swap2 (342)  m_ird = m_ir; m_da[ry] = merge_16_32(high16(m_at), m_aluo); m_au = m_au + 2
         //              alu_and(m_alub, 0xffff); sr_nz_u(); read at m_aob                              4
-        _d[reg] = result;
+        SetD(reg, result);
         SetLogicFlags(result, 2);
     }
 
@@ -7408,7 +7408,7 @@ public sealed partial class M68000
         SetLogicFlags(value, 2);
 
         // extr2 (233)  m_ird = m_ir; m_da[ry] = m_at; m_au = m_pc + 2; read at m_aob                  4
-        _d[reg] = value;
+        SetD(reg, value);
     }
 
     /// <summary>
@@ -7733,7 +7733,7 @@ public sealed partial class M68000
             //
             // dbcc4 (0c7)  m_aob = m_au; m_ir = m_irc; m_pc = m_au; m_au = m_au + 2                   0
             // roaw2 (08b)  m_ird = m_ir; set_16l(m_da[ry], m_aluo); m_au = m_pc + 2; read at m_aob    4
-            _d[reg] = Set16L(_d[reg], (ushort)counter);
+            Set16L(reg, counter);
             return;
         }
 
@@ -7748,6 +7748,6 @@ public sealed partial class M68000
             return;
         }
 
-        _d[reg] = Set16L(_d[reg], (ushort)counter);
+        Set16L(reg, counter);
     }
 }
