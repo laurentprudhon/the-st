@@ -209,13 +209,13 @@ public sealed partial class M68000
         switch (mode)
         {
             case 0:                                        // ds — rorl1's operand is the register
-                _alub = High16(_d[reg]);
-                _dbin = (ushort)Low16(_d[reg]);
+                TransferDbhToLatch(_d[reg]);
+                TransferDblToDbin(_d[reg]);
                 return _d[reg];
 
             case 1:                                        // as — ADD.l An,Dn / SUB.l An,Dn
-                _alub = High16(GetA(reg));
-                _dbin = (ushort)Low16(GetA(reg));
+                TransferDbhToLatch(GetA(reg));
+                TransferDblToDbin(GetA(reg));
                 return GetA(reg);
 
             case 7 when reg >= 2:
@@ -613,8 +613,8 @@ public sealed partial class M68000
         BeginFetchState();                                 // cmmw1 / cmml1 — `m_pc = m_au`
 
         // a byte steps by one, except on A7, whose byte forms move a whole word (row 48)
-        uint sourceStep = (uint)(size == 0 && ry == 7 ? 2 : SizeBytes(size));
-        uint destinationStep = (uint)(size == 0 && rx == 7 ? 2 : SizeBytes(size));
+        uint sourceStep = ConstInstructionSize(ry, size);
+        uint destinationStep = ConstInstructionSize(rx, size);
 
         uint sourceAddress = GetA(ry);
 
@@ -2453,7 +2453,7 @@ public sealed partial class M68000
                     return;
                 }
 
-                SetA(reg, address + (uint)SizeBytes(size));    // mmiw2 — the step lands with the store
+                SetA(reg, address + ConstInstructionSize(reg, size));    // mmiw2 — the step lands with the store
                 await TrailingFetchAsync();                    // mmiw2 — the closing read
                 return;
             }

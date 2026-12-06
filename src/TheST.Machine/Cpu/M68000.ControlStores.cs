@@ -74,6 +74,28 @@ public sealed partial class M68000
     // NanoStore — the datapath's atoms: transfers, the AU's constant select, the ALU mode and its
     // flag update, the size masks. Each is one nanoword's field set; a script calls them and computes
     // nothing itself.
+    //
+    // The transfers are the die's *lanes* (`m68000-silicon-implementation.md` §5.1): the execution unit
+    // is three sections — High (the upper 16 bits of every 32-bit register, and AUH), Low (the lower
+    // halves of A0–A6, PC and AT, and AUL), Data (the lower halves of D0–D7, the ALU, ALUB and ALUE) —
+    // and each section carries one lane of the address bus and one of the data bus. Six lanes, and every
+    // transfer below names the one it rides, as the nanocode's own fields do (`regh↔dbh`, `abh↔ath`,
+    // `abl=abh`, `dbl=dbh`, `au = alu`):
+    //
+    //   AB(h) → An.h / AT.h     SetAbh, TransferAbhToAth (via AtEqualsAu)
+    //   AB(l) → An.l / AT.l     SetAbl
+    //   DB(h) → Dn.h / ALUB     Set16H, TransferDbhToLatch
+    //   DB(l) → Dn.b / Dn.l / DBIN  Set8L (via SetD's size 0), Set16L, TransferDblToDbin
+    //   the two write ports      SetD (the `d` destination), SetA (the `a` destination)
+    //   PC's off-bus line        CopyAuToPc, AuEqualsAt, AuEqualsFtu
+    //
+    // A **coupler** is the bidirectional switch that joins two sections' lanes on one bus; here it is not
+    // an object but a fact a statement states — a transfer whose two lanes are the same section's is
+    // local, and one that crosses names both. `Merge16_32` and `AluPair` are the two places a value is
+    // *assembled* from two lanes, which is the same switch read the other way. The trap (and it is #91's):
+    // a coupler names **which lane carried a write**, never a second way to write a field — `Set16H` and
+    // `Set16L` stay the only accessors, because two paths to one field is how a transcription stops being
+    // checkable.
     // ============================================================================================
 
     /// <summary>
@@ -245,6 +267,16 @@ public sealed partial class M68000
     /// <summary>`set_16l(m_da[rx], …)` on an address register — `AB(l)`, the Low section's lane into
     /// `An.l` (a long address write's first word).</summary>
     void SetAbl(int index, uint value) => SetA(index, Set16L(GetA(index), (ushort)(value & 0xFFFF)));
+
+    /// <summary>
+    /// `m_alub = m_da[rx]`'s high half — `DB(h)`, the data bus's High lane into the ALU's second-operand
+    /// buffer. A long operand's *source* is read as two lanes: this one and the buffer below.
+    /// </summary>
+    void TransferDbhToLatch(uint source) => _alub = High16(source);
+
+    /// <summary>`m_dbin = m_da[rx]`'s low half — `DB(l)`, the data bus's Low lane into the data input
+    /// buffer; the other half of the same register read.</summary>
+    void TransferDblToDbin(uint source) => _dbin = (ushort)Low16(source);
 
     /// <summary><c>ext32</c> — a word read as a signed 32-bit value (an extension word's payload).</summary>
     static uint Ext32(ushort word) => (uint)(int)(short)word;
@@ -436,9 +468,16 @@ public sealed partial class M68000
     void AuPlus(AuConstant constant) => _au = (uint)((int)_au + (int)constant);
 
     /// <summary>
-    /// `AU ← AU + 2` — the ROM's `+2` entry: the adder advancing past one word (tutorial §1.4's next
-    /// fetch). Kept as its own name because that is how the five scripts that step a word read.
+    /// The constants ROM's **instruction size** entry, as an address step: one byte, two for a word, four
+    /// for a long — and **two for a byte on `A7`**, whose byte forms move a whole word so the stack pointer
+    /// stays even (the die's `no_sp_align`, and row 48's measurement). One name, because three sites used
+    /// to spell it and one of them had forgotten the stack rule.
     /// </summary>
+    static uint ConstInstructionSize(int index, int size) =>
+        (uint)(size == 0 && index == 7 ? 2 : SizeBytes(size));
+
+    /// <summary>`AU ← AU + 2` — the ROM's `+2` entry: the adder advancing past one word (tutorial §1.4's next
+    /// fetch). Kept as its own name because that is how the five scripts that step a word read.</summary>
     void AuPlusTwo() => AuPlus(AuConstant.PlusTwo);
 
     /// <summary>`AU ← AT` — the adder taking the address temporary (a jump's target, a refill).</summary>

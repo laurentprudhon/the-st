@@ -34,6 +34,13 @@ public sealed partial class M68000
     // ---- the register file: D0–D7, A0–A6, USP/SSP -----------------------------------------
     // §5.2 of the die reading: one 32-bit cell a register, drawn across the HIGH, LOW and DATA
     // sections. A7 is not an entry: it is whichever stack pointer the status word selects.
+    //
+    // Which section holds which half is a layout fact (ADR 0015 §3), and it is these cells' addresses
+    // on the die — named here once, because every transfer in `NanoStore` rides the lane this says:
+    //   D0–D7   upper word in HIGH, lower word in DATA
+    //   A0–A6   upper word in HIGH, lower word in LOW
+    //   USP/SSP in LOW (the stack pointers are addresses), AU's halves in HIGH/LOW, AT in LOW
+    //   AOB in HIGH/LOW (the pads'), DBIN/DOB/ALUO/ALUB/ALUE in DATA
 
     /// <summary>`D0–D7` — eight 32-bit data registers (tutorial §1.1).</summary>
     readonly uint[] _d = new uint[8];
