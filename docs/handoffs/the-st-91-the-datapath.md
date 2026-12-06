@@ -3,8 +3,11 @@
 **Numbers** taken 2026-12-06 20:40 UTC on `7a19018` (`main`, the `#90` merge), Debug, from the tree root
 (the gate's stamp is `runs/20261206T202711Z`, and it is the merge commit's own row).
 **Trees in it**: `#172` (the bench), `#81` (MOVEM), `#89` (the decode), `#90` (the sequencer, whole).
-**Next ticket**: this one — `#91`. `#93` (the exception logic) is the only other unblocked row, and `#92`
-waits for `#91`'s ALU to say what `DCR` has to be.
+**Next ticket**: this one — `#91`, and **only §2.4 is left**. §2.1, §2.2 and §2.3's data-file half landed
+on branch `91-datapath` (`248002f`, `f7c1db0`, `0b00067` off `a9eadfa`); read
+`the-st-91-after-the-datapath.md` first — it carries the witnesses, the seven findings and what the matrix
+still needs. `#93` (the exception logic) is the only other unblocked row, and `#92` waits for `#91`'s ALU
+to say what `DCR` has to be.
 
 ## 0. The one thing first
 
@@ -30,21 +33,25 @@ ones that bite (§2.3).
 
 ## 1. What the tree hands you
 
-**The atoms exist and the lanes do not.** `M68000.ControlStores.cs` (856 lines) holds `NanoStore`'s
-sixteen-bit arithmetic and the two stores' vocabulary; `M68000.Registers.cs` (188) holds one 32-bit cell
-per register with the section accessors `Set16H`/`Set16L` and nothing else. There is **no `AB`/`DB` lane
-name anywhere**, and no coupler: a write to a register half is `_d[rx] = …` or `Set16H(rx, …)` with no
-statement of *which section's lane* carried it.
+**The atoms exist and the lanes do not.** `M68000.ControlStores.cs` (856 lines on `7a19018`; 945 on
+`0b00067`) holds `NanoStore`'s sixteen-bit arithmetic and the two stores' vocabulary;
+`M68000.Registers.cs` (188) holds one 32-bit cell per register with the section accessors
+`Set16H`/`Set16L` and nothing else. On `7a19018` there is **no `AB`/`DB` lane name anywhere** and no
+coupler; **on `0b00067` that sentence is false**: the NanoStore banner states the three sections and the
+six lanes, `SetAbh`/`SetAbl`/`TransferDbhToLatch`/`TransferDblToDbin` are the lane transfers, and
+`Registers.cs` names which section holds which half. What is still true on `0b00067` is that no transfer
+*says* it rides a lane unless it changed (§2.2 below).
 
-**What the scripts write directly today** (the ticket's "no script writes a register field directly"):
+**What the scripts write directly today** (the ticket's "no script writes a register field directly") —
+counts on `7a19018`, with the `0b00067` figure beside them:
 
-| site | count on `7a19018` |
-|---|---|
-| `_d[…] =` (a whole-register write in a script) | 60 |
-| `SetA(…)` (an address register written in a script) | 48 |
-| `_a[…]` (its storage, read or written) | 18 |
-| `_d[…]` read or written | 207 |
-| `Set16L` / `Set16H` (the section accessors' call sites) | 27 / 9 |
+| site | count on `7a19018` | on `0b00067` |
+|---|---|---|
+| `_d[…] =` (a whole-register write in a script) | 60 | **11** — 8 public `D0–D7` setters, 1 corpus-seam load, 2 accessor bodies |
+| `SetA(…)` (an address register written in a script) | 48 | 48 (35 of them are staged destination writes, not `(An)+` — after-record §4d) |
+| `_a[…]` (its storage, read or written) | 18 | 18 |
+| `_d[…]` read or written | 207 | 176 |
+| `Set16L` / `Set16H` (the section accessors' call sites) | 27 / 9 | 26 / 10 |
 
 **The ALU today is ten methods and a five-kind enum, not a matrix.**
 
@@ -87,26 +94,30 @@ shape check PASS at G8 median +0.17 ms against `f6fdef2`.
 The ticket's `Done` is one sentence — *no script writes a register field directly, and the flag rules are
 produced by the matrix's cells* — and it is four mechanisms.
 
-### 2.1 The constants ROM (take this first: the smallest slice, and it unblocks the reading)
+### 2.1 The constants ROM — **LANDED** (`248002f`; read after-record §4a–c first)
 
-The die's adder takes 0, ±1, ±2, +4, +8 and the instruction size from a ROM, so address arithmetic needs
-no bus traffic (§10.1). Today that is `AuPlus(int words)` — a *multiplication* by 2 buried in a name — plus
-`ConstToFtu(int)`, which takes any int. Land a named helper per ROM value (`ConstZero`…, `ConstMinusOne`,
-`ConstPlusTwo`, `ConstInstructionSize`) and let `ConstToFtu` take the enum, so a caller cannot pass a value
-the ROM does not hold.
-**Witness**: corpus both columns and the fold pair. Nothing else moves; if the fold pair moves, the helper
-is not the same arithmetic.
+The die's adder takes the ROM's constants, so address arithmetic needs no bus traffic (§10.1). What the
+session found: the field's eighth answer is `db+ab`, not "+8"; `const_to_ftu` is a *different* nanocode
+field and neither 15 nor 0 is a ROM entry; and `AuPlus(-1)` vs `AuMinusOne()` differ by exactly the buried
+×2. `AuConstant` now holds the byte deltas, `AuPlus(AuConstant)` replaces `AuPlus(int words)`,
+`ConstInstructionSize(index, size)` is the size entry with the `A7` rule, and `FtuConstant(int)` says which
+field it is. What remains of this ask: nothing.
 
-### 2.2 The sections and the couplers (naming only, and the trap is G8)
+### 2.2 The sections and the couplers — **PARTLY LANDED** (`f7c1db0`, `0b00067`; after-record §4d–e)
 
 Seven primitives, as the ticket names them: `TransferAbhToAth`, `TransferDbhToLatch`, `CopyAuToPc`,
 `LatchAluOutput`, `Set16H`, `Set16L`, `SignExtendByteToWord`. Each is **one statement** on the field it
 moves — the shape has to inline, or G8 pays for it (README's #62/#70 rule: two hops cost 0.95 ms of a
-frame, measured).
-**Witness**: corpus both columns, then the shape check's G8 row — this is the sub-slice most likely to
-move it, so it gets its own commit and its own shape check.
+frame, measured).** Landed: `Set16H`/`Set16L` (unchanged), `CopyAuToPc`, `TransferDbhToLatch` (+
+`TransferDblToDbin`), `SetAbh`/`SetAbl`, `SetD`, `AluPair`, `ConstInstructionSize`.** `TransferAbhToAth`
+and `LatchAluOutput` have **no site** on this tree (after-record §4e) — do not invent them;
+`SignExtendByteToWord` is still to check: `AluExt` is word→width, and no byte→word sign-extension site was
+found.
+**Witness**: corpus both columns, then the shape check's G8 row — measured on `0b00067`: median −0.01 ms on
+the 149-frame desktop window (`runs/20261206T210854Z/shape`), so the one-statement shape holds.
 
-### 2.3 The scripts' register writes (60 + 48 sites)
+
+### 2.3 The scripts' register writes — **DATA FILE LANDED** (`f7c1db0`; `M68000.Scripts.cs` has 0 raw `_d[…] =`)
 
 Each `_d[…] =` becomes the primitive the microcode's own field names (`regh↔dbh`, `abh↔ath`, `abl=abh`,
 `dbl=dbh`, `set_16h/l`, `au = alu`, the `d`/`a`/`pc` destinations — §9). A write with no field behind it is
@@ -118,9 +129,14 @@ not needed here — no clock moves, so a red record is a wrong transfer, not a w
 ### 2.4 The ALU matrix (the substantive half — take it last, and by function set)
 
 15 rows × 5 columns, the row selected by the instruction word's PLA, the column by three nanocode bits,
-each cell an operation plus its `X N Z V C`. Land it as **one `switch` on `(row, column)`** whose arms are
-named after the die's function sets (`AddWithCarry`, `LogicalAnd`, `ShiftRightOneIntoCarry`, …), with the
-three special rules the matrix really has:
+each cell an operation plus its `X N Z V C`. **What the dump actually gives** (`m68000gen.py:723–783`):
+`alu_ops` is **16 rows × 8 column lines** and `alu_masks` is **two** sets of 16 × 8 — the second is the
+finish pass — with the mask bits X N Z V C and the emitted flag routine being the mask's letters plus `_u`
+when the cell is a finish/`arx` pass (`aluname`). So the patent's five columns are five of those eight
+lines, row 0 is "no row", and the extra lines carry the initiate/finish variant and the 4+1. Transcribe
+the **16 × 8** (it is the gate's own table) and name the patent's rows and columns in the comments — a
+15 × 5 transcription would have to invent the cells the standard does not pin. The register writes'
+remaining sites are the 48 `SetA(…)` ones, and 35 of them are **not** an idiom (after-record §4d).
 
 - **column 1 doubled by initiate/finish** — the mechanism by which a 32-bit add updates flags only on the
   second pass. Today `AluLongOp` + `SetLongFlags(extend:)` is that rule in one call; the matrix's two
@@ -128,10 +144,17 @@ three special rules the matrix really has:
   measured the one-call form equivalent).
 - **column 4+1** — the quotient bit of a division.
 - **INHCC** — the line that suppresses flag writes for address-register destinations.
+- **`FlagWrite(mask)`** — one writer over `_isr` (the cell produces the five bits, the mask copies them),
+  replacing `SetLongFlags`, `SetLogicFlags`, `SetAddFlags`, `SetSubFlags`, `SetExchangeFlags`, `SrNzvc`,
+  `SrNzvcU` and `SrNzU`. The `_u` form (Z clear-only) arrives from the table, not from a second method.
+- **The gap:** the long path as two passes needs an **`AluAddC16` the tree does not have** (only
+  `AluSubC16` exists). `alu_add` + `alu_addc` is one row's columns 2 and 3; without it the 32-bit add
+  cannot be two cells, so this is the first thing to write, not the last.
 
 Order inside this slice: the arithmetic rows, then the logicals (the 16-bit `Or`/`Eor` that have no name
 today appear here), then the shift/rotate rows (`ASR`'s sign propagation, `ROXR`'s carry), then BCD, and
-`alu_over` stays a named method outside the matrix.
+`alu_over` stays a named method outside the matrix. Estimated at two sessions on this tree: 80-odd call
+sites, and the long rewrite is the only one that changes a computation rather than a selector.
 **Witness**: the corpus, on the records whose flags the cell owns — and a FINDINGS row for any cell the
 corpus cannot confirm (the ABCD/SBCD flags were black-box measured, §10.3; the microcode does not derive
 them).
@@ -147,6 +170,11 @@ the same command (quote the command: the *blessed* pair `abaa6970…`/`781ad6cc�
 (G8 **6.33** of 6.66, 6.41 on the desktop, `n` 936 — `runs/20261206T202711Z`) · shape check
 `scripts/cpu-shape-check.sh <parent>` **PASS**, four rows, G8 median inside `parent + 0.3 ms` at the same
 `n` (on `#90`'s tree it read +0.17 ms).
+**On `0b00067`** (branch `91-datapath`): shape check **PASS**, four verdicts, G8 median **−0.01 ms** on
+the 149-frame desktop window against `a9eadfa` at the same `n` (parent 6.09, child 6.09,
+`runs/20261206T210854Z/shape`) — the branches' own row, from the branches' own instrument; `validate.sh`
+was not run on the branch (the shape check is the campaign's gate and the ticket's §"Verification" names
+it).
 
 The interface row of the shape check must stay green: `cpu-surface` is frozen (ADR 0015 §1) and
 `tools/cpu-dissection/gen.py` + a Release build of both variants is the row — a datapath that needs a new
