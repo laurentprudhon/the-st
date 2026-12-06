@@ -185,7 +185,7 @@ public sealed class Video : Chip
                 continue;   // a group outside the window paints nothing
             }
 
-            PaintGroup(delivery.Instant);
+            PaintGroup(delivery.Instant, delivery.Seq);
         }
     }
 
@@ -230,7 +230,7 @@ public sealed class Video : Chip
     /// first and last group are the ones that never load: their columns keep the border colour the row
     /// was filled with, which is the "starts sixteen pixels late and ends sixteen short" row.
     /// </summary>
-    void PaintGroup(long instant)
+    void PaintGroup(long instant, long groupSeq)
     {
         int line = _machine.SystemControlUnitLineAt(instant);
         if (line >= ColourRows)
@@ -286,11 +286,15 @@ public sealed class Video : Chip
             return;   // a reload the counter missed: the sixteen pixels stay palette colour 0
         }
 
-        // the four words the System Control Unit put on MD0–MD15 at this instant. Four records, not
-        // one: the ring's capacity covers four words plus the base, and this is the read that makes
-        // `MD`'s floor five rather than one (FINDINGS §10).
+        // the four words the System Control Unit put on MD0–MD15 for this group. **Anchored to the
+        // group record's sequence, not to its instant**: MD is the data bus, and every bus read a
+        // CPU performs writes a record on it too, so "the last four records at this instant" is the
+        // fetch's four only when nothing else read the bus in the same 500 ns. The System Control
+        // Unit writes the four words and then the group record, in one step, so the four records
+        // immediately before this one are always the fetch's — whatever shares the instant.
         ValueLog md = _mdLog;
-        int first = md.IndexAtOrBefore(instant) - 3;
+        int last = md.IndexBefore(groupSeq);
+        int first = last - 3;
         if (first < 0)
         {
             if (lastOfPicture)

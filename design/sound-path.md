@@ -560,7 +560,7 @@ cross-check (#155), never the gate's oracle.
 > instant moves, and both files move together. `main`'s tree before it (`998610ee…` / `e2b4fd2b…` — #177's
 > pair, desktop 787, 6 203 508 instructions, 14 730 751 bus cycles) against **`6ab0d3ca…` / `7e1efb50…`**,
 > desktop **786**, **6 207 381** instructions, **14 740 074** bus cycles, 39 142.8 pops a frame
-> (`runs/20261206T222113Z`). The bar in `scripts/cpu-shape-check.sh` carries the same paragraph; the
+> (`runs/20261206T225032Z`). The bar in `scripts/cpu-shape-check.sh` carries the same paragraph; the
 > witness goldens were re-blessed with it too.
 
 ## 9. What is not modelled

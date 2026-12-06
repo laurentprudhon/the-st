@@ -65,6 +65,8 @@ internal static class BootCommand
         int typeFrameAsked = -1;
         string layoutsPath = DefaultLayouts;
         string? frameOut = null;
+        string? screenOut = null;
+        int clickX = -1, clickY = -1;
 
         for (int index = 0; index < args.Length; index++)
         {
@@ -120,6 +122,35 @@ internal static class BootCommand
                     }
 
                     frameOut = args[index];
+                    break;
+
+                case "--screen-out":
+                    // #178 phase 2: the screen RAM itself, at `_v_bas_ad`, beside the picture. The
+                    // two are different instruments — `Video.Frame` is what the Shifter painted,
+                    // 32 000 bytes at the guest's base are what the AES wrote — and only the pair
+                    // can say whether a missing glyph is the guest's or the paint's.
+                    if (++index >= args.Length)
+                    {
+                        return Program.Unknown(args[index - 1]);
+                    }
+
+                    screenOut = args[index];
+                    break;
+
+                case "--click":
+                    // #178 phase 4: the desktop's own drawing, driven the only way a machine can be
+                    // driven — through its keyboard controller's pointer. `--click X Y` pins the
+                    // pointer at the origin (a large negative move clamps), walks it to X,Y and
+                    // holds the left button down for a few frames: a menu drop, an icon press, a
+                    // window drag — whatever the guest does with a press, and whatever it draws.
+                    if (++index + 1 >= args.Length
+                        || !int.TryParse(args[index], NumberStyles.Integer, CultureInfo.InvariantCulture, out clickX)
+                        || !int.TryParse(args[index + 1], NumberStyles.Integer, CultureInfo.InvariantCulture, out clickY))
+                    {
+                        return Program.Unknown(args[Math.Max(index - 1, 0)]);
+                    }
+
+                    index++;
                     break;
 
                 case "--trace":
@@ -347,6 +378,7 @@ internal static class BootCommand
         // symbol reconstructed from memory: the structure is `bios/iorec.h`'s (buf, size, head, tail).
         int typeFrame = -1;
         int typeReleaseFrame = -1;
+        int clickFrame = -1;
         int ringSize = -1;
         int ringTail = -1;
         long typePostedAt = 0;
@@ -508,6 +540,37 @@ internal static class BootCommand
                     ReadRing(machine, ringAddress, received, ref ringSize, ref ringTail, frame);
                 }
 
+                // ---- #178 phase 4: a pointer press at the desktop, and what the guest draws ------
+                // The pointer is the machine's only way in: an absolute position is not a coordinate
+                // the machine has, so the script pins it at the origin first (a -500 move is clamped
+                // there by the guest's own cursor logic) and then walks the counts it needs.
+                if (clickX >= 0 && desktopFrames > 0 && clickFrame < 0)
+                {
+                    clickFrame = desktopFrames + TypeAfterDesktop;
+                }
+
+                if (clickX >= 0 && clickFrame > 0)
+                {
+                    long now = machine.Engine.MachineTime;
+
+                    if (frame == clickFrame)
+                    {
+                        machine.Controllers.Move(-500, -500, false, false, now);
+                    }
+                    else if (frame == clickFrame + 2)
+                    {
+                        machine.Controllers.Move(clickX, clickY, false, false, now);
+                    }
+                    else if (frame == clickFrame + 6)
+                    {
+                        machine.Controllers.Move(0, 0, true, false, now);
+                    }
+                    else if (frame == clickFrame + 40)
+                    {
+                        machine.Controllers.Move(0, 0, false, false, now);
+                    }
+                }
+
                 if (desktopFrames > 0)
                 {
                     if (pc >= desktopStart && pc < desktopStart + 0x20000)
@@ -587,6 +650,45 @@ internal static class BootCommand
                 System.Security.Cryptography.SHA256.HashData(File.ReadAllBytes(frameOut))).ToLowerInvariant();
             frameTick = machine.Video.FrameFirstTick;
             Console.WriteLine($"frame={(TheST.Machine.Chips.Video.ColourColumns * TheST.Machine.Chips.Video.ColourRows)} words  stamp={frameTick}  sha256={frameSha}");
+        }
+
+        // ---- #178 phase 2: the screen RAM at the guest's own base --------------------------------
+        // `Video.Frame` says what the Shifter painted; this says what the AES wrote. Two different
+        // instruments, and a missing glyph or icon is only attributable when both are in hand: the
+        // guest that never drew it and the paint that dropped it look the same in the picture alone.
+        // The layout is the ST's low-res one — a 16-pixel group is eight bytes, one word a plane —
+        // and the file is the 32 000 bytes at `_v_bas_ad` followed by the sixteen palette words.
+        string screenSha = "(none)";
+        uint screenBase = 0;
+        bool screenBaseAgrees = false;
+        if (screenOut is not null)
+        {
+            if (!symbols.TryGetValue("_v_bas_ad", out uint vBasAd))
+            {
+                Console.Error.WriteLine($"boot FAILED — {symPath} carries no _v_bas_ad");
+                return 1;
+            }
+
+            screenBase = machine.PeekLong(vBasAd) & 0xFFFFF;
+            screenBaseAgrees = screenBase == machine.SystemControlUnit.VideoBase;
+
+            ReadOnlySpan<byte> ram = machine.Ram.MachineBytes;
+            using (var file = File.Create(screenOut))
+            {
+                file.Write(ram.Slice((int)screenBase, 32_000));
+
+                for (int index = 0; index < 16; index++)
+                {
+                    ushort word = machine.Video.RegisterPalette(index, 0, false);
+                    file.WriteByte((byte)(word >> 8));
+                    file.WriteByte((byte)word);
+                }
+            }
+
+            screenSha = Convert.ToHexString(
+                System.Security.Cryptography.SHA256.HashData(File.ReadAllBytes(screenOut))).ToLowerInvariant();
+            Console.WriteLine($"screen=32000 bytes+16 palette words  base=${screenBase:X6}  "
+                              + $"videobase=${machine.SystemControlUnit.VideoBase:X6}  sha256={screenSha}");
         }
 
         // ---- G8: the frame budget (design/validation.md §3) ---------------------------------------
@@ -990,6 +1092,10 @@ internal static class BootCommand
             $"{Program.Number(machine.Blitter.SourceReads)} source / {Program.Number(machine.Blitter.DestinationReads)} destination read(s), {Program.Number(machine.Blitter.Writes)} write(s), " +
             $"{Program.Number(machine.Blitter.Grants)} grant(s), {Program.Number(machine.Blitter.Yields)} yield(s) — #165's witness that the guest found the block");
         report.Add($"  picture                 {(frameOut is null ? "not captured (add --frame-out PATH)" : $"{TheST.Machine.Chips.Video.ColourColumns} × {TheST.Machine.Chips.Video.ColourRows} words, stamp {frameTick}, sha256 {frameSha}")}");
+        report.Add($"  pointer                 {Program.Number(machine.Controllers.PointerEvents)} event(s) posted, "
+                   + $"{Program.Number(machine.Controllers.MouseRecords)} mouse record(s) reported, "
+                   + $"buttons left={(machine.Controllers.LeftButton ? "down" : "up")} right={(machine.Controllers.RightButton ? "down" : "up")}");
+        report.Add($"  screen                  {(screenOut is null ? "not captured (add --screen-out PATH)" : $"32 000 bytes at ${screenBase:X6}" + (screenBaseAgrees ? " = VideoBase" : $" ≠ VideoBase ${machine.SystemControlUnit.VideoBase:X6}") + $", 16 palette words, sha256 {screenSha}")}");
         report.Add(string.Empty);
         report.Add("  emulated waits before the desktop, from the probe timeline: a run of frames whose program");
         report.Add("  counter stays inside one 16-byte box is the ROM waiting on a timeout rather than working,");
