@@ -279,15 +279,24 @@ public sealed partial class M68000
                     ? Family.Chk : Family.Illegal);
             }
 
-            if ((opcode & 0xFF00) == 0x4400 && size == 3) return Make(opcode, Family.MoveToCcr);
-            if ((opcode & 0xFF00) == 0x4600 && size == 3) return Make(opcode, Family.MoveToSr);
+            if ((opcode & 0xFF00) == 0x4400 && size == 3)
+            {
+                return Make(opcode, DataSource((opcode >> 3) & 0x7, opcode & 0x7)
+                    ? Family.MoveToCcr : Family.Illegal);
+            }
+
+            if ((opcode & 0xFF00) == 0x4600 && size == 3)
+            {
+                return Make(opcode, DataSource((opcode >> 3) & 0x7, opcode & 0x7)
+                    ? Family.MoveToSr : Family.Illegal);
+            }
 
             // the five operation fields and MOVE from SR share one class list: `ds` plus the memory
             // alterable set (`negx.b dd` … `negx.b adr32`, `move.w sr,adr32`) and never `as` — an
             // address register is not an alterable operand, and that class is the largest single one
             // of the queue (#154)
-            Decoded Alterable(Family family) =>
-                DataAlterable((opcode >> 3) & 0x7, opcode & 0x7) ? Make(opcode, family) : Make(opcode, Family.Illegal);
+            Decoded Alterable(Family family, int withSize = -1) =>
+                Make(opcode, DataAlterable((opcode >> 3) & 0x7, opcode & 0x7) ? family : Family.Illegal, withSize);
 
             switch ((opcode >> 8) & 0xF)
             {
@@ -316,7 +325,9 @@ public sealed partial class M68000
                     if (PeaEncoded(opcode)) return Make(opcode, Family.Pea);
                     // the PEA space's unassigned EA classes are not NBCD's: no table entry, vector 4
                     if ((opcode & 0xFFC0) == 0x4840) return Make(opcode, Family.Illegal);
-                    return Make(opcode, Family.Nbcd, 0);
+                    // NBCD's operand is the same data-alterable set (`nbcd.b ds` … `nbcd.b adr32`): it
+                    // is a byte operation whatever the size field reads (#154)
+                    return Alterable(Family.Nbcd, 0);
                 }
 
                 case 0xC: return Make(opcode, Family.Movem, MovemSize(opcode));

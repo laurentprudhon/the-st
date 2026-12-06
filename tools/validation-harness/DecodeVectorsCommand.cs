@@ -107,7 +107,7 @@ internal static class DecodeVectorsCommand
 
         Console.WriteLine(
             $"decode-vectors: {report.Compared:N0} / {report.Compared:N0} words take the decode's own vector " +
-            $"({report.RuntimeDecision:N:N0} a runtime decision, {report.OwnedElsewhere:N:N0} #81's MOVEM classes)");
+            $"({report.RuntimeDecision:N0} a runtime decision, {report.OwnedElsewhere:N0} #81's MOVEM classes)");
         return 0;
     }
 
