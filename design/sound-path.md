@@ -556,11 +556,12 @@ cross-check (#155), never the gate's oracle.
 > changes sit in the chips' own paths.
 >
 > **#173 moved it, and the owner blessed that too.** The frame is now the GSTMCU's VBL period — 313 lines =
-> 641 024 ticks — where this section's two pairs were measured on ADR 0001's 640 000; every frame-stamped
-> instant moves, and both files move together. `abaa6970…` / `781ad6cc…`, desktop 787, 6 203 508
-> instructions and 14 730 751 bus cycles against **`362c38c1…` / `31a1b403…`**, desktop **786**, **6 207 381**
-> instructions and **14 740 074** bus cycles, 39 142.8 pops a frame (`runs/20261206T220012Z`). The bar in
-> `scripts/cpu-shape-check.sh` carries the same paragraph; the witness goldens were re-blessed with it.
+> 641 024 ticks — where this section's pairs were measured on ADR 0001's 640 000; every frame-stamped
+> instant moves, and both files move together. `main`'s tree before it (`998610ee…` / `e2b4fd2b…` — #177's
+> pair, desktop 787, 6 203 508 instructions, 14 730 751 bus cycles) against **`6ab0d3ca…` / `7e1efb50…`**,
+> desktop **786**, **6 207 381** instructions, **14 740 074** bus cycles, 39 142.8 pops a frame
+> (`runs/20261206T222113Z`). The bar in `scripts/cpu-shape-check.sh` carries the same paragraph; the
+> witness goldens were re-blessed with it too.
 
 ## 9. What is not modelled
 
