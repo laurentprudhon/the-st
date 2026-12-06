@@ -68,8 +68,11 @@ model does not do yet, whatever its state.
 > line's last source read, forces that word's destination read (the manual's exchange, §8.1 of
 > `design/blitter.md`) and steps the source by `dstY`'s rule when `XC2 & Nfsr` — Cwik's `isX` — but the
 > four sign/`FXSR`/`NFSR` combinations at `X COUNT = 1` are still unenumerated, so B7's `coverage` stays
-> `open` and `#103` is still where a sweep lands. **B12**'s drop is code: a byte access changes nothing
-> and answers nothing, and the harness's own door is word-only for the same reason.
+> `open` and `#103` is still where a sweep lands. **B12**'s answer moved with the strobes: a byte
+> **write** to a word register is dropped (the die's select needs both), the four byte fields take their
+> own byte writes — EmuTOS declares them `UBYTE` — and a byte **read** is answered, because the mux
+> drives the word for either strobe and `tas $FF8A3C` is the AES's own poll. B12's "what a dropped byte
+> read returns" therefore has no case left on this part; the row stays as the record of the question.
 
 ### What B1 means for the model, in one sentence
 

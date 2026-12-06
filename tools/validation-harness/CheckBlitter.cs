@@ -121,13 +121,27 @@ internal static class BlitterChecks
             "`$FF8A3C` is one word holding two byte registers — SMUDGE and the line above, FXSR/NFSR/SKEW below",
             $"read ${control:X4}, wanted $2385 (SMUDGE | line 3, then FXSR | SKEW 5)");
 
-        // a byte access is dropped: the end mask beside it does not move
+        // the strobes are the decode: a byte write to a word register is dropped, because the die's
+        // word select needs both (`wrWordSel = !LDSn & !UDSn`)
         at += Step;
         bench.Access(0x28, 0xFFFF, isWrite: true, at, size: 0);
         ushort mask = bench.Read(0x28, at += Step);
         Check(mask == 0x0F0F,
-            "a byte access to the block is dropped — the register keeps what it held (design §2)",
+            "a byte write to a word register is dropped — its select needs both strobes",
             $"end mask 1 after a byte write of $FFFF reads ${mask:X4}");
+
+        // …and the four byte fields have latches of their own, written by their own strobe. That is
+        // not a convenience: EmuTOS's own struct declares them as `UBYTE` (`include/blitter.h`) and
+        // the AES writes `op`, `hop`, `skew` and `status` as bytes on the live path.
+        bench.Access(0x3A, 0x0200, isWrite: true, at += Step, size: 0);   // HOP = 2, the even lane
+        bench.Access(0x3B, 0x0009, isWrite: true, at += Step, size: 0);   // OP = 9, the odd lane
+        bench.Access(0x3D, 0x00C5, isWrite: true, at += Step, size: 0);   // NFSR | SKEW 5
+        ushort fields = bench.Read(0x3A, at += Step);
+        ushort skewByte = bench.Read(0x3C, at += Step);
+
+        Check(fields == 0x0209 && (skewByte & 0x00FF) == 0x00C5,
+            "the four byte fields are byte-addressed: HOP at $3A, OP at $3B, the skew byte at $3D",
+            $"$3A reads ${fields:X4} (wanted $0209), the $3C word's low half reads ${skewByte & 0x00FF:X4} (wanted $00C5)");
 
         // BUSY is set at the end of the control write; the counts read full and the pointers their start
         bench.Poke(SourceAddress, 0xA5A5);
@@ -141,6 +155,13 @@ internal static class BlitterChecks
         Check(busy == 0xC000 && xCount == 4 && yCount == 2 && sourcePointer == (ushort)(SourceAddress & 0xFFFE),
             "between the control write and the first access: BUSY 1, the counts full, the pointers at their start",
             $"control ${busy:X4}, X COUNT {xCount}, Y COUNT {yCount}, source pointer ${sourcePointer:X4}");
+
+        // and the guest's own instrument is the byte read: EmuTOS waits with `tas $FF8A3C`
+        // (`vdi_raster.c`), so the status byte must answer on the even lane while the blit runs
+        ushort status = bench.Access(0x3C, 0, isWrite: false, at: start + 20, size: 0);
+        Check((status >> 8) == 0xC0,
+            "`tas $FF8A3C`'s byte read answers the live status byte — BUSY 7 and HOG 6, not a dropped access",
+            $"the byte read's even lane reads ${status >> 8:X2} (wanted $C0)");
 
         bench.Run(start + 4_000);
 

@@ -46,12 +46,26 @@ The programmer's model is the manual's register map and nothing else: **31 word 
 | `$FF8A3C` | control: `BUSY` 7, `HOG` 6, `SMUDGE` 5, line number 0–3 | latches; a read returns the live byte (line number included) |
 | `$FF8A3D` | `FXSR` 7, `NFSR` 6, `SKEW` 0–3 | latch |
 
-**Word-only.** A byte access to any of these is dropped — no register changes, and a byte read leaves the
-data bus holding what it held (`ours`, the labelled unknown: `design/emulator-limitations.md` B9's
-neighbour). That is why the part has `UDS` and `LDS` at all.
+**The strobes are the decode.** A **word** write lands both halves of its location. A **byte** write
+lands only on the four byte fields — `$3A` `HOP`, `$3B` `OP`, `$3C` the control byte, `$3D`
+`FXSR`/`NFSR`/`SKEW` — because the die's own selects give each of them its strobe (`stBlitter.sv`:
+`if (SEL[REG_1A] & !UDSn) HOP <= …; if (SEL[REG_1A] & !LDSn) OP <= …`), and a byte write to a **word**
+register is dropped, because that select needs both (`wrWordSel = !LDSn & !UDSn`). A **byte read is
+answered**: the read mux drives the whole word for either strobe (`csRdSel`), so the CPU takes the lane
+it asked for and `tas $FF8A3C` reads the live status byte — which is exactly EmuTOS's wait loop
+(`vdi_raster.c`: `lea 0xFFFF8A3C,a0 / tas (a0) / jbmi`).
+
+> **Correction — 2026-12-06 (#164).** This paragraph said *"**Word-only.** A byte access to any of these
+> is dropped … That is why the part has `UDS` and `LDS` at all"*. The premise was a misreading of the
+> strobes: on the die `UDS`/`LDS` **select which byte of a shared word is written**, and only the word
+> registers need both. The live path settles it without a board — EmuTOS declares the four fields as
+> `UBYTE` (`include/blitter.h`: `hop`, `op`, `status`, `skew`) and polls with `tas` — so a model that
+> dropped byte accesses would leave `LOP`/`HOP`/`SKEW` unwritten and read `BUSY` as zero. The doors
+> landed with the engine, and `check-blitter` grades both halves: a word register's byte write is
+> dropped, the four byte fields take their own, and the status byte answers a byte read.
 
 `$FF8A3E`/`$FF8A3F` are not registers. The block that `$FF8A00`–`$FF8A3F` faults on today is the decode
-window, not the map.
+window, not the map — and inside the window the die's last select answers zero (`4'hF: ioOut = '0`).
 
 ## 3. The register file
 
@@ -155,6 +169,17 @@ The flip is its own commit and its witness is a **pixel-identical desktop**: the
 after, draws the same frame, and a difference localises the bug by its shape — a whole column is the end
 mask, the last word of every line is B5, a diagonal edge is the skew.
 
+> **What the flip inherits — 2026-12-06 (#164).** The engine is graded and the register file answers as
+> §2's correction says, so the flip is a decode and not a build. Four facts its session needs first: the
+> AES's live path is **no-HOG** (`BLITTER->status = BUSY`, the `HOG` bit clear) and it **polls with
+> `tas $FF8A3C`**, so the window's yield-and-re-request and the status byte's read are on the critical
+> path, and the CPU's poll loop is what pumps the counter; `op`, `hop`, `skew` and `status` reach the
+> part as **byte writes**; `$FF8A3E`/`$FF8A3F` answer zero inside the window; and the line to remove is
+> `SystemControlUnit.AccessIo`'s `$FF8A00–$FF8A3F` fault branch. One instrument moves with it too —
+> `check-scu-trace`'s absence probe names this range and asserts a bus fault, so it must be re-pointed
+> at a range that is still empty. And the boot pair **will move**: a detection that succeeds is a guest
+> taking a different path, and the pair is re-blessed after the owner's eyes, not before.
+
 ## 8.1 As built (#164), and the choices the code had to make
 
 > **Landed 2026-12-06 (#164).** `Chips/Blitter.cs` holds §2–§7; `check-blitter` (95 assertions) grades
@@ -164,10 +189,10 @@ mask, the last word of every line is B5, a diagonal edge is the skew.
 
 - **One word is one register-file location, and two byte registers are its halves.** `$FF8A3A` is
   `HOP` above and `LOP` below; `$FF8A3C` is `BUSY`/`HOG`/`SMUDGE`/line above and
-  `FXSR`/`NFSR`/`SKEW` below — the RTL's own read mux (`stBlitter.sv`, `ioOut`). §2's *word-only* rule
-  therefore makes a lone write at `$3D` an **odd address and a dropped access**: software reaches the
-  skew byte through the word at `$3C`, and `Register` (the harness's door until #165) takes the byte
-  offset of the word.
+  `FXSR`/`NFSR`/`SKEW` below — the RTL's own read mux (`stBlitter.sv`, `ioOut`). The die writes each
+  half with its own strobe (§2's correction), so `Register` takes the **byte offset with its lane** and
+  lands a byte write on those four fields only; a word write sets both halves at once, which is how a
+  harness sets the control byte and the skew together.
 - **The loop's per-word progress is state, not arithmetic.** Which access a word is on — `FXSR`'s
   extra read, the source read, the destination read, the write — is four flags that survive the bus
   going back, so a window's release may fall inside a word and the resume costs no second read

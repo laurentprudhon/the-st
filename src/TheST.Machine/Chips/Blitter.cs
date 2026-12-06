@@ -213,9 +213,18 @@ public sealed class Blitter : Chip
 
     /// <summary>
     /// One access to the block, answered at the bus cycle's instant. <paramref name="offset"/> is the
-    /// byte offset from <c>$FF8A00</c>, <paramref name="size"/> is 1 for a word and 0 for a byte, and
-    /// **a byte access is dropped**: nothing changes and the lanes keep what they held
-    /// (`design/blitter.md` §2 — that is why the part has `UDS` and `LDS` at all).
+    /// byte offset from <c>$FF8A00</c> **with the byte's lane already in bit 0** (the bus has no `A0`:
+    /// the lane rides in the control word and is put back before the decode), and
+    /// <paramref name="size"/> is 1 for a word and 0 for a byte.
+    /// <para>
+    /// **The strobes are the decode** (`stBlitter.sv`: `wrWordSel = !LDSn &amp; !UDSn`): a word write
+    /// lands both halves of its location, a **byte write lands only on the four byte fields** —
+    /// `$3A` `HOP`, `$3B` `OP`, `$3C` the control byte, `$3D` `FXSR`/`NFSR`/`SKEW` — and a byte write
+    /// to a word register is dropped, because the die's select needs both strobes. A **byte read is
+    /// answered**: the read mux drives the whole word for either strobe (`csRdSel`), so the CPU takes
+    /// the lane it asked for and `tas $FF8A3C` — EmuTOS's own wait loop, `vdi_raster.c` — reads the
+    /// live status byte.
+    /// </para>
     /// <para>
     /// **The decode stays shut.** The System Control Unit still faults `$FF8A00–$FF8A3F` before a
     /// guest could reach this, so no boot path leads here and the pair cannot move (#165 flips it).
@@ -223,18 +232,52 @@ public sealed class Blitter : Chip
     /// </summary>
     public ushort Register(int offset, ushort value, bool isWrite, int size, long instant)
     {
-        if (size == 0 || (offset & 1) != 0 || offset < 0 || offset > 0x3C)
+        if (offset < 0 || offset > 0x3F)
         {
             return 0;
         }
 
-        if (!isWrite)
+        int location = offset & 0x3E;            // the word the lane belongs to
+
+        if (location > 0x3C)
         {
-            return ReadRegister(offset);
+            return 0;                            // `$3E`/`$3F`: in the window, not registers (`4'hF` → 0)
         }
 
-        WriteRegister(offset, value, instant);
-        return 0;
+        if (!isWrite)
+        {
+            // the mux answers the word; the CPU keeps its own lane off it
+            return ReadRegister(location);
+        }
+
+        if (size != 0)
+        {
+            WriteRegister(location, value, instant);
+            return 0;
+        }
+
+        // a byte write: the data strobe picks the lane and only the byte fields have a latch
+        byte data = (byte)((offset & 1) == 0 ? value >> 8 : value);
+
+        switch (offset)
+        {
+            case 0x3A:
+                _hop = (byte)(data & 0x3);
+                return 0;
+            case 0x3B:
+                _lop = (byte)(data & 0xF);
+                return 0;
+            case 0x3C:
+                _control = (byte)(data & 0xE0);       // bit 4 unwired
+                _lineNumber = data & 0x0F;
+                Write(instant, Channels.BlitterCommand, 0xFFFF, _control);
+                return 0;
+            case 0x3D:
+                _skewByte = (byte)(data & 0xCF);      // bits 5–4 have no latch
+                return 0;
+            default:
+                return 0;                             // the word registers are word-only
+        }
     }
 
     ushort ReadRegister(int offset)
