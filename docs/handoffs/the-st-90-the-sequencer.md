@@ -1,11 +1,16 @@
 # `#90` brief — the sequencer, second half: the vocabulary
 
-**Revised** 2026-12-06 15:05 UTC on `wslc`, after the timing half landed. **Tree**: `main` is `f6fdef2`;
-the work is on **branch `90-sequencer`** (`/opt/data/the-st-wt/90-sequencer`), four commits, **PR #179**
-(`9 files, +135 −533`). The readings in §1/§3 were re-taken on that branch at 15:00 UTC, not inherited.
+**Revised** 2026-12-06 16:00 UTC on `wslc`, after the **vocabulary half** landed: `#90` is whole on the
+branch. **Tree**: `main` is `f6fdef2`; the work is on **branch `90-sequencer`**
+(`/opt/data/the-st-wt/90-sequencer`), five commits, **PR #179**. The readings in §1/§3 were re-taken on
+that branch, not inherited — and §3's fold pair now carries the command that produced it, because the
+one it used to quote was the 1 400-frame gate boot's.
 
-**Next ticket**: **`#90`**, its **vocabulary half** — the timing half is finished (§1). Nothing in the
-campaign is open beside `#91`/`#92`/`#93`, and none of them is a prerequisite.
+**Next ticket**: nothing on `#90` — both halves are in, and the merge is the owner's word
+(`docs/handoffs/the-st-90-after-the-vocabulary.md` is the record). The campaign's remaining design
+tickets are **`#93`** (the exception logic: `A0S`'s continuations, `SSW`, the frame orders), **`#92`**
+(what counts: `AU`'s six low bits, `PREN`'s walk, `DCR`'s one-hot line — the one condition `#90` could
+not construct) and **`#91`** (the datapath). `#92` is the smallest. The owner picks.
 
 ## 0. The one thing first
 
@@ -33,10 +38,16 @@ python3 scripts/decode-illegal-census.py | head -4                              
   `ClocksAsync(n, prefetch: true)` where the closing read rides inside the wait. The address machinery's
   one idle per instruction is `EaAddressAsync` vs `EaAddressAfterIdleAsync`, and a `-(An)` **destination**
   block has no idle state at all (281 `MOVE.b` records say so).
-- **The vocabulary half is untouched**: `FormatI`, `FormatII`, `NextByNma`, `NextByA1`/`A2`/`A3`,
-  `NextByA0`, `NextByA0S` and `Branch(Condition)` **do not exist anywhere in the tree**. The decode's PLA
-  terms are `Decode.A1`/`A2`/`A3` in `M68000.Decode.cs`; grep each name before designing, and treat §2 as
-  what to build, not as a rename of what is there.
+- **The vocabulary half is in** (`8731059`): `M68000.Sequencer.cs` holds the two formats
+  (`FormatI(Ty)`, `FormatII(Nmba, Cbc)` + `Target`), the selector's two constructors (`NextByA1`,
+  `NextByA0` — the dispatcher reads `Ty`), and the branch unit: `BranchCondition`, 19 of the die's 21
+  CBC codes over 14 variables, `Branch(cbc)` answering `(C1, C0)`. Its call sites are the dispatcher,
+  `MUL`'s row (the one four-way `Target`: `020`/`060`/`0a0`/`0e0`), the divides' `auz`/`c`/`n`/`z`/
+  `nz1`/`nz2`, `RESET`'s countdown, `MOVEM`'s `enl`, `CHK`'s `nv`, `TRAPV`'s `v` and the branches' `cc`
+  (`Condition`'s fourteen, now an arm). `AuZeroOnSixBits` and `Condition(int)` are gone as properties.
+  Three of the ticket's constructors are deliberately absent, and the file says why where a reader meets
+  them: `NMA` is the next statement, `A2`/`A3` are `Decode.A2`/`A3` asked where consumed, `A0S` is a
+  *when* whose continuations are `#93`'s — and `d4`/`d4'` has no latch (`DCR` is derived), which is `#92`'s.
 - **The decode's family column is finished**: the census reads `0 / 0` on both tables with an empty
   queue. `#90` does not touch `A1`.
 - **Every `Vector` arm is documentation.** No script raises a vector for a family the decode calls legal;
@@ -51,44 +62,48 @@ python3 scripts/decode-illegal-census.py | head -4                              
   the first divergent instant, re-take it with `references/dissection-bench.md`'s recipe rather than
   debugging the bench.
 
-## 2. What the ticket asks, now only the vocabulary
+## 2. What the ticket asked, and where each part is now
 
-1. **The two word formats** (`research/m68000-silicon-implementation.md` §8) as named types: `FormatI`
-   (FC, NMA, C/I, TY) and `FormatII` (NMBA, CBC) — a small `record struct` per format with the fields the
-   patent names, **constructed by the code that chooses the transition** (`NextByNma`, `NextByA1`,
-   `NextByA2`, `NextByA3`, `NextByA0`, `NextByA0S`). Not a 17-bit field parse.
-2. **The four-way conditional branch**: NMBA's bits 7:6 are replaced by the branch unit's C1/C0, so a
-   condition selects one of four words. As C#: `Branch(Condition cbc)` returning `(c1, c0)`, one arm per
-   condition the die uses (21 of Galibert's 32: `i11`, `auz`, `c`, `z`, `n`, `v`, `nz1`, `nz2`,
-   `ms0`/`m01`, `ze`, `nv`, `d4`, `enl`, `cc`, plus inverted forms) — each arm named after the condition.
-3. **The exception addresses** `A0` (replaces A1 at a boundary when an exception is pending) and `A0S`
-   (overrides immediately for reset, bus error, address error).
-4. **The wait-state rule** (a wait stretches the current microword, §6.1) as a comment where the charge
-   meets the bus answer — it is already the engine's behaviour, and saying so is the point.
+1. **The two word formats** — `FormatI(Ty)` and `FormatII(Nmba, Cbc)` in `M68000.Sequencer.cs`, each
+   constructed by the site that chooses the transition. The patent's other three Format I fields are
+   facts the tree states elsewhere (`FC` = `AccessClass`, `NMA` = the next statement, `C/I` = the queue's
+   shifts): the header names each, because a second name would be an alias.
+2. **The four-way branch** — `Branch(cbc)` → `(C1, C0)`; `FormatII.Target` substitutes them at bits 7:6.
+   The die's 21 codes are 15 variables (the six inverses compute their base's level; the inversion is the
+   row's slot order), minus `d4`/`d4'` — 19 members. `MUL`'s row is the one four-way reader.
+3. **The exception addresses** — `A0` is `NextByA0`, read by the dispatcher at a boundary; `A0S` has no
+   constructor: its two sites differ in the continuation (no frame, a group-0 frame), which is `#93`'s.
+4. **The wait-state rule** — `ClocksAsync`'s remarks: a microword is two clocks, a bus state four, and a
+   wait stretches that wait instead of costing a counter.
 
-Their witness is the **absence** of a behaviour change — the corpus, the folds, the golden. Do not mix a
-timing edit into these commits, and do not mix these into a timing one.
+The witness was the **absence** of a behaviour change, and it held: the corpus on both columns, the golden,
+the vectors and the fold pair byte-identical to the parent's (the after-record's table).
 
 Read before the first line: `research/m68000-silicon-implementation.md` §6–§8 (the microcycle rule and the
 two word formats), `design/cpu-scripts.md` (the MAME-name→C# table and the recipe), ADR 0015 §2, §5 and
 §10, and `#88`/`#86` (the pins and the latches the sequencer names).
 
-## 3. The bar to reproduce (`90-sequencer`, measured 2026-12-06 15:00 UTC)
+## 3. The bar to reproduce (`90-sequencer`, measured 2026-12-06 16:00 UTC)
 
 `decode-golden` 65 536/65 536 (`Illegal` 19 721) · `decode-vectors` **60 167 / 60 167** (5 369 runtime) ·
-census **0 / 0**, empty queue · MAME **317 500 / 317 500 state and exact-clock**, 127 files · folds
-`run.digest` `abaa6970…`, `run.stream` `781ad6cc…`, desktop executed 787, 39 077.2 pops a frame, 6 203 508
-instructions, 6 799 exceptions, 14 730 751 bus cycles · gate **PASS** `runs/20261206T144745Z` (G8 **5.68**
-of 6.66, 6.20 on the desktop, n 936) · shape checks against `f6fdef2`: `runs/20261206T145606Z` PASS and
-`runs/20261206T150336Z` **FAIL on G8 alone** — corpus 317 500 both columns, folds the blessed pair and the
-interface green in both, the G8 pair the same machine code with medians −0.17 and +0.56 ms. **The G8 row is
-not quoted as green**: it grades the host (#176's second comment).
+census **0 / 0**, empty queue · MAME **317 500 / 317 500 state and exact-clock**, 127 files · CLK
+**863 265 / 1 000 060** beside it (819 372 exact-clock, unmoved) · folds **`abaa6970…` / `781ad6cc…`** —
+the blessed pair, read by the gate's Debug `boot --frames 1400`: desktop executed 787, 39 077.2 pops a
+frame, 6 203 508 instructions, 6 799 exceptions, 14 730 751 bus cycles · at `--frames 800` the pair is
+`92d362bc…` / `524c2002…`, and it is identical on the parent and the branch · gate **PASS**
+`runs/20261206T153143Z` (G8 **5.67** of 6.66, 5.95 on the desktop, n 936, load 0.88) · `cpu-dissection`:
+`gen.py` + Release of both variants, and `check` replays 2 064 384 cycles to the same end state in
+A/B/C/D · earlier shape checks against `f6fdef2`: `runs/20261206T145606Z` PASS and `runs/20261206T150336Z`
+FAIL on G8 alone (medians −0.17 and +0.56 ms on the same machine code — `#176`'s datum; not re-taken this
+session, and the gate's own G8 above was read on a quiet host).
 
 ## 4. Traps, named before the first line
 
 1. **The folds are the witness, and this half must not move them.** `abaa6970…` / `781ad6cc…` with the
-   desktop executed at 787 — quote both, and quote `instructions`/`bus_cycles` so a moved fold cannot be
-   read as a workload change.
+   desktop executed at 787 — quote both, quote `instructions`/`bus_cycles` so a moved fold cannot be read
+   as a workload change, and **quote the command**: that pair is the gate's `--frames 1400` boot's;
+   `boot --frames 800` reads `92d362bc…` / `524c2002…`, and the shape check compares parent ↔ child
+   there.
 2. **G8 cannot be graded while another session boots on this host** (`#176`, filed with numbers): three
    sibling worktrees are live today, and identical code reads deltas of −0.37 … +0.82 ms. Before the three
    pairs, sample `ps -eo **exe**` — not `ps -eo args | grep`, which matches its own pipe and reads "busy"
