@@ -139,8 +139,21 @@ public sealed partial class M68000
                                (opcode >> 3) & 0x7, opcode & 0x7, 0);
         }
 
-        /// <summary>`$7`: **MOVEQ** — the line is the family and nothing else.</summary>
-        static Decoded EnterMoveQuick(ushort opcode) => Make(opcode, Family.Moveq, 2);
+        /// <summary>
+        /// `$7`: **MOVEQ** — the line is the family and nothing else, but **bit 8 is not part of the
+        /// encoding**: the listing's term is `moveq dd ds` over the line with bit 8 clear, so the eight
+        /// words of every register's upper half (`0x7100`, `0x7300`, …) are not an instruction and take
+        /// vector 4 (#154). They used to move a value and set the flags.
+        /// </summary>
+        static Decoded EnterMoveQuick(ushort opcode)
+        {
+            if ((opcode & 0x0100) != 0)
+            {
+                return Make(opcode, Family.Illegal);
+            }
+
+            return Make(opcode, Family.Moveq, 2);
+        }
 
         /// <summary>
         /// `$0`: the **immediate and bit block** — the six immediates (operation in bits 11-9), the bit
