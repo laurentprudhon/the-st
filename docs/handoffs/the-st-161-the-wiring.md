@@ -1,3 +1,31 @@
+> **EXECUTED — #161 is CLOSED** (2026-12-06)
+>
+> Landed on `161-wiring` by **`c8c64dc`**: `src/TheST.Emulator/View/FrameSnapshot.cs` (the picture and the
+> block as one value, each half a copy of the chip's committed state with its own first tick and count),
+> the two committed copies in the chips (`Video.Frame` at the last group of the last active line,
+> `Sound.Block` at the frame boundary), the requester's date made `Math.Min(_nextSample, _blockStart +
+> Ticks.Frame)` — a *sounding* chip had never armed the frame boundary and published up to a sample late —
+> and `check-view`'s eight new rows (**66 → 74**). `check-sound` keeps its **107**, now reading the published
+> block; the decode, the port-A drives and D2 were already green and are quoted, not re-wired.
+>
+> **Gate `runs/20261206T081623Z`, exit 0** on the pushed tree — every row green, `sound: 107`, `view: 74`,
+> the boot to the desktop at 787, G8 `frame_mean_ms=5.81` of `frame_budget_ms=6.66` (`frame_n=936`, 39 077.2
+> pops a frame, 2.49 a bus cycle), and **the canonical pair unmoved** from #171's bless:
+> `digest_sha256=0eb8eb6f…`, `stream_sha256=39b7a60b…`, instructions 6 203 510, desktop 787, bus 14 730 748.
+> The gate's stdout is saved in the run directory (`validate.log`) so its rows can be re-read, not retyped.
+>
+> **The brief's premise 2 was half wrong, and it is the session's finding**: the design's "one frame
+> snapshot" holds for 148 frames and then the grids part — the block's frame is ADR 0001's 640 000 ticks,
+> the picture's is the raster's 313 × 2 048 = 641 024, so the picture trails one frame per 626 (128.2 s) and
+> only **227 of those 626** host boundaries meet a whole raster. Measured in `check-view`'s last row, filed
+> as **#173** with the three routes (the two that fix it move every line payload and the boot pair — the
+> owner's re-bless), and dated in `design/sound-path.md` §2.3 and `design/video.md` §9. The witness decision
+> the brief asked for is stated there too: the `check-sound` rows are the mix's witness; no Sound trace, no
+> second producer, no per-entry record.
+>
+> The record is #161's closure comment; the map's closing line and closure are on #156; #12 carries what the
+> host layer inherits. Successor: none — this was the map's last ticket.
+
 # the-st — next: #161, the wiring and the gate (the sound map's last ticket)
 
 **Repo**: `/opt/data/the-st-wt/161-wiring` — branch from `origin/main` **after #160 merged**; `git

@@ -531,6 +531,15 @@ cross-check (#155), never the gate's oracle.
 > blessed it on 2026-12-05** (*"bless the folds"*): the constants are re-cut as `0eb8eb6f…` /
 > `39b7a60b…`, with #158's step named in the same paragraph so a later session can tell the two movements
 > apart (#171, closed).
+>
+> **#161 moved nothing.** The frame snapshot's two committed copies (477 120 bytes of picture, 20 000 of
+> block, a frame) and the requester's frame-boundary date append no record on a boot that never sounds: a
+> 1 400-frame Debug boot on `161-wiring` reads `digest_sha256=0eb8eb6f…`, `stream_sha256=39b7a60b…`,
+> instructions 6 203 510, desktop 787, bus 14 730 748, pops 39 077.2 — the blessed pair, byte for byte
+> (`runs/20261206T081623Z/boot/run.state`). That is this section's fourth reading: **on a boot that never
+> sounds**, the copies append no record and the new `min(sample, boundary)` date arms nothing the old
+> `_nextSample` date did not — so the pair cannot move, and it is quoted rather than assumed because both
+> changes sit in the chips' own paths.
 
 ## 9. What is not modelled
 
