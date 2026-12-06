@@ -723,6 +723,29 @@ public sealed partial class SystemControlUnit : Chip
         }
     }
 
+    /// <summary>
+    /// One word cycle performed **by a granted master** on the bus (`design/blitter.md` §4–§5): the
+    /// master drives the address, this chip's decode times the cycle and the store answers — the ten
+    /// muxes pass the bus address on an external slot, so there is one decode, not two (sheet 23).
+    /// <para>
+    /// **No record.** A master's payload is not a crossing — the disk burst's eight words are not
+    /// records either (`design/crossings.md` §4); what the instruments fold is the ownership change
+    /// around the loop, not the words inside it. A cycle the decode faults answers 0 and stores
+    /// nothing: the `BERR` path is B8 and stays open (`design/emulator-limitations.md`).
+    /// </para>
+    /// </summary>
+    public ushort MasterWordCycle(long instant, uint address, bool isWrite, ushort writeValue)
+    {
+        uint bus = address & 0x00FFFFFE;      // A0 never reaches the bus; the part takes word addresses
+        _busAddress = bus;                    // the muxes' `A` lanes: the master's own address (sheet 19)
+
+        ushort data = isWrite ? writeValue : (ushort)0;
+        bool faulted = false;
+
+        Access(instant, bus, 1, isWrite, 0, writeValue, ref data, ref faulted);
+        return faulted ? (ushort)0 : data;
+    }
+
     void Access(long instant, uint address, int size, bool isWrite, int lane, ushort writeValue, ref ushort data, ref bool faulted)
     {
         if (address < 0x400000)

@@ -7,8 +7,8 @@ namespace TheST.Machine;
 /// <summary>
 /// The machine as the host sees it: one engine, the nine virtual chips and the two stores. Eight
 /// chips are members here — the stores are data, not members with pins (ADR 0014) — plus the
-/// Blitter, which since #163 is a pad surface with the grant relay behind it and no register file:
-/// `$FF8A00–$FF8A3F` still faults until the decode flip (#165).
+/// Blitter, which since #164 has a register file, an operation loop and a window of its own behind
+/// the pads: `$FF8A00–$FF8A3F` still faults until the decode flip (#165).
 /// </summary>
 public sealed class Machine
 {
@@ -30,9 +30,15 @@ public sealed class Machine
         Rom = new Rom();
 
         SystemControlUnit = new SystemControlUnit(Engine, ScuId, this, Ram, Rom);
-        Blitter = new Blitter(Engine, BlitterId, Grant);
         Video = new Video(Engine, VideoId, this);
         Timers = new TimersAndEvents(Engine, TimersId, this, SystemControlUnit);
+
+        // The blitter is the third bus master (#164): constructed after Timers because its `INT`
+        // leaves on `BINT` to the MFP's `GPIP3`, and after the System Control Unit because its
+        // accesses are that chip's decode of the memory it drives. Its coroutine is idle without a
+        // `BUSY` write — one subscription, no record, no wake — which is why the boot cannot move.
+        Blitter = new Blitter(Engine, BlitterId, Grant, SystemControlUnit, Timers);
+
         Cpu = new M68000(Engine, CpuId, Grant);
 
         // The sound path's one timeline: the PSG (#157) and, since #158, the requester that owns
@@ -63,6 +69,8 @@ public sealed class Machine
         Engine.Add(Controllers);
         Engine.Add(Controllers.Keyboard);   // U201's own coroutine: the character's instant
         Engine.Add(Controllers.Midi);       // U200's, with no peer: it can never transmit or receive
+        Engine.Add(Blitter);                // #164: idle until a `BUSY` write — last, so the ties
+                                            // among the chips' dates keep the order they had
     }
 
     public Engine Engine { get; }
@@ -97,6 +105,7 @@ public sealed class Machine
         Sound.Launch();         // the requester's SREQ level, and the sample clock's first drain
         Disk.Launch();          // launches the WD1772's coroutine behind its device window too
         Controllers.Launch();   // launches both ACIAs' coroutines with its own
+        Blitter.Launch();       // the idle subscription; a `BUSY` write is what wakes it
         Cpu.Launch();
     }
 

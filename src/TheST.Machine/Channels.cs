@@ -38,4 +38,13 @@ public static class Channels
     /// command sink is a log the chip both writes and subscribes to (<c>engine-seams.md</c>).
     /// </summary>
     public static readonly Channel KeyboardCommand = new(ChannelKind.Internal, 0x43, "IKBD command");
+
+    /// <summary>
+    /// The Blitter's control write (#164): the one register that starts, pauses and resumes a
+    /// transfer. `$FF8A3C` is answered synchronously on the bus cycle's instant — the register file
+    /// has to be — so the write itself is the only moment the command arrives, and a coroutine
+    /// waiting on a date could never be woken by it (`engine-seams.md`). The chip writes this log
+    /// and subscribes to it; every other register takes effect where the loop next reads it.
+    /// </summary>
+    public static readonly Channel BlitterCommand = new(ChannelKind.Internal, 0x44, "blitter control");
 }

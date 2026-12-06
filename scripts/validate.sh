@@ -127,6 +127,20 @@ else
     bad "bus — see $stampdir/check-bus.log"
 fi
 
+# ---- U101's engine (#164) ---------------------------------------------------------------------
+# The register file, the loop and the window behind #163's pads. Every row is the design's sentence
+# or a second transcription of its own table: the 16 x 4 sweep carries its own copy of the sixteen
+# rows (value and declared flags), the end masks are selected by position, the skew and FXSR/NFSR
+# rows count the reads, the window row proves the 63-of-64 with a scripted bus edge inside the
+# start latency, and the timetable is the design's 8/16/24 ms recomputed and then measured. The
+# decode is still shut, so the block itself is reached only through the chip's own entry points.
+step "blitter — the register file, the loop and the window: the 16 x 4 table, the masks, the skew, 63/64, the timetable (#164)"
+if harness Debug check-blitter | tee "$stampdir/check-blitter.log"; then
+    ok "blitter: $(grep -c '   ok ' "$stampdir/check-blitter.log") assertions, 64 table rows and the window's 63/64"
+else
+    bad "blitter — see $stampdir/check-blitter.log"
+fi
+
 # ---- the stores --------------------------------------------------------------------------
 step "stores — Ram / Rom: the pins, machine byte order, lane isolation (ADR 0014)"
 if harness Debug check-stores | tee "$stampdir/check-stores.log"; then

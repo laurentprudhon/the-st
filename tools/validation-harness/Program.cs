@@ -51,6 +51,14 @@ internal static class Program
                 return 1;
 #endif
 
+            case "check-blitter":
+#if DEBUG
+                return BlitterChecks.Run();
+#else
+                Console.Error.WriteLine("check-blitter: the check drives the machine's clock — Debug only, with the rest of the harness's chip rows");
+                return 1;
+#endif
+
             case "check-stores":
                 return StoreChecks.Run();
 
@@ -269,6 +277,12 @@ internal static class Program
               check-bus                          #163: BR / BG / BGACK, the wired-OR resolvers and the
                                                  conflict lane, the relay's pass-through, the owner select
                                                  and the disk burst's six records
+              check-blitter                      #164: U101's engine — the register file, the 16 × 4
+                                                 table (value and access count), the end masks, the skew
+                                                 and FXSR/NFSR, the increments, the 64-access window
+                                                 (63 with a CPU access in the latency), pause and resume,
+                                                 a line's clocks, the full-screen timetable, the
+                                                 interrupt's level and the handshake's six records
               check-stores                       Ram / Rom: the pins, machine byte order, lane isolation
               check-window                       G7: a ring answers inside its window, and nothing outside
               check-fdc                          #121: the WD1772 — registers, Type I, the read path
