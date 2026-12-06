@@ -303,14 +303,33 @@ public sealed partial class M68000
         /// <summary>
         /// `$5`: **ADDQ/SUBQ** in three sizes, and the block's size 3 — Scc (every mode but 1) and
         /// DBcc (mode 1), which the mode field separates.
+        /// <para>
+        /// The class lists are the listing's (#154): a quick's destination is data-alterable, with `as`
+        /// added for the word and long sizes only (`addq.b #,a0` has no term — the three quick
+        /// encodings' `imm3` field is the value, so `as` is a class of the size, not of the family);
+        /// Scc writes a data-alterable operand and no `as`; DBcc's counter is a data register and every
+        /// one of the sixteen conditions carries one.
+        /// </para>
         /// </summary>
         static Decoded EnterQuickConditionAndDecrement(ushort opcode)
         {
             int size = Size(opcode);
             int mode = (opcode >> 3) & 0x7;
-            return Make(opcode, size == 3
-                ? (mode == 1 ? Family.Dbcc : Family.Scc)
-                : ((opcode & 0x0100) != 0 ? Family.Subq : Family.Addq));
+            int register = opcode & 0x7;
+
+            if (size == 3)
+            {
+                if (mode == 1)
+                {
+                    return Make(opcode, Family.Dbcc);
+                }
+
+                return Make(opcode, DataAlterable(mode, register) ? Family.Scc : Family.Illegal);
+            }
+
+            bool encoded = DataAlterable(mode, register) || (mode == 1 && size != 0);
+            Family quick = (opcode & 0x0100) != 0 ? Family.Subq : Family.Addq;
+            return Make(opcode, encoded ? quick : Family.Illegal);
         }
 
         /// <summary>`$6`: **BRA** (condition 0), **BSR** (1) and the conditional branches (2–15).</summary>
