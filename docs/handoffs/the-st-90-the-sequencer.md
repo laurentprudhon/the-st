@@ -93,9 +93,12 @@ frame, 6 203 508 instructions, 6 799 exceptions, 14 730 751 bus cycles · at `--
 `92d362bc…` / `524c2002…`, and it is identical on the parent and the branch · gate **PASS**
 `runs/20261206T153143Z` (G8 **5.67** of 6.66, 5.95 on the desktop, n 936, load 0.88) · `cpu-dissection`:
 `gen.py` + Release of both variants, and `check` replays 2 064 384 cycles to the same end state in
-A/B/C/D · earlier shape checks against `f6fdef2`: `runs/20261206T145606Z` PASS and `runs/20261206T150336Z`
-FAIL on G8 alone (medians −0.17 and +0.56 ms on the same machine code — `#176`'s datum; not re-taken this
-session, and the gate's own G8 above was read on a quiet host).
+A/B/C/D · shape check `scripts/cpu-shape-check.sh f6fdef2` **PASS** `runs/20261206T154532Z` — four rows:
+corpus both columns, the blessed folds, G8 median **+0.17 ms** (parent 6.56/5.90/5.68 against child
+6.13/5.86/6.14 over the run; desktop 6.90/6.17/5.87 against 6.45/6.34/6.25, 149 frames a side) inside the
+`parent + 0.3` rule, and the interface (cpu-surface frozen, `gen.py` + both variants). The earlier shape
+checks' two verdicts on one machine code (`…145606Z` PASS −0.17 ms, `…150336Z` FAIL +0.56 ms) are `#176`'s
+datum and are not re-litigated here.
 
 ## 4. Traps, named before the first line
 

@@ -41,6 +41,7 @@ constructor would be an alias (ADR 0015 §2). And `d4`/`d4'` has no latch to rea
 | CLK beside the gate, `--corpus clk --dir tests/680x0/full` | 863 265 / 1 000 060 | **863 265 / 1 000 060**, exact-clock 819 372 — unmoved |
 | `cpu-dissection` `check`, `8a9c5b4`'s 120-frame capture | — (not run on the parent) | 2 064 384 cycles, 942 885 instructions, pc `e03c20`, sr `2300` in all four variants; `gen.py` + Release of both variants built 0/0 |
 | `validate.sh` | — (not re-taken on the parent; its gate row is `f6fdef2`'s own, `runs/20261206T144745Z`) | **PASS** `runs/20261206T153143Z` — G8 **5.67** of 6.66 (5.95 on the desktop, n 936, 39 077.2 pops a frame, load 0.88) |
+| `cpu-shape-check.sh f6fdef2` | the parent's three Release boots: desktop 6.90 / 6.17 / 5.87 ms | **PASS** `runs/20261206T154532Z`: corpus both columns, folds the blessed pair, G8 child 6.45 / 6.34 / 6.25 — deltas **−0.45 / +0.17 / +0.38**, median **+0.17 ms** against the `parent + 0.3` rule at the same n (149 frames a side, 39 077.2 pops both) — and the interface row (cpu-surface frozen, `gen.py` + both variants) green |
 
 **The sharpest witness is the blessed pair reproduced with the command that made it, and unmoved.** The
 gate's own Debug boot reads `abaa6970…` / `781ad6cc…` with 6 203 508 instructions and 39 077.2 pops a
@@ -100,5 +101,7 @@ exact-clock**, 127 files · CLK 863 265 / 1 000 060 beside it · folds `abaa6970
 blessed pair, at the gate's `--frames 1400`) and `92d362bc…` / `524c2002…` at 800 frames — both identical
 to `f6fdef2`'s under the same command · `cpu-dissection`: `gen.py` + Release of both variants, and
 `check` replays 2 064 384 cycles to the same end state in A/B/C/D · gate **PASS**
-`runs/20261206T153143Z`, G8 **5.67** of 6.66 (5.95 desktop, n 936, load 0.88) — no `#176` caveat needed
-on a quiet host, and the absolute is quoted beside the budget it is graded against.
+`runs/20261206T153143Z`, G8 **5.67** of 6.66 (5.95 desktop, n 936, load 0.88) · `cpu-shape-check.sh
+f6fdef2` **PASS** `runs/20261206T154532Z`: four rows — corpus, the blessed folds, G8 median **+0.17 ms**
+inside the parent's 0.3 ms slack at the same n, and the interface (cpu-surface frozen, both generated
+variants built) — the host read quiet on both runs, so no `#176` caveat is owed.
