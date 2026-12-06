@@ -964,4 +964,364 @@ public sealed partial class M68000
     /// </summary>
     void SrNzU() =>
         _sr = (ushort)(((_sr & ~FlagN & (_isr | unchecked((ushort)~FlagZ))) | (_isr & FlagN)) & 0xFFFF);
+
+    // ---- NanoStore: the ALU's matrix (`m68000-silicon-implementation.md` §10.2) -------------------
+    //
+    // The die's ALU and condition-code control block is an **array of cells**: the row comes from the
+    // instruction word through a PLA (`m68000gen.py`'s `alu_row`, 1011–1076), the column from three
+    // nanocode bits (`alu_column`, 1157 — the `NIF0`–`NIF2` lines), and each cell is an operation plus
+    // the flags it writes. `AluCell` is that array transcribed — 16 rows × 8 column lines, 93 cells
+    // with a body, every one of them from `alu_ops`/`alu_masks` and named after the dump's operations.
+    // `Alu` runs a cell: the operation into the latch, the cell's mask into the status word.
+    //
+    // Four facts about the array, each from the dump and each load-bearing here:
+    //   · the column lines are **eight**, because the field is three bits; the patent's five columns are
+    //     `One`..`Five`, and `Six`/`Seven` are the extra lines of the **doubled column 1** (the dump
+    //     repeats the row's operation there for rows 12–15);
+    //   · the flag mask is per **cell**, not per operation — the same `sub` writes XNZVC in `R5` and
+    //     NZVC in `R6`, which is how a comparison leaves X alone without a second operation, and `R13`'s
+    //     column 1 writes Z alone, which is the bit-test rule;
+    //   · **column 1's finish pass writes N and Z only** (the dump's second mask set differs from the
+    //     first in that column alone, every row but `R7`) — the patent's "column 1 doubled by the
+    //     initiate/finish bit": a 32-bit result's flags are the low word's XNZVC, then the high word's
+    //     N|Z with Z clear-only;
+    //   · `R15`'s column 2 writes **no** flags (an `or` with mask 0) — `CLR`, `NEG`, `NOT` and `Scc`
+    //     use the row's operation and leave the codes alone. That is `INHCC`'s row.
+
+    /// <summary>
+    /// The matrix's rows — the instruction word's PLA (`alu_row`). The comment on each is the row's own
+    /// signature out of the dump: `column:operation/mask`, so a reader can check a row against
+    /// `alu_ops`/`alu_masks` without opening the generator. `R0` is "no row": LEA, PEA, JMP, MOVEM and
+    /// the branches use the ALU only as a bus pass.
+    /// </summary>
+    internal enum AluRow : byte
+    {
+        R0,        // One:and/0x0f, Five:ext/0x00
+        R1,        // One:and/0x0f, Two:sub/0x0f, Three:subc/0x0f, Four:sla0/0x00, Five:over/0x0f, Six:sla1/0x00
+        R2,        // One:and/0x0f, Two:add/0x1f, Three:addc/0x1f, Four:asr/0x1f, Five:ext/0x00
+        R3,        // One:and/0x0f, Two:abcd/0x1f, Three:add/0x1f, Four:asl/0x1f, Five:ext/0x00
+        R4,        // One:and/0x0f, Two:and/0x0f, Three:and/0x0f, Four:lsl/0x1f, Five:ext/0x00, Six:and/0x00, Seven:and/0x00
+        R5,        // One:and/0x0f, Two:sub/0x1f, Three:subc/0x1f, Four:lsr/0x1f, Five:ext/0x00
+        R6,        // One:and/0x0f, Two:sub/0x0f, Three:subc/0x0f, Four:lsr/0x00, Five:ext/0x00
+        R7,        // One:and/0x0f, Two:sub/0x0f, Three:add/0x0f, Four:roxr/0x0f, Five:ext/0x00
+        R8,        // One:and/0x0f, Two:ext/0x0f, Three:and/0x0f, Four:roxr/0x1f, Five:ext/0x00
+        R9,        // One:and/0x0f, Two:sbcd/0x1f, Three:sbcd/0x1f, Four:rol/0x0f, Five:ext/0x00
+        R10,        // One:and/0x0f, Two:subx/0x1f, Three:subc/0x1f, Four:ror/0x0f, Five:ext/0x00
+        R11,        // One:and/0x0f, Two:not/0x0f, Three:not/0x0f, Four:roxl/0x1f, Five:ext/0x00
+        R12,        // One:and/0x0f, Two:addx/0x1f, Three:addx/0x1f, Four:addx/0x00, Five:ext/0x00, Six:addx/0x00, Seven:addx/0x00
+        R13,        // One:and/0x04, Two:eor/0x0f, Three:eor/0x0f, Four:eor/0x00, Five:ext/0x00, Six:eor/0x00, Seven:eor/0x00
+        R14,        // One:and/0x04, Two:or/0x0f, Three:or/0x0f, Four:eor/0x00, Five:ext/0x00, Six:or/0x00, Seven:or/0x00
+        R15,        // One:and/0x0f, Two:or/0x00, Three:add/0x00, Four:or/0x00, Five:ext/0x00, Six:or/0x00, Seven:or/0x00
+    }
+
+    /// <summary>
+    /// The matrix's column lines — the nanocode's three `NIF` bits, indexed as the field encodes them
+    /// (0 = no line driven, so the ALU register is not updated).
+    /// </summary>
+    internal enum AluColumn : byte
+    {
+        None,
+        One,        // the A&B width pass: a 32-bit value's low word, and its XNZVC
+        Two,        // the row's primary operation
+        Three,      // the same operation with the carry in (`addc`/`subc`)
+        Four,       // the row's shift, or column 4+1 (the divide's quotient bit)
+        Five,       // `ext` — a byte sign-extended into the word (and `over` in row 1)
+        Six,        // the doubled column 1, first of the dump's extra lines
+        Seven       // the doubled column 1, second
+    }
+
+    /// <summary>The dump's operation set (`alu_opnames`, 24 answers plus `none`).</summary>
+    internal enum AluOp : byte
+    {
+        None, And, Sub, SubX, Add, Ext, Sbcd, Not, Or, Eor, SubC, AddC,
+        AddX, Asl, Asr, Lsl, Lsr, Rol, Ror, Roxl, Roxr, Sla0, Sla1, Abcd, Over
+    }
+
+    /// <summary>
+    /// One cell of the array: its operation and the status bits it writes, straight from `alu_ops` and
+    /// `alu_masks`. `AluCell` is a switch and not a table (ADR 0015 §10): the ROM's content is the code,
+    /// and each arm names the operation and the flags the die's cell holds.
+    /// </summary>
+    static (AluOp Op, ushort Flags) AluCell(AluRow row, AluColumn column) => row switch
+    {
+        AluRow.R0 => column switch
+        {
+            AluColumn.One => (AluOp.And, (ushort)(FlagN | FlagZ | FlagV | FlagC)),
+            AluColumn.Five => (AluOp.Ext, 0),
+            _ => (AluOp.None, 0),
+        },
+        AluRow.R1 => column switch
+        {
+            AluColumn.One => (AluOp.And, (ushort)(FlagN | FlagZ | FlagV | FlagC)),
+            AluColumn.Two => (AluOp.Sub, (ushort)(FlagN | FlagZ | FlagV | FlagC)),
+            AluColumn.Three => (AluOp.SubC, (ushort)(FlagN | FlagZ | FlagV | FlagC)),
+            AluColumn.Four => (AluOp.Sla0, 0),
+            AluColumn.Five => (AluOp.Over, (ushort)(FlagN | FlagZ | FlagV | FlagC)),
+            AluColumn.Six => (AluOp.Sla1, 0),
+            _ => (AluOp.None, 0),
+        },
+        AluRow.R2 => column switch
+        {
+            AluColumn.One => (AluOp.And, (ushort)(FlagN | FlagZ | FlagV | FlagC)),
+            AluColumn.Two => (AluOp.Add, (ushort)(FlagX | FlagN | FlagZ | FlagV | FlagC)),
+            AluColumn.Three => (AluOp.AddC, (ushort)(FlagX | FlagN | FlagZ | FlagV | FlagC)),
+            AluColumn.Four => (AluOp.Asr, (ushort)(FlagX | FlagN | FlagZ | FlagV | FlagC)),
+            AluColumn.Five => (AluOp.Ext, 0),
+            _ => (AluOp.None, 0),
+        },
+        AluRow.R3 => column switch
+        {
+            AluColumn.One => (AluOp.And, (ushort)(FlagN | FlagZ | FlagV | FlagC)),
+            AluColumn.Two => (AluOp.Abcd, (ushort)(FlagX | FlagN | FlagZ | FlagV | FlagC)),
+            AluColumn.Three => (AluOp.Add, (ushort)(FlagX | FlagN | FlagZ | FlagV | FlagC)),
+            AluColumn.Four => (AluOp.Asl, (ushort)(FlagX | FlagN | FlagZ | FlagV | FlagC)),
+            AluColumn.Five => (AluOp.Ext, 0),
+            _ => (AluOp.None, 0),
+        },
+        AluRow.R4 => column switch
+        {
+            AluColumn.One => (AluOp.And, (ushort)(FlagN | FlagZ | FlagV | FlagC)),
+            AluColumn.Two => (AluOp.And, (ushort)(FlagN | FlagZ | FlagV | FlagC)),
+            AluColumn.Three => (AluOp.And, (ushort)(FlagN | FlagZ | FlagV | FlagC)),
+            AluColumn.Four => (AluOp.Lsl, (ushort)(FlagX | FlagN | FlagZ | FlagV | FlagC)),
+            AluColumn.Five => (AluOp.Ext, 0),
+            AluColumn.Six => (AluOp.And, 0),
+            AluColumn.Seven => (AluOp.And, 0),
+            _ => (AluOp.None, 0),
+        },
+        AluRow.R5 => column switch
+        {
+            AluColumn.One => (AluOp.And, (ushort)(FlagN | FlagZ | FlagV | FlagC)),
+            AluColumn.Two => (AluOp.Sub, (ushort)(FlagX | FlagN | FlagZ | FlagV | FlagC)),
+            AluColumn.Three => (AluOp.SubC, (ushort)(FlagX | FlagN | FlagZ | FlagV | FlagC)),
+            AluColumn.Four => (AluOp.Lsr, (ushort)(FlagX | FlagN | FlagZ | FlagV | FlagC)),
+            AluColumn.Five => (AluOp.Ext, 0),
+            _ => (AluOp.None, 0),
+        },
+        AluRow.R6 => column switch
+        {
+            AluColumn.One => (AluOp.And, (ushort)(FlagN | FlagZ | FlagV | FlagC)),
+            AluColumn.Two => (AluOp.Sub, (ushort)(FlagN | FlagZ | FlagV | FlagC)),
+            AluColumn.Three => (AluOp.SubC, (ushort)(FlagN | FlagZ | FlagV | FlagC)),
+            AluColumn.Four => (AluOp.Lsr, 0),
+            AluColumn.Five => (AluOp.Ext, 0),
+            _ => (AluOp.None, 0),
+        },
+        AluRow.R7 => column switch
+        {
+            AluColumn.One => (AluOp.And, (ushort)(FlagN | FlagZ | FlagV | FlagC)),
+            AluColumn.Two => (AluOp.Sub, (ushort)(FlagN | FlagZ | FlagV | FlagC)),
+            AluColumn.Three => (AluOp.Add, (ushort)(FlagN | FlagZ | FlagV | FlagC)),
+            AluColumn.Four => (AluOp.Roxr, (ushort)(FlagN | FlagZ | FlagV | FlagC)),
+            AluColumn.Five => (AluOp.Ext, 0),
+            _ => (AluOp.None, 0),
+        },
+        AluRow.R8 => column switch
+        {
+            AluColumn.One => (AluOp.And, (ushort)(FlagN | FlagZ | FlagV | FlagC)),
+            AluColumn.Two => (AluOp.Ext, (ushort)(FlagN | FlagZ | FlagV | FlagC)),
+            AluColumn.Three => (AluOp.And, (ushort)(FlagN | FlagZ | FlagV | FlagC)),
+            AluColumn.Four => (AluOp.Roxr, (ushort)(FlagX | FlagN | FlagZ | FlagV | FlagC)),
+            AluColumn.Five => (AluOp.Ext, 0),
+            _ => (AluOp.None, 0),
+        },
+        AluRow.R9 => column switch
+        {
+            AluColumn.One => (AluOp.And, (ushort)(FlagN | FlagZ | FlagV | FlagC)),
+            AluColumn.Two => (AluOp.Sbcd, (ushort)(FlagX | FlagN | FlagZ | FlagV | FlagC)),
+            AluColumn.Three => (AluOp.Sbcd, (ushort)(FlagX | FlagN | FlagZ | FlagV | FlagC)),
+            AluColumn.Four => (AluOp.Rol, (ushort)(FlagN | FlagZ | FlagV | FlagC)),
+            AluColumn.Five => (AluOp.Ext, 0),
+            _ => (AluOp.None, 0),
+        },
+        AluRow.R10 => column switch
+        {
+            AluColumn.One => (AluOp.And, (ushort)(FlagN | FlagZ | FlagV | FlagC)),
+            AluColumn.Two => (AluOp.SubX, (ushort)(FlagX | FlagN | FlagZ | FlagV | FlagC)),
+            AluColumn.Three => (AluOp.SubC, (ushort)(FlagX | FlagN | FlagZ | FlagV | FlagC)),
+            AluColumn.Four => (AluOp.Ror, (ushort)(FlagN | FlagZ | FlagV | FlagC)),
+            AluColumn.Five => (AluOp.Ext, 0),
+            _ => (AluOp.None, 0),
+        },
+        AluRow.R11 => column switch
+        {
+            AluColumn.One => (AluOp.And, (ushort)(FlagN | FlagZ | FlagV | FlagC)),
+            AluColumn.Two => (AluOp.Not, (ushort)(FlagN | FlagZ | FlagV | FlagC)),
+            AluColumn.Three => (AluOp.Not, (ushort)(FlagN | FlagZ | FlagV | FlagC)),
+            AluColumn.Four => (AluOp.Roxl, (ushort)(FlagX | FlagN | FlagZ | FlagV | FlagC)),
+            AluColumn.Five => (AluOp.Ext, 0),
+            _ => (AluOp.None, 0),
+        },
+        AluRow.R12 => column switch
+        {
+            AluColumn.One => (AluOp.And, (ushort)(FlagN | FlagZ | FlagV | FlagC)),
+            AluColumn.Two => (AluOp.AddX, (ushort)(FlagX | FlagN | FlagZ | FlagV | FlagC)),
+            AluColumn.Three => (AluOp.AddX, (ushort)(FlagX | FlagN | FlagZ | FlagV | FlagC)),
+            AluColumn.Four => (AluOp.AddX, 0),
+            AluColumn.Five => (AluOp.Ext, 0),
+            AluColumn.Six => (AluOp.AddX, 0),
+            AluColumn.Seven => (AluOp.AddX, 0),
+            _ => (AluOp.None, 0),
+        },
+        AluRow.R13 => column switch
+        {
+            AluColumn.One => (AluOp.And, (ushort)(FlagZ)),
+            AluColumn.Two => (AluOp.Eor, (ushort)(FlagN | FlagZ | FlagV | FlagC)),
+            AluColumn.Three => (AluOp.Eor, (ushort)(FlagN | FlagZ | FlagV | FlagC)),
+            AluColumn.Four => (AluOp.Eor, 0),
+            AluColumn.Five => (AluOp.Ext, 0),
+            AluColumn.Six => (AluOp.Eor, 0),
+            AluColumn.Seven => (AluOp.Eor, 0),
+            _ => (AluOp.None, 0),
+        },
+        AluRow.R14 => column switch
+        {
+            AluColumn.One => (AluOp.And, (ushort)(FlagZ)),
+            AluColumn.Two => (AluOp.Or, (ushort)(FlagN | FlagZ | FlagV | FlagC)),
+            AluColumn.Three => (AluOp.Or, (ushort)(FlagN | FlagZ | FlagV | FlagC)),
+            AluColumn.Four => (AluOp.Eor, 0),
+            AluColumn.Five => (AluOp.Ext, 0),
+            AluColumn.Six => (AluOp.Or, 0),
+            AluColumn.Seven => (AluOp.Or, 0),
+            _ => (AluOp.None, 0),
+        },
+        AluRow.R15 => column switch
+        {
+            AluColumn.One => (AluOp.And, (ushort)(FlagN | FlagZ | FlagV | FlagC)),
+            AluColumn.Two => (AluOp.Or, 0),
+            AluColumn.Three => (AluOp.Add, 0),
+            AluColumn.Four => (AluOp.Or, 0),
+            AluColumn.Five => (AluOp.Ext, 0),
+            AluColumn.Six => (AluOp.Or, 0),
+            AluColumn.Seven => (AluOp.Or, 0),
+            _ => (AluOp.None, 0),
+        },
+        _ => (AluOp.None, 0),
+    };
+
+    /// <summary>
+    /// Run one cell: the operation into `ALUO` (and the flags into `ISR`), then the cell's mask into the
+    /// status word. The width is the nanocode's `i=` field, which the caller sets (<see cref="SizeMask"/>).
+    /// <paramref name="finish"/> is the initiate/finish bit: column 1's finish pass writes N and Z only,
+    /// and any finish pass copies Z clear-only — the fixed Z of a two-pass result.
+    /// </summary>
+    void Alu(AluRow row, AluColumn column, uint a, uint b = 0, bool finish = false)
+    {
+        (AluOp op, ushort flags) = AluCell(row, column);
+        if (finish && column == AluColumn.One && row != AluRow.R7)
+        {
+            flags = FlagN | FlagZ;
+        }
+
+        switch (op)
+        {
+            case AluOp.None:
+                return;                                  // no column driven: the latch is not written
+            case AluOp.And or AluOp.Or or AluOp.Eor or AluOp.Not:
+                Logic(op, a, b);
+                break;
+            case AluOp.Add or AluOp.AddC or AluOp.AddX or AluOp.Sub or AluOp.SubC or AluOp.SubX:
+                Arith(op, a, b);
+                break;
+            case AluOp.Ext:
+                Extend(a);
+                break;
+            case AluOp.Sla0:
+                AluSla(0);
+                break;
+            case AluOp.Sla1:
+                AluSla(1);
+                break;
+            case AluOp.Over:
+                AluOver();
+                break;
+            default:
+                throw new InvalidOperationException($"ALU cell {row}/{column} ({op}) has no body yet");
+        }
+
+        FlagWrite(flags, finish);
+    }
+
+    /// <summary>
+    /// The cell's flags into the status word: the bits the mask names, copied from `ISR`. A
+    /// <paramref name="clearOnlyZ"/> pass copies everything but Z and then only ever **clears** Z —
+    /// MAME's `sr_*_u`, and Motorola's rule that a multi-precision result reports the whole chain.
+    /// </summary>
+    void FlagWrite(ushort mask, bool clearOnlyZ = false)
+    {
+        if (clearOnlyZ)
+        {
+            ushort outsideZ = (ushort)(mask & ~FlagZ);
+            _sr = (ushort)((_sr & ~outsideZ & (_isr | unchecked((ushort)~FlagZ))) | (_isr & outsideZ));
+            return;
+        }
+
+        _sr = (ushort)((_sr & ~mask) | (_isr & mask));
+    }
+
+    /// <summary>
+    /// `alu_add` / `alu_addc` / `alu_addx` / `alu_sub` / `alu_subc` / `alu_subx` — the six arithmetic
+    /// cells as one operation, because that is what they are: `b ± a ± carry`, then the five flags. The
+    /// two carry sources are the latch (`_isr`'s C, for `addc`/`subc`) and the status word's X (for
+    /// `addx`/`subx`), which is the only difference between the pairs in `m68000.h`.
+    /// </summary>
+    void Arith(AluOp op, uint a, uint b)
+    {
+        uint mask = SizeMask(_aluWidth);
+        uint sign = (uint)SignBit(_aluWidth);
+        bool subtract = op is AluOp.Sub or AluOp.SubC or AluOp.SubX;
+        uint carry = op switch
+        {
+            AluOp.AddC or AluOp.SubC => (uint)((_isr & FlagC) != 0 ? 1 : 0),
+            AluOp.AddX or AluOp.SubX => (uint)((_sr & FlagX) != 0 ? 1 : 0),
+            _ => 0
+        };
+
+        a &= mask;
+        b &= mask;
+        uint wide = subtract ? b - a - carry : b + a + carry;
+        uint r = wide & mask;
+
+        _isr = 0;
+        if (r == 0) _isr |= FlagZ;
+        if ((r & sign) != 0) _isr |= FlagN;
+        if ((wide & ~mask) != 0) _isr |= (ushort)(FlagX | FlagC);
+        bool v = subtract
+            ? ((a ^ b) & (r ^ b) & sign) != 0
+            : (((b & a & ~wide) | (~b & ~a & wide)) & sign) != 0;
+        if (v) _isr |= FlagV;
+        _aluo = r;
+    }
+
+    /// <summary>
+    /// `alu_and` / `alu_or` / `alu_eor` / `alu_not` — the logical cells: N and Z from the result, V and C
+    /// cleared, X carried. The width mask is where a byte's bit 7 becomes N.
+    /// </summary>
+    void Logic(AluOp op, uint a, uint b)
+    {
+        uint mask = SizeMask(_aluWidth);
+        uint sign = (uint)SignBit(_aluWidth);
+        uint r = (op switch
+        {
+            AluOp.And => b & a,
+            AluOp.Or => b | a,
+            AluOp.Eor => b ^ a,
+            _ => ~a
+        }) & mask;
+
+        _isr = (ushort)(_sr & FlagX);
+        if (r == 0) _isr |= FlagZ;
+        if ((r & sign) != 0) _isr |= FlagN;
+        _aluo = r;
+    }
+
+    /// <summary>`alu_ext` — a byte sign-extended into the word (`s8(a)` in `m68000.h`): Z and N from the
+    /// extended value, V and C cleared.</summary>
+    void Extend(uint a)
+    {
+        _aluo = (uint)(int)(sbyte)(a & 0xFF) & 0xFFFF;
+        _isr = 0;
+        if (_aluo == 0) _isr |= FlagZ;
+        if ((_aluo & 0x8000) != 0) _isr |= FlagN;
+    }
 }

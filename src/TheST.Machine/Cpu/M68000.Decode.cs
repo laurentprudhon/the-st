@@ -1167,6 +1167,132 @@ public sealed partial class M68000
     }
 
     /// <summary>
+    /// The ALU matrix's **row** — the instruction word's PLA (`m68000gen.py`'s `alu_row`, 1011–1076,
+    /// transcribed in its own order: the tests run in sequence and each one that matches replaces the
+    /// row, which is why a word can pass through several and land on the last).
+    /// <para>This is the row the ticket's trap 4 names: it comes from the **instruction word**, never from
+    /// a script's own local. A family that wants a cell asks here.</para>
+    /// </summary>
+    internal static AluRow AluRowOf(ushort op)
+    {
+        var row = AluRow.R0;
+
+        if ((op & 0xF0C0) == 0x80C0)
+        {
+            row = AluRow.R1;                                        // DIVU/DIVS
+        }
+
+        if ((op & 0xFF00) == 0x0600
+            || ((op & 0xC000) == 0x0000 && (op & 0x3000) != 0x0000)
+            || ((op & 0xF100) == 0x5000 && (op & 0x00C0) != 0x00C0)
+            || (op & 0xF000) == 0x7000
+            || ((op & 0xF000) == 0xD000
+                && ((op & 0x0100) == 0x0000 || (op & 0x00C0) == 0x00C0 || (op & 0x0030) != 0x0000))
+            || ((op & 0xF118) == 0xE000 && (op & 0x00C0) != 0x00C0)
+            || (op & 0xF7C0) == 0xE0C0)
+        {
+            row = AluRow.R2;                                        // ADD / ADDI / ADDQ / ASL
+        }
+
+        if (((op & 0xF130) == 0xC100 && (op & 0x00C0) != 0x00C0)
+            || ((op & 0xF118) == 0xE100 && (op & 0x00C0) != 0x00C0)
+            || (op & 0xF7C0) == 0xE1C0)
+        {
+            row = AluRow.R3;                                        // ABCD / ASL / LSL
+        }
+
+        if ((op & 0xBF00) == 0x0200
+            || ((op & 0xF130) == 0xC000 && (op & 0x00C0) != 0x00C0)
+            || ((op & 0xF000) == 0xC000 && (op & 0x00C0) != 0x00C0 && (op & 0x0030) != 0x0000)
+            || ((op & 0xF118) == 0xE108 && (op & 0x00C0) != 0x00C0)
+            || (op & 0xF7C0) == 0xE3C0)
+        {
+            row = AluRow.R4;                                        // AND / ANDI / LSL
+        }
+
+        if ((op & 0xBF00) == 0x0400
+            || ((op & 0xF100) == 0x5100 && (op & 0x00C0) != 0x00C0)
+            || ((op & 0xF000) == 0x9000
+                && ((op & 0x0100) == 0x0000 || (op & 0x00C0) == 0x00C0 || (op & 0x0030) != 0x0000))
+            || ((op & 0xF118) == 0xE008 && (op & 0x00C0) != 0x00C0)
+            || (op & 0xF7C0) == 0xE2C0)
+        {
+            row = AluRow.R5;                                        // SUB / SUBI / SUBQ / LSR
+        }
+
+        if ((op & 0xFF00) == 0x0C00
+            || (op & 0xF100) == 0x4100
+            || ((op & 0xF000) == 0xB000
+                && ((op & 0x0100) == 0x0000 || (op & 0x0038) == 0x0008 || (op & 0x00C0) == 0x00C0)))
+        {
+            row = AluRow.R6;                                        // CMP / CMPI / CMPA / EOR-with-An
+        }
+
+        if ((op & 0xF0C0) == 0xC0C0)
+        {
+            row = AluRow.R7;                                        // MULU/MULS
+        }
+
+        if ((op & 0xFF80) == 0x4880
+            || ((op & 0xF118) == 0xE010 && (op & 0x00C0) != 0x00C0)
+            || (op & 0xF7C0) == 0xE4C0)
+        {
+            row = AluRow.R8;                                        // EXT / ROXL
+        }
+
+        if ((op & 0xFF80) == 0x4800
+            || ((op & 0xF130) == 0x8100 && (op & 0x00C0) != 0x00C0)
+            || ((op & 0xF118) == 0xE118 && (op & 0x00C0) != 0x00C0)
+            || (op & 0xF7C0) == 0xE7C0)
+        {
+            row = AluRow.R9;                                        // NBCD / SBCD / ROL
+        }
+
+        if ((op & 0xFF00) == 0x4000
+            || ((op & 0xF130) == 0x9100 && (op & 0x00C0) != 0x00C0)
+            || ((op & 0xF118) == 0xE018 && (op & 0x00C0) != 0x00C0)
+            || (op & 0xF7C0) == 0xE6C0)
+        {
+            row = AluRow.R10;                                       // NEGX / SUBX / ROXR
+        }
+
+        if ((op & 0xFF00) == 0x4600
+            || ((op & 0xF118) == 0xE110 && (op & 0x00C0) != 0x00C0)
+            || (op & 0xF7C0) == 0xE5C0)
+        {
+            row = AluRow.R11;                                       // NOT / ROXL
+        }
+
+        if ((op & 0xF130) == 0xD100 && (op & 0x00C0) != 0x00C0)
+        {
+            row = AluRow.R12;                                       // ADDX
+        }
+
+        if ((op & 0xF180) == 0x0100
+            || (op & 0xFF80) == 0x0800
+            || (op & 0xFF00) == 0x0A00
+            || ((op & 0xF100) == 0xB100 && (op & 0x00C0) != 0x00C0 && (op & 0x0038) != 0x0008))
+        {
+            row = AluRow.R13;                                       // BTST / BCHG / BCLR / EOR
+        }
+
+        if ((op & 0xFF00) == 0x0000
+            || (op & 0xF180) == 0x0180
+            || (op & 0xFF80) == 0x0880
+            || ((op & 0xF000) == 0x8000 && (op & 0x00C0) != 0x00C0 && (op & 0x0130) != 0x0100))
+        {
+            row = AluRow.R14;                                       // ORI / BSET / BCLR / OR
+        }
+
+        if ((op & 0xFF00) == 0x4A00 || (op & 0xF0C0) == 0x50C0)
+        {
+            row = AluRow.R15;                                       // CLR / NEG / NOT / Scc
+        }
+
+        return row;
+    }
+
+    /// <summary>
     /// Line 0's <b>long immediates</b> — `ori`/`andi`/`eori`/`addi`/`subi`/`cmpi` in size 2, whose
     /// operand block is the two program reads `o#l1`/`o#w1` and whose destination is the `mode.reg`
     /// field. Not the bit operations (`0x08xx` static, `0x01xx` with a register bit number), not

@@ -1509,6 +1509,10 @@ public sealed partial class M68000
             _ => opmode == 5 ? AluLong.Eor : AluLong.Sub,          // line B: EOR writes, CMP does not
         };
 
+        // The matrix's row is the instruction word's PLA, not this switch: `kind` above is the long
+        // tail's spelling, and `row` is the cell's — one selector, keyed on the word (brief trap 4).
+        AluRow row = Decode.AluRowOf(op);
+
         if (opmode == 1)                                          // <ea>,Dn — rorw1/rrgw2, cpmw1/rcaw2
         {
             uint? source = await ReadWordSourceAsync(mode, reg);
@@ -1519,11 +1523,11 @@ public sealed partial class M68000
 
             if (comparison)
             {
-                await CompareWordTailAsync(source.Value, _d[rx] & 0xFFFF);
+                await CompareWordTailAsync(row, source.Value, _d[rx] & 0xFFFF);
                 return;
             }
 
-            await AluWordIntoDataRegisterAsync(rx, kind, source.Value);
+            await AluWordIntoDataRegisterAsync(rx, row, source.Value);
             return;
         }
 
@@ -1550,7 +1554,7 @@ public sealed partial class M68000
 
         if (mode == 0)                                            // eor_w_dd_ds_df — a register destination
         {
-            await AluWordIntoDataRegisterAsync(reg, kind, _d[rx] & 0xFFFF);
+            await AluWordIntoDataRegisterAsync(reg, row, _d[rx] & 0xFFFF);
             return;
         }
 
@@ -1565,7 +1569,7 @@ public sealed partial class M68000
             return;
         }
 
-        await AluWordIntoMemoryAsync(_d[rx] & 0xFFFF, address.Value, kind);
+        await AluWordIntoMemoryAsync(_d[rx] & 0xFFFF, address.Value, row);
     }
 
     /// <summary>
@@ -1579,6 +1583,7 @@ public sealed partial class M68000
         // A2 (M68000.Decode.cs): the entry after `o#w1` — the value's destination and the ALU operation it
         // feeds, named once for the word form and the long one.
         var (kind, feed) = Decode.A2(op);
+        AluRow row = Decode.AluRowOf(op);
         int mode = FtuMode;
         int reg = FtuRegister;
 
@@ -1591,13 +1596,13 @@ public sealed partial class M68000
 
         if (feed == Decode.ImmediateFeed.CompareDataRegister)      // rcaw1/rcaw2 — nothing is written
         {
-            await CompareWordTailAsync(immediate, _d[reg] & 0xFFFF);
+            await CompareWordTailAsync(row, immediate, _d[reg] & 0xFFFF);
             return;
         }
 
         if (feed == Decode.ImmediateFeed.DataRegister)             // roaw1/roaw2
         {
-            await AluWordIntoDataRegisterAsync(reg, kind, immediate);
+            await AluWordIntoDataRegisterAsync(reg, row, immediate);
             return;
         }
 
@@ -1609,11 +1614,11 @@ public sealed partial class M68000
 
         if (feed == Decode.ImmediateFeed.CompareMemory)            // cpdw1 + mmrw3 — nothing is written
         {
-            await CompareWordTailAsync(immediate, _dbin);
+            await CompareWordTailAsync(row, immediate, _dbin);
             return;
         }
 
-        await AluWordIntoMemoryAsync(immediate, address.Value, kind);
+        await AluWordIntoMemoryAsync(immediate, address.Value, row);
     }
 
     /// <summary>
@@ -1632,6 +1637,7 @@ public sealed partial class M68000
         int mode = FtuMode;
         int reg = FtuRegister;
         AluLong kind = (op & 0x0100) != 0 ? AluLong.Sub : AluLong.Add;
+        AluRow row = Decode.AluRowOf(op);
 
         if (mode == 1)                                             // raql1, roal2, roal3, roal4
         {
@@ -1641,7 +1647,7 @@ public sealed partial class M68000
 
         if (mode == 0)                                             // raqw1/roaw1 + roaw2
         {
-            await AluWordIntoDataRegisterAsync(reg, kind, (uint)data);
+            await AluWordIntoDataRegisterAsync(reg, row, (uint)data);
             return;
         }
 
@@ -1651,7 +1657,7 @@ public sealed partial class M68000
             return;
         }
 
-        await AluWordIntoMemoryAsync((uint)data, address.Value, kind);   // maqw1 + morw2
+        await AluWordIntoMemoryAsync((uint)data, address.Value, row);   // maqw1 + morw2
     }
 
     // =========================================================================================
@@ -2137,10 +2143,10 @@ public sealed partial class M68000
     /// with no bus cycle and no idle), `set_16l` <em>before</em> the instruction's one read, and no
     /// closing idle. `X` follows `C` for ADD/SUB and stays put for OR/AND/EOR.
     /// </summary>
-    async SimTask AluWordIntoDataRegisterAsync(int rx, AluLong kind, uint source)
+    async SimTask AluWordIntoDataRegisterAsync(int rx, AluRow row, uint source)
     {
         uint destination = _d[rx] & 0xFFFF;
-        //   ours: the two sources' ALU states are one call — `WordAlu` then `SetWordFlags` — where the
+        //   ours: the two sources' ALU states are one cell — `Alu(row, AluColumn.Two, …)` — where the
         //   listing has `romw1` for a memory operand and `rorw1` for a register or an immediate one,
         //   and both listings end on the same tail `rrgw2`: the destination's write and the
         //   instruction's one read. The byte shapes render those three states as `alu_or8`/`set_8`
@@ -2158,8 +2164,9 @@ public sealed partial class M68000
         // rrgw2 (27a)  m_ird = m_ir; set_16l(m_da[rx], m_aluo); m_au = m_pc + 2; read at m_aob        4
         // roaw1 (100)  m_aob = m_au; m_ir = m_irc; m_pc = m_au; alu_eor(m_da[rx], m_da[ry]); sr_nzvc()0
         // roaw2 (08b)  m_ird = m_ir; set_16l(m_da[ry], m_aluo); m_au = m_pc + 2; read at m_aob        4
-        uint result = WordAlu(kind, source, destination);
-        SetWordFlags(kind, source, destination, result, extend: kind is AluLong.Add or AluLong.Sub);
+        _aluWidth = 1;                                             // i=.w
+        Alu(row, AluColumn.Two, source, destination);              // the row's primary cell
+        uint result = _aluo;
 
         Set16L(rx, result);                                        // roaw2 — set_16l, before the read
         await TrailingFetchAsync();                                // roaw2 — the instruction's one read
@@ -2170,9 +2177,8 @@ public sealed partial class M68000
     /// comparison: the subtract and its flags, the one read, nothing written and no closing idle. The
     /// long compare's `rcal3` is a long-shape state and the word form does not have it.
     /// </summary>
-    async SimTask CompareWordTailAsync(uint source, uint destination)
+    async SimTask CompareWordTailAsync(AluRow row, uint source, uint destination)
     {
-        uint result = WordAlu(AluLong.Sub, source, destination);
         //   ours: one subtract and one flags call carry four heads — `cpmw1` when the operand came from
         //   memory (`--op b050`), `cprw1` when it was a register (`b040`), `cpdw1` when the *destination*
         //   is the memory side (`0c50`, `CMPI`'s form) and `rcaw1` for an immediate against a data
@@ -2186,7 +2192,9 @@ public sealed partial class M68000
         // cpdw1 (087)  m_aob = m_au; m_ir = m_irc; m_pc = m_au; m_au = m_au + 2; alu_sub(m_dt, m_dbin)
         //              sr_nzvc()                                                                      0
         // rcaw1 (108)  m_aob = m_au; m_ir = m_irc; m_pc = m_au; alu_sub(m_dt, m_da[ry]); sr_nzvc()    0
-        SetWordFlags(AluLong.Sub, source, destination, result, extend: false);   // cpmw1 — X untouched
+        _aluWidth = 1;                                             // i=.w
+        Alu(row, AluColumn.Two, source, destination);              // cpmw1 — the subtract, and its mask
+                                                                    // leaves X alone (row 6's NZVC)
 
         // rcaw2 (23a)  m_ird = m_ir; m_au = m_pc + 2; read at m_aob                                   4
         await TrailingFetchAsync();                                // rcaw2
@@ -2197,11 +2205,12 @@ public sealed partial class M68000
     /// closing prefetch (the long tail fetches first), and the store follows it, so an odd destination
     /// still leaves the flags of the operation that was made.
     /// </summary>
-    async SimTask AluWordIntoMemoryAsync(uint source, uint address, AluLong kind)
+    async SimTask AluWordIntoMemoryAsync(uint source, uint address, AluRow row)
     {
         uint destination = _dbin;
-        uint result = WordAlu(kind, source, destination);
-        SetWordFlags(kind, source, destination, result, extend: kind is AluLong.Add or AluLong.Sub);
+        _aluWidth = 1;                                             // i=.w
+        Alu(row, AluColumn.Two, source, destination);
+        uint result = _aluo;
 
         // morw1 (299)  m_aob = m_au; m_ir = m_irc; m_pc = m_au; m_au = m_at; alu_or8(m_dt, m_dbin);
         //              sr_nzvc(); read at m_aob                                                       4
@@ -2216,56 +2225,6 @@ public sealed partial class M68000
         // morw2 (38d)  m_aob = m_au; m_ird = m_ir; set_8xl(m_dbout, m_aluo); m_au = m_pc + 2;
         //              write m_dbout at m_aob                                                         4
         await WriteWordAsync(address, (ushort)result);              // morw2
-    }
-
-    /// <summary>
-    /// <c>alu_or</c>/<c>alu_and</c>/<c>alu_eor</c>/<c>alu_add</c>/<c>alu_sub</c> at the word width —
-    /// the chip's ALU is sixteen bits, so these are one operation and not half of a long one.
-    /// </summary>
-    uint WordAlu(AluLong kind, uint source, uint destination)
-    {
-        uint a = source & 0xFFFF;
-        uint b = destination & 0xFFFF;
-        _aluWidth = 1;
-        _aluo = kind switch
-        {
-            AluLong.Or => b | a,
-            AluLong.And => b & a,
-            AluLong.Eor => b ^ a,
-            AluLong.Sub => (b - a) & 0xFFFF,
-            _ => (b + a) & 0xFFFF,
-        };
-
-        return _aluo;
-    }
-
-    /// <summary>
-    /// The word forms' flag update: `sr_nzvc` for OR/AND/EOR, `sr_xnzvc` for ADD/SUB, and
-    /// "<paramref name="extend"/> false" for a comparison, whose `X` is not the operation's.
-    /// </summary>
-    void SetWordFlags(AluLong kind, uint source, uint destination, uint result, bool extend)
-    {
-        ushort x = (ushort)(_sr & FlagX);
-
-        switch (kind)
-        {
-            case AluLong.Or or AluLong.And or AluLong.Eor:
-                SetLogicFlags(result, 1);
-                break;
-
-            case AluLong.Add:
-                SetAddFlags(source, destination, result, 1);
-                break;
-
-            default:
-                SetSubFlags(source, destination, result, 1);
-                break;
-        }
-
-        if (!extend)
-        {
-            _sr = (ushort)((_sr & ~FlagX) | x);                     // a comparison leaves X alone
-        }
     }
 
     // =========================================================================================
