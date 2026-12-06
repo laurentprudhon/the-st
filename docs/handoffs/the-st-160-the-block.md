@@ -1,3 +1,10 @@
+> **EXECUTED — #160 is CLOSED.** The block landed as `5dfcabd` (the code and its rows), `8534e08`
+> (the design: §6.4, §8.3, limitations P10/P11) and `26de169` (the harness's usage line); `check-sound`
+> is 78 → **107 rows**; the gate is `runs/20261206T073448Z/`, exit 0. Two defects fell out of the mix and
+> are fixed (`ChannelHigh`'s polarity and the left/right fader pairing). The boot pair's re-bless is
+> **#171** — the frame wake moves `run.digest` alone. The record is the closure comment on #160;
+> successor: `docs/handoffs/the-st-161-the-wiring.md`.
+
 # the-st — next: #160, the committed stereo block (and #161 behind it)
 
 **Repo**: `/opt/data/the-st-wt/160-block` — branch from `origin/main` **after #159 merged**; `git worktree
