@@ -1,14 +1,26 @@
-> **EXECUTED — #164 is CLOSED** (2026-12-06). The engine landed in four commits: `f93a66f` (the
+> **EXECUTED — #164 is CLOSED** (2026-12-06). The engine landed in six commits: `f93a66f` (the
 > register file, the loop and the window, with `check-blitter`), `921a216` (the byte fields on their own
 > strobes — a premise the ticket and design §2 had wrong), `1d2d7ea` (the class-1 figure beside the
-> timetable) and this record. **The gate**: `runs/20261206T131135Z`, PASS, **1 215 `ok` rows**, G8
-> **6.54 ms** a frame (budget 6.66, 7.36 on the desktop) at load 1.11 — 39 077.2 pops a frame at 2.49 a
-> bus cycle. That run was made on the pre-rebase tip; the rebase carried one peer commit, `a7291f0`
-> (`docs(#90)`'s successor brief, one file under `docs/handoffs/`, which no row reads). `check-blitter` **97 assertions**, `check-bus` 17, `check-arbitration` 29, the corpus
-> **317 500/317 500**, and **the boot pair did not move**: `0eb8eb6f…` / `39b7a60b…`, 6 203 510
-> instructions, 14 730 748 bus cycles, 787 frames to the desktop — this brief's `d96821e9…` was the
-> pre-#160 pair, superseded by #171's bless (`design/sound-path.md` §8.3). The record is the ticket's
-> closing comment; the successor's brief is `docs/handoffs/the-st-165-the-decode-flip.md`.
+> timetable), `9464957` (the line-end Y row and the byte row the mutation campaign found green),
+> `c71a294`/`87867b1` (the record and the stamp).
+>
+> **The gate**: `runs/20261206T133528Z`, the script's own `PASS`, **1 218 `ok` rows**, G8 **6.18 ms** a
+> frame (budget 6.66, 6.57 on the desktop) at load 1.37 when it started — 39 077.2 pops a frame at 2.49
+> a bus cycle, so the guest's work is the parent's. `check-blitter` **98 assertions**, `check-bus` 17,
+> `check-arbitration` 29, the corpus **317 500 / 317 500** (`runs/20261206T133528Z/corpus.log`).
+>
+> **The boot pair did not move — and this brief's figure was already stale when it was written.** The
+> tip reads **`abaa6970…` / `781ad6cc…`**, `instructions` 6 203 508, `bus_cycles` 14 730 751, `pops`
+> 36 615 308 (39 077.2 a frame), pc `e0a2ba`, desktop **787**, `batches` 21 791 253 — which is exactly
+> what `scripts/cpu-shape-check.sh` carries (`EXPECT_DIGEST=abaa6970`, `EXPECT_STREAM=781ad6cc`,
+> `EXPECT_DESKTOP=787`). Two blessings had landed between this brief and the session: #171's
+> (`0eb8eb6f…`/`39b7a60b…`, quoted in §2 below and in #162's brief) and then, on the same day, #154's
+> (*"the merged digest — abaa6970 / 781ad6cc, and main carries it"*, `14bec05`/`c614cb8`) with #81's
+> MOVEM decode. The lesson is the handoff's own: **read `EXPECT_*` on the tip, never the pair a brief
+> quotes** — a pair is a measurement of one commit, and `main` moves under a growing repo.
+>
+> The record is the ticket's closing comment; the successor's brief is
+> `docs/handoffs/the-st-165-the-decode-flip.md`.
 
 # the-st — next: #164, U101's engine — the register file, the loop and the window
 

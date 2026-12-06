@@ -68,19 +68,19 @@ path exists and the boot pair did not move.
 - **The ROMs are not committed either, and a fresh worktree checks them out empty** (0 bytes): copy
   `roms/` into the new tree (`cp -a /opt/data/the-st/roms/. <tree>/roms/`) or `boot` fails with
   "is not the image the manifest names".
-- **The gate**: `bash scripts/validate.sh` — ~12 minutes, **1 215 `ok` rows on #164's landing**
-  (`runs/20261206T131135Z`, PASS; one log per row, and the verdict is the script's own `PASS` line).
-  **G8's bar is 6.66 ms**;
-  #164 landed at **6.54 ms** a frame (7.36 on the desktop), 39 077.2 pops a frame at 2.49 a bus cycle,
-  with `uptime` reading **1.11** within a minute of the row. This host is shared — a wall-clock row
-  measured alone means nothing, so quote the load beside it.
-- **The boot pair at the #164 tip** (canonical, `--frames 1400`, Debug): **`0eb8eb6f…` /
-  `39b7a60b…`**, `instructions` 6 203 510, `bus_cycles` 14 730 748, `pops` 36 615 302 (39 077.2 a
-  frame), `pc` `e0a2ba`, desktop **787**, `batches` 21 790 811. **The #162 and #164 briefs quoted
-  `d96821e9…` / 21 790 369 — that pair was superseded on 2026-12-05** by #171's bless after #160's
-  sound frame wake (`design/sound-path.md` §8.3 says why: 442 empty batches). Read
-  `scripts/cpu-shape-check.sh`'s `EXPECT_DIGEST`/`EXPECT_STREAM` before quoting any pair, and measure
-  the tip you are pushing.
+- **The gate**: `bash scripts/validate.sh` — ~13 minutes, **1 218 `ok` rows on #164's landing**
+  (`runs/20261206T133528Z`, PASS; one log per row, and the verdict is the script's own `PASS` line).
+  **G8's bar is 6.66 ms**; #164 landed at **6.18 ms** a frame (6.57 on the desktop), 39 077.2 pops a
+  frame at 2.49 a bus cycle, at load **1.37** when the run started. This host is shared — a wall-clock
+  row measured alone means nothing, so quote the load beside it.
+- **The boot pair at the #164 tip** (canonical, `--frames 1400`, Debug): **`abaa6970…` /
+  `781ad6cc…`**, `instructions` 6 203 508, `bus_cycles` 14 730 751, `pops` 36 615 308 (39 077.2 a
+  frame), `pc` `e0a2ba`, desktop **787**, `batches` 21 791 253 — the same numbers
+  `scripts/cpu-shape-check.sh` carries (`EXPECT_DIGEST=abaa6970`, `EXPECT_STREAM=781ad6cc`). **Two
+  blessings landed on 2026-12-06 ahead of this one**: #171's (`0eb8eb6f…`/`39b7a60b…`, after #160's
+  sound frame wake) and #154's (*"the merged digest — abaa6970 / 781ad6cc, and main carries it"*,
+  with #81's MOVEM decode). Read `EXPECT_*` on the tip before quoting a pair — a brief's figure is a
+  measurement of one commit, and `main` moves.
 - **The host is shared**: work in `/opt/data/the-st-wt/165-decode`, never in `/opt/data/the-st`.
 
 ## 3. What #164 leaves in the tree, line by line
