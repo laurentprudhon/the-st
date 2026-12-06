@@ -88,6 +88,11 @@ public sealed partial class M68000
             cpu.SetFtu(state.Prefetch0);
 #if DEBUG
             cpu.Emulator.LastDispatch = null;   // §89's golden: the next step's claim, never this one's
+
+            // the exception the *machine* takes (#154): zeroed here, at the load, for the same reason
+            // `LastDispatch` is — a step that traps writes it, and a step that does not must leave 0,
+            // so `decode-vectors` reads its own step's vector rather than the previous record's
+            cpu.Emulator.LastFrameVector = 0;
 #endif
 
             cpu._halted = false;
@@ -170,14 +175,15 @@ public sealed partial class M68000
 
             // the boundary's sample of the queue (#87's derivation): the four columns are otherwise
             // written only inside an exception's entry, so on a clean record the two folds would see
-            // nothing but the previous record's leftovers
+            // nothing but the previous record's leftovers. The vector is no longer zeroed here: it is
+            // the *step's own* answer, and `Load` clears it (#154, `decode-vectors`) — a record that
+            // took no exception still reads 0, because the load put it there
 #if DEBUG
             cpu.Emulator.LastFramePcCounter = cpu._au;
             cpu.Emulator.LastFrameFetchPointer = cpu.BoundaryPosition;
             cpu.Emulator.LastFrameIrAddress = cpu._at;
             cpu.Emulator.LastFrameTrailing = cpu._trailingFetched;
             cpu.Emulator.LastFrameRefetched = cpu.BoundaryPosition != cpu._streamStart;
-            cpu.Emulator.LastFrameVector = 0;
 #endif
 
             // the prefetch's own address error, exactly as the machine's loop takes it

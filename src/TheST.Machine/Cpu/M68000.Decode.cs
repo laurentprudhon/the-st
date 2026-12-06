@@ -231,7 +231,11 @@ public sealed partial class M68000
                 case 0x4: return Make(opcode, Family.Neg);
                 case 0x6: return Make(opcode, Family.Not);
                 case 0xA:
-                    return Make(opcode, (opcode & 0x00C0) == 0x00C0 ? Family.Tas : Family.Tst);
+                    // TAS is the `ds`/memory-alterable class only: `0x4AFC` is the canonical ILLEGAL,
+                    // and the listing carries it as an `illegal` term, not a TAS (slice 1, #154)
+                    return Make(opcode, (opcode & 0x00C0) == 0x00C0
+                        ? (DataAlterableEncoded(opcode) ? Family.Tas : Family.Illegal)
+                        : Family.Tst);
                 case 0x8:
                 {
                     if ((opcode & 0xFFF8) == 0x4840) return Make(opcode, Family.Swap);

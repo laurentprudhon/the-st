@@ -221,6 +221,14 @@ internal static class Program
                 return 1;
 #endif
 
+            case "decode-vectors":
+#if DEBUG
+                return DecodeVectorsCommand.Run(args[1..]);
+#else
+                Console.Error.WriteLine("decode-vectors: the frame record is a Debug instrument — the row is Debug-only");
+                return 1;
+#endif
+
             case "cpu-surface":
                 return SurfaceCommand.Run(args[1..]);
 
@@ -366,6 +374,11 @@ internal static class Program
                                                  the dispatch path that claims it, the static trap —
                                                  against tests/680x0/decode-golden.txt. --write
                                                  regenerates the file (Debug only)
+              decode-vectors [--supervisor] [--word N]
+                                                 #154: the exception the *machine* takes, one step per
+                                                 word, against Decode.Vector — the static answer and
+                                                 the part's, compared per word rather than assumed
+                                                 equal. --word reads one word and exits 0 (Debug only)
               run [--frames N] [--inject] [--out DIR]
                                                  the synthetic trace; writes run.digest, run.state and
                                                  run.report into DIR (default runs/<stamp>/)

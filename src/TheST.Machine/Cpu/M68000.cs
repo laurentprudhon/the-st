@@ -1232,6 +1232,12 @@ public sealed partial class M68000 : Chip
             _queueShort = false;
             _freePop = false;
             _frameInstructionWordDeclared = false;
+#if DEBUG
+            // the instruction's own exception answer, cleared at its start and written by its entry:
+            // `decode-vectors` (#154) reads it after a step, and the boot's boundary sample below must
+            // not be the thing that answers for the instruction it follows
+            Emulator.LastFrameVector = 0;
+#endif
             _own = 0;
             _eaCharged = false;
             _faultProgram = false;
@@ -1279,7 +1285,6 @@ public sealed partial class M68000 : Chip
             Emulator.LastFrameIrAddress = _at;
             Emulator.LastFrameTrailing = _trailingFetched;
             Emulator.LastFrameRefetched = BoundaryPosition != _streamStart;
-            Emulator.LastFrameVector = 0;
 #endif
 
             // the prefetch's own address error: the word the queue fetched after the instruction

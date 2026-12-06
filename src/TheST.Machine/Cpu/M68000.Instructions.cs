@@ -34,6 +34,19 @@ public sealed partial class M68000
 
     SimTask DispatchInstruction(ushort op)
     {
+        // **A word no A1 term claims is not an instruction** (#154). The part raises vector 4 at the
+        // decode — `S_ILLEGAL` is a branch to the exception's first state, before any family state, so
+        // an encoding whose effective-address class the operation's term list does not carry never
+        // reaches a script. This core used to name such a word a family and run it (FINDINGS row 92:
+        // `0x8180` `OR.l D0,A0` came back from the ALU script with nothing on the wire). The test is the
+        // plane's own answer (`Decode.Ioc`, i.e. `A1`'s family is `Illegal`) and not a second class
+        // table, and it stands before the three word-form tests and before the line switch because
+        // those are *scripts*: a word with no class is no script's word.
+        if (Decode.Ioc(op))
+        {
+            return Claimed("trap:ioc", EnterExceptionAsync((int)Decode.Vector(op), 0));
+        }
+
         // The *word* forms of the two-operand ALU families — with line 0's word immediates and line 5's
         // word quicks, which share their tails — are one script block (M68000.Scripts.cs), and they are
         // dispatched here rather than in the line handlers: a word form's opmode field carries the size
