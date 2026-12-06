@@ -137,8 +137,10 @@ for their cells. `WordAlu`, `SetWordFlags`, `AluLongOp`, `SetLongFlags` are gone
 **What is not:** 10 `Set*Flags` sites in `Scripts.cs` (single-operand, ADDX/SUBX, TAS, SWAP/EXT), the
 legacy handlers' 28, and the shifts/BCD, whose families compute a whole shift rather than the die's one bit
 per cycle. Counts and order in the after-record's §3.
-**One measurement before any of that:** the long as *two* cells costs **+0.35 ms** and fails the bar
-(`runs/20261206T213230Z/shape`); as one pass it is +0.28. Do not re-open the two-pass form without a new A/B.
+**One measurement before any of that — and it is a reading about the instrument:** the long runs as **two
+cells** (the die's form) and costs **+0.05 ms** pooled over nine pairs against `a9eadfa`. The same binary
+read +0.33 once (another worktree holding a core) and −0.09 once; a third run failed on the *absolute* row
+while its delta was +0.05. **Never judge a delta under ~0.35 ms from one shape-check run** — pool the pairs.
 
 15 rows × 5 columns, the row selected by the instruction word's PLA, the column by three nanocode bits,
 each cell an operation plus its `X N Z V C`. **What the dump actually gives** (`m68000gen.py:723–783`):

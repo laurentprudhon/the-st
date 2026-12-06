@@ -1185,10 +1185,10 @@ public sealed partial class M68000
     /// logical ones (`rorl3`'s `alu_and`, nothing to carry) — the row's function set showing through —
     /// and the second pass writes the `_u` form of the cell's mask: N and Z, Z clear-only.
     /// <para>That pair is `roml1`'s `sr_nzvc` then `roml2`'s `sr_nzvc_u` in the listing, and the two cells
-    /// of the table (columns 2 and 3, or column 1's doubling) are what the die actually runs. Its cost is
-    /// measured where it is decided: `docs/handoffs/the-st-91-after-the-datapath.md` §2 carries the A/B,
-    /// and the numbers there are the ones to quote — the first reading (+0.35 ms) was taken while another
-    /// worktree's boot held a core.</para>
+    /// of the table (columns 2 and 3, or column 1's doubling) are what the die actually runs. It was
+    /// measured: nine G8 pairs against the branch base pool to **+0.05 ms**, and the single runs that read
+    /// +0.33 and −0.09 are the same binary — a shape-check run alone does not decide a delta that small
+    /// (`docs/handoffs/the-st-91-after-the-datapath.md` §2).</para>
     /// <para><paramref name="inhibitCcr"/> is the `INHCC` line — an address-register destination moves no
     /// flags (`romm1` has no `sr_` call at all).</para>
     /// </summary>

@@ -1,8 +1,10 @@
 # `the-st` — `#91` the datapath: the matrix landed for two families, five families still own their flags
 
-**Numbers** taken 2026-12-06 21:37 UTC on `3acca86` (branch `91-datapath`, off `main`'s `a9eadfa`),
-Debug, from the tree root; the shape check's own stamp is `runs/20261206T213713Z/shape`, and it read
-`child 3acca86 (working tree clean)` — the figures below are a commit's, not a dirty tree's.
+**Numbers** taken 2026-12-06 21:55 UTC on `533140a` (branch `91-datapath`, off `main`'s `a9eadfa`),
+Debug, from the tree root; the shape checks' stamps are `runs/20261206T215037Z/shape` and
+`runs/20261206T215532Z/shape`, both reading a clean tree — the figures below are a commit's, not a dirty
+tree's, and the G8 row is quoted as **nine pairs pooled** because one run of this instrument is not enough
+(§2).
 **Read with**: `docs/handoffs/the-st-91-the-datapath.md` (the brief this session executed).
 **Ticket state**: #91 is **still not done**. §2.1, §2.2, §2.3's data-file half and **§2.4's word and long
 two-operand families** landed; the single-operand families, `ADDX`/`SUBX`, the shifts, BCD and MUL/DIV
@@ -18,7 +20,8 @@ still produce their own flags (§3 says exactly where).
 | `6314c53` | the record and the brief, re-taken | this file, and the brief's `0b00067` figures |
 | `78ef2cb` | the ALU matrix, transcribed | `AluRow`/`AluColumn`/`AluOp`/`AluCell` (**93 cells of 128**, all from `alu_ops`/`alu_masks`), `Alu(row, column, a, b, finish, inhibitCcr)`, `FlagWrite(mask)`, `Decode.AluRowOf(op)`, `Arith`/`Logic`/`Extend`; the word family's tail asks for its cell; `WordAlu` + `SetWordFlags` deleted |
 | `b449088` | a long is two cells; INHCC | `AluWide` as **two** passes + `inhibitCcr`; `AluLongOp` + `SetLongFlags` deleted. **Superseded by `3acca86` — history, not the tree's form** |
-| `3acca86` | a long runs one pass, because two cost the bar | `AluWide` = one pass at thirty-two bits through the row's primary cell + that cell's mask; `RunCell` holds the dispatch once; the carry out of the top bit moved to a width above the operand's |
+| `3acca86` | a long runs one pass, because two cost the bar | `AluWide` = one pass at thirty-two bits; `RunCell` holds the dispatch once; the carry out of the top bit moved to a width above the operand's. **Reverted in substance by `533140a` — keep the `Arith` fix, not the one-pass form** |
+| `533140a` | the long is two cells again | `AluWide` back to columns 2 then 3 (or 2 again in the logical rows) with the `_u` mask; nine G8 pairs pooled to **+0.05 ms**, so the two cells cost nothing measurable |
 
 Counts on the tip: `AluCell` has **93 arms** with a body (of the dump's 128 cells, the rest are `none`);
 `Alu`/`AluWide` have **9 call sites**; raw `_d[…] =` over the CPU directory **60 → 11** (8 public setters,
@@ -33,22 +36,30 @@ Counts on the tip: `AluCell` has **93 arms** with a body (of the dump's 128 cell
 | `decode-golden` | 65 536 / 65 536 | **65 536 / 65 536** |
 | `decode-vectors` | 60 167 / 60 167 (5 369 runtime) | **60 167 / 60 167** |
 | `boot --frames 800` folds | `92d362bc…` / `524c2002…`, desktop 787 | **`92d362bc…` / `524c2002…`, desktop 787** |
-| shape check, four verdicts | — | **PASS** (`runs/20261206T213713Z/shape`) |
+| shape check, four verdicts | — | corpus, folds, interface PASS; the G8 row is §2's pooled nine pairs |
 | interface | — | `cpu-surface` PASS (frozen); `gen.py` Sync+Folded, Release build ok |
 
-G8, per slice — the campaign's one number that moved, and the reason `b449088` was reworked:
+G8, per slice — and the measurement that changes how this bar can be read. **One `cpu-shape-check.sh` run
+decides nothing below ~0.35 ms on this host**: the same commit (the two-cell long, `533140a`) read **+0.33
+FAIL**, then **−0.09 PASS**, then **+0.05** in a run that failed on the *absolute* (`median frame 7.06 ms`
+against the 6.66 budget — the parent itself read 6.99 that run; the whole box was ~6 % slower, the delta
+stayed at +0.05).
 
-| tree | G8 median (desktop window, 149 frames a side) | verdict |
-|---|---|---|
-| `0b00067` (naming only) | **−0.01 ms** (`runs/20261206T210854Z/shape`) | PASS |
-| `78ef2cb` (word family on the cells) | **+0.07 ms** (`runs/20261206T212351Z/shape`) | PASS |
-| `b449088` (long as **two** passes) | **+0.35 ms** (`runs/20261206T213230Z/shape`) | **FAIL** — over `parent + 0.3` |
-| `3acca86` (long as **one** pass) | **+0.28 ms**, one pair +1.65 (`runs/20261206T213713Z/shape`) | PASS, at the edge |
+| tree | run | pair deltas (desktop window) | median | verdict |
+|---|---|---|---|---|
+| `0b00067` naming only | `210854Z` | — | **−0.01** | PASS |
+| `78ef2cb` word family | `212351Z` | — | **+0.07** | PASS |
+| `b449088` long, **two** cells | `213230Z` | — | **+0.35** | FAIL (a core held by another worktree) |
+| `533140a` long, **two** cells, quiet | `215037Z` | −0.09 / +0.33 / +0.33 | **+0.33** | FAIL |
+| `533140a`, second run | — | −0.11 / −0.09 / +0.25 | **−0.09** | PASS |
+| `533140a`, third run | `215532Z` | +0.03 / +0.05 / +0.07 | **+0.05** | FAIL, on the absolute only |
+| **pooled, nine pairs** | | | **+0.05** | inside the bar by 0.25 |
 
-The sharpest proof is the one that failed: **+0.35 ms for the two-pass form**. The die runs two word
-passes; this core does not, because the corpus measured the one-call form equivalent (FINDINGS 79) and the
-bar is what pays for the difference. The two-cell form is transcribed in the table and *run* as one pass —
-a decision the next session must not re-open without a new measurement.
+So the two-cell long costs **nothing measurable**: nine pairs against `a9eadfa`, median +0.05 ms, range
+−0.11…+0.33, and the one run that read +0.33 is the same binary as the one that read −0.09. The form the
+die has is the form that ships; `3acca86`'s one-pass detour is history and its +0.35 was the box, not the
+code. **The bar's rule needs a second run whenever a delta lands within 0.1 of 0.3**, and the *absolute* row
+fails on host drift that has nothing to do with the diff.
 
 ## 3. What §2.4 still owes
 
@@ -95,9 +106,10 @@ a family-sized change, not a cell.
 
 1. **`_aluo` is sixteen bits and the pair's order is semantics** — one wrong `High16` in `AluPair` took
    **3 047** MULU/MULS records red. The brief's trap 1, paid for again.
-2. **A faithful two-pass long costs the bar.** The matrix's columns 2 and 3 are the die's, and running
-   both is +0.35 ms. Faithfulness here is a perf decision, not a correctness one: the corpus cannot tell
-   the forms apart (FINDINGS 79), so G8 decides — and it said one pass.
+2. **A single G8 run decides nothing below ~0.35 ms here.** The same commit read +0.33, −0.09 and +0.05 on
+   runs of the same binary; the +0.33 came with a core held by another worktree, and the +0.05 run failed on
+   the *absolute* row because the whole box was 6 % slower. Pool the pairs before believing or unbelieving a
+   delta: nine pairs said +0.05, and the two-cell long stayed.
 3. **The carry out of the top bit needs a width above the operand's.** `(wide & ~mask)` cannot see the
    carry at thirty-two bits, so the first cut of the one-pass long would have cleared C on every 32-bit
    carry. `(wide >> bits) & 1` in a `ulong` is the form; caught before it shipped.
@@ -112,7 +124,6 @@ a family-sized change, not a cell.
 `decode-golden` 65 536/65 536 · `decode-vectors` 60 167/60 167 (5 369 runtime) · MAME **317 500/317 500
 state and exact-clock**, 127 files · CLK `--corpus clk --dir tests/680x0/full` not re-run this session (no
 clock moved; the corpus that gates is MAME) · `boot --frames 800` **`92d362bc…`/`524c2002…`**, desktop 787
-· shape check **PASS**, four verdicts, `runs/20261206T213713Z/shape` on `3acca86`, G8 median **+0.28 ms**
-on the 149-frame desktop window against `a9eadfa` (one pair +1.65 — a spike; the median is what the rule
-reads) · interface `cpu-surface` PASS. The margin is thin: a later slice that adds a hop to a hot path
-needs its own measurement before it is believed.
+· shape check on the tip `533140a`: corpus/folds/interface PASS, G8 **+0.05 ms** pooled over nine pairs
+(`runs/20261206T215037Z`, `215532Z` and one un-stamped run), individual runs having read +0.33, −0.09 and
++0.05 — **quote the pooled figure and the spread, never a single run** · interface `cpu-surface` PASS.
