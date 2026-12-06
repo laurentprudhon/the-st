@@ -333,7 +333,12 @@ public sealed partial class M68000
                     return Alterable(Family.Nbcd, 0);
                 }
 
-                case 0xC: return Make(opcode, Family.Movem, MovemSize(opcode));
+                // the load direction, the same arm's set as the store's: the class list alone left
+                // `0x4C00`–`0x4C7F` — 72 words with a legal class and no `1s` — running a walk over an
+                // address the EA machine had built (#81)
+                case 0xC:
+                    return Make(opcode, MovemEaEncoded(opcode) ? Family.Movem : Family.Illegal,
+                        MovemSize(opcode));
                 case 0xE: return Make(opcode, Miscellaneous(opcode));
             }
 
