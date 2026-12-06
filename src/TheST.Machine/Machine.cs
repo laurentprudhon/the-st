@@ -5,9 +5,10 @@ using TheST.Stores;
 namespace TheST.Machine;
 
 /// <summary>
-/// The machine as the host sees it: one engine, the eight virtual chips and the two stores. Seven chips
-/// are members here — the stores are data, not members with pins (ADR 0014) — and the Blitter is absent
-/// by design, so it appears nowhere.
+/// The machine as the host sees it: one engine, the nine virtual chips and the two stores. Eight
+/// chips are members here — the stores are data, not members with pins (ADR 0014) — plus the
+/// Blitter, which since #163 is a pad surface with the grant relay behind it and no register file:
+/// `$FF8A00–$FF8A3F` still faults until the decode flip (#165).
 /// </summary>
 public sealed class Machine
 {
@@ -19,17 +20,20 @@ public sealed class Machine
     public const int SoundId = 14;
     public const int DiskId = 15;
     public const int ControllersId = 16;
+    public const int BlitterId = 17;
 
     public Machine()
     {
         Engine = new Engine();
+        Grant = new BusGrant(Engine, ScuId, BlitterId);
         Ram = new Ram();
         Rom = new Rom();
 
         SystemControlUnit = new SystemControlUnit(Engine, ScuId, this, Ram, Rom);
+        Blitter = new Blitter(Engine, BlitterId, Grant);
         Video = new Video(Engine, VideoId, this);
         Timers = new TimersAndEvents(Engine, TimersId, this, SystemControlUnit);
-        Cpu = new M68000(Engine, CpuId);
+        Cpu = new M68000(Engine, CpuId, Grant);
 
         // The sound path's one timeline: the PSG (#157) and, since #158, the requester that owns
         // `SREQ`/`SLOAD` and the four-word FIFO. One chip, one coroutine — the design's own rule
@@ -65,7 +69,11 @@ public sealed class Machine
     public Ram Ram { get; }
     public Rom Rom { get; }
 
+    /// <summary>The bus's three nets and their resolvers (ADR 0019 §2): `BR`, `BG`, `BGACK`.</summary>
+    public BusGrant Grant { get; }
+
     public SystemControlUnit SystemControlUnit { get; }
+    public Blitter Blitter { get; }
     public Video Video { get; }
     public TimersAndEvents Timers { get; }
     public Sound Sound { get; }

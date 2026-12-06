@@ -190,24 +190,24 @@ internal static class ArbitrationChecks
     {
         Console.WriteLine("the hook — a bus cycle opens S0/S1, asserts the strobes, and grants at its end");
 
-        var (quietCompleted, quietCpu, quietCycles) = RunOneInstruction(request: false);
-        Check(quietCompleted && quietCycles > 0,
+        GrantRun observed = RunOneInstruction(request: false);
+        Check(observed.Completed && observed.BusCycles > 0,
             "inert — a MOVE completing its bus cycles with no requester",
-            $"{quietCycles} bus cycle(s), the instruction finished");
-        Check(!quietCpu.Pads.BG && quietCpu.Arbitration.OwnsBus,
+            $"{observed.BusCycles} bus cycle(s), the instruction finished");
+        Check(!observed.Granted && observed.Cpu.Arbitration.OwnsBus,
             "inert — with no requester BG stays negated and the unit stays in top",
-            $"BG={quietCpu.Pads.BG}, state={Name(quietCpu.Arbitration.Current)}");
+            $"BG ever={observed.Granted}, state={Name(observed.Cpu.Arbitration.Current)}");
 
-        var (askedCompleted, askedCpu, askedCycles) = RunOneInstruction(request: true);
-        Check(askedCompleted && askedCycles == quietCycles,
+        GrantRun asked = RunOneInstruction(request: true);
+        Check(asked.Completed && asked.BusCycles == observed.BusCycles,
             "the grant — the same instruction, the same bus cycles, with BR held",
-            $"{askedCycles} bus cycles against {quietCycles} with no request");
-        Check(askedCpu.Pads.BG && !askedCpu.Arbitration.OwnsBus,
-            "the grant — G is asserted at the end of the cycle that saw the request",
-            $"BG={askedCpu.Pads.BG}, state={Name(askedCpu.Arbitration.Current)}");
-        Check(!askedCpu.Pads.FC0 && !askedCpu.Pads.FC2 && !askedCpu.Pads.RW,
-            "the grant — T three-states the control pins once AS is negated (§5.3)",
-            $"FC0={askedCpu.Pads.FC0} FC2={askedCpu.Pads.FC2} R/W={askedCpu.Pads.RW} with T asserted");
+            $"{asked.BusCycles} bus cycles against {observed.BusCycles} with no request");
+        Check(asked.Granted && asked.ThreeStated,
+            "the grant — G is asserted at the end of the cycle that saw the request, and T three-states the pins",
+            $"the acknowledge arrived with BG up, T asserted, FC0={asked.Fc0} FC2={asked.Fc2} R/W={asked.Rw}");
+        Check(asked.Released,
+            "the release — the acknowledge's fall puts the part back in top and the grant with it",
+            $"BGACL released, state={Name(asked.Cpu.Arbitration.Current)}, OwnsBus={asked.Cpu.Arbitration.OwnsBus}");
 
         // the predicate #163's wait asks before it lets a cycle begin
         var away = new Unit();
@@ -222,16 +222,25 @@ internal static class ArbitrationChecks
         Console.WriteLine();
     }
 
+    /// <summary>One run's verdict, and what the bench saw while the bus was out.</summary>
+    record struct GrantRun(bool Completed, M68000 Cpu, long BusCycles, bool Granted, bool ThreeStated, bool Fc0, bool Fc2, bool Rw, bool Released);
+
     /// <summary>
     /// One instruction through the corpus seam: a long immediate to an absolute address, so the step
     /// issues its extension-word read and its store. The request's level is the only thing that differs
-    /// between the two runs.
+    /// between the two runs; the bench plays the second master when the grant comes.
     /// </summary>
-    static (bool Completed, M68000 Cpu, long BusCycles) RunOneInstruction(bool request)
+    static GrantRun RunOneInstruction(bool request)
     {
         var engine = new Engine();
         var bus = new SingleStepBus(engine, 1);
-        var cpu = new M68000(engine, 2);
+
+        // the grant chain the part is wired to (#163): a request is the *net's* level, not the unit's
+        // input — the unit's inputs are sampled off the wires at every cycle, so a bench that wrote
+        // `Arbitration.Br` directly would be writing a field the machine overwrites.
+        const int ScuDriver = 11;   // the System Control Unit's slot in the acknowledge net's resolver
+        var grant = new BusGrant(engine, scuId: ScuDriver, blitterId: TheST.Machine.Machine.BlitterId);
+        var cpu = new M68000(engine, 2, grant);
         engine.Add(bus);
         engine.Add(cpu);
         bus.Launch();
@@ -244,11 +253,19 @@ internal static class ArbitrationChecks
         M68000.SingleStep.Load(cpu, new M68000.SingleStepState(
             new uint[8], new uint[8], 0, 0, 0x2700, 0x1000, 0x31FC, 0x1234));
 
-        cpu.Arbitration.Br = request;
+        if (request)
+        {
+            grant.Br.Drive(TheST.Machine.Machine.BlitterId, bus, 0, asserted: true);
+        }
 
         long before = cpu.Emulator.BusCycles;
         SimTask step = M68000.SingleStep.StepAsync(cpu);
         int guard = 0;
+        bool granted = false;
+        bool threeStated = false;
+        bool fc0 = true, fc2 = true, rw = true;
+        bool released = false;
+
         while (!step.IsCompleted)
         {
             engine.Run(long.MaxValue);
@@ -257,14 +274,39 @@ internal static class ArbitrationChecks
                 break;
             }
 
+            // The second master's half of the exchange (#163): a grant is acknowledged, the transfer
+            // runs, and the bus goes back — the acknowledge falls, and so does the request that was
+            // standing. A bench that left the request up would be asking to be granted again, which
+            // is exactly what the part does, and the loop would be measuring the question.
+            if (request && grant.Bg.Level && !grant.Bgack.Level)
+            {
+                // what the part looks like while the bus is out: the grant up, the pins three-stated
+                granted = cpu.Pads.BG;
+                threeStated = cpu.Arbitration.ThreeState;
+                fc0 = cpu.Pads.FC0;
+                fc2 = cpu.Pads.FC2;
+                rw = cpu.Pads.RW;
+
+                long at = Math.Max(engine.MachineTime, bus.Clock);
+                grant.Bgack.Drive(ScuDriver, bus, at, asserted: true);
+                engine.Run(long.MaxValue);
+
+                long back = Math.Max(engine.MachineTime, bus.Clock);
+                grant.Br.Drive(TheST.Machine.Machine.BlitterId, bus, back, asserted: false);
+                grant.Bgack.Drive(ScuDriver, bus, back, asserted: false);
+                engine.Run(long.MaxValue);
+                released = cpu.Arbitration.OwnsBus && !grant.Bgack.Level;
+                continue;
+            }
+
             if (engine.QueueCount == 0 || ++guard > 10_000)
             {
-                return (false, cpu, cpu.Emulator.BusCycles - before);
+                return new GrantRun(false, cpu, cpu.Emulator.BusCycles - before, granted, threeStated, fc0, fc2, rw, released);
             }
         }
 
         step.GetAwaiter().GetResult();
-        return (true, cpu, cpu.Emulator.BusCycles - before);
+        return new GrantRun(true, cpu, cpu.Emulator.BusCycles - before, granted, threeStated, fc0, fc2, rw, released);
     }
 
     // ---- the print's own G/T per state, and the states' names ----------------------------------

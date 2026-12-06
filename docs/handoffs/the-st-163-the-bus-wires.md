@@ -1,5 +1,19 @@
 # the-st — next: #163, the bus's wire set, the relay station and the disk's burst made real
 
+> **EXECUTED — #163 is CLOSED** (2026-12-06). Landed on `main` as `2a10eb7` (the wires, the relay,
+> the SCU's half, the disk's migration and `check-bus`) and `7c8e9ee` (the record: dated notes in
+> `crossings.md` §5, `disk-path.md` §3, `system-control-unit.md` §14, and the two method references
+> the retirement made stale). **Gate** `runs/20261206T080950Z`: 1 117 `ok` rows, **G8 6.43 ms** of
+> the 6.66 bar. **Boot pair** `0eb8eb6f…` / `39b7a60b…` — the same pair `origin/main` read before
+> this ticket (`716dfd3`), and the one #171 blessed; instructions, bus cycles, pops, desktop and
+> batches identical. `cpu-tests --corpus mame` 317 500/317 500, exact-clock 317 500. The record is
+> the closure comment on the ticket. **The successor is `the-st-164-the-blitter-engine.md`.**
+> Two things this brief predicted wrongly, for the next reader: the burst's six records are
+> `BR → BG → BGACK` to acquire and `BGACK`/`BR` to release **with the grant falling on the
+> acknowledge** (`G` after `A`), i.e. `BR=1, BG=1, BGACK=1, BG=0, BGACK=0, BR=0`; and the SCU's
+> two extra wakes had to be armed for a transfer only — watching them on every wake cost +1.2 ms a
+> frame on a chip that wakes 24 700 times (see the closure comment and `ArmBurst`).
+
 **Repo**: `/opt/data/the-st` (clone of `github.com/laurentprudhon/the-st`) — `date -u` at writing
 **2026-12-05**, `origin/main` = **`338683b`** at the time of writing, plus this document's own commit (#162's landing and
 its record, #170's wasm record, the G8 bar at 6.66).

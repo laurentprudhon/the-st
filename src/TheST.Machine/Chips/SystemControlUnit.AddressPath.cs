@@ -59,7 +59,7 @@ public sealed partial class SystemControlUnit
         /// <summary>`A` — the bus address, the CPU driving it: the external slot while no granted master asks.</summary>
         Cpu,
 
-        /// <summary>`A` — the same wire, the granted master driving it (sheet 19): the external slot under `RDY`.</summary>
+        /// <summary>`A` — the same wire, the granted master driving it (sheet 19): the external slot while `BGACK` is held.</summary>
         Dma,
     }
 
@@ -118,7 +118,16 @@ public sealed partial class SystemControlUnit
         bool internalSlot = SlotIsInternal(instant);
         bool windowOpen = _de;                    // HDE1, the registered horizontal window
         bool soundRequest = Pads.SREQ;            // SREQ, Sound's refill request
-        bool cpuSelect = !Pads.RDY;               // IXDMAB: the DMA controller's burst request
+
+        // `IXDMAB` is the external slot's owner select, and after #163 it is *the bus's ownership*:
+        // the CPU answers only while it holds the bus, and the granted master answers while it holds
+        // `BGACK` (ADR 0019 §1, §4). It used to read `!RDY`, which was the same answer only because
+        // the burst was performed behind a silent request; the burst is a real transfer now, and the
+        // term that says who owns the bus is the acknowledge — any driver's, because this chip sees
+        // the net and not only its own pin (`U400.BGACK` 26 is an output; the blitter's acknowledge
+        // is on the same wired-OR net).
+        bool busHeld = (Engine.ValueAt(Wires.Bgack, instant) & 0x0001) != 0;
+        bool cpuSelect = !busHeld;
 
         return SourceFor(
             internalSlot,

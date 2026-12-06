@@ -113,6 +113,20 @@ else
     bad "arbitration — see $stampdir/check-arbitration.log"
 fi
 
+# ---- the bus's wires (#163) -------------------------------------------------------------------
+# The grant chain as the board carries it: `BR` and `BGACK` wired-OR with two drivers each and a
+# *reported* conflict (ADR 0007) where a second master acknowledges, `BG` point to point through the
+# relay whose pass-through adds no record (crossings.md §5), the owner select answering whoever
+# holds `BGACK`, and a disk burst's own six records — BR -> BG -> BGACK, the grant falling on the
+# acknowledge, the acknowledge and the request together at the end. Every row is the design's
+# sentence; the burst row reads the record stream, never the model's counters.
+step "bus — BR / BG / BGACK, the resolvers, the relay and the disk burst's six records (#163)"
+if harness Debug check-bus | tee "$stampdir/check-bus.log"; then
+    ok "bus: $(grep -c '   ok ' "$stampdir/check-bus.log") assertions"
+else
+    bad "bus — see $stampdir/check-bus.log"
+fi
+
 # ---- the stores --------------------------------------------------------------------------
 step "stores — Ram / Rom: the pins, machine byte order, lane isolation (ADR 0014)"
 if harness Debug check-stores | tee "$stampdir/check-stores.log"; then
@@ -336,9 +350,14 @@ fi
 # 1 000 words a frame over three frames, no drift). #159 adds 16: the Microwire's 32-tick bit, the
 # LMC's 352-tick latch and the Shifter's 512-tick read-back, the mask's rotation, the abort, the eight
 # functions, the 6-bit 2 dB volume ladder with its −1.0 dB absolute, the 5-bit faders, the
-# two-register mute, the selector, the 6.8 nF corners and the part's power-up state.
+# two-register mute, the selector, the 6.8 nF corners and the part's power-up state. #160 adds 28:
+# the block's grid, its stamp and the frame snapshot, the PSG's level arithmetic through the mix, the
+# DMA's bytes held for each of the four dividers (stereo and mono), the LMC's volume ratio, selector,
+# mute and the two 6.8 nF shelves measured at 5 and 12.5 kHz, and the run grain — the bulk and step
+# counter paths held against each other, the mid-frame write, and the proof that a frame of block
+# appends no record at all.
 # Debug only, like every row that runs the machine.
-step "sound — the PSG (#157), the requester (#158) and the Microwire/LMC (#159): 78 rows"
+step "sound — the PSG (#157), the requester (#158), the Microwire/LMC (#159) and the block (#160): 106 rows"
 if harness Debug check-sound | tee "$stampdir/check-sound.log"; then
     ok "sound: $(grep -c '   ok ' "$stampdir/check-sound.log") assertions"
 else

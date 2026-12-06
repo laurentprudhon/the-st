@@ -193,6 +193,19 @@ acquire and release latencies are computed, not scheduled.
 > disk's six records per burst stop being catalogue-only: after #30 its burst is a real transfer too,
 > whose grant passes through `U101`.
 
+> **Note — 2026-12-05 (#163).** The four rows above are built. `BR`, `BG` and `BGACK` are real nets
+> (`Wires.Br`/`.Bg`/`.Bgack`, with `BusGrant`'s resolvers): `BR` and `BGACK` wired-OR with the
+> board's two drivers each, a second acknowledging master a **reported conflict** and not an
+> arbitration (ADR 0007), and `BG` point to point in two segments — the CPU's `XCPUBG` is a channel,
+> the relay's `XBLTBG` is the blitter's own `BGO` pad read where it lands, because a combinational
+> pass-through **adds no record and no wake**. A disk burst is a real transfer now: six records per
+> ownership change, `BR` → `BG` → `BGACK` to acquire, the grant falling where the acknowledge arrives
+> (`G` negated after `A`, §5.3) and the acknowledge and the request falling together at the end. And
+> `RDY`'s 4 µs is **128 ticks**, not 32: eight word cycles are eight bus cycles of 16 ticks on the
+> 32 MHz timebase. `Disk.BurstTicks` read `32` with a comment calling it "4 µs at 125 ns" — a unit
+> error (32 ticks is 1 µs) whose second victim was `check-disk`'s row asserting it against itself.
+> Both are corrected, and the row now asserts the burst's *shape*.
+
 **Correction — 2026-11-21** (U300 study, `research/dma-controller-implementation.md` §4.2). The `RDY` row's
 rate and its wake condition were both wrong by a factor of 32. The DMA controller asks for the bus **once per
 sixteen-byte FIFO fill**, not once per transfer: `RDY` is asserted for one burst (eight word cycles, 32 CPU

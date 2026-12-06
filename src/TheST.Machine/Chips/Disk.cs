@@ -32,9 +32,10 @@ namespace TheST.Machine.Chips;
 /// </para>
 ///
 /// <para>
-/// <b>The burst.</b> Sixteen bytes fill the FIFO and the part raises <c>RDY</c> (pin 38, active low) for
-/// one burst of eight words — 32 clocks, 4 µs — and the SCU performs those cycles from its own counter
-/// (<see cref="SystemControlUnit.PerformDiskBurst"/>). 32 blocks make a sector; the count at
+/// <b>The burst.</b> Sixteen bytes fill the FIFO and the part raises <c>RDY</c> (pin 38, active low)
+/// for one burst of eight words — 32 clocks, 4 µs — and the memory controller takes the bus for it:
+/// <c>RDY</c> → <c>BR</c> → grant through `U101`'s relay → <c>BGACK</c> → eight word cycles → the
+/// release (#163; ADR 0019 §1–§5). 32 blocks make a sector; the count at
 /// <c>$FF8604</c> (mode bit 4) decrements once per 512 bytes and stops the transfer at zero, with status
 /// bit 0 reading 0 (an error) while no count is loaded — Hatari's `FDC_DMA_FIFO_Push`, verified on a real
 /// STF, and Atari's own guide (`research/dma-controller-implementation.md` §4.2, §4.6).
@@ -57,8 +58,16 @@ public sealed class Disk : Chip, IFdcSignals
     public const int SectorBytes = 512;
     public const int BlocksPerSector = SectorBytes / BlockBytes;
 
-    /// <summary>8 words at 4 clocks = 32 clocks = 4 µs at 8 MHz — the burst `RDY` covers (§4.2).</summary>
-    public const long BurstTicks = 32;
+    /// <summary>
+    /// One burst's bus time: eight word cycles of four CPU clocks each — 32 clocks, **4 µs**, which
+    /// is **128 ticks** on this 32 MHz timebase (31.25 ns a tick). The constant used to read `32`
+    /// with a comment that called it "4 µs at 125 ns": both halves were right and the unit was
+    /// wrong, so 32 ticks is 1 µs — a unit error no check could see while the burst was computed
+    /// behind a silent `BR` (#163 settled it; `design/disk-path.md` §3 and `crossings.md` §5 carry
+    /// the dated note). Nothing times a burst with it any more — the controller waits on the
+    /// acknowledge — so it is the design's *figure*, the number the checks assert the shape against.
+    /// </summary>
+    public const long BurstTicks = 8 * SystemControlUnit.CycleTicks;
 
     // ---- the mode word's bits (`research/dma-controller-implementation.md` §4.6) -------------
     public const ushort ModeCa1 = 0x0002;          // bit 1: the FDC's A0
@@ -98,6 +107,9 @@ public sealed class Disk : Chip, IFdcSignals
 
     // ---- the coroutine's cursor --------------------------------------------------------------
     long _requestSeq = long.MinValue;
+
+    /// <summary>The acknowledge's last record seen — the burst's end is its falling edge (#163).</summary>
+    long _ackSeq = long.MinValue;
 
     /// <summary>The transfer already served: DRQ stays high past the last burst, so the level alone
     /// cannot tell "a new sector" from "the one just finished".</summary>
@@ -438,56 +450,99 @@ public sealed class Disk : Chip, IFdcSignals
 
         _servedTransfer = transfer.Start;
         int blocks = transfer.Bytes / BlockBytes;
-        for (int block = 0; block < blocks; block++)
+
+        // the FIFO is published for the whole transfer: the memory controller's two extra wakes are
+        // armed once here and withdrawn at the end, never per block (`SystemControlUnit.ArmBurst`)
+        _scu.ArmBurst(_fifo);
+        try
         {
-            long flushAt = _fdc.DataByteInstant(((block + 1) * BlockBytes) - 1);
-            if (Clock < flushAt)
+            for (int block = 0; block < blocks; block++)
             {
-                await WaitFor(flushAt, Wires.FloppyRequest, _requestSeq);
+                long flushAt = _fdc.DataByteInstant(((block + 1) * BlockBytes) - 1);
                 if (Clock < flushAt)
                 {
-                    return;      // a released DRQ resumed us first: the command was abandoned
+                    await WaitFor(flushAt, Wires.FloppyRequest, _requestSeq);
+                    if (Clock < flushAt)
+                    {
+                        return;      // a released DRQ resumed us first: the command was abandoned
+                    }
                 }
-            }
 
-            int first = block * BlockBytes;
-            for (int index = 0; index < BlockBytes; index++)
-            {
-                _fifo[index] = _fdc.TakeDataByte(_fdc.DataByteInstant(first + index));
-            }
+                int first = block * BlockBytes;
+                for (int index = 0; index < BlockBytes; index++)
+                {
+                    _fifo[index] = _fdc.TakeDataByte(_fdc.DataByteInstant(first + index));
+                }
 
-            Flush();
+                await Flush();
+            }
+        }
+        finally
+        {
+            _scu.DisarmBurst();
         }
     }
 
-    /// <summary>One block to the memory controller: <c>RDY</c>, eight words, the count.</summary>
-    void Flush()
+    /// <summary>
+    /// One block to the memory controller, as the board does it (#163): <c>RDY</c> asks, the System
+    /// Control Unit relays the request into <c>BR</c>, the CPU grants, the grant comes back through
+    /// `U101`'s relay, the acknowledge is taken, eight word cycles move the sixteen bytes, and the
+    /// acknowledge falls. **The end of the burst is the acknowledge's release**, not a constant: the
+    /// controller waits on the crossing the way it waits on its own byte clock, and releases `RDY`
+    /// where the bus came back.
+    /// </summary>
+    async SimTask Flush()
     {
         if (_sectorCount == 0)
         {
             // "data can be lost if FDC_DMA.SectorCount=0" — the part sets its error bit and drops the
-            // block (Hatari's FDC_DMA_FIFO_Push, verified on a real STF).
+            // block (Hatari's FDC_DMA_FIFO_Push, verified on a real STF). A dropout is decided
+            // **before** any bus work: it must never become a grant with no data.
             _dmaError = true;
             Dropouts++;
             return;
         }
 
         _dmaError = false;
-        long now = Clock;
-
-        Write(now, Wires.DiskReady, 0xFFFF, 0x0000);
-
-        Span<ushort> words = stackalloc ushort[BlockBytes / 2];
-        for (int index = 0; index < words.Length; index++)
-        {
-            words[index] = (ushort)((_fifo[index * 2] << 8) | _fifo[(index * 2) + 1]);
-        }
-
-        _scu.PerformDiskBurst(now, words);
-        Write(now + BurstTicks, Wires.DiskReady, 0xFFFF, 0x0001);
+        Write(Clock, Wires.DiskReady, 0xFFFF, 0x0000);
+        await BurstDone();
+        Write(Clock, Wires.DiskReady, 0xFFFF, 0x0001);
         Bursts++;
 
         CountBlock();
+    }
+
+    /// <summary>
+    /// The burst's end: the acknowledge's falling edge, which is the crossing that returns the bus.
+    /// A wire wait and not a date — the burst's span is the design's 4 µs only because eight bus
+    /// cycles are 128 ticks, and a controller that timed it instead of watching it would keep
+    /// writing after a bus error.
+    /// </summary>
+    async SimTask BurstDone()
+    {
+        _ackSeq = LastSeq(Wires.Bgack);
+
+        while (true)
+        {
+            ValueLog ack = Engine.Log(Wires.Bgack);
+            int at = ack.IndexAtOrBefore(Clock);
+            if (at >= 0 && ack[at].Seq > _ackSeq)
+            {
+                _ackSeq = ack[at].Seq;
+                if ((ack[at].Value & 0x0001) == 0)
+                {
+                    return;      // released: the master has given the bus back
+                }
+            }
+
+            await WaitFor(long.MaxValue, Wires.Bgack, _ackSeq);
+        }
+    }
+
+    long LastSeq(Channel wire)
+    {
+        ValueLog log = Engine.Log(wire);
+        return log.Count > 0 ? log[^1].Seq : long.MinValue;
     }
 
     /// <summary>
@@ -512,29 +567,38 @@ public sealed class Disk : Chip, IFdcSignals
 
         _servedWrite = transfer.Start;
         int blocks = transfer.Bytes / BlockBytes;
-        for (int block = 0; block < blocks; block++)
+
+        _scu.ArmBurst(_fifo);
+        try
         {
-            long flushAt = _fdc.DataByteInstant(((block + 1) * BlockBytes) - 1);
-            if (Clock < flushAt)
+            for (int block = 0; block < blocks; block++)
             {
-                await WaitFor(flushAt, Wires.FloppyRequest, _requestSeq);
+                long flushAt = _fdc.DataByteInstant(((block + 1) * BlockBytes) - 1);
                 if (Clock < flushAt)
                 {
-                    return;      // a released DRQ resumed us first: the command was abandoned
+                    await WaitFor(flushAt, Wires.FloppyRequest, _requestSeq);
+                    if (Clock < flushAt)
+                    {
+                        return;      // a released DRQ resumed us first: the command was abandoned
+                    }
                 }
-            }
 
-            if (_fdc.WriteTransfer?.Start != transfer.Start)
-            {
-                return;          // a force interrupt ended the command mid-sector
-            }
+                if (_fdc.WriteTransfer?.Start != transfer.Start)
+                {
+                    return;          // a force interrupt ended the command mid-sector
+                }
 
-            SupplyBlock(block * BlockBytes);
+                await SupplyBlock(block * BlockBytes);
+            }
+        }
+        finally
+        {
+            _scu.DisarmBurst();
         }
     }
 
     /// <summary>One block *from* memory to the controller's data register, byte by byte at its instants.</summary>
-    void SupplyBlock(int first)
+    async SimTask SupplyBlock(int first)
     {
         if (_sectorCount == 0)
         {
@@ -545,21 +609,17 @@ public sealed class Disk : Chip, IFdcSignals
         }
 
         _dmaError = false;
-        long now = Clock;
+        Write(Clock, Wires.DiskReady, 0xFFFF, 0x0000);
+        await BurstDone();
+        Write(Clock, Wires.DiskReady, 0xFFFF, 0x0001);
+        Bursts++;
 
-        Write(now, Wires.DiskReady, 0xFFFF, 0x0000);
-
-        Span<ushort> words = stackalloc ushort[BlockBytes / 2];
-        _scu.ReadDiskBurst(now, words);
+        // the eight words the burst loaded, handed to the controller at the byte clock's own instants
         for (int index = 0; index < BlockBytes; index++)
         {
-            ushort word = words[index / 2];
-            byte value = (index & 1) == 0 ? (byte)(word >> 8) : (byte)word;
+            byte value = _fifo[index];
             _fdc.Register(Floppy.DataRegister, value, true, _fdc.DataByteInstant(first + index));
         }
-
-        Write(now + BurstTicks, Wires.DiskReady, 0xFFFF, 0x0001);
-        Bursts++;
 
         CountBlock();
     }

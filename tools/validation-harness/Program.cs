@@ -43,6 +43,14 @@ internal static class Program
             case "check-arbitration":
                 return ArbitrationChecks.Run();
 
+            case "check-bus":
+#if DEBUG
+                return BusChecks.Run();
+#else
+                Console.Error.WriteLine("check-bus: the check drives the machine's clock — Debug only, with the rest of the harness's chip rows");
+                return 1;
+#endif
+
             case "check-stores":
                 return StoreChecks.Run();
 
@@ -258,6 +266,9 @@ internal static class Program
               check-arbitration                  #162: the core's BUS CONTROL machine — seven states,
                                                  seventeen transitions, the S0/S1 hold, the delayed
                                                  grant and the hook (ADR 0019 §4.1, Figure 5-18(a))
+              check-bus                          #163: BR / BG / BGACK, the wired-OR resolvers and the
+                                                 conflict lane, the relay's pass-through, the owner select
+                                                 and the disk burst's six records
               check-stores                       Ram / Rom: the pins, machine byte order, lane isolation
               check-window                       G7: a ring answers inside its window, and nothing outside
               check-fdc                          #121: the WD1772 — registers, Type I, the read path
@@ -299,11 +310,14 @@ internal static class Program
               check-sound-boundary               #135: the memo's four registers, the count == top
                                                  equality and its held condition, the mid-frame top
                                                  write, and SINT's 480 ns record pair
-              check-sound                        #157/#158/#159: the YM2149, the requester and the Microwire/LMC
-                                                 select, the three tone counters, the noise LFSR,
+              check-sound                        #157–#160: the YM2149 (the select and the sixteen
+                                                 registers, the three tone counters, the noise LFSR,
                                                  the envelope's four shape bits, the ports and the
-                                                 declared reset. Every row is the datasheet's
-                                                 arithmetic, recomputed in the check
+                                                 declared reset), the requester (the four-word FIFO,
+                                                 the divider and the split), the Microwire link and
+                                                 the LMC1992, and the block (the grid and the stamp,
+                                                 the mix, the run grain). Every row is the datasheet's
+                                                 or the design's arithmetic, recomputed in the check
               check-scu-trace [--re-bless] [--scripted-only | --boot-only] [--boot N]
                                                  #132: the witness — one line per System Control Unit
                                                  wake (a golden), and the boot's per-wake hash chain.

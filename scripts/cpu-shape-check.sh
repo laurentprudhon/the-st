@@ -148,8 +148,23 @@ EXPECT_MAME_FILES=127
 # table (`etos256uk.sym`) is `floppy.o`+$C4, `d0` answers **`$0E → $87`**: the stub's stored select byte
 # becomes R14's own content. The first differing record is batch 688 629 of 21 790 369 (instant 15 765 856,
 # frame 24.6) and the SCU's per-wake chain first moves at frame 25 — one event, two instruments.
-EXPECT_DIGEST=78e5823b
-EXPECT_STREAM=040b1316
+# **Moved by `#160` on 2026-12-05, and blessed by the owner the same day** (*"bless the folds"*, asked
+# with both shas, the parent's own boot and every count on #160/#171). The pair on the tip is
+# **`0eb8eb6f…` / `39b7a60b…`**. `run.stream` is **byte-identical** to the parent `a350fac`'s
+# (`39b7a60b…`), and so is every count — `frames_to_desktop` 787, `instructions` 6 203 510,
+# 14 730 748 bus cycles, 39 077.2 pops a frame — while the digest grows 21 790 369 words to
+# **21 790 811** (+442). **One cause, measured**: the Sound chip commits its stereo block at the frame
+# boundary now, and a wake that appends no record is one **empty** batch. The first differing batch is
+# 24 635 (instant ≈ 640 040 — frame 0's end) and the child's fold there is the empty seed
+# `cbf29ce484222325` against the parent's `d7312112…`; suppressing that one wake returns the parent's
+# digest byte for byte (`27499fc1…` on the 300-frame boot), so the movement is the wake and nothing else.
+# **This re-cut also carries `#158`'s step, which main had taken without one**: `d96821e9…` /
+# `39b7a60b…`, the sound page's read answer at `$FF8921`, its blessing asked on #158 and never given —
+# #170's record restates that pair for the tree #162 landed on. The constants below are therefore the
+# third value, and both movements are named so that a later session can tell them apart. Filed, asked
+# and closed as #171.
+EXPECT_DIGEST=0eb8eb6f
+EXPECT_STREAM=39b7a60b
 EXPECT_DESKTOP=787
 G8_SLACK=0.3
 # The owner's word of 2026-12-05, "move the G8 gate to 6.66 ms (3 x realtime)": the child's median

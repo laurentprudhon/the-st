@@ -204,7 +204,8 @@ internal static class AddressPathChecks
         var machine = new MachineModel();
         SystemControlUnit scu = machine.SystemControlUnit;
 
-        // a reset chip: the window shut, no sound request (nothing drives `SREQ` yet), no grant
+        // a reset chip: the window shut, no sound request (nothing drives `SREQ` yet), no master on
+        // the bus. `IXDMAB` is the *bus's ownership* since #163, and the acknowledge is what says so.
         AddressSource internalSlot = scu.SourceAt(0);
         AddressSource externalSlot = scu.SourceAt(SlotTicks);
 
@@ -213,8 +214,29 @@ internal static class AddressPathChecks
             $"phase 0: {internalSlot} (HDE1=0, SREQ=0)");
 
         Check(externalSlot == AddressSource.Cpu,
-            "the external slot of the same window is the CPU's",
-            $"phase {SlotTicks}: {externalSlot} (RDY=0, no granted master)");
+            "the external slot of the same window is the CPU's — it holds the bus",
+            $"phase {SlotTicks}: {externalSlot} (BGACK=0, no granted master)");
+
+        // the new contract, in one pair (#163): while a master holds `BGACK` the external slot
+        // answers **it** and the CPU is not answered. The bench drives the blitter's own entry in the
+        // acknowledge net — the board's second driver — because the row is about the net, not a pin.
+        // The slot grid alternates from tick 0 (`TIME0`'s polarity): 0…7 internal, 8…15 external, so
+        // an external instant is `SlotTicks` into any window. The writes are drained at their own
+        // instant — a record dated ahead of the machine is queued, and `SourceAt` reads the log.
+        long external = SlotTicks;
+        long later = 3 * SlotTicks;     // 24: the same phase in the next window
+
+        machine.Grant.Bgack.Drive(TheST.Machine.Machine.BlitterId, machine.Blitter, 0, asserted: true);
+        machine.Engine.Run(0);
+        AddressSource held = scu.SourceAt(external);
+
+        machine.Grant.Bgack.Drive(TheST.Machine.Machine.BlitterId, machine.Blitter, external, asserted: false);
+        machine.Engine.Run(external);
+        AddressSource returned = scu.SourceAt(later);
+
+        Check(held == AddressSource.Dma && returned == AddressSource.Cpu,
+            "while another master holds BGACK the external slot answers the master, and the CPU again when it lets go",
+            $"BGACK held → {held}, released → {returned}");
 
         Check(internalSlot != externalSlot && SystemControlUnit.SlotIsInternal(0) != SystemControlUnit.SlotIsInternal(SlotTicks),
             "one window, two owners — the alternation sheet 49 draws cycle for cycle",

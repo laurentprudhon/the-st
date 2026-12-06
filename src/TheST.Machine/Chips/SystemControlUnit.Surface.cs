@@ -331,17 +331,34 @@ public sealed partial class SystemControlUnit
         public bool JOYWL => false;
 
         /// <summary>
-        /// `RDY` — U300's request for one sixteen-byte burst (pin 38, active low): a level from the
-        /// DMA controller, which is what wakes this chip to perform the cycles (§14).
+        /// `RDY` — U300's request for one sixteen-byte burst (pin 38, **active low**): a level from
+        /// the DMA controller, which is what wakes this chip to take the bus (#163). Asserted is
+        /// `RDY = 0`, which is how the controller writes it, so the pad inverts the wire's level.
         /// </summary>
-        public bool RDY => Level(Wires.DiskReady);
+        public bool RDY => !Level(Wires.DiskReady);
 
         /// <summary>
-        /// `BR` — the grant relay's request out to the CPU. The burst is performed here without a
-        /// granted bus (`Disk.PerformBurst` after U300's `RDY`), so the relay's six class-1 records
-        /// exist in the catalogue and not in the machine: the pad is silent by construction.
+        /// `BR` — the request out to the CPU — **driven on `RDY`'s behalf** (#163). The relay from
+        /// `RDY` to `BR` is the System Control Unit's own job (`crossings.md` §5: "the relay adds no
+        /// wake"): this chip is already awake when the burst's request arrives, so pulling the net
+        /// costs a record and not a second resume. The pad reads this chip's own entry in the net's
+        /// resolver — the driver's state, never a copy of the level.
         /// </summary>
-        public bool BR => false;
+        public bool BR => _scu._machine.Grant.Br.AssertedBy(_scu.Id);
+
+        /// <summary>
+        /// `BGI` (pin 28) — the grant **in**, relayed by `U101`'s `BGO` 37 on `XBLTBG` (#163). It is
+        /// the relay's pad this chip samples, not the CPU's net: a blitter that is the master
+        /// consumes the grant, so a disk burst waits for the relay rather than for the CPU.
+        /// </summary>
+        public bool BGI => _scu._machine.Blitter.Pads.BGO;
+
+        /// <summary>
+        /// `BGACK` (pin 26) — this chip's acknowledge, out for the whole burst and wired-OR with the
+        /// Blitter's on the CPU's net (`U101.BGKI` 40 taps it on the way past). The pad reads this
+        /// chip's own entry in the resolver.
+        /// </summary>
+        public bool BGACK => _scu._machine.Grant.Bgack.AssertedBy(_scu.Id);
 
         // ---- the test pair, kept as the labelled unknown §3.7 asks for ----------------------
 

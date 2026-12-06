@@ -419,7 +419,13 @@ internal static class DiskChecks
             $"{scu.DiskBursts} bursts with the SCU, {disk.Bursts} raised by the controller");
 
         int asserted = 0;
-        int pairs = 0;
+        int shaped = 0;
+
+        // the burst's shape, recomputed from the design and never from the constant: eight word
+        // cycles of one bus cycle each (`design/blitter.md` §2, `design/system-control-unit.md` §14).
+        // `Disk.BurstTicks` is that product; asserting it against itself is the row #163 retired.
+        long span = SystemControlUnit.BurstWords * SystemControlUnit.CycleTicks;
+
         for (int index = 0; index + 1 < ready.Count; index += 2)
         {
             if (ready[index].Value != 0)
@@ -428,15 +434,30 @@ internal static class DiskChecks
             }
 
             asserted++;
-            if (ready[index + 1].Instant - ready[index].Instant == Disk.BurstTicks)
+            if (ready[index + 1].Instant - ready[index].Instant == span)
             {
-                pairs++;
+                shaped++;
             }
         }
 
-        Check(asserted == 32 && pairs == 32,
-            "RDY is asserted once per sixteen bytes, for 32 clocks — one burst, 4 µs",
-            $"{asserted} assertions, {pairs} of them exactly {Disk.BurstTicks} ticks (4 µs at 125 ns) long");
+        Check(asserted == 32 && shaped == 32,
+            "RDY is asserted once per sixteen bytes, for eight word cycles — the shape, not a constant",
+            $"{asserted} assertions, {shaped} exactly {SystemControlUnit.BurstWords} × "
+            + $"{SystemControlUnit.CycleTicks} = {span} ticks (4 µs at 31.25 ns a tick)");
+
+        Check(scu.BurstCycles == 32 * SystemControlUnit.BurstWords && scu.BurstGrants == 32,
+            "the eight word cycles are one bus cycle per resume, and the grant came off the relay",
+            $"{scu.BurstCycles} word cycles for {scu.DiskBursts} bursts, {scu.BurstGrants} grants taken");
+
+        // the acknowledge is the transfer's own window: RDY is held exactly as long as the bus is
+        ValueLog ack = machine.Engine.Log(Wires.Bgack);
+        int acknowledged = 0;
+        for (int index = 0; index + 1 < ack.Count; index += 2)
+        {
+            acknowledged += (ack[index].Value & 1) == 1 && (ack[index + 1].Value & 1) == 0 ? 1 : 0;
+        }
+
+        Check(acknowledged == 32, "every burst is one acknowledge pair — asserted, then released", $"{acknowledged} held window(s) of {ack.Count} record(s)");
 
         uint expected = 0x080000 + 512;
         Check(scu.DmaAddress == expected,
