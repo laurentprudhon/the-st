@@ -9,7 +9,7 @@
 > **The brief's own §2 Q1 layout is wrong** ("40 bytes a plane"): the ST line is group-interleaved,
 > `base + line*160 + (x/16)*8 + plane*2` — that was the 23.6 % hand-decode disagreement, not the paint.
 > **#165 is still held**, now on a *guest* defect: the AES's `v_gtext`/`vro_cpyfm` draw nothing into the
-> screen (new ticket), so `--click 30 6` reaches the menu bar with the button down and the AES draws
+> screen (#182), so `--click 30 6` reaches the menu bar with the button down and the AES draws
 > nothing. The flip by itself no longer moves the picture at all (`ccdf5c1b…` with and without it).
 
 **Repo**: worktree `/opt/data/the-st-wt/165-decode` carries the work; `origin/main` is `a9eadfa` at

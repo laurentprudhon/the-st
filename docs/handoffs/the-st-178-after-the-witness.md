@@ -62,7 +62,7 @@ where to look next —
 `_v_gtext` ($E1C566) executes **282 instructions in the whole 800-frame boot** (a prologue and an early
 return, not a glyph walk), `_vro_cpyfm` 397, while the blit core underneath runs (`_normal_blit` 6 820,
 `_linea_blit` 304, `vdi_raster.o` 69) and `_vsf_interior` 33 draws the bar and the pattern. Fills work;
-text and bitmap copies do not. **Filed as its own ticket** — `output_text`'s `count <= 0` quick-out
+text and bitmap copies do not. **Filed as #182** — `output_text`'s `count <= 0` quick-out
 (`vdi/vdi_text.c`, `count` = `CONTRL[3]`) and the clip test are the first two suspects, and the next
 instrument is a trace inside `v_gtext` with `CONTRL`, the clip rectangle and the font pointer from the
 `.sym`.
@@ -75,7 +75,7 @@ resolved differently on every group. Measured:
 |---|---|---|---|
 | before the fix | `66d4c24a…` | `68e13082…` | `2a63c182…` (identical at both) |
 | after the fix | `ccdf5c1b…` | `ccdf5c1b…` | `2a63c182…` |
-| after the fix + the flip (`a7b3c29`) | `ccdf5c1b…` | `ccdf5c1b…` | `2a63c182…` |
+| after the fix + the flip (`b123977`, a scratch worktree) | `ccdf5c1b…` | `ccdf5c1b…` | `2a63c182…` |
 
 The first divergent instruction, from two 80-frame `--trace` runs, is the one **after** the detection's
 read (line 7 594 of `cpu.trace`): the flip executes `$E00C4A nop` at instant 1 512 968; without it the read
@@ -112,7 +112,7 @@ second (a boot that blits) is what remains, blocked on the VDI ticket.
   every shift → suspect the layout"), and in `design/video.md`'s §2 correction block.
 - **The shared data bus** deserves the rule, not the incident: `references/picture-instrument.md` §7 —
   "when two drivers share a wire, anchor to the record, never to the instant".
-- **The AES's text/bitmap path** — new ticket, with the counts above.
+- **The AES's text/bitmap path** — **#182**, with the counts above.
 
 ## The traps that were real
 
