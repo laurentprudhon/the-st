@@ -82,8 +82,9 @@ exact-clock**, 127 files · CLK 863 265 / 1 000 060, per-file table identical to
 `cpu-surface` 0 divergences, `--families` 303 606/303 606 · folds `run.digest` `abaa6970…`,
 `run.stream` `781ad6cc…`, desktop 787, 39 077.2 pops a frame, 6 203 508 instructions, 6 799 exceptions,
 14 730 751 bus cycles · gate `runs/20261206T104846Z` (every row green, G8 6.30 of 6.66 at n 936 — **that
-row is `#81`'s and was not re-taken since**) · shape check `runs/20261206T130908Z`: corpus, folds and
-**interface** green, G8 red on the host (`#176`).
+row is `#81`'s and was not re-taken since**) · shape check `runs/20261206T130908Z` (child `7da0e3b` **+ a
+dirty tree**, so its numbers are not a commit's; it and `…131336Z` now live in `/opt/data/the-st/runs/`):
+corpus, folds and **interface** green, G8 red on the host (`#176`).
 
 ## 4. Traps, named before the first line
 
