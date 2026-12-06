@@ -216,6 +216,14 @@ internal static class Program
                 return 1;
 #endif
 
+            case "check-picture":
+#if DEBUG
+                return PictureChecks.Run();
+#else
+                Console.Error.WriteLine("check-picture: the check reads the painted picture — Debug only");
+                return 1;
+#endif
+
             case "make-disk":
                 return MakeDiskCommand.Run(args[1..]);
 
@@ -368,6 +376,10 @@ internal static class Program
                                                  back), a palette byte write's $0707 and its rotated
                                                  pixel, the border on all 284 rows, the 21st group a
                                                  scrolled line fetches, and the pixel counter's edges
+              check-picture                      #178: the painted picture is the screen — a known
+                                                 four-plane pattern at two bases (both with A16 set),
+                                                 every window column of Video.Frame compared to the
+                                                 RAM bit it comes from, plane by plane
               make-disk PATH [--tracks N] [--sides N] [--sectors N]
                                                  #125: a fresh ST-format .st from the layout's own table —
                                                  the boot's drive with nothing to boot
