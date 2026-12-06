@@ -57,9 +57,10 @@ stayed at +0.05).
 
 So the two-cell long costs **nothing measurable**: nine pairs against `a9eadfa`, median +0.05 ms, range
 −0.11…+0.33, and the one run that read +0.33 is the same binary as the one that read −0.09. The form the
-die has is the form that ships; `3acca86`'s one-pass detour is history and its +0.35 was the box, not the
-code. **The bar's rule needs a second run whenever a delta lands within 0.1 of 0.3**, and the *absolute* row
-fails on host drift that has nothing to do with the diff.
+die has is the form that ships — **the owner's ruling of 2026-12-06**: keep the two cells, and measure
+rather than trade the shape for a row. `3acca86`'s one-pass detour is history and its +0.35 was the box.
+**The bar's rule needs a second run whenever a delta lands within 0.1 of 0.3**, and the *absolute* row fails
+on host drift that has nothing to do with the diff.
 
 ## 3. What §2.4 still owes
 
