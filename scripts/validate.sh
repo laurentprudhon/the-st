@@ -112,6 +112,20 @@ else
     bad "arbitration — see $stampdir/check-arbitration.log"
 fi
 
+# ---- the bus's wires (#163) -------------------------------------------------------------------
+# The grant chain as the board carries it: `BR` and `BGACK` wired-OR with two drivers each and a
+# *reported* conflict (ADR 0007) where a second master acknowledges, `BG` point to point through the
+# relay whose pass-through adds no record (crossings.md §5), the owner select answering whoever
+# holds `BGACK`, and a disk burst's own six records — BR -> BG -> BGACK, the grant falling on the
+# acknowledge, the acknowledge and the request together at the end. Every row is the design's
+# sentence; the burst row reads the record stream, never the model's counters.
+step "bus — BR / BG / BGACK, the resolvers, the relay and the disk burst's six records (#163)"
+if harness Debug check-bus | tee "$stampdir/check-bus.log"; then
+    ok "bus: $(grep -c '   ok ' "$stampdir/check-bus.log") assertions"
+else
+    bad "bus — see $stampdir/check-bus.log"
+fi
+
 # ---- the stores --------------------------------------------------------------------------
 step "stores — Ram / Rom: the pins, machine byte order, lane isolation (ADR 0014)"
 if harness Debug check-stores | tee "$stampdir/check-stores.log"; then

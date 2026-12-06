@@ -205,6 +205,12 @@ public sealed partial class M68000
     /// </summary>
     async SimTask<ushort> ReadOperandProgramAsync(uint address)
     {
+        // the bus is owned in turns: AS stays negated while a grant is out (ADR 0019 §4)
+        if (!Arbitration.OwnsBus)
+        {
+            await ReturnBusAsync();
+        }
+
         if (!BeginCycle(address, 1, false, 0, AccessClass.Program))
         {
             await ClocksAsync(4);
@@ -298,6 +304,12 @@ public sealed partial class M68000
     /// </summary>
     async SimTask<ushort> ReadTargetAsync(uint address)
     {
+        // the bus is owned in turns: AS stays negated while a grant is out (ADR 0019 §4)
+        if (!Arbitration.OwnsBus)
+        {
+            await ReturnBusAsync();
+        }
+
         if (!BeginCycle(address, 1, false, 0, AccessClass.Program))
         {
             await ClocksAsync(4);

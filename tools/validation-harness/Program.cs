@@ -43,6 +43,14 @@ internal static class Program
             case "check-arbitration":
                 return ArbitrationChecks.Run();
 
+            case "check-bus":
+#if DEBUG
+                return BusChecks.Run();
+#else
+                Console.Error.WriteLine("check-bus: the check drives the machine's clock — Debug only, with the rest of the harness's chip rows");
+                return 1;
+#endif
+
             case "check-stores":
                 return StoreChecks.Run();
 
@@ -242,6 +250,9 @@ internal static class Program
               check-arbitration                  #162: the core's BUS CONTROL machine — seven states,
                                                  seventeen transitions, the S0/S1 hold, the delayed
                                                  grant and the hook (ADR 0019 §4.1, Figure 5-18(a))
+              check-bus                          #163: BR / BG / BGACK, the wired-OR resolvers and the
+                                                 conflict lane, the relay's pass-through, the owner select
+                                                 and the disk burst's six records
               check-stores                       Ram / Rom: the pins, machine byte order, lane isolation
               check-window                       G7: a ring answers inside its window, and nothing outside
               check-fdc                          #121: the WD1772 — registers, Type I, the read path

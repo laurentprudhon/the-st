@@ -77,6 +77,8 @@ public sealed partial class SystemControlUnit : Chip
 
     readonly Ram _ram;
     readonly ValueLog _busLog;
+    readonly ValueLog _readyLog;
+    readonly ValueLog _grantLog;
     readonly Rom _rom;
     readonly Machine _machine;
 
@@ -110,8 +112,39 @@ public sealed partial class SystemControlUnit : Chip
     /// <summary>The direction latch: true = memory → device, the `$FF8606` bit 8 the two chips share.</summary>
     public bool DmaWrite => _dmaWrite;
 
-    /// <summary>Bursts this chip has performed for the disk controller.</summary>
+    /// <summary>Bursts this chip has performed for the disk controller — one per ownership change.</summary>
     public long DiskBursts { get; private set; }
+
+    // ---- the burst's bus exchange (ADR 0019 §1–§3, §5; design/system-control-unit.md §14) ----
+    // **One bus cycle per resume, eight per burst.** ADR 0019 §5 retires the computed region: a
+    // master computes at most one bus cycle in one resume, so a burst is eight wakes and not one
+    // loop, and no other chip's scheduled event can land inside a region this one is computing.
+    // The *chain* costs six records per burst (three to acquire, three to release) and nothing per
+    // word — the eight cycles are this chip's own timetable, which is what "the relay adds no wake"
+    // means (`crossings.md` §5).
+
+    /// <summary>The words one burst carries: eight, because U300's FIFO is sixteen bytes.</summary>
+    public const int BurstWords = 8;
+
+    /// <summary>One word's bus cycle — the same eight phases and sixteen ticks an access is.</summary>
+    public const int BurstCycleTicks = CycleTicks;
+
+    bool _burstWanted;      // the request, latched from RDY's assertion and held for the exchange
+    bool _bgack;            // this chip's own entry in the acknowledge net's resolver
+    int _burstWord;         // the word the next cycle carries, 0..BurstWords
+    long _burstAt = -1;     // the next word cycle's instant, or -1
+    byte[]? _burstFifo;     // U300's sixteen bytes: filled by the controller, drained (or filled) here
+    long _rdySeq = long.MinValue;
+    long _grantSeq = long.MinValue;
+
+    /// <summary>Word cycles this chip has performed — eight a burst, the witness that they are eight.</summary>
+    public long BurstCycles { get; private set; }
+
+    /// <summary>Grants taken off `U101`'s relay — the bursts that became a real transfer.</summary>
+    public long BurstGrants { get; private set; }
+
+    /// <summary>The request's own state, for the harness: a burst is in flight between the two.</summary>
+    public bool BurstInFlight => _bgack;
 
     // the bus
     long _assertionInstant = -1;
@@ -129,6 +162,8 @@ public sealed partial class SystemControlUnit : Chip
         _machine = machine;
         _ram = ram;
         _busLog = engine.Log(Wires.Bus);
+        _readyLog = engine.Log(Wires.DiskReady);
+        _grantLog = engine.Log(Wires.Bg);
         _rom = rom;
         Pads = new Pins(this);
         Reset();
@@ -199,6 +234,7 @@ public sealed partial class SystemControlUnit : Chip
         {
             WakeLoops++;
             ConsumeBusRecords();
+            ConsumeGrantChain();
 
             // the request's cursor is only worth moving while the channel plays: a stopped channel's
             // requester asks for nothing, and this chip wakes 38 002 times a frame — a wire lookup
@@ -228,18 +264,31 @@ public sealed partial class SystemControlUnit : Chip
             }
 
             long wakeAt = _answerInstant >= 0 && _answerInstant < due ? _answerInstant : due;
+
+            // the transfer's two wires are watched only while a FIFO is published (see `ArmBurst`)
+            if (_burstFifo is null && !SoundEnabled)
+            {
+                await WaitFor(wakeAt, Wires.Bus, _busSeenSeq);
+                continue;
+            }
+
             if (SoundEnabled)
             {
                 await WaitFor(
                     wakeAt,
                     Wires.Bus, _busSeenSeq,
-                    Wires.SoundRequest, _sreqSeq,
-                    default, 0,
-                    default, 0);
+                    Wires.DiskReady, _rdySeq,
+                    Wires.Bg, _grantSeq,
+                    Wires.SoundRequest, _sreqSeq);
             }
             else
             {
-                await WaitFor(wakeAt, Wires.Bus, _busSeenSeq);
+                await WaitFor(
+                    wakeAt,
+                    Wires.Bus, _busSeenSeq,
+                    Wires.DiskReady, _rdySeq,
+                    Wires.Bg, _grantSeq,
+                    default, 0);
             }
         }
     }
@@ -317,6 +366,12 @@ public sealed partial class SystemControlUnit : Chip
         long lineStart = _lineStart;
         long next = lineStart + LineTicks;
 
+        // the burst's next word cycle is this chip's own date — one bus cycle per resume (ADR 0019 §5)
+        if (_bgack && _burstAt >= Clock && _burstAt < next)
+        {
+            next = _burstAt;
+        }
+
         if (_hbl && _hblReleaseAt >= Clock && _hblReleaseAt < next)
         {
             next = _hblReleaseAt;
@@ -378,6 +433,21 @@ public sealed partial class SystemControlUnit : Chip
     void HandleEvent(long instant)
     {
         Events++;
+
+        // a word cycle, or the release once the eighth has been performed — the burst's own date
+        if (_bgack && instant == _burstAt)
+        {
+            if (_burstWord < BurstWords)
+            {
+                BurstCycle(instant);
+            }
+            else
+            {
+                EndBurst(instant);
+            }
+
+            return;
+        }
 
         if (_hbl && _hblReleaseAt == instant)
         {
@@ -808,58 +878,169 @@ public sealed partial class SystemControlUnit : Chip
     }
 
     /// <summary>
-    /// The eight word cycles of one disk burst: from this chip's own counter, one word every four
-    /// clocks, the pointer moved one word per cycle. The CPU is off the bus for the whole grant
-    /// (<c>BGACK</c> held), so no other chip can observe a byte in flight — which is why the cycles are
-    /// a computation here and not eight wakes, and why the six class-1 grant records are the
-    /// catalogue's and not this method's. <b>Terminal count does not touch the pointer</b>: it stops
-    /// advancing and the next operation rewrites it (§4.4).
+    /// The FIFO the burst moves, **published once per transfer** by the controller. The *direction*
+    /// is not passed — it is this chip's own latch, off the same `$FF8606` store the controller reads
+    /// (§14's one register decoded twice), which is exactly the board's wiring: there is no direction
+    /// wire between the two packages.
+    /// <para>
+    /// It is also the exact guard on this chip's two extra wakes. `RDY` and `BG` are registered only
+    /// while a FIFO is published, because nothing else can move them: `RDY` is written only inside a
+    /// transfer's block loop, and `BG` is granted only to a request already up. With no transfer in
+    /// flight the subscription could not fire, so not arming it changes no state, no output and no
+    /// later sample — the same argument as #162's guard on the BUS CONTROL unit — and it keeps this
+    /// chip's 24 700 wakes a frame at the cost they had before the chain existed (`G8`).
+    /// </para>
     /// </summary>
-    public void PerformDiskBurst(long instant, ReadOnlySpan<ushort> words)
-    {
-        _ = instant;
-        int at = (int)(_dmaAddress & 0x3FFFFF);
-        for (int index = 0; index < words.Length; index++)
-        {
-            int physical = TranslateRam((uint)(at + (index * 2)));
-            if (physical < 0)
-            {
-                continue;
-            }
+    public void ArmBurst(byte[] fifo) => _burstFifo = fifo;
 
-            ushort value = words[index];
-            AccessRam(physical, 1, true, 0, value, ref value);
+    /// <summary>The transfer is over: the controller withdraws the FIFO and the two wakes with it.</summary>
+    public void DisarmBurst() => _burstFifo = null;
+
+    /// <summary>
+    /// The two wires of the grant chain this chip listens to, drained to its own clock: `RDY`'s
+    /// edges (the request) and `BG`'s (the grant, relayed by `U101`). A cursor per wire, and an
+    /// absent record leaves the cursor where it is — the subscription is what wakes this chip.
+    /// </summary>
+    void ConsumeGrantChain()
+    {
+        if (_burstFifo is null)
+        {
+            return;          // no transfer in flight: neither wire can have moved
         }
 
-        _dmaAddress = (uint)((at + (words.Length * 2)) & 0x3FFFFF);
-        DiskBursts++;
+        ValueLog ready = _readyLog;
+        int at = ready.IndexAfter(_rdySeq);
+        if (at < 0 && ready.Count > 0)
+        {
+            _rdySeq = ready[^1].Seq;      // the ring trimmed: a record nobody can act on is dropped
+        }
+
+        for (; at >= 0 && at < ready.Count; at++)
+        {
+            Record record = ready[at];
+            _rdySeq = record.Seq;
+            if (record.Instant <= Clock)
+            {
+                ServeReady(Clock, (record.Value & 0x0001) == 0);
+            }
+        }
+
+        ValueLog grant = _grantLog;
+        at = grant.IndexAfter(_grantSeq);
+        if (at < 0 && grant.Count > 0)
+        {
+            _grantSeq = grant[^1].Seq;
+        }
+
+        for (; at >= 0 && at < grant.Count; at++)
+        {
+            Record record = grant[at];
+            _grantSeq = record.Seq;
+            if (record.Instant <= Clock)
+            {
+                ServeGrant(Clock);
+            }
+        }
     }
 
     /// <summary>
-    /// The other direction of the same burst: sixteen bytes *from* memory for the controller's
-    /// write path. The pin sequence is the read's — <c>RDY</c>, eight word cycles, the count — and
-    /// the counter advances by the same sixteen bytes; only the access flips from a store to a
-    /// load. A word the decode cannot reach reads back as zero, which is the same "nothing there"
-    /// the read path writes past.
+    /// `RDY`'s own edge: the burst asks for the bus. **The relay is here** — this chip pulls `BR`
+    /// on `RDY`'s behalf and adds no wake of its own, because it is already awake for the record.
+    /// The request is latched: a level held for the whole burst asks once, not once per wake.
     /// </summary>
-    public void ReadDiskBurst(long instant, Span<ushort> words)
+    void ServeReady(long instant, bool asserted)
     {
-        _ = instant;
-        int at = (int)(_dmaAddress & 0x3FFFFF);
-        for (int index = 0; index < words.Length; index++)
+        if (!asserted || _burstWanted || _bgack || _burstFifo is null)
         {
-            int physical = TranslateRam((uint)(at + (index * 2)));
-            ushort value = 0;
-            if (physical >= 0)
-            {
-                AccessRam(physical, 1, false, 0, 0, ref value);
-            }
-
-            words[index] = value;
+            return;
         }
 
-        _dmaAddress = (uint)((at + (words.Length * 2)) & 0x3FFFFF);
+        _burstWanted = true;
+        _machine.Grant.Br.Drive(this, instant, true);
+    }
+
+    /// <summary>
+    /// The grant's edge — through the relay, so this chip samples its own `BGI` pad and not the
+    /// CPU's net (a blitter that is the master consumes the grant). Taking it asserts `BGACK` for
+    /// the whole burst and opens the first of the eight word cycles.
+    /// </summary>
+    void ServeGrant(long instant)
+    {
+        if (!_burstWanted || _bgack || !Pads.BGI)
+        {
+            return;
+        }
+
+        _bgack = true;
+        BurstGrants++;
+        _machine.Grant.Bgack.Drive(this, instant, true);
+
+        _burstWord = 0;
+        _burstAt = instant;
+    }
+
+    /// <summary>
+    /// One word cycle: **one resume, one access** (ADR 0019 §5). The address is this chip's own
+    /// counter, and the counter moves one word per cycle — the sixteen bytes are the burst's span,
+    /// never an arithmetic step at its end. The data goes through the FIFO the two packages share,
+    /// which on the board is `MD0–MD15`: a burst's word is not a record (six records a burst is the
+    /// chain, and the payload of a DMA cycle is not a crossing).
+    /// <b>Terminal count does not touch the pointer</b>: it stops advancing and the next operation
+    /// rewrites it (§4.4).
+    /// </summary>
+    void BurstCycle(long instant)
+    {
+        int at = (int)(_dmaAddress & 0x3FFFFF);
+        int physical = TranslateRam((uint)at);
+        int first = _burstWord * 2;
+
+        if (_burstFifo is { } fifo)
+        {
+            if (_dmaWrite)
+            {
+                // memory → device: the cycle reads the word and the controller takes the bytes
+                ushort word = 0;
+                if (physical >= 0)
+                {
+                    AccessRam(physical, 1, false, 0, 0, ref word);
+                }
+
+                fifo[first] = (byte)(word >> 8);
+                fifo[first + 1] = (byte)word;
+            }
+            else
+            {
+                // device → memory: the controller's bytes are the word this cycle stores
+                ushort word = (ushort)((fifo[first] << 8) | fifo[first + 1]);
+                if (physical >= 0)
+                {
+                    AccessRam(physical, 1, true, 0, word, ref word);
+                }
+            }
+        }
+
+        _busAddress = (uint)at;          // the muxes' `A` lanes: the granted master's address, this slot
+        _dmaAddress = (uint)((at + 2) & 0x3FFFFF);
+        BurstCycles++;
+        _burstWord++;
+        _burstAt = instant + BurstCycleTicks;
+    }
+
+    /// <summary>
+    /// The release handshake, in the order the design draws it: the acknowledge falls first and the
+    /// request with it (`G` is negated only after `A`, §5.3 — and a requester that dropped `BR`
+    /// first would let the CPU grant a bus nobody wants). Two records, and the CPU's own unit is
+    /// what returns the part to `top` when it sees the second.
+    /// </summary>
+    void EndBurst(long instant)
+    {
+        _bgack = false;
+        _burstWanted = false;
+        _burstAt = -1;
         DiskBursts++;
+
+        _machine.Grant.Bgack.Drive(this, instant, false);
+        _machine.Grant.Br.Drive(this, instant, false);
     }
 
 

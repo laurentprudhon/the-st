@@ -189,19 +189,19 @@ public sealed partial class M68000
         public bool IPL1 => (Level & 0x2) != 0;
         public bool IPL2 => (Level & 0x4) != 0;
 
-        // ---- arbitration: the pins of §8.1's list, and the unit behind them (#162) --------------
-        // BR and BGACK are the part's **inputs**, BG its **output**. The requesters' wires arrive with
-        // #163; until then the levels are the ones the BUS CONTROL unit holds, and nothing in the
-        // machine drives them, so all three read false for the whole boot (ADR 0019 §4).
+        // ---- arbitration: the pins of §8.1's list, and the unit behind them (#162, #163) --------
+        // BR and BGACK are the part's **inputs**, taken off the nets the resolver holds (#163); BG is
+        // its **output**, and the unit's `G` is what drives it. `cpu-surface` asserts the member list,
+        // never a member's value, so real levels behind the freeze move nothing (ADR 0019 §4).
 
         /// <summary>Bus request — an input: the requesters' wired-OR, as the pin sees it.</summary>
-        public bool BR => _cpu.Arbitration.Br;
+        public bool BR => _cpu.Grant.Br.Level;
 
         /// <summary>Bus grant — an output: the arbitration unit's `G` (`BUS CONTROL`, ADR 0019 §4).</summary>
         public bool BG => _cpu.Arbitration.Grant;
 
         /// <summary>Bus grant acknowledge — an input: the new master's acknowledgement.</summary>
-        public bool BGACK => _cpu.Arbitration.Bgack;
+        public bool BGACK => _cpu.Grant.Bgack.Level;
 
         /// <summary>The 6800 group's E: a level and nothing else — the owner's ruling.</summary>
         public bool E => false;

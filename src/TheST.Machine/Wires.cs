@@ -79,4 +79,32 @@ public static class Wires
     /// <summary>Sound's refill request and the System Control Unit's answer (a stub asserts neither).</summary>
     public static readonly Channel SoundRequest = Make("SREQ");
     public static readonly Channel SoundLoad = Make("SLOAD");
+
+    // ---- the bus's grant chain (ADR 0019 §2, `design/crossings.md` §5; #163) ------------------
+    // **Appended, not placed beside `Bus` where the catalogue lists them.** An id is the machine
+    // (ADR 0004) and the digest folds it: declaring a channel in the middle of this file renumbers
+    // every channel after it, so every golden in the repo moves for a change that is not a
+    // behaviour. The catalogue's order stays documentation; the fold's stability is not negotiable.
+
+    /// <summary>
+    /// `BR` (the CPU's pad 10, `U400.29`, `U101.30`) — the request, **wired-OR from two drivers**:
+    /// the System Control Unit on `RDY`'s behalf and the Blitter. A level, so two drivers pull one
+    /// value; who pulled it is <see cref="BusGrant"/>'s per-driver table, not a second copy here.
+    /// </summary>
+    public static readonly Channel Br = Make("BR");
+
+    /// <summary>
+    /// `BG` — the CPU's grant, point to point on the first segment (`XCPUBG`, CPU → `U101.BGI` 28).
+    /// The second segment (`XBLTBG`, `U101.BGO` 37 → `U400.BGI` 28) is the relay's own output pad and
+    /// carries **no record**: the relay is combinational and adds no wake (`crossings.md` §5).
+    /// </summary>
+    public static readonly Channel Bg = Make("BG");
+
+    /// <summary>
+    /// `BGACK` (the CPU's pad 12, `U101.29`, `U400.26`) — the new master's acknowledge, **wired-OR
+    /// from two drivers**, passed through the relay's `BGKI` 40 pad. Two masters acknowledging at one
+    /// instant is a reported conflict (ADR 0007), never an arbitration; the conflict rides bit 15 of
+    /// the record's value so the trace names it.
+    /// </summary>
+    public static readonly Channel Bgack = Make("BGACK");
 }

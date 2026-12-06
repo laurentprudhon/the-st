@@ -122,14 +122,99 @@ public sealed partial class M68000 : Chip
     readonly ValueLog _mdLog;
     readonly ValueLog _iplLog;
 
-    public M68000(Engine engine, int id)
+    /// <summary>The grant chain's nets (ADR 0019 §2): the unit's two inputs and its one output.</summary>
+    internal BusGrant Grant { get; }
+
+    /// <summary>The `BG` level this part last drove — the record is the edge, never a repeated level.</summary>
+    bool _bgDriven;
+
+    /// <summary>
+    /// The core, with the grant chain it is wired to. A bench that boots no machine passes none: then
+    /// the core holds a chain nothing drives, which is the corpus's own condition (a single step has no
+    /// requester), and its `BR`/`BGACK` pins read false for the whole run.
+    /// </summary>
+    public M68000(Engine engine, int id, BusGrant? grant = null)
         : base(engine, id, "CPU")
     {
         Emulator = new Instruments(this);
         Pads = new Pins(this);
+        Grant = grant ?? new BusGrant(engine, scuId: -1, blitterId: -2);
         _answerLog = engine.Log(Wires.Answer);
         _mdLog = engine.Log(Wires.Md);
         _iplLog = engine.Log(Wires.Ipl);
+    }
+
+    /// <summary>
+    /// Takes the unit's inputs off the wires and gives it clock edges, then publishes `BG` if the
+    /// grant's level moved. The engine has no sub-tick clock, so one resume stands for one falling
+    /// edge: two samples make an input valid (Figure 5-17) and the second of them decides, which is
+    /// why a call is two `Clock()`s. The **intervals** between two ownership instants are the
+    /// latencies ADR 0019 §7 counts — never a schedule and never a wake of their own.
+    /// </summary>
+    void ClockArbitration(long edges = 2)
+    {
+        PinsToUnit();
+
+        for (long edge = 0; edge < edges; edge++)
+        {
+            Arbitration.Clock();
+        }
+
+        PublishGrant();
+    }
+
+    /// <summary>The unit's two inputs are the nets' levels — its pins, read where the chain lands.</summary>
+    void PinsToUnit()
+    {
+        Arbitration.Br = Grant.Br.Level;
+        Arbitration.Bgack = Grant.Bgack.Level;
+    }
+
+    /// <summary>
+    /// `BG` is an output on a wire: the grant's **edge** is the record. A release is as much of a
+    /// crossing as an assertion — it is what returns the bus — so both are written, one record each.
+    /// </summary>
+    void PublishGrant()
+    {
+        if (Arbitration.Grant == _bgDriven)
+        {
+            return;
+        }
+
+        _bgDriven = Arbitration.Grant;
+        Grant.Bg.Drive(this, Clock, _bgDriven);
+    }
+
+    /// <summary>
+    /// The bus's return: a cycle may not begin while the part has granted the bus away — `AS` stays
+    /// negated until the acknowledge is negated (ADR 0019 §4). Each wire edge is one resume and one
+    /// pair of samples; the wait ends when the unit is `top` again. It is only ever entered when a
+    /// grant is out, so a machine nobody asks costs one bool per cycle and no wake at all.
+    /// </summary>
+    async SimTask ReturnBusAsync()
+    {
+        long brSeq = LastSeq(Wires.Br);
+        long ackSeq = LastSeq(Wires.Bgack);
+
+        while (!Arbitration.OwnsBus)
+        {
+            ClockArbitration();
+
+            if (Arbitration.OwnsBus)
+            {
+                return;
+            }
+
+            await WaitFor(long.MaxValue, Wires.Bgack, ackSeq, Wires.Br, brSeq, default, 0, default, 0);
+            brSeq = LastSeq(Wires.Br);
+            ackSeq = LastSeq(Wires.Bgack);
+        }
+    }
+
+    long LastSeq(Channel wire)
+    {
+        ValueLog log = Engine.Log(wire);
+        return log.Count > 0 ? log[^1].Seq : long.MinValue;
     }
 
     // ---- registers -----------------------------------------------------------------------
@@ -522,12 +607,11 @@ public sealed partial class M68000 : Chip
         // BUS CONTROL, the first instant (ADR 0019 §4; #162): the processor has decided on this cycle
         // and has not asserted AS yet — the manual's S0/S1 window, where the arbitration machine may not
         // change state, and where a request that arrives is granted one rising edge late (§5.3,
-        // Figure 5-21). The reverse question is the one #163's wire asks: a cycle may not begin while
-        // the part has granted the bus away (`!Arbitration.OwnsBus`) — AS stays negated until the
-        // acknowledgement is negated, and that wait *is* the acknowledgement's own wire record. Nothing
-        // can grant this bus away before that ticket lands (the unit's inputs are the bench's, not the
-        // machine's), so `Cycle` always begins from `top` today and `check-arbitration` asserts the
-        // predicate itself.
+        // Figure 5-21). The reverse question is #163's wire's: a cycle may not begin while the part has
+        // granted the bus away (`!Arbitration.OwnsBus`) — AS stays negated until the acknowledgement is
+        // negated, and that wait *is* the acknowledgement's own wire record (`ReturnBusAsync`, which
+        // every caller runs first). The two inputs come off the nets here, before the window opens.
+        PinsToUnit();
         Arbitration.CycleBegins();
 
         long asserted = Clock;
@@ -580,8 +664,11 @@ public sealed partial class M68000 : Chip
         Write(answerInstant, Wires.Bus, 0x8000, 0x8000);
 
         // S7 → S0: the strobes are negated and the cycle is over. A request this cycle saw is granted
-        // **at the end of the cycle that saw it** (§5.2.2), which is the last thing this cycle does.
+        // **at the end of the cycle that saw it** (§5.2.2), which is the last thing this cycle does —
+        // and the grant is an output on a net, so its edge is published as a record here.
+        PinsToUnit();
         Arbitration.CycleEnds();
+        PublishGrant();
 
         if (faulted)
         {
@@ -597,6 +684,12 @@ public sealed partial class M68000 : Chip
     async SimTask<BusResult> Cycle(uint address, int size, bool isWrite, ushort writeData,
                                    AccessClass access = AccessClass.Data)
     {
+        // the bus is owned in turns: AS stays negated while a grant is out (ADR 0019 §4)
+        if (!Arbitration.OwnsBus)
+        {
+            await ReturnBusAsync();
+        }
+
         if (!BeginCycle(address, size, isWrite, writeData, access))
         {
             await ClocksAsync(4);
@@ -611,6 +704,12 @@ public sealed partial class M68000 : Chip
 
     async SimTask<ushort> ReadCycleAsync(uint address, int size, int pcAdvance)
     {
+        // the bus is owned in turns: AS stays negated while a grant is out (ADR 0019 §4)
+        if (!Arbitration.OwnsBus)
+        {
+            await ReturnBusAsync();
+        }
+
         if (!BeginCycle(address, size, false, 0, AccessClass.Data))
         {
             await ClocksAsync(4);
@@ -629,6 +728,12 @@ public sealed partial class M68000 : Chip
 
     async SimTask<byte> ReadByteCycleAsync(uint address)
     {
+        // the bus is owned in turns: AS stays negated while a grant is out (ADR 0019 §4)
+        if (!Arbitration.OwnsBus)
+        {
+            await ReturnBusAsync();
+        }
+
         if (!BeginCycle(address, 0, false, 0, AccessClass.Data))
         {
             await ClocksAsync(4);
@@ -641,6 +746,12 @@ public sealed partial class M68000 : Chip
 
     async SimTask WriteCycleAsync(uint address, int size, ushort value)
     {
+        // the bus is owned in turns: AS stays negated while a grant is out (ADR 0019 §4)
+        if (!Arbitration.OwnsBus)
+        {
+            await ReturnBusAsync();
+        }
+
         if (!BeginCycle(address, size, true, value, AccessClass.Data))
         {
             await ClocksAsync(4);
@@ -698,6 +809,12 @@ public sealed partial class M68000 : Chip
         // statement with that value. Leaving the adder itself at the access is what the AU/PC split
         // still owes (#87's last step, bounded by the two measurements in the plan's §8).
         CopyAuToPc(address);
+        // the bus is owned in turns: AS stays negated while a grant is out (ADR 0019 §4)
+        if (!Arbitration.OwnsBus)
+        {
+            await ReturnBusAsync();
+        }
+
         if (!BeginCycle(address, 1, false, 0, AccessClass.Program))
         {
             await ClocksAsync(4);
@@ -730,6 +847,12 @@ public sealed partial class M68000 : Chip
         // a group-0/2 frame saves the address of the word in IR, and it is set by the read, not by a
         // subtraction on the counter
         _at = address - 2;
+
+        // the bus is owned in turns: AS stays negated while a grant is out (ADR 0019 §4)
+        if (!Arbitration.OwnsBus)
+        {
+            await ReturnBusAsync();
+        }
 
         if (!BeginCycle(address, 1, false, 0, AccessClass.Program))
         {
@@ -769,6 +892,12 @@ public sealed partial class M68000 : Chip
         {
             uint address = FetchPosition;
             _at = address - 2;
+
+            // the bus is owned in turns: AS stays negated while a grant is out (ADR 0019 §4)
+            if (!Arbitration.OwnsBus)
+            {
+                await ReturnBusAsync();
+            }
 
             if (!BeginCycle(address, 1, false, 0, AccessClass.Program))
             {
@@ -855,6 +984,12 @@ public sealed partial class M68000 : Chip
                     uint address = FetchPosition;
                     _at = address - 2;
                     CopyAuToPc(address);
+                    // the bus is owned in turns: AS stays negated while a grant is out (ADR 0019 §4)
+                    if (!Arbitration.OwnsBus)
+                    {
+                        await ReturnBusAsync();
+                    }
+
                     if (!BeginCycle(address, 1, false, 0, AccessClass.Program))
                     {
                         await ClocksAsync(4);
@@ -972,6 +1107,12 @@ public sealed partial class M68000 : Chip
         _at = address - 2;
         CopyAuToPc(address);                      // m_pc = m_au, the adder's position derived — see PrefetchAsync
 
+        // the bus is owned in turns: AS stays negated while a grant is out (ADR 0019 §4)
+        if (!Arbitration.OwnsBus)
+        {
+            await ReturnBusAsync();
+        }
+
         if (!BeginCycle(address, 1, false, 0, AccessClass.Program))
         {
             await ClocksAsync(4);
@@ -1018,6 +1159,12 @@ public sealed partial class M68000 : Chip
         // malw3 (1e1)  m_aob = m_au; m_movemr = m_dbin; m_pc = m_au; m_ftu = m_dbin; m_au = m_au + 2;
         //              read at m_aob                                                                  4
         _at = target - 2;
+        // the bus is owned in turns: AS stays negated while a grant is out (ADR 0019 §4)
+        if (!Arbitration.OwnsBus)
+        {
+            await ReturnBusAsync();
+        }
+
         if (!BeginCycle(target, 1, false, 0, AccessClass.Program))
         {
             await ClocksAsync(4);
@@ -1036,6 +1183,12 @@ public sealed partial class M68000 : Chip
         uint second = target + 2;
         _pc = second;
         _at = second - 2;
+        // the bus is owned in turns: AS stays negated while a grant is out (ADR 0019 §4)
+        if (!Arbitration.OwnsBus)
+        {
+            await ReturnBusAsync();
+        }
+
         if (!BeginCycle(second, 1, false, 0, AccessClass.Program))
         {
             await ClocksAsync(4);
@@ -1143,6 +1296,12 @@ public sealed partial class M68000 : Chip
     async SimTask<ushort> ReadQueueWordAsync(uint address)
     {
         _at = address - 2;
+
+        // the bus is owned in turns: AS stays negated while a grant is out (ADR 0019 §4)
+        if (!Arbitration.OwnsBus)
+        {
+            await ReturnBusAsync();
+        }
 
         if (!BeginCycle(address, 1, false, 0, AccessClass.Program))
         {
@@ -1312,13 +1471,24 @@ public sealed partial class M68000 : Chip
         // level's own record declines the interrupt for ever (the rule defers it to "one instruction
         // later", and a stopped CPU has no next instruction): the boot's first VBL wait, and later the
         // ACSI wait's `while (hz_200 < next_acsi_time) stop_until_interrupt();`, both froze there.
+        //
+        // **The bus controller does not stop with the microcode** (#163): a stopped part still grants
+        // and releases the bus — that is the whole of why the disk's burst finishes while the guest is
+        // in a STOP loop — so the two grant nets are wake sources here and can never take an interrupt.
         while (true)
         {
             long seq = Engine.Log(Wires.Ipl).Count > 0 ? Engine.Log(Wires.Ipl)[^1].Seq : long.MinValue;
             _inl = _iplLog.ValueAt(Clock) & 0x7;
             int level = _inl;
             bool takeable = level != 0 && (level > InterruptMask || level == 7);
-            await WaitFor(takeable ? Clock + 4 * Instruments.TicksPerCpuClock : long.MaxValue, Wires.Ipl, seq);
+            await WaitFor(
+                takeable ? Clock + 4 * Instruments.TicksPerCpuClock : long.MaxValue,
+                Wires.Ipl, seq,
+                Wires.Br, LastSeq(Wires.Br),
+                Wires.Bgack, LastSeq(Wires.Bgack),
+                default, 0);
+
+            await ServeBusWhileStoppedAsync();
 
             _stopped = false;
             if (await CheckInterruptAsync())
@@ -1327,6 +1497,34 @@ public sealed partial class M68000 : Chip
             }
 
             _stopped = true;
+        }
+    }
+
+    /// <summary>
+    /// The BUS CONTROL unit's own life while the instruction stream is stopped: a request is granted,
+    /// the acknowledge takes the grant back, and the part returns to `top`. Nothing of the instruction
+    /// stream moves — no register, no interrupt, no counter — so a STOP that walks this path is still
+    /// the same STOP (ADR 0019 §1: ownership is the bus's, not the microcode's).
+    /// </summary>
+    async SimTask ServeBusWhileStoppedAsync()
+    {
+        if (Arbitration.OwnsBus && !Grant.Br.Level)
+        {
+            return;          // nobody asks: no clock and no wake, which is the boot's whole life
+        }
+
+        ClockArbitration();
+
+        while (!Arbitration.OwnsBus || Grant.Br.Level)
+        {
+            await WaitFor(
+                long.MaxValue,
+                Wires.Bgack, LastSeq(Wires.Bgack),
+                Wires.Br, LastSeq(Wires.Br),
+                default, 0,
+                default, 0);
+
+            ClockArbitration();
         }
     }
 
