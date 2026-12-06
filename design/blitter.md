@@ -225,11 +225,18 @@ only mask can"*), and the RTL's `haveRmDest` has no `Nfsr` term. The model follo
 documented sentence over a model's note — and the condition is the manual's own ("if the read is
 suppressed"), so a fill with `NFSR` gains nothing. `check-blitter`'s suppressed-read row witnesses the
 exchange as a *mix* (one source read, one destination read, four accesses) because the count alone
-cannot tell it from two source reads. (2) *What a suppressed read leaves in the remainder*: the RTL
-does not shift (`nfsrCycle` shifts at the last write instead); Hatari shifts in the last bus word. The
-model follows the RTL — no shift — because the shift register's content on that cycle is the one thing
-neither source is explicit about, and no row grades the value: the study's §4.6 already calls this
-corner "strange results". Should `#103`'s board run ever reach it, the value is the thing to measure.
+cannot tell it from two source reads. (2) *What a suppressed read leaves in the remainder*: **three
+sources, three answers, and the corner is B7's**, whose coverage every one of them leaves open. The
+RTL shifts at the *write* cycle, not at the read (`nfsrCycle = bltActive & writeCycle & Nfsr & XC1`)
+and shifts `bltOut` in — so the suppressed word's own operand is the remainder exactly as the previous
+read left it. Steem SSE reproduces that latch verbatim, comment and all (*"whatever garbage is on the
+data bus is still latched into the skew buffer (stBlitter.sv, bugrepro.msa)"*, `blitter.cpp:402`), but
+it also shifts at the read first (`:281`), which changes that word's operand. Hatari shifts at the
+read and fetches its last bus word (`blitter.c:544`). **The model takes the RTL's operand** — the
+remainder untouched, so the line's last word sees the previous window — and does **not** perform the
+write-cycle latch, which only leaks into the *next* line's first operand when `SKEW ≠ 0`. No row
+grades that value: the study's §4.6 already calls this corner "strange results", and `#103`'s
+enumerating sweep of the four sign/`FXSR`/`NFSR` combinations at `X COUNT = 1` is where it is decided.
 
 ## 9. What this design does not do
 

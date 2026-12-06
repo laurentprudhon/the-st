@@ -1,0 +1,198 @@
+# the-st — next: #165, the decode flip — the block answers, and the desktop is the witness
+
+**Repo**: `/opt/data/the-st` (clone of `github.com/laurentprudhon/the-st`) — `date -u` at writing
+**2026-12-06**, `origin/main` = the landing of #164 plus this document.
+**Ticket handed over**: **#165** — *"The decode flip: `$FF8A00–$FF8A3F` answers, and the desktop is
+pixel-identical"*, `wayfinder:task` on map **#30**, **0 blockers** since #164 closed.
+**Session type**: a build with **one non-negotiable witness** — the owner's eyes on a frame. One
+sitting for the decode and the captures, a second for the record once he has looked.
+
+---
+
+## 0. The paste-ready kickoff prompt
+
+```
+Work the-st's decode flip: ticket https://github.com/laurentprudhon/the-st/issues/165 ("The decode
+flip: $FF8A00–$FF8A3F answers, and the desktop is pixel-identical"), on map #30. #164 built U101's
+engine behind the pads; #165 is the one commit that lets the guest reach it, and its witness is the
+desktop.
+
+cd /opt/data/the-st && export GH_TOKEN=$(git remote get-url origin | sed -n 's#.*x-access-token:\([^@]*\)@.*#\1#p')
+gh api -X POST repos/laurentprudhon/the-st/issues/165/assignees -f assignees[]=laurentprudhon
+git worktree add /opt/data/the-st-wt/165-decode -b 165-decode origin/main
+ln -s /opt/data/the-st/tests/680x0/mame tests/680x0/mame
+cp -a /opt/data/the-st/roms/. roms/
+export DOTNET_ROOT=/opt/data/.dotnet PATH=/opt/data/.dotnet:$PATH DOTNET_SYSTEM_GLOBALIZATION_INVARIANT=1
+
+Read first: the ticket body, design/blitter.md §8 (with its "what the flip inherits" block), §2's
+dated correction and §8.1, research/blitter-implementation.md §3.3–§3.4, ADR 0019, and §1–§5 below —
+they name the seams in the tree and the traps in the order they bite.
+
+Deliver, in this order:
+ 1. the decode: SystemControlUnit.AccessIo's $FF8A00–$FF8A3F fault becomes a select that hands the
+    access to Blitter.Register(offset, value, isWrite, size, instant) — the offset with its lane, and
+    $3E/$3F answering zero inside the window;
+ 2. the ticket's gate: the pre-flip capture and the post-flip comparison, on the gate's own image;
+ 3. the instrument: check-scu-trace's absence probe names this range and asserts a bus fault — move it
+    to a range that is still empty and quote the new line;
+ 4. one new check-blitter row that a cycle through the CPU's own bus reaches the register file (a 68000
+    program, not a direct call to Register);
+ 5. the record: the pixels, both pairs, the counts, and the re-bless request.
+
+Then: the desktop pixel-identical (M1, the owner's eyes), check-blitter / check-bus / check-arbitration
+green, cpu-tests 317 500/317 500, G3 silent, the gate green with G8's own numbers and the load it was
+measured at, and the boot pair's movement posted as both pairs with a re-bless request. Do not move the
+G8 bar.
+```
+
+---
+
+## 1. The frontier, counted 2026-12-06
+
+| ticket | what | blocked_by | takeable |
+|---|---|---|---|
+| **#165** the decode flip | task | **0** | **yes — this file** |
+| #12 the host layer | grilling, HITL | 0 | interactive only, not this file's work |
+| #103 U101's four open measurements | research, needs a board | — | not a session's |
+
+#164 closed 2026-12-06: the register file (31 words, the counters the counters, the byte fields on
+their own strobes), the loop at one bus access a resume, the window's 64-access counter over both
+masters' `AS` edges, `INT` = `BUSY` as a pin level, and `check-blitter` (97 assertions) as the
+witness. **The block still faults**: `SystemControlUnit.AccessIo`'s branch is untouched, so no guest
+path exists and the boot pair did not move.
+
+## 2. Environment (verified 2026-12-06)
+
+- .NET **11.0.100** at `/opt/data/.dotnet` (not on PATH); invariant globalization; `nproc` 20.
+- **The corpus is not committed**: `tests/680x0/mame` symlinked from `/opt/data/the-st/tests/680x0/mame`.
+- **The ROMs are not committed either, and a fresh worktree checks them out empty** (0 bytes): copy
+  `roms/` into the new tree (`cp -a /opt/data/the-st/roms/. <tree>/roms/`) or `boot` fails with
+  "is not the image the manifest names".
+- **The gate**: `bash scripts/validate.sh` — ~12 minutes, **1 215 `ok` rows on #164's landing**
+  (`runs/20261206T131135Z`, PASS; one log per row, and the verdict is the script's own `PASS` line).
+  **G8's bar is 6.66 ms**;
+  #164 landed at **6.54 ms** a frame (7.36 on the desktop), 39 077.2 pops a frame at 2.49 a bus cycle,
+  with `uptime` reading **1.11** within a minute of the row. This host is shared — a wall-clock row
+  measured alone means nothing, so quote the load beside it.
+- **The boot pair at the #164 tip** (canonical, `--frames 1400`, Debug): **`0eb8eb6f…` /
+  `39b7a60b…`**, `instructions` 6 203 510, `bus_cycles` 14 730 748, `pops` 36 615 302 (39 077.2 a
+  frame), `pc` `e0a2ba`, desktop **787**, `batches` 21 790 811. **The #162 and #164 briefs quoted
+  `d96821e9…` / 21 790 369 — that pair was superseded on 2026-12-05** by #171's bless after #160's
+  sound frame wake (`design/sound-path.md` §8.3 says why: 442 empty batches). Read
+  `scripts/cpu-shape-check.sh`'s `EXPECT_DIGEST`/`EXPECT_STREAM` before quoting any pair, and measure
+  the tip you are pushing.
+- **The host is shared**: work in `/opt/data/the-st-wt/165-decode`, never in `/opt/data/the-st`.
+
+## 3. What #164 leaves in the tree, line by line
+
+- **`src/TheST.Machine/Chips/Blitter.cs`** — the chip. `Register(int offset, ushort value, bool
+  isWrite, int size, long instant)` is the door: `offset` is the **byte offset from `$FF8A00` with the
+  byte's lane already in bit 0** (the bus has no `A0`; the System Control Unit puts the lane back
+  before the decode), `size` is 1 for a word and 0 for a byte, and the answer is the value on the
+  lanes. The rules it already implements, which the decode must preserve: a word write lands both
+  halves; a **byte write lands only on `$3A`/`$3B`/`$3C`/`$3D`** and is dropped on a word register; a
+  **byte read is answered** (the mux drives the word); `$3E`/`$3F` answer zero. `Pads.Int` is `BUSY`,
+  `Pads.BR`/`BGACK`/`BGI`/`BGO`/`BGKI` are the #163 surfaces, and `Accesses`/`SourceReads`/
+  `DestinationReads`/`Writes`/`Grants`/`Yields`/`AsEdges`/`CompletedAt` are the instruments.
+- **`SystemControlUnit.MasterWordCycle(instant, address, isWrite, value)`** — a granted master's own
+  word cycle: the same decode the CPU's cycles use, **no record**. It is how the loop's accesses reach
+  RAM, and it is also the method a decode flip does *not* need to touch.
+- **`Channels.BlitterCommand`** (internal slot `0x44`) — the control write's log, and the only thing
+  that wakes the chip. `$FF8A3C` is answered synchronously (it has to be: the lanes are needed at the
+  bus cycle's instant), so the write appends here and the coroutine subscribes.
+- **`Machine`** — the Blitter is constructed with `(grant, SystemControlUnit, Timers)`: the grant
+  chain, the memory decode, and the MFP's `IGpipPins` for `GPIP3`. It is `Engine.Add`ed **last** and
+  `Launch`ed in `Start()`; its coroutine holds one subscription while idle and appends no record,
+  which is why the pair cannot move today.
+- **`SystemControlUnit.AccessIo`** — **the line to remove**: the `address >= 0xFF8A00 && address <=
+  0xFF8A3F` branch that sets `faulted`. Everything else in the I/O page's decode is above it and stays.
+- **`check-blitter`** (`tools/validation-harness/CheckBlitter.cs`, 97 assertions) and its
+  `scripts/validate.sh` row. The rows the flip must keep are the two byte-field ones and the
+  `tas $FF8A3C`-shaped status read — they are the guest's own path.
+- **`check-scu-trace`'s absence probe** — it asserts a **bus fault** in this range ("the absence probe
+  reached the Blitter's empty range and was refused — 1 bus fault(s) over 127 exchange(s)"). It is the
+  one existing row that the flip reddens by design.
+
+## 4. The design, where each sentence lives
+
+- **`design/blitter.md` §8** — the absent/stub contract and the decode flip, plus the dated block
+  *"What the flip inherits"*: no-HOG + `tas`, the byte writes, `$3E/$3F`, the line to remove, the
+  instrument to move, and that **the pair will move**.
+- **§2 and its dated correction** — the strobes are the decode: the four byte fields, the dropped byte
+  write to a word register, the answered byte read. EmuTOS's `include/blitter.h` declares
+  `UBYTE hop; UBYTE op; volatile UBYTE status; UBYTE skew`.
+- **§8.1** — the as-built block: one word is one location, the word in flight surviving a release,
+  the window's wrap (and the halted guest), the intervals, the seam that records nothing, the
+  pin-level interrupt, and the two source divergences (`NFSR`'s exchange, the suppressed read's
+  remainder).
+- **`research/blitter-implementation.md` §3.3** — the map's arithmetic: 62 bytes = 31 words, the four
+  byte fields packed into `$3A`–`$3D`, and `$3E/$3F` outside the map. **§3.4** — the pad ring, `FC0–2`
+  and the two grant segments.
+- **`docs/adr/0019-the-bus-is-owned-in-turns.md` §5–§6** — the bus cycle is the quantum, and the
+  window is the master's own counter. Nothing in the flip touches either.
+- **The study's §4.1 correction** (below the step table) — `FXSR` is gated; the model gates it (B11).
+
+## 5. The traps, in the order they will bite
+
+1. **The ticket's "boot pair unchanged" cannot hold, and that is not a defect.** EmuTOS detects the
+   blitter *by the bus error* (§8); the moment the block answers, the detection succeeds, the AES
+   takes the blit path, and the record stream changes. The witness is the **pixels** (M1, the owner's
+   eyes), not the pair: capture the pre-flip desktop, compare the post-flip one byte for byte, and
+   post **both** pairs plus the counts and `frames_to_desktop` **measured on the tip you are about to
+   push** with a re-bless request. A blessing that names a pre-rebase commit is a blessing of a tree
+   nobody has.
+2. **The guest's path is no-HOG and polls.** `vdi_raster.c:398`: `BLITTER->status = BUSY` (the `HOG`
+   bit clear) and then `lea 0xFFFF8A3C,a0 / 0: tas (a0) / nop / jbmi 0b`. Three consequences: the
+   status **byte** must answer while the transfer runs; the window must give the bus back at 64 counted
+   edges and re-request after the guest's own 64 (§8.1); and the `tas` loop *is* the pump — a shared
+   blit advances because the guest's poll makes bus cycles. `tas` writes back `$80 | byte`, a **byte
+   write with `BUSY` = 1**: a mid-blit control write that must not restart the transfer (the chip
+   treats it as a live write and moves no bus).
+3. **The decode must carry `size` and the lane.** `Access`'s `instant` is the System Control Unit's own
+   wake (`#125`: a cycle is answered at the instant the chip is actually awake), and `address` already
+   has `| (lane & 1)` applied for a byte. Hand `Blitter.Register((int)(address - 0xFF8A00), value,
+   isWrite, size, instant)` and put the answer on `data`; do **not** fault, and do **not** widen the
+   range to make a bank of zeroes.
+4. **`$3E/$3F` answer zero — they do not fault.** The RTL's decode is 16 word selects
+   (`SEL[i] = selected & iABUS[5] & (iABUS[4:1] == i)`) and the last answers `4'hF: ioOut = '0`. A
+   model that faults on them is a decode of 30 locations, and the difference shows up only on a
+   `move.w $FF8A3E` a test program writes.
+5. **`check-scu-trace`'s absence probe is an instrument, not a design claim.** It asserts that the
+   chosen range faults, and its sentence names the Blitter. Re-point it at a range that is still empty
+   (a cartridge address, an undecoded page) and quote the new line in the record; deleting the row
+   would remove the only proof that a range is empty.
+6. **G8 and a desktop that blits.** The VDI's line/raster paths take the blitter on redraws; a
+   full-screen masked copy is 48 000 accesses, 1.4–4.2 ms of host time at the boot's ~88 ns a pop
+   (`design/blitter.md` §1). The desktop is drawn once, so the steady state may be cheap — measure, and
+   read `pops_per_frame`/`bus_cycles` beside G8 (`run.state`): a higher `pops_per_frame` at an
+   unchanged `pops`/`bus` ratio is the *guest's* bill (its poll loop is real now), never an emulator
+   regression. Do not move the 6.66 ms bar; a re-cut is the owner's word.
+7. **The interrupt goes live.** `INT` = `BUSY` now drives `GPIP3` on every blit. The AES polls rather
+   than enabling I3, so nothing should interrupt — but a pending bit that was never cleared can
+   surface: read `GPIP`, `AER`, `IER` and the boot's `interrupts` count before and after.
+8. **The halftone RAM starts at `$FF8A00` and the VDI writes sixteen words** (`vdi_line.c:207`). A
+   decode that starts at `$FF8A02`, or that loses the even lane of a word write, shifts every pattern
+   by one line — which is a *plausible* desktop, so the comparison is byte-for-byte or it is nothing.
+
+## 6. Done criteria, and who witnesses each
+
+| what | witness |
+|---|---|
+| the block answers, and `$3E/$3F` answer zero | a 68000 program's cycle through the CPU's own bus (`check-blitter`'s new row); `check-scu-registers`' sweep extended to the block |
+| the desktop is pixel-identical | the pre/post captures, then **the owner's eyes** (M1 is never automated) |
+| the AES uses the blitter | `BUSY`/`BINT` counts non-zero in the boot's report, and `pops`/`bus_cycles` moving with it |
+| the handshake did not move | `check-bus` 17, `check-arbitration` 29, `check-blitter` 97 |
+| the rest of the machine did not move | `cpu-tests --corpus mame` 317 500/317 500; G3 silent through the boot |
+| nothing added to the frame | `validate.sh` green (G8 6.66), quoted with the load it was measured at |
+| the pair's movement is blessed | both pairs, the counts and `frames_to_desktop` on the pushed tip, the owner's word |
+
+## 7. What #165 leaves
+
+- **The frontier after the flip is the owner's**: #12 (the host layer, interactive) and #103 (the four
+  board measurements) are the open nodes, and the map gains whatever observing a real AES blit
+  suggests. Nothing is blocked on #165 except its own two witnesses.
+- **`#103`'s tests 1, 4, 5, 7 and 8 become decidable on a board** once the block answers: the window's
+  63/64 (the model's scripted-edge row is the software half), the mask arithmetic's one pixel (B5),
+  the fill's `AS` span (B11), and the grant chain's order. If a real STE turns up, those are the runs.
+- **B7's coverage stays open**: the four sign/`FXSR`/`NFSR` combinations at `X COUNT = 1` are
+  unenumerated, and `hatari/tests/blitter/blitemu.c` is the harness to enumerate them in.
