@@ -27,7 +27,7 @@ ticket**: `#165` — the brief is `docs/handoffs/the-st-165-the-decode-flip.md`,
 | `cpu-tests --corpus mame` | 317 500 / 317 500 | **317 500 / 317 500**, exact-clock 317 500 |
 | folds (`run.digest` / `run.stream`) | `abaa6970…` / `781ad6cc…`, desktop 787 | **byte-identical** — the tip's own `EXPECT_*` |
 | the gate | — | **PASS, 1 218 `ok` rows**, `runs/20261206T133528Z` |
-| G8 | 6.54 ms at load 1.11 (the pre-rebase run) | **6.18 ms** at load 1.37, 6.57 on the desktop, 39 077.2 pops a frame at 2.49 a bus cycle |
+| G8 | not measured as a pair on the parent — see §5 | **6.18 ms** at load 1.37, 6.57 on the desktop, 39 077.2 pops a frame at 2.49 a bus cycle |
 | the timetable | design prose (`design/blitter.md` §4, §5 of the study) | measured **8.00 / 16.00 / 24.00 ms** in HOG; **49.2 ms** for the shared copy against 16.0 hogged |
 | the window | B1's published 63-of-64, a measurement nobody in this tree had made | **64** clean, **63** with one scripted `AS` edge inside the four-clock latency |
 | mutations | — | **10 of 10 red**, one per rule, file restored and its sha256 proved |
@@ -90,5 +90,13 @@ is the row that makes `HOG`'s gate and the yield's wrap falsifiable rather than 
 | the folds | `abaa6970…` / `781ad6cc…`, desktop 787 | the same run, equal to the tip's `EXPECT_*` |
 | the campaign | 10 mutations, 10 red, restored | `runs/20261206T131135Z/mutations/` |
 
-One tree state to note: the gate ran before a peer `docs(#172)` commit (`f6fdef2`, two files under
-`docs/handoffs/`) and before this record; neither compiles, and the ticket's comment says so.
+Two tree states to note. The quoted gate ran before a peer `docs(#172)` commit (`f6fdef2`, two files
+under `docs/handoffs/`) and before this record; neither compiles, and the ticket's comment says so.
+
+**An earlier gate stamp is deliberately not quoted.** `runs/20261206T131135Z` was started on the pre-#81
+tree at 13:11:35 and was still running when the byte-door correction and the new check row landed — the
+tree changed under it, which is exactly the state a stamp must not describe. Its gate artefacts are
+deleted; what survives there is what was produced *after* it, on a quiet tree: `mutations/` (the ten
+mutation logs the record cites) and `corpus.log`. The G8 row above therefore has no "before": this
+session did not run alternating parent/tip Release pairs, and the 6.54 ms one runs of that stamp printed
+belongs to a tree that no longer exists.
