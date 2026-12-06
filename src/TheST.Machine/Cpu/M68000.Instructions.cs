@@ -21,6 +21,13 @@ public sealed partial class M68000
 
     SimTask DispatchInstruction(ushort op)
     {
+        // The boundary's address selection (§7, `MICROCODE ADDRESS SELECTOR`): `A1` is the
+        // selector's default input — the entry PLA's term for this word — and `A0` replaces it when
+        // the decode raises the part's own exception, because an exception pending at a boundary
+        // takes the next address before any family state runs. The source is read here, not assumed:
+        // it is the first thing the sequencer decides about an instruction.
+        FormatI entry = Decode.Ioc(op) ? NextByA0() : NextByA1();
+
         // **A word no A1 term claims is not an instruction** (#154). The part raises vector 4 at the
         // decode — `S_ILLEGAL` is a branch to the exception's first state, before any family state, so
         // an encoding whose effective-address class the operation's term list does not carry never
@@ -29,7 +36,7 @@ public sealed partial class M68000
         // plane's own answer (`Decode.Ioc`, i.e. `A1`'s family is `Illegal`) and not a second class
         // table, and it stands before the three word-form tests and before the line switch because
         // those are *scripts*: a word with no class is no script's word.
-        if (Decode.Ioc(op))
+        if (entry.Ty is AddressSource.A0)
         {
             Claim("trap:ioc");
             return EnterExceptionAsync((int)Decode.Vector(op), 0);
@@ -866,7 +873,7 @@ public sealed partial class M68000
                 // rset3 (0e4)  m_au = m_au - 2                                                        2
                 // rset4 (114)  m_t = !(m_au & 0x3f); if(!m_t) goto rset3                              2
                 int passes = 0;
-                while (!AuZeroOnSixBits)         // rset4  m_t = !(m_au & 0x3f)
+                while (!Branch(BranchCondition.Auz).Level)         // rset4  m_t = !(m_au & 0x3f)
                 {
                     AuPlus(-1);                  // rset3  m_au = m_au - 2
                     passes++;

@@ -313,6 +313,17 @@ public sealed partial class M68000 : Chip
     /// delay is therefore armed as a date on the answer wire, which has nothing pending at that moment,
     /// so the machine advances in step and the CPU resumes at exactly <c>Clock + n × 4</c> ticks.
     /// </para>
+    ///
+    /// <para>
+    /// <b>The charge is a floor, and the bus stretches it</b> (`m68000-silicon-implementation.md`
+    /// §6.1): a microword is one microcycle — two clocks — and one that must complete a bus operation
+    /// is four. A <b>wait state</b> does not cost a counter of its own: the sequencer holds the
+    /// microword at the end of its microcycle until the bus cycle reaches its last state, so every wait
+    /// lengthens *this* wait by a full period. That is why the number here is what the script's states
+    /// spend and never a measured instruction length: `Cycle`'s
+    /// <c>WaitFor(Wires.Answer)</c> resumes the core at the answer's own instant, so a slow
+    /// memory's delay lands in the state that asked for the access.
+    /// </para>
     /// </summary>
     /// <param name="prefetch">
     /// Whether an idle clock may be spent on the pipeline's prefetch — the hardware's own use of one,
@@ -461,34 +472,6 @@ public sealed partial class M68000 : Chip
         bool extend = (_sr & FlagX) != 0;
         SetSubFlags(source, destination, result, size);
         _sr = (ushort)(extend ? _sr | FlagX : _sr & ~FlagX);
-    }
-
-    bool Condition(int condition)
-    {
-        bool c = (_sr & FlagC) != 0;
-        bool v = (_sr & FlagV) != 0;
-        bool z = (_sr & FlagZ) != 0;
-        bool n = (_sr & FlagN) != 0;
-
-        return condition switch
-        {
-            0 => true,                 // T
-            1 => false,                // F
-            2 => !c && !z,             // HI
-            3 => c || z,               // LS
-            4 => !c,                   // CC
-            5 => c,                    // CS
-            6 => !z,                   // NE
-            7 => z,                    // EQ
-            8 => !v,                   // VC
-            9 => v,                    // VS
-            10 => !n,                  // PL
-            11 => n,                   // MI
-            12 => n == v,              // GE
-            13 => n != v,              // LT
-            14 => !z && (n == v),      // GT
-            _ => z || (n != v),        // LE
-        };
     }
 
     // ---- the bus -------------------------------------------------------------------------
