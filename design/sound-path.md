@@ -88,6 +88,38 @@ blocks should be transmitted to the host with a machine timestamp too." So the E
 presentation latency is shared by both, and the stamp makes the alignment testable. The host's device
 period and the capture pipeline are #12's; the stamp is #26's.
 
+> **Added — 2026-12-06 (#161, the build).** The snapshot exists as `FrameSnapshot` in
+> `src/TheST.Emulator/View/`, and five statements are what the build had to add — each of them measured by
+> a `check-view` row:
+>
+> - **Both halves are committed state, and both are copied.** `Video.Frame` copies the raster into a
+>   second buffer at the last group of the last active line (477 120 bytes a frame); `Sound.Block` copies
+>   the working block into a second buffer at the frame boundary (20 000 bytes). Reading either in place
+>   is a mixture: the raster repaints from line 39's first group to line 238's last, and the block refills
+>   entry by entry as the sample clock wakes the chip. The snapshot then copies each once more, so the
+>   value a host holds is its own — a span into the machine would be a buffer the run keeps writing,
+>   which is the defect the copy exists to avoid (500 KB a frame, ~60 µs).
+> - **The two stamps are two grids, and the design's "one frame" is not exact.** The block's frame is
+>   the machine frame — 640 000 ticks, 5 000 entries at 250 kHz, 20.000 ms (ADR 0001) — while the picture
+>   completes on the raster's, **313 kept lines × 2 048 = 641 024** (ADR 0001 rounds the frame's 312.5
+>   lines up). The two name the same frame for a run's first **148** frames; from the 149th the picture
+>   trails one frame, one more every **626** (641 024 ÷ 1 024), and at a host's 640 000-tick boundary the
+>   raster is whole in only **227** of those 626 and mid-paint in the other 399. That is a model-level
+>   consequence of the rounded keeper, not a measurement: fixing it means the line counter carrying
+>   312.5 lines (a half-line), which moves every line payload and with it the boot pair — the owner's
+>   re-bless, filed as **#173**; the host's pairing and pacing stay #12's.
+> - **A snapshot refuses before the first frame.** `BlockFirstTick` and `FrameFirstTick` are −1 until a
+>   frame ends, and the projection answers `null` — "no frame yet", never a zero-length block or a
+>   blank picture.
+> - **The projection is a pure function of the two committed values**, as the drive and input views are:
+>   no clock, no cache, no "last seen" counter. `check-view` takes one snapshot at a picture's completion
+>   and one at a mid-paint host boundary and asserts they are the same picture word for word, while the
+>   raster in flight has already moved — the trap this section's stamp was written for.
+> - **The witness is `check-sound`'s rows, and no trace is added** (§8.2): each row recomputes its number
+>   from this document's arithmetic, and a per-wake Sound trace would witness the schedule, not the mix —
+>   the run grain's rows already hold the four events, and a trace of the mix would be either a second
+>   producer of the block or a per-entry record, both of which ADR 0018 refuses.
+
 ## 3. The PSG — U202 YM2149
 
 ### 3.1 Clock, select and bus

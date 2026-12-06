@@ -177,6 +177,15 @@ public sealed class Sound : Chip
     /// <summary>16-bit signed stereo, interleaved `L`/`R`: four bytes an entry.</summary>
     readonly short[] _block = new short[BlockEntries * 2];
 
+    /// <summary>
+    /// The last **published** block — the working buffer's content copied whole at the frame's end.
+    /// `_block` is what the run fills, entry by entry; a reader at an arbitrary instant would get one
+    /// frame's tail under the next frame's head. The host reads this instead, exactly as it reads
+    /// Video's committed picture (<see cref="Video.Frame"/>), so that the two halves of the Emulator's
+    /// frame snapshot are both stable and the pair can be taken at any instant.
+    /// </summary>
+    readonly short[] _published = new short[BlockEntries * 2];
+
     /// <summary>The current block's first tick — the frame's own, on the machine's 640 000 grid.</summary>
     long _blockStart;
 
@@ -309,6 +318,7 @@ public sealed class Sound : Chip
         // The block's grid is the machine's frame, anchored at tick 0 — a reset mid-frame clears the
         // buffer and resumes on the frame's own 640 000 grid, never on a grid of its own.
         Array.Clear(_block);
+        Array.Clear(_published);
         long frameOffset = instant % Ticks.Frame;
         _blockStart = instant - frameOffset;
         _blockFilled = (int)(frameOffset / StepTicks);
@@ -897,6 +907,7 @@ public sealed class Sound : Chip
     /// <summary>The frame's block is complete: its first tick and its count are the header the host reads.</summary>
     void PublishBlock()
     {
+        _block.AsSpan().CopyTo(_published);
         _blockStamp = _blockStart;
         _blockCount = BlockEntries;
         _blockCompletions++;
@@ -1091,7 +1102,12 @@ public sealed class Sound : Chip
 
             if (_playing || _fifoCount > 0)
             {
-                next = _nextSample;
+                // The sample clock, and **the frame boundary as well**: §6.1's fourth event is the
+                // block's turn-over, and it is every chip's event, not only a stopped one's. Without
+                // it a sounding chip's block published at its first sample *past* the boundary — up
+                // to one sample interval late (5 120 ticks at 6.25 kHz), which a host reading at the
+                // boundary sees as the previous frame (`design/sound-path.md` §2.3).
+                next = Math.Min(_nextSample, _blockStart + Ticks.Frame);
             }
             else
             {
@@ -1366,10 +1382,12 @@ public sealed class Sound : Chip
     // ---- the block's own numbers (§2) -------------------------------------------------------
 
     /// <summary>
-    /// The committed block: 16-bit signed stereo interleaved, `BlockCount` entries, the latest frame's.
-    /// The host reads it; nothing in the machine does (ADR 0018).
+    /// The committed block: 16-bit signed stereo interleaved, `BlockCount` entries — the latest
+    /// **completed** frame's, a stable copy the run no longer writes (ADR 0018 §1: the block is state).
+    /// Read mid-frame it answers the last published block, never one frame's tail under the next's head.
+    /// The host reads it; nothing in the machine does.
     /// </summary>
-    public ReadOnlySpan<short> Block => _block;
+    public ReadOnlySpan<short> Block => _published;
 
     /// <summary>The last completed block's first machine tick — the stamp; −1 until the first frame ends.</summary>
     public long BlockFirstTick => _blockStamp;

@@ -239,6 +239,18 @@ counter anchors, ≤ 939 register writes in the worst raster demo.
 - **The screen is Video's state, written by Video, at the instants Video runs.** The host does not
   derive pixels from logs; it reads the screen. What it does with it — scaling, window, blit path,
   refresh cadence — is #12's.
+
+> **Added — 2026-12-06 (#161, the build).** There are two screens, and the distinction is load-bearing.
+> `ColourScreen` is the raster **in flight**: the beam writes it row by row from line 39's first group to
+> line 238's last, so a reader between those instants sees one picture's bottom under the next one's top.
+> `Frame` is the **completed** picture, copied whole at that last group (477 120 bytes a frame) and stamped
+> with its raster frame's first tick — the counterpart of Sound's published block, and what the Emulator's
+> frame snapshot carries (ADR 0018 §1, `design/sound-path.md` §2.3). The "frame complete" callback below is
+> fired at the same instant, so a host that listens to it and reads `Frame` gets a whole picture; a host
+> that reads `ColourScreen` at its own frame boundary gets a mixture on 399 of every 626 frames, because
+> the raster's frame (313 lines, 641 024 ticks) is not the machine's (640 000) — measured by `check-view`
+> and filed as #173.
+
 - **Three host callbacks, fired from Video's own run:** *group written* (4 000/frame), *line complete*
   (200/400), *frame complete* (50/s). They are **not wires**: no record, no subscription row, no
   ordering, and a host that ignores all of them changes nothing in the machine.
