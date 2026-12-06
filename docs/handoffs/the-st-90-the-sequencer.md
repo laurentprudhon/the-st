@@ -79,9 +79,10 @@ two word formats), `design/cpu-scripts.md` (the MAME-name→C# table and the rec
 census **0 / 0**, empty queue · MAME **317 500 / 317 500 state and exact-clock**, 127 files · folds
 `run.digest` `abaa6970…`, `run.stream` `781ad6cc…`, desktop executed 787, 39 077.2 pops a frame, 6 203 508
 instructions, 6 799 exceptions, 14 730 751 bus cycles · gate **PASS** `runs/20261206T144745Z` (G8 **5.68**
-of 6.66, 6.20 on the desktop, n 936) · shape check **PASS** `runs/20261206T145606Z` against `f6fdef2`:
-corpus 317 500 both columns, folds the blessed pair, G8 deltas −0.17 / −0.54 / +0.25 (median −0.17),
-interface `cpu-surface` frozen + both generated variants.
+of 6.66, 6.20 on the desktop, n 936) · shape checks against `f6fdef2`: `runs/20261206T145606Z` PASS and
+`runs/20261206T150336Z` **FAIL on G8 alone** — corpus 317 500 both columns, folds the blessed pair and the
+interface green in both, the G8 pair the same machine code with medians −0.17 and +0.56 ms. **The G8 row is
+not quoted as green**: it grades the host (#176's second comment).
 
 ## 4. Traps, named before the first line
 

@@ -34,7 +34,13 @@ table-row-by-table-row, each with its own corpus run" trap was answered by *one*
 | `decode-vectors` | 60 167 / 60 167 | 60 167 / 60 167 |
 | folds | `abaa6970…` / `781ad6cc…`, desktop 787, 39 077.2 pops | **byte-identical**, 6 203 508 instructions, 14 730 751 bus cycles, 6 799 exceptions |
 | `validate.sh` | PASS, G8 6.12 | **PASS**, G8 **5.68** (6.20 desktop) — `runs/20261206T144745Z` |
-| shape check (`f6fdef2` as parent) | PASS | **PASS**, four rows; G8 deltas **−0.17 / −0.54 / +0.25**, median **−0.17** — `runs/20261206T145606Z` |
+| shape check (`f6fdef2` as parent), run 1 | PASS | **PASS**, four rows; G8 deltas **−0.17 / −0.54 / +0.25**, median **−0.17** — `runs/20261206T145606Z` |
+| shape check, run 2 — same machine code, one hour later, `loadavg` 0.07–0.5 | (the same tree) | **FAIL on G8**: deltas −0.16 / +0.73 / +0.56, median **+0.56**, parent desktop 6.60/5.87/5.84 vs child 6.44/6.60/6.40; corpus, folds and interface green — `runs/20261206T150336Z` |
+
+**The two G8 rows are the same machine and different verdicts**, and that is the session's second sharpest
+result: three medians on unchanged code read −0.17, −0.04, +0.34 and +0.56 ms, one absolute crossed 6.66
+(6.68) while its row still passed on the delta. Filed on #176 as the datum that decides its three shapes.
+It also means the branch's G8 is **not quoted as green**: the row grades the host.
 
 **The sharpest witness is the exact-clock column, used twice**: once to say which records were the
 table's, and once to catch the first cut of the `_eaCharged` replacement (317 219 — the 281 `MOVE.b`
@@ -52,7 +58,12 @@ records whose destination is `-(An)`). That second use is the campaign's rule in
 3. **`_eaCharged`'s rule was narrower than its comment**: a `-(An)` *destination* block has no idle state
    at all, not only when the source already spent one. The corpus named the 281 records; the comment in
    `MoveByteAsync` carries it now.
-4. **A charge moved into the script keeps its instant** when it takes the closing read into its wait
+4. **`cpu-shape-check.sh` stamped every campaign worktree "dirty"**: `git status --porcelain` counted the
+   untracked `research/vendor` symlink the brief tells every session to make, so runs of an *untouched*
+   commit (`runs/20261206T142210Z` over `f6fdef2` itself) read "the numbers are not a commit's". The flag
+   asks `--untracked-files=no` now (`a8b661a`): what decides whether a row is a commit's is the tracked
+   tree, which is what a build reads.
+5. **A charge moved into the script keeps its instant** when it takes the closing read into its wait
    (`ClocksAsync(n, prefetch: true)`): the CCR form's 12 used to be spent by `CloseInstructionAsync` and
    now is spent by the handler, and both folds are byte-identical. That is the shape to copy for any
    future "the closing helper charges it" removal.
@@ -76,4 +87,5 @@ records whose destination is `-(An)`). That second use is the campaign's rule in
 `decode-golden` 65 536/65 536 · `decode-vectors` 60 167/60 167 (5 369 runtime) · MAME **317 500/317 500
 state and exact-clock**, 127 files · folds `abaa6970…` / `781ad6cc…`, desktop 787, 39 077.2 pops, 6 203 508
 instructions · gate `runs/20261206T144745Z` PASS, G8 5.68 of 6.66 · shape check
-`runs/20261206T145606Z` PASS (corpus, folds, G8 median −0.17, interface).
+`runs/20261206T145606Z` PASS and `runs/20261206T150336Z` FAIL on G8 alone — same machine code, one hour
+apart, `loadavg` 0.07–0.5; corpus, folds and interface green in both, and the G8 pair is #176's.
