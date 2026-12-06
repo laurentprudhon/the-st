@@ -939,7 +939,7 @@ public sealed partial class SystemControlUnit : Chip
         // ---- Microwire and DMA sound: Sound -------------------------------------------------
         if (address >= 0xFF8900 && address <= 0xFF89FF)
         {
-            data = _machine.Sound.Page((int)(address & 0xFF), writeValue, isWrite);
+            data = _machine.Sound.Page((int)(address & 0xFF), writeValue, isWrite, instant);
             return;
         }
 
@@ -1049,6 +1049,19 @@ public sealed partial class SystemControlUnit : Chip
                 _machine.Disk.ApplyBoard(instant);
             }
 
+            return;
+        }
+
+        // ---- the SNDCS page's remaining registers: Sound's -----------------------------------
+        // `$FF8920`/`$FF8921` SAMPMOD and the Microwire latches at `$FF8922`/`$FF8924` are Sound's
+        // (`design/sound-path.md` §7), and the design's own partition row puts them behind this
+        // chip's `SNDCS` decode. They used to fall into the block's catch-all latch below — the
+        // array answering a store with its own byte — which is why `Sound.Page` had never been
+        // reached by anything: a page that decodes nowhere answers everything, and no check could
+        // see it (#158).
+        if (address >= 0xFF8920 && address <= 0xFF892F)
+        {
+            data = _machine.Sound.Page(index & 0xFF, writeValue, isWrite, instant);
             return;
         }
 

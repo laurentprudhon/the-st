@@ -31,7 +31,11 @@ public sealed class Machine
         Timers = new TimersAndEvents(Engine, TimersId, this, SystemControlUnit);
         Cpu = new M68000(Engine, CpuId);
 
-        Sound = new Sound();
+        // The sound path's one timeline: the PSG (#157) and, since #158, the requester that owns
+        // `SREQ`/`SLOAD` and the four-word FIFO. One chip, one coroutine — the design's own rule
+        // (`design/sound-path.md` §1): the PSG, the requester, the Microwire controller and the LMC
+        // share a timeline, so they share a chip, even though the pins sit on three packages.
+        Sound = new Sound(Engine, SoundId, "Sound");
 
         // The keyboard link, as the board carries it: U201 (the keyboard's ACIA) and U200 (MIDI's),
         // both inside `Chips/Controllers` behind the IKBD's transposed program, the 120-cell matrix
@@ -50,6 +54,7 @@ public sealed class Machine
         Engine.Add(SystemControlUnit);
         Engine.Add(Video);
         Engine.Add(Timers);
+        Engine.Add(Sound);
         Engine.Add(Disk);
         Engine.Add(Controllers);
         Engine.Add(Controllers.Keyboard);   // U201's own coroutine: the character's instant
@@ -81,6 +86,7 @@ public sealed class Machine
         SystemControlUnit.Launch();
         Video.Launch();
         Timers.Launch();
+        Sound.Launch();         // the requester's SREQ level, and the sample clock's first drain
         Disk.Launch();          // launches the WD1772's coroutine behind its device window too
         Controllers.Launch();   // launches both ACIAs' coroutines with its own
         Cpu.Launch();

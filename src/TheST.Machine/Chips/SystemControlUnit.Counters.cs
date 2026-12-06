@@ -119,6 +119,13 @@ public sealed partial class SystemControlUnit
     void AdvanceSound(int grantedSlots) =>
         _soundAddress = (_soundAddress + (uint)(2 * grantedSlots)) & 0x1FFFFF;
 
+    /// <summary>
+    /// The word a granted slot delivers on <c>MD0–MD15</c>, read through the same path the video
+    /// groups use: the counter is 21 bits and word-aligned, so bit 0 is the DRAM's and the address
+    /// handed on is even (`design/sound-path.md` §4.1).
+    /// </summary>
+    ushort ReadSoundMemory(uint address) => ReadMemory(address & 0x1FFFFE);
+
     // ---- the refresh counter ------------------------------------------------------------------
 
     /// <summary>

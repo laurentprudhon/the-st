@@ -547,17 +547,19 @@ internal static class BootCommand
         // wall time is a measurement of the instruments, not of the machine (validation.md §2's table).
         double meanFrameMs = framesTimed == 0 ? 0 : frameMsTotal / framesTimed;
         double meanDesktopMs = framesTimedOnDesktop == 0 ? 0 : frameMsOnDesktop / framesTimedOnDesktop;
-        // The budget is 6 ms of the 20 ms frame — the owner's word of 2026-12-04, on #167's Decision 4c
-        // ("change G8 budget to 6 ms"), taken once the async campaign reached the level it describes
-        // (#169): the machine reads 5.45 ms a whole run and 5.55 ms on the desktop, so the bar leaves
-        // 0.55 / 0.45 ms. It was 12 ms (the owner's of 2026-12-03, #149: a real input link for the
-        // desktop), 11 ms before that (2026-12-01, #140: an honest device answer costs the guest its
-        // polling) and 10 ms before that (#38's ruling, 2026-11-14: 50 Hz with 2x headroom, not the 5 ms
-        // #8 proposed, because crossings alone cost 9.4 ms a frame at 107 215.6 pops). Each earlier re-cut
-        // answered an honest machine rather than a defect; this one is the first that tightens, and it is
-        // earned by 4.6 ms of measured frame time rather than by a ruling about what the guest does.
-        // It is a steady-state row: on a loaded box byte-identical code still reds it, as it did at 12.
-        const double BudgetMs = 6.0;
+        // The budget is 6.66 ms of the 20 ms frame — **3 x realtime**, a third of the frame — the owner's
+        // word of 2026-12-05 ("move the G8 gate to 6.66 ms (3 x realtime)"). It was 6 ms for a day
+        // (2026-12-04, #167's Decision 4c, "change G8 budget to 6 ms"), taken on the async campaign's
+        // level (#168/#169: 5.45 ms a whole run, 5.55 ms on the desktop). That bar sits inside this
+        // host's load: the same tree reads 5.58 ms median on a quiet evening and 6.3–7.3 ms with two
+        // peer sessions booting it (ten alternating Release pairs, 2026-12-05, parent median 5.64 / this
+        // tree 5.58, paired delta median −0.02), so a row red there named the scheduler and not the
+        // machine. 6.66 leaves ~1 ms over the measured frame and still fails a real regression: 12 ms was
+        // the bar of 2026-12-03 (#149: a real input link for the desktop), 11 ms before that (2026-12-01,
+        // #140: an honest device answer costs the guest its polling) and 10 ms before that (#38's ruling,
+        // 2026-11-14: 50 Hz with 2x headroom, because crossings alone cost 9.4 ms a frame at 107 215.6
+        // pops). It stays a steady-state row: on a loaded box byte-identical code still reds it.
+        const double BudgetMs = 6.66;
         const double FrameMs = 20.0;
 #if DEBUG
         const bool budgetMeasured = false;

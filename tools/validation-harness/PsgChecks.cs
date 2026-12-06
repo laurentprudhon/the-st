@@ -48,7 +48,7 @@ internal static class PsgChecks
     internal static int Run()
     {
         _failures = 0;
-        Console.WriteLine("check-sound — #157: the PSG's register file, the three counters, the noise register, the envelope, the ports and the reset");
+        Console.WriteLine("check-sound — the PSG (#157) and the requester (#158): the register file, the counters, the ports, the reset, the FIFO, the divider and the split");
         Console.WriteLine();
 
         TheRegisterFile();
@@ -59,9 +59,12 @@ internal static class PsgChecks
         ThePorts();
         TheReset();
 
+        _failures += RequesterChecks.Run();
+        _failures += MicrowireChecks.Run();
+
         Console.WriteLine();
         Console.WriteLine(_failures == 0
-            ? "sound PASS — the datasheet's arithmetic, the readback, the ports and the declared reset"
+            ? "sound PASS — the PSG's arithmetic, the requester's FIFO/divider/split/D2, and the Microwire link and the LMC1992"
             : $"sound FAIL — {_failures} assertion(s)");
         return _failures == 0 ? 0 : 1;
     }
@@ -591,11 +594,11 @@ internal static class PsgChecks
         internal ushort Answer(int ordinal) =>
             _driver.Answers.Count > ordinal ? (ushort)(_driver.Answers[ordinal] & 0xFF) : (ushort)0;
 
-        /// <summary>Runs the machine to an instant and lets the PSG catch up to it — the seam #160 uses.</summary>
+        /// <summary>Runs the machine to an instant and lets the PSG catch up to it — the seam #160 uses (#158 renamed it `AdvanceTo`).</summary>
         internal void Sample(long instant)
         {
             RunTo(instant);
-            Machine.Sound.Advance(instant);
+            Machine.Sound.AdvanceTo(instant);
         }
 
         internal void RunTo(long instant)

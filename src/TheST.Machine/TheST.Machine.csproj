@@ -28,6 +28,11 @@
     record (`Instruments.LastDispatch`). Internal, not public, so ADR 0015 §1's surface freeze is
     untouched; the command itself is Debug-only, like every other harness row that reads a
     per-record instrument.
+
+    The bench's window on internal state (#162). The BUS CONTROL unit is internal by rule — ADR 0019:
+    "no member is added, and the arbitration unit is internal state", and `cpu-surface` asserts the
+    public surface is ADR 0015 §1's — so the check that drives its two inputs and its two edges needs
+    the assembly boundary opened rather than the surface widened. Nothing else in the harness uses it.
   -->
   <ItemGroup>
     <InternalsVisibleTo Include="validation-harness" />

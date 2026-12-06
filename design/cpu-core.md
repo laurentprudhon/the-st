@@ -65,6 +65,22 @@ structural (a fetch read is never already-satisfied), and `IACK` is the same thr
 gets a dated revision note; `research/core-comparison.md` §5.3's `Result.cycles` gets a correction
 block (the derivation stays, the field is withdrawn).
 
+**The cycle's two arbitration instants (2026-12-03, [#162](https://github.com/laurentprudhon/the-st/issues/162)).** The
+core's half of the bus protocol lives in `M68000.Arbitration.cs` — the manual's Figure 5-18(a) machine in
+the die's **BUS CONTROL** block, seven states and seventeen transitions tabulated in
+[ADR 0019](../docs/adr/0019-the-bus-is-owned-in-turns.md) §4.1, with `R`/`A` in and `G`/`T` out. A cycle
+touches it at three places and nowhere else: `CycleBegins()` before the assertion records (S0/S1 — the
+window where no state may change, and where a request loses one rising edge), `StrobesAsserted()` with
+them (S2), and `CycleEnds()` after the release record (S7 → S0), which is where `G` rises if the cycle saw
+a request. **The unit is inert without a requester**: its inputs are the requesters' wires (`BR`, `BGACK`),
+and those are #163's, so nothing in the machine asserts them today — the corpus stays 317 500/317 500 and
+the boot pair is byte-identical, which is the witness that the unit charges nothing when nobody asks. The
+three instants are one test in that case: `top` with neither input asserted makes every edge the identity,
+so `CycleBegins` caches the corner and the other two return on it — an exact guard, not a shortcut, and the
+reason a frame's ~16 000 bus cycles cost nothing for a unit nobody is asking (#169's 6 ms bar). `T`
+is not a member: it is the pads' three-state control, and `Pins` reads the address, data and control levels
+as undriven while it is asserted and `AS` is negated.
+
 ## 2. The three nested machines — settled
 
 Three machine *kinds*, **one reused instance each** (no object per opcode, no allocation per

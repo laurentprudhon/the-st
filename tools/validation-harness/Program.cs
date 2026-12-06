@@ -40,6 +40,9 @@ internal static class Program
             case "check-clocks":
                 return ClockChecks.Run();
 
+            case "check-arbitration":
+                return ArbitrationChecks.Run();
+
             case "check-stores":
                 return StoreChecks.Run();
 
@@ -244,6 +247,9 @@ internal static class Program
             usage: validation-harness <command> [options]
 
               check-clocks                       G4: the clock arithmetic (ADR 0001)
+              check-arbitration                  #162: the core's BUS CONTROL machine — seven states,
+                                                 seventeen transitions, the S0/S1 hold, the delayed
+                                                 grant and the hook (ADR 0019 §4.1, Figure 5-18(a))
               check-stores                       Ram / Rom: the pins, machine byte order, lane isolation
               check-window                       G7: a ring answers inside its window, and nothing outside
               check-fdc                          #121: the WD1772 — registers, Type I, the read path
@@ -285,7 +291,7 @@ internal static class Program
               check-sound-boundary               #135: the memo's four registers, the count == top
                                                  equality and its held condition, the mid-frame top
                                                  write, and SINT's 480 ns record pair
-              check-sound                        #157: the YM2149 — the register file and the held
+              check-sound                        #157/#158/#159: the YM2149, the requester and the Microwire/LMC
                                                  select, the three tone counters, the noise LFSR,
                                                  the envelope's four shape bits, the ports and the
                                                  declared reset. Every row is the datasheet's

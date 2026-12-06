@@ -98,6 +98,21 @@ else
     bad "G4"
 fi
 
+# ---- the bus's arbitration (#162) ------------------------------------------------------------
+# The core's half of the bus protocol — the manual's Figure 5-18(a) in BUS CONTROL. Its rows are
+# the design's table (ADR 0019 §4.1, seventeen transitions written as (state, R, A) → (state, G, T)),
+# the S0/S1 hold, the delayed grant, the two-stage synchroniser, and the hook: an instruction run
+# with BR asserted ends its cycle with BG up, and the same instruction with none ends it with BG
+# down and the unit still in `top`. That last pair is the "inert without a requester" claim in
+# executable form — the corpus and the boot pair are the same claim at scale, and this row is what
+# a future wiring ticket can move without silently changing what the unit does.
+step "arbitration — BUS CONTROL: seven states, seventeen transitions, the hold, the delay (#162)"
+if harness Debug check-arbitration | tee "$stampdir/check-arbitration.log"; then
+    ok "arbitration: $(grep -c '   ok ' "$stampdir/check-arbitration.log") assertions, 17 transitions of ADR 0019 §4.1"
+else
+    bad "arbitration — see $stampdir/check-arbitration.log"
+fi
+
 # ---- the stores --------------------------------------------------------------------------
 step "stores — Ram / Rom: the pins, machine byte order, lane isolation (ADR 0014)"
 if harness Debug check-stores | tee "$stampdir/check-stores.log"; then
@@ -311,12 +326,19 @@ else
     bad "sound-boundary — see $stampdir/check-sound-boundary.log"
 fi
 
-# ---- the PSG (#157) -------------------------------------------------------------------------
+# ---- the sound path's three stages (#157, #158, #159) ---------------------------------------
 # The YM2149 as a part, its rows the datasheet's arithmetic: the sixteen registers and the select
 # held across accesses, the three tone counters' half-periods (TP x 128 ticks), the noise LFSR's
 # recurrence and its 2^17-1 period, the envelope's four shape bits, the two port latches and the
-# declared reset. Debug only, like every row that runs the machine.
-step "sound — the YM2149's register file, the counters, the ports and the reset (#157)"
+# declared reset. #158 adds the requester, 23 rows: `SREQ` as a level and the four-word grant, the
+# divider's four rates and the frame counts (1 000/500/250/125), the high-byte-first split and mono's
+# two samples a word, the held latch under an underrun and a frame end, and D2 (the counter's
+# 1 000 words a frame over three frames, no drift). #159 adds 16: the Microwire's 32-tick bit, the
+# LMC's 352-tick latch and the Shifter's 512-tick read-back, the mask's rotation, the abort, the eight
+# functions, the 6-bit 2 dB volume ladder with its −1.0 dB absolute, the 5-bit faders, the
+# two-register mute, the selector, the 6.8 nF corners and the part's power-up state.
+# Debug only, like every row that runs the machine.
+step "sound — the PSG (#157), the requester (#158) and the Microwire/LMC (#159): 78 rows"
 if harness Debug check-sound | tee "$stampdir/check-sound.log"; then
     ok "sound: $(grep -c '   ok ' "$stampdir/check-sound.log") assertions"
 else
@@ -669,10 +691,11 @@ fi
 # ---- G8: the frame budget -----------------------------------------------------------------
 # Release, because a Debug frame carries the per-instant digest and the seven assertions: its wall
 # time is a measurement of the instruments (validation.md §2). The row is the mean wall time of one
-# frame against the 6 ms of the 20 ms budget (the owner's word of 2026-12-04, #167 Decision 4c —
-# "change G8 budget to 6 ms" — taken with #169, when the async campaign put the machine at 5.45 ms a
-# run and 5.55 ms on the desktop; before it, 12 ms (2026-12-03, #149), 11 ms (2026-12-01, #140) and
-# 10 ms (#38's ruling of 2026-11-14)). The figure is read from the run's own `frame_budget_ms`, never
+# frame against the 6.66 ms of the 20 ms budget — **3 x realtime**, a third of the frame (the owner's
+# word of 2026-12-05, "move the G8 gate to 6.66 ms (3 x realtime)"; the 6 ms of 2026-12-04 sat inside
+# this host's own load — the same tree reads 5.58 ms median quiet and 6.3–7.3 loaded; before it, 12 ms
+# (2026-12-03, #149), 11 ms (2026-12-01, #140) and 10 ms (#38's ruling of 2026-11-14)). The figure is
+# read from the run's own `frame_budget_ms`, never
 # spelled again here, so the row cannot disagree with the harness. It is reported with n, the host,
 # the core count, the pops and — beside them, never gated — the desktop window's own mean, because the
 # same number on another host means nothing (§4). 1 400 frames so the settle cut runs to 150 frames on

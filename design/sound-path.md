@@ -206,6 +206,33 @@ The divider runs from `SCLK`, the 8 MHz sound clock: `÷160` = 50 kHz, `÷320` =
 word-aligned), so the 50 kHz top rate advances **1 000 words = 2 000 bytes** a frame in stereo and
 500 words in mono. D2's "1 000" is the sample/word count, not a byte count (§8.1).
 
+> **Added — 2026-12-04 (#158, the build).** The requester is `Sound`'s coroutine and its state, and
+> four things this section did not say are now facts of the model:
+>
+> - **`SAMPMOD` was decoded nowhere.** `$FF8920`/`$FF8921` fell into the System Control Unit's
+>   catch-all latch — `AccessShifterOrDma`'s `$FF8000–$FF8FFF` window — so `Sound.Page` had never
+>   been reached by a single access, and a page that answers everything hid it. #158 routes
+>   `$FF8920–$FF892F` to `Sound` at last (§7). The boot never reads the register, so the boot pair
+>   did not move.
+> - **The divider's phase starts at the enable.** `SCNTL`'s rising edge sets the first sample one
+>   period later, and a re-enable after a stop restarts the grid rather than replaying the samples it
+>   missed. No source says whether the divider free-runs; this is a model choice
+>   (`design/emulator-limitations.md` §6 P7).
+> - **A stop lets the FIFO play out.** The sample clock runs while the channel plays **and** while
+>   the FIFO still holds words, so a one-shot frame that ends with two words buffered plays those two
+>   before the latches hold (§4.4's "a frame that has ended" is the empty FIFO, not the stopped
+>   channel). `SREQ` is gated by the enable — Steem's `SOUNDPLAY` — so a stopped channel asks for
+>   nothing (§6.1's fourth event is the *level*, not the clock).
+> - **`SREQ` chatters at the sample clock, and that is the design's own rate.** The FIFO fills, the
+>   level deasserts, the next drain raises it and the next slot fills it again: two records a sample
+>   at the top rate, which is §6.2's "a record on each refill word and each sample drain" seen from
+>   the wire. A `check-sound` row bounds it at two a sample, so a per-tick publish would fail.
+>
+> The byte split's mono rule is exact in one place: a word's two halves leave on **two consecutive
+> sample instants**, so the mono word count is half the sample count and both `74F374`s see the same
+> byte at each sample (`hatari/src/dmaSnd.c:599-612`).
+
+
 ### 4.3 The byte split
 
 On each sample the word leaves as **two bytes, high byte first**, on `SD0–SD7`; each byte is captured
@@ -292,6 +319,36 @@ the board inventory); the DMA sum's injection point; the PSG/DMA relative level;
 1 Mbit/s against 500 kHz; and whether the tone network is steeper than one pole — its two published
 breakpoints are 5.9× apart (15.4 dB) against a stated 12 dB range.
 
+### 5.4 The model, as built (#159)
+
+> **Added — 2026-12-04 (#159, the build).** The link and the part are `Sound`'s, and the sections
+> above are the shape. Four statements the build had to add:
+>
+> - **The shift is arithmetic with one wake.** A `$FF8922` write starts a sixteen-bit shift at 32
+>   master ticks a bit; the two instants are `+352` (the mask's eleven clocks — the LMC latches its
+>   frame) and `+512` (the sixteenth bit — the Shifter's registers answer 0 and the mask is home).
+>   Nothing is scheduled per bit: `AdvanceMicrowire` is arithmetic like the PSG's counters, and the
+>   run wakes at the latch because that instant changes state another stage reads (§6.1's third
+>   event). A bus write cannot wake a chip awaiting a date, so the transfer's start is written to the
+>   chip's own command log and the coroutine subscribes to it (`references/engine-seams.md`).
+> - **The read-backs are the rotation, not a flag.** `$FF8922` answers its unshifted remainder, so it
+>   reaches 0 at the sixteenth bit — EmuTOS's poll (`bios/dmasound.c:152-165`) terminates on it — and
+>   `$FF8924` answers the mask rotated by the bits shifted so far (the Shifter's own register; Hatari
+>   rotates the same way in `DmaSnd_InterruptHandler_Microwire`). A mask write while a transfer runs
+>   clears it: the abort the Systematic Error demo depends on.
+> - **The frame is the last eleven bits.** `(frame >> 9) & 3` is the device — `2` is the LMC — `bits
+>   8–6` the function and `bits 5–0` the value, which is exactly `MICROWIRE_COMMAND(2, f << 6 | p)`
+>   in EmuTOS. A frame for another device is ignored and counted; functions 6 and 7 (the rear faders)
+>   latch and are heard by nothing, because only the front outputs reach the RCA jacks.
+> - **The part's power-up state is declared.** The LMC has no reset pin; the model starts at the
+>   datasheet's own sentence — volume and faders at minimum, tone flat, the selector `OPEN` — and a
+>   warm reset would keep it (Hatari's rule, its `DmaSnd_Reset`'s note). `Sound.Reset` is the
+>   power-on path, not a warm one, and the check says which it asserts.
+>
+> The tone controls stay **numbers**, not a filter: the four 6.8 nF breakpoints and the two band gains
+> are §5.3's, and the shelf's shape is the block's (#160), where the mix is computed. A filter here
+> would be a second producer of the audible signal, which ADR 0018 refuses.
+
 ## 6. The timeline
 
 ### 6.1 The run grain
@@ -336,6 +393,12 @@ byte split and the Microwire state machine re-checkable.
 | `$FF8922` | Microwire data (the shift word) | Sound |
 | `$FF8924` | Microwire mask | Sound (the LMC has no read path; these are the Shifter's registers) |
 | `$FF8900`–`$FF8913` | sound DMA control, base, count, top | System Control Unit |
+
+> **Added — 2026-12-04 (#158).** The two `Sound` rows above are decoded by the System Control Unit's
+> `SNDCS` page and handed to `Sound.Page(...)`; until #158 the range fell through to the block's
+> catch-all latch and no access ever reached the chip. The Microwire latches at `$FF8922`/`$FF8924`
+> are still that page's flat store — #159's.
+
 
 The dated corrections this design lands:
 

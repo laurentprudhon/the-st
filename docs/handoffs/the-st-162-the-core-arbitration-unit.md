@@ -1,5 +1,72 @@
 # #162 — the core's arbitration unit: the brief
 
+> **EXECUTED — #162 is CLOSED (2026-12-05).**
+>
+> Landed on `162-arbitration` as five commits — `arb`: the **BUS CONTROL unit** (the seven states, the
+> seventeen transitions, the synchroniser, the pads' real levels, `M68000.Arbitration.cs`); `arb`: the
+> **hook in the bus cycle**; `test`: **`check-arbitration`**, its `Program.cs` case and its `validate.sh`
+> row; `arb`: the **inert cycle's guard**; `docs`: the note in `design/cpu-core.md` §1 and this stamp.
+> Rebased three times onto a moving `main` (`140f21f` #152, `84fa410` #158/#168/#169, `478840f` #159); the
+> second rebase had one conflict, in `M68000.cs`, where #169 had split `Cycle` into
+> `BeginCycle`/`EndCycle` — the hook's `StrobesAsserted()` moved to the end of the first half.
+>
+> Gate on the exact tip pushed, **`runs/20261205T003910Z`: 1066 `ok` rows, one red — G8 6.35 ms of the 6.00
+> bar** (6.32 on the desktop, n 936, 39 077.2 pops a frame at 2.49 a cycle). The same gate on the tree before
+> #159's rebase was **fully green — `runs/20261205T002442Z`, 1051 `ok`, G8 5.88 ms of 6.00**. The one red row
+> is the host, not the landing: six alternating Release pairs on this exact pair of trees (parent `478840f`,
+> `--frames 1400`, load sampled beside each boot) read **parent median 6.03 / this tree 6.26 ms, delta median
+> +0.00** — deltas +0.49 +0.31 +0.00 −0.07 −0.08 −0.22 at `loadavg` 1.6–2.5 — and the parent's own range
+> 5.96–6.33 crosses the bar by itself. Every guest count is identical (39 077.2 pops a frame, 936 timed).
+>
+> *Addendum, same evening:* the bar moved to **6.66 ms** (3 x realtime, the owner's word of 2026-12-05,
+> `cc235f8` on #167). Under it this landing is green — `runs/20261205T074558Z`, 1067 `ok`, exit 0, **G8
+> 6.11 ms of 6.66** — and a standalone Release boot on a quiet moment reads 5.86 ms.
+>
+> **The machine did not move, and it is quoted as numbers.** `cpu-tests --corpus mame`: **317 500 / 317 500**
+> exact-clock over 127 files, both columns, before and after the guard. `cpu-surface`: **0 divergences**
+> from ADR 0015 §1 — the member list is unchanged and `BR`/`BG`/`BGACK` now return real levels behind the
+> freeze. The boot pair at `--frames 1400` (the gate's own boot): **`d96821e9…` / `39b7a60b…`**,
+> instructions 6 203 510, bus cycles 14 730 748, pops 36 615 302 (39 077.2 a frame), pc `e0a2ba`, desktop
+> 787, 21 790 369 batches — **exactly the pair `main` carries** (#158's handoff quotes the same two shas for
+> the same landing, awaiting the owner's blessing). Before the second rebase, on the tree the unit first
+> landed on, the same command read `78e5823b…` / `040b1316…`, the blessed pair, every count identical; and
+> the guard's tree re-read `d96821e9…` byte for byte (`cmp` on `run.digest`).
+>
+> **`check-arbitration` holds 29 assertions**: 17 transitions + the S0/S1 hold (2) + the delayed grant (2)
+> + the synchroniser (2) + the hook (6). The ticket's nineteen are there in the order it names them: the
+> seventeen as `(state, R, A) → (state, G, T)` (each also asserting the print's `G`/`T` pattern), the hold,
+> and the delay. The hook's six run the core's own cycle: an instruction with `BR` asserted ends its cycle
+> with `BG` up and no extra bus cycle; with none, `BG` down and the unit in `top`; `T` three-states the
+> control pads; `OwnsBus` is false with `A` in. **The synchroniser's two were added because a mutation that
+> collapsed the two stages stayed green on the table's rows** — they present a pair and then step, so they
+> cannot see the stage count. Five mutations were run and each went red with the rows it should (the hold 4,
+> the hook's release 2, `G` in `bottom` 3, a pair of swapped overbars 1, the synchroniser 1).
+>
+> **The inert cycle had to be made free, and the way it was made free is exact.** #169 put G8 at 6 ms and
+> the hook is three calls on each of a frame's ~16 000 bus cycles, so `CycleBegins` now caches the corner
+> "`top` and neither input asserted" and the cycle's other two instants return on it: in that corner every
+> edge is the identity (`Sample` shifts false onto false, `Next(top, 0, 0)` is `top`), so no state, output
+> or later sample changes — a request asserted mid-cycle is still granted at the end of the first cycle it
+> is present for. The gate paragraph's six pairs are the measurement, and a series with the hook compiled
+> out read the same as with it: **the cost sits under this host's noise band, not above it**.
+> `OpenWindow`/`AssertStrobes` are the two instants without the guard, for the bench's two rule rows and for
+> #163's per-clock drive.
+>
+> **What the build found.** The table's labels are the print's and the overbars are load-bearing: `RĀ` is
+> *R asserted and A negated*, `R̄A` the other way round, so "stay" appears twice in the same state facing
+> opposite ways (`bottom` has `RĀ`, `upper-right` has `R̄A`). Read as decoration, the two swap and only a
+> row-by-row check catches it — it did, on the first run. And the incremental build has a trap of its own:
+> restoring a mutated file with `mv` gives it an older mtime than the `.dll`, so the next `dotnet build`
+> silently reuses the mutated binary — `touch` after every restore, or the mutation log lies.
+>
+> **The successor is #163's brief** (the wire set, the relay station, the disk's burst made real). What it
+> inherits: the unit's two inputs are `Arbitration.Br`/`Arbitration.Bgack` (the pads already read them), so
+> the wires drive those; `Arbitration.OwnsBus` is the predicate its wait asks before a cycle may begin, and
+> the wait itself is the acknowledgement's own record; `CycleEnds()` is where `G` rises, once per bus cycle
+> today — the wires give the unit its own clock (`OpenWindow`/`Sample`/`Decide` are the primitives) and a
+> real 4-clock acquire. The four latencies stay computed intervals, never suspensions (ADR 0019 §7): the
+> corpus is exact-clock.
+
 **One screen.** The 68000 is a bus master that must yield, and the model has never had its half of the
 protocol. Build the manual's Figure 5-18 machine inside `M68000`, in the block the die's floorplan calls
 **BUS CONTROL**: seven states, seventeen transitions, `R`/`A` in, `G`/`T` out. It is **inert without a

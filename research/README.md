@@ -10,7 +10,7 @@ that superseded it.
 
 | path | holds |
 |---|---|
-| `research/*.md` | the 33 studies: the evidence for the machine's parts, the model's constraints, and the media and software the project needed to understand |
+| `research/*.md` | the 34 studies: the evidence for the machine's parts, the model's constraints, and the media and software the project needed to understand |
 | `research/68000-silicon/`, `research/blitter-silicon/`, `research/gstmcu-silicon/`, `research/gstshifter-silicon/` | the die pictures, schematics and nomenclature behind the four silicon studies — supporting material, cited by those studies |
 | `research/magazines/` | the magazine census by country, and what the OCR pass made readable |
 | `research/vendor/` | pinned upstream sources (the 68000 microcode listing and its generator); git-ignored, fetched by `scripts/fetch-m68000-microcode.sh` |
@@ -77,6 +77,7 @@ Part 6, which is not written. A study that is no longer kept here says so in its
 | `research/ste-super-hires.md` | Is there a "Super Hi-Res" mode on the Atari STE? — and what `MWE`/`MWD`/`MWK` really carry | 2.2, 2.6 |
 | `research/suspension-cost.md` | What a suspension costs, natively — measured | — |
 | `research/tos-rom-sourcing.md` | TOS 1.62 ROM provisioning for a public open-source Atari STE emulator | — |
+| `research/wasm-boot.md` | The boot-to-desktop in a WebAssembly build: the same folds, the two lowerings' frame times, and the payload a first visit costs | — |
 | `research/wasm-language-options.md` | Implementation language options for a multithreaded Atari STE emulator that must run in a browser | — |
 
 ---
