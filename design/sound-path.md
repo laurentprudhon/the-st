@@ -491,9 +491,14 @@ cross-check (#155), never the gate's oracle.
 > The cause is isolated, not inferred: suppressing only the chip's frame-boundary wake returns the
 > parent's digest **byte for byte** (27499fc1… on the 300-frame boot), with the stream and the counts
 > unchanged — the fold counts batches, and a wake that appends no record is one empty batch a frame.
-> **The bar in `scripts/cpu-shape-check.sh` is still #157's pair** (`78e5823b…` / `040b1316…`) while
-> main's own boot reads `d96821e9…` / `39b7a60b…`, moved by #162 and recorded by #170 without a
-> re-cut; #160 moves it a second time. The re-cut is the owner's word and is filed as #171.
+> **The bar in `scripts/cpu-shape-check.sh` was still #157's pair** (`78e5823b…` / `040b1316…`) while
+> main's own boot read `d96821e9…` / `39b7a60b…` — moved by **#158** (this line said #162 until
+> 2026-12-05; #158's closing comment on #156 quotes the pair, and #170's record restates it for the tree
+> #162 landed on) and recorded by #170 without a re-cut. #160 moves it a second time — `0eb8eb6f…`, the
+> digest growing 21 790 369 → **21 790 811** words (+442 empty batches over 1 400 frames). **The owner
+> blessed it on 2026-12-05** (*"bless the folds"*): the constants are re-cut as `0eb8eb6f…` /
+> `39b7a60b…`, with #158's step named in the same paragraph so a later session can tell the two movements
+> apart (#171, closed).
 
 ## 9. What is not modelled
 
