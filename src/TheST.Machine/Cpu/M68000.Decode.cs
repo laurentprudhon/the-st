@@ -469,8 +469,17 @@ public sealed partial class M68000
             };
 
             // size 3 is the memory form, which shifts one word: the field is the form, not the
-            // operand's size (the script's bits-5-3 branch is the same fact)
-            return Make(opcode, family, size == 3 ? 1 : size);
+            // operand's size (the script's bits-5-3 branch is the same fact). Its term list is the
+            // listing's `asr ais`…`asr adr32` — a **memory-alterable** class, no `ds` and no `as` — and
+            // bit 11 is part of the kind field and must be clear: `0xE8C0` is not a shift at all, and
+            // the register form (any count, any register, size 0-2) is the whole of its space (#154)
+            if (size == 3)
+            {
+                bool encoded = (opcode & 0x0800) == 0 && MemoryAlterable((opcode >> 3) & 0x7, opcode & 0x7);
+                return Make(opcode, encoded ? family : Family.Illegal, 1);
+            }
+
+            return Make(opcode, family, size);
         }
 
         /// <summary>The `$4E4x`–`$4E7x` block: a fixed shape per whole opcode, dispatched on the word.</summary>
