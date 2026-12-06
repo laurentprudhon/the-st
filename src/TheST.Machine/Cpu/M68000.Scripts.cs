@@ -5883,7 +5883,10 @@ public sealed partial class M68000
         // register-direct, `(An)+` and the PC-relative/immediate forms do not exist in this
         // direction — `movem <list>,(An)+` (0x48D8/0x48F8) is illegal on the part, and MAME's decode
         // table has no entry for it. The test comes **before** the mask's fetch because the part
-        // decodes the opcode first: an illegal form raises the exception with no extension word read
+        // decodes the opcode first: an illegal form raises the exception with no extension word read.
+        // Unreachable since `#81` — the decode answers `Illegal` outside this set and the dispatch
+        // traps at the decode — and kept as the record of what the part refuses (the ROM's own
+        // `state_illegal_df`).
         if (mode is 0 or 1 or 3 || (mode == 7 && reg >= 2))
         {
             await EnterExceptionAsync((int)Decode.Vector(op), 0);
@@ -6170,7 +6173,10 @@ public sealed partial class M68000
         int reg = FtuRegister;
 
         // `-(An)`, the register-direct forms and the immediate form do not exist in this direction;
-        // the test comes before the mask's fetch, as in the store direction
+        // the test comes before the mask's fetch, as in the store direction. Unreachable since `#81`
+        // — the decode answers `Illegal` outside the arm's set (the class list *and* the encoding's
+        // `1s`) and the dispatch traps at the decode — and kept as the record of what the part
+        // refuses.
         if (mode is 0 or 1 or 4)
         {
             await EnterExceptionAsync((int)Decode.Vector(op), 0);

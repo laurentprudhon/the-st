@@ -1023,13 +1023,13 @@ public sealed partial class M68000
         /// this never moves the golden's trap column, which is `Ioc`/`Priv`.
         /// </para>
         /// <para>
-        /// The effective-address arms below are the term lists of the families whose scripts raise the
-        /// trap themselves: `JMP`/`JSR`'s control-transfer classes, `MOVEM`'s two directions, `TAS` and
-        /// `NBCD`'s data-alterable classes. Since `#154` those classes are the decode's own answer too
-        /// (the `Enter…` groups carry the same listing terms), so the word never reaches the script that
-        /// refuses it; the arms stay because they are *this* function's answer for a word whose family is
-        /// legal and whose vector is not — and `MOVEM`'s is still the only one a script has to raise
-        /// (`#81`).
+        /// The effective-address arms below are the term lists of the families whose scripts used to
+        /// raise the trap themselves: `JMP`/`JSR`'s control-transfer classes, `MOVEM`'s two directions,
+        /// `TAS` and `NBCD`'s data-alterable classes. `#154` made those classes the decode's own answer
+        /// for every family but `MOVEM`, and `#81` closed the last one — so no script raises a vector
+        /// for a family the decode calls legal any more. The arms stay because the scripts keep theirs
+        /// as the record of what the part refuses, and because a vector that disagreed with `A1`'s
+        /// family would be a defect the golden cannot see.
         /// </para>
         /// </summary>
         internal static ExceptionVector Vector(ushort opcode)
