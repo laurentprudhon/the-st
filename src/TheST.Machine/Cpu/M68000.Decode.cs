@@ -204,10 +204,23 @@ public sealed partial class M68000
                 return Make(opcode, Family.Movep);
             }
 
-            // the bit operations: dynamic (bit 8) and static ($08xx), the operation in bits 7-6
+            // the bit operations: dynamic (bit 8) and static ($08xx), the operation in bits 7-6. BTST is
+            // the one that only *reads* its operand, so its class list is the wider one: every class but
+            // `as`, and the immediate (`btst Dn,#`) only in the dynamic form — `btst #n,#` has no bit
+            // to test. The three writing operations take the alterable set (#154)
             if (registerForm || (opcode & 0x0F00) == 0x0800)
             {
-                return Make(opcode, ((opcode >> 6) & 0x3) switch
+                int bitOperation = (opcode >> 6) & 0x3;
+                bool bitEncoded = bitOperation == 0
+                    ? mode != 1 && (mode != 7 || register <= (registerForm ? 4 : 3))
+                    : DataAlterable(mode, register);
+
+                if (!bitEncoded)
+                {
+                    return Make(opcode, Family.Illegal);
+                }
+
+                return Make(opcode, bitOperation switch
                 {
                     0 => Family.Btst,
                     1 => Family.Bchg,
@@ -269,19 +282,26 @@ public sealed partial class M68000
             if ((opcode & 0xFF00) == 0x4400 && size == 3) return Make(opcode, Family.MoveToCcr);
             if ((opcode & 0xFF00) == 0x4600 && size == 3) return Make(opcode, Family.MoveToSr);
 
+            // the five operation fields and MOVE from SR share one class list: `ds` plus the memory
+            // alterable set (`negx.b dd` … `negx.b adr32`, `move.w sr,adr32`) and never `as` — an
+            // address register is not an alterable operand, and that class is the largest single one
+            // of the queue (#154)
+            Decoded Alterable(Family family) =>
+                DataAlterable((opcode >> 3) & 0x7, opcode & 0x7) ? Make(opcode, family) : Make(opcode, Family.Illegal);
+
             switch ((opcode >> 8) & 0xF)
             {
                 case 0x0:
-                    return Make(opcode, size == 3 ? Family.MoveFromSr : Family.Negx);
-                case 0x2: return Make(opcode, Family.Clr);
-                case 0x4: return Make(opcode, Family.Neg);
-                case 0x6: return Make(opcode, Family.Not);
+                    return Alterable(size == 3 ? Family.MoveFromSr : Family.Negx);
+                case 0x2: return Alterable(Family.Clr);
+                case 0x4: return Alterable(Family.Neg);
+                case 0x6: return Alterable(Family.Not);
                 case 0xA:
                     // TAS is the `ds`/memory-alterable class only: `0x4AFC` is the canonical ILLEGAL,
                     // and the listing carries it as an `illegal` term, not a TAS (slice 1, #154)
-                    return Make(opcode, (opcode & 0x00C0) == 0x00C0
-                        ? (DataAlterableEncoded(opcode) ? Family.Tas : Family.Illegal)
-                        : Family.Tst);
+                    return (opcode & 0x00C0) == 0x00C0
+                        ? Alterable(Family.Tas)
+                        : Alterable(Family.Tst);
                 case 0x8:
                 {
                     if ((opcode & 0xFFF8) == 0x4840) return Make(opcode, Family.Swap);
@@ -529,8 +549,8 @@ public sealed partial class M68000
             _ when (opcode & 0xFFF8) == 0x4E50 => Family.Link,
             _ when (opcode & 0xFFF8) == 0x4E58 => Family.Unlk,
             _ when (opcode & 0xFFF0) == 0x4E60 => Family.MoveUsp,
-            _ when (opcode & 0xFFC0) == 0x4E80 => Family.Jsr,
-            _ when (opcode & 0xFFC0) == 0x4EC0 => Family.Jmp,
+            _ when (opcode & 0xFFC0) == 0x4E80 => ControlTransferEaEncoded(opcode) ? Family.Jsr : Family.Illegal,
+            _ when (opcode & 0xFFC0) == 0x4EC0 => ControlTransferEaEncoded(opcode) ? Family.Jmp : Family.Illegal,
             _ => Family.Illegal,
         };
 
