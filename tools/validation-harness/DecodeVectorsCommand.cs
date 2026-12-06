@@ -22,11 +22,12 @@
 //
 //   · `CHK`, `DIVU`/`DIVS`, `TRAPV` — the vector is a *value's* decision, not the encoding's, so a
 //     run with every register zero may take it or may not and neither answer is a finding;
-//   · `MOVEM` — the whole family, because its class list is the same work for one family and it is
-//     #81's ticket: 212 of its 352 words are the ones the census still names, and the other 140 are the
-//     classes it accepts, so the exclusion is the family rather than the count. The day that lands this
-//     exclusion is deleted and the row becomes exact; the count is printed every run so it cannot rot
-//     silently.
+//   · the branches — a displacement is the opcode's own low byte, so an odd one is an *address
+//     error*, the operand's decision and not the decode's.
+//
+// MOVEM used to be a third: its class list was `#81`'s ticket, so the family was excluded and counted
+// in the row's line. That ticket landed, every MOVEM word is compared like any other, and the
+// exclusion is gone — the row is exact, and the count cannot rot because there is nothing left to rot.
 //
 // Debug only, like every harness row that reads a per-record instrument.
 // ============================================================================================
@@ -60,9 +61,6 @@ internal static class DecodeVectorsCommand
     static bool RuntimeDecision(M68000.Family family) =>
         family is M68000.Family.Chk or M68000.Family.Divu or M68000.Family.Divs or M68000.Family.Trapv
                 or M68000.Family.Bcc or M68000.Family.Bra or M68000.Family.Bsr;
-
-    /// <summary>MOVEM's illegal classes are #81's ticket — the same work for one family, linked not duplicated.</summary>
-    static bool OwnedElsewhere(M68000.Family family) => family is M68000.Family.Movem;
 
     internal static int Run(string[] args)
     {
@@ -109,7 +107,7 @@ internal static class DecodeVectorsCommand
 
         Console.WriteLine(
             $"decode-vectors: {report.Compared:N0} / {report.Compared:N0} words take the decode's own vector " +
-            $"({report.RuntimeDecision:N0} a runtime decision, {report.OwnedElsewhere:N0} #81's MOVEM classes)");
+            $"({report.RuntimeDecision:N0} a runtime decision)");
         return 0;
     }
 
@@ -118,7 +116,6 @@ internal static class DecodeVectorsCommand
         public int Compared;
         public int Mismatched;
         public int RuntimeDecision;
-        public int OwnedElsewhere;
         public int Single;                       // 1 when --word was given
         public int SingleExpected;
         public int SingleTaken;
@@ -216,12 +213,6 @@ internal static class DecodeVectorsCommand
             if (RuntimeDecision(decoded.Family))
             {
                 report.RuntimeDecision++;
-                continue;
-            }
-
-            if (OwnedElsewhere(decoded.Family))
-            {
-                report.OwnedElsewhere++;   // the whole family: #81's class list, 212 of its 352 words
                 continue;
             }
 
