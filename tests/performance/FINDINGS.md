@@ -711,6 +711,30 @@ branch ~1, which is the whole difference between the lines.
   chip; C is not even `async`. Nothing here is compared to a digest, and nothing here may be landed as a
   CPU. That is the ticket's own rule twice over.
 
+### After `#168` (2026-12-06): the continuation is a struct, so this table is history
+
+`#168` replaced the engine's `Action` continuations with the machine's own `SimTask` — a struct with a
+state-machine builder and an `ISimContinuation` interface, so a suspension no longer boxes a state machine
+or captures a delegate. The bench drifted behind that rewrite and stopped building (`#172`); it now speaks
+the same contract, and `gen.py` knows `SimTask`.
+
+The contrasts above do **not** reproduce on this tree, and this section is kept as `#47`'s record of
+`29a849d` — quote it with that commit. On the ported bench, over a fresh capture (`boot --frames 120`,
+**2 064 384 cycles, 942 885 instructions**, all four variants replaying it to `pc e03c20`, `sr 2300`),
+`bench 2` reads:
+
+| pair | #47's tree | this tree, 2026-12-06 |
+|---|---|---|
+| A − B, the suspension | 421.1 ns a cycle | **104.5** |
+| B − C, the state machine | 42.7 | **19.6** |
+| A − C, both | 460.2 | **124.2** |
+| A − D, the wrappers (spent since #62) | 80.3 | **4.2, 1 of 2 pairs positive** — noise, as D = A |
+
+So the suspension is still the dominant term and a quarter of what it was: the struct coroutine, the
+`WaitFor` shapes the CPU uses since `#162`/`#163`, and the emulator-file split of `#85` all sit between the
+two rows. The *shape* of `#47`'s ruling survives — a long-lived await costs; a completed one is nearly
+free — but no per-frame figure in this section may be carried over to a later tree.
+
 ## 16. The bus wrappers folded (#62): 1.44 ms a frame measured, against 1.14 ms projected — and both folds unmoved
 
 §15's ruling 1 said the design-neutral cut existed and that the bench's number was a *share*; this is the

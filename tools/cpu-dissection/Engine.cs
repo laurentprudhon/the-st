@@ -237,15 +237,69 @@ public sealed class Engine
     readonly PriorityQueue<Entry, Key> _queue = new();
     long _arrival;
 
-    /// <summary>A chip suspended: the wake it is owed. One entry per suspension, exactly as the engine
-    /// enqueues a `Resume` — the object exists because the machine's does.</summary>
-    internal void WaitForEither(Chip chip, long instant, Channel channel, long afterSeq, Action continuation, long allocatedBefore)
+    /// <summary>
+    /// A chip suspended on one wire and a date: the wake it is owed. One entry per suspension, exactly
+    /// as the engine enqueues a `Resume` — the object exists because the machine's does, and since
+    /// #168 the continuation is an `ISimContinuation`, not an `Action`: no delegate is allocated, and
+    /// variant A prices the coroutine the machine actually runs (#172).
+    /// </summary>
+    internal void WaitForOne(Chip chip, long instant, Channel channel, long afterSeq, ISimContinuation continuation)
+        => Suspend(chip, instant, channel, afterSeq, default, 0, default, 0, default, 0, continuation);
+
+    /// <summary>The same wake with three further event inputs (#162's STOP loop, #163's bus controller).</summary>
+    internal void WaitForEither(
+        Chip chip,
+        long instant,
+        Channel channel,
+        long afterSeq,
+        Channel second,
+        long secondSeq,
+        Channel third,
+        long thirdSeq,
+        Channel fourth,
+        long fourthSeq,
+        ISimContinuation continuation)
+        => Suspend(chip, instant, channel, afterSeq, second, secondSeq, third, thirdSeq, fourth, fourthSeq, continuation);
+
+    /// <summary>A date and no wire at all — the charge's own shape (`ClocksAsync` → `WaitUntil`).</summary>
+    internal void WaitUntil(Chip chip, long instant, ISimContinuation continuation)
     {
         Suspensions++;
 
         if (Mode == Mode.Inline)
         {
-            Inline(chip, channel, instant, afterSeq);
+            InlineUntil(chip, instant);
+            return;
+        }
+
+        Attribute(chip, default, -1);
+        Enqueue(chip, continuation, instant, -1);
+    }
+
+    /// <summary>
+    /// The suspension both wire shapes share: armed on the date and on every input that is present
+    /// (a <see cref="Channel"/> whose id is 0 is an absent one), and queued at the earliest instant it
+    /// can fire. The bench knows the whole trace, so it resolves the race now rather than holding five
+    /// wakes; what it must keep is the machine's *contract* — one continuation, one queue entry.
+    /// </summary>
+    void Suspend(
+        Chip chip,
+        long instant,
+        Channel channel,
+        long afterSeq,
+        Channel second,
+        long secondSeq,
+        Channel third,
+        long thirdSeq,
+        Channel fourth,
+        long fourthSeq,
+        ISimContinuation continuation)
+    {
+        Suspensions++;
+
+        if (Mode == Mode.Inline)
+        {
+            InlineEither(chip, instant, channel, afterSeq, second, secondSeq, third, thirdSeq, fourth, fourthSeq);
             return;
         }
 
@@ -258,37 +312,89 @@ public sealed class Engine
         }
         else
         {
-            at = Math.Min(instant, NextIplInstant(afterSeq));
+            at = Math.Min(instant, NextRecordInstant(channel, afterSeq));
+            if (second.Id != 0)
+            {
+                at = Math.Min(at, NextRecordInstant(second, secondSeq));
+            }
+
+            if (third.Id != 0)
+            {
+                at = Math.Min(at, NextRecordInstant(third, thirdSeq));
+            }
+
+            if (fourth.Id != 0)
+            {
+                at = Math.Min(at, NextRecordInstant(fourth, fourthSeq));
+            }
+
             if (at == long.MaxValue)
             {
                 throw new InvalidOperationException("a wake with no wire record after it and no date: nothing can resume the chip");
             }
         }
 
+        Attribute(chip, channel, cycle);
+        Enqueue(chip, continuation, at, cycle);
+    }
+
+    /// <summary>The next record an input can answer with: the trace's own for `Answer`, the IPL cursor
+    /// for `IPL`, and the log itself for any other wire (a wire the replay never writes has none).</summary>
+    long NextRecordInstant(Channel channel, long afterSeq)
+    {
+        if (channel.Id == 0)
+        {
+            return long.MaxValue;
+        }
+
+        if (channel.Id == Wires.Answer.Id)
+        {
+            return _cycle < 0 ? long.MaxValue : BusTrace.AnswerInstant[_cycle];
+        }
+
+        if (channel.Id == Wires.Ipl.Id)
+        {
+            return NextIplInstant(afterSeq);
+        }
+
+        ValueLog log = Log(channel);
+        int index = log.IndexAfter(afterSeq);
+        return index < 0 ? long.MaxValue : log[index].Instant;
+    }
+
+    /// <summary>Attribution only: read the thread's allocation counter around a suspension. The boxes
+    /// and the state-machine continuations are allocated before the engine is reached, so the bracket
+    /// begins at the previous suspension.</summary>
+    void Attribute(Chip chip, Channel channel, int cycle)
+    {
+        if (!Attr)
+        {
+            return;
+        }
+
+        long now = GC.GetAllocatedBytesForCurrentThread();
+        long bytes = _sinceLastSuspension < 0 ? 0 : now - _sinceLastSuspension;
+        _sinceLastSuspension = now;
+
+        int site = SiteOf(chip, channel, cycle < 0 ? 0 : cycle, BusTrace);
+        SiteCount[site]++;
+        SiteBytes[site] += bytes;
+        LineCount[CurrentLine]++;
+        LineBytes[CurrentLine] += bytes;
+        SuspensionBytes[bytes] = SuspensionBytes.GetValueOrDefault(bytes) + 1;
+        _site = site;
+
+        if (++_sampled % ChainSampleEvery == 0)
+        {
+            string chain = ChainOf();
+            Chains[chain] = Chains.GetValueOrDefault(chain) + 1;
+        }
+    }
+
+    void Enqueue(Chip chip, ISimContinuation continuation, long at, int cycle)
+    {
         var wake = new Wake(chip, continuation, at, cycle);
         _queue.Enqueue(wake, new Key(at, _arrival++));
-
-        if (Attr)
-        {
-            long now = GC.GetAllocatedBytesForCurrentThread();
-            long bytes = _sinceLastSuspension < 0 ? 0 : now - _sinceLastSuspension;
-            _sinceLastSuspension = now;
-
-            int site = SiteOf(chip, channel, cycle < 0 ? 0 : cycle, BusTrace);
-            SiteCount[site]++;
-            SiteBytes[site] += bytes;
-            LineCount[CurrentLine]++;
-            LineBytes[CurrentLine] += bytes;
-            SuspensionBytes[bytes] = SuspensionBytes.GetValueOrDefault(bytes) + 1;
-            _site = site;
-
-            if (++_sampled % ChainSampleEvery == 0)
-            {
-                string chain = ChainOf();
-                Chains[chain] = Chains.GetValueOrDefault(chain) + 1;
-            }
-            _ = allocatedBefore;
-        }
     }
 
     /// <summary>The M68000 frames of the live stack, innermost first: the suspended chain.</summary>
@@ -311,7 +417,7 @@ public sealed class Engine
     /// no suspension, no queue entry, no `Wake` object.</summary>
     internal void Inline(Chip chip, Channel channel, long instant, long afterSeq)
     {
-        if (channel.Id == Wires.Answer.Id)
+        if (channel.Id == Wires.Answer.Id && _cycle >= 0)
         {
             long at = BusTrace.AnswerInstant[_cycle];
             AdvanceTimeTo(at);
@@ -320,14 +426,60 @@ public sealed class Engine
             return;
         }
 
-        long next = Math.Min(instant, NextIplInstant(afterSeq));
-        if (next == long.MaxValue)
+        Arrive(chip, Math.Min(instant, NextRecordInstant(channel, afterSeq)));
+    }
+
+    /// <summary>The four-input shape resolved on the stack: whichever of the date and the present
+    /// wires comes first, the clock moves to it before the next statement runs.</summary>
+    internal void InlineEither(
+        Chip chip,
+        long instant,
+        Channel channel,
+        long afterSeq,
+        Channel second,
+        long secondSeq,
+        Channel third,
+        long thirdSeq,
+        Channel fourth,
+        long fourthSeq)
+    {
+        if (channel.Id == Wires.Answer.Id && _cycle >= 0)
+        {
+            Inline(chip, channel, instant, afterSeq);
+            return;
+        }
+
+        long next = Math.Min(instant, NextRecordInstant(channel, afterSeq));
+        if (second.Id != 0)
+        {
+            next = Math.Min(next, NextRecordInstant(second, secondSeq));
+        }
+
+        if (third.Id != 0)
+        {
+            next = Math.Min(next, NextRecordInstant(third, thirdSeq));
+        }
+
+        if (fourth.Id != 0)
+        {
+            next = Math.Min(next, NextRecordInstant(fourth, fourthSeq));
+        }
+
+        Arrive(chip, next);
+    }
+
+    /// <summary>A date and nothing else, resolved on the stack (`ClocksAsync`' charge).</summary>
+    internal void InlineUntil(Chip chip, long instant) => Arrive(chip, instant);
+
+    void Arrive(Chip chip, long instant)
+    {
+        if (instant == long.MaxValue)
         {
             throw new InvalidOperationException("a wake with no wire record after it and no date: nothing can resume the chip");
         }
 
-        AdvanceTimeTo(next);
-        chip.Clock = next;
+        AdvanceTimeTo(instant);
+        chip.Clock = instant;
     }
 
     /// <summary>Drains every wake, earliest first: the machine's own loop, with one chip in it.</summary>
@@ -344,7 +496,7 @@ public sealed class Engine
 
             wake.Chip.Clock = wake.Instant;
             Resumes++;
-            wake.Continuation();
+            wake.Continuation.MoveNext();
         }
     }
 
@@ -397,11 +549,13 @@ public sealed class Engine
     }
 
     /// <summary>The machine's own `Resume`, kept in its shape: a chip, the continuation of the frame that
-    /// suspended, and the queue's arrival number. Its allocation is part of what a suspension costs.</summary>
-    sealed class Wake(Chip chip, Action continuation, long instant, int cycle) : Entry(instant)
+    /// suspended, and the queue's arrival number. Its allocation is part of what a suspension costs —
+    /// and since #168 the continuation is the machine's `ISimContinuation`, so the `Wake` is the whole
+    /// of it.</summary>
+    sealed class Wake(Chip chip, ISimContinuation continuation, long instant, int cycle) : Entry(instant)
     {
         public Chip Chip { get; } = chip;
-        public Action Continuation { get; } = continuation;
+        public ISimContinuation Continuation { get; } = continuation;
 
         /// <summary>The trace cycle whose answer this wake carries, or −1 for a wire wake (IPL).</summary>
         public int Cycle { get; } = cycle;

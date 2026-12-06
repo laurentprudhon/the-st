@@ -4771,17 +4771,17 @@ public sealed partial class M68000
         bool memory = (op & 0x00C0) == 0x00C0;
         int kind = memory ? (op >> 9) & 0x3 : (op >> 3) & 0x3;
 
-        return (kind * 2 + (left ? 1 : 0)) switch
+        switch (kind * 2 + (left ? 1 : 0))
         {
-            0 => ShiftArithmeticRightAsync(op),
-            1 => ShiftArithmeticLeftAsync(op),
-            2 => ShiftLogicalRightAsync(op),
-            3 => ShiftLogicalLeftAsync(op),
-            4 => RotateThroughExtendRightAsync(op),
-            5 => RotateThroughExtendLeftAsync(op),
-            6 => RotateRightAsync(op),
-            _ => RotateLeftAsync(op),
-        };
+            case 0: return ShiftArithmeticRightAsync(op);
+            case 1: return ShiftArithmeticLeftAsync(op);
+            case 2: return ShiftLogicalRightAsync(op);
+            case 3: return ShiftLogicalLeftAsync(op);
+            case 4: return RotateThroughExtendRightAsync(op);
+            case 5: return RotateThroughExtendLeftAsync(op);
+            case 6: return RotateRightAsync(op);
+            default: return RotateLeftAsync(op);
+        }
     }
 
     /// <summary>

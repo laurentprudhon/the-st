@@ -5,15 +5,18 @@ The A/B variants are the machine's own files, linked straight from `src/` and ne
 variants do have to be different *code*:
 
   C  (Sync)   — the same instruction set with no async at all: every `await` is deleted, every
-                `ValueTask<T>` becomes `T` (a forwarder keeps its body, so its leaf's type is what it
-                returns), and the two real waits become direct device calls. `B - C` is then the price
-                of the state machine itself.
+                `SimTask<T>` becomes `T` (a forwarder keeps its body, so its leaf's type is what it
+                returns), every `SimTask` becomes `void`, and the waits become direct calls on the
+                bench's own sync verbs. `B - C` is then the price of the state machine itself.
   D  (Folded) — the same async code with the bus helpers folded into one leaf, so a bus cycle costs
                 one suspended frame instead of three. `A - D` was the price of the extra frames until
                 #62 landed the fold: since then A *is* folded and D is a control that must equal it.
                 To re-run the pre-#62 contrast, check the sources of record out of `115da43` first.
 
-Both are generated from the sources of record, so they cannot drift from the CPU they price.
+Both are generated from the sources of record, so they cannot drift from the CPU they price. The
+generator is a deletion, not a translation: where a shape has no meaning without a task (a `return` of
+one, a switch over tasks, a ternary of them), the code of record says it in statements — which is why
+`M68000.Instructions.cs`'s dispatch and its two line handlers read the way they do (#172).
 
     python3 gen.py            # writes Gen/Sync/ and Gen/Folded/
 """
@@ -24,20 +27,54 @@ import re
 HERE = pathlib.Path(__file__).resolve().parent
 SRC = HERE.parent.parent / "src" / "TheST.Machine" / "Cpu"
 
+# The class's own indent (4 spaces) for a method the stripper made `void`, and the line that closes its
+# body: every file in the core is `dotnet format`-clean, so this is exact. The pass runs *after* the
+# types are stripped, so the header it looks for is the one the stripper wrote.
+VOID_HEADER = re.compile(r"^    (?:static |internal |private |public )*void \w")
+
 
 def read(name: str) -> str:
     return (SRC / name).read_text()
 
 
 def strip_async(text: str) -> str:
-    text = re.sub(r"async ValueTask<([^>\n]+)> ", r"\1 ", text)
-    text = re.sub(r"ValueTask<([^>\n]+)> ", r"\1 ", text)
-    text = re.sub(r"async ValueTask ", "void ", text)
-    # a bare `ValueTask` is a wrapper's signature: #62's forwarders have no `async` to strip, and
-    # their leaf is synchronous here, so the return type follows it
-    text = re.sub(r"\bValueTask ", "void ", text)
+    # #168 replaced the BCL's `ValueTask` with the machine's own `SimTask`: the coroutine is a struct
+    # with a state-machine builder, and the variant's rule is unchanged — a value-returning call keeps
+    # its value, a void one becomes `void`. The `await` keyword goes last, and the two wait shapes are
+    # rewritten to the bench's sync verbs *before* it (a discarded awaiter would never move the clock).
+    text = text.replace("await WaitFor(", "WaitForSync(")
+    text = text.replace("await WaitUntil(", "WaitUntilSync(")
+    text = re.sub(r"async SimTask<([^>\n]+)> ", r"\1 ", text)
+    text = re.sub(r"(?<![\w.])SimTask<([^>\n]+)> ", r"\1 ", text)
+    text = re.sub(r"async SimTask ", "void ", text)
+    text = re.sub(r"(?<![\w.])SimTask ", "void ", text)
     text = text.replace("await ", "")
     return text
+
+
+def void_returns(text: str) -> str:
+    """C# has no void-valued expressions, and variant C's methods are all void: a `return E;` inside
+    one is not a statement the compiler accepts. It becomes `{ E; return; }` — the block keeps the
+    exit inside an `if (...) return E;` and is legal wherever the `return` was — and `return default;`
+    (a task that is nothing) becomes a bare `return;`. Nothing is rewritten in a method that still
+    returns a value, which is why this pass reads the header indent rather than the whole file."""
+    lines = text.split("\n")
+    out: list[str] = []
+    i = 0
+    while i < len(lines):
+        line = lines[i]
+        if VOID_HEADER.match(line) and "(" in line and "=>" not in line:
+            out.append(line)
+            i += 1
+            while i < len(lines) and lines[i] != "    }":
+                body = re.sub(r"\breturn default;", "return;", lines[i])
+                body = re.sub(r"\breturn (?!;)(.+?);", r"{ \1; return; }", body)
+                out.append(body)
+                i += 1
+            continue
+        out.append(line)
+        i += 1
+    return "\n".join(out)
 
 
 def main() -> None:
@@ -52,14 +89,8 @@ def main() -> None:
     # ---- C: no async at all ----------------------------------------------------------------
     sync: dict[str, str] = {}
     for name, t in text.items():
-        t = t.replace(
-            "await WaitFor(long.MaxValue, Wires.Answer, _answerSeq);",
-            "Engine.Inline(this, Wires.Answer, long.MaxValue, _answerSeq);   // the device answers on this stack",
-        ).replace(
-            "await WaitFor(takeable ? Clock + 4 * TicksPerCpuClock : long.MaxValue, Wires.Ipl, seq);",
-            "Engine.Inline(this, Wires.Ipl, takeable ? Clock + 4 * TicksPerCpuClock : long.MaxValue, seq);",
-        )
-        t = strip_async(t).replace("_ = Run();", "Run();")
+        t = strip_async(t)
+        t = void_returns(t).replace("_ = Run();", "Run();")
         sync[name] = renamed(t, "TheST.Machine.Cpu.Sync")
 
     # ---- D: the folded shape, which since #62 *is* the shape of record ----------------------
