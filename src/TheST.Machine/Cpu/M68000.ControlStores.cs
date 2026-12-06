@@ -1180,29 +1180,28 @@ public sealed partial class M68000
     }
 
     /// <summary>
-    /// A long operation: the row's primary cell, run **once at thirty-two bits**, and the cell's mask
-    /// into the status word.
-    /// <para>The die runs two word passes and updates the flags twice — `roml1`'s `sr_nzvc` then
-    /// `roml2`'s `sr_nzvc_u`, the column-1 doubling. This core runs the same operation in one pass
-    /// because the two are equivalent — FINDINGS row 79 measured it, and the flag rules are unchanged:
-    /// X, N, V and C from the result, Z on the whole thirty-two bits. It was measured the other way
-    /// too: two passes cost **+0.35 ms** of the desktop window against the parent (bar +0.3,
-    /// `runs/20261206T213230Z/shape`), so the two-cell form is transcribed in the table and run as one
-    /// pass here.</para>
-    /// <paramref name="inhibitCcr"/> is the `INHCC` line — an address-register destination moves no
-    /// flags (`romm1` has no `sr_` call at all).
+    /// A long operation: **two passes through the same row**. The low word rides column 2; the high word
+    /// rides column 3 in the arithmetic rows (`addc`/`subc` — the carry in) and column 2 again in the
+    /// logical ones (`rorl3`'s `alu_and`, nothing to carry) — the row's function set showing through —
+    /// and the second pass writes the `_u` form of the cell's mask: N and Z, Z clear-only.
+    /// <para>That pair is `roml1`'s `sr_nzvc` then `roml2`'s `sr_nzvc_u` in the listing, and the two cells
+    /// of the table (columns 2 and 3, or column 1's doubling) are what the die actually runs. Its cost is
+    /// measured where it is decided: `docs/handoffs/the-st-91-after-the-datapath.md` §2 carries the A/B,
+    /// and the numbers there are the ones to quote — the first reading (+0.35 ms) was taken while another
+    /// worktree's boot held a core.</para>
+    /// <para><paramref name="inhibitCcr"/> is the `INHCC` line — an address-register destination moves no
+    /// flags (`romm1` has no `sr_` call at all).</para>
     /// </summary>
     uint AluWide(AluRow row, uint source, uint destination, bool inhibitCcr = false)
     {
-        (AluOp op, ushort flags) = AluCell(row, AluColumn.Two);
-        _aluWidth = 2;                                     // i=.l — one pass, the whole cell
-        RunCell(op, source, destination);
+        _aluWidth = 1;
+        Alu(row, AluColumn.Two, Low16(source), Low16(destination), inhibitCcr: inhibitCcr);
+        uint low = _aluo;
 
-        if (!inhibitCcr)
-        {
-            FlagWrite(flags);
-        }
+        AluColumn second = row is AluRow.R2 or AluRow.R5 or AluRow.R6 ? AluColumn.Three : AluColumn.Two;
+        Alu(row, second, High16(source), High16(destination), finish: true, inhibitCcr: inhibitCcr);
 
+        _aluo = Merge16_32(_aluo, (ushort)low);
         return _aluo;
     }
 
