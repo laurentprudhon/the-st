@@ -58,9 +58,9 @@ mix are applied inside Sound. The Emulator only resamples and captures; the host
 | field | value |
 |---|---|
 | grid | **250 kHz**, one entry per PSG tick (4 µs = 128 machine ticks) |
-| frame length | **5 000 entries** in a 20.000 ms frame; a count field carries the 60/71 Hz modes |
+| frame length | **5 008 entries** in one frame — 641 024 ticks, the GSTMCU's VBL period (20.032 ms); a count field carries the 60/71 Hz modes |
 | entry | **16-bit signed stereo, interleaved** (`L`, `R`); 4 bytes an entry |
-| block size | 20 000 bytes a frame |
+| block size | 20 032 bytes a frame |
 | stamp | the block's **first machine tick** (the 32 MHz timebase) and its **sample count** |
 
 The grid is the PSG's own fastest semantic edge: the envelope counter runs at `32 × fE`, whose maximum
@@ -78,7 +78,14 @@ are held for five entries at 50 kHz, forty at 6.25 kHz.
   new state; 2 MHz would be eight times the data for the same counters; 50 kHz would alias every PSG
   tone above 25 kHz (125 kHz folds to 25 kHz).
 - **It is exact in the machine's timebase.** 4 µs = 128 ticks of the 32 MHz oscillator, so a frame is
-  exactly 5 000 entries and the block's stamp is an integer.
+  exactly 5 008 entries and the block's stamp is an integer.
+
+> **Correction — 2026-12-06 (#173, the owner's ruling).** The table above said *5 000 entries in a 20.000 ms
+> frame, 20 000 bytes* — ADR 0001's idealisation. The frame is the **GSTMCU's vertical-sync period**,
+> 313 lines = 641 024 ticks = 20.032 ms (49.92 Hz); 641 024 ÷ 128 = **5 008 entries**, exact on the 250 kHz
+> grid, and the block is 20 032 bytes. The word rate of §4.2 is no longer 1 000 a frame at 50 kHz: it is
+> **1 001.6** (1 001 or 1 002), exact over five frames — which is what the hardware does. §8.1's D2 is
+> restated to the five-frame aggregate.
 
 ### 2.3 The frame contract
 
@@ -106,18 +113,12 @@ period and the capture pipeline are #12's; the stamp is #26's.
 >   geometry and answers `Picture = null` in mono — never a colour buffer relabelled 640 × 400, never an empty
 >   picture pretending to be one; `check-view`'s raster row writes `$FF8260` both ways to say so, and the
 >   enum mirror is guarded by reflection.
-> - **The two stamps are two grids, and the design's "one frame" is not exact.** A frame is the GSTMCU's
->   vertical-sync period in the silicon — **313 lines = 160 256 clocks = 20.032 ms, 49.92 Hz**
->   (`research/gstmcu-silicon-implementation.md` §5.3), i.e. 641 024 ticks on this model's 32 MHz — and that
->   is the grid the picture completes on. The block completes on ADR 0001's **640 000-tick / 20.000 ms**
->   idealisation, which the ADR chose by name "in exchange" for integral sample counts (5 000 entries at
->   250 kHz; on hardware none of the four rates is integral per frame). The two name the same frame for a
->   run's first **148** frames; from the 149th the picture trails one frame, one more every **626**
->   (641 024 ÷ 1 024), and at a host's 640 000-tick boundary the raster is whole in only **227** of those 626
->   and mid-paint in the other 399. **#173** is the owner's question — which definition the machine's frame
->   should carry, and what the block and D2 become if it is the VBL period (5 008 entries a frame, which is
->   exact at 250 kHz, and 1 001.6 words a frame at 50 kHz, which is not); the host's pairing and pacing stay
->   #12's.
+> - **The two stamps are one frame.** A frame is the GSTMCU's vertical-sync period — **313 lines = 160 256
+>   clocks = 20.032 ms, 49.92 Hz**, i.e. 641 024 ticks (`research/gstmcu-silicon-implementation.md` §5.3) —
+>   and both halves complete on it (#173, the owner's 2026-12-06 ruling): the picture at 488 696 into the
+>   frame, the block at its end. So the snapshot's stamps are equal for ever, and `check-view` asserts it
+>   at frames 148, 149, 775 and 1 401 — the four where the old two-grid build diverged. The host's pairing is
+>   therefore trivial, and the pacing stays #12's.
 > - **A snapshot refuses before the first frame.** `BlockFirstTick` and `FrameFirstTick` are −1 until a
 >   frame ends, and the projection answers `null` — "no frame yet", never a zero-length block or a
 >   blank picture.
@@ -243,10 +244,12 @@ catalogue's row.
 ### 4.2 The sample clock
 
 The divider runs from `SCLK`, the 8 MHz sound clock: `÷160` = 50 kHz, `÷320` = 25 kHz, `÷640` =
-12.5 kHz, `÷1 280` = 6.25 kHz. The model's idealised 8 MHz makes the counts exact: 1 000 / 500 / 250 /
-125 words a frame in stereo. One vocabulary correction: the counter is **word-addressed** (21 bits,
-word-aligned), so the 50 kHz top rate advances **1 000 words = 2 000 bytes** a frame in stereo and
-500 words in mono. D2's "1 000" is the sample/word count, not a byte count (§8.1).
+12.5 kHz, `÷1 280` = 6.25 kHz. The model's idealised 8 MHz makes the periods exact integers; since #173 the
+frame's count is the hardware's own **1 001.6 / 500.8 / 250.4 / 125.2**, exact over five frames (5 008 /
+2 504 / 1 252 / 626). One vocabulary correction: the counter is **word-addressed** (21 bits,
+word-aligned), so the 50 kHz top rate advances **1 001.6 words = 2 003.2 bytes** a frame in stereo and half
+that in mono (1 001 or 1 002 words a frame; 5 008 over five). D2's count is the sample/word count, not a
+byte count (§8.1).
 
 > **Added — 2026-12-04 (#158, the build).** The requester is `Sound`'s coroutine and its state, and
 > four things this section did not say are now facts of the model:
@@ -494,9 +497,10 @@ The dated corrections this design lands:
 ### 8.1 D2 — the counter
 
 The acceptance test of #26: with a DMA frame playing at the top rate, the SCU's sound address counter
-advances exactly **N × 1 000 words** over N frames, with no drift. The test is joint — Sound's `SREQ`
+advances exactly **5 008 words over five frames** (1 001.6 a frame — the per-frame count is the hardware's
+1 001 or 1 002, and the fraction never accumulates), with no drift. The test is joint — Sound's `SREQ`
 and FIFO demand drive the SCU's counter — and it is the only row that proves the requester and the
-memory slot agree. The byte count at 50 kHz stereo is 2 000 a frame; the "1 000" is the sample/word
+memory slot agree. The byte count at 50 kHz stereo is 2 003.2 a frame; the count is the sample/word
 count, and the design corrects the ticket's "bytes" wording.
 
 ### 8.2 `check-sound` — the per-part rows, and the witness
@@ -510,7 +514,7 @@ The owner's ruling is D2 **plus a `check-sound` row per part, with a witness**:
 | divider | the four rates from `SCLK`; the word counts of §4.2 |
 | Microwire | the 11-bit frame, the mask rotation, the abort, the 11 µs latch and the 16 µs read-back |
 | LMC | the eight functions (six wired), the volume/fader ladder, the 100 dB mute, the 6.8 nF tone corners, the selector/DMA mix — the datasheet values of §5.3 |
-| block | 5 000 entries, the stamp, the frame snapshot, the mono/stereo split |
+| block | 5 008 entries in the VBL frame, the stamp, the frame snapshot, the mono/stereo split |
 
 Every row is derived from the design's own arithmetic, not from an emulator. Hatari stays the mix
 cross-check (#155), never the gate's oracle.
@@ -550,6 +554,13 @@ cross-check (#155), never the gate's oracle.
 > sounds**, the copies append no record and the new `min(sample, boundary)` date arms nothing the old
 > `_nextSample` date did not — so the pair cannot move, and it is quoted rather than assumed because both
 > changes sit in the chips' own paths.
+>
+> **#173 moved it, and the owner blessed that too.** The frame is now the GSTMCU's VBL period — 313 lines =
+> 641 024 ticks — where this section's two pairs were measured on ADR 0001's 640 000; every frame-stamped
+> instant moves, and both files move together. `abaa6970…` / `781ad6cc…`, desktop 787, 6 203 508
+> instructions and 14 730 751 bus cycles against **`362c38c1…` / `31a1b403…`**, desktop **786**, **6 207 381**
+> instructions and **14 740 074** bus cycles, 39 142.8 pops a frame (`runs/20261206T220012Z`). The bar in
+> `scripts/cpu-shape-check.sh` carries the same paragraph; the witness goldens were re-blessed with it.
 
 ## 9. What is not modelled
 

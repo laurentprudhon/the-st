@@ -1,17 +1,5 @@
 # the-st — next: #178, the desktop's picture — the witness #165 needs, and why it is not the desktop yet
 
-> **EXECUTED — #178 is CLOSED (2026-12-06).** The four questions are answered and the paint is fixed;
-> the record is `docs/handoffs/the-st-178-after-the-witness.md` and the closure comment on the ticket.
-> Commits: `df9bf5a` (`check-picture`, 128 000 pixels), `f6a6caa` (the paint takes its own group's four
-> words — `MD` is the data bus; picture `68e13082…` → `ccdf5c1b…`, pair **unchanged**), `35b856e`
-> (`boot --screen-out`), `e4459b7` (`boot --click`), plus the after-record. Gate `runs/20261206T222154Z`
-> **PASS**, G8 6.00 ms of 6.66, `check-picture` 10 `ok`.
-> **The brief's own §2 Q1 layout is wrong** ("40 bytes a plane"): the ST line is group-interleaved,
-> `base + line*160 + (x/16)*8 + plane*2` — that was the 23.6 % hand-decode disagreement, not the paint.
-> **#165 is still held**, now on a *guest* defect: the AES's `v_gtext`/`vro_cpyfm` draw nothing into the
-> screen (#182), so `--click 30 6` reaches the menu bar with the button down and the AES draws
-> nothing. The flip by itself no longer moves the picture at all (`ccdf5c1b…` with and without it).
-
 **Repo**: worktree `/opt/data/the-st-wt/165-decode` carries the work; `origin/main` is `a9eadfa` at
 writing, **2026-12-06**, host `870297b033e658`. Every number below was taken on `906da9b` (the tip
 `#165`'s brief names) unless it says otherwise, at load 1.1–3.3; re-take on the tip you name — `main`

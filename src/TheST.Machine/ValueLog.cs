@@ -186,29 +186,6 @@ public sealed partial class ValueLog
         return index;
     }
 
-    /// <summary>
-    /// The last record with a sequence number less than <paramref name="seq"/>, or -1. The counterpart
-    /// of <see cref="IndexAfter"/> for a reader walking *back* from a record it was handed: "the words
-    /// that were on the wire before this one" is a sequence question, never an instant question, when
-    /// the wire is shared by two drivers (the data bus carries the video fetch and every bus read).
-    /// </summary>
-    public int IndexBefore(long seq)
-    {
-        OnCursor(seq);
-        if (_count == 0 || _records[_head].Seq >= seq)
-        {
-            return -1;
-        }
-
-        int index = _count - 1;
-        while (index > 0 && _records[(_head + index) & _mask].Seq >= seq)
-        {
-            index--;
-        }
-
-        return index;
-    }
-
     /// <summary>Whether a record was appended after the given sequence number — the subscription test.</summary>
     public bool HasRecordAfter(long seq) => _count > 0 && _records[(_head + _count - 1) & _mask].Seq > seq;
 

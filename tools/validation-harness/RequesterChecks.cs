@@ -113,31 +113,35 @@ internal static class RequesterChecks
     {
         Console.WriteLine("the divider — `SAMPMOD` ÷ 160/320/640/1 280, and a frame's count at each");
 
-        (int Code, int Hertz, long Ticks, long PerFrame)[] rates =
+        // The VBL frame is 641 024 ticks (`Ticks.Frame`), not the 640 000 the model used to carry, so a
+        // frame's sample count is no longer round: 641 024 ÷ 640 is 1 001.6. **Five** frames are exact at
+        // every rate — 641 024 × 5 = 3 205 120, which is 5 008 / 2 504 / 1 252 / 626 periods — and that is
+        // what the divider is held to; the per-frame count is the hardware's own 1 001-or-1 002, printed.
+        (int Code, int Hertz, long Ticks, long PerFive)[] rates =
         [
-            (3, 50_000, 640, 1_000),
-            (2, 25_000, 1_280, 500),
-            (1, 12_500, 2_560, 250),
-            (0, 6_250, 5_120, 125),
+            (3, 50_000, 640, 5_008),
+            (2, 25_000, 1_280, 2_504),
+            (1, 12_500, 2_560, 1_252),
+            (0, 6_250, 5_120, 626),
         ];
 
-        foreach ((int code, int hertz, long ticks, long perFrame) in rates)
+        foreach ((int code, int hertz, long ticks, long perFive) in rates)
         {
             var bench = new Bench();
             bench.Mode(900, code);
             bench.Program(100, Base, LongTop);
             bench.Enable(EnableAt);
 
-            // one frame, plus 500 ticks of slack for the answer's own latency: the count is the
-            // frame's, and the slack cannot buy a sample (the period is at least 640)
-            bench.RunTo(EnableAt + 640_000 + 500);
+            // five frames, plus 500 ticks of slack for the answer's own latency: the count is the
+            // frames', and the slack cannot buy a sample (the period is at least 640)
+            bench.RunTo(EnableAt + (5 * 641_024) + 500);
 
-            Check(bench.Sound.SampleTicks == ticks && bench.Sound.SamplesDrained == perFrame
+            Check(bench.Sound.SampleTicks == ticks && bench.Sound.SamplesDrained == perFive
                   && bench.Sound.Underruns == 0,
-                $"code {code} is {hertz / 1000.0:N2} kHz — {ticks} ticks a sample, {perFrame} a frame",
+                $"code {code} is {hertz / 1000.0:N2} kHz — {ticks} ticks a sample, {perFive:N0} over 5 frames ({perFive / 5.0:N1} a frame)",
                 $"SamplesDrained {bench.Sound.SamplesDrained}, SampleTicks {bench.Sound.SampleTicks}, " +
-                $"{bench.Sound.Underruns} underrun(s) over one 20.000 ms frame " +
-                $"(32 000 000 ÷ {hertz} = {32_000_000L / hertz})");
+                $"{bench.Sound.Underruns} underrun(s) over five 20.032 ms frames " +
+                $"(32 000 000 ÷ {hertz} = {32_000_000L / hertz}; 5 × 641 024 ÷ {ticks} = {5 * 641_024 / ticks})");
         }
         Console.WriteLine();
     }
@@ -235,7 +239,7 @@ internal static class RequesterChecks
 
     static void TheCounterHasNoDrift()
     {
-        Console.WriteLine("D2 — the System Control Unit's counter advances 1 000 words a frame, with no drift");
+        Console.WriteLine("D2 — the System Control Unit's counter advances 5 008 words over 5 frames — 1 001.6 a frame, no drift");
 
         var bench = new Bench();
         bench.Mode(900, 3);
@@ -244,26 +248,41 @@ internal static class RequesterChecks
 
         long previous = 0;
 
-        for (int frame = 1; frame <= 3; frame++)
+        long perFrameLow = long.MaxValue;
+        long perFrameHigh = 0;
+
+        for (int frame = 1; frame <= 5; frame++)
         {
-            bench.RunTo(EnableAt + (frame * 640_000) + 500);
+            bench.RunTo(EnableAt + (frame * 641_024) + 500);
 
             long samples = bench.Sound.SamplesDrained;
             long fetched = bench.Scu.SoundFetches;
             uint counter = bench.Scu.SoundAddress;
 
-            Check(samples == frame * 1_000 && bench.Sound.Underruns == 0,
-                $"over {frame} frame(s) the divider took {(samples - previous):N0} sample(s) — 1 000 a frame, exactly",
-                $"{samples:N0} sample(s), {samples - previous:N0} in the last frame, " +
+            perFrameLow = Math.Min(perFrameLow, samples - previous);
+            perFrameHigh = Math.Max(perFrameHigh, samples - previous);
+
+            Check((samples - previous) is 1_001 or 1_002 && bench.Sound.Underruns == 0,
+                $"frame {frame} of the five took {(samples - previous):N0} sample(s) — 640-ticks a sample against 641 024 is 1 001.6",
+                $"{samples:N0} sample(s) so far, {samples - previous:N0} in this frame, " +
                 $"{bench.Sound.Underruns} underrun(s)");
 
-            Check(counter - Base == 2 * fetched && fetched == samples + bench.Sound.FifoOccupancy,
-                $"and the counter walks 2 bytes a fetch — ${counter:X6} after {frame} frame(s), the FIFO's {bench.Sound.FifoOccupancy} word(s) of lookahead the only gap",
-                $"counter ${counter:X6} = base ${Base:X6} + 2 × {fetched} fetch(es); " +
+            // The frame is (LongTop − Base) / 2 words long and the counter reloads at its top, so five
+            // frames' worth of fetches wrap: the counter is the *current* frame's position, not a total.
+            long frameWords = (LongTop - Base) / 2;
+
+            Check(counter - Base == 2 * (fetched % frameWords) && fetched == samples + bench.Sound.FifoOccupancy,
+                $"and the counter walks 2 bytes a fetch, reloading at the frame's top — ${counter:X6} after {frame} frame(s), the FIFO's {bench.Sound.FifoOccupancy} word(s) of lookahead the only gap",
+                $"counter ${counter:X6} = base ${Base:X6} + 2 × ({fetched} mod {frameWords}); " +
                 $"{samples:N0} drained + {bench.Sound.FifoOccupancy} held");
 
             previous = samples;
         }
+
+        Check(bench.Sound.SamplesDrained == 5_008 && perFrameLow == 1_001 && perFrameHigh == 1_002,
+            "and five frames are exact — 5 008 words, 1 001.6 a frame: the fraction never accumulates",
+            $"{bench.Sound.SamplesDrained:N0} sample(s) over five frames; the frames alternate {perFrameLow} and " +
+            $"{perFrameHigh} (641 024 ÷ 640 = 1 001.6, and 5 × 641 024 = 3 205 120 = 5 008 × 640)");
 
         Check(bench.Sound.RequestEdges <= (2 * bench.Sound.SamplesDrained) + 8,
             "the level carries at most two records a sample — a refill's fall and the drain's rise, never a per-tick edge",
@@ -273,7 +292,7 @@ internal static class RequesterChecks
 
         Check(bench.Sound.FifoOccupancy <= Depth && bench.Sound.SlotOverruns == 0,
             "the FIFO's occupancy never grows — N frames leave it where they found it",
-            $"{bench.Sound.FifoOccupancy} word(s) held after three frames, " +
+            $"{bench.Sound.FifoOccupancy} word(s) held after five frames, " +
             $"{bench.Sound.SlotOverruns} grant(s) into a full FIFO");
         Console.WriteLine();
     }

@@ -170,25 +170,29 @@ EXPECT_MAME_FILES=127
 # **6 203 508** instructions (main's 6 203 510, two fewer), 39 077.2 pops a frame — one cause, the
 # boot's one illegal word (`0x7300`, EmuTOS's NatFeats probe) taking vector 4 now. `#81`'s session
 # re-ran the boot on its own tree and reproduced the pair byte for byte.
-# **Moved by `#177` on 2026-12-06, and blessed by the owner the same day** (*"ok merge"*, asked with
-# both trees' boots and the gate's stamp `runs/20261206T212740Z`). `#164`'s tip read
-# **`abaa6970… / 781ad6cc…`**; the merged tree reads **`998610ee… / e2b4fd2b…`**. One cause,
-# measured: `VideoBase` masked `0xFE` on all three latches and lost `A16`, so the video fetch read
-# 64 K below the screen (TOS wrote `$0F`/`$80`/`$00` for `_v_bas_ad` `$0F8000`; the counter fetched
-# `$0E8000`), and the `MD` words the digest folds are the different words there. **Everything else is
-# identical**: `frames_to_desktop` 787, `instructions` 6 203 508, 14 730 751 bus cycles, 36 615 308
-# pops (39 077.2 a frame), `batches` 21 791 253, the scripted traces byte-identical, and the boot's
-# per-wake chain re-blessed in `a6dcddf` (4 035 901 wakes either way, top rung `3025619d…`, the ladder
-# first moving at frame 12). The picture — which no row had ever compared — is the desktop now.
-EXPECT_DIGEST=998610ee
-EXPECT_STREAM=e2b4fd2b
-EXPECT_DESKTOP=787
+# **Moved by `#173` on 2026-12-06 — the frame itself, and blessed with the ticket's ruling.** The frame is
+# the GSTMCU's vertical-sync period now: 313 lines = 641 024 ticks (20.032 ms, 49.92 Hz), where ADR 0001
+# had chosen 640 000 (20.000 ms) for integral sample counts. Every frame-stamped instant moves, so both
+# files move together — this is not the empty-batch signature of #160/#171. `main`'s tree before it
+# (`998610ee… / e2b4fd2b…` — #177's pair, the tree this rebased onto; desktop 787, 6 203 508
+# instructions, 14 730 751 bus cycles, 39 077.2 pops) against this one: **`6ab0d3ca… / 7e1efb50…`**,
+# desktop executed **786**, **6 207 381** instructions (+3 873), **14 740 074** bus cycles (+9 323),
+# 39 142.8 pops a frame (2.49 a bus cycle, unchanged — the guest's bill, not the emulator's). The
+# one-frame desktop move is the frame's own: 787 × 20.000 ms and 786 × 20.032 ms are the same 15.74 s.
+# The witness goldens moved with it, both re-blessed by the session with the summary quoted:
+# `boot-scu-wakes.txt` 4 035 901 → 4 042 404 wakes over 100 frames (rung 1 `c1f0902d…`, rung 100
+# `5d6f8bc2…`; the count was #173's, the top rung moved again when #177's fetch landed under it) and
+# `boot-mfp-wakes.txt` 129 800 → 130 004 (the ladder first moved at frame 1); both scripted shas re-blessed.
+EXPECT_DIGEST=6ab0d3ca
+EXPECT_STREAM=7e1efb50
+EXPECT_DESKTOP=786
 G8_SLACK=0.3
 # The owner's word of 2026-12-05, "move the G8 gate to 6.66 ms (3 x realtime)": the child's median
-# desktop frame must be within G8_SLACK of its parent's and never above this. 6.66 ms is a third of the
-# 20 ms frame; the machine reads 5.58–5.64 ms median on a quiet host (ten alternating pairs, 2026-12-05),
-# and the 6.0 it replaces was inside this host's own load. Before the async campaign (#168/#169) it was 12.0.
-G8_BUDGET=6.66
+# desktop frame must be within G8_SLACK of its parent's and never above this. The rule is a third of the
+# frame; the number printed is 6.68 since #173 made the frame 20.032 ms (it read 6.66 while the frame was
+# ADR 0001's 20.000). The machine reads 5.3–5.6 ms median on a quiet host (alternating pairs, 2026-12-05/06),
+# and the 6.0 the rule replaced was inside this host's own load. Before the async campaign (#168/#169) it was 12.0.
+G8_BUDGET=6.68
 # The freeze test's mode: `audit` while the surface is still the pre-#85 one (a divergence list is
 # reported and the row passes), `freeze` once #85 lands — and the commit that makes the surface ADR
 # 0015 §1's flips this word, so a later rename can never pass as "mid-conversion". Flipped 2026-11-26:

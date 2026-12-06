@@ -40,7 +40,7 @@ are the Microwire link (`research/ste-super-hires.md`).
 | Arrives as | Wire | Rate | How Video treats it |
 |---|---|---|---|
 | **group delivery** | `LOAD`+`DCYC` | 4 000/frame | **subscription** (class 1): the only thing that starts the shifter |
-| **payload** | `MD0–MD15` | 16 000 records/frame | sampled **by sequence, from the group record backwards** — four records, never subscribed (the correction below) |
+| **payload** | `MD0–MD15` | 16 000 records/frame | sampled at the delivery instant, never subscribed |
 | display window | `DE` | 400 records (200 asserting + 200 releasing) / 200 assert counts | **level read** at each group delivery in the build (`ValueAt`), which is one wake fewer than a subscription and is what `BLANK` gets; the design's "subscription" wording is the same information, not a different rate. Owner's ruling of 2026-11-13 fixed the record count (`crossings.md` §2) |
 | blanking | `BLANK` | 313 records | **level read at the pixel's instant**: `BLANK` asserted paints nothing |
 | register writes | `CS` on the Shifter | ~10 idle → 939 in a raster demo | **subscription**, one per write |
@@ -49,23 +49,6 @@ are the Microwire link (`research/ste-super-hires.md`).
 **Video takes exactly three subscriptions and declares no `nextDeadline`.** Every iteration is ended by
 a read or a write (ADR 0008 invariant 3), so there is nothing for the assertion to catch; its output is
 phase and its state changes on deliveries, selects and levels.
-
-> **Correction — 2026-12-06 (ticket #178, the desktop witness).** The payload row above said "sampled at the
-> delivery instant", and the build read the four words as *the last four `MD` records at or before the group's
-> instant* (`IndexAtOrBefore(instant) - 3`). That is wrong whenever anything else drives the bus in the same
-> 500 ns: `MD0–MD15` is the **data bus**, and every CPU read — and an interrupt acknowledge — writes a record
-> on it too (`SystemControlUnit.PerformBusCycle`). The group's four records are then not the last four at the
-> instant, and the paint shifts its planes by the intruder's position: measured on the blessed tree, **29.8 %
-> of the desktop's window (19 074 of 64 000 pixels)** was painted from another record's data, stable across
-> runs and different between two trees that differ only in how many bus reads the guest performs.
->
-> The four words are a **sequence** question, not an instant question: the System Control Unit writes the four
-> words and then the group record in one step, so the four records immediately before the group record are
-> always the fetch's, whatever shares the instant. `ValueLog.IndexBefore(seq)` is that read, and
-> `check-picture` (`#178`) is the row that says the paint is the screen, pixel for pixel, at two bases —
-> 128 000 pixels, green, and red when the base loses `A16` or the group's words are taken from the wrong index.
-> The fix moves **no record**: `run.digest`/`run.stream` are unchanged (998610ee… / e2b4fd2b… on the #177 tip),
-> and only the picture moves (`68e13082…` → `ccdf5c1b…`).
 
 **Per-line work is `DisplayBytes / 4` deliveries** — 20 on a low-res line, 20 in medium (80 words),
 10 in mono. Nothing here is precomputed at the line boundary. *(The `40` this line carried until
@@ -267,9 +250,10 @@ counter anchors, ≤ 939 register writes in the worst raster demo.
 > that reads `ColourScreen` at its own frame boundary gets a mixture on 399 of every 626 frames — and the
 > reason is the definition of a frame itself:
 > A frame is the GSTMCU's vertical-sync period in the silicon — 313 lines, 641 024 ticks, 20.032 ms, 49.92 Hz
-> (`research/gstmcu-silicon-implementation.md` §5.3) — while the host's 640 000-tick frame is ADR 0001's
-> idealisation; measured by `check-view`, and #173 is the owner's question of which definition the machine
-> should carry.
+> (`research/gstmcu-silicon-implementation.md` §5.3) — and since #173 (the owner's 2026-12-06 ruling) it is
+> the machine's frame too: `Ticks.Frame` is 641 024, the picture's stamp and the block's are equal for ever,
+> and a host's boundary is the raster's own frame end. ADR 0001's 640 000-tick / 312.5-line idealisation is
+> withdrawn.
 >
 > **And it is the colour raster's picture only.** `Frame` is 840 × 284, the low/medium-res raster. High res
 > drives the SM124's **640 × 400** on its own document clock (~71 Hz, palette bypassed, border always black),
@@ -299,9 +283,10 @@ counter anchors, ≤ 939 register writes in the worst raster demo.
    from this ticket; the debug re-derivation is written with #10 and reported, never gated (frames are
    still never compared).
 4. **Mono timing under the fixed 50 Hz time base.** The screen format is decided (640×400, no border);
-   how the high-res raster's line and frame counts sit in ADR 0001's 640 000-tick frame is not, because
-   the skeleton paints low res. A mono-display ticket reopens it, with the SM124's ~71 Hz raster named
-   as the reference.
+   how the high-res raster's line and frame counts sit in the machine's frame is not, because the model
+   paints low res. #180 reopens it, with the SM124's ~71 Hz raster named as the reference, and the
+   high-res raster's own line and frame counts are that ticket's first question — the model's own
+   timebase has one frame (313 lines) and high res is not it.
 5. **`$FF8920`/`$FF8921` (SAMPMOD)** is decoded inside the Shifter in the reconstruction and listed as
    the System Control Unit's in `design/subsystems-spec.md` §1. It is Sound's business (#26), recorded here so the
    Microwire ruling does not look like it left a hole.

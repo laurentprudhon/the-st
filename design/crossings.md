@@ -10,8 +10,11 @@ Under ADR 0006 the engine has no "wake" call: a queue ordered by instant, filled
 by **subscriptions** — pending undated reads, fired by the writer's record. This table is the set of
 subscriptions the machine is allowed to have, so it is also the bound on the queue's insertion rate.
 
-Frame = 640 000 ticks = 20.000 ms = 312.5 lines of 2 048 ticks (512 CPU cycles), 50.000 Hz. Keepers of
-counters round to 313 lines. **× 50 converts per-frame to per-second.**
+Frame = **641 024 ticks** = 20.032 ms = **313 lines** of 2 048 ticks (512 CPU cycles), 49.92 Hz — the
+GSTMCU's vertical-sync period (`research/gstmcu-silicon-implementation.md` §5.3; ADR 0001's dated
+correction of 2026-12-06, #173). The 640 000-tick / 312.5-line / 50.000 Hz frame this line carried until
+then was the idealisation. **× 49.92 converts per-frame to per-second** (22 000 frames a second is 1.3 %
+off; nothing counts a second in frames).
 
 > ### Correction — 2026-11-11 (ticket #31, owner's ruling)
 >

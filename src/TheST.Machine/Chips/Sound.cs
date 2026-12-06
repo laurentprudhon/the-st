@@ -151,7 +151,13 @@ public sealed class Sound : Chip
     // or per-sample record: the counters and the DMA clock are advanced arithmetically and committed
     // as this block (`design/sound-path.md` §2, §6.2–§6.3).
 
-    /// <summary>One entry per PSG tick — 5 000 in a 20.000 ms frame (640 000 ÷ 128), exactly.</summary>
+    /// <summary>
+    /// One entry per PSG tick — **5 008 in one frame** (641 024 ÷ 128, the GSTMCU's VBL period), exactly.
+    /// The count is no longer a round 5 000: ADR 0001's 20.000 ms frame was chosen for that roundness, and
+    /// the owner's ruling of 2026-12-06 (the frame is the silicon's VBL period) gives the exact
+    /// 641 024 ÷ 128 = 5 008 instead — still integral on the 250 kHz grid, which is the one grid the
+    /// sound must stay exact on.
+    /// </summary>
     public const int BlockEntries = (int)(Ticks.Frame / StepTicks);
 
     /// <summary>

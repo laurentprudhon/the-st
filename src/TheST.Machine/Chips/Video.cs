@@ -38,12 +38,13 @@ public sealed class Video : Chip
     public const int LeftBorderColumns = 100;
 
     /// <summary>
-    /// The raster's own frame: 313 lines kept × 2 048 ticks = **641 024** ticks (ADR 0001 rounds the
-    /// frame's 312.5 lines up to the 313 a keeping counter carries). It is therefore **not** the
-    /// machine frame of <c>Ticks.Frame</c> (640 000): the picture's grid is the one the raster keeps,
-    /// and the block's is the machine's — <c>check-view</c>'s frame row measures the 1 024-tick gap.
+    /// The raster's frame is now the machine's: 313 lines of 2 048 ticks = 641 024 ticks = `Ticks.Frame`,
+    /// the GSTMCU's vertical-sync period (`research/gstmcu-silicon-implementation.md` §5.3). Until #173 the
+    /// picture completed on this grid while the block completed on ADR 0001's 640 000-tick idealisation,
+    /// and the two drifted one frame every 626; #173 made one grid of them, so a picture's stamp and a
+    /// block's stamp are the same frame for ever.
     /// </summary>
-    public const long FrameTicks = (long)SystemControlUnit.LinesPerFrame * Ticks.Line;
+    public const long FrameTicks = Ticks.Frame;
 
     /// <summary>A low-res group's span: sixteen pixels, each two columns at the 16 MHz reference.</summary>
     const int GroupColumns = 32;
@@ -184,7 +185,7 @@ public sealed class Video : Chip
                 continue;   // a group outside the window paints nothing
             }
 
-            PaintGroup(delivery.Instant, delivery.Seq);
+            PaintGroup(delivery.Instant);
         }
     }
 
@@ -229,7 +230,7 @@ public sealed class Video : Chip
     /// first and last group are the ones that never load: their columns keep the border colour the row
     /// was filled with, which is the "starts sixteen pixels late and ends sixteen short" row.
     /// </summary>
-    void PaintGroup(long instant, long groupSeq)
+    void PaintGroup(long instant)
     {
         int line = _machine.SystemControlUnitLineAt(instant);
         if (line >= ColourRows)
@@ -285,15 +286,11 @@ public sealed class Video : Chip
             return;   // a reload the counter missed: the sixteen pixels stay palette colour 0
         }
 
-        // the four words the System Control Unit put on MD0–MD15 for this group. **Anchored to the
-        // group record's sequence, not to its instant**: MD is the data bus, and every bus read a
-        // CPU performs writes a record on it too, so "the last four records at this instant" is the
-        // fetch's four only when nothing else read the bus in the same 500 ns. The System Control
-        // Unit writes the four words and then the group record, in one step, so the four records
-        // immediately before this one are always the fetch's — whatever shares the instant.
+        // the four words the System Control Unit put on MD0–MD15 at this instant. Four records, not
+        // one: the ring's capacity covers four words plus the base, and this is the read that makes
+        // `MD`'s floor five rather than one (FINDINGS §10).
         ValueLog md = _mdLog;
-        int last = md.IndexBefore(groupSeq);
-        int first = last - 3;
+        int first = md.IndexAtOrBefore(instant) - 3;
         if (first < 0)
         {
             if (lastOfPicture)

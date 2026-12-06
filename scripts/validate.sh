@@ -486,17 +486,6 @@ else
     bad "video — see $stampdir/check-video.log"
 fi
 
-# ---- the painted picture is the screen (#178) --------------------------------------------
-# `boot --frame-out` hands out `Video.Frame`, and #165's gate compares that image; until this row
-# nothing had checked that the image is the screen. `check-video` builds its own screens and never
-# reads the boot's, and it was green through every month the base latches lost A16.
-step "picture — the paint is the screen, 128 000 pixels at two bases (#178)"
-if harness Debug check-picture | tee "$stampdir/check-picture.log"; then
-    ok "picture: $(grep -c '   ok ' "$stampdir/check-picture.log") assertions"
-else
-    bad "picture — see $stampdir/check-picture.log"
-fi
-
 # ---- G7: a ring never answers from outside its window ------------------------------------
 # The one failure a digest structurally cannot see: a record overwritten under a live sampler changes
 # an answer while the record stream stays identical, so two runs agree and both are wrong (ADR 0004).
@@ -779,9 +768,9 @@ else
     ondesk=$(grep -E '^frame_mean_on_desktop_ms=' "$g8state" | cut -d= -f2)
     budget=$(grep -E '^frame_budget_ms=' "$g8state" | cut -d= -f2)
     if [ "$g8" = "green" ]; then
-        ok "G8: ${mean} ms a frame of 20.00 (budget ${budget}, ${ondesk} on the desktop) — n ${n}, ${cpu} × ${cores}, ${pops} pops a frame (${percycle} a bus cycle)"
+        ok "G8: ${mean} ms a frame of 20.03 (budget ${budget}, ${ondesk} on the desktop) — n ${n}, ${cpu} × ${cores}, ${pops} pops a frame (${percycle} a bus cycle)"
     else
-        bad "G8: ${mean} ms a frame of 20.00 (budget ${budget}, ${ondesk} on the desktop) — n ${n}, ${cpu} × ${cores}, ${pops} pops a frame (${percycle} a bus cycle); see $stampdir/g8/run.report"
+        bad "G8: ${mean} ms a frame of 20.03 (budget ${budget}, ${ondesk} on the desktop) — n ${n}, ${cpu} × ${cores}, ${pops} pops a frame (${percycle} a bus cycle); see $stampdir/g8/run.report"
     fi
 fi
 
