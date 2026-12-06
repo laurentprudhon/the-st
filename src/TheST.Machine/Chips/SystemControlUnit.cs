@@ -1069,10 +1069,22 @@ public sealed partial class SystemControlUnit : Chip
 
     void AccessIo(long instant, uint address, int size, bool isWrite, int lane, ushort writeValue, ref ushort data, ref bool faulted)
     {
-        // ---- the Blitter is absent: $FF8A00–$FF8A3F faults (walking-skeleton.md §1) --------
+        // ---- the Blitter (U101): $FF8A00–$FF8A3F, the window (§8) ---------------------------
+        // The flip (#165): the block answered, so the guest can reach the engine. The decode is the
+        // die's own — sixteen word selects over A1–A5, the last of them ($3E/$3F) answering zero — and
+        // it lives in the chip because the strobes are the decode: `wrWordSel` needs both of a word
+        // register's strobes, the four byte fields take theirs, and the read mux drives the whole word
+        // for either (`design/blitter.md` §2). `address` already carries the byte's lane (`Access` puts
+        // `| (lane & 1)` back before the decode), and `instant` is the wake the cycle is answered at.
+        // Nothing faults here any more; a fault is EmuTOS's old blitter-detection answer and the
+        // desktop is the witness that the AES's own path now completes (design/blitter.md §8).
         if (address >= 0xFF8A00 && address <= 0xFF8A3F)
         {
-            faulted = true;
+            // A byte write reaches the part with its byte on **both** halves of the bus (the 68000 puts
+            // it there and `UDS`/`LDS` pick the half), so the decode forms the duplicated word before
+            // the lane is taken — the same rule the palette's latch states (`AccessShifterOrDma`).
+            ushort value = size == 0 ? (ushort)((writeValue & 0xFF) * 0x0101) : writeValue;
+            data = _machine.Blitter.Register((int)(address - 0xFF8A00), value, isWrite, size, instant);
             return;
         }
 
