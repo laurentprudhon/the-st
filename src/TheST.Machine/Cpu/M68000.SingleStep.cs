@@ -81,7 +81,6 @@ public sealed partial class M68000
             cpu._trailingFetched = false;
             cpu._queueShort = false;
             cpu._freePop = false;
-            cpu._eaCharged = false;
             cpu._frameFetchPcDeclared = false;
             cpu._frameInstructionWordDeclared = false;
             cpu.SetFtu(state.Prefetch0);
@@ -133,7 +132,6 @@ public sealed partial class M68000
             cpu._flowTransferred = false;
             cpu._trailingFetched = false;
             cpu._freePop = false;
-            cpu._eaCharged = false;
             cpu._faultProgram = false;
             cpu._frameFetchPcDeclared = false;
             cpu._frameInstructionWordDeclared = false;

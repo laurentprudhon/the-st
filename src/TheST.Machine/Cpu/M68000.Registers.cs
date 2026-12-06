@@ -20,8 +20,10 @@
 //
 // What is deliberately *not* here: the prefetch queue's bookkeeping (`_streamStart`, `_opcodeAddress`,
 // `_trailingFetched`, `_queueShort`, `_freePop` — the pipeline's position itself is derived, `FetchPosition`),
-// which is the queue's software bookkeeping, not latches the patents name; and `_own`/`_eaCharged`, which are durations and "has happened"
-// bits and die with `M68000.Timing.cs` (#90). `PC` *is* here: it is one of the register file's own cells
+// which is the queue's software bookkeeping, not latches the patents name. `_own` and `_eaCharged` — a
+// duration and a "has happened" bit — are gone with `M68000.Timing.cs` (#90): a charge is a local in
+// the script's frame, and the address machinery's one idle is the position of the blocks that spend it.
+// `PC` *is* here: it is one of the register file's own cells
 // (§5.2), and the queue's positions are expressions over it, not counters beside it.
 // ============================================================================================
 

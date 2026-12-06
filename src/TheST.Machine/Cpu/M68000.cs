@@ -77,10 +77,6 @@ public sealed partial class M68000 : Chip
     // program counter rather than a data access
     ushort _opcode;
 
-    /// <summary>True once the effective address has charged its 2 clocks: an instruction charges them
-    /// once however many of its operands predecrement or index.</summary>
-    bool _eaCharged;
-
     bool _faultWrite;
     bool _faultIsFetch;
     bool _addressError;
@@ -1385,7 +1381,6 @@ public sealed partial class M68000 : Chip
             // not be the thing that answers for the instruction it follows
             Emulator.LastFrameVector = 0;
 #endif
-            _eaCharged = false;
             _faultProgram = false;
             _frameFetchPcDeclared = false;
 

@@ -75,16 +75,35 @@ public sealed partial class M68000
     }
 
     // ---- effective addressing -------------------------------------------------------------
+    /// <summary>
+    /// True for the address classes whose block spends the machinery's idle: the predecrement's
+    /// decrement (<c>pdcl1</c>) and the indexed shapes' index arithmetic (<c>aixw0</c>).
+    /// </summary>
+    static bool SpendsAddressIdle(int mode, int reg) => mode is 4 or 6 || (mode == 7 && reg == 3);
+
+    /// <summary>
+    /// The effective address, with the address machinery's idle — the block's own 2 clocks, spent
+    /// before the access it serves. An instruction has **one** such idle however many of its operands
+    /// predecrement or index (`ADDX -(An),-(An)` and `MOVE.w &lt;ea&gt;,-(An)` are one <c>n2</c> in both
+    /// corpora), so the second operand's block asks for the address alone —
+    /// <see cref="EaAddressAfterIdleAsync"/>.
+    /// </summary>
     async SimTask<uint> EaAddressAsync(int mode, int reg, int size)
     {
-        // the effective address's own clocks (M68000.Timing.cs): a predecrement or an indexed address
-        // costs 2, charged once per instruction because two predecrements share one (ADDX -(An),-(An))
-        if (!_eaCharged && (mode == 4 || mode == 6 || (mode == 7 && reg == 3)))
+        if (SpendsAddressIdle(mode, reg))
         {
-            _eaCharged = true;
             await ClocksAsync(2, prefetch: true);
         }
 
+        return await EaAddressAfterIdleAsync(mode, reg, size);
+    }
+
+    /// <summary>
+    /// The effective address alone: the machinery's idle is another state's (the instruction's first
+    /// operand block, or a script that spends the state where the listing puts it).
+    /// </summary>
+    async SimTask<uint> EaAddressAfterIdleAsync(int mode, int reg, int size)
+    {
         switch (mode)
         {
             case 2:
@@ -202,7 +221,21 @@ public sealed partial class M68000
         return size == 0 ? (word & 0xFF) : word;
     }
 
-    async SimTask WriteEaAsync(int mode, int reg, int size, uint value)
+    /// <summary>
+    /// A store to an effective address: the destination block builds the address (spending the
+    /// machinery's idle when its class has one), applies the class's own placement rules, and writes.
+    /// </summary>
+    async SimTask WriteEaAsync(int mode, int reg, int size, uint value) =>
+        await WriteEaCoreAsync(mode, reg, size, value, afterIdle: false);
+
+    /// <summary>
+    /// The same store when the instruction's **first** operand block has already spent the machinery's
+    /// idle: the address is built without a second one — `MOVE.b -(An),-(An)` is one `n2`, not two.
+    /// </summary>
+    async SimTask WriteEaAfterIdleAsync(int mode, int reg, int size, uint value) =>
+        await WriteEaCoreAsync(mode, reg, size, value, afterIdle: true);
+
+    async SimTask WriteEaCoreAsync(int mode, int reg, int size, uint value, bool afterIdle)
     {
         switch (mode)
         {
@@ -247,7 +280,8 @@ public sealed partial class M68000
         bool moveAbsoluteLong = plainMove && mode == 7 && reg == 1;
         uint address = moveAbsoluteLong
             ? await FetchMoveAbsoluteLongAsync()
-            : await EaAddressAsync(mode, reg, size);
+            : afterIdle ? await EaAddressAfterIdleAsync(mode, reg, size)
+                        : await EaAddressAsync(mode, reg, size);
         if (_busFaulted) return;
 
         // The class's other half: a source that cost no bus cycle of its own — a register or an
@@ -312,32 +346,32 @@ public sealed partial class M68000
             SetLogicFlags(value, size);
         }
 
-        // MAME's `move_bw` blocks charge the EA's own 2 clocks **per operand**: an indexed
-        // destination (`aixw1`) spends its 2 even when the source already spent one, while a
-        // predecrement is charged once per instruction, and `-(An),-(An)`-shaped records are right
-        // already. So the one shape the shared charge gets wrong is an indexed destination behind a
-        // charged source: 2 clocks short on 65 + 67 records of MOVE.b. It is spent below, after the
-        // destination's write, where `aixw1`'s state is — not as a table residue. The word and long
-        // forms are scripts and never take this path.
-        bool indexedDestinationBehindChargedSource = size == 0
-            && destinationMode == 6
-            && (sourceMode is 4 or 6 || (sourceMode == 7 && sourceReg == 3));
+        // MAME's `move_bw` blocks charge the EA's own 2 clocks **per operand**, but the machinery's
+        // idle is one per instruction: a source that has the state spends it, and a *second* block
+        // builds its address without one. The destination block's own rule is narrower still: a
+        // `-(An)` destination has **no** idle state at all (`move_bw`'s destination reuses the
+        // machinery's — 281 records of MOVE.b are exactly 2 over when it spends one, and the
+        // corpus's `length` carries none for `D2,-(A7)` either), while an *indexed* destination
+        // spends `aixw0`'s, unless the source already spent the shared one. The word and long forms
+        // are scripts and never take this path.
+        bool sourceSpentTheIdle = SpendsAddressIdle(sourceMode, sourceReg);
+        bool destinationReusesTheIdle =
+            destinationMode == 4 || (destinationMode == 6 && sourceSpentTheIdle);
 
-        // …and the *destination* predecrement block is never charged on its own: `move_bw`'s
-        // `-(An)` destination reuses the address machinery's idle instead of spending a second one
-        // (`(A3)+, -(A4)` is 12 clocks: two reads and the source's block only). Suppressing it here
-        // is what `EaAddressAsync`'s charge block would otherwise add — 281 records, exactly 2 over
-        if (size == 0 && destinationMode == 4)
+        if (destinationReusesTheIdle)
         {
-            _eaCharged = true;
+            await WriteEaAfterIdleAsync(destinationMode, destinationReg, size, value);
+        }
+        else
+        {
+            await WriteEaAsync(destinationMode, destinationReg, size, value);
         }
 
-        await WriteEaAsync(destinationMode, destinationReg, size, value);
         if (_busFaulted) return;
 
         // aixw1's own idle, spent after the store and before the instruction's closing read — one
         // wait with that read inside it (`prefetch: true`), which is where the closing steps put it
-        if (indexedDestinationBehindChargedSource)
+        if (sourceSpentTheIdle && destinationMode == 6)
         {
             await ClocksAsync(2, prefetch: true);
         }

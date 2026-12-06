@@ -790,15 +790,20 @@ public sealed partial class M68000
 
         // the predecrement's 2 clocks carry no read in these three scripts — the queue is refilled
         // after the operand, not behind the decrement (`move_pais_sr` is `n 2`, `r`, `n 4`, `r`, `r`),
-        // so the idle is spent here and the EA block must not spend its own (`EaAddressAsync` would
-        // issue a prefetch inside it: 200 of MOVEtoCCR and 109 of MOVEtoSR were 4 over)
+        // so the state is spent here and the block below builds the address without one (the indexed
+        // classes keep their idle inside the block, where `aixw0` is: 200 of MOVEtoCCR and 109 of
+        // MOVEtoSR were 4 over when the block spent one here too)
+        uint address;
         if (mode == 4)
         {
-            _eaCharged = true;
-            await ClocksAsync(2);
+            await ClocksAsync(2);                          // `pdcl1`'s idle, and no read inside it
+            address = await EaAddressAfterIdleAsync(mode, reg, 1);
+        }
+        else
+        {
+            address = await EaAddressAsync(mode, reg, 1);
         }
 
-        uint address = await EaAddressAsync(mode, reg, 1);
         if (_busFaulted)
         {
             return;
