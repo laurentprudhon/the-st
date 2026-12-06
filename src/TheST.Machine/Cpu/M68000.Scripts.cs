@@ -3804,13 +3804,14 @@ public sealed partial class M68000
         }
 
         // m_au = ext32(m_ftu) — **the loop counts in the address adder**, loaded from the field register by
-        // the constants ROM's select (`const_to_ftu`), because the trip count is the instruction's timing
-        // constant and not a literal in the microcode: 15 for all five variable-time families, and the
+        // the nanocode's `const_to_ftu` mid-state field (a different field from the adder's constants ROM,
+        // `AuConstant`), because the trip count is the instruction's timing constant and not a literal in
+        // the microcode: 15 for all five variable-time families, and the
         // sixteen rotates it gives are the multiply's sixteen bits. (Found by brute force against the
         // corpus's clocks: no vendored file sets it, and 15 is the value that reproduces every
         // non-faulting record.) The adder is free here because a loop forms no address and issues no
         // fetch; `AuEqualsConsumed()` at the exit puts the instruction's own position back.
-        ConstToFtu(15);
+        FtuConstant(15);
         AuEqualsFtu();
 
         // mulm4's row, as the ROM lays it out — the four words the branch unit chooses between, at
@@ -4022,7 +4023,7 @@ public sealed partial class M68000
         // reason as the multiply's: the loop forms no address and issues no fetch. This is `dvum3`'s own
         // `m_au = merge_16_32(0, m_ftu) + 1`, made here because the overflow exit leaves before it.
         AtEqualsAu();          // m_at = m_au — the position the adder is about to spend
-        ConstToFtu(15);
+        FtuConstant(15);
         AuEqualsFtu();
         AuPlusOne();
         bool shiftOne = false;
@@ -4272,7 +4273,7 @@ public sealed partial class M68000
         //              m_au = merge_16_32(0, m_ftu) + 1; alu_and(high16(m_da[rx]), 0xffff); sr_nzvc() 2
         AtEqualsAu();          // m_at = m_au — the position the adder is about to spend
         at = Set16L(at, (ushort)(High16(dividend)));
-        ConstToFtu(15);
+        FtuConstant(15);
         AuEqualsFtu();
         AuPlusOne();
         AluAnd16(High16(dividend), 0xFFFF);

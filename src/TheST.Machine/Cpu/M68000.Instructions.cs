@@ -864,18 +864,18 @@ public sealed partial class M68000
                 // rset1 (3a6)  m_ird = m_ir; m_movemr = m_dbin; m_pc = m_au; m_ftu = m_dbin;
                 //              m_au = m_au + 2; alu_and(m_dbin, 0)                                    2
                 AtEqualsAu();                    // rset1  m_pc = m_au — the position, kept in AT
-                ConstToFtu(0);                   // rset1  alu_and(m_dbin, 0) — the constants ROM's zero
+                FtuConstant(0);                  // rset1  alu_and(m_dbin, 0) — the constant the countdown starts from
                 //
                 // rset2 (27b)  m_ir = m_irc; m_au = ext32(m_aluo) - 2; m_reset_cb(1)                  2
                 AuEqualsFtu();
-                AuPlus(-1);                      // rset2  m_au = ext32(m_aluo) - 2
+                AuPlus(AuConstant.MinusTwo);      // rset2  m_au = ext32(m_aluo) - 2
                 //
                 // rset3 (0e4)  m_au = m_au - 2                                                        2
                 // rset4 (114)  m_t = !(m_au & 0x3f); if(!m_t) goto rset3                              2
                 int passes = 0;
                 while (!Branch(BranchCondition.Auz).Level)         // rset4  m_t = !(m_au & 0x3f)
                 {
-                    AuPlus(-1);                  // rset3  m_au = m_au - 2
+                    AuPlus(AuConstant.MinusTwo);  // rset3  m_au = m_au - 2
                     passes++;
                 }
 

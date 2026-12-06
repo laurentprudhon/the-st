@@ -91,6 +91,28 @@ public sealed partial class M68000
     }
 
     /// <summary>
+    /// The adder's input constant — the die's small **constants ROM** (sheet 01, §10.1), addressed by the
+    /// nanocode's three-bit `au` field (`m68000gen.py`'s <c>au_cntrl</c>, the dump's `nanox(nano, 49, 3)`).
+    /// The field's eight answers are: no add, ±1, ±2, +4, and `db+ab` — the offset register added to the
+    /// adder, which is a *transfer* over the lanes and not a constant value.
+    /// <para>The ROM holds **byte deltas**, which is why the step past one word is `+2` and not `+1`: the
+    /// ×2 that <c>AuPlus(int words)</c> used to bury in its name is the value here, where the die has it.</para>
+    /// <para>`AU`'s ±1 unit steps are deliberately <b>not</b> entries: when the adder is a loop's counter
+    /// (`mulm4`, the divides) it counts in the loop's units and the listing says `m_au - 1` — see
+    /// <see cref="AuMinusOne"/> and <see cref="AuPlusOne"/>. An instruction-size step is the ROM's other
+    /// entry and is a size-selected transfer (a post-increment's step), taken with §2.3's primitive.</para>
+    /// </summary>
+    internal enum AuConstant
+    {
+        MinusFour = -4,
+        MinusTwo = -2,
+        MinusOne = -1,
+        PlusOne = 1,
+        PlusTwo = 2,
+        PlusFour = 4
+    }
+
+    /// <summary>
     /// <c>alu_or</c> / <c>alu_and</c> / <c>alu_eor</c> / <c>alu_add</c> + <c>alu_addc</c> /
     /// <c>alu_sub</c> + <c>alu_subc</c> — one long operation, thirty-two bits wide, into
     /// <c>m_aluo</c>. <paramref name="a"/> is the source operand and <paramref name="b"/> the
@@ -369,11 +391,17 @@ public sealed partial class M68000
     /// </summary>
     static ushort Decoder4To16(int bit) => (ushort)(1 << (bit & 15));
 
-    /// <summary>`AU ← AU + 2` — the adder advancing past one word (tutorial §1.4's next fetch).</summary>
-    void AuPlusTwo() => _au += 2;
+    /// <summary>
+    /// `AU ← AU + constant` — the constants ROM's value into the adder. One statement on the field, so
+    /// it inlines; the deltas are the ROM's own, so a caller cannot pass a step the part does not hold.
+    /// </summary>
+    void AuPlus(AuConstant constant) => _au = (uint)((int)_au + (int)constant);
 
-    /// <summary>`AU ← AU + n` — the adder's other constant steps (an extension word, a long operand).</summary>
-    void AuPlus(int words) => _au += (uint)(2 * words);
+    /// <summary>
+    /// `AU ← AU + 2` — the ROM's `+2` entry: the adder advancing past one word (tutorial §1.4's next
+    /// fetch). Kept as its own name because that is how the five scripts that step a word read.
+    /// </summary>
+    void AuPlusTwo() => AuPlus(AuConstant.PlusTwo);
 
     /// <summary>`AU ← AT` — the adder taking the address temporary (a jump's target, a refill).</summary>
     void AuEqualsAt() => _au = _at;
@@ -527,11 +555,17 @@ public sealed partial class M68000
     void VectorToFtu(int vector) => _ftu = (ushort)((_ftu & 0xFF00) | (vector & 0xFF));
 
     /// <summary>
-    /// `const → FTU` — the constants ROM into the field register (`const_to_ftu`: MAME's `m_ftu = 0x0f`
-    /// before a `MUL`'s loop). The die loads a loop's trip count *from here*, which is why `B1`'s counter
-    /// is "loaded from the FTU" rather than a literal, and why this atom exists before its first caller.
+    /// `const → FTU` — the nanocode's `const_to_ftu` mid-state field (`nanox(nano, 39, 4) == 1`; MAME's
+    /// `set_ftu_const()` is `m_ftu = 0x0f`) putting a constant into the field register. The microcode loads
+    /// exactly two values: **15**, the five variable-time families' trip count (a multiply's sixteen
+    /// rotates divide it into its sixteen bits), and **0**, which the reset stages before its countdown
+    /// starts (`rset1`). The value is the listing's own constant, visible at each of the four call sites.
+    /// <para>**This is not the adder's constants ROM.** That one is <see cref="AuConstant"/> — a different
+    /// nanocode field, feeding `AU`, with the entries ±1/±2/+4. Neither 15 nor 0 is one of its entries;
+    /// conflating the two paths is what made this atom look like the ROM. No vendored file sets these
+    /// values — 15 is the one brute-forced against the corpus's clocks (§6.2's finding, `#91`).</para>
     /// </summary>
-    void ConstToFtu(int value) => _ftu = (ushort)value;
+    void FtuConstant(int value) => _ftu = (ushort)value;
 
     /// <summary>`reset pren` on the predecrement list, which the encoder reads from its other end:
     /// stored **reversed** (`movem.l d2-d7/a2-a6,-(sp)` is `0x48E7 0x3F3E` where the other modes write
