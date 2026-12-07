@@ -20,6 +20,9 @@ public sealed class TimersAndEvents : Chip, IGpipPins
     readonly ValueLog _fdintLog;
     readonly SystemControlUnit _scu;
 
+    /// <summary>`MONOMON`, the monitor-detect level the host chose at start-up (see <see cref="TheST.Machine.Monitor"/>).</summary>
+    readonly bool _monoMonitor;
+
     readonly byte[] _r = new byte[0x40];      // the byte register file, index = low address byte
 
     // counters
@@ -83,6 +86,7 @@ public sealed class TimersAndEvents : Chip, IGpipPins
         : base(engine, id, "TimersAndEvents")
     {
         _machine = machine;
+        _monoMonitor = machine.Monitor == Monitor.Mono;
         _selectLog = engine.Log(Wires.MfpSelect);
         _deLog = engine.Log(Wires.De);
         _sintLog = engine.Log(Wires.SoundFrameEnd);
@@ -289,8 +293,9 @@ public sealed class TimersAndEvents : Chip, IGpipPins
 
     /// <summary>
     /// One <c>SINT</c> record moves two lines, because the board splits the one signal: <c>GPIP7</c>
-    /// carries `SINT XOR MONOMON` through `U209D` — mono is fixed high on this model, so the pin is the
-    /// line's inverse and falls when the frame end *ends* — and <c>TAI</c> carries the line itself,
+    /// carries `SINT XOR MONOMON` through `U209D` — `MONOMON` is the machine's start-up input
+    /// (<see cref="Monitor"/>), so on the colour tube the pin follows the line and on the SM124 it is
+    /// the line's inverse — and <c>TAI</c> carries the line itself,
     /// eight shifts of the 74LS164 later (`U900` pin 13, `Q7`: 8 × 500 ns at `CLK2` = 4 µs =
     /// <see cref="TaiDelay"/> master ticks). The delayed edge is a **date**, not a lazy check: the delay
     /// is before `TAI`, so it belongs in the chip's deadline, and a chip that is asleep for 4 µs must
@@ -307,7 +312,11 @@ public sealed class TimersAndEvents : Chip, IGpipPins
     /// </summary>
     bool SintTransition(bool level, long instant)
     {
-        bool moved = DrivePin(7, level, instant);
+        // `U209D` is a real gate on sheet 2, and `MONOMON` is a level the host chose before the boot:
+        // a colour monitor leaves the XOR as the wire (the machine every pair on this tree was measured
+        // on), a mono one inverts it. Hatari's `MFP_Main_Compute_GPIP7` and Steem's `COLOUR_MONITOR ^
+        // dma_sound_control` are the same gate; the inversion is what lets software see the tube.
+        bool moved = DrivePin(7, level ^ _monoMonitor, instant);
 
         if (level == _aTaiLevel)
         {
