@@ -1,232 +1,193 @@
-# `the-st` — `#91` the datapath: three sections, two lanes, and the ALU's 15×5 matrix
+# `the-st` — `#91` the datapath, remainder: five families onto the cells
 
-**Numbers** taken 2026-12-06 20:40 UTC on `7a19018` (`main`, the `#90` merge), Debug, from the tree root
-(the gate's stamp is `runs/20261206T202711Z`, and it is the merge commit's own row).
-**Trees in it**: `#172` (the bench), `#81` (MOVEM), `#89` (the decode), `#90` (the sequencer, whole).
-**Next ticket**: this one — `#91`, and **only §2.4's remaining families**. §2.1, §2.2, §2.3's data-file half
-and the matrix's **word and long two-operand** families landed on branch `91-datapath` (`248002f`,
-`f7c1db0`, `0b00067`, `78ef2cb`, `3acca86` off `a9eadfa`); read `the-st-91-after-the-datapath.md` first —
-it carries the witnesses, the ten findings, the G8 table per slice and what is still to move. `#93` (the
-exception logic) is the only other unblocked row, and `#92` waits for `#91`'s ALU to say what `DCR` has to
-be.
+**Numbers** taken 2026-12-06 22:05 UTC on branch `91-datapath`, tip `7b2a130` (its `src/` is `533140a`'s —
+the commits after that are docs and one comment), off `main`'s `a9eadfa`. Debug, from the tree root.
+**Read first**: `the-st-91-after-the-datapath.md` — the witnesses, the ten findings beside the ticket, and the
+G8 table per slice. This file is the *program* for what that one did not finish.
+**Next ticket**: `#91`'s remainder, §2 below. `#93` (the exception logic) is the only other unblocked row, and
+`#92` waits for the ALU to say what `DCR` has to be.
 
 ## 0. The one thing first
 
+The branch exists — **do not create a worktree**, eleven commits are on it and the matrix is landed.
+
 ```bash
-cd /opt/data/the-st && git fetch origin
-git worktree add -b 91-datapath /opt/data/the-st-wt/91-datapath origin/main
 cd /opt/data/the-st-wt/91-datapath
-ln -s /opt/data/the-st/tests/680x0/mame  tests/680x0/mame      # git-ignored, absent in a new worktree
-ln -s /opt/data/the-st/tests/680x0/full  tests/680x0/full
-ln -s /opt/data/the-st/research/vendor   research/vendor
+git log --oneline -1                       # 7b2a130
 export DOTNET_ROOT=/opt/data/.dotnet PATH=/opt/data/.dotnet:$PATH DOTNET_SYSTEM_GLOBALIZATION_INVARIANT=1
-dotnet build TheST.sln -c Debug                                 # Build succeeded, 0 warnings
+dotnet build TheST.sln -c Debug            # Build succeeded, 0 warnings
 H=tools/validation-harness/bin/Debug/net11.0/validation-harness
-$H decode-golden                     # 65,536 / 65,536 words
-$H decode-vectors                    # 60,167 / 60,167 (5,369 a runtime decision)
-$H cpu-tests --corpus mame           # 317,500 / 317,500 state; exact-clock 317,500 (100.0 %)
-$H boot --frames 800                 # 92d362bc… / 524c2002…, desktop executed 787
+$H decode-golden                           # 65,536 / 65,536
+$H decode-vectors                          # 60,167 / 60,167 (5,369 a runtime decision)
+$H cpu-tests --corpus mame                 # 317,500 / 317,500 state; exact-clock 317,500 (100.0 %), 127 files
+$H boot --frames 800                       # 92d362bc… / 524c2002…, desktop executed 787
 ```
 
-The gate is `scripts/validate.sh` (PASS on `7a19018`, §3); the campaign's verdict is
-`scripts/cpu-shape-check.sh <parent>` — four rows, and on this ticket the **interface row** and G8 are the
-ones that bite (§2.3).
+Green before you touch it: a red one means you broke it. **Export the env inside the same command string as
+the run** — a new shell and a `background=true` call do not inherit a previous call's `export`, and the
+harness then dies with "You must install .NET".
+
+The campaign's verdict is `scripts/cpu-shape-check.sh a9eadfa` — four rows, and its G8 row now needs the
+protocol in §3, not one run.
 
 ## 1. What the tree hands you
 
-**The atoms exist and the lanes do not.** `M68000.ControlStores.cs` (856 lines on `7a19018`; 945 on
-`0b00067`) holds `NanoStore`'s sixteen-bit arithmetic and the two stores' vocabulary;
-`M68000.Registers.cs` (188) holds one 32-bit cell per register with the section accessors
-`Set16H`/`Set16L` and nothing else. On `7a19018` there is **no `AB`/`DB` lane name anywhere** and no
-coupler; **on `0b00067` that sentence is false**: the NanoStore banner states the three sections and the
-six lanes, `SetAbh`/`SetAbl`/`TransferDbhToLatch`/`TransferDblToDbin` are the lane transfers, and
-`Registers.cs` names which section holds which half. What is still true on `0b00067` is that no transfer
-*says* it rides a lane unless it changed (§2.2 below).
+**The matrix is in place** (`78ef2cb`, its long-path half amended by `533140a`). `M68000.ControlStores.cs`
+holds `AluRow`/`AluColumn`/`AluOp`/`AluCell` — 93 of the dump's 128 cells, transcribed from `m68000gen.py`'s
+`alu_ops`/`alu_masks` — plus `Alu(row, column, a, b, finish, inhibitCcr)`,
+`AluWide(row, source, destination, inhibitCcr)` (the two cells of a long), `RunCell(op)`,
+`FlagWrite(mask, clearOnlyZ)`, `Arith`/`Logic`/`Extend`, and `Decode.AluRowOf(op)` for the row PLA.
+`WordAlu`, `SetWordFlags`, `AluLongOp`, `SetLongFlags` are **deleted**. The word and long two-operand
+families ask for their cells.
 
-**What the scripts write directly today** (the ticket's "no script writes a register field directly") —
-counts on `7a19018`, with the `0b00067` figure beside them:
+**A cell with no body throws.** That is how an unwired cell says so — keep it, and wire families one at a
+time. Do not add a silent default.
 
-| site | count on `7a19018` | on `0b00067` |
+**`AluLong` (the five-kind enum) is being retired.** `Decode.A2` still answers with it and the legacy handlers
+use it. Do not add to it and do not key anything new on it: the **row** is the cells' key.
+
+**The census of what still writes flags itself** (re-derive it, it moves):
+
+| where | sites | what |
 |---|---|---|
-| `_d[…] =` (a whole-register write in a script) | 60 | **11** — 8 public `D0–D7` setters, 1 corpus-seam load, 2 accessor bodies |
-| `SetA(…)` (an address register written in a script) | 48 | 48 (35 of them are staged destination writes, not `(An)+` — after-record §4d) |
-| `_a[…]` (its storage, read or written) | 18 | 18 |
-| `_d[…]` read or written | 207 | 176 |
-| `Set16L` / `Set16H` (the section accessors' call sites) | 27 / 9 | 26 / 10 |
+| `M68000.Scripts.cs` | 10 | single-operand (2), `MOVE`'s own NZ (1), `ADDX`/`SUBX` (2), `TAS` (2), `SWAP`/`EXT`/MOVEQ (3) |
+| `M68000.Scripts.cs` | 44 | `SrNzvc`/`SrNzvcU`/`SrNzU` — the MUL/DIV loops' per-state latch copies. **Not the matrix's job**: those loops write the latch once per microcycle, and that is the mechanism those families have |
+| `M68000.Instructions.cs` | 28 | the legacy `LineB/C/D` and `Misc` handlers — #89's and #92's to dissolve |
+| `M68000.cs` | 5 | the chip's own paths (the boundary, the exception), not an instruction's ALU |
 
-**The ALU today is ten methods and a five-kind enum, not a matrix.** *(False on `3acca86` for the two-operand
-families: their tails ask the matrix for a cell. The table below still describes the families that have not
-moved — the single-operand block, ADDX/SUBX, the shifts, MUL/DIV — and their own helpers.)*
+**Landed beside the matrix** (do not re-do): the constants ROM (`AuConstant` ±4/−2/−1/+1/+2/+4,
+`AuPlus(AuConstant)`, `ConstInstructionSize(index, size)` with the `A7` rule, `FtuConstant(int)`); the data
+file's write port (`SetD(rx, v)`, `SetD(rx, v, size)`, `SetAbh`/`SetAbl`, `AluPair()`, 36 raw `_d[…] =` in
+`Scripts.cs` → 0); the six lanes named in the NanoStore banner and in `Registers.cs`.
 
-| name | call sites in `Scripts.cs` | what it is |
-|---|---|---|
-| `AluLongOp(a, b, AluLong)` | 5 call sites — three pass a `kind` the decode's opmode produced (`Or`/`And`/`Eor`/`Sub`/`Add`), two pass `Sub` literally | one 32-bit operation, width-masked for the word forms |
-| `AluAnd16` | 28 | the only 16-bit logical |
-| `AluSub16` / `AluSubC16` / `AluAdd16` | 15 / 1 / 2 | the 16-bit arithmetic |
-| `AluSla` | 7 | `alu_sla0`/`alu_sla1`, the divide's shift |
-| `AluRoxr32mu` / `AluRoxr32ms` | 1 / 1 | the multiply's rotate |
-| `AluOver` | 2 | the divide's overflow verdict (not a flag rule — §4's trap 2) |
-| `SetLongFlags` | 4 | the 32-bit flag write, `extend: false` for a comparison |
-| `SrNzvc` / `SrNzvcU` / `SrNzU` | 37 / 6 / 1 | the flag writes, one per cell's XN Z V C in the listing |
+## 2. The asks, in the order to take them
 
-There is **no `AluOr16`, no `AluEor16`, no `AluOr`, no `AluEor`** — grep returns 0 for all four: the 16-bit
-OR and EOR are `AluLongOp`'s kinds and `AluAnd16` is the only named 16-bit logical. `AluExt` exists and has
-no caller. That asymmetry is the ticket's first finding, not a defect to fix quietly: the matrix's rows are
-the die's function *sets*, and today's names group them by C# convenience instead.
+One commit per slice, the corpus both columns as the witness, G8 pooled at the end (§3).
 
-**The row selector already exists, in the scripts, as a switch on the line.** `AluWordAsync` (line 1494)
-maps the instruction's top nibble to a kind — `0x8 → Or`, `0x9 → Sub`, `0xC → And`, `0xD → Add`, and line
-B's opmode to `Eor` or `Sub` (EOR writes, CMP does not) — which is the 15-row PLA's answer compressed to a
-five-kind enum chosen in one function. **The column does not exist at all**: there is no `NIF0–NIF2` name in
-the tree, so "which cell" is today the method's identity — `AluAdd16` for a word against `AluLongOp(…,
-Add)` for a long, with the initiate/finish distinction carried by *which method the script called* rather
-than by a bit.
+### 2.1 The single-operand block — start here; the table is already derived
 
-**The constants ROM is not named.** `ConstToFtu(int)` loads the field register and `AuPlus(int words)`,
-`AuMinusOne`, `AuPlusOne`, `AuPlusTwo` do the arithmetic — but `AuPlus` multiplies its argument by two
-inside the name, so `AuPlus(-1)` and `AuMinusOne()` are the same step spelled two ways, and the die's
-0, ±1, ±2, +4, +8 and *the instruction size* are six values with four spellings and no helper that says
-which the ROM holds.
+`Scripts.cs`: `SingleOperandWordOrByteAsync` (and its long twin) compute the result with
+`SingleOperandResult(kind, operand)` (a five-arm switch) and the flags with
+`SetSingleOperandFlags(kind, operand, result, size)` (three arms: `SetSubFlags`, `SetExchangeFlags`, and an
+inline NZVC). **Both methods die into cells.** Verified against the row PLA and the listing
+(`python3 scripts/microcode-walk.py --op …`):
 
-**Green before you touch it** (so a red one means you broke it): corpus 317 500 both columns,
-`decode-golden` 65 536, `decode-vectors` 60 167, folds `92d362bc…`/`524c2002…` at 800 frames, gate PASS,
-shape check PASS at G8 median +0.17 ms against `f6fdef2`.
+| kind | listing | row | column | mask |
+|---|---|---|---|---|
+| CLR | `alu_and8(r, 0)` · `sr_nzvc` | R4 | 2 | NZVC |
+| NEG | `alu_sub8(r, 0)` · `sr_xnzvc` | R5 | 2 | XNZVC |
+| NOT | `alu_not8(r)` · `sr_nzvc` | R11 | 2 | NZVC |
+| NEGX | `alu_subx8(r, 0)` · `sr_xnzvc_u` | R10 | 2 | XNZVC, finish |
+| TST | `alu_and8(r, 0xffff)` · `sr_nzvc` | R15 | **1** | NZVC |
 
-## 2. The ticket's asks, in the order to take them
+Two reasons this is first: `TST` rides **column 1** (the width pass) while its siblings ride column 2, so the
+block is the first place where the *column*, not the row, decides whether flags move — and `R15`'s column 2
+writes a zero mask. The operand order flips per kind (`NOT` reads `a`; `AND`/`SUB` take `b − a` with `b` the
+register), so write one small `(row, column, a, b)` mapping per kind instead of five special cases at the call
+site. The long sizes go through `AluWide` (the two cells), the word/byte through `Alu`.
+**Witness**: corpus, one kind at a time; the `SingleOperand` files plus the crawler's whole set.
 
-The ticket's `Done` is one sentence — *no script writes a register field directly, and the flag rules are
-produced by the matrix's cells* — and it is four mechanisms.
+### 2.2 `ADDX`/`SUBX` — the ticket's own named case
 
-### 2.1 The constants ROM — **LANDED** (`248002f`; read after-record §4a–c first)
+`ExchangeLongAsync` (`Scripts.cs`), two sites, both `SetExchangeFlags`. Rows: ADDX → `R12`, SUBX → `R10`,
+column 2, and the `arx` bit gives the finish form (`alu_addx8`/`alu_subx8` · `sr_xnzvc_u`). Z-only-cleared is
+**the cell's mask plus `_u`**, so the helper dies here. If a record disagrees it is a FINDINGS row, not a
+widened cell (trap 3).
+**Witness**: the `ADDX`/`SUBX` files, then the corpus.
 
-The die's adder takes the ROM's constants, so address arithmetic needs no bus traffic (§10.1). What the
-session found: the field's eighth answer is `db+ab`, not "+8"; `const_to_ftu` is a *different* nanocode
-field and neither 15 nor 0 is a ROM entry; and `AuPlus(-1)` vs `AuMinusOne()` differ by exactly the buried
-×2. `AuConstant` now holds the byte deltas, `AuPlus(AuConstant)` replaces `AuPlus(int words)`,
-`ConstInstructionSize(index, size)` is the size entry with the `A7` rule, and `FtuConstant(int)` says which
-field it is. What remains of this ask: nothing.
+### 2.3 The rest of the data ops
 
-### 2.2 The sections and the couplers — **PARTLY LANDED** (`f7c1db0`, `0b00067`; after-record §4d–e)
+- `TestAndSetAsync` — `TAS` is `alu_or8(ftu, r)` then `alu_and8(alub, 0xffff)` · `sr_nzvc`: **R15 column 2
+  (mask 0, no flags) then column 1**. Two cells in one state, which is why it reads oddly today.
+- `SwapAsync` — `alu_and(high, 0xffff)` · `sr_nzvc`, then `alu_and(alub, 0xffff)` · `sr_nz_u`: **R9 column 1
+  twice, the second as a finish pass** (mask NZ, Z clear-only). `SrNzU`'s only caller is here; it goes with
+  this slice.
+- `ExtendLongAsync` — `alu_ext(r)` · `sr_nzvc`: **R8 column 2**.
+- `MoveScriptAsync` — `MOVE`'s NZ write is `alu_and(r, 0xffff)` · `sr_nzvc`, i.e. **R2 column 1** for the word
+  form and the width pass twice for the long (`alu_and`, then `sr_nz_u`: `--op 3000`, `--op 203c`).
+- `MoveQuickAsync`'s site: derive it the same way; do not copy this line.
 
-Seven primitives, as the ticket names them: `TransferAbhToAth`, `TransferDbhToLatch`, `CopyAuToPc`,
-`LatchAluOutput`, `Set16H`, `Set16L`, `SignExtendByteToWord`. Each is **one statement** on the field it
-moves — the shape has to inline, or G8 pays for it (README's #62/#70 rule: two hops cost 0.95 ms of a
-frame, measured).** Landed: `Set16H`/`Set16L` (unchanged), `CopyAuToPc`, `TransferDbhToLatch` (+
-`TransferDblToDbin`), `SetAbh`/`SetAbl`, `SetD`, `AluPair`, `ConstInstructionSize`.** `TransferAbhToAth`
-and `LatchAluOutput` have **no site** on this tree (after-record §4e) — do not invent them;
-`SignExtendByteToWord` is still to check: `AluExt` is word→width, and no byte→word sign-extension site was
-found.
-**Witness**: corpus both columns, then the shape check's G8 row — measured on `0b00067`: median −0.01 ms on
-the 149-frame desktop window (`runs/20261206T210854Z/shape`), so the one-statement shape holds.
+### 2.4 The legacy handlers' 28 — with #92, not here
 
+`LineB/C/D` and `Misc` still call `SetAddFlags`/`SetSubFlags` directly, and `Misc` is where `DCR`'s bit ops
+live. Their dissolution is #89's and #92's shape; converting their flag calls now would put a third spelling
+of the same rule inside a file #92 rewrites.
 
-### 2.3 The scripts' register writes — **DATA FILE LANDED** (`f7c1db0`; `M68000.Scripts.cs` has 0 raw `_d[…] =`)
+### 2.5 Shifts and BCD — family-sized, last
 
-Each `_d[…] =` becomes the primitive the microcode's own field names (`regh↔dbh`, `abh↔ath`, `abl=abh`,
-`dbl=dbh`, `set_16h/l`, `au = alu`, the `d`/`a`/`pc` destinations — §9). A write with no field behind it is
-a finding: the listing names a destination for every state, and one that does not is the state's own
-omission.
-**Witness**: corpus both columns, family by family, in the commits' order (the ticket's `--clocks` trick is
-not needed here — no clock moves, so a red record is a wrong transfer, not a wrong charge).
+`Shift(value, count, size, ShiftKind, left)` computes a whole shift at once, where the die shifts one place
+per microcycle through `ALUO:ALUE`; moving the eight shift families onto cells changes *how* they compute, and
+the clocks are scripted independently of it. BCD (`alu_abcd8`/`alu_sbcd8`) is two ops the corpus pins —
+`§10.3`: those flags were black-box measured — so they land as cells only with a FINDINGS row beside them.
 
-### 2.4 The ALU matrix — **PARTLY LANDED** (`78ef2cb`, `3acca86`; after-record §2–§3)
+## 3. The bar, and how to read the G8 row now
 
-**What is in place:** `AluRow`/`AluColumn`/`AluOp`/`AluCell` (93 of the dump's 128 cells), `Decode.AluRowOf`,
-`Alu(...)` + `FlagWrite(mask)`, `Arith`/`Logic`/`Extend`, and the word and long two-operand families asking
-for their cells. `WordAlu`, `SetWordFlags`, `AluLongOp`, `SetLongFlags` are gone.
-**What is not:** 10 `Set*Flags` sites in `Scripts.cs` (single-operand, ADDX/SUBX, TAS, SWAP/EXT), the
-legacy handlers' 28, and the shifts/BCD, whose families compute a whole shift rather than the die's one bit
-per cycle. Counts and order in the after-record's §3.
-**One measurement before any of that — and it is a reading about the instrument:** the long runs as **two
-cells** (the die's form) and costs **+0.05 ms** pooled over nine pairs against `a9eadfa`. The same binary
-read +0.33 once (another worktree holding a core) and −0.09 once; a third run failed on the *absolute* row
-while its delta was +0.05. **Never judge a delta under ~0.35 ms from one shape-check run** — pool the pairs.
+`decode-golden` 65 536/65 536 · `decode-vectors` 60 167/60 167 (5 369 runtime) · census
+(`python3 scripts/decode-illegal-census.py`) 0/0 · MAME **317 500/317 500 state and exact-clock**, 127 files ·
+`boot --frames 800` **`92d362bc…`/`524c2002…`**, desktop executed 787. None of these may move: a moved fold is
+a bug in the diff, not a re-bless to ask for.
 
-15 rows × 5 columns, the row selected by the instruction word's PLA, the column by three nanocode bits,
-each cell an operation plus its `X N Z V C`. **What the dump actually gives** (`m68000gen.py:723–783`):
-`alu_ops` is **16 rows × 8 column lines** and `alu_masks` is **two** sets of 16 × 8 — the second is the
-finish pass — with the mask bits X N Z V C and the emitted flag routine being the mask's letters plus `_u`
-when the cell is a finish/`arx` pass (`aluname`). So the patent's five columns are five of those eight
-lines, row 0 is "no row", and the extra lines carry the initiate/finish variant and the 4+1. Transcribe
-the **16 × 8** (it is the gate's own table) and name the patent's rows and columns in the comments — a
-15 × 5 transcription would have to invent the cells the standard does not pin. The register writes'
-remaining sites are the 48 `SetA(…)` ones, and 35 of them are **not** an idiom (after-record §4d).
+The shape check's four rows: corpus, folds, G8, interface. `cpu-surface` is frozen (ADR 0015 §1) and
+`tools/cpu-dissection/gen.py` + a Release build of both variants is the interface row — a datapath that needs
+a new public property has left the manual's surface.
 
-- **column 1 doubled by initiate/finish** — the mechanism by which a 32-bit add updates flags only on the
-  second pass. Today `AluLongOp` + `SetLongFlags(extend:)` is that rule in one call; the matrix's two
-  entries have to keep it, and the corpus's 32-bit ADD/SUB records are the witness (FINDINGS row 79
-  measured the one-call form equivalent).
-- **column 4+1** — the quotient bit of a division.
-- **INHCC** — the line that suppresses flag writes for address-register destinations.
-- **`FlagWrite(mask)`** — one writer over `_isr` (the cell produces the five bits, the mask copies them),
-  replacing `SetLongFlags`, `SetLogicFlags`, `SetAddFlags`, `SetSubFlags`, `SetExchangeFlags`, `SrNzvc`,
-  `SrNzvcU` and `SrNzU`. The `_u` form (Z clear-only) arrives from the table, not from a second method.
-- **The gap:** the long path as two passes needs an **`AluAddC16` the tree does not have** (only
-  `AluSubC16` exists). `alu_add` + `alu_addc` is one row's columns 2 and 3; without it the 32-bit add
-  cannot be two cells, so this is the first thing to write, not the last.
+**G8 needs three runs now.** It judges the median of three interleaved Release pairs against `parent + 0.3 ms`
+on the **desktop window** (149 frames a side), and one run decides nothing below ~0.35 ms on this host: the
+same commit (`533140a`) read **+0.33**, then **−0.09**, then **+0.05** — and the +0.05 run *failed on the
+absolute* (7.06 ms against the 6.66 budget) while the parent itself read 6.99 that run. Nine pairs pooled to
+**+0.05**.
 
-Order inside this slice: the arithmetic rows, then the logicals (the 16-bit `Or`/`Eor` that have no name
-today appear here), then the shift/rotate rows (`ASR`'s sign propagation, `ROXR`'s carry), then BCD, and
-`alu_over` stays a named method outside the matrix. Estimated at two sessions on this tree: 80-odd call
-sites, and the long rewrite is the only one that changes a computation rather than a selector.
-**Witness**: the corpus, on the records whose flags the cell owns — and a FINDINGS row for any cell the
-corpus cannot confirm (the ABCD/SBCD flags were black-box measured, §10.3; the microcode does not derive
-them).
+So: **three runs, pool the nine pairs, quote the pool with its range.** A single FAIL is a draw, not a
+finding; a single PASS is not proof either. **Read the parent's absolute against the budget before the
+delta** — a red absolute the parent shares is a host datum (the bar's own question is #176). And check the box
+is yours first: `ps -eo pid,pcpu,args --sort=-pcpu | head` — this ticket's first +0.35 was another worktree's
+`validation-harness boot --frames 1400` holding a core.
 
-## 3. The bar to reproduce
-
-`decode-golden` 65 536/65 536 · `decode-vectors` 60 167/60 167 (5 369 runtime) · census (`python3
-scripts/decode-illegal-census.py`) 0/0 · MAME **317 500/317 500 state and exact-clock**, 127 files · CLK
-`--corpus clk --dir tests/680x0/full` 863 265/1 000 060 (exact 819 372, the red set unmoved) · folds at
-`boot --frames 800` **`92d362bc…` / `524c2002…`**, desktop executed 787 — identical to `7a19018`'s under
-the same command (quote the command: the *blessed* pair `abaa6970…`/`781ad6cc…` is the gate's
-`--frames 1400` boot's, and both are the same tree) · gate `scripts/validate.sh` **PASS** on `7a19018`
-(G8 **6.33** of 6.66, 6.41 on the desktop, `n` 936 — `runs/20261206T202711Z`) · shape check
-`scripts/cpu-shape-check.sh <parent>` **PASS**, four rows, G8 median inside `parent + 0.3 ms` at the same
-`n` (on `#90`'s tree it read +0.17 ms).
-**On `3acca86`** (branch `91-datapath`): shape check **PASS**, four verdicts, G8 median **+0.28 ms** on the
-149-frame desktop window against `a9eadfa` at the same `n`, one pair +1.65 (`runs/20261206T213713Z/shape`).
-The slices before it read −0.01 ms (naming only, `runs/20261206T210854Z`), +0.07 (word family,
-`runs/20261206T212351Z`) and **+0.35, a FAIL** (the long as two cells, `runs/20261206T213230Z`) — that last
-row is why the long runs one pass, and it is the margin to watch. `validate.sh` was not run on the branch
-(the shape check is the campaign's gate and the ticket's §"Verification" names it).
-
-The interface row of the shape check must stay green: `cpu-surface` is frozen (ADR 0015 §1) and
-`tools/cpu-dissection/gen.py` + a Release build of both variants is the row — a datapath that needs a new
-public property has left the manual's surface.
+Current pooled row on `533140a`/`7b2a130`: **+0.05 ms**, inside the bar by 0.25.
 
 ## 4. Traps, as this tree has paid for them
 
-1. **`m_aluo`/`m_alue` are sixteen bits and that is semantics** (the skill's §5): the pair's rotation is
-   what makes MUL's low half the multiplier's residue. Naming them is the ticket's job; widening them is
-   not.
-2. **`alu_over` is not a cell.** N and V set, Z and C cleared, on a quotient that does not fit — the
-   reference's own operation, cited and kept named.
-3. **A flag rule the matrix cannot hold gets a FINDINGS row, not a widened cell.** `ADDX`'s Z-only-cleared
-   and `ASR`'s sign propagation are the two to watch: §10.3 says the BCD rules were black-box measured,
-   and the corpus outranks a derivation (`#82`'s Notes).
-4. **The matrix's row is the *instruction word's* PLA answer** — `Decode`'s `AluLong`/opmode, already
-   there. A second selector keyed on the script's own variable would be the table `#78` refused.
-5. **A transfer primitive is one statement, and a forwarder costs a frame.** Measure with the shape check,
-   not by reading IL.
-6. **`Set16H`/`Set16L` are the section accessors and stay the only way to write a half.** The couplers
-   name *which lane carried it*, not a second write path: two ways to set one field is how a
-   transcription stops being checkable.
-7. **`AluExt` has no caller and `AluOr16`/`AluEor16` do not exist.** Both are facts to state in the
-   matrix's rows, not names to invent in passing.
+1. **`_aluo` and `_alue` are sixteen bits and the pair's order is semantics.** One wrong `High16` in
+   `AluPair` took **3 047** MULU/MULS records red; `AluPair()` is now the only place that order is written.
+2. **The carry out of the top bit needs a width above the operand's.** `(wide & ~mask)` is right at 8 and 16
+   bits and silently wrong at 32 — the carry leaves the word. `Arith` sums in a `ulong` and tests
+   `(wide >> bits) & 1`; do not "simplify" it back.
+3. **A flag rule a cell cannot hold gets a FINDINGS row, not a widened cell.** `ADDX`'s Z-only-cleared turns
+   out to be the mask plus `_u`, so it should fall out — if a record disagrees, that is the row to write.
+4. **The two-cell long is the owner's ruling** (2026-12-06): the die's shape stays, and a marginal G8 reading
+   is measured rather than traded for. `3acca86`'s one-pass form is history; do not restore it to green a row.
+5. **The row is the instruction word's PLA** (`Decode.AluRowOf`). A second selector keyed on a script's own
+   local is the table #78 refused.
+6. **`Set16H`/`Set16L` stay the only accessors for a half**; a coupler names which lane carried a write, never
+   a second path to one field.
+7. **`research/vendor` is not git-ignored** (only `research/vendor/m68000/` is), so `git add -A` stages the
+   worktree's symlink. Stage explicit paths.
+8. **Commit each verified slice at once.** This worktree shares `/opt/data/the-st` with other sessions, and a
+   sibling's `git commit -a` sweeps uncommitted edits into its own commit.
 
-## 5. Reading list
+## 5. Housekeeping, one line each
 
-- `#91`'s body (the scope and the `Done`); `#86` (the latches, landed), `#87` (the address machine,
-  landed), `#88` (the pins, landed), `#90` (the sequencer — `M68000.Sequencer.cs` is the vocabulary a
-  datapath slice sits beside).
-- `research/m68000-silicon-implementation.md` §5.1 (three sections, two lanes, six transfers), §5.2 (the
-  register file counted), §9 (the nanocode's fields — the name for every transfer), §10.1–§10.3 (the
-  units, the 15×5 matrix, the bit and BCD units).
-- `design/cpu-silicon.md` §1's band 1 (`M68000.ControlStores.cs`) and §2's dependency order;
-  `design/cpu-scripts.md` §2 (the vocabulary table) and §5 (what the recipe owes).
-- ADR 0015 §3 (a register is 32 bits, section accessors), §4 (adopt/derive/delete/plumbing), §10 (the
-  stores are functions, the ROM's words are the code).
-- Skills: `the-st-68000-core` (the corpus, `references/decode-golden.md`,
-  `references/internal-clock-placement.md`, `references/dissection-bench.md` for the interface row) and
-  `the-st-perf-measurement` (how the G8 row is taken; `#176` is open on its absolute).
+- `research/m68000-silicon-implementation.md` **§10.1 still says "+8"**; the 3-bit `au` field's eighth answer
+  is `db+ab`. One cited sentence, its own commit.
+- The skill `the-st-68000-core`'s **SKILL.md is 100.5 KB and refuses patches** (100 k limit): it needs
+  splitting into `references/` before the next lesson lands there. This ticket's lesson went to
+  `references/alu-matrix.md`, which `skill_view` lists.
+- `AuEqualsConsumed()` has **no call sites** and a doc claiming the multiply's exit uses it — delete it or make
+  the loops use it, but decide.
+- The branch is local, no PR. If the owner wants one, push `91-datapath` and open it with the after-record's
+  tables; the campaign's rule is to land on a branch and leave `main` to his word.
+
+## 6. Reading list
+
+- `#91`'s body (scope, `Done`, traps); `#92` (`DCR` and the bit ops) and `#93` (the exception logic) for what
+  each will want from the ALU.
+- `the-st-91-after-the-datapath.md` — witnesses, the ten findings, the G8 table per slice, the census.
+- `research/m68000-silicon-implementation.md` §5.1 (sections and lanes), §9 (the nanocode's fields), §10.2
+  (the matrix), §10.3 (the bit and BCD units).
+- `research/vendor/m68000/m68000gen.py`: `alu_row` 1011–1076, `alu_ops` 723–740, `alu_masks` 742–779,
+  `aluname()` ~1990, `inhibit_ccr` 1008/1685.
+- `design/cpu-silicon.md` §1 band 1 and §2; `design/cpu-scripts.md` §2 (the vocabulary) and §5;
+  ADR 0015 §3, §4, §10.
+- Skills: `the-st-68000-core` — **`references/alu-matrix.md` first**, before touching a cell — and
+  `the-st-perf-measurement` (the G8 protocol; its "one median of three is not the datum" rule now carries
+  this ticket's case).
