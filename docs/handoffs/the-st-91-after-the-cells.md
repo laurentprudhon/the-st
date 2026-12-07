@@ -1,9 +1,10 @@
 # `the-st` — `#91` the datapath: the five families ask the cells, and the scripts stop writing flags
 
-**Numbers** taken 2026-12-07 on branch `91-datapath`, tip `4dddaf9` (its `src/` is `ff64a1e`'s — the commits
-after it are comments and a research note), off `main`'s `a9eadfa`. Debug, from the tree root.
-**The gate graded `8b5a9db`**, a clean tree, three runs: `runs/20261207T225359Z/shape`,
-`…225613Z/shape`, `…225816Z/shape` — all four verdicts PASS, nine G8 pairs pooled to **+0.12 ms**.
+**Numbers** taken 2026-12-07 on branch `91-datapath`, tip `b0d2c42` (its `src/` is that commit's: the
+deletion of `SrNzU` and one comment; the commits beside it are a research note and these records), off
+`main`'s `a9eadfa`. Debug, from the tree root.
+**The gate graded `b0d2c42`**, a clean tree, three runs: `runs/20261207T230309Z/shape`,
+`…230524Z/shape`, `…230726Z/shape` — all four verdicts PASS, nine G8 pairs pooled to **+0.14 ms**.
 **Read with**: `docs/handoffs/the-st-91-the-datapath.md` (the program this session executed, now rewritten for
 what is left), and `the-st-91-after-the-datapath.md` (the session that landed the matrix itself).
 **Ticket state**: #91 is **still not done**. The single-operand block, `ADDX`/`SUBX`, `TAS`, `SWAP`, `EXT`,
@@ -20,6 +21,7 @@ handlers' 28 sites, which are #89/#92's.
 | `ff64a1e` | TAS, SWAP, EXT, MOVE and MOVEQ ask their cells | `TAS` R15/2 `or` + R15/1 `and`; `SWAP` R9/1 twice (second a finish pass); `EXT.L` R8/**3**; `MOVEQ` R2/1; `MOVE` word R2/1, long register R2/1 twice, and `MoveLongLowFlags`/`MoveLongHighFlags` one cell each (so a fault between the words still leaves the high half's N/Z) |
 | `8b5a9db` | docs: the MOVE comment says width pass | a comment's two words and its indentation |
 | `4dddaf9` | research: the constants ROM's eighth answer is the offset register, not +8 | §10.1's one sentence, with the field (`au_cntrl = nanox(nano, 49, 3)`) and the file named |
+| `b0d2c42` | the after-record, the brief rewritten, and `SrNzU`'s last caller goes | `SrNzU` deleted (no call site once `MoveLongHighFlags` became a cell) and the fact its doc held — `sr_nz_u` leaves V and C, `_u` clears them, `0x10` vs `0x12` on 252 records — moved to that method's comment; this record and the brief for §2.5 |
 
 The census, re-derived on the tip: `M68000.Scripts.cs` has **0** calls to `SetLogicFlags`/`SetAddFlags`/
 `SetSubFlags`/`SetExchangeFlags` (was 10). What is left there is the MUL/DIV loops' latch copies — 36
@@ -51,14 +53,16 @@ argument for the corpus's *state* half in one line.
 
 | run | stamp | the three pair deltas | median |
 |---|---|---|---|
-| 1 | `20261207T225359Z` | −0.09 / +0.39 / +0.29 | **+0.29** |
-| 2 | `20261207T225613Z` | +0.20 / +0.12 / +0.11 | **+0.12** |
-| 3 | `20261207T225816Z` | +0.00 / −0.30 / +0.68 | **+0.00** |
-| **pooled** | | nine pairs | **+0.12 ms**, mean +0.16, range −0.30…+0.68 |
+| 1 | `20261207T230309Z` | +0.23 / +0.14 / +0.01 | **+0.14** |
+| 2 | `20261207T230524Z` | +0.09 / +0.30 / +0.08 | **+0.09** |
+| 3 | `20261207T230726Z` | +0.22 / +0.58 / −0.02 | **+0.22** |
+| **pooled** | | nine pairs | **+0.14 ms**, mean +0.18, range −0.02…+0.58 |
 
-Inside the bar (parent + 0.3 ms) by 0.18. The spread is the instrument's own: −0.30 and +0.68 are the same
-binary, and the run whose median read +0.29 also read −0.09 inside itself. Nothing here is a cost to trade
-for a row: the cells replace arithmetic that was there, and the two-cell long was already the shape.
+Inside the bar (parent + 0.3 ms) by 0.16. The spread is the instrument's own: +0.58 and −0.02 are three
+runs apart on one binary, and the run that read +0.58 as one pair read +0.22 as its median. Nothing here is a
+cost to trade for a row: the cells replace arithmetic that was there, and the two-cell long was already the
+shape. (An earlier three-run series on `8b5a9db` — the same `src/` less `SrNzU`'s deletion — pooled to
++0.12, range −0.30…+0.68; the two series are the same answer.)
 
 ## 3. What §2.5 still owes, and where it is written
 
@@ -114,6 +118,6 @@ are scripted independently.
 `decode-golden` 65 536/65 536 · `decode-vectors` 60 167/60 167 (5 369 runtime) · MAME **317 500/317 500
 state and exact-clock**, 127 files · `boot --frames 800` **`92d362bc…`/`524c2002…`**, desktop 787 · the
 gate's folds `abaa6970…`/`781ad6cc…` (its own `--frames 1400` boot), desktop executed 787, 39 077.2 pops a
-frame · the gate's four verdicts on `8b5a9db`: corpus, folds, interface PASS and G8 **+0.12 ms pooled over
-nine pairs** (`runs/20261207T225359Z`, `…225613Z`, `…225816Z`; individual pairs read −0.30…+0.68) ·
+frame · the gate's four verdicts on `b0d2c42`: corpus, folds, interface PASS and G8 **+0.14 ms pooled over
+nine pairs** (`runs/20261207T230309Z`, `…230524Z`, `…230726Z`; individual pairs read −0.02…+0.58) ·
 interface `cpu-surface` PASS.

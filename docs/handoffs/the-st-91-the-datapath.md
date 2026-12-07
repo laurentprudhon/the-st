@@ -1,7 +1,7 @@
 # `the-st` — `#91` the datapath, remainder: the shifts and BCD, the two family-sized halves
 
-**Numbers** taken 2026-12-07 on branch `91-datapath`, tip `4dddaf9` (its `src/` is `ff64a1e`'s — the commits
-after that are comments and a research note), off `main`'s `a9eadfa`. Debug, from the tree root.
+**Numbers** taken 2026-12-07 on branch `91-datapath`, tip `b0d2c42`, off `main`'s `a9eadfa`. Debug, from
+the tree root.
 **Read first**: `the-st-91-after-the-cells.md` — the five families that landed this session, the seven
 findings beside them, the G8 table per run and the bar. This file is the *program* for what that one did not
 touch: §2.5 of the original brief, the shifts and BCD.
@@ -15,7 +15,7 @@ families are landed.
 
 ```bash
 cd /opt/data/the-st-wt/91-datapath
-git log --oneline -1                       # 4dddaf9
+git log --oneline -1                       # b0d2c42
 export DOTNET_ROOT=/opt/data/.dotnet PATH=/opt/data/.dotnet:$PATH DOTNET_SYSTEM_GLOBALIZATION_INVARIANT=1
 dotnet build TheST.sln -c Debug            # Build succeeded, 0 warnings
 H=tools/validation-harness/bin/Debug/net11.0/validation-harness
@@ -143,9 +143,9 @@ a new public property has left the manual's surface.
 
 **G8 needs three runs.** It judges the median of three interleaved Release pairs against `parent + 0.3 ms`
 on the **desktop window** (149 frames a side), and one run decides nothing below ~0.35 ms on this host: the
-shifts' cell will move real work, so expect a delta the instrument can see — but §3's rule still holds,
-because the *host* is the noise floor. On `ff64a1e` the three runs read +0.29, +0.12 and +0.00, and the nine
-pairs pooled to **+0.12 ms** with a range of −0.30…+0.68 — the same binary on both ends of that range.
+shifts' cell may move real work, so a delta the instrument can see is possible — but §3's rule still holds,
+because the *host* is the noise floor. On `b0d2c42` the three runs read +0.14, +0.09 and +0.22, and the nine
+pairs pooled to **+0.14 ms** with a range of −0.02…+0.58 — the same binary on both ends of it.
 
 So: **three runs, pool the nine pairs, quote the pool with its range.** A single FAIL is a draw, not a
 finding; a single PASS is not proof either. **Read the parent's absolute against the budget before the
