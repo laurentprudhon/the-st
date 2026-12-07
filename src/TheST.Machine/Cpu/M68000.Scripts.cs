@@ -1062,6 +1062,36 @@ public sealed partial class M68000
     };
 
     /// <summary>
+    /// The cell each kind asks for — the row the PLA gives the opcode and the column, operand order and
+    /// mask the listing gives its states (`--op 4210`, `4410`, `4610`, `4010`, `4a10`; the long forms are
+    /// the same rows at column 3). Three facts a kind-by-kind switch at the call site would hide:
+    /// <list type="bullet">
+    /// <item>each of the four write-back members has its <em>own</em> row and mask — `CLR` is `R4`'s
+    /// column-2 `and`/NZVC, `NEG` `R5`'s `sub`/XNZVC, `NOT` `R11`'s `not`/NZVC — so nothing here is
+    /// `INHCC`'s zero-mask row (`R15`), which is `TAS` and `Scc`'s.</item>
+    /// <item><c>TST</c> rides <b>column 1</b>, the width pass, while its four siblings ride column 2 —
+    /// which is why its long form is the width pass twice and its `_u` second pass is the column-1
+    /// rule rather than a cell's mask.</item>
+    /// <item>`NEGX` is the one whose first pass is already the clear-only form (`sr_xnzvc_u` at both
+    /// passes): the extend chain. `NEG` is not — its low pass writes the ordinary XNZVC. MAME spells
+    /// that `_u` either as the finish bit or as the `arx` bit, and at column 2 the two agree — the dump's
+    /// two mask sets differ in column 1 alone — so the flag is `Alu`'s `finish`, which is also the
+    /// clear-only form.</item>
+    /// </list>
+    /// The operand order is `b − a` for the sub families with the register in `b`, `b &amp; a` for the
+    /// logic ones (`NOT` reads `a` alone), so the second operand is the constant each listing passes.
+    /// </summary>
+    static (AluRow Row, AluColumn Column, uint Second, bool Chain) SingleOperandCell(SingleOperand kind)
+        => kind switch
+        {
+            SingleOperand.Clr => (AluRow.R4, AluColumn.Two, 0, false),
+            SingleOperand.Neg => (AluRow.R5, AluColumn.Two, 0, false),
+            SingleOperand.Not => (AluRow.R11, AluColumn.Two, 0, false),
+            SingleOperand.Negx => (AluRow.R10, AluColumn.Two, 0, true),
+            _ => (AluRow.R15, AluColumn.One, 0xFFFF, false),    // TST
+        };
+
+    /// <summary>
     /// One long single-operand instruction: the operand block, the ALU, and either the two writes
     /// (`nnml2`, `morw2`) or none (`tsml2`).
     ///
@@ -1076,6 +1106,7 @@ public sealed partial class M68000
     async SimTask SingleOperandLongAsync(ushort op)
     {
         SingleOperand kind = SingleOperandKindOf(op);
+        (AluRow row, AluColumn column, uint second, bool chain) = SingleOperandCell(kind);
 
         // A3 (M68000.Decode.cs): the entry after the effective address — is the operand read, or read and
         // written back? TST is the one of the five that does not write, and the plane is where that is
@@ -1095,9 +1126,7 @@ public sealed partial class M68000
             //              sr_nzvc()                                                                  0
             // tsrl1 (125)  m_aob = m_au; m_ir = m_irc; m_pc = m_au; m_at = m_da[ry]; m_au = m_au + 2
             //              alu_and(m_da[ry], 0xffff); sr_nzvc()                                       0
-            uint register = _d[reg];
-            uint result = SingleOperandResult(kind, register);
-            SetSingleOperandFlags(kind, register, result, 2);
+            uint result = AluWide(row, _d[reg], second, column: column, chain: chain);
 
             if (!writesBack)
             {
@@ -1137,8 +1166,7 @@ public sealed partial class M68000
         //              alu_and(m_dbin, 0xffff); sr_nzvc()                                             0
         // tsml2 (361)  m_ird = m_ir; alu_and(m_alub, 0xffff); sr_nz_u(); read at m_aob                4
         uint operand = Merge16_32(_alub, _dbin);
-        uint outcome = SingleOperandResult(kind, operand);
-        SetSingleOperandFlags(kind, operand, outcome, 2);
+        uint outcome = AluWide(row, operand, second, column: column, chain: chain);
 
         if (!writesBack)
         {
@@ -1186,6 +1214,7 @@ public sealed partial class M68000
     async SimTask SingleOperandWordOrByteAsync(ushort op, int size)
     {
         SingleOperand kind = SingleOperandKindOf(op);
+        (AluRow row, AluColumn column, uint second, bool chain) = SingleOperandCell(kind);
 
         // A3 (M68000.Decode.cs): as in the long block, the plane says whether the operand is read or read
         // and written back — `TST` is the one that is not.
@@ -1204,9 +1233,9 @@ public sealed partial class M68000
             //              sr_nzvc()                                                                  0
             // tsrw1 (12d)  m_aob = m_au; m_ir = m_irc; m_pc = m_au; m_at = m_da[ry]; m_au = m_au + 2
             //              alu_and(m_da[ry], 0xffff); sr_nzvc()                                       0
-            uint register = _d[reg] & SizeMask(size);
-            uint result = SingleOperandResult(kind, register);
-            SetSingleOperandFlags(kind, register, result, size);
+            _aluWidth = size;                                          // i=.b or i=.w
+            Alu(row, column, _d[reg], second, finish: chain);          // NEGX's is already `_u`
+            uint result = _aluo;
 
             if (!writesBack)
             {
@@ -1236,8 +1265,9 @@ public sealed partial class M68000
         // tsmw1 (3c3)  m_aob = m_au; m_ir = m_irc; m_pc = m_au; m_au = m_au + 2
         //              alu_and(m_dbin, 0xffff); sr_nzvc()                                             0
         uint operand = _dbin;                              // a byte arrives in the low lane (adrw2's shift)
-        uint outcome = SingleOperandResult(kind, operand);
-        SetSingleOperandFlags(kind, operand, outcome, size);   // nnmw1/tsmw1 — the ALU and its flags
+        _aluWidth = size;                                  // i=.b or i=.w
+        Alu(row, column, operand, second, finish: chain);   // nnmw1/tsmw1 — the ALU and its flags
+        uint outcome = _aluo;
 
         // nnmw1 (2b8)  m_aob = m_au; m_ir = m_irc; m_pc = m_au; m_au = m_at; alu_and(m_dbin, 0x0000)
         //              sr_nzvc(); read at m_aob                                                       4
@@ -1420,51 +1450,6 @@ public sealed partial class M68000
         }
 
         return address;
-    }
-
-    /// <summary>
-    /// <c>alu_not</c>, <c>alu_and(word, 0)</c> (CLR), <c>alu_sub(word, 0)</c> (NEG), <c>alu_subx</c> (NEGX)
-    /// and <c>alu_and(word, 0xFFFF)</c> (TST) — thirty-two bits wide, once, as the two-operand longs do:
-    /// the low word's carry out is the high word's carry in, so one 32-bit operation gives the same final
-    /// result and the same final flags. NEGX's extend is the current <c>X</c>.
-    /// </summary>
-    uint SingleOperandResult(SingleOperand kind, uint operand) => kind switch
-    {
-        SingleOperand.Clr => 0,
-        SingleOperand.Not => ~operand,
-        SingleOperand.Neg => 0 - operand,
-        SingleOperand.Negx => 0 - operand - (uint)((_sr & FlagX) != 0 ? 1 : 0),
-        _ => operand                                      // TST
-    };
-
-    /// <summary>
-    /// The five flag rules, each its own: `NOT`/`CLR`/`TST` are logic operations (`m=.nzvc`, `X` untouched,
-    /// `V` and `C` cleared), `NEG` is a subtract from zero (`X` follows `C`, which is set for every non-zero
-    /// operand), and `NEGX` is the exchange form — a subtract from zero with the extend bit, whose `Z` is
-    /// only ever <em>cleared</em> so a chain reports the whole result. <paramref name="size"/> is the
-    /// core's own size code (1 = word, 2 = long), which is all the width the rules need.
-    /// </summary>
-    void SetSingleOperandFlags(SingleOperand kind, uint operand, uint result, int size)
-    {
-        switch (kind)
-        {
-            case SingleOperand.Neg:
-                SetSubFlags(operand, 0, result, size);     // sr_xnzvc + sr_xnzvc_u
-                return;
-
-            case SingleOperand.Negx:
-                SetExchangeFlags(true, operand, 0, result, size);
-                return;
-
-            default:                                       // NOT, CLR, TST — sr_nzvc + sr_nzvc_u
-            {
-                uint masked = result & SizeMask(size);
-                _sr = (ushort)(_sr & ~(FlagN | FlagZ | FlagV | FlagC));
-                if (masked == 0) _sr |= FlagZ;
-                if ((masked & (uint)SignBit(size)) != 0) _sr |= FlagN;
-                return;
-            }
-        }
     }
 
     // =========================================================================================

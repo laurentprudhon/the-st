@@ -1190,16 +1190,26 @@ public sealed partial class M68000
     /// +0.33 and −0.09 are the same binary — a shape-check run alone does not decide a delta that small
     /// (`docs/handoffs/the-st-91-after-the-datapath.md` §2).</para>
     /// <para><paramref name="inhibitCcr"/> is the `INHCC` line — an address-register destination moves no
-    /// flags (`romm1` has no `sr_` call at all).</para>
+    /// flags (`romm1` has no `sr_` call at all). <paramref name="column"/> is the first pass's column,
+    /// `Two` for every two-operand family and `One` for the width pass a comparison (TST, MOVE) rides
+    /// both times; <paramref name="chain"/> is an `arx` row's long form, whose *first* pass already
+    /// writes the `_u` mask (NEGX.l, ADDX.l, SUBX.l — the extend chain, `sr_xnzvc_u` at both).</para>
     /// </summary>
-    uint AluWide(AluRow row, uint source, uint destination, bool inhibitCcr = false)
+    uint AluWide(AluRow row, uint source, uint destination, bool inhibitCcr = false,
+                 AluColumn column = AluColumn.Two, bool chain = false)
     {
         _aluWidth = 1;
-        Alu(row, AluColumn.Two, Low16(source), Low16(destination), inhibitCcr: inhibitCcr);
+        Alu(row, column, Low16(source), Low16(destination), finish: chain, inhibitCcr: inhibitCcr);
         uint low = _aluo;
 
-        AluColumn second = row is AluRow.R2 or AluRow.R5 or AluRow.R6 ? AluColumn.Three : AluColumn.Two;
-        Alu(row, second, High16(source), High16(destination), finish: true, inhibitCcr: inhibitCcr);
+        AluColumn second = column == AluColumn.One ? AluColumn.One
+            : row is AluRow.R2 or AluRow.R5 or AluRow.R6 or AluRow.R10 or AluRow.R12 ? AluColumn.Three
+            : AluColumn.Two;
+
+        // A comparison rides the width pass twice and its second operand is the width mask itself, not a
+        // value whose halves are being taken — `tsrl2`'s `alu_and(high16(d), 0xffff)` keeps its 0xFFFF.
+        uint highSecond = column == AluColumn.One ? destination : High16(destination);
+        Alu(row, second, High16(source), highSecond, finish: true, inhibitCcr: inhibitCcr);
 
         _aluo = Merge16_32(_aluo, (ushort)low);
         return _aluo;
