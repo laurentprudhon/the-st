@@ -3386,17 +3386,16 @@ public sealed partial class M68000
     {
         int rx = (op >> 9) & 0x7;
         int ry = op & 0x7;
-        uint extended = (uint)((_sr & FlagX) != 0 ? 1 : 0);
+        AluRow row = subtract ? AluRow.R10 : AluRow.R12;   // subx / addx — the PLA's own two rows
 
         if ((op & 0x0008) == 0)                            // rorl1 … roml3, the register form
         {
-            uint registerSource = _d[ry];
-            uint registerDestination = _d[rx];
-            uint registerResult = subtract
-                ? registerDestination - registerSource - extended
-                : registerDestination + registerSource + extended;
-
-            SetExchangeFlags(subtract, registerSource, registerDestination, registerResult, 2);  // rorl1
+            // rorl1 (1c5)  m_aob = m_au; m_ir = m_irc; m_pc = m_au; m_at = ext32(m_da[ry]);
+            //              alu_addx(m_da[ry], m_da[rx]); sr_xnzvc_u()
+            // rorl3 (25e)  alu_addx(high16(m_da[ry]), high16(m_da[rx])); sr_xnzvc_u()
+            //   both cells write the `_u` form — `chain`: the low word's carry leaves in X, which the
+            //   high word's AddX reads (column 3 of an `arx` row is the same op, not `addc`).
+            uint registerResult = AluWide(row, _d[ry], _d[rx], chain: true);
 
             Set16L(rx, Low16(registerResult));             // rorl2 — set_16l, before the read
             await TrailingFetchAsync();                    // rorl2 — the instruction's one read
@@ -3466,16 +3465,14 @@ public sealed partial class M68000
 
         uint source = Merge16_32(sourceHigh, (ushort)sourceLow);
         uint destination = Merge16_32(_dbin, (ushort)destinationLow);
-        uint result = subtract
-            ? destination - source - extended
-            : destination + source + extended;
 
-        // asxl6/asxl8 — MAME ALUs the halves and calls sr_xnzvc_u on each; the thirty-two-bit
-        // operation gives the same result and the same final flags, because the low half's carry
-        // out is the high half's carry in and `_u` only ever clears Z. No fault can land between
-        // the halves here (a long predecrement's two words have the same parity), so the two calls
-        // have one observable value.
-        SetExchangeFlags(subtract, source, destination, result, 2);
+        // asxl6 (047)  … alu_addx(m_aluo, m_dbin); sr_xnzvc_u()
+        // asxl8 (062)  … alu_addx(m_alub, m_dbin); sr_xnzvc_u()
+        //   MAME ALUs the halves and calls sr_xnzvc_u on each; the same row's two cells give the same
+        //   result and the same final flags, because the low half's carry out is X for the high half and
+        //   `_u` only ever clears Z. No fault can land between the halves here (a long predecrement's two
+        //   words have the same parity), so the two calls have one observable value.
+        uint result = AluWide(row, source, destination, chain: true);
 
         // asxl7 (061)  m_aob = m_au; m_ir = m_irc; m_dbout = m_aluo; m_au = ext32(m_dbin)
         //              write m_dbout at m_aob                                                         4
