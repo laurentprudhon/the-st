@@ -342,6 +342,16 @@ subscription. Its changes are anchored (§8).
 > keyboard's interrupt landed on Timer D's channel and the disk's on Timer C's. The board lines behind
 > the four remapped bits: `GPIP4` the two ACIAs' `IRQ` tied together, `GPIP5` `FDINT`+`HDINT` on one
 > line, `GPIP6` RS-232 `RI`, `GPIP7` `SINT` XOR `MONOMON` through a real 74LS86 (`U209D`).
+>
+> **2026-12-06 (#180): `MONOMON` is an input now, not a constant.** The model drove `GPIP7` with
+> `SINT`'s level alone and its comment said "mono is fixed high" — the XOR was the identity, which is
+> the colour tube. The level is the machine's start-up input (`Monitor`, ADR 0016's seam: the host
+> chooses the tube before the chips launch, nothing writes it afterwards), and the gate is the
+> board's: a colour monitor leaves the pin following the line, the SM124 inverts it. That inversion
+> is the only way software sees which tube is plugged in — Hatari's `MFP_Main_Compute_GPIP7` and
+> Steem's `mfp_gpip_set_bit(MFP_GPIP_MONO_BIT, COLOUR_MONITOR ^ dma_sound_control)` are the same
+> gate, and Steem's `TOS ≥ 1.06` condition on it is a workaround for older TOS behaviour rather than
+> the chip's rule, so this model has no such condition. `check-gpip-port` has the row.
 > `check-gpip-channels` asserts one row per bit, its expectation written from the datasheet's table and
 > not read out of `GpipChannel()`.
 

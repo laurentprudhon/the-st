@@ -12,6 +12,9 @@ namespace TheST.Machine;
 /// </summary>
 public sealed class Machine
 {
+    /// <summary>The tube the host plugged in: the start-up input <see cref="Monitor"/> describes.</summary>
+    public Monitor Monitor { get; }
+
     /// <summary>The chip ids the record stream carries. One driver per wire in the catalogue.</summary>
     public const int CpuId = 10;
     public const int ScuId = 11;
@@ -22,8 +25,16 @@ public sealed class Machine
     public const int ControllersId = 16;
     public const int BlitterId = 17;
 
-    public Machine()
+    /// <summary>
+    /// Which tube is plugged in, fixed for the machine's life. A start-up input, not a register
+    /// (<see cref="TheST.Machine.Monitor"/>): the host chooses it before the chips launch, and from
+    /// there it is one pin level — `MONOMON` — that only the MFP's `GPIP7` gate can see. Defaults to
+    /// the colour tube, which is the machine every boot and every pair on this tree was measured on.
+    /// </summary>
+    public Machine(Monitor monitor = Monitor.Colour)
     {
+        Monitor = monitor;
+
         Engine = new Engine();
         Grant = new BusGrant(Engine, ScuId, BlitterId);
         Ram = new Ram();

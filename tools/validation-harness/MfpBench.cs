@@ -95,9 +95,9 @@ internal static class MfpCheck
         int _stagedReads;
         bool _launched;
 
-        internal Bench()
+        internal Bench(TheST.Machine.Monitor monitor = TheST.Machine.Monitor.Colour)
         {
-            Machine = new MachineModel();
+            Machine = new MachineModel(monitor);
             _driver = new WorkloadDriver(Machine.Engine, _steps, Machine.Timers);
             Machine.Engine.Add(_driver);      // assertion 2 counts the chips the engine knows
             Machine.SystemControlUnit.Launch();
