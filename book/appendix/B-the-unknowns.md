@@ -2,9 +2,9 @@
 
 Which questions about this machine can nobody in this repository answer — and what would settle each?
 
-> **In one page.** The register holds **77** questions and **51** of them are not settled: **32** that nobody has
-> published and no test in this tree settles, **8** that would need a decapped die, and **11** that are tasks with a
-> route already known (7 readings, 3 tests in this tree, 1 value the record's arithmetic already gives). Each row
+> **In one page.** The register holds **86** questions and **56** of them are not settled: **34** that nobody has
+> published and no test in this tree settles, **8** that would need a decapped die, and **14** that are tasks with a
+> route already known (7 readings, 5 tests in this tree, 2 value the record's arithmetic already gives). Each row
 > here is the register's own: the question, what settles it, and what is already known — no model commentary,
 > because that is 4.7's job, and no state word in a column, because the state is the section's. The evidence, the
 > adjudication and the dated corrections stay in `design/emulator-limitations.md`, which every section's source line
@@ -24,7 +24,7 @@ cites by path, and Appendix D's §2 is the table those ids point at.
 
 ## 2. The open rows
 
-**32** rows. None of them can be closed by work in this repository: each needs a board, a scope, a modified machine, a
+**34** rows. None of them can be closed by work in this repository: each needs a board, a scope, a modified machine, a
 program the machine runs or a 600 dpi read of a drawing. `open` is the register's word for a question nobody has
 published an answer to and no test in this tree settles — a few of these rows would be closed by a 600 dpi read of a
 drawing rather than a scope, which the row's own text says.
@@ -95,6 +95,13 @@ drawing rather than a scope, which the row's own text says.
 | K3 | What an unplugged keyboard's floating `RXD` reads as | `$FF` (a break condition) and noise are both plausible, and nothing published says which; whether the ST's ACIA reports `OVRN`, `FE` or silence is the same question one level up. Pull the cable mid-session on a real machine. |
 | K4 | The reset window: its length, and whether the four known command pairs are the whole rule | Hatari records `$08 $14`, `$08 $0B $14`, `$12 $14` and `$12 $1A` arriving during the self-test as the trigger for reporting mouse and joystick together, with *Barbarian* and *Hammerfist* named; nothing else in the record generalises it. A real machine with a timer between `$80 $01` and the second command would map the window. |
 
+### The PSG — `U202` (P6, P7)
+
+| row | question | what settles it, and what is already known |
+|---|---|---|
+| P6 | Which latches the PSG's `RESET` pin clears | The datasheet names the pin and no source names the cleared state, so the model **declares** a seed: all sixteen registers zero (`R7` = 0 makes both ports inputs, and the pull-ups read `$FF`), the counters at zero, the shift register at 1 (Hatari's `RndRack = 1`, `hatari/src/sound.c:957`). `design/sound-path.md` §3.4's dated note carries the same sentence. Settles it: hold the part in reset, release it, and read `R0`–`R15`, `$FF8800`/`$FF8802` and both ports — or a board whose ROM relies on a non-zero power-on register. The `check-sound` reset row asserts *our declared* state and says so. |
+| P7 | Whether the sound DMA's divider free-runs, or starts at `SCNTL`'s enable | The model starts the sample grid at the enable's edge: the first sample comes one period later, and a re-enable restarts the grid rather than replaying what it missed. No source says which the part does, and nothing in the occasional software this machine runs today can see it (a program can measure the first sample's instant only by polling the latches; #160's block publishes the samples and their stamp to the *host*, not to the machine's software — dated 2026-12-05). Settles it: enable the channel on a known tick and read the first non-zero entry against the block's stamp. `design/sound-path.md` §4.2's dated note carries the same sentence. |
+
 ### The 68000 — `U100` (C6)
 
 | row | question | what settles it, and what is already known |
@@ -133,11 +140,13 @@ C3 to C5). No STE custom has been decapped, and an answer would edit a value, no
 
 ## 5. The rows that are tasks, not unknowns
 
-**11** rows: 7 readings from a drawing (a 600 dpi crop and the owner's eyes), 3 tests in this tree, 1 value the record's arithmetic already gives. A task is not a doubt: the route is known, and the row says what the route is.
+**14** rows: 7 readings from a drawing (a 600 dpi crop and the owner's eyes), 5 tests in this tree, 2 value the record's arithmetic already gives. A task is not a doubt: the route is known, and the row says what the route is.
 
 | row | question | what settles it, and what is already known |
 |---|---|---|
-| B5 | Does the last pixel of a line get written — Atari's appendix table against its own prose | Nobody has published anything about it; the widest-read references (The Paranoid's *BLiTTER in brief*, ray's page, the STE FAQ) repeat the manual's prose and copy Atari's `lf_endmask`/`rt_endmask` tables verbatim without discussing the edge. The tables are what every working Atari blitter routine uses, so **the arithmetic must be right and the derived rule in the study's §4.7 is what is suspect**. Route: compare our mask arithmetic against a known-good implementation on the same input — NeoST's etalons, or a screenshot of a TOS fill — with the published tables as the oracle. A one-pixel difference is findable in software. |
+| B5 | Does the last pixel of a line get written — Atari's appendix table against its own prose | Nobody has published anything about it; the widest-read references (The Paranoid's *BLiTTER in brief*, ray's page, the STE FAQ) repeat the manual's prose and copy Atari's `lf_endmask`/`rt_endmask` tables verbatim without discussing the edge. The tables are what every working Atari blitter routine uses, so **the arithmetic must be right and the derived rule in the study's §4.7 is what is suspect**. Route: compare our mask arithmetic against a known-good implementation on the same input — NeoST's etalons, or a screenshot of a TOS fill — with the published tables as the oracle. A one-pixel difference is findable in software. **Ruled 2026-12-03 (#30): it is not chip behaviour at all** — the three end masks are registers the *guest* writes and the chip's merge is `(op & mask) | (destination & ~mask)`, with a destination read forced when the mask is not `$FFFF` (Hatari `blitter.c:774-775`, `:853`). So B5 is a **caller's formula**: `design/blitter.md` §4 and the tests' helper carry rule 2 (`k+1` bits) as `ours`, the published table read as indexed by the pixel *after* the last, with a TOS fill and `#103` test 4 as falsifiers |
+| B11 | `FXSR` when the operation reads no source | The study's §4.1 said `FXSR` forces the line-start read *"even when it is not needed"*. Both working implementations gate it on the operation reading the source — Hatari `blitter.c:732` (`fxsr && !have_fxsr && need_src`), Steem SSE `blitter.cpp:249` (`FXSR && (Op%5)!=0 && (Hop>1 || Hop==1 && Smudge)`) — and the manual's own sentence for operand reads is *"a read will only be performed if it is required"*. The model gates it; the study takes a dated correction. Falsifier: a fill with `FXSR` set shows no source read (AS active only for the writes), `#103` test 5's shape |
+| B12 | What a byte **read** of a blitter register returns | Both implementations drop byte accesses to the word registers (`Blitter_CheckAccess_Byte`), so a byte read leaves the data bus holding what it held. The model does the same and says so rather than inventing a byte; the die's `UDS`/`LDS`-gated decode is consistent with the drop. No source states a value |
 | G11 | The sync block's compare constants the drawings do not print — `VSYNC` at 508 in colour or 510 in mono first — and with them where the vertical window puts the 113 blanked lines | The reconstruction asserts `VSYNC` at `vsc == 508`/`510` and the model's frame is 313 lines either way; the vertical counter and its compare sit in the sync block of sheets 26–30, whose text layer carries the nets and not the constant (`research/gstmcu-silicon-implementation.md` §5.3; `research/memory-bus-slots.md` §2). A 600 dpi crop of that block settles it with the owner's eyes — and the same block is why the split of the 113 blanked lines between the top and the bottom of the raster is not in the record either: no drawing prints the compares that would put it there. |
 | S9 | Which pins 35, 52, 55, 72 and 76 carry — and therefore where the reset condition's second input comes from | A pin-name reading on the drawing, not a measurement: the 84-pin symbol's remaining unnamed pins are a 600 dpi crop each (`research/gst-shifter-implementation.md` §8). It decides nothing the model does today; it decides whether the internal reset has one input or two. |
 | D8 | How the direction reaches U400 — a latched copy of `$FF8606`, or a net the symbol does not name | The symbol names `CR/W` on the device port and nothing that carries direction to the GSTMCU (`research/dma-controller-implementation.md` §4.4). A crop of the two symbols and the §4.1 net column settles it; nothing depends on it while the model drives data only. |
@@ -146,6 +155,7 @@ C3 to C5). No STE custom has been decapped, and an answer would edit a value, no
 | M7 | The readings still owed on the board | `design/board-inventory.md` §6's remaining items: U400's `MAL0`–`MAL9`, `CLK` and ground pins; the two "all pins unverified" symbols (`U502`/`U503`, `U508`); and the redraw-versus-photographic-scan check for the GSTMCU. Every one is a crop and the owner's eyes, and none blocks a model change. |
 | M9 | What the processor is presented with at addresses 0 and 4 after a reset — the ROM's own header, or something the decode installs there | *Added 2026-11-30 by book 6.3 §1 and 6.10.* The image is built for the answer (a two-byte branch, then `reseth: dc.l _main` at offset 4 — `bios/startup.S:114-119`), and every machine that runs the ROM must present those two longwords; but nothing in the tree says which part answers the fetch or how the decoder arranges it. Settles it: a reading of U400's sheet for what the decode drives at reset — a `read`, not a scope. **The oracle was read on 2026-12-01 and it answers by copying, not by decoding**: `hatari/src/stMemory.c:251–252` writes the ROM's first two longwords into RAM at `$00` and `$04` as its default configuration ends (*Mirror ROM boot vectors*), and Hatari's ROM bank is mapped only at `$E00000` (`hatari/src/cpu/memory.c:1783`). The ROM is built for that fetch from either side — `bra.s _main` at offset 0, `reseth: dc.l _main` at offset 4 (`bios/startup.S:114-119`) — and its first longword is not a stack: `_main`'s opening instructions set no stack at all (`bios/startup.S:189-200`), so a garbage SSP is harmless while the PC is the reset handler. What stays open is *which part* presents those bytes; nothing in the model depends on it today, because the model starts the processor at the ROM's first word. |
 | P4 | The `XSINT`→`TAI` delay's exact value on *this* build | 8 stages at `CLK2`'s 2 MHz is 4 µs = 32 CPU clocks, and the STE article and Hatari's comment agree. A frequency counter on `TAI` against a DMA-sound frame end would show it; until then Timer A's pending instant is 128 master ticks late, one constant (`design/timers-and-events.md` §10.1). |
+| P8 | How many words a stopped channel plays out | A stop leaves the FIFO's words in it and the sample clock keeps running until it is empty (§4.4's "a one-shot frame that has ended" is read as the empty FIFO); the latches then hold. The alternative — the enable's fall silencing the converter at once — contradicts §4.4's held latch, so this is a reading rather than a choice. Visible to software only as the last sample's value, one to four samples after the frame's end. |
 | C1 | A complete nanocode bit map (the ~40 named fields, not the 68-bit assignment) | Two working cores decode it — FX68K identifies all control lines, rm68000 decodes 199 — but neither publishes a bit-level table. FX68K's RTL is public, so the map is a reading of that source, not a measurement: a session, not a board. |
 | C2 | The `IRD` PLA bank's truth tables | Nobody has published them, and the block statement ("a ton of PLAs") is where the record stops. The die is photographed and delayered; a PLA plane at the archive's resolution would be read, not measured. Until then `Decode`'s families are the manual's list, which the study says plainly. |
 
@@ -167,4 +177,4 @@ the part's chapter prints, and a line in `design/emulator-limitations.md` saying
 2. `design/emulator-limitations.md` §10 — the closing list that decides the `open` set.
 3. `book/part-4/4.7-what-we-do-not-know.md` — the same questions, read as the model's cost.
 
-*77 rows in the register; 51 printed here; 26 settled rows stayed in the register.*
+*86 rows in the register; 56 printed here; 30 settled rows stayed in the register.*

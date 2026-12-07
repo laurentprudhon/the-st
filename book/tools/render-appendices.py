@@ -42,6 +42,7 @@ GROUPS = (
     ("M", "Machine-level"),
     ("A", "The drive and the medium"),
     ("K", "The IKBD — `HD6301V1`"),
+    ("P", "The PSG — `U202`"),
     ("C", "The 68000 — `U100`"),
 )
 
@@ -255,7 +256,12 @@ def register_rows() -> list[dict]:
             rid = bare(c[0])
             if not re.fullmatch(r"[A-Z]\d+", rid):
                 continue
-            state = next((w for w in STATE_WORDS if w in bare(c[2]).lower()), "")
+            # The state is the cell's **first** word, not the alphabetically-first match: "`documented` +
+            # `derived`" is a settled row with a derivation, and a STATE_WORDS-order scan called it derived
+            # (i.e. a task) — which printed P9 as a question and made 4.7's copy disagree with the register.
+            cell = bare(c[2]).lower()
+            hits = [(cell.find(w), w) for w in STATE_WORDS if w in cell]
+            state = min(hits)[1] if hits else ""
             rows.append({"id": rid, "section": section, "state": state,
                          "question": ledger_ids(c[1]), "known": ledger_ids(c[-1])})
     return rows
