@@ -112,6 +112,18 @@ visible    = cycles 28…448 = 420 cycles = 1 680 ticks = 52.5 µs
 > inside the same line. The `PRELOAD` instant is therefore a model choice, not a hardware reading, and the shift
 > it would buy is payload besides.
 
+> **Correction — 2026-12-06 (ticket #178, the palette inside a chunk).** §3's "one iteration = one chunk = one
+> write into the screen" is exact for the *content* and a **simplification of the timing**: the sixteen pixels
+> are written at one instant with the palette read once, where the machine emits a pixel every four ticks and
+> samples `$FF8240–$FF825F` **at each one**. That is what the register table below means by *"the value applies
+> from the next emitted pixel"* — and it is not modelled. The consequence is measured against the references
+> in `research/palette-per-scanline.md`: for software that changes a colour once or twice a line the error is
+> ≤ 15 px of colour phase (payload, as §6 says); for **Spectrum 512 / PhotoChrome style images**, which change
+> the palette every **4 pixels** — four times inside one chunk — the model collapses twenty changes a line into
+> one per chunk and **cannot represent the picture at all**. The fold in the *fetch* (four words on one
+> `MD` stamp, §2's correction) is not what causes this and undoing it would not fix it; the fix is a paint that
+> samples the palette per pixel, sketched in that file's §5.3 with its cost.
+
 ## 4. The register file
 
 | Register | Owner | Behaviour |
