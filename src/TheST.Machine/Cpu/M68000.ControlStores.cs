@@ -876,15 +876,6 @@ public sealed partial class M68000
         _sr = (ushort)(((_sr & ~(FlagN | FlagV | FlagC) & (_isr | unchecked((ushort)~FlagZ)))
                         | (_isr & (FlagN | FlagV | FlagC))) & 0xFFFF);
 
-    /// <summary>
-    /// <c>sr_nz_u</c> — N and Z from the latch and <b>V and C left exactly as they were</b>; Z can only
-    /// be cleared. It is the half of a long <c>MOVE</c>'s flag update that the high word owns, and it is
-    /// not <see cref="SrNzvcU"/>: that one clears V and C, which a fault between a long store's two
-    /// words makes visible (it is the difference between `0x10` and `0x12` on 252 records).
-    /// </summary>
-    void SrNzU() =>
-        _sr = (ushort)(((_sr & ~FlagN & (_isr | unchecked((ushort)~FlagZ))) | (_isr & FlagN)) & 0xFFFF);
-
     // ---- NanoStore: the ALU's matrix (`m68000-silicon-implementation.md` §10.2) -------------------
     //
     // The die's ALU and condition-code control block is an **array of cells**: the row comes from the

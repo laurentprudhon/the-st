@@ -2681,6 +2681,9 @@ public sealed partial class M68000
     /// <c>alu_and(high16(...), 0xffff)</c> + <c>sr_nz_u</c> — the high word's N, its Z (which can only
     /// be <em>cleared</em>), and V and C left as they were. That pair, run in this order, is exactly a
     /// thirty-two-bit logic flag update; run separately they are what a fault in between leaves behind.
+    /// It is <b>not</b> the <c>_u</c> form of the low pass: that one clears V and C, which a fault between
+    /// a long store's two words makes visible (it is the difference between `0x10` and `0x12` on 252
+    /// records).
     /// </summary>
     void MoveLongHighFlags(uint value)
     {
