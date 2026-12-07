@@ -2280,7 +2280,15 @@ public sealed partial class M68000
         // business (see <see cref="WriteMoveLongAsync"/>), because a fault can fall between them.
         if (destinationMode != 1 && (size == 1 || destinationMode == 0))
         {
-            SetLogicFlags(value, size);
+            if (size == 2)
+            {
+                AluWide(AluRow.R2, value, 0xFFFF, column: AluColumn.One);   // rrgl1/rrgl2
+            }
+            else
+            {
+                _aluWidth = 1;                                              // i=.w
+                Alu(AluRow.R2, AluColumn.One, value, 0xFFFF);               // rrgw1/mrgw1 · sr_nzvc
+            }
         }
 
         await MoveStoreAsync(destinationMode, destinationReg, size, value, noBusCycle);
@@ -2307,10 +2315,10 @@ public sealed partial class M68000
                 //   ours: the head is the *source's* class — `rrgw1`/`rrgl1` when the source cost no
                 //   bus cycle (a register or an immediate: `--op 3000`, `303c`, `2000`) and
                 //   `mrgw1`/`mrgl1` when it did (`--op 3033`, `2033`); the read that follows is
-                //   `rrgw2`/`rrgl2` for the first class and the loop's closing pair for the second. The
-                //   long destination's flags are the listing's two updates (the low word's
-                //   `sr_nzvc`, then the high one's `sr_nz_u`) made as one 32-bit
-                //   `SetLogicFlags` in `MoveScriptAsync` — the same final word; `rrgw1`'s latch is
+                ///   `rrgw2`/`rrgl2` for the first class and the loop's closing pair for the second. The
+                            //   long destination's flags are the listing's two updates (the low word's
+                            //   `sr_nzvc`, then the high one's `sr_nz_u`) — `rrgl1`/`rrgl2` are the *width pass*
+                            //   run twice, so `MoveScriptAsync` asks row 2's column 1 for both; `rrgw1`'s latch is
                 //   `m_at = m_dt` on an immediate and `m_at = m_da[ry]` on a register source, and
                 //   the byte shapes render the same heads with `set_8`/`alu_and8` (`--op 1000`).
                 //
@@ -2665,8 +2673,8 @@ public sealed partial class M68000
     /// <summary><c>alu_and(m_dbin, 0xffff)</c> + <c>sr_nzvc</c> — the low word's N, Z, V, C; X untouched.</summary>
     void MoveLongLowFlags(uint value)
     {
-        AluAnd16(Low16(value), 0xFFFF);
-        SrNzvc();
+        _aluWidth = 1;
+        Alu(AluRow.R2, AluColumn.One, value, 0xFFFF);       // the low word, masked: sr_nzvc
     }
 
     /// <summary>
@@ -2676,8 +2684,8 @@ public sealed partial class M68000
     /// </summary>
     void MoveLongHighFlags(uint value)
     {
-        AluAnd16(High16(value), 0xFFFF);
-        SrNzU();
+        _aluWidth = 1;
+        Alu(AluRow.R2, AluColumn.One, High16(value), 0xFFFF, finish: true);   // N|Z, Z clear-only
     }
 
     /// <summary>
@@ -6579,8 +6587,10 @@ public sealed partial class M68000
             //              alu_or8(m_ftu, m_da[ry])                                                   0
             // tasr2 (346)  m_ird = m_ir; set_8(m_da[ry], m_aluo); m_au = m_au + 2
             //              alu_and8(m_alub, 0xffff); sr_nzvc(); read at m_aob                         4
-            SetD(reg, (uint)(value | 0x80), 0);     // tasr2 — set_8(m_da[ry], m_aluo)
-            SetLogicFlags(value, 0);
+            _aluWidth = 0;                                  // i=.b
+            Alu(AluRow.R15, AluColumn.Two, 0x80, value);    // tasr1 — alu_or8, and the row's zero mask
+            SetD(reg, _aluo, 0);                            // tasr2 — set_8(m_da[ry], m_aluo)
+            Alu(AluRow.R15, AluColumn.One, value, 0xFFFF);  // tasr2 — the flags on the byte as it stood
             await TrailingFetchAsync();
             return;
         }
@@ -6596,12 +6606,15 @@ public sealed partial class M68000
         uint operand = _dbin;                              // m_dbin — the byte the EA block read
 
         // tasm1 (343)  m_pc = m_au; m_au = m_at; alu_or8(m_ftu, m_dbin)                               2
+        _aluWidth = 0;                                     // i=.b
+        Alu(AluRow.R15, AluColumn.Two, 0x80, operand);     // tasm1 — the OR, and the row's zero mask
+        uint tasValue = _aluo;
         await IdleAsync();                                 // tasm1 — the 2 between read and store
 
         // tasm2 (344)  m_aob = m_au; m_dbout = m_aluo; m_au = m_pc; alu_and8(m_dbin, 0xffff)
         //              sr_nzvc(); m_tas_write_callback(m_aob, m_dbout); write m_dbout at m_aob        4
-        SetLogicFlags(operand, 0);                         // tasm2 — sr_nzvc() on the byte as it stood
-        await WriteByteAsync(address.Value, (byte)(operand | 0x80));
+        Alu(AluRow.R15, AluColumn.One, operand, 0xFFFF);   // tasm2 — sr_nzvc() on the byte as it stood
+        await WriteByteAsync(address.Value, (byte)tasValue);
         if (_busFaulted)
         {
             return;
@@ -7308,8 +7321,9 @@ public sealed partial class M68000
 
         // rlql1 (23b)  m_aob = m_au; m_ir = m_irc; m_pc = m_au; m_da[rx] = ext32(m_ftu)
         //              m_au = m_au + 2; alu_and(m_ftu, 0xffff); sr_nzvc()                             0
+        _aluWidth = 1;                                     // i=.w — the width pass, not a long operation
+        Alu(AluRow.R2, AluColumn.One, (uint)data, 0xFFFF);
         SetD((op >> 9) & 0x7, (uint)data);
-        SetLogicFlags((uint)data, 2);
     }
 
     /// <summary>
@@ -7322,11 +7336,12 @@ public sealed partial class M68000
         uint operand = _d[reg];
 
         //   ours: the exchange is one expression — `swap1`'s `set_16h(m_at, m_da[ry])` is where the
-        //   low half waits for `swap2`'s merge — and the listing's two partial flag updates are the
-        //   one 32-bit update `SetLogicFlags` makes of them: `sr_nzvc` on the high word clears V and C
-        //   and computes N/Z from it, then `sr_nz_u` on the low word re-computes N (the result's own
-        //   top bit) and can only *clear* Z, so Z means both halves were zero. The register the state
-        //   writes is the one the ALU read, so the operand is latched first (`m_alub`).
+        //   low half waits for `swap2`'s merge — and the listing's two partial flag updates are two
+        //   cells of `R9`'s column 1: `sr_nzvc` on the high word clears V and C and computes N/Z from
+        //   it, then `sr_nz_u` on the low word re-computes N (the result's own top bit) and can only
+        //   *clear* Z, so Z means both halves were zero — the column-1 finish rule, no second mask.
+        //   The register the state writes is the one the ALU read, so the operand is latched first
+        //   (`m_alub`).
         //
         // swap1 (341)  m_aob = m_au; m_ir = m_irc; m_alub = m_da[ry]; m_pc = m_au
         //              set_16h(m_at, m_da[ry]); alu_and(high16(m_da[ry]), 0xffff); sr_nzvc()          0
@@ -7334,8 +7349,10 @@ public sealed partial class M68000
 
         // swap2 (342)  m_ird = m_ir; m_da[ry] = merge_16_32(high16(m_at), m_aluo); m_au = m_au + 2
         //              alu_and(m_alub, 0xffff); sr_nz_u(); read at m_aob                              4
+        _aluWidth = 1;
+        Alu(AluRow.R9, AluColumn.One, High16(operand), 0xFFFF);        // swap1 — sr_nzvc on the high word
         SetD(reg, result);
-        SetLogicFlags(result, 2);
+        Alu(AluRow.R9, AluColumn.One, operand, 0xFFFF, finish: true);  // swap2 — sr_nz_u on the low one
     }
 
     /// <summary>
@@ -7350,8 +7367,12 @@ public sealed partial class M68000
 
         // extr1 (232)  m_aob = m_au; m_ir = m_irc; m_pc = m_au; m_at = ext32(m_da[ry])
         //              alu_and(m_da[ry], 0xffff); sr_nzvc()                                           0
-        uint value = (uint)(int)(short)(_d[reg] & 0xFFFF);
-        SetLogicFlags(value, 2);
+        //   column 3, not the row's column-2 `ext`: the extension itself is the adder's `m_at =
+        //   ext32(...)`, and the ALU's whole job in this state is the low word's flags — which is why
+        //   EXT.L and EXT.W are the same row and not the same cell.
+        _aluWidth = 1;
+        Alu(AluRow.R8, AluColumn.Three, _d[reg], 0xFFFF);
+        uint value = Ext32((ushort)_d[reg]);
 
         // extr2 (233)  m_ird = m_ir; m_da[ry] = m_at; m_au = m_pc + 2; read at m_aob                  4
         SetD(reg, value);
