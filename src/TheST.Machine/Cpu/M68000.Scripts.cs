@@ -2315,10 +2315,10 @@ public sealed partial class M68000
                 //   ours: the head is the *source's* class — `rrgw1`/`rrgl1` when the source cost no
                 //   bus cycle (a register or an immediate: `--op 3000`, `303c`, `2000`) and
                 //   `mrgw1`/`mrgl1` when it did (`--op 3033`, `2033`); the read that follows is
-                ///   `rrgw2`/`rrgl2` for the first class and the loop's closing pair for the second. The
-                            //   long destination's flags are the listing's two updates (the low word's
-                            //   `sr_nzvc`, then the high one's `sr_nz_u`) — `rrgl1`/`rrgl2` are the *width pass*
-                            //   run twice, so `MoveScriptAsync` asks row 2's column 1 for both; `rrgw1`'s latch is
+                //   `rrgw2`/`rrgl2` for the first class and the loop's closing pair for the second. The
+                //   long destination's flags are the listing's two updates (the low word's `sr_nzvc`,
+                //   then the high one's `sr_nz_u`) — `rrgl1`/`rrgl2` are the *width pass* run twice, so
+                //   `MoveScriptAsync` asks row 2's column 1 for both; `rrgw1`'s latch is
                 //   `m_at = m_dt` on an immediate and `m_at = m_da[ry]` on a register source, and
                 //   the byte shapes render the same heads with `set_8`/`alu_and8` (`--op 1000`).
                 //
