@@ -50,7 +50,7 @@ use it. Do not add to it and do not key anything new on it: the **row** is the c
 
 | where | sites | what |
 |---|---|---|
-| `M68000.Scripts.cs` | 10 | single-operand (2), `MOVE`'s own NZ (1), `ADDX`/`SUBX` (2), `TAS` (2), `SWAP`/`EXT`/MOVEQ (3) |
+| `M68000.Scripts.cs` | 10 | single-operand — one helper pair (`SingleOperandResult` + `SetSingleOperandFlags`) serving **both** blocks (`SingleOperandLongAsync` and `SingleOperandWordOrByteAsync`), 4 call sites, 2 of them `Set*Flags` — then `MOVE`'s own NZ (1), `ADDX`/`SUBX` (2), `TAS` (2), `SWAP`/`EXT`/MOVEQ (3) |
 | `M68000.Scripts.cs` | 44 | `SrNzvc`/`SrNzvcU`/`SrNzU` — the MUL/DIV loops' per-state latch copies. **Not the matrix's job**: those loops write the latch once per microcycle, and that is the mechanism those families have |
 | `M68000.Instructions.cs` | 28 | the legacy `LineB/C/D` and `Misc` handlers — #89's and #92's to dissolve |
 | `M68000.cs` | 5 | the chip's own paths (the boundary, the exception), not an instruction's ALU |
