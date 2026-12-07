@@ -379,8 +379,13 @@ attachments: **ALUE**, a 16-bit register that chains to the ALU for shifts (and 
 and **ALUB**, a 16-bit buffer for the second operand — "during division the ALU buffer is used to store the 16-bit
 divisor".[90][86]
 
-`documented` A small constants ROM feeds the adder directly — the values 0, ±1, ±2, +4, +8 and the instruction size —
-so address arithmetic needs no bus traffic.[78][86][90] The AU can write PC directly, without going through either bus,
+`documented` A small constants ROM feeds the adder directly — the values 0, ±1, ±2, +4 and the instruction size —
+so address arithmetic needs no bus traffic.[78][86][90] The field is three bits and its eighth answer is the offset
+register, not +8: the gate's own decode reads `au_cntrl = nanox(nano, 49, 3)` and its eight arms are "the operand
+itself", +2, −4, −2, +1 (a word's +2, a byte's half-word on the stack pointer), +4, "the register"
+(`m_aul = m_db + m_ab`), and −1 (with the same size rules) — `research/vendor/m68000/m68000gen.py`, the `au_cntrl`
+block, and `AuConstant` in the C#. `+8` is not one of the arms. A step past one word is +2 rather than +1 because
+the ROM holds **bytes**. The AU can write PC directly, without going through either bus,
 which is how branch and prefetch targets land.[90][86]
 
 `derived` 32-bit operations are two passes through a 16-bit ALU, with the low half result parked in ALUB/ALUE between
