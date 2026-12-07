@@ -185,9 +185,11 @@ runs**: its stamp reads a dirty tree as "the numbers are not a commit's".
 
 ## 5. Housekeeping, one line each
 
-- The skill `the-st-68000-core`'s **SKILL.md is 100.5 KB and refuses patches** (100 k limit): it needs
-  splitting into `references/` before the next lesson lands there. This ticket's lessons went to
-  `references/alu-matrix.md`, which `skill_view` lists — extend it, not `SKILL.md`.
+- The skill `the-st-68000-core`'s **SKILL.md is 101 KB and refuses patches** (100 k limit): it needs
+  splitting into `references/` before anything lands there. This ticket's lessons went to
+  `references/alu-matrix.md` and `references/datapath-tables.md`, which `skill_view` lists — extend those.
+  One sentence in `SKILL.md` (~371, "`M68000.Micro.cs` needed `SrNzU`") is now false and **cannot be
+  patched until the split**: `SrNzU` is deleted (`b0d2c42`) and the high word's pass is a cell.
 - `research/m68000-silicon-implementation.md` §10.1's "+8" is fixed (`4dddaf9`); nothing else in that file is
   known to be stale, but nothing re-read it either.
 - The branch is local, no PR. If the owner wants one, push `91-datapath` and open it with the after-records'

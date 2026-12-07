@@ -96,8 +96,10 @@ are scripted independently.
 (f) **The previous record's finding (f) is wrong**: `AuEqualsConsumed()` has exactly one call site —
     the multiply's exit, `M68000.Scripts.cs:3842` — and the doc that says so is right. A grep for the name
     missed a call 25 lines below the comment that describes it.
-(g) **`SWAP`'s `SrNzU` was the last claimant of that helper in the scripts**; `SrNzU` now has no call site
-    in `Scripts.cs` at all (its only remaining users are the MUL/DIV loops' `SrNzvc`/`SrNzvcU`).
+(g) **`SrNzU` is gone, and it was `MoveLongHighFlags` that owned it** — the brief blamed `SWAP`, which used
+    `SetLogicFlags` and never called it. Once the `MOVE` helpers became cells, `SrNzU` had no call site in the
+    tree at all, so `b0d2c42` deletes it and keeps the one fact its doc held (V and C standing, `0x10` vs
+    `0x12` on 252 records) where the mechanism now lives.
 
 ## 5. Traps that turned out real
 
