@@ -170,7 +170,8 @@ EXPECT_MAME_FILES=127
 # **6 203 508** instructions (main's 6 203 510, two fewer), 39 077.2 pops a frame — one cause, the
 # boot's one illegal word (`0x7300`, EmuTOS's NatFeats probe) taking vector 4 now. `#81`'s session
 # re-ran the boot on its own tree and reproduced the pair byte for byte.
-# **Moved by `#173` on 2026-12-06 — the frame itself, and blessed with the ticket's ruling.** The frame is
+# **Moved by `#173` on 2026-12-06, and blessed by the owner the same day** — asked with both trees' boots
+# and the gate's stamp `runs/20261206T225032Z` ("bless #173"). The frame is
 # the GSTMCU's vertical-sync period now: 313 lines = 641 024 ticks (20.032 ms, 49.92 Hz), where ADR 0001
 # had chosen 640 000 (20.000 ms) for integral sample counts. Every frame-stamped instant moves, so both
 # files move together — this is not the empty-batch signature of #160/#171. `main`'s tree before it
