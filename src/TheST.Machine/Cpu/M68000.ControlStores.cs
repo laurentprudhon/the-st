@@ -941,11 +941,16 @@ public sealed partial class M68000
         Seven       // the doubled column 1, second
     }
 
-    /// <summary>The dump's operation set (`alu_opnames`, 24 answers plus `none`).</summary>
+    /// <summary>The dump's operation set (`alu_opnames`, 24 answers plus `none`), and the one variant the
+    /// dump's *generator* selects rather than its table: `AndX` is `alu_andx` — `and` with the carry
+    /// into `C` from `X` — which `m68000gen.py` reaches through `ALUInfo.is_rox_and` for rows 8 and 11
+    /// at column 1 (`alu_column == 1 and (alu_row == 8 or alu_row == 11)`). It is a distinct function,
+    /// not a rename: `ROXL`/`ROXR` at a count of zero leave `C` holding `X`, and only the `andx` pass
+    /// gives that (`sr_nzvc` on a plain `and` clears `C`).</summary>
     internal enum AluOp : byte
     {
         None, And, Sub, SubX, Add, Ext, Sbcd, Not, Or, Eor, SubC, AddC,
-        AddX, Asl, Asr, Lsl, Lsr, Rol, Ror, Roxl, Roxr, Sla0, Sla1, Abcd, Over
+        AddX, Asl, Asr, Lsl, Lsr, Rol, Ror, Roxl, Roxr, Sla0, Sla1, Abcd, Over, AndX
     }
 
     /// <summary>
@@ -1029,7 +1034,7 @@ public sealed partial class M68000
         },
         AluRow.R8 => column switch
         {
-            AluColumn.One => (AluOp.And, (ushort)(FlagN | FlagZ | FlagV | FlagC)),
+            AluColumn.One => (AluOp.AndX, (ushort)(FlagN | FlagZ | FlagV | FlagC)),
             AluColumn.Two => (AluOp.Ext, (ushort)(FlagN | FlagZ | FlagV | FlagC)),
             AluColumn.Three => (AluOp.And, (ushort)(FlagN | FlagZ | FlagV | FlagC)),
             AluColumn.Four => (AluOp.Roxr, (ushort)(FlagX | FlagN | FlagZ | FlagV | FlagC)),
@@ -1056,7 +1061,7 @@ public sealed partial class M68000
         },
         AluRow.R11 => column switch
         {
-            AluColumn.One => (AluOp.And, (ushort)(FlagN | FlagZ | FlagV | FlagC)),
+            AluColumn.One => (AluOp.AndX, (ushort)(FlagN | FlagZ | FlagV | FlagC)),
             AluColumn.Two => (AluOp.Not, (ushort)(FlagN | FlagZ | FlagV | FlagC)),
             AluColumn.Three => (AluOp.Not, (ushort)(FlagN | FlagZ | FlagV | FlagC)),
             AluColumn.Four => (AluOp.Roxl, (ushort)(FlagX | FlagN | FlagZ | FlagV | FlagC)),
@@ -1147,7 +1152,7 @@ public sealed partial class M68000
     {
         switch (op)
         {
-            case AluOp.And or AluOp.Or or AluOp.Eor or AluOp.Not:
+            case AluOp.And or AluOp.AndX or AluOp.Or or AluOp.Eor or AluOp.Not:
                 Logic(op, a, b);
                 return;
             case AluOp.Add or AluOp.AddC or AluOp.AddX or AluOp.Sub or AluOp.SubC or AluOp.SubX:
@@ -1155,6 +1160,16 @@ public sealed partial class M68000
                 return;
             case AluOp.Ext:
                 Extend(a);
+                return;
+            case AluOp.Asl or AluOp.Asr or AluOp.Lsl or AluOp.Lsr
+                 or AluOp.Rol or AluOp.Ror or AluOp.Roxl or AluOp.Roxr:
+                ShiftCell(op, a);
+                return;
+            case AluOp.Abcd:
+                Bcd(a, b, subtract: false);
+                return;
+            case AluOp.Sbcd:
+                Bcd(a, b, subtract: true);
                 return;
             case AluOp.Sla0:
                 AluSla(0);
@@ -1263,8 +1278,10 @@ public sealed partial class M68000
     }
 
     /// <summary>
-    /// `alu_and` / `alu_or` / `alu_eor` / `alu_not` — the logical cells: N and Z from the result, V and C
-    /// cleared, X carried. The width mask is where a byte's bit 7 becomes N.
+    /// `alu_and` / `alu_andx` / `alu_or` / `alu_eor` / `alu_not` — the logical cells: N and Z from the
+    /// result, V and C cleared, X carried. The width mask is where a byte's bit 7 becomes N.
+    /// <para>`andx` is the one variant: the `ROX` families' width pass takes its `C` from `X` (that is
+    /// what a rotate through extend reads at a count of zero), so its carry is not cleared.</para>
     /// </summary>
     void Logic(AluOp op, uint a, uint b)
     {
@@ -1272,13 +1289,15 @@ public sealed partial class M68000
         uint sign = (uint)SignBit(_aluWidth);
         uint r = (op switch
         {
-            AluOp.And => b & a,
+            AluOp.And or AluOp.AndX => b & a,
             AluOp.Or => b | a,
             AluOp.Eor => b ^ a,
             _ => ~a
         }) & mask;
 
-        _isr = (ushort)(_sr & FlagX);
+        _isr = op == AluOp.AndX && (_sr & FlagX) != 0
+            ? (ushort)(FlagX | FlagC)
+            : (ushort)(_sr & FlagX);
         if (r == 0) _isr |= FlagZ;
         if ((r & sign) != 0) _isr |= FlagN;
         _aluo = r;
@@ -1292,5 +1311,136 @@ public sealed partial class M68000
         _isr = 0;
         if (_aluo == 0) _isr |= FlagZ;
         if ((_aluo & 0x8000) != 0) _isr |= FlagN;
+    }
+
+    /// <summary>
+    /// The eight shift cells — `alu_asl`/`alu_asr`/`alu_lsl`/`alu_lsr`/`alu_rol`/`alu_ror`/`alu_roxl`/
+    /// `alu_roxr` — **one place per call**. The die's bit unit carries the operand in `ALUO` and moves it
+    /// one position a microcycle; the script repeats the state, so the flags of the *last* turn are the
+    /// instruction's (which is why the family's run needs no whole-count rule: a shift past the width
+    /// saturates in the latch and keeps reporting the sign, or zeroes out and reports zero, on its own).
+    /// <para>The width is the `i=` field: `alu_*8` at a byte, the plain function at a word, and the
+    /// `*32` form at a long — the one operation set in the dump with a wide variant, and it is the
+    /// **pair**, not a 32-bit register: the wide forms read the high word from `ALU E` and write the
+    /// result back into both latches (`m_aluo = r; m_alue = r >> 16`), so the next turn's low word is
+    /// `ALUO`'s and its high word is `ALU E`'s.</para>
+    /// <para>The flags: `asl` **keeps** V from the status word and sets it on a sign change at this turn
+    /// (sticky across the run, because every turn starts from `m_sr &amp; SR_V`); every other cell clears
+    /// it. All eight set `X|C` from the bit this turn moved out — `rol`/`ror`'s mask has no X, which is
+    /// how a plain rotate leaves X standing without a second operation.</para>
+    /// </summary>
+    void ShiftCell(AluOp op, uint a)
+    {
+        uint mask = SizeMask(_aluWidth);
+        uint sign = (uint)SignBit(_aluWidth);
+        uint value = _aluWidth == 2 ? Merge16_32(_alue, (ushort)a) : a & mask;
+        bool carry;
+        uint r;
+
+        switch (op)
+        {
+            case AluOp.Asl:
+                carry = (value & sign) != 0;
+                r = (value << 1) & mask;
+                break;
+            case AluOp.Asr:
+                carry = (value & 1) != 0;
+                r = (value >> 1) | (value & sign);
+                break;
+            case AluOp.Lsl:
+                carry = (value & sign) != 0;
+                r = (value << 1) & mask;
+                break;
+            case AluOp.Lsr:
+                carry = (value & 1) != 0;
+                r = value >> 1;
+                break;
+            case AluOp.Rol:
+                carry = (value & sign) != 0;
+                r = ((value << 1) & mask) | (carry ? 1u : 0u);
+                break;
+            case AluOp.Ror:
+                carry = (value & 1) != 0;
+                r = (value >> 1) | (carry ? sign : 0u);
+                break;
+            case AluOp.Roxl:
+                carry = (value & sign) != 0;
+                r = ((value << 1) & mask) | ((_sr & FlagX) != 0 ? 1u : 0u);
+                break;
+            default:                                    // Roxr
+                carry = (value & 1) != 0;
+                r = (value >> 1) | ((_sr & FlagX) != 0 ? sign : 0u);
+                break;
+        }
+
+        _isr = op == AluOp.Asl ? (ushort)(_sr & FlagV) : (ushort)0;
+        if (r == 0) _isr |= FlagZ;
+        if ((r & sign) != 0) _isr |= FlagN;
+        if (carry) _isr |= (ushort)(FlagX | FlagC);
+        if (op == AluOp.Asl && ((r ^ value) & sign) != 0) _isr |= FlagV;
+
+        if (_aluWidth == 2)
+        {
+            _aluo = r;
+            _alue = r >> 16;
+            return;
+        }
+
+        _aluo = r;
+    }
+
+    /// <summary>
+    /// `alu_abcd8` / `alu_sbcd8` — the packed-decimal cell: a binary add or subtract of the two bytes
+    /// with the extend bit as the carry in, then the decimal adjust nibble by nibble, transcribed from
+    /// `m68000.h`. <paramref name="a"/> is the source (MAME's `m_alub`) and <paramref name="b"/> the
+    /// destination (its `m_dbin`), so ABCD is `b + a + X` and SBCD/NBCD are `b − a − X` (`NBCD` passes a
+    /// destination of zero).
+    /// <para>The flags are the cell's own, and they were **measured, not derived**: the corpus pins them
+    /// on operands that are not valid BCD (`m68000-silicon-implementation.md` §10.3), and the dump marks
+    /// both cells `arx`, which is what makes Z **clear-only** — an ABCD/SBCD chain reports the whole
+    /// chain's zero, never its own (`m68000gen.py` adds `ALUInfo.arx` for exactly these two ops).</para>
+    /// <para>MAME's generator emits **one** call for each of the three instructions: the second cell the
+    /// listing prints (`asbb6`'s `c=3`, `m=xnzvc`, `finish`, `a=aluo d=?`) is dropped because the
+    /// dump's `d` operand is unresolved, so the corpus cannot witness it. That gap is a FINDINGS row,
+    /// not a cell this core invents a second call for.</para>
+    /// </summary>
+    void Bcd(uint a, uint b, bool subtract)
+    {
+        int extension = (_sr & FlagX) != 0 ? 1 : 0;
+        int source = (int)(a & 0xFF);
+        int destination = (int)(b & 0xFF);
+        ushort r1;
+        ushort r;
+
+        if (subtract)
+        {
+            bool lowBorrow = ((destination & 0xF) - (source & 0xF) - extension) < 0;
+            r1 = (ushort)(destination - source - extension);
+            r = (ushort)(r1 - (lowBorrow ? 6 : 0));
+            if ((r1 & 0x100) != 0)
+            {
+                r = (ushort)(r - 0x60);
+            }
+        }
+        else
+        {
+            bool lowCarry = ((destination & 0xF) + (source & 0xF) + extension) > 9;
+            r1 = (ushort)(destination + source + extension);
+            r = (ushort)(r1 + (lowCarry ? 6 : 0));
+            if (r > 0x9F)
+            {
+                r = (ushort)(r + 0x60);
+            }
+        }
+
+        _isr = 0;
+        if ((r & 0xFF) == 0) _isr |= FlagZ;
+        if ((r & 0x80) != 0) _isr |= FlagN;
+        if ((r & 0x300) != 0) _isr |= (ushort)(FlagX | FlagC);
+        bool overflow = subtract
+            ? (r & 0x80) == 0 && (r1 & 0x80) != 0
+            : (r & 0x80) != 0 && (r1 & 0x80) == 0;
+        if (overflow) _isr |= FlagV;
+        _aluo = r;
     }
 }

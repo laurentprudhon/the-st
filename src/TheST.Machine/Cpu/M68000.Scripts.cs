@@ -4705,8 +4705,9 @@ public sealed partial class M68000
     // two homes), `srrw2`, `srrw3`, `nbcr3` for byte and word, `srrl1`…`srrl5` for long — and the ROM
     // changes only the ALU's text under them: `srrw3` is `alu_asr` for `ASR` and `alu_lsr` for `LSR`.
     // A state may be named once in a method, so the text's owner is the method's owner (`bcsr2`'s rule,
-    // one family over): eight methods, whose bodies differ in the `ShiftKind` and the direction they
-    // hand `Shift`, and in nothing else.
+    // one family over): eight methods, whose bodies differ in the **row** they hand the matrix and in
+    // nothing else (`AluRow.R2` is `ASR`'s, `R3` `ASL`'s, `R4` `LSL`'s, `R5` `LSR`'s, `R8` `ROXR`'s,
+    // `R9` `ROL`'s, `R10` `ROR`'s, `R11` `ROXL`'s — the PLA's answer, `Decode.AluRowOf`).
     //
     // The clock structure is the listing's. The register form's one read is `srrw2`/`srrl2` and the run
     // is `srrw3`/`srrl3`, one state per turn — that state repeats, which is where the family's
@@ -4718,12 +4719,16 @@ public sealed partial class M68000
     // `morw2` writes, where the handler read, wrote and fetched last; and the long form's merge
     // (`srrl4`) is its own state rather than part of the write-back.
     //
-    // `ours:`, in all eight: `Shift` is the run — it repeats the shift once per turn, and its last
-    // turn's ALU decides the flags, which is what the listing's `sr_xnzvc` does — so the turns' own
-    // bookkeeping (`m_t`, `m_au = m_au - 1`, `m_alue = m_aluo`) is not repeated as C#, the 2 clocks
-    // are spent by the `for` loop below (one instant per turn, so the run costs as many states as the
-    // corpus counts), and the latch states' `alu_and(high16(m_da[ry]), 0xffff)` is that same ALU,
-    // uncharged.
+    // `ours:`, in all eight — **the matrix's column 4, one place a microcycle, and no whole-count
+    // rule at all.** The run is the `for` loop: each turn runs the row's column-4 cell on the latch
+    // (`Alu(row, AluColumn.Four, _aluo)`), which is the listing's `alu_asr`/`alu_lsr`/… plus its
+    // `sr_xnzvc`, so the last turn's cell is the instruction's flags and a shift past the width
+    // saturates in the latch by itself (that is where `ASR`'s sign keeps coming out and `LSL`'s zeros
+    // do). The 2 clocks a turn are the same loop's idle, one instant per turn, so the run costs as many
+    // states as the corpus counts. The width pass that opens each block is column **1** (`srrw2`'s
+    // `alu_and(m_da[ry], 0xffff)` with `sr_nzvc`, `alu_andx` on `ROXL`/`ROXR`'s rows so that a zero
+    // count leaves `C` holding `X`), and the latch states' `alu_and(high16(m_da[ry]), 0xffff)` is that
+    // same cell with the dump's zero mask, uncharged — not repeated as C#.
 
     /// <summary>
     /// Line E's <b>dispatcher</b>: the direction is bit 8, and the operation lives in two places —
@@ -4749,20 +4754,9 @@ public sealed partial class M68000
     }
 
     /// <summary>
-    /// Line E's four operation kinds, in the encoding's own order (bits 4-3, bits 10-9).
-    /// </summary>
-    enum ShiftKind
-    {
-        Arithmetic,
-        Logical,
-        ThroughExtend,
-        Rotate
-    }
-
-    /// <summary>
     /// `ASR` — the arithmetic right shift. It is the one kind whose `C` and `X` are not cleared past
     /// the width: the sign keeps propagating, so a run longer than the width leaves the last bit out
-    /// equal to the operand's own sign (`Shift` says where that comes from). CLK's suite follows the
+    /// equal to the operand's own sign (the cell keeps propagating it, turn after turn). CLK's suite follows the
     /// manual here instead, which is a documented split — 2 673 of its records, and none of MAME's.
     /// </summary>
     async SimTask ShiftArithmeticRightAsync(ushort op)
@@ -4790,11 +4784,12 @@ public sealed partial class M68000
 
             // sftm1 (3c7)  m_aob = m_au; m_ir = m_irc; m_pc = m_au; m_au = m_au + 2
             //              alu_and(m_dbin, 0xffff); sr_nzvc()                                         0
-            AluAnd16(operand, 0xFFFF);
-            SrNzvc();
+            _aluWidth = 1;                                     // i=.w, the memory form's word
+            Alu(AluRow.R2, AluColumn.One, operand, 0xFFFF);   // sftm1 — alu_and(m_dbin, 0xffff), sr_nzvc
 
             // stmw2 (304)  m_au = m_at; alu_asr(m_aluo); sr_xnzvc(); read at m_aob                    4
-            uint shifted = Shift(operand, 1, 1, ShiftKind.Arithmetic, left: false);
+            Alu(AluRow.R2, AluColumn.Four, _aluo);                  // stmw2 — the row's shift, one place
+            uint shifted = _aluo;
             await TrailingFetchAsync();                 // stmw2 — the fetch lands before the write
             if (_busFaulted) return;
 
@@ -4821,21 +4816,26 @@ public sealed partial class M68000
 
             // srrl2 (387)  m_t = !(m_au & 0x3f); m_alue = m_aluo; m_au = m_au - 1
             //              alu_and(m_da[ry], 0xffff); sr_nzvc(); read at m_aob                        4
+            _alue = High16(_d[reg]);                    // srrl2 — m_alue = m_aluo, the high word
+            _aluWidth = 2;                              // i=.l
+            Alu(AluRow.R2, AluColumn.One, _d[reg], 0xFFFF);  // srrl2 — alu_and(m_da[ry], 0xffff), sr_nzvc
             await TrailingFetchAsync();                 // srrl2 — the instruction's one read
             if (_busFaulted) return;
 
             // srrl3 (2d7)  m_t = !(m_au & 0x3f); m_au = m_au - 1; alu_asr32(m_aluo); sr_xnzvc()       2
-            uint longResult = Shift(_d[reg], longCount, 2, ShiftKind.Arithmetic, left: false);
             for (int turn = 0; turn < longCount; turn++)
             {
+                Alu(AluRow.R2, AluColumn.Four, _aluo);      // srrl3 — the row's shift, one place
                 await IdleAsync();                      // srrl3 — 2 clocks a turn
             }
-
             // srrl4 (257)  m_alub = m_alue; m_da[ry] = merge_16_32(m_alue, m_aluo)                    2
+            uint longResult = Merge16_32(_alue, (ushort)_aluo);   // srrl4 — merge_16_32(m_alue, m_aluo)
             SetD(reg, longResult);                       // srrl4 — both halves merged back
             await IdleAsync();
 
             // srrl5 (306)  m_ird = m_ir; m_au = m_pc + 2; alu_and(m_alub, 0xffff); sr_nz_u()          2
+            _aluWidth = 1;                              // the closing pass is alu_and's word form
+            Alu(AluRow.R2, AluColumn.One, _alue, 0xFFFF, finish: true);   // srrl5 — sr_nz_u on the high word
             await IdleAsync();                          // srrl5 — the shape's closing 2
             return;
         }
@@ -4854,15 +4854,18 @@ public sealed partial class M68000
 
         // srrw2 (383)  m_t = !(m_au & 0x3f); m_alue = m_aluo; m_au = m_au - 1
         //              alu_and(m_da[ry], 0xffff); sr_nzvc(); read at m_aob                            4
+        _aluWidth = size;                              // i=.b or i=.w
+        Alu(AluRow.R2, AluColumn.One, value, 0xFFFF);   // srrw2 — alu_and(m_da[ry], 0xffff), sr_nzvc
         await TrailingFetchAsync();                     // srrw2 — the instruction's one read
         if (_busFaulted) return;
 
         // srrw3 (2d3)  m_t = !(m_au & 0x3f); m_au = m_au - 1; alu_asr(m_aluo); sr_xnzvc()             2
-        uint result = Shift(value, count, size, ShiftKind.Arithmetic, left: false);
         for (int turn = 0; turn < count; turn++)
         {
+            Alu(AluRow.R2, AluColumn.Four, _aluo);       // srrw3 — the row's shift, one place
             await IdleAsync();                          // srrw3 — 2 clocks a turn
         }
+        uint result = _aluo;
 
         // nbcr3 (253)  m_ird = m_ir; set_16l(m_da[ry], m_aluo); m_au = m_pc + 2                       2
         SetD(reg, result, size);
@@ -4898,11 +4901,12 @@ public sealed partial class M68000
 
             // sftm1 (3c7)  m_aob = m_au; m_ir = m_irc; m_pc = m_au; m_au = m_au + 2
             //              alu_and(m_dbin, 0xffff); sr_nzvc()                                         0
-            AluAnd16(operand, 0xFFFF);
-            SrNzvc();
+            _aluWidth = 1;                                     // i=.w, the memory form's word
+            Alu(AluRow.R3, AluColumn.One, operand, 0xFFFF);   // sftm1 — alu_and(m_dbin, 0xffff), sr_nzvc
 
             // stmw2 (304)  m_au = m_at; alu_asl(m_aluo); sr_xnzvc(); read at m_aob                    4
-            uint shifted = Shift(operand, 1, 1, ShiftKind.Arithmetic, left: true);
+            Alu(AluRow.R3, AluColumn.Four, _aluo);                  // stmw2 — the row's shift, one place
+            uint shifted = _aluo;
             await TrailingFetchAsync();                 // stmw2 — the fetch lands before the write
             if (_busFaulted) return;
 
@@ -4929,21 +4933,26 @@ public sealed partial class M68000
 
             // srrl2 (387)  m_t = !(m_au & 0x3f); m_alue = m_aluo; m_au = m_au - 1
             //              alu_and(m_da[ry], 0xffff); sr_nzvc(); read at m_aob                        4
+            _alue = High16(_d[reg]);                    // srrl2 — m_alue = m_aluo, the high word
+            _aluWidth = 2;                              // i=.l
+            Alu(AluRow.R3, AluColumn.One, _d[reg], 0xFFFF);  // srrl2 — alu_and(m_da[ry], 0xffff), sr_nzvc
             await TrailingFetchAsync();                 // srrl2 — the instruction's one read
             if (_busFaulted) return;
 
             // srrl3 (2d7)  m_t = !(m_au & 0x3f); m_au = m_au - 1; alu_asl32(m_aluo); sr_xnzvc()       2
-            uint longResult = Shift(_d[reg], longCount, 2, ShiftKind.Arithmetic, left: true);
             for (int turn = 0; turn < longCount; turn++)
             {
+                Alu(AluRow.R3, AluColumn.Four, _aluo);      // srrl3 — the row's shift, one place
                 await IdleAsync();                      // srrl3 — 2 clocks a turn
             }
-
             // srrl4 (257)  m_alub = m_alue; m_da[ry] = merge_16_32(m_alue, m_aluo)                    2
+            uint longResult = Merge16_32(_alue, (ushort)_aluo);   // srrl4 — merge_16_32(m_alue, m_aluo)
             SetD(reg, longResult);                       // srrl4 — both halves merged back
             await IdleAsync();
 
             // srrl5 (306)  m_ird = m_ir; m_au = m_pc + 2; alu_and(m_alub, 0xffff); sr_nz_u()          2
+            _aluWidth = 1;                              // the closing pass is alu_and's word form
+            Alu(AluRow.R3, AluColumn.One, _alue, 0xFFFF, finish: true);   // srrl5 — sr_nz_u on the high word
             await IdleAsync();                          // srrl5 — the shape's closing 2
             return;
         }
@@ -4962,15 +4971,18 @@ public sealed partial class M68000
 
         // srrw2 (383)  m_t = !(m_au & 0x3f); m_alue = m_aluo; m_au = m_au - 1
         //              alu_and(m_da[ry], 0xffff); sr_nzvc(); read at m_aob                            4
+        _aluWidth = size;                              // i=.b or i=.w
+        Alu(AluRow.R3, AluColumn.One, value, 0xFFFF);   // srrw2 — alu_and(m_da[ry], 0xffff), sr_nzvc
         await TrailingFetchAsync();                     // srrw2 — the instruction's one read
         if (_busFaulted) return;
 
         // srrw3 (2d3)  m_t = !(m_au & 0x3f); m_au = m_au - 1; alu_asl(m_aluo); sr_xnzvc()             2
-        uint result = Shift(value, count, size, ShiftKind.Arithmetic, left: true);
         for (int turn = 0; turn < count; turn++)
         {
+            Alu(AluRow.R3, AluColumn.Four, _aluo);       // srrw3 — the row's shift, one place
             await IdleAsync();                          // srrw3 — 2 clocks a turn
         }
+        uint result = _aluo;
 
         // nbcr3 (253)  m_ird = m_ir; set_16l(m_da[ry], m_aluo); m_au = m_pc + 2                       2
         SetD(reg, result, size);
@@ -5006,11 +5018,12 @@ public sealed partial class M68000
 
             // sftm1 (3c7)  m_aob = m_au; m_ir = m_irc; m_pc = m_au; m_au = m_au + 2
             //              alu_and(m_dbin, 0xffff); sr_nzvc()                                         0
-            AluAnd16(operand, 0xFFFF);
-            SrNzvc();
+            _aluWidth = 1;                                     // i=.w, the memory form's word
+            Alu(AluRow.R5, AluColumn.One, operand, 0xFFFF);   // sftm1 — alu_and(m_dbin, 0xffff), sr_nzvc
 
             // stmw2 (304)  m_au = m_at; alu_lsr(m_aluo); sr_xnzvc(); read at m_aob                    4
-            uint shifted = Shift(operand, 1, 1, ShiftKind.Logical, left: false);
+            Alu(AluRow.R5, AluColumn.Four, _aluo);                  // stmw2 — the row's shift, one place
+            uint shifted = _aluo;
             await TrailingFetchAsync();                 // stmw2 — the fetch lands before the write
             if (_busFaulted) return;
 
@@ -5037,21 +5050,26 @@ public sealed partial class M68000
 
             // srrl2 (387)  m_t = !(m_au & 0x3f); m_alue = m_aluo; m_au = m_au - 1
             //              alu_and(m_da[ry], 0xffff); sr_nzvc(); read at m_aob                        4
+            _alue = High16(_d[reg]);                    // srrl2 — m_alue = m_aluo, the high word
+            _aluWidth = 2;                              // i=.l
+            Alu(AluRow.R5, AluColumn.One, _d[reg], 0xFFFF);  // srrl2 — alu_and(m_da[ry], 0xffff), sr_nzvc
             await TrailingFetchAsync();                 // srrl2 — the instruction's one read
             if (_busFaulted) return;
 
             // srrl3 (2d7)  m_t = !(m_au & 0x3f); m_au = m_au - 1; alu_asr32(m_aluo); sr_xnzvc()       2
-            uint longResult = Shift(_d[reg], longCount, 2, ShiftKind.Logical, left: false);
             for (int turn = 0; turn < longCount; turn++)
             {
+                Alu(AluRow.R5, AluColumn.Four, _aluo);      // srrl3 — the row's shift, one place
                 await IdleAsync();                      // srrl3 — 2 clocks a turn
             }
-
             // srrl4 (257)  m_alub = m_alue; m_da[ry] = merge_16_32(m_alue, m_aluo)                    2
+            uint longResult = Merge16_32(_alue, (ushort)_aluo);   // srrl4 — merge_16_32(m_alue, m_aluo)
             SetD(reg, longResult);                       // srrl4 — both halves merged back
             await IdleAsync();
 
             // srrl5 (306)  m_ird = m_ir; m_au = m_pc + 2; alu_and(m_alub, 0xffff); sr_nz_u()          2
+            _aluWidth = 1;                              // the closing pass is alu_and's word form
+            Alu(AluRow.R5, AluColumn.One, _alue, 0xFFFF, finish: true);   // srrl5 — sr_nz_u on the high word
             await IdleAsync();                          // srrl5 — the shape's closing 2
             return;
         }
@@ -5070,15 +5088,18 @@ public sealed partial class M68000
 
         // srrw2 (383)  m_t = !(m_au & 0x3f); m_alue = m_aluo; m_au = m_au - 1
         //              alu_and(m_da[ry], 0xffff); sr_nzvc(); read at m_aob                            4
+        _aluWidth = size;                              // i=.b or i=.w
+        Alu(AluRow.R5, AluColumn.One, value, 0xFFFF);   // srrw2 — alu_and(m_da[ry], 0xffff), sr_nzvc
         await TrailingFetchAsync();                     // srrw2 — the instruction's one read
         if (_busFaulted) return;
 
         // srrw3 (2d3)  m_t = !(m_au & 0x3f); m_au = m_au - 1; alu_asr(m_aluo); sr_xnzvc()             2
-        uint result = Shift(value, count, size, ShiftKind.Logical, left: false);
         for (int turn = 0; turn < count; turn++)
         {
+            Alu(AluRow.R5, AluColumn.Four, _aluo);       // srrw3 — the row's shift, one place
             await IdleAsync();                          // srrw3 — 2 clocks a turn
         }
+        uint result = _aluo;
 
         // nbcr3 (253)  m_ird = m_ir; set_16l(m_da[ry], m_aluo); m_au = m_pc + 2                       2
         SetD(reg, result, size);
@@ -5114,11 +5135,12 @@ public sealed partial class M68000
 
             // sftm1 (3c7)  m_aob = m_au; m_ir = m_irc; m_pc = m_au; m_au = m_au + 2
             //              alu_and(m_dbin, 0xffff); sr_nzvc()                                         0
-            AluAnd16(operand, 0xFFFF);
-            SrNzvc();
+            _aluWidth = 1;                                     // i=.w, the memory form's word
+            Alu(AluRow.R4, AluColumn.One, operand, 0xFFFF);   // sftm1 — alu_and(m_dbin, 0xffff), sr_nzvc
 
             // stmw2 (304)  m_au = m_at; alu_lsl(m_aluo); sr_xnzvc(); read at m_aob                    4
-            uint shifted = Shift(operand, 1, 1, ShiftKind.Logical, left: true);
+            Alu(AluRow.R4, AluColumn.Four, _aluo);                  // stmw2 — the row's shift, one place
+            uint shifted = _aluo;
             await TrailingFetchAsync();                 // stmw2 — the fetch lands before the write
             if (_busFaulted) return;
 
@@ -5145,21 +5167,26 @@ public sealed partial class M68000
 
             // srrl2 (387)  m_t = !(m_au & 0x3f); m_alue = m_aluo; m_au = m_au - 1
             //              alu_and(m_da[ry], 0xffff); sr_nzvc(); read at m_aob                        4
+            _alue = High16(_d[reg]);                    // srrl2 — m_alue = m_aluo, the high word
+            _aluWidth = 2;                              // i=.l
+            Alu(AluRow.R4, AluColumn.One, _d[reg], 0xFFFF);  // srrl2 — alu_and(m_da[ry], 0xffff), sr_nzvc
             await TrailingFetchAsync();                 // srrl2 — the instruction's one read
             if (_busFaulted) return;
 
             // srrl3 (2d7)  m_t = !(m_au & 0x3f); m_au = m_au - 1; alu_asl32(m_aluo); sr_xnzvc()       2
-            uint longResult = Shift(_d[reg], longCount, 2, ShiftKind.Logical, left: true);
             for (int turn = 0; turn < longCount; turn++)
             {
+                Alu(AluRow.R4, AluColumn.Four, _aluo);      // srrl3 — the row's shift, one place
                 await IdleAsync();                      // srrl3 — 2 clocks a turn
             }
-
             // srrl4 (257)  m_alub = m_alue; m_da[ry] = merge_16_32(m_alue, m_aluo)                    2
+            uint longResult = Merge16_32(_alue, (ushort)_aluo);   // srrl4 — merge_16_32(m_alue, m_aluo)
             SetD(reg, longResult);                       // srrl4 — both halves merged back
             await IdleAsync();
 
             // srrl5 (306)  m_ird = m_ir; m_au = m_pc + 2; alu_and(m_alub, 0xffff); sr_nz_u()          2
+            _aluWidth = 1;                              // the closing pass is alu_and's word form
+            Alu(AluRow.R4, AluColumn.One, _alue, 0xFFFF, finish: true);   // srrl5 — sr_nz_u on the high word
             await IdleAsync();                          // srrl5 — the shape's closing 2
             return;
         }
@@ -5178,15 +5205,18 @@ public sealed partial class M68000
 
         // srrw2 (383)  m_t = !(m_au & 0x3f); m_alue = m_aluo; m_au = m_au - 1
         //              alu_and(m_da[ry], 0xffff); sr_nzvc(); read at m_aob                            4
+        _aluWidth = size;                              // i=.b or i=.w
+        Alu(AluRow.R4, AluColumn.One, value, 0xFFFF);   // srrw2 — alu_and(m_da[ry], 0xffff), sr_nzvc
         await TrailingFetchAsync();                     // srrw2 — the instruction's one read
         if (_busFaulted) return;
 
         // srrw3 (2d3)  m_t = !(m_au & 0x3f); m_au = m_au - 1; alu_asl(m_aluo); sr_xnzvc()             2
-        uint result = Shift(value, count, size, ShiftKind.Logical, left: true);
         for (int turn = 0; turn < count; turn++)
         {
+            Alu(AluRow.R4, AluColumn.Four, _aluo);       // srrw3 — the row's shift, one place
             await IdleAsync();                          // srrw3 — 2 clocks a turn
         }
+        uint result = _aluo;
 
         // nbcr3 (253)  m_ird = m_ir; set_16l(m_da[ry], m_aluo); m_au = m_pc + 2                       2
         SetD(reg, result, size);
@@ -5223,11 +5253,12 @@ public sealed partial class M68000
 
             // sftm1 (3c7)  m_aob = m_au; m_ir = m_irc; m_pc = m_au; m_au = m_au + 2
             //              alu_andx(m_dbin, 0xffff); sr_nzvc()                                        0
-            AluAnd16(operand, 0xFFFF);
-            SrNzvc();
+            _aluWidth = 1;                                     // i=.w, the memory form's word
+            Alu(AluRow.R8, AluColumn.One, operand, 0xFFFF);   // sftm1 — alu_and(m_dbin, 0xffff), sr_nzvc
 
             // stmw2 (304)  m_au = m_at; alu_roxr(m_aluo); sr_xnzvc(); read at m_aob                   4
-            uint shifted = Shift(operand, 1, 1, ShiftKind.ThroughExtend, left: false);
+            Alu(AluRow.R8, AluColumn.Four, _aluo);                  // stmw2 — the row's shift, one place
+            uint shifted = _aluo;
             await TrailingFetchAsync();                 // stmw2 — the fetch lands before the write
             if (_busFaulted) return;
 
@@ -5254,21 +5285,26 @@ public sealed partial class M68000
 
             // srrl2 (387)  m_t = !(m_au & 0x3f); m_alue = m_aluo; m_au = m_au - 1
             //              alu_and(m_da[ry], 0xffff); sr_nzvc(); read at m_aob                        4
+            _alue = High16(_d[reg]);                    // srrl2 — m_alue = m_aluo, the high word
+            _aluWidth = 2;                              // i=.l
+            Alu(AluRow.R8, AluColumn.One, _d[reg], 0xFFFF);  // srrl2 — alu_and(m_da[ry], 0xffff), sr_nzvc
             await TrailingFetchAsync();                 // srrl2 — the instruction's one read
             if (_busFaulted) return;
 
             // srrl3 (2d7)  m_t = !(m_au & 0x3f); m_au = m_au - 1; alu_asr32(m_aluo); sr_xnzvc()       2
-            uint longResult = Shift(_d[reg], longCount, 2, ShiftKind.ThroughExtend, left: false);
             for (int turn = 0; turn < longCount; turn++)
             {
+                Alu(AluRow.R8, AluColumn.Four, _aluo);      // srrl3 — the row's shift, one place
                 await IdleAsync();                      // srrl3 — 2 clocks a turn
             }
-
             // srrl4 (257)  m_alub = m_alue; m_da[ry] = merge_16_32(m_alue, m_aluo)                    2
+            uint longResult = Merge16_32(_alue, (ushort)_aluo);   // srrl4 — merge_16_32(m_alue, m_aluo)
             SetD(reg, longResult);                       // srrl4 — both halves merged back
             await IdleAsync();
 
             // srrl5 (306)  m_ird = m_ir; m_au = m_pc + 2; alu_and(m_alub, 0xffff); sr_nz_u()          2
+            _aluWidth = 1;                              // the closing pass is alu_and's word form
+            Alu(AluRow.R8, AluColumn.One, _alue, 0xFFFF, finish: true);   // srrl5 — sr_nz_u on the high word
             await IdleAsync();                          // srrl5 — the shape's closing 2
             return;
         }
@@ -5287,15 +5323,18 @@ public sealed partial class M68000
 
         // srrw2 (383)  m_t = !(m_au & 0x3f); m_alue = m_aluo; m_au = m_au - 1
         //              alu_and(m_da[ry], 0xffff); sr_nzvc(); read at m_aob                            4
+        _aluWidth = size;                              // i=.b or i=.w
+        Alu(AluRow.R8, AluColumn.One, value, 0xFFFF);   // srrw2 — alu_and(m_da[ry], 0xffff), sr_nzvc
         await TrailingFetchAsync();                     // srrw2 — the instruction's one read
         if (_busFaulted) return;
 
         // srrw3 (2d3)  m_t = !(m_au & 0x3f); m_au = m_au - 1; alu_asr(m_aluo); sr_xnzvc()             2
-        uint result = Shift(value, count, size, ShiftKind.ThroughExtend, left: false);
         for (int turn = 0; turn < count; turn++)
         {
+            Alu(AluRow.R8, AluColumn.Four, _aluo);       // srrw3 — the row's shift, one place
             await IdleAsync();                          // srrw3 — 2 clocks a turn
         }
+        uint result = _aluo;
 
         // nbcr3 (253)  m_ird = m_ir; set_16l(m_da[ry], m_aluo); m_au = m_pc + 2                       2
         SetD(reg, result, size);
@@ -5331,11 +5370,12 @@ public sealed partial class M68000
 
             // sftm1 (3c7)  m_aob = m_au; m_ir = m_irc; m_pc = m_au; m_au = m_au + 2
             //              alu_andx(m_dbin, 0xffff); sr_nzvc()                                        0
-            AluAnd16(operand, 0xFFFF);
-            SrNzvc();
+            _aluWidth = 1;                                     // i=.w, the memory form's word
+            Alu(AluRow.R11, AluColumn.One, operand, 0xFFFF);   // sftm1 — alu_and(m_dbin, 0xffff), sr_nzvc
 
             // stmw2 (304)  m_au = m_at; alu_roxl(m_aluo); sr_xnzvc(); read at m_aob                   4
-            uint shifted = Shift(operand, 1, 1, ShiftKind.ThroughExtend, left: true);
+            Alu(AluRow.R11, AluColumn.Four, _aluo);                  // stmw2 — the row's shift, one place
+            uint shifted = _aluo;
             await TrailingFetchAsync();                 // stmw2 — the fetch lands before the write
             if (_busFaulted) return;
 
@@ -5362,21 +5402,26 @@ public sealed partial class M68000
 
             // srrl2 (387)  m_t = !(m_au & 0x3f); m_alue = m_aluo; m_au = m_au - 1
             //              alu_and(m_da[ry], 0xffff); sr_nzvc(); read at m_aob                        4
+            _alue = High16(_d[reg]);                    // srrl2 — m_alue = m_aluo, the high word
+            _aluWidth = 2;                              // i=.l
+            Alu(AluRow.R11, AluColumn.One, _d[reg], 0xFFFF);  // srrl2 — alu_and(m_da[ry], 0xffff), sr_nzvc
             await TrailingFetchAsync();                 // srrl2 — the instruction's one read
             if (_busFaulted) return;
 
             // srrl3 (2d7)  m_t = !(m_au & 0x3f); m_au = m_au - 1; alu_asl32(m_aluo); sr_xnzvc()       2
-            uint longResult = Shift(_d[reg], longCount, 2, ShiftKind.ThroughExtend, left: true);
             for (int turn = 0; turn < longCount; turn++)
             {
+                Alu(AluRow.R11, AluColumn.Four, _aluo);      // srrl3 — the row's shift, one place
                 await IdleAsync();                      // srrl3 — 2 clocks a turn
             }
-
             // srrl4 (257)  m_alub = m_alue; m_da[ry] = merge_16_32(m_alue, m_aluo)                    2
+            uint longResult = Merge16_32(_alue, (ushort)_aluo);   // srrl4 — merge_16_32(m_alue, m_aluo)
             SetD(reg, longResult);                       // srrl4 — both halves merged back
             await IdleAsync();
 
             // srrl5 (306)  m_ird = m_ir; m_au = m_pc + 2; alu_and(m_alub, 0xffff); sr_nz_u()          2
+            _aluWidth = 1;                              // the closing pass is alu_and's word form
+            Alu(AluRow.R11, AluColumn.One, _alue, 0xFFFF, finish: true);   // srrl5 — sr_nz_u on the high word
             await IdleAsync();                          // srrl5 — the shape's closing 2
             return;
         }
@@ -5395,15 +5440,18 @@ public sealed partial class M68000
 
         // srrw2 (383)  m_t = !(m_au & 0x3f); m_alue = m_aluo; m_au = m_au - 1
         //              alu_and(m_da[ry], 0xffff); sr_nzvc(); read at m_aob                            4
+        _aluWidth = size;                              // i=.b or i=.w
+        Alu(AluRow.R11, AluColumn.One, value, 0xFFFF);   // srrw2 — alu_and(m_da[ry], 0xffff), sr_nzvc
         await TrailingFetchAsync();                     // srrw2 — the instruction's one read
         if (_busFaulted) return;
 
         // srrw3 (2d3)  m_t = !(m_au & 0x3f); m_au = m_au - 1; alu_asl(m_aluo); sr_xnzvc()             2
-        uint result = Shift(value, count, size, ShiftKind.ThroughExtend, left: true);
         for (int turn = 0; turn < count; turn++)
         {
+            Alu(AluRow.R11, AluColumn.Four, _aluo);       // srrw3 — the row's shift, one place
             await IdleAsync();                          // srrw3 — 2 clocks a turn
         }
+        uint result = _aluo;
 
         // nbcr3 (253)  m_ird = m_ir; set_16l(m_da[ry], m_aluo); m_au = m_pc + 2                       2
         SetD(reg, result, size);
@@ -5439,11 +5487,12 @@ public sealed partial class M68000
 
             // sftm1 (3c7)  m_aob = m_au; m_ir = m_irc; m_pc = m_au; m_au = m_au + 2
             //              alu_and(m_dbin, 0xffff); sr_nzvc()                                         0
-            AluAnd16(operand, 0xFFFF);
-            SrNzvc();
+            _aluWidth = 1;                                     // i=.w, the memory form's word
+            Alu(AluRow.R10, AluColumn.One, operand, 0xFFFF);   // sftm1 — alu_and(m_dbin, 0xffff), sr_nzvc
 
             // stmw2 (304)  m_au = m_at; alu_ror(m_aluo); sr_nzvc(); read at m_aob                     4
-            uint shifted = Shift(operand, 1, 1, ShiftKind.Rotate, left: false);
+            Alu(AluRow.R10, AluColumn.Four, _aluo);                  // stmw2 — the row's shift, one place
+            uint shifted = _aluo;
             await TrailingFetchAsync();                 // stmw2 — the fetch lands before the write
             if (_busFaulted) return;
 
@@ -5470,21 +5519,26 @@ public sealed partial class M68000
 
             // srrl2 (387)  m_t = !(m_au & 0x3f); m_alue = m_aluo; m_au = m_au - 1
             //              alu_and(m_da[ry], 0xffff); sr_nzvc(); read at m_aob                        4
+            _alue = High16(_d[reg]);                    // srrl2 — m_alue = m_aluo, the high word
+            _aluWidth = 2;                              // i=.l
+            Alu(AluRow.R10, AluColumn.One, _d[reg], 0xFFFF);  // srrl2 — alu_and(m_da[ry], 0xffff), sr_nzvc
             await TrailingFetchAsync();                 // srrl2 — the instruction's one read
             if (_busFaulted) return;
 
             // srrl3 (2d7)  m_t = !(m_au & 0x3f); m_au = m_au - 1; alu_asr32(m_aluo); sr_xnzvc()       2
-            uint longResult = Shift(_d[reg], longCount, 2, ShiftKind.Rotate, left: false);
             for (int turn = 0; turn < longCount; turn++)
             {
+                Alu(AluRow.R10, AluColumn.Four, _aluo);      // srrl3 — the row's shift, one place
                 await IdleAsync();                      // srrl3 — 2 clocks a turn
             }
-
             // srrl4 (257)  m_alub = m_alue; m_da[ry] = merge_16_32(m_alue, m_aluo)                    2
+            uint longResult = Merge16_32(_alue, (ushort)_aluo);   // srrl4 — merge_16_32(m_alue, m_aluo)
             SetD(reg, longResult);                       // srrl4 — both halves merged back
             await IdleAsync();
 
             // srrl5 (306)  m_ird = m_ir; m_au = m_pc + 2; alu_and(m_alub, 0xffff); sr_nz_u()          2
+            _aluWidth = 1;                              // the closing pass is alu_and's word form
+            Alu(AluRow.R10, AluColumn.One, _alue, 0xFFFF, finish: true);   // srrl5 — sr_nz_u on the high word
             await IdleAsync();                          // srrl5 — the shape's closing 2
             return;
         }
@@ -5503,15 +5557,18 @@ public sealed partial class M68000
 
         // srrw2 (383)  m_t = !(m_au & 0x3f); m_alue = m_aluo; m_au = m_au - 1
         //              alu_and(m_da[ry], 0xffff); sr_nzvc(); read at m_aob                            4
+        _aluWidth = size;                              // i=.b or i=.w
+        Alu(AluRow.R10, AluColumn.One, value, 0xFFFF);   // srrw2 — alu_and(m_da[ry], 0xffff), sr_nzvc
         await TrailingFetchAsync();                     // srrw2 — the instruction's one read
         if (_busFaulted) return;
 
         // srrw3 (2d3)  m_t = !(m_au & 0x3f); m_au = m_au - 1; alu_asr(m_aluo); sr_xnzvc()             2
-        uint result = Shift(value, count, size, ShiftKind.Rotate, left: false);
         for (int turn = 0; turn < count; turn++)
         {
+            Alu(AluRow.R10, AluColumn.Four, _aluo);       // srrw3 — the row's shift, one place
             await IdleAsync();                          // srrw3 — 2 clocks a turn
         }
+        uint result = _aluo;
 
         // nbcr3 (253)  m_ird = m_ir; set_16l(m_da[ry], m_aluo); m_au = m_pc + 2                       2
         SetD(reg, result, size);
@@ -5547,11 +5604,12 @@ public sealed partial class M68000
 
             // sftm1 (3c7)  m_aob = m_au; m_ir = m_irc; m_pc = m_au; m_au = m_au + 2
             //              alu_and(m_dbin, 0xffff); sr_nzvc()                                         0
-            AluAnd16(operand, 0xFFFF);
-            SrNzvc();
+            _aluWidth = 1;                                     // i=.w, the memory form's word
+            Alu(AluRow.R9, AluColumn.One, operand, 0xFFFF);   // sftm1 — alu_and(m_dbin, 0xffff), sr_nzvc
 
             // stmw2 (304)  m_au = m_at; alu_rol(m_aluo); sr_nzvc(); read at m_aob                     4
-            uint shifted = Shift(operand, 1, 1, ShiftKind.Rotate, left: true);
+            Alu(AluRow.R9, AluColumn.Four, _aluo);                  // stmw2 — the row's shift, one place
+            uint shifted = _aluo;
             await TrailingFetchAsync();                 // stmw2 — the fetch lands before the write
             if (_busFaulted) return;
 
@@ -5578,21 +5636,26 @@ public sealed partial class M68000
 
             // srrl2 (387)  m_t = !(m_au & 0x3f); m_alue = m_aluo; m_au = m_au - 1
             //              alu_and(m_da[ry], 0xffff); sr_nzvc(); read at m_aob                        4
+            _alue = High16(_d[reg]);                    // srrl2 — m_alue = m_aluo, the high word
+            _aluWidth = 2;                              // i=.l
+            Alu(AluRow.R9, AluColumn.One, _d[reg], 0xFFFF);  // srrl2 — alu_and(m_da[ry], 0xffff), sr_nzvc
             await TrailingFetchAsync();                 // srrl2 — the instruction's one read
             if (_busFaulted) return;
 
             // srrl3 (2d7)  m_t = !(m_au & 0x3f); m_au = m_au - 1; alu_asl32(m_aluo); sr_xnzvc()       2
-            uint longResult = Shift(_d[reg], longCount, 2, ShiftKind.Rotate, left: true);
             for (int turn = 0; turn < longCount; turn++)
             {
+                Alu(AluRow.R9, AluColumn.Four, _aluo);      // srrl3 — the row's shift, one place
                 await IdleAsync();                      // srrl3 — 2 clocks a turn
             }
-
             // srrl4 (257)  m_alub = m_alue; m_da[ry] = merge_16_32(m_alue, m_aluo)                    2
+            uint longResult = Merge16_32(_alue, (ushort)_aluo);   // srrl4 — merge_16_32(m_alue, m_aluo)
             SetD(reg, longResult);                       // srrl4 — both halves merged back
             await IdleAsync();
 
             // srrl5 (306)  m_ird = m_ir; m_au = m_pc + 2; alu_and(m_alub, 0xffff); sr_nz_u()          2
+            _aluWidth = 1;                              // the closing pass is alu_and's word form
+            Alu(AluRow.R9, AluColumn.One, _alue, 0xFFFF, finish: true);   // srrl5 — sr_nz_u on the high word
             await IdleAsync();                          // srrl5 — the shape's closing 2
             return;
         }
@@ -5611,182 +5674,24 @@ public sealed partial class M68000
 
         // srrw2 (383)  m_t = !(m_au & 0x3f); m_alue = m_aluo; m_au = m_au - 1
         //              alu_and(m_da[ry], 0xffff); sr_nzvc(); read at m_aob                            4
+        _aluWidth = size;                              // i=.b or i=.w
+        Alu(AluRow.R9, AluColumn.One, value, 0xFFFF);   // srrw2 — alu_and(m_da[ry], 0xffff), sr_nzvc
         await TrailingFetchAsync();                     // srrw2 — the instruction's one read
         if (_busFaulted) return;
 
         // srrw3 (2d3)  m_t = !(m_au & 0x3f); m_au = m_au - 1; alu_asl(m_aluo); sr_xnzvc()             2
-        uint result = Shift(value, count, size, ShiftKind.Rotate, left: true);
         for (int turn = 0; turn < count; turn++)
         {
+            Alu(AluRow.R9, AluColumn.Four, _aluo);       // srrw3 — the row's shift, one place
             await IdleAsync();                          // srrw3 — 2 clocks a turn
         }
+        uint result = _aluo;
 
         // nbcr3 (253)  m_ird = m_ir; set_16l(m_da[ry], m_aluo); m_au = m_pc + 2                       2
         SetD(reg, result, size);
         await IdleAsync();                              // nbcr3 — the shape's closing 2
     }
 
-
-    /// <summary>
-    /// One shift or rotate, <paramref name="kind"/> the operation and <paramref name="left"/> the
-    /// direction bit.
-    ///
-    /// <para>
-    /// The flag rules are the ones the corpus pins down — and they are not the manual's "a zero count
-    /// touches nothing":
-    /// </para>
-    /// <list type="bullet">
-    /// <item>N and Z are always read off the result, a zero count included.</item>
-    /// <item>The shifting kinds move the <em>last</em> bit out into C <i>and</i> X, and <em>which</em> bit
-    /// that is is decided by the width, not by the loop. A logical shift past the operand moves zeros out,
-    /// so C and X come out <b>zero</b>; an <b>arithmetic right</b> shift keeps propagating the sign, so the
-    /// last bit out past the end is the operand's own sign — MAME's `alu_asr8` is a byte operation in a
-    /// loop, and `0x92` shifted 17 times leaves `xFF` with C and X <em>set</em>. Row 46's "zero past the
-    /// width" is the logical kind's rule only.</item>
-    /// <item>The rotate-through-extend kinds move it into C and X alike, the plain rotates into C alone
-    /// (X untouched).</item>
-    /// <item>V is set only by a left arithmetic shift whose sign changed at some step.</item>
-    /// <item>A zero count clears C for every kind but the through-extend ones, which leave C and X as
-    /// they were, and never writes X.</item>
-    /// </list>
-    /// </summary>
-    uint Shift(uint value, int count, int size, ShiftKind kind, bool left)
-    {
-        int bits = SizeBits(size);
-        uint mask = SizeMask(size);
-        uint sign = (uint)SignBit(size);
-        uint operand = value & mask;
-        uint result = operand;
-        bool extend = (_sr & FlagX) != 0;
-        bool carry = false;
-        bool overflow = false;
-
-        count &= 63;
-        bool shifting = kind is ShiftKind.Arithmetic or ShiftKind.Logical;
-
-        // the bit a shift kind moves out last. A left shift or a logical right one takes it from a
-        // position inside the operand, so a count past the width shifts only zeros out and C, X come
-        // out zero — but an <b>arithmetic</b> right shift keeps propagating the sign bit, so past the
-        // width the bit that comes out last is the operand's own sign (MAME's `alu_asr8` is a byte
-        // operation in a loop: `0x80` shifted 17 times leaves `xFF` with C and X <em>set</em>).
-        uint lastOut = 0;
-        if (shifting && count != 0)
-        {
-            if (left)
-            {
-                if (count <= bits)
-                {
-                    lastOut = (operand >> (bits - count)) & 1u;
-                }
-            }
-            else if (kind == ShiftKind.Arithmetic)
-            {
-                lastOut = (operand >> (Math.Min(count, bits) - 1)) & 1u;   // the sign bit, once the count passes the width
-            }
-            else if (count <= bits)
-            {
-                lastOut = (operand >> (count - 1)) & 1u;
-            }
-        }
-
-        for (int step = 0; step < count; step++)
-        {
-            switch (kind)
-            {
-                case ShiftKind.Arithmetic:              // ASL / ASR
-                    if (left)
-                    {
-                        carry = (result & sign) != 0;
-                        result = (result << 1) & mask;
-                        if (carry != ((result & sign) != 0)) overflow = true;
-                    }
-                    else
-                    {
-                        carry = (result & 1) != 0;
-                        result = (result >> 1) | (result & sign);   // the sign is preserved
-                    }
-
-                    break;
-
-                case ShiftKind.Logical:                 // LSL / LSR, no V
-                    if (left)
-                    {
-                        carry = (result & sign) != 0;
-                        result = (result << 1) & mask;
-                    }
-                    else
-                    {
-                        carry = (result & 1) != 0;
-                        result >>= 1;
-                    }
-
-                    break;
-
-                case ShiftKind.ThroughExtend:           // ROXL / ROXR
-                    if (left)
-                    {
-                        bool outBit = (result & sign) != 0;
-                        result = ((result << 1) & mask) | (extend ? 1u : 0u);
-                        extend = outBit;
-                        carry = outBit;
-                    }
-                    else
-                    {
-                        bool outBit = (result & 1) != 0;
-                        result = (result >> 1) | (extend ? sign : 0u);
-                        extend = outBit;
-                        carry = outBit;
-                    }
-
-                    break;
-
-                default:                                // ROL / ROR
-                    if (left)
-                    {
-                        carry = (result & sign) != 0;
-                        result = ((result << 1) & mask) | (carry ? 1u : 0u);
-                    }
-                    else
-                    {
-                        carry = (result & 1) != 0;
-                        result = (result >> 1) | (carry ? sign : 0u);
-                    }
-
-                    break;
-            }
-        }
-
-        // C: the shifting kinds take it from the width rule above; a rotate from the last bit the loop
-        // turned; through-extend moves C with X, and leaves both alone when nothing shifts.
-        if (shifting)
-        {
-            _sr = (ushort)(lastOut != 0 ? _sr | FlagC : _sr & ~FlagC);
-            if (count != 0)
-            {
-                _sr = (ushort)(lastOut != 0 ? _sr | FlagX : _sr & ~FlagX);   // a shift moves the bit into X too
-            }
-        }
-        else if (kind == ShiftKind.ThroughExtend)
-        {
-            // through extend: C takes the extend bit's value always (at a zero count that is a copy of
-            // X), and X itself is written only when something actually turns
-            _sr = (ushort)(extend ? _sr | FlagC : _sr & ~FlagC);
-            if (count != 0)
-            {
-                _sr = (ushort)(extend ? _sr | FlagX : _sr & ~FlagX);
-            }
-        }
-        else
-        {
-            _sr = (ushort)(carry ? _sr | FlagC : _sr & ~FlagC);
-        }
-
-        _sr = (ushort)((result & mask) == 0 ? _sr | FlagZ : _sr & ~FlagZ);
-        _sr = (ushort)((result & sign) != 0 ? _sr | FlagN : _sr & ~FlagN);
-        _sr = (ushort)(overflow ? _sr | FlagV : _sr & ~FlagV);
-
-        return result & mask;
-    }
 
     // =============================================================================================
     // MOVEM — four listings over one walk: the mask, the class's address block, and PREN's turns
