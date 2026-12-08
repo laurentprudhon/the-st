@@ -80,9 +80,11 @@ The picture artefacts are `runs/20261208T005649Z/spect512/`: `source.ppm` (the g
 ## 3. G8: the number, and why it is a host reading
 
 `validate.sh` reads **6.67 ms of a 6.68 budget** (desktop 7.28, n 935, 39 142.8 pops a frame, 0.00 MB a
-frame) — green, but ~0.6 ms above the 6.00 the brief quoted, because the host was carrying two sibling
-sessions' harness boots through the whole session (`loadavg` 2–4, `procs=2` most of the time). The
-alternating pairs are the instrument for the claim "the paint is free", and they were taken the same way:
+frame) — green, but ~0.6 ms above the 6.00 the brief quoted, because the host was carrying sibling
+sessions' harness boots through the session: the gate's own row was taken between `loadavg` **1.81**
+(00:56:49, the run's first `uptime`) and **2.01** (01:06:09, its last), with `procs=2` observed on
+almost every poll. The alternating pairs are the instrument for the claim "the paint is free", and they
+were taken under the same contention, at `loadavg` 2.1–4.1:
 
 ```
 bash ab-pair.sh bin-parent parent bin-child child 4 1400 <worktree>
