@@ -497,6 +497,19 @@ else
     bad "picture — see $stampdir/check-picture.log"
 fi
 
+# ---- the palette inside a chunk (#185) ------------------------------------------------------
+# The photos of 1987: a Spectrum 512 picture changes a colour every four pixels — four times inside
+# one of the paint's sixteen-pixel chunks — so a paint that samples the palette once per chunk
+# cannot draw the class at all (`research/palette-per-scanline.md` §4). Three rows: a store at an
+# exact pixel instant, injected; the same claim through the bus (a bare-metal program's store); and
+# a 199-line raster of 80 writes a line compared pixel by pixel against the design's arithmetic.
+step "palette — a pixel's colour is the palette at that pixel's instant (#185)"
+if harness Debug check-palette | tee "$stampdir/check-palette.log"; then
+    ok "palette: $(grep -c '   ok ' "$stampdir/check-palette.log") assertions"
+else
+    bad "palette — see $stampdir/check-palette.log"
+fi
+
 # ---- G7: a ring never answers from outside its window ------------------------------------
 # The one failure a digest structurally cannot see: a record overwritten under a live sampler changes
 # an answer while the record stream stays identical, so two runs agree and both are wrong (ADR 0004).

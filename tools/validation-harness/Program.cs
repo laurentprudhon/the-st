@@ -216,6 +216,14 @@ internal static class Program
                 return 1;
 #endif
 
+            case "check-palette":
+#if DEBUG
+                return PaletteChecks.Run(args.Length > 2 && args[1] == "--spectrum" ? args[2] : null);
+#else
+                Console.Error.WriteLine("check-palette: the check reads the painted picture — Debug only");
+                return 1;
+#endif
+
             case "check-picture":
 #if DEBUG
                 return PictureChecks.Run();
@@ -380,6 +388,10 @@ internal static class Program
                                                  four-plane pattern at two bases (both with A16 set),
                                                  every window column of Video.Frame compared to the
                                                  RAM bit it comes from, plane by plane
+              check-palette                      #185: a pixel's colour is the palette at that pixel's
+                                                 instant — a store inside a chunk (injected, and
+                                                 through the bus), and a Spectrum 512 raster of 80
+                                                 writes a line compared pixel by pixel
               make-disk PATH [--tracks N] [--sides N] [--sectors N]
                                                  #125: a fresh ST-format .st from the layout's own table —
                                                  the boot's drive with nothing to boot
