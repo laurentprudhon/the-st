@@ -133,7 +133,19 @@ and its paint, which the old window never saw. `frames_to_desktop` does **not** 
 
 The mono pair moves with the same cause: `--monitor mono` reads `65a4ca59… / dc2c47a1…` against the
 blessed `bc8a5a3e… / 914d81a2…`, desktop executed at 776 both sides, 7 162 780 instructions and
-40 302.8 pops a frame. One `bless(#182)` after the owner's word covers both machines.
+40 302.8 pops a frame.
+
+**Blessed and landed**: the owner's word of 2026-12-08 ("bless the folds"), merge `738e72a`, and
+`dd51e23 bless(#182)` sets `EXPECT_DIGEST`/`EXPECT_STREAM`/`EXPECT_MONO_DIGEST`/`EXPECT_MONO_STREAM`
+in `scripts/cpu-shape-check.sh` with the cause and the four numbers in the script's own comment block.
+Proved on the merged tree with fresh boots, both machines: the colour run reads
+`5d3389ceff4a6448… / 05ff0dc3629261db…` at 1 177 frames, desktop 786, paint 1 027,
+7 332 834 instructions, 26 335 955 batches, 37 650.5 pops; the mono one
+`65a4ca5937f5301d… / dc2c47a1a02a1668…` at 1 163 frames, desktop 776, paint 1 013, 7 162 780
+instructions, 30 768 637 batches, 40 302.8 pops.
+
+**And the dump is valid**: `--keep-frames` at frames 1 250 and 1 400 both read
+`927dd1f2894d733f…` — the desktop is static, and it is the same screen the settle run dumps.
 
 The shape check's G8 row is red for a *host* reason and not for the window: the script builds the
 parent with the child's harness (`parent harness: the child's, so both sides of G8 are one

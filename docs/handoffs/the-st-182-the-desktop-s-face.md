@@ -4,7 +4,8 @@
 host `870297b033e658`. The numbers below were re-taken on `3915cad` (before) and `9a439ae` (this
 branch) — the ticket's own figures were taken on `9af15cd`/`40fa933` and are superseded.
 **Ticket**: [#182](https://github.com/laurentprudhon/the-st/issues/182) — `aes: the VDI's text and
-bitmap copies draw nothing`. **Closed on the branch, awaiting the owner's bless**: the pair moved.
+bitmap copies draw nothing`. **Landed**: PR #187 merged as `738e72a`, the pairs blessed by the owner's
+word of 2026-12-08 in `dd51e23` ("bless the folds").
 **The session's own account**: `the-st-182-after-the-desktop-s-face.md`, beside this file.
 
 ## 1. What the ticket turned out to be
@@ -37,7 +38,8 @@ Every screen quoted against this ticket was the AES's shell tree and the desktop
 
 ## 3. What is left, in this order
 
-1. **The bless.** The run is 241 frames longer, so `run.digest`/`run.stream` moved
+1. **The bless — done** (`dd51e23`). Kept here because it is what the next session must not re-derive:
+   the run is 241 frames longer, so `run.digest`/`run.stream` moved
    (`6ab0d3ca…/7e1efb50…` → `5d3389ce…/05ff0dc3…`, batches 21 803 865 → 26 335 955, instructions
    6 207 381 → 7 332 834, `frames_to_desktop` unmoved at 786). `EXPECT_DIGEST`/`EXPECT_STREAM` in
    `scripts/cpu-shape-check.sh` are **not** touched by this branch, and the mono pair
@@ -48,8 +50,8 @@ Every screen quoted against this ticket was the AES's shell tree and the desktop
    median on the desktop over 390-frame windows a side and 37 650.5 pops each: a host reading, taken
    with a sibling session's harness at 116 % of a core — it wants a quiet re-measure, not a fix, and
    it is not a licence to merge.
-2. **The comments**: #182 with the four rows and the fix's numbers; #165 saying a boot now blits and
-   that its pixel-identical baseline can be taken from this boot's own screen.
+2. **The comments**: #182's closing comment with the four rows and the bless; #165's saying a boot now
+   blits and that its pixel-identical baseline can be taken from this boot's own screen.
 3. **G8's absolute row is a host reading this session** — `scripts/validate.sh` (stamp
    `runs/20261208T223034Z`) reads 1 284 `ok` and that one row red (7.55 ms of 6.68, 7.05 on the
    desktop), with a sibling session's mono boot holding a core; the same tree's desktop window is
