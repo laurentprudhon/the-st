@@ -131,6 +131,17 @@ period and the capture pipeline are #12's; the stamp is #26's.
 >   the run grain's rows already hold the four events, and a trace of the mix would be either a second
 >   producer of the block or a per-entry record, both of which ADR 0018 refuses.
 
+> **Corrected — 2026-12-08 (#180).** Two sentences in the block above are no longer true. **The model does
+> paint a mono picture**: the SM124's raster is real (§`design/video.md` 10.4, closed), and the snapshot's
+> screen half is 640 × 400 of black and white on a **448 896-tick** frame, stamped with the tick its raster
+> frame began at — not the colour 840 × 284 on 641 024, and never a relabelled colour buffer. The pair is a
+> matrix and the snapshot says so: a picture only where the tube and the mode agree (colour tube in low or
+> medium res, SM124 in high res), `Picture = null` for the two incoherent pairs, and the block half unchanged
+> in all four (`check-view`'s four rows). **Which raster the block carries is #184's question and is still
+> open**: the block completes on `Ticks.Frame` (641 024, 5 008 entries) while the mono picture completes every
+> 448 896, so on a mono boot the two halves are 1.428 rasters apart in time — the snapshot's `NamesSameFrame`
+> is false there by construction, and the ticket that makes the block follow the raster is #184.
+
 ## 3. The PSG — U202 YM2149
 
 ### 3.1 Clock, select and bus

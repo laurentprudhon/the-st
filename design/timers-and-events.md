@@ -354,6 +354,20 @@ subscription. Its changes are anchored (§8).
 > the chip's rule, so this model has no such condition. `check-gpip-port` has the row.
 > `check-gpip-channels` asserts one row per bit, its expectation written from the datasheet's table and
 > not read out of `GpipChannel()`.
+>
+> **Corrected — 2026-12-08 (#180, the mono boot).** Two of the sentences above are wrong in a way only a
+> boot could show. **The colour tube is the pin *high*, not the identity at rest**: `MONOMON` is pin 15 of
+> the monitor socket and a mono monitor grounds it, so a colour machine holds `GPIP7` high and the SM124
+> holds it low; Hatari's `MFP_Main_Compute_GPIP7` says it outright — "Color monitor : set bit 7 /
+> Monochrome monitor : clear bit 7" — before its `XSINT` XOR. The first build inverted only the driven
+> level (`SINT`), left the *rest* image at `$FB` on both machines, and an idle mono boot therefore answered
+> "colour": EmuTOS's VBL handler read `GPIP7`, found a colour pin under a colour mode, and the run was
+> byte-identical to the colour boot's. The rest level is the tube's now (`$FB` colour, `$7B` mono) and the
+> driven level is `MONOMON XOR XSINT`, so the SM124 is the colour machine's inverse at every level.
+> `check-gpip-port`'s two mono rows assert that — the pre-fix expectation (`idle $FB`, `frame end $7B`) is
+> what they used to assert, and the handoff that quoted it quoted the model's inversion as the machine's.
+> The colour boot's pair is unmoved by the correction: nothing drives `SINT` in an idle boot, so only the
+> rest level matters and the colour one is unchanged.
 
 **The USART is a declared stub**, because RS-232 is out of scope on the map:
 

@@ -243,6 +243,25 @@ pixels inside `DE`, **palette colour 0** outside it — and writes nothing while
 - **A mode change mid-frame re-geometries, it does not reallocate**: the two buffers are allocated once
   at start-up, and the mode selects which one a chunk lands in.
 
+> **Added — 2026-12-08 (#180, the build): the mono buffer is painted, and a group is four words in every
+> mode.** Five sentences the paint had to decide, each measured by a `check-video`/`check-picture` row:
+>
+> - **A group is four words, and the mode decides how many pixels that buys.** The IR→RR transfer is always
+>   64 bits (`research/gst-shifter-implementation.md` §3.3, ijor's own sentence), so a mono line is **ten
+>   groups of 64 ticks = 64 pixels** and a colour line twenty of 16 — and 400 × 10 = 200 × 20 = 4 000
+>   deliveries a frame in either mode. The "40 groups a line" in §8 and in the SM124 table of the first
+>   #180 slice counted the memory slots, not the `LOAD`s; corrected there and in the chip's constants.
+> - **One group writes sixty-four pixels into `_mono`** at column 64 × its index, row = line − 66, bit
+>   15 − (pixel % 16) of each of the group's four words — most significant bit first, word 0 carrying
+>   pixels 0–15.
+> - **There is no border inside the mono buffer**: 640 columns *are* the picture, because in monochrome the
+>   border is black by rule (Atari's *Engineering Hardware Specification*) rather than a filled area.
+> - **The palette is bypassed and colour 0's bit 0 selects inverse video** — TOS writes `$FF8240` =
+>   `$0FFF` in high res, so the boot's picture is the inverse of its screen RAM bit for bit; `check-picture`
+>   compares all 256 000 of them.
+> - **Each raster has its own committed picture and its own stamp**: 840 × 284 at 641 024 ticks in colour,
+>   640 × 400 at 448 896 in high res, copied whole at the last group of the last active line.
+
 ## 6. Scroll
 
 Three things carry the name, and they belong to two chips:
@@ -296,6 +315,13 @@ selects and levels; its output is phase). Nothing new here.
 scroll, so the unscrolled rate stays exact) — 4 000 chunk writes in low res (8 000 medium, 16 000 mono), 200
 counter anchors, ≤ 939 register writes in the worst raster demo.
 
+> **Corrected — 2026-12-08 (#180).** The deliveries are 4 000 in *either* raster: a mono line carries ten
+> groups of four words, not forty (see §5's added block), and 400 × 10 is 200 × 20. The parenthetical
+> "8 000 medium, 16 000 mono" counted *words*: the model's `ChunkWrites`/`GroupWrites` are one per delivery,
+> so a mono frame is 4 000 of each, while G5's census — which samples the machine frame, 1.428 mono rasters —
+> reads 5 715 groups and 1 143 `DE` records a frame on the mono boot. That 1.428 is #184's number, not a
+> rate defect: the block still turns over on `Ticks.Frame`, which is the rule that ticket owns.
+
 ## 9. The output-stage seam
 
 - **The screen is Video's state, written by Video, at the instants Video runs.** The host does not
@@ -344,11 +370,28 @@ counter anchors, ≤ 939 register writes in the worst raster demo.
 3. **The screen-versus-derivation falsifier is not in the gate yet.** `design/validation.md` gains no row
    from this ticket; the debug re-derivation is written with #10 and reported, never gated (frames are
    still never compared).
-4. **Mono timing under the fixed 50 Hz time base.** The screen format is decided (640×400, no border);
-   how the high-res raster's line and frame counts sit in the machine's frame is not, because the model
-   paints low res. #180 reopens it, with the SM124's ~71 Hz raster named as the reference, and the
-   high-res raster's own line and frame counts are that ticket's first question — the model's own
-   timebase has one frame (313 lines) and high res is not it.
+4. ~~**Mono timing under the fixed 50 Hz time base.**~~ **Closed — 2026-12-08 (#180).** The SM124's raster is
+   its own and the model drives it: **501 lines of 896 ticks (28 µs, 71.2 Hz), 400 active from line 66, ten
+   groups of four words, `DE` at clock 4, 448 896 ticks a frame** (`SystemControlUnit.Mono*`), selected by
+   `$FF8260 & 3 == 2` and read at every scheduling decision. The vertical split is Atari's own — the SM124
+   service manual **MT-9 (483-303A) p.9**'s timing chart, corroborated by **MT-21 (483-351A) p.10**: 66 above,
+   400 active, 34 below, plus the one-line sync interval = 501 — and the candidates the two reference
+   emulators hold are recorded beside it: **Hatari 34/400/67** (it reverses the two blanking intervals, and
+   looks like a transcription error) and **Steem 61/400/40** (right orientation, five or six lines out). The
+   chart's intervals are 66 × 28 µs = 1.848 ms against 1.855, 34 × 28 = 0.952 against 0.956, 400 × 28 = 11.200
+   against 11.245 — the small excess is the chart's rounding at the 35.7 kHz line rate. **The origin is stated
+   because it is the caveat**: line 0 here is the VSYNC line, which is what the chart's first interval counts
+   from, and the colour path already makes the same choice (39 of 313, where Hatari's colour equivalent is 63).
+   `VsyncLines = 19` is **declared, not read**: the chart prints the sync's *position* (a one-line interval),
+   no source in this repository gives its width in high res, and the colour raster's 19 is carried over as a
+   model choice. **The falsifier is the manual's own kind**: a scope capture of a real ST in high res — VSYNC
+   edge, first and last active line, next VSYNC, with the HBL numbering aligned to it.
+   Two consequences this ticket did **not** take, both #184's: the sound block still turns over on
+   `Ticks.Frame` (5 008 entries), so on a mono boot the block and the picture drift (1.428 rasters a machine
+   frame), and G5/G6's catalogues are colour-frame rates — the mono boot reads 5 715 groups, 1 143 `DE`
+   records and 214 `_frclock` ticks per 150 frames, all of them 1.428 × the colour figure. The mono boot has
+   its own pair (`1c6a5bce…` / `2bd41d9b…`, desktop 776, 6 080 058 instructions at 1 400 frames) and it can
+   never share the colour one.
 5. **`$FF8920`/`$FF8921` (SAMPMOD)** is decoded inside the Shifter in the reconstruction and listed as
    the System Control Unit's in `design/subsystems-spec.md` §1. It is Sound's business (#26), recorded here so the
    Microwire ruling does not look like it left a hole.
