@@ -1161,7 +1161,7 @@ public sealed partial class SystemControlUnit : Chip
             // `$0707` (design/video.md §4, S2). The size lives here and only here — Video is handed
             // the word the latch would hold, which is what its anchor records.
             ushort value = size == 0 ? (ushort)((writeValue & 0xFF) * 0x0101) : writeValue;
-            data = _machine.Video.RegisterPalette((int)((address - 0xFF8240) >> 1), value, isWrite);
+            data = _machine.Video.RegisterPalette(instant, (int)((address - 0xFF8240) >> 1), value, isWrite);
             return;
         }
 

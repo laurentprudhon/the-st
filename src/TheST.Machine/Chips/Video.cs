@@ -77,6 +77,44 @@ public sealed class Video : Chip
     /// <summary>The sixteen latches, in the part's own order — `0 3 2 1` for the weights `1 8 4 2`.</summary>
     readonly ushort[] _palette = new ushort[16];
 
+    // ---- the palette's own journal (design/video.md §3's correction of 2026-12-06) ----------------
+    // The part emits a pixel every four ticks and samples the sixteen latches *at each one*: a colour
+    // store applies "from the next emitted pixel" (§4's table). The paint of a chunk therefore needs
+    // the palette as it stood at each of its sixteen pixel instants, and those instants are in the
+    // future when the group is delivered — so the chip journals its own writes, oldest first, and the
+    // paint replays the entries that fall inside the chunk it is painting one delivery later.
+
+    /// <summary>
+    /// A line's palette places: `DisplayTicks` ÷ `CycleTicks` = 80 bus cycles, and the references' own
+    /// bound is the line's 128 cycles (`hatari/src/spec512.c:12-18`: *"we have just 512/4=128 places
+    /// where palette writes can take place"*). An entry is one write; a line with more places than this
+    /// drops its oldest entry and counts it (`PaletteWritesDropped`).
+    /// </summary>
+    const int PaletteJournalCapacity = 128;
+
+    readonly long[] _journalInstant = new long[PaletteJournalCapacity];
+    readonly byte[] _journalIndex = new byte[PaletteJournalCapacity];
+    readonly ushort[] _journalValue = new ushort[PaletteJournalCapacity];
+
+    /// <summary>The journal's next append, as a monotone count — the ring indexes it modulo capacity.</summary>
+    long _journalHead;
+
+    /// <summary>The first entry the paint has not consumed; everything older is already in `_painted`.</summary>
+    long _journalCursor;
+
+    /// <summary>
+    /// The sixteen words as of the last pixel painted — the palette a chunk starts from. Seeded from the
+    /// latches when `DE` opens on a row, so a write in the left border is that row's (its first pixel is
+    /// the first emitted pixel after it) without a special case.
+    /// </summary>
+    readonly ushort[] _painted = new ushort[16];
+
+    // ---- the chunk held one delivery back ---------------------------------------------- 
+    long _pendingInstant = -1;
+    int _pendingLine = -1;
+    int _pendingColumn;
+    bool _pendingHeld;
+
     /// <summary>
     /// `$FF8260` … `$FF8265`, byte indexed (<c>offset &amp; 0x3F</c>). Six registers: the bound covers
     /// the two fine-scroll registers, whose stores used to fall off the end of a 0x24 array.
@@ -91,6 +129,12 @@ public sealed class Video : Chip
     // ---- reported, never gated -----------------------------------------------------------
     public long ChunkWrites { get; private set; }
     public long GroupWrites { get; private set; }
+
+    /// <summary>Palette writes the paint replayed from the journal — 0 on a tree that samples per chunk.</summary>
+    public long PaletteWritesReplayed { get; private set; }
+
+    /// <summary>Palette writes a line could not hold: more than its 128 places before the paint consumed them.</summary>
+    public long PaletteWritesDropped { get; private set; }
 
     /// <summary>Display lines whose window delivered its last group — 200 a frame.</summary>
     public long LineCompletions { get; private set; }
@@ -190,38 +234,11 @@ public sealed class Video : Chip
     }
 
     /// <summary>
-    /// The border a row carries, laid at the row's first delivery and before its pixels, so a mid-frame
-    /// `$FF8240` write recolours the surround line by line. A display row's ends are two spans; the
-    /// frame's two border bands have no delivery of their own, so the top 39 rows are written when the
-    /// beam reaches the first display line and the bottom 45 when it leaves the last — between them the
-    /// frame's 284 rows all carry palette colour 0 outside the window (design/video.md §5).
-    /// </summary>
-    void RowStart(int line)
-    {
-        FillBorder(line, 0, LeftBorderColumns);
-        FillBorder(line, LeftBorderColumns + PictureColumns, ColourColumns);
-
-        if (line == Chips.SystemControlUnit.FirstActiveLine)
-        {
-            FillBand(0, line);
-        }
-        else if (line == Chips.SystemControlUnit.FirstActiveLine + Chips.SystemControlUnit.ActiveLines - 1)
-        {
-            FillBand(line + 1, ColourRows);
-        }
-    }
-
-    void FillBand(int firstRow, int lastRow)
-    {
-        for (int row = firstRow; row < lastRow; row++)
-        {
-            FillBorder(row, 0, ColourColumns);
-        }
-    }
-
-    /// <summary>
-    /// One group delivery = one chunk: four words shifted out as sixteen pixels, each resolved through
-    /// the palette and written twice across (a low-res pixel is 2 columns at the 16 MHz reference).
+    /// One group delivery. The chunk it *describes* is painted one delivery later: its sixteen pixels
+    /// are emitted every four ticks from this instant, so at this instant their palette is still in the
+    /// future (`design/video.md` §3's correction of 2026-12-06). Holding the chunk one delivery back is
+    /// what makes each pixel's own colour readable; the committed picture is exact either way, and the
+    /// only observer of the ~2 µs lag is a host reading the live raster mid-frame.
     ///
     /// The chunk's column is arithmetic on the instant — column = (instant − `DE`'s release) ÷ a group
     /// — never a running accumulator, so the window's edges are where the beam says they are. The
@@ -240,8 +257,10 @@ public sealed class Video : Chip
 
         if (line != _row)
         {
+            FlushGroup();      // the row that ends carries its last chunk before its palette is replaced
             _row = line;
             RowStart(line);
+            BeginPalette();
 
             // the anchor's payload stays the row inside the display (line 39 is row 0): a record's
             // payload is a member of the stream, so it moves the boot pair and the counter's own
@@ -276,6 +295,9 @@ public sealed class Video : Chip
         bool lastOfPicture = line == Chips.SystemControlUnit.FirstActiveLine + Chips.SystemControlUnit.ActiveLines - 1
                              && group == Chips.SystemControlUnit.GroupsPerLine - 1;
 
+        // the chunk the previous delivery held: its sixteen pixel instants have all passed now
+        FlushGroup();
+
         if (PixelPhase != 0 && (group == 0 || group == Chips.SystemControlUnit.GroupsPerLine - 1))
         {
             if (lastOfPicture)
@@ -309,27 +331,131 @@ public sealed class Video : Chip
             _words[word] = md[first + word].Value;
         }
 
-        int column = LeftBorderColumns + (group * GroupColumns);
-        for (int pixel = 0; pixel < 16; pixel++)
-        {
-            int bit = 15 - pixel;
-            int colour =
-                ((_words[0] >> bit) & 1) |
-                (((_words[1] >> bit) & 1) << 1) |
-                (((_words[2] >> bit) & 1) << 2) |
-                (((_words[3] >> bit) & 1) << 3);
+        _pendingInstant = instant;
+        _pendingLine = line;
+        _pendingColumn = LeftBorderColumns + (group * GroupColumns);
+        _pendingHeld = true;
 
-            ushort rgb = Rotate(_palette[colour]);
-            _colour[(line * ColourColumns) + column + (pixel * 2)] = rgb;
-            _colour[(line * ColourColumns) + column + (pixel * 2) + 1] = rgb;
+        if (lastOfPicture)
+        {
+            FlushGroup();      // the picture's last chunk is painted before the picture is whole
+            CommitPicture(instant);
+        }
+    }
+
+    /// <summary>
+    /// Paints the chunk the last delivery held: sixteen pixels, emitted at `instant + 4·p`, each taking
+    /// the palette word its own instant finds. The journal is replayed as a cursor, so a chunk with no
+    /// write in it — the whole of a GEM desktop, and every line of it — costs one comparison and then
+    /// the loop the per-chunk paint always ran.
+    /// </summary>
+    void FlushGroup()
+    {
+        if (!_pendingHeld)
+        {
+            return;
+        }
+
+        _pendingHeld = false;
+
+        int at = (_pendingLine * ColourColumns) + _pendingColumn;
+        ushort[] words = _words;
+        ushort[] painted = _painted;
+        long held = _pendingInstant;
+
+        if (_journalCursor == _journalHead)
+        {
+            for (int pixel = 0; pixel < 16; pixel++)
+            {
+                int bit = 15 - pixel;
+                int colour =
+                    ((words[0] >> bit) & 1) |
+                    (((words[1] >> bit) & 1) << 1) |
+                    (((words[2] >> bit) & 1) << 2) |
+                    (((words[3] >> bit) & 1) << 3);
+
+                ushort rgb = Rotate(painted[colour]);
+                _colour[at + (pixel * 2)] = rgb;
+                _colour[at + (pixel * 2) + 1] = rgb;
+            }
+        }
+        else
+        {
+            for (int pixel = 0; pixel < 16; pixel++)
+            {
+                // every write whose instant is at or before this pixel's has applied to it — the value
+                // "applies from the next emitted pixel" (§4's table), so a write that lands exactly on
+                // a pixel instant is that pixel's
+                long pixelInstant = held + (pixel * 4);
+                while (_journalCursor < _journalHead)
+                {
+                    int slot = (int)(_journalCursor % PaletteJournalCapacity);
+                    if (_journalInstant[slot] > pixelInstant)
+                    {
+                        break;
+                    }
+
+                    painted[_journalIndex[slot]] = _journalValue[slot];
+                    _journalCursor++;
+                    PaletteWritesReplayed++;
+                }
+
+                int bit = 15 - pixel;
+                int colour =
+                    ((words[0] >> bit) & 1) |
+                    (((words[1] >> bit) & 1) << 1) |
+                    (((words[2] >> bit) & 1) << 2) |
+                    (((words[3] >> bit) & 1) << 3);
+
+                ushort rgb = Rotate(painted[colour]);
+                _colour[at + (pixel * 2)] = rgb;
+                _colour[at + (pixel * 2) + 1] = rgb;
+            }
         }
 
         ChunkWrites++;
         GroupWrites++;
+    }
 
-        if (lastOfPicture)
+    /// <summary>
+    /// The palette a row's first pixel finds: the latches as they stand when the row's first group is
+    /// delivered — which is every write before its first pixel instant, the left border included. Older
+    /// journal entries are already reflected there, so the cursor drops them; newer ones stay for the
+    /// paint to replay, group by group.
+    /// </summary>
+    void BeginPalette()
+    {
+        Array.Copy(_palette, _painted, 16);
+        _journalCursor = _journalHead;
+    }
+
+    /// <summary>
+    /// The border a row carries, laid at the row's first delivery and before its pixels, so a mid-frame
+    /// `$FF8240` write recolours the surround line by line. A display row's ends are two spans; the
+    /// frame's two border bands have no delivery of their own, so the top 39 rows are written when the
+    /// beam reaches the first display line and the bottom 45 when it leaves the last — between them the
+    /// frame's 284 rows all carry palette colour 0 outside the window (design/video.md §5).
+    /// </summary>
+    void RowStart(int line)
+    {
+        FillBorder(line, 0, LeftBorderColumns);
+        FillBorder(line, LeftBorderColumns + PictureColumns, ColourColumns);
+
+        if (line == Chips.SystemControlUnit.FirstActiveLine)
         {
-            CommitPicture(instant);
+            FillBand(0, line);
+        }
+        else if (line == Chips.SystemControlUnit.FirstActiveLine + Chips.SystemControlUnit.ActiveLines - 1)
+        {
+            FillBand(line + 1, ColourRows);
+        }
+    }
+
+    void FillBand(int firstRow, int lastRow)
+    {
+        for (int row = firstRow; row < lastRow; row++)
+        {
+            FillBorder(row, 0, ColourColumns);
         }
     }
 
@@ -380,8 +506,16 @@ public sealed class Video : Chip
     /// pixel (<see cref="Rotate"/>), never here. A byte write arrives already duplicated into both
     /// halves — the 68000 puts the byte on both halves of the bus and the latch takes the word — which
     /// is the System Control Unit's size-and-lane fact, not this chip's.
+    ///
+    /// <para>
+    /// <paramref name="instant"/> is the write's own bus cycle — the System Control Unit performs the
+    /// cycle, so it knows when the latch would load and hands it over, exactly as it does for the MFP's
+    /// counters and the keyboard's registers. The write is journalled at that instant, because the chip
+    /// samples the latches at each emitted pixel and the paint is one delivery behind the group it
+    /// paints (<see cref="FlushGroup"/>). A read changes no colour and is not journalled.
+    /// </para>
     /// </summary>
-    public ushort RegisterPalette(int index, ushort value, bool isWrite)
+    public ushort RegisterPalette(long instant, int index, ushort value, bool isWrite)
     {
         if (index < 0 || index >= 16)
         {
@@ -391,10 +525,32 @@ public sealed class Video : Chip
         if (isWrite)
         {
             _palette[index] = value;
+            JournalPalette(instant, index, value);
             Anchor(Channels.Slot(1, "palette"), value);
         }
 
         return _palette[index];
+    }
+
+    /// <summary>
+    /// Appends one palette write to the line's journal. The array is a ring over the ship's own count of
+    /// a line's places; a line that carries more writes than it has places loses its **oldest unconsumed**
+    /// one and says so in <see cref="PaletteWritesDropped"/> — a paint that quietly dropped a colour
+    /// would read as a rendering difference, which is the one thing this journal exists to make visible.
+    /// </summary>
+    void JournalPalette(long instant, int index, ushort value)
+    {
+        if (_journalHead - _journalCursor >= PaletteJournalCapacity)
+        {
+            _journalCursor++;
+            PaletteWritesDropped++;
+        }
+
+        int slot = (int)(_journalHead % PaletteJournalCapacity);
+        _journalInstant[slot] = instant;
+        _journalIndex[slot] = (byte)index;
+        _journalValue[slot] = value;
+        _journalHead++;
     }
 
     /// <summary>

@@ -107,9 +107,9 @@ internal static class VideoChecks
             "a byte write to $FF8240 reads back $0707 — the byte duplicated into both halves",
             $"D0 = ${bench.Machine.Cpu.D0:X4} (expected ${ColourZeroWord:X4})");
 
-        Check(bench.Machine.Video.RegisterPalette(0, 0, false) == ColourZeroWord,
+        Check(bench.Machine.Video.RegisterPalette(bench.Machine.Video.Clock, 0, 0, false) == ColourZeroWord,
             "and the latch holds the word, not the bus byte",
-            $"palette[0] = ${bench.Machine.Video.RegisterPalette(0, 0, false):X4}");
+            $"palette[0] = ${bench.Machine.Video.RegisterPalette(bench.Machine.Video.Clock, 0, 0, false):X4}");
 
         Check(bench.Machine.Cpu.D1 == 0x0003 && bench.Machine.Cpu.D2 == 0x0009,
             "$FF8264 and $FF8265 store and read back — the array covers the bound",
@@ -139,16 +139,16 @@ internal static class VideoChecks
 
         TheST.Machine.Machine machine = bench.Machine;
 
-        Check(machine.Video.RegisterPalette(0, 0, false) == ColourZeroWord,
+        Check(machine.Video.RegisterPalette(machine.Video.Clock, 0, 0, false) == ColourZeroWord,
             "the latch still reads back what was written (the anchor's word, not the pixel's)",
-            $"palette[0] = ${machine.Video.RegisterPalette(0, 0, false):X4}");
+            $"palette[0] = ${machine.Video.RegisterPalette(machine.Video.Clock, 0, 0, false):X4}");
 
         ushort border = Pixel(machine, 0, 0);
         Check(border == ColourZeroPixel,
             "the border pixel is the rotation of $0707 — red and blue at 14/15, green zero",
             $"row 0, column 0 = ${border:X4} (expected ${ColourZeroPixel:X4}; stored $0707 rotated)");
 
-        ushort white = machine.Video.RegisterPalette(7, 0, false);
+        ushort white = machine.Video.RegisterPalette(machine.Video.Clock, 7, 0, false);
         Check(white == 0x0777,
             "an untouched colour stays $0777 in the latch — the constructor's paper white, unrotated",
             $"palette[7] = ${white:X4} (rotated at the pixel, never stored rotated)");

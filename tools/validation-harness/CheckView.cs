@@ -780,7 +780,7 @@ internal static class ViewChecks
         public void RunTo(long instant) => Machine.Engine.Run(instant);
 
         /// <summary>One palette latch — the border colour the rows painted after it carry.</summary>
-        public void Palette(int index, ushort value) => Machine.Video.RegisterPalette(index, value, true);
+        public void Palette(int index, ushort value) => Machine.Video.RegisterPalette(Now, index, value, true);
 
         /// <summary>
         /// Makes the chip sound: the LMC's selector, volume and two faders through the Microwire link,

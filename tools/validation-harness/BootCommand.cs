@@ -679,7 +679,7 @@ internal static class BootCommand
 
                 for (int index = 0; index < 16; index++)
                 {
-                    ushort word = machine.Video.RegisterPalette(index, 0, false);
+                    ushort word = machine.Video.RegisterPalette(machine.Video.Clock, index, 0, false);
                     file.WriteByte((byte)(word >> 8));
                     file.WriteByte((byte)word);
                 }
