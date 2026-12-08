@@ -65,6 +65,55 @@ internal static class VideoChecks
 
     static int _failures;
 
+    /// <summary>
+    /// The SM124's raster (#180): the mode register picks the geometry, and the numbers are Atari's —
+    /// the SM124 service manual MT-9 (483-303A) p.9, corroborated by MT-21 (483-351A) p.10: 501 lines
+    /// of 224 clocks, 400 active from line 66, 34 blank and the one-line sync interval after it. A
+    /// colour machine reads the five figures it always did, so the two rasters are checked side by side
+    /// rather than one replacing the other.
+    /// </summary>
+    static void TheMonoRaster()
+    {
+        Console.WriteLine();
+        Console.WriteLine("The SM124 — $FF8260 = 2 gives 501 lines of 28 µs, 400 of them active from line 66");
+
+        var mono = new TheST.Machine.Machine(TheST.Machine.Monitor.Mono);
+        mono.Video.RegisterShifter(0, 0x02, true);          // $FF8260 low bits = 10: high res
+
+        var colour = new TheST.Machine.Machine();
+        colour.Video.RegisterShifter(0, 0x00, true);        // low res: the colour raster
+
+        Check(mono.Video.Raster == VideoRaster.Mono && colour.Video.Raster == VideoRaster.Colour,
+            "the mode register, not the tube, picks the raster — 10 is the SM124's",
+            $"mono reads {mono.Video.Raster}, colour reads {colour.Video.Raster}");
+
+        Check(SystemControlUnit.MonoFirstActive + SystemControlUnit.MonoActive + 34 + 1 == SystemControlUnit.MonoLines,
+            "66 above, 400 active, 34 below and the one-line sync interval are the 501 lines",
+            $"{SystemControlUnit.MonoFirstActive} + {SystemControlUnit.MonoActive} + 34 + 1 = " +
+            $"{SystemControlUnit.MonoFirstActive + SystemControlUnit.MonoActive + 34 + 1} of {SystemControlUnit.MonoLines}");
+
+        Check(SystemControlUnit.MonoLineTicks * 501 == 448_896
+              && SystemControlUnit.MonoLineTicks == 224 * 4
+              && SystemControlUnit.MonoGroups * SystemControlUnit.MonoGroupTicks == 640,
+            "a line is 224 clocks (896 master ticks) and carries 40 words — the window's 640 ticks",
+            $"{SystemControlUnit.MonoLineTicks} ticks a line, {SystemControlUnit.MonoGroups} groups of " +
+            $"{SystemControlUnit.MonoGroupTicks}; {SystemControlUnit.MonoLineTicks * 501:N0} ticks a frame");
+
+        Check(mono.SystemControlUnit.LineAt(SystemControlUnit.MonoLineTicks - 1) == 0
+              && mono.SystemControlUnit.LineAt(SystemControlUnit.MonoLineTicks) == 1
+              && mono.SystemControlUnit.LineAt(SystemControlUnit.MonoLineTicks * 501L) == 0,
+            "and the counter walks 501 mono lines — the frame closes where the manual's does",
+            $"line at {SystemControlUnit.MonoLineTicks - 1} ticks is 0, at {SystemControlUnit.MonoLineTicks} is " +
+            $"{mono.SystemControlUnit.LineAt(SystemControlUnit.MonoLineTicks)}, and the 502nd line is " +
+            $"{mono.SystemControlUnit.LineAt(SystemControlUnit.MonoLineTicks * 501L)} again");
+
+        Check(colour.SystemControlUnit.LineAt(2_048) == 1
+              && colour.SystemControlUnit.LineAt(2_048L * 313) == 0,
+            "the colour machine still walks 313 lines of 2 048 ticks — #173's frame, untouched",
+            $"line at 2 048 ticks is {colour.SystemControlUnit.LineAt(2_048)}, the 314th line is " +
+            $"{colour.SystemControlUnit.LineAt(2_048L * 313)}");
+    }
+
     internal static int Run()
     {
         _failures = 0;
@@ -76,6 +125,7 @@ internal static class VideoChecks
         TheBorderOnEveryRow();
         TheTwentyFirstGroup();
         TheCounterAtTheWindowEdges();
+        TheMonoRaster();
 
         Console.WriteLine();
         Console.WriteLine(_failures == 0 ? "video PASS" : $"video FAIL — {_failures} assertion(s)");
