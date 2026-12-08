@@ -6848,8 +6848,8 @@ public sealed partial class M68000
         // the writes are the listing's order — `rx` first — and they are the same statement when the
         // two fields name one register (`EXG D0,D0`: both writes carry the value it already had)
         // exge2 (231)  m_da[rx] = m_au; m_da[ry] = m_at; read at m_aob                                4
-        if (rxIsData) _d[rx] = other; else SetA(rx, other);
-        if (ryIsData) _d[ry] = at; else SetA(ry, at);
+        if (rxIsData) SetD(rx, other); else SetA(rx, other);
+        if (ryIsData) SetD(ry, at); else SetA(ry, at);
         await TrailingFetchAsync();                // exge2 — the instruction's one read
 
         // rcal3 (08d)  m_ird = m_ir; m_au = m_pc + 2                                                  2
