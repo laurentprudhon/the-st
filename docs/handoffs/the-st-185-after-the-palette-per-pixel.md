@@ -71,9 +71,11 @@ The falsifier, in full, is `runs/20261208T005649Z/spect512/falsifier.txt`: the s
 with 16 of 16 in the chunk (the write moves to the chunk's edge), row 2 splits on a chunk boundary, the
 raster reads 20 runs a line and 63 680 of 63 680 pixels differ.
 
-The picture artefacts are `runs/20261208T005649Z/spect512/`: `source.ppm` (the generated picture),
-`expected.ppm` (the encoder's quantisation), `emulated.ppm` (the machine's own frame), `compare.png`
-(the three stacked, for a reader's eye) and the fixture the check loads. They sit in the worktree and are
+The picture artefacts are `runs/20261208T005649Z/spect512/`: `source.ppm` (the generated picture — a hue
+sweep, continuous by construction), `expected.ppm` (the encoder's quantisation), `emulated.ppm` (the
+machine's own frame — **0 pixels different from `expected.ppm`**, checked after the copy),
+`source-vs-expected.png` and `compare.png` (side by side and stacked, 2× nearest-neighbour for a reader's
+eye), and the fixture the check loads. They sit in the worktree and are
 **mirrored into `/opt/data/the-st/runs/20261208T005649Z/`** with the gate's log, because a worktree's
 `runs/` is git-ignored and goes with it.
 
@@ -122,6 +124,17 @@ wants the 6.0x figure re-quoted, `validate.sh` on a quiet box is one command.
 3. **`_palette` is the truth and the journal is only the past.** `_palette` is updated on every store
    regardless of the journal, which is what makes the row snapshot correct even when the journal has
    dropped an entry.
+4. **The conformance row writes `emulated.ppm` into the directory it loads.** Running it against the
+   *pre-fix* tree with the same fixture therefore overwrites the good frame with the falsifier's — which
+   happened here, and an `emulated.ppm` copied from that run differs from `expected.ppm` in 63 116 of
+   63 680 pixels. Falsify against a **copy** of the fixture, and check `expected` vs `emulated` is 0 before
+   calling an artefact done.
+5. **A generated source must be continuous.** The first fixture swept blue as `(x·7 + y·11) mod 256`, a
+   sawtooth that jumps 249 → 0 *inside* a four-pixel run: the quantiser is right to average the run and
+   the picture is right to show the average, but 5 212 of 63 680 pixels then differ from the source by
+   more than 40 in a channel and the preview reads as "wrong". The picture is a hue sweep now (4.5° a
+   run, one step of a four-bit channel): worst channel delta 13, 0 pixels past 24, ~67 distinct colours
+   a line — same 15 920 writes, same 63 680 pixels, same 0 differing.
 
 ## 6. Next
 

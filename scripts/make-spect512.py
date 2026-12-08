@@ -79,20 +79,28 @@ def write_ppm(path, width, height, raster):
 
 
 def generate(width, height):
-    """A synthetic source: every four-pixel run its own colour, and no two lines alike.
+    """A synthetic source: a hue that turns once a line and drifts down the frame.
 
     A photograph would do as well — this is only so the fixture exists without shipping someone
-    else's picture. The ramp is deliberately steep along the line and slow across it, which is what
-    a palette raster is for.
+    else's picture. What matters is that the picture is **continuous**: a four-pixel run can hold
+    one colour, so a source with a hard edge inside a run (a sawtooth, a thin line) is quantised to
+    the run's average and `expected.ppm` then differs from the source by more than the format's
+    error — right, but unreadable as a preview. A hue sweep turns 4.5° a run, i.e. about one step
+    of a four-bit channel, so the picture is 80 distinct colours a line *and* looks like its source.
     """
     raster = bytearray()
+    turn = 2.0 * math.pi
 
     for y in range(height):
+        drift = (y / height) * turn / 3.0
+
         for x in range(width):
-            red = (x * 255) // (width - 1)
-            green = (y * 255) // (height - 1)
-            blue = ((x * 7) + (y * 11)) % 256
-            raster += bytes((red, green, blue))
+            angle = (x / width) * turn + drift
+            raster += bytes((
+                int(round(127.5 + 127.5 * math.cos(angle))),
+                int(round(127.5 + 127.5 * math.cos(angle - (turn / 3.0)))),
+                int(round(127.5 + 127.5 * math.cos(angle - (2.0 * turn / 3.0)))),
+            ))
 
     return raster
 
