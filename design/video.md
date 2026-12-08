@@ -67,6 +67,26 @@ phase and its state changes on deliveries, selects and levels.
 > The fix moves **no record**: `run.digest`/`run.stream` are unchanged (998610ee… / e2b4fd2b… on the #177 tip),
 > and only the picture moves (`68e13082…` → `ccdf5c1b…`).
 
+> **Correction — 2026-12-08 (ticket #186, the four fetch dates).** The fold above is a fact about the
+> **machine** and stays one: a wire's log cannot be back-dated (`research/palette-per-scanline.md` §5.1 —
+> the CPU appends its own `MD` records inside the same 48 ticks), and making the four fetches four real
+> scheduled events would cost ~12 000 wakes a frame (§5.2). What a reader of the bus is owed is not another
+> machine but an honest **drawing**: `TheST.Emulator`'s `FetchTimelineProjection`
+> (`src/TheST.Emulator/View/FetchTimeline.cs`) projects a span of `MD` and group records into four lanes a
+> group, each carrying **both** the instant it is drawn at and the instant the machine stamped it at — the
+> group's, for all four — with `Computed` true exactly when the two differ. `FetchStamps.Recorded` is the
+> default (four rows on the group's one stamp, because that is the only one of the two the machine said);
+> `FetchStamps.Fetched` draws `group − 48, − 32, − 16, 0`, which is four bus cycles of 16 ticks and stays
+> arithmetic on the fetch buffer — the projection never asks the machine a question about a drawn instant.
+> The four words are the four `MD` records immediately before the group record, by **sequence**
+> (`IndexBefore`, the same read the paint performs); a view that took "the records at the instant" would
+> redraw #178's 29.8 %. A prefetching line's 21st group (`$FF8265 ≠ 0`) is drawn like the twenty others,
+> delivered at the window's close; the group record's payload byte names the group's index and not the
+> line, because `index | line << 8` wraps above line 255 on a 313-line raster (`SystemControlUnit.LineNow`
+> is the line's own accessor). Nothing in `TheST.Machine` moved — the pair `6ab0d3ca…`/`7e1efb50…`, the
+> picture `ccdf5c1b…`, `instructions` 6 207 381 and `batches` 21 803 865 are identical — and `check-view`
+> is the row family that keeps the drawing honest (88 assertions, 8 of them #186's).
+
 **Per-line work is `DisplayBytes / 4` deliveries** — 20 on a low-res line, 20 in medium (80 words),
 10 in mono. Nothing here is precomputed at the line boundary. *(The `40` this line carried until
 2026-11-21 was a slip: a mono line is 40 words, i.e. ten groups — see the corrections section at the end.)*

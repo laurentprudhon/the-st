@@ -5,6 +5,10 @@ were taken on branch `180-mono` at **`568a266`**, after `#180` landed on `main`'
 pixel); they are re-taken on the tip, not inherited. `main` carries the whole #180 branch once its merge
 lands, so this tree and `main` differ only by what the next session writes.
 
+> **The bar re-measured on the #186 tip (2026-12-08).** #186 is a View-only landing and moved nothing this
+> brief measures: `boot --frames 1400` reads `6ab0d3ca…` / `7e1efb50…`, 786, 6 207 381, and the eight
+> rows it added are `check-view`'s (88). §0 below is still executable as written.
+
 **Next ticket is #184.** It waits on nothing now: #180 delivered the mono raster it needed, and the rule
 #184 owns — *the block follows the raster* — has a measured cost stated in §"What #180 hands you".
 

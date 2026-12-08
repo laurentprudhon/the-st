@@ -236,8 +236,12 @@ fi
 # holding the completed picture while the raster in flight is mid-paint, the two grids (the raster's
 # 641 024 ticks, the silicon's VBL period, against the block's 640 000 — one frame of lag a 626), and the
 # raster itself: the SM124's 640 × 400 in mono, with no picture, because a mono machine is not the colour
-# one resized.
-step "view — the drive view's projection (#126) and the frame snapshot (#161)"
+# one resized. #186 adds eight rows for the bus's fetch timeline: the four words a group drawn at
+# group − 48 / − 32 / − 16 / 0 or on the group's own stamp (the default), both instants on every row, a
+# literal log proving the words are the group's sequence and not its instant, and the 21st group a
+# prefetching line delivers at the window's close — a drawing in TheST.Emulator, with the machine's pair
+# and picture untouched.
+step "view — the drive view's projection (#126), the frame snapshot (#161) and the fetch timeline (#186)"
 if harness Debug check-view | tee "$stampdir/check-view.log"; then
     ok "view: $(grep -c '   ok ' "$stampdir/check-view.log") assertions"
 else

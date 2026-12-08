@@ -1,5 +1,18 @@
 # the-st — #186, in two parts: first the four fetches as four wakes (a spike that decides), then the view
 
+> **Executed 2026-12-08 — Part A confirmed, Part B landed.** The spike measured the honest silicon shape:
+> three extra fetch dates a group (and the fourth for free — the engine coalesces a date at the delivery's
+> own instant into that resume), **+0.79 ms** median over four alternating 1400-frame Release pairs against
+> the parent, `suspensions_per_frame` 42 927.4 → 50 157.7 with `pops_per_frame` unmoved, and the picture
+> byte-identical (`ccdf5c1b…`). That is well above the +0.25 ms confirmed threshold, so the spike's
+> worktree was removed (its numbers are `runs/186-spike-20261208/`) and the ticket got its planned shape:
+> `918b988` (the projection and its eight rows, `check-view` 80 → 88) and `c6283ff` (the design note),
+> gate stamp `runs/20261208T215439Z` — 1 290 rows, every one green except **G8**, which is the host (the
+> parent reads 8.10 / 8.46 / 8.00 ms against the child's 8.09 / 8.56 / 8.32 over three alternating Release
+> boots at `loadavg` 2.0–2.8, every count identical). What landed, what moved and the witnesses are
+> `docs/handoffs/the-st-186-after-the-four-fetch-dates.md`; the next session starts on #184,
+> `docs/handoffs/the-st-184-the-block-follows-the-raster.md`.
+
 **Repo**: two worktrees off `origin/main` (see §0 — the spike and any landing are different trees), **2026-12-08**,
 host `870297b033e658` (12th Gen i7-12700H, 20 cores).
 **Ticket**: [#186](https://github.com/laurentprudhon/the-st/issues/186) — whose `Done when` is now
