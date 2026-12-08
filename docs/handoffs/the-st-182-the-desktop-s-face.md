@@ -50,6 +50,11 @@ Every screen quoted against this ticket was the AES's shell tree and the desktop
    it is not a licence to merge.
 2. **The comments**: #182 with the four rows and the fix's numbers; #165 saying a boot now blits and
    that its pixel-identical baseline can be taken from this boot's own screen.
+3. **G8's absolute row is a host reading this session** — `scripts/validate.sh` (stamp
+   `runs/20261208T223034Z`) reads 1 284 `ok` and that one row red (7.55 ms of 6.68, 7.05 on the
+   desktop), with a sibling session's mono boot holding a core; the same tree's desktop window is
+   6.36–6.48 ms in the shape check's pairs against the parent's 6.56–6.76. Re-measure on a quiet
+   host before reading it as anything.
 
 ## 4. Traps that stay true
 

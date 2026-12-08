@@ -167,6 +167,14 @@ own table, quoted:
 a frame moved with the window as they must — 39 142.8 over the old 936 frames, 37 650.5 over the new
 1 177, the extra frames being the desktop's idle start-up (both measured on this host, Debug).
 
+`scripts/validate.sh` on the same tip (stamp `runs/20261208T223034Z`): **1 284 assertions `ok`, one
+row red** — G8's absolute, 7.55 ms a frame of 6.68 (7.05 on the desktop, n 1 176, 37 650.5 pops),
+taken while a sibling session's mono boot held a core (`tools/validation-harness … --monitor mono`,
+100 % of a CPU, loadavg 1.10–1.43). The same tree's desktop window reads 6.48 / 6.41 / 6.36 ms in the
+shape check's own pairs against the parent's 6.76 / 6.56 / 6.30, so the red is the host and not the
+change; it is not a licence to merge either. Everything else in the gate is green, including the
+boot's G5/G6, the two face rows, G9's four typed boots and `check-scu-trace`'s wake chain.
+
 ## 8. The next ticket
 
 **#165** — "the decode flip: `$FF8A00–$FF8A3F` answers, and the desktop is pixel-identical". It was
