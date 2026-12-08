@@ -137,15 +137,24 @@ The cheapest complete answer, and the one this file exists to justify:
   group, flushed before the frame is committed — and samples the palette at each of the sixteen pixel
   instants (`instant − 48 + 4·p` for the group it is painting), reading the register log between the
   two deliveries (`ValueLog.IndexBefore`/`ValueAt` over the palette channel).
-- **No record moves**: the paint writes no record (only the once-a-line counter anchor), so the boot
-  pair, the trace golden and every rate row are untouched — the change is state-only, like #178's fix.
-- **No extra wakes**: the palette's own writes are the records it samples (≤ 939 a frame in a raster
-  demo, ~10 idle), and the loop is 64 000 lookups a frame instead of 4 000 — CPU in the paint, not in
-  the engine.
+- **It moves the pair — once — and nothing else.** The *paint* writes no record (only the
+  once-a-line counter anchor), but the palette's history does not exist in a readable form today:
+  `RegisterPalette` anchors **one** `"palette"` log carrying the *value* and no index
+  (`Video.cs:384-398`), while ADR 0008 §6's own rule is "one log per register". So the sixteen colour
+  registers must declare their own anchor (`Channels.Slot(index, "palette")`) for `ValueAt(t, colour)`
+  to exist — and **anchors are in the digest and the stream** (`Engine.Debug.cs`: *"anchors included,
+  since ADR 0008 §6's internal logs are part of what the chip publishes"*). One bless, no extra wakes.
+- **No extra wakes**: the paint already wakes once per group; only the log reads grow, to 64 000
+  `ValueAt` calls a frame. The cost is CPU in the paint loop, to be measured against G8 (6.00 ms of
+  6.66 today).
+- **The lag is not an error in the picture.** Painting group *k* at *k*+1's delivery is what makes the
+  palette readable *at all* (a pixel's instant is in the future at its group's delivery). The content
+  written is the hardware's — sample at each pixel's instant — so the committed frame is exact; the
+  only observer of the 2 µs lag is a host reading `ColourScreen` mid-frame, which the design already
+  declares a live raster.
 - What it buys: class 2 becomes renderable, and class 1 is exact instead of 16-px quantised.
-- What it costs besides CPU: 2 µs of latency between a pixel's hardware instant and its paint, and a
-  line-end flush so the last group is painted before `CommitPicture`; a mid-group palette write inside
-  the *last* group of a line is the one case the flush has to get right.
+- What it still needs: a **line-end flush** so the last group of a line is painted before
+  `CommitPicture`, and the case it must get right is a palette write inside that last group.
 
 **This is the candidate.** It needs its own ticket, its own row (a `check-video`-shaped bench that
 writes colour 7 at pixel offset 4 inside a group and asserts 4 px of the old colour followed by 12 of
