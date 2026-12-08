@@ -55,10 +55,17 @@ public sealed partial class SystemControlUnit : Chip
     /// The groups a line asks for: twenty, plus the one `$FF8265`'s prefetch buys (video.md §6) — 21
     /// deliveries a line and 4 200 a frame, against G5's 4 000 for the unscrolled boot.
     /// </summary>
-    int GroupsThisLine => GroupsPerLine + PrefetchGroups;
+    int GroupsThisLine => Current.Groups + PrefetchGroups;
 
     /// <summary>The extra group the prefetch asks for, read off Video's own bit when this chip schedules.</summary>
     int PrefetchGroups => _machine.Video.PrefetchGroups;
+
+    /// <summary>
+    /// The raster the machine is driving now: `$FF8260`'s bits 1–0 pick it (`10` is the SM124's), and
+    /// the choice is read at each scheduling decision rather than latched — the same no-wire path the
+    /// prefetch bit takes, because the mode register is the Shifter's and this chip only reads it.
+    /// </summary>
+    Raster Current => _machine.Video.Raster == VideoRaster.Mono ? Raster.Mono : Raster.Colour;
 
     /// <summary>
     /// The instant a line's group number <paramref name="index"/> is delivered at: one every 64 ticks
@@ -68,10 +75,75 @@ public sealed partial class SystemControlUnit : Chip
     /// the value's other half (the shift) is payload anyway (design/video.md §6).
     /// </summary>
     long GroupInstant(long lineStart, int index) =>
-        lineStart + DeAssertOffset + ((long)index * GroupTicks);
+        lineStart + Current.DeAssert + ((long)index * Current.GroupTicks);
 
     /// <summary>Vertical blanking starts here; <c>VBL</c> is asserted for 20 lines.</summary>
     public const int FirstBlankLine = FirstActiveLine + ActiveLines;
+
+    /// <summary>
+    /// One raster's numbers, so the chip can drive either tube's: the colour raster ADR 0001 and #173
+    /// fixed (313 lines of 64 µs, 200 active from line 39, a 64-tick group), and the SM124's
+    /// (`design/video.md` §10.4): **501 lines of 28 µs, 400 active from line 66, one 16-bit word a
+    /// group, 40 groups a line, `DE` open from clock 4 to 163** (`research/memory-bus-slots.md` §1).
+    /// The 66/400/34 split is Atari's own — the SM124 service manual MT-9 (483-303A) p.9's timing
+    /// chart, corroborated by MT-21 (483-351A) p.10 — and line 0 here is the VSYNC line, which is what
+    /// the chart's first interval counts from. Neither reference emulator has these constants: Hatari
+    /// reverses the blanking (34 above, 67 below) and Steem is five or six lines out (61/40).
+    /// </summary>
+    readonly struct Raster(int lineTicks, int lines, int firstActive, int active, int groups, int groupTicks, int deAssert)
+    {
+        public readonly int LineTicks = lineTicks;
+        public readonly int Lines = lines;
+        public readonly int FirstActive = firstActive;
+        public readonly int Active = active;
+        public readonly int Groups = groups;
+        public readonly int GroupTicks = groupTicks;
+        public readonly int DeAssert = deAssert;
+
+        public int FirstBlank => FirstActive + Active;
+
+        /// <summary>`DE`'s span: a group's length times the groups the window carries.</summary>
+        public int DisplayTicks => Groups * GroupTicks;
+
+        /// <summary>The colour raster: 313 lines of 2 048 ticks, 200 active from line 39, 20 groups of 64.</summary>
+        public static readonly Raster Colour =
+            new(SystemControlUnit.LineTicks, SystemControlUnit.LinesPerFrame, SystemControlUnit.FirstActiveLine,
+                SystemControlUnit.ActiveLines, SystemControlUnit.GroupsPerLine, SystemControlUnit.GroupTicks,
+                SystemControlUnit.DeAssertOffset);
+
+        /// <summary>The SM124's: 501 lines of 896 ticks (224 clocks), 400 active from line 66, 40 groups of 16.</summary>
+        public static readonly Raster Mono =
+            new(MonoLineTicks, MonoLines, MonoFirstActive, MonoActive, MonoGroups, MonoGroupTicks, MonoDeAssert);
+    }
+
+    /// <summary>
+    /// How long `VSYNC` stays asserted, in lines: the model's own figure, 19, unchanged by #180. The
+    /// SM124's service manual prints a *one-line sync interval* in its chart, which is the sync's
+    /// position in the 501-line field rather than a pulse width, and no source this repository has
+    /// states the width in high res — so the colour raster's 19 is carried into mono and recorded as a
+    /// declared value rather than a reading.
+    /// </summary>
+    const int VsyncLines = 19;
+
+    /// <summary>The SM124's line: 224 CPU clocks = 28 µs = 896 master ticks (`research/memory-bus-slots.md` §1).</summary>
+    public const int MonoLineTicks = 224 * 4;
+
+    /// <summary>501 lines a frame: 66 blank + 400 active + 34 blank + the one-line sync interval (MT-9 p.9).</summary>
+    public const int MonoLines = 501;
+
+    /// <summary>The window's first line, counted from VSYNC: the service manual's 66-line interval.</summary>
+    public const int MonoFirstActive = 66;
+
+    public const int MonoActive = 400;
+
+    /// <summary>40 words a line — one 16-bit word a group, 640 pixels (`$FF8260` = 2).</summary>
+    public const int MonoGroups = 40;
+
+    /// <summary>16 master ticks a group (4 CPU clocks), which is one word's slot.</summary>
+    public const int MonoGroupTicks = 16;
+
+    /// <summary>`DE` opens at clock 4: four clocks after the line's start, 16 master ticks.</summary>
+    public const int MonoDeAssert = 4 * 4;
 
     const int Registers = 0;
 
@@ -219,7 +291,7 @@ public sealed partial class SystemControlUnit : Chip
     }
 
     /// <summary>The line the beam is on at an instant — the piece of state Video needs from here.</summary>
-    public int LineAt(long instant) => (int)((instant / LineTicks) % LinesPerFrame);
+    public int LineAt(long instant) => (int)((instant / Current.LineTicks) % Current.Lines);
 
     public void Launch()
     {
@@ -364,7 +436,7 @@ public sealed partial class SystemControlUnit : Chip
     long NextEvent()
     {
         long lineStart = _lineStart;
-        long next = lineStart + LineTicks;
+        long next = lineStart + Current.LineTicks;
 
         // the burst's next word cycle is this chip's own date — one bus cycle per resume (ADR 0019 §5)
         if (_bgack && _burstAt >= Clock && _burstAt < next)
@@ -393,14 +465,14 @@ public sealed partial class SystemControlUnit : Chip
             }
         }
 
-        bool active = _line >= FirstActiveLine && _line < FirstActiveLine + ActiveLines;
+        bool active = _line >= Current.FirstActive && _line < Current.FirstActive + Current.Active;
         if (!active)
         {
             return next;
         }
 
-        long deAssert = lineStart + DeAssertOffset;
-        long deRelease = deAssert + DisplayTicks;
+        long deAssert = lineStart + Current.DeAssert;
+        long deRelease = deAssert + Current.DisplayTicks;
 
         // the next group: the twentieth at `DE`'s close, and with a prefetch the twenty-first there too
         if (_groupIndex < GroupsThisLine)
@@ -470,9 +542,9 @@ public sealed partial class SystemControlUnit : Chip
         }
 
         long lineStart = _lineStart;
-        bool active = _line >= FirstActiveLine && _line < FirstActiveLine + ActiveLines;
+        bool active = _line >= Current.FirstActive && _line < Current.FirstActive + Current.Active;
 
-        if (active && !_de && instant == lineStart + DeAssertOffset)
+        if (active && !_de && instant == lineStart + Current.DeAssert)
         {
             _de = true;
             Write(instant, Wires.De, 0x0001, 0x0001);
@@ -487,7 +559,7 @@ public sealed partial class SystemControlUnit : Chip
             // release is due in this same wake — after it, in this order
         }
 
-        if (active && _de && _groupIndex >= GroupsThisLine && instant == lineStart + DeAssertOffset + DisplayTicks)
+        if (active && _de && _groupIndex >= GroupsThisLine && instant == lineStart + Current.DeAssert + Current.DisplayTicks)
         {
             _de = false;
             Write(instant, Wires.De, 0x0001, 0x0000);
@@ -495,7 +567,7 @@ public sealed partial class SystemControlUnit : Chip
             return;
         }
 
-        if (instant >= lineStart + LineTicks)
+        if (instant >= lineStart + Current.LineTicks)
         {
             EndLine(instant);
             return;
@@ -554,7 +626,7 @@ public sealed partial class SystemControlUnit : Chip
 
     void EndLine(long instant)
     {
-        long lineEnd = _lineStart + LineTicks;
+        long lineEnd = _lineStart + Current.LineTicks;
 
         _hbl = true;
         _hblReleaseAt = lineEnd + 32;
@@ -562,7 +634,7 @@ public sealed partial class SystemControlUnit : Chip
         Write(lineEnd, Wires.Hsync, 0x0001, 0x0001);
         Write(lineEnd, Wires.Hsync, 0x0001, 0x0000);
 
-        if (_line == FirstBlankLine - 1)
+        if (_line == Current.FirstBlank - 1)
         {
             _vbl = true;
             _blank = true;
@@ -572,7 +644,7 @@ public sealed partial class SystemControlUnit : Chip
             Write(lineEnd, Wires.Vsync, 0x0001, 0x0001);
         }
 
-        if (_line == FirstBlankLine + 19)
+        if (_line == Current.FirstBlank + VsyncLines)
         {
             Write(lineEnd, Wires.Vsync, 0x0001, 0x0000);
         }
@@ -582,7 +654,7 @@ public sealed partial class SystemControlUnit : Chip
         _line++;
         _lineStart = lineEnd;
 
-        if (_line >= LinesPerFrame)
+        if (_line >= Current.Lines)
         {
             _line = 0;
             Frames++;
