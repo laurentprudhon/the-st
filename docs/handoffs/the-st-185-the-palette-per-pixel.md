@@ -1,5 +1,9 @@
 # the-st — next: #185, the palette per pixel — the paint that can show a Spectrum 512
 
+> **Executed 2026-12-08.** This brief has been carried out; what landed, what moved and the witnesses
+> are `docs/handoffs/the-st-185-after-the-palette-per-pixel.md`. The next session starts on #186:
+> `docs/handoffs/the-st-186-the-four-fetch-dates.md`.
+
 **Repo**: worktree `/opt/data/the-st-wt/185-palette` off `origin/main` (`020346a` at writing),
 **2026-12-06**, host `870297b033e658`.
 **Ticket**: [#185](https://github.com/laurentprudhon/the-st/issues/185). **Readings**:

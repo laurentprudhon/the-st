@@ -153,7 +153,7 @@ visible    = cycles 28…448 = 420 cycles = 1 680 ticks = 52.5 µs
 >
 > The rows that keep it honest are `check-palette`'s (§5.3's 4-px row, the same claim through the bus, a
 > 199-line raster of 80 writes a line compared pixel by pixel, and the encoder's own picture as the oracle):
-> 11 assertions, the raster's 63 680 pixels among them. On the pre-fix tree the same rows read 12 of 320
+> 13 assertions, the raster's 63 680 pixels among them. On the pre-fix tree the same rows read 12 of 320
 > pixels wrong, a split on a chunk's edge, 20 colour blocks a line, and 63 116 of 63 680 pixels different.
 
 ## 4. The register file
