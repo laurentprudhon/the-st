@@ -10,11 +10,11 @@ it waited for the ALU to say what `DCR` has to be, and §1 is that answer.
 
 ## 0. What to do in a fresh session
 
-The branch exists with 24 commits and every slice of the ticket is on it. Do not create a worktree.
+The branch exists with 25 commits and every slice of the ticket is on it. Do not create a worktree.
 
 ```bash
 cd /opt/data/the-st-wt/91-datapath
-git log --oneline -1                       # 074f1a9
+git log --oneline -1                       # 074f1a9's src/, plus this closing record
 export DOTNET_ROOT=/opt/data/.dotnet PATH=/opt/data/.dotnet:$PATH DOTNET_SYSTEM_GLOBALIZATION_INVARIANT=1
 dotnet build TheST.sln -c Debug            # Build succeeded, 0 warnings
 H=tools/validation-harness/bin/Debug/net11.0/validation-harness
