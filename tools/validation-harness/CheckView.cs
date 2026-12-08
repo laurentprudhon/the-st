@@ -13,7 +13,9 @@ namespace TheST.Harness;
 /// <c>check-view</c> — #126's witness: the drive view's projection reproduces
 /// <c>design/disk-drive-model.md</c> §6, one printed assertion per row of its E5 list — and #161's: the
 /// Emulator's frame snapshot, the screen and the block as one value, each stamped on its own grid
-/// (<c>design/sound-path.md</c> §2.3, ADR 0018 §1).
+/// (<c>design/sound-path.md</c> §2.3, ADR 0018 §1) — and #186's: the bus's fetch timeline, four
+/// lanes a group at <c>group − 48, − 32, − 16, 0</c> or on the group's own stamp, with the fold marked
+/// on every drawn row.
 ///
 /// <para>
 /// <b>A renderer no check can see is a picture, not a model.</b> §6's acceptance list is five
@@ -88,6 +90,7 @@ internal static class ViewChecks
         Badges();
         Purity();
         TheFrame();
+        TheFetchDates();
 
         Console.WriteLine();
         Console.WriteLine(_failures == 0 ? "view PASS" : $"view FAIL — {_failures} assertion(s)");
@@ -786,6 +789,187 @@ internal static class ViewChecks
         Console.WriteLine();
     }
 
+    // =========================================================================================
+    // M. #186: the four fetch dates — drawn in the view, never in the machine.
+    // =========================================================================================
+    /// <summary>
+    /// <b>Fold A, drawn and marked.</b> <c>SystemControlUnit.DeliverGroup</c> reads four words and
+    /// appends four <c>MD</c> records at one stamp, then the group record; the owner's ruling of
+    /// 2026-12-06 keeps that in the machine, because a wire's log cannot be back-dated — the CPU
+    /// appends its own <c>MD</c> records inside the same 48 ticks. What a reader of the bus may be
+    /// shown is the four fetch instants the buffer's own arithmetic gives, <c>group − 48, − 32, − 16,
+    /// 0</c>, with the fold marked. These rows are that permission's witness: the default shape, the
+    /// four instants, the words in fetch order, the flag in both shapes, the sequence rule #178
+    /// measured, and the 21st group a prefetching line delivers.
+    /// </summary>
+    static void TheFetchDates()
+    {
+        Console.WriteLine("The fetch dates — four words a group, drawn at group − 48, − 32, − 16, 0, and marked as drawn");
+
+        // A. Before the machine has delivered a group there is no timeline — not an empty one.
+        var fresh = new FrameBench();
+        var none = fresh.Fetch(0, DisplayStart * 2);
+
+        Check(none is null,
+            "before the machine's first group there is no timeline — null, never an empty span pretending to be blanking",
+            $"groups delivered {fresh.Machine.Engine.Log(Wires.Group).Count}, timeline " +
+            $"{(none is null ? "null" : "present")}");
+
+        // B. The first active line, with a known picture in RAM: six groups fetched from the base,
+        //    four words a group, in fetch order. The pattern is eight bytes a group — so a lane read
+        //    from the wrong record, or the four read out of order, lands somebody else's number.
+        const uint PatternBase = 0x020000;
+        var known = new FrameBench(videoBase: PatternBase);
+        Pattern(known.Machine, PatternBase, groups: 21);
+        known.RunTo(DisplayStart + (5 * 64) + 8);
+
+        FetchTimeline recorded = known.Fetch(DisplayStart, known.Now)!;
+        bool instants = true;
+        bool words = true;
+
+        foreach (FetchGroup group in recorded.Groups)
+        {
+            instants &= group.Instant == DisplayStart + (group.Index * 64);
+
+            foreach (FetchLane lane in group.Lanes)
+            {
+                words &= lane.Word == (ushort)(0x1100 + (group.Index * 4) + lane.Index);
+            }
+        }
+
+        Check(recorded.Groups.Length == 6
+              && recorded.Groups.All(group => group.Lanes.Length == 4)
+              && instants && words,
+            "six groups of the first active line: four lanes each, at 64-tick steps, the four words in fetch order",
+            $"{recorded.Groups.Length} groups from {DisplayStart} at 64·k, " +
+            $"{recorded.Lanes.Count()} lanes, words 0x1100 + 4·index + lane (the pattern at $020000)");
+
+        // C. The default is as recorded: four rows on the group's one instant, none of them computed.
+        bool stacked = recorded.Stamps == FetchStamps.Recorded;
+
+        foreach (FetchGroup group in recorded.Groups)
+        {
+            stacked &= group.Lanes.All(lane => lane.Instant == group.Instant && !lane.Computed);
+        }
+
+        Check(stacked,
+            "as recorded is the default: four rows on the group's one instant, none of them computed",
+            $"{recorded.Lanes.Count()} lanes on {recorded.Groups.Length} instants, " +
+            $"{recorded.Lanes.Count(lane => lane.Computed)} computed — the machine's fact, not a drawing");
+
+        // D. The toggle: the four fetch instants are the buffer's arithmetic, 16 ticks a bus cycle.
+        FetchTimeline fetched = known.Fetch(DisplayStart, known.Now, FetchStamps.Fetched)!;
+        bool spread = fetched.Groups.Length == recorded.Groups.Length;
+
+        foreach (FetchGroup group in fetched.Groups)
+        {
+            spread &= group.Lanes.Select(lane => lane.Instant)
+                .SequenceEqual(new[] { group.Instant - 48, group.Instant - 32, group.Instant - 16, group.Instant });
+        }
+
+        Check(spread,
+            "as fetched draws the buffer's arithmetic: group − 48, − 32, − 16, and the last on the group's own instant",
+            fetched.Groups.Length == 0
+                ? "no group in the span"
+                : $"{fetched.Groups[0].Instant} → {string.Join(", ", fetched.Groups[0].Lanes.Select(lane => lane.Instant))} " +
+                  $"(four bus cycles of {SystemControlUnit.CycleTicks} ticks)");
+
+        // E. The fold is marked in both shapes: every drawn row carries the group's own instant as the
+        //    machine's stamp, so a reader is never told a machine fact that is false.
+        bool marked = recorded.FoldMarked && fetched.FoldMarked;
+
+        foreach (FetchGroup group in fetched.Groups)
+        {
+            marked &= group.Lanes.All(lane => lane.RecordedInstant == group.Instant && lane.Computed == (lane.Index < 3));
+        }
+
+        Check(marked,
+            "the fold is marked, not hidden: all four drawn rows say the machine stamped them at the group's instant",
+            $"{fetched.Groups.Length} groups fold-marked in both shapes; lanes 0–2 draw −48/−32/−16 and carry " +
+            $"{fetched.Groups.FirstOrDefault()?.Instant} as their recorded instant");
+
+        // F. And the toggle moves the stamps and nothing else: same groups, same words, same order.
+        Check(recorded.Groups.Select(group => group.Instant).SequenceEqual(fetched.Groups.Select(group => group.Instant))
+              && recorded.Lanes.Select(lane => lane.Word).SequenceEqual(fetched.Lanes.Select(lane => lane.Word)),
+            "the toggle changes the stamps and nothing else — the same groups, the same words in the same order",
+            $"{recorded.Lanes.Count()} lanes, {recorded.Lanes.Zip(fetched.Lanes).Count(pair => pair.First.Instant != pair.Second.Instant)} " +
+            $"instants moved, {recorded.Lanes.Zip(fetched.Lanes).Count(pair => pair.First.Word != pair.Second.Word)} words changed");
+
+        // G. #178's rule, as a literal: two other drivers' records at the group's own instant — a CPU
+        //    read before the fetch's four and an acknowledge after — are not the fetch's. A view that
+        //    took "the records at the instant" draws $DEAD; the group's sequence draws $1200–$1203.
+        var payload = new ValueLog(Wires.Md);
+        var groupLog = new ValueLog(Wires.Group);
+        long seq = 0;
+
+        payload.Append(new Record(1_000, seq++, Wires.Md, Driver: 1, Mask: 0xFFFF, Value: 0xDEAD));
+        for (int word = 0; word < 4; word++)
+        {
+            payload.Append(new Record(1_000, seq++, Wires.Md, Driver: 2, Mask: 0xFFFF, Value: (ushort)(0x1200 + word)));
+        }
+
+        groupLog.Append(new Record(1_000, seq++, Wires.Group, Driver: 2, Mask: 0xFFFF, Value: (ushort)(7 | (100 << 8))));
+        payload.Append(new Record(1_000, seq, Wires.Md, Driver: 1, Mask: 0xFFFF, Value: 0xBEEF));
+
+        FetchTimeline? literal = FetchTimelineProjection.Of(payload, groupLog, 0, 2_000);
+
+        Check(literal is { Groups.Length: 1 }
+              && literal.Groups[0].Lanes.Select(lane => lane.Word)
+                  .SequenceEqual(new ushort[] { 0x1200, 0x1201, 0x1202, 0x1203 }),
+            "the four words are the group's sequence, not its instant: two other records at the same stamp are not drawn",
+            literal is null
+                ? "no timeline"
+                : $"drawn {string.Join(", ", literal.Groups[0].Lanes.Select(lane => $"0x{lane.Word:X4}"))} " +
+                  $"against 0xDEAD before the group and 0xBEEF after it; group index {literal.Groups[0].Index}");
+
+        // H. The 21st group: `$FF8265 ≠ 0` buys one more delivery a line, at the instant the window
+        //    closes — 56 + 20 × 64 ticks into the line. A view that assumed twenty would read the next
+        //    line's first group as this one's last. The arithmetic is the same −48…0.
+        var prefetch = new FrameBench(prefetch: true, videoBase: PatternBase);
+        Pattern(prefetch.Machine, PatternBase, groups: 21);
+        prefetch.RunTo(DisplayStart + (20 * 64) + 8);
+
+        FetchTimeline line = prefetch.Fetch(DisplayStart, prefetch.Now)!;
+        FetchTimeline lineFetched = prefetch.Fetch(DisplayStart, prefetch.Now, FetchStamps.Fetched)!;
+        FetchGroup? extra = line.Groups.Length > 0 ? line.Groups[^1] : null;
+
+        Check(line.Groups.Length == 21
+              && extra is { Index: 20 }
+              && extra.Instant == DisplayStart + (20 * 64)
+              && lineFetched.Groups.Length > 0
+              && lineFetched.Groups[^1].Lanes.Select(lane => lane.Instant)
+                  .SequenceEqual(new[] { extra.Instant - 48, extra.Instant - 32, extra.Instant - 16, extra.Instant })
+              && lineFetched.Groups[^1].Lanes.Select(lane => lane.Word)
+                  .SequenceEqual(new ushort[] { 0x1150, 0x1151, 0x1152, 0x1153 }),
+            "a prefetching line's 21st group — one delivery at the window's close, its four lanes at the same −48…0",
+            extra is null
+                ? $"{line.Groups.Length} groups in the span"
+                : $"{line.Groups.Length} groups, the last index {extra.Index} at {extra.Instant} " +
+                  $"(the line's start + 56 + 20 × 64); its words 0x1150–0x1153, {extra.Instant - 48}…{extra.Instant}");
+
+        Console.WriteLine();
+    }
+
+    /// <summary>
+    /// A known picture in the machine's RAM at the video base: eight bytes a group, four distinct
+    /// words, so a lane drawn from the wrong record or the wrong stride lands somebody else's number.
+    /// </summary>
+    static void Pattern(MachineModel machine, uint at, int groups)
+    {
+        Span<byte> ram = machine.Ram.MachineBytes;
+
+        for (int group = 0; group < groups; group++)
+        {
+            for (int word = 0; word < 4; word++)
+            {
+                ushort value = (ushort)(0x1100 + (group * 4) + word);
+                int cell = (int)at + (group * 8) + (word * 2);
+                ram[cell] = (byte)(value >> 8);
+                ram[cell + 1] = (byte)value;
+            }
+        }
+    }
+
     /// <summary>
     /// The machine the frame rows need: the System Control Unit, Video and Sound launched and no CPU —
     /// the two committed halves and their grids, nothing else. The writes go straight to the chips'
@@ -798,7 +982,7 @@ internal static class ViewChecks
     {
         readonly FrameMonitor _monitor;
 
-        public FrameBench(FrameMonitor monitor = FrameMonitor.Colour, int mode = 0)
+        public FrameBench(FrameMonitor monitor = FrameMonitor.Colour, int mode = 0, bool prefetch = false, uint? videoBase = null)
         {
             _monitor = monitor;
             Machine = new MachineModel(monitor == FrameMonitor.Mono
@@ -809,6 +993,24 @@ internal static class ViewChecks
             // after the counter has armed leaves a line of the old length in flight.
             Machine.Video.RegisterShifter(Video.ModeRegister, (ushort)mode, true);
 
+            if (prefetch)
+            {
+                // `$FF8265`'s low nibble buys one extra group a line (video.md §6): a video register
+                // whose *count* is the System Control Unit's, written before the counter arms so the
+                // whole run delivers 21.
+                Machine.Video.RegisterShifter(0x25, 1, true);
+            }
+
+            if (videoBase is { } baseAddress)
+            {
+                // The three base latches, through the part's own byte stores — what a `move.b` to
+                // `$FF8201`–`$FF8205` reaches, one byte each: a word cycle cannot name an odd address
+                // (A0 never reaches the bus), so the bench writes the latches the way the decode does.
+                Machine.SystemControlUnit.WriteRegister(0xFF8201, (byte)(baseAddress >> 16));
+                Machine.SystemControlUnit.WriteRegister(0xFF8203, (byte)((baseAddress >> 8) & 0xFF));
+                Machine.SystemControlUnit.WriteRegister(0xFF8205, (byte)(baseAddress & 0xFE));
+            }
+
             Machine.SystemControlUnit.Launch();
             Machine.Video.Launch();
             Machine.Sound.Launch();
@@ -817,6 +1019,13 @@ internal static class ViewChecks
         public MachineModel Machine { get; }
 
         public FrameSnapshot? Snapshot => FrameSnapshotProjection.Of(Machine.Video, Machine.Sound, _monitor);
+
+        /// <summary>
+        /// The bus's fetch timeline over a span of group instants — #186's projection, on a running
+        /// machine: the four words a group, drawn as recorded or as fetched, with the fold marked.
+        /// </summary>
+        public FetchTimeline? Fetch(long from, long to, FetchStamps stamps = FetchStamps.Recorded) =>
+            FetchTimelineProjection.Of(Machine.Engine, from, to, stamps);
 
         public long Now => Machine.Engine.MachineTime;
 
