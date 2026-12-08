@@ -4699,12 +4699,14 @@ public sealed partial class M68000
     // (`srrl4`) is its own state rather than part of the write-back.
     //
     // `ours:`, in all eight — **the matrix's column 4, one place a microcycle, and no whole-count
-    // rule at all.** The run is the `for` loop: each turn runs the row's column-4 cell on the latch
-    // (`Alu(row, AluColumn.Four, _aluo)`), which is the listing's `alu_asr`/`alu_lsr`/… plus its
-    // `sr_xnzvc`, so the last turn's cell is the instruction's flags and a shift past the width
-    // saturates in the latch by itself (that is where `ASR`'s sign keeps coming out and `LSL`'s zeros
-    // do). The 2 clocks a turn are the same loop's idle, one instant per turn, so the run costs as many
-    // states as the corpus counts. The width pass that opens each block is column **1** (`srrw2`'s
+    // rule at all.** The run is `ShiftRunAsync`: the count in the address adder (`srrw1`/`sriw1`'s
+    // `m_au = ext32(m_ftu)` / `ext32(m_da[rx])`), one turn per `!(m_au & 0x3f)`, each turn running the
+    // row's column-4 cell on the latch (`Alu(row, AluColumn.Four, _aluo)`) — the listing's
+    // `alu_asr`/`alu_lsr`/… plus its `sr_xnzvc` — so the last turn's cell is the instruction's flags
+    // and a shift past the width saturates in the latch by itself (that is where `ASR`'s sign keeps
+    // coming out and `LSL`'s zeros do). The 2 clocks a turn are the loop state's own idle, one instant
+    // per `goto`, so the run costs as many states as the corpus counts, and a count of zero spends
+    // none. The width pass that opens each block is column **1** (`srrw2`'s
     // `alu_and(m_da[ry], 0xffff)` with `sr_nzvc`, `alu_andx` on `ROXL`/`ROXR`'s rows so that a zero
     // count leaves `C` holding `X`), and the latch states' `alu_and(high16(m_da[ry]), 0xffff)` is that
     // same cell with the dump's zero mask, uncharged — not repeated as C#.
@@ -4787,10 +4789,10 @@ public sealed partial class M68000
             //              alu_and(high16(m_da[ry]), 0xffff)                                          0
             // sril1 (386)  m_aob = m_au; m_ir = m_irc; m_pc = m_au; m_au = ext32(m_da[rx])
             //              alu_and(high16(m_da[ry]), 0xffff)                                          0
-            int longCount = (op & 0x0020) != 0 ? (int)(_d[(op >> 9) & 0x7] & 63) : ((op >> 9) & 0x7);
-            if ((op & 0x0020) == 0 && longCount == 0)
+            int longCount = (op >> 9) & 0x7;             // the immediate's count, 1-8 (0 means 8)
+            if (longCount == 0)
             {
-                longCount = 8;                          // an immediate of 0 means 8
+                longCount = 8;
             }
 
             // srrl2 (387)  m_t = !(m_au & 0x3f); m_alue = m_aluo; m_au = m_au - 1
@@ -4802,11 +4804,7 @@ public sealed partial class M68000
             if (_busFaulted) return;
 
             // srrl3 (2d7)  m_t = !(m_au & 0x3f); m_au = m_au - 1; alu_asr32(m_aluo); sr_xnzvc()       2
-            for (int turn = 0; turn < longCount; turn++)
-            {
-                Alu(AluRow.R2, AluColumn.Four, _aluo);      // srrl3 — the row's shift, one place
-                await IdleAsync();                      // srrl3 — 2 clocks a turn
-            }
+            await ShiftRunAsync(AluRow.R2, (op & 0x0020) != 0 ? (int?)((op >> 9) & 0x7) : null, longCount);
             // srrl4 (257)  m_alub = m_alue; m_da[ry] = merge_16_32(m_alue, m_aluo)                    2
             uint longResult = Merge16_32(_alue, (ushort)_aluo);   // srrl4 — merge_16_32(m_alue, m_aluo)
             SetD(reg, longResult);                       // srrl4 — both halves merged back
@@ -4823,8 +4821,8 @@ public sealed partial class M68000
         //              alu_and(high16(m_da[ry]), 0xffff)                                              0
         // sriw1 (382)  m_aob = m_au; m_ir = m_irc; m_pc = m_au; m_au = ext32(m_da[rx])
         //              alu_and(high16(m_da[ry]), 0xffff)                                              0
-        int count = (op & 0x0020) != 0 ? (int)(_d[(op >> 9) & 0x7] & 63) : ((op >> 9) & 0x7);
-        if ((op & 0x0020) == 0 && count == 0)
+        int count = (op >> 9) & 0x7;                   // the immediate's count, 1-8 (0 means 8)
+        if (count == 0)
         {
             count = 8;
         }
@@ -4839,11 +4837,7 @@ public sealed partial class M68000
         if (_busFaulted) return;
 
         // srrw3 (2d3)  m_t = !(m_au & 0x3f); m_au = m_au - 1; alu_asr(m_aluo); sr_xnzvc()             2
-        for (int turn = 0; turn < count; turn++)
-        {
-            Alu(AluRow.R2, AluColumn.Four, _aluo);       // srrw3 — the row's shift, one place
-            await IdleAsync();                          // srrw3 — 2 clocks a turn
-        }
+        await ShiftRunAsync(AluRow.R2, (op & 0x0020) != 0 ? (int?)((op >> 9) & 0x7) : null, count);
         uint result = _aluo;
 
         // nbcr3 (253)  m_ird = m_ir; set_16l(m_da[ry], m_aluo); m_au = m_pc + 2                       2
@@ -4904,10 +4898,10 @@ public sealed partial class M68000
             //              alu_and(high16(m_da[ry]), 0xffff)                                          0
             // sril1 (386)  m_aob = m_au; m_ir = m_irc; m_pc = m_au; m_au = ext32(m_da[rx])
             //              alu_and(high16(m_da[ry]), 0xffff)                                          0
-            int longCount = (op & 0x0020) != 0 ? (int)(_d[(op >> 9) & 0x7] & 63) : ((op >> 9) & 0x7);
-            if ((op & 0x0020) == 0 && longCount == 0)
+            int longCount = (op >> 9) & 0x7;             // the immediate's count, 1-8 (0 means 8)
+            if (longCount == 0)
             {
-                longCount = 8;                          // an immediate of 0 means 8
+                longCount = 8;
             }
 
             // srrl2 (387)  m_t = !(m_au & 0x3f); m_alue = m_aluo; m_au = m_au - 1
@@ -4919,11 +4913,7 @@ public sealed partial class M68000
             if (_busFaulted) return;
 
             // srrl3 (2d7)  m_t = !(m_au & 0x3f); m_au = m_au - 1; alu_asl32(m_aluo); sr_xnzvc()       2
-            for (int turn = 0; turn < longCount; turn++)
-            {
-                Alu(AluRow.R3, AluColumn.Four, _aluo);      // srrl3 — the row's shift, one place
-                await IdleAsync();                      // srrl3 — 2 clocks a turn
-            }
+            await ShiftRunAsync(AluRow.R3, (op & 0x0020) != 0 ? (int?)((op >> 9) & 0x7) : null, longCount);
             // srrl4 (257)  m_alub = m_alue; m_da[ry] = merge_16_32(m_alue, m_aluo)                    2
             uint longResult = Merge16_32(_alue, (ushort)_aluo);   // srrl4 — merge_16_32(m_alue, m_aluo)
             SetD(reg, longResult);                       // srrl4 — both halves merged back
@@ -4940,8 +4930,8 @@ public sealed partial class M68000
         //              alu_and(high16(m_da[ry]), 0xffff)                                              0
         // sriw1 (382)  m_aob = m_au; m_ir = m_irc; m_pc = m_au; m_au = ext32(m_da[rx])
         //              alu_and(high16(m_da[ry]), 0xffff)                                              0
-        int count = (op & 0x0020) != 0 ? (int)(_d[(op >> 9) & 0x7] & 63) : ((op >> 9) & 0x7);
-        if ((op & 0x0020) == 0 && count == 0)
+        int count = (op >> 9) & 0x7;                   // the immediate's count, 1-8 (0 means 8)
+        if (count == 0)
         {
             count = 8;
         }
@@ -4956,11 +4946,7 @@ public sealed partial class M68000
         if (_busFaulted) return;
 
         // srrw3 (2d3)  m_t = !(m_au & 0x3f); m_au = m_au - 1; alu_asl(m_aluo); sr_xnzvc()             2
-        for (int turn = 0; turn < count; turn++)
-        {
-            Alu(AluRow.R3, AluColumn.Four, _aluo);       // srrw3 — the row's shift, one place
-            await IdleAsync();                          // srrw3 — 2 clocks a turn
-        }
+        await ShiftRunAsync(AluRow.R3, (op & 0x0020) != 0 ? (int?)((op >> 9) & 0x7) : null, count);
         uint result = _aluo;
 
         // nbcr3 (253)  m_ird = m_ir; set_16l(m_da[ry], m_aluo); m_au = m_pc + 2                       2
@@ -5021,10 +5007,10 @@ public sealed partial class M68000
             //              alu_and(high16(m_da[ry]), 0xffff)                                          0
             // sril1 (386)  m_aob = m_au; m_ir = m_irc; m_pc = m_au; m_au = ext32(m_da[rx])
             //              alu_and(high16(m_da[ry]), 0xffff)                                          0
-            int longCount = (op & 0x0020) != 0 ? (int)(_d[(op >> 9) & 0x7] & 63) : ((op >> 9) & 0x7);
-            if ((op & 0x0020) == 0 && longCount == 0)
+            int longCount = (op >> 9) & 0x7;             // the immediate's count, 1-8 (0 means 8)
+            if (longCount == 0)
             {
-                longCount = 8;                          // an immediate of 0 means 8
+                longCount = 8;
             }
 
             // srrl2 (387)  m_t = !(m_au & 0x3f); m_alue = m_aluo; m_au = m_au - 1
@@ -5036,11 +5022,7 @@ public sealed partial class M68000
             if (_busFaulted) return;
 
             // srrl3 (2d7)  m_t = !(m_au & 0x3f); m_au = m_au - 1; alu_asr32(m_aluo); sr_xnzvc()       2
-            for (int turn = 0; turn < longCount; turn++)
-            {
-                Alu(AluRow.R5, AluColumn.Four, _aluo);      // srrl3 — the row's shift, one place
-                await IdleAsync();                      // srrl3 — 2 clocks a turn
-            }
+            await ShiftRunAsync(AluRow.R5, (op & 0x0020) != 0 ? (int?)((op >> 9) & 0x7) : null, longCount);
             // srrl4 (257)  m_alub = m_alue; m_da[ry] = merge_16_32(m_alue, m_aluo)                    2
             uint longResult = Merge16_32(_alue, (ushort)_aluo);   // srrl4 — merge_16_32(m_alue, m_aluo)
             SetD(reg, longResult);                       // srrl4 — both halves merged back
@@ -5057,8 +5039,8 @@ public sealed partial class M68000
         //              alu_and(high16(m_da[ry]), 0xffff)                                              0
         // sriw1 (382)  m_aob = m_au; m_ir = m_irc; m_pc = m_au; m_au = ext32(m_da[rx])
         //              alu_and(high16(m_da[ry]), 0xffff)                                              0
-        int count = (op & 0x0020) != 0 ? (int)(_d[(op >> 9) & 0x7] & 63) : ((op >> 9) & 0x7);
-        if ((op & 0x0020) == 0 && count == 0)
+        int count = (op >> 9) & 0x7;                   // the immediate's count, 1-8 (0 means 8)
+        if (count == 0)
         {
             count = 8;
         }
@@ -5073,11 +5055,7 @@ public sealed partial class M68000
         if (_busFaulted) return;
 
         // srrw3 (2d3)  m_t = !(m_au & 0x3f); m_au = m_au - 1; alu_asr(m_aluo); sr_xnzvc()             2
-        for (int turn = 0; turn < count; turn++)
-        {
-            Alu(AluRow.R5, AluColumn.Four, _aluo);       // srrw3 — the row's shift, one place
-            await IdleAsync();                          // srrw3 — 2 clocks a turn
-        }
+        await ShiftRunAsync(AluRow.R5, (op & 0x0020) != 0 ? (int?)((op >> 9) & 0x7) : null, count);
         uint result = _aluo;
 
         // nbcr3 (253)  m_ird = m_ir; set_16l(m_da[ry], m_aluo); m_au = m_pc + 2                       2
@@ -5138,10 +5116,10 @@ public sealed partial class M68000
             //              alu_and(high16(m_da[ry]), 0xffff)                                          0
             // sril1 (386)  m_aob = m_au; m_ir = m_irc; m_pc = m_au; m_au = ext32(m_da[rx])
             //              alu_and(high16(m_da[ry]), 0xffff)                                          0
-            int longCount = (op & 0x0020) != 0 ? (int)(_d[(op >> 9) & 0x7] & 63) : ((op >> 9) & 0x7);
-            if ((op & 0x0020) == 0 && longCount == 0)
+            int longCount = (op >> 9) & 0x7;             // the immediate's count, 1-8 (0 means 8)
+            if (longCount == 0)
             {
-                longCount = 8;                          // an immediate of 0 means 8
+                longCount = 8;
             }
 
             // srrl2 (387)  m_t = !(m_au & 0x3f); m_alue = m_aluo; m_au = m_au - 1
@@ -5153,11 +5131,7 @@ public sealed partial class M68000
             if (_busFaulted) return;
 
             // srrl3 (2d7)  m_t = !(m_au & 0x3f); m_au = m_au - 1; alu_asl32(m_aluo); sr_xnzvc()       2
-            for (int turn = 0; turn < longCount; turn++)
-            {
-                Alu(AluRow.R4, AluColumn.Four, _aluo);      // srrl3 — the row's shift, one place
-                await IdleAsync();                      // srrl3 — 2 clocks a turn
-            }
+            await ShiftRunAsync(AluRow.R4, (op & 0x0020) != 0 ? (int?)((op >> 9) & 0x7) : null, longCount);
             // srrl4 (257)  m_alub = m_alue; m_da[ry] = merge_16_32(m_alue, m_aluo)                    2
             uint longResult = Merge16_32(_alue, (ushort)_aluo);   // srrl4 — merge_16_32(m_alue, m_aluo)
             SetD(reg, longResult);                       // srrl4 — both halves merged back
@@ -5174,8 +5148,8 @@ public sealed partial class M68000
         //              alu_and(high16(m_da[ry]), 0xffff)                                              0
         // sriw1 (382)  m_aob = m_au; m_ir = m_irc; m_pc = m_au; m_au = ext32(m_da[rx])
         //              alu_and(high16(m_da[ry]), 0xffff)                                              0
-        int count = (op & 0x0020) != 0 ? (int)(_d[(op >> 9) & 0x7] & 63) : ((op >> 9) & 0x7);
-        if ((op & 0x0020) == 0 && count == 0)
+        int count = (op >> 9) & 0x7;                   // the immediate's count, 1-8 (0 means 8)
+        if (count == 0)
         {
             count = 8;
         }
@@ -5190,11 +5164,7 @@ public sealed partial class M68000
         if (_busFaulted) return;
 
         // srrw3 (2d3)  m_t = !(m_au & 0x3f); m_au = m_au - 1; alu_asl(m_aluo); sr_xnzvc()             2
-        for (int turn = 0; turn < count; turn++)
-        {
-            Alu(AluRow.R4, AluColumn.Four, _aluo);       // srrw3 — the row's shift, one place
-            await IdleAsync();                          // srrw3 — 2 clocks a turn
-        }
+        await ShiftRunAsync(AluRow.R4, (op & 0x0020) != 0 ? (int?)((op >> 9) & 0x7) : null, count);
         uint result = _aluo;
 
         // nbcr3 (253)  m_ird = m_ir; set_16l(m_da[ry], m_aluo); m_au = m_pc + 2                       2
@@ -5256,10 +5226,10 @@ public sealed partial class M68000
             //              alu_and(high16(m_da[ry]), 0xffff)                                          0
             // sril1 (386)  m_aob = m_au; m_ir = m_irc; m_pc = m_au; m_au = ext32(m_da[rx])
             //              alu_and(high16(m_da[ry]), 0xffff)                                          0
-            int longCount = (op & 0x0020) != 0 ? (int)(_d[(op >> 9) & 0x7] & 63) : ((op >> 9) & 0x7);
-            if ((op & 0x0020) == 0 && longCount == 0)
+            int longCount = (op >> 9) & 0x7;             // the immediate's count, 1-8 (0 means 8)
+            if (longCount == 0)
             {
-                longCount = 8;                          // an immediate of 0 means 8
+                longCount = 8;
             }
 
             // srrl2 (387)  m_t = !(m_au & 0x3f); m_alue = m_aluo; m_au = m_au - 1
@@ -5271,11 +5241,7 @@ public sealed partial class M68000
             if (_busFaulted) return;
 
             // srrl3 (2d7)  m_t = !(m_au & 0x3f); m_au = m_au - 1; alu_asr32(m_aluo); sr_xnzvc()       2
-            for (int turn = 0; turn < longCount; turn++)
-            {
-                Alu(AluRow.R8, AluColumn.Four, _aluo);      // srrl3 — the row's shift, one place
-                await IdleAsync();                      // srrl3 — 2 clocks a turn
-            }
+            await ShiftRunAsync(AluRow.R8, (op & 0x0020) != 0 ? (int?)((op >> 9) & 0x7) : null, longCount);
             // srrl4 (257)  m_alub = m_alue; m_da[ry] = merge_16_32(m_alue, m_aluo)                    2
             uint longResult = Merge16_32(_alue, (ushort)_aluo);   // srrl4 — merge_16_32(m_alue, m_aluo)
             SetD(reg, longResult);                       // srrl4 — both halves merged back
@@ -5292,8 +5258,8 @@ public sealed partial class M68000
         //              alu_and(high16(m_da[ry]), 0xffff)                                              0
         // sriw1 (382)  m_aob = m_au; m_ir = m_irc; m_pc = m_au; m_au = ext32(m_da[rx])
         //              alu_and(high16(m_da[ry]), 0xffff)                                              0
-        int count = (op & 0x0020) != 0 ? (int)(_d[(op >> 9) & 0x7] & 63) : ((op >> 9) & 0x7);
-        if ((op & 0x0020) == 0 && count == 0)
+        int count = (op >> 9) & 0x7;                   // the immediate's count, 1-8 (0 means 8)
+        if (count == 0)
         {
             count = 8;
         }
@@ -5308,11 +5274,7 @@ public sealed partial class M68000
         if (_busFaulted) return;
 
         // srrw3 (2d3)  m_t = !(m_au & 0x3f); m_au = m_au - 1; alu_asr(m_aluo); sr_xnzvc()             2
-        for (int turn = 0; turn < count; turn++)
-        {
-            Alu(AluRow.R8, AluColumn.Four, _aluo);       // srrw3 — the row's shift, one place
-            await IdleAsync();                          // srrw3 — 2 clocks a turn
-        }
+        await ShiftRunAsync(AluRow.R8, (op & 0x0020) != 0 ? (int?)((op >> 9) & 0x7) : null, count);
         uint result = _aluo;
 
         // nbcr3 (253)  m_ird = m_ir; set_16l(m_da[ry], m_aluo); m_au = m_pc + 2                       2
@@ -5373,10 +5335,10 @@ public sealed partial class M68000
             //              alu_and(high16(m_da[ry]), 0xffff)                                          0
             // sril1 (386)  m_aob = m_au; m_ir = m_irc; m_pc = m_au; m_au = ext32(m_da[rx])
             //              alu_and(high16(m_da[ry]), 0xffff)                                          0
-            int longCount = (op & 0x0020) != 0 ? (int)(_d[(op >> 9) & 0x7] & 63) : ((op >> 9) & 0x7);
-            if ((op & 0x0020) == 0 && longCount == 0)
+            int longCount = (op >> 9) & 0x7;             // the immediate's count, 1-8 (0 means 8)
+            if (longCount == 0)
             {
-                longCount = 8;                          // an immediate of 0 means 8
+                longCount = 8;
             }
 
             // srrl2 (387)  m_t = !(m_au & 0x3f); m_alue = m_aluo; m_au = m_au - 1
@@ -5388,11 +5350,7 @@ public sealed partial class M68000
             if (_busFaulted) return;
 
             // srrl3 (2d7)  m_t = !(m_au & 0x3f); m_au = m_au - 1; alu_asl32(m_aluo); sr_xnzvc()       2
-            for (int turn = 0; turn < longCount; turn++)
-            {
-                Alu(AluRow.R11, AluColumn.Four, _aluo);      // srrl3 — the row's shift, one place
-                await IdleAsync();                      // srrl3 — 2 clocks a turn
-            }
+            await ShiftRunAsync(AluRow.R11, (op & 0x0020) != 0 ? (int?)((op >> 9) & 0x7) : null, longCount);
             // srrl4 (257)  m_alub = m_alue; m_da[ry] = merge_16_32(m_alue, m_aluo)                    2
             uint longResult = Merge16_32(_alue, (ushort)_aluo);   // srrl4 — merge_16_32(m_alue, m_aluo)
             SetD(reg, longResult);                       // srrl4 — both halves merged back
@@ -5409,8 +5367,8 @@ public sealed partial class M68000
         //              alu_and(high16(m_da[ry]), 0xffff)                                              0
         // sriw1 (382)  m_aob = m_au; m_ir = m_irc; m_pc = m_au; m_au = ext32(m_da[rx])
         //              alu_and(high16(m_da[ry]), 0xffff)                                              0
-        int count = (op & 0x0020) != 0 ? (int)(_d[(op >> 9) & 0x7] & 63) : ((op >> 9) & 0x7);
-        if ((op & 0x0020) == 0 && count == 0)
+        int count = (op >> 9) & 0x7;                   // the immediate's count, 1-8 (0 means 8)
+        if (count == 0)
         {
             count = 8;
         }
@@ -5425,11 +5383,7 @@ public sealed partial class M68000
         if (_busFaulted) return;
 
         // srrw3 (2d3)  m_t = !(m_au & 0x3f); m_au = m_au - 1; alu_asl(m_aluo); sr_xnzvc()             2
-        for (int turn = 0; turn < count; turn++)
-        {
-            Alu(AluRow.R11, AluColumn.Four, _aluo);       // srrw3 — the row's shift, one place
-            await IdleAsync();                          // srrw3 — 2 clocks a turn
-        }
+        await ShiftRunAsync(AluRow.R11, (op & 0x0020) != 0 ? (int?)((op >> 9) & 0x7) : null, count);
         uint result = _aluo;
 
         // nbcr3 (253)  m_ird = m_ir; set_16l(m_da[ry], m_aluo); m_au = m_pc + 2                       2
@@ -5490,10 +5444,10 @@ public sealed partial class M68000
             //              alu_and(high16(m_da[ry]), 0xffff)                                          0
             // sril1 (386)  m_aob = m_au; m_ir = m_irc; m_pc = m_au; m_au = ext32(m_da[rx])
             //              alu_and(high16(m_da[ry]), 0xffff)                                          0
-            int longCount = (op & 0x0020) != 0 ? (int)(_d[(op >> 9) & 0x7] & 63) : ((op >> 9) & 0x7);
-            if ((op & 0x0020) == 0 && longCount == 0)
+            int longCount = (op >> 9) & 0x7;             // the immediate's count, 1-8 (0 means 8)
+            if (longCount == 0)
             {
-                longCount = 8;                          // an immediate of 0 means 8
+                longCount = 8;
             }
 
             // srrl2 (387)  m_t = !(m_au & 0x3f); m_alue = m_aluo; m_au = m_au - 1
@@ -5505,11 +5459,7 @@ public sealed partial class M68000
             if (_busFaulted) return;
 
             // srrl3 (2d7)  m_t = !(m_au & 0x3f); m_au = m_au - 1; alu_asr32(m_aluo); sr_xnzvc()       2
-            for (int turn = 0; turn < longCount; turn++)
-            {
-                Alu(AluRow.R10, AluColumn.Four, _aluo);      // srrl3 — the row's shift, one place
-                await IdleAsync();                      // srrl3 — 2 clocks a turn
-            }
+            await ShiftRunAsync(AluRow.R10, (op & 0x0020) != 0 ? (int?)((op >> 9) & 0x7) : null, longCount);
             // srrl4 (257)  m_alub = m_alue; m_da[ry] = merge_16_32(m_alue, m_aluo)                    2
             uint longResult = Merge16_32(_alue, (ushort)_aluo);   // srrl4 — merge_16_32(m_alue, m_aluo)
             SetD(reg, longResult);                       // srrl4 — both halves merged back
@@ -5526,8 +5476,8 @@ public sealed partial class M68000
         //              alu_and(high16(m_da[ry]), 0xffff)                                              0
         // sriw1 (382)  m_aob = m_au; m_ir = m_irc; m_pc = m_au; m_au = ext32(m_da[rx])
         //              alu_and(high16(m_da[ry]), 0xffff)                                              0
-        int count = (op & 0x0020) != 0 ? (int)(_d[(op >> 9) & 0x7] & 63) : ((op >> 9) & 0x7);
-        if ((op & 0x0020) == 0 && count == 0)
+        int count = (op >> 9) & 0x7;                   // the immediate's count, 1-8 (0 means 8)
+        if (count == 0)
         {
             count = 8;
         }
@@ -5542,11 +5492,7 @@ public sealed partial class M68000
         if (_busFaulted) return;
 
         // srrw3 (2d3)  m_t = !(m_au & 0x3f); m_au = m_au - 1; alu_asr(m_aluo); sr_xnzvc()             2
-        for (int turn = 0; turn < count; turn++)
-        {
-            Alu(AluRow.R10, AluColumn.Four, _aluo);       // srrw3 — the row's shift, one place
-            await IdleAsync();                          // srrw3 — 2 clocks a turn
-        }
+        await ShiftRunAsync(AluRow.R10, (op & 0x0020) != 0 ? (int?)((op >> 9) & 0x7) : null, count);
         uint result = _aluo;
 
         // nbcr3 (253)  m_ird = m_ir; set_16l(m_da[ry], m_aluo); m_au = m_pc + 2                       2
@@ -5607,10 +5553,10 @@ public sealed partial class M68000
             //              alu_and(high16(m_da[ry]), 0xffff)                                          0
             // sril1 (386)  m_aob = m_au; m_ir = m_irc; m_pc = m_au; m_au = ext32(m_da[rx])
             //              alu_and(high16(m_da[ry]), 0xffff)                                          0
-            int longCount = (op & 0x0020) != 0 ? (int)(_d[(op >> 9) & 0x7] & 63) : ((op >> 9) & 0x7);
-            if ((op & 0x0020) == 0 && longCount == 0)
+            int longCount = (op >> 9) & 0x7;             // the immediate's count, 1-8 (0 means 8)
+            if (longCount == 0)
             {
-                longCount = 8;                          // an immediate of 0 means 8
+                longCount = 8;
             }
 
             // srrl2 (387)  m_t = !(m_au & 0x3f); m_alue = m_aluo; m_au = m_au - 1
@@ -5622,11 +5568,7 @@ public sealed partial class M68000
             if (_busFaulted) return;
 
             // srrl3 (2d7)  m_t = !(m_au & 0x3f); m_au = m_au - 1; alu_asl32(m_aluo); sr_xnzvc()       2
-            for (int turn = 0; turn < longCount; turn++)
-            {
-                Alu(AluRow.R9, AluColumn.Four, _aluo);      // srrl3 — the row's shift, one place
-                await IdleAsync();                      // srrl3 — 2 clocks a turn
-            }
+            await ShiftRunAsync(AluRow.R9, (op & 0x0020) != 0 ? (int?)((op >> 9) & 0x7) : null, longCount);
             // srrl4 (257)  m_alub = m_alue; m_da[ry] = merge_16_32(m_alue, m_aluo)                    2
             uint longResult = Merge16_32(_alue, (ushort)_aluo);   // srrl4 — merge_16_32(m_alue, m_aluo)
             SetD(reg, longResult);                       // srrl4 — both halves merged back
@@ -5643,8 +5585,8 @@ public sealed partial class M68000
         //              alu_and(high16(m_da[ry]), 0xffff)                                              0
         // sriw1 (382)  m_aob = m_au; m_ir = m_irc; m_pc = m_au; m_au = ext32(m_da[rx])
         //              alu_and(high16(m_da[ry]), 0xffff)                                              0
-        int count = (op & 0x0020) != 0 ? (int)(_d[(op >> 9) & 0x7] & 63) : ((op >> 9) & 0x7);
-        if ((op & 0x0020) == 0 && count == 0)
+        int count = (op >> 9) & 0x7;                   // the immediate's count, 1-8 (0 means 8)
+        if (count == 0)
         {
             count = 8;
         }
@@ -5659,11 +5601,7 @@ public sealed partial class M68000
         if (_busFaulted) return;
 
         // srrw3 (2d3)  m_t = !(m_au & 0x3f); m_au = m_au - 1; alu_asl(m_aluo); sr_xnzvc()             2
-        for (int turn = 0; turn < count; turn++)
-        {
-            Alu(AluRow.R9, AluColumn.Four, _aluo);       // srrw3 — the row's shift, one place
-            await IdleAsync();                          // srrw3 — 2 clocks a turn
-        }
+        await ShiftRunAsync(AluRow.R9, (op & 0x0020) != 0 ? (int?)((op >> 9) & 0x7) : null, count);
         uint result = _aluo;
 
         // nbcr3 (253)  m_ird = m_ir; set_16l(m_da[ry], m_aluo); m_au = m_pc + 2                       2

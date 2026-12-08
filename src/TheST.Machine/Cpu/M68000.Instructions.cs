@@ -869,27 +869,23 @@ public sealed partial class M68000
                 // rset2 (27b)  m_ir = m_irc; m_au = ext32(m_aluo) - 2; m_reset_cb(1)                  2
                 AuEqualsFtu();
                 AuPlus(AuConstant.MinusTwo);      // rset2  m_au = ext32(m_aluo) - 2
-                //
                 // rset3 (0e4)  m_au = m_au - 2                                                        2
                 // rset4 (114)  m_t = !(m_au & 0x3f); if(!m_t) goto rset3                              2
-                int passes = 0;
-                while (!Branch(BranchCondition.Auz).Level)         // rset4  m_t = !(m_au & 0x3f)
-                {
-                    AuPlus(AuConstant.MinusTwo);  // rset3  m_au = m_au - 2
-                    passes++;
-                }
-
                 //
-                //   ours: the waits below are rset1's and rset2's clocks, hoisted out of the two blocks
-                //   above, and then the loop's own passes — and rset2's assert follows its 2 clocks, as
-                //   the listing has it (`m_icount -= 2` before `m_reset_cb(1)`).
+                //   ours: rset1's and rset2's clocks are hoisted out of the two blocks above, and
+                //   rset2's assert follows its 2 clocks, as the listing has it (`m_icount -= 2` before
+                //   `m_reset_cb(1)`). The countdown's own waits sit **inside** the state now: the loop
+                //   is the adder's, and one iteration is rset3's instant and rset4's — one instant per
+                //   state, not one run, which is also why the pair `ClocksAsync(4 + 4 × passes)` the
+                //   old table used is the same number.
                 await IdleAsync();               // rset1  2 clocks
                 await IdleAsync();               // rset2  2 clocks
                 DriveReset(asserted: true);      // rset2  m_reset_cb(1) — /RESET low
-                for (int pass = 0; pass < passes; pass++)
+                while (!Branch(BranchCondition.Auz).Level)         // rset4  m_t = !(m_au & 0x3f)
                 {
-                    await IdleAsync();           // rset3  2 clocks
-                    await IdleAsync();           // rset4  2 clocks — one instant per state, not one run
+                    AuPlus(AuConstant.MinusTwo);  // rset3  m_au = m_au - 2
+                    await IdleAsync();            // rset3  2 clocks
+                    await IdleAsync();            // rset4  2 clocks
                 }
 
                 //

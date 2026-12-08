@@ -448,6 +448,56 @@ public sealed partial class M68000
     /// </summary>
     void AuEqualsConsumed() => _au = _pc - 2;
 
+    /// <summary>
+    /// `AU ← ext32(m_da[rx])` — the adder taking a data register whole: the shift families' register
+    /// form loads its count this way (`sriw1`/`sril1`), and the six-bit test below masks it to the
+    /// ISA's `Dn &amp; 63` by itself — a count of 64 reads as zero and spends no state, which is the
+    /// mod-64 rule falling out of the counter's shape rather than out of a clause.
+    /// </summary>
+    void AuEqualsDataRegister(int register) => _au = _d[register];
+
+    /// <summary>
+    /// The shift families' counted run — `srrw1`…`srrw3`, the same three states in all eight — with the
+    /// count in the **address adder**, as the die has it: `srrw1` latches the position and loads the
+    /// counter (`m_au = ext32(m_ftu)` for an immediate, `ext32(m_da[rx])` for a register), `srrw2`
+    /// tests `!(m_au &amp; 0x3f)` and steps it by one, `srrw3` repeats the test, the step and one
+    /// column-4 place of the row's cell with 2 clocks a turn, and `nbcr3` restores the adder
+    /// (`m_au = m_pc + 2` — the latch, `AT ← AU` before the load, gives it back here).
+    /// <para><paramref name="countRegister"/> is the register form's `rx`; null means the immediate,
+    /// whose count is in the field register (`<paramref name="fieldConstant"/>`, 1–8 with 0 read as 8
+    /// by the caller). The turn count is the test's, not an integer's: a count of zero runs no turn,
+    /// and the last turn shifts before the test that ends the run — which is why the shift happens on
+    /// the turn the test fires.</para>
+    /// </summary>
+    async SimTask ShiftRunAsync(AluRow row, int? countRegister, int fieldConstant)
+    {
+        AtEqualsAu();                                   // srrw1's m_pc = m_au, kept in AT
+
+        if (countRegister is int rx)
+        {
+            AuEqualsDataRegister(rx);                   // sriw1 — m_au = ext32(m_da[rx])
+        }
+        else
+        {
+            FtuConstant(fieldConstant);
+            AuEqualsFtu();                              // srrw1 — m_au = ext32(m_ftu)
+        }
+
+        bool done = Branch(BranchCondition.Auz).Level;   // srrw2 — m_t = !(m_au & 0x3f)
+        AuMinusOne();                                   // srrw2 — m_au = m_au - 1 (dead when done)
+
+        while (!done)
+        {
+            bool last = Branch(BranchCondition.Auz).Level;   // srrw3 — the test comes first
+            AuMinusOne();
+            Alu(row, AluColumn.Four, _aluo);                  // srrw3 — one place of the row's shift
+            await IdleAsync();                                // srrw3 — 2 clocks a turn
+            done = last;
+        }
+
+        AuEqualsAt();                                   // nbcr3 — m_au = m_pc + 2
+    }
+
     /// <summary>`AOB ← address` — the address buffer taking what goes out on `A1–A23`.</summary>
     void LatchAob(uint address) => _aob = address;
 
