@@ -6536,10 +6536,13 @@ public sealed partial class M68000
     // The packed-decimal group — NBCD, ABCD, SBCD — three methods over two state sets
     // =========================================================================================
     //
-    // One ALU serves all three (`BcdCore`, M68000.Instructions.cs: a binary add or subtract of the
-    // two bytes with X as the carry in, then the decimal adjust nibble by nibble — written from the
-    // corpus, which pins it on operands that are not valid BCD). The ROM gives the arithmetic pair
-    // one script with two forms and `NBCD` a second script, so there are three methods and not one:
+    // One cell serves all three — the matrix's `Abcd` (`ABCD` is row 3 column 2) and `Sbcd` (`SBCD`
+    // and `NBCD` are row 9 column 2), each a binary add or subtract of the two bytes with X as the
+    // carry in and then the decimal adjust nibble by nibble, transcribed from `m68000.h` and flagged
+    // clear-only-Z because the dump marks both cells `arx`. The flags were measured, not derived: the
+    // corpus pins them on operands that are not valid BCD (the `#91` FINDINGS row). The ROM gives the
+    // arithmetic pair one script with two forms and `NBCD` a second script, so there are three
+    // methods and not one:
     //
     //   register   nbcr1 → nbcr2 → nbcr3                                   `NBCD Dn` — 6 clocks
     //   memory     byte EA block → nbcm1 → asbb6 → morw2                    `NBCD <ea>`
@@ -6575,7 +6578,6 @@ public sealed partial class M68000
     {
         int mode = FtuMode;
         int reg = FtuRegister;
-        bool extend = (_sr & FlagX) != 0;
 
         if (mode == 1 || (mode == 7 && reg >= 2))
         {
@@ -6597,8 +6599,9 @@ public sealed partial class M68000
             //
             // nbcr1 (13b)  m_aob = m_au; m_ir = m_irc; m_pc = m_au; m_au = m_au + 2
             //              alu_sbcd8(m_da[ry], 0x0000); sr_xnzvc_u()                                  0
-            BcdCore(_d[reg] & 0xFF, 0, subtract: true, extend, out uint result, out bool carry, out bool overflow);
-            SetBcdFlags(result, carry, overflow);
+            _aluWidth = 0;                                          // i=.b
+            Alu(AluRow.R9, AluColumn.Two, _d[reg], 0, finish: true);   // nbcr1 — alu_abcd8/alu_sbcd8, Z clear-only
+            uint result = _aluo;
 
             // nbcr2 (117)  m_au = m_at; read at m_aob                                                 4
             await TrailingFetchAsync();                // nbcr2 — the instruction's one read
@@ -6625,8 +6628,9 @@ public sealed partial class M68000
         //
         // nbcm1 (15c)  m_aob = m_au; m_ir = m_irc; m_pc = m_au; alu_sbcd8(m_dbin, 0x0000)
         //              sr_xnzvc_u()                                                                   0
-        BcdCore(_dbin, 0, subtract: true, extend, out uint negated, out bool bcarry, out bool boverflow);
-        SetBcdFlags(negated, bcarry, boverflow);
+        _aluWidth = 0;                                          // i=.b
+        Alu(AluRow.R9, AluColumn.Two, _dbin, 0, finish: true);   // nbcm1 — alu_abcd8/alu_sbcd8, Z clear-only
+        uint negated = _aluo;
 
         // asbb6 (113)  m_au = m_at; read at m_aob                                                     4
         await TrailingFetchAsync();                    // asbb6 — the read, before the store
@@ -6650,7 +6654,6 @@ public sealed partial class M68000
     {
         int sourceReg = op & 0x7;
         int destinationReg = (op >> 9) & 0x7;
-        bool extend = (_sr & FlagX) != 0;
 
         if ((op & 0x0008) == 0)
         {
@@ -6659,9 +6662,9 @@ public sealed partial class M68000
             //
             // rbrb1 (1cd)  m_aob = m_au; m_ir = m_irc; m_pc = m_au; m_at = ext32(m_da[ry])
             //              alu_abcd8(m_da[ry], m_da[rx]); sr_xnzvc_u()                                0
-            BcdCore(_d[sourceReg] & 0xFF, _d[destinationReg] & 0xFF, subtract: false, extend,
-                out uint result, out bool carry, out bool overflow);
-            SetBcdFlags(result, carry, overflow);
+            _aluWidth = 0;                                          // i=.b
+            Alu(AluRow.R3, AluColumn.Two, _d[sourceReg], _d[destinationReg], finish: true);   // rbrb1 — alu_abcd8/alu_sbcd8, Z clear-only
+            uint result = _aluo;
 
             // rbrb2 (11b)  m_au = m_at; read at m_aob                                                 4
             await TrailingFetchAsync();                // rbrb2 — the instruction's one read
@@ -6706,9 +6709,9 @@ public sealed partial class M68000
         }
 
         // asbb5 (040)  m_aob = m_pc; alu_abcd8(m_alub, m_dbin); sr_xnzvc_u()                          0
-        BcdCore(source, destination, subtract: false, extend,
-            out uint sum, out bool sumCarry, out bool sumOverflow);
-        SetBcdFlags(sum, sumCarry, sumOverflow);
+        _aluWidth = 0;                                          // i=.b
+        Alu(AluRow.R3, AluColumn.Two, source, destination, finish: true);   // asbb5 — alu_abcd8/alu_sbcd8, Z clear-only
+        uint sum = _aluo;
 
         // asbb6 (113)  m_au = m_at; read at m_aob                                                     4
         await TrailingFetchAsync();                    // asbb6 — the read, before the store
@@ -6732,7 +6735,6 @@ public sealed partial class M68000
     {
         int sourceReg = op & 0x7;
         int destinationReg = (op >> 9) & 0x7;
-        bool extend = (_sr & FlagX) != 0;
 
         if ((op & 0x0008) == 0)
         {
@@ -6741,9 +6743,9 @@ public sealed partial class M68000
             //
             // rbrb1 (1cd)  m_aob = m_au; m_ir = m_irc; m_pc = m_au; m_at = ext32(m_da[ry])
             //              alu_sbcd8(m_da[ry], m_da[rx]); sr_xnzvc_u()                                0
-            BcdCore(_d[sourceReg] & 0xFF, _d[destinationReg] & 0xFF, subtract: true, extend,
-                out uint result, out bool carry, out bool overflow);
-            SetBcdFlags(result, carry, overflow);
+            _aluWidth = 0;                                          // i=.b
+            Alu(AluRow.R9, AluColumn.Two, _d[sourceReg], _d[destinationReg], finish: true);   // rbrb1 — alu_abcd8/alu_sbcd8, Z clear-only
+            uint result = _aluo;
 
             // rbrb2 (11b)  m_au = m_at; read at m_aob                                                 4
             await TrailingFetchAsync();                // rbrb2 — the instruction's one read
@@ -6788,9 +6790,9 @@ public sealed partial class M68000
         }
 
         // asbb5 (040)  m_aob = m_pc; alu_sbcd8(m_alub, m_dbin); sr_xnzvc_u()                          0
-        BcdCore(source, destination, subtract: true, extend,
-            out uint difference, out bool diffCarry, out bool diffOverflow);
-        SetBcdFlags(difference, diffCarry, diffOverflow);
+        _aluWidth = 0;                                          // i=.b
+        Alu(AluRow.R9, AluColumn.Two, source, destination, finish: true);   // asbb5 — alu_abcd8/alu_sbcd8, Z clear-only
+        uint difference = _aluo;
 
         // asbb6 (113)  m_au = m_at; read at m_aob                                                     4
         await TrailingFetchAsync();                    // asbb6 — the read, before the store

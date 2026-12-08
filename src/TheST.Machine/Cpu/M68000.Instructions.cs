@@ -1512,65 +1512,6 @@ public sealed partial class M68000
         SetLogicFlags(combined, size);
     }
 
-    /// <summary>
-    /// The arithmetic all three packed-BCD instructions share (ABCD, SBCD, NBCD — UM §4.2): a binary
-    /// add or subtract of the two bytes with X as the carry in, then a decimal adjust on each nibble.
-    /// Written from the corpus, which pins the behaviour on operands that are *not* valid BCD (0xBD +
-    /// 0xBD) — the adjust follows the binary sum's carry through both nibbles rather than adding the
-    /// decimal digits, so a digit sum of 26 still lands on a legal-looking byte. The flags are the
-    /// other half of the same finding: X and C take the decimal carry/borrow, V takes FX68K's overflow
-    /// of the *adjusted* high nibble (a nibble that stayed under 8 while the binary byte went negative),
-    /// and Z is the one flag a BCD instruction never sets — it only clears, so a multi-digit chain
-    /// keeps the Z of its first digit.
-    /// </summary>
-    static void BcdCore(uint source, uint destination, bool subtract, bool extend, out uint result, out bool carry, out bool overflow)
-    {
-        int extension = extend ? 1 : 0;
-        int sourceByte = (int)(source & 0xFF);
-        int destinationByte = (int)(destination & 0xFF);
-        int binary;
-        bool lowAdjust;
-        int highNibble;
-
-        if (subtract)
-        {
-            bool borrow = sourceByte + extension > destinationByte;
-            binary = (destinationByte - sourceByte - extension) & 0xFF;
-            lowAdjust = (sourceByte & 0xF) + extension > (destinationByte & 0xF);
-            int adjusted = (binary - (lowAdjust ? 6 : 0)) & 0x1FF;
-            highNibble = ((adjusted >> 4) - (borrow ? 6 : 0)) & 0xFF;
-            overflow = (highNibble & 8) == 0 && (binary & 0x80) != 0;
-            result = (uint)(((highNibble & 0xF) << 4) + (adjusted & 0xF));
-            carry = (highNibble & 0x10) != 0 || borrow;
-        }
-        else
-        {
-            int sum = sourceByte + destinationByte + extension;
-            bool survived = sum > 0xFF;
-            binary = sum & 0xFF;
-            lowAdjust = (sourceByte & 0xF) + extension + (destinationByte & 0xF) > 0xF || (binary & 0xF) > 9;
-            int adjusted = (binary + (lowAdjust ? 6 : 0)) & 0x1FF;
-            bool highCarry = survived || (adjusted & 0xF0) > 0x90 || (adjusted & 0x100) != 0;
-            highNibble = ((adjusted >> 4) + (highCarry ? 6 : 0)) & 0xFF;
-            overflow = (highNibble & 8) != 0 && (binary & 0x80) == 0;
-            result = (uint)(((highNibble & 0xF) << 4) + (adjusted & 0xF));
-            carry = (highNibble & 0x10) != 0 || survived;
-        }
-    }
-
-    /// <summary>The BCD flags: C and X the decimal carry, V the adjusted-nibble overflow, N the result's
-    /// bit 7, Z cleared only (never set) by a non-zero result.</summary>
-    void SetBcdFlags(uint result, bool carry, bool overflow)
-    {
-        _sr = (ushort)(carry ? _sr | (FlagC | FlagX) : _sr & ~(FlagC | FlagX));
-        _sr = (ushort)(overflow ? _sr | FlagV : _sr & ~FlagV);
-        _sr = (ushort)((result & 0x80) != 0 ? _sr | FlagN : _sr & ~FlagN);
-        if (result != 0)
-        {
-            _sr = (ushort)(_sr & ~FlagZ);
-        }
-    }
-
     SimTask LineDAsync(ushort op)   // ADD / ADDX / ADDA
     {
         int size = FtuSize;
