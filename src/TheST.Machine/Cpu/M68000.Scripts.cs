@@ -3510,9 +3510,11 @@ public sealed partial class M68000
     // Their clocks are a counter on a value the core holds: a multiply's loop shifts the multiplier one
     // bit (MULU) or one Booth digit (MULS) at a time, a divide restores its remainder sixteen times, and
     // CHK is the six clocks of its three comparison states. So a wrong value is a wrong clock, and the
-    // only transcription that can be right is the microcode's own loop, state for state. The states are
-    // M68000.Micro.cs's sixteen-bit ALU: `AluAdd16`/`AluSub16`/`AluAnd16` write the flag latch and each
-    // loop state ends with `SrNzvc`/`SrNzvcU`, exactly as the listing's `sr_nzvc` calls do.
+    // only transcription that can be right is the microcode's own loop, state for state. Each loop
+    // state's flag write is its ALU cell's: the multiply's states are `r=7` and the divides' are `r=1`,
+    // so `Alu(AluRow.R7/R1, column, …)` carries the operation, the mask and the clear-only Z
+    // (`m68000gen.py`'s `alu_masks`), and the only by-hand rules left are the states whose listing has
+    // **no** `sr_` line at all (mask 0) — the divide's shifts, and its two sign probes.
     //
     // **The operand read is one block for all five**, because the microcode's word-EA states (`adrw1`,
     // `adsw1`, `aixl0`, `abwl1` …) are the word block the single-operand families already use — with one
@@ -3723,10 +3725,15 @@ public sealed partial class M68000
         //              m_au = ext32(m_ftu); alu_and(m_da[rx], 0x0000); sr_nzvc()                      0
         // mulm1 (15a)  m_aob = m_au; m_ir = m_irc; m_alub = m_da[rx]; m_alue = m_dbin; m_at = m_au
         //              m_au = ext32(m_ftu); alu_and(m_da[rx], 0x0000); sr_nzvc()                      0
+        //   and every flag write below is the cell the state names, not a by-hand rule: the multiply's
+        //   states print `alu r=7` on every ALU line, so their masks and clear-only Z come from
+        //   `AluCell(R7, column)` (`--op 0xc0c0`: mulr1 c=1 nzvc, mulm3 c=3 nzvc_u, mulm5 c=2
+        //   nzvc_u, mulm4 c=4 nzvc_u, mulm6 c=1 nzvc_u). The one variant the matrix does not hold is
+        //   the rotate's width — `is_mul` selects `roxr32mu`/`roxr32ms`, `AluMulRotate`'s own note.
         uint multiplicand = _d[rx] & 0xFFFF;
         _alue = operand.Value & 0xFFFF;
-        AluAnd16(_d[rx], 0x0000);
-        SrNzvc();
+        _aluWidth = 1;                                            // i=.w
+        Alu(AluRow.R7, AluColumn.One, _d[rx], 0x0000);            // mulr1 — alu_and(Dn, 0), sr_nzvc
 
         // mulm2 — the first multiplier bit (bit 0, tested here because the loop's test reads bit 1: the
         // register shifts between the two tests), the latch — still the zero mulm1 left — into Dn's low
@@ -3749,14 +3756,13 @@ public sealed partial class M68000
             // the complement — it was the first bug this port had.
             if (signed)
             {
-                AluSub16(multiplicand, _aluo);                 // mulm5
+                Alu(AluRow.R7, AluColumn.Two, multiplicand, _aluo, finish: true);    // mulm5
             }
             else
             {
-                AluAdd16(multiplicand, _aluo);                 // mulm3
+                Alu(AluRow.R7, AluColumn.Three, multiplicand, _aluo, finish: true);  // mulm3
             }
 
-            SrNzvcU();
             await IdleAsync();
         }
 
@@ -3795,16 +3801,8 @@ public sealed partial class M68000
             // the half-step of the recurrence: the pair shifts right one bit, with the previous add's
             // carry (MULU) or the accumulator's sign (MULS) entering at bit 31. The counter has already
             // been decremented, so the rotate's own clock is charged before the exit is taken.
-            if (signed)
-            {
-                AluRoxr32ms();
-            }
-            else
-            {
-                AluRoxr32mu();
-            }
+            AluMulRotate(signed);                       // mulm4 — row 7 column 4, the 32mu/32ms width
 
-            SrNzvcU();
             await IdleAsync();
 
             if (arm == Mulm4Row)
@@ -3820,8 +3818,7 @@ public sealed partial class M68000
                 // only half of a thirty-two-bit register, so the bit that falls off its top is caught in
                 // C and put back. That round trip is the multiply's column arithmetic.
                 // mulm3 (060)  alu_add(m_alub, m_aluo); sr_nzvc_u()                                   2
-                AluAdd16(multiplicand, _aluo);                  // mulm3
-                SrNzvcU();
+                Alu(AluRow.R7, AluColumn.Three, multiplicand, _aluo, finish: true);   // mulm3
                 await IdleAsync();
             }
             else if (arm == Mulm4Row + 0x80 && signed)
@@ -3830,8 +3827,7 @@ public sealed partial class M68000
                 // accumulator went negative, and the next rotate's sign-in bit is what keeps that from
                 // corrupting the multiplier's remaining digits.
                 // mulm5 (0a0)  alu_sub(m_alub, m_aluo); sr_nzvc_u()                                   2
-                AluSub16(multiplicand, _aluo);                  // mulm5
-                SrNzvcU();
+                Alu(AluRow.R7, AluColumn.Two, multiplicand, _aluo, finish: true);     // mulm5
                 await IdleAsync();
             }
 
@@ -3852,8 +3848,7 @@ public sealed partial class M68000
         //              m_da[rx] = merge_16_32(m_aluo, m_alue); m_au = m_at + 2
         //              alu_and(m_aluo, 0xffff); sr_nzvc_u()                                           2
         SetD(rx, AluPair());
-        AluAnd16(_aluo, 0xFFFF);
-        SrNzvcU();
+        Alu(AluRow.R7, AluColumn.One, _aluo, 0xFFFF, finish: true);   // mulm6 — sr_nzvc_u
         await IdleAsync();
     }
 

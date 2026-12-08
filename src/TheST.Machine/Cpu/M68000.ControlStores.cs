@@ -860,6 +860,28 @@ public sealed partial class M68000
     }
 
     /// <summary>
+    /// `mulm4` — the multiply's loop state as the matrix lays it out: **row 7, column 4** (`roxr`), at the
+    /// width the instruction's `is_mul` info bit selects. `aluname()` appends `32mu`/`32ms` for that bit
+    /// (`m68000gen.py`:2054), so the pair's rotate is a *variant of the cell*, not a column of its own:
+    /// `alu_roxr32mu` for MULU, `alu_roxr32ms` for MULS. The flag write is the cell's own mask, `NZVC`
+    /// with `Z` clear-only — the listing's `sr_nzvc_u` on `mulm4`, which is what makes a clear-only flag
+    /// carry "the whole product is zero" across the run.
+    /// </summary>
+    void AluMulRotate(bool signed)
+    {
+        if (signed)
+        {
+            AluRoxr32ms();
+        }
+        else
+        {
+            AluRoxr32mu();
+        }
+
+        FlagWrite(AluCell(AluRow.R7, AluColumn.Four).Flags, clearOnlyZ: true);
+    }
+
+    /// <summary>
     /// <c>sr_nzvc</c> — N, Z, V and C from the latch; X untouched. MULU/MULS and DIVU/DIVS set the
     /// flags once per state this way, so a reader can follow the listing's <c>sr_*</c> calls.
     /// </summary>
