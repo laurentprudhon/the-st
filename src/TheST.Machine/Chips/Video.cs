@@ -2,7 +2,8 @@ namespace TheST.Machine.Chips;
 
 /// <summary>
 /// The two rasters a Shifter drives, and the reason one screen value cannot serve both: the colour
-/// raster is 840 × 284 (PAL, 15 kHz, 50 Hz) and the SM124's is 640 × 400 (its own ~71 Hz raster), so a
+/// raster is 840 × 284 (PAL, 15 kHz, 50 Hz) and the SM124's is 736 × 501 (its own ~71 Hz raster — the
+/// 640 × 400 picture inside the blanking's border), so a
 /// mono machine does **not** receive the colour picture at another size (`design/video.md` §5, §10.4).
 /// </summary>
 public enum VideoRaster
@@ -10,7 +11,7 @@ public enum VideoRaster
     /// <summary>Low and medium res: the 840 × 284 PAL colour raster, palette applied.</summary>
     Colour,
 
-    /// <summary>High res: the 640 × 400 SM124 raster, palette bypassed, border always black.</summary>
+    /// <summary>High res: the SM124's 736 × 501 raster — the 640 × 400 picture inside a black border, palette bypassed.</summary>
     Mono
 }
 
@@ -30,9 +31,22 @@ public sealed class Video : Chip
     public const int ColourColumns = 840;
     public const int ColourRows = 284;
 
-    /// <summary>The SM124 raster: 640 × 400.</summary>
-    public const int MonoColumns = 640;
-    public const int MonoRows = 400;
+    /// <summary>
+    /// The SM124's raster: **736 × 501** — the picture's 640 × 400 at column 16, row 66, and the border
+    /// the Shifter emits outside its window. The width is `*BLANK`'s window in high res, in ticks at
+    /// one pixel each: **asserted at clock 184** (`research/gst-shifter-implementation.md` §4.2, the
+    /// community GLUE model) and **released at clock 0, which is declared, not read** — the study
+    /// leaves the mono release unstated, and any value inside clocks 0–3 gives the same picture a wider
+    /// window than `DE`, which is the only thing the edge can be. 184 clocks × 4 = 736 ticks.
+    /// </summary>
+    public const int MonoColumns = 736;
+    public const int MonoRows = 501;
+
+    /// <summary>The picture inside that raster: 640 × 400, at the display window — column 16 (`DE` at clock 4), row 66.</summary>
+    public const int MonoPictureColumns = 640;
+    public const int MonoPictureRows = 400;
+    public const int MonoPictureColumn = 16;
+    public const int MonoPictureRow = 66;
 
     /// <summary>
     /// The SM124's two pixel values: paper white and black, 0RGB, palette bypassed. The tube has no
@@ -85,7 +99,7 @@ public sealed class Video : Chip
     readonly ushort[] _frame = new ushort[ColourColumns * ColourRows];
 
     /// <summary>
-    /// The SM124's committed picture: 640 × 400 of black and white, copied at the last group of the
+    /// The SM124's committed picture: 736 × 501 of black and white, copied at the last group of the
     /// last active mono line. Its own buffer, because the two rasters complete on 448 896 and 641 024
     /// ticks and a shared buffer would need a relabelled size — the fabrication `Frame` exists to
     /// prevent (`design/video.md` §5, §10.4).
@@ -197,7 +211,7 @@ public sealed class Video : Chip
 
     /// <summary>
     /// The raster the Shifter is driving — `$FF8260`'s two low bits: `10` is high res (the SM124's
-    /// 640 × 400), and low (`00`) and medium (`01`) both go to the 840 × 284 colour raster. The mode
+    /// 736 × 501 raster), and low (`00`) and medium (`01`) both go to the 840 × 284 colour raster. The mode
     /// **selects** which buffer a chunk lands in (`design/video.md` §5): a group is painted into
     /// `_colour` or `_mono` by this value, never relabelled from one to the other.
     /// <para>
@@ -218,10 +232,10 @@ public sealed class Video : Chip
 
     /// <summary>
     /// The last **completed** picture of the raster the Shifter is driving: 840 × 284 colour words in
-    /// low and medium res, 640 × 400 black-and-white words in high res. This is the screen half of
+    /// low and medium res, 736 × 501 black-and-white words in high res. This is the screen half of
     /// the Emulator's frame snapshot (ADR 0018 §1); <see cref="ColourScreen"/>/<see cref="MonoScreen"/>
     /// stay the instruments for what the beam has painted so far, which is what <c>check-video</c>
-    /// reads. Each raster keeps its own buffer and its own stamp: a mono picture is 640 × 400 of a
+    /// reads. Each raster keeps its own buffer and its own stamp: a mono picture is 736 × 501 of a
     /// 448 896-tick raster and is never the colour picture at another size (`design/video.md` §10.4).
     /// </summary>
     public ReadOnlySpan<ushort> Frame => Raster == VideoRaster.Mono ? _monoFrame : _frame;
@@ -232,7 +246,7 @@ public sealed class Video : Chip
     /// </summary>
     public long FrameFirstTick => Raster == VideoRaster.Mono ? _monoStamp : _frameStamp;
 
-    /// <summary>The SM124's raster in flight, 640 × 400 — the beam's buffer, one pixel a bit.</summary>
+    /// <summary>The SM124's raster in flight, 736 × 501 — the beam's buffer, one pixel a bit, border included.</summary>
     public ReadOnlySpan<ushort> MonoScreen => _mono;
 
     /// <summary>
@@ -539,11 +553,14 @@ public sealed class Video : Chip
     /// pixels 0–15 and word 3 the last sixteen (`research/gst-shifter-implementation.md` §3.3, §4.1:
     /// the IR→RR transfer is always four words, whatever the resolution).
     /// <para>
-    /// The mono buffer is the picture and nothing else: 640 columns, no border inside it, because in
-    /// monochrome the border is black **by rule** and not a filled area (`design/video.md` §5; Atari's
-    /// Engineering Hardware Specification). The palette is bypassed: a pixel is white or black, and
-    /// **colour 0's bit 0 selects inverse video** — the same latch `RegisterPalette(0, …)` holds, the
-    /// second copy of that bit on the die (study §6 item 9), not a palette lookup.
+    /// **The buffer is the raster, not the picture**: 736 × 501, the 640 × 400 picture at column 16
+    /// and row 66, and the border `*BLANK` frames it with — the region outside the display window,
+    /// painted colour 0's mono value, on every row, at each row's first group. So a program that
+    /// narrows `DE` shows the border where the beam is not painting, instead of leaving last frame's
+    /// pixels standing. The palette is bypassed: a pixel is white or black, **colour 0's bit 0 selects
+    /// inverse video for those pixels**, and the border stays black — the same latch `RegisterPalette(0, …)`
+    /// holds (study §6 item 9), not a palette lookup, plus Atari's sentence that the mono border is
+    /// always black.
     /// </para>
     /// <para>
     /// The geometry is the System Control Unit's own (<see cref="SystemControlUnit.RasterNow"/>): the
@@ -556,10 +573,11 @@ public sealed class Video : Chip
     {
         SystemControlUnit.Raster geometry = _machine.SystemControlUnit.RasterNow;
         (int line, long lineStart) = _machine.SystemControlUnit.LineNow;
-        int row = line - geometry.FirstActive;
-        if (row < 0 || row >= MonoRows)
+        int pictureRow = line - geometry.FirstActive;
+        if (pictureRow < 0 || pictureRow >= MonoPictureRows)
         {
-            return;   // a blanking line: the mono buffer carries no border rows to write
+            // a blanking line: the two border bands are filled once a frame, at the window's first row
+            return;
         }
 
         int group = (int)((instant - lineStart - geometry.DeAssert) / geometry.GroupTicks);
@@ -568,7 +586,8 @@ public sealed class Video : Chip
             return;   // a prefetch's extra group closes the window; the window carries ten
         }
 
-        int pixels = MonoColumns / geometry.Groups;   // sixty-four, one bit a pixel
+        int pixels = MonoPictureColumns / geometry.Groups;   // sixty-four, one bit a pixel
+        int row = MonoPictureRow + pictureRow;
         bool lastOfPicture = line == geometry.FirstActive + geometry.Active - 1
                              && group == geometry.Groups - 1;
 
@@ -584,10 +603,17 @@ public sealed class Video : Chip
 
         // the row's own anchor, at the group that opens it, carrying the row inside the display as
         // its payload — the colour path's instrument, on the mono raster's rows
-        if (group == 0 && row != _monoRow)
+        if (group == 0 && pictureRow != _monoRow)
         {
-            _monoRow = row;
-            Anchor(Channels.Slot(0, "pixel counter"), (ushort)row);
+            _monoRow = pictureRow;
+            MonoRowStart(row);
+
+            if (pictureRow == 0)
+            {
+                MonoBorderBands();
+            }
+
+            Anchor(Channels.Slot(0, "pixel counter"), (ushort)pictureRow);
             LineAnchors++;
         }
 
@@ -613,7 +639,7 @@ public sealed class Video : Chip
         }
 
         bool inverse = (_palette[0] & 1) != 0;
-        int column = group * pixels;
+        int column = MonoPictureColumn + (group * pixels);
 
         for (int pixel = 0; pixel < pixels; pixel++)
         {
@@ -629,6 +655,42 @@ public sealed class Video : Chip
         {
             CommitMonoPicture();
         }
+    }
+
+    /// <summary>
+    /// The border's pixel: **always black**, whatever the palette holds. Atari's *Engineering Hardware
+    /// Specification*: "Palette color 0 is also used to assign a border color while in a multi-plane
+    /// mode. **In monochrome mode the border color is always black.**" — so colour 0's bit 0 inverts the
+    /// fetched pixels and nothing else, which is why a TOS screen is white with black text and a black
+    /// surround while `$FF8240` reads `$0FFF` (`design/video.md` §5).
+    /// </summary>
+    const ushort MonoBorder = MonoBlack;
+
+    /// <summary>
+    /// One display row's two border stretches — the 16 ticks before `DE` and the 80 after the picture
+    /// (`*BLANK` asserted at clock 184). Both as span fills: a scalar loop over the raster's frame is a
+    /// measurable share of the frame budget.
+    /// </summary>
+    void MonoRowStart(int row)
+    {
+        const ushort border = MonoBorder;
+        int at = row * MonoColumns;
+        _mono.AsSpan(at, MonoPictureColumn).Fill(border);
+        _mono.AsSpan(at + MonoPictureColumn + MonoPictureColumns,
+                    MonoColumns - MonoPictureColumn - MonoPictureColumns).Fill(border);
+    }
+
+    /// <summary>
+    /// The blanking above and below the window: rows 0–65 and 466–500 of the raster, where the beam is
+    /// in vertical blanking and the tube shows its border. Filled at the window's first row, the way the
+    /// colour path fills its 39 + 45 rows (`design/video.md` §5).
+    /// </summary>
+    void MonoBorderBands()
+    {
+        const ushort border = MonoBorder;
+        _mono.AsSpan(0, MonoPictureRow * MonoColumns).Fill(border);
+        _mono.AsSpan((MonoPictureRow + MonoPictureRows) * MonoColumns,
+                     (MonoRows - MonoPictureRow - MonoPictureRows) * MonoColumns).Fill(border);
     }
 
     /// <summary>

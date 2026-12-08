@@ -112,11 +112,22 @@ internal static class VideoChecks
             "depth, and the resolution only decides how many pixels a word buys");
 
         Check(SystemControlUnit.MonoLineBytes == 80
-              && SystemControlUnit.MonoLineBytes * 8 == Video.MonoColumns
+              && SystemControlUnit.MonoLineBytes * 8 == Video.MonoPictureColumns
               && SystemControlUnit.MonoGroups * 4 * 2 == SystemControlUnit.MonoLineBytes,
-            "a mono line fetches 40 words — 640 pixels at one bit each, 80 bytes from one line to the next",
-            $"{SystemControlUnit.MonoLineBytes} bytes = {Video.MonoColumns} pixels ÷ 8 = " +
+            "a mono line fetches 40 words — the window's 640 pixels at one bit each, 80 bytes from line to line",
+            $"{SystemControlUnit.MonoLineBytes} bytes = {Video.MonoPictureColumns} pixels ÷ 8 = " +
             $"{SystemControlUnit.MonoGroups} groups × 4 words × 2 bytes");
+
+        // The raster's own width is `*BLANK`'s window, and its picture sits at the display window:
+        // 16 ticks before `DE` and 80 after the last pixel (`*BLANK` asserted at clock 184).
+        Check(Video.MonoColumns == 184 * 4
+              && Video.MonoPictureColumn == SystemControlUnit.MonoDeAssert
+              && Video.MonoPictureRow == SystemControlUnit.MonoFirstActive
+              && Video.MonoPictureRow + Video.MonoPictureRows + 34 + 1 == Video.MonoRows,
+            "the raster is 736 × 501 — the 640 × 400 picture at column 16, row 66, and the border around it",
+            $"{Video.MonoColumns} = 184 clocks × 4; picture ${Video.MonoPictureColumn}…" +
+            $"{Video.MonoPictureColumn + Video.MonoPictureColumns - 1} and rows {Video.MonoPictureRow}…" +
+            $"{Video.MonoPictureRow + Video.MonoPictureRows - 1}, then 34 + 1 blanking rows = {Video.MonoRows}");
 
         Check(mono.SystemControlUnit.LineAt(SystemControlUnit.MonoLineTicks - 1) == 0
               && mono.SystemControlUnit.LineAt(SystemControlUnit.MonoLineTicks) == 1
@@ -179,9 +190,9 @@ internal static class VideoChecks
         int white = 0;
         int wrongColour = 0;
 
-        for (int row = 0; row < Video.MonoRows; row++)
+        for (int row = 0; row < Video.MonoPictureRows; row++)
         {
-            for (int column = 0; column < Video.MonoColumns; column++)
+            for (int column = 0; column < Video.MonoPictureColumns; column++)
             {
                 ushort pixel = MonoAt(machine, row, column);
                 if (pixel == Video.MonoWhite)
@@ -199,12 +210,49 @@ internal static class VideoChecks
         // with the wrong stride would lose them too. Sixty a row × 400 is the count that only 400
         // painted rows can produce (the pattern is the same in every group, so each of the ten
         // groups contributes the same six).
-        int expectedWhite = Video.MonoRows * SystemControlUnit.MonoGroups * 6;
+        int expectedWhite = Video.MonoPictureRows * SystemControlUnit.MonoGroups * 6;
 
         Check(white == expectedWhite && wrongColour == 0,
-            "all four hundred rows carry the picture: sixty white pixels each, 24 000 in the 640 × 400 buffer",
-            $"{white} white words of {Video.MonoRows * Video.MonoColumns:N0}, {wrongColour} of any other " +
-            $"colour (10 groups × 6 × {Video.MonoRows} = {expectedWhite:N0}; unpainted or mis-strided rows lose theirs)");
+            "all four hundred picture rows are painted: sixty white pixels each, 24 000 in the 640 × 400 window",
+            $"{white} white words of {Video.MonoPictureRows * Video.MonoPictureColumns:N0} picture pixels, " +
+            $"{wrongColour} of any other colour (10 groups × 6 × {Video.MonoPictureRows} = {expectedWhite:N0}); " +
+            "unpainted or mis-strided rows lose theirs");
+
+        // The border: every word of the raster that is not the picture must be colour 0's mono value —
+        // black here, because `$FF8240` is the constructor's 0 and the inverse bit is clear. That is
+        // 736 × 501 − 640 × 400 = 112 736 words, the vertical blanking's 101 rows and the two
+        // horizontal stretches (16 before `DE`, 80 after the picture).
+        int borderWords = 0;
+        int strayBorder = 0;
+
+        for (int row = 0; row < Video.MonoRows; row++)
+        {
+            bool inPictureRows = row >= Video.MonoPictureRow && row < Video.MonoPictureRow + Video.MonoPictureRows;
+
+            for (int column = 0; column < Video.MonoColumns; column++)
+            {
+                bool inPicture = inPictureRows
+                                 && column >= Video.MonoPictureColumn
+                                 && column < Video.MonoPictureColumn + Video.MonoPictureColumns;
+                if (inPicture)
+                {
+                    continue;
+                }
+
+                borderWords++;
+                if (MonoRasterAt(machine, row, column) != Video.MonoBlack)
+                {
+                    strayBorder++;
+                }
+            }
+        }
+
+        int expectedBorder = (Video.MonoColumns * Video.MonoRows) - (Video.MonoPictureColumns * Video.MonoPictureRows);
+
+        Check(borderWords == expectedBorder && strayBorder == 0,
+            "the raster is 736 × 501 with the picture at column 16, row 66 — and the border is colour 0 on all 501 rows",
+            $"{borderWords:N0} border words ({Video.MonoColumns} × {Video.MonoRows} − 640 × 400 = {expectedBorder:N0}), " +
+            $"{strayBorder} not ${Video.MonoBlack:X4}: 101 blanking rows and 16 / 80 columns either side of the window");
 
         // The group's column is arithmetic: 64 columns a group, ten groups a line. Every even group's
         // four words are $FFFF and every odd group's are zero, so a row is ten 64-column runs.
@@ -265,12 +313,18 @@ internal static class VideoChecks
             }
         }
 
+        // ... and the border does **not** flip: Atari's sentence is "in monochrome mode the border color
+        // is always black", so bit 0 inverts the fetched pixels and nothing else. Row 0 of the raster is
+        // the top blanking band and the 16-pixel stretch is the left one, both still black here.
         Check(MonoAt(invert.Machine, 0, 0) == Video.MonoBlack
               && MonoAt(invert.Machine, 0, 64) == Video.MonoWhite
+              && MonoRasterAt(invert.Machine, 0, 0) == Video.MonoBlack
+              && MonoRasterAt(invert.Machine, Video.MonoPictureRow, 0) == Video.MonoBlack
               && paletteColours == 0,
-            "colour 0's bit 0 inverts the picture, and no pixel is a palette entry",
+            "colour 0's bit 0 inverts the picture and leaves the border black, and no pixel is a palette entry",
             $"an all-ones group reads ${Video.MonoBlack:X4} and an all-zeros one ${Video.MonoWhite:X4} with " +
-            $"$FF8240 = $0F01; {paletteColours} pixel(s) carry another colour");
+            $"$FF8240 = $0F01; border row 0 and the 16-pixel stretch read ${Video.MonoBlack:X4}; " +
+            $"{paletteColours} pixel(s) carry another colour");
 
         // The frame's own numbers: 400 lines × 10 groups = 4 000 deliveries, one picture committed on
         // the mono grid (448 896), 400 line completions — and the colour buffer untouched.
@@ -632,8 +686,16 @@ internal static class VideoChecks
     static ushort Pixel(TheST.Machine.Machine machine, int row, int column) =>
         machine.Video.ColourScreen[(row * Video.ColourColumns) + column];
 
-    /// <summary>One word of the SM124's raster in flight — a black or a white pixel, 0RGB.</summary>
+    /// <summary>
+    /// One pixel of the SM124's **picture**, in picture coordinates (0, 0 is the first pixel the Shifter
+    /// paints): the raster's border is not addressable through this accessor, which is the point — a row
+    /// that reads a picture pixel cannot silently read a border word.
+    /// </summary>
     static ushort MonoAt(TheST.Machine.Machine machine, int row, int column) =>
+        machine.Video.MonoScreen[((row + Video.MonoPictureRow) * Video.MonoColumns) + column + Video.MonoPictureColumn];
+
+    /// <summary>One word of the raster itself, border included (row 0 is the first blanking line).</summary>
+    static ushort MonoRasterAt(TheST.Machine.Machine machine, int row, int column) =>
         machine.Video.MonoScreen[(row * Video.MonoColumns) + column];
 
     static void Check(bool condition, string what, string? detail = null)

@@ -29,7 +29,8 @@ git-ignored; a fresh tree checks the ROMs out empty and the harness then refuses
 
 ## What #180 hands you
 
-- **The SM124's raster is real and painted.** `SystemControlUnit.RasterNow` (public `Raster` struct:
+- **The SM124's raster is real and painted**, 736 × 501 — the 640 × 400 picture at column 16 / row 66,
+  colour 0's mono value as the border. `SystemControlUnit.RasterNow` (public `Raster` struct:
   `LineTicks`, `Lines`, `FirstActive`, `Active`, `Groups`, `GroupTicks`, `DeAssert`, `LineBytes`), the
   mono constants (`MonoLineTicks 896`, `MonoLines 501`, `MonoFirstActive 66`, `MonoActive 400`,
   `MonoGroups 10`, `MonoGroupTicks 64`, `MonoDeAssert 16`, `MonoLineBytes 80`), and `Video`'s mono paint
@@ -98,7 +99,8 @@ as #173 asked.
    the screen RAM's set bits are the **black** pixels. `check-picture`'s mono row (all 256 000 compared, 0
    differing) is the shape to copy for any picture comparison on the boot's own bytes.
 7. **The mono boot reaches the desktop at frame 776**, ten frames before colour, and its `--frame-out` is a
-   640 × 400 PPM (#180 taught `--frame-out` to write the raster's own size).
+   736 × 501 PPM (#180 taught `--frame-out` to write the raster's own size; the picture inside it is
+   640 × 400 at column 16 / row 66).
 
 ## Reading list
 

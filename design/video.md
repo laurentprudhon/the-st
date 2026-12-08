@@ -183,7 +183,19 @@ them adds a data-bus-lane dependency and a "stopped" state that nothing in the s
 | Mode | Screen | Columns | Rows | Size |
 |---|---|---|---|---|
 | colour (low 320×200, medium 640×200) | the PAL colour raster | **840** | **284** | 477 120 B |
-| mono (640×400) | the SM124 raster | **640** | **400** | 512 000 B |
+| mono (640×400 picture) | the SM124 raster | **736** | **501** | 737 472 B |
+
+> **Amended — 2026-12-08, on the owner's instruction: "like for the colour monitor, I want borders (black)
+> in the monochrome monitor raster".** The mono buffer is the raster, not the picture: 736 × 501, the
+> 640 × 400 picture at column 16, row 66, and the border `*BLANK` frames it with — 16 ticks before `DE`,
+> 80 after the last pixel, 66 blanking rows above and 35 below (34 + the sync line). The width is
+> `*BLANK`'s window in high res: **asserted at clock 184** (`research/gst-shifter-implementation.md` §4.2)
+> and **released at clock 0, which is declared** — that study leaves the mono release unstated, and any
+> value inside clocks 0–3 is indistinguishable once the picture has to fit inside the window. The border
+> is painted, not cleared: **always black**, at each row's first group, whatever `$FF8240` holds —
+> Atari's specification sentence, *"In monochrome mode the border color is always black"*, is what makes
+> the inverse bit a picture switch and not a border one, so a TOS screen is white with black text on a
+> black surround while colour 0 reads `$0FFF`.
 
 ### 5.1 The two physical sizes — public constants of the chip
 
@@ -213,8 +225,9 @@ What they mean, and the numbers the host derives from them (`derived`):
 - **The buffer maps onto the area, borders included**: the whole visible signal fills the monitor's
   raster, so a host that scales the 840 × 284 buffer to 1.35 : 1 reproduces the original picture's
   proportions — square-pixel output would stretch it by 2.2× in width.
-- The mono area is 1.615 : 1 against a 640 × 400 raster, which is why the SM124 is the one monitor whose
-  pixels are square, and why mono text looks correct there and squat elsewhere.
+- The mono area is 1.615 : 1 against the **picture** — 640 × 400, not the 736 × 501 buffer it sits in.
+  The host maps the picture's area, so the border is not part of the 210 × 130 mm: that is why the SM124
+  is the one monitor whose pixels are square, and why mono text looks correct there and squat elsewhere.
 - Both monitors are 12-inch, 305 mm diagonal; the alternatives of the era (SC1435 14", SM144/SM147) are
   listed in §10 as not modelled.
 
@@ -234,8 +247,10 @@ pixels inside `DE`, **palette colour 0** outside it — and writes nothing while
   0 is also used to assign a border color while in a multi-plane mode. In monochrome mode the border
   color is always black."* So a mid-frame write to `$FF8240` recolours the surround line by line,
   exactly as it recolours pixels, and there is no clearing pass at frame start.
-- **In mono the border is black and the screen has none**: 640×400 of picture, palette bypassed (bit 0
-  of colour 0 only selects inverse video).
+- **In mono the border is black, always, and it is painted**: the raster's 736 × 501 carries the 640 × 400
+  picture at column 16 / row 66 and black everywhere else. Bit 0 of colour 0 is the inverse-video switch for
+  the *fetched pixels* only, so the border does not follow the palette (Atari's "in monochrome mode the
+  border color is always black").
 - **Low res doubles**: a low-res pixel is 2 columns at the 16 MHz reference, so a chunk writes 32
   columns; medium and mono write 16.
 - **Column = `(instant − blank release) / ticks per pixel`**, so a chunk's position is arithmetic on
@@ -254,13 +269,14 @@ pixels inside `DE`, **palette colour 0** outside it — and writes nothing while
 > - **One group writes sixty-four pixels into `_mono`** at column 64 × its index, row = line − 66, bit
 >   15 − (pixel % 16) of each of the group's four words — most significant bit first, word 0 carrying
 >   pixels 0–15.
-> - **There is no border inside the mono buffer**: 640 columns *are* the picture, because in monochrome the
->   border is black by rule (Atari's *Engineering Hardware Specification*) rather than a filled area.
+> - **The mono buffer has a border, and it is painted**: 736 × 501 with the picture at column 16 / row 66
+>   (see the amendment below the table — the owner asked for the colour raster's shape, and a border that is
+>   *written* is also what makes a `DE`-closed line show black rather than last frame's pixels).
 > - **The palette is bypassed and colour 0's bit 0 selects inverse video** — TOS writes `$FF8240` =
 >   `$0FFF` in high res, so the boot's picture is the inverse of its screen RAM bit for bit; `check-picture`
 >   compares all 256 000 of them.
 > - **Each raster has its own committed picture and its own stamp**: 840 × 284 at 641 024 ticks in colour,
->   640 × 400 at 448 896 in high res, copied whole at the last group of the last active line.
+>   736 × 501 at 448 896 in high res, copied whole at the last group of the last active line.
 
 ## 6. Scroll
 
@@ -344,9 +360,16 @@ counter anchors, ≤ 939 register writes in the worst raster demo.
 > withdrawn.
 >
 > **And it is the colour raster's picture only.** `Frame` is 840 × 284, the low/medium-res raster. High res
-> drives the SM124's **640 × 400** on its own document clock (~71 Hz, palette bypassed, border always black),
+> drives the SM124's **736 × 501** raster — the 640 × 400 picture inside its black border — on its own
+> document clock (~71 Hz, palette bypassed),
 > and the model paints none of it (§10.4): the frame snapshot carries the raster with its own geometry and no
 > picture, so a mono machine is never handed the colour buffer at another size.
+>
+> **Corrected — 2026-12-08 (#180).** The last clause is no longer true: the model *does* paint the SM124's
+> raster, 736 × 501 with the 640 × 400 picture at column 16 / row 66, and `Frame` follows the raster the
+> Shifter is driving (640 × 400 was the picture; 736 × 501 is the buffer, §5's amendment). The sentence that
+> still holds is the one that matters: a mono machine is never handed the colour buffer at another size —
+> each raster has its own buffer and its own stamp.
 
 - **Three host callbacks, fired from Video's own run:** *group written* (4 000/frame), *line complete*
   (200/400), *frame complete* (50/s). They are **not wires**: no record, no subscription row, no

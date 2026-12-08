@@ -6,7 +6,10 @@
 > tube's rest level, `LineNow`/`FrameStart`, the matrix, `--monitor`), `6742827` (the prose), `568a266`
 > (the scripted goldens, re-blessed with their summaries). **The colour pair is unmoved** —
 > `6ab0d3ca…` / `7e1efb50…`, desktop 786, 6 207 381 instructions — and **the mono machine has its own**:
-> `bc8a5a3e…` / `914d81a2…`, desktop 776, 6 080 058 instructions, asked for below. Rows: `check-video`
+> `bc8a5a3e…` / `914d81a2…`, desktop 776, 6 080 058 instructions, asked for below; and **amended the same
+> day on the owner's instruction, the mono buffer is the raster with its border — 736 × 501, picture at
+> column 16 / row 66** (the paint, the two rows that asserted 640 × 400 and every doc block moved with it).
+> Rows: `check-video`
 > 22 → **30**, `check-view` 76 → **80**, `check-picture` 10 → **13**, `check-gpip-port` 20 (its two mono
 > rows corrected). The record is issue #180's comment of 2026-12-08. Successor:
 > `the-st-184-the-block-follows-the-raster.md`.

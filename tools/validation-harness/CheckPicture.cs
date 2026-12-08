@@ -209,8 +209,10 @@ internal static class PictureChecks
 
     // =========================================================================================
     // #180's row: the SM124's picture, every one of its 256 000 pixels against the RAM bit it
-    // comes from. The colour rows above prove the plane layout; this one proves the 1-bit one —
-    // 80 bytes a line, bit 15 − (x % 16) of each of a group's four words, no border, no doubling.
+    // comes from — and the border around it, which the screen knows nothing about. The colour rows
+    // above prove the plane layout; this one proves the 1-bit one — 80 bytes a line, bit 15 −
+    // (x % 16) of each of a group's four words, the picture at column 16 / row 66 of a 736 × 501
+    // raster, and no doubling.
     // =========================================================================================
     static void TheMonoPaintIsTheScreen(uint baseAddress)
     {
@@ -223,20 +225,20 @@ internal static class PictureChecks
         ReadOnlySpan<ushort> frame = machine.Video.Frame;
 
         Check(machine.Video.Raster == VideoRaster.Mono && frame.Length == Video.MonoColumns * Video.MonoRows,
-            "the committed picture handed out is the SM124's 640 × 400, not the colour buffer at another size",
+            "the committed picture handed out is the SM124's 736 × 501 raster, not the colour buffer at another size",
             $"raster {machine.Video.Raster}, {frame.Length:N0} words, stamped {machine.Video.FrameFirstTick}");
 
         int wrong = 0;
         int firstRow = -1, firstColumn = -1;
         ushort firstExpected = 0, firstObserved = 0;
 
-        for (int row = 0; row < Video.MonoRows; row++)
+        for (int row = 0; row < Video.MonoPictureRows; row++)
         {
-            for (int column = 0; column < Video.MonoColumns; column++)
+            for (int column = 0; column < Video.MonoPictureColumns; column++)
             {
                 bool on = MonoBit(bench.Machine, baseAddress, row, column);
                 ushort expected = on ? Video.MonoWhite : Video.MonoBlack;
-                ushort observed = frame[(row * Video.MonoColumns) + column];
+                ushort observed = frame[((row + Video.MonoPictureRow) * Video.MonoColumns) + column + Video.MonoPictureColumn];
 
                 if (observed != expected)
                 {
@@ -256,16 +258,59 @@ internal static class PictureChecks
         Check(wrong == 0,
             "every pixel of the SM124's picture is the screen's own bit — 80 bytes a line, most significant bit first",
             wrong == 0
-                ? $"{Program.Number(Video.MonoRows * Video.MonoColumns)} pixels compared: 400 rows × 640, one bit each"
+                ? $"{Program.Number(Video.MonoPictureRows * Video.MonoPictureColumns)} pixels compared: 400 rows × 640, one bit each"
                 : $"{Program.Number(wrong)} differ — first at row {firstRow}, column {firstColumn}: "
                   + $"${firstObserved:X4} where ${firstExpected:X4} is the screen's bit");
 
         // The two sentinel rows: the polarity named in one line each, so an inverted latch is a
         // sentence and not a mismatch count.
-        Check(RowHolds(frame, 0, Video.MonoWhite) && RowHolds(frame, 1, Video.MonoBlack),
-            "row 0 is $FF and row 1 is $00 in the screen — white is a set bit, and the latch is off",
-            $"row 0 all ${Video.MonoWhite:X4}: {RowHolds(frame, 0, Video.MonoWhite)}; " +
-            $"row 1 all ${Video.MonoBlack:X4}: {RowHolds(frame, 1, Video.MonoBlack)}");
+        Check(PictureRowHolds(frame, 0, Video.MonoWhite) && PictureRowHolds(frame, 1, Video.MonoBlack),
+            "picture row 0 is $FF and row 1 is $00 in the screen — white is a set bit, and the latch is off",
+            $"picture row 0 all ${Video.MonoWhite:X4}: {PictureRowHolds(frame, 0, Video.MonoWhite)}; " +
+            $"picture row 1 all ${Video.MonoBlack:X4}: {PictureRowHolds(frame, 1, Video.MonoBlack)}");
+
+        // And the border, which the screen's RAM knows nothing about: the 101 blanking rows and the two
+        // horizontal stretches must be colour 0's mono value (black — `$FF8240` = $0000 here), on every
+        // row, so a frame that skipped its border shows up as a stray count rather than as a hunch.
+        int borderWords = 0;
+        int stray = 0;
+        ushort strayWord = 0;
+        int strayAt = -1;
+
+        for (int row = 0; row < Video.MonoRows; row++)
+        {
+            bool inPictureRows = row >= Video.MonoPictureRow && row < Video.MonoPictureRow + Video.MonoPictureRows;
+
+            for (int column = 0; column < Video.MonoColumns; column++)
+            {
+                if (inPictureRows
+                    && column >= Video.MonoPictureColumn
+                    && column < Video.MonoPictureColumn + Video.MonoPictureColumns)
+                {
+                    continue;
+                }
+
+                borderWords++;
+                ushort word = frame[(row * Video.MonoColumns) + column];
+
+                if (word != Video.MonoBlack)
+                {
+                    stray++;
+
+                    if (strayAt < 0)
+                    {
+                        strayAt = (row * Video.MonoColumns) + column;
+                        strayWord = word;
+                    }
+                }
+            }
+        }
+
+        Check(stray == 0,
+            "the border is colour 0 on every one of the 501 rows — the blanking and the two stretches either side",
+            stray == 0
+                ? $"{Program.Number(borderWords)} border words, all ${Video.MonoBlack:X4}: rows 0–65 and 466–500, plus 16 and 80 columns either side"
+                : $"{Program.Number(stray)} border word(s) of {Program.Number(borderWords)} are not ${Video.MonoBlack:X4} — first ${strayWord:X4} at raster offset {strayAt}");
 
         Console.WriteLine();
     }
@@ -274,11 +319,14 @@ internal static class PictureChecks
     static bool MonoBit(TheST.Machine.Machine machine, uint baseAddress, int row, int column) =>
         ((machine.Ram.MachineBytes[(int)baseAddress + (row * 80) + (column >> 3)] >> (7 - (column & 7))) & 1) != 0;
 
-    static bool RowHolds(ReadOnlySpan<ushort> frame, int row, ushort colour)
+    /// <summary>One picture row of the committed raster, in picture coordinates, holds one colour.</summary>
+    static bool PictureRowHolds(ReadOnlySpan<ushort> frame, int row, ushort colour)
     {
-        for (int column = 0; column < Video.MonoColumns; column++)
+        int at = (row + Video.MonoPictureRow) * Video.MonoColumns;
+
+        for (int column = 0; column < Video.MonoPictureColumns; column++)
         {
-            if (frame[(row * Video.MonoColumns) + column] != colour)
+            if (frame[at + column + Video.MonoPictureColumn] != colour)
             {
                 return false;
             }
@@ -319,7 +367,7 @@ internal static class PictureChecks
             ram.Slice((int)baseAddress, 80).Fill(0xFF);          // row 0: every bit set
             ram.Slice((int)baseAddress + 80, 80).Fill(0x00);     // row 1: none
 
-            for (int row = 2; row < Video.MonoRows; row++)
+            for (int row = 2; row < Video.MonoPictureRows; row++)
             {
                 for (int index = 0; index < 80; index++)
                 {

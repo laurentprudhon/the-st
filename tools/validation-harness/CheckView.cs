@@ -764,16 +764,16 @@ internal static class ViewChecks
             $"{low.Raster} {low.Columns} × {low.Rows} with {low.Picture?.Pixels.Length} words; " +
             $"{medium.Raster} {medium.Columns} × {medium.Rows} with {medium.Picture?.Pixels.Length}");
 
-        Check(colourTubeHigh is { Raster: FrameRaster.Mono, Columns: 640, Rows: 400, Picture: null, Block.Count: 5_008 },
+        Check(colourTubeHigh is { Raster: FrameRaster.Mono, Columns: 736, Rows: 501, Picture: null, Block.Count: 5_008 },
             "a colour tube fed the high-res raster: the SM124's geometry and no picture — 15 kHz cannot lock to 28 µs",
             $"{colourTubeHigh.Raster} {colourTubeHigh.Columns} × {colourTubeHigh.Rows}, picture " +
             $"{(colourTubeHigh.Picture is null ? "null" : "present")}, {colourTubeHigh.Block.Count} entries");
 
-        Check(mono is { Raster: FrameRaster.Mono, Columns: 640, Rows: 400, Picture: not null }
-              && mono.Picture is { Raster: FrameRaster.Mono, Columns: 640, Rows: 400, Pixels.Length: 256_000 }
+        Check(mono is { Raster: FrameRaster.Mono, Columns: 736, Rows: 501, Picture: not null }
+              && mono.Picture is { Raster: FrameRaster.Mono, Columns: 736, Rows: 501, Pixels.Length: 368_736 }
               && mono.Picture.FirstTick == 0 && mono.Picture.Frames == 1
               && mono.Picture.Span.IndexOfAnyExcept(TheST.Machine.Chips.Video.MonoBlack) < 0,
-            "the SM124 in high res: 640 × 400 **with** a picture — #161's null is what #180 flips",
+            "the SM124 in high res: 736 × 501 — the 640 × 400 picture inside its border — **with** a picture (#161's null flipped)",
             $"{mono.Picture?.Raster} {mono.Picture?.Columns} × {mono.Picture?.Rows}, " +
             $"{mono.Picture?.Pixels.Length} words stamped {mono.Picture?.FirstTick} of its raster's 448 896-tick frame, " +
             $"{mono.Picture?.Frames} picture(s)");

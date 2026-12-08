@@ -14,7 +14,8 @@ namespace TheST.Emulator.View;
 ///
 /// <para>
 /// <b>It is not one screen at two sizes.</b> The colour raster is the PAL tube's 840 × 284 (15 kHz, 50 Hz);
-/// the SM124's is 640 × 400 on its own document clock (~71 Hz), palette bypassed, border always black
+/// the SM124's is 736 × 501 on its own document clock (~71 Hz) — the 640 × 400 picture inside its border,
+/// palette bypassed, the border colour 0's mono value
 /// (<c>design/video.md</c> §5, §10.4). A mono machine therefore does <i>not</i> get the colour picture
 /// relabelled — see <see cref="FrameSnapshot.Picture"/>.
 /// </para>
@@ -23,7 +24,7 @@ public enum FrameRaster
     /// <summary>Low and medium res: the 840 × 284 PAL colour raster, palette applied.</summary>
     Colour,
 
-    /// <summary>High res: the 640 × 400 SM124 raster, palette bypassed, border always black.</summary>
+    /// <summary>High res: the SM124's 736 × 501 raster — 640 × 400 of picture inside a border, palette bypassed.</summary>
     Mono
 }
 
@@ -38,7 +39,7 @@ public enum FrameMonitor
     /// <summary>A 15 kHz colour tube: it locks to the colour raster, never to the SM124's 28 µs line.</summary>
     Colour,
 
-    /// <summary>The SM124: it locks to the 640 × 400 high-res raster, and to nothing else.</summary>
+    /// <summary>The SM124: it locks to the 736 × 501 high-res raster, and to nothing else.</summary>
     Mono
 }
 
@@ -93,10 +94,10 @@ public sealed record FrameBlock(
 /// <para>
 /// <b>The picture is the raster's, or it is absent.</b> <see cref="Raster"/> with
 /// <see cref="Columns"/> and <see cref="Rows"/> is the raster the Shifter is driving right now: 840 × 284
-/// in low and medium res, the SM124's 640 × 400 in high res. <see cref="Picture"/> is that raster's
+/// in low and medium res, the SM124's 736 × 501 in high res. <see cref="Picture"/> is that raster's
 /// picture when the tube can show it — and <see langword="null"/> for the two pairs no monitor can
 /// lock to (a colour tube fed the 28 µs high-res raster, the SM124 fed a colour mode), where the audio
-/// half is unaffected. A colour picture relabelled 640 × 400 would be the fabrication that field exists
+/// half is unaffected. A colour picture relabelled 736 × 501 would be the fabrication that field exists
 /// to prevent; so would the SM124's black-and-white picture presented as 840 × 284.
 /// </para>
 ///

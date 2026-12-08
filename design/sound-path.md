@@ -133,7 +133,8 @@ period and the capture pipeline are #12's; the stamp is #26's.
 
 > **Corrected — 2026-12-08 (#180).** Two sentences in the block above are no longer true. **The model does
 > paint a mono picture**: the SM124's raster is real (§`design/video.md` 10.4, closed), and the snapshot's
-> screen half is 640 × 400 of black and white on a **448 896-tick** frame, stamped with the tick its raster
+> screen half is the SM124's 736 × 501 raster — the 640 × 400 picture inside its black border — on a
+> **448 896-tick** frame, stamped with the tick its raster
 > frame began at — not the colour 840 × 284 on 641 024, and never a relabelled colour buffer. The pair is a
 > matrix and the snapshot says so: a picture only where the tube and the mode agree (colour tube in low or
 > medium res, SM124 in high res), `Picture = null` for the two incoherent pairs, and the block half unchanged
