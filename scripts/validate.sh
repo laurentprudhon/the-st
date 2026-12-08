@@ -651,10 +651,19 @@ fi
 # now waits out its own probes — the floppy's on an empty drive (1.5 s a poll, TEAC §12.2(1)) and the
 # ACSI port's silence (3 s) — and the desktop is executed at frame 1 123 instead of 602, where a
 # fabricated `GPIP` read had been answering "the device finished" on the first poll. The harness then
-# runs 150 more frames to let the AES event loop settle before it reads the OS's own counters. `boot` exits
-# 0 only when
-# the desktop was reached AND G5 and G6 are green, so this row is three gate rows in one run. Debug,
+# runs 150 more frames to let the AES event loop settle before it reads the OS's own counters. `boot`
+# exits 0 only when
+# the desktop was reached AND G5 and G6 are green, so this row is four gate rows in one run. Debug,
 # because G3's assertions exist only there.
+#
+# #182 moved the settle window's anchor, and the two face rows with it. `_deskstart` is the frame the
+# AES *hands the screen over* (786); the desktop then spends 241 frames in TOS's own floppy timeouts
+# (three probes of `A:` for `EMUDESK.INF`, 1.2–1.5 s each on an empty drive, `design/disk-path.md` §5)
+# before it draws the bar's titles at 1 023 and starts its event loop at 1 027. A window anchored on
+# the hand-over therefore ended at 936 — 87 frames before the first glyph existed — and every screen
+# dump quoted against this ticket was the AES's shell tree and its pattern, no glyph and no icon.
+# The window now counts from the desktop's own `_evnt_multi` (the paint is finished and the app waits
+# on the keyboard), so this boot runs to 1 177 and its screen is the desktop's face.
 #
 # #125 moved this row's pair by one frame and by the drive bitmap: with the real Disk chip the probe is
 # *answered* — the drive is there, the motor spins, TRACK0 is true — so TOS registers two drives
@@ -662,7 +671,10 @@ fi
 # answered silence and TOS registered none. #140 moved it by 521 frames and doubled the records; the
 # digest is quoted on the ticket and awaits the owner's re-bless.
 step "boot — EmuTOS to the GEM desktop (G5, G6), assertions silent through it (G3)"
-if harness Debug boot --frames 1400 --out "$stampdir/boot" >"$stampdir/boot.log" 2>&1; then
+# `--screen-out` is #178's instrument (the 32 000 bytes at `_v_bas_ad` plus the palette), and the two
+# face rows below read it: a glyph that never reached the screen and a paint that dropped one look
+# the same in the picture alone, and #182's symptom lived in the gap.
+if harness Debug boot --frames 1400 --screen-out "$stampdir/boot/screen.bin" --out "$stampdir/boot" >"$stampdir/boot.log" 2>&1; then
     desktop=$(grep -oE 'reached the desktop at [0-9]+' "$stampdir/boot/run.report" | head -1)
     ok "boot: ${desktop:-reached the desktop}"
     if grep -q "ASSERTION" "$stampdir/boot.log" "$stampdir/boot/run.state" 2>/dev/null; then
@@ -681,6 +693,23 @@ if harness Debug boot --frames 1400 --out "$stampdir/boot" >"$stampdir/boot.log"
         ok "G6: $(grep -E '_frclock' "$stampdir/boot/run.report" | head -1 | sed 's/^  //')"
     else
         bad "G6: $g6 — see $stampdir/boot/run.report"
+    fi
+    # #182: the desktop's face, counted from the screen the AES wrote. The bar's ten rows hold the
+    # four titles (Desk, File, View, Options); the desktop's own area holds the drive icons, the
+    # Trash, the Printer and their labels. Both counts exclude the pattern's two colours, so the
+    # pattern that fills an un-painted desktop counts zero — which is exactly what the tree read
+    # before the window moved: 0 in the bar and the pointer's own 72 below it.
+    face_bar=$(grep -E '^face_bar=' "$stampdir/boot/run.state" | cut -d= -f2)
+    face_desk=$(grep -E '^face_desktop=' "$stampdir/boot/run.state" | cut -d= -f2)
+    if [ "${face_bar:-0}" -ge 200 ]; then
+        ok "the desktop's face: the menu bar's rows hold $face_bar pixels that are neither palette 0 nor the pattern (the four titles, #182)"
+    else
+        bad "the desktop's face: the menu bar holds ${face_bar:-no count} such pixels — the titles never reached the screen (#182)"
+    fi
+    if [ "${face_desk:-0}" -ge 500 ]; then
+        ok "the desktop's face: its own area holds $face_desk such pixels — the drive icons, the Trash and the Printer, the pointer's 72 included (#182)"
+    else
+        bad "the desktop's face: its own area holds ${face_desk:-no count} such pixels — the icons never reached the screen (#182)"
     fi
 else
     bad "boot: see $stampdir/boot.log and $stampdir/boot/run.state"
