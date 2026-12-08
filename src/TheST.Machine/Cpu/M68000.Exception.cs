@@ -1,0 +1,302 @@
+// ============================================================================================
+// M68000.Exception.cs — the exception logic: A0/A0S, the vector, SSW, the frame orders, INL/TPEND
+// (sheet 02, `A0 MUX CONTROL` / `EXCEPTION LOGIC`, `TRAP & ILL. PLA`; ADR 0015 §1.1, #93).
+//
+// The die's exception block is the part that decides, at an instruction boundary, that the next
+// microcode address is not the family's: `A0` replaces `A1` when the exception logic holds a request,
+// and `A0S` overrides the next state immediately for reset, bus error and address error (§7 of
+// `research/m68000-silicon-implementation.md`). This file is that logic and its continuations:
+//
+//   · **the request** — the vector and level an instruction raises, held until the boundary takes it
+//     (`RaiseException`), and the selection that reads it (`TakePendingExceptionAsync`); `A0S`'s own
+//     two sites stay at their causes, `TakeFaultAsync` and the reset sequence;
+//   · **the entry** — the manual's §6 sequence as five named states (`EntryStep`), the two frame
+//     orders (`#76`, `#138` — the words and the writes are those tickets' and must not move), and
+//     the double fault's halt (`#72` owns the 14-byte frame's non-restartability);
+//   · **`SSW`** — the status word a group-0 frame saves, its five bits named after the patent;
+//   · **`INL`/`TPEND`** — the two latches the boundary samples: the pending level, and the trace the
+//     instruction left owed; level 7 is taken on the transition into it, never on a held level;
+//   · **the two instruments** — `EntryStep` and `Interrupt`, read off those latches (§1.1).
+//
+// The entry's bus work goes through the leaves in `M68000.cs` (the bus block's file is not split out
+// yet); what this file owns is the decision and the latches, never a second copy of the bus's state.
+// ============================================================================================
+
+namespace TheST.Machine.Cpu;
+
+public sealed partial class M68000
+{
+    // ---- interrupts and exceptions -------------------------------------------------------
+
+    /// <summary>
+    /// Takes the interrupt the <c>IPL</c> lanes present, if one is takeable. Returns whether an
+    /// interrupt was actually entered — the STOP loop must stay stopped when this answers false.
+    /// </summary>
+    async SimTask<bool> CheckInterruptAsync()
+    {
+        // INL: the pins, latched at this boundary (the part holds them; the boundary is when we look)
+        _inl = _iplLog.ValueAt(Clock) & 0x7;
+        int level = _inl;
+        if (level == 0)
+        {
+            return false;
+        }
+
+        if (level <= InterruptMask && level != 7)
+        {
+            return false;
+        }
+
+        long changedAt = LastIplChangeAt(Clock);
+        if (Clock - changedAt < 4 * Instruments.TicksPerCpuClock)
+        {
+            return false;   // the pin changed too late: taken one instruction later, by the rule
+        }
+
+        Emulator.InterruptsTaken++;
+
+        // the acknowledge is a CPU-space cycle: FC=111, A3–A1 = level
+        int vector = 24 + level;
+        BusResult acknowledge = await Cycle(0xFFFFFFF0u | ((uint)level << 1), 1, false, 0, AccessClass.CpuSpace);
+        if (!acknowledge.Faulted && acknowledge.VectorProvided)
+        {
+            vector = acknowledge.Data & 0xFF;
+        }
+        else if (acknowledge.Faulted)
+        {
+            vector = 24;   // a spurious interrupt
+        }
+
+        await EnterExceptionAsync(vector, level);
+        return true;
+    }
+
+    long LastIplChangeAt(long instant)
+    {
+        ValueLog log = _iplLog;
+        int index = log.IndexAtOrBefore(instant);
+        return index < 0 ? 0 : log[index].Instant;
+    }
+
+    /// <summary>
+    /// The `PRIV` signal ANDed with the machine's `S` bit: the one place the part takes vector 8.
+    /// <para>
+    /// In the hardware the check is a state the microcode branches to before the family's first access
+    /// (`andi_i16u_sr`'s `S_PRIVILEDGE`, whose position is why a user-mode `ORI` to `SR` never reads its
+    /// immediate word). The signal is the decode's (`Decode.Priv`, ADR 0015 §10's first level) and the `S`
+    /// bit is the machine's; this method is their AND, and every site that used to spell the condition
+    /// itself calls it instead. It answers whether it trapped, so the sites read
+    /// <c>if (await PrivilegeCheckAsync(op)) return;</c>.
+    /// </para>
+    /// </summary>
+    async SimTask<bool> PrivilegeCheckAsync(ushort op)
+    {
+        if (!Decode.Priv(op) || Supervisor)
+        {
+            return false;
+        }
+
+        await EnterExceptionAsync((int)Decode.Vector(op), 0);
+        return true;
+    }
+
+    /// <summary>
+    /// Exception entry as a script with the bus work in it (ADR 0009 §7). The acknowledge sits between
+    /// the PCL stack write and the rest of the frame; the mask is raised before it.
+    /// </summary>
+    /// <param name="leadingReadAt">The entry's leading 4 clocks are the caller's own state, and that
+    /// state is a program read at this address: `TRAPV`'s `trpv3` reads the word two past its opcode —
+    /// the prefetch the entry abandons — where every other entry's leading 4 is an idle (FINDINGS row
+    /// 88's one divergence, closed). The status register is raised first, which is `trpv3`'s own order,
+    /// so the read is a supervisor cycle even when the instruction ran in user mode; the frame still
+    /// saves the status it replaced.</param>
+    async SimTask EnterExceptionAsync(int vector, int level, uint? leadingReadAt = null)
+    {
+        Emulator.Exceptions++;
+        VectorToFtu(vector);    // `tvn_to_ftu`: the entry's vector lands in the field register first
+        _tpend = false;         // the exception owed is taken; the trace bit itself is the handler's to clear
+
+        ushort oldSr = _sr;
+        _sr = (ushort)((_sr | 0x2000) & ~0x8000);
+        if (level != 0)
+        {
+            _sr = (ushort)((_sr & ~0x0700) | (level << 8));   // the mask is I2–I0, bits 8–10
+        }
+
+        // the entry's own clocks, before the frame is written: every entry in the corpus's traces is an
+        // `n 4` there — except `TRAPV`'s, whose script spends a read in its place — then the frame, the
+        // vector, `n 2`, the handler's two fetches (M68000.Timing.cs)
+        if (leadingReadAt is uint readAt)
+        {
+            await ReadTargetAsync(readAt);
+            if (_busFaulted)
+            {
+                return;         // the entry aborted on its own read: the boundary takes the bus error
+            }
+        }
+        else
+        {
+            await ClocksAsync(4);
+        }
+
+        // the saved program counter: the address of the word in the queue for a group-0/2 frame (the
+        // prefetch has run ahead, so it is not the instruction's own counter — ADR 0009 §4's revision
+        // measured it on the corpus's traces and removed the old `pc − 2` / `pc − 4` arithmetic), and
+        // the next instruction for every other frame
+        bool group0 = vector == 2 || vector == 3;
+
+        // a data fault saves the depth of the pipeline — MAME's `m_pc` (#76) — and a fetch fault the word
+        // before the one that failed, unless the script says where `m_pc` stood at that instant
+        // (`FrameSavesOnFetch`: a jump's target, or the boundary's word)
+        uint returnPc = group0
+            ? _faultIsFetch
+                ? _frameFetchPcDeclared ? _frameFetchPc : _au
+                : _pc
+            : SavesInstructionAddress(vector) ? _opcodeAddress : _au;
+
+#if DEBUG
+        // the frame's program counter, measured rather than assumed (#76): the MAME corpus decides it,
+        // and these three quantities are the candidates a session tests it against — see cpu-tests --clocks
+        Emulator.LastFramePc = returnPc;
+        Emulator.LastFrameFetchPointer = FetchPosition;
+        Emulator.LastFramePcCounter = _au;
+        Emulator.LastFrameIrAddress = _at;
+        Emulator.LastFrameRefetched = FetchPosition != _streamStart;
+        Emulator.LastFrameTrailing = _trailingFetched;
+        Emulator.LastFrameVector = vector;
+#endif
+
+        if (group0)
+        {
+            // the seven-word frame, lowest address first: the status word, the access address, the
+            // instruction, the status register, the program counter. The writes are in the
+            // hardware's own order (Ijor's bus trace), which is why they do not ascend.
+            ushort status = BusStatusWord(oldSr);
+            uint frame = _ssp - 14;
+            _ssp = frame;
+
+            await WriteWordAsync(frame + 12, (ushort)returnPc);
+
+            // the frame's status register carries only the bits a 68000 stores: the undefined ones
+            // (7–5) read back as zero, and the corpus compares the frame's bytes (FINDINGS row 45)
+            await WriteWordAsync(frame + 8, (ushort)(oldSr & DefinedSr));
+            await WriteWordAsync(frame + 10, (ushort)(returnPc >> 16));
+            await WriteWordAsync(frame + 6, _frameInstructionWordDeclared ? _frameInstructionWord : _opcode);
+            await WriteWordAsync(frame + 4, (ushort)(_faultAddress & 0xFFFF));
+            await WriteWordAsync(frame, status);
+            await WriteWordAsync(frame + 2, (ushort)(_faultAddress >> 16));
+        }
+        else
+        {
+            // the six-byte frame, in the die's order: the low program counter word, the status
+            // register, then the high one (the corpus's `transactions` show it on every `TRAP`
+            // record, and the layout they land in is the same either way — #138)
+            uint frame = _ssp - 6;
+            _ssp = frame;
+            await WriteWordAsync(frame + 4, (ushort)returnPc);
+            await WriteWordAsync(frame, (ushort)(oldSr & DefinedSr));
+            await WriteWordAsync(frame + 2, (ushort)(returnPc >> 16));
+        }
+
+        if (_busFaulted)
+        {
+            _halted = true;   // a double fault: the hardware's rule
+            return;
+        }
+
+        uint newPc = await ReadLongAsync((uint)(FtuVector * 4));
+        if (_busFaulted)
+        {
+            _halted = true;
+            return;
+        }
+
+        // the handler's first two words: every entry in the corpus's traces is two program fetches,
+        // with its own 2 clocks between them
+        await ClocksAsync(2);
+        await RefillAsync(newPc);
+        _busFaulted = false;
+    }
+
+    async SimTask TakeFaultAsync(uint address, bool addressError)
+    {
+        _busFaulted = false;   // the fault is being taken, not still pending
+        _faultAddress = address;
+        _addressError = false;
+        await EnterExceptionAsync(addressError ? 3 : 2, 0);
+        _faultIsFetch = false;
+    }
+
+    /// <summary>
+    /// Which group-1/2 exceptions save the faulting <em>instruction's</em> address rather than the address
+    /// past it: MAME's corpus measures the instruction's own word for the illegal lines (4, 10, 11) and
+    /// the privilege violation (8), and the word past the instruction for `TRAP`, `TRAPV`, `CHK` and a
+    /// divide by zero. Getting this wrong for `TRAP` is not a corpus failure but a **hang**: an `RTE`
+    /// through the frame returns to the `TRAP` itself, and EmuTOS runs on `TRAP` (#76).
+    /// </summary>
+    static bool SavesInstructionAddress(int vector) => vector is 4 or 8 or 10 or 11;
+
+    /// <summary>
+    /// `SSW` for one access: the instruction being executed, its low five bits replaced by the access's
+    /// own detail — read/write, program or data, supervisor or user (design/cpu-core.md §7). The corpus
+    /// is the oracle for the bit layout, which the 68000 manuals leave implicit; the bus cycle is the
+    /// only writer, so the latch and this composition cannot disagree.
+    /// </summary>
+    // SSW's bits, as the die names them (MAME's `SSW_*`; the low five of a frame's first word carry
+    // the class the faulting access was in, research/mame-microcode-core.md §2).
+    const ushort SswData = 0x01;            // SSW_DATA — an operand access
+    const ushort SswProgram = 0x02;         // SSW_PROGRAM — the instruction stream
+    const ushort SswSupervisor = 0x04;      // SSW_S — the access was made in supervisor mode
+    const ushort SswNested = 0x08;          // SSW_N — the nested-fault marker, never a fetch's
+    const ushort SswRead = 0x10;            // SSW_R — the access was a read
+
+    ushort ComposeSsw(ushort statusBefore)
+    {
+        ushort status = (ushort)((_frameInstructionWordDeclared ? _frameInstructionWord : _opcode) & ~0x1Fu);
+
+        if (_faultIsFetch || _faultProgram)
+        {
+            // a read, in program space — and *not* `SswNested`: that bit is MAME's nested-fault marker,
+            // set only on the frame's own writes, never on a fetch (microcode `bser1` composes the word
+            // from `m_base_ssw`). Measured: RTS record 002, corpus 0x4E72 vs 0x4E7A
+            // (research/mame-microcode-core.md §2).
+            status |= SswRead | SswProgram;
+        }
+        else
+        {
+            // The corpus records the read bit for every instruction except a plain MOVE or a MOVEM
+            // store writing to memory: its reference implementation classifies the access by the
+            // instruction's own operand handling, not by the direction of this one cycle. The corpus
+            // is the oracle here, and the difference is recorded in tests/680x0/README.md.
+            bool plainMove = (_opcode >> 12) is 1 or 2 or 3;
+            bool movemStore = (_opcode & 0xFF80) == 0x4880;
+            if (!_faultWrite || !(plainMove || movemStore))
+            {
+                status |= SswRead;
+            }
+
+            status |= SswData;              // the operand space
+        }
+
+        if ((statusBefore & 0x2000) != 0)
+        {
+            status |= SswSupervisor;        // the access was made in supervisor mode
+        }
+
+        return status;
+    }
+
+    /// <summary>
+    /// The group-0 frame's first word: the latch, which the last bus cycle composed (see
+    /// <see cref="ComposeSsw"/>). `statusBefore` is kept because the caller has it and #93 will read the
+    /// mode from the frame's own order; the latch already carries it.
+    /// </summary>
+    ushort BusStatusWord(ushort statusBefore)
+    {
+        // the latch is written here today. The die writes SSW per microinstruction (#93 owns moving
+        // that write site); what this ticket needed was for the word to *be* a latch the frame reads,
+        // and for the rule to have one home instead of being spelled inside the frame's builder.
+        _ssw = ComposeSsw(statusBefore);
+        return _ssw;
+    }
+}
