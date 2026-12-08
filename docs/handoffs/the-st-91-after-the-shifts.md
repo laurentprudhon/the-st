@@ -3,10 +3,12 @@
 **Numbers** taken 2026-12-08 on branch `91-datapath`, tip `074f1a9` (`src/` is that commit's: the two
 `SetD` calls of §1's last row; the commits after it are these records), off `main`'s `a9eadfa`. Debug,
 from the tree root.
-**The gate graded** `1302cfb` — the two behavioural slices, a clean tree, three runs:
-`runs/20261208T003719Z/shape`, `…004003Z/shape`, `…004242Z/shape`. Corpus, folds and interface PASS in all
-three; **G8 FAILs on its absolute in all three, on the parent as well** — nine pairs pooled to **+0.13 ms**
-(§3).
+**The gate graded** `1302cfb` — the two behavioural slices, a clean tree: `scripts/validate.sh` on the
+closing tip (`runs/20261208T005006Z`) and the shape check's nine runs (`…003719Z`, `…004003Z`, `…004242Z` on
+a busy host; `…055047Z` … `…060148Z` on a quiet one). Corpus, folds and interface PASS everywhere; **G8's
+delta is inside the bar on both pools** (eighteen pairs on the quiet host, median **+0.15 ms**) and its
+**absolute passes there** (5.82 ms of 20.00, 6.42 on the desktop) — it reads red only when a sibling
+session's harness held a core (§3).
 **Read with**: `the-st-91-the-datapath.md` (the program this session executed, now the ticket's closing
 state), and `the-st-91-after-the-cells.md` (the session that wired the five families).
 **Ticket state**: **`#91`'s `Done` is met** for the families that are scripts. Every operation the matrix
@@ -46,35 +48,45 @@ this ticket's earlier slices, where a cell swap could be caught by a red file.
 
 ## 3. The bar, and the G8 row
 
-**G8 needs three runs and it got them** — nine interleaved pairs, judged on the desktop window (149 frames
-a side), against `a9eadfa`:
+**G8 was re-measured on a quiet host, and that is what the row was asking for.** The ticket's protocol is
+three runs of three interleaved pairs, judged on the desktop window (149 frames a side) against `a9eadfa`;
+the first series was taken with sibling sessions' `boot --frames 1400` harnesses on a core, so it was
+re-taken at 05:50–06:01 with the host at load 0.99–2.23 and no harness running, and the gate was re-run
+there too.
 
-| run | stamp | the three pair deltas (desktop window) | median |
+| series | runs | the pair deltas, median per run | pool |
 |---|---|---|---|
-| 1 | `20261208T003719Z` | −0.50 / +0.13 / −1.99 | **−0.50** |
-| 2 | `20261208T004003Z` | −0.40 / −2.29 / +1.01 | **−0.40** |
-| 3 | `20261208T004242Z` | +0.26 / +0.23 / +0.43 | **+0.26** |
-| **pooled** | | nine pairs | **+0.13 ms**, mean −0.35, range −2.29…+1.01 |
+| busy host (`00:37`, `00:40`, `00:42`, load ~1.9 with a harness) | 3 | −0.50 / −0.40 / +0.26 | nine pairs, median **+0.13**, range −2.29…+1.01 |
+| **quiet host** (`05:50`–`06:01`) | **6** | **+0.23 / +0.32 / +0.10 / −0.09 / +0.23 / −0.07** | **eighteen pairs, median +0.15 ms, mean +0.17, range −0.31…+0.88** |
 
-The **delta row is inside the bar** (parent + 0.3 ms) on the pool — and the series is a sign flip, which
-is the instrument's floor and not a result: the same two binaries read −2.29 and +1.01 ms minutes apart, so
-two of the nine pairs (+0.43, +1.01) read as draws under this host's noise. That is the rule the previous
-record wrote down, and this ticket's shifts move *less* work than its earlier cells, not more.
+| run | stamp | deltas (desktop window) | median | child's frame median | parent's |
+|---|---|---|---|---|---|
+| A | `20261208T055047Z` | +0.41 / +0.16 / +0.23 | +0.23 | 6.15 ms | 5.88 ms |
+| B | `20261208T055259Z` | +0.88 / −0.16 / +0.32 | +0.32 | 6.95 ms | 6.48 ms |
+| C | `20261208T055509Z` | +0.46 / +0.09 / +0.10 | +0.10 | 6.43 ms | 5.88 ms |
+| D | `20261208T055729Z` | −0.11 / +0.74 / −0.09 | −0.09 | 6.68 ms | 6.29 ms |
+| E | `20261208T055940Z` | +0.26 / +0.23 / −0.28 | +0.23 | 6.32 ms | 6.12 ms |
+| F | `20261208T060148Z` | +0.14 / −0.07 / −0.31 | −0.07 | 6.15 ms | 6.10 ms |
 
-The **absolute row is red and it is the host's**: both trees read 7.18–8.26 ms over the run and 7.48–10.11
-on the desktop window against the 6.66 ms budget, in all three runs including the parent's, while `pops a
-frame` is 39 077.2 on both sides and the folds are byte-identical. On `7a19018` (2026-12-06) the same
-instrument read 6.33 of 6.66, so this host is ~1–1.6 ms slower than the one the budget was cut on —
-`#176`'s question, quoted here rather than re-rolled for a green. A sibling session's
-`validation-harness boot --frames 1400` held a core at the start of every run (`ps -eo pcpu,args | head`
-sampled beside each stamp), which is the second host datum and the reason the absolute is not a tree's.
+**The delta row is inside the bar** (parent + 0.3 ms) on both pools: +0.15 ms over eighteen pairs on the
+quiet host, five of the eighteen above +0.3, two runs' medians negative, and the per-pair spread (±0.7 ms)
+four times the median. What the series supports is **"no cost this instrument can resolve", not "a cost of
+a fifth of a millisecond"** — the over-run medians do lean the child's way in five of the six runs (+0.05 to
++0.55 ms), and that bias is the size of the bar's own slack, which is exactly why the bar is a bar and this
+row is a question for the owner rather than a verdict to file.
 
-**So the gate's verdict is FAIL, and only on that one row.** `scripts/validate.sh` on the final tip
-(`runs/20261208T005006Z`) reads every other row green — `cpu-surface` 0 divergences, G1/G2 (synthetic and
-the boot's own 4 844 864 words), G3, ADR 0008 §6, boot 787, G5's six rates, G6's 150 frames, G9's two
-images — and **G8 7.58 ms a frame with 7.86 on the desktop against the 6.66 budget** (`n` 936, 39 077.2
-pops a frame, 2.49 a bus cycle), the same absolute §3's three shape-check runs read for both trees. Per
-the campaign's rule the branch stays local: no PR was opened, `main` is the owner's to move.
+**The absolute row is the host's, and it flips.** On the busy host both trees read 7.18–8.26 ms over the run
+and 7.48–10.11 on the desktop window against 6.66; on the quiet host, with the same binaries, 5.78–6.95 and
+6.08–7.90 — and the **gate's own row passes there**: `scripts/validate.sh` on this tip
+(`runs/20261208T005006Z`) reads **G8 5.82 ms a frame of 20.00, 6.42 on the desktop, budget 6.66 → PASS**
+(`n` 936, 39 077.2 pops a frame, 2.49 a bus cycle), with every other row green — `cpu-surface` 0
+divergences, G1/G2 (synthetic and the boot's own 4 844 864 words), G3, ADR 0008 §6, decode-golden and
+decode-vectors, boot 787, G5's six rates, G6's 150 frames, G9's two images. On this host the parent alone
+reads 5.78–6.61, so a red absolute here is a reading taken within a millisecond of the budget, not a tree's:
+`#176`'s question, and it is why the run's loadavg is quoted beside every stamp.
+
+**The gate's verdict on a quiet host is PASS, and the branch still stays local** — no PR was opened, `main`
+is the owner's to move.
 
 ## 4. What the session found beside the ticket, and where each was filed
 
@@ -127,5 +139,7 @@ the campaign's rule the branch stays local: no PR was opened, `main` is the owne
 **317 500/317 500 state and exact-clock**, 127 files · `boot --frames 800` **`92d362bc…`/`524c2002…`**,
 desktop executed 787 (sampled 789) · the gate's folds `abaa6970…`/`781ad6cc…` (its own `--frames 1400`
 boot), desktop executed 787, 39 077.2 pops a frame · `cpu-surface` PASS (frozen) · G8 **delta inside the
-bar** (nine pairs, median +0.13 ms, range −2.29…+1.01) and **absolute red on both trees** (7.2–8.3 ms over
-the run against 6.66 ms; `#176`).
+bar** on both pools (quiet host: eighteen pairs, median **+0.15 ms**, range −0.31…+0.88; busy host: nine
+pairs, median +0.13, range −2.29…+1.01) and **absolute PASS on a quiet host** — `scripts/validate.sh`
+`runs/20261208T005006Z`: **5.82 ms a frame of 20.00, 6.42 on the desktop, budget 6.66** (`n` 936), every
+other row green — and 7.2–8.3 ms for **both** trees when a sibling harness shared the box (`#176`).

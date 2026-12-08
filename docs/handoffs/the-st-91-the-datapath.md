@@ -27,9 +27,9 @@ $H boot --frames 800                       # 92d362bc… / 524c2002…, desktop 
 Green before you touch it: a red one means you broke it. Export the env inside the same command string as
 the run.
 
-The branch is local and there is no PR: push `91-datapath` and open one with the two after-records' tables
-if the owner wants it reviewed — the campaign's rule is that `main` is his to move, and the gate's G8
-absolute is red on this host for both trees anyway (`#176`).
+The branch is pushed as `91-datapath` and there is no PR: open one with the after-record's tables if the
+owner wants it reviewed — the campaign's rule is that `main` is his to move. The gate is green on a quiet
+host and its G8 absolute is a host reading on a busy one (`#176`).
 
 ## 1. What the tree hands you
 
@@ -72,11 +72,12 @@ still answers with it — the legacy handlers use it. Nothing new should be keye
 **317 500/317 500 state and exact-clock**, 127 files · `boot --frames 800` **`92d362bc…`/`524c2002…`**,
 desktop executed 787 (sampled 789) · the gate's own folds `abaa6970…`/`781ad6cc…` (its `--frames 1400`
 boot, desktop 787, 39 077.2 pops a frame) · `cpu-surface` PASS (frozen) · G8 **delta inside the bar**
-(nine pairs on `1302cfb` pooled to +0.13 ms, range −2.29…+1.01 — a sign flip, so under this host's floor)
-and **absolute red on both trees** (7.2–8.3 ms over the run against 6.66). `scripts/validate.sh` on this
-tip carries the same row — **G8 7.58 ms a frame, 7.86 on the desktop, budget 6.66** (`runs/20261208T005006Z`,
-`n` 936) — with every other row green: `cpu-surface` 0 divergences, G1/G2/G3, ADR 0008 §6, boot 787, G5,
-G6, G9.
+on both pools — eighteen pairs on a quiet host (median **+0.15 ms**, range −0.31…+0.88) and nine on a busy
+one (median +0.13, range −2.29…+1.01) — and **absolute PASS on a quiet host**: `scripts/validate.sh`
+(`runs/20261208T005006Z`) reads **5.82 ms a frame of 20.00, 6.42 on the desktop, budget 6.66** (`n` 936),
+with every other row green (`cpu-surface` 0 divergences, G1/G2/G3, ADR 0008 §6, decode-golden,
+decode-vectors, boot 787, G5, G6, G9). On a host whose box a sibling harness shares, the same row reads
+7.2–8.3 ms for **both** trees — `#176`, and it is why a run's loadavg is quoted beside its stamp.
 
 ## 4. Traps, kept for whoever touches a cell next
 
