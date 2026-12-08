@@ -3907,8 +3907,8 @@ public sealed partial class M68000
         //              alu_and(m_dbin, 0xffff); sr_nzvc()                                             2
         _alue = dividend & 0xFFFF;
         uint at = _alub << 16;
-        AluAnd16(_alub, 0xFFFF);
-        SrNzvc();
+        _aluWidth = 1;                                    // i=.w — every cell below is the word form
+        Alu(AluRow.R1, AluColumn.One, _alub, 0xFFFF);     // dvur1/dvum1 — alu_and(divisor, 0xffff)
         await IdleAsync();
 
         // dvum2 — the divide-by-zero test is "is the divisor zero" read off the flags just set, and the
@@ -3917,8 +3917,7 @@ public sealed partial class M68000
         //
         // dvum2 (213)  m_t = m_isr & SR_Z; alu_sub(m_alub, high16(m_da[rx])); sr_nzvc()               2
         bool zero = Branch(BranchCondition.Z).Level;
-        AluSub16(_alub, High16(dividend));
-        SrNzvc();
+        Alu(AluRow.R1, AluColumn.Two, _alub, High16(dividend));   // dvum2 — the divisor's flags
         await IdleAsync();
         if (zero)
         {
@@ -3945,8 +3944,7 @@ public sealed partial class M68000
         //              m_au = merge_16_32(0, m_ftu) + 1; alu_and(high16(m_da[rx]), 0xffff); sr_nzvc() 2
         bool borrow = Branch(BranchCondition.C).Level;
         at = Set16L(at, (ushort)(High16(dividend)));
-        AluAnd16(High16(dividend), 0xFFFF);
-        SrNzvc();
+        Alu(AluRow.R1, AluColumn.One, High16(dividend), 0xFFFF);   // dvum3 — the high half's flags
         await IdleAsync();
 
         if (!borrow)
@@ -3963,8 +3961,7 @@ public sealed partial class M68000
             //
             // dvum4 (2d1)  m_aob = m_pc; m_ir = m_irc; m_au = m_pc + 2                                0
             // dvuma (0e6)  m_ird = m_ir; alu_over(0x0000); sr_nzvc(); read at m_aob                   4
-            AluOver();
-            SrNzvc();
+            Alu(AluRow.R1, AluColumn.Five, 0);                // dvuma — alu_over(0x0000), sr_nzvc
             await TrailingFetchAsync();
             return;
         }
@@ -4002,8 +3999,10 @@ public sealed partial class M68000
             // dvum6 (2d0)  m_t = m_isr & SR_N; m_au = m_au - 1; alu_sla1(m_aluo)                      2
             bool negative = Branch(BranchCondition.N).Level;
             AuMinusOne();
-            AluSla(shiftOne ? 1u : 0u);
-            SrNzvcU();
+            // dvum5 / dvum6 — the shift cell writes **no** flags: the listing's line is
+            // `alu r=1 c=4/6 m=.....` (mask 0), and the next state's branch reads `m_isr`'s own N, not
+            // the status word's. The `sr_nzvc_u` that stood here was a by-hand copy the die never makes.
+            Alu(AluRow.R1, shiftOne ? AluColumn.Six : AluColumn.Four, _aluo);
             await IdleAsync();
 
             // dvum8 / dvum7 — the comparison, which is one sixteen-bit subtract of the remainder's high
@@ -4023,8 +4022,7 @@ public sealed partial class M68000
             //              sr_nzvc()                                                                  2
             bool last = Branch(BranchCondition.Auz).Level;
             at = Set16L(at, (ushort)(_aluo));
-            AluSub16(_alub, _aluo);
-            SrNzvc();
+            Alu(AluRow.R1, AluColumn.Two, _alub, _aluo);      // dvum8/dvum7 — the comparison's flags
             await IdleAsync();
 
             if (last)
@@ -4042,7 +4040,7 @@ public sealed partial class M68000
                 // dvum9 (250)  set_16h(m_da[rx], m_aluo); alu_and(m_aluo, 0x0000)                     2
                 bool carry = Branch(BranchCondition.C).Level;
                 Set16H(rx, _aluo);
-                AluAnd16(_aluo, 0);
+                Alu(AluRow.R1, AluColumn.One, _aluo, 0);      // dvumc/dvum9 — alu_and(aluo, 0), mask 0
                 await IdleAsync();
                 //   ours: the two exits are this one `if`. `dvumf` is the taken door — `dvumc`'s carry
                 //   says the last subtraction borrowed, so the pre-subtract remainder (the latch `at`)
@@ -4057,12 +4055,12 @@ public sealed partial class M68000
                 {
                     _alub = _aluo;                            // dvumf — the remainder's high half stands
                     Set16H(rx, at);
-                    AluSla(0);
+                    Alu(AluRow.R1, AluColumn.Four, _aluo);    // dvumf — alu_sla0, mask 0
                 }
                 else
                 {
                     _alub = _aluo;                            // dvumd — the restored remainder
-                    AluSla(1);
+                    Alu(AluRow.R1, AluColumn.Six, _aluo);     // dvumd — alu_sla1, mask 0
                 }
 
                 break;
@@ -4095,8 +4093,7 @@ public sealed partial class M68000
             // restores, i.e. a slower instruction — the data-dependent clock in its plainest form.
             //
             // dvume (290)  alu_and(m_at, 0xffff); sr_nzvc()                                           2
-            AluAnd16(at, 0xFFFF);                             // dvume — the flags of the remainder
-            SrNzvc();
+            Alu(AluRow.R1, AluColumn.One, at, 0xFFFF);        // dvume — the restored remainder's flags
             await IdleAsync();
             shiftOne = false;
         }
@@ -4111,8 +4108,7 @@ public sealed partial class M68000
         // dvum0 (212)  m_ird = m_ir; set_16l(m_da[rx], m_alue); alu_sub(m_alub, m_alue); sr_nzvc()
         //              read at m_aob                                                                  4
         Set16L(rx, _alue);
-        AluSub16(_alub, _alue);
-        SrNzvc();
+        Alu(AluRow.R1, AluColumn.Two, _alub, _alue);          // dvum0 — alu_sub(divisor, quotient), sr_nzvc
         await TrailingFetchAsync();
     }
 
@@ -4168,8 +4164,8 @@ public sealed partial class M68000
         _alub = operand.Value & 0xFFFF;
         _alue = dividend & 0xFFFF;
         at = _alub << 16;
-        AluAnd16(_alub, 0xFFFF);
-        SrNzvc();
+        _aluWidth = 1;                                    // i=.w — every cell below is the word form
+        Alu(AluRow.R1, AluColumn.One, _alub, 0xFFFF);     // dvs02/dvs01 — alu_and(divisor, 0xffff)
         await IdleAsync();
 
         // dvs03 — three cases in one branch: zero divisor (the exception), negative divisor (the dividend
@@ -4180,8 +4176,7 @@ public sealed partial class M68000
         // dvs03 (0c9)  m_t = (m_isr & SR_Z) ? 2 : (m_isr & SR_N) ? 1 : 0; alu_sub(m_alub, 0x0000)
         //              sr_nzvc(); else if(m_t == 1)                                                   2
         int sign = Branch(BranchCondition.Nz1).Value;
-        AluSub16(_alub, 0);
-        SrNzvc();
+        Alu(AluRow.R1, AluColumn.Two, _alub, 0);
         await IdleAsync();
 
         if (sign == 2)
@@ -4228,8 +4223,7 @@ public sealed partial class M68000
         FtuConstant(15);
         AuEqualsFtu();
         AuPlusOne();
-        AluAnd16(High16(dividend), 0xFFFF);
-        SrNzvc();
+        Alu(AluRow.R1, AluColumn.One, High16(dividend), 0xFFFF);
         await IdleAsync();
         goto dvs06;
 
@@ -4240,7 +4234,7 @@ public sealed partial class M68000
         //
         // dvs06 (176)  m_t = m_isr & SR_N; alu_sub(m_da[rx], 0x0000)                                  2
         flag = Branch(BranchCondition.N).Level;
-        AluSub16(dividend, 0);
+        Alu(AluRow.R1, AluColumn.Two, dividend, 0);   // dvs06 — alu_sub(dividend, 0), mask 0
         await IdleAsync();
         if (flag)
         {
@@ -4249,8 +4243,7 @@ public sealed partial class M68000
 
         // dvs07 — positive dividend: the ordinary overflow test, high half minus divisor.
         // dvs07 (042)  alu_sub(m_alub, m_at); sr_nzvc()                                               2
-        AluSub16(_alub, at);
-        SrNzvc();
+        Alu(AluRow.R1, AluColumn.Two, _alub, at);
         await IdleAsync();
         goto dvs08;
 
@@ -4261,14 +4254,13 @@ public sealed partial class M68000
         //
         // dvs10 (0c2)  m_alue = m_aluo; alu_subc(high16(m_da[rx]), 0x0000)                            2
         _alue = _aluo;
-        AluSubC16(High16(dividend), 0);
+        Alu(AluRow.R1, AluColumn.Three, High16(dividend), 0);
         await IdleAsync();
 
         // dvs11
         // dvs11 (177)  set_16l(m_at, m_aluo); alu_sub(m_alub, m_aluo); sr_nzvc()                      2
         at = Set16L(at, (ushort)(_aluo));
-        AluSub16(_alub, _aluo);
-        SrNzvc();
+        Alu(AluRow.R1, AluColumn.Two, _alub, _aluo);
         await IdleAsync();
 
     dvs08:
@@ -4277,8 +4269,7 @@ public sealed partial class M68000
         //
         // dvs08 (216)  m_t = m_isr & SR_C; alu_and(m_at, 0xffff); sr_nzvc()                           2
         flag = Branch(BranchCondition.C).Level;
-        AluAnd16(at, 0xFFFF);
-        SrNzvc();
+        Alu(AluRow.R1, AluColumn.One, at, 0xFFFF);
         await IdleAsync();
         if (!flag)
         {
@@ -4299,7 +4290,7 @@ public sealed partial class M68000
         //
         // dvs09 (295)  m_au = m_au - 1; alu_sla0(m_aluo)                                              2
         AuMinusOne();
-        AluSla(0);
+        Alu(AluRow.R1, AluColumn.Four, _aluo);
         await IdleAsync();
 
     dvs0c:
@@ -4311,8 +4302,7 @@ public sealed partial class M68000
         //              sr_nzvc()                                                                      2
         flag = Branch(BranchCondition.Auz).Level;
         at = Set16L(at, (ushort)(_aluo));
-        AluSub16(_alub, _aluo);
-        SrNzvc();
+        Alu(AluRow.R1, AluColumn.Two, _alub, _aluo);
         await IdleAsync();
         if (flag)
         {
@@ -4339,7 +4329,7 @@ public sealed partial class M68000
         // dvs0a — the shift with a 1 at the bottom: the subtraction stood, so this quotient bit is a 1.
         // dvs0a (2d4)  m_au = m_au - 1; alu_sla1(m_aluo)                                              2
         AuMinusOne();
-        AluSla(1);
+        Alu(AluRow.R1, AluColumn.Six, _aluo);
         await IdleAsync();
         goto dvs0c;
 
@@ -4348,8 +4338,7 @@ public sealed partial class M68000
         // the 0-in shift at dvs09.
         //
         // dvs0f (294)  alu_and(m_at, 0xffff); sr_nzvc()                                               2
-        AluAnd16(at, 0xFFFF);
-        SrNzvc();
+        Alu(AluRow.R1, AluColumn.One, at, 0xFFFF);
         await IdleAsync();
         goto dvs09;
 
@@ -4377,7 +4366,7 @@ public sealed partial class M68000
         // dvs13 — the last bit was a 1: the subtraction stands, and its quotient bit is shifted in.
         // dvs13 (254)  set_16l(m_at, m_aluo); alu_sla1(m_aluo)                                        2
         at = Set16L(at, (ushort)(_aluo));
-        AluSla(1);
+        Alu(AluRow.R1, AluColumn.Six, _aluo);
         await IdleAsync();
         goto dvs14;
 
@@ -4388,7 +4377,7 @@ public sealed partial class M68000
         //
         // dvs12 (214)  m_au = m_au - 1; alu_sla0(m_aluo)                                              2
         AuMinusOne();
-        AluSla(0);
+        Alu(AluRow.R1, AluColumn.Four, _aluo);
         await IdleAsync();
         goto dvs14;
 
@@ -4402,8 +4391,7 @@ public sealed partial class M68000
         AuEqualsAt();
         // the remainder's sign, read off the working register's high word; then the quotient's,
         // read off the dividend's own sign. Those two bits are the whole of the epilogue's decision.
-        AluAnd16(at >> 16, 0xFFFF);
-        SrNzvc();
+        Alu(AluRow.R1, AluColumn.One, High16(at), 0xFFFF);
         await IdleAsync();
 
         // dvs15 — `m_alub = m_alue` keeps the quotient in reach (m_alue is where the low half's tail
@@ -4414,8 +4402,7 @@ public sealed partial class M68000
         //              sr_nzvc()                                                                      2
         flag = Branch(BranchCondition.N).Level;
         _alub = _alue;
-        AluAnd16(High16(dividend), 0xFFFF);
-        SrNzvc();
+        Alu(AluRow.R1, AluColumn.One, High16(dividend), 0xFFFF);
         await IdleAsync();
         if (flag)
         {
@@ -4432,8 +4419,7 @@ public sealed partial class M68000
         // dvs16 (041)  m_t = m_isr & SR_N; set_16h(m_at, m_at); alu_and(m_alub, 0xffff); sr_nzvc()    2
         flag = Branch(BranchCondition.N).Level;
         at = (at & 0xFFFF) | ((at & 0xFFFF) << 16);            // set_16h(m_at, m_at)
-        AluAnd16(_alub, 0xFFFF);
-        SrNzvc();
+        Alu(AluRow.R1, AluColumn.One, _alub, 0xFFFF);
         await IdleAsync();
         if (flag)
         {
@@ -4447,8 +4433,7 @@ public sealed partial class M68000
         // dvs1d (0c1)  m_t = m_isr & SR_N; set_16h(m_at, m_at); alu_and(m_alub, 0xffff); sr_nzvc()    2
         flag = Branch(BranchCondition.N).Level;
         at = (at & 0xFFFF) | ((at & 0xFFFF) << 16);
-        AluAnd16(_alub, 0xFFFF);
-        SrNzvc();
+        Alu(AluRow.R1, AluColumn.One, _alub, 0xFFFF);
         await IdleAsync();
         if (flag)
         {
@@ -4465,8 +4450,7 @@ public sealed partial class M68000
         //              m_au = m_pc + 2; alu_and(m_aluo, 0xffff); sr_nzvc()                            0
         flag = Branch(BranchCondition.N).Level;
         at = Set16L(at, (ushort)(_aluo));
-        AluAnd16(_aluo, 0xFFFF);
-        SrNzvc();
+        Alu(AluRow.R1, AluColumn.One, _aluo, 0xFFFF);
         if (flag)
         {
             goto dvuma;
@@ -4479,8 +4463,7 @@ public sealed partial class M68000
         // a zero remainder is left alone (Z or N sends it to the overflow-checked exit instead).
         //
         // dvs1a (0cd)  alu_sub(m_alub, 0x0000); sr_nzvc()                                             2
-        AluSub16(_alub, 0);
-        SrNzvc();
+        Alu(AluRow.R1, AluColumn.Two, _alub, 0);
         await IdleAsync();
 
         // dvs1b
@@ -4489,7 +4472,7 @@ public sealed partial class M68000
         flag = Branch(BranchCondition.Nz2).Level;
         _alub = _aluo;
         at = Set16L(at, (ushort)(_aluo));
-        AluSub16(High16(at), 0);
+        Alu(AluRow.R1, AluColumn.Two, High16(at), 0);   // mask 0 — the sign read, no status write
         await IdleAsync();
         if (flag)
         {
@@ -4503,8 +4486,7 @@ public sealed partial class M68000
         // the remainder's sign is still to be decided.
         //
         // dvs1f (08a)  m_ir = m_irc; alu_sub(m_alub, 0x0000); sr_nzvc()                               2
-        AluSub16(_alub, 0);
-        SrNzvc();
+        Alu(AluRow.R1, AluColumn.Two, _alub, 0);
         await IdleAsync();
 
         // dvs20
@@ -4512,8 +4494,7 @@ public sealed partial class M68000
         //              m_au = m_pc + 2; alu_and(m_aluo, 0xffff); sr_nzvc()                            0
         flag = Branch(BranchCondition.Nz2).Level;
         at = Set16L(at, (ushort)(_aluo));
-        AluAnd16(_aluo, 0xFFFF);
-        SrNzvc();
+        Alu(AluRow.R1, AluColumn.One, _aluo, 0xFFFF);
         if (flag)
         {
             goto leaa2;
@@ -4530,7 +4511,7 @@ public sealed partial class M68000
         flag = Branch(BranchCondition.N).Level;
         _alub = _aluo;
         at = Set16L(at, (ushort)(_aluo));
-        AluSub16(High16(at), 0);
+        Alu(AluRow.R1, AluColumn.Two, High16(at), 0);   // mask 0 — the sign read, no status write
         await IdleAsync();
         if (flag)
         {
@@ -4551,8 +4532,7 @@ public sealed partial class M68000
         // dvs1c (251)  m_aob = m_pc; m_ir = m_irc; set_16h(m_at, m_aluo); m_au = m_pc + 2
         //              alu_and(m_alub, 0xffff); sr_nzvc()                                             0
         at = (at & 0x0000FFFF) | (_aluo << 16);
-        AluAnd16(_alub, 0xFFFF);
-        SrNzvc();
+        Alu(AluRow.R1, AluColumn.One, _alub, 0xFFFF);
         goto leaa2;
 
     dvum4:
@@ -4567,8 +4547,7 @@ public sealed partial class M68000
         //
         // dvum4 (2d1)  m_aob = m_pc; m_ir = m_irc; m_au = m_pc + 2                                    0
         // dvuma (0e6)  m_ird = m_ir; alu_over(0x0000); sr_nzvc(); read at m_aob                       4
-        AluOver();
-        SrNzvc();
+        Alu(AluRow.R1, AluColumn.Five, 0);                // dvuma — alu_over(0x0000), sr_nzvc
         await TrailingFetchAsync();
         return;
 
@@ -4647,7 +4626,7 @@ public sealed partial class M68000
         // chkr2 (153)  m_t = !(m_isr & (SR_V|SR_N)); m_pc = m_au; m_au = m_au + 2;
         //              alu_and(m_alub, 0xffff); sr_nzvc()                                             2
         bool outOfRange = !Branch(BranchCondition.Nv).Level;
-        AluAnd16(_alub, 0xFFFF);
+        AluAnd16(_alub, 0xFFFF);                // chkr2 — row 6's width pass, still a primitive
         SrNzvc();
         await IdleAsync();
 
