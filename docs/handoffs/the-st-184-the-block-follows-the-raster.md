@@ -1,119 +1,151 @@
 # 184 — the block follows the raster, and the hardware's 50 066-Hz family
 
-**Brief for the next session, 2026-12-08, written on host WSL (12th Gen i7-12700H).** The numbers below
-were taken on branch `180-mono` at **`568a266`**, after `#180` landed on `main`'s `#185` (the palette per
-pixel); they are re-taken on the tip, not inherited. `main` carries the whole #180 branch once its merge
-lands, so this tree and `main` differ only by what the next session writes.
+**Brief, 2026-12-08, host WSL (12th Gen i7-12700H, 20 cores).** Every reading below was **re-taken on the
+tip `903c127`** (`origin/main` = `db97504` + #186's two commits), in `/opt/data/the-st-wt/186-fetch-dates`,
+never inherited from the branch this file was first written on (`180-mono` at `568a266`). Since then
+#91's datapath merge and #186's View landing came in — #91 moved neither fold, and #186 changed only
+`TheST.Emulator/View/` and `check-view`'s row count (80 → 88); neither touches anything this ticket
+measures.
 
-> **The bar re-measured on the #186 tip (2026-12-08).** #186 is a View-only landing and moved nothing this
-> brief measures: `boot --frames 1400` reads `6ab0d3ca…` / `7e1efb50…`, 786, 6 207 381, and the eight
-> rows it added are `check-view`'s (88). §0 below is still executable as written.
-
-**Next ticket is #184.** It waits on nothing now: #180 delivered the mono raster it needed, and the rule
-#184 owns — *the block follows the raster* — has a measured cost stated in §"What #180 hands you".
+**Next ticket is #184.** It waits on nothing: #180 delivered the mono raster the block's other length
+needs, and the owner's instruction of 2026-12-06 ("we should also use hardware's 50 066-Hz family … and
+how it drops samples when the emulator is too slow") is the whole of the scope.
 
 ## §0 — the first thing, before any reading
 
 ```sh
-cd /opt/data/the-st-wt/184-sound-frame          # create it: git worktree add … -b 184-sound-frame main
+cd /opt/data/the-st
+git fetch origin && git log --oneline -1            # 903c127 at this writing; re-check, main moves
+git worktree add /opt/data/the-st-wt/184-sound-frame -b 184-sound-frame origin/main
+cd /opt/data/the-st-wt/184-sound-frame
 ln -sfn /opt/data/the-st/tests/680x0/mame tests/680x0/mame   # git-ignored corpus, 1 GB, shared
 ln -sfn /opt/data/the-st/tests/680x0/full tests/680x0/full
 cp -a /opt/data/the-st/roms/. roms/                          # TOS image + .sym; boot and traces need both
 export DOTNET_ROOT=/opt/data/.dotnet PATH=/opt/data/.dotnet:$PATH DOTNET_SYSTEM_GLOBALIZATION_INVARIANT=1
 dotnet build TheST.sln -c Debug && dotnet build TheST.sln -c Release
-./tools/validation-harness/bin/Debug/net11.0/validation-harness boot --frames 1400 --out /tmp/b184
-grep -E '^(digest_sha256|stream_sha256|frames_to_desktop|instructions)=' /tmp/b184/run.state
-#   expect 6ab0d3ca… / 7e1efb50…, 786, 6207381   — the blessed colour pair, the bar this ticket moves
-./tools/validation-harness/bin/Debug/net11.0/validation-harness boot --frames 1400 --monitor mono --out /tmp/b184m
-#   expect bc8a5a3e… / 914d81a2…, 776, 6080058   — the mono machine's own pair, blessed 2026-12-08
-#   (scripts/cpu-shape-check.sh's EXPECT_MONO_* — this ticket moves BOTH folds, so both bars move)
+
+H=tools/validation-harness/bin/Debug/net11.0/validation-harness
+$H boot --frames 1400 --out /tmp/b184
+grep -E '^(digest_sha256|stream_sha256|frames_to_desktop|instructions|batches)=' /tmp/b184/run.state
+#   expect 6ab0d3ca… / 7e1efb50…, 786, 6207381, 21803865   — the colour bar this ticket moves
+$H boot --frames 1400 --monitor mono --out /tmp/b184m; echo exit=$?
+grep -E '^(digest_sha256|stream_sha256|frames_to_desktop|instructions|batches)=' /tmp/b184m/run.state
+#   expect bc8a5a3e… / 914d81a2…, 776, 6080058, 25369322   — the mono pair, blessed 2026-12-08
 ```
 
 The env exports must sit in the same command string as the run. `roms/` and the corpus links are
 git-ignored; a fresh tree checks the ROMs out empty and the harness then refuses the image by sha256.
 
-## What #180 hands you
+**The mono boot exits `1`, and that is the ticket's arithmetic, not a broken tree.** Its G5 row reads
+**5 715 groups** and **1 143 `DE` records** a frame, and G6 **214 `_frclock`** over 150 frames — all
+against the **colour** catalogue (4 000 / 400 / 200), because the mono raster runs 1.428 rasters to a
+641 024-tick machine frame and its window is 400 lines, not 200. Those rows are #180's inheritance and
+**this ticket does not make them green** (they never enter its scope below); the pair the boot prints is
+the bar, and both pairs are blessed constants in `scripts/cpu-shape-check.sh` (`EXPECT_*` and
+`EXPECT_MONO_*`). Do not read the exit code as a precondition failure.
 
-- **The SM124's raster is real and painted**, 736 × 501 — the 640 × 400 picture at column 16 / row 66,
-  colour 0's mono value as the border. `SystemControlUnit.RasterNow` (public `Raster` struct:
-  `LineTicks`, `Lines`, `FirstActive`, `Active`, `Groups`, `GroupTicks`, `DeAssert`, `LineBytes`), the
-  mono constants (`MonoLineTicks 896`, `MonoLines 501`, `MonoFirstActive 66`, `MonoActive 400`,
-  `MonoGroups 10`, `MonoGroupTicks 64`, `MonoDeAssert 16`, `MonoLineBytes 80`), and `Video`'s mono paint
-  (64 px a group, MSB first, palette bypassed, colour 0's bit 0 inverting).
-- **`LineNow` and `FrameStart`** on the System Control Unit: the counter's own line, its start, and the
-  tick the frame in flight began at. Use them, never `instant % LineTicks` — a mid-frame `$FF8260` write
-  leaves the absolute grid (trap 4 below).
-- **The measured cost of the rule this ticket owns**: the machine frame is `Ticks.Frame` = 641 024 while the
-  mono raster is 448 896 = **1.428 rasters a machine frame**. On the mono boot G5 reads **5 715** groups and
-  **1 143** `DE` records a frame (1.428 × the colour catalogue), G6 reads **214** `_frclock` ticks over 150
-  frames, and the block commits 5 008 entries at 641 024 ticks while the picture commits every 448 896 — so
-  `FrameSnapshot.NamesSameFrame` is false on mono **by construction** and true on colour. Every one of those
-  numbers is the arithmetic this ticket replaces.
-- **`check-view`'s matrix** (four rows): tube × mode → raster, picture, and `Block.Count: 5_008` in all four.
-  When the block follows the raster, three of those rows change their block count (3 507 on mono) — that is
-  the ticket's own edit, and `FrameSnapshotProjection.Of` is where the count comes from (`sound.BlockCount`).
+## What the tree hands you
+
+- **The block's three sites, and the constant behind them.** `Sound.BlockEntries = (int)(Ticks.Frame /
+  StepTicks)` (`src/TheST.Machine/Chips/Sound.cs:161`, `StepTicks = 128` at :47); `PublishBlock` adds
+  `Ticks.Frame` to `_blockStart` (:920); and the chip's own frame wake is `Math.Min(_nextSample,
+  _blockStart + Ticks.Frame)` while it plays, `_blockStart + Ticks.Frame` when it is stopped (:1116,
+  :1123). `Ticks.Frame = 313 * Line` (`Clocks.cs:36`) = 641 024 — the machine frame, **not** the raster's.
+- **The raster's own frame is one expression away.** `SystemControlUnit.RasterNow` (`Raster`:
+  `LineTicks`, `Lines`, `FirstActive`, `Active`, `Groups`, `GroupTicks`, `DeAssert`, `LineBytes`)
+  gives 313 × 2 048 = 641 024 colour and 501 × 896 = **448 896** mono; ÷ 128 = **5 008** and **3 507**
+  entries exactly. `LineNow`/`FrameStart` are the counter's own origin (a mid-frame `$FF8260` write
+  leaves the absolute grid — trap 5).
+- **The census on this tip, from `/tmp/b184m`'s `run.report` and `run.state`** (mono boot, 150 frames on
+  the desktop): video groups **5 715**/frame, `DE` records **1 143**, chunks **5 715**, Timer B **572**,
+  HBL **1 431**/frame, `_frclock` **214** over 150 frames — each 1.428× the colour catalogue, because the
+  catalogue counts a raster's window and the harness divides by a machine frame.
+- **The block does not follow any of it yet**: `check-view`'s matrix rows all read `Block.Count: 5_008`,
+  and the block's frame is 641 024 by code (`PublishBlock`), while the picture commits every 448 896 on
+  mono — so `FrameSnapshot.NamesSameFrame` is false on mono **by construction** and true on colour. When
+  the block follows the raster, three of those four rows change their count (3 507 on mono) and the stamp
+  rows can assert `NamesSameFrame` on both tubes; `FrameSnapshotProjection.Of` is where the count comes
+  from (`sound.BlockCount`).
+- **The row counts to quote are this tip's**: `check-view` **88**, `check-video` **32**, `check-picture`
+  **14**, `check-palette` **13**, `check-sound` **112**. Older briefs and `validate.sh`'s comments say
+  76/80/30/13/106 — those are filing-day counts; re-read the check's own log, never the prose.
 
 ## The asks, in the order to take them
 
-**1. The raster-following block.** `Sound` commits its block at `Ticks.Frame`; make the commit's period the
-current raster's frame — 448 896 mono, 641 024 colour — and the entry count `period ÷ 128` (**3 507** mono,
-5 008 colour). The chip must ask the System Control Unit, not a constant: `RasterNow`'s `LineTicks × Lines`,
-the same one source Video uses. `BlockFirstTick` stays the frame's first tick on the raster's own grid, so
-`NamesSameFrame` becomes true in both rasters and check-view's stamp rows can assert it on mono too.
+**1. The raster-following block.** Make `Sound` commit its block on the **current raster's** frame —
+`RasterNow.LineTicks × Lines`, the same one source Video uses — and the entry count that period ÷ 128
+(**3 507** mono, 5 008 colour). `BlockFirstTick` stays the frame's first tick on the raster's own grid, so
+`NamesSameFrame` becomes true in both rasters. The chip must ask the System Control Unit (a public
+accessor already exists), never a second constant.
 
-**2. The 50 066-Hz family.** `SampleRates` is ADR 0001's 6 250/12 500/25 000/50 000; the hardware's is
-**6 258 / 12 517 / 25 033 / 50 066** (`8 010 613 ÷ 160`), so the model is 0.133 % slow in pitch and tempo.
-The ticket's recommended route is (a): a **32.32 accumulator inside the chip**, `period = 639.16` ticks a
-sample and a 250 331 Hz PSG grain — one oscillator, no second timebase. `check-clocks` (G4) and
+**2. The 50 066-Hz family.** `SampleRates` is ADR 0001's `6 250 / 12 500 / 25 000 / 50 000`
+(`Clocks.cs:93`); the hardware's is **6 258 / 12 517 / 25 033 / 50 066** — the board's 8.010613 MHz
+oscillator over 1 280/640/320/160 (`research/memory-bus-slots.md`'s rate table, `derived` from Hatari
+`src/dmaSnd.c:215-218` and the repo's `02-…:882-887`), so the model is **0.133 % slow in pitch and
+tempo**. Take route (a) as the ticket proposes: a **32.32 accumulator inside the chip**, `period = 639.16`
+ticks a sample and a 250 331 Hz PSG grain — one oscillator, no second timebase. `check-clocks` (G4) and
 `check-sound`'s D2 (1 003.0 words a colour frame at 50 066) are the rows that move.
 
 **3. The host seam.** `TheST.Emulator` resamples the published block to the host rate with the same
 accumulator, and on overrun **drops the block, resyncs and reports the drop as a counted, named event**
-(Hatari's `Sound_BufferIndexNeedReset` + its log line; `design/sound-path.md` §2.4's "analog tail" grows a
-resampler). One row for the resampler's ratio, one for the drop-and-resync.
+(Hatari's `Sound_BufferIndexNeedReset` and its `Log_Printf` line; `design/sound-path.md` §2.4's "analog
+tail" grows a resampler). One row for the ratio, one for the drop-and-resync.
 
-**4. The prose.** `design/sound-path.md` §2.3 (the block's raster, replacing #180's "which raster the block
-carries is #184's"), §4.2 and §8's rate rows; `design/video.md` §10.4's last paragraph (the 1.428 sentence
-becomes "closed in #184"); the book's 3.1 §5 divergence row for the 0.133 % stops being true and the list
-loses a row.
+**4. The prose.** `design/sound-path.md` §2.3 (the block's raster, replacing the sentence that says the
+raster is this ticket's), §4.2 and §8's rate rows; `design/video.md` §10.4's last paragraph (the 1.428
+sentence becomes "closed in #184"); the book's 3.1 §5 divergence row for the 0.133 % stops being true
+and the list loses a row.
 
-**5. The bar's two pairs.** The block's stamps and entries move the record stream, so **both** boots
-change, and both are gated bars now (`scripts/cpu-shape-check.sh`: `EXPECT_DIGEST/STREAM/DESKTOP` for colour,
-`EXPECT_MONO_*` for the SM124 — blessed 2026-12-08). Post both pairs with their counts and
-`frames_to_desktop` and ask for the bless, exactly as #173 asked. Expect the fold to move *together* on
-both tubes: the block is one chip and its schedule is the ticket's own change.
+**5. The rows and the bar.** A new `check-<name>` for the resampler (the `check-palette` shape: a
+`Program.cs` `case`, its `usage:` line, a `validate.sh` row) — do not add to `check-video`'s or
+`check-picture`'s counts. The block's stamps and entries move the record stream, so **both** boots change:
+post both pairs with their counts and `frames_to_desktop` and ask for the bless, exactly as #173 did.
+Expect the fold to move *together* on both tubes: the block is one chip and its schedule is the ticket's
+own change.
 
 ## Traps
 
 1. **`Ticks.Frame` is not mode-dependent and must not be made so.** It is the machine's frame (ADR 0001,
-   #173). The block *follows the raster*; the machine frame stays 641 024 and `SnapshotProjection`'s
-   block-vs-picture comparison becomes a real comparison instead of a coincidence.
-2. **The goldens are three kinds, and only one is the session's.** The scripted traces' goldens
-   (`scu-scripted`, `mfp-scripted`) are the session's to re-bless with the summary quoted; the canonical
-   boot pair is the owner's. A change in `Sound`'s commit period may move **both** scripted traces through
-   the record `seq` column — read `ChipTrace`'s divergence block before assuming a rate row did it.
-3. **`check-video`'s 30 rows and `check-picture`'s 13 are quoted baselines.** Add a `check-<name>` of its own
-   for the resampler (the `check-palette` shape: `Program.cs` case + `usage:` line + a `validate.sh` row).
-4. **G8 is marginal on this host and red on the parent too.** #180 measured 7 interleaved pairs: parent
-   6.60–8.32 ms, its tree 6.58–6.97, budget 6.68 — so a lone red G8 says nothing. Alternating Release pairs
-   with the load average beside each reading is the only honest series; never soften the budget.
-5. **A `$FF8260` write is now reachable from the bus** (#180 fixed a mode register read at the wrong byte),
-   so software can select a raster mid-run — and a raster change mid-line leaves the counter's origin off
-   the absolute grid. `LineNow`/`FrameStart` exist for that; a consumer that re-derives `instant % LineTicks`
+   #173). The block *follows the raster*; the machine frame stays 641 024, and the snapshot's
+   block-versus-picture comparison becomes a real comparison instead of a coincidence.
+2. **The goldens are three kinds, and only one is the session's.** The scripted traces (`scu-scripted`,
+   `mfp-scripted`) are the session's to re-bless with the summary quoted; the canonical boot pair is the
+   owner's. A change in `Sound`'s commit period can move **both** scripted traces through the record `seq`
+   column — read `ChipTrace`'s divergence block before assuming a rate row did it.
+3. **`check-video`'s 32 rows and `check-picture`'s 14 are quoted baselines** (measured on this tip), and
+   so are `check-view`'s 88 and `check-sound`'s 112. A count that moves for a stated reason is a
+   measurement; one that moves silently reads as a regression.
+4. **G8 is marginal on this host and red on the parent too.** #180 measured seven interleaved pairs:
+   parent 6.60–8.32 ms, its tree 6.58–6.97, budget 6.68 — and #186's gate read 7.76 with the parent at
+   8.10 / 8.46 / 8.00 under a sibling session's load. Alternating Release pairs with the `loadavg` beside
+   each reading is the only honest series; never soften the budget, and quote a red row with its parent.
+5. **A `$FF8260` write is reachable from the bus** (#180 fixed a mode register read at the wrong byte), so
+   software selects a raster mid-run — and a raster change mid-line leaves the counter's origin off the
+   absolute grid. `LineNow`/`FrameStart` exist for that; a consumer that re-derives `instant % LineTicks`
    lands in the neighbouring line.
-6. **The mono desktop is drawn in inverse video.** EmuTOS writes `$FF8240 = $0FFF`, so the Shifter inverts and
-   the screen RAM's set bits are the **black** pixels. `check-picture`'s mono row (all 256 000 compared, 0
-   differing) is the shape to copy for any picture comparison on the boot's own bytes.
-7. **The mono boot reaches the desktop at frame 776**, ten frames before colour, and its `--frame-out` is a
-   736 × 501 PPM (#180 taught `--frame-out` to write the raster's own size; the picture inside it is
-   640 × 400 at column 16 / row 66).
+6. **The mono desktop is drawn in inverse video.** EmuTOS writes `$FF8240 = $0FFF`, so the Shifter inverts
+   and the screen RAM's set bits are the **black** pixels. `check-picture`'s mono row (every pixel of the
+   screen's own bytes compared) is the shape to copy for any picture comparison on the boot's own bytes.
+7. **The mono boot reaches the desktop at frame 776**, ten frames before colour, and its `--frame-out` is
+   a 736 × 501 PPM (the picture inside it is 640 × 400 at column 16 / row 66).
+8. **A silent chip still owes the block wake.** `_blockStart + Ticks.Frame` is the stopped chip's one
+   wake; a raster-following period makes that wake 448 896 ticks on mono and 641 024 on colour, so both
+   the woken and the stopped branches move — and the published block must still turn over even when
+   nothing plays (`design/sound-path.md` §6.1's fourth event).
 
 ## Reading list
 
-- `src/TheST.Machine/Chips/Sound.cs` (the block commit, the 128-tick entry, `BlockFirstTick`), `Ticks.cs`.
-- `design/sound-path.md` §2.3's 2026-12-08 correction (which raster the block carries is this ticket's),
-  §4.2, §8.
-- Hatari `src/sound.c` (`Sound_Update`, `FreqRatio = (((int64_t)rate) << 32) / nAudioFrequency`,
-  `Sound_BufferIndexNeedReset`) and `src/includes/sound.h` (`6258, 12517, 25033, 50066`).
-- `design/video.md` §10.4's closing paragraph and `research/memory-bus-slots.md` §1 for the mono line.
-- `tools/validation-harness/CheckView.cs`'s matrix rows and `src/TheST.Emulator/View/FrameSnapshot.cs`.
+- `src/TheST.Machine/Chips/Sound.cs` (the block publish, `BlockEntries`, `StepTicks`, `Rate`, the
+  requester's dates), `src/TheST.Machine/Clocks.cs` (`Ticks.Frame`, `SampleRates`, `SampleRate`).
+- `design/sound-path.md` §2.1–§2.3 (the 250 kHz grid, the 5 008-entry block, the frame contract and its
+  2026-12-06 correction), §4.2 (the sample clock), §6.1 (the run grain, the fourth event), §8.1 (D2) and
+  §8.3 (the pair the frame wake moves).
+- `research/memory-bus-slots.md`'s rate table (the 6 258 / 12 517 / 25 033 / 50 066 family and the slot
+  cost per line) and `research/standard-parts-implementation.md` §4.2 (the 8.010613 MHz oscillator).
+- Hatari: `src/dmaSnd.c:215-218` (`DmaSndSampleRates_STE`), `src/sound.c` (`Sound_Update`,
+  `FreqRatio = (((int64_t)rate) << 32) / nAudioFrequency`, `Sound_BufferIndexNeedReset`),
+  `src/falcon/crossbar.c:208-211` and `src/gui-sdl/dlgSound.c` for the four figures as text.
+- `design/video.md` §10.4's closing paragraph, `research/memory-bus-slots.md` §1 for the mono line, and
+  `tools/validation-harness/CheckView.cs`'s matrix rows with `src/TheST.Emulator/View/FrameSnapshot.cs`.
+- `docs/handoffs/the-st-186-after-the-four-fetch-dates.md` — the session just before, and the spike's
+  measurement method (four alternating Release pairs, the paired delta, the load quoted beside it).
