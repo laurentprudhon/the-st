@@ -1,21 +1,20 @@
-# `the-st` — `#91` the datapath, remainder: the shifts and BCD, the two family-sized halves
+# `the-st` — `#91` the datapath: closed — the matrix is whole, and the residue is #92's and #93's
 
-**Numbers** taken 2026-12-07 on branch `91-datapath`, tip `b0d2c42`, off `main`'s `a9eadfa`. Debug, from
-the tree root.
-**Read first**: `the-st-91-after-the-cells.md` — the five families that landed this session, the seven
-findings beside them, the G8 table per run and the bar. This file is the *program* for what that one did not
-touch: §2.5 of the original brief, the shifts and BCD.
-**Next ticket**: `#91`'s remainder, §2 below. `#93` (the exception logic) is the only other unblocked row, and
-`#92` waits for the ALU to say what `DCR` has to be.
+**Numbers** re-taken 2026-12-08 on branch `91-datapath`, tip `074f1a9`, off `main`'s `a9eadfa`. Debug,
+from the tree root.
+**Read first**: `the-st-91-after-the-shifts.md` — this session's two slices (the eight shift families and
+BCD), the seven findings beside them, the G8 table per run and the census. This file is no longer a
+program; it is the ticket's closing state.
+**Next ticket**: `#93` (the exception logic) is unblocked and untouched, and **`#92` is unblocked too** —
+it waited for the ALU to say what `DCR` has to be, and §1 is that answer.
 
-## 0. The one thing first
+## 0. What to do in a fresh session
 
-The branch exists — **do not create a worktree**, eighteen commits are on it and the matrix plus five
-families are landed.
+The branch exists with 24 commits and every slice of the ticket is on it. Do not create a worktree.
 
 ```bash
 cd /opt/data/the-st-wt/91-datapath
-git log --oneline -1                       # b0d2c42
+git log --oneline -1                       # 074f1a9
 export DOTNET_ROOT=/opt/data/.dotnet PATH=/opt/data/.dotnet:$PATH DOTNET_SYSTEM_GLOBALIZATION_INVARIANT=1
 dotnet build TheST.sln -c Debug            # Build succeeded, 0 warnings
 H=tools/validation-harness/bin/Debug/net11.0/validation-harness
@@ -25,188 +24,84 @@ $H cpu-tests --corpus mame                 # 317,500 / 317,500 state; exact-cloc
 $H boot --frames 800                       # 92d362bc… / 524c2002…, desktop executed 787
 ```
 
-Green before you touch it: a red one means you broke it. **Export the env inside the same command string as
-the run** — a new shell and a `background=true` call do not inherit a previous call's `export`, and the
-harness then dies with "You must install .NET".
+Green before you touch it: a red one means you broke it. Export the env inside the same command string as
+the run.
 
-The campaign's verdict is `scripts/cpu-shape-check.sh a9eadfa` — four rows. Its G8 row needs the protocol in
-§3, not one run, and its folds row judges the script's own `--frames 1400` boot (`abaa6970…`/`781ad6cc…`,
-desktop 787), never the `--frames 800` pair §0 quotes.
+The branch is local and there is no PR: push `91-datapath` and open one with the two after-records' tables
+if the owner wants it reviewed — the campaign's rule is that `main` is his to move, and the gate's G8
+absolute is red on this host for both trees anyway (`#176`).
 
 ## 1. What the tree hands you
 
-**The matrix, and now the families that ask it.** `M68000.ControlStores.cs` holds the 16 rows and 8 columns
-as `AluRow`/`AluColumn`, the 25-operation set as `AluOp`, `AluCell(row, column)` as one switch (128 cells, 93
-with a body), `Alu(row, column, a, b, finish, inhibitCcr)`, `AluWide(row, source, destination, inhibitCcr,
-column, chain)` (a long's two cells), `RunCell(op)`, `FlagWrite(mask, clearOnlyZ)`, `Arith`/`Logic`/`Extend`
-and `Decode.AluRowOf(op)` for the row PLA.
+**The matrix is whole.** `M68000.ControlStores.cs` holds 16 rows × 8 column lines as `AluRow`/`AluColumn`,
+`AluCell(row, column)` as one switch, `Alu(row, column, a, b, finish, inhibitCcr)`, `AluWide(…)` (a long's
+two cells), `RunCell(op)`, `FlagWrite(mask, clearOnlyZ)`, and the operation bodies `Arith`, `Logic`,
+`Extend`, `ShiftCell` and `Bcd`. **Every one of the 26 `AluOp` members has a body**, so `RunCell`'s
+`default: throw` is unreachable — it stays as the rule that an unwired cell says so.
 
-**No script writes a status bit by hand any more.** The census, re-derived on this tip:
+The eight shifts are `ShiftCell` (one place a microcycle; the last turn's flags are the instruction's);
+BCD is `Bcd` (one cell, the dump's `arx` clear-only Z). `Shift`/`ShiftKind` — the whole-count helper this
+ticket twice wrote around — are deleted, and the eight families' blocks now read as three shapes of the
+listing each (memory form, word/byte, long).
+
+**The census, re-derived on this tip:**
 
 | where | sites | what |
 |---|---|---|
-| `M68000.Scripts.cs` | **0** | was 10 — the single-operand pair, `MOVE`'s NZ, `ADDX`/`SUBX`, `TAS`, `SWAP`, `EXT`, `MOVEQ` all take their cells now |
-| `M68000.Scripts.cs` | 42 | `SrNzvc`/`SrNzvcU` — the MUL/DIV loops' per-state latch copies (36 + 6). **Not the matrix's job**: those loops write the latch once per microcycle, and that is the mechanism those families have. `SWAP`'s `SrNzU` was the last other claimant and is gone |
-| `M68000.Instructions.cs` | 28 | the legacy `LineB/C/D` and `Misc` handlers — #89's and #92's to dissolve. `SetExchangeFlags` still lives here (`:669`, `:1318`) and does not die with this ticket |
-| `M68000.cs` | 5 | the chip's own paths (the boundary, the exception), not an instruction's ALU |
+| `M68000.Scripts.cs` | **0** | raw `_d[…] =`, a register half written by hand, `SetLogicFlags`/`SetAddFlags`/`SetSubFlags`/`SetExchangeFlags` |
+| `M68000.Scripts.cs` | 34 | `SrNzvc`/`SrNzvcU` (28 + 6), all inside the MUL/DIV loops — those loops' per-state latch copy, not the matrix's job (was 42) |
+| `M68000.Scripts.cs` | 90 | `Alu(…)`/`AluWide(…)` call sites (was 27) |
+| `M68000.Instructions.cs` | 28 | the legacy `LineB/C/D` and `Misc` handlers — #89's and #92's to dissolve; `SetExchangeFlags` lives there still |
+| `M68000.cs` | 5 | the chip's boundary and exception paths |
 
-**What the landed families established, so the next one does not re-derive it:**
+**What #92 wants from the ALU, which now exists:** `AluRow`/`AluColumn`/`AluCell` and `Decode.AluRowOf(op)`
+give `DCR`'s answer as a row/column pair instead of a five-kind enum. `AluLong` still exists and `Decode.A2`
+still answers with it — the legacy handlers use it. Nothing new should be keyed on it.
 
-- the block's table is `(row, column, second operand, chain?)` in one place — `SingleOperandCell` — not five
-  special cases at the call site;
-- **the column, not the row, decides whether the flags move**: `TST` and `MOVE` ride column 1, the width
-  pass, where the same operation also writes the flags;
-- **`AluWide`'s two passes are not symmetric.** The destination is halved only when it is a value and not a
-  mask (`TST`'s second pass keeps its `0xffff`); the second pass's column is 3 for rows 2/5/6/10/12 and 2 or
-  1 otherwise; `chain` is the `arx` rows' `_u` on the **first** pass too (NEGX.l, ADDX.l, SUBX.l);
-- a cell with no body **throws**. That is how an unwired cell says so — keep it, and wire families one at a
-  time. Do not add a silent default;
-- **`AluLong` (the five-kind enum) is still being retired.** `Decode.A2` answers with it and the legacy
-  handlers use it. Do not add to it and do not key anything new on it: the **row** is the cells' key.
+## 2. What is left, and it is not this ticket's
 
-**Landed beside the matrix** (do not re-do): the constants ROM (`AuConstant`, `AuPlus(AuConstant)`,
-`ConstInstructionSize(index, size)`, `FtuConstant(int)`); the data file's write port (`SetD(rx, v)`,
-`SetD(rx, v, size)`, `SetAbh`/`SetAbl`, `AluPair()`, zero raw `_d[…] =` in `Scripts.cs`); the six lanes.
+- the legacy handlers' 28 sites (`M68000.Instructions.cs`) — #89's and #92's shape;
+- the MUL/DIV loops' 34 latch copies — the loops' own mechanism (the earlier count of 42 included the eight
+  memory shifts' `SrNzvc`, which this session's width pass absorbed);
+- the chip's 5 sites (`M68000.cs`);
+- the G8 **absolute** (6.66 ms), which both trees read above on this host — `#176` is open on it.
 
-## 2. The asks, in the order to take them
+## 3. The bar
 
-One commit per slice, the corpus both columns as the witness, G8 pooled at the end (§3). Both asks are
-**family-sized**: they change *how* the family computes, not just where its flags come from, so neither is a
-cell swap with a mechanical diff.
+`decode-golden` 65 536/65 536 · `decode-vectors` 60 167/60 167 (5 369 runtime) · census 0 / 0 · MAME
+**317 500/317 500 state and exact-clock**, 127 files · `boot --frames 800` **`92d362bc…`/`524c2002…`**,
+desktop executed 787 (sampled 789) · the gate's own folds `abaa6970…`/`781ad6cc…` (its `--frames 1400`
+boot, desktop 787, 39 077.2 pops a frame) · `cpu-surface` PASS (frozen) · G8 **delta inside the bar**
+(nine pairs on `1302cfb` pooled to +0.13 ms, range −2.29…+1.01 — a sign flip, so under this host's floor)
+and **absolute red on both trees** (7.2–8.3 ms over the run against 6.66).
 
-### 2.1 The eight shift families — column 4, one bit per microcycle
+## 4. Traps, kept for whoever touches a cell next
 
-`Scripts.cs` computes a whole shift at once in `Shift(value, count, size, ShiftKind, left)` (`~5650`), and
-each family calls it once (`asl` at `~4902`/`~4933`/`~4966`, `asr` at `~4794`/`~4825`/`~4858`, `lsl`/`lsr` at
-`~5000`–`~5182`, `roxl`/`roxr` at `~5227`–`~5399`, `rol`/`ror` at `~5443`+ — eight methods, each with a
-memory form, a `Dn` form and a count-in-a-register loop). The die does **one place per microcycle** through
-`ALUO:ALUE`, and the clocks are scripted independently of the value.
+1. **A cell's flags are not the operation's flags.** The mask decides: `rol`/`ror` set `X|C` in the cell and
+   their mask has no X; `asl` keeps V from the status word; `Abcd`/`Sbcd` are asked with `finish: true` for
+   the dump's `arx` clear-only Z. Write the body from `m68000.h` and let the mask filter it.
+2. **The `i=` field names a width, but its long *variant* exists for the eight shifts only** — `srrl5`'s
+   `alu_and` is the word form on a long state.
+3. **Three merges, three orders**: `AluWide`'s (`_aluo` high), the shifts' (`_alue` high), `AluPair`'s
+   (`_aluo` high — the multiply's accumulator). Copy the one the listing names.
+4. **A shift run is a loop of cells and the clocks are the loop's.** Do not restore a whole-count helper:
+   it would be right on the corpus and wrong against the listing, which is what this ticket exists to end.
+5. **The clock column cannot see a flag.** This ticket's broken cuts ran 317 500 exact clocks and were red
+   on state alone.
+6. **`runs/` is git-ignored and the gate stamps the tree mid-run** — commit before running it, and do not
+   edit while it runs. Its G8 row reads the host: quote the parent's absolute beside the child's before
+   calling anything a regression, and check `ps -eo pcpu,args --sort=-pcpu | head` first.
+7. **`research/vendor` is not git-ignored** (only its `m68000/` contents are): stage explicit paths.
 
-Derived from the dump this session (`scripts/microcode-walk.py --op …`), so write it into the commit and the
-record, not into a comment nobody checks:
+## 5. Reading list
 
-| family | listing | row | column | mask |
-|---|---|---|---|---|
-| ASL | `0xe320` | R3 | 4 | XNZVC |
-| ASR | `0xe020` | R2 | 4 | XNZVC |
-| LSL | `0xe128` | R4 | 4 | XNZVC |
-| LSR | `0xe028` | R5 | 4 | XNZVC |
-| ROL | `0xe138` | R9 | 4 | NZVC |
-| ROR | `0xe038` | R10 | 4 | NZVC |
-| ROXL | `0xe130` | R11 | 4 | XNZVC |
-| ROXR | `0xe030` | R8 | 4 | XNZVC |
-
-Each family's block also opens with the **width pass at column 1** (`m=.nzvc`, the operand's flags before the
-first shift). Ten `RunCell` arms still throw — `asl`, `asr`, `lsl`, `lsr`, `rol`, `ror`, `roxl`, `roxr` and
-the two BCD ops — so the eight shifts and §2.2's three instructions are exactly the unwired half of the
-matrix. The count-in-a-register loop is where the per-microcycle shape shows: its loop state is the column-4
-cell, and the flags of the *last* iteration are the instruction's.
-**Witness**: the `ASL`/`ASR`/`LSL`/`LSR`/`ROL`/`ROR`/`ROXL`/`ROXR` files (426 each), then the corpus.
-
-### 2.2 BCD — three instructions, two cells each, and a FINDINGS row beside them
-
-`alu_abcd8`/`alu_sbcd8` are two operations the corpus pins: `§10.3` says those flags were **black-box
-measured**, so they land as cells only with a FINDINGS row recording that the source is the corpus and not
-the manual. Derived this session:
-
-| instruction | listing | cells |
-|---|---|---|
-| ABCD | `0xc108` | R3 column 2 (`a=alub`, `d=dbin`), then R3 column 3 with `finish` |
-| SBCD | `0x8108` | R9 column 2, then R9 column 3 with `finish` |
-| NBCD | `0x4800` | R9 column 2 (`a=operand`, `d=0`), then R9 column 3 with `finish` |
-
-The second pass takes the **first pass's `_aluo`** as its `a` — the decimal adjust nibble by nibble lives
-between the two, which is why `BcdCore` (`M68000.Instructions.cs`) is one routine for all three and why the
-cells alone do not replace it. Wire the flags first (two cells, the result still `BcdCore`'s), then decide
-whether the core's body survives as the cell's body.
-**Witness**: `ABCD`/`SBCD`/`NBCD` (128/128/50 records), then the corpus.
-
-### 2.3 What is **not** this ticket
-
-- The legacy handlers' 28 sites (`M68000.Instructions.cs`) — #89's and #92's shape. Converting their flag
-  calls here would put a third spelling of the same rule inside a file #92 rewrites.
-- The MUL/DIV latch copies (42 in `Scripts.cs`) — the loops' own mechanism.
-- The chip's 5 sites (`M68000.cs`).
-
-## 3. The bar, and how to read the G8 row
-
-`decode-golden` 65 536/65 536 · `decode-vectors` 60 167/60 167 (5 369 runtime) · census
-(`python3 scripts/decode-illegal-census.py`) 0/0 · MAME **317 500/317 500 state and exact-clock**, 127 files ·
-`boot --frames 800` **`92d362bc…`/`524c2002…`**, desktop executed 787. None of these may move: a moved fold is
-a bug in the diff, not a re-bless to ask for. The gate's own folds row is `abaa6970…`/`781ad6cc…` (its
-`--frames 1400` boot, desktop 787, 39 077.2 pops a frame) — quote it, never the 800-frame pair, when the
-sentence is about the gate.
-
-The shape check's four rows: corpus, folds, G8, interface. `cpu-surface` is frozen (ADR 0015 §1) and
-`tools/cpu-dissection/gen.py` + a Release build of both variants is the interface row — a datapath that needs
-a new public property has left the manual's surface.
-
-**G8 needs three runs.** It judges the median of three interleaved Release pairs against `parent + 0.3 ms`
-on the **desktop window** (149 frames a side), and one run decides nothing below ~0.35 ms on this host: the
-shifts' cell may move real work, so a delta the instrument can see is possible — but §3's rule still holds,
-because the *host* is the noise floor. On `b0d2c42` the three runs read +0.14, +0.09 and +0.22, and the nine
-pairs pooled to **+0.14 ms** with a range of −0.02…+0.58 — the same binary on both ends of it.
-
-So: **three runs, pool the nine pairs, quote the pool with its range.** A single FAIL is a draw, not a
-finding; a single PASS is not proof either. **Read the parent's absolute against the budget before the
-delta** — a red absolute the parent shares is a host datum (the bar's own question is #176). And check the
-box is yours first: `ps -eo pid,pcpu,args --sort=-pcpu | head` — this ticket's first +0.35 was another
-worktree's `validation-harness boot --frames 1400` holding a core. **Do not edit the tree while the check
-runs**: its stamp reads a dirty tree as "the numbers are not a commit's".
-
-## 4. Traps, as this tree has paid for them
-
-1. **A brief's per-family table is a hypothesis until the *long* form is walked.** `EXT` is one row with two
-   different cells — `ext` at column 2 for `.w`, `and` at column 3 for `.l` — and the wrong one is silent on
-   the word form (16 corpus records). The shifts have the same shape of trap: the *memory* form's block is
-   not the register form's.
-2. **The clock column cannot see a flag.** Both of this session's broken cuts ran 317 500/317 500 exact
-   clocks and were red on state alone (2 491/2 500, 1 702/2 500). Grade on `sr` first.
-3. **`AluWide`'s passes are not symmetric** — mask vs value for the destination, `_u` on the first pass,
-   column 3 only for rows 2/5/6/10/12. Read its doc before adding the sixth caller.
-4. **`_aluo` and `_alue` are sixteen bits and the pair's order is semantics.** One wrong `High16` in
-   `AluPair` took **3 047** MULU/MULS records red; `AluPair()` is the only place that order is written. The
-   shift families read the pair in place, so this is their trap too.
-5. **The carry out of the top bit needs a width above the operand's.** `(wide & ~mask)` is right at 8 and 16
-   bits and silently wrong at 32 — `Arith` sums in a `ulong` and tests `(wide >> bits) & 1`; do not
-   "simplify" it back.
-6. **A flag rule a cell cannot hold gets a FINDINGS row, not a widened cell.** BCD is the case that will need
-   one: its flags are the corpus's, not the manual's.
-7. **The two-cell long is the owner's ruling** (2026-12-06): the die's shape stays, and a marginal G8 reading
-   is measured rather than traded for. Do not restore a one-pass form to green a row.
-8. **The row is the instruction word's PLA** (`Decode.AluRowOf`). A second selector keyed on a script's own
-   local is the table #78 refused.
-9. **`Set16H`/`Set16L` stay the only accessors for a half**; a coupler names which lane carried a write, never
-   a second path to one field.
-10. **`research/vendor` is not git-ignored** (only `research/vendor/m68000/` is), so `git add -A` stages the
-    worktree's symlink. Stage explicit paths.
-11. **Commit each verified slice at once.** This worktree shares `/opt/data/the-st` with other sessions, and a
-    sibling's `git commit -a` sweeps uncommitted edits into its own commit.
-
-## 5. Housekeeping, one line each
-
-- The skill `the-st-68000-core`'s **SKILL.md is 101 KB and refuses patches** (100 k limit): it needs
-  splitting into `references/` before anything lands there. This ticket's lessons went to
-  `references/alu-matrix.md` and `references/datapath-tables.md`, which `skill_view` lists — extend those.
-  One sentence in `SKILL.md` (~371, "`M68000.Micro.cs` needed `SrNzU`") is now false and **cannot be
-  patched until the split**: `SrNzU` is deleted (`b0d2c42`) and the high word's pass is a cell.
-- `research/m68000-silicon-implementation.md` §10.1's "+8" is fixed (`4dddaf9`); nothing else in that file is
-  known to be stale, but nothing re-read it either.
-- The branch is local, no PR. If the owner wants one, push `91-datapath` and open it with the after-records'
-  tables; the campaign's rule is to land on a branch and leave `main` to his word.
-
-## 6. Reading list
-
-- `#91`'s body (scope, `Done`, traps); `#92` (`DCR` and the bit ops) and `#93` (the exception logic) for what
-  each will want from the ALU.
-- `the-st-91-after-the-cells.md` — the five families, the findings, the G8 per run, the census.
-- `the-st-91-after-the-datapath.md` — the matrix's own landing and the G8 protocol's origin.
-- `research/m68000-silicon-implementation.md` §10.1 (the AUs and the constants ROM), §10.2 (the matrix),
-  §10.3 (the bit and BCD units — the measured-flags note).
+- `#91`'s body (scope and `Done`); **`#92`** (`DCR` and the bit ops — it can read §1 now) and **`#93`** (the
+  exception logic).
+- `the-st-91-after-the-shifts.md` — this session; `the-st-91-after-the-cells.md` — the five families;
+  `the-st-91-after-the-datapath.md` — the matrix's own landing and the G8 protocol's origin.
+- `research/m68000-silicon-implementation.md` §10.1–§10.3 (the AUs, the constants ROM, the 15×5 matrix, the
+  bit and BCD units).
 - `research/vendor/m68000/m68000gen.py`: `alu_row` 1011–1076, `alu_ops` 723–740, `alu_masks` 742–779,
-  `aluname()` ~1990, `inhibit_ccr` 1008/1685.
-- `design/cpu-silicon.md` §1 band 1 and §2; `design/cpu-scripts.md` §2 (the vocabulary) and §5;
-  ADR 0015 §3, §4, §10.
-- Skills: `the-st-68000-core` — **`references/datapath-tables.md` first**, then `references/alu-matrix.md`,
-  before touching a cell — and `the-st-perf-measurement` (the G8 protocol; its "one median of three is not
-  the datum" rule carries this ticket's case).
+  `aluname()` 2052–2077, `inhibit_ccr` 1008/1685, `ALUInfo.is_rox_and` 1195, `arx` for `abcd`/`sbcd` 1213.
+- Skills: `the-st-68000-core` — `references/datapath-tables.md` first (the shifts' and BCD's rows are in it
+  now), then `references/alu-matrix.md` — and `the-st-perf-measurement` for the G8 protocol.
