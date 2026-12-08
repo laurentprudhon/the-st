@@ -2,7 +2,8 @@ namespace TheST.Machine.Chips;
 
 /// <summary>
 /// The two rasters a Shifter drives, and the reason one screen value cannot serve both: the colour
-/// raster is 840 × 284 (PAL, 15 kHz, 50 Hz) and the SM124's is 640 × 400 (its own ~71 Hz raster), so a
+/// raster is 840 × 284 (PAL, 15 kHz, 50 Hz) and the SM124's is 736 × 501 (its own ~71 Hz raster — the
+/// 640 × 400 picture inside the blanking's border), so a
 /// mono machine does **not** receive the colour picture at another size (`design/video.md` §5, §10.4).
 /// </summary>
 public enum VideoRaster
@@ -10,7 +11,7 @@ public enum VideoRaster
     /// <summary>Low and medium res: the 840 × 284 PAL colour raster, palette applied.</summary>
     Colour,
 
-    /// <summary>High res: the 640 × 400 SM124 raster, palette bypassed, border always black.</summary>
+    /// <summary>High res: the SM124's 736 × 501 raster — the 640 × 400 picture inside a black border, palette bypassed.</summary>
     Mono
 }
 
@@ -30,20 +31,47 @@ public sealed class Video : Chip
     public const int ColourColumns = 840;
     public const int ColourRows = 284;
 
-    /// <summary>The SM124 raster: 640 × 400.</summary>
-    public const int MonoColumns = 640;
-    public const int MonoRows = 400;
+    /// <summary>
+    /// The SM124's raster: **736 × 501** — the picture's 640 × 400 at column 16, row 66, and the border
+    /// the Shifter emits outside its window. The width is `*BLANK`'s window in high res, in ticks at
+    /// one pixel each: **asserted at clock 184** (`research/gst-shifter-implementation.md` §4.2, the
+    /// community GLUE model) and **released at clock 0, which is declared, not read** — the study
+    /// leaves the mono release unstated, and any value inside clocks 0–3 gives the same picture a wider
+    /// window than `DE`, which is the only thing the edge can be. 184 clocks × 4 = 736 ticks.
+    /// </summary>
+    public const int MonoColumns = 736;
+    public const int MonoRows = 501;
+
+    /// <summary>The picture inside that raster: 640 × 400, at the display window — column 16 (`DE` at clock 4), row 66.</summary>
+    public const int MonoPictureColumns = 640;
+    public const int MonoPictureRows = 400;
+    public const int MonoPictureColumn = 16;
+    public const int MonoPictureRow = 66;
+
+    /// <summary>
+    /// The SM124's two pixel values: paper white and black, 0RGB, palette bypassed. The tube has no
+    /// other colour to show, and the inverse latch swaps these two — never a palette entry.
+    /// </summary>
+    public const ushort MonoWhite = 0x0FFF;
+    public const ushort MonoBlack = 0x0000;
+
+    /// <summary>
+    /// The SM124 raster's frame: 501 lines of 896 ticks = 448 896, its own constant and not the
+    /// machine frame's 641 024 (`design/video.md` §10.4; #184 owns the sound block's raster).
+    /// </summary>
+    public const long MonoFrameTicks = 448_896;
 
     /// <summary>Where the display area starts inside the colour buffer: 100 low-res pixels of border.</summary>
     public const int LeftBorderColumns = 100;
 
     /// <summary>
-    /// The raster's own frame: 313 lines kept × 2 048 ticks = **641 024** ticks (ADR 0001 rounds the
-    /// frame's 312.5 lines up to the 313 a keeping counter carries). It is therefore **not** the
-    /// machine frame of <c>Ticks.Frame</c> (640 000): the picture's grid is the one the raster keeps,
-    /// and the block's is the machine's — <c>check-view</c>'s frame row measures the 1 024-tick gap.
+    /// The raster's frame is now the machine's: 313 lines of 2 048 ticks = 641 024 ticks = `Ticks.Frame`,
+    /// the GSTMCU's vertical-sync period (`research/gstmcu-silicon-implementation.md` §5.3). Until #173 the
+    /// picture completed on this grid while the block completed on ADR 0001's 640 000-tick idealisation,
+    /// and the two drifted one frame every 626; #173 made one grid of them, so a picture's stamp and a
+    /// block's stamp are the same frame for ever.
     /// </summary>
-    public const long FrameTicks = (long)SystemControlUnit.LinesPerFrame * Ticks.Line;
+    public const long FrameTicks = Ticks.Frame;
 
     /// <summary>A low-res group's span: sixteen pixels, each two columns at the 16 MHz reference.</summary>
     const int GroupColumns = 32;
@@ -70,11 +98,60 @@ public sealed class Video : Chip
     /// <summary>The last completed picture, 0RGB — the value a host paints.</summary>
     readonly ushort[] _frame = new ushort[ColourColumns * ColourRows];
 
+    /// <summary>
+    /// The SM124's committed picture: 736 × 501 of black and white, copied at the last group of the
+    /// last active mono line. Its own buffer, because the two rasters complete on 448 896 and 641 024
+    /// ticks and a shared buffer would need a relabelled size — the fabrication `Frame` exists to
+    /// prevent (`design/video.md` §5, §10.4).
+    /// </summary>
+    readonly ushort[] _monoFrame = new ushort[MonoColumns * MonoRows];
+
     /// <summary>The committed picture's first machine tick — −1 before the first picture completes.</summary>
     long _frameStamp = -1;
 
+    /// <summary>The committed SM124 picture's first tick on its own 448 896-tick grid; −1 until the first.</summary>
+    long _monoStamp = -1;
+
     /// <summary>The sixteen latches, in the part's own order — `0 3 2 1` for the weights `1 8 4 2`.</summary>
     readonly ushort[] _palette = new ushort[16];
+
+    // ---- the palette's own journal (design/video.md §3's correction of 2026-12-06) ----------------
+    // The part emits a pixel every four ticks and samples the sixteen latches *at each one*: a colour
+    // store applies "from the next emitted pixel" (§4's table). The paint of a chunk therefore needs
+    // the palette as it stood at each of its sixteen pixel instants, and those instants are in the
+    // future when the group is delivered — so the chip journals its own writes, oldest first, and the
+    // paint replays the entries that fall inside the chunk it is painting one delivery later.
+
+    /// <summary>
+    /// A line's palette places: `DisplayTicks` ÷ `CycleTicks` = 80 bus cycles, and the references' own
+    /// bound is the line's 128 cycles (`hatari/src/spec512.c:12-18`: *"we have just 512/4=128 places
+    /// where palette writes can take place"*). An entry is one write; a line with more places than this
+    /// drops its oldest entry and counts it (`PaletteWritesDropped`).
+    /// </summary>
+    const int PaletteJournalCapacity = 128;
+
+    readonly long[] _journalInstant = new long[PaletteJournalCapacity];
+    readonly byte[] _journalIndex = new byte[PaletteJournalCapacity];
+    readonly ushort[] _journalValue = new ushort[PaletteJournalCapacity];
+
+    /// <summary>The journal's next append, as a monotone count — the ring indexes it modulo capacity.</summary>
+    long _journalHead;
+
+    /// <summary>The first entry the paint has not consumed; everything older is already in `_painted`.</summary>
+    long _journalCursor;
+
+    /// <summary>
+    /// The sixteen words as of the last pixel painted — the palette a chunk starts from. Seeded from the
+    /// latches when `DE` opens on a row, so a write in the left border is that row's (its first pixel is
+    /// the first emitted pixel after it) without a special case.
+    /// </summary>
+    readonly ushort[] _painted = new ushort[16];
+
+    // ---- the chunk held one delivery back ---------------------------------------------- 
+    long _pendingInstant = -1;
+    int _pendingLine = -1;
+    int _pendingColumn;
+    bool _pendingHeld;
 
     /// <summary>
     /// `$FF8260` … `$FF8265`, byte indexed (<c>offset &amp; 0x3F</c>). Six registers: the bound covers
@@ -86,15 +163,34 @@ public sealed class Video : Chip
 
     long _groupSeq = long.MinValue;
     int _row = -1;
+    int _monoRow = -1;
 
     // ---- reported, never gated -----------------------------------------------------------
     public long ChunkWrites { get; private set; }
     public long GroupWrites { get; private set; }
 
-    /// <summary>Display lines whose window delivered its last group — 200 a frame.</summary>
+    /// <summary>Palette writes the paint replayed from the journal — 0 on a tree that samples per chunk.</summary>
+    public long PaletteWritesReplayed { get; private set; }
+
+    /// <summary>Palette writes a line could not hold: more than its 128 places before the paint consumed them.</summary>
+    public long PaletteWritesDropped { get; private set; }
+
+    /// <summary>Display lines whose window delivered its last group — 200 a colour frame, 400 a mono one.</summary>
     public long LineCompletions { get; private set; }
 
-    public long FrameCompletions { get; private set; }
+    /// <summary>Pictures the colour raster has completed.</summary>
+    public long ColourFrameCompletions { get; private set; }
+
+    /// <summary>Pictures the SM124 raster has completed — its own count, on its own 448 896-tick grid.</summary>
+    public long MonoFrameCompletions { get; private set; }
+
+    /// <summary>
+    /// Pictures completed on the raster the Shifter is driving right now: the colour count in low and
+    /// medium res, the SM124's in high res. Same rule as <see cref="Frame"/> — a count belongs to the
+    /// buffer it counts.
+    /// </summary>
+    public long FrameCompletions => Raster == VideoRaster.Mono ? MonoFrameCompletions : ColourFrameCompletions;
+
     public long LineAnchors { get; private set; }
 
     public Video(Engine engine, int id, Machine machine)
@@ -115,24 +211,42 @@ public sealed class Video : Chip
 
     /// <summary>
     /// The raster the Shifter is driving — `$FF8260`'s two low bits: `10` is high res (the SM124's
-    /// 640 × 400), and low (`00`) and medium (`01`) both go to the 840 × 284 colour raster. The mode
-    /// **selects** which buffer a chunk lands in (`design/video.md` §5); the model paints the colour
-    /// one, and mono's raster — its own document clock and 400 lines — is §10.4's open point.
+    /// 736 × 501 raster), and low (`00`) and medium (`01`) both go to the 840 × 284 colour raster. The mode
+    /// **selects** which buffer a chunk lands in (`design/video.md` §5): a group is painted into
+    /// `_colour` or `_mono` by this value, never relabelled from one to the other.
+    /// <para>
+    /// **Read at <see cref="ModeRegister"/>, not at 0**: the System Control Unit's decode hands this
+    /// part the byte's offset inside the `$FF8000` window, so `$FF8260` is byte `$20` of the block —
+    /// reading `_shifter[0]` there made the mode unreachable from the bus, and a mono boot's TOS write
+    /// left the machine on the colour raster (#180's check found it).
+    /// </para>
     /// </summary>
-    public VideoRaster Raster => (_shifter[0] & 0x03) == 0x02 ? VideoRaster.Mono : VideoRaster.Colour;
+    public VideoRaster Raster => (_shifter[ModeRegister] & 0x03) == 0x02 ? VideoRaster.Mono : VideoRaster.Colour;
 
     /// <summary>
-    /// The last **completed** picture, 0RGB: 840 × 284 words, copied whole at the raster frame's end.
-    /// This is the screen half of the Emulator's frame snapshot (ADR 0018 §1); <see cref="ColourScreen"/>
-    /// stays the instrument for what the beam has painted so far, which is what <c>check-video</c> reads.
-    /// It is the **colour** raster's picture: a mono machine has its own raster and its own timing, and
-    /// the model paints none of it (<see cref="Raster"/>, `design/video.md` §10.4).
+    /// `$FF8260`'s place in the Shifter's register block: the offset the decode passes
+    /// (`address − $FF8000`), and the only byte the mode is held in. A test that writes the mode
+    /// directly writes here, so it cannot pass on a latch the bus never reaches.
     /// </summary>
-    public ReadOnlySpan<ushort> Frame => _frame;
+    public const int ModeRegister = 0x20;
 
-    /// <summary>The committed picture's first machine tick on the raster's 641 024-tick grid; −1 until the first completes.</summary>
-    public long FrameFirstTick => _frameStamp;
+    /// <summary>
+    /// The last **completed** picture of the raster the Shifter is driving: 840 × 284 colour words in
+    /// low and medium res, 736 × 501 black-and-white words in high res. This is the screen half of
+    /// the Emulator's frame snapshot (ADR 0018 §1); <see cref="ColourScreen"/>/<see cref="MonoScreen"/>
+    /// stay the instruments for what the beam has painted so far, which is what <c>check-video</c>
+    /// reads. Each raster keeps its own buffer and its own stamp: a mono picture is 736 × 501 of a
+    /// 448 896-tick raster and is never the colour picture at another size (`design/video.md` §10.4).
+    /// </summary>
+    public ReadOnlySpan<ushort> Frame => Raster == VideoRaster.Mono ? _monoFrame : _frame;
 
+    /// <summary>
+    /// The committed picture's first machine tick, on its raster's own grid: 641 024 in colour,
+    /// 448 896 in high res; −1 until the first picture of that raster completes.
+    /// </summary>
+    public long FrameFirstTick => Raster == VideoRaster.Mono ? _monoStamp : _frameStamp;
+
+    /// <summary>The SM124's raster in flight, 736 × 501 — the beam's buffer, one pixel a bit, border included.</summary>
     public ReadOnlySpan<ushort> MonoScreen => _mono;
 
     /// <summary>
@@ -184,8 +298,211 @@ public sealed class Video : Chip
                 continue;   // a group outside the window paints nothing
             }
 
-            PaintGroup(delivery.Instant);
+            PaintGroup(delivery.Instant, delivery.Seq);
         }
+    }
+
+    /// <summary>
+    /// One group delivery. The chunk it *describes* is painted one delivery later: its sixteen pixels
+    /// are emitted every four ticks from this instant, so at this instant their palette is still in the
+    /// future (`design/video.md` §3's correction of 2026-12-06). Holding the chunk one delivery back is
+    /// what makes each pixel's own colour readable; the committed picture is exact either way, and the
+    /// only observer of the ~2 µs lag is a host reading the live raster mid-frame.
+    ///
+    /// The chunk's column is arithmetic on the instant — column = (instant − `DE`'s release) ÷ a group
+    /// — never a running accumulator, so the window's edges are where the beam says they are. The
+    /// prefetch's twenty-first group is delivered as the window closes and paints nothing; the window
+    /// carries twenty. When the pixel counter missed its edge reloads (<see cref="PixelPhase"/>), the window's
+    /// first and last group are the ones that never load: their columns keep the border colour the row
+    /// was filled with, which is the "starts sixteen pixels late and ends sixteen short" row.
+    /// </summary>
+    void PaintGroup(long instant, long groupSeq)
+    {
+        if (Raster == VideoRaster.Mono)
+        {
+            FlushGroup();   // a chunk held from a colour line is painted before the raster changes
+            PaintMonoGroup(instant, groupSeq);
+            return;
+        }
+
+        int line = _machine.SystemControlUnitLineAt(instant);
+        if (line >= ColourRows)
+        {
+            return;
+        }
+
+        if (line != _row)
+        {
+            FlushGroup();      // the row that ends carries its last chunk before its palette is replaced
+            _row = line;
+            RowStart(line);
+            BeginPalette();
+
+            // the anchor's payload stays the row inside the display (line 39 is row 0): a record's
+            // payload is a member of the stream, so it moves the boot pair and the counter's own
+            // carried value is a question for the owner, not a quiet edit here.
+            Anchor(Channels.Slot(0, "pixel counter"), (ushort)(line - Chips.SystemControlUnit.FirstActiveLine));
+            LineAnchors++;
+        }
+
+        long lineStart = instant - (instant % Chips.SystemControlUnit.LineTicks);
+        int group = (int)((instant - lineStart - Chips.SystemControlUnit.DeAssertOffset) / Chips.SystemControlUnit.GroupTicks);
+        if (group < 0 || group >= Chips.SystemControlUnit.GroupsPerLine)
+        {
+            return;   // the prefetch's twenty-first group closes the window; the window carries twenty
+        }
+
+        if (group == Chips.SystemControlUnit.GroupsPerLine - 1)
+        {
+            LineCompletions++;
+
+            if (line == Chips.SystemControlUnit.FirstActiveLine + Chips.SystemControlUnit.ActiveLines - 1)
+            {
+                ColourFrameCompletions++;
+            }
+        }
+
+        // The picture turns over at the last group of the last active line — where `FrameCompletions`
+        // counts it — and every row of the raster then carries this frame's colour. But this group's
+        // sixteen pixels are painted *below*, and two early returns (a missed edge reload, an empty
+        // `MD` ring) leave them at palette colour 0; so the commit is taken after the paint, or on
+        // whichever return came first. That order is the whole point: a picture committed before its
+        // last group would be one group — 32 columns of the last display line — behind.
+        bool lastOfPicture = line == Chips.SystemControlUnit.FirstActiveLine + Chips.SystemControlUnit.ActiveLines - 1
+                             && group == Chips.SystemControlUnit.GroupsPerLine - 1;
+
+        // the chunk the previous delivery held: its sixteen pixel instants have all passed now
+        FlushGroup();
+
+        if (PixelPhase != 0 && (group == 0 || group == Chips.SystemControlUnit.GroupsPerLine - 1))
+        {
+            if (lastOfPicture)
+            {
+                CommitPicture(instant);
+            }
+
+            return;   // a reload the counter missed: the sixteen pixels stay palette colour 0
+        }
+
+        // the four words the System Control Unit put on MD0–MD15 for this group. **Anchored to the
+        // group record's sequence, not to its instant**: MD is the data bus, and every bus read a
+        // CPU performs writes a record on it too, so "the last four records at this instant" is the
+        // fetch's four only when nothing else read the bus in the same 500 ns. The System Control
+        // Unit writes the four words and then the group record, in one step, so the four records
+        // immediately before this one are always the fetch's — whatever shares the instant.
+        ValueLog md = _mdLog;
+        int last = md.IndexBefore(groupSeq);
+        int first = last - 3;
+        if (first < 0)
+        {
+            if (lastOfPicture)
+            {
+                CommitPicture(instant);
+            }
+            return;
+        }
+
+        for (int word = 0; word < 4; word++)
+        {
+            _words[word] = md[first + word].Value;
+        }
+
+        _pendingInstant = instant;
+        _pendingLine = line;
+        _pendingColumn = LeftBorderColumns + (group * GroupColumns);
+        _pendingHeld = true;
+
+        if (lastOfPicture)
+        {
+            FlushGroup();      // the picture's last chunk is painted before the picture is whole
+            CommitPicture(instant);
+        }
+    }
+
+    /// <summary>
+    /// Paints the chunk the last delivery held: sixteen pixels, emitted at `instant + 4·p`, each taking
+    /// the palette word its own instant finds. The journal is replayed as a cursor, so a chunk with no
+    /// write in it — the whole of a GEM desktop, and every line of it — costs one comparison and then
+    /// the loop the per-chunk paint always ran.
+    /// </summary>
+    void FlushGroup()
+    {
+        if (!_pendingHeld)
+        {
+            return;
+        }
+
+        _pendingHeld = false;
+
+        int at = (_pendingLine * ColourColumns) + _pendingColumn;
+        ushort[] words = _words;
+        ushort[] painted = _painted;
+        long held = _pendingInstant;
+
+        if (_journalCursor == _journalHead)
+        {
+            for (int pixel = 0; pixel < 16; pixel++)
+            {
+                int bit = 15 - pixel;
+                int colour =
+                    ((words[0] >> bit) & 1) |
+                    (((words[1] >> bit) & 1) << 1) |
+                    (((words[2] >> bit) & 1) << 2) |
+                    (((words[3] >> bit) & 1) << 3);
+
+                ushort rgb = Rotate(painted[colour]);
+                _colour[at + (pixel * 2)] = rgb;
+                _colour[at + (pixel * 2) + 1] = rgb;
+            }
+        }
+        else
+        {
+            for (int pixel = 0; pixel < 16; pixel++)
+            {
+                // every write whose instant is at or before this pixel's has applied to it — the value
+                // "applies from the next emitted pixel" (§4's table), so a write that lands exactly on
+                // a pixel instant is that pixel's
+                long pixelInstant = held + (pixel * 4);
+                while (_journalCursor < _journalHead)
+                {
+                    int slot = (int)(_journalCursor % PaletteJournalCapacity);
+                    if (_journalInstant[slot] > pixelInstant)
+                    {
+                        break;
+                    }
+
+                    painted[_journalIndex[slot]] = _journalValue[slot];
+                    _journalCursor++;
+                    PaletteWritesReplayed++;
+                }
+
+                int bit = 15 - pixel;
+                int colour =
+                    ((words[0] >> bit) & 1) |
+                    (((words[1] >> bit) & 1) << 1) |
+                    (((words[2] >> bit) & 1) << 2) |
+                    (((words[3] >> bit) & 1) << 3);
+
+                ushort rgb = Rotate(painted[colour]);
+                _colour[at + (pixel * 2)] = rgb;
+                _colour[at + (pixel * 2) + 1] = rgb;
+            }
+        }
+
+        ChunkWrites++;
+        GroupWrites++;
+    }
+
+    /// <summary>
+    /// The palette a row's first pixel finds: the latches as they stand when the row's first group is
+    /// delivered — which is every write before its first pixel instant, the left border included. Older
+    /// journal entries are already reflected there, so the cursor drops them; newer ones stay for the
+    /// paint to replay, group by group.
+    /// </summary>
+    void BeginPalette()
+    {
+        Array.Copy(_palette, _painted, 16);
+        _journalCursor = _journalHead;
     }
 
     /// <summary>
@@ -219,116 +536,6 @@ public sealed class Video : Chip
     }
 
     /// <summary>
-    /// One group delivery = one chunk: four words shifted out as sixteen pixels, each resolved through
-    /// the palette and written twice across (a low-res pixel is 2 columns at the 16 MHz reference).
-    ///
-    /// The chunk's column is arithmetic on the instant — column = (instant − `DE`'s release) ÷ a group
-    /// — never a running accumulator, so the window's edges are where the beam says they are. The
-    /// prefetch's twenty-first group is delivered as the window closes and paints nothing; the window
-    /// carries twenty. When the pixel counter missed its edge reloads (<see cref="PixelPhase"/>), the window's
-    /// first and last group are the ones that never load: their columns keep the border colour the row
-    /// was filled with, which is the "starts sixteen pixels late and ends sixteen short" row.
-    /// </summary>
-    void PaintGroup(long instant)
-    {
-        int line = _machine.SystemControlUnitLineAt(instant);
-        if (line >= ColourRows)
-        {
-            return;
-        }
-
-        if (line != _row)
-        {
-            _row = line;
-            RowStart(line);
-
-            // the anchor's payload stays the row inside the display (line 39 is row 0): a record's
-            // payload is a member of the stream, so it moves the boot pair and the counter's own
-            // carried value is a question for the owner, not a quiet edit here.
-            Anchor(Channels.Slot(0, "pixel counter"), (ushort)(line - Chips.SystemControlUnit.FirstActiveLine));
-            LineAnchors++;
-        }
-
-        long lineStart = instant - (instant % Chips.SystemControlUnit.LineTicks);
-        int group = (int)((instant - lineStart - Chips.SystemControlUnit.DeAssertOffset) / Chips.SystemControlUnit.GroupTicks);
-        if (group < 0 || group >= Chips.SystemControlUnit.GroupsPerLine)
-        {
-            return;   // the prefetch's twenty-first group closes the window; the window carries twenty
-        }
-
-        if (group == Chips.SystemControlUnit.GroupsPerLine - 1)
-        {
-            LineCompletions++;
-
-            if (line == Chips.SystemControlUnit.FirstActiveLine + Chips.SystemControlUnit.ActiveLines - 1)
-            {
-                FrameCompletions++;
-            }
-        }
-
-        // The picture turns over at the last group of the last active line — where `FrameCompletions`
-        // counts it — and every row of the raster then carries this frame's colour. But this group's
-        // sixteen pixels are painted *below*, and two early returns (a missed edge reload, an empty
-        // `MD` ring) leave them at palette colour 0; so the commit is taken after the paint, or on
-        // whichever return came first. That order is the whole point: a picture committed before its
-        // last group would be one group — 32 columns of the last display line — behind.
-        bool lastOfPicture = line == Chips.SystemControlUnit.FirstActiveLine + Chips.SystemControlUnit.ActiveLines - 1
-                             && group == Chips.SystemControlUnit.GroupsPerLine - 1;
-
-        if (PixelPhase != 0 && (group == 0 || group == Chips.SystemControlUnit.GroupsPerLine - 1))
-        {
-            if (lastOfPicture)
-            {
-                CommitPicture(instant);
-            }
-
-            return;   // a reload the counter missed: the sixteen pixels stay palette colour 0
-        }
-
-        // the four words the System Control Unit put on MD0–MD15 at this instant. Four records, not
-        // one: the ring's capacity covers four words plus the base, and this is the read that makes
-        // `MD`'s floor five rather than one (FINDINGS §10).
-        ValueLog md = _mdLog;
-        int first = md.IndexAtOrBefore(instant) - 3;
-        if (first < 0)
-        {
-            if (lastOfPicture)
-            {
-                CommitPicture(instant);
-            }
-            return;
-        }
-
-        for (int word = 0; word < 4; word++)
-        {
-            _words[word] = md[first + word].Value;
-        }
-
-        int column = LeftBorderColumns + (group * GroupColumns);
-        for (int pixel = 0; pixel < 16; pixel++)
-        {
-            int bit = 15 - pixel;
-            int colour =
-                ((_words[0] >> bit) & 1) |
-                (((_words[1] >> bit) & 1) << 1) |
-                (((_words[2] >> bit) & 1) << 2) |
-                (((_words[3] >> bit) & 1) << 3);
-
-            ushort rgb = Rotate(_palette[colour]);
-            _colour[(line * ColourColumns) + column + (pixel * 2)] = rgb;
-            _colour[(line * ColourColumns) + column + (pixel * 2) + 1] = rgb;
-        }
-
-        ChunkWrites++;
-        GroupWrites++;
-
-        if (lastOfPicture)
-        {
-            CommitPicture(instant);
-        }
-    }
-
-    /// <summary>
     /// The last group of the last active line is painted: every row of the raster carries this frame's
     /// colour, so the picture is whole and <see cref="Frame"/> becomes it. The stamp is the raster
     /// frame's **first** tick — <c>instant − instant % 641 024</c> — the counterpart of the block's
@@ -338,6 +545,164 @@ public sealed class Video : Chip
     {
         _colour.AsSpan().CopyTo(_frame);
         _frameStamp = instant - (instant % FrameTicks);
+    }
+
+    /// <summary>
+    /// One group in high res: the four words the System Control Unit fetched are **one 64-bit shift**,
+    /// so a group is sixty-four pixels, one bit each, most significant bit first — word 0 carries
+    /// pixels 0–15 and word 3 the last sixteen (`research/gst-shifter-implementation.md` §3.3, §4.1:
+    /// the IR→RR transfer is always four words, whatever the resolution).
+    /// <para>
+    /// **The buffer is the raster, not the picture**: 736 × 501, the 640 × 400 picture at column 16
+    /// and row 66, and the border `*BLANK` frames it with — the region outside the display window,
+    /// painted colour 0's mono value, on every row, at each row's first group. So a program that
+    /// narrows `DE` shows the border where the beam is not painting, instead of leaving last frame's
+    /// pixels standing. The palette is bypassed: a pixel is white or black, **colour 0's bit 0 selects
+    /// inverse video for those pixels**, and the border stays black — the same latch `RegisterPalette(0, …)`
+    /// holds (study §6 item 9), not a palette lookup, plus Atari's sentence that the mono border is
+    /// always black.
+    /// </para>
+    /// <para>
+    /// The geometry is the System Control Unit's own (<see cref="SystemControlUnit.RasterNow"/>): the
+    /// line's 896 ticks, the window's `DE` at clock 4, the ten groups of 64. One source for both chips
+    /// is what stops a second copy of those numbers drifting from the counter that schedules the
+    /// deliveries.
+    /// </para>
+    /// </summary>
+    void PaintMonoGroup(long instant, long groupSeq)
+    {
+        SystemControlUnit.Raster geometry = _machine.SystemControlUnit.RasterNow;
+        (int line, long lineStart) = _machine.SystemControlUnit.LineNow;
+        int pictureRow = line - geometry.FirstActive;
+        if (pictureRow < 0 || pictureRow >= MonoPictureRows)
+        {
+            // a blanking line: the two border bands are filled once a frame, at the window's first row
+            return;
+        }
+
+        int group = (int)((instant - lineStart - geometry.DeAssert) / geometry.GroupTicks);
+        if (group < 0 || group >= geometry.Groups)
+        {
+            return;   // a prefetch's extra group closes the window; the window carries ten
+        }
+
+        int pixels = MonoPictureColumns / geometry.Groups;   // sixty-four, one bit a pixel
+        int row = MonoPictureRow + pictureRow;
+        bool lastOfPicture = line == geometry.FirstActive + geometry.Active - 1
+                             && group == geometry.Groups - 1;
+
+        if (group == geometry.Groups - 1)
+        {
+            LineCompletions++;
+
+            if (lastOfPicture)
+            {
+                MonoFrameCompletions++;
+            }
+        }
+
+        // the row's own anchor, at the group that opens it, carrying the row inside the display as
+        // its payload — the colour path's instrument, on the mono raster's rows
+        if (group == 0 && pictureRow != _monoRow)
+        {
+            _monoRow = pictureRow;
+            MonoRowStart(row);
+
+            if (pictureRow == 0)
+            {
+                MonoBorderBands();
+            }
+
+            Anchor(Channels.Slot(0, "pixel counter"), (ushort)pictureRow);
+            LineAnchors++;
+        }
+
+        // the group's four words, anchored to the group record's sequence and not to its instant:
+        // `MD` is the data bus and a CPU read in the same 500 ns would otherwise be taken for a fetch
+        // word (the colour path's own trap, `ValueLog.IndexBefore(groupSeq)`).
+        ValueLog md = _mdLog;
+        int last = md.IndexBefore(groupSeq);
+        int first = last - 3;
+        if (first < 0)
+        {
+            if (lastOfPicture)
+            {
+                CommitMonoPicture();
+            }
+
+            return;
+        }
+
+        for (int word = 0; word < 4; word++)
+        {
+            _words[word] = md[first + word].Value;
+        }
+
+        bool inverse = (_palette[0] & 1) != 0;
+        int column = MonoPictureColumn + (group * pixels);
+
+        for (int pixel = 0; pixel < pixels; pixel++)
+        {
+            int bit = 15 - (pixel & 15);
+            bool on = ((_words[pixel >> 4] >> bit) & 1) != 0;
+            _mono[(row * MonoColumns) + column + pixel] = (on ^ inverse) ? MonoWhite : MonoBlack;
+        }
+
+        ChunkWrites++;
+        GroupWrites++;
+
+        if (lastOfPicture)
+        {
+            CommitMonoPicture();
+        }
+    }
+
+    /// <summary>
+    /// The border's pixel: **always black**, whatever the palette holds. Atari's *Engineering Hardware
+    /// Specification*: "Palette color 0 is also used to assign a border color while in a multi-plane
+    /// mode. **In monochrome mode the border color is always black.**" — so colour 0's bit 0 inverts the
+    /// fetched pixels and nothing else, which is why a TOS screen is white with black text and a black
+    /// surround while `$FF8240` reads `$0FFF` (`design/video.md` §5).
+    /// </summary>
+    const ushort MonoBorder = MonoBlack;
+
+    /// <summary>
+    /// One display row's two border stretches — the 16 ticks before `DE` and the 80 after the picture
+    /// (`*BLANK` asserted at clock 184). Both as span fills: a scalar loop over the raster's frame is a
+    /// measurable share of the frame budget.
+    /// </summary>
+    void MonoRowStart(int row)
+    {
+        const ushort border = MonoBorder;
+        int at = row * MonoColumns;
+        _mono.AsSpan(at, MonoPictureColumn).Fill(border);
+        _mono.AsSpan(at + MonoPictureColumn + MonoPictureColumns,
+                    MonoColumns - MonoPictureColumn - MonoPictureColumns).Fill(border);
+    }
+
+    /// <summary>
+    /// The blanking above and below the window: rows 0–65 and 466–500 of the raster, where the beam is
+    /// in vertical blanking and the tube shows its border. Filled at the window's first row, the way the
+    /// colour path fills its 39 + 45 rows (`design/video.md` §5).
+    /// </summary>
+    void MonoBorderBands()
+    {
+        const ushort border = MonoBorder;
+        _mono.AsSpan(0, MonoPictureRow * MonoColumns).Fill(border);
+        _mono.AsSpan((MonoPictureRow + MonoPictureRows) * MonoColumns,
+                     (MonoRows - MonoPictureRow - MonoPictureRows) * MonoColumns).Fill(border);
+    }
+
+    /// <summary>
+    /// The SM124's picture turns over at its own raster's end: 400 rows painted, copied whole to
+    /// <see cref="Frame"/>, stamped with the tick the frame in flight began at — the counter's own
+    /// origin, which is a multiple of 448 896 on a machine that boots mono and the first VBL's line 0
+    /// on one whose TOS wrote `$FF8260` mid-run (`SystemControlUnit.FrameStart`).
+    /// </summary>
+    void CommitMonoPicture()
+    {
+        _mono.AsSpan().CopyTo(_monoFrame);
+        _monoStamp = _machine.SystemControlUnit.FrameStart;
     }
 
     void FillBorder(int row, int from, int to)
@@ -375,8 +740,16 @@ public sealed class Video : Chip
     /// pixel (<see cref="Rotate"/>), never here. A byte write arrives already duplicated into both
     /// halves — the 68000 puts the byte on both halves of the bus and the latch takes the word — which
     /// is the System Control Unit's size-and-lane fact, not this chip's.
+    ///
+    /// <para>
+    /// <paramref name="instant"/> is the write's own bus cycle — the System Control Unit performs the
+    /// cycle, so it knows when the latch would load and hands it over, exactly as it does for the MFP's
+    /// counters and the keyboard's registers. The write is journalled at that instant, because the chip
+    /// samples the latches at each emitted pixel and the paint is one delivery behind the group it
+    /// paints (<see cref="FlushGroup"/>). A read changes no colour and is not journalled.
+    /// </para>
     /// </summary>
-    public ushort RegisterPalette(int index, ushort value, bool isWrite)
+    public ushort RegisterPalette(long instant, int index, ushort value, bool isWrite)
     {
         if (index < 0 || index >= 16)
         {
@@ -386,10 +759,32 @@ public sealed class Video : Chip
         if (isWrite)
         {
             _palette[index] = value;
+            JournalPalette(instant, index, value);
             Anchor(Channels.Slot(1, "palette"), value);
         }
 
         return _palette[index];
+    }
+
+    /// <summary>
+    /// Appends one palette write to the line's journal. The array is a ring over the ship's own count of
+    /// a line's places; a line that carries more writes than it has places loses its **oldest unconsumed**
+    /// one and says so in <see cref="PaletteWritesDropped"/> — a paint that quietly dropped a colour
+    /// would read as a rendering difference, which is the one thing this journal exists to make visible.
+    /// </summary>
+    void JournalPalette(long instant, int index, ushort value)
+    {
+        if (_journalHead - _journalCursor >= PaletteJournalCapacity)
+        {
+            _journalCursor++;
+            PaletteWritesDropped++;
+        }
+
+        int slot = (int)(_journalHead % PaletteJournalCapacity);
+        _journalInstant[slot] = instant;
+        _journalIndex[slot] = (byte)index;
+        _journalValue[slot] = value;
+        _journalHead++;
     }
 
     /// <summary>

@@ -14,7 +14,8 @@ namespace TheST.Emulator.View;
 ///
 /// <para>
 /// <b>It is not one screen at two sizes.</b> The colour raster is the PAL tube's 840 × 284 (15 kHz, 50 Hz);
-/// the SM124's is 640 × 400 on its own document clock (~71 Hz), palette bypassed, border always black
+/// the SM124's is 736 × 501 on its own document clock (~71 Hz) — the 640 × 400 picture inside its border,
+/// palette bypassed, the border colour 0's mono value
 /// (<c>design/video.md</c> §5, §10.4). A mono machine therefore does <i>not</i> get the colour picture
 /// relabelled — see <see cref="FrameSnapshot.Picture"/>.
 /// </para>
@@ -23,15 +24,30 @@ public enum FrameRaster
     /// <summary>Low and medium res: the 840 × 284 PAL colour raster, palette applied.</summary>
     Colour,
 
-    /// <summary>High res: the 640 × 400 SM124 raster, palette bypassed, border always black.</summary>
+    /// <summary>High res: the SM124's 736 × 501 raster — 640 × 400 of picture inside a border, palette bypassed.</summary>
+    Mono
+}
+
+/// <summary>
+/// The tube the host plugged in, mirrored from the machine's start-up input (<c>Monitor</c>) so that no
+/// <c>TheST.Machine</c> type crosses this surface (ADR 0016 §2). It is not a register and software
+/// cannot see it; what it decides here is one thing only — **whether the raster the Shifter is driving
+/// is one this tube can display** (<see cref="FrameSnapshotProjection.Coherent"/>).
+/// </summary>
+public enum FrameMonitor
+{
+    /// <summary>A 15 kHz colour tube: it locks to the colour raster, never to the SM124's 28 µs line.</summary>
+    Colour,
+
+    /// <summary>The SM124: it locks to the 736 × 501 high-res raster, and to nothing else.</summary>
     Mono
 }
 
 /// <summary>
 /// One committed picture of a raster: its 0RGB words, the frame's own first machine tick and how many
 /// pictures the video has completed. Its stamp is on the <b>raster's</b> grid — 313 lines × 2 048 ticks =
-/// 641 024 ticks, the GSTMCU's vertical-sync period (`research/gstmcu-silicon-implementation.md` §5.3) —
-/// not on the machine frame's 640 000.
+/// 641 024 ticks in colour (`research/gstmcu-silicon-implementation.md` §5.3), 501 × 896 = 448 896 in
+/// high res — not on the machine frame's 640 000.
 /// </summary>
 public sealed record FramePicture(
     FrameRaster Raster,
@@ -78,10 +94,11 @@ public sealed record FrameBlock(
 /// <para>
 /// <b>The picture is the raster's, or it is absent.</b> <see cref="Raster"/> with
 /// <see cref="Columns"/> and <see cref="Rows"/> is the raster the Shifter is driving right now: 840 × 284
-/// in low and medium res. A mono machine drives the SM124's 640 × 400 on its own ~71 Hz raster, which this
-/// model does not paint (<c>design/video.md</c> §10.4) — there <see cref="Picture"/> is
-/// <see langword="null"/> and the audio half is unaffected. A colour picture relabelled 640 × 400 would be
-/// the fabrication that field exists to prevent.
+/// in low and medium res, the SM124's 736 × 501 in high res. <see cref="Picture"/> is that raster's
+/// picture when the tube can show it — and <see langword="null"/> for the two pairs no monitor can
+/// lock to (a colour tube fed the 28 µs high-res raster, the SM124 fed a colour mode), where the audio
+/// half is unaffected. A colour picture relabelled 736 × 501 would be the fabrication that field exists
+/// to prevent; so would the SM124's black-and-white picture presented as 840 × 284.
 /// </para>
 ///
 /// <para>
@@ -136,11 +153,14 @@ public sealed record FrameSnapshot(
 public static class FrameSnapshotProjection
 {
     /// <summary>
-    /// One snapshot of the two committed halves, or <see langword="null"/> while the block has none. The
-    /// picture half exists only for the colour raster this model paints; a mono-mode machine answers the
-    /// SM124's geometry and no picture, because it has neither a raster nor a timing in the model yet.
+    /// One snapshot of the two committed halves, or <see langword="null"/> while the block has none.
+    /// The picture half exists when the tube and the mode agree — colour tube in low or medium res,
+    /// SM124 in high res — and is the picture of the raster the Shifter is driving, its own size and
+    /// its own stamp; the two incoherent pairs answer the raster's geometry and no picture, because a
+    /// 15 kHz colour tube cannot lock to the SM124's 28 µs line and the SM124 cannot show a colour
+    /// mode (`design/video.md` §5, §10.4).
     /// </summary>
-    public static FrameSnapshot? Of(MachineVideo video, MachineSound sound)
+    public static FrameSnapshot? Of(MachineVideo video, MachineSound sound, FrameMonitor monitor)
     {
         if (sound.BlockFirstTick < 0 || sound.BlockCount <= 0)
         {
@@ -149,16 +169,18 @@ public static class FrameSnapshotProjection
 
         var raster = Raster(video.Raster);
         int count = sound.BlockCount;
+        int columns = raster == FrameRaster.Mono ? MachineVideo.MonoColumns : MachineVideo.ColourColumns;
+        int rows = raster == FrameRaster.Mono ? MachineVideo.MonoRows : MachineVideo.ColourRows;
 
         return new FrameSnapshot(
             Raster: raster,
-            Columns: raster == FrameRaster.Mono ? MachineVideo.MonoColumns : MachineVideo.ColourColumns,
-            Rows: raster == FrameRaster.Mono ? MachineVideo.MonoRows : MachineVideo.ColourRows,
-            Picture: raster == FrameRaster.Colour && video.FrameFirstTick >= 0
+            Columns: columns,
+            Rows: rows,
+            Picture: Coherent(raster, monitor) && video.FrameFirstTick >= 0
                 ? new FramePicture(
                     Raster: raster,
-                    Columns: MachineVideo.ColourColumns,
-                    Rows: MachineVideo.ColourRows,
+                    Columns: columns,
+                    Rows: rows,
                     FirstTick: video.FrameFirstTick,
                     Frames: video.FrameCompletions,
                     Pixels: ImmutableArray.Create(video.Frame))
@@ -169,6 +191,15 @@ public static class FrameSnapshotProjection
                 Frames: sound.BlockCompletions,
                 Samples: ImmutableArray.Create(sound.Block[..(count * 2)])));
     }
+
+    /// <summary>
+    /// **The coherent pair, and it is the host's reading, not the machine's.** The machine follows
+    /// `$FF8260` alone, as both reference emulators do; which of the four (tube, mode) pairs yields a
+    /// picture is a fact about the two monitors — the SC1224 locks to the 15 kHz colour raster and the
+    /// SM124 to its own 28 µs one. Same tube and same raster is the only pair either can show.
+    /// </summary>
+    public static bool Coherent(FrameRaster raster, FrameMonitor monitor) =>
+        (monitor == FrameMonitor.Mono) == (raster == FrameRaster.Mono);
 
     /// <summary>
     /// The model's raster, mirrored — the one switch a host's copy of the enum needs, and the row

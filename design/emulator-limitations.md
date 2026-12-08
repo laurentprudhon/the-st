@@ -337,6 +337,8 @@ M7, C2 and M9.
 | G10 | the slot grid's phase against `DE`'s edge | a logic analyser on `DCYC`/`LOAD` and `DE` across one line |
 | S5 | the ladder's per-bit resistor values | a meter (analogue; nothing depends on it) |
 | S7 | the sound FIFO's depth | a logic analyser on `SREQ` under an overrunning frame |
+| P6 | which latches the PSG's `RESET` pin clears | hold the part in reset, release it, and read `R0`–`R15` and both ports |
+| P7 | whether the sound DMA's divider free-runs or starts at `SCNTL`'s enable | enable on a known tick and read the first non-zero entry against the block's stamp |
 | S10 | whether the `$FF8265` non-zero-to-zero bug is the Shifter's or U400's | experiment 4 with `$FF8265` written 8 → 0 mid-line |
 | D5 | the counter's readback cadence | a poll-loop test against `RDY` on a scope |
 | D6 | the disk chip's power-on state (it has no reset pin) | a cold/warm boot pair and a register dump |

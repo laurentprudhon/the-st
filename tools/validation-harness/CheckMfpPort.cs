@@ -38,6 +38,7 @@ internal static class MfpPortChecks
         TheReadModifyTheWrite();
         TheWriteMovesNoInput();
         TheDiskLine();
+        TheMonoMonitorInvertsTheLine();
         TheEvenLaneAnswersNothing();
 
         Console.WriteLine();
@@ -102,13 +103,13 @@ internal static class MfpPortChecks
         int playing = bench.Read(7 * Step, Mfp.Gpip);
         bench.RunTo((7 * Step) + AnswerSlack);
 
-        Check(bench.Answer(idle) == (Rest & ~0x80),
-            "a SINT record with the line idle drives GPIP7 low",
-            $"GPIP answered {bench.Answer(idle):x2} — expected {Rest & ~0x80:x2} " +
+        Check(bench.Answer(idle) == Rest,
+            "a SINT record with the line idle leaves GPIP7 high — `XSINT` idle is the colour tube's rest",
+            $"GPIP answered {bench.Answer(idle):x2} — expected {Rest:x2} " +
             "(Hatari's dmaSnd: XSINT is 0/LOW when the dma sound is idle, 1/HIGH while it plays)");
-        Check(bench.Answer(playing) == Rest,
-            "and a frame end drives it high",
-            $"GPIP answered {bench.Answer(playing):x2} — expected {Rest:x2}");
+        Check(bench.Answer(playing) == (Rest & ~0x80),
+            "and a frame end drives it low — `MONOMON XOR XSINT` with the colour tube's high on the pin",
+            $"GPIP answered {bench.Answer(playing):x2} — expected {Rest & ~0x80:x2}");
         Check(bench.Answer(rest) is 0xFB or 0x7B,
             "the rest image is the model's own choice, stated",
             $"GPIP answered {bench.Answer(rest):x2} before any driver moved a line");
@@ -226,7 +227,38 @@ internal static class MfpPortChecks
     }
 
     /// <summary>
-    /// `GPIP5`'s driver (#140): the WD1772's `INTRQ` through the GSTMCU's NOR, active low — a
+    /// The mono tube (#180): `MONOMON` is a start-up input the host chose before the boot, and the
+    /// 74LS86 at `U209D` XORs it with `SINT` — so on the SM124 the pin is the line's inverse. Colour
+    /// is the identity and is the row above; this one is the same wire with the other tube plugged in,
+    /// which is the only way software can tell them apart (Hatari's `MFP_Main_Compute_GPIP7`, Steem's
+    /// `COLOUR_MONITOR ^ dma_sound_control`).
+    /// </summary>
+    static void TheMonoMonitorInvertsTheLine()
+    {
+        Console.WriteLine();
+        Console.WriteLine("The SM124 — MONOMON high makes GPIP7 the line's inverse");
+
+        var bench = new Bench(TheST.Machine.Monitor.Mono);
+        bench.Write(1 * Step, Mfp.Ddr, 0x00);
+        bench.Write(2 * Step, Mfp.Aer, 0x00);
+        int rest = bench.Read(3 * Step, Mfp.Gpip);
+        bench.Sink(4 * Step, false);                 // XSINT idle
+        int idle = bench.Read(5 * Step, Mfp.Gpip);
+        bench.Sink(6 * Step, true);                  // a frame end
+        int playing = bench.Read(7 * Step, Mfp.Gpip);
+        bench.RunTo((7 * Step) + AnswerSlack);
+
+        Check(bench.Answer(rest) == (Rest & ~0x80) && bench.Answer(idle) == (Rest & ~0x80),
+            "an idle SM124 holds GPIP7 low — the mono monitor grounds pin 15, and the colour machine reads it high",
+            $"GPIP answered {bench.Answer(rest):x2} at its rest and {bench.Answer(idle):x2} with `XSINT` idle " +
+            $"(the colour machine reads {Rest:x2})");
+        Check(bench.Answer(playing) == Rest,
+            "and a frame end drives it high — the inverse of the colour tube at every level",
+            $"GPIP answered {bench.Answer(playing):x2} — expected {Rest:x2}");
+    }
+
+    /// <summary>
+    /// `GPIP5`'s driver (#140): the WD1772's `INTRQ` through the GSTCMU's NOR, active low — a
     /// completion is a `DiskDone` record with 0. The pin follows the wire, its falling edge is source
     /// 7 (`IPRB` bit 7), and the release leaves the pin high again.
     /// </summary>

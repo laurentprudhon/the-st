@@ -20,6 +20,19 @@ public sealed class TimersAndEvents : Chip, IGpipPins
     readonly ValueLog _fdintLog;
     readonly SystemControlUnit _scu;
 
+    /// <summary>`MONOMON`, the monitor-detect level the host chose at start-up (see <see cref="TheST.Machine.Monitor"/>).</summary>
+    readonly bool _monoMonitor;
+
+    /// <summary>
+    /// The input buffers' image before any wire moves a line: every unused line released high, and
+    /// `GPIP7` at its own rest — **high on the colour tube, low on the SM124**, because `MONOMON` is
+    /// pin 15 of the monitor socket and a mono monitor grounds it (Hatari's `MFP_Main_Compute_GPIP7`:
+    /// "Color monitor : set bit 7 / Monochrome monitor : clear bit 7"). This is the level TOS reads
+    /// when it asks which tube is plugged in, and #180's first build got it wrong in the only place
+    /// that mattered: the rest stayed `$FB` on a mono machine, so an idle boot answered "colour".
+    /// </summary>
+    readonly byte _restAtPowerOn;
+
     readonly byte[] _r = new byte[0x40];      // the byte register file, index = low address byte
 
     // counters
@@ -83,6 +96,8 @@ public sealed class TimersAndEvents : Chip, IGpipPins
         : base(engine, id, "TimersAndEvents")
     {
         _machine = machine;
+        _monoMonitor = machine.Monitor == Monitor.Mono;
+        _restAtPowerOn = _monoMonitor ? (byte)(LinesAtRest & ~0x80) : LinesAtRest;
         _selectLog = engine.Log(Wires.MfpSelect);
         _deLog = engine.Log(Wires.De);
         _sintLog = engine.Log(Wires.SoundFrameEnd);
@@ -96,7 +111,7 @@ public sealed class TimersAndEvents : Chip, IGpipPins
         Array.Clear(_r);
         _r[0x05] = 0x00;      // DDR: all inputs
         _r[0x01] = 0x00;      // GPIP: the data register's latch — nothing written yet
-        _inputs = LinesAtRest;   // the input buffers: the lines' levels at rest (see `LinesAtRest`)
+        _inputs = _restAtPowerOn;   // the input buffers: the lines' levels at rest (see `_restAtPowerOn`)
         _r[0x03] = 0x00;      // AER
         _pending = 0;
         _enabled = 0;
@@ -289,8 +304,9 @@ public sealed class TimersAndEvents : Chip, IGpipPins
 
     /// <summary>
     /// One <c>SINT</c> record moves two lines, because the board splits the one signal: <c>GPIP7</c>
-    /// carries `SINT XOR MONOMON` through `U209D` — mono is fixed high on this model, so the pin is the
-    /// line's inverse and falls when the frame end *ends* — and <c>TAI</c> carries the line itself,
+    /// carries `SINT XOR MONOMON` through `U209D` — `MONOMON` is the machine's start-up input
+    /// (<see cref="Monitor"/>), so on the colour tube the pin follows the line and on the SM124 it is
+    /// the line's inverse — and <c>TAI</c> carries the line itself,
     /// eight shifts of the 74LS164 later (`U900` pin 13, `Q7`: 8 × 500 ns at `CLK2` = 4 µs =
     /// <see cref="TaiDelay"/> master ticks). The delayed edge is a **date**, not a lazy check: the delay
     /// is before `TAI`, so it belongs in the chip's deadline, and a chip that is asleep for 4 µs must
@@ -307,7 +323,13 @@ public sealed class TimersAndEvents : Chip, IGpipPins
     /// </summary>
     bool SintTransition(bool level, long instant)
     {
-        bool moved = DrivePin(7, level, instant);
+        // `U209D` is a real gate on sheet 2, and `MONOMON` is a level the host chose before the boot:
+        // **the pin is `MONOMON XOR XSINT`, and a mono monitor grounds pin 15** — so a colour tube
+        // holds the pin high while the sound line is idle and drives it low at a frame end, and the
+        // SM124 does the exact opposite (Hatari's `MFP_Main_Compute_GPIP7`, which is the same gate
+        // spelled out: "Color monitor : set bit 7 / Monochrome monitor : clear bit 7", then the
+        // `XSINT` XOR). The rest level is `_restAtPowerOn`, so an idle boot answers its own tube.
+        bool moved = DrivePin(7, level ^ !_monoMonitor, instant);
 
         if (level == _aTaiLevel)
         {

@@ -48,25 +48,24 @@ internal static class ViewChecks
     const int LongBytes = 6_283;                      // a preserved STX track
     const long Revolution = DiskLayout.RevolutionTicks;
 
-    // ---- #161's frame rows: the two grids, written out here ------------------------------------
-    /// <summary>The machine frame: 20.000 ms, the block's grid and the host's (ADR 0001).</summary>
-    const long MachineFrame = 640_000;
-
-    /// <summary>The raster frame the picture completes on: 313 kept lines × 2 048 ticks (ADR 0001 rounds 312.5 up).</summary>
-    const long RasterFrame = 313 * 2_048;
+    // ---- #161's frame rows, and #173's one grid: written out here ------------------------------
+    /// <summary>
+    /// The machine frame — and now the raster's too: 313 lines × 2 048 = 641 024 ticks, the GSTMCU's
+    /// vertical-sync period (20.032 ms, 49.92 Hz; `research/gstmcu-silicon-implementation.md` §5.3).
+    /// Until #173 the block completed on ADR 0001's 640 000-tick idealisation and the picture on this;
+    /// the owner's ruling of 2026-12-06 made this the machine's frame, so the two grids are one.
+    /// </summary>
+    const long MachineFrame = 313 * 2_048;
 
     /// <summary>
-    /// Where a picture completes inside its raster frame: the last active line (39 + 200 − 1 = 238) and
-    /// its twentieth group — `DE` opens 56 ticks into the line and a group is 64 ticks, so group 19 is at
+    /// Where a picture completes inside its frame: the last active line (39 + 200 − 1 = 238) and its
+    /// twentieth group — `DE` opens 56 ticks into the line and a group is 64 ticks, so group 19 is at
     /// 238 × 2 048 + 56 + 19 × 64.
     /// </summary>
     const long PictureComplete = (238 * 2_048) + 56 + (19 * 64);
 
     /// <summary>Where the next picture starts repainting the buffer: line 39's first group.</summary>
     const long DisplayStart = (39 * 2_048) + 56;
-
-    /// <summary>Host frames one full beat of the two grids takes — 641 024 ÷ 1 024.</summary>
-    const int Beat = (int)(RasterFrame / (RasterFrame - MachineFrame));
 
     static int _failures;
 
@@ -106,6 +105,7 @@ internal static class ViewChecks
         Names<MediaFeatures, MediaFeature>("media feature");
         Names<TheST.Emulator.View.DriveActivity, TheST.Machine.Chips.DriveActivity>("drive activity");
         Names<FrameRaster, VideoRaster>("raster");
+        Names<FrameMonitor, TheST.Machine.Monitor>("monitor");
         Names<TrackBlockFlags, BlockFlags>("block flags");
 
         Console.WriteLine();
@@ -621,31 +621,33 @@ internal static class ViewChecks
         none.RunTo(MachineFrame);
         var first = none.Snapshot;
 
-        Check(first is { Raster: FrameRaster.Colour, Columns: 840, Rows: 284, Block.Count: 5_000, Block.Samples.Length: 10_000 }
+        Check(first is { Raster: FrameRaster.Colour, Columns: 840, Rows: 284, Block.Count: 5_008, Block.Samples.Length: 10_016 }
               && first.Picture is { Columns: 840, Rows: 284, Pixels.Length: 238_560 },
-            "one frame is one value: 5 000 entries (10 000 words) and 840 × 284 screen words, both stamped 0",
+            "one frame is one value: 5 008 entries (10 016 words) and 840 × 284 screen words, both stamped 0",
             first is null
                 ? "no snapshot at frame 1"
                 : $"{first.Block.Count} entries / {first.Block.Samples.Length} words, " +
                   $"{first.Raster} {first.Columns} × {first.Rows} with {first.Picture?.Pixels.Length ?? 0} words; " +
                   $"block tick {first.Block.FirstTick}, picture tick {first.Picture?.FirstTick}");
 
-        // C. The block's stamp is the machine frame's first tick: 640 000, and (frames − 1) a frame.
+        // C. The block's stamp is the frame's first tick: 641 024, and (frames − 1) a frame.
         none.RunTo(2 * MachineFrame);
         var second = none.Snapshot!;
 
         Check(second.Block.FirstTick == MachineFrame && second.Block.FirstTick == (second.Block.Frames - 1) * MachineFrame,
-            "the block's stamp is the machine frame's first tick — 640 000 at the second, 1 × 640 000",
+            "the block's stamp is the frame's first tick — 641 024 at the second, 1 × 641 024",
             $"stamp {second.Block.FirstTick} = ({second.Block.Frames} − 1) × {MachineFrame}, " +
             $"{second.Block.Frames} block(s) completed");
 
-        // D. The picture's stamp is the raster frame's first tick, 1 024 ticks past the block's — the two
-        //    frames are not the same clock, and this is the row that says so first.
+        // D. #173's witness: the picture's stamp IS the block's. Until the owner's 2026-12-06 ruling the
+        //    block completed on a 640 000-tick frame and the picture on the raster's 641 024, and the two
+        //    drifted a frame every 626; now one constant carries both, and the stamps are equal.
         Check(second.Picture is { } pictureTwo
-              && pictureTwo.FirstTick == RasterFrame && pictureTwo.FirstTick != second.Block.FirstTick,
-            "the picture's stamp is the raster frame's first tick — 641 024 = 313 × 2 048, 1 024 past the block's",
-            $"picture {second.Picture?.FirstTick}, block {second.Block.FirstTick}; " +
-            $"{RasterFrame} − {MachineFrame} = {RasterFrame - MachineFrame} ticks a frame");
+              && pictureTwo.FirstTick == second.Block.FirstTick
+              && pictureTwo.Frames == second.Block.Frames,
+            "the picture's stamp is the block's — one frame, 641 024 ticks: the two grids are one",
+            $"picture {second.Picture?.FirstTick} / block {second.Block.FirstTick}; " +
+            $"{second.Picture?.Frames} picture(s) / {second.Block.Frames} block(s)");
 
         // E. It is a copy of both halves. A palette write and a PSG level after the snapshot must leave
         //    that snapshot black and silent, while the next frame carries both — a value that handed out
@@ -676,39 +678,32 @@ internal static class ViewChecks
             $"the new picture is recoloured {recoloured}, the new block peaks at {loudest} " +
             $"(15 × 512 × 10^(−1/20) = {15 * 512 * Math.Pow(10.0, -1.0 / 20.0):N0})");
 
-        // F. The picture half is the completed picture, not the raster in flight. Frame 149's host
-        //    boundary lands 248 ticks before picture 148 completes, so the beam is 238 lines into the
-        //    raster and its buffer is a mixture: the snapshot must still hold picture 147, whole.
-        var tear = new FrameBench();
-        tear.RunTo(147 * RasterFrame + PictureComplete);
-        var whole = tear.Snapshot!;
-        tear.Palette(0, 0x0E00);
-        tear.RunTo(149 * MachineFrame);
-        var atBoundary = tear.Snapshot!;
-        int torn = Differing(tear.Machine.Video.ColourScreen, Pixels(atBoundary.Picture));
+        // F. And one grid means the boundary is the raster's own frame end: at a host boundary the beam
+        //    has finished the picture and has not repainted a row, so the raster in flight equals the
+        //    completed picture. (Before #173 the boundary fell 248 ticks short of the picture's end on
+        //    frame 149, and the live buffer already differed in 238 432 of 238 560 words.)
+        var boundary = new FrameBench();
+        boundary.RunTo(147 * MachineFrame + PictureComplete);
+        var whole = boundary.Snapshot!;
+        boundary.Palette(0, 0x0E00);
+        boundary.RunTo(148 * MachineFrame);
+        var atBoundary = boundary.Snapshot!;
+        int repainted = Differing(boundary.Machine.Video.ColourScreen, Pixels(atBoundary.Picture));
 
         Check(atBoundary.Picture is { } tornPicture && whole.Picture is { } wholePicture
               && tornPicture.FirstTick == wholePicture.FirstTick
               && tornPicture.Span.SequenceEqual(wholePicture.Span)
-              && torn > 0,
-            "the picture half is the completed picture, not the raster in flight — 149's boundary lands mid-paint",
-            $"both snapshots hold picture {whole.Picture?.FirstTick} " +
-            $"({Differing(Pixels(whole.Picture), Pixels(atBoundary.Picture))} words apart); the live raster already " +
-            $"differs from it in {torn} of {atBoundary.Picture?.Pixels.Length ?? 0} words — " +
-            $"{(atBoundary.Picture is { } shown ? torn * 100.0 / shown.Pixels.Length : 0):N0} % of the picture");
+              && atBoundary.Picture!.FirstTick == atBoundary.Block.FirstTick
+              && repainted == 0,
+            "the boundary is the raster's frame end — the raster in flight is the completed picture, and the block carries it",
+            $"picture {atBoundary.Picture?.FirstTick} = block {atBoundary.Block.FirstTick}; the live raster differs " +
+            $"from it in {repainted} of {atBoundary.Picture?.Pixels.Length ?? 0} words at the boundary");
 
-        // G. The design's own claim, measured: the two instruments name the same frames at first.
+        // G. The old divergence points, re-measured on one grid: 148, 149, 775 and 1401 all agree, where
+        //    the two grids used to trail one frame from the 149th and one more every 626.
         var grids = new FrameBench();
         grids.RunTo(148 * MachineFrame);
         var at148 = grids.Snapshot!;
-
-        Check(at148.Picture is { } picture148 && picture148.Frames == 148 && at148.Block.Frames == 148,
-            "the picture and the block name the same frames — 148 apiece at the 148th",
-            $"{at148.Block.Frames} block(s), {at148.Picture?.Frames} picture(s); " +
-            $"stamps {at148.Block.FirstTick} and {at148.Picture?.FirstTick}");
-
-        // H. And where they part: the 149th block is published 248 ticks before the 149th picture is
-        //    complete, and the 1 024-tick gap means one picture a 626 frames trails from then on.
         grids.RunTo(149 * MachineFrame);
         var at149 = grids.Snapshot!;
         grids.RunTo(775 * MachineFrame);
@@ -716,47 +711,77 @@ internal static class ViewChecks
         grids.RunTo(1401 * MachineFrame);
         var at1401 = grids.Snapshot!;
 
-        int wholeBoundaries = 0;
+        Check(at148.Picture is { } picture148 && picture148.Frames == 148 && at148.Block.Frames == 148
+              && at149.Picture is { } picture149 && picture149.Frames == 149 && at149.Block.Frames == 149
+              && at775.Picture is { } picture775 && picture775.Frames == 775 && at775.Block.Frames == 775
+              && at1401.Picture is { } picture1401 && picture1401.Frames == 1401 && at1401.Block.Frames == 1401
+              && at148.Picture.FirstTick == at148.Block.FirstTick
+              && at1401.Picture.FirstTick == at1401.Block.FirstTick,
+            "the frames that used to trail agree — 148, 149, 775 and 1401 equal on both instruments",
+            $"{at148.Block.Frames}/{at148.Picture?.Frames}, {at149.Block.Frames}/{at149.Picture?.Frames}, " +
+            $"{at775.Block.Frames}/{at775.Picture?.Frames}, {at1401.Block.Frames}/{at1401.Picture?.Frames} " +
+            $"blocks/pictures; stamps {at1401.Block.FirstTick} and {at1401.Picture?.FirstTick}");
 
-        for (int frame = 1; frame <= Beat; frame++)
-        {
-            long offset = (MachineFrame * frame) % RasterFrame;
-            wholeBoundaries += offset >= PictureComplete || offset < DisplayStart ? 1 : 0;
-        }
+        // H. The arithmetic the ruling rests on: one constant carries the raster's 313 lines, the block's
+        //    5 008 entries and the machine's whole frame — 313 × 2 048 = 641 024 = 5 008 × 128, 20 032 µs.
+        Check(MachineFrame == 313 * 2_048 && MachineFrame == 5_008 * 128 && MachineFrame == Ticks.Frame
+              && MachineFrame * 1_000_000 / Ticks.Second == 20_032,
+            "one constant, three faces — 313 × 2 048 = 5 008 × 128 = 641 024 ticks = the machine frame, 20 032 µs",
+            $"{MachineFrame:N0} = 313 × 2 048 = 5 008 × 128 = `Ticks.Frame`; " +
+            $"{MachineFrame * 1_000_000 / Ticks.Second} µs = 20.032 ms; 49.92 Hz");
 
-        Check(at149.Picture is { } picture149 && at775.Picture is { } picture775 && at1401.Picture is { } picture1401
-              && at149.Block.Frames == 149 && picture149.Frames == 148
-              && at775.Block.Frames - picture775.Frames == 2
-              && at1401.Block.Frames - picture1401.Frames == 3
-              && Beat == RasterFrame / (RasterFrame - MachineFrame)
-              && wholeBoundaries == 227,
-            "then the grids beat: one picture a 626 host frames trails — 149, 775, 1401 — and only 227 of the 626 boundaries meet a whole raster",
-            $"{at149.Block.Frames}/{at149.Picture?.Frames}, {at775.Block.Frames}/{at775.Picture?.Frames}, " +
-            $"{at1401.Block.Frames}/{at1401.Picture?.Frames} blocks/pictures; " +
-            $"{RasterFrame} ÷ {RasterFrame - MachineFrame} = {Beat} frames a beat, " +
-            $"{wholeBoundaries} of {Beat} boundaries after picture {PictureComplete} or before line 39");
+        // I. The coherent pair is a matrix (#180), and the model says so rather than picking a side:
+        //    a colour tube in low/medium res gets the 840 × 284 colour picture; the SM124 in high res
+        //    gets its own 640 × 400 black-and-white picture; the two incoherent pairs get no picture
+        //    and the block half unchanged. Each row is **its own machine**: the tube is the start-up
+        //    input and the mode is `$FF8260`, both chosen before the chips launch, because a mode
+        //    switch mid-line is a raster of another length in flight (see `check-video`'s mono rows
+        //    for the writing side, and `design/video.md` §10.4 for the counter's reload).
+        var colourLow = new FrameBench();
+        colourLow.RunTo(MachineFrame);
+        var low = colourLow.Snapshot!;
 
-        // I. The raster is the Shifter's, and a mono machine does not get the colour picture at another
-        //    size: the SM124's raster is 640 × 400 on its own document clock, and this model paints only
-        //    the colour one (`design/video.md` §5, §10.4). A colour buffer relabelled 640 × 400 — or an
-        //    empty picture — would be the fabrication this field exists to prevent.
-        var raster = new FrameBench();
-        raster.RunTo(MachineFrame);
-        var colour = raster.Snapshot!;
-        raster.Machine.Video.RegisterShifter(0, 2, true);          // `$FF8260` = 2: high res
-        var mono = raster.Snapshot!;
-        raster.Machine.Video.RegisterShifter(0, 0, true);          // back to low res
-        var colourAgain = raster.Snapshot!;
+        var colourMedium = new FrameBench(mode: 1);
+        colourMedium.RunTo(MachineFrame);
+        var medium = colourMedium.Snapshot!;
 
-        Check(colour is { Raster: FrameRaster.Colour, Columns: 840, Rows: 284 }
-              && colour.Picture is { Columns: 840, Rows: 284 }
-              && mono is { Raster: FrameRaster.Mono, Columns: 640, Rows: 400, Picture: null, Block.Count: 5_000 }
-              && colourAgain.Raster == FrameRaster.Colour && colourAgain.Picture is not null,
-            "the raster is the Shifter's — 840 × 284 with a picture in colour, the SM124's 640 × 400 and none in mono",
-            $"{colour.Raster} {colour.Columns} × {colour.Rows} with a picture; {mono.Raster} " +
-            $"{mono.Columns} × {mono.Rows} with none ({mono.Block.Count} entries either way); " +
-            $"back to {colourAgain.Raster} {colourAgain.Columns} × {colourAgain.Rows} with a picture — " +
-            "the mono raster is design/video.md §10.4's open point, not a resize");
+        var colourHigh = new FrameBench(mode: 2);        // high res on a colour tube: no lock
+        colourHigh.RunTo(MachineFrame);
+        var colourTubeHigh = colourHigh.Snapshot!;
+
+        var sm124 = new FrameBench(FrameMonitor.Mono, mode: 2);
+        sm124.RunTo(MachineFrame);
+        var mono = sm124.Snapshot!;
+
+        var sm124Low = new FrameBench(FrameMonitor.Mono);  // a colour mode on the SM124
+        sm124Low.RunTo(MachineFrame);
+        var monoTubeLow = sm124Low.Snapshot!;
+
+        Check(low is { Raster: FrameRaster.Colour, Columns: 840, Rows: 284, Picture: not null }
+              && medium is { Raster: FrameRaster.Colour, Columns: 840, Rows: 284, Picture: not null }
+              && low.Picture!.Pixels.Length == 238_560 && medium.Picture!.Pixels.Length == 238_560,
+            "a colour tube in low or medium res: 840 × 284 with the colour picture, unchanged",
+            $"{low.Raster} {low.Columns} × {low.Rows} with {low.Picture?.Pixels.Length} words; " +
+            $"{medium.Raster} {medium.Columns} × {medium.Rows} with {medium.Picture?.Pixels.Length}");
+
+        Check(colourTubeHigh is { Raster: FrameRaster.Mono, Columns: 736, Rows: 501, Picture: null, Block.Count: 5_008 },
+            "a colour tube fed the high-res raster: the SM124's geometry and no picture — 15 kHz cannot lock to 28 µs",
+            $"{colourTubeHigh.Raster} {colourTubeHigh.Columns} × {colourTubeHigh.Rows}, picture " +
+            $"{(colourTubeHigh.Picture is null ? "null" : "present")}, {colourTubeHigh.Block.Count} entries");
+
+        Check(mono is { Raster: FrameRaster.Mono, Columns: 736, Rows: 501, Picture: not null }
+              && mono.Picture is { Raster: FrameRaster.Mono, Columns: 736, Rows: 501, Pixels.Length: 368_736 }
+              && mono.Picture.FirstTick == 0 && mono.Picture.Frames == 1
+              && mono.Picture.Span.IndexOfAnyExcept(TheST.Machine.Chips.Video.MonoBlack) < 0,
+            "the SM124 in high res: 736 × 501 — the 640 × 400 picture inside its border — **with** a picture (#161's null flipped)",
+            $"{mono.Picture?.Raster} {mono.Picture?.Columns} × {mono.Picture?.Rows}, " +
+            $"{mono.Picture?.Pixels.Length} words stamped {mono.Picture?.FirstTick} of its raster's 448 896-tick frame, " +
+            $"{mono.Picture?.Frames} picture(s)");
+
+        Check(monoTubeLow is { Raster: FrameRaster.Colour, Columns: 840, Rows: 284, Picture: null, Block.Count: 5_008 },
+            "the SM124 fed a colour mode: 840 × 284 and no picture — the tube is the pair's other half",
+            $"{monoTubeLow.Raster} {monoTubeLow.Columns} × {monoTubeLow.Rows}, picture " +
+            $"{(monoTubeLow.Picture is null ? "null" : "present")}, {monoTubeLow.Block.Count} entries");
 
         Console.WriteLine();
     }
@@ -766,13 +791,24 @@ internal static class ViewChecks
     /// the two committed halves and their grids, nothing else. The writes go straight to the chips'
     /// register accessors (the drive view's rows drive the bus because their claim is about the
     /// decode; these rows' claim is about the value, and a bus write would only add a boot's worth of
-    /// traffic to it).
+    /// traffic to it). **The tube is the constructor's**, because #180's matrix needs both machines
+    /// from the same bench: it is the start-up input the host owns, and no write reaches it.
     /// </summary>
     sealed class FrameBench
     {
-        public FrameBench()
+        readonly FrameMonitor _monitor;
+
+        public FrameBench(FrameMonitor monitor = FrameMonitor.Colour, int mode = 0)
         {
-            Machine = new MachineModel();
+            _monitor = monitor;
+            Machine = new MachineModel(monitor == FrameMonitor.Mono
+                ? TheST.Machine.Monitor.Mono
+                : TheST.Machine.Monitor.Colour);
+
+            // `$FF8260` before the chips arm: the raster is chosen by the mode, and a mode written
+            // after the counter has armed leaves a line of the old length in flight.
+            Machine.Video.RegisterShifter(Video.ModeRegister, (ushort)mode, true);
+
             Machine.SystemControlUnit.Launch();
             Machine.Video.Launch();
             Machine.Sound.Launch();
@@ -780,14 +816,14 @@ internal static class ViewChecks
 
         public MachineModel Machine { get; }
 
-        public FrameSnapshot? Snapshot => FrameSnapshotProjection.Of(Machine.Video, Machine.Sound);
+        public FrameSnapshot? Snapshot => FrameSnapshotProjection.Of(Machine.Video, Machine.Sound, _monitor);
 
         public long Now => Machine.Engine.MachineTime;
 
         public void RunTo(long instant) => Machine.Engine.Run(instant);
 
         /// <summary>One palette latch — the border colour the rows painted after it carry.</summary>
-        public void Palette(int index, ushort value) => Machine.Video.RegisterPalette(index, value, true);
+        public void Palette(int index, ushort value) => Machine.Video.RegisterPalette(Now, index, value, true);
 
         /// <summary>
         /// Makes the chip sound: the LMC's selector, volume and two faders through the Microwire link,

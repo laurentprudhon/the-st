@@ -39,6 +39,16 @@ a permanent second-rate mechanism for a difference below measurement.
 
 - **Timebase**: idealised 32 000 000 ticks/s. One line = 2 048 ticks (64 µs); one frame = 640 000
   ticks (20.000 ms, 50.000 Hz). The master is treated as exactly 32 MHz, not as the real crystal.
+
+> **Correction — 2026-12-06 (#173, the owner's ruling).** The frame is **the GSTMCU's period for the
+> vertical-sync signal in the original silicon**: 313 lines of 512 clocks = 160 256 clocks = **641 024
+> ticks = 20.032 ms, 49.92 Hz** — `research/gstmcu-silicon-implementation.md` §5.3, `derived` from the
+> sheet's own ladder ("313 lines = 160,256 clocks = 20.03 ms ≈ 49.9 Hz"; 313 × 512 × 125 ns = 20.032 ms). The
+> 640 000-tick / 20.000 ms frame above — and the integral sample counts this ADR took *"in exchange"* — is
+> **withdrawn**: `Ticks.Frame` is 641 024, a frame is 313 lines exactly (no half-line, no rounding), and the
+> four dividers are exact on the oscillator and on the frame **every five** (5 008 / 2 504 / 1 252 / 626),
+> their per-frame counts being the hardware's own 1 001.6 / 500.8 / 250.4 / 125.2. G4's rows carry the
+> arithmetic. Everything else here — one oscillator, one time domain, 2ⁿ clocks, integer ticks — stands.
 - **Every clock is 32 MHz ÷ 2ⁿ**: video 16 MHz, CPU/bus 8 MHz, sound DMA 8 MHz, PSG 2 MHz, floppy bit
   clock 8 MHz.
 - **One oscillator, two clock domains, one time domain.** The clock domains are the main tree and the

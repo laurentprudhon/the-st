@@ -37,8 +37,9 @@ precedent) and 0016 (the seam table this ADR amends). The LMC's tables are #155'
 ### 1. The block is state, and Sound is the only writer
 
 - One stereo buffer, allocated once and overwritten per frame: **250 kHz**, 16-bit signed, interleaved
-  `L`/`R`; **5 000 entries** in a 20.000 ms frame (20 000 bytes), with a **count** for the 60/71 Hz
-  modes. The grid is the PSG's fastest semantic edge: the envelope runs at `32 × fE`, maximum 250 kHz;
+  `L`/`R`; **5 008 entries** in one frame — 641 024 ticks, the GSTMCU's vertical-sync period, since the
+  owner's ruling of 2026-12-06 (#173; this ADR's first cut said 5 000 in a 20.000 ms frame, ADR 0001's
+  idealisation) — (20 032 bytes), with a **count** for the 60/71 Hz modes. The grid is the PSG's fastest semantic edge: the envelope runs at `32 × fE`, maximum 250 kHz;
   the tone and noise generators top out at 125 kHz, one sample per half-period.
 - The block carries its **first machine tick** (the 32 MHz timebase) and its sample count. The screen
   and the block are published as **one frame snapshot**, so the host can play frame N's audio with

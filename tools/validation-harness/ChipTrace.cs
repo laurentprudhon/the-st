@@ -50,7 +50,9 @@ internal static class ChipTraceChecks
     const int ScriptedFrames = 3;
 
     /// <summary>
-    /// The grid's step. 640 000 ÷ 5 000 = 128 exactly, so every frame boundary is a sample and a boot
+    /// The grid's step. 641 024 is no multiple of 5 000 (640 000 was exactly 128 of them), so the boot loop
+    /// stops at each frame boundary as well — the ladder's rungs are what the bisect reads, and a grid that
+    /// only sometimes lands on a boundary would leave it empty (#173).
     /// run of N frames is the first N rungs of a longer one — which is what makes the bisect exact.
     /// </summary>
     const int GridTicks = 5_000;
@@ -153,7 +155,7 @@ internal static class ChipTraceChecks
         Check(run.Machine.Engine.MachineTime > span - GridTicks,
             $"the machine ran the workload's whole span ({ScriptedFrames} frames)",
             $"the last drained instant is {Program.Number(run.Machine.Engine.MachineTime)} of {Program.Number(span)} ticks " +
-            $"= {run.Machine.Engine.MachineTime / (double)Ticks.Frame:F2} frames of 640 000");
+            $"= {run.Machine.Engine.MachineTime / (double)Ticks.Frame:F2} frames of {Program.Number(Ticks.Frame)}");
 
         Check(run.Driver.Exchanges > 0 && run.Machine.SystemControlUnit.BusAnswers + run.Machine.SystemControlUnit.BusFaults >= run.Driver.Exchanges,
             "every bus exchange the workload issued was answered (or refused) by the System Control Unit",
@@ -231,6 +233,12 @@ internal static class ChipTraceChecks
         Console.WriteLine($"The boot leg — the hash chain over {Program.Number(frames)} frames (the boot is not traced: 38 002 wakes a frame)");
 
         BootChain chain = RunBoot(kind, frames);
+
+        if (chain.Rungs.Count == 0)
+        {
+            Fail("the boot chain carries a rung", $"none was captured over {Program.Number(frames)} frames — the grid never met a frame boundary");
+            return;
+        }
         if (chain.Wakes == 0)
         {
             Fail("the boot trace saw a wake", "0 wakes — the Debug sink is not reaching the chip");
@@ -712,7 +720,12 @@ internal static class ChipTraceChecks
 
         while (at < end)
         {
-            at = Math.Min(at + GridTicks, end);
+            // The grid steps 5 000 ticks, and a frame boundary is always a stop of its own: the frame's
+            // 641 024 ticks are no multiple of 5 000 (they were exactly 128 of them before #173), and the
+            // per-frame rungs are the ladder a bisect reads — a grid that only sometimes lands on a
+            // boundary would leave the ladder empty.
+            long nextBoundary = (long)(done + 1) * Ticks.Frame;
+            at = Math.Min(Math.Min(at + GridTicks, nextBoundary), end);
             machine.Engine.Run(at);
 
             // the grid, folded as its own fact: the register file's answers are behaviour too, and a
@@ -733,7 +746,7 @@ internal static class ChipTraceChecks
                 Mix(unchecked((long)machine.Timers.RegistersFold()));
             }
 
-            if (at == (long)(done + 1) * Ticks.Frame)
+            if (at == nextBoundary)
             {
                 done++;
                 if (rungs.Contains(done))

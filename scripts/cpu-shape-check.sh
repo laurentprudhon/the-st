@@ -5,13 +5,16 @@
 #   scripts/cpu-shape-check.sh <parent-commit>
 #
 # Every ticket of the silicon-shape campaign (#85–#94) is graded with this script, and nothing
-# else: it is the whole of design/cpu-silicon.md §6 in one run. Four verdicts, exit 0 only if all
-# four hold:
+# else: it is the whole of design/cpu-silicon.md §6 in one run. Five verdicts, exit 0 only if all
+# five hold:
 #
 #   1. the corpus — MAME (the gate) 317 500 / 317 500 state AND exact-clock over 127 files.
-#   2. the folds — a Debug `boot --frames 800` from the repo root, run.digest / run.stream against the
-#      blessed pair, with the frame the guest first executes the desktop text (`frames_to_desktop`, #141)
-#      and the pops a frame quoted; the once-a-frame PC sample is printed beside them, never gated.
+#   2. the folds — **two** Debug `boot --frames 1400` runs from the repo root, run.digest / run.stream
+#      against the blessed pair: the colour machine (the default tube) and, since #180, the mono one
+#      (`--monitor mono`, the SM124's raster). Each with the frame the guest first executes the desktop
+#      text (`frames_to_desktop`, #141) and the pops a frame quoted; the once-a-frame PC sample is
+#      printed beside them, never gated. A mono boot has its own pair — a different GPU path, a
+#      different raster length — so it cannot share the colour one.
 #   3. G8 — two Release builds (the parent's in a `git worktree`), three interleaved pairs whose order
 #      alternates, the delta judged on the **desktop window** (149 frames a side, the same guest phase),
 #      the rule `parent + 0.3 ms` there and never above 12 ms (the owner's words of 2026-12-01 #140 and
@@ -170,15 +173,42 @@ EXPECT_MAME_FILES=127
 # **6 203 508** instructions (main's 6 203 510, two fewer), 39 077.2 pops a frame — one cause, the
 # boot's one illegal word (`0x7300`, EmuTOS's NatFeats probe) taking vector 4 now. `#81`'s session
 # re-ran the boot on its own tree and reproduced the pair byte for byte.
-EXPECT_DIGEST=abaa6970
-EXPECT_STREAM=781ad6cc
-EXPECT_DESKTOP=787
+# **Moved by `#173` on 2026-12-06, and blessed by the owner the same day** — asked with both trees' boots
+# and the gate's stamp `runs/20261206T225032Z` ("bless #173"). The frame is
+# the GSTMCU's vertical-sync period now: 313 lines = 641 024 ticks (20.032 ms, 49.92 Hz), where ADR 0001
+# had chosen 640 000 (20.000 ms) for integral sample counts. Every frame-stamped instant moves, so both
+# files move together — this is not the empty-batch signature of #160/#171. `main`'s tree before it
+# (`998610ee… / e2b4fd2b…` — #177's pair, the tree this rebased onto; desktop 787, 6 203 508
+# instructions, 14 730 751 bus cycles, 39 077.2 pops) against this one: **`6ab0d3ca… / 7e1efb50…`**,
+# desktop executed **786**, **6 207 381** instructions (+3 873), **14 740 074** bus cycles (+9 323),
+# 39 142.8 pops a frame (2.49 a bus cycle, unchanged — the guest's bill, not the emulator's). The
+# one-frame desktop move is the frame's own: 787 × 20.000 ms and 786 × 20.032 ms are the same 15.74 s.
+# The witness goldens moved with it, both re-blessed by the session with the summary quoted:
+# `boot-scu-wakes.txt` 4 035 901 → 4 042 404 wakes over 100 frames (rung 1 `c1f0902d…`, rung 100
+# `5d6f8bc2…`; the count was #173's, the top rung moved again when #177's fetch landed under it) and
+# `boot-mfp-wakes.txt` 129 800 → 130 004 (the ladder first moved at frame 1); both scripted shas re-blessed.
+# **The mono machine's own fold, blessed by the owner on 2026-12-08** (*"bless the folds"*, after #180
+# landed the SM124's raster). A mono boot cannot share the colour pair: TOS reads `GPIP7` inverted from
+# the reset frame, takes its own VESA-less high-res path, and the two rasters are different lengths
+# (501 × 896 against 313 × 2 048), so every frame-stamped instant differs. Measured with both trees'
+# boots, `boot --frames 1400 --monitor mono`, on the tree of `524fed0` (the border) and again on its
+# rebase: **`bc8a5a3e… / 914d81a2…`**, desktop executed **776** (ten frames before colour: the high-res
+# path is cheaper), **6 080 058** instructions against 6 207 381. The colour pair is unmoved by #180 —
+# `6ab0d3ca… / 7e1efb50…`, desktop 786 — which is what the row beside this one still says.
+EXPECT_DIGEST=6ab0d3ca
+EXPECT_STREAM=7e1efb50
+EXPECT_DESKTOP=786
+# The mono fold's bar: the SM124 tube, `boot --monitor mono`. Same shape, its own numbers.
+EXPECT_MONO_DIGEST=bc8a5a3e
+EXPECT_MONO_STREAM=914d81a2
+EXPECT_MONO_DESKTOP=776
 G8_SLACK=0.3
 # The owner's word of 2026-12-05, "move the G8 gate to 6.66 ms (3 x realtime)": the child's median
-# desktop frame must be within G8_SLACK of its parent's and never above this. 6.66 ms is a third of the
-# 20 ms frame; the machine reads 5.58–5.64 ms median on a quiet host (ten alternating pairs, 2026-12-05),
-# and the 6.0 it replaces was inside this host's own load. Before the async campaign (#168/#169) it was 12.0.
-G8_BUDGET=6.66
+# desktop frame must be within G8_SLACK of its parent's and never above this. The rule is a third of the
+# frame; the number printed is 6.68 since #173 made the frame 20.032 ms (it read 6.66 while the frame was
+# ADR 0001's 20.000). The machine reads 5.3–5.6 ms median on a quiet host (alternating pairs, 2026-12-05/06),
+# and the 6.0 the rule replaced was inside this host's own load. Before the async campaign (#168/#169) it was 12.0.
+G8_BUDGET=6.68
 # The freeze test's mode: `audit` while the surface is still the pre-#85 one (a divergence list is
 # reported and the row passes), `freeze` once #85 lands — and the commit that makes the surface ADR
 # 0015 §1's flips this word, so a later rename can never pass as "mid-conversion". Flipped 2026-11-26:
@@ -413,6 +443,39 @@ else
 fi
 
 # ============================================================================================
+# 2b. the mono fold — the same boot with the SM124 plugged in (#180's raster, the owner's bless)
+# ============================================================================================
+step "the mono fold — boot --frames $FOLD_FRAMES --monitor mono: the SM124's own pair"
+mono_measured="not run"
+mono_verdict=FAIL
+mono_state="$out/fold-mono/run.state"
+if [ "$build_child_debug" -eq 0 ]; then
+    harness_in "$root" Debug boot --frames "$FOLD_FRAMES" --monitor mono --out "$out/fold-mono" >"$out/fold-mono.log" 2>&1
+    mono_exit=$?
+    if [ -f "$mono_state" ]; then
+        mono_digest=$(state_of "$mono_state" digest_sha256)
+        mono_stream=$(state_of "$mono_state" stream_sha256)
+        mono_desktop=$(state_of "$mono_state" frames_to_desktop)
+        mono_pops=$(state_of "$mono_state" pops_per_frame)
+        mono_instr=$(state_of "$mono_state" instructions)
+        mono_measured="digest ${mono_digest:0:8}… / stream ${mono_stream:0:8}…, desktop executed $mono_desktop, $mono_instr instructions, $mono_pops pops a frame"
+        if [ "${mono_digest:0:8}" = "$EXPECT_MONO_DIGEST" ] && [ "${mono_stream:0:8}" = "$EXPECT_MONO_STREAM" ] \
+           && [ "$mono_desktop" = "$EXPECT_MONO_DESKTOP" ]; then
+            mono_verdict=PASS
+            ok "the mono fold: $mono_measured"
+        else
+            bad "the mono fold: $mono_measured — the bar is $EXPECT_MONO_DIGEST… / $EXPECT_MONO_STREAM… with the desktop executed at $EXPECT_MONO_DESKTOP"
+            echo "     the mono machine's path is its own, and a moved pair here is the owner's"
+            echo "     re-bless, never a session's — quote this row and stop."
+        fi
+    else
+        bad "the mono fold: the boot wrote no run.state (exit $mono_exit) — see $out/fold-mono.log"
+    fi
+else
+    bad "the mono fold: no Debug build to boot"
+fi
+
+# ============================================================================================
 # 3. G8 — three interleaved pairs of Release boots, judged on the desktop window, parent against child
 # ============================================================================================
 step "G8 — three interleaved Release pairs (order alternating), judged on the desktop window"
@@ -618,6 +681,8 @@ printf '| %-14s | %-96s | %-58s | %-6s |\n' "corpus mame" "$mame_measured" \
     "$(spaced "$EXPECT_MAME_TOTAL") both columns, $EXPECT_MAME_FILES files" "$mame_verdict"
 printf '| %-14s | %-96s | %-58s | %-6s |\n' "folds" "$fold_measured" \
     "${EXPECT_DIGEST}… / ${EXPECT_STREAM}…, desktop executed $EXPECT_DESKTOP" "$fold_verdict"
+printf '| %-14s | %-96s | %-58s | %-6s |\n' "mono fold" "$mono_measured" \
+    "${EXPECT_MONO_DIGEST}… / ${EXPECT_MONO_STREAM}…, desktop executed $EXPECT_MONO_DESKTOP" "$mono_verdict"
 printf '| %-14s | %-96s | %-58s | %-6s |\n' "G8" "$g8_measured" \
     "parent + ${G8_SLACK} ms on the desktop window, never above ${G8_BUDGET} ms" "$g8_verdict"
 printf '| %-14s | %-96s | %-58s | %-6s |\n' "interface" "$interface_measured" \
@@ -625,8 +690,8 @@ printf '| %-14s | %-96s | %-58s | %-6s |\n' "interface" "$interface_measured" \
 echo
 
 if [ "$fail" -eq 0 ]; then
-    echo "PASS — the corpus is closed on both columns; the folds are the blessed pair; G8 holds"
-    echo "       inside the parent's +0.3 ms at the same n; the interface (the freeze test or its"
+    echo "PASS — the corpus is closed on both columns; the folds are the blessed pairs (colour and mono);"
+    echo "       G8 holds inside the parent's +0.3 ms at the same n; the interface (the freeze test or its"
     echo "       documented absence) and both generated variants stand."
     exit 0
 fi

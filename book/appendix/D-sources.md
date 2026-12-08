@@ -4,7 +4,7 @@ Where did any claim in this book come from — and what does a citation's number
 
 > **In one page.** Two kinds of source stand behind the book. The first is the campaign's ledger: **122** entries,
 > one number each, stable for the whole campaign — a study's number 47 is this appendix's row 47, and the number
-> never changes when a chapter is added. The second is the repository's own: **74** files under `research/`,
+> never changes when a chapter is added. The second is the repository's own: **73** files under `research/`,
 > `design/`, `docs/`, `scripts/`, `tests/` and `atari-st-hardware/`, each listed with the chapters that name it.
 > What is not an entry is deliberate: a service manual or a schematic is a document a chapter opens at a sheet, not
 > a work the campaign read once and numbered.
@@ -155,7 +155,7 @@ it.
 
 ## 3. The repository's own sources
 
-**74** files, each with the chapters that name it. A study's own subject is in `research/README.md`; this table adds what that index does not carry — the design, docs and script files a chapter cites, beside the studies it also read.
+**73** files, each with the chapters that name it. A study's own subject is in `research/README.md`; this table adds what that index does not carry — the design, docs and script files a chapter cites, beside the studies it also read.
 
 | path | what it is | the chapters that cite it |
 |---|---|---|
@@ -223,7 +223,6 @@ it.
 | `research/standard-parts-implementation.md` | The four standard parts at the board level | 2.1, 2.2, 2.3, 2.4, 2.6, 2.7, 2.8, 2.9, 3.1, 3.4, 4.4, 4.6, 4.7 |
 | `research/ste-analog-pads.md` | Do STE-era games use the enhanced controller ports and analog pads? | 2.8, 4.6 |
 | `research/ste-super-hires.md` | Is there a "Super Hi-Res" mode on the Atari STE? — and what `MWE`/`MWD`/`MWK` really carry | 2.2, 2.6 |
-| `research/vendor/m68000/m68000gen.py` | — | 5.3 |
 | `scripts/check-layers.sh` | — | 4.8 |
 | `scripts/fetch-m68000-microcode.sh` | — | 5.3 |
 | `scripts/fetch-m68000-tests.sh` | — | 5.2 |

@@ -40,7 +40,7 @@ are the Microwire link (`research/ste-super-hires.md`).
 | Arrives as | Wire | Rate | How Video treats it |
 |---|---|---|---|
 | **group delivery** | `LOAD`+`DCYC` | 4 000/frame | **subscription** (class 1): the only thing that starts the shifter |
-| **payload** | `MD0–MD15` | 16 000 records/frame | sampled at the delivery instant, never subscribed |
+| **payload** | `MD0–MD15` | 16 000 records/frame | sampled **by sequence, from the group record backwards** — four records, never subscribed (the correction below) |
 | display window | `DE` | 400 records (200 asserting + 200 releasing) / 200 assert counts | **level read** at each group delivery in the build (`ValueAt`), which is one wake fewer than a subscription and is what `BLANK` gets; the design's "subscription" wording is the same information, not a different rate. Owner's ruling of 2026-11-13 fixed the record count (`crossings.md` §2) |
 | blanking | `BLANK` | 313 records | **level read at the pixel's instant**: `BLANK` asserted paints nothing |
 | register writes | `CS` on the Shifter | ~10 idle → 939 in a raster demo | **subscription**, one per write |
@@ -49,6 +49,23 @@ are the Microwire link (`research/ste-super-hires.md`).
 **Video takes exactly three subscriptions and declares no `nextDeadline`.** Every iteration is ended by
 a read or a write (ADR 0008 invariant 3), so there is nothing for the assertion to catch; its output is
 phase and its state changes on deliveries, selects and levels.
+
+> **Correction — 2026-12-06 (ticket #178, the desktop witness).** The payload row above said "sampled at the
+> delivery instant", and the build read the four words as *the last four `MD` records at or before the group's
+> instant* (`IndexAtOrBefore(instant) - 3`). That is wrong whenever anything else drives the bus in the same
+> 500 ns: `MD0–MD15` is the **data bus**, and every CPU read — and an interrupt acknowledge — writes a record
+> on it too (`SystemControlUnit.PerformBusCycle`). The group's four records are then not the last four at the
+> instant, and the paint shifts its planes by the intruder's position: measured on the blessed tree, **29.8 %
+> of the desktop's window (19 074 of 64 000 pixels)** was painted from another record's data, stable across
+> runs and different between two trees that differ only in how many bus reads the guest performs.
+>
+> The four words are a **sequence** question, not an instant question: the System Control Unit writes the four
+> words and then the group record in one step, so the four records immediately before the group record are
+> always the fetch's, whatever shares the instant. `ValueLog.IndexBefore(seq)` is that read, and
+> `check-picture` (`#178`) is the row that says the paint is the screen, pixel for pixel, at two bases —
+> 128 000 pixels, green, and red when the base loses `A16` or the group's words are taken from the wrong index.
+> The fix moves **no record**: `run.digest`/`run.stream` are unchanged (998610ee… / e2b4fd2b… on the #177 tip),
+> and only the picture moves (`68e13082…` → `ccdf5c1b…`).
 
 **Per-line work is `DisplayBytes / 4` deliveries** — 20 on a low-res line, 20 in medium (80 words),
 10 in mono. Nothing here is precomputed at the line boundary. *(The `40` this line carried until
@@ -95,19 +112,64 @@ visible    = cycles 28…448 = 420 cycles = 1 680 ticks = 52.5 µs
 > inside the same line. The `PRELOAD` instant is therefore a model choice, not a hardware reading, and the shift
 > it would buy is payload besides.
 
+> **Correction — 2026-12-06 (ticket #178, the palette inside a chunk).** §3's "one iteration = one chunk = one
+> write into the screen" is exact for the *content* and a **simplification of the timing**: the sixteen pixels
+> are written at one instant with the palette read once, where the machine emits a pixel every four ticks and
+> samples `$FF8240–$FF825F` **at each one**. That is what the register table below means by *"the value applies
+> from the next emitted pixel"* — and it is not modelled. The consequence is measured against the references
+> in `research/palette-per-scanline.md`: for software that changes a colour once or twice a line the error is
+> ≤ 15 px of colour phase (payload, as §6 says); for **Spectrum 512 / PhotoChrome style images**, which change
+> the palette every **4 pixels** — four times inside one chunk — the model collapses twenty changes a line into
+> one per chunk and **cannot represent the picture at all**. The fold in the *fetch* (four words on one
+> `MD` stamp, §2's correction) is not what causes this and undoing it would not fix it; the fix is a paint that
+> samples the palette per pixel, sketched in that file's §5.3 with its cost.
+>
+> **Correction — 2026-12-08 (ticket #185, the palette per pixel).** Fold B is **undone in the paint**, and
+> nothing else moved: no record, no wake, no pair, no picture. The chip keeps its **own journal of palette
+> writes** — one entry a store, `(instant, index, value)`, appended in `RegisterPalette`, which the System
+> Control Unit now hands the write's own bus-cycle instant (it already hands the MFP's counters and the
+> keyboard's registers theirs) — and the paint of a chunk **replays the entries that fall inside the chunk's
+> sixteen pixel instants**, `instant + 4·p`, each pixel taking the word whose instant is at or before its own.
+> That is §4's table read literally: *the value applies from the next emitted pixel*.
+>
+> Three consequences of the shape, each with its reason:
+>
+> - **The paint runs one delivery late.** A chunk's pixel instants are in the future when its group is
+>   delivered, so group *k* is painted when group *k+1* arrives, and the last chunk of a line at the next
+>   line's first delivery — earlier, before `CommitPicture`, for the picture's last chunk. The lag is where the
+>   model *writes* the pixels, never what colours they get: the committed `Frame` is exact, and the only
+>   observer of the 2 µs lag is a host reading `ColourScreen` mid-frame, which §5 declares a live raster.
+> - **The replay is a cursor, not a scan.** A chunk with no write in it — every chunk of a GEM desktop — costs
+>   one comparison, then the loop the per-chunk paint always ran, so the hot path does not move.
+> - **A row's palette starts at `DE`.** When the row's first group is delivered the latches are copied into
+>   the paint's running palette and the journal's cursor is dropped to the head: every write before the row's
+>   first pixel is already in that snapshot (a write in the left border is the row's, its first pixel being
+>   the first emitted after it), and every write after it is replayed in order.
+>
+> **Bounds**: `PaletteJournalCapacity` is **128**, the line's own count of places (`hatari/src/spec512.c`
+> says 512 ÷ 4), and a line that carries more writes than places loses its oldest unconsumed entry and counts
+> it (`PaletteWritesDropped`) rather than painting a colour it silently invented. A Spect-512 picture writes
+> 80 a line and drops none.
+>
+> The rows that keep it honest are `check-palette`'s (§5.3's 4-px row, the same claim through the bus, a
+> 199-line raster of 80 writes a line compared pixel by pixel, and the encoder's own picture as the oracle):
+> 13 assertions, the raster's 63 680 pixels among them. On the pre-fix tree the same rows read 12 of 320
+> pixels wrong, a split on a chunk's edge, 20 colour blocks a line, and 63 116 of 63 680 pixels different.
+
 ## 4. The register file
 
 | Register | Owner | Behaviour |
 |---|---|---|
-| `$FF8240–$FF825F` | Video | 16 words, **4 bits per channel**, R at 11–8, G at 7–4, B at 3–0. Atari's own wording: *"the least significant bit is added above the old most significant bit"* — the RTL's `0321` rotation (`gstshifter.v:236-237,257-263`) is that serial order. The value applies **from the next emitted pixel** |
+| `$FF8240–$FF825F` | Video | 16 words, **4 bits per channel**, R at 11–8, G at 7–4, B at 3–0. Atari's own wording: *"the least significant bit is added above the old most significant bit"* — the RTL's `0321` rotation (`gstshifter.v:236-237,257-263`) is that serial order. The value applies **from the next emitted pixel** — modelled since #185: each pixel samples the latches at its own instant (§3's correction of 2026-12-08) |
 | `$FF8260` | **both** | one write, two latches: the System Control Unit's timing mode (`mde1`/`mde0`) and Video's plane mode (`shmode`) |
 | `$FF8261` | Video | plane mode only — the documented trick that lets software make the two disagree |
 | `$FF8264` / `$FF8265` | Video | the pixel offset, 0–15. `$FF8265` also asks for the prefetch group (a **System Control Unit** count rule, §6) |
 
 **Every one of these writes is `Write`, never `WriteAndWait`.** With no per-pixel record the palette has
 no reader inside the machine: its only consumer writes pixels at instants strictly later than the
-write's, so the instant on the register record *is* the ordering. A CPU read-back is a class-2 exchange
-answered from the latch.
+write's, so the instant on the register record *is* the ordering — and since #185 the paint reads the
+chip's own **journal of writes** (src-side state, not a wire record: one entry a store, consumed by the
+paint as a cursor), never the engine's channel. A CPU read-back is a class-2 exchange answered from the latch.
 
 **Declared approximate, with reversal facts:** the `$FF8260` data-bus serialisation (the Shifter reads
 bits 8–9 of the bus, so a word write takes the high byte), and **value 3** (GLUE reads it as high res,
@@ -121,7 +183,19 @@ them adds a data-bus-lane dependency and a "stopped" state that nothing in the s
 | Mode | Screen | Columns | Rows | Size |
 |---|---|---|---|---|
 | colour (low 320×200, medium 640×200) | the PAL colour raster | **840** | **284** | 477 120 B |
-| mono (640×400) | the SM124 raster | **640** | **400** | 512 000 B |
+| mono (640×400 picture) | the SM124 raster | **736** | **501** | 737 472 B |
+
+> **Amended — 2026-12-08, on the owner's instruction: "like for the colour monitor, I want borders (black)
+> in the monochrome monitor raster".** The mono buffer is the raster, not the picture: 736 × 501, the
+> 640 × 400 picture at column 16, row 66, and the border `*BLANK` frames it with — 16 ticks before `DE`,
+> 80 after the last pixel, 66 blanking rows above and 35 below (34 + the sync line). The width is
+> `*BLANK`'s window in high res: **asserted at clock 184** (`research/gst-shifter-implementation.md` §4.2)
+> and **released at clock 0, which is declared** — that study leaves the mono release unstated, and any
+> value inside clocks 0–3 is indistinguishable once the picture has to fit inside the window. The border
+> is painted, not cleared: **always black**, at each row's first group, whatever `$FF8240` holds —
+> Atari's specification sentence, *"In monochrome mode the border color is always black"*, is what makes
+> the inverse bit a picture switch and not a border one, so a TOS screen is white with black text on a
+> black surround while colour 0 reads `$0FFF`.
 
 ### 5.1 The two physical sizes — public constants of the chip
 
@@ -151,8 +225,9 @@ What they mean, and the numbers the host derives from them (`derived`):
 - **The buffer maps onto the area, borders included**: the whole visible signal fills the monitor's
   raster, so a host that scales the 840 × 284 buffer to 1.35 : 1 reproduces the original picture's
   proportions — square-pixel output would stretch it by 2.2× in width.
-- The mono area is 1.615 : 1 against a 640 × 400 raster, which is why the SM124 is the one monitor whose
-  pixels are square, and why mono text looks correct there and squat elsewhere.
+- The mono area is 1.615 : 1 against the **picture** — 640 × 400, not the 736 × 501 buffer it sits in.
+  The host maps the picture's area, so the border is not part of the 210 × 130 mm: that is why the SM124
+  is the one monitor whose pixels are square, and why mono text looks correct there and squat elsewhere.
 - Both monitors are 12-inch, 305 mm diagonal; the alternatives of the era (SC1435 14", SM144/SM147) are
   listed in §10 as not modelled.
 
@@ -172,14 +247,36 @@ pixels inside `DE`, **palette colour 0** outside it — and writes nothing while
   0 is also used to assign a border color while in a multi-plane mode. In monochrome mode the border
   color is always black."* So a mid-frame write to `$FF8240` recolours the surround line by line,
   exactly as it recolours pixels, and there is no clearing pass at frame start.
-- **In mono the border is black and the screen has none**: 640×400 of picture, palette bypassed (bit 0
-  of colour 0 only selects inverse video).
+- **In mono the border is black, always, and it is painted**: the raster's 736 × 501 carries the 640 × 400
+  picture at column 16 / row 66 and black everywhere else. Bit 0 of colour 0 is the inverse-video switch for
+  the *fetched pixels* only, so the border does not follow the palette (Atari's "in monochrome mode the
+  border color is always black").
 - **Low res doubles**: a low-res pixel is 2 columns at the 16 MHz reference, so a chunk writes 32
   columns; medium and mono write 16.
 - **Column = `(instant − blank release) / ticks per pixel`**, so a chunk's position is arithmetic on
   the instant it is written at — no offset table, and border tricks land where the beam says.
 - **A mode change mid-frame re-geometries, it does not reallocate**: the two buffers are allocated once
   at start-up, and the mode selects which one a chunk lands in.
+
+> **Added — 2026-12-08 (#180, the build): the mono buffer is painted, and a group is four words in every
+> mode.** Five sentences the paint had to decide, each measured by a `check-video`/`check-picture` row:
+>
+> - **A group is four words, and the mode decides how many pixels that buys.** The IR→RR transfer is always
+>   64 bits (`research/gst-shifter-implementation.md` §3.3, ijor's own sentence), so a mono line is **ten
+>   groups of 64 ticks = 64 pixels** and a colour line twenty of 16 — and 400 × 10 = 200 × 20 = 4 000
+>   deliveries a frame in either mode. The "40 groups a line" in §8 and in the SM124 table of the first
+>   #180 slice counted the memory slots, not the `LOAD`s; corrected there and in the chip's constants.
+> - **One group writes sixty-four pixels into `_mono`** at column 64 × its index, row = line − 66, bit
+>   15 − (pixel % 16) of each of the group's four words — most significant bit first, word 0 carrying
+>   pixels 0–15.
+> - **The mono buffer has a border, and it is painted**: 736 × 501 with the picture at column 16 / row 66
+>   (see the amendment below the table — the owner asked for the colour raster's shape, and a border that is
+>   *written* is also what makes a `DE`-closed line show black rather than last frame's pixels).
+> - **The palette is bypassed and colour 0's bit 0 selects inverse video** — TOS writes `$FF8240` =
+>   `$0FFF` in high res, so the boot's picture is the inverse of its screen RAM bit for bit; `check-picture`
+>   compares all 256 000 of them.
+> - **Each raster has its own committed picture and its own stamp**: 840 × 284 at 641 024 ticks in colour,
+>   736 × 501 at 448 896 in high res, copied whole at the last group of the last active line.
 
 ## 6. Scroll
 
@@ -234,6 +331,13 @@ selects and levels; its output is phase). Nothing new here.
 scroll, so the unscrolled rate stays exact) — 4 000 chunk writes in low res (8 000 medium, 16 000 mono), 200
 counter anchors, ≤ 939 register writes in the worst raster demo.
 
+> **Corrected — 2026-12-08 (#180).** The deliveries are 4 000 in *either* raster: a mono line carries ten
+> groups of four words, not forty (see §5's added block), and 400 × 10 is 200 × 20. The parenthetical
+> "8 000 medium, 16 000 mono" counted *words*: the model's `ChunkWrites`/`GroupWrites` are one per delivery,
+> so a mono frame is 4 000 of each, while G5's census — which samples the machine frame, 1.428 mono rasters —
+> reads 5 715 groups and 1 143 `DE` records a frame on the mono boot. That 1.428 is #184's number, not a
+> rate defect: the block still turns over on `Ticks.Frame`, which is the rule that ticket owns.
+
 ## 9. The output-stage seam
 
 - **The screen is Video's state, written by Video, at the instants Video runs.** The host does not
@@ -250,14 +354,22 @@ counter anchors, ≤ 939 register writes in the worst raster demo.
 > that reads `ColourScreen` at its own frame boundary gets a mixture on 399 of every 626 frames — and the
 > reason is the definition of a frame itself:
 > A frame is the GSTMCU's vertical-sync period in the silicon — 313 lines, 641 024 ticks, 20.032 ms, 49.92 Hz
-> (`research/gstmcu-silicon-implementation.md` §5.3) — while the host's 640 000-tick frame is ADR 0001's
-> idealisation; measured by `check-view`, and #173 is the owner's question of which definition the machine
-> should carry.
+> (`research/gstmcu-silicon-implementation.md` §5.3) — and since #173 (the owner's 2026-12-06 ruling) it is
+> the machine's frame too: `Ticks.Frame` is 641 024, the picture's stamp and the block's are equal for ever,
+> and a host's boundary is the raster's own frame end. ADR 0001's 640 000-tick / 312.5-line idealisation is
+> withdrawn.
 >
 > **And it is the colour raster's picture only.** `Frame` is 840 × 284, the low/medium-res raster. High res
-> drives the SM124's **640 × 400** on its own document clock (~71 Hz, palette bypassed, border always black),
+> drives the SM124's **736 × 501** raster — the 640 × 400 picture inside its black border — on its own
+> document clock (~71 Hz, palette bypassed),
 > and the model paints none of it (§10.4): the frame snapshot carries the raster with its own geometry and no
 > picture, so a mono machine is never handed the colour buffer at another size.
+>
+> **Corrected — 2026-12-08 (#180).** The last clause is no longer true: the model *does* paint the SM124's
+> raster, 736 × 501 with the 640 × 400 picture at column 16 / row 66, and `Frame` follows the raster the
+> Shifter is driving (640 × 400 was the picture; 736 × 501 is the buffer, §5's amendment). The sentence that
+> still holds is the one that matters: a mono machine is never handed the colour buffer at another size —
+> each raster has its own buffer and its own stamp.
 
 - **Three host callbacks, fired from Video's own run:** *group written* (4 000/frame), *line complete*
   (200/400), *frame complete* (50/s). They are **not wires**: no record, no subscription row, no
@@ -281,10 +393,28 @@ counter anchors, ≤ 939 register writes in the worst raster demo.
 3. **The screen-versus-derivation falsifier is not in the gate yet.** `design/validation.md` gains no row
    from this ticket; the debug re-derivation is written with #10 and reported, never gated (frames are
    still never compared).
-4. **Mono timing under the fixed 50 Hz time base.** The screen format is decided (640×400, no border);
-   how the high-res raster's line and frame counts sit in ADR 0001's 640 000-tick frame is not, because
-   the skeleton paints low res. A mono-display ticket reopens it, with the SM124's ~71 Hz raster named
-   as the reference.
+4. ~~**Mono timing under the fixed 50 Hz time base.**~~ **Closed — 2026-12-08 (#180).** The SM124's raster is
+   its own and the model drives it: **501 lines of 896 ticks (28 µs, 71.2 Hz), 400 active from line 66, ten
+   groups of four words, `DE` at clock 4, 448 896 ticks a frame** (`SystemControlUnit.Mono*`), selected by
+   `$FF8260 & 3 == 2` and read at every scheduling decision. The vertical split is Atari's own — the SM124
+   service manual **MT-9 (483-303A) p.9**'s timing chart, corroborated by **MT-21 (483-351A) p.10**: 66 above,
+   400 active, 34 below, plus the one-line sync interval = 501 — and the candidates the two reference
+   emulators hold are recorded beside it: **Hatari 34/400/67** (it reverses the two blanking intervals, and
+   looks like a transcription error) and **Steem 61/400/40** (right orientation, five or six lines out). The
+   chart's intervals are 66 × 28 µs = 1.848 ms against 1.855, 34 × 28 = 0.952 against 0.956, 400 × 28 = 11.200
+   against 11.245 — the small excess is the chart's rounding at the 35.7 kHz line rate. **The origin is stated
+   because it is the caveat**: line 0 here is the VSYNC line, which is what the chart's first interval counts
+   from, and the colour path already makes the same choice (39 of 313, where Hatari's colour equivalent is 63).
+   `VsyncLines = 19` is **declared, not read**: the chart prints the sync's *position* (a one-line interval),
+   no source in this repository gives its width in high res, and the colour raster's 19 is carried over as a
+   model choice. **The falsifier is the manual's own kind**: a scope capture of a real ST in high res — VSYNC
+   edge, first and last active line, next VSYNC, with the HBL numbering aligned to it.
+   Two consequences this ticket did **not** take, both #184's: the sound block still turns over on
+   `Ticks.Frame` (5 008 entries), so on a mono boot the block and the picture drift (1.428 rasters a machine
+   frame), and G5/G6's catalogues are colour-frame rates — the mono boot reads 5 715 groups, 1 143 `DE`
+   records and 214 `_frclock` ticks per 150 frames, all of them 1.428 × the colour figure. The mono boot has
+   its own pair (`1c6a5bce…` / `2bd41d9b…`, desktop 776, 6 080 058 instructions at 1 400 frames) and it can
+   never share the colour one.
 5. **`$FF8920`/`$FF8921` (SAMPMOD)** is decoded inside the Shifter in the reconstruction and listed as
    the System Control Unit's in `design/subsystems-spec.md` §1. It is Sound's business (#26), recorded here so the
    Microwire ruling does not look like it left a hole.

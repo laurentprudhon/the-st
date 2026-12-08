@@ -64,6 +64,10 @@ internal static class BootCommand
         string? typeText = null;
         int typeFrameAsked = -1;
         string layoutsPath = DefaultLayouts;
+        string? frameOut = null;
+        string? screenOut = null;
+        int clickX = -1, clickY = -1;
+        TheST.Machine.Monitor monitor = TheST.Machine.Monitor.Colour;
 
         for (int index = 0; index < args.Length; index++)
         {
@@ -109,6 +113,47 @@ internal static class BootCommand
                     layoutsPath = args[index];
                     break;
 
+                case "--frame-out":
+                    // #165's gate: the last completed picture as a binary plus its sha256. The desktop
+                    // is the blitter's witness, and a witness needs an image that can be compared byte
+                    // for byte — this is the gate's own run producing that image, not a second boot.
+                    if (++index >= args.Length)
+                    {
+                        return Program.Unknown(args[index - 1]);
+                    }
+
+                    frameOut = args[index];
+                    break;
+
+                case "--screen-out":
+                    // #178 phase 2: the screen RAM itself, at `_v_bas_ad`, beside the picture. The
+                    // two are different instruments — `Video.Frame` is what the Shifter painted,
+                    // 32 000 bytes at the guest's base are what the AES wrote — and only the pair
+                    // can say whether a missing glyph is the guest's or the paint's.
+                    if (++index >= args.Length)
+                    {
+                        return Program.Unknown(args[index - 1]);
+                    }
+
+                    screenOut = args[index];
+                    break;
+
+                case "--click":
+                    // #178 phase 4: the desktop's own drawing, driven the only way a machine can be
+                    // driven — through its keyboard controller's pointer. `--click X Y` pins the
+                    // pointer at the origin (a large negative move clamps), walks it to X,Y and
+                    // holds the left button down for a few frames: a menu drop, an icon press, a
+                    // window drag — whatever the guest does with a press, and whatever it draws.
+                    if (++index + 1 >= args.Length
+                        || !int.TryParse(args[index], NumberStyles.Integer, CultureInfo.InvariantCulture, out clickX)
+                        || !int.TryParse(args[index + 1], NumberStyles.Integer, CultureInfo.InvariantCulture, out clickY))
+                    {
+                        return Program.Unknown(args[Math.Max(index - 1, 0)]);
+                    }
+
+                    index++;
+                    break;
+
                 case "--trace":
                     trace = true;
                     break;
@@ -151,6 +196,30 @@ internal static class BootCommand
                     }
 
                     floppy = args[index];
+                    break;
+
+                case "--monitor":
+                    // #180's tube: the start-up input. `--monitor mono` is the SM124, and it is the only
+                    // way a boot runs the high-res raster — TOS then reads `GPIP7` inverted and takes its
+                    // own mono path from the first frame.
+                    if (++index >= args.Length)
+                    {
+                        return Program.Unknown(args[index - 1]);
+                    }
+
+                    monitor = args[index] switch
+                    {
+                        "colour" => TheST.Machine.Monitor.Colour,
+                        "mono" => TheST.Machine.Monitor.Mono,
+                        _ => (TheST.Machine.Monitor)(-1),
+                    };
+
+                    if ((int)monitor < 0)
+                    {
+                        Console.Error.WriteLine($"boot FAILED — --monitor takes 'colour' or 'mono', not '{args[index]}'");
+                        return 1;
+                    }
+
                     break;
 
                 case "--out":
@@ -225,7 +294,7 @@ internal static class BootCommand
             }
         }
 
-        var machine = new MachineModel();
+        var machine = new MachineModel(monitor);
         machine.LoadRom(rom);
 
         LoadedImage? mounted = null;
@@ -334,6 +403,7 @@ internal static class BootCommand
         // symbol reconstructed from memory: the structure is `bios/iorec.h`'s (buf, size, head, tail).
         int typeFrame = -1;
         int typeReleaseFrame = -1;
+        int clickFrame = -1;
         int ringSize = -1;
         int ringTail = -1;
         long typePostedAt = 0;
@@ -495,6 +565,37 @@ internal static class BootCommand
                     ReadRing(machine, ringAddress, received, ref ringSize, ref ringTail, frame);
                 }
 
+                // ---- #178 phase 4: a pointer press at the desktop, and what the guest draws ------
+                // The pointer is the machine's only way in: an absolute position is not a coordinate
+                // the machine has, so the script pins it at the origin first (a -500 move is clamped
+                // there by the guest's own cursor logic) and then walks the counts it needs.
+                if (clickX >= 0 && desktopFrames > 0 && clickFrame < 0)
+                {
+                    clickFrame = desktopFrames + TypeAfterDesktop;
+                }
+
+                if (clickX >= 0 && clickFrame > 0)
+                {
+                    long now = machine.Engine.MachineTime;
+
+                    if (frame == clickFrame)
+                    {
+                        machine.Controllers.Move(-500, -500, false, false, now);
+                    }
+                    else if (frame == clickFrame + 2)
+                    {
+                        machine.Controllers.Move(clickX, clickY, false, false, now);
+                    }
+                    else if (frame == clickFrame + 6)
+                    {
+                        machine.Controllers.Move(0, 0, true, false, now);
+                    }
+                    else if (frame == clickFrame + 40)
+                    {
+                        machine.Controllers.Move(0, 0, false, false, now);
+                    }
+                }
+
                 if (desktopFrames > 0)
                 {
                     if (pc >= desktopStart && pc < desktopStart + 0x20000)
@@ -542,25 +643,106 @@ internal static class BootCommand
                 machine.Disk.Reads - waitDiskReads));
         }
 
+        // ---- #165: the desktop as an image, byte for byte --------------------------------------------
+        // `Video.Frame` is the last completed picture of the raster the Shifter is driving — 840 × 284
+        // colour words, or the SM124's 640 × 400 (#180) — the gate's image. Written as a P6 PPM so a
+        // difference is a `cmp` and, when there is one, something the owner can look at instead of a hash.
+        string frameSha = "(none)";
+        long frameTick = -1;
+        int frameColumns = 0;
+        int frameRows = 0;
+        if (frameOut is not null)
+        {
+            ReadOnlySpan<ushort> picture = machine.Video.Frame;
+            bool mono = machine.Video.Raster == TheST.Machine.Chips.VideoRaster.Mono;
+            frameColumns = mono ? TheST.Machine.Chips.Video.MonoColumns : TheST.Machine.Chips.Video.ColourColumns;
+            frameRows = mono ? TheST.Machine.Chips.Video.MonoRows : TheST.Machine.Chips.Video.ColourRows;
+
+            using (var file = File.Create(frameOut))
+            {
+                file.Write(System.Text.Encoding.ASCII.GetBytes($"P6\n{frameColumns} {frameRows}\n255\n"));
+                // the picture is 0RGB with one nibble a channel (`Video.Rotate`'s word): 0–15 a channel
+                var rgb = new byte[picture.Length * 3];
+                for (int index = 0; index < picture.Length; index++)
+                {
+                    ushort word = picture[index];
+                    rgb[(index * 3) + 0] = (byte)(((word >> 8) & 0x0F) * 17);
+                    rgb[(index * 3) + 1] = (byte)(((word >> 4) & 0x0F) * 17);
+                    rgb[(index * 3) + 2] = (byte)((word & 0x0F) * 17);
+                }
+
+                file.Write(rgb);
+            }
+
+            // the hash of the file just written — spelled here, not through `DigestArtifacts`, because
+            // that type is Debug-only and a Release build must still hand out a picture (#177).
+            frameSha = Convert.ToHexString(
+                System.Security.Cryptography.SHA256.HashData(File.ReadAllBytes(frameOut))).ToLowerInvariant();
+            frameTick = machine.Video.FrameFirstTick;
+            Console.WriteLine($"frame={frameColumns * frameRows} words  stamp={frameTick}  sha256={frameSha}");
+        }
+
+        // ---- #178 phase 2: the screen RAM at the guest's own base --------------------------------
+        // `Video.Frame` says what the Shifter painted; this says what the AES wrote. Two different
+        // instruments, and a missing glyph or icon is only attributable when both are in hand: the
+        // guest that never drew it and the paint that dropped it look the same in the picture alone.
+        // The layout is the ST's low-res one — a 16-pixel group is eight bytes, one word a plane —
+        // and the file is the 32 000 bytes at `_v_bas_ad` followed by the sixteen palette words.
+        string screenSha = "(none)";
+        uint screenBase = 0;
+        bool screenBaseAgrees = false;
+        if (screenOut is not null)
+        {
+            if (!symbols.TryGetValue("_v_bas_ad", out uint vBasAd))
+            {
+                Console.Error.WriteLine($"boot FAILED — {symPath} carries no _v_bas_ad");
+                return 1;
+            }
+
+            screenBase = machine.PeekLong(vBasAd) & 0xFFFFF;
+            screenBaseAgrees = screenBase == machine.SystemControlUnit.VideoBase;
+
+            ReadOnlySpan<byte> ram = machine.Ram.MachineBytes;
+            using (var file = File.Create(screenOut))
+            {
+                file.Write(ram.Slice((int)screenBase, 32_000));
+
+                for (int index = 0; index < 16; index++)
+                {
+                    ushort word = machine.Video.RegisterPalette(machine.Video.Clock, index, 0, false);
+                    file.WriteByte((byte)(word >> 8));
+                    file.WriteByte((byte)word);
+                }
+            }
+
+            screenSha = Convert.ToHexString(
+                System.Security.Cryptography.SHA256.HashData(File.ReadAllBytes(screenOut))).ToLowerInvariant();
+            Console.WriteLine($"screen=32000 bytes+16 palette words  base=${screenBase:X6}  "
+                              + $"videobase=${machine.SystemControlUnit.VideoBase:X6}  sha256={screenSha}");
+        }
+
         // ---- G8: the frame budget (design/validation.md §3) ---------------------------------------
         // Release only. A Debug frame carries the per-instant digest and the seven assertions, so its
         // wall time is a measurement of the instruments, not of the machine (validation.md §2's table).
         double meanFrameMs = framesTimed == 0 ? 0 : frameMsTotal / framesTimed;
         double meanDesktopMs = framesTimedOnDesktop == 0 ? 0 : frameMsOnDesktop / framesTimedOnDesktop;
-        // The budget is 6.66 ms of the 20 ms frame — **3 x realtime**, a third of the frame — the owner's
-        // word of 2026-12-05 ("move the G8 gate to 6.66 ms (3 x realtime)"). It was 6 ms for a day
+        // The budget is a third of the frame — **3 x realtime** — the owner's
+        // word of 2026-12-05 ("move the G8 gate to 6.66 ms (3 x realtime)"); the frame was 20.000 ms then
         // (2026-12-04, #167's Decision 4c, "change G8 budget to 6 ms"), taken on the async campaign's
         // level (#168/#169: 5.45 ms a whole run, 5.55 ms on the desktop). That bar sits inside this
         // host's load: the same tree reads 5.58 ms median on a quiet evening and 6.3–7.3 ms with two
         // peer sessions booting it (ten alternating Release pairs, 2026-12-05, parent median 5.64 / this
         // tree 5.58, paired delta median −0.02), so a row red there named the scheduler and not the
-        // machine. 6.66 leaves ~1 ms over the measured frame and still fails a real regression: 12 ms was
+        // machine. It leaves ~1 ms over the measured frame and still fails a real regression: 12 ms was
         // the bar of 2026-12-03 (#149: a real input link for the desktop), 11 ms before that (2026-12-01,
         // #140: an honest device answer costs the guest its polling) and 10 ms before that (#38's ruling,
         // 2026-11-14: 50 Hz with 2x headroom, because crossings alone cost 9.4 ms a frame at 107 215.6
         // pops). It stays a steady-state row: on a loaded box byte-identical code still reds it.
-        const double BudgetMs = 6.66;
-        const double FrameMs = 20.0;
+        // The frame is the silicon's now (641 024 ticks = 20.032 ms, #173), so the bar is derived from it
+        // rather than spelled: **a third of the frame**, the owner's "3 x realtime" rule of 2026-12-05,
+        // which was 6.66 ms while the frame was ADR 0001's 20.000 ms and is 6.677 ms on the VBL frame.
+        const double FrameMs = (double)TheST.Machine.Ticks.Frame / (TheST.Machine.Ticks.Second / 1_000.0);
+        const double BudgetMs = FrameMs / 3.0;
 #if DEBUG
         const bool budgetMeasured = false;
         const string configuration = "Debug";
@@ -830,6 +1012,10 @@ internal static class BootCommand
             $"disk_drive_motor={(machine.Disk.Drive(0).MotorOn ? "on" : "off")}",
             $"disk_drive_index={machine.Disk.Drive(0).IndexAt(machine.Engine.MachineTime).ToString(CultureInfo.InvariantCulture)}",
             $"disk_selected={machine.Disk.SelectedDrive.ToString(CultureInfo.InvariantCulture)}",
+            $"blitter_transfers={machine.Blitter.Transfers.ToString(CultureInfo.InvariantCulture)}",
+            $"blitter_accesses={machine.Blitter.Accesses.ToString(CultureInfo.InvariantCulture)}",
+            $"blitter_grants={machine.Blitter.Grants.ToString(CultureInfo.InvariantCulture)}",
+            $"blitter_yields={machine.Blitter.Yields.ToString(CultureInfo.InvariantCulture)}",
             "waits=" + string.Join(";", waits
                 .Where(w => desktopFrames < 0 || w.To < desktopFrames)
                 .OrderByDescending(w => w.To - w.From)
@@ -931,7 +1117,16 @@ internal static class BootCommand
         report.Add("  digest stream           absent — a Release build carries no digest and no assertion (ADR 0008 §6)");
 #endif
         report.Add(string.Empty);
-        report.Add("the boot's two facts, measured (walking-skeleton.md §1) — not asserted:");
+        // ---- #165's two evidences: the AES actually blits, and the desktop is an image -----------
+        report.Add($"  blitter (U101)          {Program.Number(machine.Blitter.Transfers)} transfer(s), {Program.Number(machine.Blitter.Accesses)} bus access(es), " +
+            $"{Program.Number(machine.Blitter.SourceReads)} source / {Program.Number(machine.Blitter.DestinationReads)} destination read(s), {Program.Number(machine.Blitter.Writes)} write(s), " +
+            $"{Program.Number(machine.Blitter.Grants)} grant(s), {Program.Number(machine.Blitter.Yields)} yield(s) — #165's witness that the guest found the block");
+        report.Add($"  picture                 {(frameOut is null ? "not captured (add --frame-out PATH)" : $"{frameColumns} × {frameRows} words, stamp {frameTick}, sha256 {frameSha}")}");
+        report.Add($"  pointer                 {Program.Number(machine.Controllers.PointerEvents)} event(s) posted, "
+                   + $"{Program.Number(machine.Controllers.MouseRecords)} mouse record(s) reported, "
+                   + $"buttons left={(machine.Controllers.LeftButton ? "down" : "up")} right={(machine.Controllers.RightButton ? "down" : "up")}");
+        report.Add($"  screen                  {(screenOut is null ? "not captured (add --screen-out PATH)" : $"32 000 bytes at ${screenBase:X6}" + (screenBaseAgrees ? " = VideoBase" : $" ≠ VideoBase ${machine.SystemControlUnit.VideoBase:X6}") + $", 16 palette words, sha256 {screenSha}")}");
+        report.Add(string.Empty);
         report.Add("  emulated waits before the desktop, from the probe timeline: a run of frames whose program");
         report.Add("  counter stays inside one 16-byte box is the ROM waiting on a timeout rather than working,");
         report.Add("  and its length is the ROM's own _hz_200 advanced over it (5 ms a tick):");

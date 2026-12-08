@@ -486,6 +486,30 @@ else
     bad "video — see $stampdir/check-video.log"
 fi
 
+# ---- the painted picture is the screen (#178) --------------------------------------------
+# `boot --frame-out` hands out `Video.Frame`, and #165's gate compares that image; until this row
+# nothing had checked that the image is the screen. `check-video` builds its own screens and never
+# reads the boot's, and it was green through every month the base latches lost A16.
+step "picture — the paint is the screen, 128 000 pixels at two bases (#178)"
+if harness Debug check-picture | tee "$stampdir/check-picture.log"; then
+    ok "picture: $(grep -c '   ok ' "$stampdir/check-picture.log") assertions"
+else
+    bad "picture — see $stampdir/check-picture.log"
+fi
+
+# ---- the palette inside a chunk (#185) ------------------------------------------------------
+# The photos of 1987: a Spectrum 512 picture changes a colour every four pixels — four times inside
+# one of the paint's sixteen-pixel chunks — so a paint that samples the palette once per chunk
+# cannot draw the class at all (`research/palette-per-scanline.md` §4). Three rows: a store at an
+# exact pixel instant, injected; the same claim through the bus (a bare-metal program's store); and
+# a 199-line raster of 80 writes a line compared pixel by pixel against the design's arithmetic.
+step "palette — a pixel's colour is the palette at that pixel's instant (#185)"
+if harness Debug check-palette | tee "$stampdir/check-palette.log"; then
+    ok "palette: $(grep -c '   ok ' "$stampdir/check-palette.log") assertions"
+else
+    bad "palette — see $stampdir/check-palette.log"
+fi
+
 # ---- G7: a ring never answers from outside its window ------------------------------------
 # The one failure a digest structurally cannot see: a record overwritten under a live sampler changes
 # an answer while the record stream stays identical, so two runs agree and both are wrong (ADR 0004).
@@ -768,9 +792,9 @@ else
     ondesk=$(grep -E '^frame_mean_on_desktop_ms=' "$g8state" | cut -d= -f2)
     budget=$(grep -E '^frame_budget_ms=' "$g8state" | cut -d= -f2)
     if [ "$g8" = "green" ]; then
-        ok "G8: ${mean} ms a frame of 20.00 (budget ${budget}, ${ondesk} on the desktop) — n ${n}, ${cpu} × ${cores}, ${pops} pops a frame (${percycle} a bus cycle)"
+        ok "G8: ${mean} ms a frame of 20.03 (budget ${budget}, ${ondesk} on the desktop) — n ${n}, ${cpu} × ${cores}, ${pops} pops a frame (${percycle} a bus cycle)"
     else
-        bad "G8: ${mean} ms a frame of 20.00 (budget ${budget}, ${ondesk} on the desktop) — n ${n}, ${cpu} × ${cores}, ${pops} pops a frame (${percycle} a bus cycle); see $stampdir/g8/run.report"
+        bad "G8: ${mean} ms a frame of 20.03 (budget ${budget}, ${ondesk} on the desktop) — n ${n}, ${cpu} × ${cores}, ${pops} pops a frame (${percycle} a bus cycle); see $stampdir/g8/run.report"
     fi
 fi
 

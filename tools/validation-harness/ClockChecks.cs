@@ -29,29 +29,32 @@ internal static class ClockChecks
         return _failures == 0 ? 0 : 1;
     }
 
-    // 1 — the frame is 640 000 ticks: 20.000 ms, 50.000 Hz, 312.5 lines.
+    // 1 — the frame is the GSTMCU's VBL period: 313 lines = 641 024 ticks = 20.032 ms, 49.92 Hz.
     static void Frame()
     {
         Console.WriteLine("  the frame");
 
         Check(
-            TheST.Machine.Ticks.Frame == 640_000,
-            "frame = 640 000 ticks",
-            $"{Program.Number(TheST.Machine.Ticks.Frame)} ticks");
+            TheST.Machine.Ticks.Frame == 641_024 && TheST.Machine.Ticks.Frame == 313 * TheST.Machine.Ticks.Line,
+            "frame = 313 lines × 2 048 = 641 024 ticks — the silicon's VBL period",
+            $"{Program.Number(TheST.Machine.Ticks.Frame)} ticks = 313 × {Program.Number(TheST.Machine.Ticks.Line)}");
 
         Check(
-            TheST.Machine.Ticks.Frame * 50 == TheST.Machine.Ticks.Second,
-            "50 frames a second exactly: 640 000 × 50 = 32 000 000",
-            $"{Program.Number(TheST.Machine.Ticks.Frame)} × 50 = {Program.Number(TheST.Machine.Ticks.Second)}");
+            TheST.Machine.Ticks.Frame * 1_000_000 / TheST.Machine.Ticks.Second == 20_032,
+            "one frame is 20 032 µs — 20.032 ms, 49.92 Hz (ADR 0001's 20.000 ms was the idealisation)",
+            $"{Program.Number(TheST.Machine.Ticks.Frame)} × 1 000 000 ÷ {Program.Number(TheST.Machine.Ticks.Second)} = " +
+            $"{TheST.Machine.Ticks.Frame * 1_000_000 / TheST.Machine.Ticks.Second} µs; " +
+            $"{Program.Number(TheST.Machine.Ticks.Second)} ÷ {Program.Number(TheST.Machine.Ticks.Frame)} = " +
+            $"{TheST.Machine.Ticks.Second / TheST.Machine.Ticks.Frame} Hz (49.920…)");
 
         Check(
-            TheST.Machine.Ticks.Line == 2_048 && TheST.Machine.Ticks.LinesPerFrameTimes2 == 625,
-            "one line = 2 048 ticks (64 µs), and a frame is 312.5 of them",
+            TheST.Machine.Ticks.Line == 2_048 && TheST.Machine.Ticks.LinesPerFrameTimes2 == 626,
+            "one line = 2 048 ticks (64 µs), and a frame is 313 of them — 626 half-lines, exact",
             $"{TheST.Machine.Ticks.Line} ticks/line; {TheST.Machine.Ticks.LinesPerFrameTimes2} half-lines per frame");
 
         Check(
             TheST.Machine.Ticks.LinesPerFrameRounded == 313,
-            "a keeping counter rounds the 312.5 lines to 313",
+            "the counter's 313 is the frame's own count — no half-line and no rounding",
             $"{TheST.Machine.Ticks.LinesPerFrameRounded} lines");
 
         Console.WriteLine();
@@ -102,33 +105,37 @@ internal static class ClockChecks
         Console.WriteLine();
     }
 
-    // 3 — the four dividers give exactly 1 000 / 500 / 250 / 125 samples per frame.
+    // 3 — the four dividers: exact on the oscillator, and exact on the frame **every five** — the VBL
+    //     frame is 641 024 ticks, which no rate divides once (641 024 × 5 = 3 205 120 does, at all four).
     static void SampleCounts()
     {
         Console.WriteLine("  the four sample rates");
 
-        long[] expectedPerFrame = [1_000, 500, 250, 125];
+        long[] expectedPerFive = [5_008, 2_504, 1_252, 626];
         TheST.Machine.SampleRate[] rates = TheST.Machine.SampleRates.All;
 
-        bool counts = rates.Length == expectedPerFrame.Length;
+        bool counts = rates.Length == expectedPerFive.Length;
         bool exact = counts;
 
         for (int index = 0; index < rates.Length && counts; index++)
         {
             TheST.Machine.SampleRate rate = rates[index];
-            bool right = rate.SamplesPerFrame == expectedPerFrame[index]
-                && rate.TicksPerSample * rate.SamplesPerFrame == TheST.Machine.Ticks.Frame;
+            bool right = rate.SamplesPerFiveFrames == expectedPerFive[index]
+                && rate.TicksPerSample * rate.SamplesPerFiveFrames == 5 * TheST.Machine.Ticks.Frame;
 
             counts &= right;
             exact &= rate.IsExact;
 
             Console.WriteLine(
                 $"        {Program.Number(rate.Hertz),7} Hz  ->  {rate.TicksPerSample,5} ticks per sample  ->  " +
-                $"{rate.SamplesPerFrame,5} samples per frame" + (right && rate.IsExact ? "" : "   <-- WRONG"));
+                $"{rate.SamplesPerFrame,5} a frame, {rate.SamplesPerFiveFrames,5} in five" +
+                (right && rate.IsExact ? "" : "   <-- WRONG"));
         }
 
-        Check(counts, "exactly 1 000 / 500 / 250 / 125 samples per frame", "each rate's count over one 640 000-tick frame");
-        Check(exact, "every rate divides both the oscillator and the frame exactly", "no accumulator, no drifting remainder");
+        Check(counts,
+            "5 008 / 2 504 / 1 252 / 626 samples over five frames — the VBL frame's own non-integral count, exact in the aggregate",
+            $"each rate's count over five 641 024-tick frames (one frame is 1 001.6 / 500.8 / 250.4 / 125.2)");
+        Check(exact, "every rate divides the oscillator exactly, and the frame exactly every five", "no accumulator, no drifting remainder");
         Console.WriteLine();
     }
 
@@ -207,9 +214,13 @@ internal static class ClockChecks
         long ticks = TheST.Machine.MfpClock.TicksFor(TheST.Machine.MfpClock.ClocksPerFrameQuarter, ref remainder);
 
         Check(
-            ticks == 160_000 && remainder == 0 && ticks * 4 == TheST.Machine.Ticks.Frame,
-            "the OS's 200 Hz tick is 12 288 MFP clocks = 160 000 ticks = four per frame",
-            $"{Program.Number(ticks)} ticks, remainder {remainder}, ×4 = {Program.Number(ticks * 4)}");
+            ticks == 160_000 && remainder == 0
+              && TheST.Machine.Ticks.Frame / ticks == 4
+              && TheST.Machine.Ticks.Frame % ticks == 1_024,
+            "the OS's 200 Hz tick is 12 288 MFP clocks = 160 000 ticks — four a frame and 1 024 ticks over",
+            $"{Program.Number(ticks)} ticks, remainder {remainder}; the VBL frame is {Program.Number(TheST.Machine.Ticks.Frame)}, " +
+            $"i.e. {TheST.Machine.Ticks.Frame / ticks} ticks and {TheST.Machine.Ticks.Frame % ticks} ticks over — the tick and the VBL " +
+            "are not commensurate, where the 640 000-tick idealisation made them exactly four");
     }
 
     static bool IsFloating(Type type) =>

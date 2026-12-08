@@ -69,10 +69,16 @@ public sealed partial class SystemControlUnit
     /// <summary>The row counter's stages: ten taps printed 1…10, one shared clock, no reset (sheet 11).</summary>
     public const int RefreshStages = 10;
 
-    /// <summary>The software's video base, as the three latches hold it: `VIDBH`/`VIDBM`/`VIDBL`, word aligned.</summary>
+    /// <summary>The software's video base, as the three latches hold it: `VIDBH`/`VIDBM`/`VIDBL`.</summary>
+    /// <remarks>
+    /// **The three bytes are A23–A16, A15–A8, A7–A0, and only `A0` is dropped** — the fetch is a word.
+    /// The model masked `0xFE` on all three until 2026-12-06, which silently lost `A16`: TOS writes
+    /// `$0F`/`$80`/`$00` for the screen its `_v_bas_ad` names as `$0F8000`, and the counter fetched at
+    /// `$0E8000` — 64 K below the desktop, which is why the picture was garbage and no one could see it.
+    /// </remarks>
     public uint VideoBase =>
-        ((uint)(_regs[0x201] & 0xFE) << 16)
-        | ((uint)(_regs[0x203] & 0xFE) << 8)
+        ((uint)_regs[0x201] << 16)
+        | ((uint)_regs[0x203] << 8)
         | (uint)(_regs[0x205] & 0xFE);
 
     // ---- the video counter --------------------------------------------------------------------
@@ -83,10 +89,15 @@ public sealed partial class SystemControlUnit
     /// read-back pairs and why the address a line starts from is software-visible). Lines above the
     /// display never fetch, so they start at the base: `FRAME`'s reload value is the base itself
     /// (sheet 20 feeding sheets 11 and 15, study §5.3).
+    /// <para>
+    /// The first active line is the **current raster's** since #180: 39 in colour, 66 in high res. The
+    /// colour constant here read line 66 as offset 27 and fetched a mono frame 27 lines' worth of
+    /// bytes up into the screen.
+    /// </para>
     /// </summary>
     void BeginVideoLine()
     {
-        int offsetLines = _line - FirstActiveLine;
+        int offsetLines = _line - RasterNow.FirstActive;
         if (offsetLines < 0)
         {
             offsetLines = 0;

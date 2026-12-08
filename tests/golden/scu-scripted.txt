@@ -2,9 +2,9 @@
 golden=scu-scripted.trace.gz
 chip=SystemControlUnit
 workload=scripted, 3 frames from tick 0
-sha256=ab2de8f14cc721ebc805eb51e376f1bc25285389125b77f9b62cd01d9932b244
+sha256=cb644345217ab4d2ae5ae899e2592c469c632453791bc75c99ac65043bab9f15
 # sha256 is over the trace's own text (the golden decompressed), never over the gzip: the
 # deflate stream is an implementation's business and a compiler upgrade must not re-bless.
 # bytes is the gzip's size when blessed — a reading, never a verdict.
-lines=15112
-bytes=494666
+lines=15116
+bytes=494806

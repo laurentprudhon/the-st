@@ -216,6 +216,22 @@ internal static class Program
                 return 1;
 #endif
 
+            case "check-palette":
+#if DEBUG
+                return PaletteChecks.Run(args.Length > 2 && args[1] == "--spectrum" ? args[2] : null);
+#else
+                Console.Error.WriteLine("check-palette: the check reads the painted picture — Debug only");
+                return 1;
+#endif
+
+            case "check-picture":
+#if DEBUG
+                return PictureChecks.Run();
+#else
+                Console.Error.WriteLine("check-picture: the check reads the painted picture — Debug only");
+                return 1;
+#endif
+
             case "make-disk":
                 return MakeDiskCommand.Run(args[1..]);
 
@@ -368,13 +384,22 @@ internal static class Program
                                                  back), a palette byte write's $0707 and its rotated
                                                  pixel, the border on all 284 rows, the 21st group a
                                                  scrolled line fetches, and the pixel counter's edges
+              check-picture                      #178: the painted picture is the screen — a known
+                                                 four-plane pattern at two bases (both with A16 set),
+                                                 every window column of Video.Frame compared to the
+                                                 RAM bit it comes from, plane by plane
+              check-palette                      #185: a pixel's colour is the palette at that pixel's
+                                                 instant — a store inside a chunk (injected, and
+                                                 through the bus), and a Spectrum 512 raster of 80
+                                                 writes a line compared pixel by pixel
               make-disk PATH [--tracks N] [--sides N] [--sectors N]
                                                  #125: a fresh ST-format .st from the layout's own table —
                                                  the boot's drive with nothing to boot
               image-report [--tracks] PATH...     #123: what the loader makes of a real file — geometry,
                                                  the six flags, the sectors and a digest of each
-              boot [--frames N] [--inject] [--out DIR] [--image PATH] [--trace]
-                   [--type TEXT] [--type-frame N] [--layouts PATH]
+              boot [--frames N] [--inject] [--out DIR] [--image PATH] [--trace] [--frame-out PATH]
+                   [--screen-out PATH] [--click X Y] [--ring] [--keep-frames] [--type TEXT]
+                   [--type-frame N] [--layouts PATH] [--floppy PATH] [--monitor colour|mono]
                                                  the machine's own trace: EmuTOS to the GEM desktop;
                                                  --type types the host's characters at a fixed frame
                                                  boundary (the desktop + 20) and reads TOS's own ring

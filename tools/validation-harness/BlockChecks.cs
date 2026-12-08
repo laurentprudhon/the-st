@@ -6,15 +6,15 @@
 // **Every expectation below is the design's arithmetic, recomputed here** — never the chip's own
 // helper, and never a number read back out of the thing under test:
 //
-//   1. the grid: 640 000 ÷ 128 = 5 000 entries a frame, 16-bit signed stereo interleaved, and the
-//      stamp is the frame's own first tick (two frames differ by exactly 640 000)
+//   1. the grid: 641 024 ÷ 128 = 5 008 entries in the VBL frame, 16-bit signed stereo interleaved, and
+//      the stamp is the frame's own first tick (two frames differ by exactly 641 024)
 //   2. the PSG's mix: one level unit is a literal (512), three channels sum, a disabled mixer bit
 //      holds the source high (the YM's OR), a level of 0 is silence
 //   3. the DMA's mix: a signed byte × 256 × 3/4 (Hatari's T3 calibration, `unknown`), held for the
 //      divider's period — 640 ÷ 128 = 5 entries at 50 kHz, 40 at 6.25 kHz
 //   4. the LMC: volume 2 dB a step from −80 with −1.0 dB absolute, faders, the selector's gate on
 //      the PSG only, the two-register mute, and the two 6.8 nF shelves at the measured frequencies
-//   5. the run grain: one jump and 5 000 single steps leave the same counters and the same block;
+//   5. the run grain: one jump and 5 008 single steps leave the same counters and the same block;
 //      the block is state, so a frame of it appends no record
 //
 // The instants are the chip's: a bus write staged at tick *t* lands a couple of dozen ticks later,
@@ -35,8 +35,11 @@ internal static class BlockChecks
     /// <summary>The block's grid, written here as a literal: 128 ticks the entry — 250 kHz.</summary>
     const int EntryTicks = 128;
 
-    /// <summary>One frame on the machine's 32 MHz timebase, as a literal (ADR 0001).</summary>
-    const long FrameTicks = 640_000;
+    /// <summary>
+    /// One frame on the machine's 32 MHz timebase, as a literal: 313 lines of 2 048 = 641 024 ticks, the
+    /// GSTMCU's VBL period (`research/gstmcu-silicon-implementation.md` §5.3, the owner's 2026-12-06 ruling).
+    /// </summary>
+    const long FrameTicks = 641_024;
 
     /// <summary>The mix's units, recomputed here — never asked of the model's constants.</summary>
     const int PsgUnit = 512;
@@ -68,17 +71,17 @@ internal static class BlockChecks
 
     static void TheGrid()
     {
-        Console.WriteLine("the grid and the stamp — 5 000 entries a 20.000 ms frame, the first tick and the count");
+        Console.WriteLine("the grid and the stamp — 5 008 entries in the VBL frame, the first tick and the count");
 
-        Check(FrameTicks / EntryTicks == 5_000 && Sound.BlockEntries == 5_000,
-            "640 000 ÷ 128 is exactly 5 000 entries — the grid is the PSG's tick, not a host rate",
+        Check(FrameTicks / EntryTicks == 5_008 && Sound.BlockEntries == 5_008,
+            "641 024 ÷ 128 is exactly 5 008 entries — the grid is the PSG's tick inside the silicon's frame",
             $"{FrameTicks:N0} ticks ÷ {EntryTicks} = {FrameTicks / EntryTicks:N0} entries, `Sound.BlockEntries` {Sound.BlockEntries}");
 
         var bench = new Bench();
         bench.RunTo(FrameTicks + 500);
 
-        Check(bench.Sound.BlockCount == 5_000 && bench.Sound.Block.Length == 10_000,
-            "a completed block is 5 000 entries of 16-bit signed stereo interleaved — 20 000 bytes",
+        Check(bench.Sound.BlockCount == 5_008 && bench.Sound.Block.Length == 10_016,
+            "a completed block is 5 008 entries of 16-bit signed stereo interleaved — 20 032 bytes",
             $"{bench.Sound.Block.Length / 2} entries, {bench.Sound.Block.Length} samples fanned 2 a entry, " +
             $"count {bench.Sound.BlockCount}");
 
@@ -91,7 +94,7 @@ internal static class BlockChecks
         long second = bench.Sound.BlockFirstTick;
 
         Check(second - first == FrameTicks && second == FrameTicks,
-            "two frames' stamps differ by exactly one frame — 640 000 ticks",
+            "two frames' stamps differ by exactly one frame — 641 024 ticks",
             $"{first} → {second}, {second - first} tick(s) apart");
 
         bool silence = true;
@@ -466,7 +469,7 @@ internal static class BlockChecks
 
     static void TheRunGrain()
     {
-        Console.WriteLine("the run grain — one jump against 5 000 single steps, the mid-frame write, and no record");
+        Console.WriteLine("the run grain — one jump against single steps, the mid-frame write, and no record");
 
         // The bulk path and the step path, held against each other: a silent chip (the bulk path) run
         // in one jump against the same script stepped entry by entry.
@@ -528,7 +531,7 @@ internal static class BlockChecks
         live.Enable(2_500);
         live.RunTo(FrameTicks + (FrameTicks / 2));
 
-        Check(live.Sound.BlockEntriesFilled is > 2_400 and <= 2_500,
+        Check(live.Sound.BlockEntriesFilled is > 2_400 and <= 2_508,
             "a sounding chip has half its frame filled at half past the boundary — the run, not a schedule of entries",
             $"{live.Sound.BlockEntriesFilled} of {Sound.BlockEntries} entries filled at {FrameTicks + (FrameTicks / 2)} " +
             $"({(FrameTicks + (FrameTicks / 2)) / EntryTicks - Sound.BlockEntries} entries into the frame)");
@@ -564,7 +567,7 @@ internal static class BlockChecks
         Check(quiet.Engine.Log(Wires.SoundRequest).Count == requests
               && quiet.Engine.Log(Sound.MicrowireLog).Count == microwire
               && quiet.Sound.BlockCompletions == filled + 2,
-            "two frames of block — 10 000 entries — append no record: the block is state, like Video's screen",
+            "two frames of block — 10 016 entries — append no record: the block is state, like Video's screen",
             $"`SREQ` records {requests} → {quiet.Engine.Log(Wires.SoundRequest).Count}, " +
             $"Microwire {microwire} → {quiet.Engine.Log(Sound.MicrowireLog).Count}, " +
             $"blocks {filled} → {quiet.Sound.BlockCompletions}");
