@@ -123,20 +123,53 @@ visible    = cycles 28…448 = 420 cycles = 1 680 ticks = 52.5 µs
 > one per chunk and **cannot represent the picture at all**. The fold in the *fetch* (four words on one
 > `MD` stamp, §2's correction) is not what causes this and undoing it would not fix it; the fix is a paint that
 > samples the palette per pixel, sketched in that file's §5.3 with its cost.
+>
+> **Correction — 2026-12-08 (ticket #185, the palette per pixel).** Fold B is **undone in the paint**, and
+> nothing else moved: no record, no wake, no pair, no picture. The chip keeps its **own journal of palette
+> writes** — one entry a store, `(instant, index, value)`, appended in `RegisterPalette`, which the System
+> Control Unit now hands the write's own bus-cycle instant (it already hands the MFP's counters and the
+> keyboard's registers theirs) — and the paint of a chunk **replays the entries that fall inside the chunk's
+> sixteen pixel instants**, `instant + 4·p`, each pixel taking the word whose instant is at or before its own.
+> That is §4's table read literally: *the value applies from the next emitted pixel*.
+>
+> Three consequences of the shape, each with its reason:
+>
+> - **The paint runs one delivery late.** A chunk's pixel instants are in the future when its group is
+>   delivered, so group *k* is painted when group *k+1* arrives, and the last chunk of a line at the next
+>   line's first delivery — earlier, before `CommitPicture`, for the picture's last chunk. The lag is where the
+>   model *writes* the pixels, never what colours they get: the committed `Frame` is exact, and the only
+>   observer of the 2 µs lag is a host reading `ColourScreen` mid-frame, which §5 declares a live raster.
+> - **The replay is a cursor, not a scan.** A chunk with no write in it — every chunk of a GEM desktop — costs
+>   one comparison, then the loop the per-chunk paint always ran, so the hot path does not move.
+> - **A row's palette starts at `DE`.** When the row's first group is delivered the latches are copied into
+>   the paint's running palette and the journal's cursor is dropped to the head: every write before the row's
+>   first pixel is already in that snapshot (a write in the left border is the row's, its first pixel being
+>   the first emitted after it), and every write after it is replayed in order.
+>
+> **Bounds**: `PaletteJournalCapacity` is **128**, the line's own count of places (`hatari/src/spec512.c`
+> says 512 ÷ 4), and a line that carries more writes than places loses its oldest unconsumed entry and counts
+> it (`PaletteWritesDropped`) rather than painting a colour it silently invented. A Spect-512 picture writes
+> 80 a line and drops none.
+>
+> The rows that keep it honest are `check-palette`'s (§5.3's 4-px row, the same claim through the bus, a
+> 199-line raster of 80 writes a line compared pixel by pixel, and the encoder's own picture as the oracle):
+> 11 assertions, the raster's 63 680 pixels among them. On the pre-fix tree the same rows read 12 of 320
+> pixels wrong, a split on a chunk's edge, 20 colour blocks a line, and 63 116 of 63 680 pixels different.
 
 ## 4. The register file
 
 | Register | Owner | Behaviour |
 |---|---|---|
-| `$FF8240–$FF825F` | Video | 16 words, **4 bits per channel**, R at 11–8, G at 7–4, B at 3–0. Atari's own wording: *"the least significant bit is added above the old most significant bit"* — the RTL's `0321` rotation (`gstshifter.v:236-237,257-263`) is that serial order. The value applies **from the next emitted pixel** |
+| `$FF8240–$FF825F` | Video | 16 words, **4 bits per channel**, R at 11–8, G at 7–4, B at 3–0. Atari's own wording: *"the least significant bit is added above the old most significant bit"* — the RTL's `0321` rotation (`gstshifter.v:236-237,257-263`) is that serial order. The value applies **from the next emitted pixel** — modelled since #185: each pixel samples the latches at its own instant (§3's correction of 2026-12-08) |
 | `$FF8260` | **both** | one write, two latches: the System Control Unit's timing mode (`mde1`/`mde0`) and Video's plane mode (`shmode`) |
 | `$FF8261` | Video | plane mode only — the documented trick that lets software make the two disagree |
 | `$FF8264` / `$FF8265` | Video | the pixel offset, 0–15. `$FF8265` also asks for the prefetch group (a **System Control Unit** count rule, §6) |
 
 **Every one of these writes is `Write`, never `WriteAndWait`.** With no per-pixel record the palette has
 no reader inside the machine: its only consumer writes pixels at instants strictly later than the
-write's, so the instant on the register record *is* the ordering. A CPU read-back is a class-2 exchange
-answered from the latch.
+write's, so the instant on the register record *is* the ordering — and since #185 the paint reads the
+chip's own **journal of writes** (src-side state, not a wire record: one entry a store, consumed by the
+paint as a cursor), never the engine's channel. A CPU read-back is a class-2 exchange answered from the latch.
 
 **Declared approximate, with reversal facts:** the `$FF8260` data-bus serialisation (the Shifter reads
 bits 8–9 of the bus, so a word write takes the high byte), and **value 3** (GLUE reads it as high res,

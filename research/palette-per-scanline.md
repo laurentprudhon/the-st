@@ -166,5 +166,11 @@ the new), and its own measurement of the paint's cost.
   instant is at phase 8 of the 16-tick cycle, every other scheduled date at 0, 1 or 2) and its one
   image-visible consequence — a screen write inside a group applied to all four words, ≤ 12 px — is
   declared payload.
-- **Open:** fold B, per §5.3. Until it lands, this machine cannot show a Spectrum 512 picture, and
-  `design/video.md` §6's "0–15 px of shift is payload" is the honest sentence for class 1 only.
+- **Landed (2026-12-08, the successor ticket):** fold B, shaped as §5.3 sketched it — the chip journals its
+  own palette writes at the write's bus-cycle instant and the paint replays them per pixel, one delivery
+  late. No record, no wake, no pair and no picture moved. `check-palette` holds it: the 4-px row, the same
+  claim through the bus, a 199-line raster of 80 writes a line (63 680 pixels against arithmetic), and
+  `scripts/make-spect512.py`'s own encoded picture as the oracle (0 of 63 680 pixels different). The
+  pre-fix tree reads 20 colour blocks a line where the raster writes 80, and 63 116 of 63 680 pixels wrong.
+- **Still open:** the *display*'s view of the four fetch dates — the owner's ruling of 2026-12-06 keeps fold A
+  in the machine and allows it only as a presentation transform in `src/TheST.Emulator/View/` (#186).
