@@ -144,6 +144,15 @@ Proved on the merged tree with fresh boots, both machines: the colour run reads
 `65a4ca5937f5301d… / dc2c47a1a02a1668…` at 1 163 frames, desktop 776, paint 1 013, 7 162 780
 instructions, 30 768 637 batches, 40 302.8 pops.
 
+The shape check on the blessed tree (`scripts/cpu-shape-check.sh 738e72a`, stamp
+`runs/20261208T233411Z`): **corpus, both folds and the interface PASS** — `5d3389ce… / 05ff0dc3…`
+desktop 786, `65a4ca59… / dc2c47a1…` desktop 776 — and G8 red on its absolute sub-row alone (parent
+7.92 / 7.48 / 7.38 vs child 7.11 / 7.76 / 7.20 ms, delta median −0.13 ms on the desktop over 390-frame
+windows a side and 37 650.5 pops each; the parent is above the budget on its own, and this host is
+carrying this session's own runs). The stamps were copied to the main checkout's `runs/` with the bulk
+streams dropped: `runs/20261208T222313Z-182/`, `runs/20261208T223034Z-182/`, `runs/20261208T233411Z-182/`
+and `runs/182-desktop-182/` (the two screens).
+
 **And the dump is valid**: `--keep-frames` at frames 1 250 and 1 400 both read
 `927dd1f2894d733f…` — the desktop is static, and it is the same screen the settle run dumps.
 
