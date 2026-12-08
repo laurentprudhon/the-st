@@ -73,7 +73,10 @@ still answers with it — the legacy handlers use it. Nothing new should be keye
 desktop executed 787 (sampled 789) · the gate's own folds `abaa6970…`/`781ad6cc…` (its `--frames 1400`
 boot, desktop 787, 39 077.2 pops a frame) · `cpu-surface` PASS (frozen) · G8 **delta inside the bar**
 (nine pairs on `1302cfb` pooled to +0.13 ms, range −2.29…+1.01 — a sign flip, so under this host's floor)
-and **absolute red on both trees** (7.2–8.3 ms over the run against 6.66).
+and **absolute red on both trees** (7.2–8.3 ms over the run against 6.66). `scripts/validate.sh` on this
+tip carries the same row — **G8 7.58 ms a frame, 7.86 on the desktop, budget 6.66** (`runs/20261208T005006Z`,
+`n` 936) — with every other row green: `cpu-surface` 0 divergences, G1/G2/G3, ADR 0008 §6, boot 787, G5,
+G6, G9.
 
 ## 4. Traps, kept for whoever touches a cell next
 

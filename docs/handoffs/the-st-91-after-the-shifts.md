@@ -69,8 +69,12 @@ instrument read 6.33 of 6.66, so this host is ~1–1.6 ms slower than the one th
 `validation-harness boot --frames 1400` held a core at the start of every run (`ps -eo pcpu,args | head`
 sampled beside each stamp), which is the second host datum and the reason the absolute is not a tree's.
 
-**So the gate's verdict is FAIL, and only on that one row.** Per the campaign's rule the branch stays
-local: no PR was opened, `main` is the owner's to move.
+**So the gate's verdict is FAIL, and only on that one row.** `scripts/validate.sh` on the final tip
+(`runs/20261208T005006Z`) reads every other row green — `cpu-surface` 0 divergences, G1/G2 (synthetic and
+the boot's own 4 844 864 words), G3, ADR 0008 §6, boot 787, G5's six rates, G6's 150 frames, G9's two
+images — and **G8 7.58 ms a frame with 7.86 on the desktop against the 6.66 budget** (`n` 936, 39 077.2
+pops a frame, 2.49 a bus cycle), the same absolute §3's three shape-check runs read for both trees. Per
+the campaign's rule the branch stays local: no PR was opened, `main` is the owner's to move.
 
 ## 4. What the session found beside the ticket, and where each was filed
 
