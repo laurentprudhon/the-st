@@ -134,22 +134,22 @@ scheduled events**, which is fold A undone.
 The cheapest complete answer, and the one this file exists to justify:
 
 - `PaintGroup` paints group *k* **one group late** — at group *k+1*'s delivery, or at the line's last
-  group, flushed before the frame is committed — and samples the palette at each of the sixteen pixel
-  instants (`instant − 48 + 4·p` for the group it is painting), reading the register log between the
-  two deliveries (`ValueLog.IndexBefore`/`ValueAt` over the palette channel).
-- **It moves the pair — once — and nothing else.** The *paint* writes no record (only the
-  once-a-line counter anchor), but the palette's history does not exist in a readable form today:
-  `RegisterPalette` anchors **one** `"palette"` log carrying the *value* and no index
-  (`Video.cs:384-398`), while ADR 0008 §6's own rule is "one log per register". So the sixteen colour
-  registers must declare their own anchor (`Channels.Slot(index, "palette")`) for `ValueAt(t, colour)`
-  to exist — and **anchors are in the digest and the stream** (`Engine.Debug.cs`: *"anchors included,
-  since ADR 0008 §6's internal logs are part of what the chip publishes"*). One bless, no extra wakes.
-- **No extra wakes**: the paint already wakes once per group; only the log reads grow, to 64 000
-  `ValueAt` calls a frame. The cost is CPU in the paint loop, to be measured against G8 (6.00 ms of
-  6.66 today).
+  group, flushed before the frame is committed — and replays **the chip's own journal of palette writes**
+  (one entry a write: `instant`, `index`, `value`) for the sixteen pixel instants of the group it is
+  painting (`instant − 48 + 4·p`).
+- **Nothing moves — no record, no wake, no pair.** The chip does not have to consult the engine's
+  channel: `SystemControlUnit` calls `Video.RegisterPalette(index, value, isWrite)` **during the write's
+  own bus cycle** (`SystemControlUnit.cs:1164`), so Video has the index, the value and the instant in
+  hand and can journal its own writes (one entry a write: ~10 a frame idle, ≤ 939 in a raster demo). The
+  paint replays the entries that fall inside the group's sixteen pixel instants. The anchor's payload
+  stays `value`, so **the digest and the stream do not change** — anchors *are* in them
+  (`Engine.Debug.cs`: *"anchors included…"*), which is why it matters that nothing is added.
+- **No extra wakes, and the hot path is untouched**: the paint walks a per-line cursor over the journal,
+  so a group with no write in it costs one comparison. (A first sketch had the paint read the palette
+  log in the engine — that would have cost 64 000 `ValueAt` calls a frame and moved G8. Retired.)
 - **The lag is not an error in the picture.** Painting group *k* at *k*+1's delivery is what makes the
   palette readable *at all* (a pixel's instant is in the future at its group's delivery). The content
-  written is the hardware's — sample at each pixel's instant — so the committed frame is exact; the
+  written is the hardware's — sampled at each pixel's instant — so the committed frame is exact; the
   only observer of the 2 µs lag is a host reading `ColourScreen` mid-frame, which the design already
   declares a live raster.
 - What it buys: class 2 becomes renderable, and class 1 is exact instead of 16-px quantised.
