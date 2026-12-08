@@ -1858,6 +1858,7 @@ public sealed partial class M68000
 
         uint bitNumber = registerBit ? _d[(op >> 9) & 0x7] : (uint)(await FetchAsync() & 0xFF);
         if (_busFaulted) return;
+        DcrEquals(bitNumber);              // the head states' m_dcr = m_da[rx] / the extension word
 
         switch (operation)
         {
@@ -1883,15 +1884,16 @@ public sealed partial class M68000
             //              m_au = m_da[ry]; alu_eor(m_da[rx], m_da[ry])                               0
             // btsr2 (0e7)  m_t = m_dcr & 0x10; m_alub = m_da[ry]; m_au = m_pc + 2
             //              alu_and(m_da[ry], 0xffff); read at m_aob                                   4
-            int bit = (int)(bitNumber & 31);
-            bool set = ((_d[reg] >> bit) & 1) != 0;
+            // btsr3 (044)  m_ird = m_ir; alu_and(high16(m_da[ry]), 1 << (m_dcr & 15)); sr_z()         2
+            // bcsr4 (0c4)  m_ird = m_ir; set_16l(m_da[ry], m_aluo); alu_and(m_alub, 1 << (m_dcr & 15))
+            //              sr_z()                                                                     2
+            ushort line = Decoder4To16(_dcr);           // the decoder's one-hot line
+            bool high = Branch(BranchCondition.D4).Level;   // btsr2's m_t = m_dcr & 0x10
+            bool set = ((high ? High16(_d[reg]) : _d[reg] & 0xFFFF) & line) != 0;
 
             await TrailingFetchAsync();                // btsr2 — the instruction's one read
             if (_busFaulted) return;
 
-            // btsr3 (044)  m_ird = m_ir; alu_and(high16(m_da[ry]), 1 << (m_dcr & 15)); sr_z()         2
-            // bcsr4 (0c4)  m_ird = m_ir; set_16l(m_da[ry], m_aluo); alu_and(m_alub, 1 << (m_dcr & 15))
-            //              sr_z()                                                                     2
             _sr = (ushort)(set ? _sr & ~FlagZ : _sr | FlagZ);
             await IdleAsync();                         // btsr3 / bcsr4 — the shape's closing 2
             return;
@@ -1954,16 +1956,17 @@ public sealed partial class M68000
             //              m_au = m_da[ry]; alu_eor(m_da[rx], m_da[ry])                               0
             // bcsr2 (06a)  m_t = m_dcr & 0x10; m_alub = m_da[ry]; m_au = m_pc + 2
             //              alu_eor(m_da[ry], 1 << (m_dcr & 15)); read at m_aob                        4
-            int bit = (int)(bitNumber & 31);
-            bool set = ((_d[reg] >> bit) & 1) != 0;
+            ushort line = Decoder4To16(_dcr);           // bcsr1's m_dcr = m_da[rx]
+            bool high = Branch(BranchCondition.D4).Level;   // bcsr2's m_t = m_dcr & 0x10
+            bool set = ((high ? High16(_d[reg]) : _d[reg] & 0xFFFF) & line) != 0;
             await TrailingFetchAsync();                // bcsr2 — the instruction's one read
             if (_busFaulted) return;
 
-            if (bit < 16)
+            if (!high)
             {
                 // bcsr4 (0c4)  m_ird = m_ir; set_16l(m_da[ry], m_aluo)
                 //              alu_and(m_alub, 1 << (m_dcr & 15)); sr_z()                             2
-                Set16L(reg, _d[reg] ^ (1u << bit));
+                Set16L(reg, _d[reg] ^ line);
                 _sr = (ushort)(set ? _sr & ~FlagZ : _sr | FlagZ);
                 await IdleAsync();                     // bcsr4 — the shape's closing 2
                 return;
@@ -1973,7 +1976,7 @@ public sealed partial class M68000
                 //              1 << (m_dcr & 15))                                                     2
                 // bcsr5 (0a1)  m_ird = m_ir; set_16h(m_da[ry], m_aluo)
                 //              alu_and(m_alub, 1 << (m_dcr & 15)); sr_z()                             2
-            Set16H(reg, High16(_d[reg]) ^ (1u << (bit & 15)));
+            Set16H(reg, High16(_d[reg]) ^ line);
             _sr = (ushort)(set ? _sr & ~FlagZ : _sr | FlagZ);
             await IdleAsync();                         // bcsr3 — the high word's exchange
             await IdleAsync();                         // bcsr5 — the shape's closing 2
@@ -2016,17 +2019,18 @@ public sealed partial class M68000
             //              m_au = m_da[ry]; alu_or(m_da[rx], m_da[ry])                                0
             // bclr2 (06e)  m_t = m_dcr & 0x10; m_alub = m_da[ry]; m_au = m_pc + 2
             //              alu_or(m_da[ry], 1 << (m_dcr & 15)); read at m_aob                         4
-            int bit = (int)(bitNumber & 31);
-            bool set = ((_d[reg] >> bit) & 1) != 0;
+            ushort line = Decoder4To16(_dcr);           // bclr1's m_dcr = m_da[rx]
+            bool high = Branch(BranchCondition.D4).Level;   // bclr2's m_t = m_dcr & 0x10
+            bool set = ((high ? High16(_d[reg]) : _d[reg] & 0xFFFF) & line) != 0;
             await TrailingFetchAsync();                // bclr2 — the instruction's one read
             if (_busFaulted) return;
 
-            if (bit < 16)
+            if (!high)
             {
                 // bclr4 (0cc)  alu_eor(m_aluo, 1 << (m_dcr & 15))                                     2
                 // bcsr4 (0c4)  m_ird = m_ir; set_16l(m_da[ry], m_aluo)
                 //              alu_and(m_alub, 1 << (m_dcr & 15)); sr_z()                             2
-                Set16L(reg, _d[reg] & ~(1u << bit));
+                Set16L(reg, _d[reg] & ~(uint)line);
                 _sr = (ushort)(set ? _sr & ~FlagZ : _sr | FlagZ);
                 await IdleAsync();                     // bclr4 — the clear itself
                 await IdleAsync();                     // bcsr4 — the shape's closing 2
@@ -2037,7 +2041,7 @@ public sealed partial class M68000
                 // bclr5 (0c8)  alu_eor(m_aluo, 1 << (m_dcr & 15))                                     2
                 // bcsr5 (0a1)  m_ird = m_ir; set_16h(m_da[ry], m_aluo)
                 //              alu_and(m_alub, 1 << (m_dcr & 15)); sr_z()                             2
-            Set16H(reg, High16(_d[reg]) & ~(1u << (bit & 15)));
+            Set16H(reg, High16(_d[reg]) & ~(uint)line);
             _sr = (ushort)(set ? _sr & ~FlagZ : _sr | FlagZ);
             await IdleAsync();                         // bclr3 — the high word's latch
             await IdleAsync();                         // bclr5 — the clear itself
@@ -2081,16 +2085,17 @@ public sealed partial class M68000
             //              m_au = m_da[ry]; alu_or(m_da[rx], m_da[ry])                                0
             // bcsr2 (06a)  m_t = m_dcr & 0x10; m_alub = m_da[ry]; m_au = m_pc + 2
             //              alu_or(m_da[ry], 1 << (m_dcr & 15)); read at m_aob                         4
-            int bit = (int)(bitNumber & 31);
-            bool set = ((_d[reg] >> bit) & 1) != 0;
+            ushort line = Decoder4To16(_dcr);           // bcsr1's m_dcr = m_da[rx]
+            bool high = Branch(BranchCondition.D4).Level;   // bcsr2's m_t = m_dcr & 0x10
+            bool set = ((high ? High16(_d[reg]) : _d[reg] & 0xFFFF) & line) != 0;
             await TrailingFetchAsync();                // bcsr2 — the instruction's one read
             if (_busFaulted) return;
 
-            if (bit < 16)
+            if (!high)
             {
                 // bcsr4 (0c4)  m_ird = m_ir; set_16l(m_da[ry], m_aluo)
                 //              alu_and(m_alub, 1 << (m_dcr & 15)); sr_z()                             2
-                Set16L(reg, _d[reg] | (1u << bit));
+                Set16L(reg, _d[reg] | line);
                 _sr = (ushort)(set ? _sr & ~FlagZ : _sr | FlagZ);
                 await IdleAsync();                     // bcsr4 — the shape's closing 2
                 return;
@@ -2099,7 +2104,7 @@ public sealed partial class M68000
                 // bcsr3 (084)  m_alub = high16(m_da[ry]); alu_or(high16(m_da[ry]), 1 << (m_dcr & 15)) 2
                 // bcsr5 (0a1)  m_ird = m_ir; set_16h(m_da[ry], m_aluo)
                 //              alu_and(m_alub, 1 << (m_dcr & 15)); sr_z()                             2
-            Set16H(reg, High16(_d[reg]) | (1u << (bit & 15)));
+            Set16H(reg, High16(_d[reg]) | line);
             _sr = (ushort)(set ? _sr & ~FlagZ : _sr | FlagZ);
             await IdleAsync();                         // bcsr3 — the high word's latch
             await IdleAsync();                         // bcsr5 — the shape's closing 2

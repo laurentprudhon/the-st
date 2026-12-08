@@ -122,16 +122,17 @@ public sealed partial class M68000
 
     /// <summary>
     /// The branch unit's condition select — the microcode word's 5-bit `CBC` field, as the die uses
-    /// it: **19 codes over 14 variables** (Galibert's decoder lists 32; the die selects 21 of them,
-    /// and two of those are the bit decoder's line 4 — `d4`/`d4'` — which this core has no latch to
-    /// read: `DCR` is derived (`Decoder4To16`), and the walk that writes it is #92's).
+    /// it: **21 codes over 16 variables**. Galibert's decoder lists 32; the die selects 21 of them,
+    /// and two of those are the bit decoder's own line — `d4`/`d4'`, the DCR latch's bit 4 that picks
+    /// which word of a data register's long operand a bit operation touches (`m_t = m_dcr & 0x10` in
+    /// `btsr2`/`bcsr2`/`bclr2`, and row 80's extra idle).
     /// <para>
-    /// Six of the codes are their variable's inverse (`auz'`, `c'`, `n'`, `cc'`, and `enl'`; `d4'`
-    /// is one of the two the die selects and this tree does not). The generator's `=t` text for an
-    /// inverse code is **identical** to its base's — the inversion lives in which word of the row
-    /// each arm lands in, not in the level — so this enum's inverse members share their base's arm
-    /// and the unrolled code expresses the inversion by the order of its `if`s. That is the whole of
-    /// the arrangement: the ROM maps a level onto a slot, and the C# maps a level onto a statement.
+    /// Six of the codes are their variable's inverse (`auz'`, `c'`, `n'`, `cc'`, `enl'`, `d4'`). The
+    /// generator's `=t` text for an inverse code is **identical** to its base's — the inversion lives
+    /// in which word of the row each arm lands in, not in the level — so this enum's inverse members
+    /// share their base's arm and the unrolled code expresses the inversion by the order of its
+    /// `if`s. That is the whole of the arrangement: the ROM maps a level onto a slot, and the C# maps
+    /// a level onto a statement.
     /// </para>
     /// <para>
     /// Each member is named after the variable the hardware tests, never numbered: a reader holding
@@ -205,6 +206,18 @@ public sealed partial class M68000
 
         /// <summary>`nv` — neither V nor N: `CHK`'s range test (`chkr2`).</summary>
         Nv,
+
+        /// <summary>
+        /// `d4` — bit 4 of the `DCR` latch (`m_dcr & 0x10`): which word of a data register's long
+        /// operand a bit operation touches. The one branch variable whose source is a *decode*, not a
+        /// flag: the register forms of `BTST`/`BCHG`/`BCLR`/`BSET` test it at their read state, and it
+        /// is the whole of row 80 — the extra state (and so the extra two clocks) is spent when it is
+        /// set.
+        /// </summary>
+        D4,
+
+        /// <summary>`d4'` — the same level; the ROM places its arms the other way round.</summary>
+        D4Not,
 
         /// <summary>`enl` — the `MOVEM` list is empty: `PREN`'s walk has taken its last line.</summary>
         Enl,
@@ -314,6 +327,9 @@ public sealed partial class M68000
 
             // nv — neither V nor N: CHK's "the value is in range"
             BranchCondition.Nv => (_isr & (FlagV | FlagN)) == 0 ? 1 : 0,
+
+            // d4 / d4' — the bit number's bit 4, off the DCR latch: the register form's word selector
+            BranchCondition.D4 or BranchCondition.D4Not => (_dcr & 0x10) != 0 ? 1 : 0,
 
             // enl / enl' — the MOVEM list's emptiness: `PREN` itself is the loop's state
             BranchCondition.Enl or BranchCondition.EnlNot => PrenEmpty ? 1 : 0,

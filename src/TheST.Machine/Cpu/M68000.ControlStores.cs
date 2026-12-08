@@ -382,6 +382,15 @@ public sealed partial class M68000
     static ushort Decoder4To16(int bit) => (ushort)(1 << (bit & 15));
 
     /// <summary>
+    /// `DCR ← the bit number` — the head states' latch (`m_dcr = m_da[rx]` in `btsr1`/`bcsr1`/
+    /// `bclr1`/`btsi1`, and in the addressing class's read for the memory forms). The number is the
+    /// decoder's input; its bit 4 is the branch unit's `d4`, which picks the word. A word, not a byte,
+    /// because MAME's latch is one and the listing reads it as one (`m_dcr & 0x10`, `m_dcr & 15`,
+    /// `m_dcr & 7`).
+    /// </summary>
+    void DcrEquals(uint bitNumber) => _dcr = (ushort)bitNumber;
+
+    /// <summary>
     /// `AU ← AU + constant` — the constants ROM's value into the adder. One statement on the field, so
     /// it inlines; the deltas are the ROM's own, so a caller cannot pass a step the part does not hold.
     /// </summary>

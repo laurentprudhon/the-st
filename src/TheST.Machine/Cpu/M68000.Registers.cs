@@ -159,8 +159,9 @@ public sealed partial class M68000
 
     // ---- the special units of the DATA section (§5.2, §6.2) --------------------------------
     // The Data section holds the ALU proper and, beside it, the two units that *encode* rather than
-    // compute: the bit-number decoder (a PLA over four bits, so no storage — `Decoder4To16`) and the
-    // priority encoder PREN, which is one of the ten 16-bit registers.
+    // compute: the bit-number decoder — a PLA over four bits with the number latched in `_dcr`, its
+    // one-hot line produced by `Decoder4To16` — and the priority encoder PREN, which is one of the ten
+    // 16-bit registers.
 
     /// <summary>
     /// `FTU` — the field translation unit (§5.2, §6.2, "register F"): the register a field goes through
@@ -181,6 +182,16 @@ public sealed partial class M68000
     /// counter: the mask emptying *is* the loop's exit (`PrenEmpty`).
     /// </summary>
     ushort _pren;
+
+    /// <summary>
+    /// `DCR` — the bit-number latch, the input side of the 4→16 decoder (§5.2, §6.2). The bit-op head
+    /// states write it from the register or the extension word (`m_dcr = m_da[rx]` in `btsr1`,
+    /// `bcsr1`, `bclr1`, `btsi1`, and in the address states' read), and two things read it: the
+    /// decoder (`Decoder4To16`) makes the one-hot line a state masks the operand with, and the branch
+    /// unit's `d4` — its bit 4 — picks which word of a data register's long operand is touched.
+    /// Sixteen bits because MAME's latch is a word; only bits 4–0 are ever asked for.
+    /// </summary>
+    ushort _dcr;
 
     // ---- the section accessors (ADR 0015 §3, tutorial §1.1) --------------------------------
     // A word write to a 32-bit register changes the low half and leaves the rest; the High section's
