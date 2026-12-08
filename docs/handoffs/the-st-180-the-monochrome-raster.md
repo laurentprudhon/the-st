@@ -1,5 +1,16 @@
 # 180 — the monochrome path, the remainder
 
+> **EXECUTED — 2026-12-08. Every ask is in except the pair's bless, which is the owner's.** The paint,
+> the snapshot's matrix, the prose, the mono boot and the harness rows landed on `180-mono`, rebased onto
+> `main`'s #185: `abab779` (the paint, `PaintMonoGroup`, the mode-register fix, the group arithmetic, the
+> tube's rest level, `LineNow`/`FrameStart`, the matrix, `--monitor`), `6742827` (the prose), `568a266`
+> (the scripted goldens, re-blessed with their summaries). **The colour pair is unmoved** —
+> `6ab0d3ca…` / `7e1efb50…`, desktop 786, 6 207 381 instructions — and **the mono machine has its own**:
+> `bc8a5a3e…` / `914d81a2…`, desktop 776, 6 080 058 instructions, asked for below. Rows: `check-video`
+> 22 → **30**, `check-view` 76 → **80**, `check-picture` 10 → **13**, `check-gpip-port` 20 (its two mono
+> rows corrected). The record is issue #180's comment of 2026-12-08. Successor:
+> `the-st-184-the-block-follows-the-raster.md`.
+
 **Brief for the next session, 2026-12-06, written on host WSL (12th Gen i7-12700H).** The numbers below were
 taken on branch `180-mono` at **`13a8d3e`** and re-taken after the build, not inherited. `main` is **not** this
 tree: #173 is blessed and closed on `main`, and this branch carries #180's first two slices unmerged.
