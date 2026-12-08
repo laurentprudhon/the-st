@@ -153,9 +153,10 @@ public sealed partial class M68000
     /// <summary>
     /// `SSW` — the microinstruction's bus-status word, saved into a group-0 frame so a faulting
     /// instruction can be resumed or diagnosed (§5.3, §9). The die latches it per microinstruction; here
-    /// the frame is what writes it (`ComposeSsw`), and the frame reads it (`BusStatusWord`).
+    /// the frame is what writes it (`ComposeSsw`) and what reads it (`BusStatusWord`), and the type is
+    /// `Ssw` — the word plus the five class bits named after the patent (#93).
     /// </summary>
-    ushort _ssw;
+    Ssw _ssw;
 
     // ---- the special units of the DATA section (§5.2, §6.2) --------------------------------
     // The Data section holds the ALU proper and, beside it, the two units that *encode* rather than

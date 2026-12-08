@@ -236,7 +236,7 @@ public sealed partial class M68000
             // the seven-word frame, lowest address first: the status word, the access address, the
             // instruction, the status register, the program counter. The writes are in the
             // hardware's own order (Ijor's bus trace), which is why they do not ascend.
-            ushort status = BusStatusWord(oldSr);
+            ushort status = BusStatusWord(oldSr).Word;
             uint frame = _ssp - 14;
             _ssp = frame;
 
@@ -302,30 +302,57 @@ public sealed partial class M68000
     static bool SavesInstructionAddress(int vector) => vector is 4 or 8 or 10 or 11;
 
     /// <summary>
-    /// `SSW` for one access: the instruction being executed, its low five bits replaced by the access's
-    /// own detail — read/write, program or data, supervisor or user (design/cpu-core.md §7). The corpus
-    /// is the oracle for the bit layout, which the 68000 manuals leave implicit; the bus cycle is the
-    /// only writer, so the latch and this composition cannot disagree.
+    /// `SSW` — the status word a group-0 frame saves (sheet 02, §9), "the special word which monitors
+    /// status of current microinstruction". One word with two lives: bits 15–5 are the instruction
+    /// word's own high bits, and the low five are the class of the access that faulted, named after the
+    /// patent (`research/mame-microcode-core.md` §2: MAME's `m_ssw = m_base_ssw | (S ? SSW_S : 0)` over
+    /// `m_ird &amp; ~0x1f`).
+    /// <para>
+    /// A type, not five loose constants: the frame writes <see cref="Word"/>, and the bits are asked for
+    /// by name. `SSW_N` is the one bit this type names and never composes — the nested-fault marker is
+    /// the frame's *own* writes', and this core halts on a double fault instead of saving a nested frame
+    /// (`#72` owns the 14-byte frame's non-restartability).
+    /// </para>
     /// </summary>
-    // SSW's bits, as the die names them (MAME's `SSW_*`; the low five of a frame's first word carry
-    // the class the faulting access was in, research/mame-microcode-core.md §2).
-    const ushort SswData = 0x01;            // SSW_DATA — an operand access
-    const ushort SswProgram = 0x02;         // SSW_PROGRAM — the instruction stream
-    const ushort SswSupervisor = 0x04;      // SSW_S — the access was made in supervisor mode
-    const ushort SswNested = 0x08;          // SSW_N — the nested-fault marker, never a fetch's
-    const ushort SswRead = 0x10;            // SSW_R — the access was a read
-
-    ushort ComposeSsw(ushort statusBefore)
+    internal readonly record struct Ssw(ushort Word)
     {
-        ushort status = (ushort)((_frameInstructionWordDeclared ? _frameInstructionWord : _opcode) & ~0x1Fu);
+        /// <summary>`SSW_DATA` — an operand access.</summary>
+        public const ushort Data = 0x01;
+
+        /// <summary>`SSW_PROGRAM` — the instruction stream.</summary>
+        public const ushort Program = 0x02;
+
+        /// <summary>`SSW_S` — the access was made in supervisor mode.</summary>
+        public const ushort Supervisor = 0x04;
+
+        /// <summary>`SSW_N` — the nested-fault marker: the frame's own writes only, never a fetch's.</summary>
+        public const ushort Nested = 0x08;
+
+        /// <summary>`SSW_R` — the access was a read.</summary>
+        public const ushort Read = 0x10;
+
+        /// <summary>The frame's word: the instruction's high eleven bits and the access's five.</summary>
+        public static Ssw Of(ushort instruction, ushort access) => new((ushort)((instruction & ~0x1Fu) | access));
+    }
+
+    /// <summary>
+    /// `SSW` for one access: the instruction being executed and the access's own detail — read/write,
+    /// program or data, supervisor or user (design/cpu-core.md §7). The corpus is the oracle for the bit
+    /// layout, which the 68000 manuals leave implicit; the bus cycle is the only writer, so the latch and
+    /// this composition cannot disagree.
+    /// </summary>
+    Ssw ComposeSsw(ushort statusBefore)
+    {
+        ushort instruction = _frameInstructionWordDeclared ? _frameInstructionWord : _opcode;
+        ushort access;
 
         if (_faultIsFetch || _faultProgram)
         {
-            // a read, in program space — and *not* `SswNested`: that bit is MAME's nested-fault marker,
+            // a read, in program space — and *not* `Ssw.Nested`: that bit is MAME's nested-fault marker,
             // set only on the frame's own writes, never on a fetch (microcode `bser1` composes the word
             // from `m_base_ssw`). Measured: RTS record 002, corpus 0x4E72 vs 0x4E7A
             // (research/mame-microcode-core.md §2).
-            status |= SswRead | SswProgram;
+            access = Ssw.Program | Ssw.Read;
         }
         else
         {
@@ -335,32 +362,26 @@ public sealed partial class M68000
             // is the oracle here, and the difference is recorded in tests/680x0/README.md.
             bool plainMove = (_opcode >> 12) is 1 or 2 or 3;
             bool movemStore = (_opcode & 0xFF80) == 0x4880;
-            if (!_faultWrite || !(plainMove || movemStore))
-            {
-                status |= SswRead;
-            }
-
-            status |= SswData;              // the operand space
+            access = (ushort)(_faultWrite && (plainMove || movemStore) ? Ssw.Data : Ssw.Data | Ssw.Read);
         }
 
         if ((statusBefore & 0x2000) != 0)
         {
-            status |= SswSupervisor;        // the access was made in supervisor mode
+            access |= Ssw.Supervisor;       // the access was made in supervisor mode
         }
 
-        return status;
+        return Ssw.Of(instruction, access);
     }
 
     /// <summary>
-    /// The group-0 frame's first word: the latch, which the last bus cycle composed (see
-    /// <see cref="ComposeSsw"/>). `statusBefore` is kept because the caller has it and #93 will read the
-    /// mode from the frame's own order; the latch already carries it.
+    /// The group-0 frame's first word — the latch, which the frame's own write composes (see
+    /// <see cref="ComposeSsw"/>). `statusBefore` is the status the entry replaced: the frame's word
+    /// saves the access's mode, and the mode is the old SR's `S` bit.
     /// </summary>
-    ushort BusStatusWord(ushort statusBefore)
+    Ssw BusStatusWord(ushort statusBefore)
     {
-        // the latch is written here today. The die writes SSW per microinstruction (#93 owns moving
-        // that write site); what this ticket needed was for the word to *be* a latch the frame reads,
-        // and for the rule to have one home instead of being spelled inside the frame's builder.
+        // The die writes SSW per microinstruction; the frame is the one reader this core has, so the
+        // frame's builder is its one write site (the `#if DEBUG` LastFrame* columns read the same latch).
         _ssw = ComposeSsw(statusBefore);
         return _ssw;
     }
