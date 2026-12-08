@@ -173,16 +173,24 @@ public sealed partial class M68000
 
         Emulator.InterruptsTaken++;
 
-        // the acknowledge is a CPU-space cycle: FC=111, A3–A1 = level
+        // the acknowledge is a CPU-space cycle: FC=111, A3–A1 = level. Its three answers are §7's
+        // table's last three rows: the device's vector, `VPA`'s autovector (24 + L), `BERR`'s spurious 24
         int vector = 24 + level;
         BusResult acknowledge = await Cycle(0xFFFFFFF0u | ((uint)level << 1), 1, false, 0, AccessClass.CpuSpace);
-        if (!acknowledge.Faulted && acknowledge.VectorProvided)
+        _acknowledgeLevel = level;
+        if (acknowledge.Faulted)
         {
-            vector = acknowledge.Data & 0xFF;
+            vector = 24;                       // spurious
+            _acknowledge = InterruptAnswer.Spurious;
         }
-        else if (acknowledge.Faulted)
+        else if (acknowledge.VectorProvided)
         {
-            vector = 24;   // a spurious interrupt
+            vector = acknowledge.Data & 0xFF;  // the device's own vector
+            _acknowledge = InterruptAnswer.Device;
+        }
+        else
+        {
+            _acknowledge = InterruptAnswer.Autovector;   // `VPA`: 24 + L, no data read
         }
 
         RaiseException(vector, level);
@@ -212,9 +220,59 @@ public sealed partial class M68000
         return true;
     }
 
+    // ---- the entry's five states, in the manual's §6 words (§1.1) -------------------------
+
     /// <summary>
-    /// Exception entry as a script with the bus work in it (ADR 0009 §7). The acknowledge sits between
-    /// the PCL stack write and the rest of the frame; the mask is raised before it.
+    /// The exception entry's steps, in the manual's own words (ADR 0015 §1.1): the vector number is
+    /// <b>determined</b>, the old SR is <b>copy</b>ied and the new one set (S=1, T=0, I=level), the
+    /// program counter is <b>pushed</b>, the status register is pushed and the high PC word with it (the
+    /// order §6 draws: SP+0 SR, SP+2 PCH, SP+4 PCL), and the PC is <b>loaded</b> from 4 × n.
+    /// <see cref="Instruments.EntryStep"/> is a read of this; it is empty outside an entry.
+    /// </summary>
+    internal enum EntryState
+    {
+        None,
+        Vector,
+        Status,
+        PushPc,
+        PushSr,
+        LoadPc,
+    }
+
+    /// <summary>The entry's position — written by the entry's own sequence, read by the instrument.</summary>
+    EntryState _entryState;
+
+    void EntryIs(EntryState state)
+    {
+        _entryState = state;
+#if DEBUG
+        if (state is not EntryState.None)
+        {
+            Emulator.EntryObserver?.Invoke(state);
+        }
+#endif
+    }
+
+    /// <summary>
+    /// The acknowledge's answer (§7's table): the device's own vector, `VPA`'s autovector, or `BERR`'s
+    /// spurious 24. The level it answered is kept beside it so the instrument never reports a stale
+    /// answer for a different level.
+    /// </summary>
+    internal enum InterruptAnswer
+    {
+        None,
+        Device,
+        Autovector,
+        Spurious,
+    }
+
+    InterruptAnswer _acknowledge;
+    int _acknowledgeLevel;
+
+    /// <summary>
+    /// Exception entry as a script with the bus work in it (ADR 0009 §7), as the manual's §6 sequence:
+    /// five named states, in the manual's order, with the frame's writes in the hardware's (§6's
+    /// diagram puts PCL first and PCH after the SR, and the corpus's `transactions` measure it — #138).
     /// <para>
     /// Called from the two `A0`/`A0S` sites only: <see cref="TakePendingExceptionAsync"/> for a request
     /// the logic holds, and <see cref="TakeFaultAsync"/> for the two immediate faults. The request's
@@ -230,9 +288,14 @@ public sealed partial class M68000
     {
         int vector = request.Vector;
         Emulator.Exceptions++;
-        VectorToFtu(vector);    // `tvn_to_ftu`: the entry's vector lands in the field register first
+
+        // 1 — the vector number n is determined: `tvn_to_ftu` puts it in the field register
+        EntryIs(EntryState.Vector);
+        VectorToFtu(vector);
         _tpend = false;         // the exception owed is taken; the trace bit itself is the handler's to clear
 
+        // 2 — the old SR is copied; the new one: S=1, T=0, I=level
+        EntryIs(EntryState.Status);
         ushort oldSr = _sr;
         _sr = (ushort)((_sr | 0x2000) & ~0x8000);
         if (request.Level != 0)
@@ -240,99 +303,112 @@ public sealed partial class M68000
             _sr = (ushort)((_sr & ~0x0700) | (request.Level << 8));   // the mask is I2–I0, bits 8–10
         }
 
-        // the entry's own clocks, before the frame is written: every entry in the corpus's traces is an
-        // `n 4` there — except `TRAPV`'s, whose script spends a read in its place — then the frame, the
-        // vector, `n 2`, the handler's two fetches (M68000.Timing.cs)
-        if (request.LeadingReadAt is uint readAt)
+        try
         {
-            await ReadTargetAsync(readAt);
-            if (_busFaulted)
+            // the entry's own clocks, before the frame is written: every entry in the corpus's traces is
+            // an `n 4` there — except `TRAPV`'s, whose script spends a read in its place — then the frame,
+            // the vector, `n 2`, the handler's two fetches (M68000.Timing.cs)
+            if (request.LeadingReadAt is uint readAt)
             {
-                return;         // the entry aborted on its own read: the boundary takes the bus error
+                await ReadTargetAsync(readAt);
+                if (_busFaulted)
+                {
+                    return;         // the entry aborted on its own read: the boundary takes the bus error
+                }
             }
-        }
-        else
-        {
-            await ClocksAsync(4);
-        }
+            else
+            {
+                await ClocksAsync(4);
+            }
 
-        // the saved program counter: the address of the word in the queue for a group-0/2 frame (the
-        // prefetch has run ahead, so it is not the instruction's own counter — ADR 0009 §4's revision
-        // measured it on the corpus's traces and removed the old `pc − 2` / `pc − 4` arithmetic), and
-        // the next instruction for every other frame
-        bool group0 = vector == 2 || vector == 3;
+            // the saved program counter: the address of the word in the queue for a group-0/2 frame (the
+            // prefetch has run ahead, so it is not the instruction's own counter — ADR 0009 §4's revision
+            // measured it on the corpus's traces and removed the old `pc − 2` / `pc − 4` arithmetic), and
+            // the next instruction for every other frame
+            bool group0 = vector == 2 || vector == 3;
 
-        // a data fault saves the depth of the pipeline — MAME's `m_pc` (#76) — and a fetch fault the word
-        // before the one that failed, unless the script says where `m_pc` stood at that instant
-        // (`FrameSavesOnFetch`: a jump's target, or the boundary's word)
-        uint returnPc = group0
-            ? _faultIsFetch
-                ? _frameFetchPcDeclared ? _frameFetchPc : _au
-                : _pc
-            : SavesInstructionAddress(vector) ? _opcodeAddress : _au;
+            // a data fault saves the depth of the pipeline — MAME's `m_pc` (#76) — and a fetch fault the
+            // word before the one that failed, unless the script says where `m_pc` stood at that instant
+            // (`FrameSavesOnFetch`: a jump's target, or the boundary's word)
+            uint returnPc = group0
+                ? _faultIsFetch
+                    ? _frameFetchPcDeclared ? _frameFetchPc : _au
+                    : _pc
+                : SavesInstructionAddress(vector) ? _opcodeAddress : _au;
 
 #if DEBUG
-        // the frame's program counter, measured rather than assumed (#76): the MAME corpus decides it,
-        // and these three quantities are the candidates a session tests it against — see cpu-tests --clocks
-        Emulator.LastFramePc = returnPc;
-        Emulator.LastFrameFetchPointer = FetchPosition;
-        Emulator.LastFramePcCounter = _au;
-        Emulator.LastFrameIrAddress = _at;
-        Emulator.LastFrameRefetched = FetchPosition != _streamStart;
-        Emulator.LastFrameTrailing = _trailingFetched;
-        Emulator.LastFrameVector = vector;
+            // the frame's program counter, measured rather than assumed (#76): the MAME corpus decides it,
+            // and these three quantities are the candidates a session tests it against — see cpu-tests --clocks
+            Emulator.LastFramePc = returnPc;
+            Emulator.LastFrameFetchPointer = FetchPosition;
+            Emulator.LastFramePcCounter = _au;
+            Emulator.LastFrameIrAddress = _at;
+            Emulator.LastFrameRefetched = FetchPosition != _streamStart;
+            Emulator.LastFrameTrailing = _trailingFetched;
+            Emulator.LastFrameVector = vector;
 #endif
 
-        if (group0)
-        {
-            // the seven-word frame, lowest address first: the status word, the access address, the
-            // instruction, the status register, the program counter. The writes are in the
-            // hardware's own order (Ijor's bus trace), which is why they do not ascend.
-            ushort status = BusStatusWord(oldSr).Word;
-            uint frame = _ssp - 14;
+            uint frame = _ssp - (group0 ? 14u : 6u);
             _ssp = frame;
 
-            await WriteWordAsync(frame + 12, (ushort)returnPc);
+            // 3 — push the program counter's low word (PCL is the first push on every frame: §6's
+            // step 3, and the die's `trap3`/`bsr3` state)
+            EntryIs(EntryState.PushPc);
+            await WriteWordAsync(group0 ? frame + 12 : frame + 4, (ushort)returnPc);
 
-            // the frame's status register carries only the bits a 68000 stores: the undefined ones
-            // (7–5) read back as zero, and the corpus compares the frame's bytes (FINDINGS row 45)
-            await WriteWordAsync(frame + 8, (ushort)(oldSr & DefinedSr));
-            await WriteWordAsync(frame + 10, (ushort)(returnPc >> 16));
-            await WriteWordAsync(frame + 6, _frameInstructionWordDeclared ? _frameInstructionWord : _opcode);
-            await WriteWordAsync(frame + 4, (ushort)(_faultAddress & 0xFFFF));
-            await WriteWordAsync(frame, status);
-            await WriteWordAsync(frame + 2, (ushort)(_faultAddress >> 16));
+            // 4 — push the status register, then the PC's high word (§6's step 4; the frame's other
+            // words on a group-0 frame are the fault's, and the manual puts them with this push)
+            EntryIs(EntryState.PushSr);
+            if (group0)
+            {
+                // the seven-word frame, lowest address first: the status word, the access address, the
+                // instruction, the status register, the program counter. The writes are in the
+                // hardware's own order (Ijor's bus trace), which is why they do not ascend.
+                ushort status = BusStatusWord(oldSr).Word;
+
+                // the frame's status register carries only the bits a 68000 stores: the undefined ones
+                // (7–5) read back as zero, and the corpus compares the frame's bytes (FINDINGS row 45)
+                await WriteWordAsync(frame + 8, (ushort)(oldSr & DefinedSr));
+                await WriteWordAsync(frame + 10, (ushort)(returnPc >> 16));
+                await WriteWordAsync(frame + 6, _frameInstructionWordDeclared ? _frameInstructionWord : _opcode);
+                await WriteWordAsync(frame + 4, (ushort)(_faultAddress & 0xFFFF));
+                await WriteWordAsync(frame, status);
+                await WriteWordAsync(frame + 2, (ushort)(_faultAddress >> 16));
+            }
+            else
+            {
+                // the six-byte frame, in the die's order: the low program counter word, the status
+                // register, then the high one (the corpus's `transactions` show it on every `TRAP`
+                // record, and the layout they land in is the same either way — #138)
+                await WriteWordAsync(frame, (ushort)(oldSr & DefinedSr));
+                await WriteWordAsync(frame + 2, (ushort)(returnPc >> 16));
+            }
+
+            if (_busFaulted)
+            {
+                _halted = true;   // a double fault: the hardware's rule
+                return;
+            }
+
+            // 5 — PC ← the long at 4 × n, then the handler's first two words
+            EntryIs(EntryState.LoadPc);
+            uint newPc = await ReadLongAsync((uint)(FtuVector * 4));
+            if (_busFaulted)
+            {
+                _halted = true;
+                return;
+            }
+
+            // the handler's first two words: every entry in the corpus's traces is two program fetches,
+            // with its own 2 clocks between them
+            await ClocksAsync(2);
+            await RefillAsync(newPc);
+            _busFaulted = false;
         }
-        else
+        finally
         {
-            // the six-byte frame, in the die's order: the low program counter word, the status
-            // register, then the high one (the corpus's `transactions` show it on every `TRAP`
-            // record, and the layout they land in is the same either way — #138)
-            uint frame = _ssp - 6;
-            _ssp = frame;
-            await WriteWordAsync(frame + 4, (ushort)returnPc);
-            await WriteWordAsync(frame, (ushort)(oldSr & DefinedSr));
-            await WriteWordAsync(frame + 2, (ushort)(returnPc >> 16));
+            EntryIs(EntryState.None);   // empty outside an entry (§1.1)
         }
-
-        if (_busFaulted)
-        {
-            _halted = true;   // a double fault: the hardware's rule
-            return;
-        }
-
-        uint newPc = await ReadLongAsync((uint)(FtuVector * 4));
-        if (_busFaulted)
-        {
-            _halted = true;
-            return;
-        }
-
-        // the handler's first two words: every entry in the corpus's traces is two program fetches,
-        // with its own 2 clocks between them
-        await ClocksAsync(2);
-        await RefillAsync(newPc);
-        _busFaulted = false;
     }
 
     async SimTask TakeFaultAsync(uint address, bool addressError)
@@ -436,5 +512,55 @@ public sealed partial class M68000
         // frame's builder is its one write site (the `#if DEBUG` LastFrame* columns read the same latch).
         _ssw = ComposeSsw(statusBefore);
         return _ssw;
+    }
+
+    // ============================================================================================
+    // the two instruments — reads of the entry's position and the interrupt's answer (§1.1)
+    // ============================================================================================
+
+    /// <summary>
+    /// The manual's §6 steps and §7's interrupt cases as display — reads of the exception logic's own
+    /// latches, never a second copy of them (ADR 0015 §1.1). Part of <c>Instruments</c>; declared beside
+    /// the state it reads, in this block's file.
+    /// </summary>
+    public sealed partial class Instruments
+    {
+        /// <summary>The exception entry's step in the manual's words (§6), empty outside an entry.</summary>
+        public string EntryStep => Name(_cpu._entryState);
+
+        /// <summary>
+        /// The interrupt's disposition (§7): the level the pads show against the mask, or — while one is
+        /// being taken — the acknowledge's own answer, which is where <c>autovector</c> and <c>spurious</c>
+        /// come from. Level 7 is <c>edge-triggered</c>: the level's own rule, one interrupt per transition.
+        /// </summary>
+        public string Interrupt
+        {
+            get
+            {
+                int level = (_cpu.Pads.IPL2 ? 4 : 0) | (_cpu.Pads.IPL1 ? 2 : 0) | (_cpu.Pads.IPL0 ? 1 : 0);
+                if (level == 0) return "none";
+                if (level == 7) return "edge-triggered";
+                int mask = (_cpu.I2 ? 4 : 0) | (_cpu.I1 ? 2 : 0) | (_cpu.I0 ? 1 : 0);
+                if (level <= mask) return "masked";
+                if (_cpu._acknowledgeLevel != level) return "taken";
+                return _cpu._acknowledge switch
+                {
+                    M68000.InterruptAnswer.Autovector => "autovector",
+                    M68000.InterruptAnswer.Spurious => "spurious",
+                    _ => "taken",
+                };
+            }
+        }
+
+        /// <summary>The five steps in the manual's words — one place, so the instrument and the observer agree.</summary>
+        internal static string Name(M68000.EntryState state) => state switch
+        {
+            M68000.EntryState.Vector => "1 vector",
+            M68000.EntryState.Status => "2 status",
+            M68000.EntryState.PushPc => "3 push PC",
+            M68000.EntryState.PushSr => "4 push SR",
+            M68000.EntryState.LoadPc => "5 load PC",
+            _ => string.Empty,
+        };
     }
 }
