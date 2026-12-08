@@ -73,7 +73,9 @@ raster reads 20 runs a line and 63 680 of 63 680 pixels differ.
 
 The picture artefacts are `runs/20261208T005649Z/spect512/`: `source.ppm` (the generated picture),
 `expected.ppm` (the encoder's quantisation), `emulated.ppm` (the machine's own frame), `compare.png`
-(the three stacked, for a reader's eye) and the fixture the check loads.
+(the three stacked, for a reader's eye) and the fixture the check loads. They sit in the worktree and are
+**mirrored into `/opt/data/the-st/runs/20261208T005649Z/`** with the gate's log, because a worktree's
+`runs/` is git-ignored and goes with it.
 
 ## 3. G8: the number, and why it is a host reading
 
