@@ -1,160 +1,77 @@
-# the-st — next: #182, the desktop's face — why no glyph and no icon reaches the screen
+# the-st — #182 closed: the desktop's face was 87 frames past the window, and #165 is next
 
-**Repo**: worktree `/opt/data/the-st-wt/182-text` off `origin/main` (`40fa933` at writing), **2026-12-06**,
-host `870297b033e658`. Every number below was taken on `9af15cd`–`40fa933`, Debug, on this host.
-**Ticket**: [#182](https://github.com/laurentprudhon/the-st/issues/182) — `aes: the VDI's text and bitmap
-copies draw nothing`.
-**What it blocks**: #165's second criterion ("a boot blits"), and the desktop looking like a desktop.
+**Repo**: worktree `/opt/data/the-st-wt/182-text` off `origin/main`'s `3915cad`, **2026-12-08**,
+host `870297b033e658`. The numbers below were re-taken on `3915cad` (before) and `9a439ae` (this
+branch) — the ticket's own figures were taken on `9af15cd`/`40fa933` and are superseded.
+**Ticket**: [#182](https://github.com/laurentprudhon/the-st/issues/182) — `aes: the VDI's text and
+bitmap copies draw nothing`. **Closed on the branch, awaiting the owner's bless**: the pair moved.
+**The session's own account**: `the-st-182-after-the-desktop-s-face.md`, beside this file.
 
-## 0. Before anything
+## 1. What the ticket turned out to be
 
-```bash
-git worktree add /opt/data/the-st-wt/182-text -b 182-text origin/main
-cd /opt/data/the-st-wt/182-text
-ln -sfn /opt/data/the-st/tests/680x0/mame tests/680x0/mame
-ln -sfn /opt/data/the-st/tests/680x0/full tests/680x0/full
-ln -sfn /opt/data/the-st/research/vendor research/vendor
-cp -a /opt/data/the-st/roms/. roms/
-export DOTNET_ROOT=/opt/data/.dotnet PATH=/opt/data/.dotnet:$PATH DOTNET_SYSTEM_GLOBALIZATION_INVARIANT=1
-dotnet build TheST.sln -c Debug
-```
+The VDI draws. The desktop's four titles, its two drive icons, the Trash and the Printer are painted
+at frames 1 009–1 024 of `boot --frames 1400`; the settle window shut at **936**, 87 frames before
+the first glyph, because it counted 150 frames from `_deskstart` (786 — the frame the AES hands the
+screen over) while the app spends **241 frames** in TOS's own floppy timeouts before it draws (three
+probes of `A:` for `EMUDESK.INF` on an empty drive; the NoDisk ruling of 2026-11-28,
+`design/disk-path.md` §5, so the cost is correct).
 
-The tree is **at its bar**, and the bar moved after `#178` landed (measure it again before trusting
-this line — `#173`'s frame grid did): on `5ff922b`, Debug, this host:
+Every screen quoted against this ticket was the AES's shell tree and the desktop's pattern.
 
-```
-pair     6ab0d3ca… / 7e1efb50…      (blessed at cdfcc52, #173's landing)
-picture  ccdf5c1b…                  (the same bytes #178's fix produced)
-screen   2a63c182… at $0F8000 = VideoBase, 0 of 64 000 window pixels differing
-frames_to_desktop 786   instructions 6 207 381   batches 21 803 865
-```
+## 2. What the tree hands you
 
-`check-picture` PASSes on `5ff922b` (10 `ok`) and the boot's own picture is still the screen, so the
-landing changed the guest's frame count (`787 → 786`, `+3 873` instructions) and not the paint. Nothing
-in this ticket may move the pair without the owner's word — and a fix *will* move it (see §6).
+- **The window anchors on the paint**: the desktop app's own `_evnt_multi`, first call, frame 1 027 —
+  with the hand-over as the fallback when an image carries no such symbol. A `--frames 1400` boot now
+  runs to 1 177 and its screen is the desktop's face.
+- **`boot`'s report counts the face**, from the 32 000 bytes at `_v_bas_ad`: `face_bar` (bar rows 0–9)
+  and `face_desktop` (rows 11–199), pixels that are neither palette 0 nor the pattern's 2 — plus
+  `paint_frame` in `run.state`. On `3915cad`: **0 and 72**. On `9a439ae`: **389 and 1 307**.
+- **`validate.sh` asserts both** (≥ 200, ≥ 500) in the boot step it already runs, with `--screen-out`.
+- **`--click` posts at the paint**, not at the hand-over: `boot --frames 1080 --keep-frames --click
+  40 5` drops the Desk menu ("Desktop info…") and dumps it while the button is held.
+- **Three instruments**: `--vdi-log PATH` (the caller's CONTRL/INTIN/PTSIN inside the VDI routine),
+  `--watch SYM[,SYM]` (any `.sym` name at its entry, with the caller and sixteen stack words),
+  `--peek ADDR:LEN` (guest memory at the end of the run, words beside ASCII).
+- **The VDI's own entries, whole run**: opcode 8 (`v_gtext`) 10 dispatches, opcode 121 (`vrt_cpyfm`)
+  8, `_normal_blit` 26. On the old window: 0 and 0.
 
-## 1. What is settled — do not re-open it
+## 3. What is left, in this order
 
-- **The paint is the screen.** `check-picture` (`#178`, `df9bf5a`) compares 128 000 pixels of `Video.Frame`
-  to the RAM they come from, at two bases; and `boot --frames 1400 --screen-out` decodes to that screen with
-  **0 of 64 000** window pixels differing, at frames 800 and 1 400. If a glyph is missing from the screen,
-  the guest did not write it. Do not touch `Video.PaintGroup`, `VideoBase` or the group lookup.
-- **`boot --screen-out PATH`** writes the 32 000 bytes at `_v_bas_ad` plus the sixteen palette words
-  (big-endian, the part's order) and reports both bases beside the hash.
-- **`boot --click X Y`** pins the pointer at the origin, walks it to `X,Y` and holds the left button
-  (release at `clickFrame + 40`, where `clickFrame` is the desktop + 20 frames).
-- **Low-res layout for any decode**: group-interleaved — `base + line*160 + (x/16)*8 + plane*2`, bit
-  `15 - (x % 16)`; the palette word's nibbles are rotated (`nibble * 17` to a byte).
+1. **The bless.** The run is 241 frames longer, so `run.digest`/`run.stream` moved
+   (`6ab0d3ca…/7e1efb50…` → `5d3389ce…/05ff0dc3…`, batches 21 803 865 → 26 335 955, instructions
+   6 207 381 → 7 332 834, `frames_to_desktop` unmoved at 786). `EXPECT_DIGEST`/`EXPECT_STREAM` in
+   `scripts/cpu-shape-check.sh` are **not** touched by this branch, and the mono pair
+   (`--monitor mono`) moves with the same cause — one `bless(#182)` commit after the owner's word,
+   quoting the cause and every unchanged count. The mono pair reads `65a4ca59…/dc2c47a1…` (desktop
+   776) and moves for the same cause — one bless covers both machines. The shape check's G8 row is
+   red on its *absolute* sub-row (child whole-run median 7.04 ms of 6.7) while the delta is −0.15 ms
+   median on the desktop over 390-frame windows a side and 37 650.5 pops each: a host reading, taken
+   with a sibling session's harness at 116 % of a core — it wants a quiet re-measure, not a fix, and
+   it is not a licence to merge.
+2. **The comments**: #182 with the four rows and the fix's numbers; #165 saying a boot now blits and
+   that its pixel-identical baseline can be taken from this boot's own screen.
+3. **G8's absolute row is a host reading this session** — `scripts/validate.sh` (stamp
+   `runs/20261208T223034Z`) reads 1 284 `ok` and that one row red (7.55 ms of 6.68, 7.05 on the
+   desktop), with a sibling session's mono boot holding a core; the same tree's desktop window is
+   6.36–6.48 ms in the shape check's pairs against the parent's 6.56–6.76. Re-measure on a quiet
+   host before reading it as anything.
 
-## 2. The symptom, measured
+## 4. Traps that stay true
 
-`boot --frames 1400 --screen-out screen.bin`, the 320 × 200 screen at `$0F8000`:
+1. **An anchor on a start-up milestone measures the wrong program.** "The desktop" is 786 by the
+   hand-over and 1 027 by the paint; a row that reads pixels anchors on the state the pixels describe.
+2. **A `.sym` range is not an entry.** The ticket's `_v_gtext` "282 instructions" was the code next
+   to it; entered, the routine is a handful of instructions and it is not entered at all before 1 009.
+3. **The AES's `v_string` (opcode 31) is not text**: `CONTRL[3] = 2`, `INTIN = 0xFFFF, 0` is
+   `gsx_char()`, six times a frame, forever.
+4. **Capstone's m68k decoder drifts on this ROM** (`$aaaa` and `-$5556(a7)` for bytes that are
+   `$909a` and `$10(a7)`); cross-check every quoted disassembly against the raw bytes.
+5. **The disk is the boot's own cost**: three probes at 1.2–1.5 s each sit between `_deskstart` and
+   the first glyph, and only `paint_frame` makes them visible.
 
-| rows | content |
-|---|---|
-| 0–9 | palette **0 only** — the menu bar's face, **no glyph in it** |
-| 10 | colour 15 across the whole width — the bar's rule (`v_bar`) |
-| 11–199 | the 1 × 1 checkerboard of colours 0 and 2, row phase alternating — the desktop pattern |
-| 92–105, x 152–165 | the pointer's 72 black pixels |
+## 5. Reading list
 
-No glyph, no drive icon, no Trash — although `_drvbits` = 3 and the AES's `_app_blddesk` runs.
-
-`boot --frames 800 --trace` on `9af15cd` (5 219 426 lines, 531 MB) — **the totals move with #173's frame
-grid, the shape does not**; count with Python (the host's `awk` is mawk, no `strtonum`). Instructions by
-`.sym` range:
-
-| symbol | address | instructions |
-|---|---|---|
-| `_vsf_interior` (fills — the bar and the pattern, which draw) | `$E17B86` | 33 |
-| `_v_gtext` | `$E1C566` | **282** |
-| `_vro_cpyfm` (the VDI entry) | `$E23438` | 397 |
-| `_normal_blit` (the blit core) | `$E1E234` | 6 820 |
-| `_linea_blit` | `$E1BD22` | 304 |
-| `vdi_raster.o`'s text (hardware-blit area) | `$E1B600` | 69 |
-
-282 instructions for the whole boot is a prologue and an early return, not a glyph walk (four titles ≈ 24
-characters). **Fills work; text and bitmap copies do not.**
-
-## 3. The suspects, in the order to test them
-
-1. **`output_text`'s quick out** — `vdi/vdi_text.c`: `if (count <= 0) return;`, where `count` is
-   `CONTRL[3]`, the call's "intout" count (the string length for `v_gtext`). If the AES's block arrives
-   with `contrl[3] = 0`, nothing is drawn and nothing else is wrong. **Evidence needed**: `_CONTRL` and
-   `_INTIN` at the moment of the call (the VDI's own copies — `vdi/vdi_asm.S`'s `_GSX_ENTRY` copies the
-   caller's arrays into `_local_pb`/`_CONTRL`, so watch both the caller's block and the copy).
-2. **The clip test** — the same file: `(DESTX < xmin) || (DESTX+width > xmax)` / `(DESTY < ymin) ||
-   (DESTY+DELY > ymax)` against `vwk->clip`, `xmn_clip…ymx_clip`. A workstation opened with a zero or
-   inverted clip box returns here. **Evidence needed**: the `Vwk` fields for `_gl_handle`'s workstation.
-3. **The font** — `vwk->cur_font` (address, `form_width`, `first_ade`/`last_ade`). A null or default font
-   makes `calc_width` zero and the clip test fail. `_vst_load_fonts` and the built-in font's address are in
-   the `.sym`.
-4. **The handle** — `_gl_handle` at `$926E`. A zero handle makes the dispatcher no-op the call *before*
-   `output_text`. Check it first: it is one peek, and it separates "the VDI never ran" from "the VDI ran and
-   refused".
-5. **The bitmap path** (`_vro_cpyfm`, icons): a filled clip rectangle, an MFDB with a zero or wrong
-   address, or a source format the software path refuses. The **pointer** is drawn through the same core and
-   *does* appear, so the core can write the screen — narrows this to the path's inputs (clip, MFDB).
-
-## 4. The instruments
-
-- **Cheapest first: a per-frame probe, not a trace.** The boot already samples RAM once a `--probe-every`
-  frames (`probes.log`). Add to that sample: `_gl_handle`, the workstation's `clip` box and `cur_font`, and
-  the last `CONTRL[0..3]` the dispatcher saw. One run then says which of the five suspects is live, with the
-  instant it happened.
-- **Then a trace window.** `--trace` costs 531 MB per 800 frames; if you need the instructions, pipe through
-  a Python counter (the host's `awk` is mawk — **no `strtonum`**, and that is not the boot's failure).
-- **Guest code in a boot does not exist yet — and the cheapest door is the ROM's own VBL queue.** `_nvbls`
-  is 8 (`bios/bios.c:365`) and `_vblqueue` points at an array of eight **long code addresses**, null =
-  empty (`bios/vectors.S:437-460`: `jsr (a1)` per non-null entry, in supervisor mode, every VBL). Poking a
-  stub's address into a null slot is a guest call of the harness's choosing — no filesystem, no trap. The
-  stub calls `trap #2` and `rts`. **Not via `make-disk`**: it writes a formatted disk whose payload is a
-  formula, not a FAT12 filesystem, so an AUTO-folder PRG is not one command away — do not plan on it.
-  Whatever door is built, build it once: #165's blit row wants the same one.
-
-## 5. Rows to add
-
-- **A gate row that reads the desktop's face** — the only one that would have caught this: the menu band
-  (rows 0–9) must hold glyph pixels, i.e. pixels that are neither palette 0 nor the pattern. Today that
-  count is **0**; the assertion is red on the current tree and green after the fix. Widen the margin and
-  name the run, e.g. "the bar carries ≥ 200 non-pattern pixels in rows 0–9 of `--screen-out`".
-- **A row for the icons** beside it: the desktop area holds non-pattern content outside a box around the
-  pointer (≥ 500 pixels, the icons' own order of magnitude).
-- Keep them out of `check-video` (74 rows, a quoted baseline) and out of `check-picture` (10 rows, the
-  paint's). A new `check-desktop` is the natural home — or a V8-style row in `validate.sh` consuming
-  `--screen-out`, if the boot is already there.
-
-## 6. The pair, and what a fix costs
-
-Any guest-path fix **moves the book**: the AES will execute more instructions (glyph walks, blits), the
-screen will change, and `run.digest`/`run.stream` follow. That is the one thing this ticket cannot avoid.
-So: measure the pair before and after, quote the four rows (pair, picture, `instructions`, `batches`), and
-stop for the owner's word before landing — this is a bless, unlike #178, which emitted no record.
-
-The performance budget is real: G8 reads 6.00 ms of 6.66. A glyph path that blits 5 000 times a frame at
-these prices is the risk; if G8 goes red, that is a finding about *our* VDI, not about the fix.
-
-## 7. Traps that are real here
-
-1. **The screen dump is the run's end, and the desktop is static** — that makes the dump valid. It stops
-   being valid the moment the guest animates (a menu that drops and closes): dump *while* the button is
-   held, `--frames` short of the release.
-2. **`_v_gtext`'s 282 instructions are not evidence the font is missing** — a call that returns at
-   `count <= 0` costs the same as one that returns at the clip test. Separate them with the block, not the
-   instruction count.
-3. **The pointer proves the blit core works.** It does not prove `vro_cpyfm` works; do not generalise.
-4. **Do not "fix" the AES.** If the ROM asks for something the machine does not answer (a trap vector, a
-   sysvar), the defect is ours; if the ROM draws into a place we do not paint, `check-picture` would have
-   said so and it did not.
-5. **`boot --click` needs the button held to see a menu**; the release is 40 frames after the press.
-
-## 8. Done when
-
-- `boot --frames 1400 --screen-out` holds the four menu titles' glyphs and the drive icons (and the Trash)
-  at `$0F8000` — and the new row is green, with the falsifier (`0` non-pattern pixels in the band) recorded
-  from the tree before the fix;
-- `boot --click X Y` on a menu title drops a menu into the screen, dumped while held;
-- `scripts/validate.sh` PASS, G8 inside 6.66, the CPU corpus 317 500/317 500, the pair quoted and blessed;
-- `check-blitter`/`check-video`/`check-picture`/`check-view` unchanged in count.
-
-Then: a comment on #182 with the four rows and the fix's numbers; a comment on **#165** saying whether a
-boot can now blit (menu drop = `vro_cpyfm` with `Blitmode(1)`); the after-record; and the brief stamped.
+- #182's body and this session's record — the measurement, the falsified premise, the witnesses.
+- `design/disk-path.md` §5 — the NoDisk ruling that sets the 241 frames.
+- #165 — the decode flip; its gate is the desktop pixel-identical, which now has a baseline.
+- `design/validation.md` §3 — G5/G6/G8 and what a boot's window is for.

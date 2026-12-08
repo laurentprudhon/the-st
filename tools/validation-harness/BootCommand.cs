@@ -66,6 +66,9 @@ internal static class BootCommand
         string layoutsPath = DefaultLayouts;
         string? frameOut = null;
         string? screenOut = null;
+        string? vdiLog = null;
+        var peeks = new List<string>();
+        var watchedNames = new List<string>();
         int clickX = -1, clickY = -1;
         TheST.Machine.Monitor monitor = TheST.Machine.Monitor.Colour;
 
@@ -222,6 +225,44 @@ internal static class BootCommand
 
                     break;
 
+                case "--peek":
+                    // #182: guest memory at the end of the run, as words beside their ASCII — the
+                    // shape of a structure the AES built (an object tree, a TEDINFO, a workstation)
+                    // is a reading like any other, and a run that cannot show it costs a trace.
+                    // `--peek ADDR:LEN` with both in hex; repeatable.
+                    if (++index >= args.Length)
+                    {
+                        return Program.Unknown(args[index - 1]);
+                    }
+
+                    peeks.Add(args[index]);
+                    break;
+
+                case "--watch":
+                    // #182: any `.sym` names, watched at their entry with the caller and the stack —
+                    // the AES's and the desktop's own call sequence is a reading of its own, and a
+                    // list compiled into the harness cannot follow an investigation.
+                    if (++index >= args.Length)
+                    {
+                        return Program.Unknown(args[index - 1]);
+                    }
+
+                    watchedNames.AddRange(args[index].Split(',', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries));
+                    break;
+
+                case "--vdi-log":
+                    // #182: the VDI's own block, read at the call. A screen with no glyph is either a
+                    // call that never ran, a call that arrived empty, or one the clip/font refused —
+                    // and only the caller's CONTRL/INTIN/PTSIN, dumped inside the routine, separates
+                    // them. One line per entry, at the addresses the image's `.sym` names.
+                    if (++index >= args.Length)
+                    {
+                        return Program.Unknown(args[index - 1]);
+                    }
+
+                    vdiLog = args[index];
+                    break;
+
                 case "--out":
                     if (++index >= args.Length)
                     {
@@ -308,6 +349,60 @@ internal static class BootCommand
         string? tracePath = trace ? Path.Combine(directory, "cpu.trace") : null;
         using var traceWriter = tracePath is null ? null : new StreamWriter(tracePath);
 
+        // #182's instrument: the guest's own parameter block, read at the VDI's doors. `_local_pb`
+        // holds the caller's five array pointers ($20CA: CONTRL, INTIN, PTSIN, INTOUT, PTSOUT), and
+        // `_GSX_ENTRY` has copied them there before `_screen` dispatches — so a dump taken *inside*
+        // the routine is the caller's block, not a reconstruction. Watch the entries the `.sym`
+        // names, one line each, and read the words they point at: a `count` of zero, an inverted
+        // clip and a font of null are three different lines here and one identical screen.
+        using var vdiWriter = vdiLog is null ? null : new StreamWriter(vdiLog);
+        var vdiWatch = new List<(string Name, uint Address)>();
+        if (vdiWriter is not null)
+        {
+            foreach (string name in watchedNames.Concat(new[] { "_screen", "_vdi_v_gtext", "_vdi_v_string", "_vdi_vro_cpyfm", "_vdi_vsf_interior", "_normal_blit", "_vdi_vst_height", "_vdi_vq_extnd", "_vdi_v_opnvwk", "_vdi_vqt_extent",
+                    "_mn_bar", "_objc_draw", "_ob_draw", "_ob_find", "_ob_add", "_gr_gtext", "_gr_just", "_gsx_tblt", "_gsx_blt", "_bb_fill", "_gsx_attr", "_gsx_sclip", "_gsx_chkclip", "_expand_string" }).Distinct())
+            {
+                if (symbols.TryGetValue(name, out uint watched))
+                {
+                    vdiWatch.Add((name, watched));
+                }
+            }
+        }
+
+        // The five array pointers `_GSX_ENTRY` copies into `_local_pb` (`vdi/vdi_asm.S`), and the
+        // AES's workstation handle beside them (`_gl_handle`, one word).
+        uint contrlField = Symbol(symbols, "_CONTRL", 0x20CA);
+        uint intinField = Symbol(symbols, "_INTIN", 0x20CE);
+        uint ptsinField = Symbol(symbols, "_PTSIN", 0x20D2);
+        uint handleField = Symbol(symbols, "_gl_handle", 0x926E);
+        uint glWsField = Symbol(symbols, "_gl_ws", 0x91D4);
+        uint glBoxField = Symbol(symbols, "_gl_hbox", 0x927A);
+        uint glHcharField = Symbol(symbols, "_gl_hchar", 0x9282);
+        uint glWcharField = Symbol(symbols, "_gl_wchar", 0x9284);
+        uint glWidthField = Symbol(symbols, "_gl_width", 0x9288);
+        uint ptsOutField = Symbol(symbols, "_ptsout", 0x92A2);
+        uint intOutField = Symbol(symbols, "_intout", 0x92BA);
+
+        string VdiLine(int frame, long instant, uint pc, string name)
+        {
+            uint GlWs = glWsField, GlBox = glBoxField, GlHchar = glHcharField, GlWchar = glWcharField, GlWidth = glWidthField, PtsOut = ptsOutField, IntOut = intOutField;
+            uint contrl = machine.PeekLong(contrlField);
+            uint intin = machine.PeekLong(intinField);
+            uint ptsin = machine.PeekLong(ptsinField);
+            string Words(uint address, int count) =>
+                string.Join(" ", Enumerable.Range(0, count).Select(k => machine.PeekWord(address + (uint)(k * 2)).ToString("x4")));
+            string Chars(uint address, int count) =>
+                new string(Enumerable.Range(0, count).Select(k => Char(machine.PeekWord(address + (uint)(k * 2)))).ToArray());
+            return $"f{frame,5} t{instant,12} {name,-20} pc {pc:x6} caller {machine.PeekLong(machine.Cpu.A7):x6} " +
+                   $"d0 {machine.Cpu.D0:x8} d1 {machine.Cpu.D1:x8} a0 {machine.Cpu.A0:x8} a1 {machine.Cpu.A1:x8} " +
+                   $"handle {machine.PeekWord(handleField):x4} ws[{Words(GlWs, 10)}] box {machine.PeekWord(GlBox):x4} " +
+                   $"hc {machine.PeekWord(GlHchar):x4} wc {machine.PeekWord(GlWchar):x4} w {machine.PeekWord(GlWidth):x4} " +
+                   $"ptsout[{Words(PtsOut, 6)}] intout[{Words(IntOut, 6)}] " +
+                   $"contrl {contrl:x6} intin {intin:x6} ptsin {ptsin:x6} " +
+                   $"C[{Words(contrl, 8)}] I[{Words(intin, 24)}] '{Chars(intin, 24)}' P[{Words(ptsin, 4)}] " +
+                   $"W[{Words(machine.Cpu.A7, 16)}]";
+        }
+
         // The bar's desktop figure is **the frame the guest first executes the desktop's own text**, read
         // from the instruction observer rather than from a once-a-frame sample of the program counter
         // (#141): the sampled figure moved 37 frames on a port that only changed where inside an
@@ -317,6 +412,17 @@ internal static class BootCommand
         int currentFrame = 0;
         int desktopExecutedFrames = -1;
 
+        // #182: the desktop's *paint* is a second milestone, and the one the screen's dump needs.
+        // `_deskstart` says the AES has handed the screen to the desktop app; the app then spends
+        // 241 frames of its start-up in TOS's own floppy timeouts (three probes of `A:` for
+        // `EMUDESK.INF`, 1.2–1.5 s each on an empty drive — `design/disk-path.md` §5) before it
+        // draws the bar's titles and the drive icons. The desktop's first call to its own
+        // `evnt_multi` is the frame the paint is finished and the app is waiting on the keyboard:
+        // measured 1027 against `_deskstart`'s 786 on `3915cad`, and the settle window counts from
+        // it, so a 1 400-frame boot's screen holds the desktop's face.
+        int desktopPaintedFrames = -1;
+        uint? paintSymbol = symbols.TryGetValue("_evnt_multi", out uint evntMultiAt) ? evntMultiAt : null;
+
         machine.Cpu.Emulator.Observer = (instant, opcode, pc) =>
         {
             if (desktopExecutedFrames < 0 && pc >= desktopStart && pc < desktopStart + 0x20000)
@@ -324,9 +430,26 @@ internal static class BootCommand
                 desktopExecutedFrames = currentFrame;
             }
 
+            if (desktopPaintedFrames < 0 && paintSymbol is uint painted && pc == painted)
+            {
+                desktopPaintedFrames = currentFrame;
+            }
+
             if (traceWriter is not null)
             {
                 traceWriter.WriteLine($"{instant} {pc:x6} {opcode:x4} sr={machine.Cpu.SR:x4} d0={machine.Cpu.D0:x8} d1={machine.Cpu.D1:x8} a0={machine.Cpu.A0:x8} a1={machine.Cpu.A1:x8} a6={machine.Cpu.A6:x8} a7={machine.Cpu.A7:x8}");
+            }
+
+            if (vdiWriter is not null)
+            {
+                foreach ((string name, uint watched) in vdiWatch)
+                {
+                    if (pc == watched)
+                    {
+                        vdiWriter.WriteLine(VdiLine(currentFrame, instant, pc, name));
+                        break;
+                    }
+                }
             }
 
             // --ring keeps the last 40 instructions for probes.log; without it the queue is never read
@@ -569,9 +692,9 @@ internal static class BootCommand
                 // The pointer is the machine's only way in: an absolute position is not a coordinate
                 // the machine has, so the script pins it at the origin first (a -500 move is clamped
                 // there by the guest's own cursor logic) and then walks the counts it needs.
-                if (clickX >= 0 && desktopFrames > 0 && clickFrame < 0)
+                if (clickX >= 0 && desktopPaintedFrames > 0 && clickFrame < 0)
                 {
-                    clickFrame = desktopFrames + TypeAfterDesktop;
+                    clickFrame = desktopPaintedFrames + TypeAfterDesktop;
                 }
 
                 if (clickX >= 0 && clickFrame > 0)
@@ -615,9 +738,22 @@ internal static class BootCommand
                         rateTo = RateSample.Of(machine);
                     }
 
-                    if (!keepFrames && frame - desktopFrames >= 150)
+                    // #182: the settle counts from the desktop's *paint*, not from `_deskstart` —
+                    // the app draws 241 frames after the AES starts it, so a window anchored on the
+                    // hand-over ended 87 frames before the first glyph existed (frame 936 against
+                    // the titles' 1 023) and a screen dump taken there was the AES's shell tree and
+                    // its pattern, never the desktop's face. The anchor falls back to the hand-over
+                    // when the image carries no `_evnt_multi` or the event loop never starts.
+                    // When the image carries `_evnt_multi`, the window **waits** for the paint: the
+                    // app is still start-up until then, and its three floppy probes are 4 s of
+                    // emulated time — a cut on the hand-over would be a screen taken mid-start-up.
+                    // No paint by `--frames` means the run simply ends there, and `run.state` says so.
+                    int settleFrom = desktopPaintedFrames > 0 ? desktopPaintedFrames
+                        : paintSymbol is null ? desktopFrames
+                        : -1;
+                    if (!keepFrames && settleFrom > 0 && frame - settleFrom >= 150)
                     {
-                        break;   // 150 frames on the desktop: the AES event loop's own settle time
+                        break;   // 150 frames of the desktop's own event loop: its settle time
                     }
                 }
             }
@@ -719,6 +855,56 @@ internal static class BootCommand
                 System.Security.Cryptography.SHA256.HashData(File.ReadAllBytes(screenOut))).ToLowerInvariant();
             Console.WriteLine($"screen=32000 bytes+16 palette words  base=${screenBase:X6}  "
                               + $"videobase=${machine.SystemControlUnit.VideoBase:X6}  sha256={screenSha}");
+        }
+
+        // ---- #182: the desktop's face, read from the screen the AES wrote -------------------------
+        // The ticket's symptom was "no glyph and no icon reaches the screen", and the row that would
+        // have caught it is a count of pixels that are neither the desktop's pattern (palette 0 and 2
+        // in its 1 × 1 checkerboard) nor the bar's own face. Read from the 32 000 bytes at
+        // `_v_bas_ad` — the guest's screen, not the paint; `check-picture` is what ties the two.
+        // Low-res layout: a 16-pixel group is eight bytes, one word a plane, bit `15 - x % 16`.
+        // Colour only: the mono raster is 640 × 400 with another layout and another face.
+        int faceBar = -1;
+        int faceDesktop = -1;
+        if (symbols.TryGetValue("_v_bas_ad", out uint basAddress) && monitor == TheST.Machine.Monitor.Colour)
+        {
+            ReadOnlySpan<byte> bytes = machine.Ram.MachineBytes;
+            int screenAt = (int)(machine.PeekLong(basAddress) & 0xFFFFF);
+            faceBar = 0;
+            faceDesktop = 0;
+
+            for (int y = 0; y < 200; y++)
+            {
+                for (int x = 0; x < 320; x++)
+                {
+                    int at = screenAt + (y * 160) + ((x / 16) * 8);
+                    int bit = 15 - (x % 16);
+                    int value = 0;
+
+                    for (int plane = 0; plane < 4; plane++)
+                    {
+                        int word = (bytes[at + (plane * 2)] << 8) | bytes[at + (plane * 2) + 1];
+                        if (((word >> bit) & 1) != 0)
+                        {
+                            value |= 1 << plane;
+                        }
+                    }
+
+                    if (value == 0 || value == 2)
+                    {
+                        continue;    // the desktop's own checkerboard
+                    }
+
+                    if (y <= 9)
+                    {
+                        faceBar++;          // the menu bar's ten rows: the titles' glyphs
+                    }
+                    else if (y >= 11)
+                    {
+                        faceDesktop++;      // the desktop's own area: the icons and their labels
+                    }
+                }
+            }
         }
 
         // ---- G8: the frame budget (design/validation.md §3) ---------------------------------------
@@ -961,6 +1147,9 @@ internal static class BootCommand
             $"stale_wakes={machine.Engine.StaleWakes.ToString(CultureInfo.InvariantCulture)}",
             $"frames_run={lastFrame.ToString(CultureInfo.InvariantCulture)}",
             $"_frclock_at_desktop={frclockAtDesktop.ToString(CultureInfo.InvariantCulture)}",
+            $"paint_frame={(desktopPaintedFrames < 0 ? "never" : desktopPaintedFrames.ToString(CultureInfo.InvariantCulture))}",
+            $"face_bar={faceBar.ToString(CultureInfo.InvariantCulture)}",
+            $"face_desktop={faceDesktop.ToString(CultureInfo.InvariantCulture)}",
             $"g5={(desktopFrames < 0 ? "not measured" : g5Green ? "green" : "red")}",
             $"g6={(desktopFrames < 0 ? "not measured" : g6Green ? "green" : "red")}",
             $"g8={(budgetMeasured ? g8Green ? "green" : "red" : "not measured")}",
@@ -1041,6 +1230,28 @@ internal static class BootCommand
         {
             probes.Add("last instructions:");
             probes.AddRange(ring);
+        }
+
+        foreach (string peek in peeks)
+        {
+            string[] parts = peek.Split(':');
+            if (parts.Length != 2
+                || !uint.TryParse(parts[0], NumberStyles.HexNumber, CultureInfo.InvariantCulture, out uint peekAt)
+                || !int.TryParse(parts[1], NumberStyles.HexNumber, CultureInfo.InvariantCulture, out int peekLen)
+                || peekLen <= 0)
+            {
+                probes.Add($"peek {peek}: not ADDR:LEN in hex");
+                continue;
+            }
+
+            for (int row = 0; row < peekLen; row += 16)
+            {
+                int count = Math.Min(16, peekLen - row);
+                uint at = peekAt + (uint)row;
+                var words = Enumerable.Range(0, count / 2).Select(k => machine.PeekWord(at + (uint)(k * 2)).ToString("x4"));
+                var chars = Enumerable.Range(0, count).Select(k => Char(machine.PeekByte(at + (uint)k)));
+                probes.Add($"peek {at:x6}  {string.Join(" ", words),-39}  {new string(chars.ToArray())}");
+            }
         }
 
         File.WriteAllLines(Path.Combine(directory, "probes.log"), probes);
@@ -1146,6 +1357,12 @@ internal static class BootCommand
                 report.Add($"    frames {wait.From,4}–{wait.To,-4} {wait.To - wait.From + 1,4} frames = {wait.Hz * 5.0 / 1000:F2} s of emulated time   pc ${wait.Pc:x6} ({NearestSymbol(named, wait.Pc)})   FDC {wait.DiskWrites} write(s), {wait.DiskReads} read(s)");
             }
         }
+
+        report.Add(faceBar < 0
+            ? "  screen face             not read (a mono machine, or no _v_bas_ad in the image)"
+            : $"  screen face             menu bar, rows 0–9: {Program.Number(faceBar)} pixel(s) that are neither palette 0 nor 2  " +
+              $"— the titles' glyphs, 0 when the desktop has not painted;  desktop, rows 11–199: {Program.Number(faceDesktop)}, " +
+              "the drive icons and their labels (the pointer's own 72 included)");
 
         report.Add($"  _drvbits at the desktop {drvbits:x2} — TOS's own drive bitmap: {(drvbits == 0 ? "no drive answered (zero drives registered)" : $"{System.Numerics.BitOperations.PopCount((uint)drvbits)} drive(s)")}");
         report.Add($"  keyboard                the IKBD's byte counters: {Program.Number(machine.Controllers.ReceivedBytes)} received, " +
@@ -1434,6 +1651,13 @@ internal static class BootCommand
     }
 
     /// <summary>The image's own symbol table: <c>_deskstart</c> is per image and never a constant.</summary>
+    /// <summary>One `.sym` address, or the image the manifest pins if the name is absent.</summary>
+    static uint Symbol(Dictionary<string, uint> symbols, string name, uint fallback) =>
+        symbols.TryGetValue(name, out uint address) ? address : fallback;
+
+    /// <summary>An INTIN word as the caller meant it: a character if it is one, a dot if not.</summary>
+    static char Char(int word) => word is > 31 and < 127 ? (char)word : '.';
+
     internal static Dictionary<string, uint> ReadSymbols(string path)
     {
         var symbols = new Dictionary<string, uint>(StringComparer.Ordinal);
