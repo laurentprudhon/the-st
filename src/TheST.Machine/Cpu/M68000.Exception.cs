@@ -26,6 +26,65 @@ namespace TheST.Machine.Cpu;
 
 public sealed partial class M68000
 {
+    // ============================================================================================
+    // A0/A0S — the two override addresses (§7)
+    // ============================================================================================
+
+    /// <summary>
+    /// The exception the logic holds at a boundary: the vector the `TRAP &amp; ILL.` PLA named, the
+    /// level an interrupt carried (0 for every other exception), and the address of the entry's leading
+    /// read when the state that raised it also reads (`TRAPV`'s `trpv3`, FINDINGS row 88).
+    /// <para>
+    /// A value, not a function: the raising state has already chosen *when* — this says *what* the
+    /// boundary takes, which is `A0`'s input.
+    /// </para>
+    /// </summary>
+    internal readonly record struct ExceptionRequest(int Vector, int Level, uint? LeadingReadAt);
+
+    /// <summary>
+    /// The request the exception logic holds until a boundary takes it — the die's `A0` input. An
+    /// instruction states a request where its script reaches the exception's state; the end of that
+    /// instruction is the boundary that reads it.
+    /// </summary>
+    ExceptionRequest? _exception;
+
+    /// <summary>
+    /// Raises the part's own exception: the vector the `TRAP &amp; ILL.` PLA names for the encoding, and
+    /// for an interrupt the level whose acknowledge asked for it.
+    /// <para>
+    /// This is the only way an instruction states a request, and it never writes the frame: the
+    /// boundary's `A0` selection takes it (<see cref="TakePendingExceptionAsync"/>), which is why no
+    /// script names the entry any more. `A0S` has no latch — reset, bus error and address error are
+    /// immediate, and their two sites are <see cref="TakeFaultAsync"/> and `ResetSequenceAsync`.
+    /// </para>
+    /// </summary>
+    void RaiseException(int vector, int level = 0, uint? leadingReadAt = null)
+    {
+        _exception = new ExceptionRequest(vector, level, leadingReadAt);
+    }
+
+    /// <summary>
+    /// **`A0`** — the boundary's override, read (§7): when the exception logic holds a request the next
+    /// microcode address is the entry's first state (`trap1`, `bser1`, `dvur2`…), not the family's;
+    /// with no request the selector answered `A1`, and the instruction that just ran *was* that answer.
+    /// <para>
+    /// The latch is the selector's input, so asking it is the selection: `A0` takes the entry here, at
+    /// the instruction's last state — before its closing steps, which is where the scripts' own
+    /// `EnterExceptionAsync` used to sit — and `A1` has nothing left to do.
+    /// </para>
+    /// </summary>
+    async SimTask TakePendingExceptionAsync()
+    {
+        if (_exception is null)
+        {
+            return;
+        }
+
+        ExceptionRequest request = _exception.Value;
+        _exception = null;
+        await EnterExceptionAsync(request);
+    }
+
     // ---- interrupts and exceptions -------------------------------------------------------
 
     /// <summary>
@@ -67,7 +126,8 @@ public sealed partial class M68000
             vector = 24;   // a spurious interrupt
         }
 
-        await EnterExceptionAsync(vector, level);
+        RaiseException(vector, level);
+        await TakePendingExceptionAsync();
         return true;
     }
 
@@ -96,37 +156,42 @@ public sealed partial class M68000
             return false;
         }
 
-        await EnterExceptionAsync((int)Decode.Vector(op), 0);
+        RaiseException((int)Decode.Vector(op));
         return true;
     }
 
     /// <summary>
     /// Exception entry as a script with the bus work in it (ADR 0009 §7). The acknowledge sits between
     /// the PCL stack write and the rest of the frame; the mask is raised before it.
-    /// </summary>
-    /// <param name="leadingReadAt">The entry's leading 4 clocks are the caller's own state, and that
-    /// state is a program read at this address: `TRAPV`'s `trpv3` reads the word two past its opcode —
+    /// <para>
+    /// Called from the two `A0`/`A0S` sites only: <see cref="TakePendingExceptionAsync"/> for a request
+    /// the logic holds, and <see cref="TakeFaultAsync"/> for the two immediate faults. The request's
+    /// <c>LeadingReadAt</c> is the entry's leading 4 clocks spent as the caller's own state, and that
+    /// state is a program read at that address: `TRAPV`'s `trpv3` reads the word two past its opcode —
     /// the prefetch the entry abandons — where every other entry's leading 4 is an idle (FINDINGS row
     /// 88's one divergence, closed). The status register is raised first, which is `trpv3`'s own order,
     /// so the read is a supervisor cycle even when the instruction ran in user mode; the frame still
-    /// saves the status it replaced.</param>
-    async SimTask EnterExceptionAsync(int vector, int level, uint? leadingReadAt = null)
+    /// saves the status it replaced.
+    /// </para>
+    /// </summary>
+    async SimTask EnterExceptionAsync(ExceptionRequest request)
     {
+        int vector = request.Vector;
         Emulator.Exceptions++;
         VectorToFtu(vector);    // `tvn_to_ftu`: the entry's vector lands in the field register first
         _tpend = false;         // the exception owed is taken; the trace bit itself is the handler's to clear
 
         ushort oldSr = _sr;
         _sr = (ushort)((_sr | 0x2000) & ~0x8000);
-        if (level != 0)
+        if (request.Level != 0)
         {
-            _sr = (ushort)((_sr & ~0x0700) | (level << 8));   // the mask is I2–I0, bits 8–10
+            _sr = (ushort)((_sr & ~0x0700) | (request.Level << 8));   // the mask is I2–I0, bits 8–10
         }
 
         // the entry's own clocks, before the frame is written: every entry in the corpus's traces is an
         // `n 4` there — except `TRAPV`'s, whose script spends a read in its place — then the frame, the
         // vector, `n 2`, the handler's two fetches (M68000.Timing.cs)
-        if (leadingReadAt is uint readAt)
+        if (request.LeadingReadAt is uint readAt)
         {
             await ReadTargetAsync(readAt);
             if (_busFaulted)
@@ -223,7 +288,7 @@ public sealed partial class M68000
         _busFaulted = false;   // the fault is being taken, not still pending
         _faultAddress = address;
         _addressError = false;
-        await EnterExceptionAsync(addressError ? 3 : 2, 0);
+        await EnterExceptionAsync(new ExceptionRequest(addressError ? 3 : 2, 0, null));
         _faultIsFetch = false;
     }
 

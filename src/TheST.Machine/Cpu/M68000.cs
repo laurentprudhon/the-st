@@ -1297,6 +1297,7 @@ public sealed partial class M68000 : Chip
         _stopped = false;
 
         _busFaulted = false;
+        _exception = null;      // the reset's own `A0S`: no request can survive it
         _ssp = await ReadLongAsync(0x00000000);
         _au = await ReadLongAsync(0x00000004);
         if (_busFaulted)
@@ -1421,11 +1422,14 @@ public sealed partial class M68000 : Chip
             }
 
             // TPEND: the trace bit is read at the boundary, and the trace exception (vector 9) is owed
-            // before any interrupt — the manual's order (§7)
+            // before any interrupt — the manual's order (§7). The entry is the boundary's `A0`: the
+            // latch is raised here and the selector takes it at once, as it does for an instruction's
+            // own request
             _tpend = T;
             if (_tpend)
             {
-                await EnterExceptionAsync((int)Decode.ExceptionVector.Trace, 0);
+                RaiseException((int)Decode.ExceptionVector.Trace);
+                await TakePendingExceptionAsync();
                 continue;
             }
 

@@ -96,6 +96,7 @@ public sealed partial class M68000
             cpu._halted = false;
             cpu._stopped = false;
             cpu._busFaulted = false;
+            cpu._exception = null;              // the request latch: a record starts at a boundary holding none
             cpu._faultIsFetch = false;
             cpu._addressError = false;
             cpu._faultAddress = 0;
