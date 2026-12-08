@@ -1,7 +1,9 @@
 # `the-st` — `#92` closed: the counters are the die's, and the tree says where
 
 **Numbers re-taken 2026-12-08 on `3412924`** (the branch `92-what-counts`, `#92`'s fourth commit), from
-the tree root, Debug, with the campaign's own gate: `runs/20261208T223008Z/shape`. The ticket is
+the tree root, Debug, with the campaign's own gate: `runs/20261208T223008Z/shape`. **Landed as `81746a3`
+on `main`** (2026-12-08); the numbers below are unchanged on it (`git diff 3412924 81746a3 --
+src/TheST.Machine/` empty), and G8's re-take on a quiet host is the record's §5a. The ticket is
 **done** — its `Done` sentence ("no `for`/`while` in the core counts an emulated loop: each is a script
 state with a named condition on a hardware counter") is now true of every family, and the owner's
 ruling of 2026-12-08 settled the wording the previous brief had left open: *simulate closely what the
@@ -51,8 +53,10 @@ state and 317 500 exact-clock over 127 files, `--corpus clk` 863 265 / 1 000 060
    before the load and give it back from the latch; the MAME corpus cannot see the restore, the boot can.
 4. **`(_au & 0x3F) == 0` is the ISA's `Dn & 63`** — a count of 64 spends no turn; do not re-add a mask.
 5. **`G8`'s absolute is a host reading**, red on both sides in this session's gate while a sibling
-   session's typed boot held a core (`#176`, third occurrence). Quote the delta's median and the parent's
-   own absolute, and read a red absolute as neither a regression nor a licence to merge.
+   session's typed boot held a core (`#176`, third occurrence) — and **re-taken on a quiet host it read
+   parity** (six interleaved pairs, median +0.15 ms whole run / +0.09 on the desktop window; the two
+   series' medians +0.31 and 0.00, the sign flipping on an unchanged diff). Quote the series and the
+   parent's own spread, and read a red absolute as neither a regression nor a licence to merge.
 
 ## 4. The next ticket
 

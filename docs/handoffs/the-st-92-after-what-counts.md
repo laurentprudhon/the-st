@@ -8,6 +8,9 @@ the decoder, and the sixteen shift runs** — plus one wording question the owne
 
 Graded on `3412924` (`#92`'s fourth commit), parent `db97504`, stamp
 `runs/20261208T223008Z/shape` (the shape check) and `runs/20261208T221552Z` (`validate.sh`).
+**Landed as the merge commit `81746a3` on `main`** (2026-12-08) after the G8 re-take on a quiet host
+(§5a): the branch's `ba1d5d9` merged with `main`'s `b69d350`, and `git diff 3412924 HEAD --
+src/TheST.Machine/` is empty, so the machine code on `main` is the graded one.
 
 ## 1. The slices, and what each one was allowed to move
 
@@ -93,8 +96,29 @@ The G8 red is the **absolute** sub-row and it is the host's: a sibling session's
 core at 100 % during the row, and the *parent* reads the same 10.1–10.6 ms on its own desktop window —
 the brief's `#176` note, third occurrence. The delta sub-row is at parity (median −0.21 ms, one pair
 +1.82 ms while the sibling ran). `validate.sh` (`runs/20261208T221552Z`) is PASS on every row but G8's
-absolute (8.04 ms of 20.03, budget 6.68), the same host reading from the same window. Not a licence to
-merge: the owner's word decides.
+absolute (8.04 ms of 20.03, budget 6.68), the same host reading from the same window. **Re-taken on a quiet
+host in §5a (the owner's re-measure): the delta is at parity (+0.15 ms pooled, median), the absolute
+marginal on both sides — and the ticket landed on that reading.**
+
+### 5a. The G8 re-take on a quiet host (the owner's re-measure, 2026-12-08)
+
+The gate's red row was the host's, and this is the reading that decides the ticket. Two series of three
+interleaved Release pairs, `boot --frames 1400`, order alternating, parent = `main` (`b69d350`) built in
+its own worktree, `loadavg` 0.64–0.91 of 20 cores with no sibling harness (`ps -eo exe` sampled before
+and after every run):
+
+| series | parent (ms) | child (ms) | deltas, whole run | deltas, desktop window |
+|---|---|---|---|---|
+| A | 6.75 / 6.91 / 7.26 | 6.89 / 7.11 / 7.41 | +0.14 / +0.20 / +0.15 | +0.31 / +0.33 / +0.06 |
+| B | 7.48 / 7.05 / 6.94 | 6.88 / 7.26 / 6.92 | −0.60 / +0.21 / −0.02 | +0.00 / +0.13 / −0.07 |
+| pooled, six pairs | — | — | **median +0.15, mean +0.01** | **median +0.09, mean +0.13** |
+
+The two series' medians are **+0.31** and **0.00 ms** on the desktop window — the sign flips and the
+parent's own spread (6.75–7.48 ms) is several times the median, which is the instrument's floor talking,
+not the change. So: **parity, inside `parent + 0.3 ms`**, and the earlier series' red absolute is
+superseded by a reading taken while the box was the session's. The absolute itself is marginal on *both*
+sides against the 6.68 ms budget (parent 6.75–7.48, child 6.88–7.41) — `#176`'s host reading, quoted
+beside the delta and never as a verdict on it.
 
 ## 6. What is left, and whose
 

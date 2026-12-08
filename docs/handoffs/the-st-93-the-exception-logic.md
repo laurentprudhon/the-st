@@ -1,18 +1,20 @@
 # `the-st` — `#93` the exception logic: `A0`/`A0S`, `SSW`, the frame orders, `INL` and `TPEND`
 
-**Numbers** taken 2026-12-08 on `3412924` (`#92`'s closing commit, branch `92-what-counts`; the campaign
-gate `runs/20261208T223008Z/shape` is green on corpus, both folds and the interface, and G8's *absolute*
-is the host's while its delta median is −0.21 ms). If `#92` has landed by the time you read this, take
-the same measurements on `main` first and say in your header that they were re-taken; if it has not,
-branch off `3412924` and say so.
+**Numbers** taken 2026-12-08 on **`main` = `81746a3`** (`#92`'s merge; its four slices are `973c7fe`,
+`15569d5`, `deb3d9c`, `3412924`), from the tree root, Debug. Re-taken on that tree: `decode-golden`
+65 536/65 536, `--corpus mame` 317 500 / 317 500 state and exact-clock, folds `6ab0d3ca…`/`7e1efb50…`
+desktop 786, mono `bc8a5a3e…`/`914d81a2…` desktop 776, `cpu-surface` PASS. The campaign's own gate
+(`runs/20261208T223008Z/shape`, taken on `3412924`) is green on corpus, both folds and the interface,
+and its G8 row is the host's: delta at parity, absolute marginal on both sides (`#176`; the re-take on
+a quiet host is `the-st-92-after-what-counts.md` §5a).
 **Read first**: `#93`'s body, then **`the-st-92-what-counts.md`** (the closing state — its §1 is what
-this ticket branches from) and `the-st-92-after-what-counts.md` §5 (a red G8 absolute is the host's).
+this ticket branches from) and `the-st-92-after-what-counts.md` §5/§5a (a red G8 absolute is the host's).
 Then `the-st-68000-core` (`references/silicon-shape.md`, `references/decode-encoding.md`) and
 `the-st-perf-measurement` (G8).
-**Branch**: `93-the-exception-logic`, in its own worktree:
+**Branch**: `93-the-exception-logic`, in its own worktree off `main`:
 
 ```bash
-git worktree add -b 93-the-exception-logic /opt/data/the-st-wt/93-the-exception-logic <main-or-3412924>
+git worktree add -b 93-the-exception-logic /opt/data/the-st-wt/93-the-exception-logic main
 cd /opt/data/the-st-wt/93-the-exception-logic
 ln -sfn /opt/data/the-st/tests/680x0/mame tests/680x0/mame
 ln -sfn /opt/data/the-st/tests/680x0/full tests/680x0/full
