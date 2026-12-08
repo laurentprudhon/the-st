@@ -12,6 +12,8 @@
 //                      the seek, the window and the splice, NoDisk — §6's E5 rows as assertions.
 //                      #161 — the frame snapshot: the screen and the block as one value, and the two
 //                      grids it names (640 000 for the block, 313 × 2 048 for the picture).
+//                      #186 — the fetch timeline: four lanes a group at group − 48 / − 32 / − 16 / 0,
+//                      both stamps on every row, and the 21st group a prefetching line delivers.
 //   check-resolver     #148 — character → position in the image's own table, over all 22 layouts:
 //                      the bijection, the Caps column never searched, the block table, the two se
 //                      layouts, 1.62-cz, the ASCII fallback list and the Shift wrapper. No engine.
@@ -310,8 +312,9 @@ internal static class Program
               check-disk                         #125: U300 and U301 in the machine — the decode, the
                                                  drives, the interrupt, the burst and no-disk
               check-view                         #126: the drive view's projection against §6's E5 rows,
-                                                 and #161's frame snapshot — the picture and the block
-                                                 as one value, and the two grids they name
+                                                 #161's frame snapshot — the picture and the block as
+                                                 one value — and #186's fetch timeline: four lanes a
+                                                 group at group − 48 / − 32 / − 16 / 0, fold marked
               check-input-view                   #152: the input views — the matrix, the ball's two
                                                  wheels, the stick's contacts and the state strip, drawn
                                                  from one Controllers.Sample, with the purity and mirror rows
