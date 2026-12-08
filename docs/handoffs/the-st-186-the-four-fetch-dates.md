@@ -49,32 +49,35 @@ export DOTNET_ROOT=/opt/data/.dotnet PATH=/opt/data/.dotnet:$PATH DOTNET_SYSTEM_
 dotnet build TheST.sln -c Debug && dotnet build TheST.sln -c Release
 ```
 
-**The tip's readings, re-taken 2026-12-08 on `main` = `24af1a3`** (which carries #185's paint and #180's
-mono raster). Every number below came from that tree on this host:
+**The tip's readings, re-taken 2026-12-08 on `main` = `3915cad`** (which carries #185's paint and #180's
+mono raster, both folds). Every number below came from that tree on this host:
 
 | reading | value | command |
 |---|---|---|
 | boot pair (Debug) | `6ab0d3ca…` / `7e1efb50…` | `boot --frames 1400` |
 | picture | `ccdf5c1b…` | the same run's `--frame-out` |
 | `instructions` / `batches` / desktop | 6 207 381 / 21 803 865 / 786 | that run's `run.state` |
-| **G8** (Release, 1400 frames) | **6.64 ms** of a **6.68** budget; desktop 6.81 | `boot --frames 1400` |
-| `pops_per_frame` / ns a pop | 39 142.8 / **169.6 ns** | 6.64 ms ÷ 39 142.8 |
+| **G8** (Release, 1400 frames) | **7.71 ms** of a **6.68** budget at `loadavg` 1.39 — and **6.64** at 2.25 an hour earlier, on the same pops | `boot --frames 1400` |
+| `pops_per_frame` / ns a pop | 39 142.8 / **197 ns** at 7.71, **169.6 ns** at 6.64 | `frame_mean_ms` ÷ `pops_per_frame` |
 | `pops_per_bus_cycle`, subscriptions, stale wakes | 2.49 / 62 472.0 / 35.5 | the same `run.state` |
 | `scu_events` / `scu_loops` / `groups` | 4 517 135 / 34 576 133 / 3 744 000 (935 frames) | the same `run.state` |
-| row counts | `check-video` 17, `check-picture` 10, `check-palette` 13, `check-view` 76 | the checks themselves |
+| row counts | `check-video` **32**, `check-picture` **14**, `check-palette` 13, `check-view` **80** | the checks themselves |
 | corpus | 317 500 / 317 500 | `cpu-tests --corpus mame` |
 
-**The headroom is 0.04 ms.** That is what Part A is really about: on today's tree there is no room for
-*any* extra wake regime, so the spike's job is to say how far outside the budget the honest silicon shape
-lands — and to name the cheapest legal shape before it is judged.
+**The headroom is ~zero, and even its absolute is the host's.** The same tree, same pops, read 6.64 ms at
+`loadavg` 2.25 and 7.71 at 1.39 within the hour — the per-pop cost moved 169.6 → 197 ns with nothing in the
+machine changing. So: take the headroom from **your own Release run of the parent** (`frame_budget_ms −
+frame_mean_ms`, both in `run.state`), and judge the spike by the **paired delta**, never by the absolute.
+On today's tree there is no room for any extra wake regime, so the spike's job is to say how far outside the
+budget the honest silicon shape lands — and to name the cheapest legal shape before it is judged.
 
-At 169.6 ns a pop the estimate's arithmetic, before measuring anything:
+At ~170–200 ns a pop the estimate's arithmetic, before measuring anything:
 
 | shape | added dates/frame | predicted +ms | predicted total |
 |---|---|---|---|
 | four fetches, four wakes a group | +4 000 | +0.68 | 7.32 |
 | four fetches, the fourth folded into the delivery wake | +3 000 | +0.51 | 7.15 |
-| the plan's own count (§5.2: 4 000 → 16 000 deliveries) | +12 000 | +2.04 | 8.68 |
+| the plan's own count (§5.2: 4 000 → 16 000 deliveries) | +12 000 | +2.04–2.37 | 8.68–10.1 |
 
 **The plan's +12 000 is probably wrong by construction**, and that is part of what the spike settles: the
 fourth fetch is at the group's own instant (`group − 48, − 32, − 16, group`), so the delivery wake can
@@ -220,11 +223,11 @@ This is #186 as filed, and it needs no machine change at all.
   A toggle (*as recorded* / *as fetched*) is the honest shape; **the default is as recorded**.
 - **It never writes into the machine**: no record, no instant, no store (ADR 0016 §2 — no `TheST.Machine`
   type on the Emulator's public surface).
-- **The rows live in `check-view`** (76 assertions today), not in a new harness command: four lanes per
+- **The rows live in `check-view`** (80 assertions today), not in a new harness command: four lanes per
   group, their instants `−48/−32/−16/0` from the group's, and the flag that says the machine's own stamp is
   the group's.
 - **Nothing in `TheST.Machine` changes**: pair `6ab0d3ca…`/`7e1efb50…`, picture `ccdf5c1b…`, `instructions`
-  6 207 381, `batches` 21 803 865, desktop 786, `check-video` 17, `check-picture` 10, `check-palette` 13 —
+  6 207 381, `batches` 21 803 865, desktop 786, `check-video` 32, `check-picture` 14, `check-palette` 13 —
   all unmoved, and `boot --trace` acquires no opinion.
 
 Traps specific to this part, kept from the earlier brief because they are the ones that cost sessions:
