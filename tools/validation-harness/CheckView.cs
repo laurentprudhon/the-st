@@ -105,6 +105,7 @@ internal static class ViewChecks
         Names<MediaFeatures, MediaFeature>("media feature");
         Names<TheST.Emulator.View.DriveActivity, TheST.Machine.Chips.DriveActivity>("drive activity");
         Names<FrameRaster, VideoRaster>("raster");
+        Names<FrameMonitor, TheST.Machine.Monitor>("monitor");
         Names<TrackBlockFlags, BlockFlags>("block flags");
 
         Console.WriteLine();
@@ -729,27 +730,58 @@ internal static class ViewChecks
             $"{MachineFrame:N0} = 313 × 2 048 = 5 008 × 128 = `Ticks.Frame`; " +
             $"{MachineFrame * 1_000_000 / Ticks.Second} µs = 20.032 ms; 49.92 Hz");
 
-        // I. The raster is the Shifter's, and a mono machine does not get the colour picture at another
-        //    size: the SM124's raster is 640 × 400 on its own document clock, and this model paints only
-        //    the colour one (`design/video.md` §5, §10.4). A colour buffer relabelled 640 × 400 — or an
-        //    empty picture — would be the fabrication this field exists to prevent.
-        var raster = new FrameBench();
-        raster.RunTo(MachineFrame);
-        var colour = raster.Snapshot!;
-        raster.Machine.Video.RegisterShifter(0, 2, true);          // `$FF8260` = 2: high res
-        var mono = raster.Snapshot!;
-        raster.Machine.Video.RegisterShifter(0, 0, true);          // back to low res
-        var colourAgain = raster.Snapshot!;
+        // I. The coherent pair is a matrix (#180), and the model says so rather than picking a side:
+        //    a colour tube in low/medium res gets the 840 × 284 colour picture; the SM124 in high res
+        //    gets its own 640 × 400 black-and-white picture; the two incoherent pairs get no picture
+        //    and the block half unchanged. Each row is **its own machine**: the tube is the start-up
+        //    input and the mode is `$FF8260`, both chosen before the chips launch, because a mode
+        //    switch mid-line is a raster of another length in flight (see `check-video`'s mono rows
+        //    for the writing side, and `design/video.md` §10.4 for the counter's reload).
+        var colourLow = new FrameBench();
+        colourLow.RunTo(MachineFrame);
+        var low = colourLow.Snapshot!;
 
-        Check(colour is { Raster: FrameRaster.Colour, Columns: 840, Rows: 284 }
-              && colour.Picture is { Columns: 840, Rows: 284 }
-              && mono is { Raster: FrameRaster.Mono, Columns: 640, Rows: 400, Picture: null, Block.Count: 5_008 }
-              && colourAgain.Raster == FrameRaster.Colour && colourAgain.Picture is not null,
-            "the raster is the Shifter's — 840 × 284 with a picture in colour, the SM124's 640 × 400 and none in mono",
-            $"{colour.Raster} {colour.Columns} × {colour.Rows} with a picture; {mono.Raster} " +
-            $"{mono.Columns} × {mono.Rows} with none ({mono.Block.Count} entries either way); " +
-            $"back to {colourAgain.Raster} {colourAgain.Columns} × {colourAgain.Rows} with a picture — " +
-            "the mono raster is design/video.md §10.4's open point, not a resize");
+        var colourMedium = new FrameBench(mode: 1);
+        colourMedium.RunTo(MachineFrame);
+        var medium = colourMedium.Snapshot!;
+
+        var colourHigh = new FrameBench(mode: 2);        // high res on a colour tube: no lock
+        colourHigh.RunTo(MachineFrame);
+        var colourTubeHigh = colourHigh.Snapshot!;
+
+        var sm124 = new FrameBench(FrameMonitor.Mono, mode: 2);
+        sm124.RunTo(MachineFrame);
+        var mono = sm124.Snapshot!;
+
+        var sm124Low = new FrameBench(FrameMonitor.Mono);  // a colour mode on the SM124
+        sm124Low.RunTo(MachineFrame);
+        var monoTubeLow = sm124Low.Snapshot!;
+
+        Check(low is { Raster: FrameRaster.Colour, Columns: 840, Rows: 284, Picture: not null }
+              && medium is { Raster: FrameRaster.Colour, Columns: 840, Rows: 284, Picture: not null }
+              && low.Picture!.Pixels.Length == 238_560 && medium.Picture!.Pixels.Length == 238_560,
+            "a colour tube in low or medium res: 840 × 284 with the colour picture, unchanged",
+            $"{low.Raster} {low.Columns} × {low.Rows} with {low.Picture?.Pixels.Length} words; " +
+            $"{medium.Raster} {medium.Columns} × {medium.Rows} with {medium.Picture?.Pixels.Length}");
+
+        Check(colourTubeHigh is { Raster: FrameRaster.Mono, Columns: 640, Rows: 400, Picture: null, Block.Count: 5_008 },
+            "a colour tube fed the high-res raster: the SM124's geometry and no picture — 15 kHz cannot lock to 28 µs",
+            $"{colourTubeHigh.Raster} {colourTubeHigh.Columns} × {colourTubeHigh.Rows}, picture " +
+            $"{(colourTubeHigh.Picture is null ? "null" : "present")}, {colourTubeHigh.Block.Count} entries");
+
+        Check(mono is { Raster: FrameRaster.Mono, Columns: 640, Rows: 400, Picture: not null }
+              && mono.Picture is { Raster: FrameRaster.Mono, Columns: 640, Rows: 400, Pixels.Length: 256_000 }
+              && mono.Picture.FirstTick == 0 && mono.Picture.Frames == 1
+              && mono.Picture.Span.IndexOfAnyExcept(TheST.Machine.Chips.Video.MonoBlack) < 0,
+            "the SM124 in high res: 640 × 400 **with** a picture — #161's null is what #180 flips",
+            $"{mono.Picture?.Raster} {mono.Picture?.Columns} × {mono.Picture?.Rows}, " +
+            $"{mono.Picture?.Pixels.Length} words stamped {mono.Picture?.FirstTick} of its raster's 448 896-tick frame, " +
+            $"{mono.Picture?.Frames} picture(s)");
+
+        Check(monoTubeLow is { Raster: FrameRaster.Colour, Columns: 840, Rows: 284, Picture: null, Block.Count: 5_008 },
+            "the SM124 fed a colour mode: 840 × 284 and no picture — the tube is the pair's other half",
+            $"{monoTubeLow.Raster} {monoTubeLow.Columns} × {monoTubeLow.Rows}, picture " +
+            $"{(monoTubeLow.Picture is null ? "null" : "present")}, {monoTubeLow.Block.Count} entries");
 
         Console.WriteLine();
     }
@@ -759,13 +791,24 @@ internal static class ViewChecks
     /// the two committed halves and their grids, nothing else. The writes go straight to the chips'
     /// register accessors (the drive view's rows drive the bus because their claim is about the
     /// decode; these rows' claim is about the value, and a bus write would only add a boot's worth of
-    /// traffic to it).
+    /// traffic to it). **The tube is the constructor's**, because #180's matrix needs both machines
+    /// from the same bench: it is the start-up input the host owns, and no write reaches it.
     /// </summary>
     sealed class FrameBench
     {
-        public FrameBench()
+        readonly FrameMonitor _monitor;
+
+        public FrameBench(FrameMonitor monitor = FrameMonitor.Colour, int mode = 0)
         {
-            Machine = new MachineModel();
+            _monitor = monitor;
+            Machine = new MachineModel(monitor == FrameMonitor.Mono
+                ? TheST.Machine.Monitor.Mono
+                : TheST.Machine.Monitor.Colour);
+
+            // `$FF8260` before the chips arm: the raster is chosen by the mode, and a mode written
+            // after the counter has armed leaves a line of the old length in flight.
+            Machine.Video.RegisterShifter(Video.ModeRegister, (ushort)mode, true);
+
             Machine.SystemControlUnit.Launch();
             Machine.Video.Launch();
             Machine.Sound.Launch();
@@ -773,7 +816,7 @@ internal static class ViewChecks
 
         public MachineModel Machine { get; }
 
-        public FrameSnapshot? Snapshot => FrameSnapshotProjection.Of(Machine.Video, Machine.Sound);
+        public FrameSnapshot? Snapshot => FrameSnapshotProjection.Of(Machine.Video, Machine.Sound, _monitor);
 
         public long Now => Machine.Engine.MachineTime;
 

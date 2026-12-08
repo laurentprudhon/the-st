@@ -103,13 +103,13 @@ internal static class MfpPortChecks
         int playing = bench.Read(7 * Step, Mfp.Gpip);
         bench.RunTo((7 * Step) + AnswerSlack);
 
-        Check(bench.Answer(idle) == (Rest & ~0x80),
-            "a SINT record with the line idle drives GPIP7 low",
-            $"GPIP answered {bench.Answer(idle):x2} — expected {Rest & ~0x80:x2} " +
+        Check(bench.Answer(idle) == Rest,
+            "a SINT record with the line idle leaves GPIP7 high — `XSINT` idle is the colour tube's rest",
+            $"GPIP answered {bench.Answer(idle):x2} — expected {Rest:x2} " +
             "(Hatari's dmaSnd: XSINT is 0/LOW when the dma sound is idle, 1/HIGH while it plays)");
-        Check(bench.Answer(playing) == Rest,
-            "and a frame end drives it high",
-            $"GPIP answered {bench.Answer(playing):x2} — expected {Rest:x2}");
+        Check(bench.Answer(playing) == (Rest & ~0x80),
+            "and a frame end drives it low — `MONOMON XOR XSINT` with the colour tube's high on the pin",
+            $"GPIP answered {bench.Answer(playing):x2} — expected {Rest & ~0x80:x2}");
         Check(bench.Answer(rest) is 0xFB or 0x7B,
             "the rest image is the model's own choice, stated",
             $"GPIP answered {bench.Answer(rest):x2} before any driver moved a line");
@@ -248,13 +248,13 @@ internal static class MfpPortChecks
         int playing = bench.Read(7 * Step, Mfp.Gpip);
         bench.RunTo((7 * Step) + AnswerSlack);
 
-        Check(bench.Answer(idle) == Rest,
-            "with the line idle the mono machine's GPIP7 is high where the colour one's is low",
-            $"GPIP answered {bench.Answer(idle):x2} — expected {Rest:x2} (colour reads {Rest & ~0x80:x2})");
-        Check(bench.Answer(playing) == (Rest & ~0x80),
-            "and a frame end drives it low — the inverse, not a different line",
-            $"GPIP answered {bench.Answer(playing):x2} — expected {Rest & ~0x80:x2}; " +
-            $"rest ${bench.Answer(rest):x2}");
+        Check(bench.Answer(rest) == (Rest & ~0x80) && bench.Answer(idle) == (Rest & ~0x80),
+            "an idle SM124 holds GPIP7 low — the mono monitor grounds pin 15, and the colour machine reads it high",
+            $"GPIP answered {bench.Answer(rest):x2} at its rest and {bench.Answer(idle):x2} with `XSINT` idle " +
+            $"(the colour machine reads {Rest:x2})");
+        Check(bench.Answer(playing) == Rest,
+            "and a frame end drives it high — the inverse of the colour tube at every level",
+            $"GPIP answered {bench.Answer(playing):x2} — expected {Rest:x2}");
     }
 
     /// <summary>

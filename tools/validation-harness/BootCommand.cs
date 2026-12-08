@@ -67,6 +67,7 @@ internal static class BootCommand
         string? frameOut = null;
         string? screenOut = null;
         int clickX = -1, clickY = -1;
+        TheST.Machine.Monitor monitor = TheST.Machine.Monitor.Colour;
 
         for (int index = 0; index < args.Length; index++)
         {
@@ -197,6 +198,30 @@ internal static class BootCommand
                     floppy = args[index];
                     break;
 
+                case "--monitor":
+                    // #180's tube: the start-up input. `--monitor mono` is the SM124, and it is the only
+                    // way a boot runs the high-res raster — TOS then reads `GPIP7` inverted and takes its
+                    // own mono path from the first frame.
+                    if (++index >= args.Length)
+                    {
+                        return Program.Unknown(args[index - 1]);
+                    }
+
+                    monitor = args[index] switch
+                    {
+                        "colour" => TheST.Machine.Monitor.Colour,
+                        "mono" => TheST.Machine.Monitor.Mono,
+                        _ => (TheST.Machine.Monitor)(-1),
+                    };
+
+                    if ((int)monitor < 0)
+                    {
+                        Console.Error.WriteLine($"boot FAILED — --monitor takes 'colour' or 'mono', not '{args[index]}'");
+                        return 1;
+                    }
+
+                    break;
+
                 case "--out":
                     if (++index >= args.Length)
                     {
@@ -269,7 +294,7 @@ internal static class BootCommand
             }
         }
 
-        var machine = new MachineModel();
+        var machine = new MachineModel(monitor);
         machine.LoadRom(rom);
 
         LoadedImage? mounted = null;
@@ -619,18 +644,23 @@ internal static class BootCommand
         }
 
         // ---- #165: the desktop as an image, byte for byte --------------------------------------------
-        // `Video.Frame` is the last completed picture (840 × 284 words, 0RGB, the raster frame's own
-        // copy) — the gate's image. Written as a P6 PPM so a difference is a `cmp` and, when there is
-        // one, something the owner can look at instead of a hash.
+        // `Video.Frame` is the last completed picture of the raster the Shifter is driving — 840 × 284
+        // colour words, or the SM124's 640 × 400 (#180) — the gate's image. Written as a P6 PPM so a
+        // difference is a `cmp` and, when there is one, something the owner can look at instead of a hash.
         string frameSha = "(none)";
         long frameTick = -1;
+        int frameColumns = 0;
+        int frameRows = 0;
         if (frameOut is not null)
         {
             ReadOnlySpan<ushort> picture = machine.Video.Frame;
+            bool mono = machine.Video.Raster == TheST.Machine.Chips.VideoRaster.Mono;
+            frameColumns = mono ? TheST.Machine.Chips.Video.MonoColumns : TheST.Machine.Chips.Video.ColourColumns;
+            frameRows = mono ? TheST.Machine.Chips.Video.MonoRows : TheST.Machine.Chips.Video.ColourRows;
+
             using (var file = File.Create(frameOut))
             {
-                file.Write(System.Text.Encoding.ASCII.GetBytes(
-                    $"P6\n{TheST.Machine.Chips.Video.ColourColumns} {TheST.Machine.Chips.Video.ColourRows}\n255\n"));
+                file.Write(System.Text.Encoding.ASCII.GetBytes($"P6\n{frameColumns} {frameRows}\n255\n"));
                 // the picture is 0RGB with one nibble a channel (`Video.Rotate`'s word): 0–15 a channel
                 var rgb = new byte[picture.Length * 3];
                 for (int index = 0; index < picture.Length; index++)
@@ -649,7 +679,7 @@ internal static class BootCommand
             frameSha = Convert.ToHexString(
                 System.Security.Cryptography.SHA256.HashData(File.ReadAllBytes(frameOut))).ToLowerInvariant();
             frameTick = machine.Video.FrameFirstTick;
-            Console.WriteLine($"frame={(TheST.Machine.Chips.Video.ColourColumns * TheST.Machine.Chips.Video.ColourRows)} words  stamp={frameTick}  sha256={frameSha}");
+            Console.WriteLine($"frame={frameColumns * frameRows} words  stamp={frameTick}  sha256={frameSha}");
         }
 
         // ---- #178 phase 2: the screen RAM at the guest's own base --------------------------------
@@ -1091,7 +1121,7 @@ internal static class BootCommand
         report.Add($"  blitter (U101)          {Program.Number(machine.Blitter.Transfers)} transfer(s), {Program.Number(machine.Blitter.Accesses)} bus access(es), " +
             $"{Program.Number(machine.Blitter.SourceReads)} source / {Program.Number(machine.Blitter.DestinationReads)} destination read(s), {Program.Number(machine.Blitter.Writes)} write(s), " +
             $"{Program.Number(machine.Blitter.Grants)} grant(s), {Program.Number(machine.Blitter.Yields)} yield(s) — #165's witness that the guest found the block");
-        report.Add($"  picture                 {(frameOut is null ? "not captured (add --frame-out PATH)" : $"{TheST.Machine.Chips.Video.ColourColumns} × {TheST.Machine.Chips.Video.ColourRows} words, stamp {frameTick}, sha256 {frameSha}")}");
+        report.Add($"  picture                 {(frameOut is null ? "not captured (add --frame-out PATH)" : $"{frameColumns} × {frameRows} words, stamp {frameTick}, sha256 {frameSha}")}");
         report.Add($"  pointer                 {Program.Number(machine.Controllers.PointerEvents)} event(s) posted, "
                    + $"{Program.Number(machine.Controllers.MouseRecords)} mouse record(s) reported, "
                    + $"buttons left={(machine.Controllers.LeftButton ? "down" : "up")} right={(machine.Controllers.RightButton ? "down" : "up")}");

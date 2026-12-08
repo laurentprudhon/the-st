@@ -89,10 +89,15 @@ public sealed partial class SystemControlUnit
     /// read-back pairs and why the address a line starts from is software-visible). Lines above the
     /// display never fetch, so they start at the base: `FRAME`'s reload value is the base itself
     /// (sheet 20 feeding sheets 11 and 15, study §5.3).
+    /// <para>
+    /// The first active line is the **current raster's** since #180: 39 in colour, 66 in high res. The
+    /// colour constant here read line 66 as offset 27 and fetched a mono frame 27 lines' worth of
+    /// bytes up into the screen.
+    /// </para>
     /// </summary>
     void BeginVideoLine()
     {
-        int offsetLines = _line - FirstActiveLine;
+        int offsetLines = _line - RasterNow.FirstActive;
         if (offsetLines < 0)
         {
             offsetLines = 0;

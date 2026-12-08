@@ -48,6 +48,9 @@ internal static class VideoChecks
     /// <summary>One machine frame: 313 lines of 2 048 ticks (design/video.md §5, ADR 0001).</summary>
     const long Frame = SystemControlUnit.LinesPerFrame * (long)SystemControlUnit.LineTicks;
 
+    /// <summary>The SM124's raster frame: 501 lines of 896 ticks — its own grid, not the machine's.</summary>
+    const long MonoFrame = SystemControlUnit.MonoLines * (long)SystemControlUnit.MonoLineTicks;
+
     /// <summary>The byte the program writes into colour 0's register, and the word it must read back.</summary>
     const ushort ColourZeroWord = 0x0707;
 
@@ -78,10 +81,10 @@ internal static class VideoChecks
         Console.WriteLine("The SM124 — $FF8260 = 2 gives 501 lines of 28 µs, 400 of them active from line 66");
 
         var mono = new TheST.Machine.Machine(TheST.Machine.Monitor.Mono);
-        mono.Video.RegisterShifter(0, 0x02, true);          // $FF8260 low bits = 10: high res
+        mono.Video.RegisterShifter(Video.ModeRegister, 0x02, true);          // $FF8260 low bits = 10: high res
 
         var colour = new TheST.Machine.Machine();
-        colour.Video.RegisterShifter(0, 0x00, true);        // low res: the colour raster
+        colour.Video.RegisterShifter(Video.ModeRegister, 0x00, true);        // low res: the colour raster
 
         Check(mono.Video.Raster == VideoRaster.Mono && colour.Video.Raster == VideoRaster.Colour,
             "the mode register, not the tube, picks the raster — 10 is the SM124's",
@@ -94,10 +97,26 @@ internal static class VideoChecks
 
         Check(SystemControlUnit.MonoLineTicks * 501 == 448_896
               && SystemControlUnit.MonoLineTicks == 224 * 4
+              && SystemControlUnit.MonoGroups == 10
+              && SystemControlUnit.MonoGroupTicks == 64
               && SystemControlUnit.MonoGroups * SystemControlUnit.MonoGroupTicks == 640,
-            "a line is 224 clocks (896 master ticks) and carries 40 words — the window's 640 ticks",
+            "a line is 224 clocks (896 master ticks) and carries ten groups of four words — the window's 640 ticks",
             $"{SystemControlUnit.MonoLineTicks} ticks a line, {SystemControlUnit.MonoGroups} groups of " +
             $"{SystemControlUnit.MonoGroupTicks}; {SystemControlUnit.MonoLineTicks * 501:N0} ticks a frame");
+
+        Check(SystemControlUnit.MonoActive * SystemControlUnit.MonoGroups == 4_000
+              && SystemControlUnit.ActiveLines * SystemControlUnit.GroupsPerLine == 4_000,
+            "400 mono lines × 10 groups and 200 colour lines × 20 are the same 4 000 deliveries a frame",
+            $"{SystemControlUnit.MonoActive * SystemControlUnit.MonoGroups:N0} = " +
+            $"{SystemControlUnit.ActiveLines * SystemControlUnit.GroupsPerLine:N0} — the group is the buffer's " +
+            "depth, and the resolution only decides how many pixels a word buys");
+
+        Check(SystemControlUnit.MonoLineBytes == 80
+              && SystemControlUnit.MonoLineBytes * 8 == Video.MonoColumns
+              && SystemControlUnit.MonoGroups * 4 * 2 == SystemControlUnit.MonoLineBytes,
+            "a mono line fetches 40 words — 640 pixels at one bit each, 80 bytes from one line to the next",
+            $"{SystemControlUnit.MonoLineBytes} bytes = {Video.MonoColumns} pixels ÷ 8 = " +
+            $"{SystemControlUnit.MonoGroups} groups × 4 words × 2 bytes");
 
         Check(mono.SystemControlUnit.LineAt(SystemControlUnit.MonoLineTicks - 1) == 0
               && mono.SystemControlUnit.LineAt(SystemControlUnit.MonoLineTicks) == 1
@@ -114,6 +133,170 @@ internal static class VideoChecks
             $"{colour.SystemControlUnit.LineAt(2_048L * 313)}");
     }
 
+    // =========================================================================================
+    // 6. The SM124's picture (#180): one group is four fetched words shifted out as sixty-four
+    //    pixels, one bit each, most significant bit first — black or white, palette bypassed, colour
+    //    0's bit 0 inverting. The buffer is 640 × 400 and carries the picture only: in monochrome the
+    //    border is black by rule, so there is no border row to fill and nothing outside the window.
+    // =========================================================================================
+    static void TheMonoPaint()
+    {
+        Console.WriteLine();
+        Console.WriteLine("The SM124's picture — a group is 64 pixels, one bit each, black or white, no palette");
+
+        // The four words of every group: word 0 lights pixels 0 and 15 (bit 15 and bit 0), word 1
+        // pixel 16, word 2 pixel 47, word 3 pixels 48 and 63. A wrong bit order, a wrong word order or
+        // a wrong column loses at least one of them — six witnesses on one row.
+        var bench = new Bench(monitor: TheST.Machine.Monitor.Mono)
+            .MonoPattern((group, word) => (ushort)(word switch
+            {
+                0 => 0x8001,   // bit 15 → pixel 0, bit 0 → pixel 15
+                1 => 0x8000,   // pixel 16
+                2 => 0x0001,   // pixel 47
+                _ => 0x8001,   // pixels 48 and 63
+            }))
+            .MoveB(0x02, 0xFF8260)      // `$FF8260` = 2: high res, the SM124's raster
+            .MoveB(0x02, 0xFF8201)      // video base = $020000, where the pattern is
+            .MoveB(0x00, 0xFF8203)
+            .MoveB(0x00, 0xFF8205)
+            .Stop();
+        bench.Run(MonoFrame);
+
+        TheST.Machine.Machine machine = bench.Machine;
+
+        Check(MonoAt(machine, 0, 0) == Video.MonoWhite
+              && MonoAt(machine, 0, 15) == Video.MonoWhite
+              && MonoAt(machine, 0, 16) == Video.MonoWhite
+              && MonoAt(machine, 0, 47) == Video.MonoWhite
+              && MonoAt(machine, 0, 48) == Video.MonoWhite
+              && MonoAt(machine, 0, 63) == Video.MonoWhite
+              && MonoAt(machine, 0, 1) == Video.MonoBlack
+              && MonoAt(machine, 0, 17) == Video.MonoBlack,
+            "one group is four fetched words and sixty-four pixels, most significant bit first",
+            $"row 0: pixels 0, 15, 16, 47, 48, 63 read ${Video.MonoWhite:X4}, pixels 1 and 17 ${Video.MonoBlack:X4} " +
+            "(stored $8001 $8000 $0001 $8001)");
+
+        int white = 0;
+        int wrongColour = 0;
+
+        for (int row = 0; row < Video.MonoRows; row++)
+        {
+            for (int column = 0; column < Video.MonoColumns; column++)
+            {
+                ushort pixel = MonoAt(machine, row, column);
+                if (pixel == Video.MonoWhite)
+                {
+                    white++;
+                }
+                else if (pixel != Video.MonoBlack)
+                {
+                    wrongColour++;
+                }
+            }
+        }
+
+        // An unpainted row would stay at the buffer's initial black and lose its sixty; a row painted
+        // with the wrong stride would lose them too. Sixty a row × 400 is the count that only 400
+        // painted rows can produce (the pattern is the same in every group, so each of the ten
+        // groups contributes the same six).
+        int expectedWhite = Video.MonoRows * SystemControlUnit.MonoGroups * 6;
+
+        Check(white == expectedWhite && wrongColour == 0,
+            "all four hundred rows carry the picture: sixty white pixels each, 24 000 in the 640 × 400 buffer",
+            $"{white} white words of {Video.MonoRows * Video.MonoColumns:N0}, {wrongColour} of any other " +
+            $"colour (10 groups × 6 × {Video.MonoRows} = {expectedWhite:N0}; unpainted or mis-strided rows lose theirs)");
+
+        // The group's column is arithmetic: 64 columns a group, ten groups a line. Every even group's
+        // four words are $FFFF and every odd group's are zero, so a row is ten 64-column runs.
+        var runs = new Bench(monitor: TheST.Machine.Monitor.Mono)
+            .MonoPattern((group, word) => (ushort)((group & 1) == 0 ? 0xFFFF : 0x0000))
+            .MoveB(0x02, 0xFF8260)
+            .MoveB(0x02, 0xFF8201)
+            .MoveB(0x00, 0xFF8203)
+            .MoveB(0x00, 0xFF8205)
+            .Stop();
+        runs.Run(MonoFrame);
+
+        int wrongRun = -1;
+
+        for (int group = 0; group < SystemControlUnit.MonoGroups && wrongRun < 0; group++)
+        {
+            ushort expected = (group & 1) == 0 ? Video.MonoWhite : Video.MonoBlack;
+
+            for (int pixel = 0; pixel < 64; pixel++)
+            {
+                if (MonoAt(runs.Machine, 0, (group * 64) + pixel) != expected)
+                {
+                    wrongRun = group;
+                    break;
+                }
+            }
+        }
+
+        Check(wrongRun < 0 && MonoAt(runs.Machine, 0, 63) == Video.MonoWhite
+              && MonoAt(runs.Machine, 0, 64) == Video.MonoBlack
+              && MonoAt(runs.Machine, 0, 639) == Video.MonoBlack,
+            "a group lands at 64 × its index — ten runs of $FFFF/$0000 across the 640 columns",
+            wrongRun < 0
+                ? "columns 0–63 white, 64–127 black, … 576–639 black; 64 columns a group, 10 groups"
+                : $"group {wrongRun} carries another colour");
+
+        // The palette is bypassed and colour 0's bit 0 inverts. `$FF8240` = $0F01 has bit 0 set (the
+        // inverse latch) and $0F00 in its colour bits; `$FF8242` = $0F00 would be red in colour. The
+        // picture must be black where the fetched bit is 1 and white where it is 0, and nothing in it
+        // may carry the palette's red.
+        var invert = new Bench(monitor: TheST.Machine.Monitor.Mono)
+            .MonoPattern((group, word) => (ushort)((group & 1) == 0 ? 0xFFFF : 0x0000))
+            .MoveW(0x0F01, 0xFF8240)    // colour 0: bit 0 set → inverse video
+            .MoveW(0x0F00, 0xFF8242)    // colour 1: red, which the mono tube must never show
+            .MoveB(0x02, 0xFF8260)
+            .MoveB(0x02, 0xFF8201)
+            .MoveB(0x00, 0xFF8203)
+            .MoveB(0x00, 0xFF8205)
+            .Stop();
+        invert.Run(MonoFrame);
+
+        int paletteColours = 0;
+        for (int index = 0; index < invert.Machine.Video.MonoScreen.Length; index++)
+        {
+            if (invert.Machine.Video.MonoScreen[index] is not (Video.MonoBlack or Video.MonoWhite))
+            {
+                paletteColours++;
+            }
+        }
+
+        Check(MonoAt(invert.Machine, 0, 0) == Video.MonoBlack
+              && MonoAt(invert.Machine, 0, 64) == Video.MonoWhite
+              && paletteColours == 0,
+            "colour 0's bit 0 inverts the picture, and no pixel is a palette entry",
+            $"an all-ones group reads ${Video.MonoBlack:X4} and an all-zeros one ${Video.MonoWhite:X4} with " +
+            $"$FF8240 = $0F01; {paletteColours} pixel(s) carry another colour");
+
+        // The frame's own numbers: 400 lines × 10 groups = 4 000 deliveries, one picture committed on
+        // the mono grid (448 896), 400 line completions — and the colour buffer untouched.
+        var raster = new Bench(monitor: TheST.Machine.Monitor.Mono)
+            .MoveB(0x02, 0xFF8260)
+            .Stop();
+        raster.Run(MonoFrame);
+
+        TheST.Machine.Machine mono = raster.Machine;
+        long before = mono.SystemControlUnit.GroupDeliveries;
+        long linesAtFirstFrame = mono.Video.LineCompletions;
+        long picturesAtFirstFrame = mono.Video.MonoFrameCompletions;
+        long stamp = mono.Video.FrameFirstTick;
+        raster.Run(2 * MonoFrame);
+        long deliveries = mono.SystemControlUnit.GroupDeliveries - before;
+
+        Check(deliveries == 4_000 && linesAtFirstFrame == 400 && picturesAtFirstFrame == 1 && stamp == 0,
+            "a mono frame is 4 000 deliveries and one picture stamped 0 on its own 448 896-tick grid",
+            $"{Program.Number(deliveries)} deliveries in the second mono frame, {linesAtFirstFrame} line " +
+            $"completions and {picturesAtFirstFrame} picture in the first, stamped {stamp}");
+
+        Check(mono.Video.ColourScreen.IndexOfAnyExcept((ushort)0) < 0,
+            "and the colour raster is untouched: a mono frame writes the SM124's buffer only",
+            $"{mono.Video.ColourScreen.Length:N0} colour words, all black");
+    }
+
     internal static int Run()
     {
         _failures = 0;
@@ -126,6 +309,7 @@ internal static class VideoChecks
         TheTwentyFirstGroup();
         TheCounterAtTheWindowEdges();
         TheMonoRaster();
+        TheMonoPaint();
 
         Console.WriteLine();
         Console.WriteLine(_failures == 0 ? "video PASS" : $"video FAIL — {_failures} assertion(s)");
@@ -448,6 +632,10 @@ internal static class VideoChecks
     static ushort Pixel(TheST.Machine.Machine machine, int row, int column) =>
         machine.Video.ColourScreen[(row * Video.ColourColumns) + column];
 
+    /// <summary>One word of the SM124's raster in flight — a black or a white pixel, 0RGB.</summary>
+    static ushort MonoAt(TheST.Machine.Machine machine, int row, int column) =>
+        machine.Video.MonoScreen[(row * Video.MonoColumns) + column];
+
     static void Check(bool condition, string what, string? detail = null)
     {
         if (condition)
@@ -470,9 +658,9 @@ internal static class VideoChecks
         readonly List<ushort> _code = [];
         bool _started;
 
-        public Bench(bool pattern = false)
+        public Bench(bool pattern = false, TheST.Machine.Monitor monitor = TheST.Machine.Monitor.Colour)
         {
-            Machine = new TheST.Machine.Machine();
+            Machine = new TheST.Machine.Machine(monitor);
 
             var rom = new byte[0x40000];
             Put(rom, 0x0000, 0x0007F000);      // SSP
@@ -494,6 +682,35 @@ internal static class VideoChecks
         }
 
         public TheST.Machine.Machine Machine { get; }
+
+        /// <summary>
+        /// The high-res screen's words at <see cref="PatternBase"/>: the four words of every group of
+        /// every display row, written from the caller's function of (group, word). A synthetic screen
+        /// the fetch reads as 40 words a line — so a wrong stride or a wrong word order lands eight
+        /// bytes of somebody else's pattern in the picture, not a plausible one.
+        /// </summary>
+        public Bench MonoPattern(Func<int, int, ushort> word)
+        {
+            Span<byte> ram = Machine.Ram.MachineBytes;
+
+            for (int row = 0; row < Video.MonoRows; row++)
+            {
+                for (int group = 0; group < SystemControlUnit.MonoGroups; group++)
+                {
+                    for (int index = 0; index < 4; index++)
+                    {
+                        int at = (int)PatternBase
+                                 + (row * SystemControlUnit.MonoLineBytes)
+                                 + ((group * 4 + index) * 2);
+                        ushort value = word(group, index);
+                        ram[at] = (byte)(value >> 8);
+                        ram[at + 1] = (byte)value;
+                    }
+                }
+            }
+
+            return this;
+        }
 
         public Bench MoveW(ushort value, uint address)
         {

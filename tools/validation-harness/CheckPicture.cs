@@ -50,6 +50,7 @@ internal static class PictureChecks
 
         ThePaintIsTheScreen(0x000F0000, "A16 set, low byte 00");
         ThePaintIsTheScreen(0x000F8020, "A16 set, low byte in the middle of a group");
+        TheMonoPaintIsTheScreen(0x000F0000);
 
         Console.WriteLine();
         Console.WriteLine(_failures == 0 ? "picture PASS" : $"picture FAIL — {_failures} assertion(s)");
@@ -205,6 +206,173 @@ internal static class PictureChecks
 
     /// <summary>The palette word colour <paramref name="colour"/> is seeded with, and its pixel.</summary>
     static ushort PaletteWord(int colour) => (ushort)(colour * 0x0111);
+
+    // =========================================================================================
+    // #180's row: the SM124's picture, every one of its 256 000 pixels against the RAM bit it
+    // comes from. The colour rows above prove the plane layout; this one proves the 1-bit one —
+    // 80 bytes a line, bit 15 − (x % 16) of each of a group's four words, no border, no doubling.
+    // =========================================================================================
+    static void TheMonoPaintIsTheScreen(uint baseAddress)
+    {
+        Console.WriteLine($"The SM124's paint — base ${baseAddress:X6}, 640 × 400 against the screen's own bytes");
+
+        var bench = new MonoBench(baseAddress);
+        bench.Run(2 * Video.MonoFrameTicks);
+
+        TheST.Machine.Machine machine = bench.Machine;
+        ReadOnlySpan<ushort> frame = machine.Video.Frame;
+
+        Check(machine.Video.Raster == VideoRaster.Mono && frame.Length == Video.MonoColumns * Video.MonoRows,
+            "the committed picture handed out is the SM124's 640 × 400, not the colour buffer at another size",
+            $"raster {machine.Video.Raster}, {frame.Length:N0} words, stamped {machine.Video.FrameFirstTick}");
+
+        int wrong = 0;
+        int firstRow = -1, firstColumn = -1;
+        ushort firstExpected = 0, firstObserved = 0;
+
+        for (int row = 0; row < Video.MonoRows; row++)
+        {
+            for (int column = 0; column < Video.MonoColumns; column++)
+            {
+                bool on = MonoBit(bench.Machine, baseAddress, row, column);
+                ushort expected = on ? Video.MonoWhite : Video.MonoBlack;
+                ushort observed = frame[(row * Video.MonoColumns) + column];
+
+                if (observed != expected)
+                {
+                    wrong++;
+
+                    if (firstRow < 0)
+                    {
+                        firstRow = row;
+                        firstColumn = column;
+                        firstExpected = expected;
+                        firstObserved = observed;
+                    }
+                }
+            }
+        }
+
+        Check(wrong == 0,
+            "every pixel of the SM124's picture is the screen's own bit — 80 bytes a line, most significant bit first",
+            wrong == 0
+                ? $"{Program.Number(Video.MonoRows * Video.MonoColumns)} pixels compared: 400 rows × 640, one bit each"
+                : $"{Program.Number(wrong)} differ — first at row {firstRow}, column {firstColumn}: "
+                  + $"${firstObserved:X4} where ${firstExpected:X4} is the screen's bit");
+
+        // The two sentinel rows: the polarity named in one line each, so an inverted latch is a
+        // sentence and not a mismatch count.
+        Check(RowHolds(frame, 0, Video.MonoWhite) && RowHolds(frame, 1, Video.MonoBlack),
+            "row 0 is $FF and row 1 is $00 in the screen — white is a set bit, and the latch is off",
+            $"row 0 all ${Video.MonoWhite:X4}: {RowHolds(frame, 0, Video.MonoWhite)}; " +
+            $"row 1 all ${Video.MonoBlack:X4}: {RowHolds(frame, 1, Video.MonoBlack)}");
+
+        Console.WriteLine();
+    }
+
+    /// <summary>The screen's bit for one pixel: 80 bytes a line, MSB first inside the byte.</summary>
+    static bool MonoBit(TheST.Machine.Machine machine, uint baseAddress, int row, int column) =>
+        ((machine.Ram.MachineBytes[(int)baseAddress + (row * 80) + (column >> 3)] >> (7 - (column & 7))) & 1) != 0;
+
+    static bool RowHolds(ReadOnlySpan<ushort> frame, int row, ushort colour)
+    {
+        for (int column = 0; column < Video.MonoColumns; column++)
+        {
+            if (frame[(row * Video.MonoColumns) + column] != colour)
+            {
+                return false;
+            }
+        }
+
+        return true;
+    }
+
+    /// <summary>
+    /// The mono machine the row needs: the SM124 at start-up, `$FF8260` = 2 through the bus, a colour
+    /// 0 of `$0000` (so the inverse latch is off and a bit is a white pixel), the Shifter pointed at
+    /// the base, and 400 lines of 80 bytes seeded — row 0 `$FF`, row 1 `$00`, the rest a pattern that
+    /// changes every byte so a one-byte shift lands somebody else's bits.
+    /// </summary>
+    sealed class MonoBench
+    {
+        readonly List<ushort> _code = [];
+        bool _started;
+
+        public MonoBench(uint baseAddress)
+        {
+            Machine = new TheST.Machine.Machine(TheST.Machine.Monitor.Mono);
+
+            var rom = new byte[0x40000];
+            Put(rom, 0x0000, 0x0007F000);      // SSP
+            Put(rom, 0x0004, 0x00000100);      // PC — the program below
+            Machine.LoadRom(rom);
+
+            MoveW(0x0000, 0xFF8240);                                // colour 0: bit 0 clear, no inverse
+            MoveB(0x02, 0xFF8260);                                  // `$FF8260` = 2: high res
+            MoveB((byte)((baseAddress >> 16) & 0xFF), 0xFF8201);
+            MoveB((byte)((baseAddress >> 8) & 0xFF), 0xFF8203);
+            MoveB((byte)(baseAddress & 0xFF), 0xFF8205);
+            _code.Add(0x4E72);
+            _code.Add(0x2700);
+
+            Span<byte> ram = Machine.Ram.MachineBytes;
+            ram.Slice((int)baseAddress, 80).Fill(0xFF);          // row 0: every bit set
+            ram.Slice((int)baseAddress + 80, 80).Fill(0x00);     // row 1: none
+
+            for (int row = 2; row < Video.MonoRows; row++)
+            {
+                for (int index = 0; index < 80; index++)
+                {
+                    ram[(int)baseAddress + (row * 80) + index] = (byte)((row * 0x0D) + (index * 0x21));
+                }
+            }
+        }
+
+        public TheST.Machine.Machine Machine { get; }
+
+        void MoveW(ushort value, uint address)
+        {
+            _code.Add(0x33FC);
+            _code.Add(value);
+            _code.Add((ushort)(address >> 16));
+            _code.Add((ushort)address);
+        }
+
+        void MoveB(byte value, uint address)
+        {
+            _code.Add(0x13FC);
+            _code.Add((ushort)value);
+            _code.Add((ushort)(address >> 16));
+            _code.Add((ushort)address);
+        }
+
+        public void Run(long until)
+        {
+            Span<byte> ram = Machine.Ram.MachineBytes;
+
+            for (int index = 0; index < _code.Count; index++)
+            {
+                ram[0x100 + (index * 2)] = (byte)(_code[index] >> 8);
+                ram[0x101 + (index * 2)] = (byte)_code[index];
+            }
+
+            if (!_started)
+            {
+                _started = true;
+                Machine.Start();
+            }
+
+            Machine.Engine.Run(until);
+        }
+
+        static void Put(byte[] image, int at, uint value)
+        {
+            image[at] = (byte)(value >> 24);
+            image[at + 1] = (byte)(value >> 16);
+            image[at + 2] = (byte)(value >> 8);
+            image[at + 3] = (byte)value;
+        }
+    }
 
     static ushort Pixel(int colour) => Rotate(PaletteWord(colour));
 

@@ -34,6 +34,19 @@ public sealed class Video : Chip
     public const int MonoColumns = 640;
     public const int MonoRows = 400;
 
+    /// <summary>
+    /// The SM124's two pixel values: paper white and black, 0RGB, palette bypassed. The tube has no
+    /// other colour to show, and the inverse latch swaps these two — never a palette entry.
+    /// </summary>
+    public const ushort MonoWhite = 0x0FFF;
+    public const ushort MonoBlack = 0x0000;
+
+    /// <summary>
+    /// The SM124 raster's frame: 501 lines of 896 ticks = 448 896, its own constant and not the
+    /// machine frame's 641 024 (`design/video.md` §10.4; #184 owns the sound block's raster).
+    /// </summary>
+    public const long MonoFrameTicks = 448_896;
+
     /// <summary>Where the display area starts inside the colour buffer: 100 low-res pixels of border.</summary>
     public const int LeftBorderColumns = 100;
 
@@ -71,8 +84,19 @@ public sealed class Video : Chip
     /// <summary>The last completed picture, 0RGB — the value a host paints.</summary>
     readonly ushort[] _frame = new ushort[ColourColumns * ColourRows];
 
+    /// <summary>
+    /// The SM124's committed picture: 640 × 400 of black and white, copied at the last group of the
+    /// last active mono line. Its own buffer, because the two rasters complete on 448 896 and 641 024
+    /// ticks and a shared buffer would need a relabelled size — the fabrication `Frame` exists to
+    /// prevent (`design/video.md` §5, §10.4).
+    /// </summary>
+    readonly ushort[] _monoFrame = new ushort[MonoColumns * MonoRows];
+
     /// <summary>The committed picture's first machine tick — −1 before the first picture completes.</summary>
     long _frameStamp = -1;
+
+    /// <summary>The committed SM124 picture's first tick on its own 448 896-tick grid; −1 until the first.</summary>
+    long _monoStamp = -1;
 
     /// <summary>The sixteen latches, in the part's own order — `0 3 2 1` for the weights `1 8 4 2`.</summary>
     readonly ushort[] _palette = new ushort[16];
@@ -125,6 +149,7 @@ public sealed class Video : Chip
 
     long _groupSeq = long.MinValue;
     int _row = -1;
+    int _monoRow = -1;
 
     // ---- reported, never gated -----------------------------------------------------------
     public long ChunkWrites { get; private set; }
@@ -136,10 +161,22 @@ public sealed class Video : Chip
     /// <summary>Palette writes a line could not hold: more than its 128 places before the paint consumed them.</summary>
     public long PaletteWritesDropped { get; private set; }
 
-    /// <summary>Display lines whose window delivered its last group — 200 a frame.</summary>
+    /// <summary>Display lines whose window delivered its last group — 200 a colour frame, 400 a mono one.</summary>
     public long LineCompletions { get; private set; }
 
-    public long FrameCompletions { get; private set; }
+    /// <summary>Pictures the colour raster has completed.</summary>
+    public long ColourFrameCompletions { get; private set; }
+
+    /// <summary>Pictures the SM124 raster has completed — its own count, on its own 448 896-tick grid.</summary>
+    public long MonoFrameCompletions { get; private set; }
+
+    /// <summary>
+    /// Pictures completed on the raster the Shifter is driving right now: the colour count in low and
+    /// medium res, the SM124's in high res. Same rule as <see cref="Frame"/> — a count belongs to the
+    /// buffer it counts.
+    /// </summary>
+    public long FrameCompletions => Raster == VideoRaster.Mono ? MonoFrameCompletions : ColourFrameCompletions;
+
     public long LineAnchors { get; private set; }
 
     public Video(Engine engine, int id, Machine machine)
@@ -161,23 +198,41 @@ public sealed class Video : Chip
     /// <summary>
     /// The raster the Shifter is driving — `$FF8260`'s two low bits: `10` is high res (the SM124's
     /// 640 × 400), and low (`00`) and medium (`01`) both go to the 840 × 284 colour raster. The mode
-    /// **selects** which buffer a chunk lands in (`design/video.md` §5); the model paints the colour
-    /// one, and mono's raster — its own document clock and 400 lines — is §10.4's open point.
+    /// **selects** which buffer a chunk lands in (`design/video.md` §5): a group is painted into
+    /// `_colour` or `_mono` by this value, never relabelled from one to the other.
+    /// <para>
+    /// **Read at <see cref="ModeRegister"/>, not at 0**: the System Control Unit's decode hands this
+    /// part the byte's offset inside the `$FF8000` window, so `$FF8260` is byte `$20` of the block —
+    /// reading `_shifter[0]` there made the mode unreachable from the bus, and a mono boot's TOS write
+    /// left the machine on the colour raster (#180's check found it).
+    /// </para>
     /// </summary>
-    public VideoRaster Raster => (_shifter[0] & 0x03) == 0x02 ? VideoRaster.Mono : VideoRaster.Colour;
+    public VideoRaster Raster => (_shifter[ModeRegister] & 0x03) == 0x02 ? VideoRaster.Mono : VideoRaster.Colour;
 
     /// <summary>
-    /// The last **completed** picture, 0RGB: 840 × 284 words, copied whole at the raster frame's end.
-    /// This is the screen half of the Emulator's frame snapshot (ADR 0018 §1); <see cref="ColourScreen"/>
-    /// stays the instrument for what the beam has painted so far, which is what <c>check-video</c> reads.
-    /// It is the **colour** raster's picture: a mono machine has its own raster and its own timing, and
-    /// the model paints none of it (<see cref="Raster"/>, `design/video.md` §10.4).
+    /// `$FF8260`'s place in the Shifter's register block: the offset the decode passes
+    /// (`address − $FF8000`), and the only byte the mode is held in. A test that writes the mode
+    /// directly writes here, so it cannot pass on a latch the bus never reaches.
     /// </summary>
-    public ReadOnlySpan<ushort> Frame => _frame;
+    public const int ModeRegister = 0x20;
 
-    /// <summary>The committed picture's first machine tick on the raster's 641 024-tick grid; −1 until the first completes.</summary>
-    public long FrameFirstTick => _frameStamp;
+    /// <summary>
+    /// The last **completed** picture of the raster the Shifter is driving: 840 × 284 colour words in
+    /// low and medium res, 640 × 400 black-and-white words in high res. This is the screen half of
+    /// the Emulator's frame snapshot (ADR 0018 §1); <see cref="ColourScreen"/>/<see cref="MonoScreen"/>
+    /// stay the instruments for what the beam has painted so far, which is what <c>check-video</c>
+    /// reads. Each raster keeps its own buffer and its own stamp: a mono picture is 640 × 400 of a
+    /// 448 896-tick raster and is never the colour picture at another size (`design/video.md` §10.4).
+    /// </summary>
+    public ReadOnlySpan<ushort> Frame => Raster == VideoRaster.Mono ? _monoFrame : _frame;
 
+    /// <summary>
+    /// The committed picture's first machine tick, on its raster's own grid: 641 024 in colour,
+    /// 448 896 in high res; −1 until the first picture of that raster completes.
+    /// </summary>
+    public long FrameFirstTick => Raster == VideoRaster.Mono ? _monoStamp : _frameStamp;
+
+    /// <summary>The SM124's raster in flight, 640 × 400 — the beam's buffer, one pixel a bit.</summary>
     public ReadOnlySpan<ushort> MonoScreen => _mono;
 
     /// <summary>
@@ -249,6 +304,13 @@ public sealed class Video : Chip
     /// </summary>
     void PaintGroup(long instant, long groupSeq)
     {
+        if (Raster == VideoRaster.Mono)
+        {
+            FlushGroup();   // a chunk held from a colour line is painted before the raster changes
+            PaintMonoGroup(instant, groupSeq);
+            return;
+        }
+
         int line = _machine.SystemControlUnitLineAt(instant);
         if (line >= ColourRows)
         {
@@ -282,7 +344,7 @@ public sealed class Video : Chip
 
             if (line == Chips.SystemControlUnit.FirstActiveLine + Chips.SystemControlUnit.ActiveLines - 1)
             {
-                FrameCompletions++;
+                ColourFrameCompletions++;
             }
         }
 
@@ -469,6 +531,116 @@ public sealed class Video : Chip
     {
         _colour.AsSpan().CopyTo(_frame);
         _frameStamp = instant - (instant % FrameTicks);
+    }
+
+    /// <summary>
+    /// One group in high res: the four words the System Control Unit fetched are **one 64-bit shift**,
+    /// so a group is sixty-four pixels, one bit each, most significant bit first — word 0 carries
+    /// pixels 0–15 and word 3 the last sixteen (`research/gst-shifter-implementation.md` §3.3, §4.1:
+    /// the IR→RR transfer is always four words, whatever the resolution).
+    /// <para>
+    /// The mono buffer is the picture and nothing else: 640 columns, no border inside it, because in
+    /// monochrome the border is black **by rule** and not a filled area (`design/video.md` §5; Atari's
+    /// Engineering Hardware Specification). The palette is bypassed: a pixel is white or black, and
+    /// **colour 0's bit 0 selects inverse video** — the same latch `RegisterPalette(0, …)` holds, the
+    /// second copy of that bit on the die (study §6 item 9), not a palette lookup.
+    /// </para>
+    /// <para>
+    /// The geometry is the System Control Unit's own (<see cref="SystemControlUnit.RasterNow"/>): the
+    /// line's 896 ticks, the window's `DE` at clock 4, the ten groups of 64. One source for both chips
+    /// is what stops a second copy of those numbers drifting from the counter that schedules the
+    /// deliveries.
+    /// </para>
+    /// </summary>
+    void PaintMonoGroup(long instant, long groupSeq)
+    {
+        SystemControlUnit.Raster geometry = _machine.SystemControlUnit.RasterNow;
+        (int line, long lineStart) = _machine.SystemControlUnit.LineNow;
+        int row = line - geometry.FirstActive;
+        if (row < 0 || row >= MonoRows)
+        {
+            return;   // a blanking line: the mono buffer carries no border rows to write
+        }
+
+        int group = (int)((instant - lineStart - geometry.DeAssert) / geometry.GroupTicks);
+        if (group < 0 || group >= geometry.Groups)
+        {
+            return;   // a prefetch's extra group closes the window; the window carries ten
+        }
+
+        int pixels = MonoColumns / geometry.Groups;   // sixty-four, one bit a pixel
+        bool lastOfPicture = line == geometry.FirstActive + geometry.Active - 1
+                             && group == geometry.Groups - 1;
+
+        if (group == geometry.Groups - 1)
+        {
+            LineCompletions++;
+
+            if (lastOfPicture)
+            {
+                MonoFrameCompletions++;
+            }
+        }
+
+        // the row's own anchor, at the group that opens it, carrying the row inside the display as
+        // its payload — the colour path's instrument, on the mono raster's rows
+        if (group == 0 && row != _monoRow)
+        {
+            _monoRow = row;
+            Anchor(Channels.Slot(0, "pixel counter"), (ushort)row);
+            LineAnchors++;
+        }
+
+        // the group's four words, anchored to the group record's sequence and not to its instant:
+        // `MD` is the data bus and a CPU read in the same 500 ns would otherwise be taken for a fetch
+        // word (the colour path's own trap, `ValueLog.IndexBefore(groupSeq)`).
+        ValueLog md = _mdLog;
+        int last = md.IndexBefore(groupSeq);
+        int first = last - 3;
+        if (first < 0)
+        {
+            if (lastOfPicture)
+            {
+                CommitMonoPicture();
+            }
+
+            return;
+        }
+
+        for (int word = 0; word < 4; word++)
+        {
+            _words[word] = md[first + word].Value;
+        }
+
+        bool inverse = (_palette[0] & 1) != 0;
+        int column = group * pixels;
+
+        for (int pixel = 0; pixel < pixels; pixel++)
+        {
+            int bit = 15 - (pixel & 15);
+            bool on = ((_words[pixel >> 4] >> bit) & 1) != 0;
+            _mono[(row * MonoColumns) + column + pixel] = (on ^ inverse) ? MonoWhite : MonoBlack;
+        }
+
+        ChunkWrites++;
+        GroupWrites++;
+
+        if (lastOfPicture)
+        {
+            CommitMonoPicture();
+        }
+    }
+
+    /// <summary>
+    /// The SM124's picture turns over at its own raster's end: 400 rows painted, copied whole to
+    /// <see cref="Frame"/>, stamped with the tick the frame in flight began at — the counter's own
+    /// origin, which is a multiple of 448 896 on a machine that boots mono and the first VBL's line 0
+    /// on one whose TOS wrote `$FF8260` mid-run (`SystemControlUnit.FrameStart`).
+    /// </summary>
+    void CommitMonoPicture()
+    {
+        _mono.AsSpan().CopyTo(_monoFrame);
+        _monoStamp = _machine.SystemControlUnit.FrameStart;
     }
 
     void FillBorder(int row, int from, int to)
