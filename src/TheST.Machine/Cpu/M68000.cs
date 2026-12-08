@@ -1439,22 +1439,23 @@ public sealed partial class M68000 : Chip
 
     async SimTask WaitForStop()
     {
-        // A stopped CPU leaves STOP only by *taking* an interrupt — never by any wake. Two samples per
-        // level: one at the change, and, when the level is takeable but younger than the four-clock
-        // window, one four clocks later. Without the second sample a STOP that wakes exactly on the
-        // level's own record declines the interrupt for ever (the rule defers it to "one instruction
-        // later", and a stopped CPU has no next instruction): the boot's first VBL wait, and later the
-        // ACSI wait's `while (hz_200 < next_acsi_time) stop_until_interrupt();`, both froze there.
+        // A stopped CPU leaves STOP only by *taking* an interrupt — never by any wake. The sample is
+        // INL's (`SampleIpl`) and the test the die's (`InterruptTakeable`), so a level already takeable
+        // is taken at once: the old four-clock second sample existed only because the window deferred a
+        // request it had seen, and the latch leaves that no work (#93). A level 7 held across the wait
+        // is taken once — the edge latch survives the level, and only an acknowledge clears it.
         //
         // **The bus controller does not stop with the microcode** (#163): a stopped part still grants
         // and releases the bus — that is the whole of why the disk's burst finishes while the guest is
         // in a STOP loop — so the two grant nets are wake sources here and can never take an interrupt.
         while (true)
         {
+            // the stopped part samples the pads as they stand — there is no microcycle to belong to —
+            // and the request is taken once the level has held a sampling period: the wait below is
+            // that period, and the second sample is the same `INL`, never a window on the wire's log
+            SampleIpl(Clock);
+            bool takeable = InterruptPending;
             long seq = Engine.Log(Wires.Ipl).Count > 0 ? Engine.Log(Wires.Ipl)[^1].Seq : long.MinValue;
-            _inl = _iplLog.ValueAt(Clock) & 0x7;
-            int level = _inl;
-            bool takeable = level != 0 && (level > InterruptMask || level == 7);
             await WaitFor(
                 takeable ? Clock + 4 * Instruments.TicksPerCpuClock : long.MaxValue,
                 Wires.Ipl, seq,
@@ -1465,7 +1466,7 @@ public sealed partial class M68000 : Chip
             await ServeBusWhileStoppedAsync();
 
             _stopped = false;
-            if (await CheckInterruptAsync())
+            if (await CheckInterruptAsync(Clock))
             {
                 return;
             }

@@ -87,30 +87,89 @@ public sealed partial class M68000
 
     // ---- interrupts and exceptions -------------------------------------------------------
 
+    // ---- INL and TPEND: the two latches the boundary samples -------------------------------
+
+    /// <summary>
+    /// `INL`'s edge latch: level 7's request is recognised on the **transition** into 7 (§7), so a
+    /// level held at 7 does not re-interrupt. Set by the sample when the pads changed into 7 since the
+    /// previous one, cleared by the acknowledge that takes it.
+    /// </summary>
+    bool _iplEdge;
+
+    /// <summary>The instant `INL` was last sampled — the log's reader cursor, not a rule.</summary>
+    long _inlSampledAt;
+
+    /// <summary>
+    /// Whether the level `INL` holds had held across the sampling period: the part's IPL input is
+    /// filtered, and a request the pads raised inside the last microcycle is not one the boundary has
+    /// yet. The boot measures it either way — dropping the filter moves the desktop's records, and the
+    /// VBL's first take is 16 ticks after its assert (§7's latency: the acknowledge comes on a
+    /// boundary, never mid-instruction).
+    /// </summary>
+    bool _iplStable;
+
+    /// <summary>
+    /// The sample of `IPL0–IPL2` into `INL` (§7) at the instant the part looks: the boundary's own
+    /// clock for a running instruction (the last microcycle has just ended), and the wake's instant for
+    /// a stopped one, which has no microcycle to belong to. The sample latches three facts, all the
+    /// exception logic's: the level, whether it held across the sampling period, and — when the pads
+    /// changed into 7 since the previous sample — level 7's request. `_iplLog` stays the wire's own
+    /// record; nothing below reads it again.
+    /// </summary>
+    void SampleIpl(long sampledAt)
+    {
+        _inl = _iplLog.ValueAt(sampledAt) & 0x7;
+        _iplStable = (_iplLog.ValueAt(sampledAt - 4 * Instruments.TicksPerCpuClock) & 0x7) == _inl;
+
+        // the edge detector: the changes the wire carried since the last sample, in order. A level-7
+        // request is the transition, and it survives the level's release until an acknowledge takes it.
+        int index = _iplLog.IndexAtOrAfter(_inlSampledAt + 1);
+        while (index >= 0 && index < _iplLog.Count && _iplLog[index].Instant <= sampledAt)
+        {
+            if ((_iplLog[index].Value & 0x7) == 7)
+            {
+                _iplEdge = true;
+            }
+
+            index++;
+        }
+
+        _inlSampledAt = sampledAt;
+    }
+
+    /// <summary>
+    /// Whether `INL` holds a request at all: a level above the mask, or level 7 — which the mask cannot
+    /// stop and which is owed once per transition into it (`_iplEdge`), never once per held level.
+    /// </summary>
+    bool InterruptPending => _inl != 0 && (_inl == 7 ? _iplEdge : _inl > InterruptMask);
+
+    /// <summary>
+    /// Whether this boundary takes the request: the level has held across the sampling period
+    /// (`_iplStable`) and the mask lets it through. The filter is the level's, not a clock's — a level
+    /// already standing when the instruction ended is owed at that boundary.
+    /// </summary>
+    bool InterruptTakeable => _iplStable && InterruptPending;
+
     /// <summary>
     /// Takes the interrupt the <c>IPL</c> lanes present, if one is takeable. Returns whether an
     /// interrupt was actually entered — the STOP loop must stay stopped when this answers false.
+    /// <para>
+    /// The mask compare (`level &lt;= InterruptMask &amp;&amp; level != 7`) is the die's and is not a
+    /// stability window: `INL` is the latch the pads were sampled into, at the last microcycle of the
+    /// instruction that ended here (or at the STOP wait's wake, which passes its own instant). Level 7
+    /// is the one level taken on its edge rather than on the level.
+    /// </para>
     /// </summary>
-    async SimTask<bool> CheckInterruptAsync()
+    async SimTask<bool> CheckInterruptAsync(long? sampledAt = null)
     {
-        // INL: the pins, latched at this boundary (the part holds them; the boundary is when we look)
-        _inl = _iplLog.ValueAt(Clock) & 0x7;
+        SampleIpl(sampledAt ?? Clock);
+        if (!InterruptTakeable)
+        {
+            return false;
+        }
+
         int level = _inl;
-        if (level == 0)
-        {
-            return false;
-        }
-
-        if (level <= InterruptMask && level != 7)
-        {
-            return false;
-        }
-
-        long changedAt = LastIplChangeAt(Clock);
-        if (Clock - changedAt < 4 * Instruments.TicksPerCpuClock)
-        {
-            return false;   // the pin changed too late: taken one instruction later, by the rule
-        }
+        _iplEdge = false;       // the request the edge latched is this acknowledge's
 
         Emulator.InterruptsTaken++;
 
@@ -129,13 +188,6 @@ public sealed partial class M68000
         RaiseException(vector, level);
         await TakePendingExceptionAsync();
         return true;
-    }
-
-    long LastIplChangeAt(long instant)
-    {
-        ValueLog log = _iplLog;
-        int index = log.IndexAtOrBefore(instant);
-        return index < 0 ? 0 : log[index].Instant;
     }
 
     /// <summary>
