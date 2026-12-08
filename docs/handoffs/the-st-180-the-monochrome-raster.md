@@ -1,6 +1,10 @@
 # 180 — the monochrome path, the remainder
 
-> **EXECUTED — 2026-12-08. Every ask is in except the pair's bless, which is the owner's.** The paint,
+> **CLOSED — 2026-12-08, the owner's bless in hand ("bless the folds").** The bar `scripts/cpu-shape-check.sh`
+> now carries **two** folds — the colour pair and the mono machine's, `EXPECT_MONO_DIGEST/STREAM/DESKTOP =
+> bc8a5a3e / 914d81a2 / 776`, blessed in `cbcaabb` — and the bar's stamp `runs/20261208T211049Z` reads
+> `folds PASS` and `mono fold PASS` (G8 red at 6.80 ms of 6.68 and within the parent's +0.3 ms, which is
+> #176's row: "the absolute budget is a host reading"). **Every ask is in.** The paint,
 > the snapshot's matrix, the prose, the mono boot and the harness rows landed on `180-mono`, rebased onto
 > `main`'s #185: `abab779` (the paint, `PaintMonoGroup`, the mode-register fix, the group arithmetic, the
 > tube's rest level, `LineNow`/`FrameStart`, the matrix, `--monitor`), `6742827` (the prose), `568a266`

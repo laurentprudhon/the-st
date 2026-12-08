@@ -21,7 +21,8 @@ dotnet build TheST.sln -c Debug && dotnet build TheST.sln -c Release
 grep -E '^(digest_sha256|stream_sha256|frames_to_desktop|instructions)=' /tmp/b184/run.state
 #   expect 6ab0d3ca… / 7e1efb50…, 786, 6207381   — the blessed colour pair, the bar this ticket moves
 ./tools/validation-harness/bin/Debug/net11.0/validation-harness boot --frames 1400 --monitor mono --out /tmp/b184m
-#   expect bc8a5a3e… / 914d81a2…, 776, 6080058   — the mono machine's own pair (#180's, not yet blessed)
+#   expect bc8a5a3e… / 914d81a2…, 776, 6080058   — the mono machine's own pair, blessed 2026-12-08
+#   (scripts/cpu-shape-check.sh's EXPECT_MONO_* — this ticket moves BOTH folds, so both bars move)
 ```
 
 The env exports must sit in the same command string as the run. `roms/` and the corpus links are
@@ -72,10 +73,11 @@ carries is #184's"), §4.2 and §8's rate rows; `design/video.md` §10.4's last 
 becomes "closed in #184"); the book's 3.1 §5 divergence row for the 0.133 % stops being true and the list
 loses a row.
 
-**5. The gate and the pair.** The block's stamps and entries move the record stream, so **both** boots
-change: the colour pair is re-cut (this is the ticket's own movement, not a defect) and the mono one too.
-Post both pairs with their counts and `frames_to_desktop` and ask for the bless before the commit, exactly
-as #173 asked.
+**5. The bar's two pairs.** The block's stamps and entries move the record stream, so **both** boots
+change, and both are gated bars now (`scripts/cpu-shape-check.sh`: `EXPECT_DIGEST/STREAM/DESKTOP` for colour,
+`EXPECT_MONO_*` for the SM124 — blessed 2026-12-08). Post both pairs with their counts and
+`frames_to_desktop` and ask for the bless, exactly as #173 asked. Expect the fold to move *together* on
+both tubes: the block is one chip and its schedule is the ticket's own change.
 
 ## Traps
 
