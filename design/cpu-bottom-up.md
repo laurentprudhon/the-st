@@ -169,6 +169,14 @@ microcoded instruction can branch on `auz`/`nz`/`d4`/`enl`. Our scripts are that
      so the replacement is that one body — and it is the last step, because it needs the queue's fill
      discipline (when the prefetch happens relative to the operand's computation) to be re-derived, not a
      new expression.
+   - [x] **the declaration replaces the register** (`#87`, `7ae4420`): `_pc`, `_opcodeAddress` and
+     `_streamStart` are gone. `AT` is the instruction's own address, declared at the decode
+     (`AtEqualsConsumed`, the entry states' `m_at = m_au`), and no read writes it; a fetch state's
+     `m_pc = m_au` is `FrameSavesOnFetch`, so a frame's counter is what the state says rather than a
+     register's history. Measured: a group-0 data fault is `_at` on 5 527 of 15 000 marks, `_at + 2` on
+     6 156 and the derived position on 3 317 — three minorities, which is why it is a declaration and not
+     an expression — and `--clocks`' `frame_pc` column is identical on all 317 500 records. What is left of
+     the split is the adder holding the access's address: **#195**.
    - [x] `B1`, the **adder as the loop counter** — started with the multiplies: `MULU`/`MULS` now
      `ConstToFtu(15)` → `AuEqualsFtu()` → the loop tests `AuZeroOnSixBits` (`auz`, the six low bits) and
      steps with `AuMinusOne()`, and `AuEqualsConsumed()` (`_au = _pc - 2`) puts the instruction's
