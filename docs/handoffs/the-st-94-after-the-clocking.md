@@ -145,6 +145,24 @@ both trees over, no foreign harness (`pgrep -f 'bin/.*net11.0/validation-harness
 So: the delta is inside `parent + 0.3 ms`, the absolute is the host's, and the row is the owner's to read.
 Not re-rolled for a green.
 
+### `scripts/validate.sh` — **FAIL, and it is `main`'s**
+
+The ticket's own verification block asks for `validate.sh` PASS. It reads **FAIL** on this branch at
+`check-blitter`:
+
+```
+ASSERTION 8 failed — IPL: a sample at 2081 is below the window (oldest held 227360, 221 overwritten)
+         (#43 rule 3; design/scheduler.md §4)
+   at ValueLog.OnAsked ← IndexAtOrAfter ← M68000.SampleIpl ← CheckInterruptAsync ← WaitForStop
+   at BlitterChecks.Bench.Run ← TheTimetable
+```
+
+Reproduced **identically** in a detached worktree at `origin/main` `19f255f` (`check-blitter` alone, same
+assertion, same three numbers), so it is the parent's and not this branch's: none of #94's code commits is in
+the sampling path. It is filed as **#193**, with the first step; the other 1 296 rows of the run are `ok`,
+including G5/G6 on the boot (desktop 786), G9's two typed boots, and G8 at 6.62 ms of a 6.68 budget. A red
+gate does not license a merge — that is the owner's to read with the table.
+
 ## 7. The next session
 
 `#87` — the address machine, and now a three-field ticket: `_pc`, `_opcodeAddress` and `_streamStart`, with
