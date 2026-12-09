@@ -12,7 +12,7 @@ git log --oneline -5
 git status --short          # empty
 ```
 
-Four commits, each graded on its own tree:
+Five commits, each graded on its own tree:
 
 | commit | what | what moved |
 |---|---|---|
@@ -20,6 +20,7 @@ Four commits, each graded on its own tree:
 | `2e909cb` | `comments(#94)` — the 18 findings to 0, comments only | nothing: the pair byte-identical, the guard empty |
 | `b944937` | `docs(#94)` — 122 members carry the manual's sentence and its § | nothing: the pair byte-identical |
 | `7dd6e7e` | `docs(#94)` — `design/cpu-silicon.md` §1 and §5 finished, `FINDINGS.md` row 95 | nothing |
+| `e095f0d` | `check(#94)` — the comments checker joins the interface row | the row now reads `comment-states 0 findings`; nothing else |
 
 ## 1. What the ticket asked for, and what it got
 
@@ -44,10 +45,11 @@ Four commits, each graded on its own tree:
 | members carrying a quotation and its § | Scripts 1 of 93, Instructions 0 of 29 | **93/93, 29/29** |
 | `comments-inventory --jobs 10` | the brief's reading: 0 red of 1 331, 2 not scripts (not re-measured here) | **0 red of 1 331**, 2 not scripts (`aff1`, `facb` — the illegal lines have no listing) |
 
-**The sharpest proof is not the unmoved pair.** Three of the four commits are comments and docs, so the
-question the ticket really asks is "did a comment repair move a statement?" — and the answer is the
-**code-line guard**: `git diff -U0 -- 'src/TheST.Machine/Cpu/*.cs'` minus the metadata lines and the `//`
-lines reads **empty** on all four commits. That is what says the 216 added lines landed inside comments.
+**The sharpest proof is not the unmoved pair.** Four of the five commits are comments, docs and one script
+row, so the question the ticket really asks is "did a comment repair move a statement?" — and the answer is
+the **code-line guard**: `git diff -U0 -- 'src/TheST.Machine/Cpu/*.cs'` minus the metadata lines and the
+`//` lines reads **empty** on every commit of the pass. That is what says the 216 added lines landed inside
+comments.
 Second is the checker's own file count, 13 rather than 10: the new clock file is a file the pass had to be
 right about from its first line.
 
@@ -116,15 +118,32 @@ The red is the instrument refusing, not a regression: the campaign moved the fra
 share a desktop window, and neither do their workloads (34 122.2 vs 37 650.5 pops). **The twelve-ticket G8
 delta is not measurable with this instrument.**
 
-### `scripts/cpu-shape-check.sh origin/main` — this ticket's parent (`19f255f`), stamp `runs/20261209T060409Z/shape`: **PASS**
+### `scripts/cpu-shape-check.sh origin/main` — this ticket's parent (`19f255f`), four runs
+
+Run 2 is the first with the checker in the interface row (that commit is `e095f0d`); runs 2–4 grade the same
+tree, so the series is the instrument's own spread.
+
+| run | stamp | G8 desktop deltas (three pairs) | median | frames median | row |
+|---|---|---|---|---|---|
+| 1 | `runs/20261209T060409Z/shape` | +0.10 / +0.11 / +0.00 | **+0.10 ms** | 6.66 ms | PASS |
+| 2 | `runs/20261209T061842Z/shape` | +0.10 / −0.10 / −0.11 | **−0.10 ms** | 6.80 ms | FAIL — absolute 6.80 above the 6.7 budget; **parent 6.76** |
+| 3 | `runs/20261209T062647Z/shape` | +0.06 / −0.04 / +0.09 | **+0.06 ms** | 6.76 ms | FAIL — absolute 6.76 above the 6.7 budget; **parent 6.75** |
+
+Every run carries the same four rows, all PASS:
 
 | verdict | measured | status |
 |---|---|---|
 | corpus mame | 317 500 / 317 500 state, 317 500 exact-clock, 127 files | PASS |
 | folds | `5d3389ce…` / `05ff0dc3…`, desktop executed 786 (779, sampled 788), 37 650.5 pops | PASS |
 | mono fold | `e0b21e33…` / `dc2c47a1…`, desktop 776, 7 162 780 instructions, 40 302.8 pops | PASS |
-| G8 | parent 6.86 / 6.50 / 6.55 vs child 6.72 / 6.61 / 6.66 ms over the run; on the desktop 6.28 / 6.10 / 6.12 vs 6.38 / 6.21 / 6.12 (390 vs 390 frames a side), deltas +0.10 / +0.11 / +0.00, median **+0.10 ms**, frames median 6.66 ms | PASS |
-| interface | `cpu-surface` PASS (frozen); `gen.py` Sync+Folded, Release build ok | PASS |
+| interface | `cpu-surface` PASS (frozen); **`comment-states` 0 findings**; `gen.py` Sync+Folded, Release build ok | PASS |
+
+The G8 series reads **+0.10 / −0.10 / +0.06 ms** on a desktop window of 390 frames a side and an identical
+workload (37 650.5 pops both sides). The sign flips twice, which is the instrument's floor, not a win or a
+regression; and the two absolute reds have the **parent** itself at 6.75–6.76 ms against a 6.7 ms budget —
+both trees over, no foreign harness (`pgrep -f 'bin/.*net11.0/validation-harness'` empty, `loadavg` 0.26).
+So: the delta is inside `parent + 0.3 ms`, the absolute is the host's, and the row is the owner's to read.
+Not re-rolled for a green.
 
 ## 7. The next session
 
