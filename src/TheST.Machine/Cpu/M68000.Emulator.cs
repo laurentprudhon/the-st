@@ -29,7 +29,7 @@ public sealed partial class M68000
     /// The emulator's interface (ADR 0015 §1, §6). Each member is documented as *not the part*: the
     /// chip has no such register, no such pin and no such counter, and none of them is graded.
     /// </summary>
-    public sealed class Instruments
+    public sealed partial class Instruments
     {
         readonly M68000 _cpu;
 
@@ -118,20 +118,8 @@ public sealed partial class M68000
         /// <summary>The bus cycle's state (§0.5, §8.2): `S0` idle, `S2` with the strobes asserted.</summary>
         public string BusState => _cpu.Pads.AS ? "S2" : "S0";
 
-        /// <summary>The exception entry's step (§6), empty outside an entry (the sequencer is #93's).</summary>
-        public string EntryStep => string.Empty;
-
-        /// <summary>The interrupt's disposition (§7), from the level the pads show against the mask.</summary>
-        public string Interrupt
-        {
-            get
-            {
-                int level = (_cpu.Pads.IPL2 ? 4 : 0) | (_cpu.Pads.IPL1 ? 2 : 0) | (_cpu.Pads.IPL0 ? 1 : 0);
-                if (level == 0) return "none";
-                int mask = (_cpu.I2 ? 4 : 0) | (_cpu.I1 ? 2 : 0) | (_cpu.I0 ? 1 : 0);
-                return level > mask || level == 7 ? "taken" : "masked";
-            }
-        }
+        // `EntryStep` and `Interrupt` are the exception logic's reads and live beside it, in
+        // M68000.Exception.cs (#93): they report the entry's own state and the acknowledge's answer.
 
         // ---- the syntax (the manual's own spelling, tutorial §5) --------------------------------
 
@@ -320,6 +308,12 @@ public sealed partial class M68000
 
         /// <summary>The vector whose frame was written (2/3 are the group-0 frames).</summary>
         public int LastFrameVector { get; internal set; }
+
+        /// <summary>
+        /// Every step of an exception entry, in order, as the entry's own states name them — the
+        /// `--trace` witness for the entry (§1.1). `internal`, so ADR 0015 §1's surface does not grow.
+        /// </summary>
+        internal Action<M68000.EntryState>? EntryObserver { get; set; }
 #endif
     }
 

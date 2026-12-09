@@ -138,24 +138,27 @@ public sealed partial class M68000
     // beside it, and SSW is a word of its own.
 
     /// <summary>
-    /// `INL` — the pending interrupt level (3 bits), latched from `IPL0–IPL2` at the boundary, which is
-    /// when this core looks at the pins. The part holds them continuously; the value at the boundary is
-    /// the only one any consumer here can see, and the STOP wait's second sample reads it too (§7).
+    /// `INL` — the pending interrupt level (3 bits), latched by the boundary's sample of `IPL0–IPL2`
+    /// (`SampleIpl`): the level the pads carried at the sampling instant. The part holds the pads
+    /// continuously; this latch is what every consumer here reads, and the STOP wait's sample is the
+    /// same one (§7). Level 7's transition into the level is latched beside it (`_iplEdge`).
     /// </summary>
     int _inl;
 
     /// <summary>
     /// `TPEND` — trace pending: `T` was set when an instruction completed, so an exception is owed at the
-    /// boundary (§5.3, §7). Written where the boundary reads `T`; taking the exception is #93's.
+    /// boundary (§5.3, §7). Written where the boundary reads `T`, cleared when the entry takes the trace
+    /// (#93); the trace bit itself is the handler's to clear.
     /// </summary>
     bool _tpend;
 
     /// <summary>
     /// `SSW` — the microinstruction's bus-status word, saved into a group-0 frame so a faulting
     /// instruction can be resumed or diagnosed (§5.3, §9). The die latches it per microinstruction; here
-    /// the frame is what writes it (`ComposeSsw`), and the frame reads it (`BusStatusWord`).
+    /// the frame is what writes it (`ComposeSsw`) and what reads it (`BusStatusWord`), and the type is
+    /// `Ssw` — the word plus the five class bits named after the patent (#93).
     /// </summary>
-    ushort _ssw;
+    Ssw _ssw;
 
     // ---- the special units of the DATA section (§5.2, §6.2) --------------------------------
     // The Data section holds the ALU proper and, beside it, the two units that *encode* rather than

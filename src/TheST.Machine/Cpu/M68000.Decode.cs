@@ -1049,7 +1049,7 @@ public sealed partial class M68000
                 Family.Trap => (ExceptionVector)((int)ExceptionVector.Trap + (opcode & 0xF)),
                 Family.Divu or Family.Divs => ExceptionVector.DivideByZero,
 
-                // the classes each script itself refuses (its `EnterExceptionAsync` arm)
+                // the classes each script itself refuses (its `RaiseException` arm)
                 Family.Jmp or Family.Jsr =>
                     ControlTransferEaEncoded(opcode) ? ExceptionVector.None : ExceptionVector.Illegal,
                 Family.Movem =>

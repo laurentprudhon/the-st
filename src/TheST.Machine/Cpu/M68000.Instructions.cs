@@ -39,7 +39,8 @@ public sealed partial class M68000
         if (entry.Ty is AddressSource.A0)
         {
             Claim("trap:ioc");
-            return EnterExceptionAsync((int)Decode.Vector(op), 0);
+            RaiseException((int)Decode.Vector(op));
+            return default;      // no family state runs: the boundary takes the request
         }
 
         // The *word* forms of the two-operand ALU families — with line 0's word immediates and line 5's
@@ -71,13 +72,13 @@ public sealed partial class M68000
             case 0x8: return Line8Async(op);
             case 0x9: return Line9Async(op);
             // $A and $F are not handlers: the decode answers `Illegal`, the part raises 10 and 11
-            case 0xA: return EnterExceptionAsync((int)Decode.Vector(op), 0);
+            case 0xA: RaiseException((int)Decode.Vector(op)); return default;
             case 0xB: return LineBAsync(op);
             case 0xC: return LineCAsync(op);
             case 0xD: return LineDAsync(op);
             // line E is the shifts and nothing else (`IsScriptedShift`)
             case 0xE: Claim("script:shift"); return LineEAsync(op);
-            default: return EnterExceptionAsync((int)Decode.Vector(op), 0);
+            default: RaiseException((int)Decode.Vector(op)); return default;
         }
     }
 
@@ -594,7 +595,11 @@ public sealed partial class M68000
         // frame afterwards carried a word the 68000 does not push: the first BIOS trap read its
         // argument two bytes high (a0 = $74CA0000 instead of $000074CA) and the ROM panicked at
         // _getmpb, about 170 frames into the boot.
-        if (Decode.IsMoveFromCcr(op)) return EnterExceptionAsync((int)Decode.Vector(op), 0);
+        if (Decode.IsMoveFromCcr(op))
+        {
+            RaiseException((int)Decode.Vector(op));
+            return default;      // 68010+ — the boundary takes vector 4
+        }
 
         // scripted (M68000.Scripts.cs): NOT/CLR/NEG/NEGX/TST .l — one RMW block (nnml1 -> nnml2 ->
         // morw2, or tsml1/tsml2 for TST), which is where the table had nothing to charge: CLR.l's
@@ -677,7 +682,7 @@ public sealed partial class M68000
                     return;
                 }
 
-                await EnterExceptionAsync((int)Decode.Vector(op), 0);   // MOVE from CCR is 68010+
+                RaiseException((int)Decode.Vector(op));   // MOVE from CCR is 68010+
                 return;
             }
 
@@ -831,7 +836,7 @@ public sealed partial class M68000
                 return;
         }
 
-        await EnterExceptionAsync((int)Decode.Vector(op), 0);   // illegal / unimplemented
+        RaiseException((int)Decode.Vector(op));   // illegal / unimplemented
     }
 
 
@@ -924,7 +929,7 @@ public sealed partial class M68000
 
         if (Decode.IsTrap(op))   // TRAP #n
         {
-            await EnterExceptionAsync((int)Decode.Vector(op), 0);
+            RaiseException((int)Decode.Vector(op));
             return;
         }
 
@@ -995,7 +1000,7 @@ public sealed partial class M68000
             return;
         }
 
-        await EnterExceptionAsync((int)Decode.Vector(op), 0);
+        RaiseException((int)Decode.Vector(op));
     }
 
     // ---- line 5: ADDQ/SUBQ, Scc, DBcc ------------------------------------------------------

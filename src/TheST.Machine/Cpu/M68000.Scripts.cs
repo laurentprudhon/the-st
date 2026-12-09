@@ -239,7 +239,7 @@ public sealed partial class M68000
         if (reg == 4)                                      // imm32 — e#l1, e#w1
         {
             //   ours: both reads are `FetchAsync`, and neither is preceded by a `BeginFetchState()` — a
-            //   fault inside an immediate read is a fetch fault, whose frame `EnterExceptionAsync`
+            //   fault inside an immediate read is a fetch fault, whose frame the entry (`RaiseException`)
             //   takes from `_au`, so the counter `e#w1`'s `m_pc = m_au` names is not consulted here;
             //   `ReadLongImmediateAsync` states the same pair with the call.
             //
@@ -3137,7 +3137,7 @@ public sealed partial class M68000
             }
 
             default:                                           // (An)+, -(An), Dn… : not a JMP encoding
-                await EnterExceptionAsync((int)Decode.Vector(op), 0);
+                RaiseException((int)Decode.Vector(op));
                 return;
         }
 
@@ -3265,7 +3265,7 @@ public sealed partial class M68000
             }
 
             default:                                           // Dn, (An)+, -(An), #imm : not a JSR encoding
-                await EnterExceptionAsync((int)Decode.Vector(op), 0);
+                RaiseException((int)Decode.Vector(op));
                 return;
         }
 
@@ -3649,7 +3649,7 @@ public sealed partial class M68000
                     default:                                   // imm16 — e#w1, one read in the stream
                         //   ours: one read, and no `BeginFetchState()` before it — the fault this
                         //   fetch can take is a fetch fault, whose frame is `_au`'s
-                        //   (`EnterExceptionAsync`). `MOVE.b #,Dn` expands this same state (`--op
+                        //   (the entry `RaiseException` asks for). `MOVE.b #,Dn` expands this same state (`--op
                         //   103c`).
                         //
                         // e#w1 (0ea)  m_aob = m_au; m_pc = m_au; set_16h(m_at, m_dbin);
@@ -3936,7 +3936,7 @@ public sealed partial class M68000
             // dvur2 (0e3)  m_ftu = m_sr; m_au = m_pc - 2                                              2
             // dvur3 (217)  m_sr = (m_sr & ~SR_T) | SR_S; update_user_super(); update_interrupt()
             //              m_pc = m_au; alu_and(m_au, 0xffff); m_au = m_da[16] - 2                    2
-            await EnterExceptionAsync((int)Decode.Vector(op), 0);
+            RaiseException((int)Decode.Vector(op));
             return;
         }
 
@@ -4193,7 +4193,7 @@ public sealed partial class M68000
             // dvur2 (0e3)  m_ftu = m_sr; m_au = m_pc - 2                                              2
             // dvur3 (217)  m_sr = (m_sr & ~SR_T) | SR_S; update_user_super(); update_interrupt()
             //              m_pc = m_au; alu_and(m_au, 0xffff); m_au = m_da[16] - 2                    2
-            await EnterExceptionAsync((int)Decode.Vector(op), 0);
+            RaiseException((int)Decode.Vector(op));
             return;
         }
 
@@ -4659,7 +4659,7 @@ public sealed partial class M68000
         // trap9 (11c)  (no statement of its own: the `n 2` the vector's read is followed by)          2
         if (outOfRange)
         {
-            await EnterExceptionAsync((int)Decode.Vector(op), 0);   // chkr2 branches straight to the trap
+            RaiseException((int)Decode.Vector(op));   // chkr2 branches straight to the trap
             return;
         }
 
@@ -4668,7 +4668,7 @@ public sealed partial class M68000
         await IdleAsync();
         if (negative)
         {
-            await EnterExceptionAsync((int)Decode.Vector(op), 0);
+            RaiseException((int)Decode.Vector(op));
             return;
         }
 
@@ -5675,7 +5675,7 @@ public sealed partial class M68000
         // `state_illegal_df`).
         if (mode is 0 or 1 or 3 || (mode == 7 && reg >= 2))
         {
-            await EnterExceptionAsync((int)Decode.Vector(op), 0);
+            RaiseException((int)Decode.Vector(op));
             return;
         }
 
@@ -5965,7 +5965,7 @@ public sealed partial class M68000
         // refuses.
         if (mode is 0 or 1 or 4)
         {
-            await EnterExceptionAsync((int)Decode.Vector(op), 0);
+            RaiseException((int)Decode.Vector(op));
             return;
         }
 
@@ -6397,7 +6397,7 @@ public sealed partial class M68000
         {
             // an address register is not a data EA, and no script in the ROM decodes this form —
             // the part raises vector 4 (MAME's table has no entry; the corpus carries no record)
-            await EnterExceptionAsync((int)Decode.Vector(op), 0);
+            RaiseException((int)Decode.Vector(op));
             return;
         }
 
@@ -6504,7 +6504,7 @@ public sealed partial class M68000
             // address 0 and the three mode-7 classes answered `m_pc` — so the instruction read low
             // memory and stored the negate of what it found there. The part raises vector 4, which
             // is `TAS`'s mode 1 one encoding over (row 81's finding).
-            await EnterExceptionAsync((int)Decode.Vector(op), 0);
+            RaiseException((int)Decode.Vector(op));
             return;
         }
 
@@ -6818,7 +6818,7 @@ public sealed partial class M68000
             // table, and no record in either corpus. Through `EaAddressAsync` a register-direct mode
             // answered address 0 — so `LEA D0,A0` wrote 0 into an address register: `NBCD`'s and
             // `TAS`'s disease one block over, eight encodings wide.
-            await EnterExceptionAsync((int)Decode.Vector(op), 0);
+            RaiseException((int)Decode.Vector(op));
             return;
         }
 
@@ -6948,7 +6948,7 @@ public sealed partial class M68000
             // `adr16`, `adr32`, `dpc`, `dpci` (`4878`…`487b ffff`) — and the four modes it shares
             // with `SWAP`/`EXT` are not among them: no ROM script, no MAME entry, no corpus record.
             // The handler pushed address 0 for them (`EaAddressAsync`'s register-direct answer).
-            await EnterExceptionAsync((int)Decode.Vector(op), 0);
+            RaiseException((int)Decode.Vector(op));
             return;
         }
 
@@ -7323,7 +7323,7 @@ public sealed partial class M68000
     /// entry's first state (4 + the frame).
     /// <para>
     /// The trap path's `trpv3` read is the one statement this core does not issue: the instruction's
-    /// read at `m_aob`, before the frame, where <see cref="EnterExceptionAsync"/> charges the entry's
+    /// read at `m_aob`, before the frame, where <see cref="RaiseException"/>'s entry charges the
     /// own `n 4` instead. Both are 4 clocks, and the file is exact on both columns either way (34
     /// clocks on all 1 250 trap records) — but the trace separates them, and the record's first
     /// transaction is that read. `chkr2`'s trap is the same entry (`trap1`…`trap9`, pasted once in
@@ -7349,7 +7349,7 @@ public sealed partial class M68000
         //
         // trpv3 (022)  m_sr = (m_sr & ~SR_T) | SR_S; update_user_super(); update_interrupt()
         //              m_au = m_da[16] - 2; alu_and(m_pc, 0xffff); read at m_aob                      4
-        await EnterExceptionAsync((int)Decode.Vector(op), 0, leadingReadAt: _au + 2);
+        RaiseException((int)Decode.Vector(op), leadingReadAt: _au + 2);
     }
 
     /// <summary>
