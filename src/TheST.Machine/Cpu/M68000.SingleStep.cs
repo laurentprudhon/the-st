@@ -149,6 +149,7 @@ public sealed partial class M68000
             cpu.SetFtu(opcode);
             cpu.Emulator.Observer?.Invoke(cpu.Clock, opcode, cpu._au - 2);
             await cpu.ExecuteAsync(opcode);
+            await cpu.TakePendingExceptionAsync();   // the boundary's `A0`, exactly as the machine's loop takes it
 
             if (!cpu._flowTransferred)
             {

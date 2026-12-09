@@ -12,16 +12,11 @@ public sealed partial class M68000
     /// <summary>The number of significant bits of a quotient — a divide's own clock counts them.</summary>
     static int BitLength(uint value) => value == 0 ? 0 : 32 - System.Numerics.BitOperations.LeadingZeroCount(value);
 
-    async SimTask ExecuteAsync(ushort op)
+    SimTask ExecuteAsync(ushort op)
     {
         Emulator.ExecutingWord = op;
         Emulator.InInstruction = true;
-        await DispatchInstruction(op);
-
-        // the boundary's own selection (§7): `A0` replaces `A1` when the script raised an exception, and
-        // the entry's first state runs before the instruction's closing steps — the position the scripts'
-        // own `EnterExceptionAsync` used to hold. `A1` is the instruction that just ran.
-        await TakePendingExceptionAsync();
+        return DispatchInstruction(op);
     }
 
     SimTask DispatchInstruction(ushort op)

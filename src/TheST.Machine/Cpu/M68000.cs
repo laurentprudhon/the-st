@@ -1383,6 +1383,11 @@ public sealed partial class M68000 : Chip
             SetFtu(opcode);
             Emulator.Observer?.Invoke(Clock, opcode, _au - 2);
             await ExecuteAsync(opcode);
+
+            // the boundary's own selection (§7): `A0` replaces `A1` when the script raised an exception,
+            // and the entry's first state runs before the instruction's closing steps — the position the
+            // scripts' own `EnterExceptionAsync` used to hold. `A1` is the instruction that just ran.
+            await TakePendingExceptionAsync();
             Emulator.InInstruction = false;
 
             // the closing steps: an instruction that fell through fetches its last word here. A
