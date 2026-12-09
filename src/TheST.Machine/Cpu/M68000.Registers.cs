@@ -18,13 +18,13 @@
 //   · **No time here.** A duration is not storage: its name carries its unit and it may live only in
 //     `M68000.Emulator.cs` (ADR 0015 §5.1). A script's charge is a local in the script's frame.
 //
-// What is deliberately *not* here: the prefetch queue's bookkeeping (`_streamStart`, `_opcodeAddress`,
-// `_trailingFetched`, `_queueShort`, `_freePop` — the pipeline's position itself is derived, `FetchPosition`),
-// which is the queue's software bookkeeping, not latches the patents name. `_own` and `_eaCharged` — a
-// duration and a "has happened" bit — are gone with `M68000.Timing.cs` (#90): a charge is a local in
-// the script's frame, and the address machinery's one idle is the position of the blocks that spend it.
-// `PC` *is* here: it is one of the register file's own cells
-// (§5.2), and the queue's positions are expressions over it, not counters beside it.
+// What is deliberately *not* here: the prefetch queue's bookkeeping (`_trailingFetched`,
+// `_queueShort`, `_freePop` — the pipeline's position itself is derived, `FetchPosition`), which is the queue's software bookkeeping, not latches the patents name. `_own` and
+// `_eaCharged` — a duration and a "has happened" bit — are gone with `M68000.Timing.cs` (#90): a charge
+// is a local in the script's frame, and the address machinery's one idle is the position of the blocks
+// that spend it. **The program counter is not a cell of its own**: `AU` is the hardware's counter and
+// `PC` reads it, and where the die's `m_pc` had to be kept for a frame the fetch state says so
+// (`CopyAuToPc` → `FrameSavesOnFetch`, #87).
 // ============================================================================================
 
 namespace TheST.Machine.Cpu;
@@ -60,16 +60,6 @@ public sealed partial class M68000
     /// </summary>
     uint _au;
 
-    /// <summary>
-    /// `PC` — the program counter register, one cell of the register file (§5.2 lists it among the
-    /// twenty-one 32-bit registers; `AU` is the adder beside it). It is **`AU`'s registered copy**:
-    /// the die writes it at the states that name `m_pc = m_au` — a fetch state, a jump's refill — and the
-    /// decode pins it in between, so its value is where the instruction stream has been fetched up to,
-    /// which is what a group-0 frame saves (§9). It is *not* the boundary view: at a boundary the two
-    /// cells differ by the pipeline's depth, which is why `PC` reads `_au` and the frames read this.
-    /// </summary>
-    uint _pc;
-
     /// <summary>`PSW` — the status word (tutorial §1.2). `SR` and `CCR` are views over it.</summary>
     ushort _sr;
 
@@ -91,8 +81,11 @@ public sealed partial class M68000
     bool _ircValid;
 
     /// <summary>
-    /// `AT` — the address temporary: the address of the word in `IR` (what a group-0/2 frame saves) and,
-    /// at a jump, the target the stream is abandoning itself for.
+    /// `AT` — the address temporary: **the instruction's own address**, declared at the boundary by the
+    /// decode (`AtEqualsConsumed`, the die's `m_at = m_au` in its entry states). It is what a group-1/2
+    /// frame's "instruction's own address" and every PC-relative base read; a loop latches the position
+    /// it is about to spend in it (`AtEqualsAu`) and restores it at its exit; and at a jump it is where
+    /// the abandoned stream stood.
     /// </summary>
     uint _at;
 

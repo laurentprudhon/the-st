@@ -299,6 +299,8 @@ public sealed partial class M68000
 
         public uint LastFramePcCounter { get; internal set; }
 
+        /// <summary>`AT` — the instruction's own address (the temporary the decode declared), not the
+        /// address of the word in `IR`: #87 moved the reading with the register.</summary>
         public uint LastFrameIrAddress { get; internal set; }
 
         /// <summary>Whether the instruction had fetched a word of its own, and whether its trailing fetch ran.</summary>

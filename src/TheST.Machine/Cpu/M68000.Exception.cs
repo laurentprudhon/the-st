@@ -336,10 +336,8 @@ public sealed partial class M68000
             // word before the one that failed, unless the script says where `m_pc` stood at that instant
             // (`FrameSavesOnFetch`: a jump's target, or the boundary's word)
             uint returnPc = group0
-                ? _faultIsFetch
-                    ? _frameFetchPcDeclared ? _frameFetchPc : _au
-                    : _pc
-                : SavesInstructionAddress(vector) ? _opcodeAddress : _au;
+                ? _frameFetchPcDeclared ? _frameFetchPc : _faultIsFetch ? _au : _at + 2
+                : SavesInstructionAddress(vector) ? _at : _au;
 
 #if DEBUG
             // the frame's program counter, measured rather than assumed (#76): the MAME corpus decides it,
@@ -348,7 +346,7 @@ public sealed partial class M68000
             Emulator.LastFrameFetchPointer = FetchPosition;
             Emulator.LastFramePcCounter = _au;
             Emulator.LastFrameIrAddress = _at;
-            Emulator.LastFrameRefetched = FetchPosition != _streamStart;
+            Emulator.LastFrameRefetched = StreamMoved;
             Emulator.LastFrameTrailing = _trailingFetched;
             Emulator.LastFrameVector = vector;
 #endif

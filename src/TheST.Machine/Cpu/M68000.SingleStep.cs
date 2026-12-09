@@ -75,8 +75,6 @@ public sealed partial class M68000
             cpu._ir = state.Prefetch1;
             cpu._ircValid = false;
             cpu._at = state.Pc;
-            cpu._pc = state.Pc + 2;
-            cpu._streamStart = cpu.BoundaryPosition;
             cpu._flowTransferred = false;
             cpu._trailingFetched = false;
             cpu._queueShort = false;
@@ -128,8 +126,7 @@ public sealed partial class M68000
             cpu.Emulator.ExecutingWord = opcode;
             cpu.Emulator.InInstruction = true;
             cpu._au += 2;
-            cpu._opcodeAddress = cpu._au - 2;
-            cpu._streamStart = cpu.FetchPosition;
+            cpu.AtEqualsConsumed();
             cpu._flowTransferred = false;
             cpu._trailingFetched = false;
             cpu._freePop = false;
@@ -168,7 +165,7 @@ public sealed partial class M68000
             // `RTE` has to resume
             if (cpu._stopped)
             {
-                cpu._au = cpu._opcodeAddress;
+                cpu._au = cpu._at;
             }
 
             // the boundary's sample of the queue (#87's derivation): the four columns are otherwise
@@ -181,7 +178,7 @@ public sealed partial class M68000
             cpu.Emulator.LastFrameFetchPointer = cpu.BoundaryPosition;
             cpu.Emulator.LastFrameIrAddress = cpu._at;
             cpu.Emulator.LastFrameTrailing = cpu._trailingFetched;
-            cpu.Emulator.LastFrameRefetched = cpu.BoundaryPosition != cpu._streamStart;
+            cpu.Emulator.LastFrameRefetched = cpu.StreamMoved;
 #endif
 
             // the prefetch's own address error, exactly as the machine's loop takes it

@@ -909,7 +909,7 @@ public sealed partial class M68000
     /// not from the next instruction" (§1.4).
     /// Where MAME's <c>m_pc</c> stands when an operand's read faults in an extension-addressed shape:
     /// <c>asr_adr16</c>'s first state and <c>asr_adr32</c>'s second are <c>m_pc = m_au</c> (the word
-    /// past the extension words, one behind the queue — <c>_fetchPointer - 2</c>), while
+    /// past the extension words, one behind the queue — <c>FetchPosition - 2</c>), while
     /// <c>aixl1</c> never moves it (the first extension word's own address, <c>opcode + 2</c>), and
     /// <c>(d16,An)</c>, <c>(An)</c>, <c>(An)+</c> and <c>-(An)</c> already frame what the core's own
     /// state leaves. Measured over <c>ASR.w</c> (83) and the three status files (412).
@@ -919,16 +919,16 @@ public sealed partial class M68000
         switch (mode)
         {
             case 4:                                            // the predecrement block's own `m_pc = m_au`
-                _pc = _opcodeAddress + 4;
+                FrameSavesOnFetch(_at + 4);
                 break;
             case 6:                                            // aixl1 — never moves `m_pc`
-                _pc = _opcodeAddress + 2;
+                FrameSavesOnFetch(_at + 2);
                 break;
             case 7 when reg <= 1:                              // adr16/adr32 — `m_pc = m_au` twice
-                _pc = _au;                                     // the position the shape's own reads left
+                FrameSavesOnFetch(_au);                         // the position the shape's own reads left
                 break;
             case 7:                                            // dpc/axpc — `m_pc` is the operand's own base
-                _pc = _opcodeAddress + 2;
+                FrameSavesOnFetch(_at + 2);
                 break;
         }
     }
@@ -2987,7 +2987,7 @@ public sealed partial class M68000
         await PushReturnAddressAsync(_au);                 // bsrw2 + bsrw3 — the latch is bsrw1's m_at
         if (_busFaulted) return;
 
-        long target = (long)_opcodeAddress + 2 + displacement;
+        long target = (long)_at + 2 + displacement;
         FrameSavesOnFetch((uint)target);                   // `b`: `m_pc = m_au` = the target
         await RefillAsync((uint)target);                   // malw3 then `b`/`mmrw3`: the target's pair
 
@@ -3051,7 +3051,7 @@ public sealed partial class M68000
         //
         // bbci1 (308)  m_t = !(m_sr & SR_Z); m_au = m_pc + ext32(m_ftu)                               2
         // bbcw1 (068)  m_t = !(m_sr & SR_Z); m_au = ext32(m_dbin) + m_pc                              2
-        long target = (long)_opcodeAddress + 2 + displacement;
+        long target = (long)_at + 2 + displacement;
 
         if (Branch(BranchCondition.Cc).Level)
         {
@@ -3070,7 +3070,7 @@ public sealed partial class M68000
             // it saves the extension word's own address (`opcode + 2`), not the word behind the queue
             // — the one measured record of the family (a rel16 branch to an odd address, saved
             // `00de2886` for an opcode at `00de2884`)
-            FrameSavesOnFetch(_opcodeAddress + 2);
+            FrameSavesOnFetch(_at + 2);
             await RefillAsync((uint)target);              // bbci3 then `b`/`mmrw3`: the target's pair
             if (_busFaulted)
             {
@@ -3182,7 +3182,7 @@ public sealed partial class M68000
 
             case 7 when reg == 2:                              // jmp_dpc — jmpd1, then the same bbci3
                 await IdleAsync();
-                target = (long)_opcodeAddress + 2 + (short)await JumpWordAsync(0);
+                target = (long)_at + 2 + (short)await JumpWordAsync(0);
                 break;
 
             case 7 when reg == 3:                              // jmp_dpci — jmpx0..jmpx3 off the counter
@@ -3190,7 +3190,7 @@ public sealed partial class M68000
                 await IdleAsync(2);
                 ushort extension = await JumpWordAsync(0);
                 await IdleAsync(4);
-                target = (long)_opcodeAddress + 2
+                target = (long)_at + 2
                          + ExtensionDisplacement(extension) + IndexValue(extension);
                 break;
             }
@@ -3207,7 +3207,7 @@ public sealed partial class M68000
         // bbci3 (0c5)  m_aob = m_au; m_au = m_au + 2; read at m_aob                                   4
         // jmal2 (2b3)  m_aob = merge_16_32(high16(m_at), m_dbin);
         //              m_au = merge_16_32(high16(m_at), m_dbin) + 2; read at m_aob                    4
-        FrameSavesOnFetch(_opcodeAddress + 2);
+        FrameSavesOnFetch(_at + 2);
         ushort first = await ReadTargetAsync(address);
         if (_busFaulted)
         {
@@ -3311,7 +3311,7 @@ public sealed partial class M68000
 
             case 7 when reg == 2:                              // jsr_dpc — jsrd1, then jsrd2
                 await IdleAsync();
-                target = (long)_opcodeAddress + 2 + (short)await JumpWordAsync(0);
+                target = (long)_at + 2 + (short)await JumpWordAsync(0);
                 break;
 
             case 7 when reg == 3:                              // jsr_dpci — jsrx0..jsrx3 off the counter
@@ -3319,7 +3319,7 @@ public sealed partial class M68000
                 await IdleAsync(2);
                 ushort extension = await JumpWordAsync(0);
                 await IdleAsync(4);
-                target = (long)_opcodeAddress + 2
+                target = (long)_at + 2
                          + ExtensionDisplacement(extension) + IndexValue(extension);
                 break;
             }
@@ -3604,7 +3604,7 @@ public sealed partial class M68000
     /// `(xxx).w`, `opcode + 6` for `(xxx).l` — the same +2 the old handlers were high by on all 1 459
     /// faulting records.
     /// </summary>
-    void FrameSavesFirstExtensionWord() => _pc = _opcodeAddress + 2;
+    void FrameSavesFirstExtensionWord() => FrameSavesOnFetch(_at + 2);
 
     /// <summary>
     /// "An addressing mode is a rule for computing an effective address" (§3).
@@ -3846,7 +3846,10 @@ public sealed partial class M68000
         // sixteen rotates it gives are the multiply's sixteen bits. (Found by brute force against the
         // corpus's clocks: no vendored file sets it, and 15 is the value that reproduces every
         // non-faulting record.) The adder is free here because a loop forms no address and issues no
-        // fetch; `AuEqualsConsumed()` at the exit puts the instruction's own position back.
+        // fetch, and `AT` holds the position the loop is about to spend (the die's `mulr1` is
+        // `m_aob = m_au; m_ir = m_irc; ...; m_at = m_au; m_au = ext32(m_ftu)`) so `AuEqualsAt()` at the
+        // exit puts it back.
+        AtEqualsAu();
         FtuConstant(15);
         AuEqualsFtu();
 
@@ -3908,10 +3911,9 @@ public sealed partial class M68000
             // the loop's head, which is why the branch cost no statement of its own.
         }
 
-        // the adder was the counter; the instruction's position comes back from the PC register, which the
-        // loop left alone (it fetches nothing) — the one statement that makes `B1` possible before the
-        // full split
-        AuEqualsConsumed();
+        // the adder was the counter; the position it is about to give back is the one `mulr1` latched
+        // in `AT` — the loop issues no fetch, so nothing else moved it
+        AuEqualsAt();
 
         // mulm6 — the pair read whole is the product: the high half is the accumulator, the low half what
         // is left of the multiplier (which is why the product's low sixteen bits were never a separate
@@ -4282,9 +4284,8 @@ public sealed partial class M68000
         // die loads it from the field register (`m_au = merge_16_32(0, m_ftu) + 1`, the constants ROM's
         // 15 plus the one bit the sixteen quotient bits need), exactly as DIVU does. `AT` keeps the
         // position while the adder counts (`m_pc = m_au` at `dvs02` is the die's own latch; on this
-        // tree the fetch state's copy is not yet writable — see the plan §8 item 3 — so the latch is
-        // the measured equivalent DIVU uses), because this family's trailing fetch comes *after* the
-        // loop and `_pc` therefore does not hold the consumed position.
+        // tree it is `AtEqualsAu()`), because this family's trailing fetch comes *after* the loop, so
+        // the fetch state's own declaration is not the consumed position.
         //
         //   ours: `dvs05` is this same block with `m_alub = m_aluo` already spent — the
         //   negative-divisor branch above does that half — so both lines sit above the one group.
@@ -4659,8 +4660,8 @@ public sealed partial class M68000
     /// counter. Its adder traffic is a net-zero transfer pair: <c>chkr1</c> steps it down one word
     /// (<c>m_au = m_au - 2</c>) and <c>chkr2</c> takes the fetch-state copy and steps it back
     /// (<c>m_pc = m_au; m_au = m_au + 2</c>), which is the counter the trap's frame is built from.
-    /// Our script expresses no adder arithmetic at all and the frame's counter is <c>_pc</c>'s, which
-    /// the corpus measures directly: 2 500/2 500 state and exact-clock, with **both** paths present —
+    /// Our script expresses no adder arithmetic at all and the frame's counter is the fetch state's own
+    /// declaration (<see cref="FrameSavesFirstExtensionWord"/>), which the corpus measures directly: 2 500/2 500 state and exact-clock, with **both** paths present —
     /// 1 447 records carry vector 6 (the trap) and 1 053 vector 3 (an address error on a memory
     /// operand), so CHK's trap path is <em>not</em> latent, unlike the trace exception's.</para>
     /// </remarks>
@@ -4684,7 +4685,8 @@ public sealed partial class M68000
         // other form's bound is the addressing class's read above, `ReadWordSourceAsync`).
         //
         //   ours: no adder arithmetic, which is `chkr1`'s `m_au = m_au - 2` and `chkr2`'s `m_pc = m_au;
-        //   m_au = m_au + 2` — a net-zero transfer pair, and the trap's frame counter is `_pc`'s. And
+        //   m_au = m_au + 2` — a net-zero transfer pair, and the trap's frame counter is the fetch
+        //   state's declaration above. And
         //   the two source classes are one state each: a data register's bound is `chkr1`, which reads
         //   `m_da[ry]`; every other form's arrives in `m_dbin` from the addressing class's read above
         //   (`ReadWordSourceAsync`, `adrw2`), which is `chkm1` — the same state with the operand's home

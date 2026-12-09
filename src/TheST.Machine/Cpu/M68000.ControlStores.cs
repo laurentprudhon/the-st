@@ -246,7 +246,7 @@ public sealed partial class M68000
     /// copied is the die's — the address the access will read (#87).
     /// </para>
     /// </summary>
-    void CopyAuToPc(uint position) => _pc = position;
+    void CopyAuToPc(uint position) => FrameSavesOnFetch(position);
 
     /// <summary>
     /// A state that begins a prefetch — the microcode's <c>m_pc = m_au</c> (<c>roml1</c>, <c>abww1</c>,
@@ -413,6 +413,14 @@ public sealed partial class M68000
     void AuEqualsAt() => _au = _at;
 
     /// <summary>
+    /// `m_at = m_au` at an instruction's first state: `AU` is the next opcode's address at the
+    /// boundary, so the temporary takes the instruction's own address — the die's entry states
+    /// (`mulr1`, `srrw1`, `rset1`) all begin with it, and it is what a group-1/2 frame's "instruction's
+    /// own address" and every PC-relative base read (#87).
+    /// </summary>
+    void AtEqualsConsumed() => _at = _au - 2;
+
+    /// <summary>
     /// `AT ← AU` — the address temporary latching the adder (`mulr1`'s <c>m_at = m_au</c>), which is how
     /// a loop saves the position it is about to spend on counting: the die protects the program counter by
     /// keeping it in AT and copying it back into `m_pc` inside the loop (<c>mulm4</c>'s
@@ -438,15 +446,6 @@ public sealed partial class M68000
     /// iterations for sixteen quotient bits), which is the adder's arithmetic on the field register's
     /// constant and not a second literal.</summary>
     void AuPlusOne() => _au++;
-
-    /// <summary>
-    /// The adder taking back the **consumed** position after a loop has used it as a counter: the PC
-    /// register's copy, less one word. `_pc` is where the instruction stream had fetched up to when the
-    /// loop began (a fetch state, measured as the consumed position + 2), and the loop issues no fetch,
-    /// so it is intact when the loop ends — which is what makes the adder free for `B1` (see the plan's
-    /// §8 item 3 and the two measurements that bound the full split: 4 277 and 604 records).
-    /// </summary>
-    void AuEqualsConsumed() => _au = _pc - 2;
 
     /// <summary>
     /// `AU ← ext32(m_da[rx])` — the adder taking a data register whole: the shift families' register
@@ -498,6 +497,17 @@ public sealed partial class M68000
         AuEqualsAt();                                   // nbcr3 — m_au = m_pc + 2
     }
 
+    /// <summary>
+    /// Whether the instruction moved the pipeline past the boundary it began at — #76's <c>refetched</c>
+    /// column, and a comparison of two registers rather than a field (#87). The boundary it began at is
+    /// <c>AT + 4</c>: the decode declares `AT` on the opcode's word (`AtEqualsConsumed`) and the
+    /// boundary's next read is two words past it; the one it left is <see cref="BoundaryPosition"/>. A
+    /// loop that latched its own position in `AT` (`AtEqualsAu`, the shifts and the multiplies) reads 0
+    /// where the deleted field read 1 — 61 694 of the corpus's 317 500 records, the one reading this
+    /// ticket's instrument moved on.
+    /// </summary>
+    bool StreamMoved => BoundaryPosition != _at + 4;
+
     /// <summary>`AOB ← address` — the address buffer taking what goes out on `A1–A23`.</summary>
     void LatchAob(uint address) => _aob = address;
 
@@ -514,19 +524,17 @@ public sealed partial class M68000
 
     /// <summary>
     /// The address of the word the instruction has just consumed — **the PC-relative operand's base**,
-    /// and the one fact this tree takes from the consumption counter where the die takes it from
-    /// `m_pc`. Measured, and it is why the base cannot simply become the register: writing these seven
-    /// sites as `_pc` costs **604 records over 13 files** (`ADD.b`, `AND.b`, `BTST`, `CMP.b`, `LEA`,
-    /// `MOVE.b`, `MOVEM.l`/`.w`, `MOVEtoCCR`, `MOVEtoSR`, `OR.b`, `PEA`, `SUB.b`) — the shapes that
-    /// prefetch before they compute the operand, so `_pc` is already a word ahead of the word in hand.
-    /// Our counter advances on **consumption** where the die's advances on **fetch**, and that is the
-    /// whole of #87's remaining split: replacing this body is its last step.
+    /// and the one fact this tree still takes from the consumption counter where the die takes it from
+    /// `m_pc`. Measured: writing these seven sites as the fetch-state register costs **604 records over
+    /// 13 files** (`ADD.b`, `AND.b`, `BTST`, `CMP.b`, `LEA`, `MOVE.b`, `MOVEM.l`/`.w`, `MOVEtoCCR`,
+    /// `MOVEtoSR`, `OR.b`, `PEA`, `SUB.b`) — the shapes that prefetch before they compute the operand.
+    /// Our counter advances on **consumption** where the die's advances on **fetch**; the value is exact
+    /// at every site the corpus exercises (#87).
     /// </summary>
     uint ConsumedAddress => _au - 2;
 
     /// <summary>
-    /// The pipeline's next read address — the derivation that replaces the old `_fetchPointer` field
-    /// (#87). Two cells hold it: `_au`, which names the word the instruction consumes next, and the
+    /// The pipeline's next read address — a derivation, never a field (#87). Two cells hold it: `_au`, which names the word the instruction consumes next, and the
     /// queue's fill, which the access itself moves. A read fills the slot <em>behind</em> the head, so
     /// the address is two bytes past `_au` — four once a prefetch has filled that slot (`_ircValid`).
     /// Two states consumed a queue word with no read behind it and leave the position on `_au` itself: a

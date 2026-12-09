@@ -32,22 +32,15 @@ public sealed partial class M68000 : Chip
     // An instruction's extension words come out of the queue and what it fetches is its own word
     // count, so the queue's head trails the pipeline's position by a word. The position is **derived**
     // (`FetchPosition`/`BoundaryPosition`, M68000.ControlStores.cs) from the word the instruction
-    // consumes next and the queue's fill; `_at` (Registers) is the address of the word in IR.
+    // consumes next and the queue's fill; `_at` (Registers) is the instruction's own address, which the
+    // decode declares at the boundary, and nothing else writes it but the states that latch a position.
 
-    /// <summary>
-    /// The fetch pointer when the current instruction began: `_fetchPointer` still being this value says
-    /// the instruction has fetched no word of its own yet. It is #76's instrument, not a rule — the frame
-    /// columns of <c>cpu-tests --clocks</c> report it beside the frame's saved program counter, because
-    /// where MAME's pipeline puts its prefetch is what a MAME-true frame has to reproduce.
-    /// </summary>
-    uint _streamStart;
 
-    /// <summary>
-    /// The address of the instruction's own opcode word. A group-1/2 frame saves it for the illegal and
-    /// privilege exceptions (MAME's corpus, measured over 21 311 frames) and the address past the
-    /// instruction for `TRAP`/`TRAPV`/`CHK`/a divide — see `SavesInstructionAddress`.
-    /// </summary>
-    uint _opcodeAddress;
+    // The instruction's own address is not a field: `AT` is the address temporary the die's boundary
+    // leaves on the opcode's word (§5.3), so a group-1/2 frame's "instruction's own address" and every
+    // script's PC-relative base read it there (#87). A group-1/2 frame saves it for the illegal and
+    // privilege exceptions (MAME's corpus, measured over 21 311 frames) and the address past the
+    // instruction for `TRAP`/`TRAPV`/`CHK`/a divide — see `SavesInstructionAddress`.
 
     // a jump, a branch, a return or an exception entry refilled the queue at its target: the closing
     // steps belong to an instruction that fell through, so the loop skips them for this one
@@ -86,9 +79,10 @@ public sealed partial class M68000 : Chip
     /// it. MAME's <c>m_pc</c> at that instant is the script's own business: the <c>b</c>/<c>malw3</c> states
     /// put the jump's target there (<c>BSR</c> — 1 271 records, <c>saved − opcode</c> = the displacement), the
     /// <c>bbci3</c> state leaves the boundary's word (<c>JMP</c> — 911 records, +2 on every shape, whatever
-    /// the shape read to build its target). #76's rule (<c>_fetchPointer − 2</c>) stays the default because
-    /// that is what a fault inside an instruction's own trailing fetch measures, where <c>m_pc</c> has not
-    /// moved yet; a script that needs another number says so with <see cref="FrameSavesOnFetch"/>.
+    /// the shape read to build its target). The default is the fetch state's own declaration — a state's
+    /// <c>m_pc = m_au</c> is <see cref="CopyAuToPc"/>, and that is what a fault inside an instruction's own
+    /// trailing fetch measures, where <c>m_pc</c> has not moved yet; a script that needs another number
+    /// says so with <see cref="FrameSavesOnFetch"/>.
     /// </summary>
     uint _frameFetchPc;
 
@@ -829,11 +823,9 @@ public sealed partial class M68000 : Chip
     /// </summary>
     async SimTask<ushort> ReadProgramAsync(uint address)
     {
-        // the queue trails the fetch pointer by one word, which is the whole of the frame's rule:
-        // a group-0/2 frame saves the address of the word in IR, and it is set by the read, not by a
-        // subtraction on the counter
-        _at = address - 2;
-
+        // a read does not move `AT`: the temporary holds the instruction's own address, which the
+        // decode declared at the boundary (`AtEqualsConsumed`), and the states that need a position
+        // latch it themselves (`AtEqualsAu`) — #87's rule, measured over the corpus
         // the bus is owned in turns: AS stays negated while a grant is out (ADR 0019 §4)
         if (!Arbitration.OwnsBus)
         {
@@ -877,7 +869,6 @@ public sealed partial class M68000 : Chip
         if (!_ircValid)
         {
             uint address = FetchPosition;
-            _at = address - 2;
 
             // the bus is owned in turns: AS stays negated while a grant is out (ADR 0019 §4)
             if (!Arbitration.OwnsBus)
@@ -962,7 +953,6 @@ public sealed partial class M68000 : Chip
                 if (!_ircValid)
                 {
                     uint address = FetchPosition;
-                    _at = address - 2;
                     CopyAuToPc(address);
                     // the bus is owned in turns: AS stays negated while a grant is out (ADR 0019 §4)
                     if (!Arbitration.OwnsBus)
@@ -1084,7 +1074,6 @@ public sealed partial class M68000 : Chip
         }
 
         uint address = FetchPosition;
-        _at = address - 2;
         CopyAuToPc(address);                      // m_pc = m_au, the adder's position derived — see PrefetchAsync
 
         // the bus is owned in turns: AS stays negated while a grant is out (ADR 0019 §4)
@@ -1128,7 +1117,7 @@ public sealed partial class M68000 : Chip
         // statement wins (RTS/RTR/RTE's odd return address: 3 066 records; DBcc's 632 the other way).
         if (!_frameFetchPcDeclared)
         {
-            FrameSavesOnFetch(_pc);
+            FrameSavesOnFetch(_at + 2);
         }
 
         //   ours: the first read is `malw3`'s and the second `b`+`mmrw3`'s — one helper over three
@@ -1138,7 +1127,6 @@ public sealed partial class M68000 : Chip
         //
         // malw3 (1e1)  m_aob = m_au; m_movemr = m_dbin; m_pc = m_au; m_ftu = m_dbin; m_au = m_au + 2;
         //              read at m_aob                                                                  4
-        _at = target - 2;
         // the bus is owned in turns: AS stays negated while a grant is out (ADR 0019 §4)
         if (!Arbitration.OwnsBus)
         {
@@ -1161,8 +1149,9 @@ public sealed partial class M68000 : Chip
 
         _ird = r1.Data;
         uint second = target + 2;
-        _pc = second;
-        _at = second - 2;
+        // `b`'s second `m_pc = m_au` — the refill's two reads each move the die's program counter, so a
+        // fault inside the second one saves its own address (the first read's is the declaration above)
+        FrameSavesOnFetch(second);
         // the bus is owned in turns: AS stays negated while a grant is out (ADR 0019 §4)
         if (!Arbitration.OwnsBus)
         {
@@ -1199,9 +1188,9 @@ public sealed partial class M68000 : Chip
         _flowTransferred = true;
         _ird = first;
 
-        // `b`'s `m_pc = m_au` lands before `mmrw3`'s read, and the counter it names is the target's
-        // successor (a fault inside the read leaves it there, as the listing's order does)
-        _pc = target + 2;
+        // `b`'s `m_pc = m_au` is this read's own address — the declaration the listing's state makes
+        // before it reads — so a fault inside it saves `target + 2` and not the boundary's word
+        FrameSavesOnFetch(target + 2);
         _ir = await ReadProgramAsync(target + 2);
         if (_busFaulted)
         {
@@ -1275,8 +1264,6 @@ public sealed partial class M68000 : Chip
     /// </summary>
     async SimTask<ushort> ReadQueueWordAsync(uint address)
     {
-        _at = address - 2;
-
         // the bus is owned in turns: AS stays negated while a grant is out (ADR 0019 §4)
         if (!Arbitration.OwnsBus)
         {
@@ -1334,7 +1321,6 @@ public sealed partial class M68000 : Chip
         }
 
         _ircValid = false;
-        _pc = _au + 2;
         _busFaulted = false;
     }
 
@@ -1365,8 +1351,11 @@ public sealed partial class M68000 : Chip
             // started, so decoding costs no bus cycle of its own
             ushort opcode = _ird;
             AuPlusTwo();
-            _opcodeAddress = _au - 2;
-            _streamStart = FetchPosition;
+            // the instruction's own address, declared where the die's entry states declare it
+            // (`m_at = m_au`): `AU` is the next opcode's address at the boundary, so one word back is
+            // the word `IRD` holds. Every later reading of `AT` in this instruction is this value
+            // unless a state latches its own (`AtEqualsAu`) — #87
+            AtEqualsConsumed();
             _flowTransferred = false;
             _trailingFetched = false;
             _queueShort = false;
@@ -1427,7 +1416,7 @@ public sealed partial class M68000 : Chip
             Emulator.LastFrameFetchPointer = BoundaryPosition;
             Emulator.LastFrameIrAddress = _at;
             Emulator.LastFrameTrailing = _trailingFetched;
-            Emulator.LastFrameRefetched = BoundaryPosition != _streamStart;
+            Emulator.LastFrameRefetched = StreamMoved;
 #endif
 
             // the prefetch's own address error: the word the queue fetched after the instruction
