@@ -234,6 +234,9 @@ internal static class Program
                 return 1;
 #endif
 
+            case "check-resampler":
+                return ResamplerChecks.Run();
+
             case "make-disk":
                 return MakeDiskCommand.Run(args[1..]);
 
@@ -395,6 +398,10 @@ internal static class Program
                                                  instant — a store inside a chunk (injected, and
                                                  through the bus), and a Spectrum 512 raster of 80
                                                  writes a line compared pixel by pixel
+              check-resampler                    #184: the host seam — the committed block resampled
+                                                 from 250 kHz to the device's rate with Hatari's
+                                                 32.32 ratio, both rasters' counts, and a slow
+                                                 host's overrun dropped, resynchronised and counted
               make-disk PATH [--tracks N] [--sides N] [--sectors N]
                                                  #125: a fresh ST-format .st from the layout's own table —
                                                  the boot's drive with nothing to boot
@@ -403,10 +410,20 @@ internal static class Program
               boot [--frames N] [--inject] [--out DIR] [--image PATH] [--trace] [--frame-out PATH]
                    [--screen-out PATH] [--click X Y] [--ring] [--keep-frames] [--type TEXT]
                    [--type-frame N] [--layouts PATH] [--floppy PATH] [--monitor colour|mono]
+                   [--vdi-log PATH] [--watch SYM[,SYM]] [--peek ADDR:LEN]
                                                  the machine's own trace: EmuTOS to the GEM desktop;
                                                  --type types the host's characters at a fixed frame
                                                  boundary (the desktop + 20) and reads TOS's own ring
-                                                 back — G9 (#149)
+                                                 back — G9 (#149). The window ends 150 frames after the
+                                                 desktop's *paint* (its own `_evnt_multi`, #182), not
+                                                 after `_deskstart`, and the report counts the face the
+                                                 AES wrote: the bar's ten rows and the desktop's area,
+                                                 pixels neither palette 0 nor the pattern — #182.
+                                                 --vdi-log/--watch/--peek are #182's instruments: the
+                                                 VDI's own block at the routine (the caller's
+                                                 CONTRL/INTIN/PTSIN), any `.sym` names watched at their
+                                                 entry with the caller and the stack, and guest memory
+                                                 at the end of the run as words beside their ASCII.
               diff --a DIR --b DIR
                                                  compare two runs' digest streams: the first differing
                                                  batch, the instant it drained at, and each run's tail

@@ -102,15 +102,15 @@ public sealed record FrameBlock(
 /// </para>
 ///
 /// <para>
-/// <b>The stamps are two grids, and the snapshot says so instead of hiding it.</b> The block's frame is
-/// the machine frame — 640 000 ticks, 5 000 entries at 250 kHz, 20.000 ms (ADR 0001, §2 of
-/// <c>design/sound-path.md</c>). The picture's frame is the raster's — 313 lines of 2 048 ticks =
-/// **641 024**, the GSTMCU's vertical-sync period in the silicon
-/// (<c>research/gstmcu-silicon-implementation.md</c> §5.3: "313 lines of 512 clocks is 20.032 ms,
-/// 49.92 Hz"). The two agree for a run's first 148 pictures and then part company: the picture falls one
-/// frame behind every 626 (128.2 s), which is the 1 024-tick difference beating against the 640 000 grid.
-/// <c>check-view</c>'s grid row measures it against the design's own arithmetic; **#173** is the owner's
-/// question of which definition the machine's frame should carry.
+/// <b>One frame, on both halves, since #184.</b> The picture's frame is the raster's — 313 lines of 2 048
+/// ticks = **641 024**, the GSTMCU's vertical-sync period in the silicon
+/// (<c>research/gstmcu-silicon-implementation.md</c> §5.3) — or the SM124's 501 lines of 896 = **448 896**,
+/// and the block commits on the same one, from the same counter: <c>Sound</c> asks the System Control Unit
+/// for <c>RasterNow.LineTicks × Lines</c> and for <c>FrameStart</c>. This paragraph said the two stamps
+/// were two grids that part company after 148 pictures; they were, while the block turned over on
+/// <c>Ticks.Frame</c> and the picture on the raster's. The stamp is now the same instrument's answer on
+/// both halves, and <c>check-view</c> asserts the equality at frames 148, 149, 775 and 1 401 and on the
+/// SM124 after a mid-run <c>$FF8260</c>.
 /// </para>
 public sealed record FrameSnapshot(
     FrameRaster Raster,
@@ -121,8 +121,9 @@ public sealed record FrameSnapshot(
 {
     /// <summary>
     /// Whether the two halves name the same frame — their stamps are equal, so the picture is the one the
-    /// block's audio belongs to. True for a run's first frame; false thereafter while the two grids are
-    /// both in use, and by construction (1 024 ticks a frame), never by accident.
+    /// block's audio belongs to. True on **both** tubes since #184: the block commits on the raster the
+    /// picture commits on (`RasterNow.LineTicks × Lines`, origin `FrameStart`), so the equality is a
+    /// comparison of two instruments rather than a coincidence of one grid.
     /// </summary>
     public bool NamesSameFrame => Picture is { } picture && picture.FirstTick == Block.FirstTick;
 

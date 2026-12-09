@@ -1,5 +1,25 @@
 # 184 — the block follows the raster, and the hardware's 50 066-Hz family
 
+> **EXECUTED — 2026-12-08, and one item is the owner's.** Landed as `d5d376c` (the block commits on the
+> raster's frame), `f512499` (the board's 50 066-Hz family and its carried remainder), `39d7163` (the host
+> resampler and its counted drop), `fd1c19c` (the design's dated notes and the book's row) and `a136bc2`
+> (the resampler's rows in the gate's column), rebased onto #182's bless; `origin/main` is `a136bc2`.
+>
+> - **The gate is `runs/20261209T002059Z`, exit 0**: G8 6.38 ms a frame of 6.68 (6.00 on the desktop,
+>   `loadavg` 0.56), `check-view` **90** rows, `check-sound` **112**, `check-resampler` **9**. An earlier
+>   run of the same code (`runs/20261208T235541Z`) was red on G8 alone at 6.91 with the parent reading
+>   6.93–7.13 against the same budget under another session's load; both runs are on the ticket.
+> - **The pair, on the tip**: colour `5d3389ce… / 05ff0dc3…` — #182's blessed pair, **unmoved** — and mono
+>   `e0b21e33… / dc2c47a1…`, whose stream, instruction count, bus-cycle count and desktop frame are the
+>   parent's own. So **`EXPECT_MONO_DIGEST` `65a4ca59…` → `e0b21e33…` is the one constant the landing waits
+>   on, and the bless is the owner's**; until it lands `scripts/cpu-shape-check.sh`'s mono fold row is red
+>   on a tree whose behaviour did not move. The record is #184's comment of 2026-12-08 and its addendum.
+> - **Two corrections the brief's own text needed**, both recorded in the design rather than absorbed
+>   silently: the "250 331 Hz PSG grain" is `SCLK ÷ 32`, which is neither the hardware's PSG tick
+>   (`CLK2 ÷ 8` = 250 664) nor the model's (250 000), so the grain stays 250 kHz and the block's counts
+>   stay 5 008 / 3 507 (§4.2's dated note); and the colour fold **did not move at all**, because that
+>   raster's frame *is* `Ticks.Frame` — the brief expected both folds to move together.
+
 **Brief, 2026-12-08, host WSL (12th Gen i7-12700H, 20 cores).** Every reading below was **re-taken on the
 tip `903c127`** (`origin/main` = `db97504` + #186's two commits), in `/opt/data/the-st-wt/186-fetch-dates`,
 never inherited from the branch this file was first written on (`180-mono` at `568a266`). Since then

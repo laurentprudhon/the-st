@@ -195,12 +195,33 @@ EXPECT_MAME_FILES=127
 # rebase: **`bc8a5a3e… / 914d81a2…`**, desktop executed **776** (ten frames before colour: the high-res
 # path is cheaper), **6 080 058** instructions against 6 207 381. The colour pair is unmoved by #180 —
 # `6ab0d3ca… / 7e1efb50…`, desktop 786 — which is what the row beside this one still says.
-EXPECT_DIGEST=6ab0d3ca
-EXPECT_STREAM=7e1efb50
+# **Re-blessed 2026-12-08** for #182 ("bless the folds", the owner's word) — the boot's settle window
+# now counts from the desktop's own paint instead of `_deskstart`, so every run is 241 frames longer and
+# both pairs move by construction. **Nothing in the machine changed**: the CPU corpus is 317 500 / 317 500
+# both columns over 127 files, `check-picture`/`check-video`/`check-blitter`/`check-view`/`check-palette`
+# are the same rows, and `check-scu-trace`'s boot wake chain is unmoved.
+#
+# Why the window moved: `_deskstart` is the frame the AES hands the screen to the desktop app; the app then
+# spends 241 frames in TOS's own floppy timeouts (three probes of `A:` for `EMUDESK.INF` at 1.2–1.5 s each
+# on an empty drive — the NoDisk ruling, `design/disk-path.md` §5) before it draws. A window anchored on the
+# hand-over ended at 936, 87 frames before the first glyph, which is the whole of #182. It now counts from
+# the desktop's first `_evnt_multi` — paint finished, app waiting on the keyboard — and `run.state` carries
+# that frame as `paint_frame`.
+#
+# Measured on the merged tree (Debug, this host), the parent being the tree before the merge:
+#   colour  **5d3389ce… / 05ff0dc3…**, frames_run 1 177, desktop executed **786** (unmoved),
+#           paint 1 027, 7 332 834 instructions (+1 125 453), 26 335 955 batches, 37 650.5 pops a frame
+#           (2.49 a bus cycle, unchanged — the extra frames are the desktop's own idle start-up)
+#   mono    **65a4ca59… / dc2c47a1…**, frames_run 1 163, desktop executed **776** (unmoved),
+#           paint 1 013, 7 162 780 instructions, 30 768 637 batches, 40 302.8 pops a frame
+# `frames_to_desktop` is the row that did *not* move, and the screen the boot now dumps is the desktop's
+# face: `face_bar` 389 and `face_desktop` 1 307 against 0 and 72 before.
+EXPECT_DIGEST=5d3389ce
+EXPECT_STREAM=05ff0dc3
 EXPECT_DESKTOP=786
 # The mono fold's bar: the SM124 tube, `boot --monitor mono`. Same shape, its own numbers.
-EXPECT_MONO_DIGEST=bc8a5a3e
-EXPECT_MONO_STREAM=914d81a2
+EXPECT_MONO_DIGEST=65a4ca59
+EXPECT_MONO_STREAM=dc2c47a1
 EXPECT_MONO_DESKTOP=776
 G8_SLACK=0.3
 # The owner's word of 2026-12-05, "move the G8 gate to 6.66 ms (3 x realtime)": the child's median

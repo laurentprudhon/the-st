@@ -35,6 +35,14 @@ public static class Ticks
     /// </summary>
     public const long Frame = 313 * Line;
 
+    /// <summary>
+    /// The board's sound oscillator, `U303` — **8.010613 MHz**, the clock of the DMA audio divider, the
+    /// WD1772 and (through `CLK2`, a sixteenth of the 32.084988 MHz master) the PSG. It is **not** a
+    /// division of the 32 MHz master: 32.084988 / 8.010613 = 4.00531, which is why ADR 0001's
+    /// idealisation costs the sound path 0.133 % and why no sample rate divides this model's second.
+    /// </summary>
+    public const long Sclk = 8_010_613;
+
     /// <summary>A frame is 313 lines — exact, 626 half-lines, no rounding and no half-line left over.</summary>
     public const long LinesPerFrameTimes2 = 2 * Frame / Line;
 
@@ -68,34 +76,61 @@ public static class Clocks
 }
 
 /// <summary>
-/// One DMA sample rate. 32 000 000 / Hertz is the period in ticks — a whole number for the four rates
-/// ADR 0001 chose — but the frame is now the silicon's 641 024 ticks, so **no rate divides one frame**:
-/// the per-frame count is the hardware's own 1 001.6 / 500.8 / 250.4 / 125.2, and the exact span is five
-/// frames, 641 024 × 5 = 3 205 120 being a whole number of periods at every rate (5 008 / 2 504 / 1 252 /
-/// 626). The old roundness was ADR 0001's 20.000 ms trade, retired by the owner's 2026-12-06 ruling.
+/// One DMA sample rate: the board's `SCLK` over the divider's own divisor — 160 / 320 / 640 / 1 280 for
+/// 50 066 / 25 033 / 12 517 / 6 258 Hz (`hatari/src/dmaSnd.c:215-218`, `steemsse`'s `sound_freq
+/// INIT(50066)`; `research/memory-bus-slots.md`'s rate table).
+/// <para>
+/// **None of the four divides the oscillator or the frame**, so a period is a rational and not a whole
+/// number of ticks: 32 000 000 × 160 / 8 010 613 = **639.16 ticks a sample** at the top rate, 1 002.9
+/// words a 641 024-tick frame. The fraction is carried by <see cref="TicksFor"/> exactly — the MFP
+/// crystal's own mechanism (`MfpClock.TicksFor`, ADR 0001's revision of 2026-11-11) — so every instant
+/// stays an integer and a long series never drifts. Before #184 these were ADR 0001's round
+/// 6 250 / 12 500 / 25 000 / 50 000, exact on the idealised 8 MHz and 0.133 % slow in pitch and tempo.
+/// </para>
 /// </summary>
-public readonly record struct SampleRate(int Hertz)
+public readonly record struct SampleRate(int Divisor)
 {
-    /// <summary>Ticks between two samples (integer: the whole point of the idealised timebase).</summary>
-    public long TicksPerSample => Ticks.Second / Hertz;
+    /// <summary>Ticks a sample, as the exact fraction `(32 000 000 × Divisor) / 8 010 613`.</summary>
+    public long TicksNumerator => Ticks.Second * Divisor;
 
-    /// <summary>Samples in one frame, truncated: 641 024 ÷ ticks-per-sample is 1 001.6 at 50 kHz.</summary>
-    public long SamplesPerFrame => Ticks.Frame / TicksPerSample;
+    /// <summary>The fraction's denominator: the board's oscillator, `Ticks.Sclk`.</summary>
+    public long TicksDenominator => Ticks.Sclk;
 
-    /// <summary>Samples in five frames, where every rate is exact: 5 × 641 024 ÷ ticks-per-sample.</summary>
-    public long SamplesPerFiveFrames => (5 * Ticks.Frame) / TicksPerSample;
+    /// <summary>The rate rounded to the nearest hertz — 50 066 / 25 033 / 12 517 / 6 258.</summary>
+    public long Hertz => (Ticks.Sclk + (Divisor / 2)) / Divisor;
 
-    /// <summary>True when both divisions are exact — i.e. no accumulator is needed and no drift exists.</summary>
-    public bool IsExact => Ticks.Second % Hertz == 0 && (5 * Ticks.Frame) % TicksPerSample == 0;
+    /// <summary>Whole ticks between two samples, truncated — 639 at 50 066 Hz; the fraction is the accumulator's.</summary>
+    public long TicksPerSample => TicksNumerator / TicksDenominator;
+
+    /// <summary>
+    /// Whole oscillator ticks for <paramref name="count"/> further samples, carrying the remainder (in
+    /// 1/8 010 613 of a tick) in <paramref name="remainder"/> so a series of samples never drifts. The
+    /// caller keeps the remainder; this is the accumulator, in exact integer arithmetic.
+    /// </summary>
+    public long TicksFor(long count, ref long remainder)
+    {
+        long scaled = (count * TicksNumerator) + remainder;
+        remainder = scaled % TicksDenominator;
+        return scaled / TicksDenominator;
+    }
+
+    /// <summary>
+    /// How many samples complete inside <paramref name="ticks"/> — floored, exact. This is the count a
+    /// frame or a span of five carries; it is not a whole number per frame at any rate.
+    /// </summary>
+    public long SamplesIn(long ticks) => (ticks * TicksDenominator) / TicksNumerator;
+
+    /// <summary>False at every rate: the oscillator does not divide the second, and the frame not its period.</summary>
+    public bool IsExact => TicksNumerator % TicksDenominator == 0;
 }
 
-/// <summary>The four DMA sample rates (ADR 0001). 125/250/500/1 000 samples per frame, exactly.</summary>
+/// <summary>The four DMA sample rates — the board's dividers of its own 8.010613 MHz oscillator.</summary>
 public static class SampleRates
 {
-    public static readonly SampleRate Hz50k = new(50_000);  // 1 000 per frame
-    public static readonly SampleRate Hz25k = new(25_000);  //   500 per frame
-    public static readonly SampleRate Hz125k = new(12_500); //   250 per frame
-    public static readonly SampleRate Hz6250 = new(6_250);  //   125 per frame
+    public static readonly SampleRate Hz50k = new(160);   //  50 066 Hz, 639.16 ticks a sample
+    public static readonly SampleRate Hz25k = new(320);   //  25 033 Hz
+    public static readonly SampleRate Hz125k = new(640);  //  12 517 Hz
+    public static readonly SampleRate Hz6250 = new(1280); //   6 258 Hz
 
     public static readonly SampleRate[] All = [Hz50k, Hz25k, Hz125k, Hz6250];
 }

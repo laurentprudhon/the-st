@@ -56,7 +56,7 @@ public sealed class Machine
         // `SREQ`/`SLOAD` and the four-word FIFO. One chip, one coroutine — the design's own rule
         // (`design/sound-path.md` §1): the PSG, the requester, the Microwire controller and the LMC
         // share a timeline, so they share a chip, even though the pins sit on three packages.
-        Sound = new Sound(Engine, SoundId, "Sound");
+        Sound = new Sound(Engine, SoundId, "Sound", SystemControlUnit);
 
         // The keyboard link, as the board carries it: U201 (the keyboard's ACIA) and U200 (MIDI's),
         // both inside `Chips/Controllers` behind the IKBD's transposed program, the 120-cell matrix

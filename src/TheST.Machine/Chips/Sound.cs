@@ -152,11 +152,12 @@ public sealed class Sound : Chip
     // as this block (`design/sound-path.md` §2, §6.2–§6.3).
 
     /// <summary>
-    /// One entry per PSG tick — **5 008 in one frame** (641 024 ÷ 128, the GSTMCU's VBL period), exactly.
-    /// The count is no longer a round 5 000: ADR 0001's 20.000 ms frame was chosen for that roundness, and
-    /// the owner's ruling of 2026-12-06 (the frame is the silicon's VBL period) gives the exact
-    /// 641 024 ÷ 128 = 5 008 instead — still integral on the 250 kHz grid, which is the one grid the
-    /// sound must stay exact on.
+    /// One entry per PSG tick, and the buffers are sized to the **widest** raster: 641 024 ÷ 128 =
+    /// **5 008 entries** on the colour raster, 448 896 ÷ 128 = **3 507** on the SM124's. The published
+    /// count is the raster's own (<see cref="BlockCount"/>), because the block follows the raster the
+    /// picture follows (#184): a block that completed on the machine's frame while the picture completed
+    /// on the SM124's put the two halves 1.428 rasters apart in time, and `NamesSameFrame` was false on
+    /// mono by construction.
     /// </summary>
     public const int BlockEntries = (int)(Ticks.Frame / StepTicks);
 
@@ -192,11 +193,14 @@ public sealed class Sound : Chip
     /// </summary>
     readonly short[] _published = new short[BlockEntries * 2];
 
-    /// <summary>The current block's first tick — the frame's own, on the machine's 640 000 grid.</summary>
+    /// <summary>The current block's first tick — the raster frame's own origin (the counter's, not a grid of ours).</summary>
     long _blockStart;
 
     /// <summary>How many entries of the current block the run has filled.</summary>
     int _blockFilled;
+
+    /// <summary>The counter's origin as this chip last saw it — how a re-timed raster is noticed (#184).</summary>
+    long _seenOrigin;
 
     /// <summary>The last **completed** block's first tick, and its count — the header the host reads.</summary>
     long _blockStamp = -1;
@@ -234,8 +238,17 @@ public sealed class Sound : Chip
     /// <summary>The cursor over <c>SLOAD</c>'s records — a subscription's discriminator, never a count.</summary>
     long _loadSeq = long.MinValue;
 
-    /// <summary>The instant of the next sample the divider will produce, while the channel plays.</summary>
+    /// <summary>
+    /// The instant of the next sample the divider will produce, while the channel plays.
+    /// </summary>
     long _nextSample;
+
+    /// <summary>
+    /// The divider's fraction: the sub-tick phase of the sample grid, in 1/8 010 613 of a tick
+    /// (<see cref="SampleRate.TicksFor"/>). The period is 639.16 ticks at 50 066 Hz, and this is the
+    /// accumulator that carries the .16 — exact integer arithmetic, the MFP crystal's own mechanism.
+    /// </summary>
+    long _sampleRemainder;
 
     /// <summary>`SCNTL` bit 0 as the System Control Unit holds it: a stopped channel asks for nothing.</summary>
     bool _playing;
@@ -263,9 +276,24 @@ public sealed class Sound : Chip
     long _slotOverruns;
     long _requestEdges;
 
-    /// <summary>The part at power-on: the declared reset seed, dated at the machine's own zero.</summary>
-    public Sound(Engine engine, int id, string name)
-        : base(engine, id, name) => Reset(0);
+    /// <summary>The System Control Unit: the chip asks it for the raster the block follows (#184).</summary>
+    readonly SystemControlUnit? _control;
+
+    /// <summary>
+    /// The part at power-on: the declared reset seed, dated at the machine's own zero.
+    /// <para>
+    /// <paramref name="control"/> is the machine's System Control Unit — the block commits on the raster
+    /// the picture commits on, so the length of a block is the counter's and not a constant of this
+    /// chip's. A part built outside a machine (the Microwire bench's bare instance, which only reads its
+    /// power-on state) has no raster: its counters run and its block never turns over.
+    /// </para>
+    /// </summary>
+    public Sound(Engine engine, int id, string name, SystemControlUnit? control = null)
+        : base(engine, id, name)
+    {
+        _control = control;
+        Reset(0);
+    }
 
     /// <summary>
     /// The part's power-on and <c>XRESET</c> state, in <paramref name="instant"/>'s terms: the
@@ -321,13 +349,17 @@ public sealed class Sound : Chip
         _lmcRightRear = 0;
         _lmcLeftRear = 0;
 
-        // The block's grid is the machine's frame, anchored at tick 0 — a reset mid-frame clears the
-        // buffer and resumes on the frame's own 640 000 grid, never on a grid of its own.
+        // The block's grid is the raster's frame, anchored at the counter's own origin — a reset
+        // mid-frame resumes where the counter stands, never on a grid of the chip's own (#184).
         Array.Clear(_block);
         Array.Clear(_published);
-        long frameOffset = instant % Ticks.Frame;
-        _blockStart = instant - frameOffset;
-        _blockFilled = (int)(frameOffset / StepTicks);
+
+        long origin = _control?.FrameStart ?? 0;
+        long frameOffset = Math.Max(0, instant - origin);
+
+        _blockStart = origin;
+        _seenOrigin = origin;
+        _blockFilled = (int)Math.Min(frameOffset / StepTicks, BlockEntries);
         _blockStamp = -1;
         _blockCount = 0;
         _blockCompletions = 0;
@@ -343,6 +375,7 @@ public sealed class Sound : Chip
         _fifoTail = 0;
         _fifoCount = 0;
         _nextSample = instant;
+        _sampleRemainder = 0;
         _playing = false;
         _monoPhase = 0;
         _monoWord = 0;
@@ -625,8 +658,15 @@ public sealed class Sound : Chip
     /// Fills the committed block up to <paramref name="instant"/>: one entry a 250 kHz step, each
     /// entry the state that step leaves — the PSG's three channels, the DMA's held latches and the
     /// LMC's selector, tone and volume, mixed once and written to the buffer. Not a record and not a
-    /// wake: the block is state (ADR 0018), and a frame's 5 000 entries cost one span clear when
-    /// nothing is sounding and one arithmetic step each when something is.
+    /// wake: the block is state (ADR 0018), and a frame's entries cost one span clear when nothing is
+    /// sounding and one arithmetic step each when something is.
+    /// <para>
+    /// <b>The frame is the raster's, not this chip's (#184).</b> The block ends where the counter that
+    /// drives the picture ends — 5 008 entries on the colour raster, 3 507 on the SM124's — and begins
+    /// at the counter's own origin (<see cref="SystemControlUnit.FrameStart"/>), so the snapshot's
+    /// block and picture name the same frame on both tubes. A part with no System Control Unit has no
+    /// raster and never turns its block over.
+    /// </para>
     /// <para>
     /// The DMA's drain is applied at the step's own instant, **before** the entry is mixed, so a
     /// sample reaches the block on the entry where the sample clock produced it.
@@ -634,34 +674,85 @@ public sealed class Sound : Chip
     /// </summary>
     void AdvanceBlock(long instant)
     {
+        if (_control is null)
+        {
+            // No raster, no block: the counters still run (the bare bench's rows read them), but a
+            // part outside a machine has nothing to publish them against.
+            long bare = (instant - _clock) / StepTicks;
+
+            if (bare > 0)
+            {
+                AdvanceSteps(bare);
+            }
+
+            return;
+        }
+
+        int entries = RasterEntries;
+
+        // **The counter's origin is the truth; this chip's prediction is only a prediction.** A mid-frame
+        // `$FF8260` write re-times the raster, and the predicted end (`_blockStart + period`) then lands
+        // at an instant the counter never wrapped at — a block stamped from it names a frame the picture
+        // never names, and the two stay out of step for ever (`design/video.md` §10.4's trap 5).
+        long origin = _control.FrameStart;
+
+        if (origin != _seenOrigin)
+        {
+            _seenOrigin = origin;
+
+            // The counter began a frame this chip did not predict. Three cases are not a re-timing and
+            // must not adopt: the origin is where our block already starts (`origin == _blockStart`), it
+            // is where our block ends (`origin == _blockStart + period` — the ordinary wrap, which the
+            // fill below is about to publish), or it lies entirely behind the block (a bench advancing
+            // this chip ahead of the machine, not a machine).
+            if (origin != _blockStart && origin != _blockStart + RasterTicks
+                && origin + RasterTicks > _blockStart)
+            {
+                _blockStart = origin;
+
+                // The steps between the chip's clock and the counter's origin stand on ticks the picture
+                // arms no frame for: the counters take them — they are the tick's, not the block's — and
+                // no entry is written for them, rather than mixing them into the new frame's head.
+                if (_clock < origin)
+                {
+                    long skip = (origin - _clock) / StepTicks;
+
+                    if (skip > 0)
+                    {
+                        AdvanceSteps(skip);
+                    }
+                }
+
+                _blockFilled = Math.Clamp((int)((_clock - origin) / StepTicks), 0, entries);
+            }
+        }
+
         while (_clock + StepTicks <= instant)
         {
             if (Quiet)
             {
                 // Nothing can make a sample over this stretch: no level, no latch, no tape running,
                 // the filter at rest. Clear the entries and move the counters in one division each.
-                long entries = Math.Min((instant - _clock) / StepTicks, BlockEntries - _blockFilled);
+                long steps = Math.Max(0, Math.Min((instant - _clock) / StepTicks, entries - _blockFilled));
 
-                _block.AsSpan(_blockFilled * 2, (int)entries * 2).Clear();
-                AdvanceSteps(entries);
-                _blockFilled += (int)entries;
-
-                if (_blockFilled == BlockEntries)
-                {
-                    PublishBlock();
-                }
-
-                continue;
+                _block.AsSpan(_blockFilled * 2, (int)steps * 2).Clear();
+                AdvanceSteps(steps);
+                _blockFilled += (int)steps;
+            }
+            else
+            {
+                StepCounters();
+                AdvanceRequester(_clock);
+                MixEntry(_blockFilled);
+                _blockFilled++;
             }
 
-            StepCounters();
-            AdvanceRequester(_clock);
-            MixEntry(_blockFilled);
-            _blockFilled++;
-
-            if (_blockFilled == BlockEntries)
+            if (_blockFilled >= entries)
             {
                 PublishBlock();
+                _blockStart += RasterTicks;
+                _blockFilled = 0;
+                entries = RasterEntries;
             }
         }
     }
@@ -910,15 +1001,32 @@ public sealed class Sound : Chip
         return (a1, b0, b1);
     }
 
-    /// <summary>The frame's block is complete: its first tick and its count are the header the host reads.</summary>
+    /// <summary>
+    /// The frame the block is filling, in ticks — **asked of the System Control Unit**, never a
+    /// constant of this chip's: 641 024 on the colour raster, 448 896 on the SM124's (#184).
+    /// </summary>
+    long RasterTicks => _control is null ? 0 : (long)_control.RasterNow.LineTicks * _control.RasterNow.Lines;
+
+    /// <summary>The entries one frame of the current raster holds: 5 008 colour, 3 507 mono.</summary>
+    int RasterEntries => _control is null ? 0 : (int)(RasterTicks / StepTicks);
+
+    /// <summary>
+    /// The instant the block in flight ends: the counter's frame origin plus the raster's frame — the
+    /// next frame boundary, and the one date a silent chip still owes (§6.1's fourth event).
+    /// </summary>
+    long BlockEnd => _blockStart + RasterTicks;
+
+    /// <summary>
+    /// The frame's block is complete: its first tick and its count are the header the host reads. The
+    /// count is the entries actually filled — the raster's own, and shorter than the raster's when a
+    /// mid-frame `$FF8260` write re-timed the counter under it.
+    /// </summary>
     void PublishBlock()
     {
         _block.AsSpan().CopyTo(_published);
         _blockStamp = _blockStart;
-        _blockCount = BlockEntries;
+        _blockCount = _blockFilled;
         _blockCompletions++;
-        _blockStart += Ticks.Frame;
-        _blockFilled = 0;
     }
 
 
@@ -955,7 +1063,7 @@ public sealed class Sound : Chip
         while ((_playing || _fifoCount > 0) && _nextSample <= instant)
         {
             DrainSample();
-            _nextSample += SampleTicks;
+            _nextSample += Rate.TicksFor(1, ref _sampleRemainder);
         }
     }
 
@@ -1060,7 +1168,8 @@ public sealed class Sound : Chip
         // are model choices (§10's open rows): no source says whether the divider free-runs.
         if (playing)
         {
-            _nextSample = instant + SampleTicks;
+            _sampleRemainder = 0;
+            _nextSample = instant + Rate.TicksFor(1, ref _sampleRemainder);
         }
 
         PublishRequest(instant);
@@ -1110,17 +1219,18 @@ public sealed class Sound : Chip
             {
                 // The sample clock, and **the frame boundary as well**: §6.1's fourth event is the
                 // block's turn-over, and it is every chip's event, not only a stopped one's. Without
-                // it a sounding chip's block published at its first sample *past* the boundary — up
-                // to one sample interval late (5 120 ticks at 6.25 kHz), which a host reading at the
-                // boundary sees as the previous frame (`design/sound-path.md` §2.3).
-                next = Math.Min(_nextSample, _blockStart + Ticks.Frame);
+                // it a sounding chip's block published only when the sample clock next woke it, up to
+                // one sample interval late (5 114 ticks at 6 258 Hz), which a host reading at the
+                // boundary sees as the previous frame (`design/sound-path.md` §2.3). The boundary is
+                // the raster's — the counter's own frame, not this chip's (#184).
+                next = Math.Min(_nextSample, BlockEnd);
             }
             else
             {
                 // The block's own frame boundary: the one wake a silent, stopped chip still owes the
                 // host, because the block must turn over every frame whether or not it sounds
                 // (§6.1's fourth event).
-                next = _blockStart + Ticks.Frame;
+                next = BlockEnd;
             }
 
             if (_mwStart >= 0)
@@ -1398,7 +1508,10 @@ public sealed class Sound : Chip
     /// <summary>The last completed block's first machine tick — the stamp; −1 until the first frame ends.</summary>
     public long BlockFirstTick => _blockStamp;
 
-    /// <summary>The last completed block's entry count: 0 before the first frame, 5 000 at 50 Hz.</summary>
+    /// <summary>
+    /// The last completed block's entry count: 0 before the first frame, then the raster's own —
+    /// **5 008** on the colour raster, **3 507** on the SM124's (#184).
+    /// </summary>
     public int BlockCount => _blockCount;
 
     /// <summary>How many frames' blocks the run has completed.</summary>
@@ -1553,13 +1666,18 @@ public sealed class Sound : Chip
     public bool Mono => (_sampleMode & 0x80) != 0;
 
     /// <summary>
-    /// The rate the register selects: codes 0…3 are 6.25/12.5/25/50 kHz, Hatari's STE table
-    /// (`dmaSnd.c:215-218`: <c>6258, 12517, 25033, 50066</c>), carried here on the idealised timebase so
-    /// every period is an exact whole number of ticks (ADR 0001).
+    /// The rate the register selects: codes 0…3 are 6 258/12 517/25 033/50 066 Hz — the board's own
+    /// divisions of its 8.010613 MHz oscillator (Hatari's STE table, `dmaSnd.c:215-218`; Steem's
+    /// `sound_freq INIT(50066)`), which ADR 0001's idealisation had rounded to 6 250/12 500/25 000/50 000
+    /// until #184.
     /// </summary>
     public SampleRate Rate => SampleRates.All[3 - (_sampleMode & 0x03)];
 
-    /// <summary>The divider's period in oscillator ticks — 640 at 50 kHz, 5 120 at 6.25 kHz.</summary>
+    /// <summary>
+    /// The divider's period in whole oscillator ticks — 639 at 50 066 Hz, 5 114 at 6 258 Hz. The period
+    /// is 639.16 ticks exactly, so the fraction lives in the divider's remainder
+    /// (<see cref="SampleRate.TicksFor"/>); this is the whole part, for a reader, not the step.
+    /// </summary>
     public long SampleTicks => Rate.TicksPerSample;
 
     /// <summary>How many words the four-word FIFO holds right now.</summary>

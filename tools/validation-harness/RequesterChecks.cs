@@ -111,37 +111,45 @@ internal static class RequesterChecks
 
     static void TheDivider()
     {
-        Console.WriteLine("the divider — `SAMPMOD` ÷ 160/320/640/1 280, and a frame's count at each");
+        Console.WriteLine("the divider — `SAMPMOD` ÷ 160/320/640/1 280 on the board's 8.010613 MHz SCLK");
 
-        // The VBL frame is 641 024 ticks (`Ticks.Frame`), not the 640 000 the model used to carry, so a
-        // frame's sample count is no longer round: 641 024 ÷ 640 is 1 001.6. **Five** frames are exact at
-        // every rate — 641 024 × 5 = 3 205 120, which is 5 008 / 2 504 / 1 252 / 626 periods — and that is
-        // what the divider is held to; the per-frame count is the hardware's own 1 001-or-1 002, printed.
-        (int Code, int Hertz, long Ticks, long PerFive)[] rates =
+        // The period is a **rational**: 32 000 000 × divisor ÷ 8 010 613 ticks — 639.16 a sample at the
+        // top rate, 5 113.22 at the bottom — so a frame's count is the hardware's own non-integral
+        // 1 002.93 / 501.46 / 250.73 / 125.37 and **no aggregate is exact**. What the rows hold the
+        // divider to is the count the rational gives for the span the bench runs, computed here from
+        // the literals: n samples complete by T when floor(n × 32 000 000 × divisor ÷ 8 010 613) ≤ T,
+        // i.e. n = ⌈(T + 1) × 8 010 613 ÷ (32 000 000 × divisor)⌉ − 1. Exactly one more sample than
+        // the idealised 8 MHz's counts, and never a drift.
+        long span = EnableAt + (5 * 641_024) + 500;
+        long elapsed = span - EnableAt;
+
+        (int Code, int Divisor, int Hertz, long Ticks)[] rates =
         [
-            (3, 50_000, 640, 5_008),
-            (2, 25_000, 1_280, 2_504),
-            (1, 12_500, 2_560, 1_252),
-            (0, 6_250, 5_120, 626),
+            (3, 160, 50_066, 639),
+            (2, 320, 25_033, 1_278),
+            (1, 640, 12_517, 2_556),
+            (0, 1_280, 6_258, 5_113),
         ];
 
-        foreach ((int code, int hertz, long ticks, long perFive) in rates)
+        foreach ((int code, int divisor, int hertz, long ticks) in rates)
         {
             var bench = new Bench();
             bench.Mode(900, code);
             bench.Program(100, Base, LongTop);
             bench.Enable(EnableAt);
 
-            // five frames, plus 500 ticks of slack for the answer's own latency: the count is the
-            // frames', and the slack cannot buy a sample (the period is at least 640)
-            bench.RunTo(EnableAt + (5 * 641_024) + 500);
+            bench.RunTo(span);
 
-            Check(bench.Sound.SampleTicks == ticks && bench.Sound.SamplesDrained == perFive
+            long expected = ((((elapsed + 1) * 8_010_613) - 1) / (32_000_000L * divisor));
+
+            Check(bench.Sound.SampleTicks == ticks && bench.Sound.SamplesDrained == expected
                   && bench.Sound.Underruns == 0,
-                $"code {code} is {hertz / 1000.0:N2} kHz — {ticks} ticks a sample, {perFive:N0} over 5 frames ({perFive / 5.0:N1} a frame)",
+                $"code {code} is {hertz:N0} Hz — SCLK ÷ {divisor:N0}: {ticks:N0} whole ticks a sample, " +
+                $"{expected:N0} completed in five frames",
                 $"SamplesDrained {bench.Sound.SamplesDrained}, SampleTicks {bench.Sound.SampleTicks}, " +
-                $"{bench.Sound.Underruns} underrun(s) over five 20.032 ms frames " +
-                $"(32 000 000 ÷ {hertz} = {32_000_000L / hertz}; 5 × 641 024 ÷ {ticks} = {5 * 641_024 / ticks})");
+                $"{bench.Sound.Underruns} underrun(s) over {elapsed:N0} ticks " +
+                $"(⌈({elapsed} + 1) × 8 010 613 ÷ (32 000 000 × {divisor})⌉ − 1 = {expected:N0}; " +
+                $"the fraction is {(32_000_000L * divisor) % 8_010_613:N0}/8 010 613 of a tick)");
         }
         Console.WriteLine();
     }
@@ -239,7 +247,7 @@ internal static class RequesterChecks
 
     static void TheCounterHasNoDrift()
     {
-        Console.WriteLine("D2 — the System Control Unit's counter advances 5 008 words over 5 frames — 1 001.6 a frame, no drift");
+        Console.WriteLine("D2 — the System Control Unit's counter advances 1 002.93 words a colour frame, 5 015 over five — no drift");
 
         var bench = new Bench();
         bench.Mode(900, 3);
@@ -262,8 +270,9 @@ internal static class RequesterChecks
             perFrameLow = Math.Min(perFrameLow, samples - previous);
             perFrameHigh = Math.Max(perFrameHigh, samples - previous);
 
-            Check((samples - previous) is 1_001 or 1_002 && bench.Sound.Underruns == 0,
-                $"frame {frame} of the five took {(samples - previous):N0} sample(s) — 640-ticks a sample against 641 024 is 1 001.6",
+            Check((samples - previous) is 1_002 or 1_003 && bench.Sound.Underruns == 0,
+                $"frame {frame} of the five took {(samples - previous):N0} sample(s) — 639.16 ticks a sample " +
+                $"against 641 024 is 1 002.9",
                 $"{samples:N0} sample(s) so far, {samples - previous:N0} in this frame, " +
                 $"{bench.Sound.Underruns} underrun(s)");
 
@@ -279,10 +288,10 @@ internal static class RequesterChecks
             previous = samples;
         }
 
-        Check(bench.Sound.SamplesDrained == 5_008 && perFrameLow == 1_001 && perFrameHigh == 1_002,
-            "and five frames are exact — 5 008 words, 1 001.6 a frame: the fraction never accumulates",
-            $"{bench.Sound.SamplesDrained:N0} sample(s) over five frames; the frames alternate {perFrameLow} and " +
-            $"{perFrameHigh} (641 024 ÷ 640 = 1 001.6, and 5 × 641 024 = 3 205 120 = 5 008 × 640)");
+        Check(bench.Sound.SamplesDrained == 5_015 && perFrameLow is 1_002 or 1_003 && perFrameHigh is 1_002 or 1_003,
+            "and five frames are the rational's own count — 5 015 words, 1 002.93 a frame: the remainder is carried, never dropped",
+            $"{bench.Sound.SamplesDrained:N0} sample(s) over five frames (⌈3 205 621 × 8 010 613 ÷ (32 000 000 × 160)⌉ − 1 = 5 015); " +
+            $"the frames run between {perFrameLow} and {perFrameHigh} (641 024 ÷ 639.16 = 1 002.93, and the .93 never returns to zero)");
 
         Check(bench.Sound.RequestEdges <= (2 * bench.Sound.SamplesDrained) + 8,
             "the level carries at most two records a sample — a refill's fall and the drain's rise, never a per-tick edge",

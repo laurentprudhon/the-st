@@ -3,9 +3,10 @@ using System.Reflection;
 namespace TheST.Harness;
 
 /// <summary>
-/// G4 (design/validation.md §3): the clock arithmetic is ADR 0001's. Four assertions, pure arithmetic,
-/// no emulation — frame = 640 000 ticks; every clock 32 MHz ÷ 2ⁿ; the four dividers give exactly
-/// 1 000 / 500 / 250 / 125 samples per frame; no period is a floating-point value.
+/// G4 (design/validation.md §3): the clock arithmetic. Pure arithmetic, no emulation — the frame is the
+/// GSTMCU's 641 024 ticks; every clock is 32 MHz ÷ 2ⁿ; the four sample rates are the board's own SCLK
+/// divisions (50 066 / 25 033 / 12 517 / 6 258 Hz, none of them integral on the model's timebase) with
+/// their fraction carried exactly; no period is a floating-point value.
 /// </summary>
 internal static class ClockChecks
 {
@@ -105,37 +106,76 @@ internal static class ClockChecks
         Console.WriteLine();
     }
 
-    // 3 — the four dividers: exact on the oscillator, and exact on the frame **every five** — the VBL
-    //     frame is 641 024 ticks, which no rate divides once (641 024 × 5 = 3 205 120 does, at all four).
+    // 3 — the four dividers: the board's own SCLK over 160 / 320 / 640 / 1 280 — **none of which
+    //     divides the oscillator, the second, or the frame**. The period is a rational (639.16 ticks at
+    //     the top rate) and the counter carries its fraction exactly (`SampleRate.TicksFor`, the MFP
+    //     crystal's mechanism). Before #184 these were ADR 0001's round rates on the idealised 8 MHz.
     static void SampleCounts()
     {
-        Console.WriteLine("  the four sample rates");
+        Console.WriteLine("  the four sample rates (8 010 613 ÷ 160/320/640/1 280)");
 
-        long[] expectedPerFive = [5_008, 2_504, 1_252, 626];
+        long[] expectedHertz = [50_066, 25_033, 12_517, 6_258];
+        int[] divisors = [160, 320, 640, 1_280];
         TheST.Machine.SampleRate[] rates = TheST.Machine.SampleRates.All;
 
-        bool counts = rates.Length == expectedPerFive.Length;
+        bool counts = rates.Length == expectedHertz.Length;
         bool exact = counts;
+        bool accumulated = counts;
 
         for (int index = 0; index < rates.Length && counts; index++)
         {
             TheST.Machine.SampleRate rate = rates[index];
-            bool right = rate.SamplesPerFiveFrames == expectedPerFive[index]
-                && rate.TicksPerSample * rate.SamplesPerFiveFrames == 5 * TheST.Machine.Ticks.Frame;
+            bool right = rate.Divisor == divisors[index] && rate.Hertz == expectedHertz[index]
+                && rate.TicksNumerator == TheST.Machine.Ticks.Second * divisors[index]
+                && rate.TicksDenominator == TheST.Machine.Ticks.Sclk;
 
             counts &= right;
             exact &= rate.IsExact;
 
+            // The accumulator against the closed form: stepping one sample at a time through
+            // `TicksFor` must complete exactly the count `SamplesIn` gives for the same span — a
+            // division that drifts from the counter it replaces is the one defect no entry row sees.
+            long steps = 0;
+            long clock = 0;
+            long remainder = 0;
+
+            while (true)
+            {
+                long next = clock + rate.TicksFor(1, ref remainder);
+
+                if (next > TheST.Machine.Ticks.Frame)
+                {
+                    break;
+                }
+
+                clock = next;
+                steps++;
+            }
+
+            accumulated &= steps == rate.SamplesIn(TheST.Machine.Ticks.Frame);
+
+            long fraction = rate.TicksNumerator % rate.TicksDenominator;
+
             Console.WriteLine(
-                $"        {Program.Number(rate.Hertz),7} Hz  ->  {rate.TicksPerSample,5} ticks per sample  ->  " +
-                $"{rate.SamplesPerFrame,5} a frame, {rate.SamplesPerFiveFrames,5} in five" +
-                (right && rate.IsExact ? "" : "   <-- WRONG"));
+                $"        {Program.Number(rate.Hertz),7} Hz = SCLK ÷ {rate.Divisor,5}  ->  " +
+                $"{rate.TicksPerSample}.{fraction * 10_000 / rate.TicksDenominator:D4} ticks a sample  ->  " +
+                $"{steps,5} completed a frame, {rate.SamplesIn(5 * TheST.Machine.Ticks.Frame),5} in five" +
+                (right && accumulated ? "" : "   <-- WRONG"));
         }
 
         Check(counts,
-            "5 008 / 2 504 / 1 252 / 626 samples over five frames — the VBL frame's own non-integral count, exact in the aggregate",
-            $"each rate's count over five 641 024-tick frames (one frame is 1 001.6 / 500.8 / 250.4 / 125.2)");
-        Check(exact, "every rate divides the oscillator exactly, and the frame exactly every five", "no accumulator, no drifting remainder");
+            "the four rates are the board's: 8 010 613 ÷ 160/320/640/1 280 = 50 066 / 25 033 / 12 517 / 6 258 Hz",
+            "each rate carries its divisor, and its period is the rational (32 000 000 × divisor) ÷ 8 010 613 — " +
+            "639.16 ticks a sample at the top rate, not the idealised 8 MHz's 640");
+
+        Check(accumulated,
+            "the fractional period is carried exactly: the accumulator and the closed form agree sample for sample",
+            "`TicksFor` stepped a whole frame at each of the four rates, and `SamplesIn` gives the same count");
+
+        Check(!exact,
+            "and no rate divides the second or the frame — the remainder never returns to zero",
+            $"1 002.93 / 501.46 / 250.73 / 125.37 a frame, 5 014.64 / 2 507.32 / 1 253.66 / 626.83 over five: " +
+            "the hardware's own non-integral counts, which before #184 were the exact 5 008 / 2 504 / 1 252 / 626");
         Console.WriteLine();
     }
 

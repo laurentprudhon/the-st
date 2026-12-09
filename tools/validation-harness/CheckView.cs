@@ -767,10 +767,15 @@ internal static class ViewChecks
             $"{low.Raster} {low.Columns} × {low.Rows} with {low.Picture?.Pixels.Length} words; " +
             $"{medium.Raster} {medium.Columns} × {medium.Rows} with {medium.Picture?.Pixels.Length}");
 
-        Check(colourTubeHigh is { Raster: FrameRaster.Mono, Columns: 736, Rows: 501, Picture: null, Block.Count: 5_008 },
-            "a colour tube fed the high-res raster: the SM124's geometry and no picture — 15 kHz cannot lock to 28 µs",
+        // The block's count is the **raster's**, not the tube's (#184): the chip follows the mode
+        // register the Shifter holds, so an incoherent pair carries the block of the raster the
+        // machine is drawing — 3 507 entries on the SM124's 448 896-tick frame even where no picture
+        // can lock, and 5 008 on the colour raster even where the SM124 has no mode to draw.
+        Check(colourTubeHigh is { Raster: FrameRaster.Mono, Columns: 736, Rows: 501, Picture: null, Block.Count: 3_507 },
+            "a colour tube fed the high-res raster: the SM124's geometry, no picture, and the block on that raster — 15 kHz cannot lock to 28 µs",
             $"{colourTubeHigh.Raster} {colourTubeHigh.Columns} × {colourTubeHigh.Rows}, picture " +
-            $"{(colourTubeHigh.Picture is null ? "null" : "present")}, {colourTubeHigh.Block.Count} entries");
+            $"{(colourTubeHigh.Picture is null ? "null" : "present")}, {colourTubeHigh.Block.Count} entries " +
+            $"(448 896 ÷ 128 — the counter's frame, not the tube's)");
 
         Check(mono is { Raster: FrameRaster.Mono, Columns: 736, Rows: 501, Picture: not null }
               && mono.Picture is { Raster: FrameRaster.Mono, Columns: 736, Rows: 501, Pixels.Length: 368_736 }
@@ -785,6 +790,31 @@ internal static class ViewChecks
             "the SM124 fed a colour mode: 840 × 284 and no picture — the tube is the pair's other half",
             $"{monoTubeLow.Raster} {monoTubeLow.Columns} × {monoTubeLow.Rows}, picture " +
             $"{(monoTubeLow.Picture is null ? "null" : "present")}, {monoTubeLow.Block.Count} entries");
+
+        // #184's acceptance: the block commits on the picture's raster, so on the SM124 the two stamps
+        // are one frame — the property that was false by construction while the block ran on the
+        // machine's 641 024-tick frame and the picture on the tube's 448 896.
+        Check(mono.NamesSameFrame,
+            "the SM124's block and picture name the same frame — the stamps are one on the 448 896-tick raster",
+            $"picture {mono.Picture?.FirstTick} / block {mono.Block.FirstTick}, NamesSameFrame {mono.NamesSameFrame}; " +
+            $"{mono.Block.Count} entries, {mono.Block.Frames} block(s) and {mono.Picture?.Frames} picture(s) completed");
+
+        // #184's other half, and the boot's own shape: the SM124 is plugged in, the machine powers up
+        // in the colour mode, and TOS writes `$FF8260 = 2` at the first VBL — so the raster re-times
+        // under a block that is already filling. The block must end up on the counter's origin, not on
+        // a grid it predicted, or the two stamps never agree again (trap 5).
+        var switching = new FrameBench(FrameMonitor.Mono);
+        switching.RunTo(845_824);                       // a colour line's own boundary, in the second frame
+        switching.Machine.Video.RegisterShifter(Video.ModeRegister, 2, true);
+        switching.RunTo(845_824 + (3 * 448_896) + 1000);
+
+        var switched = switching.Snapshot!;
+
+        Check(switched.NamesSameFrame && switched.Block.Count == 3_507,
+            "a mid-run `$FF8260` re-anchors the block on the counter's origin — three mono frames later the stamps are one",
+            $"picture {switched.Picture?.FirstTick} / block {switched.Block.FirstTick}, " +
+            $"NamesSameFrame {switched.NamesSameFrame}, {switched.Block.Count} entries, " +
+            $"{switched.Block.Frames} block(s) and {switched.Picture?.Frames} picture(s) completed");
 
         Console.WriteLine();
     }
