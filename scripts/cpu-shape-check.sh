@@ -21,7 +21,8 @@
 #      2026-12-03 #149: 10 ms was set on a boot whose device answer was fabricated, 11 ms on a host that
 #      read 11–12 itself).
 #   4. the interface — #85's freeze test (`validation-harness cpu-surface`) if it exists, else a
-#      documented skip; and always `tools/cpu-dissection/gen.py` plus a Release build of the two
+#      documented skip; #94's comments checker (`scripts/comment-states.py --check`, which reads 0 or
+#      the row is red); and always `tools/cpu-dissection/gen.py` plus a Release build of the two
 #      generated variants.
 #
 # Everything it ran is under runs/<stamp>/shape/, beside validate.sh's own stamps, and the table
@@ -685,6 +686,21 @@ else
         surface_ok=0
     fi
 
+    # #94's comments pass is a row here because it can only be a row once it reads 0: the checker grades
+    # every state line's name, address and charge against the pinned ROM (`microcode-walk.py`'s index), and
+    # the pass's commits are code-line-free — so a red row is a comment that drifted, never a machine that
+    # moved. It reads the tree the gate grades, not the parent's.
+    python3 scripts/comment-states.py --check src/TheST.Machine/Cpu/*.cs >"$out/comment-states.log" 2>&1
+    comments_exit=$?
+    if [ "$comments_exit" -eq 0 ]; then
+        comments_row="comment-states 0 findings"
+        comments_ok=1
+    else
+        comments_count=$(grep -oE '[0-9]+ finding' "$out/comment-states.log" | grep -oE '[0-9]+' | tail -1)
+        comments_row="comment-states ${comments_count:-?} findings"
+        comments_ok=0
+    fi
+
     gen_ok=0
     build_ok=0
     python3 tools/cpu-dissection/gen.py >"$out/gen.log" 2>&1 && gen_ok=1
@@ -692,15 +708,16 @@ else
         dotnet build tools/cpu-dissection/CpuDissection.csproj -c Release >"$out/build-dissection.log" 2>&1 && build_ok=1
     fi
 
-    if [ "$surface_ok" -eq 1 ] && [ "$gen_ok" -eq 1 ] && [ "$build_ok" -eq 1 ]; then
+    if [ "$surface_ok" -eq 1 ] && [ "$comments_ok" -eq 1 ] && [ "$gen_ok" -eq 1 ] && [ "$build_ok" -eq 1 ]; then
         interface_verdict=PASS
-        interface_measured="$surface_row; gen.py Sync+Folded, Release build ok"
+        interface_measured="$surface_row; $comments_row; gen.py Sync+Folded, Release build ok"
         ok "interface: $interface_measured"
     else
         [ "$gen_ok" -eq 1 ] || bad "interface: gen.py failed — see $out/gen.log"
         [ "$build_ok" -eq 1 ] || bad "interface: the generated variants do not build — see $out/build-dissection.log"
         [ "$surface_ok" -eq 1 ] || bad "interface: $surface_row — see $out/cpu-surface.err"
-        interface_measured="$surface_row; gen.py $([ "$gen_ok" -eq 1 ] && echo Sync+Folded || echo FAIL), build $([ "$build_ok" -eq 1 ] && echo ok || echo FAIL)"
+        [ "$comments_ok" -eq 1 ] || bad "interface: $comments_row — see $out/comment-states.log"
+        interface_measured="$surface_row; $comments_row; gen.py $([ "$gen_ok" -eq 1 ] && echo Sync+Folded || echo FAIL), build $([ "$build_ok" -eq 1 ] && echo ok || echo FAIL)"
     fi
 fi
 
@@ -725,13 +742,13 @@ printf '| %-14s | %-96s | %-58s | %-6s |\n' "mono fold" "$mono_measured" \
 printf '| %-14s | %-96s | %-58s | %-6s |\n' "G8" "$g8_measured" \
     "parent + ${G8_SLACK} ms on the desktop window, never above ${G8_BUDGET} ms" "$g8_verdict"
 printf '| %-14s | %-96s | %-58s | %-6s |\n' "interface" "$interface_measured" \
-    "the freeze test or a documented skip; gen.py + a build of both variants" "$interface_verdict"
+    "the freeze test or a documented skip; comment-states 0; gen.py + a build of both variants" "$interface_verdict"
 echo
 
 if [ "$fail" -eq 0 ]; then
     echo "PASS — the corpus is closed on both columns; the folds are the blessed pairs (colour and mono);"
     echo "       G8 holds inside the parent's +0.3 ms at the same n; the interface (the freeze test or its"
-    echo "       documented absence) and both generated variants stand."
+    echo "       documented absence, the comments checker) and both generated variants stand."
     exit 0
 fi
 

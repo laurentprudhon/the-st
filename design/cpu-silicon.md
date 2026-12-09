@@ -28,15 +28,22 @@ entry, grey storage.
 
 ## 1. The partial-file map — the floorplan, block by block
 
-Fourteen files, four of which exist today. Every row is a block `00-floorplan.svg` names (or two the die
-draws as one region), and the file *is* that block.
+Fifteen files — the twelve the bands name plus the chip, the seam and the emulator — and **eleven of them
+exist today**: `Pins`, `Clock` (#94), `Registers`, `ControlStores`, `Scripts`, `Decode`, `Sequencer`,
+`Exception`, and the three that are not the part (`M68000.cs`, `SingleStep`, `Emulator`). The four still
+empty are `Address`, `Data`, `InstructionRegisters` and `Bus`; their blocks live in `M68000.cs` and
+`M68000.Instructions.cs` today. Two files exist that this map does not name: `M68000.Arbitration.cs`
+(#162–#163, the bus arbitration unit, ADR 0019 — a chip-level block, not the CPU's) and
+`M68000.Instructions.cs`, which #89 was to dissolve and which still holds the line dispatchers (§1's last
+table, "occupied, then empty"). Every row is a block `00-floorplan.svg` names (or two the die draws as one
+region), and the file *is* that block.
 
 ### The edge — pads and buffers (sheet 00, grey)
 
 | file | die block(s) | what it owns | ticket |
 |---|---|---|---|
 | `M68000.Pins.cs` | `ADDRESS BUFFERS → A1–A23`, `DATA BUFFER → D0–D15`, `BUF INPUTS` | the nested type `Pins` (one `bool` per §8.1 signal), reached as `cpu.Pads.*`: **the chip's face to the world**, so it reads the bus wire's record group rather than the core's latches — those (`AOB`/`DOB`/`DBIN`) are the layer below and serve it | #85, #88 |
-| `M68000.Clock.cs` | `CLOCK GENERATORS`, `DECODE DRIVERS` | the microcycle's names (φ1/φ2; two clocks a microword, four an access) and the phase fan-out | #90, #94 |
+| `M68000.Clock.cs` | `CLOCK GENERATORS`, `DECODE DRIVERS` | the microcycle's names (φ1/φ2; two clocks a microword, four an access) and the phase fan-out — **landed by #94**: `Microcycle.Phase`/`PhaseAt`, read by `Pins.CLK`; it holds no state and no duration (ADR 0015 §5.1) | #90, #94 |
 
 **`E` and the 6800 group are a level and nothing else** (the owner's ruling): no divider, no ten-state
 counter, no "TIMER & E" block. The ST does not use them (tutorial §8.1), so `Pins.E`/`VPA`/`VMA` exist
@@ -226,8 +233,26 @@ a member computes (the corpus, the boot's probes, `--trace`).
 | a comment matching its ROM line | no instrument reads a comment | #94's comments pass compares each script's comments against `microcode-walk.py`'s output for its opcode |
 | which block drives a latch (`AOB`'s three homes) | the corpus sees values, not the wiring | the block a file belongs to, and #94's comments pass |
 
-*To be filled by #86–#94*: one row per divergence found — mechanical (a rename) versus a finding (a
-bookkeeping field that turned out to be a latch).
+*Filled by #86–#94*, one row per divergence found — mechanical (a rename) versus a finding (a
+bookkeeping field that turned out to be a latch). The list is closed by #94.
+
+### The divergences the campaign found, mechanical against findings
+
+Every row below is a place where the tree and the die's own reading disagreed, and what kind of
+disagreement it turned out to be. The distinction is the point: a **rename** costs a comment, a
+**finding** is a rule the corpus cannot grade, and a **defect in the instrument** is neither.
+
+| divergence | kind | where it stands |
+|---|---|---|
+| `BusStatusWord` set `0x08` for a fetch fault | **a finding**: `SSW_N` is MAME's nested-fault marker, composed on the frame's own writes and never on a fetch's — a by-hand rule where the field's name says something else | FINDINGS 62; `M68000.Exception.cs` names the bit and never composes it |
+| the interrupt level was re-read off the wire, with a 16-tick tolerance on a suspected settle time | **a finding**: the part samples `IPL` into `INL` and holds it **four CPU clocks** — that is the input filter, not a tolerance. Five candidate rules were booted; only the held-four one reproduces the parent's `run.digest`/`run.stream` (3 976 interrupts, 280 115 426 bytes) | FINDINGS 95; `SampleIpl`/`_iplStable` |
+| the exception entry spends `n 2` between the handler's two fetches; this core issues them back to back | **a finding the corpus cannot see**: both clock columns agree, the trace's tail differs | FINDINGS 91's third item |
+| `SR_SR` written as the defined-SR mask (`0xA71F`) instead of `SR_I\|SR_S\|SR_T` (`0xA700`) | **a finding**: `RTR` keeps the old condition codes when the popped word clears them — 1 923 records, `sr` the only differing field | `references/comments-pass.md` §1c; the `RTR` file |
+| the short frame's write order — this core PCL, PCH, SR; the oracle PCL, SR, PCH | **a difference by design**, ruled: visible on the `TRAPV` record `trpv3` matched, invisible to the corpus | #138; the fold pair, not a record |
+| a handler read through a vector goes to `86f6b54c` where the reference reads `f6b54c` | **a difference by design**: the 24-bit mask is at the pin (`Cycle`), so the counter a jump stores is the whole value | FINDINGS 53; no corpus record grades a bus address |
+| `microcode-walk.py` printed the *word* form's listing for every byte-form branch (`bbcw1`/`bbcw3` for `Bcc.b`) | **a defect in the instrument**: the vendored generator's `i` entry passes the instruction's operand list where the mask belongs, so the rel8 branch never fires — and `BSR.b`'s `bsri1`–`bsri3` had never been asked for | `scripts/microcode-walk.py`'s source patches; `references/comments-pass.md` §1c |
+| `o#w1` was cited at `00f`, which is `pinl1`'s address, and named no charge | **mechanical**: a comment's address and format, repaired by this ticket (18 findings to 0) | `scripts/comment-states.py --check` |
+| the immediate/SR masks of `STOP` and `RTE`/`RTR` (`m_sr = …` in a return's listing) | **mechanical** where the mask is the whole business of the state: a wrong mask passes `--check` (charge and name are what it reads) and only the corpus's `sr` column sees it | `references/comments-pass.md` §1c |
 
 ## 6. The bar every landing holds
 
