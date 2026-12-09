@@ -17,9 +17,8 @@
 #      different raster length — so it cannot share the colour one.
 #   3. G8 — two Release builds (the parent's in a `git worktree`), three interleaved pairs whose order
 #      alternates, the delta judged on the **desktop window** (149 frames a side, the same guest phase),
-#      the rule `parent + 0.3 ms` there and never above 12 ms (the owner's words of 2026-12-01 #140 and
-#      2026-12-03 #149: 10 ms was set on a boot whose device answer was fabricated, 11 ms on a host that
-#      read 11–12 itself).
+#      the rule `parent + 0.3 ms` there and never above `G8_BUDGET` — 7 ms since the owner's word of
+#      2026-12-09 (below, with the 12 / 10 / 11 the row held before #168/#169's async campaign).
 #   4. the interface — #85's freeze test (`validation-harness cpu-surface`) if it exists, else a
 #      documented skip; #94's comments checker (`scripts/comment-states.py --check`, which reads 0 or
 #      the row is red); and always `tools/cpu-dissection/gen.py` plus a Release build of the two
@@ -238,12 +237,13 @@ EXPECT_MONO_DIGEST=e0b21e33
 EXPECT_MONO_STREAM=dc2c47a1
 EXPECT_MONO_DESKTOP=776
 G8_SLACK=0.3
-# The owner's word of 2026-12-05, "move the G8 gate to 6.66 ms (3 x realtime)": the child's median
-# desktop frame must be within G8_SLACK of its parent's and never above this. The rule is a third of the
-# frame; the number printed is 6.68 since #173 made the frame 20.032 ms (it read 6.66 while the frame was
-# ADR 0001's 20.000). The machine reads 5.3–5.6 ms median on a quiet host (alternating pairs, 2026-12-05/06),
-# and the 6.0 the rule replaced was inside this host's own load. Before the async campaign (#168/#169) it was 12.0.
-G8_BUDGET=6.68
+# The owner's word of 2026-12-09, on #87: "raise the G8 bar to 7 ms". That #87's run read 6.89 ms with its
+# parent at 6.79 — both sides over the 6.68 the rule had held since 2026-12-05 (3 x realtime, #173's
+# 20.032 ms frame) — and the sibling harnesses on this host put every side a few tenths above the quiet
+# reading. The rule stays: the child's median desktop frame is within G8_SLACK of its parent's and never
+# above this. The machine read 5.3–5.6 ms median on a quiet host before #168/#169's async campaign; 6.66
+# while the frame was ADR 0001's 20.000, 6.68 since #173's 20.032.
+G8_BUDGET=7.00
 # The freeze test's mode: `audit` while the surface is still the pre-#85 one (a divergence list is
 # reported and the row passes), `freeze` once #85 lands — and the commit that makes the surface ADR
 # 0015 §1's flips this word, so a later rename can never pass as "mid-conversion". Flipped 2026-11-26:
