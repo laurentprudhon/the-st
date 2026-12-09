@@ -39,10 +39,12 @@ worktree root; the after-record with the before/after table and the traps is
 `--corpus mame` 317 500 / 317 500 state and exact-clock 100.0 % · `decode-golden` 65 536/65 536 ·
 `boot --frames 800` `ab733cbd…`/`4b87d979…`, desktop 786 · folds (`--frames 1400`)
 `5d3389ce…`/`05ff0dc3…` (786) and `e0b21e33…`/`dc2c47a1…` (776) · `cpu-surface` 0 divergences ·
-`comment-states.py --check` 0 in 13 files · `scripts/cpu-shape-check.sh 2966113`: delta **+0.02 ms** median
-(PASS, the rule is `parent + 0.3 ms`), the interface row PASS, and the **absolute** G8 row red on *both*
-trees — the parent's own median 6.79 ms against the script's 6.68 ms budget (#176's host reading; stamp
-`runs/20261209T230534Z/shape`).
+`comment-states.py --check` 0 in 13 files · `scripts/cpu-shape-check.sh 2966113`: **PASS** (stamp
+`runs/20261209T233155Z/shape`) — G8 parent 6.63 / 6.64 / 6.50 vs child 6.71 / 6.59 / 6.80 ms, median
+**+0.15 ms** on the desktop, frames median 6.71 ms. The bar was **6.68 ms** when this ticket's first stamp
+was taken and the owner raised it to **7 ms** during the session ("raise the G8 bar to 7 ms", 2026-12-09);
+`G8_BUDGET` and `design/validation.md`'s G8 row carry the ruling, and the record's §6.1 keeps all three
+series with the load each ran under.
 
 **Re-take every number on the tree you branch from; `main` moves often.** The after-record's §5 lists the
 six traps that were real here, and trap 1 — "a frame rule is not a function of the pipeline" — is the one a

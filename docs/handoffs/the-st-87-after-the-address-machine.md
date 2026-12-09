@@ -141,21 +141,38 @@ scripts/comment-states.py --check src/TheST.Machine/Cpu/*.cs   0 findings in 13 
 scripts/cpu-shape-check.sh 2966113                  the table below, stamp runs/20261209T230534Z/shape
 ```
 
-| row | reading on `7ae4420`, stamp `runs/20261209T230534Z/shape` | verdict |
+| row | reading, stamp `runs/20261209T233155Z/shape` | verdict |
 |---|---|---|
 | corpus | 317 500 / 317 500 state, exact-clock 317 500 (100.0 %), 127 files, 1 389 374 bus cycles | PASS |
 | folds, colour | `5d3389ce…` / `05ff0dc3…`, `frames_to_desktop` 786, 44 314 608 queue pops (37 650.5 a frame) | PASS |
 | folds, mono | `e0b21e33…` / `dc2c47a1…`, 776, 46 872 170 pops (40 302.8 a frame) | PASS |
-| G8, the delta | parent 7.01 / 6.79 / 6.72 ms against child 7.08 / 6.89 / 6.64, deltas +0.04 / −0.14 / +0.02, **median +0.02 ms** on the desktop; 390 frames a side and 37 650.5 pops a frame on both | PASS (the rule is `parent + 0.3 ms`) |
-| G8, the absolute | child median 6.89 ms against the script's 6.68 ms budget — **and the parent's own median is 6.79 ms**, over it too | FAIL, and it is the host's (#176) |
+| G8 | parent 6.63 / 6.64 / 6.50 vs child 6.71 / 6.59 / 6.80 ms, deltas +0.15 / −0.03 / +0.37, **median +0.15 ms** on the desktop, frames median 6.71 ms; 390 frames a side and 37 650.5 pops a frame on both | PASS, against the 7.00 ms the owner set while this ticket ran (§6.1) |
 | interface | `cpu-surface` PASS (frozen), `comment-states` 0 findings in 13 files, `gen.py` Sync+Folded and both Release builds ok | PASS |
 
-**The script exits non-zero**, and the row it exits on is the absolute G8 budget, not this branch's number:
-the parent tree reads 6.79 ms on the same instrument in the same window, so both sides are over the budget
-and the difference — the ticket's number — is **+0.02 ms median**. A sibling session's harness was on the
-box (`/opt/data/the-st-wt/72-conformance`, `check-view` and `check-disk`); the load average read
-1.56 / 1.35 / 1.23 straight after the run. The row is a question for the owner, not a fact about this diff:
-the window (390 frames a side), the workload (37 650.5 pops a frame both sides) and the folds are unmoved.
+The script's own verdict, verbatim: *"PASS — the corpus is closed on both columns; the folds are the blessed
+pairs (colour and mono); G8 holds inside the parent's +0.3 ms at the same n; the interface (the freeze test
+or its documented absence, the comments checker) and both generated variants stand."*
+
+### 6.1 The bar moved while this ticket ran, and it is the owner's ruling
+
+The first stamp (`runs/20261209T230534Z/shape`) was red on G8's **absolute** row at the 6.68 ms the rule had
+held since 2026-12-05 — child median 6.89 ms against its parent's own 6.79, both over, while the delta
+passed at +0.02 ms. On 2026-12-09 the owner raised the bar to **7 ms** ("raise the G8 bar to 7 ms"):
+`G8_BUDGET` reads 7.00 and `design/validation.md`'s G8 row carries the ruling in its own cell. Editing the
+script retires every stamp taken before the edit — a stamp is a fact about the script that produced it — so
+the check was re-run on the clean tree and the row above is that run's.
+
+Three series, and they are the evidence for the host question rather than a hunt for a green:
+
+| stamp | the box | pairs, parent vs child (ms) | deltas | median |
+|---|---|---|---|---|
+| `20261209T230534Z` | a sibling session's harness on the box (`/opt/data/the-st-wt/72-conformance`, `check-view`/`check-disk`); load 1.56 / 1.35 / 1.23 after | 7.01 / 6.79 / 6.72 vs 7.08 / 6.89 / 6.64 | +0.04 / −0.14 / +0.02 | +0.02 ms — red at 6.68, before the ruling |
+| `20261209T232416Z` | the same session, mid-boot | 7.41 / 7.16 / 7.16 vs 7.20 / 7.17 / 7.02 | −0.21 / +0.01 / −0.14 | −0.14 ms — red at 7.00 on **both** sides, the parent at 7.16 |
+| `20261209T233155Z` | quiet, load 0.15 | 6.63 / 6.64 / 6.50 vs 6.71 / 6.59 / 6.80 | +0.15 / −0.03 / +0.37 | +0.15 ms — **PASS** |
+
+The middle series is why the number is the host's: the *parent* moved 6.79 → 7.16 ms on the same commit
+inside one session. And the quiet run's third pair sits exactly on the +0.3 slack edge while its median is
++0.15 — the rule the row has always used.
 
 ## 7. What is next
 
