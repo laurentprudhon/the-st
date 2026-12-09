@@ -12,6 +12,13 @@ git log --oneline -5
 git status --short          # empty
 ```
 
+**Landed 2026-12-09 as `7e31585`** (`Merge #94: the clocking and the closure — the microcycle named, 18
+findings to zero, and 122 readings`, first parent `19f255f`), the branch pushed at `346adf3` and the ticket
+and campaign #82 closed. `git diff 346adf3 7e31585 -- src tools tests scripts` is **empty**, so every stamp
+below describes the code that is on `main` and not an ancestor of it; the landing printed 19 files changed,
+six `create` rows (`M68000.Clock.cs`, `M68000.Exception.cs`, four handoffs) and **no `delete` row**, and the
+shared checkout was fast-forwarded to `7e31585` with `D research/vendor` the only local change.
+
 The branch is eleven commits: the five below carry the work, each graded on its own tree, and six follow with
 the record, the successor's brief and four corrections (`84fe2ae`, `45c1a9c`, `7fbd555`, `e381dbf`,
 `eda25e7`, `5948075`).
@@ -145,7 +152,9 @@ workload (37 650.5 pops both sides). The sign flips twice, which is the instrume
 regression; and the two absolute reds have the **parent** itself at 6.75–6.76 ms against a 6.7 ms budget —
 both trees over, no foreign harness (`pgrep -f 'bin/.*net11.0/validation-harness'` empty, `loadavg` 0.26).
 So: the delta is inside `parent + 0.3 ms`, the absolute is the host's, and the row is the owner's to read.
-Not re-rolled for a green.
+Not re-rolled for a green. The series is appended to **#176**, the ticket that argues the absolute budget is
+a host reading — with the one extra fact this session gave: `validate.sh`'s G8 read **6.62 ms of a 6.68
+budget** about ten minutes after the 6.80-median gate run, on the same branch.
 
 ### `scripts/validate.sh` — **FAIL, and it is `main`'s**
 
