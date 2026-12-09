@@ -204,6 +204,12 @@ mask, the last word of every line is B5, a diagonal edge is the skew.
   the first window 63 (B1, `check-blitter`'s scripted-edge row), and a **halted** guest stalls a shared
   blit, which is why the manual's restart loop polls `BUSY` and a HOG blit completes behind a `STOP`.
   A pause resets the counter with `BUSY`.
+  **Correction — 2026-12-09 (#193):** "behind a `STOP`" is the microcode's stop, not the part's ear.
+  While it serves the bus a stopped CPU still hears its interrupt pads — the edge latch is the die's
+  and is set by the transition, never by the boundary that would have taken it — so `IPL` is a wake
+  source in the stopped part's bus service too, and the request waits for the release instead of being
+  missed for the length of a blit (a HOG full screen is 512 000 ticks and 254 interrupt records; the
+  wait had been armed on `BR`/`BGACK` alone).
 - **The handshake's intervals.** `BR` goes up four clocks after the control write, `BGACK` four clocks
   after the grant, and the release four clocks after the last access — intervals computed from state,
   never a `nextDeadline` (ADR 0019 §7). Politeness is read off the net's level with this chip's own
