@@ -123,15 +123,20 @@ public sealed partial class M68000
 
         // the edge detector: the changes the wire carried since the last sample, in order. A level-7
         // request is the transition, and it survives the level's release until an acknowledge takes it.
-        int index = _iplLog.IndexAtOrAfter(_inlSampledAt + 1);
-        while (index >= 0 && index < _iplLog.Count && _iplLog[index].Instant <= sampledAt)
+        // The newest record is the O(1) test that there was any change at all: the ring holds 256
+        // records and walking it at every instruction boundary costs a frame of the boot (G8, #93).
+        if (!_iplLog.IsEmpty && _iplLog[^1].Instant > _inlSampledAt)
         {
-            if ((_iplLog[index].Value & 0x7) == 7)
+            int index = _iplLog.IndexAtOrAfter(_inlSampledAt + 1);
+            while (index >= 0 && index < _iplLog.Count && _iplLog[index].Instant <= sampledAt)
             {
-                _iplEdge = true;
-            }
+                if ((_iplLog[index].Value & 0x7) == 7)
+                {
+                    _iplEdge = true;
+                }
 
-            index++;
+                index++;
+            }
         }
 
         _inlSampledAt = sampledAt;
