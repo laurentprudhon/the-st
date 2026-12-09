@@ -30,10 +30,11 @@ cd /opt/data/the-st && export GH_TOKEN=$(git remote get-url origin | sed -n 's#.
 gh api -X POST repos/laurentprudhon/the-st/issues/165/assignees -f assignees[]=laurentprudhon
 git worktree add /opt/data/the-st-wt/165-decode -b 165-decode origin/main
 
-# the three git-ignored links a fresh worktree does not have — the suite needs all three
+# the two git-ignored links a fresh worktree does not have — the suite needs both
 ln -s /opt/data/the-st/tests/680x0/mame  tests/680x0/mame
 ln -s /opt/data/the-st/tests/680x0/full  tests/680x0/full
-ln -s /opt/data/the-st/research/vendor   research/vendor
+# research/vendor is #190's problem, not yours: it is tracked as a symlink that points at itself
+# (ELOOP), nothing in the gate reads it, and the RTL it names is not on this host. Do not re-create it.
 cp -a /opt/data/the-st/roms/. roms/          # the ROMs check out empty (0 bytes) or boot refuses them
 
 export DOTNET_ROOT=/opt/data/.dotnet PATH=/opt/data/.dotnet:$PATH DOTNET_SYSTEM_GLOBALIZATION_INVARIANT=1
