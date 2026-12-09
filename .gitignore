@@ -88,6 +88,10 @@ tests/680x0/mame/
 ## MAME's micro/nanocode (the transcribed ROM + the generator that carries it), fetched at a pin by
 ## scripts/fetch-m68000-microcode.sh: read as a specification, never built. research/mame-microcode-core.md
 research/vendor/m68000/
+## The whole vendor tree, which is fetched too (#190): a worktree links to the clone's copy, and the
+## link is machine-local, so it is never a tracked path — `f7c1db0` swept one in as an absolute
+## symlink pointing at itself, and a clean checkout then answers ELOOP on it.
+/research/vendor
 
 ## #170 wasm-boot: the publish output and the copied ROM stay out of the tree.
 tools/wasm-boot/artifacts/

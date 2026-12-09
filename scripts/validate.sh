@@ -2,7 +2,8 @@
 # ============================================================================================
 # scripts/validate.sh — the gate of design/validation.md §3, as far as stage 1 can carry it.
 #
-# Rows run here:  the layer invariant (ADR 0016, #126), G4 (check-clocks), the stores' round-trip,
+# Rows run here:  the layer invariant (ADR 0016, #126), G4 (check-clocks), T1's packed-decimal
+# conformance (#72: 525 312 silicon-captured cases against the matrix's cell), the stores' round-trip,
 # the FDC against a synthetic track
 # (#121), the drive and the media behind it (#122), the controller's write path through that drive
 # (#124), the drive view's projection in TheST.Emulator (#126), G1 and G2 on the synthetic trace, the stage-1
@@ -96,6 +97,34 @@ if harness Debug check-clocks | tee "$stampdir/check-clocks.log"; then
     ok "G4"
 else
     bad "G4"
+fi
+
+# ---- T1, the hardware-captured packed-decimal table (#72) -----------------------------------
+# 525 312 cases captured from silicon (flamewing's verifier: a Model 1 Genesis and a Model 3 VA2):
+# every ABCD/SBCD (dst, src, X, Z) and every NBCD (dst, X, Z), the result and all five flags, against
+# the matrix's own cell. The corpus is the other half — cpu-tests grades the instruction around the
+# cell — and this row is what makes the BCD families hardware-green rather than corpus-green.
+step "conformance — T1's packed-decimal table, 525 312 cases (#72)"
+if harness Debug check-conformance | tee "$stampdir/check-conformance.log"; then
+    ok "conformance"
+else
+    bad "conformance"
+fi
+
+# ---- the corpus still runs (#69's residue, #72's S4) ----------------------------------------
+# The corpus is vendored, not tracked (`scripts/fetch-m68000-tests.sh`), so this row SKIPS loudly on a
+# tree that has not fetched it — a row that cannot run is not a row that passed. What it catches is the
+# failure #69 was: the instrument not running at all, which no other row in this gate can see.
+corpus_file=tests/680x0/mame/ADDX.b.json
+if [ -f "$corpus_file" ]; then
+    step "corpus — the instrument still runs: one opcode file (cpu-tests, #69/#72)"
+    if harness Debug cpu-tests --corpus mame --file ADDX.b --quiet > "$stampdir/corpus-smoke.log" 2>&1; then
+        ok "corpus smoke — 2 500 records, see $stampdir/corpus-smoke.log"
+    else
+        bad "corpus smoke"
+    fi
+else
+    step "corpus — SKIPPED: $corpus_file is absent (scripts/fetch-m68000-tests.sh)"
 fi
 
 # ---- the bus's arbitration (#162) ------------------------------------------------------------

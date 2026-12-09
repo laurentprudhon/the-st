@@ -1499,12 +1499,26 @@ public sealed partial class M68000 : Chip
 
         while (!Arbitration.OwnsBus || Grant.Br.Level)
         {
+            // **`IPL` is a wake source here too** (#193): a stopped part serving the bus is not
+            // deaf to its interrupt pads — the edge latch is the die's, and it is set by the
+            // transition, not by the boundary that would have taken it. Without the lane, a HOG
+            // master that holds the bus for 512 000 ticks leaves the CPU asleep through 254
+            // interrupt records, and the next sample asks the wire's log for an instant the ring
+            // has long overwritten (rule 3 of #43, assertion 8). Returning on a pad record lets
+            // the outer loop sample `INL` at the instant the pads moved and carry the latch back
+            // here — the request waits for the bus, exactly as it does on the die.
+            long ipl = LastSeq(Wires.Ipl);
             await WaitFor(
                 long.MaxValue,
                 Wires.Bgack, LastSeq(Wires.Bgack),
                 Wires.Br, LastSeq(Wires.Br),
-                default, 0,
+                Wires.Ipl, ipl,
                 default, 0);
+
+            if (Engine.Log(Wires.Ipl).HasRecordAfter(ipl))
+            {
+                return;
+            }
 
             ClockArbitration();
         }

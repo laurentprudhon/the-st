@@ -929,6 +929,12 @@ gap list against §5–§13 of the silicon reading. Three rules it already state
   about something else; by the time `git log -- <path>` shows your file under a stranger's message, the history
   is already pushed and cannot be rewritten. One commit per green gate, `git add` exact paths, verify with
   `git log --oneline -2 -- <path>`, and keep long uncommitted work in a `git worktree`.
+- **`research/vendor` is a fetched tree, never a tracked path** (#190). The clone's own copy is a directory;
+  a *worktree* has none, and the line a brief uses to give it one (`ln -s /opt/data/the-st/research/vendor
+  research/vendor`) is right there and wrong in the clone — run it in the clone and the path becomes a loop
+  that points at itself (`ELOOP`). `f7c1db0` swept exactly that link into a CPU commit. It is now ignored
+  (`.gitignore`'s `/research/vendor`), and the safe shape is to link or copy it in the *worktree* only and
+  never to `git add -A` while an untracked convenience link sits in the tree.
 - **The comments pass (`#94`) has two traps before you try it.** A prose `ours:` paragraph *below* a state block
   is read as that block's continuation, so the charge becomes a word out of the prose — put it above, with a bare
   `//` between. And a listing is not always one file's: the closing pair `b`/`mmrw3` is the loop's, commented

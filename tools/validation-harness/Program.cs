@@ -44,6 +44,9 @@ internal static class Program
             case "check-clocks":
                 return ClockChecks.Run();
 
+            case "check-conformance":
+                return ConformanceChecks.Run(args[1..]);
+
             case "check-arbitration":
                 return ArbitrationChecks.Run();
 
@@ -434,6 +437,12 @@ internal static class Program
                                                  — the default is the freeze (non-zero on a divergence),
                                                  --audit prints the same report and exits 0 while the
                                                  surface is still being converted
+              check-conformance [--table PATH] [--show N]
+                                                 T1 (#72): flamewing's exhaustive ABCD/SBCD/NBCD table
+                                                 (tests/680x0/conformance/, vendored and sha256-pinned)
+                                                 — 525 312 cases graded on the result and on all five
+                                                 flags, against the die's own cell. The corpus is the
+                                                 other half: it grades the instruction around the cell.
               cpu-tests [--corpus clk|mame] [--dir DIR] [--file NAME] [--limit N] [--show N]
                         [--quiet] [--out FILE] [--failures FILE] [--clocks FILE]
                         [--trace N | --reads FILE]
