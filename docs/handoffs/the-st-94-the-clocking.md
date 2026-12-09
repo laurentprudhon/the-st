@@ -1,20 +1,22 @@
 # `the-st` — `#94` the clocking and the closure: the names, the comments pass, the structure doc
 
-**Numbers** taken 2026-12-09 on **`main` = `fb9c032`** (the `#93` merge; its seven code slices are
-`fcd5cc4`, `19d30bc`, `528ecb0`, `d52736e`, `832e4ad`, `6e1fc0e`, `f14ecab`; the after-record is
-`the-st-93-after-the-exception-logic.md`), from the tree root, Debug. Re-taken on that tree:
-`decode-golden` 65 536/65 536, `decode-vectors` 60 167/60 167 (5 369 runtime), census 0/0,
-`--corpus mame` 317 500/317 500 state and exact-clock, `boot --frames 800` `ab733cbd…`/`4b87d979…`
-desktop 786, folds `5d3389ce…`/`05ff0dc3…` desktop 786 and mono `e0b21e33…`/`dc2c47a1…` desktop 776,
-`cpu-surface` PASS. **Re-take every number below on the tree you branch from; `main` moves often.**
+**Landed 2026-12-09 as `7e31585` and closed** (`Merge #94: …`, first parent `19f255f`; the eleven branch
+commits, `45ce9ae` … `346adf3`), and campaign **#82** closed with it. The numbers the branch was graded on
+are the ones on `main`: `decode-golden` 65 536/65 536, `decode-vectors` 60 167/60 167 (5 369 runtime),
+census 0/0, `--corpus mame` 317 500/317 500 state and exact-clock, `boot --frames 800`
+`ab733cbd…`/`4b87d979…` desktop 786, folds `5d3389ce…`/`05ff0dc3…` desktop 786 and mono
+`e0b21e33…`/`dc2c47a1…` desktop 776, `cpu-surface` PASS, `comment-states --check` 0 findings in 13 files.
+`git diff 346adf3 7e31585 -- src tools tests scripts` is empty, so the after-record's stamps
+(`the-st-94-after-the-clocking.md` §6) describe the landed tree. **The next ticket is `#87`**, whose brief is
+`the-st-87-the-address-machine.md`.
 
 **Read first**: `#94`'s body, then `the-st-93-the-exception-logic.md` (the closing state it branches
 from) and `the-st-93-after-the-exception-logic.md` (§3, the `INL` measurement; §7, what was found
 beside the ticket). Then `the-st-68000-core` (`references/silicon-shape.md`, `references/comments-pass.md`,
 `references/landing-hygiene.md`) and `the-st-perf-measurement` (G8).
 
-**Branch**: `94-the-clocking`, in its own worktree off `main` (which is `f185c43` + this ticket's
-branch once it lands — branch from `main` at `fb9c032` or a later tip):
+**Branch**: `94-the-clocking` (which landed as `7e31585`; kept for its stamps), in its own worktree off
+`main`'s `93-the-exception-logic` tip, as the session took it:
 
 ```bash
 git worktree add -b 94-the-clocking /opt/data/the-st-wt/94-the-clocking 93-the-exception-logic
