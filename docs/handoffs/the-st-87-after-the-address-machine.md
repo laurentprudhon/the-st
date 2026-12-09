@@ -167,7 +167,7 @@ Three series, and they are the evidence for the host question rather than a hunt
 | stamp | the box | pairs, parent vs child (ms) | deltas | median |
 |---|---|---|---|---|
 | `20261209T230534Z` | a sibling session's harness on the box (`/opt/data/the-st-wt/72-conformance`, `check-view`/`check-disk`); load 1.56 / 1.35 / 1.23 after | 7.01 / 6.79 / 6.72 vs 7.08 / 6.89 / 6.64 | +0.04 / −0.14 / +0.02 | +0.02 ms — red at 6.68, before the ruling |
-| `20261209T232416Z` | the same session, mid-boot | 7.41 / 7.16 / 7.16 vs 7.20 / 7.17 / 7.02 | −0.21 / +0.01 / −0.14 | −0.14 ms — red at 7.00 on **both** sides, the parent at 7.16 |
+| `20261209T232416Z` | the same session, mid-boot | 7.41 / 7.16 / 7.16 vs 7.20 / 7.17 / 7.02 | −0.14 / −0.06 / −0.18 | −0.14 ms — red at 7.00 on **both** sides, frames median 7.17 against the parent's 7.16 |
 | `20261209T233155Z` | quiet, load 0.15 | 6.63 / 6.64 / 6.50 vs 6.71 / 6.59 / 6.80 | +0.15 / −0.03 / +0.37 | +0.15 ms — **PASS** |
 
 The middle series is why the number is the host's: the *parent* moved 6.79 → 7.16 ms on the same commit
