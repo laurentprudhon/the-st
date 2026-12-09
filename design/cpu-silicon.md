@@ -28,7 +28,7 @@ entry, grey storage.
 
 ## 1. The partial-file map — the floorplan, block by block
 
-Fifteen files — the fourteen of the map plus the chip, the seam and the emulator — and **ten of them
+Fifteen files — the twelve the bands name plus the chip, the seam and the emulator — and **eleven of them
 exist today**: `Pins`, `Clock` (#94), `Registers`, `ControlStores`, `Scripts`, `Decode`, `Sequencer`,
 `Exception`, and the three that are not the part (`M68000.cs`, `SingleStep`, `Emulator`). The four still
 empty are `Address`, `Data`, `InstructionRegisters` and `Bus`; their blocks live in `M68000.cs` and
