@@ -30,6 +30,7 @@ public sealed partial class M68000
     // =========================================================================================
 
     /// <summary>
+    /// "direction: 0 = EA→Dn, 1 = Dn→EA" (§4).
     /// The dispatch of one line's family: the line picks the ALU's operation, the opmode picks where
     /// the result goes — a data register (<c>&lt;ea&gt;,Dn</c>), memory (<c>Dn,&lt;ea&gt;</c>) or an
     /// address register (<c>ADDA</c>/<c>SUBA</c>). Line B carries three scripts and is the one line
@@ -73,6 +74,7 @@ public sealed partial class M68000
     }
 
     /// <summary>
+    /// "Flags column: * = set from the result, 0 = cleared, – = unaffected, u = undefined" (§5).
     /// One family in its three directions. The operand's read block is shared by all of them; only the
     /// tail differs, and `ADD.l An,Dn` (mode 1) is the shape OR.l does not have.
     /// </summary>
@@ -138,6 +140,7 @@ public sealed partial class M68000
     }
 
     /// <summary>
+    /// "a microinstruction costs two clocks" (§6.1).
     /// The shape's closing idle run: two micro-states (4 clocks) for a source that misses the bus —
     /// a data or address register direct, an immediate — and one (2 clocks) for a memory operand.
     /// </summary>
@@ -146,6 +149,7 @@ public sealed partial class M68000
     // ---- the operand's two words, one block per EA shape ------------------------------------
 
     /// <summary>
+    /// "a long access is two word cycles, high word first" (§8.3).
     /// adrl1, adrl2 — a long operand at an address: the high word, then the low one. The high word is
     /// what the script latches into <c>m_alub</c>/<c>m_alue</c>; the low one stays in <c>m_dbin</c>.
     /// </summary>
@@ -181,6 +185,7 @@ public sealed partial class M68000
     }
 
     /// <summary>
+    /// "#imm is a read like any other: it costs a bus cycle, and a long immediate costs two words" (§3).
     /// adsl2, adsl3 as the PC-relative shapes read them — the high word with the instruction stream's
     /// bus status (<see cref="ReadOperandProgramAsync"/>), the low one as a data read.
     /// </summary>
@@ -203,6 +208,7 @@ public sealed partial class M68000
     }
 
     /// <summary>
+    /// "An addressing mode is a rule for computing an effective address" (§3).
     /// The source operand of a script, its two halves left in <c>m_alub</c>/<c>m_dbin</c>: a register
     /// direct (no bus cycle at all), an immediate or a PC-relative shape (both out of the queue), or
     /// anything with an address. <c>null</c> when a bus cycle faulted, which ends the instruction.
@@ -230,6 +236,8 @@ public sealed partial class M68000
     }
 
     /// <summary>
+    /// "a PC-relative operand (d16(PC)) is measured from the address of its own extension word,
+    /// not from the next instruction" (§1.4).
     /// The two shapes whose operand is not at an address the EA machine builds: <c>(d16,PC)</c>,
     /// <c>(d8,PC,Xn)</c> — read out of the instruction stream, and their first word carries the
     /// stream's bus status — and an immediate, whose two words are the queue's own.
@@ -272,6 +280,8 @@ public sealed partial class M68000
     }
 
     /// <summary>
+    /// "Twelve exist, all encoded in a single 6-bit field (mmm:rrr), so the mode and the register
+    /// supplying the base form one unit" (§3).
     /// The operand's address for the shapes that have one — the same states the source side uses —
     /// the two words read, and the post-increment's commit. <c>null</c> when a bus cycle faulted.
     /// </summary>
@@ -384,6 +394,7 @@ public sealed partial class M68000
     // ---- the destination tails, one per place a result goes --------------------------------
 
     /// <summary>
+    /// "Flags column: * = set from the result, 0 = cleared, – = unaffected, u = undefined" (§5).
     /// The ALU's result into a register — <b>one</b> destination tail over its two listings, selected
     /// by the decode's register-file answer (<see cref="Decode.DestinationFile"/>): a data register
     /// (`roml*`/`roal*`) or an address register (`romm*`/`rorm*` — ADDA/SUBA, whose flags do not move).
@@ -465,6 +476,7 @@ public sealed partial class M68000
     }
 
     /// <summary>
+    /// "RMW: read, compute, write the same address" (§8.3).
     /// morl1, morl2, morw2 — the destination's words ALUed with Dn and written back. The prefetch is
     /// <b>before</b> the writes (that is what a faulting or an interrupted instruction's frame saves),
     /// and the low word goes out first: the chip's ALU is sixteen bits wide, so a long write is two
@@ -493,6 +505,7 @@ public sealed partial class M68000
     }
 
     /// <summary>
+    /// "computes Dn − source and keeps only the flags: the comparison of an if" (§5.2).
     /// CMP.l / CMPA.l — cpml1, cpml2, rcal3. Nothing is written back, so both halves are subtracted
     /// <em>before</em> the closing prefetch (the destination's words in the OR tail are what put a
     /// fetch between the halves there), and the flags are all the instruction leaves. X is untouched:
@@ -520,6 +533,7 @@ public sealed partial class M68000
     }
 
     /// <summary>
+    /// "computes Dn − source and keeps only the flags: the comparison of an if" (§5.2).
     /// The comparison's tail, shared by CMP.l, CMPA.l and CMPI.l: cpml1, cpml2 (rcal1, rcal2 for the
     /// CMPI shapes), the closing prefetch, then rcal3's idle. Both ALU halves run <em>before</em> the
     /// fetch — a comparison writes nothing, so nothing else puts a read between them. X is untouched:
@@ -570,6 +584,8 @@ public sealed partial class M68000
     // =========================================================================================
 
     /// <summary>
+    /// "compares two memory operands while advancing both pointers: a string compare in one
+    /// instruction" (§5.2).
     /// <c>cmpm</c> — <c>cmpm_b/w/l_aips_aipd</c>, one state list for sizes 0 and 1 (<c>cmmw1</c>…
     /// <c>cmmw4</c>) and a four-read one for size 2 (<c>cmml1</c>…<c>cmml7</c>). Three facts the
     /// generic <c>CMP</c> handler could not have, each measured on the last 162/165 records of
@@ -710,6 +726,7 @@ public sealed partial class M68000
     // =========================================================================================
 
     /// <summary>
+    /// "loads the whole status register: the instruction that enters and leaves supervisor mode" (§5.1).
     /// <c>move_sr_*</c>, <c>move_*_ccr</c> and <c>move_*_sr</c>. Two scripts, not three: the to-CCR and
     /// to-SR blocks are the same states (<c>mstw1</c>/<c>stiw4</c> for one, <c>stiw1</c>…<c>stiw3</c>
     /// for the other) and differ only in which bits of the status register they write.
@@ -859,6 +876,7 @@ public sealed partial class M68000
     }
 
     /// <summary>
+    /// "PC always points at the next word to be fetched, not at the instruction being executed" (§1.4).
     /// A status write's tail: <c>n 4</c>, then the queue's two reads at the instruction's own next
     /// word. <see cref="RefillAsync"/> is the pair and it marks the flow transferred, so the closing
     /// steps do not fetch a third word behind them.
@@ -869,6 +887,9 @@ public sealed partial class M68000
         await RefillAsync(_au);
     }
 
+    /// <summary>
+    /// "combines a constant with the whole status register; privileged" (§5.1).
+    /// </summary>
     void WriteStatusRegister(bool toStatus, uint value)
     {
         // the undefined bits (7–5) read back as zero — the corpus compares the register, not the wire
@@ -884,6 +905,8 @@ public sealed partial class M68000
     }
 
     /// <summary>
+    /// "a PC-relative operand (d16(PC)) is measured from the address of its own extension word,
+    /// not from the next instruction" (§1.4).
     /// Where MAME's <c>m_pc</c> stands when an operand's read faults in an extension-addressed shape:
     /// <c>asr_adr16</c>'s first state and <c>asr_adr32</c>'s second are <c>m_pc = m_au</c> (the word
     /// past the extension words, one behind the queue — <c>_fetchPointer - 2</c>), while
@@ -915,6 +938,7 @@ public sealed partial class M68000
     // =========================================================================================
 
     /// <summary>
+    /// "#imm is a read like any other: it costs a bus cycle, and a long immediate costs two words" (§3).
     /// o#l1, o#w1 — a line-0 immediate's two words. They are the instruction's first two reads, in
     /// program space, and the second is the state that begins a prefetch (`m_pc = m_au`), so the
     /// frame's counter moves at it. `m_dt` is the immediate in MAME's own register; here it is the
@@ -933,6 +957,7 @@ public sealed partial class M68000
     }
 
     /// <summary>
+    /// "adds a constant to the operand and writes it back" (§5.2).
     /// Line 0's long immediates — `ori/andi/eori/addi/subi/cmpi .l`, destination in a register or in
     /// memory. The script is the immediate's two reads and then #79's tail for the same destination;
     /// what the table could not say is <em>where</em> those two reads sit and that the register tail
@@ -986,6 +1011,7 @@ public sealed partial class M68000
     }
 
     /// <summary>
+    /// "adds 1–8, encoded in the opcode: the cheapest way to move a pointer" (§5.2).
     /// Line 5's long quicks — `addq.l`/`subq.l`. There is no extension word: the value is the opcode's
     /// own field (`m_ftu`, bits 11–9, a zero meaning 8), so the script starts at the destination and
     /// runs the same tails as the immediates. An address register takes the whole 32 bits and moves no
@@ -1052,6 +1078,9 @@ public sealed partial class M68000
         Tst
     }
 
+    /// <summary>
+    /// "Flags column: * = set from the result, 0 = cleared, – = unaffected, u = undefined" (§5).
+    /// </summary>
     static SingleOperand SingleOperandKindOf(ushort op) => ((op >> 8) & 0xF) switch
     {
         0x0 => SingleOperand.Negx,
@@ -1062,6 +1091,7 @@ public sealed partial class M68000
     };
 
     /// <summary>
+    /// "Flags column: * = set from the result, 0 = cleared, – = unaffected, u = undefined" (§5).
     /// The cell each kind asks for — the row the PLA gives the opcode and the column, operand order and
     /// mask the listing gives its states (`--op 4210`, `4410`, `4610`, `4010`, `4a10`; the long forms are
     /// the same rows at column 3). Three facts a kind-by-kind switch at the call site would hide:
@@ -1092,6 +1122,7 @@ public sealed partial class M68000
         };
 
     /// <summary>
+    /// "replaces the operand with 0 − operand" (§5.2).
     /// One long single-operand instruction: the operand block, the ALU, and either the two writes
     /// (`nnml2`, `morw2`) or none (`tsml2`).
     ///
@@ -1181,6 +1212,7 @@ public sealed partial class M68000
     }
 
     /// <summary>
+    /// "replaces the operand with 0 − operand" (§5.2).
     /// One <b>word</b> or <b>byte</b> single-operand instruction — the same five families, the same ALU
     /// and flags, a different block: `adrw1`/`adrw2`, `pinw1`/`pinw2`, `pdcw1`/`pdcw2`,
     /// `adsw1`/`adsw2`, `aixw*`, `abwl1`/`abll3`, then `nnmw1` + `morw2` (`TST`: `tsmw1` + `mmrw3`,
@@ -1289,6 +1321,7 @@ public sealed partial class M68000
     }
 
     /// <summary>
+    /// "An addressing mode is a rule for computing an effective address" (§3).
     /// The word or byte operand's address and its read — the same EA states the long script uses, with
     /// the word block's own three differences (`adrw1` is a latch with no bus cycle, `pdcw1` begins a
     /// fetch state, `pinw2` commits the increment before the read) and one size-dependent fact: the
@@ -1477,6 +1510,7 @@ public sealed partial class M68000
     // source read at all) — which is why they are one block and not three.
 
     /// <summary>
+    /// "Flags column: * = set from the result, 0 = cleared, – = unaffected, u = undefined" (§5).
     /// One word instruction of the two-operand families: `<ea>,Dn` (opmode 1), `<ea>,An` (opmode 3 —
     /// ADDA/SUBA/CMPA, which are the long tails) or `Dn,<ea>` (opmode 5, where mode 0 is `EOR.w Dn,Dn`
     /// and the only one of these shapes that writes a register).
@@ -1563,6 +1597,7 @@ public sealed partial class M68000
     }
 
     /// <summary>
+    /// "#imm is a read like any other: it costs a bus cycle, and a long immediate costs two words" (§3).
     /// Line 0's word immediates — `ori/andi/eori/addi/subi/cmpi .w`: `o#w1` (one program read, and the
     /// state that moves the frame's counter) and then the destination's word tail. The immediate comes
     /// out of the stream <b>before</b> the destination's extension word, which is the whole reason the
@@ -1612,6 +1647,7 @@ public sealed partial class M68000
     }
 
     /// <summary>
+    /// "adds 1–8, encoded in the opcode: the cheapest way to move a pointer" (§5.2).
     /// Line 5's word quicks — `addq.w`/`subq.w`: no extension word (the value is the opcode's own
     /// field, a zero meaning 8), so the script starts at the destination and runs the same three tails.
     /// An address register takes the whole 32 bits and moves no flags (`raql1`'s `m=.....`).
@@ -1673,6 +1709,8 @@ public sealed partial class M68000
     // `set_8xh`/`set_8xl` land in the high lane on an even base and in the low one on an odd.
 
     /// <summary>
+    /// "moves 2 or 4 bytes between Dn and every second byte of memory: the 8-bit-peripheral
+    /// transfer" (§5.1).
     /// `MOVEP` — `mpiw1`–`mpiw4` (word, memory → Dn), `mpil1`–`mpil4` then the shared
     /// `mpiw3`/`mpiw4` (long), `mpow1`–`mpow3` (word, Dn → memory) and `mpol1`–`mpol3` then the
     /// shared `mpow2`/`mpow3` (long). Bits 7-6 are the form: `00`/`01` memory → register,
@@ -1847,6 +1885,7 @@ public sealed partial class M68000
     //   complement of the tested bit — one expression serves both halves.
 
     /// <summary>
+    /// "Z always reports the bit's previous value, complemented: Z=1 means the bit was 0" (§5.3).
     /// Line 0's bit operations: the bit number first — the static form reads it out of the extension
     /// word (`o#w1`, one read), the register form out of a data register — then the operation's own
     /// script.
@@ -1870,6 +1909,7 @@ public sealed partial class M68000
     }
 
     /// <summary>
+    /// "tests one bit and nothing else; the only bit op that is pure read" (§5.3).
     /// `BTST` — the one operation that writes nothing. A data-register destination ends on
     /// `btsr3`/`bcsr4` (either, by the bit number's bit 4; `bcsr4` writes the low half back
     /// unchanged); the memory byte ends on `btsm1` and the closing read.
@@ -1917,6 +1957,7 @@ public sealed partial class M68000
     }
 
     /// <summary>
+    /// "tests one bit and nothing else; the only bit op that is pure read" (§5.3).
     /// `BTST Dn,#data` — the test's third shape and a listing of its own (`013c`): the data word is
     /// the EA's immediate (`e#w1`), `btsi1` latches the number, and the tail is the same pair with
     /// the byte ALU (`alu_and8`) on `m_dt` instead of the register's `alu_and`.
@@ -1942,6 +1983,7 @@ public sealed partial class M68000
     }
 
     /// <summary>
+    /// "tests a bit, complements it, writes the operand back" (§5.3).
     /// `BCHG` — the exchange, in a method of its own because `bcsr2`'s ALU is `alu_eor` where
     /// `BSET`'s is `alu_or`. The low half below 16 (`bcsr4`), the high one at 16 and above
     /// (`bcsr3`, then `bcsr5`'s `set_16h`); the memory byte reads (`bcsm1`) before it writes.
@@ -2004,6 +2046,7 @@ public sealed partial class M68000
     }
 
     /// <summary>
+    /// "tests a bit, clears it, writes back" (§5.3).
     /// `BCLR` — the one operation whose memory form has states of its own: `bclm1` is the latch and
     /// the ALU (uncharged), `bclm2` the read, and the write is the family's shared `bcsm2`. The
     /// register form clears the low word at `bclr4` + `bcsr4`, or the high one across `bclr3`,
@@ -2072,6 +2115,7 @@ public sealed partial class M68000
     }
 
     /// <summary>
+    /// "tests a bit, sets it, writes back" (§5.3).
     /// `BSET` — `BCHG`'s script with `alu_or` under it: `bcsr2` sets, `bcsr4`/`bcsr5` commit the low
     /// or the high half, and the memory form reads (`bcsm1`) before it writes (`bcsm2`).
     /// </summary>
@@ -2134,6 +2178,7 @@ public sealed partial class M68000
     // ---- the three word tails ----------------------------------------------------------------
 
     /// <summary>
+    /// "Flags column: * = set from the result, 0 = cleared, – = unaffected, u = undefined" (§5).
     /// rorw1/roaw1 + rrgw2/roaw2 — the word result into a data register: the ALU and its flags (a state
     /// with no bus cycle and no idle), `set_16l` <em>before</em> the instruction's one read, and no
     /// closing idle. `X` follows `C` for ADD/SUB and stays put for OR/AND/EOR.
@@ -2168,6 +2213,7 @@ public sealed partial class M68000
     }
 
     /// <summary>
+    /// "computes Dn − source and keeps only the flags: the comparison of an if" (§5.2).
     /// cpmw1 + rcaw2 (`cmpi`'s rcaw1/rcaw2, `cpdw1`/`mmrw3` for a memory destination) — a word
     /// comparison: the subtract and its flags, the one read, nothing written and no closing idle. The
     /// long compare's `rcal3` is a long-shape state and the word form does not have it.
@@ -2196,6 +2242,7 @@ public sealed partial class M68000
     }
 
     /// <summary>
+    /// "RMW: read, compute, write the same address" (§8.3).
     /// morw1 + morw2 — the word written back to memory. The ALU and its flags run <b>before</b> the
     /// closing prefetch (the long tail fetches first), and the store follows it, so an odd destination
     /// still leaves the flags of the operation that was made.
@@ -2257,6 +2304,7 @@ public sealed partial class M68000
     // (`i=......f` on every one of its states).
 
     /// <summary>
+    /// "copies the source operand to the destination; memory-to-memory is allowed" (§5.1).
     /// One <c>MOVE</c>/<c>MOVEA</c>: the source block the ALU families use, the flags the move sets
     /// (not the store), then the destination class's own tail.
     /// </summary>
@@ -2300,6 +2348,7 @@ public sealed partial class M68000
     }
 
     /// <summary>
+    /// "copies the source operand to the destination; memory-to-memory is allowed" (§5.1).
     /// Whether the <c>MOVE</c>'s source cost a bus cycle of its own — a data or address register
     /// direct, or an immediate. Only the absolute-long destination reads it (the reference's
     /// `MOVE_bw_AbsoluteLong_prefetch_first` class), and it is the source field of the *opcode*, not
@@ -2309,6 +2358,7 @@ public sealed partial class M68000
         mode is 0 or 1 || (mode == 7 && reg == 4);
 
     /// <summary>
+    /// "copies the source operand to the destination; memory-to-memory is allowed" (§5.1).
     /// The destination class's tail — one block per row of the table above, the states in the
     /// microcode's order.
     /// </summary>
@@ -2675,7 +2725,10 @@ public sealed partial class M68000
         HighBeforeFirstWord,
     }
 
-    /// <summary><c>alu_and(m_dbin, 0xffff)</c> + <c>sr_nzvc</c> — the low word's N, Z, V, C; X untouched.</summary>
+    /// <summary>
+    /// "Flags column: * = set from the result, 0 = cleared, – = unaffected, u = undefined" (§5).
+    /// <c>alu_and(m_dbin, 0xffff)</c> + <c>sr_nzvc</c> — the low word's N, Z, V, C; X untouched.
+    /// </summary>
     void MoveLongLowFlags(uint value)
     {
         _aluWidth = 1;
@@ -2683,6 +2736,7 @@ public sealed partial class M68000
     }
 
     /// <summary>
+    /// "Flags column: * = set from the result, 0 = cleared, – = unaffected, u = undefined" (§5).
     /// <c>alu_and(high16(...), 0xffff)</c> + <c>sr_nz_u</c> — the high word's N, its Z (which can only
     /// be <em>cleared</em>), and V and C left as they were. That pair, run in this order, is exactly a
     /// thirty-two-bit logic flag update; run separately they are what a fault in between leaves behind.
@@ -2697,6 +2751,7 @@ public sealed partial class M68000
     }
 
     /// <summary>
+    /// "a long access is two word cycles, high word first" (§8.3).
     /// A word store of the <c>MOVE</c> block, plus the aborting state's own 4 clocks when the address is
     /// odd. A word store at an odd address never reaches the wire, but the microcode still charges the
     /// state that issued it and then 4 more for the abandoned cycle — the corpus's record shows both
@@ -2713,6 +2768,7 @@ public sealed partial class M68000
     }
 
     /// <summary>
+    /// "a long access is two word cycles, high word first" (§8.3).
     /// The store itself: <c>maww2</c>/<c>malw2</c> and their siblings. A long value goes out **high word
     /// first**, then the low one at <c>address + 2</c> (the <c>-(An)</c> form is the exception and writes
     /// it in the block above), with the class's two flag updates where the microcode puts them.
@@ -2875,6 +2931,7 @@ public sealed partial class M68000
     // puts the target in `m_pc` before its fetch, `JMP` never does, and `UNLK` takes the boundary's word.
 
     /// <summary>
+    /// "pushes the address of the next instruction, then branches: a subroutine call" (§5.5).
     /// `BSR` — bsrw1, bsrw2, bsrw3, then `malw3`, `b`, `mmrw3` at the target.
     ///
     /// <para>
@@ -2962,6 +3019,7 @@ public sealed partial class M68000
     // word form's `bbcw1`/`bbcw3`). The tool is fixed; the corpus is what says which listing is real.
 
     /// <summary>
+    /// "branches if the condition holds, otherwise continues with the next instruction" (§5.5).
     /// `Bcc` — the byte form's `bbci1`/`bbci2` and the word form's `bbcw1`/`bbcw3`, the shared taken
     /// arm `bbci3`, the word form's `malw3`, and the loop's `b`/`mmrw3`.
     /// </summary>
@@ -3046,6 +3104,7 @@ public sealed partial class M68000
     }
 
     /// <summary>
+    /// "continues at the address the operand gives; pushes nothing" (§5.5).
     /// `JMP &lt;ea&gt;` — MAME's seven scripts, one per addressing mode: their address states' idle run
     /// (`jmpd1` 2, `jmaw1` 2, `jmaw1`+`jmal2` for the long word, `jmpx0`/`jmpx1`/`jmpx2|3` 6), then
     /// `bbci3`'s read at the target, then `b`/`mmrw3`'s fetch at its successor.
@@ -3162,6 +3221,7 @@ public sealed partial class M68000
     }
 
     /// <summary>
+    /// "pushes the return address, then continues at the address the operand gives" (§5.5).
     /// `JSR &lt;ea&gt;` — `jsra1`/`jsrd2`+`jsrd3` (the target's read, which comes <b>before</b> the push),
     /// `jsaw2`/`jsaw3` (the return address, high word first), then `b`/`mmrw3` at the target.
     ///
@@ -3297,6 +3357,7 @@ public sealed partial class M68000
     }
 
     /// <summary>
+    /// "pushes the address of the next instruction, then branches: a subroutine call" (§5.5).
     /// The return address a subroutine call pushes: one long, high word first, at <c>A7 - 4</c>, with
     /// the stack pointer committed before the first store (<c>m_da[m_sp] = m_au</c> in both listings).
     /// The listing's two pairs are the same two writes — <c>BSR</c>'s and <c>JSR</c>'s — so one helper
@@ -3379,6 +3440,7 @@ public sealed partial class M68000
     // =========================================================================================
 
     /// <summary>
+    /// "Dx + Dy + X: the carry-propagating add of a multi-word sum" (§5.2).
     /// ADDX.l / SUBX.l — two scripts, and both step their operands <b>a word at a time</b>, which is
     /// the one place they differ from the other long forms.
     ///
@@ -3533,6 +3595,8 @@ public sealed partial class M68000
     // loops reproduces the corpus's own internal clocks, its destination register and its flags.
 
     /// <summary>
+    /// "a PC-relative operand (d16(PC)) is measured from the address of its own extension word,
+    /// not from the next instruction" (§1.4).
     /// MAME's <c>m_pc</c> while one of these families reads its operand: the boundary leaves it at the
     /// instruction's <b>first extension word</b> (`opcode + 2`), and only an absolute address's fetch
     /// state moves it (<see cref="BeginFetchState"/>). Measured on the group-0 frames of all five
@@ -3543,6 +3607,7 @@ public sealed partial class M68000
     void FrameSavesFirstExtensionWord() => _pc = _opcodeAddress + 2;
 
     /// <summary>
+    /// "An addressing mode is a rule for computing an effective address" (§3).
     /// The source operand of MULU/MULS/DIVU/DIVS/CHK: MAME's word-EA blocks, in the states' own order,
     /// with their own idles. <c>null</c> when a bus cycle faulted, which ends the instruction.
     /// </summary>
@@ -3672,6 +3737,7 @@ public sealed partial class M68000
     }
 
     /// <summary>
+    /// "unsigned 16×16 → 32-bit product, left in Dn" (§5.2).
     /// MULU / MULS — <c>mulr1</c>/<c>mulm1</c>, <c>mulm2</c>, the loop (<c>mulm3</c>/<c>mulm4</c>/<c>mulm5</c>),
     /// then <c>mulm6</c>. The product is M x sum(b_i · 2^i) over the multiplier's sixteen bits — a
     /// shift-and-add, run as sixteen states because the ALU is sixteen bits wide and the chip has no
@@ -3860,6 +3926,7 @@ public sealed partial class M68000
     }
 
     /// <summary>
+    /// "32÷16 unsigned: quotient into the low word, remainder into the high word" (§5.2).
     /// DIVU — <c>dvur1</c>, <c>dvum2</c>, <c>dvum3</c>, the sixteen times <c>dvum5</c>…<c>dvumc</c>, then
     /// <c>dvum0</c>. Restoring long division in base 2: N = Q·D + R with 0 ≤ R &lt; D, one bit per
     /// iteration, sixteen iterations because the quotient is sixteen bits wide.
@@ -4120,6 +4187,7 @@ public sealed partial class M68000
     }
 
     /// <summary>
+    /// "the signed form; 120–158 clocks" (§5.2).
     /// DIVS — the signed division: the same sixteen-bit restoring loop inside a sign-fixing prologue and
     /// epilogue. Written as MAME's states with their own labels, because the flow doubles back on itself
     /// (the quotient's sign decides where the remainder's is fixed) in a way a structured loop cannot
@@ -4569,6 +4637,7 @@ public sealed partial class M68000
     }
 
     /// <summary>
+    /// "raises exception 6 if Dn is negative or above the bound, and sets N to say which" (§5.5).
     /// CHK — <c>chkm1</c>/<c>chkr1</c>, <c>chkr2</c>, then <c>chkr3</c> or the trap (vector 6), then
     /// <c>chkr4</c>'s closing read. `CHK <ea>,Dn` traps when the signed value in Dn is outside
     /// 0 … bound — and the two tests that decide it are the whole instruction.
@@ -4737,6 +4806,7 @@ public sealed partial class M68000
     }
 
     /// <summary>
+    /// "shifts right copying the top bit into the vacated positions: signed divide by 2" (§5.4).
     /// `ASR` — the arithmetic right shift. It is the one kind whose `C` and `X` are not cleared past
     /// the width: the sign keeps propagating, so a run longer than the width leaves the last bit out
     /// equal to the operand's own sign (the cell keeps propagating it, turn after turn). CLK's suite follows the
@@ -4848,6 +4918,7 @@ public sealed partial class M68000
     }
 
     /// <summary>
+    /// "shifts left, zeros in at the bottom: multiply by 2" (§5.4).
     /// `ASL` — the arithmetic left shift, the one kind that moves `V`: it is set when the sign changes
     /// at any turn of the run.
     /// </summary>
@@ -4957,6 +5028,7 @@ public sealed partial class M68000
     }
 
     /// <summary>
+    /// "shifts right, zeros in at the top: unsigned divide by 2" (§5.4).
     /// `LSR` — the logical right shift: zeros in at the top, so past the width the last bit out is zero
     /// and `C` and `X` follow it — the rule the arithmetic kind does not share.
     /// </summary>
@@ -5066,6 +5138,7 @@ public sealed partial class M68000
     }
 
     /// <summary>
+    /// "shifts left, zeros in at the bottom: unsigned multiply by 2" (§5.4).
     /// `LSL` — the logical left shift: zeros in at the bottom, and `V` is not affected by a logical
     /// shift at all.
     /// </summary>
@@ -5175,6 +5248,7 @@ public sealed partial class M68000
     }
 
     /// <summary>
+    /// "rotates right through X" (§5.4).
     /// `ROXR` — the rotate right through extend: the operand and `X` are one ring of width + 1 bits, so
     /// the run writes `X` itself, and at a count of zero the ring does not turn — `X` stands and `C`
     /// takes its value.
@@ -5285,6 +5359,7 @@ public sealed partial class M68000
     }
 
     /// <summary>
+    /// "rotates left through X: the bit leaving the top enters X, the old X enters the bottom" (§5.4).
     /// `ROXL` — the rotate left through extend, `ROXR`'s ring the other way: `C` and `X` both follow
     /// the bit that leaves the top, and `V` is cleared.
     /// </summary>
@@ -5394,6 +5469,7 @@ public sealed partial class M68000
     }
 
     /// <summary>
+    /// "rotates right in a ring; X untouched" (§5.4).
     /// `ROR` — the plain rotate right: a ring of width bits with no extend in it, so `X` is untouched
     /// and `C` is the last bit that came round.
     /// </summary>
@@ -5503,6 +5579,7 @@ public sealed partial class M68000
     }
 
     /// <summary>
+    /// "rotates left in a ring of the operand's own size; X untouched" (§5.4).
     /// `ROL` — the plain rotate left: `ROR`'s ring the other way, `X` untouched and `C` the last bit
     /// that came round.
     /// </summary>
@@ -5642,10 +5719,16 @@ public sealed partial class M68000
     // exact on both columns — and the *instants* do, which is why `--trace` and the folds, not the
     // corpus, are this port's verdict (references/comments-pass.md §6).
 
-    /// <summary>The register an encoder line names: D0–D7 for lines 0–7, A0–A7 above them.</summary>
+    /// <summary>
+    /// "A mode switch copies nothing — it renames A7" (§1.3).
+    /// The register an encoder line names: D0–D7 for lines 0–7, A0–A7 above them.
+    /// </summary>
     uint MovemRegister(int line) => line < 8 ? _d[line] : GetA(line - 8);
 
-    /// <summary>`m_da[m_movems] = …` — the same line, written (`map_sp` on the stack pointer).</summary>
+    /// <summary>
+    /// "the mask is a word: bit 0 = D0 … bit 7 = D7, bit 8 = A0 … bit 15 = A7" (§5.1).
+    /// `m_da[m_movems] = …` — the same line, written (`map_sp` on the stack pointer).
+    /// </summary>
     void SetMovemRegister(int line, uint value)
     {
         if (line < 8)
@@ -5659,6 +5742,7 @@ public sealed partial class M68000
     }
 
     /// <summary>
+    /// "copies any chosen set of registers to or from consecutive memory words or longs" (§5.1).
     /// Registers → memory (`movem &lt;list&gt;,&lt;ea&gt;`), every class but `-(An)`: the mask, the
     /// class's address block, the walk (`stmr5` a word a turn, `stmr4`+`stmr6` a long), then
     /// `mmrw2`'s closing latch and the instruction's closing read.
@@ -5839,6 +5923,8 @@ public sealed partial class M68000
     }
 
     /// <summary>
+    /// "with −(An) each register is written at An −= size before the write, so the frame ends up
+    /// in ascending order and An points at its base" (§5.1).
     /// Registers → memory through `-(An)`, <b>two methods</b>: the word form is the ROM's
     /// `movem_w_listp_pais` (`push5 (083)` writes its only word) and the long form's `movem_l_listp_pais`
     /// keeps a copy of the same state under a second address (`push5 (21f)` writes the high word after
@@ -5894,6 +5980,8 @@ public sealed partial class M68000
     }
 
     /// <summary>
+    /// "with −(An) each register is written at An −= size before the write, so the frame ends up
+    /// in ascending order and An points at its base" (§5.1).
     /// The long form of `-(An)`: `push4` writes the register's **low** word at the higher address and
     /// `push5` the high one below it — memory still reads high-then-low, but the access order is
     /// inverted, which is why an odd base faults on the low word at `A − 2`.
@@ -5949,6 +6037,7 @@ public sealed partial class M68000
     }
 
     /// <summary>
+    /// "loading with word size sign-extends each register to 32 bits" (§5.1).
     /// Memory → registers (`movem &lt;ea&gt;,&lt;list&gt;`), every class but `(An)+`: the mask, the
     /// class's address block, the first register's read, the walk, then `mmaw2`'s latch and the
     /// closing read. A load reads **one word ahead** of the list — the state that publishes a
@@ -6134,6 +6223,7 @@ public sealed partial class M68000
     }
 
     /// <summary>
+    /// "loading with word size sign-extends each register to 32 bits" (§5.1).
     /// The load's walk, over the encoder's remaining lines: one word a turn — `ldmr3` then `ldmr5`
     /// for a long (the high half is published by the state that starts the next read, the low half by
     /// the one after it), `ldmr4` alone for a word (`ext32` into the register). Returns the address of
@@ -6196,6 +6286,7 @@ public sealed partial class M68000
     }
 
     /// <summary>
+    /// "copies any chosen set of registers to or from consecutive memory words or longs" (§5.1).
     /// Memory → registers through `(An)+`: `popm1` (the mask and the trailing read), `popm2` (the
     /// base's first word), the walk (`popm4` a word a turn, `popm3`+`popm5` a long), then `popm6`'s
     /// commit — `m_da[ry] = m_at`, the read-ahead's address — and the closing read. **`An` moves once,
@@ -6318,6 +6409,7 @@ public sealed partial class M68000
     // on both sides of the move.
 
     /// <summary>
+    /// "writes $FF if the condition is true and $00 if not: a branch-free boolean" (§5.5).
     /// <b>Scc</b>: the condition's answer is `m_t`, and the byte written is the listing's own —
     /// `alu_or8(m_aluo, 0xff)` for `sccb2`/`sccr2`, the uncharged zero `sccb1`'s `alu_and8(0, 0)`
     /// leaves in `m_aluo` otherwise. A register's 2 clocks when it holds are `nbcr3`'s; when it does
@@ -6385,6 +6477,8 @@ public sealed partial class M68000
     }
 
     /// <summary>
+    /// "reads the byte, sets its bit 7 and writes it back as one uninterruptible pair:
+    /// test-and-set" (§5.3).
     /// <b>TAS</b>: `alu_or8` on the byte and `sr_nzvc` on the value before it. A register is 4 clocks
     /// (`tasr1` uncharged, `tasr2` the store and the instruction's read); memory adds `tasm1`'s 2
     /// between the read and the store, which the handler charged as an `IdleAsync` and which is the
@@ -6489,6 +6583,8 @@ public sealed partial class M68000
     //    never visible to the bus at all (`--trace`: `r fc2`, `n 2` on both trees).
 
     /// <summary>
+    /// "ADDX, SUBX, NEGX, ABCD and SBCD never set Z — they only clear it when the result is
+    /// non-zero" (§5.2).
     /// <b>NBCD</b>: the register's low byte or the byte the EA block read, negated in packed BCD. A
     /// register is 6 clocks — `nbcr2`'s read and `nbcr3`'s idle 2 — and memory is the EA block's,
     /// the read `asbb6`, and the store `morw2`.
@@ -6564,6 +6660,8 @@ public sealed partial class M68000
     }
 
     /// <summary>
+    /// "ADDX, SUBX, NEGX, ABCD and SBCD never set Z — they only clear it when the result is
+    /// non-zero" (§5.2).
     /// <b>ABCD</b> — packed BCD addition between two bytes, with the extend bit as the carry in. The
     /// register form is the ALU, the read and `rbrb3`'s idle 2; the memory form reads the source's
     /// and the destination's byte (both before either is written, the source first) around `asbb1`'s
@@ -6645,6 +6743,8 @@ public sealed partial class M68000
     }
 
     /// <summary>
+    /// "ADDX, SUBX, NEGX, ABCD and SBCD never set Z — they only clear it when the result is
+    /// non-zero" (§5.2).
     /// <b>SBCD</b> — packed BCD subtraction, the same two forms and the same state names as
     /// <see cref="AddBcdAsync"/>: the ROM duplicates the script per ALU operation (`alu_sbcd8` where
     /// `ABCD` has `alu_abcd8`), and a state may be named once in a method, so the mnemonics are two
@@ -6745,6 +6845,7 @@ public sealed partial class M68000
     //   queue in `_ird`/`_ir`); what the state is here is the two register reads.
 
     /// <summary>
+    /// "swaps the whole 32-bit contents of two registers" (§5.1).
     /// `EXG` — `exge1` (the two register reads, 0 clocks), `exge2` (both writes and the instruction's
     /// read, 4) and `rcal3` (`m_ird = m_ir; m_au = m_pc + 2`, the 2 clocks after it).
     /// </summary>
@@ -6801,6 +6902,7 @@ public sealed partial class M68000
     // Neither family charges an `_own`: `M68000.Timing.cs` keeps nothing for them.
 
     /// <summary>
+    /// "computes the effective address and puts it in An; reads no memory" (§5.1).
     /// <b>LEA</b>: the address into an address register, through the classes' own states. A register
     /// form is 4 clocks (`leaa2`'s one read), `(d16,An)` 8 (`lead2` + the pair), an indexed shape 12
     /// (`leax0` 2, the index word's read, `leax4` 2, the pair) and `(xxx).l` 12 (two address words and
@@ -6935,6 +7037,7 @@ public sealed partial class M68000
     }
 
     /// <summary>
+    /// "computes the effective address and pushes it on the stack" (§5.1).
     /// <b>PEA</b>: the address pushed as a long at `A7 - 4`, high word first. The instruction's read
     /// lands **before** the two stores for the effective-address classes and **after** them for the
     /// two absolutes, and that placement is the port.
@@ -7134,6 +7237,7 @@ public sealed partial class M68000
     // `b`/`mmrw3`.
 
     /// <summary>
+    /// "loads a sign-extended 8-bit constant: the shortest way to load a small number" (§5.1).
     /// `MOVEQ #data,Dn` — the value is the opcode's own low byte, sign-extended, and the instruction
     /// has no idle state at all: `rlql1` is the write and the flags, and the instruction's one read is
     /// the closing pair's. That is 4 clocks, and the line's "size" and "mode" fields are part of the
@@ -7156,6 +7260,7 @@ public sealed partial class M68000
     }
 
     /// <summary>
+    /// "exchanges the high and low words of Dn" (§5.1).
     /// `SWAP Dn` — `swap1` is the exchange's first half and its flags, `swap2` the register's commit
     /// and the second half of the flags with the instruction's one read. No idle, 4 clocks.
     /// </summary>
@@ -7185,6 +7290,8 @@ public sealed partial class M68000
     }
 
     /// <summary>
+    /// "sign-extends the low byte into the word, or the low word into the long, of the same
+    /// register" (§5.2).
     /// `EXT.L Dn` — `extr1` is the sign extension and its flags, `extr2` the register's commit and the
     /// instruction's one read: 4 clocks and no idle. `extr2` is also `MOVE USP,An`'s tail
     /// (<see cref="MoveFromUserStackAsync"/>), which is why it is named in both methods — the ROM has
@@ -7209,6 +7316,7 @@ public sealed partial class M68000
     }
 
     /// <summary>
+    /// "reads or writes the stack pointer that is not current" (§5.1).
     /// `MOVE An,USP` — `lusp1` latches the register and `leaa2` publishes it as the *other* stack
     /// pointer, with the instruction's one read. `leaa2` is `LEA`'s tail, named in
     /// <see cref="LeaAsync"/>, and its destination here is `m_da[15]`: the ROM draws no state of its
@@ -7222,6 +7330,7 @@ public sealed partial class M68000
     }
 
     /// <summary>
+    /// "reads or writes the stack pointer that is not current" (§5.1).
     /// `MOVE USP,An` — `susp1` latches the user stack pointer and `extr2` writes it into the address
     /// register with the instruction's one read (4 clocks, no idle). The value is the whole 32 bits:
     /// the state's `m_da[ry] = m_at` has no size field.
@@ -7238,6 +7347,7 @@ public sealed partial class M68000
     }
 
     /// <summary>
+    /// "builds a stack frame: pushes An, makes An the frame pointer, then adds d16 to SP" (§5.1).
     /// `LINK An,#d` — `link1` latches the register, `link2` reads the displacement, `link3`/`link4`
     /// push the old value high word first, and `mmiw2` publishes the new stack pointer as it issues the
     /// instruction's one read. Four accesses and 16 clocks, no idle state.
@@ -7288,6 +7398,7 @@ public sealed partial class M68000
     }
 
     /// <summary>
+    /// "loads SR, then stops executing until an interrupt above the new mask (or level 7) arrives" (§5.5).
     /// `STOP #sr` — `stop1` takes the status word out of the queue and `aaa01` loads it and rolls the
     /// adder back, because the machine stops *inside* the instruction (MAME's `aaa01` does
     /// `m_au = m_au - 2`; #76's measurement of the single-step seam).
@@ -7322,6 +7433,7 @@ public sealed partial class M68000
     }
 
     /// <summary>
+    /// "raises exception 7 if V is set, does nothing otherwise: an overflow check" (§5.5).
     /// `TRAPV` — `trpv1` tests V, `trpv2` is the fall-through's one read (4 clocks), and `trpv3` is the
     /// entry's first state (4 + the frame).
     /// <para>
@@ -7356,6 +7468,7 @@ public sealed partial class M68000
     }
 
     /// <summary>
+    /// "pops the return address into PC" (§5.5).
     /// `RTS` — the return address's two words (`rts1`, `rts2`, data space), then `rts3`: the stack
     /// pointer moves past them, the target is read in <b>program</b> space, and the closing pair refills
     /// the queue behind it. Four reads and 16 clocks, no idle — and an odd target faults on `rts3`'s
@@ -7384,6 +7497,7 @@ public sealed partial class M68000
     }
 
     /// <summary>
+    /// "pops SR, then PC: return from an exception; privileged" (§5.5).
     /// `RTE` and `RTR` — one method for two listings, because MAME's `rte_df` and `rtr_df` are the same
     /// four states (`rtr1`…`rtr4`) and the same tail (`jmal2`, then the pair): the status word at the
     /// stack pointer, the return address's two words, the target's read. No idle state; 20 clocks.
@@ -7458,6 +7572,8 @@ public sealed partial class M68000
     }
 
     /// <summary>
+    /// "if the condition is true, falls through at once; otherwise decrements Dn's low word and
+    /// branches back unless it reached −1: a counted loop with an early exit" (§5.5).
     /// `DBcc Dn,#d` — the counter branch. `dbcc1` evaluates the condition and builds the target,
     /// `dbcc2`/`dbcc3` decrement it and read the target, `dbcc4`/`roaw2` write the counter back and
     /// read the target's second word, and `dbcc6`/`bbci3`/`dbcc5` are the two paths that do not branch.

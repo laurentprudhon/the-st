@@ -7,9 +7,16 @@ namespace TheST.Machine.Cpu;
 /// </summary>
 public sealed partial class M68000
 {
+    /// <summary>
+    /// "size: 01 = byte, 11 = word, 10 = long" (§4).
+    /// The size field's width in bytes — what one access moves.
+    /// </summary>
     static int SizeBytes(int size) => size == 0 ? 1 : size == 1 ? 2 : 4;
 
-    /// <summary>The number of significant bits of a quotient — a divide's own clock counts them.</summary>
+    /// <summary>
+    /// "32÷16 unsigned: quotient into the low word, remainder into the high word" (§5.2).
+    /// The number of significant bits of a quotient — a divide's own clock counts them.
+    /// </summary>
     static int BitLength(uint value) => value == 0 ? 0 : 32 - System.Numerics.BitOperations.LeadingZeroCount(value);
 
     SimTask ExecuteAsync(ushort op)
@@ -84,12 +91,14 @@ public sealed partial class M68000
 
     // ---- effective addressing -------------------------------------------------------------
     /// <summary>
+    /// "a microinstruction costs two clocks" (§6.1).
     /// True for the address classes whose block spends the machinery's idle: the predecrement's
     /// decrement (<c>pdcl1</c>) and the indexed shapes' index arithmetic (<c>aixw0</c>).
     /// </summary>
     static bool SpendsAddressIdle(int mode, int reg) => mode is 4 or 6 || (mode == 7 && reg == 3);
 
     /// <summary>
+    /// "An addressing mode is a rule for computing an effective address" (§3).
     /// The effective address, with the address machinery's idle — the block's own 2 clocks, spent
     /// before the access it serves. An instruction has **one** such idle however many of its operands
     /// predecrement or index (`ADDX -(An),-(An)` and `MOVE.w &lt;ea&gt;,-(An)` are one <c>n2</c> in both
@@ -107,6 +116,7 @@ public sealed partial class M68000
     }
 
     /// <summary>
+    /// "An addressing mode is a rule for computing an effective address" (§3).
     /// The effective address alone: the machinery's idle is another state's (the instruction's first
     /// operand block, or a script that spends the state where the listing puts it).
     /// </summary>
@@ -175,13 +185,20 @@ public sealed partial class M68000
         return 0;   // register-direct or immediate: no address
     }
 
-    /// <summary>The 8-bit displacement of an indexed effective address, sign-extended.</summary>
+    /// <summary>
+    /// "A .W index is sign-extended before the add; an An used as index is used whole" (§3).
+    /// The 8-bit displacement of an indexed effective address, sign-extended.
+    /// </summary>
     static int ExtensionDisplacement(ushort extension)
     {
         int displacement = (int)(extension & 0xFF);
         return displacement >= 0x80 ? displacement - 0x100 : displacement;
     }
 
+    /// <summary>
+    /// "A .W index is sign-extended before the add; an An used as index is used whole" (§3).
+    /// The brief extension word's index: a data or address register, sign-extended at `.W`.
+    /// </summary>
     uint IndexValue(ushort extension)
     {
         int indexRegister = (extension >> 12) & 0x7;
@@ -195,6 +212,10 @@ public sealed partial class M68000
         return value;
     }
 
+    /// <summary>
+    /// "An addressing mode is a rule for computing an effective address" (§3).
+    /// A source operand by mode: the register itself, or the address machinery's read.
+    /// </summary>
     async SimTask<uint> ReadEaAsync(int mode, int reg, int size)
     {
         switch (mode)
@@ -217,6 +238,10 @@ public sealed partial class M68000
         return await ReadLongAsync(address);
     }
 
+    /// <summary>
+    /// "#imm is a read like any other: it costs a bus cycle, and a long immediate costs two words" (§3).
+    /// The immediate: one word, or two for a long, taken out of the instruction stream.
+    /// </summary>
     async SimTask<uint> ReadImmediateAsync(int size)
     {
         if (size == 2)
@@ -230,6 +255,7 @@ public sealed partial class M68000
     }
 
     /// <summary>
+    /// "RMW: read, compute, write the same address" (§8.3).
     /// A store to an effective address: the destination block builds the address (spending the
     /// machinery's idle when its class has one), applies the class's own placement rules, and writes.
     /// </summary>
@@ -237,12 +263,17 @@ public sealed partial class M68000
         await WriteEaCoreAsync(mode, reg, size, value, afterIdle: false);
 
     /// <summary>
+    /// "RMW: read, compute, write the same address" (§8.3).
     /// The same store when the instruction's **first** operand block has already spent the machinery's
     /// idle: the address is built without a second one — `MOVE.b -(An),-(An)` is one `n2`, not two.
     /// </summary>
     async SimTask WriteEaAfterIdleAsync(int mode, int reg, int size, uint value) =>
         await WriteEaCoreAsync(mode, reg, size, value, afterIdle: true);
 
+    /// <summary>
+    /// "RMW: read, compute, write the same address" (§8.3).
+    /// The store by mode: a register, or the address's write — the body the two `WriteEa…` wrappers share.
+    /// </summary>
     async SimTask WriteEaCoreAsync(int mode, int reg, int size, uint value, bool afterIdle)
     {
         switch (mode)
@@ -335,6 +366,10 @@ public sealed partial class M68000
         return MoveByteAsync(op, size);
     }
 
+    /// <summary>
+    /// "copies the source operand to the destination; memory-to-memory is allowed" (§5.1).
+    /// `MOVE.B`'s body: the source, the flags MOVE leaves, and the destination class.
+    /// </summary>
     async SimTask MoveByteAsync(ushort op, int size)
     {
         int sourceReg = op & 0x7;
@@ -416,6 +451,10 @@ public sealed partial class M68000
         return Line0ImmediateBodyAsync(size, mode, reg, operation);
     }
 
+    /// <summary>
+    /// "#imm is a read like any other: it costs a bus cycle, and a long immediate costs two words" (§3).
+    /// Line 0's immediate families: the operand is read, the ALU runs, the memory form writes back.
+    /// </summary>
     async SimTask Line0ImmediateBodyAsync(int size, int mode, int reg, int operation)
     {
 
@@ -480,9 +519,21 @@ public sealed partial class M68000
 
     }
 
+    /// <summary>
+    /// "size: 01 = byte, 11 = word, 10 = long" (§4).
+    /// The sum of two operands, masked to the operation's size.
+    /// </summary>
     uint AddValue(uint left, uint right, int size) => (left + right) & SizeMask(size);
+    /// <summary>
+    /// "size: 01 = byte, 11 = word, 10 = long" (§4).
+    /// The difference of two operands, masked to the operation's size.
+    /// </summary>
     uint SubtractValue(uint left, uint right, int size) => (left - right) & SizeMask(size);
 
+    /// <summary>
+    /// "a long access is two word cycles, high word first" (§8.3).
+    /// A read by size: a byte, a word, or the two word cycles of a long.
+    /// </summary>
     async SimTask<uint> ReadAtAsync(uint address, int size)
     {
         if (size == 0) return await ReadByteAsync(address);
@@ -490,6 +541,10 @@ public sealed partial class M68000
         return await ReadLongAsync(address);
     }
 
+    /// <summary>
+    /// "a long access is two word cycles, high word first" (§8.3).
+    /// A write by size — high word first for a long.
+    /// </summary>
     async SimTask WriteAtAsync(uint address, int size, uint value)
     {
         if (size == 0) await WriteByteAsync(address, (byte)value);
@@ -498,6 +553,7 @@ public sealed partial class M68000
     }
 
     /// <summary>
+    /// "combines a constant with the whole status register; privileged" (§5.1).
     /// ORI / ANDI / EORI to CCR and to SR — the same three operations on the status register, with the
     /// SR forms privileged and their unused bits written back as zero.
     /// </summary>
@@ -632,6 +688,10 @@ public sealed partial class M68000
         return Line4BodyAsync(op);
     }
 
+    /// <summary>
+    /// "The top nibble of the opcode word selects the family, so a decoder starts there" (§10).
+    /// Line 4: the single-operand families and the misc group, dispatched by the operation field.
+    /// </summary>
     async SimTask Line4BodyAsync(ushort op)
     {
         int mode = FtuMode;
@@ -840,6 +900,10 @@ public sealed partial class M68000
     }
 
 
+    /// <summary>
+    /// "The top nibble of the opcode word selects the family, so a decoder starts there" (§10).
+    /// Line 4's misc column: NOP…RESET, the returns, LINK/UNLK, TRAP, STOP and MOVE USP.
+    /// </summary>
     async SimTask MiscAsync(ushort op)
     {
         int mode = FtuMode;
@@ -1057,6 +1121,10 @@ public sealed partial class M68000
         return Line5MemoryAsync(op, data, mode, reg, size);
     }
 
+    /// <summary>
+    /// "RMW: read, compute, write the same address" (§8.3).
+    /// Line 5's memory form: ADDQ/SUBQ to memory, the one read-modify-write whose address is resolved once.
+    /// </summary>
     async SimTask Line5MemoryAsync(ushort op, int data, int mode, int reg, int size)
     {
 
@@ -1112,6 +1180,10 @@ public sealed partial class M68000
 
     // ---- lines 8 … D: the two-operand families ---------------------------------------------
 
+    /// <summary>
+    /// "The top nibble of the opcode word selects the family, so a decoder starts there" (§10).
+    /// Line 8: OR, DIVU/DIVS and SBCD.
+    /// </summary>
     async SimTask Line8Async(ushort op)   // OR / DIVU / DIVS / SBCD
     {
         int mode = FtuMode;
@@ -1183,6 +1255,10 @@ public sealed partial class M68000
         SetLogicFlags(combined, size);
     }
 
+    /// <summary>
+    /// "The top nibble of the opcode word selects the family, so a decoder starts there" (§10).
+    /// Line 9: SUB, SUBX and SUBA.
+    /// </summary>
     async SimTask Line9Async(ushort op)   // SUB / SUBX / SUBA
     {
         int mode = FtuMode;
@@ -1253,6 +1329,11 @@ public sealed partial class M68000
         SetSubFlags(source, destination, difference, size);
     }
 
+    /// <summary>
+    /// "ADDX, SUBX, NEGX, ABCD and SBCD never set Z — they only clear it when the result is
+    /// non-zero" (§5.2).
+    /// ADDX/SUBX (word and byte): the carry-propagating form, register or through the predecrement pair.
+    /// </summary>
     async SimTask ExchangeArithmeticAsync(ushort op, bool subtract)
     {
         int size = FtuSize;
@@ -1332,6 +1413,8 @@ public sealed partial class M68000
     }
 
     /// <summary>
+    /// "(An)+ and −(An) step by 2 even for a byte operand, so a stack of bytes never becomes
+    /// misaligned" (§3).
     /// <c>-(An)</c>: the register steps down <em>before</em> the read, one access at a time. A long
     /// steps down a word at a time and reads the low word first (at <c>A − 2</c>), which is what the
     /// corpus pins: an odd <c>A</c> faults on that first word with the register down 2, not 4
@@ -1378,6 +1461,10 @@ public sealed partial class M68000
         return LineBBodyAsync(op, FtuMode, FtuRegister, FtuSize);
     }
 
+    /// <summary>
+    /// "The top nibble of the opcode word selects the family, so a decoder starts there" (§10).
+    /// Line B: CMP, CMPA, EOR and CMPM.
+    /// </summary>
     async SimTask LineBBodyAsync(ushort op, int mode, int reg, int size)
     {
 
@@ -1445,6 +1532,10 @@ public sealed partial class M68000
         SetCompareFlags(operand, current2, (current2 - operand) & SizeMask(size), size);
     }
 
+    /// <summary>
+    /// "The top nibble of the opcode word selects the family, so a decoder starts there" (§10).
+    /// Line C: AND, MULU/MULS, ABCD and EXG.
+    /// </summary>
     async SimTask LineCAsync(ushort op)   // AND / MULU / MULS / ABCD / EXG
     {
         int mode = FtuMode;
@@ -1532,6 +1623,10 @@ public sealed partial class M68000
         return LineDBodyAsync(op, FtuMode, FtuRegister, FtuSize);
     }
 
+    /// <summary>
+    /// "The top nibble of the opcode word selects the family, so a decoder starts there" (§10).
+    /// Line D: ADD, ADDA and ADDX.
+    /// </summary>
     async SimTask LineDBodyAsync(ushort op, int mode, int reg, int size)
     {
 
