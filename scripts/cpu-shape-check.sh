@@ -216,11 +216,24 @@ EXPECT_MAME_FILES=127
 #           paint 1 013, 7 162 780 instructions, 30 768 637 batches, 40 302.8 pops a frame
 # `frames_to_desktop` is the row that did *not* move, and the screen the boot now dumps is the desktop's
 # face: `face_bar` 389 and `face_desktop` 1 307 against 0 and 72 before.
+# **Re-blessed 2026-12-08** for #184 ("bless the fold", the owner's word) — `Sound` commits its block on
+# the **raster's** frame instead of `Ticks.Frame`, so the instant the chip wakes at is the counter's.
+# **The colour pair did not move**: `5d3389ce… / 05ff0dc3…`, desktop 786, 7 332 834 instructions,
+# 17 815 297 bus cycles, 26 335 955 batches — the colour raster's frame *is* `Ticks.Frame`, so that
+# machine's schedule is the one it always had. **The mono fold moved in its digest alone**:
+# **`e0b21e33… / dc2c47a1…`**, `frames_run` 1 163, desktop executed **776** (unmoved), paint 1 013,
+# **7 162 780** instructions and **17 658 603** bus cycles (both the parent's own), **30 767 709** batches
+# against 30 768 637. The record stream is byte-identical — the block appends no record, so nothing the
+# machine *says* moved, only when the chip is where — and the first differing batch is **92,169 of 30,768,637**,
+# in the window `[2 820 696 .. 2 840 248)` against `[2 820 696 .. 2 840 224)`: the same instant, a batch
+# boundary 24 ticks shorter, which is the 448 896-tick wake and not a guest event. The parent reproduces
+# #182's bar exactly on this host (`65a4ca59… / dc2c47a1…`, 30 768 637 batches), so the difference is this
+# landing's and nothing else.
 EXPECT_DIGEST=5d3389ce
 EXPECT_STREAM=05ff0dc3
 EXPECT_DESKTOP=786
 # The mono fold's bar: the SM124 tube, `boot --monitor mono`. Same shape, its own numbers.
-EXPECT_MONO_DIGEST=65a4ca59
+EXPECT_MONO_DIGEST=e0b21e33
 EXPECT_MONO_STREAM=dc2c47a1
 EXPECT_MONO_DESKTOP=776
 G8_SLACK=0.3
@@ -362,7 +375,12 @@ if git worktree add --detach --quiet "$parent_tree" "$parent_sha" >"$out/parent-
         # The child's instrument names a member the parent's machine does not have (a row this landing
         # added). Then the two sides cannot share one instrument, and the parent's own is the only one
         # that compiles against it — G8 measures the same *machine*, which is what the bar is about.
+        # **A landing that ADDS a harness source file leaves it untracked in the parent tree**, and
+        # `git checkout --` restores the tracked files without removing it: the copied row still fails to
+        # compile against the parent's machine and the fallback dies in the same place. Clean the
+        # directory to the commit's own files first.
         git -C "$parent_tree" checkout -- tools/validation-harness
+        git -C "$parent_tree" clean -fdq tools/validation-harness
         rm -rf "$parent_tree/tools/validation-harness/bin" "$parent_tree/tools/validation-harness/obj"
         if ( cd "$parent_tree" && dotnet build TheST.sln -c Release >"$out/parent-build-Release.log" 2>&1 ); then
             build_parent_release=0
