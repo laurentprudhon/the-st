@@ -1,9 +1,24 @@
 # `the-st` — `#87` the address machine: the after-record
 
-**The ticket's `Done` is met on this tree.** Branch `87-the-address-machine`, commit `7ae4420`, off
-`origin/main` = `2966113` (#94's landing). No field in `src/TheST.Machine/Cpu/` is named `_pc`,
-`_fetchPointer`, `_irAddress`, `_fetchStateAddress`, `_streamStart` or `_opcodeAddress`; the corpus holds
-**317 500 / 317 500 state and exact-clock** over 127 files, and the fold pair is unmoved. The bar is §6.
+**The ticket's `Done` is met, and it is on `main`.** Branch `87-the-address-machine`, commits `7ae4420` (code)
+and `9916cdf` (docs), off `origin/main` = `2966113` (#94's landing); **merged as `9537cac`** on 2026-12-09 on
+the owner's word after reviewing PR #196, with `776d52e` (#72's conformance landing) inbound. No field in
+`src/TheST.Machine/Cpu/` is named `_pc`, `_fetchPointer`, `_irAddress`, `_fetchStateAddress`, `_streamStart` or
+`_opcodeAddress`; the corpus holds **317 500 / 317 500 state and exact-clock** over 127 files, and the fold
+pair is unmoved. The bar is §6.
+
+**The merge is proved behaviour-neutral against the tree it merged into**, with the same command on both —
+`boot --frames 800`, Debug, from each tree's root:
+
+| | merged `9537cac` | inbound `776d52e` alone |
+|---|---|---|
+| `run.digest` / `run.stream` | ab733cbd32… / 4b87d97980… | ab733cbd32… / 4b87d97980… |
+| desktop | 786 | 786 |
+| `--corpus mame` | 317 500 / 317 500 | 317 500 / 317 500 |
+
+and the merged tree's folds are the blessed pairs (`5d3389ce…`/`05ff0dc3…` at 786 and
+`e0b21e33…`/`dc2c47a1…`). The merge added only #72's files (the conformance set, `CheckConformance.cs`,
+`M68000.Conformance.cs`) and #193's sixteen lines in `WaitForStop`; nothing of this ticket's moved.
 
 ## 1. The three slices, in the order they were taken
 

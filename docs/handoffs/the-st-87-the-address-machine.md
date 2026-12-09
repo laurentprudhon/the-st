@@ -1,8 +1,10 @@
 # `the-st` — `#87` the address machine: **closed**
 
-**Landed** as `7ae4420` on branch `87-the-address-machine`, off `origin/main` = `2966113` (#94's landing),
-pushed with its PR; `main` is the owner's call. The numbers below were re-taken on that commit, Debug, from the
-worktree root; the after-record with the before/after table and the traps is
+**Merged** as `9537cac` on `main` on 2026-12-09 — the owner's word after reviewing PR #196 — off
+`origin/main` = `2966113` (#94's landing), with `776d52e` (#72's conformance landing) inbound and the merge
+proved byte-identical against it (`boot --frames 800` ab733cbd… / 4b87d979…, desktop 786, on both). The
+numbers below were re-taken on the branch's graded commit, Debug, from the worktree root; the after-record
+with the before/after table, the merge proof, the instrument movements and the six traps is
 `docs/handoffs/the-st-87-after-the-address-machine.md`.
 
 **Next ticket**: **#88, the pins and the bus state machine** — its brief is
