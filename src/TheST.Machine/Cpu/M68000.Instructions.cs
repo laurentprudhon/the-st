@@ -526,9 +526,9 @@ public sealed partial class M68000
 
         int clocks = 0;                                    // the script's own time, never a field
 
-        // o#w1 (00f)  the immediate word's bus state — 4 clocks and no access here, because the queue
+        // o#w1 (2b9)  the immediate word's bus state — 4 clocks and no access here, because the queue
         //             already holds the word; the to-SR form's fetch below *is* a cycle, so only the
-        //             CCR form charges this state
+        //             CCR form charges this state                                                     4
         if (!toStatusRegister)
         {
             clocks += 4;

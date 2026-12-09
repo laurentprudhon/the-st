@@ -3407,8 +3407,9 @@ public sealed partial class M68000
         if ((op & 0x0008) == 0)                            // rorl1 … roml3, the register form
         {
             // rorl1 (1c5)  m_aob = m_au; m_ir = m_irc; m_pc = m_au; m_at = ext32(m_da[ry]);
-            //              alu_addx(m_da[ry], m_da[rx]); sr_xnzvc_u()
-            // rorl3 (25e)  alu_addx(high16(m_da[ry]), high16(m_da[rx])); sr_xnzvc_u()
+            //              alu_addx(m_da[ry], m_da[rx]); sr_xnzvc_u()                                 0
+            // rorl3 (25e)  alu_addx(high16(m_da[ry]), high16(m_da[rx])); sr_xnzvc_u()                 2
+            //
             //   both cells write the `_u` form — `chain`: the low word's carry leaves in X, which the
             //   high word's AddX reads (column 3 of an `arx` row is the same op, not `addc`).
             uint registerResult = AluWide(row, _d[ry], _d[rx], chain: true);
@@ -3482,12 +3483,12 @@ public sealed partial class M68000
         uint source = Merge16_32(sourceHigh, (ushort)sourceLow);
         uint destination = Merge16_32(_dbin, (ushort)destinationLow);
 
-        // asxl6 (047)  … alu_addx(m_aluo, m_dbin); sr_xnzvc_u()
-        // asxl8 (062)  … alu_addx(m_alub, m_dbin); sr_xnzvc_u()
-        //   MAME ALUs the halves and calls sr_xnzvc_u on each; the same row's two cells give the same
-        //   result and the same final flags, because the low half's carry out is X for the high half and
-        //   `_u` only ever clears Z. No fault can land between the halves here (a long predecrement's two
-        //   words have the same parity), so the two calls have one observable value.
+        //   ours: the two cells are `asxl6`'s and `asxl8`'s own ALU lines, named where their statements
+        //   run — the destination's high word above, the closing read below — so this one call spends
+        //   both. MAME ALUs the halves and calls sr_xnzvc_u on each; the same row's two cells give the
+        //   same result and the same final flags, because the low half's carry out is X for the high
+        //   half and `_u` only ever clears Z. No fault can land between the halves here (a long
+        //   predecrement's two words have the same parity), so the two calls have one value.
         uint result = AluWide(row, source, destination, chain: true);
 
         // asxl7 (061)  m_aob = m_au; m_ir = m_irc; m_dbout = m_aluo; m_au = ext32(m_dbin)
@@ -3730,6 +3731,7 @@ public sealed partial class M68000
         //              m_au = ext32(m_ftu); alu_and(m_da[rx], 0x0000); sr_nzvc()                      0
         // mulm1 (15a)  m_aob = m_au; m_ir = m_irc; m_alub = m_da[rx]; m_alue = m_dbin; m_at = m_au
         //              m_au = ext32(m_ftu); alu_and(m_da[rx], 0x0000); sr_nzvc()                      0
+        //
         //   and every flag write below is the cell the state names, not a by-hand rule: the multiply's
         //   states print `alu r=7` on every ALU line, so their masks and clear-only Z come from
         //   `AluCell(R7, column)` (`--op 0xc0c0`: mulr1 c=1 nzvc, mulm3 c=3 nzvc_u, mulm5 c=2
@@ -3784,7 +3786,7 @@ public sealed partial class M68000
 
         // mulm4's row, as the ROM lays it out — the four words the branch unit chooses between, at
         // NMBA | C1C0 << 6 with NMBA = 0e0 & 33f = 020: mulm6 (020) is `m_t` = 0, mulm3 (060) is 1,
-        // mulm5 (0a0) is 2, and mulm4 itself (0e0) is 3 — the next rotate. MULU's row has three arms
+        // where mulm5 (0a0) is 2 and mulm4 itself (0e0) is 3 — the next rotate. MULU's row has three
         // (`cgoto` slot0/slot1/slot3: there is no subtract, so 2 and 3 are the same word's arm);
         // MULS's has all four.
         const int Mulm4Row = 0x020;
@@ -3792,7 +3794,7 @@ public sealed partial class M68000
 
         while (true)
         {
-            // mulm4 (0e0) — the branch is decided *before* the rotate, on the bits the register holds now.
+            // The branch is decided *before* the rotate, on the bits the register holds now.
             // For MULU it is the next multiplier bit (bit 1). For MULS it is a Booth digit read off the low
             // two bits — 01 adds, 10 subtracts, 00 and 11 do neither — which is the whole difference
             // between the two instructions' clock columns. The counter's zero test comes first, so the
@@ -3812,7 +3814,7 @@ public sealed partial class M68000
 
             if (arm == Mulm4Row)
             {
-                // mulm6 (020) — m_t = 0: the sixteen rotations are done and the pair is the product
+                // the exit — m_t = 0: the sixteen rotations are done and the pair is the product
                 break;
             }
 
@@ -7194,6 +7196,7 @@ public sealed partial class M68000
 
         // extr1 (232)  m_aob = m_au; m_ir = m_irc; m_pc = m_au; m_at = ext32(m_da[ry])
         //              alu_and(m_da[ry], 0xffff); sr_nzvc()                                           0
+        //
         //   column 3, not the row's column-2 `ext`: the extension itself is the adder's `m_at =
         //   ext32(...)`, and the ALU's whole job in this state is the low word's flags — which is why
         //   EXT.L and EXT.W are the same row and not the same cell.
