@@ -111,6 +111,22 @@ else
     bad "conformance"
 fi
 
+# ---- the corpus still runs (#69's residue, #72's S4) ----------------------------------------
+# The corpus is vendored, not tracked (`scripts/fetch-m68000-tests.sh`), so this row SKIPS loudly on a
+# tree that has not fetched it — a row that cannot run is not a row that passed. What it catches is the
+# failure #69 was: the instrument not running at all, which no other row in this gate can see.
+corpus_file=tests/680x0/mame/ADDX.b.json
+if [ -f "$corpus_file" ]; then
+    step "corpus — the instrument still runs: one opcode file (cpu-tests, #69/#72)"
+    if harness Debug cpu-tests --corpus mame --file ADDX.b --quiet > "$stampdir/corpus-smoke.log" 2>&1; then
+        ok "corpus smoke — 2 500 records, see $stampdir/corpus-smoke.log"
+    else
+        bad "corpus smoke"
+    fi
+else
+    step "corpus — SKIPPED: $corpus_file is absent (scripts/fetch-m68000-tests.sh)"
+fi
+
 # ---- the bus's arbitration (#162) ------------------------------------------------------------
 # The core's half of the bus protocol — the manual's Figure 5-18(a) in BUS CONTROL. Its rows are
 # the design's table (ADR 0019 §4.1, seventeen transitions written as (state, R, A) → (state, G, T)),
