@@ -41,7 +41,7 @@ worktree root; the after-record with the before/after table and the traps is
 `5d3389ce…`/`05ff0dc3…` (786) and `e0b21e33…`/`dc2c47a1…` (776) · `cpu-surface` 0 divergences ·
 `comment-states.py --check` 0 in 13 files · `scripts/cpu-shape-check.sh 2966113`: delta **+0.02 ms** median
 (PASS, the rule is `parent + 0.3 ms`), the interface row PASS, and the **absolute** G8 row red on *both*
-trees — the parent's own median 6.79 ms against a 6.7 ms budget (#176's host reading; stamp
+trees — the parent's own median 6.79 ms against the script's 6.68 ms budget (#176's host reading; stamp
 `runs/20261209T230534Z/shape`).
 
 **Re-take every number on the tree you branch from; `main` moves often.** The after-record's §5 lists the

@@ -147,7 +147,7 @@ scripts/cpu-shape-check.sh 2966113                  the table below, stamp runs/
 | folds, colour | `5d3389ce…` / `05ff0dc3…`, `frames_to_desktop` 786, 44 314 608 queue pops (37 650.5 a frame) | PASS |
 | folds, mono | `e0b21e33…` / `dc2c47a1…`, 776, 46 872 170 pops (40 302.8 a frame) | PASS |
 | G8, the delta | parent 7.01 / 6.79 / 6.72 ms against child 7.08 / 6.89 / 6.64, deltas +0.04 / −0.14 / +0.02, **median +0.02 ms** on the desktop; 390 frames a side and 37 650.5 pops a frame on both | PASS (the rule is `parent + 0.3 ms`) |
-| G8, the absolute | child median 6.89 ms against the 6.7 ms budget — **and the parent's own median is 6.79 ms**, over it too | FAIL, and it is the host's (#176) |
+| G8, the absolute | child median 6.89 ms against the script's 6.68 ms budget — **and the parent's own median is 6.79 ms**, over it too | FAIL, and it is the host's (#176) |
 | interface | `cpu-surface` PASS (frozen), `comment-states` 0 findings in 13 files, `gen.py` Sync+Folded and both Release builds ok | PASS |
 
 **The script exits non-zero**, and the row it exits on is the absolute G8 budget, not this branch's number:
