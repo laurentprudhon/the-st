@@ -19,6 +19,16 @@
 >   (`CLK2 ÷ 8` = 250 664) nor the model's (250 000), so the grain stays 250 kHz and the block's counts
 >   stay 5 008 / 3 507 (§4.2's dated note); and the colour fold **did not move at all**, because that
 >   raster's frame *is* `Ticks.Frame` — the brief expected both folds to move together.
+>
+> **Blessed, 2026-12-08** ("bless the fold"): `9ba60bc` re-cuts `EXPECT_MONO_DIGEST` `65a4ca59…` →
+> `e0b21e33…` with the paragraph above the constants, and fixes the bar's own fallback — a landing that
+> *adds* a harness source file leaves it untracked in the parent worktree, so `git checkout --` restored
+> the tracked files and left the copied `ResamplerChecks.cs` failing to compile against the parent's
+> machine; the fallback now `git clean -fdq`s the directory (proved in the parent at `4502d2a`: 2 errors
+> before the clean, 0 after). The shape check on the re-cut tree (`runs/20261209T010223Z`): **corpus
+> 317 500 / 317 500, both folds and the interface PASS**, G8 red on its absolute sub-row alone — median
+> +0.15 ms on the desktop (the 0.3 rule green) with the median frame 6.71 against the 6.68 budget, and the
+> parent reading 6.71 / 6.30 / 6.51 in the same series — #176's row, not this landing's.
 
 **Brief, 2026-12-08, host WSL (12th Gen i7-12700H, 20 cores).** Every reading below was **re-taken on the
 tip `903c127`** (`origin/main` = `db97504` + #186's two commits), in `/opt/data/the-st-wt/186-fetch-dates`,
