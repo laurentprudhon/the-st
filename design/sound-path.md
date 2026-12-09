@@ -58,10 +58,10 @@ mix are applied inside Sound. The Emulator only resamples and captures; the host
 | field | value |
 |---|---|
 | grid | **250 kHz**, one entry per PSG tick (4 µs = 128 machine ticks) |
-| frame length | **5 008 entries** in one frame — 641 024 ticks, the GSTMCU's VBL period (20.032 ms); a count field carries the 60/71 Hz modes |
+| frame length | the **raster's**: **5 008 entries** on the colour frame (641 024 ticks, the GSTMCU's VBL period) and **3 507** on the SM124's (448 896) — the count field carries it |
 | entry | **16-bit signed stereo, interleaved** (`L`, `R`); 4 bytes an entry |
-| block size | 20 032 bytes a frame |
-| stamp | the block's **first machine tick** (the 32 MHz timebase) and its **sample count** |
+| block size | 20 032 bytes on the colour raster, 14 028 on the SM124's |
+| stamp | the block's **first machine tick** (the raster frame's origin) and its **sample count** |
 
 The grid is the PSG's own fastest semantic edge: the envelope counter runs at `32 × fE`, whose maximum
 is 250 kHz (EP = 1); the tone and noise generators top out at 125 kHz, one sample per half-period. No
@@ -142,6 +142,46 @@ period and the capture pipeline are #12's; the stamp is #26's.
 > open**: the block completes on `Ticks.Frame` (641 024, 5 008 entries) while the mono picture completes every
 > 448 896, so on a mono boot the two halves are 1.428 rasters apart in time — the snapshot's `NamesSameFrame`
 > is false there by construction, and the ticket that makes the block follow the raster is #184.
+
+> **Closed — 2026-12-08 (#184).** Two of the sentences above are now history, and they were the two the
+> ticket was written for:
+>
+> - **The block follows the raster.** `Sound` holds the machine's System Control Unit (its constructor's
+>   fourth argument — a part built outside a machine has no raster and never turns a block over) and commits
+>   on `RasterNow.LineTicks × Lines`: **5 008 entries** on the colour raster's 641 024 ticks, **3 507** on the
+>   SM124's 448 896. The origin is `FrameStart`, the counter's own, not `instant % period`, so a mid-frame
+>   `$FF8260` write re-anchors the block where it re-anchored the counter (`check-view`'s SM124 row).
+> - **`NamesSameFrame` is true on both tubes**, and it is a comparison now rather than a coincidence: the
+>   picture commits at its raster's end and so does the block, at the same tick, on either raster.
+>
+> What it cost the boot: the colour pair did not move at all — that raster's frame *is* `Ticks.Frame`, so the
+> boundary the chip wakes at is the same instant — and the mono pair moved in its **digest alone** (§8.3).
+> What it did not touch: `Ticks.Frame`, which stays the machine's 641 024 (ADR 0001, #173); G5/G6's catalogues,
+> which divide by the machine frame whatever the block does; and the grid, which stays 250 kHz. The block's
+> grid is the **PSG's** own tick, and the PSG stays on `CLK2`'s 2 MHz in the model — §4.2's dated note says
+> why the 250 331 Hz figure in the ticket is neither the hardware's PSG tick (250 664) nor the model's.
+
+### 2.4 The analog tail — resampling, and a slow host's drop (#184)
+
+The machine's block is 250 000 entries a second of machine time; the device wants 44 100 or 48 000. That
+conversion is the **host's**, in `TheST.Emulator/Audio/BlockResampler.cs`, and it is Hatari's shape:
+
+- **The ratio is Hatari's own expression** — `FreqRatio = ((int64_t)rate << 32) / nAudioFrequency`
+  (`hatari/src/sound.c`, the DMA sound's resampler): a 32.32 step through the block of `250 000 ÷ hostRate`
+  entries a sample, 5.6689 at 44 100 Hz, and a **linear** interpolation between two entries (nearest would
+  fold every PSG edge above 22 kHz back into the band).
+- **A slow host is a counted, named event, not a lie.** Hatari's ring overrun sets
+  `Sound_BufferIndexNeedReset`, resynchronises the play index to the write index and prints "Your system is
+  too slow, some sound samples were not correctly emulated". The resampler does the same and keeps the count:
+  the pending samples are dropped, the cursor resynchronised, `Drops`/`DroppedSamples` incremented and
+  `LastDrop` carries the sentence with the block's tick in it — one record a block, never a per-sample one,
+  and never a gap that reads as a defect in the guest's music.
+- **The ring is a frame's worth** (`250 000 ÷ 50` entries converted, plus a margin), which is the pacing the
+  snapshot gives the host: block N's audio plays with block N's picture. A host that keeps pace never drops;
+  one that stalls loses the blocks it could not drain and is told so.
+
+The witness is `check-resampler`: the ratio at both rates, a DC block, a ramp interpolated against its own
+position, the drop-and-resync, a host in step, and both rasters' counts.
 
 ## 3. The PSG — U202 YM2149
 
@@ -255,13 +295,38 @@ catalogue's row.
 
 ### 4.2 The sample clock
 
-The divider runs from `SCLK`, the 8 MHz sound clock: `÷160` = 50 kHz, `÷320` = 25 kHz, `÷640` =
-12.5 kHz, `÷1 280` = 6.25 kHz. The model's idealised 8 MHz makes the periods exact integers; since #173 the
-frame's count is the hardware's own **1 001.6 / 500.8 / 250.4 / 125.2**, exact over five frames (5 008 /
-2 504 / 1 252 / 626). One vocabulary correction: the counter is **word-addressed** (21 bits,
-word-aligned), so the 50 kHz top rate advances **1 001.6 words = 2 003.2 bytes** a frame in stereo and half
-that in mono (1 001 or 1 002 words a frame; 5 008 over five). D2's count is the sample/word count, not a
-byte count (§8.1).
+The divider runs from `SCLK`, the 8.010613 MHz sound clock: `÷160` = 50 066 Hz, `÷320` = 25 033 Hz,
+`÷640` = 12 517 Hz, `÷1 280` = 6 258 Hz. One vocabulary correction: the counter is **word-addressed**
+(21 bits, word-aligned), so the 50 066 Hz top rate advances **1 002.9 words = 2 005.9 bytes** a frame in
+stereo and half that in mono. D2's count is the sample/word count, not a byte count (§8.1).
+
+> **Corrected — 2026-12-08 (#184).** This paragraph said the divider was the *idealised* 8 MHz's
+> `÷160 = 50 kHz` …, that "the model's idealised 8 MHz makes the periods exact integers", and that the
+> frame's count was "the hardware's own 1 001.6 / 500.8 / 250.4 / 125.2, exact over five frames (5 008 /
+> 2 504 / 1 252 / 626)". The first two were ADR 0001's trade and the third its arithmetic; the owner's
+> instruction of 2026-12-06 took the board's own rates instead, and **none of the four divides the model's
+> second or its frame**:
+>
+> - **The periods are rationals.** `32 000 000 × divisor ÷ 8 010 613`: **639.16 ticks a sample** at the top
+>   rate, 1 278.30 / 2 556.61 / 5 113.22 at the other three. The fraction is carried exactly, in the MFP
+>   crystal's own mechanism — `SampleRate.TicksFor(count, ref remainder)`, the remainder in 1/8 010 613 of a
+>   tick — so every instant stays an integer, a long series never drifts, and the counter and the closed form
+>   agree sample for sample (`check-clocks`' accumulator row).
+> - **The frame's count is the hardware's and is not integral anywhere**: 1 002.93 / 501.46 / 250.73 / 125.37
+>   a frame, 5 014.64 / 2 507.32 / 1 253.66 / 626.83 over five. The old "exact over five frames" is gone with
+>   the idealised oscillator: 5 008 over five was 641 024 × 5 ÷ 640, i.e. the model's own 8 MHz.
+> - **What did *not* change is the PSG's tap.** The ticket for this work asked for "a 250 331 Hz PSG grain" —
+>   `SCLK ÷ 32`. That is the 8.010613 MHz oscillator over four, and the board does **not** clock the YM2149
+>   from it: the PSG takes the GSTMCU's `CLK2`, a sixteenth of the 32.084988 MHz master = **2.005312 MHz**
+>   (ADR 0001's correction of 2026-11-28, `research/standard-parts-implementation.md` §6.1, five witnesses), so
+>   the hardware's grain is 2.005312 ÷ 8 = **250 664 Hz** and the model's is **250 000**. 250 331 is neither,
+>   it is the two crystals' conflation; adopting it would contradict the 0.265 % row the book prints for the
+>   PSG, which this change does not retire. The grain stays on the PSG's own tick, which is also why the block
+>   stays on its 128-tick grid (§2.1) and its counts stay 5 008 / 3 507 instead of becoming fractional.
+> - **The cost, named.** The sound path is now 0.133 % *fast* against the model's own CPU clock (the board's
+>   two oscillators differ by 4.00531, not 4), where before it was 0.133 % slow against real time and exact
+>   against the CPU. That is what "use the hardware's rates" costs on an idealised 32 MHz master; the book's
+>   3.1 §5 carries the sentence.
 
 > **Added — 2026-12-04 (#158, the build).** The requester is `Sound`'s coroutine and its state, and
 > four things this section did not say are now facts of the model:
@@ -416,7 +481,8 @@ Sound fills the block in **runs between events**, not per 4 µs entry. It wakes 
 2. the next `SREQ` transition (FIFO full ↔ not full);
 3. the next Microwire latch (the LMC's registers change at ~11 µs) and the Shifter's read-back
    (~16 µs, when the mask answers the CPU);
-4. the frame boundary (640 000 ticks).
+4. the frame boundary — **the raster's**, 641 024 ticks on the colour raster and 448 896 on the SM124's
+   (#184; the block commits on `RasterNow.LineTicks × Lines` and is stamped with `FrameStart`).
 
 Between them it fills the block in a loop, advancing the PSG counters and the DMA sample clock
 arithmetically, and suspends at the next deadline. The PSG's internal edges and the DMA's sample clock
@@ -509,11 +575,18 @@ The dated corrections this design lands:
 ### 8.1 D2 — the counter
 
 The acceptance test of #26: with a DMA frame playing at the top rate, the SCU's sound address counter
-advances exactly **5 008 words over five frames** (1 001.6 a frame — the per-frame count is the hardware's
-1 001 or 1 002, and the fraction never accumulates), with no drift. The test is joint — Sound's `SREQ`
-and FIFO demand drive the SCU's counter — and it is the only row that proves the requester and the
-memory slot agree. The byte count at 50 kHz stereo is 2 003.2 a frame; the count is the sample/word
-count, and the design corrects the ticket's "bytes" wording.
+advances **1 002.93 words a colour frame, 5 014.64 over five**, with no drift — the fraction is carried,
+not dropped. The test is joint — Sound's `SREQ` and FIFO demand drive the SCU's counter — and it is the
+only row that proves the requester and the memory slot agree. The byte count at 50 066 Hz stereo is
+2 005.9 a frame; the count is the sample/word count, and the design corrects the ticket's "bytes" wording.
+
+> **Restated — 2026-12-08 (#184).** This section's figure was **5 008 words over five frames, 1 001.6 a
+> frame** — the numbers ADR 0001's idealised 8 MHz gives (641 024 × 5 ÷ 640), which #173 made the bar. The
+> board's divider is `SCLK ÷ 160 = 50 066 Hz`, whose period is 639.16 ticks and divides neither the second nor
+> the frame, so the count is **1 002.93 a frame and 5 014.64 over five**, carried by the accumulator
+> (`SampleRate.TicksFor`) and asserted in `check-sound`'s divider rows against the closed form
+> ⌈(T + 1) × 8 010 613 ÷ (32 000 000 × divisor)⌉ − 1 rather than against a round number. The bar's other half
+> is unchanged: the counter's walk against the fetches, the FIFO's lookahead and no drift.
 
 ### 8.2 `check-sound` — the per-part rows, and the witness
 
@@ -526,7 +599,7 @@ The owner's ruling is D2 **plus a `check-sound` row per part, with a witness**:
 | divider | the four rates from `SCLK`; the word counts of §4.2 |
 | Microwire | the 11-bit frame, the mask rotation, the abort, the 11 µs latch and the 16 µs read-back |
 | LMC | the eight functions (six wired), the volume/fader ladder, the 100 dB mute, the 6.8 nF tone corners, the selector/DMA mix — the datasheet values of §5.3 |
-| block | 5 008 entries in the VBL frame, the stamp, the frame snapshot, the mono/stereo split |
+| block | the raster's count (5 008 colour, 3 507 mono, #184), the stamp, the frame snapshot, the mono/stereo split |
 
 Every row is derived from the design's own arithmetic, not from an emulator. Hatari stays the mix
 cross-check (#155), never the gate's oracle.
@@ -575,10 +648,34 @@ cross-check (#155), never the gate's oracle.
 > (`runs/20261206T225032Z`). The bar in `scripts/cpu-shape-check.sh` carries the same paragraph; the
 > witness goldens were re-blessed with it too.
 
+> **Measured — 2026-12-08 (#184). The two tubes moved apart, and the colour one did not move at all.** The
+> block now commits on the raster's frame, so the colour boot's block wake is the same instant it always was
+> (that raster's frame *is* `Ticks.Frame`) and its pair is **byte-identical**: `6ab0d3ca…` / `7e1efb50…`,
+> desktop 786, 6 207 381 instructions, 21 803 865 batches — the parent tip `f185c43`'s pair and this tree's,
+> on the same 1 400-frame Debug boot. The mono boot is where the schedule changed, and it moved **the digest
+> alone**:
+>
+> | reading | `f185c43` (parent) | #184 |
+> |---|---|---|
+> | `run.stream` | `914d81a2…` | `914d81a2…` (identical) |
+> | `run.digest` | `bc8a5a3e…` | `3497941d…` |
+> | `batches` | 25 369 322 | 25 368 587 |
+> | `instructions` | 6 080 058 | 6 080 058 |
+> | `bus_cycles` | 14 632 467 | 14 632 467 |
+> | `frames_to_desktop` | 776 | 776 |
+>
+> The stream is byte-identical because the block appends no record: the movement is the *fold*, i.e. the wake
+> dates the chip now holds (448 896-tick boundaries instead of 641 024's), and 735 fewer batches over 1 400
+> frames is that arithmetic, not a behaviour change. Both boots' instructions, bus cycles and desktop frame
+> are unchanged — a machine whose guest never plays sound cannot see the block. The bar's
+> `EXPECT_MONO_DIGEST` is therefore the one constant this ticket moves, and it is the owner's to bless; the
+> colour constants and both desktop frames stand.
+
 ## 9. What is not modelled
 
-- **The DAC sample-and-hold, the reconstruction filter and the resampling bridge** — the Emulator's
-  stage (#12); the block stops before the converter.
+- **The DAC sample-and-hold and the reconstruction filter** — the Emulator's stage (#12); the block stops
+  before the converter. The *resampling* is #184's and is built (§2.4: `TheST.Emulator/Audio/BlockResampler.cs`),
+  as a type the device will drive — the device itself, and the analog tail after it, stay #12's.
 - **The LMC1992's analog output stage and the phono jacks** — the host's.
 - **The PSG's analog channel mix** beyond the LMC's model — the datasheet's levels are digital; the
   resistor network is the analog tail (#12).
