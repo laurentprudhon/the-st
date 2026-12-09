@@ -12,7 +12,10 @@
 // (`M68000.Scripts.cs`, `rbrb1` / `asbb5` / `nbcr1` — `Alu(row, Two, …, finish: true)`, which is
 // the clear-only-Z flag write the dump's `arx` marks), and answers the result with the flags the
 // status word holds afterwards. Nothing else about the part changes; no chip runs it except
-// `tools/validation-harness/CheckConformance.cs`.
+// `tools/validation-harness/CheckConformance.cs`, through `InternalsVisibleTo` — the three entries are
+// `internal` on purpose, so ADR 0015 §1's **public** surface stays the manual's programmer's model and
+// `cpu-surface`'s freeze does not read a test seam as a register (`M68000.Arbitration.cs`'s edge
+// primitives are the precedent).
 //
 // Read this file with §2 in hand: the table's index formulas are its input order, and the two
 // self-checks there (`ABCD $09+$01` → `$10`/`$00`, `SBCD $00−$01` → `$99`/`$19`) are what prove a
@@ -30,7 +33,7 @@ public sealed partial class M68000
     /// <param name="extend">The incoming X, the carry in.</param>
     /// <param name="zero">The incoming Z: the cell can only clear it, never set it.</param>
     /// <returns>The result byte, and the five flags in the table's own order (`X<<4 | N<<3 | Z<<2 | V<<1 | C`).</returns>
-    public (byte Result, byte Flags) AbcdCell(byte destination, byte source, bool extend, bool zero)
+    internal (byte Result, byte Flags) AbcdCell(byte destination, byte source, bool extend, bool zero)
         => BcdCell(AluRow.R3, destination, source, extend, zero);
 
     /// <summary>
@@ -40,7 +43,7 @@ public sealed partial class M68000
     /// <param name="source">The source byte — the table's `src`.</param>
     /// <param name="extend">The incoming X, the borrow in.</param>
     /// <param name="zero">The incoming Z: clear-only.</param>
-    public (byte Result, byte Flags) SbcdCell(byte destination, byte source, bool extend, bool zero)
+    internal (byte Result, byte Flags) SbcdCell(byte destination, byte source, bool extend, bool zero)
         => BcdCell(AluRow.R9, destination, source, extend, zero);
 
     /// <summary>
@@ -50,7 +53,7 @@ public sealed partial class M68000
     /// <param name="operand">The operand byte — the table's `dst`.</param>
     /// <param name="extend">The incoming X, the borrow in.</param>
     /// <param name="zero">The incoming Z: clear-only.</param>
-    public (byte Result, byte Flags) NbcdCell(byte operand, bool extend, bool zero)
+    internal (byte Result, byte Flags) NbcdCell(byte operand, bool extend, bool zero)
         => BcdCell(AluRow.R9, destination: 0, source: operand, extend, zero);
 
     /// <summary>The one cell, called the way the scripts call it. <paramref name="row"/> is `R3`'s `abcd` or `R9`'s `sbcd`.</summary>
