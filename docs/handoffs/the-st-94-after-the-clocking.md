@@ -12,7 +12,7 @@ git log --oneline -5
 git status --short          # empty
 ```
 
-Five commits, each graded on its own tree:
+Nine commits; the five that carry the work, each graded on its own tree:
 
 | commit | what | what moved |
 |---|---|---|
@@ -21,6 +21,9 @@ Five commits, each graded on its own tree:
 | `b944937` | `docs(#94)` — 122 members carry the manual's sentence and its § | nothing: the pair byte-identical |
 | `7dd6e7e` | `docs(#94)` — `design/cpu-silicon.md` §1 and §5 finished, `FINDINGS.md` row 95 | nothing |
 | `e095f0d` | `check(#94)` — the comments checker joins the interface row | the row now reads `comment-states 0 findings`; nothing else |
+
+and four that follow with the record, the brief and two corrections (`84fe2ae`, `45c1a9c`, `7fbd555`,
+`e381dbf`).
 
 ## 1. What the ticket asked for, and what it got
 
