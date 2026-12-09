@@ -30,7 +30,7 @@ and four that follow with the record, the brief and two corrections (`84fe2ae`, 
 | ask | the tree now |
 |---|---|
 | **the microcycle, named** | `M68000.Clock.cs` exists and is the map's `CLOCK GENERATORS` row: `Microcycle.Phase` (`Phi1`/`Phi2`) and `PhaseAt(tick)`, read by `Pins.CLK`; `ClocksAsync`'s summary names the microcycle's two clocks and the access's four and points at it. No field, no wait changed — the arithmetic is the inline modulus it replaced (`tick % 8 < 4`) |
-| **the comments pass, checkable** | `comment-states.py --check src/TheST.Machine/Cpu/*.cs` **0 findings in 13 files** (was 18 in 10); `--complete` 0 for ADDX/SUBX (`d100`, `d108`, `d180`, `d188`), MUL (`c0c0`, `c1c0`), DIV (`80c0`, `81c0`), EXT (`4880`, `48c0`), the status immediates (`003c`, `007c`, `023c`, `0a3c`) and the closing pair (`4e71`, `4e58`); the comments-only guard empty on every commit of the pass |
+| **the comments pass, checkable** | `comment-states.py --check src/TheST.Machine/Cpu/*.cs` **0 findings in 13 files** (the parent's 12 read 18); `--complete` 0 for ADDX/SUBX (`d100`, `d108`, `d180`, `d188`), MUL (`c0c0`, `c1c0`), DIV (`80c0`, `81c0`), EXT (`4880`, `48c0`), the status immediates (`003c`, `007c`, `023c`, `0a3c`) and the closing pair (`4e71`, `4e58`); the comments-only guard empty on every commit of the pass |
 | **one quoted source sentence per member** | `M68000.Scripts.cs` **93 of 93**, `M68000.Instructions.cs` **29 of 29** — 122 members, each opening with a quotation and its §, the existing sentences kept as "what this code does". The other nine files are **not uniform**; the residue is measured in §3 |
 | **`design/cpu-silicon.md` finished** | §1 says which eleven of the fifteen map files exist and names the two files the map lacks (`Arbitration`, `Instructions`); §5's placeholder became the campaign's divergence list — `SSW_N`, the `INL` filter, the entry's `n 2`, the `SR_SR` mask, the ruled short-frame order, the 24-bit pin mask, the tool's byte-branch listing, and two mechanical ones |
 | **`FINDINGS.md` row** | row **95**, the `INL` filter: five candidate rules with their boot pairs, the held-four one reproducing the parent. The entry's `n 2` is row 91's third item, not a second row |
@@ -41,7 +41,7 @@ and four that follow with the record, the brief and two corrections (`84fe2ae`, 
 
 | witness | before (`19f255f`) | after (this branch) |
 |---|---|---|
-| `comment-states.py --check` | 18 findings, 10 files | **0, 13 files** |
+| `comment-states.py --check` | 18 findings, 12 files | **0, 13 files** |
 | `boot --frames 800` | `ab733cbd…` / `4b87d979…`, desktop 786 | same, at every commit |
 | `--corpus mame` | 317 500 / 317 500, exact-clock 100.0 %, 127 files | same |
 | `cpu-surface` | 0 divergences | 0 |
@@ -53,7 +53,7 @@ row, so the question the ticket really asks is "did a comment repair move a stat
 the **code-line guard**: `git diff -U0 -- 'src/TheST.Machine/Cpu/*.cs'` minus the metadata lines and the
 `//` lines reads **empty** on every commit of the pass. That is what says the 216 added lines landed inside
 comments.
-Second is the checker's own file count, 13 rather than 10: the new clock file is a file the pass had to be
+Second is the checker's own file count, 13 rather than 12: the new clock file is a file the pass had to be
 right about from its first line.
 
 ## 3. What the ticket's `Done` does not yet meet
