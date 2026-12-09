@@ -277,7 +277,7 @@ internal static class ResamplerChecks
 
     static void Check(bool condition, string assertion, string measured)
     {
-        Console.WriteLine($"  {(condition ? "ok  " : "FAIL")}  {assertion}");
+        Console.WriteLine($"   {(condition ? "ok  " : "FAIL")}  {assertion}");
         Console.WriteLine($"        {measured}");
 
         if (!condition)
