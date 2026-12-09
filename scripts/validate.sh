@@ -514,6 +514,19 @@ else
     bad "palette — see $stampdir/check-palette.log"
 fi
 
+# ---- the host seam: the block resampled, and a slow host's drop (#184) ----------------------
+# The machine commits 250 000 entries a second; the device wants 44 100 or 48 000. The Emulator's
+# resampler takes Hatari's own ratio (`FreqRatio = ((int64_t)rate << 32) / nAudioFrequency`) and, when
+# the host is too slow to drain the ring, drops the block, resynchronises and counts the event —
+# Hatari's `Sound_BufferIndexNeedReset`, named rather than printed (`design/sound-path.md` §2.4).
+# Five rows over the Emulator's own type: the ratio, DC, a ramp, the drop and a host in step.
+step "resampler — 250 kHz to the device's rate, and a slow host's drop counted (#184)"
+if harness Debug check-resampler | tee "$stampdir/check-resampler.log"; then
+    ok "resampler: $(grep -c '   ok ' "$stampdir/check-resampler.log") assertions"
+else
+    bad "resampler — see $stampdir/check-resampler.log"
+fi
+
 # ---- G7: a ring never answers from outside its window ------------------------------------
 # The one failure a digest structurally cannot see: a record overwritten under a live sampler changes
 # an answer while the record stream stays identical, so two runs agree and both are wrong (ADR 0004).

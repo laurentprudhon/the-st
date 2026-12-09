@@ -234,6 +234,9 @@ internal static class Program
                 return 1;
 #endif
 
+            case "check-resampler":
+                return ResamplerChecks.Run();
+
             case "make-disk":
                 return MakeDiskCommand.Run(args[1..]);
 
@@ -395,6 +398,10 @@ internal static class Program
                                                  instant — a store inside a chunk (injected, and
                                                  through the bus), and a Spectrum 512 raster of 80
                                                  writes a line compared pixel by pixel
+              check-resampler                    #184: the host seam — the committed block resampled
+                                                 from 250 kHz to the device's rate with Hatari's
+                                                 32.32 ratio, both rasters' counts, and a slow
+                                                 host's overrun dropped, resynchronised and counted
               make-disk PATH [--tracks N] [--sides N] [--sectors N]
                                                  #125: a fresh ST-format .st from the layout's own table —
                                                  the boot's drive with nothing to boot
