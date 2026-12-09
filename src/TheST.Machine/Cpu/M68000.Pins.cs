@@ -174,8 +174,11 @@ public sealed partial class M68000
         /// </summary>
         public bool RESET => (_cpu.Engine.ValueAt(Wires.Reset, _cpu.Clock) & 1) != 0;
 
-        /// <summary>The CPU clock's phase: high in the first half of the four-tick window (ADR 0001).</summary>
-        public bool CLK => _cpu.Clock % (2 * Instruments.TicksPerCpuClock) < Instruments.TicksPerCpuClock;
+        /// <summary>
+        /// The CPU clock's phase, named by the generator (<see cref="Microcycle.PhaseAt"/>): high for
+        /// <c>φ1</c>, the first clock of the microcycle, low for <c>φ2</c>.
+        /// </summary>
+        public bool CLK => Microcycle.PhaseAt(_cpu.Clock) == Microcycle.Phase.Phi1;
 
         // ---- the space -------------------------------------------------------------------------
         public bool FC0 => ControlBit(0x1000);

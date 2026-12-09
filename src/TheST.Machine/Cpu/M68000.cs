@@ -307,6 +307,13 @@ public sealed partial class M68000 : Chip
     /// Internal work between bus cycles — the only way the core moves its own clock.
     ///
     /// <para>
+    /// Each <paramref name="cpuClocks"/> is a count of CPU clocks: a microword occupies one
+    /// <b>microcycle</b> and spends two, and one that must complete a bus access spends four
+    /// (<see cref="Microcycle"/> names the phases; the arithmetic here is the only place they are
+    /// spent).
+    /// </para>
+
+    /// <para>
     /// It is a <b>wait</b>, not an <c>Advance</c>: the machine has one timeline, so a CPU that runs its
     /// own clock forward without suspending takes it past machine time, the beam and the timers fall
     /// behind, and the boot loses its counts (measured: 300 frames never reached the desktop). The
@@ -654,6 +661,12 @@ public sealed partial class M68000 : Chip
         return new BusResult(data, faulted, vector);
     }
 
+    /// <summary>
+    /// One bus access: the cycle asserts, waits for the answer's own instant, and releases. The four
+    /// clocks an access costs are the caller's state to spend — a bus cycle spans two microcycles
+    /// (<see cref="Microcycle"/>), and this method neither charges nor counts them; the wait is the
+    /// machine's, so a slow answer lands in the state that asked for it.
+    /// </summary>
     async SimTask<BusResult> Cycle(uint address, int size, bool isWrite, ushort writeData,
                                    AccessClass access = AccessClass.Data)
     {
