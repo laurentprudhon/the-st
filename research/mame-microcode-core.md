@@ -281,6 +281,25 @@ frame convention taken from it is T3 like the corpus — it is the same source, 
 agrees, and not independent evidence. (WinUAE's `cputest`, T2, is the only referee; the project
 already uses it for `BCD`.)
 
+> **Correction — 2026-12-09 (the re-read of `#69`, `#77` and `#80`).** The table in §2 is the filing-day
+> measurement of `91849c7` and stays as that. What replaced it is a **script**, not the expression §L1
+> proposed, and each of the three rules has its landing recorded:
+>
+> - **`SSW_N`** — the saved status word is `m_base_ssw`; `BusStatusWord.Nested` is composed only on the
+>   frame's own writes and never on a fetch, whose status word is `0x10 | 0x02` (`FINDINGS.md` row 62).
+> - **The commit state** — a post-increment commits in the state *after* its access, per shape: the plain
+>   `MOVE`'s `SettlePostIncrement`, the longs' `pinl3`, the words' `pinw2` (rows 42, 71, 72).
+> - **The destination read** — the closing prefetch sits **between** the operand's read and its write, in
+>   the script of each shape (`M68000.Scripts.cs`, row 66). The owner's ruling made the script the rule: a
+>   handler is a shape, a script is the microcode's own order.
+> - **`STOP`, `UNLINK`, `LINK`** and the rest of the twelve one-shape families took scripts too (row 88).
+>
+> Item 3's L2 spike was never run *as a spike*: the port went family by family instead (`#78`–`#90`), and
+> on 2026-11-21 the MAME gate closed at **317 500 / 317 500 state and exact-clock** (row 81; re-measured
+> 2026-12-09 on `2966113`: 317 500 / 317 500, 127 files, 100.0 % exact-clock, `cpu-tests` exit 0). The
+> 38 203 failures §2 splits by class are now zero, and the only corpus disagreement left is CLK's four
+> clock conventions — this page's `unknown` paragraph, confirmed.
+
 ---
 
 ## 5. Reproduction
