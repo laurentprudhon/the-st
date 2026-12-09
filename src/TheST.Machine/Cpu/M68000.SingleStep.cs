@@ -96,6 +96,7 @@ public sealed partial class M68000
             cpu._halted = false;
             cpu._stopped = false;
             cpu._busFaulted = false;
+            cpu._exception = null;              // the request latch: a record starts at a boundary holding none
             cpu._faultIsFetch = false;
             cpu._addressError = false;
             cpu._faultAddress = 0;
@@ -148,6 +149,7 @@ public sealed partial class M68000
             cpu.SetFtu(opcode);
             cpu.Emulator.Observer?.Invoke(cpu.Clock, opcode, cpu._au - 2);
             await cpu.ExecuteAsync(opcode);
+            await cpu.TakePendingExceptionAsync();   // the boundary's `A0`, exactly as the machine's loop takes it
 
             if (!cpu._flowTransferred)
             {

@@ -586,11 +586,28 @@ internal static class CpuTestsCommand
             (ushort)prefetch[1].GetUInt32()));
 
         var ours = new List<string>();
+        var stepAt = new List<string>();
+        var entries = new List<string>();
 #if DEBUG
         cpu.Emulator.CycleObserver = (write, code, address, data) =>
+        {
             ours.Add($"{(write ? "w" : "r")} fc{code} {address:x6} {data:x4}");
+            stepAt.Add(cpu.Emulator.EntryStep);
+        };
+
+        // the internal clocks, as the reference's `n N` rows state them: without them the two sides'
+        // rows do not line up on any instruction that charges a clock, and the entry's leading `n 4`
+        // is where the first two steps are
+        cpu.Emulator.ClockObserver = clocks =>
+        {
+            ours.Add($"n {clocks,-16}");
+            stepAt.Add(cpu.Emulator.EntryStep);
+        };
+
+        // the entry's five steps in the order its states take them (#93's §6 witness)
+        cpu.Emulator.EntryObserver = state => entries.Add(M68000.Instruments.Name(state));
 #else
-        Console.Error.WriteLine("cpu-tests --trace needs a Debug build: the cycle observer is a debug instrument");
+        Console.Error.WriteLine("cpu-tests --trace needs a Debug build: the cycle and entry observers are debug instruments");
 #endif
 
         string? mismatch;
@@ -620,7 +637,7 @@ internal static class CpuTestsCommand
         Console.WriteLine($"  pc {pc:x6}  prefetch {prefetch[0].GetUInt32():x4} {prefetch[1].GetUInt32():x4}  " +
             $"final pc {(final.GetProperty("pc").GetUInt32() - PcShift(corpus)):x6}  length {test.GetProperty("length").GetInt32()}");
         Console.WriteLine();
-        Console.WriteLine($"  {"reference's transactions",-34}   ours");
+        Console.WriteLine($"  {"reference's transactions",-34}   {"ours",-28} entry");
 
         int rows = Math.Max(reference.Count, ours.Count);
         int first = -1;
@@ -628,17 +645,24 @@ internal static class CpuTestsCommand
         {
             string left = row < reference.Count ? reference[row] : string.Empty;
             string right = row < ours.Count ? ours[row] : string.Empty;
+            string step = row < stepAt.Count ? stepAt[row] : string.Empty;
             bool same = left == right;
             if (!same && first < 0)
             {
                 first = row;
             }
 
-            Console.WriteLine($"  {left,-34} {(same ? string.Empty : "≠ ")}{right}");
+            Console.WriteLine($"  {left,-34} {(same ? string.Empty : "≠ ")}{right,-28} {step}");
         }
 
         Console.WriteLine();
-        Console.WriteLine($"  cycles: reference {reference.Count(row => !row.StartsWith("n "))}, ours {ours.Count}" +
+        if (entries.Count > 0)
+        {
+            Console.WriteLine($"  entry: {string.Join(" → ", entries)}");
+        }
+
+        Console.WriteLine($"  cycles: reference {reference.Count(row => !row.StartsWith("n "))}, " +
+            $"ours {ours.Count(row => !row.StartsWith("n "))}" +
             (first < 0 ? ", identical" : $", first difference at row {first}"));
         Console.WriteLine($"  state: {(mismatch ?? "matches the corpus")}");
         return first < 0 && mismatch is null ? 0 : 1;
