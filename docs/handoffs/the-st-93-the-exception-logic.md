@@ -1,16 +1,15 @@
 # `the-st` — `#93` the exception logic: `A0`/`A0S`, `SSW`, the frame orders, `INL` and `TPEND` — closed
 
-**Numbers** re-taken 2026-12-08 on **`93-the-exception-logic` = `f14ecab`** (seven slices: `fcd5cc4`,
-`19d30bc`, `528ecb0`, `d52736e`, `832e4ad`, `6e1fc0e`, `f14ecab`), from the tree root, Debug: `decode-golden` 65 536/65 536,
-`decode-vectors` 60 167/60 167 (5 369 runtime), census 0/0, `--corpus mame` 317 500/317 500 state and
-exact-clock, `boot --frames 800` `ab733cbd…`/`4b87d979…` desktop 786, folds `6ab0d3ca…`/`7e1efb50…`
-desktop 786, mono `bc8a5a3e…`/`914d81a2…` desktop 776, `cpu-surface` PASS. The gate's stamp and the
-G8 verdict are in `the-st-93-after-the-exception-logic.md` §7 — the delta is +0.01 ms and the absolute
-is the host's on both sides. **The ticket is done; the branch is the
-owner's to merge.**
+**Numbers** re-taken 2026-12-09 on **`main` = `fb9c032`** (the merge commit; the seven code slices are
+`fcd5cc4`, `19d30bc`, `528ecb0`, `d52736e`, `832e4ad`, `6e1fc0e`, `f14ecab`), from the tree root,
+Debug: `decode-golden` 65 536/65 536, `decode-vectors` 60 167/60 167 (5 369 runtime), census 0/0,
+`--corpus mame` 317 500/317 500 state and exact-clock, `boot --frames 800` `ab733cbd…`/`4b87d979…`
+desktop 786, folds `5d3389ce…`/`05ff0dc3…` desktop 786, mono `e0b21e33…`/`dc2c47a1…` desktop 776,
+`cpu-surface` PASS. **The ticket is landed as `fb9c032` and closed**; the gate's stamps, the landed rows
+and the quiet-host G8 series (median +0.21 ms) are in `the-st-93-after-the-exception-logic.md` §7.
 
 **The next ticket is `#94`** (the clocking and the closure), and its brief is
-`the-st-94-the-clocking.md`.
+`the-st-94-the-clocking.md` — written against this tree.
 
 ## 1. What the tree hands you
 
@@ -42,9 +41,9 @@ header states the block, the sheet and the two instruments.
 `decode-golden` 65 536/65 536 · `decode-vectors` 60 167/60 167 (5 369 runtime) · census 0 / 0 · MAME
 **317 500/317 500 state, exact-clock 317 500** (100.0 %), 127 files · CLK **863 265 / 1 000 060, 124
 files**, red set identical record for record · `boot --frames 800` **`ab733cbd…`/`4b87d979…`**, desktop
-786, 3 976 interrupts · folds (`--frames 1400`) `6ab0d3ca…`/`7e1efb50…` desktop 786 and
-`bc8a5a3e…`/`914d81a2…` desktop 776 · `cpu-surface` PASS (frozen) · G8 delta from three interleaved
-pairs, `parent + 0.3 ms` on the desktop window.
+786, 3 976 interrupts · folds (`--frames 1400`) **`5d3389ce…`/`05ff0dc3…`** desktop 786 and
+**`e0b21e33…`/`dc2c47a1…`** desktop 776 (main's constants after #182/#184) · `cpu-surface` PASS (frozen) ·
+G8 median **+0.21 ms** over five interleaved pairs on a quiet host, inside `parent + 0.3 ms`.
 
 ## 4. Reading list
 

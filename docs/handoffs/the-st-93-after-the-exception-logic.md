@@ -10,10 +10,11 @@ with the patent's bits named in constants, the double fault halted, and the trac
 `M68000.cs`, 1 in `Decode.cs`), of which 13 + 8 + 4 are calls and the other five are comments and the
 definition. That census is the ticket's own measure and it is re-derived below.
 
-Graded on `f14ecab` (this record's tree — seven slices), parent `f185c43` (the brief's `main`), stamp
-`runs/20261209T001551Z/shape` (the shape check) and `runs/20261209T001937Z` (`validate.sh`).
-**Not merged: the branch is `93-the-exception-logic` for the owner's word** — the after-record names
-the pair, and the merge is his.
+Graded on `f14ecab` (the seven code slices' tip), parent `f185c43` (the brief's `main`), stamp
+`runs/20261209T001551Z/shape` (the shape check) and `runs/20261209T001937Z` (`validate.sh`). **Landed
+as the merge commit `fb9c032` on `main` (2026-12-09)**, first parent `f5fca48`; the branch
+`93-the-exception-logic` is pushed at the same sha and `#93` is closed. The merged tree's rows are
+re-taken in §7.
 
 ## 1. The slices, and what each one was allowed to move
 
@@ -159,7 +160,8 @@ here so no later session reads it as this ticket's.
 
 ## 7. The bar as it stands
 
-`runs/20261209T001551Z/shape` (child `f14ecab`, clean tree; parent `f185c43`):
+Graded on `f14ecab` (the seven code slices' tip), stamp `runs/20261209T001551Z/shape` (child
+`f14ecab`, clean tree; parent `f185c43`):
 
 | verdict | measured | status |
 |---|---|---|
@@ -169,10 +171,41 @@ here so no later session reads it as this ticket's.
 | G8 | parent 7.89 / 7.11 / 7.13 vs child 7.32 / 7.41 / 7.24 ms over the run; on the desktop 7.70 / 8.03 / 7.82 vs 7.71 / 7.64 / 7.95, deltas +0.01 / −0.39 / +0.13, **median +0.01 ms**; **absolute red on both sides** (child median 7.32 of 6.68) | FAIL — the absolute sub-row, the host's |
 | interface | `cpu-surface` PASS (frozen); `gen.py` Sync+Folded, Release build ok | PASS |
 
+**The landing.** `fb9c032`, first parent main's `f5fca48`, branch pushed at the same sha, `#93` closed
+with this table. The inbound range since the brief's parent (`f185c43..f5fca48`: #182's settle window,
+#184's sound frame and its mono bless, #165's vendor doc, #190's kickoff) touched no `src/` file of this
+block, and the landed tree re-takes:
+
+| row | landed `fb9c032` |
+|---|---|
+| corpus mame | 317 500 / 317 500 state, exact-clock 317 500, 127 files |
+| colour fold `--frames 1400` | **`5d3389ce…` / `05ff0dc3…`**, desktop 786 — main's constant (`#182`) |
+| mono fold `--frames 1400 --monitor mono` | **`e0b21e33…` / `dc2c47a1…`**, desktop 776 — main's constant (`2216c3a`, `#184`'s bless: the digest moved by 928 empty instants fewer while `run.stream` is unmoved) |
+| `boot --frames 800` | `ab733cbd…` / `4b87d979…`, desktop 786 |
+| interface | `cpu-surface` PASS (frozen) |
+
+**G8 on a quiet host** — the owner's re-measure. Five interleaved `--frames 1400` Release boots against
+`aa7a773` (the inbound tip's code; `f5fca48` above it is docs and the script's constants), order
+alternating, load 1.0–1.7 then 0.19–0.51 with no sibling harness (`ps -eo pcpu,args` sampled before and
+after):
+
+| pair | order | parent (ms) | child (ms) | delta, desktop window |
+|---|---|---|---|---|
+| 1 | parent → child | 6.29 | 6.58 | +0.29 |
+| 2 | child → parent | 6.39 | 6.36 | −0.03 |
+| 3 | parent → child | 6.93 | 7.25 | +0.32 |
+| 4 | child → parent | 5.93 | 6.14 | +0.21 |
+| 5 | parent → child | 5.80 | 5.71 | −0.09 |
+| **pooled** | | 5.80–6.93 | 5.71–7.25 | **median +0.21, mean +0.14 ms** |
+
+So the delta is inside `parent + 0.3 ms`, and the absolute (5.7–6.9 ms against the 6.68 budget) is the
+host's on both sides: the parent's own desktop window reads 5.80–6.93 ms. In pairs 1 and 3 the second
+boot of the pair reads 0.29–0.32 ms slower whichever tree it is, which is the ordering bias the
+alternation is there to spread, and the pooled median is the number to read.
+
 `validate.sh` (`runs/20261209T001937Z`): every row PASS but G8's absolute (7.24 ms of the 6.68 budget,
 7.85 on the desktop — the parent reads the same range); G9's typed boots and the perturbed run, G1 and
-G2 are green. CLK: 863 265 / 1 000 060, 124 files, the failure list byte-identical
-to the parent's.
+G2 are green. CLK: 863 265 / 1 000 060, 124 files, the failure list byte-identical to the parent's.
 
 ## 8. What is left, and whose
 

@@ -1,12 +1,12 @@
 # `the-st` — `#94` the clocking and the closure: the names, the comments pass, the structure doc
 
-**Numbers** taken 2026-12-08 on **`93-the-exception-logic` = `f14ecab`** (seven slices: `fcd5cc4`,
-`19d30bc`, `528ecb0`, `d52736e`, `832e4ad`, `6e1fc0e`, `f14ecab`; its after-record is
+**Numbers** taken 2026-12-09 on **`main` = `fb9c032`** (the `#93` merge; its seven code slices are
+`fcd5cc4`, `19d30bc`, `528ecb0`, `d52736e`, `832e4ad`, `6e1fc0e`, `f14ecab`; the after-record is
 `the-st-93-after-the-exception-logic.md`), from the tree root, Debug. Re-taken on that tree:
-`decode-golden` 65 536/65 536, `decode-vectors` 60 167/60 167 (5 369 runtime), `--corpus mame`
-317 500/317 500 state and exact-clock, `boot --frames 800` `ab733cbd…`/`4b87d979…` desktop 786,
-folds `6ab0d3ca…`/`7e1efb50…` desktop 786 and mono `bc8a5a3e…`/`914d81a2…` desktop 776,
-`cpu-surface` PASS. **Re-take every number below on this tree; `main` has not moved since `f185c43`.**
+`decode-golden` 65 536/65 536, `decode-vectors` 60 167/60 167 (5 369 runtime), census 0/0,
+`--corpus mame` 317 500/317 500 state and exact-clock, `boot --frames 800` `ab733cbd…`/`4b87d979…`
+desktop 786, folds `5d3389ce…`/`05ff0dc3…` desktop 786 and mono `e0b21e33…`/`dc2c47a1…` desktop 776,
+`cpu-surface` PASS. **Re-take every number below on the tree you branch from; `main` moves often.**
 
 **Read first**: `#94`'s body, then `the-st-93-the-exception-logic.md` (the closing state it branches
 from) and `the-st-93-after-the-exception-logic.md` (§3, the `INL` measurement; §7, what was found
@@ -14,7 +14,7 @@ beside the ticket). Then `the-st-68000-core` (`references/silicon-shape.md`, `re
 `references/landing-hygiene.md`) and `the-st-perf-measurement` (G8).
 
 **Branch**: `94-the-clocking`, in its own worktree off `main` (which is `f185c43` + this ticket's
-branch once it lands — branch from the tip that carries `f14ecab`, `main` or the #93 branch):
+branch once it lands — branch from `main` at `fb9c032` or a later tip):
 
 ```bash
 git worktree add -b 94-the-clocking /opt/data/the-st-wt/94-the-clocking 93-the-exception-logic
@@ -118,16 +118,21 @@ branched from, not `#93`'s parent. Quote its table in the ticket.
    `#154`'s findings). Append; never renumber.
 5. **The skill is synced across devices** — edit it in place, one bullet per lesson, and do not
    restate what a reference already says.
-6. **G8's absolute is the host's** (`#176`). Quote the delta's median and the parent's own absolute.
+6. **G8's absolute is the host's** (`#176`). Quote the delta's median and the parent's own absolute;
+   the five-pair series in the #93 record is the shape to copy (median +0.21 ms, absolute 5.7–6.9 on
+   both trees).
+7. **The map's frontier is `#94`, but four campaign tickets are still open on the tracker** (`#85`–`#88`)
+   whose work is in the tree — read `design/cpu-silicon.md` and the handoffs, not the issue labels, and
+   close or re-scope them rather than re-doing them.
 
 ## 4. The bar
 
 `decode-golden` 65 536/65 536 · `decode-vectors` 60 167/60 167 (5 369 runtime) · census 0 / 0 · MAME
 **317 500/317 500 state, exact-clock 317 500** (100.0 %), 127 files · CLK **863 265 / 1 000 060, 124
 files**, red set identical record for record · `boot --frames 800` **`ab733cbd…`/`4b87d979…`**, desktop
-786 · folds (`--frames 1400`) `6ab0d3ca…`/`7e1efb50…` desktop 786 and `bc8a5a3e…`/`914d81a2…` desktop
-776 · `cpu-surface` PASS (frozen) · G8 delta from three interleaved pairs, `parent + 0.3 ms` on the
-desktop window · `scripts/comment-states.py --check` **0 findings**.
+786 · folds (`--frames 1400`) **`5d3389ce…`/`05ff0dc3…`** desktop 786 and **`e0b21e33…`/`dc2c47a1…`**
+desktop 776 · `cpu-surface` PASS (frozen) · G8 delta from three interleaved pairs, `parent + 0.3 ms` on
+the desktop window · `scripts/comment-states.py --check` **0 findings**.
 
 ## 5. Reading list
 
