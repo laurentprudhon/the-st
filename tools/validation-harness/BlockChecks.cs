@@ -195,29 +195,43 @@ internal static class BlockChecks
     {
         Console.WriteLine("the DMA's mix — the latched bytes, held for the divider's period, stereo and mono");
 
-        (int Mode, int Hertz, long Ticks, int Entries)[] rates =
+        // The divider's period is a rational (#184): 639.16 ticks at the top rate is 4.993 entries of
+        // the block's 128-tick grid, so a held byte's run is the floor or the ceiling of that and the
+        // **span** is what is exact — n samples hold a byte for n × period ticks, whatever the entries
+        // round to. A row that asserted one run length would be asserting the idealised 8 MHz's 5.0.
+        (int Mode, int Hertz, long Ticks)[] rates =
         [
-            (3, 50_000, 640, 5),
-            (2, 25_000, 1_280, 10),
-            (1, 12_500, 2_560, 20),
-            (0, 6_250, 5_120, 40),
+            (3, 50_066, 639),
+            (2, 25_033, 1_278),
+            (1, 12_517, 2_556),
+            (0, 6_258, 5_113),
         ];
 
-        foreach ((int mode, int hertz, long ticks, int entries) in rates)
+        foreach ((int mode, int hertz, long ticks) in rates)
         {
             var bench = Dma(mode);
             int[] changes = Changes(bench.Sound.Block, 0, Sound.BlockEntries);
 
-            bool spacing = changes.Length >= 4 && ticks / EntryTicks == entries;
+            int floor = (int)(ticks / EntryTicks);
+            bool spacing = changes.Length >= 4;
 
             for (int index = 1; index < changes.Length && spacing; index++)
             {
-                spacing = changes[index] - changes[index - 1] == entries;
+                int run = changes[index] - changes[index - 1];
+
+                spacing = run == floor || run == floor + 1;
             }
 
-            Check(spacing,
-                $"code {mode} is {hertz / 1000.0:N2} kHz — a word's byte held for {entries} entries ({ticks} ticks ÷ {EntryTicks})",
-                $"{changes.Length} change(s) in the frame, the runs {Spacing(changes)} entries long " +
+            long span = changes.Length >= 2 ? changes[^1] - changes[0] : 0;
+            long periods = changes.Length - 1;
+            bool exactSpan = periods > 0 && Math.Abs(span - (periods * (ticks / (double)EntryTicks))) <= 1;
+
+            Check(spacing && exactSpan,
+                $"code {mode} is {hertz:N0} Hz — a word's byte held for {ticks:N0} ticks, i.e. {ticks / (double)EntryTicks:N3} " +
+                $"entries: runs of {floor} and {floor + 1}",
+                $"{changes.Length} change(s) in the frame, the runs {Spacing(changes)} entries long; " +
+                $"{periods:N0} sample(s) span {span} entries = {periods * (ticks / (double)EntryTicks):N1} — the mean is the period, " +
+                $"and no run can be the {ticks / EntryTicks}.0 the idealised 8 MHz gave " +
                 $"({bench.Sound.SamplesDrained} sample(s) drained over {bench.Sound.WordsLatched} word(s))");
         }
 

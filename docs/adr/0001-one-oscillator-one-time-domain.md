@@ -48,7 +48,27 @@ a permanent second-rate mechanism for a difference below measurement.
 > **withdrawn**: `Ticks.Frame` is 641 024, a frame is 313 lines exactly (no half-line, no rounding), and the
 > four dividers are exact on the oscillator and on the frame **every five** (5 008 / 2 504 / 1 252 / 626),
 > their per-frame counts being the hardware's own 1 001.6 / 500.8 / 250.4 / 125.2. G4's rows carry the
-> arithmetic. Everything else here — one oscillator, one time domain, 2ⁿ clocks, integer ticks — stands.
+> G4's rows carry the arithmetic. Everything else here — one oscillator, one time domain, 2ⁿ clocks, integer ticks — stands.
+
+> **Correction — 2026-12-08 (#184, on the owner's instruction of 2026-12-06).** The sound path takes the board's own
+> rates; the rest of this ADR stands, and one accepted divergence changes sides.
+>
+> - **The four sample rates are `SCLK ÷ 160 / 320 / 640 / 1 280`** — 50 066 / 25 033 / 12 517 / 6 258 Hz — not the
+>   idealised 8 MHz's round 50 000 / 25 000 / 12 500 / 6 250. None of them divides 32 000 000 or the 641 024-tick
+>   frame: a period is the rational `32 000 000 × divisor ÷ 8 010 613`, 639.16 ticks at the top rate, and the counts
+>   are 1 002.93 a frame and 5 014.64 over five.
+> - **"Periodic instants have integer tick periods" survives, as it did for the MFP's crystal in the 2026-11-11
+>   revision**: the divider carries the remainder exactly (`SampleRate.TicksFor(count, ref remainder)`, in
+>   1/8 010 613 of a tick), so the instant it publishes is still an integer and no fractional period enters the
+>   scheduler. The invariant was about the queue, and the queue is unchanged.
+> - **The −0.133 % divergence changes sides rather than disappearing.** The model's second is 0.133 % long, so the
+>   round rates were 0.133 % slow in wall time and exactly scaled with the frame; the board's rates on the same
+>   second are the board's pitch, and 0.133 % fast against the machine's own frame. The sound path and the picture
+>   are therefore no longer locked by construction. The change that would buy both is this ADR's rejected option,
+>   the real 32.084988 MHz timebase; it stays rejected for the reason it was rejected, and #184 does not smuggle it in.
+> - **The PSG does not move.** Its tap is `CLK2`, a sixteenth of the master, not `SCLK ÷ 4`, so its grain stays the
+>   model's 2 MHz ÷ 8 = 250 000 Hz and the 0.265 % row of the 2026-11-28 correction stands. A "250 331 Hz grain"
+>   (`SCLK ÷ 32`) is neither the hardware's PSG tick (2.005312 ÷ 8 = 250 664) nor the model's.
 - **Every clock is 32 MHz ÷ 2ⁿ**: video 16 MHz, CPU/bus 8 MHz, sound DMA 8 MHz, PSG 2 MHz, floppy bit
   clock 8 MHz.
 - **One oscillator, two clock domains, one time domain.** The clock domains are the main tree and the
