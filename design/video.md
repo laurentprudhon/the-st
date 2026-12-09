@@ -356,7 +356,14 @@ counter anchors, ≤ 939 register writes in the worst raster demo.
 > "8 000 medium, 16 000 mono" counted *words*: the model's `ChunkWrites`/`GroupWrites` are one per delivery,
 > so a mono frame is 4 000 of each, while G5's census — which samples the machine frame, 1.428 mono rasters —
 > reads 5 715 groups and 1 143 `DE` records a frame on the mono boot. That 1.428 is #184's number, not a
-> rate defect: the block still turns over on `Ticks.Frame`, which is the rule that ticket owns.
+> rate defect.
+
+> **Closed — 2026-12-08 (#184).** The sentence above said the block still turned over on `Ticks.Frame` and
+> that the 1.428 rasters were "#184's number". They no longer are: `Sound` commits its block on
+> `SystemControlUnit.RasterNow.LineTicks × Lines` and takes the origin from `FrameStart`, so a mono block is
+> **3 507** entries on the 448 896-tick frame and a colour one 5 008 on 641 024 (`design/sound-path.md` §2.3's
+> dated note, `check-view`'s SM124 row). The 1.428 stays a fact about G5's *census* — it samples the machine
+> frame, and 1.428 mono rasters fit in one — which is the harness's denominator, not the block's.
 
 ## 9. The output-stage seam
 
@@ -435,6 +442,12 @@ counter anchors, ≤ 939 register writes in the worst raster demo.
    records and 214 `_frclock` ticks per 150 frames, all of them 1.428 × the colour figure. The mono boot has
    its own pair (`1c6a5bce…` / `2bd41d9b…`, desktop 776, 6 080 058 instructions at 1 400 frames) and it can
    never share the colour one.
+
+   > **Closed — 2026-12-08 (#184).** The first of the two consequences is taken: the block turns over on the
+   > **raster's** frame (`RasterNow.LineTicks × Lines`, origin `FrameStart`), so the drift is gone and the
+   > snapshot's `NamesSameFrame` is true on both tubes. The mono pair quoted above was #183's; #184 re-cut
+   > nothing in it except the digest — `3497 941d…` / `914d81a2…`, desktop 776, 6 080 058 instructions, so the
+   > record stream is byte-identical and only the fold moved (`design/sound-path.md` §8.3's dated note).
 5. **`$FF8920`/`$FF8921` (SAMPMOD)** is decoded inside the Shifter in the reconstruction and listed as
    the System Control Unit's in `design/subsystems-spec.md` §1. It is Sound's business (#26), recorded here so the
    Microwire ruling does not look like it left a hole.
