@@ -111,8 +111,11 @@ asks for the blessing, or leaves it.
 `b60344df…`/`b475e68b…` (776, 40 301.3); G8 median **−0.10 ms** at 6.56 ms; interface PASS.
 
 `--corpus mame` **317 500 / 317 500 state and exact-clock**, `T2 corrections 4 445`, `T2 frames`
-**1 785** (the merge brings `#72`'s MOVEM slice) · CLK full **863 265 / 1 000 060**, exact-clock
-819 372, the same 66 red files · `decode-golden` **65 536 / 65 536** · `boot --frames 800`
+**1 785** (the merge brings `#72`'s MOVEM slice) · CLK full on the merge **864 218 / 1 000 060**,
+exact-clock 819 372, **identical to `8f0a36b` alone line for line, the same 66 red files**
+(`863 265` was `510c47b`'s, before `#72`'s slice) · `decode-golden` **65 536 / 65 536** ·
+`validate.sh` **PASS**, every row, its own G8 **6.40 ms of 20.03, 5.96 on the desktop**, budget 7.00 ·
+`boot --frames 800`
 `ab733cbd…`/`4b87d979…` on `510c47b` and `89804647…`/`18dfb5fc…` on `8f0a36b`, both trees
 byte-identical to their own parent · folds as above, and unmoved on both parents · `--clocks`/`--reads`
 **zero differing rows** · `cpu-surface` PASS · `comment-states --check` 0 in **13** files · the
