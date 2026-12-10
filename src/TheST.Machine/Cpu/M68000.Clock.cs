@@ -30,6 +30,7 @@ static class Microcycle
     }
 
     /// <summary>
+    /// "A microcycle is two clock periods — four phase edges (φ1, φ2, φ1, φ2)" (§6.1).
     /// The phase at an engine tick. The pad is high for the first clock of the microcycle and low for
     /// the second (#90's window: two clocks, which is why the period is twice one clock).
     /// </summary>
