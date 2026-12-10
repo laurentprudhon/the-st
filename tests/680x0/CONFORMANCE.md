@@ -85,6 +85,37 @@ The disagreement families, gate (MAME) against WinUAE:
 **And a fourth, measured here:** for `MOVEM.l #, (An)` (two words) faulting on its store, CLK stacks
 `opcode + 2` and MAME stacks `opcode + 6` (its `m_au`). Four bytes apart, in the family ticket #70 fixes.
 
+> **Re-run here — 2026-12-09 (#72's S3, built and driven on this host).** The referee is real now:
+> `scripts/build-winuae-referee.py` fetches WinUAE at the pin above and the driver of the project this
+> table cites, and builds the tester core in **18 s**; the comparator is a probe in the ticket's comment.
+> Over MAME's corpus (317 500 records, 127 files):
+>
+> | records | judged | agree | disagree | not judged |
+> |---|---|---|---|---|
+> | 317 500 | 312 448 | **308 004 (98.6 %)** | 4 444 | 5 052 |
+>
+> The cited figures above stay as cited (314 988 judged, 308 416 agreed, 2 512 not judged); this host's
+> differ where the exclusion set differs and because no clock column is compared here — the cited
+> 6 572 include clock differences of ≤ 2 that this run does not measure at all.
+>
+> **Every one of the 4 444 disagreements is an address register.** No other field disagrees, once two
+> scopes are honoured: the Amiga-side tester's own `-skipexeccr` rule (no CCR comparison when the
+> instruction raised a bus error, an address error, a divide by zero or a CHK trap) and the group-0
+> frame's last two words, which are the *tester's* scratch rather than the part's.
+>
+> The shape is this table's first row, and it is the largest of the seven:
+>
+> ```
+> ADD.w D2,(A6)+   A6 = d8484bbb (odd)  →  address error (vector 3)
+>   MAME leaves A6 = d8484bbd   (the post-increment committed before the read)
+>   the tester leaves A6 = d8484bbb   (unchanged: hardware does not move it on a fault)
+> ```
+>
+> So the core — which follows MAME, `pinw2`'s commit-before-the-read (`FINDINGS.md` rows 71/72) —
+> inherits the move: **4 444 of 312 448 judged cases, 1.4 %**, disagree with the hardware on that rule.
+> That is the family T2 decides and the corpus cannot: the gate is MAME, so the rule can only change
+> with a ruling that re-cuts it.
+
 ## 4. What this means
 
 - **BCD is closed**: T1 confirms both corpora; nothing to arbitrate.
