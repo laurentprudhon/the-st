@@ -7686,4 +7686,82 @@ public sealed partial class M68000
 
         Set16L(reg, counter);
     }
+
+    // =========================================================================================
+    // The dispatch's families — where the file that held them went (#201)
+    // =========================================================================================
+    //
+    // `M68000.Instructions.cs`'s remaining members are, by the map's own rule
+    // (`design/cpu-silicon.md` §1), scripts: each names a listing's states for one family shape, and
+    // the entry that picks between them is `Decode.EntryOf`'s. They land here family by family; the
+    // comment above each says which slice of #201 it came with where the move needed one.
+    //
+    // MOVE.B first, because it is the one every reading of the old file gets wrong: `IsScriptedMove`
+    // is lines 2 and 3 only, and the byte form's body was never dead code — it is this family's
+    // script, with its own idle placement (`SpendsAddressIdle`, `WriteEaAfterIdleAsync`).
+
+    SimTask MoveAsync(ushort op, int size)
+    {
+        if (Decode.IsScriptedMove(op))
+        {
+            Claim("script:move");
+            return MoveScriptAsync(op, size);
+        }
+
+        return MoveByteAsync(op, size);
+    }
+
+    /// <summary>
+    /// "copies the source operand to the destination; memory-to-memory is allowed" (§5.1).
+    /// `MOVE.B`'s body: the source, the flags MOVE leaves, and the destination class.
+    /// </summary>
+    async SimTask MoveByteAsync(ushort op, int size)
+    {
+        int sourceReg = op & 0x7;
+        int sourceMode = (op >> 3) & 0x7;
+        int destinationMode = (op >> 6) & 0x7;
+        int destinationReg = (op >> 9) & 0x7;
+
+        uint value = await ReadEaAsync(sourceMode, sourceReg, size);
+        if (_busFaulted) return;
+
+        // The flags are the corpus's, and they are set by the *move*, not by the store landing: a
+        // destination that faults on an odd address still leaves N, Z, V and C read off the value
+        // that was on its way there (the model's `move()` updates the status, then the bus cycle
+        // raises the address error).
+        if (destinationMode != 1)
+        {
+            SetLogicFlags(value, size);
+        }
+
+        // MAME's `move_bw` blocks charge the EA's own 2 clocks **per operand**, but the machinery's
+        // idle is one per instruction: a source that has the state spends it, and a *second* block
+        // builds its address without one. The destination block's own rule is narrower still: a
+        // `-(An)` destination has **no** idle state at all (`move_bw`'s destination reuses the
+        // machinery's — 281 records of MOVE.b are exactly 2 over when it spends one, and the
+        // corpus's `length` carries none for `D2,-(A7)` either), while an *indexed* destination
+        // spends `aixw0`'s, unless the source already spent the shared one. The word and long forms
+        // are scripts and never take this path.
+        bool sourceSpentTheIdle = SpendsAddressIdle(sourceMode, sourceReg);
+        bool destinationReusesTheIdle =
+            destinationMode == 4 || (destinationMode == 6 && sourceSpentTheIdle);
+
+        if (destinationReusesTheIdle)
+        {
+            await WriteEaAfterIdleAsync(destinationMode, destinationReg, size, value);
+        }
+        else
+        {
+            await WriteEaAsync(destinationMode, destinationReg, size, value);
+        }
+
+        if (_busFaulted) return;
+
+        // aixw1's own idle, spent after the store and before the instruction's closing read — one
+        // wait with that read inside it (`prefetch: true`), which is where the closing steps put it
+        if (sourceSpentTheIdle && destinationMode == 6)
+        {
+            await ClocksAsync(2, prefetch: true);
+        }
+    }
 }

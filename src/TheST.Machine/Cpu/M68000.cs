@@ -1391,9 +1391,13 @@ public sealed partial class M68000 : Chip
             // dispatch itself: the entry above, then this line's own claim, then whichever script the
             // handler hands the word to (each `script:` claim below overwrites the line's).
             case Decode.Entry.Line0: Claim("line:0"); return Line0Async(op);
-            case Decode.Entry.MoveByte: Claim("line:1"); return MoveAsync(op, 0);
-            case Decode.Entry.MoveLong: Claim("line:2"); return MoveAsync(op, 2);
-            case Decode.Entry.MoveWord: Claim("line:3"); return MoveAsync(op, 1);
+            // MOVE's three lines are three entries because the line is the size, and the byte form is
+            // the family's own script (`MoveByteAsync`): `IsScriptedMove` is lines 2 and 3 only, so a
+            // chain that tested it for line 1 handed every `MOVE.B` to a handler. The word and long
+            // forms are `MoveScriptAsync`, and their `script:move` claim is the golden's column.
+            case Decode.Entry.MoveByte: Claim("line:1"); return MoveByteAsync(op, 0);
+            case Decode.Entry.MoveLong: Claim("line:2"); Claim("script:move"); return MoveScriptAsync(op, 2);
+            case Decode.Entry.MoveWord: Claim("line:3"); Claim("script:move"); return MoveScriptAsync(op, 1);
             case Decode.Entry.Line4: Claim("line:4"); return Line4Async(op);
             case Decode.Entry.Line5: Claim("line:5"); return Line5Async(op);
             case Decode.Entry.Line6: Claim("line:6"); return Line6Async(op);
