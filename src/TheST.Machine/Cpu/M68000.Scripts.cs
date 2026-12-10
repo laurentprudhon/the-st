@@ -7764,4 +7764,207 @@ public sealed partial class M68000
             await ClocksAsync(2, prefetch: true);
         }
     }
+
+    // ---- line 0: the immediates, the bit operations' neighbours, and the status forms --------------
+    //
+    // `Line0Async` is the line's entry (its scripts' own tests, in the listing's order) and
+    // `Line0ImmediateBodyAsync` is the byte-size immediate family's states — the one size whose
+    // immediates no script block claims (`IsScriptedImmediateWord`/`Long` are sizes 1 and 2).
+    // `AddValue`/`SubtractValue` came with it: the ALU does not own them (`AluAdd16`/`AluSub16` are
+    // the die's own 16-bit adders with no size mask), and they are the size-masked sum/difference the
+    // immediate and quick shapes ask for. `ImmediateToCcrOrSrAsync` is line 0's status family, whose
+    // four `stiw` states are named in its own block.
+
+    SimTask Line0Async(ushort op)
+    {
+        int size = FtuSize;
+        int mode = FtuMode;
+        int reg = FtuRegister;
+        int operation = (op >> 9) & 0x7;
+
+        if (Decode.IsImmediateToStatus(op))
+            return ImmediateToCcrOrSrAsync(op, operation);
+
+        // the long immediates are scripts (M68000.Scripts.cs): o#l1/o#w1 and #79's tails
+        if (Decode.IsScriptedImmediateLong(op)) { Claim("script:immediate-long"); return ImmediateLongAsync(op); }
+
+        // MOVEP sits in the bit-operation block's space: mode 001 (address-register direct, which no bit
+        // operation can use) with bit 8 set — and it is a script now (M68000.Scripts.cs: mpiw1…mpol3),
+        // its four byte accesses being the states. Its own bits 7-6 are the form, so a word form has
+        // size 0 — testing size here sent every MOVEP.w memory → register into the bit-operation path,
+        // where it silently did nothing.
+        if (Decode.IsScriptedMovep(op)) { Claim("script:movep"); return MovepAsync(op); }
+
+        // the bit operations: bit 8 selects the register form (BITNUM in Dn), the 0x08xx block is the
+        // static form (bit number in the instruction word's bits 11-9). Reading bit 8 as "immediate"
+        // sent every static form (BTST #0,D1 and friends) down the immediate-arithmetic path instead,
+        // where operation 4 means nothing and the flags were left as they were. The four are scripts
+        // (M68000.Scripts.cs), one method each and a fifth for `BTST Dn,#data`.
+        if (Decode.IsScriptedBitOperation(op)) { Claim("script:bit-operation"); return BitOperationAsync(op); }
+        return Line0ImmediateBodyAsync(size, mode, reg, operation);
+    }
+
+    /// <summary>
+    /// "#imm is a read like any other: it costs a bus cycle, and a long immediate costs two words" (§3).
+    /// Line 0's immediate families: the operand is read, the ALU runs, the memory form writes back.
+    /// </summary>
+    async SimTask Line0ImmediateBodyAsync(int size, int mode, int reg, int operation)
+    {
+
+        uint immediate = await ReadImmediateAsync(size);
+        if (_busFaulted) return;
+
+        if (mode == 0)
+        {
+            uint mask = SizeMask(size);
+            uint old = _d[reg] & mask;
+            uint result = operation switch
+            {
+                0 => old | immediate,          // ORI
+                1 => old & immediate,          // ANDI
+                2 => SubtractValue(old, immediate, size),  // SUBI
+                3 => AddValue(old, immediate, size),       // ADDI
+                5 => old ^ immediate,          // EORI
+                _ => old,                      // CMPI
+            };
+
+            if (operation == 6)   // CMPI: a comparison, so X is untouched
+            {
+                SetCompareFlags(immediate, old, old - immediate, size);
+                return;
+            }
+
+            _d[reg] = (_d[reg] & ~mask) | (result & mask);
+            if (operation == 3) SetAddFlags(immediate, old, result, size);
+            else if (operation == 2) SetSubFlags(immediate, old, result, size);
+            else SetLogicFlags(result, size);
+
+            return;
+        }
+
+        // adrw1/adrw2 (or the byte shapes' pair): the address and its read are the scripts'
+        // block's states, named once in `ReadSmallEaAsync` (#201)
+        uint? ea = await ReadSmallEaAsync(mode, reg, size);
+        if (ea is null) return;
+
+        uint address = ea.Value;
+        uint current = _dbin;
+
+        uint computed = operation switch
+        {
+            0 => current | immediate,
+            1 => current & immediate,
+            2 => SubtractValue(current, immediate, size),
+            3 => AddValue(current, immediate, size),
+            5 => current ^ immediate,
+            _ => current,
+        };
+
+        if (operation == 6)   // CMPI: a comparison, so X is untouched
+        {
+            SetCompareFlags(immediate, current, current - immediate, size);
+            return;
+        }
+
+        await WriteAtAsync(address, size, computed);
+        if (_busFaulted) return;
+        if (operation == 3) SetAddFlags(immediate, current, computed, size);
+        else if (operation == 2) SetSubFlags(immediate, current, computed, size);
+        else SetLogicFlags(computed, size);
+
+    }
+
+    /// <summary>
+    /// "size: 01 = byte, 11 = word, 10 = long" (§4).
+    /// The sum of two operands, masked to the operation's size.
+    /// </summary>
+    uint AddValue(uint left, uint right, int size) => (left + right) & SizeMask(size);
+
+    /// <summary>
+    /// "size: 01 = byte, 11 = word, 10 = long" (§4).
+    /// The difference of two operands, masked to the operation's size.
+    /// </summary>
+    uint SubtractValue(uint left, uint right, int size) => (left - right) & SizeMask(size);
+
+    /// <summary>
+    /// "combines a constant with the whole status register; privileged" (§5.1).
+    /// ORI / ANDI / EORI to CCR and to SR — the same three operations on the status register, with the
+    /// SR forms privileged and their unused bits written back as zero.
+    /// </summary>
+    /// <remarks>
+    /// The clocks are the script's own (ADR 0015 §5). `stiw1`…`stiw4` are four idle states of two
+    /// clocks each, and the to-CCR form adds **one more** four-clock state — <c>o#w1</c>, the immediate
+    /// word's own bus state, which MAME's script performs as a cycle and this core's queue answers for
+    /// free. That extra 4 is the whole of the fetch-model difference this family carries, and it is why
+    /// the two forms read 12 and 8 in the corpus's clock column rather than one number
+    /// (<c>tests/680x0/LENGTH.md</c> §5).
+    /// </remarks>
+    async SimTask ImmediateToCcrOrSrAsync(ushort op, int operation)
+    {
+        const ushort DefinedSr = 0xA71F;
+
+        bool toStatusRegister = Decode.Priv(op);
+
+        // the privilege check IS the script's first state — `andi_i16u_sr` branches to
+        // S_PRIVILEDGE before `o#w1`, so a user-mode record never reads the immediate word and
+        // pays no bus cycle for it (1 207 + 1 301 + 1 222 records were 4 clocks over until the
+        // fetch moved behind this test)
+        if (await PrivilegeCheckAsync(op))
+        {
+            return;
+        }
+
+        int clocks = 0;                                    // the script's own time, never a field
+
+        // o#w1 (2b9)  the immediate word's bus state — 4 clocks and no access here, because the queue
+        //             already holds the word; the to-SR form's fetch below *is* a cycle, so only the
+        //             CCR form charges this state                                                     4
+        if (!toStatusRegister)
+        {
+            clocks += 4;
+        }
+
+        uint immediate = await FetchAsync();
+        if (_busFaulted) return;
+
+        // stiw1 (1cc)  m_ftu = m_sr; m_au = m_pc - 2                                                  2
+        clocks += 2;
+        // stiw2 (307)  alu_or8(m_ftu, m_dt)                                                           2
+        clocks += 2;
+        // stiw3 (320)  m_movemr = m_dbin; m_ftu = m_aluo; m_au = m_au + 2                            2
+        clocks += 2;
+
+        ushort mask = toStatusRegister ? DefinedSr : (ushort)0x00FF;
+        ushort value = (ushort)(immediate & mask);
+
+        _sr = operation switch
+        {
+            0 => (ushort)(_sr | value),                    // ORI
+            1 => (ushort)(_sr & (value | ~mask)),          // ANDI
+            _ => (ushort)(_sr ^ value),                    // EORI
+        };
+
+        _sr = (ushort)(_sr & DefinedSr);
+
+        // stiw4       the write itself — `WriteStatusRegister` is the one home of the store              2
+        clocks += 2;
+
+        if (!toStatusRegister)
+        {
+            // the four status states are spent before the instruction's closing fetch, and the read the
+            // closing steps issue rides inside the wait (`prefetch: true`) — the same one wait the
+            // closing helper used to make, one state earlier than it could name
+            await ClocksAsync(clocks, prefetch: true);
+            return;
+        }
+
+        // the to-SR script's tail is the status moves' own: four 2-clock states (`stiw1`…`stiw4`) and
+        // then **two** program reads at the instruction's own next word (`malw3` then the branch's
+        // `mmrw3`), because a write to SR can change which stack and bus the CPU runs on.
+        // `CloseInstructionAsync` would issue only the first of the two, so the tail is spent here and
+        // the refill marks the flow transferred — 1 199 + 1 293 + 1 278 supervisor records were exactly
+        // 4 clocks short with a single trailing fetch.
+        await ClocksAsync(clocks);
+        await RefillAsync(ConsumedAddress + 2);
+    }
 }
