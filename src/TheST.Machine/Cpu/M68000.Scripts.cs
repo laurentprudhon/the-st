@@ -7967,4 +7967,348 @@ public sealed partial class M68000
         await ClocksAsync(clocks);
         await RefillAsync(ConsumedAddress + 2);
     }
+
+    // ---- line 4: the line, its residue, and the misc column ----------------------------------------
+    //
+    // `Line4Async`'s chain is the line's own order (the status moves first, because `0x46xx`/`0x44xx`
+    // collide with NOT and NEG/CLR; then the single-operand drives in all three sizes; then LEA and
+    // CHK), and `Line4BodyAsync` is what is left when those claim: `EXT.W` and the misc column.
+    // `MiscAsync` is NOP…RESET, the returns, LINK/UNLK, TRAP, STOP and MOVE USP — every one of them
+    // either its own script or the exception the part raises.
+
+    SimTask Line4Async(ushort op)
+    {
+        // MOVE to SR / to CCR — the 0x46xx and 0x44xx blocks otherwise collide with NOT and NEG/CLR.
+        // Scripted (M68000.Scripts.cs): both read their operand, idle 4 clocks and refill the queue;
+        // MOVE from SR is the same block in the other direction (`0x40C0`, below in the line-4 cases)
+        if (Decode.IsScriptedMoveToStatus(op)) { Claim("script:status-move"); return MoveToStatusAsync(op); }
+
+        // MOVE from CCR (0x42C0–0x42FF, i.e. the whole 0x42xx block with operand size 11) is a 68010
+        // instruction: on this 68000 it is not an instruction at all. Executing it was not a cosmetic
+        // problem — EmuTOS's _detect_cpu probes exactly here first (bios/processor.S: MOVEW_CCR_D0,
+        // commented "legal on 68010+") and only an illegal-instruction trap tells it "68000". With the
+        // probe silently succeeding, _mcpu came back non-zero, _longframe was set, and every exception
+        // frame afterwards carried a word the 68000 does not push: the first BIOS trap read its
+        // argument two bytes high (a0 = $74CA0000 instead of $000074CA) and the ROM panicked at
+        // _getmpb, about 170 frames into the boot.
+        if (Decode.IsMoveFromCcr(op))
+        {
+            RaiseException((int)Decode.Vector(op));
+            return default;      // 68010+ — the boundary takes vector 4
+        }
+
+        // scripted (M68000.Scripts.cs): NOT/CLR/NEG/NEGX/TST .l — one RMW block (nnml1 -> nnml2 ->
+        // morw2, or tsml1/tsml2 for TST), which is where the table had nothing to charge: CLR.l's
+        // clock column was 8 short on 1 580 records because the microcode charges two states there
+        if (Decode.IsScriptedSingleOperandLong(op)) { Claim("script:single-operand-long"); return SingleOperandLongAsync(op); }
+
+        // and the same five in .w, over the word block: adrw1/adrw2, pinw1/pinw2, pdcw1/pdcw2,
+        // adsw1/adsw2, aixw*, abwl1/abll3, then nnmw1 + morw2 (TST: tsmw1 + mmrw3)
+        if (Decode.IsScriptedSingleOperandWord(op)) { Claim("script:single-operand-word"); return SingleOperandWordOrByteAsync(op, 1); }
+
+        // and in .b over the *same* block — the byte forms are the word ones with a lane and a
+        // one-byte unit step (A7's step stays two). CLR reads the byte it zeroes, which is the
+        // whole of the byte clock column: 4 clocks on every memory record
+        if (Decode.IsScriptedSingleOperandByte(op)) { Claim("script:single-operand-byte"); return SingleOperandWordOrByteAsync(op, 0); }
+
+        // LEA — scripted (M68000.Scripts.cs): leaa1/leaa2, lead1/lead2, leax0-leax4 and the
+        // absolutes' laaw1/laal1/laal2 are the whole instruction — the address is the result, so
+        // the EA block's states are its clocks and it has no `_own`. The script also traps the eight
+        // encodings the part does not decode (modes 0, 1, 3, 4 and mode 7's four data registers),
+        // which the EA machine ran against address 0.
+        if (Decode.IsScriptedLea(op)) { Claim("script:lea"); return LeaAsync(op); }
+
+        // CHK (bits 8-6 = 110) — scripted (M68000.Scripts.cs): `CHK <ea>,Dn` traps when a *signed* Dn
+        // is outside 0 … bound, and the two subtraction states that decide it are the whole
+        // instruction — chkm1/chkr1, chkr2 and chkr3 are its six clocks, chkr2 branching straight to
+        // the trap is why the trap path is four. The flags left behind are the *second* comparison's —
+        // N and Z from the value, V and C cleared — and its three shapes' frames were two bytes high on
+        // all 410 failing records until the predecrement write path began a fetch state.
+        if (Decode.IsScriptedChk(op)) { Claim("script:chk"); return CheckAsync(op); }
+        return Line4BodyAsync(op);
+    }
+
+    /// <summary>
+    /// "The top nibble of the opcode word selects the family, so a decoder starts there" (§10).
+    /// Line 4's residue: `EXT.W` and the misc column. **The five single-operand families are not
+    /// here**: `CLR`, `NEG`, `NOT`, `NEGX` and `TST` in all three sizes are `IsScriptedSingleOperand*`
+    /// terms, claimed in `Line4Async` before this body is reached, and `MOVE from SR`/`MOVE from CCR`
+    /// are `IsScriptedMoveToStatus`/`IsMoveFromCcr`'s. The NEGX/CLR/NEG/NOT/TST arms that stood here
+    /// were therefore unreachable code (#201 — the golden proves it: no word of the 65 536 claims
+    /// `line:4` after reaching them, and the corpus and the golden are unmoved by their deletion).
+    /// </summary>
+    async SimTask Line4BodyAsync(ushort op)
+    {
+        int mode = FtuMode;
+        int reg = FtuRegister;
+        int size = FtuSize;
+
+        switch ((op >> 8) & 0xF)
+        {
+            case 0x8:   // NBCD / SWAP / EXT / PEA / MOVEM store — EXT.W is the one left unscripted
+            {
+                if (Decode.IsScriptedSwap(op))   // SWAP Dn — scripted (M68000.Scripts.cs): swap1/swap2
+                {
+                    Claim("script:swap");
+                    await SwapAsync(op);
+                    return;
+                }
+
+                if (Decode.IsExtendWord(op))   // EXT.W Dn
+                {
+                    _d[reg] = Set16L(_d[reg], (ushort)((uint)(ushort)(short)(sbyte)(_d[reg] & 0xFF)));
+                    SetLogicFlags(_d[reg] & 0xFFFF, 1);
+                    return;
+                }
+
+                if (Decode.IsScriptedExtendLong(op))   // EXT.L Dn — scripted: extr1/extr2
+                {
+                    Claim("script:ext");
+                    await ExtendLongAsync(op);
+                    return;
+                }
+
+                // MOVEM registers → memory is scripted (M68000.Scripts.cs): shares this block with
+                // EXT, where 0x4880/0x48C0 with a mode and a register is the transfer and only its
+                // mode-0 form (0x4880-0x4887/0x48C0-0x48C7) is EXT.W/EXT.L Dn. Without this the
+                // instruction fell through to NBCD below, which is exactly the shape of "memset wrote
+                // one zero byte per movem and walked its pointer down through the stack".
+                if (Decode.IsScriptedMovemStore(op))
+                {
+                    Claim("script:movem");
+                    await MovemStoreAsync(op);
+                    return;
+                }
+
+                // PEA is a script (M68000.Scripts.cs): peaa1, pead1-pead3, peax0-peax6 and the
+                // absolutes' paaw1/paaw2, paal1/paal2 — and the instruction's read lands BEFORE the
+                // two stores for the effective-address classes and AFTER them for the absolutes.
+                // The handler wrote first and let the closing fetch follow (exact on the clock
+                // column, wrong on the bus), and it pushed address 0 for the modes the part does not
+                // decode — both fixed in the method, where the class is decided.
+                if (Decode.IsScriptedPea(op))
+                {
+                    Claim("script:pea");
+                    await PeaAsync(op);
+                    return;
+                }
+
+                // NBCD is a script (M68000.Scripts.cs): nbcr1/nbcr2/nbcr3 in a register, and
+                // nbcm1/asbb6/morw2 in memory after the byte EA block — and its PC-relative and
+                // immediate encodings, which the ROM has no script for, trap inside the method where
+                // the EA is decided. Until the port this block read address 0 and stored to it.
+                if (Decode.IsScriptedBcdNegate(op))
+                {
+                    Claim("script:nbcd");
+                    await NegateBcdAsync(op);
+                    return;
+                }
+
+                // nothing else reaches this block: SWAP, EXT, MOVEM's store, PEA and NBCD are the
+                // whole of `0100 1000 …`, and every one of them returned above
+                return;
+            }
+
+            case 0xA:   // TST / TAS
+            {
+                // TAS is a script (M68000.Scripts.cs): tasr1/tasr2 in a register, adrw1/adrw2 →
+                // tasm1 → tasm2 → the closing pair in memory — and `tasm1` is the 2-clock state
+                // between the read and the write that both corpora time (a byte `TAS (An)` is 14
+                // clocks, not 12). 2 108 MAME records and 6 828 CLK records were exactly 2 short
+                // before row 81 put that charge in the handler; the script carries it now.
+                if (Decode.IsScriptedTas(op))
+                {
+                    Claim("script:tas");
+                    await TestAndSetAsync(op);
+                    return;
+                }
+
+                // TST in all three sizes is `IsScriptedSingleOperand*`'s, claimed in `Line4Async`;
+                // this read is what a word that got here would have done, and no word of the 65 536
+                // does (`decode-golden`'s handler column has no `line:4` row in `0x4Axx` but TAS's).
+                uint current = await ReadEaAsync(mode, reg, size);
+                if (_busFaulted) return;
+                SetLogicFlags(current, size);
+                return;
+            }
+
+            case 0xC:   // MOVEM memory → registers — scripted (M68000.Scripts.cs): popm*/ldmr*
+                Claim("script:movem");
+                await MovemLoadAsync(op);
+                return;
+
+            case 0xE:
+                await MiscAsync(op);
+                return;
+        }
+
+        RaiseException((int)Decode.Vector(op));   // illegal / unimplemented
+    }
+
+    /// <summary>
+    /// "The top nibble of the opcode word selects the family, so a decoder starts there" (§10).
+    /// Line 4's misc column: NOP…RESET, the returns, LINK/UNLK, TRAP, STOP and MOVE USP.
+    /// </summary>
+    async SimTask MiscAsync(ushort op)
+    {
+        int mode = FtuMode;
+        int reg = FtuRegister;
+
+        switch (op)
+        {
+            case 0x4E71:   // NOP
+                return;
+
+            case 0x4E70:   // RESET
+                if (await PrivilegeCheckAsync(op))
+                {
+                    return;
+                }
+
+                // The die's script, one block per micro-state (`scripts/microcode-walk.py --op 4e70`;
+                // the states' own charge is 2 and an access is 4). Thirty-one passes of rset3/rset4 take
+                // 0xFFFFFFFE to 0xFFFFFFC0 (six low bits zero), so the hold is `4 + 4 × 31 = 128` clocks
+                // derived from the loop and the line is low for 124 of them; the one read is issued where
+                // the die issues it — in rset5, after the hold.
+                //
+                //   ours: a state's statements are computed and then awaited in state order, so the count
+                //   is taken before the clocks are spent — `passes` is rset3/rset4's branch taken once and
+                //   the two waits further down repeat it (every state waits on its own, #92).
+                //
+                // rset1 (3a6)  m_ird = m_ir; m_movemr = m_dbin; m_pc = m_au; m_ftu = m_dbin;
+                //              m_au = m_au + 2; alu_and(m_dbin, 0)                                    2
+                AtEqualsAu();                    // rset1  m_pc = m_au — the position, kept in AT
+                FtuConstant(0);                  // rset1  alu_and(m_dbin, 0) — the constant the countdown starts from
+                //
+                // rset2 (27b)  m_ir = m_irc; m_au = ext32(m_aluo) - 2; m_reset_cb(1)                  2
+                AuEqualsFtu();
+                AuPlus(AuConstant.MinusTwo);      // rset2  m_au = ext32(m_aluo) - 2
+                // rset3 (0e4)  m_au = m_au - 2                                                        2
+                // rset4 (114)  m_t = !(m_au & 0x3f); if(!m_t) goto rset3                              2
+                //
+                //   ours: rset1's and rset2's clocks are hoisted out of the two blocks above, and
+                //   rset2's assert follows its 2 clocks, as the listing has it (`m_icount -= 2` before
+                //   `m_reset_cb(1)`). The countdown's own waits sit **inside** the state now: the loop
+                //   is the adder's, and one iteration is rset3's instant and rset4's — one instant per
+                //   state, not one run, which is also why the pair `ClocksAsync(4 + 4 × passes)` the
+                //   old table used is the same number.
+                await IdleAsync();               // rset1  2 clocks
+                await IdleAsync();               // rset2  2 clocks
+                DriveReset(asserted: true);      // rset2  m_reset_cb(1) — /RESET low
+                while (!Branch(BranchCondition.Auz).Level)         // rset4  m_t = !(m_au & 0x3f)
+                {
+                    AuPlus(AuConstant.MinusTwo);  // rset3  m_au = m_au - 2
+                    await IdleAsync();            // rset3  2 clocks
+                    await IdleAsync();            // rset4  2 clocks
+                }
+
+                //
+                // rset5 (064)  m_reset_cb(0); m_aob = m_pc; m_ird = m_ir; m_au = m_pc + 2;
+                //              read at m_aob                                                          4
+                DriveReset(asserted: false);     // rset5  m_reset_cb(0) — /RESET high
+                AuEqualsAt();                    // rset5  m_au = m_pc + 2 — the position comes back
+                await TrailingFetchAsync();      // rset5  read at m_pc (the instruction's one access)
+                return;
+
+            case 0x4E73:   // RTE — scripted (M68000.Scripts.cs): rte_df's rtr1..rtr4 + jmal2
+                Claim("script:rte");
+                await ReturnFromInterruptAsync(op);
+                return;
+
+            case 0x4E75:   // RTS — scripted (M68000.Scripts.cs): rts1..rts3 + the pair
+                Claim("script:rts");
+                await ReturnFromSubroutineAsync(op);
+                return;
+
+            case 0x4E76:   // TRAPV — scripted: trpv1/trpv2 on the fall-through, trpv3 then the entry
+                Claim("script:trapv");
+                await TrapOnOverflowAsync(op);
+                return;
+
+            case 0x4E77:   // RTR — scripted: rtr_df is rte_df's four states and their tail
+                Claim("script:rtr");
+                await ReturnFromInterruptAsync(op);
+                return;
+
+            case 0x4E72:   // STOP — scripted: stop1 + aaa01, and the status word is a queue word
+                Claim("script:stop");
+                await StopAsync(op);
+                return;
+        }
+
+        if (Decode.IsTrap(op))   // TRAP #n
+        {
+            RaiseException((int)Decode.Vector(op));
+            return;
+        }
+
+        if (Decode.IsScriptedLink(op))   // LINK
+        {
+            // scripted (M68000.Scripts.cs): link1..link4 + mmiw2. The handler wrote `An` *after* both
+            // stores and the stack pointer *before* them; the listing has it the other way round on
+            // both (link3 commits the register before the first store, mmiw2 publishes the stack
+            // pointer after the second), so a faulting store leaves the two registers where the part
+            // does
+            Claim("script:link");
+            await LinkAsync(op);
+            return;
+        }
+
+        if (Decode.IsScriptedUnlink(op))   // UNLINK
+        {
+            // scripted (M68000.Scripts.cs): unlk1..unlk4, with the frame's saved counter taken from the
+            // boundary's word and the stack pointer committed after both reads. An odd An therefore enters
+            // the address error with the stack pointer untouched and saves `opcode + 4` — which is the
+            // 1 115 records the file was red on, in both columns
+            Claim("script:unlink");
+            await UnlinkAsync(op);
+            return;
+        }
+
+        if (Decode.IsScriptedUserStackMove(op))   // MOVE An,USP (bit 3 clear) / MOVE USP,An (bit 3 set)
+        {
+            // scripted (M68000.Scripts.cs): lusp1 + leaa2 one way, susp1 + extr2 the other, neither
+            // with a state of its own for the write — `leaa2` is LEA's tail and `extr2` EXT.L's
+            if (await PrivilegeCheckAsync(op))
+            {
+                return;
+            }
+
+            if ((op & 0x0008) != 0)
+            {
+                Claim("script:move-usp");
+                await MoveFromUserStackAsync(op);
+            }
+            else
+            {
+                Claim("script:move-usp");
+                await MoveToUserStackAsync(op);
+            }
+
+            return;
+        }
+
+        if (Decode.IsScriptedJsr(op))   // JSR
+        {
+            // scripted (M68000.Scripts.cs): the seven `jsr_*` scripts — the target's read before the push,
+            // the shape's own leading idle run, the free extension word, and a frame that saves the counter
+            // past the last extension word
+            Claim("script:jsr");
+            await JumpSubroutineAsync(op);
+            return;
+        }
+
+        if (Decode.IsScriptedJump(op))   // JMP
+        {
+            // scripted (M68000.Scripts.cs): the seven `jmp_*` scripts. The target's read is `bbci3` — not a
+            // fetch state — so an odd target's frame saves `opcode + 2` on every shape (911 records), and
+            // the shape's idle run is charged here because a jump never runs the closing fetch that spends
+            // `_own` (which is why the clock column was short by 2/4/6/8 per shape before the port)
+            Claim("script:jmp");
+            await JumpAsync(op);
+            return;
+        }
+
+        RaiseException((int)Decode.Vector(op));
+    }
 }
