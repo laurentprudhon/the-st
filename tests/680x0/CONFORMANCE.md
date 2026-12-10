@@ -115,6 +115,16 @@ The disagreement families, gate (MAME) against WinUAE:
 > inherits the move: **4 444 of 312 448 judged cases, 1.4 %**, disagree with the hardware on that rule.
 > That is the family T2 decides and the corpus cannot: the gate is MAME, so the rule can only change
 > with a ruling that re-cuts it.
+>
+> **The ruling came the same day, and the re-cut is in `b259b98`.** The core now leaves `An` where it
+> stood on a faulting word `(An)+` (the word reads commit after their access, and
+> `SettlePostIncrement` restores on any fault), and `cpu-tests` grades the class against the hardware's
+> expectation — derived from the record, counted, and printed as `T2 corrections`. Measured on that
+> tree: the boot pair is **unmoved** (`5d3389ce` / `05ff0dc3`, desktop 786 — EmuTOS takes no faulting
+> `(An)+` access), and the corpus reads **316 682 / 317 500, 3 594 graded against the hardware, 818
+> still disagreeing** — six families whose decode size field is not the operand's (`CHK`, `MOVEfromSR`,
+> `MOVEtoSR`, `MOVEtoCCR`) or whose MOVE/CMP word path still steps (`MOVE.w` 45, `CMP.w` 152). §3's
+> numbers above are the referee's run; these are the core's, after the ruling.
 
 ## 4. What this means
 
