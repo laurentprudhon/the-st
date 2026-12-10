@@ -23,7 +23,7 @@ scripts/fetch-m68000-microcode.sh
 git status --short                 # empty
 export DOTNET_ROOT=/opt/data/.dotnet PATH=/opt/data/.dotnet:$PATH DOTNET_SYSTEM_GLOBALIZATION_INVARIANT=1
 dotnet build TheST.sln -c Debug
-python3 scripts/comment-states.py --check src/TheST.Machine/Cpu/*.cs   # 0 in 14 files
+python3 scripts/comment-states.py --check src/TheST.Machine/Cpu/*.cs   # 0 in 14 files (13 once #201 lands)
 ```
 
 Do not work in `/opt/data/the-st` (shared). There is no builds/ dir to prepare beyond the vendor fetch:
@@ -36,7 +36,9 @@ the comments checker's microcode index is what needs it.
 `research/m68000-silicon-implementation.md`, and its second sentence says what the code does about it** —
 where the code does not do what the page says, the second sentence says that too and the difference is a
 FINDINGS row. `#94` applied it to the two files the campaign's ports had rewritten: `M68000.Scripts.cs`
-93 of 93 and `M68000.Instructions.cs` 29 of 29 — 122 members. **Everything else in `src/TheST.Machine/Cpu/`
+93 of 93 and `M68000.Instructions.cs` 29 of 29 — 122 members. **When `#201` lands those 29 are no
+longer in one file** (the chip's and the decode's are `M68000.cs`/`Decode.cs`'s, the rest are
+`M68000.Scripts.cs`'s), and `--check` then reads **13** files. **Everything else in `src/TheST.Machine/Cpu/`
 is this ticket** (`the-st-94-after-the-clocking.md` §3 named the residue and this ticket was filed beside
 it).
 
