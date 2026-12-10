@@ -32,14 +32,17 @@ public sealed partial class M68000
 
     /// <summary>
     /// The exception the logic holds at a boundary: the vector the `TRAP &amp; ILL.` PLA named, the
-    /// level an interrupt carried (0 for every other exception), and the address of the entry's leading
-    /// read when the state that raised it also reads (`TRAPV`'s `trpv3`, FINDINGS row 88).
+    /// level an interrupt carried (0 for every other exception), the address of the entry's leading
+    /// read when the state that raised it also reads (`TRAPV`'s `trpv3`, FINDINGS row 88), and the
+    /// program counter the frame pushes when the boundary names it — an interrupt's or a trace's, whose
+    /// stream position is the next opcode's (#195; the instruction's own raises leave it null and the
+    /// entry derives the position).
     /// <para>
     /// A value, not a function: the raising state has already chosen *when* — this says *what* the
     /// boundary takes, which is `A0`'s input.
     /// </para>
     /// </summary>
-    internal readonly record struct ExceptionRequest(int Vector, int Level, uint? LeadingReadAt);
+    internal readonly record struct ExceptionRequest(int Vector, int Level, uint? LeadingReadAt, uint? ReturnPc);
 
     /// <summary>
     /// The request the exception logic holds until a boundary takes it — the die's `A0` input. An
@@ -58,9 +61,9 @@ public sealed partial class M68000
     /// immediate, and their two sites are <see cref="TakeFaultAsync"/> and `ResetSequenceAsync`.
     /// </para>
     /// </summary>
-    void RaiseException(int vector, int level = 0, uint? leadingReadAt = null)
+    void RaiseException(int vector, int level = 0, uint? leadingReadAt = null, uint? returnPc = null)
     {
-        _exception = new ExceptionRequest(vector, level, leadingReadAt);
+        _exception = new ExceptionRequest(vector, level, leadingReadAt, returnPc);
     }
 
     /// <summary>
@@ -165,7 +168,7 @@ public sealed partial class M68000
     /// is the one level taken on its edge rather than on the level.
     /// </para>
     /// </summary>
-    async SimTask<bool> CheckInterruptAsync(long? sampledAt = null)
+    async SimTask<bool> CheckInterruptAsync(long? sampledAt = null, uint? returnPc = null)
     {
         SampleIpl(sampledAt ?? Clock);
         if (!InterruptTakeable)
@@ -198,7 +201,7 @@ public sealed partial class M68000
             _acknowledge = InterruptAnswer.Autovector;   // `VPA`: 24 + L, no data read
         }
 
-        RaiseException(vector, level);
+        RaiseException(vector, level, returnPc: returnPc);
         await TakePendingExceptionAsync();
         return true;
     }
@@ -337,13 +340,13 @@ public sealed partial class M68000
             // (`FrameSavesOnFetch`: a jump's target, or the boundary's word)
             uint returnPc = group0
                 ? _frameFetchPcDeclared ? _frameFetchPc : _faultIsFetch ? _au : _at + 2
-                : SavesInstructionAddress(vector) ? _at : _au;
+                : request.ReturnPc ?? (SavesInstructionAddress(vector) ? _at : ConsumedAddress + 2);
 
 #if DEBUG
             // the frame's program counter, measured rather than assumed (#76): the MAME corpus decides it,
             // and these three quantities are the candidates a session tests it against — see cpu-tests --clocks
             Emulator.LastFramePc = returnPc;
-            Emulator.LastFrameFetchPointer = FetchPosition;
+            Emulator.LastFrameFetchPointer = _au;
             Emulator.LastFramePcCounter = _au;
             Emulator.LastFrameIrAddress = _at;
             Emulator.LastFrameRefetched = StreamMoved;
@@ -419,7 +422,7 @@ public sealed partial class M68000
         _busFaulted = false;   // the fault is being taken, not still pending
         _faultAddress = address;
         _addressError = false;
-        await EnterExceptionAsync(new ExceptionRequest(addressError ? 3 : 2, 0, null));
+        await EnterExceptionAsync(new ExceptionRequest(addressError ? 3 : 2, 0, null, null));
         _faultIsFetch = false;
     }
 

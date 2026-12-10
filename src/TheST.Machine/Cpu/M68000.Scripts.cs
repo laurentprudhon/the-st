@@ -620,8 +620,8 @@ public sealed partial class M68000
         // then the destination's, then the flags with the closing read.
         //
         //   ours: the adder's moves (`m_au = m_da[ry] + 1|2`, `m_au = m_au + 2`, `m_au = m_pc + 2`) are
-        //   the derivation's here — `FetchPosition` — because each access is passed its own address; what
-        //   the states decide and this code keeps is each *commit* (`m_da[ry]`, `m_da[rx]`) and where it
+        //   the reads' now — each access is issued at the adder and moves it (#195) — so what the states
+        //   decide and this code keeps is each *commit* (`m_da[ry]`, `m_da[rx]`) and where it
         //   sits. The instruction register's shift (`m_ird = m_ir`) is the closing pair's, which the loop
         //   runs after this read, and the long form's two ALU halves (`alu_sub`, then `alu_subc` in
         //   cmml7) are one `AluWide`: no bus cycle separates them in the listing either.
@@ -884,7 +884,7 @@ public sealed partial class M68000
     async SimTask StatusWriteRefillAsync()
     {
         await ClocksAsync(4);                              // `mstw1`/`stiw*`: two idle states
-        await RefillAsync(_au);
+        await RefillAsync(ConsumedAddress + 2);            // the instruction's own next word (#195)
     }
 
     /// <summary>
@@ -909,8 +909,8 @@ public sealed partial class M68000
     /// not from the next instruction" (§1.4).
     /// Where MAME's <c>m_pc</c> stands when an operand's read faults in an extension-addressed shape:
     /// <c>asr_adr16</c>'s first state and <c>asr_adr32</c>'s second are <c>m_pc = m_au</c> (the word
-    /// past the extension words, one behind the queue — <c>FetchPosition - 2</c>), while
-    /// <c>aixl1</c> never moves it (the first extension word's own address, <c>opcode + 2</c>), and
+    /// past the extension words, which this core reads as the adder less one word — <c>_au − 2</c>),
+    /// while <c>aixl1</c> never moves it (the first extension word's own address, <c>opcode + 2</c>), and
     /// <c>(d16,An)</c>, <c>(An)</c>, <c>(An)+</c> and <c>-(An)</c> already frame what the core's own
     /// state leaves. Measured over <c>ASR.w</c> (83) and the three status files (412).
     /// </summary>
@@ -925,7 +925,7 @@ public sealed partial class M68000
                 FrameSavesOnFetch(_at + 2);
                 break;
             case 7 when reg <= 1:                              // adr16/adr32 — `m_pc = m_au` twice
-                FrameSavesOnFetch(_au);                         // the position the shape's own reads left
+                FrameSavesOnFetch(_au - 2);                     // the position the shape's own reads left
                 break;
             case 7:                                            // dpc/axpc — `m_pc` is the operand's own base
                 FrameSavesOnFetch(_at + 2);
@@ -2984,7 +2984,7 @@ public sealed partial class M68000
 
         // `A7 = stack` inside `PushReturnAddressAsync` is bsrw2's `m_da[m_sp] = m_au`: the stack pointer
         // is a register here, so the commit is a plain write and it lands before the first store.
-        await PushReturnAddressAsync(_au);                 // bsrw2 + bsrw3 — the latch is bsrw1's m_at
+        await PushReturnAddressAsync(ConsumedAddress + 2); // bsrw2 + bsrw3 — the latch is bsrw1's m_at
         if (_busFaulted) return;
 
         long target = (long)_at + 2 + displacement;
@@ -3248,10 +3248,10 @@ public sealed partial class M68000
         //
         //   ours: the read is one call for every mode (`ReadTargetAsync`, below) where the listing gives it to
         //   the mode's last address state — `jsra1`, `jsrd3`, `jsaw1`, `jsal2` — so each block below is that
-        //   state's address half and the tail is its read. The adder's moves are the derivation's
-        //   (`FetchPosition`) except the one the code pays for explicitly: `jsal2`'s queue read moves the
-        //   counter by 2. And the pair at the target is `RefillFromAsync`'s (with the push
-        //   `PushReturnAddressAsync`'s), one helper each where the listing's states are expanded.
+        //   state's address half and the tail is its read. The adder's moves are the reads themselves —
+        //   `jsal2`'s queue read advances it by two (#195), so no explicit step is spent here. And the
+        //   pair at the target is `RefillFromAsync`'s (with the push `PushReturnAddressAsync`'s), one
+        //   helper each where the listing's states are expanded.
         //
         switch (mode)
         {
@@ -3298,13 +3298,12 @@ public sealed partial class M68000
                 uint high = await JumpWordAsync(0);            // jsal1 — the word the queue holds
                 // jsal2 (256)  m_aob = merge_16_32(high16(m_at), m_dbin); m_pc = m_au;
                 //              set_16l(m_at, m_dbin); m_au = m_da[m_sp] - 4; read at m_aob            4
-                uint low = await JumpWordAsync(1);             // jsal2 — one read at the fetch pointer
+                uint low = await JumpWordAsync(1);             // jsal2 — one read at the adder
                 if (_busFaulted) return;
 
-                // jsal2 also commits `m_pc = m_au`, and that read moved `m_au` by 2 — so this shape's
-                // counter is the only one that a queue read *does* advance (or the return address and
-                // the frame are both a word low: 90 records)
-                AuPlusTwo();
+                // jsal2 also commits `m_pc = m_au`, and that read *is* the adder's step since #195 —
+                // the queue read advances it, so no explicit step is spent here (the return address
+                // and the frame are both a word low without the read: 90 records)
                 target = (high << 16) | low;
                 break;
             }
@@ -3337,7 +3336,7 @@ public sealed partial class M68000
         //   four are `case 6`'s.
         // jsrd2 (274)  m_aob = m_au; m_at = m_au; m_au = m_pc + 2                                     0
         // jsrd3 (2b1)  m_pc = m_au; m_au = m_da[m_sp] - 4; read at m_aob                              4
-        FrameSavesOnFetch(_au);
+        FrameSavesOnFetch(ConsumedAddress + 2);
         ushort first = await ReadTargetAsync(address);
         if (_busFaulted)
         {
@@ -3348,7 +3347,7 @@ public sealed partial class M68000
         // jsaw2, jsaw3 — the return address's two words, high first, the stack pointer committed with
         // the first one (`m_da[m_sp] = m_au`): `PushReturnAddressAsync` below, where both the call
         // families' pairs are named once
-        await PushReturnAddressAsync(_au);
+        await PushReturnAddressAsync(ConsumedAddress + 2);
         if (_busFaulted) return;
 
         // b + mmrw3 — `m_pc = m_au` at the target's successor, `m_ird = m_ir` (the target's own word),
@@ -3370,8 +3369,8 @@ public sealed partial class M68000
 
         //   ours: the latch is the caller's — `bsrw2`'s `high16(m_at)` is `bsrw1`'s `m_at = m_au` and
         //   `jsaw2`'s is `m_pc`'s, while the value here is passed in; `bsrw3`'s `m_au = ext32(m_dbin) +
-        //   m_pc` and `jsaw3`'s `m_au = m_at + 2` are the adder's derivation, which this core computes
-        //   from `FetchPosition` rather than stepping.
+        //   m_pc` and `jsaw3`'s `m_au = m_at + 2` are the adder's own steps, which this core's reads
+        //   make (#195) rather than a separate arithmetic.
         //
         // bsrw2 (10e)  m_aob = m_au; m_dbout = high16(m_at); m_da[m_sp] = m_au; m_au = m_au + 2;
         //              write m_dbout at m_aob                                                         4
@@ -7466,7 +7465,7 @@ public sealed partial class M68000
         //
         // trpv3 (022)  m_sr = (m_sr & ~SR_T) | SR_S; update_user_super(); update_interrupt()
         //              m_au = m_da[16] - 2; alu_and(m_pc, 0xffff); read at m_aob                      4
-        RaiseException((int)Decode.Vector(op), leadingReadAt: _au + 2);
+        RaiseException((int)Decode.Vector(op), leadingReadAt: _au);
     }
 
     /// <summary>
