@@ -8311,4 +8311,98 @@ public sealed partial class M68000
 
         RaiseException((int)Decode.Vector(op));
     }
+
+    // ---- line 5: the quicks, the two condition families, and the one RMW whose address is once ---
+    //
+    // `Line5Async` is the line's entry — `Scc` and `DBcc` in size 3, the long quicks, then
+    // `ADDQ`/`SUBQ` by destination class — and `Line5MemoryAsync` is the memory form, the one
+    // read-modify-write whose operand can carry extension words, so its address is resolved once and
+    // the store goes to it.
+
+    SimTask Line5Async(ushort op)
+    {
+        int size = FtuSize;
+        if (size == 3)
+        {
+            // Scc is a script (M68000.Scripts.cs): sccr1/sccr2/roaw2/nbcr3 in a register and
+            // sccb1/sccb3/sccb2/morw2 in memory, and its 2 clocks when the condition holds are
+            // `nbcr3`'s — so nothing is charged here and no `_own` is set
+            if (Decode.IsScriptedScc(op)) { Claim("script:scc"); return SetConditionAsync(op); }
+
+            // DBcc is a script (M68000.Scripts.cs): dbcc1's leading 2, the two paths that fall
+            // through (dbcc6/bbci3 and dbcc5) and the two that branch (dbcc3, then dbcc4/roaw2), with
+            // the counter's commit after the last read and the target's read as the refill's first
+            if (Decode.IsScriptedDecrementBranch(op)) { Claim("script:dbcc"); return DecrementAndBranchAsync(op); }
+        }
+
+        // the long quicks are scripts (M68000.Scripts.cs): raql1/maql1 and #79's tails
+        if (Decode.IsScriptedQuickLong(op)) { Claim("script:quick-long"); return QuickLongAsync(op); }
+
+        int data = (op >> 9) & 0x7;
+        if (data == 0) data = 8;
+        int mode = FtuMode;
+        int reg = FtuRegister;
+
+        if (mode == 1)
+        {
+            SetA(reg, GetA(reg) + (uint)((op & 0x0100) != 0 ? -data : data));
+            return default;
+        }
+
+        if (mode == 0)
+        {
+            uint inRegister = _d[reg] & SizeMask(size);
+            uint registerResult;
+            if ((op & 0x0100) != 0)
+            {
+                registerResult = (inRegister - (uint)data) & SizeMask(size);
+                SetSubFlags((uint)data, inRegister, registerResult, size);
+            }
+            else
+            {
+                registerResult = (inRegister + (uint)data) & SizeMask(size);
+                SetAddFlags((uint)data, inRegister, registerResult, size);
+            }
+
+            _d[reg] = (_d[reg] & ~SizeMask(size)) | registerResult;
+            return default;
+        }
+
+        return Line5MemoryAsync(op, data, mode, reg, size);
+    }
+
+    /// <summary>
+    /// "RMW: read, compute, write the same address" (§8.3).
+    /// Line 5's memory form: ADDQ/SUBQ to memory, the one read-modify-write whose address is resolved once.
+    /// </summary>
+    async SimTask Line5MemoryAsync(ushort op, int data, int mode, int reg, int size)
+    {
+
+        // The memory form is the one read-modify-write whose operand can carry extension words, so its
+        // address is resolved once here and the store goes to that address: resolving it a second time
+        // (as ReadEaAsync + WriteEaAsync would) fetched the *next instruction's* opcode word as a second
+        // displacement, wrote to it and skipped a word — which is how EmuTOS's VBL handler died on its
+        // first `subq.w #1,_vblsem.w`, with an address error at 0x004EB9 (the following `jsr` word).
+        // the operand's address and its read are the scripts' block's byte/word states
+        uint? ea = await ReadSmallEaAsync(mode, reg, size);
+        if (ea is null) return;
+        uint addAddress = ea.Value;
+        uint current = _dbin;
+        uint result;
+        if ((op & 0x0100) != 0)
+        {
+            result = (current - (uint)data) & SizeMask(size);
+            await WriteAtAsync(addAddress, size, result);
+            if (_busFaulted) return;
+            SetSubFlags((uint)data, current, result, size);
+        }
+        else
+        {
+            result = (current + (uint)data) & SizeMask(size);
+            await WriteAtAsync(addAddress, size, result);
+            if (_busFaulted) return;
+            SetAddFlags((uint)data, current, result, size);
+        }
+
+    }
 }
