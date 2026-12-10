@@ -4,6 +4,11 @@
 4,445`, on `origin/main` `bc2ad57` (Debug, from the worktree root; `#72`'s residue landed as `04b145b`).
 The rest of the bar is §6. **Re-take every number below on the tree you branch from; `main` moves often.**
 
+**Since `#72` closed (`126e334`, 2026-12-10):** the corpus is still 317 500 / 317 500 and `T2 corrections`
+4 445, and `T2 frames` is now **1 785** — `MOVEM`'s indexed load saves the extension word. The move this
+ticket makes is behaviour-neutral, so **`--clocks` and `--reads` must diff to zero rows and that 1 785 must
+not move**; a brief that quotes 1 479 as the standing count is quoting the tree before that slice.
+
 **The map's own sentence, verbatim** (`design/cpu-silicon.md` §1, *occupied, then empty*):
 
 > `M68000.Instructions.cs` | the line handlers | **dissolved by #89** into `Decode` (the terms) and `Scripts` (the bodies)
