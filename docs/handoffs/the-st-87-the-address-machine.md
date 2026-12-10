@@ -9,7 +9,9 @@ with the before/after table, the merge proof, the instrument movements and the s
 
 **Next ticket**: **#88, the pins and the bus state machine** — its brief is
 `docs/handoffs/the-st-88-the-pins-and-the-bus.md`, written in this session. The campaign's residue that is
-*not* #88's is **#195** (the adder holding the access), filed from this session's measurements.
+*not* #88's is **#195** (the adder holding the access), filed from this session's measurements, with its own
+brief in `docs/handoffs/the-st-195-the-adder-holds-the-access.md`; which of the two comes first is the
+owner's call.
 
 ## What the ticket asked, and what the tree has
 
