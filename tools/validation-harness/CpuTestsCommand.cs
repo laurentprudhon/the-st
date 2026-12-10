@@ -745,21 +745,12 @@ internal static class CpuTestsCommand
             return null;
         }
 
-        // The record must have taken an exception, and an exception frame is the only thing a read-only
-        // instruction writes.  A register that merely gained two — `ADD.w 2, A1` landing on an odd value —
-        // carries no write at all and keeps out of the class.
-        bool framed = false;
-        foreach (JsonElement transaction in record.GetProperty("transactions").EnumerateArray())
-        {
-            if (transaction.GetArrayLength() >= 5
-                && (transaction[0].GetString() ?? string.Empty) == "w")
-            {
-                framed = true;
-                break;
-            }
-        }
-
-        if (!framed)
+        // The record must have taken an exception, and the supervisor stack pointer moving is what says so:
+        // every exception frame is pushed there and nothing else in this class touches it.  A register that
+        // merely gained two keeps out — `ADD.w 2, A1` landing on an odd value, and `MOVE.b (A6)+, (A6)+`
+        // whose odd-addressed byte move MAME serves without raising anything (the referee agrees with the
+        // corpus on all eight of those: `exc=0`, the register stepped by two).
+        if (final.GetProperty("ssp").GetUInt32() == initial.GetProperty("ssp").GetUInt32())
         {
             return null;
         }

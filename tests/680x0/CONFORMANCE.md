@@ -140,8 +140,11 @@ The disagreement families, gate (MAME) against WinUAE:
 > `ram … (corpus …)`.  The re-cut is therefore the same shape as §3's: `cpu-tests` derives the
 > hardware's counter from the record (the family, the opcode's address, the branch's displacement) and
 > grades the frame's four bytes against it, printing `T2 frames 1 479`.  The corpus reads
-> **317 492 / 317 500** with 4 445 `An` corrections beside the 1 479 frame ones, and the boot pair is
+> **317 500 / 317 500** with 4 445 `An` corrections beside the 1 479 frame ones, and the boot pair is
 > unmoved again (`5d3389ce` / `05ff0dc3`, desktop 786) — EmuTOS takes no odd transfer in 1 400 frames.
+> The eight records that briefly stood red — `MOVE.b (An)+, (An)+` — were never this class: the referee
+> serves the odd-addressed byte move without raising anything (`exc=0`, the register stepped by two) and
+> agrees with the corpus. The correction's test was too loose, not the core too strict.
 
 ## 4. What this means
 
