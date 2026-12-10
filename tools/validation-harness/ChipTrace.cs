@@ -161,11 +161,13 @@ internal static class ChipTraceChecks
             "every bus exchange the workload issued was answered (or refused) by the System Control Unit",
             $"{run.Driver.Exchanges} exchange(s), {run.Machine.SystemControlUnit.BusAnswers} answer(s), {run.Machine.SystemControlUnit.BusFaults} fault(s)");
 
-        // The workload reads $FF8A00 on purpose: the Blitter's range has no part, and a decode that
-        // answers it instead of asserting BERR is the layer leak this row names. It also proves the
-        // workload's addresses reached the I/O page at all — a truncated address reads RAM silently.
+        // The workload reads $FF9600 on purpose: an address in the I/O page that no chip names, and a
+        // decode that answers it instead of asserting BERR is the layer leak this row names. ($FF8A00
+        // was the probe until #165 flipped the Blitter's window — the block answers now, so the probe
+        // moved to a range that still has no part.) It also proves the workload's addresses reached the
+        // I/O page at all — a truncated address reads RAM silently.
         Check(run.Machine.SystemControlUnit.BusFaults == 1,
-            "the absence probe reached the Blitter's empty range and was refused",
+            "the absence probe reached an undecoded I/O address and was refused",
             $"{run.Machine.SystemControlUnit.BusFaults} bus fault(s) over {run.Driver.Exchanges} exchange(s)");
 
         string goldenPath = Path.Combine(Root, "tests", "golden", file + ".trace.gz");
@@ -479,7 +481,8 @@ internal static class ChipTraceChecks
         ReadFrom(0xFF8264);
 
         ReadFrom(0xFF8003);        // an address the decode answers $FF from
-        ReadFrom(0xFF8A00);        // the Blitter's absent range: a bus error
+        ReadFrom(0xFF9600);        // #165: the I/O page's undecoded stretch — still a bus error
+                                   // (the probe used $FF8A00, which is the Blitter's now)
 
         // ---- B. the MFP's register file, through the System Control Unit's MFPCS select --------
         WriteTo(0xFFFA05, 0x00);   // DDR: every line an input

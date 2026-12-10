@@ -51,6 +51,7 @@ internal static class BlitterChecks
         Console.WriteLine();
 
         TheRegisterFile();
+        TheGuestPath();
         TheTable();
         TheEndMasks();
         TheSkew();
@@ -181,6 +182,64 @@ internal static class BlitterChecks
         Check(firstWord == 0xFFFF && lastWord == 0x0000,
             "the halftone RAM is dual-ported: a mid-blit write changes the pattern the blit goes on using",
             $"HOP 1 with the pattern flipped to 0 after the first word writes ${firstWord:X4} then ${lastWord:X4}");
+
+        Console.WriteLine();
+    }
+
+    // ---- 1b. the guest's path: the CPU's own bus reaches the register file (#165) -------------
+
+    static void TheGuestPath()
+    {
+        Console.WriteLine("the guest's path — a 68000 program, through the CPU's bus, reaches the register file (#165)");
+
+        // The flip's witness on the model side: not a direct `Register` call (every row above is one),
+        // but a real 68000 program the machine executes. Its four instructions write a word register,
+        // the two byte-half fields and a byte register, then read all of them back and store them in
+        // RAM; `$FF8A3E` is read inside the window, where the die's last select answers zero and
+        // nothing faults. If the decode were still shut, the first `move.w` would take a bus error and
+        // the RAM below would stay as it was.
+        var bench = new Bench().Program(
+            0x33FC, 0x1234, 0x00FF, 0x8A00,    // move.w #$1234,$FF8A00 — halftone word 0
+            0x13FC, 0x0025, 0x00FF, 0x8A3B,    // move.b #$25,$FF8A3B   — LOP 5, its own byte strobe
+            0x13FC, 0x0005, 0x00FF, 0x8A3C,    // move.b #$05,$FF8A3C   — line 5, BUSY clear
+            0x13FC, 0x0085, 0x00FF, 0x8A3D,    // move.b #$85,$FF8A3D   — FXSR | SKEW 5
+            0x3039, 0x00FF, 0x8A00,            // move.w $FF8A00,d0
+            0x33C0, 0x0004, 0x0200,            // move.w d0,$00040200
+            0x3039, 0x00FF, 0x8A3A,            // move.w $FF8A3A,d0     — HOP | LOP
+            0x33C0, 0x0004, 0x0202,            // move.w d0,$00040202
+            0x3039, 0x00FF, 0x8A3C,            // move.w $FF8A3C,d0     — control | skew byte
+            0x33C0, 0x0004, 0x0204,            // move.w d0,$00040204
+            0x7000,                            // moveq #0,d0           — a clean high half for the byte read
+            0x1039, 0x00FF, 0x8A3D,            // move.b $FF8A3D,d0     — a byte read, answered by the mux
+            0x33C0, 0x0004, 0x0206,            // move.w d0,$00040206
+            0x3039, 0x00FF, 0x8A3E,            // move.w $FF8A3E,d0     — in the window, not a register
+            0x33C0, 0x0004, 0x0208,            // move.w d0,$00040208
+            0x4E72, 0x2700);                   // stop #$2700
+
+        bench.Run(20_000);
+
+        ushort halftone = bench.Peek(0x00040200);
+        ushort ops = bench.Peek(0x00040202);
+        ushort control = bench.Peek(0x00040204);
+        ushort skewByte = bench.Peek(0x00040206);
+        ushort outside = bench.Peek(0x00040208);
+        long faults = bench.Machine.SystemControlUnit.BusFaults;
+
+        Check(halftone == 0x1234,
+            "a 68000 `move.w` through the CPU's own bus lands a word register",
+            $"$FF8A00 read back ${halftone:X4} through the guest's program, wanted $1234");
+        Check(ops == 0x0005,
+            "a `move.b` lands the byte field on its own strobe — LOP in the low half of `$FF8A3A`",
+            $"$FF8A3A read back ${ops:X4}, wanted $0005 (HOP 0 | LOP 5)");
+        Check(control == 0x0585,
+            "the status word answers a word read — the line number and the skew byte on their lanes",
+            $"$FF8A3C read back ${control:X4}, wanted $0585 (line 5 | FXSR and SKEW 5)");
+        Check(skewByte == 0x0085,
+            "a byte read is answered by the mux — the guest takes the lane it asked for",
+            $"`move.b $FF8A3D` answered ${skewByte:X4}, wanted $0085 in the low lane");
+        Check(outside == 0x0000 && faults == 0,
+            "`$FF8A3E` is inside the window and answers zero — it does not fault",
+            $"$FF8A3E read back ${outside:X4} with {faults} bus fault(s) over the whole program");
 
         Console.WriteLine();
     }
@@ -876,6 +935,13 @@ internal static class BlitterChecks
         {
             _code.Add(0x30C0);                  // move.w D0,(A0)+
             _code.Add(0x60FC);                  // bra.s back to it
+            return this;
+        }
+
+        /// <summary>The guest's own program, word for word (#165): the row that needs a real 68000.</summary>
+        internal Bench Program(params ushort[] words)
+        {
+            _code.AddRange(words);
             return this;
         }
 
