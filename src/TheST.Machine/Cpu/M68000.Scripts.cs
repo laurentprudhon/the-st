@@ -3345,7 +3345,12 @@ public sealed partial class M68000
         //   four are `case 6`'s.
         // jsrd2 (274)  m_aob = m_au; m_at = m_au; m_au = m_pc + 2                                     0
         // jsrd3 (2b1)  m_pc = m_au; m_au = m_da[m_sp] - 4; read at m_aob                              4
-        FrameSavesOnFetch(ConsumedAddress + 2);
+        //
+        // the counter an odd target's frame saves is the one past the *opcode*, not the position the
+        // pipeline had retired (#195's `ConsumedAddress`, which was MAME's `m_pc` here): WinUAE's tester
+        // answers `instruction + 2` for every `JSR` shape where MAME's trace saves `+ 4`
+        // (CONFORMANCE.md §3, #72).  The return address pushed below is the other value and stays.
+        FrameSavesOnFetch(_at + 2);
         ushort first = await ReadTargetAsync(address);
         if (_busFaulted)
         {
@@ -7646,8 +7651,12 @@ public sealed partial class M68000
             //
             // dbcc3 (175)  m_t = m_isr & SR_Z; m_pc = m_au; m_au = m_at + 2; alu_add(m_alub, 0xffff)
             //              read at m_aob                                                              4
-            FrameSavesOnFetch(_au);
+            //
+            // an odd target's frame saves the *target* past its own word, not the counter MAME's `m_pc`
+            // had retired: WinUAE's tester answers `target + 2` where MAME's trace saves `instruction + 4`
+            // (CONFORMANCE.md §3, #72).
             uint target = ConsumedAddress + (uint)displacement;
+            FrameSavesOnFetch(target + 2);
             await RefillAsync(target);
             if (_busFaulted)
             {

@@ -125,6 +125,23 @@ The disagreement families, gate (MAME) against WinUAE:
 > still disagreeing** — six families whose decode size field is not the operand's (`CHK`, `MOVEfromSR`,
 > `MOVEtoSR`, `MOVEtoCCR`) or whose MOVE/CMP word path still steps (`MOVE.w` 45, `CMP.w` 152). §3's
 > numbers above are the referee's run; these are the core's, after the ruling.
+>
+> **And the frame's program counter, asked the same way (2026-12-10).** The three stacked-PC rows of
+> the table above reproduce on this host, family by family, against the referee's own `frame` field:
+>
+> | family | MAME's trace | referee (hardware) | ours now |
+> |---|---|---|---|
+> | `JSR (d16,An)` / `(d8,An,Xn)` / `(d16,PC)` / `(d8,PC,Xn)` to an odd target | `instruction + 4` | **`instruction + 2`** | `instruction + 2` |
+> | `DBcc` to an odd target | `instruction + 4` | **`target + 2`** | `target + 2` |
+> | `MOVEM (d8,An,Xn)` / `(d8,PC,Xn)` at an odd address | `4` more | **`4` less** | *not yet — its fault is the store's own state* |
+>
+> Unlike the `An` class, the corpus **does** see this one: the frame's words are part of the final
+> memory map it gates, so a single changed declaration reddens 847 `JSR` records at
+> `ram … (corpus …)`.  The re-cut is therefore the same shape as §3's: `cpu-tests` derives the
+> hardware's counter from the record (the family, the opcode's address, the branch's displacement) and
+> grades the frame's four bytes against it, printing `T2 frames 1 479`.  The corpus reads
+> **317 492 / 317 500** with 4 445 `An` corrections beside the 1 479 frame ones, and the boot pair is
+> unmoved again (`5d3389ce` / `05ff0dc3`, desktop 786) — EmuTOS takes no odd transfer in 1 400 frames.
 
 ## 4. What this means
 

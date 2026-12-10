@@ -200,12 +200,14 @@ internal static class CpuTestsCommand
         long exactCycles = 0;
         long exactClocks = 0;
         long t2Corrected = 0;
+        long t2Frames = 0;
 
         foreach (string file in files)
         {
             string name = OpcodeName(file);
             var (fileTotal, filePassed, fileFailures, fileBusCycles, fileInternalClocks, fileExpectedCycles,
-                fileExactCycles, fileExactClocks, fileT2Corrected) = RunFile(file, limit, show, byKind, corpus);
+                fileExactCycles, fileExactClocks, fileT2Corrected, fileT2Frames) = RunFile(file, limit, show,
+                byKind, corpus);
 
             total += fileTotal;
             passed += filePassed;
@@ -216,6 +218,7 @@ internal static class CpuTestsCommand
             exactCycles += fileExactCycles;
             exactClocks += fileExactClocks;
             t2Corrected += fileT2Corrected;
+            t2Frames += fileT2Frames;
             failures.AddRange(fileFailures);
 
             foreach (string failure in fileFailures)
@@ -249,11 +252,19 @@ internal static class CpuTestsCommand
         Console.WriteLine($"  exact-clock tests       {Program.Number(exactClocks)} (4 x bus + internal == length: " +
             $"{100.0 * exactClocks / Math.Max(1, total):f1} %)");
 
+        if (t2Frames > 0)
+        {
+            Console.WriteLine($"  T2 frames               {Program.Number(t2Frames)} records are graded on the frame's " +
+                "stacked program counter by the hardware's rule, not the corpus's: a control transfer to an " +
+                "odd address saves the counter past its opcode (JSR) or past the target (DBcc), where MAME " +
+                "saves the counter its pipeline had retired (tests/680x0/CONFORMANCE.md §3, #72)");
+        }
+
         if (t2Corrected > 0)
         {
             Console.WriteLine($"  T2 corrections          {Program.Number(t2Corrected)} records are graded against the " +
                 "hardware's rule, not the corpus's: a faulting word (An)+ leaves the register where it stood, " +
-                "MAME records it stepped (docs/CONFORMANCE.md §3, #72)");
+                "MAME records it stepped (tests/680x0/CONFORMANCE.md §3, #72)");
         }
 
         if (byKind.Count > 0)
@@ -344,7 +355,7 @@ internal static class CpuTestsCommand
     }
 
     static (long Total, long Passed, List<string> Failures, long BusCycles, long InternalClocks, long ExpectedCycles,
-        long ExactCycles, long ExactClocks, long T2Corrected) RunFile(
+        long ExactCycles, long ExactClocks, long T2Corrected, long T2Frames) RunFile(
         string path,
         int limit,
         int show,
@@ -370,6 +381,7 @@ internal static class CpuTestsCommand
         long exactCycles = 0;
         long exactClocks = 0;
         long t2Corrected = 0;
+        long t2Frames = 0;
         var failures = new List<string>();
         var failureLines = new List<string>();
 
@@ -420,10 +432,11 @@ internal static class CpuTestsCommand
             // (corrected against real Amigas) is the evidence.  The gate is re-cut here, by rule and
             // with a count beside the verdict — never by a list of record names.
             uint[]? wantedA = T2CorrectedAddressRegisters(initial, final, test, corpus);
+            Dictionary<uint, byte>? wantedFrame = T2CorrectedFrameBytes(initial, final, test, corpus);
             string? mismatch;
             try
             {
-                mismatch = Step(cpu, engine, bus, final, corpus, wantedA);
+                mismatch = Step(cpu, engine, bus, final, corpus, wantedA, wantedFrame);
             }
             catch (Exception failure)
             {
@@ -457,6 +470,11 @@ internal static class CpuTestsCommand
                 {
                     t2Corrected++;
                 }
+
+                if (wantedFrame is not null)
+                {
+                    t2Frames++;
+                }
             }
             else
             {
@@ -471,7 +489,7 @@ internal static class CpuTestsCommand
             bus.Clear();
         }
 
-        return (total, passed, failures, busCycles, internalClocks, expectedCycles, exactCycles, exactClocks, t2Corrected);
+        return (total, passed, failures, busCycles, internalClocks, expectedCycles, exactCycles, exactClocks, t2Corrected, t2Frames);
     }
 
     /// <summary>
@@ -772,8 +790,73 @@ internal static class CpuTestsCommand
         return corrected ? wanted : null;
     }
 
+    /// <summary>
+    /// #72's frame correction — the same ruling as the `An` class, one field further on.  When a control
+    /// transfer's target is odd the fetch aborts and the group-0 frame saves a program counter; MAME saves
+    /// the counter its `m_pc` had retired, the 68000 saves the one past the opcode.  WinUAE's tester was
+    /// asked on this host and answered `instruction + 2` for every `JSR` shape, where MAME's trace saves
+    /// `+ 4` (`CONFORMANCE.md` §3).  The frame sits at the final supervisor stack pointer and its program
+    /// counter is the byte pair ten bytes in (`frame + 10` high, `frame + 12` low).
+    /// <para>Returns the four bytes to grade instead of the corpus's, or <c>null</c> for a record outside
+    /// the class.  Derived, not listed: the family says where the counter comes from, and a record whose
+    /// corpus bytes already agree is left alone.</para>
+    /// </summary>
+    static Dictionary<uint, byte>? T2CorrectedFrameBytes(JsonElement initial, JsonElement final,
+                                                         JsonElement record, Corpus corpus)
+    {
+        if (corpus != Corpus.Mame)
+        {
+            return null;
+        }
+
+        // The frame only exists when an exception was taken, and the supervisor stack pointer moving is
+        // what says so: a `MOVEM` that stored its registers into memory is not this class.
+        if (final.GetProperty("ssp").GetUInt32() == initial.GetProperty("ssp").GetUInt32())
+        {
+            return null;
+        }
+
+        ushort opcode = (ushort)initial.GetProperty("prefetch")[0].GetUInt32();
+        uint instruction = initial.GetProperty("pc").GetUInt32() - 4;
+        uint? hardware = M68000.Decode.FamilyOf(opcode) switch
+        {
+            M68000.Family.Jsr => instruction + 2,
+            M68000.Family.Dbcc => instruction + 2 + (uint)(int)(short)initial.GetProperty("prefetch")[1].GetUInt32() + 2,
+            // `MOVEM`'s two indexed shapes are the third cited row and are not here yet: their fault is on
+            // the store's own state and our core's declaration for it is not the five-family helper, so the
+            // row needs its own trace before it can be graded against `instruction + 4`.
+            _ => null,
+        };
+
+        if (hardware is not { } counter)
+        {
+            return null;
+        }
+
+        uint frame = final.GetProperty("ssp").GetUInt32();
+        var expected = new Dictionary<uint, byte>();
+        bool differs = false;
+        for (int index = 0; index < 4; index++)
+        {
+            uint address = frame + 10 + (uint)index;
+            byte ours = (byte)((counter >> (8 * (3 - index))) & 0xFF);
+            expected[address] = ours;
+        }
+
+        foreach (JsonElement pair in final.GetProperty("ram").EnumerateArray())
+        {
+            uint address = pair[0].GetUInt32() & 0xFFFFFF;
+            if (expected.TryGetValue(address, out byte wanted) && (byte)pair[1].GetUInt32() != wanted)
+            {
+                differs = true;
+            }
+        }
+
+        return differs ? expected : null;
+    }
+
     static string? Step(M68000 cpu, Engine engine, SingleStepBus bus, JsonElement final, Corpus corpus,
-                        uint[]? wantedA = null)
+                        uint[]? wantedA = null, Dictionary<uint, byte>? wantedFrame = null)
     {
         SimTask step = M68000.SingleStep.StepAsync(cpu);
         int guard = 0;
@@ -858,6 +941,11 @@ internal static class CpuTestsCommand
         {
             uint address = pair[0].GetUInt32() & 0xFFFFFF;
             byte wanted = (byte)pair[1].GetUInt32();
+            if (wantedFrame is not null && wantedFrame.TryGetValue(address, out byte corrected))
+            {
+                wanted = corrected;                        // #72's frame correction, `T2CorrectedFrameBytes`
+            }
+
             byte got = bus.Read(address);
             if (got != wanted)
             {
