@@ -6181,6 +6181,18 @@ public sealed partial class M68000
         //   this fetch state, and the first register's read follows it.
         BeginFetchState();
 
+        // The two indexed shapes are the one class whose operand fault finds the die's counter still on
+        // the index extension word: MAME's `m_pc` has already moved on (its `ldmx4` read is the word
+        // past it), and the referee stacks `instruction + 4` against MAME's `+ 8` on all 306 of them
+        // (`tests/680x0/CONFORMANCE.md` §3, #72). The declaration has to be here, after
+        // `BeginFetchState`, because that state's `m_pc = m_au` is unconditional and would overwrite
+        // one made inside the switch. The word named is the instruction's last: the opcode and the
+        // mask are the four bytes behind it.
+        if (mode == 6 || (mode == 7 && reg == 3))
+        {
+            FrameSavesOnFetch(_at + 4);
+        }
+
         // `m_movemr = m_dbin`: the list lives in the encoder for the whole transfer, and the first
         // line it answers is the first-read block's below
         LoadPren(mask);
