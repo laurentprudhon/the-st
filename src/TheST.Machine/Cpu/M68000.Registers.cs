@@ -195,9 +195,16 @@ public sealed partial class M68000
     // accessor is the same rule from the other end. These are the *only* legal way to write half of a
     // cell, so the rule is one place instead of a mask repeated at every call site.
 
-    /// <summary>Write a word into a 32-bit cell's low half, leaving the high half standing (§1.1).</summary>
+    /// <summary>
+    /// "only that byte or word changes; the rest is untouched" (§1.1).
+    /// The half-write's low end: the mask keeps bits 31–16 of the cell and the word is zero-extended
+    /// into 15–0, so one accessor is every `Dn` word write.
+    /// </summary>
     static uint Set16L(uint cell, ushort value) => (cell & 0xFFFF0000u) | value;
 
-    /// <summary>Write a word into a 32-bit cell's high half, leaving the low half standing (§1.1).</summary>
+    /// <summary>
+    /// "The High section holds the upper 16 bits of every 32-bit register" (§5.1).
+    /// The same rule from the other end: the low half stands and the word is shifted into 31–16.
+    /// </summary>
     static uint Set16H(uint cell, ushort value) => (cell & 0x0000FFFFu) | ((uint)value << 16);
 }
