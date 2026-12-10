@@ -1,15 +1,14 @@
 # `the-st` — `#88` the pins and the bus state machine: `S0`–`S7`, the strobes and the access class
 
-**Take `#72`'s residue first.** The gate is red on `main` at 818 records (`the-st-72-the-an-residue.md`,
-FINDINGS 97) and every campaign ticket's acceptance is 317 500 / 317 500, so this ticket's corpus row
-cannot hold until that lands. If the two are worked in one session, that first and this second; there is no
-overlap in the files.
+**The gate is green.** `#72`'s residue landed as `04b145b` (*"the corpus is whole — 317 500 / 317 500, and
+the eight were never this class"*) after this brief's first draft, so the order this brief first stated is
+done; the numbers below are re-taken on the landed tree.
 
-**Numbers** re-taken 2026-12-10 on `origin/main` `dc80a80` (`#195`'s merge + the briefs), Debug, from the
-worktree root:
+**Numbers** re-taken 2026-12-10 on `origin/main` `4dae36f` (the two briefs' own merge, on `04b145b`),
+Debug, from the worktree root:
 
 ```
---corpus mame                    316,682 / 317,500  (818 failed — #72's six families), exact-clock 317,500 (100.0 %)
+--corpus mame                    317,500 / 317,500, exact-clock 317,500 (100.0 %), T2 corrections 4,445
 --corpus clk --dir tests/680x0/full  863,265 / 1,000,060, exact-clock 819,372 (81.9 %)
 decode-golden                    65,536 / 65,536
 boot --frames 800                ab733cbd… / 4b87d979…, desktop 786, 38 071.4 pops
@@ -41,7 +40,7 @@ export DOTNET_ROOT=/opt/data/.dotnet PATH=/opt/data/.dotnet:$PATH DOTNET_SYSTEM_
 dotnet build TheST.sln -c Debug           # Build succeeded
 dotnet build TheST.sln -c Release         # the shape check runs the Release apphost and never builds it
 H=tools/validation-harness/bin/Debug/net11.0/validation-harness
-$H cpu-tests --corpus mame                # 316,682 / 317,500 — #72's residue, green after it
+$H cpu-tests --corpus mame                # 317,500 / 317,500, exact-clock 100.0 % — green on 04b145b
 ```
 
 **Do not work in `/opt/data/the-st`** — it is shared with other sessions. **Never `git add -A`**: stage the
@@ -104,7 +103,7 @@ seventeen transitions), and `BeginCycle`/`EndCycle` are its two callers (`CycleB
 
 ## 3. The bar
 
-`--corpus mame` **317 500 / 317 500 state and exact-clock** (after `#72`) · `--corpus clk --dir
+`--corpus mame` **317 500 / 317 500 state and exact-clock** · `--corpus clk --dir
 tests/680x0/full` 863,265 / 1,000,060 with its red-file set identical record for record and exact-clock
 819,372 · `decode-golden` 65 536/65 536 · `boot --frames 800` `ab733cbd…`/`4b87d979…`, desktop 786,
 38 071.4 pops · folds (`--frames 1400`) `5d3389ce…`/`05ff0dc3…` (786, 37 650.5) and

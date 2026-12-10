@@ -1,13 +1,11 @@
 # `the-st` — `#191` the reading on every member: the quotation rule outside the scripts
 
-**Comments only — this ticket moves no code line, so the red corpus row is not its blocker.** The gate is
-red at 818 records from `#72`'s residue (`the-st-72-the-an-residue.md`, `b259b98`, FINDINGS 97): state it,
-run it, and do not touch it here. A comment edit cannot move a frame or a corpus record; every check below
-is there to say so, not to find work.
+**Comments only — this ticket moves no code line.** The gate is green (317 500 / 317 500, `04b145b`), and a
+comment edit cannot move a frame or a corpus record; every check below is there to say so, not to find work.
 
-**Numbers** re-taken 2026-12-10 on `origin/main` `dc80a80`, Debug, from the worktree root:
-`--corpus mame` 316,682 / 317,500 (818 failed, `#72`'s six families), exact-clock 317,500 (100.0 %),
-`T2 corrections 3,594`; `--corpus clk --dir tests/680x0/full` 863,265 / 1,000,060, exact-clock 819,372;
+**Numbers** re-taken 2026-12-10 on `origin/main` `4dae36f` (the two briefs' own merge, on `04b145b`), Debug,
+from the worktree root:
+`--corpus mame` 317,500 / 317,500, exact-clock 317,500 (100.0 %), `T2 corrections 4,445`;
 `decode-golden` 65,536 / 65,536; `boot --frames 800` `ab733cbd…` / `4b87d979…`, desktop 786, 38 071.4 pops;
 folds `5d3389ce…` / `05ff0dc3…` (786, 37 650.5) and mono `e0b21e33…` / `dc2c47a1…` (776, 40 302.8);
 `cpu-surface` 0 divergences; `comment-states.py --check` 0 in 14 files. **Re-take every number below on the
@@ -164,9 +162,9 @@ name and the count (`docs(#191): M68000.<file>.cs — N members carry the page a
 - `comment-states.py --check` **0 in 14 files** after every commit, and the census table in the after-record
   (**456 → 130 → every member** except the dissolution's nine, if that is the order taken);
 - `cpu-surface` **0 divergences**; both Release and Debug builds clean;
-- `--corpus mame` 316,682 / 317,500 (818, `#72`'s residue, unmoved by this ticket), exact-clock 317,500
-  (100.0 %); `--corpus clk --dir tests/680x0/full` 863,265 / 1,000,060, exact-clock 819,372, its red-file
-  set unchanged record for record;
+- `--corpus mame` 317,500 / 317,500, exact-clock 317,500 (100.0 %), `T2 corrections 4,445` (green on
+  `04b145b`; a comments tree cannot move it); `--corpus clk --dir tests/680x0/full` 863,265 / 1,000,060,
+  exact-clock 819,372, its red-file set unchanged record for record;
 - `decode-golden` 65,536 / 65,536; `boot --frames 800` `ab733cbd…` / `4b87d979…`, desktop 786; folds
   `5d3389ce…` / `05ff0dc3…` (786) and `e0b21e33…` / `dc2c47a1…` (776);
 - `scripts/cpu-shape-check.sh <the commit you rebased onto>`: the four behavioural rows PASS, the comments
@@ -180,8 +178,8 @@ differing runs are the PE timestamp, the MVID and the CodeView stamps.
 
 - The dissolution ticket for `M68000.Instructions.cs` (file it with this ticket if it is not on the tracker
   yet): the map's table says the file goes, and its nine dispatch members are the last of #191's list.
-- `#72`'s residue (`the-st-72-the-an-residue.md`) unblocks the gate; `#88` (the pins and the bus) needs it
-  green; `B2` (`AUH`/`AUL`) stays after the pins.
+- `#72`'s residue landed (`04b145b`, 317 500 both columns) — the gate is green; `#88` (the pins and the
+  bus) can hold its own bar now, and `B2` (`AUH`/`AUL`) stays after the pins.
 
 ## 8. Reading list
 
