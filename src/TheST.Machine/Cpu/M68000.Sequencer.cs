@@ -79,8 +79,8 @@ public sealed partial class M68000
 
     /// <summary>
     /// A **Format I** microword's transition — `TY`, the field that says which input of the selector
-    /// named the next state. Constructed by the code that chooses the transition (`NextByA1`,
-    /// `NextByA0`), never parsed out of a word: there is no word here (ADR 0015 §10).
+    /// named the next state. Constructed by the code that chooses the transition, never parsed out of a
+    /// word: there is no word here (ADR 0015 §10).
     /// <para>
     /// The format's other three fields are facts this tree states where they belong, and naming them
     /// twice would be an alias (ADR 0015 §2):
@@ -99,22 +99,9 @@ public sealed partial class M68000
     /// </summary>
     internal readonly record struct FormatI(AddressSource Ty);
 
-    /// <summary>
-    /// **A1** — the entry PLA's term for the instruction word: the transition every instruction
-    /// takes at a boundary (`MICROCODE ADDRESS SELECTOR`'s default input, §7). The dispatcher reads
-    /// <see cref="FormatI.Ty"/> to know the source: `A1` reaches the line's script, and `A0` — which
-    /// the dispatcher substitutes when the decode raises the part's own exception — reaches the
-    /// exception's first state instead.
-    /// </summary>
-    static FormatI NextByA1() => new(AddressSource.A1);
-
-    /// <summary>
-    /// **A0** — the exception address that replaces `A1` at a boundary when an exception is pending
-    /// (§7): the next state is the exception's first state (`bser1`, `trap1`, …), not the family's,
-    /// and its vector is the one the exception logic named. The frame's status word and the vector
-    /// live in `M68000.Exception`'s block (#93); this transition is the boundary's *choice* of it.
-    /// </summary>
-    static FormatI NextByA0() => new(AddressSource.A0);
+    // The boundary's own transition — `A1`'s default input against `A0`'s override — is the decode's
+    // answer now (`Decode.EntryOf`, M68000.Decode.cs) and not a code word this tree builds; the two
+    // `NextByA1`/`NextByA0` constructors the dispatcher used to read went with the chain (#201).
 
     // ============================================================================================
     // Format II — the conditional transition, and the branch unit that supplies its two bits

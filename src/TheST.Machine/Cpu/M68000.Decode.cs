@@ -1441,6 +1441,82 @@ public sealed partial class M68000
     internal static bool IsScriptedQuickWord(ushort op) =>
         (op >> 12) == 0x5 && ((op >> 6) & 0x3) == 1;
 
+    // ---- the boundary's answer: which entry a word takes ------------------------------------------
+    //
+    // The dispatch's chain was written in `M68000.Instructions.cs`: the `A0`/`A1` selection, the three
+    // word-form tests and a `switch (op >> 12)`. Every one of those is an opcode-mask decision, and the
+    // map's rule (`design/cpu-silicon.md` §1) puts them here — a member that answers *which* state or
+    // entry runs is the decode's. `DispatchInstruction` is now one switch over this answer and keeps
+    // its `Claim` strings, which are the golden's handler column (#201).
+
+    /// <summary>
+    /// The boundary's entry: the sequence of states a word takes at an instruction boundary. `Trap` is
+    /// `A0`'s answer (no `A1` term claims the word, so the part raises its own exception before any
+    /// family state runs); the three word forms are the script blocks that stand ahead of the line
+    /// handlers because a word form's opmode carries the size bits; the rest are one member per line,
+    /// `MOVE`'s three lines being three members because their size is the line (1 = `.b`, 2 = `.l`,
+    /// 3 = `.w`).
+    /// </summary>
+    internal enum Entry
+    {
+        /// <summary>`A0`: the decode raises the part's own exception; no family state runs.</summary>
+        Trap,
+        AluWord,
+        ImmediateWord,
+        QuickWord,
+        Line0,
+        MoveByte,
+        MoveLong,
+        MoveWord,
+        Line4,
+        Line5,
+        Line6,
+        /// <summary>Line 7 is `MOVEQ` whole — the family is its own script.</summary>
+        MoveQuick,
+        Line8,
+        Line9,
+        LineB,
+        LineC,
+        LineD,
+        /// <summary>Line E is the shifts and nothing else.</summary>
+        Shift,
+    }
+
+    /// <summary>
+    /// **Which entry the word takes at a boundary** — the microcode address selector's answer for an
+    /// instruction word, in the order the part tests it: `A0` first (an encoding no `A1` term claims is
+    /// not an instruction, and the three word-form scripts are scripts, so a word with no class is no
+    /// script's word), then the word forms, then the line.
+    /// </summary>
+    internal static Entry EntryOf(ushort op)
+    {
+        if (Ioc(op)) return Entry.Trap;
+        if (IsScriptedAluWord(op)) return Entry.AluWord;
+        if (IsScriptedImmediateWord(op)) return Entry.ImmediateWord;
+        if (IsScriptedQuickWord(op)) return Entry.QuickWord;
+
+        return Line(op) switch
+        {
+            0x0 => Entry.Line0,
+            0x1 => Entry.MoveByte,
+            0x2 => Entry.MoveLong,
+            0x3 => Entry.MoveWord,
+            0x4 => Entry.Line4,
+            0x5 => Entry.Line5,
+            0x6 => Entry.Line6,
+            0x7 => Entry.MoveQuick,
+            0x8 => Entry.Line8,
+            0x9 => Entry.Line9,
+            0xB => Entry.LineB,
+            0xC => Entry.LineC,
+            0xD => Entry.LineD,
+            0xE => Entry.Shift,
+            // $A and $F are not handlers and never reach here: the decode answers `Illegal` for both,
+            // so `Ioc` above has already taken the word to the trap
+            _ => Entry.Trap,
+        };
+    }
+
     /// <summary>
     /// The <b>control transfers</b> — `BSR` (line 6's condition field 1, not the conditional branches),
     /// `JMP` and `JSR` (line 4's two opcode ranges) and `UNLK`. Their scripts are in this file;
