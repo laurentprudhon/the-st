@@ -31,12 +31,13 @@ entry, grey storage.
 Fifteen files — the twelve the bands name plus the chip, the seam and the emulator — and **eleven of them
 exist today**: `Pins`, `Clock` (#94), `Registers`, `ControlStores`, `Scripts`, `Decode`, `Sequencer`,
 `Exception`, and the three that are not the part (`M68000.cs`, `SingleStep`, `Emulator`). The four still
-empty are `Address`, `Data`, `InstructionRegisters` and `Bus`; their blocks live in `M68000.cs` and
-`M68000.Instructions.cs` today. Two files exist that this map does not name: `M68000.Arbitration.cs`
-(#162–#163, the bus arbitration unit, ADR 0019 — a chip-level block, not the CPU's) and
-`M68000.Instructions.cs`, which #89 was to dissolve and which still holds the line dispatchers (§1's last
-table, "occupied, then empty"). Every row is a block `00-floorplan.svg` names (or two the die draws as one
-region), and the file *is* that block.
+empty are `Address`, `Data`, `InstructionRegisters` and `Bus`; their blocks live in `M68000.cs` today. One
+file exists that this map does not name: `M68000.Arbitration.cs` (#162–#163, the bus arbitration unit,
+ADR 0019 — a chip-level block, not the CPU's). `M68000.Instructions.cs`, which #89 was to dissolve and
+which still held the line dispatchers when this section was written, is **gone** (#201: the entry and the
+dispatch are `M68000.cs`'s over `Decode.EntryOf`, and the line handlers and the address machine are
+`Scripts`'). Every row is a block `00-floorplan.svg` names (or two the die draws as one region), and the
+file *is* that block.
 
 ### The edge — pads and buffers (sheet 00, grey)
 
@@ -92,7 +93,7 @@ numbers or any data-driven dispatch is the interpreter returning, and #78 refuse
 |---|---|---|
 | `M68000.Micro.cs` | the elementary operations, `IdleAsync`, the queue helpers, six latches | becomes `NanoStore` in `M68000.ControlStores.cs` (the atoms); its latches go to `Registers`, its charge to a script's local (#91) |
 | `M68000.Timing.cs` | the shape table's `_own` charges | **deleted by #90**: its last live rows (the status immediates) are states in their script now, and every other row was already dead behind a script |
-| `M68000.Instructions.cs` | the line handlers | **dissolved by #89** into `Decode` (the terms) and `Scripts` (the bodies) |
+| `M68000.Instructions.cs` | — | **dissolved by #89 and #201**: the terms are `Decode`'s, the bodies, the line entries and the address machine are `Scripts`'. `#89` closed with the file whole; `#201` finished it, deleted it, and the four arms whose families were already scripted in another method went with it |
 | `M68000.Datapath.cs`, `M68000.Counters.cs` (draft 1) | — | do not exist: the datapath *is* the three sections, and the four things that count are die blocks — `AU` in `Address`, `DCR`/`PREN`/`FTU` in `Data` |
 
 ## 2. The dependency direction

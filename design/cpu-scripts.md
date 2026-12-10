@@ -106,9 +106,10 @@ size (`IsScriptedSingleOperandLong`, `IsScriptedSingleOperandWord` and `IsScript
 **And the ledger is also the dispatch.** `M68000.Decode.cs` is the only place in the core that
 recognises a word: the line handlers ask `Decode.IsScriptedX(op)` for the block a word belongs to and
 `Decode.IsTrap`/`IsMoveFromCcr`/`IsExtendWord`/`IsEorToMemory`/`IsImmediateToStatus` for the
-recognitions that are not scripts (`#89`'s last slice). What stays a mask in `M68000.Instructions.cs`
-is an *operand* read — a register field, the sign of a quick, one family's direction, `DIVU`/`DIVS`'s
-algorithm bit inside its own block. (The shape table that used to sit beside this dispatch —
+recognitions that are not scripts (`#89`'s last slice). What stays a mask in a body is an *operand*
+read — a register field, the sign of a quick, one family's direction, `DIVU`/`DIVS`'s algorithm bit inside
+its own block — and the file those bodies used to live in is gone: `#201` moved them here and left every
+`Decode.IsScriptedX(op)` test where it was, which is why the dispatch is still one table. (The shape table that used to sit beside this dispatch —
 `M68000.Timing.cs` — is gone, `#90`: a family's clocks are its script's states.) The witness is `decode-golden`'s handler column: a term that is asked where its mask was,
 with the same `Claim`, changes no line of `tests/680x0/decode-golden.txt`.
 

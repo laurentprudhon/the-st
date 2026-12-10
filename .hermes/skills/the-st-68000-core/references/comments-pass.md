@@ -8,9 +8,10 @@ rather than guessed.
 ## 1. A candidate must be a script method
 
 Naming a listing's states is only honest where the code expands them. `EXG`, `LINK`, `SWAP`, `TAS`'s
-register form and `NBCD` have listings of two to five states and **no script**: the core expands them as
-short handlers in `M68000.Instructions.cs`, with a `M68000.Timing.cs` row for their clocks, so there is no
-C# for their address latches or their restore states. Candidates live in `M68000.Scripts.cs`; the pair's
+register form and `NBCD` have listings of two to five states and **no script**: when this pass was written
+the core expanded them as short handlers in `M68000.Instructions.cs`, with a `M68000.Timing.cs` row for
+their clocks, so there was no C# for their address latches or their restore states. Both files are gone now
+(`#90` for the timing table, `#201` for the handlers — the families have scripts of their own). Candidates live in `M68000.Scripts.cs`; the pair's
 own helper in `M68000.cs` is the only exception.
 
 **`IsScripted*` in `M68000.Timing.cs` is the predicate that decides it, and it splits the work in two.** A
@@ -102,8 +103,8 @@ because `jsrx1` tests the extension word's long-index bit, so the two are altern
 
 Last are `MUL`/`DIV`'s loop states: a state named twice inside one method is a finding, and a loop repeats
 its block within a single listing, so the loop body is named once, in the method that expands it. `MOVEM` is
-not in that queue at all — its walk is `step_movem`'s hand-written loop in `M68000.Instructions.cs`, a
-handler, so its `push*`/`popm*` states have no C# to sit above (§1).
+not in that queue at all — its walk is `step_movem`'s hand-written loop in `M68000.Scripts.cs` (a handler
+until `#201`), so its `push*`/`popm*` states have no C# to sit above (§1).
 `JumpAsync` writes the pair **inline** (`_flowTransferred`, `_ird`, `_ir`) instead of calling
 `RefillAsync`, so it becomes the second site naming `b`/`mmrw3` — allowed, since the duplicate rule is per
 method.

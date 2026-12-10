@@ -126,8 +126,9 @@ empty). Four listings, nine new states — `sccr1`/`sccr2`, `sccb1`/`sccb3`/`scc
 
 ## 4. The packed-decimal group — the sixth port, three methods, and the read before the store
 
-`NBCD` 8 shapes, `ABCD` 2, `SBCD` 2, over two state sets and one ALU (`BcdCore`/`SetBcdFlags` stay in
-`M68000.Instructions.cs`): `NegateBcdAsync` (`nbcr1`/`nbcr2`/`nbcr3` in a register, `nbcm1`/`asbb6`/
+`NBCD` 8 shapes, `ABCD` 2, `SBCD` 2, over two state sets and one ALU (`BcdCore`/`SetBcdFlags` became
+`ControlStores.Bcd` when the group was ported — the sentence that said they stayed in the instruction file
+was stale, and that file is gone with `#201`): `NegateBcdAsync` (`nbcr1`/`nbcr2`/`nbcr3` in a register, `nbcm1`/`asbb6`/
 `morw2` in memory after the byte EA block), `AddBcdAsync` and `SubtractBcdAsync` (`rbrb1`–`rbrb3` in a
 register, `asbb1`–`asbb6` + `morw2` in memory). Two methods for the arithmetic pair because the ROM
 keeps the same state names and changes only the ALU's text (`alu_abcd8`/`alu_sbcd8`), and a state may be

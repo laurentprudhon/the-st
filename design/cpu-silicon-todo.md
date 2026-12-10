@@ -210,4 +210,4 @@ come from the patent and Galibert's decoder, not from a bit assignment.
 | 9 | `INL`, `TPEND` absent | `CheckInterruptAsync`, `_sr`'s T bit | the pending level and trace as latches | none |
 | 10 | `PSW` is one word | `_sr` | the die's several latches | deliberately not modelled (the corpus compares one word) |
 | 11 | section/lane structure absent | `Registers`/`Cycle` | the six-transfer cycle the die can do | out of scope for a functional core |
-| 12 | `Shift()` is closed-form | `M68000.Instructions.cs` | one place per microcycle, as the ALU:ALUE pair does | none, and no record would move |
+| 12 | `Shift()` is closed-form | `M68000.Scripts.cs` | one place per microcycle, as the ALU:ALUE pair does | none, and no record would move |

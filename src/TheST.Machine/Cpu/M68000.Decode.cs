@@ -16,8 +16,8 @@
 //     aggregate, composed from those predicates and never a second table: `decode-golden` asserts it
 //     agrees with `A1` on all 65 536 words.
 //
-// The predicates are transcribed from the conditions the *core* already executes (`M68000.Instructions.cs`
-// and `M68000.Scripts.cs`), not from a reading of the manual: those conditions are 100 % green on both
+// The predicates are transcribed from the conditions the *core* already executes (`M68000.Scripts.cs`,
+// where the families' bodies live since `#201`), not from a reading of the manual: those conditions are 100 % green on both
 // corpus columns, so a disagreement between this file and them is a bug in this file by construction.
 //
 //   · **A2 and A3** — the two further entries, off the one shared AND plane that also raises
@@ -1127,8 +1127,8 @@ public sealed partial class M68000
         // The third level's last output. A1 answers the *family*; these answer **the block the word's
         // script belongs to**, and they live here for one reason: one place in the core does
         // opcode-mask arithmetic, and the dispatch asks it — `Decode.IsScriptedAluWord(op)` the way it
-        // asks `Decode.Vector(op)` or `Decode.DestinationFile(op)`. `M68000.Instructions.cs` and
-        // `M68000.Timing.cs` recognise nothing by mask of their own.
+        // asks `Decode.Vector(op)` or `Decode.DestinationFile(op)`. No body recognises a word by mask
+        // of its own, and the file that used to (`M68000.Instructions.cs`) is gone with `#201`.
         //
         // A block is **not** a family, which is why the terms are the encoding's own shapes and not a
         // `Family` membership test: `AluLong` covers seven families in two opmodes, `AluWord` adds the

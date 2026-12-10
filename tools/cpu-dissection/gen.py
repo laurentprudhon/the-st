@@ -16,7 +16,7 @@ variants do have to be different *code*:
 Both are generated from the sources of record, so they cannot drift from the CPU they price. The
 generator is a deletion, not a translation: where a shape has no meaning without a task (a `return` of
 one, a switch over tasks, a ternary of them), the code of record says it in statements — which is why
-`M68000.Instructions.cs`'s dispatch and its two line handlers read the way they do (#172).
+the dispatch (`M68000.cs`) and the line entries (`M68000.Scripts.cs`) read the way they do (#172, #201).
 
     python3 gen.py            # writes Gen/Sync/ and Gen/Folded/
 """
