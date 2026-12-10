@@ -8843,4 +8843,82 @@ public sealed partial class M68000
         _d[(op >> 9) & 0x7] = (_d[(op >> 9) & 0x7] & ~SizeMask(size)) | sum;
         SetAddFlags(source, destination, sum, size);
     }
+
+    // ---- line C: AND, MULU/MULS, ABCD, EXG --------------------------------------------------------
+    //
+    // The last line entry: ABCD, EXG and the multiply are scripts, the long ALU tails are the scripted
+    // two-operand families', and what is left is the byte size's body — `and.b` in both directions.
+
+    /// <summary>
+    /// "The top nibble of the opcode word selects the family, so a decoder starts there" (§10).
+    /// Line C: AND, MULU/MULS, ABCD and EXG.
+    /// </summary>
+    async SimTask LineCAsync(ushort op)   // AND / MULU / MULS / ABCD / EXG
+    {
+        int mode = FtuMode;
+        int reg = FtuRegister;
+        int size = FtuSize;
+
+        if (Decode.IsScriptedBcdArithmetic(op))   // ABCD — scripted (M68000.Scripts.cs)
+        {
+            Claim("script:abcd");
+            await AddBcdAsync(op);
+            return;
+        }
+
+        // EXG is a script (M68000.Scripts.cs): exge1 reads both registers, exge2 writes both and makes
+        // the instruction's one read, and rcal3 spends the form's 2 clocks after it
+        if (Decode.IsScriptedExchange(op))
+        {
+            Claim("script:exg");
+            await ExchangeAsync(op);
+            return;
+        }
+
+        if (((op >> 6) & 0x4) != 0 && size != 3)   // AND Dn,<ea>
+        {
+            if (size == 2)
+            {
+                Claim("script:alu-long");
+                await AluLongAsync(op);            // and.l Dn,<ea> — scripted
+                return;
+            }
+
+            uint value = _d[(op >> 9) & 0x7] & SizeMask(size);
+            // the operand's address and its read are the scripts' block's byte/word states
+            uint? ea = await ReadSmallEaAsync(mode, reg, size);
+            if (ea is null) return;
+            uint address = ea.Value;
+            uint current = _dbin;
+            uint result = current & value;
+            await WriteAtAsync(address, size, result);
+            if (_busFaulted) return;
+            SetLogicFlags(result, size);
+            return;
+        }
+
+        if (size == 3)   // MULU / MULS
+        {
+            // scripted (M68000.Scripts.cs): M x sum(b_i · 2^i) as sixteen shift-add states, so the clock
+            // is the loop's own length — 38 + 2n on set bits for MULU, 38 + 2k on Booth digits for MULS
+            // (which is why the old table's `34 + 2 x popcount` was wrong on 60 % of the records)
+            Claim("script:mul");
+            await MultiplyAsync(op);
+            return;
+        }
+
+        if (size == 2)
+        {
+            Claim("script:alu-long");
+            await AluLongAsync(op);                // and.l <ea>,Dn — scripted
+            return;
+        }
+
+        uint operand = await ReadEaAsync(mode, reg, size);
+        if (_busFaulted) return;
+        uint destination2 = _d[(op >> 9) & 0x7] & SizeMask(size);
+        uint combined = destination2 & operand;
+        _d[(op >> 9) & 0x7] = (_d[(op >> 9) & 0x7] & ~SizeMask(size)) | combined;
+        SetLogicFlags(combined, size);
+    }
 }
