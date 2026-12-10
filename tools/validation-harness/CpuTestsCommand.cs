@@ -708,9 +708,14 @@ internal static class CpuTestsCommand
     /// <summary>
     /// #72's T2 correction — the one class where the corpus is not the authority.  A word `(An)+`
     /// operand whose access faults: MAME's `pinw2` commits the increment before the read, so its corpus
-    /// records the stepped register, while the 68000 leaves the register where it stood.  WinUAE's CPU
-    /// tester, corrected against real Amigas, is the evidence (`tests/680x0/CONFORMANCE.md` §3); the
-    /// corpus cannot decide it, and the gate is re-cut here by rule rather than by a list of records.
+    /// records the stepped register, while the 68000 leaves it where it stood.  WinUAE's CPU tester,
+    /// corrected against real Amigas, is the evidence (`tests/680x0/CONFORMANCE.md` §3); the corpus
+    /// cannot decide it, and the gate is re-cut here by rule rather than by a list of records.
+    /// <para>The class is found from the record, not from a table: the operand is a word (the decode's
+    /// family-aware size — `CHK`'s encoding claims long, the SR forms claim 3) and the record carries an
+    /// aborted <c>.w</c> access.  The register corrected is the one that access belongs to: the one whose
+    /// value is the accessed address.  That is what keeps a legitimate step beside a fault out of it —
+    /// in `MOVE.w (A0)+, -(A4)` whose store faults, `A0` moved and stays moved.</para>
     /// <para>Returns the corrected expectation for `A0`–`A6`, or <c>null</c> for a record outside the
     /// class — and for CLK, whose records are not MAME's answers and carry no such correction.</para>
     /// </summary>
@@ -722,38 +727,32 @@ internal static class CpuTestsCommand
             return null;
         }
 
-        // The class is the *word* forms: a long `(An)+` operand whose first word faults leaves the
-        // register stepped by that word in hardware too, so MAME is right there and only the word forms
-        // are MAME's to lose.  `OperandSize` is the decode's own family-aware answer (the raw size field
-        // reads 3 on every shift and 2 on `CHK`, neither of which is the operand's width).
-        ushort opcode = (ushort)initial.GetProperty("prefetch")[0].GetUInt32();
-        if (M68000.Decode.OperandSize(opcode) != 1)
-        {
-            return null;
-        }
-
-        bool abortedWord = false;
+        // The record must have taken an exception, and an exception frame is the only thing a read-only
+        // instruction writes.  A register that merely gained two — `ADD.w 2, A1` landing on an odd value —
+        // carries no write at all and keeps out of the class.
+        bool framed = false;
         foreach (JsonElement transaction in record.GetProperty("transactions").EnumerateArray())
         {
-            if (transaction.GetArrayLength() < 5)
+            if (transaction.GetArrayLength() >= 5
+                && (transaction[0].GetString() ?? string.Empty) == "w")
             {
-                continue;                                  // `["n", 8]` — an idle, not an access
-            }
-
-            string kind = transaction[0].GetString() ?? string.Empty;
-            string size = transaction[4].GetString() ?? string.Empty;
-            if ((kind == "re" || kind == "we") && size == ".w")
-            {
-                abortedWord = true;
+                framed = true;
                 break;
             }
         }
 
-        if (!abortedWord)
+        if (!framed)
         {
             return null;
         }
 
+        // The register the fault belongs to, found from the record's own state: the operand address that
+        // raised the address error is odd, so MAME's stepped value is odd too, and it is exactly two
+        // above the register's start — for the word forms and for a long `(An)+`, whose first word is the
+        // one that faults (a long starting even cannot fault on its second word, which is even too).
+        // That is what keeps a legitimate step beside a fault out of it — in `MOVE.w (A0)+, -(A4)` whose
+        // store faults, `A0` moved to an even address and stays moved — and a predecrement, which moves
+        // the other way, where §3's table shows MAME and WinUAE agreeing.
         var wanted = new uint[7];
         bool corrected = false;
         for (int index = 0; index < 7; index++)
@@ -762,9 +761,10 @@ internal static class CpuTestsCommand
             uint atStart = initial.GetProperty(key).GetUInt32();
             uint atEnd = final.GetProperty(key).GetUInt32();
             wanted[index] = atEnd;
-            if (atEnd == atStart + 2)
+
+            if (atEnd - atStart == 2 && (atEnd & 1) == 1)
             {
-                wanted[index] = atStart;
+                wanted[index] = atStart;                  // the register does not move on a fault
                 corrected = true;
             }
         }

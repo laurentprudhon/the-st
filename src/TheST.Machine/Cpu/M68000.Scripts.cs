@@ -645,7 +645,6 @@ public sealed partial class M68000
         if (size == 2)
         {
         // cmml2 (08e)  m_at = m_au; m_da[ry] = m_au; m_au = m_au + 2; read at m_aob                   4
-            SetA(ry, sourceAddress + 2);                   // cmml2 — the step lands before the read
             ushort sourceHigh = await ReadWordAsync(sourceAddress);
             if (_busFaulted)
             {
@@ -653,14 +652,17 @@ public sealed partial class M68000
                 return;
             }
 
+            SetA(ry, sourceAddress + 2);                   // cmml2 — the step lands with the word
+
         // cmml3 (154)  m_aob = m_at; m_alub = m_dbin; m_da[ry] = m_au; read at m_aob                  4
-            SetA(ry, sourceAddress + 4);                   // cmml3 — the second word's commit
             ushort sourceLow = await ReadWordAsync(sourceAddress + 2);
             if (_busFaulted)
             {
                 await ChargeAbortedReadAsync();
                 return;
             }
+
+            SetA(ry, sourceAddress + 4);                   // cmml3 — the second word's commit
 
             source = Merge16_32(sourceHigh, sourceLow);
 
@@ -695,13 +697,14 @@ public sealed partial class M68000
         }
 
         // cmmw2 (086)  m_at = m_au; m_da[ry] = m_au; m_au = m_au + 2; read at m_aob                   4
-        SetA(ry, sourceAddress + sourceStep);              // cmmw2 — the step lands before the read
         source = await ReadAtAsync(sourceAddress, size);
         if (_busFaulted)
         {
             await ChargeAbortedReadAsync();
             return;
         }
+
+        SetA(ry, sourceAddress + sourceStep);              // cmmw2 — the step lands with the word
 
         // cmmw3 (122)  m_aob = m_da[rx]; m_ir = m_irc; m_au = m_da[rx] + (rx < 15 ? 1 : 2);
         //              alu_and8(m_dbin, 0xffff); read at m_aob                                        4
