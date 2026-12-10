@@ -141,7 +141,9 @@ The disagreement families, gate (MAME) against WinUAE:
 > hardware's counter from the record (the family, the opcode's address, the branch's displacement) and
 > grades the frame's four bytes against it, printing `T2 frames 1 785`.  The corpus reads
 > **317 500 / 317 500** with 4 445 `An` corrections beside the 1 785 frame ones, and the boot pair is
-> unmoved again (`5d3389ce` / `05ff0dc3`, desktop 786) — EmuTOS takes no odd transfer in 1 400 frames.
+> unmoved by this row — `5d3389ce` / `05ff0dc3` on the branch that landed it, `4c060260` / `59ceddae` on
+> `main` once `#165` re-blessed the folds for its blit — desktop 786 either way, because EmuTOS takes no
+> odd transfer in 1 400 frames.
 >
 > **The third row's class, measured and closed (2026-12-10, `#72`).** The referee was asked on
 > `MOVEM`'s shapes in both directions (`probe-movem.py`, three records a shape, `MOVEM.l` and `MOVEM.w`;

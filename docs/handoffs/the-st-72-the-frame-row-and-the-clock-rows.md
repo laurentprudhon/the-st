@@ -1,8 +1,9 @@
 # `the-st` — `#72` **closed**: the frame's three rows, the two clock rows declared
 
 **2026-12-10, host `i7-12700H × 20` (WSL).** Every figure below is a run of the command beside it on
-`126e334` (this ticket's last code commit, `72-conformance`; the docs commit after it moves no code line).
-Debug unless it says Release. `git log --oneline -1` and re-take before trusting it: `main` moves often.
+`126e334` (this ticket's last code commit, `72-conformance`; the docs commit after it moves no code line;
+merged into `main` as `4b6e731`). Debug unless it says Release. `git log --oneline -1` and re-take before
+trusting it: `main` moves often.
 
 **Next ticket: `#201`, dissolve `M68000.Instructions.cs`** — brief written and unexecuted
 (`the-st-201-dissolve-the-instructions-file.md`); `#191` (the quotation rule outside the scripts) waits on
@@ -54,10 +55,12 @@ boot --frames 1400 --out runs/boot               # 1 min 35 s
   instructions 7,332,834   bus_cycles 17,815,297
 
 scripts/validate.sh                              # the campaign's gate, Release, ~13 min
-  runs/20261210T220428Z — every row green except G8's absolute budget: 7.02 ms of 6.68 that run,
-  and read alone on a quiet host 6.77 and 7.19; the PARENT tree (2c564cf, detached worktree,
-  Release) reads 7.07 with the same 37 650.5 pops a frame. Inherited host reading (#176), not a
-  moved workload — this tree's own spread (0.42 ms) is wider than the gap between the trees.
+  branch, runs/20261210T220428Z, and the merged tree, runs/20261210T223712Z: every row green
+  except G8's absolute budget — branch 7.02 ms of 6.68 (read alone 6.77 and 7.19), merged 7.42,
+  and the trees they land on red too: 2c564cf alone 7.07, 30f35fb alone 6.84, each with the same
+  pops a frame as the tree it is compared with (37 650.5 / 37 646.5 — #165's blit flip moved the
+  guest's count, not this slice's). Inherited host reading (#176): one tree spans 6.77–7.42 across
+  five runs, so the sign is not this landing's.
 ```
 
 A slice that moves the corpus, the frames, the corrections or the boot pair is a finding, not a pass.
