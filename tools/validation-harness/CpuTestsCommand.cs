@@ -813,9 +813,9 @@ internal static class CpuTestsCommand
         {
             M68000.Family.Jsr => instruction + 2,
             M68000.Family.Dbcc => instruction + 2 + (uint)(int)(short)initial.GetProperty("prefetch")[1].GetUInt32() + 2,
-            // `MOVEM`'s two indexed shapes are the third cited row and are not here yet: their fault is on
-            // the store's own state and our core's declaration for it is not the five-family helper, so the
-            // row needs its own trace before it can be graded against `instruction + 4`.
+            // `MOVEM`'s two indexed shapes are the third cited row and are not here yet: the fault is taken
+            // on a path where `FrameSavesOnFetch` has no effect (three placements tried, byte-identical
+            // results), so the row needs the entry's own route found before its counter can be graded.
             _ => null,
         };
 
