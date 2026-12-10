@@ -328,25 +328,6 @@ public sealed partial class M68000
 
     // ---- line 6: branches ------------------------------------------------------------------
 
-    SimTask Line6Async(ushort op)
-    {
-        // scripted (M68000.Scripts.cs): the two prologues bsrw1..bsrw3/bsri1..bsri3 take the
-        // displacement out of the queue itself or from the opcode, so the word form costs no read
-        // and the return address is latched after the pop (1 271 records wanted the target in the
-        // frame, and the six `BSR.w` records wanted the free extension word)
-        if (Decode.IsScriptedBranch(op)) { Claim("script:bsr"); return BranchSubroutineAsync(op); }
-
-        // the conditional branches are a script too (M68000.Scripts.cs): `bbci1`/`bbci2` for the byte
-        // form, `bbcw1`/`bbcw3`/`malw3` for the word one, and the taken arm's `bbci3` + `b`/`mmrw3`.
-        // The two are the whole line: `IsScriptedConditionalBranch` is every condition but `BSR`'s
-        if (Decode.IsScriptedConditionalBranch(op))
-        {
-            Claim("script:bcc");
-            return BranchAsync(op);
-        }
-
-        return default;
-    }
 
     // ---- lines 8 … D: the two-operand families ---------------------------------------------
 
