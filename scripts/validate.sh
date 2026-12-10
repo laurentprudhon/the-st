@@ -842,10 +842,13 @@ fi
 # ---- G8: the frame budget -----------------------------------------------------------------
 # Release, because a Debug frame carries the per-instant digest and the seven assertions: its wall
 # time is a measurement of the instruments (validation.md §2). The row is the mean wall time of one
-# frame against the 6.66 ms of the 20 ms budget — **3 x realtime**, a third of the frame (the owner's
-# word of 2026-12-05, "move the G8 gate to 6.66 ms (3 x realtime)"; the 6 ms of 2026-12-04 sat inside
-# this host's own load — the same tree reads 5.58 ms median quiet and 6.3–7.3 loaded; before it, 12 ms
-# (2026-12-03, #149), 11 ms (2026-12-01, #140) and 10 ms (#38's ruling of 2026-11-14)). The figure is
+# frame against the **7 ms** of the 20.032 ms VBL frame — the owner's word of 2026-12-10, "the G8 gate
+# is now 7 ms", 35 % of the frame, replacing 2026-12-05's "3 x realtime" third (6.66 ms on ADR 0001's
+# 20.000 ms frame, 6.677 on the VBL's). The change is #176's: that row's absolute half is a reading of
+# the host — three runs of one tree read −1.06 / +0.91 ms apart on a loaded box — so a bar 0.02 ms above
+# a host's own median grades the box and not the machine. Before 6.66: the 6 ms of 2026-12-04 sat inside
+# this host's own load (the same tree reads 5.58 ms median quiet and 6.3–7.3 loaded); before it, 12 ms
+# (2026-12-03, #149), 11 ms (2026-12-01, #140) and 10 ms (#38's ruling of 2026-11-14). The figure is
 # read from the run's own `frame_budget_ms`, never
 # spelled again here, so the row cannot disagree with the harness. It is reported with n, the host,
 # the core count, the pops and — beside them, never gated — the desktop window's own mean, because the
