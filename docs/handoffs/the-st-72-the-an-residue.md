@@ -1,5 +1,13 @@
 # `the-st` — `#72` the An residue: six families, 818 records, and the gate's re-cut finished
 
+> **Superseded the same day — `7a6c129`.** This brief's 818 records are zero: `CompareMemoryAsync`'s three
+> source commits now land after their access, and the correction's predicate is the record's own shape (an
+> exception was taken, and a register moved exactly two onto the odd address that faulted) rather than the
+> decode's size field. The corpus reads **317 492 / 317 500** with `T2 corrections 4 445`, and the eight
+> that remain are `MOVE.b (An)+, (An)+` — the same register on both operands, whose double step is the
+> corpus's and whose hardware value is not yet written down. Keep this file for the six families' shape and
+> the gate's mechanism; ignore its "next session" instructions.
+
 **The gate is red on `main` and this is why.** The owner's ruling of 2026-12-09 (`b259b98`, FINDINGS 97):
 a faulting word `(An)+` leaves the register where it stood; the corpus records MAME's stepped value, so the
 gate is re-cut **by rule** and the residue was named for the next session. It is 818 records in six files.
