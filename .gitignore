@@ -95,3 +95,6 @@ research/vendor/m68000/
 
 ## #170 wasm-boot: the publish output and the copied ROM stay out of the tree.
 tools/wasm-boot/artifacts/
+
+# the referee build (#72): fetched sources and g++ output, never committed
+tools/referee/
