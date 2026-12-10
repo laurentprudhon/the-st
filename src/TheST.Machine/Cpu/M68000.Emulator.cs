@@ -33,32 +33,56 @@ public sealed partial class M68000
     {
         readonly M68000 _cpu;
 
+        /// <summary>
+        /// "register — storage inside the CPU, named, not addressed through memory" (§0.2).
+        /// The instruments are none of the page's registers: this binds a set of views to the chip
+        /// they read, which is why the type sits inside `M68000` and its members are counts.
+        /// </summary>
         internal Instruments(M68000 cpu) => _cpu = cpu;
 
         /// <summary>One CPU clock is four ticks of the 32 MHz oscillator (ADR 0001) — the engine's unit.</summary>
         public const int TicksPerCpuClock = 4;
 
         // ---- the counters the Release boot reports and cpu-dissection reads by reflection ----------
-        /// <summary>Instructions retired.</summary>
+        /// <summary>
+        /// "one opcode word plus whatever extension words it needs" (§0.2).
+        /// Instructions retired.
+        /// </summary>
         public long Instructions { get; internal set; }
 
-        /// <summary>Bus cycles issued (one per transfer, as the pins see it).</summary>
+        /// <summary>
+        /// "one transfer on the bus: 4 clock periods, 8 states (S0–S7)" (§0.5).
+        /// Bus cycles issued (one per transfer, as the pins see it).
+        /// </summary>
         public long BusCycles { get; internal set; }
 
-        /// <summary>The internal clocks the core charged between bus cycles.</summary>
+        /// <summary>
+        /// "a microword occupies one microcycle, so a microinstruction costs two clocks" (§6.1).
+        /// The internal clocks the core charged between bus cycles.
+        /// </summary>
         public long InternalClocks { get; internal set; }
 
-        /// <summary>Interrupts taken (the level sampler's verdict, not the pin).</summary>
+        /// <summary>
+        /// "interrupts at or below the mask are ignored: level L is taken only if L > mask" (§0.4).
+        /// Interrupts taken (the level sampler's verdict, not the pin).
+        /// </summary>
         public long InterruptsTaken { get; internal set; }
 
-        /// <summary>Exception entries written.</summary>
+        /// <summary>
+        /// "any event that diverts the CPU to a fixed handler: reset, fault, trap, trace, interrupt" (§0.4).
+        /// Exception entries written.
+        /// </summary>
         public long Exceptions { get; internal set; }
 
-        /// <summary>A debug instruction hook: instant, opcode and the address it was read from.</summary>
+        /// <summary>
+        /// "trace — single-step mode: with T=1, an exception follows every instruction" (§0.4).
+        /// A debug instruction hook: instant, opcode and the address it was read from.
+        /// </summary>
         public Action<long, ushort, uint>? Observer { get; set; }
 
         // ---- the harness's diagnosis of a quiet machine ------------------------------------------
         /// <summary>
+        /// "the pin that stops the CPU at the end of the current bus cycle" (§0.4).
         /// Whether the chip stopped of its own accord. The part's own statement of the same fact is
         /// <see cref="Pins.HALT"/> held with the sequencer in its STOP state (ADR 0015 §1's table).
         /// </summary>
@@ -75,7 +99,10 @@ public sealed partial class M68000
             }
         }
 
-        /// <summary>Why it stopped, as the harness reports it — a string, not a latch.</summary>
+        /// <summary>
+        /// "the pin that stops the CPU at the end of the current bus cycle" (§0.4).
+        /// Why it stopped, as the harness reports it — a string, not a latch.
+        /// </summary>
         public string? HaltReason { get; private set; }
 
         // ---- the manual's state as text (§1.1) -------------------------------------------------
@@ -90,13 +117,17 @@ public sealed partial class M68000
         /// <summary>True between an instruction's decode and its closing steps.</summary>
         internal bool InInstruction;
 
-        /// <summary>The family of the instruction being executed, or null at a boundary (§1.1).</summary>
+        /// <summary>
+        /// "the first word of an instruction: which operation, which registers, which size, which operands" (§0.2).
+        /// The family of the instruction being executed, or null at a boundary (§1.1).
+        /// </summary>
         public M68000.Family? Family =>
             InInstruction && M68000.Decode.TryDecode(ExecutingWord, out M68000.Decoded decoded)
                 ? decoded.Family
                 : null;
 
         /// <summary>
+        /// "Extension words follow, in the order the operands are written" (§4).
         /// The instruction being executed, in the manual's own syntax — `"MOVE.W D0,(A1)+"` — or "—" at a
         /// boundary. Operands are composed from the encoding; a displacement or an immediate that lives
         /// in an extension word reads as `d16(An)` or `#…`, because the extension word is the queue's, not
@@ -115,7 +146,10 @@ public sealed partial class M68000
             }
         }
 
-        /// <summary>The bus cycle's state (§0.5, §8.2): `S0` idle, `S2` with the strobes asserted.</summary>
+        /// <summary>
+        /// "S2 — AS and the data strobes asserted, on the rising edge" (§8.2).
+        /// The bus cycle's state (§0.5, §8.2): `S0` idle, `S2` with the strobes asserted.
+        /// </summary>
         public string BusState => _cpu.Pads.AS ? "S2" : "S0";
 
         // `EntryStep` and `Interrupt` are the exception logic's reads and live beside it, in
@@ -123,8 +157,19 @@ public sealed partial class M68000
 
         // ---- the syntax (the manual's own spelling, tutorial §5) --------------------------------
 
+        /// <summary>
+        /// "size: 01 = byte, 11 = word, 10 = long" (§4).
+        /// The suffix the encode field spells in the manual's own syntax, for an instrument that prints
+        /// instructions; the memory forms' size 3 has no suffix and reads as the bare mnemonic.
+        /// </summary>
         static string SizeSuffix(int size) => size switch { 0 => ".B", 1 => ".W", 2 => ".L", _ => string.Empty };
 
+        /// <summary>
+        /// "An addressing mode is a rule for computing an effective address" (§3).
+        /// That rule, spelled out in the manual's syntax from the mode field alone: a register is
+        /// `D0`, an indirect mode is `(A0)`, and an extension word's own value reads as `d16(An)` or
+        /// `#…` because the queue holds it, not the opcode (§1.4).
+        /// </summary>
         static string Ea(int mode, int register) => mode switch
         {
             0 => $"D{register}",
@@ -146,6 +191,12 @@ public sealed partial class M68000
             _ => "?",
         };
 
+        /// <summary>
+        /// "Every instruction is one **opcode** word and, optionally, **extension words**" (§4).
+        /// The word back as one line of the manual's syntax: the family names the mnemonic, and the
+        /// switch below is §5's table read from the encoding's own fields (bits 11–9 the register,
+        /// 8–6 the destination's mode, 5–3 the source's).
+        /// </summary>
         static string Format(ushort opcode, M68000.Decoded d)
         {
             string name = d.Family.ToString().ToUpperInvariant();
@@ -262,6 +313,11 @@ public sealed partial class M68000
             }
         }
 
+        /// <summary>
+        /// "`cccc` is the 4-bit field shared by `Bcc`, `DBcc` and `Scc`" (§5.6).
+        /// The field's sixteen names from §5.6's table — and `RA`/`SR` for the two the page calls
+        /// always/never, which is how the manual writes them on a `Bcc` and an `Scc`.
+        /// </summary>
         static string ConditionName(int condition) => condition switch
         {
             0x2 => "HI", 0x3 => "LS", 0x4 => "CC", 0x5 => "CS", 0x6 => "NE", 0x7 => "EQ",
@@ -279,6 +335,7 @@ public sealed partial class M68000
         internal string? LastDispatch;
 
         /// <summary>
+        /// "All three function codes are driven, so a slave can tell a program fetch from a data access and a supervisor access from a user one" (§8.1).
         /// Every bus cycle the core performs, as the corpus's own <c>transactions</c> record it —
         /// write?, function code, address, data. It exists so the core's cycle list can be printed
         /// beside a record's reference trace (ADR 0009 §4's revision: that trace is the bar).
@@ -286,32 +343,49 @@ public sealed partial class M68000
         public Action<bool, int, uint, ushort>? CycleObserver { get; set; }
 
         /// <summary>
+        /// "Wait states stretch the current microword, not a separate counter" (§6.1).
         /// Every internal clock the core charges, in order with its bus cycles. The corpus states the
         /// same thing as its <c>["n", cycles]</c> transactions, so this is what makes the *placement*
         /// of the internal work comparable, not only its total.
         /// </summary>
         public Action<int>? ClockObserver { get; set; }
 
-        /// <summary>The group-0/1 frame's saved program counter candidates, written at an entry.</summary>
+        /// <summary>
+        /// "exception entry adds the two stacked words and the vector fetch" (§9).
+        /// The group-0/1 frame's saved program counter candidates, written at an entry: this column
+        /// and the three below it are the frame's candidates, each read from its own latch — `PC`,
+        /// the fetch pointer, the counter — which is how which word the frame saves gets graded.
+        /// </summary>
         public uint LastFramePc { get; internal set; }
 
         public uint LastFrameFetchPointer { get; internal set; }
 
         public uint LastFramePcCounter { get; internal set; }
 
-        /// <summary>`AT` — the instruction's own address (the temporary the decode declared), not the
-        /// address of the word in `IR`: #87 moved the reading with the register.</summary>
+        /// <summary>
+        /// "the address pushed by an exception is the address of the instruction after the one running
+        /// — except on a fault, where it is the faulting instruction" (§1.4).
+        /// `AT` — the instruction's own address (the temporary the decode declared), not the
+        /// address of the word in `IR`: #87 moved the reading with the register.
+        /// </summary>
         public uint LastFrameIrAddress { get; internal set; }
 
-        /// <summary>Whether the instruction had fetched a word of its own, and whether its trailing fetch ran.</summary>
+        /// <summary>
+        /// "the address pushed by an exception is the address of the instruction after the one running — except on a fault, where it is the faulting instruction" (§1.4).
+        /// Whether the instruction had fetched a word of its own, and whether its trailing fetch ran.
+        /// </summary>
         public bool LastFrameRefetched { get; internal set; }
 
         public bool LastFrameTrailing { get; internal set; }
 
-        /// <summary>The vector whose frame was written (2/3 are the group-0 frames).</summary>
+        /// <summary>
+        /// "the index selecting one vector; its address is number × 4" (§0.4).
+        /// The vector whose frame was written (2/3 are the group-0 frames).
+        /// </summary>
         public int LastFrameVector { get; internal set; }
 
         /// <summary>
+        /// "exception entry, in the order the part performs it" (§6).
         /// Every step of an exception entry, in order, as the entry's own states name them — the
         /// `--trace` witness for the entry (§1.1). `internal`, so ADR 0015 §1's surface does not grow.
         /// </summary>
@@ -320,6 +394,7 @@ public sealed partial class M68000
     }
 
     /// <summary>
+    /// "Those 18 longwords and the SR are the whole CPU state" (§1.1).
     /// The emulator's view of this chip (ADR 0015 §1, §6): `cpu.Emulator.BusCycles`. The nested type is
     /// a *place*, so it is reached through this accessor — named <c>Emulator</c> because C# will not let
     /// a member and a nested type carry one name (CS0102), and because this is the emulator's face, not
@@ -328,6 +403,7 @@ public sealed partial class M68000
     public Instruments Emulator { get; }
 
     /// <summary>
+    /// "The top nibble of the opcode word selects the family, so a decoder starts there" (§10).
     /// Records the dispatch path that claimed the current word (§89's decode golden). One call per
     /// claim, from the dispatch itself — the three top-level script tests, the line's `case`, and the
     /// script a handler hands the word to. `[Conditional("DEBUG")]` erases the call in Release, and
