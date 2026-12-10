@@ -1343,6 +1343,74 @@ public sealed partial class M68000 : Chip
         _ = Run();
     }
 
+    // ---- the boundary: the instruction, and the entry it takes ----------------------------
+    //
+    // The chip's loop is `Run`, and the step it takes at every boundary is these two: the
+    // instruction's own entry (`Emulator.ExecutingWord`/`InInstruction`, the instruments' seam)
+    // and the dispatch, which is the decode's answer read as a switch (#201).
+
+    SimTask ExecuteAsync(ushort op)
+    {
+        Emulator.ExecutingWord = op;
+        Emulator.InInstruction = true;
+        return DispatchInstruction(op);
+    }
+
+    SimTask DispatchInstruction(ushort op)
+    {
+        // The boundary's answer is the decode's (#201): `Decode.EntryOf` is the `A0`/`A1` selection,
+        // the three word-form tests and the line switch, in the part's order — its own comment says
+        // why that order stands. Each arm's `Claim` is the golden's handler column, byte for byte the
+        // string the chain wrote when it stood here (`Claim` is `[Conditional("DEBUG")]`, so the
+        // Release loop and ADR 0015 §1's surface are both untouched).
+        switch (Decode.EntryOf(op))
+        {
+            // **A word no A1 term claims is not an instruction** (#154). The part raises vector 4 at the
+            // decode — `S_ILLEGAL` is a branch to the exception's first state, before any family state,
+            // so an encoding whose effective-address class the operation's term list does not carry
+            // never reaches a script. This core used to name such a word a family and run it (FINDINGS
+            // row 92: `0x8180` `OR.l D0,A0` came back from the ALU script with nothing on the wire).
+            // `$A` and `$F` arrive here too: the decode answers `Illegal` for both, so the dispatch's
+            // two exception arms of the old switch were words that never reached them.
+            case Decode.Entry.Trap:
+                Claim("trap:ioc");
+                RaiseException((int)Decode.Vector(op));
+                return default;      // no family state runs: the boundary takes the request
+
+            // The *word* forms of the two-operand ALU families — with line 0's word immediates and line
+            // 5's word quicks, which share their tails — are one script block (M68000.Scripts.cs), and
+            // they are dispatched here rather than in the line handlers: a word form's opmode field
+            // carries the size bits, so `IsScriptedAluWord` is a test every one of the five line
+            // handlers would repeat, and each of them is full of neighbours (DIVU, MULU, CMPM, SBCD)
+            // that share an opmode with it.
+            case Decode.Entry.AluWord: Claim("alu-word"); return AluWordAsync(op);
+            case Decode.Entry.ImmediateWord: Claim("immediate-word"); return ImmediateWordAsync(op);
+            case Decode.Entry.QuickWord: Claim("quick-word"); return QuickWordAsync(op);
+
+            // §89's golden reads the path the word actually takes, and it is written here, by the
+            // dispatch itself: the entry above, then this line's own claim, then whichever script the
+            // handler hands the word to (each `script:` claim below overwrites the line's).
+            case Decode.Entry.Line0: Claim("line:0"); return Line0Async(op);
+            case Decode.Entry.MoveByte: Claim("line:1"); return MoveAsync(op, 0);
+            case Decode.Entry.MoveLong: Claim("line:2"); return MoveAsync(op, 2);
+            case Decode.Entry.MoveWord: Claim("line:3"); return MoveAsync(op, 1);
+            case Decode.Entry.Line4: Claim("line:4"); return Line4Async(op);
+            case Decode.Entry.Line5: Claim("line:5"); return Line5Async(op);
+            case Decode.Entry.Line6: Claim("line:6"); return Line6Async(op);
+            // line 7 is MOVEQ whole: the family is its own script (`IsScriptedMoveQuick`)
+            case Decode.Entry.MoveQuick: Claim("line:7"); Claim("script:moveq"); return MoveQuickAsync(op);
+            case Decode.Entry.Line8: Claim("line:8"); return Line8Async(op);
+            case Decode.Entry.Line9: Claim("line:9"); return Line9Async(op);
+            case Decode.Entry.LineB: Claim("line:b"); return LineBAsync(op);
+            case Decode.Entry.LineC: Claim("line:c"); return LineCAsync(op);
+            case Decode.Entry.LineD: Claim("line:d"); return LineDAsync(op);
+            // line E is the shifts and nothing else (`IsScriptedShift`)
+            case Decode.Entry.Shift: Claim("line:e"); Claim("script:shift"); return LineEAsync(op);
+
+            default: return default;   // the enum has no other member
+        }
+    }
+
     async SimTask Run()
     {
         await ResetSequenceAsync();
