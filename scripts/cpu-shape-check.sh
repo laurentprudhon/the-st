@@ -229,12 +229,28 @@ EXPECT_MAME_FILES=127
 # boundary 24 ticks shorter, which is the 448 896-tick wake and not a guest event. The parent reproduces
 # #182's bar exactly on this host (`65a4ca59… / dc2c47a1…`, 30 768 637 batches), so the difference is this
 # landing's and nothing else.
-EXPECT_DIGEST=5d3389ce
-EXPECT_STREAM=05ff0dc3
+# **Re-blessed 2026-12-09** for #165 ("bless the #165 folds", the owner's word) — the System Control Unit
+# decodes `$FF8A00–$FF8A3F` to U101 instead of faulting, so TOS's detection succeeds and the AES draws
+# with the blitter. **Both folds moved, and the stream with them** — where #184's only moved the digest,
+# this changes the guest's own bus activity: one fewer bus fault (16 → 15), the bus-error frame not
+# walked, and the blits that frame used to replace.
+#   colour  **4c060260… / 59ceddae…**, frames_run 1 177, desktop executed **786** (unmoved), paint 1 027,
+#           7 330 486 instructions (−2 348), 17 813 041 bus cycles (−2 256), 26 332 118 batches,
+#           blitter **5 transfers / 400 accesses / 10 grants / 5 yields**, exceptions 11 470 → 11 476
+#   mono    **b60344df… / b475e68b…**, frames_run 1 163, desktop executed **776** (unmoved), paint 1 013,
+#           7 161 153 instructions (−1 627), 17 657 554 bus cycles, 30 766 081 batches, blitter 2 transfers
+# The picture is the witness, and it is why this bless is safe: `boot --frame-out` on both sides gives
+# 840 × 284, sha256 **`0caf2a5b…` on each — 0 of 238 560 pixels differ**. The AES's drawing *by U101* is
+# the desktop the CPU drew, so the pair moved by a different route to the same frame.
+# The witness golden moved too: `boot-scu-wakes.txt` 4 042 404 → **4 042 403** wakes, top rung
+# `5d6f8bc2…` → **`97f24a82…`** (the ladder agreed to 1 frame and first moved at 3); the scripted shas
+# did not move at all, and the one wake is the exception frame's bus write that no longer happens.
+EXPECT_DIGEST=4c060260
+EXPECT_STREAM=59ceddae
 EXPECT_DESKTOP=786
 # The mono fold's bar: the SM124 tube, `boot --monitor mono`. Same shape, its own numbers.
-EXPECT_MONO_DIGEST=e0b21e33
-EXPECT_MONO_STREAM=dc2c47a1
+EXPECT_MONO_DIGEST=b60344df
+EXPECT_MONO_STREAM=b475e68b
 EXPECT_MONO_DESKTOP=776
 G8_SLACK=0.3
 # The owner's word of 2026-12-09, on #87: "raise the G8 bar to 7 ms". That #87's run read 6.89 ms with its

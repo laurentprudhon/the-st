@@ -64,8 +64,9 @@ it asked for and `tas $FF8A3C` reads the live status byte — which is exactly E
 > landed with the engine, and `check-blitter` grades both halves: a word register's byte write is
 > dropped, the four byte fields take their own, and the status byte answers a byte read.
 
-`$FF8A3E`/`$FF8A3F` are not registers. The block that `$FF8A00`–`$FF8A3F` faults on today is the decode
-window, not the map — and inside the window the die's last select answers zero (`4'hF: ioOut = '0`).
+`$FF8A3E`/`$FF8A3F` are not registers. The decode window that refused `$FF8A00`–`$FF8A3F` until 2026-12-09
+(#165) is gone — the block answers from the register file — and inside the window the die's last select
+answers zero (`4'hF: ioOut = '0`).
 
 ## 3. The register file
 
@@ -179,6 +180,27 @@ mask, the last word of every line is B5, a diagonal edge is the skew.
 > `check-scu-trace`'s absence probe names this range and asserts a bus fault, so it must be re-pointed
 > at a range that is still empty. And the boot pair **will move**: a detection that succeeds is a guest
 > taking a different path, and the pair is re-blessed after the owner's eyes, not before.
+
+> **Landed 2026-12-09 (#165), and what the flip cost.** The branch is gone; U101 answers `$FF8A00–$FF8A3F`
+> and counts every access through the door (`RegisterAccesses`). The guest's behaviour differs **at the
+> detection and nowhere else**: TOS's `_check_read_byte` (`$E00C44`) no longer faults, `_has_blitter`
+> becomes 1, the VDI takes its no-HOG start and the AES's text and icons are drawn by the blitter —
+> **5 transfers, 400 accesses, 10 grants, 5 yields** in the colour boot, 2 transfers on the mono tube.
+> Costs: one fewer bus fault (16 → 15), the bus-error frame not walked (2 348 fewer instructions, 2 256
+> fewer bus cycles), and six more exceptions — the `INT` level (BINT through `GPIP3`) once per transfer
+> plus one. The witness held: `boot --frame-out` on both sides is 840 × 284 with the same sha256,
+> **0 of 238 560 pixels differ** — the AES's drawing by U101 *is* the desktop the CPU drew, which is the
+> evidence that the loop, the masks and the LOP agree with the die over these transfers. The absence probe
+> moved from `$FF8C00` (which answers: it is inside the Shifter/DMA window) to `$FF9600`, and
+> `boot-scu-wakes` was re-blessed with the pair: 4 042 404 → 4 042 403 wakes, top rung
+> `5d6f8bc2…` → `97f24a82…`.
+>
+> **One defect the flip found, in U101's own loop.** `Run()` drains `Wires.Bus` before it reads its
+> command, so the first blit after an idle period asked a cursor 301 645 records behind the ring
+> (assertion 8, `cursor 137 589 565` against `137 891 210`) — no boot had ever reached the path, because
+> no boot had ever blitted. An idle part has no window open (`Start` re-anchors the cursor at the `BUSY`
+> write), so the leftover cursor is a number the next `Start` overwrites; the fix is that one branch, and
+> it is the flip's first commit.
 
 ## 8.1 As built (#164), and the choices the code had to make
 
