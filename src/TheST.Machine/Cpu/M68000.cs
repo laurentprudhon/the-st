@@ -30,10 +30,9 @@ public sealed partial class M68000 : Chip
 
     // ---- the prefetch queue's position (ADR 0009 §4) --------------------------------------
     // An instruction's extension words come out of the queue and what it fetches is its own word
-    // count, so the queue's head trails the pipeline's position by a word. The position is **derived**
-    // (`FetchPosition`/`BoundaryPosition`, M68000.ControlStores.cs) from the word the instruction
-    // consumes next and the queue's fill; `_at` (Registers) is the instruction's own address, which the
-    // decode declares at the boundary, and nothing else writes it but the states that latch a position.
+    // count, so the queue's head trails the adder by a word. The position is **derived**
+    // (`BoundaryPosition`, M68000.ControlStores.cs) from the adder the read leaves, and `_at`
+    // (Registers) is the instruction's own address, which the decode declares at the boundary.
 
 
     // The instruction's own address is not a field: `AT` is the address temporary the die's boundary
@@ -244,8 +243,9 @@ public sealed partial class M68000 : Chip
     }
 
     /// <summary>
-    /// PC is "the next instruction word to be fetched" (§1.4) — the address adder's value at a boundary.
-    /// It is written only at one: an instruction's own prefetches move the counter inside the core.
+    /// PC is "the next instruction word to be fetched" (§1.4) — the address adder's value, which every
+    /// program read issues at and moves by two (#195). It is the surface's view of `AU`, so at a boundary
+    /// it names the read past the two words the queue already holds.
     /// </summary>
     public uint PC { get => _au; set => _au = value; }
 
@@ -771,12 +771,12 @@ public sealed partial class M68000 : Chip
     // ---- the instruction stream: the prefetch queue of ADR 0009 §4 -------------------------
 
     /// <summary>
-    /// The pipeline's prefetch: the word behind the queue's head, read <em>now</em> — inside an idle
-    /// clock of the instruction's own body — instead of when the instruction next consumes a word.
-    /// One read, and the queue's slot is then full, so the instruction's later fetch takes the word
-    /// without a bus cycle of its own: the count per instruction is unchanged, the <em>placement</em>
-    /// is the hardware's, and it is what a MAME-true exception frame saves (the position the fetch
-    /// moved to, `FetchPosition`).
+    /// The pipeline's prefetch: the next word, read <em>now</em> — inside an idle clock of the
+    /// instruction's own body — instead of when the instruction next consumes a word.
+    /// One read at the adder, and the adder moves with it (#195): the queue's slot is then full, so the
+    /// instruction's later fetch takes the word without a bus cycle of its own — the count per
+    /// instruction is unchanged, the <em>placement</em> is the hardware's, and it is what a MAME-true
+    /// exception frame saves (the position the fetch moved to, the adder).
     /// </summary>
     async SimTask PrefetchAsync()
     {
@@ -785,12 +785,9 @@ public sealed partial class M68000 : Chip
             return;
         }
 
-        uint address = FetchPosition;
-        // `roml1` says `m_pc = m_au`: the die's adder holds the address it is about to read. On this
-        // tree the adder is the consumption counter (it names the word the instruction takes next),
-        // so the position is the derivation — `FetchPosition` — and the copy is `CopyAuToPc()`'s
-        // statement with that value. Leaving the adder itself at the access is what the AU/PC split
-        // still owes (#87's last step, bounded by the two measurements in the plan's §8).
+        uint address = _au;
+        // `roml1` says `m_pc = m_au`: the die's adder holds the address it is about to read, which is
+        // this tree's `_au` since #195 — the copy is the die's statement, not a derivation.
         CopyAuToPc(address);
         // the bus is owned in turns: AS stays negated while a grant is out (ADR 0019 §4)
         if (!Arbitration.OwnsBus)
@@ -816,6 +813,7 @@ public sealed partial class M68000 : Chip
 
         _irc = result.Data;
         _ircValid = true;
+        _au += 2;                                 // the read moves the adder
     }
 
     /// <summary>
@@ -871,7 +869,7 @@ public sealed partial class M68000 : Chip
         // (#62's rule, which #70 re-paid for once: two hops here cost 0.95 ms of the frame)
         if (!_ircValid)
         {
-            uint address = FetchPosition;
+            uint address = _au;                       // the adder holds the access's address (#195)
 
             // the bus is owned in turns: AS stays negated while a grant is out (ADR 0019 §4)
             if (!Arbitration.OwnsBus)
@@ -883,6 +881,7 @@ public sealed partial class M68000 : Chip
             {
                 await ClocksAsync(4);
                 _faultIsFetch = true;
+                if (!_frameFetchPcDeclared) FrameSavesOnFetch(_au - 2);
                 return 0;
             }
             await WaitFor(long.MaxValue, Wires.Answer, _answerSeq);
@@ -890,17 +889,18 @@ public sealed partial class M68000 : Chip
             if (result.Faulted)
             {
                 _faultIsFetch = true;
+                if (!_frameFetchPcDeclared) FrameSavesOnFetch(_au - 2);
                 return 0;
             }
 
             _irc = result.Data;
             _ircValid = true;
+            _au += 2;                                 // the read moves the adder
         }
 
         ushort word = _ir;
         _ir = _irc;
         _ircValid = false;
-        AuPlusTwo();
         return word;
     }
 
@@ -929,15 +929,15 @@ public sealed partial class M68000 : Chip
         // `MOVE` destination above is the other branch, and its two reads are that class's own.
         //
         //   ours: the own work charged first (`ClocksAsync(_own)`) is not a state — it is #94's clock
-        //   table's residue, spent before the read. `b`'s `m_au = m_au + 2` is the loop's decode step
-        //   (`Run`'s `AuPlusTwo`), so it is not here. And the two queue copies are taken after the
-        //   read because the read is what fills `_irc`: a script whose own state *is* the read calls
-        //   this helper itself (`nnml1`/`morl1`, and the `MOVE` store that issues it before its
-        //   write), and then the pair's read is already spent and only the copies run. And a `MOVE`
-        //   long destination's own closing read is one of three states — `rmrl3` for a source that
-        //   took no bus cycle, `mmrw2`+`mmrw3` for the absolute-long class, `mmiw2` for `(An)+` — so
-        //   `rmrl3` is named here as well as in `WriteMoveAsync`, where its `sr_nz_u` runs: two
-        //   methods, so the checker's order test leaves it out (its position says nothing).
+        //   table's residue, spent before the read. `b`'s `m_au = m_au + 2` is the read's own advance
+        //   (the adder moves here since #195, not in the loop), so it is not spelled again. And the two
+        //   queue copies are taken after the read because the read is what fills `_irc`: a script whose
+        //   own state *is* the read calls this helper itself (`nnml1`/`morl1`, and the `MOVE` store that
+        //   issues it before its write), and then the pair's read is already spent and only the copies
+        //   run. And a `MOVE` long destination's own closing read is one of three states — `rmrl3` for a
+        //   source that took no bus cycle, `mmrw2`+`mmrw3` for the absolute-long class, `mmiw2` for
+        //   `(An)+` — so `rmrl3` is named here as well as in `WriteMoveAsync`, where its `sr_nz_u` runs:
+        //   two methods, so the checker's order test leaves it out (its position says nothing).
         //
         //   `rmrl3` is a `MOVE` long destination's own closing read (a source that took no bus cycle)
         //   and `rrgl2` the register destination's — each named in `WriteMoveAsync`/case 0 too, where
@@ -955,7 +955,7 @@ public sealed partial class M68000 : Chip
                 _trailingFetched = true;
                 if (!_ircValid)
                 {
-                    uint address = FetchPosition;
+                    uint address = _au;
                     CopyAuToPc(address);
                     // the bus is owned in turns: AS stays negated while a grant is out (ADR 0019 §4)
                     if (!Arbitration.OwnsBus)
@@ -980,6 +980,7 @@ public sealed partial class M68000 : Chip
                         {
                             _irc = result.Data;
                             _ircValid = true;
+                            _au += 2;                 // the read moves the adder
                         }
                     }
                 }
@@ -1007,7 +1008,8 @@ public sealed partial class M68000 : Chip
 
         // the pair's prefetch-first, when the class ran it, has already paid one of the two. What the
         // closing steps read are the stream's own next two words: the class consumed two words with one
-        // read (`_queueShort`), so the queue is a word short and `_au` names the next opcode itself.
+        // read (`_queueShort`), so the queue is a word short and the adder names the next opcode — the
+        // first of the two closing reads — itself.
         //
         //   ours: the class's second read is `malw3` — the state is `RefillAsync`'s too (a transfer's
         //   first read at its target), so it is named in both places and the order test leaves it out.
@@ -1023,7 +1025,7 @@ public sealed partial class M68000 : Chip
             return;
         }
 
-        ushort second = await ReadQueueWordAsync(_au + 2);
+        ushort second = await ReadQueueWordAsync(_au);
         if (_busFaulted)
         {
             return;
@@ -1076,8 +1078,8 @@ public sealed partial class M68000 : Chip
             return;
         }
 
-        uint address = FetchPosition;
-        CopyAuToPc(address);                      // m_pc = m_au, the adder's position derived — see PrefetchAsync
+        uint address = _au;
+        CopyAuToPc(address);                      // m_pc = m_au, the adder's own value (#195)
 
         // the bus is owned in turns: AS stays negated while a grant is out (ADR 0019 §4)
         if (!Arbitration.OwnsBus)
@@ -1101,6 +1103,7 @@ public sealed partial class M68000 : Chip
 
         _irc = result.Data;
         _ircValid = true;
+        _au += 2;                                 // the read moves the adder
     }
 
     /// <summary>
@@ -1177,7 +1180,9 @@ public sealed partial class M68000 : Chip
 
         _ir = r2.Data;
         _ircValid = false;
-        _au = target;
+        // the boundary convention: the refill's two reads are the target's word and the word behind it,
+        // so the adder names the read past them (#195)
+        _au = target + 4;
     }
 
     /// <summary>
@@ -1202,9 +1207,9 @@ public sealed partial class M68000 : Chip
 
         _ircValid = false;
 
-        // the boundary convention: `_au` is the address of the opcode the queue has fetched, and the
-        // loop's own decode step is what advances it past that word
-        _au = target;
+        // the boundary convention: `_au` is the read past the target's two words — the opcode is at
+        // `target` and its trailing word at `target + 2` (#195)
+        _au = target + 4;
     }
 
     async SimTask<uint> FetchLongAsync()
@@ -1254,16 +1259,16 @@ public sealed partial class M68000 : Chip
         //              m_au = merge_16_32(high16(m_at), m_dbin); alu_and(m_da[ry], 0xffff); sr_nzvc()
         //              read at m_aob                                                                  4
         uint low = _ir;
-        AuPlusTwo();               // the low word is consumed here, not by a pop of its own
         _queueShort = true;
         return (high << 16) | low;
     }
 
     /// <summary>
-    /// One read of the instruction stream at <paramref name="address"/>, returned rather than queued: a
-    /// control transfer's later extension words (<c>jmal2</c>, read at the position) and the closing steps
-    /// of an instruction whose queue holds its own consumed words (the absolute-long pair, read at the
-    /// stream's own next two addresses) use it, so there is nothing to shift.
+    /// One read of the instruction stream at the adder, returned rather than queued: a control
+    /// transfer's later extension words (<c>jmal2</c>) and the closing steps of an instruction whose
+    /// queue holds its own consumed words (the absolute-long pair) use it, so there is nothing to shift.
+    /// The read moves the adder by two (#195), and a fault does not — the state's read is what the die's
+    /// `m_au = m_au + 2` follows.
     /// </summary>
     async SimTask<ushort> ReadQueueWordAsync(uint address)
     {
@@ -1288,6 +1293,7 @@ public sealed partial class M68000 : Chip
             return 0;
         }
 
+        _au = address + 2;                         // the read moves the adder
         return result.Data;
     }
 
@@ -1310,7 +1316,9 @@ public sealed partial class M68000 : Chip
         }
 
         // Cwik's prefetch initialisation: the first instruction's opcode and the word behind it, which
-        // makes the reset sequence six bus cycles rather than the vector's four (ADR 0009 §5)
+        // makes the reset sequence six bus cycles rather than the vector's four (ADR 0009 §5). The two
+        // reads leave the adder on the word past them (#195): `IRD` is the opcode at `_au − 4` and `IR`
+        // the word behind it at `_au − 2`.
         _ird = await ReadProgramAsync(_au);
         if (!_busFaulted)
         {
@@ -1323,6 +1331,7 @@ public sealed partial class M68000 : Chip
             return;
         }
 
+        _au += 4;
         _ircValid = false;
         _busFaulted = false;
     }
@@ -1353,11 +1362,10 @@ public sealed partial class M68000 : Chip
             // the opcode is in the decode register — the queue fetched it before the instruction
             // started, so decoding costs no bus cycle of its own
             ushort opcode = _ird;
-            AuPlusTwo();
             // the instruction's own address, declared where the die's entry states declare it
-            // (`m_at = m_au`): `AU` is the next opcode's address at the boundary, so one word back is
-            // the word `IRD` holds. Every later reading of `AT` in this instruction is this value
-            // unless a state latches its own (`AtEqualsAu`) — #87
+            // (`m_at = m_au`): the adder is four bytes past the opcode at the boundary, so `IRD` is the
+            // word at `_au − 4`. Every later reading of `AT` in this instruction is this value unless a
+            // state latches its own (`AtEqualsAu`) — #87, and the decode no longer steps the adder (#195)
             AtEqualsConsumed();
             _flowTransferred = false;
             _trailingFetched = false;
@@ -1386,7 +1394,7 @@ public sealed partial class M68000 : Chip
             // the decode's own write: the three encoding fields into the FTU (`A2`/`A3`'s terms over
             // `IRD`), so every script below reads the field instead of re-shifting the opcode
             SetFtu(opcode);
-            Emulator.Observer?.Invoke(Clock, opcode, _au - 2);
+            Emulator.Observer?.Invoke(Clock, opcode, _at);
             await ExecuteAsync(opcode);
 
             // the boundary's own selection (§7): `A0` replaces `A1` when the script raised an exception,
@@ -1411,9 +1419,9 @@ public sealed partial class M68000 : Chip
                 continue;
             }
 
-            // the boundary's own sample of the queue: `_au` is the next opcode's address and
-            // `BoundaryPosition` the word past the one behind it, so the two name the pipeline's depth
-            // for *every* record, not only the faulting ones (#87's derivation reads it)
+            // the boundary's own sample of the queue: the adder is the next read, `BoundaryPosition` the
+            // position the record's seam reports, so the two name the pipeline's depth for *every*
+            // record, not only the faulting ones (#87's derivation reads it)
 #if DEBUG
             Emulator.LastFramePcCounter = _au;
             Emulator.LastFrameFetchPointer = BoundaryPosition;
@@ -1424,10 +1432,11 @@ public sealed partial class M68000 : Chip
 
             // the prefetch's own address error: the word the queue fetched after the instruction
             // landed on an odd program counter (a branch or a jump to an odd address)
-            if ((_au & 1) != 0)
+            if (((_au - 4) & 1) != 0)
             {
                 _faultIsFetch = true;
-                await TakeFaultAsync(_au, true);
+                if (!_frameFetchPcDeclared) FrameSavesOnFetch(_au - 4);
+                await TakeFaultAsync(_au - 4, true);
                 continue;
             }
 
@@ -1438,12 +1447,12 @@ public sealed partial class M68000 : Chip
             _tpend = T;
             if (_tpend)
             {
-                RaiseException((int)Decode.ExceptionVector.Trace);
+                RaiseException((int)Decode.ExceptionVector.Trace, returnPc: _au - 4);
                 await TakePendingExceptionAsync();
                 continue;
             }
 
-            await CheckInterruptAsync();
+            await CheckInterruptAsync(returnPc: _au - 4);
         }
     }
 
@@ -1476,7 +1485,7 @@ public sealed partial class M68000 : Chip
             await ServeBusWhileStoppedAsync();
 
             _stopped = false;
-            if (await CheckInterruptAsync(Clock))
+            if (await CheckInterruptAsync(Clock, returnPc: _au))
             {
                 return;
             }

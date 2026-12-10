@@ -631,7 +631,7 @@ public sealed partial class M68000
         // the refill marks the flow transferred — 1 199 + 1 293 + 1 278 supervisor records were exactly
         // 4 clocks short with a single trailing fetch.
         await ClocksAsync(clocks);
-        await RefillAsync(_au);
+        await RefillAsync(ConsumedAddress + 2);
     }
 
     // ---- line 4 ----------------------------------------------------------------------------

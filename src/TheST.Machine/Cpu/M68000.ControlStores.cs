@@ -16,7 +16,7 @@ namespace TheST.Machine.Cpu;
 /// instruction stream's three reads (<c>FetchAsync</c>, <c>TrailingFetchAsync</c>, <c>RefillAsync</c>).
 /// A statement from this block is a microstate; it never computes a value.</item>
 /// <item><b>NanoStore</b> — the datapath half: the transfers between the register file and the ALU, the
-/// AU's constant select (<c>AuPlusTwo</c> and friends), the ALU mode and its flag update
+/// AU's constant select (<c>AuPlus</c> and friends), the ALU mode and its flag update
 /// (<c>SetNzvc</c>, <c>SetAddFlags</c>), the size masks, and the sixteen-bit ALU of the variable-time
 /// families. A statement from this block is one nanoword's worth of work.</item>
 /// </list>
@@ -241,9 +241,9 @@ public sealed partial class M68000
     /// which is the whole rule: an extension word the queue already holds is not an access, so it does
     /// not move the register.
     /// <para>
-    /// The address is handed in because on this tree the adder is the consumption counter rather than the
-    /// access's address: `FetchPosition` derives the position from it and the queue's fill, and the value
-    /// copied is the die's — the address the access will read (#87).
+    /// The position handed in is the adder itself — <c>_au</c> names the address the read is about to
+    /// use (#195's invert: every access is issued at <c>_au</c> and moves it by two), so a fetch state's
+    /// copy is the die's statement and not a derivation.
     /// </para>
     /// </summary>
     void CopyAuToPc(uint position) => FrameSavesOnFetch(position);
@@ -254,13 +254,11 @@ public sealed partial class M68000
     /// counter, which is why a group-0 frame's depth is decided per script and not by an expression on
     /// the queue: a state that merely pops a word (<c>adsl1</c>, <c>aixw2</c>) does not move it.
     /// <para>
-    /// The position handed over is <see cref="FetchPosition"/> — the derivation — because on this tree
-    /// the adder is the consumption counter between states rather than the access's address. The atom is
-    /// here so that every script state which begins a prefetch says so in one place, and so that the day
-    /// the adder itself holds the access (#87's AU/PC split) this method is the die's bare copy.
+    /// The atom is here so that every script state which begins a prefetch says so in one place, and
+    /// the position is the adder itself — the address the read is about to use (#195).
     /// </para>
     /// </summary>
-    void BeginFetchState() => CopyAuToPc(FetchPosition);
+    void BeginFetchState() => CopyAuToPc(_au);
 
     /// <summary>
     /// Where MAME's <c>m_pc</c> stands when the fetch that is about to happen faults, for the group-0 frame
@@ -291,19 +289,19 @@ public sealed partial class M68000
     /// refill the slot behind it — the fetch that refill would issue is the one the transfer abandons. That
     /// is why <c>JMP (d16,An)</c> is <c>n2 r r</c> in the corpus's traces (two reads, at the target) where a
     /// fall-through instruction of the same shape reads a third, and why `BSR.w` is 18 clocks like `BSR.b`.
-    /// Each word past the first is one read at the fetch pointer (<c>jmal1</c>, <c>jmal2</c>).
+    /// A pop is not an access, so it does not move the adder: the next word past the first is one read at
+    /// the adder (<c>jmal1</c>, <c>jmal2</c>), and that read is what advances it.
     /// </summary>
     async SimTask<ushort> JumpWordAsync(int index)
     {
         if (index > 0)
         {
-            return await ReadQueueWordAsync(FetchPosition);
+            return await ReadQueueWordAsync(_au);
         }
 
         ushort word = _ir;
         _ir = _irc;
         _ircValid = false;
-        _au += 2;
         _freePop = true;
         return word;
     }
@@ -405,20 +403,16 @@ public sealed partial class M68000
     static uint ConstInstructionSize(int index, int size) =>
         (uint)(size == 0 && index == 7 ? 2 : SizeBytes(size));
 
-    /// <summary>`AU ← AU + 2` — the ROM's `+2` entry: the adder advancing past one word (tutorial §1.4's next
-    /// fetch). Kept as its own name because that is how the five scripts that step a word read.</summary>
-    void AuPlusTwo() => AuPlus(AuConstant.PlusTwo);
-
     /// <summary>`AU ← AT` — the adder taking the address temporary (a jump's target, a refill).</summary>
     void AuEqualsAt() => _au = _at;
 
     /// <summary>
-    /// `m_at = m_au` at an instruction's first state: `AU` is the next opcode's address at the
-    /// boundary, so the temporary takes the instruction's own address — the die's entry states
-    /// (`mulr1`, `srrw1`, `rset1`) all begin with it, and it is what a group-1/2 frame's "instruction's
-    /// own address" and every PC-relative base read (#87).
+    /// `m_at = m_au` at an instruction's first state: the decode latches the instruction's own address,
+    /// which is four bytes behind the adder at the boundary — `IRD` holds the opcode at <c>_au − 4</c> and
+    /// <c>IR</c> the word behind it at <c>_au − 2</c> (#195; the die's entry states all begin with it, and
+    /// it is what a group-1/2 frame's "instruction's own address" and every PC-relative base reads).
     /// </summary>
-    void AtEqualsConsumed() => _at = _au - 2;
+    void AtEqualsConsumed() => _at = _au - 4;
 
     /// <summary>
     /// `AT ← AU` — the address temporary latching the adder (`mulr1`'s <c>m_at = m_au</c>), which is how
@@ -524,39 +518,28 @@ public sealed partial class M68000
 
     /// <summary>
     /// The address of the word the instruction has just consumed — **the PC-relative operand's base**,
-    /// and the one fact this tree still takes from the consumption counter where the die takes it from
-    /// `m_pc`. Measured: writing these seven sites as the fetch-state register costs **604 records over
-    /// 13 files** (`ADD.b`, `AND.b`, `BTST`, `CMP.b`, `LEA`, `MOVE.b`, `MOVEM.l`/`.w`, `MOVEtoCCR`,
-    /// `MOVEtoSR`, `OR.b`, `PEA`, `SUB.b`) — the shapes that prefetch before they compute the operand.
-    /// Our counter advances on **consumption** where the die's advances on **fetch**; the value is exact
-    /// at every site the corpus exercises (#87).
-    /// </summary>
-    uint ConsumedAddress => _au - 2;
-
-    /// <summary>
-    /// The pipeline's next read address — a derivation, never a field (#87). Two cells hold it: `_au`, which names the word the instruction consumes next, and the
-    /// queue's fill, which the access itself moves. A read fills the slot <em>behind</em> the head, so
-    /// the address is two bytes past `_au` — four once a prefetch has filled that slot (`_ircValid`).
-    /// Two states consumed a queue word with no read behind it and leave the position on `_au` itself: a
-    /// control transfer's free pop (`_freePop`, the fetch a transfer abandons) and the absolute-long
-    /// pair's second word (`_queueShort`, two words taken from one read).
+    /// and the one position the die keeps in <c>m_pc</c> rather than deriving from the adder. The adder
+    /// holds the *next* read (#195), so the word a pop consumed is two bytes behind the read-ahead the
+    /// pop itself issued: a <see cref="FetchAsync"/> pop leaves the head at <c>_au − 4</c>, and a free pop
+    /// (<see cref="JumpWordAsync"/>, no read behind it) or a queue-word read that consumed the word it
+    /// fetched leaves it at <c>_au − 2</c>.
     /// <para>
-    /// Measured on MAME's 317 500-record corpus at every site that used to read the field: exact on
-    /// 104 527 prefetches, 88 177 pops, 135 864 trailing fetches and 29 075 fetch states.
+    /// Measured: these sites written as the fetch-state register cost **604 records over 13 files**
+    /// (`ADD.b`, `AND.b`, `BTST`, `CMP.b`, `LEA`, `MOVE.b`, `MOVEM.l`/`.w`, `MOVEtoCCR`, `MOVEtoSR`, `OR.b`,
+    /// `PEA`, `SUB.b`) — the shapes that prefetch before they compute the operand.
     /// </para>
     /// </summary>
-    uint FetchPosition => _queueShort || _freePop ? _au : _au + (_ircValid ? 4u : 2u);
+    uint ConsumedAddress => _freePop ? _au - 2 : _au - 4;
 
     /// <summary>
     /// The position **at a boundary**, where the closing shift has moved `_irc` into the queue's head
-    /// without moving `_au`: the head is at `_au + 2` and the word past it — the next read — is `_au + 4`.
-    /// This is the one state in which `_au` still names the word in `IRD`, and it is what the `--clocks`
-    /// frame columns report (4 words past the boundary's counter on 260 664 clean records, 6 on the
-    /// 1 230 `STOP` records whose seam rolls the counter back to the opcode's own address — the
-    /// machine's loop keeps the successor, so the rollback is two bytes and the position reads
-    /// `_au + 6` there).
+    /// without moving the adder: the head is at <c>_au − 4</c> and the next read is the adder itself.
+    /// This is what the `--clocks` frame columns report (the adder on 260 664 clean records, and two bytes
+    /// higher on the 1 230 `STOP` records, whose seam rolls the adder back to the opcode's own position —
+    /// the machine's loop keeps the successor, so the rollback is two bytes and the read position is
+    /// <c>_au + 2</c> there).
     /// </summary>
-    uint BoundaryPosition => _au + (_stopped ? 6u : 4u);
+    uint BoundaryPosition => _au + (_stopped ? 2u : 0u);
 
     // ---- NanoStore: PREN, the encoder that walks MOVEM's list --------------------------------
     // MOVEM is not a loop over a counter: the **list is the loop's state**. PREN holds the mask, its

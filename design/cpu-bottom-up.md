@@ -125,9 +125,19 @@ microcoded instruction can branch on `auz`/`nz`/`d4`/`enl`. Our scripts are that
      n 751, `cpu-surface` frozen, and the `--clocks` dump identical on **all 261 894 clean records**
      (8 434 faulting records' `fetch_ptr`/`refetched` move by one word: the entry's sample now reports the
      derived position, not the address of the last stream read).
-     **What the split still owes** (and it is now only this): the adder itself holding the access's address
-     — the bare `CopyAuToPc()` — and with it `ConsumedAddress` (`_au − 2`, the PC-relative base, 604
-     records over 13 files when written as `_pc`) and `AUH`/`AUL` (`B2`).
+     **The adder holds the access now** (`#195`, `032a8a6`): `_au` is the die's `AU` — every program read
+     is issued at it and moves it by two, the decode no longer steps it, and `FetchPosition` is gone.
+     `AtEqualsConsumed` is `_au − 4`, `ConsumedAddress` is the popped word (`_au − 4`), the refill and the
+     seam convert (the corpus's opcode address is loaded at `_au − 4`, `Capture` reports `_au − 4`), and a
+     fetch state's `CopyAuToPc()` is the bare adder copy. Verdict: corpus 317 500 both columns, both folds
+     unmoved, `frame_pc` identical on all 184 867 framed records — the readings that moved are the cells
+     the ticket redefined: `pc_counter` 315 137, `fetch_ptr` 2 358, `ir_addr` 61 694, `refetched` 92 870.
+     **What the split still owes**: `AUH`/`AUL` (`B2`), and the queue's own valid bits. `_freePop` and
+     `_queueShort` remain because the fill is not derivable from the adder: deleting them lets
+     `PrefetchAsync` fire after the queue went short and skips a closing read — measured, 56 `MOVE.b`
+     records of the indexed-source, absolute-long-destination shape (the byte form takes the same pair
+     address class as the long one). The brief's "they have nothing to correct" was wrong on this lazy
+     queue.
      **And the inversion's first half was tried and refuted** (2026-11-28, measured, nothing landed):
      writing `_pc` at `FetchPosition`'s four read sites — the pop refill (`FetchAsync`) was the one that
      did not write it — and reading the `ram` column moves **15 552 framed records, every one of them by
@@ -139,9 +149,9 @@ microcoded instruction can branch on `auz`/`nz`/`d4`/`enl`. Our scripts are that
      tabulation that says no expression on the fill replaces it, with the derivation in place over all
      74 201 framed records: the saved counter equals `_au` on 18 296 of the 43 952 read faults, the
      derived fetch position on 10 047 and `_at` on 14 661 — three minorities, which is the earlier
-     finding ("a frame default is a state, not an expression") measured again on the new cells. The
-     remaining split is therefore `ConsumedAddress`'s own re-derivation (`#87`'s last step), not a
-     blanket write of the register.
+     finding ("a frame default is a state, not an expression") measured again on the new cells. That
+     re-derivation is what `#195` landed: the base and the frame defaults are per-state declarations over
+     the adder, not one expression over the pipeline.
      **The instrument that decided it** (`61f4080`): `--clocks`' `frame_pc`/`fetch_ptr`/`pc_counter`/`ir_addr`
      are now sampled at the boundary as well as at an exception entry, so `fetch_ptr − pc_counter` is the
      pipeline's depth for every record. Measured over MAME's 261 894 clean records: **4** on 260 664 and

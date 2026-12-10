@@ -19,7 +19,8 @@
 //     `M68000.Emulator.cs` (ADR 0015 §5.1). A script's charge is a local in the script's frame.
 //
 // What is deliberately *not* here: the prefetch queue's bookkeeping (`_trailingFetched`,
-// `_queueShort`, `_freePop` — the pipeline's position itself is derived, `FetchPosition`), which is the queue's software bookkeeping, not latches the patents name. `_own` and
+// `_queueShort`, `_freePop`), which is the queue's software bookkeeping, not latches the patents name —
+// the pipeline's position itself is the adder. `_own` and
 // `_eaCharged` — a duration and a "has happened" bit — are gone with `M68000.Timing.cs` (#90): a charge
 // is a local in the script's frame, and the address machinery's one idle is the position of the blocks
 // that spend it. **The program counter is not a cell of its own**: `AU` is the hardware's counter and

@@ -67,7 +67,9 @@ public sealed partial class M68000
             cpu._usp = state.Usp;
             cpu._ssp = state.Ssp;
             cpu._sr = state.Sr;
-            cpu._au = state.Pc;
+            // the seam's input is the opcode's own address; the adder is four bytes past it (#195) —
+            // `IRD` holds the word at `_au − 4` and `IR` the one at `_au − 2`
+            cpu._au = state.Pc + 4;
 
             // the corpus hands over the two words the hardware has already fetched: IRD is the opcode and
             // IR the word behind it, so no read happens for either of them
@@ -112,7 +114,7 @@ public sealed partial class M68000
                 a[index] = cpu._a[index];
             }
 
-            return new SingleStepResult(d, a, cpu._usp, cpu._ssp, cpu._sr, cpu._au);
+            return new SingleStepResult(d, a, cpu._usp, cpu._ssp, cpu._sr, cpu._au - 4);
         }
 
         /// <summary>
@@ -125,7 +127,6 @@ public sealed partial class M68000
             ushort opcode = cpu._ird;
             cpu.Emulator.ExecutingWord = opcode;
             cpu.Emulator.InInstruction = true;
-            cpu._au += 2;
             cpu.AtEqualsConsumed();
             cpu._flowTransferred = false;
             cpu._trailingFetched = false;
@@ -144,7 +145,7 @@ public sealed partial class M68000
             cpu.Emulator.Instructions++;
             cpu._opcode = opcode;
             cpu.SetFtu(opcode);
-            cpu.Emulator.Observer?.Invoke(cpu.Clock, opcode, cpu._au - 2);
+            cpu.Emulator.Observer?.Invoke(cpu.Clock, opcode, cpu._at);
             await cpu.ExecuteAsync(opcode);
             await cpu.TakePendingExceptionAsync();   // the boundary's `A0`, exactly as the machine's loop takes it
 
@@ -165,7 +166,7 @@ public sealed partial class M68000
             // `RTE` has to resume
             if (cpu._stopped)
             {
-                cpu._au = cpu._at;
+                cpu._au = cpu._at + 4;
             }
 
             // the boundary's sample of the queue (#87's derivation): the four columns are otherwise
@@ -182,10 +183,11 @@ public sealed partial class M68000
 #endif
 
             // the prefetch's own address error, exactly as the machine's loop takes it
-            if ((cpu._au & 1) != 0)
+            if (((cpu._au - 4) & 1) != 0)
             {
                 cpu._faultIsFetch = true;
-                await cpu.TakeFaultAsync(cpu._au, true);
+                if (!cpu._frameFetchPcDeclared) cpu.FrameSavesOnFetch(cpu._au - 4);
+                await cpu.TakeFaultAsync(cpu._au - 4, true);
             }
 
             cpu.Emulator.InInstruction = false;   // the boundary (§1.1)
