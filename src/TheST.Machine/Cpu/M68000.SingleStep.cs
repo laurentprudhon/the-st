@@ -53,6 +53,7 @@ public sealed partial class M68000
     public static class SingleStep
     {
         /// <summary>
+        /// "The CPU fetches instruction words ahead of executing them and holds two in a small queue" (§1.4).
         /// Loads a state without a reset sequence: the corpus supplies the supervisor and user stacks, the
         /// status register and the program counter, and a reset would overwrite three of the four.
         /// </summary>
@@ -103,7 +104,10 @@ public sealed partial class M68000
             cpu._faultProgram = false;
         }
 
-        /// <summary>The state after a step, copied out so the corpus can compare it field by field.</summary>
+        /// <summary>
+        /// "Those 18 longwords and the SR are the whole CPU state; everything else lives in memory" (§1.1).
+        /// The state after a step, copied out so the corpus can compare it field by field.
+        /// </summary>
         public static SingleStepResult Capture(M68000 cpu)
         {
             var d = new uint[8];
@@ -118,6 +122,7 @@ public sealed partial class M68000
         }
 
         /// <summary>
+        /// "An exception is a forced subroutine call: the CPU records where it was, changes mode, and jumps through a vector" (§6).
         /// One instruction: the decode, the execute, and a fault taken as the exception it would be — no
         /// interrupt sampling, no STOP wait. The instruction counter and the observer see it exactly as the
         /// machine's loop would, and the closing steps are the same ones (one fetch, then the shift).
