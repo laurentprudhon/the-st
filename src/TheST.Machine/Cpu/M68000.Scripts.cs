@@ -8432,4 +8432,246 @@ public sealed partial class M68000
 
         return default;
     }
+
+    // ---- lines 8 and 9: OR/DIV/SBCD and SUB/SUBX/SUBA, with the carry-propagating form -----------
+    //
+    // `Line8Async` and `Line9Async` are the two lines' entries: each is the scripted families' claims
+    // first (SBCD/ABCD, the long ALU tails, DIVS/DIVU, MULS/MULU) and what is left is the **byte**
+    // size's own body — the one size no script block claims on lines 8–D. `ExchangeArithmeticAsync`
+    // is ADDX/SUBX in .b/.w, shared by lines D and 9, and its `asxw1`…`asxw5` comment block moves
+    // with it: the five states are its call sites' order, `PredecrementAsync` among them.
+
+    /// <summary>
+    /// "The top nibble of the opcode word selects the family, so a decoder starts there" (§10).
+    /// Line 8: OR, DIVU/DIVS and SBCD.
+    /// </summary>
+    async SimTask Line8Async(ushort op)   // OR / DIVU / DIVS / SBCD
+    {
+        int mode = FtuMode;
+        int reg = FtuRegister;
+        int size = FtuSize;
+
+        if (Decode.IsScriptedBcdArithmetic(op))   // SBCD — scripted (M68000.Scripts.cs)
+        {
+            Claim("script:sbcd");
+            await SubtractBcdAsync(op);
+            return;
+        }
+
+        if (((op >> 6) & 0x4) != 0 && size != 3)   // OR Dn,<ea> (opmode 100)
+        {
+            if (size == 2)
+            {
+                // the long forms are scripted (M68000.Scripts.cs): the shape's read block and the
+                // RMW tail, in the microcode's order, charging their own clocks
+                Claim("script:alu-long");
+                await AluLongAsync(op);
+                return;
+            }
+
+            uint value = _d[(op >> 9) & 0x7] & SizeMask(size);
+            // the operand's address and its read are the scripts' block's byte/word states
+            uint? ea = await ReadSmallEaAsync(mode, reg, size);
+            if (ea is null) return;
+            uint address = ea.Value;
+            uint current = _dbin;
+            uint result = current | value;
+            await WriteAtAsync(address, size, result);
+            if (_busFaulted) return;
+            SetLogicFlags(result, size);
+            return;
+        }
+
+        if (size == 3)   // DIVU / DIVS
+        {
+            // scripted (M68000.Scripts.cs): N = Q·D + R with 0 <= R < D, one bit per iteration, sixteen
+            // iterations because the quotient is sixteen bits — and those iterations *are* the clocks
+            // (84 to 130 of them, following the quotient). Its overflow exit sets N *and* V (MAME's
+            // alu_over) where the old handler set V alone
+            if ((op & 0x0100) != 0)
+            {
+                Claim("script:divs");
+                await DivideSignedAsync(op);
+            }
+            else
+            {
+                Claim("script:divu");
+                await DivideUnsignedAsync(op);
+            }
+
+            return;
+        }
+
+        if (size == 2)
+        {
+            Claim("script:alu-long");
+            await AluLongAsync(op);                // or.l <ea>, Dn — scripted
+            return;
+        }
+
+        uint source = await ReadEaAsync(mode, reg, size);
+        if (_busFaulted) return;
+        uint destination = _d[(op >> 9) & 0x7] & SizeMask(size);
+        uint combined = destination | source;
+        _d[(op >> 9) & 0x7] = (_d[(op >> 9) & 0x7] & ~SizeMask(size)) | (combined & SizeMask(size));
+        SetLogicFlags(combined, size);
+    }
+
+    /// <summary>
+    /// "The top nibble of the opcode word selects the family, so a decoder starts there" (§10).
+    /// Line 9: SUB, SUBX and SUBA.
+    /// </summary>
+    async SimTask Line9Async(ushort op)   // SUB / SUBX / SUBA
+    {
+        int mode = FtuMode;
+        int reg = FtuRegister;
+        int size = FtuSize;
+
+        if (Decode.IsScriptedExchangeLong(op))   // SUBX.l — scripted (M68000.Scripts.cs)
+        {
+            Claim("script:subx-long");
+            await ExchangeLongAsync(op, subtract: true);
+            return;
+        }
+
+        if (Decode.IsScriptedExchangeArithmetic(op))   // SUBX.b / SUBX.w — scripted
+        {
+            Claim("script:subx");
+            await ExchangeArithmeticAsync(op, subtract: true);
+            return;
+        }
+
+        if (((op >> 6) & 0x4) != 0 && size != 3)   // SUB Dn,<ea>
+        {
+            if (size == 2)
+            {
+                Claim("script:alu-long");
+                await AluLongAsync(op);            // sub.l Dn,<ea> — scripted
+                return;
+            }
+
+            uint value = _d[(op >> 9) & 0x7] & SizeMask(size);
+            // the operand's address and its read are the scripts' block's byte/word states
+            uint? ea = await ReadSmallEaAsync(mode, reg, size);
+            if (ea is null) return;
+            uint address = ea.Value;
+            uint current = _dbin;
+            uint result = (current - value) & SizeMask(size);
+            await WriteAtAsync(address, size, result);
+            if (_busFaulted) return;
+            SetSubFlags(value, current, result, size);
+            return;
+        }
+
+        if (size == 3)   // SUBA
+        {
+            if (((op >> 6) & 0x7) == 7)
+            {
+                Claim("script:alu-long");
+                await AluLongAsync(op);            // suba.l <ea>,An — scripted
+                return;
+            }
+
+            uint value = (op & 0x0100) != 0 ? await ReadEaAsync(mode, reg, 2) : (uint)(short)(await ReadEaAsync(mode, reg, 1) & 0xFFFF);
+            SetA((op >> 9) & 0x7, GetA((op >> 9) & 0x7) - value);
+            return;
+        }
+
+        if (Decode.IsScriptedAluLong(op))
+        {
+            Claim("script:alu-long");
+            await AluLongAsync(op);                // sub.l <ea>,Dn — scripted
+            return;
+        }
+
+        uint source = await ReadEaAsync(mode, reg, size);
+        if (_busFaulted) return;
+        uint destination = _d[(op >> 9) & 0x7] & SizeMask(size);
+        uint difference = (destination - source) & SizeMask(size);
+        _d[(op >> 9) & 0x7] = (_d[(op >> 9) & 0x7] & ~SizeMask(size)) | difference;
+        SetSubFlags(source, destination, difference, size);
+    }
+
+    /// <summary>
+    /// "ADDX, SUBX, NEGX, ABCD and SBCD never set Z — they only clear it when the result is
+    /// non-zero" (§5.2).
+    /// ADDX/SUBX (word and byte): the carry-propagating form, register or through the predecrement pair.
+    /// </summary>
+    async SimTask ExchangeArithmeticAsync(ushort op, bool subtract)
+    {
+        int size = FtuSize;
+        int sourceReg = op & 0x7;
+        int destinationReg = (op >> 9) & 0x7;
+        bool predecrement = (op & 0x0008) != 0;
+
+        //   ours: only the byte and word sizes reach this method — the long form is the `asxl` block
+        //   (`ExchangeLongAsync`), whose own idle sits with it — and this handler is the listing's
+        //   five states one call site each: `asxw1`'s `m_au = m_da[ry] − …` is the source's
+        //   `PredecrementAsync` and `asxw3`'s the destination's, because each call steps its register
+        //   and then reads (`asxw2`'s commit before `asxw3`'s read). `asxw5`'s `read at m_aob` is the
+        //   prefetch, which this core issues *before* the two reads (#76 — the memory forms charge no
+        //   own clocks, and MAME's frame still saves one prefetch deeper) where the listing runs it
+        //   after them, and its `alu_addx` is the flag call below. The listing quoted is the word
+        //   form's (`--op d148`); `--op d108` is the same five names with `alu_and8`, `alu_addx8` and
+        //   the byte lane's `set_8xl`.
+        //
+        // asxw1 (10f)  m_alub = m_dbin; m_pc = m_au; m_dcr = 0; m_au = m_da[ry] - 2                   2
+        if (predecrement)
+        {
+            await IdleAsync();
+        }
+
+        // ADDX/SUBX issue their prefetch before the access even with no idle clock to spend (#76: their
+        // memory forms charge no own clocks, and MAME's frame still saves one prefetch deeper)
+        await PrefetchAsync();
+        if (_busFaulted) return;
+
+        uint source;
+        uint destination;
+
+        if (predecrement)
+        {
+            // asxw2 (131)  m_aob = m_au; m_da[ry] = m_au; alu_and(m_dbin, 0xffff)                     0
+            source = await PredecrementAsync(sourceReg, size);
+
+            // The source's read decides the rest: if it faulted, the destination register is untouched.
+            // The corpus pins it — on an odd address the CPU never reaches the destination's own
+            // predecrement, so `ADDX.w -(A2), -(A6)` leaves A6 where it was (FINDINGS row 39).
+            if (_busFaulted) return;
+
+            // asxw3 (132)  m_au = m_da[rx] - 2; read at m_aob                                         4
+            // asxw4 (04a)  m_aob = m_au; m_ir = m_irc; m_alub = m_dbin; m_at = m_au; m_da[rx] = m_au
+            //              read at m_aob                                                              4
+            destination = await PredecrementAsync(destinationReg, size);
+            if (_busFaulted) return;
+        }
+        else
+        {
+            source = _d[sourceReg] & SizeMask(size);
+            destination = _d[destinationReg] & SizeMask(size);
+        }
+
+        uint extended = (uint)((_sr & FlagX) != 0 ? 1 : 0);
+        uint result = subtract
+            ? (destination - source - extended) & SizeMask(size)
+            : (destination + source + extended) & SizeMask(size);
+
+        // asxw5 (065)  m_aob = m_pc; m_au = m_at; alu_addx(m_alub, m_dbin); sr_xnzvc_u()
+        //              read at m_aob                                                                  4
+        // the extend bit is read inside the flag setter, from the status as it stands before the
+        // flags move — passing `source + extended` here would count it twice
+        if (subtract) SetExchangeFlags(true, source, destination, result, size);
+        else SetExchangeFlags(false, source, destination, result, size);
+
+        if (predecrement)
+        {
+            await WriteAtAsync(GetA(destinationReg), size, result);
+            if (_busFaulted) return;
+        }
+        else
+        {
+            _d[destinationReg] = (_d[destinationReg] & ~SizeMask(size)) | result;
+        }
+
+    }
 }
