@@ -393,6 +393,16 @@ public sealed class Blitter : Chip
     {
         while (true)
         {
+            // An idle part has **no window open** (`Start` re-anchors the cursor at the `BUSY`
+            // write), so a cursor left over from the last transfer is not a reader falling behind
+            // the ring — it is a number the next `Start` overwrites. Draining with it first asks
+            // the log for a seq the ring dropped 300 000 records ago (#165, assertion 8 on a boot
+            // that blits: cursor 137 589 565 against the window's 137 891 210).
+            if (!_armed)
+            {
+                _busSeq = LastSeq(Wires.Bus);
+            }
+
             DrainBusEdges();
             DrainControl();
 
