@@ -48,6 +48,7 @@ internal static class DiskChecks
         MultiSector();
         WriteDirection();
         NoDisk();
+        DoubleStrobe();
 
         Console.WriteLine();
         Console.WriteLine(_failures == 0 ? "disk PASS" : $"disk FAIL — {_failures} assertion(s)");
@@ -957,6 +958,58 @@ internal static class DiskChecks
             image[at + 2] = (byte)(value >> 8);
             image[at + 3] = (byte)value;
         }
+    }
+
+    // =============================================================================================
+    // K. The double strobe (#95, D7) — Atari's own anomaly, and the one behaviour in the DMA study
+    // that every emulator ignores: neither Hatari, Steem, MAME nor the RTL has a notion of it,
+    // because none of them models U300's strobe — they write the FDC straight from the CPU access.
+    // =============================================================================================
+    static void DoubleStrobe()
+    {
+        Console.WriteLine("the double strobe — a device byte with no mode re-arm is pulsed twice (#95)");
+
+        // (1) the safe shape, and what TOS writes: every device byte preceded by its mode write.
+        var armed = new Bench();
+        armed
+            .MoveW(0x0002, 0xFF8606)     // FDCS, CA1: the window reaches the track register
+            .MoveB(0x05, 0xFF8604)       // one strobe
+            .MoveW(0x0002, 0xFF8606)     // the re-arm
+            .MoveB(0x07, 0xFF8604)       // one strobe
+            .Stop();
+        armed.Run(Second);
+        Check(armed.Machine.Disk.DoubleStrobes == 0 && armed.Machine.Disk.Fdc.TrackRegister == 7,
+            "a mode write before each device byte is one strobe each — Atari's long write is this shape",
+            $"{armed.Machine.Disk.DoubleStrobes} doubled, TrackRegister = {armed.Machine.Disk.Fdc.TrackRegister}");
+
+        // (2) the quirk itself: two device bytes with no mode write between them.
+        var quirk = new Bench();
+        quirk
+            .MoveW(0x0002, 0xFF8606)
+            .MoveB(0x05, 0xFF8604)
+            .MoveB(0x09, 0xFF8604)       // no mode write since the last byte: this one is pulsed twice
+            .Stop();
+        quirk.Run(Second);
+        Check(quirk.Machine.Disk.DoubleStrobes == 1,
+            "a device byte with no mode rewrite since the last one is strobed twice",
+            $"{quirk.Machine.Disk.DoubleStrobes} doubled strobe(s) for two bytes after one mode write");
+
+        // (3) what the second strobe meets: the die has no command queue, so the duplicate is refused
+        //     there — and that refusal is the only place a command's doubling is visible at all.
+        var busy = new Bench();
+        busy
+            .MoveW(0x0000, 0xFF8606)     // CA2:CA1 = 0 → the command register
+            .MoveB(0x10, 0xFF8604)       // seek
+            .MoveB(0x10, 0xFF8604)       // the doubled strobe: the same command, twice, on a busy part
+            .Stop();
+        busy.Run(Second);
+        Check(busy.Machine.Disk.DoubleStrobes == 1 && busy.Machine.Disk.Fdc.Commands == 2,
+            "the second strobe delivers the same command byte twice — a part still running one refuses "
+            + "it (its no-queue rule), and that refusal is the only other place the doubling shows",
+            $"{busy.Machine.Disk.DoubleStrobes} doubled, Commands = {busy.Machine.Disk.Fdc.Commands}, "
+            + $"IgnoredCommands = {busy.Machine.Disk.Fdc.IgnoredCommands}");
+
+        Console.WriteLine();
     }
 
     static void Check(bool condition, string what, string? detail = null)

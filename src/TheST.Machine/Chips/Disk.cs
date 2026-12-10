@@ -91,6 +91,19 @@ public sealed class Disk : Chip, IFdcSignals
     // ---- U300's register file ----------------------------------------------------------------
     ushort _mode;
 
+    /// <summary>
+    /// Whether the mode register has been written **since the last device-window write** — U300's
+    /// strobe arming (#95, Atari's ACSI/DMA guide Ch. 3: *"it is possible to get a double strobe from
+    /// the DMA chip if the DMA Mode Control Register is not written to immediately after the DMA Data
+    /// Port"*). A window write clears it; the mode write sets it; a window write that arrives with it
+    /// clear is pulsed twice. True at power-on, because a chip that has never been written needs no
+    /// re-arm.
+    /// </summary>
+    bool _modeArmed = true;
+
+    /// <summary>The strobes this chip added because the mode write was skipped (#95's D7).</summary>
+    public long DoubleStrobes { get; private set; }
+
     /// <summary>The sector count: 8 bits, decremented once per 512 bytes (§3.3).</summary>
     int _sectorCount;
 
@@ -231,6 +244,7 @@ public sealed class Disk : Chip, IFdcSignals
                 _sectorCount = value & 0xFF;
                 _bytesInSector = SectorBytes;
                 SectorCountLoads++;
+                _modeArmed = false;
             }
             // "DMA sector count can't be read back": the read answers the most recent value
             // (Hatari's comment, verified on a real STF).
@@ -249,7 +263,26 @@ public sealed class Disk : Chip, IFdcSignals
 
         // the device window: which FDC register it reaches is the mode word's CA2:CA1
         int register = (_mode & (ModeCa2 | ModeCa1)) >> 1;
+
+        // **The double strobe** (#95, D7). A window write that arrives while the mode register has
+        // not been rewritten since the last one is pulsed **twice** on the die: the armed state
+        // survives, and the WD1772 sees the same byte two microseconds apart. It is a read of one
+        // sentence — Atari's guide — and no emulator models it; `check-disk`'s rows pin the trigger,
+        // and §7.7's probe is what would narrow the width rather than falsify the fact.
+        bool doubled = isWrite && !_modeArmed;
+
         ushort answer = _fdc.Register(register, value, isWrite, instant);
+        if (doubled)
+        {
+            _fdc.Register(register, value, isWrite, instant);
+            DoubleStrobes++;
+        }
+
+        if (isWrite)
+        {
+            _modeArmed = false;
+        }
+
         _lastWindow = isWrite ? value : answer;
         return answer;
     }
@@ -264,6 +297,11 @@ public sealed class Disk : Chip, IFdcSignals
     ushort AcsiWindow(ushort value, bool isWrite)
     {
         AcsiAccesses++;
+        if (isWrite)
+        {
+            _modeArmed = false;
+        }
+
         ushort answer = isWrite ? (ushort)0 : AcsiSilence;
         _lastWindow = isWrite ? value : answer;
         return answer;
@@ -278,6 +316,7 @@ public sealed class Disk : Chip, IFdcSignals
 
         ushort previous = _mode;
         _mode = value;
+        _modeArmed = true;          // the mode write is the re-arm (#95)
         if (((previous ^ value) & ModeWrite) != 0)
         {
             // "toggling it resets the chip: FIFOs flushed, sector count cleared" (§4.6).

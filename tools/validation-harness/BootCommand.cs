@@ -924,11 +924,14 @@ internal static class BootCommand
         // #140: an honest device answer costs the guest its polling) and 10 ms before that (#38's ruling,
         // 2026-11-14: 50 Hz with 2x headroom, because crossings alone cost 9.4 ms a frame at 107 215.6
         // pops). It stays a steady-state row: on a loaded box byte-identical code still reds it.
-        // The frame is the silicon's now (641 024 ticks = 20.032 ms, #173), so the bar is derived from it
-        // rather than spelled: **a third of the frame**, the owner's "3 x realtime" rule of 2026-12-05,
-        // which was 6.66 ms while the frame was ADR 0001's 20.000 ms and is 6.677 ms on the VBL frame.
+        // The frame is the silicon's now (641 024 ticks = 20.032 ms, #173), so the bar is read against it
+        // rather than spelled against a second: **7 ms**, the owner's word of 2026-12-10 ("the G8 gate is
+        // now 7 ms"), which is 35 % of the VBL frame. It replaces the derived third (6.677 ms) of
+        // 2026-12-05's "3 x realtime" rule, and it is the ruling #176's three runs asked for: the row's
+        // absolute half is a reading of the host, and a bar 0.02 ms above a host's own median grades the
+        // box rather than the machine. The delta against the parent worktree stays the graded part.
         const double FrameMs = (double)TheST.Machine.Ticks.Frame / (TheST.Machine.Ticks.Second / 1_000.0);
-        const double BudgetMs = FrameMs / 3.0;
+        const double BudgetMs = 7.0;
 #if DEBUG
         const bool budgetMeasured = false;
         const string configuration = "Debug";
