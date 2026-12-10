@@ -5,9 +5,9 @@ branch tip; `origin/main` was `510c47b` (`#201`'s docs merge) when this was writ
 re-take everything below on the tip before trusting it. Debug unless the row says otherwise. Every figure
 here is a run of the command beside it, not an inheritance.
 
-**Next ticket: this one.** `#72` is three rows from done, and all three are its own. The parallel
-alternative is a comments-only pass (it moves no code line); there is nothing else takeable that this
-ticket gates.
+**Next ticket: this one.** `#72` is one row from done — `MOVEM`'s indexed shapes (§2.1). The two clock rows
+are **decided and declared** (§2.2, limitations row C7), not work. The parallel alternative is a comments-only
+pass (it moves no code line); there is nothing else takeable that this ticket gates.
 
 ## §0 — the one thing first
 
@@ -76,32 +76,36 @@ Where to start, in order:
    `--trace` gave for `CMP`'s source. Whether that is a modelling gap or a recorded-transaction gap
    decides whether the fix is one declaration or a small slice.
 3. Then the gate: the mode-6 correction above, corpus back to 317 500, `T2 frames` up by ~306, boot pair
-   unmoved, `FINDINGS.md` row 99.
+   unmoved, `FINDINGS.md` row 100.
 
-### 2.2 the two clock rows — a decision before the code
+### 2.2 the two clock rows — **decided 2026-12-10: not implementable as the model stands**
 
 | cited cases | family | MAME | WinUAE |
 |---:|---|---|---|
 | 228 | clocks of `MOVE to -(An)` whose write faults | `n` | `n + 2` |
 | 199 | clocks of `CHK` trapping with `Dn < 0` when `bound − Dn` overflows 16 bits | 8 internal | 10 internal |
 
-**The referee can answer cycles** — every reply carries `cyc=` and `excyc=` (NOP → `cyc=4`). So the first
-step is measurement, not code: drive both classes and compare the referee's count with MAME's `length`
-and with ours.
+The owner's condition was that they be ruled on the tester's counts **only if** there is a consistent, logical way
+to implement them — no per-family table with no explanation. Two measurements say there is not:
 
-Then the ruling, because this is not the same kind of evidence as `An`: the state rows were corrected
-against **hardware expectations** (the tester's expectations were judged on real Amigas); a cycle count is
-the **tester's own model of time** — the same tier as T2 in provenance, weaker in kind. Two outcomes:
+1. **The instrument cannot produce the quantity.** The referee built for #72 drives WinUAE's *generator*: its `cyc`
+   is "the clocks up to the exception" (a clean `CHK` reports `cyc=4` against a 38-clock instruction) and `excyc` is
+   WinUAE's own model of the exception's cost. The Amiga-measured totals live in the tester's data and its `main.c`
+   accounting (`getexceptioncycles`, `check_cycles`), which this build does not carry. Measured with
+   `/opt/data/cache/scratch/referee/ask-clocks.py` on `MOVE.w` and `CHK`.
+2. **The model has no state to hang the extra two on.** `ChargeAbortedReadAsync`'s comment states the asymmetry the
+   microcode actually has — *"an odd-address read is 8 clocks in total, while an odd-address write is 4: the abort
+   replaces the write's state"* — and `CheckAsync`'s listing has no conditional state on the compare's overflow
+   (`chkr2` branches straight to the trap). Either row implemented as it stands is a per-family two-clock exception,
+   i.e. exactly the table the condition forbids.
 
-- **ruled** — the internal charge changes for those states, and `exact-clock tests` (which asserts
-  `4 × bus + internal == length` on all 317 500) must be re-cut the same way: grade the class against the
-  hardware's count, print the number, keep the assertion for everything else. Then re-measure G8 on a
-  quiet host (`uptime` under ~1), because the frame budget is read off the same charge.
-- **undecidable here** — the rows are recorded as such in `design/emulator-limitations.md` with the
-  referee's numbers beside them, the way BERR is, and `#72` closes with five families ruled and two
-  declared.
+So the rows are **declared, not corrected**: `design/emulator-limitations.md` row **C7** carries both, with the
+numbers and both reasons, `open` because a state could still be found. `#72` closes with five families ruled
+(the `An` class, JSR's counter, DBcc's counter, plus what T1 settled) and the two clock rows declared.
 
-Ask him which; he has ruled once already on exactly this distinction ("follow the hardware" for state).
+What would reopen it: a *state* in the part — a listing state that runs only on a faulting write, or one the CHK
+compare's overflow enters — not a count from any emulator. If one turns up, the row becomes a slice with the usual
+shape: the state in the core, the class derived from the record in `cpu-tests`, `exact-clock` re-cut, G8 re-read.
 
 ## §3 — the bar to reproduce
 

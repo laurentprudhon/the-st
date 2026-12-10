@@ -276,6 +276,7 @@ die work did not settle, which the campaign's register was missing until the clo
 | C4 | Die-revision differences (R9M and later, the `68HC000` CMOS conversion, the 68010's microcode changes) | **`unmeasurable`** | The die work covers one NMOS part; each revision is another die. It matters only if a corpus record ever disagrees with the manual in a way the 1983 photo cannot explain. |
 | C5 | Why the micro/nanocode rows are laid out as they are (the address scramble's rationale) | **`unmeasurable`**, and academic | `rommap.txt` is readable and its rationale (layout pitch, decoder fan-out, column sharing) was never written up. The model does not use the row order. |
 | C6 | The test mode, exercised on hardware | **`open`** | Described in 1985 and never publicly exercised; the die shows the mode's decode and no program can reach it without a tester. A board with the mode's stimulus would settle what it observes versus what it injects. |
+| C7 | The two clock rows T2 carries and the state rows do not — `MOVE to -(An)` whose write faults (`n` vs `n+2`) and `CHK` trapping when `bound − Dn` overflows 16 bits (8 vs 10 internal) | **`open`**, and blocked on a decision as well as an instrument | Two separate reasons, both measured 2026-12-10. **The instrument**: the referee built for #72 drives WinUAE's *generator*, so its `cyc` is "the clocks up to the exception" (a clean `CHK` reports `cyc=4` against a 38-clock instruction) and `excyc` is WinUAE's own model of the exception's cost; the Amiga-measured totals live in the tester's data and its `main.c` accounting, which the build does not carry. **The implementation**: the model has no state to hang the extra two on — `ChargeAbortedReadAsync`'s own comment states the asymmetry the microcode has (`a read is 8, an aborted write 4, the abort replaces the write's state`), and the `CHK` listing has no conditional state on the compare's overflow, so implementing either means a per-family table of exceptions. The owner's condition for ruling them was exactly that no such table be introduced, so the rows stand as they are until a state — not a table — is found. |
 
 `derived` The first two rows are the ones a later session can close without a board: one is a public RTL's
 decode, the other a die image the archive already holds.
@@ -304,10 +305,11 @@ decode, the other a die image the archive already holds.
 
 ## 10. What is genuinely open, and nothing else
 
-**Thirty-two** rows, and the closing audit (2026-11-28) is what made the list complete: before it, the register had
+**Thirty-three** rows, and the closing audit (2026-11-28) is what made the list complete: before it, the register had
 sixteen and four of the chips' residuals lived only in their studies. Two are on the blitter, seven on the GSTMCU,
 three on the Shifter, six on the DMA controller, two machine-level, eight on the drive and the medium, three on the
-IKBD and one on the 68000; eight more rows in the sections above are `unmeasurable`. None of the thirty-two can be
+IKBD and **two** on the 68000 (C6 and C7, the latter added 2026-12-10); eight more rows in the sections above are
+`unmeasurable`. None of the thirty-three can be
 closed by work in this repository, every one has its experiment written down, and the rows whose route is a
 *reading* rather than a scope are named as such — B9 among the open ones, and the seven `read` rows S9, G11, D8, M1,
 M7, C2 and M9.
