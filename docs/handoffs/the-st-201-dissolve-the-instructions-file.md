@@ -1,10 +1,8 @@
 # `#201` — closed on the branch: the file is dissolved, the bar is green but for G8's absolute
 
-**This ticket is done on `201-dissolve-the-instructions-file` off `510c47b` (14 commits; the record
-beside this file).** It landed or did not on one condition: `scripts/cpu-shape-check.sh`'s G8
-absolute sub-row read 7.29 ms on a box held at loadavg 1.2–2.4 by a sibling session, with the
-**parent itself over the same budget** (7.01–7.29) and the delta at +0.19. Read the record's §5
-before taking this file as a program again.
+**This ticket is done and landed**: 14 commits off `510c47b`, `main` merged in at `8f0a36b`, the
+gate **PASS** on the merge `c7df7f5` with a clean tree. The record beside this file is the
+authority on how it got there; this file is what the tree hands you now.
 
 **What the tree hands you when the branch lands** — do not re-derive any of it:
 

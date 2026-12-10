@@ -1,11 +1,12 @@
 # `#201` — the instruction file is dissolved, and one conversion in it was not a move
 
-**Branch `201-dissolve-the-instructions-file` off `510c47b`, 14 commits, tree clean, gate run on
-`233acc0`.** `src/TheST.Machine/Cpu/M68000.Instructions.cs` — 1,682 lines, 38 members — is deleted.
-The entry and the dispatch are `M68000.cs`'s over `Decode.EntryOf`; the nine per-line bodies, the
-line entries and the address machine are `M68000.Scripts.cs`'s with their states. Everything the
-corpus can see is unmoved; the boot pair and both folds are unmoved; **G8's absolute sub-row is red
-and the box is the reason** (§5).
+**Branch `201-dissolve-the-instructions-file`, 14 commits off `510c47b`, merged with `main`'s
+`8f0a36b`, gate run on the merge `c7df7f5` with a clean tree: PASS.** `src/TheST.Machine/Cpu/
+M68000.Instructions.cs` — 1,682 lines, 38 members — is deleted. The entry and the dispatch are
+`M68000.cs`'s over `Decode.EntryOf`; the nine per-line bodies, the line entries and the address
+machine are `M68000.Scripts.cs`'s with their states. Everything the corpus can see is unmoved, the
+boot pair is unmoved on both trees it was measured against, and the folds are `main`'s blessed
+pairs (§5).
 
 ## 1. The commits, and the words each was allowed
 
@@ -30,16 +31,16 @@ and the box is the reason** (§5).
 
 ## 2. The witnesses, before and after
 
-| witness | parent `510c47b` | this branch `233acc0` |
+| witness | parent `510c47b` | this branch `233acc0` (`c7df7f5` after the merge) |
 |---|---|---|
-| `--corpus mame` | 317 500 / 317 500, exact-clock 317 500, T2 corrections 4 445 | **same** |
+| `--corpus mame` | 317 500 / 317 500, exact-clock 317 500, T2 corrections 4 445 | **same** (`T2 frames` 1 785 after the merge, `main`'s own count) |
 | `decode-golden` | 65 536 / 65 536 | **same**, handler column byte for byte |
 | `--clocks` (13 columns, 317 500 records) | — | **0 differing rows** |
 | `--reads` (127 files × 2 500 records) | — | **0 differing rows** |
 | `--corpus clk --dir tests/680x0/full` | 863 265 / 1 000 060, exact-clock 819 372, 66 red files of 124 | **identical, record for record** |
-| `boot --frames 1400` (colour) | 5d3389ce… / 05ff0dc3…, desktop 786, 37 650.5 pops | **same** |
-| `boot --frames 1400 --monitor mono` | e0b21e33… / dc2c47a1…, desktop 776, 40 302.8 pops | **same** |
-| `boot --frames 800` | ab733cbd… / 4b87d979…, desktop 786, 38 071.4 pops | **same** |
+| `boot --frames 1400` (colour) | `510c47b`: 5d3389ce… / 05ff0dc3…, 786, 37 650.5 · `8f0a36b`: **4c060260… / 59ceddae…, 786, 37 646.5** | **same as `510c47b` on the branch, same as `8f0a36b` on the merge** |
+| `boot --frames 1400 --monitor mono` | `510c47b`: e0b21e33… / dc2c47a1…, 776, 40 302.8 · `8f0a36b`: **b60344df… / b475e68b…, 776, 40 301.3** | **same on both** |
+| `boot --frames 800` | `510c47b`: ab733cbd… / 4b87d979…, 786, 38 071.4 · `8f0a36b`: **89804647… / 18dfb5fc…** | **same as `510c47b` on the branch; byte-identical to `8f0a36b` on the merge** |
 | `cpu-surface` | 0 divergences | **0** |
 | `comment-states --check` | 0 findings in **14** files | **0 in 13** |
 | comments inventory | 0 red of 1 331 | **0 red** (`--jobs 4`) |
@@ -103,34 +104,39 @@ asks for the blessing, or leaves it.
    byte step: the byte form's rules are its own, which is why `MoveByteAsync` moves as a family and
    `--complete --op 1000` is its check (it reads 0).
 
-## 5. The bar as it stands, and the one red row
+## 5. The bar as it stands, and the three G8 series
 
-`--corpus mame` **317 500 / 317 500 state and exact-clock**, `T2 corrections 4 445` · CLK full
-**863 265 / 1 000 060**, exact-clock 819 372, the same 66 red files · `decode-golden` **65 536 /
-65 536** · `boot --frames 800` `ab733cbd…`/`4b87d979…`, desktop 786, 38 071.4 pops · folds
-`5d3389ce…`/`05ff0dc3…` (786, 37 650.5) and mono `e0b21e33…`/`dc2c47a1…` (776, 40 302.8) ·
-`--clocks`/`--reads` **zero differing rows** · `cpu-surface` PASS · `comment-states --check` 0 in
-**13** files · the inventory 0 red of 1 331 · the dissection variants build · `validate.sh` all rows
-but G8.
+**Gate `scripts/cpu-shape-check.sh 8f0a36b` on the merge `c7df7f5`, tree clean: PASS** — corpus
+317 500 / 317 500 both columns; folds `4c060260…`/`59ceddae…` (786, 37 646.5); mono
+`b60344df…`/`b475e68b…` (776, 40 301.3); G8 median **−0.10 ms** at 6.56 ms; interface PASS.
 
-**G8, and it is the host.** `scripts/cpu-shape-check.sh 510c47b` on `233acc0`, three interleaved
-Release pairs, loadavg **1.2–2.4** with a sibling session's harness on a core the whole time
+`--corpus mame` **317 500 / 317 500 state and exact-clock**, `T2 corrections 4 445`, `T2 frames`
+**1 785** (the merge brings `#72`'s MOVEM slice) · CLK full **863 265 / 1 000 060**, exact-clock
+819 372, the same 66 red files · `decode-golden` **65 536 / 65 536** · `boot --frames 800`
+`ab733cbd…`/`4b87d979…` on `510c47b` and `89804647…`/`18dfb5fc…` on `8f0a36b`, both trees
+byte-identical to their own parent · folds as above, and unmoved on both parents · `--clocks`/`--reads`
+**zero differing rows** · `cpu-surface` PASS · `comment-states --check` 0 in **13** files · the
+inventory **0 red of 1 331** shapes · the dissection variants build · `validate.sh` (§5.1).
+
+### 5.1 The G8 row, three series on one box
+
+The first run reddened the absolute sub-row, and the box was the reason. It is kept here because
+deleting it would leave the next session to rediscover that this host moves the number.
+
+| run | tree | stamps | parent (ms) | child (ms) | deltas | median | desktop window (ms) | loadavg |
+|---|---|---|---|---|---|---|---|---|
+| `20261210T220800Z` | `233acc0` | clean | 7.01 / 7.29 / 7.10 | 7.28 / 7.75 / 7.29 | +0.19 / +0.30 / −0.07 | **+0.19** (PASS) | 6.40–6.70 vs 6.59–6.96 | 1.2–2.4, sibling harness on a core |
+| `20261210T230613Z` | `9c00d66` | clean | 6.66 / 6.49 / 6.42 | 6.67 / 6.54 / 6.59 | +0.28 / −0.09 / +0.26 | **+0.26** (PASS) | 6.23 / 5.97 / 5.92 vs 6.51 / 5.88 / 6.18 | 0.14 |
+| `c7df7f5` (merge) | `8f0a36b` as parent | clean | 6.78 / 6.59 / 6.80 | 6.62 / 6.56 / 6.53 | −0.10 / −0.05 / −0.12 | **−0.10** (PASS) | — (same window both sides) | 0.2 |
+
+The red run's **absolute** sub-row was over the budget on *both* trees and its delta was inside
+`parent + 0.3`; the sibling session's own harness was sampled holding a core
 (`/opt/data/the-st-wt/95-double-strobe/tools/validation-harness … boot --frames 1400 … --inject`,
-100 %, sampled):
-
-| | parent `510c47b` | child `233acc0` | delta |
-|---|---|---|---|
-| whole run (ms) | 7.01 / 7.29 / 7.10 | 7.28 / 7.75 / 7.29 | +0.19 / +0.30 / −0.07, median **+0.19** |
-| desktop window (ms) | 6.40 / 6.66 / 6.70 | 6.59 / 6.96 / 6.63 | — (390 vs 390 frames a side) |
-| pops a frame | 37 650.5 | 37 650.5 | same workload |
-
-The **delta sub-row passes** (median +0.19 ms, inside `parent + 0.3`); the **absolute sub-row reds**
-(child median 7.29 > `G8_BUDGET` 7.00) and **so does the parent's own** (7.01–7.29), which is what
-makes it the box's reading rather than this branch's. A second, quieter series agrees in direction
-and not in magnitude: `scripts/validate.sh` on the same tree read **6.83 ms a frame of 20.03 (6.38
-on the desktop, budget 6.68)** — its desktop window is inside both budgets, its run mean is not.
-Three series, two trees, one box that was never quiet: **the row is not green, and it is not the
-branch's.** The owner's word or a quiet minute decides it; the record does not.
+100 %). The two quiet runs are the verdict, and they are two trees and two parents, not one run
+re-rolled: nothing was tuned between them. A fourth reading, `validate.sh`'s single Release boot on
+the pre-merge tree, read 6.83 ms a frame of 20.03 (6.38 on the desktop, budget 6.68) — the same
+direction as the quiet series on the desktop and over its own run-mean budget, which is the row
+`validate.sh` grades.
 
 ## 6. Traps that were real
 
