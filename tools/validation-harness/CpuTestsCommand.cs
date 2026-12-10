@@ -256,8 +256,9 @@ internal static class CpuTestsCommand
         {
             Console.WriteLine($"  T2 frames               {Program.Number(t2Frames)} records are graded on the frame's " +
                 "stacked program counter by the hardware's rule, not the corpus's: a control transfer to an " +
-                "odd address saves the counter past its opcode (JSR) or past the target (DBcc), where MAME " +
-                "saves the counter its pipeline had retired (tests/680x0/CONFORMANCE.md §3, #72)");
+                "odd address saves the counter past its opcode (JSR) or past the target (DBcc), and an " +
+                "indexed MOVEM load saves the index extension word, where MAME saves the counter its " +
+                "pipeline had retired (tests/680x0/CONFORMANCE.md §3, #72)");
         }
 
         if (t2Corrected > 0)
@@ -782,6 +783,14 @@ internal static class CpuTestsCommand
     }
 
     /// <summary>
+    /// The two indexed effective addresses, as the opcode's own six encoding bits: `(d8,An,Xn)` is mode
+    /// 6 (bits 5–3) and `(d8,PC,Xn)` is mode 7 register 3 (`0x3b`). `MOVEM` has no other indexed form, so
+    /// this is the whole of its indexed class rather than a list of opcodes.
+    /// </summary>
+    static bool IndexedMoveMultiple(ushort opcode) =>
+        ((opcode >> 3) & 7) == 6 || (opcode & 0x3F) == 0x3B;
+
+    /// <summary>
     /// #72's frame correction — the same ruling as the `An` class, one field further on.  When a control
     /// transfer's target is odd the fetch aborts and the group-0 frame saves a program counter; MAME saves
     /// the counter its `m_pc` had retired, the 68000 saves the one past the opcode.  WinUAE's tester was
@@ -813,9 +822,16 @@ internal static class CpuTestsCommand
         {
             M68000.Family.Jsr => instruction + 2,
             M68000.Family.Dbcc => instruction + 2 + (uint)(int)(short)initial.GetProperty("prefetch")[1].GetUInt32() + 2,
-            // `MOVEM`'s two indexed shapes are the third cited row and are not here yet: their fault is on
-            // the store's own state and our core's declaration for it is not the five-family helper, so the
-            // row needs its own trace before it can be graded against `instruction + 4`.
+            // `MOVEM`'s two indexed shapes are the third cited row, and the class is narrower than the
+            // family ticket left it: it is the **read** direction, where the fault is the operand's own
+            // read and the die's counter has not left the index extension word (`instruction + 4`).
+            // The write direction (`48f0`–`48f7`), whose fault is the store's, agrees with the corpus,
+            // so the direction bit (`4c…` against `48…`) belongs in the predicate. The seven-word frame
+            // is the third term: it keeps a *clean* load whose register list writes `A7` out, since that
+            // moves the stack pointer too (`MOVEM.l (A7), #` — 37 + 53 such records).
+            M68000.Family.Movem when (opcode & 0x0400) != 0 && IndexedMoveMultiple(opcode)
+                                     && initial.GetProperty("ssp").GetUInt32()
+                                        - final.GetProperty("ssp").GetUInt32() == 14 => instruction + 4,
             _ => null,
         };
 

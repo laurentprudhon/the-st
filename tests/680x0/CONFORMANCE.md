@@ -133,15 +133,35 @@ The disagreement families, gate (MAME) against WinUAE:
 > |---|---|---|---|
 > | `JSR (d16,An)` / `(d8,An,Xn)` / `(d16,PC)` / `(d8,PC,Xn)` to an odd target | `instruction + 4` | **`instruction + 2`** | `instruction + 2` |
 > | `DBcc` to an odd target | `instruction + 4` | **`target + 2`** | `target + 2` |
-> | `MOVEM (d8,An,Xn)` / `(d8,PC,Xn)` at an odd address | `4` more | **`4` less** | *not yet — its fault is the store's own state* |
+> | `MOVEM (d8,An,Xn)` / `(d8,PC,Xn)` at an odd address | `4` more | **`4` less** | `instruction + 4` |
 >
 > Unlike the `An` class, the corpus **does** see this one: the frame's words are part of the final
 > memory map it gates, so a single changed declaration reddens 847 `JSR` records at
 > `ram … (corpus …)`.  The re-cut is therefore the same shape as §3's: `cpu-tests` derives the
 > hardware's counter from the record (the family, the opcode's address, the branch's displacement) and
-> grades the frame's four bytes against it, printing `T2 frames 1 479`.  The corpus reads
-> **317 500 / 317 500** with 4 445 `An` corrections beside the 1 479 frame ones, and the boot pair is
-> unmoved again (`5d3389ce` / `05ff0dc3`, desktop 786) — EmuTOS takes no odd transfer in 1 400 frames.
+> grades the frame's four bytes against it, printing `T2 frames 1 785`.  The corpus reads
+> **317 500 / 317 500** with 4 445 `An` corrections beside the 1 785 frame ones, and the boot pair is
+> unmoved by this row — `5d3389ce` / `05ff0dc3` on the branch that landed it, `4c060260` / `59ceddae` on
+> `main` once `#165` re-blessed the folds for its blit — desktop 786 either way, because EmuTOS takes no
+> odd transfer in 1 400 frames.
+>
+> **The third row's class, measured and closed (2026-12-10, `#72`).** The referee was asked on
+> `MOVEM`'s shapes in both directions (`probe-movem.py`, three records a shape, `MOVEM.l` and `MOVEM.w`;
+> a scratch probe beside `ask-frame.py`):
+> every shape agrees with MAME's trace except **the load from `(d8,An,Xn)` or `(d8,PC,Xn)`**, where the
+> part stacks `instruction + 4` and MAME `instruction + 8`. The **write** direction (`48f0`–`48f7`) and
+> every other EA — `(An)` `+6`, `(d16,An)`/`(d16,PC)` `+8`, absolute `+8`/`+10` — agree, so the class is
+> the read direction only, and it is exactly the 306 records the citation counts (`MOVEM.l` 155,
+> `MOVEM.w` 151: the direction bit, the six EA bits and a seven-word frame select them). The corpus's
+> own records are unmapped-address aborts rather than odd addresses; the two agree here because both are
+> group-0 frames.
+>
+> The core's side was not a wrong offset but an overwritten declaration: `MovemLoadAsync` declares its
+> counter at `BeginFetchState()` (`m_pc = m_au`, unconditional) **after** the addressing switch, so a
+> `FrameSavesOnFetch` written inside the indexed case was replaced — three placements, byte-identical
+> results. The declaration now follows that state and names the index extension word (`_at + 4`) for the
+> two shapes, which is the counter the die has not retired.
+>
 > The eight records that briefly stood red — `MOVE.b (An)+, (An)+` — were never this class: the referee
 > serves the odd-addressed byte move without raising anything (`exc=0`, the register stepped by two) and
 > agrees with the corpus. The correction's test was too loose, not the core too strict.

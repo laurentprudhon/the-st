@@ -212,6 +212,13 @@ public sealed class Blitter : Chip
     // =========================================================================================
 
     /// <summary>
+    /// Every access that came through the door (#165): one per call, read or write, whoever calls it.
+    /// In a boot it is the guest's count — the proof that a bus cycle reached the chip at all, which no
+    /// engine counter can give; in a check it also counts the harness's own rows.
+    /// </summary>
+    public long RegisterAccesses { get; private set; }
+
+    /// <summary>
     /// One access to the block, answered at the bus cycle's instant. <paramref name="offset"/> is the
     /// byte offset from <c>$FF8A00</c> **with the byte's lane already in bit 0** (the bus has no `A0`:
     /// the lane rides in the control word and is put back before the decode), and
@@ -232,6 +239,8 @@ public sealed class Blitter : Chip
     /// </summary>
     public ushort Register(int offset, ushort value, bool isWrite, int size, long instant)
     {
+        RegisterAccesses++;
+
         if (offset < 0 || offset > 0x3F)
         {
             return 0;
@@ -393,6 +402,16 @@ public sealed class Blitter : Chip
     {
         while (true)
         {
+            // An idle part has **no window open** (`Start` re-anchors the cursor at the `BUSY`
+            // write), so a cursor left over from the last transfer is not a reader falling behind
+            // the ring — it is a number the next `Start` overwrites. Draining with it first asks
+            // the log for a seq the ring dropped 300 000 records ago (#165, assertion 8 on a boot
+            // that blits: cursor 137 589 565 against the window's 137 891 210).
+            if (!_armed)
+            {
+                _busSeq = LastSeq(Wires.Bus);
+            }
+
             DrainBusEdges();
             DrainControl();
 

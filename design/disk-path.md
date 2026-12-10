@@ -249,6 +249,41 @@ and ownership reduces to "who owns the computation".
 > system control unit answers the counter and performs the burst's eight word cycles. The virtual chip
 > `Disk` owns both halves as one address space — that is the partition's convenience, not a pin.
 
+### 4.7 The double strobe — Atari's anomaly, modelled (#95, 2026-12-09)
+
+Atari's ACSI/DMA Integration Guide, Ch. 3 ("Quirks and Idiosyncrasies"):
+
+> *"It is possible to get a double strobe from the DMA chip if the DMA Mode Control Register is not written
+> to immediately after the DMA Data Port."*
+
+Read as the state machine it describes: **U300's strobe is armed by a device-window write and re-armed only by
+the mode register** (`$FF8606`). Write two bytes through the window with no mode write between them and the
+second is pulsed twice — one byte handed over, two strobes delivered. Atari's own workaround is the "long
+write": the mode word and the next byte in the low half of the same instruction, so the re-arm is never missed.
+
+**Ruled to be modelled** (owner, 2026-12-09, on `#95`), against the study's own suggestion of a labelled
+`unknown` (`research/dma-controller-implementation.md` §5.7 item 7) — because the rule can be pinned by rows,
+and a rule in a table is a sentence nobody will ever test. The model's shape:
+
+- `Disk._modeArmed` is true at power-on, set true by a write to the mode register (`$FF8606` and its `A1`
+  alias), and set false by any write through the window (`$FF8604`, its aliases, the sector count, the ACSI
+  face — all of them are data-port writes);
+- a window write that arrives with the arm standing is delivered to `U301` **twice at the same instant**;
+  `Disk.DoubleStrobes` counts them.
+
+Three rows in `check-disk` pin it: a mode write before each byte is one strobe each (Atari's shape), two bytes
+with no mode write between them double the second, and a doubled command byte is delivered twice — which the
+part's no-queue rule turns into a refusal when a command is still running, the only other place the doubling
+can show.
+
+**What this rule is not.** It is a reading of one sentence, and the *width* of the trigger is the guess: the
+model doubles every window write, because the die's armed state cannot be observed per register. What would
+falsify the width — never the fact — is the study's §7.7: scope `FDCS` and `CA1`/`CA2` while writing two
+command bytes with no mode rewrite, then again with Atari's long write: the first should show a repeated
+strobe, the second must not. Nothing in the boot reaches it today (TOS rewrites the mode before every device
+byte it writes, and the machine has no floppy medium in the boot), so `#98`'s real disk images are the corpus
+that would feel a wrong width first.
+
 ## 5. The drives — literal pins
 
 **Ruled** (owner: "*1*"): literal pins, and let the FDC time out.
