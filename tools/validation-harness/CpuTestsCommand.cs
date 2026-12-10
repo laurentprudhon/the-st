@@ -199,12 +199,13 @@ internal static class CpuTestsCommand
         long expectedCycles = 0;
         long exactCycles = 0;
         long exactClocks = 0;
+        long t2Corrected = 0;
 
         foreach (string file in files)
         {
             string name = OpcodeName(file);
             var (fileTotal, filePassed, fileFailures, fileBusCycles, fileInternalClocks, fileExpectedCycles,
-                fileExactCycles, fileExactClocks) = RunFile(file, limit, show, byKind, corpus);
+                fileExactCycles, fileExactClocks, fileT2Corrected) = RunFile(file, limit, show, byKind, corpus);
 
             total += fileTotal;
             passed += filePassed;
@@ -214,6 +215,7 @@ internal static class CpuTestsCommand
             expectedCycles += fileExpectedCycles;
             exactCycles += fileExactCycles;
             exactClocks += fileExactClocks;
+            t2Corrected += fileT2Corrected;
             failures.AddRange(fileFailures);
 
             foreach (string failure in fileFailures)
@@ -246,6 +248,13 @@ internal static class CpuTestsCommand
         Console.WriteLine($"  exact-cycle tests       {Program.Number(exactCycles)} (bus cycles alone; reported, never gated)");
         Console.WriteLine($"  exact-clock tests       {Program.Number(exactClocks)} (4 x bus + internal == length: " +
             $"{100.0 * exactClocks / Math.Max(1, total):f1} %)");
+
+        if (t2Corrected > 0)
+        {
+            Console.WriteLine($"  T2 corrections          {Program.Number(t2Corrected)} records are graded against the " +
+                "hardware's rule, not the corpus's: a faulting word (An)+ leaves the register where it stood, " +
+                "MAME records it stepped (docs/CONFORMANCE.md §3, #72)");
+        }
 
         if (byKind.Count > 0)
         {
@@ -335,7 +344,7 @@ internal static class CpuTestsCommand
     }
 
     static (long Total, long Passed, List<string> Failures, long BusCycles, long InternalClocks, long ExpectedCycles,
-        long ExactCycles, long ExactClocks) RunFile(
+        long ExactCycles, long ExactClocks, long T2Corrected) RunFile(
         string path,
         int limit,
         int show,
@@ -360,6 +369,7 @@ internal static class CpuTestsCommand
         long expectedCycles = 0;
         long exactCycles = 0;
         long exactClocks = 0;
+        long t2Corrected = 0;
         var failures = new List<string>();
         var failureLines = new List<string>();
 
@@ -403,10 +413,17 @@ internal static class CpuTestsCommand
 
             long cyclesBefore = cpu.Emulator.BusCycles;
             long internalBefore = cpu.Emulator.InternalClocks;
+
+            // #72's T2 correction — the one class where the corpus is not the authority: a word
+            // `(An)+` operand whose access faults.  MAME commits the increment before the read and so
+            // records the stepped register; the 68000 leaves it where it stood, and WinUAE's tester
+            // (corrected against real Amigas) is the evidence.  The gate is re-cut here, by rule and
+            // with a count beside the verdict — never by a list of record names.
+            uint[]? wantedA = T2CorrectedAddressRegisters(initial, final, test, corpus);
             string? mismatch;
             try
             {
-                mismatch = Step(cpu, engine, bus, final, corpus);
+                mismatch = Step(cpu, engine, bus, final, corpus, wantedA);
             }
             catch (Exception failure)
             {
@@ -436,6 +453,10 @@ internal static class CpuTestsCommand
             if (mismatch is null)
             {
                 passed++;
+                if (wantedA is not null)
+                {
+                    t2Corrected++;
+                }
             }
             else
             {
@@ -450,7 +471,7 @@ internal static class CpuTestsCommand
             bus.Clear();
         }
 
-        return (total, passed, failures, busCycles, internalClocks, expectedCycles, exactCycles, exactClocks);
+        return (total, passed, failures, busCycles, internalClocks, expectedCycles, exactCycles, exactClocks, t2Corrected);
     }
 
     /// <summary>
@@ -684,7 +705,75 @@ internal static class CpuTestsCommand
     /// Runs exactly one instruction and returns null when the state is the corpus's, or the first
     /// difference in the corpus's own vocabulary ("d3", "sr", "pc", "ram", "cycles").
     /// </summary>
-    static string? Step(M68000 cpu, Engine engine, SingleStepBus bus, JsonElement final, Corpus corpus)
+    /// <summary>
+    /// #72's T2 correction — the one class where the corpus is not the authority.  A word `(An)+`
+    /// operand whose access faults: MAME's `pinw2` commits the increment before the read, so its corpus
+    /// records the stepped register, while the 68000 leaves the register where it stood.  WinUAE's CPU
+    /// tester, corrected against real Amigas, is the evidence (`tests/680x0/CONFORMANCE.md` §3); the
+    /// corpus cannot decide it, and the gate is re-cut here by rule rather than by a list of records.
+    /// <para>Returns the corrected expectation for `A0`–`A6`, or <c>null</c> for a record outside the
+    /// class — and for CLK, whose records are not MAME's answers and carry no such correction.</para>
+    /// </summary>
+    static uint[]? T2CorrectedAddressRegisters(JsonElement initial, JsonElement final, JsonElement record,
+                                               Corpus corpus)
+    {
+        if (corpus != Corpus.Mame)
+        {
+            return null;
+        }
+
+        // The class is the *word* forms: a long `(An)+` operand whose first word faults leaves the
+        // register stepped by that word in hardware too, so MAME is right there and only the word forms
+        // are MAME's to lose.  `OperandSize` is the decode's own family-aware answer (the raw size field
+        // reads 3 on every shift and 2 on `CHK`, neither of which is the operand's width).
+        ushort opcode = (ushort)initial.GetProperty("prefetch")[0].GetUInt32();
+        if (M68000.Decode.OperandSize(opcode) != 1)
+        {
+            return null;
+        }
+
+        bool abortedWord = false;
+        foreach (JsonElement transaction in record.GetProperty("transactions").EnumerateArray())
+        {
+            if (transaction.GetArrayLength() < 5)
+            {
+                continue;                                  // `["n", 8]` — an idle, not an access
+            }
+
+            string kind = transaction[0].GetString() ?? string.Empty;
+            string size = transaction[4].GetString() ?? string.Empty;
+            if ((kind == "re" || kind == "we") && size == ".w")
+            {
+                abortedWord = true;
+                break;
+            }
+        }
+
+        if (!abortedWord)
+        {
+            return null;
+        }
+
+        var wanted = new uint[7];
+        bool corrected = false;
+        for (int index = 0; index < 7; index++)
+        {
+            string key = "a" + index.ToString(CultureInfo.InvariantCulture);
+            uint atStart = initial.GetProperty(key).GetUInt32();
+            uint atEnd = final.GetProperty(key).GetUInt32();
+            wanted[index] = atEnd;
+            if (atEnd == atStart + 2)
+            {
+                wanted[index] = atStart;
+                corrected = true;
+            }
+        }
+
+        return corrected ? wanted : null;
+    }
+
+    static string? Step(M68000 cpu, Engine engine, SingleStepBus bus, JsonElement final, Corpus corpus,
+                        uint[]? wantedA = null)
     {
         SimTask step = M68000.SingleStep.StepAsync(cpu);
         int guard = 0;
@@ -727,6 +816,13 @@ internal static class CpuTestsCommand
         for (int index = 0; index < 7; index++)
         {
             uint wanted = final.GetProperty("a" + index.ToString(CultureInfo.InvariantCulture)).GetUInt32();
+            if (wantedA is not null)
+            {
+                // #72's T2 correction: this register's corpus value is MAME's, where the hardware's is
+                // the pre-instruction value (see `T2CorrectedAddressRegisters`).
+                wanted = wantedA[index];
+            }
+
             if (state.A[index] != wanted)
             {
                 return $"a{index} {state.A[index]:x8} (corpus {wanted:x8})";

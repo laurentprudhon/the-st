@@ -1459,12 +1459,13 @@ public sealed partial class M68000
                 return null;
         }
 
-        if (mode == 3)
-        {
-            // pinw2 (21d)  m_da[ry] = m_au; m_au = m_pc + 2; alu_and8(m_alub, 0xffff);
-            //              read at m_aob, m_aob & 1 ? 0x00ff : 0xff00; m_edb >>= 8                    4
-            SetA(reg, address + (uint)step);               // pinw2 — the increment, before the read
-        }
+        // pinw2 (21d)  m_da[ry] = m_au; m_au = m_pc + 2; alu_and8(m_alub, 0xffff);
+        //              read at m_aob, m_aob & 1 ? 0x00ff : 0xff00; m_edb >>= 8                    4
+        //
+        //   ours: the `(An)+` commit is **after** the access — the long forms' rule and the hardware's.
+        //   WinUAE's tester leaves `An` where it stood on a faulting word `(An)+` read, where MAME's
+        //   `pinw2` commits before it (#72, T2); the register's value is identical on a clean read, so
+        //   only a fault can see the difference.  See the commit below the read.
 
         //   abll3 is both absolutes' operand read (`(xxx).w` after abwl1, `(xxx).l` after
         //   abll1 and abll2) — the statement the data shapes read through adrw2.
@@ -1480,6 +1481,11 @@ public sealed partial class M68000
         {
             await ChargeAbortedReadAsync();
             return null;
+        }
+
+        if (mode == 3)
+        {
+            SetA(reg, address + (uint)step);               // pinw2 — the increment, after the access
         }
 
         return address;
@@ -3637,8 +3643,12 @@ public sealed partial class M68000
             case 3:                                            // aips — pinw1, pinw2
             {
                 uint address = GetA(reg);
-                SetA(reg, address + 2);                        // pinw2 commits *before* its read
                 value = await ReadWordAsync(address);
+                if (!_busFaulted)
+                {
+                    SetA(reg, address + 2);                    // pinw2, after the access — T2 (#72)
+                }
+
                 break;
             }
 

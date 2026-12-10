@@ -506,15 +506,18 @@ public sealed partial class M68000 : Chip
     }
 
     /// <summary>
-    /// Puts a post-incremented register back when the access did not land — but only for a plain
-    /// <c>MOVE</c>, whose model increments *after* the write. Every other instruction increments
-    /// before the access, so a fault keeps the increment (the corpus measures both, FINDINGS row 42).
+    /// Puts a post-incremented register back when the access did not land — for **every** instruction,
+    /// which is the hardware's rule and the one ruling #72 settled: the 68000 does not move `An` on a
+    /// faulting word `(An)+` access, while MAME's scripts commit the increment before the read (T2:
+    /// WinUAE's tester, corrected against real Amigas; `tests/680x0/CONFORMANCE.md` §3). The corpus
+    /// records MAME's stepped value, so `cpu-tests` grades these records against the corrected
+    /// expectation — the one class where the corpus is not the authority.
+    /// <para>A shape that commits <em>after</em> its access (the long forms, `pinl3`; the word reads,
+    /// `pinw2`) registers no pending increment at all, so the restore cannot reach it.</para>
     /// </summary>
     void SettlePostIncrement(bool faulted)
     {
-        bool movesAfterTheWrite = (_opcode >> 12) is 1 or 2 or 3;
-
-        if (faulted && movesAfterTheWrite && _postIncrementReg >= 0)
+        if (faulted && _postIncrementReg >= 0)
         {
             SetA(_postIncrementReg, _postIncrementFrom);
         }
@@ -574,7 +577,7 @@ public sealed partial class M68000 : Chip
             _addressError = true;
             _busFaulted = true;
             _faultProgram = isProgram;
-            SettlePostIncrement(isWrite);
+            SettlePostIncrement(faulted: true);
             return false;
         }
 
@@ -651,7 +654,7 @@ public sealed partial class M68000 : Chip
             _faultProgram = isProgram;
         }
 
-        SettlePostIncrement(faulted && isWrite);
+        SettlePostIncrement(faulted);
         return new BusResult(data, faulted, vector);
     }
 
