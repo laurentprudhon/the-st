@@ -1,6 +1,6 @@
 # `the-st` — `#101` after-record: the receivers, and the boot that did not move
 
-**Written 2026-12-11; graded on `f5efd76` against the parent `1d225ca` (stamp `20261211T064418Z`), then merged
+**Written 2026-12-11; graded on `375b98b` against the parent `1d225ca` (stamp `20261211T212241Z`), then merged
 with `origin/main`'s `2885734` and re-read on the merge.** Debug from the worktree root, Release built for the
 gate. The ticket's first act was a reading and its second a measurement: the wire's timeline (its own commit),
 then the census and the receivers, then the edge rule's rows, then the routing re-read against the silicon.
@@ -100,15 +100,16 @@ workload that never executes `RESET` never wakes the part.
 
 ## The bar, as it stands
 
-Stamp `20261211T064418Z`, child `f5efd76`, parent `1d225ca`, **working tree clean** at the run's start:
+Stamp `20261211T212241Z`, child `375b98b`, parent `1d225ca`, **working tree clean** at the run's start:
 
 - corpus mame — 317 500 / 317 500 state, 317 500 exact-clock, 127 files;
 - folds — `4c060260…` / `59ceddae…`, desktop 786, 37 646.5 pops a frame; mono `b60344df…` / `b475e68b…`,
   desktop 776, 40 301.3 pops;
-- G8 — parent 7.04 / 6.55 / 6.55 vs child 6.88 / 6.77 / 6.58 ms over the run; deltas +0.19 / +0.14 / +0.04,
-  median +0.14 ms on the desktop; frames median 6.77 ms, on the desktop 6.13 / 6.13 / 6.12 vs 6.32 / 6.27 /
-  6.16 (390 vs 390 frames a side); `pops a frame` 37 646.5 both sides — same window, same workload, so the
-  delta decides;
+- G8 — parent 7.02 / 6.62 / 6.50 vs child 6.83 / 6.76 / 6.67 ms over the run; deltas +0.19 / +0.20 / +0.31,
+  median +0.20 ms on the desktop; frames median 6.76 ms, on the desktop 6.25 / 6.20 / 6.04 vs 6.44 / 6.40 /
+  6.35 (390 vs 390 frames a side); `pops a frame` 37 646.5 both sides — same window, same workload, so the
+  delta decides. The run before this one (`20261211T211043Z`) is the one that refused U400's sixth wire, at
+  +1.32 ms and a 8.48 ms median: both stamps are in `runs/`;
 - interface — `cpu-surface` PASS (frozen), `comment-states` 0 findings, `gen.py` Sync+Folded, Release build.
 
 ## What is left of the ticket's question

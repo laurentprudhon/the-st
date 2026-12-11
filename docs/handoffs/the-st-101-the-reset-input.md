@@ -1,7 +1,7 @@
 # `the-st` — `#101` the peripherals' reset input: the closing state
 
 **Re-taken 2026-12-11, on the merge of this branch with `origin/main`'s `2885734`.** `#101` is **closed**
-(eight commits, `60a85e6`…`f687ca6`, gate stamp `20261211T064418Z` on `f5efd76`; the after-record is
+(nine commits, `60a85e6`…`375b98b`, gate stamp `20261211T212241Z` on `375b98b`; the after-record is
 `the-st-101-after-the-reset-input.md`). What follows is what the tree now holds and the residue that belongs
 to other tickets — there is no work left in this file.
 
