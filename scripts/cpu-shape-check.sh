@@ -245,12 +245,27 @@ EXPECT_MAME_FILES=127
 # The witness golden moved too: `boot-scu-wakes.txt` 4 042 404 → **4 042 403** wakes, top rung
 # `5d6f8bc2…` → **`97f24a82…`** (the ladder agreed to 1 frame and first moved at 3); the scripted shas
 # did not move at all, and the one wake is the exception frame's bus write that no longer happens.
-EXPECT_DIGEST=4c060260
-EXPECT_STREAM=59ceddae
+# Blessed **2026-12-11, on the owner's word**, asked with both pairs and every unchanged count (#205): the
+# instruction file's bodies take the scripts' own block — the operand's read precedes the program fetch,
+# which is the die's `pdcw1`/`pdcw2` shape, where `EaAddressAsync`+`ReadAtAsync` issued the fetch first.
+# The pair moves because *where inside an instruction* an access sits is exactly what the record stream
+# sees, and nothing that counts the work moved: `--clocks` byte-identical on 317 501 lines, `--reads`
+# byte-identical on all 127 files (317 500 records), corpus 317 500 / 317 500 on both columns either way,
+# G8 median −0.10 ms (child 7.31 / 7.14 / 6.96 against parent 7.11 / 7.12 / 7.21).
+#   colour  **719611a3… / 17fb76c0…**, desktop executed **786** (unmoved), 37 646.5 pops a frame (unmoved),
+#           26 332 117 batches (−1)
+#   mono    **d24dd09b… / 01d7c9de…**, desktop executed **776** (unmoved), 40 301.3 pops a frame (unmoved),
+#           30 766 062 batches (−19)
+# The −1 and −19 batches are the reorder's own fingerprint: a batch is a delivery instant, and an access
+# that moved within the instruction joins the instant before it. `pops a frame` identical on both sides is
+# what says the guest did the same work, and the desktop frame — the frame each tree first executes the
+# desktop text at — is unmoved in both tubes.
+EXPECT_DIGEST=719611a3
+EXPECT_STREAM=17fb76c0
 EXPECT_DESKTOP=786
 # The mono fold's bar: the SM124 tube, `boot --monitor mono`. Same shape, its own numbers.
-EXPECT_MONO_DIGEST=b60344df
-EXPECT_MONO_STREAM=b475e68b
+EXPECT_MONO_DIGEST=d24dd09b
+EXPECT_MONO_STREAM=01d7c9de
 EXPECT_MONO_DESKTOP=776
 G8_SLACK=0.3
 # The owner's word of 2026-12-09, on #87: "raise the G8 bar to 7 ms". That #87's run read 6.89 ms with its
