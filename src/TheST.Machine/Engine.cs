@@ -588,11 +588,12 @@ public sealed partial class Engine
         => WaitForOne(chip, instant, channel, afterSeq, continuation);
 
     /// <summary>
-    /// The same awaiter with **three further** event inputs (a <see cref="Channel"/> id of 0 is an absent
-    /// one): five wakes, one continuation. #50 gave the MFP two inputs (<c>MFPCS</c> and <c>DE</c>) and
+    /// The same awaiter with **four further** event inputs (a <see cref="Channel"/> id of 0 is an absent
+    /// one): six wakes, one continuation. #50 gave the MFP two inputs (<c>MFPCS</c> and <c>DE</c>) and
     /// #137 brought two more — <c>SINT</c> and <c>FDINT</c>, the two port lines the board drives — so the
     /// shape is now explicit rather than a pair. Any of them read by cursor is a silent loss waiting for a
-    /// quiet chip.
+    /// quiet chip. #101 adds the fifth, <c>/RESET</c>: the only wire every peripheral takes, so the MFP's
+    /// own wait carries it.
     /// </summary>
     internal void WaitForEither(
         Chip chip,
@@ -605,6 +606,24 @@ public sealed partial class Engine
         long thirdSeq,
         Channel fourth,
         long fourthSeq,
+        ISimContinuation continuation)
+        => WaitForEither(
+            chip, instant, channel, afterSeq, second, secondSeq, third, thirdSeq, fourth, fourthSeq,
+            default, 0, continuation);
+
+    internal void WaitForEither(
+        Chip chip,
+        long instant,
+        Channel channel,
+        long afterSeq,
+        Channel second,
+        long secondSeq,
+        Channel third,
+        long thirdSeq,
+        Channel fourth,
+        long fourthSeq,
+        Channel fifth,
+        long fifthSeq,
         ISimContinuation continuation)
     {
         if (instant <= MachineTime)
@@ -642,6 +661,11 @@ public sealed partial class Engine
         if (fourth.Id != 0)
         {
             AddSubscriber(chip, fourth, fourthSeq, continuation);
+        }
+
+        if (fifth.Id != 0)
+        {
+            AddSubscriber(chip, fifth, fifthSeq, continuation);
         }
     }
 

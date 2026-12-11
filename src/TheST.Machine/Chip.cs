@@ -170,16 +170,17 @@ public abstract class Chip
     protected WaitUntilAwaiter WaitUntil(long instant) => new(this, instant);
 
     /// <summary>
-    /// <c>await WaitFor(t, wire1, after1, wire2, after2, wire3, after3, wire4, after4)</c> — the date
-    /// and up to **four** event inputs: whichever fires first resumes the chip. A <see cref="Channel"/>
-    /// whose id is 0 is an absent input.
+    /// <c>await WaitFor(t, wire1, after1, …)</c> — the date and up to **five** event inputs: whichever
+    /// fires first resumes the chip. A <see cref="Channel"/> whose id is 0 is an absent input.
     ///
     /// <para>
-    /// Four is where this shape stops being a convenience and starts being a census: the MFP meets the
-    /// machine on <c>MFPCS</c> (a register access must re-arm its deadlines), <c>DE</c> (Timer B's
+    /// Four was where this shape stopped being a convenience and started being a census: the MFP meets
+    /// the machine on <c>MFPCS</c> (a register access must re-arm its deadlines), <c>DE</c> (Timer B's
     /// count) and — since #137 — <c>SINT</c> (Timer A's delayed input and <c>GPIP7</c>) and <c>FDINT</c>
     /// (<c>GPIP5</c>). Each was a cursor before its driver existed, and a cursor is the silent loss
-    /// #50 removed: it only moves when the chip is awake.
+    /// #50 removed: it only moves when the chip is awake. #101 adds the fifth: <c>/RESET</c>, the only
+    /// wire on this board whose receiver is every peripheral, so the MFP's own wait carries it rather
+    /// than a second coroutine (a reset is not a re-launch, ADR 0008/0009).
     /// </para>
     /// </summary>
     protected WaitForAwaiter WaitFor(
@@ -193,10 +194,25 @@ public abstract class Chip
         Channel fourth,
         long fourthSeq)
         => new(this, channel, instant, afterSeq, second, secondSeq, third, thirdSeq, fourth, fourthSeq);
+
+    /// <summary>The same wait with a fifth event input — see the four-input overload's census note.</summary>
+    protected WaitForAwaiter WaitFor(
+        long instant,
+        Channel channel,
+        long afterSeq,
+        Channel second,
+        long secondSeq,
+        Channel third,
+        long thirdSeq,
+        Channel fourth,
+        long fourthSeq,
+        Channel fifth,
+        long fifthSeq)
+        => new(this, channel, instant, afterSeq, second, secondSeq, third, thirdSeq, fourth, fourthSeq, fifth, fifthSeq);
 }
 
 /// <summary>
-/// The awaiter of "whichever comes first": four wires' records, or a date the chip computed. A
+/// The awaiter of "whichever comes first": five wires' records, or a date the chip computed. A
 /// <see cref="Channel"/> whose id is 0 is an absent input — id 0 belongs to the synthetic fixture's
 /// wire, so no real wire can ever answer to it.
 /// </summary>
@@ -217,9 +233,19 @@ public readonly struct WaitForAwaiter : ISimAwaiter
     readonly Channel _fourth;
     readonly long _fourthSeq;
 
+    readonly Channel _fifth;
+    readonly long _fifthSeq;
+
     internal WaitForAwaiter(
         Chip chip, Channel channel, long instant, long afterSeq, Channel second, long secondSeq,
         Channel third, long thirdSeq, Channel fourth, long fourthSeq)
+        : this(chip, channel, instant, afterSeq, second, secondSeq, third, thirdSeq, fourth, fourthSeq, default, 0)
+    {
+    }
+
+    internal WaitForAwaiter(
+        Chip chip, Channel channel, long instant, long afterSeq, Channel second, long secondSeq,
+        Channel third, long thirdSeq, Channel fourth, long fourthSeq, Channel fifth, long fifthSeq)
     {
         _chip = chip;
         _channel = channel;
@@ -231,6 +257,8 @@ public readonly struct WaitForAwaiter : ISimAwaiter
         _thirdSeq = thirdSeq;
         _fourth = fourth;
         _fourthSeq = fourthSeq;
+        _fifth = fifth;
+        _fifthSeq = fifthSeq;
     }
 
     public WaitForAwaiter GetAwaiter() => this;
@@ -240,7 +268,8 @@ public readonly struct WaitForAwaiter : ISimAwaiter
         || _chip.Engine.Log(_channel).HasRecordAfter(_afterSeq)
         || (_second.Id != 0 && _chip.Engine.Log(_second).HasRecordAfter(_secondSeq))
         || (_third.Id != 0 && _chip.Engine.Log(_third).HasRecordAfter(_thirdSeq))
-        || (_fourth.Id != 0 && _chip.Engine.Log(_fourth).HasRecordAfter(_fourthSeq));
+        || (_fourth.Id != 0 && _chip.Engine.Log(_fourth).HasRecordAfter(_fourthSeq))
+        || (_fifth.Id != 0 && _chip.Engine.Log(_fifth).HasRecordAfter(_fifthSeq));
 
     public void GetResult()
     {
@@ -249,7 +278,7 @@ public readonly struct WaitForAwaiter : ISimAwaiter
     public void Register(ISimContinuation continuation) =>
         _chip.Engine.WaitForEither(
             _chip, _instant, _channel, _afterSeq, _second, _secondSeq, _third, _thirdSeq, _fourth, _fourthSeq,
-            continuation);
+            _fifth, _fifthSeq, continuation);
 
     public void OnCompleted(Action continuation) => Register(new ActionContinuation(continuation));
 
