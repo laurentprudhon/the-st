@@ -137,6 +137,7 @@ public sealed partial class M68000
     }
 
     /// <summary>
+    /// "for shifts the pair ALU:ALUE is rotated in place" (§10.1).
     /// `merge_16_32(m_aluo, m_alue)` — the ALU's **16-bit pair** read as one value: `ALUO` is the high
     /// half, `ALUE` the low one. That order is the multiply's and the divides' whole accumulator, and
     /// reading it in one place is what keeps <c>_aluo</c>/<c>_alue</c> sixteen bits wide (the trap: the
@@ -146,20 +147,28 @@ public sealed partial class M68000
     uint AluPair() => ((_aluo & 0xFFFF) << 16) | (_alue & 0xFFFF);
 
     /// <summary>
+    /// "sign extension — widening a value by copying its top bit into the new high bits" (§0.1).
     /// <c>alu_ext</c> — a word sign-extended to the ALU's width. It is the brief extension word's
     /// displacement, which the indexed scripts compute before they address anything.
     /// </summary>
     void AluExt(ushort word) => _aluo = (uint)(int)(short)word & SizeMask(_aluWidth);
 
-    /// <summary><c>set_16l</c> — the low word of a data register, the high one untouched.</summary>
+    /// <summary>
+    /// "only that byte or word changes; the rest is untouched" (§1.1).
+    /// <c>set_16l</c> — the low word of a data register, the high one untouched.
+    /// </summary>
     void Set16L(int dataRegister, uint value) =>
         _d[dataRegister] = Set16L(_d[dataRegister], (ushort)((value & 0xFFFF)));
 
-    /// <summary><c>set_16h</c> — the high word of a data register, the low one untouched.</summary>
+    /// <summary>
+    /// "The High section holds the upper 16 bits of every 32-bit register" (§5.1).
+    /// <c>set_16h</c> — the high word of a data register, the low one untouched.
+    /// </summary>
     void Set16H(int dataRegister, uint value) =>
         _d[dataRegister] = (_d[dataRegister] & 0xFFFF) | ((value & 0xFFFF) << 16);
 
     /// <summary>
+    /// "the Data section holds the lower halves of the data registers" (§5.1).
     /// `m_da[rx] = value` — the register file's **`d` destination**: the nanocode's destination field
     /// (`d`/`a`/`pc`) selecting the data file. A long is written whole here, which is the listing's two
     /// lane writes (`set_16l` then `set_16h`) merged into the one 32-bit cell ADR 0015 §3 keeps — the
@@ -169,6 +178,7 @@ public sealed partial class M68000
     void SetD(int dataRegister, uint value) => _d[dataRegister] = value;
 
     /// <summary>
+    /// "only that byte or word changes; the rest is untouched" (§1.1).
     /// The same destination, **sized** — a byte write changes the low byte of the low word, a word the
     /// low word, a long the cell. `set_8`, `set_16l` and the pair of lane writes in one statement, so a
     /// script states the instruction's size instead of restating a mask (the mask is
@@ -178,39 +188,60 @@ public sealed partial class M68000
         _d[dataRegister] = (_d[dataRegister] & ~SizeMask(size)) | (value & SizeMask(size));
 
     /// <summary>
+    /// "all 32 bits are written; a word write is sign-extended" (§1.1).
     /// `set_16h(m_da[rx], …)` on an **address** register — `AB(h)`, the High section's lane into
     /// `An.h`, the low half standing (a long address write's second word). The `.w`/`.l` rule is
     /// <see cref="Set16H"/>'s: one accessor, the other file.
     /// </summary>
     void SetAbh(int index, uint value) => SetA(index, Set16H(GetA(index), (ushort)(value & 0xFFFF)));
 
-    /// <summary>`set_16l(m_da[rx], …)` on an address register — `AB(l)`, the Low section's lane into
-    /// `An.l` (a long address write's first word).</summary>
+    /// <summary>
+    /// "the Low section holds the lower halves of the address registers" (§5.1).
+    /// `set_16l(m_da[rx], …)` on an address register — `AB(l)`, the Low section's lane into
+    /// `An.l` (a long address write's first word).
+    /// </summary>
     void SetAbl(int index, uint value) => SetA(index, Set16L(GetA(index), (ushort)(value & 0xFFFF)));
 
     /// <summary>
+    /// "ALUB, a 16-bit buffer for the second operand" (§10.1).
     /// `m_alub = m_da[rx]`'s high half — `DB(h)`, the data bus's High lane into the ALU's second-operand
     /// buffer. A long operand's *source* is read as two lanes: this one and the buffer below.
     /// </summary>
     void TransferDbhToLatch(uint source) => _alub = High16(source);
 
-    /// <summary>`m_dbin = m_da[rx]`'s low half — `DB(l)`, the data bus's Low lane into the data input
-    /// buffer; the other half of the same register read.</summary>
+    /// <summary>
+    /// "DBIN (data input buffer)" (§5.2).
+    /// `m_dbin = m_da[rx]`'s low half — `DB(l)`, the data bus's Low lane into the data input
+    /// buffer; the other half of the same register read.
+    /// </summary>
     void TransferDblToDbin(uint source) => _dbin = (ushort)Low16(source);
 
-    /// <summary><c>ext32</c> — a word read as a signed 32-bit value (an extension word's payload).</summary>
+    /// <summary>
+    /// "sign extension: $FF as a byte becomes $FFFF as a word, so −1 stays −1" (§0.1).
+    /// <c>ext32</c> — a word read as a signed 32-bit value (an extension word's payload).
+    /// </summary>
     static uint Ext32(ushort word) => (uint)(int)(short)word;
 
-    /// <summary><c>high16</c> — the high half of a long operand, in the low half of the value.</summary>
+    /// <summary>
+    /// "a long is two words, high word first" (§2).
+    /// <c>high16</c> — the high half of a long operand, in the low half of the value.
+    /// </summary>
     static uint High16(uint value) => (value >> 16) & 0xFFFF;
 
-    /// <summary><c>low16</c> — the low half of a long value, which is what <c>set_16l</c> takes.</summary>
+    /// <summary>
+    /// "a long is two words, high word first" (§2).
+    /// <c>low16</c> — the low half of a long value, which is what <c>set_16l</c> takes.
+    /// </summary>
     static uint Low16(uint value) => value & 0xFFFF;
 
-    /// <summary><c>merge_16_32</c> — an address assembled from its high and low words.</summary>
+    /// <summary>
+    /// "big-endian — the byte order here: the most significant byte of a value sits at the lowest address" (§0.3).
+    /// <c>merge_16_32</c> — an address assembled from its high and low words.
+    /// </summary>
     static uint Merge16_32(uint high, ushort low) => (high << 16) | low;
 
     /// <summary>
+    /// "010 user program, 110 supervisor program" (§8.1).
     /// A word read with the instruction stream's bus status (<c>m_base_ssw = SSW_PROGRAM | SSW_R</c>,
     /// <c>m_opcodes.read</c>). The PC-relative shapes read their operand's first word this way — it is
     /// still the instruction stream while the address is being resolved — so a fault records a program
@@ -235,6 +266,7 @@ public sealed partial class M68000
     }
 
     /// <summary>
+    /// "PC always points at the next word to be fetched, not at the instruction being executed" (§1.4).
     /// `m_pc ← m_au` — the die's copy of the address adder into the program counter register: the states
     /// that issue a fetch (`roml1`'s refill, an instruction's closing fetch, a jump's <c>m_pc = m_au</c>)
     /// do it, and nothing else writes `PC`. The adder is the *address being accessed* at that instant,
@@ -249,6 +281,7 @@ public sealed partial class M68000
     void CopyAuToPc(uint position) => FrameSavesOnFetch(position);
 
     /// <summary>
+    /// "the address pushed by an exception is the address of the instruction after the one running" (§1.4).
     /// A state that begins a prefetch — the microcode's <c>m_pc = m_au</c> (<c>roml1</c>, <c>abww1</c>,
     /// <c>ablw2</c>, <c>e#w1</c>). The address it is about to read becomes the frame's saved program
     /// counter, which is why a group-0 frame's depth is decided per script and not by an expression on
@@ -261,6 +294,7 @@ public sealed partial class M68000
     void BeginFetchState() => CopyAuToPc(_au);
 
     /// <summary>
+    /// "14 bytes; not restartable on the 68000" (§6).
     /// Where MAME's <c>m_pc</c> stands when the fetch that is about to happen faults, for the group-0 frame
     /// (<see cref="_frameFetchPc"/>). The <c>b</c>/<c>malw3</c> states put the jump's own target there and
     /// the <c>bbci3</c> state leaves the boundary's word, so the same odd address saves two different
@@ -273,6 +307,7 @@ public sealed partial class M68000
     }
 
     /// <summary>
+    /// "instruction register 2" (§6).
     /// The group-0 frame records <paramref name="word"/> as "the instruction" instead of the opcode —
     /// MAME's <c>m_ird = m_ir</c> in the word and long <c>MOVE</c>'s <c>-(An)</c> store state
     /// (<c>mmmw2</c>), where the queue head has already moved to the instruction's next word.
@@ -284,6 +319,7 @@ public sealed partial class M68000
     }
 
     /// <summary>
+    /// "subroutine — code entered with JSR/BSR so that RTS can return: the return address is pushed first" (§0.4).
     /// One word of a <b>control transfer</b>'s effective address, out of the decoder's queue. The first is
     /// free: the queue already holds it (the corpus's <c>prefetch[1]</c>), and a branch or a jump does not
     /// refill the slot behind it — the fetch that refill would issue is the one the transfer abandons. That
@@ -307,6 +343,7 @@ public sealed partial class M68000
     }
 
     /// <summary>
+    /// "a branch displacement is measured from the END of the branch instruction" (§5.5).
     /// MAME's <c>bbci3</c>: a jump's target read, in program space and <b>not</b> in a fetch state — the
     /// address is not committed to the queue's counter until the <c>b</c> state follows, so the pipeline's
     /// position is untouched and the script sets the counter itself. An odd target therefore faults with
@@ -340,6 +377,7 @@ public sealed partial class M68000
     }
 
     /// <summary>
+    /// "a microword occupies one microcycle, so a microinstruction costs two clocks" (§6.1).
     /// An idle micro-state: 2 clocks with nothing on the bus. Consecutive idle states would be the
     /// same machine as one longer wait, but the scripts keep them apart — the fold is a measurement
     /// (ticket #78's second number), not a convention, so a script that changes its shape has to show
@@ -348,6 +386,7 @@ public sealed partial class M68000
     SimTask IdleAsync(int clocks = 2) => ClocksAsync(clocks);
 
     /// <summary>
+    /// "An address error beats the instruction's own effect: it is raised when the access is attempted, so the instruction never completes" (§6.2).
     /// The extra 4 clocks an aborted <b>read</b> costs. The microcode's faulting state charges its own
     /// 4 and then 4 more for the cycle it abandons (MAME's <c>if(m_aob &amp; 1) { m_icount -= 4; }</c>
     /// after the state's own charge), so an odd-address read is 8 clocks in total, while an odd-address
@@ -373,6 +412,7 @@ public sealed partial class M68000
     // an increment.
 
     /// <summary>
+    /// "the DCR 4→16 decoder turns the bit number into a one-hot line" (§6.2).
     /// `DCR` — the bit-number decoder: four bits in, one line of sixteen out (sheet 01's `BIT#`/`BIT`).
     /// The word it drives is the sixteen-bit operand's; a data-register bit operation is 32 bits wide and
     /// shifts its own value, which is why this is not used there.
@@ -380,6 +420,7 @@ public sealed partial class M68000
     static ushort Decoder4To16(int bit) => (ushort)(1 << (bit & 15));
 
     /// <summary>
+    /// "the branch variable d4 exposes one of its bits" (§6.2).
     /// `DCR ← the bit number` — the head states' latch (`m_dcr = m_da[rx]` in `btsr1`/`bcsr1`/
     /// `bclr1`/`btsi1`, and in the addressing class's read for the memory forms). The number is the
     /// decoder's input; its bit 4 is the branch unit's `d4`, which picks the word. A word, not a byte,
@@ -389,24 +430,34 @@ public sealed partial class M68000
     void DcrEquals(uint bitNumber) => _dcr = (ushort)bitNumber;
 
     /// <summary>
+    /// "A small constants ROM feeds the adder directly — the values 0, ±1, ±2, +4 and the instruction size — so address arithmetic needs no bus traffic" (§10.1).
     /// `AU ← AU + constant` — the constants ROM's value into the adder. One statement on the field, so
     /// it inlines; the deltas are the ROM's own, so a caller cannot pass a step the part does not hold.
     /// </summary>
     void AuPlus(AuConstant constant) => _au = (uint)((int)_au + (int)constant);
 
     /// <summary>
+    /// "A step past one word is +2 rather than +1 because the ROM holds bytes" (§10.1).
     /// The constants ROM's **instruction size** entry, as an address step: one byte, two for a word, four
     /// for a long — and **two for a byte on `A7`**, whose byte forms move a whole word so the stack pointer
     /// stays even (the die's `no_sp_align`, and row 48's measurement). One name, because three sites used
     /// to spell it and one of them had forgotten the stack rule.
     /// </summary>
     static uint ConstInstructionSize(int index, int size) =>
+        /// <summary>
+        /// "word — 16 bits — always 16 here, not the host's word" (§0.1).
+        /// The width in bytes (1/2/4), the step every address arithmetic in this file takes.
+        /// </summary>
         (uint)(size == 0 && index == 7 ? 2 : SizeBytes(size));
 
-    /// <summary>`AU ← AT` — the adder taking the address temporary (a jump's target, a refill).</summary>
+    /// <summary>
+    /// "continues at the address the operand gives; pushes nothing" (§5.5).
+    /// `AU ← AT` — the adder taking the address temporary (a jump's target, a refill).
+    /// </summary>
     void AuEqualsAt() => _au = _at;
 
     /// <summary>
+    /// "an instruction's length is not fixed: one opcode plus 0–2 extension words per operand that needs one" (§4).
     /// `m_at = m_au` at an instruction's first state: the decode latches the instruction's own address,
     /// which is four bytes behind the adder at the boundary — `IRD` holds the opcode at <c>_au − 4</c> and
     /// <c>IR</c> the word behind it at <c>_au − 2</c> (#195; the die's entry states all begin with it, and
@@ -415,6 +466,7 @@ public sealed partial class M68000
     void AtEqualsConsumed() => _at = _au - 4;
 
     /// <summary>
+    /// "the address adder AU is the loop counter, loaded with the constant 15 from the field translation unit" (§6.2).
     /// `AT ← AU` — the address temporary latching the adder (`mulr1`'s <c>m_at = m_au</c>), which is how
     /// a loop saves the position it is about to spend on counting: the die protects the program counter by
     /// keeping it in AT and copying it back into `m_pc` inside the loop (<c>mulm4</c>'s
@@ -423,6 +475,7 @@ public sealed partial class M68000
     void AtEqualsAu() => _at = _au;
 
     /// <summary>
+    /// "loaded with the constant 15 from the field translation unit" (§6.2).
     /// `AU ← ext32(FTU)` — the adder taking the field register's value, which is how the die loads a
     /// loop's trip count into its counter (`mulr1`'s <c>m_au = ext32(m_ftu)</c>, fed by the constants
     /// ROM). The narrow FTU gives the constant its one home, so a loop's 15 is a transfer and not a
@@ -431,17 +484,22 @@ public sealed partial class M68000
     void AuEqualsFtu() => _au = (uint)(short)_ftu;
 
     /// <summary>
+    /// "the branch condition auz tests AU = 0 on its six low bits" (§6.2).
     /// `m_au = m_au - 1` — the counter's own step (`mulm4`). Not <see cref="AuPlus"/>: that one steps in
     /// *words*, and a loop counts in units.
     /// </summary>
     void AuMinusOne() => _au--;
 
-    /// <summary>`m_au = m_au + 1` — the unit step's other direction: a divide loads `ftu + 1` (sixteen
+    /// <summary>
+    /// "AU counts down from −2 by 2, and six bits end the loop after 31 iterations" (§6.2).
+    /// `m_au = m_au + 1` — the unit step's other direction: a divide loads `ftu + 1` (sixteen
     /// iterations for sixteen quotient bits), which is the adder's arithmetic on the field register's
-    /// constant and not a second literal.</summary>
+    /// constant and not a second literal.
+    /// </summary>
     void AuPlusOne() => _au++;
 
     /// <summary>
+    /// "a register count is taken modulo 64" (§5.4).
     /// `AU ← ext32(m_da[rx])` — the adder taking a data register whole: the shift families' register
     /// form loads its count this way (`sriw1`/`sril1`), and the six-bit test below masks it to the
     /// ISA's `Dn &amp; 63` by itself — a count of 64 reads as zero and spends no state, which is the
@@ -450,6 +508,7 @@ public sealed partial class M68000
     void AuEqualsDataRegister(int register) => _au = _d[register];
 
     /// <summary>
+    /// "A count of 8 is encoded as 0, and a register count is taken modulo 64" (§5.4).
     /// The shift families' counted run — `srrw1`…`srrw3`, the same three states in all eight — with the
     /// count in the **address adder**, as the die has it: `srrw1` latches the position and loads the
     /// counter (`m_au = ext32(m_ftu)` for an immediate, `ext32(m_da[rx])` for a register), `srrw2`
@@ -492,6 +551,7 @@ public sealed partial class M68000
     }
 
     /// <summary>
+    /// "the address pushed by an exception is the address of the instruction after the one running" (§1.4).
     /// Whether the instruction moved the pipeline past the boundary it began at — #76's <c>refetched</c>
     /// column, and a comparison of two registers rather than a field (#87). The boundary it began at is
     /// <c>AT + 4</c>: the decode declares `AT` on the opcode's word (`AtEqualsConsumed`) and the
@@ -502,10 +562,14 @@ public sealed partial class M68000
     /// </summary>
     bool StreamMoved => BoundaryPosition != _at + 4;
 
-    /// <summary>`AOB ← address` — the address buffer taking what goes out on `A1–A23`.</summary>
+    /// <summary>
+    /// "what goes out on A0–A23" (§5.2).
+    /// `AOB ← address` — the address buffer taking what goes out on `A1–A23`.
+    /// </summary>
     void LatchAob(uint address) => _aob = address;
 
     /// <summary>
+    /// "pulses the RESET pin for 124 clocks to reset external devices; the CPU's own registers are untouched" (§5.5).
     /// `m_reset_cb(1)` / `m_reset_cb(0)` — the <c>RESET</c> instruction's drive of the part's `/RESET`
     /// output: <c>rset2</c> asserts it when the countdown starts, <c>rset5</c> releases it in the state
     /// that issues the instruction's one read, 124 clocks later. One record per edge, at the instant the
@@ -517,6 +581,7 @@ public sealed partial class M68000
     void DriveReset(bool asserted) => Write(Clock, Wires.Reset, 0x1, (ushort)(asserted ? 1 : 0));
 
     /// <summary>
+    /// "is measured from the address of its own extension word, not from the next instruction" (§1.4).
     /// The address of the word the instruction has just consumed — **the PC-relative operand's base**,
     /// and the one position the die keeps in <c>m_pc</c> rather than deriving from the adder. The adder
     /// holds the *next* read (#195), so the word a pop consumed is two bytes behind the read-ahead the
@@ -532,6 +597,7 @@ public sealed partial class M68000
     uint ConsumedAddress => _freePop ? _au - 2 : _au - 4;
 
     /// <summary>
+    /// "PC always points at the next word to be fetched, not at the instruction being executed" (§1.4).
     /// The position **at a boundary**, where the closing shift has moved `_irc` into the queue's head
     /// without moving the adder: the head is at <c>_au − 4</c> and the next read is the adder itself.
     /// This is what the `--clocks` frame columns report (the adder on 260 664 clean records, and two bytes
@@ -549,13 +615,20 @@ public sealed partial class M68000
     // columns before the walk was expressed this way, and the expression moved nothing — which is the
     // proof that the mask *was* the whole state (#92).
 
-    /// <summary>`PREN ← list` — the list word off the bus into the encoder (`stmr1`'s `m_movemr = m_dbin`).</summary>
+    /// <summary>
+    /// "MOVEM — the priority encoder PREN walks the register mask" (§6.2).
+    /// `PREN ← list` — the list word off the bus into the encoder (`stmr1`'s `m_movemr = m_dbin`).
+    /// </summary>
     void LoadPren(ushort list) => _pren = list;
 
-    /// <summary>Whether the walk is over: every line of the list has been taken (`m_t = !m_movemr`).</summary>
+    /// <summary>
+    /// "the mask is a word: bit 0 = D0 … bit 15 = A7" (§5.1).
+    /// Whether the walk is over: every line of the list has been taken (`m_t = !m_movemr`).
+    /// </summary>
     bool PrenEmpty => _pren == 0;
 
     /// <summary>
+    /// "the nanocode keyword reset pren advances it" (§6.2).
     /// `reset pren` — the encoder answers the number of its **lowest set line** and clears that line from
     /// the list: the register this turn transfers. An empty list answers line 0 (MAME's `countr_zero`
     /// clamps the 32 it returns), which the walk's own exit test has already excluded — the clamp is kept
@@ -577,19 +650,32 @@ public sealed partial class M68000
     // `IRD`, which is what the PLAs key on) and a script reads them, so nothing below re-derives
     // `(op >> 6) & 3`.
 
-    /// <summary>The instruction's size field, as decoded (`IRD`'s bits 7–6).</summary>
+    /// <summary>
+    /// "size: 01 = byte, 11 = word, 10 = long" (§4).
+    /// The instruction's size field, as decoded (`IRD`'s bits 7–6).
+    /// </summary>
     int FtuSize => (_ftu >> 14) & 0x3;
 
-    /// <summary>The instruction's effective-address mode field, as decoded (`IRD`'s bits 5–3).</summary>
+    /// <summary>
+    /// "the mode and the register supplying the base form one unit" (§3).
+    /// The instruction's effective-address mode field, as decoded (`IRD`'s bits 5–3).
+    /// </summary>
     int FtuMode => (_ftu >> 11) & 0x7;
 
-    /// <summary>The instruction's register field, as decoded (`IRD`'s bits 2–0).</summary>
+    /// <summary>
+    /// "Twelve exist, all encoded in a single 6-bit field (mmm:rrr)" (§3).
+    /// The instruction's register field, as decoded (`IRD`'s bits 2–0).
+    /// </summary>
     int FtuRegister => (_ftu >> 8) & 0x7;
 
-    /// <summary>`m_ftu` as the exception logic reads it: the vector a `TRAP`, a fault or an interrupt supplied.</summary>
+    /// <summary>
+    /// "4 × vector is the address, so the whole table is 1 KB at address 0" (§6.1).
+    /// `m_ftu` as the exception logic reads it: the vector a `TRAP`, a fault or an interrupt supplied.
+    /// </summary>
     int FtuVector => _ftu & 0xFF;
 
     /// <summary>
+    /// "SR/IR/IPL/vector/immediate field source; can write SR or CCR" (§5.2).
     /// The decode's write: the instruction's three encoding fields — `A2`/`A3`'s terms over `IRD` — into
     /// the field register. They are the encoding's **low byte in order** (size 7–6, mode 5–3, register
     /// 2–0), so the PLA's output is that byte and the latch is one shift into the high half; the layout
@@ -598,7 +684,10 @@ public sealed partial class M68000
     /// </summary>
     void SetFtu(ushort opcode) => _ftu = (ushort)(opcode << 8);
 
-    /// <summary>`vector → FTU` — the exception's vector latched where the entry reads it (`tvn_to_ftu`).</summary>
+    /// <summary>
+    /// "the index selecting one vector; its address is number × 4" (§0.4).
+    /// `vector → FTU` — the exception's vector latched where the entry reads it (`tvn_to_ftu`).
+    /// </summary>
     void VectorToFtu(int vector) => _ftu = (ushort)((_ftu & 0xFF00) | (vector & 0xFF));
 
     /// <summary>
@@ -614,7 +703,9 @@ public sealed partial class M68000
     /// </summary>
     void FtuConstant(int value) => _ftu = (ushort)value;
 
-    /// <summary>`reset pren` on the predecrement list, which the encoder reads from its other end:
+    /// <summary>
+    /// "except with the pre-decrement destination, where bit 0 is A7 and the bits run the other way" (§5.1).
+    /// `reset pren` on the predecrement list, which the encoder reads from its other end:
     /// stored **reversed** (`movem.l d2-d7/a2-a6,-(sp)` is `0x48E7 0x3F3E` where the other modes write
     /// `0x7CFC`), so line 0 is register 15 and the line's complement *is* the register. MAME's
     /// `step_movem_predec` and its `r ^ 0xf` — one encoder, one list, two directions of travel.
@@ -650,7 +741,10 @@ public sealed partial class M68000
     // divide's pair shifts left, and a transcription that widened m_alue to thirty-two bits produced
     // garbage on every record.
 
-    /// <summary><c>alu_and</c> — a bitwise and; V and C fall to the state's flag update, not here.</summary>
+    /// <summary>
+    /// "The ALU and condition-code control block is arranged as a matrix of 15 rows and 5 columns" (§10.2).
+    /// <c>alu_and</c> — a bitwise and; V and C fall to the state's flag update, not here.
+    /// </summary>
     /// <remarks>
     /// The loops use it for two things that are not ands at all. <c>alu_and(Dn, 0)</c> is how a multiply
     /// says "the accumulator starts at zero" before its first add — which is what lets the loop's
@@ -675,7 +769,10 @@ public sealed partial class M68000
         _aluo = r;
     }
 
-    /// <summary><c>alu_add</c> — <c>b + a</c>, sixteen bits, with the carry out and the signed overflow.</summary>
+    /// <summary>
+    /// "Two 16-bit arithmetic units (AUH in the High section, AUL in the Low section) and one 16-bit ALU in the Data section" (§10.1).
+    /// <c>alu_add</c> — <c>b + a</c>, sixteen bits, with the carry out and the signed overflow.
+    /// </summary>
     /// <remarks>
     /// The carry out of bit 15 lands in C and in X, and in the multiply it is load-bearing: the
     /// accumulator is only the high half of a thirty-two-bit register, so the bit that falls off its top
@@ -711,7 +808,10 @@ public sealed partial class M68000
         _aluo = r & 0xFFFF;
     }
 
-    /// <summary><c>alu_sub</c> — <c>b − a</c>: the microcode's argument order for every subtract here.</summary>
+    /// <summary>
+    /// "A − B" (§10.2).
+    /// <c>alu_sub</c> — <c>b − a</c>: the microcode's argument order for every subtract here.
+    /// </summary>
     /// <remarks>
     /// Read the order carefully: the listing's <c>alu_sub(m_alub, m_aluo)</c> means
     /// <c>m_aluo − m_alub</c> — remainder minus divisor, not the other way round — and the borrow it
@@ -747,7 +847,10 @@ public sealed partial class M68000
         _aluo = r & 0xFFFF;
     }
 
-    /// <summary><c>alu_subc</c> — the same, with the latch's own carry as a borrow in.</summary>
+    /// <summary>
+    /// "A − B − IC" (§10.2).
+    /// <c>alu_subc</c> — the same, with the latch's own carry as a borrow in.
+    /// </summary>
     /// <remarks>
     /// The borrow chain is what the signed divide's prologue needs: complementing a thirty-two-bit
     /// dividend means complementing its low word (setting the carry) and then its high word *with that
@@ -783,6 +886,7 @@ public sealed partial class M68000
     }
 
     /// <summary>
+    /// "if the quotient does not fit in 16 bits: V=1 and D0 is left untouched" (§5.2).
     /// <c>alu_over</c> — a divide's overflow exit: <b>N and V set</b>, and Z and C cleared by the
     /// state's flag update. The manuals say V; the corpus's records for both divides carry `0x0A`
     /// (`aN` and `aV`) on all 1 459 overflow records.
@@ -794,6 +898,7 @@ public sealed partial class M68000
     }
 
     /// <summary>
+    /// "quotient into the low word, remainder into the high word" (§5.2).
     /// <c>alu_sla0</c> / <c>alu_sla1</c> — the divide's shift of the <c>(m_aluo:m_alue)</c> pair one
     /// bit left, with <paramref name="bit"/> shifted into the bottom. X is carried through and the
     /// bit shifted out of the top becomes C.
@@ -832,6 +937,7 @@ public sealed partial class M68000
     }
 
     /// <summary>
+    /// "A & (B LSR 1)" (§10.2).
     /// <c>alu_roxr32mu</c> — MULU's rotate: the <c>(m_aluo:m_alue)</c> pair right one bit, the carry in
     /// at the top. This is the shift register the unsigned multiply accumulates in: the multiplier
     /// leaves through the bottom while the partial product comes in at the top, which is why the
@@ -871,6 +977,7 @@ public sealed partial class M68000
     }
 
     /// <summary>
+    /// "MUL — A − B | A + B | A & (B LSR 1)" (§10.2).
     /// <c>alu_roxr32ms</c> — MULS's rotate: the same shift register, but the bit shifted in is a copy of
     /// the product's sign (Booth's recoding), read off N and V as the C++ does.
     /// </summary>
@@ -910,6 +1017,7 @@ public sealed partial class M68000
     }
 
     /// <summary>
+    /// "MULU <ea>,Dn — unsigned 16×16 → 32-bit product, left in Dn" (§5.2).
     /// `mulm4` — the multiply's loop state as the matrix lays it out: **row 7, column 4** (`roxr`), at the
     /// width the instruction's `is_mul` info bit selects. `aluname()` appends `32mu`/`32ms` for that bit
     /// (`m68000gen.py`:2054), so the pair's rotate is a *variant of the cell*, not a column of its own:
@@ -932,6 +1040,7 @@ public sealed partial class M68000
     }
 
     /// <summary>
+    /// "the flags of §0.1 — drive Bcc, Scc, DBcc and every carry chain" (§1.2).
     /// <c>sr_nzvc</c> — N, Z, V and C from the latch; X untouched. MULU/MULS and DIVU/DIVS set the
     /// flags once per state this way, so a reader can follow the listing's <c>sr_*</c> calls.
     /// </summary>
@@ -939,6 +1048,7 @@ public sealed partial class M68000
         _sr = (ushort)((_sr & ~(FlagN | FlagZ | FlagV | FlagC)) | (_isr & (FlagN | FlagZ | FlagV | FlagC)));
 
     /// <summary>
+    /// "they only clear it when the result is non-zero" (§5.2).
     /// <c>sr_nzvc_u</c> — the same, except that **Z can only be cleared**: the multiply's loop starts
     /// with Z set and clears it as soon as a partial product is non-zero, and the divide's mantissa
     /// shifts keep the Z of the whole computation. `~FlagZ` has the Z bit *clear*, which is what makes
@@ -1026,6 +1136,7 @@ public sealed partial class M68000
     }
 
     /// <summary>
+    /// "Each cell holds an operation plus a five-character condition-code assignment in the order X N Z V C" (§10.2).
     /// One cell of the array: its operation and the status bits it writes, straight from `alu_ops` and
     /// `alu_masks`. `AluCell` is a switch and not a table (ADR 0015 §10): the ROM's content is the code,
     /// and each arm names the operation and the flags the die's cell holds.
@@ -1188,6 +1299,7 @@ public sealed partial class M68000
     };
 
     /// <summary>
+    /// "Column 1 of several rows has two entries, selected by the nanocode's initiate/finish bit — the mechanism by which a 32-bit add updates flags only on the second pass" (§10.2).
     /// Run one cell: the operation into `ALUO` (and the flags into `ISR`), then the cell's mask into the
     /// status word. The width is the nanocode's `i=` field, which the caller sets (<see cref="SizeMask"/>).
     /// <paramref name="finish"/> is the initiate/finish bit: column 1's finish pass writes N and Z only,
@@ -1217,6 +1329,7 @@ public sealed partial class M68000
     }
 
     /// <summary>
+    /// "the operations as 13 sets of three functions plus AND plus byte sign-extension, with the flag behaviour per set" (§10.2).
     /// The operation a cell names, run at the width the `i=` field holds. One place, so a cell's
     /// operation is written once however it is reached.
     /// </summary>
@@ -1294,6 +1407,7 @@ public sealed partial class M68000
     }
 
     /// <summary>
+    /// "One line (INHCC) suppresses condition-code updates entirely, e.g. for address-register destinations" (§10.2).
     /// The cell's flags into the status word: the bits the mask names, copied from `ISR`. A
     /// <paramref name="clearOnlyZ"/> pass copies everything but Z and then only ever **clears** Z —
     /// MAME's `sr_*_u`, and Motorola's rule that a multi-precision result reports the whole chain.
@@ -1311,6 +1425,7 @@ public sealed partial class M68000
     }
 
     /// <summary>
+    /// "the carry/borrow travels in the carry latch" (§10.1).
     /// `alu_add` / `alu_addc` / `alu_addx` / `alu_sub` / `alu_subc` / `alu_subx` — the six arithmetic
     /// cells as one operation, because that is what they are: `b ± a ± carry`, then the five flags. The
     /// two carry sources are the latch (`_isr`'s C, for `addc`/`subc`) and the status word's X (for
@@ -1350,6 +1465,7 @@ public sealed partial class M68000
     }
 
     /// <summary>
+    /// "N Z, V C=0" (§5.3).
     /// `alu_and` / `alu_andx` / `alu_or` / `alu_eor` / `alu_not` — the logical cells: N and Z from the
     /// result, V and C cleared, X carried. The width mask is where a byte's bit 7 becomes N.
     /// <para>`andx` is the one variant: the `ROX` families' width pass takes its `C` from `X` (that is
@@ -1375,8 +1491,11 @@ public sealed partial class M68000
         _aluo = r;
     }
 
-    /// <summary>`alu_ext` — a byte sign-extended into the word (`s8(a)` in `m68000.h`): Z and N from the
-    /// extended value, V and C cleared.</summary>
+    /// <summary>
+    /// "sign-extends the low byte into the word, or the low word into the long, of the same register" (§5.2).
+    /// `alu_ext` — a byte sign-extended into the word (`s8(a)` in `m68000.h`): Z and N from the
+    /// extended value, V and C cleared.
+    /// </summary>
     void Extend(uint a)
     {
         _aluo = (uint)(int)(sbyte)(a & 0xFF) & 0xFFFF;
@@ -1386,6 +1505,7 @@ public sealed partial class M68000
     }
 
     /// <summary>
+    /// "On this CPU it is LSL — the two mnemonics differ only in name" (§5.4).
     /// The eight shift cells — `alu_asl`/`alu_asr`/`alu_lsl`/`alu_lsr`/`alu_rol`/`alu_ror`/`alu_roxl`/
     /// `alu_roxr` — **one place per call**. The die's bit unit carries the operand in `ALUO` and moves it
     /// one position a microcycle; the script repeats the state, so the flags of the *last* turn are the
