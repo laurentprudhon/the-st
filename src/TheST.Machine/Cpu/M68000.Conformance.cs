@@ -26,6 +26,7 @@ namespace TheST.Machine.Cpu;
 public sealed partial class M68000
 {
     /// <summary>
+    /// "adds two packed BCD bytes plus X, producing BCD" (§5.2).
     /// `ABCD Dy,Dx` as the table holds it: `destination + source + X`, adjusted, flags clear-only-Z.
     /// </summary>
     /// <param name="destination">The destination byte — the table's `dst`, MAME's `m_dbin`.</param>
@@ -37,6 +38,7 @@ public sealed partial class M68000
         => BcdCell(AluRow.R3, destination, source, extend, zero);
 
     /// <summary>
+    /// "subtracts a packed BCD byte plus X" (§5.2).
     /// `SBCD Dy,Dx` as the table holds it: `destination − source − X`, adjusted, flags clear-only-Z.
     /// </summary>
     /// <param name="destination">The destination byte — the table's `dst`.</param>
@@ -47,6 +49,7 @@ public sealed partial class M68000
         => BcdCell(AluRow.R9, destination, source, extend, zero);
 
     /// <summary>
+    /// "negates a packed BCD byte: 0 − operand − X" (§5.2).
     /// `NBCD Dx` as the table holds it: `0 − operand − X` — the subtract cell with a zero destination,
     /// which is the form the register script calls (`nbcr1`: `alu_sbcd8(m_da[ry], 0x0000)`).
     /// </summary>
@@ -56,7 +59,10 @@ public sealed partial class M68000
     internal (byte Result, byte Flags) NbcdCell(byte operand, bool extend, bool zero)
         => BcdCell(AluRow.R9, destination: 0, source: operand, extend, zero);
 
-    /// <summary>The one cell, called the way the scripts call it. <paramref name="row"/> is `R3`'s `abcd` or `R9`'s `sbcd`.</summary>
+    /// <summary>
+    /// "Multi-precision rule: ADDX, SUBX, NEGX, ABCD and SBCD never set Z — they only clear it when the result is non-zero" (§5.2).
+    /// The one cell, called the way the scripts call it. <paramref name="row"/> is `R3`'s `abcd` or `R9`'s `sbcd`.
+    /// </summary>
     (byte Result, byte Flags) BcdCell(AluRow row, byte destination, byte source, bool extend, bool zero)
     {
         // the two inputs the table indexes on, and the only status bits the operation may read
