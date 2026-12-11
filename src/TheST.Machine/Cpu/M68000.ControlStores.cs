@@ -444,10 +444,6 @@ public sealed partial class M68000
     /// to spell it and one of them had forgotten the stack rule.
     /// </summary>
     static uint ConstInstructionSize(int index, int size) =>
-        /// <summary>
-        /// "word — 16 bits — always 16 here, not the host's word" (§0.1).
-        /// The width in bytes (1/2/4), the step every address arithmetic in this file takes.
-        /// </summary>
         (uint)(size == 0 && index == 7 ? 2 : SizeBytes(size));
 
     /// <summary>
