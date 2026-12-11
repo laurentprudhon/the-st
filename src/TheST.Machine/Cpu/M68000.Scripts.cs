@@ -7864,11 +7864,13 @@ public sealed partial class M68000
             return;
         }
 
-        uint address = await EaAddressAsync(mode, reg, size);
-        if (_busFaulted) return;
+        // adrw1/adrw2 (or the byte shapes' pair): the address and its read are the scripts'
+        // block's states, named once in `ReadSmallEaAsync` (#201)
+        uint? ea = await ReadSmallEaAsync(mode, reg, size);
+        if (ea is null) return;
 
-        uint current = await ReadAtAsync(address, size);
-        if (_busFaulted) return;
+        uint address = ea.Value;
+        uint current = _dbin;
 
         uint computed = operation switch
         {
@@ -8411,10 +8413,11 @@ public sealed partial class M68000
         // (as ReadEaAsync + WriteEaAsync would) fetched the *next instruction's* opcode word as a second
         // displacement, wrote to it and skipped a word — which is how EmuTOS's VBL handler died on its
         // first `subq.w #1,_vblsem.w`, with an address error at 0x004EB9 (the following `jsr` word).
-        uint addAddress = await EaAddressAsync(mode, reg, size);
-        if (_busFaulted) return;
-        uint current = await ReadAtAsync(addAddress, size);
-        if (_busFaulted) return;
+        // the operand's address and its read are the scripts' block's byte/word states
+        uint? ea = await ReadSmallEaAsync(mode, reg, size);
+        if (ea is null) return;
+        uint addAddress = ea.Value;
+        uint current = _dbin;
         uint result;
         if ((op & 0x0100) != 0)
         {
@@ -8501,10 +8504,11 @@ public sealed partial class M68000
             }
 
             uint value = _d[(op >> 9) & 0x7] & SizeMask(size);
-            uint address = await EaAddressAsync(mode, reg, size);
-            if (_busFaulted) return;
-            uint current = await ReadAtAsync(address, size);
-            if (_busFaulted) return;
+            // the operand's address and its read are the scripts' block's byte/word states
+            uint? ea = await ReadSmallEaAsync(mode, reg, size);
+            if (ea is null) return;
+            uint address = ea.Value;
+            uint current = _dbin;
             uint result = current | value;
             await WriteAtAsync(address, size, result);
             if (_busFaulted) return;
@@ -8581,10 +8585,11 @@ public sealed partial class M68000
             }
 
             uint value = _d[(op >> 9) & 0x7] & SizeMask(size);
-            uint address = await EaAddressAsync(mode, reg, size);
-            if (_busFaulted) return;
-            uint current = await ReadAtAsync(address, size);
-            if (_busFaulted) return;
+            // the operand's address and its read are the scripts' block's byte/word states
+            uint? ea = await ReadSmallEaAsync(mode, reg, size);
+            if (ea is null) return;
+            uint address = ea.Value;
+            uint current = _dbin;
             uint result = (current - value) & SizeMask(size);
             await WriteAtAsync(address, size, result);
             if (_busFaulted) return;
@@ -8759,10 +8764,11 @@ public sealed partial class M68000
                 return;
             }
 
-            uint address = await EaAddressAsync(mode, reg, size);
-            if (_busFaulted) return;
-            uint current = await ReadAtAsync(address, size);
-            if (_busFaulted) return;
+            // the operand's address and its read are the scripts' block's byte/word states
+            uint? ea = await ReadSmallEaAsync(mode, reg, size);
+            if (ea is null) return;
+            uint address = ea.Value;
+            uint current = _dbin;
             uint result = current ^ value;
             await WriteAtAsync(address, size, result);
             if (_busFaulted) return;
@@ -8839,10 +8845,11 @@ public sealed partial class M68000
             }
 
             uint value = _d[(op >> 9) & 0x7] & SizeMask(size);
-            uint address = await EaAddressAsync(mode, reg, size);
-            if (_busFaulted) return;
-            uint current = await ReadAtAsync(address, size);
-            if (_busFaulted) return;
+            // the operand's address and its read are the scripts' block's byte/word states
+            uint? ea = await ReadSmallEaAsync(mode, reg, size);
+            if (ea is null) return;
+            uint address = ea.Value;
+            uint current = _dbin;
             uint result = (current + value) & SizeMask(size);
             await WriteAtAsync(address, size, result);
             if (_busFaulted) return;
@@ -8920,10 +8927,11 @@ public sealed partial class M68000
             }
 
             uint value = _d[(op >> 9) & 0x7] & SizeMask(size);
-            uint address = await EaAddressAsync(mode, reg, size);
-            if (_busFaulted) return;
-            uint current = await ReadAtAsync(address, size);
-            if (_busFaulted) return;
+            // the operand's address and its read are the scripts' block's byte/word states
+            uint? ea = await ReadSmallEaAsync(mode, reg, size);
+            if (ea is null) return;
+            uint address = ea.Value;
+            uint current = _dbin;
             uint result = current & value;
             await WriteAtAsync(address, size, result);
             if (_busFaulted) return;
@@ -9120,12 +9128,20 @@ public sealed partial class M68000
                 return await ReadImmediateAsync(size);
         }
 
-        uint address = await EaAddressAsync(mode, reg, size);
-        if (_busFaulted) return 0;
+        // The byte and word classes are the scripts' block's states — `adrw2`/`abll3`'s read at the
+        // address the block built — so this is one rule with `ReadSmallEaAsync`, not a second
+        // machine (#201). A long source keeps the address machine's own pair: no handler left reads
+        // one (every long family is a script), and the long block's read is `ReadLongEaAsync`'s
+        // two-wire merge.
+        if (size == 2)
+        {
+            uint longAddress = await EaAddressAsync(mode, reg, size);
+            if (_busFaulted) return 0;
+            return await ReadLongAsync(longAddress);
+        }
 
-        if (size == 0) return await ReadByteAsync(address);
-        if (size == 1) return await ReadWordAsync(address);
-        return await ReadLongAsync(address);
+        uint? address = await ReadSmallEaAsync(mode, reg, size);
+        return address is null ? 0 : (uint)_dbin;
     }
 
     /// <summary>
