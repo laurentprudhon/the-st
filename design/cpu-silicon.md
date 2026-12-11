@@ -57,7 +57,7 @@ because §8.1's list does, read false, and nothing drives them.
 | file | die block(s) | what it owns | ticket |
 |---|---|---|---|
 | `M68000.Registers.cs` | the register file, drawn across `HIGH` / `LOW` / `DATA` | `D0–D7`, `A0–A6`, `USP`, `SSP`, `PC` (`AU`), `AT`, `DT`, `AOB`, `DBIN`, `DOB`, `ALUO`, `ALUB`, `ALUE`, `ISR`, `ALUWidth`, `IRC`/`IR`/`IRD`, `PSW`, `SSW`, `INL`, `TPEND`, `PREN`, `FTU` — **one file, storage only**, one 32-bit field per register with `Set16H`/`Set16L` as the section accessors (ADR 0015 §3) | #86, #87 |
-| `M68000.Address.cs` | `ADDRESS HIGH` (high words + `AUH`), `ADDRESS LOW` (low words + `AUL`), the address bus `AB(h)`/`AB(l)`/`AB(d)` and its couplers | the 32-bit adder as two 16-bit halves, the constants ROM (0, ±1, ±2, +4, +8, size), the lanes of `AT`/`AOB`, the named transfers (`AuEqualsAt`, `AuPlusTwo`, `CopyAuToPc`, `LatchAob`) | #87, #91 |
+| `M68000.Address.cs` | `ADDRESS HIGH` (high words + `AUH`), `ADDRESS LOW` (low words + `AUL`), the address bus `AB(h)`/`AB(l)`/`AB(d)` and its couplers | the 32-bit adder as two 16-bit halves, the constants ROM (0, ±1, ±2, +4, the size arms, the register arm — `+8` is not an arm), the lanes of `AT`/`AOB`, the named transfers (`AuEqualsAt`, `AuPlus(AuConstant)`, `CopyAuToPc`, `LatchAob`) | #87, #91, #208 |
 | `M68000.Data.cs` | `DATA` (low words + the ALU), the data bus `DB(h)`/`DB(l)`/`DB(d)` | the ALU's 15 × 5 matrix (row from the `IRD` PLA, column from three nanocode bits, the initiate/finish bit, `INHCC`), `ALUB`, `ALUE`, `DCR`'s one-hot line, `PREN`'s walk, `FTU`'s fields, `DBIN`/`DOB` | #91, #92 |
 
 ### The middle band — the two control stores (sheets 02 and 04)

@@ -39,8 +39,9 @@ will not.
    MOVEM mask walk and the field translation are inline arithmetic (`1u << bit`, a `for` loop, local
    `size`/`mode`/`reg`). The *behaviour* is right (both columns green); the *shape* is not the die's.
 3. **`AUH`/`AUL` (the adders' registered outputs) do not exist** (§5.2, §10.1) — address arithmetic is
-   C# `uint` arithmetic on `_au` and `_aob`; there is no 32-bit adder in two 16-bit halves and no
-   constants ROM (0, ±1, ±2, +4, +8, size).
+   C# `uint` arithmetic on `_au`; there is no 32-bit adder in two 16-bit halves. The constants ROM's
+   arms **are** named (`AuConstant` = −4/−2/−1/+1/+2/+4, `ConstInstructionSize` for the two size arms,
+   `AuEqualsDataRegister` for the register arm, #91/#92); `+8` is not one of them.
 4. **No bus state machine and no wait states** (§6.1) — `Cycle` asserts, waits for the answer's
    instant and releases; `Pins.AS` is derived from the release record. The eight S0–S7 states and
    DTACK-driven stretching are the memory's, not the core's.
@@ -143,7 +144,7 @@ because the loop counts are already the microcode's.
 | claim | code | verdict |
 |---|---|---|
 | 336 × 68 (66 driven) datapath words | the atoms in `M68000.ControlStores.cs` (NanoStore block) are the 66 bits' vocabulary, one method a field set | **aligned in kind** |
-| ~40 fields named: transfers, AU constant select, destinations, mid-state, ALU mode | the transfers and ALU mode are methods; the **AU constant select has no member** (`_au + 2` is C# arithmetic); the "mid-state" 4-bit field has no equivalent (its effects are inline: `_sr` writes, `PrefetchAsync`) | **difference** |
+| ~40 fields named: transfers, AU constant select, destinations, mid-state, ALU mode | the transfers and ALU mode are methods; the **AU constant select is `AuConstant` + `AuPlus`** (the eight arms of §10.1 — `_au + 2` no longer names a step, #195 moved the access's own step into `Cycle`); the "mid-state" 4-bit field has no equivalent (its effects are inline: `_sr` writes, `PrefetchAsync`); destinations are the destination tails' own register choice | **difference** |
 | ~70 of ~200 control signals come from the ROMs; the rest from PLAs keyed on `IRD` | `Decode` is that layer for *family, size, mode, register*, for **which vector** (`Decode.Vector`, one named class per encoding, read at every exception site), for **which register file** (`RegisterFile` / `DestinationFile`, read at the eight ALU-destination tails, with `AT`, `USP` and a `MOVEM` list named and not yet answered) and for **which size** (`Decode.OperandSize`, where `Make`'s override — `MOVEM`'s bit 6, a shift's memory form — is the operand's and the raw field is the encoding's) | **aligned** |
 | the nanocode is not the whole control | the ADR and the code agree (the enumerate-the-three-layers rule) | **aligned** |
 
@@ -152,7 +153,7 @@ because the loop counts are already the microcode's.
 | claim | code | verdict |
 |---|---|---|
 | two 16-bit adders (AUH, AUL) forming a 32-bit address adder, one 16-bit ALU | one ALU (`_aluo`/`_alub`/`_alue`/`_isr`); addressing is C# `uint` arithmetic | **difference** |
-| a constants ROM: 0, ±1, ±2, +4, +8, the instruction size | none | **difference** |
+| a constants ROM: 0, ±1, ±2, +4, the instruction size, the register — the eighth arm is the offset register, **`+8` is not an arm** | the arms as atoms: `AuPlus(AuConstant)` = −4/−2/−1/+1/+2/+4, `ConstInstructionSize` (the size arms, with the `A7` byte rule), `AuEqualsDataRegister` (the register arm), `AuEqualsFtu` (the counter's load, a different field) | **aligned in kind** (the ROM is eight named arms, not one table) |
 | the AU can write `PC` without a bus | `_au` is written directly everywhere (`_au += 2`, `RefillAsync`) | **aligned** |
 | `ALUE` chains to the ALU for shifts | `_alue` exists; `Shift()` uses it as a scratch for the 32-bit pair | **aligned** |
 | 32-bit operations are two passes with the carry latch | `AluLongOp` = one 32-bit computation + `SetLongFlags` (measured equivalent, FINDINGS row 79) | **difference** (equivalent by measurement) |
