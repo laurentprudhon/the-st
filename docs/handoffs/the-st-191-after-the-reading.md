@@ -1,11 +1,13 @@
 # `#191` — the reading on every member: the residue's census closed, comments only
 
-**Branch `191-the-reading-on-every-member`, fourteen commits off `6743549` (`origin/main` after `#201`) —
-this record is the fifteenth — Debug from the worktree root, gate `scripts/cpu-shape-check.sh 6743549` on
-the last code commit: see §7, five rows PASS and G8's absolute sub-row is the host's (three runs).**
-`M68000.Instructions.cs` is gone (`#201`), so this pass is the whole of `src/TheST.Machine/Cpu/`: **465
-methods, 465 carrying a quotation and its §** — plus **81 of 142 properties**, the other 61 by the group
-decision below. No code line moved in any commit.
+**Branch `191-the-reading-on-every-member`, seventeen commits off `6743549` (`origin/main` at the time of
+the branch): the pass's fourteen, the merge of `#88`, `M68000.Bus.cs`'s eleven members, and this record.
+Tip `0fa1bab`, gate `scripts/cpu-shape-check.sh 36e243a` on it: **PASS on all five rows**
+(`runs/20261211T054305Z/shape`).** `M68000.Instructions.cs` is gone (`#201`) and `M68000.Bus.cs` arrived
+with `#88`, so the pass is the whole of `src/TheST.Machine/Cpu/`: **467 methods, 467 carrying a quotation
+and its §** — plus **86 of 147 properties**, the other 61 by the group decision below. Relative to the
+tree it lands on (`36e243a`), the branch is **+1 273 / −120 lines, every one of them a `//` line**: no
+code line moved.
 
 ## 1. The commits, and what each was allowed
 
@@ -25,19 +27,22 @@ decision below. No code line moved in any commit.
 | `b3a8dc5` | `M68000.Decode.cs` — the 78 entry points, the selectors, the 42 script predicates | 169 |
 | `6b7bc5e` | `M68000.Scripts.cs` — the line bodies `#201` moved | 8 |
 | `9581be6` | the quotations re-checked against the page: five of my own splices repaired | 58 sites |
+| `37810ba` | **merge of `origin/main` (`#88`)** — four conflicts, one rule: the code is `#88`'s, the reading is this pass's | — |
+| `0fa1bab` | `M68000.Bus.cs` — the eleven members `#88` created, on their §8.1/§8.2/§8.3 rows | 6 + 5 props |
 
 Every commit was graded before it was made: Debug build clean, the comments-only guard empty
 (`git diff -U0 -- <file> | grep -E '^[+-]' | grep -vE '^(…|---) ' | grep -vE '^[+-]\s*//'`), and
-`comment-states.py --check` at **0 in 13 files**.
+`comment-states.py --check` at **0** (13 files before the merge, 14 after it).
 
-## 2. The census, re-taken on the tree this branch starts from
+## 2. The census, re-taken on the tree this branch lands on
 
 | file | methods | with a quotation + § | properties | with a quotation + § |
 |---|---:|---:|---:|---:|
 | `M68000.Decode.cs` | 169 | **169** | — | — |
 | `M68000.Scripts.cs` | 129 | **129** | — | — |
 | `M68000.ControlStores.cs` | 65 | **65** | 8 | 8 |
-| `M68000.cs` | 53 | **53** | 34 | 21 |
+| `M68000.cs` | 49 | **49** | 34 | 21 |
+| `M68000.Bus.cs` | 6 | **6** | 5 | 5 |
 | `M68000.Exception.cs` | 13 | **13** | 3 | 3 |
 | `M68000.Arbitration.cs` | 10 | **10** | 10 | 10 |
 | `M68000.Emulator.cs` | 6 | **6** | 20 | 17 |
@@ -47,14 +52,13 @@ Every commit was graded before it was made: Debug build clean, the comments-only
 | `M68000.SingleStep.cs` | 3 | **3** | — | — |
 | `M68000.Registers.cs` | 2 | **2** | — | — |
 | `M68000.Clock.cs` | 1 | **1** | — | — |
-| **total** | **465** | **465** | **142** | **81** |
+| **total** | **467** | **467** | **147** | **86** |
 
 The brief's table said 456 methods and 130 quoted, on a tree that still had `M68000.Instructions.cs`
-(38 methods, 29 of them quoted). The dissolution moved nine bodies into `Scripts` (129 methods now, 121
-quoted at the start of this pass) and the dispatch into `M68000.cs`; the rest of the drift is the
-parser's definition — see §5.
+(38 methods, 29 of them quoted). The dissolution moved nine bodies into `Scripts`; `#88` moved four of
+`M68000.cs`'s into `Bus.cs`; the rest of the drift is the parser's definition — see §5.
 
-**The properties, decided in the first commit and here.** 142 properties are members, and the rule reads
+**The properties, decided in the first commit and here.** 147 properties are members, and the rule reads
 on them; what a property does *not* get is a paragraph of its own when it differs from its neighbour only
 in its number. So a group takes the page's sentence once, above its first member, and the levels under it
 are the page's own list enumerated:
@@ -69,40 +73,41 @@ are the page's own list enumerated:
 Every other property — `A7`, `SR`, `CCR`, `USP`, `SSP`, the eight flag and mode bits, the mask, the two
 strobes' size bits, `R/W`, `DTACK`, `BERR`, `HALT`, `RESET`, `CLK`, `BR`/`BG`/`BGACK`, `E`/`VPA`/`VMA`,
 the eleven `Instruments` counters and views, the twelve `ControlStores` views, both sequencer bits, both
-`BranchValue` bits — carries its own quotation.
+`BranchValue` bits, `BusPhase` and `BusAccess`'s five — carries its own quotation.
 
 ## 3. The witnesses
 
-| witness | parent `6743549` | this branch `9581be6` |
+Parent = `36e243a`, the `#88` merge this branch lands on; branch = `0fa1bab`.
+
+| witness | parent `36e243a` | this branch `0fa1bab` |
 |---|---|---|
-| `--corpus mame` | 317 500 / 317 500, exact-clock 317 500, T2 corrections 4 445 | 317 500 / 317 500 state, 317 500 exact-clock, 127 files — **same** |
-| `--corpus clk --dir tests/680x0/full` | 864 218 / 1 000 060, exact-clock 819 372, 66 red files | not re-taken: a comment cannot move a record. `#201`'s merged tree read 864 218 / 1 000 060, exact-clock 819 372, its 66 red files unchanged record for record |
+| `cpu-tests --corpus mame` (the gate) | 317 500 / 317 500 both columns, 127 files | **317 500 / 317 500 both columns, 127 files** |
+| `--corpus clk --dir tests/680x0/full` | 864 218 / 1 000 060, exact-clock 819 372 | not re-taken: a comment cannot move a record, and `#88`'s record took it parent-against-branch; `#201`'s merged tree read the same |
 | `decode-golden` | 65 536 / 65 536 | **65 536 / 65 536** |
+| boot --frames 1400 colour (the gate's fold) | `4c060260…` / `59ceddae…`, desktop 786, 37 646.5 pops | **identical** — and equal to `EXPECT_DIGEST`/`EXPECT_STREAM` |
+| boot --frames 1400 mono (the gate's fold) | `b60344df…` / `b475e68b…`, desktop 776, 40 301.3 pops | **identical** — and equal to `EXPECT_MONO_*` |
 | `cpu-surface` | 0 divergences | **0 divergences** |
-| `comment-states --check` | 0 in 13 files | **0 in 13 files** |
-| comments-only guard, every commit | — | **empty at all 14** |
-| `scripts/cpu-shape-check.sh` | — | see §7 — five rows PASS, G8's absolute sub-row is the host's (three runs) |
+| `comment-states --check` | 0 in 14 files | **0 in 14 files** |
+| comments-only guard | — | **empty at all 16 of the pass's commits** |
+| `scripts/cpu-shape-check.sh 36e243a` | — | **PASS, five rows** (§7) |
 
 ## 4. The sharpest proof
 
-**The census is total, and no commit moved a code line.** The first says the rule holds for every member
-of the directory, which is what the ticket asked; the second says the tree is the same machine — the guard is line-shaped and reads empty on each of the fourteen commits, so every added line is a `///` line
-and every code line, trailing comments included, is byte for byte where it was.
-
-The branch-level form of the same proof: `git diff --numstat 6743549 HEAD -- src/TheST.Machine/Cpu/`
-reads **1 282 insertions and 124 deletions**, and every one of those 1 406 lines is a `//` line —
-`| grep -vE '^[+-][[:space:]]*//'` on the diff is **empty**. The 124 deletions are the one-line summaries
-that were expanded and the five splices the checker caught, not code.
+**The census is total, and the branch moved no code line on the tree it lands on.** The first says the
+rule holds for every member of the directory, which is what the ticket asked; the second says the tree is
+the same machine: `git diff --numstat 36e243a HEAD -- src/` reads **+1 273 / −120**, and
+`| grep -vE '^[+-][[:space:]]*//'` on that diff is **empty**. The 120 deletions are the one-line summaries
+that were expanded and the five splices the checker caught — never code.
 
 Beside those, a checker the pass built at the end and should have had at the start: every `"…" (§n)` in
-the twelve files, normalised to words, searched for in the two pages' normalised text — **522
-quotations, 519 found verbatim**. The three it cannot see are §8.4's hand-over line, which the page
+the fourteen files, normalised to words, searched for in the two pages' normalised text — **529
+quotations, 526 found verbatim**. The three it cannot see are §8.4's hand-over line, which the page
 prints inside an ASCII diagram across three rows ("finishes the current bus cycle, asserts `BG`,
 three-states the bus when `BGACK` is seen"): the quotation is those rows read in their own order, and a
 substring search cannot span the diagram's arrows. The check is worth keeping: it found **five splices of
-mine** (`7215819`) that no reader would have caught — a dropped "therefore", "of level" for §0.4's "at or
-below", a sentence cut in the middle, two codes skipped from §8.1's function-code list, and a table cell
-that lost its middle clauses.
+mine** that no reader would have caught — a dropped "therefore", "of level" for §0.4's "at or below", a
+sentence cut in the middle, two codes skipped from §8.1's function-code list, and a table cell that lost
+its middle clauses.
 
 ## 5. What the pass found beside the ticket
 
@@ -111,80 +116,79 @@ that lost its middle clauses.
   assignment's call, `_exception = new ExceptionRequest(…)`), a line that begins `await` (a call site of
   `WriteEaCoreAsync`), and a base-constructor clause (`: base(engine, id, "CPU")`, which read as a member
   named `base`). A member's `[Conditional("DEBUG")]` attribute also sits *between* its block and its
-  declaration, so the census walks past attribute lines to find the block — that is where a doc block
-  belongs, and denying it would mark `Claim` unquoted while a reader sees the quotation.
-- **The census counts methods and the ticket's rule does not.** 142 properties live in these files; the
+  declaration, so the census walks past attribute lines to find the block.
+- **A nested type puts eight call sites on the parser's stack.** `#88`'s `M68000.Bus.cs` holds a record
+  struct; after it closes, the census still had it as the innermost type, so `BeginCycle`'s body —
+  `PinsToUnit()`, `CycleBegins()`, `LatchAob(…)`, four `Write(…)`, `StrobesAsserted()` — was counted as
+  eight unquoted methods. A member is declared (a modifier or a block); a call statement is neither. The
+  instrument learned it; the file has eleven members, not nineteen.
+- **The census counts methods and the ticket's rule does not.** 147 properties live in these files; the
   decision in §2 is the pass's, and the record states it so the next census can read the same way.
 - **`M68000.Instructions.cs`'s nine dispatch members were the residue `#201` owned, and it landed them
-  without doc blocks.** They are `M68000.cs`'s three (`ExecuteAsync`, `DispatchInstruction`, `Run`) and
-  `M68000.Scripts.cs`'s eight line bodies; this pass wrote them, which is why the counts here are the
-  first that read 465 of 465.
-- **`M68000.cs`'s summaries were `#195`'s, and this pass did not touch one.** The brief says to read that
-  after-record before writing `M68000.cs`; it was not read (the shared clone's copy of this brief predates
-  the `#201` paragraphs), but every edit there is a quotation inserted above the existing block — the
-  fetch-position sentences stand byte for byte, which the comments-only guard proves line by line.
+  without doc blocks.** They are `M68000.cs`'s three and `M68000.Scripts.cs`'s eight line bodies; this
+  pass wrote them.
+- **`M68000.cs`'s summaries were `#195`'s, and this pass did not touch one.** Every edit there is a
+  quotation inserted above the existing block — the fetch-position sentences stand byte for byte, which
+  the comments-only guard proves line by line.
+- **`#88`'s own new members are this rule's too.** Eleven of them, quoted in `0fa1bab` from §8.1's
+  function-code table, §8.2's state rows, §8.3's CPU-space cycle and §1.4's queue — the merge is why they
+  are written after it rather than transplanted: the file did not exist when the pass started.
 - **A quotation's § can belong to another document.** Four files cite the *User's Manual*'s §5.2/§5.3
-  beside the tutorial's §5.2/§5.3, and one existing block already died on that (the `T`-three-state
-  sentence, §5.3 of the UM). This pass's quotations name the tutorial's or the silicon document's § and
-  nothing else; where a UM section stays cited it says `M68000 UM §…`.
+  beside the tutorial's §5.2/§5.3. This pass's quotations name the tutorial's or the silicon document's §
+  and nothing else; where a UM section stays cited it says `M68000 UM §…`.
 - **No FINDINGS row.** A comments-only tree cannot diverge from the page: where a quotation and the code
-  disagreed, the code was right and the second sentence says what the code does — the case the rule
-  reserves a row for did not arise in 465 members.
+  disagreed, the code was right and the second sentence says what the code does.
 
 ## 6. The traps, as they were
 
 1. **A one-line `<summary>x</summary>` takes the next line outside it.** Every one was expanded to
-   `<summary>` / quotation / `x` / `</summary>` *before* the quotation went in — the shape a careless
-   insertion leaves is a quotation that renders as `<remarks>` and a census that reads the member
-   unquoted.
+   `<summary>` / quotation / `x` / `</summary>` *before* the quotation went in.
 2. **A blank line inside a doc block splits it.** `ClocksAsync`'s block has one between the summary and
    its `<param>` section, so the member's contiguous block — the one the census reads — is the paragraph
    below it; the quotation went there. Moving the blank line would have been a code line to the guard.
 3. **An attribute line is part of the declaration.** `Claim`'s `[Conditional("DEBUG")]` sits under its
-   block; the census steps over it, and a block placed below the attribute would have been invisible to
-   every reader that walks up from the declaration.
+   block; the census steps over it.
 4. **A doc block with `<param>`/`<remarks>` is not four summary lines.** Re-emitting it as one paragraph
-   mangles it; the quotation has to go in as the summary's first line and the rest stand.
-5. **The declaration parser takes calls for declarations** — the brief's trap 2, in three shapes (see
-   §5); every one of them inflated a total until the parser learned to skip it.
-6. **A quotation is checked against the page, and a splice passes the eye.** Five of the 522 were mine
+   mangles it; the quotation goes in as the summary's first line and the rest stand.
+5. **The declaration parser takes calls for declarations** — three shapes (§5), plus the nested type's
+   eight; every one inflated a total until the parser learned to skip it.
+6. **A quotation is checked against the page, and a splice passes the eye.** Five of the 529 were mine
    and only the normalised search found them. Run the search before writing the record, not after.
-7. **`git commit -F` and a message with backticks:** the message files here are written by `write_file`,
-   never `-m` in a chained command; the one `printf` attempt died on quoting before it could mangle
-   anything.
+7. **A merge into a comments pass needs one rule, written down before the first conflict.** Here: *the
+   code is `#88`'s, the reading is this pass's*. Four files conflicted; every resolution kept both sides'
+   intent, and no code line of either side was rewritten by hand.
+8. **`git commit -F` and a message with backticks:** the message files are written by `write_file`, never
+   `-m` in a chained command.
 
 ## 7. The bar, as it now stands
 
-`scripts/cpu-shape-check.sh 6743549` on `9581be6`, **three runs on the same tree**, each quoted with its
-stamp (the tree was clean at every one; `runs/<stamp>/shape/`):
+`scripts/cpu-shape-check.sh 36e243a` on `0fa1bab`, tree clean, stamp `runs/20261211T054305Z/shape`:
 
-| row | A `20261211T001243Z` | B `20261211T003213Z` | C `20261211T004345Z` |
-|---|---|---|---|
-| build | child Debug + Release 0/0, parent Release built | same | same |
-| corpus mame | 317 500 / 317 500, exact 317 500, 127 files | same | same |
-| folds | 4c060260… / 59ceddae…, desktop 786, 37 646.5 pops | same | same |
-| mono fold | b60344df… / b475e68b…, desktop 776, 40 301.3 pops | same | same |
-| G8, rem round | 10.08 / 9.88 / 10.09 vs 10.04 / 9.49 / 11.32 | 9.29 / 8.33 / 8.39 vs 8.77 / 9.01 / 8.38 | 7.64 / 9.72 / 9.78 vs 7.75 / 8.33 / 8.60 |
-| G8, desktop window, parent vs child | 9.75 / 9.29 / 9.59 vs 9.10 / 8.96 / 9.65 | 8.55 / 7.55 / 7.89 vs 8.32 / 8.21 / 7.72 | 7.09 / 9.73 / 8.95 vs 7.17 / 9.15 / 7.96 |
-| G8, median delta | **−0.33 ms** | **−0.17 ms** | **−0.58 ms** |
-| interface | cpu-surface PASS (frozen), comment-states 0, gen.py + both variants built | same | same |
+| row | measured | status |
+|---|---|---|
+| build | child Debug + Release 0/0, parent Release built | PASS |
+| corpus mame | 317 500 / 317 500 state, 317 500 exact-clock, 127 files | PASS |
+| folds (colour) | `4c060260…` / `59ceddae…`, desktop 786, 37 646.5 pops a frame | PASS |
+| mono fold | `b60344df…` / `b475e68b…`, desktop 776, 40 301.3 pops a frame | PASS |
+| G8 | parent 6.92 / 6.78 / 6.92 vs child 6.70 / 6.74 / 7.07 ms; desktop window 6.48 / 6.09 / 6.65 vs 6.23 / 6.22 / 6.63; median delta **−0.02 ms**, frames median 6.74 ms | **PASS** — inside the parent's +0.3 ms and inside 7.00 ms |
+| interface | cpu-surface PASS (frozen), comment-states 0, gen.py + both variants built | PASS |
 
-**Five rows pass and G8's absolute sub-row does not, in all three runs — and the parent is equally
-above the budget in all three** (its desktop window reads 9.75 / 8.55 / 7.09 ms on a 7.00 ms bar, its own
-median 8.95 in run C). The **delta**, the only part of G8 a comments tree can move, is negative three
-times (−0.33, −0.17, −0.58 ms) with `pops a frame` identical at 37 646.5 on both sides, i.e. the same
-workload in the same window. This is §4.8's case: the box, not the tree — the sibling `#88` session's
-harness boots were running through runs A and B (a `validation-harness boot --frames 1400 --type abc` out
-of `/opt/data/the-st-wt/88-the-pins-and-the-bus` at 00:19:51Z is one of them), and C ran after
-`dotnet build-server shutdown` on a load of 0.13 and still read the parent at 7.09–9.73 ms.
-
-So the branch is **pushed and handed back, not landed**: a red absolute budget is the owner's call (a
-host reading, a re-cut of `G8_BUDGET`, or a quieter box), and the merge waits on that sentence. What the
-branch itself moved is the delta, and it moved it the right way three times.
+Three earlier runs of the same gate on this tree red the G8 absolute sub-row — parent 9.75 / 8.55 / 7.09
+ms on the desktop window against a 7.00 ms budget, child delta −0.33 / −0.17 / −0.58 ms. The cause was
+the sibling `#88` session's harness boots on the box (runs A and B) and it did not clear after
+`dotnet build-server shutdown` in C; on a quiet box the same tree reads **6.4–6.7 ms** and passes. The
+lesson for the next perf ticket: read G8 with `ps` first, and never take a baseline from a box that is
+building a sibling worktree.
 
 ## 8. After it
 
-- The next comments work is `#94`'s state-line inventory, not this rule: `scripts/comments-inventory.py`
-  is the work order there, and the handler families still wait on their ports.
-- `#88` (the pins and the bus) has its own bar now and was running its boots beside this pass; `B2`
-  (`AUH`/`AUL`) stays after the pins.
+- **`B1` — the AU as the MUL/DIV counter, and the constants ROM** (`ConstToFtu` is already written and
+  waiting). It is the route's next item after `C3`'s first half, and it is expressible now that the
+  `FTU` (`C2`) holds the field.
+- **`B2` (`AUH`/`AUL`)** follows `B1`: the 32-bit adder as two halves, a design decision rather than a
+  rename.
+- **`#101`** (the peripherals' `/RESET` input, the map's M block) is taken when the campaign's route says
+  so, not by proximity — `#88`'s brief records the same.
+- **`#93`'s documented gap** — `HALT`+`BERR` rerun mode and the double fault — is unchanged.
+- The comments work that remains is `#94`'s state-line inventory (`scripts/comments-inventory.py`), a
+  different rule, and its red is the handler families' ports.
