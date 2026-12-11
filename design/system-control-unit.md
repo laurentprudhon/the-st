@@ -226,7 +226,8 @@ every instant from the counter. Consequences for the code:
 ## 8. What crosses out, and what never does
 
 Out (exactly the catalogue's rows, no additions): the group delivery (`DCYC`+`LOAD`, one record per four
-words), the refill answer (`SLOAD`), `DE` (two subscribers: Video and Timer B), `BLANK`, `IPL0–IPL2` as
+words), the refill answer (`SLOAD`), `DE` (one class-1 subscriber: Timer B counts the asserting edge, and
+Video reads the level), `BLANK`, `IPL0–IPL2` as
 one resolved three-lane record, `FDINT`/`DINT`/`BINT` (frame ends and completions), the CPU's `DTACK`/
 `BERR`, the register selects (`CS`, `MFPCS`, `SNDCS`, `FCS`, `JOYWE`, `JOYWL`, `N6850`), and the `RDY` →
 `BR` relay for disk DMA. `HSYNC`/`VSYNC` go nowhere in the machine.

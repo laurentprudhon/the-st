@@ -22,6 +22,15 @@ Tickets: #20 (this design), #10 (walking skeleton), #26 (sound path), #27 (video
 > understand the machine, what about keeping only three letters of the name : SystemControlUnit ?"*
 > See [ADR 0014](0014-the-stores-are-data-structures.md) and `design/system-control-unit.md`.
 
+> ### Correction — 2026-12-11 (ticket #68): `DE` has one subscriber
+>
+> The catalogue sentence below lists `DE` among the wires the System Control Unit drives, and calls it
+> *"`DE` (two subscribers)"*. It has **one**: **Timer B**, which counts the asserting edge. **Video reads
+> the level** at each group delivery and subscribes to nothing on the wire (`Video.cs`, `ValueAt`) —
+> ticket #55's re-classing, carried in `design/crossings.md` §2's two `DE` rows with the reasoning and the
+> owner's ruling of 2026-11-13. The boundary this section draws is unchanged: the records still cross it,
+> and the count is still **400 a frame**; only the parenthetical was wrong — one subscriber, not two.
+
 ## Context
 
 - The System Control Unit is the one chip the walking skeleton cannot stub: every bus cycle's answering instant comes

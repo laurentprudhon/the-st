@@ -46,7 +46,9 @@ are the Microwire link (`research/ste-super-hires.md`).
 | register writes | `CS` on the Shifter | ~10 idle → 939 in a raster demo | **subscription**, one per write |
 | palette latch strobe | `LATCH` | — | internal: the palette record's instant *is* the load instant |
 
-**Video takes exactly three subscriptions and declares no `nextDeadline`.** Every iteration is ended by
+**Video takes exactly two subscriptions and two level reads and declares no `nextDeadline`.** The
+subscriptions are the group delivery and the `CS` writes; the level reads are `DE` and `BLANK`, the first
+at each group delivery and the second at the pixel's instant. Every iteration is ended by
 a read or a write (ADR 0008 invariant 3), so there is nothing for the assertion to catch; its output is
 phase and its state changes on deliveries, selects and levels.
 
