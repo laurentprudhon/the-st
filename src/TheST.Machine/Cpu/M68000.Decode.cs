@@ -71,13 +71,20 @@ public sealed partial class M68000
     /// </summary>
     public static class Decode
     {
-        /// <summary>The A1 PLA's coarsest term: the opcode's top nibble, 0–15 ($A and $F are the exceptions).</summary>
+        /// <summary>
+        /// "The top nibble of the opcode word selects the family, so a decoder starts there" (§10).
+        /// The A1 PLA's coarsest term: the opcode's top nibble, 0–15 ($A and $F are the exceptions).
+        /// </summary>
         public static int Line(ushort opcode) => opcode >> 12;
 
-        /// <summary>The three-bit size code: 0 byte, 1 word, 2 long, 3 the line's special.</summary>
+        /// <summary>
+        /// "size: 01 = byte, 11 = word, 10 = long" (§4).
+        /// The three-bit size code: 0 byte, 1 word, 2 long, 3 the line's special.
+        /// </summary>
         public static int Size(ushort opcode) => (opcode >> 6) & 0x3;
 
         /// <summary>
+        /// "size: 01 = byte, 11 = word, 10 = long" (§4).
         /// **The bank's size output** — the operand's size, keyed on `IRD`: the decoded record's
         /// <see cref="Decoded.Size"/>, with <see cref="Make"/>'s override where the encoding's two-bit
         /// field is not the operand's (`MOVEQ`, `EXT`, `DIVU`/`DIVS`, `MULU`/`MULS`, `ADDA`/`SUBA`/
@@ -94,6 +101,7 @@ public sealed partial class M68000
         internal static int OperandSize(ushort opcode) => A1(opcode).Size;
 
         /// <summary>
+        /// "a decoder starts there" (§10).
         /// Decode one opcode. Returns false only for an encoding the part does not execute at all; every
         /// other answer names a family, `Illegal` included (the A line and the F line raise exceptions
         /// 10 and 11 — a core that answers "unknown" for them loses TOS's trap mechanism). An encoding the
@@ -107,6 +115,7 @@ public sealed partial class M68000
         }
 
         /// <summary>
+        /// "A1 is the entry address and exists for every opcode" (§7).
         /// **A1** — the entry PLA: one term group per line, in the table's order. `$A` and `$F` have no
         /// term (they raise 10 and 11), and the decode still answers them: `Illegal`.
         /// </summary>
@@ -126,6 +135,7 @@ public sealed partial class M68000
         // ---- A1's term groups ------------------------------------------------------------------
 
         /// <summary>
+        /// "the two-operand arithmetic instructions pack both operands into that single opcode word" (§4).
         /// `$1`–`$3`: **MOVE and MOVEA**, the destination's mode field saying which. The only group whose
         /// decoded fields are the *destination* in `Mode`/`Register` and the source in
         /// `SourceMode`/`SourceRegister` (the manual's own reading for this family).
@@ -159,6 +169,7 @@ public sealed partial class M68000
         }
 
         /// <summary>
+        /// "the shortest way to load a small number" (§5.1).
         /// `$7`: **MOVEQ** — the line is the family and nothing else, but **bit 8 is not part of the
         /// encoding**: the listing's term is `moveq dd ds` over the line with bit 8 clear, so the eight
         /// words of every register's upper half (`0x7100`, `0x7300`, …) are not an instruction and take
@@ -175,6 +186,7 @@ public sealed partial class M68000
         }
 
         /// <summary>
+        /// "the operand's size decides the bit numbering" (§5.3).
         /// `$0`: the **immediate and bit block** — the six immediates (operation in bits 11-9), the bit
         /// operations (bit 8 selects the register form, `$08xx` the static one; operation in bits 7-6),
         /// MOVEP (mode 001 with bit 8 set), and the two status-register immediates.
@@ -251,6 +263,7 @@ public sealed partial class M68000
         }
 
         /// <summary>
+        /// "illegal; only MOVE <ea>,CCR exists here" (§12).
         /// `$4`: the **single-purpose block**. Read in the PLA's inhibit order, which decides words:
         /// MOVE from CCR (a 68010 instruction — EmuTOS's processor probe relies on it trapping) before
         /// the LEA terms, then the LEA terms themselves, then CHK's (`0x4180` is CHK because the CHK
@@ -346,6 +359,7 @@ public sealed partial class M68000
         }
 
         /// <summary>
+        /// "adds 1–8, encoded in the opcode: the cheapest way to move a pointer" (§5.2).
         /// `$5`: **ADDQ/SUBQ** in three sizes, and the block's size 3 — Scc (every mode but 1) and
         /// DBcc (mode 1), which the mode field separates.
         /// <para>
@@ -377,7 +391,10 @@ public sealed partial class M68000
             return Make(opcode, encoded ? quick : Family.Illegal);
         }
 
-        /// <summary>`$6`: **BRA** (condition 0), **BSR** (1) and the conditional branches (2–15).</summary>
+        /// <summary>
+        /// "branches if the condition holds, otherwise continues with the next instruction" (§5.5).
+        /// `$6`: **BRA** (condition 0), **BSR** (1) and the conditional branches (2–15).
+        /// </summary>
         static Decoded EnterBranches(ushort opcode) => Make(opcode, ((opcode >> 8) & 0xF) switch
         {
             0x0 => Family.Bra,
@@ -386,6 +403,7 @@ public sealed partial class M68000
         });
 
         /// <summary>
+        /// "the two-operand arithmetic instructions pack both operands into that single opcode word" (§4).
         /// `$8`, `$9`, `$B`, `$C`, `$D`: the **two-operand ALU block**, one `Enter…` per line because
         /// each line carries members that are not the family's (`SBCD` on 8, `SUBX`/`SUBA` on 9,
         /// `CMPM`/`EOR`/`CMPA` on B, `ABCD`/`EXG`/`MUL` on C, `ADDX`/`ADDA` on D).
@@ -399,10 +417,13 @@ public sealed partial class M68000
             _ => EnterAdd(opcode),
         };
 
-        /// <summary>`$8`: **OR**, **DIVU/DIVS** (size 3, bit 8 clear/set) and **SBCD** (the `$8100` term).
+        /// <summary>
+        /// "bitwise OR, into Dn or back into memory" (§5.3).
+        /// `$8`: **OR**, **DIVU/DIVS** (size 3, bit 8 clear/set) and **SBCD** (the `$8100` term).
         /// The two directions have different class lists (#154): `&lt;ea&gt;,Dn` takes `DataSource` (the
         /// listing has no `or.b as dd`: an address register is not an OR source at any size), and
-        /// `Dn,&lt;ea&gt;` takes `MemoryAlterable` (the destination is a memory class, never `ds`).</summary>
+        /// `Dn,&lt;ea&gt;` takes `MemoryAlterable` (the destination is a memory class, never `ds`).
+        /// </summary>
         static Decoded EnterOr(ushort opcode)
         {
             int size = Size(opcode);
@@ -422,10 +443,13 @@ public sealed partial class M68000
             return Make(opcode, encoded ? Family.Or : Family.Illegal);
         }
 
-        /// <summary>`$9`: **SUB**, **SUBX** (the `$9100` term, byte and word), **SUBA** (size 3).
+        /// <summary>
+        /// "Dn − source → Dn, or memory − Dn → memory" (§5.2).
+        /// `$9`: **SUB**, **SUBX** (the `$9100` term, byte and word), **SUBA** (size 3).
         /// `<ea>,Dn` takes `DataSource` in the byte size and `DataOrAddressSource` in word and long
         /// (`sub.w as dd` exists, `sub.b as dd` does not), `Dn,<ea>` takes `MemoryAlterable`, and SUBA
-        /// takes the address-source set (#154).</summary>
+        /// takes the address-source set (#154).
+        /// </summary>
         static Decoded EnterSub(ushort opcode)
         {
             int size = Size(opcode);
@@ -447,10 +471,13 @@ public sealed partial class M68000
             return Make(opcode, encoded ? Family.Sub : Family.Illegal);
         }
 
-        /// <summary>`$B`: **CMP**, **CMPM** (the `$B108` term), **EOR** (bit 8), **CMPA** (size 3).
+        /// <summary>
+        /// "computes Dn − source and keeps only the flags" (§5.2).
+        /// `$B`: **CMP**, **CMPM** (the `$B108` term), **EOR** (bit 8), **CMPA** (size 3).
         /// `<ea>,Dn` is `DataSource` in the byte size and `DataOrAddressSource` above it, EOR's
         /// destination is `DataAlterable` (it writes back to Dn or memory), and CMPA takes the
-        /// address-source set (#154).</summary>
+        /// address-source set (#154).
+        /// </summary>
         static Decoded EnterCmp(ushort opcode)
         {
             int size = Size(opcode);
@@ -474,8 +501,11 @@ public sealed partial class M68000
             return Make(opcode, encoded ? Family.Cmp : Family.Illegal);
         }
 
-        /// <summary>`$C`: **AND**, **ABCD** (the `$C100` term), **EXG** (three encodings), **MULU/MULS** (size 3).
-        /// The two AND directions take OR's class lists, and MUL takes `DataSource` (#154).</summary>
+        /// <summary>
+        /// "bitwise AND, into Dn or back into memory" (§5.3).
+        /// `$C`: **AND**, **ABCD** (the `$C100` term), **EXG** (three encodings), **MULU/MULS** (size 3).
+        /// The two AND directions take OR's class lists, and MUL takes `DataSource` (#154).
+        /// </summary>
         static Decoded EnterAnd(ushort opcode)
         {
             int size = Size(opcode);
@@ -496,8 +526,11 @@ public sealed partial class M68000
             return Make(opcode, encoded ? Family.And : Family.Illegal);
         }
 
-        /// <summary>`$D`: **ADD**, **ADDX** (the `$D100` term, byte and word), **ADDA** (size 3).
-        /// SUB's class lists exactly (#154).</summary>
+        /// <summary>
+        /// "Dn + source → Dn, or Dn + memory → memory" (§5.2).
+        /// `$D`: **ADD**, **ADDX** (the `$D100` term, byte and word), **ADDA** (size 3).
+        /// SUB's class lists exactly (#154).
+        /// </summary>
         static Decoded EnterAdd(ushort opcode)
         {
             int size = Size(opcode);
@@ -520,6 +553,7 @@ public sealed partial class M68000
         }
 
         /// <summary>
+        /// "encoding 1110 CCC D SS I TT RRR" (§5.4).
         /// `$E`: the **shifts and rotates** — the kind is bits 10-9 for the memory form and bits 4-3
         /// for the register form, and bit 8 says the direction.
         /// </summary>
@@ -554,7 +588,10 @@ public sealed partial class M68000
             return Make(opcode, family, size);
         }
 
-        /// <summary>The `$4E4x`–`$4E7x` block: a fixed shape per whole opcode, dispatched on the word.</summary>
+        /// <summary>
+        /// "does nothing for one instruction time: padding, timing sync" (§5.5).
+        /// The `$4E4x`–`$4E7x` block: a fixed shape per whole opcode, dispatched on the word.
+        /// </summary>
         static Family Miscellaneous(ushort opcode) => opcode switch
         {
             0x4E70 => Family.Reset,
@@ -591,25 +628,38 @@ public sealed partial class M68000
         //   · the same set **with** `as`, for the three families whose word and long forms carry it
         //     (`add.w as dd`, `cmp.l as dd`, `sub.w as dd` — byte forms do not).
 
-        /// <summary>`ds`, `ais`, `aips`, `pais`, `das`, `dais`, `adr16`, `adr32` — mode 0, 2–6, and mode
-        /// 7's first two registers: every class a write form accepts as its single operand.</summary>
+        /// <summary>
+        /// "data minus An, PC-relative and #imm" (§3.1).
+        /// `ds`, `ais`, `aips`, `pais`, `das`, `dais`, `adr16`, `adr32` — mode 0, 2–6, and mode
+        /// 7's first two registers: every class a write form accepts as its single operand.
+        /// </summary>
         static bool DataAlterable(int mode, int register) =>
             mode is 0 or 2 or 3 or 4 or 5 or 6 || (mode == 7 && register <= 1);
 
-        /// <summary>The same set without `ds` — what the `Dn,<ea>` direction and a shift's memory form
-        /// write: mode 2–6 and mode 7's `adr16`/`adr32`.</summary>
+        /// <summary>
+        /// "the result must go back to memory" (§3.1).
+        /// The same set without `ds` — what the `Dn,<ea>` direction and a shift's memory form
+        /// write: mode 2–6 and mode 7's `adr16`/`adr32`.
+        /// </summary>
         static bool MemoryAlterable(int mode, int register) =>
             mode is 2 or 3 or 4 or 5 or 6 || (mode == 7 && register <= 1);
 
-        /// <summary>The two-operand forms' `&lt;ea&gt;,Dn` source: every class but `as` (mode 1) and mode
-        /// 7's reserved three (`dpc`/`dpci`/`imm` are registers 2–4 and are legal sources).</summary>
+        /// <summary>
+        /// "a source that is only read" (§3.1).
+        /// The two-operand forms' `&lt;ea&gt;,Dn` source: every class but `as` (mode 1) and mode
+        /// 7's reserved three (`dpc`/`dpci`/`imm` are registers 2–4 and are legal sources).
+        /// </summary>
         static bool DataSource(int mode, int register) => mode != 1 && (mode != 7 || register <= 4);
 
-        /// <summary>`DataSource` plus `as` — ADD/SUB/CMP's word and long forms, whose listing carries
-        /// `as dd` (an address register is a source for the word and long sizes only, never a byte).</summary>
+        /// <summary>
+        /// "An as a source is always 32 bits" (§3).
+        /// `DataSource` plus `as` — ADD/SUB/CMP's word and long forms, whose listing carries
+        /// `as dd` (an address register is a source for the word and long sizes only, never a byte).
+        /// </summary>
         static bool DataOrAddressSource(int mode, int register) => mode != 7 || register <= 4;
 
         /// <summary>
+        /// "an address, never a value" (§3.1).
         /// The seven terms the part's decode table carries for LEA — `(An)`, `(d16,An)`, `(d8,An,Xn)` and
         /// mode 7's first four registers — in any destination register (bits 11-9 are the mask's excluded
         /// field). A register-direct, postincrement, predecrement or data-register mode 7 operand is not
@@ -619,12 +669,16 @@ public sealed partial class M68000
             (opcode & 0xF1F8) is 0x41D0 or 0x41E8 or 0x41F0
             || (opcode & 0xF1FF) is 0x41F8 or 0x41F9 or 0x41FA or 0x41FB;
 
-        /// <summary>The same seven terms for PEA, whose whole word is fixed (`0x48xx`, bits 5-0 the EA).</summary>
+        /// <summary>
+        /// "computes the effective address and pushes it on the stack" (§5.1).
+        /// The same seven terms for PEA, whose whole word is fixed (`0x48xx`, bits 5-0 the EA).
+        /// </summary>
         static bool PeaEncoded(ushort opcode) =>
             (opcode & 0xFFF8) is 0x4850 or 0x4868 or 0x4870
             || (opcode & 0xFFFF) is 0x4878 or 0x4879 or 0x487A or 0x487B;
 
         /// <summary>
+        /// "Extension words follow, in the order the operands are written" (§4).
         /// The decoded record for one term — the five fields the scripts read. `withSize` overrides the
         /// instruction's size bits where the encoding's size field is not the operand's (`MOVEQ`, `EXT`,
         /// `DIVU`, `ADDA`, …). A field a family does not use is 0, which is what the encoding says.
@@ -714,6 +768,7 @@ public sealed partial class M68000
         }
 
         /// <summary>
+        /// "A2 is used after an immediate operand" (§7).
         /// **A2** — the entry after an immediate operand: which ALU operation the value feeds and which
         /// register file it lands in. `A1` has already said the word is line 0's immediate block; A2's
         /// terms are the six operations against the three destinations (a data register, an alterable
@@ -750,6 +805,7 @@ public sealed partial class M68000
         }
 
         /// <summary>
+        /// "A3 after an effective-address calculation" (§7).
         /// **A3** — the entry after an effective address: what the address serves. Only the families whose
         /// address is used one way are answered here (see <see cref="EaUse"/>); everything else is `None`
         /// and its continuation is the script's own state.
@@ -844,6 +900,7 @@ public sealed partial class M68000
         }
 
         /// <summary>
+        /// "must trap as illegal (vector 4) on a 68000" (§12).
         /// **IOC** — the invalid-opcode signal (vector 4): the word no `A1` term claims.
         /// <para>
         /// "No term" is the die's sense of it, not the line's: `A1` answers a family only when the
@@ -863,6 +920,7 @@ public sealed partial class M68000
         internal static bool Ioc(ushort opcode) => A1(opcode).Family == Family.Illegal;
 
         /// <summary>
+        /// "one that only runs in supervisor mode: MOVE to SR, ANDI/ORI/EORI to SR, STOP, RESET, RTE, MOVE USP" (§0.2).
         /// **PRIV** — the privileged-encoding signal (vector 8): `MOVE` to `SR`, `STOP`, `RESET`, `RTE`,
         /// `MOVE USP`, and `ORI`/`ANDI`/`EORI` to `SR`. The machine's check is this signal ANDed with the
         /// status register's `S` bit, and it stands where the microcode branches to `S_PRIVILEDGE` — before
@@ -916,6 +974,7 @@ public sealed partial class M68000
         }
 
         /// <summary>
+        /// "it doesn't specify if RX and RY are address or data registers" (§9).
         /// **The register file of the ALU's destination**, keyed on `IRD` — the answer the destination
         /// tails ask, so one method serves a data-register write and an address-register one.
         /// <para>
@@ -976,7 +1035,10 @@ public sealed partial class M68000
             }
         }
 
-        /// <summary>The ALU operation an immediate form runs — one name, the nano store's.</summary>
+        /// <summary>
+        /// "Each cell holds an operation plus a five-character condition-code assignment in the order X N Z V C" (§10.2).
+        /// The ALU operation an immediate form runs — one name, the nano store's.
+        /// </summary>
         static AluLong AluOperation(Family family) => family switch
         {
             Family.Ori => AluLong.Or,
@@ -1012,6 +1074,7 @@ public sealed partial class M68000
         }
 
         /// <summary>
+        /// "4 × vector is the address, so the whole table is 1 KB at address 0" (§6.1).
         /// **The bank's vector decision, keyed on `IRD`** — the instruction's own exception vector, or
         /// <see cref="ExceptionVector.None"/> when the encoding raises nothing by itself. The sites that
         /// enter the part's exception code read this instead of a literal, so the number is stated once,
@@ -1064,6 +1127,7 @@ public sealed partial class M68000
         }
 
         /// <summary>
+        /// "an address, never a value" (§3.1).
         /// `JMP`/`JSR`: the control-transfer classes the part decodes — `(An)`, `(d16,An)`,
         /// `(d8,An,Xn)` and mode 7's four (absolute and PC-relative). A register-direct, postincrement,
         /// predecrement or mode 7 data register is not a control-transfer target; the script raises 4.
@@ -1076,6 +1140,7 @@ public sealed partial class M68000
         }
 
         /// <summary>
+        /// "there is no MOVEM.B; the smallest step is a word" (§5.1).
         /// `MOVEM`: **the arm's whole set, the encoding's `1s` bit included** — the two directions have
         /// different class lists (the load adds `(An)+`, the store adds `-(An)`, and the PC-relative
         /// forms exist only in the load direction), and both carry bit 7. That bit is the encoding's own
@@ -1103,6 +1168,7 @@ public sealed partial class M68000
         }
 
         /// <summary>
+        /// "loading with word size sign-extends each register to 32 bits" (§5.1).
         /// `MOVEM`'s transfer width: **bit 6, not the size code** — 0 is word, 1 is long, so the raw
         /// field reads 2 and 3 where the operand is 1 and 2. The one place the decode says it, so the
         /// scripts stop spelling `(op &amp; 0x0040) != 0 ? 2 : 1` at each of their four size sites.
@@ -1110,6 +1176,7 @@ public sealed partial class M68000
         static int MovemSize(ushort opcode) => (opcode & 0x0040) != 0 ? 2 : 1;
 
         /// <summary>
+        /// "data minus An, PC-relative and #imm" (§3.1).
         /// The data-alterable classes `TAS` and `NBCD` decode: a register, `(An)`, `(An)+`, `-(An)`,
         /// both displacements and mode 7's first two registers. An address register, PC-relative and the
         /// immediate have no write form, so the part has no term for them.
@@ -1138,6 +1205,7 @@ public sealed partial class M68000
         // is the witness that the dispatch still answers what it answered before the move.
 
     /// <summary>
+    /// "the familiar instruction timings are not tabulated anywhere — they are the lengths of the microutines" (§6.1).
     /// The two-operand <b>long</b> families whose clocks are carried by a script instead of
     /// <c>M68000.Timing.cs</c>'s table. A family is added to this section when its script lands, and
     /// its row in the table is deleted — one place to read what is ported.
@@ -1167,6 +1235,7 @@ public sealed partial class M68000
     }
 
     /// <summary>
+    /// "The ALU and condition-code control block is arranged as a matrix of 15 rows and 5 columns" (§10.2).
     /// The ALU matrix's **row** — the instruction word's PLA (`m68000gen.py`'s `alu_row`, 1011–1076,
     /// transcribed in its own order: the tests run in sequence and each one that matches replaces the
     /// row, which is why a word can pass through several and land on the last).
@@ -1293,6 +1362,8 @@ public sealed partial class M68000
     }
 
     /// <summary>
+    /// "the familiar instruction timings are not tabulated anywhere — they are the lengths of the microutines" (§6.1).
+    /// line 0's long immediates, whose operand block is the two program reads `o#l1`/`o#w1`
     /// Line 0's <b>long immediates</b> — `ori`/`andi`/`eori`/`addi`/`subi`/`cmpi` in size 2, whose
     /// operand block is the two program reads `o#l1`/`o#w1` and whose destination is the `mode.reg`
     /// field. Not the bit operations (`0x08xx` static, `0x01xx` with a register bit number), not
@@ -1318,6 +1389,8 @@ public sealed partial class M68000
     }
 
     /// <summary>
+    /// "the familiar instruction timings are not tabulated anywhere — they are the lengths of the microutines" (§6.1).
+    /// `MOVEP`'s four byte accesses, which no state of the table can carry
     /// Line 0's <b>MOVEP</b> — mode 001 with bit 8 set: an address register in bits 2-0 and the form
     /// in bits 7-6, so the opcode's own size field is part of the form and a word form reads as size 0.
     /// The block sits inside the bit operations' space (`mode = 1`, which no bit operation may use),
@@ -1327,6 +1400,8 @@ public sealed partial class M68000
         (op >> 12) == 0x0 && (op & 0x0100) != 0 && ((op >> 3) & 0x7) == 1;
 
     /// <summary>
+    /// "the familiar instruction timings are not tabulated anywhere — they are the lengths of the microutines" (§6.1).
+    /// `BTST`/`BCHG`/`BCLR`/`BSET`, whose per-turn states are the script's
     /// Line 0's <b>bit operations</b> — `BTST`/`BCHG`/`BCLR`/`BSET`, bit 8 selecting where the bit
     /// number lives (a data register's value, or the static form's extension word). Not `MOVEP`,
     /// which shares the block's bit 8 with `mode = 1` and stays a handler, and not the immediates,
@@ -1343,12 +1418,16 @@ public sealed partial class M68000
     }
 
     /// <summary>
+    /// "the familiar instruction timings are not tabulated anywhere — they are the lengths of the microutines" (§6.1).
+    /// line E's eight shifts and rotates, one state per turn (`srrw3`/`srrl3`)
     /// Line E's <b>shifts and rotates</b> — every kind, every size, and both count homes. The family's
     /// clocks are the run's states (`srrw3`/`srrl3`, one per turn), so nothing is left to the table.
     /// </summary>
     internal static bool IsScriptedShift(ushort op) => (op >> 12) == 0xE;
 
     /// <summary>
+    /// "the familiar instruction timings are not tabulated anywhere — they are the lengths of the microutines" (§6.1).
+    /// line 5's `addq.l`/`subq.l`, a value in the opcode and no extension word
     /// Line 5's <b>long quicks</b> — `addq.l`/`subq.l`, a value in the opcode's own field and no
     /// extension word. Size 3 on line 5 is `Scc`/`DBcc`, which is a different family with its own
     /// leading charge.
@@ -1357,6 +1436,7 @@ public sealed partial class M68000
         (op >> 12) == 0x5 && ((op >> 6) & 0x3) == 2;
 
     /// <summary>
+    /// "the familiar instruction timings are not tabulated anywhere — they are the lengths of the microutines" (§6.1).
     /// The two-operand families in <b>size 1</b> — `or/and/eor/add/sub .w` in both directions plus
     /// `ADDA`/`SUBA`/`CMPA` — and the two line-level families that share their tails, line 0's word
     /// immediates and line 5's word quicks (see <see cref="IsScriptedImmediateWord"/> and
@@ -1403,6 +1483,8 @@ public sealed partial class M68000
     }
 
     /// <summary>
+    /// "the familiar instruction timings are not tabulated anywhere — they are the lengths of the microutines" (§6.1).
+    /// line 0's to-`CCR`/to-`SR` immediates, which are their own block
     /// Line 0's <b>immediate to CCR / to SR</b> — `0x003C` (ORI), `0x023C` (ANDI) and `0x0A3C`
     /// (EORI), plus their `…7C` to-SR forms: the immediate EA class (mode 7, register 4), bit 8 clear,
     /// the encoding's size field 0 or 1, and the operation in bits 11-9 one of ORI/ANDI/EORI. Line 4's
@@ -1415,6 +1497,8 @@ public sealed partial class M68000
         && ((op >> 6) & 0x3) <= 1 && ((op >> 9) & 0x7) is 0 or 1 or 5;
 
     /// <summary>
+    /// "the familiar instruction timings are not tabulated anywhere — they are the lengths of the microutines" (§6.1).
+    /// line 0's word immediates, `o#w1` then the destination's word tail
     /// Line 0's <b>word immediates</b> — `ori`/`andi`/`eori`/`addi`/`subi`/`cmpi` in size 1: `o#w1`
     /// then the destination's word tail. Same exclusions as the long forms (the bit operations, and the
     /// to-CCR/to-SR block, which is `mode 7, reg 4` and its own script).
@@ -1435,6 +1519,8 @@ public sealed partial class M68000
     }
 
     /// <summary>
+    /// "the familiar instruction timings are not tabulated anywhere — they are the lengths of the microutines" (§6.1).
+    /// line 5's `addq.w`/`subq.w`
     /// Line 5's <b>word quicks</b> — `addq.w`/`subq.w`, the value in the opcode and no extension word.
     /// Size 3 on line 5 is `Scc`/`DBcc`, which is another family with a leading charge.
     /// </summary>
@@ -1483,6 +1569,7 @@ public sealed partial class M68000
     }
 
     /// <summary>
+    /// "selected among {next-address field, A1, A2, A3} with two overriding exception addresses A0 and A0S" (§6.1).
     /// **Which entry the word takes at a boundary** — the microcode address selector's answer for an
     /// instruction word, in the order the part tests it: `A0` first (an encoding no `A1` term claims is
     /// not an instruction, and the three word-form scripts are scripts, so a word with no class is no
@@ -1518,6 +1605,8 @@ public sealed partial class M68000
     }
 
     /// <summary>
+    /// "the familiar instruction timings are not tabulated anywhere — they are the lengths of the microutines" (§6.1).
+    /// `BSR`, `JMP`, `JSR` and `UNLK` — the control transfers with scripts in this file
     /// The <b>control transfers</b> — `BSR` (line 6's condition field 1, not the conditional branches),
     /// `JMP` and `JSR` (line 4's two opcode ranges) and `UNLK`. Their scripts are in this file;
     /// `M68000.Timing.cs` charges nothing for them.
@@ -1525,6 +1614,8 @@ public sealed partial class M68000
     internal static bool IsScriptedBranch(ushort op) => (op >> 12) == 0x6 && ((op >> 8) & 0xF) == 1;
 
     /// <summary>
+    /// "the familiar instruction timings are not tabulated anywhere — they are the lengths of the microutines" (§6.1).
+    /// line 6's conditional branches, the byte form and the word form being two listings
     /// Line 6's <b>conditional branches</b> — every condition but 1, which is `BSR`'s. The byte form
     /// and the word form are two listings (`bbci1`… against `bbcw1`…), and the family is the one place
     /// the opcode's own low byte is an operand, so a `Bcc.b` is the whole line's shape with no
@@ -1532,38 +1623,71 @@ public sealed partial class M68000
     /// </summary>
     internal static bool IsScriptedConditionalBranch(ushort op) => (op >> 12) == 0x6 && ((op >> 8) & 0xF) != 1;
 
+    /// <summary>
+    /// "the familiar instruction timings are not tabulated anywhere — they are the lengths of the microutines" (§6.1).
+    /// `JMP`'s two opcode ranges — a script in this file, and no charge in the shape table
+    /// </summary>
     internal static bool IsScriptedJump(ushort op) => (op & 0xFFC0) is 0x4EC0 or 0x4ED0;
 
+    /// <summary>
+    /// "the familiar instruction timings are not tabulated anywhere — they are the lengths of the microutines" (§6.1).
+    /// `JSR`, whose return-address push is `jsaw2`/`jsaw3`
+    /// </summary>
     internal static bool IsScriptedJsr(ushort op) => (op & 0xFFC0) == 0x4E80;
 
+    /// <summary>
+    /// "the familiar instruction timings are not tabulated anywhere — they are the lengths of the microutines" (§6.1).
+    /// `UNLK`, the frame's teardown
+    /// </summary>
     internal static bool IsScriptedUnlink(ushort op) => (op & 0xFFF8) == 0x4E58;
 
     /// <summary>
+    /// "the familiar instruction timings are not tabulated anywhere — they are the lengths of the microutines" (§6.1).
+    /// `RTS`, whose four reads are its clocks
     /// `RTS` — the one return that takes its address off the stack (`rts1`…`rts3` and the pair). Its
     /// clocks are its four reads: the address's two words and the target's pair.
     /// </summary>
     internal static bool IsScriptedReturn(ushort op) => op == 0x4E75;
 
     /// <summary>
+    /// "the familiar instruction timings are not tabulated anywhere — they are the lengths of the microutines" (§6.1).
+    /// `RTE` and `RTR`, one method serving both because they share all four states
     /// `RTE` and `RTR` — the returns that pop a status word first. MAME's `rte_df` and `rtr_df` share
     /// all four of their states (`rtr1`…`rtr4`) and the tail `jmal2`, so one method serves both and
     /// names the four once.
     /// </summary>
     internal static bool IsScriptedReturnFromInterrupt(ushort op) => op is 0x4E73 or 0x4E77;
 
-    /// <summary>`LINK An,#d` — `link1`…`link4` + `mmiw2`, the state that publishes the stack pointer.</summary>
+    /// <summary>
+    /// "the familiar instruction timings are not tabulated anywhere — they are the lengths of the microutines" (§6.1).
+    /// `LINK`, `link1`…`link4` plus the stack pointer's own write
+    /// `LINK An,#d` — `link1`…`link4` + `mmiw2`, the state that publishes the stack pointer.
+    /// </summary>
     internal static bool IsScriptedLink(ushort op) => (op & 0xFFF8) == 0x4E50;
 
-    /// <summary>`MOVE An,USP` (`lusp1` + `leaa2`) and `MOVE USP,An` (`susp1` + `extr2`).</summary>
+    /// <summary>
+    /// "the familiar instruction timings are not tabulated anywhere — they are the lengths of the microutines" (§6.1).
+    /// `MOVE An,USP` and `MOVE USP,An`, the hidden stack pointer's two directions
+    /// `MOVE An,USP` (`lusp1` + `leaa2`) and `MOVE USP,An` (`susp1` + `extr2`).
+    /// </summary>
     internal static bool IsScriptedUserStackMove(ushort op) => (op & 0xFFF0) == 0x4E60;
 
-    /// <summary>`STOP #sr` — `stop1` + `aaa01`, the two states the machine stops inside.</summary>
+    /// <summary>
+    /// "the familiar instruction timings are not tabulated anywhere — they are the lengths of the microutines" (§6.1).
+    /// `STOP #sr`, the two states the machine stops inside
+    /// `STOP #sr` — `stop1` + `aaa01`, the two states the machine stops inside.
+    /// </summary>
     internal static bool IsScriptedStop(ushort op) => op == 0x4E72;
 
-    /// <summary>`TRAPV` — `trpv1`…`trpv3`, then the exception entry's own states.</summary>
+    /// <summary>
+    /// "the familiar instruction timings are not tabulated anywhere — they are the lengths of the microutines" (§6.1).
+    /// `TRAPV` and the exception entry's own states
+    /// `TRAPV` — `trpv1`…`trpv3`, then the exception entry's own states.
+    /// </summary>
     internal static bool IsScriptedTrapOnOverflow(ushort op) => op == 0x4E76;
 
     /// <summary>
+    /// "raises exception 32+n by software: a deliberate, chosen exception" (§5.5).
     /// `TRAP #n` — `0x4E40`–`0x4E4F`, sixteen words. Not a script: the instruction *is* its exception
     /// entry, and the vector is `n + 32` (<see cref="Vector"/>). A dispatch decision, kept here because
     /// the block sits one mask away from `STOP` (`0x4E72`) and `RESET` (`0x4E70`) — `M68000.Timing.cs`'s
@@ -1573,19 +1697,30 @@ public sealed partial class M68000
     internal static bool IsTrap(ushort op) => (op & 0xFFF0) == 0x4E40;
 
     /// <summary>
+    /// "the familiar instruction timings are not tabulated anywhere — they are the lengths of the microutines" (§6.1).
+    /// line 5's `DBcc`, whose clocks lead (`dbcc1`'s 2 before anything is read)
     /// Line 5's `DBcc` — size 3 with mode 1, which is the only encoding of that block in the line
     /// (`Scc` has every mode but 1). Its clocks lead: `dbcc1`'s 2 before anything is read.
     /// </summary>
     internal static bool IsScriptedDecrementBranch(ushort op) =>
         (op >> 12) == 0x5 && ((op >> 6) & 0x3) == 3 && ((op >> 3) & 0x7) == 1;
 
-    /// <summary>`SWAP Dn` — `swap1`/`swap2`: the exchange and its two flag halves.</summary>
+    /// <summary>
+    /// "the familiar instruction timings are not tabulated anywhere — they are the lengths of the microutines" (§6.1).
+    /// `SWAP`, the exchange and its two flag halves
+    /// `SWAP Dn` — `swap1`/`swap2`: the exchange and its two flag halves.
+    /// </summary>
     internal static bool IsScriptedSwap(ushort op) => (op & 0xFFF8) == 0x4840;
 
-    /// <summary>`EXT.L Dn` — `extr1`/`extr2`. `EXT.W` is the word block's `nnrw1`/`roaw2`.</summary>
+    /// <summary>
+    /// "the familiar instruction timings are not tabulated anywhere — they are the lengths of the microutines" (§6.1).
+    /// `EXT.L`, `extr1`/`extr2`
+    /// `EXT.L Dn` — `extr1`/`extr2`. `EXT.W` is the word block's `nnrw1`/`roaw2`.
+    /// </summary>
     internal static bool IsScriptedExtendLong(ushort op) => (op & 0xFFF8) == 0x48C0;
 
     /// <summary>
+    /// "sign-extends the low byte into the word, or the low word into the long, of the same register" (§5.2).
     /// `EXT.W Dn` — `0x4880`–`0x4887`, the mode-0 form of the `0x48xx` block that `MOVEM`'s store
     /// shares: only a register-direct destination is the extension, which is the whole reason the word
     /// test is `MOVEM`'s mask with the mode field clear. Not a script — it is the word block's register
@@ -1593,10 +1728,16 @@ public sealed partial class M68000
     /// </summary>
     internal static bool IsExtendWord(ushort op) => (op & 0xFFF8) == 0x4880;
 
-    /// <summary>`MOVEQ` — line 7 is the family and nothing else.</summary>
+    /// <summary>
+    /// "the familiar instruction timings are not tabulated anywhere — they are the lengths of the microutines" (§6.1).
+    /// `MOVEQ` — line 7 is the family and nothing else
+    /// `MOVEQ` — line 7 is the family and nothing else.
+    /// </summary>
     internal static bool IsScriptedMoveQuick(ushort op) => (op >> 12) == 0x7;
 
     /// <summary>
+    /// "the familiar instruction timings are not tabulated anywhere — they are the lengths of the microutines" (§6.1).
+    /// line C's three `EXG` encodings
     /// Line C's <b>EXG</b> — the three encodings `1100 xxx 1 01000|01001|10001 yyy`: bits 7-3 are the
     /// form and the two register fields are the operands. No other instruction of the line has bit 8
     /// set with those bits 7-3, which is why the mask is the decode table's own.
@@ -1604,6 +1745,7 @@ public sealed partial class M68000
     internal static bool IsScriptedExchange(ushort op) => (op & 0xF1F8) is 0xC140 or 0xC148 or 0xC188;
 
     /// <summary>
+    /// "the familiar instruction timings are not tabulated anywhere — they are the lengths of the microutines" (§6.1).
     /// <b>MOVE</b> in size 1 and 2, and <b>MOVEA</b> (which is the same instruction with destination
     /// mode 1). Lines 3 and 2 carry nothing else, so the test is the line; size 0 (line 1) stays
     /// measured by shape.
@@ -1618,6 +1760,8 @@ public sealed partial class M68000
     internal static bool IsScriptedMove(ushort op) => (op >> 12) is 0x2 or 0x3;
 
     /// <summary>
+    /// "the familiar instruction timings are not tabulated anywhere — they are the lengths of the microutines" (§6.1).
+    /// `CMPM`'s three sizes, whose opmodes it shares with EOR and the word ALU
     /// <b>CMPM</b> — <c>cmpm.b/.w/.l (Ay)+,(Ax)+</c>, line B opmode 5 with the source mode 1. The
     /// size field is two bits wide (a byte form of a line-B instruction is size 0, but MAME's
     /// <c>cmpm</c> block is one block for 0 and 1), so the long form lands on <c>EOR</c>'s opmode and
@@ -1629,6 +1773,8 @@ public sealed partial class M68000
         (op & 0xF138) == 0xB108 && ((op >> 6) & 0x3) != 3;
 
     /// <summary>
+    /// "the familiar instruction timings are not tabulated anywhere — they are the lengths of the microutines" (§6.1).
+    /// `EOR Dn,<ea>` — line B below size 3 with bit 8 set
     /// <b>EOR Dn,&lt;ea&gt;</b> — line B with bit 8 set below size 3. Bit 8 is the line's own split: at
     /// size 3 it is <c>CMPA</c>'s long extent, and below it, it turns `CMP <ea>,Dn` into `EOR Dn,<ea>`.
     /// The destination is the effective address and the source the data register, which is the reverse
@@ -1638,6 +1784,7 @@ public sealed partial class M68000
         (op >> 12) == 0xB && (op & 0x0100) != 0 && ((op >> 6) & 0x3) != 3;
 
     /// <summary>
+    /// "illegal; only MOVE <ea>,CCR exists here" (§12).
     /// <b>MOVE from CCR</b> — the <c>0x42xx</c> block at operand size 11, i.e. `0x42C0`–`0x42FF`: a
     /// 68010 instruction, so on this part the word is *not an instruction* and the term is a
     /// recognition of an illegal encoding, not a script. EmuTOS's own processor probe
@@ -1647,6 +1794,8 @@ public sealed partial class M68000
     internal static bool IsMoveFromCcr(ushort op) => (op & 0xFF00) == 0x4200 && ((op >> 6) & 0x3) == 0x3;
 
     /// <summary>
+    /// "the familiar instruction timings are not tabulated anywhere — they are the lengths of the microutines" (§6.1).
+    /// the three status moves (`0x40C0`, `0x44C0`, `0x46C0`), one block each
     /// The three status moves: <c>move.w sr,&lt;ea&gt;</c> (<c>0x40C0</c>), <c>move.w &lt;ea&gt;,ccr</c>
     /// (<c>0x44C0</c>) and <c>move.w &lt;ea&gt;,sr</c> (<c>0x46C0</c>) — one block each, every mode and
     /// register inside it. <c>0x42C0</c> (<c>MOVE from CCR</c>) is <b>not</b> here: it is 68010+ and
@@ -1656,6 +1805,8 @@ public sealed partial class M68000
         (op & 0xFFC0) is 0x40C0 or 0x44C0 or 0x46C0;
 
     /// <summary>
+    /// "the familiar instruction timings are not tabulated anywhere — they are the lengths of the microutines" (§6.1).
+    /// `NOT`/`CLR`/`NEG`/`NEGX`/`TST` — one RMW block per size
     /// The five families over one size field: <b>NOT</b>, <b>CLR</b>, <b>NEG</b>, <b>NEGX</b> and
     /// <b>TST</b> — one RMW block per size, so one predicate per size. Everything the size field excludes
     /// from these five operation fields is another instruction and stays where it is: `MOVE from SR`
@@ -1686,13 +1837,27 @@ public sealed partial class M68000
         return operation is 0x0 or 0x2 or 0x4 or 0x6 or 0xA;
     }
 
+    /// <summary>
+    /// "the familiar instruction timings are not tabulated anywhere — they are the lengths of the microutines" (§6.1).
+    /// the single-operand block at size 2
+    /// </summary>
     internal static bool IsScriptedSingleOperandLong(ushort op) => IsScriptedSingleOperand(op, 2);
 
+    /// <summary>
+    /// "the familiar instruction timings are not tabulated anywhere — they are the lengths of the microutines" (§6.1).
+    /// the single-operand block at size 1
+    /// </summary>
     internal static bool IsScriptedSingleOperandWord(ushort op) => IsScriptedSingleOperand(op, 1);
 
+    /// <summary>
+    /// "the familiar instruction timings are not tabulated anywhere — they are the lengths of the microutines" (§6.1).
+    /// the single-operand block at size 0
+    /// </summary>
     internal static bool IsScriptedSingleOperandByte(ushort op) => IsScriptedSingleOperand(op, 0);
 
     /// <summary>
+    /// "the familiar instruction timings are not tabulated anywhere — they are the lengths of the microutines" (§6.1).
+    /// the long `ADDX`/`SUBX` (`asxl`/`rorl`), not the ALU tails
     /// The long <c>ADDX</c>/<c>SUBX</c>: opmode 2 (<c>&lt;ea&gt;,Dn</c>) and opmode 6
     /// (<c>Dn,&lt;ea&gt;</c>) on lines 9 and D with the size field at 2. Those are the two opmodes the
     /// two-operand longs use, so <see cref="IsScriptedAluLong"/> already answers 0 clocks for them —
@@ -1703,6 +1868,8 @@ public sealed partial class M68000
         ((op & 0xF130) is 0x9100 or 0xD100) && ((op >> 6) & 0x3) == 2;
 
     /// <summary>
+    /// "the familiar instruction timings are not tabulated anywhere — they are the lengths of the microutines" (§6.1).
+    /// the byte and word `ADDX`/`SUBX`, whose predecrement commit lands before the read
     /// The byte and word <c>ADDX</c>/<c>SUBX</c> — the same <c>$D100</c>/<c>$9100</c> term as
     /// <see cref="IsScriptedExchangeLong"/>, at the size field 0 and 1. Size 3 is <c>ADDA</c>/
     /// <c>SUBA</c> and is not the family; the two sizes share one listing block (`asxw*`), whose
@@ -1712,16 +1879,30 @@ public sealed partial class M68000
     internal static bool IsScriptedExchangeArithmetic(ushort op) =>
         ((op & 0xF130) is 0x9100 or 0xD100) && ((op >> 6) & 0x3) is 0 or 1;
 
-    /// <summary>MULU (bit 8 clear) and MULS — line C, opmode 3.</summary>
+    /// <summary>
+    /// "the familiar instruction timings are not tabulated anywhere — they are the lengths of the microutines" (§6.1).
+    /// `MULU`/`MULS`, whose loop states are `mulr1`…`mulm6`
+    /// MULU (bit 8 clear) and MULS — line C, opmode 3.
+    /// </summary>
     internal static bool IsScriptedMultiply(ushort op) => (op & 0xF1C0) is 0xC0C0 or 0xC1C0;
 
-    /// <summary>DIVU (bit 8 clear) and DIVS — line 8, opmode 3.</summary>
+    /// <summary>
+    /// "the familiar instruction timings are not tabulated anywhere — they are the lengths of the microutines" (§6.1).
+    /// `DIVU`/`DIVS`, whose loop states are `dvur1`…`dvum0`
+    /// DIVU (bit 8 clear) and DIVS — line 8, opmode 3.
+    /// </summary>
     internal static bool IsScriptedDivide(ushort op) => (op & 0xF1C0) is 0x80C0 or 0x81C0;
 
-    /// <summary>CHK — line 4, bits 8-6 = 110 (LEA's 111 is a different family).</summary>
+    /// <summary>
+    /// "the familiar instruction timings are not tabulated anywhere — they are the lengths of the microutines" (§6.1).
+    /// `CHK`, whose trap path is the exception entry's own states
+    /// CHK — line 4, bits 8-6 = 110 (LEA's 111 is a different family).
+    /// </summary>
     internal static bool IsScriptedChk(ushort op) => (op & 0xF1C0) == 0x4180;
 
     /// <summary>
+    /// "the familiar instruction timings are not tabulated anywhere — they are the lengths of the microutines" (§6.1).
+    /// `MOVEM`'s store and load forms, whose clocks are its bus cycles
     /// The <b>MOVEM</b> family — line 4's store forms and line C's load forms, both sizes and every
     /// addressing class. Its clocks are its bus cycles: the ROM's footers read "10 bus accesses, 0
     /// idle states" on every class but the indexed one's own 2, which is `stmx2`/`ldmx1` below — so
@@ -1730,6 +1911,8 @@ public sealed partial class M68000
     internal static bool IsScriptedMovem(ushort op) => (op & 0xFF80) is 0x4880 or 0x4C80;
 
     /// <summary>
+    /// "the familiar instruction timings are not tabulated anywhere — they are the lengths of the microutines" (§6.1).
+    /// `MOVEM`'s store direction, the mode field excluding `EXT.W`
     /// `MOVEM`'s **store** direction — registers → memory, line 4's `0x48xx` block; the mirror
     /// (`0x4Cxx`, line C) is the load and needs no term. The store's test carries the mode field
     /// (`bits 5-3` non-zero) because the block's mode-0 words are `EXT.W`, another instruction: a
@@ -1739,23 +1922,31 @@ public sealed partial class M68000
         (op & 0xFF80) == 0x4880 && (op & 0x0038) >= 0x10;
 
     /// <summary>
+    /// "the familiar instruction timings are not tabulated anywhere — they are the lengths of the microutines" (§6.1).
+    /// line 5's `Scc` — every mode but 1, which is `DBcc`'s
     /// Line 5's <b>Scc</b> — every mode but 1, which is `DBcc`'s.
     /// </summary>
     internal static bool IsScriptedScc(ushort op) =>
         (op >> 12) == 0x5 && (op & 0x00C0) == 0x00C0 && ((op >> 3) & 0x7) != 1;
 
     /// <summary>
+    /// "the familiar instruction timings are not tabulated anywhere — they are the lengths of the microutines" (§6.1).
+    /// `TAS`, the encoding `TST` leaves empty
     /// <b>TAS</b>, `0100 1010 11 <ea>` — the encoding `TST` leaves empty (its size field is 3), and
     /// the modes 2-7 it shares with it.
     /// </summary>
     internal static bool IsScriptedTas(ushort op) => (op & 0xFFC0) == 0x4AC0;
 
     /// <summary>
+    /// "the familiar instruction timings are not tabulated anywhere — they are the lengths of the microutines" (§6.1).
+    /// `NBCD`, the negate form of the packed-decimal box
     /// <b>NBCD</b>, `0100 1000 00 <ea>` — the negate form: `0 − operand − X` in packed BCD.
     /// </summary>
     internal static bool IsScriptedBcdNegate(ushort op) => (op & 0xFFC0) == 0x4800;
 
     /// <summary>
+    /// "the familiar instruction timings are not tabulated anywhere — they are the lengths of the microutines" (§6.1).
+    /// `ABCD` and `SBCD`, bit 3 selecting the register or predecrement form
     /// <b>ABCD</b> (`0xC100`) and <b>SBCD</b> (`0x8100`): bits 11-8 and 7-4 fix the family, bit 3 the
     /// form — two data registers when clear, `-(Ay),-(Ax)` when set.
     /// </summary>
@@ -1763,6 +1954,8 @@ public sealed partial class M68000
         (op & 0xF1F0) is 0xC100 or 0x8100;
 
     /// <summary>
+    /// "the familiar instruction timings are not tabulated anywhere — they are the lengths of the microutines" (§6.1).
+    /// `LEA`'s seven terms, computed and not read
     /// <b>LEA</b>, line 4's opmode 111 (`0100 <An> 111 <ea>`): the register is `(op &gt;&gt; 9) &amp; 7` and
     /// the legal classes are `(An)`, `(d16,An)`, `(d8,An,Xn)` and mode 7's five. Mask `0xF1C0` — the
     /// line and the opmode together, so it cannot claim another line's `111` group.
@@ -1770,12 +1963,16 @@ public sealed partial class M68000
     internal static bool IsScriptedLea(ushort op) => (op & 0xF1C0) == 0x41C0;
 
     /// <summary>
+    /// "the familiar instruction timings are not tabulated anywhere — they are the lengths of the microutines" (§6.1).
+    /// `PEA`, `SWAP`'s encoding left alone
     /// <b>PEA</b>, `0100 1000 01 <ea>` — the encoding `SWAP` leaves (mode 0) and the four modes it
     /// shares with it are the ones the part does not decode (below).
     /// </summary>
     internal static bool IsScriptedPea(ushort op) => (op & 0xFFC0) == 0x4840;
 
         /// <summary>
+        /// "exists for every opcode" (§7).
+        /// The family aggregate, composed from the seventy-eight predicates and never a second table: `decode-golden` asserts it agrees with `A1` on all 65 536 words, so the two cannot drift apart.
         /// The family aggregate, composed from the 78 predicates below and never a second table (§89).
         /// `decode-golden` asserts it agrees with `A1` on all 65 536 words, so the predicates and the
         /// entry points cannot drift apart.
@@ -1863,6 +2060,10 @@ public sealed partial class M68000
             return Family.Illegal;
         }
 
+        /// <summary>
+        /// "Instructions do not say any mode; they say any data alterable mode" (§3.1).
+        /// The one answer `FamilyOf` gives, compared against the family the caller asked for — the entry points' whole body, and the phrase that carries the legality table.
+        /// </summary>
         static bool Only(ushort opcode, out Decoded instruction, Family family)
         {
             if (TryDecode(opcode, out instruction) && instruction.Family == family)
@@ -1875,83 +2076,395 @@ public sealed partial class M68000
         }
 
         // ---- the manual's families, one entry point each (alphabetical, as §5 lists them) -----
+        /// <summary>
+        /// "adds two packed BCD bytes plus X, producing BCD" (§5.2).
+        /// Accepts a word only when the decode's family is this one: `Only` is `A1`'s term, and `decode-golden` asserts the two agree on all 65 536 words.
+        /// </summary>
         public static bool Abcd(ushort o, out Decoded i) => Only(o, out i, Family.Abcd);
+        /// <summary>
+        /// "Dn + source → Dn, or Dn + memory → memory (read, add, write back)" (§5.2).
+        /// Accepts a word only when the decode's family is this one: `Only` is `A1`'s term, and `decode-golden` asserts the two agree on all 65 536 words.
+        /// </summary>
         public static bool Add(ushort o, out Decoded i) => Only(o, out i, Family.Add);
+        /// <summary>
+        /// "adds to an address register; word sources sign-extend; never touches a flag" (§5.2).
+        /// Accepts a word only when the decode's family is this one: `Only` is `A1`'s term, and `decode-golden` asserts the two agree on all 65 536 words.
+        /// </summary>
         public static bool Adda(ushort o, out Decoded i) => Only(o, out i, Family.Adda);
+        /// <summary>
+        /// "adds a constant to the operand and writes it back" (§5.2).
+        /// Accepts a word only when the decode's family is this one: `Only` is `A1`'s term, and `decode-golden` asserts the two agree on all 65 536 words.
+        /// </summary>
         public static bool Addi(ushort o, out Decoded i) => Only(o, out i, Family.Addi);
+        /// <summary>
+        /// "adds 1–8, encoded in the opcode: the cheapest way to move a pointer" (§5.2).
+        /// Accepts a word only when the decode's family is this one: `Only` is `A1`'s term, and `decode-golden` asserts the two agree on all 65 536 words.
+        /// </summary>
         public static bool Addq(ushort o, out Decoded i) => Only(o, out i, Family.Addq);
+        /// <summary>
+        /// "Dx + Dy + X: the carry-propagating add of a multi-word sum" (§5.2).
+        /// Accepts a word only when the decode's family is this one: `Only` is `A1`'s term, and `decode-golden` asserts the two agree on all 65 536 words.
+        /// </summary>
         public static bool Addx(ushort o, out Decoded i) => Only(o, out i, Family.Addx);
+        /// <summary>
+        /// "bitwise AND, into Dn or back into memory" (§5.3).
+        /// Accepts a word only when the decode's family is this one: `Only` is `A1`'s term, and `decode-golden` asserts the two agree on all 65 536 words.
+        /// </summary>
         public static bool And(ushort o, out Decoded i) => Only(o, out i, Family.And);
+        /// <summary>
+        /// "bitwise AND with a constant, masking bits out" (§5.3).
+        /// Accepts a word only when the decode's family is this one: `Only` is `A1`'s term, and `decode-golden` asserts the two agree on all 65 536 words.
+        /// </summary>
         public static bool Andi(ushort o, out Decoded i) => Only(o, out i, Family.Andi);
+        /// <summary>
+        /// "shifts left, zeros in at the bottom: multiply by 2" (§5.4).
+        /// Accepts a word only when the decode's family is this one: `Only` is `A1`'s term, and `decode-golden` asserts the two agree on all 65 536 words.
+        /// </summary>
         public static bool Asl(ushort o, out Decoded i) => Only(o, out i, Family.Asl);
+        /// <summary>
+        /// "shifts right copying the top bit into the vacated positions: signed divide by 2" (§5.4).
+        /// Accepts a word only when the decode's family is this one: `Only` is `A1`'s term, and `decode-golden` asserts the two agree on all 65 536 words.
+        /// </summary>
         public static bool Asr(ushort o, out Decoded i) => Only(o, out i, Family.Asr);
+        /// <summary>
+        /// "branches if the condition holds, otherwise continues with the next instruction" (§5.5).
+        /// Accepts a word only when the decode's family is this one: `Only` is `A1`'s term, and `decode-golden` asserts the two agree on all 65 536 words.
+        /// </summary>
         public static bool Bcc(ushort o, out Decoded i) => Only(o, out i, Family.Bcc);
+        /// <summary>
+        /// "tests a bit, complements it, writes the operand back" (§5.3).
+        /// Accepts a word only when the decode's family is this one: `Only` is `A1`'s term, and `decode-golden` asserts the two agree on all 65 536 words.
+        /// </summary>
         public static bool Bchg(ushort o, out Decoded i) => Only(o, out i, Family.Bchg);
+        /// <summary>
+        /// "tests a bit, clears it, writes back" (§5.3).
+        /// Accepts a word only when the decode's family is this one: `Only` is `A1`'s term, and `decode-golden` asserts the two agree on all 65 536 words.
+        /// </summary>
         public static bool Bclr(ushort o, out Decoded i) => Only(o, out i, Family.Bclr);
+        /// <summary>
+        /// "branches unconditionally" (§5.5).
+        /// Accepts a word only when the decode's family is this one: `Only` is `A1`'s term, and `decode-golden` asserts the two agree on all 65 536 words.
+        /// </summary>
         public static bool Bra(ushort o, out Decoded i) => Only(o, out i, Family.Bra);
+        /// <summary>
+        /// "tests a bit, sets it, writes back" (§5.3).
+        /// Accepts a word only when the decode's family is this one: `Only` is `A1`'s term, and `decode-golden` asserts the two agree on all 65 536 words.
+        /// </summary>
         public static bool Bset(ushort o, out Decoded i) => Only(o, out i, Family.Bset);
+        /// <summary>
+        /// "pushes the address of the next instruction, then branches: a subroutine call" (§5.5).
+        /// Accepts a word only when the decode's family is this one: `Only` is `A1`'s term, and `decode-golden` asserts the two agree on all 65 536 words.
+        /// </summary>
         public static bool Bsr(ushort o, out Decoded i) => Only(o, out i, Family.Bsr);
+        /// <summary>
+        /// "tests one bit and nothing else; the only bit op that is pure read" (§5.3).
+        /// Accepts a word only when the decode's family is this one: `Only` is `A1`'s term, and `decode-golden` asserts the two agree on all 65 536 words.
+        /// </summary>
         public static bool Btst(ushort o, out Decoded i) => Only(o, out i, Family.Btst);
+        /// <summary>
+        /// "raises exception 6 if Dn is negative or above the bound, and sets N to say which" (§5.5).
+        /// Accepts a word only when the decode's family is this one: `Only` is `A1`'s term, and `decode-golden` asserts the two agree on all 65 536 words.
+        /// </summary>
         public static bool Chk(ushort o, out Decoded i) => Only(o, out i, Family.Chk);
+        /// <summary>
+        /// "writes zero into the operand" (§5.2).
+        /// Accepts a word only when the decode's family is this one: `Only` is `A1`'s term, and `decode-golden` asserts the two agree on all 65 536 words.
+        /// </summary>
         public static bool Clr(ushort o, out Decoded i) => Only(o, out i, Family.Clr);
+        /// <summary>
+        /// "computes Dn − source and keeps only the flags: the comparison of an if" (§5.2).
+        /// Accepts a word only when the decode's family is this one: `Only` is `A1`'s term, and `decode-golden` asserts the two agree on all 65 536 words.
+        /// </summary>
         public static bool Cmp(ushort o, out Decoded i) => Only(o, out i, Family.Cmp);
+        /// <summary>
+        /// "compares an address register with a sign-extended source" (§5.2).
+        /// Accepts a word only when the decode's family is this one: `Only` is `A1`'s term, and `decode-golden` asserts the two agree on all 65 536 words.
+        /// </summary>
         public static bool Cmpa(ushort o, out Decoded i) => Only(o, out i, Family.Cmpa);
+        /// <summary>
+        /// "compares the operand with a constant, storing nothing" (§5.2).
+        /// Accepts a word only when the decode's family is this one: `Only` is `A1`'s term, and `decode-golden` asserts the two agree on all 65 536 words.
+        /// </summary>
         public static bool Cmpi(ushort o, out Decoded i) => Only(o, out i, Family.Cmpi);
+        /// <summary>
+        /// "compares two memory operands while advancing both pointers: a string compare in one instruction" (§5.2).
+        /// Accepts a word only when the decode's family is this one: `Only` is `A1`'s term, and `decode-golden` asserts the two agree on all 65 536 words.
+        /// </summary>
         public static bool Cmpm(ushort o, out Decoded i) => Only(o, out i, Family.Cmpm);
+        /// <summary>
+        /// "if the condition is true, falls through at once; otherwise decrements Dn's low word and branches back unless it reached −1: a counted loop with an early exit" (§5.5).
+        /// Accepts a word only when the decode's family is this one: `Only` is `A1`'s term, and `decode-golden` asserts the two agree on all 65 536 words.
+        /// </summary>
         public static bool Dbcc(ushort o, out Decoded i) => Only(o, out i, Family.Dbcc);
+        /// <summary>
+        /// "the signed form; 120–158 clocks" (§5.2).
+        /// Accepts a word only when the decode's family is this one: `Only` is `A1`'s term, and `decode-golden` asserts the two agree on all 65 536 words.
+        /// </summary>
         public static bool Divs(ushort o, out Decoded i) => Only(o, out i, Family.Divs);
+        /// <summary>
+        /// "32÷16 unsigned: quotient into the low word, remainder into the high word" (§5.2).
+        /// Accepts a word only when the decode's family is this one: `Only` is `A1`'s term, and `decode-golden` asserts the two agree on all 65 536 words.
+        /// </summary>
         public static bool Divu(ushort o, out Decoded i) => Only(o, out i, Family.Divu);
+        /// <summary>
+        /// "bitwise exclusive-OR into memory; there is no EOR <ea>,Dn form" (§5.3).
+        /// Accepts a word only when the decode's family is this one: `Only` is `A1`'s term, and `decode-golden` asserts the two agree on all 65 536 words.
+        /// </summary>
         public static bool Eor(ushort o, out Decoded i) => Only(o, out i, Family.Eor);
+        /// <summary>
+        /// "bitwise exclusive-OR with a constant, inverting bits" (§5.3).
+        /// Accepts a word only when the decode's family is this one: `Only` is `A1`'s term, and `decode-golden` asserts the two agree on all 65 536 words.
+        /// </summary>
         public static bool Eori(ushort o, out Decoded i) => Only(o, out i, Family.Eori);
+        /// <summary>
+        /// "swaps the whole 32-bit contents of two registers" (§5.1).
+        /// Accepts a word only when the decode's family is this one: `Only` is `A1`'s term, and `decode-golden` asserts the two agree on all 65 536 words.
+        /// </summary>
         public static bool Exg(ushort o, out Decoded i) => Only(o, out i, Family.Exg);
+        /// <summary>
+        /// "sign-extends the low byte into the word, or the low word into the long, of the same register" (§5.2).
+        /// Accepts a word only when the decode's family is this one: `Only` is `A1`'s term, and `decode-golden` asserts the two agree on all 65 536 words.
+        /// </summary>
         public static bool Ext(ushort o, out Decoded i) => Only(o, out i, Family.Ext);
+        /// <summary>
+        /// "raises exception 4: illegal instruction" (§5.5).
+        /// Accepts a word only when the decode's family is this one: `Only` is `A1`'s term, and `decode-golden` asserts the two agree on all 65 536 words.
+        /// </summary>
         public static bool Illegal(ushort o, out Decoded i) => Only(o, out i, Family.Illegal);
+        /// <summary>
+        /// "continues at the address the operand gives; pushes nothing" (§5.5).
+        /// Accepts a word only when the decode's family is this one: `Only` is `A1`'s term, and `decode-golden` asserts the two agree on all 65 536 words.
+        /// </summary>
         public static bool Jmp(ushort o, out Decoded i) => Only(o, out i, Family.Jmp);
+        /// <summary>
+        /// "pushes the return address, then continues at the address the operand gives" (§5.5).
+        /// Accepts a word only when the decode's family is this one: `Only` is `A1`'s term, and `decode-golden` asserts the two agree on all 65 536 words.
+        /// </summary>
         public static bool Jsr(ushort o, out Decoded i) => Only(o, out i, Family.Jsr);
+        /// <summary>
+        /// "computes the effective address and puts it in An; reads no memory" (§5.1).
+        /// Accepts a word only when the decode's family is this one: `Only` is `A1`'s term, and `decode-golden` asserts the two agree on all 65 536 words.
+        /// </summary>
         public static bool Lea(ushort o, out Decoded i) => Only(o, out i, Family.Lea);
+        /// <summary>
+        /// "builds a stack frame: pushes An, makes An the frame pointer, then adds d16 to SP" (§5.1).
+        /// Accepts a word only when the decode's family is this one: `Only` is `A1`'s term, and `decode-golden` asserts the two agree on all 65 536 words.
+        /// </summary>
         public static bool Link(ushort o, out Decoded i) => Only(o, out i, Family.Link);
+        /// <summary>
+        /// "shifts left, zeros in at the bottom: unsigned multiply by 2" (§5.4).
+        /// Accepts a word only when the decode's family is this one: `Only` is `A1`'s term, and `decode-golden` asserts the two agree on all 65 536 words.
+        /// </summary>
         public static bool Lsl(ushort o, out Decoded i) => Only(o, out i, Family.Lsl);
+        /// <summary>
+        /// "shifts right, zeros in at the top: unsigned divide by 2" (§5.4).
+        /// Accepts a word only when the decode's family is this one: `Only` is `A1`'s term, and `decode-golden` asserts the two agree on all 65 536 words.
+        /// </summary>
         public static bool Lsr(ushort o, out Decoded i) => Only(o, out i, Family.Lsr);
+        /// <summary>
+        /// "copies the source operand to the destination; memory-to-memory is allowed" (§5.1).
+        /// Accepts a word only when the decode's family is this one: `Only` is `A1`'s term, and `decode-golden` asserts the two agree on all 65 536 words.
+        /// </summary>
         public static bool Move(ushort o, out Decoded i) => Only(o, out i, Family.Move);
+        /// <summary>
+        /// "loads an address register; a word source is sign-extended to 32 bits" (§5.1).
+        /// Accepts a word only when the decode's family is this one: `Only` is `A1`'s term, and `decode-golden` asserts the two agree on all 65 536 words.
+        /// </summary>
         public static bool Movea(ushort o, out Decoded i) => Only(o, out i, Family.Movea);
+        /// <summary>
+        /// "copies the whole status register out; not privileged" (§5.1).
+        /// Accepts a word only when the decode's family is this one: `Only` is `A1`'s term, and `decode-golden` asserts the two agree on all 65 536 words.
+        /// </summary>
         public static bool MoveFromSr(ushort o, out Decoded i) => Only(o, out i, Family.MoveFromSr);
+        /// <summary>
+        /// "copies any chosen set of registers to or from consecutive memory words or longs" (§5.1).
+        /// Accepts a word only when the decode's family is this one: `Only` is `A1`'s term, and `decode-golden` asserts the two agree on all 65 536 words.
+        /// </summary>
         public static bool Movem(ushort o, out Decoded i) => Only(o, out i, Family.Movem);
+        /// <summary>
+        /// "moves 2 or 4 bytes between Dn and every second byte of memory: the 8-bit-peripheral transfer" (§5.1).
+        /// Accepts a word only when the decode's family is this one: `Only` is `A1`'s term, and `decode-golden` asserts the two agree on all 65 536 words.
+        /// </summary>
         public static bool Movep(ushort o, out Decoded i) => Only(o, out i, Family.Movep);
+        /// <summary>
+        /// "loads a sign-extended 8-bit constant: the shortest way to load a small number" (§5.1).
+        /// Accepts a word only when the decode's family is this one: `Only` is `A1`'s term, and `decode-golden` asserts the two agree on all 65 536 words.
+        /// </summary>
         public static bool Moveq(ushort o, out Decoded i) => Only(o, out i, Family.Moveq);
+        /// <summary>
+        /// "loads only the five condition codes, from a byte" (§5.1).
+        /// Accepts a word only when the decode's family is this one: `Only` is `A1`'s term, and `decode-golden` asserts the two agree on all 65 536 words.
+        /// </summary>
         public static bool MoveToCcr(ushort o, out Decoded i) => Only(o, out i, Family.MoveToCcr);
+        /// <summary>
+        /// "loads the whole status register: the instruction that enters and leaves supervisor mode" (§5.1).
+        /// Accepts a word only when the decode's family is this one: `Only` is `A1`'s term, and `decode-golden` asserts the two agree on all 65 536 words.
+        /// </summary>
         public static bool MoveToSr(ushort o, out Decoded i) => Only(o, out i, Family.MoveToSr);
+        /// <summary>
+        /// "reads or writes the stack pointer that is not current" (§5.1).
+        /// Accepts a word only when the decode's family is this one: `Only` is `A1`'s term, and `decode-golden` asserts the two agree on all 65 536 words.
+        /// </summary>
         public static bool MoveUsp(ushort o, out Decoded i) => Only(o, out i, Family.MoveUsp);
+        /// <summary>
+        /// "signed 16×16 → 32-bit product; 38–70 clocks, data-dependent" (§5.2).
+        /// Accepts a word only when the decode's family is this one: `Only` is `A1`'s term, and `decode-golden` asserts the two agree on all 65 536 words.
+        /// </summary>
         public static bool Muls(ushort o, out Decoded i) => Only(o, out i, Family.Muls);
+        /// <summary>
+        /// "unsigned 16×16 → 32-bit product, left in Dn" (§5.2).
+        /// Accepts a word only when the decode's family is this one: `Only` is `A1`'s term, and `decode-golden` asserts the two agree on all 65 536 words.
+        /// </summary>
         public static bool Mulu(ushort o, out Decoded i) => Only(o, out i, Family.Mulu);
+        /// <summary>
+        /// "negates a packed BCD byte: 0 − operand − X" (§5.2).
+        /// Accepts a word only when the decode's family is this one: `Only` is `A1`'s term, and `decode-golden` asserts the two agree on all 65 536 words.
+        /// </summary>
         public static bool Nbcd(ushort o, out Decoded i) => Only(o, out i, Family.Nbcd);
+        /// <summary>
+        /// "replaces the operand with 0 − operand" (§5.2).
+        /// Accepts a word only when the decode's family is this one: `Only` is `A1`'s term, and `decode-golden` asserts the two agree on all 65 536 words.
+        /// </summary>
         public static bool Neg(ushort o, out Decoded i) => Only(o, out i, Family.Neg);
+        /// <summary>
+        /// "replaces it with 0 − operand − X, for multi-word negation" (§5.2).
+        /// Accepts a word only when the decode's family is this one: `Only` is `A1`'s term, and `decode-golden` asserts the two agree on all 65 536 words.
+        /// </summary>
         public static bool Negx(ushort o, out Decoded i) => Only(o, out i, Family.Negx);
+        /// <summary>
+        /// "does nothing for one instruction time: padding, timing sync" (§5.5).
+        /// Accepts a word only when the decode's family is this one: `Only` is `A1`'s term, and `decode-golden` asserts the two agree on all 65 536 words.
+        /// </summary>
         public static bool Nop(ushort o, out Decoded i) => Only(o, out i, Family.Nop);
+        /// <summary>
+        /// "one's complement: every bit inverted" (§5.3).
+        /// Accepts a word only when the decode's family is this one: `Only` is `A1`'s term, and `decode-golden` asserts the two agree on all 65 536 words.
+        /// </summary>
         public static bool Not(ushort o, out Decoded i) => Only(o, out i, Family.Not);
+        /// <summary>
+        /// "bitwise OR, into Dn or back into memory" (§5.3).
+        /// Accepts a word only when the decode's family is this one: `Only` is `A1`'s term, and `decode-golden` asserts the two agree on all 65 536 words.
+        /// </summary>
         public static bool Or(ushort o, out Decoded i) => Only(o, out i, Family.Or);
+        /// <summary>
+        /// "bitwise OR with a constant, setting bits" (§5.3).
+        /// Accepts a word only when the decode's family is this one: `Only` is `A1`'s term, and `decode-golden` asserts the two agree on all 65 536 words.
+        /// </summary>
         public static bool Ori(ushort o, out Decoded i) => Only(o, out i, Family.Ori);
+        /// <summary>
+        /// "computes the effective address and pushes it on the stack" (§5.1).
+        /// Accepts a word only when the decode's family is this one: `Only` is `A1`'s term, and `decode-golden` asserts the two agree on all 65 536 words.
+        /// </summary>
         public static bool Pea(ushort o, out Decoded i) => Only(o, out i, Family.Pea);
+        /// <summary>
+        /// "pulses the RESET pin for 124 clocks to reset external devices; the CPU's own registers are untouched" (§5.5).
+        /// Accepts a word only when the decode's family is this one: `Only` is `A1`'s term, and `decode-golden` asserts the two agree on all 65 536 words.
+        /// </summary>
         public static bool Reset(ushort o, out Decoded i) => Only(o, out i, Family.Reset);
+        /// <summary>
+        /// "rotates left in a ring of the operand's own size; X untouched" (§5.4).
+        /// Accepts a word only when the decode's family is this one: `Only` is `A1`'s term, and `decode-golden` asserts the two agree on all 65 536 words.
+        /// </summary>
         public static bool Rol(ushort o, out Decoded i) => Only(o, out i, Family.Rol);
+        /// <summary>
+        /// "rotates right in a ring; X untouched" (§5.4).
+        /// Accepts a word only when the decode's family is this one: `Only` is `A1`'s term, and `decode-golden` asserts the two agree on all 65 536 words.
+        /// </summary>
         public static bool Ror(ushort o, out Decoded i) => Only(o, out i, Family.Ror);
+        /// <summary>
+        /// "rotates left through X: the bit leaving the top enters X, the old X enters the bottom" (§5.4).
+        /// Accepts a word only when the decode's family is this one: `Only` is `A1`'s term, and `decode-golden` asserts the two agree on all 65 536 words.
+        /// </summary>
         public static bool Roxl(ushort o, out Decoded i) => Only(o, out i, Family.Roxl);
+        /// <summary>
+        /// "rotates right through X" (§5.4).
+        /// Accepts a word only when the decode's family is this one: `Only` is `A1`'s term, and `decode-golden` asserts the two agree on all 65 536 words.
+        /// </summary>
         public static bool Roxr(ushort o, out Decoded i) => Only(o, out i, Family.Roxr);
+        /// <summary>
+        /// "pops SR, then PC: return from an exception; privileged" (§5.5).
+        /// Accepts a word only when the decode's family is this one: `Only` is `A1`'s term, and `decode-golden` asserts the two agree on all 65 536 words.
+        /// </summary>
         public static bool Rte(ushort o, out Decoded i) => Only(o, out i, Family.Rte);
+        /// <summary>
+        /// "pops CCR, then PC: return from a JSR that saved the flags" (§5.5).
+        /// Accepts a word only when the decode's family is this one: `Only` is `A1`'s term, and `decode-golden` asserts the two agree on all 65 536 words.
+        /// </summary>
         public static bool Rtr(ushort o, out Decoded i) => Only(o, out i, Family.Rtr);
+        /// <summary>
+        /// "pops the return address into PC" (§5.5).
+        /// Accepts a word only when the decode's family is this one: `Only` is `A1`'s term, and `decode-golden` asserts the two agree on all 65 536 words.
+        /// </summary>
         public static bool Rts(ushort o, out Decoded i) => Only(o, out i, Family.Rts);
+        /// <summary>
+        /// "subtracts a packed BCD byte plus X" (§5.2).
+        /// Accepts a word only when the decode's family is this one: `Only` is `A1`'s term, and `decode-golden` asserts the two agree on all 65 536 words.
+        /// </summary>
         public static bool Sbcd(ushort o, out Decoded i) => Only(o, out i, Family.Sbcd);
+        /// <summary>
+        /// "writes $FF if the condition is true and $00 if not: a branch-free boolean" (§5.5).
+        /// Accepts a word only when the decode's family is this one: `Only` is `A1`'s term, and `decode-golden` asserts the two agree on all 65 536 words.
+        /// </summary>
         public static bool Scc(ushort o, out Decoded i) => Only(o, out i, Family.Scc);
+        /// <summary>
+        /// "loads SR, then stops executing until an interrupt above the new mask (or level 7) arrives" (§5.5).
+        /// Accepts a word only when the decode's family is this one: `Only` is `A1`'s term, and `decode-golden` asserts the two agree on all 65 536 words.
+        /// </summary>
         public static bool Stop(ushort o, out Decoded i) => Only(o, out i, Family.Stop);
+        /// <summary>
+        /// "Dn − source → Dn, or memory − Dn → memory" (§5.2).
+        /// Accepts a word only when the decode's family is this one: `Only` is `A1`'s term, and `decode-golden` asserts the two agree on all 65 536 words.
+        /// </summary>
         public static bool Sub(ushort o, out Decoded i) => Only(o, out i, Family.Sub);
+        /// <summary>
+        /// "subtracts from an address register; no flags" (§5.2).
+        /// Accepts a word only when the decode's family is this one: `Only` is `A1`'s term, and `decode-golden` asserts the two agree on all 65 536 words.
+        /// </summary>
         public static bool Suba(ushort o, out Decoded i) => Only(o, out i, Family.Suba);
+        /// <summary>
+        /// "subtracts a constant and writes back" (§5.2).
+        /// Accepts a word only when the decode's family is this one: `Only` is `A1`'s term, and `decode-golden` asserts the two agree on all 65 536 words.
+        /// </summary>
         public static bool Subi(ushort o, out Decoded i) => Only(o, out i, Family.Subi);
+        /// <summary>
+        /// "subtracts 1–8" (§5.2).
+        /// Accepts a word only when the decode's family is this one: `Only` is `A1`'s term, and `decode-golden` asserts the two agree on all 65 536 words.
+        /// </summary>
         public static bool Subq(ushort o, out Decoded i) => Only(o, out i, Family.Subq);
+        /// <summary>
+        /// "Dx − Dy − X: borrow-propagating subtract" (§5.2).
+        /// Accepts a word only when the decode's family is this one: `Only` is `A1`'s term, and `decode-golden` asserts the two agree on all 65 536 words.
+        /// </summary>
         public static bool Subx(ushort o, out Decoded i) => Only(o, out i, Family.Subx);
+        /// <summary>
+        /// "exchanges the high and low words of Dn" (§5.1).
+        /// Accepts a word only when the decode's family is this one: `Only` is `A1`'s term, and `decode-golden` asserts the two agree on all 65 536 words.
+        /// </summary>
         public static bool Swap(ushort o, out Decoded i) => Only(o, out i, Family.Swap);
+        /// <summary>
+        /// "reads the byte, sets its bit 7 and writes it back as one uninterruptible pair: test-and-set" (§5.3).
+        /// Accepts a word only when the decode's family is this one: `Only` is `A1`'s term, and `decode-golden` asserts the two agree on all 65 536 words.
+        /// </summary>
         public static bool Tas(ushort o, out Decoded i) => Only(o, out i, Family.Tas);
+        /// <summary>
+        /// "raises exception 32+n by software: a deliberate, chosen exception" (§5.5).
+        /// Accepts a word only when the decode's family is this one: `Only` is `A1`'s term, and `decode-golden` asserts the two agree on all 65 536 words.
+        /// </summary>
         public static bool Trap(ushort o, out Decoded i) => Only(o, out i, Family.Trap);
+        /// <summary>
+        /// "raises exception 7 if V is set, does nothing otherwise: an overflow check" (§5.5).
+        /// Accepts a word only when the decode's family is this one: `Only` is `A1`'s term, and `decode-golden` asserts the two agree on all 65 536 words.
+        /// </summary>
         public static bool Trapv(ushort o, out Decoded i) => Only(o, out i, Family.Trapv);
+        /// <summary>
+        /// "compares the operand with zero and stores nothing: the cheapest way to set N/Z from a value" (§5.3).
+        /// Accepts a word only when the decode's family is this one: `Only` is `A1`'s term, and `decode-golden` asserts the two agree on all 65 536 words.
+        /// </summary>
         public static bool Tst(ushort o, out Decoded i) => Only(o, out i, Family.Tst);
+        /// <summary>
+        /// "tears the frame down: SP = An, then pops An" (§5.1).
+        /// Accepts a word only when the decode's family is this one: `Only` is `A1`'s term, and `decode-golden` asserts the two agree on all 65 536 words.
+        /// </summary>
         public static bool Unlk(ushort o, out Decoded i) => Only(o, out i, Family.Unlk);
     }
 }
