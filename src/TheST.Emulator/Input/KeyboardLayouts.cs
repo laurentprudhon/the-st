@@ -30,17 +30,20 @@ public sealed class KeyboardLayouts
     readonly ImmutableDictionary<string, Charset> _charsets;
     readonly ImmutableArray<KeyboardImage> _images;
     readonly ImmutableArray<ExcludedImage> _excluded;
+    readonly string _residueNote;
 
     KeyboardLayouts(
         ImmutableDictionary<string, Charset> charsets,
         ImmutableDictionary<string, KeyboardLayout> layouts,
         ImmutableArray<KeyboardImage> images,
-        ImmutableArray<ExcludedImage> excluded)
+        ImmutableArray<ExcludedImage> excluded,
+        string residueNote)
     {
         _charsets = charsets;
         _layouts = layouts;
         _images = images;
         _excluded = excluded;
+        _residueNote = residueNote;
     }
 
     public ImmutableDictionary<string, KeyboardLayout> Layouts => _layouts;
@@ -50,6 +53,12 @@ public sealed class KeyboardLayouts
     public ImmutableArray<KeyboardImage> Images => _images;
 
     public ImmutableArray<ExcludedImage> Excluded => _excluded;
+
+    /// <summary>
+    /// Why the file carries a <see cref="KeyboardLayout.Residue"/> at all — the sentence the generator
+    /// writes, read back here so a consumer never restates the reason (#151).
+    /// </summary>
+    public string ResidueNote => _residueNote;
 
     /// <summary>One layout by its twelve-hex-character id; a missing one is the caller's error.</summary>
     public KeyboardLayout Layout(string id) =>
@@ -125,6 +134,15 @@ public sealed class KeyboardLayouts
                 sources.Add(source.GetString()!);
             }
 
+            var residue = ImmutableArray.CreateBuilder<KeyPair>();
+            if (value.TryGetProperty("residue", out var residueRows))
+            {
+                foreach (var row in residueRows.EnumerateArray())
+                {
+                    residue.Add(new KeyPair(row.GetProperty("from").GetInt32(), row.GetProperty("to").GetInt32()));
+                }
+            }
+
             layouts[entry.Name] = new KeyboardLayout(
                 entry.Name,
                 value.GetProperty("family").GetString()!,
@@ -134,7 +152,8 @@ public sealed class KeyboardLayouts
                 Table(entry.Name, "caps", value.GetProperty("caps").GetString()!),
                 ParseAltLayer(entry.Name, value.GetProperty("alt")),
                 dead.ToImmutable(),
-                sources.ToImmutable());
+                sources.ToImmutable(),
+                residue.ToImmutable());
         }
 
         var images = ImmutableArray.CreateBuilder<KeyboardImage>();
@@ -159,7 +178,9 @@ public sealed class KeyboardLayouts
                 value.GetProperty("reason").GetString()!));
         }
 
-        return new KeyboardLayouts(charsets.ToImmutable(), layouts.ToImmutable(), images.ToImmutable(), excluded.ToImmutable());
+        var residueNote = root.TryGetProperty("residue_note", out var note) ? note.GetString()! : string.Empty;
+
+        return new KeyboardLayouts(charsets.ToImmutable(), layouts.ToImmutable(), images.ToImmutable(), excluded.ToImmutable(), residueNote);
     }
 
     /// <summary>
@@ -252,7 +273,8 @@ public sealed class KeyboardLayout
         byte[] caps,
         AltLayer alt,
         ImmutableArray<byte[]> dead,
-        ImmutableArray<string> sources)
+        ImmutableArray<string> sources,
+        ImmutableArray<KeyPair> residue)
     {
         Id = id;
         Family = family;
@@ -263,6 +285,7 @@ public sealed class KeyboardLayout
         Alt = alt;
         Dead = dead;
         Sources = sources;
+        Residue = residue;
     }
 
     public string Id { get; }
@@ -279,6 +302,15 @@ public sealed class KeyboardLayout
     public byte[] Caps { get; }
 
     public AltLayer Alt { get; }
+
+    /// <summary>
+    /// The Alt pairs whose target code this layout's charset does not name (#151): EmuTOS's Turkish and
+    /// Hungarian lists write the euro and the two curly quotes at the cp1252 positions <c>$80</c>,
+    /// <c>$93</c>, <c>$94</c>, which are C1 controls in ISO 8859-2/9. Carried, not filtered — the pair is
+    /// the image's own statement, and what it prints is the build font's fact, which this tree has no table
+    /// for. A charset that grew one of these codes would drop its row from the file.
+    /// </summary>
+    public ImmutableArray<KeyPair> Residue { get; }
 
     /// <summary>The image's own dead-key lists, in the file's order: the composition stays the image's.</summary>
     public ImmutableArray<byte[]> Dead { get; }

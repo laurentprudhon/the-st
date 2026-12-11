@@ -334,16 +334,36 @@ break the build rather than a document.
   > which `check-resolver`'s row 5 asserts letter by letter, and the one reachable high character
   > (`§` from Shift+`$04`) is printed beside the count.
 
-- **The Alt lists are not all inside the charsets §6 draws.** The Turkish and Hungarian EmuTOS pair
-  lists name `$80` (the euro, twice), `$93` and `$94` (the curly double quotes) — C1 codes in ISO
-  8859-2/9, below the `$A0` those charsets start at, and the generator's `iso_charset()` says
-  "$80–$9F … unused by these images". **Correction — 2026-12-02 (#148):** that holds of the three
-  128-byte columns and of none of the Alt layers. The consequence is bounded and is a fallback, not a
-  fiction: a euro or a curly quote typed on a host cannot reach the image's Alt layer, so it goes to
-  ADR 0017 §3.1's position rule, and `check-resolver`'s shape row counts the four (`109` Alt entries,
-  `104` mapped, `4` not) rather than dropping them. Fixing it is the generator's, and the ticket is
-  the one #148 filed ([#151](https://github.com/laurentprudhon/the-st/issues/151)); one further Alt pair names code `$00` on purpose (`0512adee7a42/$27`), which is
-  a position the image's Alt layer prints nothing at, not a missing entry.
+- **The Alt lists are not all inside the charsets §6 draws** — and the four that are not are now *recorded*,
+  not merely counted. The Turkish and Hungarian EmuTOS pair lists name `$80` (the euro, twice), `$93` and
+  `$94` (the curly double quotes): C1 codes in ISO 8859-2/9, below the `$A0` those charsets start at, so a
+  host euro or curly quote has no code in those images and takes ADR 0017 §3.1's position rule. **Decided
+  2026-12-11 (#151):** the charsets keep their ISO extent — the codes the images' *three columns* use, which
+  is the column every non-Alt lookup goes through — and the Alt pairs that fall outside it are carried in
+  the file's `residue`, per layout, with the reason under the table. The generator derives them, so a
+  charset that grew a code would drop its entry and `check-resolver`'s count row would fail on purpose.
+  Whether `$80`, `$93` and `$94` print the euro and the quotes at all is the *build font's* fact and needs
+  a boot, not a table; until one, the position rule is the answer.
+
+  One further Alt pair names code `$00` on purpose (`0512adee7a42/$27`), which is a position the image's
+  Alt layer prints nothing at, not a missing entry.
+
+**The residue, as the file carries it** — generated from `research/keyboard-layouts.json`, so a charset that
+grew one of these codes would drop its row here and fail `check-resolver`'s count on purpose:
+
+<!-- layouts:residue:begin -->
+
+| the layout | its charset | the Alt pair |
+|---|---|---|
+| `emutos:hu` | `l2` | `$16` → `$80` |
+| `emutos:tr` | `tr` | `$12` → `$80` |
+| `emutos:tr` | `tr` | `$2F` → `$93` |
+| `emutos:tr` | `tr` | `$30` → `$94` |
+
+Alt pairs whose target code the image's own charset does not name: the charsets carry $A0-$FF only ($80-$9F are C1 controls in ISO 8859-2/9), while EmuTOS's Turkish and Hungarian Alt lists write the euro and the two curly quotes at the cp1252 positions ($80, $93, $94). The glyph those codes print is the build font's, which no table here carries, so a host character with no code keeps ADR 0017 §3.1's position rule until a boot with the image settles what the desktop prints (#151).
+
+<!-- layouts:residue:end -->
+
 - **The TOS tables are read out of the images, not derived from a source in the tree.** A future session
   without the images can verify the accept-list hashes and the study's numbers, but not the bytes; that is
   why the offsets and the sha256 travel in the row, which is the rule the disk images already follow [116].

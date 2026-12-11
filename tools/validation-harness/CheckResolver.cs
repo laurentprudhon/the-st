@@ -200,8 +200,21 @@ internal static class ResolverChecks
 
         // The four the file really carries: the Turkish and Hungarian EmuTOS Alt lists name the euro and
         // two curly quotes with codes the ISO charsets stop short of — $80, $93 and $94 are C1 controls in
-        // 8859-2/8859-9, and the charsets name only $A0–$FF. Named and counted rather than filtered, so a
-        // regenerated file that fixes or worsens it fails this row instead of passing quietly.
+        // 8859-2/8859-9, and the charsets name only $A0–$FF. Since #151 the file records them per layout
+        // (`residue`) with the reason it keeps them, so this row checks the two against each other: a
+        // regenerated file that fixed or worsened the class disagrees with the derivation and fails here,
+        // and a change in the class changes the number this row asserts.
+        var residueInFile = Sorted(data)
+            .SelectMany(layout => layout.Residue.Select(p => (Layout: layout, Pair: p)))
+            .Select(e => $"{e.Layout.Id}/${e.Pair.Position:X2}=${e.Pair.Code:X2}")
+            .OrderBy(s => s, StringComparer.Ordinal)
+            .ToList();
+        var unmappedSorted = unmappedAlt.OrderBy(s => s, StringComparer.Ordinal).ToList();
+        Check(residueInFile.SequenceEqual(unmappedSorted) && data.ResidueNote.Length > 0,
+            "the Alt codes no charset names are the ones the file records, with the reason",
+            $"{pairs} entries, {pairs - unmappedAlt.Count - zeroed.Count} mapped, {residueInFile.Count} recorded: " +
+            $"{string.Join(", ", residueInFile)}");
+
         var euro = unmappedAlt.Count(e => e.EndsWith("=$80", StringComparison.Ordinal));
         var leftQuote = unmappedAlt.Count(e => e.EndsWith("=$93", StringComparison.Ordinal));
         var rightQuote = unmappedAlt.Count(e => e.EndsWith("=$94", StringComparison.Ordinal));
