@@ -1,26 +1,31 @@
 #!/usr/bin/env bash
 # ============================================================================================
-# scripts/check-layers.sh — ADR 0016's build invariant, added with the first host project (#126).
+# scripts/check-layers.sh — ADR 0016's build invariant (added with the first host project, #126;
+# rewritten for #231, which added the third product project and removed the Windows one).
 #
 # The product is three projects and the dependency runs one way:
 #
-#     TheST.WindowsHost ──▶ TheST.Emulator ──▶ TheST.Machine
+#     TheST.Host ──▶ TheST.Emulator ──▶ TheST.Machine
 #
-# and the rule behind it is one sentence: a line of code belongs to the lowest layer that can
-# own it. Four things are asserted here, because four things can be broken by a commit that
-# still builds:
+# and the rule behind it is one sentence: a line of code belongs to the lowest layer that can own it.
+# Five things are asserted here, because five things can be broken by a commit that still builds:
 #
-#   1. the project graph — the Machine references nothing, the Emulator only the Machine, and
-#      no product project references a tool;
-#   2. the target frameworks — the Machine and the Emulator are net11.0 and build on Linux; only
-#      the Windows host may name a -windows TFM (it does not exist yet, and that is checked);
+#   1. the project graph — the Machine references nothing, the Emulator only the Machine, the Host only
+#      the Emulator, no product project references a tool, and all three are in the solution;
+#   2. the target frameworks — all three are net11.0 and build on Linux; no product project carries a
+#      `-windows` TFM (the Windows host ADR 0016 named is gone: ADR 0020 replaced it with the server);
 #   3. the Machine's purity — no file, path, stream, thread, wall clock, window, device, dialog,
 #      environment or unseeded random (ADR 0016 §2's list, which is what keeps G1/G2 honest);
-#   4. the Emulator's portability — no UI toolkit, no Windows API, no P/Invoke.
+#   4. the Emulator's portability — no UI toolkit, no Windows API, no P/Invoke;
+#   5. the Emulator's second portability rule, #231's — no web stack either: the browser shell must be
+#      able to link it with no server in it (ADR 0020 §4), so Kestrel, ASP.NET Core and the WebSocket
+#      classes stay in `TheST.Host`.
 #
-# The single documented exception is the Machine's Debug-only per-instant clock (FINDINGS §22):
+# The single documented exception in the Machine is its Debug-only per-instant clock (FINDINGS §22):
 # `System.Diagnostics.Stopwatch` inside `#if DEBUG` in Engine.cs, which a Release build does not
 # compile. It is named here rather than tolerated by a loose pattern, so a second one is a failure.
+# (The Emulator's own `Stopwatch` in `Host/MachineHost.cs` is not that exception: it measures the host's
+# frame time, which §4 asks for, and the Machine's rule never sees it.)
 #
 # Not a gate row (G1–G8 keep their meaning): run it before scripts/validate.sh, and it runs as a
 # step of it. Exit code 0 = pass.
@@ -38,14 +43,14 @@ bad()  { printf '   FAIL  %s\n' "$*"; fail=1; }
 project() { sed -n 's/.*ProjectReference Include="\([^"]*\)".*/\1/p' "$1"; }
 tfm() { sed -n 's:.*<TargetFramework>\(.*\)</TargetFramework>.*:\1:p' "$1"; }
 
-# ---- 1. the project graph ------------------------------------------------------------------
-step "layers — the graph is WindowsHost → Emulator → Machine, and no edge points up"
-
 machine="src/TheST.Machine/TheST.Machine.csproj"
 emulator="src/TheST.Emulator/TheST.Emulator.csproj"
-host="src/TheST.WindowsHost/TheST.WindowsHost.csproj"
+host="src/TheST.Host/TheST.Host.csproj"
 
-if [ -f "$machine" ] && [ -f "$emulator" ]; then
+# ---- 1. the project graph ------------------------------------------------------------------
+step "layers — the graph is Host → Emulator → Machine, and no edge points up"
+
+if [ -f "$machine" ] && [ -f "$emulator" ] && [ -f "$host" ]; then
     refs=$(project "$machine")
     if [ -z "$refs" ]; then
         ok "TheST.Machine references nothing"
@@ -59,25 +64,21 @@ if [ -f "$machine" ] && [ -f "$emulator" ]; then
     else
         bad "TheST.Emulator's references are not exactly the Machine: ${refs:-none}"
     fi
-else
-    bad "a product project is missing: need $machine and $emulator"
-fi
 
-if [ -f "$host" ]; then
     refs=$(project "$host" | tr '\\' '/')
     if [ "$refs" = "../TheST.Emulator/TheST.Emulator.csproj" ]; then
-        ok "TheST.WindowsHost references the Emulator, and only the Emulator"
+        ok "TheST.Host references the Emulator, and only the Emulator"
     else
-        bad "TheST.WindowsHost's references are not exactly the Emulator: ${refs:-none}"
+        bad "TheST.Host's references are not exactly the Emulator: ${refs:-none}"
     fi
 
-    if grep -rn "using TheST\.Machine" --include='*.cs' --exclude-dir=obj --exclude-dir=bin src/TheST.WindowsHost >/dev/null 2>&1; then
-        bad "the Windows host names a Machine type — ADR 0016 §2: the Emulator's surface is the host's vocabulary"
+    if grep -rn "using TheST\.Machine" --include='*.cs' --exclude-dir=obj --exclude-dir=bin src/TheST.Host >/dev/null 2>&1; then
+        bad "the Host names a Machine type — ADR 0016 §2: the Emulator's surface is the host's vocabulary"
     else
-        ok "the Windows host never names a TheST.Machine type"
+        ok "the Host never names a TheST.Machine type"
     fi
 else
-    ok "no Windows host yet — its two assertions (one reference, no Machine using) wait for #12"
+    bad "a product project is missing: need $machine, $emulator and $host"
 fi
 
 # No product project may reference a tool (§1's exception runs the other way).
@@ -87,8 +88,8 @@ else
     ok "no product project references a tool"
 fi
 
-# Both projects are in the solution: a project nothing builds is not a deliverable.
-for csproj in "$machine" "$emulator"; do
+# All three projects are in the solution: a project nothing builds is not a deliverable.
+for csproj in "$machine" "$emulator" "$host"; do
     if grep -q "$(basename "$csproj")" TheST.sln; then
         ok "TheST.sln builds $(basename "$csproj")"
     else
@@ -97,9 +98,9 @@ for csproj in "$machine" "$emulator"; do
 done
 
 # ---- 2. the target frameworks ---------------------------------------------------------------
-step "layers — the Machine and the Emulator are net11.0; only the Windows host may be -windows"
+step "layers — the three product projects are net11.0, and none carries a -windows TFM"
 
-for csproj in "$machine" "$emulator"; do
+for csproj in "$machine" "$emulator" "$host"; do
     if [ -f "$csproj" ]; then
         platform=$(tfm "$csproj")
         if [ "$platform" = "net11.0" ]; then
@@ -109,8 +110,13 @@ for csproj in "$machine" "$emulator"; do
         fi
     fi
 done
-if [ -f "$host" ] && [ "$(tfm "$host")" != "net11.0-windows" ]; then
-    bad "TheST.WindowsHost targets '$(tfm "$host")', not net11.0-windows"
+
+windows=$(grep -rn --include='*.csproj' --exclude-dir=obj --exclude-dir=bin -e '<TargetFramework>[^<]*-windows' src || true)
+if [ -z "$windows" ]; then
+    ok "no product project carries a -windows TFM — ADR 0020 replaced that host with the server"
+else
+    bad "a product project targets Windows:"
+    printf '%s\n' "$windows"
 fi
 
 # ---- 3. the Machine's purity ----------------------------------------------------------------
@@ -150,9 +156,25 @@ else
     bad "src/TheST.Emulator is missing — the view model has no home"
 fi
 
+# ---- 5. the Emulator has no web stack (#231) ---------------------------------------------------
+step "layers — the Emulator has no web stack: the socket, the port and the page's files are the Host's"
+
+if [ -f "$emulator" ]; then
+    banned='Microsoft\.AspNetCore|Microsoft\.NET\.Sdk\.Web|System\.Net\.WebSockets|HttpListener|Kestrel'
+    hits=$(grep -rnE "$banned" --include='*.cs' --include='*.csproj' --exclude-dir=obj --exclude-dir=bin src/TheST.Emulator || true)
+    if [ -z "$hits" ]; then
+        ok "0 references to a server, a WebSocket or the Web SDK in src/TheST.Emulator (ADR 0020 §4)"
+    else
+        bad "the Emulator reached for the web stack — the WASM shell must link it with no server in it:"
+        printf '%s\n' "$hits"
+    fi
+else
+    bad "src/TheST.Emulator is missing — the seam has no home"
+fi
+
 printf '\n'
 if [ "$fail" -eq 0 ]; then
-    echo "layers PASS — WindowsHost → Emulator → Machine, no edge up"
+    echo "layers PASS — Host → Emulator → Machine, no edge up, no web stack below the Host"
     exit 0
 fi
 

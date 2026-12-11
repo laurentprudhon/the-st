@@ -180,6 +180,10 @@ so they belong in the gate; they are specified here and built by the tickets of 
 | **H3** | `ScreenGeometry` for both tubes and several `Z` | `design/host-layer.md` §5's table verbatim, plus the equal-border and monitor-aspect invariants | a scaling rule that drifts from the ruling: 750 × 556 and 672 × 416, cells square |
 | **H4** | the protocol round trip against a fake transport | a recorded session of commands, projections and frames decodes to the same values it was recorded from | a seam the page and the server disagree about, found only by a human |
 
+> **Note (2026-12-11, #231):** the four rows landed as `check-frame-rgba` (H1), `check-frame-rect` (H2),
+> `check-geometry` (H3) and `check-seam` (H4), and `scripts/validate.sh` runs all four. The run loop's own
+> row — `check-host-loop`, §4's four sentences, the ticket's witness and not the contract's — runs beside them.
+>
 > **Note (2026-12-10, #12):** M1 is unchanged and stays manual — the display path is still the one thing no
 > headless probe sees. What #12 adds is that the *host* is now checkable up to the paint: the conversion, the
 > rects, the geometry and the protocol are numbers, and only the last millimetre is an eye.

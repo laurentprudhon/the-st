@@ -55,6 +55,25 @@ looks. A new panel is a new projection plus its check, and **no transport change
 V1's projections: `screen-geometry`, `drive-views` (one per drive), `status`, `keyboard-table`,
 `machine-identity`.
 
+## 2.1 The projections' shapes, as they landed (#231)
+
+One JSON object per kind, answered by `projection(kind)` and refused by name when the kind is not one this
+seam answers. The kinds are the Emulator's (`Seam/Projections.cs`), the shape is each kind's own, and a new
+panel adds a kind without touching the transport (ADR 0020 §3's falsifier).
+
+| kind | members |
+|---|---|
+| `screen-geometry` | `raster`, `monitor`, `rowRepeat`, `sourceColumns`, `sourceRows`, `source{x, y, width, height}`, `window{x, y, width, height}`, `border{x, y}`, `zoom`, `device{width, height}`, `available{width, height, slackX, slackY}` — §5's window twice: the crop in the raster's coordinates and the same window in doubled ones |
+| `machine-identity` | `emulator`, `model`, `image`, `monitor`, `format`, `framePeriodMs` |
+| `status` | `power`, `paused`, `monitor`, `raster`, `framePeriodMs`, `frameMs` (the backend's own measurement), `machineTime`, `frames`, `instructions`, `published`, `dropped`, `pictureFrame`, `format`, `version` |
+| `drive-views` | `drives[]` of `index`, `present`, `writeProtected`, `motorOn`, `track`, `side`, `rpm`, `activity`, `sectors`, `blank`, `mediaVersion` — V1's two selectors; the face, the strip and the badges are the V2 panel's and come from the same projection (#234) |
+| `keyboard-table` | `format`, `layout`, `rows[]` of `character`, `position`, `shift`, `source` — the loaded image's own table, inverted through its resolver: one row per printable character, the position its image gives it |
+
+The answer is `{"id", "kind", "value"}`, the value is the object above, and a refusal is `{"id", "kind",
+"error"}` with no value. The text messages are `hello`, `welcome`, `post`, `post-ack`, `projection`,
+`projection-answer`, `command`, `command-answer` and `error`; `post` carries `events[]` of `kind`,
+`character`, `block`, `at`, `button`, and `command` carries `name` and an optional `arg` string.
+
 ## 3. What crosses — the frame
 
 - **The pixels are RGBA8.** The Emulator expands the machine's committed 0RGB words by ×17 a channel (0…15 →
@@ -80,6 +99,33 @@ V1's projections: `screen-geometry`, `drive-views` (one per drive), `status`, `k
 - **Sound rides with its picture.** `BlockResampler`'s output for frame N is sent with frame N (one frame of
   presentation latency, ADR 0018 §1).
 
+## 3.1 The frame message, as it landed (#231)
+
+One binary message a frame, little-endian, version 1, a fixed header and then the rectangles and one payload:
+
+| bytes | field |
+|---|---|
+| 0–3 | `"TSTF"` — the magic; a page that does not see it refuses the message |
+| 4–5 | version (1) |
+| 6 | raster (0 colour, 1 mono) |
+| 7 | flags (0; reserved) |
+| 8–9, 10–11 | columns, rows of the raster |
+| 12–15 | the picture's frame number |
+| 16–23 | the picture's first machine tick (i64) |
+| 24–31 | the frame time the backend measured (f64, ms) |
+| 32–33 | rectangle count |
+| 34–37 | payload length |
+| 38… | the rectangles: `x`, `y`, `w`, `h`, four u16 each, in row order |
+| … | the payload: each rectangle's pixels, `w × h × 4` bytes, row-major, **no padding** — so one rectangle is one `ImageData` |
+
+The payload carries only the rectangles' pixels, not the raster: a still screen sends nothing at all (the
+encoder answers no message), and a re-synchronised client is asked for one rect covering the raster. A
+rectangle is a run of rows that changed in the same columns (§3), which is what keeps a cursor move from
+costing a 954 240-byte message.
+
+`format` is the pixels' format and its name is `rgba8`: R, G, B, A per pixel, a 4-bit channel ×17 (exact),
+alpha 255 (§3).
+
 ## 4. The run loop
 
 - **One frame per timer tick, at the machine's own period**: `Clocks.Frame` = 641 024 ticks = **20.032 ms
@@ -93,6 +139,10 @@ V1's projections: `screen-geometry`, `drive-views` (one per drive), `status`, `k
   is the same verb with a smaller span.
 - **Reset is the machine's own input** (register row M9's switch, `design/input-path.md` §6), while **power on,
   power off and restart are lifecycle**: create the machine, load the boot image per ADR 0010, destroy it.
+  *As #231 landed it, `reset` is a restart*: `#101` built the `/RESET` net, its receivers and the edge rule,
+  but the CPU's `RESET` instruction is the wire's only writer, and a host-side driver is machine work
+  (a write into `Wires.Reset` that wakes the subscribers) — filed as its own ticket. The verb exists and its
+  answer says which of the two it did.
 - **The status bar's frame time is the backend's own measurement**, against 20.032 ms, shipped with the frame it
   describes — never a number the page computes from its own clock.
 
@@ -171,13 +221,17 @@ filesystem, so this is the only insert path both platforms can share — which i
 
 ## 10. Checks
 
-| row | what it asserts |
-|---|---|
-| **H1** | the 0RGB → RGBA8 expansion: a known word becomes the known four bytes, and alpha is 255 |
-| **H2** | the rectangle diff: two buffers become the expected rect list, including the no-change and full-change cases |
-| **H3** | `ScreenGeometry`: §5's table for both tubes and several `Z`, plus the equal-border and aspect invariants |
-| **H4** | the protocol round trip against a fake transport: a recorded session of commands, projections and frames decodes to the same values |
-| **M1** | unchanged and still manual: the owner boots it in the browser and looks at the GEM desktop (`design/validation.md` §5) |
+| row | what it asserts | the harness command |
+|---|---|---|
+| **H1** | the 0RGB → RGBA8 expansion: a known word becomes the known four bytes, and alpha is 255 | `check-frame-rgba` |
+| **H2** | the rectangle diff: two buffers become the expected rect list, including the no-change and full-change cases | `check-frame-rect` |
+| **H3** | `ScreenGeometry`: §5's table for both tubes and several `Z`, plus the equal-border and aspect invariants | `check-geometry` |
+| **H4** | the protocol round trip against a fake transport: a recorded session of commands, projections and frames decodes to the same values | `check-seam` |
+| **M1** | unchanged and still manual: the owner boots it in the browser and looks at the GEM desktop (`design/validation.md` §5) | — |
+
+The run loop's own row is the ticket's, not the contract's: `check-host-loop` asserts §4's four sentences
+(the two periods, one picture a tick, nothing while paused, the newest kept when a consumer is slow), and
+all five run in `scripts/validate.sh` (#231).
 
 ## 11. Not V1
 
