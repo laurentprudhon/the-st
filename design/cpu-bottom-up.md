@@ -95,11 +95,15 @@ microcoded instruction can branch on `auz`/`nz`/`d4`/`enl`. Our scripts are that
    pren`, and both directions are `while (!PrenEmpty)`: 5 000 records green on both columns, sample
    identical to the parent, G8 median +0.12 ms against `3343c0b` at n 751.
 3. the **AU/PC split** (`C3`) then the **narrow FTU** (`C2`) then the **AU as the MUL/DIV counter** (`B1`),
-   then `AUH`/`AUL` (`B2`) and the constants ROM.
+   then `AUH`/`AUL` (`B2`) — the constants ROM landed with #91/#92 as eight named arms, so `B2` takes
+   the adder's shape alone (`design/cpu-silicon-todo.md`'s row 6, `the-st-208-b2-the-two-half-adders.md`).
    - [x] `C2`, the **narrow FTU**: `_ftu` holds the instruction's size/mode/register (the encoding's low
      byte, so the decode's write is one shift) and an exception's vector; the decode writes it at the
      boundary and in the seam, and the 69 script locals that re-derived `(op >> 6) & 3` and friends now
-     read `FtuSize`/`FtuMode`/`FtuRegister`. `ConstToFtu` is the constants ROM's atom, waiting for `B1`.
+     read `FtuSize`/`FtuMode`/`FtuRegister`. `FtuConstant` (the nanocode's `const_to_ftu`, renamed from
+     `ConstToFtu` by #91) is the field register's *own* load and **not** the adder's constants ROM —
+     that one is `AuConstant`, a different nanocode field; `B1` landed with `AuEqualsFtu`, which moves
+     the FTU into the adder.
      The `IsScripted*` ledger predicates stay op-based by construction: they are static and answer for
      *any* encoding.
    - [x] first half: **`PC` is a register-file entry** (`_pc`), `_fetchStateAddress` is gone, and every
@@ -188,7 +192,7 @@ microcoded instruction can branch on `auz`/`nz`/`d4`/`enl`. Our scripts are that
      an expression — and `--clocks`' `frame_pc` column is identical on all 317 500 records. What is left of
      the split is the adder holding the access's address: **#195**.
    - [x] `B1`, the **adder as the loop counter** — started with the multiplies: `MULU`/`MULS` now
-     `ConstToFtu(15)` → `AuEqualsFtu()` → the loop tests `AuZeroOnSixBits` (`auz`, the six low bits) and
+     `FtuConstant(15)` → `AuEqualsFtu()` → the loop tests `BranchCondition.Auz` (`auz`, the six low bits) and
      steps with `AuMinusOne()`, and `AuEqualsConsumed()` (`_au = _pc - 2`) puts the instruction's
      position back at the exit. Both files **2 500/2 500 state and exact-clock**; corpus 317 500 on both
      columns, folds the blessed pair, G8 median +0.11 ms. What the restore rests on: `_pc` is a fetch
