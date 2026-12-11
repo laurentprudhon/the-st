@@ -22,10 +22,15 @@
 //                   read with FC=6): the state that releases the line is the state that fetches;
 //   the level       the subscriber's rule, executable: the pin answers *the level at the chip's
 //                   clock*, true inside the hold and false after the release, so a chip woken on
-//                   a record must read `ValueAt(…)` rather than the record's carried value.
+//                   a record must read `ValueAt(…)` rather than the record's carried value;
+//   the receivers   the two parts that take the pin (#101's subscribers) clear on the asserting
+//                   edge and on nothing else: a register written before the assert is gone, one
+//                   written *inside* the hold survives the release, and two records cost one
+//                   clear — which is the edge rule, counted.
 // ============================================================================================
 
 using TheST.Machine;
+using TheST.Machine.Chips;
 using MachineModel = TheST.Machine.Machine;
 
 namespace TheST.Harness;
@@ -56,6 +61,7 @@ internal static class ResetChecks
         TheTimeline(bench.Machine, log, asserted, released);
         TheRead(bench.Machine, released);
         TheLevel(asserted, released);
+        TheReceivers(asserted, released);
 
         Console.WriteLine();
         Console.WriteLine(_failures == 0 ? "reset PASS" : $"reset FAIL — {_failures} assertion(s)");
@@ -134,6 +140,89 @@ internal static class ResetChecks
         Check(low && !high,
             "`Pins.RESET` is true inside the hold and false after the release — a subscriber reads `ValueAt(…)`",
             $"@{asserted + (HoldTicks / 2)}: {low}; @{released + 8}: {high}");
+    }
+
+    // ---- 4. the receivers: the asserting edge, and only it --------------------------------------
+
+    static void TheReceivers(long asserted, long released)
+    {
+        Console.WriteLine("the receivers — the asserting edge clears the part, the release clears nothing");
+
+        if (asserted < 0 || released < 0)
+        {
+            Check(false, "the receiver rows need the two edges", "the timeline row found fewer than two records");
+            return;
+        }
+
+        // (a) the MFP: a register written before the edge is gone, and the two records cost one clear
+        var before = new CodeBench(0x4E70, 0x4E72, 0x2700);
+        before.Run(0);
+        before.Machine.Timers.Register(0x17, 0x2E, isWrite: true, instant: 8);   // VR
+        before.Run(2_000);
+        ushort vr = before.Machine.Timers.Register(0x17, 0, isWrite: false, instant: 2_000);
+
+        Check(before.Machine.Timers.Resets == 1 && vr == 0,
+            "the MFP's `/RESET` clears its register file on the asserting edge — VR $2E at tick 8 reads $00 after",
+            $"Resets {before.Machine.Timers.Resets}, VR ${vr:X2}");
+
+        // (b) the MFP: a register written *inside* the hold survives the release
+        var inside = new CodeBench(0x4E70, 0x4E72, 0x2700);
+        inside.Run(asserted + 100);
+        inside.Machine.Timers.Register(0x17, 0x2E, isWrite: true, instant: asserted + 100);
+        inside.Run(2_000);
+        ushort kept = inside.Machine.Timers.Register(0x17, 0, isWrite: false, instant: 2_000);
+
+        Check(inside.Machine.Timers.Resets == 1 && kept == 0x2E,
+            "a write inside the hold survives the release — the release is not an edge",
+            $"written at {asserted + 100}, read ${kept:X2} at 2000, Resets {inside.Machine.Timers.Resets}");
+
+        // (c) the PSG: the same two rows, on its own register file
+        var psg = new CodeBench(0x4E70, 0x4E72, 0x2700);
+        psg.Run(0);
+        psg.Machine.Sound.Register(0x00, 0x00, isWrite: true, instant: 8);       // select R0
+        psg.Machine.Sound.Register(0x02, 0x0F, isWrite: true, instant: 8);       // R0 = $0F (the data port, A1 high)
+        psg.Run(2_000);
+
+        Check(psg.Machine.Sound.Resets == 1 && psg.Machine.Sound.Psg(0) == 0x00,
+            "the PSG's `/RESET` clears R0–R15 and the select — R0 $0F at tick 8 reads $00 after",
+            $"Resets {psg.Machine.Sound.Resets}, R0 ${psg.Machine.Sound.Psg(0):X2}");
+
+        var psgInside = new CodeBench(0x4E70, 0x4E72, 0x2700);
+        psgInside.Run(asserted + 100);
+        psgInside.Machine.Sound.Register(0x00, 0x00, isWrite: true, instant: asserted + 100);
+        psgInside.Machine.Sound.Register(0x02, 0x0F, isWrite: true, instant: asserted + 100);
+        psgInside.Run(2_000);
+
+        Check(psgInside.Machine.Sound.Resets == 1 && psgInside.Machine.Sound.Psg(0) == 0x0F,
+            "a PSG write inside the hold survives the release — the DMA block and the LMC are never behind the pin",
+            $"written at {asserted + 100}, R0 ${psgInside.Machine.Sound.Psg(0):X2} at 2000, Resets {psgInside.Machine.Sound.Resets}");
+
+        // (d) the Shifter: the mode register goes back to low resolution at the edge
+        var shifter = new CodeBench(0x4E70, 0x4E72, 0x2700);
+        shifter.Run(0);
+        shifter.Machine.Video.RegisterShifter(Video.ModeRegister, 0x02, isWrite: true);   // $FF8260 = high res
+        bool monoBefore = shifter.Machine.Video.Raster == VideoRaster.Mono;
+        shifter.Run(2_000);
+
+        Check(monoBefore && shifter.Machine.Video.Raster == VideoRaster.Colour,
+            "the Shifter's `/RESET` puts `$FF8260` back to 0 — high res written at tick 0 reads as a colour raster",
+            $"before: {(monoBefore ? "mono" : "colour")}, after: {shifter.Machine.Video.Raster}");
+
+        // (e) the control: a program with no `RESET` leaves all three parts alone
+        var none = new CodeBench(0x4E72, 0x2700);
+        none.Run(0);
+        none.Machine.Timers.Register(0x17, 0x2E, isWrite: true, instant: 8);
+        none.Machine.Sound.Register(0x00, 0x00, isWrite: true, instant: 8);
+        none.Machine.Sound.Register(0x02, 0x0F, isWrite: true, instant: 8);
+        none.Machine.Video.RegisterShifter(Video.ModeRegister, 0x02, isWrite: true);
+        none.Run(2_000);
+
+        Check(none.Machine.Timers.Resets == 0 && none.Machine.Sound.Resets == 0
+              && none.Machine.Timers.Register(0x17, 0, isWrite: false, instant: 2_000) == 0x2E
+              && none.Machine.Sound.Psg(0) == 0x0F
+              && none.Machine.Video.Raster == VideoRaster.Mono,
+            "with no `RESET` in the program nothing is cleared — a receiver that always fires would pass (a)–(d)",
+            $"Resets {none.Machine.Timers.Resets}/{none.Machine.Sound.Resets}, VR ${none.Machine.Timers.Register(0x17, 0, isWrite: false, instant: 2_000):X2}, raster {none.Machine.Video.Raster}");
     }
 
     // ---- the cycle helper (the record stream's own shape, as check-bus reads it) -----------------

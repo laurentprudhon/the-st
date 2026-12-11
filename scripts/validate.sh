@@ -157,13 +157,13 @@ else
 fi
 
 # ---- the reset line (#101) --------------------------------------------------------------------
-# A reading of the wire, not of a receiver: one `RESET`, one `STOP`, two records low then high,
+# The wire's own account, then its receivers. One `RESET`, one `STOP`: two records low then high,
 # 496 master ticks between them (124 clocks at four ticks a clock), the release at or before the
 # instruction's one read ($104, FC=6), and the pin answering the level — true inside the hold,
-# false after the release. Every row is `M68000.Scripts.cs`'s `case 0x4E70` and the corpus's
-# 124-clock hold; the row passes on a tree with no subscriber, which is what makes it an
-# instrument rather than a mechanism.
-step "reset — /RESET's two edges, the 496-tick hold, the trailing fetch and the level (#101)"
+# false after the release. The receivers' half is the edge rule: a register written before the assert
+# is cleared (MFP `VR`, PSG `R0`, the Shifter's `$FF8260`), one written *inside* the hold survives
+# the release, two records cost one clear, and a program with no `RESET` clears nothing.
+step "reset — /RESET's two edges, the 496-tick hold, the three receivers and the edge rule (#101)"
 if harness Debug check-reset | tee "$stampdir/check-reset.log"; then
     ok "reset: $(grep -c '   ok ' "$stampdir/check-reset.log") assertions"
 else
