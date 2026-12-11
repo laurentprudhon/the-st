@@ -121,10 +121,17 @@ public sealed partial class M68000
     /// adder, which is a *transfer* over the lanes and not a constant value.
     /// <para>The ROM holds **byte deltas**, which is why the step past one word is `+2` and not `+1`: the
     /// ×2 that <c>AuPlus(int words)</c> used to bury in its name is the value here, where the die has it.</para>
-    /// <para>`AU`'s ±1 unit steps are deliberately <b>not</b> entries: when the adder is a loop's counter
-    /// (`mulm4`, the divides) it counts in the loop's units and the listing says `m_au - 1` — see
-    /// <see cref="AuMinusOne"/> and <see cref="AuPlusOne"/>. An instruction-size step is the ROM's other
-    /// entry and is a size-selected transfer (a post-increment's step), see <see cref="ConstInstructionSize"/>.</para>
+    /// <para><b>Five of these six have no caller on this tree, and each for a reason the code can show.</b>
+    /// `±1` are the ROM's *size-selected* arms — a word's `+2`, a byte's half-word on `A7`, the
+    /// post-increment's and the pre-decrement's step — which no plain constant can express, so their atom
+    /// is <see cref="ConstInstructionSize"/> (and the counter's own `m_au ± 1` is
+    /// <see cref="AuMinusOne"/>/<see cref="AuPlusOne"/>, not a ROM entry at all). `+2` and `+4` are the
+    /// steps the **access** makes itself since #195 — the five `_au += 2` sites say "the read moves the
+    /// adder", and a long's `+4` is a derived position (`RefillAsync`'s `target + 4`) — so no state asks
+    /// for them. `−4` has no site: the places that read `_au − 4` are derived (`AtEqualsConsumed`,
+    /// `ConsumedAddress`), not steps. Only **`MinusTwo`** is asked, by `rset2`/`rset3` (RESET's
+    /// `m_au = ext32(m_aluo) − 2`). The entries stand because the ROM has them and because a reader
+    /// looking for the `+2` field should find that *this* is it, rather than a number a script invented.</para>
     /// </summary>
     internal enum AuConstant
     {
