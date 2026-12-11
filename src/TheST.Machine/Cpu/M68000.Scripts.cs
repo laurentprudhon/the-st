@@ -4802,6 +4802,8 @@ public sealed partial class M68000
     // same cell with the dump's zero mask, uncharged — not repeated as C#.
 
     /// <summary>
+    /// "encoding 1110 CCC D SS I TT RRR" (§5.4).
+    /// Line E's dispatcher: the direction is bit 8, and the operation lives in two places — bits 4-3 of a register form and bits 10-9 of a memory one, where bits 5-3 are the EA's mode — so one method reads the line and hands each word to the shift or rotate it names.
     /// Line E's <b>dispatcher</b>: the direction is bit 8, and the operation lives in two places —
     /// bits 4-3 of a register form and bits 10-9 of a memory one, where bits 5-3 are the EA's mode.
     /// </summary>
@@ -7712,6 +7714,10 @@ public sealed partial class M68000
     // is lines 2 and 3 only, and the byte form's body was never dead code — it is this family's
     // script, with its own idle placement (`SpendsAddressIdle`, `WriteEaAfterIdleAsync`).
 
+    /// <summary>
+    /// "copies the source operand to the destination; memory-to-memory is allowed" (§5.1).
+    /// The line's dispatcher: a scripted word goes to the MOVE scripts, and the shapes without one stay here, named by the class the decode gave them.
+    /// </summary>
     SimTask MoveAsync(ushort op, int size)
     {
         if (Decode.IsScriptedMove(op))
@@ -7787,6 +7793,10 @@ public sealed partial class M68000
     // immediate and quick shapes ask for. `ImmediateToCcrOrSrAsync` is line 0's status family, whose
     // four `stiw` states are named in its own block.
 
+    /// <summary>
+    /// "the only bit op that is pure read" (§5.3).
+    /// Line 0's dispatcher: the immediate and bit block, whose order is the decode's (the to-CCR/to-SR terms first, then the bit operations, then MOVEP and the immediates), so the word that arrives here is one no script claimed.
+    /// </summary>
     SimTask Line0Async(ushort op)
     {
         int size = FtuSize;
@@ -7986,6 +7996,10 @@ public sealed partial class M68000
     // `MiscAsync` is NOP…RESET, the returns, LINK/UNLK, TRAP, STOP and MOVE USP — every one of them
     // either its own script or the exception the part raises.
 
+    /// <summary>
+    /// "replaces the operand with 0 − operand" (§5.2).
+    /// Line 4's dispatcher: the single-purpose block — the status moves, LEA/PEA, CHK and the RMW families — with the words a script owns already routed away, so the arm here is the class the decode named.
+    /// </summary>
     SimTask Line4Async(ushort op)
     {
         // MOVE to SR / to CCR — the 0x46xx and 0x44xx blocks otherwise collide with NOT and NEG/CLR.
@@ -8329,6 +8343,10 @@ public sealed partial class M68000
     // read-modify-write whose operand can carry extension words, so its address is resolved once and
     // the store goes to it.
 
+    /// <summary>
+    /// "subtracts 1–8" (§5.2).
+    /// Line 5's dispatcher: ADDQ/SUBQ in three sizes, and size 3's Scc and DBcc, which the mode field separates.
+    /// </summary>
     SimTask Line5Async(ushort op)
     {
         int size = FtuSize;
@@ -8422,6 +8440,10 @@ public sealed partial class M68000
     // `bbcw1`/`bbcw3`/`malw3` (word) with the taken arm's `bbci3` + `b`/`mmrw3` are the other. What is
     // left is the choice between them, and it is `Decode.IsScriptedBranch`/`IsScriptedConditionalBranch`.
 
+    /// <summary>
+    /// "pushes the address of the next instruction, then branches: a subroutine call" (§5.5).
+    /// Line 6's dispatcher: BRA, BSR and the conditional branches. A scripted branch never reaches the arms below — the prologue reads its displacement out of the queue, so the word form costs no read here.
+    /// </summary>
     SimTask Line6Async(ushort op)
     {
         // scripted (M68000.Scripts.cs): the two prologues bsrw1..bsrw3/bsri1..bsri3 take the
@@ -8690,6 +8712,10 @@ public sealed partial class M68000
     // claims. `EOR`'s mode-0 case keeps its comment: a register destination is not an address, and
     // reading it as one ran EmuTOS's monitor-detect loop for ever.
 
+    /// <summary>
+    /// "bitwise exclusive-OR into memory; there is no EOR <ea>,Dn form" (§5.3).
+    /// Line B's dispatcher: CMP, CMPA, EOR and CMPM, each arm the class the decode gave the word — the four families share the line and differ in bit 8 and the size field.
+    /// </summary>
     SimTask LineBAsync(ushort op)   // CMP / CMPA / EOR / CMPM
     {
         if (Decode.IsScriptedCmpm(op))   // CMPM — scripted (M68000.Scripts.cs)
@@ -8773,6 +8799,10 @@ public sealed partial class M68000
         SetCompareFlags(operand, current2, (current2 - operand) & SizeMask(size), size);
     }
 
+    /// <summary>
+    /// "adds to an address register; word sources sign-extend; never touches a flag" (§5.2).
+    /// Line D's dispatcher: ADD, ADDX and ADDA — the long ADDX goes to `ExchangeArithmeticAsync`'s script, and the rest is named by size and direction.
+    /// </summary>
     SimTask LineDAsync(ushort op)   // ADD / ADDX / ADDA
     {
         int size = FtuSize;
