@@ -22,6 +22,19 @@ cleared, because colour 0 can change line by line.
 > understand the machine, what about keeping only three letters of the name : SystemControlUnit ?"*
 > See [ADR 0014](0014-the-stores-are-data-structures.md) and `design/system-control-unit.md`.
 
+> ### Correction — 2026-12-11 (ticket #68): Video reads `DE` as a level, and the section's count follows
+>
+> §4's title and first bullet gave Video three subscriptions — the group delivery, `DE`, and every `CS`
+> write to its registers — with one level read. **Video holds two subscriptions** (the group delivery and
+> the `CS` writes) and **two level reads** (`DE` and `BLANK`): it samples `DE` at each group delivery
+> (`Video.cs`, `ValueAt`) instead of subscribing to the wire, which is one wake fewer per line and the same
+> information, because a group delivery only exists inside the display window (ticket #55's re-classing;
+> `design/crossings.md` §2's two `DE` rows carry the reasoning and the owner's ruling of 2026-11-13). The
+> title and the bullet are restated in place, and the count in the title with them: "three subscriptions,
+> one level read" would contradict the bullet it heads. Nothing else in the section moved — `BLANK`'s
+> level read, `LATCH`'s internality, `MW*`'s absence and §5's exclusion of Video all stand, and `DE` still
+> emits **400 records** a frame.
+
 ## Context
 
 - Video receives **one group delivery per four words** (4 000/frame) and four `MD0–MD15` payload
@@ -71,9 +84,11 @@ cleared, because colour 0 can change line by line.
 - Cost: a line's pixels are not a closed form over that line's records — the derivation carries the
   counter across the 200 display lines. Paid knowingly (owner's Option B ruling).
 
-### 4. Three subscriptions, one level read, and no deadline
+### 4. Two subscriptions, two level reads, and no deadline
 
-- Video subscribes to the **group delivery**, to **`DE`**, and to every **`CS` write** to its registers.
+- Video subscribes to the **group delivery** and to every **`CS` write** to its registers, and **reads
+  `DE` as a level** at each group delivery rather than subscribing to the wire (ticket #55; the correction
+  at the head of this file).
 - **`BLANK` is a level read at the pixel's instant**: quantising it to chunk boundaries would move the
   border by up to 16 pixels.
 - `LATCH` is internal (the absorbed palette latch's strobe); `MW*` is not Video's at all.

@@ -94,6 +94,12 @@ resumes).
 > window (`DeliverGroup` runs from the assert edge and from the cadence inside it), so an arm would wake Video 400
 > times a frame to tell it what its own group record already implies. `design/video.md`'s own row said this before
 > the catalogue did; the three ADRs that still repeat "two subscribers" are filed as their own correction.
+>
+> **Correction — 2026-12-11 (ticket #68).** Filed and landed: the four ADR statements that repeated it are
+> corrected in place — ADR 0008 §1's catalogue bound and §5's rate test, ADR 0011 §6's "what crosses out",
+> and ADR 0012 §4, whose title and bullet are restated as *two subscriptions and two level reads* — each
+> with a dated block at the head of its file that points back here. No count moved anywhere: the 400 records,
+> Timer B's 200 counts and the ≈ 4 734 idle total are the same numbers this table already carried.
 | `HSYNC` 143, `VSYNC` 142 | System Control Unit | **nobody in the machine** | single-driver | data | — | 313 + 1 records | the host display stage is not a virtual chip; it reads the log per frame (ADR 0004) |
 > **Correction — 2026-11-11** (ticket #27, `research/ste-super-hires.md`). This table's last row read
 > `MWE`/`MWD`/`MWK` | **System Control Unit** | **Video** | "a Super Hi-Res write" | ~0 | "never exercised at
