@@ -65,6 +65,6 @@ Two facts about the display that the next session should not re-derive:
 `#191` (`the-st-191-the-reading-on-every-member.md`) is the comments-only alternative and lands any time;
 its `comment-states.py --check` count is **14** files now (`#201` removed `M68000.Instructions.cs`, `#88`
 added `M68000.Bus.cs`). `B2` is blocked on nothing this ticket held. The map's next block after F is M
-(`#101`) and is taken when the campaign's route names it — the bus now answers for it: `FC0–FC2` and the
-access class are the levels a `/RESET` decode reads, and `Instruments.BusState` is the position a
-peripheral's input can be placed against.
+(`#101`, and its brief is written: `the-st-101-the-reset-input.md`) and is taken when the campaign's route
+names it — the bus now answers for it: `FC0–FC2` and the access class are the levels a `/RESET` decode
+reads, and `Instruments.BusState` is the position a peripheral's input can be placed against.
