@@ -308,6 +308,22 @@ public sealed class Controllers : Chip, IAciaSignals
     long _transmitAt;
     long _commandSeq = long.MinValue;
 
+    // ---- the pin's own log (#214) ------------------------------------------------------------
+    /// <summary>
+    /// `/RESET`'s records, and the cursor over them: the fifth input of the wait below, because the
+    /// pin's receiver is every peripheral and a second coroutine beside <c>Run()</c> never fires
+    /// (#101's one-wake rule).
+    /// </summary>
+    readonly ValueLog _resetLog;
+    long _resetSeq = long.MinValue;
+
+    /// <summary>
+    /// The date the pin's last clear reaches (#214): a command record landing before it was a
+    /// character on the wire when the edge landed, and it never arrives. <c>long.MinValue</c> until
+    /// the first edge.
+    /// </summary>
+    long _receiveBarrier = long.MinValue;
+
     bool _resetWindowOpen;
     long _resetWindowClosesAt = -1;
 
@@ -325,6 +341,13 @@ public sealed class Controllers : Chip, IAciaSignals
     public long BytesSent { get; private set; }
     public long StuckKeyBreaks { get; private set; }
     public long Resets { get; private set; }
+
+    /// <summary>
+    /// How many times the `/RESET` pin has entered the boot state (#214), counted apart from
+    /// <see cref="Resets"/>, which is the host's `$80 $01` command: the two paths reach the same
+    /// state by different doors, and a panel that added them would lie about the command.
+    /// </summary>
+    public long PinResets { get; private set; }
     public long UnknownKeys { get; private set; }
     public long Seconds { get; private set; }
     public long LastColumnAt { get; private set; } = -1;
@@ -358,6 +381,7 @@ public sealed class Controllers : Chip, IAciaSignals
         : base(engine, id, name)
     {
         _pins = pins;
+        _resetLog = engine.Log(Wires.Reset);
         Keyboard = new Acia6850(engine, id, "U201 ACIA", Channels.KeyboardAciaReceive, this);
         Midi = new Acia6850(engine, id + 1, "U200 MIDI ACIA", Channels.MidiAciaReceive, null);
 
@@ -613,12 +637,12 @@ public sealed class Controllers : Chip, IAciaSignals
     public void Interrupt(bool asserted, long instant) => _pins.DrivePin(GpipIrqBit, !asserted, instant);
 
     // =========================================================================================
-    // The coroutine — the firmware's loop. Four wake causes, one resume: the column date, the next
-    // byte's transmission date, the clock's second, and the command log (a bus write cannot wake a
-    // chip that awaits a date, so the ACIA's TXD is a log the chip subscribes to). The host's key
-    // events are a list on the chip, not a wake — the scan finds them at its own column. One column
-    // per resume is the ticket's row 14, and it is why the wait is a single date, the minimum of the
-    // three.
+    // The coroutine — the firmware's loop. Five wake causes, one resume: the column date, the next
+    // byte's transmission date, the clock's second, the command log (a bus write cannot wake a
+    // chip that awaits a date, so the ACIA's TXD is a log the chip subscribes to), and since #214
+    // the `/RESET` pin. The host's key events are a list on the chip, not a wake — the scan finds
+    // them at its own column. One column per resume is the ticket's row 14, and it is why the wait
+    // is a single date, the minimum of the three.
     // =========================================================================================
 
     async SimTask Run()
@@ -628,6 +652,8 @@ public sealed class Controllers : Chip, IAciaSignals
 
         while (true)
         {
+            ApplyReset();
+
             bool worked = Work();
             if (worked)
             {
@@ -635,9 +661,36 @@ public sealed class Controllers : Chip, IAciaSignals
             }
 
             await WaitFor(NextWake(), Channels.KeyboardCommand, _commandSeq,
-                default, 0, default, 0, default, 0);
+                default, 0, default, 0, Wires.Reset, _resetSeq);
 
             Resumes++;
+        }
+    }
+
+    /// <summary>
+    /// Takes every `/RESET` record at or before this chip's clock (#214). The instruction's hold is a
+    /// *level* for 124 clocks, so the part acts on the asserting edge, and the edge is read off the
+    /// wire at this chip's own clock, never off the record's carried value (#101's rule, as the MFP
+    /// and the PSG keep it): a chip woken inside the hold finds the line low, and one woken on the
+    /// release finds it high and clears nothing.
+    /// </summary>
+    void ApplyReset()
+    {
+        for (int index = _resetLog.IndexAfter(_resetSeq); index >= 0 && index < _resetLog.Count; index = _resetLog.IndexAfter(_resetSeq))
+        {
+            Record record = _resetLog[index];
+
+            if (record.Instant > Clock)
+            {
+                break;
+            }
+
+            _resetSeq = record.Seq;
+
+            if ((Engine.ValueAt(Wires.Reset, Clock) & 1) != 0)
+            {
+                ResetKeyboard(record.Instant);
+            }
         }
     }
 
@@ -1342,11 +1395,74 @@ public sealed class Controllers : Chip, IAciaSignals
     // $F00B/$F010/$F08E/$F0DC — the reset: the stuck-key walk, the key state cleared, the scan
     // restarted, and $F1 queued as the version byte. The breaks come before the version byte, which
     // is what a boot that holds a key observes (research/ikbd-implementation.md §9.7).
+    //
+    // Two callers, one boot state (#214). Hatari's `$80` command runs the ROM's boot routine with
+    // the clock kept (`IKBD_Boot_ROM(false)`); the `/RESET` pin runs `IKBD_Reset(false)`, which
+    // clears the SCI and then calls the *same* routine with the same argument (`ikbd.c:500-523`).
+    // So the state below is what both clear — and the six BCD cells, which neither clears, are the
+    // one thing `IKBD_Reset(true)` would have (`:540-547`, the cold variant, not this instruction).
     // =========================================================================================
 
     void ResetCommand(long instant)
     {
         Resets++;
+        BootRom(instant);
+    }
+
+    /// <summary>
+    /// The part's `/RESET` input (#214) — `IKBD_Reset(false)`, the warm variant: the boot ROM is
+    /// entered and **the clock RAM is kept**.
+    ///
+    /// <para>
+    /// <b>"The SCI cleared", where there is no SCI, is the receive side's clear</b> (the owner's
+    /// decision, 2026-12-11). The transcription has no shift register and no framing
+    /// (<c>design/input-path.md</c> §4's ruling), so the one thing a clear can act on is the
+    /// character that was on the wire when the edge landed: it never arrives. The host's write is
+    /// dated one character ahead (<see cref="Transmit"/>), so the clear's reach is a date —
+    /// <see cref="_receiveBarrier"/>, one character past the edge, and any record landing before it
+    /// is dropped by the sink without being counted as received. A byte the host writes *after* the
+    /// edge lands past it: `U201` is a separate part, the pin does not reach the ACIA, and the hold
+    /// is 124 clocks — which is why `check-reset` writes one inside it and reads it back on the wire.
+    /// </para>
+    ///
+    /// <para>
+    /// <b>"The boot ROM entered"</b> is <see cref="BootRom"/>'s state, read off <c>ikbd.c:556-598</c>:
+    /// the mouse relative with its threshold 1,1 and the Y origin at the top, the stick in event mode
+    /// (<c>AUTOMODE_JOYSTICK</c>, `:558` — not off), the key state cleared, both buffers empty, the
+    /// scan restarted, and <c>$F1</c> queued. It is the transcription's own reading, not the ROM's
+    /// instruction trace: #143 is the part that would run the boot code. The version byte stays
+    /// <c>$F1</c> — the cold answer <c>$F0</c> is not in this tree (trap 1 of the brief).
+    /// </para>
+    ///
+    /// <para>
+    /// <b>The scan's cursors and the hand are kept</b>: <see cref="_closed"/> is the switches'
+    /// physical state and <see cref="_phase"/> is the encoder's, exactly as on the <c>$80</c> path
+    /// (their own comments say why). <c>_previous</c> is the firmware's and it clears.
+    /// </para>
+    /// </summary>
+    public void ResetKeyboard(long instant)
+    {
+        PinResets++;
+
+        // Q1: the receive side. The character being received when the edge lands dies with the
+        // clear, and its landing date is the only trace the model keeps — a host write is dated one
+        // character ahead (Transmit), so everything arriving before the edge plus a character was on
+        // the wire then. The barrier is a date, not a cursor: a record the engine has not
+        // materialised yet is still cleared, and a byte written after the edge lands past it (the
+        // owner's decision, 2026-12-11: the clear reaches the receive side, and a write inside the
+        // hold survives).
+        _receiveBarrier = instant + CharacterTicks;
+
+        BootRom(instant);
+    }
+
+    /// <summary>
+    /// The ROM's boot state, shared by the `$80 $01` command and the pin (#214): the stuck-key walk
+    /// over the closed cells, the key state cleared, the scan restarted at column 1, `$F1` queued,
+    /// and the reset window open — everything but the clock, which the warm boot keeps.
+    /// </summary>
+    void BootRom(long instant)
+    {
         _resetWindowOpen = true;
         _resetWindowClosesAt = -1;
         StuckKeyBreaks = 0;
@@ -1372,6 +1488,21 @@ public sealed class Controllers : Chip, IAciaSignals
         _fireAt = long.MaxValue;
         _fireBits = 0;
         _fireSample = 0;
+
+        // Both buffers are the ROM's RAM and the boot empties them (`ikbd.c:580-583`: the head, the
+        // tail, the byte counts and the pause flag — the same statements run for the `$80` command
+        // and for the pin). The command parse state goes with them — a half-typed command is not a
+        // command — and so does the transmitter's pacing, which restarts with the boot's own byte.
+        Array.Clear(_buffer);
+        _count = 0;
+        _missing = 0;
+        _inputFull = false;
+        _drainLeft = 0;
+        _dataLeft = 0;
+        Array.Clear(_ring);
+        _ringWrite = 0;
+        _ringRead = 0;
+        _free = RingCells;
 
         for (int column = 1; column <= Columns; column++)
         {
@@ -1672,6 +1803,14 @@ public sealed class Controllers : Chip, IAciaSignals
             }
 
             _commandSeq = record.Seq;
+
+            // The pin's clear reaches this far (#214): the character that was on the wire when the
+            // edge landed never arrives, and it is not counted as received.
+            if (record.Instant < _receiveBarrier)
+            {
+                continue;
+            }
+
             ReceiveByte((byte)record.Value, record.Instant);
             any = true;
         }
