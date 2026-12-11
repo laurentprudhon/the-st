@@ -33,6 +33,11 @@
 
 namespace TheST.Machine.Cpu;
 
+/// <summary>
+/// The pads (ADR 0015 §1, §2). A nested type is a *place*, reached through this accessor — named
+/// <c>Pads</c> because C# will not let a member and a nested type carry one name (CS0102), and
+/// because the die calls this edge block the pads: `cpu.Pads.A1`, `cpu.Pads.DTACK`.
+/// </summary>
 public sealed partial class M68000
 {
     /// <summary>
@@ -43,6 +48,11 @@ public sealed partial class M68000
     {
         readonly M68000 _cpu;
 
+        /// <summary>
+        /// "The signals behind those five groups are named in the table that follows" (§0.6).
+        /// Binds the accessor to the chip it reports on, so every signal of §8.1's list is one member
+        /// of one object reached as <c>cpu.Pads</c>.
+        /// </summary>
         internal Pins(M68000 cpu) => _cpu = cpu;
 
         /// <summary>One cycle of the bus wire: the four assertion records and the release.</summary>
@@ -50,6 +60,7 @@ public sealed partial class M68000
                                         bool Asserted, bool Released, bool Faulted);
 
         /// <summary>
+        /// "`S0` — bus idle; address high-impedance; the previous cycle ends" (§8.2).
         /// The most recent cycle at or before the chip's clock — the levels a reader sees between
         /// cycles are the ones that cycle left standing, and only the handshakes go back to false.
         /// </summary>
@@ -79,26 +90,56 @@ public sealed partial class M68000
         // the cycle that put it there (ADR 0015's AOB/DOB/DT).
         //
         // **T is the bus's three-state control**, and the manual's sentence is exact: `T` places the
-        // address, data and control buses in high impedance **when `AS` is negated** (§5.3). Between
-        // cycles with a grant outstanding, therefore, the pads are not driven and every level below
-        // reads false — the honest answer for a pad in high impedance. In `top` (the processor owns the
-        // bus) `T` is negated and nothing changes; with no requester it is never asserted at all.
+        // address, data and control buses in high impedance **when `AS` is negated** (M68000 UM §5.3).
+        // Between cycles with a grant outstanding, therefore, the pads are not driven and every level
+        // below reads false — the honest answer for a pad in high impedance. In `top` (the processor
+        // owns the bus) `T` is negated and nothing changes; with no requester it is never asserted.
 
+        /// <summary>
+        /// "asserts `BG`, three-states the bus when `BGACK` is seen" (§8.4).
+        /// The pad group in high impedance: a grant is outstanding <em>and</em> the last cycle let
+        /// `AS` go, which is the only window in which another master may drive the bus.
+        /// </summary>
         bool ThreeStated => _cpu.Arbitration.ThreeState && !Current().Asserted;
 
+        /// <summary>
+        /// "There is no `A0` pin, so `A1` is what distinguishes the two byte cases" (§2).
+        /// One bit of `AOB`, the address output buffer the bus cycle is the only writer of; a
+        /// three-stated pad reads false.
+        /// </summary>
         bool AddressBit(int bit) => !ThreeStated && ((_cpu._aob >> bit) & 1) != 0;
 
+        /// <summary>
+        /// "the transfer: data latched (read) or driven (write)" (§8.2).
+        /// One bit of the data temporary — the last operand actually transferred, in either
+        /// direction — so a write's word is what the pads hold after it.
+        /// </summary>
         bool DataBit(int bit) => !ThreeStated && ((_cpu._dt >> bit) & 1) != 0;
 
+        /// <summary>
+        /// "`R/W`, `DTACK`, `BERR`, `HALT`, `RESET`, `CLK` — direction, done, fault, stop, reset,
+        /// time" (§8.1).
+        /// One bit of the control word the assertion instant wrote, which is where the four facts of
+        /// §8.1's control group live until #88 gives the bus state machine its own register.
+        /// </summary>
         bool ControlBit(int mask) => !ThreeStated && (Current().Control & mask) != 0;
 
-        /// <summary>Word (`size`=1) or byte (`size`=0), from the control word's bit 4.</summary>
+        /// <summary>
+        /// "a word asserts both" (§2).
+        /// Word (`size`=1) or byte (`size`=0), from the control word's bit 4.
+        /// </summary>
         bool Word => ControlBit(0x0010);
 
-        /// <summary>A byte access on an odd address, from the control word's low nibble.</summary>
+        /// <summary>
+        /// "an even address uses D15–D8, an odd one D7–D0" (§0.5).
+        /// A byte access on an odd address, from the control word's low nibble.
+        /// </summary>
         bool OddLane => !ThreeStated && (Current().Control & 0x0F) != 0;
 
         // ---- the address bus: A1–A23, and no A0 ------------------------------------------------
+        // "`A1–A23` — word address; there is **no `A0`** — the byte lane comes from the strobes"
+        // (§8.1). One level per pad, each the buffer's bit, and the group is the page's own list:
+        // `A1` high on a schematic means "odd byte access" and nothing else (§2).
         public bool A1 => AddressBit(1);
         public bool A2 => AddressBit(2);
         public bool A3 => AddressBit(3);
@@ -124,6 +165,8 @@ public sealed partial class M68000
         public bool A23 => AddressBit(23);
 
         // ---- the data bus: D15–D8 are the even byte, D7–D0 the odd one -------------------------
+        // "`D15–D8` = even byte, `D7–D0` = odd byte" (§8.1) — one level per lane, so a byte write's
+        // half of the word is readable here without asking the part which lane it used.
         public bool D0 => DataBit(0);
         public bool D1 => DataBit(1);
         public bool D2 => DataBit(2);
@@ -142,52 +185,81 @@ public sealed partial class M68000
         public bool D15 => DataBit(15);
 
         // ---- the strobes -----------------------------------------------------------------------
-        /// <summary>Address strobe: asserted from the cycle's assertion until its release record.</summary>
+        /// <summary>
+        /// "`AS`, `UDS`, `LDS` — address valid, upper byte, lower byte (all active low)" (§8.1).
+        /// Address strobe: asserted from the cycle's assertion until its release record.
+        /// </summary>
         public bool AS => Current().Asserted;
 
-        /// <summary>The even byte's data strobe: word cycles and even-address byte cycles.</summary>
+        /// <summary>
+        /// "`UDS`/`LDS` — which half of the 16 data lines this cycle uses" (§8.1).
+        /// The even byte's strobe: a word cycle uses both lanes, an even-address byte only this one.
+        /// </summary>
         public bool UDS => Current().Asserted && (Word || !OddLane);
 
-        /// <summary>The odd byte's data strobe: word cycles and odd-address byte cycles.</summary>
+        /// <summary>
+        /// "a byte access at $1000 asserts only UDS; at $1001 only LDS; a word asserts both" (§2).
+        /// The odd byte's strobe, the mirror of `UDS`: the page's own sentence, read off the control
+        /// word's size and lane bits.
+        /// </summary>
         public bool LDS => Current().Asserted && (Word || OddLane);
 
         // ---- control ---------------------------------------------------------------------------
-        /// <summary>The manual's `R/W` (tutorial §8.1), true for a write.</summary>
+        /// <summary>"`R/W` — 1 = read (device drives data), 0 = write (CPU drives data)" (§8.1).</summary>
         public bool RW => ControlBit(0x0100);
 
         /// <summary>
+        /// "`DTACK` — Data Transfer Acknowledge: \"this cycle is done\"" (§8.1).
         /// The slave has answered the cycle the pins are in; false once the cycle is released, because
         /// between cycles a handshake is not a level (the `S0`…`S7` window is #88's).
         /// </summary>
         public bool DTACK => Current().Released;
 
-        /// <summary>A bus error on that cycle; false between cycles, like <see cref="DTACK"/>.</summary>
+        /// <summary>
+        /// "`BERR` — Bus Error: abort this cycle" (§8.1).
+        /// A bus error on that cycle; false between cycles, like <see cref="DTACK"/>.
+        /// </summary>
         public bool BERR => Current().Released && Current().Faulted;
 
-        /// <summary>Halt: the part has stopped, which is the chip's own statement of the same fact.</summary>
+        /// <summary>
+        /// "`HALT` — the pin that stops the CPU at the end of the current bus cycle" (§0.4).
+        /// The chip's own halted latch, so the pin and the part say the same thing.
+        /// </summary>
         public bool HALT => _cpu._halted;
 
         /// <summary>
-        /// Reset: an input the reset network drives at power-on and an output to the peripherals, which
-        /// the <c>RESET</c> instruction asserts for 124 clocks (<c>rset2</c>…<c>rset5</c>). The level is
+        /// "pulses the `RESET` pin for 124 clocks to reset external devices; the CPU's own registers
+        /// are untouched" (§5.5).
+        /// An input the reset network drives at power-on and an output to the peripherals, which the
+        /// <c>RESET</c> instruction asserts for 124 clocks (<c>rset2</c>…<c>rset5</c>). The level is
         /// the wire's — the part's own drive is one of its records (owner's ruling on #92).
         /// </summary>
         public bool RESET => (_cpu.Engine.ValueAt(Wires.Reset, _cpu.Clock) & 1) != 0;
 
         /// <summary>
+        /// "One clock is 125 ns at 8 MHz" (§9).
         /// The CPU clock's phase, named by the generator (<see cref="Microcycle.PhaseAt"/>): high for
         /// <c>φ1</c>, the first clock of the microcycle, low for <c>φ2</c>.
         /// </summary>
         public bool CLK => Microcycle.PhaseAt(_cpu.Clock) == Microcycle.Phase.Phi1;
 
         // ---- the space -------------------------------------------------------------------------
+        // "`FC2–FC0` — `001` user data, `010` user program, `101` supervisor data, `110` supervisor
+        // program, `111` CPU space" (§8.1): three bits of the control word, which is also how the
+        // ST recognises the `FC`=111 IACK cycle.
         public bool FC0 => ControlBit(0x1000);
         public bool FC1 => ControlBit(0x2000);
         public bool FC2 => ControlBit(0x4000);
 
         // ---- the interrupt lines, as the System Control Unit drives them -----------------------
+        /// <summary>
+        /// "000 = 7, 001 = 6 … 111 = 0/none" (§7).
+        /// The level the wire carries, the three pins' number — read from the SCU's record rather than a level, because the pads are what the part samples at the boundary.
+        /// </summary>
         int Level => _cpu.Engine.ValueAt(Wires.Ipl, _cpu.Clock) & 0x7;
 
+        // "`IPL2–IPL0` — the level, active low" (§8.1): one level per pin, the three decoded from
+        // the wire the System Control Unit drives, and the part samples the group at the boundary.
         public bool IPL0 => (Level & 0x1) != 0;
         public bool IPL1 => (Level & 0x2) != 0;
         public bool IPL2 => (Level & 0x4) != 0;
@@ -197,26 +269,42 @@ public sealed partial class M68000
         // its **output**, and the unit's `G` is what drives it. `cpu-surface` asserts the member list,
         // never a member's value, so real levels behind the freeze move nothing (ADR 0019 §4).
 
-        /// <summary>Bus request — an input: the requesters' wired-OR, as the pin sees it.</summary>
+        /// <summary>
+        /// "`BR` is sampled every cycle" (§8.4).
+        /// Bus request — an input: the requesters' wired-OR, as the pin sees it.
+        /// </summary>
         public bool BR => _cpu.Grant.Br.Level;
 
-        /// <summary>Bus grant — an output: the arbitration unit's `G` (`BUS CONTROL`, ADR 0019 §4).</summary>
+        /// <summary>
+        /// "`BG` is granted at the end of the current bus cycle, not immediately" (§8.4).
+        /// Bus grant — an output: the arbitration unit's `G` (`BUS CONTROL`, ADR 0019 §4).
+        /// </summary>
         public bool BG => _cpu.Arbitration.Grant;
 
-        /// <summary>Bus grant acknowledge — an input: the new master's acknowledgement.</summary>
+        /// <summary>
+        /// "`BR`, `BG`, `BGACK` — request, grant, grant acknowledge" (§8.1).
+        /// Bus grant acknowledge — an input: the new master's acknowledgement.
+        /// </summary>
         public bool BGACK => _cpu.Grant.Bgack.Level;
 
-        /// <summary>The 6800 group's E: a level and nothing else — the owner's ruling.</summary>
+        /// <summary>
+        /// "`E`, `VPA`, `VMA` — peripheral clock and handshake (unused by the ST)" (§8.1).
+        /// The 6800 group's E: a level and nothing else — the owner's ruling.
+        /// </summary>
         public bool E => false;
 
-        /// <summary>VPA: in §8.1's list, no protocol behind it.</summary>
+        /// <summary>
+        /// "`VPA` / `VMA` / `E` — the 6800-peripheral handshake" (§0.5), which no ST part drives.
+        /// VPA: in §8.1's list, no protocol behind it.
+        /// </summary>
         public bool VPA => false;
 
-        /// <summary>VMA: as <see cref="VPA"/>.</summary>
+        /// <summary>"`VMA` is the output half of the same handshake (§0.5); nothing on this board drives it."</summary>
         public bool VMA => false;
     }
 
     /// <summary>
+    /// "The signals behind those five groups are named in the table that follows" (§0.6).
     /// The pads (ADR 0015 §1, §2). A nested type is a *place*, reached through this accessor — named
     /// <c>Pads</c> because C# will not let a member and a nested type carry one name (CS0102), and
     /// because the die calls this edge block the pads: `cpu.Pads.A1`, `cpu.Pads.DTACK`.
