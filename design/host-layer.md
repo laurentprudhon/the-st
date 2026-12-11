@@ -1,0 +1,194 @@
+# The host layer — a page, a server, and the projections between them
+
+**Status**: ruled in [#12](https://github.com/laurentprudhon/the-st/issues/12) (session of 2026-12-10), V1 scope.
+[ADR 0020](../docs/adr/0020-the-emulator-is-a-server-and-the-page-is-its-client.md) carries the invariants this
+document applies. The machine is untouched: everything here is host-side.
+
+**One sentence.** The emulator is a program that runs the machine and serves a web page; the page shows what it
+is given and sends back what a human did; **nothing crosses from the machine to the page**.
+
+## 1. Three platforms, four projects, one page
+
+| platform | machine | shell | page |
+|---|---|---|---|
+| Windows / Linux | `TheST.Machine` + `TheST.Emulator` | `TheST.Host` (net11.0): the CLI, the port, the WebSocket, the machine's lifecycle | `ui/` |
+| Web (later effort) | same two projects, published for `browser-wasm` | `TheST.Web`: the `[JSExport]` shim | `ui/`, byte for byte |
+
+- `TheST.Emulator` owns every platform-agnostic host concern: the machine host and its run loop, the
+  projections, the input translation, the resampler, the media store, the JSON shapes and the command set.
+- **`TheST.Host` is not a place for emulation.** It owns only what its platform makes possible: a socket, a
+  port, a process's lifetime, the page's files. (ADR 0016 §2's rule — *a line of code belongs to the lowest
+  layer that can own it* — applied to the third project's new job.)
+- `TheST.Web` exists only because the SDK differs (`Microsoft.NET.Sdk.WebAssembly` for the browser, not the Web
+  SDK), and it is thin **because the interface is the Emulator's**: a handful of exported functions that call
+  the same C# the server calls.
+- `ui/` is a directory of static files, not a project: plain HTML, CSS and JavaScript, no build step, no
+  framework, no dependency. Both shells publish it.
+- The page binds to `127.0.0.1` only. There is no authentication because there is no remote surface; that is a
+  property of the binding, not an assumption about the network.
+
+## 2. The seam
+
+The page owns a small interface; each shell implements it. V1's members:
+
+| member | direction | what it is |
+|---|---|---|
+| `frame` | server → page, **pushed** | the newest committed frame: a rect list and the pixels those rects carry |
+| `post` | page → server | keyboard, pointer and joystick events, each with the instant the page sent it |
+| `projection(kind)` | page → server, **pulled** | one pure function of one machine instant, answered as JSON |
+| `command(name, …)` | page → server | `power`, `pause`, `resume`, `reset`, `step-instruction`, `run-ticks`, `monitor`, `port0`, `port1`, `volume`, `disk-insert`, `disk-eject` |
+
+**The projection contract, which is what makes V2 additive:** every panel the page draws is a projection — a pure
+function of one machine instant, its own JSON shape, its own headless check. The frame is the only projection
+that is *pushed* (the machine commits it 49.92 times a second); the rest are *pulled*, at whatever rate a human
+looks. A new panel is a new projection plus its check, and **no transport changes**. The precedent is already on
+`main` three times over: `DriveViewProjection` (`check-view`), `ControllersViewProjection`
+(`check-input-view`), `FrameSnapshotProjection`.
+
+V1's projections: `screen-geometry`, `drive-views` (one per drive), `status`, `keyboard-table`,
+`machine-identity`.
+
+## 3. What crosses — the frame
+
+- **The pixels are RGBA8.** The Emulator expands the machine's committed 0RGB words by ×17 a channel (0…15 →
+  0…255, exact) and fixes alpha at 255. The layout is a named constant with a check, so the page asserts a
+  format rather than discovering one.
+- **The picture crosses whole.** The committed raster is 840 × 284 (colour) or 736 × 501 (mono) — 954 240 B and
+  1 474 944 B as RGBA8. The crop and the line doubling of §5 are *drawing* rules and stay in the page, so the
+  projection on the wire is exactly what the machine committed.
+- **Rectangles, against the last frame *sent*.** The backend keeps the frame it last transmitted, diffs the new
+  one against it and ships `{frame, firstTick, raster, rects[{x, y, w, h}], payload}`. Because the diff is
+  against what was *sent*, the one-slot mailbox's dropped frames cost nothing: the next message simply carries a
+  larger rectangle. A full-screen change is one rect covering the raster.
+- **The transport compresses; nothing else does.** RFC 7692 `permessage-deflate` with context takeover is
+  negotiated (browser support since Chrome 32 / Firefox 37 / Safari 9 / Edge 12; .NET's
+  `WebSocketDeflateOptions`, `ClientContextTakeover` and `ServerContextTakeover` default true, window bits 15).
+  The page therefore holds **no decoder and no mode byte** — the browser decompresses every message.
+- **Why rectangles, given the extension.** The negotiated window is 2¹⁵ = 32 768 B: **3.4% of one 954 240 B
+  frame, the bottom 9.75 rows.** Frame-scale similarity is out of its reach, which is also why a still screen
+  still measured 9 378 B under a per-message XOR. Measured on this host: a TOS-like desktop deflates 954 240 B
+  to 16 867 B in 0.26 ms; a 16-colour noise screen to 419 106 B in 3.07 ms (deflate codes runs, not distant
+  references). Rectangles are what keep the page's main thread from decompressing and blitting 954 KB fifty
+  times a second when only a cursor moved.
+- **Sound rides with its picture.** `BlockResampler`'s output for frame N is sent with frame N (one frame of
+  presentation latency, ADR 0018 §1).
+
+## 4. The run loop
+
+- **One frame per timer tick, at the machine's own period**: `Clocks.Frame` = 641 024 ticks = **20.032 ms
+  (49.9201 Hz)** colour, `Video.MonoFrameTicks` = 448 896 = **14.028 ms (71.286 Hz)** mono. There is no
+  50.000 Hz to hold: a host ticking at exactly 50 Hz fabricates one frame every 12.5 s. The machine's period is
+  the pace; the page's refresh is the *presentation*, and on a 60 Hz display 0.832 frames a tick is one picture
+  shown twice in six.
+- **The hand-off is a one-slot mailbox, latest wins.** A slow socket drops pictures and never stalls the machine.
+- **Pause** stops the timer; the page keeps the last committed picture and the projections answer for the
+  current instant. **Step** runs one instruction; **run-ticks** runs a span. A 68000 view's cycle stepping (V2)
+  is the same verb with a smaller span.
+- **Reset is the machine's own input** (register row M9's switch, `design/input-path.md` §6), while **power on,
+  power off and restart are lifecycle**: create the machine, load the boot image per ADR 0010, destroy it.
+- **The status bar's frame time is the backend's own measurement**, against 20.032 ms, shipped with the frame it
+  describes — never a number the page computes from its own clock.
+
+## 5. The screen — the rule, as one function
+
+`ScreenGeometry.For(raster, monitor, availableHeight, availableWidth)` is a pure function; its output is the whole
+of this section, and `check-geometry` asserts it.
+
+1. **Fix the cell.** Colour: repeat each line twice (840 × 284 → 840 × 568). Mono: unchanged (its cells are
+   already 1.0095 : 1).
+2. **Fix the frame.** Take the smaller border on each axis, size the window to `2 × that border + the picture`,
+   let the monitor's area set the other axis, and slide the picture until every border shown is equal. The
+   narrower constraint wins where the buffer's width binds.
+3. **Scale by an integer**: `Z` is the largest multiple that fits the available space; both axes multiply by the
+   same `Z`, so no pixel is ever resampled.
+
+| | colour (SC1224, 216 × 160 mm) | mono (SM124, 210 × 130 mm) |
+|---|---|---|
+| committed buffer | 840 × 284 words | 736 × 501 words |
+| picture in it | 640 × 200 at columns 100–739, rows 39–238 | 640 × 400 at columns 16–655, rows 66–465 |
+| ① after the doubling | 840 × 568 | 736 × 501 |
+| ② window | **750 × 556** (borders 55 columns, 78 rows) | **672 × 416** (borders 16 columns, 8 rows) |
+| area aspect | 1.3489 : 1 | 1.6154 : 1 |
+| cells | 0.2880 × 0.2878 mm | 0.3125 × 0.3125 mm |
+| cropped | 90 columns, 12 rows (all from the bottom) | 64 columns (right), 85 rows (58 above, 27 below) |
+| ③ zoom | 750Z × 556Z | 672Z × 416Z |
+
+**Two residuals, recorded rather than hidden.** (a) The colour picture is drawn 180.2 × 112.7 mm where the
+SC1224 shows 164.5 × 112.6 — **9.53% wider**, the arithmetic of 2 against the true 2.1909; it is the VGA
+line-doubling look and reads as a monitor whose H size is set a little tight. (b) The mono picture is drawn
+**4.8% smaller** than the tube's area (0.3125 mm a cell instead of 0.3281), because §5.1 of `video.md` puts the
+mono border outside the 210 × 130 mm and this window brings 16 columns and 8 rows of it inside.
+
+**The pointer.** Capture begins when the pointer enters the display area and ends when it leaves (§6). The scale
+follows the mode: a low-res pixel is 2Z × 2Z host pixels, a medium-res one **Z × 2Z** (its own 0.46 : 1 cell,
+faithfully), the mono picture Z × Z. `counts += Δhost / scale` with the fraction carried, per axis
+(ADR 0017 §3.4, amended).
+
+## 6. Input
+
+- **The keyboard is per character, not per key** (ADR 0017 §3.1): the host's `KeyboardEvent.key` is the
+  character the image's table is indexed by, and the block (AltGr, dead keys, layout) is what the event carries.
+  V1 needs no key-code table of its own — the browser hands the page the resolved character, which is exactly
+  what the seam's `post` wants.
+- **The keyboard table is a projection** of the loaded image's table, rendered as the owner asked: the STE keys
+  on one row, the host's keys beneath, each direct mapping in its own column.
+- **Port 0 is mouse or one joystick; port 1 is nothing or one joystick.** The mouse is a device that can be
+  displaced, not an assumption (ADR 0017 §3.7, amended). Capture and the pointer apply only while it is plugged.
+- Losing focus sends a break, so no key is stuck down.
+
+## 7. Sound
+
+- The page's hello carries its `AudioContext` rate; `BlockResampler` is built with it (44 100 or 48 000). A
+  reconnect re-creates it, so a reconnect costs one click.
+- The ring is the page's (`AudioWorklet`); the Emulator only resamples, applies the **master gain** (the volume
+  slider: the analog tail, ADR 0018 §2 — the program's own LMC volume still works beneath it) and ships the PCM.
+- Frame N's PCM plays with frame N's picture.
+
+## 8. The page, V1
+
+Four regions, as the owner specified them: **the command bar** (power on/off, pause/restart, reset | colour or
+mono monitor, port 0, port 1 | volume); **the main area** (the screen scaled by §5, and the two drive selectors,
+each showing the inserted disk's name or empty); **the keyboard table**; **the status bar** (`the-st` version,
+1040 STE, TOS version, frame generation time against 20.032 ms, disk activity, track/sector).
+
+`canvas` 2D with `imageSmoothingEnabled = false`, one `putImageData` per rect, one `drawImage` per integer zoom.
+No framework, no bundler, no dependency; the page's only library is the browser.
+
+## 9. Disks
+
+The store owns a directory. A file the user picks is **uploaded as bytes** and spooled there; the selector lists
+the store; an inserted disk's write-back and its `.wpt` land in the spool beside the spooled copy. **No page
+names a host path** — the leak ADR 0016 §context names ("a disk loaded through a hidden global path") is closed
+by construction. Updating the user's own file is an explicit export, not a side effect. The WASM build has no
+filesystem, so this is the only insert path both platforms can share — which is why it is the seam's one verb.
+
+## 10. Checks
+
+| row | what it asserts |
+|---|---|
+| **H1** | the 0RGB → RGBA8 expansion: a known word becomes the known four bytes, and alpha is 255 |
+| **H2** | the rectangle diff: two buffers become the expected rect list, including the no-change and full-change cases |
+| **H3** | `ScreenGeometry`: §5's table for both tubes and several `Z`, plus the equal-border and aspect invariants |
+| **H4** | the protocol round trip against a fake transport: a recorded session of commands, projections and frames decodes to the same values |
+| **M1** | unchanged and still manual: the owner boots it in the browser and looks at the GEM desktop (`design/validation.md` §5) |
+
+## 11. Not V1
+
+V2's tabs and step-by-step control (the projection contract is what admits them); V3's catalogue (a separate
+effort over `the-st-software`, and the same store); the WASM build itself (a later effort the seam admits, per
+the map's amendment); breakpoints (a machine-side hook nobody has designed); the disassembler (an Emulator
+concern with no function yet — `M68000.Decode.cs` decodes, nothing disassembles); the memory explorer.
+
+## 12. Falsifiers
+
+- **The seam is wrong** the day a new panel forces a change to the page's transport instead of adding a
+  projection and its check (ADR 0020 §2's falsifier).
+- **The scaling rule reopens only its line repetition** if a title or a geometry check shows the documented
+  picture geometry is needed: 2.1909 instead of 2, i.e. rows of 2 and 3 device pixels distributed
+  deterministically. Nothing else in §5 moves.
+- **The rectangle is not needed** if a measurement shows the page can decompress and blit a full frame inside
+  its own budget on the slowest target machine; then the frame message collapses to one rect.
+- **The timer is wrong** if the status bar's frame time approaches 20.032 ms from below on a machine that plays
+  nothing — that is the run loop, not the display, and it is ADR 0019's problem, not this one's.
+- **`permessage-deflate` is not enough** (too slow, or too weak on this content) → Q8's payload deflate returns
+  as one extra byte of header, with no message change.

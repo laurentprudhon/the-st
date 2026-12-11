@@ -86,6 +86,17 @@ segment of every type's namespace is the layer. There is no `TheST` namespace th
 than one layer; a sub-namespace is the layer plus an area (`TheST.Machine.Chips`,
 `TheST.Emulator.Media`, `TheST.WindowsHost.Input`), never a second product name.
 
+> **Amended — 2026-12-10 ([#12](https://github.com/laurentprudhon/the-st/issues/12), ADR 0020).** The third
+> project is not `TheST.WindowsHost` and it is not Windows-only. It is **`TheST.Host`** (`src/TheST.Host/`,
+> `net11.0`, the Web SDK): the CLI, the port, the WebSocket and the page's files — nothing else. A fourth
+> project, **`TheST.Web`** (`src/TheST.Web/`, `browser-wasm`, the WebAssembly SDK), carries the compile-time
+> shim that exposes the same Emulator interface to the page; and the page itself is **`ui/`**, a directory of
+> static files, not a project. The rule that survives verbatim is §2's: *a line of code belongs to the lowest
+> layer that can own it* — which is now also the reason **the server owns no emulation** and the browser shell
+> owns no state: *a shell may own only what its platform makes possible — a socket, a port, a process, the page's
+> files.* The owner's instruction to keep the host *"as small as possible"* is satisfied structurally: the
+> machine's lifecycle, the run loop, the projections, the resampler and the media store are all Emulator code.
+
 The tools are **not** product layers and stay where they are:
 
 | tool | directory | namespace | references | why it may reference what it does |
