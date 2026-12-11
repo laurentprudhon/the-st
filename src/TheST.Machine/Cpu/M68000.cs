@@ -105,13 +105,17 @@ public sealed partial class M68000 : Chip
     readonly ValueLog _mdLog;
     readonly ValueLog _iplLog;
 
-    /// <summary>The grant chain's nets (ADR 0019 §2): the unit's two inputs and its one output.</summary>
+    /// <summary>
+    /// "BR, BG, BGACK — request, grant, grant acknowledge" (§8.1).
+    /// The grant chain's nets (ADR 0019 §2): the unit's two inputs and its one output.
+    /// </summary>
     internal BusGrant Grant { get; }
 
     /// <summary>The `BG` level this part last drove — the record is the edge, never a repeated level.</summary>
     bool _bgDriven;
 
     /// <summary>
+    /// "No other register is defined by reset; software must not assume zeros" (§11).
     /// The core, with the grant chain it is wired to. A bench that boots no machine passes none: then
     /// the core holds a chain nothing drives, which is the corpus's own condition (a single step has no
     /// requester), and its `BR`/`BGACK` pins read false for the whole run.
@@ -128,6 +132,7 @@ public sealed partial class M68000 : Chip
     }
 
     /// <summary>
+    /// "BR is sampled every cycle" (§8.4).
     /// Takes the unit's inputs off the wires and gives it clock edges, then publishes `BG` if the
     /// grant's level moved. The engine has no sub-tick clock, so one resume stands for one falling
     /// edge: two samples make an input valid (Figure 5-17) and the second of them decides, which is
@@ -146,7 +151,10 @@ public sealed partial class M68000 : Chip
         PublishGrant();
     }
 
-    /// <summary>The unit's two inputs are the nets' levels — its pins, read where the chain lands.</summary>
+    /// <summary>
+    /// "BR, BG, BGACK — request, grant, grant acknowledge" (§8.1).
+    /// The unit's two inputs are the nets' levels — its pins, read where the chain lands.
+    /// </summary>
     void PinsToUnit()
     {
         Arbitration.Br = Grant.Br.Level;
@@ -154,6 +162,7 @@ public sealed partial class M68000 : Chip
     }
 
     /// <summary>
+    /// "BG is granted at the end of the current bus cycle, not immediately" (§8.4).
     /// `BG` is an output on a wire: the grant's **edge** is the record. A release is as much of a
     /// crossing as an assertion — it is what returns the bus — so both are written, one record each.
     /// </summary>
@@ -169,6 +178,7 @@ public sealed partial class M68000 : Chip
     }
 
     /// <summary>
+    /// "the CPU finishes the current cycle, releases the bus and waits; on release it reruns the interrupted cycle" (§8.4).
     /// The bus's return: a cycle may not begin while the part has granted the bus away — `AS` stays
     /// negated until the acknowledge is negated (ADR 0019 §4). Each wire edge is one resume and one
     /// pair of samples; the wait ends when the unit is `top` again. It is only ever entered when a
@@ -194,6 +204,10 @@ public sealed partial class M68000 : Chip
         }
     }
 
+    /// <summary>
+    /// "BR is sampled every cycle" (§8.4).
+    /// The wire's last record's sequence number — the token a wait is armed against, so an edge that lands between two looks is not missed.
+    /// </summary>
     long LastSeq(Channel wire)
     {
         ValueLog log = Engine.Log(wire);
@@ -208,6 +222,10 @@ public sealed partial class M68000 : Chip
     // A register is 32 bits (ADR 0015 §3): a word write leaves the high half standing, a byte write the
     // rest of the low half.
 
+    /// <summary>
+    /// "arithmetic, shifting, BCD, division, bit numbers" (§1.1).
+    /// One data register, and `D1`–`D7` below are the page's own list: a whole 32-bit cell, handed over unchanged.
+    /// </summary>
     public uint D0 { get => _d[0]; set => _d[0] = value; }
     public uint D1 { get => _d[1]; set => _d[1] = value; }
     public uint D2 { get => _d[2]; set => _d[2] = value; }
@@ -217,6 +235,10 @@ public sealed partial class M68000 : Chip
     public uint D6 { get => _d[6]; set => _d[6] = value; }
     public uint D7 { get => _d[7]; set => _d[7] = value; }
 
+    /// <summary>
+    /// "addresses, counters, base registers" (§1.1).
+    /// One address register of `A0`–`A6`; `A7` is the stack pointer's own member, so this group stops at six.
+    /// </summary>
     public uint A0 { get => _a[0]; set => _a[0] = value; }
     public uint A1 { get => _a[1]; set => _a[1] = value; }
     public uint A2 { get => _a[2]; set => _a[2] = value; }
@@ -225,7 +247,11 @@ public sealed partial class M68000 : Chip
     public uint A5 { get => _a[5]; set => _a[5] = value; }
     public uint A6 { get => _a[6]; set => _a[6] = value; }
 
-    /// <summary>A7 is the live stack pointer — <c>SSP</c> in supervisor mode, <c>USP</c> in user mode (§1.3).</summary>
+    /// <summary>
+    /// "the stack pointer, SP — whichever of two hidden pointers is current" (§0.2).
+    /// A7 is the live one — <c>SSP</c> in supervisor mode, <c>USP</c> in user mode (§1.3) — and the
+    /// getter and setter are the only place the mode picks which cell a write lands in.
+    /// </summary>
     public uint A7
     {
         get => Supervisor ? _ssp : _usp;
@@ -249,42 +275,116 @@ public sealed partial class M68000 : Chip
     /// </summary>
     public uint PC { get => _au; set => _au = value; }
 
-    /// <summary>SR, whole (§1.1); the bits the manual leaves undefined read back zero because nothing sets them.</summary>
+    /// <summary>
+    /// "flags, interrupt mask, mode, trace" (§1.1).
+    /// SR, whole (§1.1); the bits the manual leaves undefined read back zero because nothing sets them.
+    /// </summary>
     public ushort SR { get => _sr; set => _sr = value; }
 
-    /// <summary>CCR — the low five bits of SR (§0.1, §1.2).</summary>
+    /// <summary>
+    /// "condition code register: the low byte of SR, holding X N Z V C" (§0.1).
+    /// CCR — the low five bits of SR (§0.1, §1.2).
+    /// </summary>
     public byte CCR { get => (byte)(_sr & 0x1F); set => _sr = (ushort)((_sr & ~0x1F) | (value & 0x1F)); }
 
+    /// <summary>
+    /// "Both are full 32-bit registers; only one is reachable as A7 at a time" (§1.3).
+    /// The user stack, hidden while `S`=1 — §1.3's other name for `A7`.
+    /// </summary>
     public uint USP { get => _usp; set => _usp = value; }
+    /// <summary>
+    /// "Both are full 32-bit registers; only one is reachable as A7 at a time" (§1.3).
+    /// The supervisor stack, hidden while `S`=0 — the one an exception entry pushes on.
+    /// </summary>
     public uint SSP { get => _ssp; set => _ssp = value; }
 
+    /// <summary>
+    /// "X N Z V C, bits 4–0 — the flags of §0.1" (§1.2).
+    /// A bit of `SR` as a level, with no field of its own: the mask names the bit, and every flag and mode member reads through here.
+    /// </summary>
     bool Bit(int mask) => (_sr & mask) != 0;
+    /// <summary>
+    /// "only partly written by ANDI/ORI/EORI to SR" (§1.2).
+    /// Its write half: the mask's bit is set or cleared and every other bit of `SR` stands.
+    /// </summary>
     void SetBit(int mask, bool value) => _sr = (ushort)(value ? _sr | mask : _sr & ~mask);
 
-    /// <summary>Trace (§1.2).</summary>
+    /// <summary>
+    /// "after the next instruction, exception 9 (vector $24) is taken" (§1.2).
+    /// Trace (§1.2).
+    /// </summary>
     public bool T { get => Bit(0x8000); set => SetBit(0x8000, value); }
 
-    /// <summary>Supervisor (§1.2).</summary>
+    /// <summary>
+    /// "A7 becomes SSP; privileged instructions are allowed" (§1.2).
+    /// Supervisor (§1.2).
+    /// </summary>
     public bool S { get => Bit(0x2000); set => SetBit(0x2000, value); }
 
+    /// <summary>
+    /// "interrupts of level ≤ mask are ignored; 7 is never ignored" (§1.2).
+    /// The mask's top bit; `I1` and `I0` complete §1.2's field, and `InterruptMask` is the number it makes.
+    /// </summary>
     public bool I2 { get => Bit(0x0400); set => SetBit(0x0400, value); }
+    /// <summary>
+    /// "interrupts of level ≤ mask are ignored" (§1.2).
+    /// The mask's middle bit — level *L* is taken only if *L* > mask (§0.4).
+    /// </summary>
     public bool I1 { get => Bit(0x0200); set => SetBit(0x0200, value); }
+    /// <summary>
+    /// "interrupts of level ≤ mask are ignored" (§1.2).
+    /// The mask's low bit, the last of the three the comparison reads.
+    /// </summary>
     public bool I0 { get => Bit(0x0100); set => SetBit(0x0100, value); }
 
+    /// <summary>
+    /// "a copy of the carry that survives the instruction, so ADD, ADDX, ADDX… can chain over multi-word numbers" (§0.1).
+    /// The extend bit — the one the chain forms read, and the only flag `X`'s siblings do not share.
+    /// </summary>
     public bool X { get => Bit(0x0010); set => SetBit(0x0010, value); }
+    /// <summary>
+    /// "sign of the result" (§0.1).
+    /// The result's top bit, as the width of the operation defines it.
+    /// </summary>
     public bool N { get => Bit(0x0008); set => SetBit(0x0008, value); }
+    /// <summary>
+    /// "result is all zeros" (§0.1).
+    /// Set when the masked result is zero; the chain forms only ever clear it (§5.2).
+    /// </summary>
     public bool Z { get => Bit(0x0004); set => SetBit(0x0004, value); }
+    /// <summary>
+    /// "1 when a signed result does not fit: two positives gave a negative, or two negatives gave a positive" (§0.1).
+    /// The overflow flag, computed from the operands' and the result's signs.
+    /// </summary>
     public bool V { get => Bit(0x0002); set => SetBit(0x0002, value); }
+    /// <summary>
+    /// "1 when an unsigned add carried out of the top bit, or a subtract borrowed into it" (§0.1).
+    /// The carry flag — the unsigned test, and the half of the adder's answer `Bcc` reads.
+    /// </summary>
     public bool C { get => Bit(0x0001); set => SetBit(0x0001, value); }
 
-    /// <summary>The S bit as the core reads it everywhere (the manual's <c>S</c>, §1.2).</summary>
+    /// <summary>
+    /// "the privileged mode (S=1 in SR), where instructions that touch machine control state are allowed" (§0.2).
+    /// The S bit as the core reads it everywhere (the manual's <c>S</c>, §1.2).
+    /// </summary>
     bool Supervisor => S;
 
-    /// <summary>The interrupt mask as a number — I2:I1:I0 (§1.2), for the level comparison only.</summary>
+    /// <summary>
+    /// "interrupts of level ≤ mask are ignored: level L is taken only if L > mask" (§0.4).
+    /// The interrupt mask as a number — I2:I1:I0 (§1.2), for the level comparison only.
+    /// </summary>
     int InterruptMask => (I2 ? 4 : 0) | (I1 ? 2 : 0) | (I0 ? 1 : 0);
 
+    /// <summary>
+    /// "only one is reachable as A7 at a time" (§1.3).
+    /// A register by number, with 7 resolving to the live `A7` — the one case where the number alone does not name a cell.
+    /// </summary>
     uint GetA(int index) => index == 7 ? A7 : _a[index];
 
+    /// <summary>
+    /// "A mode switch copies nothing — it renames A7" (§1.3).
+    /// The write half: index 7 goes through `A7`, so the write lands in the stack pointer the mode selects.
+    /// </summary>
     void SetA(int index, uint value)
     {
         if (index == 7)
@@ -316,6 +416,8 @@ public sealed partial class M68000 : Chip
     /// </para>
     ///
     /// <para>
+    /// "a microinstruction costs two clocks" (§6.1).
+    ///
     /// <b>The charge is a floor, and the bus stretches it</b> (`m68000-silicon-implementation.md`
     /// §6.1): a microword is one microcycle — two clocks — and one that must complete a bus operation
     /// is four. A <b>wait state</b> does not cost a counter of its own: the sequencer holds the
@@ -363,12 +465,28 @@ public sealed partial class M68000 : Chip
     /// <summary>The bits a 68000 stores in its status register: T, S, I2–I0 and the condition codes.</summary>
     const ushort DefinedSr = 0xA71F;
 
+    /// <summary>
+    /// "size: 01 = byte, 11 = word, 10 = long" (§4).
+    /// The width the encode field names, in bits — the arithmetic every mask and sign test below is built on.
+    /// </summary>
     int SizeBits(int size) => size == 0 ? 8 : size == 1 ? 16 : 32;
 
+    /// <summary>
+    /// "two's complement — how signed integers are stored: −n is 2^width − n" (§0.1).
+    /// The width's low mask, so a result is cut to the operand's own size before any flag is set.
+    /// </summary>
     uint SizeMask(int size) => size == 0 ? 0xFFu : size == 1 ? 0xFFFFu : 0xFFFFFFFFu;
 
+    /// <summary>
+    /// "sign extension — widening a value by copying its top bit into the new high bits" (§0.1).
+    /// That top bit itself, which is the bit `N` and every sign test read.
+    /// </summary>
     int SignBit(int size) => size == 0 ? 0x80 : size == 1 ? 0x8000 : unchecked((int)0x80000000u);
 
+    /// <summary>
+    /// "sign extension: $FF as a byte becomes $FFFF as a word, so −1 stays −1" (§0.1).
+    /// The operand as a signed number in its own width, for the tests that need a magnitude rather than a bit pattern.
+    /// </summary>
     long Signed(uint value, int size) => size switch
     {
         0 => (sbyte)(value & 0xFF),
@@ -376,6 +494,10 @@ public sealed partial class M68000 : Chip
         _ => (int)value,
     };
 
+    /// <summary>
+    /// "N Z, V C=0" (§5.3).
+    /// The logic group's flags (`AND`/`OR`/`EOR`/`NOT`/`TST`): `N` and `Z` from the result, `V` and `C` cleared, and `X` left standing.
+    /// </summary>
     void SetLogicFlags(uint result, int size)
     {
         uint mask = SizeMask(size);
@@ -385,6 +507,10 @@ public sealed partial class M68000 : Chip
         if ((result & (uint)SignBit(size)) != 0) _sr |= FlagN;
     }
 
+    /// <summary>
+    /// "N = top bit of the result" (§5.2).
+    /// An add's five flags from one pass: `C`/`X` out of the top bit, `V` from the signs, `N`/`Z` from the result.
+    /// </summary>
     void SetAddFlags(uint source, uint destination, uint result, int size)
     {
         uint mask = SizeMask(size);
@@ -400,6 +526,10 @@ public sealed partial class M68000 : Chip
         if (result < destination || result < source) _sr |= (ushort)(FlagC | FlagX);
     }
 
+    /// <summary>
+    /// "1 when an unsigned add carried out of the top bit, or a subtract borrowed into it" (§0.1).
+    /// The subtract's mirror: `C`/`X` is the borrow, and `V` is set when the operands' signs agree and the result's sign is the wrong one.
+    /// </summary>
     void SetSubFlags(uint source, uint destination, uint result, int size)
     {
         uint mask = SizeMask(size);
@@ -416,6 +546,7 @@ public sealed partial class M68000 : Chip
     }
 
     /// <summary>
+    /// "ADDX, SUBX, NEGX, ABCD and SBCD never set Z — they only clear it when the result is non-zero" (§5.2).
     /// <c>ADDX</c>/<c>SUBX</c> flags: N, V, C and X as for a plain add or subtract, and <b>Z only ever
     /// cleared, never set</b> — Motorola's rule, so that a multi-precision chain reports the whole
     /// result rather than its last limb. The corpus pins it: a byte sum that comes out zero leaves Z
@@ -466,6 +597,7 @@ public sealed partial class M68000 : Chip
     }
 
     /// <summary>
+    /// "computes Dn − source and keeps only the flags" (§5.2).
     /// A comparison's flags: N, Z, V and C as a subtraction, and X untouched (CMP, CMPA, CMPM).
     /// </summary>
     void SetCompareFlags(uint source, uint destination, uint result, int size)
@@ -499,6 +631,10 @@ public sealed partial class M68000 : Chip
     int _postIncrementReg = -1;
     uint _postIncrementFrom;
 
+    /// <summary>
+    /// "An, then An += 1/2/4 by size" (§3).
+    /// Remembers the register and its value before a post-increment's access, so a fault can put it back (`SettlePostIncrement`).
+    /// </summary>
     void PostIncremented(int reg, uint from)
     {
         _postIncrementReg = reg;
@@ -506,6 +642,7 @@ public sealed partial class M68000 : Chip
     }
 
     /// <summary>
+    /// "An address error beats the instruction's own effect: it is raised when the access is attempted, so the instruction never completes" (§6.2).
     /// Puts a post-incremented register back when the access did not land — for **every** instruction,
     /// which is the hardware's rule and the one ruling #72 settled: the 68000 does not move `An` on a
     /// faulting word `(An)+` access, while MAME's scripts commit the increment before the read (T2:
@@ -544,6 +681,7 @@ public sealed partial class M68000 : Chip
     }
 
     /// <summary>
+    /// "001 user data, 010 user program, 101 supervisor data, 110 supervisor program, 111 CPU space" (§8.1).
     /// The class's function code (tutorial §8.1): `FC2–FC0`. The supervisor bit is the mode the core is
     /// in at the cycle, so the same class yields 6/5 in supervisor mode and 2/1 in user mode.
     /// </summary>
@@ -555,6 +693,7 @@ public sealed partial class M68000 : Chip
     };
 
     /// <summary>
+    /// "address, FC and R/W driven and valid" (§8.2).
     /// One bus cycle (ADR 0009 §1): the assertion record, the subscription to the answer, the stack
     /// sample, the release. The core advances to the answering instant because the engine sets its
     /// clock there when it resumes it.
@@ -616,6 +755,10 @@ public sealed partial class M68000 : Chip
         return true;
     }
 
+    /// <summary>
+    /// "S7 — strobes negated, cycle over" (§8.2).
+    /// The release: the answer is read at the answer wire's own instant, the fault is booked, and the result goes back to the caller.
+    /// </summary>
     BusResult EndCycle(uint address, bool isWrite, ushort writeData, AccessClass access)
     {
         bool isProgram = access == AccessClass.Program;
@@ -659,6 +802,7 @@ public sealed partial class M68000 : Chip
     }
 
     /// <summary>
+    /// "A slave may stretch a cycle by any number of whole clocks: that is how the ST's GLUE and MMU serve slow ROM, and how an absent device becomes a bus error instead of a hang" (§8.2).
     /// One bus access: the cycle asserts, waits for the answer's own instant, and releases. The four
     /// clocks an access costs are the caller's state to spend — a bus cycle spans two microcycles
     /// (<see cref="Microcycle"/>), and this method neither charges nor counts them; the wait is the
@@ -685,6 +829,10 @@ public sealed partial class M68000 : Chip
 
     // ---- memory helpers: direct leaf awaits (no extra Cycle wrapper frame!) -----------------
 
+    /// <summary>
+    /// "read: device drives, latched at end of S6" (§8.2).
+    /// One read, and the bus is the part's to own: a grant outstanding returns it first, then the cycle asserts, waits and releases.
+    /// </summary>
     async SimTask<ushort> ReadCycleAsync(uint address, int size, int pcAdvance)
     {
         // the bus is owned in turns: AS stays negated while a grant is out (ADR 0019 §4)
@@ -709,6 +857,10 @@ public sealed partial class M68000 : Chip
         return result.Data;
     }
 
+    /// <summary>
+    /// "a byte access at $1000 asserts only UDS; at $1001 only LDS; a word asserts both" (§2).
+    /// The byte form of the same read: one lane, so the address's low bit decides which half of the data lines the slave drives.
+    /// </summary>
     async SimTask<byte> ReadByteCycleAsync(uint address)
     {
         // the bus is owned in turns: AS stays negated while a grant is out (ADR 0019 §4)
@@ -727,6 +879,10 @@ public sealed partial class M68000 : Chip
         return (byte)EndCycle(address, false, 0, AccessClass.Data).Data;
     }
 
+    /// <summary>
+    /// "the transfer: data latched (read) or driven (write)" (§8.2).
+    /// The write form: the same ownership rule, then the part drives the lanes the size names.
+    /// </summary>
     async SimTask WriteCycleAsync(uint address, int size, ushort value)
     {
         // the bus is owned in turns: AS stays negated while a grant is out (ADR 0019 §4)
@@ -745,10 +901,22 @@ public sealed partial class M68000 : Chip
         EndCycle(address, true, value, AccessClass.Data);
     }
 
+    /// <summary>
+    /// "one word cycle, both lanes" (§2).
+    /// A word read as the size-1 case of `ReadCycleAsync`, with no PC advance — a data operand's own access.
+    /// </summary>
     SimTask<ushort> ReadWordAsync(uint address) => ReadCycleAsync(address, 1, 0);
 
+    /// <summary>
+    /// "one byte, on one lane" (§2).
+    /// A byte read, forwarded so a caller names a width and not a cycle.
+    /// </summary>
     SimTask<byte> ReadByteAsync(uint address) => ReadByteCycleAsync(address);
 
+    /// <summary>
+    /// "two word cycles: $1000 then $1002" (§2).
+    /// The page's long is the pair, high word first; a fault on the high half stops the pair exactly where the hardware does.
+    /// </summary>
     async SimTask<uint> ReadLongAsync(uint address)
     {
         ushort high = await ReadWordAsync(address);
@@ -757,10 +925,22 @@ public sealed partial class M68000 : Chip
         return ((uint)high << 16) | low;
     }
 
+    /// <summary>
+    /// "a word asserts both" (§2).
+    /// A word write — the size-1 case of `WriteCycleAsync`, and the shape `MOVEM`'s walk spends once per register.
+    /// </summary>
     SimTask WriteWordAsync(uint address, ushort value) => WriteCycleAsync(address, 1, value);
 
+    /// <summary>
+    /// "which half of the data bus a byte travels on: an even address uses D15–D8, an odd one D7–D0" (§0.5).
+    /// A byte write: the lane is the address's low bit, and the control word's own `odd` bit says so.
+    /// </summary>
     SimTask WriteByteAsync(uint address, byte value) => WriteCycleAsync(address, 0, value);
 
+    /// <summary>
+    /// "a long access is two word cycles, high word first" (§8.3).
+    /// The long write is that pair; a fault on the first word stops the second.
+    /// </summary>
     async SimTask WriteLongAsync(uint address, uint value)
     {
         await WriteWordAsync(address, (ushort)(value >> 16));
@@ -771,6 +951,7 @@ public sealed partial class M68000 : Chip
     // ---- the instruction stream: the prefetch queue of ADR 0009 §4 -------------------------
 
     /// <summary>
+    /// "The CPU fetches instruction words ahead of executing them and holds two in a small queue" (§1.4).
     /// The pipeline's prefetch: the next word, read <em>now</em> — inside an idle clock of the
     /// instruction's own body — instead of when the instruction next consumes a word.
     /// One read at the adder, and the adder moves with it (#195): the queue's slot is then full, so the
@@ -817,6 +998,7 @@ public sealed partial class M68000 : Chip
     }
 
     /// <summary>
+    /// "010 user program, 110 supervisor program" (§8.1).
     /// One read of the instruction stream: program space, so the bus records FC 6 in supervisor mode
     /// and FC 2 in user mode — never the data codes a fetch-on-demand core used for the same cycle.
     /// A fault here is a <em>fetch</em> fault (<see cref="_faultIsFetch"/>), which is what the frame's
@@ -852,6 +1034,7 @@ public sealed partial class M68000 : Chip
     }
 
     /// <summary>
+    /// "PC always points at the next word to be fetched, not at the instruction being executed" (§1.4).
     /// The next instruction word: the queue's head, with the word behind it refilled by one read, so an
     /// instruction performs exactly its own word count of fetches (Cwik's rule: one word fetches once
     /// at <c>pc + 4</c>, four words fetch four times).
@@ -905,6 +1088,7 @@ public sealed partial class M68000 : Chip
     }
 
     /// <summary>
+    /// "the address pushed by an exception is the address of the instruction after the one running" (§1.4).
     /// The three closing steps (Cwik): <c>IRC → IR</c>, one fetch into <c>IRC</c>, <c>IR → IRD</c>. One
     /// read per instruction, so the queue is a word ahead when the next opcode is decoded, and the
     /// address a frame saves has already moved to the word the instruction has not consumed.
@@ -993,6 +1177,7 @@ public sealed partial class M68000 : Chip
     }
 
     /// <summary>
+    /// "an instruction's length is not fixed: one opcode plus 0–2 extension words per operand that needs one" (§4).
     /// The closing steps of a plain <c>MOVE</c> whose destination was an absolute long: that address
     /// took the queue whole, so nothing in <c>IRD</c>/<c>IR</c> belongs to the next opcode and the
     /// shift above would hand the decoder the address's own low word. The reference refills twice
@@ -1036,6 +1221,7 @@ public sealed partial class M68000 : Chip
     }
 
     /// <summary>
+    /// "read-modify-write (RMW) — an instruction that reads a memory operand, computes, writes it back: two bus cycles at one address" (§0.3).
     /// The instruction's prefetch class (ADR 0009 §4): 0 = the trailing fetch is issued <em>before</em>
     /// the final write, 1 = after it. The corpus pins which is which — a plain <c>MOVE</c> into
     /// <c>-(An)</c> has its trailing fetch before the write, every other instruction after it.
@@ -1060,6 +1246,7 @@ public sealed partial class M68000 : Chip
     }
 
     /// <summary>
+    /// "#imm is a read like any other: it costs a bus cycle, and a long immediate costs two words" (§3).
     /// The instruction's trailing fetch: the one read that keeps the queue a word ahead. It is issued
     /// once per instruction, before the write for class 0 and at the closing steps otherwise; a fault
     /// that comes first cancels it, and the corpus's traces count exactly that difference.
@@ -1107,6 +1294,7 @@ public sealed partial class M68000 : Chip
     }
 
     /// <summary>
+    /// "branch — a jump: the instruction replaces the PC instead of falling through to the next one" (§0.4).
     /// A jump, a branch, an <c>RTE</c>/<c>RTR</c> or an exception entry does not carry the old words
     /// across the boundary: it refills the queue at its target, two fetches, which is what every
     /// handler entry in the corpus's traces shows (`r fc6 target`, `n 2`, `r fc6 target + 2`). The
@@ -1186,6 +1374,7 @@ public sealed partial class M68000 : Chip
     }
 
     /// <summary>
+    /// "a branch displacement is measured from the END of the branch instruction" (§5.5).
     /// A control transfer's refill with the target's word already in hand: the listing's <c>b</c> and
     /// <c>mmrw3</c> — <c>m_pc = m_au</c>, then the fetch that lands the queue a word ahead — where the
     /// script's own last state was the target's read (<c>bbci3</c> for <c>JMP</c>, <c>jsrd3</c> for
@@ -1212,6 +1401,10 @@ public sealed partial class M68000 : Chip
         _au = target + 4;
     }
 
+    /// <summary>
+    /// "a long immediate costs two words" (§3).
+    /// Two fetches from the queue's head, high word first — what a long extension word costs the stream.
+    /// </summary>
     async SimTask<uint> FetchLongAsync()
     {
         uint high = await FetchAsync();
@@ -1221,6 +1414,7 @@ public sealed partial class M68000 : Chip
     }
 
     /// <summary>
+    /// "a fixed address written in the instruction: (xxx).W 16-bit, (xxx).L 32-bit" (§0.3).
     /// A plain <c>MOVE</c>'s absolute-long destination address, which the corpus places in a class of
     /// its own: the reference's <c>MOVE_bw_AbsoluteLong</c> / <c>MOVE_l_AbsoluteLong</c> state builds
     /// the pair from one read — the pop that takes the high word fetches the low one, and the low one
@@ -1264,6 +1458,7 @@ public sealed partial class M68000 : Chip
     }
 
     /// <summary>
+    /// "so a PC-relative operand (d16(PC)) is measured from the address of its own extension word" (§1.4).
     /// One read of the instruction stream at the adder, returned rather than queued: a control
     /// transfer's later extension words (<c>jmal2</c>) and the closing steps of an instruction whose
     /// queue holds its own consumed words (the absolute-long pair) use it, so there is nothing to shift.
@@ -1299,6 +1494,10 @@ public sealed partial class M68000 : Chip
 
     // ---- reset ---------------------------------------------------------------------------
 
+    /// <summary>
+    /// "S=1, T=0, I=7 (SR reads back as $2700)" (§11).
+    /// The pin's sequence: `SR` becomes $2700, the two longs at 0 and 4 are read into `SSP` and `PC`, and no frame is pushed.
+    /// </summary>
     async SimTask ResetSequenceAsync()
     {
         _sr = 0x2700;
@@ -1338,6 +1537,10 @@ public sealed partial class M68000 : Chip
 
     // ---- the chip's coroutine ------------------------------------------------------------
 
+    /// <summary>
+    /// "the first instruction fetch at PC" (§11).
+    /// Starts the chip's loop and returns — `Run` is the frame the machine resumes, and nothing else in the tree starts it.
+    /// </summary>
     public void Launch()
     {
         _ = Run();
@@ -1349,6 +1552,10 @@ public sealed partial class M68000 : Chip
     // instruction's own entry (`Emulator.ExecutingWord`/`InInstruction`, the instruments' seam)
     // and the dispatch, which is the decode's answer read as a switch (#201).
 
+    /// <summary>
+    /// "opcode — the first word of an instruction: which operation, which registers, which size, which operands" (§0.2).
+    /// The boundary's one instruction: the emulator's own state is marked, then the word goes to the dispatch.
+    /// </summary>
     SimTask ExecuteAsync(ushort op)
     {
         Emulator.ExecutingWord = op;
@@ -1356,6 +1563,10 @@ public sealed partial class M68000 : Chip
         return DispatchInstruction(op);
     }
 
+    /// <summary>
+    /// "Line A ($Axxx) and line F ($Fxxx) are not illegal instructions: they raise exceptions 10 and 11" (§10).
+    /// The decode's entry point as one switch: `Decode.EntryOf` picks the arm, and each arm names its callee and its `Claim` — the golden's handler column.
+    /// </summary>
     SimTask DispatchInstruction(ushort op)
     {
         // The boundary's answer is the decode's (#201): `Decode.EntryOf` is the `A0`/`A1` selection,
@@ -1415,6 +1626,10 @@ public sealed partial class M68000 : Chip
         }
     }
 
+    /// <summary>
+    /// "Trace beats a pending interrupt at the end of an instruction" (§6.2).
+    /// The chip's loop: reset, then at every boundary take the pending exception, execute the word and close the instruction; a STOP hands the loop to `WaitForStop`.
+    /// </summary>
     async SimTask Run()
     {
         await ResetSequenceAsync();
@@ -1528,6 +1743,10 @@ public sealed partial class M68000 : Chip
         }
     }
 
+    /// <summary>
+    /// "loads SR, then stops executing until an interrupt above the new mask (or level 7) arrives" (§5.5).
+    /// The wait's sample is `INL`'s and its test is the die's, and a level 7 held across the wait is taken once — the edge latch survives it.
+    /// </summary>
     async SimTask WaitForStop()
     {
         // A stopped CPU leaves STOP only by *taking* an interrupt — never by any wake. The sample is
@@ -1567,6 +1786,7 @@ public sealed partial class M68000 : Chip
     }
 
     /// <summary>
+    /// "the CPU finishes the current cycle, releases the bus and waits" (§8.4).
     /// The BUS CONTROL unit's own life while the instruction stream is stopped: a request is granted,
     /// the acknowledge takes the grant back, and the part returns to `top`. Nothing of the instruction
     /// stream moves — no register, no interrupt, no counter — so a STOP that walks this path is still
