@@ -607,9 +607,9 @@ public sealed partial class M68000 : Chip
         _sr = (ushort)(extend ? _sr | FlagX : _sr & ~FlagX);
     }
 
-    // ---- the bus -------------------------------------------------------------------------
-
-    readonly record struct BusResult(ushort Data, bool Faulted, bool VectorProvided);
+    // ---- the bus's latches, which the boundary and the exception logic also read ----------------
+    // The cycle itself (the states, the class, the strobes, the answer's sampling) is
+    // `M68000.Bus.cs`; what stays here is the bookkeeping its two callers and the fault path share.
 
     bool _busFaulted;
     long _answerSeq = long.MinValue;
@@ -662,171 +662,6 @@ public sealed partial class M68000 : Chip
         _postIncrementReg = -1;
     }
 
-    /// <summary>
-    /// The access class of one bus cycle (tutorial §8.1's function-code table; MAME's <c>m_base_ssw</c>
-    /// values <c>SSW_DATA</c>/<c>SSW_PROGRAM</c>/<c>SSW_CPU</c>). The die chooses it **per state**, and the
-    /// bus's <c>FC0–FC2</c> follow the class — never the other way round: the class is why the pins read
-    /// 6, 5, 2, 1 or 7, and it is the word a script's access names (#88, ADR 0015 §1).
-    /// </summary>
-    internal enum AccessClass
-    {
-        /// <summary><c>SSW_DATA</c> (`i` field clear): an operand, FC 5 in supervisor mode and FC 1 in user mode.</summary>
-        Data,
-
-        /// <summary><c>SSW_PROGRAM</c>: the instruction stream, FC 6 / FC 2 — a fetch or an operand read out of it.</summary>
-        Program,
-
-        /// <summary><c>SSW_CPU</c>: CPU space, FC 7 — the interrupt acknowledge's cycle, and nothing else here.</summary>
-        CpuSpace,
-    }
-
-    /// <summary>
-    /// "001 user data, 010 user program, 101 supervisor data, 110 supervisor program, 111 CPU space" (§8.1).
-    /// The class's function code (tutorial §8.1): `FC2–FC0`. The supervisor bit is the mode the core is
-    /// in at the cycle, so the same class yields 6/5 in supervisor mode and 2/1 in user mode.
-    /// </summary>
-    int FunctionCode(AccessClass access) => access switch
-    {
-        AccessClass.CpuSpace => 7,
-        AccessClass.Program => Supervisor ? 6 : 2,
-        _ => Supervisor ? 5 : 1,
-    };
-
-    /// <summary>
-    /// "address, FC and R/W driven and valid" (§8.2).
-    /// One bus cycle (ADR 0009 §1): the assertion record, the subscription to the answer, the stack
-    /// sample, the release. The core advances to the answering instant because the engine sets its
-    /// clock there when it resumes it.
-    /// <para>
-    /// One bus cycle is also <em>one suspended frame</em> (#62): the fault bookkeeping and a fetch's
-    /// <c>_au</c> advance live here, so the helpers below are forwarders and the frame a wrapper would
-    /// have boxed does not exist. Same records, same instants, same order.
-    /// </para>
-    /// </summary>
-    bool BeginCycle(uint address, int size, bool isWrite, ushort writeData, AccessClass access)
-    {
-        bool isCpuSpace = access == AccessClass.CpuSpace;
-        bool isProgram = access == AccessClass.Program;
-
-        if (!isCpuSpace && size == 1 && (address & 1) != 0)
-        {
-            _faultAddress = address;
-            _faultWrite = isWrite;
-            _faultIsFetch = false;
-            _addressError = true;
-            _busFaulted = true;
-            _faultProgram = isProgram;
-            SettlePostIncrement(faulted: true);
-            return false;
-        }
-
-        // BUS CONTROL, the first instant (ADR 0019 §4; #162): the processor has decided on this cycle
-        // and has not asserted AS yet — the manual's S0/S1 window, where the arbitration machine may not
-        // change state, and where a request that arrives is granted one rising edge late (§5.3,
-        // Figure 5-21). The reverse question is #163's wire's: a cycle may not begin while the part has
-        // granted the bus away (`!Arbitration.OwnsBus`) — AS stays negated until the acknowledgement is
-        // negated, and that wait *is* the acknowledgement's own wire record (`ReturnBusAsync`, which
-        // every caller runs first). The two inputs come off the nets here, before the window opens.
-        PinsToUnit();
-        Arbitration.CycleBegins();
-
-        long asserted = Clock;
-        uint busAddress = address & 0x00FFFFFF;
-
-        LatchAob(address);
-        _dob = isWrite ? writeData : (ushort)0;
-
-        ushort control = (ushort)(
-            (isWrite ? 0x0100 : 0) |
-            ((size == 0 ? 0 : 1) << 4) |
-            ((busAddress & 1) != 0 ? 1 : 0) |
-            (FunctionCode(access) << 12));
-
-        Write(asserted, Wires.Bus, 0xFF00, (ushort)(busAddress >> 16));
-        Write(asserted, Wires.Bus, 0xFFFE, (ushort)(busAddress & 0xFFFE));
-        Write(asserted, Wires.Bus, 0xFFFF, control);
-        Write(asserted, Wires.Bus, 0xFFFF, isWrite ? writeData : (ushort)0);
-
-        Emulator.BusCycles++;
-
-        // S2: AS, the data strobes and R/W are driven — the arbitration machine may change state again
-        Arbitration.StrobesAsserted();
-
-        return true;
-    }
-
-    /// <summary>
-    /// "S7 — strobes negated, cycle over" (§8.2).
-    /// The release: the answer is read at the answer wire's own instant, the fault is booked, and the result goes back to the caller.
-    /// </summary>
-    BusResult EndCycle(uint address, bool isWrite, ushort writeData, AccessClass access)
-    {
-        bool isProgram = access == AccessClass.Program;
-        long answerInstant = Clock;
-        ValueLog answers = _answerLog;
-        int consumed = answers.IndexAtOrBefore(answerInstant);
-        if (consumed >= 0)
-        {
-            _answerSeq = answers[consumed].Seq;
-        }
-
-        ushort answer = answers.ValueAt(answerInstant);
-        bool faulted = (answer & 0x0002) != 0;
-        bool vector = (answer & 0x0004) != 0;
-        ushort data = isWrite ? (ushort)0 : _mdLog.ValueAt(answerInstant);
-        _dt = isWrite ? writeData : data;
-
-#if DEBUG
-        uint busAddress = address & 0x00FFFFFF;
-        Emulator.CycleObserver?.Invoke(isWrite, FunctionCode(access), busAddress, isWrite ? writeData : data);
-#endif
-
-        Write(answerInstant, Wires.Bus, 0x8000, 0x8000);
-
-        // S7 → S0: the strobes are negated and the cycle is over. A request this cycle saw is granted
-        // **at the end of the cycle that saw it** (§5.2.2), which is the last thing this cycle does —
-        // and the grant is an output on a net, so its edge is published as a record here.
-        PinsToUnit();
-        Arbitration.CycleEnds();
-        PublishGrant();
-
-        if (faulted)
-        {
-            _busFaulted = true;
-            _faultAddress = address;
-            _faultProgram = isProgram;
-        }
-
-        SettlePostIncrement(faulted);
-        return new BusResult(data, faulted, vector);
-    }
-
-    /// <summary>
-    /// "A slave may stretch a cycle by any number of whole clocks: that is how the ST's GLUE and MMU serve slow ROM, and how an absent device becomes a bus error instead of a hang" (§8.2).
-    /// One bus access: the cycle asserts, waits for the answer's own instant, and releases. The four
-    /// clocks an access costs are the caller's state to spend — a bus cycle spans two microcycles
-    /// (<see cref="Microcycle"/>), and this method neither charges nor counts them; the wait is the
-    /// machine's, so a slow answer lands in the state that asked for it.
-    /// </summary>
-    async SimTask<BusResult> Cycle(uint address, int size, bool isWrite, ushort writeData,
-                                   AccessClass access = AccessClass.Data)
-    {
-        // the bus is owned in turns: AS stays negated while a grant is out (ADR 0019 §4)
-        if (!Arbitration.OwnsBus)
-        {
-            await ReturnBusAsync();
-        }
-
-        if (!BeginCycle(address, size, isWrite, writeData, access))
-        {
-            await ClocksAsync(4);
-            return new BusResult(0, true, false);
-        }
-
-        await WaitFor(long.MaxValue, Wires.Answer, _answerSeq);
-        return EndCycle(address, isWrite, writeData, access);
-    }
-
     // ---- memory helpers: direct leaf awaits (no extra Cycle wrapper frame!) -----------------
 
     /// <summary>
@@ -835,20 +670,23 @@ public sealed partial class M68000 : Chip
     /// </summary>
     async SimTask<ushort> ReadCycleAsync(uint address, int size, int pcAdvance)
     {
+        // the script's statement of the access (#88): data space, a read, the size it was asked for
+        BusAccess access = BusAccess.Data(isWrite: false, size);
+
         // the bus is owned in turns: AS stays negated while a grant is out (ADR 0019 §4)
         if (!Arbitration.OwnsBus)
         {
             await ReturnBusAsync();
         }
 
-        if (!BeginCycle(address, size, false, 0, AccessClass.Data))
+        if (!BeginCycle(address, 0, access))
         {
             await ClocksAsync(4);
             return 0;
         }
 
         await WaitFor(long.MaxValue, Wires.Answer, _answerSeq);
-        BusResult result = EndCycle(address, false, 0, AccessClass.Data);
+        BusResult result = EndCycle(address, 0, access);
         if (!result.Faulted && pcAdvance != 0)
         {
             _au += (uint)pcAdvance;
@@ -869,14 +707,14 @@ public sealed partial class M68000 : Chip
             await ReturnBusAsync();
         }
 
-        if (!BeginCycle(address, 0, false, 0, AccessClass.Data))
+        if (!BeginCycle(address, 0, BusAccess.ReadByte))
         {
             await ClocksAsync(4);
             return 0;
         }
 
         await WaitFor(long.MaxValue, Wires.Answer, _answerSeq);
-        return (byte)EndCycle(address, false, 0, AccessClass.Data).Data;
+        return (byte)EndCycle(address, 0, BusAccess.ReadByte).Data;
     }
 
     /// <summary>
@@ -885,20 +723,23 @@ public sealed partial class M68000 : Chip
     /// </summary>
     async SimTask WriteCycleAsync(uint address, int size, ushort value)
     {
+        // the script's statement of the access: data space, a write, the size it was asked for
+        BusAccess access = BusAccess.Data(isWrite: true, size);
+
         // the bus is owned in turns: AS stays negated while a grant is out (ADR 0019 §4)
         if (!Arbitration.OwnsBus)
         {
             await ReturnBusAsync();
         }
 
-        if (!BeginCycle(address, size, true, value, AccessClass.Data))
+        if (!BeginCycle(address, value, access))
         {
             await ClocksAsync(4);
             return;
         }
 
         await WaitFor(long.MaxValue, Wires.Answer, _answerSeq);
-        EndCycle(address, true, value, AccessClass.Data);
+        EndCycle(address, value, access);
     }
 
     /// <summary>
@@ -976,14 +817,14 @@ public sealed partial class M68000 : Chip
             await ReturnBusAsync();
         }
 
-        if (!BeginCycle(address, 1, false, 0, AccessClass.Program))
+        if (!BeginCycle(address, 0, BusAccess.Fetch))
         {
             await ClocksAsync(4);
             _faultIsFetch = true;
             return;
         }
         await WaitFor(long.MaxValue, Wires.Answer, _answerSeq);
-        BusResult result = EndCycle(address, false, 0, AccessClass.Program);
+        BusResult result = EndCycle(address, 0, BusAccess.Fetch);
         if (result.Faulted)
         {
             _busFaulted = true;
@@ -1015,7 +856,7 @@ public sealed partial class M68000 : Chip
             await ReturnBusAsync();
         }
 
-        if (!BeginCycle(address, 1, false, 0, AccessClass.Program))
+        if (!BeginCycle(address, 0, BusAccess.Fetch))
         {
             await ClocksAsync(4);
             _faultIsFetch = true;
@@ -1023,7 +864,7 @@ public sealed partial class M68000 : Chip
         }
 
         await WaitFor(long.MaxValue, Wires.Answer, _answerSeq);
-        BusResult result = EndCycle(address, false, 0, AccessClass.Program);
+        BusResult result = EndCycle(address, 0, BusAccess.Fetch);
         if (result.Faulted)
         {
             _faultIsFetch = true;
@@ -1060,7 +901,7 @@ public sealed partial class M68000 : Chip
                 await ReturnBusAsync();
             }
 
-            if (!BeginCycle(address, 1, false, 0, AccessClass.Program))
+            if (!BeginCycle(address, 0, BusAccess.Fetch))
             {
                 await ClocksAsync(4);
                 _faultIsFetch = true;
@@ -1068,7 +909,7 @@ public sealed partial class M68000 : Chip
                 return 0;
             }
             await WaitFor(long.MaxValue, Wires.Answer, _answerSeq);
-            BusResult result = EndCycle(address, false, 0, AccessClass.Program);
+            BusResult result = EndCycle(address, 0, BusAccess.Fetch);
             if (result.Faulted)
             {
                 _faultIsFetch = true;
@@ -1147,7 +988,7 @@ public sealed partial class M68000 : Chip
                         await ReturnBusAsync();
                     }
 
-                    if (!BeginCycle(address, 1, false, 0, AccessClass.Program))
+                    if (!BeginCycle(address, 0, BusAccess.Fetch))
                     {
                         await ClocksAsync(4);
                         _faultIsFetch = true;
@@ -1155,7 +996,7 @@ public sealed partial class M68000 : Chip
                     else
                     {
                         await WaitFor(long.MaxValue, Wires.Answer, _answerSeq);
-                        BusResult result = EndCycle(address, false, 0, AccessClass.Program);
+                        BusResult result = EndCycle(address, 0, BusAccess.Fetch);
                         if (result.Faulted)
                         {
                             _faultIsFetch = true;
@@ -1274,14 +1115,14 @@ public sealed partial class M68000 : Chip
             await ReturnBusAsync();
         }
 
-        if (!BeginCycle(address, 1, false, 0, AccessClass.Program))
+        if (!BeginCycle(address, 0, BusAccess.Fetch))
         {
             await ClocksAsync(4);
             _faultIsFetch = true;
             return;
         }
         await WaitFor(long.MaxValue, Wires.Answer, _answerSeq);
-        BusResult result = EndCycle(address, false, 0, AccessClass.Program);
+        BusResult result = EndCycle(address, 0, BusAccess.Fetch);
         if (result.Faulted)
         {
             _faultIsFetch = true;
@@ -1327,14 +1168,14 @@ public sealed partial class M68000 : Chip
             await ReturnBusAsync();
         }
 
-        if (!BeginCycle(target, 1, false, 0, AccessClass.Program))
+        if (!BeginCycle(target, 0, BusAccess.Fetch))
         {
             await ClocksAsync(4);
             _faultIsFetch = true;
             return;
         }
         await WaitFor(long.MaxValue, Wires.Answer, _answerSeq);
-        BusResult r1 = EndCycle(target, false, 0, AccessClass.Program);
+        BusResult r1 = EndCycle(target, 0, BusAccess.Fetch);
         if (r1.Faulted)
         {
             _faultIsFetch = true;
@@ -1352,14 +1193,14 @@ public sealed partial class M68000 : Chip
             await ReturnBusAsync();
         }
 
-        if (!BeginCycle(second, 1, false, 0, AccessClass.Program))
+        if (!BeginCycle(second, 0, BusAccess.Fetch))
         {
             await ClocksAsync(4);
             _faultIsFetch = true;
             return;
         }
         await WaitFor(long.MaxValue, Wires.Answer, _answerSeq);
-        BusResult r2 = EndCycle(second, false, 0, AccessClass.Program);
+        BusResult r2 = EndCycle(second, 0, BusAccess.Fetch);
         if (r2.Faulted)
         {
             _faultIsFetch = true;
@@ -1473,7 +1314,7 @@ public sealed partial class M68000 : Chip
             await ReturnBusAsync();
         }
 
-        if (!BeginCycle(address, 1, false, 0, AccessClass.Program))
+        if (!BeginCycle(address, 0, BusAccess.Fetch))
         {
             await ClocksAsync(4);
             _faultIsFetch = true;
@@ -1481,7 +1322,7 @@ public sealed partial class M68000 : Chip
         }
 
         await WaitFor(long.MaxValue, Wires.Answer, _answerSeq);
-        BusResult result = EndCycle(address, false, 0, AccessClass.Program);
+        BusResult result = EndCycle(address, 0, BusAccess.Fetch);
         if (result.Faulted)
         {
             _faultIsFetch = true;

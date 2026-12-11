@@ -87,8 +87,8 @@ public sealed partial class M68000
     /// </para>
     /// <list type="bullet">
     /// <item><b>`FC`</b> (the function code the next access asserts) is the bus cycle's own
-    /// declaration — <c>AccessClass</c> and its <c>FunctionCode</c> (M68000.cs), read by every
-    /// access; a state that declares none is an idle one and issues no cycle.</item>
+    /// declaration — <c>AccessClass</c> and its <c>FunctionCode</c> (`M68000.Bus.cs`), read by
+    /// every access; a state that declares none is an idle one and issues no cycle.</item>
     /// <item><b>`NMA`</b> (the next micro-ROM address) is the next C# statement: the ROM's words
     /// *are* the code (§10), so the address has nothing to point at and the state's own address
     /// stays in its comment (`// morw1 (0da)`).</item>
