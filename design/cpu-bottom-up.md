@@ -192,7 +192,7 @@ microcoded instruction can branch on `auz`/`nz`/`d4`/`enl`. Our scripts are that
      an expression — and `--clocks`' `frame_pc` column is identical on all 317 500 records. What is left of
      the split is the adder holding the access's address: **#195**.
    - [x] `B1`, the **adder as the loop counter** — started with the multiplies: `MULU`/`MULS` now
-     `FtuConstant(15)` → `AuEqualsFtu()` → the loop tests `AuZeroOnSixBits` (`auz`, the six low bits) and
+     `FtuConstant(15)` → `AuEqualsFtu()` → the loop tests `BranchCondition.Auz` (`auz`, the six low bits) and
      steps with `AuMinusOne()`, and `AuEqualsConsumed()` (`_au = _pc - 2`) puts the instruction's
      position back at the exit. Both files **2 500/2 500 state and exact-clock**; corpus 317 500 on both
      columns, folds the blessed pair, G8 median +0.11 ms. What the restore rests on: `_pc` is a fetch
