@@ -111,7 +111,7 @@ the run's start:
 | verdict | reading |
 |---|---|
 | the corpus | 317 500 / 317 500 state and exact-clock over 127 files — **PASS** |
-| the fold, colour | digest `a61f107a…` / stream `17fb76c0…`, the desktop executed at 786 (779 sampled, 788), 37 646.5 pops a frame — **RED on the digest** (the bar is `719611a3…`); the stream and the desktop frame are the bar's own |
+| the fold, colour | digest `a61f107a…` / stream `17fb76c0…`, the desktop executed at 786 (779, sampled 788), 37 646.5 pops a frame — **RED on the digest** (the bar is `719611a3…`); the stream and the desktop frame are the bar's own |
 | the fold, mono | digest `76952d36…` / stream `01d7c9de…`, desktop 776, 7 161 153 instructions, 40 301.3 pops a frame — **RED on the digest** (the bar is `d24dd09b…`); the stream and the desktop frame are the bar's own |
 | G8 | parent 8.24 / 8.28 / 8.24 vs child 8.26 / 8.24 / 8.09 ms; deltas +0.04 / −0.03 / +0.02, **median +0.02 ms**; the desktop window 7.69 / 7.80 / 7.67 vs 7.73 / 7.77 / 7.69 (390 frames a side); pops a frame 37 646.5 on both — the delta is inside the bar, the absolute (8.24 ms against 7.00) is **red on both trees**, which is the host: the run shared the box with two sibling sessions (`/opt/data/the-st-wt/213-the-fdcs-reset-input`'s own gate and `/opt/data/the-st-wt-231`'s typed boots, both visible in `ps` during it), and the parent's own three pairs read 8.24 / 8.28 / 8.24 ms, i.e. at the budget without any child to compare against |
 | the interface | `cpu-surface` 0 divergences from ADR 0015 §1, `comment-states` 0 findings in 14 files, `gen.py` Sync+Folded (18 090 lines each) and a Release build of both — **PASS** |
