@@ -1,6 +1,6 @@
 # The emulator is a server and the page is its client
 
-The host is **a .NET 11 command-line program that serves a web UI on `127.0.0.1:8080`**, and the page it serves is
+The host is **a .NET 11 command-line program that serves a web UI on `0.0.0.0:8080`**, and the page it serves is
 the one UI for every platform the emulator is built for. Nothing crosses from the machine to the page: the page
 names *projections* and *commands*, the Emulator answers both, and a projection is a pure function of one machine
 instant with its own headless check. The page owns a small interface; each shell implements it — `TheST.Host`

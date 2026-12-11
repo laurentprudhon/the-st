@@ -24,8 +24,15 @@ is given and sends back what a human did; **nothing crosses from the machine to 
   the same C# the server calls.
 - `ui/` is a directory of static files, not a project: plain HTML, CSS and JavaScript, no build step, no
   framework, no dependency. Both shells publish it.
-- The page binds to `127.0.0.1` only. There is no authentication because there is no remote surface; that is a
-  property of the binding, not an assumption about the network.
+- **The server listens on `0.0.0.0:8080`** (the owner's ruling of 2026-12-10), so the page is reachable from any
+  host that can route to port 8080 — not only from the machine it runs on. **That is a real exposure and it is
+  recorded as one**: the command set can power the machine, insert a disk image (bytes the Emulator will spool
+  and the machine will execute) and write back into the store, so an unauthenticated listener on `0.0.0.0` is a
+  filesystem-writing service offered to the network. The design therefore carries a **start-up token**: the
+  server prints a URL carrying a random token, and a client without it is refused before it reaches any verb.
+  It is one line in the CLI's output and ten in the server; it is the difference between "my LAN" and "whoever
+  is on this network". (Alternatives and their costs: none/trusted LAN; the token; an address allow-list; the
+  token plus a `Host` check against DNS rebinding.)
 
 ## 2. The seam
 
