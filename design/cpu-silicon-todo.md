@@ -44,13 +44,12 @@ one in §10.3 (the bit ops). Nothing else was re-read, and "claims checked" is u
 2. **The four-character access label is half named** (§8) — `AccessClass` (Instruction / Data /
    InterruptAcknowledge / None) is #88's class; the label's mode × type half is implicit in the call
    that starts the cycle (`ClocksAsync(n, prefetch:)`, `ReadOperandProgramAsync`, `IdleAsync`).
-3. **`AUH`/`AUL` (the adders' registered outputs) do not exist** (§5.2, §10.1) — address arithmetic is
-   C# `uint` arithmetic on `_au`; there is no 32-bit adder in two 16-bit halves. The constants ROM's
-   arms **are** named (`AuConstant` = −4/−2/−1/+1/+2/+4, `ConstInstructionSize` for the two size arms,
-   `AuEqualsDataRegister` for the register arm, #91/#92); `+8` is not one of them. **This row's blocker
-   is the owner's ruling** — the study is `docs/handoffs/the-st-208-b2-after-the-two-half-adders.md`.
-4. **`Shift()` is closed-form** (§6.2) — the die does one place per microcycle through the pair
+3. **`Shift()` is closed-form** (§6.2) — the die does one place per microcycle through the pair
    `ALU:ALUE`; `Shift()` computes the result in one expression. No record would move either way.
+
+Row 6 (`AUH`/`AUL`) left this list on 2026-12-11 — ruled **deliberately not modelled** (#208), on ADR
+0015 §3 and on the measurement that no site reads or writes half an address; the study is
+`docs/handoffs/the-st-208-b2-after-the-two-half-adders.md`.
 
 ## §5.1 Three sections, two buses, six lanes
 
@@ -71,8 +70,8 @@ patent's names the reading gives them.
 
 | silicon latch | code | verdict |
 |---|---|---|
-| latched `AUH` output | — | **difference**: no registered adder output |
-| latched `AUL` output | — | **difference** (same) |
+| latched `AUH` output | — | **difference** (deliberate, #208): the adder's output is `_au` whole, and ADR 0015 §3 gives a register one field |
+| latched `AUL` output | — | **difference** (same — deliberate, #208) |
 | latched ALU output | `_aluo` | aligned |
 | `ALUB` | `_alub` | aligned |
 | `ALUE` | `_alue` | aligned |
@@ -158,7 +157,7 @@ corpus 317 500 on both columns, folds unmoved), because the loop counts were alr
 
 | claim | code | verdict |
 |---|---|---|
-| two 16-bit adders (AUH, AUL) forming a 32-bit address adder, one 16-bit ALU | one ALU (`_aluo`/`_alub`/`_alue`/`_isr`); addressing is C# `uint` arithmetic | **difference** |
+| two 16-bit adders (AUH, AUL) forming a 32-bit address adder, one 16-bit ALU | one ALU (`_aluo`/`_alub`/`_alue`/`_isr`); addressing is C# `uint` arithmetic | **difference** (deliberate — #208, and §3 of ADR 0015 is its rule) |
 | a constants ROM: 0, ±1, ±2, +4, the instruction size, the register — the eighth arm is the offset register, **`+8` is not an arm** | the arms as atoms: `AuPlus(AuConstant)` = −4/−2/−1/+1/+2/+4, `ConstInstructionSize` (the size arms, with the `A7` byte rule), `AuEqualsDataRegister` (the register arm), `AuEqualsFtu` (the counter's load, a different field) | **aligned in kind** (the ROM is eight named arms, not one table) |
 | the AU can write `PC` without a bus | `_au` is written directly everywhere (`_au += 2`, `RefillAsync`) | **aligned** |
 | `ALUE` chains to the ALU for shifts | `_alue` exists; `Shift()` uses it as a scratch for the 32-bit pair | **aligned** |
@@ -211,7 +210,7 @@ come from the patent and Galibert's decoder, not from a bit assignment.
 | 3 | `PREN` (MOVEM mask walk) absent | the MOVEM loops in `M68000.Scripts.cs` | the walk as a latch (and the "read one word ahead" rule reads better) | **closed by #92**: `_pren`, `LoadPren`, `StepPren`/`StepPrenReversed`, `PrenEmpty` — the walk is the latch, both directions |
 | 4 | `FTU` absent | `size`/`mode`/`reg` locals; the MUL/DIV trip count | the field-translation unit as a place, which is what makes "the AU is the counter" expressible | **closed by #87** (`C2`): `_ftu`, `SetFtu`, `FtuSize`/`FtuMode`/`FtuRegister`, and the decode's one shift |
 | 5 | `AU` is not the loop counter; the constants ROM absent | `MultiplyAsync`, `Divide*Async`, `_au + 2` everywhere | the reading's central claim (§6.2) in the code | **closed by #92 and #195**: `AuEqualsFtu`/`AuMinusOne`/`BranchCondition.Auz` are the loop, `_au` is the access's own address |
-| 6 | `AUH`/`AUL` absent | `_au` — 6 atoms, 13 direct writes | the shape claim and **nothing a witness can see**: 0 half-reads and 0 half-writes in the code (19 statements write `_au`; 736 of its 1 558 references are microcode-listing comments); ADR 0015 §3 already rules one field per register with `AU` named among them | **the owner's ruling**, study taken (`docs/handoffs/the-st-208-b2-after-the-two-half-adders.md`) — (a) two cells behind the atoms, witness `--clocks`/`--reads` `cmp`-identical per record; (b) recorded as accepted, as row 10 is |
+| 6 | `AUH`/`AUL` absent | `_au` — 6 atoms, 13 direct writes | the shape claim and **nothing a witness can see**: 0 half-reads and 0 half-writes in the code (19 statements write `_au`; 736 of its 1 558 references are microcode-listing comments) | **deliberately not modelled** — ruled 2026-12-11 (#208): ADR 0015 §3 gives every 32-bit register one field, `AU` is one of them and the halves are its accessors; two cells buy nothing without the six lanes (row 11). Study: `docs/handoffs/the-st-208-b2-after-the-two-half-adders.md` |
 | 7 | bus state machine and wait states absent | `Cycle` | `S0`…`S7` and DTACK stretching; `Instruments.BusState` beyond `S0`/`S2` | **closed by #88**: `BusPhase` reads the eight states, the stretch is `S5` |
 | 8 | no access class (i/f/n/t × mode × type) | script calls | the microcode's own vocabulary for "this state starts an access and of which kind" | **half-closed by #88**: `AccessClass` (Instruction/Data/InterruptAcknowledge/None) is the class; the label's mode × type half is not named |
 | 9 | `INL`, `TPEND` absent | `CheckInterruptAsync`, `_sr`'s T bit | the pending level and trace as latches | **closed by #87** (`C1`): `_inl` latched at the boundary sample, `_tpend` set from `T` and consumed by vector 9 |

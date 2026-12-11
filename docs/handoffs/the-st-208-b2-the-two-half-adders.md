@@ -5,11 +5,12 @@
 MUL/DIV counter, which this line of work started with — is **closed** (`#92`'s ruling landed, `#195`, the
 adder holding the access, also closed). Nothing here is a redo of either.
 
-**Executed once, 2026-12-11, on branch `208-b2-the-two-half-adders`** (base `2885734`): phase 1 landed
-(`6ce9462` — the brief's corrections; `8a2f9ad` — the rows five landed tickets had already overtaken), and
-**§2's study is taken**: Q1 and Q2 are answered, with their counts, in
-`the-st-208-b2-after-the-two-half-adders.md`, and must not be re-derived. What is left is §3's phase 3 —
-the owner's ruling, put to him and not yet answered — and phase 4, its landing.
+**Executed and closed, 2026-12-11, on branch `208-b2-the-two-half-adders`** (base `2885734`): phase 1 landed
+(`6ce9462` — the brief's corrections; `8a2f9ad` — the rows five landed tickets had already overtaken),
+**§2's study is taken** (Q1 and Q2 answered, with their counts, in
+`the-st-208-b2-after-the-two-half-adders.md` — do not re-derive them), and phase 3 was **ruled (b)**:
+`AUH`/`AUL` are recorded as deliberately not modelled, which is phase 4's second order and changes no code
+line. The record's §7 has the ruling and what the other order would have cost.
 
 **This brief is a decision before it is a build.** The row's own blocker reads *"a design decision, not a
 rename"*: the die's adder is two 16-bit cells in two sections, this tree's is one `uint`, and no corpus
@@ -96,10 +97,10 @@ estimated — and it is a `M68000.ControlStores.cs` ticket.
    the five rows the same file had also overtaken).
 2. ~~**Q1**, then **Q2**~~ — **taken**: `the-st-208-b2-after-the-two-half-adders.md` §2 and §3, with the
    counts. Do not re-derive them.
-3. **The owner's ruling**, put as one question with two landing orders (below). Do not take the split on
-   the strength of the reading alone: the row's blocker is his. It was asked with Q1's and Q2's evidence
-   and was not answered in the session that took them.
-4. **The landing**, whichever it is:
+3. ~~**The owner's ruling**~~ — **ruled (b)**, 2026-12-11: recorded as accepted, on ADR 0015 §3 and on
+   Q1's measurement. (The other order is kept below, priced, for whoever asks why it was refused.)
+4. ~~**The landing**~~ — **(b) landed** (docs only; the gate's rows are §4's, and the owner's merge
+   instruction is quoted in this branch's PR):
    - **(a)** two `ushort` fields behind the existing atoms, the carry explicit; the witnesses are
      `--clocks` and `--reads` **`cmp`-identical per record** on both trees (the *only* proof that the
      representation moved and the machine did not), plus the corpus, the two folds and G8 — and G8
@@ -111,10 +112,12 @@ estimated — and it is a `M68000.ControlStores.cs` ticket.
      `design/emulator-limitations.md` gets **no** row: its §8 says the code residue lives in the todo and
      that file carries the part's evidence residue (C1–C7). The whole ticket is then three docs files.
 
-**Conditions before it lands**: `cpu-tests --corpus mame` 317 500 both columns; `--clocks`/`--reads`
-`cmp`-identical to the parent's dumps for (a), or untouched for (b); the two folds at
-`EXPECT_DIGEST`/`EXPECT_STREAM` and `EXPECT_MONO_*`; `check-bus` 24 `ok`; `comment-states` 0 in 14; and
-the gate `scripts/cpu-shape-check.sh <parent>` (commit first — the stamp is taken at the run's start).
+**The conditions, as taken**: `cpu-tests --corpus mame` 317 500 both columns ✓; `--clocks`/`--reads`
+untouched by construction (no code line) ✓; the two folds at `EXPECT_DIGEST`/`EXPECT_STREAM` and
+`EXPECT_MONO_*` ✓; `check-bus` 24 `ok` ✓; `comment-states` 0 in 14 ✓; the gate
+`scripts/cpu-shape-check.sh 2885734` — corpus, folds and interface PASS, **G8 red on its absolute row
+with the parent equally over** (below), which the owner accepted when he said to merge the doc-only
+change.
 
 ## 4. The bar on `2885734`
 

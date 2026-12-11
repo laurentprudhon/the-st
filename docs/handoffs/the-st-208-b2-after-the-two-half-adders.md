@@ -1,9 +1,9 @@
-# `the-st` — `#208` B2, after: the address adder as two halves — the study, and the row left to its owner
+# `the-st` — `#208` B2, after: the address adder as two halves — the study, and the ruling that closed it
 
 **Written 2026-12-11 on `208-b2-the-two-half-adders`, numbers taken on this branch's base `2885734`.**
-The brief is `the-st-208-b2-the-two-half-adders.md`. Phases 1 and 2 of it are landed; phase 3 is a
-decision the brief says is the owner's, and it was put to him and not answered before this record was
-written. Nothing in this record closes row 6.
+The brief is `the-st-208-b2-the-two-half-adders.md`. All four phases landed on 2026-12-11: the study
+(§2, §3), the owner's ruling **(b) — recorded as accepted** (§7), and the row it closed. No code line
+moved on the branch: the ruling is one the code already answered.
 
 ## 1. The commits, and what each was allowed to touch
 
@@ -11,9 +11,12 @@ written. Nothing in this record closes row 6.
 |---|---|---|
 | `6ce9462` | the brief's phase 1 — the two stale rows, the two stale member names, the `+8` | `design/cpu-silicon-todo.md`, `design/cpu-bottom-up.md`, `design/cpu-silicon.md` |
 | `8a2f9ad` | the same file's rows that five landed tickets had already overtaken (below, §5) | `design/cpu-silicon-todo.md` |
+| `fb0bf1a` | this record, and the brief revised as the program for the remainder | `docs/handoffs/` |
+| the ruling | **(b)**: row 6, the two 10 × 16 cells, the §10.1 row, and the map's two rows read `deliberately not modelled` | `design/cpu-silicon-todo.md`, `design/cpu-silicon.md`, this record |
 
 No code line moved on this branch, so every witness below is a *re-take*, not a verdict: the branch's
-whole content is prose about a tree that did not change.
+whole content is prose about a tree that did not change — and that is the ruling's own argument, since
+the tree already answered the question and the record exists to say so out loud.
 
 ## 2. Q1 — does anything in this model hold an address whose two halves are written apart?
 
@@ -96,8 +99,9 @@ is the tree's, and the gate's job here is to prove the branch did not touch the 
 prose. It did prove that — corpus, folds and interface all PASS on the branch — and its one red row is
 the host's: the **parent alone** reads 7.43 ms on this box after the gate, with no child in the
 comparison at all, so today's box is about 6 % over a budget the same tree met at 6.4–6.7 ms on
-2026-12-10. A red G8 is not a licence to merge, so the branch is pushed and the PR carries all three
-readings.
+2026-12-10. A red G8 is not a licence to merge on its own, so the branch went to the PR with all three
+readings and the owner read them: he said to merge the doc-only change, and the red row stays here, in the
+bar, where the next session will find it rather than rediscover it as a regression.
 
 ## 5. Found beside the ticket, and where it went
 
@@ -145,10 +149,29 @@ so in place.
    on a shape belongs in the todo's own row, and the brief's "gets the row if it has none" is answered by
    that sentence rather than by adding one.
 
-## 7. What is left: one question, two orders
+## 7. The question, and the ruling
 
-The row's blocker is the owner's, and it was asked in one question with the counts above and no answer
-came back before this record. Both landings are ready to execute as written.
+**Ruled (b), 2026-12-11 — `AUH`/`AUL` are deliberately not modelled.** The owner's words: "(b), and you can
+merge the doc only changes, after making sure once again that you don't impact the code." What that put in
+the tree:
+
+- `design/cpu-silicon-todo.md` row 6 — "deliberately not modelled", with ADR 0015 §3 as the rule and this
+  record as the study; the 10 × 16 table's two cells and §10.1's adder row carry the same word, the way
+  `PSW`'s row always has.
+- `design/cpu-silicon.md` — `M68000.Address.cs` no longer claims the two cells (it keeps the couplers, the
+  lanes and the constants ROM's arms), and the state table's `_au` row says *one cell*, the halves being
+  §3's accessor rule.
+- The row left "what matters most now": a decided difference is not a work item, which is why `PSW`'s row
+  was never on that list either.
+- **No code changed**, and none was going to: the ruling says the code is right as it stands.
+
+What the ruling does *not* repeal: the die's two cells are real, the reading's §5.2 row is still true of
+the die, and the difference is recorded as a difference. It is now **accepted**, with a rule that covers
+the next 16-bit cell someone proposes, instead of being an open row that invites the same study twice.
+
+### What the other order would have cost (kept for the reader who asks later)
+
+The row's blocker was the owner's, and it was asked in one question with the counts above.
 
 **(a) the split.** Two `ushort` cells behind the atoms, the carry explicit, in the file that owns the
 adder (`M68000.ControlStores.cs`, where the atoms live) — 19 statements touched, 6 of them atom bodies
@@ -164,6 +187,7 @@ field with the halves as accessors"), `design/cpu-silicon.md`'s `M68000.Address.
 from what that file is owed (keeping the couplers and the lanes, which are #87/#91's and row 11's), and
 the ticket is then three doc files with no code line and no witness to re-take.
 
-The recommendation, on the evidence in §2 and §3, is (b): the split is ADR 0015 §3's own case, the corpus
-cannot see either outcome, and the six lanes that would make the carry matter are out of scope. But the
-row says "a design decision, not a rename", and the decision is his — which is why nothing here closes it.
+The recommendation on the evidence in §2 and §3 was (b) — the split is ADR 0015 §3's own case, the corpus
+cannot see either outcome, and the six lanes that would make the carry matter are out of scope — and the
+owner took it, for the same reason plus a cheaper one: (b) is three doc files and no witness to re-take,
+while (a) is nineteen statements and a G8 number the campaign would then have to re-cut.

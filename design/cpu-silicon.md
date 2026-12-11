@@ -57,7 +57,7 @@ because §8.1's list does, read false, and nothing drives them.
 | file | die block(s) | what it owns | ticket |
 |---|---|---|---|
 | `M68000.Registers.cs` | the register file, drawn across `HIGH` / `LOW` / `DATA` | `D0–D7`, `A0–A6`, `USP`, `SSP`, `PC` (`AU`), `AT`, `DT`, `AOB`, `DBIN`, `DOB`, `ALUO`, `ALUB`, `ALUE`, `ISR`, `ALUWidth`, `IRC`/`IR`/`IRD`, `PSW`, `SSW`, `INL`, `TPEND`, `PREN`, `FTU` — **one file, storage only**, one 32-bit field per register with `Set16H`/`Set16L` as the section accessors (ADR 0015 §3) | #86, #87 |
-| `M68000.Address.cs` | `ADDRESS HIGH` (high words + `AUH`), `ADDRESS LOW` (low words + `AUL`), the address bus `AB(h)`/`AB(l)`/`AB(d)` and its couplers | the 32-bit adder as two 16-bit halves, the constants ROM (0, ±1, ±2, +4, the size arms, the register arm — `+8` is not an arm), the lanes of `AT`/`AOB`, the named transfers (`AuEqualsAt`, `AuPlus(AuConstant)`, `CopyAuToPc`, `LatchAob`) | #87, #91, #208 |
+| `M68000.Address.cs` | `ADDRESS HIGH` (high words + `AUH`), `ADDRESS LOW` (low words + `AUL`), the address bus `AB(h)`/`AB(l)`/`AB(d)` and its couplers | the address arithmetic as whole-`uint` statements — **the die's two 16-bit cells and their carry are not modelled** (#208's ruling, ADR 0015 §3) — the constants ROM's arms (0, ±1, ±2, +4, the size arms, the register arm; `+8` is not an arm), the lanes of `AT`/`AOB`, the named transfers (`AuEqualsAt`, `AuPlus(AuConstant)`, `CopyAuToPc`, `LatchAob`) | #87, #91, #208 |
 | `M68000.Data.cs` | `DATA` (low words + the ALU), the data bus `DB(h)`/`DB(l)`/`DB(d)` | the ALU's 15 × 5 matrix (row from the `IRD` PLA, column from three nanocode bits, the initiate/finish bit, `INHCC`), `ALUB`, `ALUE`, `DCR`'s one-hot line, `PREN`'s walk, `FTU`'s fields, `DBIN`/`DOB` | #91, #92 |
 
 ### The middle band — the two control stores (sheets 02 and 04)
@@ -141,7 +141,7 @@ The inventory is ADR 0015 §4 (adopt / derive / delete / time / plumbing); this 
 | `_d[8]` | `D0–D7` (High + Data halves) | §5.2 | Registers | one 32-bit cell; `Set16H`/`Set16L` are the manual's §1.1 rule |
 | `_a[7]` | `A0–A6` (High + Low) | §5.2 | Registers | `A7` is the live `USP`/`SSP`, never an entry |
 | `_usp`, `_ssp` | `USP`, `SSP` | §5.2 | Registers | the hidden one is reached by `MOVE USP` and by an exception entry |
-| `_au` | `AU`, `AUH`, `AUL` | §5.2, §10.1 | Registers (`AU`) / Address (the halves and the adder) | **the hardware's program counter**; `PC` is a view |
+| `_au` | `AU`, `AUH`, `AUL` | §5.2, §10.1 | Registers (`AU`) — **one cell**; the halves are ADR 0015 §3's accessor rule, and the two cells are deliberately not modelled (#208) | **the hardware's program counter**; `PC` is a view |
 | `_at` | `AT` | §5.2 | Registers (`AT`) / Address (its lane) | the address of the word in `IR`; a jump's target |
 | `_dt` | `DT` | §5.2 | Registers | the last accessed address/operand |
 | `_aob` | `AOB` | §5.2 | Registers (`AOB`) / Address (its lane) / Pins (`A1–A23`) | the address the adder produced, 32 bits (a fault's frame saves it); the pads carry its low 24 — `Cycle` masks at the pin (#150) |
