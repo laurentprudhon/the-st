@@ -358,6 +358,38 @@ public sealed class Disk : Chip, IFdcSignals
         return (ushort)(status | (_lastWindow & 0xFFF8));
     }
 
+    /// <summary>
+    /// The disk transfer's state after the controller's `/RESET` (#213) — status 1 (no error, sector
+    /// count zero), mode 0, the FIFO emptied and the transfer's cursors dropped, which is the whole of
+    /// `FDC_Reset(false)`'s DMA half (`hatari/src/fdc.c:1228`).
+    ///
+    /// <para>
+    /// <b>U300 has no reset pin</b> (`research/dma-controller-implementation.md` §3.1), so this clear is
+    /// the **reference's, not the board's**: Hatari's FDC module owns the transfer and writes these
+    /// registers itself. The call arrives from <see cref="Floppy.ResetRegisters"/> — the MFP → System
+    /// Control Unit seam's shape (`SetMfpInterrupt`), because a chip writing another chip's registers is
+    /// a decision and not an accident — and `design/emulator-limitations.md` §5.1's U300 row carries the
+    /// sentence: a `RESET` mid-transfer leaves the guest the reference's machine, not the pin's.
+    /// </para>
+    ///
+    /// <para>
+    /// Two registers deliberately stay: the device window's last value (<c>ff8604_recent_val</c> is
+    /// cleared only on a *cold* reset in the reference) and the mode-write arming (#95's double strobe),
+    /// which tracks the guest's own stores to `$FF8606` — the reset is not one.
+    /// </para>
+    /// </summary>
+    public void ResetTransfer(long instant)
+    {
+        _ = instant;
+        _mode = 0;
+        _sectorCount = 0;
+        _bytesInSector = SectorBytes;
+        _dmaError = false;
+        Array.Clear(_fifo);
+        _servedTransfer = long.MinValue;
+        _servedWrite = long.MinValue;
+    }
+
     // =========================================================================================
     // The board's lines. Side select and the two drive selects are PSG port A's, not the FDC's pins
     // (`research/standard-parts-implementation.md` §6.1: IOA0 side, IOA1 drive 0, IOA2 drive 1, all
