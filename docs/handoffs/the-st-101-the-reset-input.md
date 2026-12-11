@@ -5,14 +5,22 @@
 `the-st-101-after-the-reset-input.md`). What follows is what the tree now holds and the residue that belongs
 to other tickets — there is no work left in this file.
 
-**Next sitting: `#208` B2**, whose brief is `docs/handoffs/the-st-208-b2-the-two-half-adders.md`.
+**Since this ticket landed, `#205` re-cut both folds** (`b1f8530`, the owner's word): the tree's blessed pairs
+are now **`719611a3…` / `17fb76c0…`** (colour, desktop 786) and **`d24dd09b…` / `01d7c9de…`** (mono, 776), and
+`boot --frames 800` on `0bd14fe` reads `363fad88…` / `bc6bc2cc…` at desktop 786. The numbers quoted below are
+`#101`'s own tree — an unmoved pair there is the ticket's evidence, not the current bar.
+
+**Next sittings: `#213` and `#214`** — the two rows this ticket left without a receiver, and the two briefs that
+exist for them: `docs/handoffs/the-st-213-the-fdcs-reset-input.md` (a build: `FDC_Reset(false)`'s content and the
+entry point the tree lacks) and `docs/handoffs/the-st-214-the-ikbds-reset-input.md` (a decision: what
+`IKBD_Reset(false)` means on a firmware transcription).
 
 ## 1. What the tree hands you
 
 | mechanism | the tree today |
 |---|---|
 | the wire | `Wires.Reset`, one writer (`DriveReset` in `M68000.ControlStores.cs`), `Pins.RESET` reads the level. One instruction is two records — `1@200` and `0@696` on a `RESET`; `STOP` program, **496 ticks = 124 clocks** — and the release shares the trailing fetch's instant |
-| the instrument | `check-reset` (its own `validate.sh` step, `#if DEBUG`): the timeline, the release before the fetch, the level inside the hold, and the receivers' edge rule — clear before the edge, survive inside the hold, **one clear per two records**, and a no-`RESET` control. 12 rows |
+| the instrument | `check-reset` (its own `validate.sh` step, `#if DEBUG`): the timeline, the release before the fetch, the level inside the hold, and the receivers' edge rule — clear before the edge, survive inside the hold, **one clear per two records**, and a no-`RESET` control. 13 rows |
 | the vocabulary | `WaitFor(instant, wire1, seq1, …, wire5, seq5)` — a fifth event input, so the MFP's own wait carries `/RESET` rather than a second coroutine. A subscriber reads `ValueAt(Wires.Reset, Clock)` and re-arms from the record's `Seq`; the engine's clock, date and armed wakes are never touched |
 | the MFP (U203) | `TimersAndEvents.ResetRegisters()` — the register file, `DDR` = 0, pending/enabled/masked/in-service, the four deadlines, the delayed `TAI`, the IRQ retracted through `UpdateIrq`. `Reset()` stays the power-on seed and also seeds the pins' rest levels. `Resets` counts the asserting edges |
 | the PSG (U202) | `Sound.ResetPsg()` — R0–R15 and the select, the three tone counters, the noise LFSR, the envelope, on the counters' 250 kHz grid. `Sound.Reset(long)` stays the power-on path and clears the whole chip; the DMA block, `SAMPMOD`, the FIFO, the sample clock, the Microwire link and the LMC1992 are **not** behind the pin. `Resets` |

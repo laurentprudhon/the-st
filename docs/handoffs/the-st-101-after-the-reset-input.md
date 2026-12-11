@@ -24,7 +24,7 @@ the check's header only.
 
 | witness | parent `1d225ca` | `f5efd76` | verdict |
 |---|---|---|---|
-| `check-reset` (new) | — (the file does not exist) | 10 `ok`, `reset PASS`; `1@200`, `0@696`, fetch asserted @696, answered @728 | the timeline |
+| `check-reset` (new) | — (the file does not exist) | 13 `ok`, `reset PASS`; `1@200`, `0@696`, fetch asserted @696, answered @728 | the timeline |
 | `boot --frames 800` | `89804647…` / `18dfb5fc…`, desktop 786, 38 071.4 pops | **identical**, `cmp` on both files | unmoved |
 | folds `--frames 1400` colour | `4c060260…` / `59ceddae…`, desktop 786, 37 646.5 pops | **identical** | unmoved |
 | folds `--frames 1400` mono | `b60344df…` / `b475e68b…`, desktop 776, 40 301.3 pops | **identical** | unmoved |
