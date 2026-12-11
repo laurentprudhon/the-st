@@ -23,6 +23,14 @@
 //   the burst       a disk read's first ownership change, in order, from the record stream alone:
 //                   `BR` → `BG` → `BGACK` → the release — six records, the right drivers, and the
 //                   controller released where the acknowledge fell.
+//
+// #88's three rows, the socket half of the same block (`design/cpu-silicon.md` §1's `Bus` row):
+//   the class       one value states the space, the direction and the size, and the record carries
+//                   all three — `FC`=6 for a fetch, `FC`=5 with R/W and size for a store;
+//   the byte lane   an odd byte writes `LDS` with `A1`=1, an even one writes `UDS` — tutorial §8.1's
+//                   rule, on the pins, one worked case each way;
+//   the states      §8.2's `S0`…`S7` in the table's order on one write, `S0` when nothing is in
+//                   progress, and the wait spent in `S5` (the answer instant is the slave's).
 // ============================================================================================
 
 using TheST.Machine;
@@ -49,6 +57,9 @@ internal static class BusChecks
         TheRelay();
         TheOwnerSelect();
         TheDiskBurst();
+        TheAccessClass();
+        TheByteLane();
+        TheBusStates();
 
         Console.WriteLine();
         Console.WriteLine(_failures == 0 ? "bus PASS" : $"bus FAIL — {_failures} assertion(s)");
@@ -316,6 +327,245 @@ internal static class BusChecks
             $"{mismatched} mismatched of {Disk.BlockBytes}");
 
         Console.WriteLine();
+    }
+
+    // ---- 6. the access class: one value, and `FC0–FC2` derived from it (#88) --------------------
+
+    static void TheAccessClass()
+    {
+        Console.WriteLine("the access class — the class is the space, and `FC0–FC2` follow it, never the reverse");
+
+        var bench = new CodeBench(
+            0x7600,                  // MOVEQ #0,D3
+            0x227C, 0x0000, 0x1000,  // MOVEA.L #$1000,A1
+            0x3283,                  // MOVE.W D3,(A1)
+            0x4E72, 0x2700);         // STOP
+        bench.Run(2_000);
+
+        List<ushort> fields = ControlWords(bench.Machine.Engine.Log(Wires.Bus));
+
+        // the control word is the record's own `[0xFFFF]` lane — `RW`=0x0100, `size`=0x10,
+        // `odd`=0x01, `FC0–FC2`=bits 12–14: 0x6010 is a supervisor instruction fetch, 0x5110 a
+        // supervisor data write of a word (tutorial §8.1's table). One value stated the class, the
+        // direction and the size, and this record is where all three came out.
+        bool fetch = fields.Contains(0x6010);
+        bool store = fields.Contains(0x5110);
+
+        Check(fetch && store,
+            "the fetch's record reads `FC`=6 and the store's `FC`=5, R/W=1, size=1 — the class decided all three",
+            $"{string.Join(", ", fields.Select(field => $"{field:X4}"))}");
+    }
+
+    // ---- 7. the byte lane: an odd byte writes `LDS`, an even one `UDS` (tutorial §8.1) ----------
+
+    static void TheByteLane()
+    {
+        Console.WriteLine("the byte lane — an odd byte writes `LDS` with `A1`=1; an even one writes `UDS`");
+
+        // $1002 is the even byte of the word at $1002 and $1003 its odd byte, so `A1`=1 for both and
+        // the strobes are the only difference — which is the manual's rule exactly: there is no `A0`
+        // (tutorial §8.1), a byte's lane is the strobes' and the address on the wires is the word's
+        var bench = new CodeBench(
+            0x7600,                  // MOVEQ #0,D3
+            0x247C, 0x0000, 0x1002,  // MOVEA.L #$1002,A2
+            0x1483,                  // MOVE.B D3,(A2)     the even byte of the word at $1002 → UDS
+            0x1543, 0x0001,          // MOVE.B D3,1(A2)    the odd  byte of the word at $1002 → LDS
+            0x4E72, 0x2700);         // STOP
+
+        // the pads are read at the chip's own clock, which is the assertion instant for the whole of
+        // the wait — so every tick of a cycle samples the same levels, and equal neighbours are one
+        // cycle. A fetch (`R/W`=0) is skipped: what this row is about is the two writes.
+        var lanes = new List<(bool A1, bool Uds, bool Lds, bool AS, bool RW, int FC)>();
+        for (long tick = 0; tick <= 2_000; tick++)
+        {
+            bench.Run(tick);
+            M68000.Pins pads = bench.Machine.Cpu.Pads;
+            if (!pads.AS || !pads.RW)
+            {
+                continue;
+            }
+
+            var level = (pads.A1, pads.UDS, pads.LDS, pads.AS, pads.RW,
+                (pads.FC2 ? 4 : 0) | (pads.FC1 ? 2 : 0) | (pads.FC0 ? 1 : 0));
+            if (lanes.Count == 0 || lanes[^1] != level)
+            {
+                lanes.Add(level);
+            }
+        }
+
+        if (lanes.Count != 2)
+        {
+            Check(false, "the worked case issues two byte writes, and the pins are sampled in both",
+                $"{lanes.Count} level(s) seen: {string.Join(" | ", lanes)}");
+            return;
+        }
+
+        Check(lanes[0] == (true, true, false, true, true, 5),
+            "the even byte asserts `UDS` and not `LDS`, with `A1`=1 and `AS` up",
+            $"A1={B(lanes[0].A1)} AS={B(lanes[0].AS)} RW={B(lanes[0].RW)} FC={lanes[0].FC} UDS={B(lanes[0].Uds)} LDS={B(lanes[0].Lds)}");
+
+        Check(lanes[1] == (true, false, true, true, true, 5),
+            "the odd byte asserts `LDS` and not `UDS`, with `A1`=1 and `AS` up — the rule, both ways",
+            $"A1={B(lanes[1].A1)} AS={B(lanes[1].AS)} RW={B(lanes[1].RW)} FC={lanes[1].FC} UDS={B(lanes[1].Uds)} LDS={B(lanes[1].Lds)}");
+
+        List<ushort> fields = ControlWords(bench.Machine.Engine.Log(Wires.Bus));
+        Check(fields.Contains(0x5100) && fields.Contains(0x5101),
+            "the records say the same: 0x5100 is the even byte's lane, 0x5101 the odd one's",
+            $"{string.Join(", ", fields.Select(field => $"{field:X4}"))}");
+    }
+
+    // ---- 8. §8.2's states, on one worked write (#88) --------------------------------------------
+
+    static void TheBusStates()
+    {
+        Console.WriteLine("§8.2's states — the worked write, S0 → S1 → … → S7 → S0");
+
+        var bench = new CodeBench(
+            0x7600,                  // MOVEQ #0,D3
+            0x227C, 0x0000, 0x1000,  // MOVEA.L #$1000,A1
+            0x3283,                  // MOVE.W D3,(A1)
+            0x4E72, 0x2700);         // STOP
+        bench.Run(2_000);
+
+        ValueLog log = bench.Machine.Engine.Log(Wires.Bus);
+        if (CycleOf(log, 0x1000, write: true) is not { } cycle)
+        {
+            Check(false, "the worked case's write cycle is on the wire",
+                "no R/W cycle to $1000 in the record stream");
+            return;
+        }
+
+        // two states to a clock, so a state is half a CPU clock; the walk is after the fact because
+        // S6 and S7 are read from the release's own record — a live reader in the wait cannot know
+        // the instant its slave will answer, which is the point of the wait
+        var seen = new List<string>();
+        for (long tick = cycle.Asserted; tick < cycle.Answered; tick += 2)
+        {
+            string state = bench.Machine.Cpu.BusPhaseAt(tick).ToString();
+            if (seen.Count == 0 || seen[^1] != state)
+            {
+                seen.Add(state);
+            }
+        }
+
+        Check(string.Join(" ", seen) == "S1 S2 S3 S4 S5 S6 S7",
+            "one write, every state of §8.2's table once, in the table's order",
+            string.Join(" ", seen));
+
+        // and no cycle in progress is S0: the machine has stopped by the end of the program, so the
+        // bus is idle and the reading says so
+        Check(bench.Machine.Cpu.BusPhaseAt(2_000) == M68000.BusState.S0
+              && string.Join(" ", seen) == "S1 S2 S3 S4 S5 S6 S7",
+            "with no cycle in progress the reading is `S0` — the display's own name for idle",
+            $"after the STOP: {bench.Machine.Cpu.BusPhaseAt(2_000)}");
+
+        // the wait is the stretch: the table's figure is four clocks, this machine's slave answers on
+        // the bus's own slot grid (ADR 0009), and every half-clock past the eight states is S5 —
+        // "every clock DTACK is late adds a whole clock", read off the answer's own instant
+        int halves = (int)((cycle.Answered - cycle.Asserted) / (M68000.Instruments.TicksPerCpuClock / 2));
+        int wait = 0;
+        for (long tick = cycle.Asserted; tick < cycle.Answered; tick += 2)
+        {
+            if (bench.Machine.Cpu.BusPhaseAt(tick) == M68000.BusState.S5)
+            {
+                wait++;
+            }
+        }
+
+        Check(halves > 8 && wait == halves - 6,
+            "every half-clock the access runs past the table's eight states is spent in S5 — the wait",
+            $"{halves} halves an access ({halves / 2} clocks), {wait} of them S5");
+    }
+
+    // ---- the worked cases' three helpers --------------------------------------------------------
+
+    static string B(bool level) => level ? "1" : "0";
+
+    /// <summary>The control words in a record stream: the `[0xFFFF]` lane, and the ones with a function code.</summary>
+    static List<ushort> ControlWords(ValueLog log)
+    {
+        var fields = new List<ushort>();
+        for (int index = 0; index < log.Count; index++)
+        {
+            if (log[index].Mask == 0xFFFF && (log[index].Value & 0x7000) != 0 && !fields.Contains(log[index].Value))
+            {
+                fields.Add(log[index].Value);
+            }
+        }
+
+        return fields;
+    }
+
+    /// <summary>
+    /// A cycle's two instants, from the record stream alone: the group's first record is the address
+    /// high half, the third the control word, and the release is the next 0x8000 record.
+    /// </summary>
+    static (long Asserted, long Answered, ushort Control)? CycleOf(ValueLog log, uint evenAddress, bool write)
+    {
+        for (int index = 0; index + 3 < log.Count; index++)
+        {
+            if (log[index].Mask != 0xFF00 || log[index + 1].Value != (evenAddress & 0xFFFE))
+            {
+                continue;
+            }
+
+            ushort control = log[index + 2].Value;
+            if (((control & 0x0100) != 0) != write)
+            {
+                continue;
+            }
+
+            for (int forward = index + 4; forward < log.Count; forward++)
+            {
+                if (log[forward].Mask == 0x8000)
+                {
+                    return (log[index].Instant, log[forward].Instant, control);
+                }
+            }
+        }
+
+        return null;
+    }
+
+    /// <summary>
+    /// A minimal machine that runs a program the row wrote: the reset vectors, the code at $100, and
+    /// nothing else — the smallest bench on which the bus's own records and pins are the witness.
+    /// </summary>
+    sealed class CodeBench
+    {
+        readonly List<ushort> _code;
+        bool _started;
+
+        internal CodeBench(params ushort[] code)
+        {
+            _code = [.. code];
+            Machine = new MachineModel();
+
+            var rom = new byte[0x40000];
+            rom[0] = 0x00; rom[1] = 0x07; rom[2] = 0xF0; rom[3] = 0x00;   // SSP
+            rom[4] = 0x00; rom[5] = 0x00; rom[6] = 0x01; rom[7] = 0x00;   // PC — the program at $100
+            Machine.LoadRom(rom);
+        }
+
+        internal MachineModel Machine { get; }
+
+        internal void Run(long until)
+        {
+            Span<byte> ram = Machine.Ram.MachineBytes;
+            for (int index = 0; index < _code.Count; index++)
+            {
+                ram[0x100 + (index * 2)] = (byte)(_code[index] >> 8);
+                ram[0x101 + (index * 2)] = (byte)_code[index];
+            }
+
+            if (!_started)
+            {
+                _started = true;
+                Machine.Start();
+            }
+
+            Machine.Engine.Run(until);
+        }
     }
 
     // ---- the machine's minimal disk scenario (the CPU runs a real program) ---------------------
