@@ -486,6 +486,20 @@
    "dead": [],
    "sources": [
     "emutos:tr"
+   ],
+   "residue": [
+    {
+     "from": 18,
+     "to": 128
+    },
+    {
+     "from": 47,
+     "to": 147
+    },
+    {
+     "from": 48,
+     "to": 148
+    }
    ]
   },
   "639132d32f9c": {
@@ -726,6 +740,12 @@
    "dead": [],
    "sources": [
     "emutos:hu"
+   ],
+   "residue": [
+    {
+     "from": 22,
+     "to": 128
+    }
    ]
   },
   "f712bd7e316b": {
@@ -1137,5 +1157,6 @@
    "country": 19,
    "reason": "non-Latin layout (Russian), out of scope by the owner ruling of 2026-12-01"
   }
- ]
+ ],
+ "residue_note": "Alt pairs whose target code the image's own charset does not name: the charsets carry $A0-$FF only ($80-$9F are C1 controls in ISO 8859-2/9), while EmuTOS's Turkish and Hungarian Alt lists write the euro and the two curly quotes at the cp1252 positions ($80, $93, $94). The glyph those codes print is the build font's, which no table here carries, so a host character with no code keeps ADR 0017 §3.1's position rule until a boot with the image settles what the desktop prints (#151)."
 }

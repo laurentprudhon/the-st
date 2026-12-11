@@ -71,6 +71,19 @@ EXCLUDED_COUNTRIES = {
     'ru': 'non-Latin layout (Russian), out of scope by the owner ruling of 2026-12-01',
 }
 
+# The Alt pairs whose target code the image's own charset does not name (#151). The charsets carry the
+# $A0-$FF column only — $80-$9F are C1 controls in ISO 8859-2 and ISO 8859-9 — while EmuTOS's Turkish and
+# Hungarian Alt lists write the euro and the two curly quotes at the cp1252 positions ($80, $93, $94). Which
+# glyph those codes print is the *build font's* fact, and this tree carries no font table, so a host €, “
+# or ” in those images keeps ADR 0017 §3.1's third policy (the position rule) until a boot settles it.
+# Recorded per layout, never silently dropped — a charset that grows the codes removes them here.
+RESIDUE_NOTE = ('Alt pairs whose target code the image\'s own charset does not name: the charsets carry '
+                '$A0-$FF only ($80-$9F are C1 controls in ISO 8859-2/9), while EmuTOS\'s Turkish and '
+                'Hungarian Alt lists write the euro and the two curly quotes at the cp1252 positions '
+                '($80, $93, $94). The glyph those codes print is the build font\'s, which no table here '
+                'carries, so a host character with no code keeps ADR 0017 §3.1\'s position rule until a '
+                'boot with the image settles what the desktop prints (#151).')
+
 # The invariants of a TOS table's first rows, used to find it in an image without any oracle.
 TOS_MARKS = {0: 0x00, 1: 0x1B, 14: 0x08, 15: 0x09, 57: 0x20, 83: 0x7F}
 
@@ -261,6 +274,17 @@ def charsets():
     }
 
 
+_CHARSETS = None
+
+
+def charset_codes(name):
+    """One charset's code → code point table, built once (`charsets()` reads the vendored Hatari source)."""
+    global _CHARSETS
+    if _CHARSETS is None:
+        _CHARSETS = {key: value['codes'] for key, value in charsets().items()}
+    return _CHARSETS[name]
+
+
 def code_text(code, table):
     if code == 0:
         return '—'
@@ -297,6 +321,23 @@ def hexrow(vals):
     return bytes(vals).hex()
 
 
+def alt_residue(alt, codes):
+    """The Alt pairs whose target code the layout's charset does not name — the file's `residue` (#151).
+
+    ASCII is named by every charset by construction (`code_text` prints it from the code itself), so only
+    the codes above $7F are looked up; that is the same rule `check-resolver` applies.
+    """
+    pairs = alt.get('pairs') or []
+    out = []
+    for at in range(0, len(pairs) - 1, 2):
+        position, code = pairs[at], pairs[at + 1]
+        if position == 0:
+            break
+        if code >= 0x80 and code not in codes:
+            out.append({'from': position, 'to': code})
+    return out
+
+
 def add_layout(layouts, norm, shft, caps, alt, dead, charset, source, family):
     key = layout_key(norm, shft, caps, alt, dead)
     if key not in layouts:
@@ -307,6 +348,9 @@ def add_layout(layouts, norm, shft, caps, alt, dead, charset, source, family):
             'dead': [hexrow(d) for d in dead],
             'sources': [],
         }
+        residue = alt_residue(alt, charset_codes(charset))
+        if residue:
+            layouts[key]['residue'] = residue
     layouts[key]['sources'].append(source)
     return key
 
@@ -513,8 +557,22 @@ def render_charsets(data):
     return '\n'.join(out).rstrip()
 
 
+def render_residue(data):
+    """The Alt pairs no charset names — the file's `residue`, with the reason it is kept (#151)."""
+    rows = []
+    for key, layout in sorted(data['layouts'].items(), key=lambda kv: kv[1]['sources'][0]):
+        for entry in layout.get('residue', []):
+            rows.append(f"| `{', '.join(layout['sources'])}` | `{layout['charset']}` | "
+                        f"`${entry['from']:02X}` → `${entry['to']:02X}` |")
+    if not rows:
+        return ('No Alt pair names a code its layout\'s charset does not: every Alt code is in the '
+                'charset it is read through.\n\n' + data['residue_note'])
+    return ('| the layout | its charset | the Alt pair |\n|---|---|---|\n' + '\n'.join(rows) +
+            '\n\n' + data['residue_note'])
+
+
 RENDERERS = {'counts': render_counts, 'images': render_images, 'diffs': render_diffs,
-             'charsets': render_charsets}
+             'charsets': render_charsets, 'residue': render_residue}
 
 
 def fill_study(path, data):
@@ -552,6 +610,7 @@ def derive(dumps=None):
         'layouts': dict(sorted(layouts.items())),
         'images': sorted(images, key=lambda r: (r['family'], r['image'])),
         'excluded': excluded,
+        'residue_note': RESIDUE_NOTE,
     }
 
 
@@ -622,6 +681,9 @@ def main():
         fail = 1
     if fresh['excluded'] != current['excluded']:
         print('FAIL excluded rows differ')
+        fail = 1
+    if fresh['residue_note'] != current['residue_note']:
+        print('FAIL residue_note differs from a fresh derivation')
         fail = 1
     if [r for r in fresh['images'] if r['family'] == 'emutos'] != \
             [r for r in current['images'] if r['family'] == 'emutos']:
