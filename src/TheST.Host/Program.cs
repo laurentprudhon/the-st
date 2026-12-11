@@ -1,0 +1,635 @@
+// ============================================================================================
+// TheST.Host — the emulator as a .NET 11 command-line program serving the page (ADR 0020).
+//
+// What lives here and nowhere else: the token, the port, the static files, the WebSocket, and the timers
+// that pace the two loops. What does not: the machine host, the run loop's policy, the projections' shapes
+// and the command set — all of them are the Emulator's (`design/host-layer.md` §1), which is what lets the
+// WASM shell implement the same seam over exports instead of a socket.
+//
+// Two loops, both started at boot:
+//   * the machine's — `MachineHost.Tick()` once per `FramePeriodMs` (20.032 colour, 14.028 mono) on a
+//     `PeriodicTimer`, which is the only clock in the program;
+//   * the client's — per connection, the frame pump and the request loop.
+//
+// The token is the only gate (§1: the listener is on 0.0.0.0:8080, and the command set can write files).
+// A request without it is refused before it reaches a verb; the first one that carries it gets a cookie so
+// the page's own file fetches do not have to repeat it.
+// ============================================================================================
+
+using System.Collections.Concurrent;
+using System.Diagnostics;
+using System.Globalization;
+using System.Net.WebSockets;
+using System.Security.Cryptography;
+using System.Text;
+using Microsoft.AspNetCore.Http;
+using Microsoft.Extensions.FileProviders;
+using TheST.Emulator.Host;
+using TheST.Emulator.Input;
+using TheST.Emulator.Seam;
+using TheST.Emulator.View;
+
+namespace TheST.Host;
+
+internal static class Program
+{
+    /// <summary>The cookie the first authorised request earns.</summary>
+    const string TokenCookie = "the-st-token";
+
+    /// <summary>The header a script may use instead of the cookie or the query.</summary>
+    const string TokenHeader = "X-TheST-Token";
+
+    internal static async Task<int> Main(string[] args)
+    {
+        Options options;
+        try
+        {
+            options = Options.Parse(args);
+        }
+        catch (ArgumentException failure)
+        {
+            Console.Error.WriteLine($"the-st: {failure.Message}");
+            return Options.Usage();
+        }
+
+        if (options.Help)
+        {
+            return Options.Usage();
+        }
+
+        byte[] rom;
+        try
+        {
+            rom = File.ReadAllBytes(options.Image);
+        }
+        catch (Exception failure) when (failure is IOException or UnauthorizedAccessException)
+        {
+            Console.Error.WriteLine($"the-st: cannot read the boot image '{options.Image}': {failure.Message}");
+            Console.Error.WriteLine("        (roms/emutos-1.4/etos256uk.img is the tree's own — ADR 0010)");
+            return 1;
+        }
+
+        string version = "the-st 0.1";
+        string token = Convert.ToHexString(RandomNumberGenerator.GetBytes(16)).ToLowerInvariant();
+
+        using var host = new MachineHost();
+        var projections = new ProjectionSource(
+            host, new MachineIdentity(version, "1040 STE", Path.GetFileName(options.Image)));
+        var commands = new CommandSet(host, projections, rom);
+        var session = new SeamSession(host, projections, commands);
+
+        if (options.Layouts is { } layoutsPath && File.Exists(layoutsPath))
+        {
+            try
+            {
+                KeyboardLayouts layouts = KeyboardLayouts.Load(layoutsPath);
+                projections.Keyboard = new KeyResolver(layouts, layouts.LayoutOf(Path.GetFileName(options.Image)).Id);
+            }
+            catch (Exception failure) when (failure is IOException or FormatException or InvalidOperationException)
+            {
+                Console.Error.WriteLine($"the-st: the keyboard table did not load ({failure.Message}); the panel will be empty");
+            }
+        }
+
+        host.PowerOn(rom, options.Monitor);
+
+        var builder = WebApplication.CreateSlimBuilder(new WebApplicationOptions
+        {
+            Args = [],
+            ContentRootPath = AppContext.BaseDirectory
+        });
+
+        builder.Logging.ClearProviders();
+        builder.Logging.AddSimpleConsole(log => log.SingleLine = true);
+        builder.Logging.SetMinimumLevel(LogLevel.Warning);
+        builder.WebHost.UseUrls($"http://0.0.0.0:{options.Port.ToString(CultureInfo.InvariantCulture)}");
+
+        var app = builder.Build();
+
+        string uiRoot = Path.Combine(AppContext.BaseDirectory, "ui");
+        if (!Directory.Exists(uiRoot))
+        {
+            Console.Error.WriteLine($"the-st: the page is missing — no ui/ beside {AppContext.BaseDirectory}");
+            return 1;
+        }
+
+        var clients = new ConcurrentDictionary<Guid, Client>();
+
+        // ---- the token's gate and the page's files -------------------------------------------------
+        app.Use(async (context, next) =>
+        {
+            string? offered = context.Request.Query["token"];
+            if (string.IsNullOrEmpty(offered))
+            {
+                offered = context.Request.Cookies[TokenCookie];
+            }
+
+            if (string.IsNullOrEmpty(offered))
+            {
+                offered = context.Request.Headers[TokenHeader];
+            }
+
+            if (!string.Equals(offered, token, StringComparison.Ordinal))
+            {
+                context.Response.StatusCode = StatusCodes.Status403Forbidden;
+                context.Response.ContentType = "text/plain; charset=utf-8";
+                await context.Response.WriteAsync("the-st: this address needs the token the server printed.\n");
+                return;
+            }
+
+            if (string.Equals(context.Request.Query["token"], token, StringComparison.Ordinal)
+                && !string.Equals(context.Request.Cookies[TokenCookie], token, StringComparison.Ordinal))
+            {
+                context.Response.Cookies.Append(TokenCookie, token, new CookieOptions
+                {
+                    HttpOnly = true,
+                    SameSite = SameSiteMode.Strict,
+                    Path = "/"
+                });
+            }
+
+            await next();
+        });
+
+        app.UseDefaultFiles(new DefaultFilesOptions
+        {
+            FileProvider = new PhysicalFileProvider(uiRoot)
+        });
+        app.UseStaticFiles(new StaticFileOptions
+        {
+            FileProvider = new PhysicalFileProvider(uiRoot),
+            ServeUnknownFileTypes = true
+        });
+
+        // ---- the seam --------------------------------------------------------------------------------
+        app.UseWebSockets();
+
+        app.Map("/seam", async context =>
+        {
+            if (!context.WebSockets.IsWebSocketRequest)
+            {
+                context.Response.StatusCode = StatusCodes.Status400BadRequest;
+                await context.Response.WriteAsync("the seam is a WebSocket.\n");
+                return;
+            }
+
+            var id = Guid.NewGuid();
+            var client = new Client(id, context, token);
+            if (!clients.TryAdd(id, client))
+            {
+                context.Response.StatusCode = StatusCodes.Status503ServiceUnavailable;
+                return;
+            }
+
+            try
+            {
+                await RunClientAsync(client, host, projections, session);
+            }
+            finally
+            {
+                clients.TryRemove(id, out _);
+                client.Dispose();
+            }
+        });
+
+        // ---- the machine's own loop -----------------------------------------------------------------
+        using var stopping = new CancellationTokenSource();
+        Task loop = MachineLoopAsync(host, projections, clients, stopping.Token);
+
+        Console.WriteLine($"{version} — `#231`: the machine is on, the page is served, and the token is the only gate");
+        Console.WriteLine($"  image     {options.Image}");
+        Console.WriteLine($"  monitor   {MachineIdentity.MonitorName(host.Monitor)} " +
+                          $"({host.FrameTicks} ticks, {host.FramePeriodMs:F3} ms a frame)");
+        Console.WriteLine($"  token     {token}");
+        foreach (string address in Addresses(options.Port, token))
+        {
+            Console.WriteLine($"  open      {address}");
+        }
+
+        Console.WriteLine();
+        Console.WriteLine("  the token gates every request; a browser without it is told so in one line.");
+
+        await app.StartAsync();
+        await app.WaitForShutdownAsync();
+        stopping.Cancel();
+        try
+        {
+            await loop;
+        }
+        catch (OperationCanceledException)
+        {
+            // the process is stopping; the loop's cancellation is the shutdown
+        }
+
+        return 0;
+    }
+
+    // ---- the loops ----------------------------------------------------------------------------------
+
+    /// <summary>
+    /// One tick a frame at the machine's own period (ADR 0020 §5). The timer is re-made when the monitor
+    /// changes the period — `command(monitor)` restarts the machine, and the pace follows the raster.
+    /// </summary>
+    static async Task MachineLoopAsync(
+        MachineHost host, ProjectionSource projections, ConcurrentDictionary<Guid, Client> clients, CancellationToken token)
+    {
+        double period = host.FramePeriodMs;
+        using var timer = new PeriodicTimer(TimeSpan.FromMilliseconds(period));
+        try
+        {
+            while (await timer.WaitForNextTickAsync(token))
+            {
+                if (Math.Abs(host.FramePeriodMs - period) > 0.001)
+                {
+                    period = host.FramePeriodMs;
+                    return; // the timer's period is fixed; the loop restarts with the new one
+                }
+
+                bool published;
+                try
+                {
+                    published = host.Tick();
+                }
+                catch (Exception failure)
+                {
+                    // A machine defect must be seen, not a silent loop: the console is the shell's only
+                    // witness, and a dead loop with a live socket reads as a frozen page.
+                    Console.WriteLine($"  machine   the tick at frame {host.FramesRun} threw: {failure.GetType().Name}: {failure.Message}");
+                    Console.WriteLine(failure.StackTrace);
+                    continue;
+                }
+
+                if (published)
+                {
+                    projections.LastFrameMs = host.LastFrameMs;
+                    foreach (Client client in clients.Values)
+                    {
+                        client.FrameReady();
+                    }
+                }
+            }
+        }
+        catch (OperationCanceledException)
+        {
+            return;
+        }
+
+        if (!token.IsCancellationRequested)
+        {
+            await MachineLoopAsync(host, projections, clients, token);
+        }
+    }
+
+    static async Task RunClientAsync(Client client, MachineHost host, ProjectionSource projections, SeamSession session)
+    {
+        await client.AcceptAsync();
+        if (client.Socket is null)
+        {
+            return;
+        }
+
+        // The pump sends what the machine publishes; the request loop answers what the page asks. Both
+        // write to one socket, so both take the send lock.
+        Task pump = PumpAsync(client, host);
+        var buffer = new byte[64 * 1024];
+        var text = new MemoryStream();
+
+        try
+        {
+            while (client.Socket.State == WebSocketState.Open)
+            {
+                System.Net.WebSockets.ValueWebSocketReceiveResult result =
+                    await client.Socket.ReceiveAsync(buffer.AsMemory(), client.Cancellation);
+                if (result.MessageType == WebSocketMessageType.Close)
+                {
+                    break;
+                }
+
+                int count = result.Count;
+                if (result.MessageType == WebSocketMessageType.Binary)
+                {
+                    // The seam has no page → server binary message; it is answered, not interpreted.
+                    await client.SendTextAsync(SeamCodec.Encode(new SeamText(
+                        SeamType.Error, Error: $"the seam has no binary page → server message ({count} bytes)")));
+                    continue;
+                }
+
+                text.Write(buffer, 0, count);
+                if (!result.EndOfMessage)
+                {
+                    continue;
+                }
+
+                string json = Encoding.UTF8.GetString(text.ToArray());
+                text.SetLength(0);
+
+                foreach (WireMessage answer in session.Receive(new WireMessage(false, Encoding.UTF8.GetBytes(json))))
+                {
+                    await client.SendTextAsync(answer.TextOrThrow());
+                }
+
+                if (!client.Greeted && session.Greeted)
+                {
+                    client.Greeted = true;
+                    string extensions = session.Extensions;
+                    if (!extensions.Contains("permessage-deflate", StringComparison.OrdinalIgnoreCase))
+                    {
+                        // §3's claim is the socket's: assert it instead of believing it (the ticket's trap 4).
+                        Console.WriteLine($"  wire      no permessage-deflate: the page reported '{extensions}' — " +
+                                          "every frame crosses uncompressed, three times the size");
+                    }
+                    else
+                    {
+                        Console.WriteLine($"  wire      permessage-deflate negotiated ('{extensions}'), audio {session.AudioRate} Hz");
+                    }
+                }
+            }
+        }
+        catch (OperationCanceledException)
+        {
+            // the client went away
+        }
+        catch (WebSocketException)
+        {
+            // the socket died; the machine does not notice, which is the mailbox's whole point
+        }
+        catch (Exception failure)
+        {
+            Console.WriteLine($"  socket    the client's loop threw: {failure.GetType().Name}: {failure.Message}");
+        }
+        finally
+        {
+            client.Stop();
+            try
+            {
+                await pump;
+            }
+            catch (OperationCanceledException)
+            {
+                // the pump's own cancellation
+            }
+        }
+    }
+
+    static async Task PumpAsync(Client client, MachineHost host)
+    {
+        byte[] buffer = new byte[1_536 * 1_024];
+        var encoder = new FrameWireEncoder();
+        try
+        {
+            while (!client.Cancellation.IsCancellationRequested)
+            {
+                await client.WaitForFrameAsync();
+                if (!host.Mailbox.TryTake(buffer, out FrameSurface surface))
+                {
+                    continue;
+                }
+
+                FrameMessage? message = encoder.Begin(surface, buffer.AsSpan(0, surface.PixelBytes), full: !encoder.HasSent);
+                if (message is null)
+                {
+                    continue;
+                }
+
+                await client.SendFrameAsync(message.Encode(), client.Cancellation);
+                encoder.Commit(surface, buffer.AsSpan(0, surface.PixelBytes));
+            }
+        }
+        catch (OperationCanceledException)
+        {
+            // the client's own cancellation
+        }
+        catch (Exception failure)
+        {
+            Console.WriteLine($"  pump      the frame pump threw: {failure.GetType().Name}: {failure.Message}");
+        }
+    }
+
+    // ---- the addresses ------------------------------------------------------------------------------
+
+    /// <summary>The URL the token was printed with, on every address this host answers on.</summary>
+    static IEnumerable<string> Addresses(int port, string token)
+    {
+        var addresses = new List<string> { $"http://127.0.0.1:{port}/?token={token}" };
+        foreach (System.Net.NetworkInformation.NetworkInterface network in
+                 System.Net.NetworkInformation.NetworkInterface.GetAllNetworkInterfaces())
+        {
+            if (network.OperationalStatus != System.Net.NetworkInformation.OperationalStatus.Up)
+            {
+                continue;
+            }
+
+            foreach (System.Net.NetworkInformation.UnicastIPAddressInformation unicast in
+                     network.GetIPProperties().UnicastAddresses)
+            {
+                if (unicast.Address.AddressFamily != System.Net.Sockets.AddressFamily.InterNetwork)
+                {
+                    continue;
+                }
+
+                string ip = unicast.Address.ToString();
+                if (ip.StartsWith("127.", StringComparison.Ordinal))
+                {
+                    continue;
+                }
+
+                addresses.Add($"http://{ip}:{port}/?token={token}");
+            }
+        }
+
+        return addresses;
+    }
+}
+
+/// <summary>One page: its socket, its frame signal and the lock both writers take.</summary>
+internal sealed class Client : IDisposable
+{
+    readonly HttpContext _context;
+    readonly string _token;
+    readonly SemaphoreSlim _send = new(1, 1);
+    readonly SemaphoreSlim _frame = new(0, 1);
+    readonly CancellationTokenSource _stopping = new();
+
+    internal Client(Guid id, HttpContext context, string token)
+    {
+        Id = id;
+        _context = context;
+        _token = token;
+    }
+
+    internal Guid Id { get; }
+    internal WebSocket? Socket { get; private set; }
+    internal bool Greeted { get; set; }
+    internal CancellationToken Cancellation => _stopping.Token;
+
+    /// <summary>
+    /// Accepts with `permessage-deflate` — RFC 7692 with context takeover, the browser's own decoder
+    /// (§3). The token is read once more here, because a socket can be opened without the page's files.
+    /// </summary>
+    internal async Task AcceptAsync()
+    {
+        if (!string.Equals(_context.Request.Query["token"], _token, StringComparison.Ordinal)
+            && !string.Equals(_context.Request.Cookies["the-st-token"], _token, StringComparison.Ordinal))
+        {
+            _context.Response.StatusCode = StatusCodes.Status403Forbidden;
+            return;
+        }
+
+        // `DangerousEnableCompression` is ASP.NET Core's switch for RFC 7692 `permessage-deflate`; the
+        // context takeover both ways is the default and is what §3 relies on (the page holds no decoder).
+        var accept = new WebSocketAcceptContext
+        {
+            DangerousEnableCompression = true,
+            ServerMaxWindowBits = 15
+        };
+
+        Socket = await _context.WebSockets.AcceptWebSocketAsync(accept);
+    }
+
+    internal void FrameReady()
+    {
+        if (_frame.CurrentCount == 0)
+        {
+            try
+            {
+                _frame.Release();
+            }
+            catch (SemaphoreFullException)
+            {
+                // a signal is already pending; one is enough
+            }
+        }
+    }
+
+    internal Task WaitForFrameAsync() => _frame.WaitAsync(Cancellation);
+
+    internal async Task SendTextAsync(string json)
+    {
+        if (Socket is null)
+        {
+            return;
+        }
+
+        byte[] bytes = Encoding.UTF8.GetBytes(json);
+        await _send.WaitAsync(Cancellation);
+        try
+        {
+            await Socket.SendAsync(bytes, WebSocketMessageType.Text, true, Cancellation);
+        }
+        finally
+        {
+            _send.Release();
+        }
+    }
+
+    internal async Task SendFrameAsync(byte[] bytes, CancellationToken token)
+    {
+        if (Socket is null)
+        {
+            return;
+        }
+
+        await _send.WaitAsync(token);
+        try
+        {
+            await Socket.SendAsync(bytes, WebSocketMessageType.Binary, true, token);
+        }
+        finally
+        {
+            _send.Release();
+        }
+    }
+
+    internal void Stop() => _stopping.Cancel();
+
+    public void Dispose()
+    {
+        _stopping.Cancel();
+        Socket?.Dispose();
+        _send.Dispose();
+        _frame.Dispose();
+        _stopping.Dispose();
+    }
+}
+
+/// <summary>The command line (`design/host-layer.md` §1): the port, the image, the tube, the table, the page.</summary>
+internal sealed record Options(
+    int Port,
+    string Image,
+    FrameMonitor Monitor,
+    string? Layouts,
+    bool Help)
+{
+    internal static Options Parse(string[] args)
+    {
+        int port = 8080;
+        string image = "roms/emutos-1.4/etos256uk.img";
+        var monitor = FrameMonitor.Colour;
+        string? layouts = "research/keyboard-layouts.json";
+        bool help = false;
+
+        for (int index = 0; index < args.Length; index++)
+        {
+            switch (args[index])
+            {
+                case "--port":
+                    port = int.Parse(Next(args, ref index), CultureInfo.InvariantCulture);
+                    break;
+                case "--image":
+                    image = Next(args, ref index);
+                    break;
+                case "--monitor":
+                    monitor = Next(args, ref index) switch
+                    {
+                        "colour" or "color" => FrameMonitor.Colour,
+                        "mono" => FrameMonitor.Mono,
+                        var other => throw new ArgumentException($"'{other}' is neither 'colour' nor 'mono'")
+                    };
+                    break;
+                case "--layouts":
+                    layouts = Next(args, ref index);
+                    break;
+                case "-h":
+                case "--help":
+                    help = true;
+                    break;
+                default:
+                    throw new ArgumentException($"unknown option '{args[index]}'");
+            }
+        }
+
+        return new Options(port, image, monitor, layouts, help);
+    }
+
+    static string Next(string[] args, ref int index)
+    {
+        if (index + 1 >= args.Length)
+        {
+            throw new ArgumentException($"'{args[index]}' needs a value");
+        }
+
+        return args[++index];
+    }
+
+    internal static int Usage()
+    {
+        Console.WriteLine(
+            """
+            the-st — the emulator, its page, and the token that gates it (#231, ADR 0020)
+
+            usage: the-st [--port 8080] [--image PATH] [--monitor colour|mono]
+                          [--layouts PATH]
+
+              --port      the port to listen on, on 0.0.0.0 (default 8080)
+              --image     the boot image (default roms/emutos-1.4/etos256uk.img, ADR 0010)
+              --monitor   the tube plugged in: colour (SC1224) or mono (SM124)
+              --layouts   the keyboard tables, for the page's keyboard panel
+                          (default research/keyboard-layouts.json)
+
+            The server prints one URL per address with a random token. A request without the token is
+            refused before it reaches any verb; the first one that carries it earns a cookie.
+            """);
+        return 1;
+    }
+}
+

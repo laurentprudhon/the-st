@@ -1,0 +1,75 @@
+<!DOCTYPE html>
+<!--
+  the-st — the page (ADR 0020, `design/host-layer.md` §8). Four regions: the command bar, the main area
+  (the screen and the two drive selectors), the keyboard table, the status bar. No framework, no bundler,
+  no dependency: the page's only library is the browser, and every pixel it draws came from the seam.
+-->
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>the-st — 1040 STE</title>
+  <link rel="stylesheet" href="style.css">
+</head>
+<body>
+  <header id="command-bar">
+    <span class="brand">the-st</span>
+    <button data-command="power" data-arg="on">power on</button>
+    <button data-command="power" data-arg="off">power off</button>
+    <button data-command="pause">pause</button>
+    <button data-command="resume">resume</button>
+    <button data-command="reset">reset</button>
+    <span class="group">
+      <label><input type="radio" name="monitor" value="colour" checked> colour</label>
+      <label><input type="radio" name="monitor" value="mono"> mono</label>
+    </span>
+    <span class="group">
+      <label>port 0 <select data-command="port0" disabled>
+        <option>mouse</option><option>joystick</option><option>none</option>
+      </select></label>
+      <label>port 1 <select data-command="port1" disabled>
+        <option>none</option><option>joystick</option>
+      </select></label>
+    </span>
+    <label class="volume">volume
+      <input id="volume" type="range" min="0" max="100" value="100">
+      <span id="volume-value">100</span>
+    </label>
+  </header>
+
+  <main id="main-area">
+    <div id="screen-frame">
+      <canvas id="screen" width="750" height="556"></canvas>
+      <div id="waiting">waiting for the machine…</div>
+    </div>
+    <aside id="drives">
+      <section class="drive" data-drive="0">
+        <h3>drive A</h3>
+        <p class="disk">empty</p>
+      </section>
+      <section class="drive" data-drive="1">
+        <h3>drive B</h3>
+        <p class="disk">empty</p>
+      </section>
+    </aside>
+  </main>
+
+  <section id="keyboard-table">
+    <h3>keyboard</h3>
+    <div id="keys"></div>
+  </section>
+
+  <footer id="status-bar">
+    <span id="status-version">the-st</span>
+    <span id="status-model">1040 STE</span>
+    <span id="status-image">—</span>
+    <span id="status-monitor">colour</span>
+    <span id="status-frame">frame — ms / 20.032 ms</span>
+    <span id="status-disk">disk idle</span>
+    <span id="status-track">track —</span>
+    <span id="status-wire">wire —</span>
+  </footer>
+
+  <script type="module" src="main.js"></script>
+</body>
+</html>
