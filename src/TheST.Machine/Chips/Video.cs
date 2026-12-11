@@ -162,6 +162,7 @@ public sealed class Video : Chip
     readonly ushort[] _words = new ushort[4];
 
     long _groupSeq = long.MinValue;
+
     int _row = -1;
     int _monoRow = -1;
 
@@ -272,6 +273,13 @@ public sealed class Video : Chip
     /// <summary>The fine-scroll offset the part holds, 0–15 px — a value, applied in the shift path (payload).</summary>
     public int PixelOffset => _shifter[0x24] & 0x0F;
 
+    /// <summary>
+    /// The Shifter has **no reset pin** (<c>research/gst-shifter-implementation.md</c> §8: its only reset
+    /// condition is <c>LOAD</c> and <c>CS</c> asserted together), so the board's <c>/RESET</c> never
+    /// reaches this package and <c>$FF8260</c> keeps what the guest wrote — see the System Control Unit's
+    /// <c>ClearSyncSelect</c> for the register the edge does clear, and
+    /// <c>design/emulator-limitations.md</c> §5.1 for the row.
+    /// </summary>
     public void Launch()
     {
         _ = Run();

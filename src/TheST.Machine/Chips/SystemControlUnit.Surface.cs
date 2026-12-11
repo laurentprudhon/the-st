@@ -134,9 +134,12 @@ public sealed partial class SystemControlUnit
     /// <summary>
     /// A store's effect. `RCONFIG` keeps four bits — the design decodes the bank-size field and no
     /// more (sheet 3, study §5.5) — and the sync selector's first store releases the overlay at
-    /// address zero, which is why the flag is written here rather than in the caller.
+    /// address zero, which is why the flag is written here rather than in the caller. The store's own
+    /// <paramref name="instant"/> is kept for the sync selector: an asserting `/RESET` clears the cell
+    /// only if no store came after it (#101) — a caller outside the simulation passes the instant it
+    /// means, because the chip's clock is its last wake's, not the host's.
     /// </summary>
-    public void WriteRegister(uint address, byte value)
+    public void WriteRegister(uint address, byte value, long instant)
     {
         if (address == 0xFF8001)
         {
@@ -153,9 +156,13 @@ public sealed partial class SystemControlUnit
 
         if (address == 0xFF820A)
         {
-            _romAtZero = false;   // the first sync-mode store releases the overlay at address zero
+            _romAtZero = false;    // the first sync-mode store releases the overlay at address zero
+            _syncStoredAt = instant;
         }
     }
+
+    /// <summary>The store at this chip's clock — the bus path's shape.</summary>
+    public void WriteRegister(uint address, byte value) => WriteRegister(address, value, Clock);
 
     // ---- the pads (§8's crossing list, and nothing from its "never" list) --------------------
 

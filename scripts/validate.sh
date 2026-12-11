@@ -156,6 +156,21 @@ else
     bad "bus — see $stampdir/check-bus.log"
 fi
 
+# ---- the reset line (#101) --------------------------------------------------------------------
+# The wire's own account, then its receivers. One `RESET`, one `STOP`: two records low then high,
+# 496 master ticks between them (124 clocks at four ticks a clock), the release at or before the
+# instruction's one read ($104, FC=6), and the pin answering the level — true inside the hold,
+# false after the release. The receivers' half is the edge rule: a register written before the assert
+# is cleared (MFP `VR`, PSG `R0`, U400's `SYNCSEL`), one written *inside* the hold survives
+# the release, two records cost one clear, and a program with no `RESET` clears nothing. And the row
+# that does *not* clear: the Shifter's `$FF8260` across the edge, because that part has no reset pin.
+step "reset — /RESET's two edges, the 496-tick hold, the receivers and the edge rule (#101)"
+if harness Debug check-reset | tee "$stampdir/check-reset.log"; then
+    ok "reset: $(grep -c '   ok ' "$stampdir/check-reset.log") assertions"
+else
+    bad "reset — see $stampdir/check-reset.log"
+fi
+
 # ---- U101's engine (#164) ---------------------------------------------------------------------
 # The register file, the loop and the window behind #163's pads. Every row is the design's sentence
 # or a second transcription of its own table: the 16 x 4 sweep carries its own copy of the sixteen

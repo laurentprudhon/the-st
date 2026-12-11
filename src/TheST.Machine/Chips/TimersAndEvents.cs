@@ -81,6 +81,9 @@ public sealed class TimersAndEvents : Chip, IGpipPins
     bool _irqAsserted;
     long _selectSeq = long.MinValue;
 
+    readonly ValueLog _resetLog;
+    long _resetSeq = long.MinValue;
+
     // ---- reported, never gated -----------------------------------------------------------
     public long TimerAExpiries { get; private set; }
     public long TimerCExpiries { get; private set; }
@@ -92,6 +95,9 @@ public sealed class TimersAndEvents : Chip, IGpipPins
     public long DeCounts { get; private set; }
     public long TaiEdges { get; private set; }
 
+    /// <summary>How many times the part's `/RESET` input has cleared it since power-on (#101).</summary>
+    public long Resets { get; private set; }
+
     public TimersAndEvents(Engine engine, int id, Machine machine, SystemControlUnit scu)
         : base(engine, id, "TimersAndEvents")
     {
@@ -102,16 +108,36 @@ public sealed class TimersAndEvents : Chip, IGpipPins
         _deLog = engine.Log(Wires.De);
         _sintLog = engine.Log(Wires.SoundFrameEnd);
         _fdintLog = engine.Log(Wires.FloppyDone);
+        _resetLog = engine.Log(Wires.Reset);
         _scu = scu;
         Reset();
     }
 
+    /// <summary>
+    /// The part at power-on: the register file cleared, and the two things that are not registers —
+    /// the input buffers and the <c>TAI</c> line — seeded with the board's rest levels, because no
+    /// driver has written a record yet.
+    /// </summary>
     public void Reset()
+    {
+        ResetRegisters();
+        _inputs = _restAtPowerOn;   // the input buffers: the lines' levels at rest (see `_restAtPowerOn`)
+        _aTaiLevel = false;         // the wire carries no record yet, so the line is at rest
+    }
+
+    /// <summary>
+    /// What the part's <c>/RESET</c> input clears (#101): the whole register file (so <c>DDR</c> = 0
+    /// makes every line an input and <c>VR</c> = 0, as the datasheet's reset does), the interrupt
+    /// state, the four deadlines and the delayed <c>TAI</c> transition. The **pins keep their
+    /// levels**: <c>_inputs</c> and <c>_aTaiLevel</c> are not registers, and a warm reset does not
+    /// move the board's lines. The record cursors are the engine's, not this chip's (ADR 0008 §2), so
+    /// a reset here re-reads nothing that was already applied.
+    /// </summary>
+    public void ResetRegisters()
     {
         Array.Clear(_r);
         _r[0x05] = 0x00;      // DDR: all inputs
         _r[0x01] = 0x00;      // GPIP: the data register's latch — nothing written yet
-        _inputs = _restAtPowerOn;   // the input buffers: the lines' levels at rest (see `_restAtPowerOn`)
         _r[0x03] = 0x00;      // AER
         _pending = 0;
         _enabled = 0;
@@ -123,7 +149,6 @@ public sealed class TimersAndEvents : Chip, IGpipPins
         _cExpiry = long.MaxValue;
         _dExpiry = long.MaxValue;
         _tai.Clear();
-        _aTaiLevel = false;     // the wire carries no record yet, so the line is at rest
         _aCounter = 0;
         _bCounter = 0;
         _cCounter = 0;
@@ -165,6 +190,8 @@ public sealed class TimersAndEvents : Chip, IGpipPins
     {
         while (true)
         {
+            ApplyReset();
+
             ValueLog select = _selectLog;
             int index = select.IndexAfter(_selectSeq);
 
@@ -204,7 +231,43 @@ public sealed class TimersAndEvents : Chip, IGpipPins
                 Wires.MfpSelect, _selectSeq,
                 Wires.De, _deSeq,
                 Wires.SoundFrameEnd, _sintSeq,
-                Wires.FloppyDone, _fdintSeq);
+                Wires.FloppyDone, _fdintSeq,
+                Wires.Reset, _resetSeq);
+        }
+    }
+
+    /// <summary>
+    /// Takes every `/RESET` record at or before this chip's clock (#101). The instruction's hold is a
+    /// *level* for 124 clocks, so the part acts on the asserting edge — and the edge is read off the
+    /// wire at this chip's own clock, never off the record's carried value: a chip woken inside the
+    /// hold finds the line low, and one woken on the release finds it high and does not clear. The
+    /// cursor keeps a record from being applied twice, and the reset touches only this part's own
+    /// state — the engine's clock, its armed wakes and its date are not the chip's to clear
+    /// (ADR 0008 §2).
+    /// </summary>
+    void ApplyReset()
+    {
+        for (int index = _resetLog.IndexAfter(_resetSeq); index >= 0 && index < _resetLog.Count; index = _resetLog.IndexAfter(_resetSeq))
+        {
+            Record record = _resetLog[index];
+
+            if (record.Instant > Clock)
+            {
+                break;
+            }
+
+            _resetSeq = record.Seq;
+
+            if ((Engine.ValueAt(Wires.Reset, Clock) & 1) != 0)
+            {
+                ResetRegisters();
+
+                // The line the part may have been holding at the edge is retracted here: with
+                // `IPRA`/`IPRB` cleared nothing is selected, so this publishes the deassert record
+                // and tells the System Control Unit, at the edge's own instant.
+                UpdateIrq(record.Instant);
+                Resets++;
+            }
         }
     }
 
