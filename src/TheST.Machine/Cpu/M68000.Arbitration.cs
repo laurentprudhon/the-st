@@ -95,34 +95,62 @@ public sealed partial class M68000
         }
 
         // ---- the pads' levels, and the synchroniser of Figure 5-17 -----------------------------
-        /// <summary>`BR`, an input: the requesters' wired-OR as the pin sees it (the level is #163's wire).</summary>
+        /// <summary>
+        /// "BR, BG, BGACK — request, grant, grant acknowledge" (§8.1).
+        /// `BR`, an input: the requesters' wired-OR as the pin sees it (the level is #163's wire).
+        /// </summary>
         internal bool Br { get; set; }
 
-        /// <summary>`BGACK`, an input: the master's acknowledge.</summary>
+        /// <summary>
+        /// "BR, BG, BGACK — request, grant, grant acknowledge" (§8.1).
+        /// `BGACK`, an input: the master's acknowledge.
+        /// </summary>
         internal bool Bgack { get; set; }
 
         // Two stages per input: sampled on the falling edge, and valid internally after the *next*
         // falling edge — "a maximum of one cycle of the system clock" (§5.3).
         bool _r0, _r1, _a0, _a1;
 
-        /// <summary>`R` — the request, internally valid.</summary>
+        /// <summary>
+        /// "BR is sampled every cycle" (§8.4).
+        /// `R` — the request, internally valid.
+        /// </summary>
         internal bool R => _r1;
 
-        /// <summary>`A` — the acknowledge, internally valid.</summary>
+        /// <summary>
+        /// "BR, BG, BGACK — request, grant, grant acknowledge" (§8.1).
+        /// `A` — the acknowledge, internally valid.
+        /// </summary>
         internal bool A => _a1;
 
         // ---- the machine's state and its outputs -----------------------------------------------
+        /// <summary>
+        /// "finishes the current bus cycle, asserts BG, three-states the bus when BGACK is seen" (§8.4).
+        /// The circle the machine is in — the print's own seven, named by position above.
+        /// </summary>
         internal State Current { get; private set; }
 
+        /// <summary>
+        /// "Four clock periods, eight states, two per clock" (§8.2).
+        /// Which window of the bus cycle the edges are in: S0/S1 holds the machine still, S2–S6 lets
+        /// it change, and S7 or no cycle at all is idle.
+        /// </summary>
         internal Window Bus { get; private set; }
 
-        /// <summary>`G` — the grant, which is what `BG` drives.</summary>
+        /// <summary>
+        /// "BG is granted at the end of the current bus cycle, not immediately" (§8.4).
+        /// `G` — the grant, which is what `BG` drives.
+        /// </summary>
         internal bool Grant => Current is State.Left or State.LowerRight or State.Bottom or State.LowerLeft;
 
-        /// <summary>`T` — the three-state control; true in every state but `top`.</summary>
+        /// <summary>
+        /// "electrically disconnected (high impedance), so another master may drive the bus" (§0.5).
+        /// `T` — the three-state control; true in every state but `top`.
+        /// </summary>
         internal bool ThreeState => Current != State.Top;
 
         /// <summary>
+        /// "whoever drives the bus — normally the CPU, otherwise a DMA device that asked for it" (§0.5).
         /// The processor may start a bus cycle only while it owns the bus: `top` is the one circle where
         /// it is the master. Every other state is the yield path (ADR 0019 §4, "the CPU always yields").
         /// </summary>
@@ -130,6 +158,7 @@ public sealed partial class M68000
 
         // ---- the two edges of one clock --------------------------------------------------------
         /// <summary>
+        /// "BR is sampled every cycle" (§8.4).
         /// The falling edge: the input buffers take the pins' levels, so an input presented before this
         /// edge is valid after the next one (Figure 5-17).
         /// </summary>
@@ -142,6 +171,7 @@ public sealed partial class M68000
         }
 
         /// <summary>
+        /// "BG is granted at the end of the current bus cycle, not immediately" (§8.4).
         /// The rising edge: the transition table, unless the bus is in S0/S1 (a cycle decided and `AS`
         /// not yet asserted), where no state change is allowed. That hold is also Figure 5-21's delay:
         /// the request made in the window loses one rising edge, so `G` rises on the second one.
@@ -156,7 +186,10 @@ public sealed partial class M68000
             Current = Next(Current, R, A);
         }
 
-        /// <summary>One clock, in the manual's order: the falling edge samples, the rising edge decides.</summary>
+        /// <summary>
+        /// "One clock pin; the processor acts on **both edges**" (§6.1).
+        /// One clock, in the manual's order: the falling edge samples, the rising edge decides.
+        /// </summary>
         internal void Clock()
         {
             Sample();
@@ -172,6 +205,7 @@ public sealed partial class M68000
         bool _engaged;
 
         /// <summary>
+        /// "S0 — bus idle; address high-impedance; the previous cycle ends" (§8.2).
         /// S0: the processor has decided on the next cycle and has not asserted `AS`. The window opens
         /// *before* the four assertion records are written, and its falling edge is where a request that
         /// arrives in it is sampled.
@@ -185,7 +219,10 @@ public sealed partial class M68000
             }
         }
 
-        /// <summary>S2: `AS`, the data strobes and `R/W` are driven — the window where a state may change again.</summary>
+        /// <summary>
+        /// "S2 — AS and the data strobes asserted, on the rising edge" (§8.2).
+        /// S2: `AS`, the data strobes and `R/W` are driven — the window where a state may change again.
+        /// </summary>
         internal void StrobesAsserted()
         {
             if (_engaged)
@@ -195,6 +232,7 @@ public sealed partial class M68000
         }
 
         /// <summary>
+        /// "S7 — strobes negated, cycle over" (§8.2).
         /// S7: the strobes are negated and the cycle is over. One clock's edges here, so a request the
         /// cycle saw is granted **at the end of the cycle that saw it** (§5.2.2: "the processor asserts
         /// `BG` as soon as possible"), and one that arrived before the cycle keeps the grant already.
@@ -212,6 +250,7 @@ public sealed partial class M68000
         }
 
         /// <summary>
+        /// "S1 — address, FC and R/W driven and valid" (§8.2).
         /// The S0/S1 instant **without the machine's guard**: the bench drives the edges itself, and
         /// #163's per-clock drive will open the window the same way.
         /// </summary>
@@ -221,7 +260,10 @@ public sealed partial class M68000
             Sample();
         }
 
-        /// <summary>The strobe instant without the guard: `AS` is up and a state may change again.</summary>
+        /// <summary>
+        /// "S3–S5 — the CPU waits here; every clock DTACK is late adds a whole clock" (§8.2).
+        /// The strobe instant without the guard: `AS` is up and a state may change again.
+        /// </summary>
         internal void AssertStrobes() => Bus = Window.Strobe;
 
         // ---- the transition table (ADR 0019 §4.1, in the print's order) ------------------------
@@ -230,6 +272,11 @@ public sealed partial class M68000
         // asserted; `X` is the print's don't-care. So "RĀ stay" and "R̄A stay" are two different rows
         // of the same state (bottom has the first, upper-right the second), and reading the bars as
         // decoration swaps them — which only a row-by-row check catches.
+        /// <summary>
+        /// "finishes the current bus cycle, asserts BG, three-states the bus when BGACK is seen" (§8.4).
+        /// The print's transition table, row by row in its own order: each arm is one circle's edges
+        /// over `R` and `A`, with `X` as the print's don't-care.
+        /// </summary>
         static State Next(State state, bool r, bool a) => state switch
         {
             // top `ḠṪ`: R̄Ā stay · RĀ → left · XA → upper-right
@@ -270,6 +317,7 @@ public sealed partial class M68000
 
         // ---- the bench's setup, never the machine's -------------------------------------------
         /// <summary>
+        /// "Four clock periods, eight states, two per clock" (§8.2).
         /// Puts the machine in a state for one row of <c>check-arbitration</c>. Nothing in the machine
         /// places a state; the bench does, because the table is a table and a test that had to walk the
         /// acquisition path to reach `centre` could not tell a wrong edge from a wrong path.
@@ -285,6 +333,7 @@ public sealed partial class M68000
     }
 
     /// <summary>
+    /// "finishes the current bus cycle, asserts BG, three-states the bus when BGACK is seen" (§8.4).
     /// The **BUS CONTROL** block (ADR 0019 §4). Internal on purpose: the arbitration is state of the
     /// part, not a member of its surface, and `cpu-surface` must see no change.
     /// </summary>
