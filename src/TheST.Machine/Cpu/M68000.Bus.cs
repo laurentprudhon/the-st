@@ -89,22 +89,28 @@ public sealed partial class M68000
     internal readonly record struct BusAccess(AccessClass Class, bool IsWrite, int Size)
     {
         /// <summary>A word read of the instruction stream — the fetch, and the operand a PC-relative shape takes out of it.</summary>
+/// "The CPU fetches instruction words ahead of executing them and holds two in a small queue" (§1.4).
         public static BusAccess Fetch => new(AccessClass.Instruction, IsWrite: false, Size: 1);
 
         /// <summary>A byte read of data space — MOVEP's, and every byte the scripts read off the bus.</summary>
+/// "there is no `A0` — the byte lane comes from the strobes" (§8.1).
         public static BusAccess ReadByte => new(AccessClass.Data, IsWrite: false, Size: 0);
 
         /// <summary>The interrupt acknowledge: CPU space (`FC` 7), a read, `A1`–`A3` carrying the level.</summary>
+/// "one CPU-space cycle, `FC`=111, no data written" (§8.3).
         public static BusAccess Acknowledge => new(AccessClass.InterruptAcknowledge, IsWrite: false, Size: 1);
 
         /// <summary>A data access whose direction and size the caller holds as parameters (`size` 0 = byte, 1 = word).</summary>
+/// "tells the machine whether to start a bus cycle, whether it must finish one before the next microcycle, and which address space to use" (§8).
         public static BusAccess Data(bool isWrite, int size) => new(AccessClass.Data, isWrite, size);
 
         /// <summary>Word (`1`) or byte (`0`) — the `size` field the request's record carries.</summary>
+/// "size: 01 = byte, 11 = word, 10 = long" (§4).
         public bool IsWord => Size != 0;
     }
 
     /// <summary>
+/// "All three function codes are driven, so a slave can tell a program fetch from a data access and a supervisor access from a user one" (§8.1).
     /// The class's function code (tutorial §8.1): `FC2–FC0`. The supervisor bit is the mode the
     /// core is in at the cycle, so the same class yields 6/5 in supervisor mode and 2/1 in user
     /// mode. `None` drives nothing, because it starts no cycle.
@@ -137,6 +143,7 @@ public sealed partial class M68000
     }
 
     /// <summary>
+/// "bus idle; address high-impedance; the previous cycle ends" (§8.2).
     /// The state the bus is in at the machine's clock — **composed on read**, from the cycle's own
     /// two instants, and never stored (G8; ADR 0015 §1.1's "read, never stored"). It is the reading
     /// at the last instant the machine ran (<see cref="Engine.MachineTime"/>): an instant is when a
@@ -145,6 +152,7 @@ public sealed partial class M68000
     internal BusState BusPhase => BusPhaseAt(Engine.MachineTime);
 
     /// <summary>
+/// "the CPU waits here; every clock `DTACK` is late adds a whole clock" (§8.2).
     /// The same reading at a chosen tick — the bench's window on §8.2's table, and the only way to
     /// see the whole of it: the machine's instants inside one suspended cycle are few (the CPU is
     /// waiting and the slave is only woken at its own answer), so a row that wants the sequence
@@ -221,6 +229,7 @@ public sealed partial class M68000
     readonly record struct BusResult(ushort Data, bool Faulted, bool VectorProvided);
 
     /// <summary>
+/// "address, `FC` and `R/W` driven and valid" (§8.2).
     /// One bus cycle (ADR 0009 §1): the assertion record, the subscription to the answer, the stack
     /// sample, the release. The core advances to the answering instant because the engine sets its
     /// clock there when it resumes it.
@@ -290,6 +299,7 @@ public sealed partial class M68000
     }
 
     /// <summary>
+/// "the transfer: data latched (read) or driven (write)" (§8.2).
     /// S3–S7 of one cycle (§8.2): the answer — `DTACK`, `BERR` or both — is what the wait ends on,
     /// S6 is its transfer, and S7 negates the strobes with the release record. The wait itself is
     /// spent by the caller's `await`: the machine resumes this chip at the answering instant, so
@@ -347,6 +357,7 @@ public sealed partial class M68000
     }
 
     /// <summary>
+/// "A slave may stretch a cycle by any number of whole clocks" (§8.2).
     /// One bus access: the cycle asserts, waits for the answer's own instant, and releases. The four
     /// clocks an access costs are the caller's state to spend — a bus cycle spans two microcycles
     /// (<see cref="Microcycle"/>), and this method neither charges nor counts them; the wait is the
