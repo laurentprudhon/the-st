@@ -8,9 +8,11 @@
 // the instruction issues after the hold. Those rows pass on the parent tree too (the same two files
 // copied onto a detached worktree at `1d225ca`, the same instants), which is what makes them a
 // reading of the line rather than of the change. #101's subscribers then arrived — the MFP, the PSG
-// and the Shifter — and the receivers' half asserts the edge rule they obey: the asserting edge
-// clears, the release does not, and a woken chip reads the *level*. Whether a subscriber moves the
-// machine is `boot`'s pair and the folds, never this file.
+// and the System Control Unit — and the receivers' half asserts the edge rule they obey: the asserting
+// edge clears, the release does not, and a woken chip reads the *level*. The Shifter is in the same
+// half as the row that does **not** move: the part has no reset pin, so the routing is witnessed as
+// well as the rule. Whether a subscriber moves the machine is `boot`'s pair and the folds, never this
+// file.
 //
 // The instruction's script is `M68000.Scripts.cs`'s `case 0x4E70`: two idles, the assert at
 // `rset2`, thirty-one passes of `rset3`/`rset4` (`4 + 4 × 31 = 128` clocks), the release in
@@ -26,11 +28,13 @@
 //   the level       the subscriber's rule, executable: the pin answers *the level at the chip's
 //                   clock*, true inside the hold and false after the release, so a chip woken on
 //                   a record must read `ValueAt(…)` rather than the record's carried value;
-//   the receivers   the three parts that take the pin clear on the asserting edge and on nothing
-//                   else: a register written before the assert is gone (the MFP's `VR`, the PSG's
-//                   `R0`, the Shifter's `$FF8260`), one written *inside* the hold survives the
-//                   release, two records cost one clear, and a program with no `RESET` clears
-//                   nothing — the edge rule, counted.
+//   the receivers   the two parts that take the pin as a register file — the MFP and the PSG — clear on
+//                   the asserting edge and on nothing else: a register written before the assert is
+//                   gone (`VR`, `R0`), one written *inside* the hold survives the release, and two
+//                   records cost one clear. The System Control Unit clears `SYNCSEL` at the edge too
+//                   (the board routes the pin to U400), and the Shifter's `$FF8260` is the row that
+//                   does **not** clear — the part has no reset pin. A program with no `RESET` clears
+//                   nothing at all: the edge rule, counted, and the routing, witnessed.
 // ============================================================================================
 
 using TheST.Machine;
@@ -201,32 +205,58 @@ internal static class ResetChecks
             "a PSG write inside the hold survives the release — the DMA block and the LMC are never behind the pin",
             $"written at {asserted + 100}, R0 ${psgInside.Machine.Sound.Psg(0):X2} at 2000, Resets {psgInside.Machine.Sound.Resets}");
 
-        // (d) the Shifter: the mode register goes back to low resolution at the edge
+        // (d) the System Control Unit: `SYNCSEL` goes back to 0 at the edge — the one video register the
+        //     board's pin reaches here (`design/board-inventory.md` §4.7's net to U400, `LRESB` in the
+        //     reconstruction), and the register the reference writes from its own reset path. The guest
+        //     writes it itself, through the bus, before the instruction: `move.b #$02,$FF820A` then
+        //     `RESET`, so the store is the CPU's and the clear is the pin's
+        var sync = new CodeBench(0x13FC, 0x0002, 0x00FF, 0x820A, 0x4E70, 0x4E72, 0x2700);
+        sync.Run(2_048);
+        byte syncAfter = sync.Machine.SystemControlUnit.ReadRegister(0xFF820A);
+
+        Check(syncAfter == 0x00,
+            "the System Control Unit's `/RESET` clears `SYNCSEL` — `$FF820A` written $02 by the guest reads $00 after",
+            $"${syncAfter:X2} at 2048");
+
+        var syncInside = new CodeBench(0x4E70, 0x4E72, 0x2700);
+        syncInside.Run(asserted + 100);
+        syncInside.Machine.SystemControlUnit.WriteRegister(0xFF820A, 0x02, asserted + 100);
+        syncInside.Run(2_048);
+        byte syncKept = syncInside.Machine.SystemControlUnit.ReadRegister(0xFF820A);
+
+        Check(syncKept == 0x02,
+            "a `SYNCSEL` write inside the hold survives the release — the latch is transparent while the line is low",
+            $"written at {asserted + 100}, read ${syncKept:X2} at 2048");
+
+        // (e) and the Shifter's mode register is **not** cleared: the part has no reset pin at all, so
+        //     `$FF8260` keeps what the guest wrote across the edge — the row that says the clear moved
         var shifter = new CodeBench(0x4E70, 0x4E72, 0x2700);
         shifter.Run(0);
         shifter.Machine.Video.RegisterShifter(Video.ModeRegister, 0x02, isWrite: true);   // $FF8260 = high res
         bool monoBefore = shifter.Machine.Video.Raster == VideoRaster.Mono;
         shifter.Run(2_000);
 
-        Check(monoBefore && shifter.Machine.Video.Raster == VideoRaster.Colour,
-            "the Shifter's `/RESET` puts `$FF8260` back to 0 — high res written at tick 0 reads as a colour raster",
+        Check(monoBefore && shifter.Machine.Video.Raster == VideoRaster.Mono,
+            "the Shifter keeps its mode across the edge — no reset pin, so `$FF8260` is not the instruction's",
             $"before: {(monoBefore ? "mono" : "colour")}, after: {shifter.Machine.Video.Raster}");
 
-        // (e) the control: a program with no `RESET` leaves all three parts alone
+        // (f) the control: a program with no `RESET` leaves every one of them alone
         var none = new CodeBench(0x4E72, 0x2700);
-        none.Run(0);
+        none.Run(8);
         none.Machine.Timers.Register(0x17, 0x2E, isWrite: true, instant: 8);
         none.Machine.Sound.Register(0x00, 0x00, isWrite: true, instant: 8);
         none.Machine.Sound.Register(0x02, 0x0F, isWrite: true, instant: 8);
+        none.Machine.SystemControlUnit.WriteRegister(0xFF820A, 0x02, 8);
         none.Machine.Video.RegisterShifter(Video.ModeRegister, 0x02, isWrite: true);
         none.Run(2_000);
 
         Check(none.Machine.Timers.Resets == 0 && none.Machine.Sound.Resets == 0
               && none.Machine.Timers.Register(0x17, 0, isWrite: false, instant: 2_000) == 0x2E
               && none.Machine.Sound.Psg(0) == 0x0F
+              && none.Machine.SystemControlUnit.ReadRegister(0xFF820A) == 0x02
               && none.Machine.Video.Raster == VideoRaster.Mono,
-            "with no `RESET` in the program nothing is cleared — a receiver that always fires would pass (a)–(d)",
-            $"Resets {none.Machine.Timers.Resets}/{none.Machine.Sound.Resets}, VR ${none.Machine.Timers.Register(0x17, 0, isWrite: false, instant: 2_000):X2}, raster {none.Machine.Video.Raster}");
+            "with no `RESET` in the program nothing is cleared — a receiver that always fires would pass (a)–(e)",
+            $"Resets {none.Machine.Timers.Resets}/{none.Machine.Sound.Resets}, VR ${none.Machine.Timers.Register(0x17, 0, isWrite: false, instant: 2_000):X2}, SYNCSEL ${none.Machine.SystemControlUnit.ReadRegister(0xFF820A):X2}, raster {none.Machine.Video.Raster}");
     }
 
     // ---- the cycle helper (the record stream's own shape, as check-bus reads it) -----------------

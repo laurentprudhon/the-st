@@ -3,8 +3,9 @@
 **Written 2026-12-11; graded on `f5efd76` against the parent `1d225ca` (stamp `20261211T064418Z`), then merged
 with `origin/main`'s `2885734` and re-read on the merge.** Debug from the worktree root, Release built for the
 gate. The ticket's first act was a reading and its second a measurement: the wire's timeline (its own commit),
-then the census and three subscribers, then the edge rule's rows. Eight commits off the base, `60a85e6`…`f687ca6`;
-the last *code* commit is `f5efd76` and `f687ca6` is the check's header only.
+then the census and the receivers, then the edge rule's rows, then the routing re-read against the silicon.
+Nine commits off the base, `60a85e6`…`f3df8a9`; the last *code* commit is the last of them and `f687ca6` is
+the check's header only.
 
 ## What landed, by slice
 
@@ -13,10 +14,11 @@ the last *code* commit is `f5efd76` and `f687ca6` is the check's header only.
 | `60a85e6` | `check-reset`, the pin's timeline | nothing — an instrument: two records, `1@200` and `0@696`, the release at the trailing fetch's own instant, `Pins.RESET` true inside the hold. **Passes on the parent `1d225ca` too** (the same two files copied there print the same instants), which is what makes it a reading of the line rather than of the change |
 | `62166bb` | `/RESET`'s fifth wake, and the MFP | `WaitFor`/`WaitForEither` take a fifth event input; `TimersAndEvents` splits `Reset()` into the power-on seed and `ResetRegisters()`, subscribes, and retracts the IRQ line at the edge |
 | `9c89e1c` | the PSG | `Sound.ResetPsg()` — the YM2149's registers and generators only — and the subscription; the DMA block, `SAMPMOD`, the FIFO, the sample clock, the Microwire link and the LMC1992 are left standing |
-| `808f844` | the Shifter | `Video.ResetShifter()` — `$FF8260` = 0 — and the subscription beside the group cursor |
+| `808f844` | the Shifter (superseded) | `Video.ResetShifter()` — `$FF8260` = 0 — the first cut, on the package the reference's one function names; §5.1's correction below says why it was the wrong one |
 | `417e787` | the receiver rows | `check-reset`'s second section: clear before the edge, survive inside the hold, one clear per two records, and a no-`RESET` control; `validate.sh`'s step text corrected |
 | `5fc4247` | the census | `design/emulator-limitations.md`: M3 rewritten and §5.1 added, one row per package |
 | `f5efd76` | the bless | `check-mfp-trace`'s boot chain, 130 004 → 130 006 wakes |
+| `f3df8a9` | the routing, corrected | `SystemControlUnit.ApplyReset()` clears `SYNCSEL` at the edge — compared against the store's instant, applied at a wake the chip already had — and `Video` loses the receiver, the cursor and the wait's input. `check-reset`'s Shifter row is now the one that **does not** clear. No golden moves: the chain is the same 4 042 403 wakes |
 
 ## The witnesses, before and after
 
@@ -27,7 +29,7 @@ the last *code* commit is `f5efd76` and `f687ca6` is the check's header only.
 | folds `--frames 1400` colour | `4c060260…` / `59ceddae…`, desktop 786, 37 646.5 pops | **identical** | unmoved |
 | folds `--frames 1400` mono | `b60344df…` / `b475e68b…`, desktop 776, 40 301.3 pops | **identical** | unmoved |
 | `check-mfp-trace` boot chain | 130 004 wakes, `b488fcfd…` | 130 006 wakes, `d96cd971…`; scripted leg unmoved (4 740 lines, `7b0e3ae2…`) | moved, by two — this ticket's re-bless |
-| `check-scu-trace` | PASS | PASS | unmoved |
+| `check-scu-trace` | PASS | PASS — chain 4 042 403 wakes, `97f24a82…`, scripted leg unmoved (15 116 lines, `cb644345…`) | unmoved: U400's clear rides a wake it already had |
 | `cpu-tests --corpus mame` | 317 500 / 317 500, exact 100.0 %, 127 files | same | unmoved |
 | `cpu-tests --corpus clk --dir tests/680x0/full` | 864 218 / 1 000 060, exact-clock 819 372 (81.9 %), 135 842 red records | same, and `--failures` diffs **empty** against the parent's | unmoved, record for record |
 | `decode-golden` | 65 536 / 65 536 | same | unchanged |
@@ -49,15 +51,25 @@ workload that never executes `RESET` never wakes the part.
    at frame 1 at 100 % CPU. Fixed by `AdvanceTo(record.Instant)` before the clear and by leaving `_clock`
    where it stood — the pin clears registers, not the oscillator's phase. No check could see it; only the
    boot could, which is why Phase 3's measurement ran before the rows were written.
-2. **Hatari's `Video_Reset_Glue` writes two packages' registers.** `$FF820A` is the GSTMCU's (`SYNCSEL`) on
-   this board and `$FF8260` the Shifter's, so "the video reset" is one function over there and two chips'
-   registers here. The Shifter got the mode register and nothing else; §5.1 says why.
-3. **The keyboard ACIA (U201) has no reset pin** — the 24-pin package's own pin table — so its only reset is
+2. **Hatari's `Video_Reset_Glue` writes two packages' registers, and only one of them has a pin.** `$FF820A`
+   is the GSTMCU's (`SYNCSEL`) on this board and `$FF8260` the Shifter's — and the Shifter has **no reset
+   pin at all**, so the reference's second write has nothing behind it here. The first cut cleared
+   `$FF8260`; `f3df8a9` moved the clear to U400's register and turned the Shifter's row into the one that
+   proves the routing by *not* moving. §5.1 carries the correction.
+3. **The hottest wait in the machine cannot afford a new wire, and the gate said so.** U400 wakes ~38 002
+   times a frame; giving it `/RESET` as a sixth input subscribed it once per wake (`subscriptions` 60 954.4 →
+   96 892.5 a frame) and cost **1.32 ms a frame** on the desktop window — `8.48 / 8.77 / 8.27` against the
+   parent's `7.56 / 6.98 / 6.84`, median `8.48 ms` over the 7.00 ms budget. The wire came out and the
+   register is applied at a wake the chip already had: one comparison per wake, no subscription, and the
+   answer identical at every instant a program can observe (a read is itself a wake, and the drain runs
+   before the cycle is answered). The measured rejection is the row, not a footnote — it is why the
+   mechanism is what it is.
+4. **The keyboard ACIA (U201) has no reset pin** — the 24-pin package's own pin table — so its only reset is
    the control register's master-reset bits, already modelled and asserted by `check-acia`. That census row
    is closed rather than deferred.
-4. **The blitter's pad ring carries `XRESET` and the reference does not reset it.** Board and oracle disagree,
+5. **The blitter's pad ring carries `XRESET` and the reference does not reset it.** Board and oracle disagree,
    so the row stays `read` in §5.1; implementing either reading would have been a guess dressed as a model.
-5. **The MFP had to retract its IRQ line at the edge.** A part cleared while asserting `IRQ` would leave the
+6. **The MFP had to retract its IRQ line at the edge.** A part cleared while asserting `IRQ` would leave the
    System Control Unit holding an interrupt nothing could retire; `UpdateIrq(record.Instant)` after the clear
    publishes the deassert. On this boot the line was idle, so `check-scu-trace` did not move — which is the
    evidence that the retraction is conditional and not a record per reset.
@@ -72,9 +84,19 @@ workload that never executes `RESET` never wakes the part.
    re-read and none is lost.
 3. **A chip with a staggered clock cannot have its clock moved by a reset** — finding 1, the only defect this
    ticket produced, and the one no row could see.
-4. **The four-input wait was a full census, and it got a fifth.** `WaitFor`'s own note said four was where the
-   shape "starts being a census"; `/RESET` is the MFP's fifth input, and the vocabulary grew by one overload
-   rather than by a second coroutine.
+4. **The four-input wait was a full census, and it got a fifth — twice.** `WaitFor`'s own note said four was
+   where the shape "starts being a census"; `/RESET` is the MFP's fifth input and then U400's, and the
+   vocabulary grew by one overload rather than by a coroutine.
+5. **A chip has exactly one live wake, and a second coroutine dies silently.** The first cut of the routing
+   put `ResetInput()` beside `Run()` in `SystemControlUnit`; the resume of either stales the other's
+   subscription (`Chip.Disarm`, ADR 0008 §2), so the receiver never fired and nothing said so — the row
+   simply failed. That is *why* the fifth wire exists, and it is worth knowing before the next chip wants a
+   second loop.
+6. **A host write that releases the ROM overlay before the vectors are fetched kills the program.** The
+   bench's first cut wrote `$FF820A` at tick "8" with the machine still at 0: the overlay went, the CPU
+   fetched its SSP and PC out of zeroed RAM, and no instruction ran — so the reset never happened and the
+   row failed for a reason that had nothing to do with the receiver. A bench that reaches into a chip before
+   `Start()` has moved is measuring its own premise; `Run(8)` first, or let the guest write the register.
 
 ## The bar, as it stands
 
@@ -97,9 +119,9 @@ work with a name:
 - **the FDC (U301) and the DMA controller (U300)** — `FDC_Reset(false)`'s content is `documented` (CR 0,
   STR 0, SR 1, step direction 1, the command state null, the interrupt cleared, the index pulses lost, DMA
   status 1 and mode 0; TR/DR kept on a warm reset); the model has no entry point for either, so it is a new
-  mechanism with its own ticket;
+  mechanism with its own ticket, **#213**;
 - **the IKBD (6301)** — `IKBD_Reset(false)`: the SCI cleared, the boot ROM entered, the clock RAM kept;
-  `Controllers` has no entry point;
+  `Controllers` has no entry point — **#214**;
 - **the blitter's `XRESET`** — a `read`: the pad takes it, the reference does not reset the part, and a crop
   of the reset network settles which reading the board has.
 

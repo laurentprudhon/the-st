@@ -179,6 +179,7 @@ public sealed partial class SystemControlUnit : Chip
     readonly ValueLog _busLog;
     readonly ValueLog _readyLog;
     readonly ValueLog _grantLog;
+    readonly ValueLog _resetLog;
     readonly Rom _rom;
     readonly Machine _machine;
 
@@ -201,6 +202,15 @@ public sealed partial class SystemControlUnit : Chip
     readonly byte[] _regs = new byte[0x2000];   // $FF8000-$FF9FFF, byte indexed
     bool _romAtZero = true;
     byte _memConfig = 0x04;                     // 1 MB: bank0 = 512K → code 1 at bits [3:2]
+
+    /// <summary>
+    /// When <c>SYNCSEL</c> was last stored: the instant <see cref="ApplyReset"/> compares an asserting
+    /// edge against — a store made inside the hold is newer than the edge and wins (#101).
+    /// </summary>
+    long _syncStoredAt = long.MinValue;
+
+    /// <summary>The cursor over the <c>/RESET</c> records this chip has applied (#101).</summary>
+    long _resetSeq = long.MinValue;
 
     // ---- the DMA counter and its direction (design/system-control-unit.md §14) ---------------
     // U400's own register, sheet 16: DMAH/DMAM/DMAL at $FF8609/$FF860B/$FF860D, 22 bits implemented.
@@ -267,6 +277,7 @@ public sealed partial class SystemControlUnit : Chip
         _busLog = engine.Log(Wires.Bus);
         _readyLog = engine.Log(Wires.DiskReady);
         _grantLog = engine.Log(Wires.Bg);
+        _resetLog = engine.Log(Wires.Reset);
         _rom = rom;
         Pads = new Pins(this);
         Reset();
@@ -356,6 +367,7 @@ public sealed partial class SystemControlUnit : Chip
             WakeLoops++;
             ConsumeBusRecords();
             ConsumeGrantChain();
+            ApplyReset();
 
             // the request's cursor is only worth moving while the channel plays: a stopped channel's
             // requester asks for nothing, and this chip wakes 38 002 times a frame — a wire lookup
@@ -410,6 +422,64 @@ public sealed partial class SystemControlUnit : Chip
                     Wires.DiskReady, _rdySeq,
                     Wires.Bg, _grantSeq,
                     default, 0);
+            }
+        }
+    }
+
+    /// <summary>
+    /// The board's <c>/RESET</c> reaches this package — `design/board-inventory.md` §4.7 draws the 555's
+    /// net to <c>U400</c>, and the reconstruction names that leg <c>LRESB</c>, "the local reset from the
+    /// board" (`research/gstmcu-silicon-implementation.md` §5.7) — and the one register the edge clears
+    /// here is <c>SYNCSEL</c> (<c>$FF820A</c>), the register the reference's <c>Video_Reset_Glue</c> writes
+    /// to 0 because Hatari keeps the GLUE and the Shifter in one file (#101).
+    ///
+    /// <para>
+    /// **A latch held transparent while the line is low** (§5.7's own words) is what the row models: the
+    /// asserting edge clears the cell, and a store made *inside* the hold — while the latch is transparent
+    /// — is what the cell holds when the line goes high again, so it survives. That is why the clear is
+    /// compared against the store's own instant rather than applied blindly at the first wake.
+    /// </para>
+    ///
+    /// <para>
+    /// **Applied at the first wake at or after the edge, and nothing is subscribed.** This chip's hot loop
+    /// wakes ~38 002 times a frame, and a sixth wire on its wait costs the run 1.32 ms a frame on the
+    /// desktop window — measured, and the reason the wire is not there. The register's every observer is a
+    /// wake (a guest's read is a bus record, answered after this method has run), so the answer is the same
+    /// at every instant that can be observed and the loop pays one comparison per wake instead of a
+    /// subscription.
+    /// </para>
+    ///
+    /// <para>
+    /// **The Shifter's mode register is deliberately not cleared.** That part has no reset pin at all
+    /// (`research/gst-shifter-implementation.md` §8: its only reset condition is <c>LOAD</c> and <c>CS</c>
+    /// asserted together), so <c>$FF8260</c> keeps what the guest wrote until the guest writes again — the
+    /// reference's second write is the same one-file artefact as the first.
+    /// </para>
+    /// </summary>
+    void ApplyReset()
+    {
+        if (!_resetLog.HasRecordAfter(_resetSeq))
+        {
+            return;   // one comparison per wake: this chip wakes ~38 002 times a frame (#101)
+        }
+
+        for (int index = _resetLog.IndexAfter(_resetSeq); index >= 0 && index < _resetLog.Count; index = _resetLog.IndexAfter(_resetSeq))
+        {
+            Record record = _resetLog[index];
+
+            if (record.Instant > Clock)
+            {
+                break;   // the edge is still in the future
+            }
+
+            _resetSeq = record.Seq;
+
+            // the clear belongs to the asserting edge, not to this wake: a treated-as-level part that the
+            // chip was asleep for still had its latch held low, so the edge is what matters — and a store
+            // after the edge is newer than it and wins (the latch is transparent while the line is low)
+            if ((record.Value & 1) != 0 && _syncStoredAt <= record.Instant)
+            {
+                _regs[0xFF820A - 0xFF8000] = 0x00;
             }
         }
     }
