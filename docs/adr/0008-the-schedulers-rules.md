@@ -28,6 +28,23 @@ Tickets: #7 (scheduler), #10 (walking skeleton), #11 (determinism), #8 (suspensi
 > the System Control Unit's act. The block that does the selecting is the **event selector**; the file
 > `design/timers.md` is now `design/timers-and-events.md`. No decision, rate, record or instant changed.
 
+> ### Correction — 2026-12-11 (ticket #68): `DE` has one subscriber and a level read
+>
+> Two sentences below give `DE` two subscribers — §1's catalogue bound (*"one subscriber for almost every
+> net, two for `DE`"*) and §5's rate test (*"`DE` 400 wakes (two subscribers)"*). The machine has **one**
+> class-1 subscriber: **Timer B**, which counts the asserting edge. **Video reads the level** at each group
+> delivery (`Video.cs`, `ValueAt`) and holds no subscription on `DE` — the shape `BLANK` already had.
+> Ticket #55 made the re-classing and `design/crossings.md` §2 carries the two rows, the reasoning and the
+> owner's ruling of 2026-11-13 that a level in an append-only log is its two edges; the argument is that a
+> group delivery only exists inside the display window, so an arm would wake Video 400 times a frame to
+> tell it what its own group record already implies.
+>
+> **No count moves.** `DE` still emits **400 records** a frame, and §5's figure is a count of *records*,
+> not of fires — 400 stays 400. Timer B's own rate stays **200 counts** a frame (one per active line, the
+> asserting edges), and the idle total in `design/crossings.md` §2's class-1 table stays **≈ 4 734**. Only
+> the parenthetical was wrong: one subscriber at 400 records is 400 wakes, which is the number that was
+> already there.
+
 ## Context
 
 - ADR 0006 fixed the queue's two entry kinds and two read shapes. Ticket #7 inherited the rest: the
