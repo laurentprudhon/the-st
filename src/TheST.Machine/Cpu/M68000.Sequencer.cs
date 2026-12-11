@@ -221,10 +221,16 @@ public sealed partial class M68000
     /// </summary>
     internal readonly record struct BranchValue(int C1, int C0)
     {
-        /// <summary>The condition's level — `C0`. For a one-bit condition `C1` is always 0.</summary>
+        /// <summary>
+        /// "a base address whose bits 7:6 are replaced by two condition bits" (§8).
+        /// The condition's level — `C0`. For a one-bit condition `C1` is always 0.
+        /// </summary>
         public bool Level => C0 != 0;
 
-        /// <summary>The whole answer, as the four-way selector's index (0–3).</summary>
+        /// <summary>
+        /// "a base address whose bits 7:6 are replaced by two condition bits" (§8).
+        /// The whole answer, as the four-way selector's index (0–3).
+        /// </summary>
         public int Value => (C1 << 1) | C0;
     }
 
@@ -242,6 +248,7 @@ public sealed partial class M68000
     internal readonly record struct FormatII(int Nmba, BranchCondition Cbc)
     {
         /// <summary>
+        /// "a conditional branch is a 4-way branch: a base address whose bits 7:6 are replaced by two condition bits selects one of four words" (§8).
         /// The word the branch reaches: NMBA's bits 7:6 replaced by the unit's `C1`/`C0` (§8) — the
         /// substitution that makes a conditional word select one of four, and nothing else.
         /// </summary>
@@ -249,6 +256,7 @@ public sealed partial class M68000
     }
 
     /// <summary>
+    /// "The 5-bit CBC selects which condition to test" (§8).
     /// The conditional transition: a row and the condition its word tests (§8's Format II). The row
     /// base is handed in from the listing (`// mulm4 (0e0)` is the row whose base is `0x020`) because
     /// on this tree the words are the code — see <see cref="FormatI"/>'s note on `NMA`.
@@ -256,6 +264,7 @@ public sealed partial class M68000
     static FormatII NextByCondition(int nmba, BranchCondition cbc) => new(nmba, cbc);
 
     /// <summary>
+    /// "Galibert's decoder lists 32 codes over 15 variables" (§8).
     /// **The branch unit** — the condition's answer, one switch arm per variable the die selects
     /// (the inverse codes share their base's arm; see <see cref="BranchCondition"/>). Every arm reads
     /// the latch the hardware reads: `ISR` for the ALU's flags, `PSW` for the architectural ones,
@@ -328,10 +337,15 @@ public sealed partial class M68000
         return new BranchValue((value >> 1) & 1, value & 1);
     }
 
-    /// <summary>The branch unit's answer to a conditional word (§8's Format II).</summary>
+    /// <summary>
+    /// "where a branch is conditional, two of the ten bits come from the branch logic instead" (§7).
+    /// The branch unit's answer to a conditional word (§8's Format II): the word names its base and
+    /// its condition, and the unit's two bits choose which of the four words at that base runs.
+    /// </summary>
     BranchValue Branch(FormatII word) => Branch(word.Cbc);
 
     /// <summary>
+    /// "A condition only tests the five flags — no comparison happens in the branch itself" (§5.6).
     /// `cc` — the fourteen architectural conditions of `Bcc`/`Scc`/`DBcc`, from PSW's five flags and
     /// the instruction's condition field. The generator's `=t` text for code `c` is these fourteen
     /// expressions; the two the encoding adds are `T` (always) and `F` (never).
