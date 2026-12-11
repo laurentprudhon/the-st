@@ -52,6 +52,7 @@ public sealed partial class M68000
     ExceptionRequest? _exception;
 
     /// <summary>
+    /// "trap — an exception caused by an instruction rather than by a pin" (§0.2).
     /// Raises the part's own exception: the vector the `TRAP &amp; ILL.` PLA names for the encoding, and
     /// for an interrupt the level whose acknowledge asked for it.
     /// <para>
@@ -67,6 +68,7 @@ public sealed partial class M68000
     }
 
     /// <summary>
+    /// "A0, which replaces A1 at an instruction boundary when an exception is pending" (§7).
     /// **`A0`** — the boundary's override, read (§7): when the exception logic holds a request the next
     /// microcode address is the entry's first state (`trap1`, `bser1`, `dvur2`…), not the family's;
     /// with no request the selector answered `A1`, and the instruction that just ran *was* that answer.
@@ -112,6 +114,7 @@ public sealed partial class M68000
     bool _iplStable;
 
     /// <summary>
+    /// "the request is recognised on the transition into 7, so a level held at 7 does not re-interrupt" (§7).
     /// The sample of `IPL0–IPL2` into `INL` (§7) at the instant the part looks: the boundary's own
     /// clock for a running instruction (the last microcycle has just ended), and the wake's instant for
     /// a stopped one, which has no microcycle to belong to. The sample latches three facts, all the
@@ -146,12 +149,14 @@ public sealed partial class M68000
     }
 
     /// <summary>
+    /// "000 = 7, 001 = 6 … 111 = 0/none" (§7).
     /// Whether `INL` holds a request at all: a level above the mask, or level 7 — which the mask cannot
     /// stop and which is owed once per transition into it (`_iplEdge`), never once per held level.
     /// </summary>
     bool InterruptPending => _inl != 0 && (_inl == 7 ? _iplEdge : _inl > InterruptMask);
 
     /// <summary>
+    /// "processed at the next instruction boundary" (§7).
     /// Whether this boundary takes the request: the level has held across the sampling period
     /// (`_iplStable`) and the mask lets it through. The filter is the level's, not a clock's — a level
     /// already standing when the instruction ended is owed at that boundary.
@@ -159,6 +164,7 @@ public sealed partial class M68000
     bool InterruptTakeable => _iplStable && InterruptPending;
 
     /// <summary>
+    /// "interrupts at or below the mask are ignored: level L is taken only if L > mask" (§0.4).
     /// Takes the interrupt the <c>IPL</c> lanes present, if one is takeable. Returns whether an
     /// interrupt was actually entered — the STOP loop must stay stopped when this answers false.
     /// <para>
@@ -207,6 +213,7 @@ public sealed partial class M68000
     }
 
     /// <summary>
+    /// "a privileged instruction here causes an exception, not a silent no-op" (§0.2).
     /// The `PRIV` signal ANDed with the machine's `S` bit: the one place the part takes vector 8.
     /// <para>
     /// In the hardware the check is a state the microcode branches to before the family's first access
@@ -250,6 +257,10 @@ public sealed partial class M68000
     /// <summary>The entry's position — written by the entry's own sequence, read by the instrument.</summary>
     EntryState _entryState;
 
+    /// <summary>
+    /// "exception entry, in the order the part performs it" (§6).
+    /// One step of that order, as the emulator names it — written by `EnterExceptionAsync` as the entry walks its five states, and read only by the per-record observer.
+    /// </summary>
     void EntryIs(EntryState state)
     {
         _entryState = state;
@@ -278,6 +289,7 @@ public sealed partial class M68000
     int _acknowledgeLevel;
 
     /// <summary>
+    /// "Because PCL is pushed first, SR second and PCH last, the handler sees 0(SP)=SR, 2(SP)=PCH and 4(SP)=PCL" (§6).
     /// Exception entry as a script with the bus work in it (ADR 0009 §7), as the manual's §6 sequence:
     /// five named states, in the manual's order, with the frame's writes in the hardware's (§6's
     /// diagram puts PCL first and PCH after the SR, and the corpus's `transactions` measure it — #138).
@@ -417,6 +429,10 @@ public sealed partial class M68000
         }
     }
 
+    /// <summary>
+    /// "An address error beats the instruction's own effect: it is raised when the access is attempted, so the instruction never completes" (§6.2).
+    /// The two immediate faults (`A0S`, no latch): the group-0 frame is written with the access's status word, the faulting address and the instruction word, and the vector table supplies the handler.
+    /// </summary>
     async SimTask TakeFaultAsync(uint address, bool addressError)
     {
         _busFaulted = false;   // the fault is being taken, not still pending
@@ -427,6 +443,7 @@ public sealed partial class M68000
     }
 
     /// <summary>
+    /// "the address pushed by an exception is the address of the instruction after the one running — except on a fault, where it is the faulting instruction" (§1.4).
     /// Which group-1/2 exceptions save the faulting <em>instruction's</em> address rather than the address
     /// past it: MAME's corpus measures the instruction's own word for the illegal lines (4, 10, 11) and
     /// the privilege violation (8), and the word past the instruction for `TRAP`, `TRAPV`, `CHK` and a
@@ -465,11 +482,15 @@ public sealed partial class M68000
         /// <summary>`SSW_R` — the access was a read.</summary>
         public const ushort Read = 0x10;
 
-        /// <summary>The frame's word: the instruction's high eleven bits and the access's five.</summary>
+        /// <summary>
+        /// "saved into the exception frame so a faulting instruction can be resumed or diagnosed" (§5.3).
+        /// The frame's word: the instruction's high eleven bits and the access's five.
+        /// </summary>
         public static Ssw Of(ushort instruction, ushort access) => new((ushort)((instruction & ~0x1Fu) | access));
     }
 
     /// <summary>
+    /// "its bits are latched in several places" (§5.3).
     /// `SSW` for one access: the instruction being executed and the access's own detail — read/write,
     /// program or data, supervisor or user (design/cpu-core.md §7). The corpus is the oracle for the bit
     /// layout, which the 68000 manuals leave implicit; the bus cycle is the only writer, so the latch and
@@ -508,6 +529,7 @@ public sealed partial class M68000
     }
 
     /// <summary>
+    /// "status word (R/W, FC)" (§6).
     /// The group-0 frame's first word — the latch, which the frame's own write composes (see
     /// <see cref="ComposeSsw"/>). `statusBefore` is the status the entry replaced: the frame's word
     /// saves the access's mode, and the mode is the old SR's `S` bit.
@@ -531,7 +553,10 @@ public sealed partial class M68000
     /// </summary>
     public sealed partial class Instruments
     {
-        /// <summary>The exception entry's step in the manual's words (§6), empty outside an entry.</summary>
+        /// <summary>
+        /// "exception entry, in the order the part performs it" (§6).
+        /// The exception entry's step in the manual's words (§6), empty outside an entry.
+        /// </summary>
         public string EntryStep => Name(_cpu._entryState);
 
         /// <summary>
@@ -558,7 +583,11 @@ public sealed partial class M68000
             }
         }
 
-        /// <summary>The five steps in the manual's words — one place, so the instrument and the observer agree.</summary>
+        /// <summary>
+        /// "1 the old SR is copied; new SR: S=1, T=0" (§6).
+        /// The same five steps as words — one table, so the instrument's column and the observer's record cannot disagree about what an entry is doing.
+        /// The five steps in the manual's words — one place, so the instrument and the observer agree.
+        /// </summary>
         internal static string Name(M68000.EntryState state) => state switch
         {
             M68000.EntryState.Vector => "1 vector",
