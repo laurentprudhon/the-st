@@ -8,7 +8,8 @@ from the worktree root:
 `--corpus mame` 317,500 / 317,500, exact-clock 317,500 (100.0 %), `T2 corrections 4,445`;
 `decode-golden` 65,536 / 65,536; `boot --frames 800` `ab733cbd…` / `4b87d979…`, desktop 786, 38 071.4 pops;
 folds `5d3389ce…` / `05ff0dc3…` (786, 37 650.5) and mono `e0b21e33…` / `dc2c47a1…` (776, 40 302.8);
-`cpu-surface` 0 divergences; `comment-states.py --check` 0 in 14 files. **Re-take every number below on the
+`cpu-surface` 0 divergences; `comment-states.py --check` 0 in 14 files (**the count is the directory's**:
+#201 removed `M68000.Instructions.cs` and #88 added `M68000.Bus.cs` — re-read it, do not inherit it). **Re-take every number below on the
 tree you branch from; `main` moves often.**
 
 ## 0. The worktree
@@ -23,7 +24,7 @@ scripts/fetch-m68000-microcode.sh
 git status --short                 # empty
 export DOTNET_ROOT=/opt/data/.dotnet PATH=/opt/data/.dotnet:$PATH DOTNET_SYSTEM_GLOBALIZATION_INVARIANT=1
 dotnet build TheST.sln -c Debug
-python3 scripts/comment-states.py --check src/TheST.Machine/Cpu/*.cs   # 0 in 14 files (13 once #201 lands)
+python3 scripts/comment-states.py --check src/TheST.Machine/Cpu/*.cs   # 0 in 14 files (#88 added M68000.Bus.cs; #201 removed one)
 ```
 
 Do not work in `/opt/data/the-st` (shared). There is no builds/ dir to prepare beyond the vendor fetch:
@@ -161,7 +162,7 @@ name and the count (`docs(#191): M68000.<file>.cs — N members carry the page a
 ## 6. The bar
 
 - the comments-only guard **empty on every commit** (the sharpest proof — §5);
-- `comment-states.py --check` **0 in 14 files** after every commit, and the census table in the after-record
+- `comment-states.py --check` **0 in 14 files** after every commit (13 between #201 and #88), and the census table in the after-record
   (**456 → 130 → every member** except the dissolution's nine, if that is the order taken);
 - `cpu-surface` **0 divergences**; both Release and Debug builds clean;
 - `--corpus mame` 317,500 / 317,500, exact-clock 317,500 (100.0 %), `T2 corrections 4,445` (green on

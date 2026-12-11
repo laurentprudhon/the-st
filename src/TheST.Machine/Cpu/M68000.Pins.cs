@@ -20,11 +20,12 @@
 // and at the answer instant it writes the release, mask 0x8000 — "AS high, Z on the data lanes". The
 // control word is `RW`=0x0100, `size`=(word)?0x10:0, `odd`=0x01 in the low nibble, `FC0–FC2`=bits 12–14.
 //
-// What this file does NOT own, and #88 does: the byte lane's exact drive (UDS/LDS as a *lane*, the
-// mid-word cases), the `S0`…`S7` window a handshake belongs to, and `DTACK`/`BERR` sampling as the
-// state machine sees them. Those members read the last cycle's records here; #88 turns them into the
-// bus state machine's own levels. A member that keeps a previous cycle's value is the `--clocks`
-// frame-columns bug again — so a handshake reads false between cycles, never "whatever was last".
+// What this file leaves to the bus block (`M68000.Bus.cs`, #88): the `S0`…`S7` window a handshake
+// belongs to, the wait, and the access class the strobes and `FC0–FC2` come out of. The levels here
+// are the *same* cycle read from the edge — `Pins.AS` is asserted from the S2 record to the S7 one,
+// `UDS`/`LDS` are the lane the control word names, and `DTACK`/`BERR` are the answer the wait ended
+// on. A member that keeps a previous cycle's value is the `--clocks` frame-columns bug again — so a
+// handshake reads false between cycles, never "whatever was last".
 //
 // One structural note: C# will not let a member and a nested type share a name (CS0102), so the
 // accessor is **`Pads`** — the die's own word for the edge block (`pads and buffers`, sheet 00) —
@@ -142,13 +143,20 @@ public sealed partial class M68000
         public bool D15 => DataBit(15);
 
         // ---- the strobes -----------------------------------------------------------------------
-        /// <summary>Address strobe: asserted from the cycle's assertion until its release record.</summary>
+        /// <summary>
+        /// Address strobe: asserted at **S2** and negated at **S7** — from the cycle's assertion
+        /// record until its release record, which is the span `BusPhase` names (`M68000.Bus.cs`).
+        /// </summary>
         public bool AS => Current().Asserted;
 
-        /// <summary>The even byte's data strobe: word cycles and even-address byte cycles.</summary>
+        /// <summary>
+        /// The even byte's data strobe: a word drives both strobes, a byte drives the one its lane
+        /// names — the even half on `UDS`, the odd half on `LDS` (tutorial §8.1's table, the row
+        /// that says there is no `A0`).
+        /// </summary>
         public bool UDS => Current().Asserted && (Word || !OddLane);
 
-        /// <summary>The odd byte's data strobe: word cycles and odd-address byte cycles.</summary>
+        /// <summary>The odd byte's data strobe: a word drives both, an odd byte drives this one alone.</summary>
         public bool LDS => Current().Asserted && (Word || OddLane);
 
         // ---- control ---------------------------------------------------------------------------
@@ -156,12 +164,18 @@ public sealed partial class M68000
         public bool RW => ControlBit(0x0100);
 
         /// <summary>
-        /// The slave has answered the cycle the pins are in; false once the cycle is released, because
-        /// between cycles a handshake is not a level (the `S0`…`S7` window is #88's).
+        /// The slave has answered the cycle the pins are in — sampled in **S3–S5** (tutorial §8.2's
+        /// figure: "sampled on each falling edge in S3–S5"), and false once the cycle is released,
+        /// because between cycles a handshake is not a level (the state is `S0` then, and the
+        /// `S0`…`S7` window is `BusPhase`'s).
         /// </summary>
         public bool DTACK => Current().Released;
 
-        /// <summary>A bus error on that cycle; false between cycles, like <see cref="DTACK"/>.</summary>
+        /// <summary>
+        /// A bus error on that cycle, sampled with `DTACK` in S3–S5; false between cycles, like
+        /// <see cref="DTACK"/>. It is a fault the CPU reports, not a protocol: `HALT`+`BERR`'s rerun
+        /// mode is out of scope (tutorial §8.4, and `#93` records the double fault's gap).
+        /// </summary>
         public bool BERR => Current().Released && Current().Faulted;
 
         /// <summary>Halt: the part has stopped, which is the chip's own statement of the same fact.</summary>

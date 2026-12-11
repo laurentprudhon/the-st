@@ -224,14 +224,14 @@ public sealed partial class M68000
             await ReturnBusAsync();
         }
 
-        if (!BeginCycle(address, 1, false, 0, AccessClass.Program))
+        if (!BeginCycle(address, 0, BusAccess.Fetch))
         {
             await ClocksAsync(4);
             return 0;
         }
 
         await WaitFor(long.MaxValue, Wires.Answer, _answerSeq);
-        return EndCycle(address, false, 0, AccessClass.Program).Data;
+        return EndCycle(address, 0, BusAccess.Fetch).Data;
     }
 
     /// <summary>
@@ -321,7 +321,7 @@ public sealed partial class M68000
             await ReturnBusAsync();
         }
 
-        if (!BeginCycle(address, 1, false, 0, AccessClass.Program))
+        if (!BeginCycle(address, 0, BusAccess.Fetch))
         {
             await ClocksAsync(4);
             _faultIsFetch = true;
@@ -329,7 +329,7 @@ public sealed partial class M68000
         }
 
         await WaitFor(long.MaxValue, Wires.Answer, _answerSeq);
-        BusResult result = EndCycle(address, false, 0, AccessClass.Program);
+        BusResult result = EndCycle(address, 0, BusAccess.Fetch);
         if (result.Faulted)
         {
             _faultIsFetch = true;

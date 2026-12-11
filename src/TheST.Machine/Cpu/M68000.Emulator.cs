@@ -115,8 +115,23 @@ public sealed partial class M68000
             }
         }
 
-        /// <summary>The bus cycle's state (§0.5, §8.2): `S0` idle, `S2` with the strobes asserted.</summary>
-        public string BusState => _cpu.Pads.AS ? "S2" : "S0";
+        /// <summary>
+        /// The bus cycle's state — `"S0"` … `"S7"`, §8.2's table's own names, and `"S0"` whenever no
+        /// cycle is in progress (ADR 0015 §1.1). Composed **on read** from the cycle's own records by
+        /// the `Bus` block (`M68000.Bus.cs`, #88), never built per cycle (G8): the state is a reading of
+        /// what the leaf already does, so it cannot move a number.
+        /// </summary>
+        public string BusState => _cpu.BusPhase switch
+        {
+            M68000.BusState.S0 => "S0",
+            M68000.BusState.S1 => "S1",
+            M68000.BusState.S2 => "S2",
+            M68000.BusState.S3 => "S3",
+            M68000.BusState.S4 => "S4",
+            M68000.BusState.S5 => "S5",
+            M68000.BusState.S6 => "S6",
+            _ => "S7",
+        };
 
         // `EntryStep` and `Interrupt` are the exception logic's reads and live beside it, in
         // M68000.Exception.cs (#93): they report the entry's own state and the acknowledge's answer.
