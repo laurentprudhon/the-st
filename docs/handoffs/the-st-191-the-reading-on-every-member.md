@@ -33,7 +33,13 @@ repeats them.
 
 ## 3. Next
 
-`B1`. The `FTU` (`C2`) already holds the instruction's field and `ConstToFtu` is written and waiting, so
-"the AU is the counter" is expressible — and it is the reading's central claim (§6.2), so the corpus has
-to be proved not to move. Read G8 with `ps` first: this box reads 6.4–6.7 ms when quiet and 8–10 ms while
-a sibling worktree builds, and three gate runs of this pass were red on that alone.
+**`#101`, the peripherals' reset input** — its brief landed on `main` while this pass merged
+(`the-st-101-the-reset-input.md`) and its first act is a measurement, not a mechanism: subscribe one
+candidate at a time and say which the reference machine's reset actually costs.
+
+Then `B1`: the `FTU` (`C2`) already holds the instruction's field and `ConstToFtu` is written and
+waiting, so "the AU is the counter" is expressible — and it is the reading's central claim (§6.2), so the
+corpus has to be proved not to move.
+
+Read G8 with `ps` first either way: this box reads 6.4–6.7 ms when quiet and 8–10 ms while a sibling
+worktree builds, and three gate runs of this pass were red on that alone.

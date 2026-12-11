@@ -1,9 +1,10 @@
 # `#191` — the reading on every member: the residue's census closed, comments only
 
-**Branch `191-the-reading-on-every-member`, seventeen commits off `6743549` (`origin/main` at the time of
-the branch): the pass's fourteen, the merge of `#88`, `M68000.Bus.cs`'s eleven members, and this record.
-Tip `0fa1bab`, gate `scripts/cpu-shape-check.sh 36e243a` on it: **PASS on all five rows**
-(`runs/20261211T054305Z/shape`).** `M68000.Instructions.cs` is gone (`#201`) and `M68000.Bus.cs` arrived
+**Branch `191-the-reading-on-every-member`, nineteen commits off `6743549`: the pass's fourteen, the merge
+of `#88`, `M68000.Bus.cs`'s eleven members, this record, and a second merge that takes `#101`'s brief.
+Tip `3af4d3d`, gate `scripts/cpu-shape-check.sh 36e243a` on `0fa1bab`: **PASS on all five rows**
+(`runs/20261211T054305Z/shape`) — and `git diff 36e243a HEAD -- src/` holds no non-comment line, so the
+tree the gate measured is this tip's tree.** `M68000.Instructions.cs` is gone (`#201`) and `M68000.Bus.cs` arrived
 with `#88`, so the pass is the whole of `src/TheST.Machine/Cpu/`: **467 methods, 467 carrying a quotation
 and its §** — plus **86 of 147 properties**, the other 61 by the group decision below. Relative to the
 tree it lands on (`36e243a`), the branch is **+1 273 / −120 lines, every one of them a `//` line**: no
@@ -77,9 +78,9 @@ the eleven `Instruments` counters and views, the twelve `ControlStores` views, b
 
 ## 3. The witnesses
 
-Parent = `36e243a`, the `#88` merge this branch lands on; branch = `0fa1bab`.
+Parent = `36e243a`, the `#88` merge this branch lands on; branch = `3af4d3d`.
 
-| witness | parent `36e243a` | this branch `0fa1bab` |
+| witness | parent `36e243a` | this branch `3af4d3d` |
 |---|---|---|
 | `cpu-tests --corpus mame` (the gate) | 317 500 / 317 500 both columns, 127 files | **317 500 / 317 500 both columns, 127 files** |
 | `--corpus clk --dir tests/680x0/full` | 864 218 / 1 000 060, exact-clock 819 372 | not re-taken: a comment cannot move a record, and `#88`'s record took it parent-against-branch; `#201`'s merged tree read the same |
@@ -182,9 +183,12 @@ building a sibling worktree.
 
 ## 8. After it
 
+- **`#101` — the peripherals' reset input — has a brief on `main`** (`the-st-101-the-reset-input.md`,
+  `fad4f32`, landed while this pass was merging), and it is a *measurement first*: the line exists and has
+  no receivers, and a subscriber can move the boot. That brief is the next sitting.
 - **`B1` — the AU as the MUL/DIV counter, and the constants ROM** (`ConstToFtu` is already written and
-  waiting). It is the route's next item after `C3`'s first half, and it is expressible now that the
-  `FTU` (`C2`) holds the field.
+  waiting). It is the internal route's next item after `C3`'s first half, and it is expressible now that
+  the `FTU` (`C2`) holds the field.
 - **`B2` (`AUH`/`AUL`)** follows `B1`: the 32-bit adder as two halves, a design decision rather than a
   rename.
 - **`#101`** (the peripherals' `/RESET` input, the map's M block) is taken when the campaign's route says
