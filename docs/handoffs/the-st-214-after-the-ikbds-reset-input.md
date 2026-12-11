@@ -18,6 +18,10 @@ receiver on the transcription — and, on the clear itself, that the character i
 
 One code commit, and the docs commit that carries this record and the brief's closing state follows it.
 
+**The count is 17, not the brief's 16.** §4 of the brief says "`check-reset` from 13 `ok` to 16, and one row
+that reads `VersionByte` after the edge" — but §3 names three rows and §4's greeting is a fourth, so the
+tree carries four keyboard rows and the check prints 17. Nothing was dropped to reach 16.
+
 ## The witnesses, before and after
 
 | witness | parent `2daa630` | `421a8d9` | verdict |
