@@ -156,6 +156,20 @@ else
     bad "bus — see $stampdir/check-bus.log"
 fi
 
+# ---- the reset line (#101) --------------------------------------------------------------------
+# A reading of the wire, not of a receiver: one `RESET`, one `STOP`, two records low then high,
+# 496 master ticks between them (124 clocks at four ticks a clock), the release at or before the
+# instruction's one read ($104, FC=6), and the pin answering the level — true inside the hold,
+# false after the release. Every row is `M68000.Scripts.cs`'s `case 0x4E70` and the corpus's
+# 124-clock hold; the row passes on a tree with no subscriber, which is what makes it an
+# instrument rather than a mechanism.
+step "reset — /RESET's two edges, the 496-tick hold, the trailing fetch and the level (#101)"
+if harness Debug check-reset | tee "$stampdir/check-reset.log"; then
+    ok "reset: $(grep -c '   ok ' "$stampdir/check-reset.log") assertions"
+else
+    bad "reset — see $stampdir/check-reset.log"
+fi
+
 # ---- U101's engine (#164) ---------------------------------------------------------------------
 # The register file, the loop and the window behind #163's pads. Every row is the design's sentence
 # or a second transcription of its own table: the 16 x 4 sweep carries its own copy of the sixteen

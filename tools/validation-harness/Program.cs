@@ -58,6 +58,14 @@ internal static class Program
                 return 1;
 #endif
 
+            case "check-reset":
+#if DEBUG
+                return ResetChecks.Run();
+#else
+                Console.Error.WriteLine("check-reset: the check drives the machine's clock — Debug only, with the rest of the harness's chip rows");
+                return 1;
+#endif
+
             case "check-blitter":
 #if DEBUG
                 return BlitterChecks.Run();
@@ -303,6 +311,8 @@ internal static class Program
               check-bus                          #163: BR / BG / BGACK, the wired-OR resolvers and the
                                                  conflict lane, the relay's pass-through, the owner select
                                                  and the disk burst's six records
+              check-reset                        #101: the /RESET line's two edges, the 496-tick hold, the
+                                                 trailing fetch after the release, and the pin's level
               check-blitter                      #164: U101's engine — the register file, the 16 × 4
                                                  table (value and access count), the end masks, the skew
                                                  and FXSR/NFSR, the increments, the 64-access window
