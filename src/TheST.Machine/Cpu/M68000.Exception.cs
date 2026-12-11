@@ -184,7 +184,7 @@ public sealed partial class M68000
         // the acknowledge is a CPU-space cycle: FC=111, A3–A1 = level. Its three answers are §7's
         // table's last three rows: the device's vector, `VPA`'s autovector (24 + L), `BERR`'s spurious 24
         int vector = 24 + level;
-        BusResult acknowledge = await Cycle(0xFFFFFFF0u | ((uint)level << 1), 1, false, 0, AccessClass.CpuSpace);
+        BusResult acknowledge = await Cycle(0xFFFFFFF0u | ((uint)level << 1), BusAccess.Acknowledge);
         _acknowledgeLevel = level;
         if (acknowledge.Faulted)
         {
