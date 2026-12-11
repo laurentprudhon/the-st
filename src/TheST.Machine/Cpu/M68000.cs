@@ -248,7 +248,7 @@ public sealed partial class M68000 : Chip
     public uint A6 { get => _a[6]; set => _a[6] = value; }
 
     /// <summary>
-    /// "the stack pointer, SP — whichever of two hidden pointers is current" (§0.2).
+    /// "On this CPU it is A7 — whichever of two hidden pointers is current" (§0.2).
     /// A7 is the live one — <c>SSP</c> in supervisor mode, <c>USP</c> in user mode (§1.3) — and the
     /// getter and setter are the only place the mode picks which cell a write lands in.
     /// </summary>
@@ -370,7 +370,7 @@ public sealed partial class M68000 : Chip
     bool Supervisor => S;
 
     /// <summary>
-    /// "interrupts of level ≤ mask are ignored: level L is taken only if L > mask" (§0.4).
+    /// "interrupts at or below the mask are ignored: level L is taken only if L > mask" (§0.4).
     /// The interrupt mask as a number — I2:I1:I0 (§1.2), for the level comparison only.
     /// </summary>
     int InterruptMask => (I2 ? 4 : 0) | (I1 ? 2 : 0) | (I0 ? 1 : 0);
@@ -484,7 +484,7 @@ public sealed partial class M68000 : Chip
     int SignBit(int size) => size == 0 ? 0x80 : size == 1 ? 0x8000 : unchecked((int)0x80000000u);
 
     /// <summary>
-    /// "sign extension: $FF as a byte becomes $FFFF as a word, so −1 stays −1" (§0.1).
+    /// "$FF as a byte becomes $FFFF as a word, so −1 stays −1" (§0.1).
     /// The operand as a signed number in its own width, for the tests that need a magnitude rather than a bit pattern.
     /// </summary>
     long Signed(uint value, int size) => size switch
@@ -998,7 +998,7 @@ public sealed partial class M68000 : Chip
     }
 
     /// <summary>
-    /// "010 user program, 110 supervisor program" (§8.1).
+    /// "001 user data, 010 user program, 101 supervisor data, 110 supervisor program, 111 CPU space" (§8.1).
     /// One read of the instruction stream: program space, so the bus records FC 6 in supervisor mode
     /// and FC 2 in user mode — never the data codes a fetch-on-demand core used for the same cycle.
     /// A fault here is a <em>fetch</em> fault (<see cref="_faultIsFetch"/>), which is what the frame's
@@ -1458,7 +1458,7 @@ public sealed partial class M68000 : Chip
     }
 
     /// <summary>
-    /// "so a PC-relative operand (d16(PC)) is measured from the address of its own extension word" (§1.4).
+    /// "a PC-relative operand (d16(PC)) is measured from the address of its own extension word" (§1.4).
     /// One read of the instruction stream at the adder, returned rather than queued: a control
     /// transfer's later extension words (<c>jmal2</c>) and the closing steps of an instruction whose
     /// queue holds its own consumed words (the absolute-long pair) use it, so there is nothing to shift.
@@ -1538,7 +1538,7 @@ public sealed partial class M68000 : Chip
     // ---- the chip's coroutine ------------------------------------------------------------
 
     /// <summary>
-    /// "the first instruction fetch at PC" (§11).
+    /// "first instruction fetch at PC" (§11).
     /// Starts the chip's loop and returns — `Run` is the frame the machine resumes, and nothing else in the tree starts it.
     /// </summary>
     public void Launch()

@@ -1205,7 +1205,7 @@ public sealed partial class M68000
         // is the witness that the dispatch still answers what it answered before the move.
 
     /// <summary>
-    /// "the familiar instruction timings are not tabulated anywhere — they are the lengths of the microutines" (§6.1).
+    /// "they are the lengths of the microroutines" (§6.1).
     /// The two-operand <b>long</b> families whose clocks are carried by a script instead of
     /// <c>M68000.Timing.cs</c>'s table. A family is added to this section when its script lands, and
     /// its row in the table is deleted — one place to read what is ported.
@@ -1362,7 +1362,7 @@ public sealed partial class M68000
     }
 
     /// <summary>
-    /// "the familiar instruction timings are not tabulated anywhere — they are the lengths of the microutines" (§6.1).
+    /// "they are the lengths of the microroutines" (§6.1).
     /// line 0's long immediates, whose operand block is the two program reads `o#l1`/`o#w1`
     /// Line 0's <b>long immediates</b> — `ori`/`andi`/`eori`/`addi`/`subi`/`cmpi` in size 2, whose
     /// operand block is the two program reads `o#l1`/`o#w1` and whose destination is the `mode.reg`
@@ -1389,7 +1389,7 @@ public sealed partial class M68000
     }
 
     /// <summary>
-    /// "the familiar instruction timings are not tabulated anywhere — they are the lengths of the microutines" (§6.1).
+    /// "they are the lengths of the microroutines" (§6.1).
     /// `MOVEP`'s four byte accesses, which no state of the table can carry
     /// Line 0's <b>MOVEP</b> — mode 001 with bit 8 set: an address register in bits 2-0 and the form
     /// in bits 7-6, so the opcode's own size field is part of the form and a word form reads as size 0.
@@ -1400,7 +1400,7 @@ public sealed partial class M68000
         (op >> 12) == 0x0 && (op & 0x0100) != 0 && ((op >> 3) & 0x7) == 1;
 
     /// <summary>
-    /// "the familiar instruction timings are not tabulated anywhere — they are the lengths of the microutines" (§6.1).
+    /// "they are the lengths of the microroutines" (§6.1).
     /// `BTST`/`BCHG`/`BCLR`/`BSET`, whose per-turn states are the script's
     /// Line 0's <b>bit operations</b> — `BTST`/`BCHG`/`BCLR`/`BSET`, bit 8 selecting where the bit
     /// number lives (a data register's value, or the static form's extension word). Not `MOVEP`,
@@ -1418,7 +1418,7 @@ public sealed partial class M68000
     }
 
     /// <summary>
-    /// "the familiar instruction timings are not tabulated anywhere — they are the lengths of the microutines" (§6.1).
+    /// "they are the lengths of the microroutines" (§6.1).
     /// line E's eight shifts and rotates, one state per turn (`srrw3`/`srrl3`)
     /// Line E's <b>shifts and rotates</b> — every kind, every size, and both count homes. The family's
     /// clocks are the run's states (`srrw3`/`srrl3`, one per turn), so nothing is left to the table.
@@ -1426,7 +1426,7 @@ public sealed partial class M68000
     internal static bool IsScriptedShift(ushort op) => (op >> 12) == 0xE;
 
     /// <summary>
-    /// "the familiar instruction timings are not tabulated anywhere — they are the lengths of the microutines" (§6.1).
+    /// "they are the lengths of the microroutines" (§6.1).
     /// line 5's `addq.l`/`subq.l`, a value in the opcode and no extension word
     /// Line 5's <b>long quicks</b> — `addq.l`/`subq.l`, a value in the opcode's own field and no
     /// extension word. Size 3 on line 5 is `Scc`/`DBcc`, which is a different family with its own
@@ -1436,7 +1436,7 @@ public sealed partial class M68000
         (op >> 12) == 0x5 && ((op >> 6) & 0x3) == 2;
 
     /// <summary>
-    /// "the familiar instruction timings are not tabulated anywhere — they are the lengths of the microutines" (§6.1).
+    /// "they are the lengths of the microroutines" (§6.1).
     /// The two-operand families in <b>size 1</b> — `or/and/eor/add/sub .w` in both directions plus
     /// `ADDA`/`SUBA`/`CMPA` — and the two line-level families that share their tails, line 0's word
     /// immediates and line 5's word quicks (see <see cref="IsScriptedImmediateWord"/> and
@@ -1483,7 +1483,7 @@ public sealed partial class M68000
     }
 
     /// <summary>
-    /// "the familiar instruction timings are not tabulated anywhere — they are the lengths of the microutines" (§6.1).
+    /// "they are the lengths of the microroutines" (§6.1).
     /// line 0's to-`CCR`/to-`SR` immediates, which are their own block
     /// Line 0's <b>immediate to CCR / to SR</b> — `0x003C` (ORI), `0x023C` (ANDI) and `0x0A3C`
     /// (EORI), plus their `…7C` to-SR forms: the immediate EA class (mode 7, register 4), bit 8 clear,
@@ -1497,7 +1497,7 @@ public sealed partial class M68000
         && ((op >> 6) & 0x3) <= 1 && ((op >> 9) & 0x7) is 0 or 1 or 5;
 
     /// <summary>
-    /// "the familiar instruction timings are not tabulated anywhere — they are the lengths of the microutines" (§6.1).
+    /// "they are the lengths of the microroutines" (§6.1).
     /// line 0's word immediates, `o#w1` then the destination's word tail
     /// Line 0's <b>word immediates</b> — `ori`/`andi`/`eori`/`addi`/`subi`/`cmpi` in size 1: `o#w1`
     /// then the destination's word tail. Same exclusions as the long forms (the bit operations, and the
@@ -1519,7 +1519,7 @@ public sealed partial class M68000
     }
 
     /// <summary>
-    /// "the familiar instruction timings are not tabulated anywhere — they are the lengths of the microutines" (§6.1).
+    /// "they are the lengths of the microroutines" (§6.1).
     /// line 5's `addq.w`/`subq.w`
     /// Line 5's <b>word quicks</b> — `addq.w`/`subq.w`, the value in the opcode and no extension word.
     /// Size 3 on line 5 is `Scc`/`DBcc`, which is another family with a leading charge.
@@ -1605,7 +1605,7 @@ public sealed partial class M68000
     }
 
     /// <summary>
-    /// "the familiar instruction timings are not tabulated anywhere — they are the lengths of the microutines" (§6.1).
+    /// "they are the lengths of the microroutines" (§6.1).
     /// `BSR`, `JMP`, `JSR` and `UNLK` — the control transfers with scripts in this file
     /// The <b>control transfers</b> — `BSR` (line 6's condition field 1, not the conditional branches),
     /// `JMP` and `JSR` (line 4's two opcode ranges) and `UNLK`. Their scripts are in this file;
@@ -1614,7 +1614,7 @@ public sealed partial class M68000
     internal static bool IsScriptedBranch(ushort op) => (op >> 12) == 0x6 && ((op >> 8) & 0xF) == 1;
 
     /// <summary>
-    /// "the familiar instruction timings are not tabulated anywhere — they are the lengths of the microutines" (§6.1).
+    /// "they are the lengths of the microroutines" (§6.1).
     /// line 6's conditional branches, the byte form and the word form being two listings
     /// Line 6's <b>conditional branches</b> — every condition but 1, which is `BSR`'s. The byte form
     /// and the word form are two listings (`bbci1`… against `bbcw1`…), and the family is the one place
@@ -1624,25 +1624,25 @@ public sealed partial class M68000
     internal static bool IsScriptedConditionalBranch(ushort op) => (op >> 12) == 0x6 && ((op >> 8) & 0xF) != 1;
 
     /// <summary>
-    /// "the familiar instruction timings are not tabulated anywhere — they are the lengths of the microutines" (§6.1).
+    /// "they are the lengths of the microroutines" (§6.1).
     /// `JMP`'s two opcode ranges — a script in this file, and no charge in the shape table
     /// </summary>
     internal static bool IsScriptedJump(ushort op) => (op & 0xFFC0) is 0x4EC0 or 0x4ED0;
 
     /// <summary>
-    /// "the familiar instruction timings are not tabulated anywhere — they are the lengths of the microutines" (§6.1).
+    /// "they are the lengths of the microroutines" (§6.1).
     /// `JSR`, whose return-address push is `jsaw2`/`jsaw3`
     /// </summary>
     internal static bool IsScriptedJsr(ushort op) => (op & 0xFFC0) == 0x4E80;
 
     /// <summary>
-    /// "the familiar instruction timings are not tabulated anywhere — they are the lengths of the microutines" (§6.1).
+    /// "they are the lengths of the microroutines" (§6.1).
     /// `UNLK`, the frame's teardown
     /// </summary>
     internal static bool IsScriptedUnlink(ushort op) => (op & 0xFFF8) == 0x4E58;
 
     /// <summary>
-    /// "the familiar instruction timings are not tabulated anywhere — they are the lengths of the microutines" (§6.1).
+    /// "they are the lengths of the microroutines" (§6.1).
     /// `RTS`, whose four reads are its clocks
     /// `RTS` — the one return that takes its address off the stack (`rts1`…`rts3` and the pair). Its
     /// clocks are its four reads: the address's two words and the target's pair.
@@ -1650,7 +1650,7 @@ public sealed partial class M68000
     internal static bool IsScriptedReturn(ushort op) => op == 0x4E75;
 
     /// <summary>
-    /// "the familiar instruction timings are not tabulated anywhere — they are the lengths of the microutines" (§6.1).
+    /// "they are the lengths of the microroutines" (§6.1).
     /// `RTE` and `RTR`, one method serving both because they share all four states
     /// `RTE` and `RTR` — the returns that pop a status word first. MAME's `rte_df` and `rtr_df` share
     /// all four of their states (`rtr1`…`rtr4`) and the tail `jmal2`, so one method serves both and
@@ -1659,28 +1659,28 @@ public sealed partial class M68000
     internal static bool IsScriptedReturnFromInterrupt(ushort op) => op is 0x4E73 or 0x4E77;
 
     /// <summary>
-    /// "the familiar instruction timings are not tabulated anywhere — they are the lengths of the microutines" (§6.1).
+    /// "they are the lengths of the microroutines" (§6.1).
     /// `LINK`, `link1`…`link4` plus the stack pointer's own write
     /// `LINK An,#d` — `link1`…`link4` + `mmiw2`, the state that publishes the stack pointer.
     /// </summary>
     internal static bool IsScriptedLink(ushort op) => (op & 0xFFF8) == 0x4E50;
 
     /// <summary>
-    /// "the familiar instruction timings are not tabulated anywhere — they are the lengths of the microutines" (§6.1).
+    /// "they are the lengths of the microroutines" (§6.1).
     /// `MOVE An,USP` and `MOVE USP,An`, the hidden stack pointer's two directions
     /// `MOVE An,USP` (`lusp1` + `leaa2`) and `MOVE USP,An` (`susp1` + `extr2`).
     /// </summary>
     internal static bool IsScriptedUserStackMove(ushort op) => (op & 0xFFF0) == 0x4E60;
 
     /// <summary>
-    /// "the familiar instruction timings are not tabulated anywhere — they are the lengths of the microutines" (§6.1).
+    /// "they are the lengths of the microroutines" (§6.1).
     /// `STOP #sr`, the two states the machine stops inside
     /// `STOP #sr` — `stop1` + `aaa01`, the two states the machine stops inside.
     /// </summary>
     internal static bool IsScriptedStop(ushort op) => op == 0x4E72;
 
     /// <summary>
-    /// "the familiar instruction timings are not tabulated anywhere — they are the lengths of the microutines" (§6.1).
+    /// "they are the lengths of the microroutines" (§6.1).
     /// `TRAPV` and the exception entry's own states
     /// `TRAPV` — `trpv1`…`trpv3`, then the exception entry's own states.
     /// </summary>
@@ -1697,7 +1697,7 @@ public sealed partial class M68000
     internal static bool IsTrap(ushort op) => (op & 0xFFF0) == 0x4E40;
 
     /// <summary>
-    /// "the familiar instruction timings are not tabulated anywhere — they are the lengths of the microutines" (§6.1).
+    /// "they are the lengths of the microroutines" (§6.1).
     /// line 5's `DBcc`, whose clocks lead (`dbcc1`'s 2 before anything is read)
     /// Line 5's `DBcc` — size 3 with mode 1, which is the only encoding of that block in the line
     /// (`Scc` has every mode but 1). Its clocks lead: `dbcc1`'s 2 before anything is read.
@@ -1706,14 +1706,14 @@ public sealed partial class M68000
         (op >> 12) == 0x5 && ((op >> 6) & 0x3) == 3 && ((op >> 3) & 0x7) == 1;
 
     /// <summary>
-    /// "the familiar instruction timings are not tabulated anywhere — they are the lengths of the microutines" (§6.1).
+    /// "they are the lengths of the microroutines" (§6.1).
     /// `SWAP`, the exchange and its two flag halves
     /// `SWAP Dn` — `swap1`/`swap2`: the exchange and its two flag halves.
     /// </summary>
     internal static bool IsScriptedSwap(ushort op) => (op & 0xFFF8) == 0x4840;
 
     /// <summary>
-    /// "the familiar instruction timings are not tabulated anywhere — they are the lengths of the microutines" (§6.1).
+    /// "they are the lengths of the microroutines" (§6.1).
     /// `EXT.L`, `extr1`/`extr2`
     /// `EXT.L Dn` — `extr1`/`extr2`. `EXT.W` is the word block's `nnrw1`/`roaw2`.
     /// </summary>
@@ -1729,14 +1729,14 @@ public sealed partial class M68000
     internal static bool IsExtendWord(ushort op) => (op & 0xFFF8) == 0x4880;
 
     /// <summary>
-    /// "the familiar instruction timings are not tabulated anywhere — they are the lengths of the microutines" (§6.1).
+    /// "they are the lengths of the microroutines" (§6.1).
     /// `MOVEQ` — line 7 is the family and nothing else
     /// `MOVEQ` — line 7 is the family and nothing else.
     /// </summary>
     internal static bool IsScriptedMoveQuick(ushort op) => (op >> 12) == 0x7;
 
     /// <summary>
-    /// "the familiar instruction timings are not tabulated anywhere — they are the lengths of the microutines" (§6.1).
+    /// "they are the lengths of the microroutines" (§6.1).
     /// line C's three `EXG` encodings
     /// Line C's <b>EXG</b> — the three encodings `1100 xxx 1 01000|01001|10001 yyy`: bits 7-3 are the
     /// form and the two register fields are the operands. No other instruction of the line has bit 8
@@ -1745,7 +1745,7 @@ public sealed partial class M68000
     internal static bool IsScriptedExchange(ushort op) => (op & 0xF1F8) is 0xC140 or 0xC148 or 0xC188;
 
     /// <summary>
-    /// "the familiar instruction timings are not tabulated anywhere — they are the lengths of the microutines" (§6.1).
+    /// "they are the lengths of the microroutines" (§6.1).
     /// <b>MOVE</b> in size 1 and 2, and <b>MOVEA</b> (which is the same instruction with destination
     /// mode 1). Lines 3 and 2 carry nothing else, so the test is the line; size 0 (line 1) stays
     /// measured by shape.
@@ -1760,7 +1760,7 @@ public sealed partial class M68000
     internal static bool IsScriptedMove(ushort op) => (op >> 12) is 0x2 or 0x3;
 
     /// <summary>
-    /// "the familiar instruction timings are not tabulated anywhere — they are the lengths of the microutines" (§6.1).
+    /// "they are the lengths of the microroutines" (§6.1).
     /// `CMPM`'s three sizes, whose opmodes it shares with EOR and the word ALU
     /// <b>CMPM</b> — <c>cmpm.b/.w/.l (Ay)+,(Ax)+</c>, line B opmode 5 with the source mode 1. The
     /// size field is two bits wide (a byte form of a line-B instruction is size 0, but MAME's
@@ -1773,7 +1773,7 @@ public sealed partial class M68000
         (op & 0xF138) == 0xB108 && ((op >> 6) & 0x3) != 3;
 
     /// <summary>
-    /// "the familiar instruction timings are not tabulated anywhere — they are the lengths of the microutines" (§6.1).
+    /// "they are the lengths of the microroutines" (§6.1).
     /// `EOR Dn,<ea>` — line B below size 3 with bit 8 set
     /// <b>EOR Dn,&lt;ea&gt;</b> — line B with bit 8 set below size 3. Bit 8 is the line's own split: at
     /// size 3 it is <c>CMPA</c>'s long extent, and below it, it turns `CMP <ea>,Dn` into `EOR Dn,<ea>`.
@@ -1794,7 +1794,7 @@ public sealed partial class M68000
     internal static bool IsMoveFromCcr(ushort op) => (op & 0xFF00) == 0x4200 && ((op >> 6) & 0x3) == 0x3;
 
     /// <summary>
-    /// "the familiar instruction timings are not tabulated anywhere — they are the lengths of the microutines" (§6.1).
+    /// "they are the lengths of the microroutines" (§6.1).
     /// the three status moves (`0x40C0`, `0x44C0`, `0x46C0`), one block each
     /// The three status moves: <c>move.w sr,&lt;ea&gt;</c> (<c>0x40C0</c>), <c>move.w &lt;ea&gt;,ccr</c>
     /// (<c>0x44C0</c>) and <c>move.w &lt;ea&gt;,sr</c> (<c>0x46C0</c>) — one block each, every mode and
@@ -1805,7 +1805,7 @@ public sealed partial class M68000
         (op & 0xFFC0) is 0x40C0 or 0x44C0 or 0x46C0;
 
     /// <summary>
-    /// "the familiar instruction timings are not tabulated anywhere — they are the lengths of the microutines" (§6.1).
+    /// "they are the lengths of the microroutines" (§6.1).
     /// `NOT`/`CLR`/`NEG`/`NEGX`/`TST` — one RMW block per size
     /// The five families over one size field: <b>NOT</b>, <b>CLR</b>, <b>NEG</b>, <b>NEGX</b> and
     /// <b>TST</b> — one RMW block per size, so one predicate per size. Everything the size field excludes
@@ -1838,25 +1838,25 @@ public sealed partial class M68000
     }
 
     /// <summary>
-    /// "the familiar instruction timings are not tabulated anywhere — they are the lengths of the microutines" (§6.1).
+    /// "they are the lengths of the microroutines" (§6.1).
     /// the single-operand block at size 2
     /// </summary>
     internal static bool IsScriptedSingleOperandLong(ushort op) => IsScriptedSingleOperand(op, 2);
 
     /// <summary>
-    /// "the familiar instruction timings are not tabulated anywhere — they are the lengths of the microutines" (§6.1).
+    /// "they are the lengths of the microroutines" (§6.1).
     /// the single-operand block at size 1
     /// </summary>
     internal static bool IsScriptedSingleOperandWord(ushort op) => IsScriptedSingleOperand(op, 1);
 
     /// <summary>
-    /// "the familiar instruction timings are not tabulated anywhere — they are the lengths of the microutines" (§6.1).
+    /// "they are the lengths of the microroutines" (§6.1).
     /// the single-operand block at size 0
     /// </summary>
     internal static bool IsScriptedSingleOperandByte(ushort op) => IsScriptedSingleOperand(op, 0);
 
     /// <summary>
-    /// "the familiar instruction timings are not tabulated anywhere — they are the lengths of the microutines" (§6.1).
+    /// "they are the lengths of the microroutines" (§6.1).
     /// the long `ADDX`/`SUBX` (`asxl`/`rorl`), not the ALU tails
     /// The long <c>ADDX</c>/<c>SUBX</c>: opmode 2 (<c>&lt;ea&gt;,Dn</c>) and opmode 6
     /// (<c>Dn,&lt;ea&gt;</c>) on lines 9 and D with the size field at 2. Those are the two opmodes the
@@ -1868,7 +1868,7 @@ public sealed partial class M68000
         ((op & 0xF130) is 0x9100 or 0xD100) && ((op >> 6) & 0x3) == 2;
 
     /// <summary>
-    /// "the familiar instruction timings are not tabulated anywhere — they are the lengths of the microutines" (§6.1).
+    /// "they are the lengths of the microroutines" (§6.1).
     /// the byte and word `ADDX`/`SUBX`, whose predecrement commit lands before the read
     /// The byte and word <c>ADDX</c>/<c>SUBX</c> — the same <c>$D100</c>/<c>$9100</c> term as
     /// <see cref="IsScriptedExchangeLong"/>, at the size field 0 and 1. Size 3 is <c>ADDA</c>/
@@ -1880,28 +1880,28 @@ public sealed partial class M68000
         ((op & 0xF130) is 0x9100 or 0xD100) && ((op >> 6) & 0x3) is 0 or 1;
 
     /// <summary>
-    /// "the familiar instruction timings are not tabulated anywhere — they are the lengths of the microutines" (§6.1).
+    /// "they are the lengths of the microroutines" (§6.1).
     /// `MULU`/`MULS`, whose loop states are `mulr1`…`mulm6`
     /// MULU (bit 8 clear) and MULS — line C, opmode 3.
     /// </summary>
     internal static bool IsScriptedMultiply(ushort op) => (op & 0xF1C0) is 0xC0C0 or 0xC1C0;
 
     /// <summary>
-    /// "the familiar instruction timings are not tabulated anywhere — they are the lengths of the microutines" (§6.1).
+    /// "they are the lengths of the microroutines" (§6.1).
     /// `DIVU`/`DIVS`, whose loop states are `dvur1`…`dvum0`
     /// DIVU (bit 8 clear) and DIVS — line 8, opmode 3.
     /// </summary>
     internal static bool IsScriptedDivide(ushort op) => (op & 0xF1C0) is 0x80C0 or 0x81C0;
 
     /// <summary>
-    /// "the familiar instruction timings are not tabulated anywhere — they are the lengths of the microutines" (§6.1).
+    /// "they are the lengths of the microroutines" (§6.1).
     /// `CHK`, whose trap path is the exception entry's own states
     /// CHK — line 4, bits 8-6 = 110 (LEA's 111 is a different family).
     /// </summary>
     internal static bool IsScriptedChk(ushort op) => (op & 0xF1C0) == 0x4180;
 
     /// <summary>
-    /// "the familiar instruction timings are not tabulated anywhere — they are the lengths of the microutines" (§6.1).
+    /// "they are the lengths of the microroutines" (§6.1).
     /// `MOVEM`'s store and load forms, whose clocks are its bus cycles
     /// The <b>MOVEM</b> family — line 4's store forms and line C's load forms, both sizes and every
     /// addressing class. Its clocks are its bus cycles: the ROM's footers read "10 bus accesses, 0
@@ -1911,7 +1911,7 @@ public sealed partial class M68000
     internal static bool IsScriptedMovem(ushort op) => (op & 0xFF80) is 0x4880 or 0x4C80;
 
     /// <summary>
-    /// "the familiar instruction timings are not tabulated anywhere — they are the lengths of the microutines" (§6.1).
+    /// "they are the lengths of the microroutines" (§6.1).
     /// `MOVEM`'s store direction, the mode field excluding `EXT.W`
     /// `MOVEM`'s **store** direction — registers → memory, line 4's `0x48xx` block; the mirror
     /// (`0x4Cxx`, line C) is the load and needs no term. The store's test carries the mode field
@@ -1922,7 +1922,7 @@ public sealed partial class M68000
         (op & 0xFF80) == 0x4880 && (op & 0x0038) >= 0x10;
 
     /// <summary>
-    /// "the familiar instruction timings are not tabulated anywhere — they are the lengths of the microutines" (§6.1).
+    /// "they are the lengths of the microroutines" (§6.1).
     /// line 5's `Scc` — every mode but 1, which is `DBcc`'s
     /// Line 5's <b>Scc</b> — every mode but 1, which is `DBcc`'s.
     /// </summary>
@@ -1930,7 +1930,7 @@ public sealed partial class M68000
         (op >> 12) == 0x5 && (op & 0x00C0) == 0x00C0 && ((op >> 3) & 0x7) != 1;
 
     /// <summary>
-    /// "the familiar instruction timings are not tabulated anywhere — they are the lengths of the microutines" (§6.1).
+    /// "they are the lengths of the microroutines" (§6.1).
     /// `TAS`, the encoding `TST` leaves empty
     /// <b>TAS</b>, `0100 1010 11 <ea>` — the encoding `TST` leaves empty (its size field is 3), and
     /// the modes 2-7 it shares with it.
@@ -1938,14 +1938,14 @@ public sealed partial class M68000
     internal static bool IsScriptedTas(ushort op) => (op & 0xFFC0) == 0x4AC0;
 
     /// <summary>
-    /// "the familiar instruction timings are not tabulated anywhere — they are the lengths of the microutines" (§6.1).
+    /// "they are the lengths of the microroutines" (§6.1).
     /// `NBCD`, the negate form of the packed-decimal box
     /// <b>NBCD</b>, `0100 1000 00 <ea>` — the negate form: `0 − operand − X` in packed BCD.
     /// </summary>
     internal static bool IsScriptedBcdNegate(ushort op) => (op & 0xFFC0) == 0x4800;
 
     /// <summary>
-    /// "the familiar instruction timings are not tabulated anywhere — they are the lengths of the microutines" (§6.1).
+    /// "they are the lengths of the microroutines" (§6.1).
     /// `ABCD` and `SBCD`, bit 3 selecting the register or predecrement form
     /// <b>ABCD</b> (`0xC100`) and <b>SBCD</b> (`0x8100`): bits 11-8 and 7-4 fix the family, bit 3 the
     /// form — two data registers when clear, `-(Ay),-(Ax)` when set.
@@ -1954,7 +1954,7 @@ public sealed partial class M68000
         (op & 0xF1F0) is 0xC100 or 0x8100;
 
     /// <summary>
-    /// "the familiar instruction timings are not tabulated anywhere — they are the lengths of the microutines" (§6.1).
+    /// "they are the lengths of the microroutines" (§6.1).
     /// `LEA`'s seven terms, computed and not read
     /// <b>LEA</b>, line 4's opmode 111 (`0100 <An> 111 <ea>`): the register is `(op &gt;&gt; 9) &amp; 7` and
     /// the legal classes are `(An)`, `(d16,An)`, `(d8,An,Xn)` and mode 7's five. Mask `0xF1C0` — the
@@ -1963,7 +1963,7 @@ public sealed partial class M68000
     internal static bool IsScriptedLea(ushort op) => (op & 0xF1C0) == 0x41C0;
 
     /// <summary>
-    /// "the familiar instruction timings are not tabulated anywhere — they are the lengths of the microutines" (§6.1).
+    /// "they are the lengths of the microroutines" (§6.1).
     /// `PEA`, `SWAP`'s encoding left alone
     /// <b>PEA</b>, `0100 1000 01 <ea>` — the encoding `SWAP` leaves (mode 0) and the four modes it
     /// shares with it are the ones the part does not decode (below).

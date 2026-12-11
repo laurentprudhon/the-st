@@ -217,7 +217,7 @@ public sealed partial class M68000
     void TransferDblToDbin(uint source) => _dbin = (ushort)Low16(source);
 
     /// <summary>
-    /// "sign extension: $FF as a byte becomes $FFFF as a word, so −1 stays −1" (§0.1).
+    /// "$FF as a byte becomes $FFFF as a word, so −1 stays −1" (§0.1).
     /// <c>ext32</c> — a word read as a signed 32-bit value (an extension word's payload).
     /// </summary>
     static uint Ext32(ushort word) => (uint)(int)(short)word;
@@ -241,7 +241,7 @@ public sealed partial class M68000
     static uint Merge16_32(uint high, ushort low) => (high << 16) | low;
 
     /// <summary>
-    /// "010 user program, 110 supervisor program" (§8.1).
+    /// "001 user data, 010 user program, 101 supervisor data, 110 supervisor program, 111 CPU space" (§8.1).
     /// A word read with the instruction stream's bus status (<c>m_base_ssw = SSW_PROGRAM | SSW_R</c>,
     /// <c>m_opcodes.read</c>). The PC-relative shapes read their operand's first word this way — it is
     /// still the instruction stream while the address is being resolved — so a fault records a program
@@ -622,7 +622,7 @@ public sealed partial class M68000
     void LoadPren(ushort list) => _pren = list;
 
     /// <summary>
-    /// "the mask is a word: bit 0 = D0 … bit 15 = A7" (§5.1).
+    /// "the mask is a word: bit 0 = D0 … bit 7 = D7, bit 8 = A0 … bit 15 = A7" (§5.1).
     /// Whether the walk is over: every line of the list has been taken (`m_t = !m_movemr`).
     /// </summary>
     bool PrenEmpty => _pren == 0;

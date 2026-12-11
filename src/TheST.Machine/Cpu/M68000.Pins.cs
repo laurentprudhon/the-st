@@ -96,7 +96,7 @@ public sealed partial class M68000
         // owns the bus) `T` is negated and nothing changes; with no requester it is never asserted.
 
         /// <summary>
-        /// "asserts `BG`, three-states the bus when `BGACK` is seen" (§8.4).
+        /// "`BG` is granted at the end of the current bus cycle, not immediately" (§8.4).
         /// The pad group in high impedance: a grant is outstanding <em>and</em> the last cycle let
         /// `AS` go, which is the only window in which another master may drive the bus.
         /// </summary>
@@ -192,7 +192,7 @@ public sealed partial class M68000
         public bool AS => Current().Asserted;
 
         /// <summary>
-        /// "`UDS`/`LDS` — which half of the 16 data lines this cycle uses" (§8.1).
+        /// "which half of the 16 data lines this cycle uses" (§8.1).
         /// The even byte's strobe: a word cycle uses both lanes, an even-address byte only this one.
         /// </summary>
         public bool UDS => Current().Asserted && (Word || !OddLane);
