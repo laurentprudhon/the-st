@@ -45,6 +45,11 @@ Zero half-reads was measured, not assumed: no `High16(_au)`, no `Low16(_au)`, no
 have — `Set16H`/`Set16L` over one cell (`M68000.Registers.cs`, ADR 0015 §3) — is never pointed at `AU`,
 because nothing on this machine writes half an address.
 
+**#210 removed one of the nineteen.** `ReadCycleAsync`'s `pcAdvance` branch had not executed since #195
+moved the step into the five reading states, so the tip counts **18** writes and ten direct sites in
+`M68000.cs`. This census is `2885734`'s, and that is why it says 19 — the number moved because a site was
+deleted, not because it was miscounted.
+
 So the split has no behaviour to express. It cannot move a record; it can only change what the code
 looks like. (A first count of 17 omitted the two `cpu._au` sites because the pattern excluded a leading
 dot — the kind of miss that makes "17" and "19" two different tickets; this one says 19 and names them.)

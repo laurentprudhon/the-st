@@ -667,8 +667,12 @@ public sealed partial class M68000 : Chip
     /// <summary>
     /// "read: device drives, latched at end of S6" (§8.2).
     /// One read, and the bus is the part's to own: a grant outstanding returns it first, then the cycle asserts, waits and releases.
+    /// <para>The adder does not move here: it moves only where the reading state's own shape says so
+    /// (#195's invert — `PrefetchAsync`, `FetchAsync`, `CloseInstructionAsync`, `TrailingFetchAsync` and
+    /// `ReadQueueWordAsync` each step `_au` after their own read). A data operand's address comes from the
+    /// script's own transfer, so this method's only job is the cycle.</para>
     /// </summary>
-    async SimTask<ushort> ReadCycleAsync(uint address, int size, int pcAdvance)
+    async SimTask<ushort> ReadCycleAsync(uint address, int size)
     {
         // the script's statement of the access (#88): data space, a read, the size it was asked for
         BusAccess access = BusAccess.Data(isWrite: false, size);
@@ -687,10 +691,6 @@ public sealed partial class M68000 : Chip
 
         await WaitFor(long.MaxValue, Wires.Answer, _answerSeq);
         BusResult result = EndCycle(address, 0, access);
-        if (!result.Faulted && pcAdvance != 0)
-        {
-            _au += (uint)pcAdvance;
-        }
 
         return result.Data;
     }
@@ -744,9 +744,10 @@ public sealed partial class M68000 : Chip
 
     /// <summary>
     /// "one word cycle, both lanes" (§2).
-    /// A word read as the size-1 case of `ReadCycleAsync`, with no PC advance — a data operand's own access.
+    /// A word read as the size-1 case of `ReadCycleAsync` — a data operand's own access, whose address the
+    /// script transferred, so the adder does not move.
     /// </summary>
-    SimTask<ushort> ReadWordAsync(uint address) => ReadCycleAsync(address, 1, 0);
+    SimTask<ushort> ReadWordAsync(uint address) => ReadCycleAsync(address, 1);
 
     /// <summary>
     /// "one byte, on one lane" (§2).
