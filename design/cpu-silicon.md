@@ -28,10 +28,12 @@ entry, grey storage.
 
 ## 1. The partial-file map — the floorplan, block by block
 
-Fifteen files — the twelve the bands name plus the chip, the seam and the emulator — and **eleven of them
-exist today**: `Pins`, `Clock` (#94), `Registers`, `ControlStores`, `Scripts`, `Decode`, `Sequencer`,
-`Exception`, and the three that are not the part (`M68000.cs`, `SingleStep`, `Emulator`). The four still
-empty are `Address`, `Data`, `InstructionRegisters` and `Bus`; their blocks live in `M68000.cs` today. One
+Fifteen files — the twelve the bands name plus the chip, the seam and the emulator — and **twelve of them
+exist today**: `Pins`, `Clock` (#94), `Bus` (#88), `Registers`, `ControlStores`, `Scripts`, `Decode`,
+`Sequencer`, `Exception`, and the three that are not the part (`M68000.cs`, `SingleStep`, `Emulator`). The
+three still empty are `Address`, `Data` and `InstructionRegisters`; their blocks live in `M68000.cs` today.
+`M68000.Bus.cs`'s members came out of `M68000.cs` in #88 — the two cycle methods, the access class, the
+sentence and the answer's sampling — and `M68000.cs` kept the chip's loop and the boundary. One
 file exists that this map does not name: `M68000.Arbitration.cs` (#162–#163, the bus arbitration unit,
 ADR 0019 — a chip-level block, not the CPU's). `M68000.Instructions.cs`, which #89 was to dissolve and
 which still held the line dispatchers when this section was written, is **gone** (#201: the entry and the

@@ -101,7 +101,7 @@ replicate; nothing in C# corresponds to a cell.
 | a microinstruction is two clocks; a bus access four | `IdleAsync` charges 2; an access's 4 are the memory's answering instant | **aligned** |
 | wait states stretch the current microword | none — the answer's instant is fixed by the memory; `Cycle` waits for it | **difference** |
 | the E clock's 10-state divider | none, by the owner's ruling (`Pins.E` reads false, undriven) | **difference, by ruling** |
-| the bus state machine (S0–S7) | none — `Pins.AS` derives from the release record, `Instruments.BusState` prints only `S0`/`S2` | **difference** |
+| the bus state machine (S0–S7) | `BusPhase`/`BusPhaseAt` (`M68000.Bus.cs`, #88): the eight states read off the cycle's two instants, S5 the wait; `Instruments.BusState` prints `S0`…`S7` | **aligned in kind** (a reading, not a second machine) |
 | no incrementer in the microcode address path | n/a — no address path; scripts are calls | n/a |
 | five states of a read-modify-write keeping AS asserted | not modelled (a RMW is two accesses; AS re-asserts) | **difference** |
 
@@ -205,7 +205,7 @@ come from the patent and Galibert's decoder, not from a bit assignment.
 | 4 | `FTU` absent | `size`/`mode`/`reg` locals; the MUL/DIV trip count | the field-translation unit as a place, which is what makes "the AU is the counter" expressible | #5 |
 | 5 | `AU` is not the loop counter; the constants ROM absent | `MultiplyAsync`, `Divide*Async`, `_au + 2` everywhere | the reading's central claim (§6.2) in the code | #4 |
 | 6 | `AUH`/`AUL` absent | address arithmetic | the 32-bit adder in two halves, and the six-lane structure behind it | a design decision, not a rename |
-| 7 | bus state machine and wait states absent | `Cycle` | `S0`…`S7` and DTACK stretching; `Instruments.BusState` beyond `S0`/`S2` | `design/cpu-silicon.md` §5 says #88 owns it |
+| 7 | bus state machine and wait states absent | `Cycle` | `S0`…`S7` and DTACK stretching; `Instruments.BusState` beyond `S0`/`S2` | **closed by #88**: `BusPhase` reads the eight states, the stretch is `S5` |
 | 8 | no access class (i/f/n/t × mode × type) | script calls | the microcode's own vocabulary for "this state starts an access and of which kind" | #89 |
 | 9 | `INL`, `TPEND` absent | `CheckInterruptAsync`, `_sr`'s T bit | the pending level and trace as latches | none |
 | 10 | `PSW` is one word | `_sr` | the die's several latches | deliberately not modelled (the corpus compares one word) |
