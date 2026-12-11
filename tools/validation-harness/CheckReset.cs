@@ -1,13 +1,16 @@
 #if DEBUG
 // ============================================================================================
-// check-reset — #101: the /RESET line as a timeline, not as a mechanism.
+// check-reset — #101: the /RESET line's timeline, its level, and the parts that take it.
 //
-// **The rows read the record stream; they do not drive the line.** #92 landed the wire, the pin
-// and the instruction's two edges, and no chip subscribes, so what this file measures is the
-// *wire's* own account of one `RESET` instruction: the two records `DriveReset` appends, their
-// instants, and the one access the instruction issues after the hold. A row here that passes on a
-// tree with no receiver (this one, before #101's subscribers) is a reading of the line; the
-// measurement of a subscriber is `boot`'s pair, not this file.
+// **Two halves, and only the first is a reading of the wire.** #92 landed the line, the pin and the
+// instruction's two edges with no receiver, and this file's first commit measured the *wire's* own
+// account of one `RESET`: the two records `DriveReset` appends, their instants, and the one access
+// the instruction issues after the hold. Those rows pass on the parent tree too (the same two files
+// copied onto a detached worktree at `1d225ca`, the same instants), which is what makes them a
+// reading of the line rather than of the change. #101's subscribers then arrived — the MFP, the PSG
+// and the Shifter — and the receivers' half asserts the edge rule they obey: the asserting edge
+// clears, the release does not, and a woken chip reads the *level*. Whether a subscriber moves the
+// machine is `boot`'s pair and the folds, never this file.
 //
 // The instruction's script is `M68000.Scripts.cs`'s `case 0x4E70`: two idles, the assert at
 // `rset2`, thirty-one passes of `rset3`/`rset4` (`4 + 4 × 31 = 128` clocks), the release in
@@ -23,10 +26,11 @@
 //   the level       the subscriber's rule, executable: the pin answers *the level at the chip's
 //                   clock*, true inside the hold and false after the release, so a chip woken on
 //                   a record must read `ValueAt(…)` rather than the record's carried value;
-//   the receivers   the two parts that take the pin (#101's subscribers) clear on the asserting
-//                   edge and on nothing else: a register written before the assert is gone, one
-//                   written *inside* the hold survives the release, and two records cost one
-//                   clear — which is the edge rule, counted.
+//   the receivers   the three parts that take the pin clear on the asserting edge and on nothing
+//                   else: a register written before the assert is gone (the MFP's `VR`, the PSG's
+//                   `R0`, the Shifter's `$FF8260`), one written *inside* the hold survives the
+//                   release, two records cost one clear, and a program with no `RESET` clears
+//                   nothing — the edge rule, counted.
 // ============================================================================================
 
 using TheST.Machine;
