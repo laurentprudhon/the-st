@@ -121,6 +121,12 @@ public sealed class Sound : Chip
     /// <summary>The cursor over <see cref="MicrowireLog"/>'s records.</summary>
     long _mwSeq = long.MinValue;
 
+    /// <summary>The cursor over <c>/RESET</c>'s records (#101).</summary>
+    long _resetSeq = long.MinValue;
+
+    /// <summary>How many asserting edges of <c>/RESET</c> have cleared the PSG since power-on (#101).</summary>
+    public long Resets { get; private set; }
+
     /// <summary>The instant the running transfer started, or -1 when the link is idle.</summary>
     long _mwStart = -1;
 
@@ -397,6 +403,84 @@ public sealed class Sound : Chip
 
         Reads = 0;
         Writes = 0;
+    }
+
+    /// <summary>
+    /// What the YM2149's <c>RESET</c> pin clears at a runtime instant (#101): <c>R0</c>–<c>R15</c> and
+    /// the register select — so both ports come up as inputs and read <c>$FF</c> — and the three tone
+    /// counters, the noise generator and the envelope.
+    ///
+    /// <para>
+    /// The counters keep their 250 kHz grid: the pin clears the partition's registers, not the
+    /// oscillator's phase, so `_clock` stands where it stood and the next step counts from zero.
+    ///
+    /// <para>
+    /// **The rest of this chip is not behind that pin.** <c>SAMPMOD</c>, the FIFO, the sample clock,
+    /// the Microwire link and the LMC1992 belong to the DMA sound block (U401) and the LMC, which the
+    /// instruction does not reset: Hatari's <c>customreset</c> calls <c>PSG_Reset</c> and not
+    /// <c>DmaSnd_Reset</c>, and the LMC has no reset pin at all (P9). A warm reset therefore keeps the
+    /// mixer's volume, the tone network and the samples the requester is draining, which is why this
+    /// is a second entry point rather than a flag on <see cref="Reset"/>.
+    /// </para>
+    /// </summary>
+    public void ResetPsg()
+    {
+        Array.Clear(_r);
+        _selected = 0;
+
+        Array.Clear(_toneCount);
+        Array.Clear(_toneHigh);
+        Array.Clear(_toneToggles);
+
+        _noiseCount = 0;
+        _noisePhase = 0;
+        _noiseRegister = 1;
+        _noiseHigh = false;
+        _noiseShifts = 0;
+
+        _envelopeCount = 0;
+        _envelopePosition = 0;
+        _envelopeSteps = 0;
+
+        Array.Clear(_toneX1);
+        Array.Clear(_toneX2);
+        Array.Clear(_toneY1);
+        Array.Clear(_toneY2);
+        BuildTone();
+        BuildGains();
+    }
+
+    /// <summary>
+    /// Takes every `/RESET` record at or before this chip's clock (#101): the asserting edge reads the
+    /// level at the chip's own clock, the cursor keeps the record from being applied twice, and the
+    /// reset itself touches nothing the engine owns — its clock, its armed wakes, its date and this
+    /// chip's record cursors are not the pin's to clear (ADR 0008 §2).
+    /// </summary>
+    void ApplyReset()
+    {
+        ValueLog log = Engine.Log(Wires.Reset);
+
+        for (int index = log.IndexAfter(_resetSeq); index >= 0 && index < log.Count; index = log.IndexAfter(_resetSeq))
+        {
+            Record record = log[index];
+
+            if (record.Instant > Clock)
+            {
+                break;
+            }
+
+            _resetSeq = record.Seq;
+
+            if ((Engine.ValueAt(Wires.Reset, Clock) & 1) != 0)
+            {
+                // The counters' own history to the edge is real: the block is filled up to the
+                // instant *before* the registers are cleared, so a reset can never leave the fill
+                // and the counter on different steps (that mismatch is a block that never turns over).
+                AdvanceTo(record.Instant);
+                ResetPsg();
+                Resets++;
+            }
+        }
     }
 
     /// <summary>
@@ -1208,6 +1292,7 @@ public sealed class Sound : Chip
     {
         while (true)
         {
+            ApplyReset();
             ConsumeLoads();
             ConsumeMicrowire();
             AdvanceTo(Clock);
@@ -1249,7 +1334,7 @@ public sealed class Sound : Chip
             // start, or the link's own instant. `long.MaxValue` is the engine's "wire only" form —
             // it arms no date at all (a chip that armed one at the end of time would sit in the
             // queue for the rest of the run), and it is what an idle, stopped chip waits with.
-            await WaitFor(next, Wires.SoundLoad, _loadSeq, MicrowireLog, _mwSeq, default, 0, default, 0);
+            await WaitFor(next, Wires.SoundLoad, _loadSeq, MicrowireLog, _mwSeq, Wires.Reset, _resetSeq, default, 0);
         }
     }
 
