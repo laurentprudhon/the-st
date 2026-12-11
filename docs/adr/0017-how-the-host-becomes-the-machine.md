@@ -173,6 +173,12 @@ stays the thing that decides pointer speed on the machine — the emulator adds 
 number nobody can verify against hardware is a fabricated precision. The accumulator is not optional: at ×4 a
 quarter count is the normal case, and rounding it away makes slow motion disappear.
 
+> **Amended — 2026-12-10 ([#12](https://github.com/laurentprudhon/the-st/issues/12), ADR 0020).** The *scale* is
+> no longer one number. The screen's aspect is fixed before the zoom (`design/host-layer.md` §5), so a **low-res**
+> emulated pixel is 2Z × 2Z host pixels (one scale, 2Z), a **medium-res** one is **Z × 2Z** — its own 0.46 : 1
+> cell, faithfully — and the **mono** picture is Z × Z. The formula and its fraction are unchanged; only `scale`
+> becomes a pair where the mode's own pixel is not square.
+
 The rest of the pointer, decided in the same ruling:
 
 - Left becomes the ST's left button and right its right; the wheel and a middle button produce nothing, since the
@@ -240,6 +246,12 @@ no paddle, and the pen has nothing to point with.
 
 The socket is **session state, not configuration**: the machine is still one machine, and switching a socket is
 plugging, not selecting a model.
+
+> **Amended — 2026-12-10 ([#12](https://github.com/laurentprudhon/the-st/issues/12), ADR 0020).** Until now the
+> **mouse was implicitly always plugged** and only the joystick had a socket. The owner's V1 command bar makes the
+> ports explicit: **port 0 is the mouse or one joystick; port 1 is nothing or one joystick.** So the mouse is a
+> *device* — it can be displaced by a joystick, and §3.4's capture and counts apply only while it is plugged.
+> "Nothing" is a position of both selectors, and an empty port is what its registers already answer.
 
 > **Correction — 2026-12-01** (owner's instruction, after #21's resolution): *"we emulate the keyboard, mouse
 > and joysticks, but not pads and pen"*. The paragraph above let a **pad** cross — a d-pad, a second fire

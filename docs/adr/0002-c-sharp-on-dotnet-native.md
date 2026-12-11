@@ -58,6 +58,16 @@ is a native multiplatform application; the browser is not a delivery target.
   bar, scaling and settings. An OpenGL control is the reserve if the blit measurably cannot hold
   50 Hz; it is not the plan. Accepted cost: XAML is a markup dialect on top of C#, so the declarative
   layer is new syntax even though no second *language* enters the program.
+
+  > **Amended — 2026-12-10 ([#12](https://github.com/laurentprudhon/the-st/issues/12), ADR 0020).** The
+  > **language** decision above stands untouched — one language, one implementation. The **UI clause** does not:
+  > there is no Avalonia control, no `WriteableBitmap` blit and no desktop window. The owner's words: *"i changed
+  > my mind, i want to implement the emulator as a .NET 11 command line program serving the UI as a web app on
+  > local port 8080. this way i can reuse the UI when running an alternative WASM version of the emulator (which i
+  > prototyped before)"*. The host is that CLI; the UI is a page it serves on `127.0.0.1:8080`, and the same page
+  > is the UI on every platform. What survives from this bullet is the *shape* of the screen's path — one custom
+  > surface that receives the committed picture at frame rate, with a GPU path held in reserve — now `canvas` 2D
+  > with WebGL in reserve, and the integer-zoom rule of `design/host-layer.md` §5.
 - **Runtime: .NET 11**, which brings runtime-async — `async`/`await` lowered into the runtime rather
   than into a compiler-generated struct, keeping frames on the stack instead of boxing them. This is
   an STS release; the project accepts a .NET upgrade every two years in exchange for the fast path.
@@ -85,6 +95,15 @@ is a native multiplatform application; the browser is not a delivery target.
   deliverable; the walking skeleton is the first artefact.
 - **WebAssembly leaves the map.** This is a scope change, not a language preference, and it is
   recorded here because two tickets were charted on it.
+
+  > **Amended — 2026-12-10 ([#12](https://github.com/laurentprudhon/the-st/issues/12), ADR 0020).** *"Leaves the
+  > map"* still holds for **this** map: a browser build is a later effort and no ticket here charters it. It no
+  > longer holds as a property of the product. The owner's matrix is *"the emulator is built for 3 platforms :
+  > Windows/Linux => .NET 11 CLI + web UI, web => WASM core + the same web UI"*, so the seam is specified so a
+  > browser backend drops in without touching the page (ADR 0020 §2; falsifier in #12's record). The reasoning
+  > that dropped the browser in November — a second language and its toolchain — no longer applies to a C# core
+  > already measured inside a page (#170: both folds byte-identical, NativeAOT-LLVM 14.46 ms a frame against Mono
+  > AOT's 23.69 ms).
 
 ## Consequences
 

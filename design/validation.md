@@ -167,6 +167,22 @@ derived figure must never turn a run red:
 > then the gate has **no pixel evidence at all**, which is exactly what §1 warns a green run does not
 > prove.
 
+### 5a. The host layer's rows (specified by [#12](https://github.com/laurentprudhon/the-st/issues/12))
+
+`design/host-layer.md` §10 names four headless rows and leaves **M1** above exactly as it is. They are headless,
+so they belong in the gate; they are specified here and built by the tickets of the V1 build map.
+
+| Row | Check | Pass condition | Failure it catches |
+|---|---|---|---|
+| **H1** | the 0RGB → RGBA8 expansion | a known 0RGB word becomes the known four bytes, alpha 255, and the 4-bit channels are ×17 exactly | a wire format the page guesses instead of asserting |
+| **H2** | the rectangle diff against the last frame sent | two buffers produce the expected rect list: no change, one changed pixel, a changed row, a full-raster change | a still screen costing a full frame; a dropped frame corrupting the next |
+| **H3** | `ScreenGeometry` for both tubes and several `Z` | `design/host-layer.md` §5's table verbatim, plus the equal-border and monitor-aspect invariants | a scaling rule that drifts from the ruling: 750 × 556 and 672 × 416, cells square |
+| **H4** | the protocol round trip against a fake transport | a recorded session of commands, projections and frames decodes to the same values it was recorded from | a seam the page and the server disagree about, found only by a human |
+
+> **Note (2026-12-10, #12):** M1 is unchanged and stays manual — the display path is still the one thing no
+> headless probe sees. What #12 adds is that the *host* is now checkable up to the paint: the conversion, the
+> rects, the geometry and the protocol are numbers, and only the last millimetre is an eye.
+
 ## 6. Deferred, with the owner that reopens it
 
 | Row | What it would prove | Why it is not in the gate | Reopens with |
