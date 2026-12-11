@@ -162,6 +162,9 @@ public sealed class Video : Chip
     readonly ushort[] _words = new ushort[4];
 
     long _groupSeq = long.MinValue;
+
+    /// <summary>The cursor over <c>/RESET</c>'s records (#101).</summary>
+    long _resetSeq = long.MinValue;
     int _row = -1;
     int _monoRow = -1;
 
@@ -281,12 +284,14 @@ public sealed class Video : Chip
     {
         while (true)
         {
+            ApplyReset();
+
             ValueLog groups = _groupLog;
             int index = groups.IndexAfter(_groupSeq);
 
             if (index < 0 || index >= groups.Count)
             {
-                await WaitFor(long.MaxValue, Wires.Group, _groupSeq);
+                await WaitFor(long.MaxValue, Wires.Group, _groupSeq, Wires.Reset, _resetSeq, default, 0, default, 0);
                 continue;
             }
 
@@ -299,6 +304,49 @@ public sealed class Video : Chip
             }
 
             PaintGroup(delivery.Instant, delivery.Seq);
+        }
+    }
+
+    /// <summary>
+    /// What the Shifter's <c>/RESET</c> clears (#101): <c>$FF8260</c>'s mode and plane bits — the
+    /// register the raster is read from at the frame start — back to <c>0</c>, low resolution.
+    ///
+    /// <para>
+    /// **Two of the reference emulator's three writes are not this package's.** Hatari's
+    /// <c>Video_Reset_Glue</c> writes <c>$FF820A</c> = 0 and <c>$FF8260</c> = the monitor's mode because
+    /// it keeps the GLUE and the Shifter in one file; on this board <c>$FF820A</c> (<c>SYNCSEL</c>) is the
+    /// System Control Unit's register, and the ticket's scope says the instruction does not reset that
+    /// chip. The scroll offsets (<c>$FF8264</c>/<c>$FF8265</c>) are the Shifter's and their reset value
+    /// is unread, so this clears the mode register only and says so in the census
+    /// (<c>design/emulator-limitations.md</c> §5.1).
+    /// </para>
+    /// </summary>
+    public void ResetShifter() => _shifter[ModeRegister] = 0x00;
+
+    /// <summary>
+    /// Takes every `/RESET` record at or before this chip's clock: the asserting edge reads the level at
+    /// the chip's own clock, the cursor keeps a record from being applied twice, and the reset touches
+    /// nothing the engine owns (ADR 0008 §2).
+    /// </summary>
+    void ApplyReset()
+    {
+        ValueLog log = Engine.Log(Wires.Reset);
+
+        for (int index = log.IndexAfter(_resetSeq); index >= 0 && index < log.Count; index = log.IndexAfter(_resetSeq))
+        {
+            Record record = log[index];
+
+            if (record.Instant > Clock)
+            {
+                break;
+            }
+
+            _resetSeq = record.Seq;
+
+            if ((Engine.ValueAt(Wires.Reset, Clock) & 1) != 0)
+            {
+                ResetShifter();
+            }
         }
     }
 
