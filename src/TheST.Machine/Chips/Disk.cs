@@ -163,7 +163,11 @@ public sealed class Disk : Chip, IFdcSignals
     /// </summary>
     public const ushort AcsiSilence = 0x00FF;
 
-    /// <summary>Mode words that toggled the direction and reset the FIFOs and the count.</summary>
+    /// <summary>
+    /// Mode words that toggled the direction and reset the FIFOs and the count. **This is not the
+    /// `/RESET` pin** — U300 has none; the pin's effect on the disk transfer is
+    /// <see cref="ResetTransfer"/> and <see cref="Floppy.Resets"/> counts its edges.
+    /// </summary>
     public long Resets { get; private set; }
 
     public Disk(
