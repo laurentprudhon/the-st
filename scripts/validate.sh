@@ -590,6 +590,20 @@ else
     bad "resampler — see $stampdir/check-resampler.log"
 fi
 
+# ---- the page's ring and the PCM on the frame (#233) -------------------------------------------
+# The block resampled is not yet a sound: the page owns a ring of one nominal frame plus one device
+# quantum (1 088 samples at 48 000 Hz), a starved ring is silence plus a count, a page that fell behind
+# drops its oldest, the frame message carries the PCM beside its picture (version 2 — and a still screen
+# still carries sound), the master gain is applied once where a sample enters the ring, and a minute of
+# frames at the machine's own period produces and consumes the same samples to one, with a 1 kHz tone
+# that stays 1 kHz. `design/host-layer.md` §7, ADR 0018 §1–§2.
+step "audio — the page's ring, the PCM on the frame, the gain, and a minute without drift (#233)"
+if harness Debug check-audio | tee "$stampdir/check-audio.log"; then
+    ok "audio: $(grep -c '   ok ' "$stampdir/check-audio.log") assertions"
+else
+    bad "audio — see $stampdir/check-audio.log"
+fi
+
 # ---- the host layer (#231) -------------------------------------------------------------------
 # The tickets of map #217 build the host one slice at a time, and their rows are headless like every
 # other: the machine host's loop (`design/host-layer.md` §4), the wire's pixel format and rectangle diff

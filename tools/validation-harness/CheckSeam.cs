@@ -81,7 +81,8 @@ internal static class SeamChecks
         // picture the client would draw.
         host.Tick();
         var buffer = new byte[1024 * 1024];
-        if (!host.Mailbox.TryTake(buffer, out FrameSurface surface))
+        var block = new short[8_192 * 2];
+        if (!host.Mailbox.TryTake(buffer, block, out FrameSurface surface))
         {
             Check(false, "the machine commits a frame for the session", "the mailbox had nothing after a tick");
             End();
@@ -89,7 +90,8 @@ internal static class SeamChecks
         }
 
         var encoder = new FrameWireEncoder();
-        FrameMessage? frame = encoder.Begin(surface, buffer.AsSpan(0, surface.PixelBytes), full: true);
+        FrameMessage? frame = encoder.Begin(
+            surface, buffer.AsSpan(0, surface.PixelBytes), block.AsSpan(0, surface.BlockSamples), full: true);
         if (frame is null)
         {
             Check(false, "the frame encodes", "the encoder answered nothing for a full frame");
