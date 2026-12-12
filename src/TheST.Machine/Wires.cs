@@ -42,10 +42,11 @@ public static class Wires
     public static readonly Channel Iack = Make("IACK");
 
     /// <summary>
-    /// <c>/RESET</c>: the CPU's own drive, asserted for the 124 clocks a <c>RESET</c> instruction holds
-    /// it and released in the state that issues the instruction's one read (`rset2`/`rset5`, #92's
-    /// ruling). One record per edge, so a peripheral can react inside the hold; the power-on side is
-    /// still the host's (the reset network is not a chip, `design/crossings.md`).
+    /// <c>/RESET</c>: the wire the CPU's instruction holds for 124 clocks and that a peripheral can be
+    /// woken inside (one record per edge, <c>rset2</c>/<c>rset5</c>, #92's ruling) — **two drivers, one
+    /// level**: the CPU's own drive, and the reset network the host's button pulls (a part on this
+    /// model's board since #239, `ResetNetwork`). The level is the OR of the two lanes; the record says
+    /// which driver moved it, and the power-on pull writes none.
     /// </summary>
     public static readonly Channel Reset = Make("RESET");
 

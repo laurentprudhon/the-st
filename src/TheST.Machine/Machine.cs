@@ -17,6 +17,15 @@ public sealed class Machine
 
     /// <summary>The chip ids the record stream carries. One driver per wire in the catalogue.</summary>
     public const int CpuId = 10;
+
+    /// <summary>
+    /// The reset network, the wire's second driver (#239). It sits beside the fixture's 0 in the ids
+    /// below 10 that are otherwise free, because "two drivers, one level" (`design/crossings.md` §3's
+    /// `RESET` row) needs the second one to have a name the record stream can carry — and that id is
+    /// folded into the digest, so it can never be the CPU's.
+    /// </summary>
+    public const int ResetId = 9;
+
     public const int ScuId = 11;
     public const int VideoId = 12;
     public const int TimersId = 13;
@@ -50,7 +59,14 @@ public sealed class Machine
         // `BUSY` write — one subscription, no record, no wake — which is why the boot cannot move.
         Blitter = new Blitter(Engine, BlitterId, Grant, SystemControlUnit, Timers);
 
-        Cpu = new M68000(Engine, CpuId, Grant);
+        // The wire's second driver (#239): `/RESET` is a wired-OR with two declared lanes — the CPU's
+        // `RESET` instruction and the reset network — and one level. The net is not `_exclusive`: both
+        // pulling is normal operation (a guest's `RESET` inside the host's hold), which is exactly what
+        // `BR`'s resolver says of two requesters (`BusGrant.cs`'s header).
+        ResetNet = new BusGrant.WiredOr(Engine, Wires.Reset, exclusive: false, mask: 0x0001, CpuId, ResetId);
+
+        Cpu = new M68000(Engine, CpuId, Grant, ResetNet);
+        ResetNetwork = new ResetNetwork(Engine, ResetId, ResetNet, Cpu);
 
         // The sound path's one timeline: the PSG (#157) and, since #158, the requester that owns
         // `SREQ`/`SLOAD` and the four-word FIFO. One chip, one coroutine — the design's own rule
@@ -82,6 +98,8 @@ public sealed class Machine
         Engine.Add(Controllers.Midi);       // U200's, with no peer: it can never transmit or receive
         Engine.Add(Blitter);                // #164: idle until a `BUSY` write — last, so the ties
                                             // among the chips' dates keep the order they had
+        Engine.Add(ResetNetwork);           // #239: no coroutine and no date — the host's verb owns the
+                                            // hold's timing, so this part is never among the ties
     }
 
     public Engine Engine { get; }
@@ -90,6 +108,12 @@ public sealed class Machine
 
     /// <summary>The bus's three nets and their resolvers (ADR 0019 §2): `BR`, `BG`, `BGACK`.</summary>
     public BusGrant Grant { get; }
+
+    /// <summary>`/RESET`'s net (ADR 0007's resolver, #239): two declared drivers — the CPU and the network.</summary>
+    public BusGrant.WiredOr ResetNet { get; }
+
+    /// <summary>The host's pull on `/RESET` — the wire's second driver.</summary>
+    public ResetNetwork ResetNetwork { get; }
 
     public SystemControlUnit SystemControlUnit { get; }
     public Blitter Blitter { get; }
@@ -100,11 +124,23 @@ public sealed class Machine
     public Controllers Controllers { get; }
     public M68000 Cpu { get; }
 
-    /// <summary>Copies the boot image into the ROM store (the provisioning path, ADR 0010).</summary>
+    /// <summary>
+    /// Copies the boot image into the ROM store (the provisioning path, ADR 0010). **The image's first
+    /// two longwords are mirrored into the low RAM too** — the oracle's own answer at addresses 0 and 4
+    /// (`hatari/src/stMemory.c:251-252`, *Mirror ROM boot vectors*; register M9,
+    /// `design/emulator-limitations.md` §5): the reset vector answers the CPU's first two reads whichever
+    /// side of the overlay the machine is on. It is what makes a **warm** reset boot (`Reset`, #239): the
+    /// pin clears the receivers but does not re-arm the overlay — no source says it does, so no row claims
+    /// it — and a machine whose low RAM carried no vectors would re-enter the processor at whatever the
+    /// guest left at `$000000`.
+    /// </summary>
     public void LoadRom(ReadOnlySpan<byte> image)
     {
         Span<byte> target = Rom.MachineBytes;
         image[..Math.Min(image.Length, target.Length)].CopyTo(target);
+
+        int vectors = Math.Min(8, Math.Min(image.Length, target.Length));
+        target[..vectors].CopyTo(Ram.MachineBytes);
     }
 
     /// <summary>Starts every chip's coroutine. Each runs synchronously to its first suspension.</summary>
@@ -118,6 +154,35 @@ public sealed class Machine
         Controllers.Launch();   // launches both ACIAs' coroutines with its own
         Blitter.Launch();       // the idle subscription; a `BUSY` write is what wakes it
         Cpu.Launch();
+    }
+
+    /// <summary>
+    /// <para><b>The host's reset</b> — the page's button, and the wire's second driver (#239).
+    /// <c>/RESET</c> goes low at the machine's own instant, the machine lives through the hold at its
+    /// own instants, and the release is driven at the hold's last tick: two records
+    /// <see cref="ResetNetwork.HoldTicks"/> apart (496 ticks, 124 clocks — the same hold the CPU's
+    /// <c>RESET</c> instruction gives the line), the first and the second carrying the network's id.</para>
+    ///
+    /// <para><b>The hold is run, not queued.</b> A release dated into the engine's queue would carry a
+    /// value computed now — and the value of this wire at the release is the OR of both lanes at that
+    /// instant, which the queue cannot know (a guest executing its own <c>RESET</c> inside the hold
+    /// keeps the line low past the host's release). So the verb advances the machine through the hold
+    /// itself, and every drive meets the resolver while both lanes are still real.</para>
+    ///
+    /// <para><b>What it keeps, and what it is not.</b> A warm reset: the RAM, the chips' state the pin
+    /// does not reach, and the machine itself all stay — `MachineHost.Restart` (a new machine) is the
+    /// cold one. The CPU's own registers are not this verb's either: the pin's rising edge latches the
+    /// part's input and the loop enters its reset sequence at its next boundary
+    /// (<c>ResetSequenceAsync</c>: <c>SR = $2700</c>, <c>SSP</c>/<c>PC</c> from <c>$000000</c>/<c>$000004</c>).</para>
+    /// </summary>
+    public void Reset()
+    {
+        long asserted = Engine.MachineTime;
+        long released = asserted + ResetNetwork.HoldTicks;
+
+        ResetNetwork.Assert(asserted);
+        Engine.Run(released);                 // the hold, at the machine's instants — never a host ms
+        ResetNetwork.Release(released);
     }
 
     public int SystemControlUnitLineAt(long instant) => SystemControlUnit.LineAt(instant);
