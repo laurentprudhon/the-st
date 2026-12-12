@@ -594,10 +594,11 @@ internal static class InputViewChecks
         reset.Run(armed + 1);
         var shut = Projection.Of(reset.Chip.Sample(reset.Now)).Strip;
 
-        Check(open.ResetWindowOpen && open.ResetWindowClosesAt < 0 && open.RingUsed == 0 && open.BytesSent == 0,
+        Check(open.ResetWindowOpen && open.ResetWindowClosesAt < 0 && open.RingUsed == 0 && open.BytesSent == 0
+              && armed == t + 2_008_000,
             "the reset opens the window with nothing in the ring — the timer has not run yet",
             $"open {open.ResetWindowOpen}, closes-at {open.ResetWindowClosesAt}, ring {open.RingUsed}, sent {open.BytesSent}, " +
-            $"armed for {armed} ({armed - t} ticks = 502 000 cycles)");
+            $"armed for {armed} ({armed - t} ticks — the reference's 502 000 cycles at four ticks a clock)");
         Check(!shut.ResetWindowOpen && shut.ResetWindowClosesAt == armed
               && shut.BytesSent == 1 && shut.RingUsed == 0,
             "and the timer's expiry closes it and sends $F1 — one instant, one byte",

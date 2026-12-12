@@ -83,8 +83,13 @@ internal static class ControllersChecks
     /// <summary>The column block's 44 µs at 32 MHz — derived, K1 open (design §5.2).</summary>
     const long Column = 1_408;
 
-    /// <summary>The reset window's 502 000 CPU cycles (<c>ikbd.c:108</c>), read from the model's own constant.</summary>
-    const long Window = TheST.Machine.Chips.Controllers.ResetWindowTicks;
+    /// <summary>
+    /// The reset window's length, spelled here and not read from the model: 502 000 CPU cycles at 8 MHz is
+    /// 2 008 000 engine ticks (`hatari/src/ikbd.c:108`, four ticks a clock). The model's own constant is
+    /// asserted against this one, so a shortened window cannot move its own expectation with it (#238).
+    /// </summary>
+    const long Window = 2_008_000;
+
 
     /// <summary>One second of the 32 MHz clock.</summary>
     const long Second = 32_000_000;
@@ -159,6 +164,7 @@ internal static class ControllersChecks
         TheTriggerMonitoring();
         TheResetWindowLatches();
         TheBothDisabledRule();
+        TheWindowIsSilent();
         ThePortBlock();
         ThePortBlockDecode();
 
@@ -178,6 +184,10 @@ internal static class ControllersChecks
         var bench = new Bench();
         long program = 1_000;
         bench.Program(program);
+
+        Check(Controllers.ResetWindowTicks == Window,
+            "the model's window is the reference's 502 000 cycles — spelled here, not read from the model",
+            $"Controllers.ResetWindowTicks {Controllers.ResetWindowTicks}, the reference's {Window} ticks (502 000 × 4)");
 
         long first = program + 200;
         long second = first + Char;             // the host polls TDRE; one character after $80
@@ -1144,6 +1154,48 @@ internal static class ControllersChecks
         Check(stick == 0xFF && level == 0x01,
             "with the stick reported as $FF instead of $FE — port 0 is still the mouse",
             $"read ${stick:x2} ${level:x2} — expected $FF $01");
+    }
+
+    // =========================================================================================
+    // 29. The window is silent (`ikbd.c:1022`): a key change inside it is reported by nobody and
+    // counted, the same change after the timer is a record. Without the gate a longer window would
+    // simply deliver everything it used to drop (#238).
+    // =========================================================================================
+    static void TheWindowIsSilent()
+    {
+        Console.WriteLine();
+        Console.WriteLine("29. Inside the window nothing leaves — a press there is dropped, the same press after it reports");
+
+        var inside = new Bench();
+        inside.Program(1_000);
+        inside.Chip.ReceiveByte(0x80, 1_000);
+        inside.Chip.ReceiveByte(0x01, 1_000);
+        long press = 1_000 + 100_000;              // 3 ms in: inside the window, clear of the reset's own pass
+        inside.Chip.Press(0x1C, press);            // posted ahead; the scan meets it inside the window
+
+        long cursor = 1_000 + Window;
+        TryAwait(inside, ref cursor, out byte greeting, out long greetingAt, 8 * Char);          // the greeting
+        bool saw = TryAwait(inside, ref cursor, out byte made, out long madeAt, 200 * Char);     // and the make
+
+        Check(greeting == 0xF1 && greetingAt >= 1_000 + Window && greetingAt <= 1_000 + Window + 4 * Char
+              && inside.Chip.ResetWindowDrops >= 1 && saw && made == 0x1C,
+            "a press inside the window leaves nothing on the line when it happens — and the fresh scan reports it as a make",
+            $"greeting ${greeting:x2} at {greetingAt} (the timer at {1_000 + Window}), then ${made:x2} at {madeAt} " +
+            $"(the press at {press}), in-window refusals {inside.Chip.ResetWindowDrops}, sent {inside.Chip.BytesSent}");
+
+        var after = new Bench();
+        after.Program(1_000);
+        after.Chip.ReceiveByte(0x80, 1_000);
+        after.Chip.ReceiveByte(0x01, 1_000);
+        long outside = 1_000 + Window + 4 * Char;   // past the timer
+        after.Run(outside);
+        after.Chip.Press(0x1C, outside);
+        after.Run(outside + Controllers.Columns * Column + 4 * Char);
+
+        Check(after.Chip.BytesSent == 2 && after.Chip.ResetWindowDrops == 0,
+            "the same press after the timer is a record — the make follows the greeting",
+            $"sent {after.Chip.BytesSent} (the greeting and the make), drops {after.Chip.ResetWindowDrops}, " +
+            $"the press at {outside}");
     }
 
     // =========================================================================================

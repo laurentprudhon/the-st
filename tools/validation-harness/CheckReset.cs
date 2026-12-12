@@ -491,18 +491,18 @@ internal static class ResetChecks
         var greet = new CodeBench(Delayed(200, reset: true));
         greet.Prepare();
         greet.Machine.Controllers.Register(0x00, 0x96, isWrite: true, instant: 0);
-        long loaded = edge + Controllers.ResetWindowTicks + Controllers.CharacterTicks;   // the timer, then one line time
+        long loaded = edge + 2_008_000 + Controllers.CharacterTicks;   // 502 000 cycles at four ticks a clock, then one line time
         greet.Run(loaded);
         int status = greet.Machine.Controllers.Register(0x00, 0, isWrite: false, instant: loaded);
         byte answer = (byte)greet.Machine.Controllers.Register(0x02, 0, isWrite: false, instant: loaded);
 
         Check((status & 0x01) != 0 && answer == Controllers.VersionByte
               && !greet.Machine.Controllers.ResetWindowOpen && greet.Machine.Controllers.Resets == 0
-              && greet.Machine.Controllers.ResetWindowClosesAt == edge + Controllers.ResetWindowTicks,
+              && greet.Machine.Controllers.ResetWindowClosesAt == edge + 2_008_000,
             "the edge answers `$F1` on the wire at the boot timer's expiry — and the pin is not the `$80`",
             $"status ${status:X2} (RDRF {(status & 0x01) != 0}), data ${answer:X2}, window open " +
             $"{greet.Machine.Controllers.ResetWindowOpen}, closed at {greet.Machine.Controllers.ResetWindowClosesAt} " +
-            $"(edge {edge} + 502 000 cycles = {edge + Controllers.ResetWindowTicks}), " +
+            $"(edge {edge} + 502 000 cycles = {edge + 2_008_000}), " +
             $"`$80` resets {greet.Machine.Controllers.Resets}, pin resets {greet.Machine.Controllers.PinResets}, " +
             $"programmed {greet.Machine.Controllers.Keyboard.Programmed} ÷{greet.Machine.Controllers.Keyboard.Divisor}, " +
             $"unprogrammed drops {greet.Machine.Controllers.Keyboard.UnprogrammedDrops}, collisions {greet.Machine.Controllers.Keyboard.Collisions}, " +
