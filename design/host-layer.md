@@ -68,7 +68,7 @@ panel adds a kind without touching the transport (ADR 0020 §3's falsifier).
 | `machine-identity` | `emulator`, `model`, `image`, `monitor`, `format`, `framePeriodMs` |
 | `status` | `power`, `paused`, `monitor`, `raster`, **`mode`**, `framePeriodMs`, `frameMs` (the backend's own measurement), `machineTime`, `frames`, `instructions`, **`cpu`** (`running`/`stopped`/`stuck`, #254 — the part's own answer, never the picture's), `published`, `dropped`, `pictureFrame`, `format`, `version` |
 | `drive-views` | `drives[]` of `index`, `present`, `writeProtected`, `motorOn`, `track`, `side`, `rpm`, `activity`, `sectors`, `blank`, `mediaVersion` — V1's two selectors; the face, the strip and the badges are the V2 panel's and come from the same projection (#234) |
-| `keyboard-table` | `format` (`the-st/keyboard-table/2`, #232), `layout`, `positions`, `pairs`, `singles`, `alternatives`, `rows[]` of `position`, `block`, `plain`, `shift` — **one row per position the image's table names**, its unshifted character and, where the shifted column prints a different one, that character as the same key's alternative (§6, and `design/input-path.md` §6's keyboard paragraph) |
+| `keyboard-table` | `format` (`the-st/keyboard-table/3`, #232, #264), `layout` (the image's own table, never null in an answer that carries rows), `positions`, `pairs`, `singles`, `alternatives`, `rows[]` of `position`, `block`, `plain`, `shift` — **one row per position the image's table names**, its unshifted character and, where the shifted column prints a different one, that character as the same key's alternative (§6, and `design/input-path.md` §6's keyboard paragraph) — and `grid`, the keyboard's **places** (#264, `the-st/keyboard-rows/1` below): `rows[]` of `name` and `slots[]` of `position`, `name` (only where the key's cap is a word), `left`, `width` and `class` (`legend`, `keypad`, `chrome`, `modifier`), `null` in a shell with no grid file. **The rows are the matrix's order and the grid is the keyboard's**: the page draws one grid and hangs the image's characters on it |
 | `store` | `format` (`the-st/store/1`, #234), `maxBytes` (the loader's largest image), `chunkBytes` (48 KiB), `entries[]` of `id` (the content hash's first sixteen hex digits), `name` (the display name), `bytes`, `format`, `handle` (`<id>.<ext>`, what a verb takes), `insertedIn` (null, 0 or 1) and — for a file the loader cannot read — `error` carrying the loader's sentence. **No row carries a path** |
 
 The answer is `{"id", "kind", "value"}`, the value is the object above, and a refusal is `{"id", "kind",
@@ -88,6 +88,18 @@ cannot report). `at` is the page's own number, kept for the log — no machine e
 `upload` carries `id`, `name`, `offset`, `total` and `data` (48 KiB of base64, #234); `upload-ack`
 answers `received`, `complete`, and — on the last chunk — `entry{hash, bytes, format, name}`. A refusal
 is an ack with an `error` sentence, never a dropped message (§9).
+
+**`the-st/keyboard-rows/1` carries no character at all** (#264), and that is its point: `grid` says where
+the machine's 95 keys sit — six rows, each slot a matrix position with its width in key units and its
+offset from the keyboard's left edge — and `keyboard-table`'s `rows` say what the loaded image prints at
+those positions. Two facts, two sources, and neither can supply the other: the matrix's own order is not
+the keyboard's (the keypad's run is column-major, and the ten function keys, `Help`, `Undo` and the five
+modifiers print nothing), and the physical grid is one for every language — AZERTY, QWERTZ and the Nordic
+images move legends, not slots. `research/keyboard-rows.json` is the grid and
+`scripts/check-keyboard-rows.py` grades it against a reference image (every printing position exactly
+once, no slot orphaned, the eighteen keypad keys where the matrix puts them); the shell loads it from
+`--keyboard-rows` and answers `grid: null` when it has none, where the page says so instead of drawing a
+second keyboard's shape.
 
 ## 3. What crosses — the frame
 
@@ -325,7 +337,11 @@ record and #259–#265):
   the picture is drawn at the projection's integer zoom, so one machine pixel stays one canvas pixel);
 - **the main area**: the screen scaled by §5, and the two drive selectors, each showing the inserted disk's name
   or empty;
-- **the keyboard table**: one key per position of `keyboard-table`, its shifted legend above the plain one;
+- **the keyboard panel**: the machine's keyboard as a grid — one line per physical row, one key per slot of
+  `keyboard-table`'s `grid`, each at the keyboard's own offset and width in key units (1, 1.5, 2 and the space bar);
+  a key whose cap is a word (`F1`, `Help`, `Alternate`) shows the word, every other key shows the character its
+  position prints in the loaded image, with the shifted column's character small above it and **the host key that
+  produces it in grey below** (#264). The panel's size is the bar's one scale (`text`), never a second control;
 - **the status bar** names the machine, not its plumbing: `the-st`'s version, the model, **the OS, its version
   and its language** (`machine-identity`'s `os`/`osVersion`/`language`) rather than the image's file name, **the
   picture's resolution** (`status`'s `resolution`: 320 × 200, 640 × 200, 640 × 400) rather than the tube's
@@ -367,6 +383,13 @@ filesystem, so this is the only insert path both platforms can share — which i
   store a sector was written: the host diffs the medium against the source and flushes it on **eject, a swap, and
   the console's shutdown** (`IMediaStore.Sync` + `Flush`). A title's last sector is therefore in the spool and
   nowhere else, with the original uploaded bytes patched in place — no second file.
+- **And the file's name follows its bytes** (#253). Content addressing is one file per content, so a flush that
+  changed the bytes leaves the file under a name that is no longer the hash of what it holds — and an `.msa` is
+  re-encoded whole, so *any* write to one moves its bytes. The flush therefore renames its own file to the hash of
+  what it now holds and moves the picked name to the new id (`IMediaStore.Refile`, which the spool hangs on the
+  store when it opens the entry), so the listing still reads the name the user gave it and `entries[].id` is
+  still the file's sha256. A mount and an eject with no write flushes nothing, so the file keeps its bytes, its
+  name and its id — the two halves `check-spool` grades.
 
 The two verbs take one string each: `disk-insert` = `"<drive>:<handle>"`, `disk-eject` = `"<drive>"`, and both
 answer the drive's own `drive-views` object so the page needs no second question. A shell with no filesystem hands
@@ -380,7 +403,7 @@ the seam no store and the verbs refuse by name.
 | **H2** | the rectangle diff: two buffers become the expected rect list, including the no-change and full-change cases | `check-frame-rect` |
 | **H3** | `ScreenGeometry`: §5's table for both tubes and several `Z`, plus the equal-border and aspect invariants | `check-geometry` |
 | **H4** | the protocol round trip against a fake transport: a recorded session of commands, projections and frames decodes to the same values | `check-seam` |
-| **H5** | §9 as one row (#234): the content hash and its idempotence, the upload's chunks and its three refusals, `store` / `disk-insert` / `disk-eject`, a guest's Write Sector through the real FDC landing in the spooled file on the eject, and one string search over every answer for the spool's path | `check-spool` |
+| **H5** | §9 as one row (#234): the content hash and its idempotence, the upload's chunks and its three refusals, `store` / `disk-insert` / `disk-eject`, a guest's Write Sector through the real FDC landing in the spooled file on the eject, one string search over every answer for the spool's path — and, since #253, the entry after the write-back: the picked name kept, the file renamed to the hash of what it now holds, the same for a re-encoded `.msa`, and a mount-and-eject leaving the file byte-identical | `check-spool` |
 | **M1** | unchanged and still manual: the owner boots it in the browser and looks at the GEM desktop (`design/validation.md` §5) | — |
 
 The run loop's own row is the ticket's, not the contract's: `check-host-loop` asserts §4's four sentences

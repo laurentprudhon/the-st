@@ -526,7 +526,7 @@ The counts are a measurement, not a ruling: on the UK image the table names **78
 24 singles**, of which **48 of the 54 shifted characters are reached at their own position through the Shift
 wrapper** and the other six print a code some earlier position's unshifted column already carries, so the
 resolver's own order types them from there (`check-input-post` leg 7, the projection
-`the-st/keyboard-table/2` in `design/host-layer.md` §2.1). The `Caps` column stays where §3.2 put it: read,
+`the-st/keyboard-table/3` in `design/host-layer.md` §2.1). The `Caps` column stays where §3.2 put it: read,
 never searched, and never drawn as a third legend.
 
 **Two facts the join must not lose**, both already in the data and both easy to throw away:

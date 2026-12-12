@@ -204,15 +204,18 @@ function applyCommand(name, value) {
     return;
   }
 
-  const port0 = document.querySelector('select[data-command="port0"]');
-  const port1 = document.querySelector('select[data-command="port1"]');
-  if (port0 && value.port0) {
-    port0.value = value.port0;
+  // The seam's own answer is the state: a socket set to `joystick` empties the other one
+  // (`Commands.Port`, the one-pad rule), and the page draws both lists from what it answered rather
+  // than from what it asked for.
+  ports[0] = value.port0 ?? ports[0];
+  ports[1] = value.port1 ?? ports[1];
+  if (ports[0] !== 'joystick') {
+    padPort[0] = null;
   }
-  if (port1 && value.port1) {
-    port1.value = value.port1;
+  if (ports[1] !== 'joystick') {
+    padPort[1] = null;
   }
-  // (the `pad unplugged` sentence is gone: the two selects are the whole truth — #261 owns the host's pads)
+  drawPads();
 }
 
 // ---- the projections ----------------------------------------------------------------------------
@@ -253,32 +256,184 @@ async function askProjections() {
   }
 }
 
-// One column per position the image's table names (`keyboard-table`, `the-st/keyboard-table/2`): the
-// unshifted character the key prints, and — where the shifted column prints a different one — that
-// character above it. The grouping is the image's, so a French image draws its own keyboard.
-async function askKeyboard() {
-  const answer = await projection('keyboard-table');
-  if (!answer || !answer.value || !answer.value.rows || answer.value.rows.length === 0) {
+// **The panel is the machine's keyboard, not a list of characters** (#264). Two facts meet here and
+// neither can supply the other:
+//
+//   * the **places** are the keyboard's — six rows of slots from `grid` (`research/keyboard-rows.json`,
+//     `the-st/keyboard-rows/1`): the matrix's own order is not the keyboard's, because the keypad's run
+//     is column-major and the function row, Help, Undo and the modifiers print nothing at all;
+//   * the **legends** are the image's — `rows[]`, one entry per position the loaded image prints at.
+//
+// So the page draws one grid and hangs the image's characters on it: a French image draws its own
+// legends in the same slots. A key whose cap carries a word (`name`) shows the word; a key with no name
+// shows what its position prints. Beneath it, in grey, the **host's** own key that produces that
+// character — the point of the panel being a legend and not a picture.
+
+// The browser's own layout, code → key: `getLayoutMap()` where the browser has it, and every real
+// keystroke fills in what it types where it does not. This is the only place the page asks the host
+// about its own keyboard, and nothing here names a scancode.
+let hostKeys = new Map();
+
+// What the owner's own typing has taught the page: character → code. `getLayoutMap` carries the
+// unshifted keys only, so a shifted character (`#` is Shift+3 on a UK host) has no entry until the
+// owner types it — which is the one mapping a page can trust without guessing.
+const typedKeys = new Map();
+
+// The four control characters and the space bar: their host key is named, and it is named the same on
+// every keyboard, so these are stated rather than discovered.
+const HOST_CONTROLS = new Map([
+  ['\r', 'enter'], ['\t', 'tab'], ['\b', 'backspace'], ['\u001b', 'esc'], ['\u241b', 'esc'], [' ', 'space'],
+]);
+
+async function loadHostKeys() {
+  if (!navigator.keyboard || typeof navigator.keyboard.getLayoutMap !== 'function') {
     return;
   }
+  try {
+    hostKeys = await navigator.keyboard.getLayoutMap();
+  } catch (failure) {
+    hostKeys = new Map();            // refused (an insecure context, a restricted frame): no grey line
+  }
+}
+
+// The host key's own label, from a `KeyboardEvent.code`: the letter, the digit, or the keycap's own
+// punctuation. The table is the **host's** vocabulary (the browser's `code` names), which is why it
+// lives on the page and not in the machine: nothing here is a scancode, and a code the table does not
+// know is drawn as its own name rather than as a guess.
+const HOST_CODES = new Map([
+  ['Minus', '-'], ['Equal', '='], ['BracketLeft', '['], ['BracketRight', ']'],
+  ['Semicolon', ';'], ['Quote', "'"], ['Backquote', '`'], ['Backslash', '\\'],
+  ['Comma', ','], ['Period', '.'], ['Slash', '/'], ['IntlBackslash', '\\'], ['IntlRo', '\\'],
+  ['Space', 'space'], ['Enter', '\u23CE'], ['NumpadEnter', '\u23CE'], ['Tab', '\u21E5'],
+  ['Backspace', '\u232B'], ['Escape', 'esc'], ['Delete', 'del'], ['Insert', 'ins'],
+  ['Home', 'home'], ['End', 'end'], ['PageUp', 'pgup'], ['PageDown', 'pgdn'],
+  ['ControlLeft', 'ctrl'], ['ControlRight', 'ctrl'], ['ShiftLeft', 'shift'], ['ShiftRight', 'shift'],
+  ['AltLeft', 'alt'], ['AltRight', 'alt'], ['CapsLock', 'caps'], ['ContextMenu', 'menu'],
+  ['ArrowUp', '\u2191'], ['ArrowDown', '\u2193'], ['ArrowLeft', '\u2190'], ['ArrowRight', '\u2192'],
+]);
+
+function hostLabel(code) {
+  if (code.startsWith('Key') && code.length === 4) {
+    return code.slice(3);
+  }
+  if (code.startsWith('Digit') && code.length === 6) {
+    return code.slice(5);
+  }
+  if (code.startsWith('Numpad') && code.length === 7) {
+    return code.slice(6);
+  }
+  return HOST_CODES.get(code) ?? code;
+}
+
+// The host key that types a character, or null when the browser has not said. `/` and a shifted
+// character are the same code to `getLayoutMap`, so the caller passes which column it is asking for.
+function hostKeyFor(character) {
+  if (typeof character !== 'string' || character === '') {
+    return null;
+  }
+  if (typedKeys.has(character)) {
+    return hostLabel(typedKeys.get(character));
+  }
+  for (const [code, key] of hostKeys) {
+    if (key === character) {
+      return hostLabel(code);
+    }
+  }
+  return HOST_CONTROLS.get(character) ?? null;
+}
+
+async function askKeyboard() {
+  await loadHostKeys();
+  const answer = await projection('keyboard-table');
+  if (!answer || !answer.value) {
+    return;
+  }
+  drawKeyboard(answer.value);
+}
+
+let keyboardTable = null;
+let keyboardRedraw = 0;
+
+function drawKeyboard(table) {
+  keyboardTable = table;
   const keys = document.getElementById('keys');
-  keys.replaceChildren(...answer.value.rows.map((row) => {
-    const cell = document.createElement('span');
-    const hasShift = row.shift !== null;
-    cell.className = `key${hasShift ? ' shift' : ''}${row.plain === ' ' ? ' space' : ''}`;
-    if (row.plain !== null) {
-      cell.append(row.plain === ' ' ? '␣' : label(row.plain));
+  const grid = table.grid;
+
+  if (!grid || !Array.isArray(grid.rows) || grid.rows.length === 0) {
+    // One drawing path: a shell with no grid file says so, rather than drawing a second keyboard.
+    const line = document.createElement('p');
+    line.className = 'keyboard-note';
+    line.textContent = 'the keyboard\'s grid did not load — start the shell with --keyboard-rows';
+    keys.replaceChildren(line);
+    return;
+  }
+
+  const legends = new Map((table.rows ?? []).map((row) => [row.position, row]));
+  keys.replaceChildren(...grid.rows.map((row) => drawRow(row, legends, table.layout)));
+}
+
+function drawRow(row, legends, layoutName) {
+  const line = document.createElement('div');
+  line.className = 'krow';
+
+  let cursor = 0;
+  for (const slot of row.slots) {
+    // The grid's own axis: a gap between the main block, the cursor cluster and the keypad is drawn as
+    // the empty space the keyboard has there, not as a gap the page invented.
+    if (slot.left > cursor) {
+      const spacer = document.createElement('span');
+      spacer.className = 'kspace';
+      spacer.style.width = `calc(var(--key-unit) * ${slot.left - cursor})`;
+      line.append(spacer);
     }
-    if (hasShift) {
-      const alternative = document.createElement('b');
-      alternative.textContent = label(row.shift);
-      cell.append(alternative);
-    }
-    cell.title = `position ${row.position} (${row.block}) — ${answer.value.layout}: ` +
-      `${row.plain === null ? 'shift only' : label(row.plain)}` +
-      (hasShift ? ` / Shift ${label(row.shift)}` : '');
-    return cell;
-  }));
+
+    line.append(drawKey(slot, legends.get(slot.position), layoutName));
+    cursor = slot.left + slot.width;
+  }
+
+  return line;
+}
+
+function drawKey(slot, legend, layoutName) {
+  const key = document.createElement('span');
+  key.className = `key k-${slot.class}${slot.name === undefined ? '' : ' named'}`;
+  key.style.width = `calc(var(--key-unit) * ${slot.width})`;
+
+  const plain = legend && legend.plain !== null ? label(legend.plain) : null;
+  const shift = legend && legend.shift !== null ? label(legend.shift) : null;
+
+  // The ST's own line: the key's word where its cap carries one, else what its position prints.
+  const main = slot.name ?? plain ?? shift ?? '';
+
+  if (shift !== null && shift !== plain) {
+    const alternative = document.createElement('small');
+    alternative.className = 'alt';
+    alternative.textContent = shift;
+    key.append(alternative);
+  }
+
+  const face = document.createElement('b');
+  face.className = 'st';
+  face.textContent = main;
+  key.append(face);
+
+  // The host key that produces it, in grey: the browser's own mapping, and nothing at all where the
+  // browser has not said. A grey guess is worse than no grey line — the panel would then teach a
+  // keystroke that types the wrong character.
+  const wanted = slot.name === undefined ? (legend && legend.plain !== null ? legend.plain : null) : null;
+  const host = wanted === null ? null : hostKeyFor(wanted);
+  if (host !== null && host.toUpperCase() !== String(main).toUpperCase()) {
+    const grey = document.createElement('span');
+    grey.className = 'host';
+    grey.textContent = host;
+    key.append(grey);
+  }
+
+  key.title = `position ${slot.position} (${slot.class}) — ${layoutName ?? '—'}: ` +
+    (slot.name ? `${slot.name}, ` : '') +
+    `${legend && legend.plain !== null ? label(legend.plain) : 'shift only'}` +
+    (shift !== null && shift !== plain ? ` / Shift ${shift}` : '');
+  return key;
 }
 
 // A character as a key's legend: a control key has no glyph, and the table's own names are the ones the
@@ -288,6 +443,7 @@ function label(character) {
     case '\r': return '⏎';
     case '\t': return '⇥';
     case '\b': return '⌫';
+    case ' ': return '␣';
     default: return character;
   }
 }
@@ -745,13 +901,183 @@ function setWaiting(text) {
   overlay.style.display = text ? 'flex' : 'none';
 }
 
+// ---- the pads (#261) ---------------------------------------------------------------------------
+//
+// The sockets' lists are the **host's** own devices, not a vocabulary: one option per connected
+// gamepad, labelled with the name the browser reports, so two identical pads are two choices. Three
+// rules, and each one is the seam's rather than the page's invention:
+//
+//   * the option's `value` stays the verb's word (`mouse` / `joystick` / `none`, `Commands.Port`) — the
+//     device is the *label*, and a device id sent as a value earns a refusal that reads like a page bug;
+//   * one pad, one socket: `Commands.Port` clears the other port's joystick, so the device a socket holds
+//     is **absent** from the other's list — a list that offered it twice would offer a choice the seam
+//     silently reverses;
+//   * the machine's one stick path is port 1's (`SeamSession.Stick`), which is what the bar's own note
+//     says. A pad in port 0 displaces the mouse and nothing more.
+//
+// The binding (`padPort`) is the page's, not the wire's: the wire carries `joystick`, never a device.
+
+// The seam's word for each socket, as its answers carry it.
+const ports = { 0: 'mouse', 1: 'none' };
+
+// Which device each socket holds, by the browser's index — a pad's `id` is stable and its index is not,
+// so the index is re-read on every event and is only ever used within one answer.
+const padPort = { 0: null, 1: null };
+
+let pads = [];
+
+// The name a human reads: the browser appends `(Vendor: 045e Product: 028e)`, which is the same length as
+// some device names and twice the width of the bar.
+function padLabel(gamepad) {
+  const name = String(gamepad.id ?? '').replace(/\s*\([^)]*\)\s*$/, '').trim();
+  return name === '' ? `gamepad ${gamepad.index}` : name;
+}
+
+function readPads() {
+  const list = [];
+  const found = navigator.getGamepads ? navigator.getGamepads() : [];
+  for (const gamepad of found) {
+    if (gamepad && gamepad.connected !== false) {
+      list.push({ index: gamepad.index, label: padLabel(gamepad) });
+    }
+  }
+  return list;
+}
+
+// Both lists, from the state. Rebuilt whole on every change — a pad plugged in mid-session changes the
+// options, and `replaceChildren` is cheaper than reconciling one.
+function drawPads() {
+  drawPort(0, true);
+  drawPort(1, false);
+}
+
+function drawPort(socket, leadsWithMouse) {
+  const select = document.querySelector(`select[data-command="port${socket}"]`);
+  if (!select) {
+    return;
+  }
+
+  const other = padPort[1 - socket];
+  const mine = padPort[socket];
+  const options = [];
+
+  if (leadsWithMouse) {
+    options.push({ value: 'mouse', label: 'mouse', index: null });
+  }
+  options.push({ value: 'none', label: 'none', index: null });
+  for (const pad of pads) {
+    if (pad.index === other) {
+      continue;                      // the other socket holds it: absent here, not disabled
+    }
+    options.push({ value: 'joystick', label: pad.label, index: pad.index });
+  }
+
+  // A socket the seam calls `joystick` holds the device the page bound to it; a binding whose device has
+  // gone is `null` and the seam has already been told (see `refreshPads`).
+  const chosen = ports[socket] === 'joystick'
+    ? options.find((option) => option.value === 'joystick' && (mine === null || option.index === mine))
+    : options.find((option) => option.value === ports[socket]);
+
+  select.replaceChildren(...options.map((option) => {
+    const element = document.createElement('option');
+    element.value = option.value;
+    element.textContent = option.label;
+    if (option.index !== null) {
+      element.dataset.index = String(option.index);
+    }
+    element.selected = chosen !== undefined && option === chosen;
+    return element;
+  }));
+  select.disabled = options.length === 1;
+}
+
+// The host's devices changed: re-read the list, and let a device that left take its socket with it —
+// silently, because the bar's two lists *are* the truth (§3.7) and a `pad unplugged` sentence beside them
+// was the redundancy #261 removed.
+function refreshPads() {
+  pads = readPads();
+
+  for (const socket of [0, 1]) {
+    const bound = padPort[socket];
+    if (bound !== null && !pads.some((pad) => pad.index === bound)) {
+      padPort[socket] = null;
+      if (ports[socket] === 'joystick') {
+        // The seam is told the socket is empty; its answer redraws both lists (`applyCommand`).
+        command(`port${socket}`, 'none');
+        return;
+      }
+    }
+  }
+
+  // A socket the seam calls `joystick` with no binding yet (a page that loaded with the machine already
+  // holding a pad) takes the first free device, so the list shows a name rather than nothing.
+  for (const socket of [0, 1]) {
+    if (ports[socket] === 'joystick' && padPort[socket] === null) {
+      const free = pads.find((pad) => pad.index !== padPort[1 - socket]);
+      padPort[socket] = free ? free.index : null;
+    }
+  }
+
+  drawPads();                        // a pad's index can move under a stable id, so the lists are rebuilt
+}
+
+for (const socket of [0, 1]) {
+  const select = document.querySelector(`select[data-command="port${socket}"]`);
+  if (!select) {
+    continue;
+  }
+  select.addEventListener('change', () => {
+    const chosen = select.selectedOptions[0];
+    padPort[socket] = chosen && chosen.dataset.index !== undefined ? Number(chosen.dataset.index) : null;
+    command(`port${socket}`, select.value);
+  });
+}
+
+window.addEventListener('gamepadconnected', refreshPads);
+window.addEventListener('gamepaddisconnected', refreshPads);
+
+// The chip's stick: four switches and a trigger, posted **on change** and only for the socket the machine
+// reads (`SeamSession.Stick` refuses port 0's, which is the note beside the lists). A d-pad is the axes at
+// their ends or buttons 12–15, because both shapes are on the shelves; nothing here names a scancode.
+let stickLevels = null;
+
+function pollStick() {
+  requestAnimationFrame(pollStick);
+  if (!greeted || ports[1] !== 'joystick' || padPort[1] === null) {
+    stickLevels = null;
+    return;
+  }
+
+  const gamepad = (navigator.getGamepads ? navigator.getGamepads() : [])[padPort[1]];
+  if (!gamepad) {
+    return;
+  }
+
+  const axes = gamepad.axes ?? [];
+  const buttons = gamepad.buttons ?? [];
+  const pressed = (index) => buttons[index] !== undefined && buttons[index].pressed;
+  const levels =
+    (axes[1] < -0.5 || pressed(12) ? 0x01 : 0) |
+    (axes[1] > 0.5 || pressed(13) ? 0x02 : 0) |
+    (axes[0] < -0.5 || pressed(14) ? 0x04 : 0) |
+    (axes[0] > 0.5 || pressed(15) ? 0x08 : 0) |
+    (pressed(0) ? 0x80 : 0);
+
+  if (levels !== stickLevels) {
+    stickLevels = levels;
+    post([{ kind: 'stick', levels, at: performance.now() }]);
+  }
+}
+
 // ---- the controls -------------------------------------------------------------------------------
 
 for (const button of document.querySelectorAll('button[data-command]')) {
   button.addEventListener('click', () => command(button.dataset.command, button.dataset.arg));
 }
 
-for (const select of document.querySelectorAll('select[data-command]')) {
+// The two port selects are the pads' own (`drawPort`): their options are rebuilt on every change, so a
+// generic `command(select.value)` would lose the device behind the word.
+for (const select of document.querySelectorAll('select[data-command]:not([data-command="port0"]):not([data-command="port1"])')) {
   select.addEventListener('change', () => command(select.dataset.command, select.value));
 }
 
@@ -822,10 +1148,31 @@ function modifiersOf(event) {
   return (event.shiftKey ? 1 : 0) | (event.ctrlKey ? 2 : 0) | (event.altKey ? 4 : 0);
 }
 
+// Every real keystroke teaches the panel one more code → key pair (#264): a browser with no
+// `getLayoutMap` (Firefox) then fills its grey line in as the owner types, and one that has it is
+// confirmed rather than assumed. A change redraws the panel once, after the burst.
+function learnHostKey(event) {
+  if (!event || typeof event.code !== 'string' || typeof event.key !== 'string' || event.key.length !== 1) {
+    return;
+  }
+  if (typedKeys.get(event.key) === event.code) {
+    return;
+  }
+  typedKeys.set(event.key, event.code);
+  clearTimeout(keyboardRedraw);
+  keyboardRedraw = setTimeout(() => {
+    if (keyboardTable) {
+      drawKeyboard(keyboardTable);
+    }
+  }, 400);
+}
+
 function keyEvent(event, down) {
   if (event.repeat) {
     return;                          // the machine's own repeat is the machine's (ADR 0017 §3.3)
   }
+
+  learnHostKey(event);
 
   // Escape releases the capture and is not typed while it does: the capture's own way out is the host's
   // control, and a machine that saw an Escape pressed to leave the screen would be a page fighting itself.
@@ -1000,5 +1347,8 @@ setInterval(() => {
   syncDrives();
 }, 500);
 setTimeout(askKeyboard, 1200);
+
+refreshPads();                       // the sockets' lists exist before the seam answers (#261)
+pollStick();
 
 connect();

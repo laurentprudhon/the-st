@@ -617,6 +617,21 @@ else
     bad "audio — see $stampdir/check-audio.log"
 fi
 
+# ---- #252: a disk that plays a tone --------------------------------------------------------------
+# Nothing in this tree made a sound, so M1's sound row and #233's listening half could not be taken by
+# anyone. `make-tone-disk.py` writes a 720 KB image whose boot sector sums to $1234 — the one thing that
+# makes TOS jump into it — programs the PSG for tone A at 125 000 / 284 = 440.14 Hz and spins; this row
+# boots it, reads the register file back off the chip, and measures the committed 250 kHz block's square
+# wave. **The period, not the amplitude**: a DC offset passes `peak > 0` and has no crossings at all.
+step "tone — #252: a boot sector that plays 440 Hz, and the block's own period"
+if python3 scripts/make-tone-disk.py "$stampdir/tone.st" >"$stampdir/make-tone-disk.log" 2>&1 \
+    && harness Debug check-tone "$stampdir/tone.st" | tee "$stampdir/check-tone.log"; then
+    ok "tone: $(grep -c '   ok ' "$stampdir/check-tone.log") assertions — $(grep -oE 'a square wave at [0-9]+ Hz \(one toggle every [0-9]+ entries' "$stampdir/check-tone.log" | head -1)"
+else
+    bad "tone — see $stampdir/check-tone.log and $stampdir/make-tone-disk.log"
+    tail -n 8 "$stampdir/check-tone.log" 2>/dev/null
+fi
+
 # ---- the host layer (#231) -------------------------------------------------------------------
 # The tickets of map #217 build the host one slice at a time, and their rows are headless like every
 # other: the machine host's loop (`design/host-layer.md` §4), the wire's pixel format and rectangle diff
@@ -669,6 +684,21 @@ if harness Debug check-input-post | tee "$stampdir/check-input-post.log"; then
     ok "input-post: $(grep -c '   ok ' "$stampdir/check-input-post.log") assertions"
 else
     bad "input-post — see $stampdir/check-input-post.log"
+fi
+
+# ---- #264: the keyboard panel's grid -----------------------------------------------------------
+# The panel draws the machine's keyboard from `research/keyboard-rows.json`, and no harness row can see a
+# missing slot: the projection knows characters, not places. This row is that grid's own check — every
+# position the reference image prints at appears exactly once, no slot is orphaned, the eighteen keypad
+# keys are where the matrix puts them, and the four classes are the image's own two halves (78 printing,
+# 17 silent). `--image` re-grades the same grid against another shipped image, which is the ticket's
+# second conclusion: one grid, every language, legends moved and slots kept.
+step "keyboard-rows — #264: the panel's grid against the reference image, every position exactly once"
+if python3 scripts/check-keyboard-rows.py >"$stampdir/check-keyboard-rows.log" 2>&1; then
+    ok "keyboard-rows: $(grep -c '   ok ' "$stampdir/check-keyboard-rows.log") assertions — $(grep -oE '95 slots in six rows' "$stampdir/check-keyboard-rows.log" | head -1)"
+else
+    bad "keyboard-rows — see $stampdir/check-keyboard-rows.log"
+    tail -n 12 "$stampdir/check-keyboard-rows.log"
 fi
 
 # ---- #234: the spool, the upload, and the two verbs -------------------------------------------

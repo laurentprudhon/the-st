@@ -60,6 +60,21 @@ body {
   border-left: 1px solid var(--line);
 }
 
+/* The sockets (#261): the two selects, and beneath them the one line that says which of them the machine
+   reads. `flex-basis: 100%` puts the note on its own line inside the group, so it moves with the bar's
+   wrapping instead of floating to the right of a wrapped row. */
+#command-bar .group.pads {
+  flex-wrap: wrap;
+  align-items: center;
+}
+
+#command-bar .pad-note {
+  flex-basis: 100%;
+  font-size: 10px;
+  letter-spacing: 0.04em;
+  color: var(--dim);
+}
+
 #command-bar label {
   color: var(--dim);
   display: inline-flex;
@@ -166,30 +181,83 @@ button:disabled, select:disabled { opacity: 0.4; cursor: default; }
 
 #keys {
   display: flex;
-  flex-wrap: wrap;
-  gap: 2px;
+  flex-direction: column;
+  gap: 4px;
+  /* **The panel's size is the page's one scale's** (#259, #264): `--key-unit` is one 1u keycap at 100 %,
+     and `#keyboard-table` is inside the `zoom` that the "text" selector drives. A second control here
+     would be the defect #259 removed. */
+  --key-unit: 26px;   /* 23.5 units of keyboard: 611 px at 100 %, inside the canvas' 750 */
 }
 
+/* One line per physical row (#264). The grid's slots carry their own offsets, so a row is drawn as
+   spacers and keys — the gaps between the main block, the cursor cluster and the keypad are the
+   keyboard's own, not a `gap` the page invented. */
+.krow {
+  display: flex;
+  align-items: stretch;
+  height: 34px;
+}
+
+.kspace { flex: 0 0 auto; }
+
 .key {
-  min-width: 22px;
-  padding: 2px 4px;
+  display: flex;
+  flex-direction: column;
+  justify-content: center;
+  align-items: center;
+  flex: 0 0 auto;
+  min-width: 0;              /* a key is as wide as the grid says, never as wide as its word */
+  overflow: hidden;
   text-align: center;
   background: var(--panel);
   border: 1px solid var(--line);
   border-radius: 3px;
   color: var(--ink);
+  line-height: 1.05;
 }
 
-.key.shift { border-color: var(--accent); }
-.key.space { min-width: 60px; }
-
-/* A key's shifted legend: the same position's other column, drawn small above the plain one (#232). */
-.key b {
-  display: block;
+/* The ST's own line, in white (#264's first sentence): the key's word, or the character its position
+   prints in the loaded image. */
+.key .st {
   font-weight: 400;
   font-size: 10px;
-  line-height: 1;
+  color: var(--ink);
+  white-space: normal;
+}
+
+/* A key whose cap is a word (F1, Help, Alternate) is drawn smaller: the word is the machine's, and it
+   is longer than a character. `Clr Home` and `Caps Lock` wrap to two lines, as they do on the cap. */
+/* **A key whose cap is a word** (F1, Help, Delete, Alternate, Caps Lock) is drawn smaller: the word is
+   the machine's own, it is longer than a character, and the key's width is the keyboard's. A key that
+   prints shows the image's character at the full size. */
+.key.named .st { font-size: 6px; }
+
+/* The shifted column's character, small and above it — the same position's other legend (#232). */
+.key .alt {
+  font-size: 8px;
   color: var(--dim);
+  white-space: nowrap;
+}
+
+/* **The host key that produces it, in grey below** (#264): the browser's own mapping, so the panel says
+   which of the host's keys the machine's character comes from. */
+.key .host {
+  font-size: 8px;
+  color: #566373;
+  white-space: nowrap;
+}
+
+/* A key that prints nothing is the machine's chrome, and it is drawn as the machine's: the function row,
+   Help, Undo, the cursor cluster and the modifiers are darker than a legend key, and the keypad is its
+   own block. */
+.key.k-chrome, .key.k-modifier { background: #12181f; }
+.key.k-keypad { background: #1a232e; }
+
+.keyboard-note {
+  margin: 0;
+  font-size: 11px;
+  color: var(--dim);
+  font-style: italic;
 }
 
 /* The display area holds the pointer while the machine has it (§6), and the machine's own arrow is the only

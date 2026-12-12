@@ -62,6 +62,7 @@ internal static class SpoolChecks
         Upload();
         Verbs();
         WriteBack();
+        TheRleWriteBack();
         NoPathIsNamed();
 
         Console.WriteLine();
@@ -290,34 +291,12 @@ internal static class SpoolChecks
         }
 
         var machine = world.Host.Machine!;
-        var pattern = new byte[DataBytes];
-        for (int index = 0; index < pattern.Length; index++)
-        {
-            pattern[index] = (byte)((index * 7) + 3);
-        }
-
+        byte[] pattern = WritingPattern();
         pattern.CopyTo(machine.Ram.MachineBytes.Slice(0x080000, pattern.Length));
 
         ulong version = machine.Disk.Drive(0).MediaVersion;
 
-        var guest = new Guest()
-            .MoveB(0x07, 0xFF8800).MoveB(0xFF, 0xFF8802)     // PSG port A: the motor
-            .MoveB(0x0E, 0xFF8800).MoveB(0xBD, 0xFF8802)     // port B: drive A, side 0 (bit 0 high is side 0)
-            .MoveB(0x00, 0xFF860D)                            // the DMA pointer $080000
-            .MoveB(0x00, 0xFF860B)
-            .MoveB(0x08, 0xFF8609)
-            .MoveW(0x0100, 0xFF8606)                          // FDCS, and the write direction
-            .MoveW(0x0110, 0xFF8606)                          // the sector count register
-            .MoveB(0x01, 0xFF8604)                            // one sector
-            .MoveW(0x0102, 0xFF8606)                          // the FDC's track register
-            .MoveB(0x00, 0xFF8604)
-            .MoveW(0x0104, 0xFF8606)                          // the FDC's sector register
-            .MoveB(0x01, 0xFF8604)                            // sector 1
-            .MoveW(0x0100, 0xFF8606)                          // the command register
-            .MoveB(0xA0, 0xFF8604)                            // Write Sector, 6-revolution spin-up
-            .Stop();
-
-        guest.Write(machine.Ram.MachineBytes);
+        WritingGuest().Write(machine.Ram.MachineBytes);
         world.Host.RunTicks(4 * Second);
 
         Check(machine.Disk.Fdc.WriteSectors == 1 && machine.Disk.Drive(0).MediaVersion == version + 1,
@@ -339,8 +318,23 @@ internal static class SpoolChecks
         SeamText ejected = world.Command("disk-eject", "0");
         Check(ejected.Ok, "the eject ran", ejected.Error ?? "ok");
 
-        string path = entry.Path;
+        // ---- #253: the entry keeps its name and its identity after the write-back --------------------
+        // A spooled file is named by the hash of its bytes, and the guest just changed the bytes. The flush
+        // renames the file to the hash of what it now holds and moves the picked name to the new id, so the
+        // listing reads the same name it always did. Before this, the file kept its old (now false) name and
+        // the listing fell back to the leaf, showing a hash where the user's file name was.
+        SpoolEntry listed = new SpoolStore(world.Folder).Entries.First(candidate => candidate.Readable);
+        string path = listed.Path;
         byte[] written = File.ReadAllBytes(path);
+
+        Check(listed.Name == "writable.st",
+            "the entry keeps the name it was picked under — the write-back re-keyed the sidecar to the new id (#253)",
+            $"the listing answers '{listed.Name}' at {listed.Handle}, the upload was 'writable.st' at {entry.Handle}");
+
+        Check(Path.GetFileNameWithoutExtension(path) == listed.Id && listed.Id == SpoolStore.Hash(written),
+            "and the file on disk is named by the hash of the bytes it now holds — one content, one name, one entry",
+            $"{Path.GetFileName(path)} for {written.Length:N0} bytes hashing {SpoolStore.Hash(written)} "
+            + $"(was {Path.GetFileName(entry.Path)}, {image.Length:N0} bytes)");
         int mismatched = 0;
         for (int index = 0; index < pattern.Length; index++)
         {
@@ -373,12 +367,133 @@ internal static class SpoolChecks
             "the spool holds the image and its names file, and no second copy anywhere",
             $"{string.Join(", ", Directory.GetFiles(world.Folder).Select(Path.GetFileName))}");
 
-        SpoolEntry? listed = new SpoolStore(world.Folder).Entries.FirstOrDefault(e => e.Readable);
-        Check(listed is not null && listed.Id == SpoolStore.Hash(written),
+        Check(listed.Id == SpoolStore.Hash(written),
             "the written file is still the entry its new bytes name — the listing follows the file",
-            listed?.Handle ?? "no entry");
+            listed.Handle);
+
+        // ---- the negative: a mount and an eject with no write leave the file alone --------------------
+        // The ticket measured `diskA.st` doing exactly this: same length, same hash, same name on a fresh
+        // shell. A flush that changed nothing must not rename anything, and the refile must see a name that
+        // already says the content and answer with no move.
+        using var quiet = new World(Folder("quiet"));
+        SpoolEntry still = quiet.UploadWhole(StLiteral(), "untouched.st");
+        byte[] before = File.ReadAllBytes(still.Path);
+        DateTime stamp = File.GetLastWriteTimeUtc(still.Path);
+
+        Check(quiet.Command("disk-insert", $"0:{still.Handle}").Ok, "the untouched disk mounts", still.Handle);
+        SeamText quietEject = quiet.Command("disk-eject", "0");
+        Check(quietEject.Ok, "and ejects", quietEject.Error ?? "ok");
+
+        SpoolEntry after = new SpoolStore(quiet.Folder).Entries.First(candidate => candidate.Readable);
+        byte[] quietBytes = File.ReadAllBytes(after.Path);
+        Check(after.Id == still.Id && after.Name == "untouched.st" && Path.GetFileName(after.Path) == Path.GetFileName(still.Path)
+              && quietBytes.AsSpan().SequenceEqual(before) && File.GetLastWriteTimeUtc(after.Path) == stamp,
+            "a mount and an eject with no write leave the file byte-identical, its name where it was and its id where it was",
+            $"{Path.GetFileName(after.Path)} = {Path.GetFileName(still.Path)}, {quietBytes.Length:N0} byte(s), "
+            + $"hash {(quietBytes.AsSpan().SequenceEqual(before) ? "identical" : "DIFFERENT")}, mtime {(File.GetLastWriteTimeUtc(after.Path) == stamp ? "unchanged" : "moved")}");
 
         Console.WriteLine();
+    }
+
+    // =========================================================================================
+    // 4b. The RLE source (#253): an `.msa` is re-encoded whole, and the entry still keeps its name.
+    // =========================================================================================
+    static void TheRleWriteBack()
+    {
+        Console.WriteLine("The RLE source — an .msa re-encoded whole keeps its name, its id and its bytes (#253)");
+
+        // The .msa is the media the loader read, written back by the loader's own inverse: a legal image with
+        // nothing of a real disk in it.
+        string seed = Path.Combine(_root, "seed.st");
+        File.WriteAllBytes(seed, StLiteral());
+        byte[] msa = MsaWriter.Encode(DiskImageLoader.Open(seed).Media);
+
+        using var world = new World(Folder("msa"));
+        SpoolEntry entry = world.UploadWhole(msa, "rewritten.msa");
+        Check(entry.Handle.EndsWith(".msa", StringComparison.Ordinal) && entry.Name == "rewritten.msa",
+            "an .msa uploads as itself, named by its bytes and shown under the picked name",
+            $"{entry.Handle} '{entry.Name}', {msa.Length:N0} bytes");
+
+        SeamText inserted = world.Command("disk-insert", $"0:{entry.Handle}");
+        if (!inserted.Ok)
+        {
+            Check(false, "the RLE disk mounts", inserted.Error ?? "refused");
+            return;
+        }
+
+        var machine = world.Host.Machine!;
+        byte[] pattern = WritingPattern();
+        pattern.CopyTo(machine.Ram.MachineBytes.Slice(0x080000, pattern.Length));
+
+        WritingGuest().Write(machine.Ram.MachineBytes);
+        world.Host.RunTicks(4 * Second);
+
+        Check(world.Command("disk-eject", "0").Ok, "the RLE disk ejects", "the eject ran");
+
+        // **The whole point of #253**: `Sync`/`Flush` re-encode an RLE stream from the media, so the file's
+        // bytes are new — and the entry must still be the same entry, under the same name, at a name that is
+        // the hash of what the file now holds.
+        SpoolEntry listed = new SpoolStore(world.Folder).Entries.First(candidate => candidate.Readable);
+        byte[] written = File.ReadAllBytes(listed.Path);
+        bool reencoded = !written.AsSpan().SequenceEqual(msa);
+        int differences = written.AsSpan().SequenceEqual(msa) ? 0 : msa.Zip(written).Count(pair => pair.First != pair.Second);
+
+        Check(listed.Name == "rewritten.msa",
+            "the entry keeps the name it was picked under, after the re-encode (#253)",
+            $"the listing answers '{listed.Name}' at {listed.Handle}, the upload was 'rewritten.msa' at {entry.Handle}");
+
+        Check(Path.GetFileNameWithoutExtension(listed.Path) == listed.Id && listed.Id == SpoolStore.Hash(written),
+            "and the file is renamed to the hash of the bytes it now holds — the content address survives a write-back",
+            $"{Path.GetFileName(listed.Path)} for {written.Length:N0} bytes hashing {SpoolStore.Hash(written)} "
+            + $"(was {Path.GetFileName(entry.Path)}, {msa.Length:N0} bytes)");
+
+        Check(reencoded && differences != 0,
+            "the file really was re-encoded whole — this is the path an .st never takes",
+            $"{differences:N0} byte(s) differ from the upload; {written.Length:N0} bytes against {msa.Length:N0}");
+
+        // and the new file is still an .msa the loader reads, carrying the guest's sector
+        LoadedImage reread = DiskImageLoader.Open(listed.Path);
+        var track = reread.Media.GetTrack(0, 0);
+        byte[] held = track is null ? [] : TrackAssembler.Payload(track, 1).ToArray();
+        Check(held.AsSpan().SequenceEqual(pattern),
+            "the re-encoded file is a legal .msa and holds the guest's bytes at track 0, side 0, sector 1",
+            $"{held.Length} byte(s) read back, {held.Zip(pattern).Count(pair => pair.First != pair.Second)} differing from the pattern");
+
+        Console.WriteLine();
+    }
+
+    /// <summary>
+    /// One sector written through the real controller: the motor, drive A's side 0, the DMA's pointer at
+    /// $080000, and an $A0 Write Sector for track 0 / sector 1. The same program writes both containers in
+    /// this leg — what differs between an `.st` and an `.msa` is the store's write-back, not the guest's.
+    /// </summary>
+    static Guest WritingGuest() =>
+        new Guest()
+            .MoveB(0x07, 0xFF8800).MoveB(0xFF, 0xFF8802)     // PSG port A: the motor
+            .MoveB(0x0E, 0xFF8800).MoveB(0xBD, 0xFF8802)     // port B: drive A, side 0 (bit 0 high is side 0)
+            .MoveB(0x00, 0xFF860D)                            // the DMA pointer $080000
+            .MoveB(0x00, 0xFF860B)
+            .MoveB(0x08, 0xFF8609)
+            .MoveW(0x0100, 0xFF8606)                          // FDCS, and the write direction
+            .MoveW(0x0110, 0xFF8606)                          // the sector count register
+            .MoveB(0x01, 0xFF8604)                            // one sector
+            .MoveW(0x0102, 0xFF8606)                          // the FDC's track register
+            .MoveB(0x00, 0xFF8604)
+            .MoveW(0x0104, 0xFF8606)                          // the FDC's sector register
+            .MoveB(0x01, 0xFF8604)                            // sector 1
+            .MoveW(0x0100, 0xFF8606)                          // the command register
+            .MoveB(0xA0, 0xFF8604)                            // Write Sector, 6-revolution spin-up
+            .Stop();
+
+    static byte[] WritingPattern()
+    {
+        var pattern = new byte[DataBytes];
+        for (int index = 0; index < pattern.Length; index++)
+        {
+            pattern[index] = (byte)((index * 7) + 3);
+        }
+
+        return pattern;
     }
 
     // =========================================================================================

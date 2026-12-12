@@ -1,0 +1,649 @@
+{
+ "schema": "the-st/keyboard-rows/1",
+ "note": "The machine's keyboard as a physical grid: six rows of slots, in reading order within a row, each slot a matrix position with its width in key units (one unit = one 1u keycap) and its left offset from the keyboard's left edge, so the page draws the keyboard's own shape rather than one wrapped line of keys. The legends are not here: what a key prints is the image's fact (research/keyboard-layouts.json, projected by keyboard-table), and what a key is is the keyboard's. That is why the table exists — the visual rows cannot be derived from the position order (the keypad's run is column-major in the matrix, and the function row, Help, Undo and the modifiers carry no character at all), so the grid is the source of rows and the projection stays the source of legends. The class is the key's kind, and scripts/check-keyboard-rows.py grades it against the reference image: a legend or a keypad slot prints at its position in that image's table, a chrome or modifier slot prints nothing — 60 + 18 + 12 + 5 = 95 slots over the 78 positions the reference image prints at.",
+ "source": "The 1040 ST's ISO keyboard, 95 keys: position, offset and width for every key transcribed from the published Atari keyboard drawings (tho-otto.de/keyboards, the UK layout), cross-checked against a 1040ST photograph (Wikimedia, Atari 1040 ST 1986 TSD) and against #264's own photo decode. One grid serves every language: AZERTY, QWERTZ and the Nordic images move legends, not slots (#264's second conclusion).",
+ "corrections": "#264's commentary says the arrows sit on the keypad's 2 4 6 8 and that the arrows, Insert, Clr Home, Delete and the modifiers print nothing. On the 1040 ST both sentences are wrong: the cursor keys are their own keys ($48, $4B, $50, $4D) with Insert ($52) and Clr Home ($47) beside them, and the reference image's shifted column prints the keypad's digits at $47 $48 $4B $4D $50 $52 — the ST's way of typing a digit from the cursor cluster. What prints nothing is the ten function keys, Help ($62), Undo ($61) and the five modifiers, which is what makes the grid, and not the projection, the source of rows.",
+ "reference": {
+  "image": "etos256uk.img",
+  "layout": "e105f5a25ec0"
+ },
+ "units": {
+  "key": 1.0,
+  "widths": [
+   1.0,
+   1.5,
+   2.0,
+   8.5
+  ],
+  "note": "widths are quantised to half a key from the drawing's own pixels (54 px a unit); a slot with height 2 is a two-row key (Return, the keypad's Enter)"
+ },
+ "rows": [
+  {
+   "name": "function",
+   "slots": [
+    {
+     "position": 59,
+     "name": "F1",
+     "left": 0.0,
+     "width": 1.5,
+     "class": "chrome"
+    },
+    {
+     "position": 60,
+     "name": "F2",
+     "left": 1.5,
+     "width": 1.5,
+     "class": "chrome"
+    },
+    {
+     "position": 61,
+     "name": "F3",
+     "left": 3.0,
+     "width": 1.5,
+     "class": "chrome"
+    },
+    {
+     "position": 62,
+     "name": "F4",
+     "left": 4.5,
+     "width": 1.5,
+     "class": "chrome"
+    },
+    {
+     "position": 63,
+     "name": "F5",
+     "left": 6.0,
+     "width": 1.5,
+     "class": "chrome"
+    },
+    {
+     "position": 64,
+     "name": "F6",
+     "left": 7.5,
+     "width": 1.5,
+     "class": "chrome"
+    },
+    {
+     "position": 65,
+     "name": "F7",
+     "left": 9.0,
+     "width": 1.5,
+     "class": "chrome"
+    },
+    {
+     "position": 66,
+     "name": "F8",
+     "left": 10.5,
+     "width": 1.5,
+     "class": "chrome"
+    },
+    {
+     "position": 67,
+     "name": "F9",
+     "left": 12.0,
+     "width": 1.5,
+     "class": "chrome"
+    },
+    {
+     "position": 68,
+     "name": "F10",
+     "left": 13.5,
+     "width": 1.5,
+     "class": "chrome"
+    }
+   ]
+  },
+  {
+   "name": "number",
+   "slots": [
+    {
+     "position": 1,
+     "left": 0.0,
+     "width": 1.0,
+     "class": "legend"
+    },
+    {
+     "position": 2,
+     "left": 1.0,
+     "width": 1.0,
+     "class": "legend"
+    },
+    {
+     "position": 3,
+     "left": 2.0,
+     "width": 1.0,
+     "class": "legend"
+    },
+    {
+     "position": 4,
+     "left": 3.0,
+     "width": 1.0,
+     "class": "legend"
+    },
+    {
+     "position": 5,
+     "left": 4.0,
+     "width": 1.0,
+     "class": "legend"
+    },
+    {
+     "position": 6,
+     "left": 5.0,
+     "width": 1.0,
+     "class": "legend"
+    },
+    {
+     "position": 7,
+     "left": 6.0,
+     "width": 1.0,
+     "class": "legend"
+    },
+    {
+     "position": 8,
+     "left": 7.0,
+     "width": 1.0,
+     "class": "legend"
+    },
+    {
+     "position": 9,
+     "left": 8.0,
+     "width": 1.0,
+     "class": "legend"
+    },
+    {
+     "position": 10,
+     "left": 9.0,
+     "width": 1.0,
+     "class": "legend"
+    },
+    {
+     "position": 11,
+     "left": 10.0,
+     "width": 1.0,
+     "class": "legend"
+    },
+    {
+     "position": 12,
+     "left": 11.0,
+     "width": 1.0,
+     "class": "legend"
+    },
+    {
+     "position": 13,
+     "left": 12.0,
+     "width": 1.0,
+     "class": "legend"
+    },
+    {
+     "position": 41,
+     "left": 13.0,
+     "width": 1.0,
+     "class": "legend"
+    },
+    {
+     "position": 14,
+     "left": 14.0,
+     "width": 1.5,
+     "class": "legend"
+    },
+    {
+     "position": 98,
+     "name": "Help",
+     "left": 16.0,
+     "width": 1.5,
+     "class": "chrome"
+    },
+    {
+     "position": 97,
+     "name": "Undo",
+     "left": 17.5,
+     "width": 1.5,
+     "class": "chrome"
+    },
+    {
+     "position": 99,
+     "left": 19.0,
+     "width": 1.0,
+     "class": "keypad"
+    },
+    {
+     "position": 100,
+     "left": 20.0,
+     "width": 1.0,
+     "class": "keypad"
+    },
+    {
+     "position": 101,
+     "left": 21.0,
+     "width": 1.0,
+     "class": "keypad"
+    },
+    {
+     "position": 102,
+     "left": 22.0,
+     "width": 1.0,
+     "class": "keypad"
+    }
+   ]
+  },
+  {
+   "name": "qwerty",
+   "slots": [
+    {
+     "position": 15,
+     "left": 0.0,
+     "width": 1.5,
+     "class": "legend"
+    },
+    {
+     "position": 16,
+     "left": 1.5,
+     "width": 1.0,
+     "class": "legend"
+    },
+    {
+     "position": 17,
+     "left": 2.5,
+     "width": 1.0,
+     "class": "legend"
+    },
+    {
+     "position": 18,
+     "left": 3.5,
+     "width": 1.0,
+     "class": "legend"
+    },
+    {
+     "position": 19,
+     "left": 4.5,
+     "width": 1.0,
+     "class": "legend"
+    },
+    {
+     "position": 20,
+     "left": 5.5,
+     "width": 1.0,
+     "class": "legend"
+    },
+    {
+     "position": 21,
+     "left": 6.5,
+     "width": 1.0,
+     "class": "legend"
+    },
+    {
+     "position": 22,
+     "left": 7.5,
+     "width": 1.0,
+     "class": "legend"
+    },
+    {
+     "position": 23,
+     "left": 8.5,
+     "width": 1.0,
+     "class": "legend"
+    },
+    {
+     "position": 24,
+     "left": 9.5,
+     "width": 1.0,
+     "class": "legend"
+    },
+    {
+     "position": 25,
+     "left": 10.5,
+     "width": 1.0,
+     "class": "legend"
+    },
+    {
+     "position": 26,
+     "left": 11.5,
+     "width": 1.0,
+     "class": "legend"
+    },
+    {
+     "position": 27,
+     "left": 12.5,
+     "width": 1.0,
+     "class": "legend"
+    },
+    {
+     "position": 28,
+     "left": 13.5,
+     "width": 1.0,
+     "class": "legend",
+     "height": 2
+    },
+    {
+     "position": 83,
+     "name": "Delete",
+     "left": 14.5,
+     "width": 1.0,
+     "class": "legend"
+    },
+    {
+     "position": 82,
+     "name": "Insert",
+     "left": 16.0,
+     "width": 1.0,
+     "class": "legend"
+    },
+    {
+     "position": 72,
+     "name": "↑",
+     "left": 17.0,
+     "width": 1.0,
+     "class": "legend"
+    },
+    {
+     "position": 71,
+     "name": "Clr Home",
+     "left": 18.0,
+     "width": 1.0,
+     "class": "legend"
+    },
+    {
+     "position": 103,
+     "left": 19.0,
+     "width": 1.0,
+     "class": "keypad"
+    },
+    {
+     "position": 104,
+     "left": 20.0,
+     "width": 1.0,
+     "class": "keypad"
+    },
+    {
+     "position": 105,
+     "left": 21.0,
+     "width": 1.0,
+     "class": "keypad"
+    },
+    {
+     "position": 74,
+     "left": 22.5,
+     "width": 1.0,
+     "class": "keypad"
+    }
+   ]
+  },
+  {
+   "name": "home",
+   "slots": [
+    {
+     "position": 29,
+     "name": "Control",
+     "left": 0.0,
+     "width": 2.0,
+     "class": "modifier"
+    },
+    {
+     "position": 30,
+     "left": 2.0,
+     "width": 1.0,
+     "class": "legend"
+    },
+    {
+     "position": 31,
+     "left": 3.0,
+     "width": 1.0,
+     "class": "legend"
+    },
+    {
+     "position": 32,
+     "left": 4.0,
+     "width": 1.0,
+     "class": "legend"
+    },
+    {
+     "position": 33,
+     "left": 5.0,
+     "width": 1.0,
+     "class": "legend"
+    },
+    {
+     "position": 34,
+     "left": 6.0,
+     "width": 1.0,
+     "class": "legend"
+    },
+    {
+     "position": 35,
+     "left": 7.0,
+     "width": 1.0,
+     "class": "legend"
+    },
+    {
+     "position": 36,
+     "left": 8.0,
+     "width": 1.0,
+     "class": "legend"
+    },
+    {
+     "position": 37,
+     "left": 9.0,
+     "width": 1.0,
+     "class": "legend"
+    },
+    {
+     "position": 38,
+     "left": 10.0,
+     "width": 1.0,
+     "class": "legend"
+    },
+    {
+     "position": 39,
+     "left": 11.0,
+     "width": 1.0,
+     "class": "legend"
+    },
+    {
+     "position": 40,
+     "left": 12.0,
+     "width": 1.0,
+     "class": "legend"
+    },
+    {
+     "position": 43,
+     "left": 14.5,
+     "width": 1.0,
+     "class": "legend"
+    },
+    {
+     "position": 75,
+     "name": "←",
+     "left": 16.0,
+     "width": 1.0,
+     "class": "legend"
+    },
+    {
+     "position": 80,
+     "name": "↓",
+     "left": 17.0,
+     "width": 1.0,
+     "class": "legend"
+    },
+    {
+     "position": 77,
+     "name": "→",
+     "left": 18.0,
+     "width": 1.0,
+     "class": "legend"
+    },
+    {
+     "position": 106,
+     "left": 19.0,
+     "width": 1.0,
+     "class": "keypad"
+    },
+    {
+     "position": 107,
+     "left": 20.0,
+     "width": 1.0,
+     "class": "keypad"
+    },
+    {
+     "position": 108,
+     "left": 21.0,
+     "width": 1.0,
+     "class": "keypad"
+    },
+    {
+     "position": 78,
+     "left": 22.5,
+     "width": 1.0,
+     "class": "keypad"
+    }
+   ]
+  },
+  {
+   "name": "bottom",
+   "slots": [
+    {
+     "position": 42,
+     "name": "Shift",
+     "left": 0.0,
+     "width": 1.0,
+     "class": "modifier"
+    },
+    {
+     "position": 96,
+     "left": 1.0,
+     "width": 1.0,
+     "class": "legend"
+    },
+    {
+     "position": 44,
+     "left": 2.0,
+     "width": 1.0,
+     "class": "legend"
+    },
+    {
+     "position": 45,
+     "left": 3.0,
+     "width": 1.0,
+     "class": "legend"
+    },
+    {
+     "position": 46,
+     "left": 4.0,
+     "width": 1.0,
+     "class": "legend"
+    },
+    {
+     "position": 47,
+     "left": 5.0,
+     "width": 1.0,
+     "class": "legend"
+    },
+    {
+     "position": 48,
+     "left": 6.0,
+     "width": 1.0,
+     "class": "legend"
+    },
+    {
+     "position": 49,
+     "left": 7.0,
+     "width": 1.0,
+     "class": "legend"
+    },
+    {
+     "position": 50,
+     "left": 8.0,
+     "width": 1.0,
+     "class": "legend"
+    },
+    {
+     "position": 51,
+     "left": 9.0,
+     "width": 1.0,
+     "class": "legend"
+    },
+    {
+     "position": 52,
+     "left": 10.0,
+     "width": 1.0,
+     "class": "legend"
+    },
+    {
+     "position": 53,
+     "left": 11.0,
+     "width": 1.0,
+     "class": "legend"
+    },
+    {
+     "position": 54,
+     "name": "Shift",
+     "left": 12.0,
+     "width": 2.0,
+     "class": "modifier"
+    },
+    {
+     "position": 109,
+     "left": 19.0,
+     "width": 1.0,
+     "class": "keypad"
+    },
+    {
+     "position": 110,
+     "left": 20.0,
+     "width": 1.0,
+     "class": "keypad"
+    },
+    {
+     "position": 111,
+     "left": 21.0,
+     "width": 1.0,
+     "class": "keypad"
+    },
+    {
+     "position": 114,
+     "left": 22.5,
+     "width": 1.0,
+     "class": "keypad",
+     "height": 2
+    }
+   ]
+  },
+  {
+   "name": "space",
+   "slots": [
+    {
+     "position": 56,
+     "name": "Alternate",
+     "left": 1.5,
+     "width": 1.5,
+     "class": "modifier"
+    },
+    {
+     "position": 57,
+     "left": 3.0,
+     "width": 8.5,
+     "class": "legend"
+    },
+    {
+     "position": 58,
+     "name": "Caps Lock",
+     "left": 11.5,
+     "width": 1.5,
+     "class": "modifier"
+    },
+    {
+     "position": 112,
+     "left": 19.0,
+     "width": 2.0,
+     "class": "keypad"
+    },
+    {
+     "position": 113,
+     "left": 21.0,
+     "width": 1.0,
+     "class": "keypad"
+    }
+   ]
+  }
+ ],
+ "names": "24 slots carry a name — the ten function keys, Help, Undo, Insert, Clr Home, Delete, the four arrows and the five modifiers: a key whose cap carries a word or a symbol of its own. Every other key's cap carries the characters the image prints at its position, which is why a nameless slot holds no character here at all — scripts/check-keyboard-rows.py grades both directions, and a nameless slot that prints nothing is a blank key on the page."
+}
