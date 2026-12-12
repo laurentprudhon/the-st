@@ -18,6 +18,7 @@
 
 using System.Collections.Concurrent;
 using System.Diagnostics;
+using System.Text.Json;
 using System.Globalization;
 using System.Net.WebSockets;
 using System.Security.Cryptography;
@@ -82,8 +83,16 @@ internal static class Program
 
         using var host = new MachineHost();
         var spool = new SpoolStore(store);
+
+        (string Os, string Version, string Language) described = DescribeImage(options.Image);
         var projections = new ProjectionSource(
-            host, new MachineIdentity(version, "1040 STE", Path.GetFileName(options.Image)));
+            host,
+            new MachineIdentity(version, "1040 STE", Path.GetFileName(options.Image))
+            {
+                Os = described.Os,
+                OsVersion = described.Version,
+                Language = described.Language
+            });
         var commands = new CommandSet(host, projections, rom, spool);
 
         if (options.Layouts is { } layoutsPath && File.Exists(layoutsPath))
@@ -500,6 +509,79 @@ internal static class Program
     }
 
     // ---- the addresses ------------------------------------------------------------------------------
+
+    /// <summary>
+    /// What the status bar calls the image (`#265`): the operating system's name, its version and its
+    /// language, read from the packaging's own manifest beside the image when one names it
+    /// (`roms/emutos-1.4-manifest.json`), and nothing it does not know when none does. The shell may read a
+    /// file; the Emulator may not — this is the one place where that difference is worth a helper.
+    /// </summary>
+    static (string Os, string Version, string Language) DescribeImage(string imagePath)
+    {
+        string file = Path.GetFileName(imagePath);
+        string os = file.StartsWith("etos", StringComparison.OrdinalIgnoreCase) ? "EmuTOS" : "TOS";
+
+        string full = Path.GetFullPath(imagePath);
+        string? directory = Path.GetDirectoryName(full);
+        string?[] places = [directory, directory is null ? null : Path.GetDirectoryName(directory)];
+
+        foreach (string? at in places)
+        {
+            if (at is null)
+            {
+                continue;
+            }
+
+            string[] candidates;
+            try
+            {
+                candidates = Directory.Exists(at) ? Directory.GetFiles(at, "*-manifest.json") : [];
+            }
+            catch (Exception failure) when (failure is IOException or UnauthorizedAccessException)
+            {
+                continue;
+            }
+
+            foreach (string candidate in candidates)
+            {
+                try
+                {
+                    using JsonDocument manifest = JsonDocument.Parse(File.ReadAllBytes(candidate));
+                    JsonElement root = manifest.RootElement;
+
+                    if (!root.TryGetProperty("images", out JsonElement images)
+                        || images.ValueKind != JsonValueKind.Object)
+                    {
+                        continue;
+                    }
+
+                    foreach (JsonProperty entry in images.EnumerateObject())
+                    {
+                        if (!entry.Value.TryGetProperty("file", out JsonElement named)
+                            || !string.Equals(named.GetString(), file, StringComparison.OrdinalIgnoreCase))
+                        {
+                            continue;
+                        }
+
+                        string version = root.TryGetProperty("release", out JsonElement release)
+                            ? release.GetString() ?? "—"
+                            : "—";
+                        string language = entry.Value.TryGetProperty("language", out JsonElement spoken)
+                            ? spoken.GetString() ?? "—"
+                            : "—";
+
+                        return (os, version, language);
+                    }
+                }
+                catch (Exception failure) when (failure is IOException or JsonException or UnauthorizedAccessException)
+                {
+                    // a manifest nobody can read describes nothing; the fallback is the file's own name
+                }
+            }
+        }
+
+        return (os, "—", "—");
+    }
 
     /// <summary>The URL the token was printed with, on every address this host answers on.</summary>
     static IEnumerable<string> Addresses(int port, string token)

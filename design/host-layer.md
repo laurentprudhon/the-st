@@ -294,11 +294,28 @@ other side of the socket.
 
 ## 8. The page, V1
 
-Four regions, as the owner specified them: **the command bar** (power on/off, pause/restart, reset | colour or
-mono monitor, port 0, port 1 | volume); **the main area** (the screen scaled by §5, and the two drive selectors,
-each showing the inserted disk's name or empty); **the keyboard table**; **the status bar** (`the-st` version,
-1040 STE, TOS version, frame generation time against 20.032 ms, **`audio N underrun(s) · ring N/1 088`** — the
-worklet's own reading of its ring (§7), disk activity, track/sector).
+Four regions, as the owner specified them, and the two corrections his first look paid for (2026-12-12, #235's
+record and #259–#265):
+
+- **the command bar** is a *state*, not a list of verbs: `off`, `running`, `paused` in a badge, one power
+  toggle whose label and argument flip with it, one pause toggle (`pause`/`resume`), `reset`, the **monitor
+  selector** (a start-up input, live only while the machine is off), the two ports, the volume, and the
+  **text** selector — one scale for the chrome, `--ui-scale`, which the canvas is deliberately outside of (#259:
+  the picture is drawn at the projection's integer zoom, so one machine pixel stays one canvas pixel);
+- **the main area**: the screen scaled by §5, and the two drive selectors, each showing the inserted disk's name
+  or empty;
+- **the keyboard table**: one key per position of `keyboard-table`, its shifted legend above the plain one;
+- **the status bar** names the machine, not its plumbing: `the-st`'s version, the model, **the OS, its version
+  and its language** (`machine-identity`'s `os`/`osVersion`/`language`) rather than the image's file name, **the
+  picture's resolution** (`status`'s `resolution`: 320 × 200, 640 × 200, 640 × 400) rather than the tube's
+  colour, which the bar's own selector already says, the frame's time against the period **in tenths**,
+  **`audio N underrun(s) · ring N/1 088`** — the worklet's own reading of its ring (§7) — the machine's state
+  with the mailbox's dropped count, the picture frame and instruction count, and **one cell for a fault**, empty
+  when nothing is wrong (the wire's negotiation is the shell's line, printed at hello, #265).
+
+The pointer is the machine's: while the page has captured it the host's cursor is hidden (`cursor: none`), so
+the GEM arrow is the only pointer on the picture (#263). A machine that is powered off blanks the screen and
+says `waiting for the machine…`; a paused one says `paused` (#260).
 
 `canvas` 2D with `imageSmoothingEnabled = false`, one `putImageData` per rect, one `drawImage` per integer zoom.
 No framework, no bundler, no dependency; the page's only library is the browser.
