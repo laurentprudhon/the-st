@@ -15,6 +15,7 @@ below carries every series and every stamp; the bar itself is the owner's (§3 o
 | `f0b2f14` | page — the picker, the two `<select>`s, the progress line, the signature-guarded rebuild | none |
 | `1ea69ed` | check — `CheckSpool.cs` (29 assertions), its `Program.cs` case, `validate.sh`'s step | +1 gate step; `check-seam`'s 13 unchanged (the two new message types add no row to that session) |
 | `3108828` | docs — `design/host-layer.md` §2/§2.1/§9/§10, `design/disk-drive-model.md` §5.3, `design/validation.md` §5a (H5) | none |
+| `1796755` | fix — the harness's port-B comments name the side they select (sixteen in `CheckDisk.cs`, one in `CheckBus.cs`) | none: comments only, `check-bus` 24 / `check-disk` 57 / `check-spool` 29 re-taken |
 
 ## the witnesses, before and after
 
@@ -59,6 +60,10 @@ it again by name; an eject fell back to `empty` and freed the entry for both dri
    `(port & 0x01) == 0` is side 1). A write driven with `$BC` lands on **side 1**, which a RAM-to-RAM
    round trip cannot see — `check-write`'s own bench compares two RAM windows and passes either way. The
    spool row is the first one that read *which* side, and it failed on exactly that. `$BD` is side 0.
+   The machine was right and `check-disk`'s two polarity rows already asserted both levels; what was wrong
+   were the **labels**: sixteen `$BC` writes in `CheckDisk.cs` and one in `CheckBus.cs` said "side 0 (bit 0
+   high)". `1796755` corrects them (comments only; `check-bus` 24, `check-disk` 57 and `check-spool` 29
+   re-taken after the edit, unmoved).
 3. **An upload of the same bytes under a second name is one entry, and the canonical file appears beside the
    picked ones** rather than replacing them: dropping `disk.st` into the spool by hand and uploading it again
    leaves `disk.st`, and one `<hash>.st`. The store never deletes a file it was not handed.
@@ -79,8 +84,8 @@ it again by name; an eject fell back to `empty` and freed the entry for both dri
 ## the bar, as it stands
 
 - `bash scripts/validate.sh` — stamp `runs/20261212T110409Z`, tree at `3108828` (the run was taken on the
-  working tree that these four commits record; no source file changed between the run and the commits):
-  **61 steps, 1 532 `ok`, one `FAIL`** — G8.
+  working tree that the first four commits record; the fifth, `1796755`, is comments in the harness, and the
+  three rows that read them were re-taken afterwards): **61 steps, 1 532 `ok`, one `FAIL`** — G8.
 - G8, the host's reading, all on this box (`12th Gen Intel(R) Core(TM) i7-12700H × 20`):
 
   | run | tree | mean | on the desktop | pops | load |
