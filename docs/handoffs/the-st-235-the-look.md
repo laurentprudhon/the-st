@@ -1,6 +1,9 @@
 # `#235` — M1: the look, taken
 
-**Executed; the ticket does not close.** A session took M1's look region by region on a tree carrying #233,
+**Verdict: M1 is not met** — five of its six regions pass on `main`'s machine, and the sixth cannot be graded
+until a guest that plays a tone exists (#252).
+
+**Executed; the ticket does not close.** A session took M1's look region by region on `main` at `935c092`,
 with the browser as the owner's eyes. **Five of the six regions pass; the sixth — the sound — has no witness in
 the tree**, and the row that remains is named in §4 with the ticket that gives it one. This file is the brief
 rewritten as the record; §4 is the program for what is left.
