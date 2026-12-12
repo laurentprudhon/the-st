@@ -2,6 +2,7 @@ using System.Diagnostics;
 using TheST.Emulator.View;
 using TheST.Machine;
 using MachineVideo = TheST.Machine.Chips.Video;
+using MachineMode = TheST.Machine.Chips.VideoMode;
 
 namespace TheST.Emulator.Host;
 
@@ -87,6 +88,24 @@ public sealed class MachineHost : IDisposable
     /// <summary>The machine's raster as the Shifter is driving it now — the geometry's input.</summary>
     public FrameRaster Raster => Snapshot?.Raster
         ?? (Monitor == FrameMonitor.Mono ? FrameRaster.Mono : FrameRaster.Colour);
+
+    /// <summary>
+    /// The mode the Shifter is driving now — `$FF8260`'s low bits, live, one value more than
+    /// <see cref="Raster"/> carries. The pointer's scale needs the low/medium bit and the raster cannot
+    /// give it (ADR 0017 §3.4's amendment), so this reads the register rather than the committed
+    /// picture: a guest that writes `$FF8260` at a VBL changes the scale at that write, which is when
+    /// the picture it draws changes too.
+    /// <para>A machine that is off answers its tube's cold state: low res on the colour tube, high res
+    /// on the SM124 (`FrameModes.Cold`) — the same fallback <see cref="Raster"/> takes.</para>
+    /// </summary>
+    public FrameMode Mode => _machine is null ? FrameModes.Cold(Monitor) : ModeOf(_machine.Video.Mode);
+
+    static FrameMode ModeOf(MachineMode mode) => mode switch
+    {
+        MachineMode.Medium => FrameMode.Medium,
+        MachineMode.Mono => FrameMode.Mono,
+        _ => FrameMode.Low
+    };
 
     /// <summary>
     /// Creates and starts the machine for <paramref name="monitor"/> with <paramref name="image"/> in its
