@@ -2,14 +2,14 @@
 
 **Branch `232-input`, six commits off `12eb22e`: the machine's one reading, the seam's four acting paths,
 the harness row, the page, the documents, and this record. Gate `scripts/validate.sh` on the committed
-tree — stamp `runs/20261212T092219Z` — **green on every row the ticket owns, with two reds named in §4.3,
-neither of them this branch's**: `scu-trace`'s boot chain is stale on `main` itself (the parent read the
-same `fb8babd5…` as this branch, and `#239`'s branch re-cuts that golden in its first commit), and G8 read
+tree — stamp `runs/20261212T092219Z` — **green on every row the ticket owns, with the two reds named in §4.3
+and §4.4 explained**: `scu-trace`'s chain golden was stale at the base (the parent read the same
+`fb8babd5…` as this branch; `main` has since re-cut it in `d0b5ace` and the merged tree passes), and G8 read
 8.65 ms of a box a sibling ticket's Debug boot was holding a core of (alternating Release series, §4.4).
-This record's own commit is the only one after the gate and it is Markdown: `git diff 4ae49b4 HEAD --stat`
-is one file under `docs/`, so the tree the gate measured is this tip's tree.
-**The folds are unmoved**: `boot --frames 1400`, Debug, from this branch — `run.digest` `719611a3…` /
-`run.stream` `17fb76c0…`, which are `EXPECT_DIGEST`/`EXPECT_STREAM` to the byte.
+This record's own commits are the only ones after the gate and they are Markdown.
+**The folds did not move**: `boot --frames 1400`, Debug, from this branch — `run.digest` `719611a3…` /
+`run.stream` `17fb76c0…`, the base's `EXPECT_DIGEST`/`EXPECT_STREAM` to the byte (§4.2 carries the bar the
+merged tree is read against).
 
 ## 1. The commits, and what each was allowed
 
@@ -79,11 +79,14 @@ that tree's bar. So there is **no bless ask**, and `EXPECT_DIGEST`/`EXPECT_STREA
 of the gate re-run green on it (`check-input-post` 33, view 90, input-view 45, resolver 78, seam 13,
 geometry 28, controllers 61, host-loop 24, layers 16).
 
-### 4.3 `scu-trace` is red on `main`, and `#239` already owns it
-The boot's wake chain at 100 frames reads `fb8babd5…` on this branch **and on `12eb22e`** (the parent
-worktree, same command, same hash) against a golden `97f24a82…` last blessed by `#165`. `#239`'s branch
-says so in its own first commit: *"bless(#132): the boot's SCU chain — stale before this branch, re-cut
-here"*. Nothing here needs doing; the row goes green when that bless lands.
+### 4.3 `scu-trace` was red at the base — a stale golden, re-cut on `main`, green after the merge
+The boot's wake chain at 100 frames read `fb8babd5…` on this branch **and on `12eb22e`** (the parent
+worktree, same command, same hash) against a golden `97f24a82…` last blessed by `#165`. The row was the
+base's, not this branch's, and `#239`'s first commit had already named it (*"bless(#132): the boot's SCU
+chain — stale before this branch, re-cut here"*). The re-cut landed on `main` as `d0b5ace` — "bless(#213):
+the SCU's boot chain to #205's re-cut", whose rung 100 **is `fb8babd5…`** — so on the merged tree the row
+passes, and the pass is the sharpest statement available about this branch: its machine's per-wake chain is
+`main`'s own, byte for byte.
 
 ### 4.4 G8 read the box, not the machine
 The gate's own row: **8.65 ms** of the 7.00 budget, `n 1176`, `pops_per_frame` 37 646.5. Alternating
