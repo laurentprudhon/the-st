@@ -272,8 +272,8 @@ the latch is distinguishable from a zero fill and from a repeat of the last read
 $2000 $1222 $0111`, its arithmetic written out in the row's own comment. **What the model still does
 not do** is the RTL's *second* effect of that latch — Hatari repeats the shift after the write, Hatari's
 `x_count == 1` corner — because no guest can see it here and the manual does not name it; that residue
-is `#103`'s enumeration of the four sign/`FXSR`/`NFSR` combinations, and the row above is what a
-change to it has to keep or red.
+is B7's — the corner's own row in `design/emulator-limitations.md`, which carries the mechanism and its
+coverage — and the row above is what a change to it has to keep or red.
 
 ## 9. What this design does not do
 
