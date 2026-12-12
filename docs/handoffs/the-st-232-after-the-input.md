@@ -6,6 +6,8 @@ tree — stamp `runs/20261212T092219Z` — **green on every row the ticket owns,
 neither of them this branch's**: `scu-trace`'s boot chain is stale on `main` itself (the parent read the
 same `fb8babd5…` as this branch, and `#239`'s branch re-cuts that golden in its first commit), and G8 read
 8.65 ms of a box a sibling ticket's Debug boot was holding a core of (alternating Release series, §4.4).
+This record's own commit is the only one after the gate and it is Markdown: `git diff 4ae49b4 HEAD --stat`
+is one file under `docs/`, so the tree the gate measured is this tip's tree.
 **The folds are unmoved**: `boot --frames 1400`, Debug, from this branch — `run.digest` `719611a3…` /
 `run.stream` `17fb76c0…`, which are `EXPECT_DIGEST`/`EXPECT_STREAM` to the byte.
 
