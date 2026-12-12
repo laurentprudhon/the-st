@@ -100,7 +100,8 @@ truth.
 ## the bar, as it stands
 
 `TMPDIR=/opt/data/cache/scratch-266-269 bash scripts/validate.sh` on `5bbedc5`+`4798b4a`, stamp
-**`runs/20261212T182858Z`**: **1 582 `ok`, 3 FAIL**. The three, named:
+**`runs/20261212T182858Z`**: **1 582 `ok`, 3 FAIL**. The three lines are two subjects — `check-scu-trace`
+prints its row and its step summary — and both are named:
 
 - `check-scu-trace`: *"the boot chain moved at 100 frames — golden ea296daa… (4 043 855 wakes) vs run
   a7288361… (4 043 855 wakes)"*, diverging between boot frames 25 and 50. **The ask**: the chain records
