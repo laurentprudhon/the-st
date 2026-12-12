@@ -5,9 +5,13 @@ brief): the Emulator's sound seam, the host's wire and pump, the page, the harne
 Gate `scripts/validate.sh` on `0258cc2`, which only this record and its brief follow — stamp
 **`runs/20261212T113730Z`** — **green on every row the ticket owns**: 22 assertions of `check-audio`, and 9 / 24 / 13 / 11 / 11 / 90 / 45 / 33 / 112 / 25 / 16
 unmoved beside it (§7). **Its one red is G8**, which is a reading of this box and not of the ticket (§4.4).
-**The machine did not move**: `boot --frames 1400`, Debug, on this branch — `run.digest` `a61f107a…` /
-`run.stream` `17fb76c0…`, desktop 786, `pops_per_frame` 37 646.5, the pair
-`scripts/cpu-shape-check.sh` carries today.
+**The machine did not move — and on the merged tree it is `main`'s machine, to the byte.** On this branch's
+own base (`a0ee474`) `boot --frames 1400` read `a61f107a…` / `17fb76c0…`, desktop 786, 37 646.5 — that
+tree's pair. `#234` (disks) and `#238` (the IKBD's reset window, whose bless moved both folds) landed while
+this ticket was in flight, so the branch was merged with `origin/main` before landing
+(`7c76a4a`): the **merged tree reads `a92b5f47…` / `53ce4ce5…`, desktop 789, `pops_per_frame` 37 648.3,
+26 427 560 batches — byte-identical to `origin/main` alone on the same command**, which is `#238`'s
+movement and none of this ticket's (§4.6).
 
 ## 1. The commits, and what each was allowed
 
@@ -98,7 +102,8 @@ Six Release boots of `--frames 1400`, `pops_per_frame` 37 646.5 in every one:
 | three boots while the session was building | 7.50 / 7.37 / 7.75 | 7.00 / 6.63 / 7.38 | working (a browser and a build in flight) |
 | the first gate | 7.22 | 7.10 | loaded by the session |
 | the second gate | **6.86** | 6.47 | quiet (load average ~1) |
-| the third gate (this record's stamp) | 7.07 | 6.53 | quiet (~1) |
+| the third gate (before the merge) | 7.07 | 6.53 | quiet (~1) |
+| the merged tree, after `origin/main` | 7.04 | 6.55 | quiet (~1) |
 
 The budget is 7.00 ms and this box sits *at* it: the same command read 7.17 / 7.09 / 6.97 on the parent
 before, three pairs of one commit flip sign at this bar, and the ticket adds no line to the boot's path —
@@ -112,6 +117,18 @@ the frames (a witness socket opened beside the page received none at all while t
 is one page per process — the drawing area the geometry answers for is shared for the same reason, and
 `design/host-layer.md` §4 now says so — so this is recorded rather than fixed: a second page is a
 diagnostic, not a supported state, and a per-connection mailbox is the shape a multi-page V2 would need.
+
+### 4.6 The merge with `origin/main`: the disks, and one conflict
+`origin/main` gained `#234` (the spool and the two selectors — 2 685 lines over 33 files) and `#238` (the
+IKBD's reset window, whose bless moved both folds) while this ticket was in flight. The merge is one
+conflict: `Program.cs`'s `CommandSet`/`SeamSession` construction — theirs adds the spool to both, mine
+builds the session **per connection**, so the resolution is `new CommandSet(host, projections, rom, spool)`
+once and `new SeamSession(host, projections, commands, spool)` inside `/seam`. Everything else merged
+textually and was checked by hand: the page's `applyCommand` keeps the disks' branch and the sockets' branch
+above my audio, `ui/main.js` reads `HEADER 42` / version 2 with the disks' selectors intact, and
+`validate.sh` and the harness's `Program.cs` carry both tickets' rows. On the merged tree: `check-spool` 29,
+`check-disk` 57, `check-audio` 22, `check-seam` 13, `check-view` 90, `check-input-view` 45, `check-host-loop`
+24, `layers` 16 — and the boot pair equals `main`'s alone, quoted in the header.
 
 ## 5. What the session found beside the ticket
 
@@ -150,7 +167,8 @@ diagnostic, not a supported state, and a per-connection mailbox is the shape a m
 ## 7. The bar as it stands
 
 ```
-scripts/validate.sh — stamp runs/20261212T113730Z — every row green but G8 (§4.4)
+scripts/validate.sh — stamp runs/20261212T113730Z (before the merge) — every row green but G8 (§4.4)
+   the merged tree (7c76a4a) re-ran the rows it touches: see §4.6; the boot pair is main's alone
    build      Debug 0 warnings 0 errors, Release 0 warnings 0 errors
    audio      22    resampler  9    host-loop 24    seam 13    frame-rgba 11    frame-rect 11
    view       90    input-view 45   input-post 33   geometry 28
@@ -181,3 +199,27 @@ counter — with the machine's pair, `pops_per_frame`, `check-sound` and the fou
 - **A per-connection mailbox** *(V2, if pages are ever plural)*: §4.5.
 - **The disks** (`#234`, whose brief a sibling filed as `the-st-234-disks-v1.md`): the spool, the upload and
   the two selectors — and the next ticket the brief names.
+
+## 9. What the owner asked for next: the drives' own noise
+
+Asked in this session, beside the ticket: **the drive's mechanical sounds played at the right moments** —
+disk insert, disk eject, motor on, a head step. The shape, so the next session does not re-derive it:
+
+- **It is the host's, not the machine's.** The block is the PSG/DMA mix (ADR 0018 §1); a drive's motor and
+  head are *mechanics*, and a real ST's speaker never carried them. So the machine stays untouched: the
+  Emulator derives **events** from the drives' own state (motor on/off, a track change, a multi-track seek,
+  a disk appearing or disappearing) and the **page** plays sampled audio for them.
+- **The samples exist in the tree's reference checkout**, `steemsse-V4.2.0_R10/3rdparty/DriveSound/`
+  (`drive_startup.wav`, `drive_spin.wav`, `drive_click.wav`, `drive_seek.wav`, plus an `Epson SMD-480L` set
+  sampled by "Stefan jL"). `steem/floppy_drive.cpp` is the reference for the moments: `START` one-shot when
+  the motor comes on, `MOTOR` looped while it runs, `STEP` one-shot per track step (its volume scaled by the
+  step's size), `SEEK` looped through a multi-track seek.
+- **The licence is a decision, not a detail.** Steem SSE is GPLv3 and the-st is Apache-2.0; the samples
+  would sit in their own directory under the GPLv3 with a `NOTICE` entry, which is the arrangement the repo
+  already has with EmuTOS's images (a GPL asset shipped beside Apache code). The alternative is to
+  synthesize the four sounds in the Emulator — no third-party audio, deterministic, gradeable, and it would
+  sound like a drive rather than like an Epson SMD-480L. **The owner picks**; the session that lands it
+  records the choice here.
+- **The seam carries it as text, not as a third frame version**: a `drive-sound` message with the frame's
+  events (usually none), so the binary message keeps its one job.
+

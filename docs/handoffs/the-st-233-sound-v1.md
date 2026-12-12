@@ -3,15 +3,18 @@
 **Executed and closed.** Branch `233-sound`, five commits off `a0ee474`: the Emulator's sound seam, the
 host's wire and pump, the page, the harness row and the design's rows — then the record
 (`the-st-233-after-sound.md`). This file is the brief rewritten as the closing state; its readings were
-re-taken on `0258cc2`, and the gate below is that commit's.
+re-taken on `0258cc2` and again on the merged tree `7c76a4a`, and the gate below is that commit's.
 
 ```
-scripts/validate.sh — PASS — stamp runs/20261212T113730Z
+scripts/validate.sh — PASS but G8 — stamp runs/20261212T113730Z (the branch before the merge)
    build      Debug 0 warnings 0 errors, Release 0 warnings 0 errors
    audio      22    resampler  9    host-loop 24    seam 13    frame-rgba 11    frame-rect 11
    view       90    input-view 45   input-post 33   sound 112  reset 25         layers 16
-   boot (G5, G6, G3): the desktop at 786; digest a61f107a… / stream 17fb76c0…; pops_per_frame 37 646.5
-   G8         6.86 ms of a 7.00 ms budget (6.47 on the desktop) — a quiet box
+   spool      29    disk 57        host-reset 21   controllers 61   resolver 78
+   the merged tree (7c76a4a, origin/main's #234 and #238 in): every row above re-read green
+   boot --frames 1400 (Debug), merged: digest a92b5f47… / stream 53ce4ce5…, desktop 789, pops 37 648.3
+        — byte-identical to origin/main alone on the same command (#238 moved the folds, blessed)
+   G8         on this box's bar: 6.86 / 7.04 / 7.07 ms of a 7.00 ms budget — the owner's to read
 ```
 
 ## 1. What the tree hands you
@@ -34,10 +37,9 @@ scripts/validate.sh — PASS — stamp runs/20261212T113730Z
   nothing, so an idle desktop's PCM is zeros and the PSG's *audible* path needs a guest that plays sound.
 - **a per-connection mailbox** — V2, if pages are ever plural: the frame hand-off is one slot for the
   process, so a second page sees a fraction of the frames (record §4.5). V1 is one page per process.
-- **the disks** — `#234`, whose brief a sibling filed as `the-st-234-disks-v1.md`: the spool, the upload
-  and the two selectors. This ticket answers two things for it: the pump now carries a second half with
-  each frame (a spooled disk rides the same seam), and `disk-insert`/`disk-eject` still refuse by name in
-  `CommandSet.Run`.
+- **the disks landed** — `#234` (the spool, the upload, the two selectors) was merged into `origin/main`
+  while this ticket was in flight and is in this branch's merge (`7c76a4a`); `disk-insert`/`disk-eject` no
+  longer refuse, and `check-spool` 29 / `check-disk` 57 grade them on the merged tree.
 
 ## 3. The traps this ticket paid for
 
@@ -55,5 +57,6 @@ scripts/validate.sh — PASS — stamp runs/20261212T113730Z
    old one.** Two gate runs read `Debug build failed … 0.00 s` for that reason alone; `dotnet build-server
    shutdown` before the re-run, or the build rows red on a tree that compiles.
 
-**Next: `#234` (the disks),** with `#235` (M1 — the owner's look) the row only he can grade, and `#238`
-the IKBD's reset window. **The owner picks.**
+**Next: the sound of the drives** (the ticket the owner asked for on 2026-12-12: samples played at insert,
+eject, motor on and a head step — the record's §9 names the shape), with `#235` (M1 — the owner's look) the
+row only he can grade. **The owner picks.**

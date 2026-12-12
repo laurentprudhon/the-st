@@ -179,9 +179,9 @@ alpha 255 (§3).
   a property of one `AudioContext`: one `SeamSession` per connection, and the frame pump builds a
   `BlockResampler` at that session's rate, re-created when the rate changes. Two pages at 44 100 and 48 000 in
   one process are two steps and two counts — `check-audio`'s last row. What stays the process's is the machine,
-  the command set, and the *geometric* projections' drawing area (`AvailableWidth`/`AvailableHeight`), which is
-  the one shared reading two pages still contend for: V1's page is one page per process, and a second one moves
-  the first one's window.
+  the command set, the media spool (`#234`: one directory, whichever page uploads to it) and the *geometric*
+  projections' drawing area (`AvailableWidth`/`AvailableHeight`), which is the one shared reading two pages
+  still contend for: V1's page is one page per process, and a second one moves the first one's window.
 
 ## 5. The screen — the rule, as one function
 
