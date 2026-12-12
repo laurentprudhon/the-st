@@ -28,10 +28,11 @@ adds no source under `src/TheST.Machine`.
 The four WAVs are Steem SSE's (`3rdparty/DriveSound`, sampled by "Stefan jL"). Steem SSE is GPLv3, this
 repo is Apache-2.0, so they are shipped **as they are, under the GPLv3**, in their own directory with a
 `NOTICE` entry that says which licence governs them — the same arrangement the repo already has with
-EmuTOS's GPL images (aggregated, not relicensed). **The owner was asked and did not answer** (a form that
-timed out); the samples are in, and the alternative — synthesizing the four sounds in the Emulator, no
-third-party audio — is one file and no API change if he prefers it. The choice is recorded in the ticket and
-here so nobody re-decides it by accident.
+EmuTOS's GPL images (aggregated, not relicensed). **The owner approved it on 2026-12-12, in the session's
+own words: "ok with your call for steem's sound samples. and ok for the single source slider."** So the
+GPLv3 samples stay and the drives keep following the machine's one volume; the alternative — synthesizing
+the four sounds in the Emulator, no third-party audio — is one file and no API change, and it is a
+*decision to make*, not a defect to fix.
 
 ## 4. What was found beside it
 
