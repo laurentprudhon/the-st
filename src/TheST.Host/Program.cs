@@ -26,6 +26,7 @@ using Microsoft.AspNetCore.Http;
 using Microsoft.Extensions.FileProviders;
 using TheST.Emulator.Host;
 using TheST.Emulator.Input;
+using TheST.Emulator.Media;
 using TheST.Emulator.Seam;
 using TheST.Emulator.View;
 
@@ -72,11 +73,18 @@ internal static class Program
         string version = "the-st 0.1";
         string token = Convert.ToHexString(RandomNumberGenerator.GetBytes(16)).ToLowerInvariant();
 
+        // The spool (#234): a directory beside the binary — never under ui/, which the static middleware
+        // serves whole, and never a page's business. --store chooses another one.
+        string store = options.Store is { } chosen
+            ? Path.GetFullPath(chosen)
+            : Path.Combine(AppContext.BaseDirectory, "store");
+
         using var host = new MachineHost();
+        var spool = new SpoolStore(store);
         var projections = new ProjectionSource(
             host, new MachineIdentity(version, "1040 STE", Path.GetFileName(options.Image)));
-        var commands = new CommandSet(host, projections, rom);
-        var session = new SeamSession(host, projections, commands);
+        var commands = new CommandSet(host, projections, rom, spool);
+        var session = new SeamSession(host, projections, commands, spool);
 
         if (options.Layouts is { } layoutsPath && File.Exists(layoutsPath))
         {
@@ -198,6 +206,7 @@ internal static class Program
 
         Console.WriteLine($"{version} — `#231`: the machine is on, the page is served, and the token is the only gate");
         Console.WriteLine($"  image     {options.Image}");
+        Console.WriteLine($"  store     {spool.Directory} ({spool.Entries.Length} entr{(spool.Entries.Length == 1 ? "y" : "ies")})");
         Console.WriteLine($"  monitor   {MachineIdentity.MonitorName(host.Monitor)} " +
                           $"({host.FrameTicks} ticks, {host.FramePeriodMs:F3} ms a frame)");
         Console.WriteLine($"  token     {token}");
@@ -558,6 +567,7 @@ internal sealed record Options(
     string Image,
     FrameMonitor Monitor,
     string? Layouts,
+    string? Store,
     bool Help)
 {
     internal static Options Parse(string[] args)
@@ -566,6 +576,7 @@ internal sealed record Options(
         string image = "roms/emutos-1.4/etos256uk.img";
         var monitor = FrameMonitor.Colour;
         string? layouts = "research/keyboard-layouts.json";
+        string? store = null;
         bool help = false;
 
         for (int index = 0; index < args.Length; index++)
@@ -589,6 +600,9 @@ internal sealed record Options(
                 case "--layouts":
                     layouts = Next(args, ref index);
                     break;
+                case "--store":
+                    store = Next(args, ref index);
+                    break;
                 case "-h":
                 case "--help":
                     help = true;
@@ -598,7 +612,7 @@ internal sealed record Options(
             }
         }
 
-        return new Options(port, image, monitor, layouts, help);
+        return new Options(port, image, monitor, layouts, store, help);
     }
 
     static string Next(string[] args, ref int index)
@@ -618,13 +632,15 @@ internal sealed record Options(
             the-st — the emulator, its page, and the token that gates it (#231, ADR 0020)
 
             usage: the-st [--port 8080] [--image PATH] [--monitor colour|mono]
-                          [--layouts PATH]
+                          [--layouts PATH] [--store DIR]
 
               --port      the port to listen on, on 0.0.0.0 (default 8080)
               --image     the boot image (default roms/emutos-1.4/etos256uk.img, ADR 0010)
               --monitor   the tube plugged in: colour (SC1224) or mono (SM124)
               --layouts   the keyboard tables, for the page's keyboard panel
                           (default research/keyboard-layouts.json)
+              --store     the spool the page's disk images live in — a directory beside
+                          the binary by default, never under ui/ (#234)
 
             The server prints one URL per address with a random token. A request without the token is
             refused before it reaches any verb; the first one that carries it earns a cookie.

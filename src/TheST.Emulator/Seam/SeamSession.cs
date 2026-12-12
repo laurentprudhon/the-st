@@ -1,6 +1,7 @@
 using System.Collections.Immutable;
 using TheST.Emulator.Host;
 using TheST.Emulator.Input;
+using TheST.Emulator.Media;
 
 namespace TheST.Emulator.Seam;
 
@@ -19,15 +20,17 @@ public sealed class SeamSession
     readonly MachineHost _host;
     readonly ProjectionSource _projections;
     readonly CommandSet _commands;
+    readonly SpoolStore? _spool;
 
     /// <summary>The pointer's carried fractions, one an axis — the session's, because they span events.</summary>
     readonly PointerAccumulator _pointer = new();
 
-    public SeamSession(MachineHost host, ProjectionSource projections, CommandSet commands)
+    public SeamSession(MachineHost host, ProjectionSource projections, CommandSet commands, SpoolStore? spool = null)
     {
         _host = host;
         _projections = projections;
         _commands = commands;
+        _spool = spool ?? commands.Spool;
     }
 
     /// <summary>The machine, for the four acting paths below; null when the machine is off.</summary>
@@ -69,6 +72,7 @@ public sealed class SeamSession
             SeamType.Post => Post(request),
             SeamType.Projection => Projection(request),
             SeamType.Command => Command(request),
+            SeamType.Upload => Upload(request),
             _ => [WireMessage.Text(new SeamText(SeamType.Error, Error: $"'{SeamText.NameOf(request.Type)}' is the server's, not the page's"))]
         };
     }
@@ -327,6 +331,43 @@ public sealed class SeamSession
         }
 
         return [WireMessage.Text(new SeamText(SeamType.ProjectionAnswer, Id: request.Id, Kind: kind, Value: value))];
+    }
+
+    /// <summary>
+    /// One chunk of an upload (`design/host-layer.md` §9, #234): the seam's one insert path, because the
+    /// WASM build has no filesystem. The bytes are base64 in a text message — the seam has no page →
+    /// server binary message, and breaking that rule to save a quarter of a 720 KiB transfer is the
+    /// exception a later panel extends into a second protocol. Every answer is an <c>upload-ack</c>; a
+    /// refusal is an ack carrying the sentence, never a dropped message.
+    /// </summary>
+    ImmutableArray<WireMessage> Upload(SeamText request)
+    {
+        if (_spool is null)
+        {
+            return
+            [
+                WireMessage.Text(new SeamText(
+                    SeamType.UploadAck, Id: request.Id,
+                    Error: "upload: this seam has no store"))
+            ];
+        }
+
+        UploadAnswer answer = _spool.Accept(
+            request.Id, request.Name, request.Offset, request.Total, request.Data);
+
+        return
+        [
+            WireMessage.Text(new SeamText(
+                SeamType.UploadAck,
+                Id: answer.Id,
+                Received: answer.Received,
+                Complete: answer.Complete,
+                Error: answer.Error,
+                Hash: answer.Entry?.Id,
+                Bytes: answer.Entry?.Bytes ?? 0,
+                Format: answer.Entry?.Format,
+                Name: answer.Entry?.Name))
+        ];
     }
 
     ImmutableArray<WireMessage> Command(SeamText request)

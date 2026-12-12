@@ -186,7 +186,7 @@ internal static class DiskChecks
             .MoveB(0x07, 0xFF8800)       // select the PSG's register 7: the port directions
             .MoveB(0xFF, 0xFF8802)       // both ports outputs
             .MoveB(0x0E, 0xFF8800)       // register 14: port A's data
-            .MoveB(0xBC, 0xFF8802)       // bit 1 low = drive A selected, bit 0 high = side 0 (IOA0 is active low)
+            .MoveB(0xBC, 0xFF8802)       // bit 1 low = drive A selected, bit 0 low = side 1 (IOA0 is active low)
             .Stop();
         bench.Run(Second);
 
@@ -259,7 +259,7 @@ internal static class DiskChecks
             .MoveB(0x07, 0xFF8800)
             .MoveB(0xFF, 0xFF8802)
             .MoveB(0x0E, 0xFF8800)
-            .MoveB(0xBC, 0xFF8802)       // drive A, side 0 (bit 0 high)
+            .MoveB(0xBC, 0xFF8802)       // drive A, side 1 (bit 0 low)
             .MoveW(0x0000, 0xFF8606)     // the FDC's command register
             .MoveB(0x08, 0xFF8604)       // Restore, h = 1 (no spin-up wait)
             .Stop();
@@ -307,7 +307,7 @@ internal static class DiskChecks
             .MoveB(0x07, 0xFF8800)
             .MoveB(0xFF, 0xFF8802)
             .MoveB(0x0E, 0xFF8800)
-            .MoveB(0xBC, 0xFF8802)       // drive A selected, side 0
+            .MoveB(0xBC, 0xFF8802)       // drive A selected, side 1
             .MoveW(0x0008, 0xFF8606)     // HDCS: the device window is the ACSI port
             .MoveB(0x0000, 0xFF8604)     // TEST UNIT READY's first CDB byte
             .MoveB(0x0080, 0xFF8604)     // and a Read Sector opcode, if it ever reached the FDC
@@ -335,7 +335,7 @@ internal static class DiskChecks
             .MoveB(0x07, 0xFF8800)
             .MoveB(0xFF, 0xFF8802)
             .MoveB(0x0E, 0xFF8800)
-            .MoveB(0xBC, 0xFF8802)       // drive A on the board's selects, side 0 (bit 0 high)
+            .MoveB(0xBC, 0xFF8802)       // drive A on the board's selects, side 1 (bit 0 low)
             .Stop();
         requesting.Run(Second);
         var rdisk = requesting.Machine.Disk;
@@ -366,7 +366,7 @@ internal static class DiskChecks
             .MoveB(0x07, 0xFF8800)
             .MoveB(0xFF, 0xFF8802)
             .MoveB(0x0E, 0xFF8800)
-            .MoveB(0xBC, 0xFF8802)
+            .MoveB(0xBC, 0xFF8802)      // drive A, side 1 (bit 0 low is the side select)
             .MoveW(0x0008, 0xFF8606)     // HDCS
             .MoveB(0x0080, 0xFF8604)     // the byte, with the port selected
             .MoveW(0x0000, 0xFF8606)     // FDCS: the FDC's command register
@@ -395,7 +395,7 @@ internal static class DiskChecks
             .MoveB(0x07, 0xFF8800)
             .MoveB(0xFF, 0xFF8802)
             .MoveB(0x0E, 0xFF8800)
-            .MoveB(0xBC, 0xFF8802)       // drive A, side 0 (bit 0 high)
+            .MoveB(0xBC, 0xFF8802)       // drive A, side 1 (bit 0 low)
             .MoveB(0x00, 0xFF860D)       // DMA pointer $080000: low, mid, high
             .MoveB(0x00, 0xFF860B)
             .MoveB(0x08, 0xFF8609)
@@ -519,7 +519,7 @@ internal static class DiskChecks
             .MoveB(0x07, 0xFF8800)
             .MoveB(0xFF, 0xFF8802)
             .MoveB(0x0E, 0xFF8800)
-            .MoveB(0xBC, 0xFF8802)       // drive A, side 0 (bit 0 high)
+            .MoveB(0xBC, 0xFF8802)       // drive A, side 1 (bit 0 low)
             .MoveB(0x00, 0xFF860D)       // DMA pointer $080000: low, mid, high
             .MoveB(0x00, 0xFF860B)
             .MoveB(0x08, 0xFF8609)
@@ -590,7 +590,7 @@ internal static class DiskChecks
             .MoveB(0x07, 0xFF8800)
             .MoveB(0xFF, 0xFF8802)
             .MoveB(0x0E, 0xFF8800)
-            .MoveB(0xBC, 0xFF8802)
+            .MoveB(0xBC, 0xFF8802)      // drive A, side 1 (bit 0 low is the side select)
             .MoveB(0x00, 0xFF860D)
             .MoveB(0x00, 0xFF860B)
             .MoveB(0x08, 0xFF8609)
@@ -637,7 +637,7 @@ internal static class DiskChecks
             .MoveB(0x07, 0xFF8800)
             .MoveB(0xFF, 0xFF8802)
             .MoveB(0x0E, 0xFF8800)
-            .MoveB(0xBC, 0xFF8802)       // drive A, side 0 (bit 0 high)
+            .MoveB(0xBC, 0xFF8802)       // drive A, side 1 (bit 0 low)
             .MoveB(0x00, 0xFF860D)       // DMA pointer $080000
             .MoveB(0x00, 0xFF860B)
             .MoveB(0x08, 0xFF8609)
@@ -681,7 +681,7 @@ internal static class DiskChecks
             .MoveB(0x07, 0xFF8800)
             .MoveB(0xFF, 0xFF8802)
             .MoveB(0x0E, 0xFF8800)
-            .MoveB(0xBC, 0xFF8802)
+            .MoveB(0xBC, 0xFF8802)      // drive A, side 1 (bit 0 low is the side select)
             .MoveB(0x00, 0xFF860D)       // DMA pointer $090000
             .MoveB(0x00, 0xFF860B)
             .MoveB(0x09, 0xFF8609)
@@ -722,7 +722,7 @@ internal static class DiskChecks
             .MoveB(0x07, 0xFF8800)
             .MoveB(0xFF, 0xFF8802)
             .MoveB(0x0E, 0xFF8800)
-            .MoveB(0xBC, 0xFF8802)
+            .MoveB(0xBC, 0xFF8802)      // drive A, side 1 (bit 0 low is the side select)
             .MoveB(0x00, 0xFF860D)
             .MoveB(0x00, 0xFF860B)
             .MoveB(0x08, 0xFF8609)
@@ -761,7 +761,7 @@ internal static class DiskChecks
             .MoveB(0x07, 0xFF8800)
             .MoveB(0xFF, 0xFF8802)
             .MoveB(0x0E, 0xFF8800)
-            .MoveB(0xBC, 0xFF8802)
+            .MoveB(0xBC, 0xFF8802)      // drive A, side 1 (bit 0 low is the side select)
             .MoveB(0x00, 0xFF860D)
             .MoveB(0x00, 0xFF860B)
             .MoveB(0x08, 0xFF8609)
@@ -789,7 +789,7 @@ internal static class DiskChecks
             .MoveB(0x07, 0xFF8800)
             .MoveB(0xFF, 0xFF8802)
             .MoveB(0x0E, 0xFF8800)
-            .MoveB(0xBC, 0xFF8802)
+            .MoveB(0xBC, 0xFF8802)      // drive A, side 1 (bit 0 low is the side select)
             .MoveB(0x00, 0xFF860D)
             .MoveB(0x00, 0xFF860B)
             .MoveB(0x09, 0xFF8609)
@@ -835,7 +835,7 @@ internal static class DiskChecks
             .MoveB(0x07, 0xFF8800)
             .MoveB(0xFF, 0xFF8802)
             .MoveB(0x0E, 0xFF8800)
-            .MoveB(0xBC, 0xFF8802)
+            .MoveB(0xBC, 0xFF8802)      // drive A, side 1 (bit 0 low is the side select)
             .MoveW(0x0000, 0xFF8606)
             .MoveB(0x80, 0xFF8604)       // Read Sector against an empty drive
             .Stop();

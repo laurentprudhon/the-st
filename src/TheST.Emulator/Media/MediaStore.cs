@@ -74,6 +74,14 @@ public interface IMediaStore
 
     /// <summary>Flush the source's pending sector writes; called on eject and on exit.</summary>
     void Flush();
+
+    /// <summary>
+    /// Bring the file up to the media as it now stands — the sectors the drive wrote since the mount.
+    /// The Machine never names a store, so nothing tells the store a sector was written: the host calls
+    /// this when the disk leaves the drive (eject, a swap, the console's shutdown), and <see cref="Flush"/>
+    /// puts the result in the file.
+    /// </summary>
+    void Sync(DiskMedia media);
 }
 
 /// <summary>
@@ -86,6 +94,7 @@ public sealed class MediaStore : IMediaStore
     readonly Dictionary<(int Track, int Side, int Sector), SectorSite> _sites = new();
     readonly string _sidecar;
     readonly DiskMedia _media;
+    readonly ulong _version;
     bool _dirty;
     bool _protected;
 
@@ -94,6 +103,7 @@ public sealed class MediaStore : IMediaStore
         SourcePath = path;
         Format = format;
         _media = media;
+        _version = media.Version;
         _buffer = (byte[])source.Clone();
         _sidecar = path + ".wpt";
         Persistent = DirectoryAcceptsWrite(System.IO.Path.GetDirectoryName(System.IO.Path.GetFullPath(path))!);
@@ -186,6 +196,77 @@ public sealed class MediaStore : IMediaStore
         StxWriter.Write(_media, target);
         WriteSidecar(target + ".wpt", _protected);
         return new WriteBackResult(WriteBackKind.NewFile, target, _media.Version);
+    }
+
+    /// <summary>
+    /// The file follows the media: every sector the reader recorded a site for is compared with the
+    /// media's own payload there, and the ones the drive changed are patched into the source's copy.
+    ///
+    /// <para><b>One teachable rule: the store's file moves at the drive's boundaries, not per write.</b>
+    /// The Machine never names a store, so nothing tells the store a sector was written — the host syncs
+    /// the media against the source when the disk leaves the drive (an eject, a swap, the shutdown), and
+    /// <see cref="Flush"/> is what puts the result in the file.</para>
+    /// </summary>
+    public void Sync(DiskMedia media)
+    {
+        if (!Persistent)
+        {
+            return;                    // session-only: the media holds it, no file will
+        }
+
+        if (Format == ImageFormat.Msa)
+        {
+            // An RLE stream has no site to patch; the whole file is re-encoded from the media on Flush,
+            // so any write at all means the stream is stale.
+            if (media.Version != _version)
+            {
+                _dirty = true;
+            }
+
+            return;
+        }
+
+        foreach (var site in _sites.Values)
+        {
+            var map = media.GetTrack(site.Track, site.Side);
+            if (map is null)
+            {
+                continue;
+            }
+
+            var payload = TrackAssembler.Payload(map, site.Sector);
+            if (payload.Length != DiskLayout.DataBytes)
+            {
+                continue;
+            }
+
+            if (Differs(site.Offset, payload))
+            {
+                Patch(site.Offset, payload);
+                _dirty = true;
+            }
+
+            if (site.Mirror >= 0 && Differs(site.Mirror, payload))
+            {
+                Patch(site.Mirror, payload);
+                _dirty = true;
+            }
+        }
+    }
+
+    /// <summary>Whether the source's copy differs from the media's payload at one site.</summary>
+    bool Differs(long offset, ReadOnlySpan<byte> data)
+    {
+        for (int index = 0; index < data.Length; index++)
+        {
+            long at = offset + index;
+            if (at < 0 || at >= _buffer.Length || _buffer[at] != data[index])
+            {
+                return true;
+            }
+        }
+
+        return false;
     }
 
     public void Flush()

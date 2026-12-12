@@ -117,8 +117,15 @@ button:disabled, select:disabled { opacity: 0.4; cursor: default; }
 }
 
 .drive h3 { margin: 0 0 6px; font-size: 11px; letter-spacing: 0.1em; color: var(--dim); text-transform: uppercase; }
-.drive .disk { margin: 0; color: var(--ink); }
+.drive .disk { margin: 6px 0 0; color: var(--ink); }
 .drive .disk.empty { color: var(--dim); font-style: italic; }
+.drive select, .upload input { width: 100%; font: inherit; }
+
+/* ---- the spool: pick a file, list it, mount it (#234) ------------------------------------- */
+
+.upload { font-size: 11px; letter-spacing: 0.04em; color: var(--dim); text-transform: uppercase; }
+.upload-line { margin: 0; min-height: 1em; font-size: 11px; color: var(--dim); }
+.upload-line.failed { color: var(--bad, #e06c75); }
 
 /* ---- the keyboard table ------------------------------------------------------------------- */
 

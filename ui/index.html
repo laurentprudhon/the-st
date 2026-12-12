@@ -44,12 +44,18 @@
       <div id="waiting">waiting for the machine…</div>
     </div>
     <aside id="drives">
+      <label class="upload">add a disk
+        <input id="disk-file" type="file" accept=".st,.msa,.dim,.stx,.stt">
+      </label>
+      <p id="upload-line" class="upload-line"></p>
       <section class="drive" data-drive="0">
         <h3>drive A</h3>
+        <select class="insert" data-drive="0" title="the store's disks — inserting mounts one in drive A"></select>
         <p class="disk">empty</p>
       </section>
       <section class="drive" data-drive="1">
         <h3>drive B</h3>
+        <select class="insert" data-drive="1" title="the store's disks — inserting mounts one in drive B"></select>
         <p class="disk">empty</p>
       </section>
     </aside>

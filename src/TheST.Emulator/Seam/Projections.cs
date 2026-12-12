@@ -3,6 +3,7 @@ using System.Collections.Immutable;
 using System.Text.Json;
 using TheST.Emulator.Host;
 using TheST.Emulator.Input;
+using TheST.Emulator.Media;
 using TheST.Emulator.View;
 
 namespace TheST.Emulator.Seam;
@@ -52,6 +53,12 @@ public sealed class ProjectionSource
     public KeyResolver? Keyboard { get; set; }
 
     /// <summary>
+    /// The spool the disks arrive through (#234) — <see langword="null"/> in a shell with no filesystem,
+    /// where <c>store</c> then answers an empty listing rather than refusing.
+    /// </summary>
+    public SpoolStore? Spool { get; set; }
+
+    /// <summary>
     /// The window §5 sizes for the page's drawing area at the machine's raster and tube — the one function
     /// `screen-geometry` answers and the one the pointer's scale divides by, so the two cannot disagree
     /// about the zoom.
@@ -61,7 +68,7 @@ public sealed class ProjectionSource
 
     /// <summary>The kinds this seam answers, in the order the page asks for them.</summary>
     public static ImmutableArray<string> Kinds { get; } =
-        ["screen-geometry", "machine-identity", "status", "drive-views", "keyboard-table"];
+        ["screen-geometry", "machine-identity", "status", "drive-views", "keyboard-table", "store"];
 
     /// <summary>
     /// The projection's JSON, or <see langword="null"/> when the kind is not one this seam knows — the
@@ -74,6 +81,7 @@ public sealed class ProjectionSource
         "status" => StatusJson(),
         "drive-views" => DriveViewsJson(),
         "keyboard-table" => KeyboardJson(),
+        "store" => StoreJson(),
         _ => null
     };
 
@@ -203,6 +211,83 @@ public sealed class ProjectionSource
 
             writer.WriteEndArray();
         });
+    }
+
+    /// <summary>
+    /// The spool's listing (V1's two selectors' menu, `design/host-layer.md` §9): one row per file the
+    /// store holds — its content hash, its display name, its size, its format, and which drive holds it
+    /// — or, for a file the loader cannot read, the loader's own sentence in <c>error</c>.
+    ///
+    /// <para><b>One teachable rule: the store projection's input is the directory.</b> Every other
+    /// projection answers from a machine instant; this one answers from the spool, so it re-reads the
+    /// listing at the ask — no page and no shell caches what the store holds, and a write-back's new
+    /// <c>.stx</c> appears because it is a file, not because a verb remembered to say so. It mutates no
+    /// machine and reads no clock, and <b>no row carries a path</b>: the id is the handle (ADR 0016).</para>
+    /// </summary>
+    public string StoreJson()
+    {
+        SpoolStore? spool = Spool;
+        spool?.Refresh();
+
+        return Write(writer =>
+        {
+            writer.WriteString("format", "the-st/store/1");
+            writer.WriteNumber("maxBytes", SpoolStore.MaxImageBytes);
+            writer.WriteNumber("chunkBytes", SpoolStore.ChunkBytes);
+            writer.WriteStartArray("entries");
+            foreach (SpoolEntry entry in spool?.Entries ?? ImmutableArray<SpoolEntry>.Empty)
+            {
+                writer.WriteStartObject();
+                if (entry.Readable)
+                {
+                    writer.WriteString("id", entry.Id);
+                    writer.WriteString("handle", entry.Handle);
+                    writer.WriteString("format", entry.Format);
+                }
+                else
+                {
+                    writer.WriteNull("id");
+                    writer.WriteNull("handle");
+                    writer.WriteNull("format");
+                }
+
+                writer.WriteString("name", entry.Name);
+                writer.WriteNumber("bytes", entry.Bytes);
+
+                int held = HeldBy(entry);
+                if (held >= 0)
+                {
+                    writer.WriteNumber("insertedIn", held);
+                }
+                else
+                {
+                    writer.WriteNull("insertedIn");
+                }
+
+                if (entry.Error is { } error)
+                {
+                    writer.WriteString("error", error);
+                }
+
+                writer.WriteEndObject();
+            }
+
+            writer.WriteEndArray();
+        });
+    }
+
+    /// <summary>Which drive holds this entry, or −1 — the drive's store's own source is the answer.</summary>
+    int HeldBy(SpoolEntry entry)
+    {
+        for (int drive = 0; drive < 2; drive++)
+        {
+            if (string.Equals(_host.StorePathOf(drive), entry.Path, StringComparison.Ordinal))
+            {
+                return drive;
+            }
+        }
+
+        return -1;
     }
 
     /// <summary>
