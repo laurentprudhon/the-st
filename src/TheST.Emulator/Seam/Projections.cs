@@ -116,6 +116,10 @@ public sealed class ProjectionSource
         return Write(writer =>
         {
             writer.WriteString("raster", MachineIdentity.RasterName(window.Raster));
+            // the period is a function of the raster the window was built for (#279): the page draws the
+            // frame cell's percentage against it, so the projection that says how to crop the picture must
+            // say how long one of its frames lasts — the same function `check-geometry` grades.
+            writer.WriteNumber("framePeriodMs", Math.Round(ScreenGeometry.FramePeriodMs(window.Raster), 4));
             writer.WriteString("mode", FrameModes.NameOf(_host.Mode));
             writer.WriteString("monitor", MachineIdentity.MonitorName(window.Monitor));
             writer.WriteNumber("rowRepeat", window.RowRepeat);
