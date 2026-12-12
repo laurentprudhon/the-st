@@ -163,7 +163,7 @@ that loads or executes 6301 code.
 |---|---|
 | **shipped (the compatibility floor)** | the ACIA as a part (§2), the ROM's program as the C# of this section, both packet families, the two buffers (§4), the byte pacing (§2), the scan (§5.2) |
 | **stubbed, and how** | `$20`/`$21`/`$22` answer **nothing** — there is no RAM to read and no code to run, and silence is the protocol's own failure mode (§4.4), not a fabricated zero |
-| **left behind as model choices** | the column period K1, the reset window's length K4 and the floating-line question K3 — §5, each with its probe in the register |
+| **left behind as model choices** | the column period K1 and the floating-line question K3 — §5, each with its probe in the register. The reset window's length (K4) was one of these and is settled (#238) |
 
 **Licence position, said plainly.** The project is **Apache-2.0** (`LICENSE`; the GPL-3 text the tree
 carried until 2026-12-01 is corrected in the README's Licence section and in `NOTICE`), so two facts follow
@@ -230,12 +230,20 @@ the reason it is worth modelling at all.
 Each value lands in `design/emulator-limitations.md` §7 as a dated **model choice**, never as a hardware
 fact, with the probe that would settle it.
 
-### 5.1 The reset answer's latency — one character
+### 5.1 The reset answer's latency — the boot timer's 502 000 cycles
+
+> **Ruling — 2026-12-11 (#238): the one-character window was a shortcut, and the machine now has the
+> timer.** The paragraph below is what this section said until #238, kept because its reasoning is the
+> ticket's subject; the model now waits `IKBD_RESET_CYCLES` like the reference (§5.3 carries the ruling and
+> what moved with it).
 
 The protocol allows 300 ms; EmuTOS waits in 300 ms steps and then drains 5 ms (`bios/ikbd.c:1041-1053`).
-The transcription carries the self-test's *structure* but not its instruction count, so the value is derived from the model itself: **the reply
-queues behind one character** (§2), ≈1.3 ms. Nothing in a boot can tell that apart from Hatari's 63 ms; a
-program that measured the handshake could, and no title in the corpus does.
+The transcription carried the self-test's *structure* but not its instruction count, so the value was
+derived from the model itself: **the reply queued behind one character** (§2), ≈1.3 ms — and the claim that
+"nothing in a boot can tell that apart from Hatari's 63 ms" was half right: the *boot* cannot see the
+*window*, but it does wait for the greeting, so the 63 ms it was missing came off the boot's own length
+(#238 measured it: the desktop arrives at frame 789, not 786). A program that measured the handshake was
+never the only witness.
 
 ### 5.2 The matrix and its scan — modelled, because the code is the teaching artefact
 
@@ -336,15 +344,18 @@ oracle — on the owner's instruction, with the ROM's own scan walk and the port
 and Hatari silent rather than dissenting. The cost is one 120-byte table, a Gray decoder and 454 self-wakes a
 frame; the gain is that the keyboard, the pointer and the joystick are a machine the reader can follow.
 
-### 5.3 The reset window (K4) — modelled, as two latches inside the reset's own window
+### 5.3 The reset window (K4) — modelled, as two latches inside the boot timer's window
 
 > **Ruling — owner, 2026-12-01, on this ticket's question 4**: *"model it"*, after the check of §5.5 showed
-> that Hatari does not implement four special cases but a general rule.
+> that Hatari does not implement four special cases but a general rule. **Ruling — 2026-12-11 (#238): the
+> window is the boot timer's**, 502 000 cycles, not one character; §5.1 carries the change and what moved
+> with it.
 
-What the model does, in Hatari's shape and with our own window:
+What the model does, in Hatari's shape and with Hatari's window:
 
-- the window is **the reset's own**: it opens when `$80 $01` is consumed and closes when `$F1` leaves —
-  §5.1's one character, not Hatari's 502 000 cycles;
+- the window is **the boot timer's**: it opens when the boot state is entered (`$80 $01`, or the `/RESET`
+  pin) and closes 502 000 cycles later — the same instant `$F1` leaves (`ikbd.c:617`, `:637-651`). Nothing
+  leaves the IKBD before then (`QueueReport` refuses and counts, `:1022`);
 - **`$08` inside the window** latches *mouse was enabled during the reset*;
 - **`$12` inside the window** latches *mouse was disabled during the reset*; with `$14`/`$1A` in the same
   window the two together mean *both reporting modes were turned off during the reset* — and the firmware
@@ -357,21 +368,18 @@ What it costs: two booleans and the packet selector's reading of them — fiftee
 one `if`. What it buys: *Barbarian* and *Hammerfist* (Hatari's two named cases, `ikbd.c:167-174`) get the
 reports the real machine gives them rather than silence.
 
-**The coupling this ruling creates, written down so it is not discovered as a bug.** The window's *length*
-on real hardware is K4 and still open, and ours is now inherited from §5.1's one-character answer to a
-different question. A title that writes its mouse command later than 1.28 ms after the reset would be
-caught by Hatari (63 ms) and missed here. So the register carries **two rows**, not one: the quirk
-(`modelled, on Hatari's T3 rule`) and the window's length (`open`, probe: a real machine with a timer
-between `$80 $01` and `$08`, sweeping the delay until the quirk stops firing). The second row is what says
-whether our window is short or Hatari's is long.
+**The coupling, and how #238 closed it.** Until #238 the window's length was inherited from §5.1's
+one-character answer to a different question, and a title writing its mouse command later than 1.28 ms after
+the reset was caught by Hatari (63 ms) and missed here. The register carried two rows for it — the quirk and
+the length — and the second is now `settled` at `IKBD_RESET_CYCLES`: the reference has one timer, not a
+guess, and this tree runs it.
 
-> **Measured — 2026-12-02 (#147).** The two latches are built (`$08`'s `_mouseEnabledInWindow`, the
-> both-disabled rule), and the window's **reach is the reset's own instant**: `$F1` is queued and handed to
-> the ACIA in the same pass, so a wire byte — 1.28 ms behind its write — can never land inside it. The
-> check drives the two latches through the command sink at that instant, and says so; the quirk is therefore
-> reachable by a program only if its `$08` is already in the command buffer when the reset lands. That is
-> the price of §5.1's answer, not a defect of the latches, and K4's row is what would shorten or lengthen
-> it.
+> **Measured — 2026-12-02 (#147), superseded by #238.** The latches are built (`$08`'s
+> `_mouseEnabledInWindow`, the both-disabled rule). The window's reach *then* was the reset's own instant —
+> `$F1` queued and handed to the ACIA in the same pass — so a wire byte could never land inside it and the
+> quirk was reachable only through the command sink. #238 replaced that window with the timer, and the rows
+> now drive both sides of it: a `$08`/`$12`/`$14` inside 62.75 ms fires the quirk, the same command after it
+> does not (`check-controllers` rows 25–26 run at `armed + Window + 1`).
 
 ### 5.4 The machine's time-of-day clock — modelled
 
@@ -388,7 +396,7 @@ recollection; the labels are the study's.
 | value | what Hatari does | where | verdict |
 |---|---|---|---|
 | **the model's shape** | a **protocol-level high-level model**: its own header says *"Due to lack of real HD6301 emulation, those commands are handled by functionally equivalent code"* | `ikbd.c:1-30` | **disagrees by instruction**: the owner's second word of the day takes the *code* from the ROM's structure instead (§3). Steem carries both extremes — a high-level model (`ikbd.cpp`) and a real core with the ROM image (`3rdparty/6301`) — which is why the choice could be made on cost rather than on availability. |
-| the reset answer's latency | waits `IKBD_RESET_CYCLES` = **502 000** 68000 cycles (≈62.8 ms) after the command, then sends `IKBD_ROM_VERSION` = `$F1` with a `IKBD_Delay_Random(0, 3000)` jitter; bytes the model's own producers try to send during the window are **dropped** | `:108`, `:637-651`, `:1022-1028` | **agrees in shape, disagrees in value**: Hatari models the self-test the ruling removes, and its 502 000 is its own choice (the comment dates it, it does not measure it). Our one character stands; the row is a model choice on both sides, and the divergence is *ours is derived from the model, theirs from the ROM's test*. |
+| the reset answer's latency | waits `IKBD_RESET_CYCLES` = **502 000** 68000 cycles (≈62.8 ms) after the command, then sends `IKBD_ROM_VERSION` = `$F1` with a `IKBD_Delay_Random(0, 3000)` jitter; bytes the model's own producers try to send during the window are **dropped** | `:108`, `:617`, `:637-651`, `:1022-1028` | **agrees since #238** — the 502 000 is adopted as the window and the greeting's date, and the drop-during-the-window rule with it. What stays ours: the jitter is not modelled (one exact instant instead of 0–3 000 random cycles), and the self-test is a *structure* in our transcription rather than a cycle count. |
 | the matrix scan and the port lines | **no scan at all**: `IKBD_PressSTKey` writes the scancode into the output ring on the host event, the mouse is accumulated deltas (`IKBD_SendRelMousePacket`), and the only "debounce" in the file is a fast-forward helper for key repeat | `:1743-1765`, `:1384-1450`, `:2834-2866` | **disagrees, deliberately** (§5.2): the owner's instruction of 2026-12-01 puts the matrix walk, the quadrature decode and the port's own lines in the model where the oracle has none. Two of Hatari's behaviours are copied anyway: joystick-monitoring mode **suppresses key reports** (`:1746`), and a press that finds no room in the ring is dropped rather than held (`:1757`). |
 | the reset window (K4) | **modelled as two latches inside a window**, not as the four pairs — see §5.3 | `:596`, `:637-651`, `:1822-1848`, `:1960-1968` | **disagrees**, and the disagreement is worth a ruling: Hatari has a *general rule* (both-disabled-during-reset → both re-enabled), so "invent a rule from four observations" no longer describes the choice. |
 | the time-of-day clock | **modelled**: `Clock[6]` as packed BCD, `$1B` takes six bytes and ignores a non-BCD one, `$1C` answers `$FC` + six, the clock is **cleared on a cold reset and kept on a warm one**, and it **does not tick until month ≠ 0** | `:204-205`, `:247-248`, `:319-322`, `:533-560`, `:1100-1195`, `:2384-2460` | **agrees on the shape**, and adds three facts the study did not have, all copied into our model as `T3`: the month guard, "cold clears / warm keeps", and the tick's own carrier — Hatari accumulates `Clock_micro` per VBL (`:1138-1143`), which is its approximation of the part's 1 ms output compare; ours is arithmetic on the machine's clock, which is the same value without the approximation. |
@@ -646,8 +654,9 @@ needs the FIFO, the leaf or a second wake shape.
   reconstruction's (`research/keyboard-layouts.md` [121], `bios/chardev.S`), and the protocol shape it must
   satisfy is the one §3–§5 model. A typed-at-desktop check runs on EmuTOS, the shipped image; a check on a
   TOS image is a second row, not a second design.
-- **K1, K3, K4's remains** — the register's rows, with their probes, unchanged. K1's is now the scan's own
+- **K1 and K3's remains** — the register's rows, with their probes, unchanged. K1's is now the scan's own
   constant: the column period is the column block's 44 µs, which is derived, and a scope on `DR1` replaces it.
+  K4 is no longer here: #238 settled the window on the reference's own timer.
 - **Where the loader lives** — §6's contract is this document's; the loader itself is the ticket that
   builds it.
 - **The mouse's mechanics and the ball** — the host's counts are the ball (ADR 0017 §3.4); the wheels, slotted
@@ -662,8 +671,8 @@ needs the FIFO, the leaf or a second wake shape.
 | a title in the validation ladder that loads or executes 6301 code (`$20`/`$22`) | §3's shape: the transcription cannot answer, and the 6801 core of #143 (or a user-supplied ROM in it) becomes the only way |
 | **a pointer that loses counts at the guide's own tracking rate** — 2 000 counts/s, 10 in/s — in a run the check can repeat | §5.2's cadence: the decoder or the column period is wrong, and the 11-samples-a-count margin is the first number to re-derive |
 | the scan's 120-cell table disagreeing with Hatari's named keys at any cell | §5.2's table — a transcription error, and the cross-check is the reason it is a failure rather than a warning |
-| a title that depends on the six known reset-window pairs | §5.3 — the quirk has to be modelled, and K4's rule has to be settled first |
-| a program that measures the reset handshake | §5.1 — the one-character latency becomes observable and the value has to be argued from hardware |
+| a title that depends on the six known reset-window pairs | §5.3 — the quirk is modelled and K4 is settled (#238): a title that still fails inside the window is a *rule* finding, not a length one |
+| a program that measures the reset handshake and disagrees with 502 000 cycles | §5.1 — the timer is the reference's reading (#238); a measured disagreement means the *reference* is wrong about the part, not the model |
 | a character in an accepted image's set that no position prints, or two positions that both print it in one block | §6's step 3 — the block table gains a row, or the join is wrong |
 | a title that needs a **pad** (its second button, an analogue stick read as directions), a **paddle** or the **pen** | §8's scope: pads and the pen are out by the 2026-12-01 instruction, so a title graduates them — a host control and a few scan bits for a pad, G5's law for a paddle |
 | a host that cannot deliver composed text | ADR 0017 §8's fourth row, and §6's step 1 with it |
