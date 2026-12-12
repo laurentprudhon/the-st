@@ -42,5 +42,7 @@ using — the parent alone reads 8.32 ms at the same workload, and the record ke
 - **`#283`** (a demo or a game drawing through `NFSR` with `SKEW ≠ 0`) is unchanged and stays a
   *condition*: it needs an artifact before it is a sitting.
 
-**Next sitting:** the page/disk queue `#269` `#268` `#267` `#266` `#261` `#264` `#253` `#252`, and `#283`
-when its artifact turns up.
+**Next sitting:** the page/disk queue — and a sibling session has already filed both briefs for it while
+this one ran (`docs/handoffs/the-st-266-269-the-four-page-doors.md` and
+`docs/handoffs/the-st-261-264-the-tone-the-store-the-pads-the-keys.md`, landed in `#286`/`#288`), so take
+those, not a new one. `#283` when its artifact turns up.
