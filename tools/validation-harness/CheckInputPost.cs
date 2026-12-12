@@ -39,6 +39,9 @@ internal static class InputPostChecks
     const string DefaultImage = "roms/emutos-1.4/etos256uk.img";
     const string DefaultLayouts = "research/keyboard-layouts.json";
 
+    /// <summary>The keyboard's physical grid (#264) — the panel's rows and widths.</summary>
+    const string DefaultRows = "research/keyboard-rows.json";
+
     /// <summary>The frame after the ring's first appearance at which the host types, and how far it reads.</summary>
     const int SettleFrames = 4;
     const int DrainFrames = 90;
@@ -78,6 +81,13 @@ internal static class InputPostChecks
         using var host = new MachineHost();
         var projections = new ProjectionSource(
             host, new MachineIdentity("the-st 0.1", "1040 STE", Path.GetFileName(image)));
+        // The keyboard's places, exactly as the shell loads them (#264): the projection carries the grid
+        // beside the image's table, and leg 7 grades both.
+        if (File.Exists(DefaultRows))
+        {
+            projections.KeyboardGridData = TheST.Emulator.Input.KeyboardGrid.Load(DefaultRows);
+        }
+
         var commands = new CommandSet(host, projections, rom);
         var session = new SeamSession(host, projections, commands);
         projections.Keyboard = resolver;
@@ -543,6 +553,49 @@ internal static class InputPostChecks
         Check(answeredLayout == resolver.Layout.Id,
             "`layout` names the image's own table, in the answer that carries the rows — the member the page's tooltips read (#251)",
             $"layout {(answeredLayout is null ? "absent" : $"'{answeredLayout}'")} against the resolver's '{resolver.Layout.Id}'");
+
+        // #264: the places. The answer carries the physical grid — six rows of slots — so the page draws
+        // the keyboard's own shape and hangs these characters on it.
+        JsonElement grid = root.GetProperty("grid");
+        int gridRows = grid.ValueKind == JsonValueKind.Object ? grid.GetProperty("rows").GetArrayLength() : 0;
+        int gridSlots = 0;
+        bool offsets = gridRows > 0;
+        foreach (JsonElement one in gridRows > 0 ? grid.GetProperty("rows").EnumerateArray() : default)
+        {
+            JsonElement[] slots = one.GetProperty("slots").EnumerateArray().ToArray();
+            gridSlots += slots.Length;
+            // The slots are on the keyboard's own axis: left to right, and never on top of each other.
+            double cursor = 0;
+            foreach (JsonElement slot in slots)
+            {
+                double left = slot.GetProperty("left").GetDouble();
+                double width = slot.GetProperty("width").GetDouble();
+                offsets &= left >= cursor;
+                cursor = left + width;
+            }
+        }
+
+        Check(gridRows == 6 && gridSlots == KeyboardPositions.Count && offsets,
+            "the answer carries the keyboard's grid — six rows of slots on the keyboard's own axis (#264)",
+            $"{gridRows} row(s), {gridSlots} slot(s) against the machine's {KeyboardPositions.Count} key(s), "
+            + (offsets ? "the offsets run left to right and never overlap" : "an offset runs backwards or overlaps"));
+
+        bool everyKind = gridSlots > 0;
+        if (gridSlots > 0)
+        {
+            foreach (JsonElement one in grid.GetProperty("rows").EnumerateArray())
+            {
+                foreach (JsonElement slot in one.GetProperty("slots").EnumerateArray())
+                {
+                    string kind = slot.GetProperty("class").GetString() ?? "?";
+                    everyKind &= kind is "legend" or "keypad" or "chrome" or "modifier";
+                }
+            }
+        }
+
+        Check(everyKind,
+            "every slot carries one of the four kinds — a legend, a keypad key, the chrome or a modifier",
+            "the classes are the grid's own four (research/keyboard-rows.json)");
 
         Check(answeredPositions == positions && answeredPairs == pairs && answeredSingles == singles && rows == positions,
             "the table's rows are the positions the image prints at — the counts are the image's, not a list",

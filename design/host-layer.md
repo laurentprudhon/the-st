@@ -68,7 +68,7 @@ panel adds a kind without touching the transport (ADR 0020 §3's falsifier).
 | `machine-identity` | `emulator`, `model`, `image`, `monitor`, `format`, `framePeriodMs` |
 | `status` | `power`, `paused`, `monitor`, `raster`, **`mode`**, `framePeriodMs`, `frameMs` (the backend's own measurement), `machineTime`, `frames`, `instructions`, `published`, `dropped`, `pictureFrame`, `format`, `version` |
 | `drive-views` | `drives[]` of `index`, `present`, `writeProtected`, `motorOn`, `track`, `side`, `rpm`, `activity`, `sectors`, `blank`, `mediaVersion` — V1's two selectors; the face, the strip and the badges are the V2 panel's and come from the same projection (#234) |
-| `keyboard-table` | `format` (`the-st/keyboard-table/2`, #232), `layout`, `positions`, `pairs`, `singles`, `alternatives`, `rows[]` of `position`, `block`, `plain`, `shift` — **one row per position the image's table names**, its unshifted character and, where the shifted column prints a different one, that character as the same key's alternative (§6, and `design/input-path.md` §6's keyboard paragraph) |
+| `keyboard-table` | `format` (`the-st/keyboard-table/3`, #232, #264), `layout` (the image's own table, never null in an answer that carries rows), `positions`, `pairs`, `singles`, `alternatives`, `rows[]` of `position`, `block`, `plain`, `shift` — **one row per position the image's table names**, its unshifted character and, where the shifted column prints a different one, that character as the same key's alternative (§6, and `design/input-path.md` §6's keyboard paragraph) — and `grid`, the keyboard's **places** (#264, `the-st/keyboard-rows/1` below): `rows[]` of `name` and `slots[]` of `position`, `name` (only where the key's cap is a word), `left`, `width` and `class` (`legend`, `keypad`, `chrome`, `modifier`), `null` in a shell with no grid file. **The rows are the matrix's order and the grid is the keyboard's**: the page draws one grid and hangs the image's characters on it |
 | `store` | `format` (`the-st/store/1`, #234), `maxBytes` (the loader's largest image), `chunkBytes` (48 KiB), `entries[]` of `id` (the content hash's first sixteen hex digits), `name` (the display name), `bytes`, `format`, `handle` (`<id>.<ext>`, what a verb takes), `insertedIn` (null, 0 or 1) and — for a file the loader cannot read — `error` carrying the loader's sentence. **No row carries a path** |
 
 The answer is `{"id", "kind", "value"}`, the value is the object above, and a refusal is `{"id", "kind",
@@ -88,6 +88,18 @@ cannot report). `at` is the page's own number, kept for the log — no machine e
 `upload` carries `id`, `name`, `offset`, `total` and `data` (48 KiB of base64, #234); `upload-ack`
 answers `received`, `complete`, and — on the last chunk — `entry{hash, bytes, format, name}`. A refusal
 is an ack with an `error` sentence, never a dropped message (§9).
+
+**`the-st/keyboard-rows/1` carries no character at all** (#264), and that is its point: `grid` says where
+the machine's 95 keys sit — six rows, each slot a matrix position with its width in key units and its
+offset from the keyboard's left edge — and `keyboard-table`'s `rows` say what the loaded image prints at
+those positions. Two facts, two sources, and neither can supply the other: the matrix's own order is not
+the keyboard's (the keypad's run is column-major, and the ten function keys, `Help`, `Undo` and the five
+modifiers print nothing), and the physical grid is one for every language — AZERTY, QWERTZ and the Nordic
+images move legends, not slots. `research/keyboard-rows.json` is the grid and
+`scripts/check-keyboard-rows.py` grades it against a reference image (every printing position exactly
+once, no slot orphaned, the eighteen keypad keys where the matrix puts them); the shell loads it from
+`--keyboard-rows` and answers `grid: null` when it has none, where the page says so instead of drawing a
+second keyboard's shape.
 
 ## 3. What crosses — the frame
 
@@ -320,7 +332,11 @@ record and #259–#265):
   the picture is drawn at the projection's integer zoom, so one machine pixel stays one canvas pixel);
 - **the main area**: the screen scaled by §5, and the two drive selectors, each showing the inserted disk's name
   or empty;
-- **the keyboard table**: one key per position of `keyboard-table`, its shifted legend above the plain one;
+- **the keyboard panel**: the machine's keyboard as a grid — one line per physical row, one key per slot of
+  `keyboard-table`'s `grid`, each at the keyboard's own offset and width in key units (1, 1.5, 2 and the space bar);
+  a key whose cap is a word (`F1`, `Help`, `Alternate`) shows the word, every other key shows the character its
+  position prints in the loaded image, with the shifted column's character small above it and **the host key that
+  produces it in grey below** (#264). The panel's size is the bar's one scale (`text`), never a second control;
 - **the status bar** names the machine, not its plumbing: `the-st`'s version, the model, **the OS, its version
   and its language** (`machine-identity`'s `os`/`osVersion`/`language`) rather than the image's file name, **the
   picture's resolution** (`status`'s `resolution`: 320 × 200, 640 × 200, 640 × 400) rather than the tube's

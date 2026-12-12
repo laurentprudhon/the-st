@@ -256,32 +256,184 @@ async function askProjections() {
   }
 }
 
-// One column per position the image's table names (`keyboard-table`, `the-st/keyboard-table/2`): the
-// unshifted character the key prints, and — where the shifted column prints a different one — that
-// character above it. The grouping is the image's, so a French image draws its own keyboard.
-async function askKeyboard() {
-  const answer = await projection('keyboard-table');
-  if (!answer || !answer.value || !answer.value.rows || answer.value.rows.length === 0) {
+// **The panel is the machine's keyboard, not a list of characters** (#264). Two facts meet here and
+// neither can supply the other:
+//
+//   * the **places** are the keyboard's — six rows of slots from `grid` (`research/keyboard-rows.json`,
+//     `the-st/keyboard-rows/1`): the matrix's own order is not the keyboard's, because the keypad's run
+//     is column-major and the function row, Help, Undo and the modifiers print nothing at all;
+//   * the **legends** are the image's — `rows[]`, one entry per position the loaded image prints at.
+//
+// So the page draws one grid and hangs the image's characters on it: a French image draws its own
+// legends in the same slots. A key whose cap carries a word (`name`) shows the word; a key with no name
+// shows what its position prints. Beneath it, in grey, the **host's** own key that produces that
+// character — the point of the panel being a legend and not a picture.
+
+// The browser's own layout, code → key: `getLayoutMap()` where the browser has it, and every real
+// keystroke fills in what it types where it does not. This is the only place the page asks the host
+// about its own keyboard, and nothing here names a scancode.
+let hostKeys = new Map();
+
+// What the owner's own typing has taught the page: character → code. `getLayoutMap` carries the
+// unshifted keys only, so a shifted character (`#` is Shift+3 on a UK host) has no entry until the
+// owner types it — which is the one mapping a page can trust without guessing.
+const typedKeys = new Map();
+
+// The four control characters and the space bar: their host key is named, and it is named the same on
+// every keyboard, so these are stated rather than discovered.
+const HOST_CONTROLS = new Map([
+  ['\r', 'enter'], ['\t', 'tab'], ['\b', 'backspace'], ['\u001b', 'esc'], ['\u241b', 'esc'], [' ', 'space'],
+]);
+
+async function loadHostKeys() {
+  if (!navigator.keyboard || typeof navigator.keyboard.getLayoutMap !== 'function') {
     return;
   }
+  try {
+    hostKeys = await navigator.keyboard.getLayoutMap();
+  } catch (failure) {
+    hostKeys = new Map();            // refused (an insecure context, a restricted frame): no grey line
+  }
+}
+
+// The host key's own label, from a `KeyboardEvent.code`: the letter, the digit, or the keycap's own
+// punctuation. The table is the **host's** vocabulary (the browser's `code` names), which is why it
+// lives on the page and not in the machine: nothing here is a scancode, and a code the table does not
+// know is drawn as its own name rather than as a guess.
+const HOST_CODES = new Map([
+  ['Minus', '-'], ['Equal', '='], ['BracketLeft', '['], ['BracketRight', ']'],
+  ['Semicolon', ';'], ['Quote', "'"], ['Backquote', '`'], ['Backslash', '\\'],
+  ['Comma', ','], ['Period', '.'], ['Slash', '/'], ['IntlBackslash', '\\'], ['IntlRo', '\\'],
+  ['Space', 'space'], ['Enter', '\u23CE'], ['NumpadEnter', '\u23CE'], ['Tab', '\u21E5'],
+  ['Backspace', '\u232B'], ['Escape', 'esc'], ['Delete', 'del'], ['Insert', 'ins'],
+  ['Home', 'home'], ['End', 'end'], ['PageUp', 'pgup'], ['PageDown', 'pgdn'],
+  ['ControlLeft', 'ctrl'], ['ControlRight', 'ctrl'], ['ShiftLeft', 'shift'], ['ShiftRight', 'shift'],
+  ['AltLeft', 'alt'], ['AltRight', 'alt'], ['CapsLock', 'caps'], ['ContextMenu', 'menu'],
+  ['ArrowUp', '\u2191'], ['ArrowDown', '\u2193'], ['ArrowLeft', '\u2190'], ['ArrowRight', '\u2192'],
+]);
+
+function hostLabel(code) {
+  if (code.startsWith('Key') && code.length === 4) {
+    return code.slice(3);
+  }
+  if (code.startsWith('Digit') && code.length === 6) {
+    return code.slice(5);
+  }
+  if (code.startsWith('Numpad') && code.length === 7) {
+    return code.slice(6);
+  }
+  return HOST_CODES.get(code) ?? code;
+}
+
+// The host key that types a character, or null when the browser has not said. `/` and a shifted
+// character are the same code to `getLayoutMap`, so the caller passes which column it is asking for.
+function hostKeyFor(character) {
+  if (typeof character !== 'string' || character === '') {
+    return null;
+  }
+  if (typedKeys.has(character)) {
+    return hostLabel(typedKeys.get(character));
+  }
+  for (const [code, key] of hostKeys) {
+    if (key === character) {
+      return hostLabel(code);
+    }
+  }
+  return HOST_CONTROLS.get(character) ?? null;
+}
+
+async function askKeyboard() {
+  await loadHostKeys();
+  const answer = await projection('keyboard-table');
+  if (!answer || !answer.value) {
+    return;
+  }
+  drawKeyboard(answer.value);
+}
+
+let keyboardTable = null;
+let keyboardRedraw = 0;
+
+function drawKeyboard(table) {
+  keyboardTable = table;
   const keys = document.getElementById('keys');
-  keys.replaceChildren(...answer.value.rows.map((row) => {
-    const cell = document.createElement('span');
-    const hasShift = row.shift !== null;
-    cell.className = `key${hasShift ? ' shift' : ''}${row.plain === ' ' ? ' space' : ''}`;
-    if (row.plain !== null) {
-      cell.append(row.plain === ' ' ? '␣' : label(row.plain));
+  const grid = table.grid;
+
+  if (!grid || !Array.isArray(grid.rows) || grid.rows.length === 0) {
+    // One drawing path: a shell with no grid file says so, rather than drawing a second keyboard.
+    const line = document.createElement('p');
+    line.className = 'keyboard-note';
+    line.textContent = 'the keyboard\'s grid did not load — start the shell with --keyboard-rows';
+    keys.replaceChildren(line);
+    return;
+  }
+
+  const legends = new Map((table.rows ?? []).map((row) => [row.position, row]));
+  keys.replaceChildren(...grid.rows.map((row) => drawRow(row, legends, table.layout)));
+}
+
+function drawRow(row, legends, layoutName) {
+  const line = document.createElement('div');
+  line.className = 'krow';
+
+  let cursor = 0;
+  for (const slot of row.slots) {
+    // The grid's own axis: a gap between the main block, the cursor cluster and the keypad is drawn as
+    // the empty space the keyboard has there, not as a gap the page invented.
+    if (slot.left > cursor) {
+      const spacer = document.createElement('span');
+      spacer.className = 'kspace';
+      spacer.style.width = `calc(var(--key-unit) * ${slot.left - cursor})`;
+      line.append(spacer);
     }
-    if (hasShift) {
-      const alternative = document.createElement('b');
-      alternative.textContent = label(row.shift);
-      cell.append(alternative);
-    }
-    cell.title = `position ${row.position} (${row.block}) — ${answer.value.layout}: ` +
-      `${row.plain === null ? 'shift only' : label(row.plain)}` +
-      (hasShift ? ` / Shift ${label(row.shift)}` : '');
-    return cell;
-  }));
+
+    line.append(drawKey(slot, legends.get(slot.position), layoutName));
+    cursor = slot.left + slot.width;
+  }
+
+  return line;
+}
+
+function drawKey(slot, legend, layoutName) {
+  const key = document.createElement('span');
+  key.className = `key k-${slot.class}${slot.name === undefined ? '' : ' named'}`;
+  key.style.width = `calc(var(--key-unit) * ${slot.width})`;
+
+  const plain = legend && legend.plain !== null ? label(legend.plain) : null;
+  const shift = legend && legend.shift !== null ? label(legend.shift) : null;
+
+  // The ST's own line: the key's word where its cap carries one, else what its position prints.
+  const main = slot.name ?? plain ?? shift ?? '';
+
+  if (shift !== null && shift !== plain) {
+    const alternative = document.createElement('small');
+    alternative.className = 'alt';
+    alternative.textContent = shift;
+    key.append(alternative);
+  }
+
+  const face = document.createElement('b');
+  face.className = 'st';
+  face.textContent = main;
+  key.append(face);
+
+  // The host key that produces it, in grey: the browser's own mapping, and nothing at all where the
+  // browser has not said. A grey guess is worse than no grey line — the panel would then teach a
+  // keystroke that types the wrong character.
+  const wanted = slot.name === undefined ? (legend && legend.plain !== null ? legend.plain : null) : null;
+  const host = wanted === null ? null : hostKeyFor(wanted);
+  if (host !== null && host.toUpperCase() !== String(main).toUpperCase()) {
+    const grey = document.createElement('span');
+    grey.className = 'host';
+    grey.textContent = host;
+    key.append(grey);
+  }
+
+  key.title = `position ${slot.position} (${slot.class}) — ${layoutName ?? '—'}: ` +
+    (slot.name ? `${slot.name}, ` : '') +
+    `${legend && legend.plain !== null ? label(legend.plain) : 'shift only'}` +
+    (shift !== null && shift !== plain ? ` / Shift ${shift}` : '');
+  return key;
 }
 
 // A character as a key's legend: a control key has no glyph, and the table's own names are the ones the
@@ -291,6 +443,7 @@ function label(character) {
     case '\r': return '⏎';
     case '\t': return '⇥';
     case '\b': return '⌫';
+    case ' ': return '␣';
     default: return character;
   }
 }
@@ -988,10 +1141,31 @@ function modifiersOf(event) {
   return (event.shiftKey ? 1 : 0) | (event.ctrlKey ? 2 : 0) | (event.altKey ? 4 : 0);
 }
 
+// Every real keystroke teaches the panel one more code → key pair (#264): a browser with no
+// `getLayoutMap` (Firefox) then fills its grey line in as the owner types, and one that has it is
+// confirmed rather than assumed. A change redraws the panel once, after the burst.
+function learnHostKey(event) {
+  if (!event || typeof event.code !== 'string' || typeof event.key !== 'string' || event.key.length !== 1) {
+    return;
+  }
+  if (typedKeys.get(event.key) === event.code) {
+    return;
+  }
+  typedKeys.set(event.key, event.code);
+  clearTimeout(keyboardRedraw);
+  keyboardRedraw = setTimeout(() => {
+    if (keyboardTable) {
+      drawKeyboard(keyboardTable);
+    }
+  }, 400);
+}
+
 function keyEvent(event, down) {
   if (event.repeat) {
     return;                          // the machine's own repeat is the machine's (ADR 0017 §3.3)
   }
+
+  learnHostKey(event);
 
   // Escape releases the capture and is not typed while it does: the capture's own way out is the host's
   // control, and a machine that saw an Escape pressed to leave the screen would be a page fighting itself.

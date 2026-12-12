@@ -671,6 +671,21 @@ else
     bad "input-post — see $stampdir/check-input-post.log"
 fi
 
+# ---- #264: the keyboard panel's grid -----------------------------------------------------------
+# The panel draws the machine's keyboard from `research/keyboard-rows.json`, and no harness row can see a
+# missing slot: the projection knows characters, not places. This row is that grid's own check — every
+# position the reference image prints at appears exactly once, no slot is orphaned, the eighteen keypad
+# keys are where the matrix puts them, and the four classes are the image's own two halves (78 printing,
+# 17 silent). `--image` re-grades the same grid against another shipped image, which is the ticket's
+# second conclusion: one grid, every language, legends moved and slots kept.
+step "keyboard-rows — #264: the panel's grid against the reference image, every position exactly once"
+if python3 scripts/check-keyboard-rows.py >"$stampdir/check-keyboard-rows.log" 2>&1; then
+    ok "keyboard-rows: $(grep -c '   ok ' "$stampdir/check-keyboard-rows.log") assertions — $(grep -oE '95 slots in six rows' "$stampdir/check-keyboard-rows.log" | head -1)"
+else
+    bad "keyboard-rows — see $stampdir/check-keyboard-rows.log"
+    tail -n 12 "$stampdir/check-keyboard-rows.log"
+fi
+
 # ---- #234: the spool, the upload, and the two verbs -------------------------------------------
 # The host layer's last build slice: an upload named by its content, base64 chunks through the
 # seam's own `SeamSession.Receive` with their three refusals, `store` as a projection, the two verbs
