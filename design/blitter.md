@@ -262,9 +262,19 @@ data bus is still latched into the skew buffer (stBlitter.sv, bugrepro.msa)"*, `
 it also shifts at the read first (`:281`), which changes that word's operand. Hatari shifts at the
 read and fetches its last bus word (`blitter.c:544`). **The model takes the RTL's operand** — the
 remainder untouched, so the line's last word sees the previous window — and does **not** perform the
-write-cycle latch, which only leaks into the *next* line's first operand when `SKEW ≠ 0`. No row
-grades that value: the study's §4.6 already calls this corner "strange results", and `#103`'s
-enumerating sweep of the four sign/`FXSR`/`NFSR` combinations at `X COUNT = 1` is where it is decided.
+write-cycle latch. `check-blitter`'s third suppressed-read row grades that value now (`#262`): three
+words a line, two source reads, reversed, `SKEW 4` — and the line's last word written with the window
+the second read left, `$3444` where the next one would have been `$2333`. **What the corner costs when
+a guest leans on it** is `#262`'s measurement rather than this design's opinion: the AES redraws an
+icon through U101 with exactly that shape and its line's last word lands one shifter window wide — a
+4-pixel band at the cell's left edge, in the machine's own raster, while the same click drawn by the
+CPU path is right. So the sentence this paragraph used to carry, that the missing latch "only leaks
+into the *next* line's first operand when `SKEW ≠ 0`", is wrong about where the leak is: it is the
+*suppressed word's own* operand that moves, and a shipped guest draws it. **Which reading is the
+hardware's is still `#103`'s** — its enumerating sweep of the four sign/`FXSR`/`NFSR` combinations at
+`X COUNT = 1` — and until that ruling the row above pins the model's choice so a change to it is
+deliberate; the measurement, its pictures and the three candidate semantics with what each one drew
+are in `docs/handoffs/the-st-262-after-the-double-view.md`.
 
 ## 9. What this design does not do
 
