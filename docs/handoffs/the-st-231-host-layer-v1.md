@@ -25,6 +25,10 @@ owner picks**, and #232 is the one the seam's `post` was built to carry.
 **The one thing that is now green and must stay green**: `check-layers.sh`'s fifth step — no server, no
 `System.Net.WebSockets`, no Web SDK below the Host. It is what keeps the WASM shell able to link the Emulator.
 
+**G8 reads at the bar on this host, and the owner accepted it** ("ok with G8", 2026-12-11; the record's table has
+the series and the unchanged parent). Do not re-derive it: a G8 red on a tree that does not touch the machine is a
+host reading, and the evidence is one Release boot on a quiet box beside the parent's own.
+
 ## The residue this ticket did not take, and whose it is
 
 1. **`/RESET`'s host driver** — `#239` (filed by this session). §4 says `reset` is the machine's own input; the
