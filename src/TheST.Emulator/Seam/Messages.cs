@@ -35,8 +35,25 @@ public enum SeamType
     Error
 }
 
-/// <summary>One posted input event, as the page sends it (`design/input-path.md` §6 owns what it means).</summary>
-public readonly record struct SeamEvent(string Kind, string? Character, int Block, double At, int Button);
+/// <summary>
+/// One posted input event, as the page sends it (`design/input-path.md` §6 owns what it means).
+/// <para><b>One shape, four kinds</b> (`design/host-layer.md` §2.1): <c>key-down</c> and <c>key-up</c>
+/// carry the character the host produced, the block its key sits in and the modifiers held;
+/// <c>pointer</c> carries the motion in host pixels and the two button levels; <c>stick</c> carries the
+/// pad's four switches and its trigger as one mask; <c>blur</c> carries nothing. <c>at</c> is the page's
+/// own number and is kept for the log — the machine stamps every event with its own drained instant
+/// (ADR 0017 §4, <c>design/input-path.md</c> §7).</para>
+/// </summary>
+public readonly record struct SeamEvent(
+    string Kind,
+    string? Character,
+    int Block,
+    double At,
+    int Button,
+    int Held = 0,
+    int Dx = 0,
+    int Dy = 0,
+    int Levels = 0);
 
 /// <summary>
 /// <para>One text message of the seam. It is one record with nullable members rather than a class per
@@ -62,6 +79,8 @@ public sealed record SeamText(
     int Height = 0,
     ImmutableArray<SeamEvent> Events = default,
     int Accepted = 0,
+    int Acted = 0,
+    int Ignored = 0,
     string? Version = null,
     string? Format = null,
     double FramePeriodMs = 0,
@@ -151,6 +170,10 @@ public static class SeamCodec
                         writer.WriteNumber("block", posted.Block);
                         writer.WriteNumber("at", posted.At);
                         writer.WriteNumber("button", posted.Button);
+                        writer.WriteNumber("held", posted.Held);
+                        writer.WriteNumber("dx", posted.Dx);
+                        writer.WriteNumber("dy", posted.Dy);
+                        writer.WriteNumber("levels", posted.Levels);
                         writer.WriteEndObject();
                     }
 
@@ -160,6 +183,8 @@ public static class SeamCodec
                 case SeamType.PostAck:
                     writer.WriteNumber("id", message.Id);
                     writer.WriteNumber("accepted", message.Accepted);
+                    writer.WriteNumber("acted", message.Acted);
+                    writer.WriteNumber("ignored", message.Ignored);
                     break;
 
                 case SeamType.Projection:
@@ -270,7 +295,12 @@ public static class SeamCodec
 
             SeamType.Post => DecodePost(root),
 
-            SeamType.PostAck => new SeamText(type, Id: Int(root, "id"), Accepted: Int(root, "accepted")),
+            SeamType.PostAck => new SeamText(
+                type,
+                Id: Int(root, "id"),
+                Accepted: Int(root, "accepted"),
+                Acted: Int(root, "acted"),
+                Ignored: Int(root, "ignored")),
 
             SeamType.Projection => new SeamText(type, Id: Int(root, "id"), Kind: Text(root, "kind")),
 
@@ -315,7 +345,11 @@ public static class SeamCodec
                     Character: Text(item, "character"),
                     Block: Int(item, "block"),
                     At: Number(item, "at"),
-                    Button: Int(item, "button")));
+                    Button: Int(item, "button"),
+                    Held: Int(item, "held"),
+                    Dx: Int(item, "dx"),
+                    Dy: Int(item, "dy"),
+                    Levels: Int(item, "levels")));
             }
         }
 
