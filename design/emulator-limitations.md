@@ -251,7 +251,8 @@ the pair for a reason of its own rather than by bookkeeping: `boot --frames 1400
 `a92b5f47…` / `53ce4ce5…` (desktop 789, `pops_per_frame` 37 648.3) against #214's `a61f107a…` / `17fb76c0…`,
 and both wake goldens moved with it (`check-scu-trace` 4 042 403 → **4 043 855** wakes, `check-mfp-trace`
 130 006 → **125 755**). A real machine's boot has this delay; the 786 was this model's shortcut, and the
-owner's word on the pair is what blesses the correction.
+owner blessed the correction on 2026-12-12 ("bless the folds") — the pair at 789 is the machine's own timing
+from here.
 
 ## 6. The four standard parts (U203, U301, U200/U201, U202)
 

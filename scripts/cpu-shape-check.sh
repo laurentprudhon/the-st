@@ -277,13 +277,28 @@ EXPECT_MAME_FILES=127
 # stays byte-identical is also what a subscriber that never fired would produce; those rows are what says it
 # fired. `design/emulator-limitations.md` §5.1's IKBD row carries the rulings (the receive side's clear is a
 # date one character past the edge, the clock RAM kept, `$F1` as the warm greeting).
-EXPECT_DIGEST=a61f107a
-EXPECT_STREAM=17fb76c0
-EXPECT_DESKTOP=786
+# Blessed **2026-12-12, on the owner's word** (#238, "bless the folds"): the IKBD's reset window is the boot
+# timer now, 502 000 cycles (`ikbd.c:108`, `:617`, `:637-651`), instead of the one-character window this tree
+# had inherited from §5.1. The greeting is the timer's own byte, so EmuTOS — which **waits** for `$F1` before it
+# hands over — reaches the desktop three frames later, and the run's tail is a different phase of the machine:
+# **both folds moved, and the stream with them**, unlike #214's digest-only movement.
+#   colour  **a92b5f47… / 53ce4ce5…**, desktop executed **789** (+3), 37 648.3 pops a frame (+1.8),
+#           26 427 560 batches (+97 273), 7 363 397 instructions (+32 911), 17 855 140 bus cycles (+42 099)
+#   mono    **c53961fa… / 2f53134c…**, desktop executed **780** (+4), 40 332.3 pops a frame (+31.0),
+#           30 882 100 batches (+117 095), 7 199 111 instructions (+37 958), 17 717 248 bus cycles (+59 694)
+# What the movement is *not*: the window's silence is a refusal, not a delay (nothing queues and is replayed),
+# and the cost is nil — at 2 400 frames this tree reads 7.47 ms a frame against the parent's 7.44. The rows that
+# carry the claim are `check-controllers` 1/11/25/26/29 (the timer's instant, the break-then-greeting order, the
+# latches on both sides of 62.75 ms, and a press inside the window refused and then reported as a make),
+# `check-input-view`'s window row, and `check-reset`'s IKBD row. `design/emulator-limitations.md` §7's K4 row
+# carries the ruling and §5.1's IKBD paragraph the reading.
+EXPECT_DIGEST=a92b5f47
+EXPECT_STREAM=53ce4ce5
+EXPECT_DESKTOP=789
 # The mono fold's bar: the SM124 tube, `boot --monitor mono`. Same shape, its own numbers.
-EXPECT_MONO_DIGEST=76952d36
-EXPECT_MONO_STREAM=01d7c9de
-EXPECT_MONO_DESKTOP=776
+EXPECT_MONO_DIGEST=c53961fa
+EXPECT_MONO_STREAM=2f53134c
+EXPECT_MONO_DESKTOP=780
 G8_SLACK=0.3
 # The owner's word of 2026-12-09, on #87: "raise the G8 bar to 7 ms". That #87's run read 6.89 ms with its
 # parent at 6.79 — both sides over the 6.68 the rule had held since 2026-12-05 (3 x realtime, #173's

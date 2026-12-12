@@ -38,6 +38,10 @@ time the ROM spends testing every key, and the part is silent for all of it.
   the end of the self-test's walk): a key still held at expiry is a **make** to the guest, which is why
   EmuTOS reads `$9D $F1 $1D` for Ctrl+Alt+Del and why row 11 still passes.
 
+**The blessing — owner, 2026-12-12: "bless the folds" — is recorded here as the pair's authority.** The 800-
+frame pair at 789 is the machine's own timing from now on; a later ticket that moves it again inherits this
+line and must bring its own reason.
+
 ## What moved, and why it had to
 
 | witness | before (`c83d4ff`) | after |
