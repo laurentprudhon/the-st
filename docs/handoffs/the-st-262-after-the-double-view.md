@@ -3,7 +3,7 @@
 **2026-12-12, on `262-double` off `main` at `92c30f9`.** Three commits: the instrument (`5e05769`),
 the row and the correction (`79068c2`), and the fix the ruling asked for (`00406f5`). The owner's word
 was "fix the implementation and rewrite blitter.md", so the corner `design/blitter.md` §8 had left to
-`#103` is now the model's own reading, graded by a row that did not exist this morning.
+B7 is now the model's own reading, graded by a row that did not exist this morning.
 
 ## The measurement the brief's §2 asked for — and it is the machine's, not the page's
 
@@ -74,7 +74,7 @@ path.
   remainder at the suppressed word, before the operand is taken; the row's six words move from
   `$4000 $3444 $3444 …` to `$4000 $3444 $1337 $2000 $1222 $0111`, its arithmetic still written out in
   the row's own comment. §8 is rewritten: the corner is the model's reading, the guest is its
-  evidence, and what remains for `#103` is the *second* effect Hatari draws (a repeat of the shift
+  evidence, and what remains for B7 is the *second* effect Hatari draws (a repeat of the shift
   after the write) which no guest here can see.
 
 ## The finding beside the ticket
