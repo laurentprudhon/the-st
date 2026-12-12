@@ -9,6 +9,14 @@
   --accent: #4fb3d9;
   --ok: #7fc98a;
   --bad: #d97a7a;
+
+  /* #268 — the case's own lens colours, one table, and one line is a cell to change when the owner
+     confirms it from a photo. Power is green on every ST and STE. The drive's lit lens is the STF's
+     orange here: the STE's is the cell still to confirm (the ticket asks for an STE's lens, and a
+     wrong colour invented by the page is worse than a named default). Dark is `off`. */
+  --lamp-power: #35d04a;
+  --lamp-drive: #ff9a1f;
+  --lamp-off: #26303c;
   --ui-scale: 1;
   font-family: ui-monospace, "SF Mono", "Cascadia Mono", Menlo, Consolas, monospace;
 }
@@ -92,6 +100,29 @@ button:disabled, select:disabled { opacity: 0.4; cursor: default; }
 #command-bar .state[data-state="off"] { color: var(--bad); border-color: var(--bad); }
 #command-bar .state[data-state="running"] { color: var(--ok); border-color: var(--ok); }
 #command-bar .state[data-state="paused"] { color: var(--accent); border-color: var(--accent); }
+
+/* ---- the case's three lenses (#268) -------------------------------------------------------- */
+
+.lamps {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding-left: 8px;
+  border-left: 1px solid var(--line);
+}
+
+.lamp {
+  width: 9px;
+  height: 9px;
+  border-radius: 50%;
+  background: var(--lamp-off);
+  border: 1px solid var(--line);
+  transition: background-color 90ms linear, box-shadow 90ms linear;
+}
+
+/* The lit colours are the case's, and each is one of `:root`'s three lines. */
+.lamp.on[data-lamp="power"] { background: var(--lamp-power); border-color: var(--lamp-power); box-shadow: 0 0 6px var(--lamp-power); }
+.lamp.on[data-lamp="a"], .lamp.on[data-lamp="b"] { background: var(--lamp-drive); border-color: var(--lamp-drive); box-shadow: 0 0 6px var(--lamp-drive); }
 
 .volume input { width: 90px; accent-color: var(--accent); }
 

@@ -24,6 +24,7 @@
 // ============================================================================================
 
 using System.Text.Json;
+using TheST.Emulator.Audio;
 using TheST.Emulator.Host;
 using TheST.Emulator.Media;
 using TheST.Emulator.Seam;
@@ -293,6 +294,30 @@ internal static class SpoolChecks
         Check(bothDrives.Error is not null && bothDrives.Error.Contains("is in drive 0", StringComparison.Ordinal),
             "the same entry cannot sit in two drives at once — one file, one store",
             bothDrives.Error ?? "accepted twice");
+
+        // The case's drive lamp (#268): `drive-views` carries `motorOn` — the field the page lights A's
+        // lens from — and it is the same drive motion #255's detector turns into `motor-on`/`motor-off`.
+        // One ask at each edge: lit while the spindle turns, dark when it lets go.
+        var machine = world.Host.Machine!;
+        var detector = new DriveSoundDetector();
+        DriveSoundEvent[] heard = new DriveSoundEvent[3];
+
+        detector.Observe(0, Motion(machine, 0), heard);                    // the baseline: a disk in, stopped
+        machine.Disk.Drive(0).Motor(machine.Engine.MachineTime, on: true);
+        JsonElement spinning = Drive(world.Ask("drive-views").Value, 0);
+        int onHeard = detector.Observe(0, Motion(machine, 0), heard);
+        string onName = onHeard > 0 ? heard[0].Name : "silence";
+
+        machine.Disk.Drive(0).Motor(machine.Engine.MachineTime, on: false);
+        JsonElement stopped = Drive(world.Ask("drive-views").Value, 0);
+        int offHeard = detector.Observe(0, Motion(machine, 0), heard);
+        string offName = offHeard > 0 ? heard[0].Name : "silence";
+
+        Check(spinning.GetProperty("motorOn").GetBoolean() && onName == "motor-on"
+              && !stopped.GetProperty("motorOn").GetBoolean() && offName == "motor-off",
+            "the lamp's input is lit in `drive-views` at the frame #255's detector hears `motor-on`, and dark at `motor-off`",
+            $"on: projection motorOn {spinning.GetProperty("motorOn")}, detector '{onName}'; " +
+            $"off: projection motorOn {stopped.GetProperty("motorOn")}, detector '{offName}'");
 
         SeamText ejected = world.Command("disk-eject", "0");
         JsonElement gone = Drive(ejected.Value, 0);
@@ -747,6 +772,13 @@ internal static class SpoolChecks
 
     static string Hex(byte[] bytes, int at) =>
         string.Join(' ', bytes.Skip(at).Take(8).Select(value => value.ToString("x2")));
+
+    /// <summary>The drive motion the host publishes — the three fields the detector and the projection both read.</summary>
+    static DriveMotion Motion(TheST.Machine.Machine machine, int index)
+    {
+        var view = machine.Disk.Drive(index).View(machine.Engine.MachineTime);
+        return new DriveMotion(view.Snapshot.Present, view.Snapshot.MotorOn, view.Snapshot.Track);
+    }
 
     static JsonElement Drive(string? value, int index)
     {

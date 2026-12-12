@@ -522,6 +522,10 @@ function showStatus(status) {
   badge.textContent = state;
   badge.dataset.state = state;
 
+  // The case's power lens (#268): `status.power` is the whole input — the page decides no colour,
+  // `style.css`'s table does, and the lamp goes dark the moment the machine is off.
+  document.querySelector('.lamp[data-lamp="power"]')?.classList.toggle('on', status.power === 'on');
+
   const power = document.getElementById('power-toggle');
   power.textContent = state === 'off' ? 'power on' : 'power off';
   power.dataset.arg = state === 'off' ? 'on' : 'off';
@@ -583,6 +587,15 @@ function showDrives(drives) {
     if (!section) {
       continue;
     }
+
+    // The case's drive lens (#268) follows the **motor line**, not the access hint: `motorOn` is the
+    // drive selected and spinning, which is what the real lens is wired to. `activity` is #255's
+    // recent-seek hint for the sound, and a lamp lit by it blinks on seeks the motor is not part of.
+    const lamp = document.querySelector(`.lamp[data-lamp="${drive.index === 0 ? 'a' : 'b'}"]`);
+    if (lamp) {
+      lamp.classList.toggle('on', drive.motorOn === true);
+    }
+
     const cell = section.querySelector('.disk');
     const present = drive.present;
     cell.textContent = present
