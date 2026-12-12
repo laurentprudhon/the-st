@@ -11,6 +11,18 @@ namespace TheST.Emulator.Seam;
 /// <summary>What the machine is, for the status bar and the identity panel (`design/host-layer.md` §8).</summary>
 public sealed record MachineIdentity(string Emulator, string Model, string Image)
 {
+    /// <summary>
+    /// The operating system the image carries, its version and its language — the three facts the status
+    /// bar names instead of a file name (`#265`). The shell fills them (it is the one that may read a
+    /// manifest); an image nobody described answers the shell's own fallback, never a guessed version.
+    /// </summary>
+    public string Os { get; init; } = "—";
+
+    /// <summary>The image's version, as the packaging names it (`1.4`), or `—`.</summary>
+    public string OsVersion { get; init; } = "—";
+
+    /// <summary>The image's language (`English (UK)`), or `—`.</summary>
+    public string Language { get; init; } = "—";
     /// <summary>The colour tube's name, as the identity and the geometry report it.</summary>
     public static string MonitorName(FrameMonitor monitor) => monitor == FrameMonitor.Mono ? "mono" : "colour";
 
@@ -140,6 +152,9 @@ public sealed class ProjectionSource
         writer.WriteString("emulator", Identity.Emulator);
         writer.WriteString("model", Identity.Model);
         writer.WriteString("image", Identity.Image);
+        writer.WriteString("os", Identity.Os);
+        writer.WriteString("osVersion", Identity.OsVersion);
+        writer.WriteString("language", Identity.Language);
         writer.WriteString("monitor", MachineIdentity.MonitorName(_host.Monitor));
         writer.WriteString("format", RgbaFormat.Name);
         writer.WriteNumber("framePeriodMs", Math.Round(_host.FramePeriodMs, 4));
@@ -159,6 +174,7 @@ public sealed class ProjectionSource
             writer.WriteString("monitor", MachineIdentity.MonitorName(_host.Monitor));
             writer.WriteString("raster", MachineIdentity.RasterName(_host.Raster));
             writer.WriteString("mode", FrameModes.NameOf(_host.Mode));
+            writer.WriteString("resolution", FrameModes.ResolutionOf(_host.Mode));
             writer.WriteNumber("framePeriodMs", Math.Round(_host.FramePeriodMs, 4));
             writer.WriteNumber("frameMs", Math.Round(snapshot is null ? 0 : LastFrameMs ?? 0, 3));
             writer.WriteNumber("machineTime", _host.MachineTime);

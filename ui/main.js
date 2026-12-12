@@ -28,6 +28,7 @@ let frameCount = 0;
 let frameMs = 0;
 let lastFrameAt = 0;
 let greeted = false;
+let machineState = 'off';   // off | running | paused — the projection's word, and the bar's
 let nextId = 1;
 const pending = new Map();
 
@@ -54,8 +55,9 @@ function connect() {
 
   socket.addEventListener('open', () => {
     // The socket's own extensions, reported rather than assumed: §3's claim is that the wire is
-    // deflated, and an empty string here means every frame crosses three times too big.
-    setWire(socket.extensions || 'none');
+    // deflated, and an empty string here means every frame crosses three times too big. It is the
+    // console's line, not the status bar's (#265).
+    console.log(`the-st: wire ${socket.extensions || 'none'}`);
     hello();
     greeted = true;
   });
@@ -70,7 +72,7 @@ function connect() {
 
   socket.addEventListener('close', () => {
     greeted = false;
-    setWire('closed — reconnect in 2 s');
+    note('the seam is closed — reconnecting');
     setTimeout(connect, 2000);
   });
 
@@ -108,12 +110,18 @@ function post(events) {
 
 function receive(message) {
   switch (message.type) {
-    case 'welcome':
+    case 'welcome': {
+      // The welcome names the shell's version and its tube; the tube has its own selector now (#260), so the
+      // bar keeps only the version and the selector is set from the `status` projection.
       document.getElementById('status-version').textContent = message.version;
-      document.getElementById('status-monitor').textContent = message.monitor;
+      const monitor = document.getElementById('monitor');
+      if (monitor && message.monitor) {
+        monitor.value = message.monitor;
+      }
       askGeometry();
       askProjections();
       break;
+    }
 
     case 'projection-answer':
       if (pending.has(message.id)) {
@@ -128,7 +136,7 @@ function receive(message) {
         pending.delete(message.id);
       }
       if (!message.ok) {
-        setWire(`refused: ${message.error}`);
+        note(`refused: ${message.error}`);
       }
       askProjections();
       break;
@@ -149,7 +157,7 @@ function receive(message) {
       break;
 
     case 'error':
-      setWire(`seam: ${message.error}`);
+      note(`seam: ${message.error}`);
       break;
 
     case 'post-ack':
@@ -203,10 +211,7 @@ function applyCommand(name, value) {
   if (port1 && value.port1) {
     port1.value = value.port1;
   }
-  const caption = document.getElementById('port-pad');
-  if (caption) {
-    caption.textContent = value.pad === null || value.pad === undefined ? 'pad unplugged' : `pad in port ${value.pad}`;
-  }
+  // (the `pad unplugged` sentence is gone: the two selects are the whole truth — #261 owns the host's pads)
 }
 
 // ---- the projections ----------------------------------------------------------------------------
@@ -228,9 +233,12 @@ async function askProjections() {
 
   const identity = await projection('machine-identity');
   if (identity && identity.value) {
+    // **The machine, not its plumbing** (#265): the OS, its version and its language in place of the image's
+    // file name. The seam answers all three; a tree that describes no image answers an em dash for each.
     document.getElementById('status-version').textContent = identity.value.emulator;
     document.getElementById('status-model').textContent = identity.value.model;
-    document.getElementById('status-image').textContent = identity.value.image;
+    document.getElementById('status-image').textContent =
+      `${identity.value.os} ${identity.value.osVersion} · ${identity.value.language}`;
   }
 
   const drives = await projection('drive-views');
@@ -289,7 +297,7 @@ function drawFrame(buffer) {
   const view = new DataView(buffer);
   const magic = String.fromCharCode(view.getUint8(0), view.getUint8(1), view.getUint8(2), view.getUint8(3));
   if (magic !== MAGIC || view.getUint16(4, true) !== 2) {
-    setWire(`bad frame: magic '${magic}', version ${view.getUint16(4, true)}`);
+    note(`bad frame: magic '${magic}', version ${view.getUint16(4, true)}`);
     return;
   }
 
@@ -303,7 +311,7 @@ function drawFrame(buffer) {
     raster = { columns, rows };
     offscreen.width = columns;
     offscreen.height = rows;
-    setWaiting(false);
+    setWaiting('');
   }
 
   let at = HEADER + (rects * RECT);
@@ -322,7 +330,7 @@ function drawFrame(buffer) {
     const height = view.getUint16(base + 6, true);
     const length = width * height * 4;
     if (at + length > pictureEnd) {
-      setWire('bad frame: a rect overruns the payload');
+      note('bad frame: a rect overruns the payload');
       return;
     }
 
@@ -393,7 +401,7 @@ function startAudio() {
 
   const Context = window.AudioContext || window.webkitAudioContext;
   if (!Context) {
-    setWire('no AudioContext — the machine is silent');
+    note('no AudioContext — the machine is silent');
     return;
   }
 
@@ -423,7 +431,7 @@ function startAudio() {
         hello();
       }
     }
-  }).catch((failure) => setWire(`audio: ${failure.message}`));
+  }).catch((failure) => note(`audio: ${failure.message}`));
 }
 
 // One frame's PCM, handed to the worklet as a transferable `Int16Array`. The wire is 16-bit, so nothing
@@ -461,26 +469,74 @@ function showFrame() {
   const period = geometry ? geometry.framePeriodMs ?? 20.032 : 20.032;
   const cell = document.getElementById('status-frame');
   const ratio = period > 0 ? (frameMs / period) * 100 : 0;
-  cell.textContent = `frame ${frameMs.toFixed(2)} ms / ${period.toFixed(3)} ms (${ratio.toFixed(0)} %) · picture ${frameCount}`;
+  cell.textContent = `frame ${frameMs.toFixed(1)} ms / ${period.toFixed(1)} ms (${ratio.toFixed(0)} %) · picture ${frameCount}`;
   cell.classList.toggle('over', ratio >= 90);
   cell.classList.toggle('good', ratio < 60);
 }
 
+// **One state, and everything follows it** (#260). `off`, `running`, `paused` is the page's whole model of
+// the machine: the badge, the two toggles' labels and arguments, the monitor's enabled-ness, the picture's
+// overlay and the drive lamp of the bar all read from it, so a click and the projection can never disagree
+// for longer than one answer.
 function showStatus(status) {
-  document.getElementById('status-monitor').textContent = status.monitor;
-  if (status.mode) {
-    document.getElementById('status-mode').textContent = status.mode;
+  const state = !status || status.power !== 'on' ? 'off' : (status.paused ? 'paused' : 'running');
+  const changed = state !== machineState;
+  machineState = state;
+
+  const badge = document.getElementById('state');
+  badge.textContent = state;
+  badge.dataset.state = state;
+
+  const power = document.getElementById('power-toggle');
+  power.textContent = state === 'off' ? 'power on' : 'power off';
+  power.dataset.arg = state === 'off' ? 'on' : 'off';
+
+  const pause = document.getElementById('pause-toggle');
+  pause.textContent = state === 'paused' ? 'resume' : 'pause';
+  pause.dataset.command = state === 'paused' ? 'resume' : 'pause';
+  pause.disabled = state === 'off';
+
+  const monitor = document.getElementById('monitor');
+  if (monitor && !monitor.matches(':focus')) {
+    monitor.value = status.monitor ?? monitor.value;
   }
+  if (monitor) {
+    monitor.disabled = state !== 'off';
+  }
+
+  document.getElementById('status-resolution').textContent = status.resolution ?? '—';
   document.getElementById('status-disk').textContent =
-    status.paused ? 'paused' : (status.power === 'on' ? `running · ${status.dropped} dropped` : 'off');
+    state === 'off' ? 'off'
+      : state === 'paused' ? 'paused'
+        : `running · ${status.dropped} dropped`;
   if (status.pictureFrame !== undefined) {
     document.getElementById('status-track').textContent =
       `frame ${status.pictureFrame} · ${status.instructions} instructions`;
   }
+
+  setWaiting(state === 'off' ? 'waiting for the machine…' : state === 'paused' ? 'paused' : '');
+
+  // A machine that has just been powered off leaves a picture of a machine that no longer exists: the
+  // screen goes black, and the waiting line says why (#260).
+  if (changed && state === 'off') {
+    blank();
+  }
+
   if (frameMs === 0 && status.frameMs) {
     frameMs = status.frameMs;
     showFrame();
   }
+}
+
+// The screen and the buffer the rects land in, both black — one state, no stale picture.
+function blank() {
+  raster = null;
+  frameCount = 0;
+  frameMs = 0;
+  showFrame();
+  source.clearRect(0, 0, offscreen.width, offscreen.height);
+  context.fillStyle = '#000';
+  context.fillRect(0, 0, canvas.width, canvas.height);
 }
 
 function showDrives(drives) {
@@ -627,12 +683,21 @@ for (const select of document.querySelectorAll('select.insert')) {
   });
 }
 
-function setWire(text) {
-  document.getElementById('status-wire').textContent = `wire ${text}`;
+// **The bar's one fault cell** (#265): the wire's negotiation is the shell's (printed at hello, and in the
+// console here), so this cell is empty when nothing is wrong and red when something is.
+function note(text) {
+  const cell = document.getElementById('status-note');
+  if (cell) {
+    cell.textContent = text;
+  }
 }
 
-function setWaiting(waiting) {
-  document.getElementById('waiting').style.display = waiting ? 'flex' : 'none';
+// **The picture's own word** (#260): `waiting for the machine…` while it is off, `paused` while the loop is
+// held, nothing while it runs. The page draws what the machine's state says, not a timer's guess.
+function setWaiting(text) {
+  const overlay = document.getElementById('waiting');
+  overlay.textContent = text || '';
+  overlay.style.display = text ? 'flex' : 'none';
 }
 
 // ---- the controls -------------------------------------------------------------------------------
@@ -645,11 +710,26 @@ for (const select of document.querySelectorAll('select[data-command]')) {
   select.addEventListener('change', () => command(select.dataset.command, select.value));
 }
 
-for (const radio of document.querySelectorAll('input[name="monitor"]')) {
-  radio.addEventListener('change', () => {
-    command('monitor', radio.value);
-    setTimeout(askGeometry, 400);
+// A new tube is a new raster: the geometry is asked again once the machine has restarted with it.
+const monitorSelect = document.getElementById('monitor');
+if (monitorSelect) {
+  monitorSelect.addEventListener('change', () => setTimeout(askGeometry, 400));
+}
+
+// **The chrome's one scale** (#259): `--ui-scale` sizes the bars, the drives and the keyboard, and is
+// remembered. The canvas is outside it — the picture never scales.
+const scaleSelect = document.getElementById('ui-scale');
+if (scaleSelect) {
+  const stored = localStorage.getItem('the-st/ui-scale');
+  if (stored) {
+    scaleSelect.value = stored;
+  }
+  const applyScale = () => document.documentElement.style.setProperty('--ui-scale', scaleSelect.value);
+  scaleSelect.addEventListener('change', () => {
+    localStorage.setItem('the-st/ui-scale', scaleSelect.value);
+    applyScale();
   });
+  applyScale();
 }
 
 const volume = document.getElementById('volume');
@@ -744,7 +824,6 @@ function mousePlugged() {
 function setCapture(capturingNow) {
   capturing = capturingNow;
   document.body.classList.toggle('capturing', capturing);
-  setWire(capturing ? 'pointer captured — Escape releases it' : (socket && socket.extensions ? socket.extensions : 'none'));
 }
 
 canvas.addEventListener('pointerenter', () => setCapture(mousePlugged()));

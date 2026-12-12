@@ -294,6 +294,15 @@ public sealed class MachineHost : IDisposable
             return;
         }
 
+        if (!IsPoweredOn)
+        {
+            // **A tube is a start-up input, and a machine that is off has no start-up to restart** (#260):
+            // the selector records the choice and the next `power on` is the one that uses it. Starting the
+            // machine here would make choosing a tube a power switch the owner did not press.
+            Monitor = monitor;
+            return;
+        }
+
         PowerOn(image, monitor);
     }
 

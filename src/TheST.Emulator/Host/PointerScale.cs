@@ -113,6 +113,17 @@ public static class FrameModes
     /// <summary>The mode name, on the wire and in the projections.</summary>
     public static string NameOf(FrameMode mode) => PointerScale.NameOf(mode);
 
+    /// <summary>
+    /// The picture's own size in emulated pixels — what the status bar names instead of the tube's colour
+    /// (`#265`): low res is 320 × 200 in 16 colours, medium 640 × 200 in 4, the SM124's high res 640 × 400.
+    /// </summary>
+    public static string ResolutionOf(FrameMode mode) => mode switch
+    {
+        FrameMode.Low => "320 × 200",
+        FrameMode.Medium => "640 × 200",
+        _ => "640 × 400"
+    };
+
     /// <summary>The mode a tube shows before its guest has written `$FF8260`: low res on the colour tube, high res on the SM124.</summary>
     public static FrameMode Cold(FrameMonitor monitor) =>
         monitor == FrameMonitor.Mono ? FrameMode.Mono : FrameMode.Low;
