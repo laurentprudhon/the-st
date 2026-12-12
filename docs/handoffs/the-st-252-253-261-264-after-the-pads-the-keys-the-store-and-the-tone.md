@@ -98,8 +98,10 @@ is the trap the brief's §4.8 names — a tone row against a sector TOS skips wo
   did not move.
 - **the three checks of the brief's §0, unmoved except where a ticket moved them**: `check-spool` 29 → 40,
   `check-audio` **22** unmoved, `check-controllers` **64** in Debug unmoved.
-- **no fold moves.** `src/TheST.Machine` is untouched by all five commits (`git diff --stat 2490612..HEAD
-  -- src/TheST.Machine` is empty), so the pairs, the corpus and the desktop frame are the blessed ones:
+- **no fold moves.** The five commits touch no file under `src/TheST.Machine` (`git diff --stat
+  2490612..6bf997b -- src/TheST.Machine` is empty — the last code commit, so the number cannot go stale when
+  a sibling lands; the *merge* brings `CpuActivity.cs` from the sibling's `#278`/`#254`, which is theirs),
+  so the pairs, the corpus and the desktop frame are the blessed ones:
   `EXPECT_DIGEST=a92b5f47…`, `EXPECT_STREAM=53ce4ce5…`, desktop 789 — read green in the gate's boot row
   (`reached the desktop at 789`).
 - **the new rows**: `tone` 13, `keyboard-rows` 16, `input-post` 36, `spool` 40.
