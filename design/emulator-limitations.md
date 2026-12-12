@@ -89,7 +89,11 @@ model does not do yet, whatever its state.
 > name; and note that Hatari's own gate is the register's `x_count == 1`, so on this guest's three-word
 > lines Hatari fires nothing at all. The enumeration above is therefore still the whole of B7's
 > `coverage`: one cell of it is now graded, the rest are not, and `#103` — named here for the sweep until
-> this note — is closed and carried four measurements that are not this one.
+> this note — is closed and carried four measurements that are not this one. **`#283` carries the
+> residue**: the three questions a board or a display artifact still has to answer (`SKEW ≠ 0` at all,
+> Hatari's post-write second shift, and `X COUNT > 1` with `NFSR`, which no published model covers),
+> with the protocol a demo or a game would be read through and the harness that would settle Q1 outright
+> (`blitemu.c` plus a skew loop, on a board).
 
 ### What B1 means for the model, in one sentence
 
