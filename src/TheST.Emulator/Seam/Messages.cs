@@ -31,6 +31,12 @@ public enum SeamType
     /// <summary>server → page: whether the command ran, and what it answered.</summary>
     CommandAnswer,
 
+    /// <summary>page → server: one chunk of a disk image's bytes, as base64 (#234).</summary>
+    Upload,
+
+    /// <summary>server → page: how many bytes the spool holds, and the entry the last chunk became.</summary>
+    UploadAck,
+
     /// <summary>server → page: a request the seam could not read.</summary>
     Error
 }
@@ -85,7 +91,14 @@ public sealed record SeamText(
     string? Format = null,
     double FramePeriodMs = 0,
     string? Monitor = null,
-    string? Raster = null)
+    string? Raster = null,
+    int Offset = 0,
+    int Total = 0,
+    string? Data = null,
+    int Received = 0,
+    bool Complete = false,
+    string? Hash = null,
+    long Bytes = 0)
 {
     /// <summary>The type's own name on the wire.</summary>
     public static string NameOf(SeamType type) => type switch
@@ -98,6 +111,8 @@ public sealed record SeamText(
         SeamType.ProjectionAnswer => "projection-answer",
         SeamType.Command => "command",
         SeamType.CommandAnswer => "command-answer",
+        SeamType.Upload => "upload",
+        SeamType.UploadAck => "upload-ack",
         SeamType.Error => "error",
         _ => throw new ArgumentOutOfRangeException(nameof(type), type, "no wire name")
     };
@@ -113,6 +128,8 @@ public sealed record SeamText(
         "projection-answer" => SeamType.ProjectionAnswer,
         "command" => SeamType.Command,
         "command-answer" => SeamType.CommandAnswer,
+        "upload" => SeamType.Upload,
+        "upload-ack" => SeamType.UploadAck,
         "error" => SeamType.Error,
         _ => null
     };
@@ -240,6 +257,35 @@ public static class SeamCodec
 
                     break;
 
+                case SeamType.Upload:
+                    writer.WriteNumber("id", message.Id);
+                    writer.WriteString("name", message.Name);
+                    writer.WriteNumber("offset", message.Offset);
+                    writer.WriteNumber("total", message.Total);
+                    writer.WriteString("data", message.Data);
+                    break;
+
+                case SeamType.UploadAck:
+                    writer.WriteNumber("id", message.Id);
+                    writer.WriteNumber("received", message.Received);
+                    writer.WriteBoolean("complete", message.Complete);
+                    if (message.Error is { } uploadError)
+                    {
+                        writer.WriteString("error", uploadError);
+                    }
+
+                    if (message.Hash is { } hash)
+                    {
+                        writer.WriteStartObject("entry");
+                        writer.WriteString("hash", hash);
+                        writer.WriteNumber("bytes", message.Bytes);
+                        writer.WriteString("format", message.Format);
+                        writer.WriteString("name", message.Name);
+                        writer.WriteEndObject();
+                    }
+
+                    break;
+
                 case SeamType.Error:
                     writer.WriteString("error", message.Error);
                     break;
@@ -327,10 +373,46 @@ public static class SeamCodec
                     ? value.GetRawText()
                     : null),
 
+            SeamType.Upload => new SeamText(
+                type,
+                Id: Int(root, "id"),
+                Name: Text(root, "name"),
+                Offset: Int(root, "offset"),
+                Total: Int(root, "total"),
+                Data: Text(root, "data")),
+
+            SeamType.UploadAck => DecodeUploadAck(root),
+
             SeamType.Error => new SeamText(type, Error: Text(root, "error")),
 
             _ => throw new FormatException($"no shape for '{name}'")
         };
+    }
+
+    static SeamText DecodeUploadAck(JsonElement root)
+    {
+        string? hash = null, format = null, name = null;
+        long bytes = 0;
+        if (root.TryGetProperty("entry", out JsonElement entry) && entry.ValueKind == JsonValueKind.Object)
+        {
+            hash = Text(entry, "hash");
+            format = Text(entry, "format");
+            name = Text(entry, "name");
+            bytes = entry.TryGetProperty("bytes", out JsonElement size) && size.ValueKind == JsonValueKind.Number
+                ? size.GetInt64()
+                : 0;
+        }
+
+        return new SeamText(
+            SeamType.UploadAck,
+            Id: Int(root, "id"),
+            Received: Int(root, "received"),
+            Complete: root.TryGetProperty("complete", out JsonElement complete) && complete.ValueKind == JsonValueKind.True,
+            Error: Text(root, "error"),
+            Hash: hash,
+            Bytes: bytes,
+            Format: format,
+            Name: name);
     }
 
     static SeamText DecodePost(JsonElement root)
