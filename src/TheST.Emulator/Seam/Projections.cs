@@ -339,6 +339,13 @@ public sealed class ProjectionSource
             }
 
             KeyboardLayout layout = resolver.Layout;
+
+            // The image's own id, written **in the loaded branch too** (#251): the page names the layout it
+            // is drawing in every tooltip, and the member was written only where there was no table, so
+            // the tooltips of a loaded keyboard read `— undefined`. `null` stays the empty answer's, so a
+            // page's `answer.value.layout` is never the string `"null"`, and the format does not move: /2
+            // promised this member (`design/host-layer.md` §2.1) and never wrote it.
+            writer.WriteString("layout", layout.Id);
             int positions = 0, pairs = 0, singles = 0, alternatives = 0;
             var rows = new System.Buffers.ArrayBufferWriter<byte>(8192);
             using (var row = new Utf8JsonWriter(rows))

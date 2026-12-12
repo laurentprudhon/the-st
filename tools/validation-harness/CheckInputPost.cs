@@ -532,6 +532,18 @@ internal static class InputPostChecks
         int answeredSingles = root.GetProperty("singles").GetInt32();
         int rows = root.GetProperty("rows").GetArrayLength();
 
+        // #251: the member the page's tooltips read. It is written in **both** branches — `null` for the
+        // empty answer, the image's own id when a table is loaded — so a page can name the layout it is
+        // drawing without holding a table of its own (`design/host-layer.md` §2.1).
+        string? answeredLayout = root.TryGetProperty("layout", out JsonElement layoutName)
+            && layoutName.ValueKind == JsonValueKind.String
+                ? layoutName.GetString()
+                : null;
+
+        Check(answeredLayout == resolver.Layout.Id,
+            "`layout` names the image's own table, in the answer that carries the rows — the member the page's tooltips read (#251)",
+            $"layout {(answeredLayout is null ? "absent" : $"'{answeredLayout}'")} against the resolver's '{resolver.Layout.Id}'");
+
         Check(answeredPositions == positions && answeredPairs == pairs && answeredSingles == singles && rows == positions,
             "the table's rows are the positions the image prints at — the counts are the image's, not a list",
             $"{rows} row(s) for {positions} position(s): {pairs} pair(s) + {singles} single(s) " +
