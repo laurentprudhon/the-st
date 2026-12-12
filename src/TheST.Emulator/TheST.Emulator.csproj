@@ -14,6 +14,16 @@
     <ProjectReference Include="..\TheST.Machine\TheST.Machine.csproj" />
   </ItemGroup>
 
+  <!--
+    #232: the harness proves the seam's input path against a booted machine, and the witness it has to
+    read is TOS's own ring (`_ikbdiorec`) — a memory read, not a projection. `MachineHost.Machine` stays
+    `internal` so no shell can name a TheST.Machine type (`check-layers.sh`'s row, ADR 0016 §2); the
+    harness is the one assembly allowed inside, exactly as it is for TheST.Machine's own internals.
+  -->
+  <ItemGroup>
+    <InternalsVisibleTo Include="validation-harness" />
+  </ItemGroup>
+
   <PropertyGroup>
     <TargetFramework>net11.0</TargetFramework>
     <RootNamespace>TheST.Emulator</RootNamespace>

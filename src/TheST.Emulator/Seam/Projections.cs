@@ -51,6 +51,14 @@ public sealed class ProjectionSource
     /// <summary>The image's keyboard table, once #232's shell wires it; <see langword="null"/> until then.</summary>
     public KeyResolver? Keyboard { get; set; }
 
+    /// <summary>
+    /// The window §5 sizes for the page's drawing area at the machine's raster and tube — the one function
+    /// `screen-geometry` answers and the one the pointer's scale divides by, so the two cannot disagree
+    /// about the zoom.
+    /// </summary>
+    public ScreenWindow Window => ScreenGeometry.For(
+        _host.Raster, _host.Monitor, AvailableWidth, AvailableHeight);
+
     /// <summary>The kinds this seam answers, in the order the page asks for them.</summary>
     public static ImmutableArray<string> Kinds { get; } =
         ["screen-geometry", "machine-identity", "status", "drive-views", "keyboard-table"];
@@ -72,12 +80,12 @@ public sealed class ProjectionSource
     /// <summary>§5 as JSON: the crop, the window, the repeat, the zoom and the space they were chosen in.</summary>
     public string ScreenGeometryJson()
     {
-        ScreenWindow window = ScreenGeometry.For(
-            _host.Raster, _host.Monitor, AvailableWidth, AvailableHeight);
+        ScreenWindow window = Window;
 
         return Write(writer =>
         {
             writer.WriteString("raster", MachineIdentity.RasterName(window.Raster));
+            writer.WriteString("mode", FrameModes.NameOf(_host.Mode));
             writer.WriteString("monitor", MachineIdentity.MonitorName(window.Monitor));
             writer.WriteNumber("rowRepeat", window.RowRepeat);
             writer.WriteNumber("sourceColumns", window.SourceColumns);
@@ -142,6 +150,7 @@ public sealed class ProjectionSource
             writer.WriteBoolean("paused", _host.IsPaused);
             writer.WriteString("monitor", MachineIdentity.MonitorName(_host.Monitor));
             writer.WriteString("raster", MachineIdentity.RasterName(_host.Raster));
+            writer.WriteString("mode", FrameModes.NameOf(_host.Mode));
             writer.WriteNumber("framePeriodMs", Math.Round(_host.FramePeriodMs, 4));
             writer.WriteNumber("frameMs", Math.Round(snapshot is null ? 0 : LastFrameMs ?? 0, 3));
             writer.WriteNumber("machineTime", _host.MachineTime);
@@ -197,45 +206,129 @@ public sealed class ProjectionSource
     }
 
     /// <summary>
-    /// The loaded image's own table, rendered as the owner asked: one row per character the host can type,
-    /// the position its image puts it at, and whether the entry needs Shift (`design/host-layer.md` §6).
-    /// The order is the character's, so the page can draw the keys in the table's own columns.
+    /// <para>The loaded image's own table, drawn as the owner asked: **one column per position the
+    /// image's table names**, each carrying the character its unshifted column prints and — where the
+    /// shifted column prints a different one — that character too, as the same key's alternative
+    /// (`design/input-path.md` §6's keyboard paragraph).</para>
+    ///
+    /// <para><b>One teachable rule: the grouping is the image's, not a list.</b> A pair is one
+    /// <i>position</i> whose two columns carry two characters (<c>KeyboardLayout.CodeAt</c>); an
+    /// alternative is that shifted character, which the resolver reaches through the Shift wrapper
+    /// (<c>NeedsShift</c>). Nothing here names a key, so a French image or a rebuilt TOS gets its own
+    /// grouping from its own table — which is the thing ADR 0017 §3.1 forbids a hard-coded pair list from
+    /// doing. The counts (<c>positions</c>, <c>pairs</c>, <c>singles</c>, <c>alternatives</c>) are what
+    /// `check-input-post` grades.</para>
     /// </summary>
     public string KeyboardJson()
     {
         KeyResolver? resolver = Keyboard;
         return Write(writer =>
         {
-            writer.WriteString("format", "the-st/keyboard-table/1");
+            writer.WriteString("format", "the-st/keyboard-table/2");
             if (resolver is null)
             {
                 writer.WriteNull("layout");
+                writer.WriteNumber("positions", 0);
+                writer.WriteNumber("pairs", 0);
+                writer.WriteNumber("singles", 0);
+                writer.WriteNumber("alternatives", 0);
                 writer.WriteStartArray("rows");
                 writer.WriteEndArray();
                 return;
             }
 
-            writer.WriteString("layout", resolver.Layout.Id);
-            writer.WriteStartArray("rows");
-            Span<KeyTarget> targets = stackalloc KeyTarget[KeyResolver.MaxTargets];
-            for (int character = 0x20; character <= 0x7E; character++)
+            KeyboardLayout layout = resolver.Layout;
+            int positions = 0, pairs = 0, singles = 0, alternatives = 0;
+            var rows = new System.Buffers.ArrayBufferWriter<byte>(8192);
+            using (var row = new Utf8JsonWriter(rows))
             {
-                if (resolver.Resolve(new KeyStroke(character, KeyBlock.Main, 0, HeldModifiers.None), targets) == 0)
+                row.WriteStartArray();
+
+                // The image's decoder indexes by scancode, and a scancode is a matrix position: this walk
+                // is the table's own order, so the page draws the machine's keyboard and not ours.
+                for (int position = 0; position < KeyboardLayout.Columns; position++)
                 {
-                    continue;
+                    int plain = Character(layout, KeyColumn.Normal, position);
+                    int shifted = Character(layout, KeyColumn.Shifted, position);
+                    if (plain == 0 && shifted == 0)
+                    {
+                        continue;
+                    }
+
+                    positions++;
+                    bool pair = shifted != 0 && shifted != plain;
+                    if (pair)
+                    {
+                        pairs++;
+                        alternatives++;
+                    }
+                    else
+                    {
+                        singles++;
+                        shifted = 0;
+                    }
+
+                    row.WriteStartObject();
+                    row.WriteNumber("position", position);
+                    row.WriteString("block", KeyboardPositions.BlockOf(position) == KeyBlock.Keypad ? "keypad" : "main");
+                    if (plain != 0)
+                    {
+                        row.WriteString("plain", Char(plain));
+                    }
+                    else
+                    {
+                        row.WriteNull("plain");
+                    }
+
+                    if (shifted != 0)
+                    {
+                        row.WriteString("shift", Char(shifted));
+                    }
+                    else
+                    {
+                        row.WriteNull("shift");
+                    }
+
+                    row.WriteEndObject();
                 }
 
-                writer.WriteStartObject();
-                writer.WriteString("character", ((char)character).ToString());
-                writer.WriteNumber("position", targets[0].Position);
-                writer.WriteBoolean("shift", targets[0].NeedsShift);
-                writer.WriteString("source", targets[0].Source.ToString().ToLowerInvariant());
-                writer.WriteEndObject();
+                row.WriteEndArray();
             }
 
-            writer.WriteEndArray();
+            writer.WriteNumber("positions", positions);
+            writer.WriteNumber("pairs", pairs);
+            writer.WriteNumber("singles", singles);
+            writer.WriteNumber("alternatives", alternatives);
+            writer.WritePropertyName("rows");
+            using (JsonDocument rowsDocument = JsonDocument.Parse(rows.WrittenMemory))
+            {
+                rowsDocument.RootElement.WriteTo(writer);
+            }
         });
     }
+
+    /// <summary>The code point a column prints at a position, or 0 where it prints nothing this set names.</summary>
+    static int Character(KeyboardLayout layout, KeyColumn column, int position)
+    {
+        byte code = layout.CodeAt(column, position);
+        if (code == 0)
+        {
+            return 0;
+        }
+
+        int character = layout.Charset.ToCharacter(code, out bool named);
+        return named ? character : 0;
+    }
+
+    /// <summary>One code point as the JSON string the page draws — a control key keeps its own name.</summary>
+    static string Char(int character) => character switch
+    {
+        0x0D => "\r",
+        0x09 => "\t",
+        0x08 => "\b",
+        0x1B => "\u241B",
+        _ => char.ConvertFromUtf32(character)
+    };
 
     /// <summary>The frame time the last tick measured — the status bar's own number (§4).</summary>
     public double? LastFrameMs { get; set; }

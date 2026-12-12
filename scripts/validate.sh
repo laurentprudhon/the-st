@@ -615,6 +615,19 @@ else
     bad "seam — see $stampdir/check-seam.log"
 fi
 
+# ---- #232: the page's post as the machine's input --------------------------------------------
+# The seam's input half, graded against the machine rather than against itself: the mode `$FF8260`
+# carries through the bus, `abc` posted through `SeamSession.Receive` and read back out of TOS's own
+# ring at the image's positions, the pointer's counts per mode with the fraction carried, the two
+# socket selectors, and the break a lost focus sends. One boot, to the desktop, because the typing
+# witness needs TOS's IKBD driver live (`design/input-path.md` §7).
+step "input-post — #232: the mode at \$FF8260, the characters in TOS's ring, the counts, the sockets"
+if harness Debug check-input-post | tee "$stampdir/check-input-post.log"; then
+    ok "input-post: $(grep -c '   ok ' "$stampdir/check-input-post.log") assertions"
+else
+    bad "input-post — see $stampdir/check-input-post.log"
+fi
+
 # ---- G7: a ring never answers from outside its window ------------------------------------
 # The one failure a digest structurally cannot see: a record overwritten under a live sampler changes
 # an answer while the record stream stays identical, so two runs agree and both are wrong (ADR 0004).
