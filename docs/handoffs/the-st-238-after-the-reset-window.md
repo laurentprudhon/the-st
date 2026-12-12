@@ -80,15 +80,25 @@ that mutation said so.
 
 ## The bar, as it stands
 
-`scripts/validate.sh` on `a5ebbd8` (stamp `20261212T094353Z`): **every row green but G8's absolute half** — the
-layer invariant, G4, T1, the stores, the FDC/drive/write/disk/cadence/loader rows, the device view,
-`check-reset` 24 rows, `check-controllers` 29 rows, `check-input-view`, G9's four rows, **the boot at 789 with
-G3 silent and the desktop's face identical (389 / 1 307)**, G1 (4 877 150 digest words, identical), G2, G7.
-The two runs before it read 7.77 and 7.68 ms a frame against the 7.00 budget, both while another session's
-full gate was on the host.
+**On the merged tree** (`84a59ab`'s #232 and #239 brought in before the gate), because a merge that changes
+graded paths owes its own reading:
+
+`scripts/cpu-shape-check.sh 84a59ab`, stamp `20261212T110621Z`, clean tree — **every row green but G8's
+absolute half**: corpus 317 500 / 317 500 both columns, 127 files; the **folds at the blessed values**
+(`a92b5f47…` / `53ce4ce5…`, desktop 789, 37 648.3 pops; mono `c53961fa…` / `2f53134c…`, desktop 780,
+7 199 111 instructions, 40 332.3 pops); interface `cpu-surface` PASS, `comment-states` 0 findings, `gen.py`
+Sync+Folded. G8 read parent `8.58 / 8.20 / 8.49` vs child `7.97 / 7.88 / 7.97` ms — deltas `−0.68 / −0.09 /
+−0.70`, **median −0.68 ms on the desktop**, i.e. the child faster, and both sides above the 7.00 budget on a
+box reading load 2–3.
+
+`scripts/validate.sh`, stamp `20261212T105108Z` — **every row green but the same G8 half**: the layer
+invariant, G4, T1, the stores, the FDC/drive/write/disk/cadence/loader rows, the device view, `check-reset`
+(#239's split rows included), `check-controllers` 29, `check-input-view`, `check-input-post`, `check-host-reset`,
+G9's four rows, the boot at 789 with G3 silent and the desktop's face identical (389 / 1 307), G1 (4 877 150
+digest words, identical), G2, G7, and G8 at **7.66 ms a frame of 20.03 — 6.88 on the desktop**, n 1 179.
 
 **G8's reading, taken apart, because this ticket's number is not the cost.** Three `boot --frames 1400` runs of
-each tree on the same quiet minutes (`c83d4ff` in a throwaway worktree, this tree):
+each tree on the same quiet minutes before the merge (`c83d4ff` in a throwaway worktree, this tree):
 
 | tree | `frame_mean_ms` | on the desktop | `frames_to_desktop` | `pops_per_frame` |
 |---|---|---|---|---|
@@ -104,11 +114,12 @@ and the same pair at **2 400 frames**, where both means have settled:
 
 So the cost of this ticket is `+0.03 ms` a frame on the long window and **nothing per frame at all**: the
 pops moved by 1.8 in 37 646 (the boot's three extra frames), the subscriptions by 0.002 %, and the
-suspensions by 31 in 41 000. What the 1 400-frame row sees is its own window: the settle cut starts 150
+suspensions by 31 in 41 000. What the 1 400-frame rows see is their own window: the settle cut starts 150
 frames *after the desktop appears*, so a boot that is three frames longer measures three frames earlier
-relative to the desktop's own startup burst — the row's 1400-frame reading moves by ~0.5 ms for a change that
-costs nothing once the window is longer than the burst. Both trees are above the 7.00 budget on today's box
-(the same tree read ~6.9 last night at a lower load); the delta row, which is the ticket's claim, is green.
+relative to the desktop's own startup burst — the 1400-frame reading moves by a few tenths for a change that
+costs nothing once the window is longer than the burst. On the merged stamp the child reads **faster** than
+its parent; every stamp today has both sides above 7.00 on a loaded box, where the same tree read ~6.9 last
+night.
 
 ## What is left, said plainly
 
