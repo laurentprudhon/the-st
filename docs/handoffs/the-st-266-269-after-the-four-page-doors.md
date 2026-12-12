@@ -69,9 +69,8 @@ truth.
 - **`#266`'s boot-level witness still has no instrument, and this is a ticket.** The boot mounts its
   `--floppy` at power-on (`BootCommand.cs:345`) and cannot insert a disk mid-run, so "a mount, then a BIOS
   path that answers changed" cannot be graded end to end. The chip ladder is what exists. Its own instrument
-  ticket is written and **waits for a turn that may write to the remote** (`--insert-at FRAME` plus a
-  `mediach`/`finfo[]` probe); the body is in the PR's description, and the row is not claimed by this
-  landing.
+  ticket is **`#290`** (`--insert-at FRAME:PATH` plus a `mediach`/`finfo[]` probe), filed this session; the
+  row is not claimed by this landing.
 - **`#269`'s row is `#287`** — the shell's door, N clients mid-publish. Filed, with the reproduction to
   keep (`running · 492 dropped`, picture 0, `power on` refused).
 - **The brief's forecast for `#266` was wrong, and the measurement says so**: "that byte is guest-visible
