@@ -238,7 +238,7 @@ internal static class BusChecks
             .MoveB(0x07, 0xFF8800)
             .MoveB(0xFF, 0xFF8802)
             .MoveB(0x0E, 0xFF8800)
-            .MoveB(0xBC, 0xFF8802)       // drive A, side 0
+            .MoveB(0xBC, 0xFF8802)       // drive A, side 1 (bit 0 low is the side select)
             .MoveB(0x00, 0xFF860D)       // DMA pointer $080000: low, mid, high
             .MoveB(0x00, 0xFF860B)
             .MoveB(0x08, 0xFF8609)
