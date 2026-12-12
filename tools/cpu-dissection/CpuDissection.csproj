@@ -49,6 +49,11 @@
          one file, not a hand-written stub, because a stub is a different coroutine (#172). -->
     <Compile Include="../../src/TheST.Machine/SimTask.cs" Link="Linked/SimTask.cs" />
     <Compile Include="../../src/TheST.Machine/BusGrant.cs" Link="Linked/BusGrant.cs" />
+    <!-- #254's vocabulary: `CpuActivity`/`CpuActivityRule` sit at the project root beside `SimTask` and
+         `BusGrant`, and `M68000.Emulator`'s `ActivitySince` reads them — so the bench that compiles the
+         CPU's sources must carry the file too, or it prices a core that does not compile (the interface
+         row's "the generated variants do not build"). -->
+    <Compile Include="../../src/TheST.Machine/CpuActivity.cs" Link="Linked/CpuActivity.cs" />
     <!-- variants A and B: the CPU, unmodified. The core is six partial files of one class (#78 split
          it into the die's blocks), so the glob is the link: a file added to the block list is a file
          the bench compiles, and a bench that links a subset prices another core. -->

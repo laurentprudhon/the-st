@@ -519,6 +519,15 @@ internal static class BootCommand
         long frclockAtDesktop = 0;
         int desktopPcFrames = 0;
 
+        // ---- L1: the guest is alive at the end of the run (#278) ------------------------------------
+        // The row this ticket leaves behind. The blessed mono fold is read at 1 400 frames and this machine
+        // died at ~1 445, so a digest could not have caught it; what catches it is asking the part, once a
+        // frame, what it is doing (CpuActivityRule). `stuck` is the state the halt was — no STOP latch, no
+        // HALT pin, and not one retired instruction over a whole frame — and an idle guest is never in it,
+        // because an idle guest is in STOP, which answers `stopped`.
+        int stuckFrames = 0;
+        TheST.Machine.CpuActivity cpuAtEnd = TheST.Machine.CpuActivity.Running;
+
         // ---- G9's state: when the host posts, and what the machine's own ring received ----------
         // `typeFrame` is derived the moment the desktop is up (a fixed boundary, `desktop + 20`), and
         // the breaks go at the boundary after it, so the matrix's own scan sees a press and a release
@@ -540,9 +549,22 @@ internal static class BootCommand
             {
                 long frameStarted = System.Diagnostics.Stopwatch.GetTimestamp();
                 currentFrame = frame;
+                long instructionsBefore = machine.Cpu.Emulator.Instructions;
                 machine.Engine.Run(frame * frameTicks);
                 double frameMs = (System.Diagnostics.Stopwatch.GetTimestamp() - frameStarted)
                     * 1000.0 / System.Diagnostics.Stopwatch.Frequency;
+
+                // L1 (#278): what the part did over this frame's window — the latch first, then the counter.
+                // Read before anything else touches the machine, so the window is exactly `Run`'s.
+                TheST.Machine.CpuActivity activity = machine.Cpu.Emulator.ActivitySince(instructionsBefore);
+                if (desktopFrames >= 0 && frame > desktopFrames)
+                {
+                    cpuAtEnd = activity;
+                    if (activity == TheST.Machine.CpuActivity.Stuck)
+                    {
+                        stuckFrames++;
+                    }
+                }
 
                 // G8's mean excludes the warm-up frame (the owner's ruling of 2026-11-15, FINDINGS §23):
                 // frame 1 carries the JIT of every chip and the engine plus first touch of the log rings,
@@ -1133,6 +1155,8 @@ internal static class BootCommand
             $"timer_b_counts={machine.Timers.DeCounts.ToString(CultureInfo.InvariantCulture)}",
             $"irq={machine.Timers.IrqAssertions.ToString(CultureInfo.InvariantCulture)}",
             $"pc={machine.Cpu.PC.ToString("x6", CultureInfo.InvariantCulture)}",
+            $"cpu_state={TheST.Emulator.Seam.MachineIdentity.ActivityName(cpuAtEnd)}",
+            $"stuck_frames={stuckFrames.ToString(CultureInfo.InvariantCulture)}",
             $"deskstart={desktopStart.ToString("x6", CultureInfo.InvariantCulture)}",
             $"_nvbls={lastNvbls.ToString(CultureInfo.InvariantCulture)}",
             $"_nvbls_first={firstNvbls.ToString(CultureInfo.InvariantCulture)}",
@@ -1307,6 +1331,27 @@ internal static class BootCommand
         report.Add("G9 — typed at the desktop (#149: the resolver, the seam and the wire, end to end):");
         report.AddRange(g9);
         report.Add(string.Empty);
+        report.Add("L1 — the guest is alive for the whole run (#278: the machine retires instructions, and a part");
+        report.Add("     that is neither in STOP nor on the HALT pin is never a frame without one):");
+        bool l1Green = desktopFrames >= 0 && stuckFrames == 0;
+        if (desktopFrames < 0)
+        {
+            report.Add("  the boot never reached the desktop, so no frame on it was classified");
+        }
+        else
+        {
+            report.Add($"  cpu at the last frame    {TheST.Emulator.Seam.MachineIdentity.ActivityName(cpuAtEnd)} "
+                + (cpuAtEnd == TheST.Machine.CpuActivity.Stopped
+                    ? "(a STOP the guest executed itself: an interrupt starts it again — this is an idle desktop, not a dead one)"
+                    : cpuAtEnd == TheST.Machine.CpuActivity.Running
+                        ? "(retiring instructions at the end of the run)"
+                        : "(MID-INSTRUCTION with nothing retired for a whole frame: the part is stuck, not idle)"));
+            report.Add($"  stuck frames             {Program.Number(stuckFrames)} of {Program.Number(framesOnDesktop)} on the desktop   "
+                + (l1Green ? "ok" : "MISMATCH"));
+            report.Add("                           a `stuck` frame is the state the mono halt was at $e0080c: no STOP latch, no");
+            report.Add("                           HALT pin, and not one retired instruction over 640 000 ticks of machine time");
+        }
+        report.Add(string.Empty);
         report.Add("G8 — the frame budget (design/validation.md §3):");
 
 #if DEBUG
@@ -1401,12 +1446,13 @@ internal static class BootCommand
             return 2;
         }
 
-        if (!g5Green || !g6Green || (budgetMeasured && !g8Green) || (typing is not null && !g9Green))
+        if (!g5Green || !g6Green || (budgetMeasured && !g8Green) || (typing is not null && !g9Green) || !l1Green)
         {
             Console.Error.WriteLine(
                 $"boot: reached the desktop at frame {desktopFrames}, but G5 is {(g5Green ? "green" : "red")}, " +
                 $"G6 is {(g6Green ? "green" : "red")} and G8 is {(budgetMeasured ? g8Green ? "green" : $"red ({meanFrameMs:F2} ms a frame of {BudgetMs:F2})" : "not measured in Debug")}" +
-                $"{(typing is null ? string.Empty : $", and G9 is {(g9Green ? "green" : "red")}")} — see run.report");
+                $"{(typing is null ? string.Empty : $", and G9 is {(g9Green ? "green" : "red")}")}" +
+                $"{(l1Green ? string.Empty : $", and L1 is red ({stuckFrames} stuck frame(s) on the desktop, cpu {TheST.Emulator.Seam.MachineIdentity.ActivityName(cpuAtEnd)})")} — see run.report");
             return 1;
         }
 

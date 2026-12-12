@@ -889,6 +889,69 @@ else
     bad "boot: see $stampdir/boot.log and $stampdir/boot/run.state"
 fi
 
+# ---- L1: the SM124's guest is alive for the whole run (#278) --------------------------------
+# The row the mono halt left behind, and it is a *longer* run on purpose. The blessed mono fold
+# (`cpu-shape-check.sh`, 1 400 frames) escaped this defect by about a hundred frames: the guest stopped
+# retiring instructions at ~1 445, so every bar read at 1 400 was green on a machine that died at 1 450.
+# The fold's own bar is the owner's to re-cut; this row is headless and blesses nothing, so it asks the
+# part directly: over each frame after the desktop, did it retire an instruction? A part that retires
+# none is `stuck` (CpuActivityRule, #254) whatever its STOP latch says — and a STOP latch is exactly what
+# the halted guest had, because it re-entered the STOP wait inside the handler it never finished. That
+# state held for 157 frames of this run before the fix.
+#
+# Release, not Debug, and that is the cost argument: the defect is state, not a digest (a Release boot
+# at 1 600 frames is ~11 s, a Debug one ~15 min), and the digest pair is the shape check's business.
+# 8 000 000 is a floor, not a measurement: the fixed machine reads 8 378 283 here and the halted one
+# 7 951 032, and no timing change can move either (the engine is deterministic).
+step "L1 — the SM124's guest retires instructions for the whole run (#278)"
+if harness Release boot --monitor mono --frames 1600 --keep-frames --out "$stampdir/mono" >"$stampdir/mono.log" 2>&1
+then
+    ok "boot: the mono run exited green"
+else
+    # G5/G6 are the colour tube's rates and are red on the SM124 by design (the raster is 71.286 Hz and
+    # 14.028 ms a frame), so the row is the state's, never the exit code's.
+    ok "boot: the mono run exited $? (G5/G6 are the colour tube's rows and are red on the SM124 by design)"
+fi
+mono_desk=$(grep -E '^frames_to_desktop=' "$stampdir/mono/run.state" | cut -d= -f2)
+mono_stuck=$(grep -E '^stuck_frames=' "$stampdir/mono/run.state" | cut -d= -f2)
+mono_state=$(grep -E '^cpu_state=' "$stampdir/mono/run.state" | cut -d= -f2)
+mono_ins=$(grep -E '^instructions=' "$stampdir/mono/run.state" | cut -d= -f2)
+mono_frclock=$(grep -E '^_frclock=' "$stampdir/mono/run.state" | cut -d= -f2)
+mono_vbl=$(grep -E '^vbl=' "$stampdir/mono/run.state" | cut -d= -f2)
+mono_ticks=$(grep -E '^machine_time=' "$stampdir/mono/run.state" | cut -d= -f2)
+if [ -z "${mono_ticks:-}" ]; then
+    bad "L1: the mono boot wrote no run.state — see $stampdir/mono.log"
+else
+    if [ "${mono_desk:--1}" -ge 700 ] && [ "${mono_desk:--1}" -le 860 ]; then
+        ok "L1: the desktop is reached on the SM124 at frame $mono_desk"
+    else
+        bad "L1: the mono boot reached the desktop at '${mono_desk:-never}', not the 780 the fold is blessed at"
+    fi
+    if [ "${mono_stuck:-1}" = "0" ]; then
+        ok "L1: no frame on the desktop found the part stuck — cpu $mono_state at the end ($mono_ins instructions)"
+    else
+        bad "L1: ${mono_stuck:-?} frame(s) with no retired instruction and no STOP to excuse it — the guest is stuck (cpu $mono_state, $mono_ins instructions)"
+    fi
+    if [ "${mono_ins:-0}" -ge 8000000 ]; then
+        ok "L1: $mono_ins instructions retired over the run (the halted mono machine read 7 951 032)"
+    else
+        bad "L1: only ${mono_ins:-0} instructions over the run — the machine is not retiring them (the floor is 8 000 000)"
+    fi
+    # The signature #254 names, from the guest's side: its own clock must keep up with the raster. On the
+    # SM124 that is 1.4269 VBLs a harness frame (`Ticks.Frame` 640 000 = 20.000 ms against the tube's
+    # 14.028), so the ratio — not the frame count — is the row.
+    if [ -n "${mono_frclock:-}" ] && [ -n "${mono_vbl:-}" ] && [ "${mono_vbl:-0}" -gt 0 ]; then
+        harmonic=$(awk -v f="$mono_frclock" -v v="$mono_vbl" 'BEGIN { printf "%.4f", f / v }')
+        if awk -v r="$harmonic" 'BEGIN { exit !(r > 0.99 && r < 1.01) }'; then
+            ok "L1: the guest's own VBL counter kept up with the raster — $mono_frclock against $mono_vbl vbl ($harmonic : 1)"
+        else
+            bad "L1: the guest's VBL counter is $mono_frclock against the raster's $mono_vbl ($harmonic : 1) — the guest stopped ticking"
+        fi
+    else
+        bad "L1: the run does not carry _frclock/vbl — see $stampdir/mono/run.state"
+    fi
+fi
+
 # ---- G9: typed at the desktop (#149) -------------------------------------------------------
 # The map's destination row. The host's characters (ADR 0017 §3.3 step 1) resolve through #148's
 # per-image tables into make/break bytes, the machine stamps them with its own drained instant, the

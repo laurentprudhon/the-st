@@ -545,8 +545,15 @@ function showStatus(status) {
       : state === 'paused' ? 'paused'
         : `running · ${status.dropped} dropped`;
   if (status.pictureFrame !== undefined) {
-    document.getElementById('status-track').textContent =
-      `frame ${status.pictureFrame} · ${status.instructions} instructions`;
+    // **The picture counter is the video chip's, the CPU's answer is its own** (#254). A guest that has
+    // stopped — or died inside an instruction — keeps the picture climbing, so the frame cell alone cannot
+    // say whether the machine is alive; `status.cpu` is the three words the machine can answer, and the
+    // track says which one it is instead of leaving the reader to infer it from a frozen instruction count.
+    const cpu = status.cpu ?? 'running';
+    const cell = document.getElementById('status-track');
+    cell.textContent =
+      `frame ${status.pictureFrame} · ${status.instructions} instructions · cpu ${cpu}`;
+    cell.dataset.cpu = cpu;
   }
 
   setWaiting(state === 'off' ? 'waiting for the machine…' : state === 'paused' ? 'paused' : '');

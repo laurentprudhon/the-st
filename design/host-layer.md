@@ -64,9 +64,9 @@ panel adds a kind without touching the transport (ADR 0020 §3's falsifier).
 
 | kind | members |
 |---|---|
-| `screen-geometry` | `raster`, **`mode`**, `monitor`, `rowRepeat`, `sourceColumns`, `sourceRows`, `source{x, y, width, height}`, `window{x, y, width, height}`, `border{x, y}`, `zoom`, `device{width, height}`, `available{width, height, slackX, slackY}` — §5's window twice: the crop in the raster's coordinates and the same window in doubled ones |
+| `screen-geometry` | `raster`, `framePeriodMs` (the raster's own period — 20.032 colour, 14.028 mono, #279), **`mode`**, `monitor`, `rowRepeat`, `sourceColumns`, `sourceRows`, `source{x, y, width, height}`, `window{x, y, width, height}`, `border{x, y}`, `zoom`, `device{width, height}`, `available{width, height, slackX, slackY}` — §5's window twice: the crop in the raster's coordinates and the same window in doubled ones |
 | `machine-identity` | `emulator`, `model`, `image`, `monitor`, `format`, `framePeriodMs` |
-| `status` | `power`, `paused`, `monitor`, `raster`, **`mode`**, `framePeriodMs`, `frameMs` (the backend's own measurement), `machineTime`, `frames`, `instructions`, `published`, `dropped`, `pictureFrame`, `format`, `version` |
+| `status` | `power`, `paused`, `monitor`, `raster`, **`mode`**, `framePeriodMs`, `frameMs` (the backend's own measurement), `machineTime`, `frames`, `instructions`, **`cpu`** (`running`/`stopped`/`stuck`, #254 — the part's own answer, never the picture's), `published`, `dropped`, `pictureFrame`, `format`, `version` |
 | `drive-views` | `drives[]` of `index`, `present`, `writeProtected`, `motorOn`, `track`, `side`, `rpm`, `activity`, `sectors`, `blank`, `mediaVersion` — V1's two selectors; the face, the strip and the badges are the V2 panel's and come from the same projection (#234) |
 | `keyboard-table` | `format` (`the-st/keyboard-table/2`, #232), `layout`, `positions`, `pairs`, `singles`, `alternatives`, `rows[]` of `position`, `block`, `plain`, `shift` — **one row per position the image's table names**, its unshifted character and, where the shifted column prints a different one, that character as the same key's alternative (§6, and `design/input-path.md` §6's keyboard paragraph) |
 | `store` | `format` (`the-st/store/1`, #234), `maxBytes` (the loader's largest image), `chunkBytes` (48 KiB), `entries[]` of `id` (the content hash's first sixteen hex digits), `name` (the display name), `bytes`, `format`, `handle` (`<id>.<ext>`, what a verb takes), `insertedIn` (null, 0 or 1) and — for a file the loader cannot read — `error` carrying the loader's sentence. **No row carries a path** |
@@ -172,8 +172,13 @@ alpha 255 (§3).
   machine past an instant the pause was meant to freeze. The two rows that carry the claim are
   `design/crossings.md` §3's `RESET` row and the register's **M3** (`design/emulator-limitations.md` §5);
   `check-host-reset` is the set.
-- **The status bar's frame time is the backend's own measurement**, against 20.032 ms, shipped with the frame it
-  describes — never a number the page computes from its own clock.
+- **The status bar's frame time is the backend's own measurement**, against the raster's own period — 20.032 ms on
+  the colour tube, 14.028 ms on the SM124, and the period rides `screen-geometry` so the page never falls back to
+  the colour one (#279) — shipped with the frame it describes, never a number the page computes from its own clock.
+- **Whether the machine is alive is the processor's answer, not the picture's** (#254). `status.cpu` is
+  `running`, `stopped` or `stuck`, from the part's retired-instruction counter and its two latches
+  (`CpuActivityRule`): the raster keeps turning on a guest that has stopped or died, so `pictureFrame`
+  climbing is evidence about the video chip and nothing about the CPU.
 - **The page's session is per connection, and so is its resampler** (#233, the ticket's §2.3). The greeting, the
   socket's extensions, the pointer's carried fractions and the **audio rate** are one page's facts, and a rate is
   a property of one `AudioContext`: one `SeamSession` per connection, and the frame pump builds a

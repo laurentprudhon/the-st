@@ -105,6 +105,22 @@ public sealed partial class M68000
         /// </summary>
         public string? HaltReason { get; private set; }
 
+        /// <summary>
+        /// "loads SR, then stops executing until an interrupt above the new mask (or level 7) arrives" (§5.5).
+        /// The `STOP` instruction's own latch, read composed: true from the state that wrote it until the
+        /// wait that answers a request clears it (#254). It is not <see cref="Halted"/> — a parked part is
+        /// not a broken one — and it is the fact the status cell's `stopped` is built from.
+        /// </summary>
+        public bool Stopped => _cpu._stopped;
+
+        /// <summary>
+        /// What the part is doing over the window that began at <paramref name="instructionsBefore"/> — a
+        /// reading of <see cref="CpuActivityRule"/>'s three facts: the counter's movement over the window,
+        /// then the two latches (#254).
+        /// </summary>
+        public CpuActivity ActivitySince(long instructionsBefore) =>
+            CpuActivityRule.Of(Instructions != instructionsBefore, _cpu._stopped, _cpu._halted);
+
         // ---- the manual's state as text (§1.1) -------------------------------------------------
         // Each is *composed on read* from what the part holds — never built per instruction, because a
         // string per instruction in the Release boot is a G8 cost with no owner. `Family` is null and
