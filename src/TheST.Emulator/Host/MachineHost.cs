@@ -1,0 +1,252 @@
+using System.Diagnostics;
+using TheST.Emulator.View;
+using TheST.Machine;
+using MachineVideo = TheST.Machine.Chips.Video;
+
+namespace TheST.Emulator.Host;
+
+/// <summary>
+/// <para>The machine host and its run loop — the Emulator's side of `design/host-layer.md` §4, and the
+/// ticket's first ask. It creates the machine for a monitor, powers it on and off, restarts it, pauses
+/// it, and advances it one frame at the machine's own period, publishing the committed picture to a
+/// one-slot mailbox.</para>
+///
+/// <para><b>One teachable rule: the machine's period is the pace.</b> A tick runs the engine to
+/// <c>deadline + FrameTicks</c> — <see cref="Ticks.Frame"/> = 641 024 ticks = 20.032 ms (49.9201 Hz) on
+/// the colour tube, <see cref="MachineVideo.MonoFrameTicks"/> = 448 896 = 14.028 ms (71.286 Hz) on the
+/// SM124. There is no 50.000 Hz to hold: a host ticking at exactly 50 Hz fabricates one frame every
+/// 12.5 s, and the page's display refresh is the <i>presentation</i>, not the machine's clock
+/// (ADR 0020 §5).</para>
+///
+/// <para><b>Nothing here reads a clock.</b> The timer is the shell's (a `PeriodicTimer` in
+/// `TheST.Host`, `requestAnimationFrame` in the WASM shell), because a clock in this project would be a
+/// clock the browser build cannot run; <see cref="Tick"/> is the verb both shells call, and the frame
+/// time it is given is the shell's own measurement of the work it asked for. That is also what makes
+/// `check-host-loop` possible without waiting twenty milliseconds a tick.</para>
+///
+/// <para><b>Power, reset and monitor are three different things.</b> Power on/off and restart are
+/// lifecycle: create the machine, load the boot image (ADR 0010), destroy it. <c>reset</c> is the
+/// machine's own input — the board's `/RESET` net — and the tree has no host-side driver for it yet
+/// (`#101` built the wire and the CPU's `RESET` instruction is its only writer), so V1's reset is a
+/// restart and the gap is named in the ticket's record. The monitor is a start-up input fixed for the
+/// machine's life (<c>Machine(Monitor)</c>), so changing it restarts the machine.</para>
+/// </summary>
+public sealed class MachineHost : IDisposable
+{
+    /// <summary>How many ticks one step advances before it looks at the part's counter again — one CPU clock (`Clk` = 4).</summary>
+    const long StepGranularity = 4;
+
+    /// <summary>
+    /// How far a step chases its instruction: 200 000 clocks is 800 000 ticks, twelve frames. A part
+    /// in `STOP` retires nothing however long it runs, so the step gives up rather than spin.
+    /// </summary>
+    const int StepGuardClocks = 200_000;
+
+    TheST.Machine.Machine? _machine;
+    long _deadline;
+
+    /// <summary>The one-slot hand-off the transport reads (§4).</summary>
+    public FrameMailbox Mailbox { get; } = new();
+
+    /// <summary>The tube plugged in. A start-up input, so this changes only across a restart.</summary>
+    public FrameMonitor Monitor { get; private set; } = FrameMonitor.Colour;
+
+    /// <summary>Whether a machine exists to run.</summary>
+    public bool IsPoweredOn => _machine is not null;
+
+    /// <summary>Whether the loop is held (§4: pause stops the timer; the page keeps the last picture).</summary>
+    public bool IsPaused { get; private set; }
+
+    /// <summary>One frame's length in machine ticks: the raster's own period, never a rounded 50 Hz.</summary>
+    public long FrameTicks => Monitor == FrameMonitor.Mono ? MachineVideo.MonoFrameTicks : Ticks.Frame;
+
+    /// <summary>One frame's length in milliseconds — 20.032 colour, 14.028 mono.</summary>
+    public double FramePeriodMs => FrameTicks * 1000.0 / Ticks.Second;
+
+    /// <summary>The machine's own instant in ticks.</summary>
+    public long MachineTime => _machine?.Engine.MachineTime ?? 0;
+
+    /// <summary>Ticks the loop has asked for since power-on.</summary>
+    public long TicksRun { get; private set; }
+
+    /// <summary>Frames the loop has advanced — a tick counts even when the machine has not committed one.</summary>
+    public long FramesRun { get; private set; }
+
+    /// <summary>Instructions the CPU has retired — read from the part's own counter.</summary>
+    public long Instructions => _machine?.Cpu.Emulator.Instructions ?? 0;
+
+    /// <summary>The picture the last tick published, as the projections describe it.</summary>
+    public FrameSnapshot? Snapshot { get; private set; }
+
+    /// <summary>
+    /// How long the last tick took, in milliseconds — the backend's own measurement of one frame's
+    /// generation (§4). Reported, never gated: it is this host's reading at this instant.
+    /// </summary>
+    public double LastFrameMs { get; private set; }
+
+    /// <summary>The machine's raster as the Shifter is driving it now — the geometry's input.</summary>
+    public FrameRaster Raster => Snapshot?.Raster
+        ?? (Monitor == FrameMonitor.Mono ? FrameRaster.Mono : FrameRaster.Colour);
+
+    /// <summary>
+    /// Creates and starts the machine for <paramref name="monitor"/> with <paramref name="image"/> in its
+    /// ROM store, and puts the loop's deadline at the machine's own start.
+    /// </summary>
+    public void PowerOn(ReadOnlySpan<byte> image, FrameMonitor monitor)
+    {
+        PowerOff();
+        Monitor = monitor;
+        _machine = new TheST.Machine.Machine(
+            monitor == FrameMonitor.Mono ? TheST.Machine.Monitor.Mono : TheST.Machine.Monitor.Colour);
+        _machine.LoadRom(image);
+        _machine.Start();
+        _deadline = 0;
+        TicksRun = 0;
+        FramesRun = 0;
+        IsPaused = false;
+        Snapshot = null;
+        Mailbox.Clear();
+    }
+
+    /// <summary>Destroys the machine. The page keeps whatever picture it last drew.</summary>
+    public void PowerOff()
+    {
+        _machine = null;
+        _deadline = 0;
+        TicksRun = 0;
+        FramesRun = 0;
+        Snapshot = null;
+        IsPaused = false;
+        Mailbox.Clear();
+    }
+
+    /// <summary>Power off, power on: a cold start with the same image and the same tube.</summary>
+    public void Restart(ReadOnlySpan<byte> image) => PowerOn(image, Monitor);
+
+    /// <summary>Holds the loop. The projections keep answering for the current instant (§4).</summary>
+    public void Pause() => IsPaused = true;
+
+    /// <summary>Releases the loop. The deadline stays where the machine stopped, so no time is fabricated.</summary>
+    public void Resume() => IsPaused = false;
+
+    /// <summary>
+    /// Starts the machine on another tube. The monitor is a start-up input, so this is a restart — the
+    /// picture's raster changes with it and the client is asked for a full frame.
+    /// </summary>
+    public void SetMonitor(FrameMonitor monitor, ReadOnlySpan<byte> image)
+    {
+        if (monitor == Monitor && IsPoweredOn)
+        {
+            return;
+        }
+
+        PowerOn(image, monitor);
+    }
+
+    /// <summary>
+    /// <para>One frame: run the engine to the next deadline, then offer the committed picture to the
+    /// mailbox. Answers false when there is nothing to publish — powered off, paused, or no picture yet (the
+    /// Shifter has not completed a frame this tube can lock to).</para>
+    ///
+    /// <para><b>The frame time is this method's own measurement</b>, taken around the work it asked for and
+    /// shipped with the frame it describes (§4: the status bar's number is the backend's, never the page's
+    /// clock). It is a reading of the host — the shell's console prints the machine at a given instant —
+    /// and nothing decides anything by it.</para>
+    /// </summary>
+    public bool Tick()
+    {
+        if (_machine is null || IsPaused)
+        {
+            return false;
+        }
+
+        long started = Stopwatch.GetTimestamp();
+
+        _deadline += FrameTicks;
+        _machine.Engine.Run(_deadline);
+        TicksRun = _deadline;
+        FramesRun++;
+
+        FrameSnapshot? snapshot = FrameSnapshotProjection.Of(_machine.Video, _machine.Sound, Monitor);
+        if (snapshot?.Picture is not { } picture)
+        {
+            // No picture to carry: the block may exist, but a frame without its raster is not a frame.
+            Snapshot = snapshot;
+            LastFrameMs = 0;
+            return false;
+        }
+
+        Snapshot = snapshot;
+        LastFrameMs = (Stopwatch.GetTimestamp() - started) * 1000.0 / Stopwatch.Frequency;
+        var surface = new FrameSurface(
+            Raster: picture.Raster,
+            Columns: picture.Columns,
+            Rows: picture.Rows,
+            Frame: picture.Frames,
+            FirstTick: picture.FirstTick,
+            FrameMs: LastFrameMs);
+
+        Span<byte> target = Mailbox.Stage(surface.PixelBytes);
+        RgbaFormat.Expand(picture.Span, target);
+        Mailbox.Publish(surface);
+        return true;
+    }
+
+    /// <summary>
+    /// Runs a span of the machine without publishing a frame — the seam's `run-ticks` verb (§4). The
+    /// deadline moves with the machine, so the next <see cref="Tick"/> continues rather than re-runs.
+    /// </summary>
+    public long RunTicks(long ticks)
+    {
+        if (_machine is null || ticks <= 0)
+        {
+            return 0;
+        }
+
+        long until = _machine.Engine.MachineTime + ticks;
+        _machine.Engine.Run(until);
+        _deadline = _machine.Engine.MachineTime;
+        TicksRun = _deadline;
+        return ticks;
+    }
+
+    /// <summary>
+    /// Retires exactly one more instruction — §4's `step-instruction`. The engine is advanced in
+    /// clock-sized slices until the part's own counter moves; the slices are 8 ticks, so the work inside
+    /// a slice is the work the machine would have done anyway, and no instruction is ever half-run.
+    /// Answers the ticks the step consumed.
+    /// </summary>
+    public long StepInstruction()
+    {
+        if (_machine is null)
+        {
+            return 0;
+        }
+
+        long from = _machine.Engine.MachineTime;
+        long target = _machine.Cpu.Emulator.Instructions + 1;
+        for (int clock = 0;
+             clock < StepGuardClocks && _machine.Cpu.Emulator.Instructions < target;
+             clock++)
+        {
+            _machine.Engine.Run(_machine.Engine.MachineTime + StepGranularity);
+        }
+
+        _deadline = _machine.Engine.MachineTime;
+        TicksRun = _deadline;
+        return _deadline - from;
+    }
+
+    /// <summary>
+    /// The machine itself, for the projections — <c>internal</c> on purpose: a host may not name a
+    /// `TheST.Machine` type (ADR 0016 §2, `check-layers.sh`), and the two projects are one assembly
+    /// boundary apart only for the shells.
+    /// </summary>
+    internal TheST.Machine.Machine? Machine => _machine;
+
+    public void Dispose()
+    {
+        PowerOff();
+        GC.SuppressFinalize(this);
+    }
+}

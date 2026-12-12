@@ -17,6 +17,9 @@
 # (G5, G6), G1/G2 on that boot, and G8 — the frame budget, in Release, with the host and the crossing
 # count it was measured at.
 #
+# The host layer's rows (map #217, #231) are here too: the run loop, the RGBA expansion, the rectangle
+# diff, ScreenGeometry and the seam's recorded session — headless, and none of them boots to a desktop.
+#
 # Rows NOT run here, and who owns them: M1 is the owner's (the pixels have no automatic witness).
 #
 # CI is permanently offline (ADR 0010): this script is the verdict, run by hand. Exit code 0 = pass.
@@ -83,7 +86,7 @@ done
 # portability, all of them things a commit can break while the build stays green. Not a gate row
 # (G1-G8 keep their meaning) but a precondition of them: a Machine that has learned File.Open has
 # no digest anyone can trust.
-step "layers — WindowsHost → Emulator → Machine, the TFMs, the banned host facts (ADR 0016, #126)"
+step "layers — Host → Emulator → Machine, the TFMs, the banned host facts and no web stack below (ADR 0016, ADR 0020)"
 if bash scripts/check-layers.sh >>"$stampdir/check-layers.log" 2>&1; then
     ok "layers: $(grep -c '   ok' "$stampdir/check-layers.log") assertions, no edge up"
 else
@@ -571,6 +574,47 @@ else
     bad "resampler — see $stampdir/check-resampler.log"
 fi
 
+# ---- the host layer (#231) -------------------------------------------------------------------
+# The tickets of map #217 build the host one slice at a time, and their rows are headless like every
+# other: the machine host's loop (`design/host-layer.md` §4), the wire's pixel format and rectangle diff
+# (H1, H2), `ScreenGeometry` (§5, H3) and the seam's recorded session (H4). None of them boots to a
+# desktop, none touches the corpus, and none can move a fold — they are the Emulator's own types, and
+# `check-host-loop` and `check-seam` read EmuTOS only to have a guest that commits pictures.
+step "host-loop — one frame a tick at 20.032 / 14.028 ms, nothing while paused, the newest kept (#231)"
+if harness Debug check-host-loop | tee "$stampdir/check-host-loop.log"; then
+    ok "host-loop: $(grep -c '   ok ' "$stampdir/check-host-loop.log") assertions, both periods and the mailbox"
+else
+    bad "host-loop — see $stampdir/check-host-loop.log"
+fi
+
+step "frame-rgba — H1: 0RGB → RGBA8, x17 a channel, alpha 255 (#231)"
+if harness Debug check-frame-rgba | tee "$stampdir/check-frame-rgba.log"; then
+    ok "frame-rgba: $(grep -c '   ok ' "$stampdir/check-frame-rgba.log") assertions"
+else
+    bad "frame-rgba — see $stampdir/check-frame-rgba.log"
+fi
+
+step "frame-rect — H2: the rectangle diff against the last frame sent (#231)"
+if harness Debug check-frame-rect | tee "$stampdir/check-frame-rect.log"; then
+    ok "frame-rect: $(grep -c '   ok ' "$stampdir/check-frame-rect.log") assertions"
+else
+    bad "frame-rect — see $stampdir/check-frame-rect.log"
+fi
+
+step "geometry — H3: ScreenGeometry — 750 x 556 colour and 672 x 416 mono (#231)"
+if harness Debug check-geometry | tee "$stampdir/check-geometry.log"; then
+    ok "geometry: $(grep -c '   ok ' "$stampdir/check-geometry.log") assertions"
+else
+    bad "geometry — see $stampdir/check-geometry.log"
+fi
+
+step "seam — H4: a recorded session of commands, projections and a frame, decoded without a socket (#231)"
+if harness Debug check-seam | tee "$stampdir/check-seam.log"; then
+    ok "seam: $(grep -c '   ok ' "$stampdir/check-seam.log") assertions"
+else
+    bad "seam — see $stampdir/check-seam.log"
+fi
+
 # ---- G7: a ring never answers from outside its window ------------------------------------
 # The one failure a digest structurally cannot see: a record overwritten under a live sampler changes
 # an answer while the record stream stays identical, so two runs agree and both are wrong (ADR 0004).
@@ -896,7 +940,8 @@ echo
 if [ "$fail" -eq 0 ]; then
     echo "PASS — G1 and G2 green on the synthetic trace and on EmuTOS's own boot; G3's assertions"
     echo "       silent through both; G4; G5, G6 and G8 on a boot that reaches the GEM desktop; G7;"
-    echo "       the stores' boundary intact; no digest in Release; the witness (#132) green on both chips."
+    echo "       the stores' boundary intact; no digest in Release; the witness (#132) green on both chips;"
+    echo "       the host layer's rows (#231: check-host-loop, H1–H4)."
     echo "       Not proven here: M1 (the owner's eyes). That row is #12's and is never automated."
     exit 0
 fi

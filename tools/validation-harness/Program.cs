@@ -248,6 +248,21 @@ internal static class Program
             case "check-resampler":
                 return ResamplerChecks.Run();
 
+            case "check-host-loop":
+                return HostLoopChecks.Run(args[1..]);
+
+            case "check-frame-rgba":
+                return FrameWireChecks.RunRgba();
+
+            case "check-frame-rect":
+                return FrameWireChecks.RunRects();
+
+            case "check-geometry":
+                return GeometryChecks.Run();
+
+            case "check-seam":
+                return SeamChecks.Run(args[1..]);
+
             case "make-disk":
                 return MakeDiskCommand.Run(args[1..]);
 
@@ -415,6 +430,13 @@ internal static class Program
                                                  from 250 kHz to the device's rate with Hatari's
                                                  32.32 ratio, both rasters' counts, and a slow
                                                  host's overrun dropped, resynchronised and counted
+              check-host-loop [IMAGE]            #231: the run loop — one frame a tick at both periods
+                                                 (20.032 / 14.028 ms), nothing while paused, and a
+                                                 slow consumer's drop counted, never a stalled machine
+              check-frame-rgba                   H1: 0RGB -> RGBA8, x17 a channel, alpha 255
+              check-frame-rect                   H2: the rectangle diff against the last frame sent
+              check-geometry                     H3: `ScreenGeometry` — 750 x 556 and 672 x 416
+              check-seam                         H4: a recorded session decodes without a socket
               make-disk PATH [--tracks N] [--sides N] [--sectors N]
                                                  #125: a fresh ST-format .st from the layout's own table —
                                                  the boot's drive with nothing to boot
