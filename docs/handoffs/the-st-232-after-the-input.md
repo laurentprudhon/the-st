@@ -121,6 +121,14 @@ browser. It is now real, and the two socket selectors are what it mirrors.
 
 ## 5. What this leaves for V2
 
+**The next ticket is `#233` (sound), and its brief is already on `main`** — `docs/handoffs/the-st-233-sound-v1.md`,
+landed by the session that took the ticket (`a0ee474`, PR #248, read off `84a59ab`). It is not this record's
+author's: a second brief was started here the same morning and dropped when that one was found, which is the
+one-authority rule `the-st-handoffs` carries (`ls -lt docs/handoffs/*.md` and `git log origin/main -3` before
+writing a successor's brief — the newest handoff can be someone else's, written minutes after yours).
+`#239` (the `/RESET` host driver) landed in #247 while that was happening, so `reset` is warm. `#234` (disks)
+is the last build slice; `#235` (M1) follows both.
+
 - **A key with no character has no path through this seam.** Arrows, F-keys, Help/Undo and the four
   modifiers are positions on the machine (ADR 0017 §3.3's third policy) and the page sends no position;
   the resolver's position rule exists and is unused. One field in `post` and the page's `event.code` table
