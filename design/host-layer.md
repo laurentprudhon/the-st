@@ -69,7 +69,7 @@ panel adds a kind without touching the transport (ADR 0020 §3's falsifier).
 | `status` | `power`, `paused`, `monitor`, `raster`, **`mode`**, `framePeriodMs`, `frameMs` (the backend's own measurement), `machineTime`, `frames`, `instructions`, `published`, `dropped`, `pictureFrame`, `format`, `version` |
 | `drive-views` | `drives[]` of `index`, `present`, `writeProtected`, `motorOn`, `track`, `side`, `rpm`, `activity`, `sectors`, `blank`, `mediaVersion` — V1's two selectors; the face, the strip and the badges are the V2 panel's and come from the same projection (#234) |
 | `keyboard-table` | `format` (`the-st/keyboard-table/2`, #232), `layout`, `positions`, `pairs`, `singles`, `alternatives`, `rows[]` of `position`, `block`, `plain`, `shift` — **one row per position the image's table names**, its unshifted character and, where the shifted column prints a different one, that character as the same key's alternative (§6, and `design/input-path.md` §6's keyboard paragraph) |
-| `store` | `format` (`the-st/store/1`, #234), `maxBytes` (the loader's largest image), `chunkBytes` (48 KiB), `entries[]` of `id` (the content hash's first sixteen hex digits), `name` (the display name), `bytes`, `format`, `handle` (`<id>.<ext>`, what a verb takes), `insertedIn` (null, 0 or 1) and — for a file the loader cannot read — `error` carrying the loader's sentence. **No row carries a path** |
+| `store` | `format` (`the-st/store/1`, #234), `maxBytes` (the outermost ceiling — the largest of `byFormat`'s five), `byFormat{}` (`st` 1 548 288, the geometry table's largest row; `stx` 3 147 664; `msa` 1 603 594; `dim` 1 603 616; `stt` 3 776 790 — **each format's own largest legal file**, #267), `chunkBytes` (48 KiB), `entries[]` of `id` (the content hash's first sixteen hex digits), `name` (the display name), `bytes`, `format`, `handle` (`<id>.<ext>`, what a verb takes), `insertedIn` (null, 0 or 1) and — for a file the loader cannot read — `error` carrying the loader's sentence. **No row carries a path** |
 
 The answer is `{"id", "kind", "value"}`, the value is the object above, and a refusal is `{"id", "kind",
 "error"}` with no value. The text messages are `hello`, `welcome`, `post`, `post-ack`, `projection`,
@@ -353,11 +353,13 @@ filesystem, so this is the only insert path both platforms can share — which i
   in the `.wpt`: the sidecar is the write-protect tab's one word, and giving it a second role would make two
   readers of one file's format.
 - **The bytes cross as base64 text, in 48 KiB chunks** (`upload` / `upload-ack`), because the seam has no page →
-  server binary message and a second protocol is exactly the exception a later panel extends. The spool bounds it:
-  `total` no larger than the loader's largest size-table row (1 548 288 B), `offset` never past `total`, chunks in
-  order, one upload per id. A refused chunk **ends** that upload (its `.part` is deleted; the page starts a new
-  id), a completed id cannot be restarted, and the last chunk renames `upload-<id>.part` to `<hash>.<ext>` — so an
-  interrupted console never leaves the store half-listing an image.
+  server binary message and a second protocol is exactly the exception a later panel extends. The spool bounds it,
+  **and the bound is the format's own** (#267): the first chunk's bytes name the container, and `total` may be no
+  larger than that container's largest legal file — 1 548 288 B for a raw sector image (the geometry table's row),
+  3 147 664 B for a `.stx`, and `byFormat{}` in the `store` projection answers the same table. `offset` never past
+  `total`, chunks in order, one upload per id. A refused chunk **ends** that upload (its `.part` is deleted; the page
+  starts a new id), a completed id cannot be restarted, and the last chunk renames `upload-<id>.part` to
+  `<hash>.<ext>` — so an interrupted console never leaves the store half-listing an image.
 - **The file follows the media at the drive's boundaries.** The Machine never names a store, so nothing tells the
   store a sector was written: the host diffs the medium against the source and flushes it on **eject, a swap, and
   the console's shutdown** (`IMediaStore.Sync` + `Flush`). A title's last sector is therefore in the spool and

@@ -180,6 +180,115 @@ public static class DiskImageLoader
         return null;
     }
 
+    // =========================================================================================
+    // The door's bound (§9's upload): a format's largest legal file, not one number for all five.
+    // =========================================================================================
+
+    /// <summary>
+    /// <para><b>The largest raw sector image: the geometry table's own maximum</b> — 84 tracks × 2
+    /// sides × 18 sectors × 512 = 1 548 288. A <c>.st</c> is its length, so this bound is exact: a
+    /// bigger file matches no row of the table and no reader would take it.</para>
+    /// </summary>
+    public static readonly int MaxSectorImageBytes = (int)SizeTable.Max(row => row.Bytes);
+
+    /// <summary>
+    /// The largest <c>.stx</c> the reader will assemble: 168 track records (84 tracks × 2 sides) of a
+    /// 16-byte record header, 18 sixteen-byte sector descriptors, 18 payloads of 512 bytes and a fuzzy
+    /// mask one byte a payload byte — 16 + 168 × (16 + 288 + 9 216 + 9 216) = 3 147 664. A Pasti
+    /// container carries per-sector timing, so it is legitimately bigger than any raw image.
+    /// </summary>
+    public const int MaxStxBytes = 16 + (168 * (16 + (18 * 16) + (18 * 512) + (18 * 512)));
+
+    /// <summary>
+    /// The largest <c>.msa</c>: its reader's tracks (1–87) × sides (1–2) at the widest layout this
+    /// loader lays down (18 sectors) — 87 × 2 × 18 × 512 + its 10-byte header = 1 603 594.
+    /// </summary>
+    public const int MaxMsaBytes = 10 + (87 * 2 * 18 * 512);
+
+    /// <summary>
+    /// The largest <c>.dim</c>: 87 tracks × 2 sides × 18 sectors × 512 behind its 32-byte header =
+    /// 1 603 616.
+    /// </summary>
+    public const int MaxDimBytes = 32 + (87 * 2 * 18 * 512);
+
+    /// <summary>
+    /// The largest <c>.stt</c>: 86 tracks × 2 sides, each record a raw section of a 12 500-byte HD
+    /// track beside its sector section (6 + 6 bytes of headers and 18 twelve-byte entries) and 18
+    /// payloads — 14 + 172 × 6 + 172 × (6 + 6 + 216 + 9 216 + 8 + 12 500) = 3 776 790.
+    /// </summary>
+    public const int MaxSttBytes = 14 + (172 * 6) + (172 * ((6 + 6 + (18 * 12) + (18 * 512)) + 8 + 12_500));
+
+    /// <summary>
+    /// The outermost ceiling — the largest of the five — so a door can answer one number. It is the
+    /// bound a chunk too short to name a format gets, never a refusal of its own.
+    /// </summary>
+    public static readonly int MaxUploadBytes = Math.Max(
+        Math.Max(MaxSectorImageBytes, MaxStxBytes),
+        Math.Max(MaxMsaBytes, Math.Max(MaxDimBytes, MaxSttBytes)));
+
+    /// <summary>The shortest head that can name a container: the four-byte magics are the longest.</summary>
+    public const int SniffBytes = 4;
+
+    /// <summary>
+    /// The container a chunk's first bytes name, or null when they name none — the magic test
+    /// <see cref="Identify"/> makes, without its refusals, because a door's answer is a bound:
+    /// whether the bytes are a disk at all is <see cref="Identify"/>'s question once they are whole.
+    /// A raw <c>.st</c>'s only identifying fact is its length, which a chunk does not have.
+    /// </summary>
+    public static ImageFormat? Sniff(ReadOnlySpan<byte> head)
+    {
+        if (head.Length >= 4 && head[0] == (byte)'R' && head[1] == (byte)'S' && head[2] == (byte)'Y' && head[3] == 0)
+        {
+            return ImageFormat.Stx;
+        }
+
+        if (head.Length >= 2 && head[0] == 0x0E && head[1] == 0x0F)
+        {
+            return ImageFormat.Msa;
+        }
+
+        if (head.Length >= 2 && head[0] == 0x42 && head[1] == 0x42)
+        {
+            return ImageFormat.Dim;
+        }
+
+        if (head.Length >= 4 && head[0] == (byte)'S' && head[1] == (byte)'T' && head[2] == (byte)'E' && head[3] == (byte)'M')
+        {
+            return ImageFormat.Stt;
+        }
+
+        return null;
+    }
+
+    /// <summary>
+    /// <para><b>The bound the upload's door applies: the format the head names decides it.</b> A head
+    /// that names no container is a raw sector image (a <c>.st</c> carries no magic), so it gets the
+    /// geometry table's maximum; each container gets its own largest legal file. One number for all
+    /// five is what refused a real 1.85 MB Pasti image (#267).</para>
+    /// <para>A head shorter than <see cref="SniffBytes"/> names nothing yet — a chunk boundary is not
+    /// a format's verdict — so it gets the outermost ceiling.</para>
+    /// </summary>
+    public static int MaxBytesFor(ReadOnlySpan<byte> head) => head.Length < SniffBytes
+        ? MaxUploadBytes
+        : Sniff(head) switch
+        {
+            ImageFormat.Stx => MaxStxBytes,
+            ImageFormat.Msa => MaxMsaBytes,
+            ImageFormat.Dim => MaxDimBytes,
+            ImageFormat.Stt => MaxSttBytes,
+            _ => MaxSectorImageBytes
+        };
+
+    /// <summary>The sentence the upload's door gives, naming the format whose bound it applied.</summary>
+    public static string BoundSentence(ImageFormat? format, int total, int bound) => format switch
+    {
+        ImageFormat.Stx => $"upload: {total} bytes is more than the .stx reader takes ({bound})",
+        ImageFormat.Msa => $"upload: {total} bytes is more than the .msa reader takes ({bound})",
+        ImageFormat.Dim => $"upload: {total} bytes is more than the .dim reader takes ({bound})",
+        ImageFormat.Stt => $"upload: {total} bytes is more than the .stt reader takes ({bound})",
+        _ => $"upload: {total} bytes is more than the geometry table's largest sector image ({bound})"
+    };
+
     /// <summary>The extension each container is normally stored under, for the mismatch flag.</summary>
     public static string ExtensionOf(ImageFormat format) => format switch
     {

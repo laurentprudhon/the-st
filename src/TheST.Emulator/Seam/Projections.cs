@@ -248,8 +248,15 @@ public sealed class ProjectionSource
         return Write(writer =>
         {
             writer.WriteString("format", "the-st/store/1");
-            writer.WriteNumber("maxBytes", SpoolStore.MaxImageBytes);
+            writer.WriteNumber("maxBytes", DiskImageLoader.MaxUploadBytes);
             writer.WriteNumber("chunkBytes", SpoolStore.ChunkBytes);
+            writer.WriteStartObject("byFormat");
+            writer.WriteNumber("st", DiskImageLoader.MaxSectorImageBytes);
+            writer.WriteNumber("stx", DiskImageLoader.MaxStxBytes);
+            writer.WriteNumber("msa", DiskImageLoader.MaxMsaBytes);
+            writer.WriteNumber("dim", DiskImageLoader.MaxDimBytes);
+            writer.WriteNumber("stt", DiskImageLoader.MaxSttBytes);
+            writer.WriteEndObject();
             writer.WriteStartArray("entries");
             foreach (SpoolEntry entry in spool?.Entries ?? ImmutableArray<SpoolEntry>.Empty)
             {
