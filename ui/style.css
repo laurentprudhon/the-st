@@ -60,6 +60,21 @@ body {
   border-left: 1px solid var(--line);
 }
 
+/* The sockets (#261): the two selects, and beneath them the one line that says which of them the machine
+   reads. `flex-basis: 100%` puts the note on its own line inside the group, so it moves with the bar's
+   wrapping instead of floating to the right of a wrapped row. */
+#command-bar .group.pads {
+  flex-wrap: wrap;
+  align-items: center;
+}
+
+#command-bar .pad-note {
+  flex-basis: 100%;
+  font-size: 10px;
+  letter-spacing: 0.04em;
+  color: var(--dim);
+}
+
 #command-bar label {
   color: var(--dim);
   display: inline-flex;

@@ -29,13 +29,19 @@
         <option value="colour" selected>colour</option><option value="mono">mono</option>
       </select></label>
     </span>
-    <span class="group">
-      <label>port 0 <select data-command="port0" title="port 0: the mouse, or the pad, or nothing">
-        <option value="mouse" selected>mouse</option><option value="joystick">joystick</option><option value="none">none</option>
-      </select></label>
-      <label>port 1 <select data-command="port1" title="port 1: the pad, or nothing">
-        <option value="none" selected>none</option><option value="joystick">joystick</option>
-      </select></label>
+    <!--
+      The two sockets (#232, #261). The list is the host's own: `mouse`, `none`, and one option per
+      **connected** gamepad, labelled with the device's name — so two pads are two choices, and a device
+      chosen for one socket is absent from the other's list (the seam clears the other port's pad, and a
+      page that offered it twice would be offering a choice the seam silently reverses. The note below is
+      the reading this page takes of the brief's fork (A1 step 4): the chip has one stick path and it is
+      port 1's (`Controllers.Stick`), so the page names the second socket rather than growing a `$FE`
+      record — that half is a machine ticket, not this one.
+    -->
+    <span class="group pads">
+      <label>port 0 <select data-command="port0" title="port 0: the mouse, or a pad, or nothing"></select></label>
+      <label>port 1 <select data-command="port1" title="port 1: a pad, or nothing"></select></label>
+      <small class="pad-note" title="the machine's one stick path is port 1's: a pad in port 0 takes the mouse's place and nothing more">the machine reads one pad, in port 1</small>
     </span>
     <label class="volume">volume
       <input id="volume" type="range" min="0" max="100" value="100">

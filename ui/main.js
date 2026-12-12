@@ -204,15 +204,18 @@ function applyCommand(name, value) {
     return;
   }
 
-  const port0 = document.querySelector('select[data-command="port0"]');
-  const port1 = document.querySelector('select[data-command="port1"]');
-  if (port0 && value.port0) {
-    port0.value = value.port0;
+  // The seam's own answer is the state: a socket set to `joystick` empties the other one
+  // (`Commands.Port`, the one-pad rule), and the page draws both lists from what it answered rather
+  // than from what it asked for.
+  ports[0] = value.port0 ?? ports[0];
+  ports[1] = value.port1 ?? ports[1];
+  if (ports[0] !== 'joystick') {
+    padPort[0] = null;
   }
-  if (port1 && value.port1) {
-    port1.value = value.port1;
+  if (ports[1] !== 'joystick') {
+    padPort[1] = null;
   }
-  // (the `pad unplugged` sentence is gone: the two selects are the whole truth — #261 owns the host's pads)
+  drawPads();
 }
 
 // ---- the projections ----------------------------------------------------------------------------
@@ -738,13 +741,183 @@ function setWaiting(text) {
   overlay.style.display = text ? 'flex' : 'none';
 }
 
+// ---- the pads (#261) ---------------------------------------------------------------------------
+//
+// The sockets' lists are the **host's** own devices, not a vocabulary: one option per connected
+// gamepad, labelled with the name the browser reports, so two identical pads are two choices. Three
+// rules, and each one is the seam's rather than the page's invention:
+//
+//   * the option's `value` stays the verb's word (`mouse` / `joystick` / `none`, `Commands.Port`) — the
+//     device is the *label*, and a device id sent as a value earns a refusal that reads like a page bug;
+//   * one pad, one socket: `Commands.Port` clears the other port's joystick, so the device a socket holds
+//     is **absent** from the other's list — a list that offered it twice would offer a choice the seam
+//     silently reverses;
+//   * the machine's one stick path is port 1's (`SeamSession.Stick`), which is what the bar's own note
+//     says. A pad in port 0 displaces the mouse and nothing more.
+//
+// The binding (`padPort`) is the page's, not the wire's: the wire carries `joystick`, never a device.
+
+// The seam's word for each socket, as its answers carry it.
+const ports = { 0: 'mouse', 1: 'none' };
+
+// Which device each socket holds, by the browser's index — a pad's `id` is stable and its index is not,
+// so the index is re-read on every event and is only ever used within one answer.
+const padPort = { 0: null, 1: null };
+
+let pads = [];
+
+// The name a human reads: the browser appends `(Vendor: 045e Product: 028e)`, which is the same length as
+// some device names and twice the width of the bar.
+function padLabel(gamepad) {
+  const name = String(gamepad.id ?? '').replace(/\s*\([^)]*\)\s*$/, '').trim();
+  return name === '' ? `gamepad ${gamepad.index}` : name;
+}
+
+function readPads() {
+  const list = [];
+  const found = navigator.getGamepads ? navigator.getGamepads() : [];
+  for (const gamepad of found) {
+    if (gamepad && gamepad.connected !== false) {
+      list.push({ index: gamepad.index, label: padLabel(gamepad) });
+    }
+  }
+  return list;
+}
+
+// Both lists, from the state. Rebuilt whole on every change — a pad plugged in mid-session changes the
+// options, and `replaceChildren` is cheaper than reconciling one.
+function drawPads() {
+  drawPort(0, true);
+  drawPort(1, false);
+}
+
+function drawPort(socket, leadsWithMouse) {
+  const select = document.querySelector(`select[data-command="port${socket}"]`);
+  if (!select) {
+    return;
+  }
+
+  const other = padPort[1 - socket];
+  const mine = padPort[socket];
+  const options = [];
+
+  if (leadsWithMouse) {
+    options.push({ value: 'mouse', label: 'mouse', index: null });
+  }
+  options.push({ value: 'none', label: 'none', index: null });
+  for (const pad of pads) {
+    if (pad.index === other) {
+      continue;                      // the other socket holds it: absent here, not disabled
+    }
+    options.push({ value: 'joystick', label: pad.label, index: pad.index });
+  }
+
+  // A socket the seam calls `joystick` holds the device the page bound to it; a binding whose device has
+  // gone is `null` and the seam has already been told (see `refreshPads`).
+  const chosen = ports[socket] === 'joystick'
+    ? options.find((option) => option.value === 'joystick' && (mine === null || option.index === mine))
+    : options.find((option) => option.value === ports[socket]);
+
+  select.replaceChildren(...options.map((option) => {
+    const element = document.createElement('option');
+    element.value = option.value;
+    element.textContent = option.label;
+    if (option.index !== null) {
+      element.dataset.index = String(option.index);
+    }
+    element.selected = chosen !== undefined && option === chosen;
+    return element;
+  }));
+  select.disabled = options.length === 1;
+}
+
+// The host's devices changed: re-read the list, and let a device that left take its socket with it —
+// silently, because the bar's two lists *are* the truth (§3.7) and a `pad unplugged` sentence beside them
+// was the redundancy #261 removed.
+function refreshPads() {
+  pads = readPads();
+
+  for (const socket of [0, 1]) {
+    const bound = padPort[socket];
+    if (bound !== null && !pads.some((pad) => pad.index === bound)) {
+      padPort[socket] = null;
+      if (ports[socket] === 'joystick') {
+        // The seam is told the socket is empty; its answer redraws both lists (`applyCommand`).
+        command(`port${socket}`, 'none');
+        return;
+      }
+    }
+  }
+
+  // A socket the seam calls `joystick` with no binding yet (a page that loaded with the machine already
+  // holding a pad) takes the first free device, so the list shows a name rather than nothing.
+  for (const socket of [0, 1]) {
+    if (ports[socket] === 'joystick' && padPort[socket] === null) {
+      const free = pads.find((pad) => pad.index !== padPort[1 - socket]);
+      padPort[socket] = free ? free.index : null;
+    }
+  }
+
+  drawPads();                        // a pad's index can move under a stable id, so the lists are rebuilt
+}
+
+for (const socket of [0, 1]) {
+  const select = document.querySelector(`select[data-command="port${socket}"]`);
+  if (!select) {
+    continue;
+  }
+  select.addEventListener('change', () => {
+    const chosen = select.selectedOptions[0];
+    padPort[socket] = chosen && chosen.dataset.index !== undefined ? Number(chosen.dataset.index) : null;
+    command(`port${socket}`, select.value);
+  });
+}
+
+window.addEventListener('gamepadconnected', refreshPads);
+window.addEventListener('gamepaddisconnected', refreshPads);
+
+// The chip's stick: four switches and a trigger, posted **on change** and only for the socket the machine
+// reads (`SeamSession.Stick` refuses port 0's, which is the note beside the lists). A d-pad is the axes at
+// their ends or buttons 12–15, because both shapes are on the shelves; nothing here names a scancode.
+let stickLevels = null;
+
+function pollStick() {
+  requestAnimationFrame(pollStick);
+  if (!greeted || ports[1] !== 'joystick' || padPort[1] === null) {
+    stickLevels = null;
+    return;
+  }
+
+  const gamepad = (navigator.getGamepads ? navigator.getGamepads() : [])[padPort[1]];
+  if (!gamepad) {
+    return;
+  }
+
+  const axes = gamepad.axes ?? [];
+  const buttons = gamepad.buttons ?? [];
+  const pressed = (index) => buttons[index] !== undefined && buttons[index].pressed;
+  const levels =
+    (axes[1] < -0.5 || pressed(12) ? 0x01 : 0) |
+    (axes[1] > 0.5 || pressed(13) ? 0x02 : 0) |
+    (axes[0] < -0.5 || pressed(14) ? 0x04 : 0) |
+    (axes[0] > 0.5 || pressed(15) ? 0x08 : 0) |
+    (pressed(0) ? 0x80 : 0);
+
+  if (levels !== stickLevels) {
+    stickLevels = levels;
+    post([{ kind: 'stick', levels, at: performance.now() }]);
+  }
+}
+
 // ---- the controls -------------------------------------------------------------------------------
 
 for (const button of document.querySelectorAll('button[data-command]')) {
   button.addEventListener('click', () => command(button.dataset.command, button.dataset.arg));
 }
 
-for (const select of document.querySelectorAll('select[data-command]')) {
+// The two port selects are the pads' own (`drawPort`): their options are rebuilt on every change, so a
+// generic `command(select.value)` would lose the device behind the word.
+for (const select of document.querySelectorAll('select[data-command]:not([data-command="port0"]):not([data-command="port1"])')) {
   select.addEventListener('change', () => command(select.dataset.command, select.value));
 }
 
@@ -993,5 +1166,8 @@ setInterval(() => {
   syncDrives();
 }, 500);
 setTimeout(askKeyboard, 1200);
+
+refreshPads();                       // the sockets' lists exist before the seam answers (#261)
+pollStick();
 
 connect();
