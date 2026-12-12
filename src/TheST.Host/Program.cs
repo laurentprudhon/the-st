@@ -208,7 +208,7 @@ internal static class Program
 
         // ---- the machine's own loop -----------------------------------------------------------------
         using var stopping = new CancellationTokenSource();
-        Task loop = MachineLoopAsync(host, projections, clients, stopping.Token);
+        Task loop = RunMachineLoopAsync(host, projections, clients, stopping.Token);
 
         Console.WriteLine($"{version} — `#231`: the machine is on, the page is served, and the token is the only gate");
         Console.WriteLine($"  image     {options.Image}");
@@ -240,6 +240,47 @@ internal static class Program
     }
 
     // ---- the loops ----------------------------------------------------------------------------------
+
+    /// <summary>
+    /// The machine's loop, and the promise that it never stops. A fault here is a dead machine with a live
+    /// socket: the commands keep answering, `status` keeps saying `running`, and no frame will ever be
+    /// published again — the page can only read that as a black screen (#269). So the loop task is
+    /// <b>supervised</b>: a fault is printed with its stack, and the loop starts again. A <i>return</i> is
+    /// not a fault — it is a period change asking for a new timer — and it restarts at once.
+    /// </summary>
+    static async Task RunMachineLoopAsync(
+        MachineHost host, ProjectionSource projections, ConcurrentDictionary<Guid, Client> clients, CancellationToken token)
+    {
+        int restarts = 0;
+
+        while (!token.IsCancellationRequested)
+        {
+            try
+            {
+                await MachineLoopAsync(host, projections, clients, token);
+            }
+            catch (OperationCanceledException) when (token.IsCancellationRequested)
+            {
+                return;
+            }
+            catch (Exception failure)
+            {
+                restarts++;
+                Console.WriteLine(
+                    $"  machine   the loop faulted ({failure.GetType().Name}: {failure.Message}) — restart {restarts}");
+                Console.WriteLine(failure.StackTrace);
+
+                try
+                {
+                    await Task.Delay(250, token);
+                }
+                catch (OperationCanceledException)
+                {
+                    return;
+                }
+            }
+        }
+    }
 
     /// <summary>
     /// One tick a frame at the machine's own period (ADR 0020 §5). The timer is re-made when the monitor
@@ -277,9 +318,19 @@ internal static class Program
                 if (published)
                 {
                     projections.LastFrameMs = host.LastFrameMs;
+
+                    // **A page's failure is the page's** (#269): the client that closed while this tick was
+                    // enumerating must not take the machine with it, so each notification stands on its own.
                     foreach (Client client in clients.Values)
                     {
-                        client.FrameReady();
+                        try
+                        {
+                            client.FrameReady();
+                        }
+                        catch (Exception failure)
+                        {
+                            Console.WriteLine($"  page      a notification threw ({failure.GetType().Name}); the page is gone, the machine is not");
+                        }
                     }
                 }
             }
@@ -287,11 +338,6 @@ internal static class Program
         catch (OperationCanceledException)
         {
             return;
-        }
-
-        if (!token.IsCancellationRequested)
-        {
-            await MachineLoopAsync(host, projections, clients, token);
         }
     }
 
@@ -591,16 +637,25 @@ internal sealed class Client : IDisposable
 
     internal void FrameReady()
     {
-        if (_frame.CurrentCount == 0)
+        // **A page that has gone is not the machine's business** (#269): `_frame` is disposed with the
+        // client, and the loop can still be holding a reference it enumerated a moment earlier — a closed
+        // page must cost one notification, never the loop.
+        try
         {
-            try
+            if (_frame.CurrentCount != 0)
             {
-                _frame.Release();
+                return;
             }
-            catch (SemaphoreFullException)
-            {
-                // a signal is already pending; one is enough
-            }
+
+            _frame.Release();
+        }
+        catch (SemaphoreFullException)
+        {
+            // a signal is already pending; one is enough
+        }
+        catch (ObjectDisposedException)
+        {
+            // the page closed between the loop's enumeration and this call
         }
     }
 
