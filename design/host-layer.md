@@ -378,6 +378,13 @@ filesystem, so this is the only insert path both platforms can share — which i
   store a sector was written: the host diffs the medium against the source and flushes it on **eject, a swap, and
   the console's shutdown** (`IMediaStore.Sync` + `Flush`). A title's last sector is therefore in the spool and
   nowhere else, with the original uploaded bytes patched in place — no second file.
+- **And the file's name follows its bytes** (#253). Content addressing is one file per content, so a flush that
+  changed the bytes leaves the file under a name that is no longer the hash of what it holds — and an `.msa` is
+  re-encoded whole, so *any* write to one moves its bytes. The flush therefore renames its own file to the hash of
+  what it now holds and moves the picked name to the new id (`IMediaStore.Refile`, which the spool hangs on the
+  store when it opens the entry), so the listing still reads the name the user gave it and `entries[].id` is
+  still the file's sha256. A mount and an eject with no write flushes nothing, so the file keeps its bytes, its
+  name and its id — the two halves `check-spool` grades.
 
 The two verbs take one string each: `disk-insert` = `"<drive>:<handle>"`, `disk-eject` = `"<drive>"`, and both
 answer the drive's own `drive-views` object so the page needs no second question. A shell with no filesystem hands
@@ -391,7 +398,7 @@ the seam no store and the verbs refuse by name.
 | **H2** | the rectangle diff: two buffers become the expected rect list, including the no-change and full-change cases | `check-frame-rect` |
 | **H3** | `ScreenGeometry`: §5's table for both tubes and several `Z`, plus the equal-border and aspect invariants | `check-geometry` |
 | **H4** | the protocol round trip against a fake transport: a recorded session of commands, projections and frames decodes to the same values | `check-seam` |
-| **H5** | §9 as one row (#234): the content hash and its idempotence, the upload's chunks and its three refusals, `store` / `disk-insert` / `disk-eject`, a guest's Write Sector through the real FDC landing in the spooled file on the eject, and one string search over every answer for the spool's path | `check-spool` |
+| **H5** | §9 as one row (#234): the content hash and its idempotence, the upload's chunks and its three refusals, `store` / `disk-insert` / `disk-eject`, a guest's Write Sector through the real FDC landing in the spooled file on the eject, one string search over every answer for the spool's path — and, since #253, the entry after the write-back: the picked name kept, the file renamed to the hash of what it now holds, the same for a re-encoded `.msa`, and a mount-and-eject leaving the file byte-identical | `check-spool` |
 | **M1** | unchanged and still manual: the owner boots it in the browser and looks at the GEM desktop (`design/validation.md` §5) | — |
 
 The run loop's own row is the ticket's, not the contract's: `check-host-loop` asserts §4's four sentences
