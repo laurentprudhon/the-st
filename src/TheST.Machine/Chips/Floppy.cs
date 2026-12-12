@@ -509,8 +509,14 @@ public sealed class Floppy : Chip
                 status |= FdcStatus.Track0;
             }
 
-            if (_drive.WriteProtected)
+            if (_drive.WriteProtected || !_drive.Present)
             {
+                // **WPRT is also the media-change line** (#266): with no diskette in the drive the pin
+                // reads high, and that is exactly what EmuTOS's `flopvbl` latches — "WP is set … either
+                // there is no diskette inserted, or the inserted diskette is write-protected"
+                // (`bios/floppy.c`, "Handling of media change"). A latched high that falls to low is
+                // `flop_mediach`'s MEDIACHANGE; an empty drive that read non-protected could never
+                // produce that transition, so a disk inserted after boot stayed invisible to the guest.
                 status |= FdcStatus.WriteProtected;
             }
 
@@ -2028,6 +2034,9 @@ public interface IDiskDrive
 
     /// <summary><c>TR00</c> (pin 23, from the drive): the head is at track 0.</summary>
     bool Track0 { get; }
+
+    /// <summary>A diskette is in the drive — <c>WPRT</c>'s other meaning: with none, the pin reads high.</summary>
+    bool Present { get; }
 
     /// <summary><c>WPRT</c> (pin 25, from the drive): the tab.</summary>
     bool WriteProtected { get; }
