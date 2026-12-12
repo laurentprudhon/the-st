@@ -107,5 +107,16 @@ record because an earlier look (#235) had filed the same symptom as a page offse
 ## The bar
 
 `scripts/validate.sh` on `00406f5`, clean tree, `TMPDIR=/opt/data/cache/scratch-262` — stamp
-`runs/20261212T170219Z` — PASS, 1 569 `ok`, 0 `FAIL`, G8 6.83 ms of the 7.00 budget (n 1 179, i7-12700H x 20, 37 648.3 pops a frame), and the boot's own rows as they stood before it. The pair this ticket must not
+`runs/20261212T170219Z` — PASS, 1 569 `ok`, 0 `FAIL`, G8 6.83 ms of the 7.00 budget (n 1 179, i7-12700H
+x 20, 37 648.3 pops a frame), and the boot's own rows as they stood before it.
+
+**Two gate runs, and both series are kept.** The first, on the pre-fix tree (`79068c2`,
+`runs/20261212T165804Z`), read **FAIL — G8 7.43 ms** (6.72 on the desktop) with every other row green:
+it ran while this session was building a parent worktree and two Debug boots beside it. The second, on
+the landed tree with the box to itself, read 6.83 (6.37). Both carry `pops_per_frame` 37 648.3 and the
+same desktop frame, so they are two readings of one workload and the difference is the host — and
+neither can be the change: no boot transfer is `NFSR`, and G8 measures the boot. The landed gate is the
+second run; the first is quoted here so the pair is visible rather than the lucky number alone.
+
+The pair this ticket must not
 move: `frames_to_desktop` 789, `face_bar` 389, `face_desktop` 1307.
