@@ -260,11 +260,28 @@ EXPECT_MAME_FILES=127
 # that moved within the instruction joins the instant before it. `pops a frame` identical on both sides is
 # what says the guest did the same work, and the desktop frame — the frame each tree first executes the
 # desktop text at — is unmoved in both tubes.
-EXPECT_DIGEST=719611a3
+# Blessed **2026-12-11, on the owner's word** (#214): the IKBD takes `/RESET`. EmuTOS's own `RESET` at tick
+# 1416 now reaches the part — the walk restarts there instead of keeping the power-on phase, and the boot
+# state offers `$F1` into an ACIA that is still **unprogrammed** (`divisor 0`, measured), so the part drops
+# it by `design/input-path.md` §5.6 rule 1. **Nothing the guest reads moved**: `run.stream` byte-identical
+# in both tubes, `pops a frame` identical on both sides, the desktop frame unmoved, and `instructions`
+# (7 330 486 / 7 161 153) and `bus cycles` (17 813 041 / 17 657 554) exactly the bar's own. The batches move
+# by −1 830 (colour) and −1 057 (mono) — the walk's phase and one offered byte, not the guest's work.
+#   colour  **a61f107a… / 17fb76c0…**, desktop executed **786** (unmoved), 37 646.5 pops a frame (unmoved),
+#           26 330 287 batches (−1 830)
+#   mono    **76952d36… / 01d7c9de…**, desktop executed **776** (unmoved), 40 301.3 pops a frame (unmoved),
+#           30 765 005 batches (−1 057)
+# The rows that carry the claim are `check-reset`'s four keyboard rows (13 → 17): the byte on the wire at the
+# edge is lost and the same byte lands with no `RESET` in the program, the six BCD cells survive the edge, a
+# byte written inside the hold lands, and the edge answers `$F1` with `$80`'s counter unmoved. A stream that
+# stays byte-identical is also what a subscriber that never fired would produce; those rows are what says it
+# fired. `design/emulator-limitations.md` §5.1's IKBD row carries the rulings (the receive side's clear is a
+# date one character past the edge, the clock RAM kept, `$F1` as the warm greeting).
+EXPECT_DIGEST=a61f107a
 EXPECT_STREAM=17fb76c0
 EXPECT_DESKTOP=786
 # The mono fold's bar: the SM124 tube, `boot --monitor mono`. Same shape, its own numbers.
-EXPECT_MONO_DIGEST=d24dd09b
+EXPECT_MONO_DIGEST=76952d36
 EXPECT_MONO_STREAM=01d7c9de
 EXPECT_MONO_DESKTOP=776
 G8_SLACK=0.3
