@@ -101,16 +101,21 @@ public sealed class CommandSet
                 return CommandResult.Note("paused", false);
 
             case "reset":
-                // §4: reset is the machine's own `/RESET` input, and the tree has no host driver for it —
-                // #101 built the wire and the CPU's instruction is its only writer. V1 restarts the machine
-                // and the record names the gap.
+                // §4: reset is the machine's own `/RESET` input. Since #239 the wire has a host driver
+                // (the machine's reset network), so this is a warm reset — the machine stays, its RAM
+                // stays, and the guest re-enters at the ROM's vectors. `Restart` is the cold one and
+                // belongs to `power`, not here.
                 if (!_host.IsPoweredOn)
                 {
                     return CommandResult.Refused("reset: the machine is off");
                 }
 
-                _host.Restart(_image.Span);
-                return CommandResult.Done("{\"reset\":\"restart\"}");
+                if (!_host.Reset())
+                {
+                    return CommandResult.Refused("reset: the machine is paused — resume it first");
+                }
+
+                return CommandResult.Done("{\"reset\":\"warm\"}");
 
             case "step-instruction":
             {

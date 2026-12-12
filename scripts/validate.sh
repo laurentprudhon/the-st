@@ -174,6 +174,22 @@ else
     bad "reset — see $stampdir/check-reset.log"
 fi
 
+# ---- the host's reset (#239) -----------------------------------------------------------------
+# The wire's *second* driver: the reset network the page's button pulls. A host reset writes two
+# records, both carrying the network's id (never the CPU's), exactly 496 ticks apart at the machine's
+# own instants; the pin reads asserted inside the hold; the CPU re-enters at the ROM's vectors on the
+# release (SR $2700, SSP from $0, the fetches at the vector's PC) and executes the word that is there
+# *then*; the RAM survives (the warm/cold distinction — a fresh machine answers zero at the same
+# address); the guest's own `RESET` inside the hold is two declared drivers on one non-exclusive net
+# (no third record, no conflict, the rising edge the last puller's); a stopped part is re-initialised;
+# and the seam answers `{"reset":"warm"}`, keeps the machine, and refuses while paused or off.
+step "host-reset — the network's two edges, the entry at the vectors, the RAM kept (#239)"
+if harness Debug check-host-reset | tee "$stampdir/check-host-reset.log"; then
+    ok "host-reset: $(grep -c '   ok ' "$stampdir/check-host-reset.log") assertions"
+else
+    bad "host-reset — see $stampdir/check-host-reset.log"
+fi
+
 # ---- U101's engine (#164) ---------------------------------------------------------------------
 # The register file, the loop and the window behind #163's pads. Every row is the design's sentence
 # or a second transcription of its own table: the 16 x 4 sweep carries its own copy of the sixteen

@@ -66,6 +66,14 @@ internal static class Program
                 return 1;
 #endif
 
+            case "check-host-reset":
+#if DEBUG
+                return HostResetChecks.Run(args[1..]);
+#else
+                Console.Error.WriteLine("check-host-reset: the check drives the machine's clock — Debug only, with the rest of the harness's chip rows");
+                return 1;
+#endif
+
             case "check-blitter":
 #if DEBUG
                 return BlitterChecks.Run();
@@ -331,6 +339,10 @@ internal static class Program
                                                  and the disk burst's six records
               check-reset                        #101: the /RESET line's two edges, the 496-tick hold, the
                                                  trailing fetch after the release, and the pin's level
+              check-host-reset [--image PATH]    #239: the host's reset — the network's two edges 496
+                                                 ticks apart, the CPU's re-entry at the vectors on the
+                                                 release, the RAM kept, two pullers on one net, and the
+                                                 seam's `warm` answer
               check-blitter                      #164: U101's engine — the register file, the 16 × 4
                                                  table (value and access count), the end masks, the skew
                                                  and FXSR/NFSR, the increments, the 64-access window

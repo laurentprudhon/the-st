@@ -146,12 +146,15 @@ alpha 255 (§3).
 - **Pause** stops the timer; the page keeps the last committed picture and the projections answer for the
   current instant. **Step** runs one instruction; **run-ticks** runs a span. A 68000 view's cycle stepping (V2)
   is the same verb with a smaller span.
-- **Reset is the machine's own input** (register row M9's switch, `design/input-path.md` §6), while **power on,
-  power off and restart are lifecycle**: create the machine, load the boot image per ADR 0010, destroy it.
-  *As #231 landed it, `reset` is a restart*: `#101` built the `/RESET` net, its receivers and the edge rule,
-  but the CPU's `RESET` instruction is the wire's only writer, and a host-side driver is machine work
-  (a write into `Wires.Reset` that wakes the subscribers) — filed as its own ticket. The verb exists and its
-  answer says which of the two it did.
+- **Reset is the machine's own input** — the board's `/RESET` net, which `#239` gave its second driver: the
+  reset network (`ResetNetwork`, id 9) pulls the line for 496 of the machine's own ticks and releases it, the
+  CPU re-enters its reset sequence at the first boundary after the release, and the RAM is kept — a **warm**
+  reset, the one TOS's own checks can tell from a cold start. **Power on, power off and restart are
+  lifecycle**: create the machine, load the boot image per ADR 0010, destroy it. The verb's answer says which
+  it did (`{"reset":"warm"}`), and it is refused while the loop is paused, because the hold would run the
+  machine past an instant the pause was meant to freeze. The two rows that carry the claim are
+  `design/crossings.md` §3's `RESET` row and the register's **M3** (`design/emulator-limitations.md` §5);
+  `check-host-reset` is the set.
 - **The status bar's frame time is the backend's own measurement**, against 20.032 ms, shipped with the frame it
   describes — never a number the page computes from its own clock.
 

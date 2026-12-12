@@ -27,10 +27,10 @@ namespace TheST.Emulator.Host;
 ///
 /// <para><b>Power, reset and monitor are three different things.</b> Power on/off and restart are
 /// lifecycle: create the machine, load the boot image (ADR 0010), destroy it. <c>reset</c> is the
-/// machine's own input — the board's `/RESET` net — and the tree has no host-side driver for it yet
-/// (`#101` built the wire and the CPU's `RESET` instruction is its only writer), so V1's reset is a
-/// restart and the gap is named in the ticket's record. The monitor is a start-up input fixed for the
-/// machine's life (<c>Machine(Monitor)</c>), so changing it restarts the machine.</para>
+/// machine's own input — the board's `/RESET` net — and since #239 it is the wire's second driver: the
+/// machine goes low for 496 of its own ticks and the guest re-enters at the ROM's vectors, keeping its
+/// RAM (<see cref="Reset"/>). The monitor is a start-up input fixed for the machine's life
+/// (<c>Machine(Monitor)</c>), so changing it restarts the machine.</para>
 /// </summary>
 public sealed class MachineHost : IDisposable
 {
@@ -45,6 +45,15 @@ public sealed class MachineHost : IDisposable
 
     TheST.Machine.Machine? _machine;
     long _deadline;
+
+    /// <summary>
+    /// The engine's own gate (#239). The shell runs the machine on two threads — the frame pump's timer
+    /// and a page's command, which may be `run-ticks`, `step-instruction` or `reset` — and the engine is
+    /// single-threaded by design (ADR 0008: one scheduler, no locks in the machine). So the serialisation
+    /// lives here, at the one object that owns the machine: a command that advances it takes the gate, and
+    /// the next tick waits for it. One monitor a frame, against 20 ms of work.
+    /// </summary>
+    readonly object _gate = new();
 
     /// <summary>The one-slot hand-off the transport reads (§4).</summary>
     public FrameMailbox Mailbox { get; } = new();
@@ -113,34 +122,66 @@ public sealed class MachineHost : IDisposable
     /// </summary>
     public void PowerOn(ReadOnlySpan<byte> image, FrameMonitor monitor)
     {
-        PowerOff();
-        Monitor = monitor;
-        _machine = new TheST.Machine.Machine(
-            monitor == FrameMonitor.Mono ? TheST.Machine.Monitor.Mono : TheST.Machine.Monitor.Colour);
-        _machine.LoadRom(image);
-        _machine.Start();
-        _deadline = 0;
-        TicksRun = 0;
-        FramesRun = 0;
-        IsPaused = false;
-        Snapshot = null;
-        Mailbox.Clear();
+        lock (_gate)
+        {
+            PowerOff();
+            Monitor = monitor;
+            _machine = new TheST.Machine.Machine(
+                monitor == FrameMonitor.Mono ? TheST.Machine.Monitor.Mono : TheST.Machine.Monitor.Colour);
+            _machine.LoadRom(image);
+            _machine.Start();
+            _deadline = 0;
+            TicksRun = 0;
+            FramesRun = 0;
+            IsPaused = false;
+            Snapshot = null;
+            Mailbox.Clear();
+        }
     }
 
     /// <summary>Destroys the machine. The page keeps whatever picture it last drew.</summary>
     public void PowerOff()
     {
-        _machine = null;
-        _deadline = 0;
-        TicksRun = 0;
-        FramesRun = 0;
-        Snapshot = null;
-        IsPaused = false;
-        Mailbox.Clear();
+        lock (_gate)
+        {
+            _machine = null;
+            _deadline = 0;
+            TicksRun = 0;
+            FramesRun = 0;
+            Snapshot = null;
+            IsPaused = false;
+            Mailbox.Clear();
+        }
     }
 
     /// <summary>Power off, power on: a cold start with the same image and the same tube.</summary>
     public void Restart(ReadOnlySpan<byte> image) => PowerOn(image, Monitor);
+
+    /// <summary>
+    /// <para><b>The page's reset</b> — the machine's own `/RESET` input, not lifecycle (#239). The machine,
+    /// its RAM and the mailbox all stay: the guest is re-initialised at the ROM's vectors and boots
+    /// again, which is the difference TOS can tell between this and <see cref="Restart"/>.</para>
+    ///
+    /// <para>Refused while paused: the hold is 496 machine ticks, and running them inside a pause would
+    /// carry the machine past an instant the loop was told never to reach (<c>Machine.Reset</c> advances
+    /// the machine through its own hold). The deadline is moved to where the machine now is, so the next
+    /// tick continues from the reset rather than re-running the span.</para>
+    /// </summary>
+    public bool Reset()
+    {
+        lock (_gate)
+        {
+            if (_machine is null || IsPaused)
+            {
+                return false;
+            }
+
+            _machine.Reset();
+            _deadline = _machine.Engine.MachineTime;
+            TicksRun = _deadline;
+            return true;
+        }
+    }
 
     /// <summary>Holds the loop. The projections keep answering for the current instant (§4).</summary>
     public void Pause() => IsPaused = true;
@@ -174,41 +215,44 @@ public sealed class MachineHost : IDisposable
     /// </summary>
     public bool Tick()
     {
-        if (_machine is null || IsPaused)
+        lock (_gate)
         {
-            return false;
-        }
+            if (_machine is null || IsPaused)
+            {
+                return false;
+            }
 
-        long started = Stopwatch.GetTimestamp();
+            long started = Stopwatch.GetTimestamp();
 
-        _deadline += FrameTicks;
-        _machine.Engine.Run(_deadline);
-        TicksRun = _deadline;
-        FramesRun++;
+            _deadline += FrameTicks;
+            _machine.Engine.Run(_deadline);
+            TicksRun = _deadline;
+            FramesRun++;
 
-        FrameSnapshot? snapshot = FrameSnapshotProjection.Of(_machine.Video, _machine.Sound, Monitor);
-        if (snapshot?.Picture is not { } picture)
-        {
-            // No picture to carry: the block may exist, but a frame without its raster is not a frame.
+            FrameSnapshot? snapshot = FrameSnapshotProjection.Of(_machine.Video, _machine.Sound, Monitor);
+            if (snapshot?.Picture is not { } picture)
+            {
+                // No picture to carry: the block may exist, but a frame without its raster is not a frame.
+                Snapshot = snapshot;
+                LastFrameMs = 0;
+                return false;
+            }
+
             Snapshot = snapshot;
-            LastFrameMs = 0;
-            return false;
+            LastFrameMs = (Stopwatch.GetTimestamp() - started) * 1000.0 / Stopwatch.Frequency;
+            var surface = new FrameSurface(
+                Raster: picture.Raster,
+                Columns: picture.Columns,
+                Rows: picture.Rows,
+                Frame: picture.Frames,
+                FirstTick: picture.FirstTick,
+                FrameMs: LastFrameMs);
+
+            Span<byte> target = Mailbox.Stage(surface.PixelBytes);
+            RgbaFormat.Expand(picture.Span, target);
+            Mailbox.Publish(surface);
+            return true;
         }
-
-        Snapshot = snapshot;
-        LastFrameMs = (Stopwatch.GetTimestamp() - started) * 1000.0 / Stopwatch.Frequency;
-        var surface = new FrameSurface(
-            Raster: picture.Raster,
-            Columns: picture.Columns,
-            Rows: picture.Rows,
-            Frame: picture.Frames,
-            FirstTick: picture.FirstTick,
-            FrameMs: LastFrameMs);
-
-        Span<byte> target = Mailbox.Stage(surface.PixelBytes);
-        RgbaFormat.Expand(picture.Span, target);
-        Mailbox.Publish(surface);
-        return true;
     }
 
     /// <summary>
@@ -217,16 +261,19 @@ public sealed class MachineHost : IDisposable
     /// </summary>
     public long RunTicks(long ticks)
     {
-        if (_machine is null || ticks <= 0)
+        lock (_gate)
         {
-            return 0;
-        }
+            if (_machine is null || ticks <= 0)
+            {
+                return 0;
+            }
 
-        long until = _machine.Engine.MachineTime + ticks;
-        _machine.Engine.Run(until);
-        _deadline = _machine.Engine.MachineTime;
-        TicksRun = _deadline;
-        return ticks;
+            long until = _machine.Engine.MachineTime + ticks;
+            _machine.Engine.Run(until);
+            _deadline = _machine.Engine.MachineTime;
+            TicksRun = _deadline;
+            return ticks;
+        }
     }
 
     /// <summary>
@@ -237,23 +284,26 @@ public sealed class MachineHost : IDisposable
     /// </summary>
     public long StepInstruction()
     {
-        if (_machine is null)
+        lock (_gate)
         {
-            return 0;
-        }
+            if (_machine is null)
+            {
+                return 0;
+            }
 
-        long from = _machine.Engine.MachineTime;
-        long target = _machine.Cpu.Emulator.Instructions + 1;
-        for (int clock = 0;
-             clock < StepGuardClocks && _machine.Cpu.Emulator.Instructions < target;
-             clock++)
-        {
-            _machine.Engine.Run(_machine.Engine.MachineTime + StepGranularity);
-        }
+            long from = _machine.Engine.MachineTime;
+            long target = _machine.Cpu.Emulator.Instructions + 1;
+            for (int clock = 0;
+                 clock < StepGuardClocks && _machine.Cpu.Emulator.Instructions < target;
+                 clock++)
+            {
+                _machine.Engine.Run(_machine.Engine.MachineTime + StepGranularity);
+            }
 
-        _deadline = _machine.Engine.MachineTime;
-        TicksRun = _deadline;
-        return _deadline - from;
+            _deadline = _machine.Engine.MachineTime;
+            TicksRun = _deadline;
+            return _deadline - from;
+        }
     }
 
     /// <summary>

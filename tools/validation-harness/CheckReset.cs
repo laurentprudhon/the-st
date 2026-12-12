@@ -22,7 +22,9 @@
 //
 // Rows, by name:
 //   the timeline    one `RESET`, one `STOP`: exactly two records on the wire, low then high, and
-//                   496 ticks between them — the hold, read off the pin's own log;
+//                   496 ticks between them — the hold, read off the pin's own log — and the wire's
+//                   two drivers kept apart (#239): the instruction's edges carry `CpuId`, a host
+//                   reset's carry the reset network's `Machine.ResetId`, and neither run mixes them;
 //   the read        the release lands at or before the instruction's trailing fetch ($104, a
 //                   read with FC=6): the state that releases the line is the state that fetches;
 //   the level       the subscriber's rule, executable: the pin answers *the level at the chip's
@@ -102,8 +104,24 @@ internal static class ResetChecks
             $"{log.Count} record(s): {string.Join(", ", values)}");
 
         Check(log.Count == 2 && log[0].Driver == MachineModel.CpuId && log[1].Driver == MachineModel.CpuId,
-            "both edges are the CPU's — the wire has one writer, and the power-on pull writes none",
-            log.Count == 2 ? $"drivers {log[0].Driver}, {log[1].Driver} (the CPU is {MachineModel.CpuId})" : "no edges");
+            "a `RESET` instruction's edges carry `CpuId` — the instruction drives its own lane, not the host's",
+            log.Count == 2 ? $"drivers {log[0].Driver}, {log[1].Driver} (the CPU is {MachineModel.CpuId}, the network {MachineModel.ResetId})" : "no edges");
+
+        // (b') the other driver, and the two never mix: a run with no `RESET` in it but a host reset on the
+        // wire carries the network's id twice and the CPU's never. The wire has one level and two declared
+        // drivers since #239; `check-host-reset` is the host's own rows.
+        var host = new CodeBench(0x4E72, 0x2700);                 // STOP #$2700 — no instruction on the wire
+        host.Run(2_000);
+        host.Machine.Reset();
+        host.Run(host.Machine.Engine.MachineTime + 2_000);
+        ValueLog hosted = host.Machine.Engine.Log(Wires.Reset);
+
+        Check(hosted.Count == 2 && hosted[0].Driver == MachineModel.ResetId && hosted[1].Driver == MachineModel.ResetId
+              && hosted[1].Instant - hosted[0].Instant == HoldTicks,
+            "a host reset's edges carry the network's id — the wire's second driver, 496 ticks apart, and the two never mix",
+            hosted.Count == 2
+                ? $"drivers {hosted[0].Driver}, {hosted[1].Driver} (the network is {MachineModel.ResetId}), hold {hosted[1].Instant - hosted[0].Instant} tick(s)"
+                : $"{hosted.Count} record(s)");
 
         if (log.Count != 2)
         {
