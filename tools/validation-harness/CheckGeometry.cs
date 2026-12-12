@@ -7,11 +7,13 @@
 //   2. the window: the picture plus twice the smaller border — 750 × 556 (55 columns, 78 rows) and
 //      672 × 416 (16 columns, 8 rows) — shaped to the monitor's area, with the picture where the
 //      machine puts it (columns 100, rows 39; columns 16, rows 66) and never "centred";
-//   3. the zoom: the largest integer both axes fit at, so no pixel is ever resampled.
+//   3. the zoom: the largest integer both axes fit at, so no pixel is ever resampled — and on the SM124
+//      the largest *even* integer, never below 2, because a mono cell is square and costs 2Z × 2Z like a
+//      low-res one (#273: the owner's "you should zoom x2 the monochrome screen").
 //
 // The invariants are checked beside the numbers: the borders shown are equal on each axis, the window
 // has the monitor's aspect, the crop stays inside the raster, and the device size fits the area at
-// every Z. A table that agrees while the rule drifts is the failure this row exists for.
+// every Z — the mono floor of 2 is the one place it may not, and that row says so by name.
 // ============================================================================================
 
 using TheST.Emulator.Host;
@@ -31,12 +33,13 @@ internal static class GeometryChecks
 
         TheColourWindow();
         TheMonoWindow();
+        TheMonoZoom();
         SeveralZooms();
         TheInvariants();
 
         Console.WriteLine();
         Console.WriteLine(_failures == 0
-            ? "geometry PASS — 750 × 556 colour and 672 × 416 mono, equal borders, integer zoom"
+            ? "geometry PASS — 750 × 556 colour, 672 × 416 mono at an even Z of 2, equal borders, integer zoom"
             : $"geometry FAIL — {_failures} assertion(s)");
         return _failures == 0 ? 0 : 1;
     }
@@ -103,8 +106,39 @@ internal static class GeometryChecks
             $"source ({window.SourceX}, {window.SourceY}) {window.SourceWidth} × {window.SourceHeight}");
 
         Check(window.Zoom == 2,
-            "in a 1400 × 900 area the zoom is 2 — 1344 × 832 fits, 2016 does not",
+            "in a 1400 × 900 area the zoom is 2 — 1344 × 832 fits, and 3 is not a mono Z",
             $"{window.DeviceWidth} × {window.DeviceHeight} of 1400 × 900");
+    }
+
+    // ---- the mono zoom: his window, and the size class he asked for -------------------------------
+
+    static void TheMonoZoom()
+    {
+        Console.WriteLine("the mono zoom — #273: his 2048 × 780 drawing area, the same area in both tubes");
+
+        ScreenWindow colour = ScreenGeometry.For(FrameRaster.Colour, FrameMonitor.Colour, 2048, 780);
+        ScreenWindow mono = ScreenGeometry.For(FrameRaster.Mono, FrameMonitor.Mono, 2048, 780);
+
+        Check(colour.Zoom == 1 && colour.DeviceWidth == 750 && colour.DeviceHeight == 556,
+            "the colour tube takes the largest integer that fits — Z 1, 750 × 556 of 2048 × 780",
+            $"Z {colour.Zoom}, {colour.DeviceWidth} × {colour.DeviceHeight} of {colour.AvailableWidth} × {colour.AvailableHeight}");
+
+        // The area gives mono a fit of 1 (780 / 416), and a mono pixel never costs one host pixel: the floor
+        // of 2 is what turns the SM124's 672 × 416 postage stamp into the colour picture's size class.
+        Check(mono.Zoom == 2 && mono.DeviceWidth == 1344 && mono.DeviceHeight == 832,
+            "the SM124 takes an even Z of at least 2 — 1344 × 832, the size class of the colour picture",
+            $"Z {mono.Zoom}, {mono.DeviceWidth} × {mono.DeviceHeight} of {mono.AvailableWidth} × {mono.AvailableHeight}");
+
+        Check(mono.WindowWidth == 672 && mono.WindowHeight == 416 && mono.SlackX == (2048 - 1344) / 2,
+            "the window is unchanged — the zoom doubles, the window and its slack are the ruling's own numbers",
+            $"window {mono.WindowWidth} × {mono.WindowHeight}, slack {mono.SlackX} × {mono.SlackY}");
+
+        // One rule, read twice: at Z 2 a mono pixel is 2 × 2 host pixels, the cell a low-res pixel has at Z 1.
+        PointerScale low = PointerScale.Of(FrameMode.Low, colour.Zoom);
+        PointerScale screen = PointerScale.Of(FrameMode.Mono, mono.Zoom);
+        Check(screen == new PointerScale(2, 2) && screen == low,
+            "the pointer's scale reads the same table — a mono count is two host pixels, as low res' is at Z 1",
+            $"low at Z {colour.Zoom}: {low.X} × {low.Y}, mono at Z {mono.Zoom}: {screen.X} × {screen.Y}");
     }
 
     // ---- several Z ------------------------------------------------------------------------------
@@ -113,24 +147,33 @@ internal static class GeometryChecks
     {
         Console.WriteLine("several Z — the largest multiple that fits, both axes by the same number");
 
-        (FrameRaster Raster, FrameMonitor Monitor, int Width, int Height, int Zoom)[] areas =
+        (FrameRaster Raster, FrameMonitor Monitor, int Width, int Height, int Zoom, bool Fits)[] areas =
         [
-            (FrameRaster.Colour, FrameMonitor.Colour, 750, 556, 1),
-            (FrameRaster.Colour, FrameMonitor.Colour, 1500, 1112, 2),
-            (FrameRaster.Colour, FrameMonitor.Colour, 1920, 1080, 1),
-            (FrameRaster.Colour, FrameMonitor.Colour, 2560, 1600, 2),
-            (FrameRaster.Mono, FrameMonitor.Mono, 672, 480, 1),
-            (FrameRaster.Mono, FrameMonitor.Mono, 1344, 832, 2),
-            (FrameRaster.Mono, FrameMonitor.Mono, 3840, 2160, 5),
+            (FrameRaster.Colour, FrameMonitor.Colour, 750, 556, 1, true),
+            (FrameRaster.Colour, FrameMonitor.Colour, 1500, 1112, 2, true),
+            (FrameRaster.Colour, FrameMonitor.Colour, 1920, 1080, 1, true),
+            (FrameRaster.Colour, FrameMonitor.Colour, 2560, 1600, 2, true),
+            // A mono Z is even and at least 2, so the floor is the one place the device may not fit: an
+            // area of 672 × 480 would give it 1, and a mono pixel never costs one host pixel (#273).
+            (FrameRaster.Mono, FrameMonitor.Mono, 672, 480, 2, false),
+            (FrameRaster.Mono, FrameMonitor.Mono, 1344, 832, 2, true),
+            (FrameRaster.Mono, FrameMonitor.Mono, 1400, 900, 2, true),
+            (FrameRaster.Mono, FrameMonitor.Mono, 2688, 1664, 4, true),
+            (FrameRaster.Mono, FrameMonitor.Mono, 3840, 2160, 4, true),
         ];
 
-        foreach ((FrameRaster raster, FrameMonitor monitor, int width, int height, int zoom) in areas)
+        foreach ((FrameRaster raster, FrameMonitor monitor, int width, int height, int zoom, bool fits) in areas)
         {
             ScreenWindow window = ScreenGeometry.For(raster, monitor, width, height);
-            Check(window.Zoom == zoom && window.DeviceWidth <= width && window.DeviceHeight <= height
-                  && (window.DeviceWidth + window.WindowWidth > width || window.DeviceHeight + window.WindowHeight > height),
-                $"{raster} in {width} × {height} is Z {zoom} — {window.WindowWidth} × {window.WindowHeight} a multiple",
-                $"Z {window.Zoom}, {window.DeviceWidth} × {window.DeviceHeight} device pixels");
+            int step = raster == FrameRaster.Mono ? 2 : 1;          // a mono Z moves two at a time
+            bool inside = window.DeviceWidth <= width && window.DeviceHeight <= height;
+            bool largest = window.DeviceWidth + (step * window.WindowWidth) > width
+                           || window.DeviceHeight + (step * window.WindowHeight) > height;
+
+            Check(window.Zoom == zoom && inside == fits && (fits ? largest : window.Zoom == 2),
+                $"{raster} in {width} × {height} is Z {zoom} — {window.WindowWidth} × {window.WindowHeight} a multiple" +
+                (fits ? "" : " (the floor, and it overflows by design)"),
+                $"Z {window.Zoom}, {window.DeviceWidth} × {window.DeviceHeight} device pixels of {width} × {height}");
         }
     }
 

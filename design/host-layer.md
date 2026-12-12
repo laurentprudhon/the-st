@@ -194,7 +194,9 @@ of this section, and `check-geometry` asserts it.
    let the monitor's area set the other axis, and slide the picture until every border shown is equal. The
    narrower constraint wins where the buffer's width binds.
 3. **Scale by an integer**: `Z` is the largest multiple that fits the available space; both axes multiply by the
-   same `Z`, so no pixel is ever resampled.
+   same `Z`, so no pixel is ever resampled. **On the SM124 `Z` is the largest *even* multiple, never below 2** —
+   the mono cell is square and, at the table's base, costs 2Z × 2Z like a low-res one, so the mono picture is
+   twice the size class it takes at `Z` 1 and 1344 × 832 where the colour one is 750 × 556 (#273).
 
 | | colour (SC1224, 216 × 160 mm) | mono (SM124, 210 × 130 mm) |
 |---|---|---|
@@ -205,7 +207,7 @@ of this section, and `check-geometry` asserts it.
 | area aspect | 1.3489 : 1 | 1.6154 : 1 |
 | cells | 0.2880 × 0.2878 mm | 0.3125 × 0.3125 mm |
 | cropped | 90 columns, 12 rows (all from the bottom) | 64 columns (right), 85 rows (58 above, 27 below) |
-| ③ zoom | 750Z × 556Z | 672Z × 416Z |
+| ③ zoom | 750Z × 556Z | 672Z × 416Z, **Z even and at least 2** (1344 × 832 at Z 2) |
 
 **Two residuals, recorded rather than hidden.** (a) The colour picture is drawn 180.2 × 112.7 mm where the
 SC1224 shows 164.5 × 112.6 — **9.53% wider**, the arithmetic of 2 against the true 2.1909; it is the VGA
@@ -220,8 +222,9 @@ is hidden by the lock itself (the `cursor: none` of #263 is the fallback); captu
 with the cursor already on the picture gets no entry event; `Escape` releases the lock and a lock lost any other
 way ends capture the same way, so the page never believes it has the pointer when the browser has taken it back.
 The scale follows the mode: a low-res pixel is 2Z × 2Z host pixels, a medium-res one **Z × 2Z** (its own
-0.46 : 1 cell, faithfully), the mono picture Z × Z. `counts += Δhost / scale` with the fraction carried, per
-axis (ADR 0017 §3.4, amended).
+0.46 : 1 cell, faithfully), the mono picture Z × Z — and since §5 gives mono an even zoom of at least 2, that
+cell is the 2Z × 2Z a low-res one has: **one rule, read twice**. `counts += Δhost / scale` with the fraction
+carried, per axis (ADR 0017 §3.4, amended).
 
 ## 6. Input
 
