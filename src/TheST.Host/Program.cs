@@ -409,6 +409,9 @@ internal static class Program
         short[] pcm = new short[2_048 * BlockResampler.ChannelCount];
         var encoder = new FrameWireEncoder();
         BlockResampler? resampler = null;
+        var driveSounds = new DriveSoundDetector();
+        DriveSoundEvent[] fromA = new DriveSoundEvent[3];
+        DriveSoundEvent[] fromB = new DriveSoundEvent[3];
         long resampled = 0;
         try
         {
@@ -449,6 +452,30 @@ internal static class Program
 
                 await client.SendFrameAsync(message.Encode(), client.Cancellation);
                 encoder.Commit(surface, buffer.AsSpan(0, surface.PixelBytes));
+
+                // **The drives' mechanics, as sounds** (#233's follow-up). The detector holds this
+                // connection's last frame, so two pages never share one last state; the message is text
+                // because the binary one has one job (§3.1), and it is sent after the frame so the page
+                // plays the click with the picture it belongs to.
+                int a = driveSounds.Observe(0, surface.Drive0, fromA);
+                int b = driveSounds.Observe(1, surface.Drive1, fromB);
+
+                if (a + b > 0)
+                {
+                    var sounds = System.Collections.Immutable.ImmutableArray.CreateBuilder<DriveSound>(a + b);
+                    foreach (DriveSoundEvent sound in fromA.AsSpan(0, a))
+                    {
+                        sounds.Add(new DriveSound(sound.Drive, sound.Name, sound.Tracks));
+                    }
+
+                    foreach (DriveSoundEvent sound in fromB.AsSpan(0, b))
+                    {
+                        sounds.Add(new DriveSound(sound.Drive, sound.Name, sound.Tracks));
+                    }
+
+                    await client.SendTextAsync(SeamCodec.Encode(new SeamText(
+                        SeamType.DriveSound, Sounds: sounds.ToImmutable())));
+                }
             }
         }
         catch (OperationCanceledException)

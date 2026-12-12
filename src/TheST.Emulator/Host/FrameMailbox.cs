@@ -22,8 +22,13 @@ public readonly record struct FrameSurface(
     long Frame,
     long FirstTick,
     double FrameMs,
-    int BlockEntries = 0)
+    int BlockEntries = 0,
+    DriveMotion Drive0 = default,
+    DriveMotion Drive1 = default)
 {
+    /// <summary>One drive's mechanics, by index — 0 and 1 are the two sockets.</summary>
+    public DriveMotion Drive(int index) => index == 0 ? Drive0 : Drive1;
+
     /// <summary>The size of the RGBA8 buffer this surface describes.</summary>
     public int PixelBytes => Columns * Rows * 4;
 

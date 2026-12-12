@@ -17,9 +17,15 @@ redistributed**; the transcription was read from the commented disassembly and R
 Steem SSE reference tree carries, and the firmware's logic is Atari's, not this project's. A reader must not
 mistake it for a clean-room implementation: the address in every method is the evidence it is not.
 
+The floppy drive's sounds
+-------------------------
 
-The ST — third-party notices
-============================
+`ui/drive/` carries four WAV samples — `drive_startup.wav`, `drive_spin.wav`, `drive_click.wav`,
+`drive_seek.wav` — from Steem SSE's `3rdparty/DriveSound` (sampled by "Stefan jL"), where they are
+distributed as part of Steem SSE. **They are shipped here under the GNU GPL v3, not under this project's
+Apache License 2.0**, and they are read from the reference tree `steemsse-V4.2.0_R10` whose licence governs
+them. They are the *page's* mechanical noise — a disk going in or out, a spindle coming up, a head stepping —
+and never part of the machine's mix (ADR 0018 §1); `design/host-layer.md` §7.1 says where they play.
 
 EmuTOS 1.4
 ----------

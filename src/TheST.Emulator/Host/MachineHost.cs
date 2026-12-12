@@ -298,9 +298,9 @@ public sealed class MachineHost : IDisposable
     }
 
     /// <summary>
-    /// <para>One frame: run the engine to the next deadline, then offer the committed picture to the
+    /// One frame: run the engine to the next deadline, then offer the committed picture to the
     /// mailbox. Answers false when there is nothing to publish — powered off, paused, or no picture yet (the
-    /// Shifter has not completed a frame this tube can lock to).</para>
+    /// Shifter has not completed a frame this tube can lock to).
     ///
     /// <para><b>The frame time is this method's own measurement</b>, taken around the work it asked for and
     /// shipped with the frame it describes (§4: the status bar's number is the backend's, never the page's
@@ -342,6 +342,12 @@ public sealed class MachineHost : IDisposable
             FrameBlock committed = snapshot.Block;
             bool pcm = snapshot.NamesSameFrame && committed.Count > 0;
 
+            // **The drives' mechanics ride the frame too** (#233's follow-up). A step, a motor's edge or a
+            // disk going in is a fact about this instant, and the page plays it in the frame it happened in;
+            // two `Snapshot` calls a frame are three fields each.
+            DriveMotion drive0 = MotionOf(_machine!, 0);
+            DriveMotion drive1 = MotionOf(_machine!, 1);
+
             var surface = new FrameSurface(
                 Raster: picture.Raster,
                 Columns: picture.Columns,
@@ -349,7 +355,9 @@ public sealed class MachineHost : IDisposable
                 Frame: picture.Frames,
                 FirstTick: picture.FirstTick,
                 FrameMs: LastFrameMs,
-                BlockEntries: pcm ? committed.Count : 0);
+                BlockEntries: pcm ? committed.Count : 0,
+                Drive0: drive0,
+                Drive1: drive1);
 
             Span<byte> target = Mailbox.Stage(surface.PixelBytes);
             RgbaFormat.Expand(picture.Span, target);
@@ -362,6 +370,15 @@ public sealed class MachineHost : IDisposable
             Mailbox.Publish(surface);
             return true;
         }
+    }
+
+    /// <summary>One drive's three mechanical fields, as the host hears them — no <c>TheST.Machine</c> type out.</summary>
+    static DriveMotion MotionOf(TheST.Machine.Machine machine, int index)
+    {
+        TheST.Machine.Chips.DriveSnapshot snapshot =
+            machine.Disk.Drive(index).Snapshot(machine.Engine.MachineTime);
+
+        return new DriveMotion(snapshot.Present, snapshot.MotorOn, snapshot.Track);
     }
 
     /// <summary>

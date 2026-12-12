@@ -275,6 +275,23 @@ other side of the socket.
    rebuilds the resampler: the first hello's 48 000 is a guess, and the resampler is per connection (§4), so
    nothing has to be shared for that to be true.
 
+### 7.1 The drives' own noise (the owner's ask, 2026-12-12)
+
+- **It is the host's, not the machine's.** The block is the PSG/DMA mix; a floppy's motor and head are
+  mechanics a speaker never carried. The Emulator therefore derives *events* — a disk going in or out, the
+  spindle's two edges, a track change split by its distance (one track is a click, more is a rattle) — and
+  the **page** plays four samples for them (`ui/drive/`: Steem SSE's `drive_startup`, `drive_spin`,
+  `drive_click`, `drive_seek`; GPLv3, see `NOTICE`). `Audio/DriveSoundDetector.cs` is the event model and
+  `check-drive-sound` grades it.
+- **The state rides the frame and the events ride a text message.** `FrameSurface` gains the two drives'
+  `DriveMotion` (a disk, a spindle, a track), the pump diffs them per connection, and a `drive-sound`
+  message carries `{drive, kind, tracks}` — so the binary frame message keeps its one job (§3.1).
+- **One slider, two gains.** The page's drive-sound gain follows the same `volume` value the Emulator's
+  master gain does (a 0.6 ceiling), so `volume 0` is silence for the machine and the drives alike — and the
+  machine's samples are still scaled only by the Emulator.
+- **The first frame is silent**: a page joining a session mid-seek hears no insert, because the detector
+  answers transitions and nothing else.
+
 ## 8. The page, V1
 
 Four regions, as the owner specified them: **the command bar** (power on/off, pause/restart, reset | colour or
