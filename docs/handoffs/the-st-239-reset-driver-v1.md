@@ -1,9 +1,11 @@
 # #239 — the host's reset: a driver that is not the CPU's instruction
 
 **Readings in this file were taken on `12eb22e`** (the merge of #231, 2026-12-11, this WSL host, a fresh worktree,
-Debug). Read the sha from `git log --oneline -1` rather than from this line: the brief lands in the commit after
-it. Already in the tree: the whole host layer (#231 — `MachineHost`, the seam, `TheST.Host`, `ui/`) and `#101`'s
-`/RESET` net with its three receivers.
+Debug) **and re-read on `8e5147e`** (the merge of #214 and its bless — the IKBD is the pin's fourth receiver, so
+`check-reset` reads 17 and the register's residue is three parts, not four). Read the sha from
+`git log --oneline -1` rather than from this line: the brief lands in the commit after it. Already in the tree:
+the whole host layer (#231 — `MachineHost`, the seam, `TheST.Host`, `ui/`) and `#101`'s `/RESET` net with its
+four receivers.
 
 **Next ticket: this one.** The parallel alternative is **#232** (the keyboard, the pointer and the ports — its
 brief is `docs/handoffs/the-st-232-input-v1.md` and it needs no reset), then #233 (sound) and #234 (disks);
@@ -25,14 +27,14 @@ dotnet build TheST.sln -c Release -v q            # 0 errors (the gate runs the 
 
 H=tools/validation-harness/bin/Debug/net11.0/validation-harness
 bash scripts/check-layers.sh                      # layers PASS — 16 ok
-$H check-reset                                    # reset PASS — 13 ok
+$H check-reset                                    # reset PASS — 17 ok
 $H check-view                                     # view PASS — 90 ok   (must not move)
 $H check-input-view                               # input-view PASS — 45 ok (must not move)
 ```
 
-If the four numbers are not 16 / 13 / 90 / 45, stop: they are `12eb22e`'s and the tree in front of you is not it.
+If the four numbers are not 16 / 17 / 90 / 45, stop: they are `8e5147e`'s and the tree in front of you is not it.
 
-## §1 — what the tree hands you (`12eb22e`)
+## §1 — what the tree hands you (`8e5147e`)
 
 | the ticket's clause | the tree today |
 |---|---|
@@ -40,13 +42,13 @@ If the four numbers are not 16 / 13 / 90 / 45, stop: they are `12eb22e`'s and th
 | its one writer | `M68000.ControlStores.cs:584` — `void DriveReset(bool asserted) => Write(Clock, Wires.Reset, 0x1, (ushort)(asserted ? 1 : 0))`, called twice from the instruction's script (`M68000.Scripts.cs:8223` `rset2`, `:8234` `rset5`); `Engine.Write` is `internal` and takes a `Chip` (`Engine.cs:470`) |
 | the catalogue's own account | `design/crossings.md:144`: "**two drivers, one level; 1 = asserted** … 2 per `RESET` instruction, 1 per boot". The two are "the CPU (`RESET`'s `rset2`/`rset5`) and the reset network (power-on)". **The second is unimplemented**: a plain boot writes no record (`check-reset`: "both edges are the CPU's — the wire has one writer, and the power-on pull writes none", `CheckReset.cs:96`) |
 | the hold | 124 clocks = **496 master ticks** (`CheckReset.cs:49` `HoldTicks`); `Pins.RESET` reads the level (`M68000.Pins.cs:244`) and the instruction's states wait 2 clocks each so a peripheral can be woken inside it |
-| its receivers | three, all reading the **level** (`ValueAt`), never the record's carried value: Sound (`Sound.cs:474`, and `WaitFor(… Wires.Reset …)` at `:1337`), Timers and events (`TimersAndEvents.cs:261`, `WaitFor` at `:235`), the System Control Unit (`SystemControlUnit.cs:280`, `_resetLog`). The CPU's own `RESET` pin reads it too, and **nothing in the CPU acts on it** — `ResetSequenceAsync` (`M68000.cs:1343`) is called once, from `Run()`'s first line (`:1477`) |
+| its receivers | four, all reading the **level** (`ValueAt`), never the record's carried value: Sound (`Sound.cs:474`, and `WaitFor(… Wires.Reset …)` at `:1337`), Timers and events (`TimersAndEvents.cs:261`, `WaitFor` at `:235`), the System Control Unit (`SystemControlUnit.cs:280`, `_resetLog`), and since #214 the IKBD (`Controllers.cs`, `_resetLog` and `ApplyReset()`, the fifth input of its own wait; the boot state is `BootRom`, shared with the `$80 $01` command). The CPU's own `RESET` pin reads it too, and **nothing in the CPU acts on it** — `ResetSequenceAsync` (`M68000.cs:1343`) is called once, from `Run()`'s first line (`:1477`) |
 | the CPU's reset entry | `ResetSequenceAsync` exists and is the pin's sequence: `SR = $2700`, `SSP` from `$000000`, `PC` from `$000004`, then Cwik's two prefetch reads — six bus cycles, on the record stream like any other. It is a coroutine body, not a verb: the loop's only entry is `Run()`'s start |
 | the shell's `reset` | `Commands.cs:73`: refuses when the machine is off, otherwise `_host.Restart(_image.Span)` and answers `{"reset":"restart"}`. `MachineHost.Restart` is `PowerOn` (`MachineHost.cs:124`): a new `Machine`, a cleared mailbox, the deadline at zero |
 | the two-driver net's shape, already written | `BusGrant.WiredOr` (`BusGrant.cs:48-130`): declared drivers, one `bool` each, `Drive(Chip driver, long instant, bool asserted)`, a level, `Pullers`, and ADR 0007's conflict (two asserted writers on an exclusive net is *reported*, and **an undeclared driver id is a conflict that changes no level**). `/RESET` is exactly this shape — "two drivers, one level" |
-| what a warm reset must keep | `Machine`'s `Ram` is created with the machine (`Machine.cs:40`), so a `Restart` is a **cold** start: RAM gone, machine time zero. A warm reset keeps RAM — that is the difference the page's button is asking for, and the register already expects the second kind: `Sound.Reset` is "the host's power-on path rather than a warm one" (`design/emulator-limitations.md:229`, P9), and "a warm reset that kept them is one line when this machine grows a second reset kind" |
-| the register's residue | `design/emulator-limitations.md:164` (M3): per the reference's `customreset`, the receivers are the IKBD, the GLUE/Shifter, the PSG, the MFP and the FDC — **no** blitter, DMA controller or System Control Unit; "the FDC, the IKBD, the ACIA and the blitter are the residue, each with its own line" |
-| the doc rows that are stale | `crossings.md:144`'s last clause, "no peripheral subscribes yet (`#101`)", is false since #101: three parts read the level. And `design/host-layer.md:140` cites "register row **M9**'s switch, `design/input-path.md` **§6**" — M9 is the addresses-0/4 row and §6 is the resolver; the citation is wrong and the sentence is #231's dated hedge that this ticket un-dates |
+| what a warm reset must keep | `Machine`'s `Ram` is created with the machine (`Machine.cs:40`), so a `Restart` is a **cold** start: RAM gone, machine time zero. A warm reset keeps RAM — that is the difference the page's button is asking for, and the register already expects the second kind: `Sound.Reset` is "the host's power-on path rather than a warm one" (`design/emulator-limitations.md:245`, P9), and "a warm reset that kept them is one line when this machine grows a second reset kind" |
+| the register's residue | `design/emulator-limitations.md:164` (M3): per the reference's `customreset`, the receivers are the IKBD, the GLUE/Shifter, the PSG, the MFP and the FDC — **no** blitter, DMA controller or System Control Unit; "the MFP, the PSG and the Shifter are subscribed and move neither the boot's pair nor its two folds, the IKBD is subscribed since #214 (it moves the digest's bookkeeping and not the stream), and the FDC, the ACIA and the blitter are the residue, each with its own line" |
+| the doc rows that are stale | `crossings.md:144`'s last clause, "no peripheral subscribes yet (`#101`)", is false since #101: four parts read the level. And `design/host-layer.md:140` cites "register row **M9**'s switch, `design/input-path.md` **§6**" — M9 is the addresses-0/4 row and §6 is the resolver; the citation is wrong and the sentence is #231's dated hedge that this ticket un-dates |
 
 ## §2 — the asks, in the order to take them, each with its witness
 
@@ -62,7 +64,7 @@ candidates, in the order recommended:
       Less code, but `Engine` gains a driver with no author, and every `Drive` caller keeps two shapes.
   (c) reuse `CpuId` — **refuse it**: the CPU is not driving, and `check-reset`'s row (b) becomes a lie.
 
-*Witness*: a plain boot's fold unchanged — the pair `719611a3…`/`17fb76c0…` and `pops_per_frame` 37 646.5 — because
+*Witness*: a plain boot's fold unchanged — the pair `a61f107a…`/`17fb76c0…` and `pops_per_frame` 37 646.5 — because
 a driver id that never fires can never reach the stream. If the pair moves without a reset in the run, (a) has
 touched the initial level or the add order.
 
@@ -93,12 +95,12 @@ status bar's frame count restarting at the machine's own origin; a `warm` answer
 reset's carry the network's id, and the two never mix" — and a new `check-host-reset` carries 2.2's, 2.3's and the
 RAM row: a byte written to `Machine.Ram` before the assert is still there after the release (the warm/cold
 distinction, and the one thing `Restart` cannot do).
-*Witness*: `check-reset` 13 → 15+, `check-host-reset` green, and both in `scripts/validate.sh`'s reset step.
+*Witness*: `check-reset` 17 → 19+, `check-host-reset` green, and both in `scripts/validate.sh`'s reset step.
 
 ## §3 — the bar
 
 - **A plain boot must not move**, and this is the ticket's sharpest witness: `boot --frames 1400` reads
-  `719611a3…` / `17fb76c0…` and desktop 786 **exactly**, `pops_per_frame` 37 646.5 — the boundary check costs no
+  `a61f107a…` / `17fb76c0…` and desktop 786 **exactly** (the #214 bless), `pops_per_frame` 37 646.5 — the boundary check costs no
   pop, the second driver writes nothing unless the host asks, and the initial level is unchanged. Quote the pair;
   it is the one number that says a machine change stayed out of the machine's own path.
 - `scripts/validate.sh` green with the new row; `check-reset` at its new count; `check-view` 90 and

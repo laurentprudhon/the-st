@@ -122,11 +122,12 @@ desktop frames, `pops a frame` and the workload are unmoved.
 
 ## What is left
 
-- **The bless.** `EXPECT_DIGEST` for both folds — colour `a61f107a…`, mono `76952d36…`. `EXPECT_STREAM`
-  (`17fb76c0…` / `01d7c9de…`) and `EXPECT_DESKTOP` (786 / 776) stand as they are, and the `--frames 800`
-  pair keeps `bc6bc2cc…`. The landing order is the merge first, then a `bless(#214)` commit on `main` that
-  writes the cause into the script's own comment block and proves the constants with one fresh
-  `boot --frames 1400` on each tube.
+- **The bless landed** — `8e5147e`, on the owner's word: `EXPECT_DIGEST` colour `a61f107a…`, mono `76952d36…`,
+  measured on the merge `2b65182` in a fresh worktree. `EXPECT_STREAM` (`17fb76c0…` / `01d7c9de…`) and
+  `EXPECT_DESKTOP` (786 / 776) stand as they were, and the gate reads the folds PASS on that commit; its only
+  red is G8's absolute (8.38 / 8.13 / 8.29 ms against 7.00, parent 8.53 / 7.86 / 8.15 — the same host
+  reading, the delta median +0.00 ms).
 - **#238** — the reset window's length (a character here, `IKBD_RESET_CYCLES` there), filed from finding 4.
-- **The next ticket is #231** (the host layer v1, brief filed); the parallel alternative is **#213** (the
-  FDC's reset input), the other row #101 left without a receiver.
+- **The next ticket is #239** ("the host's reset: a driver that is not the CPU's instruction", brief
+  re-read on `8e5147e`); the parallel alternative is **#232** (the keyboard, the pointer and the ports), then
+  #233 (sound) and #234 (disks). #213 (the FDC's reset input) is still open beside them.
