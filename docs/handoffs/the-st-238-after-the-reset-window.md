@@ -74,6 +74,38 @@ The second mutation is the one this ticket's first draft would have missed: the 
 row was green with the gate deleted, because no row pressed a key *inside* the window. Row 29 exists because
 that mutation said so.
 
+## The bar, as it stands
+
+`scripts/validate.sh` on `a5ebbd8` (stamp `20261212T094353Z`): **every row green but G8's absolute half** — the
+layer invariant, G4, T1, the stores, the FDC/drive/write/disk/cadence/loader rows, the device view,
+`check-reset` 24 rows, `check-controllers` 29 rows, `check-input-view`, G9's four rows, **the boot at 789 with
+G3 silent and the desktop's face identical (389 / 1 307)**, G1 (4 877 150 digest words, identical), G2, G7.
+The two runs before it read 7.77 and 7.68 ms a frame against the 7.00 budget, both while another session's
+full gate was on the host.
+
+**G8's reading, taken apart, because this ticket's number is not the cost.** Three `boot --frames 1400` runs of
+each tree on the same quiet minutes (`c83d4ff` in a throwaway worktree, this tree):
+
+| tree | `frame_mean_ms` | on the desktop | `frames_to_desktop` | `pops_per_frame` |
+|---|---|---|---|---|
+| parent `c83d4ff` | 7.39 · 7.36 · 7.32 | 6.77 · 6.86 · 6.87 | 786 | 37 646.5 |
+| this tree | 8.02 · 7.85 · 7.82 | 7.38 · 7.27 · 7.32 | 789 | 37 648.3 |
+
+and the same pair at **2 400 frames**, where both means have settled:
+
+| tree | `frame_mean_ms` | on the desktop | `frame_n` |
+|---|---|---|---|
+| parent `c83d4ff` | 7.44 | 6.80 | 1 179 |
+| this tree | **7.47** | **6.88** | 1 179 |
+
+So the cost of this ticket is `+0.03 ms` a frame on the long window and **nothing per frame at all**: the
+pops moved by 1.8 in 37 646 (the boot's three extra frames), the subscriptions by 0.002 %, and the
+suspensions by 31 in 41 000. What the 1 400-frame row sees is its own window: the settle cut starts 150
+frames *after the desktop appears*, so a boot that is three frames longer measures three frames earlier
+relative to the desktop's own startup burst — the row's 1400-frame reading moves by ~0.5 ms for a change that
+costs nothing once the window is longer than the burst. Both trees are above the 7.00 budget on today's box
+(the same tree read ~6.9 last night at a lower load); the delta row, which is the ticket's claim, is green.
+
 ## What is left, said plainly
 
 1. **Hatari's 0–3 000-cycle jitter on the greeting** (`IKBD_Delay_Random`) is not modelled: one exact instant
