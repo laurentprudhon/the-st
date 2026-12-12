@@ -9,7 +9,17 @@
   --accent: #4fb3d9;
   --ok: #7fc98a;
   --bad: #d97a7a;
+  --ui-scale: 1;
   font-family: ui-monospace, "SF Mono", "Cascadia Mono", Menlo, Consolas, monospace;
+}
+
+/* **One scale for the chrome, none for the picture** (#259). The owner reads a 2560 × 1600 display and the
+   bars, the drives and the keyboard were sized for a 1080-wide window; `--ui-scale` (the "text" selector,
+   remembered in `localStorage`) scales them in one place, and the canvas is deliberately outside it: the
+   picture is drawn at the projection's integer zoom, so one machine pixel stays one canvas pixel whatever
+   the chrome's size. A fractional scale on the canvas would resample the machine's pixels — §5 forbids it. */
+#command-bar, #drives, #keyboard-table, #status-bar {
+  zoom: var(--ui-scale);
 }
 
 * { box-sizing: border-box; }
@@ -69,6 +79,19 @@ button, select {
 
 button:hover, select:hover { border-color: var(--accent); }
 button:disabled, select:disabled { opacity: 0.4; cursor: default; }
+
+/* The machine's state, in the bar and in colour (#260): off is red, running green, paused the accent. */
+#command-bar .state {
+  padding: 2px 8px;
+  border: 1px solid var(--line);
+  border-radius: 10px;
+  font-size: 11px;
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+}
+#command-bar .state[data-state="off"] { color: var(--bad); border-color: var(--bad); }
+#command-bar .state[data-state="running"] { color: var(--ok); border-color: var(--ok); }
+#command-bar .state[data-state="paused"] { color: var(--accent); border-color: var(--accent); }
 
 .volume input { width: 90px; accent-color: var(--accent); }
 
@@ -169,8 +192,9 @@ button:disabled, select:disabled { opacity: 0.4; cursor: default; }
   color: var(--dim);
 }
 
-/* The display area holds the pointer while the machine has it (§6): the cursor says so. */
-body.capturing #screen-frame { cursor: crosshair; }
+/* The display area holds the pointer while the machine has it (§6), and the machine's own arrow is the only
+   pointer on the picture (#263): the host's cursor is hidden, not drawn as a cross beside the guest's. */
+body.capturing #screen-frame { cursor: none; }
 body.capturing #screen-frame::after {
   content: 'pointer captured — Escape releases it';
   position: absolute;
@@ -187,11 +211,6 @@ body.capturing #screen-frame::after {
 
 /* ---- the status bar ----------------------------------------------------------------------- */
 
-#port-pad {
-  color: var(--dim);
-  font-size: 11px;
-}
-
 #status-bar {
   display: flex;
   flex-wrap: wrap;
@@ -205,3 +224,8 @@ body.capturing #screen-frame::after {
 
 #status-bar #status-frame.over { color: var(--bad); }
 #status-bar #status-frame.good { color: var(--ok); }
+
+/* The one cell the bar keeps for a fault (#265): the wire's negotiation is the shell's and prints at hello,
+   so this is empty when nothing is wrong and red when something is. */
+#status-bar #status-note { color: var(--bad); }
+#status-bar #status-note:empty { display: none; }

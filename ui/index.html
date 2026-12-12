@@ -12,16 +12,22 @@
   <link rel="stylesheet" href="style.css">
 </head>
 <body>
+  <!--
+    The bar is a state, not a list of verbs (#260): `off`, `running`, `paused` is what the owner reads, the
+    power button flips with that state, and the pause button is the same verb under the other name. The
+    monitor is a start-up input — the machine is told its tube at power-on — so its selector is live only
+    while the machine is off, rather than offering a change the seam would refuse.
+  -->
   <header id="command-bar">
     <span class="brand">the-st</span>
-    <button data-command="power" data-arg="on">power on</button>
-    <button data-command="power" data-arg="off">power off</button>
-    <button data-command="pause">pause</button>
-    <button data-command="resume">resume</button>
-    <button data-command="reset">reset</button>
+    <span id="state" class="state" data-state="off">off</span>
+    <button id="power-toggle" data-command="power" data-arg="on" title="power the machine on or off">power on</button>
+    <button id="pause-toggle" data-command="pause" title="hold the machine, or release it" disabled>pause</button>
+    <button data-command="reset" title="the machine's own /RESET: a warm reset, RAM kept">reset</button>
     <span class="group">
-      <label><input type="radio" name="monitor" value="colour" checked> colour</label>
-      <label><input type="radio" name="monitor" value="mono"> mono</label>
+      <label>monitor <select id="monitor" data-command="monitor" title="the tube — a start-up input, chosen while the machine is off">
+        <option value="colour" selected>colour</option><option value="mono">mono</option>
+      </select></label>
     </span>
     <span class="group">
       <label>port 0 <select data-command="port0" title="port 0: the mouse, or the pad, or nothing">
@@ -30,18 +36,21 @@
       <label>port 1 <select data-command="port1" title="port 1: the pad, or nothing">
         <option value="none" selected>none</option><option value="joystick">joystick</option>
       </select></label>
-      <span id="port-pad">pad unplugged</span>
     </span>
     <label class="volume">volume
       <input id="volume" type="range" min="0" max="100" value="100">
       <span id="volume-value">100</span>
     </label>
+    <label class="scale">text <select id="ui-scale" title="the chrome's size — the picture never scales: one machine pixel stays one canvas pixel">
+      <option value="1" selected>100 %</option><option value="1.25">125 %</option><option value="1.5">150 %</option>
+      <option value="1.75">175 %</option><option value="2">200 %</option>
+    </select></label>
   </header>
 
   <main id="main-area">
     <div id="screen-frame">
       <canvas id="screen" width="750" height="556"></canvas>
-      <div id="waiting">waiting for the machine…</div>
+      <div id="waiting"></div>
     </div>
     <aside id="drives">
       <label class="upload">add a disk
@@ -66,17 +75,22 @@
     <div id="keys"></div>
   </section>
 
+  <!--
+    The bar names the machine, not its plumbing (#265): the OS, its version and language rather than the
+    image's file name; the picture's resolution rather than the tube's colour (the monitor has its own
+    selector above); the frame in tenths. The wire's negotiation is the shell's, printed at hello — the one
+    cell left here is for a fault, and it is empty when nothing is wrong.
+  -->
   <footer id="status-bar">
     <span id="status-version">the-st</span>
     <span id="status-model">1040 STE</span>
     <span id="status-image">—</span>
-    <span id="status-monitor">colour</span>
-    <span id="status-mode">low</span>
-    <span id="status-frame">frame — ms / 20.032 ms</span>
+    <span id="status-resolution">—</span>
+    <span id="status-frame">frame — ms / 20.0 ms</span>
     <span id="status-audio">audio —</span>
-    <span id="status-disk">disk idle</span>
-    <span id="status-track">track —</span>
-    <span id="status-wire">wire —</span>
+    <span id="status-disk">off</span>
+    <span id="status-track">frame —</span>
+    <span id="status-note" class="note"></span>
   </footer>
 
   <script type="module" src="main.js"></script>
