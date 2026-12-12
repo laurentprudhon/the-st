@@ -717,6 +717,19 @@ internal static class BootCommand
                     {
                         machine.Controllers.Move(0, 0, false, false, now);
                     }
+
+                    // #262: the second press. A single press selects the icon (the AES redraws it in
+                    // the selected state); the drive is *opened* by a double click, and opening an
+                    // empty `A:` is what raises the `I/O error number 35` dialog the owner's picture
+                    // shows. The gap is inside the AES's own double-click window (a few frames).
+                    else if (frame == clickFrame + 46)
+                    {
+                        machine.Controllers.Move(0, 0, true, false, now);
+                    }
+                    else if (frame == clickFrame + 52)
+                    {
+                        machine.Controllers.Move(0, 0, false, false, now);
+                    }
                 }
 
                 if (desktopFrames > 0)

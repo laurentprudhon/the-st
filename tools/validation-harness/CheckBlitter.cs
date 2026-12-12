@@ -20,7 +20,8 @@
 //   the end masks      first/middle/last by position, a single-word line taking mask 1, and a mask
 //                      that is not `$FFFF` costing a destination read;
 //   the skew           SKEW 0/4/15, `FXSR`'s repeated first read — and its absence on a fill (B11);
-//   the suppressed read `NFSR` trades the line's last source read for a destination read;
+//   the suppressed read `NFSR` trades the line's last source read for a destination read, and its
+//                      suppressed word takes the previous window (`#262`'s corner, pinned);
 //   the increments     negative, zero and in-place (`source == destination`);
 //   the window         64 clean, 63 with a CPU access inside the latency;
 //   the pause          stop and resume from the same word, with no second source read;
@@ -457,6 +458,66 @@ internal static class BlitterChecks
             "`NFSR` suppresses the line's last source read and forces that word's destination read instead",
             $"{nfsrSource} source read(s), {nfsrDest} destination read(s), {nfsrAccesses} access(es) — "
             + "the manual's exchange, and the count that stays at two a word");
+
+        // ---- the suppressed word's *operand* — the corner no row graded before #262 --------------
+        // A three-word line with `NFSR` reads two source words and writes three, and the third write
+        // takes the window the *suppressed word's own shift* leaves: the RTL moves the shifter at
+        // `nfsrCycle` (`bltActive & writeCycle & Nfsr & XC1`) and fills the half a read would have
+        // filled from the bus latch, so the word is not a repeat of the one before it. The
+        // expectation below is that arithmetic written out, not a value read off the model:
+        //
+        //   reversed, SKEW 4, source words D C B A read in that order, two a line, LOP 7 (the
+        //   destination is read, so the latch holds each word's own destination):
+        //     window 1 = (D << 16) >> 4                    line 1's first write,  mask $F000
+        //     window 2 = ((C << 16) | D) >> 4              line 1's second write, mask $FFFF
+        //     window 3 = ((dest << 16) | (rem >> 16)) >> 4 line 1's third write,  mask $0FFF
+        //     … and the same on line 2 with B, A and its own third word
+        //
+        // with the destination's third word poked to $1234 so the latch is distinguishable from a
+        // zero fill and from a repeat of the last read. #262 is what it costs when the shift is not
+        // there: the AES's icon, drawn through U101, one `SKEW` wide of its cell.
+        bench.Poke(SourceAddress, 0x1111);          // A
+        bench.Poke(SourceAddress + 2, 0x2222);      // B
+        bench.Poke(SourceAddress + 4, 0x3333);      // C
+        bench.Poke(SourceAddress + 6, 0x4444);      // D
+
+        // the remainder is the chip's own state and power-up is its only reset (`skewRegs`), so the
+        // row primes it with one read of a zero word: the windows below are then the arithmetic above
+        // and nothing of the previous transfer's
+        bench.Poke(SourceAddress + 8, 0x0000);
+        long prime = bench.Fixture(at += 1_000, hop: 2, lop: 3, xCount: 1, yCount: 1, skew: 4,
+            hog: true, source: SourceAddress + 8, sourceX: -2, sourceY: -2);
+        bench.Run(prime + 600);
+
+        bench.Poke(DestAddress, 0x0000);
+        bench.Poke(DestAddress + 2, 0x0000);
+        bench.Poke(DestAddress + 4, 0x1234);        // line 1's third word, the latch's witness
+        bench.Poke(DestAddress + 10, 0x0000);
+        bench.Poke(DestAddress + 12, 0x0000);
+        bench.Poke(DestAddress + 14, 0x0000);
+
+        long wide = bench.Fixture(at += 1_000, hop: 2, lop: 7, xCount: 3, yCount: 2, skew: 4,
+            nfsr: true, hog: true, source: SourceAddress + 6, sourceX: -2, sourceY: -2,
+            maskFirst: 0xF000, maskMiddle: 0xFFFF, maskLast: 0x0FFF, destX: 2, destY: 6);
+        long wideBefore = bench.Chip.SourceReads;
+        bench.Run(wide + 1_200);
+
+        ushort[] written =
+        [
+            bench.Peek(DestAddress), bench.Peek(DestAddress + 2), bench.Peek(DestAddress + 4),
+            bench.Peek(DestAddress + 10), bench.Peek(DestAddress + 12), bench.Peek(DestAddress + 14),
+        ];
+        ushort[] wantedShapes = [0x4000, 0x3444, 0x1337, 0x2000, 0x1222, 0x0111];
+        long wideReads = bench.Chip.SourceReads - wideBefore;
+
+        Check(written.AsSpan().SequenceEqual(wantedShapes),
+            "`NFSR`'s suppressed word moves the shifter and takes the bus latch — the line's last word is not a repeat of the one before (#262)",
+            "written " + string.Join(" ", written.Select(v => $"${v:X4}")) + ", wanted "
+            + string.Join(" ", wantedShapes.Select(v => $"${v:X4}")));
+
+        Check(wideReads == 4,
+            "and its lines still pay two source reads of three words — the suppression is the read, not the write",
+            $"{wideReads} source read(s) for 2 lines x 3 words");
 
         Console.WriteLine();
     }
