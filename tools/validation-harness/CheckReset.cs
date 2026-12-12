@@ -34,7 +34,12 @@
 //                   records cost one clear. The System Control Unit clears `SYNCSEL` at the edge too
 //                   (the board routes the pin to U400), and the Shifter's `$FF8260` is the row that
 //                   does **not** clear — the part has no reset pin. A program with no `RESET` clears
-//                   nothing at all: the edge rule, counted, and the routing, witnessed.
+//                   nothing at all: the edge rule, counted, and the routing, witnessed;
+//   the keyboard    #214: the IKBD takes the pin too. A command byte on the wire when the edge lands
+//                   never arrives (and lands without a `RESET` in the program), the six clock cells
+//                   written before the edge survive it (`IKBD_Reset(false)` keeps the RAM), a byte
+//                   written *inside* the hold lands after the release, and the edge answers `$F1` on
+//                   the wire — the boot state's version byte, with the `$80 $01` counter unmoved.
 // ============================================================================================
 
 using TheST.Machine;
@@ -70,6 +75,7 @@ internal static class ResetChecks
         TheRead(bench.Machine, released);
         TheLevel(asserted, released);
         TheReceivers(asserted, released);
+        TheKeyboard(asserted);
 
         Console.WriteLine();
         Console.WriteLine(_failures == 0 ? "reset PASS" : $"reset FAIL — {_failures} assertion(s)");
@@ -259,6 +265,137 @@ internal static class ResetChecks
             $"Resets {none.Machine.Timers.Resets}/{none.Machine.Sound.Resets}, VR ${none.Machine.Timers.Register(0x17, 0, isWrite: false, instant: 2_000):X2}, SYNCSEL ${none.Machine.SystemControlUnit.ReadRegister(0xFF820A):X2}, raster {none.Machine.Video.Raster}");
     }
 
+    // ---- 5. the keyboard: the IKBD's boot state, the clock kept, and the wire at the edge --------
+
+    static void TheKeyboard(long asserted)
+    {
+        Console.WriteLine("the keyboard — the IKBD's `/RESET` re-enters the boot state, keeps its clock, and clears the wire");
+
+        _ = asserted;
+
+        // The pins' own wait: `MOVE.L #count,D0` / `SUBQ.L #1,D0` / `BNE.S` and then the instruction.
+        // The loop is what makes a write *before* the edge possible at all — the ACIA hands a byte
+        // over one character (40 960 ticks) after the write, so the edge has to fall inside that
+        // character for the row to mean anything. `$203C 0000 ×xxx` at $100, `$5380` at $106, `$66FC`
+        // at $108, then `RESET` at $10A and `STOP` at $10C.
+        static ushort[] Delayed(int count, bool reset) => reset
+            ? [0x203C, 0x0000, (ushort)count, 0x5380, 0x66FC, 0x4E70, 0x4E72, 0x2700]
+            : [0x203C, 0x0000, (ushort)count, 0x5380, 0x66FC, 0x4E72, 0x2700, 0x0000];
+
+        // The edge the delayed program writes, measured once on a bench of its own: the other rows
+        // write inside its hold, and a hold is 496 ticks — too narrow to find by running up to it.
+        long edge = Edge(new CodeBench(Delayed(200, reset: true)));
+
+        // (a) a command byte on the wire when the edge lands never arrives — and the same byte, on
+        //     the same wire, with no `RESET` in the program, does. `$0F` (the Y origin at the
+        //     bottom) is written before the machine starts and the ACIA hands it over one character
+        //     later, so the edge at ~11 000 ticks falls inside the character: the transcription's
+        //     clear is the receive side's (§4's ruling — there is no SCI to clear).
+        var flight = new CodeBench(Delayed(200, reset: true));
+        flight.Prepare();
+        flight.Machine.Controllers.Register(0x00, 0x96, isWrite: true, instant: 0);   // ÷64, programmed
+        flight.Machine.Controllers.Register(0x02, 0x0F, isWrite: true, instant: 0);   // $0F, in flight
+        flight.Run(40_960 + 2_000);
+        ControllersView lost = flight.Machine.Controllers.Sample(flight.Machine.Engine.MachineTime);
+
+        var landed = new CodeBench(Delayed(200, reset: false));                       // no `RESET`
+        landed.Prepare();
+        landed.Machine.Controllers.Register(0x00, 0x96, isWrite: true, instant: 0);
+        landed.Machine.Controllers.Register(0x02, 0x0F, isWrite: true, instant: 0);
+        landed.Run(40_960 + 2_000);
+        ControllersView arrived = landed.Machine.Controllers.Sample(landed.Machine.Engine.MachineTime);
+
+        Check(flight.Machine.Controllers.PinResets == 1 && edge > 0 && edge < Controllers.CharacterTicks
+              && lost.Strip.ReceivedBytes == 0 && lost.Pointer.YOrigin == 1
+              && arrived.Strip.ReceivedBytes == 1 && arrived.Pointer.YOrigin == -1,
+            "a command byte in flight at the edge is lost — the SCI's clear is the receive side's — and lands without a `RESET`",
+            $"with `RESET`: {lost.Strip.ReceivedBytes} received, Y origin {lost.Pointer.YOrigin}, pin resets {flight.Machine.Controllers.PinResets}, " +
+            $"the edge at {edge} inside the {Controllers.CharacterTicks}-tick character; " +
+            $"without: {arrived.Strip.ReceivedBytes} received, Y origin {arrived.Pointer.YOrigin}");
+
+        // (b) the clock is kept: `$1B` and its six BCD bytes are written *before* the edge (the loop
+        //     below runs for more than the seven characters the command needs), and the six cells
+        //     read back unchanged after it. This is `IKBD_Reset(false)`'s `false`: the cold variant
+        //     would clear them (`ikbd.c:540-547`), and it is not this instruction.
+        byte[] clock = [0x1B, 0x26, 0x12, 0x11, 0x20, 0x30, 0x45];
+        var ticking = new CodeBench(Delayed(3_000, reset: true));
+        ticking.Prepare();
+        ticking.Machine.Controllers.Register(0x00, 0x96, isWrite: true, instant: 0);
+        for (int index = 0; index < clock.Length; index++)
+        {
+            long at = 8 + (index * Controllers.CharacterTicks);
+            ticking.Run(at);
+            ticking.Machine.Controllers.Register(0x02, clock[index], isWrite: true, instant: at);
+        }
+
+        ticking.Run(500_000);
+
+        ValueLog edges = ticking.Machine.Engine.Log(Wires.Reset);
+        long clockEdge = edges.Count > 0 ? edges[0].Instant : -1;
+        long lastLanding = 8 + (clock.Length * Controllers.CharacterTicks);
+        var cells = new List<string>();
+        bool kept = true;
+        for (int index = 0; index < 6; index++)
+        {
+            byte cell = ticking.Machine.Controllers.ClockCell(index);
+            kept &= cell == clock[index + 1];
+            cells.Add($"${cell:X2}");
+        }
+
+        Check(kept && clockEdge > lastLanding && ticking.Machine.Controllers.PinResets == 1,
+            "the six clock cells written before the edge survive it — `IKBD_Reset(false)` keeps the RAM",
+            $"cells {string.Join(" ", cells)} (written 26 12 11 20 30 45), the edge at {clockEdge} of {edges.Count} record(s), " +
+            $"the last byte landing at {lastLanding}, machine time {ticking.Machine.Engine.MachineTime}, " +
+            $"columns {ticking.Machine.Controllers.ColumnsScanned}, pin resets {ticking.Machine.Controllers.PinResets}");
+
+        // (c) a byte written *inside* the hold survives: the pin does not reach the ACIA, so the
+        //     release is not an edge, and the write at the edge + 100 ticks (124 clocks is 496) lands
+        //     a character later. Without #214's clear this row would pass on any tree; with it, it is
+        //     what says the clear is the edge's and not the hold's.
+        var inside = new CodeBench(Delayed(200, reset: true));
+        inside.Prepare();
+        inside.Machine.Controllers.Register(0x00, 0x96, isWrite: true, instant: 0);
+        inside.Run(edge + 100);
+        inside.Machine.Controllers.Register(0x02, 0x0F, isWrite: true, instant: edge + 100);
+        inside.Run(edge + 100 + Controllers.CharacterTicks + 4_000);
+        ControllersView keptWrite = inside.Machine.Controllers.Sample(inside.Machine.Engine.MachineTime);
+
+        Check(keptWrite.Strip.ReceivedBytes == 1 && keptWrite.Pointer.YOrigin == -1,
+            "a byte written inside the hold survives the release — the clear is the asserting edge's",
+            $"{keptWrite.Strip.ReceivedBytes} received, Y origin {keptWrite.Pointer.YOrigin} at {inside.Machine.Engine.MachineTime} " +
+            $"(written at {edge + 100}, inside the {HoldTicks}-tick hold)");
+
+        // (d) the greeting: the boot state queues `$F1` and the wire carries it, read off the ACIA's
+        //     own registers. The `$80 $01` counter does not move — the two doors into the boot state
+        //     are counted apart — and the window opens at the edge and closes when its `$F1` leaves.
+        //     The byte is `$F1`, the answer on every release after the first: `$F0` is the cold one
+        //     and this tree does not record it.
+        var greet = new CodeBench(Delayed(200, reset: true));
+        greet.Prepare();
+        greet.Machine.Controllers.Register(0x00, 0x96, isWrite: true, instant: 0);
+        long loaded = edge + Controllers.CharacterTicks + 4_000;   // the $F1's own character time
+        greet.Run(loaded);
+        int status = greet.Machine.Controllers.Register(0x00, 0, isWrite: false, instant: loaded);
+        byte answer = (byte)greet.Machine.Controllers.Register(0x02, 0, isWrite: false, instant: loaded);
+
+        Check((status & 0x01) != 0 && answer == Controllers.VersionByte
+              && !greet.Machine.Controllers.ResetWindowOpen && greet.Machine.Controllers.Resets == 0,
+            "the edge answers `$F1` on the wire — the boot state's version byte, and the pin is not the `$80`",
+            $"status ${status:X2} (RDRF {(status & 0x01) != 0}), data ${answer:X2}, window open " +
+            $"{greet.Machine.Controllers.ResetWindowOpen}, `$80` resets {greet.Machine.Controllers.Resets}, pin resets {greet.Machine.Controllers.PinResets}, " +
+            $"programmed {greet.Machine.Controllers.Keyboard.Programmed} ÷{greet.Machine.Controllers.Keyboard.Divisor}, " +
+            $"unprogrammed drops {greet.Machine.Controllers.Keyboard.UnprogrammedDrops}, collisions {greet.Machine.Controllers.Keyboard.Collisions}, " +
+            $"sent {greet.Machine.Controllers.BytesSent}, ring {greet.Machine.Controllers.RingUsed}");
+    }
+
+    /// <summary>The asserting edge a bench's own `RESET` wrote, or -1 — the bench is run to <paramref name="until"/> first.</summary>
+    static long Edge(CodeBench bench, long until = 40_000)
+    {
+        bench.Run(until);
+        ValueLog log = bench.Machine.Engine.Log(Wires.Reset);
+        return log.Count > 0 ? log[0].Instant : -1;
+    }
+
     // ---- the cycle helper (the record stream's own shape, as check-bus reads it) -----------------
 
     /// <summary>
@@ -317,7 +454,8 @@ internal static class ResetChecks
 
         internal MachineModel Machine { get; }
 
-        internal void Run(long until)
+        /// <summary>The program, in RAM at <c>$100</c>, before the machine is started.</summary>
+        internal void Prepare()
         {
             Span<byte> ram = Machine.Ram.MachineBytes;
             for (int index = 0; index < _code.Length; index++)
@@ -325,6 +463,11 @@ internal static class ResetChecks
                 ram[0x100 + (index * 2)] = (byte)(_code[index] >> 8);
                 ram[0x101 + (index * 2)] = (byte)_code[index];
             }
+        }
+
+        internal void Run(long until)
+        {
+            Prepare();
 
             if (!_started)
             {
