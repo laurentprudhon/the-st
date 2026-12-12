@@ -24,12 +24,13 @@
       <label><input type="radio" name="monitor" value="mono"> mono</label>
     </span>
     <span class="group">
-      <label>port 0 <select data-command="port0" disabled>
-        <option>mouse</option><option>joystick</option><option>none</option>
+      <label>port 0 <select data-command="port0" title="port 0: the mouse, or the pad, or nothing">
+        <option value="mouse" selected>mouse</option><option value="joystick">joystick</option><option value="none">none</option>
       </select></label>
-      <label>port 1 <select data-command="port1" disabled>
-        <option>none</option><option>joystick</option>
+      <label>port 1 <select data-command="port1" title="port 1: the pad, or nothing">
+        <option value="none" selected>none</option><option value="joystick">joystick</option>
       </select></label>
+      <span id="port-pad">pad unplugged</span>
     </span>
     <label class="volume">volume
       <input id="volume" type="range" min="0" max="100" value="100">
@@ -64,6 +65,7 @@
     <span id="status-model">1040 STE</span>
     <span id="status-image">—</span>
     <span id="status-monitor">colour</span>
+    <span id="status-mode">low</span>
     <span id="status-frame">frame — ms / 20.032 ms</span>
     <span id="status-disk">disk idle</span>
     <span id="status-track">track —</span>

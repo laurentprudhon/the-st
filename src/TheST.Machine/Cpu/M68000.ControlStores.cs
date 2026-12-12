@@ -577,11 +577,11 @@ public sealed partial class M68000
     /// output: <c>rset2</c> asserts it when the countdown starts, <c>rset5</c> releases it in the state
     /// that issues the instruction's one read, 124 clocks later. One record per edge, at the instant the
     /// state makes it, so a peripheral's reset input is a level it can read (`Pins.RESET`) and a change
-    /// it can be woken by (owner's ruling on #92). The *input* side of the pin — the reset network
-    /// pulling the line at power-on — is still the host's, since that network is not a chip
-    /// (`design/crossings.md`).
+    /// it can be woken by (owner's ruling on #92). The drive is one lane of the wire's two-driver net
+    /// (#239): the reset network pulls the other, and the record's author is this chip whenever an edge
+    /// is the instruction's.
     /// </summary>
-    void DriveReset(bool asserted) => Write(Clock, Wires.Reset, 0x1, (ushort)(asserted ? 1 : 0));
+    void DriveReset(bool asserted) => ResetNet.Drive(this, Clock, asserted);
 
     /// <summary>
     /// "is measured from the address of its own extension word, not from the next instruction" (§1.4).

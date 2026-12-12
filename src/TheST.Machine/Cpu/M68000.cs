@@ -111,6 +111,22 @@ public sealed partial class M68000 : Chip
     /// </summary>
     internal BusGrant Grant { get; }
 
+    /// <summary>
+    /// `/RESET`'s net (#239): the two-driver wired-OR this part's `RESET` instruction pulls one lane of,
+    /// and the reset network the other. The instruction's edges are records here, never a write of its
+    /// own — so the wire keeps one level and one record per edge whoever drives.
+    /// </summary>
+    internal BusGrant.WiredOr ResetNet { get; }
+
+    /// <summary>
+    /// The `/RESET` input's latch, set by the reset network where the wire's release lands (#239).
+    /// The pin itself is a level (`Pins.RESET`), and the part takes its vectors on the *rising* edge at
+    /// an instruction boundary — so the loop tests this one bool at the boundary it already has, and
+    /// reads the level only while a reset is actually pending. The boundary therefore costs no pop and
+    /// no log walk over a boot that never resets (the brief's trap 3: a pop a boundary moves the pair).
+    /// </summary>
+    bool _resetPending;
+
     /// <summary>The `BG` level this part last drove — the record is the edge, never a repeated level.</summary>
     bool _bgDriven;
 
@@ -120,16 +136,25 @@ public sealed partial class M68000 : Chip
     /// the core holds a chain nothing drives, which is the corpus's own condition (a single step has no
     /// requester), and its `BR`/`BGACK` pins read false for the whole run.
     /// </summary>
-    public M68000(Engine engine, int id, BusGrant? grant = null)
+    public M68000(Engine engine, int id, BusGrant? grant = null, BusGrant.WiredOr? reset = null)
         : base(engine, id, "CPU")
     {
         Emulator = new Instruments(this);
         Pads = new Pins(this);
         Grant = grant ?? new BusGrant(engine, scuId: -1, blitterId: -2);
+        ResetNet = reset ?? new BusGrant.WiredOr(engine, Wires.Reset, exclusive: false, mask: 0x0001, id);
         _answerLog = engine.Log(Wires.Answer);
         _mdLog = engine.Log(Wires.Md);
         _iplLog = engine.Log(Wires.Ipl);
     }
+
+    /// <summary>
+    /// The `/RESET` pin's input latch (#239): the reset network sets it where the wire's release lands,
+    /// and the loop takes the reset sequence at its next boundary. A bench that builds the core with no
+    /// machine holds a net nothing else drives, so only an explicit call reaches here — the corpus's own
+    /// condition, and the reason the boot's boundary costs one bool.
+    /// </summary>
+    internal void LatchResetPin() => _resetPending = true;
 
     /// <summary>
     /// "BR is sampled every cycle" (§8.4).
@@ -1482,6 +1507,22 @@ public sealed partial class M68000 : Chip
 
         while (!_halted)
         {
+            // The reset's own entry (#239): the network pulled `/RESET`, and the part takes its vectors
+            // on the pin's rising edge — at a boundary, never inside an instruction. One bool is the
+            // whole cost of a boot that never resets; the level is read only while a reset is pending.
+            if (_resetPending && !Pads.RESET)
+            {
+                _resetPending = false;
+
+                await ResetSequenceAsync();
+                if (_halted)
+                {
+                    return;
+                }
+
+                continue;
+            }
+
             if (_stopped)
             {
                 await WaitForStop();
@@ -1591,7 +1632,8 @@ public sealed partial class M68000 : Chip
     /// </summary>
     async SimTask WaitForStop()
     {
-        // A stopped CPU leaves STOP only by *taking* an interrupt — never by any wake. The sample is
+        // A stopped CPU leaves STOP only by *taking* an interrupt, or by being re-initialised on the
+        // reset line (#239) — never by an ordinary wake. The sample is
         // INL's (`SampleIpl`) and the test the die's (`InterruptTakeable`), so a level already takeable
         // is taken at once: the old four-clock second sample existed only because the window deferred a
         // request it had seen, and the latch leaves that no work (#93). A level 7 held across the wait
@@ -1613,7 +1655,17 @@ public sealed partial class M68000 : Chip
                 Wires.Ipl, seq,
                 Wires.Br, LastSeq(Wires.Br),
                 Wires.Bgack, LastSeq(Wires.Bgack),
-                default, 0);
+                Wires.Reset, LastSeq(Wires.Reset));
+
+            // the reset line is the one thing that ends a STOP without taking an interrupt (#239): the
+            // network's release is a wire edge, the pin is high, and the part is re-initialised rather
+            // than interrupted — so the loop hands back with the latch set and `Run` enters its sequence
+            // at the boundary it returns to
+            if (_resetPending && !Pads.RESET)
+            {
+                _stopped = false;
+                return;
+            }
 
             await ServeBusWhileStoppedAsync();
 

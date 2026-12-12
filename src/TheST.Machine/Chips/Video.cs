@@ -16,6 +16,25 @@ public enum VideoRaster
 }
 
 /// <summary>
+/// The three modes `$FF8260`'s low bits name, which is one value more than the Raster carries: low and
+/// medium res share the 840 × 284 colour raster but they are two different pictures — 320 × 200 and
+/// 640 × 200 — and their emulated pixel is not the same shape on the host's screen (ADR 0017 §3.4's
+/// 2026-12-10 amendment: 2Z × 2Z for low, Z × 2Z for medium, Z × Z for mono). A reader that needs the
+/// pointer's scale therefore cannot read <see cref="Video.Raster"/>, which collapses the two.
+/// </summary>
+public enum VideoMode
+{
+    /// <summary>`00` — 320 × 200 in 16 colours; every emulated pixel is 2 × 2 emulated pixels of the host's.</summary>
+    Low,
+
+    /// <summary>`01` — 640 × 200 in 4 colours; its own 0.46 : 1 cell, so Z × 2Z.</summary>
+    Medium,
+
+    /// <summary>`10` — the SM124's 640 × 400, Z × Z.</summary>
+    Mono
+}
+
+/// <summary>
 /// The Video chip (design/video.md, ADR 0012): the shifter, the palette, the pixel counter and — the
 /// reason it is a real chip and not a stub — the two committed screens it writes a chunk at a time.
 ///
@@ -223,6 +242,24 @@ public sealed class Video : Chip
     /// </para>
     /// </summary>
     public VideoRaster Raster => (_shifter[ModeRegister] & 0x03) == 0x02 ? VideoRaster.Mono : VideoRaster.Colour;
+
+    /// <summary>
+    /// The mode `$FF8260`'s low bits name, as three values rather than the raster's two: `00` low, `01`
+    /// medium, `10` high res. `11` is <b>not a mode the machine defines</b> — the chip's own latch holds
+    /// any byte, and the raster already answers colour for it — so it is read as low, the picture the
+    /// raster would paint.
+    /// <para>
+    /// The host's reader is <c>MachineHost.Mode</c>: the pointer's scale needs this bit and cannot take it
+    /// from <see cref="Raster"/> (ADR 0017 §3.4's amendment). It is read live, at the register, for the
+    /// same reason the raster is: the guest may write `$FF8260` at any VBL.
+    /// </para>
+    /// </summary>
+    public VideoMode Mode => (_shifter[ModeRegister] & 0x03) switch
+    {
+        0x01 => VideoMode.Medium,
+        0x02 => VideoMode.Mono,
+        _ => VideoMode.Low
+    };
 
     /// <summary>
     /// `$FF8260`'s place in the Shifter's register block: the offset the decode passes

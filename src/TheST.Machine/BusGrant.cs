@@ -44,6 +44,12 @@ public sealed class BusGrant
     /// One net. A wired-OR is an OR over the declared drivers in the instant; the record is written
     /// when the *level* moves, by the driver whose edge moved it, so two requesters collapsing into
     /// one value leave one record and not two.
+    /// <para>
+    /// <paramref name="mask"/> is the lanes every record on the net drives. The grant chain's two nets
+    /// take the whole word; `/RESET` (#239) takes its one lane, `0x0001`, because that is what the wire
+    /// carried before it had a resolver and the mask is folded into the digest — a net that changed it
+    /// would move every golden of a run that touches it.
+    /// </para>
     /// </summary>
     public sealed class WiredOr
     {
@@ -51,13 +57,15 @@ public sealed class BusGrant
         readonly int[] _drivers;
         readonly bool[] _pulled;
         readonly bool _exclusive;
+        readonly ushort _mask;
         bool _level;
 
-        internal WiredOr(Engine engine, Channel channel, bool exclusive, params int[] drivers)
+        internal WiredOr(Engine engine, Channel channel, bool exclusive, ushort mask, params int[] drivers)
         {
             _engine = engine;
             Channel = channel;
             _exclusive = exclusive;
+            _mask = mask;
             _drivers = drivers;
             _pulled = new bool[drivers.Length];
         }
@@ -164,7 +172,7 @@ public sealed class BusGrant
         }
 
         void Report(Chip author, long instant, ushort value) =>
-            _engine.Write(author, instant, Channel, 0xFFFF, value);
+            _engine.Write(author, instant, Channel, _mask, value);
     }
 
     /// <summary>
@@ -201,9 +209,9 @@ public sealed class BusGrant
 
     internal BusGrant(Engine engine, int scuId, int blitterId)
     {
-        Br = new WiredOr(engine, Wires.Br, exclusive: false, scuId, blitterId);
+        Br = new WiredOr(engine, Wires.Br, exclusive: false, mask: 0xFFFF, scuId, blitterId);
         Bg = new PointToPoint(engine, Wires.Bg);
-        Bgack = new WiredOr(engine, Wires.Bgack, exclusive: true, blitterId, scuId);
+        Bgack = new WiredOr(engine, Wires.Bgack, exclusive: true, mask: 0xFFFF, blitterId, scuId);
     }
 
     /// <summary>`BR` — wired-OR: the System Control Unit pulls it on `RDY`'s behalf, the Blitter on its own.</summary>

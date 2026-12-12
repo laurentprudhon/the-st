@@ -174,6 +174,22 @@ else
     bad "reset — see $stampdir/check-reset.log"
 fi
 
+# ---- the host's reset (#239) -----------------------------------------------------------------
+# The wire's *second* driver: the reset network the page's button pulls. A host reset writes two
+# records, both carrying the network's id (never the CPU's), exactly 496 ticks apart at the machine's
+# own instants; the pin reads asserted inside the hold; the CPU re-enters at the ROM's vectors on the
+# release (SR $2700, SSP from $0, the fetches at the vector's PC) and executes the word that is there
+# *then*; the RAM survives (the warm/cold distinction — a fresh machine answers zero at the same
+# address); the guest's own `RESET` inside the hold is two declared drivers on one non-exclusive net
+# (no third record, no conflict, the rising edge the last puller's); a stopped part is re-initialised;
+# and the seam answers `{"reset":"warm"}`, keeps the machine, and refuses while paused or off.
+step "host-reset — the network's two edges, the entry at the vectors, the RAM kept (#239)"
+if harness Debug check-host-reset | tee "$stampdir/check-host-reset.log"; then
+    ok "host-reset: $(grep -c '   ok ' "$stampdir/check-host-reset.log") assertions"
+else
+    bad "host-reset — see $stampdir/check-host-reset.log"
+fi
+
 # ---- U101's engine (#164) ---------------------------------------------------------------------
 # The register file, the loop and the window behind #163's pads. Every row is the design's sentence
 # or a second transcription of its own table: the 16 x 4 sweep carries its own copy of the sixteen
@@ -613,6 +629,19 @@ if harness Debug check-seam | tee "$stampdir/check-seam.log"; then
     ok "seam: $(grep -c '   ok ' "$stampdir/check-seam.log") assertions"
 else
     bad "seam — see $stampdir/check-seam.log"
+fi
+
+# ---- #232: the page's post as the machine's input --------------------------------------------
+# The seam's input half, graded against the machine rather than against itself: the mode `$FF8260`
+# carries through the bus, `abc` posted through `SeamSession.Receive` and read back out of TOS's own
+# ring at the image's positions, the pointer's counts per mode with the fraction carried, the two
+# socket selectors, and the break a lost focus sends. One boot, to the desktop, because the typing
+# witness needs TOS's IKBD driver live (`design/input-path.md` §7).
+step "input-post — #232: the mode at \$FF8260, the characters in TOS's ring, the counts, the sockets"
+if harness Debug check-input-post | tee "$stampdir/check-input-post.log"; then
+    ok "input-post: $(grep -c '   ok ' "$stampdir/check-input-post.log") assertions"
+else
+    bad "input-post — see $stampdir/check-input-post.log"
 fi
 
 # ---- G7: a ring never answers from outside its window ------------------------------------

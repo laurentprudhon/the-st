@@ -1,5 +1,6 @@
 using System.Collections.Immutable;
 using TheST.Emulator.Host;
+using TheST.Emulator.Input;
 
 namespace TheST.Emulator.Seam;
 
@@ -19,12 +20,18 @@ public sealed class SeamSession
     readonly ProjectionSource _projections;
     readonly CommandSet _commands;
 
+    /// <summary>The pointer's carried fractions, one an axis — the session's, because they span events.</summary>
+    readonly PointerAccumulator _pointer = new();
+
     public SeamSession(MachineHost host, ProjectionSource projections, CommandSet commands)
     {
         _host = host;
         _projections = projections;
         _commands = commands;
     }
+
+    /// <summary>The machine, for the four acting paths below; null when the machine is off.</summary>
+    TheST.Machine.Machine Machine => _host.Machine!;
 
     /// <summary>Whether the page has said hello — the geometry is answered from its own drawing area.</summary>
     public bool Greeted { get; private set; }
@@ -94,11 +101,216 @@ public sealed class SeamSession
     }
 
     /// <summary>
-    /// The page's input, taken and counted. #232 wires the events into `Controllers.Post`; until it lands
-    /// the seam accepts them and says how many, so the page's own path is measured from its first day.
+    /// <para>The page's input, taken and <b>acted on</b>: a character becomes the make and break bytes its
+    /// image's table asks for (<see cref="KeyResolver"/>), the pointer's motion becomes counts at §5's
+    /// per-mode scale with the fraction carried, the pad's switches become the chip's stick seam, and a
+    /// lost focus releases every key the host is holding.</para>
+    ///
+    /// <para><b>One teachable rule: the seam is where a host gesture becomes a machine event, and the
+    /// machine owns the instant.</b> Every call below is stamped with <see cref="MachineHost.MachineTime"/>
+    /// — the machine's own drained clock — never with the page's <c>at</c>: a record that carries a host
+    /// clock moves between two runs of the same session (ADR 0017 §4.5, `design/input-path.md` §7). The
+    /// page's number is kept in the event and read by nobody.</para>
+    ///
+    /// <para>The answer names three counts, because "taken" and "reached the machine" are different
+    /// claims: <c>accepted</c> is how many events the seam understood, <c>acted</c> how many changed the
+    /// machine, <c>ignored</c> the rest — a key posted to a session with no image table, a pointer with no
+    /// mouse plugged in, a pad whose socket the chip cannot report.</para>
     /// </summary>
-    ImmutableArray<WireMessage> Post(SeamText post) =>
-        [WireMessage.Text(new SeamText(SeamType.PostAck, Id: post.Id, Accepted: post.Events.IsDefault ? 0 : post.Events.Length))];
+    ImmutableArray<WireMessage> Post(SeamText post)
+    {
+        ImmutableArray<SeamEvent> events = post.Events.IsDefault ? [] : post.Events;
+        int accepted = 0, acted = 0, ignored = 0;
+
+        foreach (SeamEvent posted in events)
+        {
+            if (posted.Kind is not ("key-down" or "key-up" or "pointer" or "stick" or "blur"))
+            {
+                ignored++;
+                continue;
+            }
+
+            accepted++;
+            if (Act(posted))
+            {
+                acted++;
+            }
+            else
+            {
+                ignored++;
+            }
+        }
+
+        return
+        [
+            WireMessage.Text(new SeamText(
+                SeamType.PostAck,
+                Id: post.Id,
+                Accepted: accepted,
+                Acted: acted,
+                Ignored: ignored))
+        ];
+    }
+
+    /// <summary>One event, as the machine sees it; answers whether it reached a part.</summary>
+    bool Act(in SeamEvent posted)
+    {
+        if (_host.Machine is null)
+        {
+            return false;
+        }
+
+        return posted.Kind switch
+        {
+            "key-down" => Key(posted, down: true),
+            "key-up" => Key(posted, down: false),
+            "pointer" => Pointer(posted),
+            "stick" => Stick(posted),
+            "blur" => Blur(),
+            _ => false
+        };
+    }
+
+    /// <summary>
+    /// A keystroke: the character the host produced goes through the image's own table, and every byte the
+    /// resolver answers is a machine switch — below <c>$80</c> a make, at or above it a break (the
+    /// resolver's own polarity, `design/input-path.md` §6 step 5).
+    /// <para>
+    /// The host keys its pending wrappers by a position, and the seam has none to give: ADR 0017 §3.3 step
+    /// 1 delivers a character and nothing about the host's key, so <b>the character's own code point is the
+    /// stroke's host id</b> — a press and its release match, and two characters that differ never do. The
+    /// wrapper's Shift make and break are the resolver's, never the page's (a page that sent Shift as its
+    /// own key event would double-wrap it).
+    /// </para>
+    /// </summary>
+    bool Key(in SeamEvent posted, bool down)
+    {
+        KeyResolver? resolver = _projections.Keyboard;
+        if (resolver is null || posted.Character is not { Length: > 0 } text)
+        {
+            return false;
+        }
+
+        int character;
+        try
+        {
+            character = char.ConvertToUtf32(text, 0);
+        }
+        catch (ArgumentException)
+        {
+            return false;
+        }
+
+        var stroke = new KeyStroke(
+            Character: character,
+            Block: posted.Block == 1 ? KeyBlock.Keypad : KeyBlock.Main,
+            Position: character,
+            Held: (HeldModifiers)posted.Held);
+
+        Span<byte> bytes = stackalloc byte[KeyResolver.MaxPressBytes];
+        int count = down ? resolver.Press(stroke, bytes) : resolver.Release(stroke, bytes);
+        if (count == 0)
+        {
+            return false;
+        }
+
+        long instant = _host.MachineTime;
+        for (int index = 0; index < count; index++)
+        {
+            byte value = bytes[index];
+            if (value < 0x80)
+            {
+                Machine.Controllers.Press(value, instant);
+            }
+            else
+            {
+                Machine.Controllers.Release((byte)(value & 0x7F), instant);
+            }
+        }
+
+        return true;
+    }
+
+    /// <summary>
+    /// The pointer: the page's motion is in <b>host pixels</b>, the machine's mouse counts an emulated
+    /// pixel each, and §5's scale says how many host pixels one of those is in this mode at this zoom —
+    /// 2Z × 2Z low res, Z × 2Z medium, Z × Z mono. The remainder is carried per axis (ADR 0017 §3.4's
+    /// amendment: at ×4 a quarter count is the normal case, and rounding it away makes slow motion
+    /// disappear). Nothing is posted while the mouse is unplugged — port 0's stick has no encoder, and
+    /// capture stops (§6, ADR 0017 §3.7's amendment).
+    /// </summary>
+    bool Pointer(in SeamEvent posted)
+    {
+        if (!_commands.MousePlugged)
+        {
+            return false;
+        }
+
+        PointerScale scale = PointerScale.Of(_host.Mode, _projections.Window.Zoom);
+        (int dx, int dy) = _pointer.Take(posted.Dx, posted.Dy, scale);
+        Machine.Controllers.Move(
+            dx, dy,
+            left: (posted.Button & 0x02) != 0,
+            right: (posted.Button & 0x01) != 0,
+            instant: _host.MachineTime);
+        return true;
+    }
+
+    /// <summary>
+    /// The pad: four switches and the trigger, as <see cref="CommandSet.Pad"/>'s socket says. The chip's
+    /// stick seam carries <b>port 1's</b> record (`$FF`; the chip's own <c>Stick</c> predates the two
+    /// selectors and its header is fixed) — so a pad in the second socket reaches the machine and a pad in
+    /// the first does not: port 0's device displaces the mouse and nothing more in V1, and its switches
+    /// are counted here as ignored rather than reported on the wrong port.
+    /// </summary>
+    bool Stick(in SeamEvent posted)
+    {
+        if (_commands.Pad != 1)
+        {
+            return false;
+        }
+
+        Machine.Controllers.Stick(
+            up: (posted.Levels & 0x01) != 0,
+            down: (posted.Levels & 0x02) != 0,
+            left: (posted.Levels & 0x04) != 0,
+            right: (posted.Levels & 0x08) != 0,
+            trigger: (posted.Levels & 0x80) != 0,
+            instant: _host.MachineTime);
+        return true;
+    }
+
+    /// <summary>
+    /// The host lost focus: every key it has pressed gets its break and every wrapper its restore
+    /// (<see cref="KeyResolver.ReleaseAll"/>), so nothing is left latched on the machine (ADR 0017 §3.3's
+    /// last rule). The resolver is asked whatever the state, because the pending list is its own.
+    /// </summary>
+    bool Blur()
+    {
+        KeyResolver? resolver = _projections.Keyboard;
+        if (resolver is null)
+        {
+            return false;
+        }
+
+        Span<byte> bytes = stackalloc byte[KeyResolver.MaxPressBytes * 4];
+        int count = resolver.ReleaseAll(bytes);
+        long instant = _host.MachineTime;
+        for (int index = 0; index < count; index++)
+        {
+            byte value = bytes[index];
+            if (value < 0x80)
+            {
+                Machine.Controllers.Press(value, instant);
+            }
+            else
+            {
+                Machine.Controllers.Release((byte)(value & 0x7F), instant);
+            }
+        }
+
+        return count > 0;
+    }
 
     ImmutableArray<WireMessage> Projection(SeamText request)
     {

@@ -78,6 +78,15 @@ function send(message) {
   }
 }
 
+// One `post`: the page's input, as the seam takes it (`design/host-layer.md` §2.1). The session is the
+// only clock that matters — `at` is this page's own number and is kept for the log, never used to stamp
+// a machine event (`design/input-path.md` §7).
+function post(events) {
+  if (events.length > 0) {
+    send({ type: 'post', id: nextId++, events });
+  }
+}
+
 function receive(message) {
   switch (message.type) {
     case 'welcome':
@@ -138,6 +147,28 @@ function command(name, argument) {
   send({ type: 'command', id, name, arg: argument === undefined || argument === null ? null : String(argument) });
 }
 
+// What a verb's answer changes on the page. Only the two sockets do (#232): there is one pad, so choosing
+// a socket unplugs the other, and the answer is the seam's account of where the pad ended up — the page
+// mirrors it rather than deciding it (ADR 0017 §3.7: the socket is session state).
+function applyCommand(name, value) {
+  if (name !== 'port0' && name !== 'port1') {
+    return;
+  }
+
+  const port0 = document.querySelector('select[data-command="port0"]');
+  const port1 = document.querySelector('select[data-command="port1"]');
+  if (port0 && value.port0) {
+    port0.value = value.port0;
+  }
+  if (port1 && value.port1) {
+    port1.value = value.port1;
+  }
+  const caption = document.getElementById('port-pad');
+  if (caption) {
+    caption.textContent = value.pad === null || value.pad === undefined ? 'pad unplugged' : `pad in port ${value.pad}`;
+  }
+}
+
 // ---- the projections ----------------------------------------------------------------------------
 
 async function askGeometry() {
@@ -168,6 +199,9 @@ async function askProjections() {
   }
 }
 
+// One column per position the image's table names (`keyboard-table`, `the-st/keyboard-table/2`): the
+// unshifted character the key prints, and — where the shifted column prints a different one — that
+// character above it. The grouping is the image's, so a French image draws its own keyboard.
 async function askKeyboard() {
   const answer = await projection('keyboard-table');
   if (!answer || !answer.value || !answer.value.rows || answer.value.rows.length === 0) {
@@ -176,11 +210,32 @@ async function askKeyboard() {
   const keys = document.getElementById('keys');
   keys.replaceChildren(...answer.value.rows.map((row) => {
     const cell = document.createElement('span');
-    cell.className = `key${row.shift ? ' shift' : ''}${row.character === ' ' ? ' space' : ''}`;
-    cell.textContent = row.character === ' ' ? '␣' : row.character;
-    cell.title = `position ${row.position}${row.shift ? ', Shift' : ''} (${answer.value.layout})`;
+    const hasShift = row.shift !== null;
+    cell.className = `key${hasShift ? ' shift' : ''}${row.plain === ' ' ? ' space' : ''}`;
+    if (row.plain !== null) {
+      cell.append(row.plain === ' ' ? '␣' : label(row.plain));
+    }
+    if (hasShift) {
+      const alternative = document.createElement('b');
+      alternative.textContent = label(row.shift);
+      cell.append(alternative);
+    }
+    cell.title = `position ${row.position} (${row.block}) — ${answer.value.layout}: ` +
+      `${row.plain === null ? 'shift only' : label(row.plain)}` +
+      (hasShift ? ` / Shift ${label(row.shift)}` : '');
     return cell;
   }));
+}
+
+// A character as a key's legend: a control key has no glyph, and the table's own names are the ones the
+// machine's keyboard carries.
+function label(character) {
+  switch (character) {
+    case '\r': return '⏎';
+    case '\t': return '⇥';
+    case '\b': return '⌫';
+    default: return character;
+  }
 }
 
 // ---- the frame ----------------------------------------------------------------------------------
@@ -278,6 +333,9 @@ function showFrame() {
 
 function showStatus(status) {
   document.getElementById('status-monitor').textContent = status.monitor;
+  if (status.mode) {
+    document.getElementById('status-mode').textContent = status.mode;
+  }
   document.getElementById('status-disk').textContent =
     status.paused ? 'paused' : (status.power === 'on' ? `running · ${status.dropped} dropped` : 'off');
   if (status.pictureFrame !== undefined) {
@@ -319,6 +377,10 @@ for (const button of document.querySelectorAll('button[data-command]')) {
   button.addEventListener('click', () => command(button.dataset.command, button.dataset.arg));
 }
 
+for (const select of document.querySelectorAll('select[data-command]')) {
+  select.addEventListener('change', () => command(select.dataset.command, select.value));
+}
+
 for (const radio of document.querySelectorAll('input[name="monitor"]')) {
   radio.addEventListener('change', () => {
     command('monitor', radio.value);
@@ -331,6 +393,136 @@ volume.addEventListener('input', () => {
   document.getElementById('volume-value').textContent = volume.value;
 });
 volume.addEventListener('change', () => command('volume', volume.value));
+
+// ---- the input ----------------------------------------------------------------------------------
+//
+// The page sends what a human did and nothing about how the machine is built (`design/host-layer.md`
+// §6): a keystroke is the character the browser resolved (`event.key`), never a position; a pointer's
+// motion is in host pixels, and the session divides by the mode's own scale; the pad is a mask of four
+// switches and a trigger. Every name here is a `post` event kind; nothing here names a scancode.
+
+// The control keys whose character the seam types: the browser names them, the machine has a key for
+/// each, and ADR 0017 §3.1's table carries them.
+const CONTROL_KEYS = new Map([
+  ['Enter', '\r'],
+  ['Tab', '\t'],
+  ['Backspace', '\b'],
+  ['Escape', '\u001b'],
+]);
+
+// The character a keystroke delivers, or null for a key that carries none (an arrow, an F-key, a
+/// modifier): those have their own positions on the machine, and a position is not what this seam carries
+/// in V1 — the table is per character (ADR 0017 §3.1).
+function characterOf(event) {
+  if (CONTROL_KEYS.has(event.key)) {
+    return CONTROL_KEYS.get(event.key);
+  }
+
+  if (event.metaKey) {
+    return null;                     // the host's own shortcuts are the host's
+  }
+
+  const points = Array.from(event.key);
+  return points.length === 1 ? points[0] : null;
+}
+
+function modifiersOf(event) {
+  return (event.shiftKey ? 1 : 0) | (event.ctrlKey ? 2 : 0) | (event.altKey ? 4 : 0);
+}
+
+function keyEvent(event, down) {
+  if (event.repeat) {
+    return;                          // the machine's own repeat is the machine's (ADR 0017 §3.3)
+  }
+
+  // Escape releases the capture and is not typed while it does: the capture's own way out is the host's
+  // control, and a machine that saw an Escape pressed to leave the screen would be a page fighting itself.
+  if (capturing && event.key === 'Escape') {
+    setCapture(false);
+    event.preventDefault();
+    return;
+  }
+
+  const character = characterOf(event);
+  if (character === null) {
+    return;
+  }
+
+  event.preventDefault();
+  post([{
+    kind: down ? 'key-down' : 'key-up',
+    character,
+    block: event.location === 3 ? 1 : 0,
+    held: modifiersOf(event),
+    at: performance.now()
+  }]);
+}
+
+window.addEventListener('keydown', (event) => keyEvent(event, true));
+window.addEventListener('keyup', (event) => keyEvent(event, false));
+
+// The pointer's capture: it begins when the pointer enters the display area and ends when it leaves,
+// on Escape, or when the window loses focus (§6, and the brief's trap 7 — capture that also swallowed
+// the browser's own shortcuts would make the page unusable, and the pointer is not the keyboard).
+let capturing = false;
+let buttons = 0;
+
+// Capture is the mouse's, and only while it is plugged: a pad in port 0 displaces it (ADR 0017 §3.7's
+// amendment), and the session would take the motion and act on none of it.
+function mousePlugged() {
+  const select = document.querySelector('select[data-command="port0"]');
+  return !select || select.value === 'mouse';
+}
+
+function setCapture(capturingNow) {
+  capturing = capturingNow;
+  document.body.classList.toggle('capturing', capturing);
+  setWire(capturing ? 'pointer captured — Escape releases it' : (socket && socket.extensions ? socket.extensions : 'none'));
+}
+
+canvas.addEventListener('pointerenter', () => setCapture(mousePlugged()));
+canvas.addEventListener('pointerleave', () => setCapture(false));
+
+window.addEventListener('pointermove', (event) => {
+  if (!capturing) {
+    return;
+  }
+
+  // `movementX/Y` are CSS pixels and the canvas is drawn at its own zoom with no CSS scaling, so one
+  // movement unit is one host pixel of the window. `dy` grows downward on both machines, which is
+  // `$10`'s default origin (ADR 0017 §3.4's correction of 2026-12-02).
+  post([{
+    kind: 'pointer',
+    dx: Math.round(event.movementX),
+    dy: Math.round(event.movementY),
+    button: buttons,
+    at: performance.now()
+  }]);
+});
+
+window.addEventListener('pointerdown', (event) => {
+  if (!capturing) {
+    return;
+  }
+
+  buttons = (event.button === 0 ? 0x02 : 0) | (event.button === 2 ? 0x01 : 0);
+  post([{ kind: 'pointer', dx: 0, dy: 0, button: buttons, at: performance.now() }]);
+  event.preventDefault();
+});
+
+window.addEventListener('pointerup', () => {
+  if (buttons !== 0) {
+    buttons = 0;
+    post([{ kind: 'pointer', dx: 0, dy: 0, button: 0, at: performance.now() }]);
+  }
+});
+
+// Losing focus sends the break: every key the host is holding is released on the machine, and no Shift
+// is left latched (ADR 0017 §3.3's last rule, §6).
+window.addEventListener('blur', () => {
+  setCapture(false);
+  post([{ kind: 'blur', at: performance.now() }]);
+});
 
 window.addEventListener('resize', () => {
   send({

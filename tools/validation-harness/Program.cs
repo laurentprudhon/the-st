@@ -66,6 +66,14 @@ internal static class Program
                 return 1;
 #endif
 
+            case "check-host-reset":
+#if DEBUG
+                return HostResetChecks.Run(args[1..]);
+#else
+                Console.Error.WriteLine("check-host-reset: the check drives the machine's clock — Debug only, with the rest of the harness's chip rows");
+                return 1;
+#endif
+
             case "check-blitter":
 #if DEBUG
                 return BlitterChecks.Run();
@@ -263,6 +271,9 @@ internal static class Program
             case "check-seam":
                 return SeamChecks.Run(args[1..]);
 
+            case "check-input-post":
+                return InputPostChecks.Run(args[1..]);
+
             case "make-disk":
                 return MakeDiskCommand.Run(args[1..]);
 
@@ -328,6 +339,10 @@ internal static class Program
                                                  and the disk burst's six records
               check-reset                        #101: the /RESET line's two edges, the 496-tick hold, the
                                                  trailing fetch after the release, and the pin's level
+              check-host-reset [--image PATH]    #239: the host's reset — the network's two edges 496
+                                                 ticks apart, the CPU's re-entry at the vectors on the
+                                                 release, the RAM kept, two pullers on one net, and the
+                                                 seam's `warm` answer
               check-blitter                      #164: U101's engine — the register file, the 16 × 4
                                                  table (value and access count), the end masks, the skew
                                                  and FXSR/NFSR, the increments, the 64-access window
@@ -437,6 +452,10 @@ internal static class Program
               check-frame-rect                   H2: the rectangle diff against the last frame sent
               check-geometry                     H3: `ScreenGeometry` — 750 x 556 and 672 x 416
               check-seam                         H4: a recorded session decodes without a socket
+              check-input-post [IMAGE] [LAYOUTS] #232: the page's post as the machine's input — the
+                                                 mode at $FF8260, `abc` in TOS's own ring, the
+                                                 pointer's counts per mode, the two sockets, and the
+                                                 break a lost focus sends
               make-disk PATH [--tracks N] [--sides N] [--sectors N]
                                                  #125: a fresh ST-format .st from the layout's own table —
                                                  the boot's drive with nothing to boot

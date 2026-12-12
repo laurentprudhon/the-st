@@ -1,4 +1,3 @@
-using System.Buffers;
 using System.Collections.Immutable;
 using System.Globalization;
 using System.Text.Json;
@@ -6,6 +5,19 @@ using TheST.Emulator.Host;
 using TheST.Emulator.View;
 
 namespace TheST.Emulator.Seam;
+
+/// <summary>One of the two DB9 sockets, as V1's selectors name it (`design/host-layer.md` §6, ADR 0017 §3.7 amended).</summary>
+public enum PortDevice
+{
+    /// <summary>Nothing plugged in — an empty port answers its registers' idle state.</summary>
+    None,
+
+    /// <summary>The mouse. Only port 0 may hold it, and only it makes capture worth anything.</summary>
+    Mouse,
+
+    /// <summary>The one pad: its four directions and its first fire button.</summary>
+    Joystick
+}
 
 /// <summary>What a command answered: whether it ran, its own JSON value, and why it did not (`design/host-layer.md` §2).</summary>
 public readonly record struct CommandResult(bool Ok, string? Value, string? Error)
@@ -24,12 +36,18 @@ public readonly record struct CommandResult(bool Ok, string? Value, string? Erro
 /// <summary>
 /// <para>The seam's command set (`design/host-layer.md` §2): the twelve verbs the page may send, each
 /// answered with what it changed. The dispatch is one switch and no state of its own — everything a verb
-/// does, it does to the <see cref="MachineHost"/>.</para>
+/// does, it does to the <see cref="MachineHost"/> or to the two sockets below.</para>
 ///
 /// <para><b>One teachable rule: a verb whose mechanism has not landed refuses by name, never pretends.</b>
-/// `port0`/`port1` are #232's and the two disk verbs are #234's; until those land the answer is
-/// <c>ok:false</c> with the ticket's number in it, so the page's greyed controls and the log agree with
-/// the tree. A verb that silently accepted an input nobody reads would be a seam that lies.</para>
+/// The two disk verbs are #234's; until they land the answer is <c>ok:false</c> with the ticket's number
+/// in it, so the page's greyed controls and the log agree with the tree. A verb that silently accepted an
+/// input nobody reads would be a seam that lies.</para>
+///
+/// <para><b>The sockets are session state, not configuration</b> (ADR 0017 §3.7): one machine, one pad,
+/// and plugging it somewhere is the same act as reaching behind the machine. There is therefore one pad:
+/// <c>port0 joystick</c> and <c>port1 joystick</c> cannot both hold, and the second selection unplugs the
+/// first — which is why <see cref="Port0"/> and <see cref="Port1"/> are two faces of one
+/// <see cref="Pad"/> value rather than two independent fields.</para>
 /// </summary>
 public sealed class CommandSet
 {
@@ -46,6 +64,18 @@ public sealed class CommandSet
 
     /// <summary>The master gain the page's slider sets, 0…100 — applied to the PCM by #233's block (§7).</summary>
     public int Volume { get; private set; } = 100;
+
+    /// <summary>What is plugged into the first socket: the mouse by default, or the pad, or nothing.</summary>
+    public PortDevice Port0 { get; private set; } = PortDevice.Mouse;
+
+    /// <summary>What is plugged into the second socket: the pad by default is <i>nothing</i>, per the page's selectors.</summary>
+    public PortDevice Port1 { get; private set; } = PortDevice.None;
+
+    /// <summary>Where the one pad is: 0 or 1, or −1 for no pad at all.</summary>
+    public int Pad => Port0 == PortDevice.Joystick ? 0 : Port1 == PortDevice.Joystick ? 1 : -1;
+
+    /// <summary>Whether the mouse is plugged in — capture and the pointer's counts apply only while it is (§6).</summary>
+    public bool MousePlugged => Port0 == PortDevice.Mouse;
 
     /// <summary>The twelve names, in the contract's order.</summary>
     public static ImmutableArray<string> Names { get; } =
@@ -71,16 +101,21 @@ public sealed class CommandSet
                 return CommandResult.Note("paused", false);
 
             case "reset":
-                // §4: reset is the machine's own `/RESET` input, and the tree has no host driver for it —
-                // #101 built the wire and the CPU's instruction is its only writer. V1 restarts the machine
-                // and the record names the gap.
+                // §4: reset is the machine's own `/RESET` input. Since #239 the wire has a host driver
+                // (the machine's reset network), so this is a warm reset — the machine stays, its RAM
+                // stays, and the guest re-enters at the ROM's vectors. `Restart` is the cold one and
+                // belongs to `power`, not here.
                 if (!_host.IsPoweredOn)
                 {
                     return CommandResult.Refused("reset: the machine is off");
                 }
 
-                _host.Restart(_image.Span);
-                return CommandResult.Done("{\"reset\":\"restart\"}");
+                if (!_host.Reset())
+                {
+                    return CommandResult.Refused("reset: the machine is paused — resume it first");
+                }
+
+                return CommandResult.Done("{\"reset\":\"warm\"}");
 
             case "step-instruction":
             {
@@ -115,8 +150,10 @@ public sealed class CommandSet
                 return Monitor(argument);
 
             case "port0":
+                return Port(0, argument);
+
             case "port1":
-                return CommandResult.Refused($"{name}: #232 owns the pointer and the sticks' ports");
+                return Port(1, argument);
 
             case "volume":
             {
@@ -138,6 +175,59 @@ public sealed class CommandSet
                 return CommandResult.Refused($"'{name}' is not one of the seam's commands");
         }
     }
+
+    /// <summary>
+    /// One socket's selector (§6, ADR 0017 §3.7 amended). Port 0 holds the mouse, the pad or nothing;
+    /// port 1 holds the pad or nothing. Plugging the pad into either socket unplugs it from the other,
+    /// because there is one pad — and the mouse stays in port 0 unless the pad takes its place.
+    /// </summary>
+    CommandResult Port(int socket, string? argument)
+    {
+        PortDevice device = argument switch
+        {
+            "mouse" when socket == 0 => PortDevice.Mouse,
+            "joystick" => PortDevice.Joystick,
+            "none" => PortDevice.None,
+            _ => (PortDevice)(-1)
+        };
+
+        if ((int)device < 0)
+        {
+            return CommandResult.Refused(socket == 0
+                ? $"port0: '{argument}' is not 'mouse', 'joystick' or 'none'"
+                : $"port1: '{argument}' is not 'joystick' or 'none'");
+        }
+
+        if (socket == 0)
+        {
+            Port0 = device;
+            if (device == PortDevice.Joystick && Port1 == PortDevice.Joystick)
+            {
+                Port1 = PortDevice.None;
+            }
+        }
+        else
+        {
+            Port1 = device;
+            if (device == PortDevice.Joystick && Port0 == PortDevice.Joystick)
+            {
+                Port0 = PortDevice.None;
+            }
+        }
+
+        return CommandResult.Done(
+            $"{{\"port0\":{JsonSerializer.Serialize(NameOf(Port0))}," +
+            $"\"port1\":{JsonSerializer.Serialize(NameOf(Port1))}," +
+            $"\"pad\":{(Pad < 0 ? "null" : Pad.ToString(CultureInfo.InvariantCulture))}}}");
+    }
+
+    /// <summary>A socket's device, on the wire and in the log.</summary>
+    public static string NameOf(PortDevice device) => device switch
+    {
+        PortDevice.Mouse => "mouse",
+        PortDevice.Joystick => "joystick",
+        _ => "none"
+    };
 
     CommandResult Power(string? argument)
     {
@@ -182,10 +272,7 @@ public sealed class CommandSet
 
         _host.SetMonitor(monitor, _image.Span);
         _projections.LastFrameMs = null;
-        return CommandResult.Done($"{{{Quoted("monitor", MachineIdentity.MonitorName(monitor))}," +
+        return CommandResult.Done($"{{\"monitor\":{JsonSerializer.Serialize(MachineIdentity.MonitorName(monitor))}," +
                                   $"\"framePeriodMs\":{Math.Round(_host.FramePeriodMs, 4).ToString(CultureInfo.InvariantCulture)}}}");
     }
-
-    static string Quoted(string name, string value) =>
-        $"{JsonSerializer.Serialize(name)}:{JsonSerializer.Serialize(value)}";
 }

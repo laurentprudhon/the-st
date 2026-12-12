@@ -63,16 +63,25 @@ panel adds a kind without touching the transport (ADR 0020 §3's falsifier).
 
 | kind | members |
 |---|---|
-| `screen-geometry` | `raster`, `monitor`, `rowRepeat`, `sourceColumns`, `sourceRows`, `source{x, y, width, height}`, `window{x, y, width, height}`, `border{x, y}`, `zoom`, `device{width, height}`, `available{width, height, slackX, slackY}` — §5's window twice: the crop in the raster's coordinates and the same window in doubled ones |
+| `screen-geometry` | `raster`, **`mode`**, `monitor`, `rowRepeat`, `sourceColumns`, `sourceRows`, `source{x, y, width, height}`, `window{x, y, width, height}`, `border{x, y}`, `zoom`, `device{width, height}`, `available{width, height, slackX, slackY}` — §5's window twice: the crop in the raster's coordinates and the same window in doubled ones |
 | `machine-identity` | `emulator`, `model`, `image`, `monitor`, `format`, `framePeriodMs` |
-| `status` | `power`, `paused`, `monitor`, `raster`, `framePeriodMs`, `frameMs` (the backend's own measurement), `machineTime`, `frames`, `instructions`, `published`, `dropped`, `pictureFrame`, `format`, `version` |
+| `status` | `power`, `paused`, `monitor`, `raster`, **`mode`**, `framePeriodMs`, `frameMs` (the backend's own measurement), `machineTime`, `frames`, `instructions`, `published`, `dropped`, `pictureFrame`, `format`, `version` |
 | `drive-views` | `drives[]` of `index`, `present`, `writeProtected`, `motorOn`, `track`, `side`, `rpm`, `activity`, `sectors`, `blank`, `mediaVersion` — V1's two selectors; the face, the strip and the badges are the V2 panel's and come from the same projection (#234) |
-| `keyboard-table` | `format`, `layout`, `rows[]` of `character`, `position`, `shift`, `source` — the loaded image's own table, inverted through its resolver: one row per printable character, the position its image gives it |
+| `keyboard-table` | `format` (`the-st/keyboard-table/2`, #232), `layout`, `positions`, `pairs`, `singles`, `alternatives`, `rows[]` of `position`, `block`, `plain`, `shift` — **one row per position the image's table names**, its unshifted character and, where the shifted column prints a different one, that character as the same key's alternative (§6, and `design/input-path.md` §6's keyboard paragraph) |
 
 The answer is `{"id", "kind", "value"}`, the value is the object above, and a refusal is `{"id", "kind",
 "error"}` with no value. The text messages are `hello`, `welcome`, `post`, `post-ack`, `projection`,
-`projection-answer`, `command`, `command-answer` and `error`; `post` carries `events[]` of `kind`,
-`character`, `block`, `at`, `button`, and `command` carries `name` and an optional `arg` string.
+`projection-answer`, `command`, `command-answer` and `error`; `command` carries `name` and an optional
+`arg` string.
+
+`post` carries `events[]` of `kind` and `at` plus the kind's own payload (#232): `key-down`/`key-up`
+carry `character`, `block` (0 main, 1 keypad) and `held` (bit 0 Shift, 1 Ctrl, 2 Alt); `pointer` carries
+`dx`, `dy` **in host pixels** and `button` (bit 0 right, bit 1 left); `stick` carries `levels` (bits 0–3
+up, down, left, right; bit 7 the trigger); `blur` carries nothing. `post-ack` answers `accepted`, `acted`
+and `ignored`: the events the seam understood, those that reached the machine, and those it could not act
+on (a key with no image table loaded, a pointer with no mouse in port 0, a pad whose socket the chip
+cannot report). `at` is the page's own number, kept for the log — no machine event is stamped with it
+(`design/input-path.md` §7).
 
 ## 3. What crosses — the frame
 
@@ -137,12 +146,15 @@ alpha 255 (§3).
 - **Pause** stops the timer; the page keeps the last committed picture and the projections answer for the
   current instant. **Step** runs one instruction; **run-ticks** runs a span. A 68000 view's cycle stepping (V2)
   is the same verb with a smaller span.
-- **Reset is the machine's own input** (register row M9's switch, `design/input-path.md` §6), while **power on,
-  power off and restart are lifecycle**: create the machine, load the boot image per ADR 0010, destroy it.
-  *As #231 landed it, `reset` is a restart*: `#101` built the `/RESET` net, its receivers and the edge rule,
-  but the CPU's `RESET` instruction is the wire's only writer, and a host-side driver is machine work
-  (a write into `Wires.Reset` that wakes the subscribers) — filed as its own ticket. The verb exists and its
-  answer says which of the two it did.
+- **Reset is the machine's own input** — the board's `/RESET` net, which `#239` gave its second driver: the
+  reset network (`ResetNetwork`, id 9) pulls the line for 496 of the machine's own ticks and releases it, the
+  CPU re-enters its reset sequence at the first boundary after the release, and the RAM is kept — a **warm**
+  reset, the one TOS's own checks can tell from a cold start. **Power on, power off and restart are
+  lifecycle**: create the machine, load the boot image per ADR 0010, destroy it. The verb's answer says which
+  it did (`{"reset":"warm"}`), and it is refused while the loop is paused, because the hold would run the
+  machine past an instant the pause was meant to freeze. The two rows that carry the claim are
+  `design/crossings.md` §3's `RESET` row and the register's **M3** (`design/emulator-limitations.md` §5);
+  `check-host-reset` is the set.
 - **The status bar's frame time is the backend's own measurement**, against 20.032 ms, shipped with the frame it
   describes — never a number the page computes from its own clock.
 
@@ -187,10 +199,23 @@ faithfully), the mono picture Z × Z. `counts += Δhost / scale` with the fracti
   character the image's table is indexed by, and the block (AltGr, dead keys, layout) is what the event carries.
   V1 needs no key-code table of its own — the browser hands the page the resolved character, which is exactly
   what the seam's `post` wants.
-- **The keyboard table is a projection** of the loaded image's table, rendered as the owner asked: the STE keys
-  on one row, the host's keys beneath, each direct mapping in its own column.
+- **The keyboard table is a projection** of the loaded image's table, and its columns are the image's
+  (#232 settled the ticket's own question): **one column per position the table names**, the position's
+  unshifted character on it and — where the shifted column prints a different one — that character as the
+  same key's *alternative*. A pair is one position read twice (`KeyboardLayout.CodeAt` at `Normal` and at
+  `Shifted`); a hard-coded pair list is what ADR 0017 §3.1 forbids, so a French image, or the rebuilt TOS
+  that disagrees with its sibling in six shifted positions, groups itself. `design/input-path.md` §6's
+  keyboard paragraph carries the rule and `check-input-post` the counts.
 - **Port 0 is mouse or one joystick; port 1 is nothing or one joystick.** The mouse is a device that can be
   displaced, not an assumption (ADR 0017 §3.7, amended). Capture and the pointer apply only while it is plugged.
+  **There is one pad and one socket** — §3.7's own sentence, "the same act as reaching behind the machine" —
+  so selecting `joystick` on a socket unplugs it from the other, and `port0 joystick` takes the mouse's place.
+- **The chip's stick path is port 1's, and V1 says so rather than reporting the pad on the wrong port** (#232).
+  `Controllers.Stick`'s five levels become the `$FF` record the IKBD queues for the second socket — the socket
+  the pad defaults to. A pad plugged into port 0 therefore *displaces the mouse* (no counts, no capture) and its
+  switches reach the machine only when the selector puts it back in port 1: the chip's single stick path carries
+  one header, a `$FE` path for port 0 does not exist, and extending the chip is a chip ticket, not this one.
+  `check-input-post` grades both halves of that sentence.
 - Losing focus sends a break, so no key is stuck down.
 
 ## 7. Sound
