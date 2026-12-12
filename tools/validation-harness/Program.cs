@@ -256,6 +256,9 @@ internal static class Program
             case "check-resampler":
                 return ResamplerChecks.Run();
 
+            case "check-audio":
+                return AudioChecks.Run();
+
             case "check-host-loop":
                 return HostLoopChecks.Run(args[1..]);
 
@@ -448,6 +451,15 @@ internal static class Program
                                                  from 250 kHz to the device's rate with Hatari's
                                                  32.32 ratio, both rasters' counts, and a slow
                                                  host's overrun dropped, resynchronised and counted
+              check-audio                        #233: the page's ring — its depth (1 088 / 1 010
+                                                 output samples: one nominal frame plus a quantum),
+                                                 silence counted for a starved quantum, the oldest
+                                                 dropped when a page falls behind, the PCM on the
+                                                 frame message (version 2, beside the picture, a still
+                                                 screen still carrying sound), the master gain at 100,
+                                                 50 and 0, and 3 000 frames that produce and consume
+                                                 the same samples to one — a 1 kHz tone that stays
+                                                 1 kHz for a minute at both rates
               check-host-loop [IMAGE]            #231: the run loop — one frame a tick at both periods
                                                  (20.032 / 14.028 ms), nothing while paused, and a
                                                  slow consumer's drop counted, never a stalled machine

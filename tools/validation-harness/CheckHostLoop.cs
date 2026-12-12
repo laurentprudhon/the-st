@@ -141,7 +141,8 @@ internal static class HostLoopChecks
         // Start from an empty slot: the pause section left one picture waiting, and this row counts
         // what a consumer that takes nothing replaces.
         var drain = new byte[1024 * 1024];
-        host.Mailbox.TryTake(drain, out _);
+        short[] drainBlock = new short[8_192 * 2];
+        host.Mailbox.TryTake(drain, drainBlock, out _);
 
         long replaced = host.Mailbox.Replaced;
         long published = host.Mailbox.Published;
@@ -172,13 +173,14 @@ internal static class HostLoopChecks
             $"the deadline moved {host.TicksRun - time} ticks, expected {5 * ColourFrameTicks}");
 
         var buffer = new byte[960 * 1024];
-        Check(host.Mailbox.TryTake(buffer, out FrameSurface surface)
+        var block = new short[8_192 * 2];
+        Check(host.Mailbox.TryTake(buffer, block, out FrameSurface surface)
               && newest is { } last
               && surface.Frame == last.Frame,
             "the frame taken is the newest one the machine published, not the oldest",
             $"{surface.Frame} taken, {newest?.Frame} was the newest");
 
-        Check(!host.Mailbox.TryTake(buffer, out _),
+        Check(!host.Mailbox.TryTake(buffer, block, out _),
             "the mailbox is empty once taken — one slot, not a queue",
             "a second take answered nothing");
 
@@ -192,8 +194,9 @@ internal static class HostLoopChecks
         Console.WriteLine("the taken frame survives — the consumer's copy is its own");
 
         var mine = new byte[1024 * 1024];
+        var block = new short[8_192 * 2];
         host.Tick();
-        if (!host.Mailbox.TryTake(mine, out FrameSurface surface))
+        if (!host.Mailbox.TryTake(mine, block, out FrameSurface surface))
         {
             Check(false, "a frame to hold", "the mailbox had nothing after a tick");
             Console.WriteLine();

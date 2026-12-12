@@ -224,10 +224,10 @@ internal static class ResamplerChecks
 
         Check(resampler.Drops == 0 && resampler.Consumed == resampler.Produced
               && Math.Abs(resampler.Produced - (5 * 962)) <= 5,
-            "five 5 008-entry blocks at 48 000 Hz: 4 810 ± 1 a block, all taken, no overrun",
-            $"produced {resampler.Produced:N0} (5 × 962 = {5 * 962:N0}; a block boundary can cost one sample, " +
-            $"between its last two entries), consumed {resampler.Consumed:N0}, pending {resampler.Pending:N0}, " +
-            $"{resampler.Drops:N0} drop(s), LastDrop {(resampler.LastDrop is null ? "null" : resampler.LastDrop)}");
+            "five 5 008-entry blocks at 48 000 Hz: 4 808 samples, all taken, no overrun",
+            $"produced {resampler.Produced:N0} (5 × 5 008 entries ÷ 5.2083 = 4 807.7 samples, so a block is 961 or 962 and " +
+            $"five are 4 808; 5 × 962 = {5 * 962:N0} is the ceiling), consumed {resampler.Consumed:N0}, " +
+            $"pending {resampler.Pending:N0}, {resampler.Drops:N0} drop(s), LastDrop {(resampler.LastDrop is null ? "null" : resampler.LastDrop)}");
 
         Console.WriteLine();
     }

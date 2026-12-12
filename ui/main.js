@@ -11,7 +11,7 @@
 //     transform, which is exactly why the zoom is a `drawImage` and not a `scale`.
 
 const MAGIC = 'TSTF';
-const HEADER = 38;
+const HEADER = 42;
 const RECT = 8;
 
 const canvas = document.getElementById('screen');
@@ -29,6 +29,12 @@ let greeted = false;
 let nextId = 1;
 const pending = new Map();
 
+// The page's audio (§7, #233). The rate is a guess until an `AudioContext` exists — the browser tells
+// the truth only once one does, and one needs a gesture — so the first hello says 48 000 and the page
+// re-hellos at the context's own rate: the server builds a resampler per connection, at that rate.
+let audioRate = 48000;
+const audio = { context: null, node: null, ready: false };
+
 const query = new URLSearchParams(location.search);
 const token = query.get('token') ?? '';
 
@@ -44,14 +50,7 @@ function connect() {
     // The socket's own extensions, reported rather than assumed: §3's claim is that the wire is
     // deflated, and an empty string here means every frame crosses three times too big.
     setWire(socket.extensions || 'none');
-    send({
-      type: 'hello',
-      id: nextId++,
-      audioRate: 48000,
-      width: Math.max(320, Math.floor(window.innerWidth * 0.8)),
-      height: Math.max(240, Math.floor(window.innerHeight * 0.6)),
-      extensions: socket.extensions || ''
-    });
+    hello();
     greeted = true;
   });
 
@@ -76,6 +75,20 @@ function send(message) {
   if (socket && socket.readyState === WebSocket.OPEN) {
     socket.send(JSON.stringify(message));
   }
+}
+
+// One `hello`: the page's own facts at connect — the rate its audio context runs at (a guess until one
+// exists), the drawing area the geometry answers for, and the extensions the socket negotiated. It is
+// sent again on a resize and when the real rate arrives: the server's rate is per connection (§2.3, §7).
+function hello() {
+  send({
+    type: 'hello',
+    id: nextId++,
+    audioRate,
+    width: Math.max(320, Math.floor(window.innerWidth * 0.8)),
+    height: Math.max(240, Math.floor(window.innerHeight * 0.6)),
+    extensions: socket && socket.extensions ? socket.extensions : ''
+  });
 }
 
 // One `post`: the page's input, as the seam takes it (`design/host-layer.md` §2.1). The session is the
@@ -261,7 +274,7 @@ function label(character) {
 function drawFrame(buffer) {
   const view = new DataView(buffer);
   const magic = String.fromCharCode(view.getUint8(0), view.getUint8(1), view.getUint8(2), view.getUint8(3));
-  if (magic !== MAGIC || view.getUint16(4, true) !== 1) {
+  if (magic !== MAGIC || view.getUint16(4, true) !== 2) {
     setWire(`bad frame: magic '${magic}', version ${view.getUint16(4, true)}`);
     return;
   }
@@ -280,7 +293,13 @@ function drawFrame(buffer) {
   }
 
   let at = HEADER + (rects * RECT);
-  const total = HEADER + (rects * RECT) + view.getUint32(34, true);
+  const pictureEnd = HEADER + (rects * RECT) + view.getUint32(34, true);
+
+  // The PCM rides after the picture (§3.1), and it is handed to the worklet **before** the pixels are
+  // drawn: the ring is the one deadline on this page, and a blit is milliseconds it would spend starving.
+  // A still screen sends no rectangle and its sound still arrives, so `rects` may be 0 here.
+  feedAudio(buffer, pictureEnd, view.getUint32(38, true));
+
   for (let index = 0; index < rects; index++) {
     const base = HEADER + (index * RECT);
     const x = view.getUint16(base, true);
@@ -288,7 +307,7 @@ function drawFrame(buffer) {
     const width = view.getUint16(base + 4, true);
     const height = view.getUint16(base + 6, true);
     const length = width * height * 4;
-    if (at + length > total) {
+    if (at + length > pictureEnd) {
       setWire('bad frame: a rect overruns the payload');
       return;
     }
@@ -337,6 +356,86 @@ function layout() {
   }
   present();
 }
+
+// ---- the sound (§7, #233) ------------------------------------------------------------------------
+//
+// The Emulator resamples the machine's block, applies the master gain and ships the samples with the
+// frame; this page plays them from a ring its own `AudioWorklet` owns. Nothing here scales a sample —
+// the gain is the Emulator's (ADR 0018 §2) — and nothing here waits: a starved ring is silence plus a
+// counter, never a stall of the picture or of the machine.
+//
+// The context is created at the first gesture, because the browser will not run one before that, and it
+// is created at its own `sampleRate` — the one number this page could not know earlier. `audioRate`
+// becomes that rate and the page re-hellos, so the server's resampler is built for this device instead
+// of for the 48 000 guess (§2.3).
+
+function startAudio() {
+  if (audio.context) {
+    if (audio.context.state === 'suspended') {
+      audio.context.resume();
+    }
+    return;
+  }
+
+  const Context = window.AudioContext || window.webkitAudioContext;
+  if (!Context) {
+    setWire('no AudioContext — the machine is silent');
+    return;
+  }
+
+  const context = new Context();
+  const rate = context.sampleRate;
+  audio.context = context;
+
+  context.audioWorklet.addModule('audio-worklet.js').then(() => {
+    const node = new AudioWorkletNode(context, 'the-st-ring', {
+      numberOfInputs: 0,
+      numberOfOutputs: 1,
+      outputChannelCount: [2]
+    });
+    node.port.onmessage = (event) => showAudio(event.data);
+    node.connect(context.destination);
+    audio.node = node;
+    audio.ready = true;
+    context.resume();
+
+    if (rate !== audioRate) {
+      audioRate = rate;
+      if (greeted) {
+        hello();
+      }
+    }
+  }).catch((failure) => setWire(`audio: ${failure.message}`));
+}
+
+// One frame's PCM, handed to the worklet as a transferable `Int16Array`. The wire is 16-bit, so nothing
+// is converted here but the copy: the worklet divides by 32 768 on its own thread, where the multiply
+// costs nothing and this thread's per-frame work stays a copy and a post.
+function feedAudio(buffer, at, samples) {
+  if (!audio.ready || samples === 0) {
+    return;
+  }
+
+  const pcm = new Int16Array(samples * 2);
+  pcm.set(new Int16Array(buffer, at, samples * 2));
+  audio.node.port.postMessage({ pcm }, [pcm.buffer]);
+}
+
+// The worklet's own reading — its ring, its underruns, its overruns. Two counters, one cause: this is
+// the page's half of a frame the mailbox dropped, and the server's resampler counts the other half.
+function showAudio(stats) {
+  const cell = document.getElementById('status-audio');
+  if (!cell) {
+    return;
+  }
+
+  cell.textContent = `audio ${stats.underruns} underrun(s) · ring ${stats.ring}/${stats.depth}` +
+    (stats.overruns > 0 ? ` · ${stats.overruns} overrun(s)` : '');
+}
+
+// The first gesture, once: a click or a key. Both are gestures the browser accepts, and one is enough.
+window.addEventListener('pointerdown', startAudio, { once: true });
+window.addEventListener('keydown', startAudio, { once: true });
 
 // ---- the panels ---------------------------------------------------------------------------------
 
@@ -672,14 +771,7 @@ window.addEventListener('blur', () => {
 });
 
 window.addEventListener('resize', () => {
-  send({
-    type: 'hello',
-    id: nextId++,
-    audioRate: 48000,
-    width: Math.max(320, Math.floor(window.innerWidth * 0.8)),
-    height: Math.max(240, Math.floor(window.innerHeight * 0.6)),
-    extensions: socket && socket.extensions ? socket.extensions : ''
-  });
+  hello();
   askGeometry();
 });
 

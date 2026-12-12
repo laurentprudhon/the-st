@@ -158,15 +158,26 @@ public static class ScreenDiff
 
 /// <summary>
 /// One frame on the wire: the binary message of `design/host-layer.md` §3 — the raster's geometry, the
-/// picture's frame and first tick, the frame time, the changed rectangles, and the RGBA bytes those
-/// rectangles carry, in row-major order with no padding.
+/// picture's frame and first tick, the frame time, the changed rectangles, the RGBA bytes those
+/// rectangles carry, and the PCM that plays with them.
 /// </summary>
 /// <remarks>
-/// The format is little-endian and fixed at version 1:
+/// <para>The format is little-endian and fixed at version 2:
 /// <c>"TSTF" | u16 version | u8 raster | u8 flags | u16 columns | u16 rows | u32 frame | i64 firstTick |
-/// f64 frameMs | u16 rectCount | u32 payloadLength | rects (u16 x, y, w, h each) | payload</c>.
-/// It is one message because the picture and its rect list are one fact; the transport compresses it
-/// (RFC 7692), nothing else does (§3).
+/// f64 frameMs | u16 rectCount | u32 payloadLength | u32 pcmCount | rects (u16 x, y, w, h each) |
+/// payload | pcm (16-bit stereo, little-endian)</c>. It is one message because the picture and its rect
+/// list are one fact — and since #233 the sound is one fact with them (§7: frame N's PCM plays with
+/// frame N's picture). The transport compresses it (RFC 7692), nothing else does (§3).</para>
+///
+/// <para><b>Version 2 is version 1 plus one field.</b> <c>pcmCount</c> is the number of output samples
+/// (a stereo pair each), so the PCM is <c>2 × pcmCount</c> 16-bit words and 4 bytes a sample; it is
+/// 0 for a frame with no sound (a paused machine, an unsynchronised block) and that is a real state,
+/// not an absent field. A version-1 message is refused by version, exactly as the page refuses any
+/// version but its own: the field's absence cannot be guessed at.</para>
+///
+/// <para><b>The picture may be empty and the message may not.</b> A still screen diffs to no rectangle
+/// at all, but its sound does not stop; so a message with <c>rectCount = 0</c> and a full PCM is what a
+/// running machine with an idle screen sends. The message is absent only when both halves are.</para>
 /// </remarks>
 public sealed record FrameMessage(
     FrameRaster Raster,
@@ -176,22 +187,30 @@ public sealed record FrameMessage(
     long FirstTick,
     double FrameMs,
     ImmutableArray<FrameRect> Rects,
-    byte[] Payload)
+    byte[] Payload,
+    ImmutableArray<short> Pcm = default)
 {
     /// <summary>The four bytes that open every frame message.</summary>
     public static ReadOnlySpan<byte> Magic => "TSTF"u8;
 
-    public const ushort Version = 1;
+    public const ushort Version = 2;
 
-    /// <summary>The fixed header's size, before the rectangles and the payload.</summary>
-    public const int HeaderBytes = 4 + 2 + 1 + 1 + 2 + 2 + 4 + 8 + 8 + 2 + 4;
+    /// <summary>The fixed header's size, before the rectangles, the payload and the PCM.</summary>
+    public const int HeaderBytes = 4 + 2 + 1 + 1 + 2 + 2 + 4 + 8 + 8 + 2 + 4 + 4;
 
     /// <summary>The bytes of a rect on the wire.</summary>
     public const int RectBytes = 8;
 
+    /// <summary>The bytes of one PCM sample: two 16-bit channels, little-endian.</summary>
+    public const int PcmSampleBytes = 4;
+
+    /// <summary>Output samples this message carries — a left and a right word each.</summary>
+    public int PcmCount => Pcm.IsDefault ? 0 : Pcm.Length / 2;
+
     public byte[] Encode()
     {
-        int length = HeaderBytes + (Rects.Length * RectBytes) + Payload.Length;
+        int pcmCount = PcmCount;
+        int length = HeaderBytes + (Rects.Length * RectBytes) + Payload.Length + (pcmCount * PcmSampleBytes);
         byte[] bytes = new byte[length];
         Span<byte> span = bytes;
         Magic.CopyTo(span);
@@ -205,6 +224,7 @@ public sealed record FrameMessage(
         System.Buffers.Binary.BinaryPrimitives.WriteDoubleLittleEndian(span[24..], FrameMs);
         System.Buffers.Binary.BinaryPrimitives.WriteUInt16LittleEndian(span[32..], (ushort)Rects.Length);
         System.Buffers.Binary.BinaryPrimitives.WriteUInt32LittleEndian(span[34..], (uint)Payload.Length);
+        System.Buffers.Binary.BinaryPrimitives.WriteUInt32LittleEndian(span[38..], (uint)pcmCount);
 
         int at = HeaderBytes;
         foreach (FrameRect rect in Rects)
@@ -217,6 +237,14 @@ public sealed record FrameMessage(
         }
 
         Payload.CopyTo(span[at..]);
+        at += Payload.Length;
+
+        ReadOnlySpan<short> pcm = Pcm.IsDefault ? default : Pcm.AsSpan();
+        for (int index = 0; index < pcmCount * 2; index++)
+        {
+            System.Buffers.Binary.BinaryPrimitives.WriteInt16LittleEndian(span[(at + (index * 2))..], pcm[index]);
+        }
+
         return bytes;
     }
 
@@ -245,8 +273,9 @@ public sealed record FrameMessage(
         double frameMs = System.Buffers.Binary.BinaryPrimitives.ReadDoubleLittleEndian(bytes[24..]);
         int rectCount = System.Buffers.Binary.BinaryPrimitives.ReadUInt16LittleEndian(bytes[32..]);
         int payloadLength = (int)System.Buffers.Binary.BinaryPrimitives.ReadUInt32LittleEndian(bytes[34..]);
+        int pcmCount = (int)System.Buffers.Binary.BinaryPrimitives.ReadUInt32LittleEndian(bytes[38..]);
 
-        int expected = HeaderBytes + (rectCount * RectBytes) + payloadLength;
+        int expected = HeaderBytes + (rectCount * RectBytes) + payloadLength + (pcmCount * PcmSampleBytes);
         if (bytes.Length != expected)
         {
             throw new InvalidDataException(
@@ -265,8 +294,17 @@ public sealed record FrameMessage(
             at += RectBytes;
         }
 
+        byte[] payload = bytes.Slice(at, payloadLength).ToArray();
+        at += payloadLength;
+
+        var pcm = ImmutableArray.CreateBuilder<short>(pcmCount * 2);
+        for (int index = 0; index < pcmCount * 2; index++)
+        {
+            pcm.Add(System.Buffers.Binary.BinaryPrimitives.ReadInt16LittleEndian(bytes[(at + (index * 2))..]));
+        }
+
         return new FrameMessage(
-            raster, columns, rows, frame, firstTick, frameMs, rects.ToImmutable(), bytes[at..].ToArray());
+            raster, columns, rows, frame, firstTick, frameMs, rects.ToImmutable(), payload, pcm.ToImmutable());
     }
 
     /// <summary>A frame's one-line account, for a log and for H4's failure message.</summary>
@@ -289,7 +327,7 @@ public sealed record FrameMessage(
             text.Append(']');
         }
 
-        text.Append($", {Payload.Length} B");
+        text.Append($", {Payload.Length} B, {PcmCount} sample(s)");
         return text.ToString();
     }
 }
@@ -318,11 +356,18 @@ public sealed class FrameWireEncoder
     public int LastPayloadBytes { get; private set; }
 
     /// <summary>
-    /// The message that carries <paramref name="rgba"/> from the last committed frame, or
-    /// <see langword="null"/> when nothing changed. <paramref name="full"/> asks for a rect covering the
-    /// whole raster (a new client, a raster change, a re-sync).
+    /// The message that carries <paramref name="rgba"/> from the last committed frame and
+    /// <paramref name="pcm"/> with it — or <see langword="null"/> when neither half has anything to say.
+    /// <paramref name="full"/> asks for a rect covering the whole raster (a new client, a raster change,
+    /// a re-sync).
     /// </summary>
-    public FrameMessage? Begin(FrameSurface surface, ReadOnlySpan<byte> rgba, bool full = false)
+    /// <remarks>
+    /// A still screen is no rectangle at all, and the machine's sound does not stop because the desktop
+    /// is idle: the message is still sent, with <c>rectCount = 0</c> and the PCM after it. The picture's
+    /// cost is then the header's 42 bytes, and the sound's is what it was.
+    /// </remarks>
+    public FrameMessage? Begin(
+        FrameSurface surface, ReadOnlySpan<byte> rgba, ReadOnlySpan<short> pcm = default, bool full = false)
     {
         int length = surface.PixelBytes;
         if (rgba.Length < length)
@@ -340,7 +385,7 @@ public sealed class FrameWireEncoder
             rects = ScreenDiff.Rects(_sent.AsSpan(0, _sentLength), rgba[..length], surface.Columns, surface.Rows);
         }
 
-        if (rects.IsEmpty)
+        if (rects.IsEmpty && pcm.IsEmpty)
         {
             return null;
         }
@@ -366,7 +411,7 @@ public sealed class FrameWireEncoder
 
         return new FrameMessage(
             surface.Raster, surface.Columns, surface.Rows, surface.Frame, surface.FirstTick, surface.FrameMs,
-            rects, bytes);
+            rects, bytes, pcm.IsEmpty ? default : ImmutableArray.Create(pcm.ToArray()));
     }
 
     /// <summary>Records <paramref name="rgba"/> as the frame the client now has. Call after a successful send.</summary>

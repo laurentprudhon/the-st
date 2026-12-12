@@ -114,14 +114,15 @@ is an ack with an `error` sentence, never a dropped message (§9).
 - **Sound rides with its picture.** `BlockResampler`'s output for frame N is sent with frame N (one frame of
   presentation latency, ADR 0018 §1).
 
-## 3.1 The frame message, as it landed (#231)
+## 3.1 The frame message, as it landed (#231, and version 2 with #233)
 
-One binary message a frame, little-endian, version 1, a fixed header and then the rectangles and one payload:
+One binary message a frame, little-endian, **version 2**, a fixed header and then the rectangles, one payload
+and the PCM:
 
 | bytes | field |
 |---|---|
 | 0–3 | `"TSTF"` — the magic; a page that does not see it refuses the message |
-| 4–5 | version (1) |
+| 4–5 | version (2) |
 | 6 | raster (0 colour, 1 mono) |
 | 7 | flags (0; reserved) |
 | 8–9, 10–11 | columns, rows of the raster |
@@ -130,13 +131,20 @@ One binary message a frame, little-endian, version 1, a fixed header and then th
 | 24–31 | the frame time the backend measured (f64, ms) |
 | 32–33 | rectangle count |
 | 34–37 | payload length |
-| 38… | the rectangles: `x`, `y`, `w`, `h`, four u16 each, in row order |
+| 38–41 | `pcmCount` — output samples, a stereo pair each (#233) |
+| 42… | the rectangles: `x`, `y`, `w`, `h`, four u16 each, in row order |
 | … | the payload: each rectangle's pixels, `w × h × 4` bytes, row-major, **no padding** — so one rectangle is one `ImageData` |
+| … | the PCM: `2 × pcmCount` 16-bit words, little-endian stereo, at the message's end |
 
-The payload carries only the rectangles' pixels, not the raster: a still screen sends nothing at all (the
-encoder answers no message), and a re-synchronised client is asked for one rect covering the raster. A
-rectangle is a run of rows that changed in the same columns (§3), which is what keeps a cursor move from
-costing a 954 240-byte message.
+The payload carries only the rectangles' pixels, not the raster: a still screen sends no rectangle, and a
+re-synchronised client is asked for one rect covering the raster. A rectangle is a run of rows that changed in
+the same columns (§3), which is what keeps a cursor move from costing a 954 240-byte message.
+
+**Version 2 is version 1 plus one field, and one state that is new.** `pcmCount = 0` is real — a paused machine,
+a frame whose block does not name the same frame — and a page refuses any version but its own, so the field's
+absence can never be guessed at. A still screen with a running machine is a message with **no rectangle and a
+full PCM**: the picture's half costs the 42-byte header, and the sound does not stop because the desktop is
+idle. The message is absent only when both halves are (§7).
 
 `format` is the pixels' format and its name is `rgba8`: R, G, B, A per pixel, a 4-bit channel ×17 (exact),
 alpha 255 (§3).
@@ -149,6 +157,9 @@ alpha 255 (§3).
   the pace; the page's refresh is the *presentation*, and on a 60 Hz display 0.832 frames a tick is one picture
   shown twice in six.
 - **The hand-off is a one-slot mailbox, latest wins.** A slow socket drops pictures and never stalls the machine.
+  Since #233 the block travels *in* that slot with its picture: one take is one frame's pixels and one frame's
+  PCM, so a pump can never resample the same block twice (a doubled tone) or a block from another frame (a
+  20 ms slip). A snapshot whose two halves do not name the same frame publishes no PCM.
 - **Pause** stops the timer; the page keeps the last committed picture and the projections answer for the
   current instant. **Step** runs one instruction; **run-ticks** runs a span. A 68000 view's cycle stepping (V2)
   is the same verb with a smaller span.
@@ -163,6 +174,14 @@ alpha 255 (§3).
   `check-host-reset` is the set.
 - **The status bar's frame time is the backend's own measurement**, against 20.032 ms, shipped with the frame it
   describes — never a number the page computes from its own clock.
+- **The page's session is per connection, and so is its resampler** (#233, the ticket's §2.3). The greeting, the
+  socket's extensions, the pointer's carried fractions and the **audio rate** are one page's facts, and a rate is
+  a property of one `AudioContext`: one `SeamSession` per connection, and the frame pump builds a
+  `BlockResampler` at that session's rate, re-created when the rate changes. Two pages at 44 100 and 48 000 in
+  one process are two steps and two counts — `check-audio`'s last row. What stays the process's is the machine,
+  the command set, the media spool (`#234`: one directory, whichever page uploads to it) and the *geometric*
+  projections' drawing area (`AvailableWidth`/`AvailableHeight`), which is the one shared reading two pages
+  still contend for: V1's page is one page per process, and a second one moves the first one's window.
 
 ## 5. The screen — the rule, as one function
 
@@ -232,12 +251,37 @@ faithfully), the mono picture Z × Z. `counts += Δhost / scale` with the fracti
   slider: the analog tail, ADR 0018 §2 — the program's own LMC volume still works beneath it) and ships the PCM.
 - Frame N's PCM plays with frame N's picture.
 
+Five rules, as #233 landed them: `PcmRing` in the Emulator states the first three, `BlockResampler` the fourth,
+and the shell's pump the fifth. `check-audio` grades all five headlessly, the page's transcription from the
+other side of the socket.
+
+1. **The ring's depth is one nominal frame plus one quantum, in output samples** — 960 + 128 = **1 088** at
+   48 000 Hz, 882 + 128 = **1 010** at 44 100. Not the block's 5 008 entries: those are 250 kHz entries, and a
+   ring sized from them would be five frames deep and 104 ms of latency (ADR 0018 §1 forbids the second frame).
+   A real colour frame is 962 samples at 48 000 (20.032 ms against the nominal 20.000), so the margin is 126 —
+   the quantum less the frame's two-sample excess. The depth is a **ceiling** for jitter, not a target
+   occupancy: production and consumption are the same rate, so a healthy ring sits where the quantum boundary
+   left it.
+2. **A starved ring is silence, counted, and never a stall.** The worklet writes zeros for the quantum it could
+   not fill, counts one underrun, and returns: it never blocks the audio thread on the socket, and the machine
+   never waits for either. (This is the page's half of a frame the mailbox replaced; the server's resampler
+   counts the other half, `Drops`.)
+3. **A page that fell behind drops the oldest samples** — exactly the overflow, no more — and counts one
+   overrun, so latency never grows past the depth. A full ring keeps the 126 samples it had not played yet.
+4. **The gain is applied once, in the Emulator, where a sample enters the resampler's ring.** Fed from
+   `CommandSet.Volume` (the seam's `volume` verb is the only writer), it is 1.0 at 100, 0.5 at 50, 0 at 0; the
+   page never scales a sample, and a host that scaled twice would be a 6 dB error that sounds fine.
+5. **The page re-hellos at its context's real rate** (`audioRate` becomes `context.sampleRate`) and the pump
+   rebuilds the resampler: the first hello's 48 000 is a guess, and the resampler is per connection (§4), so
+   nothing has to be shared for that to be true.
+
 ## 8. The page, V1
 
 Four regions, as the owner specified them: **the command bar** (power on/off, pause/restart, reset | colour or
 mono monitor, port 0, port 1 | volume); **the main area** (the screen scaled by §5, and the two drive selectors,
 each showing the inserted disk's name or empty); **the keyboard table**; **the status bar** (`the-st` version,
-1040 STE, TOS version, frame generation time against 20.032 ms, disk activity, track/sector).
+1040 STE, TOS version, frame generation time against 20.032 ms, **`audio N underrun(s) · ring N/1 088`** — the
+worklet's own reading of its ring (§7), disk activity, track/sector).
 
 `canvas` 2D with `imageSmoothingEnabled = false`, one `putImageData` per rect, one `drawImage` per integer zoom.
 No framework, no bundler, no dependency; the page's only library is the browser.

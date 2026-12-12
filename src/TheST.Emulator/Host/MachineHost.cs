@@ -334,16 +334,31 @@ public sealed class MachineHost : IDisposable
 
             Snapshot = snapshot;
             LastFrameMs = (Stopwatch.GetTimestamp() - started) * 1000.0 / Stopwatch.Frequency;
+
+            // **The block travels with the picture it plays with** (ADR 0018 §1). A snapshot whose two
+            // halves name different frames has no PCM to ship: resampling the block anyway would double
+            // one frame's tone (a paused machine publishes no picture) or slip 20 ms a frame (a mono
+            // boot's block is 3 507 entries against the raster's 5 008).
+            FrameBlock committed = snapshot.Block;
+            bool pcm = snapshot.NamesSameFrame && committed.Count > 0;
+
             var surface = new FrameSurface(
                 Raster: picture.Raster,
                 Columns: picture.Columns,
                 Rows: picture.Rows,
                 Frame: picture.Frames,
                 FirstTick: picture.FirstTick,
-                FrameMs: LastFrameMs);
+                FrameMs: LastFrameMs,
+                BlockEntries: pcm ? committed.Count : 0);
 
             Span<byte> target = Mailbox.Stage(surface.PixelBytes);
             RgbaFormat.Expand(picture.Span, target);
+
+            if (pcm)
+            {
+                committed.Span[..surface.BlockSamples].CopyTo(Mailbox.StageBlock(committed.Count));
+            }
+
             Mailbox.Publish(surface);
             return true;
         }
