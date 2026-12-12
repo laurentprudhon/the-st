@@ -24,6 +24,7 @@ using System.Security.Cryptography;
 using System.Text;
 using Microsoft.AspNetCore.Http;
 using Microsoft.Extensions.FileProviders;
+using TheST.Emulator.Audio;
 using TheST.Emulator.Host;
 using TheST.Emulator.Input;
 using TheST.Emulator.Seam;
@@ -76,7 +77,6 @@ internal static class Program
         var projections = new ProjectionSource(
             host, new MachineIdentity(version, "1040 STE", Path.GetFileName(options.Image)));
         var commands = new CommandSet(host, projections, rom);
-        var session = new SeamSession(host, projections, commands);
 
         if (options.Layouts is { } layoutsPath && File.Exists(layoutsPath))
         {
@@ -174,7 +174,13 @@ internal static class Program
             }
 
             var id = Guid.NewGuid();
-            var client = new Client(id, context, token);
+
+            // **One session per connection** (#233, `design/host-layer.md` §4). The greeting, the
+            // socket's extensions, the pointer's carried fractions and the audio rate are the page's
+            // own facts, and a rate belongs to one page's `AudioContext`: two pages at 44 100 and
+            // 48 000 sharing one session would share one resampler's step.
+            var session = new SeamSession(host, projections, commands);
+            var client = new Client(id, context, token, session);
             if (!clients.TryAdd(id, client))
             {
                 context.Response.StatusCode = StatusCodes.Status503ServiceUnavailable;
@@ -183,7 +189,7 @@ internal static class Program
 
             try
             {
-                await RunClientAsync(client, host, projections, session);
+                await RunClientAsync(client, host, session, commands);
             }
             finally
             {
@@ -280,7 +286,7 @@ internal static class Program
         }
     }
 
-    static async Task RunClientAsync(Client client, MachineHost host, ProjectionSource projections, SeamSession session)
+    static async Task RunClientAsync(Client client, MachineHost host, SeamSession session, CommandSet commands)
     {
         await client.AcceptAsync();
         if (client.Socket is null)
@@ -290,7 +296,7 @@ internal static class Program
 
         // The pump sends what the machine publishes; the request loop answers what the page asks. Both
         // write to one socket, so both take the send lock.
-        Task pump = PumpAsync(client, host);
+        Task pump = PumpAsync(client, host, session, commands);
         var buffer = new byte[64 * 1024];
         var text = new MemoryStream();
 
@@ -371,21 +377,62 @@ internal static class Program
         }
     }
 
-    static async Task PumpAsync(Client client, MachineHost host)
+    /// <summary>
+    /// <para>The frame pump — one page's half of the run loop: it takes the newest frame from the mailbox,
+    /// resamples that frame's block at <b>this page's</b> rate, applies the master gain and sends the
+    /// picture and the PCM as one message.</para>
+    ///
+    /// <para><b>One resampler per connection, built at the hello's rate</b> (`design/host-layer.md` §4,
+    /// §7). The page's rate is a fact about its <c>AudioContext</c>, so it arrives with the hello and can
+    /// arrive twice — the first is a guess (`48 000`), the second the context's own after the first
+    /// gesture — and a new rate re-creates the resampler: "a reconnect costs one click". Nothing here
+    /// waits for the socket, for the ring or for the machine: no PCM is better than a stalled picture,
+    /// and the machine never waits for either.</para>
+    ///
+    /// <para><b>The gain is fed from the seam's own writer.</b> <c>CommandSet.Volume</c> is set by the
+    /// <c>volume</c> verb and read here once a frame, so the slider has one owner and the page never
+    /// scales a sample (ADR 0018 §2).</para>
+    /// </summary>
+    static async Task PumpAsync(Client client, MachineHost host, SeamSession session, CommandSet commands)
     {
         byte[] buffer = new byte[1_536 * 1_024];
+        short[] block = new short[8_192 * BlockResampler.ChannelCount];
+        short[] pcm = new short[2_048 * BlockResampler.ChannelCount];
         var encoder = new FrameWireEncoder();
+        BlockResampler? resampler = null;
+        long resampled = 0;
         try
         {
             while (!client.Cancellation.IsCancellationRequested)
             {
                 await client.WaitForFrameAsync();
-                if (!host.Mailbox.TryTake(buffer, out FrameSurface surface))
+                if (!host.Mailbox.TryTake(buffer, block, out FrameSurface surface))
                 {
                     continue;
                 }
 
-                FrameMessage? message = encoder.Begin(surface, buffer.AsSpan(0, surface.PixelBytes), full: !encoder.HasSent);
+                int rate = session.AudioRate;
+                if (rate > 0 && (resampler is null || resampler.HostRate != rate))
+                {
+                    resampler = new BlockResampler(rate);
+                    resampled = 0;
+                    Console.WriteLine($"  sound     the page is at {rate} Hz — the resampler is this connection's");
+                }
+
+                ReadOnlySpan<short> frame = default;
+                if (resampler is not null && surface.BlockEntries > 0)
+                {
+                    resampler.Gain = commands.Volume / 100f;
+                    resampler.Push(
+                        surface.FirstTick, block.AsSpan(0, surface.BlockSamples), surface.BlockEntries);
+
+                    int taken = resampler.Take(pcm);
+                    frame = pcm.AsSpan(0, taken * BlockResampler.ChannelCount);
+                    resampled += taken;
+                }
+
+                FrameMessage? message = encoder.Begin(
+                    surface, buffer.AsSpan(0, surface.PixelBytes), frame, full: !encoder.HasSent);
                 if (message is null)
                 {
                     continue;
@@ -402,6 +449,17 @@ internal static class Program
         catch (Exception failure)
         {
             Console.WriteLine($"  pump      the frame pump threw: {failure.GetType().Name}: {failure.Message}");
+        }
+        finally
+        {
+            if (resampler is not null)
+            {
+                // A slow page is a counted event on the server's side too: the resampler names the drop
+                // it made, and the worklet's own underruns are the other end of the same cause.
+                Console.WriteLine(
+                    $"  sound     the page's resampler: {resampled:N0} sample(s) sent, " +
+                    $"{resampler.Drops:N0} drop(s), {resampler.DroppedSamples:N0} sample(s) dropped");
+            }
         }
     }
 
@@ -441,7 +499,7 @@ internal static class Program
     }
 }
 
-/// <summary>One page: its socket, its frame signal and the lock both writers take.</summary>
+/// <summary>One page: its socket, its seam session, its frame signal and the lock both writers take.</summary>
 internal sealed class Client : IDisposable
 {
     readonly HttpContext _context;
@@ -450,14 +508,23 @@ internal sealed class Client : IDisposable
     readonly SemaphoreSlim _frame = new(0, 1);
     readonly CancellationTokenSource _stopping = new();
 
-    internal Client(Guid id, HttpContext context, string token)
+    internal Client(Guid id, HttpContext context, string token, SeamSession session)
     {
         Id = id;
         _context = context;
         _token = token;
+        Session = session;
     }
 
     internal Guid Id { get; }
+
+    /// <summary>
+    /// This page's own seam — one per connection (#233): its greeting, its socket's extensions, its
+    /// pointer fractions and its audio rate. The machine, the projections and the command set are the
+    /// process's; the page's facts are not.
+    /// </summary>
+    internal SeamSession Session { get; }
+
     internal WebSocket? Socket { get; private set; }
     internal bool Greeted { get; set; }
     internal CancellationToken Cancellation => _stopping.Token;
