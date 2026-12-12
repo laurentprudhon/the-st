@@ -2,12 +2,15 @@
 // check-spool — #234 (`design/host-layer.md` §9): the store's directory, the upload across the
 // seam, the two verbs, and the write-back that lands in the spool and nowhere else.
 //
-// Four things are under test, and three of them are the seam's:
+// Five things are under test, and four of them are the seam's:
 //
 //   1. the spool's identity — an upload is named by its content, so the same file twice is one
 //      entry, and a file whose bytes identify as nothing is a listed row with the loader's sentence;
 //   2. the upload — base64 chunks through `SeamSession.Receive`, bounded (an over-large total, an
 //      out-of-order chunk and a completed id are refused with their sentences, never dropped);
+//   2b. the door's bound — **the format the first chunk names decides it** (#267): a 1 848 556-byte
+//      Pasti image spools and mounts, and a raw sector image past the geometry table is refused by
+//      the geometry's own sentence, not a generic one;
 //   3. the listing and the two verbs — `store` as a projection, `disk-insert` and `disk-eject`
 //      answering the drive's own `drive-views`, and refusals that name the drive or the entry;
 //   4. the mount's write-back — a guest's Write Sector through the real FDC, the eject's flush, and
@@ -21,6 +24,7 @@
 // ============================================================================================
 
 using System.Text.Json;
+using TheST.Emulator.Audio;
 using TheST.Emulator.Host;
 using TheST.Emulator.Media;
 using TheST.Emulator.Seam;
@@ -60,6 +64,7 @@ internal static class SpoolChecks
 
         Identity();
         Upload();
+        Bounds();
         Verbs();
         WriteBack();
         NoPathIsNamed();
@@ -193,9 +198,12 @@ internal static class SpoolChecks
             "a chunk out of order is refused with the offset it arrived at",
             outOfOrder.Error ?? "not refused");
 
-        SeamText tooLarge = world.Upload(3, "huge.st", 0, SpoolStore.MaxImageBytes + 1, [0x00]);
-        Check(tooLarge.Error is not null && tooLarge.Error.Contains("more than any image", StringComparison.Ordinal),
-            "a total above the loader's largest image is refused by name",
+        // A raw sector image carries no magic, so its bound is the geometry table's: 1 548 288 is the
+        // largest row, and 1 600 000 bytes of `.st` matches none (#267's negative).
+        SeamText tooLarge = world.Upload(3, "huge.st", 0, 1_600_000, new byte[DataBytes]);
+        Check(tooLarge.Error is not null
+              && tooLarge.Error.Contains("the geometry table's largest sector image", StringComparison.Ordinal),
+            "a 1 600 000-byte raw sector image is refused by the geometry table's sentence — the bound is the format's",
             tooLarge.Error ?? "not refused");
 
         SeamText duplicate = world.Upload(id, "My Disk.st", 0, image.Length, image.AsSpan(0, SpoolStore.ChunkBytes).ToArray());
@@ -206,6 +214,48 @@ internal static class SpoolChecks
         Check(Directory.GetFiles(world.Folder, "*.part").Length == 0,
             "no partial file is left behind: an upload is atomic or it is nothing",
             $"{Directory.GetFiles(world.Folder, "*.part").Length} .part file(s)");
+
+        Console.WriteLine();
+    }
+
+    // =========================================================================================
+    // 2b. The door's bound belongs to the format (#267): a real 1.85 MB Pasti image spools.
+    // =========================================================================================
+    static void Bounds()
+    {
+        Console.WriteLine("The door's bound — the format the first chunk names decides it (#267)");
+
+        using var world = new World(Folder("bounds"));
+
+        SeamText listing = world.Ask("store");
+        long max = Number(listing.Value, "maxBytes");
+        long st = Format(listing.Value, "st");
+        long stx = Format(listing.Value, "stx");
+        long msa = Format(listing.Value, "msa");
+        long dim = Format(listing.Value, "dim");
+        long stt = Format(listing.Value, "stt");
+
+        Check(st == 1_548_288 && stx == 3_147_664 && msa == 1_603_594 && dim == 1_603_616 && stt == 3_776_790
+              && max == 3_776_790,
+            "the store projection answers each format's own largest legal file, and the outermost ceiling beside them",
+            $"maxBytes {max}; st {st}, stx {stx}, msa {msa}, dim {dim}, stt {stt}");
+
+        // The owner's Lethal Xcess disk 1 is 1 848 556 bytes — a legal Pasti layout, bigger than any raw
+        // image, and refused at 1 548 288 before #267.
+        byte[] disk = StxLiteral(1_848_556);
+        SpoolEntry entry = world.UploadWhole(disk, "Lethal_Xcess_Disk_1.STX");
+
+        Check(entry.Bytes == disk.Length && entry.Format == "stx"
+              && entry.Handle.EndsWith(".stx", StringComparison.Ordinal),
+            "a 1 848 556-byte Pasti image spools — one raw number refused it before #267",
+            $"{entry.Bytes:N0} bytes, handle {entry.Handle}");
+
+        LoadedImage mounted = DiskImageLoader.Open(entry.Path);
+        ImageGeometry geometry = mounted.Info.Geometry;
+        Check(mounted.Info.Format == ImageFormat.Stx && geometry.Tracks == 84 && geometry.Sides == 2
+              && geometry.SectorsPerTrack == 18,
+            "and the spooled container mounts: the loader assembles the 84 × 2 × 18 track layout",
+            $"{mounted.Info.Format}, {geometry.Tracks} × {geometry.Sides} × {geometry.SectorsPerTrack}");
 
         Console.WriteLine();
     }
@@ -244,6 +294,30 @@ internal static class SpoolChecks
         Check(bothDrives.Error is not null && bothDrives.Error.Contains("is in drive 0", StringComparison.Ordinal),
             "the same entry cannot sit in two drives at once — one file, one store",
             bothDrives.Error ?? "accepted twice");
+
+        // The case's drive lamp (#268): `drive-views` carries `motorOn` — the field the page lights A's
+        // lens from — and it is the same drive motion #255's detector turns into `motor-on`/`motor-off`.
+        // One ask at each edge: lit while the spindle turns, dark when it lets go.
+        var machine = world.Host.Machine!;
+        var detector = new DriveSoundDetector();
+        DriveSoundEvent[] heard = new DriveSoundEvent[3];
+
+        detector.Observe(0, Motion(machine, 0), heard);                    // the baseline: a disk in, stopped
+        machine.Disk.Drive(0).Motor(machine.Engine.MachineTime, on: true);
+        JsonElement spinning = Drive(world.Ask("drive-views").Value, 0);
+        int onHeard = detector.Observe(0, Motion(machine, 0), heard);
+        string onName = onHeard > 0 ? heard[0].Name : "silence";
+
+        machine.Disk.Drive(0).Motor(machine.Engine.MachineTime, on: false);
+        JsonElement stopped = Drive(world.Ask("drive-views").Value, 0);
+        int offHeard = detector.Observe(0, Motion(machine, 0), heard);
+        string offName = offHeard > 0 ? heard[0].Name : "silence";
+
+        Check(spinning.GetProperty("motorOn").GetBoolean() && onName == "motor-on"
+              && !stopped.GetProperty("motorOn").GetBoolean() && offName == "motor-off",
+            "the lamp's input is lit in `drive-views` at the frame #255's detector hears `motor-on`, and dark at `motor-off`",
+            $"on: projection motorOn {spinning.GetProperty("motorOn")}, detector '{onName}'; " +
+            $"off: projection motorOn {stopped.GetProperty("motorOn")}, detector '{offName}'");
 
         SeamText ejected = world.Command("disk-eject", "0");
         JsonElement gone = Drive(ejected.Value, 0);
@@ -573,6 +647,113 @@ internal static class SpoolChecks
         return bytes;
     }
 
+    /// <summary>
+    /// A <c>.stx</c> of exactly <paramref name="bytes"/>: 84 tracks × 2 sides, 18 sectors a track, in
+    /// Pasti's <b>simple</b> shape — a 16-byte record header then the sectors' payloads, no descriptors —
+    /// with the file's slack inside the records' declared sizes. A legal layout the reader assembles
+    /// (#267's own trap: a header over zeros is accepted and would grade nothing).
+    /// </summary>
+    static byte[] StxLiteral(long bytes)
+    {
+        const int Tracks = 84;
+        const int Sides = 2;
+        const int Spt = 18;
+        const int Records = Tracks * Sides;
+        const int RecordBase = 16 + (Spt * DataBytes);
+
+        long slack = bytes - (16 + ((long)Records * RecordBase));
+        if (slack < 0)
+        {
+            throw new ArgumentOutOfRangeException(nameof(bytes),
+                $"a {bytes:N0}-byte .stx is shorter than its own {Records} records ({16 + ((long)Records * RecordBase):N0})");
+        }
+
+        var file = new byte[bytes];
+        "RSY\0"u8.CopyTo(file);
+        file[4] = 3;                                   // version 3, the only one the reader takes
+        file[6] = (byte)'t';                           // the imaging tool
+        file[10] = (byte)Records;                      // the track count
+        file[11] = 2;                                  // the revision
+
+        int at = 16;
+        for (int index = 0; index < Records; index++)
+        {
+            int extra = (int)(slack / (Records - index));   // the slack, spread over the records
+            slack -= extra;
+
+            int track = index / Sides;
+            int side = index % Sides;
+            int size = RecordBase + extra;
+
+            Put32(file, at, (uint)size);                    // the record's declared size
+            Put32(file, at + 4, 0);                         // no fuzzy mask
+            Put16(file, at + 8, Spt);                       // sectors a track
+            Put16(file, at + 10, 0);                        // flags: a simple track, no image
+            Put16(file, at + 12, DiskFormat.HighDensityLength);
+            file[at + 14] = (byte)(track | (side << 7));    // the track number and the side bit
+            file[at + 15] = 0;                              // the record type
+
+            int data = at + 16;
+            for (int sector = 1; sector <= Spt; sector++)
+            {
+                for (int byteIndex = 0; byteIndex < DataBytes; byteIndex++)
+                {
+                    file[data + ((sector - 1) * DataBytes) + byteIndex] =
+                        (byte)((track * 37) + (side * 11) + (sector * 7) + byteIndex);
+                }
+            }
+
+            at += size;
+        }
+
+        return file;
+    }
+
+    static void Put32(byte[] bytes, int at, uint value)
+    {
+        bytes[at] = (byte)value;
+        bytes[at + 1] = (byte)(value >> 8);
+        bytes[at + 2] = (byte)(value >> 16);
+        bytes[at + 3] = (byte)(value >> 24);
+    }
+
+    static void Put16(byte[] bytes, int at, int value)
+    {
+        bytes[at] = (byte)value;
+        bytes[at + 1] = (byte)(value >> 8);
+    }
+
+    /// <summary>One number of the store projection's answer, or -1 when it is absent.</summary>
+    static long Number(string? value, string member)
+    {
+        if (value is null)
+        {
+            return -1;
+        }
+
+        using JsonDocument document = JsonDocument.Parse(value);
+        return document.RootElement.TryGetProperty(member, out JsonElement element)
+               && element.ValueKind == JsonValueKind.Number
+            ? element.GetInt64()
+            : -1;
+    }
+
+    /// <summary>One format's bound in the store projection's <c>byFormat</c> table, or -1 when absent.</summary>
+    static long Format(string? value, string format)
+    {
+        if (value is null)
+        {
+            return -1;
+        }
+
+        using JsonDocument document = JsonDocument.Parse(value);
+        return document.RootElement.TryGetProperty("byFormat", out JsonElement table)
+               && table.TryGetProperty(format, out JsonElement element)
+               && element.ValueKind == JsonValueKind.Number
+            ? element.GetInt64()
+            : -1;
+    }
+
     static JsonElement[] Entries(string? value)
     {
         if (value is null)
@@ -591,6 +772,13 @@ internal static class SpoolChecks
 
     static string Hex(byte[] bytes, int at) =>
         string.Join(' ', bytes.Skip(at).Take(8).Select(value => value.ToString("x2")));
+
+    /// <summary>The drive motion the host publishes — the three fields the detector and the projection both read.</summary>
+    static DriveMotion Motion(TheST.Machine.Machine machine, int index)
+    {
+        var view = machine.Disk.Drive(index).View(machine.Engine.MachineTime);
+        return new DriveMotion(view.Snapshot.Present, view.Snapshot.MotorOn, view.Snapshot.Track);
+    }
 
     static JsonElement Drive(string? value, int index)
     {

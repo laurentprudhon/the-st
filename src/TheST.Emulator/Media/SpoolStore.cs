@@ -41,7 +41,10 @@ public sealed record SpoolEntry(
 /// <para><b>One teachable rule: an upload is bounded, atomic and named by its content.</b> The bytes
 /// accumulate in <c>upload-&lt;id&gt;.part</c>, the last chunk identifies them, and the file is renamed
 /// to <c>&lt;hash&gt;.&lt;ext&gt;</c> — so an interrupted console never leaves the store half-listing an
-/// image, and the same file uploaded twice is one entry.</para>
+/// image, and the same file uploaded twice is one entry. <b>The bound is the format's own</b>: the
+/// first chunk's bytes name the container and each container's largest legal file answers the door
+/// (<see cref="DiskImageLoader.MaxBytesFor"/>, #267), because one number for all five refused a real
+/// 1.85 MB Pasti image.</para>
 ///
 /// <para><b>The format is the bytes'</b> (<see cref="DiskImageLoader.Identify"/>): an <c>.msa</c>
 /// renamed <c>.st</c> is spooled as an <c>.msa</c>, and a file whose bytes identify as nothing is a
@@ -57,8 +60,12 @@ public sealed class SpoolStore
     /// <summary>48 KiB of bytes a chunk — 64 KiB of base64, one text frame.</summary>
     public const int ChunkBytes = 48 * 1024;
 
-    /// <summary>The largest image the loader's size table allows: a bound, not a policy.</summary>
-    public static readonly int MaxImageBytes = (int)DiskImageLoader.SizeTable.Max(row => row.Bytes);
+    /// <summary>
+    /// The largest raw sector image — <see cref="DiskImageLoader.MaxSectorImageBytes"/>, the geometry
+    /// table's own maximum. <b>A container's bound is its own</b> (<see cref="DiskImageLoader.MaxBytesFor"/>,
+    /// #267): this number answers for a <c>.st</c>, which is its length and nothing else.
+    /// </summary>
+    public static readonly int MaxImageBytes = DiskImageLoader.MaxSectorImageBytes;
 
     /// <summary>The sidecar's own name: the display names, and nothing about a medium.</summary>
     const string NamesFile = "spool.json";
@@ -225,10 +232,28 @@ public sealed class SpoolStore
             return UploadAnswer.Refuse(id, 0, $"upload: total must be a positive byte count, not {total}");
         }
 
-        if (total > MaxImageBytes)
+        byte[] chunk;
+        try
         {
-            return UploadAnswer.Refuse(id, 0,
-                $"upload: {total} bytes is more than any image the loader takes ({MaxImageBytes})");
+            chunk = data is null ? [] : Convert.FromBase64String(data);
+        }
+        catch (FormatException)
+        {
+            return UploadAnswer.Refuse(id, 0, "upload: the chunk is not base64");
+        }
+
+        // **The bound belongs to the format** (#267): the first chunk's own bytes name the container,
+        // and each container's largest legal file is its own. A head that names none is a raw sector
+        // image — a `.st` carries no magic — so it keeps the geometry table's bound. One number for
+        // all five is what refused a real 1.85 MB Pasti image.
+        if (offset == 0)
+        {
+            ImageFormat? named = DiskImageLoader.Sniff(chunk);
+            int bound = DiskImageLoader.MaxBytesFor(chunk);
+            if (total > bound)
+            {
+                return UploadAnswer.Refuse(id, 0, DiskImageLoader.BoundSentence(named, total, bound));
+            }
         }
 
         if (_completed.Contains(id))
@@ -267,16 +292,6 @@ public sealed class SpoolStore
             Refuse(upload);
             return UploadAnswer.Refuse(id, upload.Received,
                 $"upload: id {id} holds {upload.Received} bytes; the chunk at offset {offset} is out of order");
-        }
-
-        byte[] chunk;
-        try
-        {
-            chunk = data is null ? [] : Convert.FromBase64String(data);
-        }
-        catch (FormatException)
-        {
-            return UploadAnswer.Refuse(id, upload.Received, "upload: the chunk is not base64");
         }
 
         if (upload.Received + chunk.Length > total)

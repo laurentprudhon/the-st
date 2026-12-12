@@ -21,6 +21,16 @@
   <header id="command-bar">
     <span class="brand">the-st</span>
     <span id="state" class="state" data-state="off">off</span>
+    <!--
+      The case's three lenses (#268), in the case's own order: power front left, the two drives mid
+      right. The page draws a state, never a colour of its own — on/off comes from `status.power` and
+      `drive-views.drives[].motorOn`, and the colours are `style.css`'s one table.
+    -->
+    <span class="lamps" title="the case's lenses: power, drive A, drive B">
+      <span class="lamp" data-lamp="power" title="power"></span>
+      <span class="lamp" data-lamp="a" title="drive A"></span>
+      <span class="lamp" data-lamp="b" title="drive B"></span>
+    </span>
     <button id="power-toggle" data-command="power" data-arg="on" title="power the machine on or off">power on</button>
     <button id="pause-toggle" data-command="pause" title="hold the machine, or release it" disabled>pause</button>
     <button data-command="reset" title="the machine's own /RESET: a warm reset, RAM kept">reset</button>

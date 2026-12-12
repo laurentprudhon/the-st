@@ -203,7 +203,10 @@ public sealed class DiskDrive : IDiskDrive
     /// <summary><c>TR00</c>: the carriage is at track 0. A level, so the 2.8 ms sensor lag is not modelled.</summary>
     public bool Track0 => _track == 0;
 
-    /// <summary><c>WPRT</c>: the tab. False when there is no disk (the pin is undriven).</summary>
+    /// <summary>
+    /// <c>WPRT</c>: the tab. False when there is no disk — the *tab* is absent — while the pin itself
+    /// reads high, which the FDC's Type I status carries (that level is EmuTOS's media-change line, #266).
+    /// </summary>
     public bool WriteProtected => _media is { WriteProtected: true };
 
     /// <summary>The reachable position: the profile's 81, raised to the media's 83 when it declares it (§2.4).</summary>
