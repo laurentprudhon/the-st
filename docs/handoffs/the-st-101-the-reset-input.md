@@ -10,10 +10,10 @@ are now **`719611a3…` / `17fb76c0…`** (colour, desktop 786) and **`d24dd09b�
 `boot --frames 800` on `0bd14fe` reads `363fad88…` / `bc6bc2cc…` at desktop 786. The numbers quoted below are
 `#101`'s own tree — an unmoved pair there is the ticket's evidence, not the current bar.
 
-**Next sittings: `#213` and `#214`** — the two rows this ticket left without a receiver, and the two briefs that
-exist for them: `docs/handoffs/the-st-213-the-fdcs-reset-input.md` (a build: `FDC_Reset(false)`'s content and the
-entry point the tree lacks) and `docs/handoffs/the-st-214-the-ikbds-reset-input.md` (a decision: what
-`IKBD_Reset(false)` means on a firmware transcription).
+**Next sitting: none in this line** — `#213` (the FDC's and the disk DMA's reset input) and `#214` (the
+IKBD's) are both **closed**, so §5.1's table has no row left without a receiver. What remains of the residue
+is two readings, not code: the blitter's `XRESET` (a crop of the reset network) and the ACIA's (closed: the
+package has no pin).
 
 ## 1. What the tree hands you
 
@@ -32,13 +32,15 @@ entry point the tree lacks) and `docs/handoffs/the-st-214-the-ikbds-reset-input.
 
 ## 2. The residue, and whose ticket each piece is
 
-- **U301 FDC and U300 DMA controller** — `FDC_Reset(false)`'s content is `documented` (CR 0, STR 0, SR 1,
-  step direction 1, the command state null, the interrupt cleared, the index pulses lost, DMA status 1 and
-  mode 0; TR/DR kept on a warm reset), and the tree has no entry point for either, so giving them one is a
-  **new mechanism**: its own ticket, **#213**. §5.1's FDC and DMA rows carry the content.
-- **The IKBD (6301, behind U201)** — `IKBD_Reset(false)` clears the SCI and enters the boot ROM with the clock
-  RAM kept; `Controllers` keeps its command buffer and its matrix across the instruction today. Its own
-  ticket, **#214**; §5.1's last row.
+- **U301 FDC and U300 DMA controller** — **landed, `#213`** (`Floppy.ResetRegisters`, the pin on the idle
+  loop's wait and on `SettleAt`, `Disk.ResetTransfer` through the `IFdcSignals` seam). `FDC_Reset(false)`'s
+  content is modelled warm — CR 0, SR 1, the command state null, the interrupt cleared at the edge, TR/DR
+  kept — and the DMA's status-1/mode-0 clear is recorded as **the reference's, not the pin's**: U300's symbol
+  has no reset input. §5.1's FDC and U300 rows carry the content and the authority.
+- **The IKBD (6301, behind U201)** — **landed, `#214`** (`Controllers.ResetKeyboard` / `BootRom`, shared with
+  the host's `$80 $01` command): `IKBD_Reset(false)` enters the boot ROM with the clock RAM kept — the six BCD
+  cells survive, the walk restarts at column 1, `$F1` is offered at the edge and the ACIA drops it while
+  unprogrammed. §5.1's last row.
 - **The blitter's `XRESET`** — a `read`: the pad ring carries it, the reference emulator does not reset the
   part, and a crop of the reset network settles which is the board's. Not code.
 - **The PSG's cleared latches (P6)** and **the LMC's warm reset (P9)** — still `open`/declared in §6; nothing

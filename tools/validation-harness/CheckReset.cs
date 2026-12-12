@@ -28,13 +28,16 @@
 //   the level       the subscriber's rule, executable: the pin answers *the level at the chip's
 //                   clock*, true inside the hold and false after the release, so a chip woken on
 //                   a record must read `ValueAt(…)` rather than the record's carried value;
-//   the receivers   the two parts that take the pin as a register file — the MFP and the PSG — clear on
+//   the receivers   the parts that take the pin as a register file — the MFP and the PSG — clear on
 //                   the asserting edge and on nothing else: a register written before the assert is
 //                   gone (`VR`, `R0`), one written *inside* the hold survives the release, and two
 //                   records cost one clear. The System Control Unit clears `SYNCSEL` at the edge too
-//                   (the board routes the pin to U400), and the Shifter's `$FF8260` is the row that
-//                   does **not** clear — the part has no reset pin. A program with no `RESET` clears
-//                   nothing at all: the edge rule, counted, and the routing, witnessed;
+//                   (the board routes the pin to U400); the FDC clears its command state and INTRQ and
+//                   keeps TR/DR (`FDC_Reset(false)`'s warm content, #213), the disk DMA's mode and
+//                   count following on the reference's authority (U300 has no pin); and the Shifter's
+//                   `$FF8260` is the row that does **not** clear — the part has no reset pin. A
+//                   program with no `RESET` clears nothing at all: the edge rule, counted, and the
+//                   routing, witnessed;
 //   the keyboard    #214: the IKBD takes the pin too. A command byte on the wire when the edge lands
 //                   never arrives (and lands without a `RESET` in the program), the six clock cells
 //                   written before the edge survive it (`IKBD_Reset(false)` keeps the RAM), a byte
@@ -211,7 +214,117 @@ internal static class ResetChecks
             "a PSG write inside the hold survives the release — the DMA block and the LMC are never behind the pin",
             $"written at {asserted + 100}, R0 ${psgInside.Machine.Sound.Psg(0):X2} at 2000, Resets {psgInside.Machine.Sound.Resets}");
 
-        // (d) the System Control Unit: `SYNCSEL` goes back to 0 at the edge — the one video register the
+        // (e) the FDC (U301): the board's net reaches its `MR` (pin 13), and `FDC_Reset(false)` is the
+        //     content — CR 0, the command state null, SR 1, the interrupt cleared, the index pulses lost
+        //     through the motor, and **TR and DR kept**, which is what makes the reset warm (#213). A
+        //     Read Sector on an empty drive holds BUSY for ever (no index, no completion): the edge is
+        //     the only thing that clears it, so the row cannot pass by the command ending on its own.
+        var fdc = new CodeBench(0x4E70, 0x4E72, 0x2700);
+        fdc.Run(0);
+        fdc.Machine.Disk.Fdc.Register(Floppy.CommandRegister, 0x80, isWrite: true, instant: 8);
+        fdc.Run(asserted - 8);
+        bool busyBefore = fdc.Machine.Disk.Fdc.Running;
+        fdc.Run(2_000);
+
+        Check(busyBefore && !fdc.Machine.Disk.Fdc.Running && fdc.Machine.Disk.Fdc.Resets == 1,
+            "the FDC's `/RESET` clears the command state — a Read Sector BUSY before the edge is idle after it",
+            $"BUSY before {busyBefore}, after {fdc.Machine.Disk.Fdc.Running}, Resets {fdc.Machine.Disk.Fdc.Resets}");
+
+        // (f) and the reset is the **warm** one: `FDC_Reset(true)` would clear TR and DR, `false` keeps
+        //     them — the row a model that clears everything anyway cannot pass. SR is the one register the
+        //     reference does set (to 1, verified on a real STF).
+        var warm = new CodeBench(0x4E70, 0x4E72, 0x2700);
+        warm.Run(0);
+        warm.Machine.Disk.Fdc.Register(Floppy.TrackRegisterIndex, 42, isWrite: true, instant: 8);
+        warm.Machine.Disk.Fdc.Register(Floppy.DataRegister, 0x05, isWrite: true, instant: 8);
+        warm.Run(2_000);
+        ushort dataRegister = warm.Machine.Disk.Fdc.Register(Floppy.DataRegister, 0, isWrite: false, instant: 2_000);
+
+        Check(warm.Machine.Disk.Fdc.TrackRegister == 42 && dataRegister == 0x05
+              && warm.Machine.Disk.Fdc.SectorRegister == 1,
+            "TR and DR written before the edge survive it — `FDC_Reset(false)` is the warm reset — and SR is 1",
+            $"TR {warm.Machine.Disk.Fdc.TrackRegister}, DR ${dataRegister:X2}, SR {warm.Machine.Disk.Fdc.SectorRegister}");
+
+        // (g) a command written *inside* the 496-tick hold is not cleared by the release: it is the
+        //     asserting record that clears, and it has already gone by.
+        var heldFdc = new CodeBench(0x4E70, 0x4E72, 0x2700);
+        heldFdc.Run(asserted + 100);
+        heldFdc.Machine.Disk.Fdc.Register(Floppy.CommandRegister, 0x80, isWrite: true, instant: asserted + 100);
+        heldFdc.Run(2_000);
+
+        Check(heldFdc.Machine.Disk.Fdc.Resets == 1 && heldFdc.Machine.Disk.Fdc.Running,
+            "a command written inside the hold survives the release — the hold is a level, not an edge",
+            $"written at {asserted + 100}, Resets {heldFdc.Machine.Disk.Fdc.Resets}, BUSY {heldFdc.Machine.Disk.Fdc.Running}");
+
+        // (h) a command **suspended** in its own spin-up is cancelled at the edge, not at the end it was
+        //     waiting for. This is the row that puts the subscription on the command's own wait: with
+        //     media in the drive a Restore's six revolutions are a SettleAt, and the pin has to reach it.
+        //     The motor is STR's bit 7 (`FDC.STR = 0`), and dropping it is how the index pulses are lost.
+        var spindle = new CodeBench(0x4E70, 0x4E72, 0x2700);
+        spindle.Machine.Disk.Drive(0).Insert(DiskMedia.Formatted(), 0);
+        spindle.Run(0);
+        spindle.Machine.Sound.Register(0x00, 0x07, isWrite: true, instant: 8);   // select R7
+        spindle.Machine.Sound.Register(0x02, 0xFF, isWrite: true, instant: 8);   // port A = output
+        spindle.Machine.Sound.Register(0x00, 0x0E, isWrite: true, instant: 8);   // select R14
+        spindle.Machine.Sound.Register(0x02, 0xBC, isWrite: true, instant: 8);   // drive A, side 0
+        spindle.Machine.Disk.Register(0x00, 0x00, isWrite: true, instant: 8);    // Restore, h = 0 — six revolutions
+        spindle.Run(asserted - 8);
+        bool spinning = spindle.Machine.Disk.Fdc.Running
+            && (spindle.Machine.Disk.Fdc.Status(asserted - 8) & FdcStatus.MotorOn) != 0;
+        spindle.Run(2_000);
+        bool idleAfter = !spindle.Machine.Disk.Fdc.Running;
+
+        // Past the six revolutions the spin-up would have ended at (38 400 008): a command that was only
+        // *paused* by the clear would resume there and complete — raising INTRQ and stepping the head.
+        // The coroutine has to have been stopped, not just covered up.
+        spindle.Run(40_000_000);
+
+        Check(spinning && idleAfter && !spindle.Machine.Disk.Fdc.Running
+              && (spindle.Machine.Disk.Fdc.Status(2_000) & FdcStatus.MotorOn) == 0
+              && spindle.Machine.Disk.Fdc.Interrupts == 0,
+            "a command suspended in its spin-up is cancelled at the edge — BUSY falls with the motor, and nothing resumes it",
+            $"at {asserted - 8}: BUSY and motor on = {spinning}; at 2000: BUSY {!idleAfter}, motor bit {((spindle.Machine.Disk.Fdc.Status(2_000) & FdcStatus.MotorOn) != 0)}; at 40M: BUSY {spindle.Machine.Disk.Fdc.Running}, interrupts {spindle.Machine.Disk.Fdc.Interrupts}");
+
+        // (i) the interrupt: it is cleared **at the edge**, not as a status read's side effect (#213's
+        //     trap), so FDINT's release record is dated at the asserting instant and no read appears.
+        var irq = new CodeBench(0x4E70, 0x4E72, 0x2700);
+        irq.Run(0);
+        irq.Machine.Disk.Fdc.Register(Floppy.CommandRegister, 0xD8, isWrite: true, instant: 8);   // Force Interrupt, now
+        irq.Run(asserted - 8);
+        bool irqBefore = irq.Machine.Disk.Fdc.InterruptRequest;
+        long edges = irq.Machine.Disk.Fdc.Interrupts;
+        irq.Run(2_000);
+        ValueLog fdint = irq.Machine.Engine.Log(Wires.FloppyDone);
+
+        Check(irqBefore && !irq.Machine.Disk.Fdc.InterruptRequest && edges == 1
+              && fdint.Count == 2 && fdint[1].Instant == asserted && fdint[1].Value == 1,
+            "the FDC's `/RESET` clears INTRQ at the edge — `FDINT` answers high there, with no status read between",
+            $"INTRQ before {irqBefore}, after {irq.Machine.Disk.Fdc.InterruptRequest}; FDINT {fdint.Count} record(s), last @{(fdint.Count > 1 ? fdint[1].Instant : -1)}");
+
+        // (j) the DMA's share. U300 has **no reset pin**: this clear is the reference's, whose FDC module
+        //     owns the transfer and writes status 1 and mode 0 from `FDC_Reset`. §5.1's U300 row says so.
+        var dma = new CodeBench(0x4E70, 0x4E72, 0x2700);
+        dma.Run(0);
+        dma.Machine.Disk.Register(0x02, 0x0090, isWrite: true, instant: 8);       // mode: count select, FDC DRQ
+        dma.Machine.Disk.Register(0x00, 0x000A, isWrite: true, instant: 120);     // $FF8604 = a count of 10
+        dma.Run(2_000);
+        ushort dmaStatus = dma.Machine.Disk.Register(0x02, 0, isWrite: false, instant: 2_000);
+
+        Check(dma.Machine.Disk.Mode == 0 && dma.Machine.Disk.SectorCount == 0
+              && (dmaStatus & Disk.StatusNoError) != 0 && (dmaStatus & Disk.StatusCountNotZero) == 0,
+            "the disk DMA's mode and count clear with it — mode 0, status 1 — on the reference's authority, not a pin's",
+            $"Mode ${dma.Machine.Disk.Mode:X4}, count {dma.Machine.Disk.SectorCount}, status ${dmaStatus:X4}");
+
+        var heldDma = new CodeBench(0x4E70, 0x4E72, 0x2700);
+        heldDma.Run(asserted + 100);
+        heldDma.Machine.Disk.Register(0x02, 0x0090, isWrite: true, instant: asserted + 100);
+        heldDma.Run(2_000);
+
+        Check(heldDma.Machine.Disk.Mode == 0x0090,
+            "a DMA mode write inside the hold survives the release — that clear is the edge's too",
+            $"written at {asserted + 100}, Mode ${heldDma.Machine.Disk.Mode:X4} at 2000");
+
+        // (k) the System Control Unit: `SYNCSEL` goes back to 0 at the edge — the one video register the
         //     board's pin reaches here (`design/board-inventory.md` §4.7's net to U400, `LRESB` in the
         //     reconstruction), and the register the reference writes from its own reset path. The guest
         //     writes it itself, through the bus, before the instruction: `move.b #$02,$FF820A` then
@@ -234,7 +347,7 @@ internal static class ResetChecks
             "a `SYNCSEL` write inside the hold survives the release — the latch is transparent while the line is low",
             $"written at {asserted + 100}, read ${syncKept:X2} at 2048");
 
-        // (e) and the Shifter's mode register is **not** cleared: the part has no reset pin at all, so
+        // (l) and the Shifter's mode register is **not** cleared: the part has no reset pin at all, so
         //     `$FF8260` keeps what the guest wrote across the edge — the row that says the clear moved
         var shifter = new CodeBench(0x4E70, 0x4E72, 0x2700);
         shifter.Run(0);
@@ -246,7 +359,7 @@ internal static class ResetChecks
             "the Shifter keeps its mode across the edge — no reset pin, so `$FF8260` is not the instruction's",
             $"before: {(monoBefore ? "mono" : "colour")}, after: {shifter.Machine.Video.Raster}");
 
-        // (f) the control: a program with no `RESET` leaves every one of them alone
+        // (m) the control: a program with no `RESET` leaves every one of them alone
         var none = new CodeBench(0x4E72, 0x2700);
         none.Run(8);
         none.Machine.Timers.Register(0x17, 0x2E, isWrite: true, instant: 8);
@@ -254,15 +367,19 @@ internal static class ResetChecks
         none.Machine.Sound.Register(0x02, 0x0F, isWrite: true, instant: 8);
         none.Machine.SystemControlUnit.WriteRegister(0xFF820A, 0x02, 8);
         none.Machine.Video.RegisterShifter(Video.ModeRegister, 0x02, isWrite: true);
+        none.Machine.Disk.Fdc.Register(Floppy.TrackRegisterIndex, 42, isWrite: true, instant: 8);
+        none.Machine.Disk.Register(0x02, 0x0090, isWrite: true, instant: 8);
         none.Run(2_000);
 
         Check(none.Machine.Timers.Resets == 0 && none.Machine.Sound.Resets == 0
               && none.Machine.Timers.Register(0x17, 0, isWrite: false, instant: 2_000) == 0x2E
               && none.Machine.Sound.Psg(0) == 0x0F
               && none.Machine.SystemControlUnit.ReadRegister(0xFF820A) == 0x02
-              && none.Machine.Video.Raster == VideoRaster.Mono,
-            "with no `RESET` in the program nothing is cleared — a receiver that always fires would pass (a)–(e)",
-            $"Resets {none.Machine.Timers.Resets}/{none.Machine.Sound.Resets}, VR ${none.Machine.Timers.Register(0x17, 0, isWrite: false, instant: 2_000):X2}, SYNCSEL ${none.Machine.SystemControlUnit.ReadRegister(0xFF820A):X2}, raster {none.Machine.Video.Raster}");
+              && none.Machine.Video.Raster == VideoRaster.Mono
+              && none.Machine.Disk.Fdc.Resets == 0 && none.Machine.Disk.Fdc.TrackRegister == 42
+              && none.Machine.Disk.Mode == 0x0090,
+            "with no `RESET` in the program nothing is cleared — a receiver that always fires would pass (a)–(l)",
+            $"Resets {none.Machine.Timers.Resets}/{none.Machine.Sound.Resets}/{none.Machine.Disk.Fdc.Resets}, VR ${none.Machine.Timers.Register(0x17, 0, isWrite: false, instant: 2_000):X2}, SYNCSEL ${none.Machine.SystemControlUnit.ReadRegister(0xFF820A):X2}, raster {none.Machine.Video.Raster}, TR {none.Machine.Disk.Fdc.TrackRegister}, mode ${none.Machine.Disk.Mode:X4}");
     }
 
     // ---- 5. the keyboard: the IKBD's boot state, the clock kept, and the wire at the edge --------

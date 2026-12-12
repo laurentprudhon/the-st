@@ -164,6 +164,10 @@ public sealed class Floppy : Chip
     bool _interrupt;
     long _interrupts;
 
+    // ---- the `/RESET` input (MR, pin 13) ------------------------------------------------------
+    readonly ValueLog _resetLog;
+    long _resetSeq = long.MinValue;
+
     // ---- reported, never gated ---------------------------------------------------------------
     public long Commands { get; private set; }
 
@@ -218,11 +222,15 @@ public sealed class Floppy : Chip
     /// </summary>
     public long ReadValidFrom => _readValidFrom;
 
+    /// <summary>How many times the part's <c>MR</c> input has cleared it since power-on (#213).</summary>
+    public long Resets { get; private set; }
+
     public Floppy(Engine engine, int id, IDiskDrive drive, IFdcSignals? signals = null)
         : base(engine, id, "Disk")
     {
         _drive = drive;
         _signals = signals;
+        _resetLog = engine.Log(Wires.Reset);
     }
 
     readonly IFdcSignals? _signals;
@@ -556,6 +564,8 @@ public sealed class Floppy : Chip
     {
         while (true)
         {
+            ApplyReset();
+
             if (TakePending(out ushort command))
             {
                 await Execute(command);
@@ -568,7 +578,138 @@ public sealed class Floppy : Chip
                 continue;
             }
 
-            await WaitFor(_motorOffTick, Channels.FloppyCommand, _commandSeq);
+            await WaitFor(_motorOffTick, Channels.FloppyCommand, _commandSeq,
+                Wires.Reset, _resetSeq, default, 0, default, 0);
+        }
+    }
+
+    // =========================================================================================
+    // `/RESET` — `MR`, pin 13 (`design/board-inventory.md` §3.7; the net leaves the reset
+    // circuit's fan-out beside U400's, U100's and U203's, §4.7). The line is a **level** for the
+    // instruction's 124 clocks, so the part acts on the asserting edge and the release clears
+    // nothing (#101's rule). The subscription is on the part's own waits — the idle loop's and the
+    // one funnel every command's suspension goes through (`SettleAt`) — never a second coroutine,
+    // which a resume would stale (ADR 0009).
+    // =========================================================================================
+
+    /// <summary>
+    /// Takes every `/RESET` record at or before this chip's clock. The edge is read off the wire at
+    /// the chip's own clock, never off the record's carried value: a chip woken inside the hold finds
+    /// the line low and one woken on the release finds it high, so only the asserting record clears
+    /// and two records cost one clear. The engine's clock, date and armed wakes are not the chip's to
+    /// clear (ADR 0008 §2).
+    /// </summary>
+    bool ApplyReset()
+    {
+        bool cleared = false;
+
+        for (int index = _resetLog.IndexAfter(_resetSeq); index >= 0 && index < _resetLog.Count; index = _resetLog.IndexAfter(_resetSeq))
+        {
+            Record record = _resetLog[index];
+
+            if (record.Instant > Clock)
+            {
+                break;
+            }
+
+            _resetSeq = record.Seq;
+
+            if ((Engine.ValueAt(Wires.Reset, Clock) & 1) != 0)
+            {
+                // The two levels the part was holding into the board fall at the edge rather than at
+                // some later status read: DRQ is the transfer's (read off the positions before they
+                // are cleared), and INTRQ is the level `FDC_ClearIRQ` propagates to the MFP's I05.
+                bool dataRequested = DataRequest(record.Instant);
+
+                DiscardQueued(record.Instant);
+                ResetRegisters(record.Instant);
+
+                if (dataRequested)
+                {
+                    _signals?.Request(false, record.Instant);
+                }
+
+                SetInterrupt(false, record.Instant);
+                Resets++;
+                cleared = true;
+            }
+        }
+
+        return cleared;
+    }
+
+    /// <summary>
+    /// What <c>FDC_Reset(false)</c> (`hatari/src/fdc.c:1189`) clears, on the warm path the
+    /// instruction is: CR 0, the command state null, SR 1 — verified on a real STF — the result
+    /// nibble back to the Type I image, and **TR and DR kept**, which is the row that proves the
+    /// reset is warm (`FDC_Reset(true)` is power-on's, and this part's power-on state is the model
+    /// choice §10 D6 records).
+    ///
+    /// <para>
+    /// <b>The two things the reference clears that have no field here.</b> Its step direction goes to
+    /// 1 and its index pulses are lost because the motor is now off (its own comment on
+    /// <c>FDC_DRIVES[i].IndexPulse_Time</c>). This model keeps no step-direction register — DIRC is
+    /// the command word's bit 5, computed per command and handed to the drive before each step — and
+    /// no index-pulse bookkeeping at all: <c>IP</c> is the drive's revolution armed from <c>MO</c>
+    /// (<see cref="DiskDrive.IndexAt"/>), so dropping the motor is exactly what loses the pulses, and
+    /// it is also STR's bit 7 (<c>FDC.STR = 0</c> in the reference). The drive's track and the
+    /// board's select and side lines are pins, and a warm reset does not move the board's lines.
+    /// </para>
+    /// </summary>
+    public void ResetRegisters(long at)
+    {
+        _register[CommandRegister] = 0;
+        _register[SectorRegisterIndex] = 1;
+        // _register[TrackRegisterIndex] and _register[DataRegister] are **kept**: warm reset.
+
+        _busy = false;
+        _typeOneImage = true;
+        _result = 0;
+        _aborted = false;
+        _forceInterruptAt = long.MinValue;
+        _pending = 0;
+        _pendingAt = 0;
+        _pendingReady = false;
+
+        _transferBytes = 0;
+        _transferStart = long.MinValue;
+        _transferOffset = 0;
+        _served = -1;
+        _writing = false;
+
+        // The 16 µs re-access guard is a *register's own last write*; the reset's contents are not
+        // that write, so a read after the edge answers the reset's value, not the pre-write image.
+        Array.Fill(_writtenAt, long.MinValue);
+
+        // STR 0 drops the motor bit: the spindle stops, and that is how the index pulses are lost.
+        StopMotor(at);
+
+        // The DMA-side half is **the reference's, not the pin's**: U300 has no reset pin, and
+        // `FDC_Reset` writes its status and mode and empties its FIFO because Hatari's FDC module
+        // owns the transfer (`hatari/src/fdc.c:1228`). The call is the MFP → System Control Unit
+        // seam's shape (`SetMfpInterrupt`): a chip writing another chip's registers is a decision
+        // and not an accident, and §5.1's U300 row names the authority it follows.
+        _signals?.ResetTransfer(at);
+    }
+
+    /// <summary>
+    /// A command written **before** the edge is gone — the queue as well as the pending slot: the
+    /// command log's records at or before the edge are consumed here, so <see cref="TakePending"/>
+    /// cannot pick one up after the reset. A record *after* the edge (a command written inside the
+    /// 496-tick hold) is left alone, which is the release's row.
+    /// </summary>
+    void DiscardQueued(long at)
+    {
+        ValueLog log = Engine.Log(Channels.FloppyCommand);
+        for (int index = log.IndexAfter(_commandSeq); index >= 0 && index < log.Count; index = log.IndexAfter(_commandSeq))
+        {
+            Record record = log[index];
+            if (record.Instant > at)
+            {
+                break;
+            }
+
+            _commandSeq = record.Seq;
         }
     }
 
@@ -1402,12 +1543,23 @@ public sealed class Floppy : Chip
         _drive.Motor(at, false);
     }
 
-    /// <summary>Suspends until <paramref name="instant"/> unless a newer command arrives first.</summary>
+    /// <summary>
+    /// Suspends until <paramref name="instant"/> unless a newer command arrives first — or the
+    /// asserting `/RESET` edge does, which cancels the command at the edge rather than at the end it
+    /// was waiting for. Every wait a command suspends on goes through here, so the pin needs no
+    /// second subscription and no command can outlive it.
+    /// </summary>
     async SimTask<bool> SettleAt(long instant)
     {
         if (instant > Clock)
         {
-            await WaitFor(instant, Channels.FloppyCommand, _commandSeq);
+            await WaitFor(instant, Channels.FloppyCommand, _commandSeq,
+                Wires.Reset, _resetSeq, default, 0, default, 0);
+        }
+
+        if (ApplyReset())
+        {
+            return false;   // the pin cleared the command state at the edge
         }
 
         return !Superseded() && !_aborted;
@@ -1802,6 +1954,16 @@ public interface IFdcSignals
     /// is the same shape.
     /// </summary>
     int SectorCount { get; }
+
+    /// <summary>
+    /// The DMA's share of `FDC_Reset(false)` (#213): status 1 (no error, count zero), mode 0, the FIFO
+    /// emptied. It is **not a pin** — U300's symbol carries no reset input
+    /// (`research/dma-controller-implementation.md` §3.1) — and it exists because the reference's FDC
+    /// module owns the transfer and writes these registers from its own reset
+    /// (`hatari/src/fdc.c:1228`). `design/emulator-limitations.md` §5.1's U300 row states which
+    /// authority that follows.
+    /// </summary>
+    void ResetTransfer(long instant);
 }
 
 /// <summary>
