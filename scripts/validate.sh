@@ -601,8 +601,9 @@ fi
 # A floppy's motor and head are mechanics, not the machine's mix: the Emulator derives the events from the
 # two drives' state and the page plays four samples. The rows are the event model — a disk in and out, the
 # spindle's two edges, one click for a step and one rattle for a jump of more than one track, silence when
-# nothing moved — and the seam's `drive-sound` message round-tripped.
-step "drive-sound — the drives' mechanics as the page's four sounds (#233's follow-up)"
+# nothing moved — the seam's `drive-sound` message round-tripped, and the session that ends powered off, whose
+# last word on the wire is `motor-on` (#274: quiet is the machine's state, not an event).
+step "drive-sound — the drives' mechanics as the page's four sounds (#233's follow-up, #274)"
 if harness Debug check-drive-sound | tee "$stampdir/check-drive-sound.log"; then
     ok "drive-sound: $(grep -c '   ok ' "$stampdir/check-drive-sound.log") assertions"
 else
@@ -622,7 +623,7 @@ fi
 # (H1, H2), `ScreenGeometry` (§5, H3) and the seam's recorded session (H4). None of them boots to a
 # desktop, none touches the corpus, and none can move a fold — they are the Emulator's own types, and
 # `check-host-loop` and `check-seam` read EmuTOS only to have a guest that commits pictures.
-step "host-loop — one frame a tick at 20.032 / 14.028 ms, nothing while paused, the newest kept (#231)"
+step "host-loop — one frame a tick at 20.032 / 14.028 ms, nothing while paused, nothing for a dead machine (#231, #274)"
 if harness Debug check-host-loop | tee "$stampdir/check-host-loop.log"; then
     ok "host-loop: $(grep -c '   ok ' "$stampdir/check-host-loop.log") assertions, both periods and the mailbox"
 else

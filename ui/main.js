@@ -72,6 +72,7 @@ function connect() {
 
   socket.addEventListener('close', () => {
     greeted = false;
+    syncDrives();                    // a closed seam is "no machine": every loop stops (#274)
     note('the seam is closed — reconnecting');
     setTimeout(connect, 2000);
   });
@@ -306,6 +307,8 @@ function drawFrame(buffer) {
   const rects = view.getUint16(32, true);
   frameMs = view.getFloat64(24, true);
   frameCount = view.getUint32(12, true);
+  lastFrameAt = performance.now();     // the drives' sound lives and dies with this clock (#274)
+  syncDrives();
 
   if (!raster || raster.columns !== columns || raster.rows !== rows) {
     raster = { columns, rows };
@@ -424,6 +427,8 @@ function startAudio() {
     driveSounds = new DriveSounds(context);
     driveSounds.setVolume(Number(document.getElementById('volume')?.value ?? 100) / 100);
     driveSounds.load();
+    drivesSilent = true;             // nothing has started, and the state decides when it may
+    syncDrives();
 
     if (rate !== audioRate) {
       audioRate = rate;
@@ -457,6 +462,36 @@ function showAudio(stats) {
 
   cell.textContent = `audio ${stats.underruns} underrun(s) · ring ${stats.ring}/${stats.depth}` +
     (stats.overruns > 0 ? ` · ${stats.overruns} overrun(s)` : '');
+}
+
+// **The drives' voice belongs to the machine's state, not to an event** (#274). His report was two
+// sentences with one cause: "the drive motor sample plays, but then never stops", and "while the machine
+// is powered off, the sound seems to still be coming to the page". The spindle's loop was stopped only by
+// `motor-off`, and the edge that would send it is computed from published frames — a machine that is off
+// publishes none (`MachineHost.Tick` returns before staging one), so the last thing the page ever heard
+// was `motor-on`.
+//
+// Three states mean "no machine", and each is one the page already knows: the `status` projection's
+// `power`, a closed seam, and no frame for a second (a paused machine publishes none either, and a
+// spindle turns only while its machine does). One boolean, so a 500 ms poll cannot flap the audio graph.
+let drivesSilent = true;
+
+function syncDrives() {
+  if (!driveSounds) {
+    return;
+  }
+
+  const alive = greeted && machineState !== 'off' && (performance.now() - lastFrameAt) < 1000;
+  if (alive === !drivesSilent) {
+    return;
+  }
+
+  drivesSilent = !alive;
+  if (alive) {
+    driveSounds.wake();
+  } else {
+    driveSounds.silence();
+  }
 }
 
 // The first gesture, once: a click or a key. Both are gestures the browser accepts, and one is enough.
@@ -515,6 +550,9 @@ function showStatus(status) {
   }
 
   setWaiting(state === 'off' ? 'waiting for the machine…' : state === 'paused' ? 'paused' : '');
+
+  // The drives follow the same state (#274): `off` is silence now, and the frame watchdog covers the rest.
+  syncDrives();
 
   // A machine that has just been powered off leaves a picture of a machine that no longer exists: the
   // screen goes black, and the waiting line says why (#260).
@@ -944,11 +982,15 @@ window.addEventListener('resize', () => {
   askGeometry();
 });
 
-// The status projections are pulled at a human's rate (§2: the frame is the only pushed projection).
+// The status projections are pulled at a human's rate (§2: the frame is the only pushed projection) — and
+// the drive's silence is checked on the same beat, because the one state that has no message is a machine
+// that has stopped publishing (powered off, paused, or dead): a second without a frame is "no machine"
+// (#274).
 setInterval(() => {
   if (greeted) {
     askProjections();
   }
+  syncDrives();
 }, 500);
 setTimeout(askKeyboard, 1200);
 

@@ -300,6 +300,13 @@ other side of the socket.
   machine's samples are still scaled only by the Emulator.
 - **The first frame is silent**: a page joining a session mid-seek hears no insert, because the detector
   answers transitions and nothing else.
+- **A loop's owner is the machine's state, not an event** (#274). The detector is fed by published frames, and a
+  powered-off machine publishes none (`MachineHost.Tick` returns before staging a frame, and `check-host-loop`
+  rows it), so the last edge such a machine ever sends is `motor-on`: a page that waits for `motor-off` waits for
+  a machine that is alive. `DriveSounds.silence()` stops every spin and mutes the drive gain on exactly the states
+  that mean "no machine" — `status.power` is not `on`, a closed socket, and no frame for a second (a paused
+  machine publishes none either) — and an event that arrives while the page is silent starts nothing.
+  `motor-off` stays the polite stop a live machine still sends.
 
 ## 8. The page, V1
 

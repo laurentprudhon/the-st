@@ -15,7 +15,9 @@
 //   5. the buffer a consumer takes survives the next publishes — the mailbox's rule, and the reason a
 //      socket write may be in flight while the machine draws;
 //   6. power off ends the loop, and power on restarts the machine's own frame count — lifecycle, not a
-//      reset (`design/host-layer.md` §4's last bullet).
+//      reset (`design/host-layer.md` §4's last bullet);
+//   7. a dead machine publishes nothing — and a frame is the only thing that carries a block, which is the
+//      machine's half of #274's sentence about the drives' sound after `power off`.
 //
 // The image is EmuTOS, because a machine with nothing in its ROM paints a border and calls it a frame:
 // the rows below count pictures a real guest committed, which is what the page will see.
@@ -59,6 +61,7 @@ internal static class HostLoopChecks
         TheTakenFrameSurvives(host);
         TheMonoPeriod(host, rom);
         TheLifecycle(host, rom);
+        TheDeadMachineIsSilent(host, rom);
 
         Console.WriteLine();
         Console.WriteLine(_failures == 0
@@ -288,6 +291,47 @@ internal static class HostLoopChecks
             $"{host.TicksRun} ticks");
 
         Console.WriteLine();
+    }
+
+    // ---- 7. a dead machine is silent ---------------------------------------------------------------
+
+    static void TheDeadMachineIsSilent(MachineHost host, byte[] rom)
+    {
+        Console.WriteLine("the dead machine — #274: a powered-off machine offers no frame, and a frame is the only thing that carries a block");
+
+        host.PowerOn(rom, FrameMonitor.Colour);
+
+        var pixels = new byte[1024 * 1024];
+        var block = new short[8_192 * 2];
+        FrameSurface carried = default;
+        bool withBlock = false;
+        for (int frame = 0; frame < 400 && !withBlock; frame++)
+        {
+            host.Tick();
+            if (host.Mailbox.TryTake(pixels, block, out carried))
+            {
+                withBlock = carried.BlockEntries > 0;
+            }
+        }
+
+        Check(withBlock,
+            "a running machine ships its block with the frame that names it — the drive's loop has a machine to ride on",
+            $"frame {carried.Frame}, {carried.BlockEntries} block entries");
+
+        long published = host.Mailbox.Published;
+        host.PowerOff();
+        for (int frame = 0; frame < 5; frame++)
+        {
+            host.Tick();
+        }
+
+        Check(host.Mailbox.Published == published && host.Snapshot is null,
+            "power off mid-spin publishes nothing — `Tick` answers false before it stages a frame, and the snapshot is gone",
+            $"{host.Mailbox.Published - published} frame(s) over 5 ticks, the snapshot {(host.Snapshot is null ? "null" : "still there")}");
+
+        Check(!host.Mailbox.TryTake(pixels, block, out _),
+            "and the slot is empty — so nothing crosses the wire that could carry a block from a machine that is off",
+            $"nothing to take after 5 ticks on a machine whose power is {host.IsPoweredOn}");
     }
 
     static void Check(bool condition, string assertion, string measured)
