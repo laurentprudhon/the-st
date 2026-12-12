@@ -597,6 +597,18 @@ fi
 # still carries sound), the master gain is applied once where a sample enters the ring, and a minute of
 # frames at the machine's own period produces and consumes the same samples to one, with a 1 kHz tone
 # that stays 1 kHz. `design/host-layer.md` §7, ADR 0018 §1–§2.
+# ---- the drives' own noise (#233's follow-up) -------------------------------------------------
+# A floppy's motor and head are mechanics, not the machine's mix: the Emulator derives the events from the
+# two drives' state and the page plays four samples. The rows are the event model — a disk in and out, the
+# spindle's two edges, one click for a step and one rattle for a jump of more than one track, silence when
+# nothing moved — and the seam's `drive-sound` message round-tripped.
+step "drive-sound — the drives' mechanics as the page's four sounds (#233's follow-up)"
+if harness Debug check-drive-sound | tee "$stampdir/check-drive-sound.log"; then
+    ok "drive-sound: $(grep -c '   ok ' "$stampdir/check-drive-sound.log") assertions"
+else
+    bad "drive-sound — see $stampdir/check-drive-sound.log"
+fi
+
 step "audio — the page's ring, the PCM on the frame, the gain, and a minute without drift (#233)"
 if harness Debug check-audio | tee "$stampdir/check-audio.log"; then
     ok "audio: $(grep -c '   ok ' "$stampdir/check-audio.log") assertions"

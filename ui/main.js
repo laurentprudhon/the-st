@@ -10,6 +10,8 @@
 //   * `putImageData` per rect into the offscreen buffer, 1:1 — `putImageData` ignores the canvas
 //     transform, which is exactly why the zoom is a `drawImage` and not a `scale`.
 
+import { DriveSounds } from './drive-sound.js';
+
 const MAGIC = 'TSTF';
 const HEADER = 42;
 const RECT = 8;
@@ -34,6 +36,10 @@ const pending = new Map();
 // re-hellos at the context's own rate: the server builds a resampler per connection, at that rate.
 let audioRate = 48000;
 const audio = { context: null, node: null, ready: false };
+
+// The drives' own noise (#233's follow-up): four samples the Emulator's events trigger. It shares the
+// machine's `AudioContext` and follows the same volume slider; see `ui/drive-sound.js`.
+let driveSounds = null;
 
 const query = new URLSearchParams(location.search);
 const token = query.get('token') ?? '';
@@ -131,6 +137,14 @@ function receive(message) {
       if (pending.has(message.id)) {
         pending.get(message.id)(message);
         pending.delete(message.id);
+      }
+      break;
+
+    case 'drive-sound':
+      if (driveSounds) {
+        for (const sound of message.sounds ?? []) {
+          driveSounds.sound(sound);
+        }
       }
       break;
 
@@ -399,6 +413,10 @@ function startAudio() {
     audio.ready = true;
     context.resume();
 
+    driveSounds = new DriveSounds(context);
+    driveSounds.setVolume(Number(document.getElementById('volume')?.value ?? 100) / 100);
+    driveSounds.load();
+
     if (rate !== audioRate) {
       audioRate = rate;
       if (greeted) {
@@ -637,6 +655,9 @@ for (const radio of document.querySelectorAll('input[name="monitor"]')) {
 const volume = document.getElementById('volume');
 volume.addEventListener('input', () => {
   document.getElementById('volume-value').textContent = volume.value;
+  if (driveSounds) {
+    driveSounds.setVolume(Number(volume.value) / 100);
+  }
 });
 volume.addEventListener('change', () => command('volume', volume.value));
 

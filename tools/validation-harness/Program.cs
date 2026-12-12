@@ -259,6 +259,9 @@ internal static class Program
             case "check-audio":
                 return AudioChecks.Run();
 
+            case "check-drive-sound":
+                return DriveSoundChecks.Run();
+
             case "check-host-loop":
                 return HostLoopChecks.Run(args[1..]);
 
@@ -460,6 +463,10 @@ internal static class Program
                                                  50 and 0, and 3 000 frames that produce and consume
                                                  the same samples to one — a 1 kHz tone that stays
                                                  1 kHz for a minute at both rates
+              check-drive-sound                  #233's follow-up: the drives' mechanics as the page's
+                                                 four sounds — a disk in and out, the spindle's two
+                                                 edges, one click a track step and one rattle a seek
+                                                 of more than one, silent when nothing moved
               check-host-loop [IMAGE]            #231: the run loop — one frame a tick at both periods
                                                  (20.032 / 14.028 ms), nothing while paused, and a
                                                  slow consumer's drop counted, never a stalled machine

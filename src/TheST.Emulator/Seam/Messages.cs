@@ -31,6 +31,9 @@ public enum SeamType
     /// <summary>server → page: whether the command ran, and what it answered.</summary>
     CommandAnswer,
 
+    /// <summary>server → page: the sounds the drives' mechanics made in this frame (#233's follow-up).</summary>
+    DriveSound,
+
     /// <summary>page → server: one chunk of a disk image's bytes, as base64 (#234).</summary>
     Upload,
 
@@ -60,6 +63,13 @@ public readonly record struct SeamEvent(
     int Dx = 0,
     int Dy = 0,
     int Levels = 0);
+
+/// <summary>
+/// One drive sound to play, as the seam carries it (#233's follow-up): which socket, which of the six, and
+/// how many tracks a seek covered — the page's sample table is keyed by the kind, the drive decides the
+/// voice, and the distance is what makes a one-track step a click and a fourteen-track seek a rattle.
+/// </summary>
+public readonly record struct DriveSound(int Drive, string Kind, int Tracks);
 
 /// <summary>
 /// <para>One text message of the seam. It is one record with nullable members rather than a class per
@@ -98,7 +108,8 @@ public sealed record SeamText(
     int Received = 0,
     bool Complete = false,
     string? Hash = null,
-    long Bytes = 0)
+    long Bytes = 0,
+    ImmutableArray<DriveSound> Sounds = default)
 {
     /// <summary>The type's own name on the wire.</summary>
     public static string NameOf(SeamType type) => type switch
@@ -113,6 +124,7 @@ public sealed record SeamText(
         SeamType.CommandAnswer => "command-answer",
         SeamType.Upload => "upload",
         SeamType.UploadAck => "upload-ack",
+        SeamType.DriveSound => "drive-sound",
         SeamType.Error => "error",
         _ => throw new ArgumentOutOfRangeException(nameof(type), type, "no wire name")
     };
@@ -130,6 +142,7 @@ public sealed record SeamText(
         "command-answer" => SeamType.CommandAnswer,
         "upload" => SeamType.Upload,
         "upload-ack" => SeamType.UploadAck,
+        "drive-sound" => SeamType.DriveSound,
         "error" => SeamType.Error,
         _ => null
     };
@@ -286,6 +299,20 @@ public static class SeamCodec
 
                     break;
 
+                case SeamType.DriveSound:
+                    writer.WriteStartArray("sounds");
+                    foreach (DriveSound sound in message.Sounds.IsDefault ? [] : message.Sounds)
+                    {
+                        writer.WriteStartObject();
+                        writer.WriteNumber("drive", sound.Drive);
+                        writer.WriteString("kind", sound.Kind);
+                        writer.WriteNumber("tracks", sound.Tracks);
+                        writer.WriteEndObject();
+                    }
+
+                    writer.WriteEndArray();
+                    break;
+
                 case SeamType.Error:
                     writer.WriteString("error", message.Error);
                     break;
@@ -383,6 +410,8 @@ public static class SeamCodec
 
             SeamType.UploadAck => DecodeUploadAck(root),
 
+            SeamType.DriveSound => DecodeDriveSounds(root),
+
             SeamType.Error => new SeamText(type, Error: Text(root, "error")),
 
             _ => throw new FormatException($"no shape for '{name}'")
@@ -413,6 +442,23 @@ public static class SeamCodec
             Bytes: bytes,
             Format: format,
             Name: name);
+    }
+
+    static SeamText DecodeDriveSounds(JsonElement root)
+    {
+        var sounds = ImmutableArray.CreateBuilder<DriveSound>();
+        if (root.TryGetProperty("sounds", out JsonElement array) && array.ValueKind == JsonValueKind.Array)
+        {
+            foreach (JsonElement item in array.EnumerateArray())
+            {
+                sounds.Add(new DriveSound(
+                    Drive: Int(item, "drive"),
+                    Kind: Text(item, "kind") ?? "?",
+                    Tracks: Int(item, "tracks")));
+            }
+        }
+
+        return new SeamText(SeamType.DriveSound, Sounds: sounds.ToImmutable());
     }
 
     static SeamText DecodePost(JsonElement root)
