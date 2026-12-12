@@ -60,13 +60,19 @@ that used to be desktop are now the boot's busy final third, and the two chains 
 desktop's idle differently. Neither is a behaviour change; both are re-blessed with the ladder's own bisect
 (agreed to 6 frames, first moved at 12).
 
-## The falsifier
+## The falsifiers
 
-The mutation is the ticket itself: `ResetWindowTicks = CharacterTicks` (the value the tree had). With it,
-`check-controllers` row 1 (the greeting at the timer), row 11 (the break and the greeting at the timer) and
-rows 25–26 (a `$08` landing 2 ms after the reset), `check-input-view`'s window row and `check-reset`'s IKBD
-row all go red; with the constant back at 502 000 they are green. The campaign's log is under
-`/opt/data/cache/scratch/238/mutations/`.
+Two mutations, both built and run from the tree, both restored by sha256 (`scripts/mutate-and-run.sh`, logs
+under `/opt/data/cache/scratch/238/mutations/`):
+
+| mutation | red rows |
+|---|---|
+| `window-is-a-character` — `ResetWindowTicks = 40_960` (the value the tree had) | **6**: the constant row (40 960 against the spelled 2 008 000), the handshake (the greeting at the command's own character), the window's close (`124 080`, not `2 091 120`), the stuck-key break's order, the make that follows it, and the new silence row |
+| `silent-window-off` — `QueueReport`'s gate made unreachable | **3**: row 11's break now leaves before the greeting (`$1D` then `$9D` — the boot's own bytes overtaking the timer's), row 11's make, and the silence row, where the press inside the window arrives on the line at the timer's instant instead of being refused |
+
+The second mutation is the one this ticket's first draft would have missed: the model had the timer and every
+row was green with the gate deleted, because no row pressed a key *inside* the window. Row 29 exists because
+that mutation said so.
 
 ## What is left, said plainly
 
