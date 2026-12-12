@@ -94,7 +94,33 @@ header say; the rows are the record, the message was written before the last two
 **The pair is motionless and that is not the proof the receiver ran**: a clear that never fires makes the
 same pair. `check-reset`'s rows are the proof, and the falsifier table is the proof of the rows.
 
+## The merge, and what it cost
+
+`origin/main` had moved a long way while this branch was graded — #231's host layer, #232's input path, #239's
+brief and **#214's IKBD receiver** — so the ticket landed as a merge (`5d79fd9`) rather than a fast-forward,
+and the graded paths changed, which is the one case where a stamp cannot be inherited.
+
+Two conflicts, both kept as a merge of the two answers rather than a choice between them:
+`CheckReset.cs`'s header row list (#214's keyboard item plus this ticket's FDC/DMA clause — `check-reset` now
+runs **24** rows: this ticket's 20 and #214's 4, all green), and §5.1's **M3** one-liner (both tickets named,
+the residue down to the ACIA and the blitter's `XRESET`). §5.1's table itself needed no conflict — #214's IKBD
+row and this ticket's FDC and U300 rows are different rows, and they now sit in one table. A third file,
+`the-st-101-the-reset-input.md`, auto-merged into a contradiction: both tickets had written "next sitting is
+the other one", so its header and its IKBD bullet now say both landed.
+
+**The pair moved, and it is #214's movement, not this ticket's.** On the merged tree `boot --frames 800`
+reads `2ea14dca…` / `bc6bc2cc…` — the stream identical to what both branches measured alone, the digest moved
+by the IKBD's bookkeeping (`PinResets`, the walk's phase, the dropped `$F1`), which §5.1's #214 paragraph
+explains. This ticket's own contribution to the pair is still nil: measured on its branch alone, the digest and
+the stream were byte-identical to `0bd14fe`.
+
 ## The bar, as it stands
+
+**Read this section in two halves: the branch's stamp, taken on a quiet box, and the merged tree's re-take,
+taken on a busy one.** The gate's absolute G8 row is a reading of the host (#176 said so when it moved the bar
+to 7.00), so the two are quoted together with the parent's own figures beside them.
+
+### The branch alone — stamp `20261211T223412Z`, PASS
 
 `scripts/cpu-shape-check.sh 0bd14fe`, stamp `20261211T223412Z`, child `1c30922`, parent `0bd14fe`,
 **working tree clean** at the run's start — **PASS**:
@@ -113,6 +139,36 @@ same pair. `check-reset`'s rows are the proof, and the falsifier table is the pr
 stores' round trip, the FDC/drive/write rows, the device view, G1/G2 on the synthetic trace, G3's assertions
 silent from reset to the desktop, G5, G6 (391 of 391), the desktop's face (389 + 1 307 pixels), G9, G7, no
 digest in Release, and G8 at **6.87 ms a frame of 20.03** (6.39 on the desktop), n 1176. M1 is the owner's.
+
+### The merged tree — every row green except G8's absolute half, and the parent is red too
+
+`scripts/validate.sh` on `5d79fd9` (stamp `20261212T070134Z`): **every row green but G8** — the layer
+invariant (now 16 with the host layer's), G4, T1, the stores, the FDC/drive/write/disk/cadence/loader rows,
+the device view, `check-reset` at **24** rows, G1 (4 855 216 digest words, identical), G2, G3 silent, G5, G6,
+the desktop's face, G9's four rows, G7, no digest in Release — and G8 at **7.68 ms** (7.15 on the desktop),
+n 1176, 37 646.5 pops.
+
+That row is the box, and the box's own evidence is the parent: on `2b65182` (origin/main, in the untouched
+worktree `/opt/data/the-st-wt-239-base`, same Release harness, same command) the same boot reads
+
+| tree | runs (`frame_mean_ms` / on the desktop) |
+|---|---|
+| parent `2b65182` | 8.43 / 7.88 · 8.15 / 7.56 · 7.72 / 7.47 · 7.75 / 7.39 |
+| child `5d79fd9` | 8.51 / 8.38 · 8.39 / 7.73 · 8.24 / 7.68 · 7.24 / 6.73 · 7.60 / 7.49 · 7.92 / 7.36 |
+
+Same distribution, child median at or below the parent's, `pops_per_frame` 37 646.5 on both — and on the
+quiet box of the section above both trees read ~6.9. Two other sessions' 1 400-frame boots and a live
+`TheST.Host` on port 8099 were running on this host throughout; when they stopped, both trees fell to ~7.5
+and stopped there, which is what the box costs today with a host process resident. **Nothing in this ticket
+adds a pop, a frame allocation or a wake**, and the row that says so — the parent/child delta with the pop
+count equal — is green in every pairing measured.
+
+The stamp of this ticket's own change therefore remains `20261211T223412Z`, taken on the quiet box. On a graded
+path, the only file this ticket touches after that stamp is `CheckReset.cs` — its header comment, resolved by
+hand — and its rows run green at **24**. The rest of the merged tree's graded diff is the inbound range
+(#231's host layer and its four harness checks, #232's input path, #214's four rows), which the owner graded on
+their own tickets; nothing here re-opens them.
+
 
 **The first stamp, `20261211T221623Z`, is kept because it failed and says why.** It measured everything green
 except G8 — parent `8.45 / 7.78 / 7.79` vs child `8.43 / 8.17 / 7.80` ms, deltas `+0.14 / +0.55 / +0.05`,
