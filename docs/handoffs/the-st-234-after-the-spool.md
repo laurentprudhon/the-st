@@ -2,10 +2,25 @@
 
 The last build slice of V1's host layer (map [#217](https://github.com/laurentprudhon/the-st/issues/217))
 landed on branch `234-disks` in the worktree `/opt/data/the-st-wt-234`, off `500ba10` (the ticket's own
-brief). The gate's stamp is `runs/20261212T110409Z`: **61 steps, 1 532 `ok`, one red row — G8, the host's
-reading** (7.16 ms of a 7.00 budget), with the same tree reading 6.77 / 6.91 / 6.85 / 7.26 ms on a quiet
-box and the parent alone reading 7.44 / 6.88 / 6.99. `pops_per_frame` is 37 646.5 everywhere. §"the bar"
-below carries every series and every stamp; the bar itself is the owner's (§3 of the brief said so).
+brief), and merged `--no-ff` into `origin/main` at `2149f3b` — #238's reset window, which blessed the folds
+at **789**. Two stamps are quoted and both are the tree's: `runs/20261212T110409Z` on the branch alone
+(**61 steps, 1 532 `ok`**, one red row — G8 at 7.16 ms of a 7.00 budget) and `runs/20261212T114447Z` on the
+merged tree (**61 steps, 1 535 `ok`**, one red row — G8 at 7.09 ms, `pops_per_frame` 37 648.3, the bless's
+number). §"the bar" carries every series and every stamp; the bar itself is the owner's (§3 of the brief
+said so).
+
+## the merge
+
+`origin/main` moved nine commits while this branch was open: #238 made the IKBD's reset window the boot timer
+and **re-blessed both folds** (colour `a92b5f47…` / `53ce4ce5…`, desktop 789, 37 648.3 pops, 26 427 560
+batches). The merge was clean — #238 touched `Controllers.cs`, three harness checks, the two goldens and
+`design/emulator-limitations.md`; this branch touched the store, the page, `CheckSpool.cs` and three design
+sections.
+
+**Behaviour-neutral, proved against the inbound tip rather than the base:** `boot --frames 1400` (Debug) on
+the merged tree and on `2149f3b` alone read the **same** `digest_sha256 a92b5f47…`, `stream_sha256 53ce4ce5…`,
+desktop **789**, `pops_per_frame` **37 648.3** and `batches` **26 427 560**. The branch's earlier fold reading
+(`a61f107a…` / `17fb76c0…`, desktop 786) was the pre-#238 machine and is not comparable to the merged one.
 
 ## the commits, by slice
 
@@ -32,8 +47,8 @@ below carries every series and every stamp; the bar itself is the owner's (§3 o
 | `check-reset` | 25 | 25 |
 | `check-host-reset` | 21 | 21 |
 | `check-layers` | 16 ok | 16 ok |
-| folds (`boot --frames 1400`, Debug, `runs/20261212-fold234`) | — | **`a61f107a…` / `17fb76c0…`, desktop 786, 37 646.5 pops** — the constants, unmoved |
-| G8 (Release, `--frames 1400`) | 7.44 / 6.88 / 6.99 ms (parent worktree, load 2.29–2.32) | 7.16 (gate), 6.77 / 6.91 / 6.85 (load 1.13–1.17), 7.26 (load 2.32) |
+| folds (`boot --frames 1400`, Debug) | `a61f107a…` / `17fb76c0…`, desktop 786 (the base) | **merged: `a92b5f47…` / `53ce4ce5…`, desktop 789, 37 648.3 pops, 26 427 560 batches — the merged boot is byte-identical to `2149f3b` alone**; before the merge the branch read the base's pair (`runs/20261212-fold234`) |
+| G8 (Release, `--frames 1400`) | 7.44 / 6.88 / 6.99 ms (parent worktree at `500ba10`, load 2.29–2.32) | 7.16 (gate, base), 6.77 / 6.91 / 6.85 (load 1.13–1.17), 7.26 (load 2.32); merged tree 7.09 (gate `runs/20261212T114447Z`) |
 
 **The sharpest proof is `check-spool`'s fourth leg, and it is the machine's, not the seam's**: a guest program
 writes sector 1 of track 0 side 0 through the real `$A0` command and the DMA, the eject's flush runs, and the
@@ -83,21 +98,28 @@ it again by name; an eject fell back to `empty` and freed the entry for both dri
 
 ## the bar, as it stands
 
-- `bash scripts/validate.sh` — stamp `runs/20261212T110409Z`, tree at `3108828` (the run was taken on the
-  working tree that the first four commits record; the fifth, `1796755`, is comments in the harness, and the
-  three rows that read them were re-taken afterwards): **61 steps, 1 532 `ok`, one `FAIL`** — G8.
+- **On the merged tree** — `bash scripts/validate.sh`, stamp `runs/20261212T114447Z`: **61 steps, 1 535 `ok`,
+  one `FAIL`** — G8 (7.09 ms of a 7.00 budget, 37 648.3 pops a frame, 6.63 on the desktop). Every machine and
+  host row is green: `check-disk` 57, `check-drive` 89, `check-write` 70, `check-loader` 91, `check-view` 90,
+  `check-input-view` 45, `check-controllers` 64, `check-seam` 13, `check-input-post` 33, `check-spool` 29,
+  `check-reset` 25, `check-host-reset` 21, `check-bus` 24, `picture` 14, `palette` 13, layers 16.
+- `bash scripts/validate.sh` on the branch alone, before the merge — stamp `runs/20261212T110409Z`, tree at
+  `3108828` (the run was taken on the working tree that the first four code commits record; `1796755` is
+  comments in the harness, whose three rows were re-taken, and the rest is docs): **61 steps, 1 532 `ok`, one
+  `FAIL`** — G8.
 - G8, the host's reading, all on this box (`12th Gen Intel(R) Core(TM) i7-12700H × 20`):
 
   | run | tree | mean | on the desktop | pops | load |
   |---|---|---|---|---|---|
-  | gate `runs/20261212T110409Z` | branch | 7.16 | 6.71 | 37 646.5 | (gate, busy) |
-  | `runs/20261212-g8-child-1…3` | branch | 6.77 / 6.91 / 6.85 | — | 37 646.5 | 1.13–1.17 |
-  | `20261212-g8-child-4` | branch | 7.26 | 6.63 | 37 646.5 | 2.32 |
-  | parent worktree `the-st-wt-234-parent` at `500ba10` | parent | 7.44 / 6.88 / 6.99 | 6.54–6.67 | 37 646.5 | 2.29–2.60 |
+  | gate `runs/20261212T114447Z` | **merged** | 7.09 | 6.63 | 37 648.3 | (gate, busy) |
+  | gate `runs/20261212T110409Z` | branch at the base | 7.16 | 6.71 | 37 646.5 | (gate, busy) |
+  | `runs/20261212-g8-child-1…3` | branch at the base | 6.77 / 6.91 / 6.85 | — | 37 646.5 | 1.13–1.17 |
+  | `20261212-g8-child-4` | branch at the base | 7.26 | 6.63 | 37 646.5 | 2.32 |
+  | parent worktree at `500ba10` | parent | 7.44 / 6.88 / 6.99 | 6.54–6.67 | 37 646.5 | 2.29–2.60 |
 
-  The two trees interleave under load and `pops_per_frame` is identical in all seven runs: this row is the
-  host's, not the ticket's, and it is the owner's to read. **No bless is owed** — the folds equal
-  `EXPECT_DIGEST` / `EXPECT_STREAM` with `EXPECT_DESKTOP` 786.
+  The trees interleave under load and `pops_per_frame` is identical within each base: this row is the host's,
+  not the ticket's, and it is the owner's to read. **No bless is owed**: the merged tree's folds *are* the
+  blessed pair (`a92b5f47…` / `53ce4ce5…`, `EXPECT_DESKTOP` 789), and #238's bless had already moved them.
 - `scripts/check-layers.sh` 16 ok; Release builds; the page has no framework and no build step.
 
 ## what is not here
@@ -114,6 +136,8 @@ it again by name; an eject fell back to `empty` and freed the entry for both dri
 
 ## the next ticket
 
-`#235` — M1, the owner's look at the whole page (`design/validation.md` §5: he boots it and looks at the GEM
-desktop), the one row with no automatic witness. `#238`'s reset window is its own row and is in PR #246.
-**The owner picks.**
+**`#233` — sound** is the last build slice still open on the map (#217's list reads `[x] #231`, `[x] #232`,
+`[ ] #233`, then `[ ] #234` and `[ ] #235`; #238's reset window closed on its own ticket and is in `main`).
+Its program is `the-st-233-sound-v1.md`. **`#235` — M1, the owner's look** closes the map after it: the map's
+"done" includes *plays the machine's sound*, so a look taken before #233 cannot grade that region — the brief
+at `the-st-235-the-look.md` says so in its first line. **The owner picks.**

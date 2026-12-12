@@ -20,8 +20,10 @@ only what the tree holds.
 | the row | H5, `check-spool` — 29 assertions, in `scripts/validate.sh` after `check-input-post` |
 
 The machine's half did not move: `check-disk` 57, `check-drive` 89, `check-write` 70, `check-loader` 91,
-`check-view` 90, `check-seam` 13, `check-input-post` 33, `check-reset` 25, `check-host-reset` 21, layers 16 —
-and the folds `a61f107a…` / `17fb76c0…` with the desktop at 786 and 37 646.5 pops a frame.
+`check-view` 90, `check-input-view` 45, `check-controllers` 64, `check-seam` 13, `check-input-post` 33,
+`check-reset` 25, `check-host-reset` 21, `check-bus` 24, layers 16 — and the folds `a92b5f47…` / `53ce4ce5…`
+with the desktop at 789 and 37 648.3 pops a frame (the pair #238 blessed, which the merged boot reproduces
+byte for byte).
 
 ## the residue that is not this ticket's
 
@@ -37,5 +39,6 @@ and the folds `a61f107a…` / `17fb76c0…` with the desktop at 786 and 37 646.5
 
 ## the next ticket
 
-`#235` — M1, the owner's look (`design/validation.md` §5): he boots the page and looks at the GEM desktop, the
-one row with no automatic witness. `#238`'s reset window is its own row and is in PR #246. **The owner picks.**
+**`#233` — sound** is the last build slice open on the map (#217), and `the-st-233-sound-v1.md` is its program.
+**`#235` — M1, the owner's look** closes the map after it (its brief is `the-st-235-the-look.md`): the map's
+"done" includes *plays the machine's sound*, so the look is taken once #233 has landed. **The owner picks.**
