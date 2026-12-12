@@ -617,6 +617,21 @@ else
     bad "audio — see $stampdir/check-audio.log"
 fi
 
+# ---- #252: a disk that plays a tone --------------------------------------------------------------
+# Nothing in this tree made a sound, so M1's sound row and #233's listening half could not be taken by
+# anyone. `make-tone-disk.py` writes a 720 KB image whose boot sector sums to $1234 — the one thing that
+# makes TOS jump into it — programs the PSG for tone A at 125 000 / 284 = 440.14 Hz and spins; this row
+# boots it, reads the register file back off the chip, and measures the committed 250 kHz block's square
+# wave. **The period, not the amplitude**: a DC offset passes `peak > 0` and has no crossings at all.
+step "tone — #252: a boot sector that plays 440 Hz, and the block's own period"
+if python3 scripts/make-tone-disk.py "$stampdir/tone.st" >"$stampdir/make-tone-disk.log" 2>&1 \
+    && harness Debug check-tone "$stampdir/tone.st" | tee "$stampdir/check-tone.log"; then
+    ok "tone: $(grep -c '   ok ' "$stampdir/check-tone.log") assertions — $(grep -oE 'a square wave at [0-9]+ Hz \(one toggle every [0-9]+ entries' "$stampdir/check-tone.log" | head -1)"
+else
+    bad "tone — see $stampdir/check-tone.log and $stampdir/make-tone-disk.log"
+    tail -n 8 "$stampdir/check-tone.log" 2>/dev/null
+fi
+
 # ---- the host layer (#231) -------------------------------------------------------------------
 # The tickets of map #217 build the host one slice at a time, and their rows are headless like every
 # other: the machine host's loop (`design/host-layer.md` §4), the wire's pixel format and rectangle diff
