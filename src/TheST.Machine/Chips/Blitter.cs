@@ -205,6 +205,13 @@ public sealed class Blitter : Chip
     ushort _destination;
     uint _remainder;               // the 32-bit skew remainder (`skewRegs`, 31 stages and an output tap)
 
+    /// <summary>
+    /// The last word the chip put on, or took from, the data bus — the die's `dbusLatch`/`bltOut`
+    /// (`stBlitter.sv`: `dbusLatch &lt;= dmaInput` at the closed cycle). It is what fills the half of the
+    /// remainder a suppressed read would have filled (`#262`).
+    /// </summary>
+    ushort _busWord;
+
     long _commandSeq = long.MinValue;
 
     // =========================================================================================
@@ -740,6 +747,20 @@ public sealed class Blitter : Chip
         }
         else
         {
+            // `NFSR`'s suppressed word still moves the shifter (the RTL's `nfsrCycle = bltActive &
+            // writeCycle & Nfsr & XC1`), and the operand below is taken from the shifted window: the
+            // half a source read would have filled comes from the bus latch instead. Without the
+            // shift the line's last word repeats the previous word's window, and a guest that leans
+            // on the corner draws it as a band one `SKEW` wide in its own raster — `#262`'s AES icon
+            // through U101, 4 pixels at the cell's left edge, where the same click drawn by the CPU
+            // path is single.
+            if (Nfsr && _xCount == 1 && !_needSource)
+            {
+                bool reversedSource = (short)_sourceXIncrement < 0;
+                _remainder = reversedSource ? _remainder >> 16 : _remainder << 16;
+                _remainder |= reversedSource ? (uint)_busWord << 16 : _busWord;
+            }
+
             ushort operand = Merge();
             ushort merged = Logic[_lop].Apply(operand, _destination);
             ushort value = _endMask == 0xFFFF
@@ -857,10 +878,18 @@ public sealed class Blitter : Chip
     static uint Step(uint address, ushort increment) =>
         (uint)((int)address + (short)increment) & 0x00FFFFFE;
 
-    ushort ReadWord(long instant, uint address) => _memory.MasterWordCycle(instant, address, false, 0);
+    ushort ReadWord(long instant, uint address)
+    {
+        ushort word = _memory.MasterWordCycle(instant, address, false, 0);
+        _busWord = word;
+        return word;
+    }
 
-    void WriteWord(long instant, uint address, ushort value) =>
+    void WriteWord(long instant, uint address, ushort value)
+    {
+        _busWord = value;
         _memory.MasterWordCycle(instant, address, true, value);
+    }
 
     long LastSeq(Channel wire)
     {

@@ -253,28 +253,27 @@ only mask can"*), and the RTL's `haveRmDest` has no `Nfsr` term. The model follo
 documented sentence over a model's note — and the condition is the manual's own ("if the read is
 suppressed"), so a fill with `NFSR` gains nothing. `check-blitter`'s suppressed-read row witnesses the
 exchange as a *mix* (one source read, one destination read, four accesses) because the count alone
-cannot tell it from two source reads. (2) *What a suppressed read leaves in the remainder*: **three
-sources, three answers, and the corner is B7's**, whose coverage every one of them leaves open. The
-RTL shifts at the *write* cycle, not at the read (`nfsrCycle = bltActive & writeCycle & Nfsr & XC1`)
-and shifts `bltOut` in — so the suppressed word's own operand is the remainder exactly as the previous
-read left it. Steem SSE reproduces that latch verbatim, comment and all (*"whatever garbage is on the
-data bus is still latched into the skew buffer (stBlitter.sv, bugrepro.msa)"*, `blitter.cpp:402`), but
-it also shifts at the read first (`:281`), which changes that word's operand. Hatari shifts at the
-read and fetches its last bus word (`blitter.c:544`). **The model takes the RTL's operand** — the
-remainder untouched, so the line's last word sees the previous window — and does **not** perform the
-write-cycle latch. `check-blitter`'s third suppressed-read row grades that value now (`#262`): three
-words a line, two source reads, reversed, `SKEW 4` — and the line's last word written with the window
-the second read left, `$3444` where the next one would have been `$2333`. **What the corner costs when
-a guest leans on it** is `#262`'s measurement rather than this design's opinion: the AES redraws an
-icon through U101 with exactly that shape and its line's last word lands one shifter window wide — a
-4-pixel band at the cell's left edge, in the machine's own raster, while the same click drawn by the
-CPU path is right. So the sentence this paragraph used to carry, that the missing latch "only leaks
-into the *next* line's first operand when `SKEW ≠ 0`", is wrong about where the leak is: it is the
-*suppressed word's own* operand that moves, and a shipped guest draws it. **Which reading is the
-hardware's is still `#103`'s** — its enumerating sweep of the four sign/`FXSR`/`NFSR` combinations at
-`X COUNT = 1` — and until that ruling the row above pins the model's choice so a change to it is
-deliberate; the measurement, its pictures and the three candidate semantics with what each one drew
-are in `docs/handoffs/the-st-262-after-the-double-view.md`.
+cannot tell it from two source reads. (2) *What a suppressed read leaves in the remainder*: the manual says nothing, the RTL
+shifts at the *write* cycle (`nfsrCycle = bltActive & writeCycle & Nfsr & XC1`) and fills the half a
+read would have filled from the bus latch, Steem SSE reproduces that latch verbatim (*"whatever
+garbage is on the data bus is still latched into the skew buffer (stBlitter.sv, bugrepro.msa)"*,
+`blitter.cpp:402`) while also shifting at the read (`:281`), and Hatari shifts at the read and fetches
+its last bus word (`blitter.c:544`). **The model takes the latch and the shift together, and takes the
+operand after the shift** — the suppressed word moves the remainder and the LOP sees the new window,
+with `$FF8A3D`'s SKEW applied as it is to every other word. The three models differ in *where* in the
+cycle the shift is sampled, not in whether the shifter moves, and the guest decides that:
+`#262`'s measurement is the AES redrawing a desktop icon through U101 with `NFSR`, `SKEW 4` and a
+line two source words wide — with the shift sampled *before* the operand the icon is drawn once and
+identical to the CPU path's own drawing; sampled after it (the remainder simply untouched, which is
+what this model did until `#262`), the line's last word repeats the previous word's window and the
+cell gains a band exactly one `SKEW` wide, 4 pixels at its left edge, in all four planes. `check-blitter`
+grades that: three words a line, two source reads, reversed, `SKEW 4`, a destination poked `$1234` so
+the latch is distinguishable from a zero fill and from a repeat of the last read — `$4000 $3444 $1337
+$2000 $1222 $0111`, its arithmetic written out in the row's own comment. **What the model still does
+not do** is the RTL's *second* effect of that latch — Hatari repeats the shift after the write, Hatari's
+`x_count == 1` corner — because no guest can see it here and the manual does not name it; that residue
+is `#103`'s enumeration of the four sign/`FXSR`/`NFSR` combinations, and the row above is what a
+change to it has to keep or red.
 
 ## 9. What this design does not do
 
