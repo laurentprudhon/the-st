@@ -331,6 +331,8 @@ readonly record struct WriteWindow(
 
 `derived` **A sector write is in place; a raw write is copy-on-write.** The source image is the disk for `WriteSector`: the loader opens it read-write and the sector goes to the file. A `WriteTrack` (raw) creates a **new** `.stx`/`.stt` file from the current image, applies the whole-track write there, and the mount switches to the new file; the **original source is unmodified**. A `.st`/`.msa`/`.dim` source is **auto-converted** for a raw write — the new file is a `.stx` (or `.stt` when no fuzzy/timing is needed); the original stays. The new file's name is the host's choice (`<stem>.stx`, a numbered suffix if taken); the model never overwrites an original. `Flush` on eject/exit.
 
+`derived` **The file follows the media at the drive's boundaries** (#234). The Machine never names a store, so nothing tells the store that a sector was written: the host compares the medium against the source and flushes it when the disk leaves the drive — an eject, a swap, the console's shutdown. `IMediaStore.Sync(media)` is that comparison (a site-based sector diff; a `.msa`'s RLE stream is re-encoded whole on `Flush`), and it is what makes "the change is in the spool and nowhere else" true without a per-write callback from a chip that must not know a file exists.
+
 ```csharp
 interface IMediaStore
 {

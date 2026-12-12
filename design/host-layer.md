@@ -43,6 +43,7 @@ The page owns a small interface; each shell implements it. V1's members:
 | `frame` | server → page, **pushed** | the newest committed frame: a rect list and the pixels those rects carry |
 | `post` | page → server | keyboard, pointer and joystick events, each with the instant the page sent it |
 | `projection(kind)` | page → server, **pulled** | one pure function of one machine instant, answered as JSON |
+| `upload` | page → server | one 48 KiB chunk of a disk image's bytes, base64, on its way into the store (#234) |
 | `command(name, …)` | page → server | `power`, `pause`, `resume`, `reset`, `step-instruction`, `run-ticks`, `monitor`, `port0`, `port1`, `volume`, `disk-insert`, `disk-eject` |
 
 **The projection contract, which is what makes V2 additive:** every panel the page draws is a projection — a pure
@@ -53,7 +54,7 @@ looks. A new panel is a new projection plus its check, and **no transport change
 (`check-input-view`), `FrameSnapshotProjection`.
 
 V1's projections: `screen-geometry`, `drive-views` (one per drive), `status`, `keyboard-table`,
-`machine-identity`.
+`machine-identity`, `store` (#234).
 
 ## 2.1 The projections' shapes, as they landed (#231)
 
@@ -68,6 +69,7 @@ panel adds a kind without touching the transport (ADR 0020 §3's falsifier).
 | `status` | `power`, `paused`, `monitor`, `raster`, **`mode`**, `framePeriodMs`, `frameMs` (the backend's own measurement), `machineTime`, `frames`, `instructions`, `published`, `dropped`, `pictureFrame`, `format`, `version` |
 | `drive-views` | `drives[]` of `index`, `present`, `writeProtected`, `motorOn`, `track`, `side`, `rpm`, `activity`, `sectors`, `blank`, `mediaVersion` — V1's two selectors; the face, the strip and the badges are the V2 panel's and come from the same projection (#234) |
 | `keyboard-table` | `format` (`the-st/keyboard-table/2`, #232), `layout`, `positions`, `pairs`, `singles`, `alternatives`, `rows[]` of `position`, `block`, `plain`, `shift` — **one row per position the image's table names**, its unshifted character and, where the shifted column prints a different one, that character as the same key's alternative (§6, and `design/input-path.md` §6's keyboard paragraph) |
+| `store` | `format` (`the-st/store/1`, #234), `maxBytes` (the loader's largest image), `chunkBytes` (48 KiB), `entries[]` of `id` (the content hash's first sixteen hex digits), `name` (the display name), `bytes`, `format`, `handle` (`<id>.<ext>`, what a verb takes), `insertedIn` (null, 0 or 1) and — for a file the loader cannot read — `error` carrying the loader's sentence. **No row carries a path** |
 
 The answer is `{"id", "kind", "value"}`, the value is the object above, and a refusal is `{"id", "kind",
 "error"}` with no value. The text messages are `hello`, `welcome`, `post`, `post-ack`, `projection`,
@@ -82,6 +84,10 @@ and `ignored`: the events the seam understood, those that reached the machine, a
 on (a key with no image table loaded, a pointer with no mouse in port 0, a pad whose socket the chip
 cannot report). `at` is the page's own number, kept for the log — no machine event is stamped with it
 (`design/input-path.md` §7).
+
+`upload` carries `id`, `name`, `offset`, `total` and `data` (48 KiB of base64, #234); `upload-ack`
+answers `received`, `complete`, and — on the last chunk — `entry{hash, bytes, format, name}`. A refusal
+is an ack with an `error` sentence, never a dropped message (§9).
 
 ## 3. What crosses — the frame
 
@@ -288,6 +294,29 @@ names a host path** — the leak ADR 0016 §context names ("a disk loaded throug
 by construction. Updating the user's own file is an explicit export, not a side effect. The WASM build has no
 filesystem, so this is the only insert path both platforms can share — which is why it is the seam's one verb.
 
+**As it landed (#234), and the three choices that paragraph left open:**
+
+- **An upload is named by its content.** The entry's handle is `sha256[0..16]` plus the extension the *loader*
+  reads from the bytes (`.st`, `.msa`, `.dim`, `.stx`, `.stt`) — a hash is idempotent (the same file twice is one
+  entry), cannot traverse, and answers "is this the image I uploaded" without trusting the client. The picked name
+  is display, kept in the spool's small **`spool.json`** (`{"format": "the-st/spool/1", "names": {id: name}}`), not
+  in the `.wpt`: the sidecar is the write-protect tab's one word, and giving it a second role would make two
+  readers of one file's format.
+- **The bytes cross as base64 text, in 48 KiB chunks** (`upload` / `upload-ack`), because the seam has no page →
+  server binary message and a second protocol is exactly the exception a later panel extends. The spool bounds it:
+  `total` no larger than the loader's largest size-table row (1 548 288 B), `offset` never past `total`, chunks in
+  order, one upload per id. A refused chunk **ends** that upload (its `.part` is deleted; the page starts a new
+  id), a completed id cannot be restarted, and the last chunk renames `upload-<id>.part` to `<hash>.<ext>` — so an
+  interrupted console never leaves the store half-listing an image.
+- **The file follows the media at the drive's boundaries.** The Machine never names a store, so nothing tells the
+  store a sector was written: the host diffs the medium against the source and flushes it on **eject, a swap, and
+  the console's shutdown** (`IMediaStore.Sync` + `Flush`). A title's last sector is therefore in the spool and
+  nowhere else, with the original uploaded bytes patched in place — no second file.
+
+The two verbs take one string each: `disk-insert` = `"<drive>:<handle>"`, `disk-eject` = `"<drive>"`, and both
+answer the drive's own `drive-views` object so the page needs no second question. A shell with no filesystem hands
+the seam no store and the verbs refuse by name.
+
 ## 10. Checks
 
 | row | what it asserts | the harness command |
@@ -296,6 +325,7 @@ filesystem, so this is the only insert path both platforms can share — which i
 | **H2** | the rectangle diff: two buffers become the expected rect list, including the no-change and full-change cases | `check-frame-rect` |
 | **H3** | `ScreenGeometry`: §5's table for both tubes and several `Z`, plus the equal-border and aspect invariants | `check-geometry` |
 | **H4** | the protocol round trip against a fake transport: a recorded session of commands, projections and frames decodes to the same values | `check-seam` |
+| **H5** | §9 as one row (#234): the content hash and its idempotence, the upload's chunks and its three refusals, `store` / `disk-insert` / `disk-eject`, a guest's Write Sector through the real FDC landing in the spooled file on the eject, and one string search over every answer for the spool's path | `check-spool` |
 | **M1** | unchanged and still manual: the owner boots it in the browser and looks at the GEM desktop (`design/validation.md` §5) | — |
 
 The run loop's own row is the ticket's, not the contract's: `check-host-loop` asserts §4's four sentences

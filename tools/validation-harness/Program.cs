@@ -277,6 +277,9 @@ internal static class Program
             case "check-input-post":
                 return InputPostChecks.Run(args[1..]);
 
+            case "check-spool":
+                return SpoolChecks.Run();
+
             case "make-disk":
                 return MakeDiskCommand.Run(args[1..]);
 
@@ -468,6 +471,12 @@ internal static class Program
                                                  mode at $FF8260, `abc` in TOS's own ring, the
                                                  pointer's counts per mode, the two sockets, and the
                                                  break a lost focus sends
+              check-spool                        #234: the spool's identity (a content hash), the
+                                                 upload across the seam in 48 KiB base64 chunks and
+                                                 its three refusals, `store` / `disk-insert` /
+                                                 `disk-eject`, and a guest's sector written through
+                                                 the FDC landing in the spool — with no answer
+                                                 carrying a host path
               make-disk PATH [--tracks N] [--sides N] [--sectors N]
                                                  #125: a fresh ST-format .st from the layout's own table —
                                                  the boot's drive with nothing to boot

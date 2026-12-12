@@ -500,24 +500,28 @@ internal static class ResetChecks
             $"{keptWrite.Strip.ReceivedBytes} received, Y origin {keptWrite.Pointer.YOrigin} at {inside.Machine.Engine.MachineTime} " +
             $"(written at {edge + 100}, inside the {HoldTicks}-tick hold)");
 
-        // (d) the greeting: the boot state queues `$F1` and the wire carries it, read off the ACIA's
-        //     own registers. The `$80 $01` counter does not move — the two doors into the boot state
-        //     are counted apart — and the window opens at the edge and closes when its `$F1` leaves.
+        // (d) the greeting: the boot state arms its timer and the wire carries `$F1` at its expiry —
+        //     502 000 cycles (#238), read off the ACIA's own registers. The `$80 $01` counter does not
+        //     move — the two doors into the boot state are counted apart — and the window closes at
+        //     the timer's instant, which is the same one the greeting leaves on.
         //     The byte is `$F1`, the answer on every release after the first: `$F0` is the cold one
         //     and this tree does not record it.
         var greet = new CodeBench(Delayed(200, reset: true));
         greet.Prepare();
         greet.Machine.Controllers.Register(0x00, 0x96, isWrite: true, instant: 0);
-        long loaded = edge + Controllers.CharacterTicks + 4_000;   // the $F1's own character time
+        long loaded = edge + 2_008_000 + Controllers.CharacterTicks;   // 502 000 cycles at four ticks a clock, then one line time
         greet.Run(loaded);
         int status = greet.Machine.Controllers.Register(0x00, 0, isWrite: false, instant: loaded);
         byte answer = (byte)greet.Machine.Controllers.Register(0x02, 0, isWrite: false, instant: loaded);
 
         Check((status & 0x01) != 0 && answer == Controllers.VersionByte
-              && !greet.Machine.Controllers.ResetWindowOpen && greet.Machine.Controllers.Resets == 0,
-            "the edge answers `$F1` on the wire — the boot state's version byte, and the pin is not the `$80`",
+              && !greet.Machine.Controllers.ResetWindowOpen && greet.Machine.Controllers.Resets == 0
+              && greet.Machine.Controllers.ResetWindowClosesAt == edge + 2_008_000,
+            "the edge answers `$F1` on the wire at the boot timer's expiry — and the pin is not the `$80`",
             $"status ${status:X2} (RDRF {(status & 0x01) != 0}), data ${answer:X2}, window open " +
-            $"{greet.Machine.Controllers.ResetWindowOpen}, `$80` resets {greet.Machine.Controllers.Resets}, pin resets {greet.Machine.Controllers.PinResets}, " +
+            $"{greet.Machine.Controllers.ResetWindowOpen}, closed at {greet.Machine.Controllers.ResetWindowClosesAt} " +
+            $"(edge {edge} + 502 000 cycles = {edge + 2_008_000}), " +
+            $"`$80` resets {greet.Machine.Controllers.Resets}, pin resets {greet.Machine.Controllers.PinResets}, " +
             $"programmed {greet.Machine.Controllers.Keyboard.Programmed} ÷{greet.Machine.Controllers.Keyboard.Divisor}, " +
             $"unprogrammed drops {greet.Machine.Controllers.Keyboard.UnprogrammedDrops}, collisions {greet.Machine.Controllers.Keyboard.Collisions}, " +
             $"sent {greet.Machine.Controllers.BytesSent}, ring {greet.Machine.Controllers.RingUsed}");

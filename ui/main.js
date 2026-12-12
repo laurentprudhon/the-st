@@ -127,6 +127,13 @@ function receive(message) {
       askProjections();
       break;
 
+    case 'upload-ack':
+      if (pending.has(message.id)) {
+        pending.get(message.id)(message);
+        pending.delete(message.id);
+      }
+      break;
+
     case 'error':
       setWire(`seam: ${message.error}`);
       break;
@@ -160,10 +167,16 @@ function command(name, argument) {
   send({ type: 'command', id, name, arg: argument === undefined || argument === null ? null : String(argument) });
 }
 
-// What a verb's answer changes on the page. Only the two sockets do (#232): there is one pad, so choosing
-// a socket unplugs the other, and the answer is the seam's account of where the pad ended up — the page
-// mirrors it rather than deciding it (ADR 0017 §3.7: the socket is session state).
+// What a verb's answer changes on the page. The two sockets (#232) and the two drives (#234): there is
+// one pad, so choosing a socket unplugs the other, and a mount's answer *is* the drive-views object the
+// page draws — the page mirrors the seam rather than deciding (ADR 0017 §3.7: the socket is session
+// state, and so is the disk in a drive).
 function applyCommand(name, value) {
+  if (name === 'disk-insert' || name === 'disk-eject') {
+    showDrives(value);
+    return;
+  }
+
   if (name !== 'port0' && name !== 'port1') {
     return;
   }
@@ -209,6 +222,11 @@ async function askProjections() {
   const drives = await projection('drive-views');
   if (drives && drives.value) {
     showDrives(drives.value);
+  }
+
+  const store = await projection('store');
+  if (store && store.value) {
+    showStore(store.value);
   }
 }
 
@@ -460,6 +478,135 @@ function showDrives(drives) {
       : 'empty';
     cell.classList.toggle('empty', !present);
   }
+}
+
+// ---- the spool (#234) ----------------------------------------------------------------------------
+//
+// The store's listing is a projection (`store`), so the page never holds a directory and never names a
+// path: a row's `handle` is the content hash the verbs take, `name` is display, and `insertedIn` is the
+// drive that holds it. The selects are rebuilt only when the listing's own signature changes, so a
+// poll every 500 ms does not close a menu under the user's hand.
+
+const CHUNK = 48 * 1024;         // the seam's chunk: 48 KiB of bytes, 64 KiB of base64
+let storeSignature = '';
+
+function showStore(store) {
+  const entries = store.entries ?? [];
+  const signature = JSON.stringify(entries.map((entry) => [entry.handle, entry.name, entry.insertedIn, entry.error]));
+  if (signature === storeSignature) {
+    return;
+  }
+  storeSignature = signature;
+
+  for (const select of document.querySelectorAll('select.insert')) {
+    const index = Number(select.dataset.drive);
+    const options = [new Option('— empty —', '')];
+    let held = null;
+
+    for (const entry of entries) {
+      if (!entry.handle) {
+        const broken = new Option(`${entry.name} — unreadable`, '');
+        broken.disabled = true;
+        options.push(broken);
+        continue;
+      }
+
+      const elsewhere = entry.insertedIn !== null && entry.insertedIn !== index;
+      const option = new Option(
+        elsewhere ? `${entry.name} — in ${entry.insertedIn === 0 ? 'A' : 'B'}` : entry.name,
+        entry.handle);
+      option.disabled = elsewhere;   // one file, one store: two drives on it would fight over the flush
+      options.push(option);
+      if (entry.insertedIn === index) {
+        held = entry;
+      }
+    }
+
+    select.replaceChildren(...options);
+    select.value = held ? held.handle : '';
+    select.title = entries.length === 0
+      ? 'the store is empty — add a disk beside it'
+      : `${entries.length} disk${entries.length === 1 ? '' : 's'} in the store`;
+  }
+}
+
+// What the picker hands the seam: the file's bytes in chunks, base64, one text message each. The page
+// owns the loop and its progress line; the server owns the bound, the hash and the entry.
+async function uploadDisk(file) {
+  const line = document.getElementById('upload-line');
+  line.classList.remove('failed');
+  const id = nextId++;
+  const total = file.size;
+  if (total === 0) {
+    line.textContent = `${file.name} is empty`;
+    line.classList.add('failed');
+    return;
+  }
+
+  line.textContent = `uploading ${file.name}…`;
+  for (let offset = 0; offset < total; offset += CHUNK) {
+    const bytes = new Uint8Array(await file.slice(offset, offset + CHUNK).arrayBuffer());
+    const answer = await new Promise((resolve) => {
+      pending.set(id, resolve);
+      send({ type: 'upload', id, name: file.name, offset, total, data: base64(bytes) });
+      setTimeout(() => {
+        if (pending.delete(id)) {
+          resolve(null);
+        }
+      }, 30000);
+    });
+
+    if (!answer) {
+      line.textContent = `uploading ${file.name} — no answer from the seam`;
+      line.classList.add('failed');
+      return;
+    }
+
+    if (answer.error) {
+      line.textContent = answer.error;
+      line.classList.add('failed');
+      return;
+    }
+
+    if (answer.complete) {
+      line.textContent = `${answer.entry.name} — ${answer.entry.format}, ${answer.entry.bytes} bytes`;
+      await askProjections();
+      return;
+    }
+
+    line.textContent = `uploading ${file.name} — ${Math.round((answer.received / total) * 100)} %`;
+  }
+}
+
+// `btoa` takes a binary string; a 48 KiB chunk is spread in pieces so no argument list is ever huge.
+function base64(bytes) {
+  let text = '';
+  for (let at = 0; at < bytes.length; at += 0x8000) {
+    text += String.fromCharCode(...bytes.subarray(at, at + 0x8000));
+  }
+  return btoa(text);
+}
+
+const picker = document.getElementById('disk-file');
+picker.addEventListener('change', () => {
+  const file = picker.files && picker.files[0];
+  if (file) {
+    uploadDisk(file);
+  }
+  picker.value = '';               // the same file picked twice is still an upload
+});
+
+// A drive's selector is a verb: a handle mounts that entry, the empty row ejects. The answer is the
+// drive-views object, and the next `store` ask carries the new `insertedIn` — the page decides nothing.
+for (const select of document.querySelectorAll('select.insert')) {
+  select.addEventListener('change', () => {
+    const index = select.dataset.drive;
+    if (select.value === '') {
+      command('disk-eject', index);
+    } else {
+      command('disk-insert', `${index}:${select.value}`);
+    }
+  });
 }
 
 function setWire(text) {

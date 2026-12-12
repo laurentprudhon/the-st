@@ -189,7 +189,7 @@ goes low, and a subscriber reads the level at its own clock rather than the reco
 | U101 Blitter | none | **nothing** — `customreset` does not call `Blitter_Reset`, though the pad ring carries `XRESET`/`XRES` (`research/blitter-implementation.md` §3) | nothing | `read` — the board and the reference disagree on this receiver |
 | U300 DMA controller | `Disk.ResetTransfer(instant)`, called from the FDC's receiver | `FDC_Reset` writes the transfer's own registers because Hatari's FDC module owns it: `FDC_DMA.Status = 1`, `FDC_DMA.Mode = 0`, then `FDC_ResetDMA()` — the FIFO emptied, the sector count 0, the transfer's cursors cleared — and **`ff8604_recent_val` kept**, which only the cold path clears (`src/fdc.c:1207`, `:1228`) | the same, and it is **the reference's clear, not the pin's**: mode 0, sector count 0, bytes-in-sector reset, no error, the FIFO emptied, the served-transfer cursors dropped; the device window's last value and the strobe arming (#95) stay. The part's symbol carries no reset input (`research/dma-controller-implementation.md` §3.1), so the call arrives through `IFdcSignals` — the MFP → SCU seam's shape — and this row is the machine's sentence about which authority a `RESET` mid-transfer follows: the reference's | `documented`, modelled on the reference's authority ([#213](https://github.com/laurentprudhon/the-st/issues/213)) |
 | U400 GSTMCU | `SystemControlUnit.ApplyReset()`, and `Reset()` for power-on | `Video_Reset_Glue` writes `$FF820A` = 0, and that register is this block's `SYNCSEL`; the board's net reaches the package (`design/board-inventory.md` §4.7's fan-out, `LRESB` in the reconstruction §5.7) | `SYNCSEL` **0** at the asserting edge, compared against the store's own instant so a write made inside the hold stands (the latch is transparent while the line is low, §5.7); the overlay latch at address zero is left as it stood — whether the pin re-arms it is `read`, and no row claims it. Applied at the chip's first wake at or after the edge — **not** as a sixth wire on its wait, which cost 1.32 ms a frame on the desktop window when it was tried (#101's gate) — and every observer of the register is a wake, so the answer is the same at every instant a program can see. The counters, the arbitration and the video timing are not the instruction's | `documented` in part |
-| the IKBD (6301, behind U201) | `Controllers.ResetKeyboard(long)` for the pin, and the construction for power-on | `IKBD_Reset(false)` (`src/ikbd.c:500`): the SCI cleared and the boot ROM entered, **the clock RAM kept** — it calls `IKBD_Boot_ROM(false)` (`:533-598`), the routine the host's `$80 $01` command runs too | **`BootRom`**, shared with the `$80` command so the two doors cannot drift: both buffers emptied, the key state and the scan's firmware cursors cleared (the switches' `_closed` and the encoder's `_phase` kept — they are the hand's), the mouse relative with its threshold 1,1 and the origin at the top, the stick in event mode (`AUTOMODE_JOYSTICK`, `:558`), the scan restarted at column 1, `$F1` queued. **The six BCD cells are kept**: `IKBD_Reset(true)` is the cold variant (`:540-547`) and not this instruction. The SCI's clear is the **receive side's** — there is no shift register to clear (`design/input-path.md` §4's ruling) — so the character on the wire when the edge lands dies (`_receiveBarrier`, one character past the edge) and one the host writes *inside* the hold lands | `documented`, modelled — the boot state is the transcription's own reading of the reset path, not an instruction trace (#143 is the part) |
+| the IKBD (6301, behind U201) | `Controllers.ResetKeyboard(long)` for the pin, and the construction for power-on | `IKBD_Reset(false)` (`src/ikbd.c:500`): the SCI cleared and the boot ROM entered, **the clock RAM kept** — it calls `IKBD_Boot_ROM(false)` (`:533-598`), the routine the host's `$80 $01` command runs too | **`BootRom`**, shared with the `$80` command so the two doors cannot drift: both buffers emptied, the key state and the scan's firmware cursors cleared (the switches' `_closed` and the encoder's `_phase` kept — they are the hand's), the mouse relative with its threshold 1,1 and the origin at the top, the stick in event mode (`AUTOMODE_JOYSTICK`, `:558`), the scan restarted at column 1, and **the boot timer armed**: `$F1` is not queued by the boot but sent when the timer expires 502 000 cycles later, together with the window's close (#238, `:617`, `:637-651`). **The six BCD cells are kept**: `IKBD_Reset(true)` is the cold variant (`:540-547`) and not this instruction. The SCI's clear is the **receive side's** — there is no shift register to clear (`design/input-path.md` §4's ruling) — so the character on the wire when the edge lands dies (`_receiveBarrier`, one character past the edge) and one the host writes *inside* the hold lands | `documented`, modelled — the boot state is the transcription's own reading of the reset path, not an instruction trace (#143 is the part) |
 
 **Why the three that landed are pair-neutral, and what that is evidence for.** The boot executes `RESET`
 once, at tick 1416 of a `--frames 800` run, and EmuTOS writes the MFP's vectors, the PSG's registers and
@@ -237,6 +237,22 @@ enter the ROM's boot code with the clock kept (`ikbd.c:519-523`), so `Controller
 counters — `Resets` is the command's, `PinResets` is the pin's, and a panel that added them would lie.
 **And the transcription's version byte stays `$F1` on the reset**, because the cold answer `$F0` is a
 first-release reading this tree does not record: a reset's greeting is the warm one.
+
+**#238: the greeting moved to the boot timer's expiry, and the boot moved with it.** Until #238 the boot
+state queued `$F1` and the window closed when the byte left the ring — one character, 1.28 ms, and the
+register's K4 row said so (§6). The reference has one timer instead: `IKBD_RESET_CYCLES` (502 000 cycles)
+armed by `IKBD_Boot_ROM`, run out by the handler that *also* sends the version byte (`ikbd.c:108`, `:617`,
+`:637-651`). The model now runs that timer, and two things changed with it: nothing leaves the IKBD while it
+runs (the reference's `IKBD_Send_Byte_Delay` returns early, `:1022`), and the self-test's stuck-key breaks
+are held and sent at the close ahead of `$F1` — the test *is* the timer. **The boot reaches the desktop at
+frame 789 instead of 786**, because EmuTOS waits for the greeting before it hands over: the missing 63 ms was
+being spent, silently, at the old one-character answer. So this ticket is the first of the reset rows to move
+the pair for a reason of its own rather than by bookkeeping: `boot --frames 1400` now reads
+`a92b5f47…` / `53ce4ce5…` (desktop 789, `pops_per_frame` 37 648.3) against #214's `a61f107a…` / `17fb76c0…`,
+and both wake goldens moved with it (`check-scu-trace` 4 042 403 → **4 043 855** wakes, `check-mfp-trace`
+130 006 → **125 755**). A real machine's boot has this delay; the 786 was this model's shortcut, and the
+owner blessed the correction on 2026-12-12 ("bless the folds") — the pair at 789 is the machine's own timing
+from here.
 
 ## 6. The four standard parts (U203, U301, U200/U201, U202)
 
@@ -295,14 +311,28 @@ correction rather than as a question.
 | K1 | The exact matrix scan period — one pass over the IKBD's fifteen drive lines | **`open`** | The firmware scans one column per pass of its main loop, so the period is its instruction count; the column block is about 44 machine cycles at E=1 MHz and a full pass is fifteen of them, which bounds a pass at roughly 0.7–5 ms (hundreds of hertz) and does not fix it. A scope on `DR1` during a key press, or a cycle-exact count of every loop path, would. |
 | K2 | The output ring's depth, and what is dropped | **settled 2026-11-28** — the row that used to say "8 in, 20 out, T3" | The ROM settles both: the command buffer is `$CD`–`$D4` with its counter `$CC` refusing a byte at 7 (**7 usable**), and the event/reply ring is `$D9`–`$ED` with its index wrapping at 21 (`cmpa #$15`) and a store test of `needed >= free` (**21 cells, 20 usable**) that drops the **whole report** it cannot fit. Hatari's "8 in, 20 out" is right in effect and wrong in size. |
 | K3 | What an unplugged keyboard's floating `RXD` reads as | **`open`** | `$FF` (a break condition) and noise are both plausible, and nothing published says which; whether the ST's ACIA reports `OVRN`, `FE` or silence is the same question one level up. Pull the cable mid-session on a real machine. |
-| K4 | The reset window: its length, and whether the four known command pairs are the whole rule | **`measured-elsewhere`** for the pairs, **`open`** for the rule | Hatari records `$08 $14`, `$08 $0B $14`, `$12 $14` and `$12 $1A` arriving during the self-test as the trigger for reporting mouse and joystick together, with *Barbarian* and *Hammerfist* named; nothing else in the record generalises it. A real machine with a timer between `$80 $01` and the second command would map the window. |
+| K4 | The reset window: its length, and whether the four known command pairs are the whole rule | **`settled` 2026-12-11 (#238)** — the length by Hatari's own timer, the rule by its four flags | Hatari records `$08 $14`, `$08 $0B $14`, `$12 $14` and `$12 $1A` arriving during the self-test as the trigger for reporting mouse and joystick together, with *Barbarian* and *Hammerfist* named; nothing else in the record generalises it. **The length is not a guess**: `IKBD_RESET_CYCLES 502000` (`ikbd.c:108`, "between sending the reset command and receiving `$F1`") is armed by `IKBD_Boot_ROM` (`:617`) and run out by `IKBD_InterruptHandler_ResetTimer` (`:637-651`), which both clears `bDuringResetCriticalTime` and sends the version byte — one timer, 62.75 ms, and the greeting's date is the window's close. The same timer is why nothing leaves the IKBD inside it (`IKBD_Send_Byte_Delay`, `:1022`) and why the self-test's own comments name *Lotus Turbo Esprit 2* as needing 50 000 cycles of it. |
 
-> **K4 built, its length still open — 2026-12-02 (#147).** The two latches are in `Chips/Controllers` and
+> **K4's ruling — 2026-12-11 (#238): the window is the boot timer, 502 000 cycles.** The model carried
+> §5.1's one-character window until now, and the ticket that found the difference is right that a guest can
+> see it: programmed ACIA or not, a command sent 2 ms after the reset now lands inside the window and one
+> sent 63 ms after it does not. The window is `ResetWindowTicks` (502 000 × `TicksPerCpuClock`), armed by the
+> boot state's two doors (the `$80 $01` command and the `/RESET` pin), and **the greeting is sent by the
+> timer's expiry, not by the boot** — one instant for both, as `:637-651` has it. Two consequences are
+> modelled with it: nothing leaves the IKBD while the window runs (`QueueReport` refuses and
+> `ResetWindowDrops` counts, `:1022`'s early return), and the self-test's break codes are held and sent at
+> the close ahead of `$F1`, because the test *is* the timer. What moved: the boot reaches the desktop at
+> **789** frames instead of 786 (63 ms is 3.1 frames, and EmuTOS waits for `$F1` before it hands over), and so
+> the pair and both wake goldens moved with it — a real machine's boot has this delay, and the old 786 was
+> the shortcut. What did not move: every row of `check-controllers`, `check-input-view` and `check-reset`,
+> rewritten to the timer's instant and green.
+
+> **K4 built, its length then open — 2026-12-02 (#147).** The two latches are in `Chips/Controllers` and
 > asserted (`check-controllers` rows 25–26: `$08`+`$14` inside the window keep both reports; `$12`+`$1A`
-> inside it re-enable both). The window's reach, measured, is the reset's own instant — `$F1` is handed to
-> the ACIA in the same pass it is queued — so the quirk fires only for a command that lands with the reset,
-> and the check delivers the two through the sink rather than the wire. Two model choices ride the same
-> build and are recorded here rather than hidden: `$16`'s **port-0 byte is 0** (the model has one joystick,
+> inside it re-enable both). The window's reach, measured *then*, was the reset's own instant — `$F1` was
+> handed to the ACIA in the same pass it was queued — which is the reading #238 corrected: the reach is the
+> timer's, so the quirk now fires for every command that lands inside 62.75 ms of the reset. The other two statements stay:
+> `$16`'s **port-0 byte is 0** (the model has one joystick,
 > port 1's; port 0 is the mouse, and a mouse has no switches) and the monitoring pair's port-0 nibble is
 > likewise 0. Neither is a hardware fact: both are what an empty socket answers in a model with one stick.
 
@@ -320,11 +350,11 @@ correction rather than as a question.
 
 | what | the model's value | why it is a choice | the probe that would replace it |
 |---|---|---|---|
-| the reset answer's latency | `$F1` one character after the command's last byte — 40 960 ticks, ≈1.3 ms | the behaviour model has no self-test to run, so the reply queues behind the link's own pacing (input-path §5.1); Hatari's 502 000 cycles model the test the ruling removed | a real machine timing `$80 $01` → `$F1` |
+| the reset answer's latency | **settled** since #238: `$F1` at `IKBD_RESET_CYCLES` — 502 000 cycles, 2 008 000 ticks, 62.75 ms after the boot state is entered, with the window closing at that instant | it was a choice (one character, input-path §5.1) until the boot's own length falsified it: EmuTOS waits for the greeting, so the missing 63 ms showed up in the desktop's frame | the reading stands on `ikbd.c:108`/`:617`/`:637-651`; the 0–3 000-cycle jitter Hatari adds is still not modelled |
 | the matrix scan period (K1) | **modelled as the firmware's walk**: one column per resume, 15 to a pass — the column block's own 44 µs = 1 408 ticks, a pass 660 µs, ≈454 resumes a frame | the owner's instruction of 2026-12-01 is that the reader must see the scan (input-path §5.2); the block's 44 cycles are `derived`, the loop's other paths are not counted | a scope on `DR1` — the K1 row above |
 | the port lines (K1's own constraint) | the mouse's two **quadrature pairs** and the pad's four switches are sampled **every column** (22 700 samples/s), the decoder accumulates, the threshold triggers a record | sampling once a pass would give 1 515 samples/s, under the guide's own 2 000 counts/s — so the reading is attached to the column, and that arithmetic is `derived` | a 2 000-count run in one second losing a count (input-path §11) |
 | the pointer's reports | one count per quadrature state, one state per sample: at most **22 700 counts/s per axis**, and a fast flick is spread over its samples rather than applied at once | the real encoder cannot jump; the model refuses to fabricate a jump | a recording of a real mouse's edges against a scope |
-| the reset window (K4) | modelled, on Hatari's rule (two latches inside the window), with the window **equal to the reset answer's own** — one character | the rule is Hatari's T3 generalisation of the four published pairs; the length is K4 and open | a timer sweep between `$80 $01` and `$08`: the delay at which the quirk stops firing *is* the window |
+| the reset window (K4) | modelled, on Hatari's rule (two latches inside the window), with the window **the boot timer's 502 000 cycles** — the same instant the greeting leaves (#238) | the rule is Hatari's T3 generalisation of the four published pairs; the length is `settled` on `IKBD_RESET_CYCLES` | nothing left to sweep: the reference's timer is the reading, and the model runs it |
 | the time-of-day clock | six packed-BCD cells, one tick a second off the machine's clock, **no tick while month = 0** | the month guard is Hatari's (T3); the tick's carrier is the machine's clock, not the ROM's 1 ms output compare | a program counting `$FC` reads against `_nvbls` |
 | `$20` / `$21` / `$22` | answer **nothing** | there is no core to load into, read from or execute — the deferral is [#143](https://github.com/laurentprudhon/the-st/issues/143) | one title that loads 6301 code |
 | the joypad, paddle and pen block | **decoded and idle**: `$FF9200`/`$FF9202` answer the empty port's released bits (word access only), `$FF9211`–`$FF9217` and `$FF9220`/`$FF9222` a defined constant; **no host path feeds them** | scope ruling of 2026-12-01: *"we emulate the keyboard, mouse and joysticks, but not pads and pen"* (`design/input-path.md` §8; ADR 0017 §3.7's dated correction). The 2026-11-01 defer said the register was to be implemented — this narrows it to idle answers | a title that needs a pad, a paddle or the pen — and for a paddle, G5's law to measure |
@@ -425,7 +455,7 @@ M7, C2 and M9.
 | A7–A11 | the spindle curve, actuator dynamics, splice extent, erase timing, index phase | the drive study's E1–E4 |
 | K1 | the IKBD's matrix scan period | a scope on `DR1`, or a cycle count of the firmware's loop |
 | K3 | a floating `RXD` on an unplugged keyboard | pull the cable mid-session |
-| K4 | the reset window's rule, beyond the four published command pairs | a real machine with a timer between `$80 $01` and the second command |
+| K4 | the reset window's **rule** beyond the four published command pairs | a title that still fails with the window at the reference's 502 000 cycles (#238 settled the length) — the rule, not the timer, would be the suspect |
 | C6 | the 68000's test mode, exercised | a tester that drives the mode's stimulus and reads back what it observes |
 
 > **D6 — the model's choice, recorded 2026-11-28 (#121).** The row stays `open`: nothing here is a

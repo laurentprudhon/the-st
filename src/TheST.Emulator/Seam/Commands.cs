@@ -2,6 +2,7 @@ using System.Collections.Immutable;
 using System.Globalization;
 using System.Text.Json;
 using TheST.Emulator.Host;
+using TheST.Emulator.Media;
 using TheST.Emulator.View;
 
 namespace TheST.Emulator.Seam;
@@ -55,12 +56,20 @@ public sealed class CommandSet
     readonly ProjectionSource _projections;
     readonly ReadOnlyMemory<byte> _image;
 
-    public CommandSet(MachineHost host, ProjectionSource projections, ReadOnlyMemory<byte> image)
+    public CommandSet(MachineHost host, ProjectionSource projections, ReadOnlyMemory<byte> image, SpoolStore? spool = null)
     {
         _host = host;
         _projections = projections;
         _image = image;
+        Spool = spool;
+
+        // One wiring point: a shell that hands the set a spool gets the listing as a projection and the
+        // two disk verbs together, so a page cannot hold a store the verbs do not write.
+        _projections.Spool = spool;
     }
+
+    /// <summary>The store the disk verbs act on (#234), or null in a shell with no filesystem.</summary>
+    public SpoolStore? Spool { get; }
 
     /// <summary>The master gain the page's slider sets, 0…100 — applied to the PCM by #233's block (§7).</summary>
     public int Volume { get; private set; } = 100;
@@ -168,12 +177,104 @@ public sealed class CommandSet
             }
 
             case "disk-insert":
+                return DiskInsert(argument);
+
             case "disk-eject":
-                return CommandResult.Refused($"{name}: #234 owns the spool and the drives");
+                return DiskEject(argument);
 
             default:
                 return CommandResult.Refused($"'{name}' is not one of the seam's commands");
         }
+    }
+
+    /// <summary>
+    /// <para>Inserts one of the store's entries into a drive (`design/host-layer.md` §9, #234): the
+    /// argument is one string, <c>"&lt;drive&gt;:&lt;entry&gt;"</c>, and the entry is named by its content
+    /// hash's handle — never a path, because a page never names a host path (ADR 0016).</para>
+    ///
+    /// <para>The answer is the drive's own <c>drive-views</c> object, so the page needs no second question:
+    /// a mount bumps the media version and puts the carriage at track 0 in the same sample the page reads.</para>
+    /// </summary>
+    CommandResult DiskInsert(string? argument)
+    {
+        if (Spool is null)
+        {
+            return CommandResult.Refused("disk-insert: this seam has no store");
+        }
+
+        if (!_host.IsPoweredOn)
+        {
+            return CommandResult.Refused("disk-insert: the machine is off");
+        }
+
+        string text = argument ?? "";
+        int colon = text.IndexOf(':', StringComparison.Ordinal);
+        if (colon <= 0 || colon == text.Length - 1)
+        {
+            return CommandResult.Refused($"disk-insert: '{text}' is not '<drive>:<entry>'");
+        }
+
+        if (!int.TryParse(text[..colon], NumberStyles.Integer, CultureInfo.InvariantCulture, out int drive)
+            || drive is < 0 or > 1)
+        {
+            return CommandResult.Refused($"disk-insert: '{text[..colon]}' is not a drive (0 or 1)");
+        }
+
+        string handle = text[(colon + 1)..];
+        SpoolEntry? entry = Spool.Find(handle);
+        if (entry is null)
+        {
+            return CommandResult.Refused($"disk-insert: no entry '{handle}' in the store");
+        }
+
+        // One file, one store: two drives over the same file would each flush their own copy of it, and
+        // the last one to leave would win. The other drive's eject is one verb away.
+        for (int other = 0; other < 2; other++)
+        {
+            if (other != drive && string.Equals(_host.StorePathOf(other), entry.Path, StringComparison.Ordinal))
+            {
+                return CommandResult.Refused(
+                    $"disk-insert: '{entry.Handle}' is in drive {other} — eject it there first");
+            }
+        }
+
+        LoadedImage image;
+        try
+        {
+            image = Spool.Open(entry);
+        }
+        catch (ImageLoadException failure)
+        {
+            return CommandResult.Refused($"disk-insert: '{entry.Handle}' does not load: {failure.Message}");
+        }
+
+        if (!_host.Insert(drive, image))
+        {
+            return CommandResult.Refused("disk-insert: the machine is off");
+        }
+
+        return CommandResult.Done(_projections.DriveViewsJson());
+    }
+
+    /// <summary>
+    /// Ejects a drive (`design/host-layer.md` §9): the store is synced and flushed before the media is
+    /// dropped — a title's last sector is in the spool and nowhere else. The answer is the drive's own
+    /// <c>drive-views</c> object.
+    /// </summary>
+    CommandResult DiskEject(string? argument)
+    {
+        if (!int.TryParse(argument, NumberStyles.Integer, CultureInfo.InvariantCulture, out int drive)
+            || drive is < 0 or > 1)
+        {
+            return CommandResult.Refused($"disk-eject: '{argument}' is not a drive (0 or 1)");
+        }
+
+        if (!_host.Eject(drive))
+        {
+            return CommandResult.Refused("disk-eject: the machine is off");
+        }
+
+        return CommandResult.Done(_projections.DriveViewsJson());
     }
 
     /// <summary>

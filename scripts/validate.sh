@@ -658,6 +658,19 @@ else
     bad "input-post — see $stampdir/check-input-post.log"
 fi
 
+# ---- #234: the spool, the upload, and the two verbs -------------------------------------------
+# The host layer's last build slice: an upload named by its content, base64 chunks through the
+# seam's own `SeamSession.Receive` with their three refusals, `store` as a projection, the two verbs
+# answering `drive-views`, and a guest's Write Sector through the real FDC landing in the spooled
+# file on the eject's flush — with one string search over every answer for the spool's own path.
+# The machine is a synthetic ROM with vectors, so this row boots no desktop and cannot move a fold.
+step "spool — #234: the content hash, the upload's chunks and refusals, the two verbs, the write-back"
+if harness Debug check-spool | tee "$stampdir/check-spool.log"; then
+    ok "spool: $(grep -c '   ok ' "$stampdir/check-spool.log") assertions"
+else
+    bad "spool — see $stampdir/check-spool.log"
+fi
+
 # ---- G7: a ring never answers from outside its window ------------------------------------
 # The one failure a digest structurally cannot see: a record overwritten under a live sampler changes
 # an answer while the record stream stays identical, so two runs agree and both are wrong (ADR 0004).

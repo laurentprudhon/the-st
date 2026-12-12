@@ -1,4 +1,5 @@
 using System.Diagnostics;
+using TheST.Emulator.Media;
 using TheST.Emulator.View;
 using TheST.Machine;
 using MachineVideo = TheST.Machine.Chips.Video;
@@ -54,6 +55,13 @@ public sealed class MachineHost : IDisposable
     /// the next tick waits for it. One monitor a frame, against 20 ms of work.
     /// </summary>
     readonly object _gate = new();
+
+    /// <summary>
+    /// The write-back store each drive's disk came from, if it came from one (#234). The Machine never
+    /// names a store, so the host is where the pairing lives: a disk's store is synced and flushed when
+    /// it leaves the drive.
+    /// </summary>
+    readonly Dictionary<int, IMediaStore> _stores = new();
 
     /// <summary>The one-slot hand-off the transport reads (§4).</summary>
     public FrameMailbox Mailbox { get; } = new();
@@ -144,6 +152,7 @@ public sealed class MachineHost : IDisposable
     {
         lock (_gate)
         {
+            FlushStores();
             _machine = null;
             _deadline = 0;
             TicksRun = 0;
@@ -156,6 +165,91 @@ public sealed class MachineHost : IDisposable
 
     /// <summary>Power off, power on: a cold start with the same image and the same tube.</summary>
     public void Restart(ReadOnlySpan<byte> image) => PowerOn(image, Monitor);
+
+    // =========================================================================================
+    // The drives (#234): a mount and an eject, and the store's file at both boundaries.
+    // =========================================================================================
+
+    /// <summary>
+    /// Mounts a spooled image in a drive. The one who leaves is flushed first (<see cref="IMediaStore"/>'s
+    /// <c>Sync</c> and <c>Flush</c>), the sidecar's write-protect tab is read onto the medium (trap 9 of
+    /// #234: missing means writable), and the mount is stamped with <see cref="MachineTime"/> — a record's
+    /// instant is the machine's, never the host's. Answers false when there is no machine or no such drive.
+    /// </summary>
+    public bool Insert(int drive, LoadedImage image)
+    {
+        lock (_gate)
+        {
+            if (_machine is null || drive is < 0 or > 1)
+            {
+                return false;
+            }
+
+            FlushStore(drive);
+            if (image.Store.WriteProtected)
+            {
+                image.Media.SetWriteProtected(true);
+            }
+
+            _machine.Disk.Drive(drive).Insert(image.Media, MachineTime);
+            _stores[drive] = image.Store;
+            return true;
+        }
+    }
+
+    /// <summary>Ejects a drive: the store is synced and flushed before the media is dropped (§5.3).</summary>
+    public bool Eject(int drive)
+    {
+        lock (_gate)
+        {
+            if (_machine is null || drive is < 0 or > 1)
+            {
+                return false;
+            }
+
+            FlushStore(drive);
+            _machine.Disk.Drive(drive).Eject(MachineTime);
+            _stores.Remove(drive);
+            return true;
+        }
+    }
+
+    /// <summary>
+    /// The path of the file the drive's disk came from, for the projections' <c>insertedIn</c> — a host
+    /// fact the seam uses to answer which entry a drive holds and never writes down.
+    /// </summary>
+    internal string? StorePathOf(int drive) => _stores.TryGetValue(drive, out IMediaStore? store) ? store.SourcePath : null;
+
+    /// <summary>
+    /// The medium follows the file. The Machine never names a store, so the host is the one who knows a
+    /// disk was written: it diffs the media against the source and flushes it whenever the disk leaves
+    /// the drive or the console stops.
+    /// </summary>
+    void FlushStore(int drive)
+    {
+        if (_machine is null || !_stores.TryGetValue(drive, out IMediaStore? store))
+        {
+            return;
+        }
+
+        var media = _machine.Disk.Drive(drive).Media;
+        if (media is not null)
+        {
+            store.Sync(media);
+        }
+
+        store.Flush();
+    }
+
+    void FlushStores()
+    {
+        foreach (int drive in _stores.Keys.ToArray())
+        {
+            FlushStore(drive);
+        }
+
+        _stores.Clear();
+    }
 
     /// <summary>
     /// <para><b>The page's reset</b> — the machine's own `/RESET` input, not lifecycle (#239). The machine,
