@@ -179,10 +179,15 @@ so they belong in the gate; they are specified here and built by the tickets of 
 | **H2** | the rectangle diff against the last frame sent | two buffers produce the expected rect list: no change, one changed pixel, a changed row, a full-raster change | a still screen costing a full frame; a dropped frame corrupting the next |
 | **H3** | `ScreenGeometry` for both tubes and several `Z` | `design/host-layer.md` §5's table verbatim, plus the equal-border and monitor-aspect invariants | a scaling rule that drifts from the ruling: 750 × 556 and 672 × 416, cells square |
 | **H4** | the protocol round trip against a fake transport | a recorded session of commands, projections and frames decodes to the same values it was recorded from | a seam the page and the server disagree about, found only by a human |
+| **H5** | §9's store as one row (#234) | an upload is named by its content hash (the same file twice is one entry, an unreadable file is a listed row), the base64 chunks complete and their three refusals are sentences, `store` answers `insertedIn`, the two verbs mount and eject, a guest's Write Sector through the real FDC lands in the spooled file on the eject — and no answer the seam gives carries the spool's path | a disk loaded through a hidden global path; an upload that is trusted rather than hashed |
 
 > **Note (2026-12-11, #231):** the four rows landed as `check-frame-rgba` (H1), `check-frame-rect` (H2),
 > `check-geometry` (H3) and `check-seam` (H4), and `scripts/validate.sh` runs all four. The run loop's own
 > row — `check-host-loop`, §4's four sentences, the ticket's witness and not the contract's — runs beside them.
+>
+> **Note (2026-12-12, #234):** the fifth row landed as `check-spool` (H5), and `scripts/validate.sh` runs it
+> after #232's `check-input-post`. It boots no desktop: the machine is a synthetic ROM with vectors and a
+> program at `$100`, because the drive, the controller and the store are the whole subject.
 >
 > **Note (2026-12-10, #12):** M1 is unchanged and stays manual — the display path is still the one thing no
 > headless probe sees. What #12 adds is that the *host* is now checkable up to the paint: the conversion, the
