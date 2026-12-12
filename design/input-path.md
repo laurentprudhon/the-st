@@ -501,6 +501,26 @@ and the two-line shape it needs is: *image bytes → `os_conf` at `$1C` → coun
 read is ADR 0017 §3.2's, already ruled; whoever builds the loader (the host layer #12, or a task ticket of
 its own) implements it against this paragraph, and the resolver never re-reads the image.
 
+**The keyboard table's columns — settled by #232, and it is not a list.** ADR 0017 §3.1 makes the mapping
+the image's, so the *paragraph above is the resolver's order* (character → code → the unshifted column, then
+the shifted one) and the page's rendering is the same table read the other way. The rule, in one sentence:
+**a column is a position the image names, and a pair is one that position prints twice.**
+
+| the question | the answer | why it cannot be a hard-coded list |
+|---|---|---|
+| what is one column on the page? | one position: `Normal[position]` is its unshifted character, `Shifted[position]` its shifted one — read through `KeyboardLayout.CodeAt`, not through the resolver | the positions are the image's; a French image, a rebuilt TOS with six shifted positions differing from its sibling, and a Czech image whose accented letters are untypeable all group themselves |
+| which two characters are *one direct mapping*? | the two the same position prints: `CodeAt(Normal, p) ≠ 0`, `CodeAt(Shifted, p) ≠ 0`, and the two codes differ — one key, two legends | the correspondence is the make code's own (`ikbd.c`'s `keytbl_<lang>_norm/_shft` are two columns of one array); a list of pairs would be a second, hand-kept copy of it |
+| which character is an *alternative*? | the shifted one — the character the resolver reaches by wrapping the make in Shift (`NeedsShift`), because it exists in no position's unshifted column first | that is the resolver's order, already ruled; the legend and the keystroke are then one fact, and a `check-input-post` row counts both sides |
+| what about a position whose two columns print the same character? | one column, one legend — it is a single, not a pair | a pair whose halves are equal is not two mappings |
+| and a character reachable from two positions (main and keypad `1`)? | two columns, because they are two keys on the machine; the block in the stroke's own event decides which one the host's key types (step 3 above) | ADR 0017 §3.1's own sentence: "a `1` from the host's keypad and a `1` from the main row are the same character and different keys, on both machines" |
+
+The counts are a measurement, not a ruling: on the UK image the table names **78 positions — 54 pairs and
+24 singles**, of which **48 of the 54 shifted characters are reached at their own position through the Shift
+wrapper** and the other six print a code some earlier position's unshifted column already carries, so the
+resolver's own order types them from there (`check-input-post` leg 7, the projection
+`the-st/keyboard-table/2` in `design/host-layer.md` §2.1). The `Caps` column stays where §3.2 put it: read,
+never searched, and never drawn as a third legend.
+
 **Two facts the join must not lose**, both already in the data and both easy to throw away:
 
 - **The two TOS `se` images disagree in six shifted positions** (`1.62-se-retail` vs `1.62-se-rebuild`,
