@@ -72,6 +72,7 @@ function connect() {
 
   socket.addEventListener('close', () => {
     greeted = false;
+    syncDrives();                    // a closed seam is "no machine": every loop stops (#274)
     note('the seam is closed — reconnecting');
     setTimeout(connect, 2000);
   });
@@ -306,6 +307,8 @@ function drawFrame(buffer) {
   const rects = view.getUint16(32, true);
   frameMs = view.getFloat64(24, true);
   frameCount = view.getUint32(12, true);
+  lastFrameAt = performance.now();     // the drives' sound lives and dies with this clock (#274)
+  syncDrives();
 
   if (!raster || raster.columns !== columns || raster.rows !== rows) {
     raster = { columns, rows };
@@ -424,6 +427,8 @@ function startAudio() {
     driveSounds = new DriveSounds(context);
     driveSounds.setVolume(Number(document.getElementById('volume')?.value ?? 100) / 100);
     driveSounds.load();
+    drivesSilent = true;             // nothing has started, and the state decides when it may
+    syncDrives();
 
     if (rate !== audioRate) {
       audioRate = rate;
@@ -457,6 +462,36 @@ function showAudio(stats) {
 
   cell.textContent = `audio ${stats.underruns} underrun(s) · ring ${stats.ring}/${stats.depth}` +
     (stats.overruns > 0 ? ` · ${stats.overruns} overrun(s)` : '');
+}
+
+// **The drives' voice belongs to the machine's state, not to an event** (#274). His report was two
+// sentences with one cause: "the drive motor sample plays, but then never stops", and "while the machine
+// is powered off, the sound seems to still be coming to the page". The spindle's loop was stopped only by
+// `motor-off`, and the edge that would send it is computed from published frames — a machine that is off
+// publishes none (`MachineHost.Tick` returns before staging one), so the last thing the page ever heard
+// was `motor-on`.
+//
+// Three states mean "no machine", and each is one the page already knows: the `status` projection's
+// `power`, a closed seam, and no frame for a second (a paused machine publishes none either, and a
+// spindle turns only while its machine does). One boolean, so a 500 ms poll cannot flap the audio graph.
+let drivesSilent = true;
+
+function syncDrives() {
+  if (!driveSounds) {
+    return;
+  }
+
+  const alive = greeted && machineState !== 'off' && (performance.now() - lastFrameAt) < 1000;
+  if (alive === !drivesSilent) {
+    return;
+  }
+
+  drivesSilent = !alive;
+  if (alive) {
+    driveSounds.wake();
+  } else {
+    driveSounds.silence();
+  }
 }
 
 // The first gesture, once: a click or a key. Both are gestures the browser accepts, and one is enough.
@@ -515,6 +550,9 @@ function showStatus(status) {
   }
 
   setWaiting(state === 'off' ? 'waiting for the machine…' : state === 'paused' ? 'paused' : '');
+
+  // The drives follow the same state (#274): `off` is silence now, and the frame watchdog covers the rest.
+  syncDrives();
 
   // A machine that has just been powered off leaves a picture of a machine that no longer exists: the
   // screen goes black, and the waiting line says why (#260).
@@ -808,9 +846,22 @@ function keyEvent(event, down) {
 window.addEventListener('keydown', (event) => keyEvent(event, true));
 window.addEventListener('keyup', (event) => keyEvent(event, false));
 
-// The pointer's capture: it begins when the pointer enters the display area and ends when it leaves,
-// on Escape, or when the window loses focus (§6, and the brief's trap 7 — capture that also swallowed
-// the browser's own shortcuts would make the page unusable, and the pointer is not the keyboard).
+// **The pointer is locked, and the page owns only what the lock gives it** (#272, §6). `movementX/Y`
+// arrive only while the element holds the physical pointer, and a 750 × 556 canvas is crossed by one
+// diagonal of a hand's movement — so the page asks the browser for the Pointer Lock API on the first
+// click (the gesture a lock requires), and the lock is what keeps the motion arriving past the canvas'
+// edge. It hides the host's cursor too, which makes #263's `cursor: none` a fallback rather than the
+// mechanism.
+//
+// Capture also arms on the first `pointerdown` or `pointermove` over the canvas, never only on the
+// transition: a page that loads — or a machine that is power-cycled — with the host's cursor already on
+// the picture never gets a `pointerenter`, and that is exactly the state reported as "the mouse is not
+// captured any more, even if I refresh the page".
+//
+// Escape hands the cursor back, and `pointerlockchange` to null ends capture wherever the lock went — a
+// lost tab focus, a refusal, the user pressing Escape — so the page never believes it has the pointer
+// when the browser has taken it back. Capture that also swallowed the browser's own shortcuts would make
+// the page unusable, and the pointer is not the keyboard (the brief's trap 7).
 let capturing = false;
 let buttons = 0;
 
@@ -824,10 +875,66 @@ function mousePlugged() {
 function setCapture(capturingNow) {
   capturing = capturingNow;
   document.body.classList.toggle('capturing', capturing);
+
+  // The page gives the lock back exactly when it stops believing it has the pointer.
+  if (!capturing && document.pointerLockElement === canvas) {
+    document.exitPointerLock();
+  }
+}
+
+// The lock is asked for on a gesture, and a refusal is the *unlocked* state — never a half-captured one, and
+// never the loss of the pointer the page already had: a browser that refuses the lock (a hidden document, a
+// lost gesture) leaves the picture following the cursor as it did before #272. `requestPointerLock` answers a
+// promise in the newest browsers and nothing in the older ones, so a refusal is answered only when it is
+// thrown or awaited.
+function lockPointer() {
+  if (document.pointerLockElement === canvas || !canvas.requestPointerLock) {
+    return;
+  }
+
+  try {
+    const request = canvas.requestPointerLock();
+    if (request && typeof request.catch === 'function') {
+      request.catch(() => {});       // refused: no lock, and `pointerlockchange` never comes
+    }
+  } catch (failure) {
+    // a browser that throws instead of refusing — the same state: no lock, the pointer as it was
+  }
 }
 
 canvas.addEventListener('pointerenter', () => setCapture(mousePlugged()));
-canvas.addEventListener('pointerleave', () => setCapture(false));
+
+// The first move over the picture arms the page: a page that loads with the cursor already inside gets
+// no entry event, and a refresh or a power cycle leaves the cursor exactly there.
+canvas.addEventListener('pointermove', () => {
+  if (mousePlugged()) {
+    setCapture(true);
+  }
+});
+
+// A click is the gesture the browser accepts a lock request from, and the one the announcement names.
+canvas.addEventListener('pointerdown', () => {
+  if (!mousePlugged()) {
+    return;
+  }
+  setCapture(true);
+  lockPointer();
+});
+
+// The physical cursor leaving ends capture — unless the lock holds it, which is the case the lock exists
+// for: a locked pointer has no edge to leave from.
+canvas.addEventListener('pointerleave', () => {
+  if (document.pointerLockElement !== canvas) {
+    setCapture(false);
+  }
+});
+
+// The browser is the lock's owner: whatever it decides, the page's state follows it. A *refused* request
+// changes nothing here — `pointerlockchange` fires only for a lock that was held, and a refusal leaves the
+// page exactly as unlocked as it was.
+document.addEventListener('pointerlockchange', () => {
+  setCapture(document.pointerLockElement === canvas);
+});
 
 window.addEventListener('pointermove', (event) => {
   if (!capturing) {
@@ -875,11 +982,15 @@ window.addEventListener('resize', () => {
   askGeometry();
 });
 
-// The status projections are pulled at a human's rate (§2: the frame is the only pushed projection).
+// The status projections are pulled at a human's rate (§2: the frame is the only pushed projection) — and
+// the drive's silence is checked on the same beat, because the one state that has no message is a machine
+// that has stopped publishing (powered off, paused, or dead): a second without a frame is "no machine"
+// (#274).
 setInterval(() => {
   if (greeted) {
     askProjections();
   }
+  syncDrives();
 }, 500);
 setTimeout(askKeyboard, 1200);
 

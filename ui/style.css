@@ -193,7 +193,9 @@ button:disabled, select:disabled { opacity: 0.4; cursor: default; }
 }
 
 /* The display area holds the pointer while the machine has it (§6), and the machine's own arrow is the only
-   pointer on the picture (#263): the host's cursor is hidden, not drawn as a cross beside the guest's. */
+   pointer on the picture (#263): the host's cursor is hidden, not drawn as a cross beside the guest's. The
+   Pointer Lock API is the mechanism since #272 (it hides the cursor itself); this rule is what covers the
+   moment before the lock is granted. */
 body.capturing #screen-frame { cursor: none; }
 body.capturing #screen-frame::after {
   content: 'pointer captured — Escape releases it';

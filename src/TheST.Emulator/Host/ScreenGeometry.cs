@@ -65,7 +65,9 @@ public readonly record struct ScreenWindow(
 /// 210 × 130 mm) the larger axis shrinks to it — the narrower constraint wins exactly where the
 /// buffer's width binds, which is the colour case (840 → 750).</item>
 /// <item><b>The zoom.</b> <c>Z = min(availableWidth / windowWidth, availableHeight / windowHeight)</c>,
-/// floored, at least 1, and both axes multiply by the same Z so no pixel is ever resampled.</item>
+/// floored, at least 1, and both axes multiply by the same Z so no pixel is ever resampled. On the SM124
+/// Z is the largest <i>even</i> multiple instead, never below 2: a mono cell is square and costs 2Z × 2Z at
+/// the cell table's base, the same as a low-res one, so ×2 is the smallest scale that adds no lie (#273).</item>
 /// </list>
 ///
 /// <para><b>The picture's place is the machine's, not a "centred" assumption.</b> The colour picture
@@ -149,9 +151,17 @@ public static class ScreenGeometry
         int windowX = pictureColumn + (pictureColumns / 2) - (width / 2);
         int windowY = pictureRow + (pictureRows / 2) - (height / 2);
 
-        // ③ the zoom: both axes by one integer, floored, never below 1.
+        // ③ the zoom: both axes by one integer, floored, never below 1 — and on the SM124 an *even* one,
+        // never below 2. A mono cell is square and at Z 1 was one host pixel, so the SM124's 640 × 400 came
+        // out at half the size class the colour tube gives the same desktop (2Z × 2Z a pixel in low res,
+        // Z × Z in mono). §5's cell table is the base a mono picture is drawn at, so ×2 is the smallest
+        // scale that adds no lie, and the largest *even* multiple is the largest one that still fits.
         int zoom = Math.Min(availableWidth / width, availableHeight / height);
         zoom = Math.Max(zoom, 1);
+        if (mono)
+        {
+            zoom = Math.Max(2, (zoom / 2) * 2);
+        }
 
         return new ScreenWindow(
             Raster: raster,

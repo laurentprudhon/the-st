@@ -194,7 +194,9 @@ of this section, and `check-geometry` asserts it.
    let the monitor's area set the other axis, and slide the picture until every border shown is equal. The
    narrower constraint wins where the buffer's width binds.
 3. **Scale by an integer**: `Z` is the largest multiple that fits the available space; both axes multiply by the
-   same `Z`, so no pixel is ever resampled.
+   same `Z`, so no pixel is ever resampled. **On the SM124 `Z` is the largest *even* multiple, never below 2** —
+   the mono cell is square and, at the table's base, costs 2Z × 2Z like a low-res one, so the mono picture is
+   twice the size class it takes at `Z` 1 and 1344 × 832 where the colour one is 750 × 556 (#273).
 
 | | colour (SC1224, 216 × 160 mm) | mono (SM124, 210 × 130 mm) |
 |---|---|---|
@@ -205,7 +207,7 @@ of this section, and `check-geometry` asserts it.
 | area aspect | 1.3489 : 1 | 1.6154 : 1 |
 | cells | 0.2880 × 0.2878 mm | 0.3125 × 0.3125 mm |
 | cropped | 90 columns, 12 rows (all from the bottom) | 64 columns (right), 85 rows (58 above, 27 below) |
-| ③ zoom | 750Z × 556Z | 672Z × 416Z |
+| ③ zoom | 750Z × 556Z | 672Z × 416Z, **Z even and at least 2** (1344 × 832 at Z 2) |
 
 **Two residuals, recorded rather than hidden.** (a) The colour picture is drawn 180.2 × 112.7 mm where the
 SC1224 shows 164.5 × 112.6 — **9.53% wider**, the arithmetic of 2 against the true 2.1909; it is the VGA
@@ -213,10 +215,16 @@ line-doubling look and reads as a monitor whose H size is set a little tight. (b
 **4.8% smaller** than the tube's area (0.3125 mm a cell instead of 0.3281), because §5.1 of `video.md` puts the
 mono border outside the 210 × 130 mm and this window brings 16 columns and 8 rows of it inside.
 
-**The pointer.** Capture begins when the pointer enters the display area and ends when it leaves (§6). The scale
-follows the mode: a low-res pixel is 2Z × 2Z host pixels, a medium-res one **Z × 2Z** (its own 0.46 : 1 cell,
-faithfully), the mono picture Z × Z. `counts += Δhost / scale` with the fraction carried, per axis
-(ADR 0017 §3.4, amended).
+**The pointer.** The pointer is *locked*, not merely captured (#272). The page asks for the Pointer Lock API
+on the first click over the picture, so `movementX/Y` keep arriving past the canvas' edge and the host's cursor
+is hidden by the lock itself (the `cursor: none` of #263 is the fallback); capture also arms on the first
+`pointerdown` or `pointermove` over the canvas, never only on the transition into it, because a page that loads
+with the cursor already on the picture gets no entry event; `Escape` releases the lock and a lock lost any other
+way ends capture the same way, so the page never believes it has the pointer when the browser has taken it back.
+The scale follows the mode: a low-res pixel is 2Z × 2Z host pixels, a medium-res one **Z × 2Z** (its own
+0.46 : 1 cell, faithfully), the mono picture Z × Z — and since §5 gives mono an even zoom of at least 2, that
+cell is the 2Z × 2Z a low-res one has: **one rule, read twice**. `counts += Δhost / scale` with the fraction
+carried, per axis (ADR 0017 §3.4, amended).
 
 ## 6. Input
 
@@ -232,7 +240,8 @@ faithfully), the mono picture Z × Z. `counts += Δhost / scale` with the fracti
   that disagrees with its sibling in six shifted positions, groups itself. `design/input-path.md` §6's
   keyboard paragraph carries the rule and `check-input-post` the counts.
 - **Port 0 is mouse or one joystick; port 1 is nothing or one joystick.** The mouse is a device that can be
-  displaced, not an assumption (ADR 0017 §3.7, amended). Capture and the pointer apply only while it is plugged.
+  displaced, not an assumption (ADR 0017 §3.7, amended). Capture and the lock apply only while it is plugged —
+  a pad in port 0 arms nothing and asks for nothing.
   **There is one pad and one socket** — §3.7's own sentence, "the same act as reaching behind the machine" —
   so selecting `joystick` on a socket unplugs it from the other, and `port0 joystick` takes the mouse's place.
 - **The chip's stick path is port 1's, and V1 says so rather than reporting the pad on the wrong port** (#232).
@@ -291,6 +300,13 @@ other side of the socket.
   machine's samples are still scaled only by the Emulator.
 - **The first frame is silent**: a page joining a session mid-seek hears no insert, because the detector
   answers transitions and nothing else.
+- **A loop's owner is the machine's state, not an event** (#274). The detector is fed by published frames, and a
+  powered-off machine publishes none (`MachineHost.Tick` returns before staging a frame, and `check-host-loop`
+  rows it), so the last edge such a machine ever sends is `motor-on`: a page that waits for `motor-off` waits for
+  a machine that is alive. `DriveSounds.silence()` stops every spin and mutes the drive gain on exactly the states
+  that mean "no machine" — `status.power` is not `on`, a closed socket, and no frame for a second (a paused
+  machine publishes none either) — and an event that arrives while the page is silent starts nothing.
+  `motor-off` stays the polite stop a live machine still sends.
 
 ## 8. The page, V1
 

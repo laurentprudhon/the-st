@@ -11,9 +11,13 @@
 //   2. the four transitions, in the order a listener hears them;
 //   3. a track that changes with the motor off makes no noise (the guest writing the register);
 //   4. two drives are two voices;
-//   5. the seam carries them as text — `drive-sound` with `{drive, kind, tracks}`, round-tripped.
+//   5. the seam carries them as text — `drive-sound` with `{drive, kind, tracks}`, round-tripped;
+//   6. a session that ends powered off — the wire's last word is `motor-on`, so the page's quiet has to
+//      come from the machine's state and not from an event (#274).
 //
-// No machine, no clock, no image, no audio device: the Emulator's own types.
+// No machine, no clock, no image, no audio device: the Emulator's own types. The machine's half of #274's
+// sentence — a powered-off machine publishes no frame at all, and a frame is the only thing that carries a
+// block — is `check-host-loop`'s (`TheDeadMachineIsSilent`), where the host that publishes it lives.
 // ============================================================================================
 
 using System.Collections.Immutable;
@@ -38,6 +42,7 @@ internal static class DriveSoundChecks
         AMotorOffStepMakesNoNoise();
         TwoDrivesTwoVoices();
         TheSeamCarriesThem();
+        ASessionThatEndsPoweredOff();
 
         Console.WriteLine();
         Console.WriteLine(_failures == 0
@@ -166,6 +171,47 @@ internal static class DriveSoundChecks
         Check(SeamCodec.Encode(back) == json,
             "and the message re-encodes to the bytes it came from — one shape per verb",
             SeamCodec.Encode(back));
+    }
+
+    // ---- 6. a session that ends powered off ---------------------------------------------------------
+
+    static void ASessionThatEndsPoweredOff()
+    {
+        Console.WriteLine("a session that ends powered off — the wire's last word is `motor-on`, and that is why the state must stop the loop");
+
+        var detector = new DriveSoundDetector();
+        DriveSoundEvent[] into = new DriveSoundEvent[3];
+        var heard = new List<string>();
+
+        void Frame(DriveMotion motion)
+        {
+            int count = detector.Observe(0, motion, into);
+            for (int index = 0; index < count; index++)
+            {
+                heard.Add($"{into[index].Name}{(into[index].Tracks > 0 ? $"({into[index].Tracks})" : "")}");
+            }
+        }
+
+        // The machine as it was, a disk going into A, the spindle starting — and then the power goes off,
+        // which stages no frame at all (`MachineHost.Tick` returns false first; `check-host-loop` proves it).
+        Frame(DriveMotion.None);
+        Frame(new DriveMotion(Present: true, MotorOn: false, Track: 0));
+        Frame(new DriveMotion(Present: true, MotorOn: true, Track: 0));
+
+        Check(heard.SequenceEqual(["insert", "motor-on"]),
+            "a boot with a disk in A is two sounds — and the second one arms the spindle's loop",
+            $"[{string.Join(", ", heard)}] from three observed frames");
+
+        // The wire is transitions only: the same motion again says nothing. A page that never hears
+        // `motor-off` has no way to ask for it, so quiet has to come from the state (#274).
+        int repeated = detector.Observe(0, new DriveMotion(Present: true, MotorOn: true, Track: 0), into);
+        Check(repeated == 0 && !heard.Contains("motor-off"),
+            "and nothing repeats it — the page cannot ask the wire whether the spindle is still turning",
+            $"{repeated} event(s) from a repeated observation of `present, motor on`, and no `motor-off` heard");
+
+        Check(SeamText.NameOf(SeamType.DriveSound) == "drive-sound" && heard[^1] == "motor-on",
+            "so the page's silence is the machine's state (`DriveSounds.silence()`), never an event it must wait for",
+            "the session's last word on the wire: `motor-on`");
     }
 
     static void Check(bool condition, string assertion, string measured)

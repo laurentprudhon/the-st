@@ -25,6 +25,7 @@ export class DriveSounds {
     this.samples = new Map();
     this.spins = [null, null];
     this.loaded = false;
+    this.muted = false;
   }
 
   // Four small files, decoded once. A missing one costs that sound and nothing else.
@@ -68,8 +69,14 @@ export class DriveSounds {
     return source;
   }
 
-  // One event from the Emulator: `{ drive, kind, tracks }`.
+  // One event from the Emulator: `{ drive, kind, tracks }`. **The state wins over the event** (#274): while
+  // the page has decided there is no machine to hear, nothing starts — a `motor-on` that arrives for a dead
+  // machine must not arm the loop the state is about to stop.
   sound(event) {
+    if (this.muted) {
+      return;
+    }
+
     switch (event.kind) {
       case 'insert':
         // The lever's clunk: a real drive has no sample for it, and the click is the sound of its mechanism.
@@ -120,5 +127,25 @@ export class DriveSounds {
       }
       this.spins[drive] = null;
     }
+  }
+
+  // **Silence is the state's, not an event's** (#274). `motor-off` is the polite stop — it arrives from a
+  // machine that is alive to send it — and this is the guarantee: every loop stopped, the drive gain at 0,
+  // nothing started until `wake()`. A machine that is powered off publishes no frame at all
+  // (`MachineHost.Tick` returns before staging one), so the detector never computes the edge that would
+  // have stopped the spindle: the page's last `motor-on` would loop for the life of the tab.
+  silence() {
+    this.muted = true;
+    for (let drive = 0; drive < this.spins.length; drive++) {
+      this.spin(drive, false);
+    }
+    this.gain.gain.value = 0;
+  }
+
+  // The machine is back: the drive gain follows the slider again. No loop resumes by itself — a fresh
+  // `motor-on` is what starts one, and the state has to think the drive is turning before it says so.
+  wake() {
+    this.muted = false;
+    this.gain.gain.value = CEILING * this.volume;
   }
 }
