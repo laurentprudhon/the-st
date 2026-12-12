@@ -72,6 +72,15 @@ public sealed class Controllers : Chip, IAciaSignals
     /// <summary>Ten bits at 640 ticks a bit, ÷64 — the keyboard link's character time.</summary>
     public const long CharacterTicks = 40_960;
 
+    /// <summary>
+    /// The reset window: the boot ROM's own timer, 502 000 CPU cycles at 8 MHz
+    /// (<c>hatari/src/ikbd.c:108</c> <c>IKBD_RESET_CYCLES</c>) — 62.75 ms, or 4 ticks a clock. It is
+    /// both the window's length and the greeting's date: the handler that ends it is the one that
+    /// sends <c>$F1</c> (<c>:637-651</c>), so the model's window and its version byte share one
+    /// instant (§5.3's K4, settled by #238).
+    /// </summary>
+    public const long ResetWindowTicks = 502_000 * 4;
+
     /// <summary>The column block's 44 µs at 32 MHz — derived, K1 still open (design §5.2).</summary>
     public const long ColumnTicks = 1_408;
 
@@ -327,6 +336,12 @@ public sealed class Controllers : Chip, IAciaSignals
     bool _resetWindowOpen;
     long _resetWindowClosesAt = -1;
 
+    /// <summary>The boot timer's instant: the window's close and <c>$F1</c>'s send, one date (#238).</summary>
+    long _windowAt = long.MaxValue;
+
+    /// <summary>The self-test's break codes, held while the window runs and sent at its close (#238).</summary>
+    readonly List<byte> _bootBreaks = [];
+
     // ---- reported, never gated ---------------------------------------------------------------
     public long Resumes { get; private set; }
     public long ColumnsScanned { get; private set; }
@@ -341,6 +356,13 @@ public sealed class Controllers : Chip, IAciaSignals
     public long BytesSent { get; private set; }
     public long StuckKeyBreaks { get; private set; }
     public long Resets { get; private set; }
+
+    /// <summary>
+    /// Reports refused because the reset window was open (#238): the boot's stuck-key breaks, a
+    /// command's answer written inside the hold, a key that changed while the boot timer ran.
+    /// `ikbd.c:1022` drops them on the line, and this counter is how a check sees that it did.
+    /// </summary>
+    public long ResetWindowDrops { get; private set; }
 
     /// <summary>
     /// How many times the `/RESET` pin has entered the boot state (#214), counted apart from
@@ -718,6 +740,12 @@ public sealed class Controllers : Chip, IAciaSignals
             wake = _fireAt;
         }
 
+        // The boot timer is a date like the clock's second (#238): the chip must wake to close it.
+        if (_resetWindowOpen && _windowAt < wake)
+        {
+            wake = _windowAt;
+        }
+
         return wake;
     }
 
@@ -742,6 +770,31 @@ public sealed class Controllers : Chip, IAciaSignals
         {
             TickSecond();
             _nextSecond += SecondTicks;
+            worked = true;
+        }
+
+        // The boot timer's expiry (`ikbd.c:637-651`): one handler ends the window and sends the
+        // version byte. The clear comes first so the greeting itself passes QueueReport's gate, and
+        // the self-test's break codes go ahead of it — the ROM reports what it found, then answers.
+        if (_resetWindowOpen && Clock >= _windowAt)
+        {
+            _resetWindowOpen = false;
+            _resetWindowClosesAt = _windowAt;
+
+            foreach (byte stuck in _bootBreaks)
+            {
+                QueueReport([stuck]);
+            }
+
+            _bootBreaks.Clear();
+            QueueReport([VersionByte]);
+
+            // The ROM's self-test *is* the timer (`ikbd.c:613-617`), and the normal scan begins when
+            // it ends with the key state cleared (`:575-576`, `ScanCodeState[] = 0`): a key still
+            // held at expiry is a **make** to the guest, which is why EmuTOS reads `$9D $F1 $1D` for
+            // Ctrl+Alt+Del. The model's walk cannot be suspended, so the same statement is made here:
+            // the next pass of every column compares against an empty previous row.
+            Array.Clear(_previous);
             worked = true;
         }
 
@@ -1466,6 +1519,7 @@ public sealed class Controllers : Chip, IAciaSignals
         _resetWindowOpen = true;
         _resetWindowClosesAt = -1;
         StuckKeyBreaks = 0;
+        _bootBreaks.Clear();
 
         // $F00B's defaults: port 0 is the mouse, the threshold is 1,1, the Y origin is the top, the
         // stick is in event mode — and the two latches start clear (§5.3). The encoder's phase is the
@@ -1515,7 +1569,10 @@ public sealed class Controllers : Chip, IAciaSignals
                     continue;
                 }
 
-                QueueReport([(byte)(code | 0x80)]);
+                // Held for the close, not sent: the self-test's answers are part of the boot's one
+                // greeting batch (`ikbd.c:613-617` — the timer *is* the test's duration), and
+                // nothing leaves during the window (`:1022`).
+                _bootBreaks.Add((byte)(code | 0x80));
                 StuckKeyBreaks++;
             }
         }
@@ -1524,7 +1581,12 @@ public sealed class Controllers : Chip, IAciaSignals
         _column = 1;
         _pattern = 0x0002;
         _nextColumn = instant + ColumnTicks;
-        QueueReport([VersionByte]);
+
+        // $F1 is not the boot's own byte: the ROM's timer sends it, and ends the window, 502 000
+        // cycles later (`ikbd.c:617` arms it, `:637-651` both clears the flag and answers) — so
+        // nothing leaves during the window, the stuck-key breaks above included, exactly as
+        // IKBD_Send_Byte_Delay's early return does it (`:1022`).
+        _windowAt = instant + ResetWindowTicks;
     }
 
     /// <summary>Bytes in the command buffer ($CC's counter).</summary>
@@ -1533,11 +1595,14 @@ public sealed class Controllers : Chip, IAciaSignals
     /// <summary>The drive pattern, one bit low over the fifteen lines ($8C/$8D).</summary>
     public ushort Pattern => _pattern;
 
-    /// <summary>True from the reset command's consumption until its $F1 has left — the next stage's two latches use it.</summary>
+    /// <summary>True from the reset's own entry until the boot timer's 502 000 cycles have run (#238).</summary>
     public bool ResetWindowOpen => _resetWindowOpen;
 
     /// <summary>The instant the last reset window closed; -1 until one has.</summary>
     public long ResetWindowClosesAt => _resetWindowClosesAt;
+
+    /// <summary>The armed close instant while the window is open; <see cref="long.MaxValue"/> when none is (#238).</summary>
+    public long ResetWindowArmedAt => _windowAt;
 
     // =========================================================================================
     // $F1B9/$F2D5/$F2F7 — one column, end to end: drive one line low, read DR1 twice, re-sample if
@@ -1654,6 +1719,15 @@ public sealed class Controllers : Chip, IAciaSignals
             return false;
         }
 
+        // `ikbd.c:1022` — IKBD_Send_Byte_Delay returns early while the boot timer runs, so **nothing**
+        // leaves the IKBD inside the reset window: a command's answer, a matrix change, the boot's own
+        // stuck-key breaks. It is the window's second effect, beside the two latches (§5.3, #238).
+        if (_resetWindowOpen)
+        {
+            ResetWindowDrops++;
+            return false;
+        }
+
         if (report.Length >= _free)
         {
             DroppedReports++;
@@ -1679,13 +1753,6 @@ public sealed class Controllers : Chip, IAciaSignals
         byte value = _ring[_ringRead];
         _ringRead = (_ringRead + 1) % RingCells;
         _free++;
-
-        if (_resetWindowOpen && value == VersionByte)
-        {
-            // $F1 left: the window closes at the instant it does (design §5.3, ticket #146).
-            _resetWindowOpen = false;
-            _resetWindowClosesAt = Clock;
-        }
 
         BytesSent++;
         _transmitAt = Clock + CharacterTicks;   // one byte at a time: the transmitter's own TDRE

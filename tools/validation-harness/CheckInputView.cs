@@ -581,8 +581,8 @@ internal static class InputViewChecks
         Check(drew, "each of $15/$17/$18/$14/$1A is drawn as its own mode, in the model's names",
             string.Join(" ", named));
 
-        // The window opens when $80 $01 is consumed and closes when $F1 leaves — one character, so the
-        // sample must see both sides of it.
+        // The window opens when $80 $01 is consumed and closes at the boot timer's expiry — 502 000
+        // cycles (#238), with nothing in the ring until then, so the sample must see both sides of it.
         var reset = new Bench();
         reset.Program(1_000);
         reset.Run(10_000);
@@ -590,17 +590,19 @@ internal static class InputViewChecks
         reset.Chip.ReceiveByte(0x80, t);
         reset.Chip.ReceiveByte(0x01, t);
         var open = Projection.Of(reset.Chip.Sample(t)).Strip;
-        reset.Run(t + Char);
+        long armed = reset.Chip.ResetWindowArmedAt;
+        reset.Run(armed + 1);
         var shut = Projection.Of(reset.Chip.Sample(reset.Now)).Strip;
 
-        Check(open.ResetWindowOpen && open.ResetWindowClosesAt < 0 && open.RingUsed == 1 && open.BytesSent == 0,
-            "the reset opens the window with $F1 still in the ring",
-            $"open {open.ResetWindowOpen}, closes-at {open.ResetWindowClosesAt}, ring {open.RingUsed}, sent {open.BytesSent}");
-        Check(!shut.ResetWindowOpen && shut.ResetWindowClosesAt >= t && shut.ResetWindowClosesAt <= t + Char
+        Check(open.ResetWindowOpen && open.ResetWindowClosesAt < 0 && open.RingUsed == 0 && open.BytesSent == 0,
+            "the reset opens the window with nothing in the ring — the timer has not run yet",
+            $"open {open.ResetWindowOpen}, closes-at {open.ResetWindowClosesAt}, ring {open.RingUsed}, sent {open.BytesSent}, " +
+            $"armed for {armed} ({armed - t} ticks = 502 000 cycles)");
+        Check(!shut.ResetWindowOpen && shut.ResetWindowClosesAt == armed
               && shut.BytesSent == 1 && shut.RingUsed == 0,
-            "and $F1 leaving closes it at its own instant, sending one byte",
-            $"closed at {shut.ResetWindowClosesAt} ({(shut.ResetWindowClosesAt - t)} ticks after the command), " +
-            $"sent {shut.BytesSent}");
+            "and the timer's expiry closes it and sends $F1 — one instant, one byte",
+            $"closed at {shut.ResetWindowClosesAt} ({(shut.ResetWindowClosesAt - t)} ticks after the command, " +
+            $"armed {armed}), sent {shut.BytesSent}");
 
         // The both-disabled rule: $12 and $1A inside the open window get both reporting modes back.
         var both = new Bench();
