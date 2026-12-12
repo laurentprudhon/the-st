@@ -68,9 +68,16 @@ for `a`, which is `a`'s scancode and no cell index.
 ### 4.2 The folds do not move, and the ticket says they cannot
 `§3` of the brief predicted `run.digest`/`run.stream` moving "exactly as `--type` moves them". They do not,
 and they must not: this ticket adds a read-only property to `Video` and changes nothing a wake, a record or
-a count can see — the skill's own rule ("a host ticket that moves a fold is wrong"). Measured:
-`719611a3…` / `17fb76c0…`, `pops_per_frame` 37 646.5, `frames_to_desktop` 786, all three equal to `main`.
-So there is **no bless ask**, and `EXPECT_DIGEST`/`EXPECT_STREAM` were not touched.
+a count can see — the skill's own rule ("a host ticket that moves a fold is wrong"). Measured at the base
+`12eb22e`: `719611a3…` / `17fb76c0…`, `pops_per_frame` 37 646.5, `frames_to_desktop` 786, all three equal to
+that tree's bar. So there is **no bless ask**, and `EXPECT_DIGEST`/`EXPECT_STREAM` were not touched.
+
+**After the merge, read the pair against the main you are on.** `main` moved under this branch (`#213`,
+`#214`'s bless of the IKBD's reset input, `#241`), and today's bar is `a61f107a…` / `17fb76c0…` with
+`EXPECT_DESKTOP=786`. The merged tree (`16160c0`) was re-measured here: `a61f107a…` / `17fb76c0…`,
+`pops_per_frame` 37 646.5, desktop 786 — **main's own bar, unmoved by this merge**, with the whole host half
+of the gate re-run green on it (`check-input-post` 33, view 90, input-view 45, resolver 78, seam 13,
+geometry 28, controllers 61, host-loop 24, layers 16).
 
 ### 4.3 `scu-trace` is red on `main`, and `#239` already owns it
 The boot's wake chain at 100 frames reads `fb8babd5…` on this branch **and on `12eb22e`** (the parent
