@@ -808,9 +808,22 @@ function keyEvent(event, down) {
 window.addEventListener('keydown', (event) => keyEvent(event, true));
 window.addEventListener('keyup', (event) => keyEvent(event, false));
 
-// The pointer's capture: it begins when the pointer enters the display area and ends when it leaves,
-// on Escape, or when the window loses focus (§6, and the brief's trap 7 — capture that also swallowed
-// the browser's own shortcuts would make the page unusable, and the pointer is not the keyboard).
+// **The pointer is locked, and the page owns only what the lock gives it** (#272, §6). `movementX/Y`
+// arrive only while the element holds the physical pointer, and a 750 × 556 canvas is crossed by one
+// diagonal of a hand's movement — so the page asks the browser for the Pointer Lock API on the first
+// click (the gesture a lock requires), and the lock is what keeps the motion arriving past the canvas'
+// edge. It hides the host's cursor too, which makes #263's `cursor: none` a fallback rather than the
+// mechanism.
+//
+// Capture also arms on the first `pointerdown` or `pointermove` over the canvas, never only on the
+// transition: a page that loads — or a machine that is power-cycled — with the host's cursor already on
+// the picture never gets a `pointerenter`, and that is exactly the state reported as "the mouse is not
+// captured any more, even if I refresh the page".
+//
+// Escape hands the cursor back, and `pointerlockchange` to null ends capture wherever the lock went — a
+// lost tab focus, a refusal, the user pressing Escape — so the page never believes it has the pointer
+// when the browser has taken it back. Capture that also swallowed the browser's own shortcuts would make
+// the page unusable, and the pointer is not the keyboard (the brief's trap 7).
 let capturing = false;
 let buttons = 0;
 
@@ -824,10 +837,66 @@ function mousePlugged() {
 function setCapture(capturingNow) {
   capturing = capturingNow;
   document.body.classList.toggle('capturing', capturing);
+
+  // The page gives the lock back exactly when it stops believing it has the pointer.
+  if (!capturing && document.pointerLockElement === canvas) {
+    document.exitPointerLock();
+  }
+}
+
+// The lock is asked for on a gesture, and a refusal is the *unlocked* state — never a half-captured one, and
+// never the loss of the pointer the page already had: a browser that refuses the lock (a hidden document, a
+// lost gesture) leaves the picture following the cursor as it did before #272. `requestPointerLock` answers a
+// promise in the newest browsers and nothing in the older ones, so a refusal is answered only when it is
+// thrown or awaited.
+function lockPointer() {
+  if (document.pointerLockElement === canvas || !canvas.requestPointerLock) {
+    return;
+  }
+
+  try {
+    const request = canvas.requestPointerLock();
+    if (request && typeof request.catch === 'function') {
+      request.catch(() => {});       // refused: no lock, and `pointerlockchange` never comes
+    }
+  } catch (failure) {
+    // a browser that throws instead of refusing — the same state: no lock, the pointer as it was
+  }
 }
 
 canvas.addEventListener('pointerenter', () => setCapture(mousePlugged()));
-canvas.addEventListener('pointerleave', () => setCapture(false));
+
+// The first move over the picture arms the page: a page that loads with the cursor already inside gets
+// no entry event, and a refresh or a power cycle leaves the cursor exactly there.
+canvas.addEventListener('pointermove', () => {
+  if (mousePlugged()) {
+    setCapture(true);
+  }
+});
+
+// A click is the gesture the browser accepts a lock request from, and the one the announcement names.
+canvas.addEventListener('pointerdown', () => {
+  if (!mousePlugged()) {
+    return;
+  }
+  setCapture(true);
+  lockPointer();
+});
+
+// The physical cursor leaving ends capture — unless the lock holds it, which is the case the lock exists
+// for: a locked pointer has no edge to leave from.
+canvas.addEventListener('pointerleave', () => {
+  if (document.pointerLockElement !== canvas) {
+    setCapture(false);
+  }
+});
+
+// The browser is the lock's owner: whatever it decides, the page's state follows it. A *refused* request
+// changes nothing here — `pointerlockchange` fires only for a lock that was held, and a refusal leaves the
+// page exactly as unlocked as it was.
+document.addEventListener('pointerlockchange', () => {
+  setCapture(document.pointerLockElement === canvas);
+});
 
 window.addEventListener('pointermove', (event) => {
   if (!capturing) {

@@ -213,10 +213,15 @@ line-doubling look and reads as a monitor whose H size is set a little tight. (b
 **4.8% smaller** than the tube's area (0.3125 mm a cell instead of 0.3281), because §5.1 of `video.md` puts the
 mono border outside the 210 × 130 mm and this window brings 16 columns and 8 rows of it inside.
 
-**The pointer.** Capture begins when the pointer enters the display area and ends when it leaves (§6). The scale
-follows the mode: a low-res pixel is 2Z × 2Z host pixels, a medium-res one **Z × 2Z** (its own 0.46 : 1 cell,
-faithfully), the mono picture Z × Z. `counts += Δhost / scale` with the fraction carried, per axis
-(ADR 0017 §3.4, amended).
+**The pointer.** The pointer is *locked*, not merely captured (#272). The page asks for the Pointer Lock API
+on the first click over the picture, so `movementX/Y` keep arriving past the canvas' edge and the host's cursor
+is hidden by the lock itself (the `cursor: none` of #263 is the fallback); capture also arms on the first
+`pointerdown` or `pointermove` over the canvas, never only on the transition into it, because a page that loads
+with the cursor already on the picture gets no entry event; `Escape` releases the lock and a lock lost any other
+way ends capture the same way, so the page never believes it has the pointer when the browser has taken it back.
+The scale follows the mode: a low-res pixel is 2Z × 2Z host pixels, a medium-res one **Z × 2Z** (its own
+0.46 : 1 cell, faithfully), the mono picture Z × Z. `counts += Δhost / scale` with the fraction carried, per
+axis (ADR 0017 §3.4, amended).
 
 ## 6. Input
 
@@ -232,7 +237,8 @@ faithfully), the mono picture Z × Z. `counts += Δhost / scale` with the fracti
   that disagrees with its sibling in six shifted positions, groups itself. `design/input-path.md` §6's
   keyboard paragraph carries the rule and `check-input-post` the counts.
 - **Port 0 is mouse or one joystick; port 1 is nothing or one joystick.** The mouse is a device that can be
-  displaced, not an assumption (ADR 0017 §3.7, amended). Capture and the pointer apply only while it is plugged.
+  displaced, not an assumption (ADR 0017 §3.7, amended). Capture and the lock apply only while it is plugged —
+  a pad in port 0 arms nothing and asks for nothing.
   **There is one pad and one socket** — §3.7's own sentence, "the same act as reaching behind the machine" —
   so selecting `joystick` on a socket unplugs it from the other, and `port0 joystick` takes the mouse's place.
 - **The chip's stick path is port 1's, and V1 says so rather than reporting the pad on the wrong port** (#232).
