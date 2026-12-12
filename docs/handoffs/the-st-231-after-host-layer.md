@@ -69,6 +69,10 @@ sits at the owner's 7 ms bar, and the ±0.14 ms between the medians is inside th
 skill's sign rule, not a size rule). It is not a licence to merge silently either: the PR carries this table and
 the question — whether the bar stays 7 ms on this box or moves — is the owner's, not a session's.
 
+**The owner read this table and answered "ok with G8"** (2026-12-11, the same evening), so the row is kept as
+recorded: this box sits at the 7 ms bar and the bar is his to re-cut, and a later session does not re-derive it.
+A second reading of that row is one Release boot, not a re-run of the gate.
+
 ## What the ticket asked that the tree did not have
 
 The brief's §1 table was right on every row. Two things it did not say, both found by building:
