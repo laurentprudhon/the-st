@@ -28,6 +28,17 @@ public sealed record MachineIdentity(string Emulator, string Model, string Image
 
     /// <summary>The raster's name, on the wire and in every projection.</summary>
     public static string RasterName(FrameRaster raster) => raster == FrameRaster.Mono ? "mono" : "colour";
+
+    /// <summary>
+    /// The processor's activity on the wire (#254) — the three answers of <see cref="CpuActivityRule"/>,
+    /// spelled as the page's status cell reads them. One table, so a page can never see a fourth word.
+    /// </summary>
+    public static string ActivityName(TheST.Machine.CpuActivity activity) => activity switch
+    {
+        TheST.Machine.CpuActivity.Running => "running",
+        TheST.Machine.CpuActivity.Stopped => "stopped",
+        _ => "stuck",
+    };
 }
 
 /// <summary>
@@ -180,6 +191,10 @@ public sealed class ProjectionSource
             writer.WriteNumber("machineTime", _host.MachineTime);
             writer.WriteNumber("frames", _host.FramesRun);
             writer.WriteNumber("instructions", _host.Instructions);
+            // #254: what the part is doing, never what the picture counter is doing. The page used to read
+            // `pictureFrame` climbing as "alive"; a guest that stopped is indistinguishable from an idle
+            // one that way, and this is the field that ends the guess.
+            writer.WriteString("cpu", MachineIdentity.ActivityName(_host.Activity));
             writer.WriteNumber("published", _host.Mailbox.Published);
             writer.WriteNumber("dropped", _host.Mailbox.Replaced);
             writer.WriteNumber("pictureFrame", snapshot?.Picture?.Frames ?? 0);
