@@ -115,8 +115,11 @@ public sealed class SpoolStore
         }
 
         Array.Sort(files, StringComparer.Ordinal);
-        foreach (string path in files)
+        foreach (string listed in files)
         {
+            // The path this file is listed at — `Adopt` may move it to the name its bytes' hash gives it
+            // (#304), and everything below names the file where it now is.
+            string path = listed;
             string name = System.IO.Path.GetFileName(path);
             if (name.Equals(NamesFile, StringComparison.Ordinal) || name.EndsWith(".part", StringComparison.Ordinal))
             {
@@ -171,13 +174,30 @@ public sealed class SpoolStore
             {
                 format = DiskImageLoader.ExtensionOf(DiskImageLoader.Identify(bytes, path));
                 string id = Hash(bytes);
-                entry = new SpoolEntry(id, DisplayName(id, name), bytes.Length, format, path, null);
+
+                // **A file whose name is a hash of other bytes is renamed to the hash it holds** (#304):
+                // the store's invariant is that a file's name is the hash of its bytes, and a file that
+                // drifted — a flush from a build whose `Refile` was not armed, a copy made while a
+                // write-back was in flight — leaves the picked name filed under an id nothing answers to.
+                // The symptom is the page's own: an option labelled `<hash>.stx`. Repairing it here is
+                // what a listing of a content-addressed store owes: one rule, applied at the one place
+                // that re-hashes a file, and idempotent — a repaired file never drifts again.
+                string file = path;
+                if (Adopt(path, id, format) is { } moved)
+                {
+                    file = moved;
+                    info = new FileInfo(file);
+                }
+
+                entry = new SpoolEntry(id, DisplayName(id, System.IO.Path.GetFileName(file)), bytes.Length, format, file, null);
                 if (!seen.Add(id))
                 {
                     // the same bytes under a second name are one entry, and the cache still knows it
-                    _known[path] = new Known(info.Length, info.LastWriteTimeUtc, entry);
+                    _known[file] = new Known(info.Length, info.LastWriteTimeUtc, entry);
                     continue;
                 }
+
+                path = file;
             }
             catch (ImageLoadException failure)
             {
@@ -444,6 +464,53 @@ public sealed class SpoolStore
         }
 
         return new SpoolEntry(id, DisplayName(id, System.IO.Path.GetFileName(path)), bytes.Length, format, path, null);
+    }
+
+    /// <summary>
+    /// <para><b>A file the spool owns, whose name no longer names its content, is renamed to the hash it
+    /// holds — and its picked name follows it</b> (#304). The counterpart of <see cref="Refile"/> at the
+    /// listing's side: <c>Refile</c> repairs a name after a write-back inside this session, and this one
+    /// repairs a name that drifted before the session began (an older build's flush, a copy taken while a
+    /// write was in flight, a half-applied move).</para>
+    /// <para>Answers the file's new path, or <see langword="null"/> when the name already says the content
+    /// or the file is not the spool's own — a stem that is not one of its sixteen-hex ids is a file
+    /// somebody dropped in the directory, and its name is theirs.</para>
+    /// </summary>
+    string? Adopt(string path, string id, string format)
+    {
+        string stem = System.IO.Path.GetFileNameWithoutExtension(path);
+        if (!LooksHashed(stem) || string.Equals(stem, id, StringComparison.OrdinalIgnoreCase))
+        {
+            return null;
+        }
+
+        string target = System.IO.Path.Combine(Directory, $"{id}.{format}");
+        try
+        {
+            if (string.Equals(target, path, StringComparison.Ordinal))
+            {
+                return null;
+            }
+
+            if (File.Exists(target))
+            {
+                // the bytes this file holds are already spooled under their own name: one file, one entry
+                File.Delete(path);
+            }
+            else
+            {
+                File.Move(path, target);
+            }
+
+            Rekey(stem, id);
+        }
+        catch (Exception exception) when (exception is IOException or UnauthorizedAccessException)
+        {
+            // the name stays as it was and the listing shows the leaf; the bytes are the half that matters
+            return null;
+        }
+
+        return target;
     }
 
     /// <summary>

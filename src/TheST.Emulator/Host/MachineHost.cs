@@ -63,6 +63,14 @@ public sealed class MachineHost : IDisposable
     /// </summary>
     readonly Dictionary<int, IMediaStore> _stores = new();
 
+    /// <summary>
+    /// <para><b>The media in each socket</b> (#310) — the drive's own mechanical state, which outlives the
+    /// machine: a disk is inserted and ejected with the machine on <i>or</i> off (the owner's ruling:
+    /// <i>"this is a mecanical action"</i>), so the medium is the host's and the machine learns it at the
+    /// next <c>power on</c> — the same shape #295 gave the boot image.</para>
+    /// </summary>
+    readonly LoadedImage?[] _mounted = new LoadedImage?[2];
+
     /// <summary>The one-slot hand-off the transport reads (§4).</summary>
     public FrameMailbox Mailbox { get; } = new();
 
@@ -155,6 +163,18 @@ public sealed class MachineHost : IDisposable
                 monitor == FrameMonitor.Mono ? TheST.Machine.Monitor.Mono : TheST.Machine.Monitor.Colour);
             _machine.LoadRom(image);
             _machine.Start();
+
+            // **The media is in the sockets, so a new machine reads them at once** (#310): a disk chosen
+            // while the machine was off is what this boot boots from — the same start-up-input shape #295
+            // gave the image, and the reason `disk-insert` no longer waits for power.
+            for (int drive = 0; drive < 2; drive++)
+            {
+                if (_mounted[drive] is { } held)
+                {
+                    _machine.Disk.Drive(drive).Insert(held.Media, 0);
+                }
+            }
+
             _deadline = 0;
             TicksRun = 0;
             FramesRun = 0;
@@ -167,12 +187,16 @@ public sealed class MachineHost : IDisposable
         }
     }
 
-    /// <summary>Destroys the machine. The page keeps whatever picture it last drew.</summary>
+    /// <summary>
+    /// Destroys the machine. The page keeps whatever picture it last drew. **The media stay in the
+    /// sockets** (#310): switching a machine off does not take its disks out of the drives, so a disk
+    /// whose last sector was written is flushed here and re-read by the next `power on`.
+    /// </summary>
     public void PowerOff()
     {
         lock (_gate)
         {
-            FlushStores();
+            FlushMounted();
             _machine = null;
             _deadline = 0;
             TicksRun = 0;
@@ -191,16 +215,20 @@ public sealed class MachineHost : IDisposable
     // =========================================================================================
 
     /// <summary>
-    /// Mounts a spooled image in a drive. The one who leaves is flushed first (<see cref="IMediaStore"/>'s
-    /// <c>Sync</c> and <c>Flush</c>), the sidecar's write-protect tab is read onto the medium (trap 9 of
-    /// #234: missing means writable), and the mount is stamped with <see cref="MachineTime"/> — a record's
-    /// instant is the machine's, never the host's. Answers false when there is no machine or no such drive.
+    /// Mounts a spooled image in a drive — **with the machine on or off** (#310). The one who leaves is
+    /// flushed first (<see cref="IMediaStore"/>'s <c>Sync</c> and <c>Flush</c>), the sidecar's write-protect
+    /// tab is read onto the medium (trap 9 of #234: missing means writable), and the mount is stamped with
+    /// <see cref="MachineTime"/> — a record's instant is the machine's, never the host's.
+    /// <para><b>A disk is a mechanical action</b>: the medium is held in the socket and a running machine
+    /// reads it at once; a machine that is off learns it at the next <see cref="PowerOn"/> (a disk inserted
+    /// before power-on is precisely how a title boots from it). Answers false only for a drive that is not
+    /// 0 or 1.</para>
     /// </summary>
     public bool Insert(int drive, LoadedImage image)
     {
         lock (_gate)
         {
-            if (_machine is null || drive is < 0 or > 1)
+            if (drive is < 0 or > 1)
             {
                 return false;
             }
@@ -211,28 +239,48 @@ public sealed class MachineHost : IDisposable
                 image.Media.SetWriteProtected(true);
             }
 
-            _machine.Disk.Drive(drive).Insert(image.Media, MachineTime);
+            // The socket first, the machine second: an off machine has nowhere to put a medium, and the
+            // socket is what the next power-on applies.
+            _mounted[drive] = image;
             _stores[drive] = image.Store;
+
+            if (_machine is not null)
+            {
+                _machine.Disk.Drive(drive).Insert(image.Media, MachineTime);
+            }
+
             return true;
         }
     }
 
-    /// <summary>Ejects a drive: the store is synced and flushed before the media is dropped (§5.3).</summary>
+    /// <summary>Ejects a drive with the machine on or off: the store is synced and flushed before the media is dropped (§5.3).</summary>
     public bool Eject(int drive)
     {
         lock (_gate)
         {
-            if (_machine is null || drive is < 0 or > 1)
+            if (drive is < 0 or > 1)
             {
                 return false;
             }
 
             FlushStore(drive);
-            _machine.Disk.Drive(drive).Eject(MachineTime);
+            _mounted[drive] = null;
             _stores.Remove(drive);
+
+            if (_machine is not null)
+            {
+                _machine.Disk.Drive(drive).Eject(MachineTime);
+            }
+
             return true;
         }
     }
+
+    /// <summary>
+    /// The medium in one socket (#310) — the drives' own state, answered with the machine off too, for the
+    /// projections. Null for a drive that is not 0 or 1, or an empty socket.
+    /// </summary>
+    public TheST.Machine.Chips.DiskMedia? MediaIn(int drive) => drive is < 0 or > 1 ? null : _mounted[drive]?.Media;
 
     /// <summary>
     /// The path of the file the drive's disk came from, for the projections' <c>insertedIn</c> — a host
@@ -261,14 +309,16 @@ public sealed class MachineHost : IDisposable
         store.Flush();
     }
 
-    void FlushStores()
+    /// <summary>
+    /// Flushes every mounted store and keeps the mounts (#310): the writes must land when the machine
+    /// stops, and the medium must still be in the drive when it starts again.
+    /// </summary>
+    void FlushMounted()
     {
         foreach (int drive in _stores.Keys.ToArray())
         {
             FlushStore(drive);
         }
-
-        _stores.Clear();
     }
 
     /// <summary>

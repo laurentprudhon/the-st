@@ -261,20 +261,21 @@ public sealed class SeamSession
     }
 
     /// <summary>
-    /// The pad: four switches and the trigger, as <see cref="CommandSet.Pad"/>'s socket says. The chip's
-    /// stick seam carries <b>port 1's</b> record (`$FF`; the chip's own <c>Stick</c> predates the two
-    /// selectors and its header is fixed) — so a pad in the second socket reaches the machine and a pad in
-    /// the first does not: port 0's device displaces the mouse and nothing more in V1, and its switches
-    /// are counted here as ignored rather than reported on the wrong port.
+    /// <para>The pad: four switches and the trigger, as the socket the page names says (#311). The event
+    /// carries its socket (<c>port</c>), and the chip's <c>Stick</c> takes a port — so the record a pad
+    /// produces is the socket it is plugged into, <c>$FE</c> for port 0 and <c>$FF</c> for port 1.</para>
+    /// <para>A socket the seam does not call <c>joystick</c> has no pad to report: the events are counted
+    /// as ignored, never sent to a port that holds something else.</para>
     /// </summary>
     bool Stick(in SeamEvent posted)
     {
-        if (_commands.Pad != 1)
+        if (posted.Port is not (0 or 1) || !_commands.HoldsPad(posted.Port))
         {
             return false;
         }
 
         Machine.Controllers.Stick(
+            posted.Port,
             up: (posted.Levels & 0x01) != 0,
             down: (posted.Levels & 0x02) != 0,
             left: (posted.Levels & 0x04) != 0,

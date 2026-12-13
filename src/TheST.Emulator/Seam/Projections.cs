@@ -282,14 +282,29 @@ public sealed class ProjectionSource
                 writer.WriteNumber("index", index);
                 if (machine is null)
                 {
-                    writer.WriteBoolean("present", false);
+                    // #310: the drives are the host's while the machine is off — a disk inserted before
+                    // `power on` is in the socket and the next boot reads it. Everything the machine
+                    // would answer (track, motor, sector) is its own instant, so a pending mount says
+                    // only what the socket knows: present, protected, blank, and the media's version.
+                    var pending = _host.MediaIn(index);
+                    writer.WriteBoolean("present", pending is not null);
+                    writer.WriteBoolean("pending", pending is not null);
+                    writer.WriteBoolean("writeProtected", pending?.WriteProtected ?? false);
+                    writer.WriteBoolean("motorOn", false);
+                    writer.WriteNumber("track", 0);
+                    writer.WriteNumber("side", 0);
+                    writer.WriteNumber("rpm", 0);
                     writer.WriteString("activity", "off");
+                    writer.WriteNumber("sectors", 0);
+                    writer.WriteBoolean("blank", pending?.Blank ?? false);
+                    writer.WriteNumber("mediaVersion", (long)(pending?.Version ?? 0));
                     writer.WriteEndObject();
                     continue;
                 }
 
                 DriveView view = DriveViewProjection.Of(machine.Disk.Drive(index).View(machine.Engine.MachineTime));
                 writer.WriteBoolean("present", view.Sample.Present);
+                writer.WriteBoolean("pending", false);
                 writer.WriteBoolean("writeProtected", view.Sample.WriteProtected);
                 writer.WriteBoolean("motorOn", view.Sample.MotorOn);
                 writer.WriteNumber("track", view.Sample.Track);

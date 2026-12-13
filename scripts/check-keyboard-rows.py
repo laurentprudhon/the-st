@@ -212,9 +212,33 @@ def main(argv):
           'a slot is one row tall or two (Return and the keypad\'s Enter), never a third',
           f'heights {heights}, {sum(1 for slot in slots if slot.get("height") == 2)} two-row key(s)')
 
+    # ---- the keypad's geometry ----------------------------------------------------------------
+    print()
+    print('6. the keypad\'s place — one rectangle: four columns of one unit, the same left edge in every row')
+    keypad_slots = [slot for slot in slots if slot['class'] == 'keypad']
+    columns = sorted({slot['left'] for slot in keypad_slots})
+    pitch = {round(columns[index + 1] - columns[index], 2) for index in range(len(columns) - 1)}
+    check(len(columns) == 4 and pitch == {1.0},
+          'the keypad has four columns, one key unit apart — a column that slips half a unit is a pad that '
+          'leans (#308: the tall -/+/Enter column sat at 22.5 while the number row\'s sat at 22.0)',
+          f'column lefts {columns}, pitches {sorted(pitch)} '
+          '(measured on the reference photograph: key faces 2 143 / 2 252 / 2 360 / 2 469 px, '
+          'pitch 108.7 px against the main block\'s 108.4 px a unit)')
+
+    off_grid = sorted({slot['left'] for slot in keypad_slots} - set(columns))
+    check(not off_grid,
+          'and every keypad slot\'s left edge is one of those four — no fifth column hiding in a row',
+          f'{len(keypad_slots)} keypad slot(s) on {len(columns)} column(s)' + (f', off-grid: {off_grid}' if off_grid else ''))
+
+    tall = [slot for slot in keypad_slots if slot.get('height', 1) == 2]
+    check(len(tall) == 1 and tall[0]['left'] == columns[-1],
+          'the pad\'s one two-row key (Enter) is in the last column, so the tall key is the column\'s own '
+          'and the row beside it is not drawn around it',
+          f'{len(tall)} two-row keypad key(s), lefts {[slot["left"] for slot in tall]}')
+
     # ---- the counts --------------------------------------------------------------------------
     print()
-    print('6. the counts — the four classes pinned, so a row that moves is seen')
+    print('7. the counts — the four classes pinned, so a row that moves is seen')
     counted = {name: sum(1 for slot in slots if slot['class'] == name) for name in CLASSES}
     check(counted == COUNTS,
           f'the grid is {len(slots)} slots: ' + ', '.join(f'{COUNTS[name]} {name}' for name in CLASSES),
@@ -222,7 +246,7 @@ def main(argv):
 
     # ---- the names ---------------------------------------------------------------------------
     print()
-    print('7. the names — a key whose cap carries a word, and a key that prints, never both and never neither')
+    print('8. the names — a key whose cap carries a word, and a key that prints, never both and never neither')
     named = {slot['position']: slot['name'] for slot in slots if 'name' in slot}
     nameless = [slot for slot in slots if 'name' not in slot]
     check(all(isinstance(name, str) and name.strip() for name in named.values()),

@@ -284,11 +284,16 @@ button:disabled, select:disabled { opacity: 0.4; cursor: default; }
 }
 
 /* **The host key that produces it, in grey below** (#264): the browser's own mapping, so the panel says
-   which of the host's keys the machine's character comes from. */
+   which of the host's keys the machine's character comes from. It is clipped to its own key (#308): a word
+   like `backspace` is wider than the keycap it belongs to, and an unclipped one is drawn over the key
+   beside it. */
 .key .host {
   font-size: 8px;
   color: #566373;
   white-space: nowrap;
+  max-width: 100%;
+  overflow: hidden;
+  text-overflow: ellipsis;
 }
 
 /* A key that prints nothing is the machine's chrome, and it is drawn as the machine's: the function row,

@@ -253,8 +253,8 @@ plugging, not selecting a model.
 > *device* — it can be displaced by a joystick, and §3.4's capture and counts apply only while it is plugged.
 > "Nothing" is a position of both selectors, and an empty port is what its registers already answer.
 
-> **Correction — 2026-12-01** (owner's instruction, after #21's resolution): *"we emulate the keyboard, mouse
-> and joysticks, but not pads and pen"*. The paragraph above let a **pad** cross — a d-pad, a second fire
+> **Correction — 2026-12-01** (owner's instruction, after #21's resolution): *"we emulate the keyboard,
+> mouse and joysticks, but not pads and pen"*. The paragraph above let a **pad** cross — a d-pad, a second fire
 > button, and an analogue stick read as directions. None of that is in v1. What crosses is a **joystick**: its
 > four directions and **its first fire button**, which the keyboard controller reports as `$FE`/`$FF` records.
 > A joypad's second button (`$FF9200`'s bits) and an analogue pad or paddle (`$FF9211`–`$FF9217`) are **not
@@ -263,6 +263,16 @@ plugging, not selecting a model.
 > the *joystick* is plugged into whichever port the user chooses, defaulting to the second. The paddle-and-pen
 > sentence stands too, and is now one sentence with the pad. `book/part-1/1.5` §3's pad paragraph follows at
 > the next book pass.
+
+> **Two pads, two sockets — 2026-12-13 ([#311](https://github.com/laurentprudhon/the-st/issues/311)).** The
+> sentence above ("port 0 is the mouse or one joystick; port 1 is nothing or one joystick") stands, and the
+> *one* does not: the IKBD reads a stick on each port and reports them with two headers, so **each socket holds
+> a joystick of its own** and no selection unplugs its neighbour. The chip grew the missing half — `Stick(port,
+> …)`, `$FE`'s record, port 0's four switch lines on DR4's low nibble (the pins the mouse's pairs ride), its
+> trigger on DR2's bit 1, its level in `$16`'s first data byte and `$17`'s high nibble. A device is still one
+> device: two sockets cannot hold the same pad, which the page's lists draw (`ui/main.js`, `drawPort`). The
+> boot's pair did not move (a disk-less, pad-less boot never reads those lines), which is the evidence the two
+> paths are the machine's and not a second machine.
 
 ## 4. Invariants
 

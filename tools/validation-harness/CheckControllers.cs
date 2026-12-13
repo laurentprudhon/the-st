@@ -160,6 +160,7 @@ internal static class ControllersChecks
         TheTrackingRequirement();
         TheStickEvent();
         TheInterrogation();
+        TheSecondPort();
         TheMonitoringMode();
         TheTriggerMonitoring();
         TheResetWindowLatches();
@@ -967,7 +968,7 @@ internal static class ControllersChecks
         bench.Program(1_000);
 
         long cursor = 2 * Column;
-        bench.Chip.Stick(up: false, down: true, left: false, right: false, trigger: false, cursor);
+        bench.Chip.Stick(1, up: false, down: true, left: false, right: false, trigger: false, cursor);
         byte header = Await(bench, ref cursor);
         byte level = Await(bench, ref cursor);
 
@@ -975,7 +976,7 @@ internal static class ControllersChecks
             "a stick pushed down reports $FF $02 — port 1's header, the down switch in bit 1",
             $"read ${header:x2} ${level:x2} — expected $FF $02 (up, down, left, right are bits 0–3)");
 
-        bench.Chip.Stick(up: true, down: false, left: false, right: false, trigger: true, cursor);
+        bench.Chip.Stick(1, up: true, down: false, left: false, right: false, trigger: true, cursor);
         byte header2 = Await(bench, ref cursor);
         byte level2 = Await(bench, ref cursor);
 
@@ -1000,7 +1001,7 @@ internal static class ControllersChecks
 
         // $15 first: interrogation mode reports nothing unprompted, so the reply is the only record.
         SendCommand(bench, 2_000, [0x15]);
-        bench.Chip.Stick(up: false, down: false, left: true, right: false, trigger: true, 50_000);
+        bench.Chip.Stick(1, up: false, down: false, left: true, right: false, trigger: true, 50_000);
         SendCommand(bench, 50_001, [0x16]);
 
         long lands = 50_001 + Char;
@@ -1013,6 +1014,91 @@ internal static class ControllersChecks
             "$16 answers $FD, an empty port 0 and port 1's own level — left and the trigger",
             $"read ${header:x2} ${port0:x2} ${port1:x2} — expected $FD $00 $84 " +
             "(port 0 is the mouse here: no stick is plugged into it, so no switch is closed)");
+    }
+
+    // =========================================================================================
+    // 22b. The second port (#311) — $FE, its four lines, its trigger, and the pair's high nibble.
+    // =========================================================================================
+    static void TheSecondPort()
+    {
+        Console.WriteLine();
+        Console.WriteLine("22b. The second port — a pad in port 0 reports $FE, on the four pins the mouse's pairs ride");
+
+        var bench = new Bench();
+        bench.Program(1_000);
+
+        // $12: the mouse off, so port 0 is a stick. A program that reads two sticks writes this; the
+        // firmware's own $14 (no mouse outside the reset window) is the same state.
+        SendCommand(bench, 2_000, [0x12]);
+        long cursor = 3_000;
+        bench.Chip.Stick(0, up: false, down: true, left: false, right: false, trigger: false, cursor);
+        byte header = Await(bench, ref cursor);
+        byte level = Await(bench, ref cursor);
+
+        Check(header == 0xFE && level == 0x02 && bench.Chip.Stick0Records == 1 && bench.Chip.Stick1Records == 0,
+            "a pad pushed down in port 0 reports $FE $02 — port 0's own header, never the other port's",
+            $"read ${header:x2} ${level:x2} — expected $FE $02 (records: port 0 {bench.Chip.Stick0Records}, " +
+            $"port 1 {bench.Chip.Stick1Records})");
+
+        Check((bench.Chip.DirectionLines & 0x02) == 0 && (bench.Chip.DirectionLines & 0xF0) == 0xF0,
+            "and the same DR4 pins carry port 0's switches once the mouse is off — its nibble, port 1's untouched",
+            $"DR4=${bench.Chip.DirectionLines:x2} (port 0 in the low nibble, down is bit 1, closed reads 0; " +
+            $"port 1 in the top nibble, all open)");
+
+        bench.Chip.Stick(0, up: false, down: false, left: false, right: false, trigger: true, cursor);
+        byte triggerHeader = Await(bench, ref cursor);
+        byte triggerLevel = Await(bench, ref cursor);
+        Check(triggerHeader == 0xFE && triggerLevel == 0x80 && (bench.Chip.ButtonLines & 0x02) == 0,
+            "its trigger is the record's bit 7 and DR2's bit 1 — the line the mouse's left button shares",
+            $"read ${triggerHeader:x2} ${triggerLevel:x2}, DR2=${bench.Chip.ButtonLines:x2} (bit 1 = port 0's trigger)");
+
+        // $16 in interrogation mode: one data byte a port, port 0's first.
+        var pair = new Bench();
+        pair.Program(1_000);
+        SendCommand(pair, 2_000, [0x15]);
+        pair.Chip.Stick(0, up: true, down: false, left: false, right: false, trigger: true, 50_000);
+        pair.Chip.Stick(1, up: false, down: false, left: true, right: false, trigger: false, 50_000);
+        SendCommand(pair, 50_001, [0x16]);
+
+        long lands = 50_001 + Char;
+        long reply = lands;
+        byte replyHeader = Await(pair, ref reply);
+        byte firstPort = Await(pair, ref reply);
+        byte secondPort = Await(pair, ref reply);
+
+        Check(replyHeader == 0xFD && firstPort == 0x81 && secondPort == 0x04,
+            "$16 answers $FD with two data bytes — port 0's level and trigger, then port 1's",
+            $"read ${replyHeader:x2} ${firstPort:x2} ${secondPort:x2} — expected $FD $81 $04 (port 0 up+fire, port 1 left)");
+
+        // $17's pair: port 0 in the high nibble, port 1 in the low one, the two triggers in the byte before.
+        var monitored = new Bench();
+        monitored.Program(1_000);
+        monitored.Chip.Stick(0, up: false, down: true, left: false, right: false, trigger: true, 2_000);
+        monitored.Chip.Stick(1, up: false, down: false, left: false, right: true, trigger: false, 2_000);
+        SendCommand(monitored, 2_000, [0x17, 0x01]);
+
+        long pairLands = 2_000 + (3 * Char);
+        long pairCursor = pairLands;
+        var stream = new List<byte>();
+        for (int index = 0; index < 6 && TryAwait(monitored, ref pairCursor, out byte value, out _, silence: 200 * Char); index++)
+        {
+            stream.Add(value);
+        }
+
+        int at = -1;
+        for (int index = 0; index + 1 < stream.Count; index++)
+        {
+            if (stream[index] == 0x01 && stream[index + 1] == 0x28)
+            {
+                at = index;
+            }
+        }
+
+        Check(at >= 0 && monitored.Chip.MonitoredPairs > 0,
+            "and $17's pair names both ports — %000000xy is the two triggers, %nnnnmmmm the two levels",
+            $"{monitored.Chip.MonitoredPairs} pair(s) queued, the wire held " +
+            string.Join(" ", stream.Select(value => $"${value:x2}")) +
+            " — expected a pair of $01 $28 (port 0 down+fire, port 1 right)");
     }
 
     // =========================================================================================
@@ -1029,7 +1115,7 @@ internal static class ControllersChecks
 
         long lands = 2_000 + (3 * Char);
         bench.Chip.Press(0x1C, lands + Char);     // Return, inside the monitoring window: it must not report
-        bench.Chip.Stick(up: false, down: true, left: false, right: false, trigger: false, lands + Char);
+        bench.Chip.Stick(1, up: false, down: true, left: false, right: false, trigger: false, lands + Char);
 
         long cursor = lands;
         var bytes = new List<(byte Value, long Instant)>();
@@ -1068,13 +1154,13 @@ internal static class ControllersChecks
         bench.Program(1_000);
 
         SendCommand(bench, 2_000, [0x18]);                       // the mode, before anything is held
-        bench.Chip.Stick(up: false, down: false, left: false, right: false, trigger: true, 50_000);
+        bench.Chip.Stick(1, up: false, down: false, left: false, right: false, trigger: true, 50_000);
 
         long cursor = 2_000 + Char;
         Await(bench, ref cursor);                                // the byte the trigger lands inside
         byte held = Await(bench, ref cursor);                    // and the first byte wholly after it
 
-        bench.Chip.Stick(up: false, down: false, left: false, right: false, trigger: false, cursor);
+        bench.Chip.Stick(1, up: false, down: false, left: false, right: false, trigger: false, cursor);
         Await(bench, ref cursor);                                // the byte the release lands inside
         byte released = Await(bench, ref cursor);                // and the first byte wholly after it
 
@@ -1148,7 +1234,7 @@ internal static class ControllersChecks
             "and the buttons ride in the mouse record while the stick has its own header",
             $"$F1 read first, then ${header:x2} ${dx:x2} ${dy:x2} — expected $FA $00 $00");
 
-        bench.Chip.Stick(up: true, down: false, left: false, right: false, trigger: false, cursor);
+        bench.Chip.Stick(1, up: true, down: false, left: false, right: false, trigger: false, cursor);
         byte stick = Await(bench, ref cursor);
         byte level = Await(bench, ref cursor);
         Check(stick == 0xFF && level == 0x01,

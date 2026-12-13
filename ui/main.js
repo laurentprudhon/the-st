@@ -190,13 +190,20 @@ function command(name, argument) {
   send({ type: 'command', id, name, arg: argument === undefined || argument === null ? null : String(argument) });
 }
 
-// What a verb's answer changes on the page. The two sockets (#232) and the two drives (#234): there is
-// one pad, so choosing a socket unplugs the other, and a mount's answer *is* the drive-views object the
-// page draws — the page mirrors the seam rather than deciding (ADR 0017 §3.7: the socket is session
-// state, and so is the disk in a drive).
+// What a verb's answer changes on the page. The two sockets (#232, #311) and the two drives (#234): each
+// socket holds its own device, and a mount's answer *is* the drive-views object the page draws — the page
+// mirrors the seam rather than deciding (ADR 0017 §3.7: the socket is session state, and so is the disk
+// in a drive).
 function applyCommand(name, value) {
   if (name === 'disk-insert' || name === 'disk-eject') {
     showDrives(value);
+    return;
+  }
+
+  if (name === 'boot-image') {
+    // #308: the shell re-picked the keyboard table for the new image, so the panel asks again — a French
+    // image's AZERTY caps replace the English one's, and the host column follows.
+    setTimeout(askKeyboard, 300);
     return;
   }
 
@@ -204,9 +211,8 @@ function applyCommand(name, value) {
     return;
   }
 
-  // The seam's own answer is the state: a socket set to `joystick` empties the other one
-  // (`Commands.Port`, the one-pad rule), and the page draws both lists from what it answered rather
-  // than from what it asked for.
+  // The seam's own answer is the state: each socket keeps what it answered, and the page draws both lists
+  // from that rather than from what it asked for.
   ports[0] = value.port0 ?? ports[0];
   ports[1] = value.port1 ?? ports[1];
   if (ports[0] !== 'joystick') {
@@ -425,9 +431,24 @@ function drawKey(slot, legend, layoutName) {
   // The host key that produces it, in grey: the browser's own mapping, and nothing at all where the
   // browser has not said. A grey guess is worse than no grey line — the panel would then teach a
   // keystroke that types the wrong character.
+  //
+  // **One legend when they agree** (#308, the owner's rule: "host key NOT printed when identical"). The
+  // cap prints up to two glyphs — the plain column and, where they differ, the shifted one — and the
+  // host line is drawn only when it names a key the cap has *not* already printed. Comparing against the
+  // plain column alone printed `A` twice on every shifted letter (`a / A` with a grey `A` beside it); the
+  // set is the cap's own printing, so a key whose two columns already say it stays quiet.
   const wanted = slot.name === undefined ? (legend && legend.plain !== null ? legend.plain : null) : null;
   const host = wanted === null ? null : hostKeyFor(wanted);
-  if (host !== null && host.toUpperCase() !== String(main).toUpperCase()) {
+
+  // A control key's cap already prints its own glyph (␛ ⏎ ⇥ ⌫ ␣) and `HOST_CONTROLS` names that very key,
+  // so the grey line said the same thing twice — and `backspace` is wider than the key it sits on (#308's
+  // "spaced" half: the words spilled over their neighbours). One legend when they agree covers this too.
+  const saysItself = host !== null && HOST_CONTROLS.get(wanted) === host;
+
+  const printed = new Set([main, plain, shift]
+    .filter((text) => text !== null && text !== '')
+    .map((text) => String(text).toUpperCase()));
+  if (host !== null && !saysItself && !printed.has(host.toUpperCase())) {
     const grey = document.createElement('span');
     grey.className = 'host';
     grey.textContent = host;
@@ -806,9 +827,15 @@ function showDrives(drives) {
 
     const cell = section.querySelector('.disk');
     const present = drive.present;
-    cell.textContent = present
-      ? `${drive.blank ? 'blank' : 'disk'} · track ${drive.track}${drive.writeProtected ? ' · protected' : ''}`
-      : 'empty';
+
+    // **A disk in a socket with the machine off is a disk in the drive** (#310): the medium is the host's
+    // and the next `power on` reads it, so the cell says which of the two states it is — never `empty`
+    // over a disk the owner has just inserted.
+    cell.textContent = !present
+      ? 'empty'
+      : drive.pending
+        ? `${drive.blank ? 'blank' : 'disk'} · in the drive, read at power on`
+        : `${drive.blank ? 'blank' : 'disk'} · track ${drive.track}${drive.writeProtected ? ' · protected' : ''}`;
     cell.classList.toggle('empty', !present);
   }
 }
@@ -959,21 +986,25 @@ function setWaiting(text) {
   overlay.style.display = text ? 'flex' : 'none';
 }
 
-// ---- the pads (#261) ---------------------------------------------------------------------------
+// ---- the pads (#261, #307, #311) ---------------------------------------------------------------
 //
 // The sockets' lists are the **host's** own devices, not a vocabulary: one option per connected
 // gamepad, labelled with the name the browser reports, so two identical pads are two choices. Three
-// rules, and each one is the seam's rather than the page's invention:
+// rules, and each one is a fact of something other than this page:
 //
 //   * the option's `value` stays the verb's word (`mouse` / `joystick` / `none`, `Commands.Port`) — the
 //     device is the *label*, and a device id sent as a value earns a refusal that reads like a page bug;
-//   * one pad, one socket: `Commands.Port` clears the other port's joystick, so the device a socket holds
-//     is **absent** from the other's list — a list that offered it twice would offer a choice the seam
-//     silently reverses;
-//   * the machine's one stick path is port 1's (`SeamSession.Stick`), which is what the bar's own note
-//     says. A pad in port 0 displaces the mouse and nothing more.
+//   * **one device, one socket**: a pad is a physical thing and cannot be in two DB9 sockets, so the
+//     device a socket holds is **absent** from the other's list. That is arithmetic on the page's own
+//     binding, not a limit of the machine — since #311 both sockets hold a pad of their own, and the
+//     IKBD reads both sticks (`$FE` port 0, `$FF` port 1);
+//   * **the browser hides a pad until a button is pressed in the document** (Chrome's arming rule, told
+//     to the owner by his own test: "it works if I click on a button while in the page"). An empty list
+//     therefore does not mean "no pad", and the panel says so in words — that is #307's fix, a sentence
+//     rather than a page that looks broken.
 //
-// The binding (`padPort`) is the page's, not the wire's: the wire carries `joystick`, never a device.
+// The binding (`padPort`) is the page's, not the wire's: the wire carries `joystick` and the socket's
+// number, never a device id.
 
 // The seam's word for each socket, as its answers carry it.
 const ports = { 0: 'mouse', 1: 'none' };
@@ -1094,36 +1125,41 @@ for (const socket of [0, 1]) {
 window.addEventListener('gamepadconnected', refreshPads);
 window.addEventListener('gamepaddisconnected', refreshPads);
 
-// The chip's stick: four switches and a trigger, posted **on change** and only for the socket the machine
-// reads (`SeamSession.Stick` refuses port 0's, which is the note beside the lists). A d-pad is the axes at
-// their ends or buttons 12–15, because both shapes are on the shelves; nothing here names a scancode.
-let stickLevels = null;
+// The chip's sticks: four switches and a trigger each, posted **on change** and for whichever socket
+// holds a pad — two pads are two ports since #311 (`SeamSession.Stick` routes the event by its `port`,
+// and the chip reports it on `$FE` or `$FF`). A d-pad is the axes at their ends or buttons 12–15, because
+// both shapes are on the shelves; nothing here names a scancode.
+const stickLevels = { 0: null, 1: null };
 
-function pollStick() {
-  requestAnimationFrame(pollStick);
-  if (!greeted || ports[1] !== 'joystick' || padPort[1] === null) {
-    stickLevels = null;
-    return;
-  }
-
-  const gamepad = (navigator.getGamepads ? navigator.getGamepads() : [])[padPort[1]];
-  if (!gamepad) {
-    return;
-  }
-
+function stickLevelsOf(gamepad) {
   const axes = gamepad.axes ?? [];
   const buttons = gamepad.buttons ?? [];
   const pressed = (index) => buttons[index] !== undefined && buttons[index].pressed;
-  const levels =
-    (axes[1] < -0.5 || pressed(12) ? 0x01 : 0) |
+  return (axes[1] < -0.5 || pressed(12) ? 0x01 : 0) |
     (axes[1] > 0.5 || pressed(13) ? 0x02 : 0) |
     (axes[0] < -0.5 || pressed(14) ? 0x04 : 0) |
     (axes[0] > 0.5 || pressed(15) ? 0x08 : 0) |
     (pressed(0) ? 0x80 : 0);
+}
 
-  if (levels !== stickLevels) {
-    stickLevels = levels;
-    post([{ kind: 'stick', levels, at: performance.now() }]);
+function pollStick() {
+  requestAnimationFrame(pollStick);
+  for (const socket of [0, 1]) {
+    if (!greeted || ports[socket] !== 'joystick' || padPort[socket] === null) {
+      stickLevels[socket] = null;
+      continue;
+    }
+
+    const gamepad = (navigator.getGamepads ? navigator.getGamepads() : [])[padPort[socket]];
+    if (!gamepad) {
+      continue;                      // the device went; `refreshPads` will unplug its socket
+    }
+
+    const levels = stickLevelsOf(gamepad);
+    if (levels !== stickLevels[socket]) {
+      stickLevels[socket] = levels;
+      post([{ kind: 'stick', port: socket, levels, at: performance.now() }]);
+    }
   }
 }
 
@@ -1314,15 +1350,20 @@ function lockPointer() {
   }
 }
 
-canvas.addEventListener('pointerenter', () => setCapture(mousePlugged()));
-
-// The first move over the picture arms the page: a page that loads with the cursor already inside gets
-// no entry event, and a refresh or a power cycle leaves the cursor exactly there.
-canvas.addEventListener('pointermove', () => {
+// **The page's arming** (#309): the mouse is plugged and the pointer is over the picture. One function,
+// called from every gesture that can mean "the owner wants the pointer here" — the entry, a movement, the
+// click that also asks for the lock.
+function arm() {
   if (mousePlugged()) {
     setCapture(true);
   }
-});
+}
+
+canvas.addEventListener('pointerenter', arm);
+
+// The first move over the picture arms the page: a page that loads with the cursor already inside gets
+// no entry event, and a refresh or a power cycle leaves the cursor exactly there.
+canvas.addEventListener('pointermove', arm);
 
 // A click is the gesture the browser accepts a lock request from, and the one the announcement names.
 canvas.addEventListener('pointerdown', () => {
@@ -1348,7 +1389,25 @@ document.addEventListener('pointerlockchange', () => {
   setCapture(document.pointerLockElement === canvas);
 });
 
+// Whether the host's pointer is over the picture. The arming asks this instead of trusting an event's
+// target, because the target is the browser's to choose and it changes when a lock ends: after Escape the
+// next movement arrives on the document, not on the canvas, so a page that armed only from the canvas'
+// own `pointermove` stayed un-armed for ever — the owner's "it works once and cannot be re-armed" (#309).
+function overCanvas(event) {
+  const box = canvas.getBoundingClientRect();
+  return event.clientX >= box.left && event.clientX <= box.right
+    && event.clientY >= box.top && event.clientY <= box.bottom;
+}
+
 window.addEventListener('pointermove', (event) => {
+  // **The arming is the page's, and it is independent of the lock** (#309): a movement over the picture
+  // arms capture whatever the event's target is — the canvas while unlocked, the document after a lock
+  // has ended, the canvas again while locked. A refused or lost lock therefore costs the lock, never the
+  // pointer.
+  if (!capturing && overCanvas(event)) {
+    arm();
+  }
+
   if (!capturing) {
     return;
   }
