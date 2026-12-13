@@ -335,7 +335,7 @@ internal static class BootCommand
             }
 
             rom = tos.Rom;
-            digestOfImage = tos.Digest;
+            digestOfImage = tos.Sha256;
             symPath = $"{tosAnchors} (anchors for {tos.Id})";
             if (!TosImage.TryReadAnchors(tos, tosAnchors, out symbols, out string anchorRefusal))
             {
@@ -345,7 +345,7 @@ internal static class BootCommand
 
             Console.WriteLine(
                 $"image     {Path.GetFileName(tosPath)}: TOS 1.62 {tos.Language} ({tos.Id}, {tos.Provenance}), "
-                + $"sha256 {tos.Digest[..16]}…"
+                + $"sha256 {tos.Sha256[..16]}…"
                 + (tos.TrimNote is null ? string.Empty : $" — {tos.TrimNote}"));
             if (tos.Warn is not null)
             {

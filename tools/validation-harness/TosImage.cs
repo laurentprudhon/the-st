@@ -15,16 +15,43 @@ namespace TheST.Harness;
 /// <c>0xFF</c> must be stripped before it hashes. The structural pre-filter (size, <c>60 2E 01 62</c>)
 /// stays a cheap pre-check: it decides what to *say*, never what to boot.
 /// </summary>
-internal sealed record TosImage(
-    byte[] Rom,
-    string Id,
-    string Language,
-    string Provenance,
-    string? Warn,
-    string Digest,
-    string Policy,
-    string? TrimNote)
+// A **class, not a record**: a record's compiler-generated `PrintMembers` puts every property name
+// into the assembly as a UTF-16 literal, and ADR 0008 §6's row grades exactly that — `validate.sh`
+// reads the Release assemblies for `Digest` and refuses the build that carries one. The property
+// named `Digest` was enough to red it (`", Digest = "` in the harness's Release DLL).
+internal sealed class TosImage
 {
+    TosImage(byte[] rom, string id, string language, string provenance, string? warn, string digest, string policy, string? trimNote)
+    {
+        Rom = rom;
+        Id = id;
+        Language = language;
+        Provenance = provenance;
+        Warn = warn;
+        Sha256 = digest;
+        Policy = policy;
+        TrimNote = trimNote;
+    }
+
+    /// <summary>The image's bytes, already trimmed when the trim rule applied.</summary>
+    internal byte[] Rom { get; }
+
+    /// <summary>The accept-list's own name for it (`1.62-uk-a`, `1.62-fr-trimmed`).</summary>
+    internal string Id { get; }
+
+    internal string Language { get; }
+
+    internal string Provenance { get; }
+
+    /// <summary>The list's warning for a reconstruction, or null for a retail dump.</summary>
+    internal string? Warn { get; }
+
+    internal string Sha256 { get; }
+
+    internal string Policy { get; }
+
+    internal string? TrimNote { get; }
+
     internal const string DefaultPolicy = "roms/tos-hashes.json";
     internal const string DefaultAnchors = "roms/tos-1.62-anchors.json";
 
@@ -159,9 +186,9 @@ internal sealed record TosImage(
 
         using JsonDocument document = JsonDocument.Parse(File.ReadAllBytes(anchorsPath));
         if (!document.RootElement.TryGetProperty("images", out JsonElement images)
-            || !images.TryGetProperty(image.Digest, out JsonElement entry))
+            || !images.TryGetProperty(image.Sha256, out JsonElement entry))
         {
-            refusal = $"{anchorsPath} carries no entry for sha256 {image.Digest} ({image.Id}) — "
+            refusal = $"{anchorsPath} carries no entry for sha256 {image.Sha256} ({image.Id}) — "
                 + "an image without anchors boots but cannot be read";
             return false;
         }
