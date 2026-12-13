@@ -1,0 +1,164 @@
+using TheST.Emulator.Media;
+using TheST.Machine;
+using TheST.Machine.Chips;
+using MachineModel = TheST.Machine.Machine;
+
+namespace TheST.Harness;
+
+/// <summary>
+/// <c>check-disk-mediach</c> — #290: a disk mounted while the machine runs, and the answer the guest
+/// latches from it.
+///
+/// <para>
+/// <b>Why the row had to exist.</b> `boot` mounted its <c>--floppy</c> at power-on and nothing could mount
+/// mid-run, so the sentence #266 was closed on — *a disk inserted after boot opens without a reset* — had
+/// no end-to-end witness: the chip's ladder in <c>check-drive</c> was all there was. The boot now takes
+/// <c>--insert-at FRAME[:PATH]</c>, and this row walks the chain the machine walks.
+/// </para>
+///
+/// <para>
+/// <b>The chain, and the one link it cannot read.</b> The FDC's Type I status carries bit 6 <c>WPRT</c>,
+/// whose meaning is EmuTOS's own: *"either there is no diskette inserted, or the inserted diskette is
+/// write-protected"* (<c>bios/floppy.c</c>, "Handling of media change"). `flopvbl` samples one drive's
+/// status every eighth VBL and latches it into <c>finfo[n].wplatch</c>; `flop_mediach` answers
+/// <c>MEDIACHANGE</c> when a latched high falls to low. <c>finfo</c> is a C static in BSS and the shipped
+/// <c>.sym</c> carries only <c>floppy.o</c>'s section symbol (<c>$3138</c>, against <c>_flopvbl</c> at
+/// <c>$00e06778</c>), so the latch's own cell is not peekable portably — the row grades the two ends that
+/// are: the byte the chip answers, and the guest that is still running afterwards.
+/// </para>
+/// </summary>
+internal static class DiskMediachChecks
+{
+    const string DefaultImage = "roms/emutos-1.4/etos256uk.img";
+
+    /// <summary>The desktop lands at 789; 900 is past the AES's settle, where the FDC is idle.</summary>
+    const int DesktopFrame = 900;
+
+    /// <summary><c>flopvbl</c> takes one drive an eighth VBL, so two drives are sampled inside 16 — 64 is four passes.</summary>
+    const int AfterFrames = 64;
+
+    static int _failures;
+
+    internal static int Run(string[] args)
+    {
+        _failures = 0;
+        string image = args.Length > 0 ? args[0] : DefaultImage;
+        if (!File.Exists(image))
+        {
+            Console.Error.WriteLine($"check-disk-mediach: no image at {image}");
+            return 1;
+        }
+
+        Console.WriteLine("check-disk-mediach — #290: a disk mounted while the machine runs, and the answer the guest latches");
+        Console.WriteLine();
+
+        var machine = new MachineModel();
+        machine.LoadRom(File.ReadAllBytes(image));
+        machine.Start();
+
+        long frameTicks = Ticks.Frame;
+        RunTo(machine, frameTicks, DesktopFrame);
+
+        // ---- 1. the empty drive, read the way the guest reads it -------------------------------
+        ushort? before = Sample(machine, frameTicks, AfterFrames, out long beforeAt);
+
+        Check(before is { } empty && (empty & 0x40) != 0,
+            "the desktop's empty drive answers `WPRT` high — bit 6 is \"no diskette or write-protected\"",
+            before is { } b ? $"status ${b:x2} on drive A at machine time {beforeAt}" : "drive A was never selected in 64 frames");
+
+        uint drvbitsBefore = machine.PeekLong(0x4C2);
+        int nflopsBefore = machine.PeekWord(0x4A6);
+        long commandsBefore = machine.Disk.Fdc.Commands;
+        long accessesBefore = machine.Disk.Reads;
+
+        // ---- 2. the mount, at the machine's own instant, into a machine already running ---------
+        long mountTime = machine.Engine.MachineTime;
+        machine.Disk.Drive(0).Insert(DiskMedia.Formatted(), mountTime);
+
+        Check(machine.Disk.Drive(0).Media is not null && machine.Disk.Drive(0).MediaVersion == 1,
+            "a formatted disk mounts on the machine's own instant, the drive taking it at once",
+            $"mounted at machine time {mountTime}, version {machine.Disk.Drive(0).MediaVersion}");
+
+        // ---- 3. the answer after the guest has sampled it --------------------------------------
+        ushort? after = Sample(machine, frameTicks, AfterFrames, out long afterAt);
+
+        Check(after is { } mounted && (mounted & 0x40) == 0,
+            "after the mount the same read answers `WPRT` clear — the high→low the BIOS latches is in the byte",
+            after is { } a ? $"status ${a:x2} on drive A at machine time {afterAt}, was ${before:x2}" : "drive A was never selected in 64 frames");
+
+        // ---- 4. what did *not* move: the drive list -------------------------------------------
+        uint drvbitsAfter = machine.PeekLong(0x4C2);
+        int nflopsAfter = machine.PeekWord(0x4A6);
+
+        Check(drvbitsBefore == drvbitsAfter && nflopsBefore == nflopsAfter,
+            "the drive list did not move — the medium is not the drive (`_drvbits` $4C2, `_nflops` $4A6)",
+            $"_drvbits ${drvbitsBefore:x8} → ${drvbitsAfter:x8}, _nflops {nflopsBefore} → {nflopsAfter}");
+
+        // ---- 5. and the guest kept running ----------------------------------------------------
+        long ran = (machine.Engine.MachineTime - mountTime) / frameTicks;
+
+        Check(ran >= AfterFrames - 1 && machine.Video.Frame.Length > 0,
+            "the machine ran on past the mount — its own frames, the picture still being built",
+            $"{ran} frame(s) after the mount, {machine.Video.Frame.Length} words of picture");
+
+        Console.WriteLine();
+        Console.WriteLine($"the guest's own accounting, quoted and not asserted: {machine.Disk.Fdc.Commands} FDC command(s) "
+            + $"({machine.Disk.Fdc.Commands - commandsBefore} after the mount), {machine.Disk.Reads} disk access(es) "
+            + $"({machine.Disk.Reads - accessesBefore} after it) — the BIOS samples the status in `flopvbl` and reads "
+            + "nothing until something asks it to, which is the desktop's next access of the drive, not this row's business");
+        Console.WriteLine();
+
+        Console.WriteLine(_failures == 0
+            ? "disk-mediach PASS — the empty drive answers `WPRT` high, the mount clears it, the drive list unmoved and the machine still running"
+            : $"disk-mediach FAIL — {_failures} assertion(s)");
+        return _failures == 0 ? 0 : 1;
+    }
+
+    /// <summary>Runs frames 1..<paramref name="frame"/> the way a boot does — boundaries, never a slice.</summary>
+    static void RunTo(MachineModel machine, long frameTicks, int frame)
+    {
+        for (int index = 1; index <= frame; index++)
+        {
+            machine.Engine.Run(index * frameTicks);
+        }
+    }
+
+    /// <summary>
+    /// Runs frames until drive A is the one the guest has selected — `flopvbl` rotates through PSG port A,
+    /// so the instant is the guest's own and the status read at it is the byte that guest latched.
+    /// </summary>
+    static ushort? Sample(MachineModel machine, long frameTicks, int frames, out long at)
+    {
+        long start = machine.Engine.MachineTime;
+        ushort? found = null;
+        at = start;
+
+        for (int index = 1; index <= frames; index++)
+        {
+            machine.Engine.Run(start + (index * frameTicks));
+
+            // The guest commands the drive on its own schedule (an empty A: is probed again and again by
+            // the AES), so a Type I read is only the byte the latch sees when the controller is idle and
+            // the drive is the selected one. Anything else is a command's status, not the answer.
+            if (found is null && machine.Disk.SelectedDrive == 0 && !machine.Disk.Fdc.Running)
+            {
+                at = machine.Engine.MachineTime;
+                found = machine.Disk.Fdc.Status(at);
+            }
+        }
+
+        return found;
+    }
+
+    static void Check(bool condition, string what, string? detail = null)
+    {
+        if (condition)
+        {
+            Console.WriteLine($"   ok    {what}{(detail is null ? string.Empty : $" — {detail}")}");
+            return;
+        }
+
+        _failures++;
+        Console.WriteLine($"   FAIL  {what}{(detail is null ? string.Empty : $" — {detail}")}");
+    }
+}
