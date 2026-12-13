@@ -74,6 +74,32 @@ stick path is the machine's own — a disk-less, pad-less boot never reads those
 `check-controllers`, `check-input-post`, `check-input-view`, `check-spool`, `check-seam`, `check-host-loop`,
 `check-drive-sound` and `check-view` are green.
 
+## 3b. The gate: one red row, and it is the box
+
+`scripts/validate.sh` on this branch (stamp `runs/20261213T153857Z`, teed to
+`/opt/data/cache/scratch-304/gate.log`): **one FAIL, and it is G8** —
+
+```
+FAIL  G8: 7.63 ms a frame of 20.03 (budget 7.00, 7.00 on the desktop) — n 1179,
+      12th Gen Intel(R) Core(TM) i7-12700H × 20, 37641.0 pops a frame
+```
+
+The red is not the branch's: six Release boots, **interleaved**, one detached worktree at the branch's base
+(`0cc7ba1`) against this one, with the box's own load beside each run —
+
+| run | branch | load | parent | load |
+|---|---|---|---|---|
+| 1 | 7.89 ms | 2.55 | 7.98 ms | 2.69 |
+| 2 | 8.60 ms | 2.82 | 7.99 ms | 3.00 |
+| 3 | 7.94 ms | 3.00 | 7.90 ms | 3.00 |
+
+All six at **37 641.0 pops a frame**, and the parent is over the 7.00 ms bar too: the workload did not move and
+neither tree is the other's better half. The bar's verdict is the owner's on a quiet box, as the gate's own
+header says (its history is three runs of one tree 1 ms apart on a loaded box). Everything else the gate grades
+— G1/G2 (byte-identical digests, perturbed too), G3's silence, G5/G6, G9's two images, L1, the layers, the host
+rows and TOS 1.62's skip — is green.
+
+
 ## 4. What this session did not do
 
 - **#305 and #306 are #303's** (A7/A8): the lamp and the drives' voice want #303's S3 (the motor field at the
