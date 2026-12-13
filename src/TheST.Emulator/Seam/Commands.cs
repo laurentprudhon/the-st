@@ -16,7 +16,7 @@ public enum PortDevice
     /// <summary>The mouse. Only port 0 may hold it, and only it makes capture worth anything.</summary>
     Mouse,
 
-    /// <summary>The one pad: its four directions and its first fire button.</summary>
+    /// <summary>The pad: its four directions and its first fire button — one per socket since #311.</summary>
     Joystick
 }
 
@@ -44,11 +44,11 @@ public readonly record struct CommandResult(bool Ok, string? Value, string? Erro
 /// in it, so the page's greyed controls and the log agree with the tree. A verb that silently accepted an
 /// input nobody reads would be a seam that lies.</para>
 ///
-/// <para><b>The sockets are session state, not configuration</b> (ADR 0017 §3.7): one machine, one pad,
-/// and plugging it somewhere is the same act as reaching behind the machine. There is therefore one pad:
-/// <c>port0 joystick</c> and <c>port1 joystick</c> cannot both hold, and the second selection unplugs the
-/// first — which is why <see cref="Port0"/> and <see cref="Port1"/> are two faces of one
-/// <see cref="Pad"/> value rather than two independent fields.</para>
+/// <para><b>The sockets are session state, not configuration</b> (ADR 0017 §3.7): one machine, and
+/// plugging a device somewhere is the same act as reaching behind the machine. Two sockets, and since
+/// #311 a pad in each: the IKBD reads both sticks and reports them on <c>$FE</c> and <c>$FF</c>, so
+/// <see cref="Port0"/> and <see cref="Port1"/> are two independent fields and nothing unplugs the
+/// neighbour.</para>
 /// </summary>
 public sealed class CommandSet
 {
@@ -88,17 +88,25 @@ public sealed class CommandSet
     /// <summary>The master gain the page's slider sets, 0…100 — applied to the PCM by #233's block (§7).</summary>
     public int Volume { get; private set; } = 100;
 
-    /// <summary>What is plugged into the first socket: the mouse by default, or the pad, or nothing.</summary>
+    /// <summary>What is plugged into the first socket: the mouse by default, or a pad, or nothing.</summary>
     public PortDevice Port0 { get; private set; } = PortDevice.Mouse;
 
-    /// <summary>What is plugged into the second socket: the pad by default is <i>nothing</i>, per the page's selectors.</summary>
+    /// <summary>What is plugged into the second socket: nothing by default, or a pad.</summary>
     public PortDevice Port1 { get; private set; } = PortDevice.None;
 
-    /// <summary>Where the one pad is: 0 or 1, or −1 for no pad at all.</summary>
-    public int Pad => Port0 == PortDevice.Joystick ? 0 : Port1 == PortDevice.Joystick ? 1 : -1;
+    /// <summary>Whether the socket at <paramref name="socket"/> holds a pad — the pad's route to the chip (#311).</summary>
+    public bool HoldsPad(int socket) => (socket == 0 ? Port0 : Port1) == PortDevice.Joystick;
 
     /// <summary>Whether the mouse is plugged in — capture and the pointer's counts apply only while it is (§6).</summary>
     public bool MousePlugged => Port0 == PortDevice.Mouse;
+
+    /// <summary>
+    /// <para>Raised after <c>boot-image</c> chose another image (#308). <b>The table is the image's and the
+    /// shell is the one that may read it</b>: the Emulator never reads a file, so it says the image moved
+    /// and the shell re-picks the keyboard table — an AZERTY image behind a QWERTY panel is that sentence
+    /// not being spoken.</para>
+    /// </summary>
+    public event Action? BootImageChanged;
 
     /// <summary>The twelve names, in the contract's order.</summary>
     public static ImmutableArray<string> Names { get; } =
@@ -209,6 +217,11 @@ public sealed class CommandSet
     /// argument is one string, <c>"&lt;drive&gt;:&lt;entry&gt;"</c>, and the entry is named by its content
     /// hash's handle — never a path, because a page never names a host path (ADR 0016).</para>
     ///
+    /// <para><b>A disk is inserted with the machine on or off</b> (#310, the owner's ruling: <i>"this is a
+    /// mecanical action"</i>): the medium goes into the socket and a running machine reads it at once,
+    /// while a machine that is off learns it at the next <c>power on</c> — which is how a title boots from
+    /// a disk it never saw.</para>
+    ///
     /// <para>The answer is the drive's own <c>drive-views</c> object, so the page needs no second question:
     /// a mount bumps the media version and puts the carriage at track 0 in the same sample the page reads.</para>
     /// </summary>
@@ -217,11 +230,6 @@ public sealed class CommandSet
         if (Spool is null)
         {
             return CommandResult.Refused("disk-insert: this seam has no store");
-        }
-
-        if (!_host.IsPoweredOn)
-        {
-            return CommandResult.Refused("disk-insert: the machine is off");
         }
 
         string text = argument ?? "";
@@ -267,7 +275,7 @@ public sealed class CommandSet
 
         if (!_host.Insert(drive, image))
         {
-            return CommandResult.Refused("disk-insert: the machine is off");
+            return CommandResult.Refused($"disk-insert: {drive} is not a drive");
         }
 
         return CommandResult.Done(_projections.DriveViewsJson());
@@ -288,16 +296,18 @@ public sealed class CommandSet
 
         if (!_host.Eject(drive))
         {
-            return CommandResult.Refused("disk-eject: the machine is off");
+            return CommandResult.Refused($"disk-eject: {drive} is not a drive");
         }
 
         return CommandResult.Done(_projections.DriveViewsJson());
     }
 
     /// <summary>
-    /// One socket's selector (§6, ADR 0017 §3.7 amended). Port 0 holds the mouse, the pad or nothing;
-    /// port 1 holds the pad or nothing. Plugging the pad into either socket unplugs it from the other,
-    /// because there is one pad — and the mouse stays in port 0 unless the pad takes its place.
+    /// One socket's selector (§6, ADR 0017 §3.7 amended by #311). Port 0 holds the mouse, a pad or
+    /// nothing; port 1 holds a pad or nothing. **Two pads, two sockets** — the machine has a stick path
+    /// per port (<c>Controllers.Stick</c>, <c>$FE</c>/<c>$FF</c>), so a pad in one socket no longer
+    /// unplugs the other; the only coupling left is physical: one device cannot be in two sockets, which
+    /// is the <b>page's</b> list to draw, not the seam's to enforce.
     /// </summary>
     CommandResult Port(int socket, string? argument)
     {
@@ -319,24 +329,15 @@ public sealed class CommandSet
         if (socket == 0)
         {
             Port0 = device;
-            if (device == PortDevice.Joystick && Port1 == PortDevice.Joystick)
-            {
-                Port1 = PortDevice.None;
-            }
         }
         else
         {
             Port1 = device;
-            if (device == PortDevice.Joystick && Port0 == PortDevice.Joystick)
-            {
-                Port0 = PortDevice.None;
-            }
         }
 
         return CommandResult.Done(
-            $"{{\"port0\":{JsonSerializer.Serialize(NameOf(Port0))}," +
-            $"\"port1\":{JsonSerializer.Serialize(NameOf(Port1))}," +
-            $"\"pad\":{(Pad < 0 ? "null" : Pad.ToString(CultureInfo.InvariantCulture))}}}");
+            "{\"port0\":" + JsonSerializer.Serialize(NameOf(Port0)) +
+            ",\"port1\":" + JsonSerializer.Serialize(NameOf(Port1)) + "}");
     }
 
     /// <summary>A socket's device, on the wire and in the log.</summary>
@@ -399,6 +400,9 @@ public sealed class CommandSet
         BootImage chosen = BootImages.Current!;
         _image = chosen.Bytes!;
         _projections.Describe(chosen);
+
+        // The shell's cue (#308): the image moved, so the keyboard table it picked is the old image's.
+        BootImageChanged?.Invoke();
         return CommandResult.Done(_projections.ImagesJson());
     }
 

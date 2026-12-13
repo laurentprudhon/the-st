@@ -257,17 +257,19 @@ carried, per axis (ADR 0017 §3.4, amended).
   `Shifted`); a hard-coded pair list is what ADR 0017 §3.1 forbids, so a French image, or the rebuilt TOS
   that disagrees with its sibling in six shifted positions, groups itself. `design/input-path.md` §6's
   keyboard paragraph carries the rule and `check-input-post` the counts.
-- **Port 0 is mouse or one joystick; port 1 is nothing or one joystick.** The mouse is a device that can be
-  displaced, not an assumption (ADR 0017 §3.7, amended). Capture and the lock apply only while it is plugged —
-  a pad in port 0 arms nothing and asks for nothing.
-  **There is one pad and one socket** — §3.7's own sentence, "the same act as reaching behind the machine" —
-  so selecting `joystick` on a socket unplugs it from the other, and `port0 joystick` takes the mouse's place.
-- **The chip's stick path is port 1's, and V1 says so rather than reporting the pad on the wrong port** (#232).
-  `Controllers.Stick`'s five levels become the `$FF` record the IKBD queues for the second socket — the socket
-  the pad defaults to. A pad plugged into port 0 therefore *displaces the mouse* (no counts, no capture) and its
-  switches reach the machine only when the selector puts it back in port 1: the chip's single stick path carries
-  one header, a `$FE` path for port 0 does not exist, and extending the chip is a chip ticket, not this one.
-  `check-input-post` grades both halves of that sentence.
+- **Port 0 is mouse or a joystick; port 1 is nothing or a joystick — and since #311 both may hold one.** The
+  mouse is a device that can be displaced, not an assumption (ADR 0017 §3.7, amended). Capture and the lock apply
+  only while it is plugged — a pad in port 0 arms nothing and asks for nothing.
+  **Two pads, two sockets** (#311, dated below): the IKBD reads both sticks and reports them on `$FE` (port 0)
+  and `$FF` (port 1), so selecting `joystick` on a socket no longer unplugs the other, and a second player has a
+  controller. The only coupling left is physical — one device cannot be in two sockets — and that is the page's
+  list to draw, not the seam's to enforce.
+- **The chip has a stick path per port** (#232 gave it port 1's; #311 gave it port 0's). `Controllers.Stick(port,
+  …)` takes the socket, and the pass that reads the four lines queues `$FE` for port 0 and `$FF` for port 1 —
+  one rule with the header as a lookup, never two paths that could disagree. Port 0's four switch lines are the
+  same pins the mouse's quadrature pairs ride, so they carry the pad only while the port is not scanned as a
+  mouse (`$12`/`$14`); `$16`'s first data byte and `$17`'s high nibble are port 0's levels, and DR2's bit 1 is
+  its trigger. `check-input-post` grades the seam's half and `check-controllers` row 22b the chip's.
 - Losing focus sends a break, so no key is stuck down.
 
 ## 7. Sound

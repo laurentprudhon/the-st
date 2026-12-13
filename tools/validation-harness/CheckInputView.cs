@@ -98,7 +98,7 @@ internal static class InputViewChecks
         bench.Program(1_000);
         bench.Chip.Press(0x1E, 2_000);                                    // 'A'
         bench.Chip.Move(3, -2, left: true, right: false, 2_000);          // a hand, both axes
-        bench.Chip.Stick(up: true, down: false, left: true, right: false, trigger: true, 2_000);
+        bench.Chip.Stick(1, up: true, down: false, left: true, right: false, trigger: true, 2_000);
         bench.Run(40_000);
 
         var sample = bench.Chip.Sample(40_000);
@@ -508,7 +508,7 @@ internal static class InputViewChecks
         bench.Program(1_000);
         bench.Run(4 * Column);
         long at = 4 * Column;
-        bench.Chip.Stick(up: true, down: false, left: false, right: true, trigger: true, at);
+        bench.Chip.Stick(1, up: true, down: false, left: false, right: true, trigger: true, at);
 
         long cursor = at;
         byte header = Await(bench, ref cursor);
@@ -533,7 +533,7 @@ internal static class InputViewChecks
         quiet.Program(1_000);
         quiet.Run(2 * Column);
         quiet.Chip.ReceiveByte(0x1A, 2 * Column);
-        quiet.Chip.Stick(up: false, down: true, left: false, right: false, trigger: false, 4 * Column);
+        quiet.Chip.Stick(1, up: false, down: true, left: false, right: false, trigger: false, 4 * Column);
         quiet.Run(8 * Column);
         var off = Projection.Of(quiet.Chip.Sample(8 * Column)).Stick;
         long silent = 8 * Column;

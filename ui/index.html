@@ -45,18 +45,18 @@
       </select></label>
     </span>
     <!--
-      The two sockets (#232, #261). The list is the host's own: `mouse`, `none`, and one option per
+      The two sockets (#232, #261, #307, #311). The list is the host's own: `mouse`, `none`, and one option per
       **connected** gamepad, labelled with the device's name — so two pads are two choices, and a device
-      chosen for one socket is absent from the other's list (the seam clears the other port's pad, and a
-      page that offered it twice would be offering a choice the seam silently reverses. The note below is
-      the reading this page takes of the brief's fork (A1 step 4): the chip has one stick path and it is
-      port 1's (`Controllers.Stick`), so the page names the second socket rather than growing a `$FE`
-      record — that half is a machine ticket, not this one.
+      already in one socket is absent from the other's list (one physical pad cannot be in two sockets).
+      Since #311 both sockets take a pad: the IKBD reads both sticks (`$FE` port 0, `$FF` port 1), so there is
+      no one-pad rule left to state — what the page must say instead is the *browser's* rule, which the owner
+      found with his own hands: Chrome exposes a gamepad only after a button is pressed inside the document,
+      so an empty list reads as "no pad" and sends him back.
     -->
     <span class="group pads">
       <label>port 0 <select data-command="port0" title="port 0: the mouse, or a pad, or nothing"></select></label>
       <label>port 1 <select data-command="port1" title="port 1: a pad, or nothing"></select></label>
-      <small class="pad-note" title="the machine's one stick path is port 1's: a pad in port 0 takes the mouse's place and nothing more">the machine reads one pad, in port 1</small>
+      <small class="pad-note" id="pad-note" title="the browser hides a gamepad until one of its buttons is pressed inside this page — an empty list is that rule, not a missing pad">press a button on a pad first, then choose it here</small>
     </span>
     <label class="volume">volume
       <input id="volume" type="range" min="0" max="100" value="100">

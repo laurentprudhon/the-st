@@ -101,11 +101,16 @@ internal static class Program
             });
         var commands = new CommandSet(host, projections, rom, spool, bootImages);
 
+        // **The keyboard table is the image's, and the shell is the one that may read it** (#308, ADR
+        // 0017 §3.2): loaded here, and re-picked below whenever `boot-image` changes the operating
+        // system — an AZERTY image leaves a QWERTY panel until the shell looks again. The Emulator never
+        // reads a file, so this is the shell's own job and `layouts` outlives the one `if`.
+        KeyboardLayouts? layouts = null;
         if (options.Layouts is { } layoutsPath && File.Exists(layoutsPath))
         {
             try
             {
-                KeyboardLayouts layouts = KeyboardLayouts.Load(layoutsPath);
+                layouts = KeyboardLayouts.Load(layoutsPath);
                 projections.Keyboard = new KeyResolver(layouts, layouts.LayoutOf(Path.GetFileName(options.Image)).Id);
             }
             catch (Exception failure) when (failure is IOException or FormatException or InvalidOperationException)
@@ -128,6 +133,28 @@ internal static class Program
                 Console.Error.WriteLine($"the-st: the keyboard grid did not load ({failure.Message}); the panel will be empty");
             }
         }
+
+        // **The panel follows the operating system** (#308): the seam says the image moved, and the shell
+        // — the only layer that may read `research/keyboard-layouts.json` — re-picks the table. An image no
+        // table names keeps the panel it had, which is the honest answer and not a blank keyboard.
+        void RepickKeyboard()
+        {
+            if (layouts is null || bootImages.Current is not { } chosen)
+            {
+                return;
+            }
+
+            try
+            {
+                projections.Keyboard = new KeyResolver(layouts, layouts.LayoutOf(Path.GetFileName(chosen.File)).Id);
+            }
+            catch (KeyNotFoundException)
+            {
+                // no table for that image: the panel keeps the one it drew
+            }
+        }
+
+        commands.BootImageChanged += RepickKeyboard;
 
         host.PowerOn(rom, options.Monitor);
 

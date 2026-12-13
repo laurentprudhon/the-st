@@ -362,7 +362,7 @@
     },
     {
      "position": 74,
-     "left": 22.5,
+     "left": 22.0,
      "width": 1.0,
      "class": "keypad"
     }
@@ -491,7 +491,7 @@
     },
     {
      "position": 78,
-     "left": 22.5,
+     "left": 22.0,
      "width": 1.0,
      "class": "keypad"
     }
@@ -600,7 +600,7 @@
     },
     {
      "position": 114,
-     "left": 22.5,
+     "left": 22.0,
      "width": 1.0,
      "class": "keypad",
      "height": 2

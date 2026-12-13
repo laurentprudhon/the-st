@@ -225,8 +225,11 @@ public sealed class Controllers : Chip, IAciaSignals
     /// </summary>
     readonly List<(long Instant, int Dx, int Dy, bool Left, bool Right)> _pointerEvents = [];
 
-    /// <summary>Port 1's levels in arrival order — the stick's queue, drained by the same pass.</summary>
-    readonly List<(long Instant, int Levels, bool Trigger)> _stickEvents = [];
+    /// <summary>
+    /// The two ports' switches and triggers in arrival order — the sticks' queue, drained by the same
+    /// pass (<c>$FE</c> for port 0, <c>$FF</c> for port 1, #311).
+    /// </summary>
+    readonly List<(long Instant, int Port, int Levels, bool Trigger)> _stickEvents = [];
 
     /// <summary>The counts each axis still owes the port — the queue the scan drains a state at a time.</summary>
     readonly int[] _pending = new int[Axes];
@@ -252,16 +255,26 @@ public sealed class Controllers : Chip, IAciaSignals
     /// <summary>The low two bits of the last header queued (<c>$C1</c>) — a button change is the trigger.</summary>
     int _reportedButtons;
 
-    // ---- the stick (port 1): four switches and a trigger, on DR4's top four bits and DR2 ------
+    // ---- the sticks (two ports): four switches and a trigger each (#311) ----------------------
     /// <summary>Port 1's switches, one bit each (up, down, left, right), 1 = closed.</summary>
     int _stick;
 
     /// <summary>Port 1's trigger — the same DR2 line as the mouse's right button (§5.2's table).</summary>
     bool _trigger;
 
+    /// <summary>Port 0's switches, one bit each (up, down, left, right), 1 = closed (#311).</summary>
+    int _stick0;
+
+    /// <summary>Port 0's trigger — DR2's bit 1, the line the mouse's left button shares.</summary>
+    bool _trigger0;
+
     /// <summary>The level the event path last queued — <c>$A4</c>, cleared to 0 by <c>$14</c> and the reset.</summary>
     int _reportedStick;
     bool _reportedTrigger;
+
+    /// <summary>Port 0's two reported levels — the same two cells, one port further down (<c>$A6</c>).</summary>
+    int _reportedStick0;
+    bool _reportedTrigger0;
 
     /// <summary><c>$14</c>'s event mode is the default; <c>$15</c>–<c>$18</c>/<c>$1A</c> replace it.</summary>
     StickMode _stickMode = StickMode.Events;
@@ -395,6 +408,10 @@ public sealed class Controllers : Chip, IAciaSignals
     /// <summary>Stick event records the pass queued (<c>$FE</c>/<c>$FF</c>).</summary>
     public long StickRecords { get; private set; }
 
+    /// <summary>How many of those carried port 0's header (<c>$FE</c>) and port 1's (<c>$FF</c>) — #311.</summary>
+    public long Stick0Records { get; private set; }
+    public long Stick1Records { get; private set; }
+
     /// <summary><c>$17</c>'s pairs and <c>$18</c>'s bytes, counted apart so a check can tell them.</summary>
     public long MonitoredPairs { get; private set; }
     public long FireBytes { get; private set; }
@@ -513,14 +530,22 @@ public sealed class Controllers : Chip, IAciaSignals
     }
 
     /// <summary>
-    /// Port 1's four switches and its trigger — the host's joystick (ADR 0017 §3.7). The levels are
-    /// held as the handler holds them; the pass that reads them after the column decides what to
-    /// report, which is why a change is reported at that pass and not at this call.
+    /// <para>One port's four switches and its trigger — the host's joystick (ADR 0017 §3.7). The levels are
+    /// held as the handler holds them; the pass that reads them after the column decides what to report,
+    /// which is why a change is reported at that pass and not at this call.</para>
+    /// <para><b>Two ports, one method</b> (#311): the IKBD reads both sticks the same way and reports them
+    /// with different headers (<c>$FE</c> port 0, <c>$FF</c> port 1), so the port is the argument and the
+    /// header is one table lookup — never two paths that could disagree.</para>
     /// </summary>
-    public void Stick(bool up, bool down, bool left, bool right, bool trigger, long instant)
+    public void Stick(int port, bool up, bool down, bool left, bool right, bool trigger, long instant)
     {
+        if (port is < 0 or > 1)
+        {
+            return;
+        }
+
         int bits = (up ? Up : 0) | (down ? Down : 0) | (left ? Left : 0) | (right ? Right : 0);
-        _stickEvents.Add((Math.Max(instant, Engine.MachineTime), bits, trigger));
+        _stickEvents.Add((Math.Max(instant, Engine.MachineTime), port, bits, trigger));
         StickEvents++;
     }
 
@@ -547,6 +572,12 @@ public sealed class Controllers : Chip, IAciaSignals
 
     /// <summary>Port 1's trigger as the last pass read it.</summary>
     public bool TriggerLevel => _trigger;
+
+    /// <summary>Port 0's switches as the last pass read them (#311).</summary>
+    public int Stick0Level => _stick0;
+
+    /// <summary>Port 0's trigger as the last pass read it (#311).</summary>
+    public bool Trigger0Level => _trigger0;
 
     /// <summary>The stick's reporting mode (<c>$14</c>/<c>$15</c>/<c>$17</c>/<c>$18</c>/<c>$1A</c>).</summary>
     public StickMode Mode => _stickMode;
@@ -1025,11 +1056,15 @@ public sealed class Controllers : Chip, IAciaSignals
                 _stickMode = StickMode.Interrogation;
                 break;
 
-            // $F9CC — $16: the interrogation's own record, valid in either joystick mode.
+            // $F9CC — $16: the interrogation's own record, valid in either joystick mode. Two data bytes,
+            // one a port (#311): the first is port 0's levels and its trigger, the second port 1's — the
+            // firmware's order, so a program asking about both sticks reads the pair it expects.
             case 0x16:
-                // Port 0 is the mouse in this model and a mouse has no stick, so its byte is zero;
-                // port 1 is the host's stick (design §8: no pad, one joystick).
-                QueueReport([0xFD, 0x00, (byte)((_stick & 0x0F) | (_trigger ? Trigger : 0x00))]);
+                QueueReport([
+                    0xFD,
+                    (byte)((_stick0 & 0x0F) | (_trigger0 ? Trigger : 0x00)),
+                    (byte)((_stick & 0x0F) | (_trigger ? Trigger : 0x00))
+                ]);
                 break;
 
             // $F9F3 — $17: the pair every rate hundredths of a second.
@@ -1145,6 +1180,8 @@ public sealed class Controllers : Chip, IAciaSignals
 
         _reportedStick = 0;   // $FA47 clears $A4/$A5, so the level the port holds now is compared again
         _reportedTrigger = false;
+        _reportedStick0 = 0;  // the same two cells for port 0 (#311)
+        _reportedTrigger0 = false;
     }
 
     /// <summary>$F9F3 — <c>$17</c>: the pair every <c>rate</c> hundredths of a second, mouse off.</summary>
@@ -1194,13 +1231,16 @@ public sealed class Controllers : Chip, IAciaSignals
     }
 
     /// <summary>
-    /// <c>$17</c>'s two bytes: <c>%000000xy</c> is the two triggers (y is joystick 1's, and port 0 has
-    /// no trigger), then <c>%nnnnmmmm</c> — port 0's levels in the high nibble, port 1's in the low one
-    /// (research §5.3). Port 0 is a mouse here, so its nibble is empty.
+    /// <c>$17</c>'s two bytes: <c>%000000xy</c> is the two triggers (x is joystick 0's, y joystick 1's),
+    /// then <c>%nnnnmmmm</c> — port 0's levels in the high nibble, port 1's in the low one (research §5.3).
     /// </summary>
     void SendMonitoredPair()
     {
-        var pair = new byte[] { (byte)(_trigger ? 0x02 : 0x00), (byte)(_stick & 0x0F) };
+        var pair = new byte[]
+        {
+            (byte)((_trigger0 ? 0x01 : 0x00) | (_trigger ? 0x02 : 0x00)),
+            (byte)(((_stick0 & 0x0F) << 4) | (_stick & 0x0F))
+        };
         if (QueueReport(pair))
         {
             MonitoredPairs++;
@@ -1235,8 +1275,13 @@ public sealed class Controllers : Chip, IAciaSignals
     /// <c>DR4</c> as this instant leaves it: the two pairs' states, X on bits 0–1 and Y on bits 2–3
     /// (bit 0 XB, bit 1 XA, bit 2 YA, bit 3 YB — the port's own wiring), and port 1's four switches
     /// in the top nibble, active low, no movement high (Steem's register table is the witness).
+    /// <para><b>Port 0's four lines are the same four pins the pointer's pairs ride</b> (#311): while the
+    /// port is scanned as a mouse, the nibble is the quadrature; a program that turned the mouse off
+    /// (<c>$12</c>/<c>$14</c>) reads the port 0 stick's four switches there, active low.</para>
     /// </summary>
-    public byte DirectionLines => (byte)(_phase[0] | (_phase[1] << 2) | ((~_stick & 0x0F) << 4));
+    public byte DirectionLines => (byte)(
+        (_mouseOn ? _phase[0] | (_phase[1] << 2) : (~_stick0 & 0x0F)) |
+        ((~_stick & 0x0F) << 4));
 
     /// <summary>
     /// <c>DR2</c> with the 74LS244 selected: bit 0 low, bit 1 the left button or port 0's trigger,
@@ -1249,7 +1294,7 @@ public sealed class Controllers : Chip, IAciaSignals
         get
         {
             byte lines = 0xFE;
-            if (LeftButton)
+            if (LeftButton || _trigger0)
             {
                 lines &= 0xFD;
             }
@@ -1283,18 +1328,35 @@ public sealed class Controllers : Chip, IAciaSignals
             }
         }
 
-        // $FBAF: the stick, on the same four pins once the column has released them. A switch or a
+        // $FBAF: the sticks, on the same four pins once the column has released them. A switch or a
         // trigger is reported at the pass that read it, which is the sampling instant the reader is
-        // meant to see (design §5.2).
-        if (_stickMode == StickMode.Events && (_stick != _reportedStick || _trigger != _reportedTrigger))
+        // meant to see (design §5.2). Two ports, one rule: the header is the port's (`$FE`/`$FF`, #311),
+        // and port 0 is a stick only while the port is not scanned as a mouse.
+        if (_stickMode == StickMode.Events)
         {
-            if (QueueReport([Stick1Header, (byte)((_stick & 0x0F) | (_trigger ? Trigger : 0x00))]))
+            if (!_mouseOn && (_stick0 != _reportedStick0 || _trigger0 != _reportedTrigger0))
             {
-                StickRecords++;
+                if (QueueReport([Stick0Header, (byte)((_stick0 & 0x0F) | (_trigger0 ? Trigger : 0x00))]))
+                {
+                    StickRecords++;
+                    Stick0Records++;
+                }
+
+                _reportedStick0 = _stick0;
+                _reportedTrigger0 = _trigger0;
             }
 
-            _reportedStick = _stick;
-            _reportedTrigger = _trigger;
+            if (_stick != _reportedStick || _trigger != _reportedTrigger)
+            {
+                if (QueueReport([Stick1Header, (byte)((_stick & 0x0F) | (_trigger ? Trigger : 0x00))]))
+                {
+                    StickRecords++;
+                    Stick1Records++;
+                }
+
+                _reportedStick = _stick;
+                _reportedTrigger = _trigger;
+            }
         }
     }
 
@@ -1531,6 +1593,8 @@ public sealed class Controllers : Chip, IAciaSignals
         _stickMode = StickMode.Events;
         _reportedStick = 0;
         _reportedTrigger = false;
+        _reportedStick0 = 0;
+        _reportedTrigger0 = false;
         _decoded[0] = 0;
         _decoded[1] = 0;
         _reportedButtons = 0;   // $C1 is a cell the reset clears; the compare is against zero
@@ -1921,10 +1985,19 @@ public sealed class Controllers : Chip, IAciaSignals
 
         while (_stickEvents.Count > 0 && _stickEvents[0].Instant <= until)
         {
-            (long _, int levels, bool trigger) = _stickEvents[0];
+            (long _, int port, int levels, bool trigger) = _stickEvents[0];
             _stickEvents.RemoveAt(0);
-            _stick = levels;
-            _trigger = trigger;
+            if (port == 0)
+            {
+                _stick0 = levels;
+                _trigger0 = trigger;
+            }
+            else
+            {
+                _stick = levels;
+                _trigger = trigger;
+            }
+
             any = true;
         }
 

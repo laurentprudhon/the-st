@@ -356,6 +356,11 @@ correction rather than as a question.
 > `$16`'s **port-0 byte is 0** (the model has one joystick,
 > port 1's; port 0 is the mouse, and a mouse has no switches) and the monitoring pair's port-0 nibble is
 > likewise 0. Neither is a hardware fact: both are what an empty socket answers in a model with one stick.
+>
+> **The two zeros closed — 2026-12-13 ([#311](https://github.com/laurentprudhon/the-st/issues/311)).** The model
+> has a stick per port now, so `$16`'s first data byte and the monitoring pair's high
+> nibble carry port 0's levels and trigger, `$FE` reports its switches, and DR4's low nibble is its four lines
+> while the port is not scanned as a mouse. The paragraph above is kept as the dated reading it was.
 
 > **K1 narrowed, not closed — 2026-12-01 (#21).** The guide's own tracking requirement puts a ceiling on a
 > pass that reads the port lines once: 2 000 counts a second with the decoder needing a sample per quadrature

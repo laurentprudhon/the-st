@@ -63,6 +63,8 @@ internal static class SpoolChecks
         Console.WriteLine();
 
         Identity();
+        DriftedName();
+        InsertWhileOff();
         Upload();
         Bounds();
         Verbs();
@@ -136,7 +138,90 @@ internal static class SpoolChecks
     }
 
     // =========================================================================================
-    // 2. The upload: base64 chunks through the seam, bounded and atomic.
+    // 2b. The drifted name (#304): a file whose name is the hash of other bytes.
+    // =========================================================================================
+    static void DriftedName()
+    {
+        Console.WriteLine("The drifted name (#304) — a file whose name no longer names its bytes is renamed to the hash it holds");
+
+        string folder = Folder("drifted");
+        byte[] original = StLiteral();
+        byte[] written = (byte[])original.Clone();
+        written[^1] ^= 0xFF;                       // a guest wrote: the bytes moved, the name did not
+        string oldId = SpoolStore.Hash(original);
+        string newId = SpoolStore.Hash(written);
+
+        File.WriteAllBytes(Path.Combine(folder, $"{oldId}.st"), written);
+        File.WriteAllText(Path.Combine(folder, "spool.json"),
+            $"{{\"format\":\"the-st/spool/1\",\"names\":{{\"{oldId}\":\"Rick Dangerous.st\"}}}}");
+
+        var spool = new SpoolStore(folder);
+        SpoolEntry? entry = spool.Entries.FirstOrDefault();
+
+        Check(entry is not null && entry.Id == newId && entry.Name == "Rick Dangerous.st",
+            "the listing adopts the drift: the entry's id is the hash of what the file holds, and the picked name follows it",
+            entry is null ? "no entry" : $"id {entry.Id} against the content's {newId}, name '{entry.Name}'");
+
+        Check(File.Exists(Path.Combine(folder, $"{newId}.st")) && !File.Exists(Path.Combine(folder, $"{oldId}.st")),
+            "and the spool's file is renamed to the hash it holds — a name is the hash of its bytes, for every entry",
+            string.Join(", ", Directory.GetFiles(folder).Select(Path.GetFileName)));
+
+        var reopened = new SpoolStore(folder);
+        SpoolEntry? again = reopened.Entries.FirstOrDefault();
+        Check(again is not null && again.Id == newId && again.Name == "Rick Dangerous.st",
+            "a second listing changes nothing — the repair is idempotent, and the name survives the restart",
+            again is null ? "no entry" : $"{again.Name} ({again.Handle})");
+
+        Console.WriteLine();
+    }
+
+    // =========================================================================================
+    // 2c. The mechanical insert (#310): a disk goes in with the machine on or off.
+    // =========================================================================================
+    static void InsertWhileOff()
+    {
+        Console.WriteLine("The mechanical insert (#310) — a disk goes into a socket machine off, and the next power on reads it");
+
+        using var world = new World(Folder("insert-off"));
+        byte[] image = StLiteral();
+        SpoolEntry entry = world.UploadWhole(image, "booter.st");
+
+        world.Command("power", "off");
+        SeamText inserted = world.Command("disk-insert", $"0:{entry.Handle}");
+        JsonElement pending = Drive(inserted.Value, 0);
+
+        Check(inserted.Ok && pending.ValueKind == JsonValueKind.Object
+              && pending.GetProperty("present").GetBoolean() && pending.GetProperty("pending").GetBoolean(),
+            "`disk-insert` with the machine off is accepted — the medium is in the socket and `drive-views` says so",
+            inserted.Error ?? $"present {pending.GetProperty("present")}, pending {pending.GetProperty("pending")}");
+
+        SeamText listing = world.Ask("store");
+        JsonElement row = Entries(listing.Value).FirstOrDefault();
+        Check(row.ValueKind == JsonValueKind.Object
+              && row.GetProperty("insertedIn").ValueKind == JsonValueKind.Number
+              && row.GetProperty("insertedIn").GetInt32() == 0,
+            "and the store's row names the drive that holds it, with no machine running",
+            row.ValueKind == JsonValueKind.Object ? $"insertedIn {row.GetProperty("insertedIn")}" : "no row");
+
+        world.Command("power", "on");
+        JsonElement mounted = Drive(world.Ask("drive-views").Value, 0);
+        Check(mounted.GetProperty("present").GetBoolean() && !mounted.GetProperty("pending").GetBoolean()
+              && mounted.GetProperty("mediaVersion").GetInt64() > 0,
+            "`power on` mounts it: the drive is present, no longer pending, and its media version has moved",
+            $"present {mounted.GetProperty("present")}, pending {mounted.GetProperty("pending")}, " +
+            $"mediaVersion {mounted.GetProperty("mediaVersion")}");
+
+        SeamText ejected = world.Command("disk-eject", "0");
+        SeamText insertOff = world.Command("disk-insert", $"1:{entry.Handle}");
+        Check(ejected.Ok && insertOff.Ok,
+            "and an eject, then an insert into the other socket, are both verbs a running machine answers",
+            $"{ejected.Error ?? "ejected"} / {insertOff.Error ?? "inserted"}");
+
+        Console.WriteLine();
+    }
+
+    // =========================================================================================
+    // 3. The upload: base64 chunks through the seam, bounded and atomic.
     // =========================================================================================
     static void Upload()
     {

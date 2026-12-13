@@ -377,11 +377,11 @@ internal static class InputPostChecks
     }
 
     // =========================================================================================
-    // 4. The ports — the two selectors, the pad's levels, and what a pad in port 0 displaces.
+    // 4. The ports — the two selectors, two pads at once, and what a pad in port 0 displaces.
     // =========================================================================================
     static void ThePorts(MachineHost host, CommandSet commands, SeamSession session)
     {
-        Console.WriteLine("4. the ports — port 1 holds the pad and reaches the chip; port 0's pad displaces the mouse");
+        Console.WriteLine("4. the ports — two pads, one a socket: port 1's reaches the chip as $FF, port 0's as $FE");
 
         MachineModel? machine = host.Machine;
         if (machine is null)
@@ -390,13 +390,13 @@ internal static class InputPostChecks
             return;
         }
 
-        SeamText refusal = Command(session, id: 20, name: "port1", argument: "joystick");
-        Check(refusal.Ok && commands.Pad == 1,
-            "`port1 joystick` is accepted — the selector stops refusing, and the pad is in the second socket",
-            $"{refusal.Ok} {refusal.Value}");
+        SeamText accepted = Command(session, id: 20, name: "port1", argument: "joystick");
+        Check(accepted.Ok && commands.HoldsPad(1) && commands.Port0 == PortDevice.Mouse,
+            "`port1 joystick` is accepted — the pad is in the second socket and the mouse stays in the first",
+            $"{accepted.Ok} {accepted.Value}");
 
         long sticks = machine.Controllers.StickEvents;
-        Send(session, Posts(new SeamEvent("stick", null, 0, 0, 0, Levels: 0x02 | 0x80)));
+        Send(session, Posts(new SeamEvent("stick", null, 0, 0, 0, Levels: 0x02 | 0x80, Port: 1)));
         host.Tick();
         host.Tick();
 
@@ -406,15 +406,27 @@ internal static class InputPostChecks
             $"stick events {machine.Controllers.StickEvents - sticks}, level ${machine.Controllers.StickLevel:x2}, " +
             $"trigger {machine.Controllers.TriggerLevel} (bit 7 is the trigger, bit 1 `down`)");
 
-        Check(machine.Controllers.StickRecords > 0,
-            "and the scan builds port 1's record from them — `$FF`, the header the chip's stick path carries",
-            $"stick records {machine.Controllers.StickRecords} (the chip has one stick path and its header is port 1's)");
+        Check(machine.Controllers.Stick1Records > 0,
+            "and the scan builds port 1's record from them — `$FF`",
+            $"port 1 records {machine.Controllers.Stick1Records} of {machine.Controllers.StickRecords}");
 
-        // Port 0's selector: the pad takes the first socket, and the mouse goes with it.
+        // **Two pads at once (#311)**: the second selector no longer unplugs the first.
         SeamText onPort0 = Command(session, id: 21, name: "port0", argument: "joystick");
-        Check(onPort0.Ok && commands.Pad == 0 && !commands.MousePlugged && commands.Port1 == PortDevice.None,
-            "`port0 joystick` plugs the one pad into the first socket — and there is one pad, so port 1 lets go",
-            $"{onPort0.Ok} {onPort0.Value}");
+        Check(onPort0.Ok && commands.HoldsPad(0) && commands.HoldsPad(1) && !commands.MousePlugged,
+            "`port0 joystick` plugs a pad into the first socket and leaves the second's pad where it is — " +
+            "the IKBD reads both sticks, so nothing has to let go",
+            $"{onPort0.Ok} {onPort0.Value} (pads {commands.Port0}/{commands.Port1}, mouse {commands.MousePlugged})");
+
+        long port0 = machine.Controllers.StickEvents;
+        Send(session, Posts(new SeamEvent("stick", null, 0, 0, 0, Levels: 0x01 | 0x80, Port: 0)));
+        host.Tick();
+        host.Tick();
+
+        Check(machine.Controllers.StickEvents == port0 + 1 && machine.Controllers.Stick0Level == 0x01
+              && machine.Controllers.Trigger0Level && machine.Controllers.StickLevel == 0x02,
+            "and the first pad's own event lands on port 0 — its levels are the other four, kept apart",
+            $"port 0 level ${machine.Controllers.Stick0Level:x2} trigger {machine.Controllers.Trigger0Level}, " +
+            $"port 1 still ${machine.Controllers.StickLevel:x2}");
 
         long pointerEvents = machine.Controllers.PointerEvents;
         SeamText ack = Send(session, Posts(new SeamEvent("pointer", null, 0, 0, 0, Dx: 40, Dy: 40)));
@@ -426,11 +438,18 @@ internal static class InputPostChecks
             $"pointer events {machine.Controllers.PointerEvents - pointerEvents}, pending {machine.Controllers.Pending(0)}/" +
             $"{machine.Controllers.Pending(1)}, ack accepted {ack.Accepted} acted {ack.Acted} ignored {ack.Ignored}");
 
-        SeamText back = Command(session, id: 22, name: "port0", argument: "mouse");
-        SeamText none = Command(session, id: 23, name: "port1", argument: "none");
-        Check(back.Ok && none.Ok && commands.MousePlugged && commands.Pad == -1,
-            "and the mouse comes back, with nothing on the second socket",
-            $"{back.Value} then {none.Value}");
+        // A socket the seam does not call `joystick` has no pad: the event is counted, not misrouted.
+        SeamText unplugs = Command(session, id: 22, name: "port1", argument: "none");
+        long quiet = machine.Controllers.StickEvents;
+        Send(session, Posts(new SeamEvent("stick", null, 0, 0, 0, Levels: 0x04, Port: 1)));
+        Check(unplugs.Ok && machine.Controllers.StickEvents == quiet
+              && machine.Controllers.StickLevel == 0x02 && commands.HoldsPad(0),
+            "and with the second socket emptied its events are ignored — port 1 keeps the level it had",
+            $"events {machine.Controllers.StickEvents - quiet}, level ${machine.Controllers.StickLevel:x2}");
+
+        SeamText back = Command(session, id: 23, name: "port0", argument: "mouse");
+        Check(back.Ok && commands.MousePlugged && !commands.HoldsPad(0),
+            "the mouse comes back to the first socket", $"{back.Value}");
 
         Console.WriteLine();
     }
