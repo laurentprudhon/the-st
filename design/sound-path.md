@@ -387,6 +387,16 @@ part is a shift register with a latch: data is valid on the rising clock, and **
 ENABLE goes high**; a stream may carry surplus bits — the last nine before ENABLE are used
 (`research/lmc1992-implementation.md` §2).
 
+**The word's shape, and the bit a model reads wrong.** The eleven clocks are the mask's bits. With the
+BIOS's own mask (`MICROWIRE_MASK = $0FFE`, `dmasound.c:77`) they are bits 11..1 of the register, and
+**bit 0 is the stop bit ENABLE rides on**: TOS writes `(command << 1) | 1` (`dmasound.c:157`) and polls
+the register for zero, which is how it knows the shift is over. A model that reads bits 0..10 as the
+frame puts the stop bit where the command's low bit belongs and drops the device's top bit, so every
+frame decodes as device `00` and the LMC hears nothing — #291, and the misreading survived a year of
+green rows because the only guest that ever drove the link had been written against the model rather
+than against TOS. The frame is **the last eleven bits the mask shifts out**, which is
+`Sound.ShiftedFrame`.
+
 This is one event, not a per-bit schedule: the chip's timeline is the audio one, and a transfer is one
 record at its start and one at its completion (owner's ruling on #27,
 `research/ste-super-hires.md` §3).
@@ -557,6 +567,18 @@ byte split and the Microwire state machine re-checkable.
 > catch-all latch and no access ever reached the chip. The Microwire latches at `$FF8922`/`$FF8924`
 > are still that page's flat store — #159's.
 
+> **Added — 2026-12-12 (#291).** The page answers its registers and **faults on everything else**: a
+> read of any byte of `$FF8900–$FF89FF` that is not one of the eleven registers above — and of
+> `$FF8926–$FF892F` — is a bus error. This is #158's defect one register too wide. The block decoded
+> its whole 256-byte window and answered every byte out of the array, so EmuTOS's Falcon probe
+> (`check_read_byte($FF8941)`, `dmasound.c`'s `detect_dmasound`) **completed** where a real machine
+> bus-errors: `has_falcon_dmasound` came out 1, `has_microwire` 0, `lmc1992_init` never ran, and the
+> mix stayed at the part's −80 dB power-up whatever a guest programmed. The rows are
+> `check-ste-identity`'s (the two probes, the tuple they decide, and every hole in the window);
+> `check-tone` witnesses the consequence. A **store** to a hole keeps the array's behaviour — the cell
+> latches and nothing reads it back — which is the asymmetry `HasReadNet`/`HasWriteNet` already
+> describes, and the half no software in the corpus depends on.
+
 
 The dated corrections this design lands:
 
@@ -617,9 +639,11 @@ thing that makes TOS jump into it, `bios/blkdev.c`'s `bootcheck`), programs tone
 - **The pitch is the model's own clock**: 2 MHz ÷ 16 = 125 kHz of tone clock, so `N = 125 000 / 440 = 284`
   (`$1C`/`$01`) is 440.14 Hz. The ticket as filed said `$8A2` = 2210, which is 56.6 Hz — a row written
   from that number would grade a tone two octaves and a fifth low.
-- **The guest also opens the LMC1992**, the six registers `lmc1992_init` writes, because this tree's
-  EmuTOS never does: its STE probe reads `$FF8941` and gets an answer where a real machine faults, so it
-  takes the machine for a Falcon and skips the mixer — `#291`, whose fix retires this half of the guest.
+- **The guest writes no Microwire word at all** (#291's fix, 2026-12-12): the BIOS opens the LMC1992
+  itself now that `$FF8941` faults, so the tone reaches the mix because the machine reads as an STE and
+  not because the disk un-muted it. The disk carried the mask and the six registers `lmc1992_init` writes
+  until #291; that half is gone, the sector's parse asserts zero word writes, and the six LMC frames the
+  boot lands are TOS's own.
 - **`check-tone` grades it without ears**: the door (the checksum and the four PSG writes read out of the
   sector), the machine (TOS read the sector into its own boot buffer at frame 312 and entered it at 313,
   and the register file answers the guest's period), and the **period, not the amplitude** — the
