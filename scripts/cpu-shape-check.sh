@@ -292,12 +292,30 @@ EXPECT_MAME_FILES=127
 # latches on both sides of 62.75 ms, and a press inside the window refused and then reported as a make),
 # `check-input-view`'s window row, and `check-reset`'s IKBD row. `design/emulator-limitations.md` §7's K4 row
 # carries the ruling and §5.1's IKBD paragraph the reading.
-EXPECT_DIGEST=a92b5f47
-EXPECT_STREAM=53ce4ce5
+# Blessed **2026-12-12, on the owner's word** (#291, "handle #291 in this session"): the `SNDCS` decode
+# answers its eleven registers and faults on the rest of `$FF8900–$FF89FF`, so EmuTOS's Falcon probe
+# (`check_read_byte($FF8941)`) bus-errors where it used to complete. `has_microwire` is 1, TOS runs
+# `lmc1992_init`, and the mix leaves −80 dB — the guest's path changes with it, so **both folds moved**:
+#   colour  **732cbf2f… / 3d590c59…**, desktop executed **789** (no move), 37 641.0 pops a frame (−7.3, which
+#           is 0.02 %), 7 362 069 instructions (−1 328), 17 850 987 bus cycles (−4 153), and
+#           **16 bus faults against the parent's 15** — the one fault is the Falcon probe
+#   mono    **aae2d337… / 426f450d…**, desktop executed **780** (no move), 40 321.0 pops a frame (−11.3),
+#           7 197 089 instructions (−2 022), 16 bus faults against the parent's 15
+# Both parents were booted on this host the same morning (`e6333c9`, a detached worktree): the colour one
+# reads the constants this block replaces, so the movement is this landing's alone. The witness rows are
+# `check-ste-identity` (the two probes and every hole), `check-tone` (the BIOS opens the mixer; the disk
+# writes no Microwire word) and `check-sound`'s 112, whose Microwire rows now speak TOS's word. Both trace
+# chains moved with the stream and were re-blessed beside the pair: `boot-scu-wakes` 4 043 855 → 4 043 840
+# wakes, `boot-mfp-wakes` 125 755 → 125 783 — a guest that takes an exception does different work, which is
+# why these counts are not identical as a reorder's would be. `design/sound-path.md` §5.1/§7 carry the
+# decode and the word's shape, `design/system-control-unit.md` the page's rule; the register's B8 (what a bus
+# error does to a blit in flight) is a *master's* fault and is untouched by this one.
+EXPECT_DIGEST=732cbf2f
+EXPECT_STREAM=3d590c59
 EXPECT_DESKTOP=789
 # The mono fold's bar: the SM124 tube, `boot --monitor mono`. Same shape, its own numbers.
-EXPECT_MONO_DIGEST=c53961fa
-EXPECT_MONO_STREAM=2f53134c
+EXPECT_MONO_DIGEST=aae2d337
+EXPECT_MONO_STREAM=426f450d
 EXPECT_MONO_DESKTOP=780
 G8_SLACK=0.3
 # The owner's word of 2026-12-09, on #87: "raise the G8 bar to 7 ms". That #87's run read 6.89 ms with its
