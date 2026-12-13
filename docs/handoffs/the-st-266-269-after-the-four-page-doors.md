@@ -121,7 +121,12 @@ drive's selector. The case's colours are `:root`'s three lines and nothing else.
 G8 at 7.03 ms with the desktop at 6.61). Every row that names this landing is green in both; the folds are
 measured by the shape script's own command and quoted above.
 
-## what is next
+## what the session left closed, and what is next
 
-`#290` — the boot cannot insert a disk mid-run — and then `#287`, the shell's door, both taken in this
-session on the owner's word.
+`#290` and `#287` — the two instruments this landing named — were taken in the same session and closed:
+`boot --insert-at FRAME[:PATH]` with `check-disk-mediach` (8 assertions, red on #266's defect before the
+fix), and `check-serve` (8 assertions: the real shell, twenty pages dropped mid-publish, `frames 1 → 21`).
+
+What is next is the sibling briefs' own work, not this landing's:
+`the-st-252-253-261-264-the-tone-the-store-the-pads-the-keys.md` and
+`the-st-278-254-the-halted-mono-guest.md`.
