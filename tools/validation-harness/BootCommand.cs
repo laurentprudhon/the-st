@@ -57,6 +57,9 @@ internal static class BootCommand
         string? directory = null;
         string image = DefaultImage;
         string? floppy = null;
+        int insertAtFrame = 0;
+        string? insertPath = null;
+        long insertedAt = 0;
         bool keepFrames = false;
         bool trace = false;
         bool ringAtEnd = false;
@@ -202,6 +205,35 @@ internal static class BootCommand
                     }
 
                     floppy = args[index];
+                    break;
+
+                case "--insert-at":
+                    // #290: a mount while the machine runs — the door whose absence kept #266's
+                    // acceptance sentence ungradable. `<frame>[:<path>]`: the mount lands on that
+                    // frame's boundary, and the path is a second image; with no path the mount is
+                    // `--floppy`'s own media, which is the "the same disk, inserted late" case.
+                    if (++index >= args.Length)
+                    {
+                        return Program.Unknown(args[index - 1]);
+                    }
+
+                    {
+                        string text = args[index];
+                        int colon = text.IndexOf(':', StringComparison.Ordinal);
+                        string number = colon < 0 ? text : text[..colon];
+                        if (!int.TryParse(number, NumberStyles.Integer, CultureInfo.InvariantCulture, out insertAtFrame)
+                            || insertAtFrame <= 0)
+                        {
+                            Console.Error.WriteLine($"boot FAILED — --insert-at takes '<frame>[:<path>]', not '{text}'");
+                            return 1;
+                        }
+
+                        if (colon >= 0)
+                        {
+                            insertPath = text[(colon + 1)..];
+                        }
+                    }
+
                     break;
 
                 case "--monitor":
@@ -430,6 +462,15 @@ internal static class BootCommand
             machine.Disk.Drive(0).Insert(mounted.Media, 0);
         }
 
+        // #290: `--insert-at` with no path mounts `--floppy`'s own media late — the "same disk, put in
+        // after the desktop" case — so the two switches have to agree before the first frame runs.
+        LoadedImage? late = null;
+        if (insertAtFrame > 0 && insertPath is null && mounted is null)
+        {
+            Console.Error.WriteLine("boot FAILED — --insert-at without a path has no media to mount (give one, or --floppy)");
+            return 1;
+        }
+
         var ring = new Queue<string>();
         string? tracePath = trace ? Path.Combine(directory, "cpu.trace") : null;
         using var traceWriter = tracePath is null ? null : new StreamWriter(tracePath);
@@ -634,6 +675,15 @@ internal static class BootCommand
             {
                 long frameStarted = System.Diagnostics.Stopwatch.GetTimestamp();
                 currentFrame = frame;
+                // #290: the mount lands on the frame boundary, before the frame runs — the instant the
+                // guest will sample from is the one after it, which is what `flopvbl` sees.
+                if (insertAtFrame == frame)
+                {
+                    LoadedImage media = insertPath is null ? mounted! : late ??= DiskImageLoader.Open(insertPath);
+                    machine.Disk.Drive(0).Insert(media.Media, machine.Engine.MachineTime);
+                    insertedAt = machine.Engine.MachineTime;
+                    Console.WriteLine($"  insert-at: drive A mounted {(insertPath ?? floppy)} at frame {frame}, machine time {machine.Engine.MachineTime}");
+                }
                 long instructionsBefore = machine.Cpu.Emulator.Instructions;
                 machine.Engine.Run(frame * frameTicks);
                 double frameMs = (System.Diagnostics.Stopwatch.GetTimestamp() - frameStarted)
@@ -1361,6 +1411,9 @@ internal static class BootCommand
         string streamSha = DigestArtifacts.Sha256(Path.Combine(directory, "run.stream"));
         state.Add($"batches={digestWords.ToString(CultureInfo.InvariantCulture)}");
         state.Add($"settle_cut={(keepFrames ? "off (--keep-frames)" : "on: 150 frames on the desktop")}");
+        state.Add(insertAtFrame > 0
+            ? $"insert_at={insertAtFrame} (drive A mounted {(insertPath ?? floppy)} at machine time {insertedAt.ToString(CultureInfo.InvariantCulture)})"
+            : "insert_at=none (the media, if any, was mounted at power-on)");
         state.Add($"digest_sha256={digestSha}");
         state.Add($"stream_sha256={streamSha}");
         state.Add("digest=run.digest (run.batches: the sparse batch→instant index; run.tail: the last 8 batches)");

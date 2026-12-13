@@ -491,6 +491,15 @@ machine — both are register-and-pin contracts, which is why they were one tick
   (`check-sound-boundary`). **The detection happens at the slot, not at every instant**: the predicate is
   continuous, but a detection needs the counter to move, and a model that fired on the predicate alone would
   pulse for ever on a channel enabled with `top == count`.
+- **The page answers its registers and faults on the rest (#291).** `SNDCS` decodes `$FF8900–$FF89FF`,
+  and a **read** of a byte that is not one of the eleven registers — the channel's ten
+  (`$FF8901`, `$FF8903–$FF8913`) and SAMPMOD/the Microwire's six bytes (`$FF8920–$FF8925`) — is a bus
+  error: `BERR` is the decode's answer, not a value out of the array. The block used to answer its whole
+  window, so EmuTOS's Falcon probe (`check_read_byte($FF8941)`) completed where a real machine
+  bus-errors, `has_microwire` came out 0, and an STE build of TOS never opened the LMC1992 — the mix
+  stayed at −80 dB whatever a guest programmed. A **store** to a hole still latches (no write net, no
+  read net — `HasReadNet`'s complement), and `$FF8926–$FF892F` faults on a read as well. The rows are
+  `check-ste-identity`'s; the block's register list is `design/sound-path.md` §7's.
 - **The movement, and it is the fourth shape a fold has.** The combiner moved nothing (the pair stayed the
   blessed one, both witness legs identical). The sound channel moved it with **every count identical** — the
   same records, batches, instructions, bus cycles, pops a frame and desktop frame — because `$FF8901` stopped

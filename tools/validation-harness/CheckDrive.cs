@@ -505,6 +505,26 @@ internal static class DriveChecks
         Check(!bench.Drive.WriteProtected && accepted && bench.Media!.Version == 1,
             "clearing the tab makes the same write land", $"Version = {bench.Media!.Version}");
 
+        // **The WP line's second meaning** (#266): with no disk in the drive the pin reads high, and that
+        // is EmuTOS's media-change signal — `flopvbl` latches the bit every eighth VBL, and a latched high
+        // that falls to low is what `flop_mediach` answers as a change (`bios/floppy.c`, "Handling of media
+        // change": *"WP is set … either there is no diskette inserted, or the inserted diskette is
+        // write-protected"*). An empty drive that reads non-protected can never produce that transition,
+        // so a disk inserted after boot stays invisible to the guest.
+        var empty = new Bench();
+        empty.Fdc.SelectDrive(0, true);
+        byte noDisk = (byte)empty.Fdc.Status(empty.Now);
+        empty.Drive.Insert(DiskMedia.Formatted(), empty.Now);
+        byte withDisk = (byte)empty.Fdc.Status(empty.Now);
+        empty.Drive.Media!.SetWriteProtected(true);
+        byte tabbed = (byte)empty.Fdc.Status(empty.Now);
+
+        Check((noDisk & FdcStatus.WriteProtected) != 0
+              && (withDisk & FdcStatus.WriteProtected) == 0
+              && (tabbed & FdcStatus.WriteProtected) != 0,
+            "the status's WP bit is set with no disk, clear with a plain one, set behind a tab — the transition TOS latches",
+            $"empty ${noDisk:X2}, disk ${withDisk:X2}, tab ${tabbed:X2}");
+
         Console.WriteLine();
     }
 

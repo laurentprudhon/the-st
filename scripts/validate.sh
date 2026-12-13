@@ -236,6 +236,13 @@ else
     bad "drive"
 fi
 
+# ---- a mount while the machine runs (#290) --------------------------------------------------
+if harness Debug check-disk-mediach | tee "$stampdir/check-disk-mediach.log"; then
+    ok "disk-mediach: $(grep -c '   ok ' "$stampdir/check-disk-mediach.log") assertions"
+else
+    bad "disk-mediach — see $stampdir/check-disk-mediach.log"
+fi
+
 # ---- the controller's write path (#124) ---------------------------------------------------
 step "write — Write Sector, Write Track, the gate, the splice, the refusals (#124)"
 if harness Debug check-write | tee "$stampdir/check-write.log"; then
@@ -426,6 +433,18 @@ if harness Debug check-sound-boundary | tee "$stampdir/check-sound-boundary.log"
     ok "sound-boundary: $(grep -c '   ok ' "$stampdir/check-sound-boundary.log") assertions"
 else
     bad "sound-boundary — see $stampdir/check-sound-boundary.log"
+fi
+
+# ---- the machine's identity (#291) ----------------------------------------------------------
+# EmuTOS's own probe: `check_read_byte($FF8901)` must complete and `check_read_byte($FF8941)` must
+# fault, or `has_microwire` is 0 and the BIOS never opens the LMC1992 — the mix stays at -80 dB
+# whatever a guest programs. The block decoded its whole 256-byte window and answered every byte, so
+# TOS took this STE for a Falcon. The rows read the two probes through the bus and then every hole in
+# `$FF8900-$FF89FF`: "one register too wide" is a claim about the window, not about one address.
+if harness Debug check-ste-identity | tee "$stampdir/check-ste-identity.log"; then
+    ok "ste-identity: $(grep -c '   ok ' "$stampdir/check-ste-identity.log") assertions"
+else
+    bad "ste-identity — see $stampdir/check-ste-identity.log"
 fi
 
 # ---- the sound path's three stages (#157, #158, #159) ---------------------------------------
@@ -639,6 +658,13 @@ fi
 # desktop, none touches the corpus, and none can move a fold — they are the Emulator's own types, and
 # `check-host-loop` and `check-seam` read EmuTOS only to have a guest that commits pictures.
 step "host-loop — one frame a tick at 20.032 / 14.028 ms, nothing while paused, nothing for a dead machine (#231, #274)"
+# ---- the shell's door: N pages mid-publish (#287) --------------------------------------------
+if harness Debug check-serve | tee "$stampdir/check-serve.log"; then
+    ok "serve: $(grep -c '   ok ' "$stampdir/check-serve.log") assertions"
+else
+    bad "serve — see $stampdir/check-serve.log"
+fi
+
 if harness Debug check-host-loop | tee "$stampdir/check-host-loop.log"; then
     ok "host-loop: $(grep -c '   ok ' "$stampdir/check-host-loop.log") assertions, both periods and the mailbox"
 else

@@ -1454,41 +1454,6 @@ internal static class ControllersChecks
     /// so its rows cannot be measured through the chip's own register method (check-sound-boundary's
     /// bench shape).
     /// </summary>
-    sealed class BusBench
-    {
-        readonly List<WorkloadDriver.Step> _steps = [];
-        readonly WorkloadDriver _driver;
-        bool _launched;
 
-        internal BusBench()
-        {
-            Machine = new TheST.Machine.Machine();
-            _driver = new WorkloadDriver(Machine.Engine, _steps);
-            Machine.Engine.Add(_driver);
-            Machine.SystemControlUnit.Launch();
-        }
-
-        internal TheST.Machine.Machine Machine { get; }
-
-        internal WorkloadDriver Driver => _driver;
-
-        /// <summary>A read; <paramref name="bytes"/> asks for the size bit clear at an even address.</summary>
-        internal void Read(long at, uint address, bool bytes = false) =>
-            _steps.Add(new WorkloadDriver.Step(at, WorkloadDriver.StepKind.Read, address, 0, bytes));
-
-        internal void Write(long at, uint address, ushort value, bool bytes = false) =>
-            _steps.Add(new WorkloadDriver.Step(at, WorkloadDriver.StepKind.Write, address, value, bytes));
-
-        internal void RunTo(long instant)
-        {
-            if (!_launched)
-            {
-                _driver.Launch();
-                _launched = true;
-            }
-
-            Machine.Engine.Run(instant);
-        }
-    }
 }
 #endif

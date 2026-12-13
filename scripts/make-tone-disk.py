@@ -41,63 +41,28 @@ TONE_CLOCK = 125_000
 BLOCK_RATE = 250_000
 
 
-#: The LMC1992's Microwire commands, in TOS's own order (bios/dmasound.c's `lmc1992_init`): a command is
-#: `(address 2 << 9) | (function << 6) | parameter`, and the six of them are volume 0 dB, both front
-#: faders 0 dB, both tone bands flat, and the PSG selected into the mix.
-MICROWIRE_MASK = 0x0FFE
-LMC_COMMANDS = (
-    (3, 40),    # volume: (0 + 80) / 2 = 40 → 0 dB (the part's power-up is −80 dB, silence)
-    (5, 20),    # left front fader: (0 + 40) / 2 = 20 → 0 dB
-    (4, 20),    # right front fader
-    (2, 6),     # treble: (0 + 12) / 2 = 6 → 0 dB (flat)
-    (1, 6),     # bass: flat, so the block's filter is the wire
-    (0, 1),     # input select: INPUT_1, "mix GI sound chip output" — the PSG reaches the mix
-)
-
-
-def lmc_word(function: int, parameter: int) -> int:
-    """One LMC1992 command, as the 16 bits the Microwire shifts out."""
-    return (2 << 9) | (function << 6) | parameter
-
-
 def code(fine: int, coarse: int) -> bytes:
-    """The guest: the PSG's four writes, the LMC's six, and a spin.
+    """The guest: the PSG's four writes, and a spin — **no Microwire word at all** (#291).
 
     The sector is executed at offset 0, so the first word is a branch past the BPB's room to offset `$20` —
     the same entry `make-tos-disk.py --bootable` uses. `$FF8800` selects a PSG register and `$FF8802` writes
     it; the order is the tone's: period, volume, then the mixer, so the square starts once it is whole.
 
-    **The guest opens the LMC1992 itself**, and that is not decoration: the PSG reaches the machine's mix
-    only through the LMC, whose power-up volume is −80 dB, and this tree's EmuTOS never programs it — (#291)
-    STE probe reads `$FF8941` and gets an answer where a real machine faults, so it takes the machine for a
-    Falcon and skips `lmc1992_init` (#291). A tone that depended on a TOS's mixer state would witness that
-    state and not the chip, so the guest sets the six registers TOS would, through `$FF8924` (the mask) and
-    `$FF8922` (the data).
+    The mix is the *machine's*: the PSG reaches it only through the LMC1992, and this guest opens nothing —
+    the BIOS does, at start-up, because `$FF8941` now faults where the Falcon's data port would answer, so
+    `detect_dmasound` finds `has_microwire` set and runs `lmc1992_init`. A guest that opened the mixer
+    itself would witness a TOS's state rather than the machine's, which is what this disk did until #291
+    landed: the six word writes it used to carry are gone, and `check-tone`'s row says so (`microwire == 0`).
     """
     def byte(register: int, value: int) -> bytes:
         return bytes((0x13, 0xFC, 0x00, register, 0x00, 0xFF, 0x88, 0x00,   # MOVE.B #register,$FF8800
                       0x13, 0xFC, 0x00, value, 0x00, 0xFF, 0x88, 0x02))     # MOVE.B #value,$FF8802
 
-    def word(value: int, low: int) -> bytes:
-        """A 16-bit write to the Microwire's registers at `$FF8922`/`$FF8924`, then a wait: the shift takes
-        512 ticks and a second write inside it abandons the first — the part has no queue, and TOS waits the
-        same way (it polls the data register for zero), so a guest writing six commands back to back would
-        land only the last."""
-        return bytes((0x33, 0xFC,                                        # MOVE.W #imm,$FF89xx
-                      (value >> 8) & 0xFF, value & 0xFF,
-                      0x00, 0xFF, 0x89, low,
-                      0x30, 0x3C, 0x00, 0x60,                            # MOVE.W #$60,D0
-                      0x51, 0xC8, 0xFF, 0xFE))                           # DBRA D0, *
-
     program = b"".join((
         byte(0, fine & 0xFF),         # R0: tone A, fine
         byte(1, coarse & 0x0F),       # R1: tone A, coarse (four bits)
         byte(8, 0x0F),                # R8: channel A's volume, 15 of 15 — fixed, no envelope
-        word(MICROWIRE_MASK, 0x24),   # the mask, so every bit but the stop bit is shifted out
     ))
-
-    for function, parameter in LMC_COMMANDS:
-        program += word(lmc_word(function, parameter), 0x22)
 
     program += byte(7, 0x3E)          # R7: the mixer — tone A on, tones B/C and all noise off
     program += b"\x60\xFE"            # spin: BRA.S to itself, for ever

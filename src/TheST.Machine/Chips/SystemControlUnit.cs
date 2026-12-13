@@ -1477,7 +1477,34 @@ public sealed partial class SystemControlUnit : Chip
         // see it (#158).
         if (address >= 0xFF8920 && address <= 0xFF892F)
         {
+            // The SNDCS decode is **five registers wide**, not sixteen: SAMPMOD's word at $FF8920/
+            // $FF8921, the Microwire's word at $FF8922/$FF8923 and its mask at $FF8924/$FF8925. A read
+            // past them answers no net and is a bus error — #158 fixed this shape for $FF8920 itself
+            // (it decoded nowhere and answered the array instead), and #291 is the same defect one
+            // register too wide: `$FF8941` answered a byte, so EmuTOS's Falcon probe succeeded and an
+            // STE build of TOS decided this machine had no Microwire.
+            if (!isWrite && address > 0xFF8925)
+            {
+                faulted = true;
+                return;
+            }
+
             data = _machine.Sound.Page(index & 0xFF, writeValue, isWrite, instant);
+            return;
+        }
+
+        // ---- the DMA sound block's empty addresses: a read with no net is a bus error (#291) ----
+        // `$FF8900–$FF89FF` is Sound's page, and only eleven of its bytes have a read net: the
+        // channel's ten (SCNTL, the frame's base and top, the counter's read-only triple — reached
+        // above, by `AccessSoundChannel`) and SAMPMOD/the Microwire (reached just above). Everything
+        // else in the window is a hole on the die, and a **read** of a hole gets no `DTACK`: the
+        // System Control Unit reports a bus fault and the guest takes a bus error. A **store** keeps
+        // the array's behaviour (the cell latches and nothing reads it back) — the asymmetry the
+        // `HasReadNet`/`HasWriteNet` pair already describes, and the half no software in the corpus
+        // depends on.
+        if (!isWrite && address >= 0xFF8900 && address <= 0xFF89FF)
+        {
+            faulted = true;
             return;
         }
 

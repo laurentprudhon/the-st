@@ -762,6 +762,8 @@ public sealed class Disk : Chip, IFdcSignals
 
         public bool Track0 => Current?.Track0 ?? false;
 
+        public bool Present => Current?.Present ?? false;
+
         public bool WriteProtected => Current?.WriteProtected ?? false;
 
         public int TrackLength => Current?.TrackLength ?? 0;
