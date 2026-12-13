@@ -7,8 +7,8 @@
 > **every row green except G8**, which read 7.15 ms of the 7.00 budget (6.48 on the desktop) — and
 > `origin/main` (`0cc7ba1`) read 7.45 / 7.07 / 7.57 ms in three interleaved Release pairs against this
 > tree's 7.05 / 7.28 / 7.27 in the same session at 37 641.0 pops a frame on both, so the row is the box's
-> ambient load, not this change. Two claims in this brief were corrected by the measurement (§4 of the
-> closure comment): `status.cpu == stopped` is the **idle desktop** (the disk-less boot reads it too), and
+> ambient load, not this change. Three claims in this brief were corrected by the measurement (the closure
+> comment's *three claims* block): `status.cpu == stopped` is the **idle desktop** (the disk-less boot reads it too), and
 > the "instrument that does not exist" partly did (`boot --floppy`, `--insert-at`, `--click`,
 > `--probe-every`). The successor's brief is [`the-st-305-lamp-motor.md`](the-st-305-lamp-motor.md).
 
