@@ -275,6 +275,13 @@ pixels inside `DE`, **palette colour 0** outside it — and writes nothing while
   border color is always black").
 - **Low res doubles**: a low-res pixel is 2 columns at the 16 MHz reference, so a chunk writes 32
   columns; medium and mono write 16.
+
+  > **Correction — 2026-12-13 (ticket #302).** The second half of that sentence is the mode's law and
+  > not the paint's: `FlushGroup` decodes four planes of sixteen pixels and doubles every column in
+  > *both* colour modes, so a medium-res screen paints 320 wide out of two-plane data. The record was
+  > right (§ the U401 correction below says "32 in medium") and the code is the low-res case of it;
+  > [#302](https://github.com/laurentprudhon/the-st/issues/302) is the paint's ticket.
+
 - **Column = `(instant − blank release) / ticks per pixel`**, so a chunk's position is arithmetic on
   the instant it is written at — no offset table, and border tricks land where the beam says.
 - **A mode change mid-frame re-geometries, it does not reallocate**: the two buffers are allocated once
