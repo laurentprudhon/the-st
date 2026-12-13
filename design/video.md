@@ -475,6 +475,29 @@ the machine cannot, which is why every emulator ignores the bit and why the reco
 `research/gstmcu-silicon-implementation.md` §5.6 has the evidence; this document records the consequence: our
 core does not model interlace, `$FF820A` bit 0 is stored and ignored, and no test depends on it.
 
+## Overscan — deferred, not in v1 (ticket #301, 2026-12-13)
+
+The window this document fixes — `DE` at 3 windows and one slot, twenty groups, 200 active lines from 39 —
+is a **constant of the raster**, and `$FF820A`'s sync selector is stored and ignored. That is why no border
+trick has any effect here: the only two instants that can open or close `DE` are computed from `Raster`'s
+numbers (`SystemControlUnit.cs:667–688`), and nothing software writes can move them.
+
+Overscan — fullscreen, border removal, sync scrolling — is the one large *visible* behaviour the model does
+not carry, and it is **a deferral with a ticket, not an exclusion**: [#301](https://github.com/laurentprudhon/the-st/issues/301)
+records the mechanism, what Hatari and Steem SSE each model and how, a tentative design (the raster becomes
+the line; the window becomes a per-line plan patched mid-line by a register write; the colour buffer widens
+to the 16 MHz line's 1 024 columns), and the question that must be ruled before it is built — the
+provenance of the GLUE state-machine comparison table, which neither vendored emulator documents.
+
+Two boundaries this document keeps while the deferral stands:
+
+1. **The cost half is not part of the ticket.** ADR 0011 §2.3's *"a wider window costs refresh and sound
+   their slots, not the CPU"* stays a recorded fidelity gap: no emulator models CPU contention, and the
+   deferral may not invent the rule the ticket's picture half does not need.
+2. **A fullscreen program runs today; it looks boxed.** The model paints the true 320 × 200 window and the
+   extra picture the program fetched falls outside the buffer. That is the shape of the gap — wrong look,
+   not wrong behaviour — and it is what makes the deferral reversible rather than expensive.
+
 ## Corrections from the U401 study — 2026-11-21
 
 `research/gst-shifter-implementation.md` studied the video chip itself (no decap, no Atari drawing; the
