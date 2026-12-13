@@ -294,6 +294,7 @@ public sealed partial class SystemControlUnit : Chip
     public long BlankRecords { get; private set; }
     public long BusAnswers { get; private set; }
     public long BusFaults { get; private set; }
+
     public long RegisterWrites { get; private set; }
     public long Frames { get; private set; }
 
@@ -1502,10 +1503,27 @@ public sealed partial class SystemControlUnit : Chip
         // the array's behaviour (the cell latches and nothing reads it back) — the asymmetry the
         // `HasReadNet`/`HasWriteNet` pair already describes, and the half no software in the corpus
         // depends on.
+        //
+        // **A word access inside the ten registers is not a hole** (#294): the span is a range of
+        // addresses, so an access whose own bytes land inside it answers. The case that broke the
+        // STE's own OS is a **word** read of `$FF8900`: `clr.w $FF8900` is a read-modify-write on the
+        // 68000, so TOS 1.62's boot reads SCNTL before it clears it (`bios/startup.S:536`) — measured
+        // `R ff8900 size 1 pc e002f6` on the first TOS 1.62 boot after #291 landed, then an exception
+        // storm and `HALT` at frame 277 with `nvbls 1056`. `AccessSoundChannel` switches on the ten
+        // *byte* addresses (`$FF8901`, `$FF8903`…), so a word access at an even base reaches no case
+        // and landed on the hole rule. A single byte of a decoded range is still #291's hole — that is
+        // the row `check-ste-identity` grades — and `$FF8941`, the Falcon's probe, is outside the range
+        // and still faults.
         if (!isWrite && address >= 0xFF8900 && address <= 0xFF89FF)
         {
-            faulted = true;
-            return;
+            uint last = address + (size == 0 ? 0u : 1u);
+            bool decoded = (address >= 0xFF8900 && last <= 0xFF8901)
+                || (address >= 0xFF8920 && last <= 0xFF8925);
+            if (!decoded)
+            {
+                faulted = true;
+                return;
+            }
         }
 
         if (address >= 0xFF8000 && address < 0xFF9000)

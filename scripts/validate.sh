@@ -1123,6 +1123,23 @@ else
     fi
 fi
 
+# ---- the TOS 1.62 rows (#294) ---------------------------------------------------------------
+# The owner's own image is not in the tree and never can be (ADR 0010 §4), so this row is a
+# **documented skip** unless he names the directory: `TOS162_DIR=~/tos scripts/validate.sh`. The
+# rows themselves are `scripts/tos162-check.sh` — its own script because it is four boots, four
+# refusals and an EmuTOS re-run, and because a verdict the owner runs on his own images should be
+# runnable on its own.
+step "the TOS 1.62 rows — the same instrument on the OS the machine shipped with (#294)"
+if [ -n "${TOS162_DIR:-}" ] && [ -d "${TOS162_DIR}" ]; then
+    if scripts/tos162-check.sh "$TOS162_DIR" >"$stampdir/tos162.log" 2>&1; then
+        ok "TOS 1.62 UK and FR boot to their desktops, deterministically ($TOS162_DIR); EmuTOS unmoved"
+    else
+        bad "the TOS 1.62 rows are red — see $stampdir/tos162.log"
+    fi
+else
+    ok "skipped: TOS 1.62 is a user-supplied image (ADR 0010 §4) — set TOS162_DIR to run it"
+fi
+
 # ---- verdict -----------------------------------------------------------------------------
 echo
 if [ "$fail" -eq 0 ]; then

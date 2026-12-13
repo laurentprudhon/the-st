@@ -82,6 +82,34 @@ second way to fail and no coverage. The only pixel-level evidence is the owner's
 | **G9** | A typed boot types — the host's characters reach the machine and TOS reads them back | `boot --type TEXT` (Debug): each character resolved through the image's own tables (`research/keyboard-layouts.json`, #148's `KeyResolver`), posted into `Controllers.Press/Release` at a fixed frame boundary (the desktop + 20, one character a frame), and read back out of **EmuTOS's own ring** — `_ikbdiorec` (`$2564` in `etos256uk.sym`), `bios/iorec.h`'s buf/size/head/tail, four-byte `shifty/scancode/ascii` records | The desktop is reached with the characters typed at it; the ring's first three records are the resolved positions with the image's own codes, in typing order; no key is left stuck (the resolver's pending list and the matrix's closed cells both zero); the same run twice, and once with `--inject`, are byte-identical; and `etos256fr` types the same host characters at **its own** positions (`$10` where the UK image has `$1E` for `a`) and its ring holds the same characters | A resolver searched in the host's layout instead of the image's; a make byte that never reaches the wire (the ACIA's pacing or the IKBD's ring dropping it); the matrix's scan losing a press; a shape that types a key and never breaks it; a host-shaped injection point, which makes the digest a measurement of the host | automated (#149) |
 | **L1** | The guest is alive for the whole run, on either tube | `boot --frames 1600 --keep-frames` (`validate.sh` runs the SM124's, in Release: the defect is state, not a digest), asking the part once a frame what it is doing (`CpuActivityRule`, #254) and reading EmuTOS's own counter at the end | **No frame after the desktop finds the part `stuck`** — no retired instruction over a whole frame, whatever its `STOP` latch says; at least **8 000 000** instructions over the run; and the guest's own VBL counter keeps up with the raster (`_frclock : vbl` in 0.99–1.01 — 1 : 1 on the colour tube, 1.4269 harness frames a VBL on the SM124, so the ratio is the row and the frame count is not) | #278: a guest that stops retiring instructions at ~12 s of emulated time, inside the Timer C handler. The raster keeps turning, so the picture counter climbs, the instruction count freezes, and every digest read at 1 400 frames stays green — the blessed mono fold escaped it by ~100 frames | automated |
 
+### 3.1 The same rows, against the operating system the machine shipped with (#294)
+
+Every row above boots **EmuTOS**. The STE in the owner's room ran **TOS 1.62**, and the emulator's
+promise is that it runs either, so `scripts/tos162-check.sh` grades the same instrument on the
+owner's own TOS image — the image never enters the tree (ADR 0010 §4) and the accept-list
+(`roms/tos-hashes.json`) is its identity:
+
+- **the identity** — `boot --tos PATH` verifies the image (the structural pre-filter, the trim rule,
+  the hash, the country byte), prints the entry's language and provenance, and refuses everything
+  else with the ADR's own sentence. A structurally perfect image nobody can vouch for is not booted.
+- **the readings** — TOS ships no `.sym` and none is vendored (§4.3), so the addresses the rows need
+  come from `roms/tos-1.62-anchors.json`: the desktop's text (`_deskmain`), its paint (`_evnt_multi`,
+  the same symbol EmuTOS's paint uses), the IKBD's ring (`ikbdiorec`), the AES's application id
+  (`_gl_apid`), the vbl queue's slot count (`_nvbls`), the desktop's object tree (`_thedesk`) and the
+  AES's `newdesk` block (`_gl_newdesk`), each with the linker map and pinned commit (`th-otto/tos1x`
+  `7c6680d`) they were read from.
+- **G6's application clause changes owner, and that is the systems' own difference.** EmuTOS's
+  `_gl_apid` is the AES's id for the client it started and its desktop is one; TOS 1.62's desktop
+  **is** the AES's own application inside the ROM, so `_gl_apid` stays 0 by construction (measured)
+  and the witness that the desktop is running is its own object tree, `_thedesk` non-zero. The
+  harness prints which clause it used, so a row can never be read as the other's.
+- **the pair** — EmuTOS reaches its desktop at frame **789** and TOS at **759** at `--frames 1400`;
+  each image has its own blessed `digest_sha256`/`stream_sha256`, and the same script also re-runs
+  EmuTOS's pair, so a machine change TOS wants and EmuTOS does not survive is caught in one run.
+- **not in it** — a typed TOS boot (G9) needs TOS 1.62's own character→position table;
+  `research/keyboard-layouts.json` carries EmuTOS's images and `boot --type --tos` refuses by name
+  rather than measure the wrong table.
+
 G5's figures come from the catalogue's own arithmetic — 80 words per active line × 200 lines ÷ 4 words
 per group = 4 000; `DE` is 400 records a frame, a level being its two edges (the owner's ruling of
 2026-11-13), with Timer B its one class-1 subscriber — the asserting edges only. The

@@ -517,7 +517,13 @@ internal static class Program
                    [--screen-out PATH] [--click X Y] [--ring] [--keep-frames] [--type TEXT]
                    [--type-frame N] [--layouts PATH] [--floppy PATH] [--monitor colour|mono]
                    [--vdi-log PATH] [--watch SYM[,SYM]] [--peek ADDR:LEN]
+                   [--tos PATH [--tos-policy PATH] [--tos-anchors PATH]]
                                                  the machine's own trace: EmuTOS to the GEM desktop;
+                                                 --tos boots the owner's own TOS 1.62 instead (#294):
+                                                 identity from `roms/tos-hashes.json`'s accept-list
+                                                 (ADR 0010 §4), the readings from the image's own
+                                                 linker-map anchors (`roms/tos-1.62-anchors.json`),
+                                                 and an unknown hash is refused rather than booted.
                                                  --type types the host's characters at a fixed frame
                                                  boundary (the desktop + 20) and reads TOS's own ring
                                                  back — G9 (#149). The window ends 150 frames after the

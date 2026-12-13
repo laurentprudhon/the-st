@@ -1,0 +1,43 @@
+{
+  "policy": "facts only — no ROM byte is in this file. Every address below is a symbol of the image's own linker map, read from th-otto/tos1x at the pinned commit in ADR 0010 §4.3's note. TOS ships no .sym and none is vendored: the boot's readings need five addresses, and a map is a citation, not a licence to ship the ROM's tables.",
+  "derived_from": {
+    "tree": "th-otto/tos1x",
+    "commit": "7c6680d",
+    "member": "glue/tos162<lang>.map",
+    "how": "grep ' T _deskmain$| T _evnt_multi$| B ikbdiorec$| B _gl_apid$| A _nvbls$' — the map's own lines, in the map's own spelling"
+  },
+  "anchors": {
+    "desktop_text": "the desktop application's main loop (_deskmain) — the boot calls it 'desktop seen' when the program counter first lands in [desktop_text, desktop_text + 0x20000), the same rule G6 uses for EmuTOS's _deskstart",
+    "desktop_paint": "the AES's event wait (_evnt_multi) — the frame the desktop's paint is finished because it is waiting on the keyboard; the run's settle window counts from it, as #182 does for EmuTOS",
+    "ikbd_ring": "the IKBD's byte ring (ikbdiorec) — buf/size/head/tail, the same four-word structure EmuTOS's _ikbdiorec carries (common/iorec.h); G9 reads the records the machine's own BIOS pushed",
+    "gl_apid": "the AES's id for the desktop application; non-zero says the AES handed an application its id (G6)",
+    "nvbls": "the vbl queue's slot count (ARRAY_SIZE, 8) — reported, never a frame counter",
+    "desk_tree": "the desktop's own object tree pointer (_thedesk) — what says the AES's desktop application is up on TOS, whose desktop is not a client and so has no _gl_apid (G6's application clause)"
+  },
+  "images": {
+    "c0c2cf6668f08f0ddfe8558d33a68896363322e4530062c584ea2c64067d5ffb": {
+      "id": "1.62-uk-a",
+      "language": "United Kingdom",
+      "map": "glue/tos162uk.map",
+      "desktop_text": "0x00e1d092",
+      "desktop_paint": "0x00e183d8",
+      "ikbd_ring": "0x00000cd2",
+      "gl_apid": "0x00006df8",
+      "nvbls": "0x00000454",
+      "desk_tree": "0x0000a7cc",
+      "newdesk": "0x00006e7c"
+    },
+    "689c451df62a7bed0156a60a2c0579f63e3b59ada121e46d5d067942acbdfc7c": {
+      "id": "1.62-fr-trimmed",
+      "language": "France",
+      "map": "glue/tos162fr.map",
+      "desktop_text": "0x00e1d0e0",
+      "desktop_paint": "0x00e18450",
+      "ikbd_ring": "0x00000cd2",
+      "gl_apid": "0x00006df8",
+      "nvbls": "0x00000454",
+      "desk_tree": "0x0000a7cc",
+      "newdesk": "0x00006e7c"
+    }
+  }
+}
