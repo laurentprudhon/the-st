@@ -1,5 +1,16 @@
 # #303 — an inserted disk hangs the guest: `cpu stopped` at the desktop
 
+> **EXECUTED — #303 is CLOSED (2026-12-13).** The fix landed in `d6d2d7c` (`Floppy.TransferIndex` is the
+> exact inverse of `ByteInstant`, plus the two rows and the `probe-disk` instrument); the record is the
+> closure comment on #303. The gate ran on that commit as stamp `20261213T162014Z`: **every row green
+> except G8**, which read 7.52 ms of the 7.00 budget on this host — and `origin/main` (`0cc7ba1`) read
+> 7.45 / 7.07 / 7.57 ms in three interleaved pairs against this tree's 7.05 / 7.28 / 7.27 in the same
+> session, so the row is the host's ambient load, not this change. Two claims in this brief were corrected
+> by the measurement (§2 and §4 of the closure comment): `status.cpu == stopped` is the **idle desktop**
+> (the disk-less boot reads it too), and the "instrument that does not exist" partly did (`boot --floppy`,
+> `--insert-at`, `--click`, `--probe-every`). The successor's brief is
+> [`the-st-305-lamp-motor.md`](the-st-305-lamp-motor.md).
+
 **Session** 2026-12-13, reference host the laptop (12th Gen Intel i7-12700H × 20). **Every number below
 was taken on `abc16fa`** (`origin/main`, 2026-12-13) — this brief lands in the commit after it, so
 `git log --oneline -1` after the fetch is the authority, not this line.
