@@ -35,6 +35,7 @@ internal static class GeometryChecks
         TheMonoWindow();
         TheMonoZoom();
         SeveralZooms();
+        TheFramePeriod();
         TheInvariants();
 
         Console.WriteLine();
@@ -175,6 +176,42 @@ internal static class GeometryChecks
                 (fits ? "" : " (the floor, and it overflows by design)"),
                 $"Z {window.Zoom}, {window.DeviceWidth} × {window.DeviceHeight} device pixels of {width} × {height}");
         }
+    }
+
+    // ---- the period the page draws a percentage of (#279) -----------------------------------------
+
+    static void TheFramePeriod()
+    {
+        Console.WriteLine("the period — #279: the projection carries the raster's own frame, not a 20.032 fallback");
+
+        // The two numbers are the host's pacing constants (MachineHost.FrameTicks) and the raster's own
+        // arithmetic (313 lines of 512 clocks; 448 896 ticks): one function, so the geometry's answer and
+        // the loop's period cannot drift apart.
+        double colour = ScreenGeometry.FramePeriodMs(FrameRaster.Colour);
+        double mono = ScreenGeometry.FramePeriodMs(FrameRaster.Mono);
+
+        Check(Math.Abs(colour - 20.032) < 0.001 && Math.Abs(mono - 14.028) < 0.001,
+            "the colour frame is 20.032 ms and the SM124's is 14.028 ms — the two periods the host paces at",
+            $"{colour:F4} ms colour, {mono:F4} ms mono");
+
+        // The page's own cell: 14.028 / 20.032 is 70 %, so a mono frame measured against the colour period
+        // reads 43 % high. That is the arithmetic the missing field used to force (`?? 20.032`), and it is
+        // what the row is for — the answer is the raster's, and it is on the wire (SeamChecks grades the JSON).
+        double wrongRatio = 100.0 * mono / colour;
+        Check(Math.Abs(wrongRatio - 70.03) < 0.05 && Math.Abs(100.0 * mono / mono - 100.0) < 1e-9,
+            "a mono frame against the colour period reads 70 %, which is the 43 %-high cell the ticket names",
+            $"{wrongRatio:F2} % against 20.032 ms, 100.00 % against the raster's own");
+
+        // The window's own raster is the input: a page asks the geometry and reads the period off the same
+        // answer, so the two must come from one value and not from the host's current tube by another path.
+        ScreenWindow window = ScreenGeometry.For(FrameRaster.Mono, FrameMonitor.Mono, 1400, 900);
+        Check(window.Raster == FrameRaster.Mono
+              && Math.Abs(ScreenGeometry.FramePeriodMs(window.Raster) - 14.028) < 0.001,
+            "the period is a function of the window's own raster — the SM124's answer carries 14.028 ms",
+            $"{window.Raster} at {window.AvailableWidth} × {window.AvailableHeight}: " +
+            $"{ScreenGeometry.FramePeriodMs(window.Raster):F4} ms");
+
+        Console.WriteLine();
     }
 
     // ---- the invariants behind the table --------------------------------------------------------

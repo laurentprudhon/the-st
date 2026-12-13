@@ -99,6 +99,18 @@ public static class ScreenGeometry
     /// <summary>How many device rows one raster line becomes: two on the colour tube, one on the SM124.</summary>
     public static int RowRepeat(FrameRaster raster) => raster == FrameRaster.Colour ? 2 : 1;
 
+    /// <summary>
+    /// The raster's own frame period in milliseconds — **20.032** colour (`Ticks.Frame`, 313 lines of
+    /// 512 clocks), **14.028** mono (`Video.MonoFrameTicks`, 448 896 ticks) — the same two constants the
+    /// host paces a tick at (#279). It is a function of the raster and nothing else, so the geometry, the
+    /// status cell and the loop can never disagree about the period the page draws a percentage of: the
+    /// page's `geometry.framePeriodMs` used to be absent from the projection, so `?? 20.032` was always
+    /// taken and the SM124 read 43 % high (14.028 / 20.032 against 14.028 / 14.028).
+    /// </summary>
+    public static double FramePeriodMs(FrameRaster raster) =>
+        (raster == FrameRaster.Mono ? TheST.Machine.Chips.Video.MonoFrameTicks : TheST.Machine.Ticks.Frame)
+        * 1000.0 / TheST.Machine.Ticks.Second;
+
     /// <summary>The monitor's area aspect the window is shaped to.</summary>
     public static double AreaAspect(FrameMonitor monitor) =>
         monitor == FrameMonitor.Mono ? MonoAreaAspect : ColourAreaAspect;

@@ -93,6 +93,23 @@ public sealed class MachineHost : IDisposable
     /// <summary>Instructions the CPU has retired — read from the part's own counter.</summary>
     public long Instructions => _machine?.Cpu.Emulator.Instructions ?? 0;
 
+    /// <summary>
+    /// What the part is doing over the last tick's window (#254): `running`, `stopped` or `stuck`, the
+    /// three answers <see cref="TheST.Machine.CpuActivityRule"/> derives from the part's own two latches
+    /// and its counter.
+    /// <para>A window is one frame of this host, so `stuck` reads "a whole frame without one retired
+    /// instruction, and neither a `STOP` nor the `HALT` pin to explain it" — the state `#278`'s halt was,
+    /// and a state an idle guest is never in (an idle guest is in `STOP`, which is `stopped`).</para>
+    /// <para>A host that has run no window yet answers `running`: it was just powered on, which is a start,
+    /// and nothing has stopped it. A paused or powered-off host keeps the last window's answer — the page's
+    /// own `power` and `paused` already carry what those states are, and this field never invents a window
+    /// that was not run.</para>
+    /// </summary>
+    public CpuActivity Activity { get; private set; } = CpuActivity.Running;
+
+    /// <summary>The retired-instruction count at the instant the current tick began — <see cref="Activity"/>'s window.</summary>
+    long _instructionsAtTickStart;
+
     /// <summary>The picture the last tick published, as the projections describe it.</summary>
     public FrameSnapshot? Snapshot { get; private set; }
 
@@ -142,6 +159,9 @@ public sealed class MachineHost : IDisposable
             TicksRun = 0;
             FramesRun = 0;
             IsPaused = false;
+            // a new machine has run no window yet, and a start is not a stop (#254): the part's first frame
+            // answers for itself, and until it does the page reads the same word a legal answer can be
+            Activity = CpuActivity.Running;
             Snapshot = null;
             Mailbox.Clear();
         }
@@ -327,10 +347,12 @@ public sealed class MachineHost : IDisposable
 
             long started = Stopwatch.GetTimestamp();
 
+            _instructionsAtTickStart = Instructions;
             _deadline += FrameTicks;
             _machine.Engine.Run(_deadline);
             TicksRun = _deadline;
             FramesRun++;
+            Activity = _machine.Cpu.Emulator.ActivitySince(_instructionsAtTickStart);
 
             FrameSnapshot? snapshot = FrameSnapshotProjection.Of(_machine.Video, _machine.Sound, Monitor);
             if (snapshot?.Picture is not { } picture)

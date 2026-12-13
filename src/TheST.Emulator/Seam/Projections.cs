@@ -28,6 +28,17 @@ public sealed record MachineIdentity(string Emulator, string Model, string Image
 
     /// <summary>The raster's name, on the wire and in every projection.</summary>
     public static string RasterName(FrameRaster raster) => raster == FrameRaster.Mono ? "mono" : "colour";
+
+    /// <summary>
+    /// The processor's activity on the wire (#254) — the three answers of <see cref="CpuActivityRule"/>,
+    /// spelled as the page's status cell reads them. One table, so a page can never see a fourth word.
+    /// </summary>
+    public static string ActivityName(TheST.Machine.CpuActivity activity) => activity switch
+    {
+        TheST.Machine.CpuActivity.Running => "running",
+        TheST.Machine.CpuActivity.Stopped => "stopped",
+        _ => "stuck",
+    };
 }
 
 /// <summary>
@@ -63,6 +74,13 @@ public sealed class ProjectionSource
 
     /// <summary>The image's keyboard table, once #232's shell wires it; <see langword="null"/> until then.</summary>
     public KeyResolver? Keyboard { get; set; }
+
+    /// <summary>
+    /// The keyboard's physical grid (#264) — <c>research/keyboard-rows.json</c>, which the shell loads
+    /// beside the layouts. <see langword="null"/> in a shell that has none, where <c>keyboard-table</c>
+    /// answers `grid: null` and the page says so rather than inventing a keyboard's shape.
+    /// </summary>
+    public KeyboardGrid? KeyboardGridData { get; set; }
 
     /// <summary>
     /// The spool the disks arrive through (#234) — <see langword="null"/> in a shell with no filesystem,
@@ -105,6 +123,10 @@ public sealed class ProjectionSource
         return Write(writer =>
         {
             writer.WriteString("raster", MachineIdentity.RasterName(window.Raster));
+            // the period is a function of the raster the window was built for (#279): the page draws the
+            // frame cell's percentage against it, so the projection that says how to crop the picture must
+            // say how long one of its frames lasts — the same function `check-geometry` grades.
+            writer.WriteNumber("framePeriodMs", Math.Round(ScreenGeometry.FramePeriodMs(window.Raster), 4));
             writer.WriteString("mode", FrameModes.NameOf(_host.Mode));
             writer.WriteString("monitor", MachineIdentity.MonitorName(window.Monitor));
             writer.WriteNumber("rowRepeat", window.RowRepeat);
@@ -180,6 +202,10 @@ public sealed class ProjectionSource
             writer.WriteNumber("machineTime", _host.MachineTime);
             writer.WriteNumber("frames", _host.FramesRun);
             writer.WriteNumber("instructions", _host.Instructions);
+            // #254: what the part is doing, never what the picture counter is doing. The page used to read
+            // `pictureFrame` climbing as "alive"; a guest that stopped is indistinguishable from an idle
+            // one that way, and this is the field that ends the guess.
+            writer.WriteString("cpu", MachineIdentity.ActivityName(_host.Activity));
             writer.WriteNumber("published", _host.Mailbox.Published);
             writer.WriteNumber("dropped", _host.Mailbox.Replaced);
             writer.WriteNumber("pictureFrame", snapshot?.Picture?.Frames ?? 0);
@@ -326,13 +352,18 @@ public sealed class ProjectionSource
     /// grouping from its own table — which is the thing ADR 0017 §3.1 forbids a hard-coded pair list from
     /// doing. The counts (<c>positions</c>, <c>pairs</c>, <c>singles</c>, <c>alternatives</c>) are what
     /// `check-input-post` grades.</para>
+    /// <para><b>And the places are the keyboard's</b> (#264, <c>the-st/keyboard-table/3</c>): the answer
+    /// carries the physical grid beside the table (<see cref="WriteGrid"/>), because these rows are the
+    /// matrix's order and not the keyboard's — the keypad's run is column-major and the function row,
+    /// Help, Undo and the modifiers print nothing. The page draws the grid and hangs these characters on
+    /// it; the table still says what each one prints.</para>
     /// </summary>
     public string KeyboardJson()
     {
         KeyResolver? resolver = Keyboard;
         return Write(writer =>
         {
-            writer.WriteString("format", "the-st/keyboard-table/2");
+            writer.WriteString("format", "the-st/keyboard-table/3");
             if (resolver is null)
             {
                 writer.WriteNull("layout");
@@ -342,10 +373,17 @@ public sealed class ProjectionSource
                 writer.WriteNumber("alternatives", 0);
                 writer.WriteStartArray("rows");
                 writer.WriteEndArray();
+                WriteGrid(writer);
                 return;
             }
 
             KeyboardLayout layout = resolver.Layout;
+
+            // The image's own id, written **in the loaded branch too** (#251): the page names the layout it
+            // is drawing in every tooltip, and the member was written only where there was no table, so
+            // the tooltips of a loaded keyboard read `— undefined`. `null` stays the empty answer's, so a
+            // page's `answer.value.layout` is never the string `"null"`.
+            writer.WriteString("layout", layout.Id);
             int positions = 0, pairs = 0, singles = 0, alternatives = 0;
             var rows = new System.Buffers.ArrayBufferWriter<byte>(8192);
             using (var row = new Utf8JsonWriter(rows))
@@ -412,7 +450,74 @@ public sealed class ProjectionSource
             {
                 rowsDocument.RootElement.WriteTo(writer);
             }
+
+            WriteGrid(writer);
         });
+    }
+
+    /// <summary>
+    /// <para>The keyboard's **places**, beside its characters (#264): the physical grid of
+    /// <c>research/keyboard-rows.json</c>, as <see cref="KeyboardGrid"/> parsed it — six rows of slots,
+    /// each a matrix position with its width in key units, its offset from the keyboard's left edge and
+    /// its kind.</para>
+    /// <para><b>Why the answer carries both.</b> The rows above are the image's table walked in the
+    /// matrix's own order, and that order is not the keyboard's: the keypad's run is column-major, and
+    /// the function row, Help, Undo and the modifiers print nothing at all. So the page draws one grid
+    /// and hangs the image's legends on it — a French image draws its own characters in the same
+    /// slots, which is #264's second conclusion made mechanical.</para>
+    /// <para>A shell with no grid file answers <c>grid: null</c>, and the page says so rather than
+    /// drawing a second keyboard. The member is written in **both** branches, like
+    /// <c>layout</c> (#251), so a reader never has to tell "no grid" from "not this format".</para>
+    /// </summary>
+    void WriteGrid(Utf8JsonWriter writer)
+    {
+        KeyboardGrid? grid = KeyboardGridData;
+        if (grid is null)
+        {
+            writer.WriteNull("grid");
+            return;
+        }
+
+        writer.WriteStartObject("grid");
+        writer.WriteString("format", Input.KeyboardGrid.Schema);
+        writer.WriteStartArray("rows");
+        foreach (KeyboardGrid.GridRow row in grid.Rows)
+        {
+            writer.WriteStartObject();
+            writer.WriteString("name", row.Name);
+            writer.WriteStartArray("slots");
+            foreach (KeyboardGrid.GridSlot slot in row.Slots)
+            {
+                writer.WriteStartObject();
+                writer.WriteNumber("position", slot.Position);
+                if (slot.Name is { } name)
+                {
+                    writer.WriteString("name", name);
+                }
+
+                writer.WriteNumber("left", slot.Left);
+                writer.WriteNumber("width", slot.Width);
+                writer.WriteString("class", slot.Class switch
+                {
+                    GridClass.Legend => "legend",
+                    GridClass.Keypad => "keypad",
+                    GridClass.Chrome => "chrome",
+                    _ => "modifier"
+                });
+                if (slot.Height != 1)
+                {
+                    writer.WriteNumber("height", slot.Height);
+                }
+
+                writer.WriteEndObject();
+            }
+
+            writer.WriteEndArray();
+            writer.WriteEndObject();
+        }
+
+        writer.WriteEndArray();
+        writer.WriteEndObject();
     }
 
     /// <summary>The code point a column prints at a position, or 0 where it prints nothing this set names.</summary>

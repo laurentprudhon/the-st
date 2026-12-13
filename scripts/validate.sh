@@ -617,6 +617,21 @@ else
     bad "audio — see $stampdir/check-audio.log"
 fi
 
+# ---- #252: a disk that plays a tone --------------------------------------------------------------
+# Nothing in this tree made a sound, so M1's sound row and #233's listening half could not be taken by
+# anyone. `make-tone-disk.py` writes a 720 KB image whose boot sector sums to $1234 — the one thing that
+# makes TOS jump into it — programs the PSG for tone A at 125 000 / 284 = 440.14 Hz and spins; this row
+# boots it, reads the register file back off the chip, and measures the committed 250 kHz block's square
+# wave. **The period, not the amplitude**: a DC offset passes `peak > 0` and has no crossings at all.
+step "tone — #252: a boot sector that plays 440 Hz, and the block's own period"
+if python3 scripts/make-tone-disk.py "$stampdir/tone.st" >"$stampdir/make-tone-disk.log" 2>&1 \
+    && harness Debug check-tone "$stampdir/tone.st" | tee "$stampdir/check-tone.log"; then
+    ok "tone: $(grep -c '   ok ' "$stampdir/check-tone.log") assertions — $(grep -oE 'a square wave at [0-9]+ Hz \(one toggle every [0-9]+ entries' "$stampdir/check-tone.log" | head -1)"
+else
+    bad "tone — see $stampdir/check-tone.log and $stampdir/make-tone-disk.log"
+    tail -n 8 "$stampdir/check-tone.log" 2>/dev/null
+fi
+
 # ---- the host layer (#231) -------------------------------------------------------------------
 # The tickets of map #217 build the host one slice at a time, and their rows are headless like every
 # other: the machine host's loop (`design/host-layer.md` §4), the wire's pixel format and rectangle diff
@@ -669,6 +684,21 @@ if harness Debug check-input-post | tee "$stampdir/check-input-post.log"; then
     ok "input-post: $(grep -c '   ok ' "$stampdir/check-input-post.log") assertions"
 else
     bad "input-post — see $stampdir/check-input-post.log"
+fi
+
+# ---- #264: the keyboard panel's grid -----------------------------------------------------------
+# The panel draws the machine's keyboard from `research/keyboard-rows.json`, and no harness row can see a
+# missing slot: the projection knows characters, not places. This row is that grid's own check — every
+# position the reference image prints at appears exactly once, no slot is orphaned, the eighteen keypad
+# keys are where the matrix puts them, and the four classes are the image's own two halves (78 printing,
+# 17 silent). `--image` re-grades the same grid against another shipped image, which is the ticket's
+# second conclusion: one grid, every language, legends moved and slots kept.
+step "keyboard-rows — #264: the panel's grid against the reference image, every position exactly once"
+if python3 scripts/check-keyboard-rows.py >"$stampdir/check-keyboard-rows.log" 2>&1; then
+    ok "keyboard-rows: $(grep -c '   ok ' "$stampdir/check-keyboard-rows.log") assertions — $(grep -oE '95 slots in six rows' "$stampdir/check-keyboard-rows.log" | head -1)"
+else
+    bad "keyboard-rows — see $stampdir/check-keyboard-rows.log"
+    tail -n 12 "$stampdir/check-keyboard-rows.log"
 fi
 
 # ---- #234: the spool, the upload, and the two verbs -------------------------------------------
@@ -887,6 +917,69 @@ if harness Debug boot --frames 1400 --screen-out "$stampdir/boot/screen.bin" --o
     fi
 else
     bad "boot: see $stampdir/boot.log and $stampdir/boot/run.state"
+fi
+
+# ---- L1: the SM124's guest is alive for the whole run (#278) --------------------------------
+# The row the mono halt left behind, and it is a *longer* run on purpose. The blessed mono fold
+# (`cpu-shape-check.sh`, 1 400 frames) escaped this defect by about a hundred frames: the guest stopped
+# retiring instructions at ~1 445, so every bar read at 1 400 was green on a machine that died at 1 450.
+# The fold's own bar is the owner's to re-cut; this row is headless and blesses nothing, so it asks the
+# part directly: over each frame after the desktop, did it retire an instruction? A part that retires
+# none is `stuck` (CpuActivityRule, #254) whatever its STOP latch says — and a STOP latch is exactly what
+# the halted guest had, because it re-entered the STOP wait inside the handler it never finished. That
+# state held for 157 frames of this run before the fix.
+#
+# Release, not Debug, and that is the cost argument: the defect is state, not a digest (a Release boot
+# at 1 600 frames is ~11 s, a Debug one ~15 min), and the digest pair is the shape check's business.
+# 8 000 000 is a floor, not a measurement: the fixed machine reads 8 378 283 here and the halted one
+# 7 951 032, and no timing change can move either (the engine is deterministic).
+step "L1 — the SM124's guest retires instructions for the whole run (#278)"
+if harness Release boot --monitor mono --frames 1600 --keep-frames --out "$stampdir/mono" >"$stampdir/mono.log" 2>&1
+then
+    ok "boot: the mono run exited green"
+else
+    # G5/G6 are the colour tube's rates and are red on the SM124 by design (the raster is 71.286 Hz and
+    # 14.028 ms a frame), so the row is the state's, never the exit code's.
+    ok "boot: the mono run exited $? (G5/G6 are the colour tube's rows and are red on the SM124 by design)"
+fi
+mono_desk=$(grep -E '^frames_to_desktop=' "$stampdir/mono/run.state" | cut -d= -f2)
+mono_stuck=$(grep -E '^stuck_frames=' "$stampdir/mono/run.state" | cut -d= -f2)
+mono_state=$(grep -E '^cpu_state=' "$stampdir/mono/run.state" | cut -d= -f2)
+mono_ins=$(grep -E '^instructions=' "$stampdir/mono/run.state" | cut -d= -f2)
+mono_frclock=$(grep -E '^_frclock=' "$stampdir/mono/run.state" | cut -d= -f2)
+mono_vbl=$(grep -E '^vbl=' "$stampdir/mono/run.state" | cut -d= -f2)
+mono_ticks=$(grep -E '^machine_time=' "$stampdir/mono/run.state" | cut -d= -f2)
+if [ -z "${mono_ticks:-}" ]; then
+    bad "L1: the mono boot wrote no run.state — see $stampdir/mono.log"
+else
+    if [ "${mono_desk:--1}" -ge 700 ] && [ "${mono_desk:--1}" -le 860 ]; then
+        ok "L1: the desktop is reached on the SM124 at frame $mono_desk"
+    else
+        bad "L1: the mono boot reached the desktop at '${mono_desk:-never}', not the 780 the fold is blessed at"
+    fi
+    if [ "${mono_stuck:-1}" = "0" ]; then
+        ok "L1: no frame on the desktop found the part stuck — cpu $mono_state at the end ($mono_ins instructions)"
+    else
+        bad "L1: ${mono_stuck:-?} frame(s) with no retired instruction and no STOP to excuse it — the guest is stuck (cpu $mono_state, $mono_ins instructions)"
+    fi
+    if [ "${mono_ins:-0}" -ge 8000000 ]; then
+        ok "L1: $mono_ins instructions retired over the run (the halted mono machine read 7 951 032)"
+    else
+        bad "L1: only ${mono_ins:-0} instructions over the run — the machine is not retiring them (the floor is 8 000 000)"
+    fi
+    # The signature #254 names, from the guest's side: its own clock must keep up with the raster. On the
+    # SM124 that is 1.4269 VBLs a harness frame (`Ticks.Frame` 640 000 = 20.000 ms against the tube's
+    # 14.028), so the ratio — not the frame count — is the row.
+    if [ -n "${mono_frclock:-}" ] && [ -n "${mono_vbl:-}" ] && [ "${mono_vbl:-0}" -gt 0 ]; then
+        harmonic=$(awk -v f="$mono_frclock" -v v="$mono_vbl" 'BEGIN { printf "%.4f", f / v }')
+        if awk -v r="$harmonic" 'BEGIN { exit !(r > 0.99 && r < 1.01) }'; then
+            ok "L1: the guest's own VBL counter kept up with the raster — $mono_frclock against $mono_vbl vbl ($harmonic : 1)"
+        else
+            bad "L1: the guest's VBL counter is $mono_frclock against the raster's $mono_vbl ($harmonic : 1) — the guest stopped ticking"
+        fi
+    else
+        bad "L1: the run does not carry _frclock/vbl — see $stampdir/mono/run.state"
+    fi
 fi
 
 # ---- G9: typed at the desktop (#149) -------------------------------------------------------

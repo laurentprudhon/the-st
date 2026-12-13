@@ -604,6 +604,29 @@ The owner's ruling is D2 **plus a `check-sound` row per part, with a witness**:
 Every row is derived from the design's own arithmetic, not from an emulator. Hatari stays the mix
 cross-check (#155), never the gate's oracle.
 
+### 8.2b A disk that plays a tone — the row nobody could take (#252)
+
+Every row above is **silent**: they grade a chip, not a sound, and M1's sixth region ("tones from a
+title, the slider's gain, no clicks") and #233's listening half ("a tone in pitch for a minute") could
+be taken by nobody — not by a session, not by the owner with one of his own disks, because the only
+audible path EmuTOS has is the IKBD's key click and no chip here models it.
+
+`scripts/make-tone-disk.py` is that witness: a 720 KB image whose sector 0 sums to `$1234` (the one
+thing that makes TOS jump into it, `bios/blkdev.c`'s `bootcheck`), programs tone A on the PSG and spins.
+
+- **The pitch is the model's own clock**: 2 MHz ÷ 16 = 125 kHz of tone clock, so `N = 125 000 / 440 = 284`
+  (`$1C`/`$01`) is 440.14 Hz. The ticket as filed said `$8A2` = 2210, which is 56.6 Hz — a row written
+  from that number would grade a tone two octaves and a fifth low.
+- **The guest also opens the LMC1992**, the six registers `lmc1992_init` writes, because this tree's
+  EmuTOS never does: its STE probe reads `$FF8941` and gets an answer where a real machine faults, so it
+  takes the machine for a Falcon and skips the mixer — `#291`, whose fix retires this half of the guest.
+- **`check-tone` grades it without ears**: the door (the checksum and the four PSG writes read out of the
+  sector), the machine (TOS read the sector into its own boot buffer at frame 312 and entered it at 313,
+  and the register file answers the guest's period), and the **period, not the amplitude** — the
+  committed 250 kHz block's square wave has its toggles `N` entries apart (284.00 measured, 440.14 Hz).
+  A DC offset passes `peak > 0` and has no crossings at all, which is why the row reads the distance
+  between them.
+
 ### 8.3 The pair the frame wake moves (#160)
 
 > **Measured — 2026-12-05 (#160).** The block's only cost on the boot is its frame wake, and it moves
