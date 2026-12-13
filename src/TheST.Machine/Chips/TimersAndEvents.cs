@@ -666,7 +666,17 @@ public sealed class TimersAndEvents : Chip, IGpipPins
                 // reload happens at the roll-over and re-reads the register there — `ExpireTimerC`,
                 // `CountDe` — so the write takes effect where the datasheet puts it, on the period
                 // that follows, without the model having to remember what the period "would" be.
+                //
+                // **A write while the timer is stopped loads the counter at once**, and the datasheet's
+                // arming rule does not reach that case: with no prescaler the counter has no roll-over
+                // to re-read the register at. TOS 1.62's own `settimer` is the witness —
+                // `settim1` (`bios/chardev.S:879`) writes the timer's data register, reads it back and
+                // branches to itself while the two differ, so a read answering the stale counter is a
+                // boot that never leaves that loop (measured: TOS 1.62 at `$E038D6`, `tcdcr 00`,
+                // `tcdr 00`, 3 million MFP writes and no desktop by frame 1 400). Hatari's four
+                // handlers carry the same four conditions (`mfp.c`, `MFP_Timer*Data_WriteByte`).
                 _r[index] = data;
+                LoadStoppedCounter(index, data);
                 return 0;
 
             case 0x29:   // UCR
@@ -680,6 +690,35 @@ public sealed class TimersAndEvents : Chip, IGpipPins
         }
 
         return 0;
+    }
+
+    /// <summary>
+    /// A data-register write with the timer stopped loads that timer's counter immediately, and the
+    /// read-back answers what was written. The four conditions are the four control registers' own
+    /// "running" bits, one per timer: A and B are stopped when the whole control byte is zero, C when
+    /// its three prescaler bits are (`TCDCR &amp; 0x70`), D when its three are (`TCDCR &amp; 0x07`).
+    /// </summary>
+    void LoadStoppedCounter(int index, byte data)
+    {
+        switch (index)
+        {
+            case 0x1F when _r[0x19] == 0:
+                _aCounter = data;
+                _aLatch = data;
+                break;
+            case 0x21 when _r[0x1B] == 0:
+                _bCounter = data;
+                _bLatch = data;
+                break;
+            case 0x23 when (_r[0x1D] & 0x70) == 0:
+                _cCounter = data;
+                _cLatch = data;
+                break;
+            case 0x25 when (_r[0x1D] & 0x07) == 0:
+                _dCounter = data;
+                _dLatch = data;
+                break;
+        }
     }
 
     /// <summary>
