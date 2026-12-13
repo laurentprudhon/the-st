@@ -84,16 +84,22 @@ internal static class Program
         using var host = new MachineHost();
         var spool = new SpoolStore(store);
 
-        (string Os, string Version, string Language) described = DescribeImage(options.Image);
+        // The four start-up images (#295), before the projections: the identity cells name the current
+        // entry, so the catalogue is what the status bar reads rather than a second guess beside it.
+        BootImageCatalogue bootImages = BootImageCatalogue.Describe(options.Image, options.TosDirectory);
+        (string Os, string Version, string Language) described = bootImages.Current is { } startImage
+            ? (startImage.Os, startImage.Version, startImage.Language)
+            : BootImageCatalogue.DescribeFile(options.Image);
+
         var projections = new ProjectionSource(
             host,
-            new MachineIdentity(version, "1040 STE", Path.GetFileName(options.Image))
+            new MachineIdentity(version, "1040 STE", bootImages.Current?.File ?? Path.GetFileName(options.Image))
             {
                 Os = described.Os,
                 OsVersion = described.Version,
                 Language = described.Language
             });
-        var commands = new CommandSet(host, projections, rom, spool);
+        var commands = new CommandSet(host, projections, rom, spool, bootImages);
 
         if (options.Layouts is { } layoutsPath && File.Exists(layoutsPath))
         {
@@ -236,6 +242,9 @@ internal static class Program
 
         Console.WriteLine($"{version} — `#231`: the machine is on, the page is served, and the token is the only gate");
         Console.WriteLine($"  image     {options.Image}");
+        Console.WriteLine(bootImages.Current is null
+            ? "  images    the boot image is not one of the four the page's selector offers (#295)"
+            : $"  images    {string.Join(", ", bootImages.Images.Select(image => image.Available ? image.Id : $"{image.Id} (unavailable)"))}");
         Console.WriteLine($"  store     {spool.Directory} ({spool.Entries.Length} entr{(spool.Entries.Length == 1 ? "y" : "ies")})");
         Console.WriteLine($"  monitor   {MachineIdentity.MonitorName(host.Monitor)} " +
                           $"({host.FrameTicks} ticks, {host.FramePeriodMs:F3} ms a frame)");
@@ -571,79 +580,6 @@ internal static class Program
 
     // ---- the addresses ------------------------------------------------------------------------------
 
-    /// <summary>
-    /// What the status bar calls the image (`#265`): the operating system's name, its version and its
-    /// language, read from the packaging's own manifest beside the image when one names it
-    /// (`roms/emutos-1.4-manifest.json`), and nothing it does not know when none does. The shell may read a
-    /// file; the Emulator may not — this is the one place where that difference is worth a helper.
-    /// </summary>
-    static (string Os, string Version, string Language) DescribeImage(string imagePath)
-    {
-        string file = Path.GetFileName(imagePath);
-        string os = file.StartsWith("etos", StringComparison.OrdinalIgnoreCase) ? "EmuTOS" : "TOS";
-
-        string full = Path.GetFullPath(imagePath);
-        string? directory = Path.GetDirectoryName(full);
-        string?[] places = [directory, directory is null ? null : Path.GetDirectoryName(directory)];
-
-        foreach (string? at in places)
-        {
-            if (at is null)
-            {
-                continue;
-            }
-
-            string[] candidates;
-            try
-            {
-                candidates = Directory.Exists(at) ? Directory.GetFiles(at, "*-manifest.json") : [];
-            }
-            catch (Exception failure) when (failure is IOException or UnauthorizedAccessException)
-            {
-                continue;
-            }
-
-            foreach (string candidate in candidates)
-            {
-                try
-                {
-                    using JsonDocument manifest = JsonDocument.Parse(File.ReadAllBytes(candidate));
-                    JsonElement root = manifest.RootElement;
-
-                    if (!root.TryGetProperty("images", out JsonElement images)
-                        || images.ValueKind != JsonValueKind.Object)
-                    {
-                        continue;
-                    }
-
-                    foreach (JsonProperty entry in images.EnumerateObject())
-                    {
-                        if (!entry.Value.TryGetProperty("file", out JsonElement named)
-                            || !string.Equals(named.GetString(), file, StringComparison.OrdinalIgnoreCase))
-                        {
-                            continue;
-                        }
-
-                        string version = root.TryGetProperty("release", out JsonElement release)
-                            ? release.GetString() ?? "—"
-                            : "—";
-                        string language = entry.Value.TryGetProperty("language", out JsonElement spoken)
-                            ? spoken.GetString() ?? "—"
-                            : "—";
-
-                        return (os, version, language);
-                    }
-                }
-                catch (Exception failure) when (failure is IOException or JsonException or UnauthorizedAccessException)
-                {
-                    // a manifest nobody can read describes nothing; the fallback is the file's own name
-                }
-            }
-        }
-
-        return (os, "—", "—");
-    }
-
     /// <summary>The URL the token was printed with, on every address this host answers on.</summary>
     static IEnumerable<string> Addresses(int port, string token)
     {
@@ -815,6 +751,7 @@ internal sealed record Options(
     string? Layouts,
     string? Rows,
     string? Store,
+    string? TosDirectory,
     bool Help)
 {
     internal static Options Parse(string[] args)
@@ -825,6 +762,7 @@ internal sealed record Options(
         string? layouts = "research/keyboard-layouts.json";
         string? rows = "research/keyboard-rows.json";
         string? store = null;
+        string? tosDirectory = null;
         bool help = false;
 
         for (int index = 0; index < args.Length; index++)
@@ -854,6 +792,9 @@ internal sealed record Options(
                 case "--store":
                     store = Next(args, ref index);
                     break;
+                case "--tos-dir":
+                    tosDirectory = Next(args, ref index);
+                    break;
                 case "-h":
                 case "--help":
                     help = true;
@@ -863,7 +804,7 @@ internal sealed record Options(
             }
         }
 
-        return new Options(port, image, monitor, layouts, rows, store, help);
+        return new Options(port, image, monitor, layouts, rows, store, tosDirectory, help);
     }
 
     static string Next(string[] args, ref int index)
@@ -884,6 +825,7 @@ internal sealed record Options(
 
             usage: the-st [--port 8080] [--image PATH] [--monitor colour|mono]
                           [--layouts PATH] [--keyboard-rows PATH] [--store DIR]
+                          [--tos-dir DIR]
 
               --port      the port to listen on, on 0.0.0.0 (default 8080)
               --image     the boot image (default roms/emutos-1.4/etos256uk.img, ADR 0010)
@@ -894,6 +836,10 @@ internal sealed record Options(
                           (default research/keyboard-rows.json, #264)
               --store     the spool the page's disk images live in — a directory beside
                           the binary by default, never under ui/ (#234)
+              --tos-dir   a directory holding the owner's own TOS 1.62 images, verified
+                          against roms/tos-hashes.json and offered in the page's
+                          operating-system selector (#295, ADR 0010 §4). Without it the
+                          two TOS entries are listed and explained, never hidden
 
             The server prints one URL per address with a random token. A request without the token is
             refused before it reaches any verb; the first one that carries it earns a cookie.

@@ -34,6 +34,15 @@
       <label>monitor <select id="monitor" data-command="monitor" title="the tube — a start-up input, chosen while the machine is off">
         <option value="colour" selected>colour</option><option value="mono">mono</option>
       </select></label>
+      <!--
+        The operating system (#295), the tube's neighbour and its rule: a start-up input, live only while
+        the machine is off. The options are the seam's `images` projection, never a list this page made up —
+        an image the shell could not vouch for is listed `disabled` with the reason in its `title`, so the
+        owner's question ("why can I not pick TOS?") has an answer in the bar instead of a silence.
+      -->
+      <label>os <select id="boot-image" data-command="boot-image" title="the operating system — a start-up input, chosen while the machine is off">
+        <option value="">—</option>
+      </select></label>
     </span>
     <!--
       The two sockets (#232, #261). The list is the host's own: `mouse`, `none`, and one option per

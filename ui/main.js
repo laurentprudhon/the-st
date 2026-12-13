@@ -245,6 +245,11 @@ async function askProjections() {
       `${identity.value.os} ${identity.value.osVersion} · ${identity.value.language}`;
   }
 
+  const images = await projection('images');
+  if (images && images.value) {
+    showBootImages(images.value);
+  }
+
   const drives = await projection('drive-views');
   if (drives && drives.value) {
     showDrives(drives.value);
@@ -665,6 +670,39 @@ function showFrame() {
   cell.classList.toggle('good', ratio < 60);
 }
 
+// **The operating system's list is the seam's** (#295): one option per entry, its label the OS and the
+// language, an entry the shell could not vouch for `disabled` with its reason in the `title`, and the
+// `current` id selected — so a page that reloads mid-session shows the machine's image, not the first one.
+function showBootImages(images) {
+  const select = document.getElementById('boot-image');
+  if (!select || !Array.isArray(images.images)) {
+    return;
+  }
+
+  const wanted = images.current ?? '';
+  const signature = JSON.stringify(images.images.map((image) => [image.id, image.available, image.reason]));
+  if (select.dataset.signature !== signature) {
+    select.replaceChildren();
+    for (const image of images.images) {
+      const option = document.createElement('option');
+      option.value = image.id;
+      option.textContent = `${image.os} ${image.version} · ${image.language}`;
+      option.disabled = !image.available;
+      option.title = image.reason ?? `${image.os} ${image.version}, ${image.language}`;
+      select.append(option);
+    }
+    select.dataset.signature = signature;
+  }
+
+  // Not while the owner is looking at the list: the projection re-answers after every command, and a
+  // selection that jumps back under the pointer reads as a refusal that never came.
+  if (!select.matches(':focus')) {
+    select.value = wanted;
+  }
+  select.title = select.selectedOptions[0]?.title
+    ?? 'the operating system — a start-up input, chosen while the machine is off';
+}
+
 // **One state, and everything follows it** (#260). `off`, `running`, `paused` is the page's whole model of
 // the machine: the badge, the two toggles' labels and arguments, the monitor's enabled-ness, the picture's
 // overlay and the drive lamp of the bar all read from it, so a click and the projection can never disagree
@@ -697,6 +735,13 @@ function showStatus(status) {
   }
   if (monitor) {
     monitor.disabled = state !== 'off';
+  }
+
+  // The image is the same kind of input (#295): chosen while the machine is off, and its chosen entry is
+  // not a status fact — the identity projection's OS cells are what names the image the machine booted.
+  const bootImage = document.getElementById('boot-image');
+  if (bootImage) {
+    bootImage.disabled = state !== 'off';
   }
 
   document.getElementById('status-resolution').textContent = status.resolution ?? '—';

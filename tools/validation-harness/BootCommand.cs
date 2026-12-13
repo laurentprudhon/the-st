@@ -366,7 +366,7 @@ internal static class BootCommand
                 return 1;
             }
 
-            rom = tos.Rom;
+            rom = tos.Bytes;
             digestOfImage = tos.Sha256;
             symPath = $"{tosAnchors} (anchors for {tos.Id})";
             if (!TosImage.TryReadAnchors(tos, tosAnchors, out symbols, out string anchorRefusal))

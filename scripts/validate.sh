@@ -699,6 +699,25 @@ else
     bad "seam — see $stampdir/check-seam.log"
 fi
 
+# ---- #295: the page's operating system, chosen at power-on -------------------------------------
+# The image is a start-up input, the tube's rule one word further: four entries (EmuTOS and TOS 1.62,
+# each in UK and FR) with the sentence that explains an entry the shell could not vouch for, three
+# refusals in the verb's own voice (on, unknown id, unverified file), and the witness that separates a
+# selector from a label — after `boot-image` and `power on`, the machine's ROM store holds the chosen
+# file, every byte of it, and a warm reset keeps it. The TOS half is a documented skip without
+# `TOS162_DIR`, because the images are the owner's (ADR 0010 §4).
+if [ -n "${TOS162_DIR:-}" ]; then
+    boot_image_args="--tos-dir $TOS162_DIR"
+else
+    boot_image_args=""
+fi
+step "boot-image — #295: four images with their reasons, three refusals, and the chosen bytes in the ROM"
+if harness Debug check-boot-image $boot_image_args | tee "$stampdir/check-boot-image.log"; then
+    ok "boot-image: $(grep -c '   ok ' "$stampdir/check-boot-image.log") assertions"
+else
+    bad "boot-image — see $stampdir/check-boot-image.log"
+fi
+
 # ---- #232: the page's post as the machine's input --------------------------------------------
 # The seam's input half, graded against the machine rather than against itself: the mode `$FF8260`
 # carries through the bus, `abc` posted through `SeamSession.Receive` and read back out of TOS's own

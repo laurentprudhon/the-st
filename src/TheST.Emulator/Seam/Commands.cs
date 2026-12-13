@@ -54,22 +54,36 @@ public sealed class CommandSet
 {
     readonly MachineHost _host;
     readonly ProjectionSource _projections;
-    readonly ReadOnlyMemory<byte> _image;
 
-    public CommandSet(MachineHost host, ProjectionSource projections, ReadOnlyMemory<byte> image, SpoolStore? spool = null)
+    // The refrigerated image: the bytes the next `power on` boots. Mutable since #295 — the page's own
+    // selector is what changes it, and the machine is off whenever it does.
+    ReadOnlyMemory<byte> _image;
+
+    public CommandSet(
+        MachineHost host,
+        ProjectionSource projections,
+        ReadOnlyMemory<byte> image,
+        SpoolStore? spool = null,
+        BootImageCatalogue? bootImages = null)
     {
         _host = host;
         _projections = projections;
         _image = image;
         Spool = spool;
+        BootImages = bootImages;
 
         // One wiring point: a shell that hands the set a spool gets the listing as a projection and the
-        // two disk verbs together, so a page cannot hold a store the verbs do not write.
+        // two disk verbs together, so a page cannot hold a store the verbs do not write. The images are
+        // the same rule twice (#295): the catalogue is the projection's and the verb's one object.
         _projections.Spool = spool;
+        _projections.BootImages = bootImages;
     }
 
     /// <summary>The store the disk verbs act on (#234), or null in a shell with no filesystem.</summary>
     public SpoolStore? Spool { get; }
+
+    /// <summary>The four start-up images (#295), or null in a seam that offers none.</summary>
+    public BootImageCatalogue? BootImages { get; }
 
     /// <summary>The master gain the page's slider sets, 0…100 — applied to the PCM by #233's block (§7).</summary>
     public int Volume { get; private set; } = 100;
@@ -90,7 +104,7 @@ public sealed class CommandSet
     public static ImmutableArray<string> Names { get; } =
     [
         "power", "pause", "resume", "reset", "step-instruction", "run-ticks",
-        "monitor", "port0", "port1", "volume", "disk-insert", "disk-eject"
+        "monitor", "boot-image", "port0", "port1", "volume", "disk-insert", "disk-eject"
     ];
 
     /// <summary>Runs one verb, by the contract's name.</summary>
@@ -157,6 +171,9 @@ public sealed class CommandSet
 
             case "monitor":
                 return Monitor(argument);
+
+            case "boot-image":
+                return BootImage_(argument);
 
             case "port0":
                 return Port(0, argument);
@@ -355,6 +372,34 @@ public sealed class CommandSet
             default:
                 return CommandResult.Refused($"power: '{argument}' is neither 'on' nor 'off'");
         }
+    }
+
+    /// <summary>
+    /// The operating system the next `power on` boots (#295). **A start-up input**, which is the tube's rule
+    /// one word further: refused while the machine is on, recorded while it is off, and used by `PowerOn`.
+    /// <c>reset</c> is not this verb — a warm reset stays on the bytes the machine booted.
+    /// </summary>
+    CommandResult BootImage_(string? argument)
+    {
+        if (BootImages is null)
+        {
+            return CommandResult.Refused("boot-image: this seam offers no images");
+        }
+
+        if (_host.IsPoweredOn)
+        {
+            return CommandResult.Refused("boot-image: a start-up input — chosen while the machine is off");
+        }
+
+        if (!BootImages.Select(argument ?? string.Empty, out string refusal))
+        {
+            return CommandResult.Refused(refusal);
+        }
+
+        BootImage chosen = BootImages.Current!;
+        _image = chosen.Bytes!;
+        _projections.Describe(chosen);
+        return CommandResult.Done(_projections.ImagesJson());
     }
 
     CommandResult Monitor(string? argument)

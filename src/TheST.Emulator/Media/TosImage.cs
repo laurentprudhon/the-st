@@ -2,13 +2,17 @@ using System.Globalization;
 using System.Security.Cryptography;
 using System.Text.Json;
 
-namespace TheST.Harness;
+namespace TheST.Emulator.Media;
 
 /// <summary>
 /// A **user-supplied** Atari TOS 1.62 image, identified by the accept-list and refused otherwise
 /// (ADR 0010 §4). No TOS byte is in the tree: the policy is <c>roms/tos-hashes.json</c>, the image is
 /// the owner's file, and the hash is the contract — an image whose SHA-256 is not on the list is
 /// refused rather than booted, because an unidentified patch is a machine nobody can vouch for.
+///
+/// It lives here, in the Emulator, so the gate (`boot --tos`) and the shell's image selector share one
+/// verifier rather than two (#294, #295): the shell may read a file, the Emulator may not read one it was
+/// not handed — but the *policy* has one implementation.
 ///
 /// The three refusals of ADR 0010 §4.2 are the code below, in the ADR's order: an unknown hash, the
 /// NTSC image (header country code 0 at <c>$1D</c>), and the 262 145-byte French dump whose trailing
@@ -19,11 +23,11 @@ namespace TheST.Harness;
 // into the assembly as a UTF-16 literal, and ADR 0008 §6's row grades exactly that — `validate.sh`
 // reads the Release assemblies for `Digest` and refuses the build that carries one. The property
 // named `Digest` was enough to red it (`", Digest = "` in the harness's Release DLL).
-internal sealed class TosImage
+public sealed class TosImage
 {
     TosImage(byte[] rom, string id, string language, string provenance, string? warn, string digest, string policy, string? trimNote)
     {
-        Rom = rom;
+        Bytes = rom;
         Id = id;
         Language = language;
         Provenance = provenance;
@@ -34,26 +38,26 @@ internal sealed class TosImage
     }
 
     /// <summary>The image's bytes, already trimmed when the trim rule applied.</summary>
-    internal byte[] Rom { get; }
+    public byte[] Bytes { get; }
 
     /// <summary>The accept-list's own name for it (`1.62-uk-a`, `1.62-fr-trimmed`).</summary>
-    internal string Id { get; }
+    public string Id { get; }
 
-    internal string Language { get; }
+    public string Language { get; }
 
-    internal string Provenance { get; }
+    public string Provenance { get; }
 
     /// <summary>The list's warning for a reconstruction, or null for a retail dump.</summary>
-    internal string? Warn { get; }
+    public string? Warn { get; }
 
-    internal string Sha256 { get; }
+    public string Sha256 { get; }
 
-    internal string Policy { get; }
+    public string Policy { get; }
 
-    internal string? TrimNote { get; }
+    public string? TrimNote { get; }
 
-    internal const string DefaultPolicy = "roms/tos-hashes.json";
-    internal const string DefaultAnchors = "roms/tos-1.62-anchors.json";
+    public const string DefaultPolicy = "roms/tos-hashes.json";
+    public const string DefaultAnchors = "roms/tos-1.62-anchors.json";
 
     /// <summary>The trimmed image's size — every TOS 1.62 STE image is 256 KB.</summary>
     const int Size = 262144;
@@ -63,7 +67,7 @@ internal sealed class TosImage
     /// sentence for the console (the owner's own screen shows the same three), never an exception:
     /// the caller prints it and exits 1.
     /// </summary>
-    internal static bool TryLoad(string path, string policyPath, out TosImage? image, out string refusal)
+    public static bool TryLoad(string path, string policyPath, out TosImage? image, out string refusal)
     {
         image = null;
         refusal = string.Empty;
@@ -79,8 +83,27 @@ internal sealed class TosImage
             return false;
         }
 
-        using JsonDocument document = JsonDocument.Parse(File.ReadAllBytes(policyPath));
-        JsonElement root = document.RootElement;
+        // The accept-list is a file the *shell* points at; a run from another directory has none, and that
+        // is a sentence, not an exception (#295).
+        if (!File.Exists(policyPath))
+        {
+            refusal = $"{policyPath} does not exist — the accept-list is the identity of a TOS 1.62 image (ADR 0010 §4)";
+            return false;
+        }
+
+        JsonDocument document;
+        try
+        {
+            document = JsonDocument.Parse(File.ReadAllBytes(policyPath));
+        }
+        catch (Exception error) when (error is IOException or JsonException or UnauthorizedAccessException)
+        {
+            refusal = $"{policyPath} cannot be read: {error.Message}";
+            return false;
+        }
+
+        using JsonDocument policy = document;
+        JsonElement root = policy.RootElement;
         int countryByte = root.TryGetProperty("country_code_byte", out JsonElement at) ? at.GetInt32() : 0x1D;
         string headerPrefix = root.TryGetProperty("structural_prefilter", out JsonElement prefilter)
             && prefilter.TryGetProperty("header_prefix", out JsonElement prefix) ? prefix.GetString() ?? "602e0162" : "602e0162";
@@ -173,7 +196,7 @@ internal sealed class TosImage
     /// EmuTOS's `_deskstart`; `desktop_paint` is <c>_evnt_multi</c>, the call the desktop's event loop
     /// waits in, which is EmuTOS's paint symbol too.
     /// </summary>
-    internal static bool TryReadAnchors(TosImage image, string anchorsPath, out Dictionary<string, uint> symbols, out string refusal)
+    public static bool TryReadAnchors(TosImage image, string anchorsPath, out Dictionary<string, uint> symbols, out string refusal)
     {
         symbols = new Dictionary<string, uint>(StringComparer.Ordinal);
         refusal = string.Empty;

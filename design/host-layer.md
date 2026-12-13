@@ -44,7 +44,7 @@ The page owns a small interface; each shell implements it. V1's members:
 | `post` | page → server | keyboard, pointer and joystick events, each with the instant the page sent it |
 | `projection(kind)` | page → server, **pulled** | one pure function of one machine instant, answered as JSON |
 | `upload` | page → server | one 48 KiB chunk of a disk image's bytes, base64, on its way into the store (#234) |
-| `command(name, …)` | page → server | `power`, `pause`, `resume`, `reset`, `step-instruction`, `run-ticks`, `monitor`, `port0`, `port1`, `volume`, `disk-insert`, `disk-eject` |
+| `command(name, …)` | page → server | `power`, `pause`, `resume`, `reset`, `step-instruction`, `run-ticks`, `monitor`, `boot-image`, `port0`, `port1`, `volume`, `disk-insert`, `disk-eject` |
 
 **The projection contract, which is what makes V2 additive:** every panel the page draws is a projection — a pure
 function of one machine instant, its own JSON shape, its own headless check. The frame is the only projection
@@ -69,6 +69,7 @@ panel adds a kind without touching the transport (ADR 0020 §3's falsifier).
 | `status` | `power`, `paused`, `monitor`, `raster`, **`mode`**, `framePeriodMs`, `frameMs` (the backend's own measurement), `machineTime`, `frames`, `instructions`, **`cpu`** (`running`/`stopped`/`stuck`, #254 — the part's own answer, never the picture's), `published`, `dropped`, `pictureFrame`, `format`, `version` |
 | `drive-views` | `drives[]` of `index`, `present`, `writeProtected`, `motorOn`, `track`, `side`, `rpm`, `activity`, `sectors`, `blank`, `mediaVersion` — V1's two selectors; the face, the strip and the badges are the V2 panel's and come from the same projection (#234) |
 | `keyboard-table` | `format` (`the-st/keyboard-table/3`, #232, #264), `layout` (the image's own table, never null in an answer that carries rows), `positions`, `pairs`, `singles`, `alternatives`, `rows[]` of `position`, `block`, `plain`, `shift` — **one row per position the image's table names**, its unshifted character and, where the shifted column prints a different one, that character as the same key's alternative (§6, and `design/input-path.md` §6's keyboard paragraph) — and `grid`, the keyboard's **places** (#264, `the-st/keyboard-rows/1` below): `rows[]` of `name` and `slots[]` of `position`, `name` (only where the key's cap is a word), `left`, `width` and `class` (`legend`, `keypad`, `chrome`, `modifier`), `null` in a shell with no grid file. **The rows are the matrix's order and the grid is the keyboard's**: the page draws one grid and hangs the image's characters on it |
+| `images` | `current` (the id the next `power on` boots), `images[]` of `id`, `os`, `version`, `language`, `available`, `reason` — the four start-up images (#295): EmuTOS 1.4 and TOS 1.62, each in UK and FR. An entry the shell could not vouch for is **listed** with its sentence (`available: false`), never dropped: a missing option reads as a missing feature |
 | `store` | `format` (`the-st/store/1`, #234), `maxBytes` (the outermost ceiling — the largest of `byFormat`'s five), `byFormat{}` (`st` 1 548 288, the geometry table's largest row; `stx` 3 147 664; `msa` 1 603 594; `dim` 1 603 616; `stt` 3 776 790 — **each format's own largest legal file**, #267), `chunkBytes` (48 KiB), `entries[]` of `id` (the content hash's first sixteen hex digits), `name` (the display name), `bytes`, `format`, `handle` (`<id>.<ext>`, what a verb takes), `insertedIn` (null, 0 or 1) and — for a file the loader cannot read — `error` carrying the loader's sentence. **No row carries a path** |
 
 The answer is `{"id", "kind", "value"}`, the value is the object above, and a refusal is `{"id", "kind",
@@ -332,7 +333,9 @@ record and #259–#265):
 
 - **the command bar** is a *state*, not a list of verbs: `off`, `running`, `paused` in a badge, one power
   toggle whose label and argument flip with it, one pause toggle (`pause`/`resume`), `reset`, the **monitor
-  selector** (a start-up input, live only while the machine is off), the two ports, the volume, and the
+  selector** (a start-up input, live only while the machine is off), the **operating system** selector
+  beside it (`boot-image`, the same rule — four entries, an unavailable one disabled with its reason in
+  the `title`), the two ports, the volume, and the
   **text** selector — one scale for the chrome, `--ui-scale`, which the canvas is deliberately outside of (#259:
   the picture is drawn at the projection's integer zoom, so one machine pixel stays one canvas pixel);
 - **the main area**: the screen scaled by §5, and the two drive selectors, each showing the inserted disk's name
