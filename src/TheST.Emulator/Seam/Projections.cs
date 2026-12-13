@@ -63,8 +63,11 @@ public sealed class ProjectionSource
         AvailableHeight = 720;
     }
 
-    /// <summary>The emulator's three names — the status bar's left-hand cells.</summary>
-    public MachineIdentity Identity { get; }
+    /// <summary>
+    /// The emulator's three names — the status bar's left-hand cells. Replaceable since #295: the OS cells
+    /// name the *chosen* image, and a start-up input changes across a power cycle (`Describe`).
+    /// </summary>
+    public MachineIdentity Identity { get; private set; }
 
     /// <summary>The page's drawing area, in device pixels — the geometry's "available space" (§5.3).</summary>
     public int AvailableWidth { get; set; }
@@ -89,6 +92,13 @@ public sealed class ProjectionSource
     public SpoolStore? Spool { get; set; }
 
     /// <summary>
+    /// The four start-up images (#295) — <see langword="null"/> in a seam that has none, where the
+    /// <c>images</c> projection answers an empty list and <c>boot-image</c> refuses by name rather than
+    /// pretending.
+    /// </summary>
+    public BootImageCatalogue? BootImages { get; set; }
+
+    /// <summary>
     /// The window §5 sizes for the page's drawing area at the machine's raster and tube — the one function
     /// `screen-geometry` answers and the one the pointer's scale divides by, so the two cannot disagree
     /// about the zoom.
@@ -98,7 +108,7 @@ public sealed class ProjectionSource
 
     /// <summary>The kinds this seam answers, in the order the page asks for them.</summary>
     public static ImmutableArray<string> Kinds { get; } =
-        ["screen-geometry", "machine-identity", "status", "drive-views", "keyboard-table", "store"];
+        ["screen-geometry", "machine-identity", "status", "drive-views", "keyboard-table", "store", "images"];
 
     /// <summary>
     /// The projection's JSON, or <see langword="null"/> when the kind is not one this seam knows — the
@@ -112,6 +122,7 @@ public sealed class ProjectionSource
         "drive-views" => DriveViewsJson(),
         "keyboard-table" => KeyboardJson(),
         "store" => StoreJson(),
+        "images" => ImagesJson(),
         _ => null
     };
 
@@ -181,6 +192,46 @@ public sealed class ProjectionSource
         writer.WriteString("format", RgbaFormat.Name);
         writer.WriteNumber("framePeriodMs", Math.Round(_host.FramePeriodMs, 4));
     });
+
+    /// <summary>
+    /// The four start-up images (#295): each entry's id, the OS it carries, its version and language, and —
+    /// for a file the shell could not vouch for — `available: false` with the reason. One projection, so a
+    /// panel re-reads the list instead of inventing one, and `current` is the id the next `power on` boots.
+    /// </summary>
+    public string ImagesJson() => Write(writer =>
+    {
+        BootImageCatalogue? catalogue = BootImages;
+        writer.WriteString("current", catalogue?.Current?.Id);
+
+        writer.WriteStartArray("images");
+        foreach (BootImage image in catalogue?.Images ?? [])
+        {
+            writer.WriteStartObject();
+            writer.WriteString("id", image.Id);
+            writer.WriteString("os", image.Os);
+            writer.WriteString("version", image.Version);
+            writer.WriteString("language", image.Language);
+            writer.WriteBoolean("available", image.Available);
+            writer.WriteString("reason", image.Reason);
+            writer.WriteEndObject();
+        }
+
+        writer.WriteEndArray();
+    });
+
+    /// <summary>
+    /// Names the chosen image in the status bar (#295, #265): the OS cells follow the bytes the machine will
+    /// boot, so a selector that changed only a label would be visible as a lie here rather than later.
+    /// </summary>
+    public void Describe(BootImage image)
+    {
+        Identity = new MachineIdentity(Identity.Emulator, Identity.Model, image.File)
+        {
+            Os = image.Os,
+            OsVersion = image.Version,
+            Language = image.Language
+        };
+    }
 
     /// <summary>
     /// §4's live numbers: power, pause, the backend's own frame time against the period, the mailbox's two
