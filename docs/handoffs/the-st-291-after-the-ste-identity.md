@@ -133,6 +133,11 @@ the reading a session that stopped at the ticket's own sentence would have shipp
   conflicts were exactly the shared surface both landings edit (the shape script and the SCU chain) and
   nothing else, and both bless comment blocks are kept side by side: each landing's readings are why the
   constants moved, and the constants are the merged tree's.
+  **A third landing arrived while that gate ran** — `#290`, the boot's `--insert-at` — and the merged tree
+  reads the same two pairs to the digit (colour `2eb7e7e2… / 5c84df90…` at desktop 789, mono
+  `12b7b7c3… / 1da03eae…` at 780, 7 362 069 / 7 197 089 instructions, 37 641.0 / 40 321.0 pops). An
+  instrument that adds a flag to the boot changes no default run, and this is the measurement rather than
+  the assumption.
 
 ## 7. What is next
 
