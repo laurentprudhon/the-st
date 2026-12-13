@@ -9,6 +9,15 @@
   --accent: #4fb3d9;
   --ok: #7fc98a;
   --bad: #d97a7a;
+
+  /* #268 — the case's own lens colours, one table. Confirmed by the owner from a photo of his 1040 STE
+     (front lip, two horizontal slot lenses): power left in a yellow-green, drive right in amber, dark
+     when off. The numbers are the photo's own, measured with PIL on the lens pixels: power core #f7ff3a
+     and upper quartile #d7df66, drive core #f6d353 and upper quartile #f0bd52 — each value below is the
+     midpoint, because a lit LED clips in a phone photo and the core alone would paint the power lens white. */
+  --lamp-power: #e7ef50;
+  --lamp-drive: #f3c852;
+  --lamp-off: #26303c;
   --ui-scale: 1;
   font-family: ui-monospace, "SF Mono", "Cascadia Mono", Menlo, Consolas, monospace;
 }
@@ -107,6 +116,41 @@ button:disabled, select:disabled { opacity: 0.4; cursor: default; }
 #command-bar .state[data-state="off"] { color: var(--bad); border-color: var(--bad); }
 #command-bar .state[data-state="running"] { color: var(--ok); border-color: var(--ok); }
 #command-bar .state[data-state="paused"] { color: var(--accent); border-color: var(--accent); }
+
+/* ---- the case's lenses (#268) -------------------------------------------------------------- */
+
+/* The case's lenses are horizontal slots about 4:1, not dots: measured on the owner's STE photo, where
+   the power lens sits on the keyboard's front lip at its left and each drive's lens sits beside the
+   drive it belongs to. Off is `--lamp-off`; the two lit colours are `:root`'s table. */
+.lamp {
+  display: inline-block;
+  flex: 0 0 auto;
+  width: 16px;
+  height: 4px;
+  border-radius: 1px;
+  background: var(--lamp-off);
+  border: 1px solid var(--line);
+  transition: background-color 90ms linear, box-shadow 90ms linear;
+}
+
+/* the front lip: the power lens at the keyboard's bottom left, where the case carries it */
+.lip {
+  display: flex;
+  justify-content: flex-start;
+  padding-top: 6px;
+}
+
+/* a drive's lens, just left of that drive's selector */
+.insert-row {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+.insert-row select { width: auto; flex: 1 1 auto; min-width: 0; }
+
+/* The lit colours are the case's, and each is one of `:root`'s three lines. */
+.lamp.on[data-lamp="power"] { background: var(--lamp-power); border-color: var(--lamp-power); box-shadow: 0 0 6px var(--lamp-power); }
+.lamp.on[data-lamp="a"], .lamp.on[data-lamp="b"] { background: var(--lamp-drive); border-color: var(--lamp-drive); box-shadow: 0 0 6px var(--lamp-drive); }
 
 .volume input { width: 90px; accent-color: var(--accent); }
 
