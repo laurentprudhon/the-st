@@ -43,8 +43,8 @@ internal static class SteIdentityChecks
         {
             Console.WriteLine(
                 "ste-identity PASS — $FF8901 answers and $FF8941 faults, so `has_microwire` is 1 and TOS opens the "
-                + "LMC1992 itself; the eleven bytes with a read net answer and every other byte of "
-                + "$FF8900-$FF89FF is a bus error");
+                + "LMC1992 itself; the eleven bytes with a read net answer — and `$FF8900`'s word with them — "
+                + "and every byte of $FF8900-$FF89FF outside those spans is a bus error");
             return 0;
         }
 
@@ -93,10 +93,10 @@ internal static class SteIdentityChecks
     }
 
     /// <summary>One byte read through the bus, and what the decode did with it.</summary>
-    static (ushort Answer, long Faults) Probe(uint address)
+    static (ushort Answer, long Faults) Probe(uint address, bool word = false)
     {
         var bench = new BusBench();
-        bench.Read(1_000, address, bytes: true);
+        bench.Read(1_000, address, bytes: !word);
         bench.RunTo(4_000);
 
         return (bench.Driver.Answers.Count > 0 ? bench.Driver.Answers[0] : (ushort)0,
@@ -134,12 +134,26 @@ internal static class SteIdentityChecks
             "SCNTL $" + answers[0].ToString("X4") + ", SAMPMOD $" + answers[11].ToString("X4")
             + ", the word $" + answers[13].ToString("X4"));
 
-        // The holes, one address each: everything in the block that is not one of the sixteen bytes above.
-        // `$FF8900` is read as a word (its low half is SCNTL, its high half is nothing), and `$FF89FE` is the
-        // window's last even address.
+        // **`$FF8900` is not a hole, and TOS 1.62 is the witness that settled it** (#294). This row read it as
+        // a word and expected a fault, on the reading that its low half is SCNTL and its high half nothing.
+        // Shipped firmware says otherwise: `clr.w $FF8900` is a **read-modify-write** on the 68000, and the
+        // STE's BIOS does exactly that on its way into GEM (`bios/startup.S:536`, the microwire setup under
+        // its `TOSVERSION >= 0x106` guard) — so a word read of `$FF8900` completes on real hardware, or the
+        // shipped OS would bus-error before it ever drew a desktop. Measured on this machine: the fault at
+        // `$FF8900` is the first one TOS 1.62 takes, and the boot then dies in an exception storm.
+        // `$FF8900–$FF8901` is therefore the register's own span and answers; the row below grades it, and
+        // the holes start at `$FF8902`.
+        (ushort spanAnswer, long spanFaults) = Probe(0xFF8900, word: true);
+
+        Check(spanFaults == 0 && spanAnswer == 0x0000,
+            "a word read of `$FF8900` answers — SCNTL's own span, which `clr.w $FF8900` reads before it clears it",
+            "the word read answered $" + spanAnswer.ToString("X4") + ", bus faults " + spanFaults);
+
+        // The holes, one address each: everything in the block that is not one of the sixteen bytes above and
+        // not the register's own span. `$FF89FE` is the window's last even address.
         uint[] holes =
         [
-            0xFF8900, 0xFF8902, 0xFF8904, 0xFF8906, 0xFF8908, 0xFF890A, 0xFF890C, 0xFF890E,
+            0xFF8902, 0xFF8904, 0xFF8906, 0xFF8908, 0xFF890A, 0xFF890C, 0xFF890E,
             0xFF8910, 0xFF8912, 0xFF8914, 0xFF891F,
             0xFF8926, 0xFF892A, 0xFF892F,
             0xFF8930, 0xFF8950, 0xFF89FE,

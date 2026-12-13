@@ -162,6 +162,13 @@ public sealed partial class SystemControlUnit
         switch (address)
         {
             case SoundControlAddress:
+            case SoundControlAddress & ~1u:
+                // **`$FF8900` is the same register's word**, and a word access there is not a curiosity:
+                // `clr.w $FF8900` is a read-modify-write on the 68000, so TOS 1.62's own boot reads SCNTL
+                // before it clears it (`bios/startup.S:536`, the STE's microwire setup) — with the byte-only
+                // case, that read reached the hole rule and the STE's OS bus-errored before its desktop
+                // (#294, measured `R ff8900 size 1 pc e002f6`). A byte write still lands the byte; a word
+                // read answers the byte register the way the 8-bit register on a 16-bit bus reads.
                 if (isWrite)
                 {
                     WriteSoundControl(instant, (byte)(writeValue & 0xFF));
