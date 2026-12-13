@@ -26,9 +26,12 @@ at the end.
   both sides). `check-mfp-trace` did not move. The mono fold was found only by measuring it.
 - **`#287`** — the shell's door: N clients open and close mid-publish, frames keep advancing. Needs a
   `serve` case plus a WebSocket client in the harness.
-- **The boot's mid-run insert** — `--insert-at FRAME:PATH` plus a `mediach`/`finfo[]` probe, so that "a
-  mount, then a BIOS path that answers changed" is gradeable end to end. Written; it is the instrument
-  `#266`'s acceptance sentence wants.
+- **The boot's mid-run insert** — **closed (#290, #297)**: `boot --insert-at FRAME[:PATH]` plus
+  `check-disk-mediach`, which grades the byte the chip answers before and after a mount on a running
+  machine, and is red on #266's defect. The BIOS's own latch (`finfo[n].wplatch`) is named in the row as
+  not peekable: a BSS static with no symbol in the shipped `.sym`.
+- **The shell's door** — **closed (#287, #298)**: `check-serve` starts the real shell, drops twenty pages
+  mid-publish, and asserts the frame counter kept climbing.
 
 ## the bar, as it stands
 
