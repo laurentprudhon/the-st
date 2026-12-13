@@ -13,6 +13,7 @@ an image, not a slice of one, not a container layer, not a test fixture.
 | `emutos-1.4/emutos-src-1.4.tar.gz` | The release source the images are built from, 1 299 705 B, SHA-256 `98977ab2593d9ab81d6fcf9629f6781369912e3fe05c224a35147d5665749702` (the `SRC_SHA` pinned in the recipe). GPLv2. |
 | `emutos-1.4/LICENSE.txt` | GPLv2, taken verbatim from the same source archive (`doc/license.txt`). |
 | `tos-hashes.json` | The accept-list for a **user-supplied** Atari TOS 1.62 image: 13 PAL entries each with its provenance, the refused US entry, the structural pre-filter and the header country-code table. Unknown hashes are refused, never booted. |
+| `tos-1.62-anchors.json` | **Facts, no ROM bytes**: for each accept-listed image the five addresses a boot's readings need (the desktop's text and its paint, the IKBD's ring, the AES's application id, the vbl queue's slot count, the desktop's object tree) plus the linker map and pinned commit they were read from — `th-otto/tos1x` at `7c6680d`, `glue/tos162<lang>.map`. TOS ships no `.sym` and none is vendored (ADR 0010 §4.3); an address list citing its own map is a citation, the way the book cites the same tree by `file:line`. Keyed by the image's SHA-256, so an anchor set cannot drift from the image whose boot it describes. |
 
 The images are **in the tree since 2026-11-11** (the walking-skeleton ticket #10 delivered them). The
 route was fetch-and-verify, not rebuild: hash equality is byte equality, so the route cannot change the
