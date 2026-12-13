@@ -342,13 +342,26 @@ EXPECT_MAME_FILES=127
 # latches on both sides of 62.75 ms, and a press inside the window refused and then reported as a make),
 # `check-input-view`'s window row, and `check-reset`'s IKBD row. `design/emulator-limitations.md` §7's K4 row
 # carries the ruling and §5.1's IKBD paragraph the reading.
-EXPECT_DIGEST=2eb7e7e2
-EXPECT_STREAM=5c84df90
-EXPECT_DESKTOP=789
+# **The re-bless of 2026-12-13 (#305/#306, the owner's word).** The drive's `MO` pin now rises on an empty
+# drive and is dated nine nominal revolutions after the last `h = 0` command or the force interrupt that ended
+# it (`Floppy.SpinUp`/`DropMotor`/`ForceInterrupt`), and the drive's own level is that pin ∧ `DS`. The pin is
+# bus-visible — `Fdc.Status` bit 7 — so EmuTOS's `flopcmd` now picks `MOTORON_TIMEOUT` (1.5 s) where it used to
+# pick `MOTOROFF_TIMEOUT` (3.0 s), and the guest's poll schedule, its instruction count and the frame the desktop
+# arrives on all move with it:
+#
+#   colour  **6619156c… / c1df1cda…**, desktop executed **864** (857, sampled 869), **38 152.6** pops a frame
+#   mono    **c671fda0… / 715f81fa…**, desktop executed **929**, 8 377 923 instructions, **41 215.8** pops
+#
+# The previous bar (`2eb7e7e2… / 5c84df90…`, 789 / 780, 37 641.0 / 40 321.0) was the pin never rising on an
+# empty drive — #306's silence. The movement *is* the faithfulness: a pair that stayed would be a pin the guest
+# never saw. `check-fdc`'s §K rows and `check-drive-sound`'s `a boot, heard` are the witnesses that hold it.
+EXPECT_DIGEST=6619156c
+EXPECT_STREAM=c1df1cda
+EXPECT_DESKTOP=864
 # The mono fold's bar: the SM124 tube, `boot --monitor mono`. Same shape, its own numbers.
-EXPECT_MONO_DIGEST=12b7b7c3
-EXPECT_MONO_STREAM=1da03eae
-EXPECT_MONO_DESKTOP=780
+EXPECT_MONO_DIGEST=c671fda0
+EXPECT_MONO_STREAM=715f81fa
+EXPECT_MONO_DESKTOP=929
 G8_SLACK=0.3
 # The owner's word of 2026-12-09, on #87: "raise the G8 bar to 7 ms". That #87's run read 6.89 ms with its
 # parent at 6.79 — both sides over the 6.68 the rule had held since 2026-12-05 (3 x realtime, #173's

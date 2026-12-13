@@ -997,10 +997,12 @@ mono_ticks=$(grep -E '^machine_time=' "$stampdir/mono/run.state" | cut -d= -f2)
 if [ -z "${mono_ticks:-}" ]; then
     bad "L1: the mono boot wrote no run.state — see $stampdir/mono.log"
 else
-    if [ "${mono_desk:--1}" -ge 700 ] && [ "${mono_desk:--1}" -le 860 ]; then
+    # The window, not the digit: the desktop's frame moved 780 → 929 when the drive's pin started rising on an
+    # empty drive (#305/#306's re-bless) — a ~25 % longer boot, because EmuTOS polls with its shorter timeout.
+    if [ "${mono_desk:--1}" -ge 700 ] && [ "${mono_desk:--1}" -le 1000 ]; then
         ok "L1: the desktop is reached on the SM124 at frame $mono_desk"
     else
-        bad "L1: the mono boot reached the desktop at '${mono_desk:-never}', not the 780 the fold is blessed at"
+        bad "L1: the mono boot reached the desktop at '${mono_desk:-never}', outside the 700–1000 window the fold is blessed in (929)"
     fi
     if [ "${mono_stuck:-1}" = "0" ]; then
         ok "L1: no frame on the desktop found the part stuck — cpu $mono_state at the end ($mono_ins instructions)"
