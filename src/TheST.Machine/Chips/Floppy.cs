@@ -449,12 +449,21 @@ public sealed class Floppy : Chip
     }
 
     /// <summary>
-    /// The transfer's byte index at an instant, clamped to what the command transfers. It is the
-    /// elapsed time converted at the track's own cadence — <c>elapsed × TrackLength / RevolutionTicks</c>,
-    /// the inverse of <see cref="ByteInstant"/> and its non-wrapping form, since a byte k is under the
-    /// head from <c>start + k</c> byte times until <c>start + (k + 1)</c>. On the ST's 6 250-byte
-    /// track that is <c>elapsed / 1 024</c> exactly; on a 6 283-byte track 1 018.6 ticks a byte, which
-    /// is what the DRQ, the LOST and the served index have to follow.
+    /// <para>The transfer's byte index at an instant, clamped to what the command transfers — <b>the
+    /// exact inverse of <see cref="ByteInstant"/></b>, so that taking the byte at a byte's own instant
+    /// answers that byte and nothing else.</para>
+    ///
+    /// <para><b>Why it is not <c>elapsed × TrackLength / RevolutionTicks</c> (#303).</b> That form is
+    /// the inverse of a cadence the part does not keep: <see cref="ByteInstant"/> floors
+    /// <c>offset × RevolutionTicks / TrackLength</c> for every offset <i>from the index</i>, so two
+    /// roundings stand between an instant and its byte index and they cancel only where the division is
+    /// exact — the ST's 6 250-byte track, 1 024 ticks a byte. On a preserved track of 6 233 bytes (the
+    /// `.stx` readers' long tracks) 363 of a sector's 514 byte positions read back as a neighbouring
+    /// index: the DMA took some bytes twice and skipped others, the chip's own `LOST` bit latched, and
+    /// `decode_error()` in `bios/floppy.c` reads LOST as `EDRVNR` — the guest's *"Drive A: is not
+    /// responding"* on a disk the machine had just mounted. The largest offset whose boundary is at or
+    /// before the instant is <c>((elapsed + 1) × length − 1) ÷ revolution</c>, floored, and it is
+    /// identity with the old form on a nominal track (both answer <c>elapsed ÷ 1 024</c>).</para>
     /// </summary>
     int TransferIndex(long now)
     {
@@ -470,8 +479,14 @@ public sealed class Floppy : Chip
             return -1;      // no track to place a byte on; a transfer never starts in this state
         }
 
-        long index = (now - _transferStart) * length / revolution;
-        return index >= _transferBytes ? _transferBytes : (int)index;
+        // The index pulse the transfer's byte clock counts from, derived from the transfer's own first
+        // byte the way `ByteInstant` placed it — never from the drive's live index, so a bench with a
+        // double and no spindle still grades a byte clock (`check-disk`'s burst rows read DRQ there).
+        long basis = _transferStart - (long)_transferOffset * revolution / length;
+
+        long offset = ((now - basis + 1) * length - 1) / revolution;
+        long index = offset - _transferOffset;
+        return index >= _transferBytes ? _transferBytes : (int)Math.Max(index, 0);
     }
 
     // =========================================================================================

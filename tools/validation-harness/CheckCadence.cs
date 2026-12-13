@@ -66,6 +66,7 @@ internal static class CadenceChecks
 
         Arithmetic();
         LongTrackRead();
+        TheByteBoundaryAndTheLostBit();
         NextCommandStartsOnTheCadence();
         WriteKeepsThePartClock();
         NominalTrackIsExact();
@@ -243,6 +244,67 @@ internal static class CadenceChecks
         Check(bench.Fdc.DataRequest(expected) && !bench.Fdc.DataRequest(expected - 1),
             "a second Read Sector starts on the byte's cadence instant, one revolution on",
             $"DRQ at {expected:N0} = byte {dataMark + 1:N0} of the second revolution");
+
+        Console.WriteLine();
+    }
+
+    // =========================================================================================
+    // B2. The byte's own boundary, and the bit the guest reads (#303).
+    //
+    // §B takes each byte 64 ticks into its window, which is where the two forms of
+    // `Floppy.TransferIndex` agree: the drift between them is inside one byte, so a sample a sixth of
+    // a byte late is answered by the byte it belongs to either way. The head reaches a byte at its
+    // boundary, and that instant is the one the DMA is clocked with (`DataByteInstant` feeds
+    // `TakeDataByte`), so the boundary is where the pair has to be exact. It was not: the old form
+    // took `(now − transferStart) × Length / RevolutionTicks` while `ByteInstant` had already floored
+    // `offset × RevolutionTicks / Length`, and on a 6 283-byte track 363 of a sector's 514 boundaries
+    // answered a neighbouring index — the DMA took some bytes twice and skipped others, and the chip's
+    // own `LOST` bit latched. EmuTOS reads LOST as `EDRVNR` (`bios/floppy.c`'s `decode_error`), which
+    // is the desktop's *"Drive A: is not responding"* on a disk the machine had just mounted.
+    // =========================================================================================
+    static void TheByteBoundaryAndTheLostBit()
+    {
+        Console.WriteLine("The boundary — each byte answered at its own instant, and no LOST bit after the sector");
+
+        const int sector = 3;
+        var bench = new Bench(LongMedia());
+        long at = bench.SpinUp();
+        long index = bench.Drive.IndexAt(at);
+        long Instant(int offset) => index + (long)offset * Revolution / LongBytes;
+        int dataMark = DiskLayout.SectorOffset(sector) + DiskLayout.DataMarkOffsetInSector;
+
+        bench.ReadSector(sector, at);
+
+        int misplaced = -1;
+        byte misplacedValue = 0;
+        for (int k = 0; k < DataBytes; k++)
+        {
+            long boundary = Instant(dataMark + 1 + k);
+            bench.Run(boundary);
+            byte served = (byte)bench.Read(Floppy.DataRegister);
+            if (misplaced < 0 && served != DiskLayout.Payload(sector, k))
+            {
+                misplaced = k;
+                misplacedValue = served;
+            }
+        }
+
+        Check(misplaced < 0,
+            "the register answers a sector's byte at that byte's own boundary — all 512 of them, in order",
+            misplaced < 0
+                ? "512 boundaries, 6 283 bytes a revolution"
+                : $"byte {misplaced}: got ${misplacedValue:X2}, the track's byte {DiskLayout.Payload(sector, misplaced):X2}");
+
+        bench.Run(Instant(dataMark + 1 + Floppy.SectorTransferBytes) + Floppy.CompletionDelayTicks);
+        byte status = (byte)bench.Fdc.Status(bench.Now + 1);
+
+        Check((status & FdcStatus.LostData) == 0,
+            "and the status the guest reads after it has no LOST bit — `decode_error()` reads that as EDRVNR",
+            $"status = ${status:X2}");
+
+        Check((status & FdcStatus.CrcError) == 0 && !bench.Fdc.Running,
+            "the sector ends clean: BUSY and CRC both clear, the bytes it delivered are the media's",
+            $"status = ${status:X2}, Running = {bench.Fdc.Running}");
 
         Console.WriteLine();
     }

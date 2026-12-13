@@ -102,6 +102,9 @@ internal static class Program
             case "check-disk-mediach":
                 return DiskMediachChecks.Run(args[1..]);
 
+            case "probe-disk":
+                return DiskProbe.Run(args[1..]);
+
             case "check-write":
                 return WriteChecks.Run();
 
@@ -520,6 +523,11 @@ internal static class Program
                                                  the boot's drive with nothing to boot
               image-report [--tracks] PATH...     #123: what the loader makes of a real file — geometry,
                                                  the six flags, the sectors and a digest of each
+              probe-disk [ROM] [STORE] [HANDLE] [MOUNT-FRAME] [FRAMES]
+                                                 #303: the page's own path to a disk — a store entry
+                                                 mounted through MachineHost, `host.Activity` and the
+                                                 controller's counters every ten frames (an instrument,
+                                                 not a gate row)
               boot [--frames N] [--inject] [--out DIR] [--image PATH] [--trace] [--frame-out PATH]
                    [--screen-out PATH] [--click X Y] [--ring] [--keep-frames] [--type TEXT]
                    [--type-frame N] [--layouts PATH] [--floppy PATH] [--monitor colour|mono]

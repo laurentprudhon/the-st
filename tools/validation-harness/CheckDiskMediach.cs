@@ -1,3 +1,4 @@
+using System.Collections.Immutable;
 using TheST.Emulator.Media;
 using TheST.Machine;
 using TheST.Machine.Chips;
@@ -108,10 +109,65 @@ internal static class DiskMediachChecks
             + "nothing until something asks it to, which is the desktop's next access of the drive, not this row's business");
         Console.WriteLine();
 
+        // ---- 6. the long track — a preserved disk's track is not 6 250 bytes (#303) -------------
+        // The disk the owner inserted is a Pasti `.stx` whose tracks are 6 233 bytes, and the read path
+        // had two roundings standing between an instant and its byte (`Floppy.ByteInstant` floors, and
+        // `TransferIndex` re-derived the index from elapsed time). On a nominal 6 250-byte track they
+        // cancel exactly — 1 024 ticks a byte — so every fixture this repo had was blind to it; on a
+        // long track the DMA took some bytes twice and skipped others, the chip's LOST bit latched, and
+        // `decode_error()` in `bios/floppy.c` reads LOST as `EDRVNR`: the desktop's *"Drive A: is not
+        // responding"* on a disk the machine had just mounted.
+        //
+        // The guest that asks is the boot's own `A:` probe — three reads of the boot sector and its
+        // checksum, at frames ~195–347, which is the owner's second sentence ("powering the machine on
+        // with rick dangerous in the disk drive has no effect"). A machine already at the desktop does
+        // not re-read a disk the drive list never changed, so the row is a boot: a second machine, the
+        // preserved track in A at power-on, and the bit the BIOS turns into the error.
+        var preserved = new MachineModel();
+        preserved.LoadRom(File.ReadAllBytes(image));
+        preserved.Disk.Drive(0).Insert(LongMedia(), 0);
+        preserved.Start();
+        RunTo(preserved, frameTicks, LongTrackFrames);
+
+        Check(preserved.Disk.Fdc.Commands > 0 && preserved.Disk.Bursts > 0,
+            "the boot's `A:` probe runs the controller — the guest asks the drive for a sector",
+            $"{preserved.Disk.Fdc.Commands} command(s), {preserved.Disk.Bursts} burst(s), {preserved.Disk.Fdc.Interrupts} INTRQ edge(s)");
+
+        Check(preserved.Disk.Fdc.LostBytes == 0,
+            "and not one byte of it is lost — LOST is what the BIOS's `decode_error` reads as EDRVNR",
+            $"LostBytes {preserved.Disk.Fdc.LostBytes}");
+
+        Check(preserved.Disk.Fdc.Interrupts > 0,
+            "the read ends with the completion the driver waits for, not a command left BUSY",
+            $"{preserved.Disk.Fdc.Interrupts} INTRQ edge(s) over {preserved.Disk.Fdc.Commands} command(s)");
+
+        Console.WriteLine();
         Console.WriteLine(_failures == 0
             ? "disk-mediach PASS — the empty drive answers `WPRT` high, the mount clears it, the drive list unmoved and the machine still running"
             : $"disk-mediach FAIL — {_failures} assertion(s)");
         return _failures == 0 ? 0 : 1;
+    }
+
+    /// <summary>How long the long-track row watches the guest: a sector is 32 bursts of sixteen bytes, and the AES asks again and again.</summary>
+    const int LongTrackFrames = 400;
+
+    /// <summary>A preserved `.stx` track's length: not a whole number of ticks a byte.</summary>
+    const int LongTrackBytes = 6_283;
+
+    /// <summary>
+    /// A preserved track — 6 250 bytes of the standard layout plus 33 bytes of gap, the fixture
+    /// `check-cadence` grades the cadence with (#128/#129). Nothing is loaded and no file is read: the
+    /// per-track length is the media's own declaration, which is what the `.stx` readers build.
+    /// </summary>
+    static DiskMedia LongMedia()
+    {
+        var bytes = new byte[LongTrackBytes];
+        DiskLayout.StandardTrack(0, 0).CopyTo(bytes, 0);
+        Array.Fill(bytes, DiskLayout.Gap, DiskLayout.TrackBytes, LongTrackBytes - DiskLayout.TrackBytes);
+
+        var media = new DiskMedia(length: LongTrackBytes);
+        media.SetTrack(new TrackMap(0, 0, LongTrackBytes, bytes.ToImmutableArray(), DiskLayout.Describe(bytes), media.Version));
+        return media;
     }
 
     /// <summary>Runs frames 1..<paramref name="frame"/> the way a boot does — boundaries, never a slice.</summary>
