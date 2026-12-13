@@ -494,9 +494,12 @@ Two boundaries this document keeps while the deferral stands:
 1. **The cost half is not part of the ticket.** ADR 0011 §2.3's *"a wider window costs refresh and sound
    their slots, not the CPU"* stays a recorded fidelity gap: no emulator models CPU contention, and the
    deferral may not invent the rule the ticket's picture half does not need.
-2. **A fullscreen program runs today; it looks boxed.** The model paints the true 320 × 200 window and the
-   extra picture the program fetched falls outside the buffer. That is the shape of the gap — wrong look,
-   not wrong behaviour — and it is what makes the deferral reversible rather than expensive.
+2. **Two tiers of gap, not one.** For a **border-only** trick the program runs and only looks boxed: the
+   model paints the true 320 × 200 window and the extra picture the program fetched falls outside the
+   buffer. But **sync-scrolled** screens scroll by *mixing line lengths*, so the picture's position is a
+   function of how many bytes each line fetched — with one constant line length it cannot move at all, and
+   the scroll is the game (Enchanted Land, Leavin' Teramis; #301 carries the titles and their evidence).
+   Cropped is wrong look; immobile is wrong behaviour, and only the first is cheap to defer.
 
 ## Corrections from the U401 study — 2026-11-21
 
