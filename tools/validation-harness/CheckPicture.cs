@@ -24,6 +24,8 @@
 // group. A red row on an unfixed tree is the row's own reason for existing.
 // ============================================================================================
 
+using TheST.Emulator.Host;
+using TheST.Emulator.View;
 using TheST.Machine;
 using TheST.Machine.Chips;
 
@@ -36,6 +38,9 @@ internal static class PictureChecks
 
     /// <summary>The window's picture: 320 low-res pixels, each written twice.</summary>
     const int PictureColumns = 640;
+
+    /// <summary>The medium window's picture: 640 pixels, one column each at the 16 MHz reference.</summary>
+    const int MediumPictureColumns = 640;
 
     /// <summary>The four rows whose pattern is one plane only — the plane order, in one line each.</summary>
     const int PlaneRows = 4;
@@ -50,6 +55,9 @@ internal static class PictureChecks
 
         ThePaintIsTheScreen(0x000F0000, "A16 set, low byte 00");
         ThePaintIsTheScreen(0x000F8020, "A16 set, low byte in the middle of a group");
+        TheMediumPaintIsTheScreen(0x000F0000);
+        TheMediumPaletteSplitsInsideAGroup();
+        TheMediumModeReachesTheHost();
         TheMonoPaintIsTheScreen(0x000F0000);
 
         Console.WriteLine();
@@ -174,6 +182,234 @@ internal static class PictureChecks
     }
 
     // =========================================================================================
+    // #302's rows: the medium-res screen. The law they grade is the study's (§3.3, §4.1) — the
+    // group is four words in every mode, and in medium those four words are two plane-pairs wired
+    // into two 32-bit chains, so a group covers 32 pixels, one column each, at two ticks a pixel.
+    // The low-res rows above stay the doubled law beside them (16 pixels, 2 columns, 4 ticks): one
+    // buffer, two wirings, and the check must not compute both from "16 px × 2 columns".
+    // =========================================================================================
+    static void TheMediumPaintIsTheScreen(uint baseAddress)
+    {
+        Console.WriteLine($"The medium paint — base ${baseAddress:X6}, 640 × 200 against the screen's own bytes");
+
+        var bench = new MediumBench(baseAddress);
+        bench.Run(2 * RasterFrame);
+
+        TheST.Machine.Machine machine = bench.Machine;
+        ReadOnlySpan<ushort> frame = machine.Video.Frame;
+
+        Check(machine.Video.Raster == VideoRaster.Colour && machine.Video.FrameFirstTick == RasterFrame,
+            "the picture handed out is the colour raster's second frame — 840 × 284, mode `01`",
+            $"raster {machine.Video.Raster}, {frame.Length:N0} words, stamped {machine.Video.FrameFirstTick} (expected {RasterFrame})");
+
+        int compared = 0;
+        int wrong = 0;
+        int firstRow = -1, firstPixel = -1;
+        ushort firstExpected = 0, firstObserved = 0;
+
+        for (int row = 0; row < SystemControlUnit.ActiveLines; row++)
+        {
+            int rowAt = (SystemControlUnit.FirstActiveLine + row) * Video.ColourColumns;
+
+            for (int pixel = 0; pixel < MediumPictureColumns; pixel++)
+            {
+                int colour = MediumColour(row, pixel);
+                ushort expected = Pixel(colour);
+                ushort observed = frame[rowAt + Video.LeftBorderColumns + pixel];
+
+                compared++;
+
+                if (observed != expected)
+                {
+                    wrong++;
+
+                    if (firstRow < 0)
+                    {
+                        firstRow = row;
+                        firstPixel = pixel;
+                        firstExpected = expected;
+                        firstObserved = observed;
+                    }
+                }
+            }
+        }
+
+        Check(wrong == 0,
+            "every window pixel of the committed picture is the RAM bit it comes from — one column a pixel",
+            wrong == 0
+                ? $"{Program.Number(compared)} pixels compared: 200 rows × 640, two planes and the two plane-pairs a group"
+                : $"{Program.Number(wrong)} of {Program.Number(compared)} differ — first at row {firstRow}, "
+                  + $"pixel {firstPixel}: ${firstObserved:X4} where ${firstExpected:X4} is the index the two planes spell");
+
+        // the plane order, row by row: rows 0 and 1 carry one plane each, so a swap names itself
+        int planesWrong = 0;
+        string firstPlane = string.Empty;
+
+        for (int plane = 0; plane < 2; plane++)
+        {
+            int at = ((SystemControlUnit.FirstActiveLine + plane) * Video.ColourColumns) + Video.LeftBorderColumns;
+            ushort expected = Pixel(1 << plane);
+
+            for (int pixel = 0; pixel < MediumPictureColumns; pixel++)
+            {
+                if (frame[at + pixel] != expected)
+                {
+                    planesWrong++;
+
+                    if (firstPlane.Length == 0)
+                    {
+                        firstPlane = $"row {plane}, pixel {pixel} = ${frame[at + pixel]:X4} "
+                                     + $"where plane {plane} alone gives ${expected:X4}";
+                    }
+
+                    break;
+                }
+            }
+        }
+
+        Check(planesWrong == 0,
+            "a row whose pattern is one plane reads that plane — the index's low two bits are planes 0 and 1",
+            planesWrong == 0
+                ? $"rows 0–1: plane p alone is ${Pixel(1 << 0):X4} and ${Pixel(1 << 1):X4}"
+                : $"{planesWrong} row(s) wrong — {firstPlane}");
+
+        // the count the pixel row rests on: four words a group and one chunk write each, so a frame
+        // is 4 000 deliveries of 32 pixels — 128 000, the number the row above compares
+        Check(machine.Video.GroupWrites == 8_000 && machine.Video.ChunkWrites == 8_000,
+            "two frames delivered 4 000 groups each and painted one chunk each — 32 pixels a chunk",
+            $"{machine.Video.GroupWrites} groups, {machine.Video.ChunkWrites} chunk writes "
+            + $"({machine.Video.GroupWrites * 32:N0} window pixels over two frames)");
+
+        Console.WriteLine();
+    }
+
+    /// <summary>
+    /// #302's second row — the palette journal's pixel grid in medium. A medium pixel is <b>two</b>
+    /// ticks, so a store's own instant is `delivery + 2·p`, not `delivery + 4·p`; the × 4 cursor puts
+    /// every write inside a group at twice its true column, which reads as a colour seam at the
+    /// group's tail rather than as an exception. Two stores land inside one group and the three spans
+    /// they leave are read back column by column.
+    /// </summary>
+    static void TheMediumPaletteSplitsInsideAGroup()
+    {
+        const int line = 60;
+        const int group = 7;
+        const int firstPixel = 8;
+        const int secondPixel = 20;
+
+        const ushort oldWord = 0x0111;
+        const ushort secondWord = 0x0070;
+        const ushort thirdWord = 0x0A00;
+
+        Console.WriteLine($"A colour written twice inside one medium group — line {line}, group {group}, "
+                          + $"pixels {firstPixel} and {secondPixel}");
+
+        var bench = new MediumBench(0x000F0000, mixed: false);
+
+        // frames 0 and 1 are painted and discarded; the picture read below is frame 2's
+        bench.Run(2 * RasterFrame);
+
+        long delivery = bench.LineStart(2, line) + SystemControlUnit.DeAssertOffset
+                        + ((long)group * SystemControlUnit.GroupTicks);
+
+        bench.Run(delivery + (firstPixel * 2));
+        bench.Palette(delivery + (firstPixel * 2), 1, secondWord);
+        bench.Run(delivery + (secondPixel * 2));
+        bench.Palette(delivery + (secondPixel * 2), 1, thirdWord);
+        bench.Run(3 * RasterFrame);
+
+        TheST.Machine.Machine machine = bench.Machine;
+        ReadOnlySpan<ushort> frame = machine.Video.Frame;
+        int rowAt = (SystemControlUnit.FirstActiveLine + (line - SystemControlUnit.FirstActiveLine)) * Video.ColourColumns;
+        int at = rowAt + Video.LeftBorderColumns + (group * 32);
+
+        int wrong = 0;
+        int first = -1;
+        ushort expectedFirst = 0, observedFirst = 0;
+
+        for (int pixel = 0; pixel < 32; pixel++)
+        {
+            ushort expected = Rotate(pixel < firstPixel ? oldWord
+                : pixel < secondPixel ? secondWord
+                : thirdWord);
+            ushort observed = frame[at + pixel];
+
+            if (observed != expected)
+            {
+                wrong++;
+
+                if (first < 0)
+                {
+                    first = pixel;
+                    expectedFirst = expected;
+                    observedFirst = observed;
+                }
+            }
+        }
+
+        Check(wrong == 0,
+            "the group splits 8 / 12 / 12 at the two stores' own pixel instants — a 2-tick pixel, not 4",
+            wrong == 0
+                ? $"pixels 0–{firstPixel - 1} ${Rotate(oldWord):X4}, {firstPixel}–{secondPixel - 1} ${Rotate(secondWord):X4}, "
+                  + $"{secondPixel}–31 ${Rotate(thirdWord):X4} (a × 4 cursor would split 8 / 2 / 22)"
+                : $"{wrong} of 32 differ — first at pixel {first}: ${observedFirst:X4} where ${expectedFirst:X4} is expected");
+
+        // the latch, seen past the group: the next group of the row carries the last store whole
+        int nextGroup = 0;
+
+        for (int pixel = 0; pixel < 32; pixel++)
+        {
+            if (frame[at + 32 + pixel] != Rotate(thirdWord))
+            {
+                nextGroup++;
+            }
+        }
+
+        Check(nextGroup == 0,
+            "the group after the writes carries the last colour whole — the store is a latch, not a seam",
+            nextGroup == 0 ? "group 8: 32 pixels of the last colour" : $"{nextGroup} of 32 lift the previous colour");
+
+        Console.WriteLine();
+    }
+
+    /// <summary>
+    /// #302's third row — the mode reaches the host. The paint's law changed, so the projection a
+    /// reader checks it against is the one that must say "medium": the guest's `$FF8260 = 01` goes
+    /// through the bus to the Shifter, and `MachineHost.Mode` reads it as the 640 × 200 picture with
+    /// the Z × 2Z cell (design/host-layer.md §5).
+    /// </summary>
+    static void TheMediumModeReachesTheHost()
+    {
+        Console.WriteLine("The mode the guest wrote is the host's mode — `$FF8260` = 01 through the bus");
+
+        var rom = new byte[0x40000];
+        Put(rom, 0x0000, 0x0007F000);      // SSP
+        Put(rom, 0x0004, 0x00FC0100);      // PC — the program below, in the ROM's own window
+
+        // the program, byte for byte: `13 FC 0001 FFFF 8260` is `move.b #1,($FFFF8260).L`, then
+        // `4E72 2700` is `stop #$2700`
+        byte[] program = [0x13, 0xFC, 0x00, 0x01, 0xFF, 0xFF, 0x82, 0x60, 0x4E, 0x72, 0x27, 0x00];
+        program.CopyTo(rom, 0x100);
+
+        using var host = new MachineHost();
+        host.PowerOn(rom, FrameMonitor.Colour);
+        host.Tick();
+
+        FrameMode mode = host.Mode;
+        PointerScale scale = PointerScale.Of(mode, 2);
+
+        Check(mode == FrameMode.Medium
+              && FrameModes.NameOf(mode) == "medium"
+              && FrameModes.ResolutionOf(mode) == "640 × 200"
+              && scale == new PointerScale(2, 4),
+            "the mode the bus wrote is the host's mode — medium, 640 × 200, a Z × 2Z cell",
+            $"host mode {mode}, \"{FrameModes.NameOf(mode)}\", \"{FrameModes.ResolutionOf(mode)}\", "
+            + $"pointer {scale.X} × {scale.Y} at Z 2");
+
+        Console.WriteLine();
+    }
+
+    // =========================================================================================
     // The pattern, and the design's own decoder. Never the model's helper: an expectation taken
     // from the thing under test cannot fail.
     // =========================================================================================
@@ -184,6 +420,16 @@ internal static class PictureChecks
     /// </summary>
     static int PatternColour(int row, int pixel) =>
         row < PlaneRows ? 1 << row : ((pixel * 0x21) + (row * 0x0D) + ((pixel >> 3) * 0x59)) & 0x0F;
+
+    /// <summary>
+    /// The medium row's pattern: four colours, changing every pixel, so a one-pixel shift, a
+    /// half-group stride between the two plane-pairs and a plane swap all change the answer. Rows 0
+    /// and 1 carry one plane each, so the index's two bits name themselves; every other row mixes
+    /// them (colour 0's pixel is the border's colour by construction, so the row leans on the other
+    /// three).
+    /// </summary>
+    static int MediumColour(int row, int pixel) =>
+        row < 2 ? 1 << row : ((pixel * 0x05) + (row * 0x11) + (pixel >> 4)) & 0x03;
 
     /// <summary>
     /// The pixel the design's rotation gives for a palette word: the register nibble `0 3 2 1`
@@ -422,7 +668,130 @@ internal static class PictureChecks
         }
     }
 
+    /// <summary>
+    /// The medium machine the rows need: `$FF8260` = 1 through the bus, four palette colours, the
+    /// Shifter pointed at the base, and two hundred lines of the medium layout. The layout is the
+    /// part's: a group is four words and the four are two plane-pairs — plane 0 and plane 1 of pixels
+    /// 32g…32g+15, then of 32g+16…32g+31 — so sixteen medium pixels are four bytes, not the eight a
+    /// low-res line gives them (`research/gst-shifter-implementation.md` §4.1; Steem's med-res
+    /// scanline reads the same two-word pair a sixteen-pixel raster).
+    /// </summary>
+    sealed class MediumBench
+    {
+        readonly List<ushort> _code = [];
+        bool _started;
+
+        public MediumBench(uint baseAddress, bool mixed = true)
+        {
+            Machine = new TheST.Machine.Machine();
+
+            var rom = new byte[0x40000];
+            Put(rom, 0x0000, 0x0007F000);      // SSP
+            Put(rom, 0x0004, 0x00000100);      // PC — the program below
+            Machine.LoadRom(rom);
+
+            // four colours, through the bus: $0111 steps, so no two channels' nibbles are equal
+            for (int colour = 0; colour < 4; colour++)
+            {
+                MoveW((ushort)(colour * 0x0111), (uint)(0xFF8240 + (colour * 2)));
+            }
+
+            MoveB(0x01, 0xFF8260);                                  // `$FF8260` = 1: medium
+            MoveB((byte)((baseAddress >> 16) & 0xFF), 0xFF8201);    // A23–A16
+            MoveB((byte)((baseAddress >> 8) & 0xFF), 0xFF8203);     // A15–A8
+            MoveB((byte)(baseAddress & 0xFF), 0xFF8205);            // A7–A0
+            _code.Add(0x4E72);                                      // stop #$2700
+            _code.Add(0x2700);
+
+            Seed(baseAddress, mixed);
+        }
+
+        public TheST.Machine.Machine Machine { get; }
+
+        /// <summary>The instant a raster frame's line starts at.</summary>
+        public long LineStart(int frame, int line) => (frame * RasterFrame) + (line * SystemControlUnit.LineTicks);
+
+        /// <summary>One palette latch, at the instant the caller says the bus cycle completes.</summary>
+        public void Palette(long instant, int index, ushort value) =>
+            Machine.Video.RegisterPalette(instant, index, value, true);
+
+        void MoveW(ushort value, uint address)
+        {
+            _code.Add(0x33FC);
+            _code.Add(value);
+            _code.Add((ushort)(address >> 16));
+            _code.Add((ushort)address);
+        }
+
+        void MoveB(byte value, uint address)
+        {
+            _code.Add(0x13FC);
+            _code.Add((ushort)value);
+            _code.Add((ushort)(address >> 16));
+            _code.Add((ushort)address);
+        }
+
+        /// <summary>Two hundred lines of the medium layout — 160 bytes a line, four bytes a sixteen-pixel pair.</summary>
+        void Seed(uint baseAddress, bool mixed)
+        {
+            Span<byte> ram = Machine.Ram.MachineBytes;
+
+            for (int row = 0; row < SystemControlUnit.ActiveLines; row++)
+            {
+                int line = (int)baseAddress + (row * 160);
+
+                for (int pixel = 0; pixel < MediumPictureColumns; pixel++)
+                {
+                    int colour = mixed ? MediumColour(row, pixel) : 1;
+                    int group = pixel / 32;
+                    int pair = (pixel % 32) / 16;
+                    int bit = 15 - (pixel % 16);
+
+                    for (int plane = 0; plane < 2; plane++)
+                    {
+                        if (((colour >> plane) & 1) == 0)
+                        {
+                            continue;
+                        }
+
+                        int at = line + (group * 8) + (pair * 4) + (plane * 2);
+                        int lane = bit >= 8 ? at : at + 1;      // big-endian: the high byte first
+                        ram[lane] |= (byte)(1 << (bit % 8));
+                    }
+                }
+            }
+        }
+
+        public void Run(long until)
+        {
+            Span<byte> ram = Machine.Ram.MachineBytes;
+
+            for (int index = 0; index < _code.Count; index++)
+            {
+                ram[0x100 + (index * 2)] = (byte)(_code[index] >> 8);
+                ram[0x101 + (index * 2)] = (byte)_code[index];
+            }
+
+            if (!_started)
+            {
+                _started = true;
+                Machine.Start();
+            }
+
+            Machine.Engine.Run(until);
+        }
+    }
+
     static ushort Pixel(int colour) => Rotate(PaletteWord(colour));
+
+    /// <summary>One 32-bit big-endian word into a ROM image — the benches' reset vectors.</summary>
+    static void Put(byte[] image, int at, uint value)
+    {
+        image[at] = (byte)(value >> 24);
+        image[at + 1] = (byte)(value >> 16);
+        image[at + 2] = (byte)(value >> 8);
+        image[at + 3] = (byte)value;
+    }
 
     static void Check(bool condition, string what, string? detail = null)
     {

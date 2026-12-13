@@ -98,17 +98,30 @@ phase and its state changes on deliveries, selects and levels.
 ```
 tick      = 1/32 MHz = 31.25 ns                 (ADR 0001's master clock)
 pixel      = 4 ticks low (8 MHz) · 2 medium (16 MHz) · 1 mono (32 MHz)
-chunk      = 16 pixels = one iteration = one write into the screen
-group      = 4 words = 1 chunk low · 2 medium · 4 mono
+group      = 4 words = one iteration = one write into the screen (4 000 a frame)
+chunk      = the group's pixels: 16 low · 32 medium · 64 mono
 line       = 2048 ticks = 512 cycles
 visible    = cycles 28…448 = 420 cycles = 1 680 ticks = 52.5 µs
 ```
 
-- **One iteration consumes one chunk**: it shifts 16 pixels out of the plane registers, resolves each
-  through the palette (or the mono inverter), and writes them to the screen at their columns. A group
-  delivery drives 1, 2 or 4 iterations by mode — 4 000 / 8 000 / 16 000 chunk writes a frame.
-- **Reload is the mode's word grouping**: 4 words in low res, 2 in medium, 1 in mono. That is the RTL's
-  `rdelay` (four `LOAD`s ⇒ one reload, `shifter_video.v:83,106`) read through the mode.
+- **One iteration consumes one group, and a group is four words in every mode.** The part's buffer is a
+  16 × 4 array — the study's **IR**: each `LOAD` pushes a word in at the top and discards the oldest, and
+  every fourth word the whole 64 bits are transferred into the shift path (the study's **RR**,
+  `research/gst-shifter-implementation.md` §3.3: "always after every 4 `LOAD` pulses, regardless of the
+  resolution"). The group is the buffer's depth, not the display mode, so the model writes **one chunk a
+  group — 4 000 a frame** — whatever is on screen.
+- **The mode is the wiring, and the pixel count falls out of it.** The same four rows are chained four
+  16-bit shifts wide in low res (a 4-bit index), two 32-bit ones in medium — the four words are two
+  plane-pairs, pixels 0–15 from words 0–1 and 16–31 from words 2–3 — or one 64-bit one in mono (a 1-bit
+  index), "the bits that no longer line up … masked away by the palette stage" (§3.3). The clock mux is
+  the other half (§3.5: 8, 16 or 32 MHz), so a group buys **16, 32 or 64 pixels** and a colour group
+  covers the same 32 columns either way. That is the RTL's `rdelay` (four `LOAD`s ⇒ one reload,
+  `shifter_video.v:83,106`) read through the mode.
+- **The reload is an AND, not a constant**: four `LOAD`s *and* sixteen pixel clocks since the last reload
+  (§3.4). A delivered group spans 16, 32 or 64 clocks, so the counter has always wrapped by the time the
+  fourth word lands — which is why the group rate is 4 000 a frame in every mode — and a line whose word
+  count is not a multiple of four leaves its tail in the buffer, which is the mechanism under `#130`'s
+  edge reloads.
 - **The pixel counter is state** (owner's ruling, Option B). It counts pixels within the 16-pixel
   window, is enabled at `DE`'s edges, and on the last reload of a mid or mono line it is loaded with 31
   or 63 instead of wrapping (`gstshifter.v:292-295`). It is what makes three hardware behaviours real:
@@ -151,7 +164,8 @@ visible    = cycles 28…448 = 420 cycles = 1 680 ticks = 52.5 µs
 > writes** — one entry a store, `(instant, index, value)`, appended in `RegisterPalette`, which the System
 > Control Unit now hands the write's own bus-cycle instant (it already hands the MFP's counters and the
 > keyboard's registers theirs) — and the paint of a chunk **replays the entries that fall inside the chunk's
-> sixteen pixel instants**, `instant + 4·p`, each pixel taking the word whose instant is at or before its own.
+> own pixel instants**, `instant + ticks·p` (four ticks a pixel in low res, two in medium, one in mono),
+> each pixel taking the word whose instant is at or before its own.
 > That is §4's table read literally: *the value applies from the next emitted pixel*.
 >
 > Three consequences of the shape, each with its reason:
@@ -273,14 +287,10 @@ pixels inside `DE`, **palette colour 0** outside it — and writes nothing while
   picture at column 16 / row 66 and black everywhere else. Bit 0 of colour 0 is the inverse-video switch for
   the *fetched pixels* only, so the border does not follow the palette (Atari's "in monochrome mode the
   border color is always black").
-- **Low res doubles**: a low-res pixel is 2 columns at the 16 MHz reference, so a chunk writes 32
-  columns; medium and mono write 16.
-
-  > **Correction — 2026-12-13 (ticket #302).** The second half of that sentence is the mode's law and
-  > not the paint's: `FlushGroup` decodes four planes of sixteen pixels and doubles every column in
-  > *both* colour modes, so a medium-res screen paints 320 wide out of two-plane data. The record was
-  > right (§ the U401 correction below says "32 in medium") and the code is the low-res case of it;
-  > [#302](https://github.com/laurentprudhon/the-st/issues/302) is the paint's ticket.
+- **A group covers 32 columns in both colour modes, and the pixel is what changes**: the low-res pixel is
+  2 columns at the 16 MHz reference (16 pixels → 32 columns) and the medium one is a single column
+  (32 pixels → 32 columns), so the window's 640 columns are the same 640 whatever `$FF8260` says. The
+  SM124 writes 64 columns a group in its own raster, one a pixel.
 
 - **Column = `(instant − blank release) / ticks per pixel`**, so a chunk's position is arithmetic on
   the instant it is written at — no offset table, and border tricks land where the beam says.
@@ -292,9 +302,10 @@ pixels inside `DE`, **palette colour 0** outside it — and writes nothing while
 >
 > - **A group is four words, and the mode decides how many pixels that buys.** The IR→RR transfer is always
 >   64 bits (`research/gst-shifter-implementation.md` §3.3, ijor's own sentence), so a mono line is **ten
->   groups of 64 ticks = 64 pixels** and a colour line twenty of 16 — and 400 × 10 = 200 × 20 = 4 000
->   deliveries a frame in either mode. The "40 groups a line" in §8 and in the SM124 table of the first
->   #180 slice counted the memory slots, not the `LOAD`s; corrected there and in the chip's constants.
+>   groups of 64 ticks = 64 pixels** and a colour line twenty — sixteen pixels each in low res, thirty-two
+>   in medium — and 400 × 10 = 200 × 20 = 4 000 deliveries a frame in either mode. The "40 groups a line" in
+>   §8 and in the SM124 table of the first #180 slice counted the memory slots, not the `LOAD`s; corrected
+>   there and in the chip's constants.
 > - **One group writes sixty-four pixels into `_mono`** at column 64 × its index, row = line − 66, bit
 >   15 − (pixel % 16) of each of the group's four words — most significant bit first, word 0 carrying
 >   pixels 0–15.
@@ -329,7 +340,7 @@ Three things carry the name, and they belong to two chips:
 group. Only its register writes enter the log (palette, mode, scroll: ~10 a frame idle, ≤ 939 in a
 raster demo) and its **line-start counter anchor** (§8).
 
-**Never (invisible by construction):** the shift registers' contents, the 16 pixels of a chunk, the
+**Never (invisible by construction):** the shift registers' contents, the pixels of a chunk, the
 pixel counter's inner steps, the palette lookup, `LATCH`, the mono inverter.
 
 **Host-facing, and not wires:** the screen and its three callbacks (§9).
@@ -514,7 +525,7 @@ Two boundaries this document keeps while the deferral stands:
 service manual's 84-pin symbol, ijor's reverse engineering of the earlier ST Shifter, Atari's register
 wording and the board article). Three of its findings land on this document.
 
-1. **The group is four words, not sixteen pixels.** `§3`'s `chunk = 16 pixels` is the *low-res* case of a
+1. **The group is four words, not sixteen pixels.** The old `§3`'s `chunk = 16 pixels` was the *low-res* case of a
    two-microsecond grid: the chip transfers four words into a 64-bit shift path on every fourth `LOAD`, so
    a group is 16 pixels in low res, **32 in medium and 64 in mono**, and a line carries 20, 20 and **10**
    groups respectively. The frame total of 4,000 deliveries (16,000 chunk writes) is unaffected — 200 colour
