@@ -44,7 +44,11 @@ public interface IMediaStore
     /// <summary>The container the source is in — what a write-back can do and what it creates.</summary>
     ImageFormat Format { get; }
 
-    /// <summary>The source image's path (a host fact, and the one this type owns).</summary>
+    /// <summary>
+    /// The source image's path (a host fact, and the one this type owns). It moves when a flush renames
+    /// the file (#253): the store follows its own file, so the next write-back lands where the last one left
+    /// it rather than recreating the name the digest replaced.
+    /// </summary>
     string SourcePath { get; }
 
     /// <summary>False when the directory will not take a write: the media is session-only.</summary>
@@ -74,6 +78,18 @@ public interface IMediaStore
 
     /// <summary>Flush the source's pending sector writes; called on eject and on exit.</summary>
     void Flush();
+
+    /// <summary>
+    /// <para><b>The one who renames a flushed file, when the file's name is its content</b> (#253). The
+    /// spool names a file by the hash of its bytes, so a file the machine wrote holds a name that is no
+    /// longer the hash of what it now holds; this hook is how the rule reaches the file without the store
+    /// learning it. Given the path the flush just wrote, it answers the file's new path — or null when the
+    /// name already says the content, which is the ordinary case of a mount and an eject with no
+    /// write.</para>
+    /// <para><see langword="null"/> (the default) is a path the shell was handed: the user's own file, whose
+    /// name is the user's.</para>
+    /// </summary>
+    Func<string, string?>? Refile { get; set; }
 
     /// <summary>
     /// Bring the file up to the media as it now stands — the sectors the drive wrote since the mount.
@@ -124,7 +140,10 @@ public sealed class MediaStore : IMediaStore
 
     public ImageFormat Format { get; }
 
-    public string SourcePath { get; }
+    public string SourcePath { get; private set; }
+
+    /// <summary>The spool's naming rule, hung on this file (#253); null for a path the shell was handed.</summary>
+    public Func<string, string?>? Refile { get; set; }
 
     public bool Persistent { get; }
 
@@ -288,6 +307,16 @@ public sealed class MediaStore : IMediaStore
         }
 
         _dirty = false;
+
+        // **The file's name follows its bytes** (#253): a spooled file is named by the hash of what it held,
+        // and the write just changed what it holds. The rule is the spool's (`Refile`); the move is the
+        // store's, because the store is what keeps the path. A flush that changed nothing never gets here,
+        // so a mount and an eject leaves the file byte-identical and its name where it was.
+        if (Refile is { } refile && refile(SourcePath) is { } moved
+            && !string.Equals(moved, SourcePath, StringComparison.Ordinal))
+        {
+            SourcePath = moved;
+        }
     }
 
     void Patch(long offset, ReadOnlySpan<byte> data)

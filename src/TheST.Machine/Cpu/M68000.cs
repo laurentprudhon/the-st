@@ -1622,7 +1622,16 @@ public sealed partial class M68000 : Chip
                 continue;
             }
 
-            await CheckInterruptAsync(returnPc: _au - 4);
+            // A **stopped** part does not answer at this boundary (#278): the STOP's own wait samples
+            // `INL` four clocks later and takes the request with `_au`'s successor as the frame's PC.
+            // Taking it here instead framed `_au − 4` — the `stop` opcode itself, because `aaa01` rolls
+            // the adder back onto the status word — and left `_stopped` standing, so the loop parked
+            // inside the handler it had just entered: a mask at the request's own level (`$2600` for
+            // Timer C's level 6) then made the part deaf to the very request that would have resumed it.
+            if (!_stopped)
+            {
+                await CheckInterruptAsync(returnPc: _au - 4);
+            }
         }
     }
 

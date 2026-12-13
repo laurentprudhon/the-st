@@ -214,7 +214,16 @@ public sealed class SpoolStore
     }
 
     /// <summary>Opens a spooled entry as the machine's media and its write-back store.</summary>
-    public LoadedImage Open(SpoolEntry entry) => DiskImageLoader.Open(entry.Path);
+    public LoadedImage Open(SpoolEntry entry)
+    {
+        LoadedImage image = DiskImageLoader.Open(entry.Path);
+
+        // **The entry keeps its name and its identity after a write-back** (#253): the file is named by the
+        // hash of its bytes, so a flush that changes the bytes leaves it misnamed. The store calls this when
+        // the flush lands, and the spool renames its own file and moves the picked name to the new id.
+        image.Store.Refile = Refile;
+        return image;
+    }
 
     // =========================================================================================
     // The upload (§9): one text message a chunk, bounded and atomic.
@@ -437,6 +446,100 @@ public sealed class SpoolStore
         return new SpoolEntry(id, DisplayName(id, System.IO.Path.GetFileName(path)), bytes.Length, format, path, null);
     }
 
+    /// <summary>
+    /// <para><b>A flushed file is renamed to the hash of what it now holds, and its name follows it</b>
+    /// (#253). The cause of the defect this replaces: `_names` is keyed by id, `Refresh` re-hashes every
+    /// file, and a write-back rewrote the bytes under the old name — so the listing found no name under
+    /// the new id, fell back to the leaf (a hash), and the file's own name stopped being the hash of its
+    /// bytes. Both halves are repaired here, and the invariant `design/host-layer.md` §9 rests on holds
+    /// again: **a file's name is the hash of its bytes**, for every entry, whatever the guest did to it.</para>
+    /// <para>Answers the file's new path, or <see langword="null"/> when the name already says the content —
+    /// the mount-and-eject case the ticket measured on `diskA.st`, which must not touch the file at all.</para>
+    /// <para>Only the spool's own files are renamed: a stem that is not one of its sixteen-hex ids is a file
+    /// somebody dropped in the directory, and its name is theirs.</para>
+    /// </summary>
+    string? Refile(string path)
+    {
+        byte[] bytes;
+        try
+        {
+            bytes = File.ReadAllBytes(path);
+        }
+        catch (Exception exception) when (exception is IOException or UnauthorizedAccessException)
+        {
+            return null;                     // gone or unreadable: the listing says so, and nothing to move
+        }
+
+        string id = Hash(bytes);
+        string stem = System.IO.Path.GetFileNameWithoutExtension(path);
+        if (!LooksHashed(stem))
+        {
+            return null;                     // not the spool's own file: its name is the user's
+        }
+
+        if (string.Equals(stem, id, StringComparison.OrdinalIgnoreCase))
+        {
+            return null;                     // the name already says the content: no write, no flush, no move
+        }
+
+        string format = System.IO.Path.GetExtension(path).TrimStart('.');
+        try
+        {
+            format = DiskImageLoader.ExtensionOf(DiskImageLoader.Identify(bytes, path));
+        }
+        catch (ImageLoadException)
+        {
+            // the bytes are still an image the loader took a moment ago in another container: keep the extension
+        }
+
+        string target = System.IO.Path.Combine(Directory, $"{id}.{format}");
+        try
+        {
+            if (string.Equals(target, path, StringComparison.Ordinal))
+            {
+                return null;
+            }
+
+            if (File.Exists(target))
+            {
+                // the same bytes are already held under their own name: one file, one entry (§9)
+                File.Delete(path);
+            }
+            else
+            {
+                File.Move(path, target);
+            }
+
+            Rekey(stem, id);
+        }
+        catch (Exception exception) when (exception is IOException or UnauthorizedAccessException)
+        {
+            // the spool keeps the old name and the next listing shows the leaf; the file is written, which is
+            // the half that must not be lost
+        }
+
+        Refresh();
+        return target;
+    }
+
+    /// <summary>
+    /// Moves the picked name from the id the bytes had to the id they now have, and saves. An entry nobody
+    /// named keeps no row: its display name was the leaf (the old hash), and the new leaf is the new hash.
+    /// </summary>
+    void Rekey(string oldId, string newId)
+    {
+        if (_names.Remove(oldId, out string? picked))
+        {
+            _names[newId] = picked;
+        }
+
+        SaveNames();
+    }
+
+    /// <summary>Whether a file name is one of the spool's own ids: sixteen hex digits, lower case or not.</summary>
+    static bool LooksHashed(string stem) =>
+        stem.Length == 16 && stem.All(character => character is (>= '0' and <= '9') or (>= 'a' and <= 'f') or (>= 'A' and <= 'F'));
+
     /// <summary>The first sixteen hex digits of the bytes' sha256 — the entry's whole identity.</summary>
     public static string Hash(ReadOnlySpan<byte> bytes) =>
         Convert.ToHexStringLower(SHA256.HashData(bytes))[..16];
@@ -482,7 +585,12 @@ public sealed class SpoolStore
         }
 
         _names[id] = cleaned;
+        SaveNames();
+    }
 
+    /// <summary>Writes the sidecar: every id's picked name, ordered, atomically.</summary>
+    void SaveNames()
+    {
         var buffer = new System.Buffers.ArrayBufferWriter<byte>(256);
         using (var writer = new Utf8JsonWriter(buffer, new JsonWriterOptions { Indented = true }))
         {

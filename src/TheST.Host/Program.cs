@@ -108,6 +108,21 @@ internal static class Program
             }
         }
 
+        // The keyboard's places (#264). Separate from the table above because they are separate facts:
+        // the table is the image's characters, the grid is the keyboard's 95 slots — and a shell with the
+        // table and no grid draws no panel rather than a second keyboard's shape.
+        if (options.Rows is { } rowsPath && File.Exists(rowsPath))
+        {
+            try
+            {
+                projections.KeyboardGridData = KeyboardGrid.Load(rowsPath);
+            }
+            catch (Exception failure) when (failure is IOException or FormatException or InvalidOperationException)
+            {
+                Console.Error.WriteLine($"the-st: the keyboard grid did not load ({failure.Message}); the panel will be empty");
+            }
+        }
+
         host.PowerOn(rom, options.Monitor);
 
         var builder = WebApplication.CreateSlimBuilder(new WebApplicationOptions
@@ -798,6 +813,7 @@ internal sealed record Options(
     string Image,
     FrameMonitor Monitor,
     string? Layouts,
+    string? Rows,
     string? Store,
     bool Help)
 {
@@ -807,6 +823,7 @@ internal sealed record Options(
         string image = "roms/emutos-1.4/etos256uk.img";
         var monitor = FrameMonitor.Colour;
         string? layouts = "research/keyboard-layouts.json";
+        string? rows = "research/keyboard-rows.json";
         string? store = null;
         bool help = false;
 
@@ -831,6 +848,9 @@ internal sealed record Options(
                 case "--layouts":
                     layouts = Next(args, ref index);
                     break;
+                case "--keyboard-rows":
+                    rows = Next(args, ref index);
+                    break;
                 case "--store":
                     store = Next(args, ref index);
                     break;
@@ -843,7 +863,7 @@ internal sealed record Options(
             }
         }
 
-        return new Options(port, image, monitor, layouts, store, help);
+        return new Options(port, image, monitor, layouts, rows, store, help);
     }
 
     static string Next(string[] args, ref int index)
@@ -863,13 +883,15 @@ internal sealed record Options(
             the-st — the emulator, its page, and the token that gates it (#231, ADR 0020)
 
             usage: the-st [--port 8080] [--image PATH] [--monitor colour|mono]
-                          [--layouts PATH] [--store DIR]
+                          [--layouts PATH] [--keyboard-rows PATH] [--store DIR]
 
               --port      the port to listen on, on 0.0.0.0 (default 8080)
               --image     the boot image (default roms/emutos-1.4/etos256uk.img, ADR 0010)
               --monitor   the tube plugged in: colour (SC1224) or mono (SM124)
               --layouts   the keyboard tables, for the page's keyboard panel
                           (default research/keyboard-layouts.json)
+              --keyboard-rows  the keyboard's physical grid, the panel's rows and widths
+                          (default research/keyboard-rows.json, #264)
               --store     the spool the page's disk images live in — a directory beside
                           the binary by default, never under ui/ (#234)
 

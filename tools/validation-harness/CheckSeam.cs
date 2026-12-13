@@ -21,6 +21,7 @@ using System.Text.Json;
 using TheST.Emulator.Host;
 using TheST.Emulator.Seam;
 using TheST.Emulator.View;
+using TheST.Machine;
 
 namespace TheST.Harness;
 
@@ -176,10 +177,15 @@ internal static class SeamChecks
             Check(width == 750 && height == 556 && sourceWidth == 750 && zoom == 1,
                 "the page's 1920 × 1080 hello answers the colour window at Z 1 — 750 × 556 from 750 × 278",
                 $"{width} × {height}, source {sourceWidth}, Z {zoom}");
+            // #279: the period rides the geometry, because the page's frame cell is a percentage of it and
+            // the raster is what decides it — the answer used to omit the field, so the page's `?? 20.032`
+            // fallback was always taken and the SM124's cell read 43 % high.
+            double period = root.GetProperty("framePeriodMs").GetDouble();
             Check(root.GetProperty("rowRepeat").GetInt32() == 2
-                  && root.GetProperty("raster").GetString() == "colour",
-                "the answer names the raster and its repeat — the page asserts the format it is drawing",
-                $"{root.GetProperty("raster")} ×{root.GetProperty("rowRepeat")}");
+                  && root.GetProperty("raster").GetString() == "colour"
+                  && Math.Abs(period - 20.032) < 0.001,
+                "the answer names the raster, its repeat and the raster's own period — the page asserts the format it is drawing",
+                $"{root.GetProperty("raster")} ×{root.GetProperty("rowRepeat")}, {period} ms a frame");
         }
 
         string? status = AnswerValue(decoded, "projection-answer", "status");
@@ -196,7 +202,47 @@ internal static class SeamChecks
                   && root.GetProperty("power").GetString() == "on",
                 "the status answer carries the backend's own period, the tube and the power state",
                 $"{root.GetProperty("framePeriodMs")} ms, {root.GetProperty("monitor")}, {root.GetProperty("power")}");
+
+            // #254: the part's own answer, on the wire. A session that has run no frame yet answers
+            // `running` — a machine just powered on is in its reset sequence, and nothing has stopped it —
+            // and the three words are the only ones this field can carry, because `ActivityName` has one
+            // table and `CpuActivityRule` three arms.
+            string? cpu = root.TryGetProperty("cpu", out JsonElement cpuElement) ? cpuElement.GetString() : null;
+            Check(cpu is "running" or "stopped" or "stuck",
+                "the status answer names what the CPU is doing — one of the machine's three answers, never a guess",
+                $"{cpu ?? "absent"} (the field the page used to derive from `pictureFrame` climbing)");
         }
+
+        // ---- the three answers, as one rule -------------------------------------------------
+        // The rule is the *machine's* (CpuActivityRule): the counter first, the latches second. Graded here
+        // beside the wire because the two halves are one claim — the page reads a word this rule can produce
+        // — and because the state #278 reproduced is only distinguishable from an idle guest by this order:
+        // its `STOP` latch was set, and only the counter could say it had retired nothing since.
+        Console.WriteLine("the CPU's three answers — #254: the counter first, the latches second");
+
+        Check(CpuActivityRule.Of(retiredSomething: true, stopped: true, halted: false) == CpuActivity.Stopped,
+            "a guest that retired an instruction and is parked in STOP at the frame's end is `stopped` — the idle desktop",
+            "1 instruction retired, STOP held: stopped");
+
+        Check(CpuActivityRule.Of(retiredSomething: true, stopped: false, halted: true) == CpuActivity.Stopped,
+            "the HALT pin reads `stopped` too, once the window shows the part alive — it is held, not mid-instruction",
+            "1 instruction retired, HALT held: stopped");
+
+        Check(CpuActivityRule.Of(retiredSomething: true, stopped: false, halted: false) == CpuActivity.Running,
+            "one retired instruction and no latch is `running` — the counter alone can carry the answer",
+            "1 instruction retired, no latch: running");
+
+        Check(CpuActivityRule.Of(retiredSomething: false, stopped: false, halted: false) == CpuActivity.Stuck,
+            "no instruction over the window and no latch is `stuck` — a part inside an access that never completed",
+            "0 instructions, no latch: stuck");
+
+        Check(CpuActivityRule.Of(retiredSomething: false, stopped: true, halted: false) == CpuActivity.Stuck,
+            "a STOP latch does not excuse a window with no instruction — that is $e0080c before #278, exactly",
+            "0 instructions, STOP held: stuck");
+
+        Check(CpuActivityRule.Of(retiredSomething: false, stopped: false, halted: true) == CpuActivity.Stuck,
+            "the HALT pin with nothing retired is `stuck` — the part has not executed since before the window",
+            "0 instructions, HALT held: stuck");
 
         SeamText? refusal = FirstAnswer(decoded, "projection-answer", "no-such-panel");
         Check(refusal is { Error: not null },

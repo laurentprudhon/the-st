@@ -286,6 +286,9 @@ internal static class Program
             case "check-spool":
                 return SpoolChecks.Run();
 
+            case "check-tone":
+                return ToneChecks.Run(args[1..]);
+
             case "make-disk":
                 return MakeDiskCommand.Run(args[1..]);
 
@@ -486,6 +489,9 @@ internal static class Program
                                                  its three refusals, `store` / `disk-insert` /
                                                  `disk-eject`, and a guest's sector written through
                                                  the FDC landing in the spool — with no answer
+              check-tone IMAGE                   #252: the boot sector's $1234 door, the guest's PSG
+                                                 writes read back off the chip, and the committed
+                                                 block's square wave — the period, not the amplitude
                                                  carrying a host path
               make-disk PATH [--tracks N] [--sides N] [--sectors N]
                                                  #125: a fresh ST-format .st from the layout's own table —
