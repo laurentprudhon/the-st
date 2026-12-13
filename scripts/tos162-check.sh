@@ -52,7 +52,9 @@ root=$(cd "$(dirname "$0")/.." && pwd)
 cd "$root" || exit 1
 
 # ---- the bar, in one place. A re-bless edits these constants and nothing else. ---------------
-# Blessed 2026-12-13 (#294, `boot` Debug, 1 400 frames, measured on the landing tree). The two
+# Blessed 2026-12-13 (#294, `boot` Debug, 1 400 frames, measured on the tree after #291's landing was
+# merged in — the fold and the TOS pair both re-cut there, because a sibling's machine change moves
+# every record the guest's boot makes). The two
 # systems' desktops are not at the same frame and that is the point of the pair: EmuTOS's AES hands
 # the screen over at 789 and TOS's at 759, and each image's own paint follows its own start-up
 # (EmuTOS's 241 frames of floppy timeouts, TOS's three probes of `A:`).
@@ -63,19 +65,19 @@ cd "$root" || exit 1
 # 138 frames; design/validation.md's L1 row carries the 1.4269 harness frames a VBL the SM124 runs
 # at) — EmuTOS's own mono boot reds the same two rows on every tree, so a mono TOS row would add a
 # red that says nothing about TOS.
-EXPECT_EMUTOS_DIGEST=a92b5f47
-EXPECT_EMUTOS_STREAM=53ce4ce5
+EXPECT_EMUTOS_DIGEST=2eb7e7e2
+EXPECT_EMUTOS_STREAM=5c84df90
 EXPECT_EMUTOS_DESKTOP=789
 
 EXPECT_UK_DESKTOP=759
 EXPECT_UK_PAINT=835
-EXPECT_UK_DIGEST=4a4da417
-EXPECT_UK_STREAM=92fd156e
+EXPECT_UK_DIGEST=51808e68
+EXPECT_UK_STREAM=344c033b
 
 EXPECT_FR_DESKTOP=759
 EXPECT_FR_PAINT=837
-EXPECT_FR_DIGEST=560e8ba5
-EXPECT_FR_STREAM=01928e82
+EXPECT_FR_DIGEST=2c16822c
+EXPECT_FR_STREAM=1f7df37a
 
 FRAMES=1400
 
