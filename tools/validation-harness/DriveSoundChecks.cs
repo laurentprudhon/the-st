@@ -13,7 +13,8 @@
 //   4. an empty drive has no spindle to hear, and a disk on its chuck starts one (#305);
 //   5. two drives are two voices;
 //   6. the seam carries them as text — `drive-sound` with `{drive, kind, tracks}`, round-tripped;
-//   7. a session that ends powered off — the wire's last word is `motor-on`, so the page's quiet has to
+//   7. a boot, heard — an empty drive still speaks (#306);
+//   8. a session that ends powered off — the wire's last word is `motor-on`, so the page's quiet has to
 //      come from the machine's state and not from an event (#274).
 //
 // No machine, no clock, no image, no audio device: the Emulator's own types. The machine's half of #274's
@@ -24,6 +25,8 @@
 using System.Collections.Immutable;
 using TheST.Emulator.Audio;
 using TheST.Emulator.Host;
+using TheST.Emulator.View;
+using TheST.Machine.Chips;
 using TheST.Emulator.Seam;
 
 namespace TheST.Harness;
@@ -44,6 +47,7 @@ internal static class DriveSoundChecks
         AnEmptyDriveHasNoSpindleToHear();
         TwoDrivesTwoVoices();
         TheSeamCarriesThem();
+        ABootIsHeard();
         ASessionThatEndsPoweredOff();
 
         Console.WriteLine();
@@ -199,7 +203,93 @@ internal static class DriveSoundChecks
             SeamCodec.Encode(back));
     }
 
-    // ---- 7. a session that ends powered off ---------------------------------------------------------
+    // ---- 8. a boot, heard ---------------------------------------------------------------------------
+
+    static void ABootIsHeard()
+    {
+        Console.WriteLine("a boot, heard — an empty drive still speaks, and no boot says `insert` (#306)");
+
+        var emutos = BootSounds("roms/emutos-1.4/etos256uk.img", frames: 1200);
+        var pair = emutos.Where(name => !name.StartsWith("B:", StringComparison.Ordinal)).ToList();
+        Check(pair.Count == 2 && pair[0] == "motor-on" && pair[1] == "motor-off",
+            "EmuTOS's disk-less boot gives drive A one motor-on and one motor-off — the spindle's two edges",
+            pair.Count == 0 ? "no sound at all — the line never moved" : string.Join(", ", pair));
+        Check(emutos.All(name => name.EndsWith("motor-on", StringComparison.Ordinal)
+                                 || name.EndsWith("motor-off", StringComparison.Ordinal)),
+            "and nothing else: an empty drive has nothing to read, so the line's two edges are the whole of it",
+            string.Join(", ", emutos));
+
+        string tos = Environment.GetEnvironmentVariable("TOS162_DIR") is { Length: > 0 } directory
+            ? Path.Combine(directory, "tos162uk.rom")
+            : "/opt/data/cache/tos162/tos162uk.rom";
+        if (!File.Exists(tos))
+        {
+            Console.WriteLine($"   skip  TOS 1.62 — a user-supplied image (ADR 0010 §4); set TOS162_DIR to hear it ({tos})");
+        }
+        else
+        {
+            var sounds = BootSounds(tos, frames: 900);
+            Check(sounds.Count == 2 && sounds[0] == "motor-on" && sounds[1] == "motor-off",
+                "TOS 1.62's disk-less boot yields the same pair — sixty probes, and the line rises and falls",
+                sounds.Count == 0 ? "no sound at all — the line never moved" : string.Join(", ", sounds));
+        }
+
+        var loaded = BootSounds("roms/emutos-1.4/etos256uk.img", frames: 1100, mount: true);
+        Check(loaded.Contains("motor-on") && loaded.Contains("motor-off") && !loaded.Contains("insert"),
+            "a boot with a disk in it is the spindle's two edges and no insert — a disk at power-on is no clunk",
+            string.Join(", ", loaded));
+    }
+
+    /// <summary>
+    /// One detector fed from a machine's own frames — the boot instrument's loop: `Tick`, take the mailbox's
+    /// surface, observe both drives. The events are the page's (`drive-sound` messages), and this is the half
+    /// of #306 that only a running machine can answer.
+    /// </summary>
+    static List<string> BootSounds(string image, int frames, bool mount = false)
+    {
+        var heard = new List<string>();
+        using var host = new MachineHost();
+        host.PowerOn(File.ReadAllBytes(image), FrameMonitor.Colour);
+        if (mount)
+        {
+            host.Machine!.Disk.Drive(0).Insert(DiskMedia.Formatted(), 0);
+        }
+
+        var pixels = new byte[1_536 * 1_024];
+        var block = new short[8_192 * 2];
+        var detector = new DriveSoundDetector();
+        DriveSoundEvent[] into = new DriveSoundEvent[4];
+
+        for (int frame = 1; frame <= frames; frame++)
+        {
+            host.Tick();
+            if (!host.Mailbox.TryTake(pixels, block, out FrameSurface surface))
+            {
+                continue;
+            }
+
+            int a = detector.Observe(0, surface.Drive0, into);
+            for (int index = 0; index < a; index++)
+            {
+                heard.Add(into[index].Name);
+            }
+
+            int b = detector.Observe(1, surface.Drive1, into);
+            for (int index = 0; index < b; index++)
+            {
+                heard.Add($"B:{into[index].Name}");
+            }
+
+            if (heard.Contains("motor-off"))
+            {
+                break;        // the drop is the last thing a boot has to say
+            }
+        }
+
+        return heard;
+    }
+
+    // ---- 9. a session that ends powered off ---------------------------------------------------------
 
     static void ASessionThatEndsPoweredOff()
     {
