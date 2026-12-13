@@ -173,4 +173,52 @@ internal sealed class WorkloadDriver : Chip
         Exchanges++;
     }
 }
+
+/// <summary>
+/// A machine with the System Control Unit launched and a scripted bus — the bench every decode check
+/// drives (#136's MFP rows, #291's identity rows). One read or write a step, at a known instant.
+/// </summary>
+internal sealed class BusBench
+{
+    readonly List<WorkloadDriver.Step> _steps = [];
+    readonly WorkloadDriver _driver;
+    bool _launched;
+
+    internal BusBench()
+    {
+        Machine = new TheST.Machine.Machine();
+        _driver = new WorkloadDriver(Machine.Engine, _steps);
+        Machine.Engine.Add(_driver);
+        Machine.SystemControlUnit.Launch();
+
+        // The chips a bench's own reads reach have to be running: a read of `$FF8901` is Sound's register
+        // file, and an access whose chip never wakes leaves the driver's exchange unanswered — no answer, no
+        // record, and a row that indexes an empty `Answers` list (#291's first run hit exactly that).
+        Machine.Sound.Launch();
+    }
+
+    internal TheST.Machine.Machine Machine { get; }
+
+    internal WorkloadDriver Driver => _driver;
+
+    internal int Steps => _steps.Count;
+
+    /// <summary>A read; <paramref name="bytes"/> asks for the size bit clear at an even address.</summary>
+    internal void Read(long at, uint address, bool bytes = false) =>
+        _steps.Add(new WorkloadDriver.Step(at, WorkloadDriver.StepKind.Read, address, 0, bytes));
+
+    internal void Write(long at, uint address, ushort value, bool bytes = false) =>
+        _steps.Add(new WorkloadDriver.Step(at, WorkloadDriver.StepKind.Write, address, value, bytes));
+
+    internal void RunTo(long instant)
+    {
+        if (!_launched)
+        {
+            _driver.Launch();
+            _launched = true;
+        }
+
+        Machine.Engine.Run(instant);
+    }
+}
 #endif

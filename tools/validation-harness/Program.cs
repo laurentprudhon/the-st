@@ -148,6 +148,14 @@ internal static class Program
                 return 1;
 #endif
 
+            case "check-ste-identity":
+#if DEBUG
+                return SteIdentityChecks.Run();
+#else
+                Console.Error.WriteLine("check-ste-identity: the check drives the bus and reads the decode's faults — Debug only, with the rest of the harness's chip rows");
+                return 1;
+#endif
+
             case "check-sound":
 #if DEBUG
                 return PsgChecks.Run();
@@ -405,6 +413,10 @@ internal static class Program
               check-sound-boundary               #135: the memo's four registers, the count == top
                                                  equality and its held condition, the mid-frame top
                                                  write, and SINT's 480 ns record pair
+              check-ste-identity                 #291: the two `check_read_byte` probes TOS takes
+                                                 (`$FF8901` answers, `$FF8941` faults), the identity
+                                                 they decide (`has_microwire` 1), and every hole in
+                                                 `$FF8900-$FF89FF` as a bus error
               check-sound                        #157–#160: the YM2149 (the select and the sixteen
                                                  registers, the three tone counters, the noise LFSR,
                                                  the envelope's four shape bits, the ports and the

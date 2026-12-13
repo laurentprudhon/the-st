@@ -428,6 +428,18 @@ else
     bad "sound-boundary — see $stampdir/check-sound-boundary.log"
 fi
 
+# ---- the machine's identity (#291) ----------------------------------------------------------
+# EmuTOS's own probe: `check_read_byte($FF8901)` must complete and `check_read_byte($FF8941)` must
+# fault, or `has_microwire` is 0 and the BIOS never opens the LMC1992 — the mix stays at -80 dB
+# whatever a guest programs. The block decoded its whole 256-byte window and answered every byte, so
+# TOS took this STE for a Falcon. The rows read the two probes through the bus and then every hole in
+# `$FF8900-$FF89FF`: "one register too wide" is a claim about the window, not about one address.
+if harness Debug check-ste-identity | tee "$stampdir/check-ste-identity.log"; then
+    ok "ste-identity: $(grep -c '   ok ' "$stampdir/check-ste-identity.log") assertions"
+else
+    bad "ste-identity — see $stampdir/check-ste-identity.log"
+fi
+
 # ---- the sound path's three stages (#157, #158, #159) ---------------------------------------
 # The YM2149 as a part, its rows the datasheet's arithmetic: the sixteen registers and the select
 # held across accesses, the three tone counters' half-periods (TP x 128 ticks), the noise LFSR's
