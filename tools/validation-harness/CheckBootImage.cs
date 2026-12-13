@@ -277,11 +277,11 @@ internal static class BootImageChecks
         host.RunTicks(host.FrameTicks);
 
         BootImage tos = catalogue.Images[2];
-        (bool held, int differs) = SameRom(host.Machine!, tos.Rom!);
+        (bool held, int differs) = SameRom(host.Machine!, tos.Bytes!);
         Check(held && host.Machine!.Rom.MachineBytes[0] == 0x60 && host.Machine.Rom.MachineBytes[1] == 0x2E
               && host.Machine.Rom.MachineBytes[2] == 0x01 && host.Machine.Rom.MachineBytes[3] == 0x62,
             "the TOS 1.62 entry boots its own image — $602E0162 at the ROM's first word, every byte of the file",
-            held ? $"{tos.File}: {tos.Rom!.Length:N0} bytes identical" : $"first difference at ${0xE00000 + differs:X6}");
+            held ? $"{tos.File}: {tos.Bytes!.Length:N0} bytes identical" : $"first difference at ${0xE00000 + differs:X6}");
 
         Check(projections.Identity.Os == "TOS" && projections.Identity.OsVersion == "1.62",
             "and the identity cells say TOS 1.62 while the ROM says so",

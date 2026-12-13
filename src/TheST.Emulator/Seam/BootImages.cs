@@ -30,7 +30,7 @@ public sealed class BootImage
         Version = version;
         Language = language;
         File = file;
-        Rom = rom;
+        Bytes = rom;
         Reason = reason;
     }
 
@@ -50,13 +50,13 @@ public sealed class BootImage
     public string File { get; }
 
     /// <summary>The image's bytes, or <see langword="null"/> when the shell could not vouch for them.</summary>
-    public byte[]? Rom { get; }
+    public byte[]? Bytes { get; }
 
     /// <summary>Why this entry cannot be booted, or <see langword="null"/> when it can.</summary>
     public string? Reason { get; }
 
-    /// <summary>Whether <see cref="Rom"/> holds a verified image.</summary>
-    public bool Available => Rom is not null;
+    /// <summary>Whether <see cref="Bytes"/> holds a verified image.</summary>
+    public bool Available => Bytes is not null;
 
     /// <summary>An image the shell read and verified.</summary>
     public static BootImage Verified(string id, string os, string version, string language, string file, byte[] rom) =>
@@ -331,7 +331,7 @@ public sealed class BootImageCatalogue
                     continue;
                 }
 
-                found = BootImage.Verified(id, "TOS", "1.62", image.Language, Path.GetFileName(candidate), image.Rom);
+                found = BootImage.Verified(id, "TOS", "1.62", image.Language, Path.GetFileName(candidate), image.Bytes);
                 if (string.Equals(Path.GetFullPath(candidate), wanted, StringComparison.Ordinal))
                 {
                     current = id;

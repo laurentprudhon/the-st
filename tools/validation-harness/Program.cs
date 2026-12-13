@@ -66,8 +66,10 @@ internal static class Program
                 return 1;
 #endif
 
+#if DEBUG
             case "check-boot-image":
                 return BootImageChecks.Run(args[1..]);
+#endif
 
             case "check-host-reset":
 #if DEBUG

@@ -27,7 +27,7 @@ public sealed class TosImage
 {
     TosImage(byte[] rom, string id, string language, string provenance, string? warn, string digest, string policy, string? trimNote)
     {
-        Rom = rom;
+        Bytes = rom;
         Id = id;
         Language = language;
         Provenance = provenance;
@@ -38,7 +38,7 @@ public sealed class TosImage
     }
 
     /// <summary>The image's bytes, already trimmed when the trim rule applied.</summary>
-    public byte[] Rom { get; }
+    public byte[] Bytes { get; }
 
     /// <summary>The accept-list's own name for it (`1.62-uk-a`, `1.62-fr-trimmed`).</summary>
     public string Id { get; }

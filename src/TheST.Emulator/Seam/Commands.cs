@@ -397,7 +397,7 @@ public sealed class CommandSet
         }
 
         BootImage chosen = BootImages.Current!;
-        _image = chosen.Rom!;
+        _image = chosen.Bytes!;
         _projections.Describe(chosen);
         return CommandResult.Done(_projections.ImagesJson());
     }
