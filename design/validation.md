@@ -92,11 +92,12 @@ owner's own TOS image — the image never enters the tree (ADR 0010 §4) and the
 - **the identity** — `boot --tos PATH` verifies the image (the structural pre-filter, the trim rule,
   the hash, the country byte), prints the entry's language and provenance, and refuses everything
   else with the ADR's own sentence. A structurally perfect image nobody can vouch for is not booted.
-- **the readings** — TOS ships no `.sym` and none is vendored (§4.3), so the five addresses the rows
-  need come from `roms/tos-1.62-anchors.json`: the desktop's text (`_deskmain`), its paint
-  (`_evnt_multi`, the same symbol EmuTOS's paint uses), the IKBD's ring (`ikbdiorec`), the AES's
-  application id (`_gl_apid`) and the desktop's object tree (`_thedesk`), each with the linker map
-  and pinned commit (`th-otto/tos1x` `7c6680d`) they were read from.
+- **the readings** — TOS ships no `.sym` and none is vendored (§4.3), so the addresses the rows need
+  come from `roms/tos-1.62-anchors.json`: the desktop's text (`_deskmain`), its paint (`_evnt_multi`,
+  the same symbol EmuTOS's paint uses), the IKBD's ring (`ikbdiorec`), the AES's application id
+  (`_gl_apid`), the vbl queue's slot count (`_nvbls`), the desktop's object tree (`_thedesk`) and the
+  AES's `newdesk` block (`_gl_newdesk`), each with the linker map and pinned commit (`th-otto/tos1x`
+  `7c6680d`) they were read from.
 - **G6's application clause changes owner, and that is the systems' own difference.** EmuTOS's
   `_gl_apid` is the AES's id for the client it started and its desktop is one; TOS 1.62's desktop
   **is** the AES's own application inside the ROM, so `_gl_apid` stays 0 by construction (measured)

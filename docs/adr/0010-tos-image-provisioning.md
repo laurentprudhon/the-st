@@ -226,14 +226,14 @@ a proprietary ROM.
 | `roms/emutos-1.4-manifest.json` (new) | absent | the 18 PAL images, sizes and hashes |
 
 **Amended 2026-12-13 (#294).** §4.3 said "the emulator loads `<rom-basename>.sym` if the user puts one
-beside their image" and left the harness with nothing to read a TOS boot with. The gate needs five
+beside their image" and left the harness with nothing to read a TOS boot with. The gate needs seven
 addresses, and taking them from a `.sym` the project cannot ship and the owner does not have would
 make the row ungradeable on every machine but one. So:
 
 | File | Before | After |
 |---|---|---|
-| `roms/tos-1.62-anchors.json` (new) | absent | five addresses per accept-listed image, each with the `glue/tos162<lang>.map` and the pinned commit (`th-otto/tos1x` `7c6680d`) it was read from — **facts, no ROM bytes, no symbol table**; keyed by the image's SHA-256 |
-| §4.3 | "the maps stay out of the project entirely" | unchanged in force: no map, no `.sym` and no ROM byte is in the tree. What enters is a five-line citation — an address and the file it was read from — which is the same licence discipline the book applies to that tree (`file:line`, never vendored) |
+| `roms/tos-1.62-anchors.json` (new) | absent | seven addresses per accept-listed image, each with the `glue/tos162<lang>.map` and the pinned commit (`th-otto/tos1x` `7c6680d`) it was read from — **facts, no ROM bytes, no symbol table**; keyed by the image's SHA-256 |
+| §4.3 | "the maps stay out of the project entirely" | unchanged in force: no map, no `.sym` and no ROM byte is in the tree. What enters is a seven-line citation — an address and the file it was read from — which is the same licence discipline the book applies to that tree (`file:line`, never vendored) |
 
 The `.sym` loading on `<rom-basename>.sym` stays and is still the owner's option; the anchors file is
 what the *gate* reads, because a gate may not depend on a file that is not in the repository.
