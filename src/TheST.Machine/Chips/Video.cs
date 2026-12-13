@@ -38,9 +38,10 @@ public enum VideoMode
 /// The Video chip (design/video.md, ADR 0012): the shifter, the palette, the pixel counter and — the
 /// reason it is a real chip and not a stub — the two committed screens it writes a chunk at a time.
 ///
-/// Its work is driven by the System Control Unit's group delivery (one chunk per group in low res),
+/// Its work is driven by the System Control Unit's group delivery (four words a group, every mode),
 /// by the window's edges and by the beam: one wake per line row lays that row's border in the colour 0
-/// in force, and each group delivery paints the sixteen pixels the window asked for. It takes no
+/// in force, and each group delivery fills the shift path — the reload paints the mode's own pixels,
+/// sixteen in low res, thirty-two in medium, sixty-four in mono. It takes no
 /// <c>nextDeadline</c>: every iteration is ended by a subscription or by the line's own date, which is
 /// exactly the shape ADR 0008 §5 asks for.
 /// </summary>
@@ -92,7 +93,11 @@ public sealed class Video : Chip
     /// </summary>
     public const long FrameTicks = Ticks.Frame;
 
-    /// <summary>A low-res group's span: sixteen pixels, each two columns at the 16 MHz reference.</summary>
+    /// <summary>
+    /// A group's span in the colour buffer: 32 columns at the 16 MHz reference — sixteen low-res
+    /// pixels at two columns each, or thirty-two medium pixels at one. Mode-independent on purpose:
+    /// the group is four words whatever the mode, and the buffer's geometry is the raster's.
+    /// </summary>
     const int GroupColumns = 32;
 
     /// <summary>The window's fetched picture: 320 low-res pixels, 640 columns.</summary>
@@ -178,7 +183,43 @@ public sealed class Video : Chip
     /// </summary>
     readonly byte[] _shifter = new byte[0x26];
 
-    readonly ushort[] _words = new ushort[4];
+    // ---- the shifter's own state (research/gst-shifter-implementation.md §3.3–§3.4) --------------
+    // A group is a property of the buffer's depth, not of the display mode: the System Control Unit
+    // delivers one word per display window, every fourth word the buffer is copied into the shift
+    // path, and the mode decides only how many pixels those four words buy — and how the same 64-bit
+    // transfer is wired. So the state below is the part's, and the mode's numbers are read off it
+    // (`PixelsPerGroup`, `PixelTicks`) rather than the other way round.
+
+    /// <summary>
+    /// The sixteen-cell × four-row word buffer — the study's <b>IR</b>: each `LOAD` pushes one word in
+    /// at the top and discards the oldest, so after a group it holds that group's four words, oldest
+    /// at 0 (§3.3).
+    /// </summary>
+    readonly ushort[] _ir = new ushort[4];
+
+    /// <summary>
+    /// The four-stage `LOAD` shift register: a `1` enters on each load, so four loads fill it — the
+    /// reload's first condition (§3.4).
+    /// </summary>
+    int _loadStages;
+
+    /// <summary>
+    /// Pixel clocks since the last reload, saturating at the counter's wrap of sixteen — the reload's
+    /// second condition: "four loads **and** sixteen pixel clocks" (§3.4). A delivered group spans
+    /// 16, 32 or 64 clocks, so the counter has always wrapped by the time the fourth word lands, and
+    /// that is exactly why the same four words buy 16, 32 or 64 pixels. It is free-running at
+    /// power-on, hence the initial sixteen rather than zero.
+    /// </summary>
+    int _pixelsSinceReload = 16;
+
+    /// <summary>
+    /// The shift path — the study's <b>RR</b>: the four rows the last reload transferred, held until
+    /// the chunk's pixels are painted (the paint runs one delivery late, <see cref="FlushGroup"/>).
+    /// </summary>
+    readonly ushort[] _rr = new ushort[4];
+
+    /// <summary>The mode the held chunk was delivered in — its law is the one that was in force.</summary>
+    VideoMode _pendingMode = VideoMode.Low;
 
     long _groupSeq = long.MinValue;
 
@@ -310,6 +351,68 @@ public sealed class Video : Chip
     /// <summary>The fine-scroll offset the part holds, 0–15 px — a value, applied in the shift path (payload).</summary>
     public int PixelOffset => _shifter[0x24] & 0x0F;
 
+    // ---- the mode's law, read off the part's own structure (study §3.3–§3.5) ---------------------
+
+    /// <summary>
+    /// The clock mux's ladder (§3.5): the pixel clock is the only thing in the machine that changes
+    /// rate with the display mode — 8, 16 or 32 MHz, which is 4, 2 or 1 master ticks a pixel.
+    /// </summary>
+    static int PixelTicks(VideoMode mode) => mode switch
+    {
+        VideoMode.Medium => 2,
+        VideoMode.Mono => 1,
+        _ => 4
+    };
+
+    /// <summary>
+    /// How the mode wires the same four-word transfer into chains (§3.3): four independent 16-bit
+    /// shifts in low res (a 4-bit index), two 32-bit ones in medium (2 bits), one 64-bit one in mono
+    /// (1 bit). "The bits that no longer line up are masked away by the palette stage" — the index
+    /// width *is* that mask: a chain per plane, so medium reads words 0–1 and then 2–3, not four
+    /// planes at once.
+    /// </summary>
+    static int Chains(VideoMode mode) => mode switch
+    {
+        VideoMode.Medium => 2,
+        VideoMode.Mono => 1,
+        _ => 4
+    };
+
+    /// <summary>
+    /// The pixels those four words buy: sixteen per chain-word, and the four words are shared out
+    /// between the chains — 16 in low res, 32 in medium, 64 in mono (§4.1's table).
+    /// </summary>
+    static int PixelsPerGroup(VideoMode mode) => 16 * (4 / Chains(mode));
+
+    /// <summary>
+    /// One `LOAD`: the word enters the buffer at the top, the oldest falls out (§3.3), and a `1` walks
+    /// into the load register (§3.4).
+    /// </summary>
+    void Load(ushort word)
+    {
+        _ir[0] = _ir[1];
+        _ir[1] = _ir[2];
+        _ir[2] = _ir[3];
+        _ir[3] = word;
+
+        _loadStages = ((_loadStages << 1) | 1) & 0x0F;
+    }
+
+    /// <summary>Four loads **and** sixteen pixel clocks: both of the reload control's conditions (§3.4).</summary>
+    bool ReloadDue => _loadStages == 0x0F && _pixelsSinceReload >= 16;
+
+    /// <summary>
+    /// The reload: the four buffered words are transferred into the shift path — always four words,
+    /// 64 bits, whatever the mode (§3.3: "always after every 4 LOAD pulses, regardless of the
+    /// resolution") — and the load register and the counter start again.
+    /// </summary>
+    void Reload()
+    {
+        Array.Copy(_ir, _rr, 4);
+        _loadStages = 0;
+        _pixelsSinceReload = 0;
+    }
+
     /// <summary>
     /// The Shifter has **no reset pin** (<c>research/gst-shifter-implementation.md</c> §8: its only reset
     /// condition is <c>LOAD</c> and <c>CS</c> asserted together), so the board's <c>/RESET</c> never
@@ -348,11 +451,12 @@ public sealed class Video : Chip
     }
 
     /// <summary>
-    /// One group delivery. The chunk it *describes* is painted one delivery later: its sixteen pixels
-    /// are emitted every four ticks from this instant, so at this instant their palette is still in the
-    /// future (`design/video.md` §3's correction of 2026-12-06). Holding the chunk one delivery back is
-    /// what makes each pixel's own colour readable; the committed picture is exact either way, and the
-    /// only observer of the ~2 µs lag is a host reading the live raster mid-frame.
+    /// One group delivery. The chunk it *describes* is painted one delivery later: its pixels are
+    /// emitted at the mode's own clock from this instant (four ticks a pixel in low res, two in
+    /// medium), so at this instant their palette is still in the future (`design/video.md` §3's
+    /// correction of 2026-12-06). Holding the chunk one delivery back is what makes each pixel's own
+    /// colour readable; the committed picture is exact either way, and the only observer of the ~2 µs
+    /// lag is a host reading the live raster mid-frame.
     ///
     /// The chunk's column is arithmetic on the instant — column = (instant − `DE`'s release) ÷ a group
     /// — never a running accumulator, so the window's edges are where the beam says they are. The
@@ -449,12 +553,29 @@ public sealed class Video : Chip
 
         for (int word = 0; word < 4; word++)
         {
-            _words[word] = md[first + word].Value;
+            Load(md[first + word].Value);
         }
+
+        // four loads and sixteen pixel clocks: the reload. Its absence is a group that did not become
+        // pixels — the words stay in the buffer and the shift path keeps running out (§3.4). Under the
+        // System Control Unit's cadence this cannot happen (a group spans 16, 32 or 64 clocks); it is
+        // modelled because the AND is what decides, not a constant.
+        if (!ReloadDue)
+        {
+            if (lastOfPicture)
+            {
+                CommitPicture(instant);
+            }
+
+            return;
+        }
+
+        Reload();
 
         _pendingInstant = instant;
         _pendingLine = line;
         _pendingColumn = LeftBorderColumns + (group * GroupColumns);
+        _pendingMode = Mode;
         _pendingHeld = true;
 
         if (lastOfPicture)
@@ -465,10 +586,13 @@ public sealed class Video : Chip
     }
 
     /// <summary>
-    /// Paints the chunk the last delivery held: sixteen pixels, emitted at `instant + 4·p`, each taking
-    /// the palette word its own instant finds. The journal is replayed as a cursor, so a chunk with no
-    /// write in it — the whole of a GEM desktop, and every line of it — costs one comparison and then
-    /// the loop the per-chunk paint always ran.
+    /// Paints the chunk the last delivery held: the pixels of one reload, emitted at the mode's own
+    /// clock, each taking the palette word its own instant finds. The index is the four plane bits,
+    /// narrowed to as many as the mode has chains — four in low res, two in medium — which is the
+    /// palette stage's own mask over the four shift rows (study §3.3, §4.3).
+    /// The journal is replayed as a cursor, so a chunk with no write in it — the whole of a GEM
+    /// desktop, and every line of it — costs one comparison and then the loop the per-chunk paint
+    /// always ran.
     /// </summary>
     void FlushGroup()
     {
@@ -479,60 +603,80 @@ public sealed class Video : Chip
 
         _pendingHeld = false;
 
+        // the mode the chunk was delivered in: the law is the one that was in force, not whatever the
+        // guest may have written since
+        VideoMode mode = _pendingMode;
+        int chains = Chains(mode);
+        int pixels = PixelsPerGroup(mode);
+        int pixelTicks = PixelTicks(mode);
+        int columnStep = GroupColumns / pixels;   // two columns a pixel in low res, one in medium
+
         int at = (_pendingLine * ColourColumns) + _pendingColumn;
-        ushort[] words = _words;
+        ushort[] rows = _rr;
         ushort[] painted = _painted;
         long held = _pendingInstant;
+        bool replay = _journalCursor != _journalHead;
 
-        if (_journalCursor == _journalHead)
-        {
-            for (int pixel = 0; pixel < 16; pixel++)
-            {
-                int bit = 15 - pixel;
-                int colour =
-                    ((words[0] >> bit) & 1) |
-                    (((words[1] >> bit) & 1) << 1) |
-                    (((words[2] >> bit) & 1) << 2) |
-                    (((words[3] >> bit) & 1) << 3);
+        // One law, walked a chain-word at a time: the group's pixels are `4 / chains` halves of
+        // sixteen, each half read out of the four rows at one bit position. The rows are hoisted out
+        // of the pixel loop and the wrap keeps every read inside them; `index` is the palette stage's
+        // own narrowing (study §3.3 — "the bits that no longer line up are masked away"), so a medium
+        // half never lets the second plane-pair's rows contribute to its index.
+        int halves = 4 / chains;
+        int index = chains == 4 ? 0x0F : 0x03;
 
-                ushort rgb = Rotate(painted[colour]);
-                _colour[at + (pixel * 2)] = rgb;
-                _colour[at + (pixel * 2) + 1] = rgb;
-            }
-        }
-        else
+        for (int half = 0; half < halves; half++)
         {
-            for (int pixel = 0; pixel < 16; pixel++)
+            int word = half * chains;
+
+            ushort w0 = rows[word];
+            ushort w1 = rows[(word + 1) & 3];
+            ushort w2 = rows[(word + 2) & 3];
+            ushort w3 = rows[(word + 3) & 3];
+
+            int pixel = half * 16;
+            int column = at + (pixel * columnStep);
+
+            for (int bit = 15; bit >= 0; bit--, pixel++, column += columnStep)
             {
-                // every write whose instant is at or before this pixel's has applied to it — the value
-                // "applies from the next emitted pixel" (§4's table), so a write that lands exactly on
-                // a pixel instant is that pixel's
-                long pixelInstant = held + (pixel * 4);
-                while (_journalCursor < _journalHead)
+                if (replay)
                 {
-                    int slot = (int)(_journalCursor % PaletteJournalCapacity);
-                    if (_journalInstant[slot] > pixelInstant)
+                    // every write whose instant is at or before this pixel's has applied to it — the
+                    // value "applies from the next emitted pixel" (§4's table), so a write that lands
+                    // exactly on a pixel instant is that pixel's
+                    long pixelInstant = held + (pixel * pixelTicks);
+                    while (_journalCursor < _journalHead)
                     {
-                        break;
-                    }
+                        int slot = (int)(_journalCursor % PaletteJournalCapacity);
+                        if (_journalInstant[slot] > pixelInstant)
+                        {
+                            break;
+                        }
 
-                    painted[_journalIndex[slot]] = _journalValue[slot];
-                    _journalCursor++;
-                    PaletteWritesReplayed++;
+                        painted[_journalIndex[slot]] = _journalValue[slot];
+                        _journalCursor++;
+                        PaletteWritesReplayed++;
+                    }
                 }
 
-                int bit = 15 - pixel;
-                int colour =
-                    ((words[0] >> bit) & 1) |
-                    (((words[1] >> bit) & 1) << 1) |
-                    (((words[2] >> bit) & 1) << 2) |
-                    (((words[3] >> bit) & 1) << 3);
+                int colour = (((w0 >> bit) & 1)
+                              | (((w1 >> bit) & 1) << 1)
+                              | (((w2 >> bit) & 1) << 2)
+                              | (((w3 >> bit) & 1) << 3)) & index;
 
                 ushort rgb = Rotate(painted[colour]);
-                _colour[at + (pixel * 2)] = rgb;
-                _colour[at + (pixel * 2) + 1] = rgb;
+                _colour[column] = rgb;
+
+                if (columnStep == 2)
+                {
+                    _colour[column + 1] = rgb;   // a low-res pixel is two columns at the reference
+                }
             }
         }
+
+        // the pixel counter ran the chunk's clocks; saturating at its wrap of sixteen is what the
+        // reload's second condition reads
+        _pixelsSinceReload = Math.Min(16, _pixelsSinceReload + pixels);
 
         ChunkWrites++;
         GroupWrites++;
@@ -680,18 +824,35 @@ public sealed class Video : Chip
 
         for (int word = 0; word < 4; word++)
         {
-            _words[word] = md[first + word].Value;
+            Load(md[first + word].Value);
         }
 
+        if (!ReloadDue)
+        {
+            if (lastOfPicture)
+            {
+                CommitMonoPicture();
+            }
+
+            return;
+        }
+
+        Reload();
+
+        // one 64-bit chain in high res: word `pixel / 16`, bit 15 − (pixel % 16), and the index is
+        // its single low bit — the palette stage's mask over the four rows (study §3.3, §4.3)
         bool inverse = (_palette[0] & 1) != 0;
         int column = MonoPictureColumn + (group * pixels);
+        ushort[] rows = _rr;
 
         for (int pixel = 0; pixel < pixels; pixel++)
         {
             int bit = 15 - (pixel & 15);
-            bool on = ((_words[pixel >> 4] >> bit) & 1) != 0;
+            bool on = ((rows[pixel >> 4] >> bit) & 1) != 0;
             _mono[(row * MonoColumns) + column + pixel] = (on ^ inverse) ? MonoWhite : MonoBlack;
         }
+
+        _pixelsSinceReload = Math.Min(16, _pixelsSinceReload + pixels);
 
         ChunkWrites++;
         GroupWrites++;
