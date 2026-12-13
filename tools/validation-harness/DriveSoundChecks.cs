@@ -10,14 +10,15 @@
 //   1. the first frame says nothing — a page joining a session mid-seek hears no insert;
 //   2. the four transitions, in the order a listener hears them;
 //   3. a track that changes with the motor off makes no noise (the guest writing the register);
-//   4. an empty drive has no spindle to hear, and a disk on its chuck starts one (#305);
+//   4. an empty drive's carriage still clicks, and a disk on its chuck starts the spindle (#306);
 //   5. two drives are two voices;
 //   6. the seam carries them as text — `drive-sound` with `{drive, kind, tracks}`, round-tripped;
 //   7. a boot, heard — an empty drive still speaks (#306);
 //   8. a session that ends powered off — the wire's last word is `motor-on`, so the page's quiet has to
 //      come from the machine's state and not from an event (#274).
 //
-// No machine, no clock, no image, no audio device: the Emulator's own types. The machine's half of #274's
+// Rows 1-6 and 8 are the Emulator's own types; row 7 boots a machine (`MachineHost` + `Tick`), because a
+// boot's silence is a fact no fixture can hold. The machine's half of #274's
 // sentence — a powered-off machine publishes no frame at all, and a frame is the only thing that carries a
 // block — is `check-host-loop`'s (`TheDeadMachineIsSilent`), where the host that publishes it lives.
 // ============================================================================================
@@ -133,24 +134,31 @@ internal static class DriveSoundChecks
 
     static void AnEmptyDriveHasNoSpindleToHear()
     {
-        Console.WriteLine("an empty drive — no spindle to hear, and a disk on the chuck starts one (#305)");
+        Console.WriteLine("an empty drive — the carriage clicks, and a disk on the chuck starts the spindle (#306)");
 
         var detector = new DriveSoundDetector();
         DriveSoundEvent[] into = new DriveSoundEvent[4];
 
-        // The level the machine sends for an empty drive: `MO` is up — the WD1772 holds it, having no index
-        // pulses to count the drop in — and the drive turns nothing, which is what `MotorOn` answers and
-        // what both symptoms of #305 came from: the bar's lamp and the spindle's loop.
-        detector.Observe(0, new DriveMotion(Present: false, MotorOn: false, Track: 0), into);
-        int quiet = detector.Observe(0, new DriveMotion(Present: false, MotorOn: false, Track: 0), into);
-        Check(quiet == 0,
-            "an empty drive is silent — the sound follows the spindle, not the pin",
-            $"{quiet} event(s) over two frames with nothing in the drive");
+        // The level the machine sends for an empty drive the guest is probing: the pin is up and the drive is
+        // selected, so the spindle turns — and the stepper steps, because the head is merely unloaded (TEAC §3,
+        // no load solenoid). This is the noise the owner asked for: a real drive makes it with no disk in.
+        detector.Observe(0, new DriveMotion(Present: false, MotorOn: true, Track: 0), into);
+        int click = detector.Observe(0, new DriveMotion(Present: false, MotorOn: true, Track: 1), into);
+        Check(click == 1 && into[0].Kind == DriveSoundKind.Step,
+            "with nothing in the drive a track change still clicks — the stepper is the carriage's, not the medium's",
+            $"{click} event(s) for track 0 → 1 with no media");
 
-        int count = detector.Observe(0, new DriveMotion(Present: true, MotorOn: true, Track: 0), into);
-        Check(count == 2 && into[0].Kind == DriveSoundKind.Insert && into[1].Kind == DriveSoundKind.MotorOn,
-            "and a disk on that chuck is the lever's clunk and then the spindle — the level starts it, not an edge",
-            count == 0 ? "no event" : string.Join(", ", into.Take(count).Select(sound => sound.Name)));
+        int loaded = detector.Observe(0, new DriveMotion(Present: true, MotorOn: true, Track: 1), into);
+        Check(loaded == 1 && into[0].Kind == DriveSoundKind.Insert,
+            "and a disk on that chuck is the lever's clunk — the spindle was already turning, so it is no edge",
+            $"{loaded} event(s)");
+
+        var stopped = new DriveSoundDetector();
+        stopped.Observe(0, new DriveMotion(Present: false, MotorOn: false, Track: 5), into);
+        int quiet = stopped.Observe(0, new DriveMotion(Present: false, MotorOn: false, Track: 9), into);
+        Check(quiet == 0,
+            "a track change with the spindle stopped is still silent — a deselected drive does not move",
+            $"{quiet} event(s) for track 5 → 9 with the motor off");
     }
 
     // ---- 5. two drives ----------------------------------------------------------------------------
@@ -212,12 +220,11 @@ internal static class DriveSoundChecks
         var emutos = BootSounds("roms/emutos-1.4/etos256uk.img", frames: 1200);
         var pair = emutos.Where(name => !name.StartsWith("B:", StringComparison.Ordinal)).ToList();
         Check(pair.Count == 2 && pair[0] == "motor-on" && pair[1] == "motor-off",
-            "EmuTOS's disk-less boot gives drive A one motor-on and one motor-off — the spindle's two edges",
+            "EmuTOS's disk-less boot gives drive A one motor-on and one motor-off, and nothing else",
             pair.Count == 0 ? "no sound at all — the line never moved" : string.Join(", ", pair));
-        Check(emutos.All(name => name.EndsWith("motor-on", StringComparison.Ordinal)
-                                 || name.EndsWith("motor-off", StringComparison.Ordinal)),
-            "and nothing else: an empty drive has nothing to read, so the line's two edges are the whole of it",
-            string.Join(", ", emutos));
+        Check(!pair.Contains("step") && !pair.Contains("seek"),
+            "and no click: its Restore and Seek are to track 0 from track 0, so the carriage never moves",
+            string.Join(", ", pair));
 
         string tos = Environment.GetEnvironmentVariable("TOS162_DIR") is { Length: > 0 } directory
             ? Path.Combine(directory, "tos162uk.rom")
