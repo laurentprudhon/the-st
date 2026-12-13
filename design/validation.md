@@ -214,6 +214,17 @@ so they belong in the gate; they are specified here and built by the tickets of 
 > `check-geometry` (H3) and `check-seam` (H4), and `scripts/validate.sh` runs all four. The run loop's own
 > row — `check-host-loop`, §4's four sentences, the ticket's witness and not the contract's — runs beside them.
 >
+> **Note (2026-12-13, #295):** the page's operating-system selector has its own row,
+> `check-boot-image`, and `scripts/validate.sh` runs it beside the seam's. It grades three things: the
+> `images` projection's four entries with the sentence each unavailable one carries, the verb's three
+> refusals (while the machine is on — a start-up input, in the tube's own voice — an unknown id, and an
+> unverified file), and the witness that separates a selector from a label: after `boot-image` and
+> `power on` the machine's **ROM store** holds the chosen file byte for byte, a warm `reset` keeps it, and
+> the identity cells name it. It reads `Machine.Rom`, not `PeekByte` — the latter reads RAM only
+> (`Machine.cs:191`) and answers the boot's own shadow there, so a row written against it would grade a
+> memory that the selector never touched. Without `TOS162_DIR` the TOS half prints a documented skip; the
+> images are the owner's and can never be in the tree (ADR 0010 §4).
+>
 > **Note (2026-12-12, #234):** the fifth row landed as `check-spool` (H5), and `scripts/validate.sh` runs it
 > after #232's `check-input-post`. It boots no desktop: the machine is a synthetic ROM with vectors and a
 > program at `$100`, because the drive, the controller and the store are the whole subject.
