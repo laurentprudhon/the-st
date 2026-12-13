@@ -35,6 +35,7 @@ purest form: the *fixture* was the only evidence, and it was the model's own wor
 | `119bf56` | **the frame**: `Sound.ShiftedFrame()` takes the mask's bits in the order they leave and keeps the last eleven; `make-tone-disk.py` drops the LMC init; `check-tone` gains the diskless boot and asserts the guest writes no word; the three harness helpers that spoke the old convention are corrected |
 | `0c584f8` | **the bless**: four fold constants, two trace chains, with both parents' own boots quoted in the script's comment |
 | `e834cc2` | **the docs**: `design/sound-path.md` §5.1 (the word's shape), §7 (the page's holes), §8.2b (the crutch retired), `design/system-control-unit.md` (the decode's rule) |
+| `b26dc6f` | **the merge**: the sibling's `#266`–`#269` (`eaa105f`) landed mid-flight and its first slice moves the same boot (`WPRT` from the medium), so the pair was re-cut **on the merged tree** — `boot-scu-wakes` re-blessed, `check-mfp-trace` green unchanged, both bless blocks kept in the script's head |
 
 ## 3. The witnesses, before and after
 
@@ -44,12 +45,12 @@ purest form: the *fixture* was the only evidence, and it was the model's own wor
 | `check-tone` | 13 rows; the guest opened the LMC by hand (mask + six words); audible | **15 rows**; `microwire == 0` in the sector's own parse; a diskless boot has the LMC **open at frame 11** (volume 40, input 1, 6 transfers, 6 frames); the disk's tone is **17 crossings, 284.00 entries** (440.14 Hz), peak 6 845 |
 | `check-sound` | 112 rows, its Microwire rows speaking the model's word | **112 rows**, all green, speaking TOS's |
 | `check-controllers` | 64 | **64**, unmoved (the bench it owned moved out) |
-| colour fold | `a92b5f47… / 53ce4ce5…`, desktop 789 | **`732cbf2f… / 3d590c59…`**, desktop 789 |
-| mono fold | `c53961fa… / 2f53134c…`, desktop 780 | **`aae2d337… / 426f450d…`**, desktop 780 |
+| colour fold | `a92b5f47… / 53ce4ce5…`, desktop 789 | `732cbf2f… / 3d590c59…` on the branch alone; **`2eb7e7e2… / 5c84df90…`** landed (the merge, below) |
+| mono fold | `c53961fa… / 2f53134c…`, desktop 780 | `aae2d337… / 426f450d…` alone; **`12b7b7c3… / 1da03eae…`** landed |
 | instructions | 7 363 397 / 7 199 111 | 7 362 069 (−1 328) / 7 197 089 (−2 022) |
 | bus faults a boot | 15 / 15 | **16 / 16** — the probe, one fault |
-| `boot-scu-wakes` | 4 043 855, `ea296daa…` | **4 043 840**, `0042ca5e…` |
-| `boot-mfp-wakes` | 125 755, `f054d8ea…` | **125 783**, `191dbada…` |
+| `boot-scu-wakes` | 4 043 855, `ea296daa…` | 4 043 840, `0042ca5e…` alone; **4 043 840, `e0e0d511…`** landed |
+| `boot-mfp-wakes` | 125 755, `f054d8ea…` | 125 783, `191dbada…` alone; **green unchanged** when merged |
 
 **The sharpest proof** is the pair of numbers that separate the two defects: after the decode alone, TOS
 wrote **six Microwire words and the LMC landed zero frames** — the mixer was open (volume 40, input 1) and
@@ -116,6 +117,22 @@ the reading a session that stopped at the ticket's own sentence would have shipp
   work. `check-bus` unmoved (PASS).
 - **no fold is claimed to be unmoved**: the guest's path changed by design, and the work-counts say by how
   little (−1 328 and −2 022 instructions of 7.3 M).
+- **the merge re-cut the pair, and that is the record's last measurement.** `#266`–`#269` landed while
+  this branch was graded, and `#266` moves the same boot. Four 1400-frame Debug boots, each tree alone on
+  this host, desktops 789 and 780 throughout:
+
+  | tree | colour | mono | instructions | faults |
+  |---|---|---|---|---|
+  | `e6333c9` (both bases) | a92b5f47 / 53ce4ce5 | c53961fa / 2f53134c | 7 363 397 / 7 199 111 | 15 |
+  | this branch alone | 732cbf2f / 3d590c59 | aae2d337 / 426f450d | 7 362 069 / 7 197 089 | 16 |
+  | `eaa105f` (inbound) alone | 1b8b3dc6 / c2da858b | ef096f47 / 550459b7 | 7 363 397 / 7 199 111 | 15 |
+  | **merged** | **2eb7e7e2 / 5c84df90** | **12b7b7c3 / 1da03eae** | 7 362 069 / 7 197 089 | 16 |
+
+  The merged instruction count is this branch's — `#266` adds none, and its own bless block says so — and
+  the streams differ from both sides, which is what two independent record changes look like. The
+  conflicts were exactly the shared surface both landings edit (the shape script and the SCU chain) and
+  nothing else, and both bless comment blocks are kept side by side: each landing's readings are why the
+  constants moved, and the constants are the merged tree's.
 
 ## 7. What is next
 
