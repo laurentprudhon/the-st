@@ -263,6 +263,32 @@ internal static class DriveChecks
         Check(drive.IndexAt(DiskDrive.ReadyTicks + 6_400_000) == -1, "stopping the motor stops the index");
         Check(!drive.Ready(DiskDrive.ReadyTicks + 1), "and READY falls with it");
 
+        // #305 — the pin's latch and the spindle are two facts, and both of the ticket's symptoms are
+        // drawn from the second: `drive-views.drives[].motorOn` (the bar's lamp) and `DriveSoundDetector`'s
+        // `motor-on` edge (the spindle's loop). The WD1772 holds `MO` up on an empty drive — it times the
+        // drop in index pulses and there are none, which EmuTOS says in its own words and routes around
+        // with a five-second deselect (`bios/floppy.c`, "handling of drive deselection") — so the status
+        // byte's MOTORON is set while the drive turns nothing: TEAC §12.2(1), and the ruling
+        // `design/disk-path.md` §5 already carries (NoDisk = motor off, no index, READY false).
+        var empty = new Bench();
+        long onAt = empty.Now;
+        empty.Write(Floppy.CommandRegister, 0x0B, onAt);            // Restore, h = 1: the motor-on
+        long idleAt = onAt + 40_000;
+        empty.Run(idleAt);
+        byte status = (byte)empty.Fdc.Status(idleAt);
+        DriveSnapshot still = empty.Drive.Snapshot(idleAt);
+        Check((status & FdcStatus.MotorOn) != 0,
+            "an empty drive holds the chip's `MO` up — the status byte's MOTORON, which is what the guest reads",
+            $"status ${status:X2} at {idleAt} with no media");
+        Check(!still.MotorOn,
+            "but the spindle turns nothing: the drive's own level is off — that is the lamp and the sound",
+            $"MotorOn {still.MotorOn}, present {still.Present}");
+
+        empty.Drive.Insert(DiskMedia.Formatted(), idleAt);
+        Check(empty.Drive.Snapshot(idleAt + 1).MotorOn,
+            "and a disk put on that chuck starts the spindle with no new motor write — a level, not an edge",
+            $"MotorOn {empty.Drive.Snapshot(idleAt + 1).MotorOn} one tick after the insert");
+
         Console.WriteLine();
     }
 

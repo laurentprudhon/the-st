@@ -849,6 +849,47 @@ internal static class DiskChecks
             "and the spindle does not rotate: no index pulse exists to count",
             $"IP at the end = {disk.Drive(0).IndexAt(bench.Machine.Engine.MachineTime)}");
 
+        // #305 — one boolean, two symptoms: `drive-views.drives[].motorOn` (the bar's lamp) and
+        // `DriveSoundDetector`'s `motor-on` edge (the spindle's loop). The ticket's two candidates were a
+        // projection reading the wrong drive and a line with no date; the answer is neither: `MO` is the
+        // *cable's* (one pin to both connectors, so both drives carry the one level) and the level the
+        // lamp and the sound want is the **spindle's**, which is the line *and* a medium. The guest's own
+        // motor-on is the fixture: `$0B` (Restore, h = 1) raises `MO` and keeps it.
+        var lamps = new Bench();
+        lamps.Machine.Disk.Drive(1).Insert(DiskMedia.Formatted(), 0);   // a disk in B, A selected and empty
+        lamps
+            .MoveB(0x07, 0xFF8800)
+            .MoveB(0xFF, 0xFF8802)
+            .MoveB(0x0E, 0xFF8800)
+            .MoveB(0xBC, 0xFF8802)      // drive A selected
+            .MoveB(0x0B, 0xFF8604)      // Restore, h = 1 — the motor-on
+            .Stop();
+        lamps.Run(20_000);
+
+        long lit = lamps.Machine.Engine.MachineTime;
+        var line = lamps.Machine.Disk;
+        Check(line.Drive(1).Snapshot(lit).MotorOn,
+            "a disk in the drive that is not selected spins when `MO` goes up — the line is the cable's",
+            $"B motorOn {line.Drive(1).Snapshot(lit).MotorOn} at {lit}, selected {line.SelectedDrive}");
+
+        var mute = new Bench();
+        mute
+            .MoveB(0x07, 0xFF8800)
+            .MoveB(0xFF, 0xFF8802)
+            .MoveB(0x0E, 0xFF8800)
+            .MoveB(0xBC, 0xFF8802)
+            .MoveB(0x0B, 0xFF8604)
+            .Stop();
+        mute.Run(20_000);
+
+        long quiet = mute.Machine.Engine.MachineTime;
+        var emptyLine = mute.Machine.Disk;
+        byte chip = (byte)emptyLine.Fdc.Status(quiet);
+        Check(!emptyLine.Drive(0).Snapshot(quiet).MotorOn && !emptyLine.Drive(1).Snapshot(quiet).MotorOn
+              && (chip & FdcStatus.MotorOn) != 0,
+            "and with nothing in either connector both drives read off while the status byte still says MOTORON",
+            $"A {emptyLine.Drive(0).Snapshot(quiet).MotorOn}, B {emptyLine.Drive(1).Snapshot(quiet).MotorOn}, status ${chip:X2} at {quiet}");
+
         Console.WriteLine();
     }
 

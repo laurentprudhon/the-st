@@ -722,7 +722,20 @@ public sealed class Disk : Chip, IFdcSignals
 
         DiskDrive? Current => Selected >= 0 ? drives[Selected] : null;
 
-        public void Motor(long tick, bool on) => Current?.Motor(tick, on);
+        /// <summary>
+        /// <c>MO</c> is <b>the cable's</b>, not the selected drive's: one pin, 16, to both connectors,
+        /// so a drive spins whether or not the board has selected it — and both lamps are that one
+        /// level. Handing it to <c>Current</c> alone let the two drives' copies disagree (#305: the
+        /// bar read one lamp lit and the other dark on a machine with one line), and a motor stop that
+        /// landed while the select had moved left the other drive's copy up for ever.
+        /// </summary>
+        public void Motor(long tick, bool on)
+        {
+            foreach (DiskDrive drive in drives)
+            {
+                drive.Motor(tick, on);
+            }
+        }
 
         public void Select(long tick, bool selected) => _ = (tick, selected);
 

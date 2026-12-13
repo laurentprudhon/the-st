@@ -1541,6 +1541,24 @@ public sealed class Floppy : Chip
     /// <summary>
     /// The nine idle revolutions after a command whose <c>h</c> was clear. It is a date the idle loop
     /// sleeps on, so a command that arrives first cancels it by taking <c>_motorOffTick</c> away.
+    ///
+    /// <para>
+    /// <b>The date needs a revolution, and an empty drive has none.</b> That is the part's behaviour, not
+    /// an omission: the WD1772 counts index pulses to time the motor's drop, and a drive with no media
+    /// produces none — EmuTOS says so in its own words and routes around it (`bios/floppy.c`, "handling
+    /// of drive deselection": *"the FDC will automatically turn off the motor after 10 revolutions if the
+    /// device remains idle ... however, this method does not work when no diskette is present, since
+    /// there are no diskette revolutions to be detected"*), with its own five-second deselect timeout as
+    /// the fallback. So <c>_motor</c> — the chip's copy of the <c>MO</c> pin, and the status byte's
+    /// <c>MOTORON</c> bit the guest reads — legitimately stays up until a later command clears it.
+    /// </para>
+    ///
+    /// <para>
+    /// The <b>drive</b> is a different fact and the snapshot carries it (#305): a spindle with nothing on
+    /// its chuck does not turn (TEAC FD-235HF §12.2(1), `design/disk-path.md` §5's correction — <i>NoDisk</i>
+    /// is motor off, no index, <c>READY</c> false). So the lamp and the drive sound read
+    /// <see cref="DiskDrive.MotorOn"/>, which is the line <i>and</i> a medium, never this pin latch.
+    /// </para>
     /// </summary>
     void DropMotor(long at)
     {
