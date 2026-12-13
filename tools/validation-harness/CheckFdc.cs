@@ -717,6 +717,9 @@ internal static class FdcChecks
 
         public bool Track0 => Track <= 0;
 
+        /// <summary>The synthetic drive's medium is its track map: no map, no diskette.</summary>
+        public bool Present => TrackMap is not null;
+
         public bool WriteProtected { get; set; }
 
         public int TrackLength => TrackMap is null ? 0 : TrackBytes;
