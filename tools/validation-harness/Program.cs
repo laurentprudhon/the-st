@@ -94,6 +94,9 @@ internal static class Program
             case "check-drive":
                 return DriveChecks.Run();
 
+            case "check-disk-mediach":
+                return DiskMediachChecks.Run(args[1..]);
+
             case "check-write":
                 return WriteChecks.Run();
 
