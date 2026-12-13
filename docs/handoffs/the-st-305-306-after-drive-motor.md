@@ -63,6 +63,20 @@ dark the moment EmuTOS deselects.
 | `check-drive` / `check-disk` | 93 / 59, PASS | 93 / 59, PASS (three + two rows rewritten to the spindle) |
 | `check-disk-mediach` / `check-cadence` / `check-view` | PASS | PASS |
 
+**The two cadences the brief asks for (§4's A1/A2 witnesses), on the fixed tree:**
+
+```
+probe-disk … 2000 1200   EmuTOS, nothing mounted
+f   400 motor 1 sel  0      ← the pin rises when the guest starts probing the drive
+f  1100 motor 1 sel  0
+f  1200 motor 0 sel -1      ← and falls nine nominal revolutions after the last command
+
+probe-disk … 2000 900    TOS 1.62, nothing mounted
+f   300 cmds 11 motor 1 sel  0   ← the pin rises (was `motor 0` at every cadence — the silence)
+f   800 cmds 60 motor 1 sel  0
+f   900 cmds 60 motor 0 sel -1   ← sixty probes, and the line has both its edges
+```
+
 **A5's readings, quoted:**
 
 ```
