@@ -236,6 +236,13 @@ else
     bad "drive"
 fi
 
+# ---- a mount while the machine runs (#290) --------------------------------------------------
+if harness Debug check-disk-mediach | tee "$stampdir/check-disk-mediach.log"; then
+    ok "disk-mediach: $(grep -c '   ok ' "$stampdir/check-disk-mediach.log") assertions"
+else
+    bad "disk-mediach — see $stampdir/check-disk-mediach.log"
+fi
+
 # ---- the controller's write path (#124) ---------------------------------------------------
 step "write — Write Sector, Write Track, the gate, the splice, the refusals (#124)"
 if harness Debug check-write | tee "$stampdir/check-write.log"; then
