@@ -277,6 +277,23 @@ EXPECT_MAME_FILES=127
 # stays byte-identical is also what a subscriber that never fired would produce; those rows are what says it
 # fired. `design/emulator-limitations.md` §5.1's IKBD row carries the rulings (the receive side's clear is a
 # date one character past the edge, the clock RAM kept, `$F1` as the warm greeting).
+# Blessed **2026-12-13, on the owner's word** (#266): the empty drive's `WPRT`. EmuTOS's module comment is the
+# rule — bit 6 high means "no diskette **or** write-protected" — and the model answered it from the tab alone, so
+# an empty drive read `$04` and `flopvbl`'s latch could never set; `flop_mediach` answered MEDIANOCHANGE for
+# ever, which is the desktop's "drive A is empty" after a mount. `Floppy.CommandStatus` now composes bit 6 from
+# `Present`, and what the guest reads at boot moved with it — **both folds, in both tubes**, the guest's work
+# unmoved to the digit.
+#   colour  **1b8b3dc6… / c2da858b…**, desktop executed **789** (unmoved), 37 648.3 pops a frame (unmoved),
+#           26 427 560 batches (unmoved), 30 disk commands (unmoved)
+#   mono    **ef096f47… / 550459b7…**, desktop executed **780** (unmoved), 40 332.3 pops a frame (unmoved),
+#           30 882 100 batches (unmoved), 7 199 111 instructions (unmoved), 17 717 248 bus cycles (unmoved)
+# The witness golden moved too: `boot-scu-wakes.txt` 4 043 855 → **4 043 855** wakes — the count unmoved — top
+# rung `ea296daa…` → **`a7288361…`** (the ladder agreed to 25 frames and first moved at 50). The chain records
+# what the machine *answers*, so a corrected status byte is a moved rung with no instruction added.
+# What the movement is *not*: not the guest's work (pops, batches, disk commands, instructions and bus cycles
+# identical on both sides in both tubes), not the interrupt ladder (`check-mfp-trace` green), not the picture
+# (the desktop frame is 789 / 780 on both sides). The rows that carry the claim are `check-drive`'s ladder
+# (empty `$44`, disk `$04`, tab `$44` — measured red first) and `design/disk-drive-model.md` §5.3's chain.
 # Blessed **2026-12-12, on the owner's word** (#238, "bless the folds"): the IKBD's reset window is the boot
 # timer now, 502 000 cycles (`ikbd.c:108`, `:617`, `:637-651`), instead of the one-character window this tree
 # had inherited from §5.1. The greeting is the timer's own byte, so EmuTOS — which **waits** for `$F1` before it
@@ -292,12 +309,12 @@ EXPECT_MAME_FILES=127
 # latches on both sides of 62.75 ms, and a press inside the window refused and then reported as a make),
 # `check-input-view`'s window row, and `check-reset`'s IKBD row. `design/emulator-limitations.md` §7's K4 row
 # carries the ruling and §5.1's IKBD paragraph the reading.
-EXPECT_DIGEST=a92b5f47
-EXPECT_STREAM=53ce4ce5
+EXPECT_DIGEST=1b8b3dc6
+EXPECT_STREAM=c2da858b
 EXPECT_DESKTOP=789
 # The mono fold's bar: the SM124 tube, `boot --monitor mono`. Same shape, its own numbers.
-EXPECT_MONO_DIGEST=c53961fa
-EXPECT_MONO_STREAM=2f53134c
+EXPECT_MONO_DIGEST=ef096f47
+EXPECT_MONO_STREAM=550459b7
 EXPECT_MONO_DESKTOP=780
 G8_SLACK=0.3
 # The owner's word of 2026-12-09, on #87: "raise the G8 bar to 7 ms". That #87's run read 6.89 ms with its
