@@ -177,16 +177,21 @@ public sealed class DiskDrive : IDiskDrive
     // =========================================================================================
 
     /// <summary>
-    /// <c>MO</c> <i>and</i> a medium: the spindle's own level, which is what the drive's lamp and the drive
-    /// sound are — a motor line with nothing on its chuck turns nothing (TEAC FD-235HF §12.2(1);
-    /// <c>design/disk-path.md</c> §5's correction: <i>NoDisk</i> is motor off, no index, <c>READY</c>
-    /// false). The pin's own latch is <see cref="_motor"/> and stays the controller's: the WD1772 cannot
-    /// time a drop on a drive with no index pulses, so it holds <c>MO</c> — and its status byte's
-    /// <c>MOTORON</c> bit — up, which is what EmuTOS expects and deselects around (#305). A disk inserted
-    /// while <c>MO</c> is still asserted starts the spindle at once, because this is a level and not an
-    /// edge.
+    /// <c>MO</c> <i>and</i> this drive's <c>DS</c>: the <b>spindle's</b> own level, which is what the drive's
+    /// lamp, its rotor and the drive sound are. The chip's pin reaches both connectors (U301 pin 20 →
+    /// `J303` and `J306`), so the line is one; a drive that the board has not selected turns nothing and its
+    /// lamp is dark, whatever the pin says. The pin's own latch is <see cref="_motor"/> and stays the
+    /// controller's: `Fdc.Status`'s <c>MOTORON</c> bit is <i>that</i>, and it is what the guest polls
+    /// (EmuTOS's `flopvbl` keeps `motor_on = status & FDC_MOTORON` and picks its timeout with it).
+    ///
+    /// <para>
+    /// A2's rule — an interrupted or finished <c>h = 0</c> command dates the pin — is unaffected by this
+    /// predicate; the predicate is what makes EmuTOS's five-second deselect visible, `sel -1` reading
+    /// `motor 0` even on a machine whose pin is still high (#305's ruling, `design/disk-drive-model.md`'s
+    /// motor section).
+    /// </para>
     /// </summary>
-    public bool MotorOn => _motor && _media is not null;
+    public bool MotorOn => _motor && _select;
 
     public bool DriveSelect => _select;
 

@@ -238,6 +238,8 @@ readonly record struct DriveSnapshot(
     long LastIndexTick, long LastStepTick,
     ulong MediaVersion);
 
+// `MotorOn` is the **spindle**, not the pin: `MO ∧ DS`. See the note below the block.
+
 readonly record struct MediaDescriptor(
     int TrackCount, int MaxTrack, bool BeyondDocumentedDrive,
     int Sides, int Length, bool Blank, bool WriteProtected, bool HighDensity, ulong Version);
@@ -247,6 +249,18 @@ readonly record struct DriveView(
     TrackMap? CurrentTrack,
     MediaDescriptor Media);
 ```
+
+`derived` **`MotorOn` is the spindle, not the pin** (ruled 2026-12-13, #305/#306). The chip's `MO` is one net
+from U301 pin 20 to both connectors (`J303`'s 34-pin bus and the internal `J306` DIN,
+`design/board-inventory.md` §5), so every attached drive sees that line; what a drive *does* with it depends on
+its own `DS`. `DriveSnapshot.MotorOn` is therefore `MO ∧ DS` — the rotor, the lamp and the sound — while
+`Fdc.Status`'s `MOTORON` bit stays the pin, which is what a guest polls: EmuTOS's `flopvbl` latches it into
+`motor_on` and `flopcmd` picks `MOTORON_TIMEOUT` against `MOTOROFF_TIMEOUT` with it. The pin is asserted on a
+drive with no media (the chip has no index pulses to time its drop with — EmuTOS: *"this method does not work
+when no diskette is present"*), and the chip dates it nine **nominal** 200 ms revolutions after the last
+`h = 0` command or the force interrupt that ended it; EmuTOS's own five-second deselect then shows as
+`MotorOn` false with the pin still high. A disk-less boot therefore has one `motor-on` and one `motor-off`,
+which is the pair of edges the page's spindle loop needs.
 
 `derived` The invariants:
 

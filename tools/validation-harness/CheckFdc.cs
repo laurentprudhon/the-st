@@ -75,6 +75,7 @@ internal static class FdcChecks
         SelectsAreTheBoardS();
         StatusIsComputed();
         NoDiskDoesNotComplete();
+        EmptyDriveMotor();
 
         Console.WriteLine();
         Console.WriteLine(_failures == 0 ? "fdc PASS" : $"fdc FAIL — {_failures} assertion(s)");
@@ -522,6 +523,62 @@ internal static class FdcChecks
         Check(bench.Fdc.Running, "twenty revolutions later the command is still BUSY — no index, no timeout");
         Check(bench.Fdc.Interrupts == 0, "and no interrupt was invented");
         Check((bench.Fdc.Status(at + 20 * 6_400_000L) & FdcStatus.Busy) != 0, "BUSY is the status's bit 0");
+
+        Console.WriteLine();
+    }
+
+    // =========================================================================================
+    // K. The motor on an empty drive: the pin rises at once, and a force interrupt dates the drop.
+    // =========================================================================================
+    static void EmptyDriveMotor()
+    {
+        Console.WriteLine("an empty drive's motor — the pin rises at once, and the force interrupt dates the drop");
+
+        // **A1.** `h = 0` on a drive with no media: the chip asserts `MO` whatever is in the drive — it has
+        // no index to wait six revolutions for, and the wait's content *is* that index (EmuTOS's own note
+        // about the probe: "the attempt to detect it will leave the motor line on"). The command then stays
+        // BUSY, because a search with no index cannot count.
+        var bench = new Bench(_ => NoDisk);
+        long at = bench.CommandAt;
+        bench.Fdc.SelectDrive(at, true);
+        bench.Write(Floppy.TrackRegisterIndex, 0, at);
+        bench.Write(Floppy.SectorRegisterIndex, 1, at);
+        bench.Write(Floppy.CommandRegister, 0x80, at);          // Read Sector, h = 0
+
+        bench.Run(at + 1_000);
+        Check(bench.Drive.Spinning && bench.Drive.MotorOnTick == at,
+            "a cold h = 0 command raises the line at once — there is no six-revolution wait on a drive that cannot rotate",
+            $"spinning {bench.Drive.Spinning}, motor-on at {bench.Drive.MotorOnTick}, command at {at}");
+        Check((bench.Fdc.Status(at + 1_000) & FdcStatus.MotorOn) != 0,
+            "and the status byte's bit 7 reports it, which is what the guest polls");
+
+        // **A2.** The guest's timeout is a Force Interrupt (`flopcmd` writes `FDC_IRUPT` on every one), and
+        // that is where the nine idle revolutions start counting — on the chip's own 200 ms, because the
+        // drive has no period to offer.
+        long interrupt = at + 4 * Floppy.RevolutionTicks;
+        bench.Write(Floppy.CommandRegister, 0xD0, interrupt);
+        long drop = interrupt + Floppy.MotorOffRevolutions * Floppy.RevolutionTicks;
+        bench.Run(drop - 1_000);
+        Check(bench.Drive.Spinning && !bench.Fdc.Running,
+            "the force interrupt ends the command and leaves the line up for the nine revolutions it owes",
+            $"spinning {bench.Drive.Spinning}, running {bench.Fdc.Running} at {drop - 1_000}");
+        bench.Run(drop + 1);
+        Check(!bench.Drive.Spinning && Math.Abs(bench.Drive.MotorOffTick - drop) <= 2 * Floppy.ByteTicks,
+            "and the line falls nine nominal revolutions after the interrupt — the chip's clock, not a made-up 200 ms",
+            $"motor off at {bench.Drive.MotorOffTick:N0}, nine revolutions = {drop:N0}");
+
+        // `h = 1` says "do not drop the line", and a force interrupt terminates the command without touching
+        // the motor: EmuTOS relies on that (`motor_on` decides which timeout the next poll uses).
+        var keep = new Bench(_ => NoDisk);
+        long keepAt = keep.CommandAt;
+        keep.Fdc.SelectDrive(keepAt, true);
+        keep.Write(Floppy.CommandRegister, 0x08, keepAt);       // Restore, h = 1
+        keep.Run(keepAt + 1_000);
+        keep.Write(Floppy.CommandRegister, 0xD0, keepAt + 4 * Floppy.RevolutionTicks);
+        keep.Run(keepAt + 24 * Floppy.RevolutionTicks);
+        Check(keep.Drive.Spinning,
+            "with h = 1 the interrupt leaves the line exactly as it found it — twenty revolutions on",
+            $"spinning {keep.Drive.Spinning} at {keep.Engine.MachineTime}");
 
         Console.WriteLine();
     }
