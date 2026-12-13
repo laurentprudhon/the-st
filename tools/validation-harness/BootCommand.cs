@@ -70,6 +70,9 @@ internal static class BootCommand
         var peeks = new List<string>();
         var watchedNames = new List<string>();
         int clickX = -1, clickY = -1;
+        string? tosPath = null;
+        string tosPolicy = TosImage.DefaultPolicy;
+        string tosAnchors = TosImage.DefaultAnchors;
         TheST.Machine.Monitor monitor = TheST.Machine.Monitor.Colour;
 
         for (int index = 0; index < args.Length; index++)
@@ -272,6 +275,35 @@ internal static class BootCommand
                     directory = args[index];
                     break;
 
+                case "--tos":
+                    // ADR 0010 §4: the owner's own TOS 1.62 image, never fetched and never in the tree.
+                    // The accept-list is the identity; a file whose SHA-256 is not on it is refused.
+                    if (++index >= args.Length)
+                    {
+                        return Program.Unknown(args[index - 1]);
+                    }
+
+                    tosPath = args[index];
+                    break;
+
+                case "--tos-policy":
+                    if (++index >= args.Length)
+                    {
+                        return Program.Unknown(args[index - 1]);
+                    }
+
+                    tosPolicy = args[index];
+                    break;
+
+                case "--tos-anchors":
+                    if (++index >= args.Length)
+                    {
+                        return Program.Unknown(args[index - 1]);
+                    }
+
+                    tosAnchors = args[index];
+                    break;
+
                 default:
                     return Program.Unknown(args[index]);
             }
@@ -283,16 +315,57 @@ internal static class BootCommand
 
         Directory.CreateDirectory(directory);
 
-        byte[] rom = File.ReadAllBytes(image);
-        string digestOfImage = Convert.ToHexString(SHA256.HashData(rom)).ToLowerInvariant();
-        if (!ManifestAccepts(DefaultManifest, Path.GetFileName(image), digestOfImage))
+        byte[] rom;
+        string digestOfImage;
+        string symPath;
+        Dictionary<string, uint> symbols;
+        TosImage? tos = null;
+
+        if (tosPath is not null)
         {
-            Console.Error.WriteLine($"boot FAILED — {image} is not the image the manifest names (sha256 {digestOfImage})");
-            return 1;
+            // ---- a user-supplied TOS 1.62 (ADR 0010 §4) ------------------------------------------------
+            // Same instrument, a different identity: the accept-list replaces the manifest, and the
+            // image's own linker map replaces a `.sym` (TOS ships none and none is vendored). Every
+            // reading below — the desktop's frame, the VBL counters, the IKBD ring — is then the one
+            // the EmuTOS rows take, so the two operating systems are graded by one set of rules.
+            if (!TosImage.TryLoad(tosPath, tosPolicy, out tos, out string refusal) || tos is null)
+            {
+                Console.Error.WriteLine($"boot FAILED — {refusal}");
+                return 1;
+            }
+
+            rom = tos.Rom;
+            digestOfImage = tos.Digest;
+            symPath = $"{tosAnchors} (anchors for {tos.Id})";
+            if (!TosImage.TryReadAnchors(tos, tosAnchors, out symbols, out string anchorRefusal))
+            {
+                Console.Error.WriteLine($"boot FAILED — {anchorRefusal}");
+                return 1;
+            }
+
+            Console.WriteLine(
+                $"image     {Path.GetFileName(tosPath)}: TOS 1.62 {tos.Language} ({tos.Id}, {tos.Provenance}), "
+                + $"sha256 {tos.Digest[..16]}…"
+                + (tos.TrimNote is null ? string.Empty : $" — {tos.TrimNote}"));
+            if (tos.Warn is not null)
+            {
+                Console.WriteLine($"warning   {tos.Warn}");
+            }
+        }
+        else
+        {
+            rom = File.ReadAllBytes(image);
+            digestOfImage = Convert.ToHexString(SHA256.HashData(rom)).ToLowerInvariant();
+            if (!ManifestAccepts(DefaultManifest, Path.GetFileName(image), digestOfImage))
+            {
+                Console.Error.WriteLine($"boot FAILED — {image} is not the image the manifest names (sha256 {digestOfImage})");
+                return 1;
+            }
+
+            symPath = Path.ChangeExtension(image, ".sym");
+            symbols = ReadSymbols(symPath);
         }
 
-        string symPath = Path.ChangeExtension(image, ".sym");
-        Dictionary<string, uint> symbols = ReadSymbols(symPath);
         if (!symbols.TryGetValue("_deskstart", out uint desktopStart))
         {
             Console.Error.WriteLine($"boot FAILED — {symPath} carries no _deskstart");
@@ -308,6 +381,18 @@ internal static class BootCommand
         uint ringAddress = 0;
         if (typeText is not null)
         {
+            if (tos is not null)
+            {
+                // G9 reads the image's *own* tables (ADR 0017 §3.1), and `research/keyboard-layouts.json`
+                // holds EmuTOS's: the same host character can land on a different make code in TOS 1.62,
+                // and a row that borrowed EmuTOS's table would measure the table it borrowed. Refused by
+                // name rather than graded loosely; the TOS table is its own ticket.
+                Console.Error.WriteLine(
+                    "boot FAILED — --type with --tos needs TOS 1.62's own character→position table, which "
+                    + "research/keyboard-layouts.json does not carry yet (its entries are EmuTOS's images)");
+                return 1;
+            }
+
             if (!symbols.TryGetValue("_ikbdiorec", out ringAddress))
             {
                 Console.Error.WriteLine($"boot FAILED — {symPath} carries no _ikbdiorec (the read-back's address)");
@@ -1053,13 +1138,28 @@ internal static class BootCommand
         {
             long frclockAtEnd = machine.PeekLong(Frclock);
             long frclockAdvanced = frclockAtEnd - frclockAtDesktop;
-            bool apidNonZero = glApid != 0;
             bool pcSeenOnDesktop = desktopPcFrames > 0;
             bool frclockOk = Math.Abs(frclockAdvanced - framesOnDesktop) <= 1;
 
-            g6Green = apidNonZero && pcSeenOnDesktop && frclockOk;
+            // **The application clause changes owner on TOS, and the change is the systems' own.**
+            // EmuTOS's `_gl_apid` is the AES's id for the *client* it started, and its desktop is one:
+            // non-zero says the AES handed an application its id. TOS 1.62's desktop is not a client —
+            // it is the AES's own application inside the ROM, and `_gl_apid` stays 0 by construction
+            // (measured: `_gl_apid 00000000` beside `_thedesk 00012468`, `_gl_newdesk 000182f4` and 46
+            // of 141 sampled frames inside the desktop's text). The witness that the AES's desktop is
+            // running is then the desktop's own object tree: `_thedesk`, the pointer the desktop builds
+            // once it has created its object tree (a NULL there is a desktop that never got that far).
+            bool desktopRunning = tos is null
+                ? glApid != 0
+                : machine.PeekLong(symbols.TryGetValue("_thedesk", out uint thedesk) ? thedesk : 0xA7CC) != 0;
+
+            g6Green = desktopRunning && pcSeenOnDesktop && frclockOk;
             g6.Add($"  _frclock         advanced {frclockAdvanced} over {framesOnDesktop} frames on the desktop {(frclockOk ? "(±1: ok)" : "(MISMATCH)")}");
-            g6.Add($"  _gl_apid         {glApid:x8} {(apidNonZero ? "(non-zero: ok)" : "(zero: MISMATCH)")}");
+            g6.Add(tos is null
+                ? $"  _gl_apid         {glApid:x8} {(desktopRunning ? "(non-zero: ok)" : "(zero: MISMATCH)")}"
+                : $"  _thedesk         {machine.PeekLong(symbols.TryGetValue("_thedesk", out uint tree) ? tree : 0xA7CC):x8} "
+                    + $"{(desktopRunning ? "(the desktop's object tree: ok)" : "(NULL: MISMATCH)")} — TOS's desktop is the AES's own, "
+                    + $"so its witness is its object tree and not an application id (_gl_apid {glApid:x8})");
             g6.Add($"  pc in desktop text  {desktopPcFrames} of {framesOnDesktop} frames sampled in [{desktopStart:x6}, {desktopStart + 0x20000:x6}) {(pcSeenOnDesktop ? "(ok)" : "(never: MISMATCH)")}");
             g6.Add($"  pc at the end    {machine.Cpu.PC:x6} (the AES event loop waits inside the BIOS's evnt_multi, so this need not be the desktop's own text)");
             g6.Add($"  _nvbls           {lastNvbls} (the vbl queue's slot count, ARRAY_SIZE(vbl_list) = 8 — reported, never a frame counter)");
@@ -1129,7 +1229,10 @@ internal static class BootCommand
         var state = new List<string>
         {
             "trace=machine",
-            $"image={Path.GetFileName(image)}",
+            $"image={(tos is null ? Path.GetFileName(image) : Path.GetFileName(tosPath))}",
+            $"tos={(tos is null ? "none" : tos.Id)}",
+            $"tos_language={(tos is null ? "none" : tos.Language)}",
+            $"tos_provenance={(tos is null ? "none" : tos.Provenance)}",
             $"sha256={digestOfImage}",
             $"frames_asked={frames.ToString(CultureInfo.InvariantCulture)}",
             $"frames_to_desktop={(desktopFrames < 0 ? "never" : desktopFrames.ToString(CultureInfo.InvariantCulture))}",
@@ -1302,7 +1405,10 @@ internal static class BootCommand
         {
             "The ST — validation harness, boot report",
             string.Empty,
-            $"image: {Path.GetFileName(image)} ({rom.Length.ToString("N0", CultureInfo.InvariantCulture)} bytes, sha256 {digestOfImage[..16]}…)",
+            $"image: {(tos is null ? Path.GetFileName(image) : Path.GetFileName(tosPath))}"
+                + (tos is null ? string.Empty : $" — TOS 1.62 {tos.Language}, {tos.Id}, {tos.Provenance}"
+                    + (tos.TrimNote is null ? string.Empty : $", {tos.TrimNote}"))
+                + $" ({rom.Length.ToString("N0", CultureInfo.InvariantCulture)} bytes, sha256 {digestOfImage[..16]}…)",
             $"frames: asked {frames}, reached the desktop at {(desktopFrames < 0 ? "never" : desktopFrames.ToString(CultureInfo.InvariantCulture))}",
             $"pc {machine.Cpu.PC:x6}  deskstart {desktopStart:x6}  _nvbls {lastNvbls}  _gl_apid {glApid:x8}",
             mounted is null
