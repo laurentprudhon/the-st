@@ -102,24 +102,36 @@ button:disabled, select:disabled { opacity: 0.4; cursor: default; }
 #command-bar .state[data-state="running"] { color: var(--ok); border-color: var(--ok); }
 #command-bar .state[data-state="paused"] { color: var(--accent); border-color: var(--accent); }
 
-/* ---- the case's three lenses (#268) -------------------------------------------------------- */
+/* ---- the case's lenses (#268) -------------------------------------------------------------- */
 
-.lamps {
-  display: inline-flex;
-  align-items: center;
-  gap: 6px;
-  padding-left: 8px;
-  border-left: 1px solid var(--line);
-}
-
+/* The case's lenses are horizontal slots about 4:1, not dots: measured on the owner's STE photo, where
+   the power lens sits on the keyboard's front lip at its left and each drive's lens sits beside the
+   drive it belongs to. Off is `--lamp-off`; the two lit colours are `:root`'s table. */
 .lamp {
-  width: 9px;
-  height: 9px;
-  border-radius: 50%;
+  display: inline-block;
+  flex: 0 0 auto;
+  width: 16px;
+  height: 4px;
+  border-radius: 1px;
   background: var(--lamp-off);
   border: 1px solid var(--line);
   transition: background-color 90ms linear, box-shadow 90ms linear;
 }
+
+/* the front lip: the power lens at the keyboard's bottom left, where the case carries it */
+.lip {
+  display: flex;
+  justify-content: flex-start;
+  padding-top: 6px;
+}
+
+/* a drive's lens, just left of that drive's selector */
+.insert-row {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+.insert-row select { width: auto; flex: 1 1 auto; min-width: 0; }
 
 /* The lit colours are the case's, and each is one of `:root`'s three lines. */
 .lamp.on[data-lamp="power"] { background: var(--lamp-power); border-color: var(--lamp-power); box-shadow: 0 0 6px var(--lamp-power); }
