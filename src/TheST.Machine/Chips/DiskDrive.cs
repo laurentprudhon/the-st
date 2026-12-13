@@ -176,7 +176,17 @@ public sealed class DiskDrive : IDiskDrive
     // `Index` and `WriteGate` as methods, so the fields carry the distinct names below).
     // =========================================================================================
 
-    public bool MotorOn => _motor;
+    /// <summary>
+    /// <c>MO</c> <i>and</i> a medium: the spindle's own level, which is what the drive's lamp and the drive
+    /// sound are — a motor line with nothing on its chuck turns nothing (TEAC FD-235HF §12.2(1);
+    /// <c>design/disk-path.md</c> §5's correction: <i>NoDisk</i> is motor off, no index, <c>READY</c>
+    /// false). The pin's own latch is <see cref="_motor"/> and stays the controller's: the WD1772 cannot
+    /// time a drop on a drive with no index pulses, so it holds <c>MO</c> — and its status byte's
+    /// <c>MOTORON</c> bit — up, which is what EmuTOS expects and deselects around (#305). A disk inserted
+    /// while <c>MO</c> is still asserted starts the spindle at once, because this is a level and not an
+    /// edge.
+    /// </summary>
+    public bool MotorOn => _motor && _media is not null;
 
     public bool DriveSelect => _select;
 
@@ -617,7 +627,7 @@ public sealed class DiskDrive : IDiskDrive
             Tick: now,
             Present: Present,
             WriteProtected: WriteProtected,
-            MotorOn: _motor,
+            MotorOn: MotorOn,
             Ready: Ready(now),
             Track: _track,
             Side: _side ? 1 : 0,

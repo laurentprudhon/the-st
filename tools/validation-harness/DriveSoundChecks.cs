@@ -10,9 +10,10 @@
 //   1. the first frame says nothing — a page joining a session mid-seek hears no insert;
 //   2. the four transitions, in the order a listener hears them;
 //   3. a track that changes with the motor off makes no noise (the guest writing the register);
-//   4. two drives are two voices;
-//   5. the seam carries them as text — `drive-sound` with `{drive, kind, tracks}`, round-tripped;
-//   6. a session that ends powered off — the wire's last word is `motor-on`, so the page's quiet has to
+//   4. an empty drive has no spindle to hear, and a disk on its chuck starts one (#305);
+//   5. two drives are two voices;
+//   6. the seam carries them as text — `drive-sound` with `{drive, kind, tracks}`, round-tripped;
+//   7. a session that ends powered off — the wire's last word is `motor-on`, so the page's quiet has to
 //      come from the machine's state and not from an event (#274).
 //
 // No machine, no clock, no image, no audio device: the Emulator's own types. The machine's half of #274's
@@ -40,6 +41,7 @@ internal static class DriveSoundChecks
         TheFirstFrameIsSilent();
         TheFourTransitions();
         AMotorOffStepMakesNoNoise();
+        AnEmptyDriveHasNoSpindleToHear();
         TwoDrivesTwoVoices();
         TheSeamCarriesThem();
         ASessionThatEndsPoweredOff();
@@ -123,7 +125,31 @@ internal static class DriveSoundChecks
             $"{count} event(s) for track 3 → 9 with the motor off");
     }
 
-    // ---- 4. two drives ----------------------------------------------------------------------------
+    // ---- 4. an empty drive -------------------------------------------------------------------------
+
+    static void AnEmptyDriveHasNoSpindleToHear()
+    {
+        Console.WriteLine("an empty drive — no spindle to hear, and a disk on the chuck starts one (#305)");
+
+        var detector = new DriveSoundDetector();
+        DriveSoundEvent[] into = new DriveSoundEvent[4];
+
+        // The level the machine sends for an empty drive: `MO` is up — the WD1772 holds it, having no index
+        // pulses to count the drop in — and the drive turns nothing, which is what `MotorOn` answers and
+        // what both symptoms of #305 came from: the bar's lamp and the spindle's loop.
+        detector.Observe(0, new DriveMotion(Present: false, MotorOn: false, Track: 0), into);
+        int quiet = detector.Observe(0, new DriveMotion(Present: false, MotorOn: false, Track: 0), into);
+        Check(quiet == 0,
+            "an empty drive is silent — the sound follows the spindle, not the pin",
+            $"{quiet} event(s) over two frames with nothing in the drive");
+
+        int count = detector.Observe(0, new DriveMotion(Present: true, MotorOn: true, Track: 0), into);
+        Check(count == 2 && into[0].Kind == DriveSoundKind.Insert && into[1].Kind == DriveSoundKind.MotorOn,
+            "and a disk on that chuck is the lever's clunk and then the spindle — the level starts it, not an edge",
+            count == 0 ? "no event" : string.Join(", ", into.Take(count).Select(sound => sound.Name)));
+    }
+
+    // ---- 5. two drives ----------------------------------------------------------------------------
 
     static void TwoDrivesTwoVoices()
     {
@@ -145,7 +171,7 @@ internal static class DriveSoundChecks
             $"A: {drive0} event(s); B: {drive1} event(s), the last naming drive {into[0].Drive}");
     }
 
-    // ---- 5. the seam -------------------------------------------------------------------------------
+    // ---- 6. the seam -------------------------------------------------------------------------------
 
     static void TheSeamCarriesThem()
     {
@@ -173,7 +199,7 @@ internal static class DriveSoundChecks
             SeamCodec.Encode(back));
     }
 
-    // ---- 6. a session that ends powered off ---------------------------------------------------------
+    // ---- 7. a session that ends powered off ---------------------------------------------------------
 
     static void ASessionThatEndsPoweredOff()
     {

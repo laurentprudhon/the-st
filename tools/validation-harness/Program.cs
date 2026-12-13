@@ -105,6 +105,9 @@ internal static class Program
             case "probe-disk":
                 return DiskProbe.Run(args[1..]);
 
+            case "probe-frame":
+                return FrameProbe.Run(args[1..]);
+
             case "check-write":
                 return WriteChecks.Run();
 
@@ -528,6 +531,11 @@ internal static class Program
                                                  mounted through MachineHost, `host.Activity` and the
                                                  controller's counters every ten frames (an instrument,
                                                  not a gate row)
+              probe-frame [ROM] [FRAME-TO-SWITCH] [FRAMES-AFTER] [quiet]
+                                                 #315: the machine's committed frame and the page's
+                                                 model of it at the same frame number, through the
+                                                 wire's own rects, across a burst of pointer motion
+                                                 (an instrument, not a gate row)
               boot [--frames N] [--inject] [--out DIR] [--image PATH] [--trace] [--frame-out PATH]
                    [--screen-out PATH] [--click X Y] [--ring] [--keep-frames] [--type TEXT]
                    [--type-frame N] [--layouts PATH] [--floppy PATH] [--monitor colour|mono]
