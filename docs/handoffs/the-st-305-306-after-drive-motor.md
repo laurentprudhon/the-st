@@ -105,10 +105,13 @@ date itself, `Math.Abs(MotorOffTick − drop) ≤ 2 × ByteTicks`, so it cannot 
   eighth VBL and takes floppy 1 on the odd multiples of eight (`bios/floppy.c`), so with the pin up drive B's
   `MO ∧ DS` goes true for the microseconds of that sample. The row names both drives instead of demanding
   silence from the one the guest does not use.
-- **A blank disk boots nothing, so a boot does not click.** `DiskMedia.Formatted()` has no boot sector: EmuTOS
-  reads track 0, finds no valid sector and stops, so there is no seek and no step sound. The step and seek
-  sounds stay graded by `TheFourTransitions`' scripted motions; a boot-based step row would need a bootable
-  image in the tree, which is a different (and unruled) instrument.
+- **A blank disk boots nothing, so a boot does not click** — and neither does a *disk-less* boot, which corrects
+  this session's own first reading of #306. `DriveSoundDetector` gates `step`/`seek` on `MotorOn` alone now (the
+  carriage's noise follows the carriage: the head is merely unloaded with no disk, TEAC §3), but EmuTOS's only
+  Type I command on a disk-less boot is `flop_detect_drive`'s `flopcmd(FDC_RESTORE | FDC_HBIT …)` — a Restore on
+  a drive already at `TR00`, so the carriage never travels. The boot's sounds are exactly the two spindle edges;
+  the click is graded where a step happens (the detector rows), and a boot that clicks needs a guest with a reason
+  to leave track 0 — a bootable image or a mount after the boot, i.e. another ticket.
 - **#316's rows were rewritten, not deleted.** The pin/spindle contrast they encoded is the valuable half; only
   the predicate changed (`_media` → `_select`).
 
@@ -129,29 +132,29 @@ date itself, `Math.Abs(MotorOffTick − drop) ≤ 2 × ByteTicks`, so it cannot 
 
 ## 5. The bar as it now stands
 
-Stamped `00012bf` (branch `305-306-drive-motor`, working tree clean), reference host, both gates run alone:
+Stamped `9d63bbf` (branch `305-306-drive-motor`, working tree clean), reference host, both gates run alone:
 
-- `check-fdc` **66** rows, `check-drive-sound` **16**, `check-drive` 93, `check-disk` 59, `check-disk-mediach` 8,
+- `check-fdc` **66** rows, `check-drive-sound` **17**, `check-drive` 93, `check-disk` 59, `check-disk-mediach` 8,
   `check-spool`, `check-cadence` 35, `check-view` — all PASS.
-- `scripts/validate.sh` — **1 green tree with two red rows, both of them the moved fold and the box**: every
-  row passes except `L1: the mono boot reached the desktop at '929', not the 780 the fold is blessed at`
-  (the fold, below) and `G8: 7.14 ms a frame of 20.03 (budget 7.00, 6.62 on the desktop) — n 1254,
-  38 152.6 pops a frame`.
-- `scripts/cpu-shape-check.sh 7adcc87` — corpus **317 500 / 317 500** both columns (127 files) PASS;
-  interface PASS (`cpu-surface` frozen, comment-states 0, `gen.py` + both builds); **the folds FAIL because
-  they moved**, and that is the owner's re-bless:
+- `scripts/validate.sh` — **1 FAIL of 1 726 rows, and it is G8 on a loaded box**: `7.96 ms a frame of 20.03
+  (budget 7.00, 7.47 on the desktop) — n 1254, 38 152.6 pops a frame`. The mono `L1` row is green with its
+  window widened (700–1000, the desktop at 929).
+- `scripts/cpu-shape-check.sh 7adcc87` — corpus **317 500 / 317 500** both columns (127 files) **PASS**;
+  **folds PASS** (`6619156c… / c1df1cda…`, desktop executed 864); **mono fold PASS** (`c671fda0… / 715f81fa…`,
+  desktop executed 929); **interface PASS**. The re-bless is the owner's word of 2026-12-13, recorded in the
+  script with the pairs beside it:
 
-  | fold | blessed (`cb106e5`) | this tree |
+  | fold | blessed before | this tree (now the bar) |
   |---|---|---|
   | EmuTOS | `2eb7e7e2… / 5c84df90…`, desktop executed 789 | **`6619156c… / c1df1cda…`**, desktop executed **864** (857, sampled 869), **38 152.6** pops |
   | mono (SM124) | `12b7b7c3… / 1da03eae…`, desktop executed 780 | **`c671fda0… / 715f81fa…`**, desktop executed **929**, 8 377 923 instructions, **41 215.8** pops |
   | TOS 1.62 | `f5619352… / 85934b94…`, desktop 759 | **`1db321e6… / c57130bd…`**, desktop 759 |
 
-- **G8 is the host, not the change**: parent 7.19 / 7.08 / 7.31 against child 7.03 / 7.25 / 7.03, deltas
-  −0.11 / +0.18 / −0.15, **median −0.11 ms** — inside `parent + 0.3 ms` — and the desktop window is under
-  7.00 on both sides (6.62 / 6.57 / 6.61 vs 6.51 / 6.75 / 6.46). `pops_per_frame` differs by design here
-  (37 641.0 → 38 152.6): the guest really does more work, because it now sees `MOTORON` and polls with the
-  shorter timeout.
+- **G8 is the host, both times it was measured**: the first pair series read parent 7.19 / 7.08 / 7.31 against
+  child 7.03 / 7.25 / 7.03 (**median −0.11 ms**), the second — on a box my own gates had loaded — parent
+  7.87 / 7.95 / 8.04 against child 8.14 / 8.02 / 7.92 (**median +0.10 ms**). Both are inside `parent + 0.3 ms`,
+  and in the first the desktop window is under 7.00 on both sides (6.62 / 6.57 / 6.61 vs 6.51 / 6.75 / 6.46).
+  The absolute row is red because the parent is red.
 - **Why the folds move, in one sentence**: `MO` is bus-visible (`Fdc.Status` bit 7), so a pin that now rises
   changes `flopcmd`'s choice between `MOTORON_TIMEOUT` (1.5 s) and `MOTOROFF_TIMEOUT` (3.0 s), hence when its
   polls return, hence the guest's instruction count — and the desktop arrives 75 frames later on EmuTOS and
