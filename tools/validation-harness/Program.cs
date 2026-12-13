@@ -265,6 +265,9 @@ internal static class Program
             case "check-drive-sound":
                 return DriveSoundChecks.Run();
 
+            case "check-serve":
+                return ServeChecks.Run(args[1..]);
+
             case "check-host-loop":
                 return HostLoopChecks.Run(args[1..]);
 
