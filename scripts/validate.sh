@@ -639,6 +639,13 @@ fi
 # desktop, none touches the corpus, and none can move a fold — they are the Emulator's own types, and
 # `check-host-loop` and `check-seam` read EmuTOS only to have a guest that commits pictures.
 step "host-loop — one frame a tick at 20.032 / 14.028 ms, nothing while paused, nothing for a dead machine (#231, #274)"
+# ---- the shell's door: N pages mid-publish (#287) --------------------------------------------
+if harness Debug check-serve | tee "$stampdir/check-serve.log"; then
+    ok "serve: $(grep -c '   ok ' "$stampdir/check-serve.log") assertions"
+else
+    bad "serve — see $stampdir/check-serve.log"
+fi
+
 if harness Debug check-host-loop | tee "$stampdir/check-host-loop.log"; then
     ok "host-loop: $(grep -c '   ok ' "$stampdir/check-host-loop.log") assertions, both periods and the mailbox"
 else
