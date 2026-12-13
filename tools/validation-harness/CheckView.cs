@@ -1078,7 +1078,8 @@ internal static class ViewChecks
 
             foreach ((int function, int value) in frames)
             {
-                Machine.Sound.Page(0x22, (ushort)((2 << 9) | (function << 6) | value), true, at);
+                // the command in bits 11..1, the stop bit in bit 0 (`dmasound.c:157`, #291)
+                Machine.Sound.Page(0x22, (ushort)((((2 << 9) | (function << 6) | value) << 1) | 1), true, at);
                 at += 700;                                              // the transfer is 512 ticks: no overlap
             }
 

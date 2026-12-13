@@ -337,8 +337,10 @@ internal static class MicrowireChecks
         /// <summary>The mask, written while the link is idle — during a transfer it would abort one.</summary>
         internal void Mask(long at, int mask) => Write(at, 0xFF8924, mask);
 
-        /// <summary>A shift word: the write starts the transfer.</summary>
-        internal void Send(long at, int word) => Write(at, 0xFF8922, word);
+        /// <summary>One Microwire command: the register carries `(command << 1) | 1`, the stop bit in bit 0
+        /// that the mask clears and the command in bits 11..1 — TOS's own shape (`dmasound.c:157`, #291).
+        /// A word written as the bare command sat one bit low and the LMC decoded it as device 0.</summary>
+        internal void Send(long at, int command) => Write(at, 0xFF8922, ((command << 1) | 0x0001));
 
         internal ushort Answer(int ordinal) =>
             _driver.Answers.Count > ordinal ? _driver.Answers[ordinal] : (ushort)0;

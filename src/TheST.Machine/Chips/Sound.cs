@@ -1417,7 +1417,7 @@ public sealed class Sound : Chip
         if (!_mwLatched && instant >= _mwLatchedAt)
         {
             _mwLatched = true;
-            ApplyLmcFrame((ushort)(_mwWord & 0x7FF));
+            ApplyLmcFrame(ShiftedFrame());
         }
 
         if (instant >= _mwDoneAt)
@@ -1427,11 +1427,36 @@ public sealed class Sound : Chip
         }
     }
 
+    /// <summary>The mask's bits, MSB first, of which the last eleven are the frame the LMC latches.</summary>
+    ushort ShiftedFrame()
+    {
+        int frame = 0;
+
+        for (int bit = 15; bit >= 0; bit--)
+        {
+            if ((_mwMask & (1 << bit)) == 0)
+            {
+                continue;
+            }
+
+            frame = ((frame << 1) | ((_mwWord >> bit) & 1)) & 0x7FF;
+        }
+
+        return (ushort)frame;
+    }
+
     /// <summary>
-    /// The eleven bits the LMC takes: the last nine before ENABLE are the function and its value, and
-    /// the two before them select the device — `10` is the LMC1992 (`research/lmc1992-implementation.md`
-    /// §2). A frame for another device is ignored and counted; the two rear faders are latched and
-    /// heard by nothing, because only the front outputs reach the RCA jacks (§1).
+    /// The bits the LMC latches: those the mask shifts out, in the order they leave, of which **the last
+    /// eleven** are its frame and the rest are clocked past it.
+    /// <para>
+    /// **The register's bit 0 is the stop bit and never leaves** (the mask at <c>$0FFE</c> clears it), so
+    /// TOS writes <c>(command &lt;&lt; 1) | 1</c> and the command arrives at the LMC in bits 11..1 of the
+    /// register. Reading bits 0..10 instead — this chip did until #291 — put the stop bit where the
+    /// command's low bit belongs and dropped the device's top bit, so every frame TOS sent decoded as
+    /// device 0 and was ignored: the LMC stayed at -80 dB while the BIOS believed it had opened it.
+    /// The only guest that ever played a tone was one that spoke this chip's own wrong convention, which
+    /// is the trap that hides a shared mistake (a generator and its checker written together agree).
+    /// </para>
     /// </summary>
     void ApplyLmcFrame(ushort frame)
     {

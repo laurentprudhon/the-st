@@ -742,7 +742,9 @@ internal static class BlockChecks
 
             foreach ((int function, int value) in frames)
             {
-                Write(at, 0xFF8922, (2 << 9) | (function << 6) | value);
+                // TOS's own shape (`dmasound.c:157`): the command in bits 11..1 and the stop bit in bit 0,
+                // which the mask clears — a word written as the bare command is one bit short of the LMC (#291).
+                Write(at, 0xFF8922, (((2 << 9) | (function << 6) | value) << 1) | 0x0001);
                 at += 700;
             }
         }

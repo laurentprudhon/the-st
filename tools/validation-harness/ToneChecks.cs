@@ -47,6 +47,11 @@ internal static class ToneChecks
     const int BootFrames = 1200;
     const int ToneFrames = 6;
 
+    /// <summary>Frames a diskless boot is given to reach `lmc1992_init`: the probe runs inside the BIOS'
+    /// start-up, well before the desktop (which lands at 1 123 frames on this image), so a boot that has
+    /// not opened the mixer by here never will.</summary>
+    const int MixerFrames = 400;
+
     internal static int Run(string[] args)
     {
         _failures = 0;
@@ -79,6 +84,7 @@ internal static class ToneChecks
             return 1;
         }
 
+        TheMachineOpensItsMixer(File.ReadAllBytes(rom));
         TheTone(File.ReadAllBytes(image), File.ReadAllBytes(rom), period);
 
         Console.WriteLine();
@@ -169,9 +175,9 @@ internal static class ToneChecks
         // through the LMC1992, whose power-up volume is -80 dB: a tone nobody un-mutes is `peak 0`, and that is
         // silence for the mixer's reason rather than the chip's. The guest sets the mask and the six registers
         // `lmc1992_init` sets, so the row's tone is the chip's and not a TOS state's.
-        Check(maskWritten && microwire >= 7,
-            "and it opens the LMC1992 the way TOS does — the mask, then volume, both faders, both tone bands and the PSG's input",
-            microwire + " word write(s) to $FF8924/$FF8922, mask " + (maskWritten ? "set" : "MISSING"));
+        Check(microwire == 0 && !maskWritten,
+            "and the guest writes no Microwire word at all — the mixer it plays through is the machine's own (#291)",
+            microwire + " word write(s) to $FF8924/$FF8922, mask " + (maskWritten ? "set" : "untouched"));
 
         int period = writes.TryGetValue(0, out byte fine) && writes.TryGetValue(1, out byte coarse)
             ? ((coarse & 0x0F) << 8) | fine
@@ -193,11 +199,54 @@ internal static class ToneChecks
     }
 
     // =========================================================================================
-    // 2. The tone — the guest runs, and the block carries the period.
+    // 2. The machine opens its own mixer — no guest at all, and TOS's own `lmc1992_init` (#291).
+    // =========================================================================================
+    // The fact a real STE's boot has, and this model's did not: `detect_dmasound` reads $FF8901 (SCNTL,
+    // which answers) and $FF8941 (the Falcon's `gpx_data_port`, which must fault), so `has_microwire`
+    // is 1 and the BIOS opens the LMC1992 itself. Before #291's decode both reads answered, TOS took the
+    // machine for a Falcon, and the mix sat at -80 dB whatever a guest programmed.
+    static void TheMachineOpensItsMixer(byte[] rom)
+    {
+        Console.WriteLine("2. the machine's own mixer — an empty boot, and TOS's `lmc1992_init`");
+
+        var machine = new MachineModel(TheST.Machine.Monitor.Colour);
+        machine.LoadRom(rom);
+        machine.Start();
+        long frameTicks = TheST.Machine.Ticks.Frame;
+
+        int openAt = -1;
+        for (int frame = 1; frame <= MixerFrames; frame++)
+        {
+            machine.Engine.Run(frame * frameTicks);
+            if (machine.Sound.LmcVolume == 40 && machine.Sound.LmcPsgPasses)
+            {
+                openAt = frame;
+                break;
+            }
+        }
+
+        Check(openAt > 0,
+            "an empty boot ends with the LMC open — TOS probed this machine, found an STE, and programmed the mixer",
+            openAt > 0
+                ? "open at frame " + openAt + ": volume " + machine.Sound.LmcVolume + " (0 dB is 40), input "
+                  + machine.Sound.LmcInput + ", the PSG passes: " + machine.Sound.LmcPsgPasses
+                : "volume " + machine.Sound.LmcVolume + " (0 dB is 40), input " + machine.Sound.LmcInput
+                  + " after " + MixerFrames + " frames — `has_microwire` is still 0, so the mix stays at -80 dB");
+
+        Check(machine.Sound.MicrowireTransfers >= 6 && machine.Sound.LmcFrames >= 6,
+            "and the words are TOS's own — the volume, both faders, both tone bands and the PSG's input",
+            machine.Sound.MicrowireTransfers + " Microwire transfer(s), " + machine.Sound.LmcFrames
+            + " LMC frame(s), " + machine.Sound.MicrowireAborts + " abort(s)");
+
+        Console.WriteLine();
+    }
+
+    // =========================================================================================
+    // 3. The tone — the guest runs, and the block carries the period.
     // =========================================================================================
     static void TheTone(byte[] disk, byte[] rom, int period)
     {
-        Console.WriteLine("2. the tone — the guest runs, and the committed block's square wave");
+        Console.WriteLine("3. the tone — the guest runs, and the committed block's square wave");
 
         var machine = new MachineModel(TheST.Machine.Monitor.Colour);
         machine.LoadRom(rom);
@@ -262,10 +311,11 @@ internal static class ToneChecks
                 machine.Engine.Run((jumpedAt + frame) * frameTicks);
             }
 
-            Check(machine.Sound.LmcVolume == 40 && machine.Sound.LmcPsgPasses,
-                "the guest's own Microwire writes reached the LMC — 0 dB, and the PSG selected into the mix",
+            Check(machine.Sound.LmcVolume == 40 && machine.Sound.LmcPsgPasses && machine.Sound.LmcFrames >= 6,
+                "the machine's own boot opened the LMC — 0 dB and the PSG selected into the mix, with no Microwire word from the guest (#291)",
                 "volume " + machine.Sound.LmcVolume + " (0 dB is 40), input " + machine.Sound.LmcInput
-                + ", the PSG passes: " + machine.Sound.LmcPsgPasses);
+                + ", the PSG passes: " + machine.Sound.LmcPsgPasses + ", " + machine.Sound.LmcFrames
+                + " LMC frame(s) — TOS's own six, the sector's parse being zero word writes");
 
             Check(machine.Sound.Psg(0) == (period & 0xFF) && machine.Sound.Psg(1) == (period >> 8),
                 "the chip holds the guest's period — read back through the register file, not from the sector",
