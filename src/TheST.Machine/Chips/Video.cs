@@ -617,44 +617,60 @@ public sealed class Video : Chip
         long held = _pendingInstant;
         bool replay = _journalCursor != _journalHead;
 
-        for (int pixel = 0; pixel < pixels; pixel++)
+        // One law, walked a chain-word at a time: the group's pixels are `4 / chains` halves of
+        // sixteen, each half read out of the four rows at one bit position. The rows are hoisted out
+        // of the pixel loop and the wrap keeps every read inside them; `index` is the palette stage's
+        // own narrowing (study §3.3 — "the bits that no longer line up are masked away"), so a medium
+        // half never lets the second plane-pair's rows contribute to its index.
+        int halves = 4 / chains;
+        int index = chains == 4 ? 0x0F : 0x03;
+
+        for (int half = 0; half < halves; half++)
         {
-            if (replay)
-            {
-                // every write whose instant is at or before this pixel's has applied to it — the value
-                // "applies from the next emitted pixel" (§4's table), so a write that lands exactly on
-                // a pixel instant is that pixel's
-                long pixelInstant = held + (pixel * pixelTicks);
-                while (_journalCursor < _journalHead)
-                {
-                    int slot = (int)(_journalCursor % PaletteJournalCapacity);
-                    if (_journalInstant[slot] > pixelInstant)
-                    {
-                        break;
-                    }
+            int word = half * chains;
 
-                    painted[_journalIndex[slot]] = _journalValue[slot];
-                    _journalCursor++;
-                    PaletteWritesReplayed++;
-                }
-            }
+            ushort w0 = rows[word];
+            ushort w1 = rows[(word + 1) & 3];
+            ushort w2 = rows[(word + 2) & 3];
+            ushort w3 = rows[(word + 3) & 3];
 
-            // the far end of the shift path: word `pixel / 16` of each chain, bit 15 − (pixel % 16)
-            int word = (pixel >> 4) * chains;
-            int bit = 15 - (pixel & 15);
-
-            int colour = 0;
-            for (int chain = 0; chain < chains; chain++)
-            {
-                colour |= ((rows[word + chain] >> bit) & 1) << chain;
-            }
-
-            ushort rgb = Rotate(painted[colour]);
+            int pixel = half * 16;
             int column = at + (pixel * columnStep);
 
-            for (int step = 0; step < columnStep; step++)
+            for (int bit = 15; bit >= 0; bit--, pixel++, column += columnStep)
             {
-                _colour[column + step] = rgb;
+                if (replay)
+                {
+                    // every write whose instant is at or before this pixel's has applied to it — the
+                    // value "applies from the next emitted pixel" (§4's table), so a write that lands
+                    // exactly on a pixel instant is that pixel's
+                    long pixelInstant = held + (pixel * pixelTicks);
+                    while (_journalCursor < _journalHead)
+                    {
+                        int slot = (int)(_journalCursor % PaletteJournalCapacity);
+                        if (_journalInstant[slot] > pixelInstant)
+                        {
+                            break;
+                        }
+
+                        painted[_journalIndex[slot]] = _journalValue[slot];
+                        _journalCursor++;
+                        PaletteWritesReplayed++;
+                    }
+                }
+
+                int colour = (((w0 >> bit) & 1)
+                              | (((w1 >> bit) & 1) << 1)
+                              | (((w2 >> bit) & 1) << 2)
+                              | (((w3 >> bit) & 1) << 3)) & index;
+
+                ushort rgb = Rotate(painted[colour]);
+                _colour[column] = rgb;
+
+                if (columnStep == 2)
+                {
+                    _colour[column + 1] = rgb;   // a low-res pixel is two columns at the reference
+                }
             }
         }
 
