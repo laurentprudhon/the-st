@@ -868,17 +868,17 @@ internal static class DiskChecks
 
         long lit = lamps.Machine.Engine.MachineTime;
         var line = lamps.Machine.Disk;
-        Check(line.Drive(1).Snapshot(lit).MotorOn,
-            "a disk in the drive that is not selected spins when `MO` goes up — the line is the cable's",
-            $"B motorOn {line.Drive(1).Snapshot(lit).MotorOn} at {lit}, selected {line.SelectedDrive}");
+        Check(line.Drive(0).Snapshot(lit).MotorOn && !line.Drive(1).Snapshot(lit).MotorOn,
+            "MO reaches both drives and only the selected one turns — the other's lamp is dark",
+            $"A {line.Drive(0).Snapshot(lit).MotorOn}, B {line.Drive(1).Snapshot(lit).MotorOn} at {lit}, selected {line.SelectedDrive}");
 
         var mute = new Bench();
         mute
             .MoveB(0x07, 0xFF8800)
             .MoveB(0xFF, 0xFF8802)
             .MoveB(0x0E, 0xFF8800)
-            .MoveB(0xBC, 0xFF8802)
-            .MoveB(0x0B, 0xFF8604)
+            .MoveB(0xFE, 0xFF8802)      // no drive selected: both DS bits high
+            .MoveB(0x0B, 0xFF8604)      // Restore, h = 1 — the motor-on
             .Stop();
         mute.Run(20_000);
 
@@ -887,7 +887,7 @@ internal static class DiskChecks
         byte chip = (byte)emptyLine.Fdc.Status(quiet);
         Check(!emptyLine.Drive(0).Snapshot(quiet).MotorOn && !emptyLine.Drive(1).Snapshot(quiet).MotorOn
               && (chip & FdcStatus.MotorOn) != 0,
-            "and with nothing in either connector both drives read off while the status byte still says MOTORON",
+            "and with no drive selected both read off while the status byte still says MOTORON — the pin, not the rotor",
             $"A {emptyLine.Drive(0).Snapshot(quiet).MotorOn}, B {emptyLine.Drive(1).Snapshot(quiet).MotorOn}, status ${chip:X2} at {quiet}");
 
         Console.WriteLine();

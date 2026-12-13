@@ -138,6 +138,13 @@ public sealed class Floppy : Chip
     long _motorOnTick;
     long _motorOffTick = long.MaxValue;
 
+    /// <summary>
+    /// The <c>h</c> bit of the command the chip last took — "do not drop the motor when this ends". It is
+    /// kept here because <see cref="ForceInterrupt"/> terminates a command it never saw the encoding of, and
+    /// the bit of *that* command is what decides whether the line falls (#306's second link).
+    /// </summary>
+    bool _commandH;
+
     // ---- the transfer ------------------------------------------------------------------------
     long _transferStart = long.MinValue;    // the instant of data byte 0 (or of the ID's first byte)
     int _transferBytes;                     // 514 for a read, 512 or 6 250 for a write, 0 when idle
@@ -776,6 +783,15 @@ public sealed class Floppy : Chip
     {
         long at = _pendingAt;
         Commands++;
+
+        // The `h` bit survives the command: a Force Interrupt terminates it without having seen the
+        // encoding, and the interrupted command's own bit decides what `MO` does next. A Type IV command
+        // has no `h` bit — its low nibble is the interrupt condition — so it leaves the memory alone.
+        if ((command >> 4) != 0x0D)
+        {
+            _commandH = (command & 0x08) != 0;
+        }
+
         _aborted = false;
 
         // A command loaded inside the re-access window nullifies a forced interrupt (`$D8` then a new
@@ -1453,6 +1469,7 @@ public sealed class Floppy : Chip
 
     async SimTask ForceInterrupt(ushort command, long at)
     {
+        bool wasRunning = _busy;
         _aborted = true;              // whatever was running stops here
 
         if (!_busy)
@@ -1466,6 +1483,15 @@ public sealed class Floppy : Chip
         // Running branch: "the Busy Status Bit is reset, and the rest of the status bits are
         // unchanged" — so _result and the image are left exactly as the interrupted command had them.
         _busy = false;
+
+        // **The interrupted command's `h` bit decides the line** (#306). Every probe a guest times out
+        // on ends here (`flopcmd` writes `FDC_IRUPT`), and the nine idle revolutions are counted from
+        // this instant — otherwise an empty drive's line would never be dated at all and the spindle's
+        // loop would have one edge. `h = 1` means "do not drop": the line is left exactly as it was.
+        if (wasRunning && !_commandH)
+        {
+            DropMotor(at);
+        }
 
         int condition = command & 0x0F;
         _forceInterruptAt = at;
@@ -1501,7 +1527,22 @@ public sealed class Floppy : Chip
     {
         if (_drive.RevolutionTicks <= 0)
         {
-            return at;        // nothing rotates; the wait has no content and the command will time out
+            // **Nothing rotates, but `MO` is the chip's pin and the chip asserts it.** The six-revolution
+            // wait's content is the index, so it has none here — but the *line* is the controller's
+            // whatever is in the drive: EmuTOS says so about its own probe ("the attempt to detect it will
+            // leave the motor line on, causing drive 0 to spin until it's accessed, even if it contains a
+            // diskette"), and its `flopcmd` reads the status bit to choose between its two timeouts. The
+            // search that follows still cannot count and stays BUSY; #306's silence was this line never
+            // rising, one `motor-on` edge that no guest ever produced.
+            _motorOffTick = long.MaxValue;
+            if (!_motor)
+            {
+                _motor = true;
+                _motorOnTick = at;
+                _drive.Motor(at, true);
+            }
+
+            return at;
         }
 
         if (!_motor)
@@ -1543,31 +1584,24 @@ public sealed class Floppy : Chip
     /// sleeps on, so a command that arrives first cancels it by taking <c>_motorOffTick</c> away.
     ///
     /// <para>
-    /// <b>The date needs a revolution, and an empty drive has none.</b> That is the part's behaviour, not
-    /// an omission: the WD1772 counts index pulses to time the motor's drop, and a drive with no media
-    /// produces none — EmuTOS says so in its own words and routes around it (`bios/floppy.c`, "handling
-    /// of drive deselection": *"the FDC will automatically turn off the motor after 10 revolutions if the
-    /// device remains idle ... however, this method does not work when no diskette is present, since
-    /// there are no diskette revolutions to be detected"*), with its own five-second deselect timeout as
-    /// the fallback. So <c>_motor</c> — the chip's copy of the <c>MO</c> pin, and the status byte's
-    /// <c>MOTORON</c> bit the guest reads — legitimately stays up until a later command clears it.
+    /// <b>The revolutions are on the chip's own clock</b> — 6 400 000 ticks, 200 ms at 300 rpm — and the
+    /// drive's period is used only when it has one. An empty drive has none (<c>RevolutionTicks</c> 0: no
+    /// media, no index), and the date is still owed: the chip counts nine *nominal* revolutions, which is
+    /// the only reading that makes a force-interrupted command on an empty drive end its line (#306). The
+    /// guard that returned with no date is what left <c>MO</c> up for the rest of the run.
     /// </para>
     ///
     /// <para>
-    /// The <b>drive</b> is a different fact and the snapshot carries it (#305): a spindle with nothing on
-    /// its chuck does not turn (TEAC FD-235HF §12.2(1), `design/disk-path.md` §5's correction — <i>NoDisk</i>
-    /// is motor off, no index, <c>READY</c> false). So the lamp and the drive sound read
-    /// <see cref="DiskDrive.MotorOn"/>, which is the line <i>and</i> a medium, never this pin latch.
+    /// EmuTOS's own comment says the *pin* stays up there — "this method does not work when no diskette is
+    /// present, since there are no diskette revolutions to be detected" — and it deselects after five
+    /// seconds instead. That is about the drive's rotor, which is <see cref="DiskDrive.MotorOn"/>, not about
+    /// the chip's clock: the pin is dated here, and a drive that is deselected (or empty) reads still.
     /// </para>
     /// </summary>
     void DropMotor(long at)
     {
-        if (_drive.RevolutionTicks <= 0)
-        {
-            return;
-        }
-
-        _motorOffTick = at + MotorOffRevolutions * _drive.RevolutionTicks;
+        long revolution = _drive.RevolutionTicks > 0 ? _drive.RevolutionTicks : RevolutionTicks;
+        _motorOffTick = at + MotorOffRevolutions * revolution;
     }
 
     void StopMotor(long at)

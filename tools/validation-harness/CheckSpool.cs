@@ -383,11 +383,14 @@ internal static class SpoolChecks
 
         // The case's drive lamp (#268): `drive-views` carries `motorOn` — the field the page lights A's
         // lens from — and it is the same drive motion #255's detector turns into `motor-on`/`motor-off`.
-        // One ask at each edge: lit while the spindle turns, dark when it lets go.
+        // Since #305/#306 that field is the **spindle** (`MO ∧ DS`, `design/disk-drive-model.md` §3), so the
+        // fixture selects the drive as the board would and then raises the pin: one ask at each edge, lit
+        // while the spindle turns and dark when it lets go.
         var machine = world.Host.Machine!;
         var detector = new DriveSoundDetector();
         DriveSoundEvent[] heard = new DriveSoundEvent[3];
 
+        machine.Disk.Drive(0).Select(machine.Engine.MachineTime, selected: true);
         detector.Observe(0, Motion(machine, 0), heard);                    // the baseline: a disk in, stopped
         machine.Disk.Drive(0).Motor(machine.Engine.MachineTime, on: true);
         JsonElement spinning = Drive(world.Ask("drive-views").Value, 0);

@@ -99,9 +99,12 @@ public sealed class DriveSoundDetector
             into[count++] = new DriveSoundEvent(drive, motion.MotorOn ? DriveSoundKind.MotorOn : DriveSoundKind.MotorOff, 0);
         }
 
-        // The head only moves with a disk in and the motor on; a track that changes without either is the
-        // guest writing the register, which no drive would obey — and it makes no noise.
-        if (seen && motion.Present && motion.MotorOn && motion.Track != last.Track)
+        // **The carriage moves with the spindle, not with the medium.** A drive's stepper steps whether or not a
+        // disk is on its chuck — the head is merely unloaded (TEAC §3, no load solenoid) — so a disk-less boot
+        // clicks as it recalibrates (`Restore`/`Seek` on an empty drive is exactly what TOS does), and the sound
+        // is the guest's own seek. What makes no noise is a track that changes with the motor off: that is the
+        // guest writing the register, which no drive would obey.
+        if (seen && motion.MotorOn && motion.Track != last.Track)
         {
             int distance = motion.Track - last.Track;
             int magnitude = Math.Abs(distance);

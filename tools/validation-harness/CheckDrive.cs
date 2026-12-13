@@ -263,31 +263,29 @@ internal static class DriveChecks
         Check(drive.IndexAt(DiskDrive.ReadyTicks + 6_400_000) == -1, "stopping the motor stops the index");
         Check(!drive.Ready(DiskDrive.ReadyTicks + 1), "and READY falls with it");
 
-        // #305 — the pin's latch and the spindle are two facts, and both of the ticket's symptoms are
+        // #305/#306 — the pin's latch and the spindle are two facts, and both of the tickets' symptoms are
         // drawn from the second: `drive-views.drives[].motorOn` (the bar's lamp) and `DriveSoundDetector`'s
-        // `motor-on` edge (the spindle's loop). The WD1772 holds `MO` up on an empty drive — it times the
-        // drop in index pulses and there are none, which EmuTOS says in its own words and routes around
-        // with a five-second deselect (`bios/floppy.c`, "handling of drive deselection") — so the status
-        // byte's MOTORON is set while the drive turns nothing: TEAC §12.2(1), and the ruling
-        // `design/disk-path.md` §5 already carries (NoDisk = motor off, no index, READY false).
+        // `motor-on` edge (the spindle's loop). `MO` is the chip's pin and it is asserted whatever is in the
+        // drive, on the chip's own clock (EmuTOS's note about its probe: "the attempt to detect it will
+        // leave the motor line on"); the drive's rotor is that pin **and** the board's select, which is what
+        // makes EmuTOS's five-second deselect visible and what gives a disk-less boot a sound.
         var empty = new Bench();
         long onAt = empty.Now;
         empty.Write(Floppy.CommandRegister, 0x0B, onAt);            // Restore, h = 1: the motor-on
         long idleAt = onAt + 40_000;
         empty.Run(idleAt);
         byte status = (byte)empty.Fdc.Status(idleAt);
-        DriveSnapshot still = empty.Drive.Snapshot(idleAt);
-        Check((status & FdcStatus.MotorOn) != 0,
-            "an empty drive holds the chip's `MO` up — the status byte's MOTORON, which is what the guest reads",
-            $"status ${status:X2} at {idleAt} with no media");
-        Check(!still.MotorOn,
-            "but the spindle turns nothing: the drive's own level is off — that is the lamp and the sound",
-            $"MotorOn {still.MotorOn}, present {still.Present}");
+        Check(!empty.Drive.Snapshot(idleAt).MotorOn && (status & FdcStatus.MotorOn) != 0,
+            "the pin is up and this drive is not selected — the spindle turns nothing and its lamp is dark",
+            $"MotorOn {empty.Drive.Snapshot(idleAt).MotorOn}, status ${status:X2} at {idleAt}");
 
-        empty.Drive.Insert(DiskMedia.Formatted(), idleAt);
+        empty.Fdc.SelectDrive(idleAt, true);
         Check(empty.Drive.Snapshot(idleAt + 1).MotorOn,
-            "and a disk put on that chuck starts the spindle with no new motor write — a level, not an edge",
-            $"MotorOn {empty.Drive.Snapshot(idleAt + 1).MotorOn} one tick after the insert");
+            "selected, the same line is the spindle — an empty drive's mechanism runs, and the sound has its edge",
+            $"MotorOn {empty.Drive.Snapshot(idleAt + 1).MotorOn} one tick after the select");
+        Check((empty.Fdc.Status(idleAt + 1) & FdcStatus.MotorOn) != 0,
+            "and the status byte's MOTORON is still the pin — the guest's own answer, untouched by the select",
+            $"status ${empty.Fdc.Status(idleAt + 1):X2}");
 
         Console.WriteLine();
     }
