@@ -178,16 +178,28 @@ button:disabled, select:disabled { opacity: 0.4; cursor: default; }
   image-rendering: pixelated;
 }
 
+/* **The state word carries its own surface** (#323): off, paused and any future word are a card, centred
+   over the picture rather than dim grey on whatever the guest drew. The panel and line are the capture
+   hint's own (`body.capturing::after`), so the page has one card style; the picture stays underneath the
+   word, and `waiting for the machine…` reads on black as well as over the green dither. */
 #waiting {
   position: absolute;
-  inset: 0;
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  color: var(--dim);
+  left: 50%;
+  top: 50%;
+  transform: translate(-50%, -50%);
+  display: none;
+  padding: 6px 12px;
+  background: var(--panel);
+  border: 1px solid var(--line);
+  border-radius: 4px;
+  color: var(--ink);
   font-size: 12px;
   line-height: 1.4;
+  white-space: nowrap;
+  pointer-events: none;
 }
+
+#waiting:empty { display: none !important; }
 
 #drives { display: flex; flex-direction: column; gap: 10px; min-width: 150px; }
 
@@ -330,16 +342,35 @@ body.capturing #screen-frame::after {
 
 /* ---- the status bar ----------------------------------------------------------------------- */
 
+/* **The bar's height is a constant of the page** (#322): one line, never a wrap — the cells that carry a
+   counter may shrink and ellipsis, the shorter identity cells keep their width. A number in the guest's
+   work can never move the keyboard panel under it. */
 #status-bar {
   display: flex;
-  flex-wrap: wrap;
+  flex-wrap: nowrap;
   gap: 18px;
   padding: 6px 12px;
   background: var(--panel);
   border-top: 1px solid var(--line);
   color: var(--dim);
   font-size: 12px;
+  white-space: nowrap;
 }
+
+#status-bar > span { flex: 0 0 auto; }
+
+/* The three long cells are the only ones that may give way. `#status-frame` and `#status-audio` shrink
+   first — the track cell's `cpu` word is #254's liveness answer and stays readable. */
+#status-bar #status-frame,
+#status-bar #status-audio,
+#status-bar #status-track {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+#status-bar #status-frame { flex: 0 10 auto; }
+#status-bar #status-audio { flex: 0 1 auto; }
+#status-bar #status-track { flex: 0 0 auto; }
 
 #status-bar #status-frame.over { color: var(--bad); }
 #status-bar #status-frame.good { color: var(--ok); }
