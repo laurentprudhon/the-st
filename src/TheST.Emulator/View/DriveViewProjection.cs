@@ -103,7 +103,9 @@ public static class DriveViewProjection
                 SectorUnderHead: sectorUnderHead,
                 LastIndexTick: snapshot.LastIndexTick,
                 LastStepTick: snapshot.LastStepTick,
-                MediaVersion: snapshot.MediaVersion),
+                MediaVersion: snapshot.MediaVersion,
+                LastActivity: Activity(snapshot.LastActivity),
+                LastActivityTick: snapshot.LastActivityTick),
             Face: new DriveFace(
                 Track: snapshot.Track,
                 Side: snapshot.Side,
@@ -286,6 +288,25 @@ public static class DriveViewProjection
     // assembly. A feature the model grows and the view does not name is a red gate row, not a colour
     // the renderer quietly drops.
     // ---------------------------------------------------------------------------------------------
+
+    /// <summary>
+    /// The readout's latched action (#319): the last action the drive or controller began, held until the
+    /// next action or one revolution, whichever comes first — and `idle` once the motor spins down, so the
+    /// page never says a drive is seeking after its spindle has stopped. The instantaneous
+    /// <see cref="DriveSample.Activity"/> is left alone: the sound's detector reads that, not this rule.
+    /// </summary>
+    public static DriveActivity LatchedActivity(DriveSample sample)
+    {
+        if (!sample.MotorOn || sample.LastActivity == DriveActivity.Idle
+            || sample.LastActivityTick == long.MinValue)
+        {
+            return DriveActivity.Idle;
+        }
+
+        return sample.Tick - sample.LastActivityTick < DiskLayout.RevolutionTicks
+            ? sample.LastActivity
+            : DriveActivity.Idle;
+    }
 
     static DriveActivity Activity(SampleActivity activity) => activity switch
     {

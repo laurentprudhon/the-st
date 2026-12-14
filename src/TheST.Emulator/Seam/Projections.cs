@@ -297,9 +297,11 @@ public sealed class ProjectionSource
                     writer.WriteBoolean("writeProtected", pending?.WriteProtected ?? false);
                     writer.WriteBoolean("motorOn", false);
                     writer.WriteNumber("track", 0);
+                    writer.WriteNumber("sector", 0);
                     writer.WriteNumber("side", 0);
                     writer.WriteNumber("rpm", 0);
                     writer.WriteString("activity", "off");
+                    writer.WriteString("latchedActivity", "off");
                     writer.WriteNumber("sectors", 0);
                     writer.WriteBoolean("blank", pending?.Blank ?? false);
                     writer.WriteNumber("mediaVersion", (long)(pending?.Version ?? 0));
@@ -313,9 +315,11 @@ public sealed class ProjectionSource
                 writer.WriteBoolean("writeProtected", view.Sample.WriteProtected);
                 writer.WriteBoolean("motorOn", view.Sample.MotorOn);
                 writer.WriteNumber("track", view.Sample.Track);
+                writer.WriteNumber("sector", view.Sample.SectorUnderHead);
                 writer.WriteNumber("side", view.Sample.Side);
                 writer.WriteNumber("rpm", view.Sample.Rpm);
                 writer.WriteString("activity", view.Sample.Activity.ToString().ToLowerInvariant());
+                writer.WriteString("latchedActivity", DriveViewProjection.LatchedActivity(view.Sample).ToString().ToLowerInvariant());
                 writer.WriteNumber("sectors", view.Face.SectorCount);
                 writer.WriteBoolean("blank", view.Media.Blank);
                 writer.WriteNumber("mediaVersion", (long)view.Media.Version);

@@ -894,6 +894,17 @@ function blank() {
   context.fillRect(0, 0, canvas.width, canvas.height);
 }
 
+// #319: the readout's action words — the seam's `latchedActivity` vocabulary as the page says it. `off`
+// is the machine-off branch (the page shows the pending label there instead).
+const DRIVE_ACTIONS = {
+  idle: 'idle',
+  seek: 'seeking',
+  read: 'reading',
+  write: 'writing',
+  format: 'formatting',
+  off: 'off'
+};
+
 function showDrives(drives) {
   for (const drive of drives.drives ?? []) {
     const section = document.querySelector(`.drive[data-drive="${drive.index}"]`);
@@ -911,15 +922,20 @@ function showDrives(drives) {
 
     const cell = section.querySelector('.disk');
     const present = drive.present;
+    const action = DRIVE_ACTIONS[drive.latchedActivity] ?? drive.latchedActivity ?? 'idle';
 
     // **A disk in a socket with the machine off is a disk in the drive** (#310): the medium is the host's
     // and the next `power on` reads it, so the cell says which of the two states it is — never `empty`
-    // over a disk the owner has just inserted.
+    // over a disk the owner has just inserted. **When the machine is on, the full disk status replaces the
+    // medium label** (#319): the track, the sector under the head and the latched action, so the one line
+    // under the drive is the whole of what the drive is doing.
     cell.textContent = !present
       ? 'empty'
       : drive.pending
         ? `${drive.blank ? 'blank' : 'disk'} · in the drive, read at power on`
-        : `${drive.blank ? 'blank' : 'disk'} · track ${drive.track}${drive.writeProtected ? ' · protected' : ''}`;
+        : `${drive.blank ? 'blank' : 'disk'} · track ${drive.track}`
+          + `${drive.writeProtected ? ' · protected' : ''}`
+          + ` · sector ${drive.sector ?? 0} · ${action}`;
     cell.classList.toggle('empty', !present);
   }
 }
