@@ -98,3 +98,9 @@ tools/wasm-boot/artifacts/
 
 # the referee build (#72): fetched sources and g++ output, never committed
 tools/referee/
+
+## The page's spool (Chips/SpoolStore, `--store`, default `<shell dir>/store`): the disk images the page
+## mounts, written at runtime — a `.stx` of 900 KB a boot and a `spool.json` beside it. Generated, never a
+## tracked path; a working copy that ran the shell once grows one at the repo root, which is how #317's
+## sitting found it untracked in the shared tree.
+/store/
