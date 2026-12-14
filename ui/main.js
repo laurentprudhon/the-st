@@ -785,6 +785,22 @@ function showBootImages(images) {
     ?? 'the operating system — a start-up input, chosen while the machine is off';
 }
 
+// **The bar is a glance, not a ledger** (#322): the instruction counter is abbreviated from a thousand,
+// and the exact value stays in the projection's `status.instructions`. One rule, so the cell's width
+// stops growing with the guest's work and the bar's height stays a constant of the page.
+function formatInstructions(count) {
+  if (count >= 1_000_000_000) {
+    return `${(count / 1_000_000_000).toFixed(1)} G`;
+  }
+  if (count >= 1_000_000) {
+    return `${(count / 1_000_000).toFixed(1)} M`;
+  }
+  if (count >= 1_000) {
+    return `${(count / 1_000).toFixed(1)} k`;
+  }
+  return String(count);
+}
+
 // **One state, and everything follows it** (#260). `off`, `running`, `paused` is the page's whole model of
 // the machine: the badge, the two toggles' labels and arguments, the monitor's enabled-ness, the picture's
 // overlay and the drive lamp of the bar all read from it, so a click and the projection can never disagree
@@ -838,10 +854,11 @@ function showStatus(status) {
     // track says which one it is instead of leaving the reader to infer it from a frozen instruction count.
     // #324: with the machine off there is no part to answer, so the projection carries no `cpu` — the cell
     // says only what exists instead of inventing a `running` CPU for a machine that is not powered.
+    const count = formatInstructions(status.instructions);
     const cell = document.getElementById('status-track');
     cell.textContent = status.cpu === undefined
-      ? `frame ${status.pictureFrame} · ${status.instructions} instructions`
-      : `frame ${status.pictureFrame} · ${status.instructions} instructions · cpu ${status.cpu}`;
+      ? `frame ${status.pictureFrame} · ${count} instructions`
+      : `frame ${status.pictureFrame} · ${count} instructions · cpu ${status.cpu}`;
     if (status.cpu === undefined) {
       delete cell.dataset.cpu;
     } else {
