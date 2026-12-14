@@ -5,7 +5,7 @@ worktree `/opt/data/the-st-wt/after-m1-six-reports` (the branch `after-m1-report
 
 ## What landed
 
-Branch `after-m1-six-reports`, commit `e6869d4`:
+Branch `after-m1-six-reports`, commits `e6869d4` (trace) and `b17cd9c` (blitter byte lane):
 
 - **`src/TheST.Machine/Cpu/M68000.cs`** — **TPEND is sampled at the instruction's start** (MC68000 manual
   §5.3.8), not at the boundary after it. `_tpend = T` now sits where the instruction is fetched; the trace
@@ -16,17 +16,24 @@ Branch `after-m1-six-reports`, commit `e6869d4`:
   same PC (measured 0 / 356+ before the fix, 2 / 3 after).
 - **`ui/main.js`** — a machine that leaves `running` (power off, pause) releases capture (`setCapture(false)`,
   and with it the Pointer Lock); `arm()` only arms while `state === 'running'` (report 2, S1).
+- **`src/TheST.Machine/Chips/SystemControlUnit.cs`** (`b17cd9c`) — a byte load from the Blitter window takes
+  the lane it asked for (even = high half = `$FF8A3C`'s status byte; odd = low half = `$FF8A3D`'s skew byte)
+  before the CPU receives it in the low lane. `check-blitter`'s guest-path gains the row (`move.b $FF8A3C`,
+  red `$0085` → green `$0005`).
 
-Folds unmoved (Debug harness, 1400 frames, no disk): `digest_sha256 = 6619156c…`, `stream_sha256 = c1df1cda…`,
-`frames_to_desktop = 864`, `pops_per_frame = 38 152.6`. `check-trace`, `check-seam`, `check-loader`,
-`check-frame-rect`, `check-reset` pass; `cpu-tests --corpus mame --file ADDX.b`: 2 500 exact-clock tests 100 %;
+Folds: the trace fix left them unmoved (`6619156c…` / `c1df1cda…` / 864 / 38 152.6); **the blitter byte-lane fix
+moved them, legitimately — the guest now waits on BUSY instead of racing past it on every FXSR blit**:
+colour `e61178aa…` / `9801f85c…` / 864 / 38 154.8; mono `4e1e8334…` / `088a7622…` / 929 / 41 216.5. The bar
+is **not** re-blessed: it awaits the owner's word (fold-blessing procedure). `check-trace`, `check-blitter`,
+`check-seam`, `check-loader`, `check-frame-rect`, `check-reset`, `check-disk`, `check-fdc`,
+`check-scu-registers` pass; `cpu-tests --corpus mame --file ADDX.b`: 2 500 exact-clock tests 100 %;
 `scripts/check-layers.sh` passes.
 
 ## The six reports → tickets (#330–#335)
 
 | report | ticket | what the sitting found |
 |---|---|---|
-| 1 — hang on a click, EmuTOS colour | **#330** (bug) | not reproduced (synthetic click leaves the desktop digest unchanged); S1 refuted on the seam side — page/seam/Controllers button bits agree (`0x02` left, `0x01` right) and the release posts `0` on `pointerup`. The real click's Pointer Lock cannot be granted by CDP. Remaining suspects: AES drag-track loop / dropped motion packets; the boot-logo freeze in a single long-lived shell process. |
+| 1 — hang on a click, EmuTOS colour | **#330** (bug) | **reproduced in the owner's browser & root-caused; fixed in `b17cd9c`.** His sequence: desktop → DISK A (empty) → "Drive A: is not responding" alert → **Cancel** → dialog stays painted, screen frozen. In the harness the same path is a `vro_cpyfm` whose `hwblit_raster` wait loop (`tas $FF8A3C` / `bmi`, `vdi_raster.c:402`) never exits. `SystemControlUnit`'s Blitter branch returned the die's whole word to the CPU's byte load, which takes the **low** lane — so `tas $FF8A3C` read `$FF8A3D`'s SKEW byte; the Cancel-repaint blit's SKEW is `$C0` (FXSR|NFSR), its bit 7 read as BUSY → N=1 for ever. Row: `check-blitter`'s guest-path `move.b $FF8A3C` (red `$0085`, green `$0005`). **The folds legitimately moved** — the guest now waits for BUSY instead of racing past it on FXSR blits: colour `6619156c…/c1df1cda…/864/38 152.6` → `e61178aa…/9801f85c…/864/38 154.8`; mono `c671fda0…/715f81fa…/929/41 215.8` → `4e1e8334…/088a7622…/929/41 216.5`; the bar awaits the owner's blessing. S1 refuted on the seam side earlier (button bits agree, release posts 0). |
 | 2 — select a disk while off | **#331** (bug) | seam accepts it (`#310`); S1 confirmed by reading and **fixed** (`e6869d4`): capture/lock was never dropped on power-off/pause. S2 (`elsewhere` disabled option) / S3 (`insertedIn` with the machine off) stay open. |
 | 3 — same image listed twice | **#332** (bug) | one spool entry on disk; `Commit` content-addressed and `check-spool` already holds "the same bytes uploaded again are the same entry"; a duplicate needs two ids — suspects: `WriteTrack`'s copy-on-write `{stem}-2.stx` / `Refile` after a guest write, or a non-byte-identical re-upload. Needs `store.entries` ids from the owner's spool. |
 | 4 — drive B probed before A | **#333** (question) | measured with an observer on `Disk.SelectedDrive`: EmuTOS 256K frame 28 → drive 0 then 1; TOS 1.62 frame 236 → 0 → 1 → 0; then both polled alternately every 8 VBLs. **A is first in both**; the lamp (`motorOn` = selected) shows B because A's select is shorter than one published frame. Answer for the owner. |
