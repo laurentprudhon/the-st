@@ -774,6 +774,8 @@ public sealed class Disk : Chip, IFdcSignals
         public bool WriteTrack(long now, ReadOnlySpan<byte> bytes, MediaFeature features)
             => Current?.WriteTrack(now, bytes, features) ?? false;
 
+        public void Reading(long tick, long until) => Current?.Reading(tick, until);
+
         public bool Track0 => Current?.Track0 ?? false;
 
         public bool Present => Current?.Present ?? false;

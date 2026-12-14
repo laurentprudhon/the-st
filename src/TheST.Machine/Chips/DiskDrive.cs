@@ -64,7 +64,9 @@ public readonly record struct DriveSnapshot(
     int SectorUnderHead,
     long LastIndexTick,
     long LastStepTick,
-    ulong MediaVersion);
+    ulong MediaVersion,
+    DriveActivity LastActivity = DriveActivity.Idle,
+    long LastActivityTick = long.MinValue);
 
 /// <summary>Everything a host needs for one frame: the sample, the track under the head, and the media (§3).</summary>
 public readonly record struct DriveView(
@@ -156,6 +158,14 @@ public sealed class DiskDrive : IDiskDrive
     long _eraseOffTick = long.MinValue;
     DriveActivity _activity;
     long _activityUntil = long.MinValue;
+
+    /// <summary>
+    /// The last action the drive or the controller began, and the tick it began at — the readout's latch
+    /// (#319). <see cref="_activity"/> is the instantaneous word and stays that; this one is held until the
+    /// next action or one revolution, whichever comes first, and is never read by the mechanism.
+    /// </summary>
+    DriveActivity _lastActivity = DriveActivity.Idle;
+    long _lastActivityTick = long.MinValue;
 
     /// <summary>How many fuzzy bytes the read path has answered — the mixers' own ordinal (§7).</summary>
     ulong _maskedReads;
@@ -315,7 +325,7 @@ public sealed class DiskDrive : IDiskDrive
         _lastStepTick = tick;
         _settlingUntil = tick + SettleTicks;
         Steps++;
-        SetActivity(DriveActivity.Seek, _settlingUntil);
+        SetActivity(DriveActivity.Seek, tick, _settlingUntil);
     }
 
     public void WriteGate(long tick, bool on)
@@ -506,6 +516,8 @@ public sealed class DiskDrive : IDiskDrive
         _settlingUntil = long.MinValue;
         _eraseOnTick = long.MinValue;
         _eraseOffTick = long.MinValue;
+        _lastActivity = DriveActivity.Idle;
+        _lastActivityTick = long.MinValue;
         media.BumpVersion();
     }
 
@@ -515,6 +527,8 @@ public sealed class DiskDrive : IDiskDrive
         _media = null;
         _eraseOnTick = long.MinValue;
         _eraseOffTick = long.MinValue;
+        _lastActivity = DriveActivity.Idle;
+        _lastActivityTick = long.MinValue;
     }
 
     /// <summary>The write gate's own preconditions (§5.1 step 1), exposed for #124's command.</summary>
@@ -590,7 +604,7 @@ public sealed class DiskDrive : IDiskDrive
         _media!.Replace(_track, _side ? 1 : 0, window.Start, bytes, window.Length);
         _eraseOnTick = window.StartTick + EraseOnTicks;
         _eraseOffTick = window.EndTick + EraseOffTicks;
-        SetActivity(DriveActivity.Write, _eraseOffTick);
+        SetActivity(DriveActivity.Write, now, _eraseOffTick);
         return true;
     }
 
@@ -613,7 +627,7 @@ public sealed class DiskDrive : IDiskDrive
         _media!.ReplaceTrack(_track, _side ? 1 : 0, bytes);
         _eraseOnTick = start + EraseOnTicks;
         _eraseOffTick = start + DiskLayout.RevolutionTicks + EraseOffTicks;
-        SetActivity(DriveActivity.Format, _eraseOffTick);
+        SetActivity(DriveActivity.Format, now, _eraseOffTick);
         return true;
     }
 
@@ -647,7 +661,9 @@ public sealed class DiskDrive : IDiskDrive
             SectorUnderHead: map?.SectorUnderHead(position) ?? 0,
             LastIndexTick: index,
             LastStepTick: _lastStepTick,
-            MediaVersion: MediaVersion);
+            MediaVersion: MediaVersion,
+            LastActivity: _lastActivity,
+            LastActivityTick: _lastActivityTick);
     }
 
     public DriveView View(long now) => new(Snapshot(now), CurrentTrack(), _media?.Descriptor ?? default);
@@ -699,9 +715,25 @@ public sealed class DiskDrive : IDiskDrive
         return instant;
     }
 
-    void SetActivity(DriveActivity activity, long until)
+    /// <summary>
+    /// Set the instantaneous activity and its end (the drive's own, for a settle / erase window). The
+    /// last-action latch is updated with the same call — the action's start tick is <paramref name="now"/>.
+    /// </summary>
+    void SetActivity(DriveActivity activity, long now, long until)
     {
         _activity = activity;
         _activityUntil = until;
+        if (activity != DriveActivity.Idle)
+        {
+            _lastActivity = activity;
+            _lastActivityTick = now;
+        }
     }
+
+    /// <summary>
+    /// The controller's own Read Sector mark (#319): <c>RD</c> is a passive output the drive cannot see,
+    /// so the drive's sample is told when a read transfer opens. A default on <see cref="IDiskDrive"/> lets
+    /// a seam double ignore it; the latch records the read at its start like every other action.
+    /// </summary>
+    public void Reading(long now, long until) => SetActivity(DriveActivity.Read, now, until);
 }

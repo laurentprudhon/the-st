@@ -70,6 +70,7 @@ internal static class SpoolChecks
         Verbs();
         WriteBack();
         TheRleWriteBack();
+        TheReadout();
         NoPathIsNamed();
 
         Console.WriteLine();
@@ -656,6 +657,96 @@ internal static class SpoolChecks
         }
 
         return pattern;
+    }
+
+    // =========================================================================================
+    // 4b. The drive's live readout (#319): the sector under the head and the latched last action.
+    // =========================================================================================
+    static void TheReadout()
+    {
+        Console.WriteLine("The readout — the sector under the head and the action latched for one revolution");
+
+        using var world = new World(Folder("readout"));
+        SpoolEntry entry = world.UploadWhole(StLiteral(), "readout.st");
+        world.Command("disk-insert", $"0:{entry.Handle}");
+
+        var machine = world.Host.Machine!;
+        var drive = machine.Disk.Drive(0);
+        new Guest().Stop().Write(machine.Ram.MachineBytes);
+
+        long now = machine.Engine.MachineTime;
+        drive.Select(now, selected: true);
+        drive.Motor(now, on: true);
+
+        // Spin up, then land the head in sector 4's data field: the byte instant is arithmetic on the index.
+        world.Host.RunTicks(DiskDrive.ReadyTicks + DiskLayout.RevolutionTicks / 2);
+        now = machine.Engine.MachineTime;
+        int inSector = DiskLayout.SectorOffset(4) + DiskLayout.DataMarkOffsetInSector + 100;
+        long atSector = drive.NextInstantOf(inSector, now);
+        world.Host.RunTicks(atSector - now);
+        now = machine.Engine.MachineTime;
+
+        JsonElement resting = Drive(world.Ask("drive-views").Value, 0);
+        int sampleSector = drive.Snapshot(now).SectorUnderHead;
+        int projectedSector = resting.GetProperty("sector").GetInt32();
+        Check(projectedSector == sampleSector && projectedSector > 0,
+            "`drive-views` carries the sector under the head — the projection's own sample agrees",
+            $"sector {projectedSector}, sample {sampleSector} at track {resting.GetProperty("track").GetInt32()}, byte offset {inSector}");
+
+        // The step opens the latch: both the instant and the latched word name `seek`, and the track moved.
+        long stepAt = machine.Engine.MachineTime;
+        drive.Direction(stepAt, outwards: false);
+        drive.Step(stepAt);
+        JsonElement stepped = Drive(world.Ask("drive-views").Value, 0);
+        Check(stepped.GetProperty("track").GetInt32() == 1
+              && stepped.GetProperty("activity").GetString() == "seek"
+              && stepped.GetProperty("latchedActivity").GetString() == "seek",
+            "a step changes the track and both the instant and the latch name `seek`",
+            $"track {stepped.GetProperty("track").GetInt32()}, activity {stepped.GetProperty("activity").GetString()}, latchedActivity {stepped.GetProperty("latchedActivity").GetString()}");
+
+        // Past the 15 ms settle but inside one revolution: the instantaneous word is `idle`, the latch holds.
+        world.Host.RunTicks(DiskDrive.SettleTicks + 100_000);
+        JsonElement held = Drive(world.Ask("drive-views").Value, 0);
+        Check(held.GetProperty("activity").GetString() == "idle"
+              && held.GetProperty("latchedActivity").GetString() == "seek",
+            "after the settle the instant reads `idle` while the latch still names the action — the detector's field is untouched",
+            $"activity {held.GetProperty("activity").GetString()}, latchedActivity {held.GetProperty("latchedActivity").GetString()}");
+
+        // Past one revolution: the window is over, with no next action.
+        world.Host.RunTicks(DiskLayout.RevolutionTicks);
+        JsonElement expired = Drive(world.Ask("drive-views").Value, 0);
+        Check(expired.GetProperty("latchedActivity").GetString() == "idle",
+            "one revolution later the latch has expired to `idle` — the fixed window is one revolution",
+            $"latchedActivity {expired.GetProperty("latchedActivity").GetString()}");
+
+        // A new action before the window closes is the other half of "whichever comes first": it resets the latch.
+        long again = machine.Engine.MachineTime;
+        drive.Step(again);
+        JsonElement second = Drive(world.Ask("drive-views").Value, 0);
+        Check(second.GetProperty("track").GetInt32() == 2
+              && second.GetProperty("latchedActivity").GetString() == "seek",
+            "a second action refreshes the latch — the next action wins over the window just as the window wins over an old one",
+            $"track {second.GetProperty("track").GetInt32()}, latchedActivity {second.GetProperty("latchedActivity").GetString()}");
+
+        // And the spindle stopping ends it at once: `idle` once the motor spins down.
+        drive.Motor(machine.Engine.MachineTime, on: false);
+        JsonElement stopped = Drive(world.Ask("drive-views").Value, 0);
+        Check(!stopped.GetProperty("motorOn").GetBoolean()
+              && stopped.GetProperty("latchedActivity").GetString() == "idle",
+            "with the motor off the latch reads `idle` at once — the readout never names an action of a stopped spindle",
+            $"motorOn {stopped.GetProperty("motorOn").GetBoolean()}, latchedActivity {stopped.GetProperty("latchedActivity").GetString()}");
+
+        // With no machine there is no part: the machine-off branch writes sector 0 beside activity `off`.
+        using var offHost = new MachineHost();
+        var offProjections = new ProjectionSource(offHost, new MachineIdentity("the-st 0.1", "1040 STE", "readout.st"));
+        JsonElement off = Drive(offProjections.DriveViewsJson(), 0);
+        Check(off.GetProperty("sector").GetInt32() == 0
+              && off.GetProperty("activity").GetString() == "off"
+              && off.GetProperty("latchedActivity").GetString() == "off",
+            "with the machine off the branch carries sector 0 beside activity and latchedActivity `off`",
+            $"sector {off.GetProperty("sector").GetInt32()}, activity {off.GetProperty("activity").GetString()}, latchedActivity {off.GetProperty("latchedActivity").GetString()}");
+
+        Console.WriteLine();
     }
 
     // =========================================================================================

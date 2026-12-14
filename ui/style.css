@@ -40,8 +40,15 @@ body {
   font-size: 13px;
   display: flex;
   flex-direction: column;
-  min-height: 100vh;
+  /* **The page fits the window it is given** (#321): the viewport's height is the page's frame, the main
+     area is the one flexible row, and the picture is fitted inside what remains. */
+  height: 100vh;
+  min-height: 0;
+  overflow: hidden;
 }
+
+/* The three chrome rows keep their natural height; #main-area is the flexible one. */
+#command-bar, #keyboard-table, #status-bar { flex: 0 0 auto; }
 
 /* ---- the command bar ---------------------------------------------------------------------- */
 
@@ -163,6 +170,32 @@ button:disabled, select:disabled { opacity: 0.4; cursor: default; }
   align-items: flex-start;
   flex: 1 1 auto;
   min-height: 0;
+  flex-wrap: nowrap;
+}
+
+/* **When the picture and the panel column do not fit side by side** (#321), the column goes under the
+   picture and its two drives share one line — never a second column of panels beside the first. The
+   page's fitter toggles this class from the window's width; the measurement is not a media query. */
+#main-area.drives-below {
+  flex-wrap: wrap;
+  align-content: flex-start;
+}
+
+#main-area.drives-below #drives {
+  flex-direction: row;
+  flex-wrap: wrap;
+  width: 100%;
+  min-width: 0;
+}
+
+#main-area.drives-below #drives .upload,
+#main-area.drives-below #drives .upload-line {
+  flex: 1 1 100%;
+}
+
+#main-area.drives-below #drives .drive {
+  flex: 1 1 0;
+  min-width: 0;
 }
 
 #screen-frame {
@@ -178,16 +211,28 @@ button:disabled, select:disabled { opacity: 0.4; cursor: default; }
   image-rendering: pixelated;
 }
 
+/* **The state word carries its own surface** (#323): off, paused and any future word are a card, centred
+   over the picture rather than dim grey on whatever the guest drew. The panel and line are the capture
+   hint's own (`body.capturing::after`), so the page has one card style; the picture stays underneath the
+   word, and `waiting for the machine…` reads on black as well as over the green dither. */
 #waiting {
   position: absolute;
-  inset: 0;
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  color: var(--dim);
+  left: 50%;
+  top: 50%;
+  transform: translate(-50%, -50%);
+  display: none;
+  padding: 6px 12px;
+  background: var(--panel);
+  border: 1px solid var(--line);
+  border-radius: 4px;
+  color: var(--ink);
   font-size: 12px;
   line-height: 1.4;
+  white-space: nowrap;
+  pointer-events: none;
 }
+
+#waiting:empty { display: none !important; }
 
 #drives { display: flex; flex-direction: column; gap: 10px; min-width: 150px; }
 
@@ -214,6 +259,31 @@ button:disabled, select:disabled { opacity: 0.4; cursor: default; }
 #keyboard-table {
   padding: 0 12px 12px;
 }
+
+/* The section's two parts: the heading row with its toggle, and the body the toggle collapses (#321). */
+.keyboard-head {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  margin: 0 0 6px;
+}
+
+.keyboard-head h3 {
+  margin: 0;
+  font-size: 11px;
+  letter-spacing: 0.1em;
+  color: var(--dim);
+  text-transform: uppercase;
+}
+
+#keyboard-toggle {
+  padding: 1px 6px;
+  font-size: 10px;
+  letter-spacing: 0.04em;
+  color: var(--dim);
+}
+
+#keyboard-table.collapsed #keyboard-body { display: none; }
 
 #keyboard-table h3 {
   margin: 0 0 6px;
@@ -330,16 +400,35 @@ body.capturing #screen-frame::after {
 
 /* ---- the status bar ----------------------------------------------------------------------- */
 
+/* **The bar's height is a constant of the page** (#322): one line, never a wrap — the cells that carry a
+   counter may shrink and ellipsis, the shorter identity cells keep their width. A number in the guest's
+   work can never move the keyboard panel under it. */
 #status-bar {
   display: flex;
-  flex-wrap: wrap;
+  flex-wrap: nowrap;
   gap: 18px;
   padding: 6px 12px;
   background: var(--panel);
   border-top: 1px solid var(--line);
   color: var(--dim);
   font-size: 12px;
+  white-space: nowrap;
 }
+
+#status-bar > span { flex: 0 0 auto; }
+
+/* The three long cells are the only ones that may give way. `#status-frame` and `#status-audio` shrink
+   first — the track cell's `cpu` word is #254's liveness answer and stays readable. */
+#status-bar #status-frame,
+#status-bar #status-audio,
+#status-bar #status-track {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+#status-bar #status-frame { flex: 0 10 auto; }
+#status-bar #status-audio { flex: 0 1 auto; }
+#status-bar #status-track { flex: 0 0 auto; }
 
 #status-bar #status-frame.over { color: var(--bad); }
 #status-bar #status-frame.good { color: var(--ok); }
