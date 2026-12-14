@@ -24,7 +24,9 @@ Branch `after-m1-six-reports`, commits `e6869d4` (trace) and `b17cd9c` (blitter 
 Folds: the trace fix left them unmoved (`6619156c…` / `c1df1cda…` / 864 / 38 152.6); **the blitter byte-lane fix
 moved them, legitimately — the guest now waits on BUSY instead of racing past it on every FXSR blit**:
 colour `e61178aa…` / `9801f85c…` / 864 / 38 154.8; mono `4e1e8334…` / `088a7622…` / 929 / 41 216.5. The bar
-is **not** re-blessed: it awaits the owner's word (fold-blessing procedure). `check-trace`, `check-blitter`,
+was **blessed by the owner the same evening** (*"i tested your fix and it works like a charm ! bless the folds"*)
+in `6e507fa` — `scripts/cpu-shape-check.sh`'s colour/mono constants carry the new pair with the dated comment.
+`check-trace`, `check-blitter`,
 `check-seam`, `check-loader`, `check-frame-rect`, `check-reset`, `check-disk`, `check-fdc`,
 `check-scu-registers` pass; `cpu-tests --corpus mame --file ADDX.b`: 2 500 exact-clock tests 100 %;
 `scripts/check-layers.sh` passes.
@@ -71,8 +73,11 @@ Both match the fixed sampling; the old end-sampled boundary contradicted both.
 
 ## State left behind
 
-- Tickets #330–#335 filed with their §2 rows, witnesses and suspects; #333 is a question answered in-line.
-- Branch `after-m1-six-reports` (commit `e6869d4`, + this record) pushed; PR open against `main`.
-- Next sitting: #330 (real-browser witness), #331 S2/S3, #332 (`store.entries` ids from the owner), #334
-  (owner's pick for the TOS cache), #335 (a working game image).
+- Tickets #330–#335 filed with their §2 rows, witnesses and suspects; #333 is a question answered in-line;
+  #330 is fixed in `b17cd9c` with its row and got the fold blessing (`6e507fa`).
+- **#340 filed** (the oracle width/byte-lane sweep fed by the vendored Hatari and Steem SSE tables), with its
+  brief `docs/handoffs/the-st-340-oracle-lane-sweep.md` on the same branch.
+- Branch `after-m1-six-reports` pushed; PR #336 merged to `main`.
+- Still open from the sitting: #331 S2/S3, #332 (`store.entries` ids from the owner), #334 (owner's pick for the
+  TOS cache), #335 (a working game image), and #340 (the sweep).
 - #235 is untouched: it closes on the owner's word, per the brief §4.4.
