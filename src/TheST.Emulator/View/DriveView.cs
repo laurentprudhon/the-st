@@ -102,7 +102,9 @@ public readonly record struct DriveSample(
     int SectorUnderHead,
     long LastIndexTick,
     long LastStepTick,
-    ulong MediaVersion);
+    ulong MediaVersion,
+    DriveActivity LastActivity = DriveActivity.Idle,
+    long LastActivityTick = long.MinValue);
 
 /// <summary>
 /// One range of the track as an arc of the disk: the face's sector wedges and the strip's blocks are

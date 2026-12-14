@@ -67,7 +67,7 @@ panel adds a kind without touching the transport (ADR 0020 §3's falsifier).
 | `screen-geometry` | `raster`, `framePeriodMs` (the raster's own period — 20.032 colour, 14.028 mono, #279), **`mode`**, `monitor`, `rowRepeat`, `sourceColumns`, `sourceRows`, `source{x, y, width, height}`, `window{x, y, width, height}`, `border{x, y}`, `zoom`, `device{width, height}`, `available{width, height, slackX, slackY}` — §5's window twice: the crop in the raster's coordinates and the same window in doubled ones |
 | `machine-identity` | `emulator`, `model`, `image`, `monitor`, `format`, `framePeriodMs` |
 | `status` | `power`, `paused`, `monitor`, `raster`, **`mode`**, `framePeriodMs`, `frameMs` (the backend's own measurement), `machineTime`, `frames`, `instructions`, **`cpu`** (`running`/`stopped`/`stuck`, #254 — the part's own answer, never the picture's), `published`, `dropped`, `pictureFrame`, `format`, `version` |
-| `drive-views` | `drives[]` of `index`, `present`, `writeProtected`, `motorOn`, `track`, `side`, `rpm`, `activity`, `sectors`, `blank`, `mediaVersion` — V1's two selectors; the face, the strip and the badges are the V2 panel's and come from the same projection (#234) |
+| `drive-views` | `drives[]` of `index`, `present`, `writeProtected`, `motorOn`, `track`, **`sector`** (under the head, 0 when no map / machine off — #319), `side`, `rpm`, `activity` (the instant, `idle`/`seek`/`read`/`write`/`format`; `off` with no machine), **`latchedActivity`** (#319: the last action held until the next action or one revolution, `idle` once the motor is off; `off` with no machine), `sectors`, `blank`, `mediaVersion` — V1's two selectors; the face, the strip and the badges are the V2 panel's and come from the same projection (#234) |
 | `keyboard-table` | `format` (`the-st/keyboard-table/3`, #232, #264), `layout` (the image's own table, never null in an answer that carries rows), `positions`, `pairs`, `singles`, `alternatives`, `rows[]` of `position`, `block`, `plain`, `shift` — **one row per position the image's table names**, its unshifted character and, where the shifted column prints a different one, that character as the same key's alternative (§6, and `design/input-path.md` §6's keyboard paragraph) — and `grid`, the keyboard's **places** (#264, `the-st/keyboard-rows/1` below): `rows[]` of `name` and `slots[]` of `position`, `name` (only where the key's cap is a word), `left`, `width` and `class` (`legend`, `keypad`, `chrome`, `modifier`), `null` in a shell with no grid file. **The rows are the matrix's order and the grid is the keyboard's**: the page draws one grid and hangs the image's characters on it |
 | `images` | `current` (the id the next `power on` boots), `images[]` of `id`, `os`, `version`, `language`, `available`, `reason` — the four start-up images (#295): EmuTOS 1.4 and TOS 1.62, each in UK and FR. An entry the shell could not vouch for is **listed** with its sentence (`available: false`), never dropped: a missing option reads as a missing feature |
 | `store` | `format` (`the-st/store/1`, #234), `maxBytes` (the outermost ceiling — the largest of `byFormat`'s five), `byFormat{}` (`st` 1 548 288, the geometry table's largest row; `stx` 3 147 664; `msa` 1 603 594; `dim` 1 603 616; `stt` 3 776 790 — **each format's own largest legal file**, #267), `chunkBytes` (48 KiB), `entries[]` of `id` (the content hash's first sixteen hex digits), `name` (the display name), `bytes`, `format`, `handle` (`<id>.<ext>`, what a verb takes), `insertedIn` (null, 0 or 1) and — for a file the loader cannot read — `error` carrying the loader's sentence. **No row carries a path** |
@@ -253,6 +253,15 @@ The scale follows the mode: a low-res pixel is 2Z × 2Z host pixels, a medium-re
 0.46 : 1 cell, faithfully), the mono picture Z × Z — and since §5 gives mono an even zoom of at least 2, that
 cell is the 2Z × 2Z a low-res one has: **one rule, read twice**. `counts += Δhost / scale` with the fraction
 carried, per axis (ADR 0017 §3.4, amended).
+
+**The page fits the window it is given** (#321, owner's ruling of 2026-12-14). §5's integer `Z` is the
+device's own raster zoom and the projection does not change; the **page** CSS-scales the canvas as a whole
+to the space the window leaves — a fractional, filtered scale when the fit is not an integer multiple — so
+the picture takes the available vertical or horizontal space instead of overflowing. When the column does
+not fit beside the picture it wraps below it, the two drives on one line; the keyboard panel collapses
+automatically when the window has not enough vertical space and its toggle is the owner's override. A CSS
+pixel of pointer motion is `1 / fitted scale` host pixels: the page carries that fraction before the
+seam's own `PointerAccumulator` divides by the mode's `scale`.
 
 ## 6. Input
 

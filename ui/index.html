@@ -98,11 +98,17 @@
   </main>
 
   <section id="keyboard-table">
-    <h3>keyboard</h3>
-    <div id="keys"></div>
-    <!-- the front lip's left lens: the machine's power lamp, where the case has it -->
-    <div class="lip">
-      <span class="lamp" data-lamp="power" title="power"></span>
+    <div class="keyboard-head">
+      <h3>keyboard</h3>
+      <button id="keyboard-toggle" type="button" aria-expanded="true"
+              title="hide the keyboard to give the picture the window's vertical space">hide</button>
+    </div>
+    <div id="keyboard-body">
+      <div id="keys"></div>
+      <!-- the front lip's left lens: the machine's power lamp, where the case has it -->
+      <div class="lip">
+        <span class="lamp" data-lamp="power" title="power"></span>
+      </div>
     </div>
   </section>
 
