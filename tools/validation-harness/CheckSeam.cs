@@ -67,6 +67,14 @@ internal static class SeamChecks
         host.PowerOn(rom, FrameMonitor.Colour);
 
         Send(new SeamText(SeamType.Hello, Id: 1, AudioRate: 48_000, Width: 1920, Height: 1080, Extensions: "permessage-deflate"));
+
+        // **A hello is the page's resync request** (#315): the pump reads it before it encodes, so a page
+        // that could not paint a message gets the whole raster on the next frame instead of staying a frame
+        // behind for ever. The flag is the reader's: taken once, and empty until the next hello.
+        Check(session.TakeResync() && !session.TakeResync(),
+            "a hello asks for a resync once — the pump resyncs this connection's encoder and clears the flag",
+            "the first hello requested it, the second read found nothing");
+
         Send(new SeamText(SeamType.Projection, Id: 2, Kind: "screen-geometry"));
         Send(new SeamText(SeamType.Projection, Id: 3, Kind: "status"));
         Send(new SeamText(SeamType.Command, Id: 4, Name: "pause"));
@@ -77,6 +85,13 @@ internal static class SeamChecks
             new SeamEvent("key-down", "a", 0, 12.5, 0),
             new SeamEvent("pointer", null, 0, 12.6, 1),
         ]));
+
+        // A second hello, on the same socket, is the page asking again: the resize path and the audio
+        // rate's arrival both send one, and so does a page that could not paint a message (#315).
+        Send(new SeamText(SeamType.Hello, Id: 8, AudioRate: 48_000, Width: 1920, Height: 1080, Extensions: "permessage-deflate"));
+        Check(session.TakeResync(),
+            "a second hello on the same socket asks again — a page mid-session is treated as new, one frame later",
+            "the second hello requested it, and the pump has not read it yet");
 
         // One frame, from the machine's own loop: the answer is a binary message and its payload is the
         // picture the client would draw.
