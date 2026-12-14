@@ -24,7 +24,9 @@ Branch `after-m1-six-reports`, commits `e6869d4` (trace) and `b17cd9c` (blitter 
 Folds: the trace fix left them unmoved (`6619156c…` / `c1df1cda…` / 864 / 38 152.6); **the blitter byte-lane fix
 moved them, legitimately — the guest now waits on BUSY instead of racing past it on every FXSR blit**:
 colour `e61178aa…` / `9801f85c…` / 864 / 38 154.8; mono `4e1e8334…` / `088a7622…` / 929 / 41 216.5. The bar
-is **not** re-blessed: it awaits the owner's word (fold-blessing procedure). `check-trace`, `check-blitter`,
+was **blessed by the owner the same evening** (*"i tested your fix and it works like a charm ! bless the folds"*)
+in `6e507fa` — `scripts/cpu-shape-check.sh`'s colour/mono constants carry the new pair with the dated comment.
+`check-trace`, `check-blitter`,
 `check-seam`, `check-loader`, `check-frame-rect`, `check-reset`, `check-disk`, `check-fdc`,
 `check-scu-registers` pass; `cpu-tests --corpus mame --file ADDX.b`: 2 500 exact-clock tests 100 %;
 `scripts/check-layers.sh` passes.
@@ -71,8 +73,24 @@ Both match the fixed sampling; the old end-sampled boundary contradicted both.
 
 ## State left behind
 
-- Tickets #330–#335 filed with their §2 rows, witnesses and suspects; #333 is a question answered in-line.
-- Branch `after-m1-six-reports` (commit `e6869d4`, + this record) pushed; PR open against `main`.
-- Next sitting: #330 (real-browser witness), #331 S2/S3, #332 (`store.entries` ids from the owner), #334
-  (owner's pick for the TOS cache), #335 (a working game image).
+- Tickets #330–#335 filed with their §2 rows, witnesses and suspects; #333 is a question answered in-line;
+  #330 is fixed in `b17cd9c` with its row and got the fold blessing (`6e507fa`).
+- **#340 filed** (the oracle width/byte-lane sweep fed by the vendored Hatari and Steem SSE tables), with its
+  brief `docs/handoffs/the-st-340-oracle-lane-sweep.md` on the same branch.
+- Branch `after-m1-six-reports` pushed; PR #336 merged to `main`.
+- Still open from the sitting: #331 S2/S3, #332 (`store.entries` ids from the owner), #334 (owner's pick for the
+  TOS cache), #335 (a working game image), and #340 (the sweep).
 - #235 is untouched: it closes on the owner's word, per the brief §4.4.
+
+## Gate on the merged tree (2026-12-14, `origin/main` `3e8b7f0` merged in)
+
+- `scripts/validate.sh` stamp `20261214T230530Z`: every row green except **G8** — `7.75 ms` of the `7.00` budget
+  (`6.99` on the desktop, `38 154.8` pops a frame), with the 8080 test shell (a consumer) still running.
+- `scripts/cpu-shape-check.sh 3e8b7f0` stamp `20261214T233632Z`, shell stopped: **corpus** 317 500/317 500,
+  **folds** `e61178aa…`/`9801f85c…` @ 864, **mono fold** `4e1e8334…`/`088a7622…` @ 929, **interface** — all
+  PASS. **G8** still red and not ours: parent 7.53/7.61/7.54 vs child 7.46/7.39/7.38 ms over the run
+  (deltas −0.02/−0.11/−0.21), on the desktop parent 6.76/6.86/6.87 vs child 6.74/6.75/6.66 — the child
+  *faster* — pops 38 152.6 vs 38 154.8; the row fails on the over-run frame median 7.39 ms above 7.00 on a
+  box both trees read ~7.4 ms on. The bar is the owner's; recorded here rather than massaged.
+- Folded in from `origin/main`: #319/#321's page (fit + drive readout) — no conflict with the capture-release
+  lines of `ui/main.js`; pair re-measured on the merged tree and unchanged.

@@ -83,6 +83,7 @@ internal static class ViewChecks
         Angles();
         TheSeam();
         TheSeek();
+        TheLatch();
         TheWrite();
         NoDisk();
         DiskWithoutImage();
@@ -362,6 +363,55 @@ internal static class ViewChecks
         Check(after.Sample.Activity is TheST.Emulator.View.DriveActivity.Seek or TheST.Emulator.View.DriveActivity.Idle,
             "the status reports the carriage's own activity, never a read the drive cannot see",
             $"{after.Sample.Activity}");
+
+        Console.WriteLine();
+    }
+
+    // =========================================================================================
+    // E5 row 3b: the readout's latch (#319) — held until the next action or one revolution.
+    // =========================================================================================
+    static void TheLatch()
+    {
+        Console.WriteLine("The latch — the last action held for one revolution, or until the next action");
+
+        var media = DiskMedia.Formatted();
+        Sample Make(long tick, TheST.Machine.Chips.DriveActivity last, long lastTick, bool motorOn = true)
+        {
+            Sample literal = Literal(0, 0, 0.0, TrackFor(media, 0), media.Descriptor);
+            return literal with
+            {
+                Snapshot = literal.Snapshot with
+                {
+                    Tick = tick, MotorOn = motorOn, LastActivity = last, LastActivityTick = lastTick
+                }
+            };
+        }
+
+        var fresh = Projection.Of(Make(100, TheST.Machine.Chips.DriveActivity.Seek, 0)).Sample;
+        Check(fresh.LastActivity is TheST.Emulator.View.DriveActivity.Seek && fresh.LastActivityTick == 0
+              && Projection.LatchedActivity(fresh) is TheST.Emulator.View.DriveActivity.Seek,
+            "the sample carries the last action and its tick, and inside the window the latch names it",
+            $"LastActivity {fresh.LastActivity} at {fresh.LastActivityTick}, tick {fresh.Tick}, latched {Projection.LatchedActivity(fresh)}");
+
+        var held = Projection.Of(Make(Revolution - 1, TheST.Machine.Chips.DriveActivity.Seek, 0)).Sample;
+        Check(Projection.LatchedActivity(held) is TheST.Emulator.View.DriveActivity.Seek,
+            "at one tick before a revolution the action is still held",
+            $"tick {held.Tick}, latched {Projection.LatchedActivity(held)}");
+
+        var expired = Projection.Of(Make(Revolution, TheST.Machine.Chips.DriveActivity.Seek, 0)).Sample;
+        Check(Projection.LatchedActivity(expired) is TheST.Emulator.View.DriveActivity.Idle,
+            "at one revolution the window closes and the latch answers idle",
+            $"tick {expired.Tick}, latched {Projection.LatchedActivity(expired)}");
+
+        var next = Projection.Of(Make(Revolution + 100, TheST.Machine.Chips.DriveActivity.Write, Revolution + 50)).Sample;
+        Check(Projection.LatchedActivity(next) is TheST.Emulator.View.DriveActivity.Write,
+            "a later action replaces the old one and opens its own window",
+            $"LastActivity {next.LastActivity} at {next.LastActivityTick}, tick {next.Tick}, latched {Projection.LatchedActivity(next)}");
+
+        var stopped = Projection.Of(Make(100, TheST.Machine.Chips.DriveActivity.Seek, 0, motorOn: false)).Sample;
+        Check(Projection.LatchedActivity(stopped) is TheST.Emulator.View.DriveActivity.Idle,
+            "and a spindle that has stopped reads idle at once, whatever the latch held",
+            $"MotorOn {stopped.MotorOn}, latched {Projection.LatchedActivity(stopped)}");
 
         Console.WriteLine();
     }

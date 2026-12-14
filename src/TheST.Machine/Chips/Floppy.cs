@@ -1055,6 +1055,14 @@ public sealed class Floppy : Chip
             _transferReadTicks = _drive.SectorReadTicks(dataMark);
             _served = -1;
 
+            // #319: the controller's own Read mark (RD is a passive output the drive cannot see): the data
+            // field sweeps from dataStart to the first CRC byte, and the drive sample is told both instants
+            // so the page's readout can say "reading" and the latch records it at its start.
+            long dataEnd = _transferReadTicks > 0
+                ? dataStart + _transferReadTicks
+                : ByteInstant(_transferOffset + DataBytes, dataStart);
+            _drive.Reading(dataStart, dataEnd);
+
             // DRQ rises on the data field's first byte: the level the DMA's FIFO fill is clocked by
             // (pin 27). It is a level over the transfer, not one record a byte — the byte positions
             // are arithmetic and the reader computes them (`Floppy.Transfer`).
@@ -1071,9 +1079,7 @@ public sealed class Floppy : Chip
 
             // The data field is over at the first CRC byte: DRQ falls there, while the command still
             // has 24 µs to run.
-            _signals?.Request(false, _transferReadTicks > 0
-                ? dataStart + _transferReadTicks
-                : ByteInstant(_transferOffset + DataBytes, dataStart));
+            _signals?.Request(false, dataEnd);
             if (!await SettleAt(end))
             {
                 return;
@@ -2128,6 +2134,13 @@ public interface IDiskDrive
 
     /// <summary>A raw track write, in memory, normalised to the revolution's byte count. False when refused.</summary>
     bool WriteTrack(long now, ReadOnlySpan<byte> bytes, MediaFeature features);
+
+    /// <summary>
+    /// The controller's own mark for a Read Sector's data transfer (#319): <c>RD</c> is a passive output the
+    /// drive cannot see, so the controller tells the drive when the transfer opens and closes. A seam double
+    /// with no view ignores it — the default is a no-op.
+    /// </summary>
+    void Reading(long tick, long until) { }
 
     /// <summary><c>TR00</c> (pin 23, from the drive): the head is at track 0.</summary>
     bool Track0 { get; }

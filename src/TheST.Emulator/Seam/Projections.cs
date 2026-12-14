@@ -255,8 +255,13 @@ public sealed class ProjectionSource
             writer.WriteNumber("instructions", _host.Instructions);
             // #254: what the part is doing, never what the picture counter is doing. The page used to read
             // `pictureFrame` climbing as "alive"; a guest that stopped is indistinguishable from an idle
-            // one that way, and this is the field that ends the guess.
-            writer.WriteString("cpu", MachineIdentity.ActivityName(_host.Activity));
+            // one that way, and this is the field that ends the guess. #324: with the machine off there is
+            // no part to answer — a projection answers only what exists, so the field is absent, never a
+            // default word about a CPU nobody powered.
+            if (_host.IsPoweredOn)
+            {
+                writer.WriteString("cpu", MachineIdentity.ActivityName(_host.Activity));
+            }
             writer.WriteNumber("published", _host.Mailbox.Published);
             writer.WriteNumber("dropped", _host.Mailbox.Replaced);
             writer.WriteNumber("pictureFrame", snapshot?.Picture?.Frames ?? 0);
@@ -292,9 +297,11 @@ public sealed class ProjectionSource
                     writer.WriteBoolean("writeProtected", pending?.WriteProtected ?? false);
                     writer.WriteBoolean("motorOn", false);
                     writer.WriteNumber("track", 0);
+                    writer.WriteNumber("sector", 0);
                     writer.WriteNumber("side", 0);
                     writer.WriteNumber("rpm", 0);
                     writer.WriteString("activity", "off");
+                    writer.WriteString("latchedActivity", "off");
                     writer.WriteNumber("sectors", 0);
                     writer.WriteBoolean("blank", pending?.Blank ?? false);
                     writer.WriteNumber("mediaVersion", (long)(pending?.Version ?? 0));
@@ -308,9 +315,11 @@ public sealed class ProjectionSource
                 writer.WriteBoolean("writeProtected", view.Sample.WriteProtected);
                 writer.WriteBoolean("motorOn", view.Sample.MotorOn);
                 writer.WriteNumber("track", view.Sample.Track);
+                writer.WriteNumber("sector", view.Sample.SectorUnderHead);
                 writer.WriteNumber("side", view.Sample.Side);
                 writer.WriteNumber("rpm", view.Sample.Rpm);
                 writer.WriteString("activity", view.Sample.Activity.ToString().ToLowerInvariant());
+                writer.WriteString("latchedActivity", DriveViewProjection.LatchedActivity(view.Sample).ToString().ToLowerInvariant());
                 writer.WriteNumber("sectors", view.Face.SectorCount);
                 writer.WriteBoolean("blank", view.Media.Blank);
                 writer.WriteNumber("mediaVersion", (long)view.Media.Version);

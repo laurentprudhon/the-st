@@ -64,6 +64,18 @@ internal static class SeamChecks
             }
         }
 
+        // #324: a projection answers only what exists. With no machine there is no part, so `status` has
+        // no `cpu` key at all; once the machine is on, the three words below are the part's own.
+        string offStatus = projections.StatusJson();
+        using (JsonDocument offDocument = JsonDocument.Parse(offStatus))
+        {
+            JsonElement offRoot = offDocument.RootElement;
+            bool absent = !offRoot.TryGetProperty("cpu", out JsonElement stray);
+            Check(offRoot.GetProperty("power").GetString() == "off" && absent,
+                "with no machine the status answer carries no cpu — there is no part to answer (#324)",
+                absent ? "power off, cpu absent" : $"power off, cpu {stray.GetString()}");
+        }
+
         host.PowerOn(rom, FrameMonitor.Colour);
 
         Send(new SeamText(SeamType.Hello, Id: 1, AudioRate: 48_000, Width: 1920, Height: 1080, Extensions: "permessage-deflate"));
