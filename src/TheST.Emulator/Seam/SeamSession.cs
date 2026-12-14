@@ -46,6 +46,21 @@ public sealed class SeamSession
     public int AudioRate { get; private set; }
 
     /// <summary>
+    /// Whether a <c>hello</c> has arrived since the pump last looked (#315). **A hello is the page saying
+    /// "treat me as new"**, and a new connection's first frame is a full raster — so a page that could not
+    /// paint a message says hello again on the same socket and the next message carries the whole picture,
+    /// instead of the page sitting one frame behind for ever. One flag, cleared by the reader: the pump
+    /// asks once per hello, and the page's own <c>askResync</c> holds back a second request while one is
+    /// outstanding, so a systematic fault cannot turn into a loop of full rasters.
+    /// </summary>
+    public bool TakeResync()
+    {
+        return Interlocked.Exchange(ref _resync, 0) == 1;
+    }
+
+    int _resync;
+
+    /// <summary>
     /// The answers one received message earns. A binary message earns none (the seam has no page → server
     /// frame), and an unreadable text message earns one <see cref="SeamType.Error"/> naming what failed.
     /// </summary>
@@ -82,6 +97,11 @@ public sealed class SeamSession
         Greeted = true;
         Extensions = hello.Extensions ?? "";
         AudioRate = hello.AudioRate;
+
+        // A hello is also the page's request for a full raster (#315): the pump reads this flag before it
+        // encodes, so a page that could not paint a message gets the whole picture on the next frame.
+        Interlocked.Exchange(ref _resync, 1);
+
         if (hello.Width > 0)
         {
             _projections.AvailableWidth = hello.Width;

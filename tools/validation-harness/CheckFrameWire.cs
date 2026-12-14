@@ -57,6 +57,7 @@ internal static class FrameWireChecks
         TwoSpansDoNot();
         FullRaster();
         TheEncoderDiffsAgainstWhatWasSent();
+        ThePageCannotRecoverFromASkippedMessage();
 
         Console.WriteLine();
         Console.WriteLine(_failures == 0
@@ -289,6 +290,231 @@ internal static class FrameWireChecks
             Check(decoded.SequenceEqual(expected),
                 "the message's payload is those pixels in row-major order, no padding",
                 $"{decoded.Length} bytes, {(decoded.SequenceEqual(expected) ? "equal" : "different")}");
+        }
+
+        // **The resync is the encoder's, and it is one line**: a page that could not paint a message has
+        // said hello, and the seam calls this before the next `Begin` (#315). The claim to check is that
+        // the very next message is the whole raster, however small the change since the commit was.
+        encoder.Commit(surface, painted);
+        byte[] after = (byte[])painted.Clone();
+        Paint(after, x: 1, y: 0, w: 1, h: 1);
+        Check(encoder.Begin(surface, after) is { } small && small.Rects.Length == 1 && small.Rects[0].Pixels == 1,
+            "after a commit, one changed pixel is a 1-pixel rect — the encoder's normal answer",
+            encoder.Begin(surface, after)?.Describe() ?? "no message");
+
+        encoder.Resync();
+        FrameMessage? whole = encoder.Begin(surface, after);
+        Check(whole is { } raster && raster.Rects.Length == 1
+                && raster.Rects[0] == new FrameRect(0, 0, Columns, Rows)
+                && raster.Payload.Length == Columns * Rows * RgbaFormat.BytesPerPixel,
+            "a resync makes the next message the whole raster, one frame later — the page's way back",
+            whole?.Describe() ?? "no message");
+    }
+
+    // ---- H2's second half: the page's own model -------------------------------------------------
+    //
+    // **The one thing H2 could not see** (#315): every row above grades the diff arithmetic on a pair of
+    // buffers it already has. None of them can see a *base*, because none of them has a consumer that can
+    // fall behind. This row carries a page-side model through a scripted series of surfaces and asserts it
+    // equals the source after **every** message — including the two ways a message can fail to land, which
+    // are not the same event and must not be modelled by the same line:
+    //
+    //   * **a mailbox drop** — the instant never became a message (`FrameMailbox.TryTake` refused it, or
+    //     `Begin` answered null). The encoder's sent copy did not move either, so the next message carries
+    //     the union of both changes and the page converges. This costs bytes, never pixels.
+    //   * **a skipped message** — the message was built and committed and the page could not paint it
+    //     (`ui/main.js`'s `paintFrame` throwing half-way, the audio span short, a rect overrunning the
+    //     payload). The encoder now believes the page holds pixels it does not have, and every later diff
+    //     is a patch on a base the page never had. Nothing repairs it but a full raster.
+    //
+    // The row is written so the second case is *asserted*, not merely avoided: a series where the page
+    // skips one message must leave exactly the pixels that message carried wrong, forever. That assertion
+    // is what a dishonest `Commit` breaks — see the `Commit` call in the tree, which is the only thing that
+    // makes a later diff small enough to be unrecoverable.
+
+    static void ThePageCannotRecoverFromASkippedMessage()
+    {
+        Console.WriteLine("the page's model — a message dropped before `Begin` costs bytes, a message skipped after `Commit` costs the base");
+
+        List<byte[]> series = Series();
+
+        // ---- (a) the mailbox drops one instant: the page still converges, one message fewer ---------
+        var encoder = new FrameWireEncoder();
+        byte[] page = new byte[Columns * Rows * RgbaFormat.BytesPerPixel];
+        int sent = 0, behind = 0;
+        for (int index = 0; index < series.Count; index++)
+        {
+            if (index == Skipped)
+            {
+                continue;               // the mailbox refused this instant: no message, no commit
+            }
+
+            FrameMessage? message = encoder.Begin(Surface(index), series[index], default, full: !encoder.HasSent);
+            if (message is null)
+            {
+                continue;               // nothing changed and no sound: no message at all
+            }
+
+            ApplyPage(page, message, Columns);
+            encoder.Commit(Surface(index), series[index]);
+            sent++;
+            if (!page.AsSpan().SequenceEqual(series[index]))
+            {
+                behind++;
+            }
+        }
+
+        Check(behind == 0 && sent == series.Count - 1,
+            $"a dropped instant costs one message and no pixel — {sent} message(s) carry {series.Count} frames, each one equal to its source",
+            $"{sent} message(s), {behind} frame(s) where the page disagreed with the machine");
+
+        // ---- (b) the page skips a message the encoder committed -------------------------------------
+        encoder = new FrameWireEncoder();
+        page = new byte[Columns * Rows * RgbaFormat.BytesPerPixel];
+        int stale = 0, painted = 0;
+        for (int index = 0; index < series.Count; index++)
+        {
+            FrameMessage? message = encoder.Begin(Surface(index), series[index], default, full: !encoder.HasSent);
+            if (message is null)
+            {
+                continue;
+            }
+
+            if (index != Skipped)
+            {
+                ApplyPage(page, message, Columns);
+                painted++;
+            }
+
+            // **The commit happens either way** — that is the defect: the server's copy of what the page
+            // holds moves on a send it cannot know was painted.
+            encoder.Commit(Surface(index), series[index]);
+
+            if (index > Skipped && !page.AsSpan().SequenceEqual(series[index]))
+            {
+                stale++;
+            }
+        }
+
+        int after = series.Count - Skipped - 1;
+        Check(stale == after,
+            $"a skipped message leaves the page behind on every later frame — nothing repairs it: {stale} of {after} frame(s) after the skip disagree, the last one included",
+            $"{painted} message(s) painted, {stale} frame(s) stale, the machine committed all {series.Count - 1}");
+
+        // The pixels the skipped message carried are the ones the page never got, and no later message
+        // names them again — that is the whole of the "green field" the owner saw.
+        int at = ((Skipped * Columns) + (Columns - 4)) * RgbaFormat.BytesPerPixel;
+        Check(page[at] == series[Skipped - 1][at]
+              && page[at + 2] != series[Skipped][at + 2],
+            "the skipped message's own pixels are still the frame before it — the page holds a base the server overwrote",
+            $"page {page[at]:X2}{page[at + 1]:X2}{page[at + 2]:X2} on the frame before, {series[Skipped][at]:X2}{series[Skipped][at + 1]:X2}{series[Skipped][at + 2]:X2} on the frame the page never got");
+
+        // ---- (c) and one full raster repairs it: what a resync buys, and what the fix will ask for ---
+        byte[] last = series[^1];
+        FrameMessage? whole = encoder.Begin(Surface(series.Count), last, default, full: true);
+        if (whole is { } resync)
+        {
+            ApplyPage(page, resync, Columns);
+            Check(resync.Rects.Length == 1 && resync.Rects[0] == new FrameRect(0, 0, Columns, Rows)
+                  && page.AsSpan().SequenceEqual(last),
+                "one full-raster message is the page's only way back — the seam's answer to a stale base",
+                resync.Describe());
+        }
+    }
+
+    /// <summary>
+    /// The scripted desktop's shape in miniature: a field, a bar, three glyphs and a pointer that moves.
+    /// Frame <see cref="Skipped"/> writes a glyph **no later frame touches**, which is what a stale base
+    /// leaves on screen for ever.
+    /// </summary>
+    static List<byte[]> Series()
+    {
+        var series = new List<byte[]>();
+        byte[] frame = Screen(fill: 0x00);
+        for (int index = 0; index < Columns * Rows; index++)
+        {
+            frame[(index * 4) + 1] = 0x88;      // the desktop's green, not `Screen`'s grey
+        }
+
+        series.Add((byte[])frame.Clone());       // 0 — the field
+
+        byte[] bar = (byte[])frame.Clone();
+        for (int column = 0; column < Columns; column++)
+        {
+            At(bar, column, 0)[0] = 0xFF;
+            At(bar, column, 0)[1] = 0xFF;
+            At(bar, column, 0)[2] = 0xFF;
+        }
+
+        series.Add(bar);                         // 1 — the menu bar
+
+        byte[] icon = (byte[])bar.Clone();
+        for (int row = 2; row < 4; row++)
+        {
+            for (int column = 2; column < 4; column++)
+            {
+                At(icon, column, row)[0] = 0x00;
+                At(icon, column, row)[1] = 0x00;
+                At(icon, column, row)[2] = 0x00;
+            }
+        }
+
+        series.Add(icon);                        // 2 — the first icon
+
+        byte[] lost = (byte[])icon.Clone();
+        for (int row = 2; row < 4; row++)
+        {
+            for (int column = Columns - 4; column < Columns - 2; column++)
+            {
+                At(lost, column, row)[0] = 0xFF;   // the glyph the page will never get: columns 12–13
+                At(lost, column, row)[1] = 0xFF;
+                At(lost, column, row)[2] = 0xFF;
+            }
+        }
+
+        series.Add(lost);                        // 3 — Skipped: the second icon, never painted
+
+        byte[] pointer = (byte[])lost.Clone();
+        At(pointer, 7, 1)[2] = 0xFF;
+        series.Add(pointer);                     // 4 — the pointer, elsewhere entirely
+
+        byte[] moved = (byte[])pointer.Clone();
+        At(moved, 7, 1)[0] = 0x00;
+        At(moved, 7, 1)[1] = 0x88;
+        At(moved, 7, 1)[2] = 0x00;
+        At(moved, 8, 1)[2] = 0xFF;
+        series.Add(moved);                       // 5 — the pointer walks
+
+        byte[] walk = (byte[])moved.Clone();
+        At(walk, 8, 1)[2] = 0x00;
+        At(walk, 8, 1)[1] = 0x88;
+        At(walk, 0, 3)[0] = 0xFF;
+        series.Add(walk);                        // 6 — and again, with a third glyph
+
+        return series;
+    }
+
+    const int Skipped = 3;
+
+    static Span<byte> At(byte[] screen, int x, int y) =>
+        screen.AsSpan((((y * Columns) + x) * RgbaFormat.BytesPerPixel), RgbaFormat.BytesPerPixel);
+
+    static FrameSurface Surface(int frame) =>
+        new(FrameRaster.Colour, Columns, Rows, frame, 641_024L * frame, 20.0);
+
+    /// <summary>The six lines `ui/main.js`'s `paintFrame` runs: one `putImageData` per rect, 1:1, in order.</summary>
+    static void ApplyPage(byte[] page, FrameMessage message, int columns)
+    {
+        int at = 0;
+        foreach (FrameRect rect in message.Rects)
+        {
+            for (int row = rect.Y; row < rect.Bottom; row++)
+            {
+                int from = (((row * columns) + rect.X) * RgbaFormat.BytesPerPixel);
+                int count = rect.W * RgbaFormat.BytesPerPixel;
+                message.Payload.AsSpan(at, count).CopyTo(page.AsSpan(from, count));
+                at += count;
+            }
         }
     }
 

@@ -114,6 +114,16 @@ second keyboard's shape.
   one against it and ships `{frame, firstTick, raster, rects[{x, y, w, h}], payload}`. Because the diff is
   against what was *sent*, the one-slot mailbox's dropped frames cost nothing: the next message simply carries a
   larger rectangle. A full-screen change is one rect covering the raster.
+- **A page that cannot paint a message asks for the whole raster** (#315). The diff is against what was
+  *sent*, so a message a consumer could not paint leaves the page one frame behind and every later message a
+  patch on a base it never had — the page cannot repair that by itself, and no counter on the server can see
+  it. The page's way back is the one verb it already has: **`hello` on the same socket is the page saying
+  "treat me as new"**, and the seam resyncs that connection's encoder, so the next message is one rect over the
+  raster. The request is one-shot (a second is held back while one is outstanding), so a systematic fault
+  costs one full message, never a loop of them. `check-frame-rect`'s page-model row asserts that a skipped
+  message stays skipped, `check-seam` grades the flag, and the page's own `theStCanvas()` hook — the frame it
+  last drew, a digest of the offscreen buffer, the counts of messages painted and skipped — is what compares it
+  against the machine at the same instant.
 - **The transport compresses; nothing else does.** RFC 7692 `permessage-deflate` with context takeover is
   negotiated (browser support since Chrome 32 / Firefox 37 / Safari 9 / Edge 12; .NET's
   `WebSocketDeflateOptions`, `ClientContextTakeover` and `ServerContextTakeover` default true, window bits 15).

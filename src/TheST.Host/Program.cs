@@ -549,6 +549,15 @@ internal static class Program
                     resampled += taken;
                 }
 
+                // **A hello is the page asking to be treated as new** (#315): a page that could not paint a
+                // message says hello again and the next message carries the whole raster, instead of the two
+                // sides disagreeing about a base for ever. The encoder is this connection's, so the resync
+                // is one connection's — a second page keeps its own.
+                if (session.TakeResync())
+                {
+                    encoder.Resync();
+                }
+
                 FrameMessage? message = encoder.Begin(
                     surface, buffer.AsSpan(0, surface.PixelBytes), frame, full: !encoder.HasSent);
                 if (message is null)

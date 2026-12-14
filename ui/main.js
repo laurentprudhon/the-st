@@ -25,6 +25,9 @@ let socket = null;
 let geometry = null;          // the screen-geometry projection, as the server answered it
 let raster = null;            // { columns, rows } of the buffer the page holds
 let frameCount = 0;
+let framesDrawn = 0;       // frames this page painted, in message order (#315's recorder)
+let framesSkipped = 0;     // messages it could not paint — each one a base the server thinks it has
+let resyncAsked = false;   // one full-raster request outstanding (#315), cleared by a paint that lands
 let frameMs = 0;
 let lastFrameAt = 0;
 let greeted = false;
@@ -477,11 +480,32 @@ function label(character) {
 // ---- the frame ----------------------------------------------------------------------------------
 
 function drawFrame(buffer) {
+  // A message the page cannot draw is a frame the **server has already committed** (#315): the diff is
+  // against what was sent, so skipping one here leaves this buffer one frame behind and every later
+  // message a patch on a stale base — coherent again only on a reload, whose first frame is a full
+  // raster. So a failure asks for that full raster instead of waiting for the owner to reload: `hello`
+  // is the page saying "treat me as new", the seam resyncs this connection's encoder, and the next
+  // message carries the whole picture. One request outstanding at a time, cleared by a paint that
+  // landed — a systematic fault must not become a loop of 954 240-byte messages.
+  try {
+    paintFrame(buffer);
+    framesDrawn++;
+    resyncAsked = false;
+  } catch (error) {
+    framesSkipped++;
+    note(`bad frame: ${error && error.message ? error.message : error}`);
+    if (!resyncAsked) {
+      resyncAsked = true;
+      hello();
+    }
+  }
+}
+
+function paintFrame(buffer) {
   const view = new DataView(buffer);
   const magic = String.fromCharCode(view.getUint8(0), view.getUint8(1), view.getUint8(2), view.getUint8(3));
   if (magic !== MAGIC || view.getUint16(4, true) !== 2) {
-    note(`bad frame: magic '${magic}', version ${view.getUint16(4, true)}`);
-    return;
+    throw new Error(`magic '${magic}', version ${view.getUint16(4, true)}`);
   }
 
   const columns = view.getUint16(8, true);
@@ -515,8 +539,7 @@ function drawFrame(buffer) {
     const height = view.getUint16(base + 6, true);
     const length = width * height * 4;
     if (at + length > pictureEnd) {
-      note('bad frame: a rect overruns the payload');
-      return;
+      throw new Error('a rect overruns the payload');
     }
 
     // One `putImageData` per rect, straight into the buffer the machine committed — no transform, no
@@ -563,6 +586,44 @@ function layout() {
   }
   present();
 }
+
+// ---- the recorder's door (#315's A1) -------------------------------------------------------------
+//
+// **The page is a module, so nothing in it is reachable from outside** — which is why #315's first
+// sitting could not read the canvas at all, and why the owner's observation could not be pinned from
+// a browser console. This is the one door: a function on `window`, inert unless called, that answers
+// for the last frame this page drew — its frame number, a digest of the offscreen buffer it drew
+// into, and the two counts that separate "painted wrongly" from "never painted".
+//
+// The **offscreen** buffer is what to compare, never the visible canvas: `putImageData` writes device
+// pixels 1:1, while the canvas is a crop of them at an integer zoom (§5's two drawing rules), so the
+// same machine frame is two different pictures there. The digest is FNV-1a over the RGBA bytes —
+// cheap, no dependency, and two buffers that differ in one pixel differ in the digest.
+function theStCanvas() {
+  if (!raster) {
+    return { frame: null, drawn: framesDrawn, skipped: framesSkipped, digest: null };
+  }
+
+  const data = source.getImageData(0, 0, offscreen.width, offscreen.height).data;
+  let digest = 0x811c9dc5;
+  for (let index = 0; index < data.length; index++) {
+    digest ^= data[index];
+    digest = Math.imul(digest, 0x01000193) >>> 0;
+  }
+
+  return {
+    frame: frameCount,
+    drawn: framesDrawn,
+    skipped: framesSkipped,
+    asked: resyncAsked ? 1 : 0,
+    columns: raster.columns,
+    rows: raster.rows,
+    bytes: data.length,
+    digest: digest.toString(16).padStart(8, '0')
+  };
+}
+
+window.theStCanvas = theStCanvas;
 
 // ---- the sound (§7, #233) ------------------------------------------------------------------------
 //
