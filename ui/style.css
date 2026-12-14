@@ -40,8 +40,15 @@ body {
   font-size: 13px;
   display: flex;
   flex-direction: column;
-  min-height: 100vh;
+  /* **The page fits the window it is given** (#321): the viewport's height is the page's frame, the main
+     area is the one flexible row, and the picture is fitted inside what remains. */
+  height: 100vh;
+  min-height: 0;
+  overflow: hidden;
 }
+
+/* The three chrome rows keep their natural height; #main-area is the flexible one. */
+#command-bar, #keyboard-table, #status-bar { flex: 0 0 auto; }
 
 /* ---- the command bar ---------------------------------------------------------------------- */
 
@@ -163,6 +170,32 @@ button:disabled, select:disabled { opacity: 0.4; cursor: default; }
   align-items: flex-start;
   flex: 1 1 auto;
   min-height: 0;
+  flex-wrap: nowrap;
+}
+
+/* **When the picture and the panel column do not fit side by side** (#321), the column goes under the
+   picture and its two drives share one line — never a second column of panels beside the first. The
+   page's fitter toggles this class from the window's width; the measurement is not a media query. */
+#main-area.drives-below {
+  flex-wrap: wrap;
+  align-content: flex-start;
+}
+
+#main-area.drives-below #drives {
+  flex-direction: row;
+  flex-wrap: wrap;
+  width: 100%;
+  min-width: 0;
+}
+
+#main-area.drives-below #drives .upload,
+#main-area.drives-below #drives .upload-line {
+  flex: 1 1 100%;
+}
+
+#main-area.drives-below #drives .drive {
+  flex: 1 1 0;
+  min-width: 0;
 }
 
 #screen-frame {
@@ -226,6 +259,31 @@ button:disabled, select:disabled { opacity: 0.4; cursor: default; }
 #keyboard-table {
   padding: 0 12px 12px;
 }
+
+/* The section's two parts: the heading row with its toggle, and the body the toggle collapses (#321). */
+.keyboard-head {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  margin: 0 0 6px;
+}
+
+.keyboard-head h3 {
+  margin: 0;
+  font-size: 11px;
+  letter-spacing: 0.1em;
+  color: var(--dim);
+  text-transform: uppercase;
+}
+
+#keyboard-toggle {
+  padding: 1px 6px;
+  font-size: 10px;
+  letter-spacing: 0.04em;
+  color: var(--dim);
+}
+
+#keyboard-table.collapsed #keyboard-body { display: none; }
 
 #keyboard-table h3 {
   margin: 0 0 6px;

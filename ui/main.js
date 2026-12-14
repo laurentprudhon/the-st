@@ -23,6 +23,15 @@ const source = offscreen.getContext('2d', { alpha: false });
 
 let socket = null;
 let geometry = null;          // the screen-geometry projection, as the server answered it
+let displayScaleX = 1;         // CSS pixels per canvas pixel, the page's fitted scale (#321)
+let displayScaleY = 1;
+let pointerCarryX = 0;         // fractional host pixels the fitted scale carries between pointer events
+let pointerCarryY = 0;
+let keyboardOpen = true;       // the keyboard panel's own state (#321)
+let keyboardAuto = true;       // follows the window's vertical space until the toggle is used
+let keyboardBodyHeight = 0;    // measured while the keyboard body is visible
+let keyboardHeadHeight = 0;
+let drivesColumnWidth = 0;     // the column's own width, measured while it is beside the picture
 let raster = null;            // { columns, rows } of the buffer the page holds
 let frameCount = 0;
 let framesDrawn = 0;       // frames this page painted, in message order (#315's recorder)
@@ -379,11 +388,13 @@ function drawKeyboard(table) {
     line.className = 'keyboard-note';
     line.textContent = 'the keyboard\'s grid did not load — start the shell with --keyboard-rows';
     keys.replaceChildren(line);
+    layout();
     return;
   }
 
   const legends = new Map((table.rows ?? []).map((row) => [row.position, row]));
   keys.replaceChildren(...grid.rows.map((row) => drawRow(row, legends, table.layout)));
+  layout();
 }
 
 function drawRow(row, legends, layoutName) {
@@ -564,8 +575,6 @@ function present() {
   if (canvas.width !== width || canvas.height !== height) {
     canvas.width = width;
     canvas.height = height;
-    canvas.style.width = `${width}px`;
-    canvas.style.height = `${height}px`;
   }
 
   context.imageSmoothingEnabled = false;
@@ -580,11 +589,93 @@ function present() {
   );
 }
 
+// **The page fits the window it is given** (#321). The geometry projection still chooses the device's
+// integer zoom and its window (§5); this function only fits the page: the picture is CSS-scaled as a
+// whole (a fractional, filtered scale when the fit is not an integer multiple, so it takes the
+// available vertical or horizontal space instead of leaving the window), the driver column goes under
+// the picture when there is not enough horizontal space (its two drives sharing one line), and the
+// keyboard auto-collapses when there is not enough vertical space (the toggle can still override it).
 function layout() {
   if (!geometry) {
     return;
   }
+
+  const main = document.getElementById('main-area');
+  const drives = document.getElementById('drives');
+  const keyboard = document.getElementById('keyboard-table');
+  const keyboardBody = document.getElementById('keyboard-body');
+  const command = document.getElementById('command-bar');
+  const status = document.getElementById('status-bar');
+  const nativeW = geometry.device?.width ?? geometry.window.width * geometry.zoom;
+  const nativeH = geometry.device?.height ?? geometry.window.height * geometry.zoom;
+  const rectW = (element) => element.getBoundingClientRect().width;
+  const rectH = (element) => element.getBoundingClientRect().height;
+
+  // The column's own width is measured while it is beside the picture; once it is below, the aside is
+  // 100 % wide and would not answer that question a second time.
+  const wasBelow = main.classList.contains('drives-below');
+  if (!wasBelow) {
+    drivesColumnWidth = rectW(drives);
+  }
+  const column = drivesColumnWidth || 176;
+  const pad = 12;                          // #main-area's own padding
+  const gap = 12;                          // #main-area's gap between the picture and the column
+  const below = (main.clientWidth - (2 * pad)) < (nativeW + gap + column);
+  if (below !== wasBelow) {
+    main.classList.toggle('drives-below', below);
+  }
+
+  // The keyboard costs its heading row always, its body only while open; the body's height is remembered
+  // from the last open pass, so a resize while collapsed can still decide whether it fits.
+  if (keyboardOpen) {
+    keyboardBodyHeight = rectH(keyboardBody);
+    keyboardHeadHeight = rectH(keyboard) - keyboardBodyHeight;
+  }
+  const screenPad = (2 * pad) + 2;         // main padding and #screen-frame's 1 px border each side
+  const drivesBelowHeight = below ? rectH(drives) : 0;
+  const verticalWithKeyboard = window.innerHeight - rectH(command) - rectH(status)
+    - keyboardHeadHeight - keyboardBodyHeight - screenPad
+    - (below ? gap + drivesBelowHeight : 0);
+  if (keyboardAuto) {
+    const fits = verticalWithKeyboard >= nativeH;
+    if (fits !== keyboardOpen) {
+      keyboardOpen = fits;
+      syncKeyboard();
+    }
+  }
+
+  // The main area's own box after the bars and the keyboard have taken theirs.
+  const mainW = main.clientWidth - (2 * pad);
+  const mainH = main.clientHeight - (2 * pad);
+  const availW = Math.max(1, (below ? mainW : mainW - gap - rectW(drives)) - 2);
+  const availH = Math.max(1, mainH - (below ? gap + rectH(drives) : 0) - 2);
+  const scale = Math.max(0.01, Math.min(availW / nativeW, availH / nativeH));
+  const displayW = Math.max(1, Math.floor(nativeW * scale));
+  const displayH = Math.max(1, Math.floor(nativeH * scale));
+
+  canvas.style.width = `${displayW}px`;
+  canvas.style.height = `${displayH}px`;
+  // Exact integer multiples keep hard pixels; a fractional fit is filtered so its columns/rows are even.
+  const integerFit = displayW % nativeW === 0 && displayH % nativeH === 0
+    && (displayW / nativeW) === (displayH / nativeH);
+  canvas.style.imageRendering = integerFit ? 'pixelated' : 'auto';
+  displayScaleX = displayW / nativeW;
+  displayScaleY = displayH / nativeH;
+
   present();
+}
+
+function syncKeyboard() {
+  const keyboard = document.getElementById('keyboard-table');
+  const toggle = document.getElementById('keyboard-toggle');
+  keyboard.classList.toggle('collapsed', !keyboardOpen);
+  if (toggle) {
+    toggle.textContent = keyboardOpen ? 'hide' : 'show';
+    toggle.setAttribute('aria-expanded', String(keyboardOpen));
+    toggle.title = keyboardOpen
+      ? "hide the keyboard to give the picture the window's vertical space"
+      : 'show the keyboard again';
+  }
 }
 
 // ---- the recorder's door (#315's A1) -------------------------------------------------------------
@@ -1289,12 +1380,27 @@ if (scaleSelect) {
   if (stored) {
     scaleSelect.value = stored;
   }
-  const applyScale = () => document.documentElement.style.setProperty('--ui-scale', scaleSelect.value);
+  const applyScale = () => {
+    document.documentElement.style.setProperty('--ui-scale', scaleSelect.value);
+    layout();
+  };
   scaleSelect.addEventListener('change', () => {
     localStorage.setItem('the-st/ui-scale', scaleSelect.value);
     applyScale();
   });
   applyScale();
+}
+
+// **The keyboard's collapse is the owner's to override** (#321): the fitter collapses it automatically
+// when the window has not enough vertical space, and this toggle takes the choice over from then on.
+const keyboardToggle = document.getElementById('keyboard-toggle');
+if (keyboardToggle) {
+  keyboardToggle.addEventListener('click', () => {
+    keyboardAuto = false;
+    keyboardOpen = !keyboardOpen;
+    syncKeyboard();
+    layout();
+  });
 }
 
 const volume = document.getElementById('volume');
@@ -1512,13 +1618,20 @@ window.addEventListener('pointermove', (event) => {
     return;
   }
 
-  // `movementX/Y` are CSS pixels and the canvas is drawn at its own zoom with no CSS scaling, so one
-  // movement unit is one host pixel of the window. `dy` grows downward on both machines, which is
-  // `$10`'s default origin (ADR 0017 §3.4's correction of 2026-12-02).
+  // `movementX/Y` are CSS pixels and the canvas is CSS-scaled as a whole to fit the page (#321), so a
+  // CSS pixel is `1 / displayScale` host pixels of the picture. The fractional host pixels are carried
+  // across events here, before the seam's own count accumulator divides by the mode's scale. `dy` grows
+  // downward on both machines, which is `$10`'s default origin (ADR 0017 §3.4's correction of 2026-12-02).
+  pointerCarryX += event.movementX / displayScaleX;
+  pointerCarryY += event.movementY / displayScaleY;
+  const dx = Math.trunc(pointerCarryX);
+  const dy = Math.trunc(pointerCarryY);
+  pointerCarryX -= dx;
+  pointerCarryY -= dy;
   post([{
     kind: 'pointer',
-    dx: Math.round(event.movementX),
-    dy: Math.round(event.movementY),
+    dx,
+    dy,
     button: buttons,
     at: performance.now()
   }]);
@@ -1549,6 +1662,7 @@ window.addEventListener('blur', () => {
 });
 
 window.addEventListener('resize', () => {
+  layout();
   hello();
   askGeometry();
 });

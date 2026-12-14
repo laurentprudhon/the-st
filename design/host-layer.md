@@ -254,6 +254,15 @@ The scale follows the mode: a low-res pixel is 2Z × 2Z host pixels, a medium-re
 cell is the 2Z × 2Z a low-res one has: **one rule, read twice**. `counts += Δhost / scale` with the fraction
 carried, per axis (ADR 0017 §3.4, amended).
 
+**The page fits the window it is given** (#321, owner's ruling of 2026-12-14). §5's integer `Z` is the
+device's own raster zoom and the projection does not change; the **page** CSS-scales the canvas as a whole
+to the space the window leaves — a fractional, filtered scale when the fit is not an integer multiple — so
+the picture takes the available vertical or horizontal space instead of overflowing. When the column does
+not fit beside the picture it wraps below it, the two drives on one line; the keyboard panel collapses
+automatically when the window has not enough vertical space and its toggle is the owner's override. A CSS
+pixel of pointer motion is `1 / fitted scale` host pixels: the page carries that fraction before the
+seam's own `PointerAccumulator` divides by the mode's `scale`.
+
 ## 6. Input
 
 - **The keyboard is per character, not per key** (ADR 0017 §3.1): the host's `KeyboardEvent.key` is the
