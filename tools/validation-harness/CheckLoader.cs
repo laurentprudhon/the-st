@@ -483,8 +483,24 @@ internal static class LoaderChecks
             "a track image is read as dumped, its FDC status is the image's, its timing is declared",
             info.Provenance.Row);
         Check(info.Provenance.Row.Contains("timing: declared"),
-            "ReadTime is recorded as 'timing: declared' and never applied — the cadence stays the track's own",
+            "ReadTime is recorded as 'timing: declared' and its whole-sector value reaches the data blocks",
             info.Provenance.Row);
+
+        bool declaredTimes = true;
+        for (int sector = 1; sector <= PawnSectorCount; sector++)
+        {
+            int expectedTicks = (16_306 + ((sector - 1) * 40)) * 32;
+            var dataBlock = map.Blocks.First(block => block.Kind == BlockKind.Data && block.Sector == sector);
+            if (dataBlock.ReadTicks != expectedTicks)
+            {
+                declaredTimes = false;
+                Console.WriteLine($"  sector {sector}: ReadTicks {dataBlock.ReadTicks}, expected {expectedTicks}");
+            }
+        }
+
+        Check(declaredTimes,
+            "every sector carries its own descriptor's ReadTime × 32 ticks, not the track's default",
+            "nine sectors, 16 306 + 40·(n−1) µs × 32 ticks");
 
         var idam = map.Blocks.First(block => block.Kind == BlockKind.Idam && block.Sector == 1);
         Check((idam.Start + 1) * 8 == 1_264,
@@ -518,6 +534,13 @@ internal static class LoaderChecks
         Check(TrackAssemblerSectorStart(synthetic, 1) == 60 + 12,
             "and its sector 1 sits at PostIndexGap + RecordLength × 0 — Steem's placement rule",
             $"12-byte lock-up then the A1 run at byte {TrackAssemblerSectorStart(synthetic, 1)}");
+
+        var slow1 = synthetic.Blocks.First(block => block.Kind == BlockKind.Data && block.Sector == 1);
+        var slow2 = synthetic.Blocks.First(block => block.Kind == BlockKind.Data && block.Sector == 2);
+        var nominal3 = synthetic.Blocks.First(block => block.Kind == BlockKind.Data && block.Sector == 3);
+        Check(slow1.ReadTicks == 16_306 * 32 && slow2.ReadTicks == 17_172 * 32 && nominal3.ReadTicks == 0,
+            "a sector-only .stx carries its ReadTimes too, and a zero keeps the track's own cadence",
+            $"{slow1.ReadTicks}, {slow2.ReadTicks}, {nominal3.ReadTicks} ticks");
 
         var flags = DiskImageLoader.Open(Write("stx-flags", "flags.stx", FlagsLiteral()))
             .Media.GetTrack(0, 0)!;
@@ -977,7 +1000,7 @@ internal static class LoaderChecks
             Pattern(0, 0, sector).CopyTo(payloads, (sector - 1) * DataBytes);
             AddLE32(descriptors, (uint)(sector - 1) * DataBytes);
             AddLE16(descriptors, (ushort)(sector * 700));
-            AddLE16(descriptors, 16_306);
+            AddLE16(descriptors, (ushort)(sector switch { 1 => 16_306, 2 => 17_172, _ => 0 }));
             descriptors.Add(0);
             descriptors.Add(0);
             descriptors.Add((byte)sector);

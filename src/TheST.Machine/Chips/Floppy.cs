@@ -2153,6 +2153,6 @@ public interface IDiskDrive
     /// <summary><c>RD</c> (pin 19): the byte at this offset from the index, 0 when there is none.</summary>
     byte TrackByte(int offset);
 
-    /// <summary>The STX sector's declared read time in machine ticks for the 512 data bytes, 0 = the track's own cadence.</summary>
+    /// <summary>The STX sector's declared whole-sector read time in machine ticks, 0 = the track's own cadence.</summary>
     int SectorReadTicks(int dataMark) => 0;
 }

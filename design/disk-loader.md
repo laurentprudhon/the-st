@@ -206,7 +206,7 @@ sector, size code, CRC), FDC flags, reserved. Then the fuzzy mask and the data r
 | ID's size code | `ID_Size` — 128/256/512/1024, and a non-standard value is carried, not masked |
 | FDC flags bits 7 (fuzzy), 5 (deleted), 4 (RNF), 3 (CRC) | `BlockFlags.Fuzzy` / `Deleted` / `Rnf` / `CrcError`, and the controller's status is `from-image` |
 | the fuzzy mask | `TrackMap.Mask` (§7) |
-| `ReadTime` and the revision-2 16-byte table | recorded as `timing: declared` and **not applied** (§7) |
+| `ReadTime` and the revision-2 16-byte table | `ReadTime` is carried as `ReadTicks = ReadTime × 32` on the sector's data block and applied to its 512 data bytes; the revision-2 table is recorded as `timing: declared` and not applied (§7, #338) |
 | track number 82/83 | `MaxTrack`/`BeyondDocumentedDrive` (§3.2) |
 
 ### 5.5 `.stt` — STEEM's track container
@@ -270,10 +270,25 @@ their meaning. `BlockFlags.Fuzzy` remains what the view colours.
 per-16-byte table are read into the provenance row as `timing: declared`, and the model's cadence stays the
 track's own.
 
-`read` Neither oracle applies what it parses: Hatari reads `ReadTime` and the timing table
-(`floppies/stx.c:1112-1205`) and never uses them — no `pTimingData`, `TimingFlags` or `ReadTime` anywhere in
-`fdc.c`; Steem has no timing field at all. `derived` The limitation is therefore not ours alone, and #127 can
-say "this title measures within-sector rate and we do not model it" instead of passing silently.
+**Amended 2026-12-14 (#338):** the whole-sector `ReadTime` is now **applied**; only the revision-2
+per-16-byte table stays recorded and unapplied. Xenon II's CopyLock reads track 0 sectors 1 and 6 and checks
+that their read durations differ by at least two polls; the image declares 16 404 µs and 17 172 µs
+(`ReadTime × 32` ticks on each Data block), so equal cadence failed the check forever. The old evidence below
+was wrong about the oracles: the vendored Steem SSE applies whole-sector `ReadTime` in
+`disk_stx.cpp:124-125` (`SectorTiming = (readTime * NORMAL_TIMING) / (32 * BytesPerSector)`) and
+`fdc.cpp:1468` (`SectorTiming - NStx::NORMAL_TIMING`), and Hatari applies it — and the revision-2 table —
+per byte in `floppies/stx.c:1645-1684`. `Block.ReadTicks` carries the declared time to the drive; `Floppy`
+stretches `DataByteInstant`, `TransferIndex`, DRQ and command end over the 512 data bytes, while the two CRC
+bytes and the 24 µs completion stay on the part's own clock. A zero `ReadTime` keeps the track cadence.
+`check-loader` asserts the loader carries both shapes and `check-cadence` asserts a declared slow sector's
+span and bytes. The revision-2 table remains a flagged limitation that Hatari models and Steem does not; it
+waits for the next title that needs it.
+
+`read` The revision-2 table is parsed and recorded by both oracles' readers, and Hatari applies it per block
+of 16 bytes (`floppies/stx.c:1664-1684`: `Timing = timing * 32 + 28`, interpolated per byte), while Steem
+SSE applies only the whole-sector `ReadTime` in its sector path. Our model still applies the whole-sector
+value only. `derived` This within-sector-rate limitation is shared with Steem, and #127 can say "this title
+measures within-sector rate and we do not model it" instead of passing silently.
 
 ## 8. The write-back store (the interface, not its policy)
 
