@@ -178,16 +178,28 @@ button:disabled, select:disabled { opacity: 0.4; cursor: default; }
   image-rendering: pixelated;
 }
 
+/* **The state word carries its own surface** (#323): off, paused and any future word are a card, centred
+   over the picture rather than dim grey on whatever the guest drew. The panel and line are the capture
+   hint's own (`body.capturing::after`), so the page has one card style; the picture stays underneath the
+   word, and `waiting for the machine…` reads on black as well as over the green dither. */
 #waiting {
   position: absolute;
-  inset: 0;
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  color: var(--dim);
+  left: 50%;
+  top: 50%;
+  transform: translate(-50%, -50%);
+  display: none;
+  padding: 6px 12px;
+  background: var(--panel);
+  border: 1px solid var(--line);
+  border-radius: 4px;
+  color: var(--ink);
   font-size: 12px;
   line-height: 1.4;
+  white-space: nowrap;
+  pointer-events: none;
 }
+
+#waiting:empty { display: none !important; }
 
 #drives { display: flex; flex-direction: column; gap: 10px; min-width: 150px; }
 
