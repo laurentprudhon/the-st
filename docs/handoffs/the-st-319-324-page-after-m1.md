@@ -8,7 +8,7 @@
 own ask), **#321** (the page does not fit a laptop window), **#322** (the status bar wraps), **#323** (`paused`
 cannot be read over the picture), **#324** (`status.cpu` says `running` with the machine off). **Named, not in
 it:** **#235** (V1's M1 — the owner's look; record `docs/handoffs/the-st-235-m1-the-look.md`; the ask that closes
-it is §9) and **#315**'s last bar (the owner's burst, the same look).
+it is §8) and **#315**'s last bar (the owner's burst, the same look).
 
 ## 1. The five, and the order to take them
 
