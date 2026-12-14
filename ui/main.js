@@ -794,6 +794,13 @@ function showStatus(status) {
   const changed = state !== machineState;
   machineState = state;
 
+  // A machine that is off or paused has nothing to take the pointer: the capture a click armed (and
+  // the Pointer Lock it asked for) is released, or the cursor stays hidden and the drive selects
+  // cannot be reached while the machine is stopped.
+  if (state !== 'running' && capturing) {
+    setCapture(false);
+  }
+
   const badge = document.getElementById('state');
   badge.textContent = state;
   badge.dataset.state = state;
@@ -1415,7 +1422,7 @@ function lockPointer() {
 // called from every gesture that can mean "the owner wants the pointer here" — the entry, a movement, the
 // click that also asks for the lock.
 function arm() {
-  if (mousePlugged()) {
+  if (mousePlugged() && machineState === 'running') {
     setCapture(true);
   }
 }

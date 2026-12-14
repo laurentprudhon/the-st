@@ -174,6 +174,18 @@ else
     bad "reset — see $stampdir/check-reset.log"
 fi
 
+# ---- the trace exception's sampling instant ---------------------------------------------------
+# TPEND is sampled at the instruction's start ("if the T bit is asserted at the beginning of the
+# execution of an instruction…"): the instruction that sets T is not itself traced, and a trace
+# handler's RTE lets its target run once before the next trace is owed. The disk boot of #6 caught
+# the end-sampled boundary looping on the first decrypted instruction.
+step "trace — TPEND is sampled at the instruction's start (check-trace)"
+if harness Debug check-trace | tee "$stampdir/check-trace.log"; then
+    ok "trace: $(grep -c '   ok ' "$stampdir/check-trace.log") assertions"
+else
+    bad "trace — see $stampdir/check-trace.log"
+fi
+
 # ---- the host's reset (#239) -----------------------------------------------------------------
 # The wire's *second* driver: the reset network the page's button pulls. A host reset writes two
 # records, both carrying the network's id (never the CPU's), exactly 496 ticks apart at the machine's

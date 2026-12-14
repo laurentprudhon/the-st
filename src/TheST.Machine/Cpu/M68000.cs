@@ -1561,6 +1561,14 @@ public sealed partial class M68000 : Chip
             Emulator.Instructions++;
             _opcode = opcode;
 
+            // TPEND: "if the T bit is asserted at the beginning of the execution of an instruction,
+            // a trace exception will be generated after the execution of that instruction is
+            // completed" (MC68000 manual, §5.3.8). The bit is sampled here, at the instruction's
+            // start, not at its end: an instruction that itself sets T (MOVE to SR, RTE) is not
+            // traced, and the exception is owed after the instruction that follows it — a traced
+            // single-step handler returns with T=1 and its target executes once before the trace.
+            _tpend = T;
+
             // the decode's own write: the three encoding fields into the FTU (`A2`/`A3`'s terms over
             // `IRD`), so every script below reads the field instead of re-shifting the opcode
             SetFtu(opcode);
@@ -1610,11 +1618,10 @@ public sealed partial class M68000 : Chip
                 continue;
             }
 
-            // TPEND: the trace bit is read at the boundary, and the trace exception (vector 9) is owed
-            // before any interrupt — the manual's order (§7). The entry is the boundary's `A0`: the
-            // latch is raised here and the selector takes it at once, as it does for an instruction's
+            // TPEND: the trace bit was sampled at the instruction's start (see above), and the trace
+            // exception (vector 9) is owed before any interrupt — the manual's order (§7). The entry
+            // is the boundary's `A0`: the selector takes it at once, as it does for an instruction's
             // own request
-            _tpend = T;
             if (_tpend)
             {
                 RaiseException((int)Decode.ExceptionVector.Trace, returnPc: _au - 4);
