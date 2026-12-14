@@ -71,6 +71,14 @@ internal static class Program
                 return BootImageChecks.Run(args[1..]);
 #endif
 
+            case "check-trace":
+#if DEBUG
+                return TraceChecks.Run();
+#else
+                Console.Error.WriteLine("check-trace: the check drives the machine's clock — Debug only, with the rest of the harness's chip rows");
+                return 1;
+#endif
+
             case "check-host-reset":
 #if DEBUG
                 return HostResetChecks.Run(args[1..]);
@@ -376,6 +384,9 @@ internal static class Program
                                                  and the disk burst's six records
               check-reset                        #101: the /RESET line's two edges, the 496-tick hold, the
                                                  trailing fetch after the release, and the pin's level
+              check-trace                        the trace exception's sampling instant: T is read at the
+                                                 instruction's start, so a handler's RTE lets its target run
+                                                 once, and the instruction that sets T is not itself traced
               check-boot-image [--image PATH] [--tos-dir DIR]   #295: the OS selector — the list,
                                                  the three refusals, the bytes in the ROM
               check-host-reset [--image PATH]    #239: the host's reset — the network's two edges 496

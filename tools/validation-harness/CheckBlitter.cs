@@ -213,6 +213,8 @@ internal static class BlitterChecks
             0x7000,                            // moveq #0,d0           — a clean high half for the byte read
             0x1039, 0x00FF, 0x8A3D,            // move.b $FF8A3D,d0     — a byte read, answered by the mux
             0x33C0, 0x0004, 0x0206,            // move.w d0,$00040206
+            0x1039, 0x00FF, 0x8A3C,            // move.b $FF8A3C,d0     — the even lane: the status byte
+            0x33C0, 0x0004, 0x020A,            // move.w d0,$0004020A
             0x3039, 0x00FF, 0x8A3E,            // move.w $FF8A3E,d0     — in the window, not a register
             0x33C0, 0x0004, 0x0208,            // move.w d0,$00040208
             0x4E72, 0x2700);                   // stop #$2700
@@ -224,6 +226,7 @@ internal static class BlitterChecks
         ushort control = bench.Peek(0x00040204);
         ushort skewByte = bench.Peek(0x00040206);
         ushort outside = bench.Peek(0x00040208);
+        ushort statusByte = bench.Peek(0x0004020A);
         long faults = bench.Machine.SystemControlUnit.BusFaults;
 
         Check(halftone == 0x1234,
@@ -238,6 +241,13 @@ internal static class BlitterChecks
         Check(skewByte == 0x0085,
             "a byte read is answered by the mux — the guest takes the lane it asked for",
             $"`move.b $FF8A3D` answered ${skewByte:X4}, wanted $0085 in the low lane");
+        // The even lane is the status byte (`BUSY`/`HOG`/`SMUDGE`/line), and it is the lane EmuTOS's
+        // blitter wait reads: `tas $FF8A3C` / `bmi`. A byte load that answered the odd half instead
+        // (the SKEW byte, whose FXSR bit reads as BUSY) loops for ever after any FXSR blit — the
+        // Cancel-repaint hang of 2026-12-14. Read here with BUSY clear, line 5: the byte is $05.
+        Check(statusByte == 0x0005,
+            "a byte read of `$FF8A3C` answers the even lane — the status byte, not the SKEW byte beside it",
+            $"`move.b $FF8A3C` answered ${statusByte:X4}, wanted $0005 in the low lane");
         Check(outside == 0x0000 && faults == 0,
             "`$FF8A3E` is inside the window and answers zero — it does not fault",
             $"$FF8A3E read back ${outside:X4} with {faults} bus fault(s) over the whole program");

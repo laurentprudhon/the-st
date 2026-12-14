@@ -1285,7 +1285,18 @@ public sealed partial class SystemControlUnit : Chip
             // it there and `UDS`/`LDS` pick the half), so the decode forms the duplicated word before
             // the lane is taken — the same rule the palette's latch states (`AccessShifterOrDma`).
             ushort value = size == 0 ? (ushort)((writeValue & 0xFF) * 0x0101) : writeValue;
-            data = _machine.Blitter.Register((int)(address - 0xFF8A00), value, isWrite, size, instant);
+            ushort word = _machine.Blitter.Register((int)(address - 0xFF8A00), value, isWrite, size, instant);
+            if (!isWrite && size == 0)
+            {
+                // The die's read mux drives the whole word for either strobe (`csRdSel`), so a byte
+                // load takes the lane it asked for: even (D15-D8) is the high half — `$FF8A3C`'s
+                // status byte — and odd is the low half (`$FF8A3D`'s skew byte). The CPU reads a
+                // byte from the low lane, as every store normalizes it, so the SCU picks the lane:
+                // without this, `tas $FF8A3C` (EmuTOS's blitter wait) read the SKEW byte, whose
+                // FXSR bit reads as BUSY and loops for ever after any FXSR blit.
+                word = (address & 1) == 0 ? (ushort)(word >> 8) : (ushort)(word & 0xFF);
+            }
+            data = word;
             return;
         }
 

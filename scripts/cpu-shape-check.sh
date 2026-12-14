@@ -352,15 +352,22 @@ EXPECT_MAME_FILES=127
 #   colour  **6619156c… / c1df1cda…**, desktop executed **864** (857, sampled 869), **38 152.6** pops a frame
 #   mono    **c671fda0… / 715f81fa…**, desktop executed **929**, 8 377 923 instructions, **41 215.8** pops
 #
-# The previous bar (`2eb7e7e2… / 5c84df90…`, 789 / 780, 37 641.0 / 40 321.0) was the pin never rising on an
-# empty drive — #306's silence. The movement *is* the faithfulness: a pair that stayed would be a pin the guest
-# never saw. `check-fdc`'s §K rows and `check-drive-sound`'s `a boot, heard` are the witnesses that hold it.
-EXPECT_DIGEST=6619156c
-EXPECT_STREAM=c1df1cda
+# **Blessed 2026-12-14, on the owner's word** (*"i tested your fix and it works like a charm ! bless the folds"*)
+# for #330: the System Control Unit's Blitter window now selects the byte lane a byte load asked for before the
+# CPU receives it in the low lane (`b17cd9c`, the fix for `tas $FF8A3C` reading `$FF8A3D`'s SKEW byte). It is
+# guest-visible: the guest now **waits on BUSY** (EmuTOS's blitter wait loop) instead of racing past it after any
+# FXSR blit, so its poll schedule and instruction count moved:
+#   colour  **e61178aa… / 9801f85c…**, desktop executed **864**, **38 154.8** pops a frame
+#   mono    **4e1e8334… / 088a7622…**, desktop executed **929**, **41 216.5** pops
+# The old bar was `6619156c… / c1df1cda…`, 864, 38 152.6 / `c671fda0… / 715f81fa…`, 929, 41 215.8 (#305/#306).
+# The rows that hold the new behaviour: `check-blitter`'s guest path (`move.b $FF8A3C` → `$0005`, red `$0085`
+# before) and its chip-level `tas $FF8A3C` row beside it.
+EXPECT_DIGEST=e61178aa
+EXPECT_STREAM=9801f85c
 EXPECT_DESKTOP=864
 # The mono fold's bar: the SM124 tube, `boot --monitor mono`. Same shape, its own numbers.
-EXPECT_MONO_DIGEST=c671fda0
-EXPECT_MONO_STREAM=715f81fa
+EXPECT_MONO_DIGEST=4e1e8334
+EXPECT_MONO_STREAM=088a7622
 EXPECT_MONO_DESKTOP=929
 G8_SLACK=0.3
 # The owner's word of 2026-12-09, on #87: "raise the G8 bar to 7 ms". That #87's run read 6.89 ms with its
