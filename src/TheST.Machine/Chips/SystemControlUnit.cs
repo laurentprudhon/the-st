@@ -1417,6 +1417,8 @@ public sealed partial class SystemControlUnit : Chip
             case 0xFF8201:
             case 0xFF8203:
             case 0xFF8205:
+            case 0xFF8207:
+            case 0xFF8209:
             case 0xFF820A:
             case 0xFF820D:
             case 0xFF820F:

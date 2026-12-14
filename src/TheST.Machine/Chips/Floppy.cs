@@ -147,6 +147,7 @@ public sealed class Floppy : Chip
 
     // ---- the transfer ------------------------------------------------------------------------
     long _transferStart = long.MinValue;    // the instant of data byte 0 (or of the ID's first byte)
+    int _transferReadTicks;                 // STX sector read time for the 512 data bytes, 0 = track cadence
     int _transferBytes;                     // 514 for a read, 512 or 6 250 for a write, 0 when idle
     int _transferOffset;                    // the track offset data byte 0 came from
     int _served = -1;                       // the last byte index handed to software, or taken from it
@@ -293,7 +294,12 @@ public sealed class Floppy : Chip
         : null;
 
     /// <summary>The instant the transfer's byte <paramref name="index"/> is under the head.</summary>
-    public long DataByteInstant(int index) => ByteInstant(_transferOffset + index, _transferStart);
+    public long DataByteInstant(int index) =>
+        _transferReadTicks > 0
+            ? index < DataBytes
+                ? _transferStart + (long)index * _transferReadTicks / DataBytes
+                : _transferStart + _transferReadTicks + (long)(index - DataBytes) * ByteTicks
+            : ByteInstant(_transferOffset + index, _transferStart);
 
     /// <summary>
     /// One byte off the data register, at the instant it is due — the same call the CPU's read
@@ -477,6 +483,18 @@ public sealed class Floppy : Chip
         if (_transferBytes <= 0 || _transferStart == long.MinValue || now < _transferStart)
         {
             return -1;
+        }
+
+        if (_transferReadTicks > 0)
+        {
+            long elapsed = now - _transferStart;
+            if (elapsed < _transferReadTicks)
+            {
+                return (int)Math.Min(DataBytes - 1, ((elapsed + 1) * DataBytes - 1) / _transferReadTicks);
+            }
+
+            long afterIndex = DataBytes + (elapsed - _transferReadTicks) / ByteTicks;
+            return afterIndex >= _transferBytes ? _transferBytes : (int)afterIndex;
         }
 
         long length = _drive.TrackLength;
@@ -701,6 +719,7 @@ public sealed class Floppy : Chip
 
         _transferBytes = 0;
         _transferStart = long.MinValue;
+        _transferReadTicks = 0;
         _transferOffset = 0;
         _served = -1;
         _writing = false;
@@ -862,6 +881,7 @@ public sealed class Floppy : Chip
         _result = 0;
         _transferBytes = 0;
         _transferStart = long.MinValue;
+        _transferReadTicks = 0;
         _served = -1;
 
         long start = keepMotor ? MotorOn(at) : await SpinUp(at);
@@ -985,6 +1005,7 @@ public sealed class Floppy : Chip
         _result = (byte)(_drive.WriteProtected ? FdcStatus.WriteProtected : 0);
         _transferBytes = 0;
         _transferStart = long.MinValue;
+        _transferReadTicks = 0;
         _served = -1;
 
         long start = keepMotor ? MotorOn(at) : await SpinUp(at);
@@ -1031,6 +1052,7 @@ public sealed class Floppy : Chip
             _transferOffset = dataMark + 1;        // the data mark itself is not a transferred byte
             _transferBytes = SectorTransferBytes;
             _transferStart = dataStart;
+            _transferReadTicks = _drive.SectorReadTicks(dataMark);
             _served = -1;
 
             // DRQ rises on the data field's first byte: the level the DMA's FIFO fill is clocked by
@@ -1042,11 +1064,16 @@ public sealed class Floppy : Chip
             // track: the instant of the byte at the transfer's end offset, computed from the index — not
             // 514 × 1 024 from dataStart, which on a 6 283-byte track drifts 5.4 ticks a byte inside the
             // transfer and 2 765 ticks over it.
-            end = ByteInstant(_transferOffset + _transferBytes, dataStart) + CompletionDelayTicks;
+            end = (_transferReadTicks > 0
+                    ? dataStart + _transferReadTicks + 2L * ByteTicks
+                    : ByteInstant(_transferOffset + _transferBytes, dataStart))
+                  + CompletionDelayTicks;
 
             // The data field is over at the first CRC byte: DRQ falls there, while the command still
             // has 24 µs to run.
-            _signals?.Request(false, ByteInstant(_transferOffset + DataBytes, dataStart));
+            _signals?.Request(false, _transferReadTicks > 0
+                ? dataStart + _transferReadTicks
+                : ByteInstant(_transferOffset + DataBytes, dataStart));
             if (!await SettleAt(end))
             {
                 return;
@@ -1097,6 +1124,7 @@ public sealed class Floppy : Chip
         _result = 0;
         _transferBytes = 0;
         _transferStart = long.MinValue;
+        _transferReadTicks = 0;
         _served = -1;
         _writing = false;
         WriteSectors++;
@@ -1293,6 +1321,7 @@ public sealed class Floppy : Chip
         _result = 0;
         _transferBytes = 0;
         _transferStart = long.MinValue;
+        _transferReadTicks = 0;
         _served = -1;
         _writing = false;
         WrittenTracks++;
@@ -1428,6 +1457,7 @@ public sealed class Floppy : Chip
         _result = (byte)(_drive.WriteProtected ? FdcStatus.WriteProtected : 0);
         _transferBytes = 0;
         _transferStart = long.MinValue;
+        _transferReadTicks = 0;
         _served = -1;
 
         long start = keepMotor ? MotorOn(at) : await SpinUp(at);
@@ -2122,4 +2152,7 @@ public interface IDiskDrive
 
     /// <summary><c>RD</c> (pin 19): the byte at this offset from the index, 0 when there is none.</summary>
     byte TrackByte(int offset);
+
+    /// <summary>The STX sector's declared read time in machine ticks for the 512 data bytes, 0 = the track's own cadence.</summary>
+    int SectorReadTicks(int dataMark) => 0;
 }

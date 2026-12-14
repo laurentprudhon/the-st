@@ -347,7 +347,8 @@ public readonly record struct Block(
     int Length,
     int Sector,
     int ByteTicks,
-    BlockFlags Flags);
+    BlockFlags Flags,
+    int ReadTicks = 0);
 
 /// <summary>Where a track's bytes came from: gap information dumped with the image, synthesised, or both.</summary>
 public enum Provenance

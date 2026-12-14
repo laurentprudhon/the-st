@@ -484,6 +484,22 @@ internal static class StxReader
             }
         }
 
+        var readTicks = block.Sectors
+            .Where(d => d.HasData && d.IdSector > 0 && d.ReadTime > 0)
+            .ToDictionary(d => d.IdSector, d => d.ReadTime * 32);
+        if (readTicks.Count > 0)
+        {
+            var annotated = ImmutableArray.CreateBuilder<Block>(blocks.Length);
+            foreach (var b in blocks)
+            {
+                annotated.Add(b.Kind == BlockKind.Data && readTicks.TryGetValue(b.Sector, out int ticks)
+                    ? b with { ReadTicks = ticks }
+                    : b);
+            }
+
+            blocks = annotated.ToImmutable();
+        }
+
         return new TrackMap(block.Track, block.Side, length, data.ToImmutableArray(), blocks, 0, mask);
     }
 
