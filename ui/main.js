@@ -836,11 +836,17 @@ function showStatus(status) {
     // stopped — or died inside an instruction — keeps the picture climbing, so the frame cell alone cannot
     // say whether the machine is alive; `status.cpu` is the three words the machine can answer, and the
     // track says which one it is instead of leaving the reader to infer it from a frozen instruction count.
-    const cpu = status.cpu ?? 'running';
+    // #324: with the machine off there is no part to answer, so the projection carries no `cpu` — the cell
+    // says only what exists instead of inventing a `running` CPU for a machine that is not powered.
     const cell = document.getElementById('status-track');
-    cell.textContent =
-      `frame ${status.pictureFrame} · ${status.instructions} instructions · cpu ${cpu}`;
-    cell.dataset.cpu = cpu;
+    cell.textContent = status.cpu === undefined
+      ? `frame ${status.pictureFrame} · ${status.instructions} instructions`
+      : `frame ${status.pictureFrame} · ${status.instructions} instructions · cpu ${status.cpu}`;
+    if (status.cpu === undefined) {
+      delete cell.dataset.cpu;
+    } else {
+      cell.dataset.cpu = status.cpu;
+    }
   }
 
   setWaiting(state === 'off' ? 'waiting for the machine…' : state === 'paused' ? 'paused' : '');

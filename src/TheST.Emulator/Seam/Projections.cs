@@ -255,8 +255,13 @@ public sealed class ProjectionSource
             writer.WriteNumber("instructions", _host.Instructions);
             // #254: what the part is doing, never what the picture counter is doing. The page used to read
             // `pictureFrame` climbing as "alive"; a guest that stopped is indistinguishable from an idle
-            // one that way, and this is the field that ends the guess.
-            writer.WriteString("cpu", MachineIdentity.ActivityName(_host.Activity));
+            // one that way, and this is the field that ends the guess. #324: with the machine off there is
+            // no part to answer — a projection answers only what exists, so the field is absent, never a
+            // default word about a CPU nobody powered.
+            if (_host.IsPoweredOn)
+            {
+                writer.WriteString("cpu", MachineIdentity.ActivityName(_host.Activity));
+            }
             writer.WriteNumber("published", _host.Mailbox.Published);
             writer.WriteNumber("dropped", _host.Mailbox.Replaced);
             writer.WriteNumber("pictureFrame", snapshot?.Picture?.Frames ?? 0);
