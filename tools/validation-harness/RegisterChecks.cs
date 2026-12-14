@@ -353,6 +353,24 @@ internal static class RegisterChecks
         WriteRead(0xFF8911, 0x22, "sound top middle");
         WriteRead(0xFF8913, 0x33, "sound top low");
 
+        // The sound counter's read-only triple: stores change nothing, and the reads answer the
+        // idle sound address (zero) rather than the idle image ($FF).
+        bench.Write(at, 0xFF8909, 0x5A);
+        at += 8_192;
+        bench.Read(at, 0xFF8909);
+        expected.Add((0xFF8909, 0x00, "sound counter high"));
+        at += 8_192;
+        bench.Write(at, 0xFF890B, 0x5A);
+        at += 8_192;
+        bench.Read(at, 0xFF890B);
+        expected.Add((0xFF890B, 0x00, "sound counter middle"));
+        at += 8_192;
+        bench.Write(at, 0xFF890D, 0x5A);
+        at += 8_192;
+        bench.Read(at, 0xFF890D);
+        expected.Add((0xFF890D, 0x00, "sound counter low"));
+        at += 8_192;
+
         bench.RunTo(at + 8_192);
 
         bool all = bench.Driver.Answers.Count == expected.Count;
@@ -374,7 +392,7 @@ internal static class RegisterChecks
         }
 
         Check(all,
-            "every read net in the $FF8000 block answers through the guest's bus path",
+            "every read net in the System Control Unit and sound register pages answers through the guest's bus path",
             $"{bench.Driver.Answers.Count} of {expected.Count} reads answered as written");
 
         // the counter pair: the base is set high/mid (low zero), then the pair is read during a
