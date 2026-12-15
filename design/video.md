@@ -212,6 +212,18 @@ bits 8–9 of the bus, so a word write takes the high byte), and **value 3** (GL
 the Shifter *stops* — Troed's 4-pixel hardscroll). Both are cycle-exact demo territory (D3); modelling
 them adds a data-bus-lane dependency and a "stopped" state that nothing in the skeleton exercises.
 
+> **Correction — 2026-12-15 (#340).** The first half of that sentence — the data-bus serialisation — is
+> now built at the SCU boundary: a word write at `$FF8260`/`$FF8264` puts the high byte in the even
+> register and the low byte in the odd one (`$FF8261`/`$FF8265`), and a word read composes both halves;
+> a byte access still reaches one register. Hatari STE lists the four as `SIZE_BYTE`
+> (`ioMemTabSTE.c:119–123`) and `IoMem_wget` decomposes the word into the even and odd byte handlers;
+> Steem `ior.cpp:71`/`:1094` does the same through `uds`/`lds`. **Value 3** (the stopped Shifter) stays
+> declared approximate. The video counter's read-only pair `$FF8207`/`$FF8209` (`ioMemTabST.c:49–50`,
+> `ioMemTabSTE.c:94–96`) is also routed through the SCU bus switch now; it had a chip read net but no bus
+> case, so only the bus answered the idle image. `$FF820A`'s word write uses the high byte and a word
+> read composes `$A5FF` (low lane `$FF`), while its read-back OR of unused bits 2–7 (`Video_Sync_ReadByte`,
+> `hatari/src/video.c:5270`) remains a named divergence. Mapped in design/system-control-unit.md §18.
+
 ## 5. The virtual screen
 
 **Two formats, visible parts only — no blanking, borders included, 16-bit 0RGB per pixel:**

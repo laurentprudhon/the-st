@@ -829,6 +829,63 @@ public sealed partial class SystemControlUnit : Chip
     ushort ReadVideoMemory(uint address) => ReadMemory(address & 0xFFFFE);
 
     // ---- the bus --------------------------------------------------------------------------
+    //
+    // THE BUS CYCLE AT THIS BOUNDARY (#340; design/system-control-unit.md §18)
+    //
+    // The 68000 has no A0 on the address bus: A1–A23 carry the even address, and UDS/LDS name the
+    // byte lane (M68000.Pins.cs: "a word asserts both"; D15–D8 = even byte, D7–D0 = odd byte).
+    // A cycle arrives here as four records — [0xFF00] A1–A23 high, [0xFFFE] the even address
+    // (`busAddress & 0xFFFE`), [0xFFFF] the control word (RW=0x0100, size=0x0010 word, low nibble
+    // odd=0x01, FC=bits 12–14), [0xFFFF] the data word (M68000.Bus.cs BeginCycle/EndCycle). A long
+    // is two word cycles, high word first (M68000.ReadLongAsync/WriteLongAsync); this protocol's
+    // size bit is only byte (0) or word (1).
+    //
+    // The mapping at the SCU boundary:
+    //   byte, even address : size=0, odd=0, UDS only -> D15–D8. The SCU reconstructs the even
+    //                        byte address; the chip's even byte is the one reached.
+    //   byte, odd address  : size=0, odd=1, LDS only -> D7–D0. The SCU reconstructs `address | 1`;
+    //                        the chip's odd byte is the one reached.
+    //   word               : size=1, both strobes -> D15–D8 = even byte, D7–D0 = odd byte. A word
+    //                        register takes both strobes; a block of byte registers sees TWO byte
+    //                        accesses (address high byte `writeValue >> 8`, address+1 low byte
+    //                        `writeValue & 0xFF`); a word read composes `(high << 8) | low`.
+    //
+    // The CPU-facing wire value is normalized to the LOW lane by the 68000 model: a byte write is
+    // sent as 0x00xx and a byte read returns (byte)answer (M68000.WriteByteAsync/ReadByteAsync;
+    // M68000.Bus.cs BeginCycle/EndCycle). That normalization is an emulator convention, not a pin.
+    // The SCU is therefore the boundary that puts the byte back: PerformBusCycle folds the control
+    // word's odd bit into the address (`| (lane & 1)`), a byte read of a word-returning chip read
+    // mux selects the lane it asked for (even = high half, odd = low half — the Blitter branch),
+    // and a word cycle is split into its two byte lanes (`LaneByte`, Shifter pairs, PSG, ACIA).
+    // Getting this wrong is #330 (`tas $FF8A3C` read the SKEW byte at `$FF8A3D`) and #340's 12
+    // parent failures; every proof row drives this bus, not a chip method.
+    //
+    // TWO-LAYER BOOKKEEPING. Layer 1 is the chip's register contract: `SystemControlUnit.Surface.cs`
+    // (`HasReadNet`/`HasWriteNet`, `ReadRegister`/`WriteRegister`/`HeldAt`) and the other chips'
+    // `Register`/`Page`/`RegisterShifter` methods. It holds state and answers a byte; it cannot see
+    // the cycle's size or lane. Layer 2 is the decode in `AccessIo` / `AccessShifterOrDma` below,
+    // which routes every address to its chip call and applies the lane rule. The schematic is one
+    // net list; the code is two lists. A register can exist in layer 1 and be missing from layer 2:
+    // `$FF8207`/`$FF8209` had read nets and answered at `ReadRegister`, while the bus switch had no
+    // cases and the guest got the idle image `$FF` — every chip-level row stayed green. So a new
+    // register is added in BOTH layers and graded in both: `check-scu-registers` grades layer 1,
+    // `check-io-widths` grades layer 2 through `Machine` (CPU bus -> SCU -> chip).
+    //
+    // Oracles: Hatari `ioMem.c:20–32` (word/long decomposed into per-byte handler calls),
+    // `IoMem_bget` (:442; SIZE_BYTE, one handler), `IoMem_wget` (:495; calls idx, then idx+1 when
+    // the handlers differ, returns IoMem_ReadWord), `IoMem_wput`/`IoMem_lput` (:>660/:782; writes
+    // decomposed the same way); `ioMemTabST.c:49–158` and `ioMemTabSTE.c:94–254` give the per-address
+    // widths and handlers (SIZE_BYTE vs SIZE_WORD; the four blitter byte rows 3A–3D, MFP odd bytes
+    // only, ACIA even bytes, PSG even/odd bytes, video sync/pairs). Steem SSE `ior.cpp:51` `io_read`
+    // builds the 16-bit answer from `hibyte`/`lobyte`, `:71` derives `lds`/`uds` from `BUS_MASK`,
+    // `:629` assembles the blitter word (`LineNumber|…` high, `Skew|NFSR|FXSR` low), `:855` requires
+    // `lds` for the MFP (an even byte faults), `:1094` `io_read_b` picks odd -> `d8[LO]`, even ->
+    // `d8[HI]`; `iow.cpp:63` derives write strobes and `:1832` `io_write_b` duplicates the byte into
+    // both halves (`udb.d8[LO]=udb.d8[HI]=io_src_b`), which is why a byte store reaches a 16-bit
+    // register as `value * 0x0101`. Where an oracle is coarser than the die study (Hatari's void
+    // handler answers 0 against our idle image `$FF`; Steem faults a byte access to U300's word-only
+    // `$FF8604/06` where our decode accepts the normalized low lane), the row asserts our design and
+    // names the divergence — design/system-control-unit.md §18 and the #340 record.
 
     void PerformBusCycle(long instant)
     {

@@ -12,6 +12,17 @@
 // chip-side decode puts the address back together with `| (lane & 1)`. A word access to an odd
 // address rounds down and writes the neighbour, silently — #132 lost an hour to a `$FFFA1D`
 // word write whose register file never changed.
+//
+// **A word step is not a byte store (#340).** `Step.Byte` defaults to false, i.e. a **word**
+// cycle: D15–D8 is the even byte and D7–D0 is the odd byte, it asserts both strobes, and a word
+// write at an even byte register puts each byte on its own lane (`$FF8800/02`, `$FF820A`,
+// `$FF8260/62/64`, `$FFFC00/04`). Stage an even-address byte register with `Byte: true`; an odd
+// address becomes a byte access automatically. A word step to an even byte register does NOT
+// mean "the low byte lands there" — benches that relied on that had to be repaired in #340
+// (`PsgChecks`, `BlockChecks`, `ChipTrace`), and `check-io-widths` is the bus-level row that
+// keeps the two apart. The oracles decompose word/long cycles per byte (Hatari ioMem.c
+// IoMem_bget/IoMem_wget; Steem ior.cpp io_read/io_read_b) — see SystemControlUnit.cs's bus
+// comment and design/system-control-unit.md §18.
 // ============================================================================================
 
 using TheST.Machine;

@@ -286,7 +286,13 @@ data strobe (`XLDS`), which is why the vector byte "must be located in the low b
 > the lower strobe), and the select `A1–A5` names the odd register beside the even address; the low byte
 > is the register and the high byte floats (`$FF`). Both oracles agree (Hatari's `IoMem_wget` calls the
 > odd byte's handler; Steem `ior.cpp:855` checks `lds`), and `check-io-widths` now grades the byte and
-> word accesses separately.
+> word accesses separately. The oracle references are `hatari/src/ioMemTabST.c:117` /
+> `ioMemTabSTE.c:213` (`$fffa01` is `SIZE_BYTE` while `IoMem_wget` calls the odd handler) and Steem
+> `ior.cpp:855` (`if(ad_byte<0x40 && lds)`). The two layers stay separate: `Timers.Register()` receives
+> `address & 0x3F`, a register index, and cannot see the width or lane; the bus decode is the only layer
+> that can, and the mapping is design/system-control-unit.md §18. **Wrong-width test trap:** the old
+> `check-gpip-port` row called a default word read a byte read — a bus-level row must pass `Byte: true`
+> for an even-address byte access.
 
 ## 7. `GPIP`, `AER`, and the USART stub
 
