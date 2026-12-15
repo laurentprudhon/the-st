@@ -1555,18 +1555,6 @@ public sealed partial class SystemControlUnit : Chip
                 return;
             }
 
-            case 0xFF8207:
-            case 0xFF8209:
-                // The video counter's read-only pair: the guest reads the running address through
-                // the bus (the model's switch used to miss these two, so the bus answered the idle
-                // image while `check-scu-registers`' chip-level row passed — #340).
-                if (!isWrite)
-                {
-                    data = ReadRegister(address);
-                }
-
-                return;
-
             case 0xFF8604:
             case 0xFF8606:
             case 0xFF8608:
