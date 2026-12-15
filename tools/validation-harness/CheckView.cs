@@ -1084,11 +1084,11 @@ internal static class ViewChecks
             if (videoBase is { } baseAddress)
             {
                 // The three base latches, through the part's own byte stores — what a `move.b` to
-                // `$FF8201`–`$FF8205` reaches, one byte each: a word cycle cannot name an odd address
+                // `$FF8201`/`$FF8203`/`$FF820D` reaches, one byte each: a word cycle cannot name an odd address
                 // (A0 never reaches the bus), so the bench writes the latches the way the decode does.
                 Machine.SystemControlUnit.WriteRegister(0xFF8201, (byte)(baseAddress >> 16));
                 Machine.SystemControlUnit.WriteRegister(0xFF8203, (byte)((baseAddress >> 8) & 0xFF));
-                Machine.SystemControlUnit.WriteRegister(0xFF8205, (byte)(baseAddress & 0xFE));
+                Machine.SystemControlUnit.WriteRegister(0xFF820D, (byte)(baseAddress & 0xFE));
             }
 
             Machine.SystemControlUnit.Launch();

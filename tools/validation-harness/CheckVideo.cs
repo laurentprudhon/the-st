@@ -169,7 +169,7 @@ internal static class VideoChecks
             .MoveB(0x02, 0xFF8260)      // `$FF8260` = 2: high res, the SM124's raster
             .MoveB(0x02, 0xFF8201)      // video base = $020000, where the pattern is
             .MoveB(0x00, 0xFF8203)
-            .MoveB(0x00, 0xFF8205)
+            .MoveB(0x00, 0xFF820D)
             .Stop();
         bench.Run(MonoFrame);
 
@@ -261,7 +261,7 @@ internal static class VideoChecks
             .MoveB(0x02, 0xFF8260)
             .MoveB(0x02, 0xFF8201)
             .MoveB(0x00, 0xFF8203)
-            .MoveB(0x00, 0xFF8205)
+            .MoveB(0x00, 0xFF820D)
             .Stop();
         runs.Run(MonoFrame);
 
@@ -300,7 +300,7 @@ internal static class VideoChecks
             .MoveB(0x02, 0xFF8260)
             .MoveB(0x02, 0xFF8201)
             .MoveB(0x00, 0xFF8203)
-            .MoveB(0x00, 0xFF8205)
+            .MoveB(0x00, 0xFF820D)
             .Stop();
         invert.Run(MonoFrame);
 
@@ -572,7 +572,7 @@ internal static class VideoChecks
             .MoveW(0x0000, 0xFF8240)    // colour 0 = black, the border
             .MoveB(0x02, 0xFF8201)      // video base = $020000, where the pattern is
             .MoveB(0x00, 0xFF8203)
-            .MoveB(0x00, 0xFF8205)
+            .MoveB(0x00, 0xFF820D)
             .Stop();
         plain.Run(41 * SystemControlUnit.LineTicks);
 
@@ -589,7 +589,7 @@ internal static class VideoChecks
             .MoveW(0x0000, 0xFF8240)
             .MoveB(0x02, 0xFF8201)
             .MoveB(0x00, 0xFF8203)
-            .MoveB(0x00, 0xFF8205)
+            .MoveB(0x00, 0xFF820D)
             .MoveB(0x03, 0xFF8264)      // the fine scroll, no prefetch
             .MoveB(0x00, 0xFF8265)
             .Stop();
