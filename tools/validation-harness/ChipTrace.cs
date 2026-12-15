@@ -463,7 +463,7 @@ internal static class ChipTraceChecks
         ReadByteFrom(0xFF820A);
         WriteByteTo(0xFF820A, 0x00);
         ReadByteFrom(0xFF820A);
-        WriteTo(0xFF820D, 0x01);   // the scan doubler
+        WriteTo(0xFF820D, 0x01);   // the video base low byte (STE; #341)
         WriteTo(0xFF820D, 0x02);
         ReadFrom(0xFF820D);
         WriteTo(0xFF820D, 0x00);

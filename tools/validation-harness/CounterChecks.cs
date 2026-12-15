@@ -224,6 +224,7 @@ internal static class CounterChecks
         TheVideoReload();
         TheVideoRate();
         TheReadPair();
+        TheCounterWrites();
         TheSoundCounter();
 
         Console.WriteLine();
@@ -312,22 +313,47 @@ internal static class CounterChecks
 
     static void TheReadPair()
     {
-        Console.WriteLine("the read pair — `$FF8207`/`$FF8209` answer the running counter, not the base's latches");
+        Console.WriteLine("the counter triple — `$FF8205`/`$FF8207`/`$FF8209` answer the running counter, not the base's latches");
 
         var bench = new Bench();
         bench.SetVideoBase(BaseHigh, BaseMid, BaseLow);
         bench.RunTo(SystemControlUnit.LineTicks * (SystemControlUnit.FirstActiveLine + 2));
 
+        byte high = bench.Scu.ReadRegister(0xFF8205);
         byte mid = bench.Scu.ReadRegister(0xFF8207);
         byte low = bench.Scu.ReadRegister(0xFF8209);
         byte baseMid = bench.Scu.ReadRegister(0xFF8203);
 
-        Check(mid == (byte)((bench.Scu.VideoAddress >> 8) & 0xFF) && low == (byte)(bench.Scu.VideoAddress & 0xFF),
-            "a load of either byte answers the counter, byte for byte",
-            $"$FF8207 = {mid:X2}, $FF8209 = {low:X2} at counter ${bench.Scu.VideoAddress:X6}");
+        Check(high == (byte)((bench.Scu.VideoAddress >> 16) & 0xFF)
+              && mid == (byte)((bench.Scu.VideoAddress >> 8) & 0xFF)
+              && low == (byte)(bench.Scu.VideoAddress & 0xFF),
+            "a load of any of the three bytes answers the counter, byte for byte",
+            $"$FF8205 = {high:X2}, $FF8207 = {mid:X2}, $FF8209 = {low:X2} at counter ${bench.Scu.VideoAddress:X6}");
         Check(mid != baseMid,
             "and it is the counter's byte, not the base's: the two latches disagree by two lines' offset",
             $"counter mid = {mid:X2}, base mid (`$FF8203`) = {baseMid:X2}");
+        Console.WriteLine();
+    }
+
+    static void TheCounterWrites()
+    {
+        Console.WriteLine("the counter writes — on STE a store to `$FF8205`/`$FF8207`/`$FF8209` moves the running address");
+
+        var bench = new Bench();
+        bench.SetVideoBase(BaseHigh, BaseMid, BaseLow);
+        bench.RunTo(SystemControlUnit.LineTicks * SystemControlUnit.FirstActiveLine);
+
+        bench.Scu.WriteRegister(0xFF8205, 0x12);
+        bench.Scu.WriteRegister(0xFF8207, 0x34);
+        bench.Scu.WriteRegister(0xFF8209, 0x56);
+
+        Check(bench.Scu.VideoAddress == 0x123456
+              && bench.Scu.ReadRegister(0xFF8205) == 0x12
+              && bench.Scu.ReadRegister(0xFF8207) == 0x34
+              && bench.Scu.ReadRegister(0xFF8209) == 0x56,
+            "the three counter stores compose into the running counter and read back through the triple",
+            $"counter = ${bench.Scu.VideoAddress:X6}, reads $FF8205 = {bench.Scu.ReadRegister(0xFF8205):X2}, " +
+            $"$FF8207 = {bench.Scu.ReadRegister(0xFF8207):X2}, $FF8209 = {bench.Scu.ReadRegister(0xFF8209):X2}");
         Console.WriteLine();
     }
 
@@ -391,7 +417,7 @@ internal static class CounterChecks
         {
             Scu.WriteRegister(0xFF8201, (byte)high);
             Scu.WriteRegister(0xFF8203, (byte)mid);
-            Scu.WriteRegister(0xFF8205, (byte)low);
+            Scu.WriteRegister(0xFF820D, (byte)low);
         }
 
         /// <summary>`SREQ` at a level — a driver's act on a wire, not a bus cycle (`WorkloadDriver.Sink`'s shape).</summary>

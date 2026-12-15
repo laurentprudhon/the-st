@@ -43,12 +43,12 @@ internal static class RegisterChecks
     /// $FF8001  RCONFIG     the MMU's bank sizes and address mapping   (sheet 3)
     /// $FF8201  RVIDBHB    video base, high byte                       (sheet 4)
     /// $FF8203  RVIDBHM    video base, middle byte                     (sheet 12)
-    /// $FF8205  RVIDBHL    video base, low byte                        (sheet 15)
-    /// $FF8207  the counter's pair — middle byte, no write net         (sheet 15)
-    /// $FF8209  the counter's pair — low byte, no write net            (sheet 15)
+    /// $FF8205  VCOUNTHI   video counter, high byte (STE, writable)    (sheet 15 / #341)
+    /// $FF8207  VCOUNTMI   video counter, middle byte                  (sheet 15)
+    /// $FF8209  VCOUNTLO   video counter, low byte                     (sheet 15)
     /// $FF820A  SYNCSEL    the sync selector's stored bit              (sheet 29, study §5.6)
-    /// $FF820D  RLOCL      line offset, low byte                       (sheet 15)
-    /// $FF820F  RLOCH      line offset, high byte / line width         (sheet 15)
+    /// $FF820D  RVIDBHL    video base, low byte (STE)                  (sheet 15 / #341)
+    /// $FF820F  RLOCH      line width / high byte                     (sheet 15)
     /// </code>
     /// </summary>
     static readonly uint[] ReadNets =
@@ -57,11 +57,11 @@ internal static class RegisterChecks
     ];
 
     /// <summary>
-    /// The video counter's read-only pair (sheet 15: the separate pair beside the base's latches, which
-    /// is what makes `$FF8207`/`$FF8209` read the *running* counter). #134 built the counter, so the
-    /// pair answers it: a read net with no write net, and no cell in the array behind either address.
+    /// The video counter triple (`$FF8205`/`$FF8207`/`$FF8209`; #341): on the STE all three answer
+    /// the running counter and all three are writable, unlike the model’s old `$FF8205` base-low /
+    /// `$FF8207`/`$FF8209` pair.
     /// </summary>
-    static readonly uint[] CounterPair = [0xFF8207, 0xFF8209];
+    static readonly uint[] CounterPair = [0xFF8205, 0xFF8207, 0xFF8209];
 
     const uint PaletteFirst = 0xFF8240, PaletteLast = 0xFF825F;
     const uint ShifterFirst = 0xFF8260, ShifterLast = 0xFF8265;
@@ -263,37 +263,29 @@ internal static class RegisterChecks
 
     static void TheCounterPair(SystemControlUnit scu)
     {
-        Console.WriteLine("the counter's pair — a read net, no write net, and the byte is the counter's (sheet 15)");
+        Console.WriteLine("the counter triple — `$FF8205`/`$FF8207`/`$FF8209` are the running address, and STE writes move it");
 
-        bool unchanged = true;
+        scu.WriteRegister(0xFF8205, 0x12);
+        scu.WriteRegister(0xFF8207, 0x34);
+        scu.WriteRegister(0xFF8209, 0x56);
 
-        foreach (uint address in CounterPair)
-        {
-            byte before = scu.HeldAt(address);
-            scu.WriteRegister(address, 0x5A);
-
-            if (scu.HeldAt(address) != before)
-            {
-                unchanged = false;
-            }
-        }
-
-        Check(unchanged, "a store to $FF8207/$FF8209 changes nothing — the design draws no write net",
-            "both addresses still answer the counter after a store of 5A");
-
-        // the state at those two addresses is the video counter, so the pair answers *it*: the bytes
-        // are read from the chip's own counter here, and `check-counters` asserts what that counter
-        // is worth from the design's arithmetic at a known instant
+        bool moved = scu.VideoAddress == 0x123456;
         bool answersCounter =
-            scu.ReadRegister(0xFF8207) == (byte)((scu.VideoAddress >> 8) & 0xFF)
-            && scu.ReadRegister(0xFF8209) == (byte)(scu.VideoAddress & 0xFF)
-            && SystemControlUnit.HasReadNet(0xFF8207) && SystemControlUnit.HasReadNet(0xFF8209)
-            && !SystemControlUnit.HasWriteNet(0xFF8207) && !SystemControlUnit.HasWriteNet(0xFF8209);
+            scu.ReadRegister(0xFF8205) == 0x12
+            && scu.ReadRegister(0xFF8207) == 0x34
+            && scu.ReadRegister(0xFF8209) == 0x56
+            && SystemControlUnit.HasReadNet(0xFF8205) && SystemControlUnit.HasReadNet(0xFF8207)
+            && SystemControlUnit.HasReadNet(0xFF8209)
+            && SystemControlUnit.HasWriteNet(0xFF8205) && SystemControlUnit.HasWriteNet(0xFF8207)
+            && SystemControlUnit.HasWriteNet(0xFF8209);
 
+        Check(moved,
+            "stores to the counter triple compose into the running video address (STE writes are live)",
+            $"$FF8205/07/09 = 12/34/56 → VideoAddress ${scu.VideoAddress:X6}");
         Check(answersCounter,
-            "the pair answers the running counter's middle and low bytes — a read net with no cell behind it",
-            $"$FF8207 = {(scu.VideoAddress >> 8) & 0xFF:X2}, $FF8209 = {scu.VideoAddress & 0xFF:X2} " +
-            $"(video counter ${scu.VideoAddress:X6})");
+            "all three addresses answer the running counter bytes and have read and write nets",
+            $"$FF8205 = {scu.ReadRegister(0xFF8205):X2}, $FF8207 = {scu.ReadRegister(0xFF8207):X2}, " +
+            $"$FF8209 = {scu.ReadRegister(0xFF8209):X2} (video counter ${scu.VideoAddress:X6})");
         Console.WriteLine();
     }
 
@@ -301,20 +293,30 @@ internal static class RegisterChecks
 
     static void TheThreeBaseBytes(SystemControlUnit scu)
     {
-        Console.WriteLine("the video base — `RVIDBH/BL/BM` beside `WVIDBH/BL/BM`, three bytes, three latches");
+        Console.WriteLine("the video base — `$FF8201`/`$FF8203`/`$FF820D` are the three bytes on STE");
 
         scu.WriteRegister(0xFF8201, 0x12);
         scu.WriteRegister(0xFF8203, 0x34);
-        scu.WriteRegister(0xFF8205, 0x56);
+        scu.WriteRegister(0xFF820D, 0x56);
 
         bool independent =
             scu.ReadRegister(0xFF8201) == 0x12
             && scu.ReadRegister(0xFF8203) == 0x34
-            && scu.ReadRegister(0xFF8205) == 0x56;
+            && scu.ReadRegister(0xFF820D) == 0x56
+            && scu.VideoBase == 0x123456;
 
         Check(independent,
-            "the three bytes of the base are three registers, not one aliased cell",
-            "$FF8201 = 12, $FF8203 = 34, $FF8205 = 56 after writing 12/34/56");
+            "the three bytes of the base are three registers, and the low byte drives VideoBase",
+            $"$FF8201 = 12, $FF8203 = 34, $FF820D = 56 after writing 12/34/56; VideoBase = ${scu.VideoBase:X6}");
+
+        scu.WriteRegister(0xFF8201, 0x22);
+        bool resetByHigh = scu.ReadRegister(0xFF820D) == 0 && scu.VideoBase == 0x223400;
+        scu.WriteRegister(0xFF8203, 0x44);
+        bool resetByMid = scu.ReadRegister(0xFF820D) == 0 && scu.VideoBase == 0x224400;
+        Check(resetByHigh && resetByMid,
+            "on STE writing base high or middle resets base-low `$FF820D` to zero",
+            $"after $FF8201 ← 22: $FF820D = {scu.ReadRegister(0xFF820D):X2}; after $FF8203 ← 44: " +
+            $"VideoBase = ${scu.VideoBase:X6}");
         Console.WriteLine();
     }
 
@@ -344,9 +346,8 @@ internal static class RegisterChecks
         WriteRead(0xFF8001, 0x05, "RCONFIG");
         WriteRead(0xFF8201, 0x12, "video base high");
         WriteRead(0xFF8203, 0x34, "video base middle");
-        WriteRead(0xFF8205, 0x56, "video base low latch");
+        WriteRead(0xFF820D, 0x56, "video base low");
         WriteRead(0xFF820A, 0x02, "SYNCSEL");
-        WriteRead(0xFF820D, 0x78, "line offset low");
         WriteRead(0xFF820F, 0x01, "line width");
         WriteRead(0xFF8901, 0x00, "SCNTL");
         WriteRead(0xFF8903, 0xA1, "sound base high");
@@ -398,9 +399,9 @@ internal static class RegisterChecks
             "every read net in the System Control Unit and sound register pages answers through the guest's bus path",
             $"{bench.Driver.Answers.Count} of {expected.Count} reads answered as written");
 
-        // the counter pair: the base is set high/mid (low zero), then the pair is read during a
-        // blank line, where the reload has put the counter on the base: both bytes are the
-        // counter's, not 0xFF, and stores there change nothing.
+        // the counter triple: base = $123456 (high/mid/low through the bus), then the triple is
+        // read during a blank line, where the reload has put the counter on the base: all three
+        // bytes are the counter's, not 0xFF.
         var counter = new BusBench();
         long counterAt = SystemControlUnit.LineTicks / 2;
 
@@ -408,26 +409,54 @@ internal static class RegisterChecks
         counterAt += 1_000;
         counter.Write(counterAt, 0xFF8203, 0x34);
         counterAt += 1_000;
-        counter.Write(counterAt, 0xFF8207, 0x5A);
-        counterAt += 1_000;
-        counter.Write(counterAt, 0xFF8209, 0xA5);
+        counter.Write(counterAt, 0xFF820D, 0x56);
         counterAt += 1_000;
 
         long readAt = (2 * SystemControlUnit.LineTicks) + 500;
-        counter.Read(readAt, 0xFF8207);
+        counter.Read(readAt, 0xFF8205);
+        counter.Read(readAt + 500, 0xFF8207);
         counter.Read(readAt + 1_000, 0xFF8209);
         counter.RunTo(readAt + (2 * SystemControlUnit.LineTicks));
 
-        bool pair =
-            counter.Driver.Answers.Count == 2
-            && (byte)(counter.Driver.Answers[0] & 0xFF) == 0x34
-            && (byte)(counter.Driver.Answers[1] & 0xFF) == 0x00;
+        bool triple =
+            counter.Driver.Answers.Count == 3
+            && (byte)(counter.Driver.Answers[0] & 0xFF) == 0x12
+            && (byte)(counter.Driver.Answers[1] & 0xFF) == 0x34
+            && (byte)(counter.Driver.Answers[2] & 0xFF) == 0x56;
 
-        Check(pair,
-            "the counter pair answers over the bus with the running counter bytes, and stores change nothing",
-            counter.Driver.Answers.Count == 2
-                ? $"$FF8207 = {(byte)(counter.Driver.Answers[0] & 0xFF):X2}, $FF8209 = {(byte)(counter.Driver.Answers[1] & 0xFF):X2}"
-                : $"{counter.Driver.Answers.Count} answers for two reads");
+        Check(triple,
+            "the counter triple answers over the bus with the running counter bytes (base low included)",
+            counter.Driver.Answers.Count == 3
+                ? $"$FF8205 = {(byte)(counter.Driver.Answers[0] & 0xFF):X2}, $FF8207 = {(byte)(counter.Driver.Answers[1] & 0xFF):X2}, " +
+                  $"$FF8209 = {(byte)(counter.Driver.Answers[2] & 0xFF):X2}"
+                : $"{counter.Driver.Answers.Count} answers for three reads");
+
+        // STE counter writes over the bus: 65/43/20 moves the running address and the triple reads back.
+        var writer = new BusBench();
+        long writeAt = (2 * SystemControlUnit.LineTicks) + 100;
+        writer.Write(writeAt, 0xFF8205, 0x65);
+        writeAt += 200;
+        writer.Write(writeAt, 0xFF8207, 0x43);
+        writeAt += 200;
+        writer.Write(writeAt, 0xFF8209, 0x20);
+        long afterWrite = (2 * SystemControlUnit.LineTicks) + 1_000;
+        writer.Read(afterWrite, 0xFF8205);
+        writer.Read(afterWrite + 500, 0xFF8207);
+        writer.Read(afterWrite + 1_000, 0xFF8209);
+        writer.RunTo(afterWrite + (2 * SystemControlUnit.LineTicks));
+
+        bool written =
+            writer.Driver.Answers.Count == 3
+            && (byte)(writer.Driver.Answers[0] & 0xFF) == 0x65
+            && (byte)(writer.Driver.Answers[1] & 0xFF) == 0x43
+            && (byte)(writer.Driver.Answers[2] & 0xFF) == 0x20;
+
+        Check(written,
+            "STE stores to $FF8205/$FF8207/$FF8209 over the bus move the running counter",
+            writer.Driver.Answers.Count == 3
+                ? $"$FF8205 = {(byte)(writer.Driver.Answers[0] & 0xFF):X2}, $FF8207 = {(byte)(writer.Driver.Answers[1] & 0xFF):X2}, " +
+                  $"$FF8209 = {(byte)(writer.Driver.Answers[2] & 0xFF):X2}"
+                : $"{writer.Driver.Answers.Count} answers for three reads");
 
         Console.WriteLine();
     }

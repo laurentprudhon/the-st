@@ -605,7 +605,7 @@ internal static class PictureChecks
             MoveB(0x02, 0xFF8260);                                  // `$FF8260` = 2: high res
             MoveB((byte)((baseAddress >> 16) & 0xFF), 0xFF8201);
             MoveB((byte)((baseAddress >> 8) & 0xFF), 0xFF8203);
-            MoveB((byte)(baseAddress & 0xFF), 0xFF8205);
+            MoveB((byte)(baseAddress & 0xFF), 0xFF820D);
             _code.Add(0x4E72);
             _code.Add(0x2700);
 
@@ -699,7 +699,7 @@ internal static class PictureChecks
             MoveB(0x01, 0xFF8260);                                  // `$FF8260` = 1: medium
             MoveB((byte)((baseAddress >> 16) & 0xFF), 0xFF8201);    // A23–A16
             MoveB((byte)((baseAddress >> 8) & 0xFF), 0xFF8203);     // A15–A8
-            MoveB((byte)(baseAddress & 0xFF), 0xFF8205);            // A7–A0
+            MoveB((byte)(baseAddress & 0xFF), 0xFF820D);            // A7–A0
             _code.Add(0x4E72);                                      // stop #$2700
             _code.Add(0x2700);
 
@@ -832,7 +832,7 @@ internal static class PictureChecks
 
             MoveB((byte)((baseAddress >> 16) & 0xFF), 0xFF8201);    // A23–A16
             MoveB((byte)((baseAddress >> 8) & 0xFF), 0xFF8203);     // A15–A8
-            MoveB((byte)(baseAddress & 0xFF), 0xFF8205);            // A7–A0
+            MoveB((byte)(baseAddress & 0xFF), 0xFF820D);            // A7–A0
             _code.Add(0x4E72);                                      // stop #$2700
             _code.Add(0x2700);
 

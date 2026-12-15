@@ -444,13 +444,16 @@ has the row), with 4 152 459 instructions, 34 335.2 pops a frame and the desktop
   the counters' progress have no pad. A pad reads the engine's wire, never a private field.
 - **The register block is the two nets it is** (study §3.5). `HasReadNet`/`HasWriteNet` are the `NoRead`/
   `NoWrite` asymmetry in one place: a load answers a byte only where the drawings put an `R…` twin, and the
-  array stays the state — no two-port bank type, per the owner's ruling of 2026-11-29. `$FF8205` gained the
-  read net the design draws for it (`RVIDBHL`) and nothing in either witness leg reads it; `$FF8207`/`$FF8209`
-  (the video counter's read-only pair) answer the running counter since #134 and reach the shifter byte switch
-  since #339 — before that the switch's `$FF8201` group omitted them, so a bus read returned the idle `$FF`
-  and Xenon II's raster watcher never saw its middle byte. `check-scu-registers`'s bus-path row now drives
-  every read net through the guest bus. (The roles of `$FF8205` and `$FF820D` — counter high vs
-  base low on STE — are wrong in this model and tracked in #341.)
+  array stays the state — no two-port bank type, per the owner's ruling of 2026-11-29. The STE map is
+  `$FF8201`/`$FF8203`/`$FF820D` for the video base (high/middle/low, A23–A0; writing high or middle resets
+  the low byte) and `$FF8205`/`$FF8207`/`$FF8209` for the video counter (high/middle/low; all three answer
+  the running counter and are writable on the STE). That correction landed in #341; before it the model
+  called `$FF8205` `RVIDBHL` (base low) and `$FF820D` `RLOCL` (a line-offset latch), a role error hidden at
+  boot because EmuTOS and Xenon II both used a zero low byte. `$FF8207`/`$FF8209` answer the running
+  counter since #134 and reached the shifter byte switch in #339 (before that the switch's `$FF8201`
+  group omitted them, so a bus read returned the idle `$FF` and Xenon II's raster watcher never saw its
+  middle byte); #341 added `$FF8205` to the counter triple and wired all three writes. `check-scu-registers`'s
+  bus-path row drives every read net through the guest bus.
 - **The eight phases are values of the chip's own clock.** `Time0`…`Time7` are offsets in the 500 ns window —
   one phase apart, each holding a whole slot — and `SlotIsInternal` **is** `TIME0`'s level, because `RAS0`'s
   two terms are gated on `TIME0` high (`ADDRSELB`) and low (`ADDRSEL`). Every strobe is a function of the

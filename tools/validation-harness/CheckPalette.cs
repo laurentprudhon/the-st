@@ -652,7 +652,7 @@ internal static class PaletteChecks
 
             MoveB((byte)((baseAddress >> 16) & 0xFF), 0xFF8201);    // A23–A16
             MoveB((byte)((baseAddress >> 8) & 0xFF), 0xFF8203);     // A15–A8
-            MoveB((byte)(baseAddress & 0xFF), 0xFF8205);            // A7–A0
+            MoveB((byte)(baseAddress & 0xFF), 0xFF820D);            // A7–A0
 
             if (delay > 0)
             {

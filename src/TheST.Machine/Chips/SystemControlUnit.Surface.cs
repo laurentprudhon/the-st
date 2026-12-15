@@ -57,11 +57,12 @@ public sealed partial class SystemControlUnit
     /// leave the idle image. The list is this file's `NoRead` set, written as its complement.
     ///
     /// <para>
-    /// `$FF8207`/`$FF8209` are the video counter's own read-only pair: the design gives them a read
-    /// net drawn beside the base's latches and **no** `W…` twin, so a load returns the counter's
-    /// middle and low bytes — the running address, never the byte software last wrote to the base
-    /// (study §5.5's "the counter is the separate read-only pair beside it"). `HeldAt` answers the
-    /// same two bytes: at those addresses the state *is* the counter.
+    /// The STE's video base is `$FF8201`/`$FF8203`/`$FF820D` (high/middle/low, A23–A0), and its
+    /// video counter is `$FF8205`/`$FF8207`/`$FF8209` (high/middle/low; all three read the running
+    /// address and are writable on the STE). `HeldAt` answers the counter at all three counter
+    /// addresses: at those addresses the state *is* the counter. This is the STE map both oracles
+    /// and EmuTOS use, corrected in #341 (the earlier model had `$FF8205` as base low and `$FF820D`
+    /// as a line-offset latch).
     /// </para>
     /// </summary>
     public static bool HasReadNet(uint address) => address switch
@@ -69,12 +70,12 @@ public sealed partial class SystemControlUnit
         0xFF8001 => true,   // RCONFIG    — the MMU's bank sizes and address mapping (sheet 3)
         0xFF8201 => true,   // RVIDBHB    — video base, high byte (sheet 4)
         0xFF8203 => true,   // RVIDBHM    — video base, middle byte (sheet 12)
-        0xFF8205 => true,   // RVIDBHL    — video base, low byte (sheet 15)
-        0xFF8207 => true,   // the counter's pair — its middle byte, no write net (sheet 15)
-        0xFF8209 => true,   // the counter's pair — its low byte, no write net (sheet 15)
+        0xFF8205 => true,   // video counter, high byte (STE; sheet 15 / #341)
+        0xFF8207 => true,   // video counter, middle byte (sheet 15)
+        0xFF8209 => true,   // video counter, low byte (sheet 15)
         0xFF820A => true,   // SYNCSEL    — the sync selector's stored bit (sheet 29, study §5.6)
-        0xFF820D => true,   // RLOCL      — line offset, low byte (sheet 15)
-        0xFF820F => true,   // RLOCH      — line offset / line width (sheet 15)
+        0xFF820D => true,   // RVIDBHL    — video base, low byte (STE; sheet 15 / #341)
+        0xFF820F => true,   // RLOCH      — line width, high byte (sheet 15)
 
         // the sound channel's own block (the April 1988 memo's map, #135): `SCNTL`, the frame's
         // base and top — all R/W — and the counter's read-only triple, which answers the running
@@ -93,11 +94,11 @@ public sealed partial class SystemControlUnit
     };
 
     /// <summary>
-    /// The block's **write** nets. Five addresses in the window are read-only — the video counter's
-    /// pair, `$FF8207`/`$FF8209`, whose `RVIDBH*` twin reads the running counter rather than a latch,
-    /// and the sound counter's triple, `$FF8909/0B/0D`, which the April 1988 memo marks "read only"
-    /// because it answers the running sound address (#135) — and a store to any of them is not a
-    /// store: the design draws no `W…` net, so it changes nothing.
+    /// The block's **write** nets. On the STE the video counter triple `$FF8205/07/09` is writable
+    /// (both oracles and EmuTOS agree; #341), while the sound counter triple `$FF8909/0B/0D` is the
+    /// read-only one — the April 1988 memo marks it "read only" because it answers the running sound
+    /// address (#135), and a store there changes nothing. The base's high/middle writes also reset
+    /// the base-low register `$FF820D` on STE (Hatari `Video_ScreenBase_WriteByte`; #341).
     ///
     /// <para>
     /// Every other address the decode accepts is latched, whether or not the design draws a write net
@@ -107,7 +108,6 @@ public sealed partial class SystemControlUnit
     /// </para>
     /// </summary>
     public static bool HasWriteNet(uint address) => address is not (
-        0xFF8207 or 0xFF8209 or                            // the video counter's read-only pair
         0xFF8909 or 0xFF890B or 0xFF890D);                 // the sound counter's read-only triple
 
     /// <summary>
@@ -119,8 +119,9 @@ public sealed partial class SystemControlUnit
     {
         0xFF8001 => _memConfig,
 
-        // the counter's pair has no cell in the array: what the block holds at those two addresses
-        // is the video counter's own bytes, which is what makes them read-only rather than stored
+        // the counter triple has no cell in the array: what the block holds at those three addresses
+        // is the video counter's own bytes, high/middle/low on the STE (#341)
+        0xFF8205 => (byte)((_videoAddress >> 16) & 0xFF),
         0xFF8207 => (byte)((_videoAddress >> 8) & 0xFF),
         0xFF8209 => (byte)(_videoAddress & 0xFF),
 
@@ -157,9 +158,23 @@ public sealed partial class SystemControlUnit
             return;
         }
 
-        if (address is 0xFF8207 or 0xFF8209)
+        // The STE video counter is writable: a store changes the running address's byte in place
+        // (Hatari `Video_ScreenCounter_WriteByte`; EmuTOS / Steem agree #341). A0 is ignored by the
+        // word-wide fetch, so the counter stays even.
+        if (address is 0xFF8205 or 0xFF8207 or 0xFF8209)
         {
-            return;   // no write net: the counter is read-only
+            int shift = address == 0xFF8205 ? 16 : address == 0xFF8207 ? 8 : 0;
+            _videoAddress = ((_videoAddress & ~(0xFFu << shift)) | ((uint)value << shift)) & ~1u;
+            return;
+        }
+
+        if (address is 0xFF8201 or 0xFF8203)
+        {
+            // On STE, writing the base's high or middle byte resets base-low `$FF820D` to zero
+            // (Hatari `Video_ScreenBase_WriteByte`; #341).
+            _regs[address - 0xFF8000] = value;
+            _regs[0x20D] = 0;
+            return;
         }
 
         _regs[address - 0xFF8000] = value;
