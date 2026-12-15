@@ -44,7 +44,11 @@ Changes:
   `CounterChecks.cs` reads the high byte too and adds the counter-write row.
 - `design/system-control-unit.md` §15 records the correction in place.
 - **#340 did not fix it:** PR #346's own record (`the-st-340-after-the-oracle-sweep.md` §2.3) lists
-  the `$FF8205/07/09` roles as a named residual disagreement, not changed.
+  the `$FF8205/07/09` roles as a named residual disagreement, not changed. The branch was later
+  rebased by merge onto `08b3784` (which contains merged PR #346 and the `#340` follow-up
+  `d4f0272`); the only conflict was `tools/validation-harness/ChipTrace.cs` — upstream's byte-step
+  writes for `$FF820A` were kept and this ticket's `$FF820D` comment was kept on its own line.
+  `check-io-widths`, the `#340` goldens and the `#340`-blessed folds all pass after the merge.
 
 ## 2. Red-first and witnesses
 
@@ -66,23 +70,33 @@ After the fix:
 
 ## 3. Gate and folds
 
-- `scripts/validate.sh` on `ece4d35` (stamp `runs/20261215T215639Z`): **1759 ok / 1 FAIL**, the single
-  FAIL being G8 — `7.11 ms a frame of 20.03 (budget 7.00, 6.81 on the desktop), n 1254, 38154.8 pops
-  a frame (2.48 a bus cycle)`. A quiet re-run on the branch (`boot --frames 1400`, Release) read
-  `7.13 ms`, desktop 6.96, same `pops_per_frame = 38154.8`. The unchanged parent `aa11fe0` measured on
-  the same host on the same afternoon read `7.04 ms` (desktop 6.34, pops 38154.8), also red against
-  the absolute budget — the inherited host row, not a machine-count change; the pop count is unchanged
-  to the digit. All non-G8 rows in the stamp are green.
-- Folds in Debug `boot --frames 1400` (branch `ece4d35`):
-  - colour: digest `e61178aa51aa31341edceb8ab2d97d7533b57fef527e3effecedac2d9307f4d2`, stream
-    `9801f85ce097109a69581cd34b83f238817befe81f06a3e2602125454a81cfca`, desktop 864 — **identical
+- `scripts/validate.sh` on the pre-merge code `ece4d35` (stamp `runs/20261215T215639Z`):
+  **1759 ok / 1 FAIL**, the single FAIL being G8 — `7.11 ms a frame of 20.03 (budget 7.00, 6.81 on
+  the desktop), n 1254, 38154.8 pops a frame (2.48 a bus cycle)`. A quiet re-run on the branch
+  (`boot --frames 1400`, Release) read `7.13 ms`, desktop 6.96, same `pops_per_frame = 38154.8`; the
+  unchanged parent `aa11fe0` measured on the same host read `7.04 ms` (desktop 6.34, pops 38154.8),
+  also red against the absolute budget.
+- Final merged tree `a3465e0` (`origin/main` `08b3784`, including #340/#346): `scripts/validate.sh`
+  stamp `runs/20261215T222233Z` = **1786 ok / 1 FAIL, G8 only** — `9.93 ms a frame of 20.03 (budget
+  7.00, 7.18 on the desktop), n 1254, 38154.8 pops a frame` (loadavg ~1.9 during the run; the
+  sibling session `/opt/data/the-st-wt/349-io-poll-suite` was running `check-disk-mediach` at the
+  same time). `pops_per_frame` is unchanged to the digit; `#340`'s own gate on the same host read
+  6.50 ms. All non-G8 rows are green.
+- Folds in Debug `boot --frames 1400` on the merged tree `a3465e0` (the #340/#346 blessed pair):
+  - colour: digest `6ab59f69dbd15f374b832318cc058d0c6a5dcd9531727fd20fab25ef96630269`, stream
+    `ba2b2d98a9336a5ed6e321f36587fdc322e03c2782c7f4d49792a8cb3cb49560`, desktop 864 — **identical
     to the `scripts/cpu-shape-check.sh` constants**.
-  - mono: digest `4e1e83346cc8be58c16df6fb691269a7d260b5736c36571f25cc717859aca840`, stream
-    `088a76226b09eb8d517fe8cb250c1c4409eab75905a54a08e9b92477e42acf1a`, desktop 929 — **identical**.
-  - No fold blessing is owed; `scripts/cpu-shape-check.sh` was not edited.
-- `check-scu-trace` and `check-mfp-trace` pass against the committed goldens; the scripted `ChipTrace`
-  sequence's `$FF820D` 01/02/00 writes and read answer the same byte (base-low latch), so its golden
-  is unchanged.
+  - mono: digest `a7714bb58d7f75cbb833b5766f22de67ff553379b3fb1c9244cd39b272e6e047`, stream
+    `1fd9b6fd7c967d6387e24e70e42909da634907ce7b96fa7d8998e409e8b8b0c5`, desktop 929 — **identical**.
+  - The pre-merge `aa11fe0` pair (`e61178aa…`/`9801f85c…`, mono `4e1e8334…`/`088a7622…`) was
+    the pre-#340 pair; #340's own bless moved it. No additional fold blessing is owed by #341;
+    `scripts/cpu-shape-check.sh` was not edited.
+- On the merged tree (`a3465e0`, including #340/#346): `check-scu-registers`, `check-counters`,
+  `check-picture`, `check-palette`, `check-video`, `check-scu-trace`, `check-mfp-trace`,
+  `check-io-widths`, `check-gpip-port`, `check-sound`, `check-blitter` and `check-bus` pass; the
+  scripted `ChipTrace` `$FF820D` 01/02/00 writes and read answer the same byte (base-low latch), so
+  `check-scu-trace`/`check-mfp-trace` pass against the new `main` goldens. `check-io-widths` PASS
+  (24 assertions, 9 named divergences).
 
 ## 4. Ticket checklist
 
@@ -91,10 +105,13 @@ After the fix:
 - [x] Every witness listed above writes base low to `$FF820D`; `RegisterChecks` describes the real
   roles; `design/system-control-unit.md` and `Check*.cs` comments corrected.
 - [x] A non-zero base-low witness fails on the old code and passes on the fix.
-- [x] `scripts/validate.sh`: 1759 ok / one inherited G8 host row (branch and parent both over the
-  absolute budget with identical pops); boot/picture folds re-checked and unchanged.
+- [x] `scripts/validate.sh`: 1786 ok on merged `a3465e0` / one inherited G8 host row (branch and
+  parent over the absolute budget with identical pops; the sibling `349-io-poll-suite` was active);
+  boot/picture folds re-checked and equal to the #340-blessed constants.
 
 ## 5. Commit
 
 - `ece4d35` — `fix(scu): STE video base is $FF8201/03/0D, counter is $FF8205/07/09 (#341)`.
-- The record and its sync copy follow on the branch; PR opened against `main`.
+- `a3465e0` — merge of `origin/main` (`08b3784`) into the branch; resolved the `ChipTrace.cs` conflict
+  by keeping upstream's byte-step `$FF820A` writes and this ticket's `$FF820D` comment.
+- The record and its sync copy follow on the branch; PR **#352** is open against `main`.
