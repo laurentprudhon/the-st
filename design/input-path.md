@@ -54,6 +54,18 @@ mirroring it. Its clock is `KHZ500` ÷ 64 → **7 812.5 baud**, 8N1 (`research/s
 §5.1–§5.3; the board settles which chip is which: Atari's own diagnostic names `U201`'s pin 3 as the
 500 kHz receive clock).
 
+> **Correction — 2026-12-15 (#340): the ACIA on a word cycle.** The ACIAs sit at even addresses wired
+> to `D15–D8`; a word cycle at `$FFFC00`/`$FFFC04` takes the **high** byte for the even register and does
+> not strobe the byte-only odd alias. Before #340 the SCU passed the whole word to `Controllers.Register`
+> and used the low byte: a `move.w #$9600,$FFFC00` left the keyboard divisor at ÷1 instead of ÷64
+> (Hatari STE `ioMemTabSTE.c:248–254` lists `$fffc00/02/04/06` as `SIZE_BYTE`; Steem `ior.cpp:71`
+> derives `uds`/`lds` and `iow.cpp:1832` duplicates a byte store into both halves). A word read now
+> answers `((status & 0xFF) << 8) | $00FF` (`$02FF` after reset), with the floating low lane. The odd
+> addresses mirroring the even ones is this model's design choice (`$FFFC01` → `$FFFC00`, `$FFFC03` →
+> `$FFFC02`); both oracles list the odd bytes as void — a named divergence, not an oracle law.
+> `Controllers` is layer 1 (it receives a byte and a register offset); the SCU's `AccessIo` is the layer 2
+> bus decode that applies the lane rule — design/system-control-unit.md §18.
+
 1. **The control register's low two bits are a field with a fourth state**: `00` ÷1, `01` ÷16, `10` ÷64,
    `11` master reset. The 6850 has no reset pin, so a bus write is its only reset. EmuTOS writes the
    register twice — `ACIA_RESET` (`$03`), then `ACIA_RIE | ACIA_RLTID | ACIA_DIV64 | ACIA_D8N1S` = **`$96`**

@@ -119,10 +119,10 @@ internal static class MfpCheck
         /// a bus cycle, so it moves the `DS` latch — a row that samples state in the middle of a
         /// scenario asserts on <see cref="Timers"/>' own fields instead.
         /// </summary>
-        internal int Read(long instant, uint address)
+        internal int Read(long instant, uint address, bool bytes = false)
         {
             Stage();
-            _steps.Add(new WorkloadDriver.Step(instant, WorkloadDriver.StepKind.Read, address, 0));
+            _steps.Add(new WorkloadDriver.Step(instant, WorkloadDriver.StepKind.Read, address, 0, bytes));
             return _stagedReads++;
         }
 

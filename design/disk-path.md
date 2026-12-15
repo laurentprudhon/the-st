@@ -249,6 +249,16 @@ and ownership reduces to "who owns the computation".
 > system control unit answers the counter and performs the burst's eight word cycles. The virtual chip
 > `Disk` owns both halves as one address space — that is the partition's convenience, not a pin.
 
+> **Note — 2026-12-15 (#340): U300's word-only width is an open divergence.** `$FF8604`/`$FF8606` are
+> `SIZE_WORD` rows in Hatari (`ioMemTabST.c:74–75`, `ioMemTabSTE.c:126–127`), and Steem's `case 0x86`
+> requires the word mask before its FDC/DMA decode (`ior.cpp:280–287`) and faults a byte access to them.
+> Our `SystemControlUnit.AccessShifterOrDma` forwards the normalized low-lane byte to `Disk.Register`
+> for these addresses, and the disk rows deliberately use byte stores (the die study leaves U300 with
+> `D0–D15` and `A1` only, no byte strobes). The sweep named the disagreement rather than changing either
+> side; it is carried as a residual divergence in `check-io-widths` and the #340 record (design/
+> system-control-unit.md §18.2). Layer split: `Disk.ReadRegister`/`Register` is layer 1 (it sees an index
+> and a byte), the SCU decode is layer 2 (it routes the address and would apply any width rule).
+
 ### 4.7 The double strobe — Atari's anomaly, modelled (#95, 2026-12-09)
 
 Atari's ACSI/DMA Integration Guide, Ch. 3 ("Quirks and Idiosyncrasies"):

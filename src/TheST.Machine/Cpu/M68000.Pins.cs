@@ -20,6 +20,11 @@
 // and at the answer instant it writes the release, mask 0x8000 — "AS high, Z on the data lanes". The
 // control word is `RW`=0x0100, `size`=(word)?0x10:0, `odd`=0x01 in the low nibble, `FC0–FC2`=bits 12–14.
 //
+// The System Control Unit reads exactly these records and reconstructs the byte lane/address from
+// the control word (`SystemControlUnit.PerformBusCycle`; the full mapping, the low-lane
+// normalization and the two-layer decode bookkeeping are in that file's bus-section comment and
+// design/system-control-unit.md §18, backed by Hatari ioMem.c and Steem ior.cpp/iow.cpp, #340).
+//
 // What this file leaves to the bus block (`M68000.Bus.cs`, #88): the `S0`…`S7` window a handshake
 // belongs to, the wait, and the access class the strobes and `FC0–FC2` come out of. The levels here
 // are the *same* cycle read from the edge — `Pins.AS` is asserted from the S2 record to the S7 one,

@@ -544,3 +544,97 @@ instructions (4 151 993), 20 921 735 bus cycles (10 385 890), 30 284 013 digest 
 pops a frame (34 335.2). The witness's chains moved with the guest's polls — `boot-scu-wakes` 3 505 393 →
 4 153 287 and `boot-mfp-wakes` 41 217 → 82 962 — because a polling loop that now waits reads `GPIP` while it
 waits, and every read is a record this chip sees. Measured, posted and blessed on #140 (owner's word, 2026-12-01, re-measured on the rebased tip).
+
+## 18. Revision — 2026-12-15: the bus cycle's byte lanes, and the two-layer bookkeeping (#340)
+
+The width/lane sweep (#340) drove the CPU bus through this chip and found twelve parent failures: byte
+registers at even addresses whose word cycles lost a lane, an MFP even-byte fault that caught word cycles,
+and the video counter pair that had read nets but no bus decode. The silicon sheets give the pins and the
+nets; they do not state how a 68000 **cycle** maps onto them, nor how this emulator's CPU model represents
+a byte. The law below is now written at the top of `SystemControlUnit.cs`'s bus section and beside
+`AccessIo`/`AccessShifterOrDma`; the code paths are `PerformBusCycle`, `Access`, `AccessIo`,
+`AccessShifterOrDma` and `LaneByte`.
+
+### 18.1 The bus cycle at the SCU boundary
+
+The 68000 has no `A0`: `A1–A23` carry the even address and `UDS`/`LDS` name the byte lane
+(`M68000.Pins.cs`: “a word asserts both”; `D15–D8` = even byte, `D7–D0` = odd byte). The assertion group
+`M68000.Bus.cs` writes is `[0xFF00]` address high, `[0xFFFE]` the even address (`busAddress & 0xFFFE`),
+`[0xFFFF]` the control word (`RW`=0x0100, `size`=0x0010 word / clear byte, low nibble `odd`=0x01,
+`FC`=bits 12–14) and `[0xFFFF]` the data word. A long is **two word cycles**, high word first
+(`M68000.ReadLongAsync`/`WriteLongAsync`); the protocol's size bit is only byte or word.
+
+| cycle | control word | strobes / lanes | what the SCU does at the boundary |
+|---|---|---|---|
+| **byte, even address** | `size=0`, `odd=0` | `UDS` only; `D15–D8` | Reconstructs the even byte address (`address \| (lane & 1)`); the chip's even byte is the one reached. A byte read takes the chip read mux's **high** half when the mux returns a whole word (`$FF8A3C` status, not `$FF8A3D`'s SKEW). |
+| **byte, odd address** | `size=0`, `odd=1` | `LDS` only; `D7–D0` | Reconstructs the odd address; the chip's odd byte is the one reached, and a byte read takes the read mux's **low** half. |
+| **word** | `size=1`, `odd=0` | both strobes; `D15–D8` = even byte, `D7–D0` = odd byte | Two byte accesses, not one value: a word register (`$FF8A00`, `$FF8604/06`) takes both strobes; a block of byte registers (`$FF8000–$FF823F`, Shifter `$FF8260/61` & `$FF8264/65`, PSG `$FF8800/02`, ACIA `$FFFC00/04`) sees the high byte at the even address and the low byte at the odd address (`LaneByte` and the pair branches); a word read composes `(high << 8) \| low`, with a no-read-net byte leaving the idle image `$FF`. |
+| **long** | two word cycles | both, twice | The CPU issues the high word at `A` and the low word at `A+2`; each is the word row above. |
+
+**The emulator's low-lane normalization is not a wire.** The 68000 model carries every byte store and
+byte load in the low lane of the 16-bit wire value (`WriteByteAsync` sends `0x00xx`; `ReadByteAsync`
+returns `(byte)answer`; `M68000.Bus.cs` `BeginCycle`/`EndCycle`). That is our convention; the schematic
+has no such bit. The SCU is the boundary that puts the byte back into its lane and takes it out again:
+it folds the control word's `odd` bit into the address, selects the lane a byte load asked for when a
+chip's read mux returns a word, and splits a word cycle into the two lanes. Both #330 (`tas $FF8A3C` read
+SKEW) and #340's twelve parent failures were errors at this seam, not in the chip models.
+
+### 18.2 The oracles behind the mapping
+
+- **Hatari.** `ioMem.c:20–32` states the model: byte-addressed hardware may be written as word/long and
+  handlers decompose the access into per-byte calls. `IoMem_bget` (`:442`) sets `SIZE_BYTE`, calls one
+  handler and returns `IoMem[addr]`; `IoMem_wget` (`:495`) sets `SIZE_WORD`, calls handler `idx`, then
+  `idx+1` only when the handlers differ, and returns `IoMem_ReadWord(addr)`; `IoMem_wput` (`:680`) and
+  `IoMem_lput` (`:743`) decompose stores the same way. `ioMemTabST.c:49–158` and
+  `ioMemTabSTE.c:94–254` transcribe the per-address widths: `$ff820a` `SIZE_BYTE` (ST :51, STE :97),
+  `$ff8260/61` and `$ff8264/65` `SIZE_BYTE` (STE :119–123), `$ff8800/01/02/03` `SIZE_BYTE` (STE :137–140),
+  `$ff8604/06` `SIZE_WORD` (ST :74–75, STE :126–127), blitter byte fields `$ff8a3a–3d` `SIZE_BYTE`
+  (STE :194–197), MFP odd bytes `$fffa01…` (STE :213), ACIA even bytes `$fffc00/02/04/06` (STE :248–254).
+  `PSG_ff8801_WriteByte` guards on `nIoMemAccessSize == SIZE_BYTE` (`psg.c:577–579`) — the odd PSG shadow
+  is byte-only. `Video_Sync_ReadByte` (`video.c:5270`) ORs the unused bits of `$FF820A` to 1.
+- **Steem SSE.** `ior.cpp:51` `io_read` builds a 16-bit answer from `hibyte`/`lobyte`; `:71` derives `lds`
+  and `uds` from `BUS_MASK`; `:629` assembles the blitter word (status high, SKEW low); `:855` requires
+  `lds` for the MFP (an even byte faults); `:1094` `io_read_b` picks odd → `d8[LO]`, even → `d8[HI]`;
+  `iow.cpp:63` derives write strobes and `:1832` `io_write_b` duplicates a byte into both halves
+  (`udb.d8[LO]=udb.d8[HI]=io_src_b`). `device_map.h` is the per-address width list transcribed in
+  `tools/validation-harness/io-widths-oracles.tsv` (463 rows with source lines).
+- **Where an oracle is coarser than the die, the model stands and the row names the divergence.** Hatari's
+  void handler answers `$00` where our idle image is `$FF`; Steem faults a byte access to U300's word-only
+  `$FF8604/06` where our decode accepts it through the normalized low lane; both oracles return `$FF` at
+  a PSG data-port read where our model returns the selected register; Hatari masks `$FF8260` read-back to
+  bits 0–1 and `$FF8260/61`/`$FF8264/65` remain our latched bytes. Full list and counts: #340's record §2.3,
+  and the `note` lines of `check-io-widths` (9 named divergences).
+
+### 18.3 Two layers, and why transcription alone missed it
+
+The schematic is one net list; the code has two layers:
+
+| layer | where | what it knows | what it cannot see |
+|---|---|---|---|
+| **1 — chip register contract** | `SystemControlUnit.Surface.cs` (`HasReadNet`/`HasWriteNet`, `ReadRegister`/`WriteRegister`/`HeldAt`) and the other chips' `Register`/`Page`/`RegisterShifter` | state and the drawn `R…`/`W…` nets; answers or stores a **byte** | the bus cycle's size and lane; whether the SCU routes an address here at all |
+| **2 — bus decode** | `SystemControlUnit.cs` `PerformBusCycle` → `Access` → `AccessIo` / `AccessShifterOrDma` (`LaneByte`, pair branches) | which address range reaches which chip call, and the lane mapping | the chip's internal latch semantics (it only calls layer 1) |
+
+Every `$FF8207`/`$FF8209` read net existed in layer 1 and answered the running counter, but layer 2's switch
+had no cases: the guest got the idle image `$FF` and `check-scu-registers` stayed green (#340's first parent
+failure). The Shifter pairs were collapsed by layer 1's indexed `RegisterShifter(index, value)` API into one
+value per address; word cycles and lane placement never reached the chip contract. A new register is
+therefore added in **both** layers and graded in both: `check-scu-registers` grades layer 1,
+`check-io-widths` grades layer 2 through `Machine` (CPU bus → SCU → chip). **Correction to §15's sentence:**
+`$FF8207`/`$FF8209` do not answer the idle image at the chip — the chip's read net answers the counter; the
+miss was a missing layer-2 route, now added with the video counter pair (`$FF8207`/`$FF8209` rows pass at
+the bus). Nothing in the schematic marks which addresses have a bus route: that list is ours to keep honest.
+
+### 18.4 What the sweep changed in layer 2
+
+| block | before | now | proof (parent failure → row) |
+|---|---|---|---|
+| MFP `$FFFA00–3F` | any even address faulted, including a word cycle | only an even **byte** faults; a word at the even base selects `index \| 1`, low byte register, high byte `$FF` on read | `check-io-widths` byte-fault / word-read / word-write rows; Hatari `IoMem_wget`, Steem `ior.cpp:855` |
+| video counter `$FF8207/09` | chip read nets present, bus switch missing → idle `$FF` | read-routed through `ReadRegister`, stores leave it unchanged, word lanes compose | `$FF8207=$34`, `$FF8209=$A0` at `scu.VideoAddress=$0234A8`; `ioMemTabST.c:49–50` |
+| `$FF8000–$FF823F` word cycles | one access at the even base, odd byte lost | `LaneByte` splits `high`/`low` over `address`/`address+1`; reads compose; no-read-net byte = `$FF` | `$FF8200` word→`$FF8201=$02`; `$FF820A` word→`$FF820A=$A5`/read `$A5FF`; fold moves on two `$FF8006` word reads |
+| Shifter `$FF8260/61`, `$FF8264/65` | word passed whole to one indexed register; odd pair untouched | byte masks to its lane; word writes high to even, low to odd; read composes both | `$FF8260` word→`01`/`01`/`0101`; `$FF8264` word→`05`/`07`/`0507`; STE `SIZE_BYTE` rows |
+| PSG `$FF8800–FF` | whole word passed; low byte used; odd shadow shared path | word uses high byte at even port; odd shadow byte-only; word read high lane + `$FF` low | word `$FF8800`/`$FF8802` rows; `PSG_ff8801_WriteByte` guard; Steem `io_read`/`io_read_b` |
+| ACIA `$FFFC00–07` | whole word passed; low byte used; word read status low | word uses high byte for even register, odd alias not strobed; word read `$02FF` | word `$FFFC00/04` divisor rows; `ioMemTabST.c:152–158`; `iow.cpp:1832` |
+
+The new harness rows are `check-io-widths` (24 assertions, 9 named notes; 12 FAILs on the parent
+`b43f5fd`). The witness re-bless (`scu-scripted.trace.gz` one line, `boot-scu-wakes` 4,043,840 wakes, first
+moved at 1) and the boot fold pairs are in `docs/handoffs/the-st-340-after-the-oracle-sweep.md` §5–§7.
