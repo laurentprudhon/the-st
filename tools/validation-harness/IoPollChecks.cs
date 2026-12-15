@@ -800,24 +800,25 @@ internal static class IoPollChecks
 
     static void TheVideoPoll()
     {
-        Console.WriteLine("6. video counter — $FF8207/$FF8209 running bytes, a bounded pass wait, read-only stores");
+        Console.WriteLine("6. video counter — $FF8207/$FF8209 running bytes, a bounded pass wait, STE-writable stores");
         PollRow row = RowsOf("video-counter").Single(r => r.RowId == "video-beam");
-        Check(row.Address.Contains("$FF8207", StringComparison.Ordinal) && row.Bits.Contains("read-only", StringComparison.Ordinal),
-            "the table's video row names the read-only counter pair",
+        Check(row.Address.Contains("$FF8207", StringComparison.Ordinal)
+              && row.Bits.Contains("writable on STE", StringComparison.Ordinal),
+            "the table's video row names the counter pair and its STE write net (#341)",
             $"{row.Address} — {row.Bits}");
 
         var bench = new PollBench();
-        bench.Write(1_000, 0xFF8201, 0x02, bytes: true);        // video base $023400 (three bytes)
+        bench.Write(1_000, 0xFF8201, 0x02, bytes: true);        // STE base $023400: high $FF8201, mid $FF8203, low $FF820D
         bench.Write(1_400, 0xFF8203, 0x34, bytes: true);
-        bench.Write(1_800, 0xFF8205, 0x00, bytes: true);
-        int h_earlyLow = bench.Read(80_852, 0xFF8209, bytes: true);   // line 39, 980 ticks in: 15 groups → +$78
+        bench.Write(1_800, 0xFF820D, 0x00, bytes: true);        // base low is $FF820D on STE (#341)
+        int h_earlyLow = bench.Read(80_852, 0xFF8209, bytes: true);   // line 39, 980 ticks in: 15 groups → +$80
         int h_laterLow = bench.Read(81_152, 0xFF8209, bytes: true);   // line 39, 1280 ticks in: 20 groups → +$A0
         int h_mid1 = bench.Read(81_300, 0xFF8207, bytes: true);
         int h_low1 = bench.Read(81_350, 0xFF8209, bytes: true);
-        bench.Write(81_400, 0xFF8207, 0x00, bytes: true);       // a store to the read-only pair
-        bench.Write(81_450, 0xFF8209, 0x00, bytes: true);
-        int h_mid2 = bench.Read(81_600, 0xFF8207, bytes: true);
-        int h_low2 = bench.Read(81_650, 0xFF8209, bytes: true);
+        bench.Write(81_400, 0xFF8207, 0x00, bytes: true);       // STE-writable counter triple (#341)
+        bench.Write(81_500, 0xFF8209, 0x77, bytes: true);       // A0 is ignored by the word-wide fetch
+        int h_mid2 = bench.Read(81_700, 0xFF8207, bytes: true);
+        int h_low2 = bench.Read(81_750, 0xFF8209, bytes: true);
         bench.RunTo(82_000);
         int earlyLow = bench.Answer(h_earlyLow);
         int laterLow = bench.Answer(h_laterLow);
@@ -832,11 +833,11 @@ internal static class IoPollChecks
         Check(mid1 == 0x34 && low1 == 0xA0,
             "the counter bytes read the running counter (mid $34, low $A0) — not the base latches or $FF",
             $"$FF8207=${mid1:X2}, $FF8209=${low1:X2} at 81 300/81 350");
-        Check(mid2 == 0x34 && low2 == 0xA0,
-            "stores to $FF8207/$FF8209 are rejected — the held counter bytes are unchanged",
-            $"after stores of $00: $FF8207=${mid2:X2}, $FF8209=${low2:X2} (wanted $34/$A0)");
+        Check(mid2 == 0x00 && low2 == 0x76,
+            "stores to the counter triple write it in place on the STE — $FF8207=$00 and $FF8209=$77 leaves $76 (A0 ignored, #341)",
+            $"after stores of $00/$77: $FF8207=${mid2:X2}, $FF8209=${low2:X2} (wanted $00/$76)");
         Check(bench.Machine.SystemControlUnit.BusFaults == 0,
-            "the counter pair and the dropped stores fault nothing",
+            "the counter triple's reads and stores fault nothing",
             $"{bench.Machine.SystemControlUnit.BusFaults} fault(s)");
 
         Console.WriteLine();
