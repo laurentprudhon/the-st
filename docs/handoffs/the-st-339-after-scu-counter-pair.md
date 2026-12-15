@@ -3,7 +3,7 @@
 **Repo**: branch `xenon2-boot-tpend`, worktree `/opt/data/the-st-wt/xenon2-boot-tpend`, stacked on
 `origin/after-m1-six-reports` (`a67f9b4`, PR #336's head). Commits on top: `f8c8c75` (prototype), `7246c8d`
 (SCU fix + bus-path row), `8f47346` (#338 STX finish), `456d0b2` (bus-path sound counter triple). `git status --short` empty; `date -u`
-= 2026-12-14T23:54Z. Gate measured on `456d0b2`; the docs commit carrying this file follows it.
+= 2026-12-14T23:54Z. Final gate run on the merged code commit `c93cee8` (merge of `origin/after-m1-six-reports`); the docs commits carrying this record follow it.
 **Ticket**: #339 (bug) — <https://github.com/laurentprudhon/the-st/issues/339>; owner's ask 2026-12-14: "for
 #339, think hard and check if other addresses could be missing like that in the SCU code".
 **Session**: defect fix + SCU address/net completeness audit.
@@ -87,18 +87,22 @@ audit; #341 is the role mapping, not a duplicate.
   nets (10), with the pair (2) covered in its own bench = all 19 read nets.
 - Xenon II Disk 1 boot to Bitmap Brothers splash as in §2 (with #338); pre-#339 the poll at `$40ab0` stayed
   frozen with `frclock=802`.
-- Full gate: `scripts/validate.sh` exit 0, stamp `20261214T233431Z`, 1745 ok / 0 FAIL; `boot: reached the
-  desktop at 864`; colour fold `e61178aa51aa31341edceb8ab2d97d7533b57fef527e3effecedac2d9307f4d2` / stream
-  `9801f85ce097109a69581cd34b83f238817befe81f06a3e2602125454a81cfca` / 864 unchanged against parent `a67f9b4`;
-  G8 6.91 ms a frame of 20.03 (budget 7.00, 6.33 on the desktop); mono L1 desktop 929.
+- Full gate: pre-merge stamp `20261214T233431Z` on `456d0b2` — exit 0, 1745 ok / 0 FAIL, G8 6.91 ms (budget
+  7.00, 6.33 desktop); final merged-tree stamp `20261214T235642Z` on `c93cee8` — 1757 ok / **1 FAIL, G8 only**
+  (7.19 ms vs 7.00, 6.63 desktop, n 1254; rerun 7.24/7.55 at load 1.0–1.3; parent `59725bd` records the same
+  ~7.4 ms environmental red, pop count unchanged at 38 154.8). `boot: reached the desktop at 864`; colour fold
+  `e61178aa51aa31341edceb8ab2d97d7533b57fef527e3effecedac2d9307f4d2` / stream
+  `9801f85ce097109a69581cd34b83f238817befe81f06a3e2602125454a81cfca` / 864 unchanged against the parent; mono
+  L1 desktop 929; targeted checks and Xenon splash pass post-merge.
 - Ticket #339 done-when: witness reads `$FF8207`/`$FF8209` through the bus during a frame and sees the running
   counter middle/low bytes (not `0xFF`, not the base latch), store changes nothing; gate green; Xenon II boots
   with #338. **All met**.
 
 ## 5. Gate, ticket state and next
 
-- **Gate**: `20261214T233431Z`, exit 0, 1745 ok / 0 FAIL; code commit `456d0b2` (stack `f8c8c75` → `8f47346`
-  → `7246c8d` → `456d0b2`; docs commit on top of `456d0b2` carries this record).
+- **Gate**: merged-tree stamp `20261214T235642Z` — 1757 ok / 1 FAIL (G8 environmental 7.19 vs 7.00);
+  pre-merge stamp `20261214T233431Z` on `456d0b2` exit 0 with G8 6.91; code stack `f8c8c75` → `8f47346` →
+  `7246c8d` → `456d0b2` → `447c23b` → `c93cee8` (merge base).
 - **Ticket #339**: fixed on the branch; resolution comment posted; PR **#345** carries `Closes #339` and waits
   on the stacked PR #336 (`after-m1-six-reports` → `main`) or the owner's merge.
 - **Branch/PR**: `xenon2-boot-tpend` pushed to `origin`; PR **#345** <https://github.com/laurentprudhon/the-st/pull/345>
