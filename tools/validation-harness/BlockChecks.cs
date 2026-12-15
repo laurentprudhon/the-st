@@ -705,11 +705,11 @@ internal static class BlockChecks
             Write(at + 5, 0xFF8913, (int)(topAddress & 0xFE));
         }
 
-        /// <summary>One PSG register: the select, then the data one tick later.</summary>
+        /// <summary>One PSG register: the select, then the data one tick later — both are byte stores.</summary>
         internal void Register(long at, int register, int value)
         {
-            Write(at, 0xFF8800, register);
-            Write(at + 1, 0xFF8802, value);
+            _steps.Add(new WorkloadDriver.Step(at, WorkloadDriver.StepKind.Write, 0xFF8800, (ushort)register, Byte: true));
+            _steps.Add(new WorkloadDriver.Step(at + 1, WorkloadDriver.StepKind.Write, 0xFF8802, (ushort)value, Byte: true));
         }
 
         /// <summary>A word in the DMA's frame — the byte the split will be judged on.</summary>

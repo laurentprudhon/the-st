@@ -428,15 +428,21 @@ internal static class ChipTraceChecks
         var steps = new List<WorkloadDriver.Step>();
         long at = 0;
 
-        void Add(WorkloadDriver.StepKind kind, uint address, ushort value)
+        void Add(WorkloadDriver.StepKind kind, uint address, ushort value, bool bytes = false)
         {
             at += 8_192;
-            steps.Add(new WorkloadDriver.Step(at, kind, address, value));
+            steps.Add(new WorkloadDriver.Step(at, kind, address, value, bytes));
         }
 
         void WriteTo(uint address, int value) => Add(WorkloadDriver.StepKind.Write, address, (ushort)value);
 
         void ReadFrom(uint address) => Add(WorkloadDriver.StepKind.Read, address, 0);
+
+        // An even-address byte register (the sync selector, the Shifter's mode/scroll registers):
+        // the word form would put the value on the other lane and not reach the register (#340).
+        void WriteByteTo(uint address, int value) => Add(WorkloadDriver.StepKind.Write, address, (ushort)value, bytes: true);
+
+        void ReadByteFrom(uint address) => Add(WorkloadDriver.StepKind.Read, address, 0, bytes: true);
 
         void Sink(ushort value) => Add(WorkloadDriver.StepKind.Sink, 0, value);
 
@@ -453,10 +459,10 @@ internal static class ChipTraceChecks
 
         WriteTo(0xFF8201, 0x00);   // the video base: $78000
         WriteTo(0xFF8203, 0x78);
-        WriteTo(0xFF820A, 0x02);   // sync mode: releases the ROM from address zero
-        ReadFrom(0xFF820A);
-        WriteTo(0xFF820A, 0x00);
-        ReadFrom(0xFF820A);
+        WriteByteTo(0xFF820A, 0x02);   // sync mode: releases the ROM from address zero
+        ReadByteFrom(0xFF820A);
+        WriteByteTo(0xFF820A, 0x00);
+        ReadByteFrom(0xFF820A);
         WriteTo(0xFF820D, 0x01);   // the scan doubler
         WriteTo(0xFF820D, 0x02);
         ReadFrom(0xFF820D);
@@ -474,11 +480,11 @@ internal static class ChipTraceChecks
             WriteTo((ushort)(0xFF8240 + entry * 2), (ushort)(0x0777 - entry * 0x0111));   // the palette
         }
 
-        WriteTo(0xFF8260, 0x00);   // the shifter's three registers
-        WriteTo(0xFF8262, 0x03);
-        WriteTo(0xFF8264, 0x00);
-        ReadFrom(0xFF8260);
-        ReadFrom(0xFF8264);
+        WriteByteTo(0xFF8260, 0x00);   // the shifter's three registers
+        WriteByteTo(0xFF8262, 0x03);
+        WriteByteTo(0xFF8264, 0x00);
+        ReadByteFrom(0xFF8260);
+        ReadByteFrom(0xFF8264);
 
         ReadFrom(0xFF8003);        // an address the decode answers $FF from
         ReadFrom(0xFF9600);        // #165: the I/O page's undecoded stretch — still a bus error

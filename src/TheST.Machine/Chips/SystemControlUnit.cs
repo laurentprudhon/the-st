@@ -1310,7 +1310,11 @@ public sealed partial class SystemControlUnit : Chip
             // decode agrees by omission (ioMemTabST.c lists $fffa01…$fffa3f only, and the unassigned
             // bytes take its `IoMem_BusErrorEvenRead`), and this is the one place the decision can live:
             // the register file is handed `address & 0x3F` and cannot tell the lanes apart.
-            if ((address & 1) == 0)
+            // **A word cycle is not that case (#340)**: it asserts both strobes, so LDS reaches the MFP
+            // and the select (A1–A5, with no A0) names the odd register beside the even address; the
+            // low byte is the register and the high byte floats ($FF). Both oracles agree (Hatari's
+            // wget calls the handler at the odd byte, Steem ior.cpp:855 checks `lds`).
+            if ((address & 1) == 0 && size == 0)
             {
                 faulted = true;
                 return;
@@ -1322,15 +1326,31 @@ public sealed partial class SystemControlUnit : Chip
             // programmed a new one — which is how the 200 Hz tick stayed dead while TCDCR/TCDR read
             // back 0x51/192 and IERA/IMRA both said Timer C was enabled and unmasked.
             int index = (int)(address - 0xFFFA00) & 0x3F;
-            data = _machine.Timers.Register(index, writeValue, isWrite, instant);
-            Write(instant, Wires.MfpSelect, 0xFFFF, (ushort)((index << 8) | (isWrite ? 0x80 : 0x00)));
+            int register = (index | 1) & 0x3F;   // A1–A5 with no A0: a word answers the odd register
+
+            ushort answer = _machine.Timers.Register(register, writeValue, isWrite, instant);
+            data = isWrite || size == 0 ? answer : (ushort)(0xFF00 | (answer & 0xFF));
+            Write(instant, Wires.MfpSelect, 0xFFFF, (ushort)((register << 8) | (isWrite ? 0x80 : 0x00)));
             return;
         }
 
         // ---- the keyboard ACIA and MIDI: Controllers ---------------------------------------
         if (address >= 0xFFFC00 && address <= 0xFFFC07)
         {
-            data = _machine.Controllers.Register((int)(address - 0xFFFC00), writeValue, isWrite, instant);
+            if (size != 0)
+            {
+                // The two ACIAs sit at even addresses, wired to D15–D8; a word cycle takes the
+                // high byte for the even register and does not strobe the byte-only odd alias
+                // (Hatari's `IoMemTable_STE` $FFFC00/$FFFC02 rows plus the void odd bytes).
+                int even = (int)((address & 0xFFFE) - 0xFFFC00);
+                ushort answer = _machine.Controllers.Register(even, (ushort)(writeValue >> 8), isWrite, instant);
+                data = isWrite ? (ushort)0 : (ushort)(((answer & 0xFF) << 8) | 0x00FF);
+            }
+            else
+            {
+                data = _machine.Controllers.Register((int)(address - 0xFFFC00), writeValue, isWrite, instant);
+            }
+
             return;
         }
 
@@ -1389,10 +1409,43 @@ public sealed partial class SystemControlUnit : Chip
             return;
         }
 
-        if (address == 0xFF8260 || address == 0xFF8261 || address == 0xFF8262 || address == 0xFF8263 ||
-            address == 0xFF8264 || address == 0xFF8265)
+        // `$FF8000–$FF823F` has no word register: a word cycle spans two byte addresses, the even
+        // byte on D15–D8 (the high half) and the odd byte on D7–D0 (the low half) — the 68000 has
+        // no A0 and asserts both strobes. #340's lane sweep: `move.w` to the block therefore
+        // reaches BOTH byte lanes (the oracles' per-byte decomposition), not one of them.
+        if (size != 0 && address >= 0xFF8000 && address < 0xFF8240)
         {
-            data = _machine.Video.RegisterShifter(index, writeValue, isWrite);
+            byte high = LaneByte(address, isWrite, (byte)(writeValue >> 8));
+            byte low = LaneByte(address + 1, isWrite, (byte)writeValue);
+            data = isWrite ? (ushort)0 : (ushort)((high << 8) | low);
+            return;
+        }
+
+        if (address >= 0xFF8260 && address <= 0xFF8265)
+        {
+            if (size == 0)
+            {
+                data = _machine.Video.RegisterShifter(index, (ushort)(writeValue & 0xFF), isWrite);
+            }
+            else
+            {
+                // The Shifter's two pairs — mode (860/861) and scroll (864/865) — are two byte
+                // registers on the two strobes; a word write lands both and a word read answers
+                // both halves (Hatari's SIZE_BYTE rows at 60/61 and 64/65 with IoMem_WriteWord).
+                int even = (int)((address & 0xFFFE) - 0xFF8000);
+                if (isWrite)
+                {
+                    _machine.Video.RegisterShifter(even, (ushort)(writeValue >> 8), true);
+                    _machine.Video.RegisterShifter(even + 1, (ushort)(writeValue & 0xFF), true);
+                }
+                else
+                {
+                    byte high = (byte)_machine.Video.RegisterShifter(even, 0, false);
+                    byte low = (byte)_machine.Video.RegisterShifter(even + 1, 0, false);
+                    data = (ushort)((high << 8) | low);
+                }
+            }
+
             if (isWrite) RegisterWrites++;
             return;
         }
@@ -1438,6 +1491,18 @@ public sealed partial class SystemControlUnit : Chip
                 return;
             }
 
+            case 0xFF8207:
+            case 0xFF8209:
+                // The video counter's read-only pair: the guest reads the running address through
+                // the bus (the model's switch used to miss these two, so the bus answered the idle
+                // image while `check-scu-registers`' chip-level row passed — #340).
+                if (!isWrite)
+                {
+                    data = ReadRegister(address);
+                }
+
+                return;
+
             case 0xFF8604:
             case 0xFF8606:
             case 0xFF8608:
@@ -1466,9 +1531,22 @@ public sealed partial class SystemControlUnit : Chip
 
         if (address >= 0xFF8800 && address <= 0xFF88FF)
         {
-            // The PSG's own clock answers the cycle: its counters are advanced to this instant before
-            // the register is read or written, so a readback reflects the state the access found.
-            data = _machine.Sound.Register(index & 0xFF, writeValue, isWrite, instant);
+            // A word cycle at an even PSG port address uses the high byte: the PSG is wired to
+            // D15–D8 at its even addresses, and the odd address beside it is the byte-only shadow
+            // (a word cycle ignores it — Hatari's `PSG_ff8801_WriteByte` guards on SIZE_BYTE; a
+            // word read answers the port on the high lane and the floating low lane as $FF).
+            if (size != 0)
+            {
+                ushort answer = _machine.Sound.Register(index & 0xFF, (ushort)(writeValue >> 8), isWrite, instant);
+                data = isWrite ? (ushort)0 : (ushort)(((answer & 0xFF) << 8) | 0x00FF);
+            }
+            else
+            {
+                // The PSG's own clock answers the cycle: its counters are advanced to this instant
+                // before the register is read or written, so a readback reflects the state the
+                // access found.
+                data = _machine.Sound.Register(index & 0xFF, writeValue, isWrite, instant);
+            }
 
             // Port A is the board's select lines, not the sound chip's business: the drives see them
             // the instant the PSG's port changes (`design/disk-path.md` §4, #125).
@@ -1554,6 +1632,28 @@ public sealed partial class SystemControlUnit : Chip
         }
 
         faulted = true;
+    }
+
+    /// <summary>
+    /// One byte lane of a word access to the SCU's byte-register block (`$FF8000–$FF823F`): a
+    /// store lands the byte the 68000 puts on that lane (or, on the read side, the byte the block
+    /// drives there); a load of an address with no read net leaves the idle image. A word cycle
+    /// asserts both strobes and the 68000 has no `A0`, so both lanes are reached at once.
+    /// </summary>
+    byte LaneByte(uint address, bool isWrite, byte written)
+    {
+        if (isWrite)
+        {
+            WriteRegister(address, written);
+            if (address is 0xFF8001 or 0xFF8201 or 0xFF8203 or 0xFF8205 or 0xFF820A or 0xFF820D or 0xFF820F)
+            {
+                RegisterWrites++;
+            }
+
+            return 0;
+        }
+
+        return ReadRegister(address);
     }
 
     // ---- interrupts -----------------------------------------------------------------------

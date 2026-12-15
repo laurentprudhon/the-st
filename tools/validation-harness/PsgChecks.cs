@@ -582,13 +582,13 @@ internal static class PsgChecks
 
         /// <summary>One read; the answers come back in script order, so ordinal 0 is the first one.</summary>
         internal void Read(long at, uint address) =>
-            _steps.Add(new WorkloadDriver.Step(at, WorkloadDriver.StepKind.Read, address, 0));
+            _steps.Add(new WorkloadDriver.Step(at, WorkloadDriver.StepKind.Read, address, 0, Byte: true));
 
-        /// <summary>One data write to a named register — the select, then the data one tick later.</summary>
+        /// <summary>One data write to a named register — the select, then the data one tick later. Both are byte stores.</summary>
         internal void Register(long at, int register, int value)
         {
-            _steps.Add(new WorkloadDriver.Step(at, WorkloadDriver.StepKind.Write, Select, (ushort)register));
-            _steps.Add(new WorkloadDriver.Step(at + 1, WorkloadDriver.StepKind.Write, Data, (ushort)value));
+            _steps.Add(new WorkloadDriver.Step(at, WorkloadDriver.StepKind.Write, Select, (ushort)register, Byte: true));
+            _steps.Add(new WorkloadDriver.Step(at + 1, WorkloadDriver.StepKind.Write, Data, (ushort)value, Byte: true));
         }
 
         /// <summary>The byte a read answered — the low lane, which is where the PSG's data rides.</summary>
