@@ -391,6 +391,19 @@ else
     bad "io-widths — see $stampdir/check-io-widths.log"
 fi
 
+# ---- the IO polled-status suite (#349) ------------------------------------------------------
+# #340's record §4 table as data (io-polled-status.tsv: 15 rows, 8 devices) and every busy-wait
+# loop graded through Machine / the CPU bus: blitter BUSY/GPIP3/tas wait, FDC status/INTRQ/GPIP5
+# and DMA status, MFP GPIP/IPR/IER/IMR/Timer A, keyboard+MIDI ACIA TDRE/RDRF/IRQ, STE sound
+# SCNTL/counter/SINT, the video counter pair, the absent SCC (recorded divergence) and the port
+# block's idle answers. Debug only: the rows drive the engine.
+step "io-polls — the polled-status table and its busy-wait loops through the bus (#349)"
+if harness Debug check-io-polls | tee "$stampdir/check-io-polls.log"; then
+    ok "io-polls: $(grep -c '   ok ' "$stampdir/check-io-polls.log") assertions, 15 table rows, 8 devices"
+else
+    bad "io-polls — see $stampdir/check-io-polls.log"
+fi
+
 # ---- the SCU's phases (#133) ---------------------------------------------------------------
 # The timetable is a decode of a phase ring, and the ring is one macro cell whose internals no
 # netlist shows — so the model's vocabulary is the grid, not a gate graph. The rows are sheet 48's

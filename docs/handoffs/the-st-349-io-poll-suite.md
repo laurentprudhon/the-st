@@ -1,21 +1,8 @@
-# #349 — the IO polled-status suite: every status byte a guest busy-waits on — the brief
 
-**Session** 2026-12-15, written after #340's merge and its follow-up repair (`main` at `ee9e126`).
-Host the laptop (12th Gen Intel i7-12700H × 20). Numbers re-taken on `origin/main` at `ee9e126`.
-Record of #340: `docs/handoffs/the-st-340-after-the-oracle-sweep.md` §4 is the polled-status table this ticket
-turns into rows; §1/§8 the bus and two-layer law.
-
-**In it:** #349 — one Debug-only, table-driven **polled-status suite** through `Machine`/the CPU bus, grading the
-busy-wait loops of the blitter, FDC/DMA, MFP, ACIA keyboard/MIDI, STE sound DMA, video counter and the absent
-SCC. **Named, not in it:** #348 (the table-driven bus-boundary width/lane suite), #341 (video base/counter roles —
-landed in `73042fb`), #342–#344 (STX), #331–#335, the corpus. Do not change a device's
-behaviour inside this ticket: a red row that names a real machine defect is a finding for its own ticket/record.
-
-> **Updated after #350 (2026-12-15).** The five width/lane rulings have landed:
-> `docs/handoffs/the-st-350-after-width-rulings.md`, design law `design/system-control-unit.md` §19.
-> Relevant to the poll rows: U300 `$FF8604/06` is **word-only** (byte access now bus-errors; use word
-> cycles), PSG `$FF8802` reads float `$FF` while `$FF8800` still answers the selected register, palette
-> is 12-bit, and `$FF8260/61` read back masked to bits 0–1. `check-io-widths` has 4 residual notes.
+> **EXECUTED — #349 is CLOSED (2026-12-15).** Landed on `73042fb` (the merge tip carrying PR #352/#341's corrected STE video map) by `8c9c533` (`check-io-polls`: the polled-status suite through the bus (#349)), `b0b1f56` (`fix(io-polls): follow #341's STE video map in the poll row`) and the record-only docs commit above this block. The work is `tools/validation-harness/IoPollChecks.cs` + `io-polled-status.tsv` (15 rows, 8 devices), registered in `Program.cs` and `scripts/validate.sh`; no product code changed by this ticket (`git diff --name-only origin/main..HEAD` = those four files plus this handoff).
+> Gate: `scripts/validate.sh` on `b0b1f56`, stamp `runs/20261215T231640Z` (log `/opt/data/cache/scratch-349/validate-349-final.log`), exit 1 — the only red row is G8: `FAIL  G8: 7.81 ms a frame of 20.03 (budget 7.00, 7.27 on the desktop) — n 1254, 12th Gen Intel(R) Core(TM) i7-12700H × 20, 38154.8 pops a frame (2.48 a bus cycle)`, measured at loadavg 2.0–2.6 with a sibling gate running on the host (`342-344-stx-fdc-fidelity`) — the ambient host, not the change. Everything else green: `ok    io-polls: 67 assertions, 15 table rows, 8 devices` (`io-polls PASS — 15 table rows, 8 devices, 67 assertions: every §4 polled status bit graded through the bus`), `ok    boot: reached the desktop at 864`, colour fold `6ab59f69dbd15f374b832318cc058d0c6a5dcd9531727fd20fab25ef96630269` / `ba2b2d98a9336a5ed6e321f36587fdc322e03c2782c7f4d49792a8cb3cb49560` (the blessed pair) with 38 154.8 pops, `ok    L1: the desktop is reached on the SM124 at frame 929`, `ok    G5: 7 rates match the catalogue`, `ok    G6: _frclock         advanced 391 over 391 frames on the desktop (±1: ok)`. The four §0 checks reproduced on the branch: `gpip-port PASS`, `acia PASS`, `fdc PASS`, `blitter PASS` (plus `io-widths PASS`).
+> Falsifiers (run on the pre-rebase branch code; restored and the suite read green on the final tree): T-1 bench mutation (early counter byte expected $78 instead of $80) went red with `FAIL  the low counter byte advances with the groups — a bounded wait for it to pass $80 resolves at $A0 — $FF8209=$80 at 80 852 → $A0 at 81 152 (wanted $80 → $A0)`; T-2 dropped the `scc` table row and the suite went red (`FAIL  the table carries one row per polled register/bit-group — 15 rows — 14 row(s) parsed`, `7 device(s)`) then aborted on the missing row.
+> Two measured corrections recorded, not product-edited: (1) the absent-SCC row (`$FF8C81/83/85/87`) answers the block's idle image `$FF` with 0 bus faults (the `$FF8000–$FF8FFF` idle-image law), whereas #340's §4 table said the page faults — the row and check section 7 name both sides; (2) #341 landed on `origin/main` while this branch was open, correcting the STE video map (counter `$FF8205/07/09`, writable; base low `$FF820D`), and the video row was rebased onto that law, asserting a counter store in place with A0 ignored instead of the old read-only rejection. Record: #349 closure comment. No successor handoff.
 
 ## 0. The one thing first — copy-paste, one block, env inside it
 
@@ -51,7 +38,7 @@ ls /opt/data/the-st/hatari/src/ioMem.c /opt/data/the-st/hatari/src/ioMemTabST.c 
 
 **#349** — <https://github.com/laurentprudhon/the-st/issues/349>. Table-driven polled-status rows; starts from
 the #340 record §4 table. **Alternative if the owner wants the address matrix first:** #348 (the bus-boundary
-suite) is independent; #350's rulings are already landed; #349 can run parallel in its own worktree provided the two checks do not edit the same
+suite) is independent; #349 can run parallel in its own worktree provided the two checks do not edit the same
 harness source file (e.g. keep `IoPollChecks.cs` separate from `IoWidthChecks.cs`).
 
 ## 2. What the tree hands you

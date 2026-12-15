@@ -148,6 +148,14 @@ internal static class Program
                 return 1;
 #endif
 
+            case "check-io-polls":
+#if DEBUG
+                return IoPollChecks.Run();
+#else
+                Console.Error.WriteLine("check-io-polls: the check drives the bus and the CPU through the machine — Debug only, with the rest of the harness's chip rows");
+                return 1;
+#endif
+
             case "check-phases":
                 return PhaseChecks.Run();
 
@@ -436,6 +444,10 @@ internal static class Program
               check-io-widths                    #340: the oracle table's widths and byte lanes through
                                                  the bus — the blitter pair, the MFP word lane, the video
                                                  counter pair, the SCU/Shifter/PSG/ACIA word lanes
+              check-io-polls                     #349: the polled-status suite — $FF8A3C BUSY/GPIP3,
+                                                 $FF8604/$FF8606/GPIP5, MFP GPIP/IPR/IER/IMR/Timer A,
+                                                 ACIA $FFFC00/04 TDRE/RDRF/IRQ, $FF8901/counter/SINT,
+                                                 $FF8207/09 beam poll and the absent SCC
               check-phases                       #133: the eight phase outputs as values of the chip's
                                                  clock — RAS at phase 0, CAS at 2, DCYC one after
                                                  TIME1, the slot classes TIME0's two polarities
