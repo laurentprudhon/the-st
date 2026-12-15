@@ -122,3 +122,14 @@ boot-scu-wakes.txt: wakes 4,043,840 → 4,043,840;
 - Follow-up candidate from the residual disagreements: a ruling on byte accesses to U300's word-only `$FF8604/06` (oracles fault, our decode accepts through the normalized byte path and the disk rows use byte stores) and on the STE `VoidRead_00` holes (`$FF820B/8262/63/8266+`).
 - **The fold blessing is the one outstanding owner word** (§5). Until it lands, `scripts/cpu-shape-check.sh` still holds the parent `e61178aa/9801f85c/864` and `4e1e8334/088a7622/929` pair (that script's fold row, separate from `scripts/validate.sh`, reports the branch's new pair).
 - Trap added to the skill in the same sitting: `the-st-virtual-chips` (`references/check-rows.md`) — a `WorkloadDriver.Step` defaults to a word cycle, so an even-address byte register needs `Byte: true`; odd addresses auto-select byte. `PsgChecks`/`BlockChecks`/`ChipTrace` had been leaning on the old low-byte word use and redded as soon as the word lanes were fixed.
+
+## 7. Gate
+
+`scripts/validate.sh` completed **exit 0** (`PASS`) on the branch, stamp `runs/20261215T002714Z`, log tee'd to `/opt/data/cache/scratch-r/gate.log`. The executable code is commit `e1bdbb7` (only this record and comment/design prose followed the gate's build step):
+
+- `io-widths: PASS — 24 assertions, 9 named divergence(s), the table and the bus rows agree with the oracles`.
+- `boot: reached the desktop at 864`; G3 silent, G5 7 rates, G6 `_frclock` 391/391, both face rows; L1 mono `desktop at 929`, 9,146,907 instructions, VBL 2275/2283.
+- G9 UK and FR typed rows, G1/G2 synthetic and boot-trace determinism, ADR 0008 §6 — all green; `scu-trace` golden `d096f423…` and `mfp-trace` golden `2276323a…` PASS.
+- G8: `6.50 ms a frame` (budget 7.00, 5.95 on the desktop), n 1254, i7-12700H × 20, **38154.8 pops a frame** (2.48 a bus cycle).
+- TOS 1.62 rows skipped: `TOS162_DIR` unset (owner-supplied images; not part of this sweep).
+- Final verdict quoted: `PASS — G1 and G2 green on the synthetic trace and on EmuTOS's own boot; … the witness (#132) green on both chips; … Not proven here: M1 (the owner's eyes).`
