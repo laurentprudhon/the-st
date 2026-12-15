@@ -275,6 +275,20 @@ part has no register for it.
 >   against a real STF capture); the datasheet describes a countdown. `TP`/`NP`/`EP` = 0 behave as 1
 >   for the same reason — the compare comes after the increment.
 
+> **Correction — 2026-12-15 (#340): the PSG ports on a word cycle.** `$FF8800`/`$FF8802` are even-address
+> byte registers wired to `D15–D8`; a word write at `$FF8800`/`$FF8802` uses the **high** byte (a word
+> `$FF8800` selects the register named by its high byte; a word `$FF8802` writes the selected register
+> from its high byte) and does not strobe the byte-only odd shadow
+> `$FF8801`/`$FF8803`; a word read returns the even port's answer above and the floating `$FF` below
+> (`$22FF`). Before #340 the SCU passed the whole word into `Sound.Register` and the chip used the low
+> byte, so word `$FF8800`/`$FF8802` wrote the wrong register. Oracles: Hatari `ioMemTabST.c:80–83` /
+> `ioMemTabSTE.c:137–140` list all four as `SIZE_BYTE`, and `PSG_ff8801_WriteByte` guards on
+> `nIoMemAccessSize == SIZE_BYTE` (`hatari/src/psg.c:577–579`); Steem `ior.cpp:51` builds the word and
+> `:71`/`:1094` pick the strobes/lane, `iow.cpp:1832` duplicates a byte into both halves. Reading the
+> selected register at `$FF8802` remains this model's design choice where the oracles answer `$FF`.
+> `Sound` is layer 1; `SystemControlUnit.AccessIo`'s PSG branch is layer 2 — see
+> design/system-control-unit.md §18.
+
 ## 4. The requester — the sample clock, the FIFO and the byte split
 
 ### 4.1 The FIFO is four words

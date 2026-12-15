@@ -140,6 +140,14 @@ internal static class Program
             case "check-scu-registers":
                 return RegisterChecks.Run();
 
+            case "check-io-widths":
+#if DEBUG
+                return IoWidthChecks.Run();
+#else
+                Console.Error.WriteLine("check-io-widths: the check drives the bus through the engine — Debug only, with the rest of the harness's chip rows");
+                return 1;
+#endif
+
             case "check-phases":
                 return PhaseChecks.Run();
 
@@ -425,6 +433,9 @@ internal static class Program
               check-scu-registers                #133: the System Control Unit's register block — the
                                                  read nets written down once, $FF8000–$FF8265 swept,
                                                  and no address answers that the design did not name
+              check-io-widths                    #340: the oracle table's widths and byte lanes through
+                                                 the bus — the blitter pair, the MFP word lane, the video
+                                                 counter pair, the SCU/Shifter/PSG/ACIA word lanes
               check-phases                       #133: the eight phase outputs as values of the chip's
                                                  clock — RAS at phase 0, CAS at 2, DCYC one after
                                                  TIME1, the slot classes TIME0's two polarities

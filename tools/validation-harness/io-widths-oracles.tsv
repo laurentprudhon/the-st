@@ -1,0 +1,475 @@
+# #340 — transcribed IO-width oracle table.
+# Sources (read 2026-12-14, vendored in /opt/data/the-st, never copied into the working tree):
+#   hatari-st   = hatari/src/ioMemTabST.c
+#   hatari-ste  = hatari/src/ioMemTabSTE.c
+#   steem       = steemsse-V4.2.0_R10/steem/headers/device_map.h
+# One row per oracle table entry: source, address, width (byte|word|long|void|????), span/width
+# field, read handler, write handler, source line. Hatari's fourth field is the span
+# SIZE_BYTE/SIZE_WORD/SIZE_LONG or an explicit byte count for a void run (e.g. 30, 448).
+# Hatari decomposes word/long accesses through ioMem.c into per-byte handler calls (ioMem.c:20-32);
+# Steem's io_read builds a word (ior.cpp:51-120, 629) and io_read_b picks HI on even / LO on odd
+# (ior.cpp:1094); writes use uds/lds (iow.cpp:1092).
+source	address	width	span	read_handler	write_handler	source_line
+hatari-st	0xff8001	SIZE_BYTE	SIZE_BYTE	STMemory_MMU_Config_ReadByte	STMemory_MMU_Config_WriteByte	44
+hatari-st	0xff8201	SIZE_BYTE	SIZE_BYTE	IoMem_ReadWithoutInterception	Video_ScreenBase_WriteByte	46
+hatari-st	0xff8203	SIZE_BYTE	SIZE_BYTE	IoMem_ReadWithoutInterception	Video_ScreenBase_WriteByte	47
+hatari-st	0xff8205	SIZE_BYTE	SIZE_BYTE	Video_ScreenCounter_ReadByte	IoMem_WriteWithoutInterception	48
+hatari-st	0xff8207	SIZE_BYTE	SIZE_BYTE	Video_ScreenCounter_ReadByte	IoMem_WriteWithoutInterception	49
+hatari-st	0xff8209	SIZE_BYTE	SIZE_BYTE	Video_ScreenCounter_ReadByte	IoMem_WriteWithoutInterception	50
+hatari-st	0xff820a	SIZE_BYTE	SIZE_BYTE	Video_Sync_ReadByte	Video_Sync_WriteByte	51
+hatari-st	0xff820b	SIZE_BYTE	SIZE_BYTE	IoMem_VoidRead	IoMem_VoidWrite	52
+hatari-st	0xff820d	SIZE_BYTE	SIZE_BYTE	IoMem_VoidRead	IoMem_VoidWrite	53
+hatari-st	0xff8240	SIZE_WORD	SIZE_WORD	Video_Color0_ReadWord	Video_Color0_WriteWord	54
+hatari-st	0xff8242	SIZE_WORD	SIZE_WORD	Video_Color1_ReadWord	Video_Color1_WriteWord	55
+hatari-st	0xff8244	SIZE_WORD	SIZE_WORD	Video_Color2_ReadWord	Video_Color2_WriteWord	56
+hatari-st	0xff8246	SIZE_WORD	SIZE_WORD	Video_Color3_ReadWord	Video_Color3_WriteWord	57
+hatari-st	0xff8248	SIZE_WORD	SIZE_WORD	Video_Color4_ReadWord	Video_Color4_WriteWord	58
+hatari-st	0xff824a	SIZE_WORD	SIZE_WORD	Video_Color5_ReadWord	Video_Color5_WriteWord	59
+hatari-st	0xff824c	SIZE_WORD	SIZE_WORD	Video_Color6_ReadWord	Video_Color6_WriteWord	60
+hatari-st	0xff824e	SIZE_WORD	SIZE_WORD	Video_Color7_ReadWord	Video_Color7_WriteWord	61
+hatari-st	0xff8250	SIZE_WORD	SIZE_WORD	Video_Color8_ReadWord	Video_Color8_WriteWord	62
+hatari-st	0xff8252	SIZE_WORD	SIZE_WORD	Video_Color9_ReadWord	Video_Color9_WriteWord	63
+hatari-st	0xff8254	SIZE_WORD	SIZE_WORD	Video_Color10_ReadWord	Video_Color10_WriteWord	64
+hatari-st	0xff8256	SIZE_WORD	SIZE_WORD	Video_Color11_ReadWord	Video_Color11_WriteWord	65
+hatari-st	0xff8258	SIZE_WORD	SIZE_WORD	Video_Color12_ReadWord	Video_Color12_WriteWord	66
+hatari-st	0xff825a	SIZE_WORD	SIZE_WORD	Video_Color13_ReadWord	Video_Color13_WriteWord	67
+hatari-st	0xff825c	SIZE_WORD	SIZE_WORD	Video_Color14_ReadWord	Video_Color14_WriteWord	68
+hatari-st	0xff825e	SIZE_WORD	SIZE_WORD	Video_Color15_ReadWord	Video_Color15_WriteWord	69
+hatari-st	0xff8260	SIZE_BYTE	SIZE_BYTE	Video_ResGlueShifter_ReadByte	Video_ResGlueShifter_WriteByte	70
+hatari-st	0xff8261	SIZE_BYTE	SIZE_BYTE	Video_ResShifter_ReadByte	Video_ResShifter_WriteByte	71
+hatari-st	0xff8262	void	30	IoMem_VoidRead	IoMem_VoidWrite	72
+hatari-st	0xff8604	SIZE_WORD	SIZE_WORD	FDC_DiskControllerStatus_ReadWord	FDC_DiskController_WriteWord	74
+hatari-st	0xff8606	SIZE_WORD	SIZE_WORD	FDC_DmaStatus_ReadWord	FDC_DmaModeControl_WriteWord	75
+hatari-st	0xff8609	SIZE_BYTE	SIZE_BYTE	FDC_DmaAddress_ReadByte	FDC_DmaAddress_WriteByte	76
+hatari-st	0xff860b	SIZE_BYTE	SIZE_BYTE	FDC_DmaAddress_ReadByte	FDC_DmaAddress_WriteByte	77
+hatari-st	0xff860d	SIZE_BYTE	SIZE_BYTE	FDC_DmaAddress_ReadByte	FDC_DmaAddress_WriteByte	78
+hatari-st	0xff8800	SIZE_BYTE	SIZE_BYTE	PSG_ff8800_ReadByte	PSG_ff8800_WriteByte	80
+hatari-st	0xff8801	SIZE_BYTE	SIZE_BYTE	PSG_ff880x_ReadByte	PSG_ff8801_WriteByte	81
+hatari-st	0xff8802	SIZE_BYTE	SIZE_BYTE	PSG_ff880x_ReadByte	PSG_ff8802_WriteByte	82
+hatari-st	0xff8803	SIZE_BYTE	SIZE_BYTE	PSG_ff880x_ReadByte	PSG_ff8803_WriteByte	83
+hatari-st	0xff8a00	SIZE_WORD	SIZE_WORD	Blitter_Halftone00_ReadWord	Blitter_Halftone00_WriteWord	85
+hatari-st	0xff8a02	SIZE_WORD	SIZE_WORD	Blitter_Halftone01_ReadWord	Blitter_Halftone01_WriteWord	86
+hatari-st	0xff8a04	SIZE_WORD	SIZE_WORD	Blitter_Halftone02_ReadWord	Blitter_Halftone02_WriteWord	87
+hatari-st	0xff8a06	SIZE_WORD	SIZE_WORD	Blitter_Halftone03_ReadWord	Blitter_Halftone03_WriteWord	88
+hatari-st	0xff8a08	SIZE_WORD	SIZE_WORD	Blitter_Halftone04_ReadWord	Blitter_Halftone04_WriteWord	89
+hatari-st	0xff8a0a	SIZE_WORD	SIZE_WORD	Blitter_Halftone05_ReadWord	Blitter_Halftone05_WriteWord	90
+hatari-st	0xff8a0c	SIZE_WORD	SIZE_WORD	Blitter_Halftone06_ReadWord	Blitter_Halftone06_WriteWord	91
+hatari-st	0xff8a0e	SIZE_WORD	SIZE_WORD	Blitter_Halftone07_ReadWord	Blitter_Halftone07_WriteWord	92
+hatari-st	0xff8a10	SIZE_WORD	SIZE_WORD	Blitter_Halftone08_ReadWord	Blitter_Halftone08_WriteWord	93
+hatari-st	0xff8a12	SIZE_WORD	SIZE_WORD	Blitter_Halftone09_ReadWord	Blitter_Halftone09_WriteWord	94
+hatari-st	0xff8a14	SIZE_WORD	SIZE_WORD	Blitter_Halftone10_ReadWord	Blitter_Halftone10_WriteWord	95
+hatari-st	0xff8a16	SIZE_WORD	SIZE_WORD	Blitter_Halftone11_ReadWord	Blitter_Halftone11_WriteWord	96
+hatari-st	0xff8a18	SIZE_WORD	SIZE_WORD	Blitter_Halftone12_ReadWord	Blitter_Halftone12_WriteWord	97
+hatari-st	0xff8a1a	SIZE_WORD	SIZE_WORD	Blitter_Halftone13_ReadWord	Blitter_Halftone13_WriteWord	98
+hatari-st	0xff8a1c	SIZE_WORD	SIZE_WORD	Blitter_Halftone14_ReadWord	Blitter_Halftone14_WriteWord	99
+hatari-st	0xff8a1e	SIZE_WORD	SIZE_WORD	Blitter_Halftone15_ReadWord	Blitter_Halftone15_WriteWord	100
+hatari-st	0xff8a20	SIZE_WORD	SIZE_WORD	Blitter_SourceXInc_ReadWord	Blitter_SourceXInc_WriteWord	101
+hatari-st	0xff8a22	SIZE_WORD	SIZE_WORD	Blitter_SourceYInc_ReadWord	Blitter_SourceYInc_WriteWord	102
+hatari-st	0xff8a24	SIZE_LONG	SIZE_LONG	Blitter_SourceAddr_ReadLong	Blitter_SourceAddr_WriteLong	103
+hatari-st	0xff8a28	SIZE_WORD	SIZE_WORD	Blitter_Endmask1_ReadWord	Blitter_Endmask1_WriteWord	104
+hatari-st	0xff8a2a	SIZE_WORD	SIZE_WORD	Blitter_Endmask2_ReadWord	Blitter_Endmask2_WriteWord	105
+hatari-st	0xff8a2c	SIZE_WORD	SIZE_WORD	Blitter_Endmask3_ReadWord	Blitter_Endmask3_WriteWord	106
+hatari-st	0xff8a2e	SIZE_WORD	SIZE_WORD	Blitter_DestXInc_ReadWord	Blitter_DestXInc_WriteWord	107
+hatari-st	0xff8a30	SIZE_WORD	SIZE_WORD	Blitter_DestYInc_ReadWord	Blitter_DestYInc_WriteWord	108
+hatari-st	0xff8a32	SIZE_LONG	SIZE_LONG	Blitter_DestAddr_ReadLong	Blitter_DestAddr_WriteLong	109
+hatari-st	0xff8a36	SIZE_WORD	SIZE_WORD	Blitter_WordsPerLine_ReadWord	Blitter_WordsPerLine_WriteWord	110
+hatari-st	0xff8a38	SIZE_WORD	SIZE_WORD	Blitter_LinesPerBitblock_ReadWord	Blitter_LinesPerBitblock_WriteWord	111
+hatari-st	0xff8a3a	SIZE_BYTE	SIZE_BYTE	Blitter_HalftoneOp_ReadByte	Blitter_HalftoneOp_WriteByte	112
+hatari-st	0xff8a3b	SIZE_BYTE	SIZE_BYTE	Blitter_LogOp_ReadByte	Blitter_LogOp_WriteByte	113
+hatari-st	0xff8a3c	SIZE_BYTE	SIZE_BYTE	Blitter_Control_ReadByte	Blitter_Control_WriteByte	114
+hatari-st	0xff8a3d	SIZE_BYTE	SIZE_BYTE	Blitter_Skew_ReadByte	Blitter_Skew_WriteByte	115
+hatari-st	0xfffa01	SIZE_BYTE	SIZE_BYTE	MFP_GPIP_ReadByte	MFP_GPIP_WriteByte	117
+hatari-st	0xfffa03	SIZE_BYTE	SIZE_BYTE	MFP_ActiveEdge_ReadByte	MFP_ActiveEdge_WriteByte	118
+hatari-st	0xfffa05	SIZE_BYTE	SIZE_BYTE	MFP_DataDirection_ReadByte	MFP_DataDirection_WriteByte	119
+hatari-st	0xfffa07	SIZE_BYTE	SIZE_BYTE	MFP_EnableA_ReadByte	MFP_EnableA_WriteByte	120
+hatari-st	0xfffa09	SIZE_BYTE	SIZE_BYTE	MFP_EnableB_ReadByte	MFP_EnableB_WriteByte	121
+hatari-st	0xfffa0b	SIZE_BYTE	SIZE_BYTE	MFP_PendingA_ReadByte	MFP_PendingA_WriteByte	122
+hatari-st	0xfffa0d	SIZE_BYTE	SIZE_BYTE	MFP_PendingB_ReadByte	MFP_PendingB_WriteByte	123
+hatari-st	0xfffa0f	SIZE_BYTE	SIZE_BYTE	MFP_InServiceA_ReadByte	MFP_InServiceA_WriteByte	124
+hatari-st	0xfffa11	SIZE_BYTE	SIZE_BYTE	MFP_InServiceB_ReadByte	MFP_InServiceB_WriteByte	125
+hatari-st	0xfffa13	SIZE_BYTE	SIZE_BYTE	MFP_MaskA_ReadByte	MFP_MaskA_WriteByte	126
+hatari-st	0xfffa15	SIZE_BYTE	SIZE_BYTE	MFP_MaskB_ReadByte	MFP_MaskB_WriteByte	127
+hatari-st	0xfffa17	SIZE_BYTE	SIZE_BYTE	MFP_VectorReg_ReadByte	MFP_VectorReg_WriteByte	128
+hatari-st	0xfffa19	SIZE_BYTE	SIZE_BYTE	MFP_TimerACtrl_ReadByte	MFP_TimerACtrl_WriteByte	129
+hatari-st	0xfffa1b	SIZE_BYTE	SIZE_BYTE	MFP_TimerBCtrl_ReadByte	MFP_TimerBCtrl_WriteByte	130
+hatari-st	0xfffa1d	SIZE_BYTE	SIZE_BYTE	MFP_TimerCDCtrl_ReadByte	MFP_TimerCDCtrl_WriteByte	131
+hatari-st	0xfffa1f	SIZE_BYTE	SIZE_BYTE	MFP_TimerAData_ReadByte	MFP_TimerAData_WriteByte	132
+hatari-st	0xfffa21	SIZE_BYTE	SIZE_BYTE	MFP_TimerBData_ReadByte	MFP_TimerBData_WriteByte	133
+hatari-st	0xfffa23	SIZE_BYTE	SIZE_BYTE	MFP_TimerCData_ReadByte	MFP_TimerCData_WriteByte	134
+hatari-st	0xfffa25	SIZE_BYTE	SIZE_BYTE	MFP_TimerDData_ReadByte	MFP_TimerDData_WriteByte	135
+hatari-st	0xfffa27	SIZE_BYTE	SIZE_BYTE	RS232_SCR_ReadByte	RS232_SCR_WriteByte	137
+hatari-st	0xfffa29	SIZE_BYTE	SIZE_BYTE	RS232_UCR_ReadByte	RS232_UCR_WriteByte	138
+hatari-st	0xfffa2b	SIZE_BYTE	SIZE_BYTE	RS232_RSR_ReadByte	RS232_RSR_WriteByte	139
+hatari-st	0xfffa2d	SIZE_BYTE	SIZE_BYTE	RS232_TSR_ReadByte	RS232_TSR_WriteByte	140
+hatari-st	0xfffa2f	SIZE_BYTE	SIZE_BYTE	RS232_UDR_ReadByte	RS232_UDR_WriteByte	141
+hatari-st	0xfffa31	SIZE_BYTE	SIZE_BYTE	IoMem_VoidRead	IoMem_VoidWrite	143
+hatari-st	0xfffa33	SIZE_BYTE	SIZE_BYTE	IoMem_VoidRead	IoMem_VoidWrite	144
+hatari-st	0xfffa35	SIZE_BYTE	SIZE_BYTE	IoMem_VoidRead	IoMem_VoidWrite	145
+hatari-st	0xfffa37	SIZE_BYTE	SIZE_BYTE	IoMem_VoidRead	IoMem_VoidWrite	146
+hatari-st	0xfffa39	SIZE_BYTE	SIZE_BYTE	IoMem_VoidRead	IoMem_VoidWrite	147
+hatari-st	0xfffa3b	SIZE_BYTE	SIZE_BYTE	IoMem_VoidRead	IoMem_VoidWrite	148
+hatari-st	0xfffa3d	SIZE_BYTE	SIZE_BYTE	IoMem_VoidRead	IoMem_VoidWrite	149
+hatari-st	0xfffa3f	SIZE_BYTE	SIZE_BYTE	IoMem_VoidRead	IoMem_VoidWrite	150
+hatari-st	0xfffc00	SIZE_BYTE	SIZE_BYTE	ACIA_IKBD_Read_SR	ACIA_IKBD_Write_CR	152
+hatari-st	0xfffc01	SIZE_BYTE	SIZE_BYTE	IoMem_VoidRead	IoMem_VoidWrite	153
+hatari-st	0xfffc02	SIZE_BYTE	SIZE_BYTE	ACIA_IKBD_Read_RDR	ACIA_IKBD_Write_TDR	154
+hatari-st	0xfffc03	SIZE_BYTE	SIZE_BYTE	IoMem_VoidRead	IoMem_VoidWrite	155
+hatari-st	0xfffc04	SIZE_BYTE	SIZE_BYTE	Midi_Control_ReadByte	Midi_Control_WriteByte	156
+hatari-st	0xfffc05	SIZE_BYTE	SIZE_BYTE	IoMem_VoidRead	IoMem_VoidWrite	157
+hatari-st	0xfffc06	SIZE_BYTE	SIZE_BYTE	Midi_Data_ReadByte	Midi_Data_WriteByte	158
+hatari-st	0xfffc07	void	26	IoMem_VoidRead	IoMem_VoidWrite	159
+hatari-st	0xfffc21	SIZE_BYTE	SIZE_BYTE	Rtc_SecondsUnits_ReadByte	IoMem_WriteWithoutInterception	161
+hatari-st	0xfffc22	SIZE_BYTE	SIZE_BYTE	IoMem_VoidRead	IoMem_VoidWrite	162
+hatari-st	0xfffc23	SIZE_BYTE	SIZE_BYTE	Rtc_SecondsTens_ReadByte	IoMem_WriteWithoutInterception	163
+hatari-st	0xfffc24	SIZE_BYTE	SIZE_BYTE	IoMem_VoidRead	IoMem_VoidWrite	164
+hatari-st	0xfffc25	SIZE_BYTE	SIZE_BYTE	Rtc_MinutesUnits_ReadByte	Rtc_MinutesUnits_WriteByte	165
+hatari-st	0xfffc26	SIZE_BYTE	SIZE_BYTE	IoMem_VoidRead	IoMem_VoidWrite	166
+hatari-st	0xfffc27	SIZE_BYTE	SIZE_BYTE	Rtc_MinutesTens_ReadByte	Rtc_MinutesTens_WriteByte	167
+hatari-st	0xfffc28	SIZE_BYTE	SIZE_BYTE	IoMem_VoidRead	IoMem_VoidWrite	168
+hatari-st	0xfffc29	SIZE_BYTE	SIZE_BYTE	Rtc_HoursUnits_ReadByte	IoMem_WriteWithoutInterception	169
+hatari-st	0xfffc2a	SIZE_BYTE	SIZE_BYTE	IoMem_VoidRead	IoMem_VoidWrite	170
+hatari-st	0xfffc2b	SIZE_BYTE	SIZE_BYTE	Rtc_HoursTens_ReadByte	IoMem_WriteWithoutInterception	171
+hatari-st	0xfffc2c	SIZE_BYTE	SIZE_BYTE	IoMem_VoidRead	IoMem_VoidWrite	172
+hatari-st	0xfffc2d	SIZE_BYTE	SIZE_BYTE	Rtc_Weekday_ReadByte	IoMem_WriteWithoutInterception	173
+hatari-st	0xfffc2e	SIZE_BYTE	SIZE_BYTE	IoMem_VoidRead	IoMem_VoidWrite	174
+hatari-st	0xfffc2f	SIZE_BYTE	SIZE_BYTE	Rtc_DayUnits_ReadByte	IoMem_WriteWithoutInterception	175
+hatari-st	0xfffc30	SIZE_BYTE	SIZE_BYTE	IoMem_VoidRead	IoMem_VoidWrite	176
+hatari-st	0xfffc31	SIZE_BYTE	SIZE_BYTE	Rtc_DayTens_ReadByte	IoMem_WriteWithoutInterception	177
+hatari-st	0xfffc32	SIZE_BYTE	SIZE_BYTE	IoMem_VoidRead	IoMem_VoidWrite	178
+hatari-st	0xfffc33	SIZE_BYTE	SIZE_BYTE	Rtc_MonthUnits_ReadByte	IoMem_WriteWithoutInterception	179
+hatari-st	0xfffc34	SIZE_BYTE	SIZE_BYTE	IoMem_VoidRead	IoMem_VoidWrite	180
+hatari-st	0xfffc35	SIZE_BYTE	SIZE_BYTE	Rtc_MonthTens_ReadByte	IoMem_WriteWithoutInterception	181
+hatari-st	0xfffc36	SIZE_BYTE	SIZE_BYTE	IoMem_VoidRead	IoMem_VoidWrite	182
+hatari-st	0xfffc37	SIZE_BYTE	SIZE_BYTE	Rtc_YearUnits_ReadByte	IoMem_WriteWithoutInterception	183
+hatari-st	0xfffc38	SIZE_BYTE	SIZE_BYTE	IoMem_VoidRead	IoMem_VoidWrite	184
+hatari-st	0xfffc39	SIZE_BYTE	SIZE_BYTE	Rtc_YearTens_ReadByte	IoMem_WriteWithoutInterception	185
+hatari-st	0xfffc3a	SIZE_BYTE	SIZE_BYTE	IoMem_VoidRead	IoMem_VoidWrite	186
+hatari-st	0xfffc3b	SIZE_BYTE	SIZE_BYTE	Rtc_ClockMod_ReadByte	Rtc_ClockMod_WriteByte	187
+hatari-st	0xfffc3c	SIZE_BYTE	SIZE_BYTE	IoMem_VoidRead	IoMem_VoidWrite	188
+hatari-st	0xfffc3d	SIZE_BYTE	SIZE_BYTE	IoMem_ReadWithoutInterception	IoMem_WriteWithoutInterception	189
+hatari-st	0xfffc3e	SIZE_BYTE	SIZE_BYTE	IoMem_VoidRead	IoMem_VoidWrite	190
+hatari-st	0xfffc3f	SIZE_BYTE	SIZE_BYTE	IoMem_ReadWithoutInterception	IoMem_WriteWithoutInterception	191
+hatari-st	0xfffc40	void	448	IoMem_VoidRead	IoMem_VoidWrite	192
+hatari-ste	0xff8000	SIZE_BYTE	SIZE_BYTE	IoMem_VoidRead	IoMem_VoidWrite	83
+hatari-ste	0xff8001	SIZE_BYTE	SIZE_BYTE	STMemory_MMU_Config_ReadByte	STMemory_MMU_Config_WriteByte	84
+hatari-ste	0xff8002	void	14	IoMem_VoidRead	IoMem_VoidWrite	85
+hatari-ste	0xff8200	SIZE_BYTE	SIZE_BYTE	IoMem_VoidRead	IoMem_VoidWrite	87
+hatari-ste	0xff8201	SIZE_BYTE	SIZE_BYTE	IoMem_ReadWithoutInterception	Video_ScreenBase_WriteByte	88
+hatari-ste	0xff8202	SIZE_BYTE	SIZE_BYTE	IoMem_VoidRead	IoMem_VoidWrite	89
+hatari-ste	0xff8203	SIZE_BYTE	SIZE_BYTE	IoMem_ReadWithoutInterception	Video_ScreenBase_WriteByte	90
+hatari-ste	0xff8204	SIZE_BYTE	SIZE_BYTE	IoMem_VoidRead	IoMem_VoidWrite	91
+hatari-ste	0xff8205	SIZE_BYTE	SIZE_BYTE	Video_ScreenCounter_ReadByte	Video_ScreenCounter_WriteByte	92
+hatari-ste	0xff8206	SIZE_BYTE	SIZE_BYTE	IoMem_VoidRead	IoMem_VoidWrite	93
+hatari-ste	0xff8207	SIZE_BYTE	SIZE_BYTE	Video_ScreenCounter_ReadByte	Video_ScreenCounter_WriteByte	94
+hatari-ste	0xff8208	SIZE_BYTE	SIZE_BYTE	IoMem_VoidRead	IoMem_VoidWrite	95
+hatari-ste	0xff8209	SIZE_BYTE	SIZE_BYTE	Video_ScreenCounter_ReadByte	Video_ScreenCounter_WriteByte	96
+hatari-ste	0xff820a	SIZE_BYTE	SIZE_BYTE	Video_Sync_ReadByte	Video_Sync_WriteByte	97
+hatari-ste	0xff820b	SIZE_BYTE	SIZE_BYTE	IoMem_VoidRead_00	IoMem_VoidWrite	98
+hatari-ste	0xff820c	SIZE_BYTE	SIZE_BYTE	IoMem_VoidRead	IoMem_VoidWrite	99
+hatari-ste	0xff820d	SIZE_BYTE	SIZE_BYTE	Video_BaseLow_ReadByte	Video_ScreenBase_WriteByte	100
+hatari-ste	0xff820e	SIZE_BYTE	SIZE_BYTE	IoMem_VoidRead	IoMem_VoidWrite	101
+hatari-ste	0xff820f	SIZE_BYTE	SIZE_BYTE	Video_LineWidth_ReadByte	Video_LineWidth_WriteByte	102
+hatari-ste	0xff8240	SIZE_WORD	SIZE_WORD	Video_Color0_ReadWord	Video_Color0_WriteWord	103
+hatari-ste	0xff8242	SIZE_WORD	SIZE_WORD	Video_Color1_ReadWord	Video_Color1_WriteWord	104
+hatari-ste	0xff8244	SIZE_WORD	SIZE_WORD	Video_Color2_ReadWord	Video_Color2_WriteWord	105
+hatari-ste	0xff8246	SIZE_WORD	SIZE_WORD	Video_Color3_ReadWord	Video_Color3_WriteWord	106
+hatari-ste	0xff8248	SIZE_WORD	SIZE_WORD	Video_Color4_ReadWord	Video_Color4_WriteWord	107
+hatari-ste	0xff824a	SIZE_WORD	SIZE_WORD	Video_Color5_ReadWord	Video_Color5_WriteWord	108
+hatari-ste	0xff824c	SIZE_WORD	SIZE_WORD	Video_Color6_ReadWord	Video_Color6_WriteWord	109
+hatari-ste	0xff824e	SIZE_WORD	SIZE_WORD	Video_Color7_ReadWord	Video_Color7_WriteWord	110
+hatari-ste	0xff8250	SIZE_WORD	SIZE_WORD	Video_Color8_ReadWord	Video_Color8_WriteWord	111
+hatari-ste	0xff8252	SIZE_WORD	SIZE_WORD	Video_Color9_ReadWord	Video_Color9_WriteWord	112
+hatari-ste	0xff8254	SIZE_WORD	SIZE_WORD	Video_Color10_ReadWord	Video_Color10_WriteWord	113
+hatari-ste	0xff8256	SIZE_WORD	SIZE_WORD	Video_Color11_ReadWord	Video_Color11_WriteWord	114
+hatari-ste	0xff8258	SIZE_WORD	SIZE_WORD	Video_Color12_ReadWord	Video_Color12_WriteWord	115
+hatari-ste	0xff825a	SIZE_WORD	SIZE_WORD	Video_Color13_ReadWord	Video_Color13_WriteWord	116
+hatari-ste	0xff825c	SIZE_WORD	SIZE_WORD	Video_Color14_ReadWord	Video_Color14_WriteWord	117
+hatari-ste	0xff825e	SIZE_WORD	SIZE_WORD	Video_Color15_ReadWord	Video_Color15_WriteWord	118
+hatari-ste	0xff8260	SIZE_BYTE	SIZE_BYTE	Video_ResGlueShifter_ReadByte	Video_ResGlueShifter_WriteByte	119
+hatari-ste	0xff8261	SIZE_BYTE	SIZE_BYTE	Video_ResShifter_ReadByte	Video_ResShifter_WriteByte	120
+hatari-ste	0xff8262	void	2	IoMem_VoidRead_00	IoMem_VoidWrite	121
+hatari-ste	0xff8264	SIZE_BYTE	SIZE_BYTE	Video_HorScroll_Read_8264	Video_HorScroll_Write_8264	122
+hatari-ste	0xff8265	SIZE_BYTE	SIZE_BYTE	Video_HorScroll_Read_8265	Video_HorScroll_Write_8265	123
+hatari-ste	0xff8266	void	26	IoMem_VoidRead_00	IoMem_VoidWrite	124
+hatari-ste	0xff8604	SIZE_WORD	SIZE_WORD	FDC_DiskControllerStatus_ReadWord	FDC_DiskController_WriteWord	126
+hatari-ste	0xff8606	SIZE_WORD	SIZE_WORD	FDC_DmaStatus_ReadWord	FDC_DmaModeControl_WriteWord	127
+hatari-ste	0xff8608	SIZE_BYTE	SIZE_BYTE	IoMem_VoidRead	IoMem_VoidWrite	128
+hatari-ste	0xff8609	SIZE_BYTE	SIZE_BYTE	FDC_DmaAddress_ReadByte	FDC_DmaAddress_WriteByte	129
+hatari-ste	0xff860a	SIZE_BYTE	SIZE_BYTE	IoMem_VoidRead	IoMem_VoidWrite	130
+hatari-ste	0xff860b	SIZE_BYTE	SIZE_BYTE	FDC_DmaAddress_ReadByte	FDC_DmaAddress_WriteByte	131
+hatari-ste	0xff860c	SIZE_BYTE	SIZE_BYTE	IoMem_VoidRead	IoMem_VoidWrite	132
+hatari-ste	0xff860d	SIZE_BYTE	SIZE_BYTE	FDC_DmaAddress_ReadByte	FDC_DmaAddress_WriteByte	133
+hatari-ste	0xff860e	SIZE_BYTE	SIZE_BYTE	IoMem_VoidRead	IoMem_VoidWrite	134
+hatari-ste	0xff860f	SIZE_BYTE	SIZE_BYTE	IoMem_VoidRead	IoMem_VoidWrite	135
+hatari-ste	0xff8800	SIZE_BYTE	SIZE_BYTE	PSG_ff8800_ReadByte	PSG_ff8800_WriteByte	137
+hatari-ste	0xff8801	SIZE_BYTE	SIZE_BYTE	PSG_ff880x_ReadByte	PSG_ff8801_WriteByte	138
+hatari-ste	0xff8802	SIZE_BYTE	SIZE_BYTE	PSG_ff880x_ReadByte	PSG_ff8802_WriteByte	139
+hatari-ste	0xff8803	SIZE_BYTE	SIZE_BYTE	PSG_ff880x_ReadByte	PSG_ff8803_WriteByte	140
+hatari-ste	0xff8900	SIZE_WORD	SIZE_WORD	DmaSnd_SoundControl_ReadWord	DmaSnd_SoundControl_WriteWord	142
+hatari-ste	0xff8902	SIZE_BYTE	SIZE_BYTE	IoMem_VoidRead	IoMem_VoidWrite	143
+hatari-ste	0xff8903	SIZE_BYTE	SIZE_BYTE	IoMem_ReadWithoutInterception	DmaSnd_FrameStartHigh_WriteByte	144
+hatari-ste	0xff8904	SIZE_BYTE	SIZE_BYTE	IoMem_VoidRead	IoMem_VoidWrite	145
+hatari-ste	0xff8905	SIZE_BYTE	SIZE_BYTE	IoMem_ReadWithoutInterception	DmaSnd_FrameStartMed_WriteByte	146
+hatari-ste	0xff8906	SIZE_BYTE	SIZE_BYTE	IoMem_VoidRead	IoMem_VoidWrite	147
+hatari-ste	0xff8907	SIZE_BYTE	SIZE_BYTE	IoMem_ReadWithoutInterception	DmaSnd_FrameStartLow_WriteByte	148
+hatari-ste	0xff8908	SIZE_BYTE	SIZE_BYTE	IoMem_VoidRead	IoMem_VoidWrite	149
+hatari-ste	0xff8909	SIZE_BYTE	SIZE_BYTE	DmaSnd_FrameCountHigh_ReadByte	DmaSnd_FrameCountHigh_WriteByte	150
+hatari-ste	0xff890a	SIZE_BYTE	SIZE_BYTE	IoMem_VoidRead	IoMem_VoidWrite	151
+hatari-ste	0xff890b	SIZE_BYTE	SIZE_BYTE	DmaSnd_FrameCountMed_ReadByte	DmaSnd_FrameCountMed_WriteByte	152
+hatari-ste	0xff890c	SIZE_BYTE	SIZE_BYTE	IoMem_VoidRead	IoMem_VoidWrite	153
+hatari-ste	0xff890d	SIZE_BYTE	SIZE_BYTE	DmaSnd_FrameCountLow_ReadByte	DmaSnd_FrameCountLow_WriteByte	154
+hatari-ste	0xff890e	SIZE_BYTE	SIZE_BYTE	IoMem_VoidRead	IoMem_VoidWrite	155
+hatari-ste	0xff890f	SIZE_BYTE	SIZE_BYTE	IoMem_ReadWithoutInterception	DmaSnd_FrameEndHigh_WriteByte	156
+hatari-ste	0xff8910	SIZE_BYTE	SIZE_BYTE	IoMem_VoidRead	IoMem_VoidWrite	157
+hatari-ste	0xff8911	SIZE_BYTE	SIZE_BYTE	IoMem_ReadWithoutInterception	DmaSnd_FrameEndMed_WriteByte	158
+hatari-ste	0xff8912	SIZE_BYTE	SIZE_BYTE	IoMem_VoidRead	IoMem_VoidWrite	159
+hatari-ste	0xff8913	SIZE_BYTE	SIZE_BYTE	IoMem_ReadWithoutInterception	DmaSnd_FrameEndLow_WriteByte	160
+hatari-ste	0xff8914	void	12	IoMem_VoidRead	IoMem_VoidWrite	161
+hatari-ste	0xff8920	SIZE_BYTE	SIZE_BYTE	IoMem_ReadWithoutInterception	IoMem_WriteWithoutInterception	162
+hatari-ste	0xff8921	SIZE_BYTE	SIZE_BYTE	DmaSnd_SoundModeCtrl_ReadByte	DmaSnd_SoundModeCtrl_WriteByte	163
+hatari-ste	0xff8922	SIZE_WORD	SIZE_WORD	DmaSnd_MicrowireData_ReadWord	DmaSnd_MicrowireData_WriteWord	164
+hatari-ste	0xff8924	SIZE_WORD	SIZE_WORD	DmaSnd_MicrowireMask_ReadWord	DmaSnd_MicrowireMask_WriteWord	165
+hatari-ste	0xff8926	void	26	IoMem_VoidRead	IoMem_VoidWrite	166
+hatari-ste	0xff8a00	SIZE_WORD	SIZE_WORD	Blitter_Halftone00_ReadWord	Blitter_Halftone00_WriteWord	168
+hatari-ste	0xff8a02	SIZE_WORD	SIZE_WORD	Blitter_Halftone01_ReadWord	Blitter_Halftone01_WriteWord	169
+hatari-ste	0xff8a04	SIZE_WORD	SIZE_WORD	Blitter_Halftone02_ReadWord	Blitter_Halftone02_WriteWord	170
+hatari-ste	0xff8a06	SIZE_WORD	SIZE_WORD	Blitter_Halftone03_ReadWord	Blitter_Halftone03_WriteWord	171
+hatari-ste	0xff8a08	SIZE_WORD	SIZE_WORD	Blitter_Halftone04_ReadWord	Blitter_Halftone04_WriteWord	172
+hatari-ste	0xff8a0a	SIZE_WORD	SIZE_WORD	Blitter_Halftone05_ReadWord	Blitter_Halftone05_WriteWord	173
+hatari-ste	0xff8a0c	SIZE_WORD	SIZE_WORD	Blitter_Halftone06_ReadWord	Blitter_Halftone06_WriteWord	174
+hatari-ste	0xff8a0e	SIZE_WORD	SIZE_WORD	Blitter_Halftone07_ReadWord	Blitter_Halftone07_WriteWord	175
+hatari-ste	0xff8a10	SIZE_WORD	SIZE_WORD	Blitter_Halftone08_ReadWord	Blitter_Halftone08_WriteWord	176
+hatari-ste	0xff8a12	SIZE_WORD	SIZE_WORD	Blitter_Halftone09_ReadWord	Blitter_Halftone09_WriteWord	177
+hatari-ste	0xff8a14	SIZE_WORD	SIZE_WORD	Blitter_Halftone10_ReadWord	Blitter_Halftone10_WriteWord	178
+hatari-ste	0xff8a16	SIZE_WORD	SIZE_WORD	Blitter_Halftone11_ReadWord	Blitter_Halftone11_WriteWord	179
+hatari-ste	0xff8a18	SIZE_WORD	SIZE_WORD	Blitter_Halftone12_ReadWord	Blitter_Halftone12_WriteWord	180
+hatari-ste	0xff8a1a	SIZE_WORD	SIZE_WORD	Blitter_Halftone13_ReadWord	Blitter_Halftone13_WriteWord	181
+hatari-ste	0xff8a1c	SIZE_WORD	SIZE_WORD	Blitter_Halftone14_ReadWord	Blitter_Halftone14_WriteWord	182
+hatari-ste	0xff8a1e	SIZE_WORD	SIZE_WORD	Blitter_Halftone15_ReadWord	Blitter_Halftone15_WriteWord	183
+hatari-ste	0xff8a20	SIZE_WORD	SIZE_WORD	Blitter_SourceXInc_ReadWord	Blitter_SourceXInc_WriteWord	184
+hatari-ste	0xff8a22	SIZE_WORD	SIZE_WORD	Blitter_SourceYInc_ReadWord	Blitter_SourceYInc_WriteWord	185
+hatari-ste	0xff8a24	SIZE_LONG	SIZE_LONG	Blitter_SourceAddr_ReadLong	Blitter_SourceAddr_WriteLong	186
+hatari-ste	0xff8a28	SIZE_WORD	SIZE_WORD	Blitter_Endmask1_ReadWord	Blitter_Endmask1_WriteWord	187
+hatari-ste	0xff8a2a	SIZE_WORD	SIZE_WORD	Blitter_Endmask2_ReadWord	Blitter_Endmask2_WriteWord	188
+hatari-ste	0xff8a2c	SIZE_WORD	SIZE_WORD	Blitter_Endmask3_ReadWord	Blitter_Endmask3_WriteWord	189
+hatari-ste	0xff8a2e	SIZE_WORD	SIZE_WORD	Blitter_DestXInc_ReadWord	Blitter_DestXInc_WriteWord	190
+hatari-ste	0xff8a30	SIZE_WORD	SIZE_WORD	Blitter_DestYInc_ReadWord	Blitter_DestYInc_WriteWord	191
+hatari-ste	0xff8a32	SIZE_LONG	SIZE_LONG	Blitter_DestAddr_ReadLong	Blitter_DestAddr_WriteLong	192
+hatari-ste	0xff8a36	SIZE_WORD	SIZE_WORD	Blitter_WordsPerLine_ReadWord	Blitter_WordsPerLine_WriteWord	193
+hatari-ste	0xff8a38	SIZE_WORD	SIZE_WORD	Blitter_LinesPerBitblock_ReadWord	Blitter_LinesPerBitblock_WriteWord	194
+hatari-ste	0xff8a3a	SIZE_BYTE	SIZE_BYTE	Blitter_HalftoneOp_ReadByte	Blitter_HalftoneOp_WriteByte	195
+hatari-ste	0xff8a3b	SIZE_BYTE	SIZE_BYTE	Blitter_LogOp_ReadByte	Blitter_LogOp_WriteByte	196
+hatari-ste	0xff8a3c	SIZE_BYTE	SIZE_BYTE	Blitter_Control_ReadByte	Blitter_Control_WriteByte	197
+hatari-ste	0xff8a3d	SIZE_BYTE	SIZE_BYTE	Blitter_Skew_ReadByte	Blitter_Skew_WriteByte	198
+hatari-ste	0xff8a3e	SIZE_WORD	SIZE_WORD	IoMem_VoidRead	IoMem_VoidWrite	199
+hatari-ste	0xff9000	SIZE_WORD	SIZE_WORD	IoMem_VoidRead	IoMem_VoidWrite	203
+hatari-ste	0xff9200	SIZE_WORD	SIZE_WORD	Joy_StePadButtons_DIPSwitches_ReadWord	Joy_StePadButtons_DIPSwitches_WriteWord	204
+hatari-ste	0xff9202	SIZE_WORD	SIZE_WORD	Joy_StePadMulti_ReadWord	Joy_StePadMulti_WriteWord	205
+hatari-ste	0xff9211	SIZE_BYTE	SIZE_BYTE	Joy_StePadAnalog0X_ReadByte	IoMem_WriteWithoutInterception	206
+hatari-ste	0xff9213	SIZE_BYTE	SIZE_BYTE	Joy_StePadAnalog0Y_ReadByte	IoMem_WriteWithoutInterception	207
+hatari-ste	0xff9215	SIZE_BYTE	SIZE_BYTE	Joy_StePadAnalog1X_ReadByte	IoMem_WriteWithoutInterception	208
+hatari-ste	0xff9217	SIZE_BYTE	SIZE_BYTE	Joy_StePadAnalog1Y_ReadByte	IoMem_WriteWithoutInterception	209
+hatari-ste	0xff9220	SIZE_WORD	SIZE_WORD	Joy_SteLightpenX_ReadWord	IoMem_WriteWithoutInterception	210
+hatari-ste	0xff9222	SIZE_WORD	SIZE_WORD	Joy_SteLightpenY_ReadWord	IoMem_WriteWithoutInterception	211
+hatari-ste	0xfffa01	SIZE_BYTE	SIZE_BYTE	MFP_GPIP_ReadByte	MFP_GPIP_WriteByte	213
+hatari-ste	0xfffa03	SIZE_BYTE	SIZE_BYTE	MFP_ActiveEdge_ReadByte	MFP_ActiveEdge_WriteByte	214
+hatari-ste	0xfffa05	SIZE_BYTE	SIZE_BYTE	MFP_DataDirection_ReadByte	MFP_DataDirection_WriteByte	215
+hatari-ste	0xfffa07	SIZE_BYTE	SIZE_BYTE	MFP_EnableA_ReadByte	MFP_EnableA_WriteByte	216
+hatari-ste	0xfffa09	SIZE_BYTE	SIZE_BYTE	MFP_EnableB_ReadByte	MFP_EnableB_WriteByte	217
+hatari-ste	0xfffa0b	SIZE_BYTE	SIZE_BYTE	MFP_PendingA_ReadByte	MFP_PendingA_WriteByte	218
+hatari-ste	0xfffa0d	SIZE_BYTE	SIZE_BYTE	MFP_PendingB_ReadByte	MFP_PendingB_WriteByte	219
+hatari-ste	0xfffa0f	SIZE_BYTE	SIZE_BYTE	MFP_InServiceA_ReadByte	MFP_InServiceA_WriteByte	220
+hatari-ste	0xfffa11	SIZE_BYTE	SIZE_BYTE	MFP_InServiceB_ReadByte	MFP_InServiceB_WriteByte	221
+hatari-ste	0xfffa13	SIZE_BYTE	SIZE_BYTE	MFP_MaskA_ReadByte	MFP_MaskA_WriteByte	222
+hatari-ste	0xfffa15	SIZE_BYTE	SIZE_BYTE	MFP_MaskB_ReadByte	MFP_MaskB_WriteByte	223
+hatari-ste	0xfffa17	SIZE_BYTE	SIZE_BYTE	MFP_VectorReg_ReadByte	MFP_VectorReg_WriteByte	224
+hatari-ste	0xfffa19	SIZE_BYTE	SIZE_BYTE	MFP_TimerACtrl_ReadByte	MFP_TimerACtrl_WriteByte	225
+hatari-ste	0xfffa1b	SIZE_BYTE	SIZE_BYTE	MFP_TimerBCtrl_ReadByte	MFP_TimerBCtrl_WriteByte	226
+hatari-ste	0xfffa1d	SIZE_BYTE	SIZE_BYTE	MFP_TimerCDCtrl_ReadByte	MFP_TimerCDCtrl_WriteByte	227
+hatari-ste	0xfffa1f	SIZE_BYTE	SIZE_BYTE	MFP_TimerAData_ReadByte	MFP_TimerAData_WriteByte	228
+hatari-ste	0xfffa21	SIZE_BYTE	SIZE_BYTE	MFP_TimerBData_ReadByte	MFP_TimerBData_WriteByte	229
+hatari-ste	0xfffa23	SIZE_BYTE	SIZE_BYTE	MFP_TimerCData_ReadByte	MFP_TimerCData_WriteByte	230
+hatari-ste	0xfffa25	SIZE_BYTE	SIZE_BYTE	MFP_TimerDData_ReadByte	MFP_TimerDData_WriteByte	231
+hatari-ste	0xfffa27	SIZE_BYTE	SIZE_BYTE	RS232_SCR_ReadByte	RS232_SCR_WriteByte	233
+hatari-ste	0xfffa29	SIZE_BYTE	SIZE_BYTE	RS232_UCR_ReadByte	RS232_UCR_WriteByte	234
+hatari-ste	0xfffa2b	SIZE_BYTE	SIZE_BYTE	RS232_RSR_ReadByte	RS232_RSR_WriteByte	235
+hatari-ste	0xfffa2d	SIZE_BYTE	SIZE_BYTE	RS232_TSR_ReadByte	RS232_TSR_WriteByte	236
+hatari-ste	0xfffa2f	SIZE_BYTE	SIZE_BYTE	RS232_UDR_ReadByte	RS232_UDR_WriteByte	237
+hatari-ste	0xfffa31	SIZE_BYTE	SIZE_BYTE	IoMem_VoidRead	IoMem_VoidWrite	239
+hatari-ste	0xfffa33	SIZE_BYTE	SIZE_BYTE	IoMem_VoidRead	IoMem_VoidWrite	240
+hatari-ste	0xfffa35	SIZE_BYTE	SIZE_BYTE	IoMem_VoidRead	IoMem_VoidWrite	241
+hatari-ste	0xfffa37	SIZE_BYTE	SIZE_BYTE	IoMem_VoidRead	IoMem_VoidWrite	242
+hatari-ste	0xfffa39	SIZE_BYTE	SIZE_BYTE	IoMem_VoidRead	IoMem_VoidWrite	243
+hatari-ste	0xfffa3b	SIZE_BYTE	SIZE_BYTE	IoMem_VoidRead	IoMem_VoidWrite	244
+hatari-ste	0xfffa3d	SIZE_BYTE	SIZE_BYTE	IoMem_VoidRead	IoMem_VoidWrite	245
+hatari-ste	0xfffa3f	SIZE_BYTE	SIZE_BYTE	IoMem_VoidRead	IoMem_VoidWrite	246
+hatari-ste	0xfffc00	SIZE_BYTE	SIZE_BYTE	ACIA_IKBD_Read_SR	ACIA_IKBD_Write_CR	248
+hatari-ste	0xfffc01	SIZE_BYTE	SIZE_BYTE	IoMem_VoidRead	IoMem_VoidWrite	249
+hatari-ste	0xfffc02	SIZE_BYTE	SIZE_BYTE	ACIA_IKBD_Read_RDR	ACIA_IKBD_Write_TDR	250
+hatari-ste	0xfffc03	SIZE_BYTE	SIZE_BYTE	IoMem_VoidRead	IoMem_VoidWrite	251
+hatari-ste	0xfffc04	SIZE_BYTE	SIZE_BYTE	Midi_Control_ReadByte	Midi_Control_WriteByte	252
+hatari-ste	0xfffc05	SIZE_BYTE	SIZE_BYTE	IoMem_VoidRead	IoMem_VoidWrite	253
+hatari-ste	0xfffc06	SIZE_BYTE	SIZE_BYTE	Midi_Data_ReadByte	Midi_Data_WriteByte	254
+hatari-ste	0xfffc07	void	26	IoMem_VoidRead	IoMem_VoidWrite	255
+hatari-ste	0xfffc21	SIZE_BYTE	SIZE_BYTE	Rtc_SecondsUnits_ReadByte	IoMem_WriteWithoutInterception	257
+hatari-ste	0xfffc22	SIZE_BYTE	SIZE_BYTE	IoMem_VoidRead	IoMem_VoidWrite	258
+hatari-ste	0xfffc23	SIZE_BYTE	SIZE_BYTE	Rtc_SecondsTens_ReadByte	IoMem_WriteWithoutInterception	259
+hatari-ste	0xfffc24	SIZE_BYTE	SIZE_BYTE	IoMem_VoidRead	IoMem_VoidWrite	260
+hatari-ste	0xfffc25	SIZE_BYTE	SIZE_BYTE	Rtc_MinutesUnits_ReadByte	Rtc_MinutesUnits_WriteByte	261
+hatari-ste	0xfffc26	SIZE_BYTE	SIZE_BYTE	IoMem_VoidRead	IoMem_VoidWrite	262
+hatari-ste	0xfffc27	SIZE_BYTE	SIZE_BYTE	Rtc_MinutesTens_ReadByte	Rtc_MinutesTens_WriteByte	263
+hatari-ste	0xfffc28	SIZE_BYTE	SIZE_BYTE	IoMem_VoidRead	IoMem_VoidWrite	264
+hatari-ste	0xfffc29	SIZE_BYTE	SIZE_BYTE	Rtc_HoursUnits_ReadByte	IoMem_WriteWithoutInterception	265
+hatari-ste	0xfffc2a	SIZE_BYTE	SIZE_BYTE	IoMem_VoidRead	IoMem_VoidWrite	266
+hatari-ste	0xfffc2b	SIZE_BYTE	SIZE_BYTE	Rtc_HoursTens_ReadByte	IoMem_WriteWithoutInterception	267
+hatari-ste	0xfffc2c	SIZE_BYTE	SIZE_BYTE	IoMem_VoidRead	IoMem_VoidWrite	268
+hatari-ste	0xfffc2d	SIZE_BYTE	SIZE_BYTE	Rtc_Weekday_ReadByte	IoMem_WriteWithoutInterception	269
+hatari-ste	0xfffc2e	SIZE_BYTE	SIZE_BYTE	IoMem_VoidRead	IoMem_VoidWrite	270
+hatari-ste	0xfffc2f	SIZE_BYTE	SIZE_BYTE	Rtc_DayUnits_ReadByte	IoMem_WriteWithoutInterception	271
+hatari-ste	0xfffc30	SIZE_BYTE	SIZE_BYTE	IoMem_VoidRead	IoMem_VoidWrite	272
+hatari-ste	0xfffc31	SIZE_BYTE	SIZE_BYTE	Rtc_DayTens_ReadByte	IoMem_WriteWithoutInterception	273
+hatari-ste	0xfffc32	SIZE_BYTE	SIZE_BYTE	IoMem_VoidRead	IoMem_VoidWrite	274
+hatari-ste	0xfffc33	SIZE_BYTE	SIZE_BYTE	Rtc_MonthUnits_ReadByte	IoMem_WriteWithoutInterception	275
+hatari-ste	0xfffc34	SIZE_BYTE	SIZE_BYTE	IoMem_VoidRead	IoMem_VoidWrite	276
+hatari-ste	0xfffc35	SIZE_BYTE	SIZE_BYTE	Rtc_MonthTens_ReadByte	IoMem_WriteWithoutInterception	277
+hatari-ste	0xfffc36	SIZE_BYTE	SIZE_BYTE	IoMem_VoidRead	IoMem_VoidWrite	278
+hatari-ste	0xfffc37	SIZE_BYTE	SIZE_BYTE	Rtc_YearUnits_ReadByte	IoMem_WriteWithoutInterception	279
+hatari-ste	0xfffc38	SIZE_BYTE	SIZE_BYTE	IoMem_VoidRead	IoMem_VoidWrite	280
+hatari-ste	0xfffc39	SIZE_BYTE	SIZE_BYTE	Rtc_YearTens_ReadByte	IoMem_WriteWithoutInterception	281
+hatari-ste	0xfffc3a	SIZE_BYTE	SIZE_BYTE	IoMem_VoidRead	IoMem_VoidWrite	282
+hatari-ste	0xfffc3b	SIZE_BYTE	SIZE_BYTE	Rtc_ClockMod_ReadByte	Rtc_ClockMod_WriteByte	283
+hatari-ste	0xfffc3c	SIZE_BYTE	SIZE_BYTE	IoMem_VoidRead	IoMem_VoidWrite	284
+hatari-ste	0xfffc3d	SIZE_BYTE	SIZE_BYTE	IoMem_ReadWithoutInterception	IoMem_WriteWithoutInterception	285
+hatari-ste	0xfffc3e	SIZE_BYTE	SIZE_BYTE	IoMem_VoidRead	IoMem_VoidWrite	286
+hatari-ste	0xfffc3f	SIZE_BYTE	SIZE_BYTE	IoMem_ReadWithoutInterception	IoMem_WriteWithoutInterception	287
+hatari-ste	0xfffc40	void	448	IoMem_VoidRead	IoMem_VoidWrite	288
+steem	0xff8001	byte	1	MMU memory configuration                  BIT 3 2 1 0	R/W	50
+steem	0xff8201	byte	1	Video screen memory position (High byte)	R/W	64
+steem	0xff8203	byte	1	Video screen memory position (Mid byte)	R/W	65
+steem	0xff820d	byte	1	Video screen memory position (Low byte)	R/W  (STe)	66
+steem	0xff8205	byte	1	Video address pointer (High byte)	R STE: R/W	67
+steem	0xff8207	byte	1	Video address pointer (Mid byte)	R STE: R/W	68
+steem	0xff8209	byte	1	Video address pointer (Low byte)	R STE: R/W	69
+steem	0xff820f	byte	1	Width of a scanline (width in words-1)	R/W  (STe)	70
+steem	0xff8265	byte	1	Horizontal scroll register (0-15)	R/W  (STe)	71
+steem	0xff820a	byte	1	Video synchronization mode                    BIT 1 0	R/W	73
+steem	0xff8240	word	1	Video palette register 0              Lowercase = LSB	R/W	81
+steem	0xff825e	word	1	Video palette register 15	R/W	83
+steem	0xff8260	byte	1	Shifter resolution                            BIT 1 0	R/W	85
+steem	0xff827e	????	1	STACY Display Driver	???(STACY)	90
+steem	0xff8600	unspecified	1	Reserved		94
+steem	0xff8602	unspecified	1	Reserved		95
+steem	0xff8604	word	1	FDC access/sector count	R/W	96
+steem	0xff8606	word	1	DMA mode/status                             BIT 2 1 0	R	97
+steem	0xff8606	word	1	DMA mode/status                 BIT 8 7 6 . 4 3 2 1 .	W	101
+steem	0xff8609	byte	1	DMA base and counter (High byte)	R/W	110
+steem	0xff860b	byte	1	DMA base and counter (Mid byte)	R/W	111
+steem	0xff860d	byte	1	DMA base and counter (Low byte)	R/W	112
+steem	0xff8800	byte	1	Read data/Register select	R/W	116
+steem	0xff8802	byte	1	Write data	W	167
+steem	0xff8901	byte	1	DMA Control Register              BIT 7 . 5 4 . . 1 0	R/W	172
+steem	0xff8903	byte	1	Frame start address (high byte)	R/W  (STe)	176
+steem	0xff8905	byte	1	Frame start address (mid byte)	R/W  (STe)	177
+steem	0xff8907	byte	1	Frame start address (low byte)	R/W  (STe)	178
+steem	0xff8909	byte	1	Frame address counter (high byte)	R    (STe)	179
+steem	0xff890b	byte	1	Frame address counter (mid byte)	R    (STe)	180
+steem	0xff890d	byte	1	Frame address counter (low byte)	R    (STe)	181
+steem	0xff890f	byte	1	Frame end address (high byte)	R/W  (STe)	182
+steem	0xff8911	byte	1	Frame end address (mid byte)	R/W  (STe)	183
+steem	0xff8913	byte	1	Frame end address (low byte)	R/W  (STe)	184
+steem	0xff8921	byte	1	Sound mode control                BIT 7 6 . . . . 1 0	R/W  (STe)	186
+steem	0xff8922	byte	1	Microwire data register	R/W  (Mwr)	201
+steem	0xff8924	byte	1	Microwire mask register	R/W  (Mwr)	202
+steem	0xff8a00	word	1	Halftone-RAM, Word 0	R/W (Blit)	240
+steem	0xff8a1e	word	1	Halftone-RAM, Word 15	R/W (Blit)	242
+steem	0xff8a20	word	1	Source X Increment                      (signed,even)	R/W (Blit)	243
+steem	0xff8a22	word	1	Source Y Increment                      (signed,even)	R/W (Blit)	244
+steem	0xff8a24	long	1	Source Address Register                 (24 bit,even)	R/W (Blit)	245
+steem	0xff8a28	word	1	Endmask 1                     (First write of a line)	R/W (Blit)	246
+steem	0xff8a2a	word	1	Endmask 2                     (All other line writes)	R/W (Blit)	247
+steem	0xff8a2c	word	1	Endmask 3                      (Last write of a line)	R/W (Blit)	248
+steem	0xff8a2e	word	1	Destination X Increment                 (signed,even)	R/W (Blit)	249
+steem	0xff8a30	word	1	Destination Y Increment                 (signed,even)	R/W (Blit)	250
+steem	0xff8a32	long	1	Destination Address Register            (24 bit,even)	R/W (Blit)	251
+steem	0xff8a36	word	1	Words per Line in Bit-Block                 (0=65536)	R/W (Blit)	252
+steem	0xff8a38	word	1	Lines per Bit-Block                         (0=65536)	R/W (Blit)	253
+steem	0xff8a3a	byte	1	Halftone Operation Register                   BIT 1 0	R/W (Blit)	254
+steem	0xff8a3b	byte	1	Logical Operation Register                BIT 3 2 1 0	R/W (Blit)	259
+steem	0xff8a3c	byte	1	Line Number Register              BIT 7 6 5 . 3 2 1 0	R/W (Blit)	276
+steem	0xff8a3d	byte	1	SKEW Register                     BIT 7 6 . . 3 2 1 0	R/W (Blit)	281
+steem	0xff8c81	byte	1	Channel A - Control Register	R/W  (SCC)	288
+steem	0xff8c83	byte	1	Channel A - Data Register	R/W  (SCC)	289
+steem	0xff8c85	byte	1	Channel B - Control Register	R/W  (SCC)	290
+steem	0xff8c87	byte	1	Channel B - Data Register	R/W  (SCC)	291
+steem	0xff8e01	byte	1	VME sys_mask                      BIT 7 6 5 4 . 2 1 .	R/W  (VME)	295
+steem	0xff8e03	byte	1	VME sys_stat                      BIT 7 6 5 4 . 2 1 .	R    (VME)	296
+steem	0xff8e05	byte	1	VME sys_int                                     BIT 0	R/W  (VME)	307
+steem	0xff8e0d	byte	1	VME vme_mask                      BIT 7 6 5 4 3 2 1 .	R/W  (VME)	311
+steem	0xff8e0f	byte	1	VME vme_stat                      BIT 7 6 5 4 3 2 1 .	R    (VME)	312
+steem	0xff8e21	byte	1	Mega STe Cache/Processor Control           BIT 15-1 0	R/W (MSTe)	327
+steem	0xff9200	word	1	Fire buttons 1-4                          Bit 3 2 1 0	R    (Ext)	333
+steem	0xff9202	word	1	Read Mask (0 - pin read)	W    (Ext)	338
+steem	0xff9202	word	1	Joystick Inputs                   BIT 7 6 5 4 3 2 1 0	R    (Ext)	339
+steem	0xff9210	word	1	X Paddle 0 Position               BIT 7 6 5 4 3 2 1 0	R    (Ext)	357
+steem	0xff9212	word	1	Y Paddle 0 Position               BIT 7 6 5 4 3 2 1 0	R    (Ext)	358
+steem	0xff9214	word	1	X Paddle 1 Position               BIT 7 6 5 4 3 2 1 0	R    (Ext)	359
+steem	0xff9216	word	1	Y Paddle 1 Position               BIT 7 6 5 4 3 2 1 0	R    (Ext)	360
+steem	0xff9220	word	1	Lightpen X-Position           BIT 9 8 7 6 5 4 3 2 1 0	R    (Ext)	361
+steem	0xff9222	word	1	Lightpen Y-Position           BIT 9 8 7 6 5 4 3 2 1 0	R    (Ext)	362
+steem	0xfffa01	byte	1	Parallel Port Data Register	R/W	368
+steem	0xfffa03	byte	1	Active Edge Register              BIT 7 6 5 4 . 2 1 0	R/W	370
+steem	0xfffa05	byte	1	Data Direction                    BIT 7 6 5 4 3 2 1 0	R/W	384
+steem	0xfffa07	byte	1	Interrupt Enable A                BIT 7 6 5 4 3 2 1 0	R/W	387
+steem	0xfffa0b	byte	1	Interrupt Pending A               BIT 7 6 5 4 3 2 1 0	R/W	388
+steem	0xfffa0f	byte	1	Interrupt In-service A            BIT 7 6 5 4 3 2 1 0	R/W	389
+steem	0xfffa13	byte	1	Interrupt Mask A                  BIT 7 6 5 4 3 2 1 0	R/W	390
+steem	0xfffa09	byte	1	Interrupt Enable B                BIT 7 6 5 4 3 2 1 0	R/W	402
+steem	0xfffa0d	byte	1	Interrupt Pending B               BIT 7 6 5 4 3 2 1 0	R/W	403
+steem	0xfffa11	byte	1	Interrupt In-service B            BIT 7 6 5 4 3 2 1 0	R/W	404
+steem	0xfffa15	byte	1	Interrupt Mask B                  BIT 7 6 5 4 3 2 1 0	R/W	405
+steem	0xfffa17	byte	1	Vector Register                   BIT 7 6 5 4 3 . . .	R/W	417
+steem	0xfffa19	byte	1	Timer A Control                         BIT 4 3 2 1 0	R/W	423
+steem	0xfffa1b	byte	1	Timer B Control                         BIT 4 3 2 1 0	R/W	424
+steem	0xfffa1f	byte	1	Timer A Data	R/W	438
+steem	0xfffa21	byte	1	Timer B Data	R/W	439
+steem	0xfffa1d	byte	1	Timer C & D Control                 BIT 6 5 4 . 2 1 0	R/W	441
+steem	0xfffa23	byte	1	Timer C Data	R/W	454
+steem	0xfffa25	byte	1	Timer D Data	R/W	455
+steem	0xfffa27	byte	1	Sync Character	R/W	457
+steem	0xfffa29	byte	1	USART Control                     BIT 7 6 5 4 3 2 1 .	R/W	458
+steem	0xfffa2b	byte	1	Receiver Status                   BIT 7 6 5 4 3 2 1 0	R/W	472
+steem	0xfffa2d	byte	1	Transmitter Status                BIT 7 6 5 4 3 2 1 0	R/W	481
+steem	0xfffa2f	byte	1	USART data	R/W	490
+steem	0xfffa40	word	1	FP_Stat    Response-Register	??? (MSTe)	494
+steem	0xfffa42	word	1	FP_Ctl     Control-Register	??? (MSTe)	495
+steem	0xfffa44	word	1	FP_Save    Save-Register	??? (MSTe)	496
+steem	0xfffa46	word	1	FP_Restor  Restore-Register	??? (MSTe)	497
+steem	0xfffa48	word	1		??? (MSTe)	498
+steem	0xfffa4a	word	1	FP_Cmd     Command-Register	??? (MSTe)	499
+steem	0xfffa4e	word	1	FP_Ccr     Condition-Code-Register	??? (MSTe)	500
+steem	0xfffa50	long	1	FP_Op      Operand-Register	??? (MSTe)	501
+steem	0xfffa54	word	1	FP_Selct   Register Select	??? (MSTe)	502
+steem	0xfffa58	long	1	FP_Iadr    Instruction Address	??? (MSTe)	503
+steem	0xfffa5c	long	1	Operand Address	??? (MSTe)	504
+steem	0xfffc00	byte	1	Keyboard ACIA control             BIT 7 6 5 4 3 2 1 0	W	508
+steem	0xfffc00	byte	1	Keyboard ACIA control             BIT 7 6 5 4 3 2 1 0	R	530
+steem	0xfffc02	byte	1	Keyboard ACIA data	R/W	539
+steem	0xfffc04	byte	1	MIDI ACIA control                 BIT 7 6 5 4 3 2 1 0	W	540
+steem	0xfffc04	byte	1	MIDI ACIA control                 BIT 7 6 5 4 3 2 1 0	R	562
+steem	0xfffc06	byte	1	MIDI ACIA data	R/W	571
+steem	0xfffc21	byte	1	S_Units	???	575
+steem	0xfffc23	byte	1	S_Tens	???	576
+steem	0xfffc25	byte	1	M_Units	???	577
+steem	0xfffc27	byte	1	M_Tens	???	578
+steem	0xfffc29	byte	1	H_Units	???	579
+steem	0xfffc2b	byte	1	H_Tens	???	580
+steem	0xfffc2d	byte	1	Weekday	???	581
+steem	0xfffc2f	byte	1	Day_Units	???	582
+steem	0xfffc31	byte	1	Day_Tens	???	583
+steem	0xfffc33	byte	1	Mon_Units	???	584
+steem	0xfffc35	byte	1	Mon_Tens	???	585
+steem	0xfffc37	byte	1	Yr_Units	???	586
+steem	0xfffc39	byte	1	Yr_Tens	???	587
+steem	0xfffc3b	byte	1	Cl_Mod	???	588
+steem	0xfffc3d	byte	1	Cl_Test	???	589
+steem	0xfffc3f	byte	1	Cl_Reset	???	590

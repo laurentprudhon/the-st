@@ -278,6 +278,21 @@ data strobe (`XLDS`), which is why the vector byte "must be located in the low b
 > the board does not decode it (the second MFP a TT carries sits at `$FFFA80`), and it is kept because
 > nothing in the corpus reaches it and removing it would change no golden — it is an *alias* of
 > `$FFFA00–$FFFA0F`, not a copy, so the port's read answers there too.
+>
+> **Correction — 2026-12-14 (#340).** The sentence above was about the even **byte** access; as written
+> ("an access whose address is even faults") it also swept up a **word** cycle at the even base, and
+> `check-gpip-port`'s row tested a word read while calling it a byte read — so the suite stayed green
+> while a word access faulted. A word cycle asserts both strobes, LDS reaches the MFP (`DS` is tied to
+> the lower strobe), and the select `A1–A5` names the odd register beside the even address; the low byte
+> is the register and the high byte floats (`$FF`). Both oracles agree (Hatari's `IoMem_wget` calls the
+> odd byte's handler; Steem `ior.cpp:855` checks `lds`), and `check-io-widths` now grades the byte and
+> word accesses separately. The oracle references are `hatari/src/ioMemTabST.c:117` /
+> `ioMemTabSTE.c:213` (`$fffa01` is `SIZE_BYTE` while `IoMem_wget` calls the odd handler) and Steem
+> `ior.cpp:855` (`if(ad_byte<0x40 && lds)`). The two layers stay separate: `Timers.Register()` receives
+> `address & 0x3F`, a register index, and cannot see the width or lane; the bus decode is the only layer
+> that can, and the mapping is design/system-control-unit.md §18. **Wrong-width test trap:** the old
+> `check-gpip-port` row called a default word read a byte read — a bus-level row must pass `Byte: true`
+> for an even-address byte access.
 
 ## 7. `GPIP`, `AER`, and the USART stub
 

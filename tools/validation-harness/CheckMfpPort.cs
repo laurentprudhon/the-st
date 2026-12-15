@@ -167,19 +167,26 @@ internal static class MfpPortChecks
 
     /// <summary>
     /// #130's row 5, and the decode that owns it: `RS1–RS5` are `A1–A5` and `DS` is the lower strobe,
-    /// so the even byte of `$FFFA00–$FFFA3F` is not a register and the cycle is a bus fault. Hatari's
-    /// decode agrees by omission — `ioMemTabST.c` lists the odd addresses only, and the unassigned
-    /// bytes take its `IoMem_BusErrorEvenRead`.
+    /// so the even **byte** of `$FFFA00–$FFFA3F` is not a register and the cycle is a bus fault.
+    /// Hatari's decode agrees by omission — `ioMemTabST.c` lists the odd addresses only, and the
+    /// unassigned bytes take its `IoMem_BusErrorEvenRead`. #340's lane sweep corrected the bench
+    /// itself: this row used to issue a *word* read (the default) and assert it faulted, when the
+    /// 68000's word cycle asserts LDS too and the MFP answers its odd register in the low lane —
+    /// both oracles and the die agree on that (a clean example of a wrong-width row hiding
+    /// underneath the very rule it names).
     /// </summary>
     static void TheEvenLaneAnswersNothing()
     {
         Console.WriteLine();
-        Console.WriteLine("The even lane — a register at an odd address only (the decode's decision)");
+        Console.WriteLine("The even lane — a byte register at an odd address only (the decode's decision)");
 
         var bench = new Bench();
-        int even = bench.Read(1 * Step, 0xFFFA00);
+        int even = bench.Read(1 * Step, 0xFFFA00, bytes: true);
         int odd = bench.Read(2 * Step, 0xFFFA01);
-        bench.RunTo((2 * Step) + AnswerSlack);
+        int word = bench.Read(3 * Step, 0xFFFA00);
+        bench.Write(4 * Step, 0xFFFA02, 0xFFA5);   // word at the AER pair: low byte → $FFFA03 (AER)
+        int aer = bench.Read(5 * Step, 0xFFFA03);
+        bench.RunTo((5 * Step) + AnswerSlack);
 
         Check(bench.Answer(even) == 0 && bench.Machine.SystemControlUnit.BusFaults == 1,
             "a byte read at $FFFA00 answers nothing: the cycle faults",
@@ -189,6 +196,14 @@ internal static class MfpPortChecks
         Check(bench.Answer(odd) == Rest && bench.Machine.SystemControlUnit.BusFaults == 1,
             "and $FFFA01 still answers its register",
             $"answered {bench.Answer(odd):x2}, BusFaults {bench.Machine.SystemControlUnit.BusFaults} (no second fault)");
+
+        Check(bench.Answer(word) == (0xFF00 | Rest),
+            "a word read at $FFFA00 answers the odd register in the low lane — LDS is asserted by a word cycle",
+            $"answered ${bench.Answer(word):x4} — high lane floats ($FF), low lane is GPIP (${Rest:x2})");
+
+        Check(bench.Answer(aer) == 0x00A5,
+            "and a word write at $FFFA02 lands its low byte in AER ($FFFA03) — both strobes, A1–A5 select",
+            $"AER answered ${bench.Answer(aer):x2} after `move.w #$FFA5,$FFFA02` (wanted $A5)");
     }
 
     /// <summary>

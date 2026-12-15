@@ -333,9 +333,12 @@ internal static class RegisterChecks
 
         void WriteRead(uint address, byte value, string name)
         {
-            bench.Write(at, address, value);
+            // A byte register is reached with a byte cycle: `$FF820A` is the even one here, and a
+            // word step would put the high byte in SYNCSEL and the low byte in the `$FF820B` hole
+            // (#340's lane law; odd addresses become byte accesses on their own).
+            bench.Write(at, address, value, bytes: true);
             at += 8_192;
-            bench.Read(at, address);
+            bench.Read(at, address, bytes: true);
             expected.Add((address, value, name));
             at += 8_192;
         }

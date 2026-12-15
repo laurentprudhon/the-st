@@ -379,6 +379,18 @@ else
     bad "scu-registers — see $stampdir/check-scu-registers.log"
 fi
 
+# ---- the IO widths and byte lanes (#340) ----------------------------------------------------
+# The oracle sweep: the transcribed table (hatari ioMemTabST/STE + Steem device_map.h) checked
+# as provenance, then rows through the CPU bus for the blitter pair (the known-correct example),
+# the MFP word lane, the video counter's read-only pair, the SCU block's word lanes, the two
+# Shifter pairs, the PSG pair and the two ACIAs. Debug only: the rows drive the engine.
+step "io-widths — the oracle table's widths and byte lanes through the bus (#340)"
+if harness Debug check-io-widths | tee "$stampdir/check-io-widths.log"; then
+    ok "io-widths: $(grep -c '   ok ' "$stampdir/check-io-widths.log") assertions, $(grep -c '   note ' "$stampdir/check-io-widths.log") named divergence(s)"
+else
+    bad "io-widths — see $stampdir/check-io-widths.log"
+fi
+
 # ---- the SCU's phases (#133) ---------------------------------------------------------------
 # The timetable is a decode of a phase ring, and the ring is one macro cell whose internals no
 # netlist shows — so the model's vocabulary is the grid, not a gate graph. The rows are sheet 48's

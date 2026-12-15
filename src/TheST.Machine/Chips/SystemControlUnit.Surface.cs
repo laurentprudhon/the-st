@@ -23,6 +23,16 @@
 // The byte store stays: the two ports are a slot's *timing*, which the chip already owns, and the
 // array is the *state*. A two-port register-bank type was offered and refused by the owner
 // (2026-11-29), and this file is the decision's single home.
+//
+// TWO LAYERS (#340). This file is layer 1 only: the chip's register contract (the nets and the
+// state). It answers a byte and cannot see a bus cycle's size or lane, nor whether layer 2 — the
+// bus decode in `SystemControlUnit.cs` (`AccessIo`/`AccessShifterOrDma`) — routes an address here
+// at all. Every `R…`/`W…` net added in this file must also be routed in layer 2; a register
+// present only here answers the idle image on the bus while `check-scu-registers` stays green
+// (exactly how `$FF8207`/`$FF8209` hid: read nets here, no switch cases there). The bus-cycle
+// mapping, the lane law and the oracle backing live in `SystemControlUnit.cs`'s bus-section
+// comment and `design/system-control-unit.md` §18; `check-io-widths` grades the bus path through
+// `Machine`, while `check-scu-registers` grades this contract alone. Add both.
 // ============================================================================================
 
 namespace TheST.Machine.Chips;
