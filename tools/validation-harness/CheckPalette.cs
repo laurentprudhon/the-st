@@ -611,10 +611,13 @@ internal static class PaletteChecks
     }
 
     /// <summary>
-    /// The word the raster's step <paramref name="step"/> writes: every step a distinct colour, so a
-    /// picture that lags one step or holds one step reads as a mismatch and not as a plausible picture.
+    /// The word the raster's step <paramref name="step"/> writes: every step a distinct 12-bit
+    /// colour, so a picture that lags one step or holds one step reads as a mismatch and not as a
+    /// plausible picture. #350 decision 5 masks the palette latch to $0FFF; a 16-bit word here
+    /// would lose its top nibble and repeat steps.
     /// </summary>
-    static ushort StepWord(int step) => (ushort)((step & 0xFF) * 0x0101);
+    static ushort StepWord(int step) =>
+        (ushort)(((step & 0x0F) << 8) | (((step >> 4) & 0x0F) << 4) | (step & 0x0F));
 
     static void Check(bool condition, string what, string? detail = null)
     {

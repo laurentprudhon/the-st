@@ -66,13 +66,13 @@ internal static class DiskChecks
         var bench = new Bench();
         bench
             .MoveW(0x0002, 0xFF8606)     // mode: FDCS, CA1 = 1 → the FDC's track register
-            .MoveB(0x05, 0xFF8604)       // $FF8604 is the device window → the track register
+            .MoveW(0x05, 0xFF8604)       // $FF8604 is the device window → the track register
             .MoveW(0x0004, 0xFF8606)     // CA2 = 1 → the sector register
-            .MoveB(0x07, 0xFF8604)
+            .MoveW(0x07, 0xFF8604)
             .MoveW(0x0004, 0xFF8606)     // a second mode write: the sector register must not move
             .MoveW(0x0002, 0xFF860E)     // $FF860E is register 1 (A1 = 1): the same mode word
-            .MoveB(0x06, 0xFF860C)       // $FF860C is register 0 (A1 = 0): the track register again
-            .MoveB(0x09, 0xFF8608)       // $FF8608 is register 0 too, under the same A1
+            .MoveW(0x06, 0xFF860C)       // $FF860C is register 0 (A1 = 0): the track register again
+            .MoveW(0x09, 0xFF8608)       // $FF8608 is register 0 too, under the same A1
             .Stop();
         bench.Run(Second);
 
@@ -95,8 +95,8 @@ internal static class DiskChecks
         var fast = new Bench();
         fast
             .MoveW(0x0002, 0xFF8606)
-            .MoveB(0x05, 0xFF8604)       // track ← 5
-            .MoveB(0xFF, 0xFF8604)       // and at once a read: inside 16 µs, so the old value
+            .MoveW(0x05, 0xFF8604)       // track ← 5
+            .MoveW(0xFF, 0xFF8604)       // and at once a read: inside 16 µs, so the old value
             .Stop();
         fast.Run(Second);
         Check(fast.Machine.Cpu.D0 == 0x00,
@@ -116,10 +116,10 @@ internal static class DiskChecks
         var bench = new Bench();
         bench
             .MoveW(0x0002, 0xFF8606)     // CA1: the window reaches the FDC's track register
-            .MoveB(0x0055, 0xFF8604)     // the window's last value — $55 (the track register takes it)
+            .MoveW(0x0055, 0xFF8604)     // the window's last value — $55 (the track register takes it)
             .MoveW(0x0010, 0xFF8606)     // bit 4: $FF8604 is the sector count
-            .MoveB(0x0002, 0xFF8604)     // count ← 2
-            .LoadB(0xFF8604, 2)          // the count register is write-only: answers the last window value
+            .MoveW(0x0002, 0xFF8604)     // count ← 2
+            .LoadW(0xFF8604, 2)          // the count register is write-only: answers the last window value
             .LoadW(0xFF8606, 1)          // D1 ← status
             .Stop();
         bench.Run(Second);
@@ -261,7 +261,7 @@ internal static class DiskChecks
             .MoveB(0x0E, 0xFF8800)
             .MoveB(0xBC, 0xFF8802)       // drive A, side 1 (bit 0 low)
             .MoveW(0x0000, 0xFF8606)     // the FDC's command register
-            .MoveB(0x08, 0xFF8604)       // Restore, h = 1 (no spin-up wait)
+            .MoveW(0x08, 0xFF8604)       // Restore, h = 1 (no spin-up wait)
             .Stop();
         bench.Run(Second);
 
@@ -309,9 +309,9 @@ internal static class DiskChecks
             .MoveB(0x0E, 0xFF8800)
             .MoveB(0xBC, 0xFF8802)       // drive A selected, side 1
             .MoveW(0x0008, 0xFF8606)     // HDCS: the device window is the ACSI port
-            .MoveB(0x0000, 0xFF8604)     // TEST UNIT READY's first CDB byte
-            .MoveB(0x0080, 0xFF8604)     // and a Read Sector opcode, if it ever reached the FDC
-            .LoadB(0xFF8604, 0)          // D0 ← the port's answer
+            .MoveW(0x0000, 0xFF8604)     // TEST UNIT READY's first CDB byte
+            .MoveW(0x0080, 0xFF8604)     // and a Read Sector opcode, if it ever reached the FDC
+            .LoadW(0xFF8604, 0)          // D0 ← the port's answer
             .LoadW(0xFF8606, 1)          // D1 ← the DMA status word
             .Stop();
         bench.Run(Second);
@@ -368,9 +368,9 @@ internal static class DiskChecks
             .MoveB(0x0E, 0xFF8800)
             .MoveB(0xBC, 0xFF8802)      // drive A, side 1 (bit 0 low is the side select)
             .MoveW(0x0008, 0xFF8606)     // HDCS
-            .MoveB(0x0080, 0xFF8604)     // the byte, with the port selected
+            .MoveW(0x0080, 0xFF8604)     // the byte, with the port selected
             .MoveW(0x0000, 0xFF8606)     // FDCS: the FDC's command register
-            .MoveB(0x0080, 0xFF8604)     // the same byte, now a Read Sector
+            .MoveW(0x0080, 0xFF8604)     // the same byte, now a Read Sector
             .Stop();
         fdc.Run(Second);
 
@@ -400,13 +400,13 @@ internal static class DiskChecks
             .MoveB(0x00, 0xFF860B)
             .MoveB(0x08, 0xFF8609)
             .MoveW(0x0010, 0xFF8606)     // the sector count register
-            .MoveB(0x01, 0xFF8604)       // one sector
+            .MoveW(0x01, 0xFF8604)       // one sector
             .MoveW(0x0002, 0xFF8606)     // the FDC's track register
-            .MoveB(0x00, 0xFF8604)       // track 0
+            .MoveW(0x00, 0xFF8604)       // track 0
             .MoveW(0x0004, 0xFF8606)     // the FDC's sector register
-            .MoveB(0x01, 0xFF8604)       // sector 1
+            .MoveW(0x01, 0xFF8604)       // sector 1
             .MoveW(0x0000, 0xFF8606)     // the command register, and the read direction
-            .MoveB(0x80, 0xFF8604)       // Read Sector, 6-revolution spin-up
+            .MoveW(0x80, 0xFF8604)       // Read Sector, 6-revolution spin-up
             .Stop();
         bench.Run(4 * Second);
 
@@ -524,13 +524,13 @@ internal static class DiskChecks
             .MoveB(0x00, 0xFF860B)
             .MoveB(0x08, 0xFF8609)
             .MoveW(0x0010, 0xFF8606)     // the sector count register
-            .MoveB(0x03, 0xFF8604)       // three sectors
+            .MoveW(0x03, 0xFF8604)       // three sectors
             .MoveW(0x0002, 0xFF8606)     // the FDC's track register
-            .MoveB(0x00, 0xFF8604)       // track 0
+            .MoveW(0x00, 0xFF8604)       // track 0
             .MoveW(0x0004, 0xFF8606)     // the FDC's sector register
-            .MoveB(0x01, 0xFF8604)       // starting at sector 1
+            .MoveW(0x01, 0xFF8604)       // starting at sector 1
             .MoveW(0x0000, 0xFF8606)     // the command register, and the read direction
-            .MoveB(0x90, 0xFF8604)       // Read Sector multiple, 6-revolution spin-up
+            .MoveW(0x90, 0xFF8604)       // Read Sector multiple, 6-revolution spin-up
             .Stop();
         bench.Run(4 * Second);
 
@@ -595,13 +595,13 @@ internal static class DiskChecks
             .MoveB(0x00, 0xFF860B)
             .MoveB(0x08, 0xFF8609)
             .MoveW(0x0010, 0xFF8606)
-            .MoveB(0x03, 0xFF8604)       // three sectors loaded, as a multiple read would
+            .MoveW(0x03, 0xFF8604)       // three sectors loaded, as a multiple read would
             .MoveW(0x0002, 0xFF8606)
-            .MoveB(0x00, 0xFF8604)
+            .MoveW(0x00, 0xFF8604)
             .MoveW(0x0004, 0xFF8606)
-            .MoveB(0x01, 0xFF8604)
+            .MoveW(0x01, 0xFF8604)
             .MoveW(0x0000, 0xFF8606)
-            .MoveB(0x80, 0xFF8604)       // Read Sector, one only
+            .MoveW(0x80, 0xFF8604)       // Read Sector, one only
             .Stop();
         single.Run(4 * Second);
 
@@ -643,13 +643,13 @@ internal static class DiskChecks
             .MoveB(0x08, 0xFF8609)
             .MoveW(0x0100, 0xFF8606)     // FDCS, and the write direction (it resets the count)
             .MoveW(0x0110, 0xFF8606)     // the sector count register, direction kept
-            .MoveB(0x01, 0xFF8604)       // one sector
+            .MoveW(0x01, 0xFF8604)       // one sector
             .MoveW(0x0102, 0xFF8606)     // the FDC's track register
-            .MoveB(0x00, 0xFF8604)       // track 0
+            .MoveW(0x00, 0xFF8604)       // track 0
             .MoveW(0x0104, 0xFF8606)     // the FDC's sector register
-            .MoveB(0x01, 0xFF8604)       // sector 1
+            .MoveW(0x01, 0xFF8604)       // sector 1
             .MoveW(0x0100, 0xFF8606)     // the command register, write direction still set
-            .MoveB(0xA0, 0xFF8604)       // Write Sector, 6-revolution spin-up
+            .MoveW(0xA0, 0xFF8604)       // Write Sector, 6-revolution spin-up
             .Stop();
         bench.Run(4 * Second);
 
@@ -687,13 +687,13 @@ internal static class DiskChecks
             .MoveB(0x09, 0xFF8609)
             .MoveW(0x0000, 0xFF8606)     // FDCS, the read direction
             .MoveW(0x0010, 0xFF8606)
-            .MoveB(0x01, 0xFF8604)       // one sector
+            .MoveW(0x01, 0xFF8604)       // one sector
             .MoveW(0x0002, 0xFF8606)
-            .MoveB(0x00, 0xFF8604)
+            .MoveW(0x00, 0xFF8604)
             .MoveW(0x0004, 0xFF8606)
-            .MoveB(0x01, 0xFF8604)
+            .MoveW(0x01, 0xFF8604)
             .MoveW(0x0000, 0xFF8606)
-            .MoveB(0x80, 0xFF8604)       // Read Sector
+            .MoveW(0x80, 0xFF8604)       // Read Sector
             .Stop();
         readback.Run(4 * Second);
 
@@ -728,13 +728,13 @@ internal static class DiskChecks
             .MoveB(0x08, 0xFF8609)
             .MoveW(0x0100, 0xFF8606)
             .MoveW(0x0110, 0xFF8606)
-            .MoveB(0x01, 0xFF8604)
+            .MoveW(0x01, 0xFF8604)
             .MoveW(0x0102, 0xFF8606)
-            .MoveB(0x00, 0xFF8604)
+            .MoveW(0x00, 0xFF8604)
             .MoveW(0x0104, 0xFF8606)
-            .MoveB(0x01, 0xFF8604)
+            .MoveW(0x01, 0xFF8604)
             .MoveW(0x0100, 0xFF8606)
-            .MoveB(0xA0, 0xFF8604)
+            .MoveW(0xA0, 0xFF8604)
             .Stop();
         blocked.Run(4 * Second);
 
@@ -767,13 +767,13 @@ internal static class DiskChecks
             .MoveB(0x08, 0xFF8609)
             .MoveW(0x0100, 0xFF8606)
             .MoveW(0x0110, 0xFF8606)
-            .MoveB(0x02, 0xFF8604)       // two sectors
+            .MoveW(0x02, 0xFF8604)       // two sectors
             .MoveW(0x0102, 0xFF8606)
-            .MoveB(0x00, 0xFF8604)
+            .MoveW(0x00, 0xFF8604)
             .MoveW(0x0104, 0xFF8606)
-            .MoveB(0x01, 0xFF8604)
+            .MoveW(0x01, 0xFF8604)
             .MoveW(0x0100, 0xFF8606)
-            .MoveB(0xB0, 0xFF8604)       // Write Sector multiple
+            .MoveW(0xB0, 0xFF8604)       // Write Sector multiple
             .Stop();
         multi.Run(4 * Second);
 
@@ -795,13 +795,13 @@ internal static class DiskChecks
             .MoveB(0x09, 0xFF8609)
             .MoveW(0x0000, 0xFF8606)
             .MoveW(0x0010, 0xFF8606)
-            .MoveB(0x02, 0xFF8604)
+            .MoveW(0x02, 0xFF8604)
             .MoveW(0x0002, 0xFF8606)
-            .MoveB(0x00, 0xFF8604)
+            .MoveW(0x00, 0xFF8604)
             .MoveW(0x0004, 0xFF8606)
-            .MoveB(0x01, 0xFF8604)
+            .MoveW(0x01, 0xFF8604)
             .MoveW(0x0000, 0xFF8606)
-            .MoveB(0x90, 0xFF8604)       // Read Sector multiple, 6-revolution spin-up
+            .MoveW(0x90, 0xFF8604)       // Read Sector multiple, 6-revolution spin-up
             .Stop();
         multiRead.Run(4 * Second);
 
@@ -837,7 +837,7 @@ internal static class DiskChecks
             .MoveB(0x0E, 0xFF8800)
             .MoveB(0xBC, 0xFF8802)      // drive A, side 1 (bit 0 low is the side select)
             .MoveW(0x0000, 0xFF8606)
-            .MoveB(0x80, 0xFF8604)       // Read Sector against an empty drive
+            .MoveW(0x80, 0xFF8604)       // Read Sector against an empty drive
             .Stop();
         bench.Run(3 * Second);
 
@@ -862,7 +862,7 @@ internal static class DiskChecks
             .MoveB(0xFF, 0xFF8802)
             .MoveB(0x0E, 0xFF8800)
             .MoveB(0xBC, 0xFF8802)      // drive A selected
-            .MoveB(0x0B, 0xFF8604)      // Restore, h = 1 — the motor-on
+            .MoveW(0x0B, 0xFF8604)      // Restore, h = 1 — the motor-on
             .Stop();
         lamps.Run(20_000);
 
@@ -878,7 +878,7 @@ internal static class DiskChecks
             .MoveB(0xFF, 0xFF8802)
             .MoveB(0x0E, 0xFF8800)
             .MoveB(0xFE, 0xFF8802)      // no drive selected: both DS bits high
-            .MoveB(0x0B, 0xFF8604)      // Restore, h = 1 — the motor-on
+            .MoveW(0x0B, 0xFF8604)      // Restore, h = 1 — the motor-on
             .Stop();
         mute.Run(20_000);
 
@@ -1014,9 +1014,9 @@ internal static class DiskChecks
         var armed = new Bench();
         armed
             .MoveW(0x0002, 0xFF8606)     // FDCS, CA1: the window reaches the track register
-            .MoveB(0x05, 0xFF8604)       // one strobe
+            .MoveW(0x05, 0xFF8604)       // one strobe
             .MoveW(0x0002, 0xFF8606)     // the re-arm
-            .MoveB(0x07, 0xFF8604)       // one strobe
+            .MoveW(0x07, 0xFF8604)       // one strobe
             .Stop();
         armed.Run(Second);
         Check(armed.Machine.Disk.DoubleStrobes == 0 && armed.Machine.Disk.Fdc.TrackRegister == 7,
@@ -1027,8 +1027,8 @@ internal static class DiskChecks
         var quirk = new Bench();
         quirk
             .MoveW(0x0002, 0xFF8606)
-            .MoveB(0x05, 0xFF8604)
-            .MoveB(0x09, 0xFF8604)       // no mode write since the last byte: this one is pulsed twice
+            .MoveW(0x05, 0xFF8604)
+            .MoveW(0x09, 0xFF8604)       // no mode write since the last byte: this one is pulsed twice
             .Stop();
         quirk.Run(Second);
         Check(quirk.Machine.Disk.DoubleStrobes == 1,
@@ -1040,8 +1040,8 @@ internal static class DiskChecks
         var busy = new Bench();
         busy
             .MoveW(0x0000, 0xFF8606)     // CA2:CA1 = 0 → the command register
-            .MoveB(0x10, 0xFF8604)       // seek
-            .MoveB(0x10, 0xFF8604)       // the doubled strobe: the same command, twice, on a busy part
+            .MoveW(0x10, 0xFF8604)       // seek
+            .MoveW(0x10, 0xFF8604)       // the doubled strobe: the same command, twice, on a busy part
             .Stop();
         busy.Run(Second);
         Check(busy.Machine.Disk.DoubleStrobes == 1 && busy.Machine.Disk.Fdc.Commands == 2,

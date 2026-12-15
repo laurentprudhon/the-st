@@ -882,10 +882,31 @@ public sealed partial class SystemControlUnit : Chip
     // `lds` for the MFP (an even byte faults), `:1094` `io_read_b` picks odd -> `d8[LO]`, even ->
     // `d8[HI]`; `iow.cpp:63` derives write strobes and `:1832` `io_write_b` duplicates the byte into
     // both halves (`udb.d8[LO]=udb.d8[HI]=io_src_b`), which is why a byte store reaches a 16-bit
-    // register as `value * 0x0101`. Where an oracle is coarser than the die study (Hatari's void
-    // handler answers 0 against our idle image `$FF`; Steem faults a byte access to U300's word-only
-    // `$FF8604/06` where our decode accepts the normalized low lane), the row asserts our design and
-    // names the divergence — design/system-control-unit.md §18 and the #340 record.
+    // register as `value * 0x0101`.
+    //
+    // DECISIONS (#350, 2026-12-15) — the five width/lane rulings and what remains uncertain.
+    // 1 U300 word-only: a BYTE access to $FF8604/06 and their A1 aliases 08/0A/0C/0E now faults
+    //   (`BERR`), matching Hatari SIZE_WORD + FDC bus-error handlers and Steem's word-mask check.
+    //   The die study leaves U300 with D0–D15 and A1 only (no byte strobes, no BERR pin) and calls
+    //   the byte-access fault "documented" rather than measuring it; U400's decode is assumed to
+    //   raise BERR. This is a ruled model law, not a measured silicon fact.
+    // 2 Idle image: the block keeps ONE global no-read-net image, `$FF` (#133), for every hole,
+    //   including Hatari STE's IoMem_VoidRead_00 video holes ($FF820B, $FF8262–63, $FF8266–7F).
+    //   The oracles disagree (Hatari's general void handler is $FF; Steem's STE unused ranges mix
+    //   $00/$FE), and no read net exists in the drawings; the global law stands, divergence named.
+    // 3 PSG data port: a read at $FF8802 (and its odd aliases) answers $FF; the selected-register
+    //   read-back remains at $FF8800 because EmuTOS Giaccess/port-A reads $FF8800 and both oracles
+    //   agree there. Datasheet read-mode wording (data port) still leaves the die unprobed.
+    // 4 Shifter read-back: $FF8260/61 store the full latched byte but read back masked to bits 0–1
+    //   (Hatari STE's Video_Res_ReadByte); only the low two bits select the mode. $FF820A's unused
+    //   bits 2–7 still read as stored here (oracles force them high) and $FF8262/63 remain modelled
+    //   latches (Hatari STE voids them) — not ruled, kept as named divergences.
+    // 5 Palette: the 1040STE palette is 12 bits; storage and read-back are `value & 0x0FFF` (byte
+    //   stores still duplicate to $xx xx before masking). Hatari masks STE writes/reads; the paint
+    //   already used 12 bits. No die-level probe exists; both oracles and the paint agree.
+    // Where a ruling changed layer 2 the proof row is in check-io-widths; design/system-control-unit.md
+    // §19 records the rationale and every uncertainty. Remaining notes: the #340 record §2.3
+    // (historical) and check-io-widths's named divergences (4 after #350).
 
     void PerformBusCycle(long instant)
     {
@@ -1458,9 +1479,12 @@ public sealed partial class SystemControlUnit : Chip
         if (address >= 0xFF8240 && address <= 0xFF825F)
         {
             // a byte write reaches a 16-bit register: the 68000 puts the byte on both halves of the
-            // bus and the palette's latch takes the whole word, so `move.b #7,$FF8240` reads back
+            // bus and the palette's latch takes the word, so `move.b #7,$FF8240` reads back
             // `$0707` (design/video.md §4, S2). The size lives here and only here — Video is handed
-            // the word the latch would hold, which is what its anchor records.
+            // the word the latch would hold, which is what its anchor records. #350 decision 5:
+            // the 1040STE's palette stores and reads back 12 bits (`& 0x0FFF`), so the High byte's
+            // top nibble is dropped in Video.RegisterPalette after this byte duplication; the
+            // paint already used 12 bits, and a byte store of $07 still gives $0707.
             ushort value = size == 0 ? (ushort)((writeValue & 0xFF) * 0x0101) : writeValue;
             data = _machine.Video.RegisterPalette(instant, (int)((address - 0xFF8240) >> 1), value, isWrite);
             return;
@@ -1482,6 +1506,11 @@ public sealed partial class SystemControlUnit : Chip
         {
             if (size == 0)
             {
+                // #350 decision 4: Video stores the full latched byte but masks the read-back of
+                // the mode pair ($FF8260/61) to bits 0–1; the scroll pair ($FF8264/65) still reads
+                // back as written. $FF8262/63 stay modelled latches and $FF820A keeps its stored
+                // read-back (unused bits low; oracles force them high) — named divergences, not
+                // ruled here.
                 data = _machine.Video.RegisterShifter(index, (ushort)(writeValue & 0xFF), isWrite);
             }
             else
@@ -1489,6 +1518,8 @@ public sealed partial class SystemControlUnit : Chip
                 // The Shifter's two pairs — mode (860/861) and scroll (864/865) — are two byte
                 // registers on the two strobes; a word write lands both and a word read answers
                 // both halves (Hatari's SIZE_BYTE rows at 60/61 and 64/65 with IoMem_WriteWord).
+                // The read-back mask for 60/61 is Video's (decision 4), so a word read composes
+                // the masked mode byte above and the plane-mode byte below.
                 int even = (int)((address & 0xFFFE) - 0xFF8000);
                 if (isWrite)
                 {
@@ -1561,6 +1592,18 @@ public sealed partial class SystemControlUnit : Chip
             case 0xFF860A:
             case 0xFF860C:
             case 0xFF860E:
+                // #350 decision 1: U300 is word-only. Both oracles bus-error a byte access to
+                // $FF8604/06 and their A1 aliases 08/0A/0C/0E (Hatari SIZE_WORD rows +
+                // FDC_DiskController*/FDC_Dma* handlers calling M68000_BusError on SIZE_BYTE;
+                // Steem ior.cpp:286–288 requiring the word mask); the die study's §4.6/§5.8 calls
+                // this documented. U300 itself has D0–D15 and A1 only — no byte strobes, no BERR
+                // pin — so the fault is assumed to be U400's decode, not a measured silicon fact.
+                if (size == 0)
+                {
+                    faulted = true;
+                    return;
+                }
+
                 // Two packages, one store: U300 keeps the mode word, this chip keeps the direction
                 // (`design/disk-path.md` §4's correction of 2026-11-29, the $FF8260 precedent).
                 if (isWrite && (address == 0xFF8606 || address == 0xFF860E))
@@ -1587,6 +1630,12 @@ public sealed partial class SystemControlUnit : Chip
             // D15–D8 at its even addresses, and the odd address beside it is the byte-only shadow
             // (a word cycle ignores it — Hatari's `PSG_ff8801_WriteByte` guards on SIZE_BYTE; a
             // word read answers the port on the high lane and the floating low lane as $FF).
+            // #350 decision 3: Sound's data-port READ now answers $FF (Hatari psg.c:531–535;
+            // Steem ior.cpp:437–467; both oracles float $FF8802), while the selected-register
+            // read-back stays at $FF8800 (EmuTOS Giaccess/port-A shadow; Hatari psg.c:510–514).
+            // So a word read at $FF8802 is $FFFF and a byte read is $FF; a word read at $FF8800
+            // still hosts the selected register in its high lane (`$22FF`). Datasheet read-mode
+            // wording names the data port, leaving the die unprobed — a ruled family law.
             if (size != 0)
             {
                 ushort answer = _machine.Sound.Register(index & 0xFF, (ushort)(writeValue >> 8), isWrite, instant);

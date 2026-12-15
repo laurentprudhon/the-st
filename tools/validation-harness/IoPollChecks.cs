@@ -320,13 +320,13 @@ internal static class IoPollChecks
         media.Write(at += 100, MfpAddresses.Iprb, 0x00);
         media.Write(at += 100, 0xFF8606, 0x0000);              // mode: FDC, CA1=0 → command register
         long cmd = at + 200;
-        media.Write(cmd, 0xFF8604, 0x08, bytes: true);          // Restore, h=1 (no spin-up wait)
+        media.Write(cmd, 0xFF8604, 0x08);                       // Restore, h=1; U300 is word-only (#350)
         long done = 1_000_000;
         int h_gpipUp = media.Read(done, MfpAddresses.Gpip);
         int h_iprbUp = media.Read(done + 100, MfpAddresses.Iprb);
-        int h_statusByte = media.Read(done + 200, 0xFF8604, bytes: true);
+        int h_statusByte = media.Read(done + 200, 0xFF8604);
         int h_gpipDown = media.Read(done + 500, MfpAddresses.Gpip);
-        int h_statusAgain = media.Read(done + 700, 0xFF8604, bytes: true);
+        int h_statusAgain = media.Read(done + 700, 0xFF8604);
         media.RunTo(done + 1_000);
         int gpipUp = media.Answer(h_gpipUp);
         int iprbUp = media.Answer(h_iprbUp);
@@ -359,8 +359,8 @@ internal static class IoPollChecks
         empty.Write(at += 100, MfpAddresses.Ddr, 0x00);
         empty.Write(at += 100, MfpAddresses.Iprb, 0x00);
         empty.Write(at += 100, 0xFF8606, 0x0000);
-        empty.Write(at + 200, 0xFF8604, 0x80, bytes: true);    // Read Sector against an empty drive
-        int h_emptyStatus = empty.Read(2_000_000, 0xFF8604, bytes: true);
+        empty.Write(at + 200, 0xFF8604, 0x80);                  // Read Sector against an empty drive; word-only (#350)
+        int h_emptyStatus = empty.Read(2_000_000, 0xFF8604);
         int h_emptyGpip = empty.Read(2_000_200, MfpAddresses.Gpip);
         empty.RunTo(2_000_600);
         int emptyStatus = empty.Answer(h_emptyStatus);
@@ -379,7 +379,7 @@ internal static class IoPollChecks
         dma.Write(1_000, 0xFF8606, 0x0000);                    // mode: FDC, command register
         int h_rest = dma.Read(1_100, 0xFF8606);
         dma.Write(1_400, 0xFF8606, 0x0010);                    // mode: $FF8604 = sector count
-        dma.Write(1_600, 0xFF8604, 0x02, bytes: true);         // count ← 2
+        dma.Write(1_600, 0xFF8604, 0x02);                      // count ← 2; word-only (#350)
         int h_loaded = dma.Read(2_200, 0xFF8606);
         dma.RunTo(3_000);
         int rest = dma.Answer(h_rest);

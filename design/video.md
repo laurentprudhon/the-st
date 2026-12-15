@@ -196,9 +196,9 @@ visible    = cycles 28…448 = 420 cycles = 1 680 ticks = 52.5 µs
 
 | Register | Owner | Behaviour |
 |---|---|---|
-| `$FF8240–$FF825F` | Video | 16 words, **4 bits per channel**, R at 11–8, G at 7–4, B at 3–0. Atari's own wording: *"the least significant bit is added above the old most significant bit"* — the RTL's `0321` rotation (`gstshifter.v:236-237,257-263`) is that serial order. The value applies **from the next emitted pixel** — modelled since #185: each pixel samples the latches at its own instant (§3's correction of 2026-12-08) |
-| `$FF8260` | **both** | one write, two latches: the System Control Unit's timing mode (`mde1`/`mde0`) and Video's plane mode (`shmode`) |
-| `$FF8261` | Video | plane mode only — the documented trick that lets software make the two disagree |
+| `$FF8240–$FF825F` | Video | 16 words, **4 bits per channel**, R at 11–8, G at 7–4, B at 3–0. Atari's own wording: *"the least significant bit is added above the old most significant bit"* — the RTL's `0321` rotation (`gstshifter.v:236-237,257-263`) is that serial order. The value applies **from the next emitted pixel** — modelled since #185: each pixel samples the latches at its own instant (§3's correction of 2026-12-08). Since #350 decision 5, storage and read-back are masked to 12 bits (`$0FFF`; a byte write still duplicates to both halves first, so `$07` → `$0707` and `$A5A5` reads `$05A5`) |
+| `$FF8260` | **both** | one write, two latches: the System Control Unit's timing mode (`mde1`/`mde0`) and Video's plane mode (`shmode`); the full byte is stored, but since #350 decision 4 the read-back is masked to bits 0–1 (`& 0x03`) |
+| `$FF8261` | Video | plane mode only — the documented trick that lets software make the two disagree; storage full, read-back masked to bits 0–1 since #350 decision 4 |
 | `$FF8264` / `$FF8265` | Video | the pixel offset, 0–15. `$FF8265` also asks for the prefetch group (a **System Control Unit** count rule, §6) |
 
 **Every one of these writes is `Write`, never `WriteAndWait`.** With no per-pixel record the palette has
@@ -223,6 +223,25 @@ them adds a data-bus-lane dependency and a "stopped" state that nothing in the s
 > case, so only the bus answered the idle image. `$FF820A`'s word write uses the high byte and a word
 > read composes `$A5FF` (low lane `$FF`), while its read-back OR of unused bits 2–7 (`Video_Sync_ReadByte`,
 > `hatari/src/video.c:5270`) remains a named divergence. Mapped in design/system-control-unit.md §18.
+
+> **Decisions 4 and 5 — 2026-12-15 (#350).** The owner ruled the two remaining Video width/lane
+> questions on the recommended choices:
+> - **Decision 4 (`$FF8260/61` read-back).** The mode pair stores the full latched byte, but a read-back
+>   masks to bits 0–1 (`& 0x03`): Hatari STE `Video_Res_ReadByte` does the same
+>   (`hatari/src/video.c:5310–5327`), and only bits 1–0 select `Raster`/`Mode`; a word read composes
+>   both masked lanes (`$FF` in `8260`/`$FE` in `8261` reads `$0302`). The scroll pair `$FF8264/65`
+>   is unchanged. **Uncertainty kept:** the latch may be narrower than the stored byte on silicon
+>   (not probed), and **not ruled**: `$FF820A`'s unused read bits 2–7 still return stored low where
+>   the oracles force high, and `$FF8262/63` remain modelled latches where Hatari STE voids them —
+>   both remain named divergences.
+> - **Decision 5 (palette read-back).** The 1040STE palette is 12 bits; `RegisterPalette` now masks
+>   storage, journal and read-back to `$0FFF` after the SCU's byte duplication (`$07` → `$0707`,
+>   `$A5A5` → `$05A5`, byte `$FF` → `$0FFF`). Hatari masks STE writes/reads to `$FFF`
+>   (`hatari/src/video.c:5402–5426`; ST `$777`); the paint already used 12 bits. **Uncertainty kept:**
+>   no die-level probe; ST's 9-bit view is not modelled. The old 16-bit latch was why the timing
+>   raster used `StepWord() = step * 0x0101`; it now generates distinct 12-bit words
+>   (`CheckPalette.StepWord`). The full rulings and their evidence are in
+>   `design/system-control-unit.md` §19.
 
 ## 5. The virtual screen
 

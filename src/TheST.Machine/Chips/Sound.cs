@@ -532,8 +532,16 @@ public sealed class Sound : Chip
 
         if (!isWrite)
         {
+            // #350 decision 3 (2026-12-15): the data port floats $FF on a read. Both oracles
+            // agree (Hatari `PSG_ff880x_ReadByte`, psg.c:531–535, returns $FF for $FF8802/03;
+            // Steem's case 0x88 answers only when `!(ad_byte & BIT_1)`, ior.cpp:437–467), while
+            // the selected-register read-back at $FF8800 above is kept because EmuTOS's Giaccess
+            // and port-A shadow read $FF8800 back (bios/sound.c:101–106, bios/floppy.c:1411–1412)
+            // and Hatari models that at psg.c:510–514. Uncertain: the datasheet's read mode names
+            // the data port, so the two oracles' $FF at $FF8802 is accepted as family bus law
+            // rather than a die measurement; $FF8802/03 share this float, $FF8801/03 odd aliases.
             Reads++;
-            return _r[_selected];
+            return 0xFF;
         }
 
         Writes++;

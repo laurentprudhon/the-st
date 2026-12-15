@@ -249,15 +249,18 @@ and ownership reduces to "who owns the computation".
 > system control unit answers the counter and performs the burst's eight word cycles. The virtual chip
 > `Disk` owns both halves as one address space — that is the partition's convenience, not a pin.
 
-> **Note — 2026-12-15 (#340): U300's word-only width is an open divergence.** `$FF8604`/`$FF8606` are
-> `SIZE_WORD` rows in Hatari (`ioMemTabST.c:74–75`, `ioMemTabSTE.c:126–127`), and Steem's `case 0x86`
-> requires the word mask before its FDC/DMA decode (`ior.cpp:280–287`) and faults a byte access to them.
-> Our `SystemControlUnit.AccessShifterOrDma` forwards the normalized low-lane byte to `Disk.Register`
-> for these addresses, and the disk rows deliberately use byte stores (the die study leaves U300 with
-> `D0–D15` and `A1` only, no byte strobes). The sweep named the disagreement rather than changing either
-> side; it is carried as a residual divergence in `check-io-widths` and the #340 record (design/
-> system-control-unit.md §18.2). Layer split: `Disk.ReadRegister`/`Register` is layer 1 (it sees an index
-> and a byte), the SCU decode is layer 2 (it routes the address and would apply any width rule).
+> **Ruled — 2026-12-15 (#350 decision 1): U300 is word-only.** A byte access to `$FF8604`/`$FF8606`
+> (and their `A1` aliases `$FF8608`/`$FF860A`/`$FF860C`/`$FF860E`) now raises `BERR` at the SCU decode
+> before `Disk.Register`; a word cycle is the only valid access. Evidence: Hatari's `SIZE_WORD` rows
+> (`ioMemTabST.c:74–75`, `ioMemTabSTE.c:126–127`) and its FDC/DMA handlers' explicit `M68000_BusError` on
+> `SIZE_BYTE` (`fdc.c:4737–4742`, `4824–4829`, `4986–4991`, `5036–5041`); Steem `ior.cpp:286–288` requires
+> the word mask; the study's §4.6/§5.8 records the byte-access bus error as documented; EmuTOS uses word
+> accesses (`bios/floppy.c:1597–1608`). **Uncertainty kept:** U300's 40-pin symbol has `D0–D15` and `A1`
+> only, no byte strobes and no `BERR` pin, so the chip cannot tell byte from word itself — the fault is
+> assumed to be U400's decode, not a measured silicon fact (no decap/scope). The model's layer 1
+> (`Disk.ReadRegister`/`Register`) still takes a byte/index; the width rule lives in layer 2
+> (`SystemControlUnit.AccessShifterOrDma`), and the disk harness rows now use word stores. Full ruling
+> and the other four decisions: `design/system-control-unit.md` §19.
 
 ### 4.7 The double strobe — Atari's anomaly, modelled (#95, 2026-12-09)
 
