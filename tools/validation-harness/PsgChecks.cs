@@ -74,14 +74,14 @@ internal static class PsgChecks
 
     static void TheRegisterFile()
     {
-        Console.WriteLine("the register file — `$FF8800` selects, `$FF8802` reads and writes it, and the select is held");
+        Console.WriteLine("the register file — `$FF8800` selects and reads it, `$FF8802` writes it, and a data-port read floats `$FF`");
 
         var bench = new Bench();
         bench.Register(100, 0x00, 0x55);      // R0 = $55
         bench.Register(150, 0x0F, 0x3A);      // the select reaches R15
         bench.Register(200, 0x0F, 0xC3);      // a second data write, no new select: still R15
-        bench.Read(300, Data);                // the readback
-        bench.Read(400, Select);              // and a read in address mode
+        bench.Read(300, Data);                // #350 decision 3: the data port reads $FF
+        bench.Read(400, Select);              // and a read in address mode answers R15
         bench.RunTo(600);
 
         Check(bench.Psg.Psg(0) == 0x55 && bench.Psg.Psg(0x0F) == 0xC3,
@@ -92,14 +92,14 @@ internal static class PsgChecks
             "the select is held across accesses — two data writes with one select both land on R15, and R0 is untouched",
             $"selected = {bench.Psg.SelectedRegister} after both writes, R0 = ${bench.Psg.Psg(0):X2}");
 
-        Check(bench.Answer(0) == 0xC3,
-            "a data read answers the selected register — the byte software wrote",
-            $"$FF8802 answered ${bench.Answer(0):X2} after $C3 was written to R15");
+        Check(bench.Answer(0) == 0xFF && bench.Psg.SelectedRegister == 0x0F,
+            "a data read ($FF8802) floats $FF — not the selected register (#350 decision 3; Hatari psg.c:531–535, Steem ior.cpp:437–467)",
+            $"$FF8802 answered ${bench.Answer(0):X2} after $C3 was written to R15 (wanted $FF)");
 
         Check(bench.Answer(1) == 0xC3 && bench.Psg.SelectedRegister == 0x0F,
-            "and a read in address mode answers the selected register too — EmuTOS's port shadow reads `$FF8800` back after selecting",
+            "and a read in address mode answers the selected register — EmuTOS's port shadow reads `$FF8800` back after selecting",
             $"$FF8800 answered ${bench.Answer(1):X2} (R15 = $C3), selected still {bench.Psg.SelectedRegister} " +
-            "(`bios/floppy.c:1411-1412`: `PSG->control = PORT_A; old_a = PSG->control;`)");
+            "(`bios/floppy.c:1411-1412`: `PSG->control = PORT_A; old_a = PSG->control;`; Hatari psg.c:510–514)");
         Console.WriteLine();
     }
 

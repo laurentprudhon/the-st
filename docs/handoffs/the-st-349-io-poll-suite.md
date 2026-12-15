@@ -7,9 +7,15 @@ turns into rows; §1/§8 the bus and two-layer law.
 
 **In it:** #349 — one Debug-only, table-driven **polled-status suite** through `Machine`/the CPU bus, grading the
 busy-wait loops of the blitter, FDC/DMA, MFP, ACIA keyboard/MIDI, STE sound DMA, video counter and the absent
-SCC. **Named, not in it:** #348 (the table-driven bus-boundary width/lane suite), #350 (five open width/lane
-rulings), #341 (video base/counter roles), #342–#344 (STX), #331–#335, the corpus. Do not change a device's
+SCC. **Named, not in it:** #348 (the table-driven bus-boundary width/lane suite), #341 (video base/counter roles —
+landed in `73042fb`), #342–#344 (STX), #331–#335, the corpus. Do not change a device's
 behaviour inside this ticket: a red row that names a real machine defect is a finding for its own ticket/record.
+
+> **Updated after #350 (2026-12-15).** The five width/lane rulings have landed:
+> `docs/handoffs/the-st-350-after-width-rulings.md`, design law `design/system-control-unit.md` §19.
+> Relevant to the poll rows: U300 `$FF8604/06` is **word-only** (byte access now bus-errors; use word
+> cycles), PSG `$FF8802` reads float `$FF` while `$FF8800` still answers the selected register, palette
+> is 12-bit, and `$FF8260/61` read back masked to bits 0–1. `check-io-widths` has 4 residual notes.
 
 ## 0. The one thing first — copy-paste, one block, env inside it
 
@@ -45,7 +51,7 @@ ls /opt/data/the-st/hatari/src/ioMem.c /opt/data/the-st/hatari/src/ioMemTabST.c 
 
 **#349** — <https://github.com/laurentprudhon/the-st/issues/349>. Table-driven polled-status rows; starts from
 the #340 record §4 table. **Alternative if the owner wants the address matrix first:** #348 (the bus-boundary
-suite) is independent; #349 can run parallel in its own worktree provided the two checks do not edit the same
+suite) is independent; #350's rulings are already landed; #349 can run parallel in its own worktree provided the two checks do not edit the same
 harness source file (e.g. keep `IoPollChecks.cs` separate from `IoWidthChecks.cs`).
 
 ## 2. What the tree hands you

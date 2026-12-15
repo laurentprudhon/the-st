@@ -48,6 +48,8 @@ internal static class IoWidthChecks
         TheShifterBytePairs();
         ThePsgPair();
         TheAciaPair();
+        TheU300Width();
+        ThePaletteWidth();
         TheNamedDivergences();
 
         Console.WriteLine();
@@ -299,6 +301,23 @@ internal static class IoWidthChecks
             $"8260=${modeAnswers[0]:X4} (wanted 01), 8261=${modeAnswers[1]:X4} (wanted 01), " +
             $"word=${modeAnswers[2]:X4} (wanted 0101)");
 
+        // #350 decision 4: the pair stores the full byte, but a read-back masks to bits 0–1
+        // (Hatari STE Video_Res_ReadByte, video.c:5310–5327). A word read composes both masks.
+        var masked = new BusBench();
+        masked.Write(1_000, 0xFF8260, 0xFF, bytes: true);
+        masked.Read(1_400, 0xFF8260, bytes: true);   // $FF & $03 = $03
+        masked.Write(1_800, 0xFF8261, 0xFE, bytes: true);
+        masked.Read(2_200, 0xFF8261, bytes: true);   // $FE & $03 = $02
+        masked.Read(2_600, 0xFF8260);                // word = $0302
+        masked.RunTo(3_200);
+
+        var maskedAnswers = masked.Driver.Answers;
+        Check(maskedAnswers.Count == 3 && maskedAnswers[0] == 0x0003 && maskedAnswers[1] == 0x0002
+              && maskedAnswers[2] == 0x0302,
+            "the mode pair reads back masked to bits 0–1, and a word composes both masked lanes (#350 decision 4)",
+            $"8260=${maskedAnswers[0]:X4} (wanted 03 from FF), 8261=${maskedAnswers[1]:X4} (wanted 02 from FE), " +
+            $"word=${maskedAnswers[2]:X4} (wanted 0302; storage keeps the full byte, read-back masks)");
+
         var scroll = new BusBench();
         scroll.Write(1_000, 0xFF8264, 0x0507);       // scroll pair: 8264 ← $05, 8265 ← $07 (prefetch)
         scroll.Read(1_400, 0xFF8264, bytes: true);
@@ -331,16 +350,21 @@ internal static class IoWidthChecks
         bench.Read(3_400, 0xFF8800, bytes: true);          // selected register R7 = $22
         bench.Read(3_800, 0xFF8800);                       // word: R7 above, floating $FF below
         bench.Write(4_200, 0xFF8802, 0x3400);              // word data: high $34 to the selected R7
-        bench.Read(4_600, 0xFF8802, bytes: true);
-        bench.RunTo(5_200);
+        bench.Read(4_600, 0xFF8802, bytes: true);          // #350 decision 3: data-port read floats $FF
+        bench.Read(5_000, 0xFF8802);                       // word: both lanes float $FFFF
+        bench.Read(5_400, 0xFF8800, bytes: true);          // selected-register read-back stays at $FF8800
+        bench.RunTo(6_000);
 
         var answers = bench.Driver.Answers;
-        Check(answers.Count == 3 && answers[0] == 0x0022 && answers[1] == 0x22FF,
+        Check(answers.Count == 5 && answers[0] == 0x0022 && answers[1] == 0x22FF,
             "a word write at $FF8800 selects with its high byte — R7 ($22), not R0 ($11); word read hosts it",
             $"byte $FF8800=${answers[0]:X4} (wanted $22), word=${answers[1]:X4} (wanted $22FF)");
-        Check(answers[2] == 0x0034,
-            "a word write at $FF8802 writes the selected register with its high byte ($34, not $00)",
-            $"selected register read back ${answers[2]:X4} (wanted $34)");
+        Check(answers[2] == 0x00FF && answers[3] == 0xFFFF,
+            "a data-port read at $FF8802 floats $FF on a byte and $FFFF on a word (#350 decision 3; both oracles agree)",
+            $"byte $FF8802=${answers[2]:X4} (wanted $00FF), word=${answers[3]:X4} (wanted $FFFF; Hatari psg.c:531–535, Steem ior.cpp:437–467)");
+        Check(answers[4] == 0x0034,
+            "a word write at $FF8802 wrote the selected R7 ($34), and $FF8800 still answers it — the ROM-backed read-back",
+            $"selected register read at $FF8800=${answers[4]:X4} (wanted $34)");
         Check(bench.Machine.SystemControlUnit.BusFaults == 0,
             "the PSG pair answers with no bus fault",
             $"{bench.Machine.SystemControlUnit.BusFaults} fault(s)");
@@ -373,34 +397,88 @@ internal static class IoWidthChecks
         Console.WriteLine();
     }
 
-    // ---- 9. the residual disagreements, named ------------------------------------------------
+    // ---- 9. U300's word-only width (#350 decision 1) -----------------------------------------
+
+    static void TheU300Width()
+    {
+        Console.WriteLine("9. U300 — byte accesses to $FF8604/06 and A1 aliases fault; word accesses answer (#350 decision 1)");
+
+        var bench = new BusBench();
+        uint[] wordOnly = [0xFF8604, 0xFF8606, 0xFF8608, 0xFF860A, 0xFF860C, 0xFF860E];
+        long at = 1_000;
+        foreach (uint address in wordOnly)
+        {
+            bench.Write(at, address, 0x0005, bytes: true);   // byte write: BERR, no store
+            at += 400;
+        }
+
+        bench.Write(at, 0xFF8606, 0x0002);                   // word write: mode reaches FDC track register (CA1)
+        at += 400;
+        bench.Write(at, 0xFF8604, 0x0005);                   // word write: accepted, track ← 5
+        at += 2_000;                                         // past the FDC's 32 µs re-access guard
+        bench.Read(at, 0xFF8604);                            // word read: accepted, answers the track register
+        at += 400;
+        bench.RunTo(at + 600);
+
+        var answers = bench.Driver.Answers;
+        Check(bench.Machine.SystemControlUnit.BusFaults == 6,
+            "a byte write at each U300 register/alias faults — the word-only decode (#350 decision 1)",
+            $"{bench.Machine.SystemControlUnit.BusFaults} fault(s) for 6 byte writes; " +
+            "Hatari SIZE_WORD + FDC_Dma/FDC_DiskController handlers, Steem ior.cpp:286–288; " +
+            "die study: U300 has D0–D15/A1 only, no strobes/BERR pin, so U400 is assumed to fault");
+        Check(answers.Count == 1 && answers[0] == 0x0005 && bench.Machine.Disk.LastWindow == 0x0005,
+            "the same registers answer a word cycle — one word write/read at $FF8604 lands and returns $0005",
+            $"word read=${(answers.Count == 1 ? answers[0] : 0):X4} (wanted $0005), " +
+            $"window=${bench.Machine.Disk.LastWindow:X4}");
+        Console.WriteLine();
+    }
+
+    // ---- 10. the palette's 12-bit latch (#350 decision 5) ------------------------------------
+
+    static void ThePaletteWidth()
+    {
+        Console.WriteLine("10. Palette — 12-bit STE latch: storage and read-back mask to $0FFF (#350 decision 5)");
+
+        var bench = new BusBench();
+        bench.Write(1_000, 0xFF8240, 0xA5A5);          // high nibble dropped -> $05A5
+        bench.Read(1_400, 0xFF8240);
+        bench.Write(1_800, 0xFF8240, 0xFF, bytes: true); // byte duplicates to $FFFF -> $0FFF
+        bench.Read(2_200, 0xFF8240);
+        bench.Write(2_600, 0xFF8242, 0x0123);          // a 12-bit value stays untouched
+        bench.Read(3_000, 0xFF8242);
+        bench.RunTo(3_600);
+
+        var answers = bench.Driver.Answers;
+        Check(answers.Count == 3 && answers[0] == 0x05A5 && answers[1] == 0x0FFF && answers[2] == 0x0123,
+            "palette writes mask to 12 bits and read back masked — $A5A5 -> $05A5, byte $FF -> $0FFF",
+            $"$FF8240=${answers[0]:X4} (wanted $05A5), byte $FF -> $FF8240=${answers[1]:X4} (wanted $0FFF), " +
+            $"$FF8242=${answers[2]:X4} (wanted $0123); Hatari video.c:5402–5426 masks STE writes, paint used 12 bits");
+        Check(bench.Machine.Video.RegisterPalette(bench.Machine.Video.Clock, 0, 0, false) == 0x0FFF,
+            "the chip's own palette latch holds the masked value, not the full 16-bit word",
+            $"palette[0] = ${bench.Machine.Video.RegisterPalette(bench.Machine.Video.Clock, 0, 0, false):X4}");
+        Console.WriteLine();
+    }
+
+    // ---- 11. the residual disagreements, named ----------------------------------------------
 
     static void TheNamedDivergences()
     {
-        Console.WriteLine("9. the table diff's residual disagreements — our law stands, the oracles are named");
+        Console.WriteLine("11. the table diff's residual disagreements — our ruled law stands, the oracles are named");
 
-        Note("$FF8205/07/09: our die study draws RVIDBHL at $FF8205 and the counter pair at $FF8207/09 (HasReadNet); " +
-             "both oracles put the STE's screen base low at $FF820D and a writable video pointer at $FF8205/07/09. " +
-             "The block's read net stands; the bus row above proves 8207/09 reach the counter.");
         Note("$FF820A read: our stored byte reads back as written; Hatari/Steem OR bits 2–7 to 1 (the unused bits read high). " +
-             "The model stores the sync bit and ignores interlace by ruling (design/video.md, 2026-11-21).");
-        Note("$FF820B/$FF8262–63/$FF8266–7F: our block leaves the idle image $FF at no-read-net addresses; Hatari STE's " +
-             "IoMem_VoidRead_00 answers $00. Not changed: the idle image is #133's declared block law.");
-        Note("$FF8260/61 read: the model returns the latched byte; Hatari STE masks to bits 0–1. $FF8262/63 are modelled " +
-             "Shifter latches where the oracle voids them.");
-        Note("$FF8604/06 (and A1 aliases 08/0A/0C/0E): our decode accepts a byte access through the CPU's normalized low " +
-             "lane; both oracles bus-error byte accesses to the word-only U300 registers. The die study leaves U300 " +
-             "without data strobes (D0–D15, A1 only), and the existing disk rows use byte stores; not changed here.");
+             "#350 decision 4 masked $FF8260/61 only; the sync byte remains a named divergence. The model stores the sync bit " +
+             "and ignores interlace by ruling (design/video.md, 2026-11-21).");
+        Note("$FF820B/$FF8266–7F idle image: #350 decision 2 kept the single global $FF no-read-net law (#133); Hatari STE's " +
+             "IoMem_VoidRead_00 answers $00 there and at $FF8262–63. The oracles disagree (Hatari general void is $FF, Steem " +
+             "defaults $FFFF/STE unused mix $00/$FE) and the drawings give these addresses no read net. $FF8262/63 are " +
+             "modelled Shifter latches where Hatari voids them — still named, not ruled.");
         Note("$FF8801/03 and $FFFC01/03/05/07: the model mirrors the port/ACIA one byte above (design/input-path.md §2, " +
-             "check-acia's alias), while both oracles treat the odd byte as void. Recorded, not changed.");
-        Note("$FF8802 read returns the selected PSG register in the model (design/sound-path.md §3); Hatari/Steem return $FF " +
-             "at the data port. $FF8900's byte-as-SCNTL convenience is the same family.");
+             "check-acia's alias), while both oracles treat the odd byte as void. #350 decision 3 fixed the $FF8802 READ " +
+             "to $FF; the odd-alias mirror remains a named divergence. $FF8900's byte-as-SCNTL convenience is the same family.");
         Note("$FF9000 (word void), $FF9204–$FF9210 gaps, $FFFA30–3F mirror and $FFFC21–3F RTC: our decode answers the " +
              "port block's whole window with idle, mirrors the MFP block at $FFFA30, and faults the machine's absent RTC; " +
              "Hatari STE voids $FF9000/RTC and lists only the port addresses (Steem joy.c returns Illegal for gaps). " +
              "Each is a model choice recorded in design; none is in the corpus's boot path.");
-        Note("Palette read-back: the model stores the full 16-bit word ($FF8240 readback $A5A5); Hatari masks STE writes to " +
-             "12 bits ($FFF). The paint uses 12 bits (design/video.md §4); recorded for the next palette ticket.");
         Console.WriteLine();
     }
 

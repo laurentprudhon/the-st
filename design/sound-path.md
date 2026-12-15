@@ -240,9 +240,10 @@ corrected in §9).
 ### 3.4 Reset and readback
 
 `XRESET` clears the register file; the ports come up as inputs with pull-ups, so they read `$FF` and
-no drive is selected. A data-port read answers the selected register; the select is held until the
-next address, and a write to `$FF8800` changes only the select. The select cannot be read back — the
-part has no register for it.
+no drive is selected. A data-port **write** changes the selected register; since #350 decision 3 a
+data-port **read** (`$FF8802`) floats `$FF`, while a read at `$FF8800` answers the selected register
+(the ROM-backed read-back). The select is held until the next address, and a write to `$FF8800`
+changes only the select. The select cannot be read back — the part has no register for it.
 
 > **Added — 2026-12-03 (#157, the build).** The build takes this section's cleared state as a
 > **declared seed, not a datasheet fact**: the part has a `RESET` pin and no source says which latches
@@ -284,10 +285,17 @@ part has no register for it.
 > byte, so word `$FF8800`/`$FF8802` wrote the wrong register. Oracles: Hatari `ioMemTabST.c:80–83` /
 > `ioMemTabSTE.c:137–140` list all four as `SIZE_BYTE`, and `PSG_ff8801_WriteByte` guards on
 > `nIoMemAccessSize == SIZE_BYTE` (`hatari/src/psg.c:577–579`); Steem `ior.cpp:51` builds the word and
-> `:71`/`:1094` pick the strobes/lane, `iow.cpp:1832` duplicates a byte into both halves. Reading the
-> selected register at `$FF8802` remains this model's design choice where the oracles answer `$FF`.
-> `Sound` is layer 1; `SystemControlUnit.AccessIo`'s PSG branch is layer 2 — see
-> design/system-control-unit.md §18.
+> `:71`/`:1094` pick the strobes/lane, `iow.cpp:1832` duplicates a byte into both halves. **#350 decision 3
+> (2026-12-15)**: a data-port **read** at `$FF8802` (and its data-port aliases) now floats `$FF`, a word
+> read composes `$FFFF`, and the selected-register read-back stays at `$FF8800` because EmuTOS's
+> `Giaccess`/port-A shadow reads it there (`bios/sound.c:101–106`, `bios/floppy.c:1411–1412`) and
+> Hatari models that (`psg.c:510–514`). Both oracles float `$FF8802`: Hatari `PSG_ff880x_ReadByte`
+> returns `$FF` (`psg.c:531–535`), Steem answers only when `!(ad_byte & BIT_1)` (`ior.cpp:437–467`).
+> **Uncertainty kept:** the datasheet's read mode names the data port, so the `$FF` at `$FF8802` is a
+> ruled family bus law, not a die measurement; the part has not been probed. The odd aliases and
+> `$FF8900`'s byte-as-SCNTL convenience remain named divergences.
+> `Sound` is layer 1; `SystemControlUnit`'s PSG branch is layer 2 — see
+> design/system-control-unit.md §18 and §19.
 
 ## 4. The requester — the sample clock, the FIFO and the byte split
 

@@ -8,10 +8,16 @@ Host the laptop (12th Gen Intel i7-12700H × 20). Number in this file was re-tak
 law now in code/design, §9 shape gate).
 
 **In it:** #348 — the one **table-driven bus-boundary suite** over the whole I/O page, the two-layer structural
-invariants and the divergence registry as data. **Named, not in it:** #341 (video base/counter roles), #349 (the
-separate polled-status suite), #350 (the five owner rulings from the #340 record §2.3), #342–#344 (STX fidelity), #331–#335
-and the corpus. **Do not decide #350's five disagreements inside this ticket**: rows assert the current design law
-and name the divergence until the owner rules.
+invariants and the divergence registry as data. **Named, not in it:** #341 (video base/counter roles — landed in `73042fb`), #349 (the
+separate polled-status suite), #342–#344 (STX fidelity), #331–#335 and the corpus.
+
+> **Updated after #350 (2026-12-15).** The five width/lane rulings have landed: record
+> `docs/handoffs/the-st-350-after-width-rulings.md`, design law `design/system-control-unit.md` §19.
+> U300 is word-only (byte access faults), the idle image stays global `$FF`, PSG `$FF8802` reads float
+> `$FF` while `$FF8800` keeps the selected register, `$FF8260/61` read back masked to bits 0–1, and the
+> palette stores/reads back 12 bits. `check-io-widths` now reports **4 named divergences** (nine before:
+> #341 removed the role note, #350 settled four). Build the new suite against those laws; the older
+> “five open rulings / 9 notes” phrases below are historical context and are superseded by this block.
 
 ## 0. The one thing first — copy-paste, one block, env inside it
 
@@ -28,7 +34,7 @@ mkdir -p "$TMPDIR"
 dotnet build tools/validation-harness -c Debug
 H=tools/validation-harness/bin/Debug/net11.0/validation-harness.dll
 
-dotnet $H check-io-widths | tail -1    # io-widths PASS — 9 named divergence(s), the table and the bus rows agree with the oracles
+dotnet $H check-io-widths | tail -1    # io-widths PASS — 4 named divergence(s), the table and the bus rows agree with the oracles
 dotnet $H check-scu-registers | tail -1 # scu-registers PASS — the block's nets, and no counted gap left
 dotnet $H check-bus | tail -1          # bus PASS
 dotnet $H check-ste-identity | tail -1 # ste-identity PASS — $FF8901 answers and $FF8941 faults, so `has_microwire` is 1 and TOS opens the LMC1992 itself; the eleven bytes with a read net answer — and `$FF8900`'s word with them — and every byte of $FF8900-$FF89FF outside those spans is a bus error
@@ -59,9 +65,10 @@ the same check file if both land, so pick #348 first when the goal is address co
   already asserts those counts and the canonical blitter/MFP/FDC/sound/Shifter/Steem rows — keep those assertions.
 - `tools/validation-harness/IoWidthChecks.cs` — the existing suite: sections 1 the table provenance, 2 the
   blitter pair (known-correct encoding proof), 3 MFP word lane, 4 video counter pair, 5 SCU block word lanes, 6
-  Shifter pairs, 7 PSG pair, 8 ACIA pair, 9 `TheNamedDivergences()` (9 `note`s printed; no failures). It is
-  `internal static` and registered in `Program.cs:143` (`case "check-io-widths":` Debug only) and
-  `scripts/validate.sh:387`; it currently reports **24 `ok`, 0 FAIL, 9 `note`** on `ee9e126`.
+  Shifter pairs, 7 PSG pair, 8 ACIA pair, 9 U300 width (#350), 10 palette width (#350), 11
+  `TheNamedDivergences()` (4 `note`s printed; no failures). It is `internal static` and registered in
+  `Program.cs:143` (`case "check-io-widths":` Debug only) and `scripts/validate.sh:387`; it reports
+  **PASS — 30 `ok`, 0 FAIL, 4 `note`** on the #350 tip.
 - `src/TheST.Machine/Chips/SystemControlUnit.cs` — the bus law comment before `PerformBusCycle` (the cycle
   mapping, low-lane normalization, two-layer warning, oracle line index), then `Access`/`AccessIo`/
   `AccessShifterOrDma`/`AccessSoundChannel`/`LaneByte` and the address branches: `$FF8A00–3F` blitter,
@@ -98,14 +105,14 @@ the same check file if both land, so pick #348 first when the goal is address co
 2. **The divergence registry as data.** Move `TheNamedDivergences()`' 9 comment-notes into
    `tools/validation-harness/io-widths-divergences.tsv` (or `.json`) with one row per disagreement: address set,
    our law, oracle source/line, and pointer (`#341` / `#350` / design section). The check asserts **derived set ==
-   recorded set** and a pinned count (9 on `ee9e126`), so deleting a note or adding an unrecorded disagreement
-   fails. The five open rulings of the #340 record §2.3 are rows in this file pointing at **#350**; the suite asserts the
-   current law and names them until the owner rules. The two-layer rule says a fact a check's comment carries
+   recorded set** and a pinned count (4 after #350), so deleting a note or adding an unrecorded disagreement
+   fails. The #350 rulings are asserted as decided laws; the four residual disagreements of the #340 record §2.3
+   are rows in this file. The two-layer rule says a fact a check's comment carries
    belongs in data.
 3. **Table-driven bus rows for the remaining blocks** (each through `Machine`, not a chip method):
-   - **FDC/DMA `$FF8604–$FF860E`** — word registers `$FF8604`/`$FF8606` + A1 aliases `08/0A/0C/0E`, byte
-     counter `$FF8609/0B/0D`; byte/word/dropped-write/fault expectations from `ioMemTabST/STE.c:74–75,126–127`
-     and the table; assert the known U300 byte-access divergence as a registry row (do not change it, #350).
+   - **FDC/DMA `$FF8604–$FF860E`** — word registers `$FF8604`/`$FF8606` + A1 aliases `08/0A/0C/0E` are
+     **word-only** (#350 decision 1: byte access faults, word works); byte counter `$FF8609/0B/0D`;
+     byte/word/dropped-write/fault expectations from `ioMemTabST/STE.c:74–75,126–127` and the table.
    - **Sound/Microwire `$FF8900–$FF89FF`** — `$FF8900` SIZE_WORD and `$FF8901` byte, frame base/top bytes,
      counter triple read-only bytes, `$FF8920/21` SAMPMOD, `$FF8922/24` Microwire words; also every byte of the
      page outside the eleven read nets must fault a **read** and answer/ignore a store per the existing
@@ -114,7 +121,8 @@ the same check file if both land, so pick #348 first when the goal is address co
      `check-controllers` and Hatari `joy.c`), pad bytes `$FF9211/13/15/17`, pen bytes `$FF9220/22`; assert our
      empty-port answer/idle and named oracle gaps from the table.
    - **Palette/Shifter `$FF8240–$FF8265`** — palette words byte/word lane behavior, Shifter pairs (existing rows);
-     include `$FF8260`/`61` mask and palette read-back as **recorded divergences** pointing at #350, not fixes.
+     assert #350 decisions 4/5: `$FF8260`/`61` read-back masked to bits 0–1 (storage full), palette storage/read-back
+     masked to 12 bits (byte duplication before the mask).
    - **Absent devices/edges** — `$FF9000` void, `$FFFA30–3F` MFP mirror, `$FFFC21–3F` absent RTC, SCC
      `$FF8C81/83/85/87` (MegaSTE/TT only): assert our fault/idle/mirror law and the registry entry for each
      oracle difference; do not see them as a reason to change a chip.
@@ -132,8 +140,8 @@ ablated route, the `Machine` bus answers in the new rows, and the bar in §4.
 `origin/main` at `ee9e126`: colour `6ab59f69… / ba2b2d98…`, desktop 864, `38 154.8` pops; mono
 `a7714bb5… / 1fd9b6fd…`, desktop 929, `41 216.5` pops (read `scripts/cpu-shape-check.sh`'s `EXPECT_*` on the tip
 before quoting; those constants are the authority). A harness-only ticket **passes by not moving the machine**:
-the pair, desktop frame and corpus stay identical against `ee9e126`; `check-io-widths` stays 24 ok/9 notes until
-your new rows are added, then quote the actual printed count. Run `scripts/validate.sh` with your ticket's
+the pair, desktop frame and corpus stay identical against the tip; `check-io-widths` stays PASS with 4 named
+notes until your new rows are added, then quote the actual printed count. Run `scripts/validate.sh` with your ticket's
 `TMPDIR`; run `scripts/cpu-shape-check.sh ee9e126` only if the owner asks for the shape gate on the merged tree
 (the folds/corpus/interface rows must pass; G8 may be the ambient host reading — quote both sides, never assume).
 
@@ -146,9 +154,10 @@ your new rows are added, then quote the actual printed count. Run `scripts/valid
 2. **Never grade the chip's contract as the bus.** `HasReadNet`/`ReadRegister`/`Register(...)` cannot see width
    or lane and cannot see a missing route. Every new assertion crosses `Machine`; `check-scu-registers` stays
    the layer-1 row.
-3. **The oracle is a case, the die study is the law.** Where they disagree (U300 byte access, STE `VoidRead_00`
-   holes, PSG `$FF8802`, `$FF8260` mask, palette 12-bit, odd PSG/ACIA mirrors, `$FF9000`/RTC gaps) the row holds
-   our law and registers the divergence; do not quietly "fix" an oracle disagreement in this ticket.
+3. **The oracle is a case, the die study is the law.** The five #350 rulings are decided (U300 word-only byte
+   fault, global `$FF` idle image, PSG `$FF8802` read floats `$FF`, `$FF8260/61` read-back mask, palette 12-bit);
+   the remaining oracle disagreements (odd PSG/ACIA mirrors, `$FF820A` unused bits, `$FF820B`/`$FF8262–63`/
+   `$FF8266–7F`, `$FF9000`/RTC gaps) stay rows in the registry, not quiet "fixes".
 4. **The merged tree already has a duplicated-case scar.** #339 added `$FF8207/$FF8209` inside the grouped
    `$FF8201..0F` case; #340 added separate cases; `ee9e126` dropped #340's duplicate. Do not re-add a separate
    case for those two; a word cycle in `$FF8000–$FF823F` is handled by `AccessShifterOrDma`'s early
@@ -158,9 +167,8 @@ your new rows are added, then quote the actual printed count. Run `scripts/valid
    list in C# goes stale the moment a register is added.
 6. **Do not touch `scripts/validate.sh` while a gate is running**, and build Release for any gate; keep
    `#if DEBUG` around `BusBench`/`WorkloadDriver` checks so Release compiles.
-7. **Do not reuse #350's five decisions.** Read #350's table and the #340 record §2.3 first; if the owner has
-   ruled by the time you start, turn that ruling into a red-first slice and a registry update only after its
-   own word is in the issue.
+7. **#350's five decisions are landed.** Read `the-st-350-after-width-rulings.md` and design §19; encode the
+   ruled laws and the four residual notes. Do not reopen a ruling or "fix" an oracle difference inside #348.
 
 ## 6. Reading list
 

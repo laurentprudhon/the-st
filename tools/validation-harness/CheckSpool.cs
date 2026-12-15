@@ -639,13 +639,13 @@ internal static class SpoolChecks
             .MoveB(0x08, 0xFF8609)
             .MoveW(0x0100, 0xFF8606)                          // FDCS, and the write direction
             .MoveW(0x0110, 0xFF8606)                          // the sector count register
-            .MoveB(0x01, 0xFF8604)                            // one sector
+            .MoveW(0x01, 0xFF8604)                            // one sector
             .MoveW(0x0102, 0xFF8606)                          // the FDC's track register
-            .MoveB(0x00, 0xFF8604)
+            .MoveW(0x00, 0xFF8604)
             .MoveW(0x0104, 0xFF8606)                          // the FDC's sector register
-            .MoveB(0x01, 0xFF8604)                            // sector 1
+            .MoveW(0x01, 0xFF8604)                            // sector 1
             .MoveW(0x0100, 0xFF8606)                          // the command register
-            .MoveB(0xA0, 0xFF8604)                            // Write Sector, 6-revolution spin-up
+            .MoveW(0xA0, 0xFF8604)                            // Write Sector, 6-revolution spin-up
             .Stop();
 
     static byte[] WritingPattern()

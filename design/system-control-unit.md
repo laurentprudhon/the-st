@@ -601,12 +601,14 @@ SKEW) and #340's twelve parent failures were errors at this seam, not in the chi
   `iow.cpp:63` derives write strobes and `:1832` `io_write_b` duplicates a byte into both halves
   (`udb.d8[LO]=udb.d8[HI]=io_src_b`). `device_map.h` is the per-address width list transcribed in
   `tools/validation-harness/io-widths-oracles.tsv` (463 rows with source lines).
-- **Where an oracle is coarser than the die, the model stands and the row names the divergence.** Hatari's
-  void handler answers `$00` where our idle image is `$FF`; Steem faults a byte access to U300's word-only
-  `$FF8604/06` where our decode accepts it through the normalized low lane; both oracles return `$FF` at
-  a PSG data-port read where our model returns the selected register; Hatari masks `$FF8260` read-back to
-  bits 0–1 and `$FF8260/61`/`$FF8264/65` remain our latched bytes. Full list and counts: #340's record §2.3,
-  and the `note` lines of `check-io-widths` (9 named divergences).
+- **Where an oracle is coarser than the die, the model stands and the row names the divergence.**
+  #340 left nine named notes; **#350's five width/lane rulings (2026-12-15, owner) settled five**:
+  U300 byte access now faults (decision 1), PSG `$FF8802` reads float `$FF` while `$FF8800` keeps the
+  selected-register read-back (decision 3), `$FF8260/61` read back masked to bits 0–1 (decision 4), and
+  the palette stores/reads back 12 bits (decision 5); the idle image stays globally `$FF` (decision 2)
+  and is now a ruled divergence, not an open question. Four notes remain in `check-io-widths`:
+  `$FF820A` unused read bits, `$FF820B`/`$FF8262–63`/`$FF8266–7F` idle/void, odd PSG/ACIA aliases, and
+  the `$FF9000`/RTC/port gaps. Full rationale and every preserved uncertainty: §19 below.
 
 ### 18.3 Two layers, and why transcription alone missed it
 
@@ -641,3 +643,23 @@ the bus). Nothing in the schematic marks which addresses have a bus route: that 
 The new harness rows are `check-io-widths` (24 assertions, 9 named notes; 12 FAILs on the parent
 `b43f5fd`). The witness re-bless (`scu-scripted.trace.gz` one line, `boot-scu-wakes` 4,043,840 wakes, first
 moved at 1) and the boot fold pairs are in `docs/handoffs/the-st-340-after-the-oracle-sweep.md` §5–§7.
+
+## 19. Revision — 2026-12-15: the five width/lane rulings (#350)
+
+The owner ruled the five open width/lane questions on the recommended choices (`1: C1, 2: C1, 3: C2,
+4: C2, 5: C2`), **registering the rationale here and in code, and keeping the uncertainties visible**.
+They are model laws, not new die measurements; where the silicon evidence is incomplete, the sentence
+below says so explicitly.
+
+| # | Ruling | Evidence and mechanism | What remains uncertain / deliberately not ruled | Code and row |
+|---|---|---|---|---|
+| **1** | **U300 is word-only**: a byte access to `$FF8604/06` and their `A1` aliases `$FF8608/0A/0C/0E` faults (`BERR`). | Hatari marks both `SIZE_WORD` (`ioMemTabST.c:74–75`, `ioMemTabSTE.c:126–127`) and its FDC/DMA handlers call `M68000_BusError` on `SIZE_BYTE` (`fdc.c:4737–4742`, `4824–4829`, `4986–4991`, `5036–5041`); Steem `ior.cpp:286–288` requires the word mask. The study's §4.6/§5.8 calls byte access to the window “a bus error on this family”. EmuTOS uses word accesses (`bios/floppy.c:1597–1608`). | U300's 40-pin symbol has `D0–D15`, `A1`, `R/W`, `FCS`, `CLK` — **no byte strobes and no `BERR` pin**. The chip cannot distinguish byte from word itself; the fault is assumed to be U400's decode. No decap/scope measurement; the existing disk rows now use word stores (`check-io-widths` row 9, `CheckDisk` etc.). | SCU `AccessShifterOrDma` cases `$FF8604–0E` (`size == 0` faults before `Disk.Register`); `design/disk-path.md` §4 note. |
+| **2** | **One global idle image `$FF`** for every no-read-net hole, including Hatari STE's `VoidRead_00` video holes (`$FF820B`, `$FF8262–63`, `$FF8266–7F`). | #133's declared law (`NoReadImage = 0xFF`, `SystemControlUnit.Surface.cs` ReadRegister); the drawings put no `R…` net at these addresses. The oracles do not agree on a value: Hatari's generic `IoMem_VoidRead` is `$FF` (`ioMem.c:876–888`), Steem's default `d16 = $FFFF` (`ior.cpp:51–60`), while Hatari STE's `IoMem_VoidRead_00` returns `$00` (`ioMem.c:896–908`, `ioMemTabSTE.c:98,121,124`) and Steem's STE unused video ranges mix `$00`/`$FE` (`ior.cpp:105–113`). | The real floating value is unrecorded; no read net exists. One rule is simpler and keeps all holes consistent. The STE `$00` variant is a named divergence in `check-io-widths`, not a hardware fact. `$FF8262/63` remain modelled Shifter latches (Hatari STE voids them) and `$FF820A`'s unused bits 2–7 remain stored low (oracles force them high) — not ruled here. | `SystemControlUnit.Surface.cs` `NoReadImage` comment; `check-io-widths` notes. |
+| **3** | **PSG `$FF8802` (and data-port aliases) reads `$FF`**; the selected-register read-back stays at `$FF8800`. | Hatari returns the selected register at `$FF8800` (`psg.c:510–514`) but `$FF` from `PSG_ff880x_ReadByte` (`psg.c:531–535`); Steem answers only when `!(ad_byte & BIT_1)` (`ior.cpp:437–467`). The ROM needs the `$FF8800` read-back: `Giaccess` (`bios/sound.c:101–106`) and `set_psg_porta` (`bios/floppy.c:1411–1412`). | The datasheet's read mode names the **data port**, so the two oracles' `$FF` at `$FF8802` is accepted as the family's bus behavior rather than a die measurement; the real part has not been probed. `$FF8800`'s read-back is ROM-backed, not a datasheet sentence. `$FF8900`'s byte-as-SCNTL convenience and the odd aliases stay named. | `Sound.Register` data-port read returns `0xFF`; SCU PSG branch comment; `PsgChecks.TheRegisterFile`; `check-io-widths` row 7. |
+| **4** | **`$FF8260/$FF8261` store the full latched byte, but read back masked to bits 0–1 (`& 0x03`)**. | Hatari STE `Video_Res_ReadByte` masks both with `0x03` (`hatari/src/video.c:5310–5327`); only bits 1–0 select Raster/Mode; the scroll pair `$FF8264/65` stays full. | Storage is kept full (a write of `$FF` latches `$FF`, read-back answers `$03`); the latch itself could be only 2 bits on silicon — not probed. Mode value 3 remains declared approximate. **Not ruled**: `$FF820A` unused bits 2–7 (Hatari ORs them high), `$FF8262/63` latched vs Hatari void — both still named. | `Video.RegisterShifter` mask; SCU Shifter branch comment; `check-io-widths` row 6; `design/video.md` §4. |
+| **5** | **Palette storage/read-back is 12 bits**: every write is masked to `0x0FFF`; byte writes still duplicate to both halves before masking. | The 1040STE's palette is 4096 colours (R 11–8, G 7–4, B 3–0); Hatari masks STE palette writes/reads (`video.c:5402–5426`; ST `0x777`), and in-game STe detection writes `$FFFF` and expects the masked answer. The paint already used 12 bits. | No die-level probe; ST's 9-bit `$777` view is not modelled (the machine is the STE). The old full-16-bit latch was only kept because the model returned what it stored; `$A5A5` now reads `$05A5`, byte `$FF` reads `$0FFF`. `CheckPalette.StepWord` was changed to 12-bit values so its timing raster still has distinct steps. | `Video.RegisterPalette` mask; SCU palette branch comment; `check-io-widths` row 10; `design/video.md` §4. |
+
+**What still stands after #350**: four named notes in `check-io-widths` (the `$FF820A` read-back, the
+`$FF820B`/`$FF8262–63`/`$FF8266–7F` idle/void family, odd PSG/ACIA aliases, and the
+`$FF9000`/`$FF9204–10`/`$FFFA30–3F`/`$FFFC21–3F` gaps/RTC) remain deliberate model choices or unresolved
+oracle questions; none is a missing width rule.

@@ -243,13 +243,13 @@ internal static class BusChecks
             .MoveB(0x00, 0xFF860B)
             .MoveB(0x08, 0xFF8609)
             .MoveW(0x0010, 0xFF8606)     // the sector count
-            .MoveB(0x01, 0xFF8604)       // one sector
+            .MoveW(0x01, 0xFF8604)       // one sector
             .MoveW(0x0002, 0xFF8606)     // the FDC's track register
-            .MoveB(0x00, 0xFF8604)       // track 0
+            .MoveW(0x00, 0xFF8604)       // track 0
             .MoveW(0x0004, 0xFF8606)     // the FDC's sector register
-            .MoveB(0x01, 0xFF8604)       // sector 1
+            .MoveW(0x01, 0xFF8604)       // sector 1
             .MoveW(0x0000, 0xFF8606)     // the command register, and the read direction
-            .MoveB(0x80, 0xFF8604)       // Read Sector, 6-revolution spin-up
+            .MoveW(0x80, 0xFF8604)       // Read Sector, 6-revolution spin-up
             .Stop();
         bench.Run(70_000_000);
 

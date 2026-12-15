@@ -941,11 +941,12 @@ public sealed class Video : Chip
     // ---- the register file ----------------------------------------------------------------
 
     /// <summary>
-    /// The palette latches: sixteen words, stored in the part's own order and answered back exactly as
-    /// written, because a load is the latch (design/video.md §4). The rotation into RGB happens at the
-    /// pixel (<see cref="Rotate"/>), never here. A byte write arrives already duplicated into both
-    /// halves — the 68000 puts the byte on both halves of the bus and the latch takes the word — which
-    /// is the System Control Unit's size-and-lane fact, not this chip's.
+    /// The palette latches: sixteen words, stored in the part's own order and answered back masked
+    /// to the 12 bits the 1040STE defines (#350 decision 5; the rotation into RGB happens at the
+    /// pixel, <see cref="Rotate"/>, never here). The SCU duplicates a byte write into both halves
+    /// before this call (`$07` -> `$0707`), which is the System Control Unit's size-and-lane fact,
+    /// not this chip's; the mask is applied after that duplication. Hatari masks STE writes/reads to
+    /// `$FFF`; no die-level probe exists and ST's 9-bit view is not modelled.
     ///
     /// <para>
     /// <paramref name="instant"/> is the write's own bus cycle — the System Control Unit performs the
@@ -964,12 +965,20 @@ public sealed class Video : Chip
 
         if (isWrite)
         {
+            // #350 decision 5 (2026-12-15): the 1040STE palette is 12 bits (R 11–8, G 7–4, B 3–0),
+            // so storage, the journal and the read-back are masked to `$0FFF`; the SCU duplicates
+            // a byte into both halves before this call (`$07` -> `$0707`, still in range). Both
+            // oracles mask STE palette writes (`hatari/src/video.c:5402–5426`, `$FFF`; ST `$777`),
+            // and the paint already consumed only 12 bits. No die-level probe has been made; the
+            // mask is the ruled STE law (a `$FFFF` write reads back `$0FFF`, not `$FFFF` — the STe
+            // detection probe's expected answer). ST's 9-bit `$777` view is not modelled.
+            value = (ushort)(value & 0x0FFF);
             _palette[index] = value;
             JournalPalette(instant, index, value);
             Anchor(Channels.Slot(1, "palette"), value);
         }
 
-        return _palette[index];
+        return (ushort)(_palette[index] & 0x0FFF);
     }
 
     /// <summary>
@@ -996,7 +1005,8 @@ public sealed class Video : Chip
     /// <summary>
     /// The Shifter's own registers. <c>$FF8260</c>/<c>$FF8261</c> are the mode and the plane mode;
     /// <c>$FF8264</c> and <c>$FF8265</c> hold the pixel offset (0–15) and the prefetch bit, and they
-    /// read back what was written — the bound this array now carries.
+    /// read back what was written — the bound this array now carries. #350 decision 4: the mode
+    /// pair keeps the full latched byte but its read-back is masked to bits 0–1 (see below).
     /// </summary>
     public ushort RegisterShifter(int offset, ushort value, bool isWrite)
     {
@@ -1011,6 +1021,18 @@ public sealed class Video : Chip
             _shifter[index] = (byte)(value & 0xFF);
             Anchor(Channels.Slot(2, "shifter"), (ushort)((index << 8) | (value & 0xFF)));
             return _shifter[index];
+        }
+
+        // #350 decision 4 (2026-12-15): $FF8260 (GLUE timing mode, index 0x20) and $FF8261
+        // (Shifter plane mode, 0x21) store the whole written byte, but a read-back answers only
+        // bits 0–1: Hatari STE `Video_Res_ReadByte` masks `$FF8260/61` with 0x03
+        // (`hatari/src/video.c:5310–5327`); only the low two bits select Raster/Mode here too.
+        // Uncertain / not ruled: $FF820A's unused bits 2–7 still read as stored (Hatari ORs them
+        // to 1), and $FF8262/63 remain Shifter latches (Hatari STE voids them); they stay named
+        // divergences. Mode value 3 remains declared approximate (design/video.md §4).
+        if (index == ModeRegister || index == ModeRegister + 1)
+        {
+            return (ushort)(_shifter[index] & 0x03);
         }
 
         return _shifter[index];

@@ -51,6 +51,12 @@ The blitter's four byte fields and word registers (`$FF8A00–$FF8A3F`) are the 
 - `$FF9000`, `$FF9204–$FF9210` gaps, `$FFFA30–3F` mirror, `$FFFC21–3F` RTC: the model answers the port block's whole window with idle, mirrors the MFP block at `$FFFA30`, and faults the absent RTC; Hatari STE voids `$FF9000`/RTC and lists only the port addresses, Steem's `joy.c` returns Illegal for gaps. Model choices in design; none is in the corpus's boot path.
 - Palette read-back: the model stores the full 16-bit word (`$FF8240` readback `$A5A5`); Hatari masks STE writes to 12 bits (`$FFF`); the paint uses 12 bits. Recorded for the next palette ticket.
 
+> **Ruled 2026-12-15 by #350:** the owner answered the five width/lane questions (U300 byte access,
+> STE `VoidRead_00` holes, PSG `$FF8802`, `$FF8260` mask, palette read-back) as `1: C1, 2: C1, 3: C2,
+> 4: C2, 5: C2`. The rationale and remaining uncertainty are in `docs/handoffs/the-st-350-after-width-rulings.md`
+> and `design/system-control-unit.md` §19; `check-io-widths` now prints 4 residual notes (after #341
+> removed the role note and #350 settled the other four).
+
 ## 3. Red-first — the new rows on the parent
 
 The check and table were copied into a throwaway worktree at `origin/main` (`b43f5fd`) and run against the parent source. Parent (`io-widths-parent.log`): **12 FAIL assertions**, branch: **24 ok, 0 FAIL, 9 named notes**. The parent's FAIL lines, quoted:
