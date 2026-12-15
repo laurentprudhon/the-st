@@ -1417,17 +1417,24 @@ public sealed partial class SystemControlUnit : Chip
             case 0xFF8201:
             case 0xFF8203:
             case 0xFF8205:
+            case 0xFF8207:
+            case 0xFF8209:
             case 0xFF820A:
             case 0xFF820D:
             case 0xFF820F:
             {
-                // The video base (`RVIDBH/BL/BM`), the sync selector (`SYNCSEL`) and the line offset
-                // (`RLOC*`) — the block's read nets that the decode also reaches as a window. A word
-                // load mirrors the byte into both lanes, which is the 8-bit register on a 16-bit bus.
+                // The video base and the counter's read nets, the sync selector (`SYNCSEL`) and the
+                // line width (`LINEWID`) — the block's read nets that the decode also reaches as a
+                // window. A word load mirrors the byte into both lanes, which is the 8-bit register
+                // on a 16-bit bus. The counter pair has no write net, so a store there changes
+                // nothing and is not counted as a register write.
                 if (isWrite)
                 {
                     WriteRegister(address, (byte)(writeValue & 0xFF));
-                    RegisterWrites++;
+                    if (SystemControlUnit.HasWriteNet(address))
+                    {
+                        RegisterWrites++;
+                    }
                 }
                 else
                 {

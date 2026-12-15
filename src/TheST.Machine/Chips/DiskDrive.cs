@@ -464,6 +464,25 @@ public sealed class DiskDrive : IDiskDrive
         return value;
     }
 
+    public int SectorReadTicks(int dataMark)
+    {
+        var map = CurrentTrack();
+        if (map is null)
+        {
+            return 0;
+        }
+
+        foreach (var block in map.Blocks)
+        {
+            if (block.Kind == BlockKind.Data && block.Start == dataMark)
+            {
+                return block.ReadTicks;
+            }
+        }
+
+        return 0;
+    }
+
     /// <summary>
     /// The unstable bits' value: a hash of exactly the three things §7 names, so the answer is a
     /// function of machine state and of nothing else. SplitMix64's finaliser, because a byte of a

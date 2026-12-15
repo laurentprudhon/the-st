@@ -446,8 +446,11 @@ has the row), with 4 152 459 instructions, 34 335.2 pops a frame and the desktop
   `NoWrite` asymmetry in one place: a load answers a byte only where the drawings put an `R…` twin, and the
   array stays the state — no two-port bank type, per the owner's ruling of 2026-11-29. `$FF8205` gained the
   read net the design draws for it (`RVIDBHL`) and nothing in either witness leg reads it; `$FF8207`/`$FF8209`
-  (the video counter's read-only pair) answer the idle image and are counted as a not-built path, which is
-  #134's second block.
+  (the video counter's read-only pair) answer the running counter since #134 and reach the shifter byte switch
+  since #339 — before that the switch's `$FF8201` group omitted them, so a bus read returned the idle `$FF`
+  and Xenon II's raster watcher never saw its middle byte. `check-scu-registers`'s bus-path row now drives
+  every read net through the guest bus. (The roles of `$FF8205` and `$FF820D` — counter high vs
+  base low on STE — are wrong in this model and tracked in #341.)
 - **The eight phases are values of the chip's own clock.** `Time0`…`Time7` are offsets in the 500 ns window —
   one phase apart, each holding a whole slot — and `SlotIsInternal` **is** `TIME0`'s level, because `RAS0`'s
   two terms are gated on `TIME0` high (`ADDRSELB`) and low (`ADDRSEL`). Every strobe is a function of the

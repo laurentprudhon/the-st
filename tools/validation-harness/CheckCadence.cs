@@ -66,6 +66,7 @@ internal static class CadenceChecks
 
         Arithmetic();
         LongTrackRead();
+        DeclaredSectorReadTime();
         TheByteBoundaryAndTheLostBit();
         NextCommandStartsOnTheCadence();
         WriteKeepsThePartClock();
@@ -216,6 +217,90 @@ internal static class CadenceChecks
             "no CRC error — the media's CRC is the part's on a 6 283-byte track too", $"status = ${status:X2}");
         Check((status & (FdcStatus.RecordNotFound | FdcStatus.WriteProtected)) == 0,
             "and no record-not-found: the search walked the stretched track's bytes", $"status = ${status:X2}");
+
+        Console.WriteLine();
+    }
+
+    // =========================================================================================
+    // B2. A declared STX read time: the data bytes stretch, CRC and completion keep the part clock.
+    // =========================================================================================
+    static void DeclaredSectorReadTime()
+    {
+        Console.WriteLine("The declared read time — a slow STX sector stretches its 512 data bytes, not the CRC");
+
+        const long declaredTicks = 17_172 * 32;          // 549 504: Xenon II track 0 sector 6
+        const long nominalTicks = (long)DataBytes * Floppy.ByteTicks;
+
+        var bench = new Bench(TimedMedia((int)declaredTicks));
+        long at = bench.SpinUp();
+        long index = bench.Drive.IndexAt(at);
+        long Instant(int offset) => index + (long)offset * Floppy.ByteTicks;
+
+        int dataMark = DiskLayout.SectorOffset(3) + DiskLayout.DataMarkOffsetInSector;
+        long dataStart = Instant(dataMark + 1);
+
+        bench.ReadSector(3, at);
+
+        Check(bench.Fdc.DataByteInstant(0) == dataStart
+              && bench.Fdc.DataByteInstant(511) == dataStart + (long)511 * declaredTicks / DataBytes
+              && bench.Fdc.DataByteInstant(512) == dataStart + declaredTicks,
+            "the 512 data bytes span the declared 549 504 ticks and the CRC begins at its end",
+            $"byte 0 at {bench.Fdc.DataByteInstant(0):N0}, byte 511 at {bench.Fdc.DataByteInstant(511):N0}, "
+            + $"CRC at {bench.Fdc.DataByteInstant(512):N0}");
+
+        int wrong = -1;
+        byte wrongValue = 0;
+        for (int k = 0; k < DataBytes; k++)
+        {
+            long instant = bench.Fdc.DataByteInstant(k) + 64;
+            bench.Run(instant);
+            byte served = (byte)bench.Read(Floppy.DataRegister);
+            if (wrong < 0 && served != DiskLayout.Payload(3, k))
+            {
+                wrong = k;
+                wrongValue = served;
+            }
+        }
+
+        Check(wrong < 0,
+            "all 512 bytes still come out in order on the slower byte clock",
+            wrong < 0 ? "512 data bytes" : $"byte {wrong}: got ${wrongValue:X2}");
+
+        long nominalEnd = dataStart + (DataBytes + 2L) * Floppy.ByteTicks + Floppy.CompletionDelayTicks;
+        long end = dataStart + declaredTicks + (2L * Floppy.ByteTicks) + Floppy.CompletionDelayTicks;
+
+        bench.Run(end - 1);
+        bool busyBefore = bench.Fdc.Running;
+        bench.Run(end);
+        byte status = (byte)bench.Fdc.Status(end + 1);
+
+        Check(busyBefore && !bench.Fdc.Running,
+            "the command ends after the declared data span, the two CRC bytes and 24 µs",
+            $"BUSY at {end - 1:N0}, ended at {end:N0}");
+        Check(end - nominalEnd == declaredTicks - nominalTicks && declaredTicks - nominalTicks == 25_216,
+            "the end is 25 216 ticks later than an undeclared sector's — ReadTime actually applied",
+            $"{end:N0} against {nominalEnd:N0}");
+        Check((status & (FdcStatus.CrcError | FdcStatus.RecordNotFound)) == 0,
+            "the CRC is still computed over the bytes and read clean", $"status = ${status:X2}");
+
+        // A sector write replaces only the written sector's timing with the part's clock; a timed
+        // sector elsewhere on the track keeps its descriptor's value.
+        var rewritten = TimedMedia((int)declaredTicks);
+        int windowStart = DiskLayout.SectorOffset(3) + DiskLayout.WindowOffsetInSector;
+        var originalTrack = DiskLayout.StandardTrack(0, 0);
+        var window = new byte[DiskLayout.WindowBytes];
+        for (int k = 0; k < window.Length; k++)
+        {
+            window[k] = originalTrack[windowStart + k];
+        }
+
+        rewritten.Replace(0, 0, windowStart, window, DiskLayout.WindowBytes);
+        var afterWrite = rewritten.GetTrack(0, 0)!;
+        int writtenTicks = afterWrite.Blocks.First(block => block.Kind == BlockKind.Data && block.Sector == 3).ReadTicks;
+        int keptTicks = afterWrite.Blocks.First(block => block.Kind == BlockKind.Data && block.Sector == 4).ReadTicks;
+        Check(writtenTicks == 0 && keptTicks == declaredTicks - 1_000,
+            "a sector write clears the written sector's ReadTime and keeps the other sectors'",
+            $"written sector 3 = {writtenTicks}, untouched sector 4 = {keptTicks}");
 
         Console.WriteLine();
     }
@@ -501,6 +586,24 @@ internal static class CadenceChecks
 
     /// <summary>The offset a Write Sector's gate opens on: sector 3's gap-2 preamble, first byte.</summary>
     static int WindowStart(int sector) => DiskLayout.SectorOffset(sector) + DiskLayout.WindowOffsetInSector;
+
+    /// <summary>The standard 6 250-byte track with sector 3's data block carrying a declared read time.</summary>
+    static DiskMedia TimedMedia(int sectorReadTicks)
+    {
+        var bytes = new byte[NominalBytes];
+        DiskLayout.StandardTrack(0, 0).CopyTo(bytes, 0);
+        var blocks = DiskLayout.Describe(bytes)
+            .Select(block => block.Kind == BlockKind.Data && block.Sector == 3
+                ? block with { ReadTicks = sectorReadTicks }
+                : block.Kind == BlockKind.Data && block.Sector == 4
+                    ? block with { ReadTicks = sectorReadTicks - 1_000 }
+                    : block)
+            .ToImmutableArray();
+
+        var media = new DiskMedia(length: NominalBytes);
+        media.SetTrack(new TrackMap(0, 0, NominalBytes, bytes.ToImmutableArray(), blocks, media.Version));
+        return media;
+    }
 
     /// <summary>
     /// A preserved track: the standard 6 250 bytes with 33 of <c>$4E</c> appended, so every ID and

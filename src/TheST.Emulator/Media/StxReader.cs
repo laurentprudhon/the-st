@@ -33,10 +33,10 @@ namespace TheST.Emulator.Media;
 /// </para>
 ///
 /// <para>
-/// <b><c>ReadTime</c> and the revision-2 table are recorded, not applied</b> (ruled 2026-11-29: "1",
-/// <c>record it, do not apply it</c>). Neither oracle applies what it parses — Hatari reads both in
-/// <c>stx.c:1112-1205</c> and <c>fdc.c</c> never mentions them; Steem has no such field at all — so
-/// the row says <c>timing: declared</c> and the model's cadence stays the track's own.
+/// <b><c>ReadTime</c></b> — the whole-sector time is applied to the data bytes of the sector it
+/// names (#338, lifting the 2026-11-29 ruling after Xenon II's CopyLock measured it; Steem SSE
+/// <c>disk_stx.cpp:124-125</c> and Hatari <c>stx.c:1634-1693</c> both apply it). The revision-2
+/// per-16-byte table is still declared in the provenance row and not applied.
 /// </para>
 /// </summary>
 internal static class StxReader
@@ -441,7 +441,7 @@ internal static class StxReader
 
             int size = Math.Min(descriptor.SectorSize, DiskLayout.DataBytes);
             var payload = PayloadOf(bytes, block, descriptor);
-            int field = TrackAssembler.DataFieldStart(blocks, descriptor.IdSector);
+            int field = DataBlockFor(blocks, descriptor, length)?.Start ?? -1;
 
             if (field >= 0 && field + 1 + size <= length)
             {
@@ -483,6 +483,8 @@ internal static class StxReader
                 blocks = TrackAssembler.Annotate(blocks, descriptor.IdSector, descriptor.Flags);
             }
         }
+
+        blocks = AttachReadTicks(blocks, block.Sectors, length);
 
         return new TrackMap(block.Track, block.Side, length, data.ToImmutableArray(), blocks, 0, mask);
     }
@@ -549,7 +551,82 @@ internal static class StxReader
             blocks = TrackAssembler.Annotate(blocks, descriptor.IdSector, descriptor.Flags);
         }
 
+        blocks = AttachReadTicks(blocks, block.Sectors, map.Length);
+
         return map with { Blocks = blocks, Mask = mask };
+    }
+
+    /// <summary>
+    /// The data field a descriptor names. A real image's field sits 43 bytes after the bit position
+    /// (the 4-byte ID, its CRC and the 22 + 12 + 3 gap bytes), and a duplicate ID's two descriptors
+    /// are told apart by that position; a unique ID falls back to its one data block.
+    /// </summary>
+    static Block? DataBlockFor(ImmutableArray<Block> blocks, in Descriptor descriptor, int length)
+    {
+        Block? fallback = null;
+        int expected = (descriptor.BitPosition / 8) + 43;
+        int best = int.MaxValue;
+
+        foreach (var block in blocks)
+        {
+            if (block.Kind != BlockKind.Data || block.Sector != descriptor.IdSector)
+            {
+                continue;
+            }
+
+            fallback ??= block;
+            int distance = Math.Abs(block.Start - expected);
+            if (length > 0)
+            {
+                distance %= length;
+                distance = Math.Min(distance, length - distance);
+            }
+
+            if (distance < best)
+            {
+                best = distance;
+                fallback = block;
+            }
+        }
+
+        return fallback;
+    }
+
+    /// <summary>
+    /// Carry each descriptor's declared whole-sector read time onto the data block it names, in
+    /// machine ticks (1 µs = 32 ticks at the 32 MHz master). A zero stays zero — the track's own
+    /// cadence — and the descriptor is matched by position so duplicate sector IDs do not collide.
+    /// </summary>
+    static ImmutableArray<Block> AttachReadTicks(ImmutableArray<Block> blocks, ImmutableArray<Descriptor> descriptors, int length)
+    {
+        var ticks = new Dictionary<int, int>();
+        foreach (var descriptor in descriptors)
+        {
+            if (!descriptor.HasData || descriptor.IdSector <= 0 || descriptor.ReadTime <= 0)
+            {
+                continue;
+            }
+
+            if (DataBlockFor(blocks, descriptor, length) is { } block)
+            {
+                ticks[block.Start] = descriptor.ReadTime * 32;
+            }
+        }
+
+        if (ticks.Count == 0)
+        {
+            return blocks;
+        }
+
+        var annotated = ImmutableArray.CreateBuilder<Block>(blocks.Length);
+        foreach (var block in blocks)
+        {
+            annotated.Add(block.Kind == BlockKind.Data && ticks.TryGetValue(block.Start, out int readTicks)
+                ? block with { ReadTicks = readTicks }
+                : block);
+        }
+
+        return annotated.ToImmutable();
     }
 
     static byte[] PayloadOf(byte[] bytes, TrackBlock block, in Descriptor descriptor)

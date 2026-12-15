@@ -83,6 +83,9 @@ internal static class RegisterChecks
         TheCounterPair(scu);
         TheThreeBaseBytes(scu);
         TheConfigField(scu);
+#if DEBUG
+        TheBusPath();
+#endif
 
         Console.WriteLine();
         Console.WriteLine(_failures == 0
@@ -314,6 +317,118 @@ internal static class RegisterChecks
             "$FF8201 = 12, $FF8203 = 34, $FF8205 = 56 after writing 12/34/56");
         Console.WriteLine();
     }
+
+    // ---- 8. every read net answered over the guest's bus path ----------------------------------
+
+#if DEBUG
+    static void TheBusPath()
+    {
+        Console.WriteLine("the bus path — every read net answers over the bus, not only through ReadRegister");
+
+        var bench = new BusBench();
+        long at = 1_000;
+        var expected = new List<(uint Address, byte Value, string Name)>();
+
+        void WriteRead(uint address, byte value, string name)
+        {
+            bench.Write(at, address, value);
+            at += 8_192;
+            bench.Read(at, address);
+            expected.Add((address, value, name));
+            at += 8_192;
+        }
+
+        WriteRead(0xFF8001, 0x05, "RCONFIG");
+        WriteRead(0xFF8201, 0x12, "video base high");
+        WriteRead(0xFF8203, 0x34, "video base middle");
+        WriteRead(0xFF8205, 0x56, "video base low latch");
+        WriteRead(0xFF820A, 0x02, "SYNCSEL");
+        WriteRead(0xFF820D, 0x78, "line offset low");
+        WriteRead(0xFF820F, 0x01, "line width");
+        WriteRead(0xFF8901, 0x00, "SCNTL");
+        WriteRead(0xFF8903, 0xA1, "sound base high");
+        WriteRead(0xFF8905, 0xB2, "sound base middle");
+        WriteRead(0xFF8907, 0xC3, "sound base low");
+        WriteRead(0xFF890F, 0x11, "sound top high");
+        WriteRead(0xFF8911, 0x22, "sound top middle");
+        WriteRead(0xFF8913, 0x33, "sound top low");
+
+        // The sound counter's read-only triple: stores change nothing, and the reads answer the
+        // idle sound address (zero) rather than the idle image ($FF).
+        bench.Write(at, 0xFF8909, 0x5A);
+        at += 8_192;
+        bench.Read(at, 0xFF8909);
+        expected.Add((0xFF8909, 0x00, "sound counter high"));
+        at += 8_192;
+        bench.Write(at, 0xFF890B, 0x5A);
+        at += 8_192;
+        bench.Read(at, 0xFF890B);
+        expected.Add((0xFF890B, 0x00, "sound counter middle"));
+        at += 8_192;
+        bench.Write(at, 0xFF890D, 0x5A);
+        at += 8_192;
+        bench.Read(at, 0xFF890D);
+        expected.Add((0xFF890D, 0x00, "sound counter low"));
+        at += 8_192;
+
+        bench.RunTo(at + 8_192);
+
+        bool all = bench.Driver.Answers.Count == expected.Count;
+        for (int i = 0; i < expected.Count && i < bench.Driver.Answers.Count; i++)
+        {
+            if ((byte)(bench.Driver.Answers[i] & 0xFF) != expected[i].Value)
+            {
+                all = false;
+            }
+        }
+
+        if (!all)
+        {
+            for (int i = 0; i < expected.Count; i++)
+            {
+                Console.WriteLine($"  {expected[i].Address:X6} ({expected[i].Name}): expected {expected[i].Value:X2}, "
+                    + $"answered {(i < bench.Driver.Answers.Count ? $"{(byte)(bench.Driver.Answers[i] & 0xFF):X2}" : "nothing")}");
+            }
+        }
+
+        Check(all,
+            "every read net in the System Control Unit and sound register pages answers through the guest's bus path",
+            $"{bench.Driver.Answers.Count} of {expected.Count} reads answered as written");
+
+        // the counter pair: the base is set high/mid (low zero), then the pair is read during a
+        // blank line, where the reload has put the counter on the base: both bytes are the
+        // counter's, not 0xFF, and stores there change nothing.
+        var counter = new BusBench();
+        long counterAt = SystemControlUnit.LineTicks / 2;
+
+        counter.Write(counterAt, 0xFF8201, 0x12);
+        counterAt += 1_000;
+        counter.Write(counterAt, 0xFF8203, 0x34);
+        counterAt += 1_000;
+        counter.Write(counterAt, 0xFF8207, 0x5A);
+        counterAt += 1_000;
+        counter.Write(counterAt, 0xFF8209, 0xA5);
+        counterAt += 1_000;
+
+        long readAt = (2 * SystemControlUnit.LineTicks) + 500;
+        counter.Read(readAt, 0xFF8207);
+        counter.Read(readAt + 1_000, 0xFF8209);
+        counter.RunTo(readAt + (2 * SystemControlUnit.LineTicks));
+
+        bool pair =
+            counter.Driver.Answers.Count == 2
+            && (byte)(counter.Driver.Answers[0] & 0xFF) == 0x34
+            && (byte)(counter.Driver.Answers[1] & 0xFF) == 0x00;
+
+        Check(pair,
+            "the counter pair answers over the bus with the running counter bytes, and stores change nothing",
+            counter.Driver.Answers.Count == 2
+                ? $"$FF8207 = {(byte)(counter.Driver.Answers[0] & 0xFF):X2}, $FF8209 = {(byte)(counter.Driver.Answers[1] & 0xFF):X2}"
+                : $"{counter.Driver.Answers.Count} answers for two reads");
+
+        Console.WriteLine();
+    }
+#endif
 
     // ---- 7. RCONFIG keeps its four bits ------------------------------------------------------
 
