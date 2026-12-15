@@ -58,11 +58,19 @@ the `$FF820B`/`$FF8262–63`/`$FF8266–7F` idle/void family, odd PSG/ACIA alias
   same commands. `CheckPalette.cs` — `StepWord` produces distinct 12-bit values, so the Spectrum-512
   timing raster keeps its timing discrimination under the 12-bit latch. `CheckVideo`/`CheckPicture`
   already used 12-bit palette words (`$0707`/`$0111` pattern) and stay green.
+- **Merge with #349 (while this branch was open):** `origin/main` gained #349 (`check-io-polls`,
+  `IoPollChecks.cs`, `io-polled-status.tsv`) and its final brief. The only conflict was
+  `docs/handoffs/the-st-349-io-poll-suite.md`; resolved to main's final EXECUTED version (the #349 brief
+  was not ours to change). #349's FDC poll rows used byte accesses at `$FF8604`; under #350 decision 1
+  they are converted to word cycles (6 accesses in `IoPollChecks.cs`) and the `fdc-status` row's lane
+  metadata says `word (status byte in low lane; oracle SIZE_WORD; #350 word-only)`. `check-io-polls`
+  passes after the merge: **15 table rows, 8 devices, 67 assertions**.
 - **Design:** `design/system-control-unit.md` §18.2 updated and **§19 added** (the table above plus the
   evidence/uncertainty per ruling and the four remaining notes); `design/disk-path.md` §4 note;
   `design/sound-path.md` §3.4; `design/video.md` §4 (table rows + #350 correction block).
-- **Briefs:** `docs/handoffs/the-st-348-bus-boundary-suite.md` and `the-st-349-io-poll-suite.md` updated
-  for the post-#350 state so the next suites encode the rulings, not the old open questions.
+- **Briefs:** `docs/handoffs/the-st-348-bus-boundary-suite.md` updated for the post-#350 state so the
+  next bus-boundary suite encodes the rulings, not the old open questions; the `#349` brief stays
+  main's final executed copy (merged conflict resolved to main).
 
 ## 4. Verification
 
@@ -80,7 +88,11 @@ Direct checks run on the branch before the full gate (Debug build):
 | `check-spool` | PASS |
 | `check-scu-registers` | PASS |
 | `check-controllers` | PASS |
+| `check-io-polls` (after merging `origin/main`'s #349) | PASS — 15 table rows, 8 devices, 67 assertions |
 
+The full gate stamp was taken before merging `origin/main`'s #349; after that merge, `check-io-polls`
+(updated for the #350 word-only U300 rule) and `check-io-widths` were re-run and pass; the merge
+changed no other product or harness path used by the gate.
 **Full gate:** `scripts/validate.sh` at `runs/20261215T233232Z` — **all rows PASS except G8** (the
 frame-budget host reading): `io-widths` PASS (30 ok, 0 FAIL, 4 notes), `sound`, `video`, `picture`,
 `palette`, `disk`, `bus`, `spool`, `scu-registers`, `scu-trace`, `mfp-trace`, `gpip-*`, `acia`,
