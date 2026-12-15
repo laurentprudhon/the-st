@@ -88,7 +88,7 @@ One line per device, in the order the sweep's §3.4 asked, with what an inverted
 | **SCC** | `$FF8C81/83/85/87` (MegaSTE/TT) | not on this 1040STE; the model does not decode the page (access faults) | out of scope on this board; no guest in the corpus polls it |
 | **Drive state / port** | `$FF9200`/`$FF9202` (word), `$FF9211/13/15/17` (byte), `$FF9220/22`; `$FF8606` mode bit 3 `HDCS` | no busy-wait in the corpus on this machine (pads answer the neutral `$24`, pen zero; `detect_dip_switches` probes `$FF9201`, which the model's port decode must keep answering) | a port byte that answers a fault where a probe expects idle would stop EmuTOS's `detect_dip_switches`; the model's whole-window idle answer is the recorded choice |
 
-## 5. Fold movement — quoted for the owner's word (not blessed here)
+## 5. Fold movement — quoted and blessed
 
 The sweep's fixes are guest-visible in exactly one place: **two word reads of `$FF8006`** in EmuTOS's early boot. On the parent the catch-all answered a byte-normalized `$00FF` (high lane zero); the lane-composed word now answers `$FFFF` (both bytes are no-read-net holes, idle image `$FF`, which is Hatari STE's `IoMem_VoidRead` pair). Comparing the two 1 400-frame run directories, **only the two lines around those reads differ** in `run.digest` (1-based lines 48 and 116) and `run.stream` (lines 47 and 53); every count is identical: `instructions` 7 959 723 colour / 8 378 085 mono, `frames_to_desktop` 864 / 929, `pops_per_frame` 38 154.8 / 41 216.5.
 
@@ -99,7 +99,7 @@ The sweep's fixes are guest-visible in exactly one place: **two word reads of `$
 | mono | parent `b43f5fd` | `4e1e83346cc8be58c16df6fb691269a7d260b5736c36571f25cc717859aca840` | `088a76226b09eb8d517fe8cb250c1c4409eab75905a54a08e9b92477e42acf1a` | 929 | 41 216.5 |
 | mono | branch `340` | `a7714bb58d7f75cbb833b5766f22de67ff553379b3fb1c9244cd39b272e6e047` | `1fd9b6fd7c967d6387e24e70e42909da634907ce7b96fa7d8998e409e8b8b0c5` | 929 | 41 216.5 |
 
-`scripts/cpu-shape-check.sh` was **not** edited. The fold is the lane fix's own consequence and the owner's word is owed before the bar is re-blessed (the brief's §4 and the fold-blessing procedure).
+**Owner's word — 2026-12-15:** *"then bless the folds"*. The fold is the lane fix's own consequence (two `$FF8006` word reads), quoted above and blessed; `scripts/cpu-shape-check.sh` was re-cut to this pair in commit `e49c855` (`bless(#340): the folds for the SCU lane sweep, on the owner word`) with the dated comment carrying both pairs and the mechanism. The desktop frames did not move (864 / 929), so `scripts/validate.sh`'s prose windows needed no edit. The shape gate run after the blessing is §9.
 
 The witness was re-blessed through the instrument for the two intended movements (`check-scu-trace --re-bless`):
 
@@ -119,8 +119,8 @@ boot-scu-wakes.txt: wakes 4,043,840 → 4,043,840;
 - `check-io-widths` is registered in `Program.cs` (Debug only) and in `scripts/validate.sh` (after `scu-registers`), with its usage line. It passes 24 assertions + 9 named notes; the new rows are red on `origin/main` (§3).
 - Product changes: `src/TheST.Machine/Chips/SystemControlUnit.cs` (the MFP word lane, the video counter pair, the `$FF8000–$FF823F` word lanes, the Shifter pair, the PSG pair, the ACIA pair); `design/timers-and-events.md` §6's correction. Harness repairs in the same commit: `CheckMfpPort`, `MfpBench`, `PsgChecks`, `BlockChecks`, `ChipTrace` (script byte steps), plus the oracle table and `IoWidthChecks.cs`.
 - Still open on the mail of the 2026-12-14 sitting: #331 S2/S3, #332 (owner's spool ids), #334 (owner's TOS cache pick; `--tos-dir /opt/data/cache/tos162-owner`), #335 (known-good game image).
-- Follow-up candidate from the residual disagreements: a ruling on byte accesses to U300's word-only `$FF8604/06` (oracles fault, our decode accepts through the normalized byte path and the disk rows use byte stores) and on the STE `VoidRead_00` holes (`$FF820B/8262/63/8266+`).
-- **The fold blessing is the one outstanding owner word** (§5). Until it lands, `scripts/cpu-shape-check.sh` still holds the parent `e61178aa/9801f85c/864` and `4e1e8334/088a7622/929` pair (that script's fold row, separate from `scripts/validate.sh`, reports the branch's new pair).
+- Follow-up candidate from the residual disagreements: a ruling on byte accesses to U300's word-only `$FF8604/06` (oracles fault, our decode accepts through the normalized byte path and the disk rows use byte stores) and on the STE `VoidRead_00` holes (`$FF820B/8262/63/8266+`). The video base/counter role disagreement has its own open ticket **#341**; the other residuals are listed in §2.3.
+- **Fold blessing landed 2026-12-15** on the owner's word (*"then bless the folds"*); `scripts/cpu-shape-check.sh` holds `6ab59f69/ba2b2d98/864` colour and `a7714bb5/1fd9b6fd/929` mono (commit `e49c855`). The parent pair `e61178aa/9801f85c/864` and `4e1e8334/088a7622/929` is recorded in the script's dated comment as history. The shape gate verdicts are §9.
 - Trap added to the skill in the same sitting: `the-st-virtual-chips` (`references/check-rows.md`) — a `WorkloadDriver.Step` defaults to a word cycle, so an even-address byte register needs `Byte: true`; odd addresses auto-select byte. `PsgChecks`/`BlockChecks`/`ChipTrace` had been leaning on the old low-byte word use and redded as soon as the word lanes were fixed.
 
 ## 7. Gate
@@ -133,3 +133,29 @@ boot-scu-wakes.txt: wakes 4,043,840 → 4,043,840;
 - G8: `6.50 ms a frame` (budget 7.00, 5.95 on the desktop), n 1254, i7-12700H × 20, **38154.8 pops a frame** (2.48 a bus cycle).
 - TOS 1.62 rows skipped: `TOS162_DIR` unset (owner-supplied images; not part of this sweep).
 - Final verdict quoted: `PASS — G1 and G2 green on the synthetic trace and on EmuTOS's own boot; … the witness (#132) green on both chips; … Not proven here: M1 (the owner's eyes).`
+
+## 8. The law written into the code and the design documents
+
+Commit `e6ac7d3` puts the #340 lessons where the next reader meets them — comments in the executable code and revision notes in the design, each citing the oracles:
+
+- `src/TheST.Machine/Chips/SystemControlUnit.cs`, bus-section comment before `PerformBusCycle`: the 68000 cycle mapping (no A0; `UDS` even `D15–D8`, `LDS` odd `D7–D0`; word = both strobes; long = two word cycles), the low-lane normalization convention of the CPU model and the three places the SCU must undo it, the **two-layer bookkeeping** warning (chip register contract vs bus decode, with `$FF8207/$FF8209` as the hidden-case example), and the oracle index: Hatari `ioMem.c:20–32`, `IoMem_bget` `:442`, `IoMem_wget` `:495`, `IoMem_wput` `:680`, `IoMem_lput` `:743`; `ioMemTabST.c`/`ioMemTabSTE.c` width rows; Steem `ior.cpp:51`, `:71`, `:629`, `:855`, `:1094`, `iow.cpp:63`, `:1832`. `LaneByte` and the per-block branches carry their own oracle notes (existing in the fix commit).
+- `src/TheST.Machine/Chips/SystemControlUnit.Surface.cs` header: this file is layer 1 only; every `R…`/`W…` net must also be routed in layer 2 (`AccessIo`/`AccessShifterOrDma`); a register present only here answers the bus idle image while `check-scu-registers` stays green.
+- `src/TheST.Machine/Cpu/M68000.Pins.cs` header: pointer from the bus control word to the SCU boundary law and §18.
+- `tools/validation-harness/BusDriver.cs` header: `Step.Byte` defaults to false (a word cycle); even-address byte registers need `Byte: true`; odd addresses auto-select byte; the three benches repaired in #340.
+- `design/system-control-unit.md` **§18** (new): the mapping table (byte-even / byte-odd / word / long), the low-lane normalization is not a wire, the four oracle groups, the two-layer table with the `$FF8207/$FF8209` lesson and the correction to §15's "idle image" sentence, and the before/now/proof table for the six layer-2 changes.
+- `design/timers-and-events.md` §6: oracle lines added to the 2026-12-14 correction and the wrong-width test trap (`check-gpip-port`'s word read called a byte read).
+- `design/video.md` §4: correction adding the built word-lane pairs (`$FF8260/61`, `$FF8264/65`), the `$FF8207/$FF8209` bus route, `$FF820A` word read composition, and the remaining `Video_Sync_ReadByte` read-back divergence.
+- `design/input-path.md` §2: the ACIA word-cycle correction (high byte for even register, odd alias not strobed, word read `$02FF`) with the oracle lines and the odd-mirror named divergence.
+- `design/sound-path.md` §3.4: the PSG word-cycle correction (high byte for even port, odd shadow byte-only, word read high lane + `$FF`) with `PSG_ff8801_WriteByte`'s `SIZE_BYTE` guard.
+- `design/disk-path.md` §4.6: the named residual divergence on U300's word-only `$FF8604/06` and the layer pointers (not silently changed).
+
+## 9. Shape gate after the blessing
+
+`scripts/cpu-shape-check.sh b43f5fd` ran from the clean tree at commit `e49c855` (stamp `runs/20261215T214657Z/shape`, log `/opt/data/cache/scratch-r/shape.log`). Four verdicts **PASS**:
+
+- **corpus mame:** `317 500 / 317 500 state, 317 500 exact-clock, 127 files`.
+- **folds:** `digest 6ab59f69… / stream ba2b2d98…, desktop executed 864 (857, sampled 869), 38154.8 pops a frame`.
+- **mono fold:** `digest a7714bb5… / stream 1fd9b6fd…, desktop executed 929, 8378085 instructions, 41216.5 pops a frame`.
+- **interface:** `cpu-surface PASS (frozen); comment-states 0 findings; gen.py Sync+Folded, Release build ok`.
+
+**G8 FAIL — the ambient box, not the branch.** The three interleaved Release pairs read parent `7.86 / 8.02 / 7.68` vs child `7.83 / 7.80 / 7.48 ms` over the run; desktop-window medians `7.12 / 7.22 / 6.84` vs `7.23 / 6.65 / 7.23` (390 vs 390 frames a side), **median delta +0.11 ms** (inside the `+0.3 ms` slack) with **38154.8 pops a frame on both sides** — the child is faster over the run and the same guest work. The absolute child median `7.80 ms` is above the `7.00 ms` budget only because the host was loaded: the parent reads `7.86 ms` median too, and a sibling session was running a Debug boot for `scratch-341` throughout (`/proc/loadavg` 2.02 at the read-back). Per the fold-blessing trap, the bar is the owner's to decide; the sweep leaves `G8_BUDGET=7.00` untouched. The earlier `scripts/validate.sh` gate on the same machine code (commit `e1bdbb7`, quiet box) read **6.50 ms a frame** (5.95 desktop), 38154.8 pops — §7 — and the executable code has not changed since (only comments/design in `e6ac7d3` and the bar constants in `e49c855`).
