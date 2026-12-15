@@ -362,12 +362,27 @@ EXPECT_MAME_FILES=127
 # The old bar was `6619156c… / c1df1cda…`, 864, 38 152.6 / `c671fda0… / 715f81fa…`, 929, 41 215.8 (#305/#306).
 # The rows that hold the new behaviour: `check-blitter`'s guest path (`move.b $FF8A3C` → `$0005`, red `$0085`
 # before) and its chip-level `tas $FF8A3C` row beside it.
-EXPECT_DIGEST=e61178aa
-EXPECT_STREAM=9801f85c
+# **Blessed 2026-12-15, on the owner's word** (*"then bless the folds"*) for **#340**, the bus-cycle
+# lane sweep. The SCU now maps the 68000's byte/word cycles onto the chips' byte lanes the way the
+# oracles do (`design/system-control-unit.md` §18): an even-address byte takes its read mux's high
+# half, a word cycle spans two byte lanes (`LaneByte`/Shifter pairs/PSG/ACIA), the MFP even byte
+# faults only on a byte access, and `$FF8207/$FF8209` are routed on the bus. The guest-visible move
+# is exactly **two word reads of `$FF8006`** in EmuTOS's early boot: `$00FF` (the old catch-all's
+# byte-normalised answer, high lane zero) becomes `$FFFF` (both no-read-net holes, idle image `$FF`,
+# Hatari STE's `IoMem_VoidRead` pair). `run.digest` and `run.stream` differ in only those two
+# records; instructions, bus cycles, `pops_per_frame` and the desktop frames are identical:
+#   colour  **6ab59f69… / ba2b2d98…**, desktop executed **864**, **38 154.8** pops a frame
+#   mono    **a7714bb5… / 1fd9b6fd…**, desktop executed **929**, **41 216.5** pops
+# The old bar (parent `b43f5fd`) was `e61178aa… / 9801f85c…`, 864, 38 154.8 / `4e1e8334… / 088a7622…`,
+# 929, 41 216.5 (#330's bless). The rows that hold the new behaviour: `check-io-widths` (24 assertions,
+# 9 named divergences; 12 FAILs on the parent), plus the witness's `scu-scripted.trace.gz` and
+# `boot-scu-wakes` re-blessed through `check-scu-trace --re-bless`.
+EXPECT_DIGEST=6ab59f69
+EXPECT_STREAM=ba2b2d98
 EXPECT_DESKTOP=864
 # The mono fold's bar: the SM124 tube, `boot --monitor mono`. Same shape, its own numbers.
-EXPECT_MONO_DIGEST=4e1e8334
-EXPECT_MONO_STREAM=088a7622
+EXPECT_MONO_DIGEST=a7714bb5
+EXPECT_MONO_STREAM=1fd9b6fd
 EXPECT_MONO_DESKTOP=929
 G8_SLACK=0.3
 # The owner's word of 2026-12-09, on #87: "raise the G8 bar to 7 ms". That #87's run read 6.89 ms with its
