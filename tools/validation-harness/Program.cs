@@ -5,6 +5,7 @@
 //   check-clocks   G4  — the clock arithmetic is ADR 0001's. Pure arithmetic, no emulation.
 //   check-stores       Ram/Rom round-trip: the pins, machine byte order, lane isolation.
 //   check-fdc          #121 — the WD1772 against a synthetic 9 × 614 track.
+//   check-stx          #342/#343/#344 — the STX descriptor into the FDC: size, flags, fuzzy, duplicates.
 //   check-drive        #122 — the drive and the media behind that same controller.
 //   check-write        #124 — the controller's write path, through the real drive.
 //   check-cadence      #128/#129 — the byte instants on a track that is not 6 250 bytes, drive's included.
@@ -103,6 +104,9 @@ internal static class Program
 
             case "check-fdc":
                 return FdcChecks.Run();
+
+            case "check-stx":
+                return StxChecks.Run();
 
             case "check-drive":
                 return DriveChecks.Run();
@@ -410,6 +414,8 @@ internal static class Program
               check-stores                       Ram / Rom: the pins, machine byte order, lane isolation
               check-window                       G7: a ring answers inside its window, and nothing outside
               check-fdc                          #121: the WD1772 — registers, Type I, the read path
+              check-stx                          #342/#343/#344: STX descriptor fidelity at the FDC —
+                                                 sizes 128/256/1024, flags, fuzzy pointers, duplicates
               check-drive                        #122: the drive and the media — spindle, carriage, write
               check-write                        #124: Write Sector, Write Track, the gate and the splice
               check-cadence                      #128/#129: the byte instants on a 6 283-byte track

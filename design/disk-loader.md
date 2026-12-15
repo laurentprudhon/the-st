@@ -209,6 +209,23 @@ sector, size code, CRC), FDC flags, reserved. Then the fuzzy mask and the data r
 | `ReadTime` and the revision-2 16-byte table | `ReadTime` is carried as `ReadTicks = ReadTime × 32` on the sector's data block and applied to its 512 data bytes; the revision-2 table is recorded as `timing: declared` and not applied (§7, #338) |
 | track number 82/83 | `MaxTrack`/`BeyondDocumentedDrive` (§3.2) |
 
+**Amended 2026-12-15 (#342, #343, #344):** the descriptor now reaches the controller, not only the map.
+The ID's size code drives `Floppy.ReadSector`'s payload count (`128 << min(size, 7)`), CRC range, byte
+cadence and completion — 128/256/1024 read their own bytes, and the 512 path keeps its 514-byte transfer.
+The FDC status bits come from the matched ID/data block's descriptor flags: CRC (bit 3) ORs into the
+result's CRC ERROR (Steem `fdc.cpp:1082`, Hatari `FDC_ReadSector_STX` returning bits 3/5), deleted (bit 5)
+sets RECORD TYPE, and RNF (bit 4) makes the record unusable — the search keeps walking for another
+duplicate, Steem's `GetSector` retry at `disk_stx.cpp:113-116` (Hatari instead returns RNF on the nearest
+descriptor), and a descriptor with RNF+CRC both is skipped as an invalid ID (`disk_stx.cpp:72`,
+`FDC_NextSectorID_CRC_OK_STX`). Steem ends such an RNF after a one-second timer, Hatari immediately; this
+model keeps the WD1772's four-revolution search window, the same bound as a missing ID. The fuzzy table
+advances by `SectorSize` for every fuzzy descriptor even when it has no data (Steem `disk_stx.cpp:118-122`),
+and a simple track skips its `fuzzyCount` bytes before its payloads (`:190-193`). Duplicate IDs are kept
+distinct by descriptor position: annotation, mask, `ReadTicks` and store sites select the data/ID block by
+`DataBlockFor`/`IdBlockFor`, and the FDC reads the nearest matching ID ahead of the head. A sector-only
+track has one slot per sector number, so repeated descriptors there are refused (see §6). `check-stx` drives
+these fixtures through `Floppy`; the loader's `check-loader` rows remain green.
+
 ### 5.5 `.stt` — STEEM's track container
 
 `read` Header `"STEM"`, version 1, flags, all-track flags, track count (≤ 86), sides; then a per-track
@@ -243,12 +260,14 @@ catalogue's (#61), arriving with the file's record if it arrives at all.
 | a `.msa`/`.dim` whose declared geometry overruns the file | the same, one level up |
 | a `.dim` with the `used sectors` byte set | it needs the FAT walked; refused with that reason |
 | a `.stx`/`.stt` whose track block runs past its record, whose track length is zero, or whose sector count is 0 with no track image | nothing to lay down, or a truncated record |
+| a `.stx` sector-only track whose descriptors repeat a sector ID | the synthetic layout has one slot per sector number and cannot carry two descriptors with the same ID; an image-track duplicate is representable and kept distinct (#344, 2026-12-15) |
 
-`derived` **Flagged, never refused**: bad CRC, RNF, duplicate IDs, non-512 sector sizes, deleted DAMs, a long
+`derived` **Flagged, never refused**: bad CRC, RNF, duplicate IDs on a track image, non-512 sector sizes, deleted DAMs, a long
 track (6 283), extra tracks (82/83), unknown bytes in a track image, a BPB that disagrees with the medium, an
 extension that disagrees with the magic, and a **partial image** (a `.msa`/`.dim` whose first track is above 0)
 as `geometry: partial`. A `used sectors` `.dim` is the exception above because it cannot be represented, not
-because it is unusual.
+because it is unusual. The sector-only duplicate refusal (2026-12-15) is the same test applied to a layout
+with one slot per sector number, not a reversal of the duplicate-ID ruling for track images.
 
 `derived` The test of this rule is the corpus: every protection class in the study's §7.1 is *representable*,
 so a refusal on one would refuse the titles this map exists to read. Hatari's `.st` reader validates nothing at
@@ -278,7 +297,8 @@ was wrong about the oracles: the vendored Steem SSE applies whole-sector `ReadTi
 `disk_stx.cpp:124-125` (`SectorTiming = (readTime * NORMAL_TIMING) / (32 * BytesPerSector)`) and
 `fdc.cpp:1468` (`SectorTiming - NStx::NORMAL_TIMING`), and Hatari applies it — and the revision-2 table —
 per byte in `floppies/stx.c:1645-1684`. `Block.ReadTicks` carries the declared time to the drive; `Floppy`
-stretches `DataByteInstant`, `TransferIndex`, DRQ and command end over the 512 data bytes, while the two CRC
+stretches `DataByteInstant`, `TransferIndex`, DRQ and command end over the sector's data bytes (the ID's
+size code, not a fixed 512 since #343), while the two CRC
 bytes and the 24 µs completion stay on the part's own clock. A zero `ReadTime` keeps the track cadence.
 `check-loader` asserts the loader carries both shapes and `check-cadence` asserts a declared slow sector's
 span and bytes. The revision-2 table remains a flagged limitation that Hatari models and Steem does not; it

@@ -84,21 +84,46 @@ internal static class TrackAssembler
     }
 
     /// <summary>
-    /// Set a sector's qualities on every block that carries it. The description says where the
-    /// sector's ID and data fields are; the container says how they read, and the two are joined by
-    /// the sector number the ID itself holds — never by a table the loader kept.
+    /// Set a sector's qualities on the blocks of the one ID and data field pair its descriptor names,
+    /// not on every block that happens to carry the same sector number. The description says where the
+    /// fields are; the container says how they read. A duplicate ID's two descriptors annotate their
+    /// own fields by position, so the nearest block wins each side and neither overwrites the other.
     /// </summary>
-    public static ImmutableArray<Block> Annotate(ImmutableArray<Block> blocks, int sector, BlockFlags flags)
+    public static ImmutableArray<Block> Annotate(
+        ImmutableArray<Block> blocks,
+        int sector,
+        BlockFlags flags,
+        int idStart,
+        int dataStart)
     {
-        if (flags == BlockFlags.None || sector <= 0)
+        if (flags == BlockFlags.None || sector <= 0 || (idStart < 0 && dataStart < 0))
         {
             return blocks;
+        }
+
+        int dataCrcStart = -1;
+        if (dataStart >= 0)
+        {
+            foreach (var block in blocks)
+            {
+                if (block.Kind == BlockKind.Data && block.Start == dataStart)
+                {
+                    dataCrcStart = dataStart + block.Length;
+                    break;
+                }
+            }
+
+            dataCrcStart = Math.Max(dataCrcStart, dataStart);
         }
 
         var result = ImmutableArray.CreateBuilder<Block>(blocks.Length);
         foreach (var block in blocks)
         {
-            result.Add(block.Sector == sector ? block with { Flags = block.Flags | flags } : block);
+            bool inIdField = idStart >= 0 && block.Start >= idStart - 3 && block.Start <= idStart + 5;
+            bool inDataField = dataStart >= 0 && block.Start >= dataStart && block.Start <= dataCrcStart;
+            result.Add(block.Sector == sector && (inIdField || inDataField)
+                ? block with { Flags = block.Flags | flags }
+                : block);
         }
 
         return result.ToImmutable();

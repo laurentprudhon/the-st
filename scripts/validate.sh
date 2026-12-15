@@ -235,6 +235,18 @@ else
     bad "fdc"
 fi
 
+# ---- the STX descriptor at the FDC (#342, #343, #344) --------------------------------------
+# The loader's own rows stop at the map; this row drives the FDC from descriptor fixtures: the
+# ID's size code sets the transfer/CRC/completion, the descriptor's CRC/RNF/deleted bits reach the
+# status, the fuzzy table's pointer and a simple track's fuzzyCount align, and duplicate IDs stay
+# two fields with the nearest ahead chosen.
+step "stx — the descriptor into the FDC: sizes, flags, fuzzy pointers, duplicate IDs (#342, #343, #344)"
+if harness Debug check-stx | tee "$stampdir/check-stx.log"; then
+    ok "stx: $(grep -c '   ok ' "$stampdir/check-stx.log") assertions"
+else
+    bad "stx — see $stampdir/check-stx.log"
+fi
+
 # ---- the drive and the media (#122) -------------------------------------------------------
 # The drive is not in the machine until #125 wires it either, so this row is the only thing that
 # exercises it: a synthetic 9 × 614 media behind the same controller, the spindle, the carriage,

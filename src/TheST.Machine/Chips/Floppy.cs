@@ -148,6 +148,7 @@ public sealed class Floppy : Chip
     // ---- the transfer ------------------------------------------------------------------------
     long _transferStart = long.MinValue;    // the instant of data byte 0 (or of the ID's first byte)
     int _transferReadTicks;                 // STX sector read time for the 512 data bytes, 0 = track cadence
+    int _transferDataBytes = DataBytes;     // the sector's payload byte count: 512 nominal, or 128/256/1024 from the ID
     int _transferBytes;                     // 514 for a read, 512 or 6 250 for a write, 0 when idle
     int _transferOffset;                    // the track offset data byte 0 came from
     int _served = -1;                       // the last byte index handed to software, or taken from it
@@ -281,7 +282,7 @@ public sealed class Floppy : Chip
 
     /// <summary>The live read transfer, or null. A write transfer's bytes travel the other way.</summary>
     public ReadTransfer? Transfer => _transferBytes > 0 && !_writing
-        ? new ReadTransfer(_transferStart, Math.Min(_transferBytes, DataBytes))
+        ? new ReadTransfer(_transferStart, Math.Min(_transferBytes, _transferDataBytes))
         : null;
 
     /// <summary>
@@ -290,15 +291,15 @@ public sealed class Floppy : Chip
     /// Disk chip's served-transfer guard exactly as the read's does, so a 32-block fill happens once.
     /// </summary>
     public ReadTransfer? WriteTransfer => _transferBytes > 0 && _writing
-        ? new ReadTransfer(_transferStart, Math.Min(_transferBytes, DataBytes))
+        ? new ReadTransfer(_transferStart, Math.Min(_transferBytes, _transferDataBytes))
         : null;
 
     /// <summary>The instant the transfer's byte <paramref name="index"/> is under the head.</summary>
     public long DataByteInstant(int index) =>
         _transferReadTicks > 0
-            ? index < DataBytes
-                ? _transferStart + (long)index * _transferReadTicks / DataBytes
-                : _transferStart + _transferReadTicks + (long)(index - DataBytes) * ByteTicks
+            ? index < _transferDataBytes
+                ? _transferStart + (long)index * _transferReadTicks / _transferDataBytes
+                : _transferStart + _transferReadTicks + (long)(index - _transferDataBytes) * ByteTicks
             : ByteInstant(_transferOffset + index, _transferStart);
 
     /// <summary>
@@ -490,10 +491,10 @@ public sealed class Floppy : Chip
             long elapsed = now - _transferStart;
             if (elapsed < _transferReadTicks)
             {
-                return (int)Math.Min(DataBytes - 1, ((elapsed + 1) * DataBytes - 1) / _transferReadTicks);
+                return (int)Math.Min(_transferDataBytes - 1, ((elapsed + 1) * _transferDataBytes - 1) / _transferReadTicks);
             }
 
-            long afterIndex = DataBytes + (elapsed - _transferReadTicks) / ByteTicks;
+            long afterIndex = _transferDataBytes + (elapsed - _transferReadTicks) / ByteTicks;
             return afterIndex >= _transferBytes ? _transferBytes : (int)afterIndex;
         }
 
@@ -582,7 +583,7 @@ public sealed class Floppy : Chip
             // already, so this bound is the read's alone, and it is the same bound the chip
             // publishes as its `Transfer` record (`Math.Min(_transferBytes, DataBytes)`).
             int index = TransferIndex(now);
-            int dataBytes = Math.Min(_transferBytes, DataBytes);
+            int dataBytes = Math.Min(_transferBytes, _transferDataBytes);
             int dataIndex = Math.Min(index, dataBytes);
             if (_transferBytes > 0 && now >= _transferStart && index >= 0 && dataIndex > _served && dataIndex < dataBytes)
             {
@@ -720,6 +721,7 @@ public sealed class Floppy : Chip
         _transferBytes = 0;
         _transferStart = long.MinValue;
         _transferReadTicks = 0;
+        _transferDataBytes = DataBytes;
         _transferOffset = 0;
         _served = -1;
         _writing = false;
@@ -882,6 +884,7 @@ public sealed class Floppy : Chip
         _transferBytes = 0;
         _transferStart = long.MinValue;
         _transferReadTicks = 0;
+        _transferDataBytes = DataBytes;
         _served = -1;
 
         long start = keepMotor ? MotorOn(at) : await SpinUp(at);
@@ -1006,6 +1009,7 @@ public sealed class Floppy : Chip
         _transferBytes = 0;
         _transferStart = long.MinValue;
         _transferReadTicks = 0;
+        _transferDataBytes = DataBytes;
         _served = -1;
 
         long start = keepMotor ? MotorOn(at) : await SpinUp(at);
@@ -1031,7 +1035,7 @@ public sealed class Floppy : Chip
             return;
         }
 
-        if (!Search(start, _register[1], _register[2], out int dataMark, out long dataStart, out bool deleted, out _))
+        if (!Search(start, _register[1], _register[2], out int dataMark, out long dataStart, out bool deleted, out int size, out BlockFlags flags))
         {
             await RecordNotFound(start, keepMotor);
             return;
@@ -1040,17 +1044,26 @@ public sealed class Floppy : Chip
         long end = dataStart;
         while (true)
         {
-            _result = (byte)((_drive.WriteProtected ? FdcStatus.WriteProtected : 0) | (deleted ? FdcStatus.RecordType : 0));
+            _result = (byte)((_drive.WriteProtected ? FdcStatus.WriteProtected : 0)
+                | (deleted || (flags & BlockFlags.Deleted) != 0 ? FdcStatus.RecordType : 0));
 
-            // The sector's CRC covers A1A1A1 + the data mark + the 512 bytes; a mismatch is the
-            // datasheet's CRC ERROR and the transfer still happens.
-            if (!DataCrcOk(dataMark))
+            // The ID's size code carries the sector's payload length (#343): 0..3 is 128/256/512/1024
+            // bytes, the same `128 << min(size, 7)` rule the write path uses. The transfer's two CRC
+            // bytes follow the payload, not a fixed 514.
+            int dataBytes = 128 << Math.Min(size, 7);
+
+            // The sector's CRC covers A1A1A1 + the data mark + the payload bytes; a mismatch is the
+            // datasheet's CRC ERROR and the transfer still happens. The descriptor's own CRC bit is
+            // the container's claim about those bytes and is reported the same way (Steem ORs it at
+            // completion, `fdc.cpp:1082`; Hatari returns bit 3 from `FDC_ReadSector_STX`).
+            if (!DataCrcOk(dataMark, dataBytes) || (flags & BlockFlags.CrcError) != 0)
             {
                 _result |= FdcStatus.CrcError;
             }
 
             _transferOffset = dataMark + 1;        // the data mark itself is not a transferred byte
-            _transferBytes = SectorTransferBytes;
+            _transferBytes = dataBytes + 2;        // payload plus the sector's two CRC bytes
+            _transferDataBytes = dataBytes;
             _transferStart = dataStart;
             _transferReadTicks = _drive.SectorReadTicks(dataMark);
             _served = -1;
@@ -1060,7 +1073,7 @@ public sealed class Floppy : Chip
             // so the page's readout can say "reading" and the latch records it at its start.
             long dataEnd = _transferReadTicks > 0
                 ? dataStart + _transferReadTicks
-                : ByteInstant(_transferOffset + DataBytes, dataStart);
+                : ByteInstant(_transferOffset + dataBytes, dataStart);
             _drive.Reading(dataStart, dataEnd);
 
             // DRQ rises on the data field's first byte: the level the DMA's FIFO fill is clocked by
@@ -1097,7 +1110,7 @@ public sealed class Floppy : Chip
             }
 
             _register[2] = (byte)(_register[2] + 1);
-            if (!Search(end, _register[1], _register[2], out dataMark, out dataStart, out deleted, out _))
+            if (!Search(end, _register[1], _register[2], out dataMark, out dataStart, out deleted, out size, out flags))
             {
                 await RecordNotFound(end, keepMotor);
                 return;
@@ -1131,6 +1144,7 @@ public sealed class Floppy : Chip
         _transferBytes = 0;
         _transferStart = long.MinValue;
         _transferReadTicks = 0;
+        _transferDataBytes = DataBytes;
         _served = -1;
         _writing = false;
         WriteSectors++;
@@ -1177,7 +1191,7 @@ public sealed class Floppy : Chip
             return;
         }
 
-        if (!Search(start, _register[1], _register[2], out int dataMark, out long dataStart, out _, out int size))
+        if (!Search(start, _register[1], _register[2], out int dataMark, out long dataStart, out _, out int size, out _))
         {
             await RecordNotFound(start, keepMotor);
             return;
@@ -1278,7 +1292,7 @@ public sealed class Floppy : Chip
             }
 
             _register[2] = (byte)(_register[2] + 1);
-            if (!Search(end, _register[1], _register[2], out dataMark, out dataStart, out _, out size))
+            if (!Search(end, _register[1], _register[2], out dataMark, out dataStart, out _, out size, out _))
             {
                 await RecordNotFound(end, keepMotor);
                 return;
@@ -1328,6 +1342,7 @@ public sealed class Floppy : Chip
         _transferBytes = 0;
         _transferStart = long.MinValue;
         _transferReadTicks = 0;
+        _transferDataBytes = DataBytes;
         _served = -1;
         _writing = false;
         WrittenTracks++;
@@ -1464,6 +1479,7 @@ public sealed class Floppy : Chip
         _transferBytes = 0;
         _transferStart = long.MinValue;
         _transferReadTicks = 0;
+        _transferDataBytes = DataBytes;
         _served = -1;
 
         long start = keepMotor ? MotorOn(at) : await SpinUp(at);
@@ -1702,12 +1718,13 @@ public sealed class Floppy : Chip
     /// the last <c>WG</c> false) are skipped: the data separator has not recovered, so no mark
     /// there could be trusted.
     /// </summary>
-    bool Search(long at, int track, int sector, out int dataMark, out long dataStart, out bool deleted, out int size)
+    bool Search(long at, int track, int sector, out int dataMark, out long dataStart, out bool deleted, out int size, out BlockFlags flags)
     {
         dataMark = -1;
         dataStart = long.MinValue;
         deleted = false;
         size = 2;
+        flags = BlockFlags.None;
 
         if (_drive.RevolutionTicks <= 0 || _drive.TrackLength <= 0)
         {
@@ -1754,10 +1771,23 @@ public sealed class Floppy : Chip
                 continue;
             }
 
+            // The descriptor's qualities, stamped on the ID and data blocks by the image loader.
+            // Steem's FindID skips an ID whose descriptor says RNF and CRC both (an invalid ID,
+            // `disk_stx.cpp:72`; Hatari's `NextSectorID_CRC_OK_STX` is the same rule), and an RNF
+            // descriptor has no data to hand over: GetSector retries to the next matching ID
+            // (`:113-116`), so this search keeps walking past it for a usable duplicate.
+            var matchedFlags = _drive.FlagsAt(offset) | _drive.FlagsAt(dam);
+            if ((matchedFlags & (BlockFlags.Rnf | BlockFlags.CrcError)) == (BlockFlags.Rnf | BlockFlags.CrcError)
+                || (matchedFlags & BlockFlags.Rnf) != 0)
+            {
+                continue;
+            }
+
             dataMark = dam;
             deleted = _drive.TrackByte(dam) == TrackLayoutSync.DeletedDataMark;
             dataStart = NextByteInstant(dam + 1, at);
             size = _drive.TrackByte(offset + 4);
+            flags = matchedFlags;
             return true;
         }
 
@@ -1845,20 +1875,20 @@ public sealed class Floppy : Chip
         return crc == stored;
     }
 
-    /// <summary>The sector's CRC: A1 A1 A1, the data mark, then 512 bytes.</summary>
-    bool DataCrcOk(int dataMark)
+    /// <summary>The sector's CRC: A1 A1 A1, the data mark, then <paramref name="dataBytes"/> payload bytes.</summary>
+    bool DataCrcOk(int dataMark, int dataBytes)
     {
         ushort crc = Crc16(0xFFFF, _drive.TrackByte(dataMark - 3));
         crc = Crc16(crc, _drive.TrackByte(dataMark - 2));
         crc = Crc16(crc, _drive.TrackByte(dataMark - 1));
         crc = Crc16(crc, _drive.TrackByte(dataMark));
 
-        for (int index = 0; index < DataBytes; index++)
+        for (int index = 0; index < dataBytes; index++)
         {
             crc = Crc16(crc, _drive.TrackByte(dataMark + 1 + index));
         }
 
-        int stored = (_drive.TrackByte(dataMark + 1 + DataBytes) << 8) | _drive.TrackByte(dataMark + 2 + DataBytes);
+        int stored = (_drive.TrackByte(dataMark + 1 + dataBytes) << 8) | _drive.TrackByte(dataMark + 2 + dataBytes);
         return crc == stored;
     }
 
@@ -2168,4 +2198,12 @@ public interface IDiskDrive
 
     /// <summary>The STX sector's declared whole-sector read time in machine ticks, 0 = the track's own cadence.</summary>
     int SectorReadTicks(int dataMark) => 0;
+
+    /// <summary>
+    /// The container's quality flags on the block the byte at this track offset belongs to, or
+    /// <see cref="BlockFlags.None"/> when the media has no descriptor for it. The controller reads
+    /// the matched ID block and data block here, so a <c>.stx</c> descriptor's CRC/RNF/deleted status
+    /// reaches the FDC's result bits (#342).
+    /// </summary>
+    BlockFlags FlagsAt(int offset) => BlockFlags.None;
 }

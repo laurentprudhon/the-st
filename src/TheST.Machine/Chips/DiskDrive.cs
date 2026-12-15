@@ -483,6 +483,27 @@ public sealed class DiskDrive : IDiskDrive
         return 0;
     }
 
+    /// <summary>The quality flags on the block containing this track offset, or None outside any block.</summary>
+    public BlockFlags FlagsAt(int offset)
+    {
+        var map = CurrentTrack();
+        if (map is null || map.Length <= 0)
+        {
+            return BlockFlags.None;
+        }
+
+        int position = ((offset % map.Length) + map.Length) % map.Length;
+        foreach (var block in map.Blocks)
+        {
+            if (position >= block.Start && position < block.Start + block.Length)
+            {
+                return block.Flags;
+            }
+        }
+
+        return BlockFlags.None;
+    }
+
     /// <summary>
     /// The unstable bits' value: a hash of exactly the three things §7 names, so the answer is a
     /// function of machine state and of nothing else. SplitMix64's finaliser, because a byte of a
