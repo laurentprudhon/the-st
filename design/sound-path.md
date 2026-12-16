@@ -438,6 +438,12 @@ level, not silence. The reset state clears the latches to zero, so silence befor
 zero; after it, a missing sample holds. Hatari's `DmaSnd_FIFO_PullByte` returning 0 and Steem's
 sample routine playing 0 are simplifications, not evidence.
 
+> **Added — 2026-12-16 (#377).** An empty frame **with repeat set** (`base == top`, `SCNTL` bit 1)
+> is the real STE's degenerate loop, not a boundary: the counter fetches the word at its address
+> and advances, `SCNTL` stays `$03`, and no `SINT` pulse or interrupt fires (Hatari
+> `dmaSnd.c:471`'s note on "A Little Bit Insane", Steem `mmu.cpp`'s lazer comment). An empty frame
+> with repeat clear still stops at once with no pulse (`StopIfNothingToPlay`).
+
 ## 5. The Microwire link and the LMC1992
 
 ### 5.1 The frame

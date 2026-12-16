@@ -39,7 +39,9 @@
 // channel off without a pulse: measured on a real STE by the vendored oracle, whose comment names
 // the title that relies on it (`hatari/src/dmaSnd.c:471`, "Amberstar cracktro"). The repeat bit's
 // absence otherwise means one-shot playback: the channel stops at the boundary, which is that same
-// bit cleared in `SCNTL`.
+// bit cleared in `SCNTL` (§4.4). With the repeat bit **set** and `base == top`, the frame is the
+// degenerate loop: the counter fetches and advances and no frame-end interrupt fires (#377; both
+// oracles document the real-STE "A Little Bit Insane"/lazer behaviour).
 //
 // **Model choices, named rather than decided silently** (`design/chips-silicon.md` §1, and every
 // one is a row of that document's list):
@@ -389,12 +391,21 @@ public sealed partial class SystemControlUnit
     /// the counter *before* it moves — the memo's equality — and the word the slot holds is then the
     /// frame's next one, announced by `SLOAD` at the instant the sheet's `NA3(TIME1, ADDRSELB, SNDEN)`
     /// cell asserts.
+    /// <para>
+    /// **An empty frame with repeat set is the degenerate loop, not a boundary (#377).** When
+    /// `base == top` and `SCNTL` bit 1 is set, the equality is true at every fetch, but the real
+    /// STE keeps the counter advancing with no frame-end interrupt (Hatari `dmaSnd.c:471`'s note
+    /// on the title that relies on it, Steem `mmu.cpp`'s lazer comment): the slot fetches the word
+    /// at the address and advances, and `SCNTL` stays `$03`.
+    /// </para>
     /// </summary>
     void SoundSlot(long instant)
     {
         _soundWindow = (instant - StrobePhase) / CycleTicks;
 
-        if (AtSoundBoundary)
+        bool emptyLoop = SoundEnabled && SoundRepeats && _soundFrameBase == _soundFrameTop;
+
+        if (AtSoundBoundary && !emptyLoop)
         {
             SoundBoundary(instant);
 

@@ -58,6 +58,7 @@ internal static class SoundChecks
         TheHeldBoundary();
         TheRate();
         TheBoundaryAndThePulse();
+        TheEmptyLoop();
         TheMidFrameTop();
         TheCountIsReadOnly();
 
@@ -254,6 +255,34 @@ internal static class SoundChecks
         Check(inFrame == (int)((Top - Base) / 2),
             "the frame is exactly its own words long: the boundary came after 32 grants, not 31 or 33",
             $"{inFrame} `SLOAD` record(s) in the frame, ${Top - Base:X4} bytes of data = {(Top - Base) / 2} words");
+        Console.WriteLine();
+    }
+
+    // ---- 4b. an empty frame with repeat set is the degenerate loop ----------------------------
+
+    static void TheEmptyLoop()
+    {
+        Console.WriteLine("an empty frame with repeat set — base == top keeps the counter advancing, with no SINT and SCNTL stays $03 (#377)");
+
+        var bench = new Bench();
+        bench.Program(100, Base, Base);      // base == top
+        bench.Request(150);
+        bench.Enable(200, repeat: true);     // play + repeat
+        bench.RunTo(2_000);
+
+        var sints = bench.Engine.Log(Wires.SoundFrameEnd);
+
+        Check(bench.Scu.SoundEnabled && bench.Scu.SoundRepeats && bench.Scu.SoundControl == 0x03,
+            "`SCNTL` stays $03 — the channel is still playing and repeating",
+            $"SCNTL {bench.Scu.SoundControl:X2}, enabled {bench.Scu.SoundEnabled}, repeats {bench.Scu.SoundRepeats}");
+
+        Check(bench.Scu.SoundFetches > 0 && bench.Scu.SoundAddress != Base,
+            "the counter fetches and advances through the degenerate loop — `base == top` is not a stop",
+            $"{bench.Scu.SoundFetches} fetch(es), counter ${bench.Scu.SoundAddress:X5} (base ${Base:X5})");
+
+        Check(bench.Scu.SoundInterrupts == 0 && sints.Count == 0,
+            "no frame-end pulse and no SINT record — an empty repeated frame is not a boundary",
+            $"{bench.Scu.SoundInterrupts} interrupt(s), {sints.Count} SoundFrameEnd record(s)");
         Console.WriteLine();
     }
 
