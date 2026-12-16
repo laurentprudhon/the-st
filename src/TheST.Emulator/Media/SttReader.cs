@@ -123,6 +123,7 @@ internal static class SttReader
         bool anySynthetic = false;
         int highestSectors = 0;
         int longestTrack = 0;
+        int longestMap = 0;
 
         foreach (var entry in entries)
         {
@@ -238,6 +239,7 @@ internal static class SttReader
             }
 
             build.Tracks.Add(map);
+            longestMap = Math.Max(longestMap, map.Length);
 
             foreach (var sector in sectors)
             {
@@ -263,7 +265,7 @@ internal static class SttReader
         build.Geometry = build.Geometry with
         {
             SectorsPerTrack = Math.Max(highestSectors, 9),
-            TrackLength = longestTrack > 0 ? Math.Max(longestTrack, build.Geometry.TrackLength) : build.Geometry.TrackLength,
+            TrackLength = Math.Max(longestMap, Math.Max(longestTrack, DiskFormat.DoubleDensityLength)),
             HighDensity = highestSectors >= 18
         };
         build.Provenance = build.Provenance with

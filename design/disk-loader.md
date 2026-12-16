@@ -66,18 +66,25 @@ A 360 KB file is therefore 80 tracks × 1 side × 9 sectors.
 ### 3.1 The `.st` table
 
 `derived` One row per (tracks, spt, sides) whose product is the file's sector count, with sides forced by the
-500 KB threshold — Hatari's rule, `read` at `hatari/src/floppy.c:772-780`:
+500 KB threshold — Hatari's rule, `read` at `hatari/src/floppy.c:772-780` (its `Floppy_DoubleCheckFormat`
+also recognises 80–84 × 12, `floppy.c:797-801`):
 
 | file bytes | sectors | tracks × sides × spt | the disk |
 |---|---|---|---|
 | 368 640 | 720 | 80 × 1 × 9 | 360 KB, single-sided DD |
 | 409 600 | 800 | 80 × 1 × 10 | 400 KB, Dungeon Master's medium |
 | 450 560 | 880 | 80 × 1 × 11 | 440 KB, single-sided 11-sector |
+| 491 520 | 960 | 80 × 1 × 12 | 480 KB, single-sided 12-sector (compatibility row) |
 | 737 280 | 1 440 | **80 × 2 × 9** | 720 KB, the standard DD disk |
 | 819 200 | 1 600 | 80 × 2 × 10 | 800 KB |
 | 901 120 | 1 760 | 80 × 2 × 11 | 880 KB |
+| 983 040 | 1 920 | 80 × 2 × 12 | 960 KB, 12-sector compatibility row |
 | 1 474 560 | 2 880 | 80 × 2 × 18 | 1.44 MB, HD |
 | 755 712 / 771 072 / … | — | 82–84 tracks at the same products | the extra-track images |
+
+`read` 12 sectors a track is in the table because the owner ruled it admitted for compatibility
+(2026-12-16, §4): Hatari recognises 80–84 × 12 × sides and Steem's guess loop covers spt 8..13, so a
+`.st` of `80 × 2 × 12 × 512 = 983 040` bytes is a 960 KB medium, not a refusal.
 
 `derived` **The one genuine collision is 737 280 bytes**: 80 × 2 × 9 (720 KB DD) and 80 × 1 × 18 (a
 single-sided HD disk) are the same size. The 500 KB threshold resolves it to the two-sided DD disk —
@@ -95,8 +102,13 @@ is a refusal (§6), not a guess.
 |---|---|---|---|
 | `.msa` | header: spt, sides−1, first/last track | last track | a file starting at track 1 is a *partial* disk; tracks below it are absent, not blank |
 | `.dim` | body: exact BPB, else `.st` size table, else Steem's guess (§5.3) | body's track count | the 32-byte header is validated (magic, `$03 == 0`), not geometry — ruled 2026-12-16 (#359) |
-| `.stx` | per-track descriptors (7-bit track + side) | max(81, highest declared) | sectors, sizes and lengths are per track |
-| `.stt` | per-track table (4-byte offset, 2-byte length) | max(81, highest declared) | `SectorsPerTrack = 0xff` in Steem's reading — variable, i.e. unknown until the track is parsed |
+| `.stx` | per-track descriptors (7-bit track + side) | max(81, highest declared) | sectors, sizes and lengths are per track; 12-spt simple/sector-only tracks use the 7 428-byte compatibility row (§4) |
+| `.stt` | per-track table (4-byte offset, 2-byte length) | max(81, highest declared) | `SectorsPerTrack = 0xff` in Steem's reading — variable, i.e. unknown until the track is parsed; a 12-sector section uses the compatibility row (§4) |
+
+`derived` The 12-sector row is declared in every container: `.st` through the size table, `.msa` through
+header spt 12, `.dim` through the body BPB/size/guess, `.stx` through a simple or sector-only track with 12
+sectors, `.stt` through a 12-entry sector section. Each of those loads carries the named compatibility flag
+(§4, §6).
 
 `derived` `MaxTrack` and `BeyondDocumentedDrive` are `design/disk-path.md` §6's ruling (2026-11-28): 81 by
 default, 83 when an image declares 82/83, the flag set with it. A `.st` can only declare them by its size
@@ -122,14 +134,28 @@ layout; the layout is a table.* Every synthesised track carries `gaps: synthetic
 
 `read` The table's source is Steem's sector-to-track converter, `steemsse-V4.2.0_R10/steem/disk_stw.cpp:397-490`
 (`STtoSTW`), with its geometry in `floppy_disk.cpp:227-300` (`PostIndexGap`, `PreDataGap`, `PostDataGap`,
-`PreIndexGap`, `RecordLength`). `derived` Each row closes the revolution exactly:
+`PreIndexGap`, `RecordLength`). `derived` Nine, ten, eleven and eighteen close the revolution; twelve is the
+flagged compatibility row:
 
 | spt | sector | index gap | post-data gap | pre-ID lock-up | track total |
 |---|---|---|---|---|---|
 | 9 | 614 | 60 | 40 `$4E` | 12 `$00` | 60 + 5 526 + 664 = **6 250** |
 | 10 | 614 | 22 | 40 `$4E` | 12 `$00` | 22 + 6 140 + 88 = **6 250** |
 | 11 | **566** | 10 | 1 (`$FF`, no `$4E`) | **3 `$00`** | 10 + 6 226 + 14 = **6 250** |
+| 12, compatibility | 614 | 60 | 40 `$4E` | 12 `$00` | 60 + 7 368 + 0 = **7 428** (does not close) |
 | 18, HD | 614 | 60 | 40 `$4E` | 12 `$00` | 60 + 11 052 + 1 388 = **12 500** |
+
+> **Ruling 2026-12-16 (#356):** the owner overruled the table's refusal of 12 spt —
+> *"admit 12 spt with the Hatari/Steem heuristic - we want compatibility rather than purity on an disk
+> format that is invented anyway"*. The row is Steem's defaults: `PostIndexGap` 60, `RecordLength` 614,
+> `12 => Layout(12, 614, 60, 7 428)`, tail 0. It does **not** close a DD revolution: `60 + 12 × 614 =
+> 7 428 > 6 250` (even Steem's 566-byte row is `10 + 12 × 566 = 6 802`), so it is a real 7 428-byte track
+> rather than a 6 250-byte row with a negative tail — slot 11 sits at `60 + 11 × 614 = 6 814`, past 6 250.
+> Every load whose geometry uses 12 carries the named flag (`layout: 12 sectors a track laid on 7 428
+> bytes — the row does not close the 6 250-byte revolution; admitted for compatibility`), never a silent
+> acceptance; `HighDensity` stays reserved for 18; the logical order stays 1..12. Geometry `TrackLength`
+> follows the row/map for simple, sector-only and `.stt` synthetic tracks so it cannot contradict the
+> 7 428-byte map with a stale 6 250 `MFMSize` or raw-only length.
 
 `derived` A 614-byte sector is `12 $00 · A1A1A1 · FE · t s n len · CRC2 · 22 $4E · 12 $00 · A1A1A1 · FB · 512 ·
 CRC2 · 40 $4E`; a 566-byte sector is the same field list with a 3-byte lock-up, no post-data `$4E` and a single
@@ -293,8 +319,9 @@ catalogue's (#61), arriving with the file's record if it arrives at all.
 
 `derived` **Flagged, never refused**: bad CRC, RNF, duplicate IDs on a track image, non-512 sector sizes, deleted DAMs, a long
 track (6 283), extra tracks (82/83), unknown bytes in a track image, a BPB that disagrees with the medium, an
-extension that disagrees with the magic, and a **partial image** (a `.msa` whose first track is above 0)
-as `geometry: partial` — not `.dim`, whose header is validated and not geometry since 2026-12-16 (§5.3). A
+extension that disagrees with the magic, a **partial image** (a `.msa` whose first track is above 0)
+as `geometry: partial` — not `.dim`, whose header is validated and not geometry since 2026-12-16 (§5.3) — and
+every load on the **12-sector compatibility row** with its named flag (§4, ruled 2026-12-16). A
 `used sectors` `.dim` is the exception above because it cannot be represented, not because it is unusual. The
 sector-only duplicate refusal (2026-12-15) is the same test applied to a layout with one slot per sector number,
 not a reversal of the duplicate-ID ruling for track images.
@@ -408,6 +435,7 @@ the reader. Everything else the loader touches already exists: `DiskMedia`, `Tra
 | a `.stx` with a track image but no sector descriptors is met | §5.4 — the layout for a track whose sectors are unnamed |
 | a `.dim` with `used sectors` appears in the ladder | §6 — the refusal becomes a FAT walk |
 | a `.dim` body whose valid BPB disagrees with the `.st` size table and the ladder needs the size instead | §5.3 — the BPB-before-size order (ruled 2026-12-16) is revisited |
+| a 12-sector medium whose 7 428-byte non-closing track plays differently from a closing layout, or a real closing 12-sector layout is established (Hatari/Steem constants changed) | §4 — the compatibility row is replaced by the closing layout and the flag is dropped |
 
 ## 13. Measured against the real images (2026-11-29, #123)
 

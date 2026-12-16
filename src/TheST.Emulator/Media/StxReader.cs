@@ -271,6 +271,8 @@ internal static class StxReader
                 OriginalProvenance.Unknown)
         };
 
+        int geometryLength = firstLength;
+
         bool anyImage = false;
         bool anySynthetic = false;
         bool anyFuzzy = false;
@@ -302,12 +304,14 @@ internal static class StxReader
             {
                 map = ReadSectorTrack(bytes, block, highDensity);
                 anySynthetic = true;
+                geometryLength = Math.Max(geometryLength, map.Length);
             }
             else
             {
                 map = ReadSimpleTrack(bytes, block, highDensity);
                 anySynthetic = true;
                 anySimple = true;
+                geometryLength = Math.Max(geometryLength, map.Length);
             }
 
             if (block.Sectors.Any(sector => (sector.FdcStatus & SectorFlagFuzzy) != 0))
@@ -327,6 +331,7 @@ internal static class StxReader
 
         build.ImageTracks = anyImage ? build.Tracks.Count : 0;
         build.SyntheticTracks = anyImage ? 0 : build.Tracks.Count;
+        build.Geometry = build.Geometry with { TrackLength = geometryLength };
 
         build.Provenance = build.Provenance with
         {

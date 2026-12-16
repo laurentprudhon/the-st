@@ -695,7 +695,7 @@ def build_fixtures() -> None:
     p = write_fixture("stt-sector-12.stt", data)
     add_reader_case("stt-sector-12", "stt", p, {"ok": None, "note": "Hatari has no .stt reader"},
                     vars(oracles.steem_stt_open(data)),
-                    ".stt sector section with 12 sectors")
+                    ".stt sector section with 12 sectors (admitted on the 7 428-byte compatibility row)")
 
     # bad header sanity cases
     data = stt_build([{"sectors": t0sectors}], track_count=1, version=2)
@@ -760,6 +760,14 @@ def add_semantics() -> None:
         except Exception as exc:  # noqa: BLE001
             c["semantic_equal"] = False
             c["semantic_error"] = str(exc)
+
+    # 12 spt is admitted on the 7 428-byte compatibility row (owner ruling 2026-12-16, #356):
+    # every 12-spt load carries the named flag, never silently.
+    for c in CASES:
+        if c["id"] in ("st-12spt", "msa-spt12", "dim-spt12", "stx-simple-12",
+                       "stx-sector-only-12", "stt-sector-12"):
+            flags = c["ours"].get("flags") or []
+            c["compatibility_flag"] = any("admitted for compatibility" in f for f in flags)
 
     # For the STT fixtures also attach what Steem's own STT parser makes of the same file.
     for c in CASES:
@@ -1192,6 +1200,8 @@ def main() -> int:
             diffs.append("decoded≠Steem")
         if c.get("semantic_equal") is False:
             diffs.append("semantic witness FAILED")
+        if c.get("compatibility_flag") is False:
+            diffs.append("12-spt compatibility flag missing")
         # geometry divergence when both accepted
         ours_g = c["ours"].get("geometry") if c["ours"].get("ok") else None
         if ours_g and isinstance(c["hatari"], dict) and c["hatari"].get("ok"):
