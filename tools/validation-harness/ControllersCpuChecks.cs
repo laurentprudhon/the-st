@@ -620,7 +620,7 @@ internal static class ControllersCpuChecks
         dis.RunTo(r16 + (2 * Char) + 1_000);
         Check((ByteOf(dis, d1) & 0x01) == 0 && (ByteOf(dis, d2) & 0x01) == 0 && (ByteOf(dis, d3) & 0x01) == 0,
             "$16 after $1A (joysticks disabled) is ignored: no bytes (ROM F9CC tests CA bit5; Steem checks joy_mode != OFF)",
-            $"status ${ByteOf(dis, d1):x2} ${ByteOf(dis, d2):x2} ${ByteOf(dis, d3):x2} at {r16 + 500}/{r16 + Char + 500}/{r16 + (2 * Char) + 500} — ours answers $FD; Hatari also answers");
+            $"status ${ByteOf(dis, d1):x2} ${ByteOf(dis, d2):x2} ${ByteOf(dis, d3):x2} at {r16 + 500}/{r16 + Char + 500}/{r16 + (2 * Char) + 500} — silent (oracle split: Hatari also answers)");
 
         var guard = new Board();
         guard.Write(1_000, Kbd, 0x16, bytes: true);
@@ -632,7 +632,7 @@ internal static class ControllersCpuChecks
         guard.RunTo(g + (2 * Char) + 1_000);
         Check((ByteOf(guard, g1) & 0x01) == 0 && (ByteOf(guard, g2) & 0x01) == 0 && (ByteOf(guard, g3) & 0x01) == 0,
             "$0D outside absolute mode is ignored (ROM FB39 tests C9 bit7 and bit5; Steem: only valid in absolute mode)",
-            $"status ${ByteOf(guard, g1):x2} ${ByteOf(guard, g2):x2} ${ByteOf(guard, g3):x2} — ours answers $F7 + 5 zeros; Hatari answers too");
+            $"status ${ByteOf(guard, g1):x2} ${ByteOf(guard, g2):x2} ${ByteOf(guard, g3):x2} — silent (oracle split: Hatari answers too)");
     }
 
     // ============================================================================================
@@ -665,7 +665,7 @@ internal static class ControllersCpuChecks
         }
 
         Query("$88 default", [], 0x88, [0xF6, 0x08, 0, 0, 0, 0, 0, 0], " — ROM FC62, Hatari ReportMouseMode, Steem");
-        Query("$87 after $07 5A", [0x07, 0x5A], 0x87, [0xF6, 0x07, 0x5A, 0, 0, 0, 0, 0], " — ROM FC59; ours answers all zeros after $F6");
+        Query("$87 after $07 5A", [0x07, 0x5A], 0x87, [0xF6, 0x07, 0x5A, 0, 0, 0, 0, 0], " — ROM FC59");
         Query("$8B after $0B 05 09", [0x0B, 0x05, 0x09], 0x8B, [0xF6, 0x0B, 0x05, 0x09, 0, 0, 0, 0], " — ROM FC83");
         Query("$8C after $0C 02 03", [0x0C, 0x02, 0x03], 0x8C, [0xF6, 0x0C, 0x02, 0x03, 0, 0, 0, 0], " — ROM FC8C");
         Query("$88 after $09 0064 0050", [0x09, 0x00, 0x64, 0x00, 0x50], 0x88, [0xF6, 0x09, 0x00, 0x64, 0x00, 0x50, 0, 0], " — ROM FC62 absolute arm");
@@ -698,7 +698,7 @@ internal static class ControllersCpuChecks
         }
         Check(talkers.Count == 0,
             "the seven gaps in the ROM's status table ($8D/$8E/$91/$93/$96/$97/$98) are silent in both oracles and the ROM",
-            talkers.Count == 0 ? "7/7 silent" : $"ours answers $F6 + zeros for: {string.Join(", ", talkers)}");
+            talkers.Count == 0 ? "7/7 silent" : $"ours answered for: {string.Join(", ", talkers)}");
 
         // The padding rule: every defined status command answers exactly eight bytes.
         var pb = new Board();

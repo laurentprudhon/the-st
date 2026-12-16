@@ -58,8 +58,9 @@ namespace TheST.Machine.Chips;
 /// stream (<c>$20</c>/<c>$21</c>/<c>$22</c> answer nothing — #143), the self-test's instruction count
 /// (the reset answer is one character, §5.1), the pads and the pen (§8's scope ruling: their registers
 /// decode and answer the empty port, and no host path feeds them), the mouse's ball and slotted wheels
-/// (the host's counts <i>are</i> the ball, ADR 0017 §3.4) and the absolute-position mode (<c>$09</c>,
-/// <c>$0C</c>–<c>$0E</c>: consumed, no internal position kept).
+/// (the host's counts <i>are</i> the ball, ADR 0017 §3.4) and the absolute-position mode's
+/// position (<c>$09</c> stores the limits and sets the mode flag, <c>$0C</c>/<c>$0E</c> consume and
+/// drop — no internal position is kept; the status family answers the stored parameters).
 /// </para>
 /// </summary>
 public sealed class Controllers : Chip, IAciaSignals
@@ -253,6 +254,27 @@ public sealed class Controllers : Chip, IAciaSignals
 
     /// <summary>True while state-0 is scanned as a mouse (<c>$08</c>); <c>$12</c>/<c>$14</c> clear it (§5.2).</summary>
     bool _mouseOn = true;
+
+    /// <summary>
+    /// The mouse mode setters' stored parameters, at the ROM's own cells: <c>$B4</c> the button
+    /// action (<c>$07</c>), <c>$AA</c>/<c>$AC</c> the absolute-mode limits (<c>$09</c>), <c>$AE</c>/<c>$AF</c>
+    /// the keycode deltas (<c>$0A</c>), <c>$B2</c>/<c>$B3</c> the scale (<c>$0C</c>). Defaults from the
+    /// ROM's boot state (Hatari <c>ikbd.c:566-571</c>): action 0, limits 0, keycode deltas 1,1, scale 0,0.
+    /// The status family's <c>$88</c>–<c>$8C</c> answers them back.
+    /// </summary>
+    int _mouseAction;
+    int _maxX;
+    int _maxY;
+    int _keyDeltaX = 1;
+    int _keyDeltaY = 1;
+    int _scaleX;
+    int _scaleY;
+
+    /// <summary><c>$09</c>'s absolute mode flag (<c>$C9</c> bit 5): <c>$0D</c> answers only while it and the mouse are on.</summary>
+    bool _absoluteMode;
+
+    /// <summary><c>$0A</c>'s keycode (cursor) mode flag; the status <c>$88</c>/<c>$89</c>/<c>$8A</c> reply reports <c>0A</c> for it.</summary>
+    bool _keycodeMode;
 
     /// <summary>The two buttons as the lines carry them now: bit 0 right, bit 1 left.</summary>
     int _buttons;
@@ -990,9 +1012,9 @@ public sealed class Controllers : Chip, IAciaSignals
             return true;
         }
 
-        if (opcode >= 0x87 && opcode <= 0x9A)
+        if (opcode is 0x87 or 0x88 or 0x89 or 0x8A or 0x8B or 0x8C or 0x8F or 0x90 or 0x92 or 0x94 or 0x95 or 0x99 or 0x9A)
         {
-            total = 1;   // the status family: the byte alone
+            total = 1;   // the status family: the 13 opcodes of the ROM's $F930 table; the seven gaps have no routine
             return true;
         }
 
@@ -1032,7 +1054,9 @@ public sealed class Controllers : Chip, IAciaSignals
     /// <summary>
     /// The routine a complete command reaches. Every silent set-up write of a desktop boot lands in
     /// the NOP arm — consuming its parameters is the whole reason the parser stays aligned
-    /// (design §4) — and the four answers the protocol owes are the four that queue bytes.
+    /// (design §4) — and the status family's 13 defined opcodes answer the stored set parameters
+    /// padded to eight bytes (<c>$F6</c> + 7; the seven table gaps never reach here — <see cref="Total"/>
+    /// refuses them and the parser abandons silently).
     /// </summary>
     void Execute(byte opcode, long instant)
     {
@@ -1050,6 +1074,28 @@ public sealed class Controllers : Chip, IAciaSignals
 
                 break;
 
+            // $FAA4 — $07: the mouse button action, in $B4.
+            case 0x07:
+                _mouseAction = _buffer[1];
+                break;
+
+            // $FB39 — $09: absolute mouse mode — stores the two limits and sets the mode flag; the
+            // position itself is not kept (design §5.2's documented simplification).
+            case 0x09:
+                _maxX = (_buffer[1] << 8) | _buffer[2];
+                _maxY = (_buffer[3] << 8) | _buffer[4];
+                _absoluteMode = true;
+                _keycodeMode = false;
+                break;
+
+            // $FB0B side — $0A: keycode (cursor) mode and the two deltas.
+            case 0x0A:
+                _keyDeltaX = _buffer[1];
+                _keyDeltaY = _buffer[2];
+                _keycodeMode = true;
+                _absoluteMode = false;
+                break;
+
             // $FAB9 — $08: port 0 is the mouse again; the counts before the command are not reported.
             case 0x08:
                 MouseRelative();
@@ -1058,6 +1104,12 @@ public sealed class Controllers : Chip, IAciaSignals
             // $FB0B — $0B: two bytes, one an axis, and the accumulator cleared with them.
             case 0x0B:
                 SetThreshold();
+                break;
+
+            // $FB4F — $0C: mouse scale, the two bytes at $B2/$B3.
+            case 0x0C:
+                _scaleX = _buffer[1];
+                _scaleY = _buffer[2];
                 break;
 
             // $FB7C — $0F: Y origin at the bottom (toward the user becomes negative).
@@ -1085,15 +1137,21 @@ public sealed class Controllers : Chip, IAciaSignals
                 _stickMode = StickMode.Interrogation;
                 break;
 
-            // $F9CC — $16: the interrogation's own record, valid in either joystick mode. Two data bytes,
-            // one a port (#311): the first is port 0's levels and its trigger, the second port 1's — the
-            // firmware's order, so a program asking about both sticks reads the pair it expects.
+            // $F9CC — $16: the interrogation's own record, valid while joysticks are enabled ($14/$15 —
+            // ROM F9CC tests CA bit 5; silent after $1A, Steem checks joy_mode != OFF; Hatari lacks the
+            // guard). Two data bytes, one a port (#311): the first is port 0's levels and its trigger,
+            // the second port 1's — the firmware's order, so a program asking about both sticks reads
+            // the pair it expects.
             case 0x16:
-                QueueReport([
-                    0xFD,
-                    (byte)((_stick0 & 0x0F) | (_trigger0 ? Trigger : 0x00)),
-                    (byte)((_stick & 0x0F) | (_trigger ? Trigger : 0x00))
-                ]);
+                if (_stickMode != StickMode.Off)
+                {
+                    QueueReport([
+                        0xFD,
+                        (byte)((_stick0 & 0x0F) | (_trigger0 ? Trigger : 0x00)),
+                        (byte)((_stick & 0x0F) | (_trigger ? Trigger : 0x00))
+                    ]);
+                }
+
                 break;
 
             // $F9F3 — $17: the pair every rate hundredths of a second.
@@ -1120,9 +1178,15 @@ public sealed class Controllers : Chip, IAciaSignals
                 break;
 
             case 0x0D:
-                // The absolute position: no internal position is kept ($09/$0C–$0E are consumed and
-                // dropped), so the record is the idle image rather than a fabricated coordinate.
-                QueueReport([0xF7, 0, 0, 0, 0, 0]);
+                // $FB39 — the absolute position: answered only while the mouse is on and absolute mode
+                // is set (ROM FB39 tests C9 bit 7 and bit 5; Steem the same; Hatari lacks the guard).
+                // No internal position is kept ($09/$0C–$0E are consumed and dropped), so the record
+                // is the idle image rather than a fabricated coordinate.
+                if (_mouseOn && _absoluteMode)
+                {
+                    QueueReport([0xF7, 0, 0, 0, 0, 0]);
+                }
+
                 break;
 
             case 0x20:
@@ -1136,17 +1200,79 @@ public sealed class Controllers : Chip, IAciaSignals
                 // Memory read and execute: silence, not a fabricated zero (design §4).
                 break;
 
-            default:
-                if (opcode >= 0x87 && opcode <= 0x9A)
-                {
-                    QueueReport([0xF6, 0, 0, 0, 0, 0, 0, 0]);   // the status family: header + 7
-                }
+            // $FC59–$FCD5 — the status family: the 13 defined opcodes answer $F6 + the stored set
+            // parameters padded to eight bytes (ROM's own table and padding loop).
+            case 0x87:
+                QueueReport([0xF6, 0x07, (byte)_mouseAction, 0, 0, 0, 0, 0]);
+                break;
 
+            case 0x88:
+            case 0x89:
+            case 0x8A:
+                QueueReport(MouseModeReply());
+                break;
+
+            case 0x8B:
+                QueueReport([0xF6, 0x0B, (byte)_threshold[0], (byte)_threshold[1], 0, 0, 0, 0]);
+                break;
+
+            case 0x8C:
+                QueueReport([0xF6, 0x0C, (byte)_scaleX, (byte)_scaleY, 0, 0, 0, 0]);
+                break;
+
+            case 0x8F:
+            case 0x90:
+                QueueReport([0xF6, _yOrigin < 0 ? (byte)0x0F : (byte)0x10, 0, 0, 0, 0, 0, 0]);
+                break;
+
+            case 0x92:
+                QueueReport([0xF6, _mouseOn ? (byte)0x00 : (byte)0x12, 0, 0, 0, 0, 0, 0]);
+                break;
+
+            case 0x94:
+            case 0x95:
+            case 0x99:
+                // ROM FCAE: CA bit 3 set is event mode ($14); anything else — interrogation,
+                // monitoring, fire, off — falls to $15 (Steem reports $14 for OFF: an oracle split).
+                QueueReport([0xF6, _stickMode == StickMode.Events ? (byte)0x14 : (byte)0x15, 0, 0, 0, 0, 0, 0]);
+                break;
+
+            case 0x9A:
+                QueueReport([0xF6, _stickMode == StickMode.Off ? (byte)0x1A : (byte)0x00, 0, 0, 0, 0, 0, 0]);
+                break;
+
+            default:
                 break;
         }
 
         _count = 0;
         _missing = 0;
+    }
+
+    /// <summary>
+    /// <c>$88</c>/<c>$89</c>/<c>$8A</c> — the mouse mode report: relative (<c>08</c>), absolute (<c>09</c>
+    /// with the two limits, high byte first), or keycode (<c>0A</c> with the two deltas), padded to
+    /// eight bytes with the <c>$F6</c> header (ROM <c>$FC62</c>, Hatari ReportMouseMode).
+    /// </summary>
+    byte[] MouseModeReply()
+    {
+        byte[] reply = [0xF6, 0x08, 0, 0, 0, 0, 0, 0];
+        if (_absoluteMode)
+        {
+            reply[1] = 0x09;
+            reply[2] = (byte)(_maxX >> 8);
+            reply[3] = (byte)_maxX;
+            reply[4] = (byte)(_maxY >> 8);
+            reply[5] = (byte)_maxY;
+        }
+        else if (_keycodeMode)
+        {
+            reply[1] = 0x0A;
+            reply[2] = (byte)_keyDeltaX;
+            reply[3] = (byte)_keyDeltaY;
+        }
+
+        return reply;
     }
 
     /// <summary>$F929 — the buffer clears after every command, complete or abandoned.</summary>
@@ -1168,6 +1294,8 @@ public sealed class Controllers : Chip, IAciaSignals
     void MouseRelative()
     {
         _mouseOn = true;
+        _absoluteMode = false;
+        _keycodeMode = false;
         _decoded[0] = 0;   // $FAB9 clears $BC/$BD: motion from before the command is not reported
         _decoded[1] = 0;
         if (ResetWindowOpen)
@@ -1189,6 +1317,8 @@ public sealed class Controllers : Chip, IAciaSignals
     void MouseOff()
     {
         _mouseOn = false;
+        _absoluteMode = false;
+        _keycodeMode = false;
         _mouseDisabled = true;
         CheckBothDisabled();
     }
@@ -1202,6 +1332,8 @@ public sealed class Controllers : Chip, IAciaSignals
     {
         _stickMode = StickMode.Events;
         _mouseOn = ResetWindowOpen && (_mouseEnabledInWindow || _mouseDisabled);
+        _absoluteMode = false;
+        _keycodeMode = false;
         if (_mouseOn)
         {
             _bothReporting = true;
@@ -1622,6 +1754,15 @@ public sealed class Controllers : Chip, IAciaSignals
         _yOrigin = 1;
         _threshold[0] = 1;
         _threshold[1] = 1;
+        _mouseAction = 0;   // $B4
+        _maxX = 0;          // $AA/$AC
+        _maxY = 0;
+        _keyDeltaX = 1;     // $AE/$AF
+        _keyDeltaY = 1;
+        _scaleX = 0;        // $B2/$B3
+        _scaleY = 0;
+        _absoluteMode = false;
+        _keycodeMode = false;
         _stickMode = StickMode.Events;
         _reportedStick = 0;
         _reportedTrigger = false;

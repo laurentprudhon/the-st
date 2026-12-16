@@ -220,10 +220,10 @@ answers and is silent where it is silent:
 |---|---|---|
 | `$80 $01` | `$F1` | the boot's only handshake (`ikbd.c:1032-1053`) |
 | `$12`, `$08`, `$0B xx xx`, `$0F`/`$10`, `$07 xx` | **nothing** | the desktop's set-up is silent writes (§4.5); a sink that consumes their counts is the whole reason the parser stays aligned |
-| `$0D` | `$F7` + 5 | a program in absolute mode asks |
-| `$16` | `$FD` + 2 | the joystick's interrogation |
+| `$0D` | `$F7` + 5 | a program in absolute mode asks; answered only while the mouse is on and absolute mode is set (`$09` — ROM `$FB39` tests `$C9` bits 7 and 5; silent otherwise) |
+| `$16` | `$FD` + 2 | the joystick's interrogation; answered only while joysticks are enabled (silent after `$1A` — ROM `$F9CC` tests `$CA` bit 5) |
 | `$1C` | `$FC` + 6 | the clock, which §5.4 models |
-| `$87`–`$9A` | `$F6` + 7, padded | the status family: the reply minus its header is re-sendable by construction |
+| `$87`–`$9A` | `$F6` + 7, padded | the status family: the 13 commands with a ROM routine (`$87`–`$8C`, `$8F`, `$90`, `$92`, `$94`, `$95`, `$99`, `$9A`) answer the stored set parameters padded to eight bytes; the seven table gaps (`$8D`, `$8E`, `$91`, `$93`, `$96`, `$97`, `$98`) have no routine and are silent |
 | `$20`, `$21`, `$22` | **nothing** | they are the door into the 6301: with no core there is no RAM to read and no code to run, and silence is the protocol's own failure mode (§4.4) |
 | every other byte | nothing | NOPs by the document's own rule |
 
