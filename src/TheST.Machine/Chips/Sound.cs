@@ -630,6 +630,14 @@ public sealed class Sound : Chip
 
             if (index == 0x22 || index == 0x23)
             {
+                if (_mwStart >= 0)
+                {
+                    // A data write while a transfer runs is ignored: no new transfer, no count
+                    // increase, the running word unchanged (Hatari `dmaSnd.c:1205-1215`; Steem
+                    // denies inside its latency window; #376).
+                    return 0;
+                }
+
                 // The shift word: a word write is the register; a byte write duplicates the byte
                 // on both halves (#375). Either starts a transfer — the part has no separate "go"
                 // (`design/sound-path.md` §5.1).
@@ -1555,9 +1563,11 @@ public sealed class Sound : Chip
             : (int)Math.Clamp((instant - _mwStart) / MicrowireBitTicks, 0, MicrowireShiftBits);
 
     /// <summary>
-    /// `$FF8922` as a read answers it: the unshifted remainder, so it reaches 0 at the sixteenth bit —
-    /// which is exactly how EmuTOS waits (`bios/dmasound.c:152-165`: `while (DMASOUND->microwire_data
-    /// != 0)`). Idle, it answers 0.
+    /// `$FF8922` as a read answers it: the shift register, MSB-first — the written word shifted
+    /// **left** by the bits that have left, so it reaches 0 at the sixteenth bit (#376; both
+    /// oracles: Hatari `dmaSnd.c` `data << (16 - steps)`, Steem `ior.cpp` `Microwire.Data <<
+    /// nShifts`). This is how EmuTOS waits (`bios/dmasound.c:152-165`:
+    /// `while (DMASOUND->microwire_data != 0)`). Idle, it answers 0.
     /// </summary>
     ushort MicrowireData(long instant)
     {
@@ -1567,7 +1577,7 @@ public sealed class Sound : Chip
         }
 
         int bits = MicrowireBits(instant);
-        return bits >= MicrowireShiftBits ? (ushort)0 : (ushort)(_mwWord & ((1 << (MicrowireShiftBits - bits)) - 1));
+        return bits >= MicrowireShiftBits ? (ushort)0 : (ushort)(_mwWord << bits);
     }
 
     /// <summary>

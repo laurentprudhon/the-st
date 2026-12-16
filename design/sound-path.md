@@ -444,9 +444,12 @@ sample routine playing 0 are simplifications, not evidence.
 
 Writing `$FF8922` starts a transfer. The chip shifts a **16-bit field at 1 Mbit/s** — one bit per
 eight `SCLK` ticks — and gates `MWK` with the mask written at `$FF8924`. The mask **rotates** with the
-shift; a write to the mask **during** a transfer aborts it (the Systematic Error demo depends on it),
-and the mask's read-back is how software waits for completion. **The LMC1992 has no read path**:
-`$FF8922`/`$FF8924` are Sound's registers, not the part's.
+shift; the data register's read-back is the shift register, **MSB-first**: the written word shifted
+left by the bits that have left (`word << bits`, reaching 0 at the sixteenth bit; Hatari
+`dmaSnd.c` `data << (16 - steps)`, Steem `ior.cpp` `Microwire.Data << nShifts`; #376). A write
+to the mask **during** a transfer aborts it (the Systematic Error demo depends on it), and a data
+write while a transfer runs is ignored; the mask's read-back is how software waits for completion.
+**The LMC1992 has no read path**: `$FF8922`/`$FF8924` are Sound's registers, not the part's.
 
 The documented message is **11 bits**: two to select the circuit (`10`), three for the function, six
 for the data. The shift runs sixteen bit-times (16 µs), so the Shifter's read-back completes 16 µs
@@ -544,6 +547,10 @@ breakpoints are 5.9× apart (15.4 dB) against a stated 12 dB range.
 >   `$FF8924` answers the mask rotated by the bits shifted so far (the Shifter's own register; Hatari
 >   rotates the same way in `DmaSnd_InterruptHandler_Microwire`). A mask write while a transfer runs
 >   clears it: the abort the Systematic Error demo depends on.
+>   *(Corrected 2026-12-16 by #376: the data read-back is the written word **shifted left** by the
+>   bits that have left — `word << bits`, MSB-first — not the low-aligned remainder; both oracles
+>   shift the same way, and the physical register leaves the bits on the high side. A data write
+>   while a transfer runs is ignored, separately from the mask's abort.)*
 > - **The frame is the last eleven bits.** `(frame >> 9) & 3` is the device — `2` is the LMC — `bits
 >   8–6` the function and `bits 5–0` the value, which is exactly `MICROWIRE_COMMAND(2, f << 6 | p)`
 >   in EmuTOS. A frame for another device is ignored and counted; functions 6 and 7 (the rear faders)
