@@ -376,6 +376,47 @@ internal static class LoaderChecks
             "a .msa starting at track 1 is a partial disk — the track below is absent, not blank",
             $"{partialImage.Summary}; {partialImage.Provenance.Row}");
 
+        // A partial .msa written back: the header keeps its first track (2) and the two tracks
+        // round-trip, and a sector write on the partial media flushes through the same encoder.
+        var partialTwo = MsaLiteral(StLiteral(2, 1, 9), first: 2, spt: 9, sides: 1);
+        var partialLoaded = DiskImageLoader.Open(Write("msa-partial-2", "partial2.msa", partialTwo));
+        var encoded = MsaWriter.Encode(partialLoaded.Media);
+        var encodedImage = DiskImageLoader.Open(Write("msa-partial-encoded", "encoded.msa", encoded));
+        bool partialSame = encodedImage.Info.Geometry.FirstTrack == 2
+                           && encodedImage.Info.Geometry.Tracks == 2
+                           && encodedImage.Info.Geometry.Sides == 1
+                           && encodedImage.Info.Geometry.SectorsPerTrack == 9;
+        for (int track = 2; track <= 3 && partialSame; track++)
+        {
+            for (int sector = 1; sector <= 9 && partialSame; sector++)
+            {
+                int offset = (((track - 2) * 1) * 9 + (sector - 1)) * DataBytes;
+                partialSame = PayloadOf(encodedImage.Media.GetTrack(track, 0)!, sector)
+                    .SequenceEqual(PayloadOf(partialLoaded.Media.GetTrack(track, 0)!, sector))
+                    && PayloadOf(encodedImage.Media.GetTrack(track, 0)!, sector)
+                        .SequenceEqual(StLiteral(2, 1, 9).AsSpan(offset, DataBytes));
+            }
+        }
+
+        Check(partialSame,
+            "MsaWriter.Encode keeps a partial .msa at first track 2: both tracks round-trip with their payloads",
+            $"{encodedImage.Info.Summary}; {string.Join("; ", encodedImage.Info.Flags)}");
+
+        var flushPath = Write("msa-partial-flush", "flush.msa", partialTwo);
+        var flushLoaded = DiskImageLoader.Open(flushPath);
+        var written = Enumerable.Range(0, DataBytes).Select(index => (byte)(index * 7 + 2)).ToArray();
+        var flushMap = flushLoaded.Media.GetTrack(2, 0)!;
+        var flushWindow = flushMap.WindowOf(1)!.Value;
+        flushLoaded.Media.Replace(2, 0, flushWindow.Start, Window(written), DiskLayout.WindowBytes);
+        flushLoaded.Store.WriteSector(2, 0, 1, written);
+        flushLoaded.Store.Flush();
+        var flushed = DiskImageLoader.Open(flushPath);
+        Check(flushed.Info.Geometry.FirstTrack == 2 && flushed.Info.Geometry.Tracks == 2
+              && PayloadOf(flushed.Media.GetTrack(2, 0)!, 1).SequenceEqual(written)
+              && PayloadOf(flushed.Media.GetTrack(3, 0)!, 1).SequenceEqual(PayloadOf(partialLoaded.Media.GetTrack(3, 0)!, 1)),
+            "a sector write on a partial .msa flushes through MsaWriter and reloads with first track 2",
+            $"{flushed.Info.Summary}; sector 1 = {Fingerprint(PayloadOf(flushed.Media.GetTrack(2, 0)!, 1))}");
+
         Console.WriteLine();
     }
 
