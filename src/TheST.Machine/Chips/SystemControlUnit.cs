@@ -805,21 +805,16 @@ public sealed partial class SystemControlUnit : Chip
     }
 
     /// <summary>
-    /// The line-to-line address step, in bytes. In high res it is the mode's own 80 bytes (40 words a
-    /// line); in colour it is the `$FF820F` line width, whose three values are this model's STE
-    /// reading of the register and whose default 0 is the 160 bytes an ST line fetches — the colour
-    /// path is left exactly as #130 measured it, and mono does not consult a register an ST does not
-    /// have.
+    /// The line-to-line address step, in bytes (#390): the normal line's fetch width — 80 bytes in
+    /// the mono raster (40 words), 160 in colour low/medium (80 words) — plus `$FF820F`'s count of
+    /// extra words skipped, one word (2 bytes) each. `$FF820F` is a word offset, never a mode code:
+    /// values 3..255 are ordinary word counts (Hatari `pVideoRaster += LineWidth * 2`,
+    /// video.c:3810-3854,4238-4245; Steem `vc += LINEWID * 2`, mmu.cpp:640-665; archive
+    /// ste-hardware-overview.md 6.5). Only the line-to-line fetch stride; raster timing and the
+    /// display window are untouched.
     /// </summary>
-    int LineWidthBytes() => _machine.Video.Raster == VideoRaster.Mono
-        ? MonoLineBytes
-        : _regs[0x20F] switch
-        {
-            0 => 160,   // 80 words: low res
-            1 => 320,   // 160 words: medium
-            2 => 640,   // 320 words: mono
-            _ => 160,
-        };
+    int LineWidthBytes() =>
+        (_machine.Video.Raster == VideoRaster.Mono ? MonoLineBytes : LineBytes) + (2 * _regs[0x20F]);
 
     /// <summary>
     /// One fetched word: the address the ten muxes put on `MAD` (the video counter, `VA`), read from

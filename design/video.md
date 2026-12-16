@@ -370,7 +370,7 @@ Three things carry the name, and they belong to two chips:
 
 | Register | Chip | Effect on Video | Effect on System Control Unit |
 |---|---|---|---|
-| `$FF820F` `LINEWIDTH` | The System Control Unit | none | the line-to-line address step |
+| `$FF820F` `LINEWIDTH` | The System Control Unit | none | the line-to-line address step: extra **words** added to the normal line fetch — stride = base (160 colour, 80 mono) + 2 × value (#390; values 3..255 are ordinary word counts) |
 | `$FF8265` (prefetch) | Video (the offset) / System Control Unit (the count) | offsets the shift by 0–15 px | **one extra group per line** while its last write's low nibble is non-zero: 21 deliveries/line, 4 200/frame |
 | `$FF8264` (no prefetch) | Video | offsets the shift by 0–15 px (the same shared HSCROLL value; a write here does not clear the prefetch flag) | none; with the prefetch off the display starts 16 px late and ends 16 px short — the counter's unloaded words produce it |
 
