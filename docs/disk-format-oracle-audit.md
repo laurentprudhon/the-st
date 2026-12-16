@@ -7,6 +7,19 @@ cases and 29 reader differences; the writer fixture's RNF blocks read **6** on t
 counts below are re-taken). The concurrent STX session's #342/#343/#344 mechanisms are merged and are
 not re-audited here; the audit does not duplicate them.
 
+**Amended 2026-12-16 (batch #354–#360, branch `354-360-disk-format-fidelity`):** the seven findings
+below were implemented. On the batch tip the suite has **66 reader / 21 writer cases and 16 reader
+differences** (the remaining differences are the recorded deliberate refusals/divergences, e.g.
+`.st` 100-sec/non-512 refusals, `.st` BPB `72×2×10`, `.msa` single/overrun/last86, `.dim`
+`dim-partial` vs Hatari, `.stx` version 4/2/empty/truncated refusals, `.stt` truncated-table refusal).
+The former refusals now load: `st-12spt`, `msa-spt12`, `dim-spt12`, `stx-simple-12`,
+`stx-sector-only-12`, `stt-sector-12`; the `.stt` semantic witnesses (`stt-2track`,
+`stt-sector-order9`, `stt-sector-3`, `stt-sector-256`, `stt-sector-12`, `stt-track-id-mismatch`)
+pass; `stx-roundtrip-writer-flags` keeps ReadTime, fuzzy mask, RNF/deleted/CRC and the revision-2
+timing table (source/encoded timing blocks 1, track timing `1:32:126`), and `dim-header-sides` /
+`dim-header-vs-bpb` match the oracles' geometry. The measurements in §1–§3 are the pre-fix
+baseline at `43a306b` and are kept as such.
+
 **Test suite (repeatable):** `tools/disk-format-audit/` — `run_suite.py`,
 `oracles.py` (independent transcriptions of the vendored oracles with `file:line`
 citations), `Probe/` (a C# probe over `TheST.Emulator`'s readers/writers/store; it
@@ -262,8 +275,8 @@ Scope excludes #342/#343/#344 mechanisms (in flight on `4185f3c`).
 
 ## 4. Conformance suite status and what it is not
 
-- The suite is a **matrix of 65 reader + 21 writer cases** and is designed to be
-  run on any tree; it includes real-image checks when the scratch cache exists and
+- The suite is a **matrix of 66 reader + 21 writer cases** (65 on the `43a306b` baseline) and is
+  designed to be run on any tree; it includes real-image checks when the scratch cache exists and
   is skipped gracefully otherwise.
 - It is **not** a complete oracle-mirroring golden suite: for `.stx/.stt` the
   checks are semantic/structural because neither oracle exposes a sector-image

@@ -16,13 +16,23 @@ namespace TheST.Machine.Chips;
 /// </para>
 ///
 /// <para>
-/// <b>Every row closes the revolution exactly.</b> The tail gap absorbs the difference between the
-/// track's length and the sectors it carries, so the sector geometry never moves: 9 → 60 + 9 × 614 +
-/// 664 = 6 250; 10 → 22 + 10 × 614 + 88 = 6 250; 11 → 10 + 11 × 566 + 14 = 6 250; 18 on an HD
-/// track → 60 + 18 × 614 + 1 388 = 12 500. The constants are Steem's
-/// (<c>steemsse-V4.2.0_R10/steem/floppy_disk.cpp</c>'s <c>PostIndexGap</c>/<c>PreDataGap</c>/
-/// <c>PostDataGap</c>/<c>RecordLength</c> and <c>disk_stw.cpp</c>'s <c>STtoSTW</c>), read rather
-/// than remembered; Steem's own rows sum to its 6 256-byte track and ours to ours.
+/// <b>Nine, ten, eleven and eighteen close the revolution; twelve is the flagged compatibility row.</b>
+/// The tail gap absorbs the difference between the track's length and the sectors it carries, so the
+/// sector geometry never moves: 9 → 60 + 9 × 614 + 664 = 6 250; 10 → 22 + 10 × 614 + 88 = 6 250;
+/// 11 → 10 + 11 × 566 + 14 = 6 250; 18 on an HD track → 60 + 18 × 614 + 1 388 = 12 500. The constants
+/// are Steem's (<c>steemsse-V4.2.0_R10/steem/floppy_disk.cpp</c>'s <c>PostIndexGap</c>/
+/// <c>PreDataGap</c>/<c>PostDataGap</c>/<c>RecordLength</c> and <c>disk_stw.cpp</c>'s <c>STtoSTW</c>),
+/// read rather than remembered; Steem's own rows sum to its 6 256-byte track and ours to ours.
+/// </para>
+///
+/// <para>
+/// <b>Twelve does not close, and is admitted anyway (owner ruling 2026-12-16, #356).</b> Steem's
+/// defaults give a 12-sector track of 60 + 12 × 614 = 7 428 bytes — past the 6 250-byte DD
+/// revolution, even with the 566-byte sector row (10 + 12 × 566 = 6 802). The owner overruled the
+/// refusal for compatibility with Hatari/Steem — <i>"compatibility rather than purity on an disk
+/// format that is invented anyway"</i> — so the row is a real 7 428-byte track, never a 6 250-byte
+/// one with a negative tail (slot 11 sits at 6 814, past 6 250). Every load whose geometry uses it
+/// carries the compatibility flag; HD stays reserved for 18.
 /// </para>
 ///
 /// <para>
@@ -81,6 +91,7 @@ public static class DiskFormat
         9 => new Layout(9, 614, 60, DoubleDensityLength),
         10 => new Layout(10, 614, 22, DoubleDensityLength),
         11 => new Layout(11, 566, 10, DoubleDensityLength),
+        12 => new Layout(12, 614, 60, 7_428),
         18 => new Layout(18, 614, 60, HighDensityLength),
         _ => null
     };
@@ -123,9 +134,12 @@ public static class DiskFormat
         int side,
         int sector,
         ReadOnlySpan<byte> payload,
-        in Layout layout)
+        in Layout layout,
+        int sizeCode = 0x02,
+        int idCrc = -1)
     {
         int lockUp = layout.LockUpBytes;
+        int dataBytes = payload.Length;
         track.Slice(at, lockUp).Fill(DiskLayout.Zero);
 
         int idam = at + lockUp + 3;
@@ -136,8 +150,8 @@ public static class DiskFormat
         track[idam + 1] = (byte)trackNumber;
         track[idam + 2] = (byte)side;
         track[idam + 3] = (byte)sector;
-        track[idam + 4] = 0x02;                                  // 512 bytes
-        ushort crc = DiskLayout.Crc16(track.Slice(idam - 3, 8));
+        track[idam + 4] = (byte)sizeCode;
+        ushort crc = idCrc >= 0 ? (ushort)idCrc : DiskLayout.Crc16(track.Slice(idam - 3, 8));
         track[idam + 5] = (byte)(crc >> 8);
         track[idam + 6] = (byte)crc;
 
@@ -151,13 +165,13 @@ public static class DiskFormat
         track[dam] = DiskLayout.DataMark;
         payload.CopyTo(track[(dam + 1)..]);
 
-        crc = DiskLayout.Crc16(track.Slice(dam - 3, 4 + SectorDataBytes));
-        track[dam + 1 + SectorDataBytes] = (byte)(crc >> 8);
-        track[dam + 2 + SectorDataBytes] = (byte)crc;
+        crc = DiskLayout.Crc16(track.Slice(dam - 3, 4 + dataBytes));
+        track[dam + 1 + dataBytes] = (byte)(crc >> 8);
+        track[dam + 2 + dataBytes] = (byte)crc;
 
         if (layout.Compressed)
         {
-            track[dam + 3 + SectorDataBytes] = CompressedGapByte;
+            track[dam + 3 + dataBytes] = CompressedGapByte;
         }
     }
 

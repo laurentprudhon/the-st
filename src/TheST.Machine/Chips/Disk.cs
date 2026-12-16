@@ -794,6 +794,8 @@ public sealed class Disk : Chip, IFdcSignals
 
         public int SectorReadTicks(int dataMark) => Current?.SectorReadTicks(dataMark) ?? 0;
 
+        public ushort[]? SectorTiming(int dataMark) => Current?.SectorTiming(dataMark);
+
         public BlockFlags FlagsAt(int offset) => Current?.FlagsAt(offset) ?? BlockFlags.None;
     }
 }

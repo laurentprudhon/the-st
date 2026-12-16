@@ -39,10 +39,10 @@ public static class DiskImageLoader
     /// <summary>The one row the loader enters per size (<c>design/disk-loader.md</c> §3.1).</summary>
     public readonly record struct SizeRow(long Bytes, int Tracks, int Sides, int SectorsPerTrack);
 
-    static readonly int[] SectorCounts = { 9, 10, 11, 18 };
+    static readonly int[] SectorCounts = { 9, 10, 11, 12, 18 };
 
     /// <summary>
-    /// The table, built from the products it is a list of: 80–84 tracks × 1–2 sides × 9/10/11/18
+    /// The table, built from the products it is a list of: 80–84 tracks × 1–2 sides × 9/10/11/12/18
     /// sectors, with the sizes that collide resolved by <see cref="SingleSidedBelow"/>. Built rather
     /// than hand-written so a collision the rule does not resolve is a construction failure, not a
     /// silent first-match. Declared after the counts it multiplies: a static field's initialiser sees
@@ -341,6 +341,10 @@ public static class DiskImageLoader
         var geometry = build.Geometry;
         var flags = ImmutableArray.CreateBuilder<string>();
         flags.AddRange(build.Flags);
+        if (geometry.SectorsPerTrack == 12)
+        {
+            flags.Add("layout: 12 sectors a track laid on 7 428 bytes — the row does not close the 6 250-byte revolution; admitted for compatibility");
+        }
 
         ImmutableArray<byte> boot = ImmutableArray<byte>.Empty;
         BpbInfo? bpb = null;

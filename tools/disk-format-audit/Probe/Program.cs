@@ -81,6 +81,8 @@ internal static class Program
                         ["dataFlags"] = data.Length > 0 ? data.Flags.ToString() : null,
                         ["dataStart"] = data.Length > 0 ? data.Start : -1,
                         ["readTicks"] = data.Length > 0 ? data.ReadTicks : 0,
+                        ["timing"] = HasTiming(data) ? data.Timing!.Value.Length : 0,
+                        ["timingFirst"] = HasTiming(data) ? data.Timing!.Value[0] : 0,
                         ["payloadSha"] = Sha(payload),
                     });
                 }
@@ -143,7 +145,7 @@ internal static class Program
         var info = loaded.Info;
         var g = info.Geometry;
         var tracks = new List<Dictionary<string, object?>>();
-        int fuzzyTracks = 0, crcFlagBlocks = 0, rnfFlagBlocks = 0, deletedFlagBlocks = 0;
+        int fuzzyTracks = 0, crcFlagBlocks = 0, rnfFlagBlocks = 0, deletedFlagBlocks = 0, timingBlocks = 0;
         var readTicks = new HashSet<int>();
         for (int track = 0; track <= loaded.Media.MaxTrack; track++)
         {
@@ -155,6 +157,7 @@ internal static class Program
                 crcFlagBlocks += map.Blocks.Count(b => b.Flags.HasFlag(BlockFlags.CrcError));
                 rnfFlagBlocks += map.Blocks.Count(b => b.Flags.HasFlag(BlockFlags.Rnf));
                 deletedFlagBlocks += map.Blocks.Count(b => b.Flags.HasFlag(BlockFlags.Deleted));
+                timingBlocks += map.Blocks.Count(b => b.Kind == BlockKind.Data && HasTiming(b));
                 foreach (var b in map.Blocks.Where(b => b.Kind == BlockKind.Data && b.ReadTicks > 0)) readTicks.Add(b.ReadTicks);
                 tracks.Add(new Dictionary<string, object?>
                 {
@@ -169,6 +172,12 @@ internal static class Program
                     ["blockFlags"] = map.Blocks.Any(b => b.Flags != BlockFlags.None)
                         ? map.Blocks.Where(b => b.Flags != BlockFlags.None).Select(b => $"{b.Kind}:{b.Sector}:{b.Flags}").ToArray()
                         : Array.Empty<string>(),
+                    ["timing"] = map.Blocks.Where(b => b.Kind == BlockKind.Data && HasTiming(b))
+                        .Select(b => $"{b.Sector}:{b.Timing!.Value.Length}:{b.Timing!.Value[0]}").ToArray(),
+                    ["sectorIds"] = map.Blocks.Where(b => b.Kind == BlockKind.IdField && b.Length >= 4)
+                        .OrderBy(b => b.Start)
+                        .Select(b => $"{map.Bytes[b.Start + 2]}:{map.Bytes[b.Start]}:{map.Bytes[b.Start + 1]}:{map.Bytes[b.Start + 3]}")
+                        .ToArray(),
                 });
             }
         }
@@ -197,11 +206,14 @@ internal static class Program
             ["crcFlagBlocks"] = crcFlagBlocks,
             ["rnfFlagBlocks"] = rnfFlagBlocks,
             ["deletedFlagBlocks"] = deletedFlagBlocks,
+            ["timingBlocks"] = timingBlocks,
             ["readTicks"] = readTicks.OrderBy(x => x).ToArray(),
             ["tracks"] = tracks,
         }, Json));
         return 0;
     }
+
+    static bool HasTiming(Block block) => block.Timing is { Length: > 0 };
 
     static ReadOnlySpan<byte> PayloadOf(TrackMap map, int sector)
     {

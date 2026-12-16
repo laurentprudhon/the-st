@@ -67,6 +67,7 @@ internal static class LoaderChecks
         MsaImage();
         DimImage();
         StxImage();
+        StxWriterImage();
         SttImage();
         TheMask();
         TheStore();
@@ -152,9 +153,11 @@ internal static class LoaderChecks
         Row(368_640, 80, 1, 9, "360 KB");
         Row(409_600, 80, 1, 10, "400 KB, Dungeon Master's medium");
         Row(450_560, 80, 1, 11, "440 KB, single-sided 11-sector");
+        Row(491_520, 80, 1, 12, "480 KB, single-sided 12-sector (compatibility row)");
         Row(737_280, 80, 2, 9, "720 KB — 80 × 2 × 9 wins over 80 × 1 × 18 by the 500 KB rule");
         Row(819_200, 80, 2, 10, "800 KB");
         Row(901_120, 80, 2, 11, "880 KB");
+        Row(983_040, 80, 2, 12, "960 KB, 12-sector compatibility row");
         Row(1_474_560, 80, 2, 18, "1.44 MB, HD");
         Row(755_712, 82, 2, 9, "the 82-track image");
 
@@ -189,12 +192,12 @@ internal static class LoaderChecks
     // =========================================================================================
     static void SyntheticLayout()
     {
-        Console.WriteLine("The layout — every row closes the revolution, and eleven are skewed by six");
+        Console.WriteLine("The layout — 9/10/11/18 close the revolution; 12 is the flagged compatibility row");
 
         foreach (var (spt, sectorBytes, indexGap, trackLength) in new[]
                  {
                      (9, 614, 60, TrackBytes), (10, 614, 22, TrackBytes),
-                     (11, 566, 10, TrackBytes), (18, 614, 60, HighDensityBytes)
+                     (11, 566, 10, TrackBytes), (12, 614, 60, 7_428), (18, 614, 60, HighDensityBytes)
                  })
         {
             var layout = DiskFormat.Of(spt, spt >= 18);
@@ -210,6 +213,21 @@ internal static class LoaderChecks
                 $"{spt} spt: {indexGap} + {spt} × {sectorBytes} + {tail} = {trackLength:N0}",
                 $"row says {row.IndexGap} + {spt} × {row.SectorBytes} + {row.TailBytes} = {row.TrackLength:N0}");
         }
+
+        bool closed = true;
+        foreach (int spt in new[] { 9, 10, 11, 18 })
+        {
+            var row = DiskFormat.Of(spt, spt >= 18)!.Value;
+            closed &= row.TailBytes >= 0 && row.TrackLength == (spt == 18 ? HighDensityBytes : TrackBytes)
+                      && row.IndexGap + (spt * row.SectorBytes) + row.TailBytes == row.TrackLength;
+        }
+
+        var twelveRow = DiskFormat.Of(12, false)!.Value;
+        Check(closed && twelveRow.TrackLength == 7_428 && twelveRow.TailBytes == 0
+              && 60 + (12 * 614) == 7_428 && 7_428 > TrackBytes
+              && DiskFormat.SlotOffset(twelveRow, 11) + 614 == 7_428,
+            "9/10/11/18 close the revolution exactly; 12 is the non-closing 7 428-byte compatibility row (60 + 12 × 614), slot 11 ending at 7 428",
+            $"12-row tail {twelveRow.TailBytes}; slot 11 starts at {DiskFormat.SlotOffset(twelveRow, 11)} and ends at {DiskFormat.SlotOffset(twelveRow, 11) + 614}");
 
         // 614 = 12+3+1+4+2+22+12+3+1+512+2+40 and 566 = the same with a 3-byte lock-up, one $FF, no $4E.
         Check(12 + 3 + 1 + 4 + 2 + 22 + 12 + 3 + 1 + DataBytes + 2 + 40 == 614,
@@ -321,6 +339,16 @@ internal static class LoaderChecks
             $"BPB says 10 spt / 1 head / 999 sectors; medium is {disagreeing.Geometry.SectorsPerTrack} spt / "
             + $"{disagreeing.Geometry.Sides} heads / {disagreeing.Geometry.SectorCount} sectors");
 
+        // 12 spt: the compatibility row — admitted, 7 428-byte track, flagged.
+        var twelveBytes = StLiteral(80, 2, 12);
+        var twelve = DiskImageLoader.Open(Write("st-12spt", "twelve.st", twelveBytes));
+        Check(twelve.Info.Geometry.Tracks == 80 && twelve.Info.Geometry.Sides == 2
+              && twelve.Info.Geometry.SectorsPerTrack == 12 && twelve.Info.Geometry.TrackLength == 7_428
+              && twelve.Info.Flags.Any(flag => flag.Contains("admitted for compatibility"))
+              && PayloadOf(twelve.Media.GetTrack(0, 0)!, 12).SequenceEqual(twelveBytes.AsSpan(11 * DataBytes, DataBytes)),
+            "a 12-spt .st is admitted on the 7 428-byte compatibility row and carries its flag",
+            $"{twelve.Info.Summary}; {string.Join("; ", twelve.Info.Flags)}");
+
         Console.WriteLine();
     }
 
@@ -376,6 +404,56 @@ internal static class LoaderChecks
             "a .msa starting at track 1 is a partial disk — the track below is absent, not blank",
             $"{partialImage.Summary}; {partialImage.Provenance.Row}");
 
+        // A partial .msa written back: the header keeps its first track (2) and the two tracks
+        // round-trip, and a sector write on the partial media flushes through the same encoder.
+        var partialTwo = MsaLiteral(StLiteral(2, 1, 9), first: 2, spt: 9, sides: 1);
+        var partialLoaded = DiskImageLoader.Open(Write("msa-partial-2", "partial2.msa", partialTwo));
+        var encoded = MsaWriter.Encode(partialLoaded.Media);
+        var encodedImage = DiskImageLoader.Open(Write("msa-partial-encoded", "encoded.msa", encoded));
+        bool partialSame = encodedImage.Info.Geometry.FirstTrack == 2
+                           && encodedImage.Info.Geometry.Tracks == 2
+                           && encodedImage.Info.Geometry.Sides == 1
+                           && encodedImage.Info.Geometry.SectorsPerTrack == 9;
+        for (int track = 2; track <= 3 && partialSame; track++)
+        {
+            for (int sector = 1; sector <= 9 && partialSame; sector++)
+            {
+                int offset = (((track - 2) * 1) * 9 + (sector - 1)) * DataBytes;
+                partialSame = PayloadOf(encodedImage.Media.GetTrack(track, 0)!, sector)
+                    .SequenceEqual(PayloadOf(partialLoaded.Media.GetTrack(track, 0)!, sector))
+                    && PayloadOf(encodedImage.Media.GetTrack(track, 0)!, sector)
+                        .SequenceEqual(StLiteral(2, 1, 9).AsSpan(offset, DataBytes));
+            }
+        }
+
+        Check(partialSame,
+            "MsaWriter.Encode keeps a partial .msa at first track 2: both tracks round-trip with their payloads",
+            $"{encodedImage.Info.Summary}; {string.Join("; ", encodedImage.Info.Flags)}");
+
+        var msa12 = DiskImageLoader.Open(Write("msa-spt12", "spt12.msa",
+            MsaLiteral(StLiteral(80, 2, 12), spt: 12, sides: 2)));
+        Check(msa12.Info.Geometry.SectorsPerTrack == 12 && msa12.Info.Geometry.Sides == 2
+              && msa12.Info.Geometry.TrackLength == 7_428
+              && msa12.Info.Flags.Any(flag => flag.Contains("admitted for compatibility"))
+              && PayloadOf(msa12.Media.GetTrack(0, 0)!, 12).SequenceEqual(Pattern(0, 0, 12)),
+            "a 12-spt .msa is admitted on the 7 428-byte row, flagged, payloads intact",
+            $"{msa12.Info.Summary}; {string.Join("; ", msa12.Info.Flags)}");
+
+        var flushPath = Write("msa-partial-flush", "flush.msa", partialTwo);
+        var flushLoaded = DiskImageLoader.Open(flushPath);
+        var written = Enumerable.Range(0, DataBytes).Select(index => (byte)(index * 7 + 2)).ToArray();
+        var flushMap = flushLoaded.Media.GetTrack(2, 0)!;
+        var flushWindow = flushMap.WindowOf(1)!.Value;
+        flushLoaded.Media.Replace(2, 0, flushWindow.Start, Window(written), DiskLayout.WindowBytes);
+        flushLoaded.Store.WriteSector(2, 0, 1, written);
+        flushLoaded.Store.Flush();
+        var flushed = DiskImageLoader.Open(flushPath);
+        Check(flushed.Info.Geometry.FirstTrack == 2 && flushed.Info.Geometry.Tracks == 2
+              && PayloadOf(flushed.Media.GetTrack(2, 0)!, 1).SequenceEqual(written)
+              && PayloadOf(flushed.Media.GetTrack(3, 0)!, 1).SequenceEqual(PayloadOf(partialLoaded.Media.GetTrack(3, 0)!, 1)),
+            "a sector write on a partial .msa flushes through MsaWriter and reloads with first track 2",
+            $"{flushed.Info.Summary}; sector 1 = {Fingerprint(PayloadOf(flushed.Media.GetTrack(2, 0)!, 1))}");
+
         Console.WriteLine();
     }
 
@@ -400,48 +478,78 @@ internal static class LoaderChecks
     // =========================================================================================
     static void DimImage()
     {
-        Console.WriteLine("The .dim reader — a header, then a .st; $0A is the starting track");
+        Console.WriteLine("The .dim reader — the 32-byte header is validated, and the body says the geometry");
 
-        var st = StLiteral(80, 2, 9);
-        var dim = DimLiteral(st, 80, 2, 9, first: 0);
+        var st720 = StLiteral(80, 2, 9);
+        WriteBpb(st720.AsSpan(0, DataBytes), spt: 9, sides: 2, totalSectors: 1440, label: "DIM BODY");
+        var dim = DimLiteral(st720, 80, 1, 9, first: 0);
         var loaded = DiskImageLoader.Open(Write("dim", "disk.dim", dim));
 
         Check(loaded.Info.Format == ImageFormat.Dim && loaded.Info.Geometry.Tracks == 80
-              && loaded.Info.Geometry.SectorsPerTrack == 9 && !loaded.Info.Geometry.HighDensity,
-            "80 × 2 × 9, double density, from the 32-byte header", loaded.Info.Summary);
+              && loaded.Info.Geometry.Sides == 2 && loaded.Info.Geometry.SectorsPerTrack == 9
+              && !loaded.Info.Geometry.HighDensity && loaded.Info.Geometry.FirstTrack == 0,
+            "a header saying 1 side over a two-sided body with a valid BPB loads the full 80 × 2 × 9 body",
+            loaded.Info.Summary);
 
-        bool same = true;
-        for (int side = 0; side < 2 && same; side++)
-        {
-            for (int sector = 1; sector <= 9 && same; sector++)
-            {
-                int offset = ((0 * 2 + side) * 9 + (sector - 1)) * DataBytes;
-                same = PayloadOf(loaded.Media.GetTrack(0, side)!, sector).SequenceEqual(st.AsSpan(offset, DataBytes));
-            }
-        }
+        int lastOffset = (((79 * 2) + 1) * 9 + 8) * DataBytes;
+        Check(PayloadOf(loaded.Media.GetTrack(0, 0)!, 1).SequenceEqual(st720.AsSpan(0, DataBytes))
+              && PayloadOf(loaded.Media.GetTrack(79, 1)!, 9).SequenceEqual(st720.AsSpan(lastOffset, DataBytes)),
+            "every sector of the full body is read — no trailing body bytes are dropped",
+            "track 0 sector 1 and track 79 side 1 sector 9 compared");
 
-        Check(same, "the body is read as a .st: the bytes after the 32-byte header are the sectors", "18 sectors compared");
+        var body10 = StLiteral(80, 2, 9);
+        WriteBpb(body10.AsSpan(0, DataBytes), spt: 10, sides: 2, totalSectors: 1440, label: "BPB 10");
+        var bpbImage = DiskImageLoader.Open(Write("dim-bpb", "bpb.dim", DimLiteral(body10, 80, 2, 9, first: 0))).Info;
+        int bpbLast = (1440 - 1) * DataBytes;
+        Check(bpbImage.Geometry.Tracks == 72 && bpbImage.Geometry.Sides == 2
+              && bpbImage.Geometry.SectorsPerTrack == 10
+              && PayloadOf(DiskImageLoader.Open(Write("dim-bpb2", "bpb2.dim", DimLiteral(body10, 80, 2, 9, first: 0)))
+                  .Media.GetTrack(71, 1)!, 10).SequenceEqual(body10.AsSpan(bpbLast, DataBytes)),
+            "a header saying 9 spt over a body BPB saying 10 loads 72 × 2 × 10 from the BPB",
+            bpbImage.Summary);
 
-        var hd = DimLiteral(StLiteral(80, 2, 18), 80, 2, 18, first: 0, highDensity: true);
-        var hdImage = DiskImageLoader.Open(Write("dim-hd", "hd.dim", hd)).Info;
-        Check(hdImage.Geometry.HighDensity && hdImage.Geometry.TrackLength == HighDensityBytes,
-            "the DD/HD byte at $0D is the medium's density and the track is 12 500 bytes",
+        var hdBody = StLiteral(80, 2, 18);
+        WriteBpb(hdBody.AsSpan(0, DataBytes), spt: 18, sides: 2, totalSectors: 2880, label: "DIM HD");
+        var hdImage = DiskImageLoader.Open(Write("dim-hd", "hd.dim", DimLiteral(hdBody, 80, 2, 18, first: 0))).Info;
+        Check(hdImage.Geometry.HighDensity && hdImage.Geometry.TrackLength == HighDensityBytes
+              && hdImage.Geometry.SectorsPerTrack == 18,
+            "an 18-sector body BPB is HD — the header's DD/HD byte is not consulted",
             $"{hdImage.Geometry.TrackLength:N0}-byte track, {hdImage.Geometry.SectorsPerTrack} spt");
 
-        var used = DimLiteral(st, 80, 2, 9, first: 0);
+        var used = DimLiteral(st720, 80, 2, 9, first: 0);
         used[0x03] = 1;
         RefusedDim("the 'used sectors' byte set", used, "used sectors");
 
-        var shortFile = DimLiteral(st, 80, 2, 9, first: 0);
+        var shortFile = DimLiteral(st720, 80, 2, 9, first: 0);
         Array.Resize(ref shortFile, shortFile.Length - 1_024);
-        RefusedDim("a declared geometry longer than the file", shortFile, "overruns");
+        RefusedDim("a body matching no BPB, size row or guess", shortFile, "matches no BPB");
 
-        var partial = DimLiteral(StLiteral(80, 2, 9), 80, 2, 9, first: 2);
-        var partialImage = DiskImageLoader.Open(Write("dim-partial", "partial.dim", partial)).Info;
-        Check(partialImage.Provenance.Geometry == GeometrySource.Partial && partialImage.Geometry.FirstTrack == 2
-              && partialImage.Geometry.Tracks == 80 && partialImage.Geometry.LastTrack == 81,
-            "a .dim whose starting track is 2 loads with tracks 0–1 absent — Hatari refuses it, we flag it",
-            $"{partialImage.Summary}; {string.Join("; ", partialImage.Flags)}");
+        var noPartial = DiskImageLoader.Open(Write("dim-no-partial", "no-partial.dim",
+            DimLiteral(st720, 80, 2, 9, first: 2))).Info;
+        Check(noPartial.Geometry.FirstTrack == 0 && noPartial.Geometry.Tracks == 80
+              && noPartial.Provenance.Geometry != GeometrySource.Partial
+              && !noPartial.Flags.Any(flag => flag.StartsWith("partial:")),
+            "a header first track of 2 on a full 80-track body loads 80 × 2 × 9 from track 0 — no partial",
+            $"{noPartial.Summary}; {noPartial.Provenance.Row}");
+
+        var body78 = StLiteral(80, 1, 9).AsSpan(2 * 9 * DataBytes).ToArray();
+        var guessed = DiskImageLoader.Open(Write("dim-guess", "guessed.dim",
+            DimLiteral(body78, 80, 2, 9, first: 2))).Info;
+        Check(guessed.Geometry.Tracks == 78 && guessed.Geometry.Sides == 1
+              && guessed.Geometry.SectorsPerTrack == 9 && guessed.Geometry.FirstTrack == 0,
+            "a 78-track body with no valid BPB is Steem's guess: 78 × 1 × 9 from track 0",
+            $"{guessed.Summary}; {string.Join("; ", guessed.Flags)}");
+
+        var dim12Body = StLiteral(80, 2, 12);
+        WriteBpb(dim12Body.AsSpan(0, DataBytes), spt: 12, sides: 2, totalSectors: 1920, label: "DIM 12");
+        var dim12 = DiskImageLoader.Open(Write("dim-spt12", "spt12.dim",
+            DimLiteral(dim12Body, 80, 2, 12, first: 0)));
+        Check(dim12.Info.Geometry.SectorsPerTrack == 12 && dim12.Info.Geometry.Sides == 2
+              && dim12.Info.Geometry.TrackLength == 7_428
+              && dim12.Info.Flags.Any(flag => flag.Contains("admitted for compatibility"))
+              && PayloadOf(dim12.Media.GetTrack(0, 0)!, 12).SequenceEqual(Pattern(0, 0, 12)),
+            "a 12-spt .dim is admitted on the 7 428-byte row, flagged, payloads intact",
+            $"{dim12.Info.Summary}; {string.Join("; ", dim12.Info.Flags)}");
 
         Console.WriteLine();
     }
@@ -571,6 +679,117 @@ internal static class LoaderChecks
         Console.WriteLine();
     }
 
+    /// <summary>
+    /// #358: the writer carries every descriptor field the reader preserves — ReadTime, the fuzzy
+    /// mask, the RNF flag — and keeps a simple track simple, through Encode → DiskImageLoader.Open.
+    /// </summary>
+    static void StxWriterImage()
+    {
+        Console.WriteLine("The .stx writer — ReadTime, fuzzy mask, RNF and simple tracks survive a round trip");
+
+        var pawn = DiskImageLoader.Open(Write("stxw-pawn", "pawn.stx", PawnLiteral()));
+        var pawnMap = pawn.Media.GetTrack(0, 0)!;
+        var pawnAfter = DiskImageLoader.Open(Write("stxw-pawn-out", "pawn-out.stx", StxWriter.Encode(pawn.Media)))
+            .Media.GetTrack(0, 0)!;
+        bool pawnTimes = pawnAfter.Length == pawnMap.Length && pawnAfter.Bytes.SequenceEqual(pawnMap.Bytes);
+        for (int sector = 1; sector <= PawnSectorCount && pawnTimes; sector++)
+        {
+            int expected = (16_306 + ((sector - 1) * 40)) * 32;
+            var block = pawnAfter.Blocks.FirstOrDefault(b => b.Kind == BlockKind.Data && b.Sector == sector);
+            pawnTimes = block != default && block.ReadTicks == expected;
+        }
+
+        Check(pawnTimes,
+            "the Pawn's track image and all nine ReadTimes (16 306 + 40·(n−1) µs × 32 ticks) survive StxWriter",
+            $"{pawnAfter.Length:N0} bytes, nine ReadTicks compared");
+
+        var sectorOnly = DiskImageLoader.Open(Write("stxw-sectors", "sectors.stx", SectorOnlyLiteral()));
+        var sectorAfter = DiskImageLoader.Open(Write("stxw-sectors-out", "sectors-out.stx", StxWriter.Encode(sectorOnly.Media)))
+            .Media.GetTrack(0, 0)!;
+        var slow1 = sectorAfter.Blocks.First(block => block.Kind == BlockKind.Data && block.Sector == 1);
+        var slow2 = sectorAfter.Blocks.First(block => block.Kind == BlockKind.Data && block.Sector == 2);
+        var nominal3 = sectorAfter.Blocks.First(block => block.Kind == BlockKind.Data && block.Sector == 3);
+        Check(slow1.ReadTicks == 16_306 * 32 && slow2.ReadTicks == 17_172 * 32 && nominal3.ReadTicks == 0,
+            "a sector-only .stx round trip keeps ReadTime on both shapes and a zero stays zero",
+            $"{slow1.ReadTicks}, {slow2.ReadTicks}, {nominal3.ReadTicks} ticks");
+
+        var stxSimple12 = DiskImageLoader.Open(Write("stx-simple-12", "simple12.stx", SimpleLiteral(12, 7_428)));
+        var stxSector12 = DiskImageLoader.Open(Write("stx-sector-only-12", "sectors12.stx", SectorOnlyLiteral(12)));
+        bool stx12 = stxSimple12.Info.Geometry.SectorsPerTrack == 12
+                     && stxSimple12.Info.Geometry.TrackLength == 7_428
+                     && stxSimple12.Info.Flags.Any(flag => flag.Contains("admitted for compatibility"))
+                     && stxSimple12.Media.GetTrack(0, 0)!.Length == 7_428
+                     && PayloadOf(stxSimple12.Media.GetTrack(0, 0)!, 12).SequenceEqual(Pattern(0, 0, 12))
+                     && stxSector12.Info.Geometry.SectorsPerTrack == 12
+                     && stxSector12.Info.Geometry.TrackLength == 7_428
+                     && stxSector12.Info.Flags.Any(flag => flag.Contains("admitted for compatibility"))
+                     && stxSector12.Media.GetTrack(0, 0)!.Length == 7_428
+                     && PayloadOf(stxSector12.Media.GetTrack(0, 0)!, 12).SequenceEqual(Pattern(0, 0, 12));
+        Check(stx12,
+            "a simple and a sector-only 12-spt .stx load on the 7 428-byte row, flagged, payloads intact",
+            $"{stxSimple12.Info.Summary}; {stxSector12.Info.Summary}");
+
+        var flagsSource = DiskImageLoader.Open(Write("stxw-flags", "flags.stx", FlagsLiteral())).Media.GetTrack(0, 0)!;
+        var flagsAfter = DiskImageLoader.Open(Write("stxw-flags-out", "flags-out.stx", StxWriter.Encode(
+                DiskImageLoader.Open(Write("stxw-flags2", "flags2.stx", FlagsLiteral())).Media)))
+            .Media.GetTrack(0, 0)!;
+        bool maskSame = flagsSource.HasMask && flagsAfter.HasMask
+                        && flagsSource.Mask!.Value.AsSpan().SequenceEqual(flagsAfter.Mask!.Value.AsSpan());
+        var crcId = flagsAfter.Blocks.First(block => block.Kind == BlockKind.Idam && block.Sector == 2);
+        var rnfId = flagsAfter.Blocks.First(block => block.Kind == BlockKind.Idam && block.Sector == 3);
+        var deleted = flagsAfter.Blocks.First(block => block.Kind == BlockKind.Data && block.Sector == 4);
+        var fuzzyId = flagsAfter.Blocks.First(block => block.Kind == BlockKind.Idam && block.Sector == 5);
+        Check(maskSame && crcId.Flags.HasFlag(BlockFlags.CrcError) && rnfId.Flags.HasFlag(BlockFlags.Rnf)
+              && deleted.Flags.HasFlag(BlockFlags.Deleted) && fuzzyId.Flags.HasFlag(BlockFlags.Fuzzy),
+            "the writer emits the fuzzy mask (fuzzyCount = 512) and keeps CRC/RNF/deleted/fuzzy on their blocks",
+            $"{flagsAfter.Mask?.Length ?? 0} mask bytes");
+
+        var timingTable = new ushort[32];
+        for (int index = 0; index < timingTable.Length; index++)
+        {
+            timingTable[index] = index switch { 0 => 0x007E, 1 => 0x0081, _ => 0x007F };
+        }
+
+        var timingSource = DiskImageLoader.Open(Write("stxw-timing", "timing.stx", TimingLiteral(timingTable)));
+        var timingMap = timingSource.Media.GetTrack(0, 0)!;
+        var timingBlock = timingMap.Blocks.First(block => block.Kind == BlockKind.Data && block.Sector == 1);
+        Check(timingBlock.Timing is { Length: 32 } parsedTiming
+              && parsedTiming.SequenceEqual(timingTable)
+              && timingBlock.Flags.HasFlag(BlockFlags.VariableTime)
+              && timingSource.Info.Flags.Any(flag => flag.StartsWith("timing:")),
+            "a revision-2 timing record at the track's end parses onto sector 1's data block (32 values, VariableTime)",
+            $"{timingSource.Info.Provenance.Row}; {string.Join("; ", timingSource.Info.Flags)}");
+
+        var timingBytes = StxWriter.Encode(timingSource.Media);
+        var timingAfter = DiskImageLoader.Open(Write("stxw-timing-out", "timing-out.stx", timingBytes));
+        var timingBlockAfter = timingAfter.Media.GetTrack(0, 0)!
+            .Blocks.First(block => block.Kind == BlockKind.Data && block.Sector == 1);
+        Check(timingBlockAfter.Timing is { Length: 32 } rebound
+              && rebound.SequenceEqual(timingTable)
+              && timingBlockAfter.Flags.HasFlag(BlockFlags.VariableTime)
+              && timingAfter.Info.Flags.Any(flag => flag.StartsWith("timing:")),
+            "StxWriter emits TimingFlags 5 / TimingSize 68 and the 64-byte table after the payloads; it reloads equal",
+            $"{timingAfter.Info.Provenance.Row}");
+
+        var simpleSource = DiskImageLoader.Open(Write("stxw-simple", "simple.stx", SimpleLiteral(10)));
+        var simpleMap = simpleSource.Media.GetTrack(0, 0)!;
+        Check(simpleMap.Simple,
+            "a simple .stx track (flag bits 0 and 6 clear) is flagged Simple on its map",
+            $"{simpleMap.SectorCount} sectors, {simpleMap.Length:N0} bytes");
+
+        var simpleEncoded = StxWriter.Encode(simpleSource.Media);
+        var simpleReloaded = DiskImageLoader.Open(Write("stxw-simple-out", "simple-out.stx", simpleEncoded));
+        var simpleAfter = simpleReloaded.Media.GetTrack(0, 0)!;
+        int simpleFlags = simpleEncoded[16 + 10] | (simpleEncoded[16 + 11] << 8);
+        Check(simpleAfter.Simple && simpleAfter.SectorCount == 10 && simpleAfter.Bytes.SequenceEqual(simpleMap.Bytes)
+              && (simpleFlags & 0x41) == 0
+              && simpleReloaded.Info.Flags.Any(flag => flag.StartsWith("simple tracks:")),
+            "the writer emits a simple track as simple: flags 0, ten sectors, payloads direct, reloads Simple",
+            $"flags ${simpleFlags:X4}, {simpleAfter.Length:N0} bytes, {string.Join("; ", simpleReloaded.Info.Flags)}");
+
+        Console.WriteLine();
+    }
+
     static int TrackAssemblerSectorStart(TrackMap map, int sector) =>
         map.Blocks.First(block => block.Kind == BlockKind.Idam && block.Sector == sector).Start - 3;
 
@@ -598,7 +817,8 @@ internal static class LoaderChecks
         Console.WriteLine("The .stt reader — a raw section and a sector section, and nothing it does not carry");
 
         var raw = DiskFormat.SyntheticTrack(1, 0, DiskFormat.Of(9, false)!.Value, sector => Pattern(1, 0, sector));
-        var loaded = DiskImageLoader.Open(Write("stt", "disk.stt", SttLiteral(raw)));
+        var sttPath = Write("stt", "disk.stt", SttLiteral(raw));
+        var loaded = DiskImageLoader.Open(sttPath);
         var info = loaded.Info;
 
         Check(info.Format == ImageFormat.Stt && info.Provenance.Gaps == GapSource.Mixed
@@ -614,10 +834,111 @@ internal static class LoaderChecks
             "the raw section's bytes are the track, byte for byte", Fingerprint(track1.Bytes.AsSpan()));
 
         var track0 = loaded.Media.GetTrack(0, 0)!;
-        Check(track0.SectorCount == 9 && track0.Length == TrackBytes
-              && PayloadOf(track0, 1).SequenceEqual(Pattern(0, 0, 1)),
-            "the sector-only track is laid down by the per-spt row, its payloads from the sector section",
+        bool allNine = track0.SectorCount == 9 && track0.Length == TrackBytes;
+        for (int sector = 1; sector <= 9 && allNine; sector++)
+        {
+            allNine = PayloadOf(track0, sector).SequenceEqual(Pattern(0, 0, sector));
+        }
+
+        Check(allNine,
+            "the sector-only track is laid down by the per-spt row, all nine payloads from the 10-byte sector entries",
             $"{track0.SectorCount} sectors over {track0.Length:N0} bytes");
+
+        var sttPayload = Enumerable.Range(0, DataBytes).Select(index => (byte)(index * 9 + 4)).ToArray();
+        var sttWindow = track0.WindowOf(1)!.Value;
+        loaded.Media.Replace(0, 0, sttWindow.Start, Window(sttPayload), DiskLayout.WindowBytes);
+        loaded.Store.WriteSector(0, 0, 1, sttPayload);
+        loaded.Store.Flush();
+        var sttReloaded = DiskImageLoader.Open(sttPath);
+        Check(PayloadOf(sttReloaded.Media.GetTrack(0, 0)!, 1).SequenceEqual(sttPayload)
+              && PayloadOf(sttReloaded.Media.GetTrack(0, 0)!, 2).SequenceEqual(Pattern(0, 0, 2))
+              && sttReloaded.Media.GetTrack(1, 0)!.Bytes.SequenceEqual(raw),
+            "a sector write on a .stt sector section goes back to the file and reloads with its neighbours intact",
+            $"sector 1 = {Fingerprint(PayloadOf(sttReloaded.Media.GetTrack(0, 0)!, 1))}");
+
+        // Descriptor order, own IDs and payload lengths (Steem's GetIDFields/SeekSector order).
+        int[] order = [2, 5, 7, 1, 4, 9, 3, 8, 6];
+        var ordered = SttCustom(order.Select(sector =>
+            (Track: 0, Side: 0, Sector: sector, SizeCode: 2, Length: DataBytes, Data: Pattern(0, 0, sector))).ToList());
+        var orderedMap = DiskImageLoader.Open(Write("stt-order", "order.stt", ordered)).Media.GetTrack(0, 0)!;
+        var orderedIds = orderedMap.Blocks.Where(block => block.Kind == BlockKind.Idam && block.Sector > 0)
+            .OrderBy(block => block.Start).ToArray();
+        bool orderOk = orderedIds.Select(block => block.Sector).SequenceEqual(order) && orderedMap.Length == TrackBytes;
+        foreach (int sector in order)
+        {
+            var field = orderedMap.Blocks.First(block => block.Kind == BlockKind.IdField && block.Sector == sector);
+            orderOk &= orderedMap.Bytes[field.Start] == 0 && orderedMap.Bytes[field.Start + 1] == 0
+                       && orderedMap.Bytes[field.Start + 2] == (byte)sector && orderedMap.Bytes[field.Start + 3] == 2
+                       && TrackAssembler.Payload(orderedMap, sector).SequenceEqual(Pattern(0, 0, sector));
+        }
+
+        Check(orderOk,
+            "an STT sector section is laid down in file order (2,5,7,1,4,9,3,8,6) with each descriptor's own ID and payload",
+            string.Join(" ", orderedIds.Select(block => block.Sector)));
+
+        var three = SttCustom([(0, 0, 2, 2, DataBytes, Pattern(0, 0, 2)), (0, 0, 5, 2, DataBytes, Pattern(0, 0, 5)),
+            (0, 0, 7, 2, DataBytes, Pattern(0, 0, 7))]);
+        var threeMap = DiskImageLoader.Open(Write("stt-3", "three.stt", three)).Media.GetTrack(0, 0)!;
+        Check(threeMap.SectorCount == 3 && threeMap.Length == TrackBytes
+              && threeMap.Blocks.Where(block => block.Kind == BlockKind.Idam && block.Sector > 0)
+                  .OrderBy(block => block.Start).Select(block => block.Sector).SequenceEqual(new[] { 2, 5, 7 })
+              && TrackAssembler.Payload(threeMap, 5).SequenceEqual(Pattern(0, 0, 5)),
+            "a 3-sector STT track (IDs 2, 5, 7) is admitted on Steem's default 60/614 placement in a 6 250-byte track",
+            $"{threeMap.SectorCount} sectors over {threeMap.Length:N0} bytes");
+
+        var twelveStt = SttCustom(Enumerable.Range(1, 12).Select(sector =>
+            (Track: 0, Side: 0, Sector: sector, SizeCode: 2, Length: DataBytes, Data: Pattern(0, 0, sector))).ToList());
+        var twelveSttImage = DiskImageLoader.Open(Write("stt-12", "twelve.stt", twelveStt));
+        var twelveSttMap = twelveSttImage.Media.GetTrack(0, 0)!;
+        Check(twelveSttMap.SectorCount == 12 && twelveSttMap.Length == 7_428
+              && twelveSttImage.Info.Geometry.SectorsPerTrack == 12
+              && twelveSttImage.Info.Geometry.TrackLength == 7_428
+              && twelveSttImage.Info.Flags.Any(flag => flag.Contains("admitted for compatibility"))
+              && TrackAssembler.Payload(twelveSttMap, 12).SequenceEqual(Pattern(0, 0, 12)),
+            "a 12-sector STT track uses the 7 428-byte compatibility row, flagged, payloads intact",
+            $"{twelveSttImage.Info.Summary}; {string.Join("; ", twelveSttImage.Info.Flags)}");
+
+        var shortData = Enumerable.Range(1, 9).Select(sector =>
+            (Track: 0, Side: 0, Sector: sector, SizeCode: 1, Length: 256, Data: Pattern(0, 0, sector)[..256])).ToList();
+        var stt256Path = Write("stt-256", "small.stt", SttCustom(shortData));
+        var stt256 = DiskImageLoader.Open(stt256Path);
+        var stt256Map = stt256.Media.GetTrack(0, 0)!;
+        var stt256Block = stt256Map.Blocks.First(block => block.Kind == BlockKind.Data && block.Sector == 1);
+        Check(stt256Map.SectorCount == 9 && stt256Block.Length == 257
+              && TrackAssembler.Payload(stt256Map, 1).Length == 256
+              && TrackAssembler.Payload(stt256Map, 1).SequenceEqual(Pattern(0, 0, 1)[..256])
+              && stt256.Store is MediaStore,
+            "a 256-byte size-code-1 STT sector has a 257-byte data block and a 256-byte payload — never padded to 512",
+            $"block {stt256Block.Length} bytes, payload {TrackAssembler.Payload(stt256Map, 1).Length}");
+
+        var replacement256 = Enumerable.Range(0, 256).Select(index => (byte)(index * 5 + 9)).ToArray();
+        var sizeBefore = new FileInfo(stt256Path).Length;
+        stt256.Store.WriteSector(0, 0, 1, replacement256);
+        stt256.Store.Flush();
+        var stt256After = DiskImageLoader.Open(stt256Path);
+        var stt256AfterMap = stt256After.Media.GetTrack(0, 0)!;
+        Check(new FileInfo(stt256Path).Length == sizeBefore
+              && TrackAssembler.Payload(stt256AfterMap, 1).SequenceEqual(replacement256)
+              && TrackAssembler.Payload(stt256AfterMap, 2).SequenceEqual(Pattern(0, 0, 2)[..256]),
+            "a sector write to a 256-byte STT site patches its 256 bytes, not 512 over the next payload",
+            $"{sizeBefore:N0} bytes unchanged; sector 1 = {Fingerprint(TrackAssembler.Payload(stt256AfterMap, 1))}");
+
+        var mismatched = SttCustom(Enumerable.Range(1, 9).Select(sector =>
+            (Track: 1, Side: 0, Sector: sector, SizeCode: 2, Length: DataBytes, Data: Pattern(0, 0, sector))).ToList());
+        var mismatchedImage = DiskImageLoader.Open(Write("stt-track-mismatch", "mismatch.stt", mismatched));
+        var mismatchedMap = mismatchedImage.Media.GetTrack(0, 0)!;
+        var mismatchedField = mismatchedMap.Blocks.First(block => block.Kind == BlockKind.IdField && block.Sector == 1);
+        Check(mismatchedMap.Bytes[mismatchedField.Start] == 1 && mismatchedMap.Bytes[mismatchedField.Start + 2] == 1
+              && mismatchedImage.Info.Flags.Any(flag => flag.Contains("carries ID track 1")),
+            "an STT descriptor whose ID track is 1 on record track 0 is written as track 1 — the search will not serve it on track 0",
+            $"ID track byte {mismatchedMap.Bytes[mismatchedField.Start]}; {string.Join("; ", mismatchedImage.Info.Flags)}");
+
+        var mixedRaw = DiskFormat.SyntheticTrack(0, 0, DiskFormat.Of(9, false)!.Value, sector => Pattern(0, 0, sector));
+        var mixed = SttCustom([(0, 0, 1, 2, DataBytes, Pattern(0, 0, 1))], raw: mixedRaw, rawOnRecord: true);
+        var mixedMap = DiskImageLoader.Open(Write("stt-mixed-track", "mixed.stt", mixed)).Media.GetTrack(0, 0)!;
+        Check(mixedMap.Bytes.SequenceEqual(mixedRaw) && mixedMap.Length == TrackBytes,
+            "a track carrying both a raw section and a sector section keeps the raw bytes byte-identical",
+            $"{mixedMap.Length:N0} bytes, {Fingerprint(mixedMap.Bytes.AsSpan())}");
 
         RefusedStt("a record that does not start TRCK", BadSttMagic(), "TRCK");
 
@@ -990,12 +1311,12 @@ internal static class LoaderChecks
         return StxFile(tracks: 1, tool: 0x00AF, image: image, mfmSize: PawnTrackBytes, descriptors: descriptors);
     }
 
-    /// <summary>A sector-only <c>.stx</c>: no image, nine descriptors, the table's placement.</summary>
-    static byte[] SectorOnlyLiteral()
+    /// <summary>A sector-only <c>.stx</c>: no image, descriptors for <paramref name="sectors"/> sectors, the table's placement.</summary>
+    static byte[] SectorOnlyLiteral(int sectors = 9)
     {
-        var payloads = new byte[9 * DataBytes];
+        var payloads = new byte[sectors * DataBytes];
         var descriptors = new List<byte>();
-        for (int sector = 1; sector <= 9; sector++)
+        for (int sector = 1; sector <= sectors; sector++)
         {
             Pattern(0, 0, sector).CopyTo(payloads, (sector - 1) * DataBytes);
             AddLE32(descriptors, (uint)(sector - 1) * DataBytes);
@@ -1011,8 +1332,8 @@ internal static class LoaderChecks
             descriptors.Add(0);
         }
 
-        return StxFile(tracks: 1, tool: 0x0001, image: [], mfmSize: TrackBytes, descriptors: descriptors,
-            payloads: payloads, withImage: false);
+        return StxFile(tracks: 1, tool: 0x0001, image: [], mfmSize: sectors == 12 ? 7_428 : TrackBytes,
+            descriptors: descriptors, payloads: payloads, withImage: false);
     }
 
     /// <summary>A sector-only <c>.stx</c> carrying the four status bits and a fuzzy mask.</summary>
@@ -1056,6 +1377,40 @@ internal static class LoaderChecks
             fuzzy: mask, payloads: payloads, withImage: false);
     }
 
+    /// <summary>A sector-only <c>.stx</c> whose sector 1 carries a revision-2 timing record at the track's end.</summary>
+    static byte[] TimingLiteral(ushort[] table)
+    {
+        var payloads = new byte[9 * DataBytes];
+        var descriptors = new List<byte>();
+        for (int sector = 1; sector <= 9; sector++)
+        {
+            Pattern(0, 0, sector).CopyTo(payloads, (sector - 1) * DataBytes);
+            AddLE32(descriptors, (uint)(sector - 1) * DataBytes);
+            AddLE16(descriptors, (ushort)(sector * 700));
+            AddLE16(descriptors, 0);
+            descriptors.Add(0);
+            descriptors.Add(0);
+            descriptors.Add((byte)sector);
+            descriptors.Add(2);
+            descriptors.Add(0xCA);
+            descriptors.Add(0x6F);
+            descriptors.Add((byte)(sector == 1 ? 1 : 0));
+            descriptors.Add(0);
+        }
+
+        var tail = new List<byte>();
+        AddLE16(tail, 5);
+        AddLE16(tail, 4 + (table.Length * 2));
+        foreach (ushort value in table)
+        {
+            tail.Add((byte)(value >> 8));
+            tail.Add((byte)value);
+        }
+
+        return StxFile(tracks: 1, tool: 0x0001, image: [], mfmSize: TrackBytes, descriptors: descriptors,
+            payloads: payloads, withImage: false, tail: tail.ToArray());
+    }
+
     static byte[] TruncatedStx()
     {
         var bytes = PawnLiteral();
@@ -1069,6 +1424,19 @@ internal static class LoaderChecks
     static byte[] EmptyStx() =>
         StxFile(tracks: 1, tool: 1, image: [], mfmSize: TrackBytes, descriptors: [], withImage: false);
 
+    /// <summary>A simple <c>.stx</c> track: flag bit 0 clear, no descriptors, N × 512 payloads direct.</summary>
+    static byte[] SimpleLiteral(int sectors, int? mfmSize = null)
+    {
+        var payloads = new byte[sectors * DataBytes];
+        for (int sector = 1; sector <= sectors; sector++)
+        {
+            Pattern(0, 0, sector).CopyTo(payloads, (sector - 1) * DataBytes);
+        }
+
+        return StxFile(tracks: 1, tool: 1, image: [], mfmSize: mfmSize ?? TrackBytes, descriptors: [],
+            payloads: payloads, withImage: false, sectorCountOverride: sectors, trackFlagsOverride: 0);
+    }
+
     /// <summary>
     /// Assemble a Pasti file: the 16-byte header, one track block and its sector descriptors, the optional
     /// fuzzy mask, the optional track image (with its 2-byte size word) and the payloads after it.
@@ -1081,9 +1449,12 @@ internal static class LoaderChecks
         List<byte> descriptors,
         byte[]? fuzzy = null,
         byte[]? payloads = null,
-        bool withImage = true)
+        bool withImage = true,
+        int? sectorCountOverride = null,
+        int? trackFlagsOverride = null,
+        byte[]? tail = null)
     {
-        int sectorCount = descriptors.Count / 16;
+        int sectorCount = sectorCountOverride ?? descriptors.Count / 16;
         var body = new List<byte>();
         body.AddRange(descriptors);
         if (fuzzy is { Length: > 0 })
@@ -1102,6 +1473,11 @@ internal static class LoaderChecks
             body.AddRange(payloads);
         }
 
+        if (tail is { Length: > 0 })
+        {
+            body.AddRange(tail);
+        }
+
         var bytes = new List<byte>();
         bytes.AddRange("RSY\0"u8.ToArray());
         AddLE16(bytes, 3);
@@ -1114,7 +1490,7 @@ internal static class LoaderChecks
         AddLE32(bytes, (uint)(16 + body.Count));
         AddLE32(bytes, (uint)(fuzzy?.Length ?? 0));
         AddLE16(bytes, (ushort)sectorCount);
-        AddLE16(bytes, (ushort)(1 | (withImage ? 1 << 6 : 0)));
+        AddLE16(bytes, (ushort)(trackFlagsOverride ?? (1 | (withImage ? 1 << 6 : 0))));
         AddLE16(bytes, (ushort)mfmSize);
         bytes.Add(0);
         bytes.Add(0);
@@ -1178,21 +1554,27 @@ internal static class LoaderChecks
         AddLE16(track0, 0);                            // its flags
         AddLE16(track0, 9);
         int entriesAt = track0.Count;
-        track0.AddRange(new byte[9 * 12]);
+        track0.AddRange(new byte[9 * 10]);
         int payloadBase = track0.Count;                // relative to the record's start
 
         for (int sector = 1; sector <= 9; sector++)
         {
-            int entry = entriesAt + ((sector - 1) * 12);
+            int entry = entriesAt + ((sector - 1) * 10);
             track0[entry] = 0;
             track0[entry + 1] = 0;
             track0[entry + 2] = (byte)sector;
             track0[entry + 3] = 2;
+            ushort idCrc = DiskLayout.Crc16(new byte[]
+            {
+                DiskLayout.Sync, DiskLayout.Sync, DiskLayout.Sync, DiskLayout.Idam, 0, 0, (byte)sector, 2
+            });
+            track0[entry + 4] = (byte)(idCrc >> 8);
+            track0[entry + 5] = (byte)idCrc;
             int payload = payloadBase + ((sector - 1) * DataBytes);
-            track0[entry + 8] = (byte)payload;
-            track0[entry + 9] = (byte)(payload >> 8);
-            track0[entry + 10] = (byte)(DataBytes & 0xFF);
-            track0[entry + 11] = (byte)(DataBytes >> 8);
+            track0[entry + 6] = (byte)payload;
+            track0[entry + 7] = (byte)(payload >> 8);
+            track0[entry + 8] = (byte)(DataBytes & 0xFF);
+            track0[entry + 9] = (byte)(DataBytes >> 8);
             track0.AddRange(Pattern(0, 0, sector));
         }
 
@@ -1213,6 +1595,83 @@ internal static class LoaderChecks
 
         bytes.AddRange(track0);
         bytes.AddRange(track1);
+        return bytes.ToArray();
+    }
+
+    /// <summary>
+    /// A single-track <c>.stt</c> whose sector section holds <paramref name="entries"/> in file order,
+    /// with an optional raw section on the same record. Each descriptor carries a valid ID CRC.
+    /// </summary>
+    static byte[] SttCustom(
+        List<(int Track, int Side, int Sector, int SizeCode, int Length, byte[] Data)> entries,
+        byte[]? raw = null,
+        bool rawOnRecord = false)
+    {
+        var bytes = new List<byte>();
+        bytes.AddRange("STEM"u8.ToArray());
+        AddLE16(bytes, 1);
+        AddLE16(bytes, 0);
+        AddLE16(bytes, 1);
+        AddLE16(bytes, 1);
+        AddLE16(bytes, 1);
+        int tableAt = bytes.Count;
+        bytes.AddRange(new byte[6]);
+        int recordStart = bytes.Count;
+
+        var rec = new List<byte>();
+        rec.AddRange("TRCK"u8.ToArray());
+        AddLE16(rec, 1 | (rawOnRecord && raw is not null ? 2 : 0));
+        int secHeader = rec.Count;
+        AddLE16(rec, 0);
+        AddLE16(rec, 0);
+        AddLE16(rec, entries.Count);
+        int entriesAt = rec.Count;
+        rec.AddRange(new byte[entries.Count * 10]);
+        int rawHeader = -1;
+        if (rawOnRecord && raw is not null)
+        {
+            rawHeader = rec.Count;
+            AddLE16(rec, 0);
+            AddLE16(rec, 0);
+            AddLE16(rec, 0);
+            AddLE16(rec, raw.Length);
+        }
+
+        int dataBase = rec.Count;
+        Patch16(rec, secHeader, rawHeader >= 0 ? rawHeader : dataBase);
+        int payloadAt = dataBase;
+        for (int index = 0; index < entries.Count; index++)
+        {
+            var entry = entries[index];
+            int at = entriesAt + (index * 10);
+            rec[at] = (byte)entry.Track;
+            rec[at + 1] = (byte)entry.Side;
+            rec[at + 2] = (byte)entry.Sector;
+            rec[at + 3] = (byte)entry.SizeCode;
+            ushort crc = DiskLayout.Crc16(new byte[]
+            {
+                DiskLayout.Sync, DiskLayout.Sync, DiskLayout.Sync, DiskLayout.Idam,
+                (byte)entry.Track, (byte)entry.Side, (byte)entry.Sector, (byte)entry.SizeCode
+            });
+            rec[at + 4] = (byte)(crc >> 8);
+            rec[at + 5] = (byte)crc;
+            Patch16(rec, at + 6, payloadAt);
+            Patch16(rec, at + 8, entry.Length);
+            var data = new byte[entry.Length];
+            Array.Copy(entry.Data, data, Math.Min(entry.Data.Length, entry.Length));
+            rec.AddRange(data);
+            payloadAt += entry.Length;
+        }
+
+        if (rawOnRecord && raw is not null)
+        {
+            Patch16(rec, rawHeader + 4, payloadAt);
+            rec.AddRange(raw);
+        }
+
+        Patch32(bytes, tableAt, recordStart);
+        Patch16(bytes, tableAt + 4, rec.Count);
+        bytes.AddRange(rec);
         return bytes.ToArray();
     }
 

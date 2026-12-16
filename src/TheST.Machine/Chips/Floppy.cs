@@ -148,6 +148,7 @@ public sealed class Floppy : Chip
     // ---- the transfer ------------------------------------------------------------------------
     long _transferStart = long.MinValue;    // the instant of data byte 0 (or of the ID's first byte)
     int _transferReadTicks;                 // STX sector read time for the 512 data bytes, 0 = track cadence
+    long[]? _transferSchedule;              // revision-2 per-byte timing schedule: offset ticks from _transferStart
     int _transferDataBytes = DataBytes;     // the sector's payload byte count: 512 nominal, or 128/256/1024 from the ID
     int _transferBytes;                     // 514 for a read, 512 or 6 250 for a write, 0 when idle
     int _transferOffset;                    // the track offset data byte 0 came from
@@ -262,6 +263,42 @@ public sealed class Floppy : Chip
         && TransferIndex(now) > _served
         && TransferIndex(now) < _transferBytes;
 
+    /// <summary>
+    /// Hatari's revision-2 timing table into per-byte machine ticks (<c>stx.c:1664-1684</c>): for
+    /// each 16-byte block <c>T = value × 32 + 28</c> FDC cycles at 8 MHz (= 4 machine ticks a cycle);
+    /// byte <c>k</c> of the block takes <c>rint(T × (k + 1) / 16) − prev</c> cycles, with <c>prev</c>
+    /// reset per block. The schedule is <c>starts[i]</c> = ticks from the transfer's start to byte
+    /// <c>i</c>, and <c>starts[dataBytes]</c> its total data span (the CRC start).
+    /// </summary>
+    static long[]? BuildTimingSchedule(ushort[]? table, int dataBytes)
+    {
+        if (table is null || dataBytes <= 0 || dataBytes % 16 != 0 || table.Length < dataBytes / 16)
+        {
+            return null;
+        }
+
+        var starts = new long[dataBytes + 1];
+        long offset = 0;
+        int blocks = dataBytes / 16;
+        for (int block = 0; block < blocks; block++)
+        {
+            double timing = (table[block] * 32.0) + 28.0;
+            double previous = 0;
+            for (int step = 0; step < 16; step++)
+            {
+                double current = timing * (step + 1) / 16.0;
+                long cycles = (long)Math.Round(current - previous, MidpointRounding.ToEven);
+                previous += cycles;
+                int index = (block * 16) + step;
+                starts[index] = offset;
+                offset += cycles * 4;
+            }
+        }
+
+        starts[dataBytes] = offset;
+        return starts;
+    }
+
     /// <summary>True while a command is executing — <c>BUSY</c> without the status register in the way.</summary>
     public bool Running => _busy;
 
@@ -295,12 +332,21 @@ public sealed class Floppy : Chip
         : null;
 
     /// <summary>The instant the transfer's byte <paramref name="index"/> is under the head.</summary>
-    public long DataByteInstant(int index) =>
-        _transferReadTicks > 0
+    public long DataByteInstant(int index)
+    {
+        if (_transferSchedule is { } schedule)
+        {
+            return index < _transferDataBytes
+                ? _transferStart + schedule[index]
+                : _transferStart + schedule[_transferDataBytes] + (long)(index - _transferDataBytes) * ByteTicks;
+        }
+
+        return _transferReadTicks > 0
             ? index < _transferDataBytes
                 ? _transferStart + (long)index * _transferReadTicks / _transferDataBytes
                 : _transferStart + _transferReadTicks + (long)(index - _transferDataBytes) * ByteTicks
             : ByteInstant(_transferOffset + index, _transferStart);
+    }
 
     /// <summary>
     /// One byte off the data register, at the instant it is due — the same call the CPU's read
@@ -484,6 +530,33 @@ public sealed class Floppy : Chip
         if (_transferBytes <= 0 || _transferStart == long.MinValue || now < _transferStart)
         {
             return -1;
+        }
+
+        if (_transferSchedule is { } schedule)
+        {
+            long elapsed = now - _transferStart;
+            if (elapsed >= schedule[_transferDataBytes])
+            {
+                long afterIndex = _transferDataBytes + (elapsed - schedule[_transferDataBytes]) / ByteTicks;
+                return afterIndex >= _transferBytes ? _transferBytes : (int)afterIndex;
+            }
+
+            int low = 0;
+            int high = _transferDataBytes > 0 ? _transferDataBytes - 1 : 0;
+            while (low < high)
+            {
+                int middle = (low + high + 1) / 2;
+                if (schedule[middle] <= elapsed)
+                {
+                    low = middle;
+                }
+                else
+                {
+                    high = middle - 1;
+                }
+            }
+
+            return low;
         }
 
         if (_transferReadTicks > 0)
@@ -721,6 +794,7 @@ public sealed class Floppy : Chip
         _transferBytes = 0;
         _transferStart = long.MinValue;
         _transferReadTicks = 0;
+        _transferSchedule = null;
         _transferDataBytes = DataBytes;
         _transferOffset = 0;
         _served = -1;
@@ -884,6 +958,7 @@ public sealed class Floppy : Chip
         _transferBytes = 0;
         _transferStart = long.MinValue;
         _transferReadTicks = 0;
+        _transferSchedule = null;
         _transferDataBytes = DataBytes;
         _served = -1;
 
@@ -1009,6 +1084,7 @@ public sealed class Floppy : Chip
         _transferBytes = 0;
         _transferStart = long.MinValue;
         _transferReadTicks = 0;
+        _transferSchedule = null;
         _transferDataBytes = DataBytes;
         _served = -1;
 
@@ -1066,14 +1142,17 @@ public sealed class Floppy : Chip
             _transferDataBytes = dataBytes;
             _transferStart = dataStart;
             _transferReadTicks = _drive.SectorReadTicks(dataMark);
+            _transferSchedule = BuildTimingSchedule(_drive.SectorTiming(dataMark), dataBytes);
             _served = -1;
 
             // #319: the controller's own Read mark (RD is a passive output the drive cannot see): the data
             // field sweeps from dataStart to the first CRC byte, and the drive sample is told both instants
             // so the page's readout can say "reading" and the latch records it at its start.
-            long dataEnd = _transferReadTicks > 0
-                ? dataStart + _transferReadTicks
-                : ByteInstant(_transferOffset + dataBytes, dataStart);
+            long dataEnd = _transferSchedule is { } schedule
+                ? dataStart + schedule[dataBytes]
+                : _transferReadTicks > 0
+                    ? dataStart + _transferReadTicks
+                    : ByteInstant(_transferOffset + dataBytes, dataStart);
             _drive.Reading(dataStart, dataEnd);
 
             // DRQ rises on the data field's first byte: the level the DMA's FIFO fill is clocked by
@@ -1085,9 +1164,11 @@ public sealed class Floppy : Chip
             // track: the instant of the byte at the transfer's end offset, computed from the index — not
             // 514 × 1 024 from dataStart, which on a 6 283-byte track drifts 5.4 ticks a byte inside the
             // transfer and 2 765 ticks over it.
-            end = (_transferReadTicks > 0
-                    ? dataStart + _transferReadTicks + 2L * ByteTicks
-                    : ByteInstant(_transferOffset + _transferBytes, dataStart))
+            end = (_transferSchedule is { } timingSchedule
+                    ? dataStart + timingSchedule[dataBytes] + 2L * ByteTicks
+                    : _transferReadTicks > 0
+                        ? dataStart + _transferReadTicks + 2L * ByteTicks
+                        : ByteInstant(_transferOffset + _transferBytes, dataStart))
                   + CompletionDelayTicks;
 
             // The data field is over at the first CRC byte: DRQ falls there, while the command still
@@ -1144,6 +1225,7 @@ public sealed class Floppy : Chip
         _transferBytes = 0;
         _transferStart = long.MinValue;
         _transferReadTicks = 0;
+        _transferSchedule = null;
         _transferDataBytes = DataBytes;
         _served = -1;
         _writing = false;
@@ -1342,6 +1424,7 @@ public sealed class Floppy : Chip
         _transferBytes = 0;
         _transferStart = long.MinValue;
         _transferReadTicks = 0;
+        _transferSchedule = null;
         _transferDataBytes = DataBytes;
         _served = -1;
         _writing = false;
@@ -1479,6 +1562,7 @@ public sealed class Floppy : Chip
         _transferBytes = 0;
         _transferStart = long.MinValue;
         _transferReadTicks = 0;
+        _transferSchedule = null;
         _transferDataBytes = DataBytes;
         _served = -1;
 
@@ -2198,6 +2282,14 @@ public interface IDiskDrive
 
     /// <summary>The STX sector's declared whole-sector read time in machine ticks, 0 = the track's own cadence.</summary>
     int SectorReadTicks(int dataMark) => 0;
+
+    /// <summary>
+    /// The STX sector's revision-2 per-16-byte timing table in raw file units (one value a 16-byte
+    /// block), or null when the data block carries none. The controller applies Hatari's formula
+    /// (<see cref="Floppy"/>'s timing schedule); the whole-sector <see cref="SectorReadTicks"/> is
+    /// the fallback when this is null.
+    /// </summary>
+    ushort[]? SectorTiming(int dataMark) => null;
 
     /// <summary>
     /// The container's quality flags on the block the byte at this track offset belongs to, or

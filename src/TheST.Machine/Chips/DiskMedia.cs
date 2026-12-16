@@ -333,7 +333,8 @@ public enum BlockFlags
     Rnf = 4,
     Deleted = 8,
     WriteSplice = 16,
-    Synthetic = 32
+    Synthetic = 32,
+    VariableTime = 64
 }
 
 /// <summary>
@@ -348,8 +349,8 @@ public readonly record struct Block(
     int Sector,
     int ByteTicks,
     BlockFlags Flags,
-    int ReadTicks = 0);
-
+    int ReadTicks = 0,
+    ImmutableArray<ushort>? Timing = null);
 /// <summary>Where a track's bytes came from: gap information dumped with the image, synthesised, or both.</summary>
 public enum Provenance
 {
@@ -386,7 +387,8 @@ public sealed record TrackMap(
     ImmutableArray<byte> Bytes,
     ImmutableArray<Block> Blocks,
     ulong Version,
-    ImmutableArray<byte>? Mask = null)
+    ImmutableArray<byte>? Mask = null,
+    bool Simple = false)
 {
     /// <summary>One mask byte per track byte, or null when nothing on the track is fuzzy.</summary>
     public bool HasMask => Mask is { Length: > 0 };
@@ -433,15 +435,14 @@ public sealed record TrackMap(
         return -1;
     }
 
-    /// <summary>The sector's 512 payload bytes, read off the stream; empty when there is no field.</summary>
+    /// <summary>The sector's payload bytes, read off the stream; empty when there is no field.</summary>
     public ReadOnlySpan<byte> DataField(int sector)
     {
         foreach (var block in Blocks)
         {
             if (block.Kind == BlockKind.Data && block.Sector == sector && block.Length > 1)
             {
-                int count = Math.Min(DiskLayout.DataBytes, block.Length - 1);
-                return Bytes.AsSpan(block.Start + 1, count);
+                return Bytes.AsSpan(block.Start + 1, block.Length - 1);
             }
         }
 
@@ -642,7 +643,7 @@ public sealed class DiskMedia
         blocks = DiskLayout.MarkSplice(blocks, start, end);
 
         Version++;
-        var next = new TrackMap(track, side, map.Length, data.ToImmutableArray(), blocks, Version);
+        var next = new TrackMap(track, side, map.Length, data.ToImmutableArray(), blocks, Version, Simple: map.Simple);
         _tracks[side, track] = next;
         return next;
     }
@@ -655,7 +656,8 @@ public sealed class DiskMedia
     /// </summary>
     public TrackMap ReplaceTrack(int track, int side, ReadOnlySpan<byte> bytes)
     {
-        if (GetTrack(track, side) is null && (track < 0 || track > MaxTrack || side < 0 || side >= Sides))
+        var previous = GetTrack(track, side);
+        if (previous is null && (track < 0 || track > MaxTrack || side < 0 || side >= Sides))
         {
             throw new ArgumentOutOfRangeException(nameof(track), "the track is outside the media's geometry");
         }
@@ -673,7 +675,7 @@ public sealed class DiskMedia
         }
 
         Version++;
-        var next = new TrackMap(track, side, Length, data.ToImmutableArray(), blocks, Version);
+        var next = new TrackMap(track, side, Length, data.ToImmutableArray(), blocks, Version, Simple: previous?.Simple ?? false);
         _tracks[side, track] = next;
         return next;
     }
@@ -697,7 +699,8 @@ public sealed class DiskMedia
                     {
                         Flags = block.Flags | old.Flags,
                         ByteTicks = old.ByteTicks,
-                        ReadTicks = old.ReadTicks
+                        ReadTicks = old.ReadTicks,
+                        Timing = old.Timing
                     };
                     break;
                 }
@@ -739,9 +742,10 @@ public sealed class DiskMedia
             result.Add(written
                 ? block with
                 {
-                    Flags = block.Flags & ~(BlockFlags.Fuzzy | BlockFlags.Rnf | BlockFlags.CrcError),
+                    Flags = block.Flags & ~(BlockFlags.Fuzzy | BlockFlags.Rnf | BlockFlags.CrcError | BlockFlags.VariableTime),
                     ByteTicks = DiskLayout.ByteTicks,
-                    ReadTicks = 0
+                    ReadTicks = 0,
+                    Timing = null
                 }
                 : block);
         }

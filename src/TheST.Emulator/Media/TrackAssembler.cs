@@ -129,15 +129,14 @@ internal static class TrackAssembler
         return result.ToImmutable();
     }
 
-    /// <summary>The sector's 512 payload bytes, read off the stream — empty when there is no field.</summary>
+    /// <summary>The sector's own payload bytes, read off the stream — empty when there is no field.</summary>
     public static ReadOnlySpan<byte> Payload(TrackMap map, int sector)
     {
         foreach (var block in map.Blocks)
         {
             if (block.Kind == BlockKind.Data && block.Sector == sector && block.Length > 1)
             {
-                int count = Math.Min(DiskLayout.DataBytes, block.Length - 1);
-                return map.Bytes.AsSpan(block.Start + 1, count);
+                return map.Bytes.AsSpan(block.Start + 1, block.Length - 1);
             }
         }
 

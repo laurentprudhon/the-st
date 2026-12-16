@@ -258,20 +258,43 @@ def stx_simple_fixture(spt: int = 10, mfm_size: int = 6250) -> bytes:
     return stx_file(3, [tr])
 
 
+def stx_timing_record(table: list[int]) -> bytes:
+    """TimingFlags = 5, TimingSize = 4 + bytes, then big-endian u16 per 16-byte block."""
+    body = b"".join(struct.pack(">H", value) for value in table)
+    return struct.pack("<HH", 5, 4 + len(body)) + body
+
+
 def stx_writer_flags_fixture() -> bytes:
     """A 9-sector sector-only .stx carrying every descriptor field StxWriter must round-trip."""
     payloads = b"".join(payload(0, 0, k) for k in range(1, 10))
     mask = bytes(0xFE if i % 2 == 0 else 0xFF for i in range(512))
+    timing_table = [0x007E, 0x0081] + [0x007F] * 30
     descs = []
     for i in range(9):
         sector = i + 1
-        status = {2: 0x10, 3: 0x20, 4: 0x08, 5: 0x80}.get(sector, 0)
+        status = {1: 0x01, 2: 0x10, 3: 0x20, 4: 0x08, 5: 0x80}.get(sector, 0)
         descs.append({"dataOffset": i * 512, "bitPosition": (i * 614 + 76) * 8,
                       "readTime": 16_000 if sector == 1 else 0,
                       "idTrack": 0, "idSide": 0, "idSector": sector, "idSize": 2,
                       "idCrc": 0, "fdcStatus": status})
     tr = {"trackNumber": 0, "flags": 1, "mfmSize": 6250, "sectorCount": 9,
-          "descriptors": descs, "fuzzy": mask, "trackData": payloads}
+          "descriptors": descs, "fuzzy": mask,
+          "trackData": payloads + stx_timing_record(timing_table)}
+    return stx_file(3, [tr])
+
+
+def stx_rev2_timing_fixture() -> bytes:
+    """A revision-2 .stx whose sector 1 carries a per-16-byte timing table at the record's end."""
+    payloads = b"".join(payload(0, 0, k) for k in range(1, 10))
+    timing_table = [0x007C, 0x0083] + [0x007E] * 30
+    descs = []
+    for i in range(9):
+        sector = i + 1
+        descs.append({"dataOffset": i * 512, "bitPosition": (i * 614 + 76) * 8,
+                      "readTime": 0, "idTrack": 0, "idSide": 0, "idSector": sector, "idSize": 2,
+                      "idCrc": 0, "fdcStatus": 0x01 if sector == 1 else 0})
+    tr = {"trackNumber": 0, "flags": 1, "mfmSize": 6250, "sectorCount": 9,
+          "descriptors": descs, "trackData": payloads + stx_timing_record(timing_table)}
     return stx_file(3, [tr])
 
 
@@ -280,8 +303,8 @@ def stt_build(tracks: list[dict], track_count: int | None = None, sides: int = 1
     """Build a .stt the way Steem's format documents it (info-coach §STT, floppy_disk.cpp).
 
     A sector descriptor is 10 bytes: track, side, sector, size code, two CRC bytes,
-    a 16-bit payload offset and a 16-bit payload length.  (Our SttReader currently
-    strides 12 -- the audit fixture is deliberately the documented 10-byte layout.)
+    a 16-bit payload offset (+6) and a 16-bit payload length (+8), matching Steem's
+    GetIDFields/SeekSector (floppy_disk.cpp:333-347, 499-520).
     """
     tc = track_count if track_count is not None else len(tracks)
     out = bytearray(b"STEM" + struct.pack("<HHHHH", version, 0, all_flags, tc, sides))
@@ -324,9 +347,13 @@ def stt_build(tracks: list[dict], track_count: int | None = None, sides: int = 1
                 size = ent.get("length", len(ent["data"]))
                 ent_off = payload_base + len(payload_store)
                 e = entries_at + i * 10
+                crc = ent.get("crc")
+                if crc is None:
+                    crc = crc16(bytes([0xA1, 0xA1, 0xA1, 0xFE, ent.get("track", 0), ent.get("side", 0),
+                                       ent["sector"], ent.get("sizeCode", 2)]))
                 rec[e:e + 10] = bytes([
                     ent.get("track", 0), ent.get("side", 0), ent["sector"], ent.get("sizeCode", 2),
-                    (ent.get("crc", 0) >> 8) & 0xFF, ent.get("crc", 0) & 0xFF,
+                    (crc >> 8) & 0xFF, crc & 0xFF,
                 ]) + struct.pack("<HH", ent_off, size)
                 payload_store += ent["data"][:size].ljust(size, b"\x00")
         if raw is not None:
@@ -628,7 +655,14 @@ def build_fixtures() -> None:
     p = write_fixture("stx-writer-flags.stx", sx)
     add_reader_case("stx-writer-flags", "stx", p, vars(oracles.hatari_stx_open(sx)),
                     vars(oracles.steem_stx_open(sx)),
-                    ".stx carrying ReadTime, CRC/RNF/deleted/fuzzy status and a fuzzy mask")
+                    ".stx carrying ReadTime, CRC/RNF/deleted/fuzzy status, a fuzzy mask and a revision-2 timing table")
+
+    # revision-2 per-16-byte timing table on sector 1
+    sx = stx_rev2_timing_fixture()
+    p = write_fixture("stx-rev2-timing.stx", sx)
+    add_reader_case("stx-rev2-timing", "stx", p, vars(oracles.hatari_stx_open(sx)),
+                    vars(oracles.steem_stx_open(sx)),
+                    ".stx revision-2 per-16-byte timing table on sector 1")
 
     # truncated record
     sx = stx_sector_only_fixture()[:-40]
@@ -695,7 +729,7 @@ def build_fixtures() -> None:
     p = write_fixture("stt-sector-12.stt", data)
     add_reader_case("stt-sector-12", "stt", p, {"ok": None, "note": "Hatari has no .stt reader"},
                     vars(oracles.steem_stt_open(data)),
-                    ".stt sector section with 12 sectors")
+                    ".stt sector section with 12 sectors (admitted on the 7 428-byte compatibility row)")
 
     # bad header sanity cases
     data = stt_build([{"sectors": t0sectors}], track_count=1, version=2)
@@ -739,16 +773,23 @@ def add_semantics() -> None:
         "stx-image-plain": lambda c: (track(c["ours"]) or {}).get("bytesSha") == sha(standard_track(0, 0, 9)),
         "stx-rev-cc": lambda c: (track(c["ours"]) or {}).get("payloadShas")
         == [sha(payload(0, 0, k)) for k in range(1, 10)],
+        "stx-rev2-timing": lambda c: c["ours"].get("timingBlocks") == 1
+        and (track(c["ours"]) or {}).get("timing") == ["1:32:124"],
         "stx-blank": lambda c: c["ours"].get("ok") and c["ours"].get("trackCount") == 0,
         "stt-2track": lambda c: ((track(c["ours"], 0, 0) or {}).get("payloadShas")
                                  == [sha(payload(0, 0, k)) for k in range(1, 10)]
                                  and (track(c["ours"], 1, 0) or {}).get("bytesSha") == sha(raw1)),
         "stt-sector-order9": lambda c: (track(c["ours"]) or {}).get("payloadShas")
-        == [sha(payload(0, 0, k)) for k in range(1, 10)],
+        == [sha(payload(0, 0, k)) for k in (2, 5, 7, 1, 4, 9, 3, 8, 6)]
+        and (track(c["ours"]) or {}).get("sectorIds") == [f"{k}:0:0:2" for k in (2, 5, 7, 1, 4, 9, 3, 8, 6)],
         "stt-sector-256": lambda c: (track(c["ours"]) or {}).get("payloadShas")
-        == [sha(payload(0, 0, k)[:256] + bytes(256)) for k in range(1, 10)],
+        == [sha(payload(0, 0, k)[:256]) for k in range(1, 10)],
         "stt-track-id-mismatch": lambda c: (track(c["ours"]) or {}).get("payloadShas")
-        == [sha(payload(0, 0, k)) for k in range(1, 10)],
+        == [sha(payload(0, 0, k)) for k in range(1, 10)]
+        and (track(c["ours"]) or {}).get("sectorIds") == [f"{k}:1:0:2" for k in range(1, 10)],
+        "stt-sector-3": lambda c: (track(c["ours"]) or {}).get("sectorIds") == [f"{k}:0:0:2" for k in (2, 5, 7)],
+        "stt-sector-12": lambda c: (track(c["ours"]) or {}).get("sectorIds") == [f"{k}:0:0:2" for k in range(1, 13)]
+        and (track(c["ours"]) or {}).get("payloadShas") == [sha(payload(0, 0, k)) for k in range(1, 13)],
         "stt-raw-only": lambda c: (track(c["ours"]) or {}).get("bytesSha") == sha(raw1),
     }
     for cid, fn in checks.items():
@@ -760,6 +801,14 @@ def add_semantics() -> None:
         except Exception as exc:  # noqa: BLE001
             c["semantic_equal"] = False
             c["semantic_error"] = str(exc)
+
+    # 12 spt is admitted on the 7 428-byte compatibility row (owner ruling 2026-12-16, #356):
+    # every 12-spt load carries the named flag, never silently.
+    for c in CASES:
+        if c["id"] in ("st-12spt", "msa-spt12", "dim-spt12", "stx-simple-12",
+                       "stx-sector-only-12", "stt-sector-12"):
+            flags = c["ours"].get("flags") or []
+            c["compatibility_flag"] = any("admitted for compatibility" in f for f in flags)
 
     # For the STT fixtures also attach what Steem's own STT parser makes of the same file.
     for c in CASES:
@@ -1035,6 +1084,9 @@ def writer_cases() -> None:
         "source_deleted_blocks": before.get("deletedFlagBlocks"),
         "encoded_deleted_blocks": after.get("deletedFlagBlocks"),
         "source_crc_blocks": before.get("crcFlagBlocks"), "encoded_crc_blocks": after.get("crcFlagBlocks"),
+        "source_timing_blocks": before.get("timingBlocks"), "encoded_timing_blocks": after.get("timingBlocks"),
+        "source_track_timing": [t.get("timing") for t in before.get("tracks", [])],
+        "encoded_track_timing": [t.get("timing") for t in after.get("tracks", [])],
         "source_provenance": before.get("provenance"), "encoded_provenance": after.get("provenance"),
         "hatari_parses_output": oracles.hatari_stx_open(out.read_bytes()).ok if out.exists() else False,
         "steem_parses_output": oracles.steem_stx_open(out.read_bytes()).ok if out.exists() else False,
@@ -1192,6 +1244,8 @@ def main() -> int:
             diffs.append("decoded≠Steem")
         if c.get("semantic_equal") is False:
             diffs.append("semantic witness FAILED")
+        if c.get("compatibility_flag") is False:
+            diffs.append("12-spt compatibility flag missing")
         # geometry divergence when both accepted
         ours_g = c["ours"].get("geometry") if c["ours"].get("ok") else None
         if ours_g and isinstance(c["hatari"], dict) and c["hatari"].get("ok"):

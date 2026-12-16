@@ -3,25 +3,26 @@ using TheST.Machine.Chips;
 namespace TheST.Emulator.Media;
 
 /// <summary>
-/// The <c>.dim</c> reader: a 32-byte header, then a <c>.st</c> (<c>design/disk-loader.md</c> §5.3).
+/// The <c>.dim</c> reader: a 32-byte header, then a body whose geometry is the body's
+/// (<c>design/disk-loader.md</c> §5.3; owner ruling 2026-12-16).
 ///
 /// <para>
-/// <b>The header is a <c>.st</c>'s geometry plus the density</b> — magic <c>BB</c> at 0, an
-/// auto-detected byte at <c>$02</c>, the <i>all sectors / used sectors</i> byte at <c>$03</c>,
-/// sides−1 at <c>$06</c>, sectors per track at <c>$08</c>, the <b>starting track</b> at <c>$0A</c>,
-/// the ending track at <c>$0C</c>, the DD/HD byte at <c>$0D</c>, and an 18-byte copy of the BPB at
-/// <c>$0E</c> (<c>hatari/src/floppies/dim.c:28-46</c>, its own layout comment).
+/// <b>The header is validated, not geometry.</b> The magic <c>$4242</c> at 0 and the
+/// <i>all sectors / used sectors</i> byte at <c>$03</c> are checked; the header's sides, sectors
+/// per track, starting/ending track and DD/HD byte are ignored, and the 32 bytes are stripped.
+/// Hatari (<c>floppies/dim.c:62-95</c>) and Steem (<c>diskman.cpp:6736-6762</c>) do the same —
+/// the owner ruled that <c>.dim</c> derives its geometry from the body/BPB like both oracles, a
+/// compatibility exception to §3's container-is-the-medium sentence for headerless <c>.st</c>.
 /// </para>
 ///
 /// <para>
-/// <b>The trap is <c>$0A</c>: it is the starting track, not a density test.</b> Hatari accepts only
-/// <c>all sectors</c> and a starting track of 0 (<c>dim.c:74-84</c>) and then strips 32 bytes and
-/// treats the rest as <c>.st</c>. We accept <c>all sectors</c> and read the rest of the header: the
-/// DD/HD byte is the medium's density (Hatari never checks it), and a <c>.dim</c> whose starting
-/// track is above 0 loads with the tracks below it <i>absent rather than blank</i>, flagged
-/// <c>geometry: partial</c> — the same reading the <c>.msa</c> gets. Hatari refuses that file; the
-/// divergence is ours on purpose, because a partial image is representable and a refusal would be a
-/// capability the format has and we do not.
+/// <b>The body resolves exactly as the oracles' do.</b> A valid body BPB wins when bytes/sector is
+/// 512, the 16-bit total sectors equals <c>body.Length / 512</c> exactly, heads is 1..2 and the
+/// spt has a layout row; otherwise the <c>.st</c> size table; otherwise Steem's guess
+/// (<c>total = body.Length / 512</c>, sides 1 below 1 100 sectors else 2, search
+/// <c>t = 75..85</c>, <c>s = 8..13</c> for <c>(t+1) × s × sides == total</c>). A body that matches
+/// none is refused with its reason. Trailing body bytes are never dropped: a 1-side header over a
+/// 2-side body loads the whole 737 280-byte body as <c>80 × 2 × 9</c>.
 /// </para>
 ///
 /// <para>
@@ -52,33 +53,13 @@ internal static class DimReader
                 "DIM: the file holds only the sectors a FAT walk would place ('used sectors') — expanding it needs the FAT walked, which this build does not do");
         }
 
-        int sides = bytes[0x06] + 1;
-        int spt = bytes[0x08];
-        int first = bytes[0x0A];
-        int last = bytes[0x0C];
-        bool highDensity = bytes[0x0D] != 0;
+        int bodyLength = bytes.Length - HeaderBytes;
+        var body = bytes.AsSpan(HeaderBytes);
+        ResolveGeometry(body, out int tracks, out int sides, out int spt);
 
-        if (sides is < 1 or > 2)
-        {
-            throw new ImageLoadException($"DIM: the header declares {sides} sides");
-        }
-
-        if (first > last)
-        {
-            throw new ImageLoadException($"DIM: the starting track ({first}) is above the ending track ({last})");
-        }
-
+        bool highDensity = spt >= 18;
         var layout = DiskFormat.Of(spt, highDensity)
             ?? throw new ImageLoadException($"DIM: {spt} sectors a track has no layout row — the geometry cannot be laid down");
-
-        int tracks = last - first + 1;
-        long expected = (long)tracks * sides * spt * DiskLayout.DataBytes;
-        long available = bytes.Length - HeaderBytes;
-        if (available < expected)
-        {
-            throw new ImageLoadException(
-                $"DIM: the header declares {tracks} × {sides} × {spt} sectors = {expected:N0} bytes but the file holds {available:N0} — its declared geometry overruns it");
-        }
 
         var build = new ImageBuild
         {
@@ -90,34 +71,29 @@ internal static class DimReader
                 BytesPerSector: DiskLayout.DataBytes,
                 TrackLength: layout.TrackLength,
                 HighDensity: highDensity,
-                FirstTrack: first,
-                MaxTrack: Math.Max(81, last),
-                BeyondDocumentedDrive: last > 79),
+                FirstTrack: 0,
+                MaxTrack: Math.Max(81, tracks - 1),
+                BeyondDocumentedDrive: tracks > 80),
             Provenance = new ImageProvenance(
                 GapSource.Synthetic,
                 FdcStatusSource.Recomputed,
                 FuzzySource.None,
                 TimingSource.Nominal,
-                first > 0 ? GeometrySource.Partial : GeometrySource.Declared,
+                GeometrySource.Declared,
                 OriginalProvenance.Unknown)
         };
 
-        if (first > 0)
-        {
-            build.Flags.Add($"partial: tracks 0–{first - 1} are absent, not blank");
-        }
-
         if (build.Geometry.BeyondDocumentedDrive)
         {
-            build.Flags.Add($"extra tracks: to {last}, the reach raised to {build.Geometry.MaxTrack}");
+            build.Flags.Add($"extra tracks: to {tracks - 1}, the reach raised to {build.Geometry.MaxTrack}");
         }
 
-        for (int track = first; track <= last; track++)
+        for (int track = 0; track < tracks; track++)
         {
             for (int side = 0; side < sides; side++)
             {
                 long baseOffset = HeaderBytes
-                    + ((long)(track - first) * sides + side) * spt * DiskLayout.DataBytes;
+                    + ((long)track * sides + side) * spt * DiskLayout.DataBytes;
 
                 var map = TrackAssembler.Synthetic(track, side, layout, sector =>
                 {
@@ -138,5 +114,62 @@ internal static class DimReader
         }
 
         return build;
+    }
+
+    /// <summary>
+    /// The body's geometry, in the oracles' order: a valid exact BPB, else the <c>.st</c> size
+    /// table, else Steem's guess loop. Each step is a reading of the file, never of the header.
+    /// </summary>
+    static void ResolveGeometry(ReadOnlySpan<byte> body, out int tracks, out int sides, out int spt)
+    {
+        if (body.Length >= DiskLayout.DataBytes && body.Length % DiskLayout.DataBytes == 0)
+        {
+            int bytesPerSector = body[0x0B] | (body[0x0C] << 8);
+            int total16 = body[0x13] | (body[0x14] << 8);
+            int bpbSpt = body[0x18] | (body[0x19] << 8);
+            int bpbHeads = body[0x1A] | (body[0x1B] << 8);
+            long sectors = body.Length / DiskLayout.DataBytes;
+            if (bytesPerSector == DiskLayout.DataBytes
+                && total16 > 0 && total16 == sectors
+                && bpbHeads is >= 1 and <= 2
+                && bpbSpt is >= 1 and <= 48
+                && DiskFormat.Of(bpbSpt, bpbSpt >= 18) is not null)
+            {
+                sides = bpbHeads;
+                spt = bpbSpt;
+                tracks = (int)(sectors / (spt * sides));
+                return;
+            }
+        }
+
+        if (DiskImageLoader.LookupSize(body.Length) is { } row)
+        {
+            tracks = row.Tracks;
+            sides = row.Sides;
+            spt = row.SectorsPerTrack;
+            return;
+        }
+
+        long total = body.Length / DiskLayout.DataBytes;
+        int guessSides = total < 1_100 ? 1 : 2;
+        for (int t = 75; t <= 85; t++)
+        {
+            for (int s = 8; s <= 13; s++)
+            {
+                if (total == (long)(t + 1) * s * guessSides)
+                {
+                    sides = guessSides;
+                    spt = s;
+                    tracks = (int)((total / s) / sides);
+                    if (DiskFormat.Of(spt, spt >= 18) is not null)
+                    {
+                        return;
+                    }
+                }
+            }
+        }
+
+        throw new ImageLoadException(
+            $"DIM: the {body.Length:N0}-byte body matches no BPB row, no size-table row and no Steem guess (tracks 75–85, sectors 8–13) — the geometry cannot be laid down");
     }
 }

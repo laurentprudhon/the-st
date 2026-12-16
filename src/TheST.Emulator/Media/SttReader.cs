@@ -12,9 +12,10 @@ namespace TheST.Emulator.Media;
 /// then, per side and per track, a 4-byte offset and a 2-byte length (<c>diskman.cpp:6691-6731</c>;
 /// every field native little-endian, which is what <c>FREAD</c> does there). A track record is
 /// <c>"TRCK"</c> + a data-flags word, then either a <b>sector section</b> (an offset, flags, a count,
-/// then 12 bytes a sector: ID track/side/sector/size, two CRC bytes, the payload's offset and length)
-/// or a <b>raw section</b> (an offset, flags, the byte stream's offset and length), or both
-/// (<c>floppy_disk.cpp:475-528</c> and <c>561-603</c>).
+/// then 10 bytes a sector: ID track/side/sector/size, two CRC bytes, the payload's 16-bit offset at
+/// +6 and length at +8) or a <b>raw section</b> (an offset, flags, the byte stream's offset and
+/// length), or both (<c>floppy_disk.cpp:475-528</c> and <c>561-603</c>; descriptor layout
+/// <c>floppy_disk.cpp:333-347</c> and <c>499-520</c>).
 /// </para>
 ///
 /// <para>
@@ -35,7 +36,7 @@ internal static class SttReader
 
     readonly record struct TrackEntry(int Track, int Side, long Offset, int Length);
 
-    readonly record struct SectorEntry(int Track, int Side, int Sector, int SizeCode, long Offset, int Length);
+    readonly record struct SectorEntry(int Track, int Side, int Sector, int SizeCode, int Crc, long Offset, int Length);
 
     public static ImageBuild Read(byte[] bytes)
     {
@@ -122,6 +123,7 @@ internal static class SttReader
         bool anySynthetic = false;
         int highestSectors = 0;
         int longestTrack = 0;
+        int longestMap = 0;
 
         foreach (var entry in entries)
         {
@@ -154,7 +156,7 @@ internal static class SttReader
                 int count = U16(bytes, cursor);
                 cursor += 2;
 
-                if (cursor + ((long)count * 12) > bytes.Length)
+                if (cursor + ((long)count * 10) > bytes.Length)
                 {
                     throw new ImageLoadException($"STEEM: track {entry.Track} side {entry.Side}'s {count} sector entries run past the file");
                 }
@@ -166,10 +168,11 @@ internal static class SttReader
                         Side: bytes[cursor + 1],
                         Sector: bytes[cursor + 2],
                         SizeCode: bytes[cursor + 3],
-                        Offset: U16(bytes, cursor + 8),
-                        Length: U16(bytes, cursor + 10));
+                        Crc: (bytes[cursor + 4] << 8) | bytes[cursor + 5],
+                        Offset: U16(bytes, cursor + 6),
+                        Length: U16(bytes, cursor + 8));
                     sectors.Add(sector);
-                    cursor += 12;
+                    cursor += 10;
                 }
 
                 highestSectors = Math.Max(highestSectors, count);
@@ -213,29 +216,53 @@ internal static class SttReader
                     throw new ImageLoadException($"STEEM: track {entry.Track} side {entry.Side} has neither a raw section nor a sector");
                 }
 
-                var layout = DiskFormat.Of(sectors.Count, highDensity: false)
-                    ?? throw new ImageLoadException($"STEEM: track {entry.Track} side {entry.Side} declares {sectors.Count} sectors, which has no layout row");
-
-                var payloads = new Dictionary<int, byte[]>();
-                foreach (var sector in sectors)
+                var layout = SectorLayout(sectors.Count);
+                var trackBytes = new byte[layout.TrackLength];
+                Array.Fill(trackBytes, DiskLayout.Gap);
+                for (int slot = 0; slot < sectors.Count; slot++)
                 {
-                    var payload = new byte[DiskLayout.DataBytes];
-                    long source = entry.Offset + sector.Offset;
-                    int count = Math.Min(sector.Length, DiskLayout.DataBytes);
-                    if (count > 0 && source + count <= bytes.Length)
+                    var sector = sectors[slot];
+                    int expected = 128 << Math.Min(sector.SizeCode, 7);
+                    if (sector.SizeCode < 8 && sector.Length != expected)
                     {
-                        Array.Copy(bytes, source, payload, 0, count);
+                        build.Flags.Add(
+                            $"sector {sector.Sector} on track {entry.Track} side {entry.Side}: descriptor length {sector.Length} disagrees with size code {sector.SizeCode} ({expected}) — payload written as {sector.Length} bytes (Steem's BytesPerSector = SectorLen)");
                     }
 
-                    payloads[sector.Sector] = payload;
+                    if (sector.Track != entry.Track || sector.Side != entry.Side)
+                    {
+                        build.Flags.Add(
+                            $"sector {sector.Sector} on track {entry.Track} side {entry.Side} carries ID track {sector.Track} side {sector.Side}");
+                    }
+
+                    var payload = new byte[Math.Max(0, sector.Length)];
+                    long source = entry.Offset + sector.Offset;
+                    if (payload.Length > 0 && source >= 0 && source < bytes.Length)
+                    {
+                        int available = (int)Math.Min(payload.Length, bytes.Length - source);
+                        Array.Copy(bytes, source, payload, 0, available);
+                    }
+
+                    int slotAt = DiskFormat.SlotOffset(layout, slot);
+                    int fieldBytes = layout.LockUpBytes + 3 + 1 + 4 + 2 + 22 + 12 + 3 + 1 + payload.Length + 2
+                                     + (layout.Compressed ? 1 : 0);
+                    if (slotAt < 0 || slotAt + fieldBytes > trackBytes.Length)
+                    {
+                        throw new ImageLoadException(
+                            $"STEEM: track {entry.Track} side {entry.Side}'s sector {sector.Sector} field ({fieldBytes:N0} bytes at slot {slot}) does not fit its {trackBytes.Length:N0}-byte track");
+                    }
+
+                    DiskFormat.WriteField(trackBytes, slotAt, sector.Track, sector.Side, sector.Sector, payload, layout,
+                        sector.SizeCode, sector.Crc);
                 }
 
-                map = TrackAssembler.Synthetic(entry.Track, entry.Side, layout, sector =>
-                    payloads.TryGetValue(sector, out var payload) ? payload : new byte[DiskLayout.DataBytes]);
+                map = new TrackMap(entry.Track, entry.Side, trackBytes.Length, trackBytes.ToImmutableArray(),
+                    DiskLayout.Describe(trackBytes), 0);
                 anySynthetic = true;
             }
 
             build.Tracks.Add(map);
+            longestMap = Math.Max(longestMap, map.Length);
 
             foreach (var sector in sectors)
             {
@@ -252,7 +279,7 @@ internal static class SttReader
                 }
 
                 build.Sites.Add(new SectorSite(
-                    entry.Track, entry.Side, sector.Sector, offset, Math.Min(sector.Length, DiskLayout.DataBytes), mirror));
+                    entry.Track, entry.Side, sector.Sector, offset, sector.Length, mirror));
             }
         }
 
@@ -261,7 +288,7 @@ internal static class SttReader
         build.Geometry = build.Geometry with
         {
             SectorsPerTrack = Math.Max(highestSectors, 9),
-            TrackLength = longestTrack > 0 ? Math.Max(longestTrack, build.Geometry.TrackLength) : build.Geometry.TrackLength,
+            TrackLength = Math.Max(longestMap, Math.Max(longestTrack, DiskFormat.DoubleDensityLength)),
             HighDensity = highestSectors >= 18
         };
         build.Provenance = build.Provenance with
@@ -275,6 +302,25 @@ internal static class SttReader
         }
 
         return build;
+    }
+
+    /// <summary>
+    /// The physical row a sector section is laid down with (<c>diskman.cpp</c>): the per-spt row
+    /// when one exists, else Steem's default placement — 60-byte index gap, 614-byte records, a
+    /// 6 250-byte track when the fields fit and a longer track when they do not.
+    /// </summary>
+    static DiskFormat.Layout SectorLayout(int count)
+    {
+        if (DiskFormat.Of(count, highDensity: false) is { } row)
+        {
+            return row;
+        }
+
+        const int indexGap = 60;
+        const int recordLength = 614;
+        int end = indexGap + (count * recordLength);
+        int trackLength = end <= DiskLayout.TrackBytes ? DiskLayout.TrackBytes : end;
+        return new DiskFormat.Layout(count, recordLength, indexGap, trackLength);
     }
 
     static int U16(byte[] bytes, long at) => bytes[at] | (bytes[at + 1] << 8);

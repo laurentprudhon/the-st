@@ -67,6 +67,7 @@ internal static class CadenceChecks
         Arithmetic();
         LongTrackRead();
         DeclaredSectorReadTime();
+        Revision2TimingTable();
         TheByteBoundaryAndTheLostBit();
         NextCommandStartsOnTheCadence();
         WriteKeepsThePartClock();
@@ -301,6 +302,116 @@ internal static class CadenceChecks
         Check(writtenTicks == 0 && keptTicks == declaredTicks - 1_000,
             "a sector write clears the written sector's ReadTime and keeps the other sectors'",
             $"written sector 3 = {writtenTicks}, untouched sector 4 = {keptTicks}");
+
+        Console.WriteLine();
+    }
+
+    // =========================================================================================
+    // B3. The revision-2 timing table (#360): Hatari's per-16-byte formula drives the byte
+    //     instants; the table beats a whole-sector ReadTime; CRC and completion keep the part clock.
+    // =========================================================================================
+    static void Revision2TimingTable()
+    {
+        Console.WriteLine("The revision-2 timing table — Hatari's per-16-byte formula drives the byte clock");
+
+        var table = new ushort[32];
+        for (int block = 0; block < table.Length; block++)
+        {
+            table[block] = block switch { 0 => 0x007E, 1 => 0x0081, _ => 0x007F };
+        }
+
+        // Independent arithmetic: T = value × 32 + 28 FDC cycles at 8 MHz, rint per byte, 4 machine
+        // ticks a cycle, prev reset per 16-byte block.
+        var expected = new long[DataBytes + 1];
+        long offset = 0;
+        for (int block = 0; block < DataBytes / 16; block++)
+        {
+            double timing = (table[block] * 32.0) + 28.0;
+            double previous = 0;
+            for (int step = 0; step < 16; step++)
+            {
+                double current = timing * (step + 1) / 16.0;
+                long cycles = (long)Math.Round(current - previous, MidpointRounding.ToEven);
+                previous += cycles;
+                expected[(block * 16) + step] = offset;
+                offset += cycles * 4;
+            }
+        }
+
+        expected[DataBytes] = offset;
+        long blockCycles = (long)(0x007E * 32 + 28) + (0x0081 * 32 + 28) + (30L * ((0x007F * 32) + 28));
+
+        var bench = new Bench(TimingTableMedia(table, readTicks: 999_999));
+        long at = bench.SpinUp();
+        long index = bench.Drive.IndexAt(at);
+        long Instant(int byteOffset) => index + (long)byteOffset * Floppy.ByteTicks;
+        int dataMark = DiskLayout.SectorOffset(3) + DiskLayout.DataMarkOffsetInSector;
+        long dataStart = Instant(dataMark + 1);
+
+        bench.ReadSector(3, at);
+
+        Check(offset == blockCycles * 4
+              && bench.Fdc.DataByteInstant(0) == dataStart
+              && bench.Fdc.DataByteInstant(15) == dataStart + expected[15]
+              && bench.Fdc.DataByteInstant(16) == dataStart + expected[16]
+              && bench.Fdc.DataByteInstant(511) == dataStart + expected[511]
+              && bench.Fdc.DataByteInstant(512) == dataStart + offset,
+            "the table's 32 blocks tile the 512-byte payload and beat the 999 999-tick ReadTime — byte 0, 15, 16, 511 and the CRC start",
+            $"total {offset:N0} ticks = {blockCycles:N0} FDC cycles × 4; block 0 ends at {expected[16]:N0}, block 1 at {expected[32]:N0}");
+
+        int wrong = -1;
+        byte wrongValue = 0;
+        for (int k = 0; k < DataBytes; k++)
+        {
+            long instant = bench.Fdc.DataByteInstant(k) + 64;
+            bench.Run(instant);
+            byte served = (byte)bench.Read(Floppy.DataRegister);
+            if (wrong < 0 && served != DiskLayout.Payload(3, k))
+            {
+                wrong = k;
+                wrongValue = served;
+            }
+        }
+
+        Check(wrong < 0,
+            "each of the 512 bytes is served at its own table instant, in order",
+            wrong < 0 ? "512 data bytes" : $"byte {wrong}: got ${wrongValue:X2}");
+
+        long crcStart = dataStart + offset;
+        long end = crcStart + (2L * Floppy.ByteTicks) + Floppy.CompletionDelayTicks;
+        bench.Run(end - 1);
+        bool busyBefore = bench.Fdc.Running;
+        bench.Run(end);
+        byte status = (byte)bench.Fdc.Status(end + 1);
+
+        Check(busyBefore && !bench.Fdc.Running,
+            "the command ends after the table's span, the two CRC bytes and 24 µs",
+            $"CRC at {crcStart:N0}, BUSY at {end - 1:N0}, ended at {end:N0}");
+        Check((status & (FdcStatus.CrcError | FdcStatus.RecordNotFound | FdcStatus.LostData)) == 0,
+            "and the read is clean: no CRC error, no record-not-found, no LOST bit",
+            $"status = ${status:X2}");
+
+        // A sector write clears the written sector's table and variable flag; an untouched sector keeps its table.
+        var rewritten = TimingTableMedia(table, readTicks: 0);
+        var beforeWrite = rewritten.GetTrack(0, 0)!;
+        var keptBefore = beforeWrite.Blocks.First(block => block.Kind == BlockKind.Data && block.Sector == 4);
+        int windowStart = DiskLayout.SectorOffset(3) + DiskLayout.WindowOffsetInSector;
+        var originalTrack = DiskLayout.StandardTrack(0, 0);
+        var window = new byte[DiskLayout.WindowBytes];
+        for (int k = 0; k < window.Length; k++)
+        {
+            window[k] = originalTrack[windowStart + k];
+        }
+
+        rewritten.Replace(0, 0, windowStart, window, DiskLayout.WindowBytes);
+        var afterWrite = rewritten.GetTrack(0, 0)!;
+        var writtenBlock = afterWrite.Blocks.First(block => block.Kind == BlockKind.Data && block.Sector == 3);
+        var keptBlock = afterWrite.Blocks.First(block => block.Kind == BlockKind.Data && block.Sector == 4);
+        Check(writtenBlock.Timing is null && !writtenBlock.Flags.HasFlag(BlockFlags.VariableTime)
+              && keptBlock.Timing is { Length: 32 } && keptBlock.Flags.HasFlag(BlockFlags.VariableTime)
+              && keptBefore.Timing is { Length: 32 },
+            "a sector write clears the written sector's timing table and flag; an untouched sector keeps its 32 values",
+            $"written Timing null = {writtenBlock.Timing is null}, kept Timing = {keptBlock.Timing?.Length ?? 0}");
 
         Console.WriteLine();
     }
@@ -598,6 +709,27 @@ internal static class CadenceChecks
                 : block.Kind == BlockKind.Data && block.Sector == 4
                     ? block with { ReadTicks = sectorReadTicks - 1_000 }
                     : block)
+            .ToImmutableArray();
+
+        var media = new DiskMedia(length: NominalBytes);
+        media.SetTrack(new TrackMap(0, 0, NominalBytes, bytes.ToImmutableArray(), blocks, media.Version));
+        return media;
+    }
+
+    /// <summary>The standard 6 250-byte track with sectors 3 and 4 carrying a revision-2 timing table.</summary>
+    static DiskMedia TimingTableMedia(ushort[] table, int readTicks)
+    {
+        var bytes = new byte[NominalBytes];
+        DiskLayout.StandardTrack(0, 0).CopyTo(bytes, 0);
+        var blocks = DiskLayout.Describe(bytes)
+            .Select(block => block.Kind == BlockKind.Data && block.Sector is 3 or 4
+                ? block with
+                {
+                    ReadTicks = readTicks,
+                    Flags = block.Flags | BlockFlags.VariableTime,
+                    Timing = table.ToImmutableArray()
+                }
+                : block)
             .ToImmutableArray();
 
         var media = new DiskMedia(length: NominalBytes);

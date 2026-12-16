@@ -50,25 +50,41 @@ never obeyed: a file named `.st` whose bytes start `RSY\0` loads as Pasti and is
 
 **Ruled** (owner, 2026-11-29: "*1*"): *The medium is the file; the boot sector is a claim about the
 medium.* `.st` → sides from the size (under 500 KB = one side), spt from the 80–84 × {9,10,11,12,18} table,
-tracks = total ÷ (spt × sides); `.msa`/`.dim` → their header; `.stx`/`.stt` → their per-track declarations.
+tracks = total ÷ (spt × sides); `.msa` → its header; `.dim` → its **body/BPB** (§5.3);
+`.stx`/`.stt` → their per-track declarations.
 The BPB is decoded and handed to pass 1 as data, and a disagreement with the medium is **recorded as a flag,
-never used to reshape the disk**. A 360 KB file is therefore 80 tracks × 1 side × 9 sectors.
+never used to reshape the disk** — except `.dim`, which the owner ruled is read like the oracles read it.
+A 360 KB file is therefore 80 tracks × 1 side × 9 sectors.
+
+> **Ruling 2026-12-16 (#359):** the owner overruled the header-authority sentence for `.dim` —
+> *"derive geometry from the body/BPB like Hatari/Steem - again we want compatibility"*. The 32-byte
+> `.dim` header is validated for magic `$4242` and `used sectors` `$03 == 0` and then **stripped**;
+> its sides, spt, first/last track and DD/HD bytes are not geometry and no longer shape the medium.
+> The body resolves as §5.3 says: a valid exact body BPB, else the `.st` size table, else Steem's
+> guess loop. `.st`'s own ruling (the BPB is a claim) is unchanged; this exception is `.dim`'s alone.
 
 ### 3.1 The `.st` table
 
 `derived` One row per (tracks, spt, sides) whose product is the file's sector count, with sides forced by the
-500 KB threshold — Hatari's rule, `read` at `hatari/src/floppy.c:772-780`:
+500 KB threshold — Hatari's rule, `read` at `hatari/src/floppy.c:772-780` (its `Floppy_DoubleCheckFormat`
+also recognises 80–84 × 12, `floppy.c:797-801`):
 
 | file bytes | sectors | tracks × sides × spt | the disk |
 |---|---|---|---|
 | 368 640 | 720 | 80 × 1 × 9 | 360 KB, single-sided DD |
 | 409 600 | 800 | 80 × 1 × 10 | 400 KB, Dungeon Master's medium |
 | 450 560 | 880 | 80 × 1 × 11 | 440 KB, single-sided 11-sector |
+| 491 520 | 960 | 80 × 1 × 12 | 480 KB, single-sided 12-sector (compatibility row) |
 | 737 280 | 1 440 | **80 × 2 × 9** | 720 KB, the standard DD disk |
 | 819 200 | 1 600 | 80 × 2 × 10 | 800 KB |
 | 901 120 | 1 760 | 80 × 2 × 11 | 880 KB |
+| 983 040 | 1 920 | 80 × 2 × 12 | 960 KB, 12-sector compatibility row |
 | 1 474 560 | 2 880 | 80 × 2 × 18 | 1.44 MB, HD |
 | 755 712 / 771 072 / … | — | 82–84 tracks at the same products | the extra-track images |
+
+`read` 12 sectors a track is in the table because the owner ruled it admitted for compatibility
+(2026-12-16, §4): Hatari recognises 80–84 × 12 × sides and Steem's guess loop covers spt 8..13, so a
+`.st` of `80 × 2 × 12 × 512 = 983 040` bytes is a 960 KB medium, not a refusal.
 
 `derived` **The one genuine collision is 737 280 bytes**: 80 × 2 × 9 (720 KB DD) and 80 × 1 × 18 (a
 single-sided HD disk) are the same size. The 500 KB threshold resolves it to the two-sided DD disk —
@@ -85,9 +101,14 @@ is a refusal (§6), not a guess.
 | container | geometry from | `MaxTrack` | notes |
 |---|---|---|---|
 | `.msa` | header: spt, sides−1, first/last track | last track | a file starting at track 1 is a *partial* disk; tracks below it are absent, not blank |
-| `.dim` | 32-byte header: sides, spt, first/last, DD/HD byte | last track | only the `all sectors` variant is read (§6) |
-| `.stx` | per-track descriptors (7-bit track + side) | max(81, highest declared) | sectors, sizes and lengths are per track |
-| `.stt` | per-track table (4-byte offset, 2-byte length) | max(81, highest declared) | `SectorsPerTrack = 0xff` in Steem's reading — variable, i.e. unknown until the track is parsed |
+| `.dim` | body: exact BPB, else `.st` size table, else Steem's guess (§5.3) | body's track count | the 32-byte header is validated (magic, `$03 == 0`), not geometry — ruled 2026-12-16 (#359) |
+| `.stx` | per-track descriptors (7-bit track + side) | max(81, highest declared) | sectors, sizes and lengths are per track; 12-spt simple/sector-only tracks use the 7 428-byte compatibility row (§4) |
+| `.stt` | per-track table (4-byte offset, 2-byte length) | max(81, highest declared) | `SectorsPerTrack = 0xff` in Steem's reading — variable, i.e. unknown until the track is parsed; a 12-sector section uses the compatibility row (§4) |
+
+`derived` The 12-sector row is declared in every container: `.st` through the size table, `.msa` through
+header spt 12, `.dim` through the body BPB/size/guess, `.stx` through a simple or sector-only track with 12
+sectors, `.stt` through a 12-entry sector section. Each of those loads carries the named compatibility flag
+(§4, §6).
 
 `derived` `MaxTrack` and `BeyondDocumentedDrive` are `design/disk-path.md` §6's ruling (2026-11-28): 81 by
 default, 83 when an image declares 82/83, the flag set with it. A `.st` can only declare them by its size
@@ -113,14 +134,28 @@ layout; the layout is a table.* Every synthesised track carries `gaps: synthetic
 
 `read` The table's source is Steem's sector-to-track converter, `steemsse-V4.2.0_R10/steem/disk_stw.cpp:397-490`
 (`STtoSTW`), with its geometry in `floppy_disk.cpp:227-300` (`PostIndexGap`, `PreDataGap`, `PostDataGap`,
-`PreIndexGap`, `RecordLength`). `derived` Each row closes the revolution exactly:
+`PreIndexGap`, `RecordLength`). `derived` Nine, ten, eleven and eighteen close the revolution; twelve is the
+flagged compatibility row:
 
 | spt | sector | index gap | post-data gap | pre-ID lock-up | track total |
 |---|---|---|---|---|---|
 | 9 | 614 | 60 | 40 `$4E` | 12 `$00` | 60 + 5 526 + 664 = **6 250** |
 | 10 | 614 | 22 | 40 `$4E` | 12 `$00` | 22 + 6 140 + 88 = **6 250** |
 | 11 | **566** | 10 | 1 (`$FF`, no `$4E`) | **3 `$00`** | 10 + 6 226 + 14 = **6 250** |
+| 12, compatibility | 614 | 60 | 40 `$4E` | 12 `$00` | 60 + 7 368 + 0 = **7 428** (does not close) |
 | 18, HD | 614 | 60 | 40 `$4E` | 12 `$00` | 60 + 11 052 + 1 388 = **12 500** |
+
+> **Ruling 2026-12-16 (#356):** the owner overruled the table's refusal of 12 spt —
+> *"admit 12 spt with the Hatari/Steem heuristic - we want compatibility rather than purity on an disk
+> format that is invented anyway"*. The row is Steem's defaults: `PostIndexGap` 60, `RecordLength` 614,
+> `12 => Layout(12, 614, 60, 7 428)`, tail 0. It does **not** close a DD revolution: `60 + 12 × 614 =
+> 7 428 > 6 250` (even Steem's 566-byte row is `10 + 12 × 566 = 6 802`), so it is a real 7 428-byte track
+> rather than a 6 250-byte row with a negative tail — slot 11 sits at `60 + 11 × 614 = 6 814`, past 6 250.
+> Every load whose geometry uses 12 carries the named flag (`layout: 12 sectors a track laid on 7 428
+> bytes — the row does not close the 6 250-byte revolution; admitted for compatibility`), never a silent
+> acceptance; `HighDensity` stays reserved for 18; the logical order stays 1..12. Geometry `TrackLength`
+> follows the row/map for simple, sector-only and `.stt` synthetic tracks so it cannot contradict the
+> 7 428-byte map with a stale 6 250 `MFMSize` or raw-only length.
 
 `derived` A 614-byte sector is `12 $00 · A1A1A1 · FE · t s n len · CRC2 · 22 $4E · 12 $00 · A1A1A1 · FB · 512 ·
 CRC2 · 40 $4E`; a 566-byte sector is the same field list with a 3-byte lock-up, no post-data `$4E` and a single
@@ -171,21 +206,40 @@ zeros in a payload. Premature EOF is a refusal in both.
 `derived` `geometry: declared`, `gaps: synthetic` (the reader knows the track's *length*, not its gaps),
 `fdc-status: recomputed`.
 
-### 5.3 `.dim` — a header, then a `.st`
+### 5.3 `.dim` — a validated header, then the body's geometry
 
 `read` A 32-byte header (`floppies/dim.c:32-46`, its own layout comment): `$4242` at 0, an auto-detected byte at
 `$02`, the *all sectors / used sectors* byte at `$03`, sides−1 at `$06`, sectors per track at `$08`, starting
-track at `$0A`, ending track at `$0C`, the DD/HD byte at `$0D`, and an 18-byte copy of the BPB at `$0E`. Hatari
-accepts only `all sectors` and a **starting track of 0** (`dim.c:74-84`), then strips 32 bytes and treats the
-rest as `.st`.
+track at `$0A`, ending track at `$0C`, the DD/HD byte at `$0D`, and an 18-byte copy of the BPB at `$0E`. Both
+oracles strip the 32 bytes: Hatari requires magic, `$03 == 0` and `$0A == 0` and then passes the body to
+`Floppy_FindDiskDetails` (`floppy.c:840-860`: a valid BPB, else `Floppy_DoubleCheckFormat`); Steem requires
+magic and `$03 == 0`, ignores `$0A` and every header geometry byte, reads the body BPB at `$0B/$13/$18/$1A`
+and on an invalid BPB guesses the format (`diskman.cpp:6736-6762`, `6786-6840`).
 
-`derived` We accept `all sectors` and read the rest of the header rather than requiring it: the DD/HD byte is
-the medium's density (Hatari does not check it — its `$0A` check is the starting track, which is easy to
-misread), and a `.dim` whose starting track is above 0 loads with the tracks below it **absent rather than
-blank**, flagged `geometry: partial`, the same reading `.msa` gets. Hatari refuses that file; the divergence is
-ours on purpose and is recorded here, because a partial image is representable and a refusal would be a
-capability the format has and we do not. `used sectors` is the case that genuinely needs the FAT walked to be
-expanded; it is refused with that reason named (§6) and a follow-up ticket rather than an invented expansion.
+> **Ruling 2026-12-16 (#359):** the owner ruled *"derive geometry from the body/BPB like Hatari/Steem -
+> again we want compatibility"*. The header is **validated, not geometry**: magic `$4242` and `$03 == 0`
+> are required, `$0A` no longer refuses, and sides/spt/first/last/`$0D` are ignored. The 32 bytes are
+> stripped and trailing body bytes are never silently dropped.
+
+`derived` The body's geometry, in the oracles' order:
+
+1. a **valid exact BPB** at the body's `$0B` (bytes/sector 512), `$13` (16-bit total sectors equal to
+   `body.Length / 512`), `$18` (spt with a layout row), `$1A` (heads 1..2): those are the geometry
+   (72 × 2 × 10 for a 720 KB body whose BPB says 10 spt, tracks = total ÷ (spt × heads));
+2. otherwise the **`.st` size table** (`DiskImageLoader.LookupSize(body.Length)`);
+3. otherwise **Steem's guess**: `total = body.Length / 512`, `sides = total < 1100 ? 1 : 2`, search
+   `t = 75..85` and `s = 8..13` for `(t + 1) × s × sides == total` (spt = s, tracks = total ÷ s ÷ sides);
+4. otherwise a **named refusal** ("matches no BPB row, no size-table row and no Steem guess").
+
+Tracks are laid down synthetically from track 0 with the row for `spt` (HD when `spt >= 18`); site offsets
+are `32 + (track × sides + side) × spt × 512 + (sector − 1) × 512`. `geometry: declared` stays the row's
+value; `partial` no longer exists for `.dim`. `used sectors` is refused with its reason (§6), and an extra-track
+body is flagged like any other container.
+
+`read` The measured shapes (2026-12-16): a header saying 1 side over a full 737 280-byte two-sided body loads
+`80 × 2 × 9` with every payload (Hatari and Steem agree); a header saying 9 spt over a body BPB saying 10
+loads `72 × 2 × 10`; a 78-track single-sided body with a garbage BPB loads `78 × 1 × 9` from track 0 (Steem's
+guess; Hatari refuses it at `$0A` — a recorded divergence accepted in Steem's direction).
 
 ### 5.4 `.stx` — Pasti, track by track
 
@@ -206,7 +260,7 @@ sector, size code, CRC), FDC flags, reserved. Then the fuzzy mask and the data r
 | ID's size code | `ID_Size` — 128/256/512/1024, and a non-standard value is carried, not masked |
 | FDC flags bits 7 (fuzzy), 5 (deleted), 4 (RNF), 3 (CRC) | `BlockFlags.Fuzzy` / `Deleted` / `Rnf` / `CrcError`, and the controller's status is `from-image` |
 | the fuzzy mask | `TrackMap.Mask` (§7) |
-| `ReadTime` and the revision-2 16-byte table | `ReadTime` is carried as `ReadTicks = ReadTime × 32` on the sector's data block and applied to its 512 data bytes; the revision-2 table is recorded as `timing: declared` and not applied (§7, #338) |
+| `ReadTime` and the revision-2 16-byte table | `ReadTime` is carried as `ReadTicks = ReadTime × 32` on the sector's data block; both it and the revision-2 table reach the drive and are applied to the sector's data bytes (§7; #338, #360) |
 | track number 82/83 | `MaxTrack`/`BeyondDocumentedDrive` (§3.2) |
 
 **Amended 2026-12-15 (#342, #343, #344):** the descriptor now reaches the controller, not only the map.
@@ -226,6 +280,25 @@ distinct by descriptor position: annotation, mask, `ReadTicks` and store sites s
 track has one slot per sector number, so repeated descriptors there are refused (see §6). `check-stx` drives
 these fixtures through `Floppy`; the loader's `check-loader` rows remain green.
 
+**Amended 2026-12-16 (#360, owner ruling: "implement revision-2 timing now"):** the revision-2
+per-16-byte timing table is now **applied**, not recorded: the reader finds the timing record at
+`max(TrackData + max(DataOffset + SectorSize), afterImage)` (<c>stx.c:1152-1190</c>), requires
+revision 2, reads `TimingFlags` (u16 LE; real files carry 5) and `TimingSize` (u16 LE; the whole record
+including its 4-byte header), then two big-endian bytes per 16 data bytes for each descriptor with
+data and the `VariableTime` flag (bit 0) in descriptor order. Every read is bounded by the track
+block's own record — a truncated timing record is refused with its reason. Non-revision-2 files get
+Hatari's fixed `TimingDataDefault` (`stx.c:77-82`). The table reaches the matched data block
+(`Block.Timing`, `BlockFlags.VariableTime`; positional #344 lookup), survives `DiskMedia.Carry`
+through untouched blocks, and is cleared with `ReadTicks = 0` on a sector write. `IDiskDrive.SectorTiming`
+carries it to the controller; `Floppy` applies Hatari's formula (`stx.c:1664-1684`): per 16-byte block
+`T = value × 32 + 28` FDC cycles at 8 MHz (= 4 machine ticks a cycle), byte `k` takes
+`rint(T × (k + 1) / 16) − prev` cycles (`prev` reset per block), in precedence over whole-sector
+`ReadTime` and the track cadence; CRC bytes and the 24 µs completion keep the part clock. `StxWriter`
+emits the record (`TimingFlags = 5`, `TimingSize = 4 + tableBytes`, tables in descriptor order) after
+the track data, and a variable-time flag with no table gets a nominal `0x7f` row rather than a short
+record. Provenance `timing: declared` now means declared and applied; the old "declared and not
+applied" flag is gone.
+
 ### 5.5 `.stt` — STEEM's track container
 
 `read` Header `"STEM"`, version 1, flags, all-track flags, track count (≤ 86), sides; then a per-track
@@ -237,6 +310,23 @@ these fixtures through `Floppy`; the loader's `check-loader` rows remain green.
 per-sector FDC status, so `fuzzy: none`, `timing: nominal`, `fdc-status: recomputed` for every track — and the
 loader must not synthesise the missing status from the bytes it can see (`design/disk-path.md` §6.1's "never
 repair a preserved track").
+
+**Amended 2026-12-16 (#354, #355):** a sector descriptor is **10 bytes** — track, side, sector, size code,
+two CRC bytes (big-endian), 16-bit payload offset at `+6`, 16-bit payload length at `+8` — per Steem's
+`floppy_disk.cpp:333-347, 499-520`. A sector-section track is no longer rebuilt as synthetic sectors 1..N:
+its descriptors are laid down **in file order** (`GetIDFields`/`SeekSector`), each with its own ID track,
+side, sector, size code and CRC bytes, and **its own `Length` payload bytes** (no cap at 512, no zero-pad to
+512). Slot placement is the per-count row (`DiskFormat.Of(count, false)`), else Steem's default — 60-byte
+post-index gap, 614-byte records, a 6 250-byte track when the fields fit and a longer one when they do not;
+an 11-sector row is 566 bytes but its descriptors already carry their order, so the `SlotOrder` skew is not
+applied here. A descriptor whose `Length` disagrees with its size code (128/256/512/1024 for codes 0–3) is
+flagged and its payload is still written as `Length` bytes (Steem's `BytesPerSector = SectorLen` rule), never
+silently truncated; a descriptor whose ID track/side differs from the record's is written with those IDs, so
+the FDC's track search does not serve it on the record's track. `SectorSite.Offset/Length` carries the
+descriptor length, `MediaStore` patches/syncs only `site.Length` bytes (a 256-byte site never overwrites its
+neighbour), and `TrackAssembler.Payload`/`TrackMap.DataField` return the block's own payload length. The raw
+section path stays byte-identical (`FromImage`), including a record that carries both sections; mixed
+image/synthetic images still report `provenance: mixed`.
 
 ### 5.6 The provenance row
 
@@ -257,17 +347,20 @@ catalogue's (#61), arriving with the file's record if it arrives at all.
 | `"PK"` / `"7z"` (a wrapper) | a zip is a host concern, not a medium; refused by name, not by accident |
 | a `.st` whose size matches no row of §3.1 | the geometry is a guess the table cannot make |
 | an `.msa` whose run overruns the track, or which ends before every track declared | silent zeros would be the alternative |
-| a `.msa`/`.dim` whose declared geometry overruns the file | the same, one level up |
+| an `.msa` whose declared geometry overruns the file | the same, one level up |
+| a `.dim` whose body matches no BPB row, no size-table row and no Steem guess | the body is the geometry authority (ruled 2026-12-16, §5.3) and cannot be laid down |
 | a `.dim` with the `used sectors` byte set | it needs the FAT walked; refused with that reason |
 | a `.stx`/`.stt` whose track block runs past its record, whose track length is zero, or whose sector count is 0 with no track image | nothing to lay down, or a truncated record |
 | a `.stx` sector-only track whose descriptors repeat a sector ID | the synthetic layout has one slot per sector number and cannot carry two descriptors with the same ID; an image-track duplicate is representable and kept distinct (#344, 2026-12-15) |
 
 `derived` **Flagged, never refused**: bad CRC, RNF, duplicate IDs on a track image, non-512 sector sizes, deleted DAMs, a long
 track (6 283), extra tracks (82/83), unknown bytes in a track image, a BPB that disagrees with the medium, an
-extension that disagrees with the magic, and a **partial image** (a `.msa`/`.dim` whose first track is above 0)
-as `geometry: partial`. A `used sectors` `.dim` is the exception above because it cannot be represented, not
-because it is unusual. The sector-only duplicate refusal (2026-12-15) is the same test applied to a layout
-with one slot per sector number, not a reversal of the duplicate-ID ruling for track images.
+extension that disagrees with the magic, a **partial image** (a `.msa` whose first track is above 0)
+as `geometry: partial` — not `.dim`, whose header is validated and not geometry since 2026-12-16 (§5.3) — and
+every load on the **12-sector compatibility row** with its named flag (§4, ruled 2026-12-16). A
+`used sectors` `.dim` is the exception above because it cannot be represented, not because it is unusual. The
+sector-only duplicate refusal (2026-12-15) is the same test applied to a layout with one slot per sector number,
+not a reversal of the duplicate-ID ruling for track images.
 
 `derived` The test of this rule is the corpus: every protection class in the study's §7.1 is *representable*,
 so a refusal on one would refuse the titles this map exists to read. Hatari's `.st` reader validates nothing at
@@ -285,12 +378,22 @@ is where the mix belongs — the media supplies bytes and a mask, the drive supp
 (the byte's read ordinal, the media version, the offset) so the machine stays deterministic and G1/G2 keep
 their meaning. `BlockFlags.Fuzzy` remains what the view colours.
 
-**Ruled** (owner, 2026-11-29: "*1*"): *Record it, do not apply it* — `.stx`'s `ReadTime` and its revision-2
-per-16-byte table are read into the provenance row as `timing: declared`, and the model's cadence stays the
-track's own.
+**Ruled** (owner, 2026-11-29: "*1*"): *Record it, do not apply it* — later amended for whole-sector
+`ReadTime` on 2026-12-14 (#338) and replaced for the revision-2 table on 2026-12-16 (#360).
 
-**Amended 2026-12-14 (#338):** the whole-sector `ReadTime` is now **applied**; only the revision-2
-per-16-byte table stays recorded and unapplied. Xenon II's CopyLock reads track 0 sectors 1 and 6 and checks
+**Amended 2026-12-16 (#360):** the owner ruled *"Fix lost fields, preserve simple tracks, and
+implement revision-2 timing now"* — the 2026-11-29 "record it, do not apply it" paragraph is replaced.
+The revision-2 per-16-byte table is **applied** with Hatari's formula (`floppies/stx.c:1664-1684`):
+per 16-byte block `T = value × 32 + 28` FDC cycles at 8 MHz (= machine ticks × 4), byte `k` takes
+`rint(T × (k + 1) / 16) − prev` cycles with `prev` reset per block; it takes precedence over the
+whole-sector `ReadTime` (#338) and the track cadence, while the two CRC bytes and the 24 µs completion
+keep the part clock. Steem SSE still ignores the table (`disk_stx.cpp:132`), so the model follows
+Hatari here; the provenance row's `timing: declared` now means **declared and applied** and there is
+no "not applied" flag. A sector write clears the written sector's table (like `ReadTicks = 0`),
+untouched blocks keep theirs through `DiskMedia.Carry`.
+
+**Amended 2026-12-14 (#338):** the whole-sector `ReadTime` is now **applied**; the revision-2 per-16-byte
+table was still recorded and unapplied until #360. Xenon II's CopyLock reads track 0 sectors 1 and 6 and checks
 that their read durations differ by at least two polls; the image declares 16 404 µs and 17 172 µs
 (`ReadTime × 32` ticks on each Data block), so equal cadence failed the check forever. The old evidence below
 was wrong about the oracles: the vendored Steem SSE applies whole-sector `ReadTime` in
@@ -301,14 +404,12 @@ stretches `DataByteInstant`, `TransferIndex`, DRQ and command end over the secto
 size code, not a fixed 512 since #343), while the two CRC
 bytes and the 24 µs completion stay on the part's own clock. A zero `ReadTime` keeps the track cadence.
 `check-loader` asserts the loader carries both shapes and `check-cadence` asserts a declared slow sector's
-span and bytes. The revision-2 table remains a flagged limitation that Hatari models and Steem does not; it
-waits for the next title that needs it.
+span and bytes. The revision-2 table remained a flagged limitation until #360.
 
 `read` The revision-2 table is parsed and recorded by both oracles' readers, and Hatari applies it per block
 of 16 bytes (`floppies/stx.c:1664-1684`: `Timing = timing * 32 + 28`, interpolated per byte), while Steem
-SSE applies only the whole-sector `ReadTime` in its sector path. Our model still applies the whole-sector
-value only. `derived` This within-sector-rate limitation is shared with Steem, and #127 can say "this title
-measures within-sector rate and we do not model it" instead of passing silently.
+SSE applies only the whole-sector `ReadTime` in its sector path. The model now applies both, following
+Hatari; Steem's silence on the table is a recorded divergence, not a limitation of the model.
 
 ## 8. The write-back store (the interface, not its policy)
 
@@ -373,10 +474,12 @@ the reader. Everything else the loader touches already exists: `DiskMedia`, `Tra
 |---|---|
 | a title in the validation ladder needs a sector format whose size matches §3.1's table ambiguously and the 500 KB rule picks the wrong reading | §3.1 — the table becomes a per-file choice with a host prompt |
 | an 880 KB `.st` plays differently on the 566-byte row than on the same game's `.stx` | §4 — the layout row, or the interleave |
-| a protection measures within-sector rate and the ladder requires it | §7 — the 16-byte table moves from `declared` to applied (a machine change) |
+| a protection measures within-sector rate and the ladder requires it | §7 — closed by #360 (2026-12-16): the revision-2 table is applied like Hatari; reopen only if a title measures a rate the table cannot express |
 | a fuzzy-sector title reads identically five times, i.e. the mixer is not mixing | §7 — the mask's home, or the drive's read |
 | a `.stx` with a track image but no sector descriptors is met | §5.4 — the layout for a track whose sectors are unnamed |
 | a `.dim` with `used sectors` appears in the ladder | §6 — the refusal becomes a FAT walk |
+| a `.dim` body whose valid BPB disagrees with the `.st` size table and the ladder needs the size instead | §5.3 — the BPB-before-size order (ruled 2026-12-16) is revisited |
+| a 12-sector medium whose 7 428-byte non-closing track plays differently from a closing layout, or a real closing 12-sector layout is established (Hatari/Steem constants changed) | §4 — the compatibility row is replaced by the closing layout and the flag is dropped |
 
 ## 13. Measured against the real images (2026-11-29, #123)
 

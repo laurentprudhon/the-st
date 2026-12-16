@@ -25,28 +25,42 @@ public static class MsaWriter
     public static byte[] Encode(DiskMedia media)
     {
         int spt = 0;
-        for (int track = 0; track < media.TrackCount; track++)
+        int first = -1;
+        int last = -1;
+        for (int track = 0; track <= media.MaxTrack; track++)
         {
             for (int side = 0; side < media.Sides; side++)
             {
-                spt = Math.Max(spt, media.GetTrack(track, side)?.SectorCount ?? 0);
+                var map = media.GetTrack(track, side);
+                if (map is null)
+                {
+                    continue;
+                }
+
+                if (first < 0)
+                {
+                    first = track;
+                }
+
+                last = track;
+                spt = Math.Max(spt, map.SectorCount);
             }
         }
 
-        if (spt <= 0)
+        if (spt <= 0 || first < 0)
         {
             throw new InvalidOperationException("the media carries no sector to write back");
         }
 
         int trackBytes = spt * DiskLayout.DataBytes;
-        var bytes = new List<byte>(10 + (media.TrackCount * media.Sides * (2 + trackBytes)));
+        var bytes = new List<byte>(10 + ((last - first + 1) * media.Sides * (2 + trackBytes)));
         Add16(bytes, MsaReader.Magic);
         Add16(bytes, spt);
         Add16(bytes, media.Sides - 1);
-        Add16(bytes, 0);
-        Add16(bytes, media.TrackCount - 1);
+        Add16(bytes, first);
+        Add16(bytes, last);
 
-        for (int track = 0; track < media.TrackCount; track++)
+        for (int track = first; track <= last; track++)
         {
             for (int side = 0; side < media.Sides; side++)
             {

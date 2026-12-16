@@ -44,7 +44,10 @@ public enum TrackBlockFlags
     Rnf = 4,
     Deleted = 8,
     WriteSplice = 16,
-    Synthetic = 32
+    Synthetic = 32,
+
+    /// <summary>A <c>.stx</c> descriptor's variable-time bit (bit 0): the block carries a revision-2 table (#360).</summary>
+    VariableTime = 64
 }
 
 /// <summary>
