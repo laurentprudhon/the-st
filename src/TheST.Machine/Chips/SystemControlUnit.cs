@@ -1469,13 +1469,6 @@ public sealed partial class SystemControlUnit : Chip
             return;
         }
 
-        // ---- Microwire and DMA sound: Sound -------------------------------------------------
-        if (address >= 0xFF8900 && address <= 0xFF89FF)
-        {
-            data = _machine.Sound.Page((int)(address & 0xFF), writeValue, isWrite, instant);
-            return;
-        }
-
         // D8 — addresses no block claims fault: $FF9000-$FF9001 (no select on the GSTMCU decode
         // sheets; Hatari STE voids it) and the absent RTC range $FFFC21-$FFFC3F. The 1040STE has no
         // RTC chip or battery (research/schematic-evidence.md §6; partition-audit finding 4
@@ -1716,61 +1709,36 @@ public sealed partial class SystemControlUnit : Chip
             return;
         }
 
-        // ---- the SNDCS page's remaining registers: Sound's -----------------------------------
-        // `$FF8920`/`$FF8921` SAMPMOD and the Microwire latches at `$FF8922`/`$FF8924` are Sound's
-        // (`design/sound-path.md` §7), and the design's own partition row puts them behind this
-        // chip's `SNDCS` decode. They used to fall into the block's catch-all latch below — the
-        // array answering a store with its own byte — which is why `Sound.Page` had never been
-        // reached by anything: a page that decodes nowhere answers everything, and no check could
-        // see it (#158).
-        if (address >= 0xFF8920 && address <= 0xFF892F)
+        // ---- the sound page: a 64-byte window, $FF8900–$FF893F (#374) --------------------------
+        // U401 has A1–A6, so the SNDCS decode is 64 bytes: both oracles bound it there (Steem
+        // ior.cpp `ad_byte > 0x3e`; Hatari ioMemTabSTE's void run ends at $FF893F, bus error from
+        // $FF8940). Inside the window the channel's registers were handled above
+        // (`AccessSoundChannel`), SAMPMOD and the Microwire words are Sound.Page's
+        // ($FF8920–$FF8925), and every other byte answers the idle image $FF with its store
+        // ignored — no fault, no latch. Outside the window `$FF8940–$FF89FF` reads **and writes**
+        // bus-error; `$FF8941` is EmuTOS's Falcon probe (`check_read_byte($FF8941)`) and stays a
+        // fault on an STE.
+        if (address >= 0xFF8900 && address <= 0xFF89FF)
         {
-            // The SNDCS decode is **five registers wide**, not sixteen: SAMPMOD's word at $FF8920/
-            // $FF8921, the Microwire's word at $FF8922/$FF8923 and its mask at $FF8924/$FF8925. A read
-            // past them answers no net and is a bus error — #158 fixed this shape for $FF8920 itself
-            // (it decoded nowhere and answered the array instead), and #291 is the same defect one
-            // register too wide: `$FF8941` answered a byte, so EmuTOS's Falcon probe succeeded and an
-            // STE build of TOS decided this machine had no Microwire.
-            if (!isWrite && address > 0xFF8925)
+            if (address > 0xFF893F)
             {
                 faulted = true;
                 return;
             }
 
-            data = _machine.Sound.Page(index & 0xFF, writeValue, isWrite, instant);
+            if (address >= 0xFF8920 && address <= 0xFF8925)
+            {
+                data = _machine.Sound.Page(index & 0xFF, writeValue, isWrite, instant, size, lane);
+                return;
+            }
+
+            // a void byte inside the window: read $FF (a word composes $FFFF), store ignored
+            if (!isWrite)
+            {
+                data = size == 0 ? (ushort)NoReadImage : (ushort)0xFFFF;
+            }
+
             return;
-        }
-
-        // ---- the DMA sound block's empty addresses: a read with no net is a bus error (#291) ----
-        // `$FF8900–$FF89FF` is Sound's page, and only eleven of its bytes have a read net: the
-        // channel's ten (SCNTL, the frame's base and top, the counter's read-only triple — reached
-        // above, by `AccessSoundChannel`) and SAMPMOD/the Microwire (reached just above). Everything
-        // else in the window is a hole on the die, and a **read** of a hole gets no `DTACK`: the
-        // System Control Unit reports a bus fault and the guest takes a bus error. A **store** keeps
-        // the array's behaviour (the cell latches and nothing reads it back) — the asymmetry the
-        // `HasReadNet`/`HasWriteNet` pair already describes, and the half no software in the corpus
-        // depends on.
-        //
-        // **A word access inside the ten registers is not a hole** (#294): the span is a range of
-        // addresses, so an access whose own bytes land inside it answers. The case that broke the
-        // STE's own OS is a **word** read of `$FF8900`: `clr.w $FF8900` is a read-modify-write on the
-        // 68000, so TOS 1.62's boot reads SCNTL before it clears it (`bios/startup.S:536`) — measured
-        // `R ff8900 size 1 pc e002f6` on the first TOS 1.62 boot after #291 landed, then an exception
-        // storm and `HALT` at frame 277 with `nvbls 1056`. `AccessSoundChannel` switches on the ten
-        // *byte* addresses (`$FF8901`, `$FF8903`…), so a word access at an even base reaches no case
-        // and landed on the hole rule. A single byte of a decoded range is still #291's hole — that is
-        // the row `check-ste-identity` grades — and `$FF8941`, the Falcon's probe, is outside the range
-        // and still faults.
-        if (!isWrite && address >= 0xFF8900 && address <= 0xFF89FF)
-        {
-            uint last = address + (size == 0 ? 0u : 1u);
-            bool decoded = (address >= 0xFF8900 && last <= 0xFF8901)
-                || (address >= 0xFF8920 && last <= 0xFF8925);
-            if (!decoded)
-            {
-                faulted = true;
-                return;
-            }
         }
 
         if (address >= 0xFF8000 && address < 0xFF9000)

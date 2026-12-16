@@ -203,12 +203,13 @@ internal static partial class IoWidthChecks
         uint[] decoded = page.Where(address => registry.TryGetValue(address, out RegistryRow? row)
                                                && row.Read == "answer").ToArray();
 
-        Check(pageClassified && decoded.Length == 17,
-            "the registry classifies all 256 page bytes and the bus answers exactly 17 — the sixteen register bytes plus $FF8900's byte convenience",
+        Check(pageClassified && decoded.Length == 64,
+            "the registry classifies all 256 page bytes and the bus answers exactly 64 — the 64-byte sound block $FF8900-$FF893F (the sixteen register bytes and the void bytes inside the window)",
             $"{page.Length} page bytes, {decoded.Length} answer row(s): " +
-            $"${string.Join(",$", decoded.Select(address => address.ToString("X6")))}");
+            $"${string.Join(",", decoded.Select(address => address.ToString("X6")))}");
 
-        // the whole page through the bus: every hole faults a read, every store completes
+        // the whole page through the bus: every byte inside the 64-byte block answers (or faults
+        // nowhere), every byte outside $FF8940-$FF89FF faults a read
         var readSweep = new BusBench();
         long at = 1_000;
         foreach (uint address in page)
@@ -220,6 +221,8 @@ internal static partial class IoWidthChecks
         readSweep.RunTo(at + 500);
         int readMismatch = 0;
         int readFaults = 0;
+        int voidMismatch = 0;
+        var counterBytes = new HashSet<uint> { 0xFF8909, 0xFF890B, 0xFF890D };
         for (int i = 0; i < page.Length && i < readSweep.Driver.Faulted.Count; i++)
         {
             bool faulted = readSweep.Driver.Faulted[i];
@@ -228,16 +231,27 @@ internal static partial class IoWidthChecks
                 readFaults++;
             }
 
-            bool expectedFault = registry[page[i]].Read == "fault";
+            RegistryRow row = registry[page[i]];
+            bool expectedFault = row.Read == "fault";
             if (faulted != expectedFault)
             {
                 readMismatch++;
             }
+
+            // the void bytes inside the 64-byte window answer the idle image $FF (#374)
+            if (page[i] < 0xFF8940 && row.Class == "ignored-write" && !counterBytes.Contains(page[i]))
+            {
+                ushort answer = i < readSweep.Driver.Answers.Count ? readSweep.Driver.Answers[i] : (ushort)0;
+                if ((answer & 0xFF) != 0xFF)
+                {
+                    voidMismatch++;
+                }
+            }
         }
 
-        Check(readMismatch == 0 && readFaults == page.Length - decoded.Length,
-            "every byte of the page outside the decoded registers is a bus error on a read, and every decoded byte answers (check-ste-identity's law, now from the registry)",
-            $"{page.Length} byte read(s), {readFaults} fault(s), {readMismatch} mismatch(es); " +
+        Check(readMismatch == 0 && readFaults == page.Length - decoded.Length && voidMismatch == 0,
+            "every byte of the page inside the 64-byte block answers (void bytes $FF), and every byte from $FF8940 to $FF89FF is a bus error on a read (#374)",
+            $"{page.Length} byte read(s), {readFaults} fault(s), {readMismatch} mismatch(es), {voidMismatch} void answer(s) not $FF; " +
             $"want {page.Length - decoded.Length} faults and {decoded.Length} answers");
 
         var writeSweep = new BusBench();
@@ -250,9 +264,10 @@ internal static partial class IoWidthChecks
 
         writeSweep.RunTo(at + 500);
         int storeFaults = writeSweep.Driver.Faulted.Count(faulted => faulted);
-        Check(storeFaults == 0 && writeSweep.Driver.Faulted.Count == page.Length,
-            "every store in the page completes (accepted or ignored) — the read/write asymmetry #291/#294 describes",
-            $"{writeSweep.Driver.Faulted.Count} store(s), {storeFaults} fault(s)");
+        int outsideStores = page.Count(address => address > 0xFF893F);
+        Check(storeFaults == outsideStores && writeSweep.Driver.Faulted.Count == page.Length,
+            "every store inside the 64-byte block completes (accepted or ignored), and every store outside $FF8940-$FF89FF is a bus error (#374)",
+            $"{writeSweep.Driver.Faulted.Count} store(s), {storeFaults} fault(s), want {outsideStores} faults outside the window");
 
         // the channel's writable bytes (the frame base and top, six bytes) read back what was written
         uint[] readNets = page.Where(SystemControlUnit.HasReadNet).ToArray();
@@ -357,10 +372,10 @@ internal static partial class IoWidthChecks
         Check(sndcsAnswers.Count == 4
               && (byte)(sndcsAnswers[0] & 0xFF) == 0x81
               && sndcsAnswers[1] == 0x0081
-              && sndcsAnswers[2] == 0x0087
-              && (byte)(sndcsAnswers[3] & 0xFF) == 0x87
+              && sndcsAnswers[2] == 0x0083
+              && (byte)(sndcsAnswers[3] & 0xFF) == 0x83
               && sndcsBench.Driver.Faulted.All(faulted => !faulted),
-            "SAMPMOD $FF8920/21 answers both its byte and the word base, and a word write reaches it ($81 -> word $0081, word $0087 -> byte $87)",
+            "SAMPMOD $FF8920/21 answers both its byte and the word base, and a word write reaches it ($81 -> word $0081, word $0087 -> low byte $83: bits 2-3 do not exist)",
             $"{sndcsAnswers.Count} answer(s): " +
             string.Join(" ", sndcsAnswers.Select(answer => $"${answer:X4}")) +
             $", {sndcsBench.Driver.Faulted.Count(faulted => faulted)} fault(s)");

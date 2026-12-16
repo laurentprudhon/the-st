@@ -53,29 +53,30 @@ $FF8800	$FF8800	answer	answer	accept	-	PSG address port (select); reads back the
 $FF8801	$FF8801	answer	answer	accept	-	PSG odd alias ($FF8801): void — read floats $FF, store ignored (#370; matches Hatari/Steem)
 $FF8802	$FF8802	answer	answer	accept	-	PSG data-port read floats $FF; write stores the unmasked byte in the read latch then the masked register (#350 decision 3; #370)
 $FF8803	$FF8803	answer	answer	accept	-	PSG odd data-port alias ($FF8803): void — read floats $FF, store ignored (#370)
-$FF8900	$FF8900	model-slot	answer	accept	D6	SCNTL byte also answers at the word base $FF8900 — same family as the odd-mirror divergence D6
+$FF8900	$FF8900	model-slot	answer	accept	D6	word base: even byte reads $00 (unused high lane; Steem $FF open split), word read high $00 + low SCNTL, byte store ignored (#372; D6)
 $FF8901	$FF8901	answer	answer	accept	-	SCNTL (sound control)
-$FF8902	$FF8902	bus-fault	fault	accept	-	sound page hole: read is a bus error (#291/#294 law), store completes in the block cell bank
+$FF8902	$FF8902	ignored-write	answer	ignore	-	sound page void byte inside the 64-byte window ($FF8900-$FF893F): read $FF, store ignored (#374; word cycle pairs the even hole with the odd register #373)
 $FF8903	$FF8903	answer	answer	accept	-	sound frame base, high byte
-$FF8904	$FF8904	bus-fault	fault	accept	-	sound page hole: read is a bus error (#291/#294 law), store completes in the block cell bank
+$FF8904	$FF8904	ignored-write	answer	ignore	-	sound page void byte inside the 64-byte window ($FF8900-$FF893F): read $FF, store ignored (#374; word cycle pairs the even hole with the odd register #373)
 $FF8905	$FF8905	answer	answer	accept	-	sound frame base, middle byte
-$FF8906	$FF8906	bus-fault	fault	accept	-	sound page hole: read is a bus error (#291/#294 law), store completes in the block cell bank
+$FF8906	$FF8906	ignored-write	answer	ignore	-	sound page void byte inside the 64-byte window ($FF8900-$FF893F): read $FF, store ignored (#374; word cycle pairs the even hole with the odd register #373)
 $FF8907	$FF8907	answer	answer	accept	-	sound frame base, low byte
-$FF8908	$FF8908	bus-fault	fault	accept	-	sound page hole: read is a bus error (#291/#294 law), store completes in the block cell bank
+$FF8908	$FF8908	ignored-write	answer	ignore	-	sound page void byte inside the 64-byte window ($FF8900-$FF893F): read $FF, store ignored (#374; word cycle pairs the even hole with the odd register #373)
 $FF8909	$FF8909	ignored-write	answer	ignore	-	sound counter high byte, read only (no W net)
-$FF890A	$FF890A	bus-fault	fault	accept	-	sound page hole: read is a bus error (#291/#294 law), store completes in the block cell bank
+$FF890A	$FF890A	ignored-write	answer	ignore	-	sound page void byte inside the 64-byte window ($FF8900-$FF893F): read $FF, store ignored (#374; word cycle pairs the even hole with the odd register #373)
 $FF890B	$FF890B	ignored-write	answer	ignore	-	sound counter middle byte, read only (no W net)
-$FF890C	$FF890C	bus-fault	fault	accept	-	sound page hole: read is a bus error (#291/#294 law), store completes in the block cell bank
+$FF890C	$FF890C	ignored-write	answer	ignore	-	sound page void byte inside the 64-byte window ($FF8900-$FF893F): read $FF, store ignored (#374; word cycle pairs the even hole with the odd register #373)
 $FF890D	$FF890D	ignored-write	answer	ignore	-	sound counter low byte, read only (no W net)
-$FF890E	$FF890E	bus-fault	fault	accept	-	sound page hole: read is a bus error (#291/#294 law), store completes in the block cell bank
+$FF890E	$FF890E	ignored-write	answer	ignore	-	sound page void byte inside the 64-byte window ($FF8900-$FF893F): read $FF, store ignored (#374; word cycle pairs the even hole with the odd register #373)
 $FF890F	$FF890F	answer	answer	accept	-	sound frame top, high byte
-$FF8910	$FF8910	bus-fault	fault	accept	-	sound page hole: read is a bus error (#291/#294 law), store completes in the block cell bank
+$FF8910	$FF8910	ignored-write	answer	ignore	-	sound page void byte inside the 64-byte window ($FF8900-$FF893F): read $FF, store ignored (#374; word cycle pairs the even hole with the odd register #373)
 $FF8911	$FF8911	answer	answer	accept	-	sound frame top, middle byte
-$FF8912	$FF8912	bus-fault	fault	accept	-	sound page hole: read is a bus error (#291/#294 law), store completes in the block cell bank
+$FF8912	$FF8912	ignored-write	answer	ignore	-	sound page void byte inside the 64-byte window ($FF8900-$FF893F): read $FF, store ignored (#374; word cycle pairs the even hole with the odd register #373)
 $FF8913	$FF8913	answer	answer	accept	-	sound frame top, low byte
-$FF8914	$FF891F	bus-fault	fault	accept	-	sound page hole: read is a bus error (#291/#294 law), store completes in the block cell bank
+$FF8914	$FF891F	ignored-write	answer	ignore	-	void bytes $FF8914-$FF891F inside the 64-byte sound window: read $FF, store ignored (#374)
 $FF8920	$FF8925	answer	answer	accept	-	SNDCS window: SAMPMOD ($FF8920/21) and the Microwire data/mask words ($FF8922-$FF8925)
-$FF8926	$FF89FF	bus-fault	fault	accept	-	sound page hole: read is a bus error (#291/#294 law), store completes in the block cell bank
+$FF8926	$FF893F	ignored-write	answer	ignore	-	void bytes inside the 64-byte sound window ($FF8926-$FF893F): read $FF, store ignored (#374)
+$FF8940	$FF89FF	bus-fault	fault	fault	-	outside the 64-byte sound window ($FF8940-$FF89FF): reads and writes bus error (#374; Steem ior.cpp ad_byte>0x3e, Hatari ioMemTabSTE void run ends at $FF893F)
 $FF8A00	$FF8A3F	answer	answer	accept	-	blitter window: word registers and the four byte fields; no fault in the window
 $FF8C81	$FF8C81	answer	answer	accept	-	SCC addresses (Steem MegaSTE/TT only): absent on the 1040STE, catch-all idle $FF / latch
 $FF8C83	$FF8C83	answer	answer	accept	-	SCC addresses (Steem MegaSTE/TT only): absent on the 1040STE, catch-all idle $FF / latch

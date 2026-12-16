@@ -589,59 +589,68 @@ public sealed class Sound : Chip
     }
 
     /// <summary>
-    /// The rest of the <c>SNDCS</c> page. **SAMPMOD** (<c>$FF8920</c>, and its byte at
-    /// <c>$FF8921</c>) is this ticket's: bits 0–1 select the DMA rate, bit 7 mono/stereo, and the
-    /// divider it programs is the requester's (§4.2, §5.2). The Microwire latches at
-    /// <c>$FF8922</c>/<c>$FF8924</c> are still the walking skeleton's flat store — #159's.
+    /// The rest of the <c>SNDCS</c> page: the three 16-bit registers U401 decodes at
+    /// <c>$FF8920</c> (SAMPMOD), <c>$FF8922</c> (the Microwire shift word) and <c>$FF8924</c> (its
+    /// mask).
     /// <para>
-    /// The instant is the bus cycle's, because a rate written here takes effect at the next sample
-    /// boundary the requester computes: a chip that read <see cref="Chip.Clock"/> would date a write
-    /// a wake early.
+    /// **U401 has A1–A6, CS and R/W only — no UDS/LDS and no A0** (`design/board-inventory.md`
+    /// §3.5): a 68000 byte write presents its byte on both halves of D15–D0, so a byte write
+    /// builds `(byte * 0x0101)` and lands the same byte on both halves of the 16-bit register
+    /// (Steem `iow.cpp` `io_write_b`; #375). A byte read selects the lane: even address the high
+    /// byte, odd the low byte. <paramref name="size"/> is 0 for a byte cycle and 1 for a word,
+    /// and <paramref name="lane"/> is 0 on the even byte and 1 on the odd byte; word accesses are
+    /// unchanged.
+    /// </para>
+    /// <para>
+    /// **SAMPMOD** exists on bits 0–1 (rate) and bit 7 (mono/stereo); bits 2–3 do not exist
+    /// (Steem `shifter.cpp:897` `&amp; 0x83`, `design/sound-path.md` §5.3). The high byte at
+    /// `$FF8920` is an unused lane kept at `$00` (Hatari `$00`, Steem `$FF`: open split); the
+    /// implemented mode is the low byte at `$FF8921`.
     /// </para>
     /// </summary>
-    public ushort Page(int offset, ushort value, bool isWrite, long instant)
+    public ushort Page(int offset, ushort value, bool isWrite, long instant, int size = 1, int lane = 0)
     {
         int index = offset & 0xFF;
+        bool isByte = size == 0;
 
         if (isWrite)
         {
             AdvanceTo(instant);
+            byte written = (byte)(value & 0xFF);
+            ushort word = isByte ? (ushort)(written * 0x0101) : value;
 
             if (index == 0x20 || index == 0x21)
             {
-                // The register is 16-bit at `$FF8920` and its byte at `$FF8921`; only bits 0–1 (the
-                // rate) and bit 7 (mono) exist on the STE — Hatari masks the same way
-                // (`dmaSnd.c:1027`, `& 0x8f`).
-                _sampleMode = (byte)(value & 0x8F);
+                // SAMPMOD's implemented bits: rate 0-1 and mono 7; a byte write duplicates the
+                // byte across both halves, so the low byte is the written byte either way.
+                _sampleMode = (byte)((word & 0xFF) & 0x83);
                 Writes++;
                 return 0;
             }
 
-            if (index >= 0x22 && index <= 0x23)
+            if (index == 0x22 || index == 0x23)
             {
-                // The shift word. A word write is the register; a byte write is its low half (the
-                // 68000 puts a byte at an odd address on the low lane, which is the only half a
-                // program can reach with `move.b`). Either starts a transfer — the part has no
-                // separate "go" (`design/sound-path.md` §5.1).
-                ushort word = index == 0x22 || (value & 0xFF00) == 0 ? value : (ushort)((_mwWord & 0xFF00) | (value & 0xFF));
-
+                // The shift word: a word write is the register; a byte write duplicates the byte
+                // on both halves (#375). Either starts a transfer — the part has no separate "go"
+                // (`design/sound-path.md` §5.1).
                 StartMicrowire(word, instant);
                 Writes++;
                 return 0;
             }
 
-            if (index >= 0x24 && index <= 0x25)
+            if (index == 0x24 || index == 0x25)
             {
                 // The mask: a write **during** a transfer aborts it — the Systematic Error demo
                 // depends on it (`design/sound-path.md` §5.1, `research/gst-shifter-implementation.md`
-                // §4.6), and the abort is the mask's write landing on a running shift.
+                // §4.6), and the abort is the mask's write landing on a running shift. A byte write
+                // duplicates the byte on both halves (Steem `iow.cpp` `io_write_b`, #375).
                 if (_mwStart >= 0)
                 {
                     _mwAborts++;
                     _mwStart = -1;
                 }
 
-                _mwMask = index == 0x24 ? value : (ushort)((_mwMask & 0xFF00) | (value & 0xFF));
+                _mwMask = word;
                 Writes++;
                 return 0;
             }
@@ -655,7 +664,9 @@ public sealed class Sound : Chip
 
         if (index == 0x20)
         {
-            return SampleMode;
+            // The even byte is the unused high lane ($00, the open split vs Steem's $FF); the
+            // word read composes that $00 with the implemented mode low byte.
+            return isByte ? (ushort)0x00 : SampleMode;
         }
 
         if (index == 0x21)
@@ -663,16 +674,16 @@ public sealed class Sound : Chip
             return (ushort)(SampleMode & 0xFF);
         }
 
-        if (index >= 0x22 && index <= 0x23)
+        if (index == 0x22 || index == 0x23)
         {
             ushort data = MicrowireData(instant);
-            return index == 0x22 ? data : (ushort)(data & 0xFF);
+            return isByte ? (ushort)(lane == 0 ? data >> 8 : data & 0xFF) : data;
         }
 
-        if (index >= 0x24 && index <= 0x25)
+        if (index == 0x24 || index == 0x25)
         {
             ushort mask = MicrowireMask(instant);
-            return index == 0x24 ? mask : (ushort)(mask & 0xFF);
+            return isByte ? (ushort)(lane == 0 ? mask >> 8 : mask & 0xFF) : mask;
         }
 
         return _page[index];

@@ -484,7 +484,15 @@ The part has **eight functions**, three function bits and six data bits; six are
 | 6/7 | right/left rear fader | unused: only the front outputs reach the RCA jacks |
 
 `$FF8920`/`$FF8921` (SAMPMOD) is Sound's too: bits 0–1 select the DMA rate, bit 7 selects mono/stereo;
-the register is decoded on the `SNDCS` page, not by a new Video → Sound crossing.
+bits 2–3 do not exist on the part (Steem `shifter.cpp:897` `& 0x83`; #375 — the model had carried
+Hatari's `& 0x8F`). The register is decoded on the `SNDCS` page, not by a new Video → Sound crossing.
+The three registers at `$FF8920`/`$FF8922`/`$FF8924` are 16-bit words on U401, which has **A1–A6,
+CS and R/W only — no UDS/LDS and no A0** (`design/board-inventory.md` §3.5): a 68000 byte write
+presents its byte on both halves, so a byte write to `$FF8920–$FF8925` builds
+`(byte & 0xFF) * 0x0101` and writes the 16-bit register with it (Steem `iow.cpp` `io_write_b`);
+a byte read selects the lane — even address the high byte, odd the low byte. SAMPMOD's high byte
+at `$FF8920` is an unused lane kept at `$00` (Hatari `$00`, Steem `$FF`: the open split); the
+implemented mode is the low byte at `$FF8921`, and a word read answers `$00 | mode` (#375).
 
 ### 5.3 The model
 
@@ -635,17 +643,20 @@ byte split and the Microwire state machine re-checkable.
 > catch-all latch and no access ever reached the chip. The Microwire latches at `$FF8922`/`$FF8924`
 > are still that page's flat store — #159's.
 
-> **Added — 2026-12-12 (#291).** The page answers its registers and **faults on everything else**: a
-> read of any byte of `$FF8900–$FF89FF` that is not one of the eleven registers above — and of
-> `$FF8926–$FF892F` — is a bus error. This is #158's defect one register too wide. The block decoded
-> its whole 256-byte window and answered every byte out of the array, so EmuTOS's Falcon probe
-> (`check_read_byte($FF8941)`, `dmasound.c`'s `detect_dmasound`) **completed** where a real machine
-> bus-errors: `has_falcon_dmasound` came out 1, `has_microwire` 0, `lmc1992_init` never ran, and the
-> mix stayed at the part's −80 dB power-up whatever a guest programmed. The rows are
-> `check-ste-identity`'s (the two probes, the tuple they decide, and every hole in the window);
-> `check-tone` witnesses the consequence. A **store** to a hole keeps the array's behaviour — the cell
-> latches and nothing reads it back — which is the asymmetry `HasReadNet`/`HasWriteNet` already
-> describes, and the half no software in the corpus depends on.
+> **Added — 2026-12-12 (#291); corrected — 2026-12-16 (#374).** #291's probe was right and its
+> generalisation was one block too wide: EmuTOS's Falcon probe (`check_read_byte($FF8941)`,
+> `dmasound.c`'s `detect_dmasound`) must bus-error on an STE, or `has_falcon_dmasound` comes out 1,
+> `has_microwire` 0, `lmc1992_init` never runs, and the mix stays at the part's −80 dB power-up
+> whatever a guest programmed. But the *block* is **64 bytes, `$FF8900–$FF893F`** — U401 has
+> A1–A6, Steem bounds every access at `ad_byte > 0x3e` (`ior.cpp`), and Hatari's STE void run ends
+> at `$FF893F` with the bus error from `$FF8940`. Inside the window the sixteen register bytes
+> answer (`$FF8900`'s word rule, #294/#372), and **every other byte reads the idle image `$FF` and
+> its store is ignored — no fault, no latch** (the old "hole" rule faulted every non-register
+> byte of the whole 256-byte page, and latched stores in the array bank). Outside the window,
+> `$FF8940–$FF89FF`, **reads and writes bus-error**; `$FF8941` is still a fault. The rows are
+> `check-ste-identity`'s (the two probes, the tuple they decide, the inside voids answering `$FF`,
+> the outside faults on read and write) and `check-io-widths`' page sweep; `check-tone` witnesses
+> the consequence.
 
 
 The dated corrections this design lands:
