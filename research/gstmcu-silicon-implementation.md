@@ -439,6 +439,7 @@ CAS1L = ~( TIME2 & LCYCSELB & RAM2A & VOS )    (same, with RAM2A)
 ### 5.3 One frame
 
 `derived` 313 lines of 512 clocks is 160,256 × 125 ns = 20.032 ms, 49.92 Hz; the 60 Hz mode differs only in the count the vertical counter is reloaded with, because the counter and the line clock are the same.[2]
+> **Dated note — 2026-12-16 (#392 design, `research/raster-midframe-design.md`).** The 60 Hz half of that sentence is the drawings' vertical-reload reading and does not say the line clock keeps 512 clocks: both vendored oracles run the 60 Hz line at **508 CPU clocks** (263 lines a field), and `research/memory-bus-slots.md` §1 already carries 508.[9] The design takes 2032 master ticks per 60 Hz line and records the conflict; the 60 Hz line length stays T3 (both oracles agreeing) until a scope settles it.
 `documented` The frame machinery is the vertical-sync block of sheets 26–30: `IVSYNC`/`IIVSYNC` are the latched and inverted forms, `VDE`/`VBLANK` the vertical window terms, and `FRAME` (sheet 20, feeding sheets 11 and 15) is the pulse that tells the video address counter to reload.[2]
 `derived` The video address counter is 24 bits across `VIDBH/VIDBM/VIDBL` plus `VCOUNT` (sheets 4, 12, 15); a reload therefore rewrites the top of the frame from software's last write, and every derivation of the visible window starts from that one wire.
 

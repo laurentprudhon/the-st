@@ -243,6 +243,12 @@ them adds a data-bus-lane dependency and a "stopped" state that nothing in the s
 >   (`CheckPalette.StepWord`). The full rulings and their evidence are in
 >   `design/system-control-unit.md` §19.
 
+> **Design — 2026-12-16 (#392).** The register table above is the *intended* two-latch split; the code
+> still reads one byte. The design that makes the table true — the `$FF8260`/`$FF8261` split, the `/RESET`
+> rule, the three raster configurations and the immutable line plan — is
+> [§Raster timing revision — 2026-12-16](#raster-timing-revision--2026-12-16-392-design) at the end of this
+> file; its evidence is `research/raster-midframe-design.md`. Design only: no code, no TSV row moves yet.
+
 ## 5. The virtual screen
 
 **Two formats, visible parts only — no blanking, borders included, 16-bit 0RGB per pixel:**
@@ -576,3 +582,187 @@ Shifter's side — the board article states two registers at that address, one i
 DMA's split (counters in the System Control Unit, FIFO and byte split in the Shifter) is confirmed by the
 same article. The sound FIFO's **depth** stays `unknown`/T3: four words is Steem's figure and no source
 states it.
+
+## Raster timing revision — 2026-12-16 (#392, design)
+
+> **Design only:** no product code, no `Raster`/`RasterNow` edit, no TSV `ours` edit. Evidence, conflicts and
+> the owner's five open questions are in `research/raster-midframe-design.md`. The five rows it answers are
+> `tools/validation-harness/video-oracle-scenarios.tsv:7,8,11,12,14` on the suite branch `video-oracle-suite`
+> (commit `6871c31`, cherry-picked clean on `origin/main` for the measurement); `scn.reset.regs` (`:10`) is
+> `ours-right` and stays so. Tickets are cut only after the rulings in §R6.
+
+### R1. The shape — a closed table, two latches, one immutable plan per line
+
+A frame is a field whose vertical layout and per-line list are planned; **each line's plan is captured at its
+start and held to its end**. The implementation shape:
+
+```csharp
+// The three raster configurations: one closed table, no geometry constant lives anywhere else.
+// Slot: (lineTicks, lines, firstActive, active, deAssert, groups, groupTicks, lineBytes)
+public readonly record struct RasterConfig(
+    int LineTicks, int Lines, int FirstActive, int Active,
+    int DeAssert, int Groups, int GroupTicks, int LineBytes)
+{
+    public int DisplayTicks => Groups * GroupTicks;
+    public int FirstBlank   => FirstActive + Active;   // VBL starts here; VSYNC on line 0 (19 lines, declared)
+    public int FrameTicks   => LineTicks * Lines;
+    public static readonly RasterConfig Colour50 = new(2048, 313, 39, 200, 56, 20, 64, 160);
+    public static readonly RasterConfig Colour60 = new(2032, 263, 10, 200, 40, 20, 64, 160);  // FirstActive: R6 Q2
+    public static readonly RasterConfig HiRes71  = new(896,  501, 66, 400, 16, 10, 64,  80);
+}
+
+// TimingConfig: the GSTMCU's timing latch (mde1/mde0) and the sync bit (SYNCSEL, $FF820A bit 1) — never a plane latch.
+public RasterConfig TimingConfig => (_timingMode & 0x02) != 0 ? RasterConfig.HiRes71
+                                 : (_sync50 ? RasterConfig.Colour50 : RasterConfig.Colour60);
+
+// One line: captured in BeginLine, read-only until EndLine.
+public readonly record struct LinePlan(int Line, long Start, RasterConfig Geometry, byte TimingMode, byte PlaneMode);
+```
+
+| field | `Colour50` (PAL) | `Colour60` (NTSC) | `HiRes71` |
+|---|---|---|---|
+| line ticks (32 MHz) | 2048 | 2032 | 896 |
+| CPU clocks / line | 512 | 508 | 224 |
+| lines per field | 313 | 263 | 501 |
+| first active line | 39 | 10\* | 66 |
+| active lines | 200 | 200 | 400 |
+| `DE` assert (ticks into line) | 56 | 40 | 16 |
+| `DE` span (ticks) | 1 280 (20 × 64) | 1 280 (20 × 64) | 640 (10 × 64) |
+| line bytes | 160 | 160 | 80 |
+| frame ticks | 641 024 | 534 416 | 448 896 |
+| frame (32 MHz ideal) | 49.92 Hz | 59.88 Hz | 71.29 Hz |
+
+\* a model choice: both oracles shift the top 29 lines up (Steem `GLU_NTSC_TOPSCANLINES` 34 vs `GLU_PAL_TOPSCANLINES`
+63; Hatari `VIDEO_START_HBL_60HZ` 34 vs 63); the drawings' compare constants are G11 `read` — R6 Q2.
+
+**Who selects what:**
+- *Timing geometry* ← `_timingMode` (bit 1 set = high res, so value 3 selects `HiRes71`) and `_sync50`
+  (`$FF820A` bit 1). A plane latch never selects geometry.
+- *Pixel law* ← `_planeMode` (the Shifter's latch; written by `$FF8260` **and** `$FF8261`).
+- `SystemControlUnit.RasterNow` returns the current plan's `Geometry`; `Video.Mode` reads `_planeMode`;
+  `Video.Raster` (which buffer a chunk lands in, which picture is committed) reads the plan's geometry family.
+  So `$FF8261 = 2` under a colour timing gives `Mode = Mono`, raster still `Colour` (`scn.mode8261.shifter`),
+  while `$FF8260 = 3` gives timing high res — 501 lines, `raster=Mono` (`scn.mode3.raster`).
+- The paint asks `SystemControlUnit.LineNow`/`FrameStart`; the three absolute-grid sites (`Video.cs:477`, `:497`,
+  `:736`) go, and `SystemControlUnit.LineAt` survives only as the instrument for a raster that never changed.
+
+**Vertical layout per field, horizontal geometry per line.** A field's `FirstActive`, `Active`, `FirstBlank`,
+`Lines` and the 19-line VSYNC are fixed by the config captured at its line 0 (`_field`). A mid-field write changes
+the *next line's* `LineTicks`, `DeAssert`, `Groups` and latches; never the field's line count nor a VBL/VSYNC
+already scheduled. The field wraps when `_line >= _field.Lines`, and `FrameStart`/the picture stamps move to the
+new field's line 0. `Ticks.Line` and `Ticks.Frame` stay the ADR 0001 PAL reference for instruments; no raster
+arithmetic reads them.
+
+**Coexistence with #301 (overscan):** the line plan *is* #301's vehicle. #301 makes the display window (`DeAssert`,
+`DisplayTicks`, `Groups`) a per-line field patched at a write's instant and widens the colour buffer; this design
+fixes that field per config and freezes it for the line. There is one raster description — `LinePlan` — not two.
+
+### R2. Write timing — one rule, both latches
+
+**Rule: a store is visible at once as a value (readback), and takes effect in the plan of the *next* line whose plan
+has not been captured; the plan of a line already begun never changes.**
+
+- *before `DE` / during active display / in HBL* — the line in flight keeps its plan (its `DE`, its group instants,
+  its 20 or 10 deliveries); the next line captures the new timing and/or plane value. The same rule for the
+  timing latch and the plane latch.
+- *at a line boundary* — the last store before `BeginLine` wins; a store at the boundary instant itself is ordered
+  by the engine's existing batch order (bus records at a chip's wake are drained before that wake's own events).
+- *at a frame boundary* — a store on a field's last line changes the next field's line 0, whose capture also fixes
+  that field's vertical layout (`Lines`, `FirstBlank`, VSYNC).
+- *within-line effects* — Hatari re-plans the current line when the write lands before `DE` (`Video_Update_Glue_State`,
+  `ShifterLines[HblCounterVideo]`) and rounds the Shifter's latch to the next 4 CPU clocks (`video.c:1930-1975`,
+  `M68000_SyncCpuBus_OnWriteAccess`); Steem applies shift-mode changes at their cycle (`ShiftModeChangeAtCycle`)
+  and gives the GLU 2 cycles and the Shifter 4 (`glue.cpp:237-238`). Those same-line effects, the 4/8/16-pixel
+  rounding, the 8-pixel stopped-Shifter shift and the two-pixel output latency are **declared deferrals** in slice 1
+  (R6 Q3).
+- *no backdating, as an invariant*: `NextEvent`, `HandleEvent`, `GroupInstant`, `EndLine` and the paint read
+  `_plan`/`_field` and nothing live. The present failure — `NextEvent` re-reading `RasterNow` after a `$FF8260` write
+  gives `lineStart + 896` behind clock 1032 — cannot occur: line 100 keeps `LineTicks = 2048` until `EndLine`.
+
+### R3. Two latches and `/RESET`
+
+| state | owner | written by | cleared by `/RESET` |
+|---|---|---|---|
+| `_timingMode` (`mde1/mde0`) | System Control Unit | `$FF8260`, at the SCU's own bus decode (the `$FF8606` precedent) | **yes → 0** |
+| `_sync50` (`$FF820A` bit 1) | System Control Unit | `$FF820A` store | the cell clears — R6 Q1 |
+| `_planeMode` (`shmode`) | Video | `$FF8260` and `$FF8261` (`& 3`) | **no** — the Shifter has no reset pin |
+
+- `$FF8260` writes both latches; `$FF8261` writes the plane latch only. A word write at `$FF8260` decomposes into
+  the even and odd bytes in order, so its last byte wins the plane latch (`SystemControlUnit.cs:1522-1553`).
+- **Readback stays #350 decision 4's cells**: `$FF8260`/`$FF8261` answer their own stored byte masked `& 0x03`
+  (word read `$0302`), while `Mode` and the paint read the single plane latch — R6 Q4.
+- `/RESET` (the asserting edge, `ApplyReset`, `SystemControlUnit.cs:460`) clears the `$FF820A` cell as today **and**
+  `_timingMode` → 0. Video is untouched, so `scn.reset.regs` stays `820A=00 8260=02 8265=01` (`ours-right`).
+- **After `/RESET`, which raster?** Register-true: `$FF820A` cleared to `00` (bit 1 = 0 = 60 Hz) selects
+  `Colour60` → **263 lines × 2032 ticks**, colour timing, plane latch still `2`. The suite row `scn.reset.timing`
+  records both oracles at 313, but Steem's reset sets `FREQ_IDX_60` (`reset.cpp:281-296`) and Hatari's
+  `Video_Reset_Glue` pokes `IoMem` without running its state machine (`video.c:907-922`) — R6 Q1. Recommend 263;
+  a PAL default would leave `820A=00` reading as 60 Hz while the raster runs 50 Hz.
+- **Value 3**: timing decodes bit 1 → `HiRes71` (in slice B; `scn.mode3.raster`). The Shifter's stopped state
+  (clock mux off; Troed's 4-pixel hardscroll) stays **declared deferred** (R6 Q5): plane latch stores 3, `Mode`
+  answers Low as today.
+- A plane `2` under a colour timing (`$FF8261 = 2`): `Mode = Mono`, `Raster = Colour`; what a mono pixel law paints
+  into the colour line's 20 groups is **deferred rendering** — the row asserts only `shifter=high`.
+- Monitor-config readback forcing (Hatari's `bUseHighRes` → 2) is a host fact, not a latch: unmodelled.
+
+### R4. 50/60 Hz — the constants that become per-configuration
+
+- `_sync50` (from `$FF820A` bit 1; bit 0 stored and ignored by the Interlace ruling) selects `Colour50` vs `Colour60`
+  whenever the timing latch's bit 1 is clear. On a store, the next line adopts the new config's line length and
+  `DE`; the field's line count, `FirstBlank`, VSYNC and layout stay those captured at line 0; the field after is
+  the new config.
+- Per configuration: every `Raster` field (`SystemControlUnit.cs:27-49, 143-174`), `FirstBlank`, VSYNC width
+  (19, declared on every raster), `FrameTicks`; in code also `Video.FrameTicks`/`MonoFrameTicks` (`Video.cs:82-94`),
+  `Ticks.Frame`/`LinesPerFrameRounded` (`Clocks.cs:36-50`) wherever the consumer meant "the raster's frame".
+- Consumers: SCU scheduler and refresh cadence; Video's buffer family/group law/stamps (the colour stamp comes
+  from `FrameStart`, as the mono one already does, `Video.cs:911`); Sound's block (`Sound.cs:1100` already reads
+  `RasterNow.LineTicks × Lines`); harness rows `check-video`, `check-counters`, `check-palette`, `check-picture`,
+  `check-geometry` (host scaling reads pixel geometry, not field length); G5/G6's catalogue (4 000 groups per
+  *field* stays exact; its per-second rate is not); trace goldens and boot folds only if a scripted leg or the
+  boot moves — an owner bless if the pair moves.
+
+### R5. Slices, each with its witness
+
+| slice | lands | witness | folds |
+|---|---|---|---|
+| **A — the two latches and the reset split** | SCU `_timingMode` from `$FF8260` at its bus decode; Video `_planeMode` from `$FF8260`/`$FF8261`; `Mode` reads the plane latch; `ApplyReset` clears the timing latch; the `reset_mode_timing` scenario stores `$FF8260` through the bus (its direct `RegisterShifter` call reaches one latch only) | `scn.mode8261.shifter` → agree; `scn.reset.timing` → colour lines (313 or 263, R6 Q1); `scn.reset.regs` unchanged | none expected |
+| **B — the configuration table and the sync bit** | `RasterConfig` (three rows), `_sync50`, timing value 3 → `HiRes71`, `LinePlan` captured at `BeginLine`, `_field` at line 0, `RasterNow` = plan geometry | `scn.mode3.raster` → agree (`lines=501 raster=Mono`); `scn.sync.60hz` → agree (`00=263 02=313`); `check-video`/`check-counters` re-based; G5/G6/G8 on the PAL boot unchanged | if R6 Q1 = 263 moves the boot: bless first |
+| **C — the plan is immutable; the paint asks the plan** | scheduler and paint read `_plan`/`_field` only; `Video.cs:477,497,736` → `LineNow`/`FrameStart` | `scn.mode_switch_midline` → agree (`switch=ok`); the refusal rows below | none expected |
+
+**The refusal test (slice C).** On a colour line, at tick `100·2048 + 1000`, store `$FF8260 = 2`: no assertion fires
+in Debug; line 100 still delivers its 20 groups and releases `DE` at `+56+1280`; line 101's plan is `HiRes71`
+(896 ticks, 10 groups, `DE` at 16); `NextEvent` for the line is the same value before and after the store. The same
+shape at a field's last line for `$FF820A`, and inside a mono line for `$FF8261` (timing untouched).
+
+### R6. The owner's open questions (rulings before any slice ticket)
+
+1. **After `/RESET`: 263 or 313 lines?** Register-true → 263 (cleared `820A=00` selects 60 Hz; Steem's reset sets
+   NTSC; Hatari's reset bypasses its state machine). The suite records 313 for both. Recommend **263** and
+   correcting that oracle column; alternative: a PAL default in the timing selector (keeps the row, makes
+   `820A=00` and the raster disagree). Gates slice B's fold measurement.
+2. **The 60 Hz vertical split**: the oracles' common 29-line upward shift (`FirstActive` 10, `FirstBlank` 210,
+   bottom 53) or the model's own 39/45 held (`FirstActive` 39, `FirstBlank` 239, bottom 24)? Recommend the shift;
+   the drawings' compares are G11 `read`.
+3. **Is the next-line write rule acceptable for slice 1**, with all same-line effects deferred?
+4. **`$FF8260`/`$FF8261` readback when they disagree**: keep #350's per-address cells (recommended; no row moves)
+   or answer the single Shifter plane latch at both addresses (the archive's sentence)?
+5. **Value 3**: confirm the timing side (bit 1 → `HiRes71`) lands in slice B and the stopped-Shifter plane state
+   and mismatched-plane rendering stay deferred.
+
+### R7. What does not move
+
+- `scn.reset.regs` stays `ours-right` (`820A=00 8260=02 8265=01`).
+- The 30 fixed rows (#387–#391) and the oracle-split rows are unchanged; the five rows move only with their slice.
+- `design/system-control-unit.md` §15/§18/§19 and `io-widths-divergences.tsv` D2/D3 are not touched; `$FF820A`
+  readback bits 2–7 and `$FF8262/63` stay as ruled.
+- No bless, no `EXPECT_DIGEST`/`EXPECT_STREAM` edit, no TSV `ours` edit in this session.
+
+### R8. Deferred, with the owner
+
+| deferral | owner |
+|---|---|
+| within-line timed writes (store before `DE` / during display affecting the same line, per-cycle plane changes, the 4-clock rounding, the 4/8-pixel shifts, the two-pixel pipeline) | a follow-up ticket, cut after R6 Q3 |
+| overscan / border opening / the window as a counter function | #301 (this design's `LinePlan` is its vehicle) |
+| interlacing and `$FF820A` bit 0 | the Interlace ruling (stored and ignored) |
+| value-3 stopped Shifter; mismatched-plane rendering | R6 Q5 / a follow-up ticket |
+| monitor-config readback forcing; HBL palette-resolution masks | not modelled (host fact; palette per pixel is #185) |
