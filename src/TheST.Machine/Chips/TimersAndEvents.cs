@@ -313,7 +313,12 @@ public sealed class TimersAndEvents : Chip, IGpipPins
                 break;
             }
 
-            if ((record.Value & 0x0001) != 0)
+            // Datasheet §6.1.3: TBI's active edge is selected by AER bit 3 — GPIP3 defines the
+            // active edge for TBI — so a DE record counts when its level equals that bit: bit3=1
+            // counts the asserting (start-of-line) record, bit3=0 the releasing (end-of-line) one
+            // (Hatari MFP_ActiveEdge_WriteByte / Video_AddInterruptTimerB, Steem ComputeNextTimerB).
+            bool asserting = (record.Value & 0x0001) != 0;
+            if (asserting == ((_r[0x03] & 0x08) != 0))
             {
                 CountDe(record.Instant);
             }
