@@ -608,9 +608,9 @@ internal static partial class IoWidthChecks
               && (byte)(shifterAnswers[3] & 0xFF) == 0x05
               && (byte)(shifterAnswers[4] & 0xFF) == 0x07
               && shifterAnswers[5] == 0x0507
-              && shifterBench.Machine.Video.PixelOffset == 0x05
+              && shifterBench.Machine.Video.PixelOffset == 0x07   // #389: shared HSCROLL, low byte written last
               && shifterBench.Machine.Video.Prefetch,
-            "both SIZE_BYTE Shifter pairs take a word cycle as two byte lanes — mode $0102 and scroll $0507 land in their own registers",
+            "both SIZE_BYTE Shifter pairs take a word cycle as two byte lanes — mode $0102 and scroll $0507 land in their own registers (shared HSCROLL = $07, #389)",
             $"{shifterAnswers.Count} answer(s): " +
             string.Join(" ", shifterAnswers.Select(answer => $"${answer:X4}")) +
             $"; Video.PixelOffset {shifterBench.Machine.Video.PixelOffset}, Prefetch {shifterBench.Machine.Video.Prefetch}");

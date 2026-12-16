@@ -199,7 +199,7 @@ visible    = cycles 28…448 = 420 cycles = 1 680 ticks = 52.5 µs
 | `$FF8240–$FF825F` | Video | 16 words, **4 bits per channel**, R at 11–8, G at 7–4, B at 3–0. Atari's own wording: *"the least significant bit is added above the old most significant bit"* — the RTL's `0321` rotation (`gstshifter.v:236-237,257-263`) is that serial order. The value applies **from the next emitted pixel** — modelled since #185: each pixel samples the latches at its own instant (§3's correction of 2026-12-08). Since #350 decision 5, storage and read-back are masked to 12 bits (`$0FFF`; a byte write still duplicates to both halves first, so `$07` → `$0707` and `$A5A5` reads `$05A5`) |
 | `$FF8260` | **both** | one write, two latches: the System Control Unit's timing mode (`mde1`/`mde0`) and Video's plane mode (`shmode`); the full byte is stored, but since #350 decision 4 the read-back is masked to bits 0–1 (`& 0x03`) |
 | `$FF8261` | Video | plane mode only — the documented trick that lets software make the two disagree; storage full, read-back masked to bits 0–1 since #350 decision 4 |
-| `$FF8264` / `$FF8265` | Video | the pixel offset, 0–15. `$FF8265` also asks for the prefetch group (a **System Control Unit** count rule, §6) |
+| `$FF8264` / `$FF8265` | Video | one shared HSCROLL value, 0–15 (`value & 0x0F`, written by either address; #389). `$FF8264`'s own byte cell reads back raw; `$FF8265` reads the effective masked value, and a word read composes the cell above the effective value (`$0303`). `$FF8265`'s last write also asks for the prefetch group (a **System Control Unit** count rule, §6) |
 
 **Every one of these writes is `Write`, never `WriteAndWait`.** With no per-pixel record the palette has
 no reader inside the machine: its only consumer writes pixels at instants strictly later than the
@@ -233,7 +233,11 @@ them adds a data-bus-lane dependency and a "stopped" state that nothing in the s
 >   masks to bits 0–1 (`& 0x03`): Hatari STE `Video_Res_ReadByte` does the same
 >   (`hatari/src/video.c:5310–5327`), and only bits 1–0 select `Raster`/`Mode`; a word read composes
 >   both masked lanes (`$FF` in `8260`/`$FE` in `8261` reads `$0302`). The scroll pair `$FF8264/65`
->   is unchanged. **Uncertainty kept:** the latch may be narrower than the stored byte on silicon
+>   was unchanged at #350; **#389 (2026-12-16)** made it one shared HSCROLL latch (`value & 0x0F`
+>   written by either address, `$FF8264` raw cell / `$FF8265` effective readback; Hatari
+>   `Video_HorScroll_Write`/`Read_8264`/`Read_8265`, video.c:5342-5348,5842-5848,5870-5950; Steem
+>   `shifter.cpp:465-485` has the same shared low nibble, with its word-addressed even-byte-zero read
+>   kept as an oracle split). **Uncertainty kept:** the latch may be narrower than the stored byte on silicon
 >   (not probed), and **not ruled at #350**: `$FF820A`'s unused read bits 2–7 still returned stored low
 >   where the oracles force high, and `$FF8262/63` remained modelled latches where Hatari STE voids
 >   them. **#387 (2026-12-16)** made `$FF820B`, `$FF8262/63` and `$FF8266–7F` void-zero locations
@@ -367,12 +371,16 @@ Three things carry the name, and they belong to two chips:
 | Register | Chip | Effect on Video | Effect on System Control Unit |
 |---|---|---|---|
 | `$FF820F` `LINEWIDTH` | The System Control Unit | none | the line-to-line address step |
-| `$FF8265` (prefetch) | Video (the offset) / System Control Unit (the count) | offsets the shift by 0–15 px | **one extra group per line** while non-zero: 21 deliveries/line, 4 200/frame |
-| `$FF8264` (no prefetch) | Video | offsets the shift by 0–15 px | none; the display starts 16 px late and ends 16 px short — the counter's unloaded words produce it |
+| `$FF8265` (prefetch) | Video (the offset) / System Control Unit (the count) | offsets the shift by 0–15 px | **one extra group per line** while its last write's low nibble is non-zero: 21 deliveries/line, 4 200/frame |
+| `$FF8264` (no prefetch) | Video | offsets the shift by 0–15 px (the same shared HSCROLL value; a write here does not clear the prefetch flag) | none; with the prefetch off the display starts 16 px late and ends 16 px short — the counter's unloaded words produce it |
 
-- Video models **one** `pixel_offset` (0–15) and applies it when shifting out.
-- The prefetch is **the System Control Unit's count**, not Video's work: `$FF8265 ≠ 0` ⇒ one more group per line. G5's
-  **4 000/frame stays exact** because GEM does not scroll.
+- Video models **one** shared `HSCROLL` value (0–15, #389) and applies it when shifting out: a write
+  to either `$FF8264` or `$FF8265` stores `value & 0x0F`; `$FF8264` also keeps its own byte cell
+  for readback, `$FF8265` reads the effective value (Hatari's split; Steem's word-addressed lane
+  stays an oracle split).
+- The prefetch is **the System Control Unit's count**, not Video's work: the last `$FF8265` write's
+  low nibble being non-zero ⇒ one more group per line. G5's **4 000/frame stays exact** because GEM
+  does not scroll.
 - The three counter effects are **modelled** (Option B), not approximated: they are pixels in the
   screen, which is exactly what makes the screen worth committing.
 

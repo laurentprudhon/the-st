@@ -590,8 +590,8 @@ internal static class VideoChecks
             .MoveB(0x02, 0xFF8201)
             .MoveB(0x00, 0xFF8203)
             .MoveB(0x00, 0xFF820D)
-            .MoveB(0x03, 0xFF8264)      // the fine scroll, no prefetch
-            .MoveB(0x00, 0xFF8265)
+            .MoveB(0x00, 0xFF8265)      // prefetch off first: both scroll addresses share HSCROLL (#389)
+            .MoveB(0x03, 0xFF8264)      // the fine scroll 3, written last so it survives, no prefetch
             .Stop();
         shifted.Run(41 * SystemControlUnit.LineTicks);
 

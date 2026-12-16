@@ -33,7 +33,7 @@ $FF820E	$FF820F	answer	answer	accept	-	SCU block byte: a read net answers, a no-
 $FF8240	$FF825F	answer	answer	accept	-	palette stored and read back masked to 12 bits (#350 decision 5; byte writes duplicate to both halves first)
 $FF8260	$FF8261	answer	answer	accept	-	Shifter mode latches store the full byte and read back masked to bits 0-1 (#350 decision 4)
 $FF8262	$FF8263	ignored-write	answer	ignore	-	STE void-zero locations ($FF8262/$FF8263): read $00 and ignore stores, no Shifter latch (#387)
-$FF8264	$FF8265	answer	answer	accept	-	Shifter scroll pair (no-prefetch / prefetch), byte registers
+$FF8264	$FF8265	answer	answer	accept	-	Shifter scroll pair: one shared 4-bit HSCROLL value written by either address; $FF8264 keeps its raw byte cell, $FF8265 reads the effective masked value (#389)
 $FF8266	$FF827F	ignored-write	answer	ignore	-	STE void-zero video range: reads $00 and ignores stores (#387; Hatari IoMem_VoidRead_00, Steem ior.cpp:120-130)
 $FF8600	$FF8600	answer	answer	accept	-	SCU block cell / reserved byte: idle image $FF on read, latch on store
 $FF8602	$FF8602	answer	answer	accept	-	SCU block cell / reserved byte: idle image $FF on read, latch on store
