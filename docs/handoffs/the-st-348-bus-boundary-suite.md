@@ -1,5 +1,17 @@
 # #348 — the table-driven bus-boundary suite: every IO address, its width, its lane — the brief
 
+> **EXECUTED — #348 is CLOSED (2026-12-15).** Landed by `11bdd72` (the suite rebased through
+> #341's `73042fb`, #349's `b8cb6a8` and #350's `103f3e6` before the final gate; the harness tables
+> keep both `check-io-widths` and `check-io-polls`): `io-widths-registry.tsv` (132 rows / 1046 byte
+> addresses, with #350's U300 word-only faults and 12-bit palette law), `io-widths-divergences.tsv`
+> (4 named rows after #350: D2, D3, D6, D8 — #341 resolved D1 and #350 ruled D4/D5/D7/D9), the
+> `BusDriver.Faulted` list, and the census/block-row partials of `check-io-widths` (75 ok, 4 notes).
+> The gate ran on the final tree as stamp `20261216T002947Z`: **1906 ok, 0 FAIL, exit 0** with G8
+> green (`6.71 ms` of the 7.00 budget, 6.20 on the desktop); the colour fold `6ab59f69… / ba2b2d98…`
+> desktop 864 is identical, mono desktop 929, and the MAME corpus 317 500 / 317 500. Record:
+> `docs/handoffs/the-st-348-after-the-bus-boundary-suite.md`. No successor brief was written: #349
+> and #350 both landed while this ticket ran, and their briefs/records already exist.
+
 **Session** 2026-12-15, written after #340's merge and its follow-up repair (`main` at `ee9e126`).
 Host the laptop (12th Gen Intel i7-12700H × 20). Number in this file was re-taken on `origin/main` at
 `ee9e126` (`git log --oneline -1` after the fetch is the authority; `ee9e126` is the #340 follow-up that kept

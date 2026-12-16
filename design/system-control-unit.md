@@ -644,6 +644,26 @@ The new harness rows are `check-io-widths` (24 assertions, 9 named notes; 12 FAI
 `b43f5fd`). The witness re-bless (`scu-scripted.trace.gz` one line, `boot-scu-wakes` 4,043,840 wakes, first
 moved at 1) and the boot fold pairs are in `docs/handoffs/the-st-340-after-the-oracle-sweep.md` §5–§7.
 
+### 18.5 Revision — 2026-12-15: the suite moved its laws into data (#348)
+
+`check-io-widths` now carries the table-driven bus-boundary suite beside its #340 rows and #350
+rulings. The classification of every oracle-table address lives in
+`tools/validation-harness/io-widths-registry.tsv` (132 rows over 1046 byte addresses: the 842 bytes
+the 463 transcribed rows expand to, plus the 204 sound-page/port-gap bytes the block sweeps cover;
+each row records class, read/write outcome, divergence ids and our law). The named disagreements
+live in `tools/validation-harness/io-widths-divergences.tsv` (4 post-#350 rows: `$FF820A`, the
+`$FF820B`/`$FF8262–63`/`$FF8266–7F` idle/void family, the odd PSG/ACIA mirrors plus `$FF8900`, and
+the `$FF9000`/port gaps/`$FFFA30–3F`/RTC family; the five #350 rulings are decided laws, asserted by
+#350's rows and this suite's block rows). The check derives every row's read/write outcome through
+`Machine`, enumerates the 19 layer-1 read nets (16 writable, 3 read-only sound counter bytes on the
+post-#341 tree), asserts each has a layer-2 route, and adds table-driven block rows for FDC/DMA,
+sound/Microwire, ports, palette/Shifter, absent devices and long cycles. No product code changed by
+#348.
+
+**Correction to §18.4's video counter row:** the merged #341 (`73042fb`) makes `$FF8205/07/09` the
+writable STE video counter triple and `$FF820D` the base-low latch, so §18.4's "stores leave it
+unchanged" describes the pre-#341 model; the registry and layer-1 census record the STE law.
+
 ## 19. Revision — 2026-12-15: the five width/lane rulings (#350)
 
 The owner ruled the five open width/lane questions on the recommended choices (`1: C1, 2: C1, 3: C2,
