@@ -364,6 +364,11 @@ public static class DriveViewProjection
             result |= TrackBlockFlags.Synthetic;
         }
 
+        if ((flags & BlockFlags.VariableTime) != 0)
+        {
+            result |= TrackBlockFlags.VariableTime;
+        }
+
         return result;
     }
 
