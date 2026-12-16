@@ -442,48 +442,67 @@ internal static class LoaderChecks
     // =========================================================================================
     static void DimImage()
     {
-        Console.WriteLine("The .dim reader — a header, then a .st; $0A is the starting track");
+        Console.WriteLine("The .dim reader — the 32-byte header is validated, and the body says the geometry");
 
-        var st = StLiteral(80, 2, 9);
-        var dim = DimLiteral(st, 80, 2, 9, first: 0);
+        var st720 = StLiteral(80, 2, 9);
+        WriteBpb(st720.AsSpan(0, DataBytes), spt: 9, sides: 2, totalSectors: 1440, label: "DIM BODY");
+        var dim = DimLiteral(st720, 80, 1, 9, first: 0);
         var loaded = DiskImageLoader.Open(Write("dim", "disk.dim", dim));
 
         Check(loaded.Info.Format == ImageFormat.Dim && loaded.Info.Geometry.Tracks == 80
-              && loaded.Info.Geometry.SectorsPerTrack == 9 && !loaded.Info.Geometry.HighDensity,
-            "80 × 2 × 9, double density, from the 32-byte header", loaded.Info.Summary);
+              && loaded.Info.Geometry.Sides == 2 && loaded.Info.Geometry.SectorsPerTrack == 9
+              && !loaded.Info.Geometry.HighDensity && loaded.Info.Geometry.FirstTrack == 0,
+            "a header saying 1 side over a two-sided body with a valid BPB loads the full 80 × 2 × 9 body",
+            loaded.Info.Summary);
 
-        bool same = true;
-        for (int side = 0; side < 2 && same; side++)
-        {
-            for (int sector = 1; sector <= 9 && same; sector++)
-            {
-                int offset = ((0 * 2 + side) * 9 + (sector - 1)) * DataBytes;
-                same = PayloadOf(loaded.Media.GetTrack(0, side)!, sector).SequenceEqual(st.AsSpan(offset, DataBytes));
-            }
-        }
+        int lastOffset = (((79 * 2) + 1) * 9 + 8) * DataBytes;
+        Check(PayloadOf(loaded.Media.GetTrack(0, 0)!, 1).SequenceEqual(st720.AsSpan(0, DataBytes))
+              && PayloadOf(loaded.Media.GetTrack(79, 1)!, 9).SequenceEqual(st720.AsSpan(lastOffset, DataBytes)),
+            "every sector of the full body is read — no trailing body bytes are dropped",
+            "track 0 sector 1 and track 79 side 1 sector 9 compared");
 
-        Check(same, "the body is read as a .st: the bytes after the 32-byte header are the sectors", "18 sectors compared");
+        var body10 = StLiteral(80, 2, 9);
+        WriteBpb(body10.AsSpan(0, DataBytes), spt: 10, sides: 2, totalSectors: 1440, label: "BPB 10");
+        var bpbImage = DiskImageLoader.Open(Write("dim-bpb", "bpb.dim", DimLiteral(body10, 80, 2, 9, first: 0))).Info;
+        int bpbLast = (1440 - 1) * DataBytes;
+        Check(bpbImage.Geometry.Tracks == 72 && bpbImage.Geometry.Sides == 2
+              && bpbImage.Geometry.SectorsPerTrack == 10
+              && PayloadOf(DiskImageLoader.Open(Write("dim-bpb2", "bpb2.dim", DimLiteral(body10, 80, 2, 9, first: 0)))
+                  .Media.GetTrack(71, 1)!, 10).SequenceEqual(body10.AsSpan(bpbLast, DataBytes)),
+            "a header saying 9 spt over a body BPB saying 10 loads 72 × 2 × 10 from the BPB",
+            bpbImage.Summary);
 
-        var hd = DimLiteral(StLiteral(80, 2, 18), 80, 2, 18, first: 0, highDensity: true);
-        var hdImage = DiskImageLoader.Open(Write("dim-hd", "hd.dim", hd)).Info;
-        Check(hdImage.Geometry.HighDensity && hdImage.Geometry.TrackLength == HighDensityBytes,
-            "the DD/HD byte at $0D is the medium's density and the track is 12 500 bytes",
+        var hdBody = StLiteral(80, 2, 18);
+        WriteBpb(hdBody.AsSpan(0, DataBytes), spt: 18, sides: 2, totalSectors: 2880, label: "DIM HD");
+        var hdImage = DiskImageLoader.Open(Write("dim-hd", "hd.dim", DimLiteral(hdBody, 80, 2, 18, first: 0))).Info;
+        Check(hdImage.Geometry.HighDensity && hdImage.Geometry.TrackLength == HighDensityBytes
+              && hdImage.Geometry.SectorsPerTrack == 18,
+            "an 18-sector body BPB is HD — the header's DD/HD byte is not consulted",
             $"{hdImage.Geometry.TrackLength:N0}-byte track, {hdImage.Geometry.SectorsPerTrack} spt");
 
-        var used = DimLiteral(st, 80, 2, 9, first: 0);
+        var used = DimLiteral(st720, 80, 2, 9, first: 0);
         used[0x03] = 1;
         RefusedDim("the 'used sectors' byte set", used, "used sectors");
 
-        var shortFile = DimLiteral(st, 80, 2, 9, first: 0);
+        var shortFile = DimLiteral(st720, 80, 2, 9, first: 0);
         Array.Resize(ref shortFile, shortFile.Length - 1_024);
-        RefusedDim("a declared geometry longer than the file", shortFile, "overruns");
+        RefusedDim("a body matching no BPB, size row or guess", shortFile, "matches no BPB");
 
-        var partial = DimLiteral(StLiteral(80, 2, 9), 80, 2, 9, first: 2);
-        var partialImage = DiskImageLoader.Open(Write("dim-partial", "partial.dim", partial)).Info;
-        Check(partialImage.Provenance.Geometry == GeometrySource.Partial && partialImage.Geometry.FirstTrack == 2
-              && partialImage.Geometry.Tracks == 80 && partialImage.Geometry.LastTrack == 81,
-            "a .dim whose starting track is 2 loads with tracks 0–1 absent — Hatari refuses it, we flag it",
-            $"{partialImage.Summary}; {string.Join("; ", partialImage.Flags)}");
+        var noPartial = DiskImageLoader.Open(Write("dim-no-partial", "no-partial.dim",
+            DimLiteral(st720, 80, 2, 9, first: 2))).Info;
+        Check(noPartial.Geometry.FirstTrack == 0 && noPartial.Geometry.Tracks == 80
+              && noPartial.Provenance.Geometry != GeometrySource.Partial
+              && !noPartial.Flags.Any(flag => flag.StartsWith("partial:")),
+            "a header first track of 2 on a full 80-track body loads 80 × 2 × 9 from track 0 — no partial",
+            $"{noPartial.Summary}; {noPartial.Provenance.Row}");
+
+        var body78 = StLiteral(80, 1, 9).AsSpan(2 * 9 * DataBytes).ToArray();
+        var guessed = DiskImageLoader.Open(Write("dim-guess", "guessed.dim",
+            DimLiteral(body78, 80, 2, 9, first: 2))).Info;
+        Check(guessed.Geometry.Tracks == 78 && guessed.Geometry.Sides == 1
+              && guessed.Geometry.SectorsPerTrack == 9 && guessed.Geometry.FirstTrack == 0,
+            "a 78-track body with no valid BPB is Steem's guess: 78 × 1 × 9 from track 0",
+            $"{guessed.Summary}; {string.Join("; ", guessed.Flags)}");
 
         Console.WriteLine();
     }

@@ -50,9 +50,18 @@ never obeyed: a file named `.st` whose bytes start `RSY\0` loads as Pasti and is
 
 **Ruled** (owner, 2026-11-29: "*1*"): *The medium is the file; the boot sector is a claim about the
 medium.* `.st` → sides from the size (under 500 KB = one side), spt from the 80–84 × {9,10,11,12,18} table,
-tracks = total ÷ (spt × sides); `.msa`/`.dim` → their header; `.stx`/`.stt` → their per-track declarations.
+tracks = total ÷ (spt × sides); `.msa` → its header; `.dim` → its **body/BPB** (§5.3);
+`.stx`/`.stt` → their per-track declarations.
 The BPB is decoded and handed to pass 1 as data, and a disagreement with the medium is **recorded as a flag,
-never used to reshape the disk**. A 360 KB file is therefore 80 tracks × 1 side × 9 sectors.
+never used to reshape the disk** — except `.dim`, which the owner ruled is read like the oracles read it.
+A 360 KB file is therefore 80 tracks × 1 side × 9 sectors.
+
+> **Ruling 2026-12-16 (#359):** the owner overruled the header-authority sentence for `.dim` —
+> *"derive geometry from the body/BPB like Hatari/Steem - again we want compatibility"*. The 32-byte
+> `.dim` header is validated for magic `$4242` and `used sectors` `$03 == 0` and then **stripped**;
+> its sides, spt, first/last track and DD/HD bytes are not geometry and no longer shape the medium.
+> The body resolves as §5.3 says: a valid exact body BPB, else the `.st` size table, else Steem's
+> guess loop. `.st`'s own ruling (the BPB is a claim) is unchanged; this exception is `.dim`'s alone.
 
 ### 3.1 The `.st` table
 
@@ -85,7 +94,7 @@ is a refusal (§6), not a guess.
 | container | geometry from | `MaxTrack` | notes |
 |---|---|---|---|
 | `.msa` | header: spt, sides−1, first/last track | last track | a file starting at track 1 is a *partial* disk; tracks below it are absent, not blank |
-| `.dim` | 32-byte header: sides, spt, first/last, DD/HD byte | last track | only the `all sectors` variant is read (§6) |
+| `.dim` | body: exact BPB, else `.st` size table, else Steem's guess (§5.3) | body's track count | the 32-byte header is validated (magic, `$03 == 0`), not geometry — ruled 2026-12-16 (#359) |
 | `.stx` | per-track descriptors (7-bit track + side) | max(81, highest declared) | sectors, sizes and lengths are per track |
 | `.stt` | per-track table (4-byte offset, 2-byte length) | max(81, highest declared) | `SectorsPerTrack = 0xff` in Steem's reading — variable, i.e. unknown until the track is parsed |
 
@@ -171,21 +180,40 @@ zeros in a payload. Premature EOF is a refusal in both.
 `derived` `geometry: declared`, `gaps: synthetic` (the reader knows the track's *length*, not its gaps),
 `fdc-status: recomputed`.
 
-### 5.3 `.dim` — a header, then a `.st`
+### 5.3 `.dim` — a validated header, then the body's geometry
 
 `read` A 32-byte header (`floppies/dim.c:32-46`, its own layout comment): `$4242` at 0, an auto-detected byte at
 `$02`, the *all sectors / used sectors* byte at `$03`, sides−1 at `$06`, sectors per track at `$08`, starting
-track at `$0A`, ending track at `$0C`, the DD/HD byte at `$0D`, and an 18-byte copy of the BPB at `$0E`. Hatari
-accepts only `all sectors` and a **starting track of 0** (`dim.c:74-84`), then strips 32 bytes and treats the
-rest as `.st`.
+track at `$0A`, ending track at `$0C`, the DD/HD byte at `$0D`, and an 18-byte copy of the BPB at `$0E`. Both
+oracles strip the 32 bytes: Hatari requires magic, `$03 == 0` and `$0A == 0` and then passes the body to
+`Floppy_FindDiskDetails` (`floppy.c:840-860`: a valid BPB, else `Floppy_DoubleCheckFormat`); Steem requires
+magic and `$03 == 0`, ignores `$0A` and every header geometry byte, reads the body BPB at `$0B/$13/$18/$1A`
+and on an invalid BPB guesses the format (`diskman.cpp:6736-6762`, `6786-6840`).
 
-`derived` We accept `all sectors` and read the rest of the header rather than requiring it: the DD/HD byte is
-the medium's density (Hatari does not check it — its `$0A` check is the starting track, which is easy to
-misread), and a `.dim` whose starting track is above 0 loads with the tracks below it **absent rather than
-blank**, flagged `geometry: partial`, the same reading `.msa` gets. Hatari refuses that file; the divergence is
-ours on purpose and is recorded here, because a partial image is representable and a refusal would be a
-capability the format has and we do not. `used sectors` is the case that genuinely needs the FAT walked to be
-expanded; it is refused with that reason named (§6) and a follow-up ticket rather than an invented expansion.
+> **Ruling 2026-12-16 (#359):** the owner ruled *"derive geometry from the body/BPB like Hatari/Steem -
+> again we want compatibility"*. The header is **validated, not geometry**: magic `$4242` and `$03 == 0`
+> are required, `$0A` no longer refuses, and sides/spt/first/last/`$0D` are ignored. The 32 bytes are
+> stripped and trailing body bytes are never silently dropped.
+
+`derived` The body's geometry, in the oracles' order:
+
+1. a **valid exact BPB** at the body's `$0B` (bytes/sector 512), `$13` (16-bit total sectors equal to
+   `body.Length / 512`), `$18` (spt with a layout row), `$1A` (heads 1..2): those are the geometry
+   (72 × 2 × 10 for a 720 KB body whose BPB says 10 spt, tracks = total ÷ (spt × heads));
+2. otherwise the **`.st` size table** (`DiskImageLoader.LookupSize(body.Length)`);
+3. otherwise **Steem's guess**: `total = body.Length / 512`, `sides = total < 1100 ? 1 : 2`, search
+   `t = 75..85` and `s = 8..13` for `(t + 1) × s × sides == total` (spt = s, tracks = total ÷ s ÷ sides);
+4. otherwise a **named refusal** ("matches no BPB row, no size-table row and no Steem guess").
+
+Tracks are laid down synthetically from track 0 with the row for `spt` (HD when `spt >= 18`); site offsets
+are `32 + (track × sides + side) × spt × 512 + (sector − 1) × 512`. `geometry: declared` stays the row's
+value; `partial` no longer exists for `.dim`. `used sectors` is refused with its reason (§6), and an extra-track
+body is flagged like any other container.
+
+`read` The measured shapes (2026-12-16): a header saying 1 side over a full 737 280-byte two-sided body loads
+`80 × 2 × 9` with every payload (Hatari and Steem agree); a header saying 9 spt over a body BPB saying 10
+loads `72 × 2 × 10`; a 78-track single-sided body with a garbage BPB loads `78 × 1 × 9` from track 0 (Steem's
+guess; Hatari refuses it at `$0A` — a recorded divergence accepted in Steem's direction).
 
 ### 5.4 `.stx` — Pasti, track by track
 
@@ -257,17 +285,19 @@ catalogue's (#61), arriving with the file's record if it arrives at all.
 | `"PK"` / `"7z"` (a wrapper) | a zip is a host concern, not a medium; refused by name, not by accident |
 | a `.st` whose size matches no row of §3.1 | the geometry is a guess the table cannot make |
 | an `.msa` whose run overruns the track, or which ends before every track declared | silent zeros would be the alternative |
-| a `.msa`/`.dim` whose declared geometry overruns the file | the same, one level up |
+| an `.msa` whose declared geometry overruns the file | the same, one level up |
+| a `.dim` whose body matches no BPB row, no size-table row and no Steem guess | the body is the geometry authority (ruled 2026-12-16, §5.3) and cannot be laid down |
 | a `.dim` with the `used sectors` byte set | it needs the FAT walked; refused with that reason |
 | a `.stx`/`.stt` whose track block runs past its record, whose track length is zero, or whose sector count is 0 with no track image | nothing to lay down, or a truncated record |
 | a `.stx` sector-only track whose descriptors repeat a sector ID | the synthetic layout has one slot per sector number and cannot carry two descriptors with the same ID; an image-track duplicate is representable and kept distinct (#344, 2026-12-15) |
 
 `derived` **Flagged, never refused**: bad CRC, RNF, duplicate IDs on a track image, non-512 sector sizes, deleted DAMs, a long
 track (6 283), extra tracks (82/83), unknown bytes in a track image, a BPB that disagrees with the medium, an
-extension that disagrees with the magic, and a **partial image** (a `.msa`/`.dim` whose first track is above 0)
-as `geometry: partial`. A `used sectors` `.dim` is the exception above because it cannot be represented, not
-because it is unusual. The sector-only duplicate refusal (2026-12-15) is the same test applied to a layout
-with one slot per sector number, not a reversal of the duplicate-ID ruling for track images.
+extension that disagrees with the magic, and a **partial image** (a `.msa` whose first track is above 0)
+as `geometry: partial` — not `.dim`, whose header is validated and not geometry since 2026-12-16 (§5.3). A
+`used sectors` `.dim` is the exception above because it cannot be represented, not because it is unusual. The
+sector-only duplicate refusal (2026-12-15) is the same test applied to a layout with one slot per sector number,
+not a reversal of the duplicate-ID ruling for track images.
 
 `derived` The test of this rule is the corpus: every protection class in the study's §7.1 is *representable*,
 so a refusal on one would refuse the titles this map exists to read. Hatari's `.st` reader validates nothing at
@@ -377,6 +407,7 @@ the reader. Everything else the loader touches already exists: `DiskMedia`, `Tra
 | a fuzzy-sector title reads identically five times, i.e. the mixer is not mixing | §7 — the mask's home, or the drive's read |
 | a `.stx` with a track image but no sector descriptors is met | §5.4 — the layout for a track whose sectors are unnamed |
 | a `.dim` with `used sectors` appears in the ladder | §6 — the refusal becomes a FAT walk |
+| a `.dim` body whose valid BPB disagrees with the `.st` size table and the ladder needs the size instead | §5.3 — the BPB-before-size order (ruled 2026-12-16) is revisited |
 
 ## 13. Measured against the real images (2026-11-29, #123)
 
