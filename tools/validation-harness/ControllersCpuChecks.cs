@@ -110,17 +110,14 @@ internal static class ControllersCpuChecks
         w.Write(1_000, Kbd, 0x1500);                     // control ← $15 (÷16, 8N1, RIE clear)
         w.Write(2_000, Kbd + 2, 0x1C00);                 // high byte $1C is the data byte (query the clock)
         long refLoad = 2_000 + (2 * Char16);             // ÷16 both ways: 20 480 + 20 480
-        long oursLoad = 2_000 + Char + Char16;           // ours: CPU→IKBD fixed 40 960, IKBD→ST 10 240
         var early = w.Read(refLoad - 500, Kbd, bytes: true);
         var loaded = w.Read(refLoad + 500, Kbd, bytes: true);
-        var oursAt = w.Read(oursLoad + 500, Kbd, bytes: true);
-        w.RunTo(oursLoad + 1_000);
+        w.RunTo(refLoad + 1_000);
 
         Check((ByteOf(w, early) & 0x01) == 0 && (ByteOf(w, loaded) & 0x01) != 0,
             "a word write at $FFFC00 programs the ACIA from its high byte — $15 is ÷16 and the first reply loads at +2×10 240",
-            $"status ${ByteOf(w, early):x2} at {refLoad - 500}, ${ByteOf(w, loaded):x2} at {refLoad + 500}; " +
-            $"ours loads it at {oursLoad} (status ${ByteOf(w, oursAt):x2} there) — Controllers.Transmit hardcodes its 40 960-tick CharacterTicks, " +
-            "so the CPU→IKBD direction ignores the programmed divisor (Hatari/Steem pace both directions at the ACIA's rate)");
+            $"status ${ByteOf(w, early):x2} at {refLoad - 500}, ${ByteOf(w, loaded):x2} at {refLoad + 500} — " +
+            "the programmed divisor paces both directions at 10 240 ticks a character (Hatari/Steem agree)");
 
         var wWord = new Board();
         wWord.Write(1_000, Kbd, 0x1600);                 // ÷64, 8N1, RIE clear (word write)
@@ -213,11 +210,11 @@ internal static class ControllersCpuChecks
             $"status ${ByteOf(b, now):x2} at the write +1 (bit1=0)");
         Check((ByteOf(b, oneBit) & 0x02) != 0,
             "TDRE returns after one bit time, when TDR moves to the shift register (6850 datasheet; Hatari's ACIA_Clock_TX calls ACIA_Prepare_TX one bit clock after the write)",
-            $"status ${ByteOf(b, oneBit):x2} at write + {Bit64 + 1_500} (ours holds TDRE low for a full 10-bit character: bit1={(ByteOf(b, oneBit) >> 1) & 1})");
+            $"status ${ByteOf(b, oneBit):x2} at write + {Bit64 + 1_500} — bit1={(ByteOf(b, oneBit) >> 1) & 1}, one 4 096-tick bit after the write");
         Check((ByteOf(b, endOfChar) & 0x02) != 0,
             "and at the end of the character TDRE is set in either model",
             $"status ${ByteOf(b, endOfChar):x2} at write + {Char + 500}");
-        Note("A-TDRE", "TDRE return: ours and Steem's C1 timing hold it for a whole 10-bit character (Steem non-C1 uses 9 bits); Hatari sets it at the first bit clock (<=1 bit, datasheet 'within 1-bit time')");
+        Note("A-TDRE", "TDRE return: ours and Hatari set it at the first bit clock (within 1-bit time, datasheet); Steem holds it for a whole character (its non-C1 path uses 9 bits) — split vs Steem");
 
         var m = new Board();
         m.Write(1_000, Midi, 0x15, bytes: true);         // ÷16, 8N1, RIE clear
@@ -228,9 +225,9 @@ internal static class ControllersCpuChecks
         m.RunTo(2_000 + Char16 + 1_000);
         Check((ByteOf(m, mNow) & 0x02) == 0 && (ByteOf(m, mBit) & 0x02) != 0 && (ByteOf(m, mEnd) & 0x02) != 0,
             "the MIDI ACIA at ÷16 is expected to return TDRE after one bit too (character 10 240 ticks; bit 1 024)",
-            $"status ${ByteOf(m, mNow):x2} now, ${ByteOf(m, mBit):x2} at +{Bit16 + 1_500}, ${ByteOf(m, mEnd):x2} at +{Char16 + 500} " +
-            "(Hatari leaves the MIDI ACIA's Set_Timers unassigned in acia.c; Steem's ACIAClockToHBLS assumes 9 bits per byte)");
-        Note("A-MIDI", "MIDI ACIA: ours runs the same class with a 10-bit ÷16 character; Hatari's MIDI timer callbacks are commented out; Steem times 9 bits");
+            $"status ${ByteOf(m, mNow):x2} now, ${ByteOf(m, mBit):x2} at +{Bit16 + 1_500}, ${ByteOf(m, mEnd):x2} at +{Char16 + 500} — one 1 024-tick bit; " +
+            "Hatari leaves the MIDI ACIA's Set_Timers unassigned in acia.c, Steem's ACIAClockToHBLS assumes 9 bits per byte");
+        Note("A-MIDI", "MIDI ACIA: ours returns TDRE at the 1 024-tick bit clock like the keyboard's part; Hatari's MIDI timer callbacks are commented out; Steem times 9 bits");
 
         // The divisor reaches the wire in both directions: the reset greeting's instant.
         var k64 = new Board();
@@ -245,38 +242,35 @@ internal static class ControllersCpuChecks
         var k16 = new Board();
         k16.Write(1_000, Kbd, 0x15, bytes: true);         // ÷16
         SendSequence(k16, 2_000, Kbd, Char16, 0x80, 0x01);
-        long g16 = 2_000 + (3 * Char16) + Window;         // reference: both directions at ÷16
-        long g16Ours = 2_000 + Char16 + Char + Window + Char16;  // ours: $01 delivery at 40 960, reply at 10 240
+        long g16 = 2_000 + (3 * Char16) + Window;         // both directions at ÷16
         var k16Before = k16.Read(g16 - 500, Kbd, bytes: true);
         var k16At = k16.Read(g16 + 500, Kbd, bytes: true);
         var k16Byte = k16.Read(g16 + 600, Kbd + 2, bytes: true);
-        var k16Ours = k16.Read(g16Ours + 500, Kbd, bytes: true);
-        k16.RunTo(g16Ours + 1_000);
+        k16.RunTo(g16 + 1_000);
 
         Check((ByteOf(k64, k64Before) & 0x01) == 0 && (ByteOf(k64, k64At) & 0x01) != 0 && ByteOf(k64, k64Byte) == 0xF1
               && (ByteOf(k16, k16Before) & 0x01) == 0 && (ByteOf(k16, k16At) & 0x01) != 0 && ByteOf(k16, k16Byte) == 0xF1,
             "the programmed divisor paces both directions: $F1 loads at charge+window+character, 40 960 ticks apart (÷64) or 10 240 (÷16)",
             $"÷64: status ${ByteOf(k64, k64Before):x2} at {g64 - 500}, ${ByteOf(k64, k64At):x2} and ${ByteOf(k64, k64Byte):x2} at {g64 + 500}; " +
-            $"÷16: status ${ByteOf(k16, k16Before):x2} at {g16 - 500}, ${ByteOf(k16, k16At):x2} and ${ByteOf(k16, k16Byte):x2} at {g16 + 500} " +
-            $"(ours loads the greeting at {g16Ours}, status ${ByteOf(k16, k16Ours):x2}: its CPU→IKBD character is still 40 960)");
-        Note("A-DIVISOR-TX", "keyboard TX direction: Controllers.Transmit uses its own 40 960-tick CharacterTicks instead of the ACIA's divisor, so a ÷16/÷1 keyboard link still carries CPU→IKBD at ÷64; Hatari and Steem time both directions from the control register's divide field");
+            $"÷16: status ${ByteOf(k16, k16Before):x2} at {g16 - 500}, ${ByteOf(k16, k16At):x2} and ${ByteOf(k16, k16Byte):x2} at {g16 + 500} — " +
+            "the ACIA's programmed divisor paces CPU→IKBD and IKBD→ST alike");
+        Note("A-DIVISOR-TX", "keyboard TX pacing: ours paces both directions at the ACIA's programmed divisor (40 960 at ÷64, 10 240 at ÷16, 640 at ÷1, 8N1), agreeing with Hatari and Steem");
 
         // Word-select field: 7E2 is 1 start + 7 data + 1 parity + 2 stop = 11 bits (Hatari's ACIA_Serial_Params[0]).
         const long Char11 = 11 * 64 * 64;                 // 45 056 ticks at ÷64
         var ws = new Board();
         ws.Write(1_000, Kbd, 0x02, bytes: true);          // ÷64, 7E2 (WS=0)
         SendSequence(ws, 2_000, Kbd, Char11, 0x80, 0x01);
-        long gWsRef = 2_000 + (2 * Char11) + Window + Char11;   // reference greeting load
-        long gWsOurs = 2_000 + (1 * Char11) + Char + Window + Char; // $01 write at 2 000+Char11, then our 10-bit legs
+        long gWsRef = 2_000 + (2 * Char11) + Window + Char11;   // the 11-bit greeting load
         var wsRefBefore = ws.Read(gWsRef - 500, Kbd, bytes: true);
         var wsRefAt = ws.Read(gWsRef + 500, Kbd, bytes: true);
         ws.RunTo(gWsRef + 1_000);
 
         Check((ByteOf(ws, wsRefBefore) & 0x01) == 0,
             "with 7E2 programmed a character is 11 bits: nothing loads one tick before the 11-bit greeting instant",
-            $"status ${ByteOf(ws, wsRefBefore):x2} at {gWsRef - 500} (reference says clear; ours loaded at {gWsOurs}, 4 096 ticks too early for 7E2 — " +
-            $"ours ignores the word-select field and always uses 10 bits), status ${ByteOf(ws, wsRefAt):x2} at {gWsRef + 500}");
-        Note("A-WORDSEL", "word-select length: Hatari models 7/8 data bits, parity and 1/2 stop (ACIA_Serial_Params); ours is fixed 10 bits; Steem assumes 9 bits per byte");
+            $"status ${ByteOf(ws, wsRefBefore):x2} at {gWsRef - 500}, ${ByteOf(ws, wsRefAt):x2} at {gWsRef + 500} — " +
+            "both directions use the 11-bit frame (45 056 ticks at ÷64; Hatari ACIA_Serial_Params, Steem assumes 9-bit bytes)");
+        Note("A-WORDSEL", "word-select length: ours follows Hatari's ACIA_Serial_Params table (7/8 data bits, parity, 1/2 stop: 7E2 is 11 bits); Steem assumes 9 bits per byte — split vs Steem");
 
         // TDR overwrite: a second write while TDRE is clear replaces the byte in TDR (Hatari ACIA_Write_TDR; Steem's replace window).
         var over = new Board();
@@ -288,8 +282,7 @@ internal static class ControllersCpuChecks
         over.RunTo(ifBoth + 1_000);
         Check((ByteOf(over, overAt) & 0x01) == 0,
             "a data write while TDRE is clear overwrites TDR: only $01 reaches the IKBD, so no reset and no $F1",
-            $"status ${ByteOf(over, overAt):x2} at {ifBoth + 500} (ours delivers both bytes: Acia6850.WriteTransmit ignores TDRE and schedules $80 and $01 separately, so the IKBD resets and $F1 loads here; " +
-            "Hatari's TDR is overwritten before the next bit clock, Steem replaces a byte inside ACIA_CYCLES_NEEDED_TO_START_TX)");
+            $"status ${ByteOf(over, overAt):x2} at {ifBoth + 500} — only $01 reaches the IKBD (Hatari's TDR is overwritten before the next bit clock, Steem replaces a byte inside ACIA_CYCLES_NEEDED_TO_START_TX)");
     }
 
     // ============================================================================================

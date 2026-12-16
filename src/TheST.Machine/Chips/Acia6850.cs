@@ -37,12 +37,17 @@ public interface IAciaSignals
 /// </para>
 ///
 /// <para>
-/// <b>The character is the unit of time.</b> Ten bits — start, eight data, stop — at 500 kHz divided by
-/// the control register's field: 640 ticks a bit at 32 MHz, so <b>40 960 ticks</b> on the keyboard link
-/// (÷64, 7 812.5 baud) and <b>10 240</b> on MIDI's (÷16, 31 250 baud). <c>TDRE</c> returns one
-/// character after a data write and the receive register loads one character after the peer starts;
-/// both are arithmetic on the instant (<c>(now − start) / characterTicks</c>), and the only wake the
-/// part holds is the instant a character completes. No bit cells, no per-byte wake: K3 stays open
+/// <b>The character is the unit of time, and its length is the word-select frame.</b> Start, data,
+/// parity (where the field selects one) and stop bits are added from the control register's bits 4–2
+/// — Hatari's <c>ACIA_Serial_Params</c> (<c>acia.c:198-207</c>) — at 500 kHz divided by the control
+/// register's field: 640 ticks a bit at 32 MHz, so <b>40 960 ticks</b> for an eight-data-bit, no-parity,
+/// one-stop character on the keyboard link (÷64, 7 812.5 baud) and <b>10 240</b> on MIDI's (÷16,
+/// 31 250 baud); a 7E2 frame is eleven bits, 45 056 ticks at ÷64. <b><c>TDRE</c> returns one bit time
+/// after a data write</b> (the datasheet's "within 1-bit time"): the byte waits in TDR, a second write
+/// replaces it in place while the bit clock is running, and the bit clock's first tick commits it to the
+/// shift register (<see cref="CommitPending"/>). The receive register loads one character after the
+/// peer starts; both are arithmetic on the instant, and the only wakes the part holds are the pending
+/// byte's bit clock and the instant a character completes. No bit cells, no per-byte wake: K3 stays open
 /// (<c>design/emulator-limitations.md</c> §7).
 /// </para>
 ///
@@ -96,10 +101,11 @@ public sealed class Acia6850 : Chip
     /// </summary>
     public const int TicksPerBitAtDiv1 = 64;
 
-    /// <summary>Ten bits: a start, eight data, a stop.</summary>
+    /// <summary>Start, eight data, one stop — the default frame's ten bits (the word-select field adds or removes parity and a stop).</summary>
     public const int BitsPerCharacter = 10;
 
     readonly Channel _receive;
+    readonly Channel _transmit;
     readonly IAciaSignals? _signals;
 
     // ---- the part's state ---------------------------------------------------------------------
@@ -114,14 +120,23 @@ public sealed class Acia6850 : Chip
 
     int _divisor;
 
-    bool _written;
-    long _writtenAt;
+    /// <summary>
+    /// The pending-TDR slot: a byte written while <c>TDRE</c> is clear waits here until the bit
+    /// clock's first tick moves it to the shift register (datasheet "within 1-bit time"; Hatari's
+    /// <c>ACIA_Write_TDR</c>/<c>ACIA_Prepare_TX</c> at <c>acia.c:895-922</c>). A second write replaces
+    /// the byte in place, keeping the deadline and the original write instant.
+    /// </summary>
+    bool _pending;
+    byte _pendingByte;
+    long _pendingOrigin;
+    long _pendingAt;
 
     bool _receiving;
     byte _incoming;
     long _loadAt;
 
     long _receiveSeq = long.MinValue;
+    long _transmitSeq = long.MinValue;
     bool _offerReady;
     byte _offer;
     long _offerAt;
@@ -142,10 +157,11 @@ public sealed class Acia6850 : Chip
     /// <summary>Characters the peer started while one was still arriving — two bits on one line at once.</summary>
     public long Collisions { get; private set; }
 
-    public Acia6850(Engine engine, int id, string name, Channel receive, IAciaSignals? signals)
+    public Acia6850(Engine engine, int id, string name, Channel receive, Channel transmit, IAciaSignals? signals)
         : base(engine, id, name)
     {
         _receive = receive;
+        _transmit = transmit;
         _signals = signals;
     }
 
@@ -160,8 +176,29 @@ public sealed class Acia6850 : Chip
     /// <summary>1, 16 or 64 — 0 while unprogrammed.</summary>
     public int Divisor => _divisor;
 
-    /// <summary>Ticks in one character at the programmed divisor; 0 while unprogrammed.</summary>
-    public long CharacterTicks => (long)_divisor * BitsPerCharacter * TicksPerBitAtDiv1;
+    /// <summary>Ticks in one bit at the programmed divisor; 0 while unprogrammed.</summary>
+    public long BitTicks => (long)_divisor * TicksPerBitAtDiv1;
+
+    /// <summary>
+    /// The frame's bit count from the word-select field (control bits 4–2), one start bit plus the
+    /// data, parity and stop bits — the table of Hatari's <c>ACIA_Serial_Params</c> (<c>acia.c:198-207</c>):
+    /// WS 0/1 = 7 data + parity + 2 stop, WS 2/3 = 7 data + parity + 1 stop, WS 4 = 8 data + 2 stop,
+    /// WS 5 = 8 data + 1 stop, WS 6/7 = 8 data + parity + 1 stop.
+    /// </summary>
+    public int FrameBits
+    {
+        get
+        {
+            int wordSelect = (_control >> 2) & 0x07;
+            int data = wordSelect < 4 ? 7 : 8;
+            int parity = wordSelect is 0 or 1 or 2 or 3 or 6 or 7 ? 1 : 0;
+            int stop = wordSelect is 0 or 1 or 4 ? 2 : 1;
+            return 1 + data + parity + stop;
+        }
+    }
+
+    /// <summary>Ticks in one character at the programmed divisor and word-select frame; 0 while unprogrammed.</summary>
+    public long CharacterTicks => (long)_divisor * FrameBits * TicksPerBitAtDiv1;
 
     /// <summary>The receive register's contents — the last word it loaded.</summary>
     public byte Received => _rx;
@@ -277,9 +314,12 @@ public sealed class Acia6850 : Chip
         return status;
     }
 
-    /// <summary><c>TDRE</c>: no write since the master reset, or one character has passed since it.</summary>
+    /// <summary>
+    /// <c>TDRE</c>: nothing has been written since the master reset and nothing waits in TDR, or the
+    /// bit clock has reached the pending byte's deadline (the TDR→TSR transfer).
+    /// </summary>
     public bool TransmitterEmpty(long instant) =>
-        !_written || instant - _writtenAt >= CharacterTicks;
+        !_pending || instant >= _pendingAt;
 
     void WriteControl(byte value, long instant)
     {
@@ -294,7 +334,7 @@ public sealed class Acia6850 : Chip
             _full = false;
             _overrun = false;
             _receiving = false;
-            _written = false;
+            _pending = false;
             _programmed = false;
             _divisor = 0;
             UpdateIrq(instant);
@@ -313,6 +353,11 @@ public sealed class Acia6850 : Chip
         UpdateIrq(instant);
     }
 
+    /// <summary>
+    /// $TDR — the byte waits in the pending slot until the next bit clock rather than leaving at the
+    /// write's instant. A write while <c>TDRE</c> is clear replaces the byte in place (the deadline and
+    /// the origin stay: the bit timer is free-running) — Hatari's <c>ACIA_Write_TDR</c>.
+    /// </summary>
     void WriteTransmit(byte value, long instant)
     {
         if (!_programmed)
@@ -321,9 +366,36 @@ public sealed class Acia6850 : Chip
             return;
         }
 
-        _written = true;
-        _writtenAt = instant;
-        _signals?.Transmit(value, instant);
+        if (_pending && instant < _pendingAt)
+        {
+            _pendingByte = value;
+            UpdateIrq(instant);
+            return;
+        }
+
+        if (_pending)
+        {
+            CommitPending(_pendingAt);
+        }
+
+        _pending = true;
+        _pendingByte = value;
+        _pendingOrigin = instant;
+        _pendingAt = instant + BitTicks;
+        Write(instant, _transmit, 0xFFFF, value);   // wake this part's coroutine at the bit clock
+        UpdateIrq(instant);
+    }
+
+    /// <summary>
+    /// The bit clock's first tick: TDR moves to the shift register, <c>TDRE</c> sets, and the byte
+    /// reaches the peer dated at the original write instant (the peer's own character time starts
+    /// there, so an 8N1 byte arrives one character after the write and a 7E2 byte one 11-bit frame
+    /// after it). Hatari's <c>ACIA_Prepare_TX</c>.
+    /// </summary>
+    void CommitPending(long instant)
+    {
+        _pending = false;
+        _signals?.Transmit(_pendingByte, _pendingOrigin);
         UpdateIrq(instant);
     }
 
@@ -367,6 +439,8 @@ public sealed class Acia6850 : Chip
     {
         while (true)
         {
+            DrainTransmit();
+
             if (TakeOffer())
             {
                 StartCharacter();
@@ -379,7 +453,44 @@ public sealed class Acia6850 : Chip
                 continue;
             }
 
-            await WaitFor(_receiving ? _loadAt : long.MaxValue, _receive, _receiveSeq);
+            if (_pending && Clock >= _pendingAt)
+            {
+                CommitPending(Clock);
+                continue;
+            }
+
+            long wake = long.MaxValue;
+            if (_receiving && _loadAt < wake)
+            {
+                wake = _loadAt;
+            }
+
+            if (_pending && _pendingAt < wake)
+            {
+                wake = _pendingAt;
+            }
+
+            await WaitFor(wake, _receive, _receiveSeq, _transmit, _transmitSeq, default, 0, default, 0);
+        }
+    }
+
+    /// <summary>
+    /// Consumes the TDR-write markers: they are the wake cause for a byte whose deadline is a date the
+    /// part armed only after seeing the write (<c>engine-seams.md</c>). The state was stored by the
+    /// register access itself, so the record only advances the cursor.
+    /// </summary>
+    void DrainTransmit()
+    {
+        ValueLog log = Engine.Log(_transmit);
+        for (int index = 0; index < log.Count; index++)
+        {
+            Record record = log[index];
+            if (record.Seq <= _transmitSeq || record.Instant > Clock)
+            {
+                continue;
+            }
+
+            _transmitSeq = record.Seq;
         }
     }
 

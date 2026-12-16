@@ -12,16 +12,20 @@
 // instance (`Addressing` below is the eight-address walk). Nothing here reads a stub's flat file, so
 // the two instances cannot hide behind one another.
 //
-// **The expected instants are the design's arithmetic, written as literals**: ten bits × 64 ticks a
-// bit at ÷1, so 40 960 ticks a character at ÷64 and 10 240 at ÷16
-// (`research/standard-parts-implementation.md` §5.3). They are never taken from
-// `Acia6850.CharacterTicks`, because the helper is half of what this file tests.
+// **The expected instants are the design's arithmetic, written as literals**: one bit is 64 ticks at
+// ÷1 (640 at ÷64, 1 024 at ÷16), and an eight-data-bit, no-parity, one-stop character is ten bits —
+// 40 960 ticks at ÷64, 10 240 at ÷16; a 7E2 frame (word-select 0) is eleven bits (45 056 at ÷64)
+// (`research/standard-parts-implementation.md` §5.3; `hatari/src/acia.c:198-207`). They are never
+// taken from `Acia6850.CharacterTicks`, because the helper is half of what this file tests.
 //
 // Oracle comparison, as a reading and not a run: `hatari/src/acia.c` — the status bit constants
 // (`ACIA_SR_BIT_*`, lines 159–166), the control field's four states (`ACIA_CR_COUNTER_DIVIDE`), the
-// level's causes (`ACIA_UpdateIRQ`: `RIE` and `RDRF`/`DCD`/overrun), `CTS` inhibiting `TDRE` only
-// when high (`ACIA_Read_SR`), and the master reset's cleared state (`ACIA_MasterReset`: `TDRE` set,
-// receiver idle, overrun clear, `IRQ` high). One deliberate divergence, stated in
+// word-select frame table (`ACIA_Serial_Params`, lines 198–207), the transmitter's TDR→TSR transfer at
+// the bit clock (`ACIA_Write_TDR`/`ACIA_Prepare_TX`, lines 895–922: TDRE clears on the write and
+// returns when the bit clock moves the byte; a second write replaces TDR in place), the level's causes
+// (`ACIA_UpdateIRQ`: `RIE` and `RDRF`/`DCD`/overrun), `CTS` inhibiting `TDRE` only when high
+// (`ACIA_Read_SR`), and the master reset's cleared state (`ACIA_MasterReset`: `TDRE` set, receiver
+// idle, overrun clear, `IRQ` high). One deliberate divergence, stated in
 // `Acia6850.CompleteCharacter`: Hatari latches the overrun and only *shows* `OVRN` when the data
 // register is read; this model sets the bit at the instant the word is lost, which is the
 // datasheet's sentence — "an overrun error occurs when a received word is due to be transferred to
@@ -36,11 +40,17 @@ namespace TheST.Harness;
 
 internal static class AciaChecks
 {
-    /// <summary>One character at ÷64: 10 bits × 64 ticks a bit at 500 kHz ÷ 64 (design §2).</summary>
+    /// <summary>One character at ÷64 for 8N1: 10 bits × 64 ticks a bit at 500 kHz ÷ 64 (design §2).</summary>
     const long CharacterDiv64 = 40_960;
 
-    /// <summary>One character at ÷16: 10 bits × 64 ticks a bit at 500 kHz ÷ 16 (design §5.3).</summary>
+    /// <summary>One character at ÷16 for 8N1: 10 bits × 64 ticks a bit at 500 kHz ÷ 16 (design §5.3).</summary>
     const long CharacterDiv16 = 10_240;
+
+    /// <summary>One bit at ÷64: 64 ticks a bit × 64, the bit clock that moves TDR to TSR.</summary>
+    const long BitDiv64 = 4_096;
+
+    /// <summary>One bit at ÷16: 64 ticks a bit × 16, the bit clock that moves TDR to TSR.</summary>
+    const long BitDiv16 = 1_024;
 
     /// <summary>EmuTOS's second control write: <c>RIE | RLTID | DIV64 | D8N1S</c>.</summary>
     const byte EmuTosControl = 0x96;
@@ -112,12 +122,12 @@ internal static class AciaChecks
     }
 
     // =========================================================================================
-    // 2. The transmitter — TDRE returns one character after a write, computed, never stored.
+    // 2. The transmitter — TDRE clears on the write and returns one bit time later, at the bit clock.
     // =========================================================================================
     static void TheTransmitter()
     {
         Console.WriteLine();
-        Console.WriteLine("The transmitter — TDRE clears on the write and returns one character later");
+        Console.WriteLine("The transmitter — TDRE clears on the write and returns one bit later, when TDR moves to TSR");
 
         var bench = new Bench();
         long write = 4_000;
@@ -125,36 +135,80 @@ internal static class AciaChecks
         bench.Write(0x02, 0x80, write);              // the first byte of the reset command
 
         int immediate = bench.Read(0x00, write);
-        int justBefore = bench.Read(0x01, write + CharacterDiv64 - 1);
-        int exactly = bench.Read(0x00, write + CharacterDiv64);
-        int late = bench.Read(0x01, write + 100_000);
+        int justBefore = bench.Read(0x01, write + BitDiv64 - 1);
+        int exactly = bench.Read(0x00, write + BitDiv64);
 
         Check((immediate & 0x02) == 0,
             "TDRE is clear immediately after the data write",
             $"status ${immediate:x2} at the write's own instant {write} — TDRE bit 1 is 0");
         Check((justBefore & 0x02) == 0,
-            "and stays clear one tick before the character ends",
-            $"status ${justBefore:x2} at {write + CharacterDiv64 - 1} — one tick early");
+            "and stays clear one tick before the bit clock",
+            $"status ${justBefore:x2} at {write + BitDiv64 - 1} — one tick before the bit clock");
         Check((exactly & 0x02) != 0,
-            "and is set at write + 40 960",
-            $"status ${exactly:x2} at {write + CharacterDiv64} — TDRE bit 1 is 1");
-        Check((late & 0x02) != 0,
-            "a late poll reads it set, because the bit is the arithmetic and not a latch",
-            $"status ${late:x2} at {write + 100_000}");
+            "and is set at write + 4 096 — one bit time, the TDR→TSR transfer (Hatari ACIA_Prepare_TX)",
+            $"status ${exactly:x2} at {write + BitDiv64} — TDRE bit 1 is 1");
 
         Check(bench.Peer.Transmits.Count == 1
               && bench.Peer.Transmits[0].Value == 0x80
               && bench.Peer.Transmits[0].Instant == write,
-            "the character reached the peer's RXD once, at the write's instant",
+            "the character reached the peer's RXD once, dated at the write's instant",
             bench.Peer.Transmits.Count == 0
                 ? "no transmit recorded"
                 : $"{bench.Peer.Transmits.Count} character(s), first ${bench.Peer.Transmits[0].Value:x2} at {bench.Peer.Transmits[0].Instant}");
 
         // The same row on the alias and the data register's odd byte: $FFFC03 is $FFFC02.
-        bench.Write(0x03, 0x01, write + CharacterDiv64);   // the second byte of the reset command
-        Check(bench.Peer.Transmits.Count == 2 && bench.Peer.Transmits[1].Value == 0x01,
+        long secondWrite = write + CharacterDiv64;
+        bench.Write(0x03, 0x01, secondWrite);   // the second byte of the reset command
+        bench.Run(secondWrite + BitDiv64 + 1);
+        Check(bench.Peer.Transmits.Count == 2
+              && bench.Peer.Transmits[1].Value == 0x01
+              && bench.Peer.Transmits[1].Instant == secondWrite,
             "the second byte goes through the data register's alias — $FFFC03 is $FFFC02",
-            $"{bench.Peer.Transmits.Count} character(s), last ${bench.Peer.Transmits[^1].Value:x2}");
+            $"{bench.Peer.Transmits.Count} character(s), last ${bench.Peer.Transmits[^1].Value:x2} at {bench.Peer.Transmits[^1].Instant}");
+
+        int late = bench.Read(0x01, write + 100_000);
+        Check((late & 0x02) != 0,
+            "a late poll reads it set, because the bit is the arithmetic and not a latch",
+            $"status ${late:x2} at {write + 100_000}");
+
+        // TDR overwrite: a write while TDRE is clear replaces the byte in place, the deadline and the
+        // original write instant stand — Hatari's ACIA_Write_TDR while the bit timer runs.
+        var over = new Bench();
+        long overWrite = 12_000;
+        over.Write(0x00, EmuTosControl, overWrite - 100);
+        over.Write(0x02, 0x80, overWrite);
+        over.Write(0x02, 0x01, overWrite + 1);
+        int overNow = over.Read(0x00, overWrite + 2);
+        over.Run(overWrite + BitDiv64 + 1);
+        int overAfter = over.Read(0x00, overWrite + BitDiv64);
+
+        Check((overNow & 0x02) == 0 && (overAfter & 0x02) != 0
+              && over.Peer.Transmits.Count == 1
+              && over.Peer.Transmits[0].Value == 0x01
+              && over.Peer.Transmits[0].Instant == overWrite,
+            "a second write while TDRE is clear overwrites TDR: only $01 reaches the peer, at the first write's deadline",
+            $"status ${overNow:x2} at +2, ${overAfter:x2} at +{BitDiv64}; {over.Peer.Transmits.Count} transmit(s), value ${(over.Peer.Transmits.Count > 0 ? over.Peer.Transmits[0].Value : 0):x2} at {(over.Peer.Transmits.Count > 0 ? over.Peer.Transmits[0].Instant : -1)}");
+
+        // Word-select 0 is 7E2: start + 7 data + parity + 2 stop = 11 bits = 45 056 ticks at ÷64; the
+        // receive load follows the same frame (CharacterTicks is shared).
+        const long Frame11Div64 = 45_056;
+        var wide = new Bench();
+        long wideWrite = 20_000;
+        wide.Write(0x00, 0x02, wideWrite - 100);            // ÷64, 7E2 (WS = 0)
+        wide.Write(0x02, 0x55, wideWrite);
+        Check(wide.Keyboard.CharacterTicks == Frame11Div64,
+            "with 7E2 programmed (word-select 0) a character is eleven bits — 45 056 ticks at ÷64",
+            $"CharacterTicks={wide.Keyboard.CharacterTicks} — expected {Frame11Div64}");
+        int wideImmediate = wide.Read(0x00, wideWrite);
+        int wideBit = wide.Read(0x00, wideWrite + BitDiv64);
+        wide.Offer(0x1D, wideWrite + 10_000);
+        int wideBefore = wide.Read(0x00, wideWrite + 10_000 + Frame11Div64 - 1);
+        wide.Run(wideWrite + 10_000 + Frame11Div64);
+        int wideAt = wide.Read(0x00, wideWrite + 10_000 + Frame11Div64);
+        Check((wideImmediate & 0x02) == 0 && (wideBit & 0x02) != 0
+              && (wideBefore & 0x01) == 0 && (wideAt & 0x01) != 0,
+            "7E2's bit clock is still 4 096 and its receive load lands 45 056 ticks after the offer",
+            $"status ${wideImmediate:x2} at the write, ${wideBit:x2} at +{BitDiv64}; receive status ${wideBefore:x2} one tick before +{Frame11Div64}, ${wideAt:x2} at it");
     }
 
     // =========================================================================================
@@ -314,12 +368,12 @@ internal static class AciaChecks
     }
 
     // =========================================================================================
-    // 6. The divisor field — the same class at ÷16 is a 10 240-tick character, and $03 ÷1.
+    // 6. The divisor field — the same class at ÷16 has a 1 024-tick bit and a 10 240-tick character.
     // =========================================================================================
     static void TheDivisorArithmetic()
     {
         Console.WriteLine();
-        Console.WriteLine("The divisor field — $15 is MIDI's ÷16, and a character is 10 240 ticks");
+        Console.WriteLine("The divisor field — $15 is MIDI's ÷16, one bit 1 024 and a character 10 240");
 
         var bench = new Bench();
         long write = 24_000;
@@ -327,8 +381,8 @@ internal static class AciaChecks
         bench.Write(0x06, 0x90, write);
 
         int immediate = bench.Read(0x04, write);
-        int justBefore = bench.Read(0x04, write + CharacterDiv16 - 1);
-        int exactly = bench.Read(0x04, write + CharacterDiv16);
+        int justBefore = bench.Read(0x04, write + BitDiv16 - 1);
+        int exactly = bench.Read(0x04, write + BitDiv16);
 
         Check(bench.Midi.Divisor == 16 && bench.Midi.CharacterTicks == CharacterDiv16,
             "$15 programs ÷16, and the character is the design's 10 240 ticks",
@@ -337,13 +391,13 @@ internal static class AciaChecks
             "TDRE clears on the MIDI part's own write",
             $"status ${immediate:x2} at {write}");
         Check((justBefore & 0x02) == 0 && (exactly & 0x02) != 0,
-            "and returns at write + 10 240, not at the keyboard's 40 960",
-            $"status ${justBefore:x2} at {write + CharacterDiv16 - 1}, ${exactly:x2} at {write + CharacterDiv16}");
+            "and returns at write + 1 024 — one bit at ÷16, not the character's 10 240",
+            $"status ${justBefore:x2} at {write + BitDiv16 - 1}, ${exactly:x2} at {write + BitDiv16}");
 
         var one = new Bench();
-        one.Write(0x00, 0x00, 26_000);                   // field 00: ÷1
+        one.Write(0x00, 0x14, 26_000);                   // field 00: ÷1, word-select 5 (8N1)
         Check(one.Keyboard.Divisor == 1 && one.Keyboard.CharacterTicks == 640,
-            "field 00 is ÷1 — 640 ticks a character, the fourth state's neighbours all being divisors",
+            "field 00 with 8N1 is ÷1 — 640 ticks a character, the fourth state's neighbours all being divisors",
             $"divisor={one.Keyboard.Divisor}, CharacterTicks={one.Keyboard.CharacterTicks} — expected 1 and 640");
     }
 
@@ -430,9 +484,9 @@ internal static class AciaChecks
         {
             Peer = new Peer();
             Keyboard = new Acia6850(Engine, TheST.Machine.Machine.ControllersId, "U201 ACIA",
-                Channels.KeyboardAciaReceive, Peer);
+                Channels.KeyboardAciaReceive, Channels.KeyboardAciaTransmit, Peer);
             Midi = new Acia6850(Engine, TheST.Machine.Machine.ControllersId, "U200 MIDI ACIA",
-                Channels.MidiAciaReceive, null);
+                Channels.MidiAciaReceive, Channels.MidiAciaTransmit, null);
             Engine.Add(Keyboard);
             Engine.Add(Midi);
             Keyboard.Launch();

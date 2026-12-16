@@ -3,14 +3,18 @@
 // check-controllers — #146's keyboard on the wire, and #147's pointer, stick and port block.
 //
 // **The chip is in `Machine` since #149.** `Machine.Controllers` is `Controllers` — the two ACIAs, the
-// transposed firmware, the matrix — and the boot pair moved when it landed: a part with a 40 960-tick
-// transmitter makes EmuTOS's second `ikbd_writew($8001)` write spin a character, and the pair #149
-// reports is the transmitter's. Row 9 is the wiring row (the part is the member, and TDRE is held for
-// one character); the boot pair, quoted in the resolution comment, is the acceptance.
+// transposed firmware, the matrix — and the boot pair moved when it landed: a part whose TDRE is
+// held for a bit time makes EmuTOS's second `ikbd_writew($8001)` write spin, and the pair #149
+// reports is the transmitter's. Row 9 is the wiring row (the part is the member, and TDRE is held
+// until the bit clock moves TDR to TSR); the boot pair, quoted in the resolution comment, is the acceptance.
 //
-// **The expected instants are arithmetic, written as literals.** Ten bits × 640 ticks a bit at
-// ÷64 is 40 960 a character, in each direction: a byte the host writes reaches the IKBD one
-// character later (the ACIA's seam), and the IKBD's reply loads the ACIA one character after that.
+// **The expected instants are arithmetic, written as literals.** An eight-data-bit, no-parity,
+// one-stop character is ten bits × 640 ticks a bit ÷ 64 = 40 960 ticks, in each direction — the
+// wire's character time is the ACIA's programmed divisor (40 960 at ÷64, 10 240 at ÷16, 640 at ÷1)
+// and the word-select frame (`Acia6850.CharacterTicks`, Hatari's `ACIA_Serial_Params`). A byte the
+// host writes reaches the IKBD one character later (the ACIA's seam), and the IKBD's reply loads the
+// ACIA one character after that. TDRE returns one bit time after the write (4 096 ticks at ÷64),
+// when the bit clock moves TDR to the shift register.
 // A column is 44 µs = 1 408 ticks (`design/input-path.md` §5.2, derived, K1 open). Nothing here is
 // read back from the model's own constants.
 //
@@ -509,6 +513,7 @@ internal static class ControllersChecks
         machine.Controllers.Register(0x00, EmuTosControl, true, at);     // $96: ÷64, RIE
         machine.Controllers.Register(0x02, 0x01, true, at);              // a byte into the IKBD
         ushort inFlight = machine.Controllers.Register(0x00, 0x00, false, at);
+        ushort oneBit = machine.Controllers.Register(0x00, 0x00, false, at + 4_096);   // ÷64 bit clock: TDR→TSR
         ushort spent = machine.Controllers.Register(0x00, 0x00, false, at + Controllers.CharacterTicks);
 
         Check(machine.Controllers is Controllers
@@ -520,9 +525,9 @@ internal static class ControllersChecks
         Check(status == 0x02 && data == 0x00,
             "its reset state answers the datasheet's $02 / $00 — the two bytes the stub fabricated, now the part's own",
             $"$FFFC00 ${status:x2}, $FFFC02 ${data:x2} immediately after the master reset");
-        Check((inFlight & 0x02) == 0 && (spent & 0x02) != 0,
-            "a data write clears TDRE for one character — the stub answered $02 for ever, so #149's pair moves",
-            $"status ${inFlight:x2} at the write's own instant, ${spent:x2} at +{Controllers.CharacterTicks} ticks " +
+        Check((inFlight & 0x02) == 0 && (oneBit & 0x02) != 0 && (spent & 0x02) != 0,
+            "a data write clears TDRE for one bit time (4 096 ticks at ÷64) — the stub answered $02 for ever, so #149's pair moves",
+            $"status ${inFlight:x2} at the write's own instant, ${oneBit:x2} at +4 096 (the TDR→TSR bit clock), ${spent:x2} at +{Controllers.CharacterTicks} ticks " +
             "(the boot's second $80 $01 write now spins a character; the pair is quoted in the resolution comment)");
     }
 

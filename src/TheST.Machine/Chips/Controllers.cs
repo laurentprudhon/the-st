@@ -10,8 +10,9 @@ namespace TheST.Machine.Chips;
 /// <para>
 /// <b>The part is two ACIAs and a firmware.</b> <see cref="Keyboard"/> and <see cref="Midi"/> are two
 /// instances of <see cref="Acia6850"/>: the keyboard's <c>TXD</c> is the IKBD's <c>RXD</c> and its
-/// <c>IRQ</c> is the chip's own <see cref="Interrupt"/> (one character on the wire is
-/// <b>40 960 ticks</b> each way); MIDI's peer is nobody, which is the state of a machine with no MIDI
+/// <c>IRQ</c> is the chip's own <see cref="Interrupt"/>, and the keyboard link's character time is the
+/// ACIA's programmed divisor — <b>40 960 ticks at ÷64, 10 240 at ÷16, 640 at ÷1</b> (8N1), each way.
+/// MIDI's peer is nobody, which is the state of a machine with no MIDI
 /// cable in it. Behind the keyboard ACIA runs the IKBD's program, kept in the ROM's own shape: the RAM
 /// map's cells as fields with their addresses, the 120-cell matrix and its 120-byte table, the
 /// fifteen-column walk at <b>1 408 ticks</b> a column, the two buffers with their own drop rules, the
@@ -69,7 +70,11 @@ public sealed class Controllers : Chip, IAciaSignals
     // cycles at E = 1 MHz, so 1 408 ticks (design §5.2); the clock ticks once a second.
     // =========================================================================================
 
-    /// <summary>Ten bits at 640 ticks a bit, ÷64 — the keyboard link's character time.</summary>
+    /// <summary>
+    /// Ticks of a ÷64, 8N1 character at 640 ticks a bit — the keyboard link's nominal character time.
+    /// The wire's own time is <see cref="Acia6850.CharacterTicks"/>, which follows the programmed
+    /// divisor (40 960 at ÷64, 10 240 at ÷16, 640 at ÷1) and the word-select frame.
+    /// </summary>
     public const long CharacterTicks = 40_960;
 
     /// <summary>
@@ -330,6 +335,13 @@ public sealed class Controllers : Chip, IAciaSignals
     long _transmitAt;
     long _commandSeq = long.MinValue;
 
+    /// <summary>
+    /// The earliest instant the keyboard link can carry the next command byte: one character after
+    /// the last one this sink scheduled — the 6850's transmit shift register is busy for that long,
+    /// so a CPU write arriving earlier waits in TDR behind it (see <see cref="Transmit"/>).
+    /// </summary>
+    long _nextCommandAt = long.MinValue;
+
     // ---- the pin's own log (#214) ------------------------------------------------------------
     /// <summary>
     /// `/RESET`'s records, and the cursor over them: the fifth input of the wait below, because the
@@ -421,8 +433,8 @@ public sealed class Controllers : Chip, IAciaSignals
     {
         _pins = pins;
         _resetLog = engine.Log(Wires.Reset);
-        Keyboard = new Acia6850(engine, id, "U201 ACIA", Channels.KeyboardAciaReceive, this);
-        Midi = new Acia6850(engine, id + 1, "U200 MIDI ACIA", Channels.MidiAciaReceive, null);
+        Keyboard = new Acia6850(engine, id, "U201 ACIA", Channels.KeyboardAciaReceive, Channels.KeyboardAciaTransmit, this);
+        Midi = new Acia6850(engine, id + 1, "U200 MIDI ACIA", Channels.MidiAciaReceive, Channels.MidiAciaTransmit, null);
 
         for (int cell = 0; cell < Cells; cell++)
         {
@@ -677,13 +689,27 @@ public sealed class Controllers : Chip, IAciaSignals
 
     /// <summary>
     /// The part's <c>TXD</c>: a command byte the host wrote to <c>$FFFC02</c>. It reaches the IKBD's
-    /// <c>RXD</c> one character later — the ACIA calls this at the write's instant and the character
-    /// takes <see cref="CharacterTicks"/> on the line — so it is appended to the command log at that
-    /// date and the coroutine wakes there (<c>engine-seams.md</c>: a chip awaits a date, a bus write
-    /// cannot wake it).
+    /// <c>RXD</c> one character later, and the character is the one the ACIA's programmed divisor
+    /// names (<see cref="Acia6850.CharacterTicks"/>: 40 960 at ÷64, 10 240 at ÷16, 640 at ÷1, 8N1) —
+    /// the ACIA calls this at the write's original instant and the character takes that time on the
+    /// line — so it is appended to the command log at that date and the coroutine wakes there
+    /// (<c>engine-seams.md</c>: a chip awaits a date, a bus write cannot wake it).
+    /// <para><b>The line carries one byte at a time.</b> <c>TDRE</c> returns one bit after a write, so
+    /// a program polling it (EmuTOS's <c>ikbd_writeb</c>) writes the next byte while the previous
+    /// character is still on the wire; the serial built into this sink puts the byte after the one in
+    /// flight — one character apart — which is where the real part's TDR buffer would put it.</para>
     /// </summary>
     public void Transmit(byte value, long instant)
-        => Write(Math.Max(instant, Engine.MachineTime) + CharacterTicks, Channels.KeyboardCommand, 0xFFFF, value);
+    {
+        long arrive = instant + Keyboard.CharacterTicks;
+        if (arrive < _nextCommandAt)
+        {
+            arrive = _nextCommandAt;
+        }
+
+        _nextCommandAt = arrive + Keyboard.CharacterTicks;
+        Write(Math.Max(arrive, Engine.MachineTime), Channels.KeyboardCommand, 0xFFFF, value);
+    }
 
     /// <summary>
     /// The part's <c>IRQ</c> pin, open drain and active low: asserted drives <c>GPIP4</c> low. Both
@@ -1572,7 +1598,7 @@ public sealed class Controllers : Chip, IAciaSignals
         // materialised yet is still cleared, and a byte written after the edge lands past it (the
         // owner's decision, 2026-12-11: the clear reaches the receive side, and a write inside the
         // hold survives).
-        _receiveBarrier = instant + CharacterTicks;
+        _receiveBarrier = instant + Keyboard.CharacterTicks;
 
         BootRom(instant);
     }
@@ -1825,7 +1851,7 @@ public sealed class Controllers : Chip, IAciaSignals
         _free++;
 
         BytesSent++;
-        _transmitAt = Clock + CharacterTicks;   // one byte at a time: the transmitter's own TDRE
+        _transmitAt = Clock + Keyboard.CharacterTicks;   // one byte at a time: the transmitter's own TDRE
 
         Keyboard.Receive(value, Clock);
     }

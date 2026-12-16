@@ -40,6 +40,18 @@ public static class Channels
     public static readonly Channel KeyboardCommand = new(ChannelKind.Internal, 0x43, "IKBD command");
 
     /// <summary>
+    /// The two ACIAs' TDR writes (#379): a byte waits in TDR until the bit clock's first tick moves it to
+    /// the shift register, so each part's coroutine must wake at that bit-clock date — and a bus write
+    /// cannot wake a chip that awaits a date (<c>engine-seams.md</c>). Each instance keeps its own log,
+    /// because a shared one would wake the keyboard's part for a byte MIDI's part was given.
+    /// </summary>
+    public static readonly Channel KeyboardAciaTransmit =
+        new(ChannelKind.Internal, 0x45, "ACIA IKBD transmit");
+
+    public static readonly Channel MidiAciaTransmit =
+        new(ChannelKind.Internal, 0x46, "ACIA MIDI transmit");
+
+    /// <summary>
     /// The Blitter's control write (#164): the one register that starts, pauses and resumes a
     /// transfer. `$FF8A3C` is answered synchronously on the bus cycle's instant — the register file
     /// has to be — so the write itself is the only moment the command arrives, and a coroutine

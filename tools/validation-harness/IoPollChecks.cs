@@ -565,8 +565,8 @@ internal static class IoPollChecks
         long tx = 3_000;
         keyboard.Write(tx, 0xFFFC02, 0x07, bytes: true);         // a benign command byte (no reply)
         int h_tdxZero = keyboard.Read(tx + 100, 0xFFFC00, bytes: true);
-        int h_tdxEarly = keyboard.Read(tx + 40_000, 0xFFFC00, bytes: true);
-        int h_tdxDone = keyboard.Read(tx + 41_500, 0xFFFC00, bytes: true);
+        int h_tdxEarly = keyboard.Read(tx + 3_500, 0xFFFC00, bytes: true);   // before the bit clock (÷64: 4 096; the SCU's answer lags its step)
+        int h_tdxDone = keyboard.Read(tx + 4_500, 0xFFFC00, bytes: true);    // after the bit clock: TDR→TSR, TDRE set
 
         int h_rdrfBefore = keyboard.Read(100_500, 0xFFFC00, bytes: true);
         int h_loadedStatus = keyboard.Read(101_500, 0xFFFC00, bytes: true);
@@ -596,8 +596,8 @@ internal static class IoPollChecks
             "the keyboard ACIA answers $02 after master reset and after $96 — TDRE set, RDRF clear, IRQ low",
             $"reset status=${resetStatus:X4}, after $96=${idleStatus:X4} (wanted $02 both)");
         Check((tdxZero & 0x02) == 0 && (tdxEarly & 0x02) == 0 && (tdxDone & 0x02) != 0,
-            "TDRE clears on the data write, stays clear one tick before the character ends, and sets at ÷64's 40 960 ticks",
-            $"status ${tdxZero:X4} at +100, ${tdxEarly:X4} at +40 000, ${tdxDone:X4} at +41 500 (bit1: 0, 0, 1)");
+            "TDRE clears on the data write, stays clear before the bit clock, and sets at ÷64's 4 096 ticks (one bit)",
+            $"status ${tdxZero:X4} at +100, ${tdxEarly:X4} at +3 500, ${tdxDone:X4} at +4 500 (bit1: 0, 0, 1)");
         Check(rdrfBefore == 0x02,
             "before the character loads RDRF is clear and the status is the concrete $02",
             $"status=${rdrfBefore:X4} at {100_500} (offered at {offer}, load instant {offer + 40_960})");
@@ -629,8 +629,8 @@ internal static class IoPollChecks
         long mtx = 3_000;
         midiBench.Write(mtx, 0xFFFC06, 0x90, bytes: true);      // the data register
         int h_mTxZero = midiBench.Read(mtx + 100, 0xFFFC04, bytes: true);
-        int h_mTxEarly = midiBench.Read(mtx + 10_100, 0xFFFC04, bytes: true);
-        int h_mTxDone = midiBench.Read(mtx + 10_500, 0xFFFC04, bytes: true);
+        int h_mTxEarly = midiBench.Read(mtx + 800, 0xFFFC04, bytes: true);   // before ÷16's 1 024-tick bit clock
+        int h_mTxDone = midiBench.Read(mtx + 1_500, 0xFFFC04, bytes: true);  // after the bit clock
 
         int h_mBefore = midiBench.Read(29_800, 0xFFFC04, bytes: true);
         int h_mLoaded = midiBench.Read(30_500, 0xFFFC04, bytes: true);
@@ -656,8 +656,8 @@ internal static class IoPollChecks
             "the MIDI ACIA answers $02 after reset and after $15 — a quiet link, TDRE set, RDRF clear",
             $"reset=${mReset:X4}, after $15=${mIdle:X4}");
         Check((mTxZero & 0x02) == 0 && (mTxEarly & 0x02) == 0 && (mTxDone & 0x02) != 0,
-            "MIDI's TDRE returns at ÷16's 10 240 ticks — not the keyboard's 40 960",
-            $"status ${mTxZero:X4} at +100, ${mTxEarly:X4} at +10 100, ${mTxDone:X4} at +10 500 (bit1: 0, 0, 1)");
+            "MIDI's TDRE returns at ÷16's 1 024-tick bit — not ÷64's 4 096 or the 10 240-tick character",
+            $"status ${mTxZero:X4} at +100, ${mTxEarly:X4} at +800, ${mTxDone:X4} at +1 500 (bit1: 0, 0, 1)");
         Check(mBefore == 0x02,
             "before the MIDI byte loads RDRF is clear and the status is the concrete $02",
             $"status=${mBefore:X4} at {29_800} (offered at {mOffer}, load instant {mOffer + 10_240})");

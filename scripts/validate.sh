@@ -608,8 +608,9 @@ else
 fi
 
 # ---- the keyboard link's part (#145) --------------------------------------------------------
-# The MC6850 as a part: EmuTOS's two control writes answered $02, TDRE returning at 40 960 ticks
-# (40960 = 10 bits x 64 ticks at 500 kHz / 64), one-byte receive with the new word lost on
+# The MC6850 as a part: EmuTOS's two control writes answered $02, TDRE returning one bit time after
+# a write (4 096 ticks at ÷64, when the bit clock moves TDR to TSR; a second write overwrites TDR in
+# place), the word-select frame (7E2 is eleven bits), one-byte receive with the new word lost on
 # overrun, IRQ as a level into GPIP4, the ÷16 second instance with no peer, and the unprogrammed
 # gate. The part is not wired into Machine in this stage, and the check's last row says so; row 7
 # of the ticket is the boot pair, quoted in the resolution comment.

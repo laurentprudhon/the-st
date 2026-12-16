@@ -92,12 +92,22 @@ peer is nobody.** A peer that never transmits is exactly the stub's behaviour to
 clear), and it earns the class rather than an exception. The wired-OR on `GPIP4` then has a real second
 driver that is simply always idle — which is also the state a machine with no MIDI cable in it is in.
 
-**Pacing is one character at a time, in both directions.** A character is ten bits — start, eight data,
-stop — so **1.28 ms = 40 960 ticks** of the 32 MHz oscillator, and the line carries at most 781.25 bytes a
-second. `TDRE` comes back one character after a byte is written (the shift register is not modelled, the
-character is: see §5.1 for the question that fixes this), the receive register loads one character after
-the peer starts sending, and `OVRN` is latched against the load instant. Nothing in the machine samples
-bits: the bit cells decide *when a byte exists*, never what it means.
+**Pacing is one character at a time, in both directions, at the ACIA's programmed divisor and
+word-select frame.** The frame's bits come from the control register's bits 4–2 — Hatari's
+`ACIA_Serial_Params` (`acia.c:198-207`): an eight-data-bit, no-parity, one-stop character is ten bits
+— start, eight data, stop — so **1.28 ms = 40 960 ticks** of the 32 MHz oscillator at ÷64 (7 812.5
+baud), **10 240** at ÷16, **640** at ÷1, and the line carries at most 781.25 bytes a second at ÷64; a
+7E2 frame (word-select 0) is eleven bits, 45 056 ticks at ÷64. The programmed divisor paces **both**
+directions: the CPU's command reaches the IKBD one character after the write and the IKBD's reply
+loads the ACIA one character after that. **`TDRE` comes back one bit time after a data write** — the
+byte waits in TDR and the bit clock's first tick (4 096 ticks at ÷64, 1 024 at ÷16) moves it to the
+shift register; a write while `TDRE` is clear overwrites TDR in place while that timer keeps its
+deadline (`hatari/src/acia.c:895-922`). A write the CPU makes after `TDRE` returns starts the next
+character; while the previous one is still on the wire the sink holds it one character behind — the
+TDR buffer's wait in the part — so a program that writes back to back on `TDRE` still puts one byte
+at a time on the line. The receive register loads one character after the peer starts sending, and
+`OVRN` is latched against the load instant. Nothing in the machine samples bits: the bit cells decide
+*when a byte exists*, never what it means.
 
 ## 3. What answers behind the ACIA — the ROM, transposed into C#
 
@@ -196,7 +206,8 @@ and neither is a technicality:
 > **Ruling — owner, 2026-12-01, on this ticket's question 2**: *"ok with your recommendation"*, on a
 > question whose recommendation was stated as **two halves under one answer** — (a) pace the wire one
 > character at a time in both directions, (b) model both of the firmware's buffers with their own drop
-> rules. Taken as: **40 960 ticks a character each way, the 7-usable command buffer, the 21-cell / 20-usable
+> rules. Taken as: **a character time paced at the ACIA's programmed divisor (40 960 ticks at ÷64,
+> 10 240 at ÷16, 640 at ÷1, 8N1) each way, the 7-usable command buffer, the 21-cell / 20-usable
 > output ring, and no bit-level modelling** (the smallest time unit on this wire is a character; the bit
 > cells, the start-bit sync and framing detection are not modelled, and K3 stays open).
 
