@@ -261,9 +261,10 @@ internal static partial class IoWidthChecks
 
         var bytesBench = new BusBench();
         at = 1_000;
+        byte[] writtenBytes = [0x31, 0x22, 0x43, 0x34, 0x55, 0x66];
         for (int i = 0; i < baseTop.Length; i++)
         {
-            bytesBench.Write(at, baseTop[i], (ushort)(0x10 + i), bytes: true);
+            bytesBench.Write(at, baseTop[i], writtenBytes[i], bytes: true);
             at += 300;
             bytesBench.Read(at, baseTop[i], bytes: true);
             at += 300;
@@ -272,18 +273,22 @@ internal static partial class IoWidthChecks
         bytesBench.RunTo(at + 300);
         bool bytesOk = baseTop.Length == 6 && bytesBench.Driver.Answers.Count == baseTop.Length
                        && bytesBench.Driver.Faulted.All(faulted => !faulted);
+        byte[] maskedBytes = [(byte)(writtenBytes[0] & 0x3F), writtenBytes[1], (byte)(writtenBytes[2] & 0xFE),
+                              (byte)(writtenBytes[3] & 0x3F), writtenBytes[4], (byte)(writtenBytes[5] & 0xFE)];
         for (int i = 0; i < baseTop.Length && i < bytesBench.Driver.Answers.Count; i++)
         {
-            if ((byte)(bytesBench.Driver.Answers[i] & 0xFF) != 0x10 + i)
+            if ((byte)(bytesBench.Driver.Answers[i] & 0xFF) != maskedBytes[i])
             {
                 bytesOk = false;
             }
         }
 
         Check(bytesOk,
-            "the frame base and top bytes (six writable read nets of the channel) answer a byte store through the bus, byte for byte",
-            $"{baseTop.Length} byte(s): ${string.Join(",$", baseTop.Select(address => address.ToString("X6")))}; " +
-            $"{bytesBench.Driver.Answers.Count} answer(s), {bytesBench.Driver.Faulted.Count(faulted => faulted)} fault(s)");
+            "the frame base and top bytes (six writable read nets of the channel) store their masks — high bytes keep six bits ($3F), low bytes clear bit 0 ($FE), middle bytes are full (#372)",
+            $"{baseTop.Length} byte(s): ${string.Join(",", baseTop.Select(address => address.ToString("X6")))}; " +
+            $"wrote ${string.Join(" ", writtenBytes.Select(value => value.ToString("X2")))} → read " +
+            $"${string.Join(" ", bytesBench.Driver.Answers.Select(answer => (answer & 0xFF).ToString("X2")))} " +
+            $"(want ${string.Join(" ", maskedBytes.Select(value => value.ToString("X2")))}), {bytesBench.Driver.Faulted.Count(faulted => faulted)} fault(s)");
 
         // the counter triple is read-only and answers the running address; with the channel enabled
         // and no requester the counter stands at the frame base, so the three bytes are exact.

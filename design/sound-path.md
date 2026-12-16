@@ -33,7 +33,7 @@ sample clock and the bytes; the System Control Unit owns the memory slot and the
 | what | who owns it | why |
 |---|---|---|
 | the sample clock, the 4-word FIFO, `SREQ`, the byte split | **Sound** | the sample clock is Sound's timeline; the pins are U401's but the logic is Sound's (owner's ruling, 2026-11-05) |
-| `SCNTL`, `FBASE`, `FCOUNT`, `FEND`, the 21-bit address counter, `SLOAD` | **System Control Unit** | the counter steps on a granted internal memory slot (`SADSEL = ~HDE1 & SREQ`), which is the SCU's clock |
+| `SCNTL`, `FBASE`, `FCOUNT`, `FEND`, the 22-bit byte / 21-bit word address counter, `SLOAD` | **System Control Unit** | the counter steps on a granted internal memory slot (`SADSEL = ~HDE1 & SREQ`), which is the SCU's clock |
 | the PSG's 16 registers, tone/noise/envelope counters, ports A/B | **Sound** | the PSG's own 2 MHz clock; one register file, one owner (§7) |
 | `$FF8920`/`$FF8921` SAMPMOD, the sample-rate divider | **Sound** | sample format and rate are Sound's timeline; the SCU's `SNDCS` page carries the access (§7) |
 | the Microwire controller, the LMC1992's registers and mix | **Sound** | the LMC is a Sound member; the pins are U401's, the logic is Sound's (owner's ruling, 2026-11-11) |
@@ -344,7 +344,8 @@ catalogue's row.
 
 The divider runs from `SCLK`, the 8.010613 MHz sound clock: `÷160` = 50 066 Hz, `÷320` = 25 033 Hz,
 `÷640` = 12 517 Hz, `÷1 280` = 6 258 Hz. One vocabulary correction: the counter is **word-addressed**
-(21 bits, word-aligned), so the 50 066 Hz top rate advances **1 002.9 words = 2 005.9 bytes** a frame in
+(22-bit byte address, 21-bit word; bit 0 cleared — mask `0x3FFFFE`, #372), so the 50 066 Hz top rate
+advances **1 002.9 words = 2 005.9 bytes** a frame in
 stereo and half that in mono. D2's count is the sample/word count, not a byte count (§8.1).
 
 > **Corrected — 2026-12-08 (#184).** This paragraph said the divider was the *idealised* 8 MHz's
@@ -374,6 +375,26 @@ stereo and half that in mono. D2's count is the sample/word count, not a byte co
 >   two oscillators differ by 4.00531, not 4), where before it was 0.133 % slow against real time and exact
 >   against the CPU. That is what "use the hardware's rates" costs on an idealised 32 MHz master; the book's
 >   3.1 §5 carries the sentence.
+
+> **Correction — 2026-12-16 (#372/#373: the sound DMA registers, address width, stopped count and
+> word cycles).** **(a)** `SCNTL` stores bits 0–1 only (`& 0x03`); the frame base/top high bytes
+> store `& 0x3F` and their low bytes `& 0xFE` — the latches read back masked and the effective
+> registers agree (Hatari `dmaSnd.c` write masks / `& 3`, Steem `iow.cpp` `& 0x3F`/`& 0xFE`).
+> **(b)** The address is **22-bit byte / 21-bit word** (`SoundAddressMask = 0x3FFFFE`): base
+> `$200000` remains `$200000`; the old 21-bit mask aliased it to 0 (Hatari `DMA_MaskAddressHigh
+> 0x3F`, Steem `iow.cpp & 0x3F`, study §4.2). **(c)** `$FF8900` is the word's unused high byte, not
+> SCNTL: a byte read at `$FF8900` answers `$00` (Steem's `$FF` is the open high-lane split), a word
+> read answers high `$00` + low SCNTL, a word write stores its low byte, and a byte write at
+> `$FF8900` is ignored — only `$FF8901` is the SCNTL byte. **(d)** While the channel is stopped
+> (`SCNTL` bit 0 low) the count registers `$FF8909/0B/0D` answer the programmed frame base, and a
+> base/top write while off reloads the counter to the new base at once; disabling also latches the
+> frame and puts the counter at base (Hatari `DmaSnd_GetFrameCount`, Steem stop sets `fetch=base`).
+> **(e)** A 68000 word cycle at an even address `$FF8902–$FF8913` decomposes into the even hole
+> (high lane: reads `$FF`, ignores stores) and the odd register byte (low lane, after the register's
+> mask; the count stays read-only); a word read at `$FF8908/0A/0C` composes `$FF` with the count
+> byte (`$FF00` while stopped at base 0). Witness: `check-sound-oracles` rows `dma.scntl.*`,
+> `dma.base.*`, `dma.count.stopped_after_base`, `dma.wordwrite.*`, `dma.wordread.*`,
+> `scn.dma.stop_counter`; `check-sound-boundary`; `check-io-widths`' base/top mask row.
 
 > **Added — 2026-12-04 (#158, the build).** The requester is `Sound`'s coroutine and its state, and
 > four things this section did not say are now facts of the model:

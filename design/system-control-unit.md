@@ -511,6 +511,12 @@ machine — both are register-and-pin contracts, which is why they were one tick
   (`check-sound-boundary`). **The detection happens at the slot, not at every instant**: the predicate is
   continuous, but a detection needs the counter to move, and a model that fired on the predicate alone would
   pulse for ever on a channel enabled with `top == count`.
+  *(Corrected 2026-12-16 by #372/#373: `SCNTL` stores `& 0x03`; base/top high bytes store `& 0x3F`
+  and low bytes `& 0xFE`; the address is 22-bit byte / 21-bit word (`SoundAddressMask = 0x3FFFFE`);
+  while stopped the count registers answer the frame base and a base/top write while off reloads
+  the counter; a word cycle at an even address `$FF8902–$FF8913` composes the even hole (`$FF` on
+  read, store ignored) with the odd register byte; `$FF8900` is the word's high byte, `$FF8901` the
+  SCNTL byte. Details in design/sound-path.md's 2026-12-16 correction.)*
 - **The page answers its registers and faults on the rest (#291).** `SNDCS` decodes `$FF8900–$FF89FF`,
   and a **read** of a byte that is not one of the eleven registers — the channel's ten
   (`$FF8901`, `$FF8903–$FF8913`) and SAMPMOD/the Microwire's six bytes (`$FF8920–$FF8925`) — is a bus

@@ -49,9 +49,15 @@
 //     word arriving in the same slot; which of the two the part does is the study's §7 q2 and its
 //     experiment §8.3 (poll `$FF8909/0B/0D` between two refills) — `unknown`, and the difference is
 //     one slot's address, unobservable to any software this machine can run today.
-//   · The register bytes are latches and read back as written; the **effective** values are masked
-//     to the counter's 21 bits and word-aligned. Hatari masks the stored high byte instead
-//     (`DMA_MaskAddressHigh`); no software in the corpus reads these registers back.
+//   · The register bytes mask what the chip stores: `SCNTL` keeps bits 0–1, the frame base/top
+//     high bytes keep six bits (`& 0x3F`) and their low bytes clear bit 0 (`& 0xFE`), so the
+//     readback and the effective registers agree (#372; Hatari's frame write masks and `& 3` on
+//     SCNTL, Steem `iow.cpp` `& 0x3F`/`& 0xFE`). The address is 22-bit byte / 21-bit word
+//     (`SoundAddressMask = 0x3FFFFE`): base `$200000` remains `$200000`.
+//   · While the channel is off the count registers answer the programmed frame base
+//     (`SoundBaseRegister`), not a stale counter value, and a base/top write while off reloads
+//     the counter to the new base at once (#373; Hatari `DmaSnd_GetFrameCount`, Steem
+//     `SoundControl` stop sets the fetch address to base).
 //   · The gate is `HDE1`, the window this chip registers. The memo distinguishes horizontal from
 //     composite blanking (sound takes slots only in horizontal blanking); sheet 20's `SADSEL`
 //     carries no second term, and the vertical-blanking silence the memo describes is the
@@ -83,10 +89,11 @@ public sealed partial class SystemControlUnit
     const uint SoundTopLowAddress = 0xFF8913;
 
     /// <summary>
-    /// The counter's width: 21 bits (`SFTH`/`SFTM`/`SFTL`, sheet 17) — 2 MB, which is every byte a
-    /// 1040STE has and every byte its frame registers can name.
+    /// The counter's width: 22-bit byte address, 21-bit word address (`SFTH`/`SFTM`/`SFTL`, sheet
+    /// 17) — 4 MB, and the low bit is the DRAM's, not the register's, so it is cleared
+    /// (`0x3FFFFE`). Base `$200000` remains `$200000` (#372).
     /// </summary>
-    public const uint SoundAddressMask = 0x1FFFFF;
+    public const uint SoundAddressMask = 0x3FFFFE;
 
     /// <summary>
     /// `SINT`'s width: the memo's 480 ns is 15.36 ticks of the 32 MHz master, so the pulse is
@@ -105,8 +112,8 @@ public sealed partial class SystemControlUnit
     /// <summary>The window whose internal slot the sound counter has already been served in.</summary>
     long _soundWindow = -1;
 
-    /// <summary>`SCNTL` as software reads it back: bit 0 playing, bit 1 repeat.</summary>
-    public byte SoundControl => _regs[SoundControlCell];
+    /// <summary>`SCNTL` as software reads it back: bit 0 playing, bit 1 repeat (no other bit is stored).</summary>
+    public byte SoundControl => (byte)(_regs[SoundControlCell] & 0x03);
 
     /// <summary>Bit 0 of `SCNTL`: the channel fetches, and a boundary can be detected.</summary>
     public bool SoundEnabled => (SoundControl & 0x01) != 0;
@@ -133,116 +140,196 @@ public sealed partial class SystemControlUnit
     public long SoundFetches { get; private set; }
 
     /// <summary>
-    /// The three byte latches software writes, as a 21-bit word address: `$FF8903/05/07` for the
-    /// base and `$FF890F/11/13` for the top. The low bit is the DRAM's, not the register's — the
-    /// memo's "first word of the data" — so it is cleared on the value the frame uses.
+    /// The three byte latches software writes, as a 22-bit byte address: `$FF8903/05/07` for the
+    /// base and `$FF890F/11/13` for the top. The high bytes store six bits (`& 0x3F`) and the low
+    /// bytes clear bit 0 (`& 0xFE`) at the store, so the latches and the effective registers agree
+    /// (#372). The low bit is the DRAM's, not the register's — the memo's "first word of the data".
     /// </summary>
     public uint SoundBaseRegister =>
-        (((uint)_regs[0x903] << 16) | ((uint)_regs[0x905] << 8) | (_regs[0x907] & 0xFEu)) & SoundAddressMask;
+        (((uint)_regs[0x903] << 16) | ((uint)_regs[0x905] << 8) | _regs[0x907]) & SoundAddressMask;
 
     public uint SoundTopRegister =>
-        (((uint)_regs[0x90F] << 16) | ((uint)_regs[0x911] << 8) | (_regs[0x913] & 0xFEu)) & SoundAddressMask;
+        (((uint)_regs[0x90F] << 16) | ((uint)_regs[0x911] << 8) | _regs[0x913]) & SoundAddressMask;
+
+    /// <summary>
+    /// The address the count registers answer: the running counter while the channel plays, the
+    /// programmed frame base while it is stopped (#373; Hatari `DmaSnd_GetFrameCount` not playing
+    /// returns the base, Steem's stop sets the fetch address to base).
+    /// </summary>
+    uint SoundCountValue => SoundEnabled ? _soundAddress : SoundBaseRegister;
 
     // ---- the decode -------------------------------------------------------------------------
 
     /// <summary>
-    /// The memo's ten addresses, and nothing else in the page: `SCNTL` at `$FF8901`, base at
-    /// `$FF8903/05/07`, count at `$FF8909/0B/0D` (**read only** — "the current value of the sound
-    /// address counter"), top at `$FF890F/11/13`. Every other byte of `$FF8900–$FF89FF` is not on
-    /// the memo's map and keeps the block's own behaviour (a latch nothing reads back).
+    /// The memo's ten addresses, and nothing else in the channel block: `SCNTL` at `$FF8901`, base
+    /// at `$FF8903/05/07`, count at `$FF8909/0B/0D` (**read only** — "the current value of the sound
+    /// address counter"), top at `$FF890F/11/13`.
     /// <para>
-    /// A byte access is the only one the 68000 can make to these odd addresses, so `size` plays no
-    /// part and the lane is already in `address` (the caller puts it back). A load answers the
-    /// register's byte — or, for the count, the running counter's — and a store lands where the
-    /// memo draws a `W` (nowhere for the count).
+    /// A byte access is the 68000's odd-address cycle (the lane is already in `address`, the caller
+    /// puts it back). A word cycle at an even address pairs the even hole on the high lane with the
+    /// odd register byte on the low lane (#373): its store reaches the odd register (after the
+    /// register's mask), its load composes `$FF` from the hole with the register's byte. `$FF8900`
+    /// is the word base (`$FF8901` is the SCNTL byte): a word read answers high `$00` and low SCNTL,
+    /// a byte read at the even base answers `$00`, and a word write stores its low byte (#372).
     /// </para>
     /// </summary>
-    bool AccessSoundChannel(long instant, uint address, bool isWrite, ref ushort data, ushort writeValue)
+    bool AccessSoundChannel(long instant, uint address, int size, bool isWrite, ref ushort data, ushort writeValue)
     {
-        switch (address)
+        // A word cycle over the register block: even hole (high lane) + odd register (low lane).
+        // The even hole answers $FF on a read and ignores a store — it never lands in the block's
+        // cell bank — while the odd byte obeys the register masks and the count's read-only rule.
+        if (size != 0 && (address & 1) == 0 && address >= 0xFF8902 && address <= 0xFF8912)
         {
-            case SoundControlAddress:
-            case SoundControlAddress & ~1u:
-                // **`$FF8900` is the same register's word**, and a word access there is not a curiosity:
-                // `clr.w $FF8900` is a read-modify-write on the 68000, so TOS 1.62's own boot reads SCNTL
-                // before it clears it (`bios/startup.S:536`, the STE's microwire setup) — with the byte-only
-                // case, that read reached the hole rule and the STE's OS bus-errored before its desktop
-                // (#294, measured `R ff8900 size 1 pc e002f6`). A byte write still lands the byte; a word
-                // read answers the byte register the way the 8-bit register on a 16-bit bus reads.
-                // D6 — the same switch arm answers a *byte* access at the even base $FF8900 too,
-                // where both oracles list $FF8900 as a SIZE_WORD register; the arm is shared because
-                // #294 needed the word base for the `clr.w` RMW, and splitting byte from word there
-                // would add a size test with no user in the corpus. Named divergence D6.
-                if (isWrite)
-                {
-                    WriteSoundControl(instant, (byte)(writeValue & 0xFF));
-                }
-                else
-                {
-                    data = SoundControl;
-                }
-
-                return true;
-
-            case SoundBaseHighAddress:
-            case SoundBaseMidAddress:
-            case SoundBaseLowAddress:
-            case SoundTopHighAddress:
-            case SoundTopMidAddress:
-            case SoundTopLowAddress:
-                if (isWrite)
-                {
-                    _regs[address - 0xFF8000] = (byte)(writeValue & 0xFF);
-                    RegisterWrites++;
-
-                    // the held boundary condition's other half: while the channel is off, a value
-                    // written now is the frame's at once (the memo's "effective immediately")
-                    if (!SoundEnabled)
-                    {
-                        LatchSoundFrame();
-                    }
-                }
-                else
-                {
-                    data = _regs[address - 0xFF8000];
-                }
-
-                return true;
-
-            case SoundCountHighAddress:
-            case SoundCountMidAddress:
-            case SoundCountLowAddress:
+            if (isWrite)
             {
-                if (isWrite)
+                StoreSoundRegisterByte(address + 1, (byte)(writeValue & 0xFF));
+            }
+            else
+            {
+                data = (ushort)(0xFF00 | ReadSoundRegisterByte(address + 1));
+            }
+
+            return true;
+        }
+
+        if (address == 0xFF8900 || address == SoundControlAddress)
+        {
+            // `$FF8900` is the word base, `$FF8901` the SCNTL byte (#372). The word base is a word
+            // access, not a curiosity: `clr.w $FF8900` is a read-modify-write on the 68000, so TOS
+            // 1.62's own boot reads SCNTL before it clears it (`bios/startup.S:536`) — with the
+            // byte-only case that read reached the hole rule and the STE's OS bus-errored before
+            // its desktop (#294, measured `R ff8900 size 1 pc e002f6`). A byte access at the even
+            // base is the unused high lane: a read answers $00, a store is ignored.
+            if (address == 0xFF8900 && size == 0)
+            {
+                if (!isWrite)
                 {
-                    return true;   // no `W` on the memo's map: the counter is read only
+                    data = 0x0000;
                 }
 
-                int shift = address == SoundCountHighAddress ? 16 : address == SoundCountMidAddress ? 8 : 0;
-                data = (ushort)((_soundAddress >> shift) & 0xFF);
                 return true;
             }
+
+            if (isWrite)
+            {
+                WriteSoundControl(instant, (byte)(writeValue & 0xFF));
+            }
+            else
+            {
+                data = SoundControl;   // word read: high lane $00, low lane SCNTL
+            }
+
+            return true;
+        }
+
+        if (address is >= 0xFF8903 and <= 0xFF8913 && (address & 1) != 0)
+        {
+            if (isWrite)
+            {
+                StoreSoundRegisterByte(address, (byte)(writeValue & 0xFF));
+            }
+            else
+            {
+                data = ReadSoundRegisterByte(address);
+            }
+
+            return true;
         }
 
         return false;
     }
 
     /// <summary>
-    /// A store to `SCNTL`. Two edges matter: the enable's rise ends the held boundary condition —
-    /// the frame's value takes effect at once and the counter starts from its base — and a repeat
-    /// bit cleared while the channel plays is simply the next boundary's rule.
+    /// One register byte's store inside the channel block: the base/top high bytes keep six bits
+    /// (`& 0x3F`), the low bytes clear bit 0 (`& 0xFE`), the middle bytes are full; the count's
+    /// triple is read only (no `W` on the memo's map, no store lands). While the channel is off a
+    /// base/top write is effective at once — the frame latches and the counter reloads to the new
+    /// base (memo sentence 3, #373).
+    /// </summary>
+    void StoreSoundRegisterByte(uint address, byte value)
+    {
+        switch (address)
+        {
+            case SoundBaseHighAddress:
+            case SoundTopHighAddress:
+                _regs[address - 0xFF8000] = (byte)(value & 0x3F);
+                break;
+
+            case SoundBaseMidAddress:
+            case SoundTopMidAddress:
+                _regs[address - 0xFF8000] = value;
+                break;
+
+            case SoundBaseLowAddress:
+            case SoundTopLowAddress:
+                _regs[address - 0xFF8000] = (byte)(value & 0xFE);
+                break;
+
+            default:
+                return;   // the count triple: read only
+        }
+
+        RegisterWrites++;
+
+        if (!SoundEnabled)
+        {
+            LatchSoundFrame();
+            _soundAddress = _soundFrameBase;
+        }
+    }
+
+    /// <summary>One register byte's load inside the channel block, with the stopped-count law (#373).</summary>
+    byte ReadSoundRegisterByte(uint address)
+    {
+        switch (address)
+        {
+            case SoundBaseHighAddress:
+            case SoundBaseMidAddress:
+            case SoundBaseLowAddress:
+            case SoundTopHighAddress:
+            case SoundTopMidAddress:
+            case SoundTopLowAddress:
+                return _regs[address - 0xFF8000];
+
+            case SoundCountHighAddress:
+                return (byte)((SoundCountValue >> 16) & 0xFF);
+
+            case SoundCountMidAddress:
+                return (byte)((SoundCountValue >> 8) & 0xFF);
+
+            case SoundCountLowAddress:
+                return (byte)(SoundCountValue & 0xFF);
+        }
+
+        return 0xFF;
+    }
+
+    /// <summary>
+    /// A store to `SCNTL` (`& 0x03` — bits 0–1 are the only ones implemented, #372). Three edges
+    /// matter: the enable's rise ends the held boundary condition — the frame's value takes effect
+    /// at once and the counter starts from its base; a falling edge captures the frame and reloads
+    /// the counter to the base (so the stopped count and the last frame agree); and a repeat bit
+    /// cleared while the channel plays is simply the next boundary's rule.
     /// </summary>
     void WriteSoundControl(long instant, byte value)
     {
         bool wasEnabled = SoundEnabled;
-        _regs[SoundControlCell] = value;
+        _regs[SoundControlCell] = (byte)(value & 0x03);
         RegisterWrites++;
 
         // The requester's ask is gated by this bit, so the edge is told to the chip that owns it:
         // `SREQ` is a wire it publishes, and a wire is the only level this chip can subscribe to.
         _machine.Sound.ChannelEnabled(instant, SoundEnabled);
 
-        if (wasEnabled || !SoundEnabled)
+        if (!SoundEnabled)
+        {
+            // disabled or still off: the frame is the registers and the counter stands at its base
+            LatchSoundFrame();
+            _soundAddress = _soundFrameBase;
+            return;
+        }
+
+        if (wasEnabled)
         {
             return;
         }

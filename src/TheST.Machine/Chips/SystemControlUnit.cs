@@ -1440,7 +1440,7 @@ public sealed partial class SystemControlUnit : Chip
         // back). The memo's ten addresses are the channel's now; the rest of the page keeps the
         // block's behaviour, because the memo's map does not name it and no software in the corpus
         // reads it.
-        if (AccessSoundChannel(instant, address, isWrite, ref data, writeValue))
+        if (AccessSoundChannel(instant, address, size, isWrite, ref data, writeValue))
         {
             return;
         }
