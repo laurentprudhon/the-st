@@ -1679,12 +1679,10 @@ public sealed partial class SystemControlUnit : Chip
 
         if (address >= 0xFF8800 && address <= 0xFF88FF)
         {
-            // D6 — the odd addresses $FF8801/$FF8803 mirror the PSG ports one byte above. The
-            // chip seam selects the port by bit 1 and ignores bit 0 (the byte lane), so an odd
-            // address resolves to the same register; this is the model's design choice, while both
-            // oracles list the odd bytes as void. #350 decision 3 ruled the $FF8802 data-port read
-            // ($FF), not the mirror. $FF8900's byte-as-SCNTL convenience is the same family
-            // (SystemControlUnit.Sound.cs). Named divergence.
+            // The PSG repeats every 4 bytes across $FF8800–$FF88FF: the even select/data pair is
+            // the register's decode, and the odd byte of each pair ($FF8801/$FF8803) is a void alias
+            // both oracles list — a read floats $FF and a store is ignored (#370; Hatari
+            // PSG_ff880x_ReadByte, Steem ior.cpp 0x88).
             // A word cycle at an even PSG port address uses the high byte: the PSG is wired to
             // D15–D8 at its even addresses, and the odd address beside it is the byte-only shadow
             // (a word cycle ignores it — Hatari's `PSG_ff8801_WriteByte` guards on SIZE_BYTE; a

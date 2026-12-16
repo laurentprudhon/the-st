@@ -206,7 +206,7 @@ functions are formulas over the registers, not tables:
 |---|---|---|
 | channel A/B/C tone | `R0`/`R1`, `R2`/`R3`, `R4`/`R5` | `fT = fMaster ÷ (16 × TP)`, `TP` 12 bits |
 | noise | `R6` | `fN = fMaster ÷ (16 × NP)`, `NP` 5 bits |
-| mixer and port directions | `R7` | a `0` in a mixer bit enables that source; a `0` in `B7`/`B6` makes the port an input |
+| mixer and port directions | `R7` | a `0` in a mixer bit enables that source; a `0` in `B6`/`B7` makes the port an input (`B6` = port A / `IOA`, `B7` = port B / `IOB`) |
 | channel level | `R8`–`RA` | `M` = 0: a fixed 4-bit level; `M` = 1: the envelope's 5-bit output |
 | envelope period | `RB`/`RC` | `fE = fMaster ÷ (256 × EP)`; the counter runs at `32 × fE` |
 | envelope shape | `RD` | `CONT`, `ATT`, `ALT`, `HOLD` |
@@ -220,7 +220,9 @@ formula, not the polynomial — the sequence is `inferred` from the working impl
 ### 3.3 The ports
 
 `R14`/`R15` are the PSG's own port latches, and the register file has one owner: **Sound**. The
-direction bits are `R7`'s top two bits; a zero makes the pin an input, and the pull-ups read `$FF`.
+direction bits are `R7`'s top two bits — bit 6 is port A (`IOA`) and bit 7 port B (`IOB`), the
+YM2149 datasheet's order (corrected by #371; Hatari `psg.c` and Steem `psg.cpp` `BIT_6`/`BIT_7`); a
+zero makes the pin an input, and the pull-ups read `$FF`.
 Port A carries the board's functions, not the keyboard's:
 
 | pin | bit | function |
@@ -239,11 +241,16 @@ corrected in §9).
 
 ### 3.4 Reset and readback
 
-`XRESET` clears the register file; the ports come up as inputs with pull-ups, so they read `$FF` and
-no drive is selected. A data-port **write** changes the selected register; since #350 decision 3 a
-data-port **read** (`$FF8802`) floats `$FF`, while a read at `$FF8800` answers the selected register
-(the ROM-backed read-back). The select is held until the next address, and a write to `$FF8800`
-changes only the select. The select cannot be read back — the part has no register for it.
+`XRESET` clears the register file except `R14`, which is seeded to `$FF` (no drive selected, side 0,
+as Hatari `PSG_Reset` and Steem `TYM2149::Reset` both do); the ports come up as inputs with
+pull-ups, so they read `$FF`. A data-port **write** changes the selected register; since #350
+decision 3 a data-port **read** (`$FF8802`) floats `$FF`, while a read at `$FF8800` answers the
+**read latch** — the unmasked byte the last data write presented, or the masked stored register a
+select write named (`$FF` when the select is above 15). The select is a full 8-bit byte: values
+16–255 are stored, and a data write or read while one is selected is ignored / answers `$FF`. The
+odd byte of each pair (`$FF8801`, `$FF8803`) is a void alias: a read floats `$FF`, a store is
+ignored; the even select/data pair repeats every four bytes across `$FF8800–$FF88FF`. The select
+cannot be read back — the part has no register for it.
 
 > **Added — 2026-12-03 (#157, the build).** The build takes this section's cleared state as a
 > **declared seed, not a datasheet fact**: the part has a `RESET` pin and no source says which latches
@@ -296,6 +303,24 @@ changes only the select. The select cannot be read back — the part has no regi
 > `$FF8900`'s byte-as-SCNTL convenience remain named divergences.
 > `Sound` is layer 1; `SystemControlUnit`'s PSG branch is layer 2 — see
 > design/system-control-unit.md §18 and §19.
+
+> **Correction — 2026-12-16 (#370/#371: the PSG register interface and the port directions).**
+> The #350 block above left the odd aliases and the select/read-latch law as named divergences;
+> both are now settled against both oracles and the YM2149 datasheet. **(a)** The select register is
+> eight bits and is not masked to `$0F`: selecting 16–255 leaves no register selected, so a data
+> write is ignored and a read at `$FF8800` answers `$FF` (Hatari `PSG_Set_SelectRegister`,
+> `psg.c:252–267`; Steem `iow.cpp:656–658`). **(b)** `$FF8800` answers a read latch, not
+> `_r[_selected]` live: a data write stores the unmasked byte in the latch before `Store()` masks
+> it (`PSGRegisterReadData = val`, Hatari `psg.c:320–345`; Steem `iow.cpp` `psg_reg_data = hibyte`),
+> and a select write sets the latch to the masked stored register (or `$FF` if invalid). **(c)** The
+> odd bytes `$FF8801`/`$FF8803` (and their mirrors) are void: reads `$FF`, stores ignored. **(d)**
+> Reset seeds `R14` to `$FF` (Hatari `psg.c:223`; Steem `psg.cpp:56`). **(e)** `R7` bit 6 is port A's
+> direction and bit 7 port B's — the model had them swapped, so `R7 = $40` left port A an input and
+> `R7 = $80` wrongly drove the drive selects; `Disk.ApplyBoard` reads `PortA`, so an input port now
+> leaves `Disk.SelectedDrive` unchanged (Steem `iow.cpp:694` `BIT_6`; YM2149 datasheet). Witness:
+> `check-sound-oracles` rows `psg.select16.*`, `psg.width.r01/r03/r05/r06/r08/r09/r0A/r0D`,
+> `psg.odd_alias.read`, `psg.mirror.read`, `psg.reset.r14`, `psg.port.r7_40/r7_80/r7_00_drivesel`,
+> and `check-sound`'s register-file, ports and reset rows.
 
 ## 4. The requester — the sample clock, the FIFO and the byte split
 

@@ -20,10 +20,12 @@
 //      taps 17 and 14 — **`inferred`**, the study records the period formula and not the polynomial
 //   4. `fE = 2 MHz ÷ (256 × EP)` with the counter at 32 × fE: EP 1 is a 4 µs step, and the four shape
 //      bits CONT/ATT/ALT/HOLD spell the datasheet's sixteen diagrams
-//   5. the ports are latches with pull-ups: an input reads `$FF`, `R7`'s bits 7/6 are the directions,
-//      and port A's bits 1/2 reach the drives (active low)
-//   6. the reset clears the register file and the counters and leaves both ports inputs — the
-//      **declared** seed, not a datasheet fact (no source says which latches `RESET` clears)
+//   5. the ports are latches with pull-ups: an input reads `$FF`, `R7` bit 6 is port A's direction
+//      (`IOA`), bit 7 port B's (`IOB`) — the YM2149 datasheet's order — and port A's bits 1/2 reach
+//      the drives (active low)
+//   6. the reset clears the register file and the counters, leaves both ports inputs and seeds
+//      `R14`'s latch to `$FF` (no drive selected, side 0) — Hatari `PSG_Reset` psg.c:223 and Steem
+//      `psg.cpp` both seed R14 to `$FF` (#370); the rest of the seed is declared, not a datasheet fact
 //
 // **The bus carries the programming, so the instants are the chip's.** A write staged at tick *t*
 // reaches the register file a couple of dozen ticks later (`SystemControlUnit.Run` answers at the
@@ -100,6 +102,48 @@ internal static class PsgChecks
             "and a read in address mode answers the selected register — EmuTOS's port shadow reads `$FF8800` back after selecting",
             $"$FF8800 answered ${bench.Answer(1):X2} (R15 = $C3), selected still {bench.Psg.SelectedRegister} " +
             "(`bios/floppy.c:1411-1412`: `PSG->control = PORT_A; old_a = PSG->control;`; Hatari psg.c:510–514)");
+
+        // #370 — the select is a full byte, values above 15 name no register, and a select write
+        // moves the read latch to the masked stored register (or $FF when the select is invalid).
+        var invalid = new Bench();
+        invalid.Register(100, 0x10, 0x55);    // select $10: data write ignored, latch stays $FF
+        invalid.Read(200, Select);            // $FF
+        invalid.Register(300, 0x00, 0x00);    // select 0: latch = R0 (still 0)
+        invalid.Read(400, Select);            // $00
+        invalid.RunTo(600);
+
+        Check(invalid.Answer(0) == 0xFF && invalid.Answer(1) == 0x00
+              && invalid.Psg.SelectedRegister == 0 && invalid.Psg.Psg(0) == 0x00,
+            "a select above 15 is stored unmasked — reads answer `$FF` and its data writes are ignored (Hatari psg.c:252–267; Steem iow.cpp 0x88)",
+            $"select $10: $FF8800 answered ${invalid.Answer(0):X2} after the ignored data write, then select 0 answered " +
+            "${invalid.Answer(1):X2} (R0 = ${invalid.Psg.Psg(0):X2}); selected = {invalid.Psg.SelectedRegister}");
+
+        // #370 — the unmasked read latch: an immediate read after writing $FF shows $FF, while
+        // reselecting the register shows its masked stored value.
+        var unmasked = new Bench();
+        unmasked.Register(100, 0x01, 0xFF);   // R1 = $FF masked to $0F, latch = $FF
+        unmasked.Read(200, Select);           // immediate $FF
+        unmasked.SelectOnly(300, 0x01);       // reselect only: latch = masked stored $0F
+        unmasked.Read(400, Select);           // $0F
+        unmasked.RunTo(600);
+
+        Check(unmasked.Answer(0) == 0xFF && unmasked.Answer(1) == 0x0F && unmasked.Psg.Psg(0x01) == 0x0F,
+            "an immediate read after writing `$FF` to a masked register answers `$FF` (the unmasked latch); reselecting it answers the masked stored value",
+            $"R1 stored ${unmasked.Psg.Psg(0x01):X2}, immediate read ${unmasked.Answer(0):X2}, after reselect ${unmasked.Answer(1):X2} " +
+            "(Hatari PSG_Set_DataRegister: `PSGRegisterReadData = val`; Steem iow.cpp `psg_reg_data = hibyte`)");
+
+        // #370 — the odd byte of each pair is a void alias: reads float $FF, stores are ignored.
+        var odd = new Bench();
+        odd.Register(100, 0x00, 0x55);
+        odd.Read(200, Select);                // $55
+        odd.Read(300, Select + 1);            // $FF
+        odd.Read(400, Data + 1);              // $FF
+        odd.RunTo(600);
+
+        Check(odd.Answer(0) == 0x55 && odd.Answer(1) == 0xFF && odd.Answer(2) == 0xFF,
+            "the odd aliases `$FF8801`/`$FF8803` read `$FF` (the even pair alone reaches the register)",
+            $"$FF8800 = ${odd.Answer(0):X2}, $FF8801 = ${odd.Answer(1):X2}, $FF8803 = ${odd.Answer(2):X2}");
+
         Console.WriteLine();
     }
 
@@ -348,11 +392,11 @@ internal static class PsgChecks
         // Every step is staged before the run: the driver walks its script with a live enumerator, so a
         // step added after `Launch` never runs at all (the harness's own trap).
         bench.Register(100, 0x0E, 0x05);      // R14 written while the port is still an input
-        bench.Register(300, 0x07, 0x80);      // port A an output, port B still an input
+        bench.Register(300, 0x07, 0x40);      // port A an output (R7 bit 6, IOA), port B still an input
         bench.Register(500, 0x0E, 0x06);      // both drive selects high: nothing selected
         bench.Register(700, 0x0E, 0x05);      // IOA1 low: drive 0
         bench.Register(900, 0x0E, 0x04);      // bit 0 low: side 1, and drive 0 still selected
-        bench.Register(1_100, 0x07, 0xC0);    // both ports outputs
+        bench.Register(1_100, 0x07, 0xC0);    // both ports outputs (bits 6 and 7)
         bench.Register(1_200, 0x0F, 0xA5);    // port B's latch
 
         bench.RunTo(200);
@@ -364,7 +408,7 @@ internal static class PsgChecks
         bench.RunTo(400);
 
         Check(bench.Psg.PortA == 0x05 && bench.Psg.PortB == 0xFF,
-            "`R7` bit 7 high makes port A an output — the latch drives it; bit 6 low leaves port B an input",
+            "`R7` bit 6 high makes port A an output — the latch drives it; bit 7 low leaves port B an input",
             $"port A = ${bench.Psg.PortA:X2} (R14 = $05), port B = ${bench.Psg.PortB:X2} (R7 = ${bench.Psg.Psg(0x07):X2})");
 
         bench.RunTo(600);
@@ -389,8 +433,22 @@ internal static class PsgChecks
         bench.RunTo(1_300);
 
         Check(bench.Psg.PortB == 0xA5 && bench.Psg.PortA == 0x04,
-            "port B is the parallel port's data lines — an output when `R7` bit 6 is high, and port A is undisturbed",
+            "port B is the parallel port's data lines — an output when `R7` bit 7 is high, and port A is undisturbed",
             $"port B = ${bench.Psg.PortB:X2} (R15 = $A5), port A = ${bench.Psg.PortA:X2} (R14 = $04)");
+
+        // #371 — bit 7 alone makes port B the output; port A stays an input and R14 never reaches
+        // the drive selects (Steem iow.cpp `psg.cpp` BIT_6 check; YM2149 datasheet R7 bits 6/7 = IOA/IOB).
+        var directions = new Bench();
+        directions.Register(100, 0x07, 0x80); // port B output, port A input
+        directions.Register(200, 0x0F, 0x5A);
+        directions.Register(300, 0x0E, 0x04); // R14 = $04: must not select a drive
+        directions.RunTo(500);
+
+        Check(directions.Psg.PortA == 0xFF && directions.Psg.PortB == 0x5A
+              && directions.Machine.Disk.SelectedDrive == -1,
+            "`R7` = $80 makes port B the output only — port A reads `$FF`, and R14 writes leave the drive select at −1",
+            $"port A = ${directions.Psg.PortA:X2}, port B = ${directions.Psg.PortB:X2}, " +
+            $"selected drive = {directions.Machine.Disk.SelectedDrive} (R7 = ${directions.Psg.Psg(0x07):X2})");
         Console.WriteLine();
     }
 
@@ -398,17 +456,18 @@ internal static class PsgChecks
 
     static void TheReset()
     {
-        Console.WriteLine("the reset — the register file cleared, the ports inputs, the counters at zero (declared)");
+        Console.WriteLine("the reset — the register file cleared with `R14` = `$FF`, the ports inputs, the counters at zero (declared)");
 
         var fresh = new Bench();
         fresh.RunTo(0);
 
         Check(fresh.Psg.PortA == 0xFF && fresh.Psg.PortB == 0xFF && fresh.Psg.SelectedRegister == 0
+              && fresh.Psg.Psg(0x0E) == 0xFF
               && fresh.Psg.EnvelopePosition == 0 && fresh.Psg.NoiseShifts == 0 && fresh.Psg.ToneToggles(0) == 0
               && fresh.Psg.NoiseRegister == 1,
-            "at power-on both ports are inputs reading `$FF`, the select is 0, no counter has moved and the shift register sits at its declared seed",
-            $"port A ${fresh.Psg.PortA:X2}, port B ${fresh.Psg.PortB:X2}, selected {fresh.Psg.SelectedRegister}, " +
-            $"R7 ${fresh.Psg.Psg(0x07):X2}, LFSR ${fresh.Psg.NoiseRegister:X5}");
+            "at power-on both ports are inputs reading `$FF`, `R14` sits at `$FF` (no drive selected), the select is 0, no counter has moved and the shift register sits at its declared seed",
+            $"port A ${fresh.Psg.PortA:X2}, port B ${fresh.Psg.PortB:X2}, R14 ${fresh.Psg.Psg(0x0E):X2}, " +
+            $"selected {fresh.Psg.SelectedRegister}, R7 ${fresh.Psg.Psg(0x07):X2}, LFSR ${fresh.Psg.NoiseRegister:X5}");
 
         var bench = new Bench();
         bench.Register(100, 0x00, 0x1C);
@@ -433,12 +492,13 @@ internal static class PsgChecks
 
         for (int register = 0; register < Sound.RegisterCount; register++)
         {
-            cleared &= bench.Psg.Psg(register) == 0;
+            byte expected = register == 14 ? (byte)0xFF : (byte)0;
+            cleared &= bench.Psg.Psg(register) == expected;
         }
 
         Check(cleared && bench.Psg.PortA == 0xFF && bench.Psg.PortB == 0xFF,
-            "the reset clears all sixteen registers — so `R7` = 0 returns both ports to inputs reading `$FF`",
-            $"registers all zero {cleared}, port A ${bench.Psg.PortA:X2}, port B ${bench.Psg.PortB:X2}");
+            "the reset clears the register file except `R14` = `$FF` (no drive selected, side 0) — so `R7` = 0 returns both ports to inputs reading `$FF`",
+            $"registers at reset values {cleared}, R14 ${bench.Psg.Psg(0x0E):X2}, port A ${bench.Psg.PortA:X2}, port B ${bench.Psg.PortB:X2}");
 
         Check(bench.Psg.ToneToggles(0) == 0 && bench.Psg.ToneToggles(1) == 0 && bench.Psg.ToneToggles(2) == 0
               && bench.Psg.EnvelopeSteps == 0 && bench.Psg.EnvelopePosition == 0 && bench.Psg.NoiseShifts == 0
@@ -590,6 +650,10 @@ internal static class PsgChecks
             _steps.Add(new WorkloadDriver.Step(at, WorkloadDriver.StepKind.Write, Select, (ushort)register, Byte: true));
             _steps.Add(new WorkloadDriver.Step(at + 1, WorkloadDriver.StepKind.Write, Data, (ushort)value, Byte: true));
         }
+
+        /// <summary>A select write alone, with no data write after it.</summary>
+        internal void SelectOnly(long at, int register) =>
+            _steps.Add(new WorkloadDriver.Step(at, WorkloadDriver.StepKind.Write, Select, (ushort)register, Byte: true));
 
         /// <summary>The byte a read answered — the low lane, which is where the PSG's data rides.</summary>
         internal ushort Answer(int ordinal) =>

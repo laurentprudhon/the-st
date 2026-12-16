@@ -49,10 +49,10 @@ $FF860C	$FF860C	bus-fault	fault	fault	-	U300 word-only alias (A1 of $FF8604): a 
 $FF860D	$FF860D	answer	answer	accept	-	DMA counter low byte (read/write)
 $FF860E	$FF860E	bus-fault	fault	fault	-	U300 word-only alias (A1 of $FF8606): a byte access faults at the SCU decode (#350 decision 1; word cycles valid)
 $FF860F	$FF860F	answer	answer	accept	-	SCU block cell / reserved byte: idle image $FF on read, latch on store
-$FF8800	$FF8800	answer	answer	accept	-	PSG address port (select); reads back the selected register
-$FF8801	$FF8801	model-slot	answer	accept	D6	PSG port mirrored one byte above (model law; oracles void the odd byte)
-$FF8802	$FF8802	answer	answer	accept	-	PSG data-port read floats $FF; selected-register read-back stays at $FF8800 (#350 decision 3)
-$FF8803	$FF8803	model-slot	answer	accept	D6	PSG data port mirrored one byte above the even port; read floats $FF like the port (#350 decision 3; odd mirror is D6)
+$FF8800	$FF8800	answer	answer	accept	-	PSG address port (select); reads back the read latch — masked register on select, unmasked data byte on write (#370)
+$FF8801	$FF8801	answer	answer	accept	-	PSG odd alias ($FF8801): void — read floats $FF, store ignored (#370; matches Hatari/Steem)
+$FF8802	$FF8802	answer	answer	accept	-	PSG data-port read floats $FF; write stores the unmasked byte in the read latch then the masked register (#350 decision 3; #370)
+$FF8803	$FF8803	answer	answer	accept	-	PSG odd data-port alias ($FF8803): void — read floats $FF, store ignored (#370)
 $FF8900	$FF8900	model-slot	answer	accept	D6	SCNTL byte also answers at the word base $FF8900 — same family as the odd-mirror divergence D6
 $FF8901	$FF8901	answer	answer	accept	-	SCNTL (sound control)
 $FF8902	$FF8902	bus-fault	fault	accept	-	sound page hole: read is a bus error (#291/#294 law), store completes in the block cell bank

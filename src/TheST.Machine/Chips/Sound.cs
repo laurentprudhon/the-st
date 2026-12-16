@@ -74,6 +74,14 @@ public sealed class Sound : Chip
 
     int _selected;
 
+    /// <summary>
+    /// The read latch: the unmasked byte a data-port write landed, or the masked stored register a
+    /// select write named (`$FF` for a select above 15). `$FF8800` answers this byte, as both
+    /// oracles do — an immediate read after writing `$FF` to a masked register shows `$FF`, while the
+    /// stored and reselected value is masked.
+    /// </summary>
+    byte _readData;
+
     /// <summary>The instant the counters stand on — the last 250 kHz step they were advanced to.</summary>
     long _clock;
 
@@ -303,8 +311,9 @@ public sealed class Sound : Chip
 
     /// <summary>
     /// The part's power-on and <c>XRESET</c> state, in <paramref name="instant"/>'s terms: the
-    /// register file cleared — so <c>R7</c> = 0 makes both ports **inputs**, and the pull-ups make them
-    /// read <c>$FF</c> — the counters at zero, the shift register at its seed, the FIFO empty and the
+    /// register file cleared with <c>R14</c> seeded to <c>$FF</c> (no drive selected, side 0) — so
+    /// <c>R7</c> = 0 makes both ports **inputs**, and the pull-ups make them read <c>$FF</c> — the
+    /// counters at zero, the shift register at its seed, the FIFO empty and the
     /// two byte latches at 0 (silence before the first sample, §4.4).
     /// <para>
     /// The exact cleared state is **declared, not a datasheet fact**: a `RESET` pin exists, but no
@@ -316,8 +325,10 @@ public sealed class Sound : Chip
     public void Reset(long instant)
     {
         Array.Clear(_r);
+        _r[14] = 0xFF;
         Array.Clear(_page);
         _selected = 0;
+        _readData = 0;
         _clock = instant;
 
         Array.Clear(_toneCount);
@@ -426,7 +437,9 @@ public sealed class Sound : Chip
     public void ResetPsg()
     {
         Array.Clear(_r);
+        _r[14] = 0xFF;
         _selected = 0;
+        _readData = 0;
 
         Array.Clear(_toneCount);
         Array.Clear(_toneHigh);
@@ -507,45 +520,71 @@ public sealed class Sound : Chip
     {
         AdvanceTo(instant);
 
+        // The PSG's decode is even addresses only: `$FF8800` and its mirrors are the select pair's
+        // address (`A1` low), `$FF8802` and its mirrors the data port (`A1` high). The odd byte of
+        // each pair (`$FF8801`, `$FF8803`) is a void alias both oracles list: a read floats `$FF`,
+        // a store is ignored (Hatari `PSG_ff880x_ReadByte`; Steem ior.cpp `0x88`).
+        if ((offset & 0x01) != 0)
+        {
+            if (isWrite)
+            {
+                return 0;
+            }
+
+            Reads++;
+            return 0xFF;
+        }
+
         if ((offset & 0x02) == 0)
         {
             if (isWrite)
             {
-                // The part's select register is eight bits wide but its array is sixteen long; the
-                // array's own width is the mask (`value & 0x0F`), which is what `$0F` reaching R15
-                // means. The select *byte* cannot be read back — the part has no register for it.
-                _selected = (byte)value & 0x0F;
+                // The select register is eight bits on the YM2149 and is not masked to `$0F`:
+                // select values 16–255 are stored, and a data write or read while one is selected
+                // is ignored / answers `$FF` (Hatari `PSG_Set_SelectRegister`, psg.c:252–267;
+                // Steem iow.cpp `0x88`). A select write also sets the read latch: the masked
+                // stored register, or `$FF` when the select names no register.
+                _selected = (byte)value;
+                _readData = _selected < RegisterCount ? _r[_selected] : (byte)0xFF;
                 Writes++;
                 return 0;
             }
 
-            // A read in address mode answers the **selected register**: the select is held, and the
-            // read latch is the data register's either way. That is not a datasheet sentence — the
-            // datasheet's read mode is the data port — it is what the board's software assumes:
-            // EmuTOS's `Giaccess` and its port-A shadow (`bios/sound.c:101-106`: `PSG->control =
-            // reg; … value = PSG->control;`) and `set_psg_porta` (`bios/floppy.c:1411-1412`) read
-            // `$FF8800` back after selecting, and Hatari models the same answer
-            // (`hatari/src/psg.c:510-530`). Answering the released bus instead loses the shadow.
+            // A read in address mode answers the **read latch**: the select is held, and a write
+            // to the data port or a new select is what moves the latch. That is not a datasheet
+            // sentence — the datasheet's read mode is the data port — it is what the board's
+            // software assumes: EmuTOS's `Giaccess` and its port-A shadow
+            // (`bios/sound.c:101-106`: `PSG->control = reg; … value = PSG->control;`) and
+            // `set_psg_porta` (`bios/floppy.c:1411-1412`) read `$FF8800` back after selecting, and
+            // Hatari models the same answer (`hatari/src/psg.c:510-530`).
             Reads++;
-            return _r[_selected];
+            return _readData;
         }
 
         if (!isWrite)
         {
             // #350 decision 3 (2026-12-15): the data port floats $FF on a read. Both oracles
             // agree (Hatari `PSG_ff880x_ReadByte`, psg.c:531–535, returns $FF for $FF8802/03;
-            // Steem's case 0x88 answers only when `!(ad_byte & BIT_1)`, ior.cpp:437–467), while
-            // the selected-register read-back at $FF8800 above is kept because EmuTOS's Giaccess
-            // and port-A shadow read $FF8800 back (bios/sound.c:101–106, bios/floppy.c:1411–1412)
-            // and Hatari models that at psg.c:510–514. Uncertain: the datasheet's read mode names
-            // the data port, so the two oracles' $FF at $FF8802 is accepted as family bus law
-            // rather than a die measurement; $FF8802/03 share this float, $FF8801/03 odd aliases.
+            // Steem's case 0x88 answers only when `!(ad_byte & BIT_1)`, ior.cpp:437–467).
+            // Uncertain: the datasheet's read mode names the data port, so the two oracles' $FF
+            // at $FF8802 is accepted as family bus law rather than a die measurement.
             Reads++;
             return 0xFF;
         }
 
+        if (_selected >= RegisterCount)
+        {
+            // No register exists for the select: the write is ignored (both oracles).
+            return 0;
+        }
+
+        // The read latch takes the byte as written, before the register's implemented-bit mask
+        // (Hatari `PSG_Set_DataRegister`: `PSGRegisterReadData = val` before masking, psg.c:320–345;
+        // Steem iow.cpp `0x88`: `psg_reg_data=hibyte` before `ValidBits`).
+        byte written = (byte)value;
+        _readData = written;
+        Store(_selected, written);
         Writes++;
-        Store(_selected, (byte)value);
         return 0;
     }
 
@@ -1763,17 +1802,18 @@ public sealed class Sound : Chip
     // ---- the ports -------------------------------------------------------------------------
 
     /// <summary>
-    /// Port A's pins. Register 7 bit 7 is the port's direction (1 = output); the port has pull-ups, so
-    /// an input — or a direction register nobody wrote — reads <c>$FF</c>, which is also the state a
-    /// deselected board is in: no drive selected, side 0 is bit 0 clear. The bits are the board's, not
-    /// the keyboard's (`design/sound-path.md` §3.3): `IOA0` the floppy side select, `IOA1`/`IOA2` the
-    /// two drive selects (all active low), then `RTS`, `DTR`, `STROBE`, the unused `GPO`, and a
-    /// no-connect.
+    /// Port A's pins. Register 7 bit 6 (`IOA`) is the port's direction (1 = output); the port has
+    /// pull-ups, so an input — or a direction register nobody wrote — reads <c>$FF</c>, which is also
+    /// the state a deselected board is in: no drive selected, side 0 is bit 0 clear. The bits are the
+    /// board's, not the keyboard's (`design/sound-path.md` §3.3): `IOA0` the floppy side select,
+    /// `IOA1`/`IOA2` the two drive selects (all active low), then `RTS`, `DTR`, `STROBE`, the unused
+    /// `GPO`, and a no-connect. The direction bits are the YM2149 datasheet's: bit 6 is port A (`IOA`),
+    /// bit 7 port B (`IOB`) — the order this model had swapped until #371.
     /// </summary>
-    public byte PortA => (_r[7] & 0x80) != 0 ? _r[14] : (byte)0xFF;
+    public byte PortA => (_r[7] & 0x40) != 0 ? _r[14] : (byte)0xFF;
 
-    /// <summary>Port B, the parallel port's data lines, on the same rule (direction bit 6).</summary>
-    public byte PortB => (_r[7] & 0x40) != 0 ? _r[15] : (byte)0xFF;
+    /// <summary>Port B, the parallel port's data lines, on the same rule (direction bit 7, `IOB`).</summary>
+    public byte PortB => (_r[7] & 0x80) != 0 ? _r[15] : (byte)0xFF;
 
     // ---- the requester's own numbers -------------------------------------------------------
 
