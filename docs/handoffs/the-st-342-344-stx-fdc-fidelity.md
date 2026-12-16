@@ -1,5 +1,12 @@
 # #342/#343/#344 — STX descriptor fidelity at the FDC: flags, sector size, duplicate IDs — the brief
 
+> **EXECUTED — #342/#343/#344 are CLOSED** on branch `342-344-stx-fdc-fidelity`, worktree
+> `/opt/data/the-st-wt/342-344-stx-fdc-fidelity`, graded code tree `4185f3c` (based on `origin/main`
+> `08b3784`; docs commit on top). `check-stx` PASS with 48 ok rows; `check-loader` stays 93; gate
+> `20261215T230343Z` and `20261216T000449Z` both 1833 ok / 1 FAIL (G8 only, red on parent A/B too —
+> see the record). Full record: `docs/handoffs/the-st-342-344-after-stx-fdc-fidelity.md` and the
+> ticket closure comments.
+
 **Session** 2026-12-15, written at the end of the sitting that landed #341 and closed #338/#339.
 Host the laptop (12th Gen Intel i7-12700H × 20). State taken on `origin/main` at `aa11fe0`
 (`Merge pull request #345 from laurentprudhon/xenon2-boot-tpend`).
