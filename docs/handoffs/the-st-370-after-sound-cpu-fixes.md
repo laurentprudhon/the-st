@@ -29,7 +29,7 @@ brief: `5e5f180`.
 | Debug / Release builds | 0 warnings / 0 errors | 0 warnings / 0 errors |
 | `check-scu-trace` / `check-mfp-trace` | PASS (old goldens) | PASS after re-blessing the two boot-chain goldens: SCU `221ab3b1… → 0c98936f…`, 4,043,840 → 4,043,840 wakes; MFP `fbf32814… → ae2da066…`, 125,783 → 125,783 wakes; both ladders agreed to 6 frames, first moved at 12; scripted legs unchanged |
 | `scripts/cpu-shape-check.sh origin/main` (`f4a479a`, pre-rebase; parent `0bfdb56`) | — | corpus MAME 317 500 / 317 500 state, 317 500 exact-clock, 127 files PASS; interface PASS (cpu-surface frozen, comment-states 0, gen.py builds); folds ask below; G8 host reading below |
-| `validate.sh` (clean tree, rebased) | — | `runs/20261216T230307Z`: all rows PASS except G8 — 7.20 ms/frame (budget 7.00, desktop 6.72), n 1254, pops 38 154.8 (2.48 a bus cycle), run under sibling `validate.sh` sessions at loadavg ~3; the parent reads over budget at the same load (shape series below). Gate quoted on `c27b91e`; this record commit is docs-only. |
+| `validate.sh` (clean tree, rebased) | — | `runs/20261216T230307Z`: all rows PASS except G8 — 7.20 ms/frame (budget 7.00, desktop 6.72), n 1254, pops 38 154.8 (2.48 a bus cycle), run under sibling `validate.sh` sessions at loadavg ~3; the parent reads over budget at the same load (shape series below). Gate quoted on `c27b91e`; this record commit is docs-only. A second clean-tree run `runs/20261216T232259Z` on `4cae379` read 8.38 ms/frame (desktop 7.54), same only-G8 red with loadavg still ~3 from sibling `validate.sh` sessions. |
 
 ### Remaining oracle splits / sustained divergences (left as documented)
 
@@ -81,7 +81,8 @@ Gate run `20261216T222422Z` and `runs/20261216T224707Z/shape` ran while three
 sibling `validate.sh` sessions were on the same box (loadavg 3.0–3.7):
 
 - gate G8: child 8.32 ms/frame (budget 7.00; desktop 7.58), pops 38 154.8,
-  2.48 a bus cycle (and the final rebased gate 7.20 ms, desktop 6.72).
+  2.48 a bus cycle; the rebased gate read 7.20 ms (desktop 6.72) and the
+  second clean-tree run 8.38 ms (desktop 7.54), all at loadavg ~3.
 - shape interleaved pairs: parent 9.11 / 9.27 / 8.58 ms vs child
   8.54 / 8.75 / 8.59 ms; deltas +0.09 / +0.04 / −0.13, **median +0.04 ms** on
   the desktop window (390 vs 390 frames), desktop 7.87/8.03/8.01 vs
