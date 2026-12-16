@@ -379,12 +379,15 @@ else
     bad "scu-registers — see $stampdir/check-scu-registers.log"
 fi
 
-# ---- the IO widths and byte lanes (#340) ----------------------------------------------------
+# ---- the IO widths and byte lanes (#340, #348) ----------------------------------------------
 # The oracle sweep: the transcribed table (hatari ioMemTabST/STE + Steem device_map.h) checked
 # as provenance, then rows through the CPU bus for the blitter pair (the known-correct example),
 # the MFP word lane, the video counter's read-only pair, the SCU block's word lanes, the two
-# Shifter pairs, the PSG pair and the two ACIAs. Debug only: the rows drive the engine.
-step "io-widths — the oracle table's widths and byte lanes through the bus (#340)"
+# Shifter pairs, the PSG pair and the two ACIAs. #348 adds the structural two-layer census, the
+# oracle-address classification registry ("io-widths-registry.tsv"), the divergence data file
+# ("io-widths-divergences.tsv") and the table-driven rows for FDC/DMA, sound/Microwire, ports,
+# palette/Shifter, absent devices and long cycles. Debug only: the rows drive the engine.
+step "io-widths — the table-driven bus-boundary suite: widths, byte lanes and the structural census (#340, #348)"
 if harness Debug check-io-widths | tee "$stampdir/check-io-widths.log"; then
     ok "io-widths: $(grep -c '   ok ' "$stampdir/check-io-widths.log") assertions, $(grep -c '   note ' "$stampdir/check-io-widths.log") named divergence(s)"
 else

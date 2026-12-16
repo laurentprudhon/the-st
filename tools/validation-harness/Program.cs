@@ -441,9 +441,10 @@ internal static class Program
               check-scu-registers                #133: the System Control Unit's register block — the
                                                  read nets written down once, $FF8000–$FF8265 swept,
                                                  and no address answers that the design did not name
-              check-io-widths                    #340: the oracle table's widths and byte lanes through
-                                                 the bus — the blitter pair, the MFP word lane, the video
-                                                 counter pair, the SCU/Shifter/PSG/ACIA word lanes
+              check-io-widths                    #340/#348: the oracle table's widths and byte lanes
+                                                 through the bus; the two-layer structural census, the
+                                                 oracle-address registry, the divergence data file and
+                                                 the table-driven rows for every remaining block
               check-io-polls                     #349: the polled-status suite — $FF8A3C BUSY/GPIP3,
                                                  $FF8604/$FF8606/GPIP5, MFP GPIP/IPR/IER/IMR/Timer A,
                                                  ACIA $FFFC00/04 TDRE/RDRF/IRQ, $FF8901/counter/SINT,

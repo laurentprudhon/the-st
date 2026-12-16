@@ -1,0 +1,150 @@
+# #348 — the oracle-address classification registry: what the System Control Unit does at
+# every address the vendored oracle tables name, and the extra bytes the block sweeps cover.
+#
+# One row per contiguous address range, columns:
+#   from  to  class  read  write  divergence  law
+#   class  answer | bus-fault | ignored-write | model-slot
+#   read   answer | fault          what a byte read through Machine does
+#   write  accept | ignore | fault what a byte store through Machine does
+#          accept = the cycle completes; ignore = completes and changes no answer; fault = BERR
+#   divergence  comma-separated ids in io-widths-divergences.tsv, or -
+# Every row is data; the check derives the same (read, write) pair through the bus and
+# asserts it equals the row, so a missing or changed route fails before a guest finds it.
+# Post-#341 (merged 73042fb): $FF8205/07/09 are the writable STE video counter triple and
+# $FF820D is the video base low latch, so D1's role disagreement is resolved and gone.
+# Post-#350 (merged 103f3e6): U300 is word-only (byte access faults, D5 gone), PSG $FF8802
+# floats $FF (D7 gone), $FF8260/61 read back masked (D4 gone) and the palette is 12 bits
+# (D9 gone): the registry's four remaining model-slot divergence sets are D2, D3, D6, D8.
+from	to	class	read	write	divergence	law
+$FF8000	$FF800F	answer	answer	accept	-	SCU block byte: RCONFIG ($FF8001) or an idle/latch cell
+$FF8200	$FF8204	answer	answer	accept	-	SCU block byte: a read net answers, a no-read-net byte leaves the idle image $FF
+$FF8205	$FF8205	answer	answer	accept	-	video counter high byte (STE, #341); writable counter, read answers the running address
+$FF8206	$FF8206	answer	answer	accept	-	SCU block byte: a read net answers, a no-read-net byte leaves the idle image $FF
+$FF8207	$FF8207	answer	answer	accept	-	video counter middle byte (STE, #341); writable counter, read answers the running address
+$FF8208	$FF8208	answer	answer	accept	-	SCU block byte: a read net answers, a no-read-net byte leaves the idle image $FF
+$FF8209	$FF8209	answer	answer	accept	-	video counter low byte (STE, #341); writable counter, read answers the running address
+$FF820A	$FF820A	model-slot	answer	accept	D2	SYNCSEL stored byte reads back as written (oracle ORs the unused bits high)
+$FF820B	$FF820B	model-slot	answer	accept	D3	idle image $FF at $FF820B (oracle STE IoMem_VoidRead_00 answers $00)
+$FF820C	$FF820C	answer	answer	accept	-	SCU block byte: a read net answers, a no-read-net byte leaves the idle image $FF
+$FF820D	$FF820D	answer	answer	accept	-	video base low latch (STE, #341); reset to zero on a $FF8201/03 write
+$FF820E	$FF820F	answer	answer	accept	-	SCU block byte: a read net answers, a no-read-net byte leaves the idle image $FF
+$FF8240	$FF825F	answer	answer	accept	-	palette stored and read back masked to 12 bits (#350 decision 5; byte writes duplicate to both halves first)
+$FF8260	$FF8261	answer	answer	accept	-	Shifter mode latches store the full byte and read back masked to bits 0-1 (#350 decision 4)
+$FF8262	$FF8263	model-slot	answer	accept	D3	Shifter latches at $FF8262/63 where Hatari voids them (remaining named divergence D3, not ruled)
+$FF8264	$FF8265	answer	answer	accept	-	Shifter scroll pair (no-prefetch / prefetch), byte registers
+$FF8266	$FF827F	model-slot	answer	accept	D3	idle image $FF at no-read-net block bytes (oracle STE IoMem_VoidRead_00 answers $00)
+$FF8600	$FF8600	answer	answer	accept	-	SCU block cell / reserved byte: idle image $FF on read, latch on store
+$FF8602	$FF8602	answer	answer	accept	-	SCU block cell / reserved byte: idle image $FF on read, latch on store
+$FF8604	$FF8604	bus-fault	fault	fault	-	U300 word-only: a byte access faults at the SCU decode before Disk.Register (#350 decision 1; word cycles valid)
+$FF8605	$FF8605	answer	answer	accept	-	SCU block cell / reserved byte: idle image $FF on read, latch on store
+$FF8606	$FF8606	bus-fault	fault	fault	-	U300 word-only: a byte access faults at the SCU decode before Disk.Register (#350 decision 1; word cycles valid)
+$FF8607	$FF8607	answer	answer	accept	-	SCU block cell / reserved byte: idle image $FF on read, latch on store
+$FF8608	$FF8608	bus-fault	fault	fault	-	U300 word-only alias (A1 of $FF8604): a byte access faults at the SCU decode (#350 decision 1; word cycles valid)
+$FF8609	$FF8609	answer	answer	accept	-	DMA counter high byte (read/write)
+$FF860A	$FF860A	bus-fault	fault	fault	-	U300 word-only alias (A1 of $FF8606): a byte access faults at the SCU decode (#350 decision 1; word cycles valid)
+$FF860B	$FF860B	answer	answer	accept	-	DMA counter middle byte (read/write)
+$FF860C	$FF860C	bus-fault	fault	fault	-	U300 word-only alias (A1 of $FF8604): a byte access faults at the SCU decode (#350 decision 1; word cycles valid)
+$FF860D	$FF860D	answer	answer	accept	-	DMA counter low byte (read/write)
+$FF860E	$FF860E	bus-fault	fault	fault	-	U300 word-only alias (A1 of $FF8606): a byte access faults at the SCU decode (#350 decision 1; word cycles valid)
+$FF860F	$FF860F	answer	answer	accept	-	SCU block cell / reserved byte: idle image $FF on read, latch on store
+$FF8800	$FF8800	answer	answer	accept	-	PSG address port (select); reads back the selected register
+$FF8801	$FF8801	model-slot	answer	accept	D6	PSG port mirrored one byte above (model law; oracles void the odd byte)
+$FF8802	$FF8802	answer	answer	accept	-	PSG data-port read floats $FF; selected-register read-back stays at $FF8800 (#350 decision 3)
+$FF8803	$FF8803	model-slot	answer	accept	D6	PSG data port mirrored one byte above the even port; read floats $FF like the port (#350 decision 3; odd mirror is D6)
+$FF8900	$FF8900	model-slot	answer	accept	D6	SCNTL byte also answers at the word base $FF8900 — same family as the odd-mirror divergence D6
+$FF8901	$FF8901	answer	answer	accept	-	SCNTL (sound control)
+$FF8902	$FF8902	bus-fault	fault	accept	-	sound page hole: read is a bus error (#291/#294 law), store completes in the block cell bank
+$FF8903	$FF8903	answer	answer	accept	-	sound frame base, high byte
+$FF8904	$FF8904	bus-fault	fault	accept	-	sound page hole: read is a bus error (#291/#294 law), store completes in the block cell bank
+$FF8905	$FF8905	answer	answer	accept	-	sound frame base, middle byte
+$FF8906	$FF8906	bus-fault	fault	accept	-	sound page hole: read is a bus error (#291/#294 law), store completes in the block cell bank
+$FF8907	$FF8907	answer	answer	accept	-	sound frame base, low byte
+$FF8908	$FF8908	bus-fault	fault	accept	-	sound page hole: read is a bus error (#291/#294 law), store completes in the block cell bank
+$FF8909	$FF8909	ignored-write	answer	ignore	-	sound counter high byte, read only (no W net)
+$FF890A	$FF890A	bus-fault	fault	accept	-	sound page hole: read is a bus error (#291/#294 law), store completes in the block cell bank
+$FF890B	$FF890B	ignored-write	answer	ignore	-	sound counter middle byte, read only (no W net)
+$FF890C	$FF890C	bus-fault	fault	accept	-	sound page hole: read is a bus error (#291/#294 law), store completes in the block cell bank
+$FF890D	$FF890D	ignored-write	answer	ignore	-	sound counter low byte, read only (no W net)
+$FF890E	$FF890E	bus-fault	fault	accept	-	sound page hole: read is a bus error (#291/#294 law), store completes in the block cell bank
+$FF890F	$FF890F	answer	answer	accept	-	sound frame top, high byte
+$FF8910	$FF8910	bus-fault	fault	accept	-	sound page hole: read is a bus error (#291/#294 law), store completes in the block cell bank
+$FF8911	$FF8911	answer	answer	accept	-	sound frame top, middle byte
+$FF8912	$FF8912	bus-fault	fault	accept	-	sound page hole: read is a bus error (#291/#294 law), store completes in the block cell bank
+$FF8913	$FF8913	answer	answer	accept	-	sound frame top, low byte
+$FF8914	$FF891F	bus-fault	fault	accept	-	sound page hole: read is a bus error (#291/#294 law), store completes in the block cell bank
+$FF8920	$FF8925	answer	answer	accept	-	SNDCS window: SAMPMOD ($FF8920/21) and the Microwire data/mask words ($FF8922-$FF8925)
+$FF8926	$FF89FF	bus-fault	fault	accept	-	sound page hole: read is a bus error (#291/#294 law), store completes in the block cell bank
+$FF8A00	$FF8A3F	answer	answer	accept	-	blitter window: word registers and the four byte fields; no fault in the window
+$FF8C81	$FF8C81	answer	answer	accept	-	SCC addresses (Steem MegaSTE/TT only): absent on the 1040STE, catch-all idle $FF / latch
+$FF8C83	$FF8C83	answer	answer	accept	-	SCC addresses (Steem MegaSTE/TT only): absent on the 1040STE, catch-all idle $FF / latch
+$FF8C85	$FF8C85	answer	answer	accept	-	SCC addresses (Steem MegaSTE/TT only): absent on the 1040STE, catch-all idle $FF / latch
+$FF8C87	$FF8C87	answer	answer	accept	-	SCC addresses (Steem MegaSTE/TT only): absent on the 1040STE, catch-all idle $FF / latch
+$FF8E01	$FF8E01	answer	answer	accept	-	VME/MegaSTE addresses (Steem only): absent, catch-all idle $FF / latch
+$FF8E03	$FF8E03	answer	answer	accept	-	VME/MegaSTE addresses (Steem only): absent, catch-all idle $FF / latch
+$FF8E05	$FF8E05	answer	answer	accept	-	VME/MegaSTE addresses (Steem only): absent, catch-all idle $FF / latch
+$FF8E0D	$FF8E0D	answer	answer	accept	-	VME/MegaSTE addresses (Steem only): absent, catch-all idle $FF / latch
+$FF8E0F	$FF8E0F	answer	answer	accept	-	VME/MegaSTE addresses (Steem only): absent, catch-all idle $FF / latch
+$FF8E21	$FF8E21	answer	answer	accept	-	VME/MegaSTE addresses (Steem only): absent, catch-all idle $FF / latch
+$FF9000	$FF9001	model-slot	fault	fault	D8	$FF9000 void in Hatari STE; our decode faults the unmapped address
+$FF9200	$FF9200	bus-fault	fault	fault	-	port word register: byte access refused (word access only)
+$FF9201	$FF9201	ignored-write	answer	ignore	-	port block unassigned cell: idle answer, store ignored
+$FF9202	$FF9202	bus-fault	fault	fault	-	port word register: byte access refused (word access only)
+$FF9203	$FF9203	ignored-write	answer	ignore	-	port block unassigned cell: idle answer, store ignored
+$FF9204	$FF9210	model-slot	answer	ignore	D8	port block unassigned cells answer idle $FF and ignore stores (oracle tables list gaps)
+$FF9211	$FF9211	ignored-write	answer	ignore	-	STE pad analog byte: neutral $24, store ignored
+$FF9212	$FF9212	ignored-write	answer	ignore	-	port block unassigned cell: idle $FF, store ignored
+$FF9213	$FF9213	ignored-write	answer	ignore	-	STE pad analog byte: neutral $24, store ignored
+$FF9214	$FF9214	ignored-write	answer	ignore	-	port block unassigned cell: idle $FF, store ignored
+$FF9215	$FF9215	ignored-write	answer	ignore	-	STE pad analog byte: neutral $24, store ignored
+$FF9216	$FF9216	ignored-write	answer	ignore	-	port block unassigned cell: idle $FF, store ignored
+$FF9217	$FF9217	ignored-write	answer	ignore	-	STE pad analog byte: neutral $24, store ignored
+$FF9220	$FF9220	bus-fault	fault	fault	-	port word register: byte access refused (word access only)
+$FF9221	$FF9221	ignored-write	answer	ignore	-	port block unassigned cell: idle, store ignored
+$FF9222	$FF9222	bus-fault	fault	fault	-	port word register: byte access refused (word access only)
+$FF9223	$FF9223	bus-fault	fault	fault	-	byte past the lightpen block end ($FF9222) faults
+$FFFA01	$FFFA01	answer	answer	accept	-	MFP register at the odd byte (RS1-RS5=A1-A5, DS to LDS)
+$FFFA03	$FFFA03	answer	answer	accept	-	MFP register at the odd byte (RS1-RS5=A1-A5, DS to LDS)
+$FFFA05	$FFFA05	answer	answer	accept	-	MFP register at the odd byte (RS1-RS5=A1-A5, DS to LDS)
+$FFFA07	$FFFA07	answer	answer	accept	-	MFP register at the odd byte (RS1-RS5=A1-A5, DS to LDS)
+$FFFA09	$FFFA09	answer	answer	accept	-	MFP register at the odd byte (RS1-RS5=A1-A5, DS to LDS)
+$FFFA0B	$FFFA0B	answer	answer	accept	-	MFP register at the odd byte (RS1-RS5=A1-A5, DS to LDS)
+$FFFA0D	$FFFA0D	answer	answer	accept	-	MFP register at the odd byte (RS1-RS5=A1-A5, DS to LDS)
+$FFFA0F	$FFFA0F	answer	answer	accept	-	MFP register at the odd byte (RS1-RS5=A1-A5, DS to LDS)
+$FFFA11	$FFFA11	answer	answer	accept	-	MFP register at the odd byte (RS1-RS5=A1-A5, DS to LDS)
+$FFFA13	$FFFA13	answer	answer	accept	-	MFP register at the odd byte (RS1-RS5=A1-A5, DS to LDS)
+$FFFA15	$FFFA15	answer	answer	accept	-	MFP register at the odd byte (RS1-RS5=A1-A5, DS to LDS)
+$FFFA17	$FFFA17	answer	answer	accept	-	MFP register at the odd byte (RS1-RS5=A1-A5, DS to LDS)
+$FFFA19	$FFFA19	answer	answer	accept	-	MFP register at the odd byte (RS1-RS5=A1-A5, DS to LDS)
+$FFFA1B	$FFFA1B	answer	answer	accept	-	MFP register at the odd byte (RS1-RS5=A1-A5, DS to LDS)
+$FFFA1D	$FFFA1D	answer	answer	accept	-	MFP register at the odd byte (RS1-RS5=A1-A5, DS to LDS)
+$FFFA1F	$FFFA1F	answer	answer	accept	-	MFP register at the odd byte (RS1-RS5=A1-A5, DS to LDS)
+$FFFA21	$FFFA21	answer	answer	accept	-	MFP register at the odd byte (RS1-RS5=A1-A5, DS to LDS)
+$FFFA23	$FFFA23	answer	answer	accept	-	MFP register at the odd byte (RS1-RS5=A1-A5, DS to LDS)
+$FFFA25	$FFFA25	answer	answer	accept	-	MFP register at the odd byte (RS1-RS5=A1-A5, DS to LDS)
+$FFFA27	$FFFA27	answer	answer	accept	-	MFP register at the odd byte (RS1-RS5=A1-A5, DS to LDS)
+$FFFA29	$FFFA29	answer	answer	accept	-	MFP register at the odd byte (RS1-RS5=A1-A5, DS to LDS)
+$FFFA2B	$FFFA2B	answer	answer	accept	-	MFP register at the odd byte (RS1-RS5=A1-A5, DS to LDS)
+$FFFA2D	$FFFA2D	answer	answer	accept	-	MFP register at the odd byte (RS1-RS5=A1-A5, DS to LDS)
+$FFFA2F	$FFFA2F	answer	answer	accept	-	MFP register at the odd byte (RS1-RS5=A1-A5, DS to LDS)
+$FFFA31	$FFFA31	model-slot	answer	accept	D8	MFP block mirrored at $FFFA30-3F (model choice; oracle voids the odd bytes)
+$FFFA33	$FFFA33	model-slot	answer	accept	D8	MFP block mirrored at $FFFA30-3F (model choice; oracle voids the odd bytes)
+$FFFA35	$FFFA35	model-slot	answer	accept	D8	MFP block mirrored at $FFFA30-3F (model choice; oracle voids the odd bytes)
+$FFFA37	$FFFA37	model-slot	answer	accept	D8	MFP block mirrored at $FFFA30-3F (model choice; oracle voids the odd bytes)
+$FFFA39	$FFFA39	model-slot	answer	accept	D8	MFP block mirrored at $FFFA30-3F (model choice; oracle voids the odd bytes)
+$FFFA3B	$FFFA3B	model-slot	answer	accept	D8	MFP block mirrored at $FFFA30-3F (model choice; oracle voids the odd bytes)
+$FFFA3D	$FFFA3D	model-slot	answer	accept	D8	MFP block mirrored at $FFFA30-3F (model choice; oracle voids the odd bytes)
+$FFFA3F	$FFFA3F	model-slot	answer	accept	D8	MFP block mirrored at $FFFA30-3F (model choice; oracle voids the odd bytes)
+$FFFA40	$FFFA4B	bus-fault	fault	fault	-	FP (MegaSTE) addresses (Steem only): absent, decode faults
+$FFFA4E	$FFFA55	bus-fault	fault	fault	-	FP (MegaSTE) addresses (Steem only): absent, decode faults
+$FFFA58	$FFFA5F	bus-fault	fault	fault	-	FP (MegaSTE) addresses (Steem only): absent, decode faults
+$FFFC00	$FFFC00	answer	answer	accept	-	ACIA even register (control or data)
+$FFFC01	$FFFC01	model-slot	answer	accept	D6	ACIA mirrored one byte above the even register (model law; oracles void the odd byte)
+$FFFC02	$FFFC02	answer	answer	accept	-	ACIA even register (control or data)
+$FFFC03	$FFFC03	model-slot	answer	accept	D6	ACIA mirrored one byte above the even register (model law; oracles void the odd byte)
+$FFFC04	$FFFC04	answer	answer	accept	-	ACIA even register (control or data)
+$FFFC05	$FFFC05	model-slot	answer	accept	D6	ACIA mirrored one byte above the even register (model law; oracles void the odd byte)
+$FFFC06	$FFFC06	answer	answer	accept	-	ACIA even register (control or data)
+$FFFC07	$FFFC07	model-slot	answer	accept	D6	ACIA mirrored one byte above the even register (model law; oracles void the odd byte)
+$FFFC08	$FFFC20	bus-fault	fault	fault	-	unmapped I/O page: decode faults (oracle void spans answer $FF)
+$FFFC21	$FFFC3F	model-slot	fault	fault	D8	absent RTC: decode faults (Hatari STE voids the RTC bytes)
+$FFFC40	$FFFDFF	bus-fault	fault	fault	-	unmapped I/O page: decode faults (Hatari void span)

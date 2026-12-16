@@ -59,6 +59,15 @@ internal sealed class WorkloadDriver : Chip
     /// </summary>
     internal List<ushort> Answers { get; } = [];
 
+    /// <summary>
+    /// One entry per exchange, in execution order: true when the bus answered `BERR` (the
+    /// System Control Unit's fault answer), false when the cycle completed. The answer wire's own
+    /// value carries it (0x0001 ok, 0x0002 fault; `PerformBusCycle`), which is why a read's `$0000`
+    /// payload cannot stand in for the fault: a faulted read and a legitimate zero answer are the
+    /// same number in <see cref="Answers"/> (#348).
+    /// </summary>
+    internal List<bool> Faulted { get; } = [];
+
     internal void Launch() => _ = Drive();
 
     internal enum StepKind
@@ -163,6 +172,8 @@ internal sealed class WorkloadDriver : Chip
         {
             _answerSeq = answers[consumed].Seq;
         }
+
+        Faulted.Add(consumed >= 0 && (answers[consumed].Value & 0x0001) == 0);
 
         // The read's byte rides `MD` at the answer instant: the System Control Unit answers the
         // cycle with it and the CPU would latch it here. `MD` is a shared wire (other chips' answers

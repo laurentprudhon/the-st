@@ -16,9 +16,12 @@
 // lanes and the Shifter/PSG/ACIA byte pairs are the rows the sweep found wanting (they were red
 // on `origin/main` before the fix commit; see the record).
 //
-// **Where the oracles disagree with our die study**, the assert holds our law and the row's
-// comment names the disagreement; `TheNamedDivergences()` prints the table's residual
-// disagreements so the next owner reads them as decisions, not omissions.
+// **Where the oracles disagree with our die study**, the assert holds our law and the row names
+// the recorded divergence. #348 moved the residual disagreements into data:
+// `io-widths-divergences.tsv` (4 post-#350 named rows, derived set == recorded set, pinned count)
+// and `io-widths-registry.tsv` (every oracle address's classification, derived through `Machine`);
+// `TheStructuralCensus()`, `TheBlockRows()` and `TheDivergenceRegistry()` are the table-driven
+// suite over the whole I/O page; #350's sections 9/10 carry the U300 and palette rulings.
 // ============================================================================================
 
 using System.Globalization;
@@ -27,7 +30,7 @@ using TheST.Machine.Chips;
 
 namespace TheST.Harness;
 
-internal static class IoWidthChecks
+internal static partial class IoWidthChecks
 {
     static int _failures;
     static int _notes;
@@ -50,7 +53,9 @@ internal static class IoWidthChecks
         TheAciaPair();
         TheU300Width();
         ThePaletteWidth();
-        TheNamedDivergences();
+        TheStructuralCensus();
+        TheBlockRows();
+        TheDivergenceRegistry();
 
         Console.WriteLine();
         Console.WriteLine(_failures == 0
@@ -456,29 +461,6 @@ internal static class IoWidthChecks
         Check(bench.Machine.Video.RegisterPalette(bench.Machine.Video.Clock, 0, 0, false) == 0x0FFF,
             "the chip's own palette latch holds the masked value, not the full 16-bit word",
             $"palette[0] = ${bench.Machine.Video.RegisterPalette(bench.Machine.Video.Clock, 0, 0, false):X4}");
-        Console.WriteLine();
-    }
-
-    // ---- 11. the residual disagreements, named ----------------------------------------------
-
-    static void TheNamedDivergences()
-    {
-        Console.WriteLine("11. the table diff's residual disagreements — our ruled law stands, the oracles are named");
-
-        Note("$FF820A read: our stored byte reads back as written; Hatari/Steem OR bits 2–7 to 1 (the unused bits read high). " +
-             "#350 decision 4 masked $FF8260/61 only; the sync byte remains a named divergence. The model stores the sync bit " +
-             "and ignores interlace by ruling (design/video.md, 2026-11-21).");
-        Note("$FF820B/$FF8266–7F idle image: #350 decision 2 kept the single global $FF no-read-net law (#133); Hatari STE's " +
-             "IoMem_VoidRead_00 answers $00 there and at $FF8262–63. The oracles disagree (Hatari general void is $FF, Steem " +
-             "defaults $FFFF/STE unused mix $00/$FE) and the drawings give these addresses no read net. $FF8262/63 are " +
-             "modelled Shifter latches where Hatari voids them — still named, not ruled.");
-        Note("$FF8801/03 and $FFFC01/03/05/07: the model mirrors the port/ACIA one byte above (design/input-path.md §2, " +
-             "check-acia's alias), while both oracles treat the odd byte as void. #350 decision 3 fixed the $FF8802 READ " +
-             "to $FF; the odd-alias mirror remains a named divergence. $FF8900's byte-as-SCNTL convenience is the same family.");
-        Note("$FF9000 (word void), $FF9204–$FF9210 gaps, $FFFA30–3F mirror and $FFFC21–3F RTC: our decode answers the " +
-             "port block's whole window with idle, mirrors the MFP block at $FFFA30, and faults the machine's absent RTC; " +
-             "Hatari STE voids $FF9000/RTC and lists only the port addresses (Steem joy.c returns Illegal for gaps). " +
-             "Each is a model choice recorded in design; none is in the corpus's boot path.");
         Console.WriteLine();
     }
 
