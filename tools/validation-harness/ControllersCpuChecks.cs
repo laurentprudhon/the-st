@@ -309,7 +309,7 @@ internal static class ControllersCpuChecks
             "Hatari and Steem delay showing OVRN until the receive register is read (ACIA_Read_RDR / overrun COMING→YES)");
         Check(ByteOf(b, oldByte) == 0xFC && ByteOf(b, after) == 0x02,
             "the old byte is kept, the new one is lost, and reading the register clears RDRF and OVRN",
-            $"read ${ByteOf(b, oldByte):x2}, then status ${ByteOf(b, after):x2} (wanted $F? no: $FC then $02)");
+            $"read ${ByteOf(b, oldByte):x2}, then status ${ByteOf(b, after):x2} (wanted $FC then $02)");
         Check((ByteOf(b, nextByte) & 0x01) != 0,
             "the third byte still loads after the read (one byte lost, not the stream)",
             $"status ${ByteOf(b, nextByte):x2} at {over + (2 * Char) + 1_000}");
@@ -748,7 +748,7 @@ internal static class ControllersCpuChecks
               && ByteOf(b, reply[3]) == 0x00 && ByteOf(b, reply[4]) == 0x00 && ByteOf(b, reply[5]) == 0x00,
             "$0D answers the documented idle image $F7 00 00 00 00 00 (design §5.2: $09/$0C–$0E keep no position)",
             $"read ${ByteOf(b, reply[0]):x2} ${ByteOf(b, reply[1]):x2} ${ByteOf(b, reply[2]):x2} {ByteOf(b, reply[3]):x2} {ByteOf(b, reply[4]):x2} ${ByteOf(b, reply[5]):x2}");
-        Note("I-ABSPOS", "absolute position: ours documents that $09/$0E keep none and $0D answers $F7 + zeros; ROM FB5F stores X/Y and returns $F7 buttons' $12 $34 $56 $78; Hatari and Steem keep the position");
+        Note("I-ABSPOS", "absolute position: ours documents that $09/$0E keep no position ($09 stores the two limits and the absolute-mode flag; $0D answers $F7 + zeros once absolute mode is set); ROM FB5F stores X/Y and returns $F7 buttons' $12 $34 $56 $78; Hatari and Steem keep the position");
 
         var p = new Board();
         p.Write(1_000, Kbd, 0x16, bytes: true);
