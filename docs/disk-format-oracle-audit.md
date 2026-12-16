@@ -1,11 +1,11 @@
 # Disk-format oracle audit — readers and writers
 
-**Session** 2026-12-16. Base: `origin/main` at `103f3e6`
-(`Merge pull request #353 ...`), worktree branch `disk-format-audit`. The concurrent
-session on branch `342-344-stx-fdc-fidelity` (commit `4185f3c`, #342/#343/#344) is
-**not** merged into this base and was deliberately left out of scope: this audit does
-not test or duplicate STX descriptor flags at the FDC, non-512 STX read transfers,
-fuzzy-table pointers/simple-track fuzzyCount, or duplicate STX sector IDs.
+**Session** 2026-12-16. Base: `origin/main` at `43a306b`
+(`test(disk): oracle reader/writer audit for the five image formats (#354-#360)`), which includes the
+#342/#343/#344 merge (`7853611`). The suite was re-run on `43a306b`: the same 65 reader / 21 writer
+cases and 29 reader differences; the writer fixture's RNF blocks read **6** on the merged tree (the
+counts below are re-taken). The concurrent STX session's #342/#343/#344 mechanisms are merged and are
+not re-audited here; the audit does not duplicate them.
 
 **Test suite (repeatable):** `tools/disk-format-audit/` — `run_suite.py`,
 `oracles.py` (independent transcriptions of the vendored oracles with `file:line`
@@ -46,17 +46,17 @@ the FDC); their checks are acceptance/structure against transcribed parsers plus
 |---|---|---|---|---|---|
 | 1 | `.stt` | sector entry stride | ours **12** bytes; Steem/format **10** | **fix** (parser defect) | **#354** |
 | 2 | `.stt` | sector-section identity | ours ignores entry IDs/order/track/side/length and synthesises 1..N × 512; Steem serves the descriptors as listed (irregular numbers, 1 KB sectors) | **follow Steem/format**; design decision | **#355** |
-| 3 | all | 12 spt refused | ours refuses; Hatari/Steem accept via size heuristics | **keep refusal** (recommended; 12 × 512 can't close a 6 250-byte revolution); owner ruling asked | **#356** |
-| 4 | `.msa` | partial `.msa` writer | ours throws on encode; Steem/Hatari write (shifting to track 0) | **fix writer** to preserve `FirstTrack` | **#357** |
-| 5 | `.stx` | writer round-trip | `ReadTime`, fuzzy mask and RNF status lost | **fix writer** | **#358** |
-| 6 | `.dim` | trailing body bytes | ours reads header geometry and drops the rest unflagged; oracles ignore header and read body | **keep header authority, add trailing-bytes flag** (recommended) | **#359** |
-| 7 | `.stx` | revision-2 timing table | parsed, not applied; Hatari applies, Steem ignores | **keep documented deferral** until a title measures within-sector rate (question) | **#360** |
+| 3 | all | 12 spt refused | ours refuses; Hatari/Steem accept via size heuristics | **owner ruled 2026-12-16: admit 12 spt with the Hatari/Steem heuristic** (compatibility over purity; non-closing 7 428-byte row, flagged) | **#356** |
+| 4 | `.msa` | partial `.msa` writer | ours throws on encode; Steem/Hatari write (shifting to track 0) | **fix writer** to preserve `FirstTrack` (owner accepts the recommendation) | **#357** |
+| 5 | `.stx` | writer round-trip | `ReadTime`, fuzzy mask and RNF status lost; simple tracks rewritten as image tracks | **owner ruled 2026-12-16: fix lost fields, preserve simple tracks, implement revision-2 timing** | **#358** |
+| 6 | `.dim` | trailing body bytes | ours reads header geometry and drops the rest unflagged; oracles ignore header and read body | **owner ruled 2026-12-16: derive geometry from the body/BPB like Hatari/Steem** | **#359** |
+| 7 | `.stx` | revision-2 timing table | parsed, not applied; Hatari applies, Steem ignores | **owner ruled 2026-12-16: implement revision-2 timing now** (Hatari formula) | **#360** |
 | 8 | `.st`/.msa/.dim | BPB vs file/header geometry | ours file/header; oracles BPB when it validates | **keep ours** — ruled "medium is the file; BPB is a claim" | — |
 | 9 | `.st` | unknown sizes / non-512 multiples | ours refuses; Hatari accepts anything, Steem guesses | **keep refusal** — size table or no guess | — |
 | 10 | `.msa` | overrunning RLE run | ours refuses; Hatari clamps; Steem rejects big / accepts tiny | **keep refusal** — silent clamp/zeros is the alternative | — |
 | 11 | `.msa` | real files' stored lengths | ours + Hatari ignore the stored length while decoding compressed tracks; Steem rejects two cached real files whose stored length exceeds 4 608 | **keep ours/Hatari** (real files decode byte-identically) | — |
 | 12 | `.msa` | single track / last track 86 | ours + Hatari accept; Steem refuses (`Start>=End`, max 85) | **keep ours/Hatari** | — |
-| 13 | `.msa`/`.dim` | partial images | ours keeps `FirstTrack`; Hatari shifts (MSA) or refuses (DIM), Steem shifts | **keep ours** per design (but writer #357) | — |
+| 13 | `.msa`/`.dim` | partial images | ours keeps `FirstTrack` on `.msa` and used to on `.dim`; Hatari shifts (MSA) or refuses (DIM), Steem shifts | `.msa` **keep ours** per design (#357 fixes its writer); `.dim` **owner ruled body/BPB** (#359 removes header partial) | — |
 | 14 | `.stx` | version / empty / truncated | ours refuses version≠3, trackCount 0, truncated records; Hatari ignores version and is unbounded; Steem accepts version≥3, no bounds checks | **keep strict** (safety, spec) | — |
 | 15 | `.stt` | truncated table / bounds | ours refuses; Steem accepts with zero-filled table | **keep refusal** | — |
 | 16 | writers | raw track write policy | ours copy-on-write new `.stx` for all sources; Hatari/Steem write back in place / block STT Write Track | **keep ours** — ruled copy-on-write | — |
@@ -130,17 +130,21 @@ the FDC); their checks are acceptance/structure against transcribed parsers plus
 - `dim-partial` (header first=2, body = tracks 2–79): ours accepts with
   `FirstTrack=2`, 78 tracks; Hatari refuses (`$0A != 0`); Steem accepts but does
   not check `$0A` at all and loads the body as a full disk from 0 (78 tracks by
-  its guess). **Keep ours**; Steem's acceptance silently shifts.
+  its guess). The owner ruled on 2026-12-16 to derive geometry from the body/BPB
+  like the oracles, so the header fields stop being geometry (planned in **#359**):
+  `.dim` loads the body as 78×1×9 from track 0 like Steem (Hatari's `$0A` refusal
+  becomes a recorded divergence), and the partial-header reading is removed.
 - `dim-header-vs-bpb` (header spt=9; body BPB spt=10, total 1440 matching body
   size): ours keeps header `80×2×9` + `bpb: disagrees`; both oracles strip the
-  header, trust the body BPB and load `72×2×10`. **Keep ours** — this is the same
-  container-is-the-medium ruling (`design/disk-loader.md` §5.3).
+  header, trust the body BPB and load `72×2×10`. **Owner ruling 2026-12-16: follow
+  body/BPB** — the planned **#359** change loads `72×2×10` and amends the old
+  container-is-the-medium sentence for `.dim`.
 - `dim-header-sides` (header says 1 side; body is a full 737 280-byte two-sided
   image with a valid two-sided BPB): ours loads `80×1×9`, decodes only the first
   368 640 bytes and ignores the rest (only `bpb: disagrees`); Hatari and Steem load
-  the full body as `80×2×9`. The geometry choice follows the design, but the
-  silent drop of unread body bytes is a defect/decision: **#359** (recommend a
-  trailing-bytes flag, keep header authority).
+  the full body as `80×2×9`. **Owner ruling 2026-12-16: follow body/BPB** — the
+  planned **#359** change loads the full body as `80×2×9`; no silent trailing
+  bytes.
 - 12 spt: #356.
 
 ### 2.4 `.stx` — parser strictness, shapes, and known limitations
@@ -166,8 +170,9 @@ Scope excludes #342/#343/#344 mechanisms (in flight on `4185f3c`).
   (they would read past the file; our test transcription guards them only to
   measure acceptance). **Keep our strict refusal.**
 - **Revision-2 per-16-byte timing:** still parsed/flagged only, Hatari applies,
-  Steem ignores; real `Theme Park Mystery.STX` carries it. **#360** (question;
-  recommend keep deferral until a title measures within-sector rate).
+  Steem ignores; real `Theme Park Mystery.STX` carries it. **Owner ruled
+  2026-12-16: implement it now** (Hatari's `Timing = value × 32 + 28` per 16-byte
+  block, applied and round-tripped; **#360**).
 
 ### 2.5 `.stt` — descriptor stride and identity (the largest gap)
 
@@ -245,11 +250,11 @@ Scope excludes #342/#343/#344 mechanisms (in flight on `4185f3c`).
     Steem applies only when `fuzzyCount != 0`);
   - `SectorFlagRnf` is set only when no data field is present
     (`StxWriter.cs:128-130`), ignoring `BlockFlags.Rnf`: fixture RNF blocks
-    7 → 0;
-  - CRC and deleted status are preserved (7 → 7 each) and track bytes/payloads
+    6 → 0;
+  - CRC and deleted status are preserved (6 → 6 each) and track bytes/payloads
     are preserved; simple tracks are rewritten as image tracks (flags change from
-    synthetic gaps to as-dumped). Recommendation and detailed fix list are in
-    **#358**.
+    synthetic gaps to as-dumped). Owner ruled 2026-12-16: fix the lost fields and
+    preserve simple tracks (**#358**).
 - **`.stt` writer:** neither oracle writes `.stt`; ours converts a raw track write
   to a new `.stx`, which is the generic copy-on-write rule. Keep; document.
 
@@ -270,18 +275,16 @@ Scope excludes #342/#343/#344 mechanisms (in flight on `4185f3c`).
   2. `.stx` revision-2 timing (Hatari applies, Steem ignores) and fuzzy mask with
      `fuzzyCount=0` (Hatari uses pointer regardless, Steem checks count).
 - Scope excluded: flux containers (`.ipf/.scp/.hfe`), `.stw` (not one of our five
-  containers), real copy-protected boot testing (that is #127's). The concurrent
-  STX session's #342/#343/#344 work is not duplicated here; once `4185f3c` lands,
-  re-run `run_suite.py` on the merged tip to confirm the fixture matrix stays
-  green and the simple-track fuzzyCount case can be added to its non-duplicated
-  rows.
+  containers), real copy-protected boot testing (that is #127's). The #342/#343/#344
+  work is merged in `7853611` and re-run here (48 ok check-stx); the simple-track
+  fuzzyCount case is covered there and not duplicated in this audit's rows.
 
 ## 5. Ticket index (created 2026-12-16)
 
-- **#354** — STT sector descriptors parsed with a 12-byte stride vs 10 in Steem
-- **#355** — STT sector sections lose the sectors' own IDs/order/track-side/lengths
-- **#356** — Should the loader admit 12-spt images? (recommend keep refusal)
-- **#357** — MsaWriter.Encode throws on partial `.msa`
-- **#358** — StxWriter drops ReadTime, fuzzy mask and RNF status
-- **#359** — DimReader silently ignores trailing body bytes
-- **#360** — STX revision-2 per-16-byte timing table unapplied (question; keep deferral)
+- **#354** — STT sector descriptors parsed with a 12-byte stride vs 10 in Steem (A1, fix)
+- **#355** — STT sector sections lose the sectors' own IDs/order/track-side/lengths (A7; owner ruled follow Steem)
+- **#356** — 12-sector-per-track media (A5; owner ruled admit with Hatari/Steem heuristic, compatibility)
+- **#357** — MsaWriter.Encode throws on partial `.msa` (A2; owner accepts preserve-`FirstTrack`)
+- **#358** — StxWriter drops ReadTime, fuzzy mask and RNF status, and rewrites simple tracks (A3; owner ruled fix + preserve simple)
+- **#359** — DimReader silently ignores trailing body bytes (A4; owner ruled body/BPB geometry like oracles)
+- **#360** — STX revision-2 per-16-byte timing table (A6; owner ruled implement now)
