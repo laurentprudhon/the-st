@@ -18,6 +18,16 @@ namespace TheST.Emulator.Media;
 /// </para>
 ///
 /// <para>
+/// <b>The descriptor's qualities are carried, not dropped.</b> A data block's whole-sector
+/// <c>ReadTime</c> becomes the descriptor's <c>ReadTime = ReadTicks / 32</c>; a fuzzy descriptor's
+/// mask slice is copied from <see cref="TrackMap.Mask"/> at its matched data field into the track's
+/// fuzzy block after the descriptors, with <c>fuzzyCount</c> the total bytes emitted; the RNF bit is
+/// written from <see cref="BlockFlags.Rnf"/> or a missing data field, and an RNF descriptor emits no
+/// payload. A <b>simple</b> track (flag bit 0 clear) stays simple: no descriptors, flags 0, and the
+/// <c>N × 512</c> payloads directly in logical sector order.
+/// </para>
+///
+/// <para>
 /// <b>A sector with no data field is written as record-not-found rather than invented.</b> The
 /// loader refuses nothing here; the writer names what the stream carries and leaves the rest absent,
 /// so a synthesised track and a preserved one take the same path.
@@ -32,6 +42,7 @@ public static class StxWriter
     const int TrackFlagSectorBlocks = 1 << 0;
     const int TrackFlagImage = 1 << 6;
 
+    const int SectorFlagVariableTime = 1 << 0;
     const int SectorFlagRnf = 1 << 4;
     const int SectorFlagDeleted = 1 << 5;
     const int SectorFlagCrc = 1 << 3;
@@ -77,11 +88,11 @@ public static class StxWriter
         for (int index = 0; index < tracks.Count; index++)
         {
             var (track, side, map) = tracks[index];
-            var body = bodies[index];
+            var (body, fuzzyCount) = bodies[index];
             Add32(bytes, (uint)(TrackHeaderBytes + body.Length));
-            Add32(bytes, 0);                   // fuzzy count — the writer emits no mask
+            Add32(bytes, (uint)fuzzyCount);
             Add16(bytes, (ushort)SectorCount(map));
-            Add16(bytes, (ushort)(TrackFlagSectorBlocks | TrackFlagImage));
+            Add16(bytes, (ushort)(map.Simple ? 0 : TrackFlagSectorBlocks | TrackFlagImage));
             Add16(bytes, (ushort)map.Length);
             bytes.Add((byte)(track | (side << 7)));
             bytes.Add(0);
@@ -94,19 +105,42 @@ public static class StxWriter
     static int SectorCount(TrackMap map) =>
         map.Blocks.Count(block => block.Kind == BlockKind.Idam && block.Sector > 0);
 
-    static byte[] Body(TrackMap map)
+    static (byte[] Body, int FuzzyCount) Body(TrackMap map)
     {
+        if (map.Simple)
+        {
+            int count = map.SectorCount;
+            var simple = new List<byte>(count * DiskLayout.DataBytes);
+            for (int sector = 1; sector <= count; sector++)
+            {
+                var payload = TrackAssembler.Payload(map, sector);
+                simple.AddRange(payload.Length == DiskLayout.DataBytes
+                    ? payload.ToArray()
+                    : new byte[DiskLayout.DataBytes]);
+            }
+
+            return (simple.ToArray(), 0);
+        }
+
         int length = map.Length;
         var ids = map.Blocks.Where(block => block.Kind == BlockKind.Idam && block.Sector > 0).ToList();
 
         long trackData = 2L + length;          // the image's own 2-byte length word, then the image
         var descriptors = new List<byte>(ids.Count * SectorHeaderBytes);
         var payloads = new List<byte>();
+        var fuzzyMask = new List<byte>();
 
         foreach (var id in ids)
         {
             int sector = id.Sector;
-            var field = map.Blocks.FirstOrDefault(block => block.Kind == BlockKind.IdField && block.Sector == sector);
+            var field = map.Blocks.FirstOrDefault(
+                block => block.Kind == BlockKind.IdField && block.Start == id.Start + 1 && block.Length == 4);
+            if (field.Length != 4)
+            {
+                field = map.Blocks.FirstOrDefault(
+                    block => block.Kind == BlockKind.IdField && block.Sector == sector && block.Length == 4);
+            }
+
             if (field.Length != 4)
             {
                 continue;                      // an IDAM with no field: the stream does not carry one
@@ -114,60 +148,126 @@ public static class StxWriter
 
             int sizeCode = map.Bytes[field.Start + 3];
             int size = 128 << (sizeCode & 0x03);
-            int dataStart = TrackAssembler.DataFieldStart(map.Blocks, sector);
-            bool hasData = dataStart >= 0 && dataStart + 1 + size <= map.Length;
+            int bitPosition = (id.Start + 1) * 8;
+            var data = DataBlockFor(map.Blocks, sector, bitPosition, length);
+            bool dataPresent = data is { Length: > 1 } block && block.Start + 1 + size <= length;
+            BlockFlags flags = id.Flags | (data?.Flags ?? BlockFlags.None);
+            bool rnf = (flags & BlockFlags.Rnf) != 0 || !dataPresent;
+            bool hasData = !rnf && dataPresent;
 
             long dataOffset = 0;
             if (hasData)
             {
                 dataOffset = trackData + payloads.Count;
-                payloads.AddRange(map.Bytes.AsSpan(dataStart + 1, size).ToArray());
+                payloads.AddRange(map.Bytes.AsSpan(data!.Value.Start + 1, size).ToArray());
+            }
+
+            bool fuzzy = false;
+            if ((flags & BlockFlags.Fuzzy) != 0 && map.Mask is { Length: > 0 } mask)
+            {
+                fuzzy = true;
+                if (hasData)
+                {
+                    int start = data!.Value.Start + 1;
+                    for (int index = 0; index < size; index++)
+                    {
+                        int at = start + index;
+                        fuzzyMask.Add(at < mask.Length ? mask[at] : TrackAssembler.Stable);
+                    }
+                }
+                else
+                {
+                    for (int index = 0; index < size; index++)
+                    {
+                        fuzzyMask.Add(TrackAssembler.Stable);
+                    }
+                }
             }
 
             int status = 0;
-            if (!hasData)
+            if (rnf)
             {
                 status |= SectorFlagRnf;
             }
 
-            if ((id.Flags & BlockFlags.Deleted) != 0)
+            if ((flags & BlockFlags.Deleted) != 0)
             {
                 status |= SectorFlagDeleted;
             }
 
-            if ((id.Flags & BlockFlags.CrcError) != 0)
+            if ((flags & BlockFlags.CrcError) != 0)
             {
                 status |= SectorFlagCrc;
             }
 
-            if ((id.Flags & BlockFlags.Fuzzy) != 0)
+            if (fuzzy)
             {
                 status |= SectorFlagFuzzy;
             }
 
-            int idam = id.Start;               // the IDAM's $FE; the field just after it is the ID
-            int bitPosition = (idam + 1) * 8;
+            if ((flags & BlockFlags.VariableTime) != 0)
+            {
+                status |= SectorFlagVariableTime;
+            }
+
+            int readTime = hasData && data!.Value.ReadTicks > 0 ? data.Value.ReadTicks / 32 : 0;
+            ushort crc = field.Start + 5 < length
+                ? (ushort)((map.Bytes[field.Start + 4] << 8) | map.Bytes[field.Start + 5])
+                : DiskLayout.Crc16(map.Bytes.AsSpan(Math.Max(0, id.Start - 3), 8));
 
             Add32(descriptors, (uint)dataOffset);
             Add16(descriptors, (ushort)Math.Min(bitPosition, ushort.MaxValue));
-            Add16(descriptors, 0);             // ReadTime: 0 means the standard 32 µs a byte
+            Add16(descriptors, (ushort)readTime);
             descriptors.Add(map.Bytes[field.Start]);
             descriptors.Add(map.Bytes[field.Start + 1]);
             descriptors.Add(map.Bytes[field.Start + 2]);
             descriptors.Add((byte)sizeCode);
-            ushort crc = DiskLayout.Crc16(map.Bytes.AsSpan(Math.Max(0, idam - 3), 8));
             descriptors.Add((byte)(crc >> 8));
             descriptors.Add((byte)crc);
             descriptors.Add((byte)status);
             descriptors.Add(0);
         }
 
-        var body = new List<byte>(descriptors.Count + 2 + length + payloads.Count);
+        var body = new List<byte>(descriptors.Count + fuzzyMask.Count + 2 + length + payloads.Count);
         body.AddRange(descriptors);
+        body.AddRange(fuzzyMask);
         Add16(body, (ushort)length);           // the track image's size, little-endian
         body.AddRange(map.Bytes.AsSpan(0, length).ToArray());
         body.AddRange(payloads);
-        return body.ToArray();
+        return (body.ToArray(), fuzzyMask.Count);
+    }
+
+    /// <summary>
+    /// The data field a descriptor names, by the same positional rule the reader uses (#344): the
+    /// nearest data block of the same sector to the byte 43 past the ID's <c>$FE</c>, circularly.
+    /// </summary>
+    static Block? DataBlockFor(ImmutableArray<Block> blocks, int sector, int bitPosition, int length)
+    {
+        int expected = (bitPosition / 8) + 43;
+        Block? nearest = null;
+        int best = int.MaxValue;
+        foreach (var block in blocks)
+        {
+            if (block.Kind != BlockKind.Data || block.Sector != sector)
+            {
+                continue;
+            }
+
+            int distance = Math.Abs(block.Start - expected);
+            if (length > 0)
+            {
+                distance %= length;
+                distance = Math.Min(distance, length - distance);
+            }
+
+            if (distance < best)
+            {
+                best = distance;
+                nearest = block;
+            }
+        }
+
+        return nearest;
     }
 
     static void Add16(List<byte> bytes, int value)

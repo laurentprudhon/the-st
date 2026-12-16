@@ -528,7 +528,7 @@ internal static class StxReader
             var payload = new byte[DiskLayout.DataBytes];
             Array.Copy(bytes, block.TrackData + ((sector - 1) * DiskLayout.DataBytes), payload, 0, DiskLayout.DataBytes);
             return payload;
-        });
+        }) with { Simple = true };
     }
 
     /// <summary>

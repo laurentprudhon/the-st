@@ -333,7 +333,8 @@ public enum BlockFlags
     Rnf = 4,
     Deleted = 8,
     WriteSplice = 16,
-    Synthetic = 32
+    Synthetic = 32,
+    VariableTime = 64
 }
 
 /// <summary>
@@ -386,7 +387,8 @@ public sealed record TrackMap(
     ImmutableArray<byte> Bytes,
     ImmutableArray<Block> Blocks,
     ulong Version,
-    ImmutableArray<byte>? Mask = null)
+    ImmutableArray<byte>? Mask = null,
+    bool Simple = false)
 {
     /// <summary>One mask byte per track byte, or null when nothing on the track is fuzzy.</summary>
     public bool HasMask => Mask is { Length: > 0 };
@@ -642,7 +644,7 @@ public sealed class DiskMedia
         blocks = DiskLayout.MarkSplice(blocks, start, end);
 
         Version++;
-        var next = new TrackMap(track, side, map.Length, data.ToImmutableArray(), blocks, Version);
+        var next = new TrackMap(track, side, map.Length, data.ToImmutableArray(), blocks, Version, Simple: map.Simple);
         _tracks[side, track] = next;
         return next;
     }
@@ -655,7 +657,8 @@ public sealed class DiskMedia
     /// </summary>
     public TrackMap ReplaceTrack(int track, int side, ReadOnlySpan<byte> bytes)
     {
-        if (GetTrack(track, side) is null && (track < 0 || track > MaxTrack || side < 0 || side >= Sides))
+        var previous = GetTrack(track, side);
+        if (previous is null && (track < 0 || track > MaxTrack || side < 0 || side >= Sides))
         {
             throw new ArgumentOutOfRangeException(nameof(track), "the track is outside the media's geometry");
         }
@@ -673,7 +676,7 @@ public sealed class DiskMedia
         }
 
         Version++;
-        var next = new TrackMap(track, side, Length, data.ToImmutableArray(), blocks, Version);
+        var next = new TrackMap(track, side, Length, data.ToImmutableArray(), blocks, Version, Simple: previous?.Simple ?? false);
         _tracks[side, track] = next;
         return next;
     }

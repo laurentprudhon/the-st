@@ -67,6 +67,7 @@ internal static class LoaderChecks
         MsaImage();
         DimImage();
         StxImage();
+        StxWriterImage();
         SttImage();
         TheMask();
         TheStore();
@@ -612,6 +613,74 @@ internal static class LoaderChecks
         Console.WriteLine();
     }
 
+    /// <summary>
+    /// #358: the writer carries every descriptor field the reader preserves — ReadTime, the fuzzy
+    /// mask, the RNF flag — and keeps a simple track simple, through Encode → DiskImageLoader.Open.
+    /// </summary>
+    static void StxWriterImage()
+    {
+        Console.WriteLine("The .stx writer — ReadTime, fuzzy mask, RNF and simple tracks survive a round trip");
+
+        var pawn = DiskImageLoader.Open(Write("stxw-pawn", "pawn.stx", PawnLiteral()));
+        var pawnMap = pawn.Media.GetTrack(0, 0)!;
+        var pawnAfter = DiskImageLoader.Open(Write("stxw-pawn-out", "pawn-out.stx", StxWriter.Encode(pawn.Media)))
+            .Media.GetTrack(0, 0)!;
+        bool pawnTimes = pawnAfter.Length == pawnMap.Length && pawnAfter.Bytes.SequenceEqual(pawnMap.Bytes);
+        for (int sector = 1; sector <= PawnSectorCount && pawnTimes; sector++)
+        {
+            int expected = (16_306 + ((sector - 1) * 40)) * 32;
+            var block = pawnAfter.Blocks.FirstOrDefault(b => b.Kind == BlockKind.Data && b.Sector == sector);
+            pawnTimes = block != default && block.ReadTicks == expected;
+        }
+
+        Check(pawnTimes,
+            "the Pawn's track image and all nine ReadTimes (16 306 + 40·(n−1) µs × 32 ticks) survive StxWriter",
+            $"{pawnAfter.Length:N0} bytes, nine ReadTicks compared");
+
+        var sectorOnly = DiskImageLoader.Open(Write("stxw-sectors", "sectors.stx", SectorOnlyLiteral()));
+        var sectorAfter = DiskImageLoader.Open(Write("stxw-sectors-out", "sectors-out.stx", StxWriter.Encode(sectorOnly.Media)))
+            .Media.GetTrack(0, 0)!;
+        var slow1 = sectorAfter.Blocks.First(block => block.Kind == BlockKind.Data && block.Sector == 1);
+        var slow2 = sectorAfter.Blocks.First(block => block.Kind == BlockKind.Data && block.Sector == 2);
+        var nominal3 = sectorAfter.Blocks.First(block => block.Kind == BlockKind.Data && block.Sector == 3);
+        Check(slow1.ReadTicks == 16_306 * 32 && slow2.ReadTicks == 17_172 * 32 && nominal3.ReadTicks == 0,
+            "a sector-only .stx round trip keeps ReadTime on both shapes and a zero stays zero",
+            $"{slow1.ReadTicks}, {slow2.ReadTicks}, {nominal3.ReadTicks} ticks");
+
+        var flagsSource = DiskImageLoader.Open(Write("stxw-flags", "flags.stx", FlagsLiteral())).Media.GetTrack(0, 0)!;
+        var flagsAfter = DiskImageLoader.Open(Write("stxw-flags-out", "flags-out.stx", StxWriter.Encode(
+                DiskImageLoader.Open(Write("stxw-flags2", "flags2.stx", FlagsLiteral())).Media)))
+            .Media.GetTrack(0, 0)!;
+        bool maskSame = flagsSource.HasMask && flagsAfter.HasMask
+                        && flagsSource.Mask!.Value.AsSpan().SequenceEqual(flagsAfter.Mask!.Value.AsSpan());
+        var crcId = flagsAfter.Blocks.First(block => block.Kind == BlockKind.Idam && block.Sector == 2);
+        var rnfId = flagsAfter.Blocks.First(block => block.Kind == BlockKind.Idam && block.Sector == 3);
+        var deleted = flagsAfter.Blocks.First(block => block.Kind == BlockKind.Data && block.Sector == 4);
+        var fuzzyId = flagsAfter.Blocks.First(block => block.Kind == BlockKind.Idam && block.Sector == 5);
+        Check(maskSame && crcId.Flags.HasFlag(BlockFlags.CrcError) && rnfId.Flags.HasFlag(BlockFlags.Rnf)
+              && deleted.Flags.HasFlag(BlockFlags.Deleted) && fuzzyId.Flags.HasFlag(BlockFlags.Fuzzy),
+            "the writer emits the fuzzy mask (fuzzyCount = 512) and keeps CRC/RNF/deleted/fuzzy on their blocks",
+            $"{flagsAfter.Mask?.Length ?? 0} mask bytes");
+
+        var simpleSource = DiskImageLoader.Open(Write("stxw-simple", "simple.stx", SimpleLiteral(10)));
+        var simpleMap = simpleSource.Media.GetTrack(0, 0)!;
+        Check(simpleMap.Simple,
+            "a simple .stx track (flag bits 0 and 6 clear) is flagged Simple on its map",
+            $"{simpleMap.SectorCount} sectors, {simpleMap.Length:N0} bytes");
+
+        var simpleEncoded = StxWriter.Encode(simpleSource.Media);
+        var simpleReloaded = DiskImageLoader.Open(Write("stxw-simple-out", "simple-out.stx", simpleEncoded));
+        var simpleAfter = simpleReloaded.Media.GetTrack(0, 0)!;
+        int simpleFlags = simpleEncoded[16 + 10] | (simpleEncoded[16 + 11] << 8);
+        Check(simpleAfter.Simple && simpleAfter.SectorCount == 10 && simpleAfter.Bytes.SequenceEqual(simpleMap.Bytes)
+              && (simpleFlags & 0x41) == 0
+              && simpleReloaded.Info.Flags.Any(flag => flag.StartsWith("simple tracks:")),
+            "the writer emits a simple track as simple: flags 0, ten sectors, payloads direct, reloads Simple",
+            $"flags ${simpleFlags:X4}, {simpleAfter.Length:N0} bytes, {string.Join("; ", simpleReloaded.Info.Flags)}");
+
+        Console.WriteLine();
+    }
+
     static int TrackAssemblerSectorStart(TrackMap map, int sector) =>
         map.Blocks.First(block => block.Kind == BlockKind.Idam && block.Sector == sector).Start - 3;
 
@@ -1128,6 +1197,19 @@ internal static class LoaderChecks
     static byte[] EmptyStx() =>
         StxFile(tracks: 1, tool: 1, image: [], mfmSize: TrackBytes, descriptors: [], withImage: false);
 
+    /// <summary>A simple <c>.stx</c> track: flag bit 0 clear, no descriptors, N × 512 payloads direct.</summary>
+    static byte[] SimpleLiteral(int sectors)
+    {
+        var payloads = new byte[sectors * DataBytes];
+        for (int sector = 1; sector <= sectors; sector++)
+        {
+            Pattern(0, 0, sector).CopyTo(payloads, (sector - 1) * DataBytes);
+        }
+
+        return StxFile(tracks: 1, tool: 1, image: [], mfmSize: TrackBytes, descriptors: [],
+            payloads: payloads, withImage: false, sectorCountOverride: sectors, trackFlagsOverride: 0);
+    }
+
     /// <summary>
     /// Assemble a Pasti file: the 16-byte header, one track block and its sector descriptors, the optional
     /// fuzzy mask, the optional track image (with its 2-byte size word) and the payloads after it.
@@ -1140,9 +1222,11 @@ internal static class LoaderChecks
         List<byte> descriptors,
         byte[]? fuzzy = null,
         byte[]? payloads = null,
-        bool withImage = true)
+        bool withImage = true,
+        int? sectorCountOverride = null,
+        int? trackFlagsOverride = null)
     {
-        int sectorCount = descriptors.Count / 16;
+        int sectorCount = sectorCountOverride ?? descriptors.Count / 16;
         var body = new List<byte>();
         body.AddRange(descriptors);
         if (fuzzy is { Length: > 0 })
@@ -1173,7 +1257,7 @@ internal static class LoaderChecks
         AddLE32(bytes, (uint)(16 + body.Count));
         AddLE32(bytes, (uint)(fuzzy?.Length ?? 0));
         AddLE16(bytes, (ushort)sectorCount);
-        AddLE16(bytes, (ushort)(1 | (withImage ? 1 << 6 : 0)));
+        AddLE16(bytes, (ushort)(trackFlagsOverride ?? (1 | (withImage ? 1 << 6 : 0))));
         AddLE16(bytes, (ushort)mfmSize);
         bytes.Add(0);
         bytes.Add(0);
