@@ -198,6 +198,14 @@ internal static class Program
                 return 1;
 #endif
 
+            case "check-sound-oracles":
+#if DEBUG
+                return SoundOracleChecks.Run();
+#else
+                Console.Error.WriteLine("check-sound-oracles: Debug only");
+                return 1;
+#endif
+
             case "check-sound":
 #if DEBUG
                 return PsgChecks.Run();
@@ -493,6 +501,9 @@ internal static class Program
                                                  (`$FF8901` answers, `$FF8941` faults), the identity
                                                  they decide (`has_microwire` 1), and every hole in
                                                  `$FF8900-$FF89FF` as a bus error
+              check-sound-oracles                #sound as seen from the CPU: the table-driven
+                                                 Steem/Hatari probe scripts and stateful scenarios,
+                                                 with the divergences and oracle splits reported
               check-sound                        #157–#160: the YM2149 (the select and the sixteen
                                                  registers, the three tone counters, the noise LFSR,
                                                  the envelope's four shape bits, the ports and the
