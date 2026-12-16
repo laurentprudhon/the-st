@@ -295,6 +295,14 @@ internal static class Program
                 return 1;
 #endif
 
+            case "check-controllers-cpu":
+#if DEBUG
+                return ControllersCpuChecks.Run();
+#else
+                Console.Error.WriteLine("check-controllers-cpu: the check drives the Controllers chip through the bus — Debug only");
+                return 1;
+#endif
+
             case "check-video":
 #if DEBUG
                 return VideoChecks.Run();
@@ -538,6 +546,10 @@ internal static class Program
                                                  TDRE at 40 960 ticks, one-byte receive with OVRN,
                                                  IRQ as a level into GPIP4, the ÷16 second instance,
                                                  and the unprogrammed gate
+              check-controllers-cpu              # the Controllers chip as the CPU sees it: every ACIA
+                                                 register and IKBD byte through the bus, graded against
+                                                 Steem, Hatari and the HD6301 ROM (conformance report,
+                                                 red rows are the differences to adjudicate)
               check-controllers                  #146: the keyboard on the wire — the reset handshake,
                                                  the command sink and its two buffers, the 120-cell
                                                  matrix and its walk at 1 408 ticks, the clock;
