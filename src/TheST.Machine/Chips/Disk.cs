@@ -793,5 +793,7 @@ public sealed class Disk : Chip, IFdcSignals
         public byte TrackByte(int offset) => Current?.TrackByte(offset) ?? 0xFF;
 
         public int SectorReadTicks(int dataMark) => Current?.SectorReadTicks(dataMark) ?? 0;
+
+        public BlockFlags FlagsAt(int offset) => Current?.FlagsAt(offset) ?? BlockFlags.None;
     }
 }

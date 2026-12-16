@@ -210,10 +210,12 @@ internal static class StxReader
                     FdcStatus: bytes[d + 14]));
             }
 
-            // A simple track's 512-byte sectors start where the descriptors would have, and the format
-            // reads no fuzzy mask for it (STX_BuildSectorsSimple, line 1270).
+            // The descriptor table (when the track has one), then the fuzzy table, then the payloads:
+            // Steem's LoadTrack skips `fuzzyCount` bytes before pStxTrackData on every track, simple
+            // ones included (`disk_stx.cpp:190-193`). A simple track has no descriptors, so its
+            // fuzzyCount bytes sit between the track header and the 512-byte sectors.
             long fuzzyStart = at + descriptorBytes;
-            long trackData = descriptors ? fuzzyStart + fuzzySize : at;
+            long trackData = fuzzyStart + fuzzySize;
 
             blocks.Add(new TrackBlock
             {
@@ -224,7 +226,7 @@ internal static class StxReader
                 MfmSize = mfmSize,
                 SectorCount = sectorCount,
                 FuzzyStart = fuzzyStart,
-                FuzzySize = descriptors ? (int)fuzzySize : 0,
+                FuzzySize = (int)fuzzySize,
                 TrackData = trackData,
                 Sectors = sectors.MoveToImmutable()
             });
@@ -478,10 +480,24 @@ internal static class StxReader
 
         foreach (var descriptor in block.Sectors)
         {
-            if (descriptor.IdSector > 0 && blocks.Any(b => b.Kind == BlockKind.Idam && b.Sector == descriptor.IdSector))
+            if (descriptor.Flags == BlockFlags.None || descriptor.IdSector <= 0)
             {
-                blocks = TrackAssembler.Annotate(blocks, descriptor.IdSector, descriptor.Flags);
+                continue;
             }
+
+            var idBlock = IdBlockFor(blocks, descriptor, length);
+            var dataBlock = DataBlockFor(blocks, descriptor, length);
+            if (idBlock is null && dataBlock is null)
+            {
+                continue;
+            }
+
+            blocks = TrackAssembler.Annotate(
+                blocks,
+                descriptor.IdSector,
+                descriptor.Flags,
+                idBlock?.Start ?? -1,
+                dataBlock?.Start ?? -1);
         }
 
         blocks = AttachReadTicks(blocks, block.Sectors, length);
@@ -533,6 +549,21 @@ internal static class StxReader
         var layout = DiskFormat.Of(sectorCount, highDensity)
             ?? throw new ImageLoadException($"Pasti: track {block.Track} side {block.Side} declares {sectorCount} sectors, which has no layout row");
 
+        // A sector-only track lays its sectors down in the table's one-slot-per-sector-number order,
+        // so two descriptors with the same ID have no second field to own. Refused with its reason
+        // rather than silently keeping only the last payload (#344); duplicate IDs are a track-image
+        // shape (Steem names Chimera 0.79.8 and Dungeon Master 0.0), where the descriptor positions
+        // keep the two fields distinct.
+        var ids = new HashSet<int>();
+        foreach (var descriptor in block.Sectors)
+        {
+            if (descriptor.IdSector > 0 && !ids.Add(descriptor.IdSector))
+            {
+                throw new ImageLoadException(
+                    $"Pasti: track {block.Track} side {block.Side}'s sector-only descriptors repeat sector {descriptor.IdSector} — the synthetic layout has one slot per sector number and cannot hold two descriptors with the same ID");
+            }
+        }
+
         var payloads = new Dictionary<int, byte[]>();
         for (int index = 0; index < sectorCount; index++)
         {
@@ -548,7 +579,24 @@ internal static class StxReader
 
         foreach (var descriptor in block.Sectors)
         {
-            blocks = TrackAssembler.Annotate(blocks, descriptor.IdSector, descriptor.Flags);
+            if (descriptor.Flags == BlockFlags.None || descriptor.IdSector <= 0)
+            {
+                continue;
+            }
+
+            var idBlock = IdBlockFor(blocks, descriptor, map.Length);
+            var dataBlock = DataBlockFor(blocks, descriptor, map.Length);
+            if (idBlock is null && dataBlock is null)
+            {
+                continue;
+            }
+
+            blocks = TrackAssembler.Annotate(
+                blocks,
+                descriptor.IdSector,
+                descriptor.Flags,
+                idBlock?.Start ?? -1,
+                dataBlock?.Start ?? -1);
         }
 
         blocks = AttachReadTicks(blocks, block.Sectors, map.Length);
@@ -561,20 +609,34 @@ internal static class StxReader
     /// (the 4-byte ID, its CRC and the 22 + 12 + 3 gap bytes), and a duplicate ID's two descriptors
     /// are told apart by that position; a unique ID falls back to its one data block.
     /// </summary>
-    static Block? DataBlockFor(ImmutableArray<Block> blocks, in Descriptor descriptor, int length)
+    static Block? DataBlockFor(ImmutableArray<Block> blocks, in Descriptor descriptor, int length) =>
+        NearestBlock(blocks, BlockKind.Data, descriptor.IdSector, (descriptor.BitPosition / 8) + 43, length);
+
+    /// <summary>
+    /// The ID field a descriptor names: its <c>bitPosition</c> is the byte just after the <c>$FE</c>,
+    /// so the IDAM block starts one byte earlier. The same circular distance rule as the data field
+    /// keeps a duplicate ID's two ID blocks apart.
+    /// </summary>
+    static Block? IdBlockFor(ImmutableArray<Block> blocks, in Descriptor descriptor, int length) =>
+        NearestBlock(blocks, BlockKind.Idam, descriptor.IdSector, (descriptor.BitPosition / 8) - 1, length);
+
+    static Block? NearestBlock(
+        ImmutableArray<Block> blocks,
+        BlockKind kind,
+        int sector,
+        int expected,
+        int length)
     {
-        Block? fallback = null;
-        int expected = (descriptor.BitPosition / 8) + 43;
+        Block? nearest = null;
         int best = int.MaxValue;
 
         foreach (var block in blocks)
         {
-            if (block.Kind != BlockKind.Data || block.Sector != descriptor.IdSector)
+            if (block.Kind != kind || block.Sector != sector)
             {
                 continue;
             }
 
-            fallback ??= block;
             int distance = Math.Abs(block.Start - expected);
             if (length > 0)
             {
@@ -585,11 +647,11 @@ internal static class StxReader
             if (distance < best)
             {
                 best = distance;
-                fallback = block;
+                nearest = block;
             }
         }
 
-        return fallback;
+        return nearest;
     }
 
     /// <summary>
@@ -661,21 +723,28 @@ internal static class StxReader
         bool any = false;
         foreach (var descriptor in block.Sectors)
         {
-            if (!descriptor.HasData || (descriptor.FdcStatus & SectorFlagFuzzy) == 0)
+            if ((descriptor.FdcStatus & SectorFlagFuzzy) == 0)
             {
                 continue;
             }
 
+            // Steem's pointer rule (`disk_stx.cpp:118-122`): the fuzzy table advances by the
+            // descriptor's own sector size for every earlier fuzzy descriptor, whether or not it
+            // has a data field — an RNF+fuzzy descriptor still owns its slice of the table. Only a
+            // descriptor with data has somewhere to copy its mask bytes to.
             int size = descriptor.SectorSize;
-            int at = TrackAssembler.DataFieldStart(blocks, descriptor.IdSector);
-            if (at >= 0 && source + size <= bytes.Length)
+            if (descriptor.HasData && descriptor.IdSector > 0)
             {
-                int start = at + 1;
-                int count = Math.Min(Math.Min(size, DiskLayout.DataBytes), length - start);
-                if (count > 0)
+                int at = DataBlockFor(blocks, descriptor, length)?.Start ?? -1;
+                if (at >= 0 && source + size <= bytes.Length)
                 {
-                    Array.Copy(bytes, source, mask, start, count);
-                    any = true;
+                    int start = at + 1;
+                    int count = Math.Min(size, Math.Min(length - start, bytes.Length - (int)source));
+                    if (count > 0)
+                    {
+                        Array.Copy(bytes, source, mask, start, count);
+                        any = true;
+                    }
                 }
             }
 
@@ -732,7 +801,7 @@ internal static class StxReader
 
             if (regionStart >= 0)
             {
-                int field = TrackAssembler.DataFieldStart(map.Blocks, descriptor.IdSector);
+                int field = DataBlockFor(map.Blocks, descriptor, map.Length)?.Start ?? -1;
                 long fieldAt = regionStart + field + 1;
                 bool insideImage = offset >= regionStart && offset + size <= regionStart + regionSize;
                 if (field >= 0 && !insideImage && fieldAt + size <= regionStart + regionSize)
