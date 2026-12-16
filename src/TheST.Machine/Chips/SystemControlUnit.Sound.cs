@@ -169,6 +169,10 @@ public sealed partial class SystemControlUnit
                 // case, that read reached the hole rule and the STE's OS bus-errored before its desktop
                 // (#294, measured `R ff8900 size 1 pc e002f6`). A byte write still lands the byte; a word
                 // read answers the byte register the way the 8-bit register on a 16-bit bus reads.
+                // D6 — the same switch arm answers a *byte* access at the even base $FF8900 too,
+                // where both oracles list $FF8900 as a SIZE_WORD register; the arm is shared because
+                // #294 needed the word base for the `clr.w` RMW, and splitting byte from word there
+                // would add a size test with no user in the corpus. Named divergence D6.
                 if (isWrite)
                 {
                     WriteSoundControl(instant, (byte)(writeValue & 0xFF));

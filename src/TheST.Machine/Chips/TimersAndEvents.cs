@@ -562,9 +562,11 @@ public sealed class TimersAndEvents : Chip, IGpipPins
     /// </summary>
     public ushort Register(int offset, ushort value, bool isWrite, long instant)
     {
-        // The block at $FFFA30 is the model's own choice, stated as one (design §7): the board does not
-        // decode it, and the second MFP a TT carries sits at $FFFA80. It is an *alias*, not a copy — the
-        // same register answers, so the port's read-multiplexer answers there too.
+        // D8 — the block at $FFFA30 is the model's own choice, stated as one (design §7): the board
+        // does not decode it, the second MFP a TT carries sits at $FFFA80, and Hatari/Steem have no
+        // mirror here. It is an *alias*, not a copy — the same register answers, so the port's
+        // read-multiplexer answers there too — and it is kept because nothing in the corpus reaches
+        // it and removing it would change no golden. Named divergence in io-widths-divergences.tsv.
         int addressed = offset & 0x3F;
         int index = addressed >= 0x31 && addressed <= 0x3F ? addressed - 0x30 : addressed;
         byte data = (byte)(value & 0xFF);

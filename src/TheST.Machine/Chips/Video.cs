@@ -1028,8 +1028,8 @@ public sealed class Video : Chip
         // bits 0–1: Hatari STE `Video_Res_ReadByte` masks `$FF8260/61` with 0x03
         // (`hatari/src/video.c:5310–5327`); only the low two bits select Raster/Mode here too.
         // Uncertain / not ruled: $FF820A's unused bits 2–7 still read as stored (Hatari ORs them
-        // to 1), and $FF8262/63 remain Shifter latches (Hatari STE voids them); they stay named
-        // divergences. Mode value 3 remains declared approximate (design/video.md §4).
+        // to 1 — D2), and $FF8262/63 remain Shifter latches (Hatari STE voids them — D3); they
+        // stay named divergences. Mode value 3 remains declared approximate (design/video.md §4).
         if (index == ModeRegister || index == ModeRegister + 1)
         {
             return (ushort)(_shifter[index] & 0x03);

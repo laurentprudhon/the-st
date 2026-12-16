@@ -907,6 +907,13 @@ public sealed partial class SystemControlUnit : Chip
     // Where a ruling changed layer 2 the proof row is in check-io-widths; design/system-control-unit.md
     // §19 records the rationale and every uncertainty. Remaining notes: the #340 record §2.3
     // (historical) and check-io-widths's named divergences (4 after #350).
+    //
+    // RESIDUAL DIVERGENCES (#348, tools/validation-harness/io-widths-divergences.tsv) — the model
+    // laws below stand without being silicon measurements; the sites carry the rationale:
+    //   D2  $FF820A read-back (stored byte; oracles force unused bits high)
+    //   D3  idle/void no-read-net family, and $FF8262/63 latched vs Hatari void
+    //   D6  odd PSG/ACIA aliases and $FF8900's byte-as-SCNTL convenience
+    //   D8  $FF9000, port-block gaps, $FFFA30 mirror and the absent RTC range
 
     void PerformBusCycle(long instant)
     {
@@ -1455,6 +1462,10 @@ public sealed partial class SystemControlUnit : Chip
         // "Microwire" label written before the 2026-11-11 ruling that moved Microwire to
         // $FF8922/$FF8924, and $FF9220/$FF9222 decoded nowhere at all. Nothing in the corpus drives
         // either block, and the chip answers the empty port: no pad, no pen (§8's scope ruling).
+        // D8 — the model routes the whole window to Controllers.PortBlock: the 2026-12-01 scope
+        // ruling ("keyboard, mouse, joysticks, not pads and pen") makes unassigned cells answer the
+        // empty-port idle $FF, while Hatari STE voids the gap cells and Steem joy.c returns Illegal.
+        // Nothing in the corpus reads them; the divergence stays named (design/input-path.md §8).
         if ((address >= 0xFF9200 && address <= 0xFF9217) || (address >= 0xFF9220 && address <= 0xFF9222))
         {
             data = _machine.Controllers.PortBlock(address, size, writeValue, isWrite, out bool portFault);
@@ -1469,6 +1480,12 @@ public sealed partial class SystemControlUnit : Chip
             return;
         }
 
+        // D8 — addresses no block claims fault: $FF9000-$FF9001 (no select on the GSTMCU decode
+        // sheets; Hatari STE voids it) and the absent RTC range $FFFC21-$FFFC3F. The 1040STE has no
+        // RTC chip or battery (research/schematic-evidence.md §6; partition-audit finding 4
+        // withdrawn); the GSTMCU decode draws RTCCS/RTCRD/RTCWR space but nothing on this board
+        // answers, so the bus takes a fault (Hatari STE voids the RTC). The port block's own gap
+        // cells are answered above, not here. No corpus path reaches them; D8 names the family.
         faulted = true;
     }
 
@@ -1508,9 +1525,11 @@ public sealed partial class SystemControlUnit : Chip
             {
                 // #350 decision 4: Video stores the full latched byte but masks the read-back of
                 // the mode pair ($FF8260/61) to bits 0–1; the scroll pair ($FF8264/65) still reads
-                // back as written. $FF8262/63 stay modelled latches and $FF820A keeps its stored
-                // read-back (unused bits low; oracles force them high) — named divergences, not
-                // ruled here.
+                // back as written. $FF820A keeps its stored read-back (unused bits low; oracles
+                // force them high — D2). D3 — $FF8262/$FF8263 have no confirmed function (the
+                // partition audit marks $FF8263 one uncertain line in Hatari's scroll path); the
+                // Shifter's register array keeps them as latches while Hatari STE voids them. Both
+                // are named divergences, not ruled here.
                 data = _machine.Video.RegisterShifter(index, (ushort)(writeValue & 0xFF), isWrite);
             }
             else
@@ -1561,6 +1580,11 @@ public sealed partial class SystemControlUnit : Chip
             case 0xFF8207:
             case 0xFF8209:
             case 0xFF820A:
+                // D2 — the sync selector reads back the stored byte. The die study draws the
+                // SYNCSEL latch and its read net (sheet 29, study §5.6) with no pull-up evidence on
+                // unused bits 2-7; Hatari/Steem OR bits 2-7 high as an implementation convention.
+                // The 2026-11-21 ruling stores bit 0 and ignores interlace/genlock (design/video.md),
+                // and #350 decision 4 masked only the Shifter mode pair. Named divergence, not a probe.
             case 0xFF820D:
             case 0xFF820F:
             {
@@ -1626,6 +1650,12 @@ public sealed partial class SystemControlUnit : Chip
 
         if (address >= 0xFF8800 && address <= 0xFF88FF)
         {
+            // D6 — the odd addresses $FF8801/$FF8803 mirror the PSG ports one byte above. The
+            // chip seam selects the port by bit 1 and ignores bit 0 (the byte lane), so an odd
+            // address resolves to the same register; this is the model's design choice, while both
+            // oracles list the odd bytes as void. #350 decision 3 ruled the $FF8802 data-port read
+            // ($FF), not the mirror. $FF8900's byte-as-SCNTL convenience is the same family
+            // (SystemControlUnit.Sound.cs). Named divergence.
             // A word cycle at an even PSG port address uses the high byte: the PSG is wired to
             // D15–D8 at its even addresses, and the odd address beside it is the byte-only shadow
             // (a word cycle ignores it — Hatari's `PSG_ff8801_WriteByte` guards on SIZE_BYTE; a

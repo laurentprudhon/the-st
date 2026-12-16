@@ -452,6 +452,9 @@ public sealed class Controllers : Chip, IAciaSignals
     // The register block. The eight-address window is `Controllers`': bit 2 picks the instance and
     // bits 1–0 go to the part, which reads bit 1 as RS and bit 0 as the byte lane — `$FFFC03` is
     // `$FFFC02`, exactly as `check-acia` asserts (ticket #145's seam).
+    // D6 — the odd addresses $FFFC01/03/05/07 therefore mirror the even registers; both oracles
+    // list those odd bytes as void. This is the model's design choice (design/input-path.md §2),
+    // a named divergence, not an oracle law.
     // =========================================================================================
 
     public ushort Register(int offset, ushort value, bool isWrite, long instant)
@@ -1488,6 +1491,9 @@ public sealed class Controllers : Chip, IAciaSignals
             return PadAnalogIdle;
         }
 
+        // D8 — an unassigned gap cell of the whole port block answers the pulled-up idle $FF,
+        // never a device: the 2026-12-01 scope ruling decodes the whole window with no pad/pen;
+        // Hatari STE voids these gaps and Steem joy.c returns Illegal.
         return 0x00FF;   // an unassigned cell of the block: idle, never a device
     }
 

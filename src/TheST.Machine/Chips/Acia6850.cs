@@ -205,6 +205,8 @@ public sealed class Acia6850 : Chip
     // (the System Control Unit hands it <c>address &amp; 7</c>): bit 1 is the part's <c>RS</c> pin,
     // and bit 0 is the byte lane, so a part's odd address is the same register
     // (hatari/src/acia.c's header: $FFFC00.b and $FFFC02.b, and their aliases one byte above).
+    // D6 — this odd alias is the model's design choice; both oracles list the odd bytes as void
+    // (Hatari ioMemTabST/STE, Steem device_map.h). Named divergence, not an oracle law.
     // =========================================================================================
 
     public ushort Register(int offset, ushort value, bool isWrite, long instant)
