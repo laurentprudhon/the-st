@@ -188,10 +188,10 @@ internal static class MfpRowChecks
     }
 
     /// <summary>
-    /// Corner 2: a counter read answers the value captured at that bus cycle's `DS` edge, and the
-    /// capture stands until the next cycle. The falsifier is the third read: the data register holds
-    /// 8 (an armed write) while the counter is still 192, so a model that answers `_r[0x23]` — or a
-    /// live field that the write restarted — answers 8 and is red.
+    /// Corner 2: a counter read answers the live main counter captured at that bus cycle's `DS`
+    /// edge. Two reads one `Step` apart differ by the counts that elapsed (≈ 9.8 counts at ÷64), and
+    /// the third read — with the data register holding 8 (an armed write) but the running period
+    /// still 192's — answers the live down-counter, not the reload value 192 and not the armed 8.
     /// </summary>
     static void TheLatch()
     {
@@ -200,32 +200,50 @@ internal static class MfpRowChecks
 
         var bench = new Bench();
         bench.Write(1 * Step, Mfp.Tcdr, 0xC0);      // 192
-        bench.Write(2 * Step, Mfp.Tcdcr, 0x50);     // ÷64: the OS's 200 Hz tick
+        bench.Write(2 * Step, Mfp.Tcdcr, 0x50);     // ÷64: 192 × 64 clocks = 160 000 ticks
         int first = bench.Read(3 * Step, Mfp.Tcdr);
         int again = bench.Read(4 * Step, Mfp.Tcdr);
         bench.Write(5 * Step, Mfp.Tcdr, 0x08);      // armed: the data register now holds 8
         int latched = bench.Read(6 * Step, Mfp.Tcdr);
         bench.RunTo((6 * Step) + AnswerSlack);
 
-        Check(bench.Answer(first) == 0xC0,
-            "a counter read answers the counter, not the control register",
-            $"TCDR answered {bench.Answer(first):x2} after 192 was programmed at ÷64");
+        long carry = 0;
+        long period = Ticks(192 * 64, ref carry);
+        int expectedFirst = RemainingCounts(period - Step, 64);
+        int expectedAgain = RemainingCounts(period - (2 * Step), 64);
+        int expectedLatched = RemainingCounts(period - (4 * Step), 64);
 
-        Check(bench.Answer(again) == bench.Answer(first),
-            "two reads with no count between them answer identically",
-            $"{bench.Answer(first):x2}, then {bench.Answer(again):x2}");
+        Check(bench.Answer(first) == expectedFirst,
+            "a counter read answers the live down-counter, not the reload value",
+            $"TCDR answered {bench.Answer(first):x2} one Step after the control write — expected {expectedFirst} " +
+            $"(${expectedFirst:x2}) (192 counts ÷64 = {period} ticks; the reload value would answer C0)");
 
-        Check(bench.Answer(latched) == 0xC0,
-            "the read answers the latch, not the data register the running timer has yet to load",
-            $"TCDR answered {bench.Answer(latched):x2} with the data register holding 08 — " +
-            "a live sample of the register file would answer 08");
+        Check(bench.Answer(again) == expectedAgain && bench.Answer(again) < bench.Answer(first),
+            "two reads one Step apart differ by the counts that elapsed",
+            $"{bench.Answer(first):x2}, then {bench.Answer(again):x2} one Step = {Step} ticks later — expected " +
+            $"{expectedAgain} (${expectedAgain:x2}) (the old row asserted both equal C0 under a false 'no count between them')");
+
+        Check(bench.Answer(latched) == expectedLatched,
+            "the read answers the running counter, not the armed data register value 08",
+            $"TCDR answered {bench.Answer(latched):x2} with the data register holding 08 — expected {expectedLatched} " +
+            $"(${expectedLatched:x2}); a live sample of the register file would answer 08 and the reload value C0");
 
         // The grid's sampler reads the same latch and must not move it: it is not a bus cycle.
         string answers = bench.Timers.RegisterFileAnswers();
         string atTcdr = answers.Substring(0x23 * 2, 2);
-        Check(string.Equals(atTcdr, "c0", StringComparison.Ordinal),
-            "the grid's sampler answers the latch too",
-            $"the register file's answer at $FFFA23 is {atTcdr} with the data register holding 08");
+        Check(string.Equals(atTcdr, bench.Answer(latched).ToString("x2"), StringComparison.Ordinal),
+            "the grid's sampler answers the DS latch, not a new sample",
+            $"the register file's answer at $FFFA23 is {atTcdr} against the last read's {bench.Answer(latched):x2}");
+    }
+
+    /// <summary>
+    /// The remaining main-counter counts in <paramref name="ticks"/> at <paramref name="divider"/>,
+    /// from the bench's own 625/48 arithmetic: ceil(ticks × 2 457 600 / 32 000 000 / divider).
+    /// </summary>
+    static int RemainingCounts(long ticks, int divider)
+    {
+        double clocks = ticks * 2_457_600.0 / 32_000_000.0;
+        return (int)Math.Ceiling(clocks / divider);
     }
 
     /// <summary>

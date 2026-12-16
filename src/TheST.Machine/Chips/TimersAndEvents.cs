@@ -571,7 +571,7 @@ public sealed class TimersAndEvents : Chip, IGpipPins
         int index = addressed >= 0x31 && addressed <= 0x3F ? addressed - 0x30 : addressed;
         byte data = (byte)(value & 0xFF);
 
-        CaptureCounters();
+        CaptureCounters(instant);
 
         if (!isWrite)
         {
@@ -720,19 +720,48 @@ public sealed class TimersAndEvents : Chip, IGpipPins
     }
 
     /// <summary>
-    /// The counters as the bus cycle sees them: "the value of the counter which was captured on the
-    /// last low-to-high transition of the `DS` pin" (MC68901). One <see cref="Register"/> call is one
-    /// `DS` cycle — the System Control Unit performs the access inside the CPU's exchange — so the
-    /// capture is taken here, at the start of the call, and a read answers it. It is *not* taken by
-    /// <see cref="RegisterFileAnswers"/>: that method is the witness's sampler, and a sampler that
-    /// moved the latch would change the value it is measuring.
+    /// The counters as this bus cycle's `DS` edge sees them: "the value of the counter which was
+    /// captured on the last low-to-high transition of the `DS` pin" (MC68901 §6.2.1). The captured
+    /// value is the **live main counter**, computed from the timer's deadline and divider at the bus
+    /// cycle's own instant (datasheet §6.2.1; Hatari `MFP_ReadTimer_AB/CD` with `MFP_CYCLE_TO_REG`,
+    /// Steem `CalcTimerCounter`) — not the reload value, which only changes at roll-over. One
+    /// <see cref="Register"/> call is one `DS` cycle — the System Control Unit performs the access
+    /// inside the CPU's exchange — so the capture is taken here, at the start of the call, and a read
+    /// answers it. It is *not* taken by <see cref="RegisterFileAnswers"/>: that method is the
+    /// witness's sampler, and a sampler that moved the latch would change the value it is measuring.
     /// </summary>
-    void CaptureCounters()
+    void CaptureCounters(long instant)
     {
-        _aLatch = _aCounter;
-        _bLatch = _bCounter;
-        _cLatch = _cCounter;
+        // Event-count timers change only on counted edges, and a stopped timer reads the main counter
+        // its stop preserved; Timer D stays the ruled static read (ADR 0013 §4).
+        _aLatch = LiveCounter(_aExpiry, instant, _aCounter, Divider(_r[0x19] & 0x07), (_r[0x19] & 0x08) != 0, _r[0x1F]);
+        _bLatch = LiveCounter(_bExpiry, instant, _bCounter, Divider(_r[0x1B] & 0x07), (_r[0x1B] & 0x08) != 0, _r[0x21]);
+        _cLatch = LiveCounter(_cExpiry, instant, _cCounter, Divider((_r[0x1D] >> 4) & 0x07), false, _r[0x23]);
         _dLatch = _dCounter;
+    }
+
+    /// <summary>
+    /// The remaining count a delay-mode timer carries at <paramref name="instant"/>: the ticks left
+    /// to its deadline divided by the ticks one count takes (625/48 × divider), rounded up so a
+    /// count in progress still reads one — the datasheet's main counter at the DS edge. An expiry
+    /// that has already passed answers the reload value the roll-over put in the counter.
+    /// </summary>
+    static int LiveCounter(long expiry, long instant, int counter, int divider, bool eventMode, byte data)
+    {
+        if (eventMode || divider == 0 || expiry == long.MaxValue)
+        {
+            return counter;
+        }
+
+        long remaining = expiry - instant;
+        if (remaining <= 0)
+        {
+            return data == 0 ? 256 : data;
+        }
+
+        long perCount = 625L * divider;   // ticks × 48 per main-counter count
+        long counts = ((remaining * 48) + perCount - 1) / perCount;
+        return (int)Math.Clamp(counts, 1, Math.Max(1, counter));
     }
 
     /// <summary>
