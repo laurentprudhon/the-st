@@ -357,6 +357,9 @@ public sealed class Controllers : Chip, IAciaSignals
     long _transmitAt;
     long _commandSeq = long.MinValue;
 
+    /// <summary><c>$13</c> PAUSE OUTPUT / <c>$11</c> RESUME (<c>$CB</c> bit 3): the transmitter waits, the scan/clock/queue keep running.</summary>
+    bool _paused;
+
     /// <summary>
     /// The earliest instant the keyboard link can carry the next command byte: one character after
     /// the last one this sink scheduled — the 6850's transmit shift register is busy for that long,
@@ -806,7 +809,7 @@ public sealed class Controllers : Chip, IAciaSignals
             wake = _nextSecond;
         }
 
-        if (RingUsed > 0 && _transmitAt > Clock && _transmitAt < wake)
+        if (!_paused && RingUsed > 0 && _transmitAt > Clock && _transmitAt < wake)
         {
             wake = _transmitAt;
         }
@@ -894,7 +897,7 @@ public sealed class Controllers : Chip, IAciaSignals
             worked = true;
         }
 
-        if (RingUsed > 0 && Clock >= _transmitAt)
+        if (!_paused && RingUsed > 0 && Clock >= _transmitAt)
         {
             TransmitOne();
             worked = true;
@@ -1125,6 +1128,17 @@ public sealed class Controllers : Chip, IAciaSignals
             // $FB88 — $12: no mouse records, and the window's first latch.
             case 0x12:
                 MouseOff();
+                break;
+
+            // $F9AF — $13: pause output (CB bit 3) — the transmitter holds, the queue and the scan keep
+            // going, and the held bytes drain in order when $11 resumes.
+            case 0x13:
+                _paused = true;
+                break;
+
+            // $F91B — $11: resume output (CB bit 3 clear).
+            case 0x11:
+                _paused = false;
                 break;
 
             // $F9C1 — $14: joystick event reporting, the default mode.
@@ -1779,6 +1793,7 @@ public sealed class Controllers : Chip, IAciaSignals
         _fireAt = long.MaxValue;
         _fireBits = 0;
         _fireSample = 0;
+        _paused = false;   // $13's flag is one of the cells the boot clears (`ikbd.c:580-583`)
 
         // Both buffers are the ROM's RAM and the boot empties them (`ikbd.c:580-583`: the head, the
         // tail, the byte counts and the pause flag — the same statements run for the `$80` command

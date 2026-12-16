@@ -220,6 +220,7 @@ answers and is silent where it is silent:
 |---|---|---|
 | `$80 $01` | `$F1` | the boot's only handshake (`ikbd.c:1032-1053`) |
 | `$12`, `$08`, `$0B xx xx`, `$0F`/`$10`, `$07 xx` | **nothing** | the desktop's set-up is silent writes (§4.5); a sink that consumes their counts is the whole reason the parser stays aligned |
+| `$13`, `$11` | **nothing** | pause / resume output: `$13` sets `$CB` bit 3 so the transmitter holds while the scan, the clock and the ring keep running; `$11` clears it and the held records drain in order |
 | `$0D` | `$F7` + 5 | a program in absolute mode asks; answered only while the mouse is on and absolute mode is set (`$09` — ROM `$FB39` tests `$C9` bits 7 and 5; silent otherwise) |
 | `$16` | `$FD` + 2 | the joystick's interrogation; answered only while joysticks are enabled (silent after `$1A` — ROM `$F9CC` tests `$CA` bit 5) |
 | `$1C` | `$FC` + 6 | the clock, which §5.4 models |

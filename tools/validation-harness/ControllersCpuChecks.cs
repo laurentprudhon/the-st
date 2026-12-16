@@ -759,12 +759,24 @@ internal static class ControllersCpuChecks
         long firstLoad = col + Char;                      // the stick record's first byte, if not paused
         var p1 = p.Read(firstLoad + 500, Kbd, bytes: true);
         var p2 = p.Read(firstLoad + Char + 500, Kbd, bytes: true);
-        p.RunTo(firstLoad + Char + 1_000);
+
+        long resumeWrite = firstLoad + (2 * Char) + 1_000;
+        p.Write(resumeWrite, Kbd + 2, 0x11, bytes: true);   // $11 RESUME lands at resumeWrite + Char
+        long resumeLands = resumeWrite + Char;
+        var heldA = p.Read(resumeLands + Char + 500, Kbd, bytes: true);
+        var heldAByte = p.Read(resumeLands + Char + 600, Kbd + 2, bytes: true);
+        var heldB = p.Read(resumeLands + (2 * Char) + 500, Kbd, bytes: true);
+        var heldBByte = p.Read(resumeLands + (2 * Char) + 600, Kbd + 2, bytes: true);
+        p.RunTo(resumeLands + (2 * Char) + 1_000);
         Check((ByteOf(p, p1) & 0x01) == 0 && (ByteOf(p, p2) & 0x01) == 0,
             "$13 pauses output: a stick change during the pause never reaches the ACIA",
             $"status ${ByteOf(p, p1):x2} at {firstLoad + 500} and ${ByteOf(p, p2):x2} at {firstLoad + Char + 500} — " +
-            "ours ignores $13/$11 (both command codes are consumed as NOPs) and sends $FF $02; ROM F9AF sets CB bit3, Hatari PauseOutput, Steem send_nothing");
-        Note("I-PAUSE", "$13/$11 pause output: ROM, Steem and Hatari all implement it; ours consumes both as NOPs");
+            "silent while paused (ROM F9AF sets CB bit3, Hatari PauseOutput, Steem send_nothing)");
+        Check((ByteOf(p, heldA) & 0x01) != 0 && ByteOf(p, heldAByte) == 0xFF
+              && (ByteOf(p, heldB) & 0x01) != 0 && ByteOf(p, heldBByte) == 0x02,
+            "$11 resumes output: the held record drains in order as $FF $02, one character apart",
+            $"first byte ${ByteOf(p, heldAByte):x2} at {resumeLands + Char + 600}, second ${ByteOf(p, heldBByte):x2} at {resumeLands + (2 * Char) + 600}");
+        Note("I-PAUSE", "$13/$11 pause output: ours holds the transmitter and drains the queue on resume (ROM, Steem and Hatari agree)");
     }
 
     // ============================================================================================
