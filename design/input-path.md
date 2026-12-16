@@ -184,7 +184,7 @@ that loads or executes 6301 code.
 | | what it is |
 |---|---|
 | **shipped (the compatibility floor)** | the ACIA as a part (§2), the ROM's program as the C# of this section, both packet families, the two buffers (§4), the byte pacing (§2), the scan (§5.2) |
-| **stubbed, and how** | `$20`/`$21`/`$22` answer **nothing** — there is no RAM to read and no code to run, and silence is the protocol's own failure mode (§4.4), not a fabricated zero |
+| **stubbed, and how** | `$20`/`$21`/`$22` answer **nothing** — there is no RAM to read and no code to run, and silence is the protocol's own failure mode (§4.4), not a fabricated zero; `$20`'s data phase is swallowed and dropped without touching the command buffer, so the parser stays aligned for the next command |
 | **left behind as model choices** | the column period K1 and the floating-line question K3 — §5, each with its probe in the register. The reset window's length (K4) was one of these and is settled (#238) |
 
 **Licence position, said plainly.** The project is **Apache-2.0** (`LICENSE`; the GPL-3 text the tree
@@ -225,7 +225,7 @@ answers and is silent where it is silent:
 | `$16` | `$FD` + 2 | the joystick's interrogation; answered only while joysticks are enabled (silent after `$1A` — ROM `$F9CC` tests `$CA` bit 5) |
 | `$1C` | `$FC` + 6 | the clock, which §5.4 models |
 | `$87`–`$9A` | `$F6` + 7, padded | the status family: the 13 commands with a ROM routine (`$87`–`$8C`, `$8F`, `$90`, `$92`, `$94`, `$95`, `$99`, `$9A`) answer the stored set parameters padded to eight bytes; the seven table gaps (`$8D`, `$8E`, `$91`, `$93`, `$96`, `$97`, `$98`) have no routine and are silent |
-| `$20`, `$21`, `$22` | **nothing** | they are the door into the 6301: with no core there is no RAM to read and no code to run, and silence is the protocol's own failure mode (§4.4) |
+| `$20`, `$21`, `$22` | **nothing** | they are the door into the 6301: with no core there is no RAM to read and no code to run, and silence is the protocol's own failure mode (§4.4); `$20` consumes its data phase and drops the bytes without touching the command buffer, so the parser stays aligned |
 | every other byte | nothing | NOPs by the document's own rule |
 
 **What it sends unprompted.** Make and break for a key, **found by the scan** (§5.2) rather than by the host

@@ -940,21 +940,10 @@ public sealed class Controllers : Chip, IAciaSignals
 
         if (_dataLeft > 0)
         {
-            // $FBD4's data phase: the bytes are buffer cells until the loop copies them out.
-            if (_count == CommandBuffer)
-            {
-                RefusedBytes++;
-                _inputFull = true;
-                _drainLeft = Math.Max(1, _dataLeft);
-                return;
-            }
-
-            _buffer[_count++] = value;
-            if (_dataLeft > 0)
-            {
-                _dataLeft--;
-            }
-
+            // $FBD4's data phase: the bytes are swallowed and dropped — there is no core or RAM to
+            // store them in (#143) — and the command buffer is not touched, so the parser stays
+            // aligned for the next command ($FC23/FC0E store into a receive loop the model lacks).
+            _dataLeft--;
             return;
         }
 
@@ -1205,7 +1194,8 @@ public sealed class Controllers : Chip, IAciaSignals
 
             case 0x20:
                 // Memory load: three parameters, then a data phase whose length the third names. No
-                // core, so the bytes are consumed and dropped (#143) — the buffer still fills.
+                // core, so the bytes are consumed and dropped (#143) without touching the command
+                // buffer (the parser stays aligned).
                 _dataLeft = _buffer[3] & 0x7F;
                 break;
 

@@ -386,24 +386,29 @@ internal static class ControllersChecks
             $"stored={stored}, seventh={seventh}, dropped={ring.Chip.DroppedReports}, " +
             $"used={ring.Chip.RingUsed} of 21 cells (20 usable)");
 
+        // The command buffer's seven slots: the widest command is $1B (opcode + six parameters), so
+        // six bytes wait in the buffer and the seventh completes the command and clears it. (The
+        // refusal at count 7 is the receive routine's own guard between a byte's arrival and the
+        // main loop's dispatch; this model dispatches on the arriving byte, so the guard never
+        // fires on a valid command — the $20 data phase that used to fill the buffer to 7 is
+        // swallowed before the parser now (#384).)
         var buffer = new Bench();
         long at = 1_000;
         buffer.Program(at);
-        buffer.Chip.ReceiveByte(0x20, at + 100);   // memory load: three parameters, then a data phase
-        buffer.Chip.ReceiveByte(0x01, at + 101);
-        buffer.Chip.ReceiveByte(0x02, at + 102);
-        buffer.Chip.ReceiveByte(0x7F, at + 103);   // 127 data bytes follow
-        for (int data = 0; data < 7; data++)
+        byte[] widest = [0x1B, 0x19, 0x01, 0x31, 0x12, 0x34, 0x56];
+        int peak = 0;
+        for (int index = 0; index < widest.Length; index++)
         {
-            buffer.Chip.ReceiveByte((byte)data, at + 104 + data);
+            buffer.Chip.ReceiveByte(widest[index], at + 100 + index);
+            peak = Math.Max(peak, buffer.Chip.BufferCount);
         }
 
-        int filled = buffer.Chip.BufferCount;
-        buffer.Chip.ReceiveByte(0x55, at + 200);   // the eighth
+        int filled = peak;
+        int after = buffer.Chip.BufferCount;
 
-        Check(filled == 7 && buffer.Chip.RefusedBytes == 1,
-            "the command buffer fills to 7 and refuses the eighth byte",
-            $"buffer count={filled} (the bound is 7 of 8), refused={buffer.Chip.RefusedBytes}");
+        Check(filled == 6 && after == 0 && buffer.Chip.RefusedBytes == 0,
+            "the widest command ($1B, 7 bytes) fills the buffer to 6 waiting for its last parameter; the seventh executes and clears it",
+            $"peak buffer count={filled}, after the command={after}, refused={buffer.Chip.RefusedBytes}");
     }
 
     // =========================================================================================
@@ -494,6 +499,27 @@ internal static class ControllersChecks
             "the three commands consume their bytes and answer nothing",
             $"status ${status:x2} at {quiet + 2 * Char}, {bench.Chip.BytesSent} byte(s) sent, " +
             $"buffer count={bench.Chip.BufferCount}, received={bench.Chip.ReceivedBytes}");
+
+        // A $20 data phase of two bytes: swallowed and dropped, the command buffer untouched, the
+        // next command ($1C) parsed cleanly — the witness for #384's parser fix.
+        var load = new Bench();
+        load.Program(at);
+        long w = at + 200;
+        foreach (byte value in new byte[] { 0x20, 0x00, 0x10, 0x02, 0xA0, 0xA1 })
+        {
+            load.Send(value, w);
+            w += Char;
+        }
+
+        long bufferAt = w + Char;   // the two data bytes have landed by here, the load is complete
+        load.Send(0x1C, w);
+        long query = w + 2 * Char;
+        byte loaded = (byte)load.Status(query);
+        byte answer = load.Data(query);
+        Check((loaded & 0x01) != 0 && answer == 0xFC && load.Chip.BufferCount == 0 && load.Chip.BytesSent >= 1,
+            "a $20 data phase of two bytes is consumed and dropped, and $1C answers $FC",
+            $"status ${loaded:x2}, byte ${answer:x2} at {query}, buffer count={load.Chip.BufferCount} " +
+            $"(after the data phase at {bufferAt}), {load.Chip.BytesSent} byte(s) sent");
     }
 
     // =========================================================================================

@@ -1074,9 +1074,8 @@ internal static class ControllersCpuChecks
             var b1 = load.Read(ql + 1, Kbd + 2, bytes: true);
             load.RunTo(ql + 10);
             Check((ByteOf(load, st1) & 0x01) != 0 && ByteOf(load, b1) == 0xFC,
-                $"$20 ${label} then $1C: the data phase is consumed and $1C answers $FC (ROM stores bytes directly in a receive loop, FC23–FC0E)",
-                $"status ${ByteOf(load, st1):x2}, byte ${ByteOf(load, b1):x2} at {ql + 1} (ours stores the first 7 bytes in the 7-byte command buffer and desynchronises: " +
-                "the next byte is parsed as a new command or swallowed by the input-full drain)");
+                $"$20 {label} then $1C: the data phase is consumed and $1C answers $FC (ROM stores bytes directly in a receive loop, FC23–FC0E)",
+                $"status ${ByteOf(load, st1):x2}, byte ${ByteOf(load, b1):x2} at {ql + 1} — the data bytes are dropped without touching the command buffer, so the parser stays aligned");
         }
     }
 
