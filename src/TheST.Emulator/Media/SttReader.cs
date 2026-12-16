@@ -12,9 +12,10 @@ namespace TheST.Emulator.Media;
 /// then, per side and per track, a 4-byte offset and a 2-byte length (<c>diskman.cpp:6691-6731</c>;
 /// every field native little-endian, which is what <c>FREAD</c> does there). A track record is
 /// <c>"TRCK"</c> + a data-flags word, then either a <b>sector section</b> (an offset, flags, a count,
-/// then 12 bytes a sector: ID track/side/sector/size, two CRC bytes, the payload's offset and length)
-/// or a <b>raw section</b> (an offset, flags, the byte stream's offset and length), or both
-/// (<c>floppy_disk.cpp:475-528</c> and <c>561-603</c>).
+/// then 10 bytes a sector: ID track/side/sector/size, two CRC bytes, the payload's 16-bit offset at
+/// +6 and length at +8) or a <b>raw section</b> (an offset, flags, the byte stream's offset and
+/// length), or both (<c>floppy_disk.cpp:475-528</c> and <c>561-603</c>; descriptor layout
+/// <c>floppy_disk.cpp:333-347</c> and <c>499-520</c>).
 /// </para>
 ///
 /// <para>
@@ -35,7 +36,7 @@ internal static class SttReader
 
     readonly record struct TrackEntry(int Track, int Side, long Offset, int Length);
 
-    readonly record struct SectorEntry(int Track, int Side, int Sector, int SizeCode, long Offset, int Length);
+    readonly record struct SectorEntry(int Track, int Side, int Sector, int SizeCode, int Crc, long Offset, int Length);
 
     public static ImageBuild Read(byte[] bytes)
     {
@@ -154,7 +155,7 @@ internal static class SttReader
                 int count = U16(bytes, cursor);
                 cursor += 2;
 
-                if (cursor + ((long)count * 12) > bytes.Length)
+                if (cursor + ((long)count * 10) > bytes.Length)
                 {
                     throw new ImageLoadException($"STEEM: track {entry.Track} side {entry.Side}'s {count} sector entries run past the file");
                 }
@@ -166,10 +167,11 @@ internal static class SttReader
                         Side: bytes[cursor + 1],
                         Sector: bytes[cursor + 2],
                         SizeCode: bytes[cursor + 3],
-                        Offset: U16(bytes, cursor + 8),
-                        Length: U16(bytes, cursor + 10));
+                        Crc: (bytes[cursor + 4] << 8) | bytes[cursor + 5],
+                        Offset: U16(bytes, cursor + 6),
+                        Length: U16(bytes, cursor + 8));
                     sectors.Add(sector);
-                    cursor += 12;
+                    cursor += 10;
                 }
 
                 highestSectors = Math.Max(highestSectors, count);

@@ -280,8 +280,8 @@ def stt_build(tracks: list[dict], track_count: int | None = None, sides: int = 1
     """Build a .stt the way Steem's format documents it (info-coach §STT, floppy_disk.cpp).
 
     A sector descriptor is 10 bytes: track, side, sector, size code, two CRC bytes,
-    a 16-bit payload offset and a 16-bit payload length.  (Our SttReader currently
-    strides 12 -- the audit fixture is deliberately the documented 10-byte layout.)
+    a 16-bit payload offset (+6) and a 16-bit payload length (+8), matching Steem's
+    GetIDFields/SeekSector (floppy_disk.cpp:333-347, 499-520).
     """
     tc = track_count if track_count is not None else len(tracks)
     out = bytearray(b"STEM" + struct.pack("<HHHHH", version, 0, all_flags, tc, sides))

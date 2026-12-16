@@ -598,7 +598,8 @@ internal static class LoaderChecks
         Console.WriteLine("The .stt reader — a raw section and a sector section, and nothing it does not carry");
 
         var raw = DiskFormat.SyntheticTrack(1, 0, DiskFormat.Of(9, false)!.Value, sector => Pattern(1, 0, sector));
-        var loaded = DiskImageLoader.Open(Write("stt", "disk.stt", SttLiteral(raw)));
+        var sttPath = Write("stt", "disk.stt", SttLiteral(raw));
+        var loaded = DiskImageLoader.Open(sttPath);
         var info = loaded.Info;
 
         Check(info.Format == ImageFormat.Stt && info.Provenance.Gaps == GapSource.Mixed
@@ -614,10 +615,27 @@ internal static class LoaderChecks
             "the raw section's bytes are the track, byte for byte", Fingerprint(track1.Bytes.AsSpan()));
 
         var track0 = loaded.Media.GetTrack(0, 0)!;
-        Check(track0.SectorCount == 9 && track0.Length == TrackBytes
-              && PayloadOf(track0, 1).SequenceEqual(Pattern(0, 0, 1)),
-            "the sector-only track is laid down by the per-spt row, its payloads from the sector section",
+        bool allNine = track0.SectorCount == 9 && track0.Length == TrackBytes;
+        for (int sector = 1; sector <= 9 && allNine; sector++)
+        {
+            allNine = PayloadOf(track0, sector).SequenceEqual(Pattern(0, 0, sector));
+        }
+
+        Check(allNine,
+            "the sector-only track is laid down by the per-spt row, all nine payloads from the 10-byte sector entries",
             $"{track0.SectorCount} sectors over {track0.Length:N0} bytes");
+
+        var sttPayload = Enumerable.Range(0, DataBytes).Select(index => (byte)(index * 9 + 4)).ToArray();
+        var sttWindow = track0.WindowOf(1)!.Value;
+        loaded.Media.Replace(0, 0, sttWindow.Start, Window(sttPayload), DiskLayout.WindowBytes);
+        loaded.Store.WriteSector(0, 0, 1, sttPayload);
+        loaded.Store.Flush();
+        var sttReloaded = DiskImageLoader.Open(sttPath);
+        Check(PayloadOf(sttReloaded.Media.GetTrack(0, 0)!, 1).SequenceEqual(sttPayload)
+              && PayloadOf(sttReloaded.Media.GetTrack(0, 0)!, 2).SequenceEqual(Pattern(0, 0, 2))
+              && sttReloaded.Media.GetTrack(1, 0)!.Bytes.SequenceEqual(raw),
+            "a sector write on a .stt sector section goes back to the file and reloads with its neighbours intact",
+            $"sector 1 = {Fingerprint(PayloadOf(sttReloaded.Media.GetTrack(0, 0)!, 1))}");
 
         RefusedStt("a record that does not start TRCK", BadSttMagic(), "TRCK");
 
@@ -1178,21 +1196,21 @@ internal static class LoaderChecks
         AddLE16(track0, 0);                            // its flags
         AddLE16(track0, 9);
         int entriesAt = track0.Count;
-        track0.AddRange(new byte[9 * 12]);
+        track0.AddRange(new byte[9 * 10]);
         int payloadBase = track0.Count;                // relative to the record's start
 
         for (int sector = 1; sector <= 9; sector++)
         {
-            int entry = entriesAt + ((sector - 1) * 12);
+            int entry = entriesAt + ((sector - 1) * 10);
             track0[entry] = 0;
             track0[entry + 1] = 0;
             track0[entry + 2] = (byte)sector;
             track0[entry + 3] = 2;
             int payload = payloadBase + ((sector - 1) * DataBytes);
-            track0[entry + 8] = (byte)payload;
-            track0[entry + 9] = (byte)(payload >> 8);
-            track0[entry + 10] = (byte)(DataBytes & 0xFF);
-            track0[entry + 11] = (byte)(DataBytes >> 8);
+            track0[entry + 6] = (byte)payload;
+            track0[entry + 7] = (byte)(payload >> 8);
+            track0[entry + 8] = (byte)(DataBytes & 0xFF);
+            track0[entry + 9] = (byte)(DataBytes >> 8);
             track0.AddRange(Pattern(0, 0, sector));
         }
 
