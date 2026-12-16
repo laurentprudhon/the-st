@@ -48,16 +48,12 @@ public sealed partial class SystemControlUnit
     /// The idle image: what a load of an address the design gives no read net leaves on the bus. It
     /// is the floating data lanes, not a register's value — nothing drives them, and 0xFF is what the
     /// machine reads everywhere else that has no device.
-    /// #350 decision 2 (2026-12-15): this ONE global `$FF` image stands for every hole, including
-    /// Hatari STE's `IoMem_VoidRead_00` video holes (`$FF820B`, `$FF8262–63`, `$FF8266–7F`) where
-    /// Hatari answers `$00` (`ioMem.c:896–908`, `ioMemTabSTE.c:98,121,124`). The oracles disagree:
-    /// Hatari's general void handler is `$FF` (`ioMem.c:876–888`), Steem defaults `$FFFF`
-    /// (`ior.cpp:51–60`), and Steem's STE unused video ranges mix `$00`/`$FE`. The drawings give
-    /// those addresses no read net, so the real floating value is unrecorded; the owner kept the
-    /// single declared law rather than carving special holes. Named divergence D3
-    /// (`io-widths-divergences.tsv`), not a probe. Separately, `$FF8262`/`$FF8263` are the
-    /// Shifter register array's latches (partition-audit: `$FF8263` uncertain), also D3 where
-    /// Hatari STE voids them.
+    /// #350 decision 2 (2026-12-15) originally kept this ONE global `$FF` image for every hole,
+    /// including Hatari STE's `IoMem_VoidRead_00` video holes; **#387 (2026-12-16)** moved those
+    /// specific STE void-zero locations (`$FF820B`, `$FF8262–63`, `$FF8266–7F`) to both oracles'
+    /// `$00`/ignore law via `IsVoidZero` (D3 retired). The even holes `$FF8200/02/04/06/08/0C/0E`
+    /// keep this global `$FF` idle image, where the oracles still disagree (Hatari `$FF`, Steem
+    /// STE `$FE`; an open split).
     /// </summary>
     public const byte NoReadImage = 0xFF;
 

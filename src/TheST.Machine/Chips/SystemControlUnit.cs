@@ -906,10 +906,10 @@ public sealed partial class SystemControlUnit : Chip
     //
     // RESIDUAL DIVERGENCES (#348, tools/validation-harness/io-widths-divergences.tsv) — the model
     // laws below stand without being silicon measurements; the sites carry the rationale:
-    //   D2  $FF820A read-back (stored byte; oracles force unused bits high)
-    //   D3  idle/void no-read-net family, and $FF8262/63 latched vs Hatari void
     //   D6  odd PSG/ACIA aliases and $FF8900's byte-as-SCNTL convenience
     //   D8  $FF9000, port-block gaps, $FFFA30 mirror and the absent RTC range
+    // (#387 retired D3 — the STE void-zero video locations read $00 and ignore stores; #388
+    //  retired D2 — $FF820A reads $FC | stored and $FF8201 masks to six bits.)
 
     void PerformBusCycle(long instant)
     {
@@ -1557,12 +1557,9 @@ public sealed partial class SystemControlUnit : Chip
             if (size == 0)
             {
                 // #350 decision 4: Video stores the full latched byte but masks the read-back of
-                // the mode pair ($FF8260/61) to bits 0–1; the scroll pair ($FF8264/65) still reads
-                // back as written. $FF820A keeps its stored read-back (unused bits low; oracles
-                // force them high — D2). D3 — $FF8262/$FF8263 have no confirmed function (the
-                // partition audit marks $FF8263 one uncertain line in Hatari's scroll path); the
-                // Shifter's register array keeps them as latches while Hatari STE voids them. Both
-                // are named divergences, not ruled here.
+                // the mode pair ($FF8260/61) to bits 0–1; #389: $FF8264 keeps its raw byte cell
+                // and $FF8265 reads the shared effective HSCROLL value. ($FF8262/63 are
+                // intercepted above as STE void-zero locations, #387.)
                 data = _machine.Video.RegisterShifter(index, (ushort)(writeValue & 0xFF), isWrite);
             }
             else
@@ -1613,11 +1610,10 @@ public sealed partial class SystemControlUnit : Chip
             case 0xFF8207:
             case 0xFF8209:
             case 0xFF820A:
-                // D2 — the sync selector reads back the stored byte. The die study draws the
-                // SYNCSEL latch and its read net (sheet 29, study §5.6) with no pull-up evidence on
-                // unused bits 2-7; Hatari/Steem OR bits 2-7 high as an implementation convention.
-                // The 2026-11-21 ruling stores bit 0 and ignores interlace/genlock (design/video.md),
-                // and #350 decision 4 masked only the Shifter mode pair. Named divergence, not a probe.
+                // #388 — the sync selector stores the byte but every read answers $FC | stored
+                // (bits 2–7 forced high; Hatari Video_Sync_ReadByte video.c:5268-5276, Steem
+                // ior.cpp:240-250,332-350). The 2026-11-21 ruling stores bit 0 and ignores
+                // interlace/genlock (design/video.md).
             case 0xFF820D:
             case 0xFF820F:
             {
