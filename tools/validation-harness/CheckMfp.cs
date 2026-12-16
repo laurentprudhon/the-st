@@ -52,19 +52,21 @@ internal static class MfpRowChecks
     /// </summary>
     static void ChannelRow(int bit)
     {
+        int source = SourceOfBit[bit];
         var bench = new Bench();
         bench.Write(1 * Step, Mfp.Ddr, 0x00);                 // every line an input
         bench.Write(2 * Step, Mfp.Aer, 0x00);                 // active low: a high-to-low pin is the edge
-        bench.Pin(3 * Step, bit, true);                       // this line high: no XOR falls
-        bench.Write(4 * Step, Mfp.Iprb, 0x00);                // clear whatever the setup left pending
-        bench.Write(5 * Step, Mfp.Ipra, 0x00);
-        int before = bench.Read(6 * Step, Mfp.Iprb);
-        bench.Pin(7 * Step, bit, false);                      // this line falls
-        int low = bench.Read(8 * Step, Mfp.Iprb);
-        int high = bench.Read(9 * Step, Mfp.Ipra);
-        bench.RunTo(10 * Step);
+        bench.Write(3 * Step, source < 8 ? Mfp.Ierb : Mfp.Iera,
+            source < 8 ? 1 << source : 1 << (source - 8));    // enable this channel (datasheet §4.3.1)
+        bench.Pin(4 * Step, bit, true);                       // this line high: no XOR falls
+        bench.Write(5 * Step, Mfp.Iprb, 0x00);                // clear whatever the setup left pending
+        bench.Write(6 * Step, Mfp.Ipra, 0x00);
+        int before = bench.Read(7 * Step, Mfp.Iprb);
+        bench.Pin(8 * Step, bit, false);                      // this line falls
+        int low = bench.Read(9 * Step, Mfp.Iprb);
+        int high = bench.Read(10 * Step, Mfp.Ipra);
+        bench.RunTo(11 * Step);
 
-        int source = SourceOfBit[bit];
         int expectedLow = source < 8 ? 1 << source : 0;
         int expectedHigh = source >= 8 ? 1 << (source - 8) : 0;
         int iprb = bench.Answer(low);
@@ -238,16 +240,18 @@ internal static class MfpRowChecks
         Console.WriteLine("The falling edge — \"an exclusive-OR gate whose inputs are the edge bit and the input buffer\"");
 
         var bench = new Bench();
-        bench.Write(1 * Step, Mfp.Ddr, 0x00);       // every line an input — this write is not an edge
+        bench.Write(1 * Step, Mfp.Ierb, 0xCF);      // enable GPIP0-3, 6, 7 (sources 0,1,2,3,6,7)
+        bench.Write(2 * Step, Mfp.Iera, 0xC0);      // enable GPIP6, 7 (sources 14, 15)
+        bench.Write(3 * Step, Mfp.Ddr, 0x00);       // every line an input — this write is not an edge
         for (int bit = 0; bit < 8; bit++)
         {
-            bench.Pin((2 * Step) + (bit * 16), bit, false);   // every pin falls against the idle image
+            bench.Pin((4 * Step) + (bit * 16), bit, false);   // every pin falls against the idle image
         }
 
-        bench.Write(3 * Step, Mfp.Iprb, 0x00);      // IPR is "old & written": a zero clears
-        bench.Write(4 * Step, Mfp.Ipra, 0x00);
-        bench.Write(5 * Step, Mfp.Aer, 0x00);       // AER is already 0: a write that changes nothing
-        bench.RunTo((5 * Step) + AnswerSlack);
+        bench.Write(5 * Step, Mfp.Iprb, 0x00);      // IPR is "old & written": a zero clears
+        bench.Write(6 * Step, Mfp.Ipra, 0x00);
+        bench.Write(7 * Step, Mfp.Aer, 0x00);       // AER is already 0: a write that changes nothing
+        bench.RunTo((7 * Step) + AnswerSlack);
 
         Check(bench.Timers.Sample().Pending == 0,
             "a no-op AER write leaves the pending bits clear",
@@ -267,9 +271,11 @@ internal static class MfpRowChecks
         Console.WriteLine("The DDR write — a pin that becomes an input is not an edge (a model choice)");
 
         var bench = new Bench();
-        bench.Write(1 * Step, Mfp.Ddr, 0xFF);       // every line an output
-        bench.Write(2 * Step, Mfp.Ddr, 0x00);       // and back to every line an input
-        bench.RunTo((2 * Step) + AnswerSlack);
+        bench.Write(1 * Step, Mfp.Ierb, 0xCF);      // enable every GPIP channel so "nothing" is a falsifier
+        bench.Write(2 * Step, Mfp.Iera, 0xC0);
+        bench.Write(3 * Step, Mfp.Ddr, 0xFF);       // every line an output
+        bench.Write(4 * Step, Mfp.Ddr, 0x00);       // and back to every line an input
+        bench.RunTo((4 * Step) + AnswerSlack);
 
         Check(bench.Timers.Sample().Pending == 0,
             "a DDR write that makes a pin an input cannot fire its channel",
@@ -287,24 +293,26 @@ internal static class MfpRowChecks
         Console.WriteLine("The edge bit — raising it is a rising XOR, lowering it is the edge");
 
         var bench = new Bench();
-        bench.Write(1 * Step, Mfp.Ddr, 0x00);       // every line an input
+        bench.Write(1 * Step, Mfp.Ierb, 0xCF);      // enable every GPIP channel (datasheet §4.3.1)
+        bench.Write(2 * Step, Mfp.Iera, 0xC0);
+        bench.Write(3 * Step, Mfp.Ddr, 0x00);       // every line an input
         for (int bit = 0; bit < 8; bit++)
         {
-            bench.Pin((2 * Step) + (bit * 16), bit, false);   // every pin low
+            bench.Pin((4 * Step) + (bit * 16), bit, false);   // every pin low
         }
 
-        bench.Write(3 * Step, Mfp.Iprb, 0x00);      // clear what the pins' fall set
-        bench.Write(4 * Step, Mfp.Ipra, 0x00);
-        bench.Write(5 * Step, Mfp.Aer, 0xFF);       // the XOR rises on every bit
-        bench.Write(6 * Step, Mfp.Aer, 0x00);       // and the fall: all eight channels
+        bench.Write(5 * Step, Mfp.Iprb, 0x00);      // clear what the pins' fall set
+        bench.Write(6 * Step, Mfp.Ipra, 0x00);
+        bench.Write(7 * Step, Mfp.Aer, 0xFF);       // the XOR rises on every bit
+        bench.Write(8 * Step, Mfp.Aer, 0x00);       // and the fall: all eight channels
 
-        bench.RunTo((5 * Step) + AnswerSlack);
+        bench.RunTo((7 * Step) + AnswerSlack);
         int raised = bench.Timers.Sample().Pending;
         Check(raised == 0,
             "raising the edge bits over low pins is a rising XOR and fires nothing",
             $"pending {raised:x4} after AER 00 → FF");
 
-        bench.RunTo((6 * Step) + AnswerSlack);
+        bench.RunTo((8 * Step) + AnswerSlack);
         int pending = bench.Timers.Sample().Pending;
         int channels = BitOperations.PopCount((uint)pending);
         Check(channels == 8,

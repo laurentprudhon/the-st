@@ -181,7 +181,8 @@ internal static class MfpTimerAChecks
         high.Write(2 * Step, Mfp.Aer, 0x10);        // bit 4: the rising TAI level is the active one
         high.Write(3 * Step, Mfp.Tadr, 0x04);
         high.Write(4 * Step, Mfp.Tacr, 0x08);
-        high.Write(5 * Step, Mfp.Iprb, 0x00);       // the AER write may itself have fired channel 6
+        high.Write(5 * Step, Mfp.Ierb, 0x40);       // enable channel 6 — the cross-talk's pending source
+        high.Write(5 * Step + 100, Mfp.Iprb, 0x00); // the AER write may have fired channel 6
         long rise = 6 * Step;
         high.Sink(rise, true);
         high.RunTo(rise + TaiDelay);
@@ -227,18 +228,19 @@ internal static class MfpTimerAChecks
 
         var bench = new Bench();
         bench.Write(1 * Step, Mfp.Tadr, 16);
-        bench.Write(2 * Step, Mfp.Tacr, 0x07);      // ÷200, delay mode: 3 200 MFP clocks a period
+        bench.Write(2 * Step, Mfp.Iera, 0x20);      // enable source 13 (datasheet §4.3.1)
+        bench.Write(3 * Step, Mfp.Tacr, 0x07);      // ÷200, delay mode: 3 200 MFP clocks a period
 
-        bench.RunTo((2 * Step) + AnswerSlack);      // the control write has landed, first period running
+        bench.RunTo((3 * Step) + AnswerSlack);      // the control write has landed, first period running
         long armed = bench.Timers.Sample().AExpiry;
         long remainder = 0;
         long period = Ticks(16 * 200, ref remainder);
         long origin = armed - period;
 
-        Check(origin > 2 * Step && origin <= (2 * Step) + AnswerSlack,
+        Check(origin > 3 * Step && origin <= (3 * Step) + AnswerSlack,
             "the control write armed one whole period from its own instant",
             $"aexp {Deadline(armed)} — 16 counts × 200 clocks = 3 200 MFP clocks = {period} ticks after " +
-            $"a write at {origin}, in ({2 * Step}, {(2 * Step) + AnswerSlack}]");
+            $"a write at {origin}, in ({3 * Step}, {(3 * Step) + AnswerSlack}]");
 
         // The carry the first period left belongs to the second, and the check carries it too.
         long carry = 0;

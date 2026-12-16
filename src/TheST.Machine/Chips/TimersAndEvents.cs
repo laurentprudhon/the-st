@@ -598,41 +598,37 @@ public sealed class TimersAndEvents : Chip, IGpipPins
                 EvaluateEdges(instant);
                 return 0;
 
-            case 0x07:   // IERA — clears the pending bits it disables
+            case 0x07:   // IERA — a zero bit clears the pending bit it disables
                 _r[0x07] = data;
                 _enabled = (ushort)((_enabled & 0x00FF) | (data << 8));
-                _pending = (ushort)(_pending & (ushort)~((data ^ 0xFF) << 8));
+                _pending &= (ushort)(0x00FF | (data << 8));
                 UpdateIrq(instant);
                 return 0;
 
-            case 0x09:   // IERB
+            case 0x09:   // IERB — same rule, low byte (datasheet §4.3.1; both oracles: IPR &= IER)
                 _r[0x09] = data;
                 _enabled = (ushort)((_enabled & 0xFF00) | data);
-                _pending &= (ushort)(0xFF00 | (data ^ 0xFF));
+                _pending &= (ushort)(0xFF00 | data);
                 UpdateIrq(instant);
                 return 0;
 
-            case 0x0B:   // IPRA: value = old & written
-                _r[0x0B] = (byte)(_r[0x0B] & data);
-                _pending = (ushort)((_pending & 0x00FF) | (_r[0x0B] << 8));
+            case 0x0B:   // IPRA: value = old & written (high byte of pending)
+                _pending = (ushort)((_pending & 0x00FF) | (((_pending >> 8) & data) << 8));
                 UpdateIrq(instant);
                 return 0;
 
-            case 0x0D:   // IPRB
-                _r[0x0D] = (byte)(_r[0x0D] & data);
-                _pending = (ushort)((_pending & 0xFF00) | _r[0x0D]);
+            case 0x0D:   // IPRB: value = old & written (low byte of pending)
+                _pending = (ushort)((_pending & 0xFF00) | ((_pending & 0xFF) & data));
                 UpdateIrq(instant);
                 return 0;
 
-            case 0x0F:   // ISRA
-                _r[0x0F] = (byte)(_r[0x0F] & data);
-                _inService = (ushort)((_inService & 0x00FF) | (_r[0x0F] << 8));
+            case 0x0F:   // ISRA: value = old & written (high byte of in-service)
+                _inService = (ushort)((_inService & 0x00FF) | (((_inService >> 8) & data) << 8));
                 UpdateIrq(instant);
                 return 0;
 
-            case 0x11:   // ISRB
-                _r[0x11] = (byte)(_r[0x11] & data);
-                _inService = (ushort)((_inService & 0xFF00) | _r[0x11]);
+            case 0x11:   // ISRB: value = old & written (low byte of in-service)
+                _inService = (ushort)((_inService & 0xFF00) | ((_inService & 0xFF) & data));
                 UpdateIrq(instant);
                 return 0;
 
@@ -762,14 +758,14 @@ public sealed class TimersAndEvents : Chip, IGpipPins
             case 0x05: return _r[0x05];
             case 0x07:
             case 0x09:
-            case 0x0B:
-            case 0x0D:
-            case 0x0F:
-            case 0x11:
             case 0x13:
             case 0x15:
             case 0x17:
                 return _r[index];
+            case 0x0B: return (byte)(_pending >> 8);    // IPRA — derived from the one pending word
+            case 0x0D: return (byte)_pending;           // IPRB
+            case 0x0F: return (byte)(_inService >> 8);  // ISRA — derived from the one in-service word
+            case 0x11: return (byte)_inService;         // ISRB
             case 0x19:
             case 0x1B:
             case 0x1D:
@@ -989,17 +985,22 @@ public sealed class TimersAndEvents : Chip, IGpipPins
     {
         int bit = source >= 8 ? source - 8 : source;
         ushort set = (ushort)(source >= 8 ? (1 << (8 + bit)) : (1 << bit));
+
+        // Datasheet §4.3.1: "a disabled channel is completely inactive; interrupts received on the
+        // channel are ignored by the MFP". Both oracles set the pending bit only inside the channel's
+        // enable test (Hatari MFP_InputOnChannel, Steem GetInterrupt), so an event on a disabled
+        // channel is not latched and cannot be resurrected by a later IER write.
+        if ((_enabled & set) == 0)
+        {
+            return;
+        }
+
         if ((_pending & set) != 0)
         {
             return;
         }
 
         _pending |= set;
-
-        // the pending registers read back what is pending: a handler reads IPRB to find out why it was
-        // entered, and a write to an IPR clears only the bits it names ("old & written")
-        _r[0x0B] = (byte)(_pending >> 8);
-        _r[0x0D] = (byte)_pending;
 
         if (!_irqAsserted && (Connected() & set) != 0)
         {
@@ -1014,8 +1015,6 @@ public sealed class TimersAndEvents : Chip, IGpipPins
         int bit = source >= 8 ? source - 8 : source;
         ushort clear = (ushort)(source >= 8 ? (1 << (8 + bit)) : (1 << bit));
         _pending &= (ushort)~clear;
-        _r[0x0B] = (byte)(_pending >> 8);
-        _r[0x0D] = (byte)_pending;
     }
 
     /// <summary>
@@ -1115,8 +1114,6 @@ public sealed class TimersAndEvents : Chip, IGpipPins
         {
             int bit = source >= 8 ? source - 8 : source;
             _inService |= (ushort)(source >= 8 ? (1 << (8 + bit)) : (1 << bit));
-            _r[0x0F] = (byte)(_inService >> 8);
-            _r[0x11] = (byte)_inService;
         }
 
         ExecutedAcknowledges++;

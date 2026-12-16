@@ -58,13 +58,14 @@ internal static class MfpPortChecks
         var bench = new Bench();
         bench.Write(1 * Step, Mfp.Ddr, 0x00);        // every line an input
         bench.Write(2 * Step, Mfp.Aer, 0x00);        // active low: a falling pin is an edge
-        bench.Write(3 * Step, Mfp.Iprb, 0x00);       // nothing pending from the setup
-        int rest = bench.Read(4 * Step, Mfp.Gpip);
-        bench.Pin(5 * Step, 4, false);               // the keyboard ACIA's line falls
-        int low = bench.Read(6 * Step, Mfp.Gpip);
-        bench.Pin(7 * Step, 4, true);                // and rises again
-        int high = bench.Read(8 * Step, Mfp.Gpip);
-        bench.RunTo((8 * Step) + AnswerSlack);
+        bench.Write(3 * Step, Mfp.Ierb, 0x40);       // enable GPIP4 → source 6 (datasheet §4.3.1)
+        bench.Write(4 * Step, Mfp.Iprb, 0x00);       // nothing pending from the setup
+        int rest = bench.Read(5 * Step, Mfp.Gpip);
+        bench.Pin(6 * Step, 4, false);               // the keyboard ACIA's line falls
+        int low = bench.Read(7 * Step, Mfp.Gpip);
+        bench.Pin(8 * Step, 4, true);                // and rises again
+        int high = bench.Read(9 * Step, Mfp.Gpip);
+        bench.RunTo((9 * Step) + AnswerSlack);
 
         Check(bench.Answer(rest) == Rest,
             "at rest the register holds the lines' image",
@@ -220,13 +221,15 @@ internal static class MfpPortChecks
         var bench = new Bench();
         bench.Write(1 * Step, Mfp.Ddr, 0x00);        // every line an input
         bench.Write(2 * Step, Mfp.Aer, 0x00);        // a falling pin is an edge
-        bench.Write(3 * Step, Mfp.Iprb, 0x00);       // nothing pending from the setup
-        int rest = bench.Read(4 * Step, Mfp.Gpip);
-        bench.Write(5 * Step, Mfp.Gpip, 0x00);       // a program writes zeros over the whole port
-        int afterZero = bench.Read(6 * Step, Mfp.Gpip);
-        bench.Write(7 * Step, Mfp.Gpip, 0xFF);       // and then ones
-        int afterOnes = bench.Read(8 * Step, Mfp.Gpip);
-        bench.RunTo((8 * Step) + AnswerSlack);
+        bench.Write(3 * Step, Mfp.Ierb, 0xCF);       // enable every GPIP channel (source 6 too)
+        bench.Write(4 * Step, Mfp.Iera, 0xC0);
+        bench.Write(5 * Step, Mfp.Iprb, 0x00);       // nothing pending from the setup
+        int rest = bench.Read(6 * Step, Mfp.Gpip);
+        bench.Write(7 * Step, Mfp.Gpip, 0x00);       // a program writes zeros over the whole port
+        int afterZero = bench.Read(8 * Step, Mfp.Gpip);
+        bench.Write(9 * Step, Mfp.Gpip, 0xFF);       // and then ones
+        int afterOnes = bench.Read(10 * Step, Mfp.Gpip);
+        bench.RunTo((10 * Step) + AnswerSlack);
 
         Check(bench.Answer(rest) == Rest && bench.Answer(afterZero) == Rest,
             "a write of zero to GPIP moves no input buffer — the read still answers the lines",
@@ -285,13 +288,14 @@ internal static class MfpPortChecks
         var bench = new Bench();
         bench.Write(1 * Step, Mfp.Ddr, 0x00);
         bench.Write(2 * Step, Mfp.Aer, 0x00);
-        bench.Write(3 * Step, Mfp.Iprb, 0x00);
-        int idle = bench.Read(4 * Step, Mfp.Gpip);
-        bench.DiskDone(5 * Step, asserted: true);    // the FDC completed: FDINT is 0
-        int done = bench.Read(6 * Step, Mfp.Gpip);
-        bench.DiskDone(7 * Step, asserted: false);   // the status read cleared it
-        int released = bench.Read(8 * Step, Mfp.Gpip);
-        bench.RunTo((8 * Step) + AnswerSlack);
+        bench.Write(3 * Step, Mfp.Ierb, 0x80);       // enable GPIP5 → source 7 (datasheet §4.3.1)
+        bench.Write(4 * Step, Mfp.Iprb, 0x00);
+        int idle = bench.Read(5 * Step, Mfp.Gpip);
+        bench.DiskDone(6 * Step, asserted: true);    // the FDC completed: FDINT is 0
+        int done = bench.Read(7 * Step, Mfp.Gpip);
+        bench.DiskDone(8 * Step, asserted: false);   // the status read cleared it
+        int released = bench.Read(9 * Step, Mfp.Gpip);
+        bench.RunTo((9 * Step) + AnswerSlack);
 
         Check(bench.Answer(idle) == Rest && bench.Answer(done) == (Rest & ~0x20),
             "a completion on FDINT drives GPIP5 low",
