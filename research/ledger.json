@@ -732,6 +732,102 @@
       "url": "https://github.com/emutos/emutos/blob/master/bios/keyb_gr.h",
       "title": "",
       "accessed": "2026-12-01"
+    },
+    {
+      "id": 123,
+      "url": "https://alive.atari.org/alive9/ovrscn1.php",
+      "title": "",
+      "accessed": "2026-12-16"
+    },
+    {
+      "id": 124,
+      "url": "https://alive.atari.org/alive11/oscan2a.php",
+      "title": "",
+      "accessed": "2026-12-16"
+    },
+    {
+      "id": 125,
+      "url": "https://alive.atari.org/alive11/oscan2b.php",
+      "title": "",
+      "accessed": "2026-12-16"
+    },
+    {
+      "id": 126,
+      "url": "https://alive.atari.org/alive11/oscan2c.php",
+      "title": "",
+      "accessed": "2026-12-16"
+    },
+    {
+      "id": 127,
+      "url": "https://alive.atari.org/alive11/oscan2d.php",
+      "title": "",
+      "accessed": "2026-12-16"
+    },
+    {
+      "id": 128,
+      "url": "https://aldabase.com/atari-st-fullscreen-demos-history",
+      "title": "",
+      "accessed": "2026-12-16"
+    },
+    {
+      "id": 129,
+      "url": "https://arnaud-carre.github.io/2024-09-08-4ktribute",
+      "title": "",
+      "accessed": "2026-12-16"
+    },
+    {
+      "id": 130,
+      "url": "https://pub.dss.in.tum.de/brandt-research/fullscreen.txt",
+      "title": "",
+      "accessed": "2026-12-16"
+    },
+    {
+      "id": 131,
+      "url": "https://github.com/tcriess/lockstep",
+      "title": "",
+      "accessed": "2026-12-16"
+    },
+    {
+      "id": 132,
+      "url": "https://github.com/neilrackett/atarist-overscan",
+      "title": "",
+      "accessed": "2026-12-16"
+    },
+    {
+      "id": 133,
+      "url": "https://bus-error.nokturnal.pl/article8-Hardware-scrolling-stuff-and-a-trick-for-Falcon-TC-mode",
+      "title": "",
+      "accessed": "2026-12-16"
+    },
+    {
+      "id": 134,
+      "url": "https://www.hatari-emu.org/doc/compatibility.html",
+      "title": "",
+      "accessed": "2026-12-16"
+    },
+    {
+      "id": 135,
+      "url": "https://hatari.tuxfamily.org/doc/release-notes.txt",
+      "title": "",
+      "accessed": "2026-12-16"
+    },
+    {
+      "id": 136,
+      "url": "https://github.com/jayoung99/Atari-STE-Hardware-Phase-Scrolling",
+      "title": "",
+      "accessed": "2026-12-16"
+    },
+    {
+      "id": 137,
+      "url": "https://www.atari-forum.com/viewtopic.php?t=34108",
+      "title": "",
+      "accessed": "2026-12-16"
+    },
+    {
+      "id": 138,
+      "url": "https://temlib.org/AtariForumWiki/index.php/Fullscreen_programming_on_the_Atari_ST",
+      "title": "",
+      "accessed": "2026-12-16"
     }
   ]
 }
