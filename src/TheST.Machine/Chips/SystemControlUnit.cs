@@ -792,11 +792,12 @@ public sealed partial class SystemControlUnit : Chip
     {
         for (int word = 0; word < 4; word++)
         {
-            // the four words are the counter's own steps: one per 500 ns cycle while the window is
-            // open, so the address and the fill are one number and not two arithmetic paths
-            ushort value = ReadVideoMemory(_videoAddress);
+            // #391 — the group's four words are its own slots in the line's fetch stride, derived
+            // from the line base; the counter is the same arithmetic at a read instant, never a
+            // second field advanced here.
+            uint address = (_lineBase + (uint)(2 * ((4 * _groupIndex) + word))) & 0xFFFFFF;
+            ushort value = ReadVideoMemory(address);
             Write(instant, Wires.Md, 0xFFFF, value);
-            AdvanceVideo();
         }
 
         Write(instant, Wires.Group, 0xFFFF, (ushort)(_groupIndex | (_line << 8)));
@@ -1545,8 +1546,8 @@ public sealed partial class SystemControlUnit : Chip
         // reaches BOTH byte lanes (the oracles' per-byte decomposition), not one of them.
         if (size != 0 && address >= 0xFF8000 && address < 0xFF8240)
         {
-            byte high = LaneByte(address, isWrite, (byte)(writeValue >> 8));
-            byte low = LaneByte(address + 1, isWrite, (byte)writeValue);
+            byte high = LaneByte(instant, address, isWrite, (byte)(writeValue >> 8));
+            byte low = LaneByte(instant, address + 1, isWrite, (byte)writeValue);
             data = isWrite ? (ushort)0 : (ushort)((high << 8) | low);
             return;
         }
@@ -1803,11 +1804,11 @@ public sealed partial class SystemControlUnit : Chip
     /// drives there); a load of an address with no read net leaves the idle image. A word cycle
     /// asserts both strobes and the 68000 has no `A0`, so both lanes are reached at once.
     /// </summary>
-    byte LaneByte(uint address, bool isWrite, byte written)
+    byte LaneByte(long instant, uint address, bool isWrite, byte written)
     {
         if (isWrite)
         {
-            WriteRegister(address, written);
+            WriteRegister(address, written, instant);
             if (address is 0xFF8001 or 0xFF8201 or 0xFF8203 or 0xFF8205 or 0xFF820A or 0xFF820D or 0xFF820F)
             {
                 RegisterWrites++;
@@ -1862,7 +1863,7 @@ public sealed partial class SystemControlUnit : Chip
         _vbl = false;
         _hbl = false;
         _hblReleaseAt = -1;
-        _videoAddress = 0;
+        _lineBase = 0;
         _soundAddress = 0;
         _soundFrameBase = 0;
         _soundFrameTop = 0;

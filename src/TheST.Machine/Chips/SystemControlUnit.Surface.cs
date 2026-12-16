@@ -144,10 +144,11 @@ public sealed partial class SystemControlUnit
         0xFF8001 => _memConfig,
 
         // the counter triple has no cell in the array: what the block holds at those three addresses
-        // is the video counter's own bytes, high/middle/low on the STE (#341)
-        0xFF8205 => (byte)((_videoAddress >> 16) & 0xFF),
-        0xFF8207 => (byte)((_videoAddress >> 8) & 0xFF),
-        0xFF8209 => (byte)(_videoAddress & 0xFF),
+        // is the video counter's own bytes, high/middle/low on the STE (#341). #391: all three are
+        // the same snapshot at the chip's clock (VideoAddressAt(Clock)).
+        0xFF8205 => (byte)((VideoAddressAt(Clock) >> 16) & 0xFF),
+        0xFF8207 => (byte)((VideoAddressAt(Clock) >> 8) & 0xFF),
+        0xFF8209 => (byte)(VideoAddressAt(Clock) & 0xFF),
 
         // the sound counter's triple is the same shape one page along: "the current value of the
         // sound address counter" (the memo), so the state at those addresses *is* the counter
@@ -191,13 +192,13 @@ public sealed partial class SystemControlUnit
             return;
         }
 
-        // The STE video counter is writable: a store changes the running address's byte in place
-        // (Hatari `Video_ScreenCounter_WriteByte`; EmuTOS / Steem agree #341). A0 is ignored by the
-        // word-wide fetch, so the counter stays even.
+        // The STE video counter is writable: a store replaces the addressed byte of the counter at
+        // this instant, masked to 22 bits and re-anchoring the line base (#391; Hatari
+        // Video_ScreenCounter_WriteByte, Steem mmu.cpp:760-775; EmuTOS / Steem agree #341).
         if (address is 0xFF8205 or 0xFF8207 or 0xFF8209)
         {
             int shift = address == 0xFF8205 ? 16 : address == 0xFF8207 ? 8 : 0;
-            _videoAddress = ((_videoAddress & ~(0xFFu << shift)) | ((uint)value << shift)) & ~1u;
+            WriteVideoCounter(shift, value, instant);
             return;
         }
 

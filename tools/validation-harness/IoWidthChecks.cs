@@ -242,18 +242,39 @@ internal static partial class IoWidthChecks
         bench.Write(1_400, 0xFF8203, 0x34, bytes: true);
         bench.Write(1_800, 0xFF8205, 0x00, bytes: true);
 
-        // Line 39, 980 ticks in: 15 groups delivered (each 4 words = 8 bytes) → $023400 + $78.
-        bench.Read(80_852, 0xFF8207, bytes: true);
-        // Line 39, 1 280 ticks in: 20 groups → $023400 + $A0.
-        bench.Read(81_152, 0xFF8209, bytes: true);
-        bench.RunTo(82_000);
+        // The slot law (#391): one word per 16-tick bus cycle while DE is open (deAssert = 56).
+        // A read asserted at t is answered at the SCU's acknowledge instant; the expected counter
+        // is base + 2 * floor((answer - deOpen) / 16), clamped to the line's 80 slots.
+        long lineStart = SystemControlUnit.FirstActiveLine * SystemControlUnit.LineTicks;
+        long deOpen = lineStart + SystemControlUnit.DeAssertOffset;
+        long midAssert = lineStart + 980;    // 80_852
+        long lowAssert = lineStart + 1_280;  // 81_152
+        bench.Read(midAssert, 0xFF8207, bytes: true);
+        bench.Read(lowAssert, 0xFF8209, bytes: true);
+        bench.RunTo(lineStart + SystemControlUnit.LineTicks + 100);
+
+        static uint CounterAt(long asserted, long deOpen)
+        {
+            long answered = ((asserted + (2 * SystemControlUnit.CycleTicks) - 1) / SystemControlUnit.CycleTicks)
+                            * SystemControlUnit.CycleTicks + SystemControlUnit.SlotTicks;
+            long elapsed = answered - deOpen;
+            int words = elapsed <= 0 ? 0 : (int)Math.Min(80, elapsed / SystemControlUnit.CycleTicks);
+            return 0x023400 + (uint)(2 * words);
+        }
+
+        uint atMid = CounterAt(midAssert, deOpen);
+        uint atLow = CounterAt(lowAssert, deOpen);
+        byte expectedMid = (byte)((atMid >> 8) & 0xFF);
+        byte expectedLow = (byte)(atLow & 0xFF);
 
         var answers = bench.Driver.Answers;
-        var scu = bench.Machine.SystemControlUnit;
-        Check(answers.Count == 2 && answers[0] == 0x0034 && answers[1] == 0x00A0,
+        Check(answers.Count == 2
+              && (byte)(answers[0] & 0xFF) == expectedMid
+              && (byte)(answers[1] & 0xFF) == expectedLow,
             "the guest reads the running video counter's middle and low bytes — not the idle image $FF",
-            $"$FF8207=${answers[0]:X4} (wanted $34), $FF8209=${answers[1]:X4} (wanted $A0); " +
-            $"scu.VideoAddress=${scu.VideoAddress:X6} (design: base + (line−39)×160 + groups×8)");
+            $"$FF8207=${(answers.Count > 0 ? (byte)(answers[0] & 0xFF) : 0):X2} (wanted ${expectedMid:X2} at ${atMid:X6}), " +
+            $"$FF8209=${(answers.Count > 1 ? (byte)(answers[1] & 0xFF) : 0):X2} (wanted ${expectedLow:X2} at ${atLow:X6}); " +
+            "slot law: base + 2 * floor((answer - deAssert) / 16) (#391)");
         Check(bench.Machine.SystemControlUnit.BusFaults == 0,
             "the counter pair answers with no bus fault",
             $"{bench.Machine.SystemControlUnit.BusFaults} fault(s)");

@@ -201,6 +201,13 @@ visible    = cycles 28…448 = 420 cycles = 1 680 ticks = 52.5 µs
 | `$FF8261` | Video | plane mode only — the documented trick that lets software make the two disagree; storage full, read-back masked to bits 0–1 since #350 decision 4 |
 | `$FF8264` / `$FF8265` | Video | one shared HSCROLL value, 0–15 (`value & 0x0F`, written by either address; #389). `$FF8264`'s own byte cell reads back raw; `$FF8265` reads the effective masked value, and a word read composes the cell above the effective value (`$0303`). `$FF8265`'s last write also asks for the prefetch group (a **System Control Unit** count rule, §6) |
 
+**The video address counter (`$FF8205/07/09`, #391).** Read and write as the line-phase arithmetic:
+the line base is `VideoBase + offsetLines * LineWidthBytes()` (`$FF820F` additive word stride, #390) and
+the counter steps one word (2 bytes) per 500 ns slot (16 ticks) while `DE` is open, floor at the slot
+edge, clamped to the line's slots (80 words colour, 40 mono). Reads answer `VideoAddressAt(Clock)`;
+writes mask to 22 bits (`& 0x3FFFFE`) and re-anchor the line base. `DeliverGroup` fetches from the same
+base and group index and never advances a counter field. Full law: `design/system-control-unit.md` §9.
+
 **Every one of these writes is `Write`, never `WriteAndWait`.** With no per-pixel record the palette has
 no reader inside the machine: its only consumer writes pixels at instants strictly later than the
 write's, so the instant on the register record *is* the ordering — and since #185 the paint reads the

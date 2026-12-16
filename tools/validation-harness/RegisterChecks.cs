@@ -456,14 +456,14 @@ internal static class RegisterChecks
 
         bool written =
             writer.Driver.Answers.Count == 3
-            && (byte)(writer.Driver.Answers[0] & 0xFF) == 0x65
+            && (byte)(writer.Driver.Answers[0] & 0xFF) == 0x25   // $65 masked to the 22-bit space (#391)
             && (byte)(writer.Driver.Answers[1] & 0xFF) == 0x43
             && (byte)(writer.Driver.Answers[2] & 0xFF) == 0x20;
 
         Check(written,
-            "STE stores to $FF8205/$FF8207/$FF8209 over the bus move the running counter",
+            "STE stores to $FF8205/$FF8207/$FF8209 over the bus move the running counter (high byte masked to $3F, #391)",
             writer.Driver.Answers.Count == 3
-                ? $"$FF8205 = {(byte)(writer.Driver.Answers[0] & 0xFF):X2}, $FF8207 = {(byte)(writer.Driver.Answers[1] & 0xFF):X2}, " +
+                ? $"$FF8205 = {(byte)(writer.Driver.Answers[0] & 0xFF):X2} (wrote $65, masked to $25), $FF8207 = {(byte)(writer.Driver.Answers[1] & 0xFF):X2}, " +
                   $"$FF8209 = {(byte)(writer.Driver.Answers[2] & 0xFF):X2}"
                 : $"{writer.Driver.Answers.Count} answers for three reads");
 

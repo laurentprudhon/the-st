@@ -253,6 +253,20 @@ can be understood only if the values that enter the address arithmetic are logge
 fetch (16 000/frame) is arithmetic and never logged. The line anchor costs 313 records and makes each
 line reconstructible without replaying the frame.
 
+**The video counter is arithmetic on the line phase (#391).** `BeginVideoLine` stores the line base,
+`VideoBase + offsetLines * LineWidthBytes()`, where `$FF820F` is an additive word stride (#390: 160 +
+2×value colour, 80 + 2×value mono). While `DE` is open the counter is
+`lineBase + 2 * floor((instant − deAssert) / 16)`, clamped to the line's slots — 80 words (160 bytes)
+in colour, 40 (80 bytes) in mono (Hatari `Video_CalculateAddress`, video.c:1470-1560; Steem
+`UpdateVideoCounter`, mmu.cpp:620-680). Before `DE` it is the base, after `DE` the end value, and on a
+blanking line the base. There is no second mutable counter: `HeldAt`/`ReadRegister` and
+`AddressFor(AddressSource.Video)` call `VideoAddressAt`, and `DeliverGroup` fetches its four words from
+`lineBase + 2 * (4 * groupIndex + word)` without advancing anything. A store to the STE triple
+`$FF8205/07/09` masks the reconstructed value to 22 bits (`& 0x3FFFFE`: high byte `& $3F`, bit 0 clear)
+and re-anchors `lineBase = written − 2 * slotsAt(instant)` so later slots continue from it; the next
+line start reloads from the programmed base. The slot-edge floor is pinned by `check-counters` and the
+oracle suite's `scn.counter.quantum` (`deltas=4,4,4,4`).
+
 **The refresh row's anchor was removed, kept, and made to carry the counter — 2026-11-30 (#134).** The
 ruling of 2026-11-29 (*"we can write to a simple variable with no trace of what happened in the past, not to
 a log"*) took the anchor out, and the owner reverted it the same day: *"not many records a frame, i revert my
