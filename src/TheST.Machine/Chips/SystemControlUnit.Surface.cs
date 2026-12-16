@@ -166,6 +166,7 @@ public sealed partial class SystemControlUnit
     /// </summary>
     public byte ReadRegister(uint address) =>
         IsVoidZero(address) ? (byte)0x00
+        : address == 0xFF820A ? (byte)(0xFC | HeldAt(address))
         : HasReadNet(address) ? HeldAt(address)
         : NoReadImage;
 
@@ -203,8 +204,10 @@ public sealed partial class SystemControlUnit
         if (address is 0xFF8201 or 0xFF8203)
         {
             // On STE, writing the base's high or middle byte resets base-low `$FF820D` to zero
-            // (Hatari `Video_ScreenBase_WriteByte`; #341).
-            _regs[address - 0xFF8000] = value;
+            // (Hatari `Video_ScreenBase_WriteByte`; #341). #388: the high byte keeps six bits on
+            // a <= 4 MiB machine (Hatari `DMA_MaskAddressHigh()` `$3F`, m68000.c:958–975; Steem
+            // iow.cpp:955–980); the middle byte stays full.
+            _regs[address - 0xFF8000] = address == 0xFF8201 ? (byte)(value & 0x3F) : value;
             _regs[0x20D] = 0;
             return;
         }

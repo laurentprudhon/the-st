@@ -1521,6 +1521,17 @@ public sealed partial class SystemControlUnit : Chip
 
         if (address >= 0xFF8240 && address <= 0xFF825F)
         {
+            // #388 — a byte load takes the lane the CPU asked for: even = high half, odd = low
+            // half, normalised to the low-lane byte the 68000 model carries (Hatari video.c:
+            // 5479-5500 + IoMem_bget; Steem ior.cpp:90-130,1094 io_read_b). Word loads answer
+            // the full word and byte writes keep the 16-bit duplication below.
+            if (size == 0 && !isWrite)
+            {
+                ushort answer = _machine.Video.RegisterPalette(instant, (int)((address - 0xFF8240) >> 1), 0, false);
+                data = (address & 1) == 0 ? (ushort)((answer >> 8) & 0xFF) : (ushort)(answer & 0xFF);
+                return;
+            }
+
             // a byte write reaches a 16-bit register: the 68000 puts the byte on both halves of the
             // bus and the palette's latch takes the word, so `move.b #7,$FF8240` reads back
             // `$0707` (design/video.md §4, S2). The size lives here and only here — Video is handed

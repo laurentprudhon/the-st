@@ -160,7 +160,10 @@ internal static class RegisterChecks
             {
                 scu.WriteRegister(address, value);
                 byte measured = scu.ReadRegister(address);
-                byte expected = address == 0xFF8001 ? (byte)(value & 0x0F) : value;
+                byte expected = address == 0xFF8001 ? (byte)(value & 0x0F)
+                    : address == 0xFF8201 ? (byte)(value & 0x3F)   // #388: base high keeps six bits
+                    : address == 0xFF820A ? (byte)(0xFC | value)   // #388: bits 2-7 forced high
+                    : value;
 
                 if (answered && measured != expected)
                 {
@@ -337,7 +340,7 @@ internal static class RegisterChecks
         long at = 1_000;
         var expected = new List<(uint Address, byte Value, string Name)>();
 
-        void WriteRead(uint address, byte value, string name)
+        void WriteRead(uint address, byte value, string name, byte? readValue = null)
         {
             // A byte register is reached with a byte cycle: `$FF820A` is the even one here, and a
             // word step would put the high byte in SYNCSEL and the low byte in the `$FF820B` hole
@@ -345,7 +348,7 @@ internal static class RegisterChecks
             bench.Write(at, address, value, bytes: true);
             at += 8_192;
             bench.Read(at, address, bytes: true);
-            expected.Add((address, value, name));
+            expected.Add((address, readValue ?? value, name));
             at += 8_192;
         }
 
@@ -353,7 +356,7 @@ internal static class RegisterChecks
         WriteRead(0xFF8201, 0x12, "video base high");
         WriteRead(0xFF8203, 0x34, "video base middle");
         WriteRead(0xFF820D, 0x56, "video base low");
-        WriteRead(0xFF820A, 0x02, "SYNCSEL");
+        WriteRead(0xFF820A, 0x02, "SYNCSEL", 0xFE);   // #388: readback forces bits 2-7 high
         WriteRead(0xFF820F, 0x01, "line width");
         WriteRead(0xFF8901, 0x00, "SCNTL");
         WriteRead(0xFF8903, 0xA1, "sound base high");

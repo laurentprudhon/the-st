@@ -221,8 +221,11 @@ them adds a data-bus-lane dependency and a "stopped" state that nothing in the s
 > declared approximate. The video counter's read-only pair `$FF8207`/`$FF8209` (`ioMemTabST.c:49–50`,
 > `ioMemTabSTE.c:94–96`) is also routed through the SCU bus switch now; it had a chip read net but no bus
 > case, so only the bus answered the idle image. `$FF820A`'s word write uses the high byte and a word
-> read composes `$A5FF` (low lane `$FF`), while its read-back OR of unused bits 2–7 (`Video_Sync_ReadByte`,
-> `hatari/src/video.c:5270`) remains a named divergence. Mapped in design/system-control-unit.md §18.
+> read composes the sync byte above the void `$FF820B` low byte (`$00`, #387). **#388 (2026-12-16):** the
+> sync read-back ORs unused bits 2–7 high (`$FC | stored`, Hatari `Video_Sync_ReadByte`,
+> `hatari/src/video.c:5270`; Steem `ior.cpp:240-250,332-350`), so `$FF820A=$02` reads `$FE` and the word
+> `$FF820A` reads `$FE00`; the video base high byte `$FF8201` stores six bits (`& $3F`, Hatari
+> `DMA_MaskAddressHigh()`; Steem `iow.cpp:955–980`). Mapped in design/system-control-unit.md §18.
 
 > **Decisions 4 and 5 — 2026-12-15 (#350).** The owner ruled the two remaining Video width/lane
 > questions on the recommended choices:
@@ -234,7 +237,8 @@ them adds a data-bus-lane dependency and a "stopped" state that nothing in the s
 >   (not probed), and **not ruled at #350**: `$FF820A`'s unused read bits 2–7 still returned stored low
 >   where the oracles force high, and `$FF8262/63` remained modelled latches where Hatari STE voids
 >   them. **#387 (2026-12-16)** made `$FF820B`, `$FF8262/63` and `$FF8266–7F` void-zero locations
->   (read `$00`, stores ignored, no stored state); #388 forces `$FF820A`'s bits 2–7 high on read.
+>   (read `$00`, stores ignored, no stored state); **#388 (2026-12-16)** forces `$FF820A`'s bits 2–7
+>   high on read (`$FC | stored`) and masks `$FF8201` to six bits.
 > - **Decision 5 (palette read-back).** The 1040STE palette is 12 bits; `RegisterPalette` now masks
 >   storage, journal and read-back to `$0FFF` after the SCU's byte duplication (`$07` → `$0707`,
 >   `$A5A5` → `$05A5`, byte `$FF` → `$0FFF`). Hatari masks STE writes/reads to `$FFF`
