@@ -1,5 +1,16 @@
 # #370–#377 — the sound subsystem as the CPU sees it: PSG, DMA registers, the page window, SNDCS lanes, Microwire, empty frame
 
+> **EXECUTED — 2026-12-16, branch `sound-cpu-fixes`: #370–#377 fixed and witnessed; awaiting the owner's boot-pair bless before merge.**
+> Commits on the rebased branch: `4a63aab` (#370/#371), `5d2a8da` (#372/#373),
+> `2b90157` (#374/#375), `f85b7d4` (#376), `5a60cbd` (#377), `83a781d`
+> (`check-scu-registers`), `c27b91e` (boot wake chains re-blessed). Full record:
+> `docs/handoffs/the-st-370-after-sound-cpu-fixes.md`. `check-sound-oracles`
+> PASS — 302 checks, 3 divergences vs both oracles (the sustained `ours-right`
+> rows), 16 oracle splits; `validate.sh` `runs/20261216T230307Z` all rows PASS
+> except G8 7.20 ms under sibling load (host reading; parent over budget too);
+> the boot pair moved with every work count identical — the bless ask is in
+> the record.
+
 **`05389f1`** on branch `sound-oracle-suite` (`test(sound): CPU-visible oracle suite against Steem and Hatari`),
 based on `43a306b`. The suite commit is pushed on `origin/sound-oracle-suite`; **no product code changed**.
 `origin/main` has since moved to **`0f562d8`** (the MFP #362–#369 suite and handoff landed above the branch base);
