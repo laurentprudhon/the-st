@@ -217,7 +217,9 @@ internal static class DriveSoundChecks
     {
         Console.WriteLine("a boot, heard — an empty drive still speaks, and no boot says `insert` (#306)");
 
-        var emutos = BootSounds("roms/emutos-1.4/etos256uk.img", frames: 1200);
+        // 1600 frames: after the #362-#369 MFP fixes the disk-less desktop lands at frame 938 (864
+        // on the parent) and the motor-off drop at frame 1239, past the old 1200-frame budget.
+        var emutos = BootSounds("roms/emutos-1.4/etos256uk.img", frames: 1600);
         var pair = emutos.Where(name => !name.StartsWith("B:", StringComparison.Ordinal)).ToList();
         Check(pair.Count == 2 && pair[0] == "motor-on" && pair[1] == "motor-off",
             "EmuTOS's disk-less boot gives drive A one motor-on and one motor-off, and nothing else",

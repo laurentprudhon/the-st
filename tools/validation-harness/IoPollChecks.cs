@@ -186,7 +186,7 @@ internal static class IoPollChecks
         //     status byte and GPIP while it runs, then runs EmuTOS's `tas $FF8A3C` / `bmi.s` loop
         //     and stores its post-loop status, GPIP and IPRB. The loop exits only on a clear read.
         var guest = new GuestBench();
-        guest.MoveB(0x00, 0xFFFA03).MoveB(0x00, 0xFFFA05).MoveB(0x00, 0xFFFA0D);   // MFP: AER, DDR, clear IPRB
+        guest.MoveB(0x00, 0xFFFA03).MoveB(0x00, 0xFFFA05).MoveB(0x08, 0xFFFA09).MoveB(0x00, 0xFFFA0D);   // MFP: AER, DDR, enable source 3 (IERB), clear IPRB
         ProgramBlit(guest, xCount: 8, yCount: 20, control: 0x80);   // 160 words > one 64-access window
         guest
             .LoadW(0xFF8A3C, 0)
@@ -317,6 +317,7 @@ internal static class IoPollChecks
         media.Write(at += 100, 0xFF8802, 0xBC, bytes: true);   // drive A, side 1
         media.Write(at += 100, MfpAddresses.Aer, 0x00);
         media.Write(at += 100, MfpAddresses.Ddr, 0x00);
+        media.Write(at += 100, MfpAddresses.Ierb, 0x80);         // enable GPIP5 → source 7 (datasheet §4.3.1)
         media.Write(at += 100, MfpAddresses.Iprb, 0x00);
         media.Write(at += 100, 0xFF8606, 0x0000);              // mode: FDC, CA1=0 → command register
         long cmd = at + 200;
@@ -432,6 +433,7 @@ internal static class IoPollChecks
         var bench = new PollBench();
         bench.Write(1 * step, MfpAddresses.Ddr, 0x00);
         bench.Write(2 * step, MfpAddresses.Aer, 0x00);
+        bench.Write((2 * step) + 100, MfpAddresses.Ierb, 0xC0);   // enable sources 6 and 7 (datasheet §4.3.1)
         bench.Pin(3 * step, 4, true);
         bench.Pin(3 * step, 5, true);
         bench.Write(4 * step, MfpAddresses.Iprb, 0x00);
@@ -469,6 +471,7 @@ internal static class IoPollChecks
         var bit7 = new PollBench();
         bit7.Write(1 * step, MfpAddresses.Ddr, 0x00);
         bit7.Write(2 * step, MfpAddresses.Aer, 0x00);
+        bit7.Write((2 * step) + 100, MfpAddresses.Iera, 0x80);     // enable source 15 (datasheet §4.3.1)
         bit7.Pin(2 * step + 1, 7, true);
         bit7.Write(3 * step, MfpAddresses.Ipra, 0x00);
         int h_rest7 = bit7.Read(4 * step, MfpAddresses.Gpip);
@@ -497,8 +500,8 @@ internal static class IoPollChecks
         timer.Write(33_000, MfpAddresses.Ipra, 0x00);       // clear whatever setup pended
         timer.Write(35_000, MfpAddresses.Iera, 0x00);       // disable all
         timer.Write(36_000, MfpAddresses.Imra, 0x00);       // unmask all
+        timer.Write(37_000, MfpAddresses.Iera, 0x20);       // enable source 13 before the expiry
         int h_pendingEarly = timer.Read(60_000, MfpAddresses.Ipra);
-        timer.Write(100_000, MfpAddresses.Iera, 0x20);      // enable source 13 (IER)
         timer.Write(101_000, MfpAddresses.Imra, 0x20);      // and unmask it (IMR is a second enable)
         int h_pendingLate = timer.Read(102_000, MfpAddresses.Ipra);
         int h_ieraRead = timer.Read(103_000, MfpAddresses.Iera);
@@ -557,7 +560,8 @@ internal static class IoPollChecks
         int h_idleStatus = keyboard.Read(2_000, 0xFFFC00, bytes: true);
         keyboard.Write(2_200, MfpAddresses.Ddr, 0x00);
         keyboard.Write(2_300, MfpAddresses.Aer, 0x00);
-        keyboard.Write(2_400, MfpAddresses.Iprb, 0x00);
+        keyboard.Write(2_400, MfpAddresses.Ierb, 0x40);         // enable GPIP4 → source 6 (datasheet §4.3.1)
+        keyboard.Write(2_500, MfpAddresses.Iprb, 0x00);
         long tx = 3_000;
         keyboard.Write(tx, 0xFFFC02, 0x07, bytes: true);         // a benign command byte (no reply)
         int h_tdxZero = keyboard.Read(tx + 100, 0xFFFC00, bytes: true);
