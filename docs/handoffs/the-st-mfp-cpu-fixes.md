@@ -282,7 +282,7 @@ Witness rows: `writing VR with S=0 clears the in-service bits — datasheet §4.
   period (`data=4 ÷4`) re-expires during handlers and pollutes observations unless stopped with
   `Tcdcr=0`; `SetPending` is also reached by GPIP edges and TAI cross-talk; `_r` shadow registers are
   separate from `_pending`; `ReadRegister` may need the bus instant threaded for #363; `LoadStoppedCounter`
-  current reads raw `_r[0x19]`; `RestartCounters` is one monolithic function called from all three
+  currently reads raw `_r[0x19]`; `RestartCounters` is one monolithic function called from all three
   control cases; the existing `2 × 64` restart arithmetic is an existing model choice — don't change it
   accidentally.
 - Ticket bodies live on GitHub (#362–#369); every row name in this brief matches the exact string in
