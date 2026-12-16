@@ -1,5 +1,16 @@
 # #392 — design the raster model for mid-frame resolution and 50/60 Hz changes
 
+> **DESIGN LANDED — 2026-12-16 (`9c35e37` on `main`), design only.** The design is
+> `design/video.md` §Raster timing revision — 2026-12-16 (#392, design) (R1–R8); its evidence is
+> `research/raster-midframe-design.md`. No product code, no `Raster`/`RasterNow` edit, no TSV `ours` edit.
+> **The ticket stays OPEN on the five rulings in §R6** (also the ticket's comment of 2026-12-16):
+> (1) after `/RESET` 263 or 313 lines; (2) the 60 Hz vertical split; (3) the next-line write rule for slice 1;
+> (4) `$FF8260`/`$FF8261` readback when they disagree; (5) value-3 stopped Shifter deferred. Slice tickets A–C
+> are cut only after the rulings. Two suite oracle-column contradictions were found and are recorded, not
+> edited: `scn.reset.timing`'s Steem 313 is false to Steem's reset (`reset.cpp:281-296` sets NTSC), and the
+> 60 Hz line is 508 clocks in both oracles (dated note on `research/gstmcu-silicon-implementation.md` §5.3).
+> A session picking this brief up again does **not** need to redo the design; it needs the owner's answers.
+
 **Design ticket #392 (`enhancement`). Design only — no product code, no raster generation changes in this session.**
 The suite commit is `6871c31` on `origin/video-oracle-suite`, based on `origin/main` `173fd0c`; `origin/main` has
 since moved to `054e883`, and `git cherry-pick 6871c31` onto `054e883` is clean (verified 2026-12-16). The suite's five
