@@ -194,7 +194,8 @@ internal static class RegisterChecks
 
             scu.WriteRegister(address, 0xA5);
 
-            if (scu.ReadRegister(address) != SystemControlUnit.NoReadImage)
+            // STE void-zero locations read $00 and ignore stores (#387); they are not read nets.
+            if (!SystemControlUnit.IsVoidZero(address) && scu.ReadRegister(address) != SystemControlUnit.NoReadImage)
             {
                 answering++;
                 if (firstWrong.Length == 0)
@@ -215,6 +216,10 @@ internal static class RegisterChecks
             "the windows' edges float: $FF8200 has no net and $FF8265 is the Shifter's",
             $"$FF8200 = {scu.ReadRegister(0xFF8200):X2}, $FF8265 = {scu.ReadRegister(0xFF8265):X2}");
 
+        Check(scu.ReadRegister(0xFF820B) == 0x00 && scu.HeldAt(0xFF820B) == 0x00,
+            "the STE void-zero location $FF820B reads $00 and holds no state (#387)",
+            $"$FF820B = {scu.ReadRegister(0xFF820B):X2}, held = {scu.HeldAt(0xFF820B):X2}");
+
         Check(!SystemControlUnit.HasReadNet(PaletteFirst) && !SystemControlUnit.HasReadNet(ShifterFirst)
               && !SystemControlUnit.HasReadNet(ShifterLast),
             "the palette and the Shifter windows are decoded out of this block, not answered by it",
@@ -234,9 +239,10 @@ internal static class RegisterChecks
 
         for (uint address = First; address <= Last; address++)
         {
-            if (IsCounter(address) || address is >= PaletteFirst and <= ShifterLast || address == 0xFF8001)
+            if (IsCounter(address) || address is >= PaletteFirst and <= ShifterLast
+                || address == 0xFF8001 || SystemControlUnit.IsVoidZero(address))
             {
-                continue;   // no write net here, or a four-bit field asserted in its own row below
+                continue;   // no write net here, a four-bit field, or a void-zero location (#387)
             }
 
             byte value = (byte)(0x37 ^ (address & 0xFF));

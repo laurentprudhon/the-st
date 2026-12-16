@@ -279,10 +279,10 @@ internal static partial class IoWidthChecks
         Check(answers.Count == 4 && answers[0] == 0x0002 && answers[1] == 0xFF02,
             "a word write at $FF8200 lands its low byte in $FF8201 (VIDBH) — the odd register sees LDS",
             $"byte $FF8201=${answers[0]:X4} (wanted $02), word $FF8200=${answers[1]:X4} (wanted $FF02)");
-        Check(answers[2] == 0x00A5 && answers[3] == 0xA5FF,
-            "a word write at $FF820A takes the high byte for SYNCSEL — the 8-bit register on D15–D8",
-            $"byte $FF820A=${answers[2]:X4} (wanted $A5), word=${answers[3]:X4} (wanted $A5FF; " +
-            "Hatari STE's $FF820B VoidRead_00 would make the low byte $00 — named divergence)");
+        Check(answers[2] == 0x00A5 && answers[3] == 0xA500,
+            "a word write at $FF820A takes the high byte for SYNCSEL — the 8-bit register on D15–D8 — and the void $FF820B reads $00 (#387)",
+            $"byte $FF820A=${answers[2]:X4} (wanted $A5), word=${answers[3]:X4} (wanted $A500; " +
+            "Hatari STE's $FF820B VoidRead_00 answers $00)");
         Console.WriteLine();
     }
 

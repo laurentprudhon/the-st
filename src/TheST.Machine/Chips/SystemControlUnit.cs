@@ -1493,6 +1493,32 @@ public sealed partial class SystemControlUnit : Chip
     {
         int index = (int)(address - 0xFF8000);
 
+        // #387 — the two forbidden video gaps fault every access, read and write. Both oracles
+        // agree: Hatari STE has no ioMemTabSTE entry there (ioMemTabSTE.c:102-103,118-124,
+        // default bus-error region ioMem.c:117-134) and Steem returns BERR for $10-$3F and
+        // ad_byte > $7E (ior.cpp:286-288,296-298). A word cycle at an even address in a gap has
+        // both bytes in the gap and faults too; the word block below stays valid at $FF820E.
+        if ((address >= 0xFF8210 && address <= 0xFF823F)
+            || (address >= 0xFF8280 && address <= 0xFF82FF))
+        {
+            faulted = true;
+            return;
+        }
+
+        // #387 — STE void-zero locations ($FF820B, $FF8262/63, $FF8266-$FF827F): read $00 and
+        // ignore stores. Intercepted ahead of the palette/Shifter/word-block branches; a word
+        // access is void only when both its bytes are (the $FF820A/$FF820B pair composes the
+        // stored sync byte with a zero low byte, so it stays in the word block).
+        if (IsVoidZero(address) && (size == 0 || IsVoidZero(address + 1)))
+        {
+            if (!isWrite)
+            {
+                data = 0x0000;
+            }
+
+            return;
+        }
+
         if (address >= 0xFF8240 && address <= 0xFF825F)
         {
             // a byte write reaches a 16-bit register: the 68000 puts the byte on both halves of the

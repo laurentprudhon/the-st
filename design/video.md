@@ -231,9 +231,10 @@ them adds a data-bus-lane dependency and a "stopped" state that nothing in the s
 >   (`hatari/src/video.c:5310–5327`), and only bits 1–0 select `Raster`/`Mode`; a word read composes
 >   both masked lanes (`$FF` in `8260`/`$FE` in `8261` reads `$0302`). The scroll pair `$FF8264/65`
 >   is unchanged. **Uncertainty kept:** the latch may be narrower than the stored byte on silicon
->   (not probed), and **not ruled**: `$FF820A`'s unused read bits 2–7 still return stored low where
->   the oracles force high, and `$FF8262/63` remain modelled latches where Hatari STE voids them —
->   both remain named divergences.
+>   (not probed), and **not ruled at #350**: `$FF820A`'s unused read bits 2–7 still returned stored low
+>   where the oracles force high, and `$FF8262/63` remained modelled latches where Hatari STE voids
+>   them. **#387 (2026-12-16)** made `$FF820B`, `$FF8262/63` and `$FF8266–7F` void-zero locations
+>   (read `$00`, stores ignored, no stored state); #388 forces `$FF820A`'s bits 2–7 high on read.
 > - **Decision 5 (palette read-back).** The 1040STE palette is 12 bits; `RegisterPalette` now masks
 >   storage, journal and read-back to `$0FFF` after the SCU's byte duplication (`$07` → `$0707`,
 >   `$A5A5` → `$05A5`, byte `$FF` → `$0FFF`). Hatari masks STE writes/reads to `$FFF`

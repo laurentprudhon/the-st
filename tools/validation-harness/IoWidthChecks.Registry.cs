@@ -18,8 +18,9 @@
 //                               extensions): class, read outcome, write outcome, divergence ids, law.
 //   io-widths-divergences.tsv — the named disagreements with the oracles, one row each
 //                               (address set, law, oracle, pointer, the note the check prints):
-//                               4 rows after #350 — #341 resolved D1 (video roles) and #350
-//                               ruled D4/D5/D7/D9 as decided laws; D2/D3/D6/D8 remain.
+//                               3 rows after #387 — #341 resolved D1 (video roles), #350 ruled
+//                               D4/D5/D7/D9 as decided laws and #387 moved D3 to the oracles'
+//                               void-zero law; D2/D6/D8 remain.
 //
 // The derived set equals the recorded set: for every divergence id, the addresses whose registry
 // rows name that id must be exactly the divergence row's own address set, and the set of ids the
@@ -566,8 +567,8 @@ internal static partial class IoWidthChecks
         var recordedIds = divergences.Select(row => row.Id).ToHashSet(StringComparer.Ordinal);
         var derivedIds = registryRows.SelectMany(row => row.Divergence).ToHashSet(StringComparer.Ordinal);
 
-        Check(divergences.Count == 4 && derivedIds.Count == 4 && recordedIds.SetEquals(derivedIds),
-            "the divergence registry is 4 rows after #350 (D2, D3, D6, D8: #341 resolved D1 and #350 ruled D4/D5/D7/D9) and the ids the classification references are exactly those recorded",
+        Check(divergences.Count == 3 && derivedIds.Count == 3 && recordedIds.SetEquals(derivedIds),
+            "the divergence registry is 3 rows after #387 (D2, D6, D8: #341 resolved D1, #350 ruled D4/D5/D7/D9 and #387 moved D3 to the oracles' void-zero law) and the ids the classification references are exactly those recorded",
             $"{divergences.Count} recorded, {derivedIds.Count} referenced; " +
             $"missing {string.Join(",", recordedIds.Except(derivedIds))}, " +
             $"unrecorded {string.Join(",", derivedIds.Except(recordedIds))}");
@@ -578,8 +579,8 @@ internal static partial class IoWidthChecks
             $"{divergences.Count} row(s) complete");
 
         int ruledAt350 = divergences.Count(row => row.Pointer.Contains("#350", StringComparison.Ordinal));
-        Check(ruledAt350 == 2,
-            "the residual #350-referenced notes (D3 decision 2, D6 decision 3) name the decided ruling they remain beside — asserted as the current law, not reopened",
+        Check(ruledAt350 == 1,
+            "the residual #350-referenced note (D6 decision 3) names the decided ruling it remains beside — asserted as the current law, not reopened",
             $"{ruledAt350} of {divergences.Count} row(s) reference #350: " +
             $"{string.Join(",", divergences.Where(row => row.Pointer.Contains("#350", StringComparison.Ordinal)).Select(row => row.Id))}");
 

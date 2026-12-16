@@ -62,6 +62,20 @@ public sealed partial class SystemControlUnit
     public const byte NoReadImage = 0xFF;
 
     /// <summary>
+    /// The STE's void-zero video locations: `$FF820B`, `$FF8262/$FF8263` and `$FF8266–$FF827F`.
+    /// Both oracles answer `$00` and drop stores there — Hatari STE `IoMem_VoidRead_00` /
+    /// `IoMem_VoidWrite` (`ioMemTabSTE.c:98,121,124`; `ioMem.c:896–908`), Steem's STE unused video
+    /// ranges (`ior.cpp:105–130,140–160`, no `shifter_reg` latch for `$FF8262/63`). They are not
+    /// read nets (the 19-entry census must not move), so the law lives in `ReadRegister` /
+    /// `WriteRegister` beside `HasReadNet` and is shared by the bus path and layer-1 tests (#387).
+    /// The even holes `$FF8200/02/04/06/08/0C/0E` keep the global `$FF` idle image.
+    /// </summary>
+    public static bool IsVoidZero(uint address) =>
+        address == 0xFF820B
+        || address is >= 0xFF8262 and <= 0xFF8263
+        || address is >= 0xFF8266 and <= 0xFF827F;
+
+    /// <summary>
     /// The block's **read** nets, by the names study §3.5 reads off the drawings. Every one of these
     /// has an `R…` twin on a sheet; every other address in the window has none, and a load of it must
     /// leave the idle image. The list is this file's `NoRead` set, written as its complement.
@@ -150,7 +164,10 @@ public sealed partial class SystemControlUnit
     /// `_regs[i]` for everything would pass every digest and prove nothing (the wiring's defect, and
     /// the reason `check-scu-registers` exists).
     /// </summary>
-    public byte ReadRegister(uint address) => HasReadNet(address) ? HeldAt(address) : NoReadImage;
+    public byte ReadRegister(uint address) =>
+        IsVoidZero(address) ? (byte)0x00
+        : HasReadNet(address) ? HeldAt(address)
+        : NoReadImage;
 
     /// <summary>
     /// A store's effect. `RCONFIG` keeps four bits — the design decodes the bank-size field and no
@@ -162,6 +179,11 @@ public sealed partial class SystemControlUnit
     /// </summary>
     public void WriteRegister(uint address, byte value, long instant)
     {
+        if (IsVoidZero(address))
+        {
+            return;   // STE void-zero location: the store is dropped, no state (#387)
+        }
+
         if (address == 0xFF8001)
         {
             _memConfig = (byte)(value & 0x0F);

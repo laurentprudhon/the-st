@@ -615,8 +615,9 @@ internal static partial class IoWidthChecks
             string.Join(" ", shifterAnswers.Select(answer => $"${answer:X4}")) +
             $"; Video.PixelOffset {shifterBench.Machine.Video.PixelOffset}, Prefetch {shifterBench.Machine.Video.Prefetch}");
 
-        // the recorded divergences, asserted as the current law: $FF8260 returns the full latch
-        // (oracle masks bits 0-1), and the oracle's void span $FF8262-63 is two Shifter latches.
+        // the Shifter mask law and the STE void-zero locations (#387): $FF8260 reads back masked
+        // $03 from a $FF write (#350 decision 4), and $FF8262/63 read $00 and ignore stores.
+        // The void span is still derived from Hatari STE's void row (ioMemTabSTE.c:121, span 2).
         uint[] voidSpan = all.Where(row => row.Source == "hatari-ste" && row.Address == 0xFF8262
                                            && row.Width == "void")
             .SelectMany(row => ExpandOracleRow(row.Source, row.Address, row.Width, row.Span))
@@ -640,14 +641,14 @@ internal static partial class IoWidthChecks
         bool divergenceOk = voidSpan.Length == 2
                             && divergenceBench.Driver.Answers.Count == 3
                             && (byte)(divergenceBench.Driver.Answers[0] & 0xFF) == 0x03
-                            && (byte)(divergenceBench.Driver.Answers[1] & 0xFF) == 0x77
-                            && (byte)(divergenceBench.Driver.Answers[2] & 0xFF) == 0x78;
+                            && (byte)(divergenceBench.Driver.Answers[1] & 0xFF) == 0x00
+                            && (byte)(divergenceBench.Driver.Answers[2] & 0xFF) == 0x00;
 
         Check(divergenceOk,
-            "the Shifter's post-#350 mask law and the remaining D3 latches: $FF8260 reads back masked $03 from a $FF write (#350 decision 4), and $FF8262/63 are Shifter latches $77/$78 where Hatari voids them (D3)",
+            "the Shifter's post-#350 mask law and the STE void-zero locations: $FF8260 reads back masked $03 from a $FF write (#350 decision 4), and $FF8262/63 read $00 and ignore stores (#387)",
             $"{divergenceBench.Driver.Answers.Count} answer(s): " +
             string.Join(" ", divergenceBench.Driver.Answers.Select(answer => $"${answer & 0xFF:X2}")) +
-            "; registry D3 -> #350 decision 2");
+            "; registry rows for $FF8262/63 are ignored-write (void-zero), D3 retired");
         Console.WriteLine();
     }
 

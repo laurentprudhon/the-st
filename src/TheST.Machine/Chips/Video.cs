@@ -1016,6 +1016,14 @@ public sealed class Video : Chip
             return 0;
         }
 
+        // #387 — $FF8262/$FF8263 are STE void-zero locations (no Shifter latch, no state):
+        // read $00, ignore stores. The SCU decode intercepts them too; this keeps the chip's own
+        // contract consistent for a direct caller.
+        if (index is 0x22 or 0x23)
+        {
+            return 0;
+        }
+
         if (isWrite)
         {
             _shifter[index] = (byte)(value & 0xFF);
