@@ -856,6 +856,90 @@ internal static class LoaderChecks
             "a sector write on a .stt sector section goes back to the file and reloads with its neighbours intact",
             $"sector 1 = {Fingerprint(PayloadOf(sttReloaded.Media.GetTrack(0, 0)!, 1))}");
 
+        // Descriptor order, own IDs and payload lengths (Steem's GetIDFields/SeekSector order).
+        int[] order = [2, 5, 7, 1, 4, 9, 3, 8, 6];
+        var ordered = SttCustom(order.Select(sector =>
+            (Track: 0, Side: 0, Sector: sector, SizeCode: 2, Length: DataBytes, Data: Pattern(0, 0, sector))).ToList());
+        var orderedMap = DiskImageLoader.Open(Write("stt-order", "order.stt", ordered)).Media.GetTrack(0, 0)!;
+        var orderedIds = orderedMap.Blocks.Where(block => block.Kind == BlockKind.Idam && block.Sector > 0)
+            .OrderBy(block => block.Start).ToArray();
+        bool orderOk = orderedIds.Select(block => block.Sector).SequenceEqual(order) && orderedMap.Length == TrackBytes;
+        foreach (int sector in order)
+        {
+            var field = orderedMap.Blocks.First(block => block.Kind == BlockKind.IdField && block.Sector == sector);
+            orderOk &= orderedMap.Bytes[field.Start] == 0 && orderedMap.Bytes[field.Start + 1] == 0
+                       && orderedMap.Bytes[field.Start + 2] == (byte)sector && orderedMap.Bytes[field.Start + 3] == 2
+                       && TrackAssembler.Payload(orderedMap, sector).SequenceEqual(Pattern(0, 0, sector));
+        }
+
+        Check(orderOk,
+            "an STT sector section is laid down in file order (2,5,7,1,4,9,3,8,6) with each descriptor's own ID and payload",
+            string.Join(" ", orderedIds.Select(block => block.Sector)));
+
+        var three = SttCustom([(0, 0, 2, 2, DataBytes, Pattern(0, 0, 2)), (0, 0, 5, 2, DataBytes, Pattern(0, 0, 5)),
+            (0, 0, 7, 2, DataBytes, Pattern(0, 0, 7))]);
+        var threeMap = DiskImageLoader.Open(Write("stt-3", "three.stt", three)).Media.GetTrack(0, 0)!;
+        Check(threeMap.SectorCount == 3 && threeMap.Length == TrackBytes
+              && threeMap.Blocks.Where(block => block.Kind == BlockKind.Idam && block.Sector > 0)
+                  .OrderBy(block => block.Start).Select(block => block.Sector).SequenceEqual(new[] { 2, 5, 7 })
+              && TrackAssembler.Payload(threeMap, 5).SequenceEqual(Pattern(0, 0, 5)),
+            "a 3-sector STT track (IDs 2, 5, 7) is admitted on Steem's default 60/614 placement in a 6 250-byte track",
+            $"{threeMap.SectorCount} sectors over {threeMap.Length:N0} bytes");
+
+        var twelveStt = SttCustom(Enumerable.Range(1, 12).Select(sector =>
+            (Track: 0, Side: 0, Sector: sector, SizeCode: 2, Length: DataBytes, Data: Pattern(0, 0, sector))).ToList());
+        var twelveSttImage = DiskImageLoader.Open(Write("stt-12", "twelve.stt", twelveStt));
+        var twelveSttMap = twelveSttImage.Media.GetTrack(0, 0)!;
+        Check(twelveSttMap.SectorCount == 12 && twelveSttMap.Length == 7_428
+              && twelveSttImage.Info.Geometry.SectorsPerTrack == 12
+              && twelveSttImage.Info.Geometry.TrackLength == 7_428
+              && twelveSttImage.Info.Flags.Any(flag => flag.Contains("admitted for compatibility"))
+              && TrackAssembler.Payload(twelveSttMap, 12).SequenceEqual(Pattern(0, 0, 12)),
+            "a 12-sector STT track uses the 7 428-byte compatibility row, flagged, payloads intact",
+            $"{twelveSttImage.Info.Summary}; {string.Join("; ", twelveSttImage.Info.Flags)}");
+
+        var shortData = Enumerable.Range(1, 9).Select(sector =>
+            (Track: 0, Side: 0, Sector: sector, SizeCode: 1, Length: 256, Data: Pattern(0, 0, sector)[..256])).ToList();
+        var stt256Path = Write("stt-256", "small.stt", SttCustom(shortData));
+        var stt256 = DiskImageLoader.Open(stt256Path);
+        var stt256Map = stt256.Media.GetTrack(0, 0)!;
+        var stt256Block = stt256Map.Blocks.First(block => block.Kind == BlockKind.Data && block.Sector == 1);
+        Check(stt256Map.SectorCount == 9 && stt256Block.Length == 257
+              && TrackAssembler.Payload(stt256Map, 1).Length == 256
+              && TrackAssembler.Payload(stt256Map, 1).SequenceEqual(Pattern(0, 0, 1)[..256])
+              && stt256.Store is MediaStore,
+            "a 256-byte size-code-1 STT sector has a 257-byte data block and a 256-byte payload — never padded to 512",
+            $"block {stt256Block.Length} bytes, payload {TrackAssembler.Payload(stt256Map, 1).Length}");
+
+        var replacement256 = Enumerable.Range(0, 256).Select(index => (byte)(index * 5 + 9)).ToArray();
+        var sizeBefore = new FileInfo(stt256Path).Length;
+        stt256.Store.WriteSector(0, 0, 1, replacement256);
+        stt256.Store.Flush();
+        var stt256After = DiskImageLoader.Open(stt256Path);
+        var stt256AfterMap = stt256After.Media.GetTrack(0, 0)!;
+        Check(new FileInfo(stt256Path).Length == sizeBefore
+              && TrackAssembler.Payload(stt256AfterMap, 1).SequenceEqual(replacement256)
+              && TrackAssembler.Payload(stt256AfterMap, 2).SequenceEqual(Pattern(0, 0, 2)[..256]),
+            "a sector write to a 256-byte STT site patches its 256 bytes, not 512 over the next payload",
+            $"{sizeBefore:N0} bytes unchanged; sector 1 = {Fingerprint(TrackAssembler.Payload(stt256AfterMap, 1))}");
+
+        var mismatched = SttCustom(Enumerable.Range(1, 9).Select(sector =>
+            (Track: 1, Side: 0, Sector: sector, SizeCode: 2, Length: DataBytes, Data: Pattern(0, 0, sector))).ToList());
+        var mismatchedImage = DiskImageLoader.Open(Write("stt-track-mismatch", "mismatch.stt", mismatched));
+        var mismatchedMap = mismatchedImage.Media.GetTrack(0, 0)!;
+        var mismatchedField = mismatchedMap.Blocks.First(block => block.Kind == BlockKind.IdField && block.Sector == 1);
+        Check(mismatchedMap.Bytes[mismatchedField.Start] == 1 && mismatchedMap.Bytes[mismatchedField.Start + 2] == 1
+              && mismatchedImage.Info.Flags.Any(flag => flag.Contains("carries ID track 1")),
+            "an STT descriptor whose ID track is 1 on record track 0 is written as track 1 — the search will not serve it on track 0",
+            $"ID track byte {mismatchedMap.Bytes[mismatchedField.Start]}; {string.Join("; ", mismatchedImage.Info.Flags)}");
+
+        var mixedRaw = DiskFormat.SyntheticTrack(0, 0, DiskFormat.Of(9, false)!.Value, sector => Pattern(0, 0, sector));
+        var mixed = SttCustom([(0, 0, 1, 2, DataBytes, Pattern(0, 0, 1))], raw: mixedRaw, rawOnRecord: true);
+        var mixedMap = DiskImageLoader.Open(Write("stt-mixed-track", "mixed.stt", mixed)).Media.GetTrack(0, 0)!;
+        Check(mixedMap.Bytes.SequenceEqual(mixedRaw) && mixedMap.Length == TrackBytes,
+            "a track carrying both a raw section and a sector section keeps the raw bytes byte-identical",
+            $"{mixedMap.Length:N0} bytes, {Fingerprint(mixedMap.Bytes.AsSpan())}");
+
         RefusedStt("a record that does not start TRCK", BadSttMagic(), "TRCK");
 
         Console.WriteLine();
@@ -1480,6 +1564,12 @@ internal static class LoaderChecks
             track0[entry + 1] = 0;
             track0[entry + 2] = (byte)sector;
             track0[entry + 3] = 2;
+            ushort idCrc = DiskLayout.Crc16(new byte[]
+            {
+                DiskLayout.Sync, DiskLayout.Sync, DiskLayout.Sync, DiskLayout.Idam, 0, 0, (byte)sector, 2
+            });
+            track0[entry + 4] = (byte)(idCrc >> 8);
+            track0[entry + 5] = (byte)idCrc;
             int payload = payloadBase + ((sector - 1) * DataBytes);
             track0[entry + 6] = (byte)payload;
             track0[entry + 7] = (byte)(payload >> 8);
@@ -1505,6 +1595,83 @@ internal static class LoaderChecks
 
         bytes.AddRange(track0);
         bytes.AddRange(track1);
+        return bytes.ToArray();
+    }
+
+    /// <summary>
+    /// A single-track <c>.stt</c> whose sector section holds <paramref name="entries"/> in file order,
+    /// with an optional raw section on the same record. Each descriptor carries a valid ID CRC.
+    /// </summary>
+    static byte[] SttCustom(
+        List<(int Track, int Side, int Sector, int SizeCode, int Length, byte[] Data)> entries,
+        byte[]? raw = null,
+        bool rawOnRecord = false)
+    {
+        var bytes = new List<byte>();
+        bytes.AddRange("STEM"u8.ToArray());
+        AddLE16(bytes, 1);
+        AddLE16(bytes, 0);
+        AddLE16(bytes, 1);
+        AddLE16(bytes, 1);
+        AddLE16(bytes, 1);
+        int tableAt = bytes.Count;
+        bytes.AddRange(new byte[6]);
+        int recordStart = bytes.Count;
+
+        var rec = new List<byte>();
+        rec.AddRange("TRCK"u8.ToArray());
+        AddLE16(rec, 1 | (rawOnRecord && raw is not null ? 2 : 0));
+        int secHeader = rec.Count;
+        AddLE16(rec, 0);
+        AddLE16(rec, 0);
+        AddLE16(rec, entries.Count);
+        int entriesAt = rec.Count;
+        rec.AddRange(new byte[entries.Count * 10]);
+        int rawHeader = -1;
+        if (rawOnRecord && raw is not null)
+        {
+            rawHeader = rec.Count;
+            AddLE16(rec, 0);
+            AddLE16(rec, 0);
+            AddLE16(rec, 0);
+            AddLE16(rec, raw.Length);
+        }
+
+        int dataBase = rec.Count;
+        Patch16(rec, secHeader, rawHeader >= 0 ? rawHeader : dataBase);
+        int payloadAt = dataBase;
+        for (int index = 0; index < entries.Count; index++)
+        {
+            var entry = entries[index];
+            int at = entriesAt + (index * 10);
+            rec[at] = (byte)entry.Track;
+            rec[at + 1] = (byte)entry.Side;
+            rec[at + 2] = (byte)entry.Sector;
+            rec[at + 3] = (byte)entry.SizeCode;
+            ushort crc = DiskLayout.Crc16(new byte[]
+            {
+                DiskLayout.Sync, DiskLayout.Sync, DiskLayout.Sync, DiskLayout.Idam,
+                (byte)entry.Track, (byte)entry.Side, (byte)entry.Sector, (byte)entry.SizeCode
+            });
+            rec[at + 4] = (byte)(crc >> 8);
+            rec[at + 5] = (byte)crc;
+            Patch16(rec, at + 6, payloadAt);
+            Patch16(rec, at + 8, entry.Length);
+            var data = new byte[entry.Length];
+            Array.Copy(entry.Data, data, Math.Min(entry.Data.Length, entry.Length));
+            rec.AddRange(data);
+            payloadAt += entry.Length;
+        }
+
+        if (rawOnRecord && raw is not null)
+        {
+            Patch16(rec, rawHeader + 4, payloadAt);
+            rec.AddRange(raw);
+        }
+
+        Patch32(bytes, tableAt, recordStart);
+        Patch16(bytes, tableAt + 4, rec.Count);
+        bytes.AddRange(rec);
         return bytes.ToArray();
     }
 

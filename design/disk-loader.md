@@ -311,6 +311,23 @@ per-sector FDC status, so `fuzzy: none`, `timing: nominal`, `fdc-status: recompu
 loader must not synthesise the missing status from the bytes it can see (`design/disk-path.md` §6.1's "never
 repair a preserved track").
 
+**Amended 2026-12-16 (#354, #355):** a sector descriptor is **10 bytes** — track, side, sector, size code,
+two CRC bytes (big-endian), 16-bit payload offset at `+6`, 16-bit payload length at `+8` — per Steem's
+`floppy_disk.cpp:333-347, 499-520`. A sector-section track is no longer rebuilt as synthetic sectors 1..N:
+its descriptors are laid down **in file order** (`GetIDFields`/`SeekSector`), each with its own ID track,
+side, sector, size code and CRC bytes, and **its own `Length` payload bytes** (no cap at 512, no zero-pad to
+512). Slot placement is the per-count row (`DiskFormat.Of(count, false)`), else Steem's default — 60-byte
+post-index gap, 614-byte records, a 6 250-byte track when the fields fit and a longer one when they do not;
+an 11-sector row is 566 bytes but its descriptors already carry their order, so the `SlotOrder` skew is not
+applied here. A descriptor whose `Length` disagrees with its size code (128/256/512/1024 for codes 0–3) is
+flagged and its payload is still written as `Length` bytes (Steem's `BytesPerSector = SectorLen` rule), never
+silently truncated; a descriptor whose ID track/side differs from the record's is written with those IDs, so
+the FDC's track search does not serve it on the record's track. `SectorSite.Offset/Length` carries the
+descriptor length, `MediaStore` patches/syncs only `site.Length` bytes (a 256-byte site never overwrites its
+neighbour), and `TrackAssembler.Payload`/`TrackMap.DataField` return the block's own payload length. The raw
+section path stays byte-identical (`FromImage`), including a record that carries both sections; mixed
+image/synthetic images still report `provenance: mixed`.
+
 ### 5.6 The provenance row
 
 `derived` Every load yields the six-flag row of `design/disk-path.md` §6.1 — `gaps`, `fdc-status`, `fuzzy`,

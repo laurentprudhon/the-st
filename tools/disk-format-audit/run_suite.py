@@ -347,9 +347,13 @@ def stt_build(tracks: list[dict], track_count: int | None = None, sides: int = 1
                 size = ent.get("length", len(ent["data"]))
                 ent_off = payload_base + len(payload_store)
                 e = entries_at + i * 10
+                crc = ent.get("crc")
+                if crc is None:
+                    crc = crc16(bytes([0xA1, 0xA1, 0xA1, 0xFE, ent.get("track", 0), ent.get("side", 0),
+                                       ent["sector"], ent.get("sizeCode", 2)]))
                 rec[e:e + 10] = bytes([
                     ent.get("track", 0), ent.get("side", 0), ent["sector"], ent.get("sizeCode", 2),
-                    (ent.get("crc", 0) >> 8) & 0xFF, ent.get("crc", 0) & 0xFF,
+                    (crc >> 8) & 0xFF, crc & 0xFF,
                 ]) + struct.pack("<HH", ent_off, size)
                 payload_store += ent["data"][:size].ljust(size, b"\x00")
         if raw is not None:
@@ -776,11 +780,16 @@ def add_semantics() -> None:
                                  == [sha(payload(0, 0, k)) for k in range(1, 10)]
                                  and (track(c["ours"], 1, 0) or {}).get("bytesSha") == sha(raw1)),
         "stt-sector-order9": lambda c: (track(c["ours"]) or {}).get("payloadShas")
-        == [sha(payload(0, 0, k)) for k in range(1, 10)],
+        == [sha(payload(0, 0, k)) for k in (2, 5, 7, 1, 4, 9, 3, 8, 6)]
+        and (track(c["ours"]) or {}).get("sectorIds") == [f"{k}:0:0:2" for k in (2, 5, 7, 1, 4, 9, 3, 8, 6)],
         "stt-sector-256": lambda c: (track(c["ours"]) or {}).get("payloadShas")
-        == [sha(payload(0, 0, k)[:256] + bytes(256)) for k in range(1, 10)],
+        == [sha(payload(0, 0, k)[:256]) for k in range(1, 10)],
         "stt-track-id-mismatch": lambda c: (track(c["ours"]) or {}).get("payloadShas")
-        == [sha(payload(0, 0, k)) for k in range(1, 10)],
+        == [sha(payload(0, 0, k)) for k in range(1, 10)]
+        and (track(c["ours"]) or {}).get("sectorIds") == [f"{k}:1:0:2" for k in range(1, 10)],
+        "stt-sector-3": lambda c: (track(c["ours"]) or {}).get("sectorIds") == [f"{k}:0:0:2" for k in (2, 5, 7)],
+        "stt-sector-12": lambda c: (track(c["ours"]) or {}).get("sectorIds") == [f"{k}:0:0:2" for k in range(1, 13)]
+        and (track(c["ours"]) or {}).get("payloadShas") == [sha(payload(0, 0, k)) for k in range(1, 13)],
         "stt-raw-only": lambda c: (track(c["ours"]) or {}).get("bytesSha") == sha(raw1),
     }
     for cid, fn in checks.items():

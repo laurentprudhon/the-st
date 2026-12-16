@@ -216,25 +216,48 @@ internal static class SttReader
                     throw new ImageLoadException($"STEEM: track {entry.Track} side {entry.Side} has neither a raw section nor a sector");
                 }
 
-                var layout = DiskFormat.Of(sectors.Count, highDensity: false)
-                    ?? throw new ImageLoadException($"STEEM: track {entry.Track} side {entry.Side} declares {sectors.Count} sectors, which has no layout row");
-
-                var payloads = new Dictionary<int, byte[]>();
-                foreach (var sector in sectors)
+                var layout = SectorLayout(sectors.Count);
+                var trackBytes = new byte[layout.TrackLength];
+                Array.Fill(trackBytes, DiskLayout.Gap);
+                for (int slot = 0; slot < sectors.Count; slot++)
                 {
-                    var payload = new byte[DiskLayout.DataBytes];
-                    long source = entry.Offset + sector.Offset;
-                    int count = Math.Min(sector.Length, DiskLayout.DataBytes);
-                    if (count > 0 && source + count <= bytes.Length)
+                    var sector = sectors[slot];
+                    int expected = 128 << Math.Min(sector.SizeCode, 7);
+                    if (sector.SizeCode < 8 && sector.Length != expected)
                     {
-                        Array.Copy(bytes, source, payload, 0, count);
+                        build.Flags.Add(
+                            $"sector {sector.Sector} on track {entry.Track} side {entry.Side}: descriptor length {sector.Length} disagrees with size code {sector.SizeCode} ({expected}) — payload written as {sector.Length} bytes (Steem's BytesPerSector = SectorLen)");
                     }
 
-                    payloads[sector.Sector] = payload;
+                    if (sector.Track != entry.Track || sector.Side != entry.Side)
+                    {
+                        build.Flags.Add(
+                            $"sector {sector.Sector} on track {entry.Track} side {entry.Side} carries ID track {sector.Track} side {sector.Side}");
+                    }
+
+                    var payload = new byte[Math.Max(0, sector.Length)];
+                    long source = entry.Offset + sector.Offset;
+                    if (payload.Length > 0 && source >= 0 && source < bytes.Length)
+                    {
+                        int available = (int)Math.Min(payload.Length, bytes.Length - source);
+                        Array.Copy(bytes, source, payload, 0, available);
+                    }
+
+                    int slotAt = DiskFormat.SlotOffset(layout, slot);
+                    int fieldBytes = layout.LockUpBytes + 3 + 1 + 4 + 2 + 22 + 12 + 3 + 1 + payload.Length + 2
+                                     + (layout.Compressed ? 1 : 0);
+                    if (slotAt < 0 || slotAt + fieldBytes > trackBytes.Length)
+                    {
+                        throw new ImageLoadException(
+                            $"STEEM: track {entry.Track} side {entry.Side}'s sector {sector.Sector} field ({fieldBytes:N0} bytes at slot {slot}) does not fit its {trackBytes.Length:N0}-byte track");
+                    }
+
+                    DiskFormat.WriteField(trackBytes, slotAt, sector.Track, sector.Side, sector.Sector, payload, layout,
+                        sector.SizeCode, sector.Crc);
                 }
 
-                map = TrackAssembler.Synthetic(entry.Track, entry.Side, layout, sector =>
-                    payloads.TryGetValue(sector, out var payload) ? payload : new byte[DiskLayout.DataBytes]);
+                map = new TrackMap(entry.Track, entry.Side, trackBytes.Length, trackBytes.ToImmutableArray(),
+                    DiskLayout.Describe(trackBytes), 0);
                 anySynthetic = true;
             }
 
@@ -256,7 +279,7 @@ internal static class SttReader
                 }
 
                 build.Sites.Add(new SectorSite(
-                    entry.Track, entry.Side, sector.Sector, offset, Math.Min(sector.Length, DiskLayout.DataBytes), mirror));
+                    entry.Track, entry.Side, sector.Sector, offset, sector.Length, mirror));
             }
         }
 
@@ -279,6 +302,25 @@ internal static class SttReader
         }
 
         return build;
+    }
+
+    /// <summary>
+    /// The physical row a sector section is laid down with (<c>diskman.cpp</c>): the per-spt row
+    /// when one exists, else Steem's default placement — 60-byte index gap, 614-byte records, a
+    /// 6 250-byte track when the fields fit and a longer track when they do not.
+    /// </summary>
+    static DiskFormat.Layout SectorLayout(int count)
+    {
+        if (DiskFormat.Of(count, highDensity: false) is { } row)
+        {
+            return row;
+        }
+
+        const int indexGap = 60;
+        const int recordLength = 614;
+        int end = indexGap + (count * recordLength);
+        int trackLength = end <= DiskLayout.TrackBytes ? DiskLayout.TrackBytes : end;
+        return new DiskFormat.Layout(count, recordLength, indexGap, trackLength);
     }
 
     static int U16(byte[] bytes, long at) => bytes[at] | (bytes[at + 1] << 8);

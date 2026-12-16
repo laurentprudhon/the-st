@@ -174,6 +174,10 @@ internal static class Program
                         : Array.Empty<string>(),
                     ["timing"] = map.Blocks.Where(b => b.Kind == BlockKind.Data && HasTiming(b))
                         .Select(b => $"{b.Sector}:{b.Timing!.Value.Length}:{b.Timing!.Value[0]}").ToArray(),
+                    ["sectorIds"] = map.Blocks.Where(b => b.Kind == BlockKind.IdField && b.Length >= 4)
+                        .OrderBy(b => b.Start)
+                        .Select(b => $"{map.Bytes[b.Start + 2]}:{map.Bytes[b.Start]}:{map.Bytes[b.Start + 1]}:{map.Bytes[b.Start + 3]}")
+                        .ToArray(),
                 });
             }
         }

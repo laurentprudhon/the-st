@@ -435,15 +435,14 @@ public sealed record TrackMap(
         return -1;
     }
 
-    /// <summary>The sector's 512 payload bytes, read off the stream; empty when there is no field.</summary>
+    /// <summary>The sector's payload bytes, read off the stream; empty when there is no field.</summary>
     public ReadOnlySpan<byte> DataField(int sector)
     {
         foreach (var block in Blocks)
         {
             if (block.Kind == BlockKind.Data && block.Sector == sector && block.Length > 1)
             {
-                int count = Math.Min(DiskLayout.DataBytes, block.Length - 1);
-                return Bytes.AsSpan(block.Start + 1, count);
+                return Bytes.AsSpan(block.Start + 1, block.Length - 1);
             }
         }
 

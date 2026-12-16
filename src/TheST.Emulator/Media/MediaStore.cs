@@ -178,10 +178,11 @@ public sealed class MediaStore : IMediaStore
 
         if (_sites.TryGetValue((track, side, sector), out var site))
         {
-            Patch(site.Offset, data);
+            int length = Math.Min(data.Length, site.Length);
+            Patch(site.Offset, data[..length]);
             if (site.Mirror >= 0)
             {
-                Patch(site.Mirror, data);
+                Patch(site.Mirror, data[..length]);
             }
 
             _dirty = true;
@@ -254,11 +255,13 @@ public sealed class MediaStore : IMediaStore
             }
 
             var payload = TrackAssembler.Payload(map, site.Sector);
-            if (payload.Length != DiskLayout.DataBytes)
+            int length = Math.Min(payload.Length, site.Length);
+            if (length == 0)
             {
                 continue;
             }
 
+            payload = payload[..length];
             if (Differs(site.Offset, payload))
             {
                 Patch(site.Offset, payload);

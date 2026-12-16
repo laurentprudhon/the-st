@@ -134,9 +134,12 @@ public static class DiskFormat
         int side,
         int sector,
         ReadOnlySpan<byte> payload,
-        in Layout layout)
+        in Layout layout,
+        int sizeCode = 0x02,
+        int idCrc = -1)
     {
         int lockUp = layout.LockUpBytes;
+        int dataBytes = payload.Length;
         track.Slice(at, lockUp).Fill(DiskLayout.Zero);
 
         int idam = at + lockUp + 3;
@@ -147,8 +150,8 @@ public static class DiskFormat
         track[idam + 1] = (byte)trackNumber;
         track[idam + 2] = (byte)side;
         track[idam + 3] = (byte)sector;
-        track[idam + 4] = 0x02;                                  // 512 bytes
-        ushort crc = DiskLayout.Crc16(track.Slice(idam - 3, 8));
+        track[idam + 4] = (byte)sizeCode;
+        ushort crc = idCrc >= 0 ? (ushort)idCrc : DiskLayout.Crc16(track.Slice(idam - 3, 8));
         track[idam + 5] = (byte)(crc >> 8);
         track[idam + 6] = (byte)crc;
 
@@ -162,13 +165,13 @@ public static class DiskFormat
         track[dam] = DiskLayout.DataMark;
         payload.CopyTo(track[(dam + 1)..]);
 
-        crc = DiskLayout.Crc16(track.Slice(dam - 3, 4 + SectorDataBytes));
-        track[dam + 1 + SectorDataBytes] = (byte)(crc >> 8);
-        track[dam + 2 + SectorDataBytes] = (byte)crc;
+        crc = DiskLayout.Crc16(track.Slice(dam - 3, 4 + dataBytes));
+        track[dam + 1 + dataBytes] = (byte)(crc >> 8);
+        track[dam + 2 + dataBytes] = (byte)crc;
 
         if (layout.Compressed)
         {
-            track[dam + 3 + SectorDataBytes] = CompressedGapByte;
+            track[dam + 3 + dataBytes] = CompressedGapByte;
         }
     }
 
