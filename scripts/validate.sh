@@ -595,6 +595,18 @@ else
     bad "gpip-port — see $stampdir/check-gpip-port.log"
 fi
 
+# ---- the MFP as the CPU sees it (#362-#369) --------------------------------------------------
+# The CPU-facing witness: pending gated on IER and IER writes clearing pending, live timer data
+# reads at the DS edge, stop preserving the main counter, per-timer change-gated control writes and
+# their masks, pulse-width controls 9-15 folded to delay, Timer B's AER-bit-3 DE edge, and VR S=0
+# clearing ISR/IRQ. The three Timer D rows are the confirmed ADR 0013 §4 ruling and print notes.
+step "timers-interrupts — the MFP's timers and interrupts as the CPU sees them (#362-#369)"
+if harness Debug check-timers-interrupts | tee "$stampdir/check-timers-interrupts.log"; then
+    ok "timers-interrupts: $(grep -c '   ok ' "$stampdir/check-timers-interrupts.log") assertions, $(grep -c '   note ' "$stampdir/check-timers-interrupts.log") confirmed-ruling note(s)"
+else
+    bad "timers-interrupts — see $stampdir/check-timers-interrupts.log"
+fi
+
 # ---- the keyboard link's part (#145) --------------------------------------------------------
 # The MC6850 as a part: EmuTOS's two control writes answered $02, TDRE returning at 40 960 ticks
 # (40960 = 10 bits x 64 ticks at 500 kHz / 64), one-byte receive with the new word lost on

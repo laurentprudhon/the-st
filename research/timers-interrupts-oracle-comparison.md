@@ -24,13 +24,15 @@ assertions cover:
   blocking lower priorities, VR S-bit clearing ISR, fixed-priority selection when pending times differ,
   SR mask 6 blocking level 6, and handlers entered through the vector table for sources 13, 5, 4, 8.
 
-**Run result on this tree:** `dotnet tools/validation-harness/bin/Debug/net11.0/validation-harness.dll
+**Run result on the audit tree (`3c34614`):** `dotnet tools/validation-harness/bin/Debug/net11.0/validation-harness.dll
 check-timers-interrupts` → **`timers-interrupts FAIL — 26 of 54 assertion(s) differ`**
 (28 ok, 26 fail, 3 `note`s). The three Timer D rows are the owner-confirmed ADR 0013 §4 ruling
-(confirmed 2026-12-16) and print `note` rather than fail; the remaining 26 rows are the eight
-difference groups filed as #362–#369.
-The existing companion checks (`check-mfp-corners`, `check-gpip-channels`, `check-timer-a`,
-`check-gpip-port`) still print PASS on the same tree.
+(confirmed 2026-12-16) and print `note` rather than fail; the remaining 26 rows were the eight
+difference groups filed as #362–#369 and fixed in the session recorded below.
+**Green state after the fixes (2026-12-16):** `check-timers-interrupts` prints
+`timers-interrupts PASS — 54 assertion(s)` — 54 ok, 0 FAIL, 3 `note`s, return code 0 — and the
+companion checks `check-mfp-corners`, `check-gpip-channels`, `check-timer-a` and `check-gpip-port`
+still print PASS with their adjusted rows.
 
 Expectations in the suite come from the MC68HC901 User's Manual (`research/standard-parts-
 implementation.md` cites it as `[38]`; consulted at `nxp.com/docs/en/reference-manual/MC68901UM.pdf`)
@@ -264,3 +266,23 @@ its ADR 0013 §4 ruling is confirmed.
 Suggested order for the single fix session: #362 first (pending/enable gate + existing checks), then
 #363/#364/#365/#366 together for the timer model, then #369, #368, #367. The handoff is
 `docs/handoffs/the-st-mfp-cpu-fixes.md`.
+
+## Fix session — green state (2026-12-16)
+
+All eight tickets landed on `main` in one session; Timer D (§7) remains the confirmed ruling with
+its three `note`s and no ticket.
+
+| Ticket | Fix commit | Rows turned green |
+|---|---|---|
+| #362 | `d77f81f` | `a timer expiry with IERB clear sets no pending bit`; `enabling a channel afterwards does not resurrect an event that arrived while it was disabled`; `a GPIP edge on a disabled channel sets no pending bit`; `writing IERB=00 clears the pending bit it disables — both the state and its readback`; `writing IERA=00 clears Timer A's pending bit — both the state and its readback`; `rewriting IERB with the same enable value leaves Timer C's pending bit set`; `rewriting IERA with the same enable value leaves Timer A's pending bit set` |
+| #363 | `f141399` | `TCDR read at half a period answers the remaining count (~100), not the reload value 200`; `TCDR read at three quarters answers ~50, so the counter follows time`; `TADR read answers the live down-counter, not the reload value`; `TBDR read answers the live down-counter, not the reload value`; `check-mfp-corners` `TheLatch` rewritten |
+| #364–#366 | `0f5f432` | `re-writing TCDCR with the same value leaves the running deadline untouched`; `a TACR write changes Timer A only — Timer C's deadline is untouched`; `a TBCR write changes Timer B only — Timer A's deadline is untouched`; `changing only TCDCR's low nibble (Timer D) leaves Timer C's deadline untouched`; `TACR stores only its low nibble — bits 7-4 read zero`; `TBCR stores only its low nibble — bits 7-4 read zero`; `TCDCR stores bits 6-4 and 2-0 only — bits 7 and 3 read zero`; `TACR bit4 is RESET TAO, not a mode bit — a data write after it loads the stopped counter`; `stopping Timer C preserves its main counter — the read after the stop answers ~100, not 200`; `restarting without rewriting TCDR continues from the remaining count (~100), not a fresh 200` |
+| #369 | `a0c2e9d` | `writing VR with S=0 clears the in-service bits — datasheet §4.3.4 and both oracles`; `clearing VR's S bit clears ISRA and lets the pending Timer C interrupt run` |
+| #368 | `06eecf2` | `Timer B event count with AER bit3=0 — ignores the DE start-of-line edge (counts the release)`; `with AER bit3=0 Timer B counts the DE release edge (end of line)` |
+| #367 | `18e3b31` | `TACR=09 is the pulse-width control — both oracles run it as delay ÷4 and it expires`; `TBCR=09 is the pulse-width control — both oracles run it as delay ÷4 and it expires` |
+
+`check-timers-interrupts` output on the green tree: `timers-interrupts PASS — 54 assertion(s)`
+(54 `ok`, 3 `note`s — the Timer D live read, expiry and CPU-interrupt rows). The suite is now a row
+of `scripts/validate.sh` after `check-gpip-port`. `design/timers-and-events.md` carries the dated
+corrections (§2 DE edge, §3 modes, §5 VR S-bit, §6 register table/live reads, §10.7 pulse-width
+fold); this report keeps the audit findings above as the historical record.

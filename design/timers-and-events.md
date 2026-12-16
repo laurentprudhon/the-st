@@ -39,6 +39,26 @@ from `design/board-inventory.md` §3.8 for the pins.
 >
 > **The `VR` S-bit flip is no longer `modelled-not`** (§5, §6): clearing the S bit must clear
 > `ISRA`/`ISRB` and re-evaluate `IRQ` (datasheet §4.3.4; both oracles). Ticket #369 implements it.
+>
+> ### Correction — 2026-12-16 (tickets #362–#369 landed)
+>
+> The CPU-facing witness is green: `check-timers-interrupts` 54 assertions, 3 Timer D notes.
+>
+> - **Pending is gated on the enable bit** (§4): an event on a disabled channel is ignored and is not
+>   latched; an IER write clears the pending bits whose new enable bit is zero (`IPR &= IER`), and
+>   `IPRA`/`IPRB`/`ISRA`/`ISRB` reads are derived from the state words, not shadow bytes (#362).
+> - **A timer data read captures the live main counter at the `DS` edge** (§3, §6): the remaining
+>   counts come from the deadline and divider at the bus cycle's instant; event-count timers keep
+>   their edge count and stopped timers the preserved count (#363).
+> - **A control write is per timer and change-gated** (§6): an unchanged field is a no-op; a stop
+>   captures the live main counter and drops the prescaler residual, and a restart without a data
+>   write continues from it; `TACR`/`TBCR` store only the low nibble, `TCDCR` `0x77`, and the stopped
+>   data load tests the decoded field (#364–#366).
+> - **Pulse-width controls `0x09–0x0F` run as delay** with the low three bits as the prescaler; only
+>   exact `0x08` is event count (#367, §10.7).
+> - **Timer B's DE active edge is selected by AER bit 3** (§2): bit3=1 counts the start-of-line
+>   edge, bit3=0 the end-of-line edge (#368).
+> - **Writing `VR` with S=0 clears `ISRA`/`ISRB` and re-evaluates `IRQ`** (#369, §5).
 
 ## 1. What the chip is
 
@@ -60,7 +80,7 @@ sixteen of its sources, over the one `IRQ` line (`U203.32`).
 
 | Arrives as | Wire | Rate | How Timers and events treats it |
 |---|---|---|---|
-| `DE`, second subscriber | `System Control Unit → Timers and events` (`TBI`, pin 20) | 200 counts/frame (of the wire's 400 records: 200 asserting + 200 releasing) | **event count** for Timer B: one count per active line, counted on the asserting edge, whatever the CPU is doing |
+| `DE`, second subscriber | `System Control Unit → Timers and events` (`TBI`, pin 20) | 200 counts/frame (of the wire's 400 records: 200 asserting + 200 releasing) | **event count** for Timer B: one count per active line, on the edge selected by AER bit 3 — asserting start-of-line when bit3=1, releasing end-of-line when bit3=0 (datasheet §6.1.3; #368) |
 | sound frame end | `SINT` (`U400.105`) | per frame end | drives `GPIP7` (`XSINT`), sets source 15's pending bit on its falling XOR, and **Timer A counts the same transition 128 ticks later** (`TAI`, through the 74LS164) — **landed 2026-11-30, #137** |
 | floppy / disk DMA completion | `FDINT`, `DINT` (one shared line) | per completion | drives `GPIP5` (source 7) — **landed 2026-12-01, #140**: the WD1772's `INTRQ` through the GSTMCU's NOR, after the two devices behind the line learned to retire what a poll waits for (§7) |
 | blitter completion | `BINT` | per blit | sets source 3's pending bit; nothing else |
@@ -126,9 +146,10 @@ MFP clock    = 2.4576 MHz  (Y200, X1/X2 pins 17/18 — a third crystal, not CLK4
   |---|---|---|---|---|---|---|---|---|
   | divider | **stopped** | ÷4 | ÷10 | ÷16 | ÷50 | ÷64 | ÷100 | ÷200 |
 
-- **Two modes are modelled.** *Interval* (fields 1–7): the counter counts `data × divider` MFP clocks
-  (data 0 means 256) and expires. *Event count* (field 0 with bit 3 set, `TACR = 0x08`): the counter
-  decrements once per selected input edge and expires at 1, reloading from the data register.
+- **Two modes are modelled.** *Interval* (fields 1–7, and pulse-width fields 9–15 folded to their low
+  three bits by the oracles' declared delay approximation, #367): the counter counts
+  `data × divider` MFP clocks (data 0 means 256) and expires. *Event count* (exactly `TACR = 0x08`):
+  the counter decrements once per selected input edge and expires at 1, reloading from the data register.
 - **The two output shapes are not modelled.** `TAO`/`TBO`/`TCO`/`TDO` reach nothing on this board; a
   square-wave or one-pulse timeline would be a pin nobody reads.
 - **Timer C** is the only clock-driven counter the skeleton uses: 200 Hz, 12 288 MFP clocks, 160 000 ticks.
@@ -232,7 +253,9 @@ exactly while such a source exists.
   re-asserts inside the same instant.
 - **State moves at the IACK cycle, never at `RTE`.** Pending clears when the vector is passed; in-service
   is *set* only when `VR` bit 3 = 1 (software EOI, the handler writes 0 to `ISR` at its end) and stays
-  clear in automatic mode.
+  clear in automatic mode. Clearing `VR`'s S bit (a write with bit 3 = 0) clears every in-service bit
+  and re-evaluates `IRQ` at the write's instant, so a pending lower source asserts (datasheet §4.3.4;
+  #369).
 - **A stale acknowledge is a bus error.** If nothing is selected at the acknowledge instant, Timers and events answers
   nothing; the System Control Unit times the 6800-style cycle out and drives `BERR`; the CPU takes the **spurious vector
   24 ($60)**. Steem and NeoST model this; Hatari leaves it a TODO. A debug assertion on this chip's side
@@ -252,8 +275,8 @@ exactly while such a source exists.
 | `ISRA/B` `$FA0F/.11` | same rule: write 0 clears an in-service bit, write 1 leaves it |
 | `IMRA/B` `$FA13/.15` | stores |
 | `VR` `$FA17` | stores; clearing the S bit clears every in-service bit and re-evaluates IRQ (datasheet §4.3.4; ticket #369 — no longer `modelled-not`) |
-| `TACR/TBCR/TCDCR` `$FA19/.1B/.1D` | a write restarts the timer; stopping it captures the live counter for read-back |
-| `TADR…TDDR` `$FA1F/.21/.23/.25` | one byte at the odd address; 8-bit counter, data 0 = 256; **a write while the timer runs takes effect at the next expiry**, not immediately |
+| `TACR/TBCR/TCDCR` `$FA19/.1B/.1D` | low nibble (`TACR/TBCR`) / `0x77` (`TCDCR`) stored (#366); each timer's field is compared with its own previous value — an unchanged write is a no-op and a changed field restarts only that timer (#365); a stop captures the live main counter, a restart without a data write continues from it (#364) |
+| `TADR…TDDR` `$FA1F/.21/.23/.25` | one byte at the odd address; 8-bit counter, data 0 = 256; **a write while the timer runs takes effect at the next expiry**, not immediately; a read answers the live main counter captured at the `DS` edge (#363); a stopped write loads the counter at once |
 | `SCR/UCR/RSR/TSR/UDR` `$FA27–.2F` | the USART stub (§7) |
 
 Every one of these is logged as an anchor on every write (ADR 0008 §6): a register that changes only on a
@@ -273,6 +296,17 @@ software write is logged on every write, value and register.
 > question and moves nothing. What the latch cannot show is a decrement between two bus cycles: the
 > counters' inner steps are §9's "never", and the model's countdown is arithmetic between two dates.
 > The rows are `check-mfp-corners`' armed-write and latch scenarios.
+
+> **Correction — 2026-12-16 (#363).** The paragraph above was written when a read answered the
+> never-decremented reload field. The `DS` capture now computes the **live main counter** at the
+> bus cycle's own instant from the deadline and divider (datasheet §6.2.1's "value of their
+> respective main counter … captured on the last low-to-high transition of the data strobe";
+> Hatari `MFP_ReadTimer_AB/CD` with `MFP_CYCLE_TO_REG`, Steem `CalcTimerCounter`), rounding within
+> one count of the 625/48 rational. Event-count timers change only on edges, a stopped timer reads
+> the preserved main counter, and Timer D stays the ruled static read. The latch is still taken once
+> per `Register()` call and the grid sampler still answers the last capture without moving it.
+> `check-mfp-corners`' `TheLatch` was rewritten in the same commit: its two reads one `Step` apart
+> differ by the counts that elapsed, and the armed data value 8 is not visible until roll-over.
 
 `A0` is not decoded by the MFP — five register-select lines (`RS1–RS5`, pins 2–6) carry `A1–A5`
 (`derived`) — so all thirty-two registers sit at odd addresses, and `DS` (pin 47) is tied to the **lower**
@@ -473,6 +507,14 @@ them here. A second source would fire twice and the digest would not see it (two
    Steem says they are "very unlikely, not emulated". The ruling is the same as theirs and the reason is
    the board's, not theirs: a mode whose only output is a pin nobody reads is a timeline nobody can
    falsify.
+
+   > **Landed — 2026-12-16 (#367).** Controls `0x09–0x0F` now follow the two oracles' *declared delay
+   > approximation*: only exact `0x08` is event count, and `0x09–0x0F` run as delay with the low three
+   > bits as the prescaler (Hatari `MFP_StartTimer_AB` clears bit 3 when `TimerControl > 8`; Steem
+   > `SetTimerReg` masks with `MFP_TIMER_DELAY_MASK = 7`). The model previously read bit 3 alone as
+   > event count — neither oracle's behaviour and a mode that consumed TAI/TBI edges. The datasheet's
+   > true pulse-width measurement remains not modelled; this records the oracle consensus as the
+   > approximation rather than a claim about the silicon.
 8. **The prescaler's indeterminate first period is a model choice.** "The first time out pulse will occur
    at an indeterminate time no less than one nor more than 200 timer clock cycles": the model takes the
    clean restart (`t + data × divider`), which is the datasheet's own ceiling and what Hatari does. A
