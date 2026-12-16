@@ -646,6 +646,15 @@ public sealed class TimersAndEvents : Chip, IGpipPins
 
             case 0x17:   // VR
                 _r[0x17] = data;
+                if ((data & 0x08) == 0)
+                {
+                    // Datasheet §4.3.4: an in-service bit "is cleared whenever ... the S bit of the
+                    // vector register is cleared". Chosen law: any write with S=0 clears ISRA/ISRB
+                    // and re-evaluates IRQ (Steem iow.cpp:1660-1672; Hatari acts only on a 1→0
+                    // transition, and clearing an already-zero S bit is harmless either way).
+                    _inService = 0;
+                    UpdateIrq(instant);
+                }
                 return 0;
 
             case 0x19:   // TACR — low nibble only: bits 7-5 read zero, bit 4 is RESET TAO (not retained)
