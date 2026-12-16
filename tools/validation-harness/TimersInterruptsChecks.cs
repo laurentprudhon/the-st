@@ -287,12 +287,12 @@ internal static class TimersInterruptsChecks
 
         var bench = new Bench();
         long start = 1 * Step;
+        long control = 2 * Step;
         long period = 200 * 100 * 625 / 48L;
-        long stopAt = start + period / 2;
+        long stopAt = control + period / 2;
         bench.Write(start, Mfp.Tcdr, 200);
-        bench.Write(2 * Step, Mfp.Tcdcr, 0x60);
-        // stop is staged at a time that may be earlier than start's arithmetic if Step is small;
-        // 2*Step = 16384, half period = 130208, so stopAt is well after.
+        bench.Write(control, Mfp.Tcdcr, 0x60);
+        // stopAt is computed from the control write's own step; the write lands a few ticks later.
         bench.Write(stopAt, Mfp.Tcdcr, 0x00);
         int captured = bench.Read(stopAt + 2_000, Mfp.Tcdr);
         long restartAt = stopAt + 4_000;

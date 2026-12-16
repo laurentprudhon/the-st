@@ -449,7 +449,7 @@ public sealed class TimersAndEvents : Chip, IGpipPins
     {
         // Not in event count mode: TAI is not a timer input at all (the pulse-width modes are a ruling,
         // design §10) — and the port is where that bit lives, which is why the gate is `TACR`'s own.
-        if ((_r[0x19] & 0x08) == 0)
+        if (!IsEventField(_r[0x19] & 0x0F))
         {
             return;
         }
@@ -480,7 +480,7 @@ public sealed class TimersAndEvents : Chip, IGpipPins
             return;
         }
 
-        _aCounter = _r[0x1F] == 0 ? 256 : _r[0x1F];
+        _aCounter = CountFromData(_r[0x1F]);
         TimerAExpiries++;
         Anchor(Channels.Slot(2, "timer A"), (ushort)instant);
         SetPending(13, instant);
@@ -648,12 +648,55 @@ public sealed class TimersAndEvents : Chip, IGpipPins
                 _r[0x17] = data;
                 return 0;
 
-            case 0x19:   // TACR
-            case 0x1B:   // TBCR
-            case 0x1D:   // TCDCR
-                _r[index] = data;
-                RestartCounters(instant);
-                return 0;
+            case 0x19:   // TACR — low nibble only: bits 7-5 read zero, bit 4 is RESET TAO (not retained)
+                {
+                    int oldField = _r[0x19] & 0x0F;
+                    int newField = data & 0x0F;
+                    _r[0x19] = (byte)newField;
+                    if (oldField != newField)
+                    {
+                        UpdateTimerA(instant, oldField, newField);
+                        UpdateIrq(instant);
+                    }
+                    return 0;
+                }
+
+            case 0x1B:   // TBCR — same mask and semantics as TACR
+                {
+                    int oldField = _r[0x1B] & 0x0F;
+                    int newField = data & 0x0F;
+                    _r[0x1B] = (byte)newField;
+                    if (oldField != newField)
+                    {
+                        UpdateTimerB(instant, oldField, newField);
+                        UpdateIrq(instant);
+                    }
+                    return 0;
+                }
+
+            case 0x1D:   // TCDCR — bits 7 and 3 unused (read zero); C is bits 6-4, D is bits 2-0
+                {
+                    int oldC = (_r[0x1D] >> 4) & 0x07;
+                    int oldD = _r[0x1D] & 0x07;
+                    _r[0x1D] = (byte)(data & 0x77);
+                    int newC = (_r[0x1D] >> 4) & 0x07;
+                    int newD = _r[0x1D] & 0x07;
+                    if (oldC != newC || oldD != newD)
+                    {
+                        if (oldC != newC)
+                        {
+                            UpdateTimerC(instant, oldC, newC);
+                        }
+
+                        if (oldD != newD)
+                        {
+                            UpdateTimerD();
+                        }
+
+                        UpdateIrq(instant);
+                    }
+                    return 0;
+                }
 
             case 0x1F:   // TADR
             case 0x21:   // TBDR
@@ -700,11 +743,11 @@ public sealed class TimersAndEvents : Chip, IGpipPins
     {
         switch (index)
         {
-            case 0x1F when _r[0x19] == 0:
+            case 0x1F when (_r[0x19] & 0x0F) == 0:
                 _aCounter = data;
                 _aLatch = data;
                 break;
-            case 0x21 when _r[0x1B] == 0:
+            case 0x21 when (_r[0x1B] & 0x0F) == 0:
                 _bCounter = data;
                 _bLatch = data;
                 break;
@@ -734,8 +777,8 @@ public sealed class TimersAndEvents : Chip, IGpipPins
     {
         // Event-count timers change only on counted edges, and a stopped timer reads the main counter
         // its stop preserved; Timer D stays the ruled static read (ADR 0013 §4).
-        _aLatch = LiveCounter(_aExpiry, instant, _aCounter, Divider(_r[0x19] & 0x07), (_r[0x19] & 0x08) != 0, _r[0x1F]);
-        _bLatch = LiveCounter(_bExpiry, instant, _bCounter, Divider(_r[0x1B] & 0x07), (_r[0x1B] & 0x08) != 0, _r[0x21]);
+        _aLatch = LiveCounter(_aExpiry, instant, _aCounter, DelayDivider(_r[0x19] & 0x0F), IsEventField(_r[0x19] & 0x0F), _r[0x1F]);
+        _bLatch = LiveCounter(_bExpiry, instant, _bCounter, DelayDivider(_r[0x1B] & 0x0F), IsEventField(_r[0x1B] & 0x0F), _r[0x21]);
         _cLatch = LiveCounter(_cExpiry, instant, _cCounter, Divider((_r[0x1D] >> 4) & 0x07), false, _r[0x23]);
         _dLatch = _dCounter;
     }
@@ -826,93 +869,141 @@ public sealed class TimersAndEvents : Chip, IGpipPins
         _ => 0,
     };
 
-    void RestartCounters(long instant)
+    static int CountFromData(byte data) => data == 0 ? 256 : data;
+
+    /// <summary>
+    /// Whether a timer control field selects event-count mode. Both oracles treat exact 8 as event
+    /// count and fold 9–15 into delay mode (#367 narrows this predicate to the exact value).
+    /// </summary>
+    static bool IsEventField(int field) => (field & 0x08) != 0;
+
+    /// <summary>The prescaler divider for a delay-mode control field: the three low bits, 0 stopped.</summary>
+    static int DelayDivider(int field) => field == 0 ? 0 : Divider(field & 0x07);
+
+    /// <summary>Arms a delay-mode timer from <paramref name="count"/> main-counter counts.</summary>
+    static long ArmDelay(long instant, int count, int divider, ref long remainder)
     {
-        // Every deadline below starts at the write's instant, never at the chip's own clock: the System
-        // Control Unit performs the write inside the CPU's cycle, so this chip may not have run yet at
-        // that instant. Restarting the 200 Hz tick from a stale clock shifts the whole machine's tick.
+        remainder = 0;
+        long ticks = MfpClock.TicksFor((long)count * divider, ref remainder);
+        return instant + Math.Max(1, ticks);
+    }
 
-        // Timer A: an event counter on TAI while its mode bit is set, otherwise interval (design §3).
-        // The event-count branch clears both of A's dates: the `_aExpiry` a previous interval write
-        // armed would otherwise fire once at an instant nobody programmed (the trap #136 measured on
-        // Timer B: `bexp: none → 704721`), and a delayed TAI transition armed before the mode changed
-        // belongs to the mode that has just been left.
-        if ((_r[0x19] & 0x08) != 0)
+    // ---- per-timer control writes (datasheet §6.2.2; Hatari mfp.c:3176/3238-3330, Steem mfp.cpp:153) ----
+
+    /// <summary>
+    /// A TACR field changed. An unchanged write never reaches here (do nothing). A stop captures the
+    /// live main counter and drops the prescaler residual (datasheet §6.2.2); a start from stopped
+    /// continues from that preserved counter; a change while running is the model's clean restart
+    /// from the data register (design §10.8). Timer B/C/D are untouched.
+    /// </summary>
+    void UpdateTimerA(long instant, int oldField, int newField)
+    {
+        bool wasEvent = IsEventField(oldField);
+        bool isEvent = IsEventField(newField);
+
+        if (newField == 0)
         {
-            _aCounter = _r[0x1F] == 0 ? 256 : _r[0x1F];
+            if (!wasEvent && oldField != 0)
+            {
+                _aCounter = LiveCounter(_aExpiry, instant, _aCounter, DelayDivider(oldField), false, _r[0x1F]);
+                _aRemainder = 0;   // residual prescaler count is lost on stop
+            }
+
             _aExpiry = long.MaxValue;
-            _tai.Clear();
+            return;
+        }
+
+        if (isEvent)
+        {
+            _aCounter = CountFromData(_r[0x1F]);
+            _aExpiry = long.MaxValue;
+            _aRemainder = 0;
+            _tai.Clear();   // a delayed TAI edge from the mode just left must not fire into this one
+            return;
+        }
+
+        if (oldField == 0)
+        {
+            _aCounter = _aCounter == 0 ? 256 : _aCounter;
         }
         else
         {
-            int aDivider = Divider(_r[0x19] & 0x07);
-            int aData = _r[0x1F] == 0 ? 256 : _r[0x1F];
-            _aCounter = aData;
-            if (aDivider != 0)
+            _aCounter = CountFromData(_r[0x1F]);
+            if (wasEvent)
             {
-                _aRemainder = 0;
-                long ticks = MfpClock.TicksFor((long)aData * aDivider, ref _aRemainder);
-                _aExpiry = instant + Math.Max(1, ticks);
+                _tai.Clear();
             }
-            else
+        }
+
+        _aExpiry = ArmDelay(instant, _aCounter, DelayDivider(newField), ref _aRemainder);
+    }
+
+    /// <summary>Timer B's control change — the same law as <see cref="UpdateTimerA"/>.</summary>
+    void UpdateTimerB(long instant, int oldField, int newField)
+    {
+        bool wasEvent = IsEventField(oldField);
+        bool isEvent = IsEventField(newField);
+
+        if (newField == 0)
+        {
+            if (!wasEvent && oldField != 0)
             {
-                _aExpiry = long.MaxValue;
-            }
-        }
-
-        // Timer C: interval mode on its own prescaler (the OS's 200 Hz tick)
-        int cField = (_r[0x1D] >> 4) & 0x07;
-        int cDivider = Divider(cField);
-        int cData = _r[0x23] == 0 ? 256 : _r[0x23];
-        _cCounter = cData;
-
-        if (cDivider != 0)
-        {
-            _cRemainder = 0;
-            long ticks = MfpClock.TicksFor((long)cData * cDivider, ref _cRemainder);
-            _cExpiry = instant + Math.Max(1, ticks);
-        }
-        else
-        {
-            _cExpiry = long.MaxValue;
-        }
-
-        // Timer D is arithmetic only while the USART is a stub: it counts, nothing observes it, and its
-        // only output is the baud clock of a USART that answers "idle" (ADR 0013 §4 and §5). So it does
-        // not arm a wake (ticket #63, 2026-11-15, the owner's re-bless): the counter is still loaded here,
-        // so a read of TDDR answers what this write programmed, and a write to TCDCR/TDDR still restarts
-        // it — it just produces no instant, no anchor and no wake. Six thousand expiries a frame for a log
-        // nothing reads was 5.4 % of the frame. Reversal is additive and exactly one line: arm
-        // `_dExpiry` from `dData × dDivider` again and put `ExpireTimerD` back on the chip's deadline.
-        int dData = _r[0x25] == 0 ? 256 : _r[0x25];
-        _dCounter = dData;
-        _dExpiry = long.MaxValue;
-
-        // Timer B: an event counter on DE while its mode bit is set, otherwise interval
-        if ((_r[0x1B] & 0x08) != 0)
-        {
-            // The counter counts `DE` records; no date. Clearing it is not tidiness: the stale date a
-            // previous interval write armed would otherwise fire once, at an instant nobody programmed,
-            // now that B is one of the deadlines `Run()` waits on.
-            _bCounter = _r[0x21] == 0 ? 256 : _r[0x21];
-            _bExpiry = long.MaxValue;
-        }
-        else
-        {
-            int bDivider = Divider(_r[0x1B] & 0x07);
-            int bData = _r[0x21] == 0 ? 256 : _r[0x21];
-            _bCounter = bData;
-            if (bDivider != 0)
-            {
+                _bCounter = LiveCounter(_bExpiry, instant, _bCounter, DelayDivider(oldField), false, _r[0x21]);
                 _bRemainder = 0;
-                long ticks = MfpClock.TicksFor((long)bData * bDivider, ref _bRemainder);
-                _bExpiry = instant + Math.Max(1, ticks);
             }
-            else
-            {
-                _bExpiry = long.MaxValue;
-            }
+
+            _bExpiry = long.MaxValue;
+            return;
         }
+
+        if (isEvent)
+        {
+            _bCounter = CountFromData(_r[0x21]);
+            _bExpiry = long.MaxValue;
+            _bRemainder = 0;
+            return;
+        }
+
+        if (oldField == 0)
+        {
+            _bCounter = _bCounter == 0 ? 256 : _bCounter;
+        }
+        else
+        {
+            _bCounter = CountFromData(_r[0x21]);
+        }
+
+        _bExpiry = ArmDelay(instant, _bCounter, DelayDivider(newField), ref _bRemainder);
+    }
+
+    /// <summary>Timer C's control change — prescaler only, no event mode.</summary>
+    void UpdateTimerC(long instant, int oldField, int newField)
+    {
+        if (newField == 0)
+        {
+            if (oldField != 0)
+            {
+                _cCounter = LiveCounter(_cExpiry, instant, _cCounter, Divider(oldField), false, _r[0x23]);
+                _cRemainder = 0;
+            }
+
+            _cExpiry = long.MaxValue;
+            return;
+        }
+
+        _cCounter = oldField == 0 ? (_cCounter == 0 ? 256 : _cCounter) : CountFromData(_r[0x23]);
+        _cExpiry = ArmDelay(instant, _cCounter, Divider(newField), ref _cRemainder);
+    }
+
+    /// <summary>
+    /// Timer D's control change is arithmetic only while the USART is a stub (ADR 0013 §4): no
+    /// deadline, no expiry. Its counter follows the programmed data register, so TDDR reads back
+    /// the value written; Timer C is untouched.
+    /// </summary>
+    void UpdateTimerD()
+    {
+        _dCounter = CountFromData(_r[0x25]);
+        _dExpiry = long.MaxValue;
     }
 
     /// <summary>
@@ -932,14 +1023,14 @@ public sealed class TimersAndEvents : Chip, IGpipPins
         Anchor(Channels.Slot(2, "timer A"), (ushort)_aCounter);
         SetPending(13, Clock);
 
-        int aDivider = Divider(_r[0x19] & 0x07);
+        int aDivider = DelayDivider(_r[0x19] & 0x0F);
         if (aDivider == 0)
         {
             _aExpiry = long.MaxValue;   // stopped between the arm and the expiry: nothing to re-arm
             return;
         }
 
-        _aCounter = _r[0x1F] == 0 ? 256 : _r[0x1F];
+        _aCounter = CountFromData(_r[0x1F]);
         long ticks = MfpClock.TicksFor((long)_aCounter * aDivider, ref _aRemainder);
         _aExpiry = Clock + Math.Max(1, ticks);
     }
@@ -961,14 +1052,14 @@ public sealed class TimersAndEvents : Chip, IGpipPins
         Anchor(Channels.Slot(3, "timer B"), (ushort)_bCounter);
         SetPending(8, Clock);
 
-        int bDivider = Divider(_r[0x1B] & 0x07);
+        int bDivider = DelayDivider(_r[0x1B] & 0x0F);
         if (bDivider == 0)
         {
             _bExpiry = long.MaxValue;   // stopped between the arm and the expiry: nothing to re-arm
             return;
         }
 
-        _bCounter = _r[0x21] == 0 ? 256 : _r[0x21];
+        _bCounter = CountFromData(_r[0x21]);
         long ticks = MfpClock.TicksFor((long)_bCounter * bDivider, ref _bRemainder);
         _bExpiry = Clock + Math.Max(1, ticks);
     }
@@ -983,7 +1074,7 @@ public sealed class TimersAndEvents : Chip, IGpipPins
         // register file, so the period that follows is whatever TCDR holds *now* — the datasheet's
         // "loaded into the timer until the timer counts through 01".
         int cDivider = Divider((_r[0x1D] >> 4) & 0x07);
-        _cCounter = _r[0x23] == 0 ? 256 : _r[0x23];
+        _cCounter = CountFromData(_r[0x23]);
         long ticks = MfpClock.TicksFor((long)_cCounter * cDivider, ref _cRemainder);
         _cExpiry = Clock + Math.Max(1, ticks);
     }
@@ -993,7 +1084,7 @@ public sealed class TimersAndEvents : Chip, IGpipPins
     {
         DeCounts++;
 
-        if ((_r[0x1B] & 0x08) == 0)
+        if (!IsEventField(_r[0x1B] & 0x0F))
         {
             return;
         }
@@ -1001,7 +1092,7 @@ public sealed class TimersAndEvents : Chip, IGpipPins
         _bCounter--;
         if (_bCounter <= 0)
         {
-            _bCounter = _r[0x21] == 0 ? 256 : _r[0x21];
+            _bCounter = CountFromData(_r[0x21]);
             TimerBExpiries++;
             Anchor(Channels.Slot(3, "timer B"), (ushort)instant);
             SetPending(8, instant);
