@@ -447,14 +447,15 @@ internal static class ControllersChecks
             "a tick with month 0 leaves the record unchanged",
             $"seconds ${frozen:x2} after {(settle - set) / Second} seconds — the month is 0, so the firmware never ticks");
 
-        long wake = settle + Second;
+        long lastArrival = settle + 7 * Char;   // the seventh $1B byte's arrival at the IKBD (write + one character)
+        long wake = lastArrival + Second;       // $FA88: the next tick is one second after the command lands
         SendCommand(bench, settle, [0x1B, 0x19, 0x01, 0x31, 0x12, 0x34, 0x56]);
         bench.Run(wake + Column * 2);
         byte moved = bench.Chip.ClockCell(5);
 
         Check(moved == 0x57,
             "and with the month set, one second later the seconds have moved",
-            $"seconds ${moved:x2} at {wake} — expected $57");
+            $"seconds ${moved:x2} at {wake + Column * 2} — the $1B's last byte lands at {lastArrival} and anchors the tick at {wake} (ROM $FA88)");
     }
 
     // =========================================================================================

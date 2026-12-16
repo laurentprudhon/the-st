@@ -1184,7 +1184,7 @@ public sealed class Controllers : Chip, IAciaSignals
                 break;
 
             case 0x1B:
-                SetClock();
+                SetClock(instant);
                 break;
 
             case 0x1C:
@@ -2013,9 +2013,21 @@ public sealed class Controllers : Chip, IAciaSignals
     }
 
     // =========================================================================================
-    // $FD9D/$FDCE — the clock: one tick a second off the machine's own clock, the six packed-BCD
-    // cells incremented with borrow, and no tick at all while the month cell is zero.
+    // $FD9D/$FDCE–$FE29 — the clock: the RAM's own 1 ms output compare counts a second
+    // (`_nextSecond`), `$1B` writes 1000 to it so the next tick is one second after the command
+    // lands ($FA88), the six packed-BCD cells move with the ROM/Hatari limit table, and there is
+    // no tick at all while the month cell is zero ($FDB6).
     // =========================================================================================
+
+    /// <summary>The ROM's wrap limits per cell (YY MM DD hh mm ss): year never matches; month 13, hour 24, minute/second 60 are the DAA-incremented wrap markers (Hatari <c>val_max</c>, <c>ikbd.c:1117</c>).</summary>
+    static readonly byte[] ClockMax = [0xFF, 0x13, 0x00, 0x24, 0x60, 0x60];
+
+    /// <summary>
+    /// The day wrap markers indexed by the raw BCD month − 1 (<c>$FED0</c>: <c>0x32</c> = 32, the
+    /// first value past 31): February's 29 (non-leap), 30 on leap years; April/June/September/November
+    /// 31; the rest 32. Month &gt; 0x12 clamps to the December row as Hatari does.
+    /// </summary>
+    static readonly byte[] DayMax = [0x32, 0x29, 0x32, 0x31, 0x32, 0x31, 0x32, 0x32, 0x31, 0, 0, 0, 0, 0, 0, 0x32, 0x31, 0x32];
 
     void TickSecond()
     {
@@ -2028,68 +2040,76 @@ public sealed class Controllers : Chip, IAciaSignals
         Increment();
     }
 
+    /// <summary>
+    /// $FDCE–$FE29: one cell at a time from the seconds backwards, DAA-incremented and compared with
+    /// its limit; a match wraps the cell (month/day to 1, hour/minute/second to 0) and carries, and
+    /// the year wraps naturally through the DAA's lost carry (99 → 00).
+    /// </summary>
     void Increment()
     {
-        if (Bump(5, 60))
+        for (int cell = 5; cell >= 0; cell--)
         {
-            return;
-        }
+            byte value = BcdAdjust((byte)(_tod[cell] + 1));
+            byte limit;
+            if (cell != 2)
+            {
+                limit = ClockMax[cell];
+            }
+            else
+            {
+                byte month = _tod[1] > 0x12 ? (byte)0x12 : _tod[1];
+                limit = DayMax[month - 1];
+                if (_tod[1] == 0x02)
+                {
+                    // $FDF8–$FE0E, the ROM's leap-year test on the raw BCD year: bit 4 adds ten,
+                    // then the low two bits decide (BCD 24: 0x24 & 3 == 0; 96: 0x96+0x0A = 0xA0 & 3 == 0).
+                    byte year = _tod[0];
+                    if ((year & 0x10) != 0)
+                    {
+                        year += 0x0A;
+                    }
 
-        if (Bump(4, 60))
-        {
-            return;
-        }
+                    if ((year & 0x03) == 0)
+                    {
+                        limit = 0x30;
+                    }
+                }
+            }
 
-        if (Bump(3, 24))
-        {
-            return;
-        }
+            if (value != limit)
+            {
+                _tod[cell] = value;
+                return;
+            }
 
-        if (Bump(2, DaysInMonth()))
-        {
-            return;
+            _tod[cell] = (byte)(cell is 1 or 2 ? 1 : 0);
         }
-
-        if (Bump(1, 13))
-        {
-            return;
-        }
-
-        Bump(0, 100);
     }
 
-    /// <summary>One cell carries into the next when it reaches its limit; the cell wraps to zero.</summary>
-    bool Bump(int cell, int limit)
+    /// <summary>The HD6301's DAA: a low nibble past 9 adds 6, then a high nibble past 0x90 adds 0x60 (carry lost — <c>ikbd.c:1076-1086</c>).</summary>
+    static byte BcdAdjust(byte value)
     {
-        int value = (_tod[cell] >> 4) * 10 + (_tod[cell] & 0x0F) + 1;
-        if (value < limit)
+        if ((value & 0x0F) > 0x09)
         {
-            _tod[cell] = ToBcd(value);
-            return true;
+            value = (byte)(value + 0x06);
         }
 
-        _tod[cell] = 0;
-        return false;
-    }
-
-    int DaysInMonth()
-    {
-        int month = (_tod[1] >> 4) * 10 + (_tod[1] & 0x0F);
-        int year = (_tod[0] >> 4) * 10 + (_tod[0] & 0x0F);
-        return month switch
+        if ((value & 0xF0) > 0x90)
         {
-            2 => (year % 4) == 0 ? 29 : 28,
-            4 or 6 or 9 or 11 => 30,
-            _ => 31,
-        };
-    }
+            value = (byte)(value + 0x60);
+        }
 
-    static byte ToBcd(int value) => (byte)(((value / 10) << 4) | (value % 10));
+        return value;
+    }
 
     static bool IsBcd(byte value) => (value & 0x0F) <= 9 && (value >> 4) <= 9;
 
-    /// <summary>$F95B/$FA5B — <c>$1B</c>: six cells, and a cell that is not packed BCD is ignored.</summary>
-    void SetClock()
+    /// <summary>
+    /// $F95B/$FA5B — <c>$1B</c>: six cells, and a cell that is not packed BCD is ignored; the ROM's
+    /// <c>$FA88</c> then writes 1000 into the millisecond counter (<c>$80</c>), so the next tick is
+    /// one full second after this command lands.
+    /// </summary>
+    void SetClock(long instant)
     {
         for (int cell = 0; cell < 6; cell++)
         {
@@ -2099,6 +2119,8 @@ public sealed class Controllers : Chip, IAciaSignals
                 _tod[cell] = value;
             }
         }
+
+        _nextSecond = instant + SecondTicks;
     }
 
     /// <summary>One of the clock's six BCD cells: 0 year … 5 second ($82–$87).</summary>

@@ -407,10 +407,18 @@ guess, and this tree runs it.
 
 ### 5.4 The machine's time-of-day clock — modelled
 
-`$1B`/`$1C` answer from six packed-BCD cells ticked once a second off the machine's own clock: one wake a
-second, no state anywhere else, and the clock is the one thing on the IKBD that survives a reset. The
-command is in the table, the tick is the machine's clock, and a program that reads the clock gets an
-answer that moves rather than silence.
+`$1B`/`$1C` answer from six packed-BCD cells at `$82`–`$87` ticked once a second by the RAM's 1 ms
+output-compare counter: `$1B` stores the valid cells and writes `$03E8` into the counter (`$FA88`), so
+the next tick is **one full second after the command lands** rather than on any global grid, and the
+clock is the one thing on the IKBD that survives a reset. The rollover is the ROM's own BCD limit table
+(`$FDCE`–`$FE29`, `$FED0`): each cell is DAA-incremented against its limit — minute and second `$60`,
+hour `$24`, day from the month's table (`0x32` for 31 days; February `0x29`, `$30` on the ROM's
+leap-year test `(year & 0x10) + 0x0A`, then `year & 3`), month `$13`, and the year wraps through the
+DAA's lost carry (99 → 00) — with a matched limit wrapping day and month to **1** and the other cells
+to 0 and carrying into the next cell; no tick at all while month is 0 (`$FDB6`). Hatari's
+`IKBD_UpdateClockOnVBL` (`ikbd.c:1108–1195`) reproduces the same table; its `Clock_micro` stays
+free-running rather than being reset by `$1B` (an oracle split). The command is in the table, the tick
+is the machine's clock, and a program that reads the clock gets an answer that moves rather than silence.
 
 ### 5.5 What Hatari does, row by row
 

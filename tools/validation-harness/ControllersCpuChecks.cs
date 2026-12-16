@@ -981,7 +981,7 @@ internal static class ControllersCpuChecks
             Check(rg.SequenceEqual(rw),
                 $"rollover {name} → one tick later {string.Join("-", expected.Take(3).Select(v => $"${v:x2}"))} {string.Join(":", expected.Skip(3).Select(v => $"${v:x2}"))}",
                 $"read [{string.Join(" ", rg.Select(v => $"${v:x2}"))}] (wanted {string.Join(" ", rw.Select(v => $"${v:x2}"))}); " +
-                "ROM FDCE–FE29 wraps day and month to 1 (Hatari IKBD_UpdateClockOnVBL agrees); ours wraps them to 0 and its day limit is off by one");
+                "the ROM's BCD limit table (FDCE–FE29): day and month wrap to 1, the year wraps through the DAA (Hatari IKBD_UpdateClockOnVBL agrees)");
         }
 
         // Tick phase: $1B writes 1000 into the ROM's millisecond counter ($80) — the next tick is one second after the set,
@@ -1002,9 +1002,9 @@ internal static class ControllersCpuChecks
         byte[] phg = phr.Select(h => ByteOf(ph, h)).ToArray();
         Check(phg[6] == 0x00,
             "the tick is aligned to the $1B write: set at 31 000 000, a query at 32 100 000 still reads seconds 00 (ROM writes $03E8 to $80)",
-            $"read seconds ${phg[6]:x2} (wanted $00); ours ticks on the global second boundary at 32 000 000 and reads $01; " +
-            "Steem resets clock_vbl_count=0 on $1B (close to the ROM); Hatari keeps Clock_micro (like ours)");
-        Note("I-CLOCKPHASE", "clock tick phase: ROM writes 1000 to the ms counter on $1B and Steem resets its VBL counter; Hatari's Clock_micro and our global-second schedule tick on an unrelated phase");
+            $"read seconds ${phg[6]:x2} (wanted $00) — the next tick is one second after the last $1B byte lands " +
+            "(Steem resets clock_vbl_count=0 too; Hatari's Clock_micro keeps free-running — oracle split)");
+        Note("I-CLOCKPHASE", "clock tick phase: ours anchors the next tick one second after $1B lands (ROM $FA88 writes $03E8 to $80; Steem resets its VBL count); Hatari's Clock_micro stays free-running — split vs Hatari");
 
         // Month 0 freezes the clock.
         var fr = new Board();
