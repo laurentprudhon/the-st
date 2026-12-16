@@ -1581,9 +1581,13 @@ public sealed class Controllers : Chip, IAciaSignals
     /// <summary>True while the ring holds nothing — <c>$D7</c>'s bit 7, the gate the mouse path reads.</summary>
     public bool RingEmpty => RingUsed == 0;
 
-    /// <summary>Has either axis reached its threshold? (<c>$0B</c>'s two bytes, default 1,1.)</summary>
+    /// <summary>
+    /// Has either axis reached its threshold? (<c>$0B</c>'s two bytes, default 1,1.) A zero delta is
+    /// never motion: at threshold 0 any nonzero count reports, and nothing queues a zero-motion record.
+    /// </summary>
     bool ThresholdReached() =>
-        Math.Abs(_decoded[0]) >= _threshold[0] || Math.Abs(_decoded[1]) >= _threshold[1];
+        (_decoded[0] != 0 && Math.Abs(_decoded[0]) >= _threshold[0]) ||
+        (_decoded[1] != 0 && Math.Abs(_decoded[1]) >= _threshold[1]);
 
     /// <summary>
     /// $F571/$F581 — the record builder. The header's low two bits are the buttons (bit 0 right, bit 1
@@ -1601,7 +1605,10 @@ public sealed class Controllers : Chip, IAciaSignals
             int dy = OneByte(_decoded[1]);
             bool buttonChange = _buttons != _reportedButtons;
 
-            if (!buttonChange && !ThresholdReached())
+            // No progress — no motion left to spend, or below the threshold without a button
+            // change — ends the loop: at threshold 0 a zero delta would otherwise build an empty
+            // record for ever (#385).
+            if (!buttonChange && ((dx == 0 && dy == 0) || !ThresholdReached()))
             {
                 return;
             }

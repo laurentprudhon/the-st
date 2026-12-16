@@ -838,7 +838,47 @@ internal static class ControllersCpuChecks
         Check(beforeThreshold.Bytes().Count == 0 && afterThreshold.Bytes().SequenceEqual(new byte[] { 0xF8, 0x05, 0x00 }),
             "$0B X=05 Y=05 holds three counts silently; two more complete one $F8 $05 $00 record",
             $"before [{string.Join(" ", beforeThreshold.Bytes().Select(v => $"${v:x2}"))}], after [{string.Join(" ", afterThreshold.Bytes().Select(v => $"${v:x2}"))}]");
-        Note("I-THRESH0", "$0B with a zero threshold makes SendMouseRecord loop forever on a zero delta (ThresholdReached stays true while OneByte(0) subtracts nothing) — found while probing, no CPU-visible test can stage it without hanging the harness");
+
+        // Threshold 0: any nonzero motion reports, a zero delta never a record and never a loop.
+        foreach ((string label, bool move, byte[] expected) in new[]
+        {
+            ("$0B 00 01 with a one-count move", true, new byte[] { 0xF8, 0x01, 0x00 }),
+            ("$0B 00 00 with no motion", false, Array.Empty<byte>()),
+        })
+        {
+            var z = new Board();
+            z.Write(1_000, Kbd, 0x16, bytes: true);
+            byte[] zSetup = label.Contains("00 01") ? [0x0B, 0x00, 0x01] : [0x0B, 0x00, 0x00];
+            for (int i = 0; i < zSetup.Length; i++)
+            {
+                z.Write(2_000 + (i * Char), Kbd + 2, zSetup[i], bytes: true);
+            }
+
+            long zc = ColumnAtOrAfter(300_000);
+            if (move)
+            {
+                z.Chip.Move(1, 0, left: false, right: false, zc - 500);
+            }
+
+            if (expected.Length > 0)
+            {
+                var zeroRec = Reply(z, zc + Char, 3);
+                z.RunTo(zc + (4 * Char));
+                Check(ByteOf(z, zeroRec[0]) == expected[0] && ByteOf(z, zeroRec[1]) == expected[1] && ByteOf(z, zeroRec[2]) == expected[2],
+                    $"{label} → one $F8 01 00 record and machine time advances",
+                    $"read ${ByteOf(z, zeroRec[0]):x2} ${ByteOf(z, zeroRec[1]):x2} ${ByteOf(z, zeroRec[2]):x2} at {zc + Char + 500}, machine time {z.Machine.Engine.MachineTime}");
+            }
+            else
+            {
+                var quiet = Poll(z, zc + 1, zc + (4 * Char), 4_096);
+                z.RunTo(zc + (4 * Char) + 10);
+                Check(quiet.Bytes().Count == 0,
+                    $"{label} → no bytes and machine time advances",
+                    $"stream [{string.Join(" ", quiet.Bytes().Select(v => $"${v:x2}"))}], machine time {z.Machine.Engine.MachineTime}");
+            }
+        }
+
+        Note("I-THRESH0", "$0B zero threshold: ours reports any nonzero motion and never loops on a zero delta — the record builder stops when no motion is left (Hatari requires a nonzero delta too)");
 
         // ±127 split: two queued $1C replies keep the ring busy for 14 characters while 300 counts accumulate.
         var sp = new Board();

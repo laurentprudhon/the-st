@@ -635,6 +635,20 @@ else
     bad "controllers — see $stampdir/check-controllers.log"
 fi
 
+# ---- the keyboard link as the CPU sees it (#378-#385) ---------------------------------------
+# The Controllers chip through the machine's own bus, graded against Steem, Hatari and the 6301
+# ROM: ACIA divisor pacing, the one-bit TDRE / TDR overwrite / word-select frame, the command
+# parser, the status family and its silent gaps, the $16/$0D guards, pause/resume, clock
+# rollover and $1B tick phase, the $20 data phase and the zero-threshold record builder. Rows
+# that document a deliberate simplification or an oracle split stay as notes; any difference is
+# a failure.
+step "controllers-cpu — the chip as the CPU sees it (#378-#385)"
+if harness Debug check-controllers-cpu | tee "$stampdir/check-controllers-cpu.log"; then
+    ok "controllers-cpu: $(grep -c '   ok ' "$stampdir/check-controllers-cpu.log") assertions, $(grep -c '   note ' "$stampdir/check-controllers-cpu.log") oracle divergence note(s)"
+else
+    bad "controllers-cpu — see $stampdir/check-controllers-cpu.log"
+fi
+
 # ---- the Shifter's open behaviours (#130) ---------------------------------------------------
 # The model's screen had no witness at all: G5 counts groups, G6 reads the boot's symbols and M1 is
 # the owner's eyes. Five rows, each driven through the real bus so the decode is part of the claim —

@@ -345,8 +345,10 @@ line are the model's, and the counts the host offers (ADR 0017 §3.4) enter thro
 sample the pair's new state is compared with the previous one, one step forward adds **+1** and one step back
 **−1** to that axis's accumulator, and two steps at once is the impossible state the real decoder reports as a
 lost count rather than as motion. A report is built from the accumulator when it reaches the threshold
-(`$0B`'s default 1,1) or when a button changed, a delta beyond ±127 is **split** into several records, and the
-accumulator is what "resolution is never traded for the threshold" means (§5.2 of the study).
+(`$0B`'s default 1,1 — threshold 0 means any nonzero motion) or when a button changed, a delta beyond ±127 is **split** into several records, and the
+accumulator is what "resolution is never traded for the threshold" means (§5.2 of the study). A zero
+delta never builds a record and never queues a zero-motion packet: the builder stops when no motion is
+left (`Hatari IKBD_SendRelMousePacket` requires a nonzero delta too).
 
 **The tracking requirement is the cadence's own falsifier, and it is why sampling is per column and not per
 pass.** The guide's mouse requirement is ~200 counts per inch tracking at 10 in/s — **2 000 counts a second**
