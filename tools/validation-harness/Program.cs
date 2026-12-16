@@ -255,6 +255,14 @@ internal static class Program
                 return 1;
 #endif
 
+            case "check-timers-interrupts":
+#if DEBUG
+                return TimersInterruptsChecks.Run();
+#else
+                Console.Error.WriteLine("check-timers-interrupts: the check drives the bus and the CPU through the engine — Debug only, with the rest of the harness's chip rows");
+                return 1;
+#endif
+
             case "check-gpip-port":
 #if DEBUG
                 return MfpPortChecks.Run();
@@ -500,6 +508,10 @@ internal static class Program
               check-timer-a                      #137: Timer A — the event counter on TAI's delayed edge
                                                  (128 ticks, the 74LS164), source 13, the vector, and
                                                  the I4 cross-talk that sets channel 6 with it
+              check-timers-interrupts            #timers as seen from the CPU: registers, live counters,
+                                                 stop/restart, all four timers, event edges, the pending/
+                                                 enable gate, vector/EOI and real 68000 handlers
+                                                 (diagnostic suite: red rows are recorded divergences)
               check-gpip-port                    #137: the eight lines as pins — the latch, the input
                                                  buffers, the read-multiplexer over DDR, the
                                                  read-modify-write, and the even lane that faults

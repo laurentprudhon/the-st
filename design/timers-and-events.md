@@ -31,6 +31,15 @@ from `design/board-inventory.md` §3.8 for the pins.
 > the System Control Unit's act. The block that does the selecting is the **event selector**; the file
 > `design/timers.md` is now `design/timers-and-events.md`. No decision, rate, record or instant changed.
 
+> ### Correction — 2026-12-16 (owner's rulings after `check-timers-interrupts`)
+>
+> **Timer D stays arithmetic** (§2, §3, §6, §8): the ruling is confirmed. It arms no date, sets no
+> pending bit and `TDDR` reads back the programmed value while the USART is a stub. The CPU-facing
+> suite asserts that and `note`s the oracle/datasheet difference (both oracles run Timer D live).
+>
+> **The `VR` S-bit flip is no longer `modelled-not`** (§5, §6): clearing the S bit must clear
+> `ISRA`/`ISRB` and re-evaluate `IRQ` (datasheet §4.3.4; both oracles). Ticket #369 implements it.
+
 ## 1. What the chip is
 
 **Members (inside Timers and events):** the four counters and their prescalers, the four control and four
@@ -160,7 +169,7 @@ MFP clock    = 2.4576 MHz  (Y200, X1/X2 pins 17/18 — a third crystal, not CLK4
   > board comes within three orders of magnitude of it (one `SINT` a frame, 160 000 ticks), and a filter
   > would be a model choice with no witness. A second transition inside the 4 µs window is *kept*, not
   > collapsed: eight stages, eight transitions in flight, a ninth lost — the part's own depth.
-- **Timer D** counts and can be read back, and sets no pending bit while the USART is a stub.
+- **Timer D** is arithmetic while the USART is a stub: it arms no date, sets no pending bit, and `TDDR` reads back the programmed value (confirmed 2026-12-16; the oracles would run it live).
 
 ## 4. The event selector — one rule, no table
 
@@ -242,7 +251,7 @@ exactly while such a source exists.
 | `IPRA/B` `$FA0B/.0D` | **`value = old & written`** — write 0 clears a pending bit, write 1 leaves it |
 | `ISRA/B` `$FA0F/.11` | same rule: write 0 clears an in-service bit, write 1 leaves it |
 | `IMRA/B` `$FA13/.15` | stores |
-| `VR` `$FA17` | stores; the SEI→automatic flip's "clear every in-service bit" is **`modelled-not`** |
+| `VR` `$FA17` | stores; clearing the S bit clears every in-service bit and re-evaluates IRQ (datasheet §4.3.4; ticket #369 — no longer `modelled-not`) |
 | `TACR/TBCR/TCDCR` `$FA19/.1B/.1D` | a write restarts the timer; stopping it captures the live counter for read-back |
 | `TADR…TDDR` `$FA1F/.21/.23/.25` | one byte at the odd address; 8-bit counter, data 0 = 256; **a write while the timer runs takes effect at the next expiry**, not immediately |
 | `SCR/UCR/RSR/TSR/UDR` `$FA27–.2F` | the USART stub (§7) |

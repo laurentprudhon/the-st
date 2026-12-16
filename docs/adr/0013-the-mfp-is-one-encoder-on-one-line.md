@@ -29,6 +29,18 @@ Tickets: #28 (this design), #10 (the walking skeleton), #16 (the logic-reconstru
 > the System Control Unit's act. The block that does the selecting is the **event selector**; the file
 > `design/timers.md` is now `design/timers-and-events.md`. No decision, rate, record or instant changed.
 
+> ### Correction — 2026-12-16 (owner's rulings after `check-timers-interrupts`)
+>
+> **Timer D stays arithmetic.** The §4 ruling is confirmed: while the USART is a stub Timer D arms no
+> date, sets no pending bit and the CPU sees no source 4 interrupt; `TDDR` reads back the programmed
+> value. The CPU-facing suite asserts that ruled behaviour and prints `note`s for the oracle/datasheet
+> difference (both oracles run Timer D and compute a live read). No fix ticket is opened.
+>
+> **The `VR` S-bit flip is no longer `modelled-not`.** The deferral in §5 is withdrawn: the owner ruled
+> that clearing `VR`'s S bit must clear the in-service registers and re-evaluate `IRQ` (datasheet
+> §4.3.4; Hatari `MFP_VectorReg_WriteByte` and Steem `iow.cpp` both do). Ticket #369 implements it;
+> the suite rows are red until then.
+
 ## Context
 
 - The partition gave the MFP to one virtual chip — "timers A–D; interrupt priority encoder and vectoring;
@@ -101,7 +113,9 @@ as *inputs* — two new crossings, one per line — to reproduce what one chip a
 - **Timer C is a period, Timer B and Timer A are event counters, Timer D is arithmetic.** A prescaler-driven
   Timer B would disagree with the beam on every line that is not exactly 2 048 ticks. Timer D's only job is
   the USART baud clock, and the USART is a stub — so ADR 0008 §5's own rule retires it from the wake list:
-  **the chip's `nextDeadline` is the minimum over A, B and C**.
+  **the chip's `nextDeadline` is the minimum over A, B and C**. *(Confirmed by the owner 2026-12-16
+  after `check-timers-interrupts`; the CPU-facing suite asserts the ruled behaviour and `note`s the
+  oracle difference.)*
 
   **The code did not follow this section until ticket #63, and the cost of the gap was 5.4 % of the frame.**
   Armed, Timer D expired **6 008.7 times a frame** — 4 353 103 anchors in 724 frames written to a `timer D`
@@ -130,7 +144,9 @@ as *inputs* — two new crossings, one per line — to reproduce what one chip a
 - **`GPIP`**: four live lines (bit 3 `BINT`, 4 keyboard ACIA, 5 `FDINT`/`DINT`, 7 `SINT`), four inputs tied
   inactive-high (bits 0, 1, 2, 6), `DDR = 0x00` at reset. Edge rule: an input line sets its pending bit when
   the new level equals its `AER` bit, so an `AER` or `DDR` write can itself be an edge.
-- **`modelled-not`**: `VR`'s software-EOI→automatic flip clearing every in-service bit at once.
+- **`VR`'s software-EOI→automatic flip**: **no longer `modelled-not`** (withdrawn by the owner
+  2026-12-16, ticket #369). Clearing the S bit clears `ISRA`/`ISRB` and re-evaluates `IRQ`, per
+  datasheet §4.3.4 and both oracles.
 
 ## Consequences
 
