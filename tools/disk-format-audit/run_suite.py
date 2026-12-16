@@ -258,20 +258,43 @@ def stx_simple_fixture(spt: int = 10, mfm_size: int = 6250) -> bytes:
     return stx_file(3, [tr])
 
 
+def stx_timing_record(table: list[int]) -> bytes:
+    """TimingFlags = 5, TimingSize = 4 + bytes, then big-endian u16 per 16-byte block."""
+    body = b"".join(struct.pack(">H", value) for value in table)
+    return struct.pack("<HH", 5, 4 + len(body)) + body
+
+
 def stx_writer_flags_fixture() -> bytes:
     """A 9-sector sector-only .stx carrying every descriptor field StxWriter must round-trip."""
     payloads = b"".join(payload(0, 0, k) for k in range(1, 10))
     mask = bytes(0xFE if i % 2 == 0 else 0xFF for i in range(512))
+    timing_table = [0x007E, 0x0081] + [0x007F] * 30
     descs = []
     for i in range(9):
         sector = i + 1
-        status = {2: 0x10, 3: 0x20, 4: 0x08, 5: 0x80}.get(sector, 0)
+        status = {1: 0x01, 2: 0x10, 3: 0x20, 4: 0x08, 5: 0x80}.get(sector, 0)
         descs.append({"dataOffset": i * 512, "bitPosition": (i * 614 + 76) * 8,
                       "readTime": 16_000 if sector == 1 else 0,
                       "idTrack": 0, "idSide": 0, "idSector": sector, "idSize": 2,
                       "idCrc": 0, "fdcStatus": status})
     tr = {"trackNumber": 0, "flags": 1, "mfmSize": 6250, "sectorCount": 9,
-          "descriptors": descs, "fuzzy": mask, "trackData": payloads}
+          "descriptors": descs, "fuzzy": mask,
+          "trackData": payloads + stx_timing_record(timing_table)}
+    return stx_file(3, [tr])
+
+
+def stx_rev2_timing_fixture() -> bytes:
+    """A revision-2 .stx whose sector 1 carries a per-16-byte timing table at the record's end."""
+    payloads = b"".join(payload(0, 0, k) for k in range(1, 10))
+    timing_table = [0x007C, 0x0083] + [0x007E] * 30
+    descs = []
+    for i in range(9):
+        sector = i + 1
+        descs.append({"dataOffset": i * 512, "bitPosition": (i * 614 + 76) * 8,
+                      "readTime": 0, "idTrack": 0, "idSide": 0, "idSector": sector, "idSize": 2,
+                      "idCrc": 0, "fdcStatus": 0x01 if sector == 1 else 0})
+    tr = {"trackNumber": 0, "flags": 1, "mfmSize": 6250, "sectorCount": 9,
+          "descriptors": descs, "trackData": payloads + stx_timing_record(timing_table)}
     return stx_file(3, [tr])
 
 
@@ -628,7 +651,14 @@ def build_fixtures() -> None:
     p = write_fixture("stx-writer-flags.stx", sx)
     add_reader_case("stx-writer-flags", "stx", p, vars(oracles.hatari_stx_open(sx)),
                     vars(oracles.steem_stx_open(sx)),
-                    ".stx carrying ReadTime, CRC/RNF/deleted/fuzzy status and a fuzzy mask")
+                    ".stx carrying ReadTime, CRC/RNF/deleted/fuzzy status, a fuzzy mask and a revision-2 timing table")
+
+    # revision-2 per-16-byte timing table on sector 1
+    sx = stx_rev2_timing_fixture()
+    p = write_fixture("stx-rev2-timing.stx", sx)
+    add_reader_case("stx-rev2-timing", "stx", p, vars(oracles.hatari_stx_open(sx)),
+                    vars(oracles.steem_stx_open(sx)),
+                    ".stx revision-2 per-16-byte timing table on sector 1")
 
     # truncated record
     sx = stx_sector_only_fixture()[:-40]
@@ -739,6 +769,8 @@ def add_semantics() -> None:
         "stx-image-plain": lambda c: (track(c["ours"]) or {}).get("bytesSha") == sha(standard_track(0, 0, 9)),
         "stx-rev-cc": lambda c: (track(c["ours"]) or {}).get("payloadShas")
         == [sha(payload(0, 0, k)) for k in range(1, 10)],
+        "stx-rev2-timing": lambda c: c["ours"].get("timingBlocks") == 1
+        and (track(c["ours"]) or {}).get("timing") == ["1:32:124"],
         "stx-blank": lambda c: c["ours"].get("ok") and c["ours"].get("trackCount") == 0,
         "stt-2track": lambda c: ((track(c["ours"], 0, 0) or {}).get("payloadShas")
                                  == [sha(payload(0, 0, k)) for k in range(1, 10)]
@@ -1043,6 +1075,9 @@ def writer_cases() -> None:
         "source_deleted_blocks": before.get("deletedFlagBlocks"),
         "encoded_deleted_blocks": after.get("deletedFlagBlocks"),
         "source_crc_blocks": before.get("crcFlagBlocks"), "encoded_crc_blocks": after.get("crcFlagBlocks"),
+        "source_timing_blocks": before.get("timingBlocks"), "encoded_timing_blocks": after.get("timingBlocks"),
+        "source_track_timing": [t.get("timing") for t in before.get("tracks", [])],
+        "encoded_track_timing": [t.get("timing") for t in after.get("tracks", [])],
         "source_provenance": before.get("provenance"), "encoded_provenance": after.get("provenance"),
         "hatari_parses_output": oracles.hatari_stx_open(out.read_bytes()).ok if out.exists() else False,
         "steem_parses_output": oracles.steem_stx_open(out.read_bytes()).ok if out.exists() else False,

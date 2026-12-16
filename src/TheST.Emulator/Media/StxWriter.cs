@@ -129,6 +129,7 @@ public static class StxWriter
         var descriptors = new List<byte>(ids.Count * SectorHeaderBytes);
         var payloads = new List<byte>();
         var fuzzyMask = new List<byte>();
+        var timingData = new List<byte>();
 
         foreach (var id in ids)
         {
@@ -184,6 +185,29 @@ public static class StxWriter
                 }
             }
 
+            var timingTable = hasData ? data!.Value.Timing : null;
+            bool variable = hasData && ((flags & BlockFlags.VariableTime) != 0 || timingTable is { Length: > 0 });
+            if (variable)
+            {
+                int entries = Math.Max(0, size / 16);
+                if (timingTable is { Length: > 0 } table && table.Length >= entries)
+                {
+                    for (int entry = 0; entry < entries; entry++)
+                    {
+                        AddBE16(timingData, table[entry]);
+                    }
+                }
+                else
+                {
+                    // A variable-time flag with no table: emit the nominal 0x7f row rather than a
+                    // flag with a short or missing table.
+                    for (int entry = 0; entry < entries; entry++)
+                    {
+                        AddBE16(timingData, 0x007f);
+                    }
+                }
+            }
+
             int status = 0;
             if (rnf)
             {
@@ -205,7 +229,7 @@ public static class StxWriter
                 status |= SectorFlagFuzzy;
             }
 
-            if ((flags & BlockFlags.VariableTime) != 0)
+            if (variable)
             {
                 status |= SectorFlagVariableTime;
             }
@@ -228,12 +252,19 @@ public static class StxWriter
             descriptors.Add(0);
         }
 
-        var body = new List<byte>(descriptors.Count + fuzzyMask.Count + 2 + length + payloads.Count);
+        var body = new List<byte>(descriptors.Count + fuzzyMask.Count + 2 + length + payloads.Count + 4 + timingData.Count);
         body.AddRange(descriptors);
         body.AddRange(fuzzyMask);
         Add16(body, (ushort)length);           // the track image's size, little-endian
         body.AddRange(map.Bytes.AsSpan(0, length).ToArray());
         body.AddRange(payloads);
+        if (timingData.Count > 0)
+        {
+            Add16(body, 5);                    // TimingFlags: the real files carry 5
+            Add16(body, 4 + timingData.Count); // TimingSize: the whole record including this 4-byte header
+            body.AddRange(timingData);
+        }
+
         return (body.ToArray(), fuzzyMask.Count);
     }
 
@@ -274,6 +305,12 @@ public static class StxWriter
     {
         bytes.Add((byte)value);
         bytes.Add((byte)(value >> 8));
+    }
+
+    static void AddBE16(List<byte> bytes, int value)
+    {
+        bytes.Add((byte)(value >> 8));
+        bytes.Add((byte)value);
     }
 
     static void Add32(List<byte> bytes, uint value)

@@ -744,6 +744,33 @@ internal static class LoaderChecks
             "the writer emits the fuzzy mask (fuzzyCount = 512) and keeps CRC/RNF/deleted/fuzzy on their blocks",
             $"{flagsAfter.Mask?.Length ?? 0} mask bytes");
 
+        var timingTable = new ushort[32];
+        for (int index = 0; index < timingTable.Length; index++)
+        {
+            timingTable[index] = index switch { 0 => 0x007E, 1 => 0x0081, _ => 0x007F };
+        }
+
+        var timingSource = DiskImageLoader.Open(Write("stxw-timing", "timing.stx", TimingLiteral(timingTable)));
+        var timingMap = timingSource.Media.GetTrack(0, 0)!;
+        var timingBlock = timingMap.Blocks.First(block => block.Kind == BlockKind.Data && block.Sector == 1);
+        Check(timingBlock.Timing is { Length: 32 } parsedTiming
+              && parsedTiming.SequenceEqual(timingTable)
+              && timingBlock.Flags.HasFlag(BlockFlags.VariableTime)
+              && timingSource.Info.Flags.Any(flag => flag.StartsWith("timing:")),
+            "a revision-2 timing record at the track's end parses onto sector 1's data block (32 values, VariableTime)",
+            $"{timingSource.Info.Provenance.Row}; {string.Join("; ", timingSource.Info.Flags)}");
+
+        var timingBytes = StxWriter.Encode(timingSource.Media);
+        var timingAfter = DiskImageLoader.Open(Write("stxw-timing-out", "timing-out.stx", timingBytes));
+        var timingBlockAfter = timingAfter.Media.GetTrack(0, 0)!
+            .Blocks.First(block => block.Kind == BlockKind.Data && block.Sector == 1);
+        Check(timingBlockAfter.Timing is { Length: 32 } rebound
+              && rebound.SequenceEqual(timingTable)
+              && timingBlockAfter.Flags.HasFlag(BlockFlags.VariableTime)
+              && timingAfter.Info.Flags.Any(flag => flag.StartsWith("timing:")),
+            "StxWriter emits TimingFlags 5 / TimingSize 68 and the 64-byte table after the payloads; it reloads equal",
+            $"{timingAfter.Info.Provenance.Row}");
+
         var simpleSource = DiskImageLoader.Open(Write("stxw-simple", "simple.stx", SimpleLiteral(10)));
         var simpleMap = simpleSource.Media.GetTrack(0, 0)!;
         Check(simpleMap.Simple,
@@ -1266,6 +1293,40 @@ internal static class LoaderChecks
             fuzzy: mask, payloads: payloads, withImage: false);
     }
 
+    /// <summary>A sector-only <c>.stx</c> whose sector 1 carries a revision-2 timing record at the track's end.</summary>
+    static byte[] TimingLiteral(ushort[] table)
+    {
+        var payloads = new byte[9 * DataBytes];
+        var descriptors = new List<byte>();
+        for (int sector = 1; sector <= 9; sector++)
+        {
+            Pattern(0, 0, sector).CopyTo(payloads, (sector - 1) * DataBytes);
+            AddLE32(descriptors, (uint)(sector - 1) * DataBytes);
+            AddLE16(descriptors, (ushort)(sector * 700));
+            AddLE16(descriptors, 0);
+            descriptors.Add(0);
+            descriptors.Add(0);
+            descriptors.Add((byte)sector);
+            descriptors.Add(2);
+            descriptors.Add(0xCA);
+            descriptors.Add(0x6F);
+            descriptors.Add((byte)(sector == 1 ? 1 : 0));
+            descriptors.Add(0);
+        }
+
+        var tail = new List<byte>();
+        AddLE16(tail, 5);
+        AddLE16(tail, 4 + (table.Length * 2));
+        foreach (ushort value in table)
+        {
+            tail.Add((byte)(value >> 8));
+            tail.Add((byte)value);
+        }
+
+        return StxFile(tracks: 1, tool: 0x0001, image: [], mfmSize: TrackBytes, descriptors: descriptors,
+            payloads: payloads, withImage: false, tail: tail.ToArray());
+    }
+
     static byte[] TruncatedStx()
     {
         var bytes = PawnLiteral();
@@ -1306,7 +1367,8 @@ internal static class LoaderChecks
         byte[]? payloads = null,
         bool withImage = true,
         int? sectorCountOverride = null,
-        int? trackFlagsOverride = null)
+        int? trackFlagsOverride = null,
+        byte[]? tail = null)
     {
         int sectorCount = sectorCountOverride ?? descriptors.Count / 16;
         var body = new List<byte>();
@@ -1325,6 +1387,11 @@ internal static class LoaderChecks
         if (payloads is { Length: > 0 })
         {
             body.AddRange(payloads);
+        }
+
+        if (tail is { Length: > 0 })
+        {
+            body.AddRange(tail);
         }
 
         var bytes = new List<byte>();

@@ -349,8 +349,8 @@ public readonly record struct Block(
     int Sector,
     int ByteTicks,
     BlockFlags Flags,
-    int ReadTicks = 0);
-
+    int ReadTicks = 0,
+    ImmutableArray<ushort>? Timing = null);
 /// <summary>Where a track's bytes came from: gap information dumped with the image, synthesised, or both.</summary>
 public enum Provenance
 {
@@ -700,7 +700,8 @@ public sealed class DiskMedia
                     {
                         Flags = block.Flags | old.Flags,
                         ByteTicks = old.ByteTicks,
-                        ReadTicks = old.ReadTicks
+                        ReadTicks = old.ReadTicks,
+                        Timing = old.Timing
                     };
                     break;
                 }
@@ -742,9 +743,10 @@ public sealed class DiskMedia
             result.Add(written
                 ? block with
                 {
-                    Flags = block.Flags & ~(BlockFlags.Fuzzy | BlockFlags.Rnf | BlockFlags.CrcError),
+                    Flags = block.Flags & ~(BlockFlags.Fuzzy | BlockFlags.Rnf | BlockFlags.CrcError | BlockFlags.VariableTime),
                     ByteTicks = DiskLayout.ByteTicks,
-                    ReadTicks = 0
+                    ReadTicks = 0,
+                    Timing = null
                 }
                 : block);
         }

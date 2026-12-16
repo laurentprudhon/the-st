@@ -483,6 +483,25 @@ public sealed class DiskDrive : IDiskDrive
         return 0;
     }
 
+    public ushort[]? SectorTiming(int dataMark)
+    {
+        var map = CurrentTrack();
+        if (map is null)
+        {
+            return null;
+        }
+
+        foreach (var block in map.Blocks)
+        {
+            if (block.Kind == BlockKind.Data && block.Start == dataMark)
+            {
+                return block.Timing is { Length: > 0 } timing ? timing.ToArray() : null;
+            }
+        }
+
+        return null;
+    }
+
     /// <summary>The quality flags on the block containing this track offset, or None outside any block.</summary>
     public BlockFlags FlagsAt(int offset)
     {

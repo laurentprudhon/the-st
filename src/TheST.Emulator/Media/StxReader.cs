@@ -33,10 +33,14 @@ namespace TheST.Emulator.Media;
 /// </para>
 ///
 /// <para>
-/// <b><c>ReadTime</c></b> — the whole-sector time is applied to the data bytes of the sector it
-/// names (#338, lifting the 2026-11-29 ruling after Xenon II's CopyLock measured it; Steem SSE
-/// <c>disk_stx.cpp:124-125</c> and Hatari <c>stx.c:1634-1693</c> both apply it). The revision-2
-/// per-16-byte table is still declared in the provenance row and not applied.
+/// <b><c>ReadTime</c> and the revision-2 table</b> — the whole-sector time is applied to the data
+/// bytes of the sector it names (#338, lifting the 2026-11-29 ruling after Xenon II's CopyLock
+/// measured it; Steem SSE <c>disk_stx.cpp:124-125</c> and Hatari <c>stx.c:1634-1693</c> both apply
+/// it). The revision-2 per-16-byte table is parsed at the record's end (after the track image and
+/// the sector payloads, <c>stx.c:1152-1190</c>), attached to the matched data block
+/// (<see cref="Block.Timing"/>, <see cref="BlockFlags.VariableTime"/>) and applied by the FDC clock
+/// with Hatari's formula (<c>stx.c:1664-1684</c>; owner ruling 2026-12-16, #360). Revision 0 (and
+/// any non-2 revision) uses Hatari's fixed <c>TimingDataDefault</c> table.
 /// </para>
 /// </summary>
 internal static class StxReader
@@ -54,6 +58,15 @@ internal static class StxReader
     const int SectorFlagRnf = 1 << 4;
     const int SectorFlagDeleted = 1 << 5;
     const int SectorFlagFuzzy = 1 << 7;
+
+    /// <summary>Hatari's <c>TimingDataDefault</c> (<c>stx.c:77-82</c>), for non-revision-2 files.</summary>
+    static readonly ushort[] DefaultTiming =
+    [
+        0x007f, 0x007f, 0x007f, 0x007f, 0x007f, 0x007f, 0x007f, 0x007f,
+        0x0085, 0x0085, 0x0085, 0x0085, 0x0085, 0x0085, 0x0085, 0x0085,
+        0x0079, 0x0079, 0x0079, 0x0079, 0x0079, 0x0079, 0x0079, 0x0079,
+        0x007f, 0x007f, 0x007f, 0x007f, 0x007f, 0x007f, 0x007f, 0x007f
+    ];
 
     /// <summary>One parsed sector descriptor, the six fields that decide a block's qualities.</summary>
     readonly record struct Descriptor(
@@ -125,6 +138,9 @@ internal static class StxReader
         public required long TrackData { get; init; }
 
         public required ImmutableArray<Descriptor> Sectors { get; init; }
+
+        /// <summary>Per-descriptor revision-2 timing table (raw file units), or null for a descriptor without one.</summary>
+        public required ushort[]?[] Timings { get; init; }
 
         public bool HasImage => (Flags & TrackFlagImage) != 0;
 
@@ -216,6 +232,10 @@ internal static class StxReader
             // fuzzyCount bytes sit between the track header and the 512-byte sectors.
             long fuzzyStart = at + descriptorBytes;
             long trackData = fuzzyStart + fuzzySize;
+            var sectorArray = sectors.ToImmutable();
+            var timings = ParseTimings(bytes, revision, flags, blockSize, recordStart, trackData,
+                imageSize: TrackImageSize(bytes, flags, trackData, recordStart + blockSize),
+                sectorArray);
 
             blocks.Add(new TrackBlock
             {
@@ -228,7 +248,8 @@ internal static class StxReader
                 FuzzyStart = fuzzyStart,
                 FuzzySize = (int)fuzzySize,
                 TrackData = trackData,
-                Sectors = sectors.MoveToImmutable()
+                Sectors = sectorArray,
+                Timings = timings
             });
 
             at = recordStart + blockSize;
@@ -319,7 +340,7 @@ internal static class StxReader
                 anyFuzzy = true;
             }
 
-            if (block.Sectors.Any(sector => sector.VariableTime))
+            if (block.Sectors.Any(sector => sector.VariableTime && sector.HasData))
             {
                 anyVariableTiming = true;
             }
@@ -367,7 +388,7 @@ internal static class StxReader
 
         if (anyVariableTiming)
         {
-            build.Flags.Add("timing: a revision-2 per-16-byte table is declared and not applied");
+            build.Flags.Add("timing: a revision-2 per-16-byte table is applied to the sector it names");
         }
 
         if (revision is not (0 or 2))
@@ -506,6 +527,7 @@ internal static class StxReader
         }
 
         blocks = AttachReadTicks(blocks, block.Sectors, length);
+        blocks = AttachTimings(blocks, block.Sectors, block.Timings, length);
 
         return new TrackMap(block.Track, block.Side, length, data.ToImmutableArray(), blocks, 0, mask);
     }
@@ -605,6 +627,7 @@ internal static class StxReader
         }
 
         blocks = AttachReadTicks(blocks, block.Sectors, map.Length);
+        blocks = AttachTimings(blocks, block.Sectors, block.Timings, map.Length);
 
         return map with { Blocks = blocks, Mask = mask };
     }
@@ -696,6 +719,57 @@ internal static class StxReader
         return annotated.ToImmutable();
     }
 
+    /// <summary>
+    /// Attach each descriptor's revision-2 timing table to the data block it names (the positional
+    /// #344 rule), and set <see cref="BlockFlags.VariableTime"/> on that block so a writer knows the
+    /// descriptor's bit 0 even when the table is absent.
+    /// </summary>
+    static ImmutableArray<Block> AttachTimings(
+        ImmutableArray<Block> blocks,
+        ImmutableArray<Descriptor> descriptors,
+        ushort[]?[] tables,
+        int length)
+    {
+        var attached = new Dictionary<int, ushort[]?>();
+        for (int index = 0; index < descriptors.Length; index++)
+        {
+            var descriptor = descriptors[index];
+            if (!descriptor.HasData || !descriptor.VariableTime || descriptor.IdSector <= 0)
+            {
+                continue;
+            }
+
+            if (DataBlockFor(blocks, descriptor, length) is { } block)
+            {
+                attached[block.Start] = index < tables.Length ? tables[index] : null;
+            }
+        }
+
+        if (attached.Count == 0)
+        {
+            return blocks;
+        }
+
+        var annotated = ImmutableArray.CreateBuilder<Block>(blocks.Length);
+        foreach (var block in blocks)
+        {
+            if (block.Kind == BlockKind.Data && attached.TryGetValue(block.Start, out var table))
+            {
+                annotated.Add(block with
+                {
+                    Flags = block.Flags | BlockFlags.VariableTime,
+                    Timing = table is { Length: > 0 } ? table.ToImmutableArray() : block.Timing
+                });
+            }
+            else
+            {
+                annotated.Add(block);
+            }
+        }
+
+        return annotated.ToImmutable();
+    }
+
     static byte[] PayloadOf(byte[] bytes, TrackBlock block, in Descriptor descriptor)
     {
         int size = Math.Min(descriptor.SectorSize, DiskLayout.DataBytes);
@@ -759,8 +833,148 @@ internal static class StxReader
         return any ? mask.ToImmutableArray() : null;
     }
 
-    static int U16(byte[] bytes, long at) => bytes[at] | (bytes[at + 1] << 8);
+    /// <summary>
+    /// The track image's byte size at the track-data start, or 0 when the block carries no image.
+    /// The 4-byte sync form stores the image size at <c>+2</c> (Hatari <c>STX_BuildStruct</c>,
+    /// <c>stx.c:1100-1114</c>).
+    /// </summary>
+    static int TrackImageSize(byte[] bytes, int flags, long trackData, long recordEnd)
+    {
+        if ((flags & TrackFlagImage) == 0)
+        {
+            return 0;
+        }
 
+        bool sync = (flags & TrackFlagImageSync) != 0;
+        long header = sync ? 4 : 2;
+        if (trackData + header > recordEnd)
+        {
+            return 0;
+        }
+
+        return U16(bytes, trackData + (sync ? 2 : 0));
+    }
+
+    /// <summary>
+    /// The optional timing record at the track's end (<c>hatari/src/floppies/stx.c:1152-1190</c>):
+    /// <c>max(trackData + max(DataOffset + SectorSize), afterImage)</c>, then for revision 2
+    /// <c>TimingFlags</c> (u16 LE), <c>TimingSize</c> (u16 LE, the whole record including its 4-byte
+    /// header) and, in descriptor order, two big-endian bytes per 16 data bytes for every descriptor
+    /// with data and the variable-time flag. Non-revision-2 files get Hatari's fixed
+    /// <see cref="DefaultTiming"/> table. Every read is bounded by the block's own record; a
+    /// truncated record is refused with its reason.
+    /// </summary>
+    static ushort[]?[] ParseTimings(
+        byte[] bytes,
+        int revision,
+        int flags,
+        long blockSize,
+        long recordStart,
+        long trackData,
+        int imageSize,
+        ImmutableArray<Descriptor> sectors)
+    {
+        var tables = new ushort[]?[sectors.Length];
+        bool any = false;
+        foreach (var descriptor in sectors)
+        {
+            if (descriptor.HasData && descriptor.VariableTime)
+            {
+                any = true;
+                break;
+            }
+        }
+
+        if (!any)
+        {
+            return tables;
+        }
+
+        if (revision != 2)
+        {
+            for (int index = 0; index < sectors.Length; index++)
+            {
+                var descriptor = sectors[index];
+                if (!descriptor.HasData || !descriptor.VariableTime)
+                {
+                    continue;
+                }
+
+                int entries = descriptor.SectorSize / 16;
+                var table = new ushort[entries];
+                for (int entry = 0; entry < entries; entry++)
+                {
+                    table[entry] = DefaultTiming[entry % DefaultTiming.Length];
+                }
+
+                tables[index] = table;
+            }
+
+            return tables;
+        }
+
+        long maxEnd = 0;
+        foreach (var descriptor in sectors)
+        {
+            if (descriptor.HasData)
+            {
+                maxEnd = Math.Max(maxEnd, descriptor.DataOffset + descriptor.SectorSize);
+            }
+        }
+
+        bool hasImage = (flags & TrackFlagImage) != 0;
+        int header = (flags & TrackFlagImageSync) != 0 ? 4 : 2;
+        long afterImage = hasImage ? trackData + header + imageSize : trackData;
+        long timingStart = Math.Max(trackData + maxEnd, afterImage);
+        long recordEnd = recordStart + blockSize;
+        if (timingStart + 4 > recordEnd)
+        {
+            throw new ImageLoadException(
+                $"Pasti: a track block's revision-2 timing record starts at {timingStart:N0}, past its own {blockSize:N0}-byte record");
+        }
+
+        int timingFlags = U16(bytes, timingStart);
+        _ = timingFlags;
+        int timingSize = U16(bytes, timingStart + 2);
+        long timingEnd = timingStart + timingSize;
+        if (timingSize < 4 || timingEnd > recordEnd)
+        {
+            throw new ImageLoadException(
+                $"Pasti: a track block's timing record declares {timingSize:N0} bytes and its record ends at {recordEnd:N0}");
+        }
+
+        long cursor = timingStart + 4;
+        for (int index = 0; index < sectors.Length; index++)
+        {
+            var descriptor = sectors[index];
+            if (!descriptor.HasData || !descriptor.VariableTime)
+            {
+                continue;
+            }
+
+            int entries = descriptor.SectorSize / 16;
+            int bytesNeeded = entries * 2;
+            if (cursor + bytesNeeded > timingEnd || cursor + bytesNeeded > recordEnd)
+            {
+                throw new ImageLoadException(
+                    $"Pasti: a track block's revision-2 timing table for sector {descriptor.IdSector} needs {bytesNeeded:N0} bytes and the record holds {Math.Max(0, timingEnd - cursor):N0}");
+            }
+
+            var table = new ushort[entries];
+            for (int entry = 0; entry < entries; entry++)
+            {
+                long at = cursor + (entry * 2);
+                table[entry] = (ushort)((bytes[at] << 8) | bytes[at + 1]);
+            }
+
+            tables[index] = table;
+            cursor += bytesNeeded;
+        }
+
+        return tables;
+    }
+
+    static int U16(byte[] bytes, long at) => bytes[at] | (bytes[at + 1] << 8);
     static long U32(byte[] bytes, long at) =>
         (uint)(bytes[at] | (bytes[at + 1] << 8) | (bytes[at + 2] << 16) | (bytes[at + 3] << 24));
 

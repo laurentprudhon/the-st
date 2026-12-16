@@ -68,7 +68,7 @@ public enum TimingSource
     /// <summary>The track's own cadence: 32 µs a byte on a 6 250-byte revolution.</summary>
     Nominal,
 
-    /// <summary>A <c>.stx</c> declares one and it is recorded, not applied (§7, ruled 2026-11-29).</summary>
+    /// <summary>A <c>.stx</c>'s <c>ReadTime</c> and/or revision-2 per-16-byte table, declared and applied (§7; #338, #360).</summary>
     Declared,
 
     /// <summary>A field the model applies — no container in v1 sets it; flux would.</summary>
@@ -124,7 +124,7 @@ public readonly record struct ImageGeometry(
 /// The six provenance flags of <c>design/disk-path.md</c> §6.1, one per load, and no seventh
 /// (<c>design/disk-loader.md</c> §5.6). They exist because a failed check on a synthesised track is
 /// a property of the file, not a bug: the gaps are a fiction, the FDC's status is arithmetic, the
-/// mask is the image's, the timing is declared and not applied, and a <c>.st</c>'s geometry is a
+/// mask is the image's, the timing a <c>.stx</c> declares is applied, and a <c>.st</c>'s geometry is a
 /// guess. <see cref="OriginalProvenance"/> is the catalogue's (#61) and arrives as unknown.
 /// </summary>
 public sealed record ImageProvenance(

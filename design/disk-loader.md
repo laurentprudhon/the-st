@@ -260,7 +260,7 @@ sector, size code, CRC), FDC flags, reserved. Then the fuzzy mask and the data r
 | ID's size code | `ID_Size` — 128/256/512/1024, and a non-standard value is carried, not masked |
 | FDC flags bits 7 (fuzzy), 5 (deleted), 4 (RNF), 3 (CRC) | `BlockFlags.Fuzzy` / `Deleted` / `Rnf` / `CrcError`, and the controller's status is `from-image` |
 | the fuzzy mask | `TrackMap.Mask` (§7) |
-| `ReadTime` and the revision-2 16-byte table | `ReadTime` is carried as `ReadTicks = ReadTime × 32` on the sector's data block and applied to its 512 data bytes; the revision-2 table is recorded as `timing: declared` and not applied (§7, #338) |
+| `ReadTime` and the revision-2 16-byte table | `ReadTime` is carried as `ReadTicks = ReadTime × 32` on the sector's data block; both it and the revision-2 table reach the drive and are applied to the sector's data bytes (§7; #338, #360) |
 | track number 82/83 | `MaxTrack`/`BeyondDocumentedDrive` (§3.2) |
 
 **Amended 2026-12-15 (#342, #343, #344):** the descriptor now reaches the controller, not only the map.
@@ -279,6 +279,25 @@ distinct by descriptor position: annotation, mask, `ReadTicks` and store sites s
 `DataBlockFor`/`IdBlockFor`, and the FDC reads the nearest matching ID ahead of the head. A sector-only
 track has one slot per sector number, so repeated descriptors there are refused (see §6). `check-stx` drives
 these fixtures through `Floppy`; the loader's `check-loader` rows remain green.
+
+**Amended 2026-12-16 (#360, owner ruling: "implement revision-2 timing now"):** the revision-2
+per-16-byte timing table is now **applied**, not recorded: the reader finds the timing record at
+`max(TrackData + max(DataOffset + SectorSize), afterImage)` (<c>stx.c:1152-1190</c>), requires
+revision 2, reads `TimingFlags` (u16 LE; real files carry 5) and `TimingSize` (u16 LE; the whole record
+including its 4-byte header), then two big-endian bytes per 16 data bytes for each descriptor with
+data and the `VariableTime` flag (bit 0) in descriptor order. Every read is bounded by the track
+block's own record — a truncated timing record is refused with its reason. Non-revision-2 files get
+Hatari's fixed `TimingDataDefault` (`stx.c:77-82`). The table reaches the matched data block
+(`Block.Timing`, `BlockFlags.VariableTime`; positional #344 lookup), survives `DiskMedia.Carry`
+through untouched blocks, and is cleared with `ReadTicks = 0` on a sector write. `IDiskDrive.SectorTiming`
+carries it to the controller; `Floppy` applies Hatari's formula (`stx.c:1664-1684`): per 16-byte block
+`T = value × 32 + 28` FDC cycles at 8 MHz (= 4 machine ticks a cycle), byte `k` takes
+`rint(T × (k + 1) / 16) − prev` cycles (`prev` reset per block), in precedence over whole-sector
+`ReadTime` and the track cadence; CRC bytes and the 24 µs completion keep the part clock. `StxWriter`
+emits the record (`TimingFlags = 5`, `TimingSize = 4 + tableBytes`, tables in descriptor order) after
+the track data, and a variable-time flag with no table gets a nominal `0x7f` row rather than a short
+record. Provenance `timing: declared` now means declared and applied; the old "declared and not
+applied" flag is gone.
 
 ### 5.5 `.stt` — STEEM's track container
 
@@ -342,12 +361,22 @@ is where the mix belongs — the media supplies bytes and a mask, the drive supp
 (the byte's read ordinal, the media version, the offset) so the machine stays deterministic and G1/G2 keep
 their meaning. `BlockFlags.Fuzzy` remains what the view colours.
 
-**Ruled** (owner, 2026-11-29: "*1*"): *Record it, do not apply it* — `.stx`'s `ReadTime` and its revision-2
-per-16-byte table are read into the provenance row as `timing: declared`, and the model's cadence stays the
-track's own.
+**Ruled** (owner, 2026-11-29: "*1*"): *Record it, do not apply it* — later amended for whole-sector
+`ReadTime` on 2026-12-14 (#338) and replaced for the revision-2 table on 2026-12-16 (#360).
 
-**Amended 2026-12-14 (#338):** the whole-sector `ReadTime` is now **applied**; only the revision-2
-per-16-byte table stays recorded and unapplied. Xenon II's CopyLock reads track 0 sectors 1 and 6 and checks
+**Amended 2026-12-16 (#360):** the owner ruled *"Fix lost fields, preserve simple tracks, and
+implement revision-2 timing now"* — the 2026-11-29 "record it, do not apply it" paragraph is replaced.
+The revision-2 per-16-byte table is **applied** with Hatari's formula (`floppies/stx.c:1664-1684`):
+per 16-byte block `T = value × 32 + 28` FDC cycles at 8 MHz (= machine ticks × 4), byte `k` takes
+`rint(T × (k + 1) / 16) − prev` cycles with `prev` reset per block; it takes precedence over the
+whole-sector `ReadTime` (#338) and the track cadence, while the two CRC bytes and the 24 µs completion
+keep the part clock. Steem SSE still ignores the table (`disk_stx.cpp:132`), so the model follows
+Hatari here; the provenance row's `timing: declared` now means **declared and applied** and there is
+no "not applied" flag. A sector write clears the written sector's table (like `ReadTicks = 0`),
+untouched blocks keep theirs through `DiskMedia.Carry`.
+
+**Amended 2026-12-14 (#338):** the whole-sector `ReadTime` is now **applied**; the revision-2 per-16-byte
+table was still recorded and unapplied until #360. Xenon II's CopyLock reads track 0 sectors 1 and 6 and checks
 that their read durations differ by at least two polls; the image declares 16 404 µs and 17 172 µs
 (`ReadTime × 32` ticks on each Data block), so equal cadence failed the check forever. The old evidence below
 was wrong about the oracles: the vendored Steem SSE applies whole-sector `ReadTime` in
@@ -358,14 +387,12 @@ stretches `DataByteInstant`, `TransferIndex`, DRQ and command end over the secto
 size code, not a fixed 512 since #343), while the two CRC
 bytes and the 24 µs completion stay on the part's own clock. A zero `ReadTime` keeps the track cadence.
 `check-loader` asserts the loader carries both shapes and `check-cadence` asserts a declared slow sector's
-span and bytes. The revision-2 table remains a flagged limitation that Hatari models and Steem does not; it
-waits for the next title that needs it.
+span and bytes. The revision-2 table remained a flagged limitation until #360.
 
 `read` The revision-2 table is parsed and recorded by both oracles' readers, and Hatari applies it per block
 of 16 bytes (`floppies/stx.c:1664-1684`: `Timing = timing * 32 + 28`, interpolated per byte), while Steem
-SSE applies only the whole-sector `ReadTime` in its sector path. Our model still applies the whole-sector
-value only. `derived` This within-sector-rate limitation is shared with Steem, and #127 can say "this title
-measures within-sector rate and we do not model it" instead of passing silently.
+SSE applies only the whole-sector `ReadTime` in its sector path. The model now applies both, following
+Hatari; Steem's silence on the table is a recorded divergence, not a limitation of the model.
 
 ## 8. The write-back store (the interface, not its policy)
 
@@ -430,7 +457,7 @@ the reader. Everything else the loader touches already exists: `DiskMedia`, `Tra
 |---|---|
 | a title in the validation ladder needs a sector format whose size matches §3.1's table ambiguously and the 500 KB rule picks the wrong reading | §3.1 — the table becomes a per-file choice with a host prompt |
 | an 880 KB `.st` plays differently on the 566-byte row than on the same game's `.stx` | §4 — the layout row, or the interleave |
-| a protection measures within-sector rate and the ladder requires it | §7 — the 16-byte table moves from `declared` to applied (a machine change) |
+| a protection measures within-sector rate and the ladder requires it | §7 — closed by #360 (2026-12-16): the revision-2 table is applied like Hatari; reopen only if a title measures a rate the table cannot express |
 | a fuzzy-sector title reads identically five times, i.e. the mixer is not mixing | §7 — the mask's home, or the drive's read |
 | a `.stx` with a track image but no sector descriptors is met | §5.4 — the layout for a track whose sectors are unnamed |
 | a `.dim` with `used sectors` appears in the ladder | §6 — the refusal becomes a FAT walk |
