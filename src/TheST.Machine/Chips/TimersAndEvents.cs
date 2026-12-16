@@ -886,10 +886,13 @@ public sealed class TimersAndEvents : Chip, IGpipPins
     static int CountFromData(byte data) => data == 0 ? 256 : data;
 
     /// <summary>
-    /// Whether a timer control field selects event-count mode. Both oracles treat exact 8 as event
-    /// count and fold 9–15 into delay mode (#367 narrows this predicate to the exact value).
+    /// Whether a timer control field selects event-count mode: exact 8 only. Both oracles model only
+    /// exactly 0x08 as event count and fold the pulse-width controls 9–15 into delay mode using the
+    /// low three bits as the divider (Hatari MFP_StartTimer_AB clears bit 3 when TimerControl &gt; 8;
+    /// Steem masks the field with MFP_TIMER_DELAY_MASK = 7); true pulse-width measurement remains
+    /// not modelled (design §10.7).
     /// </summary>
-    static bool IsEventField(int field) => (field & 0x08) != 0;
+    static bool IsEventField(int field) => field == 0x08;
 
     /// <summary>The prescaler divider for a delay-mode control field: the three low bits, 0 stopped.</summary>
     static int DelayDivider(int field) => field == 0 ? 0 : Divider(field & 0x07);
