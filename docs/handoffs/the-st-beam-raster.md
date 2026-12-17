@@ -2,7 +2,7 @@
 
 > **READY — 2026-12-16.** Design landed: **`design/beam-raster.md`** (the spec; owner's rulings recorded in
 > its §1). Tickets cut: **#403** parent → **#404** (GSTMCU live raster), **#405** (Shifter plane latch and
-> pixel pipeline), **#406** (beam canvas and field snapshot), **#407** (Emulator monitor faces), **#408**
+> pixel pipeline), **#406** (the simulated tube — the machine's output — and the beam-field debug capture), **#407** (Emulator hosts the tube picture), **#408**
 > (witnesses, gate, boot folds, docs). This is the single brief to implement **and test** the whole
 > accurate model in one campaign. **The whole ladder is built at once** (the owner's ruling): there is no
 > next-line slice, no deferral of the stopped Shifter or the mismatched planes.
@@ -103,18 +103,24 @@ budget is measured in Release.
    4-LOAD + 16-pixel-clock reload, cross-line carry, reload-miss (16-px palette-0 artefact); palette read
    at each emitted pixel's tick; border = palette 0 (black in mono); BLANK cells = 0; mismatch plane/timing
    is the ordinary case (hidden 400-line colour mode renders).
-3. **Beam canvas (T3):** `BeamField`/`BeamLine` (design §6): per tick one `ushort` 0RGB on the pins, lines
-   swept from wrap to wrap, sealed at VSYNC, two preallocated arenas swapped (no copy in the machine).
-   `Window` (DE-high spans) and `Modes` (plane-mode spans, coalesced, tiling `[0, Ticks)`) are **lists** —
-   both can change inside a line; there is no per-line mode value (the cells are resolved, so a mid-line
-   change shows as a run-width change at its tick). Replaces `_colour/_mono/_frame/_monoFrame`, the
-   `Raster` buffer switch, the journal/pending hold and the last-group commit. Sound's block origin = field
-   `FirstTick`.
-4. **Emulator faces (T4):** colour face 1024×758 (2 ticks/column, 216×160 mm) and mono face 896×555
-   (1 tick/column, 210×130 mm); projection = vertical by time within the field, horizontal by tick within
-   the monitor's reference sweep, out-of-line ticks = 0; `OutOfRange` flag; the snapshot carries the face
-   + block. `FrameSnapshotProjection.Of` no longer copies a shape-dependent picture; `Coherent`/`Picture
-   == null` goes.
+3. **The simulated tube (T3, design §6) — the machine's display output.** A tube device in
+   `TheST.Machine`, chosen by the `Monitor` start-up input: colour face 1024×758 (2 ticks/column,
+   216×160 mm) or mono face 896×555 (1 tick/column, 210×130 mm). During a field it keeps its sweep buffer
+   (per line `Ticks`, `StartTick`, per-tick 0RGB cells, `Window` DE spans, `Modes` plane-mode spans —
+   lists, both can change inside a line) and at the VSYNC wrap projects it into the face: vertical by
+   time within the field, horizontal by tick within the tube's reference sweep (2048 / 896), cells past a
+   line's ticks black; `OutOfRange` flag; it commits a `TubePicture` (Width, Height, 0RGB Pixels,
+   FirstTick, Fields, OutOfRange) — always the same rectangle. The **beam field** (`BeamField`/`BeamLine`,
+   design §7) is a **debug artifact**: `Video.CaptureBeam` off by default, copies the sealed field out for
+   `check-beam`/the teaching instrument; the tube and the host never depend on it. Replaces
+   `_colour/_mono/_frame/_monoFrame`, the `Raster` buffer switch, the journal/pending hold and the
+   last-group commit. Sound's block origin = the picture's `FirstTick`.
+4. **The Emulator hosts the tube picture (T4, design §6.5):** `FrameSnapshot` = the committed tube picture
+   (view types: Width, Height, Pixels, FirstTick, OutOfRange, Fields) + the sound block; **no monitor
+   model and no projection in the Emulator** — `FrameRaster`/`FrameMonitor`/`Coherent` and the 840×284 /
+   736×501 constants go. `FrameSnapshotProjection.Of` just copies the machine's committed picture;
+   `ScreenGeometry`, `Seam/Projections`, `PointerScale` (live plane latch as today) and `check-view` /
+   `check-geometry` re-based.
 
 ## §3 — the order, and how to work it
 
@@ -127,8 +133,8 @@ session of its own, this brief still sequences it.
 |---|---|---|---|
 | 1 | **#404** T1 | `Chips/SystemControlUnit.cs` (+ its surface partial), raster tests, fetch/address timing | the five oracle rows' CPU-visible sides; `scn.reset.timing` → **263**; 50→60 stay = 263 lines; switch-over-263-and-back = 313 with `DE` high to 308; no assertion |
 | 2 | **#405** T2 | `Chips/Video.cs` (plane latch, readback, IR/RR, palette at pixel, mode 3 stop) | `scn.mode8261.shifter`; `$FF8261=2` paints mono in colour timing; hidden 400-line colour; 8-cycle mode-3 stop shifts rows 4 px; readback cells differ; palette write lands on its pixel |
-| 3 | **#406** T3 | `Chips/Video.cs` + new beam types; `Chips/Sound.cs` origin | PAL 313/641 024, 60 Hz 263/534 416, hi-res 501/448 896; `Signal.Length == DurationTicks`; tiling; no per-tick allocation; digest unchanged |
-| 4 | **#407** T4 | `TheST.Emulator/View/FrameSnapshot.cs`, `Host/ScreenGeometry.cs`, `Seam/Projections.cs`, `check-view` | 313- and 263-line fields → same 1024×758 face; 501-line → 896×555; overscan paints in border columns; low-res pixel = 2 columns; `OutOfRange` set/clear |
+| 3 | **#406** T3 | `Chips/Video.cs` + the tube device and beam types; `Chips/Sound.cs` origin | tube picture always 1024×758 colour / 896×555 mono; 263- and 313-line fields → the same face; a 501-line field the mono face; low-res pixel = 2 columns; `OutOfRange` set/clear; sweep invariants (`Signal.Length == Ticks`, tiling, `Window`/`Modes` spans, mid-line mode write → two spans + run-width change); 313/641 024, 263/534 416, 501/448 896; capture off by default; no per-tick allocation; digest unchanged |
+| 4 | **#407** T4 | `TheST.Emulator/View/FrameSnapshot.cs`, `Host/ScreenGeometry.cs`, `Seam/Projections.cs`, `check-view` | `FrameSnapshot` = the committed tube picture + block; no monitor model/projection in the Emulator; 313- and 263-line fields → the same 1024×758 picture; 501-line → 896×555; `OutOfRange` carried; `check-view`, `check-geometry` green |
 | 5 | **#408** T5 | all checks, `check-beam`, TSV note, docs | `check-beam` (design §8.2), gate green, boot fold blessed if moved |
 
 **§4 — the witnesses to build and re-base**
@@ -140,7 +146,7 @@ session of its own, this brief still sequences it.
 - Re-base the existing checks that the accurate table moves: `check-video`, `check-counters`,
   `check-palette`, `check-picture`, `check-geometry`, `check-view`, `check-scu-trace`, `check-mfp-trace`,
   `check-io-widths`, `check-video-oracles`, G5/G6/G8. Every re-based number names its cause in the check's
-  comment (window offset, field count, per-tick canvas, face).
+  comment (window offset, field count, per-tick sweep, tube picture).
 - Boot folds: run them; if the blessed fold moves (likely from reset-mismatch or the window offset), post
   **both** pairs (old/new) for the owner's blessing before landing; do not edit `EXPECT_DIGEST`/`EXPECT_STREAM`
   without the blessing.
@@ -165,13 +171,13 @@ session of its own, this brief still sequences it.
 
 One docs commit (design + this brief + the `video.md` supersession note) and the implementation commits
 on `main` (owner's convention: push to `main`, no PRs); each commit names its ticket. At the end: comment
-#403 with the closing state (checks, face numbers, gate, boot fold pairs, what moved), close #404–#408 and
+#403 with the closing state (checks, tube picture numbers, gate, boot fold pairs, what moved), close #404–#408 and
 #403, comment #392 and #301 that the beam raster landed (they are the design and the deferral it
 delivers), and run `scripts/validate.sh` once from the tip (Debug) as the final gate.
 
 ## Reading list (short)
 
-1. `design/beam-raster.md` — **the spec** (tables §4.2–§4.3, contract §6, faces §7, witnesses §8).
+1. `design/beam-raster.md` — **the spec** (tables §4.2–§4.3, the tube §6, the beam-field debug capture §7, witnesses §8).
 2. `research/gst-shifter-implementation.md` §3.3–§3.6, §4.1 — IR/RR, reload, pixel clock, palette, latency.
 3. `research/gstmcu-silicon-implementation.md` §5.2–§5.3, §5.7 — slots, line/frame, reset.
 4. `design/video.md` §3–§6, §10.4 and `design/system-control-unit.md` §18–§19 — what this replaces.
