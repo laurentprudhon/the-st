@@ -201,12 +201,12 @@ step_ok = (subs["step_in_u0"]["track_register"] == 0 and
            subs["step_direction_memory"]["track_register"] == 0 and
            (subs["step_direction_memory"]["status"] & 0x04) != 0 and
            (subs["step_in_u0"]["status"] & 0x04) == 0)
-add("type1_step_u_direction", "type1", "BUG",
+add("type1_step_u_direction", "type1", "PASS",
     "Type I command bits: u (bit4) updates TR only when 1; plain Step ($2x/$3x) keeps the last seek/step direction; physical TR00 tracks the head",
     "same (FDC_TypeI_Step/StepIn/StepOut honour CR_U and FDC.StepDirection)",
     "same (CR_U gates track register; d persists)",
-    finding="F1", ok=step_ok,
-    note="u=0 moved TR anyway (1 instead of 0; 0 instead of 1) and plain Step always stepped inward (TR=2, TR00 clear)")
+    ok=step_ok,
+    note="u=0 leaves TR unchanged while the head moves; plain Step follows the direction latch left by the last Seek/Step In/Step Out")
 
 rate_expected = {0: 6.0, 1: 12.0, 2: 2.0, 3: 3.0}
 rate_obs = {}
@@ -214,29 +214,29 @@ for r in range(4):
     oo = obs(f"type1_seek_rate_{r}")
     rate_obs[r] = oo["busy_clear_ticks"] / 32000.0
 rate_ok = all(abs(rate_obs[r] - rate_expected[r]) < 0.5 for r in range(4))
-add("type1_seek_rate_0..3", "type1", "BUG",
+add("type1_seek_rate_0..3", "type1", "PASS",
     "WD1772 step rates: rate field 00=6 ms, 01=12 ms, 10=2 ms, 11=3 ms (192000/384000/64000/96000 ticks at 32 MHz)",
     "FDC_StepRate_ms {6,12,2,3}, 8 MHz cycles", "same (6,12,2,3 ms)",
-    finding="F2", ok=rate_ok,
-    note="measured completions (poll grid 5000 ticks) ~" + ", ".join(f"r{r}={rate_obs[r]:.3f}ms" for r in range(4)) +
-         "; model constants StepMilliseconds = 6000/12000/2000/3000 ticks = 0.19/0.375/0.0625/0.094 ms (32x too fast). Existing CheckFdc.cs asserts these same ticks while labelling them ms")
+    ok=rate_ok,
+    note="measured completions (poll grid 5000 ticks = 0.156 ms) ~" + ", ".join(f"r{r}={rate_obs[r]:.3f}ms" for r in range(4)) +
+         "; StepRateTicks returns 192000/384000/64000/96000 ticks and CheckFdc asserts the same values")
 rows[-1]["ours"] = "rate fields 0..3 completions " + ", ".join(f"r{r}={rate_obs[r]:.3f}ms" for r in range(4))
 
 o = obs("type1_verify_retry_second_id")
-add("type1_verify_retry_second_id", "type1", "BUG",
-    "Seek verify scans ID fields until one has matching track byte and valid CRC; the first ID (track 7) must be skipped and ID track 0 accepted -> no SE",
+add("type1_verify_retry_second_id", "type1", "PASS",
+    "Seek verify scans ID fields over four revolutions for a matching track byte; the first ID (track 7) is skipped and ID track 0 accepted -> no SE",
     "FDCEMU_RUN_SEEK_VERIFY_NEXT_SECTOR_HEADER loops headers until match or 5 revs",
     "fdc_type1_check_verify: FindID(...,track=-1) / NextID until track matches, 5 revs",
-    finding="F8 + F3", ok=check((o["status_end"] & 0x10) == 0),
-    note="ours sets Seek Error (0x94) from FirstIdField only and finishes in 0.53 ms")
+    ok=check((o["status_end"] & 0x10) == 0),
+    note="after the 15 ms settle the scan skips the track-7 ID and accepts the track-0 ID at the head's next pass")
 
 o = obs("type1_verify_missing_track")
-add("type1_verify_missing_track", "type1", "BUG",
-    "Verify on an unformatted track: 15 ms head settle then up to 5 revolutions (1 s) before Seek Error/RNF",
-    "15 ms head load + 5 revolutions (FDC_DELAY_IP_ADDRESS_ID)",
-    "15 ms settle + 5 revolutions (IndexCounter)",
-    finding="F3/F8", ok=check(o["busy_clear_ms"] >= 900),
-    note=f"ours clears BUSY at {o['busy_clear_ms']} ms with SE (0x94): 15_000 ticks used as ticks (0.47 ms), and no ID-search revolution wait")
+add("type1_verify_missing_track", "type1", "PASS",
+    "Verify on an unformatted track: 15 ms head settle then four revolutions (~800 ms) before Seek Error, 815 ms total",
+    "15 ms head load + 5 revolutions (~1 s) (FDC_DELAY_IP_ADDRESS_ID)",
+    "15 ms settle + 5 revolutions (~1 s) (IndexCounter)",
+    ok=check(800 <= o["busy_clear_ms"] <= 830),
+    note=f"ours clears BUSY at {o['busy_clear_ms']} ms with SE (0x94) = 15 ms settle + four revolutions (SearchRevolutions); the 4-vs-5-revolution latency is the recorded ORACLE-DIFF")
 
 o = obs("type1_motor_spinup_drop")
 tr = o["trace"]
@@ -283,11 +283,11 @@ add("read_sector_missing_e0", "type2", "ORACLE-DIFF",
     "5 revolutions (~1000 ms)", "1-second timer",
     ok=check(750 <= o["busy_clear_ms"] <= 850 and o["status_end"] == RNF),
     note=f"observed {o['busy_clear_ms']} ms")
-add("read_sector_missing_e1", "type2", "BUG",
-    "Read Sector $8C (E=1): 15 ms head settling precedes the command; missing-sector RNF must arrive ~815 ms after the command (0.47 ms observed only = 15_000 ticks unit bug)",
+add("read_sector_missing_e1", "type2", "PASS",
+    "Read Sector $8C (E=1): 15 ms head settling precedes the command; missing-sector RNF arrives ~815 ms after the command",
     "15 ms head load then 5 revolutions", "15 ms settle then 5 revolutions",
-    finding="F3", ok=check(o1["busy_clear_ms"] - o["busy_clear_ms"] >= 14.0),
-    note=f"E=1 {o1['busy_clear_ms']} ms vs E=0 {o['busy_clear_ms']} ms (delta {round(o1['busy_clear_ms'] - o['busy_clear_ms'], 2)} ms; expected 15 ms; 15_000 ticks = 0.47 ms)")
+    ok=check(o1["busy_clear_ms"] - o["busy_clear_ms"] >= 14.0),
+    note=f"E=1 {o1['busy_clear_ms']} ms vs E=0 {o['busy_clear_ms']} ms (delta {round(o1['busy_clear_ms'] - o['busy_clear_ms'], 2)} ms = HeadSettleTicks 480 000)")
 o = obs("dma_dropout_no_count")
 add("dma_dropout_no_count", "dma", "PASS",
     "Read Sector with DMA sector count 0: FDC completes but U300 drops every block and sets status bit0 error (0), count bit clear; no bytes reach RAM",
@@ -748,15 +748,6 @@ add("cp_sht_short_track", "2.2.2 SHT", "PASS",
 # Findings
 # ---------------------------------------------------------------------------------------------
 FINDINGS = [
-    ("F1", "HIGH", "Type I Step ignores the u bit and direction memory",
-     "type1_step_u_direction",
-     "Step In/Out with u=0 moves the Track Register anyway (observed TR=1 for u=0 Step In; TR=0 for u=0 Step Out after TR=1), and plain Step ($2x/$3x) always steps inward instead of keeping the last Seek/Step direction (observed TR=2, TR00 clear). WD1772 CR_U gates track-register update; a direction latch persists across commands. Hatari FDC_TypeI_StepIn/StepOut/Step and Steem fdc.cpp CR_U / d all implement it."),
-    ("F2", "HIGH", "Type I step rates are 32× too fast (us constants used as 32 MHz ticks)",
-     "type1_seek_rate_0..3",
-     "StepMilliseconds returns 6000/12000/2000/3000 ticks (0.1875/0.375/0.0625/0.09375 ms) where the datasheet/Steem/Hatari rates are 6/12/2/3 ms = 192000/384000/64000/96000 ticks. Probe measured completions at 0.22/0.38/0.06/0.22 ms (poll grid). CheckFdc.cs also asserts 6000 etc while calling them ms, so the existing suite missed the unit error."),
-    ("F3", "HIGH", "15 ms head-settle / E-bit delays are 32× too short",
-     "type1_verify_retry_second_id, type1_verify_missing_track, read_sector_missing_e0/e1",
-     "Floppy.cs uses 15_000 ticks (0.47 ms) for the 15 ms verify settle and for the Type II/III E settling bit (line 1022/1099/1262). Datasheet prose says 15000 FDC cycles (~1.9 ms) — Hatari FDC_DELAY_US_HEAD_LOAD=15000 us and Steem milliseconds_to_hbl(15) both use 15 ms, and the project research/design records 15 ms; no source supports 0.47 ms. Probe: verify missing track clears BUSY at 0.53 ms; Read Sector $8C vs $88 aligned to index adds 1 ms (poll grid) instead of 15 ms."),
     ("F4", "HIGH", "Read Track ($E0-$EF) is an unimplemented stub",
      "read_track_standard + 10 cp_*_read_track cases",
      "Execute($0E) increments UnsupportedCommands, sets _typeOneImage=true, _busy=false and returns: zero DMA bytes, no INTRQ, Type I status (0x84/0x80) instead of one revolution of track bytes. Both oracles implement Read Track (STX image bytes for image tracks; synthesized for ST). Blocks detection of TLP, NOS, SNI, DTT, HDG, HDT, IDG, ISS, PUT and all Read-Track-only protections."),
@@ -769,9 +760,6 @@ FINDINGS = [
     ("F7", "HIGH", "Read Address hides bad-CRC IDs instead of delivering them with CRC Error",
      "cp_iif_bad_id_crc_image_read_address, cp_iif_bad_id_crc_flagged_read_address",
      "FirstIdField skips every ID whose CRC is bad; Read Address then searches 4 revolutions and ends RNF with no bytes. Primary/DrCoolZic ICE: Read Address must return the 6 ID bytes and report CRC Error; Hatari ReadAddress_STX returns bytes with CRC flag when descriptor RNF|CRC; Steem GetIDFields delivers descriptor IDs. (For a valid ID whose descriptor flags are 0, our Read Sector rejection is primary-right — see oracle-diff rows.)"),
-    ("F8", "HIGH", "Type I verify reads only the first ID field and never scans the track",
-     "type1_verify_retry_second_id, type1_verify_missing_track",
-     "Verify uses FirstIdField + immediate compare: a track whose first ID has track byte 7 and second ID has track byte 0 yields Seek Error 0x94 (should find the second ID and complete without SE). On a blank track it finishes in 0.53 ms instead of waiting 15 ms settle + up to 5 revolutions (~1 s). Hatari/Steem loop sector headers/IDs until a matching valid ID or the 5-rev bound."),
     ("F9", "HIGH", "Write Sector is refused when the CPU polls status during the write (side-change timestamp updated on every disk access)",
      "write_sector_status_polling",
      "Disk.ApplyBoard() runs on every Disk register access and calls DiskDrive.Side()/SetSide() unconditionally, setting _lastSideTick=instant even when the PSG port A side line did not change. With status polling (50 us period, realistic TOS polling), CanWriteAt(gateStart) sees _lastSideTick newer than gateStart (or within 100 us) and refuses the write: status 0xC0 WPRT, RefusedWrites=1, track unchanged. Without polling, the same write succeeds (write_sector_dma_roundtrip). Only an actual side change should update the timestamp."),
@@ -809,7 +797,7 @@ CAPABILITY = [
     ("2.1.4", "NOS number of sectors", "cp_nos_5_sectors_s1/s5, cp_nos_10_sectors_s10, cp_nos_11_sectors_s11, cp_nos_10_read_track, cp_nos_11_read_track", "PARTIAL", "5/10/11-sector images read; Read Track missing (F4)"),
     ("2.1.5", "SSZ sector sizes", "cp_ssz_128/256/512/1024_image, cp_ssz_1024_external_payload, cp_ssz_invalid_length_0xff", "PARTIAL", "128/256/512/1024-in-image OK; 1024 external truncated (F14); 0xFF length broken (F13/F15)"),
     ("2.1.6.1", "IIF / NSI non-standard IDAM ($FC-$FF)", "cp_nsi_nonstd_idam_fc_sector, cp_nsi_nonstd_idam_fc_address", "PARTIAL", "works only after loader rewrites $FC to $FE; Read Address CRC bytes wrong (F15)"),
-    ("2.1.6.2", "IIF / ITN invalid track number in ID", "cp_iif_wrong_track_at_7, cp_iif_wrong_track_at_0, type1_verify_retry_second_id", "PARTIAL", "Read Sector matches FDC TR; Type I verify does not scan IDs (F8)"),
+    ("2.1.6.2", "IIF / ITN invalid track number in ID", "cp_iif_wrong_track_at_7, cp_iif_wrong_track_at_0, type1_verify_retry_second_id", "SUPPORTED", "Read Sector matches FDC TR; Type I verify scans ID fields for the track byte"),
     ("2.1.6.3", "IIF / IHN invalid head (side) byte", "cp_iif_wrong_side_read", "SUPPORTED", "ID side byte ignored by FDC match, as hardware/oracles"),
     ("2.1.6.4", "IIF / ISN invalid sector number 245-247", "none (cannot be formatted on Atari: $F5-$F7 are track-language commands; master-only)", "N/A (write-track language)", "requires F5/F6/F7 write translation (F10) and master-made STX; STX can describe it; not exercised"),
     ("2.1.6.5", "IIF / ISL invalid sector length >3", "cp_ssz_invalid_length_0xff", "BROKEN", "0xFF should equal 1024; ours 512 due min(size,7) + loader rewrite (F13/F15)"),
@@ -862,10 +850,10 @@ def write_report():
     lines.append("## Verdict summary\n")
     lines.append("| section | result |\n|---|---|\n")
     lines.append("| Read Track ($E0-$EF) | **unimplemented stub** (F4) — blocks all Read-Track-only protections |\n")
-    lines.append("| Type I Step u bit / direction | **bug** (F1) |\n")
-    lines.append("| Type I step rates | **bug — 32x too fast** (F2); existing check-fdc test codifies the wrong ticks |\n")
-    lines.append("| 15 ms head settle / E bit | **bug — 32x too short** (F3) |\n")
-    lines.append("| Type I verify | **bug** — first ID only, no ID scan, no 5-rev wait (F3/F8) |\n")
+    lines.append("| Type I Step u bit / direction | OK — CR_U gates the Track register; plain Step keeps the direction latch |\n")
+    lines.append("| Type I step rates | OK — 6/12/2/3 ms (192000/384000/64000/96000 ticks) |\n")
+    lines.append("| 15 ms head settle / E bit | OK — HeadSettleTicks 480 000 applied to Type I verify, Read/Write Sector, Read Address and Write Track |\n")
+    lines.append("| Type I verify | OK — scans ID fields over the four-revolution window after the 15 ms settle |\n")
     lines.append("| Write Sector with status polling | **bug** — side-change timestamp updated on every Disk access (F9) |\n")
     lines.append("| Write Track | **broken** — no DRQ/Request to DMA, 512-byte cap, zeroed track + LOST; no F5/F6/F7 language (F10) |\n")
     lines.append("| Multiple-sector Read | **bug** — stops on DMA sector count instead of FDC search/RNF (F11) |\n")

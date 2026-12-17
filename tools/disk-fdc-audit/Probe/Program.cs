@@ -290,7 +290,7 @@ internal static class Program
         {
             var b = new Bench(DiskMedia.Formatted(), warm: true);
             long t = b.Now;
-            b.FdcWrite(t, 0, 0x48); t += 20_000;
+            b.FdcWrite(t, 0, 0x48); t += 250_000;
             int tr = b.FdcRead(t, 1); t += 3_000;
             int st = b.StatusRead(t);
             b.Run();
@@ -306,8 +306,8 @@ internal static class Program
         {
             var b = new Bench(DiskMedia.Formatted(), warm: true);
             long t = b.Now;
-            b.FdcWrite(t, 0, 0x58); t += 20_000;   // Step In, u=1
-            b.FdcWrite(t, 0, 0x68); t += 20_000;   // Step Out, u=0
+            b.FdcWrite(t, 0, 0x58); t += 250_000;   // Step In, u=1
+            b.FdcWrite(t, 0, 0x68); t += 250_000;   // Step Out, u=0
             int tr = b.FdcRead(t, 1); t += 3_000;
             int st = b.StatusRead(t);
             b.Run();
@@ -323,10 +323,10 @@ internal static class Program
         {
             var b = new Bench(DiskMedia.Formatted(), warm: true);
             long t = b.Now;
-            b.FdcWrite(t, 0, 0x58); t += 20_000;   // Step In -> track 1
-            b.FdcWrite(t, 0, 0x58); t += 20_000;   // Step In -> track 2
-            b.FdcWrite(t, 0, 0x78); t += 20_000;   // Step Out, u=1 -> track 1
-            b.FdcWrite(t, 0, 0x38); t += 20_000;   // plain Step, u=1, must continue out -> track 0
+            b.FdcWrite(t, 0, 0x58); t += 250_000;   // Step In -> track 1
+            b.FdcWrite(t, 0, 0x58); t += 250_000;   // Step In -> track 2
+            b.FdcWrite(t, 0, 0x78); t += 250_000;   // Step Out, u=1 -> track 1
+            b.FdcWrite(t, 0, 0x38); t += 250_000;   // plain Step, u=1, must continue out -> track 0
             int tr = b.FdcRead(t, 1); t += 3_000;
             int st = b.StatusRead(t);
             b.Run();
@@ -346,7 +346,7 @@ internal static class Program
         int rateField = s.Int("rate", 0);
         var b = new Bench(DiskMedia.Formatted(), warm: true);
         long t = b.Now;
-        b.FdcWrite(t, 0, 0x5A); t += 30_000;       // Step In u=1 h=1 rate 2 (2 ms) -> track 1
+        b.FdcWrite(t, 0, 0x5A); t += 100_000;      // Step In u=1 h=1 rate 2 (2 ms) -> track 1
         b.FdcWrite(t, 3, 0x00); t += 2_000;        // data register = 0
         long cmd = t + 4_000;
         b.FdcWrite(cmd, 0, (byte)(0x18 | rateField)); // Seek h=1 v=0, rate field

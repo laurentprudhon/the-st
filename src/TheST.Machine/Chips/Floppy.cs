@@ -82,6 +82,9 @@ public sealed class Floppy : Chip
     /// <summary>The datasheet's search window: a sector not found in four revolutions is RNF.</summary>
     public const int SearchRevolutions = 4;
 
+    /// <summary>The datasheet's 15 ms head settle (Type I <c>v</c>, Type II/III <c>E</c>): 15 ms × 32 MHz.</summary>
+    public const long HeadSettleTicks = 15L * 32_000;
+
     /// <summary>After a register is written the same register answers stale for 16 µs (MFM) / 32 µs (FM).</summary>
     public const long ReaccessMfmTicks = 512;
 
@@ -132,6 +135,7 @@ public sealed class Floppy : Chip
     byte _result;                       // the datasheet's result nibble: RNF / seek error / CRC / type
     bool _aborted;
     long _forceInterruptAt = long.MinValue;
+    bool _directionOutwards = true;     // the datasheet's step-direction latch (Step memory)
 
     // ---- the motor ---------------------------------------------------------------------------
     bool _motor;
@@ -948,7 +952,7 @@ public sealed class Floppy : Chip
     async SimTask TypeOne(ushort command, long at)
     {
         int operation = command >> 4;
-        int rate = StepMilliseconds(command & 3);
+        long rate = StepRateTicks(command & 3);
         bool verify = (command & 0x04) != 0;
         bool keepMotor = (command & 0x08) != 0;
 
@@ -971,9 +975,40 @@ public sealed class Floppy : Chip
         // Which way, and how many pulses. The Track register is the chip's copy of the head's
         // position; Seek's destination is the *data* register, which is why the datasheet's own
         // worked sequence writes DR before SEEK, and Step In/Out move one track the register's way.
-        bool outwards = operation == 0x00                                 // Restore recalibrates to the sensor
-            || operation >= 0x06                                          // Step Out
-            || (operation == 0x01 && _register[DataRegister] < _register[1]);
+        // Plain Step ($2x/$3x) keeps the direction latch the last Seek/Restore/Step In/Step Out set;
+        // CR_U (bit 4) gates the Track register update on the three step commands.
+        bool u = (operation & 0x01) != 0;
+        bool outwards;
+        switch (operation)
+        {
+            case 0x00:                                    // Restore recalibrates to the sensor
+                outwards = true;
+                _directionOutwards = true;
+                break;
+
+            case 0x01:                                    // Seek: DR is the destination
+                outwards = _register[DataRegister] < _register[1];
+                _directionOutwards = outwards;
+                break;
+
+            case 0x04:                                    // Step In
+            case 0x05:
+                outwards = false;
+                _directionOutwards = false;
+                break;
+
+            case 0x06:                                    // Step Out
+            case 0x07:
+                outwards = true;
+                _directionOutwards = true;
+                break;
+
+            default:                                      // Step ($2x/$3x): the latch decides
+                outwards = _directionOutwards;
+                break;
+        }
+
+        bool updateTrack = operation <= 0x01 || u;
 
         int pulses = operation switch
         {
@@ -1012,14 +1047,15 @@ public sealed class Floppy : Chip
             }
 
             _drive.Step(instant);
-            StepBookkeeping(operation, outwards);
+            StepBookkeeping(operation, outwards, updateTrack);
             last = instant;
         }
 
-        // 15 ms of head settling follows the last step when v is set, and then the verify reads the
-        // first ID field and compares its track byte with the Track register — the datasheet's own
-        // definition of a seek error, and the only use this command makes of the stream.
-        long settle = verify ? 15_000 : 0;
+        // 15 ms of head settling follows the last step when v is set, and then the verify scans the
+        // ID fields over the four-revolution window for one whose track byte matches the Track
+        // register — the datasheet's own definition of a seek error, and the only use this command
+        // makes of the stream. A miss stays BUSY through the settle and the whole window.
+        long settle = verify ? HeadSettleTicks : 0;
         long end = last + settle;
         if (!await SettleAt(end))
         {
@@ -1028,10 +1064,44 @@ public sealed class Floppy : Chip
 
         if (verify)
         {
-            int offset = FirstIdField(end);
-            if (offset < 0 || _drive.TrackByte(offset + 1) != _register[1])
+            int length = _drive.TrackLength;
+            int head = BytePositionAt(end);
+            int window = SearchRevolutions * length;
+            int match = -1;
+            for (int step = 0; step < window; step++)
             {
+                int offset = Mod(head + step);
+                if (_drive.TrackByte(offset) != TrackLayoutSync.Idam || !IsSync(offset - 3, 3))
+                {
+                    continue;
+                }
+
+                if (_drive.TrackByte(offset + 1) == _register[1])
+                {
+                    match = offset;
+                    break;
+                }
+            }
+
+            if (match < 0)
+            {
+                SearchRevolutionsSpent += SearchRevolutions;
+                long deadline = end + SearchRevolutions * _drive.RevolutionTicks;
+                if (!await SettleAt(deadline))
+                {
+                    return;
+                }
+
                 _result |= FdcStatus.SeekError;
+                end = deadline;
+            }
+            else
+            {
+                end = NextByteInstant(match, end);
+                if (end > Clock && !await SettleAt(end))
+                {
+                    return;
+                }
             }
         }
 
@@ -1039,8 +1109,13 @@ public sealed class Floppy : Chip
     }
 
     /// <summary>The Track register's copy of the head, moved one pulse the way the drive moved.</summary>
-    void StepBookkeeping(int operation, bool outwards)
+    void StepBookkeeping(int operation, bool outwards, bool updateTrack)
     {
+        if (!updateTrack)
+        {
+            return;                 // CR_U = 0: the head moved, the Track register did not
+        }
+
         switch (operation)
         {
             case 0x00:
@@ -1096,7 +1171,7 @@ public sealed class Floppy : Chip
 
         if (settling)
         {
-            start += 15_000;
+            start += HeadSettleTicks;
             if (!await SettleAt(start))
             {
                 return;
@@ -1259,7 +1334,7 @@ public sealed class Floppy : Chip
 
         if (settling)
         {
-            start += 15_000;
+            start += HeadSettleTicks;
             if (!await SettleAt(start))
             {
                 return;
@@ -1417,6 +1492,7 @@ public sealed class Floppy : Chip
     async SimTask WriteTrack(ushort command, long at)
     {
         bool keepMotor = (command & 0x08) != 0;   // h; the block's low bits are accepted, not decoded
+        bool settling = (command & 0x04) != 0;
 
         _busy = true;
         _typeOneImage = false;
@@ -1434,6 +1510,15 @@ public sealed class Floppy : Chip
         if (start < 0)
         {
             return;
+        }
+
+        if (settling)
+        {
+            start += HeadSettleTicks;
+            if (!await SettleAt(start))
+            {
+                return;
+            }
         }
 
         if (_drive.RevolutionTicks <= 0)
@@ -1555,6 +1640,7 @@ public sealed class Floppy : Chip
     async SimTask ReadAddress(ushort command, long at)
     {
         bool keepMotor = (command & 0x08) != 0;
+        bool settling = (command & 0x04) != 0;
 
         _busy = true;
         _typeOneImage = false;
@@ -1570,6 +1656,15 @@ public sealed class Floppy : Chip
         if (start < 0)
         {
             return;
+        }
+
+        if (settling)
+        {
+            start += HeadSettleTicks;
+            if (!await SettleAt(start))
+            {
+                return;
+            }
         }
 
         if (_drive.RevolutionTicks <= 0 || _drive.TrackLength <= 0)
@@ -2089,13 +2184,13 @@ public sealed class Floppy : Chip
         _signals?.Interrupt(asserted, at);
     }
 
-    /// <summary>The rate field's four values, in the datasheet's order: 6, 12, 2, 3 ms.</summary>
-    static int StepMilliseconds(int field) => field switch
+    /// <summary>The rate field's four values, in the datasheet's order: 6, 12, 2, 3 ms, in 32 MHz ticks.</summary>
+    static long StepRateTicks(int field) => field switch
     {
-        0 => 6_000,
-        1 => 12_000,
-        2 => 2_000,
-        _ => 3_000
+        0 => 192_000,       // 6 ms
+        1 => 384_000,       // 12 ms
+        2 => 64_000,        // 2 ms
+        _ => 96_000         // 3 ms
     };
 }
 

@@ -212,8 +212,8 @@ internal static class WriteChecks
         long at = bench.SpinUp();
         bench.Select(at);
         bench.Write(Floppy.TrackRegisterIndex, 0, at);
-        bench.Write(Floppy.CommandRegister, 0x48, at);          // Step In, 6 ms, h = 1
-        long stepTick = at + 6_000;
+        bench.Write(Floppy.CommandRegister, 0x58, at);          // Step In, 6 ms, h = 1, u = 1
+        long stepTick = at + 192_000;
         bench.Run(stepTick + 1);
 
         var before = bench.Media!.GetTrack(0, 0)!.Bytes.ToArray();
