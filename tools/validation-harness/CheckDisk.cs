@@ -506,13 +506,13 @@ internal static class DiskChecks
     }
 
     // =========================================================================================
-    // G. Multiple-sector reads (#127): one $9x command, the part advancing its own sector
-    //    register, the DMA's terminal count ending the loop — and the count proving the loop
-    //    ran, not a belief about TOS.
+    // G. Multiple-sector reads (#127, #409): one $9x command advances its own Sector Register and
+    //    reads every sector until RNF past the last one. The WD1772 has no DMA-count input; U300's
+    //    terminal count only drops the overflow blocks and raises its error bit.
     // =========================================================================================
     static void MultiSector()
     {
-        Console.WriteLine("Multiple sectors — one $9x command, the DMA's count ending the loop");
+        Console.WriteLine("Multiple sectors — one $9x command advances the register until RNF; the DMA's count drops overflow");
 
         var bench = new Bench(media: true);
         bench
@@ -538,21 +538,29 @@ internal static class DiskChecks
         var disk = machine.Disk;
         var scu = machine.SystemControlUnit;
 
-        Check(disk.Fdc.MultipleSectorReads == 1 && disk.Fdc.SectorRegister == 3,
-            "one $9x command reads sectors 1, 2 and 3 — the part advances its sector register once per sector it goes on to read",
-            $"MultipleSectorReads = {disk.Fdc.MultipleSectorReads}, sector register = {disk.Fdc.SectorRegister} (started at 1, terminal count after the third)");
+        byte readFdcStatus = (byte)disk.Fdc.Status(machine.Engine.MachineTime);
+        Check(disk.Fdc.MultipleSectorReads == 1 && disk.Fdc.SectorRegister == 10,
+            "one $9x command reads sectors 1..9 and searches sector 10 — the part advances its sector register once per sector, whatever the DMA count",
+            $"MultipleSectorReads = {disk.Fdc.MultipleSectorReads}, sector register = {disk.Fdc.SectorRegister} (started at 1, RNF after sector 9)");
+        Check((readFdcStatus & FdcStatus.RecordNotFound) != 0,
+            "the multiple-sector read ends with RNF past the last sector, not on the DMA count",
+            $"FDC status = ${readFdcStatus:X2}, RNF bit set");
+        Check(disk.Dropouts == 192,
+            "U300 drops the six sectors after the third: 6 × 32 blocks, its error bit set",
+            $"dropouts = {disk.Dropouts}, status = ${disk.Status(machine.Engine.MachineTime):X4}");
 
         Check(disk.Bursts == 96 && scu.DiskBursts == 96,
             "three sectors are 96 bursts through the SCU, one DRQ level each",
             $"{disk.Bursts} bursts raised by the controller, {scu.DiskBursts} performed by the SCU");
 
-        Check(disk.SectorCount == 0 && (disk.Status(machine.Engine.MachineTime) & Disk.StatusCountNotZero) == 0,
-            "the DMA's terminal count ends the command: three decrements, bit 1 falling",
+        Check(disk.SectorCount == 0 && (disk.Status(machine.Engine.MachineTime) & Disk.StatusCountNotZero) == 0
+            && (disk.Status(machine.Engine.MachineTime) & Disk.StatusNoError) == 0,
+            "the DMA's terminal count stops accepting blocks after three decrements: count and no-error bits clear",
             $"count = {disk.SectorCount}, status = ${disk.Status(machine.Engine.MachineTime):X4}");
 
         uint expected = 0x080000 + (3 * Disk.SectorBytes);
         Check(scu.DmaAddress == expected,
-            "the counter advanced one sector a command's sector — 1 536 bytes in all",
+            "the counter advanced one sector per accepted sector — 1 536 bytes in all",
             $"DMA address = ${scu.DmaAddress:X6}, expected ${expected:X6}");
 
         int mismatched = 0;
@@ -576,7 +584,7 @@ internal static class DiskChecks
         }
 
         Check(mismatched == 0,
-            "the 1 536 bytes in RAM are sectors 1, 2 and 3 in machine order",
+            "the 1 536 bytes in RAM are sectors 1, 2 and 3 in machine order; later sectors were dropped by U300",
             $"{mismatched} mismatched{(firstBad < 0 ? string.Empty : $", first at +{firstBad}")}");
 
         Check(disk.Fdc.Interrupts == 1 && disk.Fdc.Commands == 1,
@@ -748,7 +756,8 @@ internal static class DiskChecks
             "and nothing moved: no burst, the count still loaded, not one byte changed",
             $"bursts = {blockedDisk.Bursts}, count = {blockedDisk.SectorCount}, version = {blockedDisk.Drive(0).MediaVersion}");
 
-        // $B0: the same loop the read path has, two sectors of a 1 024-byte pattern, read back.
+        // $B0: the same loop the read path has — the part writes sectors 1..9 and ends RNF past
+        // the last; U300 supplies the first two from RAM and drops / zero-fills the rest.
         var multi = new Bench(media: true);
         var span = new byte[2 * Disk.SectorBytes];
         for (int index = 0; index < span.Length; index++)
@@ -778,10 +787,14 @@ internal static class DiskChecks
         multi.Run(4 * Second);
 
         var multiDisk = multi.Machine.Disk;
-        Check(multiDisk.Fdc.MultipleSectorWrites == 1 && multiDisk.Fdc.SectorRegister == 2
-            && multiDisk.Bursts == 64 && multiDisk.SectorCount == 0,
-            "a $B0 command fills two sectors on the DMA's count — 64 bursts, the register advanced",
-            $"MultipleSectorWrites = {multiDisk.Fdc.MultipleSectorWrites}, sector register = {multiDisk.Fdc.SectorRegister}, bursts = {multiDisk.Bursts}, count = {multiDisk.SectorCount}");
+        byte multiWriteStatus = (byte)multiDisk.Fdc.Status(multi.Machine.Engine.MachineTime);
+        Check(multiDisk.Fdc.MultipleSectorWrites == 1 && multiDisk.Fdc.SectorRegister == 10
+            && multiDisk.Bursts == 64 && multiDisk.SectorCount == 0 && multiDisk.Dropouts == 224,
+            "a $B0 command writes sectors 1..9 until RNF: two from RAM (64 bursts), seven dropped by U300 (224 blocks)",
+            $"MultipleSectorWrites = {multiDisk.Fdc.MultipleSectorWrites}, sector register = {multiDisk.Fdc.SectorRegister}, bursts = {multiDisk.Bursts}, count = {multiDisk.SectorCount}, dropouts = {multiDisk.Dropouts}");
+        Check((multiWriteStatus & (FdcStatus.RecordNotFound | FdcStatus.LostData)) == (FdcStatus.RecordNotFound | FdcStatus.LostData),
+            "the write ends with RNF after sector 9 and LOST from the zero-filled sectors",
+            $"FDC status = ${multiWriteStatus:X2}, RNF and LOST set");
 
         var multiMedia = multiDisk.Drive(0).Media!;
         var multiRead = new Bench(multiMedia);

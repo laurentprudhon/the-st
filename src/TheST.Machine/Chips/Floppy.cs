@@ -186,11 +186,9 @@ public sealed class Floppy : Chip
     public long UnsupportedCommands { get; private set; }
 
     /// <summary>
-    /// <c>m</c> = 1 on a Read Sector (<c>$9x</c>): the loop reads consecutive sectors, one per
-    /// <see cref="IFdcSignals.SectorCount"/> until the DMA's terminal count reaches zero — the
-    /// part's own input on this board, which is why the seam carries it. Set on a bench with no
-    /// DMA (the seam is null) the command serves the one sector and stops, because no counter
-    /// exists to end it.
+    /// <c>m</c> = 1 on a Read Sector (<c>$9x</c>): the loop reads consecutive sectors, advancing its
+    /// own Sector Register, until a Force Interrupt or the record-not-found search past the last
+    /// sector ends it. The WD1772 has no DMA-count input; U300's sector count only drops blocks.
     /// </summary>
     public long MultipleSectorReads { get; private set; }
 
@@ -210,9 +208,9 @@ public sealed class Floppy : Chip
     public long WrittenTracks { get; private set; }
 
     /// <summary>
-    /// <c>m</c> = 1 on a Write Sector (<c>$B0</c>): the model writes the one sector and stops. The
-    /// end of a multiple-sector write is the DMA's sector count, #125's register, so the opcode is
-    /// served as <c>$A0</c> and counted, exactly as <see cref="MultipleSectorReads"/> does.
+    /// <c>m</c> = 1 on a Write Sector (<c>$B0</c>): the loop writes consecutive sectors, advancing
+    /// its own Sector Register, until a Force Interrupt or the record-not-found search past the
+    /// last sector ends it. U300's sector count only drops blocks / sets its error bit.
     /// </summary>
     public long MultipleSectorWrites { get; private set; }
 
@@ -1179,13 +1177,12 @@ public sealed class Floppy : Chip
                 return;
             }
 
-            // Multiple sectors: the part advances its own sector register and re-runs the search from
-            // the instant the last sector ended, while the DMA's terminal count still has sectors in
-            // it. With no DMA on the bench there is no counter, so the command is the single sector it
-            // always was. Every wait goes through SettleAt, so a `$D0` mid-transfer stops the loop
-            // exactly as it stops the single-sector path.
-            int remaining = _signals?.SectorCount ?? 0;
-            if ((command & 0x10) == 0 || remaining <= 0)
+            // Multiple sectors: the part has no count pin. After the sector it advances its own
+            // Sector Register and re-searches from the instant the last sector ended, whatever U300's
+            // sector counter holds; Force Interrupt or RNF past the last sector ends the command.
+            // Every wait goes through SettleAt, so a `$D0` mid-transfer stops the loop exactly as it
+            // stops the single-sector path.
+            if ((command & 0x10) == 0)
             {
                 break;
             }
@@ -1364,11 +1361,10 @@ public sealed class Floppy : Chip
 
             _writing = false;
 
-            // Multiple sectors: the part advances its sector register and re-runs the search from the
-            // instant the last sector ended, while the DMA's terminal count still has sectors in it —
-            // the read path's loop, mirrored. With no DMA on the bench the command is the one sector.
-            int remaining = _signals?.SectorCount ?? 0;
-            if (!multiple || remaining <= 0)
+            // Multiple sectors: the read path's loop, mirrored — no DMA-count input. When U300's
+            // sector count has reached zero its SupplyBlock drops the blocks, the bytes are zero-filled
+            // here and LOST latches, and the WD1772 still advances Sector Register and continues.
+            if (!multiple)
             {
                 break;
             }
@@ -2168,15 +2164,6 @@ public interface IFdcSignals
 
     /// <summary><c>INTRQ</c>: high from a command's completion until a status read or a new command.</summary>
     void Interrupt(bool asserted, long instant);
-
-    /// <summary>
-    /// The DMA's terminal count — the sector count at <c>$FF8604</c> with mode bit 4 set, which the
-    /// part decrements once per 512 bytes. It is the controller's own input on this board: a
-    /// multiple-sector command (<c>$9x</c>/<c>$B0</c>) ends when it reaches zero, which is why the
-    /// loop asks the board rather than deciding for itself. Hatari's <c>FDC_DMA_GetSectorCount</c>
-    /// is the same shape.
-    /// </summary>
-    int SectorCount { get; }
 
     /// <summary>
     /// The DMA's share of `FDC_Reset(false)` (#213): status 1 (no error, count zero), mode 0, the FIFO
