@@ -931,10 +931,7 @@ sealed class Bench
         rom[0x100] = 0x4E; rom[0x101] = 0x72; rom[0x102] = 0x27; rom[0x103] = 0x00; // STOP #$2700
         Machine.LoadRom(rom);
         // The reset vectors come from ROM; the STOP program itself lives in RAM at $100.
-        Machine.Ram.MachineBytes[0x100] = 0x4E;
-        Machine.Ram.MachineBytes[0x101] = 0x72;
-        Machine.Ram.MachineBytes[0x102] = 0x27;
-        Machine.Ram.MachineBytes[0x103] = 0x00;
+        Machine.PokeBytes(0x100, [0x4E, 0x72, 0x27, 0x00]);   // STOP #$2700
         Driver = new RawBus(Machine.Engine, _steps);
         Machine.Engine.Add(Driver);
 
@@ -1087,18 +1084,18 @@ sealed class Bench
 
     public void PokeRam(long address, byte[] bytes)
     {
-        bytes.AsSpan().CopyTo(Machine.Ram.MachineBytes.Slice((int)(address & 0xFFFFF)));
+        Machine.PokeBytes((uint)address, bytes);
     }
 
     public void PokeRam(long address, int length, byte fill)
     {
-        Machine.Ram.MachineBytes.Slice((int)(address & 0xFFFFF), length).Fill(fill);
+        Machine.FillBytes((uint)address, length, fill);
     }
 
     public byte[] ReadRam(long address, int length)
     {
         var bytes = new byte[length];
-        Machine.Ram.MachineBytes.Slice((int)(address & 0xFFFFF), length).CopyTo(bytes);
+        Machine.PeekBytes((uint)address, bytes);
         return bytes;
     }
 

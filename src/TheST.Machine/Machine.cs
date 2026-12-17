@@ -190,6 +190,18 @@ public sealed class Machine
     /// <summary>Reads a byte of machine RAM through the host's view — the G6 probes use this.</summary>
     public byte PeekByte(uint address) => Ram.MachineBytes[(int)(address & 0xFFFFF)];
 
+    /// <summary>Writes bytes into machine RAM through the host's view (probes and harnesses).</summary>
+    public void PokeBytes(uint address, ReadOnlySpan<byte> bytes) =>
+        bytes.CopyTo(Ram.MachineBytes.Slice((int)(address & 0xFFFFF)));
+
+    /// <summary>Fills a run of machine RAM through the host's view.</summary>
+    public void FillBytes(uint address, int length, byte fill) =>
+        Ram.MachineBytes.Slice((int)(address & 0xFFFFF), length).Fill(fill);
+
+    /// <summary>Reads a run of machine RAM through the host's view.</summary>
+    public void PeekBytes(uint address, Span<byte> destination) =>
+        Ram.MachineBytes.Slice((int)(address & 0xFFFFF), destination.Length).CopyTo(destination);
+
     public uint PeekLong(uint address) =>
         ((uint)PeekByte(address) << 24) |
         ((uint)PeekByte(address + 1) << 16) |
