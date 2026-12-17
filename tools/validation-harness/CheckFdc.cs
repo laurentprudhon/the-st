@@ -272,6 +272,41 @@ internal static class FdcChecks
             $"status = ${whileIdle:X2}");
         Check((whileIdle & FdcStatus.Busy) == 0, "and BUSY stays clear");
 
+        // #401: $D4 interrupts at every index pulse, re-armed each revolution, until a new command.
+        {
+            var d4 = new Bench();
+            d4.Prepare(track: 0, sector: 1, command: false);
+            long startAt = d4.CommandAt;
+            d4.Write(Floppy.CommandRegister, 0x0B, startAt);    // Restore h=1 rate 3: starts the motor only
+            long d4At = startAt + 200_000;
+            d4.Write(Floppy.CommandRegister, 0xD0, d4At - 50_000);   // idle terminate clears the Restore's INTRQ
+            d4.Write(Floppy.CommandRegister, 0xD4, d4At);
+            long nextIndex = startAt + Floppy.RevolutionTicks;
+            long interruptsBefore = d4.Fdc.Interrupts;
+            d4.Run(d4At + 10_000);
+            Check(!d4.Fdc.InterruptRequest && d4.Fdc.Interrupts == interruptsBefore,
+                "$D4 does not assert INTRQ before the index pulse");
+            d4.Run(nextIndex - 1);
+            Check(!d4.Fdc.InterruptRequest, "still clear one tick before the next index");
+            d4.Run(nextIndex);
+            Check(d4.Fdc.InterruptRequest && d4.Fdc.Interrupts == interruptsBefore + 1,
+                "$D4 asserts INTRQ at the next index pulse",
+                $"Interrupts {interruptsBefore} -> {d4.Fdc.Interrupts} at {nextIndex:N0}");
+            d4.Read(Floppy.CommandRegister);
+            Check(!d4.Fdc.InterruptRequest, "a status read clears the level, and the repeat stays armed");
+            d4.Run(nextIndex + Floppy.RevolutionTicks);
+            Check(d4.Fdc.InterruptRequest && d4.Fdc.Interrupts == interruptsBefore + 2,
+                "$D4 re-arms and asserts again one revolution later",
+                $"Interrupts {interruptsBefore} -> {d4.Fdc.Interrupts}");
+            long cancel = nextIndex + Floppy.RevolutionTicks + 1_000;
+            d4.Write(Floppy.CommandRegister, 0xD0, cancel);
+            d4.Run(cancel);
+            Check(!d4.Fdc.InterruptRequest, "$D0 cancels the repeating $D4 interrupt");
+            d4.Run(cancel + 2 * Floppy.RevolutionTicks);
+            Check(!d4.Fdc.InterruptRequest && d4.Fdc.Interrupts == interruptsBefore + 2,
+                "and no further index interrupt is raised after the cancel");
+        }
+
         // $D8 asserts the interrupt at once; a command inside 16 µs nullifies it.
         long immediate = idle + 4_000;
         bench.Write(Floppy.CommandRegister, 0xD8, immediate);

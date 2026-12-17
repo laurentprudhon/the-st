@@ -1894,11 +1894,26 @@ public sealed class Floppy : Chip
         }
         else if ((condition & 0x04) != 0 && _drive.RevolutionTicks > 0)
         {
+            // $D4: interrupt at every index pulse, re-armed each revolution until a new command
+            // or a reset cancels it. Not SettleAt: that returns false while _aborted is set, which
+            // this very branch set to stop the command that was running.
             long index = _drive.IndexAt(at);
             long next = index < 0 ? at + _drive.RevolutionTicks : index + _drive.RevolutionTicks;
-            if (await SettleAt(next))
+            while (_drive.RevolutionTicks > 0)
             {
-                SetInterrupt(true, next);                // $D4: interrupt on the index pulse
+                if (next > Clock)
+                {
+                    await WaitFor(next, Channels.FloppyCommand, _commandSeq,
+                        Wires.Reset, _resetSeq, default, 0, default, 0);
+                }
+
+                if (ApplyReset() || Superseded())
+                {
+                    return;                              // reset or a new command cancels the repeat
+                }
+
+                SetInterrupt(true, Math.Max(next, Clock));
+                next += _drive.RevolutionTicks;
             }
         }
         else

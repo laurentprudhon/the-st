@@ -377,12 +377,12 @@ add("force_interrupt_busy_d8", "type4", "PASS",
     ok=check(o["gpip_low_any"] and o["gpip_first_low_ms"] >= 0 and o["status_after"] == CLEAN))
 
 o = obs("force_interrupt_d4_index")
-add("force_interrupt_d4_index", "type4", "BUG",
+add("force_interrupt_d4_index", "type4", "PASS",
     "Type IV $D4: INTRQ asserts at the next index pulse (every index pulse); next index in this run was 168.75 ms away",
     "not implemented in Hatari (non-immediate condition clears IRQ only)",
     "implemented (agenda_fdc_finished at HblsNextIndex)",
-    finding="F12", ok=check(o["gpip_low_any"]),
-    note="ours never asserts INTRQ: ForceInterrupt sets _aborted=true, then `await SettleAt(next)` returns !Superseded() && !_aborted = false, skipping SetInterrupt(true,next). Steem's code confirms D4 semantics")
+    ok=check(o["gpip_low_any"]),
+    note=f"$D4 asserts INTRQ at the next index ({o['gpip_first_low_ms']} ms after the command) and re-arms every revolution until a new command or reset")
 
 # ---------------------------------------------------------------------------------------------
 # Copy-protection fixtures: data-based
@@ -760,9 +760,6 @@ FINDINGS = [
     ("F11", "HIGH", "Multiple-sector Read/Write terminate on DMA SectorCount instead of FDC search end/RNF/Force Interrupt",
      "multi_sector_read_dma_count1, multi_sector_write_dma_count1",
      "With m=1 ($98 read / $B8 write) and DMA sector count=1, one sector is transferred, status ends clean 0x80, SR stays 1. WD1772 has no DMA-count input: it advances SR and reads/writes consecutive sectors until Force Interrupt or RNF past the last sector; Hatari/Steem continue and eventually raise RNF (DMA drops overflow blocks when count=0). Our loop bound `_signals?.SectorCount` in ReadSector and WriteSector makes the FDC depend on U300 state; CheckDisk's existing MultiSector row and design/disk-path docs encode the old count-gated law and must move with the fix."),
-    ("F12", "MEDIUM", "Force Interrupt $D4 (interrupt on index) never fires",
-     "force_interrupt_d4_index",
-     "ForceInterrupt sets _aborted=true and then awaits SettleAt(next); SettleAt returns !Superseded() && !_aborted, always false, so SetInterrupt(true,next) is skipped. Probe saw no GPIP5 low across a 250 ms window though the next index was 168.75 ms away. Datasheet Type IV i2=1 = interrupt every index; Steem implements D4 via agenda_fdc_finished; Hatari implements only immediate $D8."),
 ]
 
 # ---------------------------------------------------------------------------------------------
@@ -839,7 +836,7 @@ def write_report():
     lines.append("| Write Sector with status polling | OK — DiskDrive.SetSide stamps only on a real side edge |\n")
     lines.append("| Write Track | OK — FDRQ across the revolution, full 6 250-byte DMA transfer, $F5/$F6/$F7 track language |\n")
     lines.append("| Multiple-sector Read | **bug** — stops on DMA sector count instead of FDC search/RNF (F11) |\n")
-    lines.append("| Force Interrupt $D4 | **bug** — dead branch, never interrupts (F12) |\n")
+    lines.append("| Force Interrupt $D4 | OK — INTRQ at each index pulse, re-armed until a new command or reset |\n")
     lines.append("| DMA pointer bit 0 | **bug** — reads odd pointer (F5) |\n")
     lines.append("| Read Address | OK — SR <- ID track byte; bad-CRC IDs delivered with CRC Error |\n")
     lines.append("| Sector length / STX loader | OK — 128 << (size & 3), full 1024 payloads patched with CRC, $F8-$FF marks preserved |\n")
@@ -878,7 +875,7 @@ def write_report():
     lines.append("6. **RNF duplicate retry** (`cp_dsn_rnf_retry`): ours serves the farther valid duplicate (Steem retry); Hatari returns RNF on the nearest duplicate. The oracle split is documented in CheckStx.cs:27; ours chose Steem-compatible behaviour.\n")
     lines.append("7. **Read Address ID CRC source** (`cp_snd_no_data_read_address`): ours returns the CRC bytes actually in the track image (0xAC0D); oracles return the STX descriptor IdCrc field (0xCA6F). Hardware has only the track bytes; ours is right. (Compare F15 where the loader rewrote the image, corrupting this.)\n")
     lines.append("8. **Steem ignores the revision-2 per-block timing table** (`cp_sbv_timing_table`): ours follows Hatari's formula and the #360 ruling; Steem uses only whole-sector ReadTime.\n")
-    lines.append("9. **Hatari lacks $D4 interrupt-on-index** (`force_interrupt_d4_index`): Steem and datasheet have it; ours intended it but the branch is dead (F12).\n")
+    lines.append("9. **Hatari lacks $D4 interrupt-on-index** (`force_interrupt_d4_index`): Steem and datasheet have it; ours implements it (interrupt at each index pulse).\n")
     lines.append("10. **Byte access to $FF8604/$FF8606** (`bus_byte_access_faults`): ours raises BERR per the project's word-only ruling (#340/#350); both oracles accept byte accesses without bus error.\n")
 
     lines.append("\n## Deferred / out of STX capability\n")
