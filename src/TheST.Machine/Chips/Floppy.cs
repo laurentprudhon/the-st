@@ -162,6 +162,10 @@ public sealed class Floppy : Chip
     readonly byte[] _writeBytes = new byte[DiskLayout.TrackBytes];   // what the software supplies
     readonly byte[] _windowBytes = new byte[WriteWindowBytes];       // what the part lays down
     bool _writing;                                                   // a write transfer is running
+    bool _rawTrackWrite;                                             // the write is a Write Track ($F0-$FF)
+    int _writeOut;                                                   // Write Track's output byte cursor
+    ushort _writeCrc;                                                // its CRC accumulator (F5 resets, F6/F7 add)
+    bool _writeEscaping;                                             // the byte after an $F7 is literal
     long _readValidFrom = long.MinValue;                              // WG fell + 690 µs
 
     // ---- the seam's inputs (the board's, not the chip's) --------------------------------------
@@ -803,6 +807,10 @@ public sealed class Floppy : Chip
         _transferOffset = 0;
         _served = -1;
         _writing = false;
+        _rawTrackWrite = false;
+        _writeOut = 0;
+        _writeCrc = 0xFFFF;
+        _writeEscaping = false;
 
         // The 16 µs re-access guard is a *register's own last write*; the reset's contents are not
         // that write, so a read after the edge answers the reset's value, not the pre-write image.
@@ -1391,6 +1399,7 @@ public sealed class Floppy : Chip
             _transferStart = dataStart;
             _served = -1;
             Array.Clear(_writeBytes, 0, dataBytes);
+            _rawTrackWrite = false;
             _writing = true;
 
             // The write's <c>DRQ</c> is the read's inverted: the part asks the DMA for each block and
@@ -1626,14 +1635,25 @@ public sealed class Floppy : Chip
 
         _transferOffset = 0;
         _transferBytes = trackBytes;
+        _transferDataBytes = trackBytes;
         _transferStart = transferStart;
         Array.Clear(_writeBytes, 0, trackBytes);
+        _writeOut = 0;
+        _writeCrc = 0xFFFF;
+        _writeEscaping = false;
+        _rawTrackWrite = true;
         _writing = true;
+
+        // The raw path raises DRQ for the whole revolution, as the read path does; the DMA
+        // supplies (or takes) every byte through the data register at the byte clock's instants.
+        _signals?.Request(true, transferStart);
+        _signals?.Request(false, transferStart + (long)trackBytes * ByteTicks);
 
         long end = transferStart + (long)trackBytes * ByteTicks + CompletionDelayTicks;
         if (!await SettleAt(end))
         {
             _writing = false;
+            _rawTrackWrite = false;
             return;
         }
 
@@ -1658,13 +1678,16 @@ public sealed class Floppy : Chip
         }
 
         _writing = false;
+        _rawTrackWrite = false;
         Complete(end, keepMotor);
     }
 
     /// <summary>
     /// The write's data register: the byte under the head is the one the software just wrote. A byte
     /// handed over late leaves the bytes it skipped at zero — what a real part writes — and they are
-    /// counted, so the loss is visible rather than silent.
+    /// counted, so the loss is visible rather than silent. On a Write Track the WD1772's track
+    /// language is translated into stored bytes: $F5 writes A1 (missing clock) and resets CRC, $F6
+    /// writes C2 and adds it, $F7 emits the two CRC bytes, and the byte after an $F7 is literal.
     /// </summary>
     void WriteDataByte(byte value, long instant)
     {
@@ -1692,10 +1715,75 @@ public sealed class Floppy : Chip
             // and the Lost Data bit is set", and the command is not terminated — where a read's
             // LOST is the transfer position's own fact. The next command clears both.
             _result |= FdcStatus.LostData;
+
+            if (_rawTrackWrite)
+            {
+                for (int skipped = _served + 1; skipped < index; skipped++)
+                {
+                    TranslateTrackByte(0x00);
+                }
+            }
         }
 
-        _writeBytes[index] = value;
+        if (_rawTrackWrite)
+        {
+            TranslateTrackByte(value);
+        }
+        else
+        {
+            _writeBytes[index] = value;
+        }
+
         _served = index;
+    }
+
+    /// <summary>One software byte of the WD1772 Write Track language into the stored track stream.</summary>
+    void TranslateTrackByte(byte value)
+    {
+        if (_writeEscaping)
+        {
+            EmitTrackByte(value);
+            _writeCrc = Crc16(_writeCrc, value);
+            _writeEscaping = false;
+        }
+        else if (value == 0xF5)
+        {
+            EmitTrackByte(0xA1);                 // A1 sync with missing clock
+            // The WD1772 presets the CRC register after each A1 to $CDB4 — the state three A1s
+            // leave CRC-16/CCITT in — so the stored field's CRC is the one a reader computes over
+            // A1 A1 A1 + mark + bytes, whatever the length of the sync run (Steem `fdc.h:141`).
+            _writeCrc = 0xCDB4;
+        }
+        else if (value == 0xF6)
+        {
+            EmitTrackByte(0xC2);                 // C2 pre-address sync, in the CRC
+            _writeCrc = Crc16(_writeCrc, 0xC2);
+        }
+        else if (value == 0xF7)
+        {
+            byte high = (byte)(_writeCrc >> 8);
+            byte low = (byte)_writeCrc;
+            EmitTrackByte(high);
+            EmitTrackByte(low);
+            _writeCrc = Crc16(_writeCrc, high);
+            _writeCrc = Crc16(_writeCrc, low);
+            _writeEscaping = true;               // the next software byte is literal
+        }
+        else
+        {
+            EmitTrackByte(value);
+            _writeCrc = Crc16(_writeCrc, value);
+        }
+    }
+
+    void EmitTrackByte(byte value)
+    {
+        if (_writeOut < _writeBytes.Length)
+        {
+            _writeBytes[_writeOut] = value;
+        }
+
+        _writeOut++;
     }
 
     /// <summary>

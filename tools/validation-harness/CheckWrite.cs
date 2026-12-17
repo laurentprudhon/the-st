@@ -34,6 +34,12 @@ internal static class WriteChecks
 {
     const int TrackBytes = DiskLayout.TrackBytes;
     const int DataBytes = DiskLayout.DataBytes;
+    const int Sectors = 9;
+    const byte Gap = 0x4E;
+    const byte Zero = 0x00;
+    const byte Sync = 0xA1;
+    const byte Idam = 0xFE;
+    const byte Dam = 0xFB;
 
     static int _failures;
 
@@ -314,6 +320,10 @@ internal static class WriteChecks
 
         bool drq = bench.Fdc.DataRequest(transferStart + 64);
         Check(drq, "the raw write raises DRQ at the leading edge of the index", "DRQ at track offset 0");
+        Check(bench.Sink.Requests.Any(edge => edge.Asserted && edge.Instant == transferStart)
+              && bench.Sink.Requests.Any(edge => !edge.Asserted && edge.Instant == transferStart + 6_400_000),
+            "and raises and releases the FDC's Request (DRQ) signal across the revolution",
+            string.Join(", ", bench.Sink.Requests.Select(edge => $"{(edge.Asserted ? "+" : "-")}@{edge.Instant:N0}")));
 
         for (int offset = 0; offset < 6_250; offset++)
         {
@@ -335,17 +345,19 @@ internal static class WriteChecks
         var map = bench.Media!.GetTrack(0, 0)!;
         Check(map.Length == TrackBytes, "the track is 6 250 bytes — one revolution at 32 µs",
             $"Length = {map.Length} bytes");
+        var expected = DecodedFormat(0x77);
         int firstWrong = -1;
         for (int offset = 0; offset < TrackBytes; offset++)
         {
-            if (map.Bytes[offset] != stream[offset])
+            if (map.Bytes[offset] != expected[offset])
             {
                 firstWrong = offset;
                 break;
             }
         }
 
-        Check(firstWrong < 0, "every byte of the stream lands, in order", firstWrong < 0 ? "6 250 bytes" : $"byte {firstWrong}");
+        Check(firstWrong < 0, "every translated byte of the format stream lands, in order",
+            firstWrong < 0 ? "6 250 bytes; F5 -> A1, F7 -> CRC pair" : $"byte {firstWrong}");
         Check(map.Blocks.Any(block => block.Kind == BlockKind.Splice && block.Start == 0),
             "the splice sits at the index — a raw write rewrites the whole circle", "Splice at track offset 0");
         Check(bench.Media.Version == 1, "and the version bumps once", $"Version = {bench.Media.Version}");
@@ -383,7 +395,7 @@ internal static class WriteChecks
 
         long transferStart = bench.Drive.NextInstantOf(0, at);
         long completion = transferStart + 6_250L * Floppy.ByteTicks + Floppy.CompletionDelayTicks;
-        var stream = FormatStream(0x5A);
+        var stream = LiteralStream(0x5A);
         int skipped = 0;
         for (int offset = 0; offset < 6_250; offset++)
         {
@@ -657,14 +669,83 @@ internal static class WriteChecks
     /// A standard track whose sector 5 carries <paramref name="fill"/> — the "format" a raw write
     /// lays down, with its data CRC recomputed.
     /// </summary>
+    /// <summary>A WD1772 Write Track format stream: $F5 = A1 sync, $F6 = C2, $F7 = CRC pair; every
+    /// sector's data is <paramref name="fill"/> (never one of the three format codes). 6 250 software
+    /// bytes: the 18 bytes past the decoded track's end are truncated at the index.</summary>
     static byte[] FormatStream(byte fill)
     {
-        var stream = DiskLayout.StandardTrack(0, 0);
-        int dam = DiskLayout.SectorOffset(5) + DiskLayout.DataMarkOffsetInSector;
-        Array.Fill(stream, fill, dam + 1, DataBytes);
-        ushort crc = DiskLayout.Crc16(stream.AsSpan(dam - 3, 4 + DataBytes));
-        stream[dam + 1 + DataBytes] = (byte)(crc >> 8);
-        stream[dam + 2 + DataBytes] = (byte)crc;
+        var stream = new List<byte>(6_250);
+        void Add(byte value, int count)
+        {
+            for (int index = 0; index < count; index++)
+            {
+                stream.Add(value);
+            }
+        }
+
+        Add(Gap, 60);
+        for (int sector = 1; sector <= Sectors; sector++)
+        {
+            Add(Zero, 12);
+            Add(0xF5, 3);
+            stream.Add(Idam);
+            stream.Add(0);
+            stream.Add(0);
+            stream.Add((byte)sector);
+            stream.Add(0x02);
+            stream.Add(0xF7);
+            Add(Gap, 22);
+            Add(Zero, 12);
+            Add(0xF5, 3);
+            stream.Add(Dam);
+            Add(fill, DataBytes);
+            stream.Add(0xF7);
+            Add(Gap, 40);
+        }
+
+        Add(Gap, 664);
+        Add(Gap, 18);
+        return stream.ToArray();
+    }
+
+    /// <summary>The track a formatter stream writes: standard layout with every payload <paramref name="fill"/>.</summary>
+    static byte[] DecodedFormat(byte fill)
+    {
+        var bytes = new byte[TrackBytes];
+        Array.Fill(bytes, Gap);
+        for (int sector = 1; sector <= Sectors; sector++)
+        {
+            int at = 60 + (sector - 1) * 614;
+            Array.Fill(bytes, Zero, at, 12);
+            int idam = at + 15;
+            bytes[idam - 3] = Sync; bytes[idam - 2] = Sync; bytes[idam - 1] = Sync;
+            bytes[idam] = Idam;
+            bytes[idam + 1] = 0; bytes[idam + 2] = 0;
+            bytes[idam + 3] = (byte)sector; bytes[idam + 4] = 0x02;
+            ushort crc = DiskLayout.Crc16(bytes.AsSpan(idam - 3, 8));
+            bytes[idam + 5] = (byte)(crc >> 8); bytes[idam + 6] = (byte)crc;
+            Array.Fill(bytes, Zero, at + 44, 12);
+            int dam = at + 59;
+            bytes[dam - 3] = Sync; bytes[dam - 2] = Sync; bytes[dam - 1] = Sync;
+            bytes[dam] = Dam;
+            Array.Fill(bytes, fill, dam + 1, DataBytes);
+            crc = DiskLayout.Crc16(bytes.AsSpan(dam - 3, 4 + DataBytes));
+            bytes[dam + 1 + DataBytes] = (byte)(crc >> 8);
+            bytes[dam + 2 + DataBytes] = (byte)crc;
+        }
+
+        return bytes;
+    }
+
+    /// <summary>A literal stream with no $F5/$F6/$F7 bytes, so the track language is the identity.</summary>
+    static byte[] LiteralStream(byte seed)
+    {
+        var stream = new byte[6_250];
+        for (int index = 0; index < stream.Length; index++)
+        {
+            stream[index] = (byte)((index * 7 + seed) & 0x7F);
+        }
+
         return stream;
     }
 
@@ -694,12 +775,31 @@ internal static class WriteChecks
         {
             Media = media;
             Drive = new DiskDrive(DriveProfile.Standard, media);
-            Fdc = new Floppy(Engine, TheST.Machine.Machine.DiskId, Drive);
+            Fdc = new Floppy(Engine, TheST.Machine.Machine.DiskId, Drive, Sink);
             Engine.Add(Fdc);
             Fdc.Launch();
         }
 
         public Engine Engine { get; } = new();
+
+        public Signals Sink { get; } = new();
+
+        public sealed class Signals : IFdcSignals
+        {
+            public List<(bool Asserted, long Instant)> Requests { get; } = [];
+
+            public void Request(bool asserted, long instant) => Requests.Add((asserted, instant));
+
+            public void Interrupt(bool asserted, long instant)
+            {
+            }
+
+            public int SectorCount => 0;
+
+            public void ResetTransfer(long instant)
+            {
+            }
+        }
 
         public DiskMedia? Media { get; }
 

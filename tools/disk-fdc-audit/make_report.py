@@ -347,20 +347,20 @@ add("multi_sector_write_dma_count1", "type2", "BUG",
     note=f"observed status {describe_status(o['status_write'])}, write SR={o['write_sector_register']}, sector 1 readback clean; loop stopped by _signals.SectorCount exactly like the read path")
 
 o = obs("write_track_raw_bytes")
-add("write_track_raw_bytes", "type3", "BUG",
+add("write_track_raw_bytes", "type3", "PASS",
     "Write Track writes one revolution from the DMA stream (6 250 bytes) and leaves the track readable; no LOST when all bytes arrive",
     "STX raw path stores stream bytes; .st path not modelled (LOST_DATA)",
     "format-track parser writes the supplied sector stream",
-    finding="F10", ok=check(o["track_has_A1_run"] > 0 and (o["status_write"] & 0x04) == 0 and o["readback_transfer"] > 0),
-    note="track is all zeros (A1 runs 0), status 0x84 (LOST), readback fails: WriteTrack never raises FDRQ/Request to U300 and WriteTransfer caps at 512 bytes (_transferDataBytes stays 512), so _writeBytes stays empty and the drive writes zeros")
+    ok=check(o["track_has_A1_run"] > 0 and (o["status_write"] & 0x04) == 0 and o["readback_transfer"] > 0),
+    note=f"FDRQ spans the revolution, the full 6 250-byte transfer is supplied (partial 10-byte tail included), status clean, sector 1 reads back (A1 runs {o['track_has_A1_run']})")
 
 o = obs("write_track_f5_f6_f7_language")
-add("write_track_f5_f6_f7_language", "type3", "BUG",
+add("write_track_f5_f6_f7_language", "type3", "PASS",
     "WD1772 Write Track language: $F5 writes a missing-clock A1 sync, $F6 a C2 pre-address mark, $F7 two CRC bytes; a standard formatter stream must produce a readable sector",
     "STX raw path stores bytes without F5 translation; .st path unsupported",
     "format parser turns F5/FB/FE stream into a sector",
-    finding="F10", ok=check(o["readback_transfer"] > 0 and o["track_has_A1_run"] >= 2),
-    note="same all-zero track / LOST as raw; plus no F5/F6/F7 translation in the write path at all")
+    ok=check(o["readback_transfer"] > 0 and o["track_has_A1_run"] >= 2),
+    note=f"$F5/$F6/$F7 translated into stored A1/C2/CRC bytes (A1 runs {o['track_has_A1_run']}); sector 1 reads back clean")
 
 o = obs("multi_sector_read_dma_count1")
 add("multi_sector_read_dma_count1", "type2", "BUG",
@@ -757,9 +757,6 @@ FINDINGS = [
     ("F5", "MEDIUM", "DMA pointer low byte bit 0 is not forced to 0",
      "dma_pointer_alignment",
      "Writing $FF860D=0xFF reads back 0xFF; Hatari masks the low bit (dma mask 0xff00fffe) and Steem masks io_src_w&0xfe, so the word-aligned pointer reads 0x...FE. High byte 22-bit mask (0x0C) and mid byte match. DMA transfers words at even addresses; bit0 should read 0."),
-    ("F10", "HIGH", "Write Track cannot write a track: no DRQ/Request to DMA, transfer length capped at 512, no F5/F6/F7 track-language translation",
-     "write_track_raw_bytes, write_track_f5_f6_f7_language",
-     "WriteTrack sets _writing and settles, but never calls _signals.Request(true/false,...), so U300 never sees DRQ and never supplies bytes; WriteTransfer also clamps Bytes = Math.Min(_transferBytes=6250, _transferDataBytes=512), leaving _transferDataBytes at 512. Result: _writeBytes stays all zero, the drive overwrites the track with 6 250 zeros, status ends 0x84 (LOST), and readback fails. Independently, the write path copies $F5/$F6/$F7 literally instead of writing A1 sync/C2 pre-mark/CRC (DrCoolZic §4.3/WD1772 track language). Oracles: Steem's format parser handles the standard stream; Hatari STX raw-write stores bytes but .st path does not support; primary requires translation."),
     ("F11", "HIGH", "Multiple-sector Read/Write terminate on DMA SectorCount instead of FDC search end/RNF/Force Interrupt",
      "multi_sector_read_dma_count1, multi_sector_write_dma_count1",
      "With m=1 ($98 read / $B8 write) and DMA sector count=1, one sector is transferred, status ends clean 0x80, SR stays 1. WD1772 has no DMA-count input: it advances SR and reads/writes consecutive sectors until Force Interrupt or RNF past the last sector; Hatari/Steem continue and eventually raise RNF (DMA drops overflow blocks when count=0). Our loop bound `_signals?.SectorCount` in ReadSector and WriteSector makes the FDC depend on U300 state; CheckDisk's existing MultiSector row and design/disk-path docs encode the old count-gated law and must move with the fix."),
@@ -784,7 +781,7 @@ CAPABILITY = [
     ("2.1.6.1", "IIF / NSI non-standard IDAM ($FC-$FF)", "cp_nsi_nonstd_idam_fc_sector, cp_nsi_nonstd_idam_fc_address", "SUPPORTED", "$FC-$FF preserved as stored; Read Address returns the own CRC of the field and SR <- track byte"),
     ("2.1.6.2", "IIF / ITN invalid track number in ID", "cp_iif_wrong_track_at_7, cp_iif_wrong_track_at_0, type1_verify_retry_second_id", "SUPPORTED", "Read Sector matches FDC TR; Type I verify scans ID fields for the track byte"),
     ("2.1.6.3", "IIF / IHN invalid head (side) byte", "cp_iif_wrong_side_read", "SUPPORTED", "ID side byte ignored by FDC match, as hardware/oracles"),
-    ("2.1.6.4", "IIF / ISN invalid sector number 245-247", "none (cannot be formatted on Atari: $F5-$F7 are track-language commands; master-only)", "N/A (write-track language)", "requires F5/F6/F7 write translation (F10) and master-made STX; STX can describe it; not exercised"),
+    ("2.1.6.4", "IIF / ISN invalid sector number 245-247", "none (cannot be formatted on Atari: $F5-$F7 are track-language commands; master-only)", "N/A (write-track language)", "write-track translation ($F5/$F6/$F7) is implemented; no ISN fixture row in this survey"),
     ("2.1.6.5", "IIF / ISL invalid sector length >3", "cp_ssz_invalid_length_0xff", "SUPPORTED", "0xFF equals 1024 (128 << (size & 3)); preserved field reads clean"),
     ("2.1.6.6", "IIF / ICE ID CRC error", "cp_iif_bad_id_crc_image, cp_iif_bad_id_crc_image_read_address, cp_iif_bad_id_crc_flagged_*", "SUPPORTED", "Read Sector rejects bad ID CRC (hardware-right; oracles descriptor-differ); Read Address delivers all 6 bytes with CRC Error"),
     ("2.1.7", "DSN duplicate sector numbers", "cp_dsn_duplicate_head_index, cp_dsn_duplicate_head_between, cp_dsn_rnf_retry", "SUPPORTED", "nearest ahead selection; RNF retry matches Steem, differs Hatari"),
@@ -840,7 +837,7 @@ def write_report():
     lines.append("| 15 ms head settle / E bit | OK — HeadSettleTicks 480 000 applied to Type I verify, Read/Write Sector, Read Address and Write Track |\n")
     lines.append("| Type I verify | OK — scans ID fields over the four-revolution window after the 15 ms settle |\n")
     lines.append("| Write Sector with status polling | OK — DiskDrive.SetSide stamps only on a real side edge |\n")
-    lines.append("| Write Track | **broken** — no DRQ/Request to DMA, 512-byte cap, zeroed track + LOST; no F5/F6/F7 language (F10) |\n")
+    lines.append("| Write Track | OK — FDRQ across the revolution, full 6 250-byte DMA transfer, $F5/$F6/$F7 track language |\n")
     lines.append("| Multiple-sector Read | **bug** — stops on DMA sector count instead of FDC search/RNF (F11) |\n")
     lines.append("| Force Interrupt $D4 | **bug** — dead branch, never interrupts (F12) |\n")
     lines.append("| DMA pointer bit 0 | **bug** — reads odd pointer (F5) |\n")
@@ -886,7 +883,7 @@ def write_report():
 
     lines.append("\n## Deferred / out of STX capability\n")
     lines.append("- **No Flux Area (2.2.4 NFA)**, **Fuzzy Track (2.1.20 FZT)**, **write splices (4.12)**: require flux-level timing/revolution data that Pasti STX does not carry. Deferred to the flux layer (ladder D3). The byte model has no flux transition representation; a zero-filled gap is not an NFA.\n")
-    lines.append("- **Invalid sector number 245-247 (2.1.6.4 ISN)**: cannot be formatted on an Atari because $F5-$F7 are Write Track language commands; master-made images can be described in STX but our Write Track cannot create them (F10).\n")
+    lines.append("- **Invalid sector number 245-247 (2.1.6.4 ISN)**: cannot be formatted on an Atari because $F5-$F7 are Write Track language commands; master-made images can be described in STX and the write language now exists, but this survey has no ISN fixture row.\n")
     lines.append("- **Read Track** now returns the stored track image for every STX shape; flux-level mechanisms stay deferred.\n")
     lines.append("- The fixes for #395–#402 are in the product code; this report regenerates its verdicts from the probe.\n")
 
