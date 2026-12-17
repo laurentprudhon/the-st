@@ -177,18 +177,18 @@ public static class DiskLayout
             }
 
             byte mark = bytes[at + 3];
-            if (mark == Idam && at + 10 <= length)
+            if (TrackLayoutSync.IsIdamMark(mark) && at + 10 <= length)
             {
                 sector = bytes[at + 6];
                 size = bytes[at + 7];
                 marks.Add((at, BlockKind.Idam, sector, size, false));
             }
-            else if ((mark == DataMark || mark == DeletedMark) && at + 5 <= length)
+            else if (TrackLayoutSync.IsDataMark(mark) && at + 5 <= length)
             {
-                int dataBytes = 128 << Math.Min(size, 7);
+                int dataBytes = 128 << (size & 3);
                 if (at + 4 + dataBytes + 2 <= length)
                 {
-                    marks.Add((at, BlockKind.Data, sector, size, mark == DeletedMark));
+                    marks.Add((at, BlockKind.Data, sector, size, TrackLayoutSync.IsDeletedMark(mark)));
                 }
             }
 
@@ -213,7 +213,7 @@ public static class DiskLayout
             }
             else
             {
-                int dataBytes = 128 << Math.Min(run.Size, 7);
+                int dataBytes = 128 << (run.Size & 3);
                 var flags = run.Deleted ? BlockFlags.Deleted : BlockFlags.None;
                 blocks.Add(new Block(BlockKind.Data, run.Start + 3, 1 + dataBytes, run.Sector, byteTicks, flags));
                 blocks.Add(new Block(BlockKind.Crc, run.Start + 4 + dataBytes, 2, run.Sector, byteTicks, BlockFlags.None));

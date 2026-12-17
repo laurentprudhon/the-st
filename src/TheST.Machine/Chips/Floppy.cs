@@ -1071,7 +1071,7 @@ public sealed class Floppy : Chip
             for (int step = 0; step < window; step++)
             {
                 int offset = Mod(head + step);
-                if (_drive.TrackByte(offset) != TrackLayoutSync.Idam || !IsSync(offset - 3, 3))
+                if (!TrackLayoutSync.IsIdamMark(_drive.TrackByte(offset)) || !IsSync(offset - 3, 3))
                 {
                     continue;
                 }
@@ -1128,6 +1128,9 @@ public sealed class Floppy : Chip
 
             case 0x02:
             case 0x03:
+                _register[1] = (byte)(outwards ? Math.Max(_register[1] - 1, 0) : Math.Min(_register[1] + 1, 255));
+                break;
+
             case 0x04:
             case 0x05:
                 _register[1] = (byte)Math.Min(_register[1] + 1, 255);
@@ -1198,10 +1201,10 @@ public sealed class Floppy : Chip
             _result = (byte)((_drive.WriteProtected ? FdcStatus.WriteProtected : 0)
                 | (deleted || (flags & BlockFlags.Deleted) != 0 ? FdcStatus.RecordType : 0));
 
-            // The ID's size code carries the sector's payload length (#343): 0..3 is 128/256/512/1024
-            // bytes, the same `128 << min(size, 7)` rule the write path uses. The transfer's two CRC
-            // bytes follow the payload, not a fixed 514.
-            int dataBytes = 128 << Math.Min(size, 7);
+            // The ID's size code carries the sector's payload length (#343, #402): only its low two
+            // bits count, so 0..3 is 128/256/512/1024 bytes and $FF is the alias of 3. The transfer's
+            // two CRC bytes follow the payload, not a fixed 514.
+            int dataBytes = 128 << (size & 3);
 
             // The sector's CRC covers A1A1A1 + the data mark + the payload bytes; a mismatch is the
             // datasheet's CRC ERROR and the transfer still happens. The descriptor's own CRC bit is
@@ -1357,7 +1360,7 @@ public sealed class Floppy : Chip
         long end = dataStart;
         while (true)
         {
-            int dataBytes = 128 << Math.Min(size, 7);
+            int dataBytes = 128 << (size & 3);
 
             // The three A1 and the mark precede the transfer, so the gate opens at the instant the head
             // reaches the first gap-2 byte — 16 bytes before the first data byte, at *this track's*
@@ -1679,6 +1682,15 @@ public sealed class Floppy : Chip
             return;
         }
 
+        // The WD1772 copies the ID's first byte (the track byte) into the Sector Register and
+        // delivers a bad-CRC ID anyway with CRC ERROR set; only Read Sector refuses such a record.
+        _register[SectorRegisterIndex] = _drive.TrackByte(offset + 1);
+        var idFlags = _drive.FlagsAt(offset);
+        if (!IdCrcOk(offset) || (idFlags & BlockFlags.CrcError) != 0)
+        {
+            _result |= FdcStatus.CrcError;
+        }
+
         _transferOffset = offset + 1;          // track, side, sector, size, CRC1, CRC2
         _transferBytes = 6;
         _transferStart = NextByteInstant(offset + 1, start);
@@ -1925,7 +1937,7 @@ public sealed class Floppy : Chip
             }
 
             int offset = (head + step) % length;
-            if (_drive.TrackByte(offset) != TrackLayoutSync.Idam)
+            if (!TrackLayoutSync.IsIdamMark(_drive.TrackByte(offset)))
             {
                 continue;
             }
@@ -1963,7 +1975,7 @@ public sealed class Floppy : Chip
             }
 
             dataMark = dam;
-            deleted = _drive.TrackByte(dam) == TrackLayoutSync.DeletedDataMark;
+            deleted = TrackLayoutSync.IsDeletedMark(_drive.TrackByte(dam));
             dataStart = NextByteInstant(dam + 1, at);
             size = _drive.TrackByte(offset + 4);
             flags = matchedFlags;
@@ -1991,7 +2003,7 @@ public sealed class Floppy : Chip
         Complete(deadline, keepMotor);
     }
 
-    /// <summary>The first ID field with a valid CRC, anywhere on the track (Read Address takes it).</summary>
+    /// <summary>The first ID field anywhere on the track, whatever its CRC (Read Address takes it).</summary>
     int FirstIdField(long at)
     {
         int length = _drive.TrackLength;
@@ -1999,7 +2011,7 @@ public sealed class Floppy : Chip
         for (int step = 0; step < length; step++)
         {
             int offset = (head + step) % length;
-            if (_drive.TrackByte(offset) == TrackLayoutSync.Idam && IsSync(offset - 3, 3) && IdCrcOk(offset))
+            if (TrackLayoutSync.IsIdamMark(_drive.TrackByte(offset)) && IsSync(offset - 3, 3))
             {
                 return offset;
             }
@@ -2029,7 +2041,7 @@ public sealed class Floppy : Chip
         {
             int offset = Mod(from + step);
             byte mark = _drive.TrackByte(offset);
-            if ((mark == TrackLayoutSync.DataMark || mark == TrackLayoutSync.DeletedDataMark) && IsSync(offset - 3, 3))
+            if (TrackLayoutSync.IsDataMark(mark) && IsSync(offset - 3, 3))
             {
                 return offset;
             }
@@ -2241,6 +2253,15 @@ public static class TrackLayoutSync
 
     /// <summary>The first byte of gap 3, where the write gate falls — the part writes one.</summary>
     public const byte Gap = 0x4E;
+
+    /// <summary>The WD1772 ignores an address mark's low two bits for IDAMs: $FC-$FF all read as $FE.</summary>
+    public static bool IsIdamMark(byte mark) => (mark & 0xFC) == 0xFC;
+
+    /// <summary>Data marks are $F8-$FB; the low two bits are the part's, not the marker's.</summary>
+    public static bool IsDataMark(byte mark) => (mark & 0xFC) == 0xF8;
+
+    /// <summary>Deleted data marks are $F8/$F9 (the mark's LSB is ignored by the part).</summary>
+    public static bool IsDeletedMark(byte mark) => (mark & 0xFE) == 0xF8;
 }
 
 /// <summary>

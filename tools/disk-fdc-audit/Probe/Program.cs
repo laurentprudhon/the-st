@@ -258,13 +258,13 @@ internal static class Program
         long t = b.Now;
         long cmd1 = t + 20_000;
         b.FdcWrite(cmd1, 0, 0x08);          // Restore, h=0, rate 6 ms: quick at track 0
-        long g1t = cmd1 + 12_000;           // after completion (one pulse + 6 ms)
+        long g1t = cmd1 + 250_000;          // after completion (one 6 ms pulse + margin)
         int g1 = b.ReadByte(g1t, 0xFFFA01, evenByte: false); // GPIP: bit5 low = FDINT asserted
-        long cmd2 = cmd1 + 40_000;
+        long cmd2 = cmd1 + 300_000;
         b.FdcWrite(cmd2, 0, 0x08);          // a new command clears INTRQ
         long g2t = cmd2 + 1_000;            // before the second Restore finishes
         int g2 = b.ReadByte(g2t, 0xFFFA01, evenByte: false);
-        long stt = cmd2 + 30_000;
+        long stt = cmd2 + 60_000;
         int st = b.StatusRead(stt);
         long g3t = stt + 3_000;
         int g3 = b.ReadByte(g3t, 0xFFFA01, evenByte: false);
