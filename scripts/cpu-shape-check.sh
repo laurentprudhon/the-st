@@ -377,12 +377,22 @@ EXPECT_MAME_FILES=127
 # 929, 41 216.5 (#330's bless). The rows that hold the new behaviour: `check-io-widths` (24 assertions,
 # 9 named divergences; 12 FAILs on the parent), plus the witness's `scu-scripted.trace.gz` and
 # `boot-scu-wakes` re-blessed through `check-scu-trace --re-bless`.
-EXPECT_DIGEST=6ab59f69
-EXPECT_STREAM=ba2b2d98
+# **Blessed 2026-12-16, on the owner's word** (*"bless the folds and push"*) for **#370–#377**, the
+# sound subsystem as the CPU sees it. The corrected PSG/DMA/Microwire/page answers EmuTOS samples during
+# boot move the pair while every work count is identical: desktop executed 864 / 929, 7 959 723 / 8 378 085
+# instructions, 19 271 354 / 20 515 451 bus cycles, 38 154.8 / 41 216.5 pops a frame, 28 451 192 / 35 538 342
+# batches (parent `0bfdb56`, same host). Both wake chains were re-blessed (wake counts identical —
+# 4 043 840 SCU, 125 783 MFP; ladders agree to 6 frames, first move at 12). Record:
+# `docs/handoffs/the-st-370-after-sound-cpu-fixes.md`.
+#   colour  **04b9ca02… / ac7c9a06…**, desktop executed **864**, **38 154.8** pops a frame
+#   mono    **57ae3ca4… / 5ad06e5a…**, desktop executed **929**, **41 216.5** pops
+# The old bar was `6ab59f69… / ba2b2d98…`, 864 / `a7714bb5… / 1fd9b6fd…`, 929 (#340's bless).
+EXPECT_DIGEST=04b9ca02
+EXPECT_STREAM=ac7c9a06
 EXPECT_DESKTOP=864
 # The mono fold's bar: the SM124 tube, `boot --monitor mono`. Same shape, its own numbers.
-EXPECT_MONO_DIGEST=a7714bb5
-EXPECT_MONO_STREAM=1fd9b6fd
+EXPECT_MONO_DIGEST=57ae3ca4
+EXPECT_MONO_STREAM=5ad06e5a
 EXPECT_MONO_DESKTOP=929
 G8_SLACK=0.3
 # The owner's word of 2026-12-09, on #87: "raise the G8 bar to 7 ms". That #87's run read 6.89 ms with its

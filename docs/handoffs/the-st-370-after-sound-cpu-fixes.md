@@ -7,13 +7,13 @@ brief: `5e5f180`.
 
 **Commits (this branch, above the suite commit `a48d394`)**:
 
-- `4a63aab` fix(sound): #370/#371 — PSG register interface and R7 port directions
-- `5d2a8da` fix(sound): #372/#373 — DMA register masks, 22-bit address width, stopped count and word cycles
-- `2b90157` fix(sound): #374/#375 — 64-byte sound page decode and SNDCS byte lanes / SAMPMOD mask
-- `f85b7d4` fix(sound): #376 — Microwire shift read-back is left-shifted; data writes while busy are ignored
-- `5a60cbd` fix(sound): #377 — an empty frame with repeat=1 is the degenerate loop, not a boundary
-- `83a781d` test(scu): adapt check-scu-registers to the #372/#373 sound masks and stopped count
-- `c27b91e` bless(#370–#377): the boot wake chains re-blessed after the sound fixes
+- `542053e` fix(sound): #370/#371 — PSG register interface and R7 port directions
+- `b6c9506` fix(sound): #372/#373 — DMA register masks, 22-bit address width, stopped count and word cycles
+- `f059465` fix(sound): #374/#375 — 64-byte sound page decode and SNDCS byte lanes / SAMPMOD mask
+- `5f82039` fix(sound): #376 — Microwire shift read-back is left-shifted; data writes while busy are ignored
+- `d1fa344` fix(sound): #377 — an empty frame with repeat=1 is the degenerate loop, not a boundary
+- `b396f5f` test(scu): adapt check-scu-registers to the #372/#373 sound masks and stopped count
+- `e942556` bless(#370–#377): the boot wake chains re-blessed after the sound fixes
 
 ## Witnesses
 
@@ -29,7 +29,7 @@ brief: `5e5f180`.
 | Debug / Release builds | 0 warnings / 0 errors | 0 warnings / 0 errors |
 | `check-scu-trace` / `check-mfp-trace` | PASS (old goldens) | PASS after re-blessing the two boot-chain goldens: SCU `221ab3b1… → 0c98936f…`, 4,043,840 → 4,043,840 wakes; MFP `fbf32814… → ae2da066…`, 125,783 → 125,783 wakes; both ladders agreed to 6 frames, first moved at 12; scripted legs unchanged |
 | `scripts/cpu-shape-check.sh origin/main` (`f4a479a`, pre-rebase; parent `0bfdb56`) | — | corpus MAME 317 500 / 317 500 state, 317 500 exact-clock, 127 files PASS; interface PASS (cpu-surface frozen, comment-states 0, gen.py builds); folds ask below; G8 host reading below |
-| `validate.sh` (clean tree, rebased) | — | `runs/20261216T230307Z`: all rows PASS except G8 — 7.20 ms/frame (budget 7.00, desktop 6.72), n 1254, pops 38 154.8 (2.48 a bus cycle), run under sibling `validate.sh` sessions at loadavg ~3; the parent reads over budget at the same load (shape series below). Gate quoted on `c27b91e`; this record commit is docs-only. A second clean-tree run `runs/20261216T232259Z` on `4cae379` read 8.38 ms/frame (desktop 7.54), same only-G8 red with loadavg still ~3 from sibling `validate.sh` sessions. |
+| `validate.sh` (clean tree, rebased) | — | `runs/20261216T230307Z`: all rows PASS except G8 — 7.20 ms/frame (budget 7.00, desktop 6.72), n 1254, pops 38 154.8 (2.48 a bus cycle), run under sibling `validate.sh` sessions at loadavg ~3; the parent reads over budget at the same load (shape series below). Gate quoted on `e942556`; this record commit is docs-only. A second clean-tree run `runs/20261216T232259Z` on `4cae379` read 8.38 ms/frame (desktop 7.54), same only-G8 red with loadavg still ~3 from sibling `validate.sh` sessions. |
 
 ### Remaining oracle splits / sustained divergences (left as documented)
 
@@ -49,11 +49,11 @@ brief: `5e5f180`.
 ## The boot pair — the owner's bless to ask
 
 Measured with `Debug boot --frames 1400` on the same host (2026-12-16),
-branch `4a63aab`/rebased `c27b91e` tree vs parent `0bfdb56` (also `5e5f180`
+branch `542053e`/rebased `e942556` tree vs parent `0bfdb56` (also `5e5f180`
 reads the same pair). Every work count is identical; only the digest/stream
 bytes differ.
 
-| tube | parent (`0bfdb56`) | branch (rebased `c27b91e`) | desktop | instructions | bus cycles | pops/frame | batches |
+| tube | parent (`0bfdb56`) | branch (rebased `e942556`) | desktop | instructions | bus cycles | pops/frame | batches |
 |---|---|---|---|---|---|---|---|
 | colour | `6ab59f69… / ba2b2d98…` (EXPECT) | `04b9ca02… / ac7c9a06…` | 864 | 7 959 723 | 19 271 354 | 38 154.8 | 28 451 192 |
 | mono | `a7714bb5… / 1fd9b6fd…` (EXPECT) | `57ae3ca4… / 5ad06e5a…` | 929 | 8 378 085 | 20 515 451 | 41 216.5 | 35 538 342 |
@@ -72,8 +72,10 @@ Full shas: colour parent `6ab59f69dbd15f374b832318cc058d0c6a5dcd9531727fd20fab25
 35 538 342, instant `[5 063 880 .. 5 084 936)` ticks, frame ~11. The trace
 chains first moved at 12 frames with the same wake counts.
 
-No `EXPECT_DIGEST`/`EXPECT_STREAM`/`EXPECT_MONO_DIGEST`/`EXPECT_MONO_STREAM`
-constant was touched — the owner's word is asked with both pairs above.
+Both pairs were blessed by the owner on 2026-12-16 (*"bless the folds and push"*);
+this commit updates the four constants in `scripts/cpu-shape-check.sh` and nothing
+else. The branch is rebased over the docs-only `c6820a0` (the gate runs quoted
+above are on the source-identical tree at `e942556`).
 
 ## G8 under host load
 
@@ -97,9 +99,9 @@ sibling `validate.sh` sessions were on the same box (loadavg 3.0–3.7):
 
 - `check-scu-registers`' bus-path row asserted the old raw base/top readback
   and zeroed counter; updated to the #372 masks and #373 stopped-count law in
-  `83a781d`.
+  `b396f5f`.
 - The trace-chain goldens are instrument goldens and were re-blessed in
-  `c27b91e` with the full summary; the canonical boot pair constants are
+  `e942556` with the full summary; the canonical boot pair constants are
   untouched (owner's ask above).
 - Rebasing over the `#354–#360` disk landing left both boot pairs byte-identical
   to the pre-rebase branch/parent measurements (same counts, same shas); the
