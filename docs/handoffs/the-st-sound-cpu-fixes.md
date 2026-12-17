@@ -1,9 +1,9 @@
 # #370–#377 — the sound subsystem as the CPU sees it: PSG, DMA registers, the page window, SNDCS lanes, Microwire, empty frame
 
 > **EXECUTED — 2026-12-16, branch `sound-cpu-fixes`: #370–#377 fixed, witnessed and owner-blessed.**
-> Commits on the rebased branch: `542053e` (#370/#371), `b6c9506` (#372/#373),
-> `f059465` (#374/#375), `5f82039` (#376), `d1fa344` (#377), `b396f5f`
-> (`check-scu-registers`), `e942556` (boot wake chains re-blessed). Full record:
+> Commits on the rebased branch: `41eaea6` (#370/#371), `f1b4080` (#372/#373),
+> `d94399e` (#374/#375), `5f8bd0a` (#376), `ff012dd` (#377), `9f23cc8`
+> (`check-scu-registers`), `fc5309b` (boot wake chains re-blessed). Full record:
 > `docs/handoffs/the-st-370-after-sound-cpu-fixes.md`. `check-sound-oracles`
 > PASS — 302 checks, 3 divergences vs both oracles (the sustained `ours-right`
 > rows), 16 oracle splits; `validate.sh` `runs/20261216T230307Z` all rows PASS
