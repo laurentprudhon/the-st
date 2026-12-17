@@ -105,8 +105,11 @@ budget is measured in Release.
    is the ordinary case (hidden 400-line colour mode renders).
 3. **Beam canvas (T3):** `BeamField`/`BeamLine` (design §6): per tick one `ushort` 0RGB on the pins, lines
    swept from wrap to wrap, sealed at VSYNC, two preallocated arenas swapped (no copy in the machine).
-   Replaces `_colour/_mono/_frame/_monoFrame`, the `Raster` buffer switch, the journal/pending hold and
-   the last-group commit. Sound's block origin = field `FirstTick`.
+   `Window` (DE-high spans) and `Modes` (plane-mode spans, coalesced, tiling `[0, Ticks)`) are **lists** —
+   both can change inside a line; there is no per-line mode value (the cells are resolved, so a mid-line
+   change shows as a run-width change at its tick). Replaces `_colour/_mono/_frame/_monoFrame`, the
+   `Raster` buffer switch, the journal/pending hold and the last-group commit. Sound's block origin = field
+   `FirstTick`.
 4. **Emulator faces (T4):** colour face 1024×758 (2 ticks/column, 216×160 mm) and mono face 896×555
    (1 tick/column, 210×130 mm); projection = vertical by time within the field, horizontal by tick within
    the monitor's reference sweep, out-of-line ticks = 0; `OutOfRange` flag; the snapshot carries the face

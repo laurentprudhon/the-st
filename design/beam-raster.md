@@ -111,6 +111,7 @@ HBL (per line), VBL (per field), the MFP's `DE`-edge Timer B, and the vertical-s
 
 ```csharp
 public readonly record struct DeSpan(int StartTick, int Ticks);
+public readonly record struct ModeSpan(int StartTick, int Ticks, VideoMode Mode);
 
 public sealed class BeamLine
 {
@@ -119,8 +120,8 @@ public sealed class BeamLine
     public int Ticks;            // the line's duration in 32 MHz ticks (2048/2032/896, or what the tests made it)
     public int SignalOffset;     // into the field's arena; Signal = arena[SignalOffset .. SignalOffset + Ticks)
     public int WordsFetched;     // display-window LOADs (0 when the window never opened)
-    public VideoMode PlaneMode;  // the plane latch that emitted the line (metadata; the cells are resolved)
-    public ReadOnlyMemory<DeSpan> Window;  // the DE-high spans on this line (0, 1, 2, … per line)
+    public ReadOnlyMemory<DeSpan> Window;    // the DE-high spans on this line (0, 1, 2, … per line)
+    public ReadOnlyMemory<ModeSpan> Modes;   // the plane-mode spans, coalesced, tiling [0, Ticks) (a normal line: one)
 }
 
 public sealed class BeamField
@@ -137,6 +138,7 @@ public sealed class BeamField
 ### 6.2 Invariants
 
 - `Signal.Length == DurationTicks`; the lines tile the arena with no gap or overlap; each line's cells are the colours on the pins at its ticks: a low-res pixel is **4 equal cells**, medium **2**, mono **1**; border cells are palette colour 0's then-current value (0 in mono); blanking cells are 0.
+- **No per-line mode value:** a line can carry several plane modes (a `$FF8260`/`$FF8261` store at its cycle, a mode-3 stop, a stabiliser switch, a mid-line resolution change). `Modes` is the coalesced list of `(StartTick, Ticks, Mode)` spans that tiles `[0, Ticks)`, so "the mode at tick k" is the span containing k; a normal line has one span. `Window` (DE high) is a span list for the same reason; a normal line has one span. The **cells** are already resolved, so a mid-line change shows in `Signal` as a run-width change at its tick (4 → 2 → 1 ticks) and never depends on reading a mode afterwards.
 - `Lines[0].StartTick == FirstTick`; `Lines[i+1].StartTick == Lines[i].StartTick + Lines[i].Ticks`.
 - A field is whatever the vertical tests produced: 313 lines at 50 Hz (`DurationTicks = 641 024`), 263 at 60 Hz (`534 416`), 501 high-res (`448 896`), or whatever a mid-field switch made it.
 - The colours are resolved (palette already applied; mono already white/black); the field is the picture, not an index buffer.
@@ -191,7 +193,7 @@ What each axis does, physically:
 
 ### 7.3 The snapshot and the host
 
-`FrameSnapshot` becomes: the face (`Width`, `Height`, 0RGB `Pixels`, `FirstTick`, `OutOfRange`) + the sound block. No `FrameRaster` buffer sizes, no 840 × 284 / 736 × 501 constants in the view, no shape that changes with `$FF8260`. `ScreenGeometry`, `PointerScale` (the plane latch as today, or the face's line metadata for a mixed frame), the seam projections and `check-view` are re-based on the face; the host paints the rectangle at its own zoom. The face is the Emulator's own buffer, produced by the projection; a snapshot hands out the face's immutable copy as today.
+`FrameSnapshot` becomes: the face (`Width`, `Height`, 0RGB `Pixels`, `FirstTick`, `OutOfRange`) + the sound block. No `FrameRaster` buffer sizes, no 840 × 284 / 736 × 501 constants in the view, no shape that changes with `$FF8260`. `ScreenGeometry`, `PointerScale` (the mode is the `Modes` span at the pointer's line and tick, not a latch read live or a per-line value), the seam projections and `check-view` are re-based on the face; the host paints the rectangle at its own zoom. The face is the Emulator's own buffer, produced by the projection; a snapshot hands out the face's immutable copy as today.
 
 ## 8. Witnesses, checks and done criteria (T5, #408)
 
@@ -199,7 +201,7 @@ What each axis does, physically:
 
 - **T1 (#404):** the CPU-visible rows `scn.sync.60hz` (263/313), `scn.mode3.raster` (timing side: 501 lines), `scn.mode_switch_midline` (no assertion; the write changes the line from its cycle); `scn.reset.timing` reads **263** with the dated oracle-column note. A 50→60 Hz switch left in 60 ends the field at 263; a switch over the line-263 test and back ends at 313 with `DE` still high to line 308. `check-scu-trace`, `check-counters`, `check-video`, `check-geometry` re-based and green.
 - **T2 (#405):** `scn.mode8261.shifter` agrees; `$FF8261 = 2` paints mono in a colour-timed line; the `$FF8260`/`$FF8261` readback cells can differ; hidden 400-line colour renders (501 lines of 2-tick pixels); a mode-3 stop of 8 cycles shifts following rows 4 px; IR carry produces the 4/8/12-px shifts; a mid-line palette write lands on its pixel; `check-palette`, `check-picture` green.
-- **T3 (#406):** PAL field 313 lines / 641 024 ticks; 60 Hz 263 / 534 416; high-res 501 / 448 896; `Signal.Length == DurationTicks`; lines tile the arena; no per-tick allocation; boot digest unchanged; sound block origin the field's `FirstTick`.
+- **T3 (#406):** PAL field 313 lines / 641 024 ticks; 60 Hz 263 / 534 416; high-res 501 / 448 896; `Signal.Length == DurationTicks`; lines tile the arena; each line's `Window` and `Modes` tile `[0, Ticks)` (and a mid-line mode write shows as two coalesced spans plus the run-width change in the cells); no per-tick allocation; boot digest unchanged; sound block origin the field's `FirstTick`.
 - **T4 (#407):** 313- and 263-line fields both answer the same `1024 × 758` face; a 501-line field the `896 × 555` face; overscanned cells appear in columns beyond the old border; low-res pixel = 2 columns; `OutOfRange` set/clear as in 7.1; `check-view`, `check-geometry` green; the projection no longer copies a shape-dependent picture.
 - **T5 (#408):** `check-beam` + the gate + boot folds + docs.
 
