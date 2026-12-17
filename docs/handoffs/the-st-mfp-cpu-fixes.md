@@ -1,5 +1,15 @@
 # #362–#369 — the MFP as the CPU sees it: pending gates, counters, control registers, EOI
 
+> **EXECUTED — 2026-12-16, branch `mfp-cpu-fixes`: #362–#369 fixed, witnessed and closed; boot-pair re-bless asked.**
+> Commits on the rebased branch: `1f4d307` (#362), `a92787f` (#363), `155322c` (#364–#366),
+> `2d8c915` (#369), `f060783` (#368), `e2c7199` (#367), `3fed0d3` (docs + validate row),
+> `6fd6f43` (check-io-polls IER rows, re-blessed goldens, drive-sound window). Full record:
+> `docs/handoffs/the-st-362-after-mfp-cpu-fixes.md`. `check-timers-interrupts` PASS — 54
+> assertions, 3 confirmed-ruling notes; `validate.sh` `runs/20261217T012137Z` all rows PASS
+> except G8 7.52 ms under sibling load (parent 7.43 ms at the same load; desktop 6.68 vs 6.69);
+> the canonical boot pair moved (desktop 864 → 938; first at #364–#366) and awaits the owner's
+> bless — see the record; the `EXPECT_*` constants are untouched.
+
 **`3c34614`** on `main` (`test(timers): CPU-facing MFP timer/interrupt suite with oracle comparison...`).
 That commit lands the witness and the decision record only — **no product code changed**:
 
