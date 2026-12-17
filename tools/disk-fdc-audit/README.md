@@ -1,7 +1,7 @@
 # Disk subsystem CPU-visible audit (`disk-fdc-audit`)
 
 This directory is an **audit/test suite** for the disk subsystem as seen from the
-CPU.  It does not change any production code.  It compares our implementation
+CPU.  It compares our implementation
 with the two vendored oracle snapshots (Steem SSE v4.2.0 R10 and Hatari) and,
 where they disagree, with the primary sources (WD1772 datasheet as transcribed in
 `research/standard-parts-implementation.md` / `design/disk-drive-model.md`, and
@@ -68,26 +68,24 @@ an oracle differs) or `UNSUPPORTED`.  The READMEs on the vendored trees
 (`steemsse-V4.2.0_R10/`, `hatari/`) forbid editing them; this tool only reads
 their source as documentation and never compiles or links them.
 
-## Findings in one line
+## Status after #395–#402 (2026-12-17)
 
-See `out/report.md` for evidence and source citations.  The largest gaps found in
-this pass (2026-12-16):
+The fixes for #395–#402 are in product code; the suite now reports
+**PASS 85, ORACLE-DIFF 8, BUG 2, UNSUPPORTED 0** (98 probe cases, 95 rows).
+The two remaining `BUG` rows are the documented multiple-sector model choice
+(`design/disk-drive-model.md:438`; `CheckDisk.MultiSector` asserts it). See
+`out/report.md` for evidence and source citations:
 
-- Read Track is an unimplemented stub (zero bytes, no INTRQ).
-- Type I Step ignores `u` and direction memory; step rates and the 15 ms settle
-  are 32x too short (us constants used as 32 MHz ticks); verify scans only the
-  first ID.
-- Write Sector is refused when status is polled during the write (side-change
-  timestamp refreshed on every disk access).
-- Write Track writes zeros and sets LOST: no DRQ/Request to the DMA, transfer
-  capped at 512 bytes, and no `$F5/$F6/$F7` track-language translation.
-- Multiple-sector Read stops at the DMA sector count instead of the FDC search
-  terminator; `$D4` interrupt-on-index never fires.
-- DMA pointer bit 0 is not cleared; Read Address does not update the Sector
-  Register and hides bad-CRC IDs instead of returning them with CRC Error.
-- Sector length uses `min(size,7)` instead of `size&3`; 1024-byte external STX
-  payloads are truncated to 512; the STX loader rewrites non-standard marks and
-  invalid lengths, losing protected track bytes.
+- Type I Step honours `u` and the direction latch; step rates are 6/12/2/3 ms;
+  the 15 ms settle is used by verify/Type II–III; verify scans ID fields over
+  four revolutions.
+- Read Track ($E0–$EF) returns one revolution of raw track bytes with DRQ/INTRQ.
+- Read Address copies the ID track byte into SR and delivers bad-CRC IDs with
+  CRC Error; DMA pointer is word-aligned; Write Sector survives status polling.
+- Write Track raises FDRQ, transfers the full 6 250-byte stream and translates
+  `$F5/$F6/$F7`; `$D4` interrupts at every index pulse until cancelled.
+- STX marks `$F8-$FF` and low-bit ID sizes are preserved; 1024-byte external
+  payloads are patched whole with their CRC.
 - Ours is primary-right where the oracles are loose (16 us re-access, four
   revolutions for RNF, image CRC on DCE/bad-ID-CRC, `$F8` mark, Steem-compatible
   duplicate RNF retry).
