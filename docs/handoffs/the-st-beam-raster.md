@@ -120,7 +120,13 @@ budget is measured in Release.
    model and no projection in the Emulator** — `FrameRaster`/`FrameMonitor`/`Coherent` and the 840×284 /
    736×501 constants go. `FrameSnapshotProjection.Of` just copies the machine's committed picture;
    `ScreenGeometry`, `Seam/Projections`, `PointerScale` (live plane latch as today) and `check-view` /
-   `check-geometry` re-based.
+   `check-geometry` re-based. The Emulator also stores the **monitor geometry table** (design §6.6;
+   `Host/MonitorGeometry.cs`), per tube in face cells: the standard `Display` rect, and the
+   `Minimum`/`Standard`/`Maximum` border crops — colour Display (112, 152.6, 640, 484.3), Minimum
+   (16, 82.3, 920, 663.6), Standard (56, 58.1, 840, 687.8), Maximum (0, 0, 1024, 758); mono Display
+   (16, 73.1, 640, 443.2), Minimum (16, 73.1, 640, 443.2), Standard (0, 0, 736, 555), Maximum
+   (0, 0, 896, 555). `Display` is the centring key; hosts pick a crop (`Crop(view)`, `CropCentred(w, h)`):
+   the host shows more or less border centred on the display.
 
 ## §3 — the order, and how to work it
 
@@ -134,7 +140,7 @@ session of its own, this brief still sequences it.
 | 1 | **#404** T1 | `Chips/SystemControlUnit.cs` (+ its surface partial), raster tests, fetch/address timing | the five oracle rows' CPU-visible sides; `scn.reset.timing` → **263**; 50→60 stay = 263 lines; switch-over-263-and-back = 313 with `DE` high to 308; no assertion |
 | 2 | **#405** T2 | `Chips/Video.cs` (plane latch, readback, IR/RR, palette at pixel, mode 3 stop) | `scn.mode8261.shifter`; `$FF8261=2` paints mono in colour timing; hidden 400-line colour; 8-cycle mode-3 stop shifts rows 4 px; readback cells differ; palette write lands on its pixel |
 | 3 | **#406** T3 | `Chips/Video.cs` + the tube device and beam types; `Chips/Sound.cs` origin | tube picture always 1024×758 colour / 896×555 mono; 263- and 313-line fields → the same face; a 501-line field the mono face; low-res pixel = 2 columns; `OutOfRange` set/clear; sweep invariants (`Signal.Length == Ticks`, tiling, `Window`/`Modes` spans, mid-line mode write → two spans + run-width change); 313/641 024, 263/534 416, 501/448 896; capture off by default; no per-tick allocation; digest unchanged |
-| 4 | **#407** T4 | `TheST.Emulator/View/FrameSnapshot.cs`, `Host/ScreenGeometry.cs`, `Seam/Projections.cs`, `check-view` | `FrameSnapshot` = the committed tube picture + block; no monitor model/projection in the Emulator; 313- and 263-line fields → the same 1024×758 picture; 501-line → 896×555; `OutOfRange` carried; `check-view`, `check-geometry` green |
+| 4 | **#407** T4 | `TheST.Emulator/View/FrameSnapshot.cs`, `Host/ScreenGeometry.cs`, `Host/MonitorGeometry.cs`, `Seam/Projections.cs`, `check-view` | `FrameSnapshot` = the committed tube picture + block; no monitor model/projection in the Emulator; 313- and 263-line fields → the same 1024×758 picture; 501-line → 896×555; `OutOfRange` carried; the per-monitor geometry table stored (Display/Minimum/Standard/Maximum in face cells) and a crop centred on Display keeps its centre; colour Standard = the old 840×284 raster in face rows; `check-view`, `check-geometry` green |
 | 5 | **#408** T5 | all checks, `check-beam`, TSV note, docs | `check-beam` (design §8.2), gate green, boot fold blessed if moved |
 
 **§4 — the witnesses to build and re-base**

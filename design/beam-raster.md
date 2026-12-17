@@ -215,6 +215,40 @@ its view types; it has **no monitor model and no projection** — no `FrameRaste
 the tube's mm area; `PointerScale` reads the plane latch live as today (ADR 0017 §3.4); the seam
 projections and `check-view` are re-based on the picture; the host paints the rectangle at its zoom.
 
+### 6.6 The monitor geometries — the border crops the host chooses from
+
+The face is the tube's whole raster (line period × field period); the host decides **how much of it to
+show**. The Emulator stores, per simulated monitor, the standard/minimum/maximum geometry of the display
+and its borders as rectangles in **face cells** (floats; columns = `(x + 0.5) × ReferenceSweep / Width`
+ticks; rows by the tube's vertical normalisation over the standard field — 313 lines for the colour
+tube, 501 for mono — so the same crop works whatever the field's line count or tricks):
+
+| monitor | rectangle | face cells `(x, y, w, h)` | what it is |
+|---|---|---|---|
+| **colour** (1024 × 758) | **Display** | (112, 152.6, 640, 484.3) | the standard `DE` window: ticks 224…1504 (cycles 56…376) × field lines 63…263 — 320 low/med pixels wide, 200 lines |
+| | **Minimum** | (16, 82.3, 920, 663.6) | the **no-border** crop: the hardware's display envelope — `DE` from cycle 8 (tick 32) to 468 (tick 1872), field lines 34 (60 Hz top test) to 308 (VBLANK); it covers the 60 Hz window and every documented opening (416 × 276 class) |
+| | **Standard** | (56, 58.1, 840, 687.8) | the standard raster incl. its borders: the unblanked columns 56…896 (ticks 112…1792, `BLANK` 28…448 cycles) × lines 24…308 — the previous 840 × 284 host raster in face rows |
+| | **Maximum** | (0, 0, 1024, 758) | the whole face — everything the tube can show |
+| **mono** (896 × 555) | **Display** | (16, 73.1, 640, 443.2) | the high-res window: ticks 16…656 × field lines 66…466 — 640 × 400 |
+| | **Minimum** | (16, 73.1, 640, 443.2) | the display window — high-res timing has no documented wide opening; if a mono opening is ever confirmed, the envelope grows |
+| | **Standard** | (0, 0, 736, 555) | the standard raster: ticks 0…736 (`BLANK` to cycle 184) × all 501 lines — the previous 736 × 501 host raster in face rows |
+| | **Maximum** | (0, 0, 896, 555) | the whole face |
+
+- **The Display rectangle is the centring key.** The face includes the blanking margins, so the display
+  is not at the face's centre (colour: centre (432, 394.7) against the face's (512, 379)). A host that
+  centres the display places its viewport on `Display`'s centre, not the face's.
+- **The host chooses a crop** among the three: `Minimum` (no border — still large enough not to clip the
+  hardware's largest display), `Standard` (the default view), `Maximum` (the whole face). A host may also
+  grow the crop size between the three and keep its centre on `Display`, clamped to the face; the
+  Emulator offers `MonitorGeometry.Crop(view)` and `CropCentred(w, h)` for that.
+- **Where it lives:** `TheST.Emulator/Host/MonitorGeometry.cs` (a static table keyed by the `Monitor`
+  the machine was started with: the colour and the mono tube), consumed by `ScreenGeometry` and exposed
+  in the `screen-geometry` seam projection; the host UI reads it instead of hardcoding numbers.
+- **Caveat:** the rectangles are the standard-field geometry. A field with another line count (60 Hz 263,
+  high-res 501) maps its lines over the whole face by the tube's vertical normalisation, so the display
+  lands inside the same `Minimum`/`Standard` crops (60 Hz standard display: rows 98…674, inside
+  Standard); the crops remain valid; only what shows inside them moves, which is the tube's physics.
+
 ## 7. The debug artifact: the beam field (T3, #406)
 
 For whoever wants to understand **how** a frame was generated — the `check-beam` witnesses, the teaching
@@ -297,7 +331,10 @@ is not on the host path.
 - **T4 (#407):** `FrameSnapshot` = the tube picture + the block for the committed field; the Emulator has
   no monitor model and no projection; 313- and 263-line fields give the same `1024 × 758` picture and a
   501-line field the `896 × 555` picture; `OutOfRange` carried through; `check-view`, `check-geometry` and
-  the seam projections re-based and green; pointer scale on the live plane latch.
+  the seam projections re-based and green; pointer scale on the live plane latch. The
+  per-monitor geometry table (`Display`, `Minimum`, `Standard`, `Maximum`, face cells) is stored in the
+  Emulator and a host crop centred on `Display` keeps its centre on it at all three views; the colour
+  `Standard` crop is the old 840 × 284 raster in face rows (840 cols × 687.8 rows).
 - **T5 (#408):** `check-beam` + the gate + boot folds + docs.
 
 ### 8.2 `check-beam` — the synthetic witnesses
