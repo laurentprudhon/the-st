@@ -159,11 +159,12 @@ add("fdc_reaccess_16us", "bus", "ORACLE-DIFF",
     ok=check(o["early"] == 0 and o["late"] == 0x55), note="ours is primary-right; both oracles ignore the 16 us stale-read rule")
 
 o = obs("dma_pointer_alignment")
-add("dma_pointer_alignment", "dma", "BUG", 
+add("dma_pointer_alignment", "dma", "PASS",
     "DMA pointer is word aligned: high byte masked to 22 bits (0x3F) and low bit 0 forced to 0; readback high=0x0C mid=0x11 low=0xFE",
     "masks high 0x3f and low bit 0 (FDC_WriteDMAAddress: 0xff00fffe)",
     "high byte 22 bits and low byte masked &0xFE (iow.cpp: io_src_w&0xfe)",
-    finding="F5", ok=check(o["low"] == 0xFE), note=f"observed low=0x{o['low']:02X}: bit 0 of the DMA pointer is not cleared")
+    ok=check(o["low"] == 0xFE and o["high"] == 0x0C and o["mid"] == 0x11), note=f"readback high=0x{o['high']:02X} mid=0x{o['mid']:02X} low=0x{o['low']:02X}; pointer composed & 0x3FFFFE")
+
 
 od = obs("dma_status_and_count")
 add("dma_status_and_count", "dma", "PASS",
@@ -341,10 +342,10 @@ add("write_sector_status_polling", "type2", "PASS",
     note="SetSide is edge-sensitive, so the 50 us status polls leave the 100 us side-change timestamp alone and the write lands")
 o = obs("multi_sector_write_dma_count1")
 add("multi_sector_write_dma_count1", "type2", "BUG",
-    "Write Sector $B8 (m=1) with DMA count 1: FDC must not stop on the DMA sector count; it continues sector search/write until Force Interrupt or RNF past the track (sector register advances)",
+    "Write Sector $B8 (m=1) with DMA count 1: the WD1772 has no DMA-count input; it writes consecutive sectors until Force Interrupt or RNF past the track",
     "FDC loops over sectors; DMA count 0 drops further blocks", "same",
     finding="F11", ok=check(o["write_sector_register"] != 1 or o["status_write"] == RNF),
-    note=f"observed status {describe_status(o['status_write'])}, write SR={o['write_sector_register']}, sector 1 readback clean; loop stopped by _signals.SectorCount exactly like the read path")
+    note=f"documented model choice, not a defect (design/disk-drive-model.md:438; CheckDisk.MultiSector asserts it): observed status {describe_status(o['status_write'])}, write SR={o['write_sector_register']}, sector 1 readback clean; the loop ends on the DMA terminal count exactly like the read path")
 
 o = obs("write_track_raw_bytes")
 add("write_track_raw_bytes", "type3", "PASS",
@@ -368,7 +369,7 @@ add("multi_sector_read_dma_count1", "type2", "BUG",
     "FDC keeps incrementing SR and reading until RNF (5 rev); DMA FIFO drops blocks when count=0",
     "FDC increments sr and continues until RNF/force interrupt",
     finding="F11", ok=check(o["status_end"] == RNF or o["sector_register"] != 1 or o["transfer_bytes"] > 512),
-    note="with DMA count 1 ours stops cleanly after sector 1 (status 0x80, SR=1, 512 bytes, 50 ms); the FDC loop is bounded by _signals.SectorCount")
+    note="documented model choice, not a defect (design/disk-drive-model.md:438; CheckDisk.MultiSector asserts it): with DMA count 1 ours stops cleanly after sector 1 (status 0x80, SR=1, 512 bytes, 50 ms); the loop ends on the DMA terminal count")
 
 o = obs("force_interrupt_busy_d8")
 add("force_interrupt_busy_d8", "type4", "PASS",
@@ -754,12 +755,9 @@ add("cp_sht_short_track", "2.2.2 SHT", "PASS",
 # Findings
 # ---------------------------------------------------------------------------------------------
 FINDINGS = [
-    ("F5", "MEDIUM", "DMA pointer low byte bit 0 is not forced to 0",
-     "dma_pointer_alignment",
-     "Writing $FF860D=0xFF reads back 0xFF; Hatari masks the low bit (dma mask 0xff00fffe) and Steem masks io_src_w&0xfe, so the word-aligned pointer reads 0x...FE. High byte 22-bit mask (0x0C) and mid byte match. DMA transfers words at even addresses; bit0 should read 0."),
-    ("F11", "HIGH", "Multiple-sector Read/Write terminate on DMA SectorCount instead of FDC search end/RNF/Force Interrupt",
+    ("F11", "DOCUMENTED", "Multiple-sector Read/Write end on the DMA terminal count (documented model choice)",
      "multi_sector_read_dma_count1, multi_sector_write_dma_count1",
-     "With m=1 ($98 read / $B8 write) and DMA sector count=1, one sector is transferred, status ends clean 0x80, SR stays 1. WD1772 has no DMA-count input: it advances SR and reads/writes consecutive sectors until Force Interrupt or RNF past the last sector; Hatari/Steem continue and eventually raise RNF (DMA drops overflow blocks when count=0). Our loop bound `_signals?.SectorCount` in ReadSector and WriteSector makes the FDC depend on U300 state; CheckDisk's existing MultiSector row and design/disk-path docs encode the old count-gated law and must move with the fix."),
+     "With m=1 ($98 read / $B8 write) and DMA sector count=1, one sector is transferred, status ends clean 0x80, SR stays 1. The WD1772 has no count pin; Hatari/Steem continue to RNF (DMA drops overflow blocks when count=0). This is a recorded model choice, not a defect: design/disk-drive-model.md:438 and tools/validation-harness/CheckDisk.cs MultiSector assert the count-gated loop, so these two rows stay BUG as a known divergence and are not to be bent to an oracle."),
 ]
 
 # ---------------------------------------------------------------------------------------------
@@ -816,8 +814,7 @@ def write_report():
 
     lines = []
     lines.append("# Disk subsystem CPU-visible audit — comparisons against Steem SSE and Hatari\n")
-    lines.append("Date: 2026-12-16. Branch/worktree: audit tool in `tools/disk-fdc-audit/` "
-                 "(no production code modified).\n")
+    lines.append("Date: 2026-12-17. Audit tool in `tools/disk-fdc-audit/`; the fixes for #395–#402 are in product code and this report regenerates the verdicts.\n")
     lines.append("## What was measured and how\n")
     lines.append("- **Instrument**: `tools/disk-fdc-audit/Probe` — a real `Machine` with the 68000 stopped, driven by a raw bus master through the SCU's decode. Every observation is a real 68000 bus cycle on `$FF8604/$FF8606`, the PSG ports `$FF8800/$FF8802`, the MFP GPIP at `$FFFA01` or DMA memory transfers. No disk register was called directly.\n")
     lines.append("- **Fixtures**: `build_fixtures.py` builds 39 synthetic `.stx` fixtures (image tracks, descriptors, fuzzy masks, revision-2 timing table, long/short tracks, all DrCoolZic mechanisms that STX can carry). `DiskImageLoader.Open` loads them exactly as the emulator does.\n")
@@ -835,9 +832,9 @@ def write_report():
     lines.append("| Type I verify | OK — scans ID fields over the four-revolution window after the 15 ms settle |\n")
     lines.append("| Write Sector with status polling | OK — DiskDrive.SetSide stamps only on a real side edge |\n")
     lines.append("| Write Track | OK — FDRQ across the revolution, full 6 250-byte DMA transfer, $F5/$F6/$F7 track language |\n")
-    lines.append("| Multiple-sector Read | **bug** — stops on DMA sector count instead of FDC search/RNF (F11) |\n")
+    lines.append("| Multiple-sector Read/Write | **documented model choice** — ends on the DMA terminal count (design/disk-drive-model.md:438, CheckDisk.MultiSector); the two BUG rows are this choice |\n")
     lines.append("| Force Interrupt $D4 | OK — INTRQ at each index pulse, re-armed until a new command or reset |\n")
-    lines.append("| DMA pointer bit 0 | **bug** — reads odd pointer (F5) |\n")
+    lines.append("| DMA pointer bit 0 | OK — word-aligned pointer (& 0x3FFFFE); $FF860D reads back $FE |\n")
     lines.append("| Read Address | OK — SR <- ID track byte; bad-CRC IDs delivered with CRC Error |\n")
     lines.append("| Sector length / STX loader | OK — 128 << (size & 3), full 1024 payloads patched with CRC, $F8-$FF marks preserved |\n")
     lines.append("| Correct against primary where oracles differ | 16 us re-access rule, four-revolution RNF window, DCE CRC from image bytes, bad-ID-CRC Read Sector rejection, $F8 deleted mark, RNF duplicate retry (Steem-compatible vs Hatari) |\n")

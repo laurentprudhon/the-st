@@ -1174,7 +1174,7 @@ public sealed partial class SystemControlUnit : Chip
         if (isWrite)
         {
             _dmaAddress = (_dmaAddress & ~(0xFFu << shift)) | (((uint)writeValue & 0xFF) << shift);
-            _dmaAddress &= 0x3FFFFF;
+            _dmaAddress &= 0x3FFFFE;        // 22-bit DRAM window, word-aligned (A23..A1 only)
             RegisterWrites++;
             return;
         }
@@ -1304,7 +1304,7 @@ public sealed partial class SystemControlUnit : Chip
     /// </summary>
     void BurstCycle(long instant)
     {
-        int at = (int)(_dmaAddress & 0x3FFFFF);
+        int at = (int)(_dmaAddress & 0x3FFFFE);
         int physical = TranslateRam((uint)at);
         int first = _burstWord * 2;
 
@@ -1334,7 +1334,7 @@ public sealed partial class SystemControlUnit : Chip
         }
 
         _busAddress = (uint)at;          // the muxes' `A` lanes: the granted master's address, this slot
-        _dmaAddress = (uint)((at + 2) & 0x3FFFFF);
+        _dmaAddress = (uint)((at + 2) & 0x3FFFFE);
         BurstCycles++;
         _burstWord++;
         _burstAt = instant + BurstCycleTicks;
