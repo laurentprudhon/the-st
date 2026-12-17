@@ -610,6 +610,11 @@ states it.
 > `tools/validation-harness/video-oracle-scenarios.tsv:7,8,11,12,14` on the suite branch `video-oracle-suite`
 > (commit `6871c31`, cherry-picked clean on `origin/main` for the measurement); `scn.reset.regs` (`:10`) is
 > `ours-right` and stays so. Tickets are cut only after the rulings in §R6.
+>
+> **Amended — 2026-12-16, #387–#391 landed:** the suite now reads 8 divergences (the 30 `oracles-right`
+> rows are fixed); `$FF820A`'s readback forces bits 2–7 high (`$FC | stored`, #388), so `scn.reset.regs`'s
+> `ours` is `820A=FC 8260=02 8265=01` (still `ours-right`), and D2/D3 are retired (registry: D6/D8). The
+> `820A=00` values below name the **stored** SYNCSEL cell; its readback is `$FC` when clear.
 
 ### R1. The shape — a closed table, two latches, one immutable plan per line
 
@@ -712,12 +717,13 @@ has not been captured; the plan of a line already begun never changes.**
 - **Readback stays #350 decision 4's cells**: `$FF8260`/`$FF8261` answer their own stored byte masked `& 0x03`
   (word read `$0302`), while `Mode` and the paint read the single plane latch — R6 Q4.
 - `/RESET` (the asserting edge, `ApplyReset`, `SystemControlUnit.cs:460`) clears the `$FF820A` cell as today **and**
-  `_timingMode` → 0. Video is untouched, so `scn.reset.regs` stays `820A=00 8260=02 8265=01` (`ours-right`).
+  `_timingMode` → 0. Video is untouched, so `scn.reset.regs` stays `820A=FC 8260=02 8265=01` (`ours-right`;
+  stored SYNCSEL cell `00` reads back `$FC` after #388).
 - **After `/RESET`, which raster?** Register-true: `$FF820A` cleared to `00` (bit 1 = 0 = 60 Hz) selects
   `Colour60` → **263 lines × 2032 ticks**, colour timing, plane latch still `2`. The suite row `scn.reset.timing`
   records both oracles at 313, but Steem's reset sets `FREQ_IDX_60` (`reset.cpp:281-296`) and Hatari's
   `Video_Reset_Glue` pokes `IoMem` without running its state machine (`video.c:907-922`) — R6 Q1. Recommend 263;
-  a PAL default would leave `820A=00` reading as 60 Hz while the raster runs 50 Hz.
+  a PAL default would leave the stored `820A` cell at `00` (readback `$FC`, bit 1 clear) while the raster runs 50 Hz.
 - **Value 3**: timing decodes bit 1 → `HiRes71` (in slice B; `scn.mode3.raster`). The Shifter's stopped state
   (clock mux off; Troed's 4-pixel hardscroll) stays **declared deferred** (R6 Q5): plane latch stores 3, `Mode`
   answers Low as today.
@@ -771,10 +777,10 @@ shape at a field's last line for `$FF820A`, and inside a mono line for `$FF8261`
 
 ### R7. What does not move
 
-- `scn.reset.regs` stays `ours-right` (`820A=00 8260=02 8265=01`).
+- `scn.reset.regs` stays `ours-right` (`820A=FC 8260=02 8265=01` after #388; stored SYNCSEL `00`).
 - The 30 fixed rows (#387–#391) and the oracle-split rows are unchanged; the five rows move only with their slice.
-- `design/system-control-unit.md` §15/§18/§19 and `io-widths-divergences.tsv` D2/D3 are not touched; `$FF820A`
-  readback bits 2–7 and `$FF8262/63` stay as ruled.
+- #387/#388 retired D2/D3 (`$FF820A` reads `$FC | stored`; `$FF8262/63` are void-zero, `io-widths-divergences.tsv`
+  now records D6/D8); `design/system-control-unit.md` §18/§19 were amended by those tickets.
 - No bless, no `EXPECT_DIGEST`/`EXPECT_STREAM` edit, no TSV `ours` edit in this session.
 
 ### R8. Deferred, with the owner

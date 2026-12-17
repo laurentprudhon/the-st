@@ -13,8 +13,11 @@
 
 **Design ticket #392 (`enhancement`). Design only — no product code, no raster generation changes in this session.**
 The suite commit is `6871c31` on `origin/video-oracle-suite`, based on `origin/main` `173fd0c`; `origin/main` has
-since moved to `054e883`, and `git cherry-pick 6871c31` onto `054e883` is clean (verified 2026-12-16). The suite's five
-rows this ticket owns are in `tools/validation-harness/video-oracle-scenarios.tsv`:
+since moved to `054e883`, and `git cherry-pick 6871c31` onto `054e883` is clean (verified 2026-12-16).
+**#387–#391 landed (branch `video-cpu-fixes`, commits `4b0ac6d`…`bfb209a`, 2026-12-16):** on that tip the
+suite reads `8 divergence(s) vs both oracles, 21 oracle split(s)` — the 30 `oracles-right` rows are fixed,
+`$FF820A` now reads `$FC | stored` (#388), and D2/D3 are retired (registry: D6/D8). The suite's five rows this
+ticket owns are in `tools/validation-harness/video-oracle-scenarios.tsv`:
 
 | row | ours on `6871c31` | Steem / Hatari |
 |---|---|---|
@@ -24,11 +27,12 @@ rows this ticket owns are in `tools/validation-harness/video-oracle-scenarios.ts
 | `scn.sync.60hz` | `00=313 02=313` | `00=263 02=313` |
 | `scn.mode_switch_midline` | `switch=assertion` | `switch=ok` |
 
-`scn.reset.regs` is `ours-right` (`820A=00 8260=02 8265=01`): the Shifter package has no reset pin, so its plane-mode
-and scroll latches survive `/RESET` while the GSTMCU sync selector clears; the design must preserve that readback
-split. The other 30 `oracles-right` divergences in the suite are fixed by tickets #387–#391 and their handoff
-`docs/handoffs/the-st-video-cpu-fixes.md`; this ticket is **not** their work and must not edit raster code while
-they are open.
+`scn.reset.regs` is `ours-right` (`820A=FC 8260=02 8265=01` after #388; the stored SYNCSEL cell clears to `00`,
+whose readback forces bits 2–7 high to `$FC`): the Shifter package has no reset pin, so its plane-mode and scroll
+latches survive `/RESET` while the GSTMCU sync selector clears; the design must preserve that readback split.
+The other 30 `oracles-right` divergences in the suite are already fixed by tickets #387–#391 (their handoff
+`docs/handoffs/the-st-video-cpu-fixes.md` is now closing state, record
+`docs/handoffs/the-st-video-cpu-fixes-after.md`); this ticket is **not** their work and must not edit raster code.
 
 ## §0 — the block to run first
 
@@ -53,9 +57,9 @@ mkdir -p "$TMPDIR"
 dotnet build TheST.sln -c Debug
 dotnet build TheST.sln -c Release
 
-# baseline (expected trailing comments)
+# baseline (expected trailing comments; with #387–#391 landed the suite reads 8 divergences)
 tools/validation-harness/bin/Debug/net11.0/validation-harness check-video-oracles | tail -3
-#   video-oracles PASS — 422 check(s); 38 divergence(s) vs both oracles, 21 oracle split(s)
+#   video-oracles PASS — 422 check(s); 8 divergence(s) vs both oracles, 21 oracle split(s)
 tools/validation-harness/bin/Debug/net11.0/validation-harness check-video | tail -1   # video PASS
 tools/validation-harness/bin/Debug/net11.0/validation-harness check-counters | tail -1 # counters PASS
 tools/validation-harness/bin/Debug/net11.0/validation-harness check-picture | tail -1 # picture PASS
@@ -84,7 +88,7 @@ re-run `check-video-oracles` and quote those five rows before deriving anything.
   plan or transition queue exists.
 - **Reset.** `Machine.Reset`/`SystemControlUnit` clears `$FF820A` (SYNCSEL) on the reset edge
   (`design/emulator-limitations.md`; `SystemControlUnit.cs` reset path) but keeps `$FF8260/$FF8265`; readback is
-  `820A=00 8260=02 8265=01` (`scn.reset.regs`, `ours-right`), while the raster stays 501-line mono
+  `820A=FC 8260=02 8265=01` (`scn.reset.regs`, `ours-right`; stored SYNCSEL `00` reads `$FC` after #388), while the raster stays 501-line mono
   (`scn.reset.timing`, both oracles 313). The hardware has two mode latches and only the GLUE timing copy resets.
 - **Oracle timing model.** Hatari `Video_Res_WriteByte` (`hatari/src/video.c:5691-5780`) writes the GLUE value first
   (takes effect on GLUE timing; HBL palette-mask resolution event) and the Shifter plane value second; `$FF8261`
