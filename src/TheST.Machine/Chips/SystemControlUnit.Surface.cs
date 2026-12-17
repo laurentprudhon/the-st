@@ -147,10 +147,11 @@ public sealed partial class SystemControlUnit
         0xFF8209 => (byte)(VideoAddressAt(Clock) & 0xFF),
 
         // the sound counter's triple is the same shape one page along: "the current value of the
-        // sound address counter" (the memo), so the state at those addresses *is* the counter
-        0xFF8909 => (byte)((_soundAddress >> 16) & 0xFF),
-        0xFF890B => (byte)((_soundAddress >> 8) & 0xFF),
-        0xFF890D => (byte)(_soundAddress & 0xFF),
+        // sound address counter" (the memo), so the state at those addresses *is* the counter —
+        // and while the channel is stopped it is the programmed frame base (#373)
+        0xFF8909 => (byte)((SoundCountValue >> 16) & 0xFF),
+        0xFF890B => (byte)((SoundCountValue >> 8) & 0xFF),
+        0xFF890D => (byte)(SoundCountValue & 0xFF),
 
         _ => _regs[address - 0xFF8000],
     };

@@ -74,6 +74,14 @@ public sealed class Sound : Chip
 
     int _selected;
 
+    /// <summary>
+    /// The read latch: the unmasked byte a data-port write landed, or the masked stored register a
+    /// select write named (`$FF` for a select above 15). `$FF8800` answers this byte, as both
+    /// oracles do — an immediate read after writing `$FF` to a masked register shows `$FF`, while the
+    /// stored and reselected value is masked.
+    /// </summary>
+    byte _readData;
+
     /// <summary>The instant the counters stand on — the last 250 kHz step they were advanced to.</summary>
     long _clock;
 
@@ -303,8 +311,9 @@ public sealed class Sound : Chip
 
     /// <summary>
     /// The part's power-on and <c>XRESET</c> state, in <paramref name="instant"/>'s terms: the
-    /// register file cleared — so <c>R7</c> = 0 makes both ports **inputs**, and the pull-ups make them
-    /// read <c>$FF</c> — the counters at zero, the shift register at its seed, the FIFO empty and the
+    /// register file cleared with <c>R14</c> seeded to <c>$FF</c> (no drive selected, side 0) — so
+    /// <c>R7</c> = 0 makes both ports **inputs**, and the pull-ups make them read <c>$FF</c> — the
+    /// counters at zero, the shift register at its seed, the FIFO empty and the
     /// two byte latches at 0 (silence before the first sample, §4.4).
     /// <para>
     /// The exact cleared state is **declared, not a datasheet fact**: a `RESET` pin exists, but no
@@ -316,8 +325,10 @@ public sealed class Sound : Chip
     public void Reset(long instant)
     {
         Array.Clear(_r);
+        _r[14] = 0xFF;
         Array.Clear(_page);
         _selected = 0;
+        _readData = 0;
         _clock = instant;
 
         Array.Clear(_toneCount);
@@ -426,7 +437,9 @@ public sealed class Sound : Chip
     public void ResetPsg()
     {
         Array.Clear(_r);
+        _r[14] = 0xFF;
         _selected = 0;
+        _readData = 0;
 
         Array.Clear(_toneCount);
         Array.Clear(_toneHigh);
@@ -507,102 +520,145 @@ public sealed class Sound : Chip
     {
         AdvanceTo(instant);
 
+        // The PSG's decode is even addresses only: `$FF8800` and its mirrors are the select pair's
+        // address (`A1` low), `$FF8802` and its mirrors the data port (`A1` high). The odd byte of
+        // each pair (`$FF8801`, `$FF8803`) is a void alias both oracles list: a read floats `$FF`,
+        // a store is ignored (Hatari `PSG_ff880x_ReadByte`; Steem ior.cpp `0x88`).
+        if ((offset & 0x01) != 0)
+        {
+            if (isWrite)
+            {
+                return 0;
+            }
+
+            Reads++;
+            return 0xFF;
+        }
+
         if ((offset & 0x02) == 0)
         {
             if (isWrite)
             {
-                // The part's select register is eight bits wide but its array is sixteen long; the
-                // array's own width is the mask (`value & 0x0F`), which is what `$0F` reaching R15
-                // means. The select *byte* cannot be read back — the part has no register for it.
-                _selected = (byte)value & 0x0F;
+                // The select register is eight bits on the YM2149 and is not masked to `$0F`:
+                // select values 16–255 are stored, and a data write or read while one is selected
+                // is ignored / answers `$FF` (Hatari `PSG_Set_SelectRegister`, psg.c:252–267;
+                // Steem iow.cpp `0x88`). A select write also sets the read latch: the masked
+                // stored register, or `$FF` when the select names no register.
+                _selected = (byte)value;
+                _readData = _selected < RegisterCount ? _r[_selected] : (byte)0xFF;
                 Writes++;
                 return 0;
             }
 
-            // A read in address mode answers the **selected register**: the select is held, and the
-            // read latch is the data register's either way. That is not a datasheet sentence — the
-            // datasheet's read mode is the data port — it is what the board's software assumes:
-            // EmuTOS's `Giaccess` and its port-A shadow (`bios/sound.c:101-106`: `PSG->control =
-            // reg; … value = PSG->control;`) and `set_psg_porta` (`bios/floppy.c:1411-1412`) read
-            // `$FF8800` back after selecting, and Hatari models the same answer
-            // (`hatari/src/psg.c:510-530`). Answering the released bus instead loses the shadow.
+            // A read in address mode answers the **read latch**: the select is held, and a write
+            // to the data port or a new select is what moves the latch. That is not a datasheet
+            // sentence — the datasheet's read mode is the data port — it is what the board's
+            // software assumes: EmuTOS's `Giaccess` and its port-A shadow
+            // (`bios/sound.c:101-106`: `PSG->control = reg; … value = PSG->control;`) and
+            // `set_psg_porta` (`bios/floppy.c:1411-1412`) read `$FF8800` back after selecting, and
+            // Hatari models the same answer (`hatari/src/psg.c:510-530`).
             Reads++;
-            return _r[_selected];
+            return _readData;
         }
 
         if (!isWrite)
         {
             // #350 decision 3 (2026-12-15): the data port floats $FF on a read. Both oracles
             // agree (Hatari `PSG_ff880x_ReadByte`, psg.c:531–535, returns $FF for $FF8802/03;
-            // Steem's case 0x88 answers only when `!(ad_byte & BIT_1)`, ior.cpp:437–467), while
-            // the selected-register read-back at $FF8800 above is kept because EmuTOS's Giaccess
-            // and port-A shadow read $FF8800 back (bios/sound.c:101–106, bios/floppy.c:1411–1412)
-            // and Hatari models that at psg.c:510–514. Uncertain: the datasheet's read mode names
-            // the data port, so the two oracles' $FF at $FF8802 is accepted as family bus law
-            // rather than a die measurement; $FF8802/03 share this float, $FF8801/03 odd aliases.
+            // Steem's case 0x88 answers only when `!(ad_byte & BIT_1)`, ior.cpp:437–467).
+            // Uncertain: the datasheet's read mode names the data port, so the two oracles' $FF
+            // at $FF8802 is accepted as family bus law rather than a die measurement.
             Reads++;
             return 0xFF;
         }
 
+        if (_selected >= RegisterCount)
+        {
+            // No register exists for the select: the write is ignored (both oracles).
+            return 0;
+        }
+
+        // The read latch takes the byte as written, before the register's implemented-bit mask
+        // (Hatari `PSG_Set_DataRegister`: `PSGRegisterReadData = val` before masking, psg.c:320–345;
+        // Steem iow.cpp `0x88`: `psg_reg_data=hibyte` before `ValidBits`).
+        byte written = (byte)value;
+        _readData = written;
+        Store(_selected, written);
         Writes++;
-        Store(_selected, (byte)value);
         return 0;
     }
 
     /// <summary>
-    /// The rest of the <c>SNDCS</c> page. **SAMPMOD** (<c>$FF8920</c>, and its byte at
-    /// <c>$FF8921</c>) is this ticket's: bits 0–1 select the DMA rate, bit 7 mono/stereo, and the
-    /// divider it programs is the requester's (§4.2, §5.2). The Microwire latches at
-    /// <c>$FF8922</c>/<c>$FF8924</c> are still the walking skeleton's flat store — #159's.
+    /// The rest of the <c>SNDCS</c> page: the three 16-bit registers U401 decodes at
+    /// <c>$FF8920</c> (SAMPMOD), <c>$FF8922</c> (the Microwire shift word) and <c>$FF8924</c> (its
+    /// mask).
     /// <para>
-    /// The instant is the bus cycle's, because a rate written here takes effect at the next sample
-    /// boundary the requester computes: a chip that read <see cref="Chip.Clock"/> would date a write
-    /// a wake early.
+    /// **U401 has A1–A6, CS and R/W only — no UDS/LDS and no A0** (`design/board-inventory.md`
+    /// §3.5): a 68000 byte write presents its byte on both halves of D15–D0, so a byte write
+    /// builds `(byte * 0x0101)` and lands the same byte on both halves of the 16-bit register
+    /// (Steem `iow.cpp` `io_write_b`; #375). A byte read selects the lane: even address the high
+    /// byte, odd the low byte. <paramref name="size"/> is 0 for a byte cycle and 1 for a word,
+    /// and <paramref name="lane"/> is 0 on the even byte and 1 on the odd byte; word accesses are
+    /// unchanged.
+    /// </para>
+    /// <para>
+    /// **SAMPMOD** exists on bits 0–1 (rate) and bit 7 (mono/stereo); bits 2–3 do not exist
+    /// (Steem `shifter.cpp:897` `&amp; 0x83`, `design/sound-path.md` §5.3). The high byte at
+    /// `$FF8920` is an unused lane kept at `$00` (Hatari `$00`, Steem `$FF`: open split); the
+    /// implemented mode is the low byte at `$FF8921`.
     /// </para>
     /// </summary>
-    public ushort Page(int offset, ushort value, bool isWrite, long instant)
+    public ushort Page(int offset, ushort value, bool isWrite, long instant, int size = 1, int lane = 0)
     {
         int index = offset & 0xFF;
+        bool isByte = size == 0;
 
         if (isWrite)
         {
             AdvanceTo(instant);
+            byte written = (byte)(value & 0xFF);
+            ushort word = isByte ? (ushort)(written * 0x0101) : value;
 
             if (index == 0x20 || index == 0x21)
             {
-                // The register is 16-bit at `$FF8920` and its byte at `$FF8921`; only bits 0–1 (the
-                // rate) and bit 7 (mono) exist on the STE — Hatari masks the same way
-                // (`dmaSnd.c:1027`, `& 0x8f`).
-                _sampleMode = (byte)(value & 0x8F);
+                // SAMPMOD's implemented bits: rate 0-1 and mono 7; a byte write duplicates the
+                // byte across both halves, so the low byte is the written byte either way.
+                _sampleMode = (byte)((word & 0xFF) & 0x83);
                 Writes++;
                 return 0;
             }
 
-            if (index >= 0x22 && index <= 0x23)
+            if (index == 0x22 || index == 0x23)
             {
-                // The shift word. A word write is the register; a byte write is its low half (the
-                // 68000 puts a byte at an odd address on the low lane, which is the only half a
-                // program can reach with `move.b`). Either starts a transfer — the part has no
-                // separate "go" (`design/sound-path.md` §5.1).
-                ushort word = index == 0x22 || (value & 0xFF00) == 0 ? value : (ushort)((_mwWord & 0xFF00) | (value & 0xFF));
+                if (_mwStart >= 0)
+                {
+                    // A data write while a transfer runs is ignored: no new transfer, no count
+                    // increase, the running word unchanged (Hatari `dmaSnd.c:1205-1215`; Steem
+                    // denies inside its latency window; #376).
+                    return 0;
+                }
 
+                // The shift word: a word write is the register; a byte write duplicates the byte
+                // on both halves (#375). Either starts a transfer — the part has no separate "go"
+                // (`design/sound-path.md` §5.1).
                 StartMicrowire(word, instant);
                 Writes++;
                 return 0;
             }
 
-            if (index >= 0x24 && index <= 0x25)
+            if (index == 0x24 || index == 0x25)
             {
                 // The mask: a write **during** a transfer aborts it — the Systematic Error demo
                 // depends on it (`design/sound-path.md` §5.1, `research/gst-shifter-implementation.md`
-                // §4.6), and the abort is the mask's write landing on a running shift.
+                // §4.6), and the abort is the mask's write landing on a running shift. A byte write
+                // duplicates the byte on both halves (Steem `iow.cpp` `io_write_b`, #375).
                 if (_mwStart >= 0)
                 {
                     _mwAborts++;
                     _mwStart = -1;
                 }
 
-                _mwMask = index == 0x24 ? value : (ushort)((_mwMask & 0xFF00) | (value & 0xFF));
+                _mwMask = word;
                 Writes++;
                 return 0;
             }
@@ -616,7 +672,9 @@ public sealed class Sound : Chip
 
         if (index == 0x20)
         {
-            return SampleMode;
+            // The even byte is the unused high lane ($00, the open split vs Steem's $FF); the
+            // word read composes that $00 with the implemented mode low byte.
+            return isByte ? (ushort)0x00 : SampleMode;
         }
 
         if (index == 0x21)
@@ -624,16 +682,16 @@ public sealed class Sound : Chip
             return (ushort)(SampleMode & 0xFF);
         }
 
-        if (index >= 0x22 && index <= 0x23)
+        if (index == 0x22 || index == 0x23)
         {
             ushort data = MicrowireData(instant);
-            return index == 0x22 ? data : (ushort)(data & 0xFF);
+            return isByte ? (ushort)(lane == 0 ? data >> 8 : data & 0xFF) : data;
         }
 
-        if (index >= 0x24 && index <= 0x25)
+        if (index == 0x24 || index == 0x25)
         {
             ushort mask = MicrowireMask(instant);
-            return index == 0x24 ? mask : (ushort)(mask & 0xFF);
+            return isByte ? (ushort)(lane == 0 ? mask >> 8 : mask & 0xFF) : mask;
         }
 
         return _page[index];
@@ -1505,9 +1563,11 @@ public sealed class Sound : Chip
             : (int)Math.Clamp((instant - _mwStart) / MicrowireBitTicks, 0, MicrowireShiftBits);
 
     /// <summary>
-    /// `$FF8922` as a read answers it: the unshifted remainder, so it reaches 0 at the sixteenth bit —
-    /// which is exactly how EmuTOS waits (`bios/dmasound.c:152-165`: `while (DMASOUND->microwire_data
-    /// != 0)`). Idle, it answers 0.
+    /// `$FF8922` as a read answers it: the shift register, MSB-first — the written word shifted
+    /// **left** by the bits that have left, so it reaches 0 at the sixteenth bit (#376; both
+    /// oracles: Hatari `dmaSnd.c` `data << (16 - steps)`, Steem `ior.cpp` `Microwire.Data <<
+    /// nShifts`). This is how EmuTOS waits (`bios/dmasound.c:152-165`:
+    /// `while (DMASOUND->microwire_data != 0)`). Idle, it answers 0.
     /// </summary>
     ushort MicrowireData(long instant)
     {
@@ -1517,7 +1577,7 @@ public sealed class Sound : Chip
         }
 
         int bits = MicrowireBits(instant);
-        return bits >= MicrowireShiftBits ? (ushort)0 : (ushort)(_mwWord & ((1 << (MicrowireShiftBits - bits)) - 1));
+        return bits >= MicrowireShiftBits ? (ushort)0 : (ushort)(_mwWord << bits);
     }
 
     /// <summary>
@@ -1763,17 +1823,18 @@ public sealed class Sound : Chip
     // ---- the ports -------------------------------------------------------------------------
 
     /// <summary>
-    /// Port A's pins. Register 7 bit 7 is the port's direction (1 = output); the port has pull-ups, so
-    /// an input — or a direction register nobody wrote — reads <c>$FF</c>, which is also the state a
-    /// deselected board is in: no drive selected, side 0 is bit 0 clear. The bits are the board's, not
-    /// the keyboard's (`design/sound-path.md` §3.3): `IOA0` the floppy side select, `IOA1`/`IOA2` the
-    /// two drive selects (all active low), then `RTS`, `DTR`, `STROBE`, the unused `GPO`, and a
-    /// no-connect.
+    /// Port A's pins. Register 7 bit 6 (`IOA`) is the port's direction (1 = output); the port has
+    /// pull-ups, so an input — or a direction register nobody wrote — reads <c>$FF</c>, which is also
+    /// the state a deselected board is in: no drive selected, side 0 is bit 0 clear. The bits are the
+    /// board's, not the keyboard's (`design/sound-path.md` §3.3): `IOA0` the floppy side select,
+    /// `IOA1`/`IOA2` the two drive selects (all active low), then `RTS`, `DTR`, `STROBE`, the unused
+    /// `GPO`, and a no-connect. The direction bits are the YM2149 datasheet's: bit 6 is port A (`IOA`),
+    /// bit 7 port B (`IOB`) — the order this model had swapped until #371.
     /// </summary>
-    public byte PortA => (_r[7] & 0x80) != 0 ? _r[14] : (byte)0xFF;
+    public byte PortA => (_r[7] & 0x40) != 0 ? _r[14] : (byte)0xFF;
 
-    /// <summary>Port B, the parallel port's data lines, on the same rule (direction bit 6).</summary>
-    public byte PortB => (_r[7] & 0x40) != 0 ? _r[15] : (byte)0xFF;
+    /// <summary>Port B, the parallel port's data lines, on the same rule (direction bit 7, `IOB`).</summary>
+    public byte PortB => (_r[7] & 0x80) != 0 ? _r[15] : (byte)0xFF;
 
     // ---- the requester's own numbers -------------------------------------------------------
 

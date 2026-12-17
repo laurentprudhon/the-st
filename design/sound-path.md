@@ -33,7 +33,7 @@ sample clock and the bytes; the System Control Unit owns the memory slot and the
 | what | who owns it | why |
 |---|---|---|
 | the sample clock, the 4-word FIFO, `SREQ`, the byte split | **Sound** | the sample clock is Sound's timeline; the pins are U401's but the logic is Sound's (owner's ruling, 2026-11-05) |
-| `SCNTL`, `FBASE`, `FCOUNT`, `FEND`, the 21-bit address counter, `SLOAD` | **System Control Unit** | the counter steps on a granted internal memory slot (`SADSEL = ~HDE1 & SREQ`), which is the SCU's clock |
+| `SCNTL`, `FBASE`, `FCOUNT`, `FEND`, the 22-bit byte / 21-bit word address counter, `SLOAD` | **System Control Unit** | the counter steps on a granted internal memory slot (`SADSEL = ~HDE1 & SREQ`), which is the SCU's clock |
 | the PSG's 16 registers, tone/noise/envelope counters, ports A/B | **Sound** | the PSG's own 2 MHz clock; one register file, one owner (§7) |
 | `$FF8920`/`$FF8921` SAMPMOD, the sample-rate divider | **Sound** | sample format and rate are Sound's timeline; the SCU's `SNDCS` page carries the access (§7) |
 | the Microwire controller, the LMC1992's registers and mix | **Sound** | the LMC is a Sound member; the pins are U401's, the logic is Sound's (owner's ruling, 2026-11-11) |
@@ -206,7 +206,7 @@ functions are formulas over the registers, not tables:
 |---|---|---|
 | channel A/B/C tone | `R0`/`R1`, `R2`/`R3`, `R4`/`R5` | `fT = fMaster ÷ (16 × TP)`, `TP` 12 bits |
 | noise | `R6` | `fN = fMaster ÷ (16 × NP)`, `NP` 5 bits |
-| mixer and port directions | `R7` | a `0` in a mixer bit enables that source; a `0` in `B7`/`B6` makes the port an input |
+| mixer and port directions | `R7` | a `0` in a mixer bit enables that source; a `0` in `B6`/`B7` makes the port an input (`B6` = port A / `IOA`, `B7` = port B / `IOB`) |
 | channel level | `R8`–`RA` | `M` = 0: a fixed 4-bit level; `M` = 1: the envelope's 5-bit output |
 | envelope period | `RB`/`RC` | `fE = fMaster ÷ (256 × EP)`; the counter runs at `32 × fE` |
 | envelope shape | `RD` | `CONT`, `ATT`, `ALT`, `HOLD` |
@@ -220,7 +220,9 @@ formula, not the polynomial — the sequence is `inferred` from the working impl
 ### 3.3 The ports
 
 `R14`/`R15` are the PSG's own port latches, and the register file has one owner: **Sound**. The
-direction bits are `R7`'s top two bits; a zero makes the pin an input, and the pull-ups read `$FF`.
+direction bits are `R7`'s top two bits — bit 6 is port A (`IOA`) and bit 7 port B (`IOB`), the
+YM2149 datasheet's order (corrected by #371; Hatari `psg.c` and Steem `psg.cpp` `BIT_6`/`BIT_7`); a
+zero makes the pin an input, and the pull-ups read `$FF`.
 Port A carries the board's functions, not the keyboard's:
 
 | pin | bit | function |
@@ -239,11 +241,16 @@ corrected in §9).
 
 ### 3.4 Reset and readback
 
-`XRESET` clears the register file; the ports come up as inputs with pull-ups, so they read `$FF` and
-no drive is selected. A data-port **write** changes the selected register; since #350 decision 3 a
-data-port **read** (`$FF8802`) floats `$FF`, while a read at `$FF8800` answers the selected register
-(the ROM-backed read-back). The select is held until the next address, and a write to `$FF8800`
-changes only the select. The select cannot be read back — the part has no register for it.
+`XRESET` clears the register file except `R14`, which is seeded to `$FF` (no drive selected, side 0,
+as Hatari `PSG_Reset` and Steem `TYM2149::Reset` both do); the ports come up as inputs with
+pull-ups, so they read `$FF`. A data-port **write** changes the selected register; since #350
+decision 3 a data-port **read** (`$FF8802`) floats `$FF`, while a read at `$FF8800` answers the
+**read latch** — the unmasked byte the last data write presented, or the masked stored register a
+select write named (`$FF` when the select is above 15). The select is a full 8-bit byte: values
+16–255 are stored, and a data write or read while one is selected is ignored / answers `$FF`. The
+odd byte of each pair (`$FF8801`, `$FF8803`) is a void alias: a read floats `$FF`, a store is
+ignored; the even select/data pair repeats every four bytes across `$FF8800–$FF88FF`. The select
+cannot be read back — the part has no register for it.
 
 > **Added — 2026-12-03 (#157, the build).** The build takes this section's cleared state as a
 > **declared seed, not a datasheet fact**: the part has a `RESET` pin and no source says which latches
@@ -297,6 +304,24 @@ changes only the select. The select cannot be read back — the part has no regi
 > `Sound` is layer 1; `SystemControlUnit`'s PSG branch is layer 2 — see
 > design/system-control-unit.md §18 and §19.
 
+> **Correction — 2026-12-16 (#370/#371: the PSG register interface and the port directions).**
+> The #350 block above left the odd aliases and the select/read-latch law as named divergences;
+> both are now settled against both oracles and the YM2149 datasheet. **(a)** The select register is
+> eight bits and is not masked to `$0F`: selecting 16–255 leaves no register selected, so a data
+> write is ignored and a read at `$FF8800` answers `$FF` (Hatari `PSG_Set_SelectRegister`,
+> `psg.c:252–267`; Steem `iow.cpp:656–658`). **(b)** `$FF8800` answers a read latch, not
+> `_r[_selected]` live: a data write stores the unmasked byte in the latch before `Store()` masks
+> it (`PSGRegisterReadData = val`, Hatari `psg.c:320–345`; Steem `iow.cpp` `psg_reg_data = hibyte`),
+> and a select write sets the latch to the masked stored register (or `$FF` if invalid). **(c)** The
+> odd bytes `$FF8801`/`$FF8803` (and their mirrors) are void: reads `$FF`, stores ignored. **(d)**
+> Reset seeds `R14` to `$FF` (Hatari `psg.c:223`; Steem `psg.cpp:56`). **(e)** `R7` bit 6 is port A's
+> direction and bit 7 port B's — the model had them swapped, so `R7 = $40` left port A an input and
+> `R7 = $80` wrongly drove the drive selects; `Disk.ApplyBoard` reads `PortA`, so an input port now
+> leaves `Disk.SelectedDrive` unchanged (Steem `iow.cpp:694` `BIT_6`; YM2149 datasheet). Witness:
+> `check-sound-oracles` rows `psg.select16.*`, `psg.width.r01/r03/r05/r06/r08/r09/r0A/r0D`,
+> `psg.odd_alias.read`, `psg.mirror.read`, `psg.reset.r14`, `psg.port.r7_40/r7_80/r7_00_drivesel`,
+> and `check-sound`'s register-file, ports and reset rows.
+
 ## 4. The requester — the sample clock, the FIFO and the byte split
 
 ### 4.1 The FIFO is four words
@@ -319,7 +344,8 @@ catalogue's row.
 
 The divider runs from `SCLK`, the 8.010613 MHz sound clock: `÷160` = 50 066 Hz, `÷320` = 25 033 Hz,
 `÷640` = 12 517 Hz, `÷1 280` = 6 258 Hz. One vocabulary correction: the counter is **word-addressed**
-(21 bits, word-aligned), so the 50 066 Hz top rate advances **1 002.9 words = 2 005.9 bytes** a frame in
+(22-bit byte address, 21-bit word; bit 0 cleared — mask `0x3FFFFE`, #372), so the 50 066 Hz top rate
+advances **1 002.9 words = 2 005.9 bytes** a frame in
 stereo and half that in mono. D2's count is the sample/word count, not a byte count (§8.1).
 
 > **Corrected — 2026-12-08 (#184).** This paragraph said the divider was the *idealised* 8 MHz's
@@ -349,6 +375,26 @@ stereo and half that in mono. D2's count is the sample/word count, not a byte co
 >   two oscillators differ by 4.00531, not 4), where before it was 0.133 % slow against real time and exact
 >   against the CPU. That is what "use the hardware's rates" costs on an idealised 32 MHz master; the book's
 >   3.1 §5 carries the sentence.
+
+> **Correction — 2026-12-16 (#372/#373: the sound DMA registers, address width, stopped count and
+> word cycles).** **(a)** `SCNTL` stores bits 0–1 only (`& 0x03`); the frame base/top high bytes
+> store `& 0x3F` and their low bytes `& 0xFE` — the latches read back masked and the effective
+> registers agree (Hatari `dmaSnd.c` write masks / `& 3`, Steem `iow.cpp` `& 0x3F`/`& 0xFE`).
+> **(b)** The address is **22-bit byte / 21-bit word** (`SoundAddressMask = 0x3FFFFE`): base
+> `$200000` remains `$200000`; the old 21-bit mask aliased it to 0 (Hatari `DMA_MaskAddressHigh
+> 0x3F`, Steem `iow.cpp & 0x3F`, study §4.2). **(c)** `$FF8900` is the word's unused high byte, not
+> SCNTL: a byte read at `$FF8900` answers `$00` (Steem's `$FF` is the open high-lane split), a word
+> read answers high `$00` + low SCNTL, a word write stores its low byte, and a byte write at
+> `$FF8900` is ignored — only `$FF8901` is the SCNTL byte. **(d)** While the channel is stopped
+> (`SCNTL` bit 0 low) the count registers `$FF8909/0B/0D` answer the programmed frame base, and a
+> base/top write while off reloads the counter to the new base at once; disabling also latches the
+> frame and puts the counter at base (Hatari `DmaSnd_GetFrameCount`, Steem stop sets `fetch=base`).
+> **(e)** A 68000 word cycle at an even address `$FF8902–$FF8913` decomposes into the even hole
+> (high lane: reads `$FF`, ignores stores) and the odd register byte (low lane, after the register's
+> mask; the count stays read-only); a word read at `$FF8908/0A/0C` composes `$FF` with the count
+> byte (`$FF00` while stopped at base 0). Witness: `check-sound-oracles` rows `dma.scntl.*`,
+> `dma.base.*`, `dma.count.stopped_after_base`, `dma.wordwrite.*`, `dma.wordread.*`,
+> `scn.dma.stop_counter`; `check-sound-boundary`; `check-io-widths`' base/top mask row.
 
 > **Added — 2026-12-04 (#158, the build).** The requester is `Sound`'s coroutine and its state, and
 > four things this section did not say are now facts of the model:
@@ -392,15 +438,24 @@ level, not silence. The reset state clears the latches to zero, so silence befor
 zero; after it, a missing sample holds. Hatari's `DmaSnd_FIFO_PullByte` returning 0 and Steem's
 sample routine playing 0 are simplifications, not evidence.
 
+> **Added — 2026-12-16 (#377).** An empty frame **with repeat set** (`base == top`, `SCNTL` bit 1)
+> is the real STE's degenerate loop, not a boundary: the counter fetches the word at its address
+> and advances, `SCNTL` stays `$03`, and no `SINT` pulse or interrupt fires (Hatari
+> `dmaSnd.c:471`'s note on "A Little Bit Insane", Steem `mmu.cpp`'s lazer comment). An empty frame
+> with repeat clear still stops at once with no pulse (`StopIfNothingToPlay`).
+
 ## 5. The Microwire link and the LMC1992
 
 ### 5.1 The frame
 
 Writing `$FF8922` starts a transfer. The chip shifts a **16-bit field at 1 Mbit/s** — one bit per
 eight `SCLK` ticks — and gates `MWK` with the mask written at `$FF8924`. The mask **rotates** with the
-shift; a write to the mask **during** a transfer aborts it (the Systematic Error demo depends on it),
-and the mask's read-back is how software waits for completion. **The LMC1992 has no read path**:
-`$FF8922`/`$FF8924` are Sound's registers, not the part's.
+shift; the data register's read-back is the shift register, **MSB-first**: the written word shifted
+left by the bits that have left (`word << bits`, reaching 0 at the sixteenth bit; Hatari
+`dmaSnd.c` `data << (16 - steps)`, Steem `ior.cpp` `Microwire.Data << nShifts`; #376). A write
+to the mask **during** a transfer aborts it (the Systematic Error demo depends on it), and a data
+write while a transfer runs is ignored; the mask's read-back is how software waits for completion.
+**The LMC1992 has no read path**: `$FF8922`/`$FF8924` are Sound's registers, not the part's.
 
 The documented message is **11 bits**: two to select the circuit (`10`), three for the function, six
 for the data. The shift runs sixteen bit-times (16 µs), so the Shifter's read-back completes 16 µs
@@ -438,7 +493,15 @@ The part has **eight functions**, three function bits and six data bits; six are
 | 6/7 | right/left rear fader | unused: only the front outputs reach the RCA jacks |
 
 `$FF8920`/`$FF8921` (SAMPMOD) is Sound's too: bits 0–1 select the DMA rate, bit 7 selects mono/stereo;
-the register is decoded on the `SNDCS` page, not by a new Video → Sound crossing.
+bits 2–3 do not exist on the part (Steem `shifter.cpp:897` `& 0x83`; #375 — the model had carried
+Hatari's `& 0x8F`). The register is decoded on the `SNDCS` page, not by a new Video → Sound crossing.
+The three registers at `$FF8920`/`$FF8922`/`$FF8924` are 16-bit words on U401, which has **A1–A6,
+CS and R/W only — no UDS/LDS and no A0** (`design/board-inventory.md` §3.5): a 68000 byte write
+presents its byte on both halves, so a byte write to `$FF8920–$FF8925` builds
+`(byte & 0xFF) * 0x0101` and writes the 16-bit register with it (Steem `iow.cpp` `io_write_b`);
+a byte read selects the lane — even address the high byte, odd the low byte. SAMPMOD's high byte
+at `$FF8920` is an unused lane kept at `$00` (Hatari `$00`, Steem `$FF`: the open split); the
+implemented mode is the low byte at `$FF8921`, and a word read answers `$00 | mode` (#375).
 
 ### 5.3 The model
 
@@ -490,6 +553,10 @@ breakpoints are 5.9× apart (15.4 dB) against a stated 12 dB range.
 >   `$FF8924` answers the mask rotated by the bits shifted so far (the Shifter's own register; Hatari
 >   rotates the same way in `DmaSnd_InterruptHandler_Microwire`). A mask write while a transfer runs
 >   clears it: the abort the Systematic Error demo depends on.
+>   *(Corrected 2026-12-16 by #376: the data read-back is the written word **shifted left** by the
+>   bits that have left — `word << bits`, MSB-first — not the low-aligned remainder; both oracles
+>   shift the same way, and the physical register leaves the bits on the high side. A data write
+>   while a transfer runs is ignored, separately from the mask's abort.)*
 > - **The frame is the last eleven bits.** `(frame >> 9) & 3` is the device — `2` is the LMC — `bits
 >   8–6` the function and `bits 5–0` the value, which is exactly `MICROWIRE_COMMAND(2, f << 6 | p)`
 >   in EmuTOS. A frame for another device is ignored and counted; functions 6 and 7 (the rear faders)
@@ -589,17 +656,20 @@ byte split and the Microwire state machine re-checkable.
 > catch-all latch and no access ever reached the chip. The Microwire latches at `$FF8922`/`$FF8924`
 > are still that page's flat store — #159's.
 
-> **Added — 2026-12-12 (#291).** The page answers its registers and **faults on everything else**: a
-> read of any byte of `$FF8900–$FF89FF` that is not one of the eleven registers above — and of
-> `$FF8926–$FF892F` — is a bus error. This is #158's defect one register too wide. The block decoded
-> its whole 256-byte window and answered every byte out of the array, so EmuTOS's Falcon probe
-> (`check_read_byte($FF8941)`, `dmasound.c`'s `detect_dmasound`) **completed** where a real machine
-> bus-errors: `has_falcon_dmasound` came out 1, `has_microwire` 0, `lmc1992_init` never ran, and the
-> mix stayed at the part's −80 dB power-up whatever a guest programmed. The rows are
-> `check-ste-identity`'s (the two probes, the tuple they decide, and every hole in the window);
-> `check-tone` witnesses the consequence. A **store** to a hole keeps the array's behaviour — the cell
-> latches and nothing reads it back — which is the asymmetry `HasReadNet`/`HasWriteNet` already
-> describes, and the half no software in the corpus depends on.
+> **Added — 2026-12-12 (#291); corrected — 2026-12-16 (#374).** #291's probe was right and its
+> generalisation was one block too wide: EmuTOS's Falcon probe (`check_read_byte($FF8941)`,
+> `dmasound.c`'s `detect_dmasound`) must bus-error on an STE, or `has_falcon_dmasound` comes out 1,
+> `has_microwire` 0, `lmc1992_init` never runs, and the mix stays at the part's −80 dB power-up
+> whatever a guest programmed. But the *block* is **64 bytes, `$FF8900–$FF893F`** — U401 has
+> A1–A6, Steem bounds every access at `ad_byte > 0x3e` (`ior.cpp`), and Hatari's STE void run ends
+> at `$FF893F` with the bus error from `$FF8940`. Inside the window the sixteen register bytes
+> answer (`$FF8900`'s word rule, #294/#372), and **every other byte reads the idle image `$FF` and
+> its store is ignored — no fault, no latch** (the old "hole" rule faulted every non-register
+> byte of the whole 256-byte page, and latched stores in the array bank). Outside the window,
+> `$FF8940–$FF89FF`, **reads and writes bus-error**; `$FF8941` is still a fault. The rows are
+> `check-ste-identity`'s (the two probes, the tuple they decide, the inside voids answering `$FF`,
+> the outside faults on read and write) and `check-io-widths`' page sweep; `check-tone` witnesses
+> the consequence.
 
 
 The dated corrections this design lands:

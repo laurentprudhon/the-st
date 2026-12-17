@@ -8,8 +8,9 @@
 //
 //   1. one bit an `MWK` clock — eight `SCLK` ticks at 8 MHz = 32 master ticks — so a 16-bit shift is
 //      512 ticks (16 µs) and the mask's eleven clocks latch the LMC at 352 (11 µs)
-//   2. `$FF8922` reads its unshifted remainder and reaches 0 at the sixteenth bit — EmuTOS's poll
-//      (`bios/dmasound.c:152-165`)
+//   2. `$FF8922` reads the shift register — the written word shifted left by the bits that have
+//      left — and reaches 0 at the sixteenth bit: EmuTOS's poll (`bios/dmasound.c:152-165`);
+//      a data write while a transfer runs is ignored (#376)
 //   3. a `$FF8924` write **during** a transfer aborts it (the Systematic Error demo)
 //   4. the frame is 11 bits, MSB first: `10` selects the LMC, three bits the function, six the value
 //   5. the ladders: volume 6 bits / 2 dB from −80 with −1.0 dB absolute at 0 dB; faders 5 bits from
@@ -103,9 +104,33 @@ internal static class MicrowireChecks
             $"data ${end:X4} (mask ${endMask:X4}) at the end, against ${mid:X4} / ${midMask:X4} mid-shift " +
             $"(the mask rotated: `$0FFE` << bits | >> 16-bits)");
 
-        Check(mid != 0 && midMask != Mask,
-            "mid-shift both registers show the rotation — the remainder, not the word",
-            $"data ${mid:X4}, mask ${midMask:X4} at 250 ticks");
+        ushort writtenWord = (ushort)((Volume << 1) | 0x0001);
+        int bits = -1;
+        for (int k = 1; k < 16; k++)
+        {
+            ushort rotated = (ushort)(((Mask << k) | (Mask >> (16 - k))) & 0xFFFF);
+            if (rotated == midMask)
+            {
+                bits = k;
+                break;
+            }
+        }
+
+        // the two reads are separate bus cycles, so the data read can be one bit behind the mask
+        // read; each register is checked against its own shift count.
+        int dataBits = -1;
+        for (int k = 1; k < 16; k++)
+        {
+            if (mid == (ushort)((writtenWord << k) & 0xFFFF))
+            {
+                dataBits = k;
+                break;
+            }
+        }
+
+        Check(mid != 0 && midMask != Mask && bits > 0 && dataBits > 0,
+            "mid-shift both registers show the rotation — the data register is the shift word left-shifted by the bits that have left, the mask rotated the same way (#376)",
+            $"data ${mid:X4} == ${writtenWord:X4} << {dataBits}, mask ${midMask:X4} at 250 ticks (rotated {bits})");
         Console.WriteLine();
     }
 

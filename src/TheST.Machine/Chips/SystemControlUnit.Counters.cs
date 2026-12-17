@@ -49,7 +49,7 @@ public sealed partial class SystemControlUnit
     /// </summary>
     uint _lineBase;
 
-    /// <summary>`MA` — the sound address counter: 21 bits (`SFTH`/`SFTM`/`SFTL`, sheet 17).</summary>
+    /// <summary>`MA` — the sound address counter: 22-bit byte address, 21-bit word (`SFTH`/`SFTM`/`SFTL`, sheet 17).</summary>
     uint _soundAddress;
 
     /// <summary>`RA9`…`RA0` — the refresh row's ten stages (sheet 11), one step per 2 µs of the 500 kHz tap.</summary>
@@ -182,14 +182,14 @@ public sealed partial class SystemControlUnit
     /// </para>
     /// </summary>
     void AdvanceSound(int grantedSlots) =>
-        _soundAddress = (_soundAddress + (uint)(2 * grantedSlots)) & 0x1FFFFF;
+        _soundAddress = (_soundAddress + (uint)(2 * grantedSlots)) & SoundAddressMask;
 
     /// <summary>
     /// The word a granted slot delivers on <c>MD0–MD15</c>, read through the same path the video
-    /// groups use: the counter is 21 bits and word-aligned, so bit 0 is the DRAM's and the address
-    /// handed on is even (`design/sound-path.md` §4.1).
+    /// groups use: the counter is a 22-bit byte address whose low bit is the DRAM's, so bit 0 is
+    /// cleared and the address handed on is even (`design/sound-path.md` §4.1, #372).
     /// </summary>
-    ushort ReadSoundMemory(uint address) => ReadMemory(address & 0x1FFFFE);
+    ushort ReadSoundMemory(uint address) => ReadMemory(address & SoundAddressMask);
 
     // ---- the refresh counter ------------------------------------------------------------------
 

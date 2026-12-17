@@ -18,7 +18,8 @@
 // `check-tone`'s, and the reason the tone disk used to open the mixer by hand).
 //
 // The rows read the two probes through the bus, then the whole `$FF8900–$FF89FF` window address by
-// address: "one register too wide" is a claim about every hole in it, not about `$FF8941`.
+// address: the sound block is 64 bytes (`$FF8900–$FF893F`, U401's A1–A6) — inside it every byte
+// without a read net answers `$FF`, and outside it every read and write bus-errors (#374).
 // ============================================================================================
 
 using TheST.Machine;
@@ -43,8 +44,8 @@ internal static class SteIdentityChecks
         {
             Console.WriteLine(
                 "ste-identity PASS — $FF8901 answers and $FF8941 faults, so `has_microwire` is 1 and TOS opens the "
-                + "LMC1992 itself; the eleven bytes with a read net answer — and `$FF8900`'s word with them — "
-                + "and every byte of $FF8900-$FF89FF outside those spans is a bus error");
+                + "LMC1992 itself; the sixteen register bytes answer, every other byte of the 64-byte block "
+                + "($FF8900-$FF893F) reads $FF with no fault, and every byte of $FF8940-$FF89FF is a bus error");
             return 0;
         }
 
@@ -74,7 +75,7 @@ internal static class SteIdentityChecks
             "answered $" + answer.ToString("X4") + ", bus faults " + faults);
 
         Check(afterFalcon == 1 && falcon == 0x0000,
-            "`$FF8941` is a bus error — no net answers it, so TOS does not take this machine for a Falcon",
+            "`$FF8941` is a bus error — it sits outside the 64-byte sound block, so TOS does not take this machine for a Falcon",
             "the read answered $" + falcon.ToString("X4") + " (no `MD` record), bus faults " + afterFalcon);
 
         // The identity, computed the way `dmasound.c` computes it: `check_read_byte` is 1 for a completed
@@ -87,9 +88,9 @@ internal static class SteIdentityChecks
             "so the identity is an STE's — `has_dmasound` 1, `has_falcon_dmasound` 0, `has_microwire` 1",
             "(" + hasDmaSound + ", " + hasFalcon + ", " + hasMicrowire + ") — the tuple `lmc1992_init` is reached from");
 
-        Check(afterHole == 1,
-            "and a hole beside them is a bus error too — the block's decode does not answer its own gaps",
-            "`$FF8902` answered $" + hole.ToString("X4") + ", bus faults " + afterHole);
+        Check(afterHole == 0 && (hole & 0xFF) == 0xFF,
+            "and a byte inside the 64-byte block with no read net completes, answering `$FF` — the block is `$FF8900–$FF893F`, not a hole per byte",
+            "`$FF8902` answered $" + hole.ToString("X4") + ", bus faults " + afterHole + " (#374)");
     }
 
     /// <summary>One byte read through the bus, and what the decode did with it.</summary>
@@ -134,50 +135,70 @@ internal static class SteIdentityChecks
             "SCNTL $" + answers[0].ToString("X4") + ", SAMPMOD $" + answers[11].ToString("X4")
             + ", the word $" + answers[13].ToString("X4"));
 
-        // **`$FF8900` is not a hole, and TOS 1.62 is the witness that settled it** (#294). This row read it as
-        // a word and expected a fault, on the reading that its low half is SCNTL and its high half nothing.
-        // Shipped firmware says otherwise: `clr.w $FF8900` is a **read-modify-write** on the 68000, and the
-        // STE's BIOS does exactly that on its way into GEM (`bios/startup.S:536`, the microwire setup under
-        // its `TOSVERSION >= 0x106` guard) — so a word read of `$FF8900` completes on real hardware, or the
-        // shipped OS would bus-error before it ever drew a desktop. Measured on this machine: the fault at
-        // `$FF8900` is the first one TOS 1.62 takes, and the boot then dies in an exception storm.
-        // `$FF8900–$FF8901` is therefore the register's own span and answers; the row below grades it, and
-        // the holes start at `$FF8902`.
+        // **`$FF8900` is the word base, not a hole, and TOS 1.62 is the witness** (#294, #372). This row
+        // read it as a word and expected a fault, on the reading that its low half is SCNTL and its high
+        // half nothing. Shipped firmware says otherwise: `clr.w $FF8900` is a **read-modify-write** on the
+        // 68000, and the STE's BIOS does exactly that on its way into GEM (`bios/startup.S:536`, the
+        // microwire setup under its `TOSVERSION >= 0x106` guard) — so a word read of `$FF8900` completes
+        // on real hardware, or the shipped OS would bus-error before it ever drew a desktop. Measured on
+        // this machine: the fault at `$FF8900` is the first one TOS 1.62 takes, and the boot then dies
+        // in an exception storm. `$FF8900`'s word answers high `$00` + low SCNTL (#372); the byte at the
+        // even base answers `$00` (the unused high lane).
         (ushort spanAnswer, long spanFaults) = Probe(0xFF8900, word: true);
 
         Check(spanFaults == 0 && spanAnswer == 0x0000,
-            "a word read of `$FF8900` answers — SCNTL's own span, which `clr.w $FF8900` reads before it clears it",
+            "a word read of `$FF8900` answers — high lane $00 + SCNTL (off), which `clr.w $FF8900` reads before it clears it",
             "the word read answered $" + spanAnswer.ToString("X4") + ", bus faults " + spanFaults);
 
-        // The holes, one address each: everything in the block that is not one of the sixteen bytes above and
-        // not the register's own span. `$FF89FE` is the window's last even address.
-        uint[] holes =
+        // The 64-byte block ($FF8900–$FF893F, U401's A1–A6): inside it every byte that is not one of
+        // the sixteen register bytes answers the idle image $FF with no fault; outside it
+        // ($FF8940–$FF89FF) reads and writes bus-error (#374; Steem ior.cpp ad_byte > 0x3e, Hatari
+        // ioMemTabSTE void run ends at $FF893F).
+        uint[] insideHoles =
         [
             0xFF8902, 0xFF8904, 0xFF8906, 0xFF8908, 0xFF890A, 0xFF890C, 0xFF890E,
             0xFF8910, 0xFF8912, 0xFF8914, 0xFF891F,
             0xFF8926, 0xFF892A, 0xFF892F,
-            0xFF8930, 0xFF8950, 0xFF89FE,
+            0xFF8930, 0xFF893F,
         ];
 
-        (List<ushort> holeAnswers, long holeFaults) = Sweep(holes);
+        (List<ushort> insideAnswers, long insideFaults) = Sweep(insideHoles);
 
-        Check(holeFaults == holes.Length && holeAnswers.All(answer => answer == 0x0000),
-            "every hole is a bus error — the decode answers the register, never the window it lives in",
-            holes.Length + " hole(s) read, " + holeFaults + " fault(s), answers "
-            + string.Join(" ", holeAnswers.Select(answer => "$" + answer.ToString("X4")).Distinct()));
+        Check(insideFaults == 0 && insideAnswers.Count == insideHoles.Length
+              && insideAnswers.All(answer => (answer & 0xFF) == 0xFF),
+            "every void byte inside the 64-byte block ($FF8900–$FF893F) completes and answers `$FF` — no fault, no latch",
+            insideHoles.Length + " byte(s) read, " + insideFaults + " fault(s), answers "
+            + string.Join(" ", insideAnswers.Select(answer => "$" + answer.ToString("X4")).Distinct()));
 
-        // A store to a hole is not a fault: the array latches it and nothing reads it back (the asymmetry
-        // `HasReadNet`/`HasWriteNet` already describes). The read that follows still faults, so the latch is
-        // not a register that appeared.
+        uint[] outsideHoles = [0xFF8940, 0xFF8941, 0xFF8950, 0xFF89FE];
+
+        (List<ushort> outsideAnswers, long outsideFaults) = Sweep(outsideHoles);
+
+        Check(outsideFaults == outsideHoles.Length && outsideAnswers.All(answer => answer == 0x0000),
+            "every byte outside the block ($FF8940–$FF89FF) is a bus error on a read — the 64-byte window is the part's decode",
+            outsideHoles.Length + " byte(s) read, " + outsideFaults + " fault(s), answers "
+            + string.Join(" ", outsideAnswers.Select(answer => "$" + answer.ToString("X4")).Distinct()));
+
+        // A store inside the block is ignored and completes (the read that follows still answers
+        // $FF); a store outside it bus-errors exactly like a read (#374).
         var storeBench = new BusBench();
-        storeBench.Write(1_000, 0xFF8941, 0x34, bytes: true);
-        storeBench.Read(2_000, 0xFF8941, bytes: true);
+        storeBench.Write(1_000, 0xFF8930, 0x34, bytes: true);
+        storeBench.Read(2_000, 0xFF8930, bytes: true);
         storeBench.Write(3_000, 0xFF8941, 0x34, bytes: true);
-        storeBench.RunTo(6_000);
+        storeBench.Read(4_000, 0xFF8941, bytes: true);
+        storeBench.RunTo(7_000);
 
-        Check(storeBench.Machine.SystemControlUnit.BusFaults == 1,
-            "a store to a hole latches and does not fault — and the read between two stores still is a bus error",
-            "two stores and one read, " + storeBench.Machine.SystemControlUnit.BusFaults + " fault(s)");
+        bool storeOk = storeBench.Driver.Faulted.Count == 4
+                       && !storeBench.Driver.Faulted[0] && !storeBench.Driver.Faulted[1]
+                       && storeBench.Driver.Faulted[2] && storeBench.Driver.Faulted[3]
+                       && storeBench.Driver.Answers.Count == 2
+                       && (storeBench.Driver.Answers[0] & 0xFF) == 0xFF;
+
+        Check(storeOk && storeBench.Machine.SystemControlUnit.BusFaults == 2,
+            "a store inside the block completes and is ignored; a store outside it bus-errors — two faults for store+read at `$FF8941`",
+            "inside store/read faults " + string.Join("/", storeBench.Driver.Faulted)
+            + ", inside read answer $" + (storeBench.Driver.Answers.Count > 0 ? storeBench.Driver.Answers[0].ToString("X4") : "----")
+            + ", bus faults " + storeBench.Machine.SystemControlUnit.BusFaults);
 
         Console.WriteLine();
     }

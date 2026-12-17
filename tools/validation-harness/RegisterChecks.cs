@@ -344,11 +344,19 @@ internal static class RegisterChecks
         {
             // A byte register is reached with a byte cycle: `$FF820A` is the even one here, and a
             // word step would put the high byte in SYNCSEL and the low byte in the `$FF820B` hole
-            // (#340's lane law; odd addresses become byte accesses on their own).
+            // (#340's lane law; odd addresses become byte accesses on their own). The sound frame
+            // base/top masks are the part's (#372): high bytes keep six bits ($3F) and low bytes
+            // clear bit 0 ($FE), so the readback is the masked store.
+            byte stored = address switch
+            {
+                0xFF8903 or 0xFF890F => (byte)(value & 0x3F),
+                0xFF8907 or 0xFF8913 => (byte)(value & 0xFE),
+                _ => value,
+            };
             bench.Write(at, address, value, bytes: true);
             at += 8_192;
             bench.Read(at, address, bytes: true);
-            expected.Add((address, readValue ?? value, name));
+            expected.Add((address, readValue ?? stored, name));
             at += 8_192;
         }
 
@@ -366,22 +374,23 @@ internal static class RegisterChecks
         WriteRead(0xFF8911, 0x22, "sound top middle");
         WriteRead(0xFF8913, 0x33, "sound top low");
 
-        // The sound counter's read-only triple: stores change nothing, and the reads answer the
-        // idle sound address (zero) rather than the idle image ($FF).
+        // The sound counter's read-only triple: stores change nothing, and while the channel is
+        // stopped the reads answer the programmed frame base (the last base written above:
+        // 21/B2/C2 after the #372 masks, #373) rather than the idle image ($FF) or zero.
         bench.Write(at, 0xFF8909, 0x5A);
         at += 8_192;
         bench.Read(at, 0xFF8909);
-        expected.Add((0xFF8909, 0x00, "sound counter high"));
+        expected.Add((0xFF8909, 0x21, "sound counter high"));
         at += 8_192;
         bench.Write(at, 0xFF890B, 0x5A);
         at += 8_192;
         bench.Read(at, 0xFF890B);
-        expected.Add((0xFF890B, 0x00, "sound counter middle"));
+        expected.Add((0xFF890B, 0xB2, "sound counter middle"));
         at += 8_192;
         bench.Write(at, 0xFF890D, 0x5A);
         at += 8_192;
         bench.Read(at, 0xFF890D);
-        expected.Add((0xFF890D, 0x00, "sound counter low"));
+        expected.Add((0xFF890D, 0xC2, "sound counter low"));
         at += 8_192;
 
         bench.RunTo(at + 8_192);
@@ -405,8 +414,8 @@ internal static class RegisterChecks
         }
 
         Check(all,
-            "every read net in the System Control Unit and sound register pages answers through the guest's bus path",
-            $"{bench.Driver.Answers.Count} of {expected.Count} reads answered as written");
+            "every read net in the System Control Unit and sound register pages answers through the guest's bus path (sound base/top masked at the store, stopped count answering the frame base)",
+            $"{bench.Driver.Answers.Count} of {expected.Count} reads answered as recorded");
 
         // the counter triple: base = $123456 (high/mid/low through the bus), then the triple is
         // read during a blank line, where the reload has put the counter on the base: all three

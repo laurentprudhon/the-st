@@ -511,15 +511,22 @@ machine — both are register-and-pin contracts, which is why they were one tick
   (`check-sound-boundary`). **The detection happens at the slot, not at every instant**: the predicate is
   continuous, but a detection needs the counter to move, and a model that fired on the predicate alone would
   pulse for ever on a channel enabled with `top == count`.
-- **The page answers its registers and faults on the rest (#291).** `SNDCS` decodes `$FF8900–$FF89FF`,
-  and a **read** of a byte that is not one of the eleven registers — the channel's ten
-  (`$FF8901`, `$FF8903–$FF8913`) and SAMPMOD/the Microwire's six bytes (`$FF8920–$FF8925`) — is a bus
-  error: `BERR` is the decode's answer, not a value out of the array. The block used to answer its whole
-  window, so EmuTOS's Falcon probe (`check_read_byte($FF8941)`) completed where a real machine
-  bus-errors, `has_microwire` came out 0, and an STE build of TOS never opened the LMC1992 — the mix
-  stayed at −80 dB whatever a guest programmed. A **store** to a hole still latches (no write net, no
-  read net — `HasReadNet`'s complement), and `$FF8926–$FF892F` faults on a read as well. The rows are
-  `check-ste-identity`'s; the block's register list is `design/sound-path.md` §7's.
+  *(Corrected 2026-12-16 by #372/#373: `SCNTL` stores `& 0x03`; base/top high bytes store `& 0x3F`
+  and low bytes `& 0xFE`; the address is 22-bit byte / 21-bit word (`SoundAddressMask = 0x3FFFFE`);
+  while stopped the count registers answer the frame base and a base/top write while off reloads
+  the counter; a word cycle at an even address `$FF8902–$FF8913` composes the even hole (`$FF` on
+  read, store ignored) with the odd register byte; `$FF8900` is the word's high byte, `$FF8901` the
+  SCNTL byte. Details in design/sound-path.md's 2026-12-16 correction.)*
+- **The page answers its 64-byte block (#291, corrected #374).** `SNDCS` decodes `$FF8900–$FF893F`
+  (U401's A1–A6; 64 bytes — Steem `ior.cpp` `ad_byte > 0x3e`, Hatari `ioMemTabSTE` bus-errors from
+  `$FF8940`), and **faults on everything outside it**: `$FF8940–$FF89FF` bus-errors on reads **and**
+  writes, so EmuTOS's Falcon probe (`check_read_byte($FF8941)`) faults on an STE and
+  `has_microwire` comes out 1. Inside the window the sixteen register bytes answer and every other
+  byte reads the idle image `$FF` with no fault and an ignored store (no latch) — #291 had
+  generalized the "hole" to the whole 256-byte page and the block latched stores out to
+  `$FF89FF`. `$FF8920–$FF8925` are Sound.Page's word registers with U401's byte duplication and
+  lane-selected reads (#375). The rows are `check-ste-identity`'s and `check-io-widths`' page
+  sweep; the block's register list is `design/sound-path.md` §7's.
 - **The movement, and it is the fourth shape a fold has.** The combiner moved nothing (the pair stayed the
   blessed one, both witness legs identical). The sound channel moved it with **every count identical** — the
   same records, batches, instructions, bus cycles, pops a frame and desktop frame — because `$FF8901` stopped
@@ -702,3 +709,5 @@ below says so explicitly.
 `$FF9000`/`$FF9204–10`/`$FFFA30–3F`/`$FFFC21–3F` gaps/RTC) remain deliberate model choices or
 unresolved oracle questions; none is a missing width rule. #387 retired D3 (STE void-zero video
 locations) and #388 retired D2 (`$FF820A` readback), both now following the oracles.
+
+**Correction — 2026-12-16 (#370/#371: the PSG's CPU-visible laws).** The PSG's odd aliases `$FF8801`/`$FF8803` are now void — a read floats `$FF`, a store is ignored; the even select/data pair mirrors every four bytes across `$FF8800–$FF88FF` — so the `check-io-widths` divergence **D6** now names only `$FF8900` (SCNTL answered at the byte base) and the ACIA's odd aliases `$FFFC01/03/05/07` (design/input-path.md §2, untouched). The PSG branch no longer ignores address bit 0: the odd byte is not a mirror, and the word cycle at `$FF8800`/`$FF8802` still uses the high byte on the even port (word read high lane = the read latch, low lane `$FF`). The select is a full 8-bit byte (`>= 16` names no register: reads `$FF`, data writes ignored), `$FF8800` answers a read latch (unmasked data byte after a write, masked stored register after a select), and reset seeds `R14` to `$FF`. `R7` bit 6 is port A's direction (`IOA`) and bit 7 port B's (`IOB`) — the model had them swapped, and `Disk.ApplyBoard` now sees an input port A as `$FF`, leaving the drive select unchanged. Witness: `PsgChecks`' register-file, ports and reset rows; `check-sound-oracles`' `psg.*` rows; `check-io-widths` D6 registry row.

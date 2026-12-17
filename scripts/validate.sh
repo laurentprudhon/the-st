@@ -487,6 +487,17 @@ else
     bad "sound-boundary — see $stampdir/check-sound-boundary.log"
 fi
 
+# ---- the sound oracle suite — CPU-visible sound vs both vendored oracles --------------------
+# The tables and scenarios transcribe Steem (ior/iow/mmu/shifter) and Hatari (psg/dmaSnd/
+# ioMemTabSTE/ioMem/mfp). The suite reports every divergence vs both oracles and every oracle
+# split with its verdict; it does not change product behaviour.
+step "sound-oracles — the CPU-visible sound suite against Steem and Hatari (tables + scenarios)"
+if harness Debug check-sound-oracles | tee "$stampdir/check-sound-oracles.log"; then
+    ok "sound-oracles: $(grep -c '   ok ' "$stampdir/check-sound-oracles.log") assertions, $(grep -c '   DIFF ' "$stampdir/check-sound-oracles.log") divergence(s) vs both oracles, $(grep -c '   SPLIT ' "$stampdir/check-sound-oracles.log") oracle split(s)"
+else
+    bad "sound-oracles — see $stampdir/check-sound-oracles.log"
+fi
+
 # ---- the machine's identity (#291) ----------------------------------------------------------
 # EmuTOS's own probe: `check_read_byte($FF8901)` must complete and `check_read_byte($FF8941)` must
 # fault, or `has_microwire` is 0 and the BIOS never opens the LMC1992 — the mix stays at -80 dB
