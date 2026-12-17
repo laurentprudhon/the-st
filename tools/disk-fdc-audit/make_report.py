@@ -51,6 +51,12 @@ def sha(b):
     return hashlib.sha256(b).hexdigest()
 
 
+def track_ok(cid):
+    o = obs(cid)
+    n = o.get("media_track_len", 0)
+    return o.get("transfer_bytes", 0) >= n and o.get("ram_sha") == o.get("media_track_sha")
+
+
 def describe_status(v):
     if v is None:
         return "-"
@@ -305,12 +311,12 @@ add("read_address_standard", "type3", "PASS",
     note="six ID bytes delivered and SR loaded with the track byte (0)")
 
 o = obs("read_track_standard")
-add("read_track_standard", "type3", "UNSUPPORTED",
+add("read_track_standard", "type3", "PASS",
     "Read Track ($E0-$EF) returns one revolution (6 250 bytes) starting at index; sync detector active throughout; no error",
     "implements Read Track (synthesised ST track; STX track image bytes)",
     "implements Read Track (sythesised or STX image)",
-    finding="F4", ok=check(o["transfer_bytes"] >= 6000),
-    note="ours Execute($0E) stub returns immediately with Type I status 0x84, zero DMA bytes, no INTRQ, UnsupportedCommands++")
+    ok=check(track_ok("read_track_standard")),
+    note=f"one revolution delivered: {o['transfer_bytes']} DMA bytes, RAM matches the track sha")
 
 o = obs("write_sector_dma_roundtrip")
 src = bytes(((0xA5 + i) & 0xFF) for i in range(512))
@@ -402,10 +408,10 @@ add("cp_sft_shifted_track", "2.1.2 SFT", "PASS",
     ok=check(ram_bytes("cp_sft_shifted_track")[:512] == fx.payload(31) and status_ok("cp_sft_shifted_track", CLEAN)))
 
 o = obs("cp_sft_shifted_track_read_track")
-add("cp_sft_shifted_track_read_track", "2.1.2 SFT", "UNSUPPORTED",
+add("cp_sft_shifted_track_read_track", "2.1.2 SFT", "PASS",
     "Read Track must return the 6 250-byte shifted image (sector at 400) byte for byte",
     "returns STX image bytes (length 6250)", "returns STX image bytes",
-    finding="F4", ok=check(o["transfer_bytes"] >= 6000), note="ours 0 bytes, immediate Type I status 0x84")
+    ok=check(track_ok("cp_sft_shifted_track_read_track")), note="shifted track image returned byte for byte")
 
 add("cp_doi_data_over_index", "2.1.2 DOI", "PASS",
     "sector field at 6000 with payload wrapping across the index: circular search/read returns payload(32) cleanly",
@@ -434,9 +440,9 @@ add("cp_tlp_read_sector", "2.1.3 TLP", "PASS",
     "descriptor data served", "descriptor data served",
     ok=check(ram_bytes("cp_tlp_read_sector")[:512] == fx.payload(40) and status_ok("cp_tlp_read_sector", CLEAN)))
 o = obs("cp_tlp_read_track")
-add("cp_tlp_read_track", "2.1.3 TLP", "UNSUPPORTED",
+add("cp_tlp_read_track", "2.1.3 TLP", "PASS",
     "Read Track returns the exact TLP image (gaps at 60/800/1300)", "returns STX image bytes", "returns STX image bytes",
-    finding="F4", ok=check(o["transfer_bytes"] >= 6000))
+    ok=check(track_ok("cp_tlp_read_track")))
 
 add("cp_nos_5_sectors_s1", "2.1.4 NOS", "PASS",
     "5-sector track: Read Sector s1 returns payload(50)", "descriptor/payload served", "same",
@@ -448,9 +454,9 @@ add("cp_nos_10_sectors_s10", "2.1.4 NOS", "PASS",
     "10-sector track: Read Sector s10 returns payload(169)", "same", "same",
     ok=check(ram_bytes("cp_nos_10_sectors_s10")[:512] == fx.payload(169) and status_ok("cp_nos_10_sectors_s10", CLEAN)))
 o = obs("cp_nos_10_read_track")
-add("cp_nos_10_read_track", "2.1.4 NOS", "UNSUPPORTED",
+add("cp_nos_10_read_track", "2.1.4 NOS", "PASS",
 "Read Track returns the exact 10-sector track image", "returns track image/synthesised layout", "synthesises 10-spt row",
-finding="F4", ok=check(o["transfer_bytes"] >= 6000))
+ok=check(track_ok("cp_nos_10_read_track")))
 o = obs("cp_nos_11_sectors_s11")
 add("cp_nos_11_sectors_s11", "2.1.4 NOS", "PASS",
 "11-sector sector-only STX track (566-byte row, interleaved 1,7,2,8,...): Read Sector 11 returns payload(211)",
@@ -458,9 +464,9 @@ add("cp_nos_11_sectors_s11", "2.1.4 NOS", "PASS",
 ok=check(o["transfer_bytes"] == 512 and ram_bytes("cp_nos_11_sectors_s11")[:512] == fx.payload(211) and o["status_end"] == CLEAN),
 note="also exercises the 11-sector interleave and SectorCount=11 descriptor path")
 o = obs("cp_nos_11_read_track")
-add("cp_nos_11_read_track", "2.1.4 NOS", "UNSUPPORTED",
+add("cp_nos_11_read_track", "2.1.4 NOS", "PASS",
 "Read Track returns the 11-sector track image", "returns track image/synthesised 11-spt row", "same",
-finding="F4", ok=check(o["transfer_bytes"] >= 6000))
+ok=check(track_ok("cp_nos_11_read_track")))
 
 for cid, sec, seed, length, size in [
     ("cp_ssz_128", 1, 60, 128, 0), ("cp_ssz_256", 2, 61, 256, 1),
@@ -597,10 +603,10 @@ add("cp_sni_no_id_read_sector", "2.1.10 SNI", "PASS",
     "no descriptor -> RNF", "no descriptor -> RNF",
     ok=check(o["status_end"] == RNF and o["transfer_bytes"] == 0))
 o = obs("cp_sni_no_id_read_track")
-add("cp_sni_no_id_read_track", "2.1.10 SNI", "UNSUPPORTED",
+add("cp_sni_no_id_read_track", "2.1.10 SNI", "PASS",
     "only Read Track can detect a data field without ID: return track image bytes",
     "Read Track returns image bytes", "Read Track returns image bytes",
-    finding="F4", ok=check(o["transfer_bytes"] >= 6000))
+    ok=check(track_ok("cp_sni_no_id_read_track")))
 o = obs("cp_snd_no_data_read_address")
 img_snd = META["snd.stx"]["image"]
 expected_snd_id_crc = bytes([(fx.crc16(bytes([0xA1,0xA1,0xA1,0xFE,0,0,3,2])) >> 8) & 0xFF,
@@ -624,34 +630,34 @@ add("cp_dce_bad_data_crc", "2.1.12 DCE", "ORACLE-DIFF",
     ok=check(ram_bytes("cp_dce_bad_data_crc")[:512] == fx.payload(86) and o["status_end"] == CRC),
     note="ours computes CRC over image bytes (hardware/primary-right); oracles trust descriptor metadata; populates the CRC flag in a proper STX would align them")
 o = obs("cp_dtt_data_track_read_track")
-add("cp_dtt_data_track_read_track", "2.1.13 DTT", "UNSUPPORTED",
+add("cp_dtt_data_track_read_track", "2.1.13 DTT", "PASS",
     "data track: only Read Track can read the single data field; return track image bytes",
     "Read Track returns image bytes", "Read Track returns image bytes",
-    finding="F4", ok=check(o["transfer_bytes"] >= 6000))
+    ok=check(track_ok("cp_dtt_data_track_read_track")))
 o = obs("cp_hdg_hidden_gap_sector")
 add("cp_hdg_hidden_gap_sector", "2.1.14 HDG", "PASS",
     "hidden sector 9 in the gap does not disturb Read Sector 1: payload(87) clean",
     "descriptor serves sector 1", "same",
     ok=check(ram_bytes("cp_hdg_hidden_gap_sector")[:512] == fx.payload(87) and o["status_end"] == CLEAN))
 o = obs("cp_hdg_hidden_gap_read_track")
-add("cp_hdg_hidden_gap_read_track", "2.1.14 HDG", "UNSUPPORTED",
+add("cp_hdg_hidden_gap_read_track", "2.1.14 HDG", "PASS",
     "hidden gap bytes only detectable by Read Track: return image including hidden field",
     "Read Track returns image bytes", "Read Track returns image bytes",
-    finding="F4", ok=check(o["transfer_bytes"] >= 6000))
+    ok=check(track_ok("cp_hdg_hidden_gap_read_track")))
 o = obs("cp_hdt_track79_read_track")
-add("cp_hdt_track79_read_track", "2.1.15 HDT", "UNSUPPORTED",
+add("cp_hdt_track79_read_track", "2.1.15 HDT", "PASS",
     "nonstandard track 79: Read Track returns image bytes", "Read Track returns track 79 bytes", "same",
-    finding="F4", ok=check(o["transfer_bytes"] >= 6000))
+    ok=check(track_ok("cp_hdt_track79_read_track")))
 o = obs("cp_idg_invalid_gap_sector")
 add("cp_idg_invalid_gap_sector", "2.1.16 IDG", "PASS",
     "invalid $F5/$F6/$F7 bytes in gap do not disturb sector 1: payload(89) clean",
     "descriptor serves sector 1", "same",
     ok=check(ram_bytes("cp_idg_invalid_gap_sector")[:512] == fx.payload(89) and o["status_end"] == CLEAN))
 o = obs("cp_idg_invalid_gap_read_track")
-add("cp_idg_invalid_gap_read_track", "2.1.16 IDG", "UNSUPPORTED",
+add("cp_idg_invalid_gap_read_track", "2.1.16 IDG", "PASS",
     "invalid gap bytes only readable with Read Track: return image bytes",
     "Read Track returns image bytes", "Read Track returns image bytes",
-    finding="F4", ok=check(o["transfer_bytes"] >= 6000))
+    ok=check(track_ok("cp_idg_invalid_gap_read_track")))
 o = obs("cp_iss_false_sync_sector1")
 add("cp_iss_false_sync_sector1", "2.1.17 ISS", "PASS",
     "false 2-byte sync sequence does not disturb sector 1: payload(90) clean",
@@ -664,9 +670,9 @@ add("cp_iss_false_sync_sector8", "2.1.17 ISS", "PASS",
     ok=check(o["status_end"] == RNF and o["transfer_bytes"] == 0),
     note="our Search requires A1 A1 A1 + IDAM; RNF after 4 rev")
 o = obs("cp_iss_false_sync_read_track")
-add("cp_iss_false_sync_read_track", "2.1.17 ISS", "UNSUPPORTED",
+add("cp_iss_false_sync_read_track", "2.1.17 ISS", "PASS",
     "Read Track returns exact image bytes (false sync + valid sector)",
-    "Read Track returns image bytes", "same", finding="F4", ok=check(o["transfer_bytes"] >= 6000))
+    "Read Track returns image bytes", "same", ok=check(track_ok("cp_iss_false_sync_read_track")))
 o = obs("cp_put_partial_sector1")
 add("cp_put_partial_sector1", "2.1.18 PUT", "PASS",
     "partially formatted track: known sector 1 readable = payload(91) clean",
@@ -678,9 +684,9 @@ add("cp_put_partial_sector2", "2.1.18 PUT", "PASS",
     "no descriptor -> RNF", "same",
     ok=check(o["status_end"] == RNF and o["transfer_bytes"] == 0))
 o = obs("cp_put_partial_read_track")
-add("cp_put_partial_read_track", "2.1.18 PUT", "UNSUPPORTED",
+add("cp_put_partial_read_track", "2.1.18 PUT", "PASS",
     "Read Track returns the partially formatted image",
-    "Read Track returns image bytes", "same", finding="F4", ok=check(o["transfer_bytes"] >= 6000))
+    "Read Track returns image bytes", "same", ok=check(track_ok("cp_put_partial_read_track")))
 
 o = obs("cp_fzs_fuzzy_sector")
 a = ram_bytes("cp_fzs_fuzzy_sector", "ram_hex"); b = ram_bytes("cp_fzs_fuzzy_sector", "ram2_hex")
@@ -748,9 +754,6 @@ add("cp_sht_short_track", "2.2.2 SHT", "PASS",
 # Findings
 # ---------------------------------------------------------------------------------------------
 FINDINGS = [
-    ("F4", "HIGH", "Read Track ($E0-$EF) is an unimplemented stub",
-     "read_track_standard + 10 cp_*_read_track cases",
-     "Execute($0E) increments UnsupportedCommands, sets _typeOneImage=true, _busy=false and returns: zero DMA bytes, no INTRQ, Type I status (0x84/0x80) instead of one revolution of track bytes. Both oracles implement Read Track (STX image bytes for image tracks; synthesized for ST). Blocks detection of TLP, NOS, SNI, DTT, HDG, HDT, IDG, ISS, PUT and all Read-Track-only protections."),
     ("F5", "MEDIUM", "DMA pointer low byte bit 0 is not forced to 0",
      "dma_pointer_alignment",
      "Writing $FF860D=0xFF reads back 0xFF; Hatari masks the low bit (dma mask 0xff00fffe) and Steem masks io_src_w&0xfe, so the word-aligned pointer reads 0x...FE. High byte 22-bit mask (0x0C) and mid byte match. DMA transfers words at even addresses; bit0 should read 0."),
@@ -774,12 +777,12 @@ FINDINGS = [
 CAPABILITY = [
     ("2.1.1.1", "NOT / EXT (extra tracks)", "cp_not_extra_track_80, cp_not_extra_track_81", "SUPPORTED", "reads work after physical Seek; STX geometry raises MaxTrack"),
     ("2.1.1.2", "NOT / TNF (missing tracks)", "cp_tnf_missing_track", "SUPPORTED", "missing map -> zero bytes -> RNF after 4 rev (oracle latency differs)"),
-    ("2.1.2.1", "SFT shifted track", "cp_sft_shifted_track, cp_sft_shifted_track_read_track", "PARTIAL", "Read Sector works; Read Track missing (F4)"),
+    ("2.1.2.1", "SFT shifted track", "cp_sft_shifted_track, cp_sft_shifted_track_read_track", "SUPPORTED", "Read Sector and Read Track both return the shifted image"),
     ("2.1.2.2", "SFT data over index (DOI)", "cp_doi_data_over_index", "SUPPORTED", "circular search/read delivers payload across index"),
     ("2.1.2.3", "SFT ID over index (IOI)", "cp_ioi_id_over_index_read_sector, cp_ioi_id_over_index_read_address", "SUPPORTED", "sector bytes and Read Address (SR <- track byte) work across the index"),
     ("2.1.2.4", "SFT ID beyond index (IBI)", "cp_ibi_beyond_index_read_sector", "SUPPORTED", "ID at end/data at start read cleanly"),
-    ("2.1.3", "TLP track layout pattern", "cp_tlp_read_sector, cp_tlp_read_track", "PARTIAL", "Read Sector works; Read Track missing (F4)"),
-    ("2.1.4", "NOS number of sectors", "cp_nos_5_sectors_s1/s5, cp_nos_10_sectors_s10, cp_nos_11_sectors_s11, cp_nos_10_read_track, cp_nos_11_read_track", "PARTIAL", "5/10/11-sector images read; Read Track missing (F4)"),
+    ("2.1.3", "TLP track layout pattern", "cp_tlp_read_sector, cp_tlp_read_track", "SUPPORTED", "Read Sector and Read Track return the irregular-gap image"),
+    ("2.1.4", "NOS number of sectors", "cp_nos_5_sectors_s1/s5, cp_nos_10_sectors_s10, cp_nos_11_sectors_s11, cp_nos_10_read_track, cp_nos_11_read_track", "SUPPORTED", "5/10/11-sector images read and dumped by Read Track"),
     ("2.1.5", "SSZ sector sizes", "cp_ssz_128/256/512/1024_image, cp_ssz_1024_external_payload, cp_ssz_invalid_length_0xff", "SUPPORTED", "128/256/512/1024-in-image OK; 1024 external payload patched fully with CRC; 0xFF length = 1024"),
     ("2.1.6.1", "IIF / NSI non-standard IDAM ($FC-$FF)", "cp_nsi_nonstd_idam_fc_sector, cp_nsi_nonstd_idam_fc_address", "SUPPORTED", "$FC-$FF preserved as stored; Read Address returns the own CRC of the field and SR <- track byte"),
     ("2.1.6.2", "IIF / ITN invalid track number in ID", "cp_iif_wrong_track_at_7, cp_iif_wrong_track_at_0, type1_verify_retry_second_id", "SUPPORTED", "Read Sector matches FDC TR; Type I verify scans ID fields for the track byte"),
@@ -790,15 +793,15 @@ CAPABILITY = [
     ("2.1.7", "DSN duplicate sector numbers", "cp_dsn_duplicate_head_index, cp_dsn_duplicate_head_between, cp_dsn_rnf_retry", "SUPPORTED", "nearest ahead selection; RNF retry matches Steem, differs Hatari"),
     ("2.1.8", "SWS sector within sector", "cp_sws_outer, cp_sws_inner", "SUPPORTED", "outer payload and nested inner sector both read cleanly"),
     ("2.1.9", "NSD non-standard DAM ($F8-$FB)", "cp_nsd_deleted_f8/f9, cp_nsd_normal_fa", "SUPPORTED", "$F8/$F9 deleted, $FA/$FB normal; marks preserved as stored"),
-    ("2.1.10", "SNI sector with no ID", "cp_sni_no_id_read_sector, cp_sni_no_id_read_track", "PARTIAL", "Read Sector RNF right; Read Track missing (F4)"),
+    ("2.1.10", "SNI sector with no ID", "cp_sni_no_id_read_sector, cp_sni_no_id_read_track", "SUPPORTED", "Read Sector RNF; Read Track returns the image with the orphan data field"),
     ("2.1.11", "SND sector with no data", "cp_snd_no_data_read_address, cp_snd_no_data_read_sector", "SUPPORTED", "Read Address finds the ID, delivers 6 bytes and updates SR; Read Sector ends RNF"),
     ("2.1.12", "DCE data CRC error", "cp_dce_bad_data_crc", "SUPPORTED", "delivers payload with CRC error (ours hardware-right; oracles descriptor flags0 serve clean)"),
-    ("2.1.13", "DTT data track", "cp_dtt_data_track_read_track", "UNSUPPORTED", "Read Track missing (F4)"),
-    ("2.1.14", "HDG hidden data in gap", "cp_hdg_hidden_gap_sector, cp_hdg_hidden_gap_read_track", "PARTIAL", "normal sector unaffected; Read Track missing (F4)"),
-    ("2.1.15", "HDT hidden data in nonstandard track", "cp_hdt_track79_read_track", "UNSUPPORTED", "Read Track missing (F4)"),
-    ("2.1.16", "IDG invalid data in gap", "cp_idg_invalid_gap_sector, cp_idg_invalid_gap_read_track", "PARTIAL", "normal sector unaffected; Read Track missing (F4)"),
-    ("2.1.17", "ISS invalid sync-mark sequence", "cp_iss_false_sync_sector1/sector8/read_track", "PARTIAL", "false 2-A1 sync ignored and sector1 reads; Read Track missing (F4)"),
-    ("2.1.18", "PUT partially formatted track", "cp_put_partial_sector1/sector2/read_track", "PARTIAL", "known sector reads, missing RNF; Read Track missing (F4)"),
+    ("2.1.13", "DTT data track", "cp_dtt_data_track_read_track", "SUPPORTED", "Read Track returns the data field image"),
+    ("2.1.14", "HDG hidden data in gap", "cp_hdg_hidden_gap_sector, cp_hdg_hidden_gap_read_track", "SUPPORTED", "normal sector unaffected; Read Track returns the gap bytes"),
+    ("2.1.15", "HDT hidden data in nonstandard track", "cp_hdt_track79_read_track", "SUPPORTED", "Read Track returns track 79 image bytes"),
+    ("2.1.16", "IDG invalid data in gap", "cp_idg_invalid_gap_sector, cp_idg_invalid_gap_read_track", "SUPPORTED", "normal sector unaffected; Read Track returns the gap bytes"),
+    ("2.1.17", "ISS invalid sync-mark sequence", "cp_iss_false_sync_sector1/sector8/read_track", "SUPPORTED", "false 2-A1 sync ignored; Read Track returns the image with the false sync"),
+    ("2.1.18", "PUT partially formatted track", "cp_put_partial_sector1/sector2/read_track", "SUPPORTED", "known sector reads, missing RNF; Read Track returns the partial image"),
     ("2.1.19", "FZS fuzzy sector", "cp_fzs_fuzzy_sector", "SUPPORTED", "stable bits preserved, unstable bytes vary between reads (250+ bytes differ)"),
     ("2.1.20", "FZT fuzzy track", "none (not movable in STX: fuzzy table only names sector data fields; requires flux or extended container)", "N/A (STX limit)", "out of scope for STX; needs flux layer"),
     ("2.2.1", "LGS / SHS long/short sector", "cp_lgs_long_readtime, cp_shs_short_readtime", "SUPPORTED", "ReadTime applied, timing matches formula to <1 ms; oracles also apply"),
@@ -834,7 +837,7 @@ def write_report():
 
     lines.append("## Verdict summary\n")
     lines.append("| section | result |\n|---|---|\n")
-    lines.append("| Read Track ($E0-$EF) | **unimplemented stub** (F4) — blocks all Read-Track-only protections |\n")
+    lines.append("| Read Track ($E0-$EF) | OK — one revolution of raw track bytes, DRQ/INTRQ and 24 µs completion |\n")
     lines.append("| Type I Step u bit / direction | OK — CR_U gates the Track register; plain Step keeps the direction latch |\n")
     lines.append("| Type I step rates | OK — 6/12/2/3 ms (192000/384000/64000/96000 ticks) |\n")
     lines.append("| 15 ms head settle / E bit | OK — HeadSettleTicks 480 000 applied to Type I verify, Read/Write Sector, Read Address and Write Track |\n")
@@ -887,8 +890,8 @@ def write_report():
     lines.append("\n## Deferred / out of STX capability\n")
     lines.append("- **No Flux Area (2.2.4 NFA)**, **Fuzzy Track (2.1.20 FZT)**, **write splices (4.12)**: require flux-level timing/revolution data that Pasti STX does not carry. Deferred to the flux layer (ladder D3). The byte model has no flux transition representation; a zero-filled gap is not an NFA.\n")
     lines.append("- **Invalid sector number 245-247 (2.1.6.4 ISN)**: cannot be formatted on an Atari because $F5-$F7 are Write Track language commands; master-made images can be described in STX but our Write Track cannot create them (F10).\n")
-    lines.append("- **Read Track** is the single largest blocker: 10 of the 34 mechanism rows need it and every one fails until F4 is fixed.\n")
-    lines.append("- **No production code was changed**; this pass is measurement + oracle reasoning only.\n")
+    lines.append("- **Read Track** now returns the stored track image for every STX shape; flux-level mechanisms stay deferred.\n")
+    lines.append("- The fixes for #395–#402 are in the product code; this report regenerates its verdicts from the probe.\n")
 
     open(os.path.join(OUT, "report.md"), "w").write("".join(lines))
     print(f"wrote out/report.md ({len(rows)} rows), out/results.json; verdicts: {dict(verdicts)}")

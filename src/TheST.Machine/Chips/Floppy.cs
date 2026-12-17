@@ -922,12 +922,7 @@ public sealed class Floppy : Chip
                 return;
 
             case 0x0E:
-                // Read Track is #127's work, not this ticket's: it completes at once with the Type I
-                // image and is counted, so a caller can tell "not built" from "did nothing".
-                UnsupportedCommands++;
-                _typeOneImage = true;
-                _result = 0;
-                _busy = false;
+                await ReadTrack(command, at);
                 return;
 
             case 0x08:
@@ -1480,6 +1475,72 @@ public sealed class Floppy : Chip
         bytes[17 + dataBytes] = (byte)crc;
         bytes[18 + dataBytes] = TrackLayoutSync.Gap;
         return bytes;
+    }
+
+    // =========================================================================================
+    // Type III — Read Track ($E0–$EF): one revolution of the raw track, gaps and all.
+    // =========================================================================================
+
+    async SimTask ReadTrack(ushort command, long at)
+    {
+        bool keepMotor = (command & 0x08) != 0;
+        bool settling = (command & 0x04) != 0;
+
+        _busy = true;
+        _typeOneImage = false;
+        _result = (byte)(_drive.WriteProtected ? FdcStatus.WriteProtected : 0);
+        _transferBytes = 0;
+        _transferStart = long.MinValue;
+        _transferReadTicks = 0;
+        _transferSchedule = null;
+        _transferDataBytes = DataBytes;
+        _transferOffset = 0;
+        _served = -1;
+        _writing = false;
+
+        long start = keepMotor ? MotorOn(at) : await SpinUp(at);
+        if (start < 0)
+        {
+            return;
+        }
+
+        if (settling)
+        {
+            start += HeadSettleTicks;
+            if (!await SettleAt(start))
+            {
+                return;
+            }
+        }
+
+        if (_drive.RevolutionTicks <= 0 || _drive.TrackLength <= 0)
+        {
+            return;   // no disk / no index: a raw dump has no revolution to count
+        }
+
+        int trackBytes = _drive.TrackLength;
+        long transferStart = NextByteInstant(0, start);
+
+        // One revolution of the raw stream: every stored byte in order (gaps, sync, nonstandard
+        // marks), with no ID search and no data-mark window.
+        _transferOffset = 0;
+        _transferBytes = trackBytes;
+        _transferDataBytes = trackBytes;
+        _transferStart = transferStart;
+        _transferReadTicks = 0;
+        _transferSchedule = null;
+        _served = -1;
+
+        _signals?.Request(true, transferStart);
+        long dataEnd = ByteInstant(trackBytes, transferStart);
+        _signals?.Request(false, dataEnd);
+        long end = dataEnd + CompletionDelayTicks;
+        if (!await SettleAt(end))
+        {
+            return;
+        }
+
+        Complete(end, keepMotor);
     }
 
     // =========================================================================================

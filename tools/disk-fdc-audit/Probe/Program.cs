@@ -508,7 +508,8 @@ internal static class Program
         int sr = b.FdcRead(cmdAt + timeoutMs * 32_000L + 5_000, 2);
         b.Run();
         int transferred = b.DmaTransferBytes(0x080000);
-        byte[] ram = b.ReadRam(0x080000, Math.Max(0, Math.Min(transferred, 16384)));
+        int trackLength = trackMap?.Length ?? transferred;
+        byte[] ram = b.ReadRam(0x080000, Math.Max(0, Math.Min(Math.Max(transferred, trackLength), 16384)));
         return new Dictionary<string, object?>
         {
             ["transfer_bytes"] = transferred,

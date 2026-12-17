@@ -245,6 +245,7 @@ public sealed partial class SystemControlUnit : Chip
     bool _burstWanted;      // the request, latched from RDY's assertion and held for the exchange
     bool _bgack;            // this chip's own entry in the acknowledge net's resolver
     int _burstWord;         // the word the next cycle carries, 0..BurstWords
+    int _burstWords = BurstWords;   // words in this burst: 8, or fewer for a transfer's partial tail block
     long _burstAt = -1;     // the next word cycle's instant, or -1
     byte[]? _burstFifo;     // U300's sixteen bytes: filled by the controller, drained (or filled) here
     long _rdySeq = long.MinValue;
@@ -629,7 +630,7 @@ public sealed partial class SystemControlUnit : Chip
         // a word cycle, or the release once the eighth has been performed — the burst's own date
         if (_bgack && instant == _burstAt)
         {
-            if (_burstWord < BurstWords)
+            if (_burstWord < _burstWords)
             {
                 BurstCycle(instant);
             }
@@ -1196,10 +1197,18 @@ public sealed partial class SystemControlUnit : Chip
     /// chip's 24 700 wakes a frame at the cost they had before the chain existed (`G8`).
     /// </para>
     /// </summary>
-    public void ArmBurst(byte[] fifo) => _burstFifo = fifo;
+    public void ArmBurst(byte[] fifo, int bytes = BurstWords * 2)
+    {
+        _burstFifo = fifo;
+        _burstWords = Math.Clamp((bytes + 1) / 2, 1, BurstWords);
+    }
 
     /// <summary>The transfer is over: the controller withdraws the FIFO and the two wakes with it.</summary>
-    public void DisarmBurst() => _burstFifo = null;
+    public void DisarmBurst()
+    {
+        _burstFifo = null;
+        _burstWords = BurstWords;
+    }
 
     /// <summary>
     /// The two wires of the grant chain this chip listens to, drained to its own clock: `RDY`'s

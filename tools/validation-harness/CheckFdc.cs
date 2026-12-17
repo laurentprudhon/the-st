@@ -70,6 +70,7 @@ internal static class FdcChecks
         LateReadSetsLost();
         ForceInterruptTwoBranches();
         TypeISteps();
+        ReadTrack();
         MotorRule();
         ReaccessRule();
         SelectsAreTheBoardS();
@@ -365,6 +366,55 @@ internal static class FdcChecks
         step.Run(outAt + 192_000 + 100);
         Check(step.Drive.Track == 0 && step.Fdc.TrackRegister == 0, "Step Out moves one track out");
 
+        Console.WriteLine();
+    }
+
+    // =========================================================================================
+    // E2. Read Track ($E0-$EF): one revolution of the raw track, gaps and all (#396).
+    // =========================================================================================
+    static void ReadTrack()
+    {
+        Console.WriteLine("Read Track — one revolution of the raw track stream, 6 250 bytes at the byte clock");
+
+        var bench = new Bench();
+        bench.Prepare(track: 0, sector: 1, command: false);
+        long at = bench.CommandAt;
+        bench.Write(Floppy.TrackRegisterIndex, 0, at);
+        bench.Write(Floppy.CommandRegister, 0xE8, at);          // Read Track, h = 1, E = 0
+
+        long start = at;
+        var transfer = bench.Fdc.Transfer;
+        Check(transfer is { Bytes: TrackBytes } && transfer.Value.Start == start,
+            "Read Track publishes one revolution as its transfer",
+            $"{transfer?.Bytes ?? -1} bytes from {transfer?.Start ?? -1}, command at {start}");
+
+        long end = start + (long)TrackBytes * Floppy.ByteTicks + Floppy.CompletionDelayTicks;
+        int mismatches = 0;
+        for (int index = 0; index < TrackBytes; index++)
+        {
+            long instant = start + (long)index * Floppy.ByteTicks + 64;
+            bench.Run(instant);
+            byte got = (byte)bench.Read(Floppy.DataRegister, instant);
+            if (got != bench.Drive.TrackByte(index))
+            {
+                mismatches++;
+            }
+        }
+
+        Check(mismatches == 0, "every one of the 6 250 stored bytes is delivered in order",
+            $"{mismatches} mismatch(es)");
+
+        bench.Run(end - 1);
+        bool busyBefore = bench.Fdc.Running;
+        bench.Run(end);
+        byte status = (byte)bench.Fdc.Status(end + 1);
+        Check(busyBefore && !bench.Fdc.Running,
+            "the command ends 24 µs after the single revolution's last byte",
+            $"BUSY at {end - 1:N0}, ended at {end:N0}");
+        Check((status & (FdcStatus.CrcError | FdcStatus.RecordNotFound | FdcStatus.LostData)) == 0,
+            "a raw dump ends with a clean Type III status", $"status = ${status:X2}");
+
+        // A read-track header with a short track image: its own length, not 6 250.
         Console.WriteLine();
     }
 
