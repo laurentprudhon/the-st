@@ -259,11 +259,12 @@ them adds a data-bus-lane dependency and a "stopped" state that nothing in the s
 >   (`CheckPalette.StepWord`). The full rulings and their evidence are in
 >   `design/system-control-unit.md` §19.
 
-> **Design — 2026-12-16 (#392).** The register table above is the *intended* two-latch split; the code
-> still reads one byte. The design that makes the table true — the `$FF8260`/`$FF8261` split, the `/RESET`
-> rule, the three raster configurations and the immutable line plan — is
-> [§Raster timing revision — 2026-12-16](#raster-timing-revision--2026-12-16-392-design) at the end of this
-> file; its evidence is `research/raster-midframe-design.md`. Design only: no code, no TSV row moves yet.
+> **Design — 2026-12-16 (#392, superseded the same day).** The register table above is the *intended*
+> two-latch split; the code still reads one byte. The design that makes the table true — and replaces
+> the raster with the live GSTMCU/Shifter state machine, the beam canvas and the monitor faces — is
+> **`design/beam-raster.md`** (tickets #403 → #404–#408; owner's rulings recorded there). The earlier
+> slice design ([§Raster timing revision](#raster-timing-revision--2026-12-16-392-design)) and its
+> evidence `research/raster-midframe-design.md` remain as the record of what was ruled out.
 
 ## 5. The virtual screen
 
@@ -604,6 +605,15 @@ same article. The sound FIFO's **depth** stays `unknown`/T3: four words is Steem
 states it.
 
 ## Raster timing revision — 2026-12-16 (#392, design)
+
+> **Superseded — 2026-12-16 (the owner's ruling).** The whole accuracy ladder is built at once: the
+> specification is **`design/beam-raster.md`** (tickets #403 → #404–#408). The slice plan of §R5 and the
+> opening questions of §R6 are **withdrawn** — Q1 and Q3 are moot once the field's line count is
+> emergent and there is no next-line slice; Q2 follows the oracles; Q4 keeps per-address readback
+> cells; Q5 defers nothing (the stopped Shifter and mismatched planes are in). The two-latch split,
+> the `/RESET` rule (the GSTMCU's timing and sync latches clear, the Shifter survives) and the
+> 50/60/71 tables in this section still hold as background; the model that carries them is the beam
+> raster, not the immutable line plan described below.
 
 > **Design only:** no product code, no `Raster`/`RasterNow` edit, no TSV `ours` edit. Evidence, conflicts and
 > the owner's five open questions are in `research/raster-midframe-design.md`. The five rows it answers are
