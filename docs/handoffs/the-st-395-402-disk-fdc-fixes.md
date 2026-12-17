@@ -1,10 +1,18 @@
 # #395–#402 — the disk subsystem as the CPU sees it: Type I and head-settle timing, Read Track, DMA pointer alignment, Read Address, Write Sector side timing, Write Track, $D4, STX marks/lengths
 
-**`ea5d1b9`** on branch **`disk-fdc-audit`** (`test(disk): CPU-visible disk/FDC audit suite against Steem and Hatari`),
-based on **`425bceb`** (`origin/main` at the time of writing). The suite commit is pushed on
-`origin/disk-fdc-audit`; **no product code changed**. A clean `git cherry-pick ea5d1b9` onto `425bceb`
-was verified in a throwaway worktree on 2026-12-17 (produced `591799c`). **The suite is not on `main` yet:
-cherry-pick it first (§0).** The handoff itself is a separate docs commit on `main`.
+**`ea5d1b9` + `49e6954`** on branch **`disk-fdc-audit`** (`test(disk): CPU-visible disk/FDC audit suite
+against Steem and Hatari`, then the #409 row update), based on **`425bceb`** (`origin/main` at the time of
+writing). The suite commits are pushed on `origin/disk-fdc-audit`; **no product code is in the suite branch**.
+A clean `git cherry-pick ea5d1b9` onto `425bceb` was verified in a throwaway worktree on 2026-12-17
+(produced `591799c`); `49e6954` applies on top. **The suite is not on `main` yet: cherry-pick both first
+(§0).** The handoff itself is a separate docs commit on `main`.
+
+**#409 landed after this brief** (owner ruling 2026-12-17): multiple-sector commands now advance the Sector
+Register until Force Interrupt or RNF; U300's sector count only drops blocks / sets its error bit.
+`design/disk-drive-model.md:438`, `Floppy.cs` (`ReadSector`/`WriteSector` loops), `CheckDisk.MultiSector` /
+`WriteDirection` and the suite's two `multi_sector_*` rows moved with it (commit `7ced1fe` on `main`; suite
+follow-up `49e6954` on `origin/disk-fdc-audit`). The brief's baseline below is `ea5d1b9` before #409; on the
+#409 tree the updated suite reads `PASS 56, ORACLE-DIFF 8, BUG 19, UNSUPPORTED 12`.
 
 What the suite commit carries (all under `tools/disk-fdc-audit/`):
 
@@ -19,17 +27,18 @@ What the suite commit carries (all under `tools/disk-fdc-audit/`):
   `out/results.json`, `out/report.md` (generated outputs are gitignored; the report is regenerated on demand).
 - `make_report.py` — verdicts and the `F1–F15` findings / copy-protection matrix.
 - **Baseline on `ea5d1b9`**: **98 probe cases, 95 report rows — `PASS 54, ORACLE-DIFF 8, BUG 21, UNSUPPORTED 12`**;
-  15 findings F1–F15. The 31 unique rows behind #395–#402 are the modelling defects; the two `multi_sector_*`
-  rows and the eight `ORACLE-DIFF` rows are in "Do not change" below.
+  15 findings F1–F15. On the #409 tree with the updated suite (`49e6954`) the baseline is **`PASS 56,
+  ORACLE-DIFF 8, BUG 19, UNSUPPORTED 12`**. The 31 unique rows behind #395–#402 are the remaining modelling
+  defects; the eight `ORACLE-DIFF` rows are in "Do not change" below.
 - Reference files: `research/standard-parts-implementation.md:275-320` (WD1772 rates/settle/verify/Force
   Interrupt), `design/disk-path.md`, `design/disk-drive-model.md`, `design/disk-loader.md`,
   `research/floppy-drive-mechanics.md`, `research/floppy-media-and-images.md`; Hatari `src/fdc.c`,
   `src/floppies/stx.c`; Steem `fdc.cpp`, `disk_stx.cpp`; DrCoolZic *Atari Floppy Disk Copy Protection* rev1.4
   (downloaded for the survey; the relevant sections are quoted in the issue bodies).
 
-**No product fixes are in this branch.** Each fix ticket updates the suite's expected values/notes as its law
-moves; the suite must end at `PASS 85, ORACLE-DIFF 8, BUG 2, UNSUPPORTED 0` (the two remaining `BUG` rows are
-the documented multiple-sector model choice below), and `scripts/validate.sh` must pass on the clean tree.
+**No product fixes are in the suite branch** (#409 is already landed on `main`). Each fix ticket updates the
+suite's expected values/notes as its law moves; the suite must end at **`PASS 87, ORACLE-DIFF 8, BUG 0,
+UNSUPPORTED 0`**, and `scripts/validate.sh` must pass on the clean tree.
 
 ## Ticket table
 
@@ -57,12 +66,6 @@ Build and run `run_suite.py` after each slice.
 
 These are deliberately **not** tickets; keep them as recorded divergences/notes, never bend them to an oracle:
 
-- **Multiple-sector termination on the DMA terminal count** — `multi_sector_read_dma_count1` and the new
-  `multi_sector_write_dma_count1`: `design/disk-drive-model.md:438` records this as a **model choice** (the
-  part has no count pin; Hatari continues to RNF; the divergence is recorded, not copied), and
-  `tools/validation-harness/CheckDisk.cs:513-610,755-790` asserts it. Do not remove the loop bound or rewrite
-  `CheckDisk.MultiSector`. These two rows remain `BUG` under the suite's primary/oracle verdict vocabulary as
-  a known documented simplification (add a note if you touch the report; do not change expected values to green).
 - **Word-only byte access bus errors** (`bus_byte_access_faults`): ours raises BERR on byte access to
   `$FF8604/$FF8606` and aliases per project ruling #340/#350; Hatari/Steem accept bytes. Keep.
 - **16 µs FDC re-access stale-read rule** (`fdc_reaccess_16us`): ours implements the WD1772 rule; neither
@@ -95,7 +98,7 @@ These are deliberately **not** tickets; keep them as recorded divergences/notes,
 git fetch -q origin main
 git worktree add -b disk-fdc-fixes /opt/data/the-st-wt/disk-fdc-fixes origin/main
 cd /opt/data/the-st-wt/disk-fdc-fixes
-git cherry-pick ea5d1b9          # suite files only; clean on 425bceb (verified 2026-12-17 -> 591799c)
+git cherry-pick ea5d1b9 49e6954  # suite files only; clean on 425bceb (ea5d1b9 verified -> 591799c)
 
 # the fresh-worktree setup (same as every worktree)
 ln -sfn /opt/data/the-st/tests/680x0/mame tests/680x0/mame
@@ -112,9 +115,9 @@ mkdir -p "$TMPDIR"
 dotnet build TheST.sln -c Debug
 dotnet build TheST.sln -c Release
 
-# baseline on the suite commit (expected trailing comments)
+# baseline on the #409 tree with the updated suite (expected trailing comments)
 python3 tools/disk-fdc-audit/run_suite.py
-# wrote out/report.md (95 rows), out/results.json; verdicts: {'PASS': 54, 'ORACLE-DIFF': 8, 'BUG': 21, 'UNSUPPORTED': 12}
+# wrote out/report.md (95 rows), out/results.json; verdicts: {'PASS': 56, 'ORACLE-DIFF': 8, 'BUG': 19, 'UNSUPPORTED': 12}
 ```
 
 The suite script uses `DOTNET_ROOT`/`PATH` above and writes `tools/disk-fdc-audit/out/` (ignored). The probe
@@ -185,13 +188,13 @@ Source: `DiskMedia.cs:179-230` (`Describe`), `Floppy.cs:1129,1285,1833-1847,1931
 
 ## §2 — final bar and close-out
 
-- `python3 tools/disk-fdc-audit/run_suite.py` ends with **`PASS 85, ORACLE-DIFF 8, BUG 2, UNSUPPORTED 0`** and
+- `python3 tools/disk-fdc-audit/run_suite.py` ends with **`PASS 87, ORACLE-DIFF 8, BUG 0, UNSUPPORTED 0`** and
   `out/report.md` has no stale finding text for #395–#402 (update the detail/note strings in `make_report.py`
-  as each law moves; the 8 ORACLE-DIFF rows stay ours-right notes; the 2 BUG rows are the documented
-  multiple-sector model choice). 98 probe cases, 95 report rows.
+  as each law moves; the 8 ORACLE-DIFF rows stay ours-right notes; #409's two rows are already PASS on the
+  baseline). 98 probe cases, 95 report rows.
 - Existing checks after their row updates: `check-fdc` PASS (step/settle rows; new Read Track/Read Address/D4/
-  WriteTrack rows as added by each ticket), `check-disk` PASS (DMA pointer odd row; `MultiSector` unchanged
-  since #438 is a documented choice), `check-write` PASS (side edge test, DMA Write Track row), `check-drive`
+  WriteTrack rows as added by each ticket), `check-disk` PASS (DMA pointer odd row; `MultiSector` already
+  updated by #409), `check-write` PASS (side edge test, DMA Write Track row), `check-drive`
   PASS (SetSide edge), `check-stx` PASS (mark/size/1024 rows), `check-loader` PASS, Debug **and** Release builds
   0 warnings/0 errors.
 - `TMPDIR=/opt/data/cache/scratch-disk-fdc-fixes bash scripts/validate.sh` PASS on the clean tree. **Boot/fold
