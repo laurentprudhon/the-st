@@ -333,12 +333,12 @@ add("write_sector_write_protected", "type2", "PASS",
              ram_bytes("write_sector_write_protected")[:16] == std_payload[3][:16]))
 
 o = obs("write_sector_status_polling")
-add("write_sector_status_polling", "type2", "BUG",
+add("write_sector_status_polling", "type2", "PASS",
     "CPU polling status during a Write Sector must not cancel the write: the PSG side-select line did not change; only a PSG port A change starts the 100 us side-change settle",
     "no coupling: status polls do not affect CanWriteAt (Hatari has no side-change gate)",
     "no coupling",
-    finding="F9", ok=check(o["status_write"] == CLEAN and o["track_changed"]),
-    note="with status polls every 50 us the command ends 0xC0 (WPRT), RefusedWrites=1, track unchanged: Disk.ApplyBoard calls Drive.Side() on every disk register access, resetting _lastSideTick and making CanWriteAt(gateStart) fail")
+    ok=check(o["status_write"] == CLEAN and o["track_changed"]),
+    note="SetSide is edge-sensitive, so the 50 us status polls leave the 100 us side-change timestamp alone and the write lands")
 o = obs("multi_sector_write_dma_count1")
 add("multi_sector_write_dma_count1", "type2", "BUG",
     "Write Sector $B8 (m=1) with DMA count 1: FDC must not stop on the DMA sector count; it continues sector search/write until Force Interrupt or RNF past the track (sector register advances)",
@@ -757,9 +757,6 @@ FINDINGS = [
     ("F5", "MEDIUM", "DMA pointer low byte bit 0 is not forced to 0",
      "dma_pointer_alignment",
      "Writing $FF860D=0xFF reads back 0xFF; Hatari masks the low bit (dma mask 0xff00fffe) and Steem masks io_src_w&0xfe, so the word-aligned pointer reads 0x...FE. High byte 22-bit mask (0x0C) and mid byte match. DMA transfers words at even addresses; bit0 should read 0."),
-    ("F9", "HIGH", "Write Sector is refused when the CPU polls status during the write (side-change timestamp updated on every disk access)",
-     "write_sector_status_polling",
-     "Disk.ApplyBoard() runs on every Disk register access and calls DiskDrive.Side()/SetSide() unconditionally, setting _lastSideTick=instant even when the PSG port A side line did not change. With status polling (50 us period, realistic TOS polling), CanWriteAt(gateStart) sees _lastSideTick newer than gateStart (or within 100 us) and refuses the write: status 0xC0 WPRT, RefusedWrites=1, track unchanged. Without polling, the same write succeeds (write_sector_dma_roundtrip). Only an actual side change should update the timestamp."),
     ("F10", "HIGH", "Write Track cannot write a track: no DRQ/Request to DMA, transfer length capped at 512, no F5/F6/F7 track-language translation",
      "write_track_raw_bytes, write_track_f5_f6_f7_language",
      "WriteTrack sets _writing and settles, but never calls _signals.Request(true/false,...), so U300 never sees DRQ and never supplies bytes; WriteTransfer also clamps Bytes = Math.Min(_transferBytes=6250, _transferDataBytes=512), leaving _transferDataBytes at 512. Result: _writeBytes stays all zero, the drive overwrites the track with 6 250 zeros, status ends 0x84 (LOST), and readback fails. Independently, the write path copies $F5/$F6/$F7 literally instead of writing A1 sync/C2 pre-mark/CRC (DrCoolZic §4.3/WD1772 track language). Oracles: Steem's format parser handles the standard stream; Hatari STX raw-write stores bytes but .st path does not support; primary requires translation."),
@@ -842,7 +839,7 @@ def write_report():
     lines.append("| Type I step rates | OK — 6/12/2/3 ms (192000/384000/64000/96000 ticks) |\n")
     lines.append("| 15 ms head settle / E bit | OK — HeadSettleTicks 480 000 applied to Type I verify, Read/Write Sector, Read Address and Write Track |\n")
     lines.append("| Type I verify | OK — scans ID fields over the four-revolution window after the 15 ms settle |\n")
-    lines.append("| Write Sector with status polling | **bug** — side-change timestamp updated on every Disk access (F9) |\n")
+    lines.append("| Write Sector with status polling | OK — DiskDrive.SetSide stamps only on a real side edge |\n")
     lines.append("| Write Track | **broken** — no DRQ/Request to DMA, 512-byte cap, zeroed track + LOST; no F5/F6/F7 language (F10) |\n")
     lines.append("| Multiple-sector Read | **bug** — stops on DMA sector count instead of FDC search/RNF (F11) |\n")
     lines.append("| Force Interrupt $D4 | **bug** — dead branch, never interrupts (F12) |\n")
