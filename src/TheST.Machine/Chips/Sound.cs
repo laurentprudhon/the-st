@@ -822,8 +822,10 @@ public sealed class Sound : Chip
     /// sample reaches the block on the entry where the sample clock produced it.
     /// </para>
     /// </summary>
+
     void AdvanceBlock(long instant)
     {
+
         if (_control is null)
         {
             // No raster, no block: the counters still run (the bare bench's rows read them), but a
@@ -838,31 +840,34 @@ public sealed class Sound : Chip
             return;
         }
 
-        int entries = RasterEntries;
+        int entries = BlockEntries;
 
-        // **The counter's origin is the truth; this chip's prediction is only a prediction.** A mid-frame
-        // `$FF8260` write re-times the raster, and the predicted end (`_blockStart + period`) then lands
-        // at an instant the counter never wrapped at — a block stamped from it names a frame the picture
-        // never names, and the two stay out of step for ever (`design/video.md` §10.4's trap 5).
+        // **The counter's origin is the truth.** The field's line count is emergent (design/
+        // beam-raster.md §4.3): the block's origin is the tube picture's FirstTick, and the block
+        // covers the field from that wrap to the next — no predicted end, no tick-equality claim
+        // with the picture (design §6.4). At each wrap the block filled so far is published and a
+        // new one starts at the counter's own origin.
         long origin = _control.FrameStart;
+
+        if (origin != _seenOrigin)
+        {
+        }
 
         if (origin != _seenOrigin)
         {
             _seenOrigin = origin;
 
-            // The counter began a frame this chip did not predict. Three cases are not a re-timing and
-            // must not adopt: the origin is where our block already starts (`origin == _blockStart`), it
-            // is where our block ends (`origin == _blockStart + period` — the ordinary wrap, which the
-            // fill below is about to publish), or it lies entirely behind the block (a bench advancing
-            // this chip ahead of the machine, not a machine).
-            if (origin != _blockStart && origin != _blockStart + RasterTicks
-                && origin + RasterTicks > _blockStart)
+            if (origin != _blockStart)
             {
+                if (_blockFilled > 0)
+                {
+                    PublishBlock();
+                }
+
                 _blockStart = origin;
 
-                // The steps between the chip's clock and the counter's origin stand on ticks the picture
-                // arms no frame for: the counters take them — they are the tick's, not the block's — and
-                // no entry is written for them, rather than mixing them into the new frame's head.
+                // steps between the chip's clock and the counter's origin stand on ticks no field
+                // owns: the counters take them, no entry is written for them
                 if (_clock < origin)
                 {
                     long skip = (origin - _clock) / StepTicks;
@@ -879,6 +884,13 @@ public sealed class Sound : Chip
 
         while (_clock + StepTicks <= instant)
         {
+            if (_blockFilled >= entries)
+            {
+                PublishBlock();
+                _blockStart += (long)entries * StepTicks;
+                _blockFilled = 0;
+            }
+
             if (Quiet)
             {
                 // Nothing can make a sample over this stretch: no level, no latch, no tape running,
@@ -896,14 +908,13 @@ public sealed class Sound : Chip
                 MixEntry(_blockFilled);
                 _blockFilled++;
             }
+        }
 
-            if (_blockFilled >= entries)
-            {
-                PublishBlock();
-                _blockStart += RasterTicks;
-                _blockFilled = 0;
-                entries = RasterEntries;
-            }
+        if (_blockFilled >= entries)
+        {
+            PublishBlock();
+            _blockStart += (long)entries * StepTicks;
+            _blockFilled = 0;
         }
     }
 
@@ -1400,6 +1411,10 @@ public sealed class Sound : Chip
             // start, or the link's own instant. `long.MaxValue` is the engine's "wire only" form —
             // it arms no date at all (a chip that armed one at the end of time would sit in the
             // queue for the rest of the run), and it is what an idle, stopped chip waits with.
+            if (next <= Clock)
+            {
+                throw new InvalidOperationException($"sound spin: clock={Clock} next={next} sample={_nextSample} blockEnd={BlockEnd} blockStart={_blockStart} frameStart={_control?.FrameStart} rasterTicks={RasterTicks}");
+            }
             await WaitFor(next, Wires.SoundLoad, _loadSeq, MicrowireLog, _mwSeq, Wires.Reset, _resetSeq, default, 0);
         }
     }

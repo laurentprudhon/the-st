@@ -1098,7 +1098,7 @@ internal static class ViewChecks
 
         public MachineModel Machine { get; }
 
-        public FrameSnapshot? Snapshot => FrameSnapshotProjection.Of(Machine.Video, Machine.Sound, _monitor);
+        public FrameSnapshot? Snapshot => FrameSnapshotProjection.Of(Machine.Video, Machine.Sound, Machine.Tube);
 
         /// <summary>
         /// The bus's fetch timeline over a span of group instants — #186's projection, on a running

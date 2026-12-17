@@ -2,7 +2,6 @@ using System.Diagnostics;
 using TheST.Emulator.Media;
 using TheST.Emulator.View;
 using TheST.Machine;
-using MachineVideo = TheST.Machine.Chips.Video;
 using MachineMode = TheST.Machine.Chips.VideoMode;
 
 namespace TheST.Emulator.Host;
@@ -84,7 +83,7 @@ public sealed class MachineHost : IDisposable
     public bool IsPaused { get; private set; }
 
     /// <summary>One frame's length in machine ticks: the raster's own period, never a rounded 50 Hz.</summary>
-    public long FrameTicks => Monitor == FrameMonitor.Mono ? MachineVideo.MonoFrameTicks : Ticks.Frame;
+    public long FrameTicks => Monitor == FrameMonitor.Mono ? 501L * 896 : Ticks.Frame;
 
     /// <summary>One frame's length in milliseconds — 20.032 colour, 14.028 mono.</summary>
     public double FramePeriodMs => FrameTicks * 1000.0 / Ticks.Second;
@@ -404,7 +403,7 @@ public sealed class MachineHost : IDisposable
             FramesRun++;
             Activity = _machine.Cpu.Emulator.ActivitySince(_instructionsAtTickStart);
 
-            FrameSnapshot? snapshot = FrameSnapshotProjection.Of(_machine.Video, _machine.Sound, Monitor);
+            FrameSnapshot? snapshot = FrameSnapshotProjection.Of(_machine.Video, _machine.Sound, _machine.Tube);
             if (snapshot?.Picture is not { } picture)
             {
                 // No picture to carry: the block may exist, but a frame without its raster is not a frame.

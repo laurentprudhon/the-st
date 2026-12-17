@@ -50,6 +50,7 @@ public sealed class Machine
         Rom = new Rom();
 
         SystemControlUnit = new SystemControlUnit(Engine, ScuId, this, Ram, Rom);
+        Tube = new Tube(monitor);
         Video = new Video(Engine, VideoId, this);
         Timers = new TimersAndEvents(Engine, TimersId, this, SystemControlUnit);
 
@@ -116,6 +117,14 @@ public sealed class Machine
     public ResetNetwork ResetNetwork { get; }
 
     public SystemControlUnit SystemControlUnit { get; }
+
+    /// <summary>
+    /// The simulated tube — the monitor plugged onto the RGB/sync pins, part of the machine's
+    /// output (design/beam-raster.md §6): the GSTMCU's beam and the Shifter's pins drive it, and its
+    /// committed face is the machine's display output. Started with <see cref="Monitor"/>.
+    /// </summary>
+    public Tube Tube { get; }
+
     public Blitter Blitter { get; }
     public Video Video { get; }
     public TimersAndEvents Timers { get; }

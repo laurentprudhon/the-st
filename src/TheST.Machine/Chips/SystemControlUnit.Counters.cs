@@ -41,13 +41,8 @@ public sealed partial class SystemControlUnit
 {
     // ---- the state ---------------------------------------------------------------------------
 
-    /// <summary>
-    /// The current line's reload base for `VA`, 24 bits (#391): `VideoBase` plus the line's
-    /// offset (`BeginVideoLine`), or re-anchored by a software write to the counter triple. The
-    /// counter itself is derived from this and the line phase (`VideoAddressAt`); there is no
-    /// second mutable copy advanced by `DeliverGroup`.
-    /// </summary>
-    uint _lineBase;
+    // The video address counter (`VA`) lives in SystemControlUnit.Raster.cs since #404: the live
+    // raster runs it per fetched word across the field (_vaLineStart, VideoAddressAt).
 
     /// <summary>`MA` — the sound address counter: 22-bit byte address, 21-bit word (`SFTH`/`SFTM`/`SFTL`, sheet 17).</summary>
     uint _soundAddress;
@@ -55,60 +50,10 @@ public sealed partial class SystemControlUnit
     /// <summary>`RA9`…`RA0` — the refresh row's ten stages (sheet 11), one step per 2 µs of the 500 kHz tap.</summary>
     uint _refreshRow;
 
-    /// <summary>The video counter at the chip's clock (24 bits, word-aligned on reads).</summary>
-    public uint VideoAddress => VideoAddressAt(Clock);
-
     /// <summary>
-    /// `VA` at an instant (#391): one word (2 bytes) per 500 ns bus cycle (16 ticks) while the
-    /// display window is open, clamped to the line's own slots — 80 words (160 bytes) in colour,
-    /// 40 words (80 bytes) in mono. Before `DE` it is the reload base, after `DE` the end value;
-    /// on a blanking line it stays the reload base. Floor at the slot edge: the word belonging to
-    /// `deAssert + 16k` is counted from that instant (Hatari `Video_CalculateAddress`,
-    /// video.c:1470-1560; Steem `UpdateVideoCounter`, mmu.cpp:620-680).
+    /// A store to the STE counter triple (#391) re-anchors the line's start address; it lives in
+    /// SystemControlUnit.Raster.cs with the counter itself.
     /// </summary>
-    public uint VideoAddressAt(long instant)
-    {
-        int words = VideoSlotsAt(instant);
-        return (_lineBase + (uint)(2 * words)) & 0xFFFFFF;
-    }
-
-    /// <summary>Words the video counter has stepped at <paramref name="instant"/> on this line.</summary>
-    int VideoSlotsAt(long instant)
-    {
-        Raster geometry = RasterNow;
-        bool active = _line >= geometry.FirstActive && _line < geometry.FirstActive + geometry.Active;
-        if (!active)
-        {
-            return 0;
-        }
-
-        int slots = geometry.DisplayTicks / CycleTicks;
-        long elapsed = instant - (_lineStart + geometry.DeAssert);
-        if (elapsed <= 0)
-        {
-            return 0;
-        }
-
-        long last = (long)slots * CycleTicks;
-        return elapsed >= last ? slots : (int)(elapsed / CycleTicks);
-    }
-
-    /// <summary>
-    /// A store to the STE counter triple `$FF8205`/`$FF8207`/`$FF8209` (#391): replace the
-    /// addressed byte of the counter at <paramref name="instant"/> and mask to the 22-bit STE
-    /// address space (`&amp; 0x3FFFFE`: high byte `&amp; $3F`, bit 0 clear — Hatari
-    /// `Video_ScreenCounter_WriteByte`, video.c:5186-5210, `DMA_MaskAddressHigh()`, m68000.c:958-975;
-    /// Steem `VideoCounter &amp;= 0x003FFFFE`, mmu.cpp:760-775). The line base is then re-anchored
-    /// so `VideoAddressAt(instant) == written` and later slots continue from there; the next
-    /// `BeginVideoLine` reloads from the programmed base as before.
-    /// </summary>
-    void WriteVideoCounter(int shift, byte value, long instant)
-    {
-        uint current = VideoAddressAt(instant);
-        uint written = ((current & ~(0xFFu << shift)) | ((uint)value << shift)) & 0x3FFFFE;
-        int words = VideoSlotsAt(instant);
-        _lineBase = (written - (uint)(2 * words)) & 0xFFFFFF;
-    }
 
     /// <summary>The counter the select would put on `MAD` for a sound slot.</summary>
     public uint SoundAddress => _soundAddress;
@@ -127,45 +72,6 @@ public sealed partial class SystemControlUnit
 
     /// <summary>The row counter's stages: ten taps printed 1…10, one shared clock, no reset (sheet 11).</summary>
     public const int RefreshStages = 10;
-
-    /// <summary>The software's video base, as the three STE latches hold it: `$FF8201`/`$FF8203`/`$FF820D`.</summary>
-    /// <remarks>
-    /// **The three bytes are A23–A16, A15–A8, A7–A0, and only `A0` is dropped** — the fetch is a word.
-    /// The model masked `0xFE` on all three until 2026-12-06, which silently lost `A16`: TOS writes
-    /// `$0F`/`$80`/`$00` for the screen its `_v_bas_ad` names as `$0F8000`, and the counter fetched at
-    /// `$0E8000` — 64 K below the desktop, which is why the picture was garbage and no one could see it.
-    /// **#341:** on the STE the low byte is `$FF820D`, not `$FF8205` (which is the counter's high
-    /// byte); writing `$FF8201`/`$FF8203` resets `$FF820D` to zero (Hatari, EmuTOS, Steem SSE).
-    /// </remarks>
-    public uint VideoBase =>
-        ((uint)_regs[0x201] << 16)
-        | ((uint)_regs[0x203] << 8)
-        | (uint)(_regs[0x20D] & 0xFE);
-
-    // ---- the video counter --------------------------------------------------------------------
-
-    /// <summary>
-    /// The video counter's reload, at a line's start: the software base plus the line's own offset
-    /// (`WLOCH`/`WLOCM`/`WLOCL`, sheet 15 — the STE's hard-scroll registers, which is why they are
-    /// read-back pairs and why the address a line starts from is software-visible). Lines above the
-    /// display never fetch, so they start at the base: `FRAME`'s reload value is the base itself
-    /// (sheet 20 feeding sheets 11 and 15, study §5.3).
-    /// <para>
-    /// The first active line is the **current raster's** since #180: 39 in colour, 66 in high res. The
-    /// colour constant here read line 66 as offset 27 and fetched a mono frame 27 lines' worth of
-    /// bytes up into the screen.
-    /// </para>
-    /// </summary>
-    void BeginVideoLine()
-    {
-        int offsetLines = _line - RasterNow.FirstActive;
-        if (offsetLines < 0)
-        {
-            offsetLines = 0;
-        }
-
-        _lineBase = (VideoBase + (uint)(offsetLines * LineWidthBytes())) & 0xFFFFFF;
-    }
 
     // ---- the sound counter --------------------------------------------------------------------
 

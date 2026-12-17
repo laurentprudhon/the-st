@@ -165,6 +165,13 @@ public sealed class ProjectionSource
 
             writer.WriteNumber("zoom", window.Zoom);
 
+            // §6.6: the monitor geometry table the host crops from, in face cells
+            MonitorGeometryTable table = MonitorGeometry.Of(window.Monitor);
+            WriteRect(writer, "display", table.Display);
+            WriteRect(writer, "minimum", table.Minimum);
+            WriteRect(writer, "standard", table.Standard);
+            WriteRect(writer, "maximum", table.Maximum);
+
             writer.WriteStartObject("device");
             writer.WriteNumber("width", window.DeviceWidth);
             writer.WriteNumber("height", window.DeviceHeight);
@@ -177,6 +184,17 @@ public sealed class ProjectionSource
             writer.WriteNumber("slackY", window.SlackY);
             writer.WriteEndObject();
         });
+    }
+
+    /// <summary>One face-cell rectangle of the monitor geometry table, on the wire as x, y, width, height.</summary>
+    static void WriteRect(Utf8JsonWriter writer, string name, FaceRect rect)
+    {
+        writer.WriteStartObject(name);
+        writer.WriteNumber("x", Math.Round(rect.X, 2));
+        writer.WriteNumber("y", Math.Round(rect.Y, 2));
+        writer.WriteNumber("width", Math.Round(rect.Width, 2));
+        writer.WriteNumber("height", Math.Round(rect.Height, 2));
+        writer.WriteEndObject();
     }
 
     /// <summary>The emulator, the model, the image and the tube — the page's static cells.</summary>

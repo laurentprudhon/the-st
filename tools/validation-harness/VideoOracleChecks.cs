@@ -378,9 +378,9 @@ internal static class VideoOracleChecks
         var bench = new OracleBench(mono ? TheST.Machine.Monitor.Mono : TheST.Machine.Monitor.Colour);
         if (mono)
         {
-            // set the raster before the System Control Unit launches: a mode change mid-line is a
-            // timed write with its own scenario below, not the fixture of a stride measurement
-            bench.Machine.Video.RegisterShifter(Video.ModeRegister, 0x02, true);
+            // the high-res raster is selected the way software selects it: one store to $FF8260
+            // (the GSTMCU's timing latch takes the mode, the Shifter's plane latch takes it too)
+            bench.Write(100, 0xFF8260, 0x02, bytes: true);
         }
 
         bench.Write(200, 0xFF8201, 0x02, bytes: true);
@@ -388,8 +388,12 @@ internal static class VideoOracleChecks
         bench.Write(400, 0xFF820D, 0x00, bytes: true);
         bench.Write(500, 0xFF820F, (ushort)linewidth, bytes: true);
 
-        int line = mono ? 67 : 40;
-        long lineStart = (long)line * (mono ? SystemControlUnit.MonoLineTicks : SystemControlUnit.LineTicks);
+        // #404 re-base: after reset the sync latch is 60 Hz, so the colour field's active lines are
+        // 34…233 — the second active line is 35, not 40 (line 40 was the old 50 Hz table's second
+        // active line, FirstActive = 39). A 60 Hz line is 508 CPU clocks = 2 032 ticks (engine §4.2),
+        // a high-res line 896 ticks; the bench's lineStart is the line's own start.
+        int line = mono ? 67 : 35;
+        long lineStart = (long)line * (mono ? SystemControlUnit.MonoLineTicks : 2_032);
 
         // The bus answer lands AckStrobe later (~40 ticks): assert at lineStart-40 so the low byte
         // is read a few ticks after the reload and before DE opens.
@@ -478,7 +482,14 @@ internal static class VideoOracleChecks
         bench.Write(100, 0xFF8260, 0x00, bytes: true);
         bench.Write(200, 0xFF8261, 0x02, bytes: true);
         bench.RunTo(10_000);
-        return $"shifter={bench.Machine.Video.Mode.ToString().ToLowerInvariant()}";
+        // the oracles' vocabulary: high is the Shifter's one-plane (mono-plane) mode
+        string shifter = bench.Machine.Video.Mode switch
+        {
+            VideoMode.Mono => "high",
+            VideoMode.Medium => "medium",
+            _ => "low",
+        };
+        return $"shifter={shifter}";
     }
 
     static string ScenarioMonoMonitorReadback()

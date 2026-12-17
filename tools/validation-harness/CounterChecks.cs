@@ -285,31 +285,50 @@ internal static class CounterChecks
         long deOpen = line + SystemControlUnit.DeAssertOffset;
         int slots = (GroupsPerLine * CyclesPerGroup);   // 80 words in colour: 160 bytes
 
-        // the slot-edge convention: floor at each 16-tick boundary; before DE it is the reload base
-        Check(baseAddress == VideoBase
-              && bench.Scu.VideoAddressAt(deOpen - 1) == baseAddress
-              && bench.Scu.VideoAddressAt(deOpen) == baseAddress
-              && bench.Scu.VideoAddressAt(deOpen + (WindowTicks - 1)) == baseAddress
-              && bench.Scu.VideoAddressAt(deOpen + WindowTicks) == baseAddress + 2
-              && bench.Scu.VideoAddressAt(deOpen + (2 * WindowTicks)) == baseAddress + 4,
-            "the counter holds the reload base before DE and steps one word at each 16-tick slot edge",
-            $"base ${baseAddress:X6}; deOpen-1, deOpen, deOpen+15 = base; deOpen+16 = +2, deOpen+32 = +4 " +
-            $"(${bench.Scu.VideoAddressAt(deOpen + WindowTicks):X6}, ${bench.Scu.VideoAddressAt(deOpen + 2 * WindowTicks):X6})");
+        // #404 re-base: the fetch grid is the line's own. A 50 Hz line's PRELOAD opens at cycle 40
+        // and issues its four words at cycles 44, 48, 52 and 56 (ticks 176, 192, 208, 224) — the
+        // fourth closes PRELOAD and H rises with it, DE opening at cycle 56 (tick 224). From then
+        // on one word per 16-tick slot until the 80-word cap. The old assertion read the counter as
+        // the reload base until `DeAssertOffset`; the accurate table fetches the four PRELOAD words
+        // before DE opens.
+        // the live tests are evaluated by the scheduler, so every sample advances the machine to
+        // its instant: the counter at the chip's clock (VideoAddress), one bench, one sweep.
+        long preloadFirst = line + 44 * 4;    // cycle 44, tick 176
+        uint at175, atPreload, atDeMinus1, atDeOpen, atDe15, atDe16, atDe32;
+        bench.RunTo(line + 175); at175 = bench.CounterAt(line + 175);
+        bench.RunTo(preloadFirst); atPreload = bench.CounterAt(preloadFirst);
+        bench.RunTo(deOpen - 1); atDeMinus1 = bench.CounterAt(deOpen - 1);
+        bench.RunTo(deOpen); atDeOpen = bench.CounterAt(deOpen);
+        bench.RunTo(deOpen + 15); atDe15 = bench.CounterAt(deOpen + 15);
+        bench.RunTo(deOpen + 16); atDe16 = bench.CounterAt(deOpen + 16);
+        bench.RunTo(deOpen + 32); atDe32 = bench.CounterAt(deOpen + 32);
 
-        // event wakes: DE open, first group, window close — Clock snapshots the derived counter
-        bench.RunTo(deOpen);
-        Check(bench.Scu.VideoAddress == baseAddress,
-            "at DE's opening the counter is still the reload base — zero slots elapsed",
-            $"${bench.Scu.VideoAddress:X6} at DE (expected ${baseAddress:X6})");
+        Check(baseAddress == VideoBase
+              && at175 == baseAddress
+              && atPreload == baseAddress + 2
+              && atDeMinus1 == baseAddress + 6
+              && atDeOpen == baseAddress + 8
+              && atDe15 == baseAddress + 8
+              && atDe16 == baseAddress + 10
+              && atDe32 == baseAddress + 12,
+            "the counter is the reload base until the PRELOAD's first word (cycle 44) and steps one word at each 16-tick fetch slot",
+            $"base ${baseAddress:X6}; +175 = ${at175:X6}, cycle 44 = ${atPreload:X6}, deOpen-1 = ${atDeMinus1:X6}, " +
+            $"deOpen = ${atDeOpen:X6} (the fourth PRELOAD word), deOpen+15 = ${atDe15:X6}, " +
+            $"deOpen+16 = ${atDe16:X6}, deOpen+32 = ${atDe32:X6}");
+
+        Check(atDeOpen == baseAddress + 8,
+            "at DE's opening the counter holds the four PRELOAD words — the fourth is the one that raises H",
+            $"${atDeOpen:X6} at DE (expected ${baseAddress + 8:X6})");
 
         bench.RunTo(deOpen + (CyclesPerGroup * WindowTicks));
-        Check(bench.Scu.VideoAddress == baseAddress + (CyclesPerGroup * 2),
-            "the first group's 64 ticks advance the counter four words — one per slot, no gap",
-            $"${baseAddress:X6} -> ${bench.Scu.VideoAddress:X6}, {CyclesPerGroup} words");
+        uint afterGroup = bench.CounterAt(deOpen + (CyclesPerGroup * WindowTicks));
+        Check(afterGroup - atDeOpen == CyclesPerGroup * 2,
+            "the next 64 ticks advance the counter four words — one per slot, no gap",
+            $"${atDeOpen:X6} -> ${afterGroup:X6}, {(afterGroup - atDeOpen) / 2} words");
 
         long windowTicks = (long)GroupsPerLine * CyclesPerGroup * WindowTicks;
         bench.RunTo(deOpen + windowTicks);
-        uint afterWindow = bench.Scu.VideoAddress;
+        uint afterWindow = bench.CounterAt(deOpen + windowTicks);
 
         Check(afterWindow - baseAddress == slots * 2,
             $"the window is {GroupsPerLine} groups and {Program.Number(slots)} words — one a slot, {Program.Number(windowTicks)} ticks",
@@ -336,12 +355,13 @@ internal static class CounterChecks
         byte mid = bench.Scu.ReadRegister(0xFF8207);
         byte low = bench.Scu.ReadRegister(0xFF8209);
         byte baseMid = bench.Scu.ReadRegister(0xFF8203);
+        uint now = bench.Scu.VideoAddressAt(bench.Engine.MachineTime);
 
-        Check(high == (byte)((bench.Scu.VideoAddress >> 16) & 0xFF)
-              && mid == (byte)((bench.Scu.VideoAddress >> 8) & 0xFF)
-              && low == (byte)(bench.Scu.VideoAddress & 0xFF),
+        Check(high == (byte)((now >> 16) & 0xFF)
+              && mid == (byte)((now >> 8) & 0xFF)
+              && low == (byte)(now & 0xFF),
             "a load of any of the three bytes answers the counter, byte for byte",
-            $"$FF8205 = {high:X2}, $FF8207 = {mid:X2}, $FF8209 = {low:X2} at counter ${bench.Scu.VideoAddress:X6}");
+            $"$FF8205 = {high:X2}, $FF8207 = {mid:X2}, $FF8209 = {low:X2} at counter ${now:X6}");
         Check(mid != baseMid,
             "and it is the counter's byte, not the base's: the two latches disagree by two lines' offset",
             $"counter mid = {mid:X2}, base mid (`$FF8203`) = {baseMid:X2}");
@@ -377,12 +397,21 @@ internal static class CounterChecks
         bench.Scu.WriteRegister(0xFF8207, 0x34, writeAt);
         bench.Scu.WriteRegister(0xFF8209, 0x57, writeAt);
         uint written = 0x3F3456;
-        Check(bench.Scu.VideoAddressAt(writeAt) == written
-              && bench.Scu.VideoAddressAt(writeAt + WindowTicks) == written + 2
-              && bench.Scu.VideoAddressAt(writeAt + (2 * WindowTicks)) == written + 4,
+        // #404 re-base: the slots that continue from the write are the line's fetch grid (first word
+        // at cycle 44 = lineStart + 176, then every 16 ticks), not `writeAt + 16` — the write at
+        // lineStart + 100 lands before the first fetch.
+        long nextWord = lineStart3 + 44 * 4;
+        uint atWrite = bench.Scu.VideoAddressAt(writeAt);
+        bench.RunTo(nextWord - 1);
+        uint beforeWord = bench.CounterAt(nextWord - 1);
+        bench.RunTo(nextWord);
+        uint word1 = bench.CounterAt(nextWord);
+        bench.RunTo(nextWord + WindowTicks);
+        uint word2 = bench.CounterAt(nextWord + WindowTicks);
+        Check(atWrite == written && beforeWord == written && word1 == written + 2 && word2 == written + 4,
             "a counter write masks to 22 bits (high $3F, bit 0 clear) and re-anchors the slots that continue from it",
-            $"wrote $FF/$34/$57 at {writeAt}: ${bench.Scu.VideoAddressAt(writeAt):X6} (expected ${written:X6}), " +
-            $"+16 ticks ${bench.Scu.VideoAddressAt(writeAt + WindowTicks):X6}, +32 ticks ${bench.Scu.VideoAddressAt(writeAt + 2 * WindowTicks):X6}");
+            $"wrote $FF/$34/$57 at {writeAt}: ${atWrite:X6} (expected ${written:X6}), " +
+            $"cycle 44 ${word1:X6}, +16 ticks ${word2:X6}");
         Console.WriteLine();
     }
 
@@ -433,6 +462,12 @@ internal static class CounterChecks
             _driver = new WorkloadDriver(Machine.Engine, _steps);
             Machine.Engine.Add(_driver);
             Machine.SystemControlUnit.Launch();
+
+            // #404 fatal re-base: after /RESET the sync latch is 60 Hz (design §4.4), whose lines are
+            // 2 032 ticks and active from line 34. These rows are the 50 Hz colour geometry (the
+            // PAL line of 2 048 ticks, active from line 63, DE at cycle 56), so the bench selects
+            // 50 Hz the way software does: one store to $FF820A = 2.
+            Machine.SystemControlUnit.WriteRegister(0xFF820A, 0x02);
         }
 
         internal MachineModel Machine { get; }
@@ -440,6 +475,11 @@ internal static class CounterChecks
         internal Engine Engine => Machine.Engine;
 
         internal SystemControlUnit Scu => Machine.SystemControlUnit;
+
+        /// <summary>#404: the counter at an instant of the current line — <c>VideoAddress</c> reads
+        /// the chip's own clock (its last wake), so a check that stops the engine between wakes
+        /// asks the counter for the instant it samples.</summary>
+        internal uint CounterAt(long instant) => Scu.VideoAddressAt(instant);
 
         /// <summary>The software's video base, written through the block's own write nets — the decode is #133's subject.</summary>
         internal void SetVideoBase(uint high, uint mid, uint low)

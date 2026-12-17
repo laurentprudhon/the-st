@@ -510,7 +510,9 @@ internal static class Program
     /// </summary>
     static async Task PumpAsync(Client client, MachineHost host, SeamSession session, CommandSet commands)
     {
-        byte[] buffer = new byte[1_536 * 1_024];
+        // #407 re-base: the tube face is the picture now — the largest is the colour tube's
+        // 1024 × 758 × 4 bytes (3 104 768), where the old 840 × 284 raster fitted 1 536 KiB.
+        byte[] buffer = new byte[MonitorGeometry.Colour.FaceWidth * MonitorGeometry.Colour.FaceHeight * RgbaFormat.BytesPerPixel];
         short[] block = new short[8_192 * BlockResampler.ChannelCount];
         short[] pcm = new short[2_048 * BlockResampler.ChannelCount];
         var encoder = new FrameWireEncoder();

@@ -29,118 +29,30 @@ public sealed partial class SystemControlUnit : Chip
     /// <summary>Lines a frame's counter keeps (ADR 0001: 312.5 rounded up).</summary>
     public const int LinesPerFrame = Ticks.LinesPerFrameRounded;
 
-    // ---- the display window (design/video.md §3) ------------------------------------------
+    // ---- the display window (design/beam-raster.md §4.2) -----------------------------------
     /// <summary>
-    /// Ticks into the line at which <c>DE</c> is asserted: three windows and one slot — 28 pixel clocks
-    /// of two ticks each (video.md §3). The offset is a comparison against the line's phase, not a
-    /// schedule: the window opens when this chip's own clock says so, and the arithmetic is the phase
-    /// grid's rather than a literal.
+    /// Ticks into the line at which <c>DE</c> is asserted on a 50 Hz colour line: cycle 56 on the
+    /// 4-tick grid — 224 ticks (7 µs), the community table's own cycle (§4.2). The beam's window
+    /// starts where the PRELOAD's fourth word ends, so this constant is the nominal table's number
+    /// and the live window is the state machine's.
     /// </summary>
-    public const int DeAssertOffset = (3 * CycleTicks) + SlotTicks;
+    public const int DeAssertOffset = 56 * CycleClockTicks;
 
-    /// <summary>The display area: 320 low-res pixels at 4 ticks each.</summary>
+    /// <summary>The colour display area: 320 low-res pixels at 4 ticks each.</summary>
     public const int DisplayTicks = 320 * 4;
 
     /// <summary>One group is four words, i.e. four bus cycles.</summary>
     public const int GroupTicks = 4 * CycleTicks;
 
-    /// <summary>The first vertically active line, and how many there are (video.md §5).</summary>
-    public const int FirstActiveLine = 39;
+    /// <summary>The 50 Hz vertical table's first active line (V = TRUE at line 63) and how many there are.</summary>
+    public const int FirstActiveLine = 63;
     public const int ActiveLines = 200;
 
-    /// <summary>Groups delivered on an active line: 1 280 dry ticks ÷ 64 — twenty, before the prefetch's extra one.</summary>
+    /// <summary>Groups delivered on an active line: 1 280 ticks ÷ 64 — twenty.</summary>
     public const int GroupsPerLine = DisplayTicks / GroupTicks;
 
-    /// <summary>
-    /// The groups a line asks for: twenty, plus the one `$FF8265`'s prefetch buys (video.md §6) — 21
-    /// deliveries a line and 4 200 a frame, against G5's 4 000 for the unscrolled boot.
-    /// </summary>
-    int GroupsThisLine => RasterNow.Groups + PrefetchGroups;
-
-    /// <summary>The extra group the prefetch asks for, read off Video's own bit when this chip schedules.</summary>
-    int PrefetchGroups => _machine.Video.PrefetchGroups;
-
-    /// <summary>
-    /// The raster the machine is driving now: `$FF8260`'s bits 1–0 pick it (`10` is the SM124's), and
-    /// the choice is read at each scheduling decision rather than latched — the same no-wire path the
-    /// prefetch bit takes, because the mode register is the Shifter's and this chip only reads it.
-    /// <para>
-    /// **Public since #180, and it is the one source of the geometry**: Video paints a mono group at
-    /// the line and column this raster's own numbers put it at, so the 896-tick line, the 10 groups of
-    /// 64 and the `DE` at clock 4 exist once in the tree. A second copy of those four numbers in
-    /// `Video` is the bug this accessor exists to prevent.
-    /// </para>
-    /// </summary>
-    public Raster RasterNow => _machine.Video.Raster == VideoRaster.Mono ? Raster.Mono : Raster.Colour;
-
-    /// <summary>
-    /// The instant a line's group number <paramref name="index"/> is delivered at: one every 64 ticks
-    /// from `DE`'s release. A prefetch's line delivers twenty-one, the last of them at the instant the
-    /// window closes — the count `$FF8265` buys, not the early `LOAD`'s instant: `DE` opens 56 ticks
-    /// into the line, so a group cannot be issued a whole 64 ticks before it inside the same line, and
-    /// the value's other half (the shift) is payload anyway (design/video.md §6).
-    /// </summary>
-    long GroupInstant(long lineStart, int index) =>
-        lineStart + RasterNow.DeAssert + ((long)index * RasterNow.GroupTicks);
-
-    /// <summary>Vertical blanking starts here; <c>VBL</c> is asserted for 20 lines.</summary>
-    public const int FirstBlankLine = FirstActiveLine + ActiveLines;
-
-    /// <summary>
-    /// One raster's numbers, so the chip can drive either tube's: the colour raster ADR 0001 and #173
-    /// fixed (313 lines of 64 µs, 200 active from line 39, 20 groups of 64 ticks), and the SM124's
-    /// (`design/video.md` §10.4): **501 lines of 28 µs, 400 active from line 66, 10 groups of four
-    /// words — 64 ticks, 64 pixels — `DE` open from clock 4 to 163** (`research/memory-bus-slots.md`
-    /// §1, `research/gst-shifter-implementation.md` §4.1: the IR→RR transfer is always four words and
-    /// the group is the buffer's depth, so a mono line is 10 groups and a colour one 20; both give
-    /// 4 000 deliveries a frame).
-    /// The 66/400/34 split is Atari's own — the SM124 service manual MT-9 (483-303A) p.9's timing
-    /// chart, corroborated by MT-21 (483-351A) p.10 — and line 0 here is the VSYNC line, which is what
-    /// the chart's first interval counts from. Neither reference emulator has these constants: Hatari
-    /// reverses the blanking (34 above, 67 below) and Steem is five or six lines out (61/40).
-    /// </summary>
-    public readonly struct Raster(
-        int lineTicks, int lines, int firstActive, int active, int groups, int groupTicks, int deAssert, int lineBytes)
-    {
-        public readonly int LineTicks = lineTicks;
-        public readonly int Lines = lines;
-        public readonly int FirstActive = firstActive;
-        public readonly int Active = active;
-        public readonly int Groups = groups;
-        public readonly int GroupTicks = groupTicks;
-        public readonly int DeAssert = deAssert;
-
-        /// <summary>
-        /// The address step from one line's start to the next's: the words a line fetches, in bytes —
-        /// 80 words a colour line (160 bytes) and 40 a mono one (80 bytes).
-        /// </summary>
-        public readonly int LineBytes = lineBytes;
-
-        public int FirstBlank => FirstActive + Active;
-
-        /// <summary>`DE`'s span: a group's length times the groups the window carries.</summary>
-        public int DisplayTicks => Groups * GroupTicks;
-
-        /// <summary>The colour raster: 313 lines of 2 048 ticks, 200 active from line 39, 20 groups of 64.</summary>
-        public static readonly Raster Colour =
-            new(SystemControlUnit.LineTicks, SystemControlUnit.LinesPerFrame, SystemControlUnit.FirstActiveLine,
-                SystemControlUnit.ActiveLines, SystemControlUnit.GroupsPerLine, SystemControlUnit.GroupTicks,
-                SystemControlUnit.DeAssertOffset, SystemControlUnit.LineBytes);
-
-        /// <summary>The SM124's: 501 lines of 896 ticks (224 clocks), 400 active from line 66, 10 groups of 64.</summary>
-        public static readonly Raster Mono =
-            new(MonoLineTicks, MonoLines, MonoFirstActive, MonoActive, MonoGroups, MonoGroupTicks, MonoDeAssert,
-                MonoLineBytes);
-    }
-
-    /// <summary>
-    /// How long `VSYNC` stays asserted, in lines: the model's own figure, 19, unchanged by #180. The
-    /// SM124's service manual prints a *one-line sync interval* in its chart, which is the sync's
-    /// position in the 501-line field rather than a pulse width, and no source this repository has
-    /// states the width in high res — so the colour raster's 19 is carried into mono and recorded as a
-    /// declared value rather than a reading.
-    /// </summary>
-    const int VsyncLines = 19;
+    /// <summary>Vertical blanking's first line in the 50 Hz table (VBLANK = TRUE at line 308); VBL is per field.</summary>
+    public const int FirstBlankLine = 308;
 
     /// <summary>The SM124's line: 224 CPU clocks = 28 µs = 896 master ticks (`research/memory-bus-slots.md` §1).</summary>
     public const int MonoLineTicks = 224 * 4;
@@ -334,24 +246,16 @@ public sealed partial class SystemControlUnit : Chip
         return TraceFold.Mix(fold, (ulong)(_romAtZero ? 1 : 0));
     }
 
-    /// <summary>The line the beam is on at an instant — the piece of state Video needs from here.</summary>
-    public int LineAt(long instant) => (int)((instant / RasterNow.LineTicks) % RasterNow.Lines);
-
     /// <summary>
     /// The counter's own position, as it stands right now: the line it is on and the tick that line
-    /// began at. <see cref="LineAt"/> is arithmetic on the absolute tick grid and is the instrument for
-    /// a raster that has never changed; a mid-frame `$FF8260` write leaves the counter with its own
-    /// origin (the reload happens on the write, `design/video.md` §10.4), so a consumer that re-derives
-    /// `instant % LineTicks` lands in the neighbouring line. Video's mono paint asks here instead —
-    /// #180's first mono boot never completed a picture because it did not.
+    /// began at. <see cref="LineAt"/> walks the line history the raster records; this answers the
+    /// live line for the chip's own consumers (the Shifter's emission and line close).
     /// </summary>
     public (int Line, long Start) LineNow => (_line, _lineStart);
 
     /// <summary>
-    /// The tick the raster frame in flight began at — line 0's start, set at each wrap of the counter.
-    /// The mono picture is stamped with this rather than with `instant % 448 896`, because a machine
-    /// whose raster began mid-run (TOS writing `$FF8260` at the first VBL) has no frame boundary on
-    /// the absolute grid; on a machine that boots mono the two are the same tick.
+    /// The tick the field in flight began at — line 0's start, set at each VSYNC wrap. The tube's
+    /// committed picture and the sound block are stamped with it (design/beam-raster.md §6.4).
     /// </summary>
     public long FrameStart => _frameStart;
 
@@ -380,13 +284,9 @@ public sealed partial class SystemControlUnit : Chip
                 ConsumeSoundRequest();
             }
 
-            long due = NextEvent();
-            while (due <= Clock)
-            {
-                HandleEvent(Clock);
-                due = NextEvent();
-            }
-
+            // A cycle that is due is answered BEFORE this instant's raster tests: a store at cycle c
+            // is visible to every test at cycles >= c and to none before it (design/beam-raster.md
+            // §4.1 — the write at cycle 376 is seen by the H = FALSE test at that same cycle).
             if (_answerInstant >= 0 && Clock >= _answerInstant)
             {
                 // The cycle is answered at the instant this chip is actually awake, never at the
@@ -396,6 +296,18 @@ public sealed partial class SystemControlUnit : Chip
                 _answerInstant = -1;
                 _assertionInstant = -1;
                 _assertionSeq = -1;
+            }
+
+            long due = NextEvent();
+            long guard = 0;
+            while (due <= Clock)
+            {
+                HandleEvent(Clock);
+                due = NextEvent();
+                if (++guard > 2000)
+                {
+                    throw new InvalidOperationException("scu spin");
+                }
             }
 
             long wakeAt = _answerInstant >= 0 && _answerInstant < due ? _answerInstant : due;
@@ -550,78 +462,15 @@ public sealed partial class SystemControlUnit : Chip
     /// </summary>
     bool SoundSlotIsOwed() => SoundEnabled && !_de && Pads.SREQ;
 
-    /// <summary>
-    /// Every instant the chip's own counters have an opinion about: the <c>DE</c> edges of the window,
-    /// the group boundaries inside it, the end of the line, and the <c>HBL</c> pulse's release.
-    /// </summary>
-    long NextEvent()
-    {
-        long lineStart = _lineStart;
-        long next = lineStart + RasterNow.LineTicks;
-
-        // the burst's next word cycle is this chip's own date — one bus cycle per resume (ADR 0019 §5)
-        if (_bgack && _burstAt >= Clock && _burstAt < next)
-        {
-            next = _burstAt;
-        }
-
-        if (_hbl && _hblReleaseAt >= Clock && _hblReleaseAt < next)
-        {
-            next = _hblReleaseAt;
-        }
-
-        // the sound channel's own two dates: the pulse's release, and the refill slot the address
-        // path grants this chip while `SREQ` stands outside the window and the channel plays
-        if (_sintReleaseAt >= Clock && _sintReleaseAt < next)
-        {
-            next = _sintReleaseAt;
-        }
-
-        if (SoundSlotIsOwed())
-        {
-            long slot = SoundSlotAt();
-            if (slot < next)
-            {
-                next = slot;
-            }
-        }
-
-        bool active = _line >= RasterNow.FirstActive && _line < RasterNow.FirstActive + RasterNow.Active;
-        if (!active)
-        {
-            return next;
-        }
-
-        long deAssert = lineStart + RasterNow.DeAssert;
-        long deRelease = deAssert + RasterNow.DisplayTicks;
-
-        // the next group: the twentieth at `DE`'s close, and with a prefetch the twenty-first there too
-        if (_groupIndex < GroupsThisLine)
-        {
-            long group = GroupInstant(lineStart, _groupIndex);
-            if (group >= Clock && group < next)
-            {
-                next = group;
-            }
-        }
-
-        if (!_de)
-        {
-            // the window has not opened yet on this line, or has already closed: either way the
-            // remaining event is the window's own edge
-            return Clock <= deAssert ? Math.Min(next, deAssert) : next;
-        }
-
-        if (deRelease >= Clock && deRelease < next)
-        {
-            next = deRelease;
-        }
-
-        return next;
-    }
-
     public long Events { get; private set; }
     public long WakeLoops { get; private set; }
+    public long LineEnds { get; private set; }
+
+    /// <summary>
+    /// One wake of the chip's own raster: the burst's word cycle and the sound paths first (they are
+    /// this chip's other clocks), then the live tests at this instant, PRELOAD's end, a word, and
+    /// the line's end last.
+    /// </summary>
 
     void HandleEvent(long instant)
     {
@@ -662,161 +511,86 @@ public sealed partial class SystemControlUnit : Chip
             return;
         }
 
-        long lineStart = _lineStart;
-        bool active = _line >= RasterNow.FirstActive && _line < RasterNow.FirstActive + RasterNow.Active;
+        // the live horizontal and vertical tests of the line (design §4.2–§4.3)
+        RunTests(instant);
 
-        if (active && !_de && instant == lineStart + RasterNow.DeAssert)
+        // PRELOAD ends and H goes TRUE as it does
+        if (_preloadEndAt >= 0 && instant == _preloadEndAt)
         {
-            _de = true;
-            Write(instant, Wires.De, 0x0001, 0x0001);
-            DeRecords++;
+            _preloadEndAt = -1;
+            _preload = false;
+            SetH(true, instant);
         }
 
-        // the window's first group is due at this same instant
-        if (active && _groupIndex < GroupsThisLine && instant == GroupInstant(lineStart, _groupIndex))
+        // one word of the fetch stream (every fourth completes a group)
+        if (_groupActive && instant == _groupNextTick)
         {
-            DeliverGroup(instant);
-            // a prefetch's twenty-first group is delivered at the instant the window closes, so the
-            // release is due in this same wake — after it, in this order
+            FetchGroup(instant);
         }
 
-        if (active && _de && _groupIndex >= GroupsThisLine && instant == lineStart + RasterNow.DeAssert + RasterNow.DisplayTicks)
-        {
-            _de = false;
-            Write(instant, Wires.De, 0x0001, 0x0000);
-            DeRecords++;
-            return;
-        }
-
-        if (instant >= lineStart + RasterNow.LineTicks)
+        if (instant >= _lineStart + _lineTicks)
         {
             EndLine(instant);
-            return;
         }
     }
 
+    /// <summary>
+    /// A line begins: the anchors and the refresh walk first, then the live raster's own state
+    /// (design/beam-raster.md §4), and the tube's next line.
+    /// </summary>
     void BeginLine(long instant)
     {
         Anchor(Channels.Slot(Registers, "line"), (ushort)_line);
         LineAnchors++;
 
-        if (_line == 0)
-        {
-            if (_vbl)
-            {
-                _vbl = false;
-                RecomputeIpl(instant);
-            }
-
-            if (_blank)
-            {
-                _blank = false;
-                Write(instant, Wires.Blank, 0x0001, 0x0000);
-                BlankRecords++;
-            }
-
-            Write(instant, Wires.Vsync, 0x0001, 0x0001);
-            Write(instant, Wires.Vsync, 0x0001, 0x0000);
-        }
-
-        _groupIndex = 0;
-        _de = false;
-
-        // The two counters whose clock is the line's, each where the design puts it: the video
-        // address reloads from the base plus this line's offset (`FRAME`'s pulse and `WLOC*`, §5.3),
-        // and the refresh walk is arithmetic on the 2 µs tap, anchored one expiry in four (§12).
-        // The sound counter's clock is not the line's and never was: it is the granted slot, served
-        // by `SoundSlot` while the channel plays (#135).
-        BeginVideoLine();
+        BeginRasterLine(instant);
+        RunVerticalTests(instant);
         AdvanceRefresh(instant);
 
-        // The refresh row is anchored once in four lines — the cadence the witness was built around, 78
-        // records a frame — because the owner kept the records: "not many records a frame, i revert my
-        // ruling, keep the memory refresh records", and then asked that the record carry the counter's
-        // own value rather than the four-line index it used to carry (2026-11-30). So the payload is
-        // `_refreshRow`, the ten-stage chain's `RA9`…`RA0` — the value that enters the address arithmetic
-        // — and the store is charged the row it stands at. The ruling of 2026-11-29 that removed the
-        // anchor is withdrawn; design §9/§12 and ADR 0011 §5 stand, with the payload now real.
         if (_line % 4 == 0)
         {
             RefreshAnchors++;
             Anchor(Channels.Slot(Registers + 1, "refresh"), (ushort)_refreshRow);
             _ram.Refresh((int)(_refreshRow & 0x1FF));
         }
+
+        Tube? tube = _machine.Tube;
+        tube?.BeginLine(_line, instant);
+        _machine.Video.BeginLine(this, instant);
+        if (_blank)
+        {
+            tube?.BlankEdge(instant, true);
+        }
     }
 
+    /// <summary>
+    /// A line ends: the tube's line closes, the vertical counter steps (the field may wrap), the
+    /// HBL latch rises for 32 ticks, and the next line begins.
+    /// </summary>
     void EndLine(long instant)
     {
-        long lineEnd = _lineStart + RasterNow.LineTicks;
+        _groupActive = false;
+        _groupNextTick = -1;
+
+        // the Shifter finishes the line before the tube closes it (its last pixels and border cells)
+        _machine.Video.FinishLine(this, instant);
+        _machine.Tube?.EndLine(instant, WordsAt(instant));
+
+        EndRasterLine(instant);
 
         _hbl = true;
-        _hblReleaseAt = lineEnd + 32;
+        _hblReleaseAt = instant + 32;
         HblRecords++;
-        Write(lineEnd, Wires.Hsync, 0x0001, 0x0001);
-        Write(lineEnd, Wires.Hsync, 0x0001, 0x0000);
-
-        if (_line == RasterNow.FirstBlank - 1)
-        {
-            _vbl = true;
-            _blank = true;
-            VblRecords++;
-            Write(lineEnd, Wires.Blank, 0x0001, 0x0001);
-            BlankRecords++;
-            Write(lineEnd, Wires.Vsync, 0x0001, 0x0001);
-        }
-
-        if (_line == RasterNow.FirstBlank + VsyncLines)
-        {
-            Write(lineEnd, Wires.Vsync, 0x0001, 0x0000);
-        }
-
         RecomputeIpl(instant);
 
-        _line++;
-        _lineStart = lineEnd;
-
-        if (_line >= RasterNow.Lines)
-        {
-            _line = 0;
-            _frameStart = lineEnd;
-            Frames++;
-        }
-
-        BeginLine(lineEnd);
+        BeginLine(instant);
     }
 
-    /// <summary>
-    /// One group delivery: the four words the fetch buffer has accumulated go out on <c>MD0–MD15</c>,
-    /// and one <c>DCYC</c>+<c>LOAD</c> record announces them (ADR 0011 §4).
-    /// </summary>
-    void DeliverGroup(long instant)
+    /// <summary>The field has wrapped: the tube seals and projects it (design §6.3), the sound block turns over.</summary>
+    void SealField(long instant)
     {
-        for (int word = 0; word < 4; word++)
-        {
-            // #391 — the group's four words are its own slots in the line's fetch stride, derived
-            // from the line base; the counter is the same arithmetic at a read instant, never a
-            // second field advanced here.
-            uint address = (_lineBase + (uint)(2 * ((4 * _groupIndex) + word))) & 0xFFFFFF;
-            ushort value = ReadVideoMemory(address);
-            Write(instant, Wires.Md, 0xFFFF, value);
-        }
-
-        Write(instant, Wires.Group, 0xFFFF, (ushort)(_groupIndex | (_line << 8)));
-        GroupDeliveries++;
-        _groupIndex++;
+        _machine.Tube?.SealField(instant);
     }
-
-    /// <summary>
-    /// The line-to-line address step, in bytes (#390): the normal line's fetch width — 80 bytes in
-    /// the mono raster (40 words), 160 in colour low/medium (80 words) — plus `$FF820F`'s count of
-    /// extra words skipped, one word (2 bytes) each. `$FF820F` is a word offset, never a mode code:
-    /// values 3..255 are ordinary word counts (Hatari `pVideoRaster += LineWidth * 2`,
-    /// video.c:3810-3854,4238-4245; Steem `vc += LINEWID * 2`, mmu.cpp:640-665; archive
-    /// ste-hardware-overview.md 6.5). Only the line-to-line fetch stride; raster timing and the
-    /// display window are untouched.
-    /// </summary>
-    int LineWidthBytes() =>
-        (_machine.Video.Raster == VideoRaster.Mono ? MonoLineBytes : LineBytes) + (2 * _regs[0x20F]);
 
     /// <summary>
     /// One fetched word: the address the ten muxes put on `MAD` (the video counter, `VA`), read from
@@ -1556,12 +1330,20 @@ public sealed partial class SystemControlUnit : Chip
 
         if (address >= 0xFF8260 && address <= 0xFF8265)
         {
+            // design/beam-raster.md §3: $FF8260 reaches BOTH latches — the GSTMCU's timing latch
+            // (mde1/mde0, write-only) and the Shifter's plane latch; $FF8261 reaches the Shifter's
+            // plane latch only. §4.4: /RESET clears the timing latch, the Shifter has no reset pin.
             if (size == 0)
             {
                 // #350 decision 4: Video stores the full latched byte but masks the read-back of
                 // the mode pair ($FF8260/61) to bits 0–1; #389: $FF8264 keeps its raw byte cell
                 // and $FF8265 reads the shared effective HSCROLL value. ($FF8262/63 are
                 // intercepted above as STE void-zero locations, #387.)
+                if (isWrite && address == 0xFF8260)
+                {
+                    TimingLatchWrite((byte)(writeValue & 0xFF));
+                }
+
                 data = _machine.Video.RegisterShifter(index, (ushort)(writeValue & 0xFF), isWrite);
             }
             else
@@ -1574,6 +1356,11 @@ public sealed partial class SystemControlUnit : Chip
                 int even = (int)((address & 0xFFFE) - 0xFF8000);
                 if (isWrite)
                 {
+                    if (even == (0xFF8260 - 0xFF8000))
+                    {
+                        TimingLatchWrite((byte)(writeValue >> 8));
+                    }
+
                     _machine.Video.RegisterShifter(even, (ushort)(writeValue >> 8), true);
                     _machine.Video.RegisterShifter(even + 1, (ushort)(writeValue & 0xFF), true);
                 }
@@ -1834,7 +1621,30 @@ public sealed partial class SystemControlUnit : Chip
         _vbl = false;
         _hbl = false;
         _hblReleaseAt = -1;
-        _lineBase = 0;
+        _mde = 0;
+        _freq50 = false;
+        _freqPending50 = false;
+        _freqEffectiveAt = long.MaxValue;
+        _lineTicks = LineTicks;
+        _h = false;
+        _v = false;
+        _vblank = false;
+        _vsync = false;
+        _hsync = false;
+        _preload = false;
+        _preloadEndAt = -1;
+        _groupActive = false;
+        _groupNextTick = -1;
+        _firstWordTick = -1;
+        _wordsCap = 0;
+        _baseWords = GroupsPerLine * 4;
+        _nominalCloseTick = -1;
+        _extraWords = false;
+        _extraStartTick = -1;
+        _vaLineStart = 0;
+        _fieldVaOffset = 0;
+        _histHead = 0;
+        Array.Clear(_histTicks);
         _soundAddress = 0;
         _soundFrameBase = 0;
         _soundFrameTop = 0;

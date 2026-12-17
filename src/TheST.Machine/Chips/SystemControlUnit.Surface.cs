@@ -216,6 +216,7 @@ public sealed partial class SystemControlUnit
         {
             _romAtZero = false;    // the first sync-mode store releases the overlay at address zero
             _syncStoredAt = instant;
+            SyncLatchWrite(value, instant);   // FREQ lags RES by one CPU clock (design §4.1)
         }
     }
 
