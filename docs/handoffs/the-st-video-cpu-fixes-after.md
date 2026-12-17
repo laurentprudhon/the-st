@@ -109,11 +109,14 @@ assertions); `counters PASS` (14); `video PASS` (32); `palette PASS` (13); `pict
   desktop) — n 1254, 12th Gen Intel(R) Core(TM) i7-12700H × 20, 38 154.8 pops a frame (2.48 a bus
   cycle)`. `pops_per_frame` and `bus_cycles` unchanged from the parent, so the workload did not
   move; load average 2.4–3.1 from sibling gates (`mfp-cpu-fixes`, `sound-cpu-fixes`).
-- G8 re-read alone (the gate's own Release `boot --frames 1400`, load 0.82–1.0): `7.46 ms a frame
-  (6.75 on the desktop) — n 1254, 38 154.8 pops` — still over the 7.00 absolute with a sibling build
-  starting beside it; the desktop window is under budget. **G8 is handed back as a host reading, not
-  a regression**: the same counts (38 154.8 pops/frame, 2.48 pops/cycle) sit beside it and both
-  folds are byte-identical.
+- G8 re-read alone (the gate's own Release `boot --frames 1400`, two reads): branch `7.46 ms` at
+  load 0.82–1.0 (`6.75` desktop) and `7.51 ms` at load 1.23 (`6.85` desktop), n 1254, 38 154.8 pops;
+  the unchanged parent tree alone at `0bfdb56` (Release build in `/opt/data/the-st-wt/video-briefs`,
+  same command, load 2.15) read `7.38 ms` (`6.76` desktop), 38 154.8 pops, 2.48 pops/cycle — the
+  parent itself is over the 7.00 absolute with identical counts, so the red row is the host, not
+  this branch. **G8 is handed back as a host reading, not a regression**: every functional row is
+  PASS, `pops_per_frame`/`bus_cycles` are identical to the parent and both folds are byte-identical;
+  the PR stays open for the owner's read.
 
 No instrumentation or diagnostics were committed; `git status --short` was clean at each commit.
 

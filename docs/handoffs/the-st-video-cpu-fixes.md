@@ -45,8 +45,10 @@ chains are byte-identical to the parent (`6ab59f69…`/`ba2b2d98…`, desktop 86
 - **D6, D8** remain deliberate model choices / unresolved oracle questions in `check-io-widths`.
 - **Gate note:** `scripts/validate.sh` stamp `runs/20261216T232543Z` has 2 413 `ok`, every functional
   row PASS, and G8 red as a host reading (`8.06 ms`, desktop `7.36` vs budget 7.00; `pops/frame`
-  38 154.8 unchanged; re-read alone `7.46 ms` overall, `6.75` desktop). It waits on the owner's
-  read; do not call it a regression while `pops_per_frame` and both folds are unmoved.
+  38 154.8 unchanged; branch re-reads `7.46`/`7.51 ms`, desktop `6.75`/`6.85`; the unchanged parent
+  `0bfdb56` alone reads `7.38 ms`, desktop `6.76`, with the same 38 154.8 pops and 2.48 pops/cycle).
+  The PR waits on the owner's read; do not call it a regression while `pops_per_frame` and both
+  folds are unmoved.
 
 ## Do not change — sustained rows in the suite
 
