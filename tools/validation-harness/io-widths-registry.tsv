@@ -14,7 +14,9 @@
 # $FF820D is the video base low latch, so D1's role disagreement is resolved and gone.
 # Post-#350 (merged 103f3e6): U300 is word-only (byte access faults, D5 gone), PSG $FF8802
 # floats $FF (D7 gone), $FF8260/61 read back masked (D4 gone) and the palette is 12 bits
-# (D9 gone): the registry's four remaining model-slot divergence sets are D2, D3, D6, D8.
+# (D9 gone). Post-#387: the STE void-zero video locations ($FF820B, $FF8262/63, $FF8266-7F)
+# answer $00 and ignore stores (D3 gone, both oracles agree). Post-#388: $FF820A reads $FC | stored
+# (bits 2-7 forced high, D2 gone). Remaining model-slot sets: D6, D8.
 from	to	class	read	write	divergence	law
 $FF8000	$FF800F	answer	answer	accept	-	SCU block byte: RCONFIG ($FF8001) or an idle/latch cell
 $FF8200	$FF8204	answer	answer	accept	-	SCU block byte: a read net answers, a no-read-net byte leaves the idle image $FF
@@ -23,16 +25,16 @@ $FF8206	$FF8206	answer	answer	accept	-	SCU block byte: a read net answers, a no-
 $FF8207	$FF8207	answer	answer	accept	-	video counter middle byte (STE, #341); writable counter, read answers the running address
 $FF8208	$FF8208	answer	answer	accept	-	SCU block byte: a read net answers, a no-read-net byte leaves the idle image $FF
 $FF8209	$FF8209	answer	answer	accept	-	video counter low byte (STE, #341); writable counter, read answers the running address
-$FF820A	$FF820A	model-slot	answer	accept	D2	SYNCSEL stored byte reads back as written (oracle ORs the unused bits high)
-$FF820B	$FF820B	model-slot	answer	accept	D3	idle image $FF at $FF820B (oracle STE IoMem_VoidRead_00 answers $00)
+$FF820A	$FF820A	answer	answer	accept	-	SYNCSEL stores the byte; reads answer $FC | stored (#388; Hatari Video_Sync_ReadByte video.c:5268-5276, Steem ior.cpp:240-250,332-350)
+$FF820B	$FF820B	ignored-write	answer	ignore	-	STE void-zero location: reads $00 and ignores stores (#387; Hatari IoMem_VoidRead_00, Steem ior.cpp:120-130)
 $FF820C	$FF820C	answer	answer	accept	-	SCU block byte: a read net answers, a no-read-net byte leaves the idle image $FF
 $FF820D	$FF820D	answer	answer	accept	-	video base low latch (STE, #341); reset to zero on a $FF8201/03 write
 $FF820E	$FF820F	answer	answer	accept	-	SCU block byte: a read net answers, a no-read-net byte leaves the idle image $FF
 $FF8240	$FF825F	answer	answer	accept	-	palette stored and read back masked to 12 bits (#350 decision 5; byte writes duplicate to both halves first)
 $FF8260	$FF8261	answer	answer	accept	-	Shifter mode latches store the full byte and read back masked to bits 0-1 (#350 decision 4)
-$FF8262	$FF8263	model-slot	answer	accept	D3	Shifter latches at $FF8262/63 where Hatari voids them (remaining named divergence D3, not ruled)
-$FF8264	$FF8265	answer	answer	accept	-	Shifter scroll pair (no-prefetch / prefetch), byte registers
-$FF8266	$FF827F	model-slot	answer	accept	D3	idle image $FF at no-read-net block bytes (oracle STE IoMem_VoidRead_00 answers $00)
+$FF8262	$FF8263	ignored-write	answer	ignore	-	STE void-zero locations ($FF8262/$FF8263): read $00 and ignore stores, no Shifter latch (#387)
+$FF8264	$FF8265	answer	answer	accept	-	Shifter scroll pair: one shared 4-bit HSCROLL value written by either address; $FF8264 keeps its raw byte cell, $FF8265 reads the effective masked value (#389)
+$FF8266	$FF827F	ignored-write	answer	ignore	-	STE void-zero video range: reads $00 and ignores stores (#387; Hatari IoMem_VoidRead_00, Steem ior.cpp:120-130)
 $FF8600	$FF8600	answer	answer	accept	-	SCU block cell / reserved byte: idle image $FF on read, latch on store
 $FF8602	$FF8602	answer	answer	accept	-	SCU block cell / reserved byte: idle image $FF on read, latch on store
 $FF8604	$FF8604	bus-fault	fault	fault	-	U300 word-only: a byte access faults at the SCU decode before Disk.Register (#350 decision 1; word cycles valid)

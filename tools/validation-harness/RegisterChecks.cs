@@ -160,7 +160,10 @@ internal static class RegisterChecks
             {
                 scu.WriteRegister(address, value);
                 byte measured = scu.ReadRegister(address);
-                byte expected = address == 0xFF8001 ? (byte)(value & 0x0F) : value;
+                byte expected = address == 0xFF8001 ? (byte)(value & 0x0F)
+                    : address == 0xFF8201 ? (byte)(value & 0x3F)   // #388: base high keeps six bits
+                    : address == 0xFF820A ? (byte)(0xFC | value)   // #388: bits 2-7 forced high
+                    : value;
 
                 if (answered && measured != expected)
                 {
@@ -194,7 +197,8 @@ internal static class RegisterChecks
 
             scu.WriteRegister(address, 0xA5);
 
-            if (scu.ReadRegister(address) != SystemControlUnit.NoReadImage)
+            // STE void-zero locations read $00 and ignore stores (#387); they are not read nets.
+            if (!SystemControlUnit.IsVoidZero(address) && scu.ReadRegister(address) != SystemControlUnit.NoReadImage)
             {
                 answering++;
                 if (firstWrong.Length == 0)
@@ -215,6 +219,10 @@ internal static class RegisterChecks
             "the windows' edges float: $FF8200 has no net and $FF8265 is the Shifter's",
             $"$FF8200 = {scu.ReadRegister(0xFF8200):X2}, $FF8265 = {scu.ReadRegister(0xFF8265):X2}");
 
+        Check(scu.ReadRegister(0xFF820B) == 0x00 && scu.HeldAt(0xFF820B) == 0x00,
+            "the STE void-zero location $FF820B reads $00 and holds no state (#387)",
+            $"$FF820B = {scu.ReadRegister(0xFF820B):X2}, held = {scu.HeldAt(0xFF820B):X2}");
+
         Check(!SystemControlUnit.HasReadNet(PaletteFirst) && !SystemControlUnit.HasReadNet(ShifterFirst)
               && !SystemControlUnit.HasReadNet(ShifterLast),
             "the palette and the Shifter windows are decoded out of this block, not answered by it",
@@ -234,9 +242,10 @@ internal static class RegisterChecks
 
         for (uint address = First; address <= Last; address++)
         {
-            if (IsCounter(address) || address is >= PaletteFirst and <= ShifterLast || address == 0xFF8001)
+            if (IsCounter(address) || address is >= PaletteFirst and <= ShifterLast
+                || address == 0xFF8001 || SystemControlUnit.IsVoidZero(address))
             {
-                continue;   // no write net here, or a four-bit field asserted in its own row below
+                continue;   // no write net here, a four-bit field, or a void-zero location (#387)
             }
 
             byte value = (byte)(0x37 ^ (address & 0xFF));
@@ -331,7 +340,7 @@ internal static class RegisterChecks
         long at = 1_000;
         var expected = new List<(uint Address, byte Value, string Name)>();
 
-        void WriteRead(uint address, byte value, string name)
+        void WriteRead(uint address, byte value, string name, byte? readValue = null)
         {
             // A byte register is reached with a byte cycle: `$FF820A` is the even one here, and a
             // word step would put the high byte in SYNCSEL and the low byte in the `$FF820B` hole
@@ -339,7 +348,7 @@ internal static class RegisterChecks
             bench.Write(at, address, value, bytes: true);
             at += 8_192;
             bench.Read(at, address, bytes: true);
-            expected.Add((address, value, name));
+            expected.Add((address, readValue ?? value, name));
             at += 8_192;
         }
 
@@ -347,7 +356,7 @@ internal static class RegisterChecks
         WriteRead(0xFF8201, 0x12, "video base high");
         WriteRead(0xFF8203, 0x34, "video base middle");
         WriteRead(0xFF820D, 0x56, "video base low");
-        WriteRead(0xFF820A, 0x02, "SYNCSEL");
+        WriteRead(0xFF820A, 0x02, "SYNCSEL", 0xFE);   // #388: readback forces bits 2-7 high
         WriteRead(0xFF820F, 0x01, "line width");
         WriteRead(0xFF8901, 0x00, "SCNTL");
         WriteRead(0xFF8903, 0xA1, "sound base high");
@@ -447,14 +456,14 @@ internal static class RegisterChecks
 
         bool written =
             writer.Driver.Answers.Count == 3
-            && (byte)(writer.Driver.Answers[0] & 0xFF) == 0x65
+            && (byte)(writer.Driver.Answers[0] & 0xFF) == 0x25   // $65 masked to the 22-bit space (#391)
             && (byte)(writer.Driver.Answers[1] & 0xFF) == 0x43
             && (byte)(writer.Driver.Answers[2] & 0xFF) == 0x20;
 
         Check(written,
-            "STE stores to $FF8205/$FF8207/$FF8209 over the bus move the running counter",
+            "STE stores to $FF8205/$FF8207/$FF8209 over the bus move the running counter (high byte masked to $3F, #391)",
             writer.Driver.Answers.Count == 3
-                ? $"$FF8205 = {(byte)(writer.Driver.Answers[0] & 0xFF):X2}, $FF8207 = {(byte)(writer.Driver.Answers[1] & 0xFF):X2}, " +
+                ? $"$FF8205 = {(byte)(writer.Driver.Answers[0] & 0xFF):X2} (wrote $65, masked to $25), $FF8207 = {(byte)(writer.Driver.Answers[1] & 0xFF):X2}, " +
                   $"$FF8209 = {(byte)(writer.Driver.Answers[2] & 0xFF):X2}"
                 : $"{writer.Driver.Answers.Count} answers for three reads");
 

@@ -295,6 +295,14 @@ internal static class Program
                 return 1;
 #endif
 
+            case "check-video-oracles":
+#if DEBUG
+                return VideoOracleChecks.Run();
+#else
+                Console.Error.WriteLine("check-video-oracles: the check drives the bus through the engine — Debug only");
+                return 1;
+#endif
+
             case "check-palette":
 #if DEBUG
                 return PaletteChecks.Run(args.Length > 2 && args[1] == "--spectrum" ? args[2] : null);
@@ -529,6 +537,9 @@ internal static class Program
                                                  back), a palette byte write's $0707 and its rotated
                                                  pixel, the border on all 284 rows, the 21st group a
                                                  scrolled line fetches, and the pixel counter's edges
+              check-video-oracles                #video as seen from the CPU: the table-driven
+                                                 Steem/Hatari probe scripts and stateful scenarios,
+                                                 with the divergences and oracle splits reported
               check-picture                      #178: the painted picture is the screen — a known
                                                  four-plane pattern at two bases (both with A16 set),
                                                  every window column of Video.Frame compared to the

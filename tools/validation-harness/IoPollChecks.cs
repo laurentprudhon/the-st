@@ -811,8 +811,11 @@ internal static class IoPollChecks
         bench.Write(1_000, 0xFF8201, 0x02, bytes: true);        // STE base $023400: high $FF8201, mid $FF8203, low $FF820D
         bench.Write(1_400, 0xFF8203, 0x34, bytes: true);
         bench.Write(1_800, 0xFF820D, 0x00, bytes: true);        // base low is $FF820D on STE (#341)
-        int h_earlyLow = bench.Read(80_852, 0xFF8209, bytes: true);   // line 39, 980 ticks in: 15 groups → +$80
-        int h_laterLow = bench.Read(81_152, 0xFF8209, bytes: true);   // line 39, 1280 ticks in: 20 groups → +$A0
+        // #391 slot law: line 39 (deAssert = 56), one word per 16-tick slot; the bus answer
+        // lands at the SCU's acknowledge instant, so 80 852 answers at 80 888 → +$78, and
+        // 81 152 answers at 81 176 → +$9C (78 words).
+        int h_earlyLow = bench.Read(80_852, 0xFF8209, bytes: true);
+        int h_laterLow = bench.Read(81_152, 0xFF8209, bytes: true);
         int h_mid1 = bench.Read(81_300, 0xFF8207, bytes: true);
         int h_low1 = bench.Read(81_350, 0xFF8209, bytes: true);
         bench.Write(81_400, 0xFF8207, 0x00, bytes: true);       // STE-writable counter triple (#341)
@@ -827,9 +830,9 @@ internal static class IoPollChecks
         int mid2 = bench.Answer(h_mid2);
         int low2 = bench.Answer(h_low2);
 
-        Check(earlyLow == 0x80 && laterLow == 0xA0 && laterLow > earlyLow,
-            "the low counter byte advances with the groups — a bounded wait for it to pass $80 resolves at $A0",
-            $"$FF8209=${earlyLow:X2} at 80 852 → ${laterLow:X2} at 81 152 (wanted $80 → $A0)");
+        Check(earlyLow == 0x78 && laterLow == 0x9C && laterLow > earlyLow,
+            "the low counter byte advances with the beam slots — a bounded wait for it to pass $80 resolves at $9C",
+            $"$FF8209=${earlyLow:X2} at 80 852 → ${laterLow:X2} at 81 152 (wanted $78 → $9C, #391 slot law)");
         Check(mid1 == 0x34 && low1 == 0xA0,
             "the counter bytes read the running counter (mid $34, low $A0) — not the base latches or $FF",
             $"$FF8207=${mid1:X2}, $FF8209=${low1:X2} at 81 300/81 350");

@@ -624,6 +624,17 @@ else
     bad "video — see $stampdir/check-video.log"
 fi
 
+# ---- the video oracle suite — CPU-visible video vs both vendored oracles ---------------------
+# The tables and scenarios transcribe Steem (ior/iow/mmu/shifter/glue) and Hatari
+# (video/ioMemTabSTE/ioMem/m68000). The suite reports every divergence vs both oracles and every
+# oracle split with its verdict; it does not change product behaviour.
+step "video-oracles — the CPU-visible video suite against Steem and Hatari (tables + scenarios)"
+if harness Debug check-video-oracles | tee "$stampdir/check-video-oracles.log"; then
+    ok "video-oracles: $(grep -c '   ok ' "$stampdir/check-video-oracles.log") assertions, $(grep -c '   DIFF ' "$stampdir/check-video-oracles.log") divergence(s) vs both oracles, $(grep -c '   SPLIT ' "$stampdir/check-video-oracles.log") oracle split(s)"
+else
+    bad "video-oracles — see $stampdir/check-video-oracles.log"
+fi
+
 # ---- the painted picture is the screen (#178) --------------------------------------------
 # `boot --frame-out` hands out `Video.Frame`, and #165's gate compares that image; until this row
 # nothing had checked that the image is the screen. `check-video` builds its own screens and never

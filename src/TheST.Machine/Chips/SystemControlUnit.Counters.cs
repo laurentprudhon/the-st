@@ -12,7 +12,9 @@
 //   video    one word (two bytes) per 500 ns cycle while the display window is open, reloaded at
 //            each line's start from the software base plus that line's offset (sheets 4, 12, 15;
 //            `FRAME` is the reload pulse, sheet 20 — study §5.3, design §5.3's "an offset added at
-//            reload")
+//            reload"). Since #391 it is DERIVED from the line base and the line phase
+//            (`VideoAddressAt`), never a field advanced by `DeliverGroup`: one word per 500 ns slot
+//            (16 ticks), floor at the slot edge, clamped to the line's own slots (80 colour, 40 mono)
 //   sound    `SNDCLK`, the slot the internal half grants to `SREQ` (sheet 17, memo §4)
 //   refresh  `REFCLKB`, ten stages on ONE shared clock, a flop on sheet 27 clocked by the 500 kHz
 //            tap: one step per 2 µs, no stage reset (sheet 11, `NCBMS` + seven `NLCBN` + `NLCB1`)
@@ -39,8 +41,13 @@ public sealed partial class SystemControlUnit
 {
     // ---- the state ---------------------------------------------------------------------------
 
-    /// <summary>`VA` — the video address counter: 24 bits, `VIDBH`/`VIDBM`/`VIDBL` + `VCOUNT` (sheets 4, 12, 15).</summary>
-    uint _videoAddress;
+    /// <summary>
+    /// The current line's reload base for `VA`, 24 bits (#391): `VideoBase` plus the line's
+    /// offset (`BeginVideoLine`), or re-anchored by a software write to the counter triple. The
+    /// counter itself is derived from this and the line phase (`VideoAddressAt`); there is no
+    /// second mutable copy advanced by `DeliverGroup`.
+    /// </summary>
+    uint _lineBase;
 
     /// <summary>`MA` — the sound address counter: 21 bits (`SFTH`/`SFTM`/`SFTL`, sheet 17).</summary>
     uint _soundAddress;
@@ -48,8 +55,60 @@ public sealed partial class SystemControlUnit
     /// <summary>`RA9`…`RA0` — the refresh row's ten stages (sheet 11), one step per 2 µs of the 500 kHz tap.</summary>
     uint _refreshRow;
 
-    /// <summary>The counter the address select put on `MAD` inside the window, in words.</summary>
-    public uint VideoAddress => _videoAddress;
+    /// <summary>The video counter at the chip's clock (24 bits, word-aligned on reads).</summary>
+    public uint VideoAddress => VideoAddressAt(Clock);
+
+    /// <summary>
+    /// `VA` at an instant (#391): one word (2 bytes) per 500 ns bus cycle (16 ticks) while the
+    /// display window is open, clamped to the line's own slots — 80 words (160 bytes) in colour,
+    /// 40 words (80 bytes) in mono. Before `DE` it is the reload base, after `DE` the end value;
+    /// on a blanking line it stays the reload base. Floor at the slot edge: the word belonging to
+    /// `deAssert + 16k` is counted from that instant (Hatari `Video_CalculateAddress`,
+    /// video.c:1470-1560; Steem `UpdateVideoCounter`, mmu.cpp:620-680).
+    /// </summary>
+    public uint VideoAddressAt(long instant)
+    {
+        int words = VideoSlotsAt(instant);
+        return (_lineBase + (uint)(2 * words)) & 0xFFFFFF;
+    }
+
+    /// <summary>Words the video counter has stepped at <paramref name="instant"/> on this line.</summary>
+    int VideoSlotsAt(long instant)
+    {
+        Raster geometry = RasterNow;
+        bool active = _line >= geometry.FirstActive && _line < geometry.FirstActive + geometry.Active;
+        if (!active)
+        {
+            return 0;
+        }
+
+        int slots = geometry.DisplayTicks / CycleTicks;
+        long elapsed = instant - (_lineStart + geometry.DeAssert);
+        if (elapsed <= 0)
+        {
+            return 0;
+        }
+
+        long last = (long)slots * CycleTicks;
+        return elapsed >= last ? slots : (int)(elapsed / CycleTicks);
+    }
+
+    /// <summary>
+    /// A store to the STE counter triple `$FF8205`/`$FF8207`/`$FF8209` (#391): replace the
+    /// addressed byte of the counter at <paramref name="instant"/> and mask to the 22-bit STE
+    /// address space (`&amp; 0x3FFFFE`: high byte `&amp; $3F`, bit 0 clear — Hatari
+    /// `Video_ScreenCounter_WriteByte`, video.c:5186-5210, `DMA_MaskAddressHigh()`, m68000.c:958-975;
+    /// Steem `VideoCounter &amp;= 0x003FFFFE`, mmu.cpp:760-775). The line base is then re-anchored
+    /// so `VideoAddressAt(instant) == written` and later slots continue from there; the next
+    /// `BeginVideoLine` reloads from the programmed base as before.
+    /// </summary>
+    void WriteVideoCounter(int shift, byte value, long instant)
+    {
+        uint current = VideoAddressAt(instant);
+        uint written = ((current & ~(0xFFu << shift)) | ((uint)value << shift)) & 0x3FFFFE;
+        int words = VideoSlotsAt(instant);
+        _lineBase = (written - (uint)(2 * words)) & 0xFFFFFF;
+    }
 
     /// <summary>The counter the select would put on `MAD` for a sound slot.</summary>
     public uint SoundAddress => _soundAddress;
@@ -105,15 +164,8 @@ public sealed partial class SystemControlUnit
             offsetLines = 0;
         }
 
-        _videoAddress = (VideoBase + (uint)(offsetLines * LineWidthBytes())) & 0xFFFFFF;
+        _lineBase = (VideoBase + (uint)(offsetLines * LineWidthBytes())) & 0xFFFFFF;
     }
-
-    /// <summary>
-    /// One step of the video counter: one word, and its clock is the 500 ns cycle the window's
-    /// internal half gives it — the fetch's own rate, which is why the fill rule and the counter are
-    /// the same number (design §6: "the fill rate *is* the phase counter's rate").
-    /// </summary>
-    void AdvanceVideo() => _videoAddress = (_videoAddress + 2) & 0xFFFFFF;
 
     // ---- the sound counter --------------------------------------------------------------------
 

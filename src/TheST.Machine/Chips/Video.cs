@@ -183,6 +183,15 @@ public sealed class Video : Chip
     /// </summary>
     readonly byte[] _shifter = new byte[0x26];
 
+    /// <summary>
+    /// The effective HSCROLL latch, 0–15, shared by `$FF8264` and `$FF8265` (#389). A write to
+    /// either address stores `value &amp; 0x0F` here (Hatari `HWScrollCount`, video.c:5870-5950;
+    /// Steem `shifter_hscroll`, shifter.cpp:465-485); `$FF8264` keeps its own raw byte cell for
+    /// readback while `$FF8265` reads this effective value. There is no reset pin on the Shifter,
+    /// so only power-on initialises it to zero.
+    /// </summary>
+    byte _hscroll;
+
     // ---- the shifter's own state (research/gst-shifter-implementation.md §3.3–§3.4) --------------
     // A group is a property of the buffer's depth, not of the display mode: the System Control Unit
     // delivers one word per display window, every fourth word the buffer is copied into the shift
@@ -333,6 +342,8 @@ public sealed class Video : Chip
     /// before `DE` opens, one extra group a line (design/video.md §6; the study's `PRELOAD`,
     /// research/gst-shifter-implementation.md §4.2). The count is the System Control Unit's, so this is
     /// the bit it reads when it schedules — the same no-wire path `$FF8260`'s direction takes.
+    /// #389: the prefetch flag follows the last `$FF8265` write; a `$FF8264` write updates the
+    /// shared HSCROLL value but does not clear it.
     /// </summary>
     public bool Prefetch => (_shifter[0x25] & 0x0F) != 0;
 
@@ -346,10 +357,10 @@ public sealed class Video : Chip
     /// control misses the edge reloads, and their sixteen pixels are palette colour 0 (design/video.md
     /// §3, §6; the study's "every other 16 pixels background" is the same missed reload).
     /// </summary>
-    public int PixelPhase => Prefetch ? 0 : _shifter[0x24] & 0x0F;
+    public int PixelPhase => Prefetch ? 0 : _hscroll & 0x0F;
 
-    /// <summary>The fine-scroll offset the part holds, 0–15 px — a value, applied in the shift path (payload).</summary>
-    public int PixelOffset => _shifter[0x24] & 0x0F;
+    /// <summary>The fine-scroll offset the part holds, 0–15 px (#389: the shared HSCROLL latch written by either `$FF8264` or `$FF8265`).</summary>
+    public int PixelOffset => _hscroll & 0x0F;
 
     // ---- the mode's law, read off the part's own structure (study §3.3–§3.5) ---------------------
 
@@ -1004,9 +1015,11 @@ public sealed class Video : Chip
 
     /// <summary>
     /// The Shifter's own registers. <c>$FF8260</c>/<c>$FF8261</c> are the mode and the plane mode;
-    /// <c>$FF8264</c> and <c>$FF8265</c> hold the pixel offset (0–15) and the prefetch bit, and they
-    /// read back what was written — the bound this array now carries. #350 decision 4: the mode
-    /// pair keeps the full latched byte but its read-back is masked to bits 0–1 (see below).
+    /// <c>$FF8264</c> and <c>$FF8265</c> hold the shared HSCROLL offset (0–15) and the prefetch
+    /// flag. #389: a write to either scroll address stores <c>value &amp; 0x0F</c> in the shared
+    /// latch; <c>$FF8264</c>'s own byte cell reads back raw while <c>$FF8265</c> reads the
+    /// effective masked value (Hatari's cell/effective split). #350 decision 4: the mode pair
+    /// keeps the full latched byte but its read-back is masked to bits 0–1 (see below).
     /// </summary>
     public ushort RegisterShifter(int offset, ushort value, bool isWrite)
     {
@@ -1016,20 +1029,42 @@ public sealed class Video : Chip
             return 0;
         }
 
+        // #387 — $FF8262/$FF8263 are STE void-zero locations (no Shifter latch, no state):
+        // read $00, ignore stores. The SCU decode intercepts them too; this keeps the chip's own
+        // contract consistent for a direct caller.
+        if (index is 0x22 or 0x23)
+        {
+            return 0;
+        }
+
         if (isWrite)
         {
             _shifter[index] = (byte)(value & 0xFF);
+
+            // #389 — both $FF8264 and $FF8265 write the one shared HSCROLL value, masked to the
+            // low four bits. $FF8265's stored byte keeps the raw value so the prefetch flag still
+            // follows the last $FF8265 write; a $FF8264 write does not clear it.
+            if (index is 0x24 or 0x25)
+            {
+                _hscroll = (byte)(value & 0x0F);
+            }
+
             Anchor(Channels.Slot(2, "shifter"), (ushort)((index << 8) | (value & 0xFF)));
             return _shifter[index];
+        }
+
+        // #389 — $FF8265 reads the effective shared HSCROLL value (masked to $0F); $FF8264 keeps
+        // its raw byte cell (Hatari Video_HorScroll_Read_8265 / Read_8264, video.c:5842-5848).
+        if (index == 0x25)
+        {
+            return (ushort)(_hscroll & 0x0F);
         }
 
         // #350 decision 4 (2026-12-15): $FF8260 (GLUE timing mode, index 0x20) and $FF8261
         // (Shifter plane mode, 0x21) store the whole written byte, but a read-back answers only
         // bits 0–1: Hatari STE `Video_Res_ReadByte` masks `$FF8260/61` with 0x03
         // (`hatari/src/video.c:5310–5327`); only the low two bits select Raster/Mode here too.
-        // Uncertain / not ruled: $FF820A's unused bits 2–7 still read as stored (Hatari ORs them
-        // to 1 — D2), and $FF8262/63 remain Shifter latches (Hatari STE voids them — D3); they
-        // stay named divergences. Mode value 3 remains declared approximate (design/video.md §4).
+        // Mode value 3 remains declared approximate (design/video.md §4).
         if (index == ModeRegister || index == ModeRegister + 1)
         {
             return (ushort)(_shifter[index] & 0x03);

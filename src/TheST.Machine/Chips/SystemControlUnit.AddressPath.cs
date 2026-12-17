@@ -167,7 +167,7 @@ public sealed partial class SystemControlUnit
     /// </summary>
     public uint AddressFor(AddressSource source) => source switch
     {
-        AddressSource.Video => _videoAddress,
+        AddressSource.Video => VideoAddressAt(Clock),
         AddressSource.Sound => _soundAddress,
         AddressSource.Refresh => _refreshRow,
         _ => _busAddress,

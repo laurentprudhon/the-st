@@ -48,18 +48,28 @@ public sealed partial class SystemControlUnit
     /// The idle image: what a load of an address the design gives no read net leaves on the bus. It
     /// is the floating data lanes, not a register's value — nothing drives them, and 0xFF is what the
     /// machine reads everywhere else that has no device.
-    /// #350 decision 2 (2026-12-15): this ONE global `$FF` image stands for every hole, including
-    /// Hatari STE's `IoMem_VoidRead_00` video holes (`$FF820B`, `$FF8262–63`, `$FF8266–7F`) where
-    /// Hatari answers `$00` (`ioMem.c:896–908`, `ioMemTabSTE.c:98,121,124`). The oracles disagree:
-    /// Hatari's general void handler is `$FF` (`ioMem.c:876–888`), Steem defaults `$FFFF`
-    /// (`ior.cpp:51–60`), and Steem's STE unused video ranges mix `$00`/`$FE`. The drawings give
-    /// those addresses no read net, so the real floating value is unrecorded; the owner kept the
-    /// single declared law rather than carving special holes. Named divergence D3
-    /// (`io-widths-divergences.tsv`), not a probe. Separately, `$FF8262`/`$FF8263` are the
-    /// Shifter register array's latches (partition-audit: `$FF8263` uncertain), also D3 where
-    /// Hatari STE voids them.
+    /// #350 decision 2 (2026-12-15) originally kept this ONE global `$FF` image for every hole,
+    /// including Hatari STE's `IoMem_VoidRead_00` video holes; **#387 (2026-12-16)** moved those
+    /// specific STE void-zero locations (`$FF820B`, `$FF8262–63`, `$FF8266–7F`) to both oracles'
+    /// `$00`/ignore law via `IsVoidZero` (D3 retired). The even holes `$FF8200/02/04/06/08/0C/0E`
+    /// keep this global `$FF` idle image, where the oracles still disagree (Hatari `$FF`, Steem
+    /// STE `$FE`; an open split).
     /// </summary>
     public const byte NoReadImage = 0xFF;
+
+    /// <summary>
+    /// The STE's void-zero video locations: `$FF820B`, `$FF8262/$FF8263` and `$FF8266–$FF827F`.
+    /// Both oracles answer `$00` and drop stores there — Hatari STE `IoMem_VoidRead_00` /
+    /// `IoMem_VoidWrite` (`ioMemTabSTE.c:98,121,124`; `ioMem.c:896–908`), Steem's STE unused video
+    /// ranges (`ior.cpp:105–130,140–160`, no `shifter_reg` latch for `$FF8262/63`). They are not
+    /// read nets (the 19-entry census must not move), so the law lives in `ReadRegister` /
+    /// `WriteRegister` beside `HasReadNet` and is shared by the bus path and layer-1 tests (#387).
+    /// The even holes `$FF8200/02/04/06/08/0C/0E` keep the global `$FF` idle image.
+    /// </summary>
+    public static bool IsVoidZero(uint address) =>
+        address == 0xFF820B
+        || address is >= 0xFF8262 and <= 0xFF8263
+        || address is >= 0xFF8266 and <= 0xFF827F;
 
     /// <summary>
     /// The block's **read** nets, by the names study §3.5 reads off the drawings. Every one of these
@@ -130,10 +140,11 @@ public sealed partial class SystemControlUnit
         0xFF8001 => _memConfig,
 
         // the counter triple has no cell in the array: what the block holds at those three addresses
-        // is the video counter's own bytes, high/middle/low on the STE (#341)
-        0xFF8205 => (byte)((_videoAddress >> 16) & 0xFF),
-        0xFF8207 => (byte)((_videoAddress >> 8) & 0xFF),
-        0xFF8209 => (byte)(_videoAddress & 0xFF),
+        // is the video counter's own bytes, high/middle/low on the STE (#341). #391: all three are
+        // the same snapshot at the chip's clock (VideoAddressAt(Clock)).
+        0xFF8205 => (byte)((VideoAddressAt(Clock) >> 16) & 0xFF),
+        0xFF8207 => (byte)((VideoAddressAt(Clock) >> 8) & 0xFF),
+        0xFF8209 => (byte)(VideoAddressAt(Clock) & 0xFF),
 
         // the sound counter's triple is the same shape one page along: "the current value of the
         // sound address counter" (the memo), so the state at those addresses *is* the counter
@@ -150,7 +161,11 @@ public sealed partial class SystemControlUnit
     /// `_regs[i]` for everything would pass every digest and prove nothing (the wiring's defect, and
     /// the reason `check-scu-registers` exists).
     /// </summary>
-    public byte ReadRegister(uint address) => HasReadNet(address) ? HeldAt(address) : NoReadImage;
+    public byte ReadRegister(uint address) =>
+        IsVoidZero(address) ? (byte)0x00
+        : address == 0xFF820A ? (byte)(0xFC | HeldAt(address))
+        : HasReadNet(address) ? HeldAt(address)
+        : NoReadImage;
 
     /// <summary>
     /// A store's effect. `RCONFIG` keeps four bits — the design decodes the bank-size field and no
@@ -162,27 +177,34 @@ public sealed partial class SystemControlUnit
     /// </summary>
     public void WriteRegister(uint address, byte value, long instant)
     {
+        if (IsVoidZero(address))
+        {
+            return;   // STE void-zero location: the store is dropped, no state (#387)
+        }
+
         if (address == 0xFF8001)
         {
             _memConfig = (byte)(value & 0x0F);
             return;
         }
 
-        // The STE video counter is writable: a store changes the running address's byte in place
-        // (Hatari `Video_ScreenCounter_WriteByte`; EmuTOS / Steem agree #341). A0 is ignored by the
-        // word-wide fetch, so the counter stays even.
+        // The STE video counter is writable: a store replaces the addressed byte of the counter at
+        // this instant, masked to 22 bits and re-anchoring the line base (#391; Hatari
+        // Video_ScreenCounter_WriteByte, Steem mmu.cpp:760-775; EmuTOS / Steem agree #341).
         if (address is 0xFF8205 or 0xFF8207 or 0xFF8209)
         {
             int shift = address == 0xFF8205 ? 16 : address == 0xFF8207 ? 8 : 0;
-            _videoAddress = ((_videoAddress & ~(0xFFu << shift)) | ((uint)value << shift)) & ~1u;
+            WriteVideoCounter(shift, value, instant);
             return;
         }
 
         if (address is 0xFF8201 or 0xFF8203)
         {
             // On STE, writing the base's high or middle byte resets base-low `$FF820D` to zero
-            // (Hatari `Video_ScreenBase_WriteByte`; #341).
-            _regs[address - 0xFF8000] = value;
+            // (Hatari `Video_ScreenBase_WriteByte`; #341). #388: the high byte keeps six bits on
+            // a <= 4 MiB machine (Hatari `DMA_MaskAddressHigh()` `$3F`, m68000.c:958–975; Steem
+            // iow.cpp:955–980); the middle byte stays full.
+            _regs[address - 0xFF8000] = address == 0xFF8201 ? (byte)(value & 0x3F) : value;
             _regs[0x20D] = 0;
             return;
         }

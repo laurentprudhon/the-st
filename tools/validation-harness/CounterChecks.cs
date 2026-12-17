@@ -273,7 +273,7 @@ internal static class CounterChecks
 
     static void TheVideoRate()
     {
-        Console.WriteLine("the video counter's rate — one word per 500 ns cycle while the window is open");
+        Console.WriteLine("the video counter's rate — one word per 500 ns slot while DE is open (#391)");
 
         var bench = new Bench();
         bench.SetVideoBase(BaseHigh, BaseMid, BaseLow);
@@ -281,33 +281,46 @@ internal static class CounterChecks
         long line = SystemControlUnit.FirstActiveLine * SystemControlUnit.LineTicks;
         bench.RunTo(line);
 
-        uint atLineStart = bench.Scu.VideoAddress;
+        uint baseAddress = bench.Scu.VideoAddress;   // the reload base at the active line's start
+        long deOpen = line + SystemControlUnit.DeAssertOffset;
+        int slots = (GroupsPerLine * CyclesPerGroup);   // 80 words in colour: 160 bytes
 
-        // the first group lands with the window's opening, and each group is four words
-        bench.RunTo(line + SystemControlUnit.DeAssertOffset);
-        uint afterFirstGroup = bench.Scu.VideoAddress;
+        // the slot-edge convention: floor at each 16-tick boundary; before DE it is the reload base
+        Check(baseAddress == VideoBase
+              && bench.Scu.VideoAddressAt(deOpen - 1) == baseAddress
+              && bench.Scu.VideoAddressAt(deOpen) == baseAddress
+              && bench.Scu.VideoAddressAt(deOpen + (WindowTicks - 1)) == baseAddress
+              && bench.Scu.VideoAddressAt(deOpen + WindowTicks) == baseAddress + 2
+              && bench.Scu.VideoAddressAt(deOpen + (2 * WindowTicks)) == baseAddress + 4,
+            "the counter holds the reload base before DE and steps one word at each 16-tick slot edge",
+            $"base ${baseAddress:X6}; deOpen-1, deOpen, deOpen+15 = base; deOpen+16 = +2, deOpen+32 = +4 " +
+            $"(${bench.Scu.VideoAddressAt(deOpen + WindowTicks):X6}, ${bench.Scu.VideoAddressAt(deOpen + 2 * WindowTicks):X6})");
 
-        // and the twentieth group closes the window
-        long windowEnd = line + SystemControlUnit.DeAssertOffset + (long)(GroupsPerLine - 1) * CyclesPerGroup * WindowTicks;
-        bench.RunTo(windowEnd);
+        // event wakes: DE open, first group, window close — Clock snapshots the derived counter
+        bench.RunTo(deOpen);
+        Check(bench.Scu.VideoAddress == baseAddress,
+            "at DE's opening the counter is still the reload base — zero slots elapsed",
+            $"${bench.Scu.VideoAddress:X6} at DE (expected ${baseAddress:X6})");
+
+        bench.RunTo(deOpen + (CyclesPerGroup * WindowTicks));
+        Check(bench.Scu.VideoAddress == baseAddress + (CyclesPerGroup * 2),
+            "the first group's 64 ticks advance the counter four words — one per slot, no gap",
+            $"${baseAddress:X6} -> ${bench.Scu.VideoAddress:X6}, {CyclesPerGroup} words");
+
+        long windowTicks = (long)GroupsPerLine * CyclesPerGroup * WindowTicks;
+        bench.RunTo(deOpen + windowTicks);
         uint afterWindow = bench.Scu.VideoAddress;
 
-        long dry = (long)GroupsPerLine * CyclesPerGroup * WindowTicks;
+        Check(afterWindow - baseAddress == slots * 2,
+            $"the window is {GroupsPerLine} groups and {Program.Number(slots)} words — one a slot, {Program.Number(windowTicks)} ticks",
+            $"{Program.Number(afterWindow - baseAddress)} bytes in {Program.Number(windowTicks)} ticks: " +
+            $"{Program.Number(windowTicks / WindowTicks)} slots, {Program.Number(slots)} words");
 
-        Check(afterFirstGroup == atLineStart + (CyclesPerGroup * 2),
-            "the first group advances the counter four words — one per cycle",
-            $"${atLineStart:X6} → ${afterFirstGroup:X6}, {CyclesPerGroup} words");
-
-        Check(afterWindow - atLineStart == GroupsPerLine * CyclesPerGroup * 2,
-            $"the window is {GroupsPerLine} groups and {Program.Number(GroupsPerLine * CyclesPerGroup)} words — one a cycle, no gap",
-            $"{Program.Number(afterWindow - atLineStart)} bytes in {Program.Number(dry)} ticks: " +
-            $"{Program.Number(dry / WindowTicks)} cycles, {Program.Number(GroupsPerLine * CyclesPerGroup)} words");
-
-        // the address is reloaded at each line's start, so nothing here may move again before it
-        bench.RunTo(line + SystemControlUnit.LineTicks - 1);
-        Check(bench.Scu.VideoAddress == afterWindow,
+        // the address holds from DE's close to the end of the line
+        Check(bench.Scu.VideoAddressAt(line + SystemControlUnit.LineTicks - 1) == afterWindow,
             "and it holds from the window's close to the end of the line — the counter only steps inside the window",
-            $"${afterWindow:X6} at the close, ${bench.Scu.VideoAddress:X6} {SystemControlUnit.LineTicks - 1} ticks into the line");
+            $"${afterWindow:X6} at the close, ${bench.Scu.VideoAddressAt(line + SystemControlUnit.LineTicks - 1):X6} " +
+            $"{SystemControlUnit.LineTicks - 1} ticks into the line");
         Console.WriteLine();
     }
 
@@ -354,6 +367,22 @@ internal static class CounterChecks
             "the three counter stores compose into the running counter and read back through the triple",
             $"counter = ${bench.Scu.VideoAddress:X6}, reads $FF8205 = {bench.Scu.ReadRegister(0xFF8205):X2}, " +
             $"$FF8207 = {bench.Scu.ReadRegister(0xFF8207):X2}, $FF8209 = {bench.Scu.ReadRegister(0xFF8209):X2}");
+
+        // #391 — the 22-bit write mask and the re-anchored slots: writing $FF to the high byte keeps
+        // $3F, bit 0 clears, and the next 16-tick slot advances one word from the written value.
+        long lineStart3 = SystemControlUnit.LineTicks * (SystemControlUnit.FirstActiveLine + 3);
+        bench.RunTo(lineStart3);
+        long writeAt = lineStart3 + 100;
+        bench.Scu.WriteRegister(0xFF8205, 0xFF, writeAt);
+        bench.Scu.WriteRegister(0xFF8207, 0x34, writeAt);
+        bench.Scu.WriteRegister(0xFF8209, 0x57, writeAt);
+        uint written = 0x3F3456;
+        Check(bench.Scu.VideoAddressAt(writeAt) == written
+              && bench.Scu.VideoAddressAt(writeAt + WindowTicks) == written + 2
+              && bench.Scu.VideoAddressAt(writeAt + (2 * WindowTicks)) == written + 4,
+            "a counter write masks to 22 bits (high $3F, bit 0 clear) and re-anchors the slots that continue from it",
+            $"wrote $FF/$34/$57 at {writeAt}: ${bench.Scu.VideoAddressAt(writeAt):X6} (expected ${written:X6}), " +
+            $"+16 ticks ${bench.Scu.VideoAddressAt(writeAt + WindowTicks):X6}, +32 ticks ${bench.Scu.VideoAddressAt(writeAt + 2 * WindowTicks):X6}");
         Console.WriteLine();
     }
 

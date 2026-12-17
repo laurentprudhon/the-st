@@ -792,11 +792,12 @@ public sealed partial class SystemControlUnit : Chip
     {
         for (int word = 0; word < 4; word++)
         {
-            // the four words are the counter's own steps: one per 500 ns cycle while the window is
-            // open, so the address and the fill are one number and not two arithmetic paths
-            ushort value = ReadVideoMemory(_videoAddress);
+            // #391 — the group's four words are its own slots in the line's fetch stride, derived
+            // from the line base; the counter is the same arithmetic at a read instant, never a
+            // second field advanced here.
+            uint address = (_lineBase + (uint)(2 * ((4 * _groupIndex) + word))) & 0xFFFFFF;
+            ushort value = ReadVideoMemory(address);
             Write(instant, Wires.Md, 0xFFFF, value);
-            AdvanceVideo();
         }
 
         Write(instant, Wires.Group, 0xFFFF, (ushort)(_groupIndex | (_line << 8)));
@@ -805,21 +806,16 @@ public sealed partial class SystemControlUnit : Chip
     }
 
     /// <summary>
-    /// The line-to-line address step, in bytes. In high res it is the mode's own 80 bytes (40 words a
-    /// line); in colour it is the `$FF820F` line width, whose three values are this model's STE
-    /// reading of the register and whose default 0 is the 160 bytes an ST line fetches — the colour
-    /// path is left exactly as #130 measured it, and mono does not consult a register an ST does not
-    /// have.
+    /// The line-to-line address step, in bytes (#390): the normal line's fetch width — 80 bytes in
+    /// the mono raster (40 words), 160 in colour low/medium (80 words) — plus `$FF820F`'s count of
+    /// extra words skipped, one word (2 bytes) each. `$FF820F` is a word offset, never a mode code:
+    /// values 3..255 are ordinary word counts (Hatari `pVideoRaster += LineWidth * 2`,
+    /// video.c:3810-3854,4238-4245; Steem `vc += LINEWID * 2`, mmu.cpp:640-665; archive
+    /// ste-hardware-overview.md 6.5). Only the line-to-line fetch stride; raster timing and the
+    /// display window are untouched.
     /// </summary>
-    int LineWidthBytes() => _machine.Video.Raster == VideoRaster.Mono
-        ? MonoLineBytes
-        : _regs[0x20F] switch
-        {
-            0 => 160,   // 80 words: low res
-            1 => 320,   // 160 words: medium
-            2 => 640,   // 320 words: mono
-            _ => 160,
-        };
+    int LineWidthBytes() =>
+        (_machine.Video.Raster == VideoRaster.Mono ? MonoLineBytes : LineBytes) + (2 * _regs[0x20F]);
 
     /// <summary>
     /// One fetched word: the address the ten muxes put on `MAD` (the video counter, `VA`), read from
@@ -910,10 +906,10 @@ public sealed partial class SystemControlUnit : Chip
     //
     // RESIDUAL DIVERGENCES (#348, tools/validation-harness/io-widths-divergences.tsv) — the model
     // laws below stand without being silicon measurements; the sites carry the rationale:
-    //   D2  $FF820A read-back (stored byte; oracles force unused bits high)
-    //   D3  idle/void no-read-net family, and $FF8262/63 latched vs Hatari void
     //   D6  odd PSG/ACIA aliases and $FF8900's byte-as-SCNTL convenience
     //   D8  $FF9000, port-block gaps, $FFFA30 mirror and the absent RTC range
+    // (#387 retired D3 — the STE void-zero video locations read $00 and ignore stores; #388
+    //  retired D2 — $FF820A reads $FC | stored and $FF8201 masks to six bits.)
 
     void PerformBusCycle(long instant)
     {
@@ -1493,8 +1489,45 @@ public sealed partial class SystemControlUnit : Chip
     {
         int index = (int)(address - 0xFF8000);
 
+        // #387 — the two forbidden video gaps fault every access, read and write. Both oracles
+        // agree: Hatari STE has no ioMemTabSTE entry there (ioMemTabSTE.c:102-103,118-124,
+        // default bus-error region ioMem.c:117-134) and Steem returns BERR for $10-$3F and
+        // ad_byte > $7E (ior.cpp:286-288,296-298). A word cycle at an even address in a gap has
+        // both bytes in the gap and faults too; the word block below stays valid at $FF820E.
+        if ((address >= 0xFF8210 && address <= 0xFF823F)
+            || (address >= 0xFF8280 && address <= 0xFF82FF))
+        {
+            faulted = true;
+            return;
+        }
+
+        // #387 — STE void-zero locations ($FF820B, $FF8262/63, $FF8266-$FF827F): read $00 and
+        // ignore stores. Intercepted ahead of the palette/Shifter/word-block branches; a word
+        // access is void only when both its bytes are (the $FF820A/$FF820B pair composes the
+        // stored sync byte with a zero low byte, so it stays in the word block).
+        if (IsVoidZero(address) && (size == 0 || IsVoidZero(address + 1)))
+        {
+            if (!isWrite)
+            {
+                data = 0x0000;
+            }
+
+            return;
+        }
+
         if (address >= 0xFF8240 && address <= 0xFF825F)
         {
+            // #388 — a byte load takes the lane the CPU asked for: even = high half, odd = low
+            // half, normalised to the low-lane byte the 68000 model carries (Hatari video.c:
+            // 5479-5500 + IoMem_bget; Steem ior.cpp:90-130,1094 io_read_b). Word loads answer
+            // the full word and byte writes keep the 16-bit duplication below.
+            if (size == 0 && !isWrite)
+            {
+                ushort answer = _machine.Video.RegisterPalette(instant, (int)((address - 0xFF8240) >> 1), 0, false);
+                data = (address & 1) == 0 ? (ushort)((answer >> 8) & 0xFF) : (ushort)(answer & 0xFF);
+                return;
+            }
+
             // a byte write reaches a 16-bit register: the 68000 puts the byte on both halves of the
             // bus and the palette's latch takes the word, so `move.b #7,$FF8240` reads back
             // `$0707` (design/video.md §4, S2). The size lives here and only here — Video is handed
@@ -1513,8 +1546,8 @@ public sealed partial class SystemControlUnit : Chip
         // reaches BOTH byte lanes (the oracles' per-byte decomposition), not one of them.
         if (size != 0 && address >= 0xFF8000 && address < 0xFF8240)
         {
-            byte high = LaneByte(address, isWrite, (byte)(writeValue >> 8));
-            byte low = LaneByte(address + 1, isWrite, (byte)writeValue);
+            byte high = LaneByte(instant, address, isWrite, (byte)(writeValue >> 8));
+            byte low = LaneByte(instant, address + 1, isWrite, (byte)writeValue);
             data = isWrite ? (ushort)0 : (ushort)((high << 8) | low);
             return;
         }
@@ -1524,12 +1557,9 @@ public sealed partial class SystemControlUnit : Chip
             if (size == 0)
             {
                 // #350 decision 4: Video stores the full latched byte but masks the read-back of
-                // the mode pair ($FF8260/61) to bits 0–1; the scroll pair ($FF8264/65) still reads
-                // back as written. $FF820A keeps its stored read-back (unused bits low; oracles
-                // force them high — D2). D3 — $FF8262/$FF8263 have no confirmed function (the
-                // partition audit marks $FF8263 one uncertain line in Hatari's scroll path); the
-                // Shifter's register array keeps them as latches while Hatari STE voids them. Both
-                // are named divergences, not ruled here.
+                // the mode pair ($FF8260/61) to bits 0–1; #389: $FF8264 keeps its raw byte cell
+                // and $FF8265 reads the shared effective HSCROLL value. ($FF8262/63 are
+                // intercepted above as STE void-zero locations, #387.)
                 data = _machine.Video.RegisterShifter(index, (ushort)(writeValue & 0xFF), isWrite);
             }
             else
@@ -1580,11 +1610,10 @@ public sealed partial class SystemControlUnit : Chip
             case 0xFF8207:
             case 0xFF8209:
             case 0xFF820A:
-                // D2 — the sync selector reads back the stored byte. The die study draws the
-                // SYNCSEL latch and its read net (sheet 29, study §5.6) with no pull-up evidence on
-                // unused bits 2-7; Hatari/Steem OR bits 2-7 high as an implementation convention.
-                // The 2026-11-21 ruling stores bit 0 and ignores interlace/genlock (design/video.md),
-                // and #350 decision 4 masked only the Shifter mode pair. Named divergence, not a probe.
+                // #388 — the sync selector stores the byte but every read answers $FC | stored
+                // (bits 2–7 forced high; Hatari Video_Sync_ReadByte video.c:5268-5276, Steem
+                // ior.cpp:240-250,332-350). The 2026-11-21 ruling stores bit 0 and ignores
+                // interlace/genlock (design/video.md).
             case 0xFF820D:
             case 0xFF820F:
             {
@@ -1771,11 +1800,11 @@ public sealed partial class SystemControlUnit : Chip
     /// drives there); a load of an address with no read net leaves the idle image. A word cycle
     /// asserts both strobes and the 68000 has no `A0`, so both lanes are reached at once.
     /// </summary>
-    byte LaneByte(uint address, bool isWrite, byte written)
+    byte LaneByte(long instant, uint address, bool isWrite, byte written)
     {
         if (isWrite)
         {
-            WriteRegister(address, written);
+            WriteRegister(address, written, instant);
             if (address is 0xFF8001 or 0xFF8201 or 0xFF8203 or 0xFF8205 or 0xFF820A or 0xFF820D or 0xFF820F)
             {
                 RegisterWrites++;
@@ -1830,7 +1859,7 @@ public sealed partial class SystemControlUnit : Chip
         _vbl = false;
         _hbl = false;
         _hblReleaseAt = -1;
-        _videoAddress = 0;
+        _lineBase = 0;
         _soundAddress = 0;
         _soundFrameBase = 0;
         _soundFrameTop = 0;

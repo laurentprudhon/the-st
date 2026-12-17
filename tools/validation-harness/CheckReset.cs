@@ -351,8 +351,8 @@ internal static class ResetChecks
         sync.Run(2_048);
         byte syncAfter = sync.Machine.SystemControlUnit.ReadRegister(0xFF820A);
 
-        Check(syncAfter == 0x00,
-            "the System Control Unit's `/RESET` clears `SYNCSEL` — `$FF820A` written $02 by the guest reads $00 after",
+        Check(syncAfter == 0xFC,
+            "the System Control Unit's `/RESET` clears `SYNCSEL` — `$FF820A` written $02 by the guest reads $FC after (stored $00, bits 2–7 forced high; #388)",
             $"${syncAfter:X2} at 2048");
 
         var syncInside = new CodeBench(0x4E70, 0x4E72, 0x2700);
@@ -361,8 +361,8 @@ internal static class ResetChecks
         syncInside.Run(2_048);
         byte syncKept = syncInside.Machine.SystemControlUnit.ReadRegister(0xFF820A);
 
-        Check(syncKept == 0x02,
-            "a `SYNCSEL` write inside the hold survives the release — the latch is transparent while the line is low",
+        Check(syncKept == 0xFE,
+            "a `SYNCSEL` write inside the hold survives the release — the latch is transparent while the line is low (stored $02 reads $FE; #388)",
             $"written at {asserted + 100}, read ${syncKept:X2} at 2048");
 
         // (l) and the Shifter's mode register is **not** cleared: the part has no reset pin at all, so
@@ -392,7 +392,7 @@ internal static class ResetChecks
         Check(none.Machine.Timers.Resets == 0 && none.Machine.Sound.Resets == 0
               && none.Machine.Timers.Register(0x17, 0, isWrite: false, instant: 2_000) == 0x2E
               && none.Machine.Sound.Psg(0) == 0x0F
-              && none.Machine.SystemControlUnit.ReadRegister(0xFF820A) == 0x02
+              && none.Machine.SystemControlUnit.ReadRegister(0xFF820A) == 0xFE
               && none.Machine.Video.Raster == VideoRaster.Mono
               && none.Machine.Disk.Fdc.Resets == 0 && none.Machine.Disk.Fdc.TrackRegister == 42
               && none.Machine.Disk.Mode == 0x0090,

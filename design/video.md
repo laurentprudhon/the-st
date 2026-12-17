@@ -199,7 +199,14 @@ visible    = cycles 28…448 = 420 cycles = 1 680 ticks = 52.5 µs
 | `$FF8240–$FF825F` | Video | 16 words, **4 bits per channel**, R at 11–8, G at 7–4, B at 3–0. Atari's own wording: *"the least significant bit is added above the old most significant bit"* — the RTL's `0321` rotation (`gstshifter.v:236-237,257-263`) is that serial order. The value applies **from the next emitted pixel** — modelled since #185: each pixel samples the latches at its own instant (§3's correction of 2026-12-08). Since #350 decision 5, storage and read-back are masked to 12 bits (`$0FFF`; a byte write still duplicates to both halves first, so `$07` → `$0707` and `$A5A5` reads `$05A5`) |
 | `$FF8260` | **both** | one write, two latches: the System Control Unit's timing mode (`mde1`/`mde0`) and Video's plane mode (`shmode`); the full byte is stored, but since #350 decision 4 the read-back is masked to bits 0–1 (`& 0x03`) |
 | `$FF8261` | Video | plane mode only — the documented trick that lets software make the two disagree; storage full, read-back masked to bits 0–1 since #350 decision 4 |
-| `$FF8264` / `$FF8265` | Video | the pixel offset, 0–15. `$FF8265` also asks for the prefetch group (a **System Control Unit** count rule, §6) |
+| `$FF8264` / `$FF8265` | Video | one shared HSCROLL value, 0–15 (`value & 0x0F`, written by either address; #389). `$FF8264`'s own byte cell reads back raw; `$FF8265` reads the effective masked value, and a word read composes the cell above the effective value (`$0303`). `$FF8265`'s last write also asks for the prefetch group (a **System Control Unit** count rule, §6) |
+
+**The video address counter (`$FF8205/07/09`, #391).** Read and write as the line-phase arithmetic:
+the line base is `VideoBase + offsetLines * LineWidthBytes()` (`$FF820F` additive word stride, #390) and
+the counter steps one word (2 bytes) per 500 ns slot (16 ticks) while `DE` is open, floor at the slot
+edge, clamped to the line's slots (80 words colour, 40 mono). Reads answer `VideoAddressAt(Clock)`;
+writes mask to 22 bits (`& 0x3FFFFE`) and re-anchor the line base. `DeliverGroup` fetches from the same
+base and group index and never advances a counter field. Full law: `design/system-control-unit.md` §9.
 
 **Every one of these writes is `Write`, never `WriteAndWait`.** With no per-pixel record the palette has
 no reader inside the machine: its only consumer writes pixels at instants strictly later than the
@@ -221,8 +228,11 @@ them adds a data-bus-lane dependency and a "stopped" state that nothing in the s
 > declared approximate. The video counter's read-only pair `$FF8207`/`$FF8209` (`ioMemTabST.c:49–50`,
 > `ioMemTabSTE.c:94–96`) is also routed through the SCU bus switch now; it had a chip read net but no bus
 > case, so only the bus answered the idle image. `$FF820A`'s word write uses the high byte and a word
-> read composes `$A5FF` (low lane `$FF`), while its read-back OR of unused bits 2–7 (`Video_Sync_ReadByte`,
-> `hatari/src/video.c:5270`) remains a named divergence. Mapped in design/system-control-unit.md §18.
+> read composes the sync byte above the void `$FF820B` low byte (`$00`, #387). **#388 (2026-12-16):** the
+> sync read-back ORs unused bits 2–7 high (`$FC | stored`, Hatari `Video_Sync_ReadByte`,
+> `hatari/src/video.c:5270`; Steem `ior.cpp:240-250,332-350`), so `$FF820A=$02` reads `$FE` and the word
+> `$FF820A` reads `$FE00`; the video base high byte `$FF8201` stores six bits (`& $3F`, Hatari
+> `DMA_MaskAddressHigh()`; Steem `iow.cpp:955–980`). Mapped in design/system-control-unit.md §18.
 
 > **Decisions 4 and 5 — 2026-12-15 (#350).** The owner ruled the two remaining Video width/lane
 > questions on the recommended choices:
@@ -230,10 +240,16 @@ them adds a data-bus-lane dependency and a "stopped" state that nothing in the s
 >   masks to bits 0–1 (`& 0x03`): Hatari STE `Video_Res_ReadByte` does the same
 >   (`hatari/src/video.c:5310–5327`), and only bits 1–0 select `Raster`/`Mode`; a word read composes
 >   both masked lanes (`$FF` in `8260`/`$FE` in `8261` reads `$0302`). The scroll pair `$FF8264/65`
->   is unchanged. **Uncertainty kept:** the latch may be narrower than the stored byte on silicon
->   (not probed), and **not ruled**: `$FF820A`'s unused read bits 2–7 still return stored low where
->   the oracles force high, and `$FF8262/63` remain modelled latches where Hatari STE voids them —
->   both remain named divergences.
+>   was unchanged at #350; **#389 (2026-12-16)** made it one shared HSCROLL latch (`value & 0x0F`
+>   written by either address, `$FF8264` raw cell / `$FF8265` effective readback; Hatari
+>   `Video_HorScroll_Write`/`Read_8264`/`Read_8265`, video.c:5342-5348,5842-5848,5870-5950; Steem
+>   `shifter.cpp:465-485` has the same shared low nibble, with its word-addressed even-byte-zero read
+>   kept as an oracle split). **Uncertainty kept:** the latch may be narrower than the stored byte on silicon
+>   (not probed), and **not ruled at #350**: `$FF820A`'s unused read bits 2–7 still returned stored low
+>   where the oracles force high, and `$FF8262/63` remained modelled latches where Hatari STE voids
+>   them. **#387 (2026-12-16)** made `$FF820B`, `$FF8262/63` and `$FF8266–7F` void-zero locations
+>   (read `$00`, stores ignored, no stored state); **#388 (2026-12-16)** forces `$FF820A`'s bits 2–7
+>   high on read (`$FC | stored`) and masks `$FF8201` to six bits.
 > - **Decision 5 (palette read-back).** The 1040STE palette is 12 bits; `RegisterPalette` now masks
 >   storage, journal and read-back to `$0FFF` after the SCU's byte duplication (`$07` → `$0707`,
 >   `$A5A5` → `$05A5`, byte `$FF` → `$0FFF`). Hatari masks STE writes/reads to `$FFF`
@@ -361,13 +377,17 @@ Three things carry the name, and they belong to two chips:
 
 | Register | Chip | Effect on Video | Effect on System Control Unit |
 |---|---|---|---|
-| `$FF820F` `LINEWIDTH` | The System Control Unit | none | the line-to-line address step |
-| `$FF8265` (prefetch) | Video (the offset) / System Control Unit (the count) | offsets the shift by 0–15 px | **one extra group per line** while non-zero: 21 deliveries/line, 4 200/frame |
-| `$FF8264` (no prefetch) | Video | offsets the shift by 0–15 px | none; the display starts 16 px late and ends 16 px short — the counter's unloaded words produce it |
+| `$FF820F` `LINEWIDTH` | The System Control Unit | none | the line-to-line address step: extra **words** added to the normal line fetch — stride = base (160 colour, 80 mono) + 2 × value (#390; values 3..255 are ordinary word counts) |
+| `$FF8265` (prefetch) | Video (the offset) / System Control Unit (the count) | offsets the shift by 0–15 px | **one extra group per line** while its last write's low nibble is non-zero: 21 deliveries/line, 4 200/frame |
+| `$FF8264` (no prefetch) | Video | offsets the shift by 0–15 px (the same shared HSCROLL value; a write here does not clear the prefetch flag) | none; with the prefetch off the display starts 16 px late and ends 16 px short — the counter's unloaded words produce it |
 
-- Video models **one** `pixel_offset` (0–15) and applies it when shifting out.
-- The prefetch is **the System Control Unit's count**, not Video's work: `$FF8265 ≠ 0` ⇒ one more group per line. G5's
-  **4 000/frame stays exact** because GEM does not scroll.
+- Video models **one** shared `HSCROLL` value (0–15, #389) and applies it when shifting out: a write
+  to either `$FF8264` or `$FF8265` stores `value & 0x0F`; `$FF8264` also keeps its own byte cell
+  for readback, `$FF8265` reads the effective value (Hatari's split; Steem's word-addressed lane
+  stays an oracle split).
+- The prefetch is **the System Control Unit's count**, not Video's work: the last `$FF8265` write's
+  low nibble being non-zero ⇒ one more group per line. G5's **4 000/frame stays exact** because GEM
+  does not scroll.
 - The three counter effects are **modelled** (Option B), not approximated: they are pixels in the
   screen, which is exactly what makes the screen worth committing.
 
@@ -590,6 +610,11 @@ states it.
 > `tools/validation-harness/video-oracle-scenarios.tsv:7,8,11,12,14` on the suite branch `video-oracle-suite`
 > (commit `6871c31`, cherry-picked clean on `origin/main` for the measurement); `scn.reset.regs` (`:10`) is
 > `ours-right` and stays so. Tickets are cut only after the rulings in §R6.
+>
+> **Amended — 2026-12-16, #387–#391 landed:** the suite now reads 8 divergences (the 30 `oracles-right`
+> rows are fixed); `$FF820A`'s readback forces bits 2–7 high (`$FC | stored`, #388), so `scn.reset.regs`'s
+> `ours` is `820A=FC 8260=02 8265=01` (still `ours-right`), and D2/D3 are retired (registry: D6/D8). The
+> `820A=00` values below name the **stored** SYNCSEL cell; its readback is `$FC` when clear.
 
 ### R1. The shape — a closed table, two latches, one immutable plan per line
 
@@ -692,12 +717,13 @@ has not been captured; the plan of a line already begun never changes.**
 - **Readback stays #350 decision 4's cells**: `$FF8260`/`$FF8261` answer their own stored byte masked `& 0x03`
   (word read `$0302`), while `Mode` and the paint read the single plane latch — R6 Q4.
 - `/RESET` (the asserting edge, `ApplyReset`, `SystemControlUnit.cs:460`) clears the `$FF820A` cell as today **and**
-  `_timingMode` → 0. Video is untouched, so `scn.reset.regs` stays `820A=00 8260=02 8265=01` (`ours-right`).
+  `_timingMode` → 0. Video is untouched, so `scn.reset.regs` stays `820A=FC 8260=02 8265=01` (`ours-right`;
+  stored SYNCSEL cell `00` reads back `$FC` after #388).
 - **After `/RESET`, which raster?** Register-true: `$FF820A` cleared to `00` (bit 1 = 0 = 60 Hz) selects
   `Colour60` → **263 lines × 2032 ticks**, colour timing, plane latch still `2`. The suite row `scn.reset.timing`
   records both oracles at 313, but Steem's reset sets `FREQ_IDX_60` (`reset.cpp:281-296`) and Hatari's
   `Video_Reset_Glue` pokes `IoMem` without running its state machine (`video.c:907-922`) — R6 Q1. Recommend 263;
-  a PAL default would leave `820A=00` reading as 60 Hz while the raster runs 50 Hz.
+  a PAL default would leave the stored `820A` cell at `00` (readback `$FC`, bit 1 clear) while the raster runs 50 Hz.
 - **Value 3**: timing decodes bit 1 → `HiRes71` (in slice B; `scn.mode3.raster`). The Shifter's stopped state
   (clock mux off; Troed's 4-pixel hardscroll) stays **declared deferred** (R6 Q5): plane latch stores 3, `Mode`
   answers Low as today.
@@ -751,10 +777,10 @@ shape at a field's last line for `$FF820A`, and inside a mono line for `$FF8261`
 
 ### R7. What does not move
 
-- `scn.reset.regs` stays `ours-right` (`820A=00 8260=02 8265=01`).
+- `scn.reset.regs` stays `ours-right` (`820A=FC 8260=02 8265=01` after #388; stored SYNCSEL `00`).
 - The 30 fixed rows (#387–#391) and the oracle-split rows are unchanged; the five rows move only with their slice.
-- `design/system-control-unit.md` §15/§18/§19 and `io-widths-divergences.tsv` D2/D3 are not touched; `$FF820A`
-  readback bits 2–7 and `$FF8262/63` stay as ruled.
+- #387/#388 retired D2/D3 (`$FF820A` reads `$FC | stored`; `$FF8262/63` are void-zero, `io-widths-divergences.tsv`
+  now records D6/D8); `design/system-control-unit.md` §18/§19 were amended by those tickets.
 - No bless, no `EXPECT_DIGEST`/`EXPECT_STREAM` edit, no TSV `ours` edit in this session.
 
 ### R8. Deferred, with the owner
