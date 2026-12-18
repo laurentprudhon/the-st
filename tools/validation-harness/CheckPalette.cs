@@ -35,6 +35,9 @@ internal static class PaletteChecks
     /// <summary>One raster frame: 313 lines of 2 048 ticks — the picture's grid.</summary>
     const long RasterFrame = Video.FrameTicks;
 
+    /// <summary>First face row that shows field line <paramref name="line"/> (313 lines over 758 rows, design §6.3).</summary>
+    static int FaceRow(int line) => (int)Math.Ceiling((line * 758.0 / 313.0) - 0.5);
+
     /// <summary>The window's picture: 320 low-res pixels, each written twice across.</summary>
     const int WindowPixels = 320;
 
@@ -51,17 +54,18 @@ internal static class PaletteChecks
     const ushort RedWord = 0x0700;
 
     /// <summary>
-    /// The bus row's counted delay: `dbra` is 10 clocks and the CPU's clock is a quarter of the
-    /// machine's tick, so ~19 000 of them carry the store past the top of the second raster frame.
+    /// The bus row's counted delay (#408 re-base, measured on this machine: a `dbra` iteration is
+    /// 16 clocks = 64 ticks, the program's fixed cost 936 ticks): 12 665 iterations put the store at
+    /// tick 811 496 — the second raster frame, line 83, 66 px in (2 px into chunk 4). The window
+    /// opens at line 63, tick 224.
     /// </summary>
-    const int BusDelay = 12_851;
+    const int BusDelay = 12_665;
 
     /// <summary>
-    /// One `nop` after the loop, worth 8 pixels on this machine's own clock: the loop's step is a whole
-    /// chunk (16 clocks), so the count alone can only ever land the store on a chunk's first pixel —
-    /// the instruction after it is what puts the store 4 px inside the next one.
+    /// A `nop` after the loop shifts the store 4 px; the count chosen lands 12 px into a chunk, so
+    /// none is needed.
     /// </summary>
-    const int BusNops = 1;
+    const int BusNops = 0;
 
     /// <summary>A Spectrum 512 picture's height: 320 × 199, the line below it blank.</summary>
     const int ClassLines = 199;
@@ -99,7 +103,7 @@ internal static class PaletteChecks
     {
         Console.WriteLine("A write at pixel 4 of a chunk — 4 px of the old colour, then 12 of the new");
 
-        const int line = 60;
+        const int line = SystemControlUnit.FirstActiveLine + 60;   // #408: the window starts at line 63
         const int group = 12;
         const int offset = 4;
 
@@ -123,13 +127,16 @@ internal static class PaletteChecks
             "the picture handed out is the frame this row painted into",
             $"FrameFirstTick = {machine.Video.FrameFirstTick} (expected {RasterFrame})");
 
-        Check(machine.Video.PaletteWritesReplayed > 0,
-            "the paint replayed the store from the chip's own journal — not from a latch read",
-            $"{machine.Video.PaletteWritesReplayed} write(s) replayed in the run");
+        // #408 re-base: design §5 — the palette journal and the pending-group hold are gone; the
+        // emission reads the latch at the pixel's own tick, so a mid-chunk store lands where its
+        // instant falls, with nothing replayed and nothing dropped
+        Check(machine.Video.PaletteWritesReplayed == 0 && machine.Video.PaletteWritesDropped == 0,
+            "no palette journal and no pending hold — the emission reads the latch at the pixel's own tick",
+            $"{machine.Video.PaletteWritesReplayed} write(s) replayed, {machine.Video.PaletteWritesDropped} dropped in the run");
 
         int before = (group * 16) + offset;
         int displayRow = line - SystemControlUnit.FirstActiveLine;
-        int rowAt = (SystemControlUnit.FirstActiveLine + displayRow) * Video.ColourColumns;
+        int rowAt = FaceRow(line) * Video.ColourColumns;
         ushort pale = Pixel(PaleWord);
         ushort red = Pixel(RedWord);
 
@@ -186,7 +193,7 @@ internal static class PaletteChecks
         for (int row = 0; row < SystemControlUnit.ActiveLines; row++)
         {
             ushort expected = row <= displayRow ? pale : red;
-            int observed = frame[((SystemControlUnit.FirstActiveLine + row) * Video.ColourColumns) + Video.LeftBorderColumns];
+            int observed = frame[(FaceRow(SystemControlUnit.FirstActiveLine + row) * Video.ColourColumns) + Video.LeftBorderColumns];
 
             if (observed != expected)
             {
@@ -240,7 +247,7 @@ internal static class PaletteChecks
 
         for (int row = 0; row < SystemControlUnit.ActiveLines; row++)
         {
-            int at = (SystemControlUnit.FirstActiveLine + row) * Video.ColourColumns;
+            int at = FaceRow(SystemControlUnit.FirstActiveLine + row) * Video.ColourColumns;
             ushort previous = frame[at + Video.LeftBorderColumns];
 
             for (int pixel = 1; pixel < WindowPixels; pixel++)
@@ -283,7 +290,7 @@ internal static class PaletteChecks
 
         for (int row = 0; row < SystemControlUnit.ActiveLines && splitRow >= 0; row++)
         {
-            int at = (SystemControlUnit.FirstActiveLine + row) * Video.ColourColumns;
+            int at = FaceRow(SystemControlUnit.FirstActiveLine + row) * Video.ColourColumns;
 
             for (int pixel = 0; pixel < WindowPixels; pixel++)
             {
@@ -354,7 +361,7 @@ internal static class PaletteChecks
 
         for (int row = 0; row < ClassLines; row++)
         {
-            int at = (SystemControlUnit.FirstActiveLine + row) * Video.ColourColumns;
+            int at = FaceRow(SystemControlUnit.FirstActiveLine + row) * Video.ColourColumns;
 
             for (int pixel = 0; pixel < WindowPixels; pixel++)
             {
@@ -388,7 +395,7 @@ internal static class PaletteChecks
 
         // the run lengths, so a picture that is right by accident of a uniform value says so
         int runs = 1;
-        int firstAt = (SystemControlUnit.FirstActiveLine * Video.ColourColumns) + Video.LeftBorderColumns;
+        int firstAt = (FaceRow(SystemControlUnit.FirstActiveLine) * Video.ColourColumns) + Video.LeftBorderColumns;
         ushort previous = frame[firstAt];
 
         for (int pixel = 1; pixel < WindowPixels; pixel++)
@@ -459,7 +466,7 @@ internal static class PaletteChecks
 
         for (int row = 0; row < picture.Height; row++)
         {
-            int at = (SystemControlUnit.FirstActiveLine + row) * Video.ColourColumns;
+            int at = FaceRow(SystemControlUnit.FirstActiveLine + row) * Video.ColourColumns;
 
             for (int pixel = 0; pixel < picture.Width; pixel++)
             {

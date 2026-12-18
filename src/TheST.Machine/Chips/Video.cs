@@ -294,6 +294,19 @@ public sealed class Video : Chip
         _lineStartTick = start;
         _lineTicks = (int)ticks;
         _emitShift = ticks == SystemControlUnit.HiResLineTicks ? 48 : 0;
+
+        // the pixel counter's phase belongs to the line: a wrap must fall on the line's first
+        // group instant (the 16-tick word cadence's first fold — tick 64 in high res, 224 on a
+        // 2 048-tick line, 208 on a 2 032-tick one). A mode change mid-line leaves the counter on
+        // the old clock's phase; the next line's adopt re-phases it (design §5: the law runs
+        // inside the timing machine's window and line length).
+        int pt = PixelTicks(Mode);
+        long firstGroup = ticks == SystemControlUnit.MonoLineTicks ? 64
+            : ticks >= SystemControlUnit.LineTicks ? SystemControlUnit.DeAssertOffset
+            : SystemControlUnit.DeAssertOffset - 16;
+        long k = (_nextPixelTick <= start + firstGroup ? (start + firstGroup - _nextPixelTick) : (start + firstGroup - _nextPixelTick)) / pt;
+        int km = (int)(((k % 16) + 16) % 16);
+        _pixelCounter = ((15 - km) % 16 + 16) % 16;
     }
 
     // ---- the DE level from the wire log -------------------------------------------------------
@@ -629,7 +642,7 @@ public sealed class Video : Chip
 
         if (first < 0)
         {
-            AdvancePixelClockBefore(g + 1);
+            AdvancePixelClockBefore(g);
             return;   // the fold's words are gone from the ring: nothing to load
         }
 
@@ -648,7 +661,10 @@ public sealed class Video : Chip
             }
         }
 
-        AdvancePixelClockBefore(g + 1);
+        // The pixel at the group's own tick is not emitted here but when the clock moves past it
+        // (`g`, not `g + 1`): a register store landing on that instant (a palette write at a pixel
+        // boundary) must be seen by the pixel at its own tick (design §5).
+        AdvancePixelClockBefore(g);
         GroupsProcessed++;
     }
 

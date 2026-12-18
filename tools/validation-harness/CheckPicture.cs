@@ -66,6 +66,21 @@ internal static class PictureChecks
     }
 
     // =========================================================================================
+    // The tube face's grid (design §6.3): the face is the tube's rectangle, the field's lines are
+    // stretched over its height (vertical is time within the field), and a face column is the
+    // tick at its centre in the tube's own reference sweep (colour 2 ticks a column, mono 1).
+    // =========================================================================================
+    /// <summary>First face row that shows field line <paramref name="line"/> (313 lines over 758 rows).</summary>
+    static int ColourFaceRowOfLine(int line) => (int)Math.Ceiling((line * 758.0 / 313.0) - 0.5);
+
+    /// <summary>The field line a colour face row shows: the swept line holding the row's centre time.</summary>
+    static int ColourLineOfFaceRow(int y) => ((2 * y) + 1) * 313 / (2 * 758);
+
+    static int MonoFaceRowOfLine(int line) => (int)Math.Ceiling((line * 555.0 / 501.0) - 0.5);
+
+    static int MonoLineOfFaceRow(int y) => ((2 * y) + 1) * 501 / (2 * 555);
+
+    // =========================================================================================
     // The row: a pattern in RAM, the Shifter pointed at it, and every window column compared to
     // the bit it comes from.
     // =========================================================================================
@@ -99,14 +114,23 @@ internal static class PictureChecks
         ushort firstExpected = 0, firstObserved = 0;
         int doubled = 0;
 
-        for (int row = 0; row < SystemControlUnit.ActiveLines; row++)
+        // #408 re-base: every face row that shows a field line inside the window — the field's
+        // lines repeat over the face's height (758 rows for 313 lines), so the comparison walks
+        // the face, not the line table
+        for (int y = 0; y < Video.ColourRows; y++)
         {
+            int row = ColourLineOfFaceRow(y) - SystemControlUnit.FirstActiveLine;
+            if (row < 0 || row >= SystemControlUnit.ActiveLines)
+            {
+                continue;
+            }
+
             for (int pixel = 0; pixel < 320; pixel++)
             {
                 int colour = PatternColour(row, pixel);
                 ushort expected = Pixel(colour);
                 int column = Video.LeftBorderColumns + (pixel * 2);
-                int at = ((SystemControlUnit.FirstActiveLine + row) * Video.ColourColumns) + column;
+                int at = (y * Video.ColourColumns) + column;
                 ushort observed = frame[at];
 
                 compared++;
@@ -134,10 +158,50 @@ internal static class PictureChecks
         Check(wrong == 0,
             "every window pixel of the committed picture is the RAM bit it comes from",
             wrong == 0
-                ? $"{Program.Number(compared)} pixels compared: 200 rows × 320, plane order and all"
+                ? $"{Program.Number(compared)} pixels compared: every face row of 200 lines × 320, plane order and all"
                 : $"{Program.Number(wrong)} of {Program.Number(compared)} differ — first at row {firstRow}, "
                   + $"pixel {firstPixel}: ${firstObserved:X4} where ${firstExpected:X4} is the rotation of "
                   + $"palette[{PatternColour(firstRow, firstPixel)}]");
+
+        // the border: every face cell outside the window — the top and bottom blanking (lines outside
+        // 63..262) and the two stretches either side (columns 0..111 and 752..1023) — is palette 0
+        int borderWords = 0;
+        int stray = 0;
+        int strayAt = -1;
+        ushort strayWord = 0;
+
+        for (int y = 0; y < Video.ColourRows; y++)
+        {
+            int row = ColourLineOfFaceRow(y) - SystemControlUnit.FirstActiveLine;
+            bool active = row >= 0 && row < SystemControlUnit.ActiveLines;
+
+            for (int column = 0; column < Video.ColourColumns; column++)
+            {
+                if (active && column >= Video.LeftBorderColumns
+                    && column < Video.LeftBorderColumns + 640)
+                {
+                    continue;
+                }
+
+                borderWords++;
+                ushort word = frame[(y * Video.ColourColumns) + column];
+                if (word != 0)
+                {
+                    stray++;
+                    if (strayAt < 0)
+                    {
+                        strayAt = (y * Video.ColourColumns) + column;
+                        strayWord = word;
+                    }
+                }
+            }
+        }
+
+        Check(stray == 0,
+            "the border is palette 0 on every face cell outside the window — the line blanking and the two stretches either side",
+            stray == 0
+                ? $"{Program.Number(borderWords)} border words, all $0000: rows of lines 0–62 and 263–312, plus 112 and 272 columns either side"
+                : $"{Program.Number(stray)} border word(s) of {Program.Number(borderWords)} are not $0000 — first ${strayWord:X4} at face offset {strayAt}");
 
         Check(doubled == 0,
             "each logical pixel is written twice — the low-res pixel is two columns at 16 MHz",
@@ -150,9 +214,10 @@ internal static class PictureChecks
         int planesWrong = 0;
         string firstPlane = string.Empty;
 
-        for (int plane = 0; plane < PlaneRows; plane++)
+        foreach (int y in FaceRowsOfLine(SystemControlUnit.FirstActiveLine, PlaneRows, Video.ColourRows, ColourLineOfFaceRow))
         {
-            int at = ((SystemControlUnit.FirstActiveLine + plane) * Video.ColourColumns) + Video.LeftBorderColumns;
+            int plane = ColourLineOfFaceRow(y) - SystemControlUnit.FirstActiveLine;
+            int at = (y * Video.ColourColumns) + Video.LeftBorderColumns;
             ushort expected = Pixel(1 << plane);
 
             for (int pixel = 0; pixel < 320; pixel++)
@@ -199,7 +264,7 @@ internal static class PictureChecks
         ReadOnlySpan<ushort> frame = machine.Video.Frame;
 
         Check(machine.Video.Raster == VideoRaster.Colour && machine.Video.FrameFirstTick == RasterFrame,
-            "the picture handed out is the colour raster's second frame — 840 × 284, mode `01`",
+            "the picture handed out is the colour tube's second field — its 1024 × 758 face, mode `01`",
             $"raster {machine.Video.Raster}, {frame.Length:N0} words, stamped {machine.Video.FrameFirstTick} (expected {RasterFrame})");
 
         int compared = 0;
@@ -207,9 +272,15 @@ internal static class PictureChecks
         int firstRow = -1, firstPixel = -1;
         ushort firstExpected = 0, firstObserved = 0;
 
-        for (int row = 0; row < SystemControlUnit.ActiveLines; row++)
+        for (int y = 0; y < Video.ColourRows; y++)
         {
-            int rowAt = (SystemControlUnit.FirstActiveLine + row) * Video.ColourColumns;
+            int row = ColourLineOfFaceRow(y) - SystemControlUnit.FirstActiveLine;
+            if (row < 0 || row >= SystemControlUnit.ActiveLines)
+            {
+                continue;
+            }
+
+            int rowAt = y * Video.ColourColumns;
 
             for (int pixel = 0; pixel < MediumPictureColumns; pixel++)
             {
@@ -237,7 +308,7 @@ internal static class PictureChecks
         Check(wrong == 0,
             "every window pixel of the committed picture is the RAM bit it comes from — one column a pixel",
             wrong == 0
-                ? $"{Program.Number(compared)} pixels compared: 200 rows × 640, two planes and the two plane-pairs a group"
+                ? $"{Program.Number(compared)} pixels compared: every face row of 200 lines × 640, two planes and the two plane-pairs a group"
                 : $"{Program.Number(wrong)} of {Program.Number(compared)} differ — first at row {firstRow}, "
                   + $"pixel {firstPixel}: ${firstObserved:X4} where ${firstExpected:X4} is the index the two planes spell");
 
@@ -245,9 +316,10 @@ internal static class PictureChecks
         int planesWrong = 0;
         string firstPlane = string.Empty;
 
-        for (int plane = 0; plane < 2; plane++)
+        foreach (int y in FaceRowsOfLine(SystemControlUnit.FirstActiveLine, 2, Video.ColourRows, ColourLineOfFaceRow))
         {
-            int at = ((SystemControlUnit.FirstActiveLine + plane) * Video.ColourColumns) + Video.LeftBorderColumns;
+            int plane = ColourLineOfFaceRow(y) - SystemControlUnit.FirstActiveLine;
+            int at = (y * Video.ColourColumns) + Video.LeftBorderColumns;
             ushort expected = Pixel(1 << plane);
 
             for (int pixel = 0; pixel < MediumPictureColumns; pixel++)
@@ -292,7 +364,7 @@ internal static class PictureChecks
     /// </summary>
     static void TheMediumPaletteSplitsInsideAGroup()
     {
-        const int line = 60;
+        const int line = SystemControlUnit.FirstActiveLine + 60;   // #408: the window starts at line 63
         const int group = 7;
         const int firstPixel = 8;
         const int secondPixel = 20;
@@ -320,7 +392,8 @@ internal static class PictureChecks
 
         TheST.Machine.Machine machine = bench.Machine;
         ReadOnlySpan<ushort> frame = machine.Video.Frame;
-        int rowAt = (SystemControlUnit.FirstActiveLine + (line - SystemControlUnit.FirstActiveLine)) * Video.ColourColumns;
+        // #408 re-base: the line's first face row holds the same cells as every other row of the line
+        int rowAt = ColourFaceRowOfLine(line) * Video.ColourColumns;
         int at = rowAt + Video.LeftBorderColumns + (group * 32);
 
         int wrong = 0;
@@ -465,26 +538,38 @@ internal static class PictureChecks
         Console.WriteLine($"The SM124's paint — base ${baseAddress:X6}, 640 × 400 against the screen's own bytes");
 
         var bench = new MonoBench(baseAddress);
-        bench.Run(2 * Video.MonoFrameTicks);
+        // #408: MonoBench switches $FF8260 mid-line 0, so the first field is 2 048 + 500 × 896 ticks
+        // long and the second seal lands at 450 048 + 448 896 — the run goes past it
+        bench.Run((2 * Video.MonoFrameTicks) + 4_096);
 
         TheST.Machine.Machine machine = bench.Machine;
         ReadOnlySpan<ushort> frame = machine.Video.Frame;
 
         Check(machine.Video.Raster == VideoRaster.Mono && frame.Length == Video.MonoColumns * Video.MonoRows,
-            "the committed picture handed out is the SM124's 736 × 501 raster, not the colour buffer at another size",
+            "the committed picture handed out is the SM124's 896 × 555 face, not the colour buffer at another size",
             $"raster {machine.Video.Raster}, {frame.Length:N0} words, stamped {machine.Video.FrameFirstTick}");
 
         int wrong = 0;
+        int comparedMono = 0;
         int firstRow = -1, firstColumn = -1;
         ushort firstExpected = 0, firstObserved = 0;
 
-        for (int row = 0; row < Video.MonoPictureRows; row++)
+        // #408 re-base: the SM124's face is the tube's rectangle — 896 × 555 for its 501 lines, one
+        // tick a column, the window at column 16 (DE opens 16 ticks into a high-res line)
+        for (int y = 0; y < Video.MonoRows; y++)
         {
+            int row = MonoLineOfFaceRow(y) - SystemControlUnit.MonoFirstActive;
+            if (row < 0 || row >= SystemControlUnit.MonoActive)
+            {
+                continue;
+            }
+
             for (int column = 0; column < Video.MonoPictureColumns; column++)
             {
                 bool on = MonoBit(bench.Machine, baseAddress, row, column);
                 ushort expected = on ? Video.MonoWhite : Video.MonoBlack;
-                ushort observed = frame[((row + Video.MonoPictureRow) * Video.MonoColumns) + column + Video.MonoPictureColumn];
+                ushort observed = frame[(y * Video.MonoColumns) + column + SystemControlUnit.MonoDeAssert];
+                comparedMono++;
 
                 if (observed != expected)
                 {
@@ -504,7 +589,7 @@ internal static class PictureChecks
         Check(wrong == 0,
             "every pixel of the SM124's picture is the screen's own bit — 80 bytes a line, most significant bit first",
             wrong == 0
-                ? $"{Program.Number(Video.MonoPictureRows * Video.MonoPictureColumns)} pixels compared: 400 rows × 640, one bit each"
+                ? $"{Program.Number(comparedMono)} pixels compared: every face row of the 400 lines × 640, one bit each"
                 : $"{Program.Number(wrong)} differ — first at row {firstRow}, column {firstColumn}: "
                   + $"${firstObserved:X4} where ${firstExpected:X4} is the screen's bit");
 
@@ -523,21 +608,23 @@ internal static class PictureChecks
         ushort strayWord = 0;
         int strayAt = -1;
 
-        for (int row = 0; row < Video.MonoRows; row++)
+        for (int y = 0; y < Video.MonoRows; y++)
         {
-            bool inPictureRows = row >= Video.MonoPictureRow && row < Video.MonoPictureRow + Video.MonoPictureRows;
+            int line = MonoLineOfFaceRow(y);
+            bool inPictureRows = line >= SystemControlUnit.MonoFirstActive
+                                 && line < SystemControlUnit.MonoFirstActive + SystemControlUnit.MonoActive;
 
             for (int column = 0; column < Video.MonoColumns; column++)
             {
                 if (inPictureRows
-                    && column >= Video.MonoPictureColumn
-                    && column < Video.MonoPictureColumn + Video.MonoPictureColumns)
+                    && column >= SystemControlUnit.MonoDeAssert
+                    && column < SystemControlUnit.MonoDeAssert + Video.MonoPictureColumns)
                 {
                     continue;
                 }
 
                 borderWords++;
-                ushort word = frame[(row * Video.MonoColumns) + column];
+                ushort word = frame[(y * Video.MonoColumns) + column];
 
                 if (word != Video.MonoBlack)
                 {
@@ -545,7 +632,7 @@ internal static class PictureChecks
 
                     if (strayAt < 0)
                     {
-                        strayAt = (row * Video.MonoColumns) + column;
+                        strayAt = (y * Video.MonoColumns) + column;
                         strayWord = word;
                     }
                 }
@@ -553,9 +640,9 @@ internal static class PictureChecks
         }
 
         Check(stray == 0,
-            "the border is colour 0 on every one of the 501 rows — the blanking and the two stretches either side",
+            "the border is colour 0 on every face cell outside the window — the blanking and the two stretches either side",
             stray == 0
-                ? $"{Program.Number(borderWords)} border words, all ${Video.MonoBlack:X4}: rows 0–65 and 466–500, plus 16 and 80 columns either side"
+                ? $"{Program.Number(borderWords)} border words, all ${Video.MonoBlack:X4}: the rows of lines 0–65 and 466–500, plus 16 and 240 columns either side"
                 : $"{Program.Number(stray)} border word(s) of {Program.Number(borderWords)} are not ${Video.MonoBlack:X4} — first ${strayWord:X4} at raster offset {strayAt}");
 
         Console.WriteLine();
@@ -565,16 +652,34 @@ internal static class PictureChecks
     static bool MonoBit(TheST.Machine.Machine machine, uint baseAddress, int row, int column) =>
         ((machine.Ram.MachineBytes[(int)baseAddress + (row * 80) + (column >> 3)] >> (7 - (column & 7))) & 1) != 0;
 
-    /// <summary>One picture row of the committed raster, in picture coordinates, holds one colour.</summary>
-    static bool PictureRowHolds(ReadOnlySpan<ushort> frame, int row, ushort colour)
+    /// <summary>Every face row that shows one of <paramref name="count"/> field lines from <paramref name="firstLine"/>.</summary>
+    static IEnumerable<int> FaceRowsOfLine(int firstLine, int count, int faceRows, Func<int, int> lineOfRow)
     {
-        int at = (row + Video.MonoPictureRow) * Video.MonoColumns;
-
-        for (int column = 0; column < Video.MonoPictureColumns; column++)
+        for (int y = 0; y < faceRows; y++)
         {
-            if (frame[at + column + Video.MonoPictureColumn] != colour)
+            int line = lineOfRow(y);
+            if (line >= firstLine && line < firstLine + count)
             {
-                return false;
+                yield return y;
+            }
+        }
+    }
+
+    /// <summary>Every face row of one picture line holds one colour across the window.</summary>
+    static bool PictureRowHolds(ReadOnlySpan<ushort> frame, int pictureRow, ushort colour)
+    {
+        int line = SystemControlUnit.MonoFirstActive + pictureRow;
+
+        for (int y = MonoFaceRowOfLine(line); y < MonoFaceRowOfLine(line + 1); y++)
+        {
+            int at = (y * Video.MonoColumns) + SystemControlUnit.MonoDeAssert;
+
+            for (int column = 0; column < Video.MonoPictureColumns; column++)
+            {
+                if (frame[at + column] != colour)
+                {
+                    return false;
+                }
             }
         }
 
