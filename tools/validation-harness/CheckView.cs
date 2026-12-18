@@ -64,10 +64,10 @@ internal static class ViewChecks
     /// twentieth group — `DE` opens 56 ticks into the line and a group is 64 ticks, so group 19 is at
     /// 238 × 2 048 + 56 + 19 × 64.
     /// </summary>
-    const long PictureComplete = (238 * 2_048) + 56 + (19 * 64);
+    const long PictureComplete = (262 * 2_048) + 224 + (19 * 64);
 
     /// <summary>Where the next picture starts repainting the buffer: line 39's first group.</summary>
-    const long DisplayStart = (39 * 2_048) + 56;
+    const long DisplayStart = (63 * 2_048) + 224;
 
     static int _failures;
 
@@ -674,9 +674,9 @@ internal static class ViewChecks
         none.RunTo(MachineFrame);
         var first = none.Snapshot;
 
-        Check(first is { Raster: FrameRaster.Colour, Columns: 840, Rows: 284, Block.Count: 5_008, Block.Samples.Length: 10_016 }
-              && first.Picture is { Columns: 840, Rows: 284, Pixels.Length: 238_560 },
-            "one frame is one value: 5 008 entries (10 016 words) and 840 × 284 screen words, both stamped 0",
+        Check(first is { Raster: FrameRaster.Colour, Columns: 1024, Rows: 758, Block.Count: 5_008, Block.Samples.Length: 10_016 }
+              && first.Picture is { Columns: 1024, Rows: 758, Pixels.Length: 776_192 },
+            "one frame is one value: 5 008 entries (10 016 words) and the colour tube's 1024 × 758 face (776 192 words), both stamped 0",
             first is null
                 ? "no snapshot at frame 1"
                 : $"{first.Block.Count} entries / {first.Block.Samples.Length} words, " +
@@ -735,22 +735,33 @@ internal static class ViewChecks
         //    has finished the picture and has not repainted a row, so the raster in flight equals the
         //    completed picture. (Before #173 the boundary fell 248 ticks short of the picture's end on
         //    frame 149, and the live buffer already differed in 238 432 of 238 560 words.)
+        // #408 re-base: the picture is the tube's committed face and FirstTick its field's origin. A
+        // palette write mid-field leaves the committed picture alone until the next VSYNC commits it;
+        // at the frame's end the next field seals (its origin is this frame's start) and the block
+        // carries the same origin.
         var boundary = new FrameBench();
         boundary.RunTo(147 * MachineFrame + PictureComplete);
         var whole = boundary.Snapshot!;
         boundary.Palette(0, 0x0E00);
-        boundary.RunTo(148 * MachineFrame);
+        boundary.RunTo(148 * MachineFrame - 1);
         var atBoundary = boundary.Snapshot!;
         int repainted = Differing(boundary.Machine.Video.ColourScreen, Pixels(atBoundary.Picture));
 
         Check(atBoundary.Picture is { } tornPicture && whole.Picture is { } wholePicture
               && tornPicture.FirstTick == wholePicture.FirstTick
               && tornPicture.Span.SequenceEqual(wholePicture.Span)
-              && atBoundary.Picture!.FirstTick == atBoundary.Block.FirstTick
               && repainted == 0,
-            "the boundary is the raster's frame end — the raster in flight is the completed picture, and the block carries it",
-            $"picture {atBoundary.Picture?.FirstTick} = block {atBoundary.Block.FirstTick}; the live raster differs " +
-            $"from it in {repainted} of {atBoundary.Picture?.Pixels.Length ?? 0} words at the boundary");
+            "a mid-field palette write does not touch the committed picture — the face is what the last VSYNC sealed",
+            $"picture {atBoundary.Picture?.FirstTick} = {whole.Picture?.FirstTick}; the committed face differs " +
+            $"from it in {repainted} of {atBoundary.Picture?.Pixels.Length ?? 0} words");
+
+        boundary.RunTo(148 * MachineFrame);
+        var sealedNow = boundary.Snapshot!;
+        Check(sealedNow.Picture is { } nextPicture && nextPicture.FirstTick == 147 * MachineFrame
+              && nextPicture.Frames == 148 && nextPicture.FirstTick == sealedNow.Block.FirstTick,
+            "the frame's end is the VSYNC — the field seals with the frame's start as its origin and the block carries it",
+            $"picture {sealedNow.Picture?.FirstTick} (frames {sealedNow.Picture?.Frames}) = block {sealedNow.Block.FirstTick}; " +
+            $"{sealedNow.Block.Frames} block(s)");
 
         // G. The old divergence points, re-measured on one grid: 148, 149, 775 and 1401 all agree, where
         //    the two grids used to trail one frame from the 149th and one more every 626.
@@ -798,22 +809,26 @@ internal static class ViewChecks
         colourMedium.RunTo(MachineFrame);
         var medium = colourMedium.Snapshot!;
 
+        // #408: a 448 896-tick field's partial block publishes at the NEXT wrap (the origin's own
+        // turn-over), so the benches that draw 501-line fields run past the second wrap.
+        const long TwoMonoFields = (2 * 448_896) + 1_000;
+
         var colourHigh = new FrameBench(mode: 2);        // high res on a colour tube: no lock
-        colourHigh.RunTo(MachineFrame);
+        colourHigh.RunTo(TwoMonoFields);
         var colourTubeHigh = colourHigh.Snapshot!;
 
         var sm124 = new FrameBench(FrameMonitor.Mono, mode: 2);
-        sm124.RunTo(MachineFrame);
+        sm124.RunTo(TwoMonoFields);
         var mono = sm124.Snapshot!;
 
         var sm124Low = new FrameBench(FrameMonitor.Mono);  // a colour mode on the SM124
         sm124Low.RunTo(MachineFrame);
         var monoTubeLow = sm124Low.Snapshot!;
 
-        Check(low is { Raster: FrameRaster.Colour, Columns: 840, Rows: 284, Picture: not null }
-              && medium is { Raster: FrameRaster.Colour, Columns: 840, Rows: 284, Picture: not null }
-              && low.Picture!.Pixels.Length == 238_560 && medium.Picture!.Pixels.Length == 238_560,
-            "a colour tube in low or medium res: 840 × 284 with the colour picture, unchanged",
+        Check(low is { Raster: FrameRaster.Colour, Columns: 1024, Rows: 758, Picture: not null }
+              && medium is { Raster: FrameRaster.Colour, Columns: 1024, Rows: 758, Picture: not null }
+              && low.Picture!.Pixels.Length == 776_192 && medium.Picture!.Pixels.Length == 776_192,
+            "a colour tube in low or medium res: the tube's 1024 × 758 face with the colour picture",
             $"{low.Raster} {low.Columns} × {low.Rows} with {low.Picture?.Pixels.Length} words; " +
             $"{medium.Raster} {medium.Columns} × {medium.Rows} with {medium.Picture?.Pixels.Length}");
 
@@ -821,25 +836,29 @@ internal static class ViewChecks
         // register the Shifter holds, so an incoherent pair carries the block of the raster the
         // machine is drawing — 3 507 entries on the SM124's 448 896-tick frame even where no picture
         // can lock, and 5 008 on the colour raster even where the SM124 has no mode to draw.
-        Check(colourTubeHigh is { Raster: FrameRaster.Mono, Columns: 736, Rows: 501, Picture: null, Block.Count: 3_507 },
-            "a colour tube fed the high-res raster: the SM124's geometry, no picture, and the block on that raster — 15 kHz cannot lock to 28 µs",
-            $"{colourTubeHigh.Raster} {colourTubeHigh.Columns} × {colourTubeHigh.Rows}, picture " +
-            $"{(colourTubeHigh.Picture is null ? "null" : "present")}, {colourTubeHigh.Block.Count} entries " +
-            $"(448 896 ÷ 128 — the counter's frame, not the tube's)");
+        // #408 re-base: the tube always commits its face at VSYNC; a field a real tube could not lock
+        // is flagged OutOfRange rather than left without a picture (design §6.2). The block stays the
+        // raster's own — 3 507 entries on the SM124's 448 896-tick array even on a colour tube.
+        Check(colourTubeHigh is { Raster: FrameRaster.Colour, Columns: 1024, Rows: 758, Picture: not null, Block.Count: 3_507 }
+              && colourTubeHigh.Picture!.OutOfRange,
+            "a colour tube fed the high-res raster: its own 1024 × 758 face, flagged OutOfRange, and the block on that array — 15 kHz cannot lock to 28 µs",
+            $"{colourTubeHigh.Raster} {colourTubeHigh.Columns} × {colourTubeHigh.Rows}, OutOfRange {colourTubeHigh.Picture?.OutOfRange}, " +
+            $"{colourTubeHigh.Block.Count} entries (448 896 ÷ 128 — the counter's array, not the tube's)");
 
-        Check(mono is { Raster: FrameRaster.Mono, Columns: 736, Rows: 501, Picture: not null }
-              && mono.Picture is { Raster: FrameRaster.Mono, Columns: 736, Rows: 501, Pixels.Length: 368_736 }
-              && mono.Picture.FirstTick == 0 && mono.Picture.Frames == 1
+        Check(mono is { Raster: FrameRaster.Mono, Columns: 896, Rows: 555, Picture: not null }
+              && mono.Picture is { Raster: FrameRaster.Mono, Columns: 896, Rows: 555, Pixels.Length: 497_280 }
+              && mono.Picture.FirstTick == 448_896 && mono.Picture.Frames == 2 && !mono.Picture.OutOfRange
               && mono.Picture.Span.IndexOfAnyExcept(TheST.Machine.Chips.Video.MonoBlack) < 0,
-            "the SM124 in high res: 736 × 501 — the 640 × 400 picture inside its border — **with** a picture (#161's null flipped)",
+            "the SM124 in high res: its 896 × 555 face, in lock, a black field with no data written",
             $"{mono.Picture?.Raster} {mono.Picture?.Columns} × {mono.Picture?.Rows}, " +
             $"{mono.Picture?.Pixels.Length} words stamped {mono.Picture?.FirstTick} of its raster's 448 896-tick frame, " +
             $"{mono.Picture?.Frames} picture(s)");
 
-        Check(monoTubeLow is { Raster: FrameRaster.Colour, Columns: 840, Rows: 284, Picture: null, Block.Count: 5_008 },
-            "the SM124 fed a colour mode: 840 × 284 and no picture — the tube is the pair's other half",
-            $"{monoTubeLow.Raster} {monoTubeLow.Columns} × {monoTubeLow.Rows}, picture " +
-            $"{(monoTubeLow.Picture is null ? "null" : "present")}, {monoTubeLow.Block.Count} entries");
+        Check(monoTubeLow is { Raster: FrameRaster.Mono, Columns: 896, Rows: 555, Picture: not null, Block.Count: 5_008 }
+              && monoTubeLow.Picture!.OutOfRange,
+            "the SM124 fed a colour mode: its 896 × 555 face, flagged OutOfRange (a colour field cannot lock to 28 µs), block on the array",
+            $"{monoTubeLow.Raster} {monoTubeLow.Columns} × {monoTubeLow.Rows}, OutOfRange {monoTubeLow.Picture?.OutOfRange}, " +
+            $"{monoTubeLow.Block.Count} entries");
 
         // #184's acceptance: the block commits on the picture's raster, so on the SM124 the two stamps
         // are one frame — the property that was false by construction while the block ran on the
@@ -856,6 +875,7 @@ internal static class ViewChecks
         var switching = new FrameBench(FrameMonitor.Mono);
         switching.RunTo(845_824);                       // a colour line's own boundary, in the second frame
         switching.Machine.Video.RegisterShifter(Video.ModeRegister, 2, true);
+        switching.Machine.SystemControlUnit.TimingLatchWrite(2);   // a bus store to $FF8260 reaches both latches (§3)
         switching.RunTo(845_824 + (3 * 448_896) + 1000);
 
         var switched = switching.Snapshot!;
@@ -1025,7 +1045,7 @@ internal static class ViewChecks
             extra is null
                 ? $"{line.Groups.Length} groups in the span"
                 : $"{line.Groups.Length} groups, the last index {extra.Index} at {extra.Instant} " +
-                  $"(the line's start + 56 + 20 × 64); its words 0x1150–0x1153, {extra.Instant - 48}…{extra.Instant}");
+                  $"(the line's start + 224 + 20 × 64); its words 0x1150–0x1153, {extra.Instant - 48}…{extra.Instant}");
 
         Console.WriteLine();
     }
@@ -1072,6 +1092,16 @@ internal static class ViewChecks
             // `$FF8260` before the chips arm: the raster is chosen by the mode, and a mode written
             // after the counter has armed leaves a line of the old length in flight.
             Machine.Video.RegisterShifter(Video.ModeRegister, (ushort)mode, true);
+
+            // #408 re-base: the Shifter's plane latch and the GSTMCU's timing latch are different
+            // chips' state (§3): the bench models a software $FF8260 store through the bus by telling
+            // both — and selects the 50 Hz sync the frame arithmetic asserts.
+            if (mode != 0)
+            {
+                Machine.SystemControlUnit.TimingLatchWrite((byte)mode);
+            }
+
+            Machine.SystemControlUnit.SyncLatchWrite(0x02, 0);
 
             if (prefetch)
             {

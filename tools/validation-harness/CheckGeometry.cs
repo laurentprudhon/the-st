@@ -1,19 +1,16 @@
 // ============================================================================================
-// check-geometry — H3 (`design/validation.md` §5a, `design/host-layer.md` §5 and §10).
+// check-geometry — design/beam-raster.md §6.6, the monitor geometry table and ScreenGeometry.
 //
-// §5's table, verbatim, and the three rules behind it:
+// The tube's face is the whole raster (1024 × 758 colour, 896 × 555 mono); the host chooses which
+// rectangle of it to show from the table in FACE CELLS: Display (the DE window), Minimum (the
+// no-border envelope), Standard (the standard raster including its borders — the default) and
+// Maximum (the whole face). The crops stay centred on Display, sit inside the face, and the cells
+// are square on the tube's area in millimetres. The window is the crop rounded outwards to whole
+// cells at the largest integer zoom that fits the page's drawing area.
 //
-//   1. the cell: 840 × 284 doubled to 840 × 568 on the colour tube, 736 × 501 untouched on the SM124;
-//   2. the window: the picture plus twice the smaller border — 750 × 556 (55 columns, 78 rows) and
-//      672 × 416 (16 columns, 8 rows) — shaped to the monitor's area, with the picture where the
-//      machine puts it (columns 100, rows 39; columns 16, rows 66) and never "centred";
-//   3. the zoom: the largest integer both axes fit at, so no pixel is ever resampled — and on the SM124
-//      the largest *even* integer, never below 2, because a mono cell is square and costs 2Z × 2Z like a
-//      low-res one (#273: the owner's "you should zoom x2 the monochrome screen").
-//
-// The invariants are checked beside the numbers: the borders shown are equal on each axis, the window
-// has the monitor's aspect, the crop stays inside the raster, and the device size fits the area at
-// every Z — the mono floor of 2 is the one place it may not, and that row says so by name.
+// #408 re-base: this file asserted the old 840 × 284 / 736 × 501 buffer crops of
+// design/host-layer.md §5 (750 × 556 and 672 × 416 windows, the even-Z mono floor); the tube face
+// of design/beam-raster.md §6.2/§6.6 replaces them.
 // ============================================================================================
 
 using TheST.Emulator.Host;
@@ -28,240 +25,289 @@ internal static class GeometryChecks
     internal static int Run()
     {
         _failures = 0;
-        Console.WriteLine("check-geometry — H3: §5 of the host contract as one pure function");
+        Console.WriteLine("check-geometry — design §6.6: the monitor geometry table and the tube face's crop and zoom");
         Console.WriteLine();
 
-        TheColourWindow();
-        TheMonoWindow();
-        TheMonoZoom();
+        TheTable();
+        TheWindows();
+        TheViews();
+        TheCentredCrops();
         SeveralZooms();
         TheFramePeriod();
         TheInvariants();
 
         Console.WriteLine();
         Console.WriteLine(_failures == 0
-            ? "geometry PASS — 750 × 556 colour, 672 × 416 mono at an even Z of 2, equal borders, integer zoom"
+            ? "geometry PASS — the §6.6 table, Standard 840 × 688 colour / 736 × 555 mono, integer zoom, centred crops"
             : $"geometry FAIL — {_failures} assertion(s)");
         return _failures == 0 ? 0 : 1;
     }
 
-    // ---- the table's two rows -------------------------------------------------------------------
+    // ---- the table, verbatim --------------------------------------------------------------------
 
-    static void TheColourWindow()
+    static void TheTable()
     {
-        Console.WriteLine("the colour window — §5's row for the SC1224's 840 × 284 raster");
+        Console.WriteLine("the table — design §6.6, colour SC1224 class and mono SM124, in face cells");
 
-        ScreenWindow window = ScreenGeometry.For(FrameRaster.Colour, FrameMonitor.Colour, 1500, 1000);
+        MonitorGeometryTable colour = MonitorGeometry.Colour;
+        MonitorGeometryTable mono = MonitorGeometry.Mono;
 
-        Check(window.RowRepeat == 2 && window.SourceRows == 284,
-            "a colour line is drawn twice — the doubling is the only row arithmetic here",
-            $"repeat {window.RowRepeat}, {window.SourceColumns} × {window.SourceRows} source");
+        Check(colour.FaceWidth == 1024 && colour.FaceHeight == 758 && colour.ReferenceSweep == 2048
+              && colour.AreaWidthMm == 216 && colour.AreaHeightMm == 160,
+            "colour tube: 1024 × 758 face, 2048-tick reference sweep, 216 × 160 mm",
+            $"{colour.FaceWidth} × {colour.FaceHeight}, sweep {colour.ReferenceSweep}, {colour.AreaWidthMm} × {colour.AreaHeightMm} mm");
 
-        Check(window.WindowWidth == 750 && window.WindowHeight == 556,
-            "the window is 750 × 556",
-            $"{window.WindowWidth} × {window.WindowHeight}");
+        Check(mono.FaceWidth == 896 && mono.FaceHeight == 555 && mono.ReferenceSweep == 896
+              && mono.AreaWidthMm == 210 && mono.AreaHeightMm == 130,
+            "SM124: 896 × 555 face, 896-tick reference sweep, 210 × 130 mm",
+            $"{mono.FaceWidth} × {mono.FaceHeight}, sweep {mono.ReferenceSweep}, {mono.AreaWidthMm} × {mono.AreaHeightMm} mm");
 
-        Check(window.BorderX == 55 && window.BorderY == 78,
-            "its borders are 55 columns and 78 rows",
-            $"{window.BorderX} / {window.BorderY}");
+        Check(colour.Display == new FaceRect(112, 152.6, 640, 484.3)
+              && colour.Minimum == new FaceRect(16, 82.3, 920, 663.6)
+              && colour.Standard == new FaceRect(56, 58.1, 840, 687.8)
+              && colour.Maximum == new FaceRect(0, 0, 1024, 758),
+            "colour crops: Display (112, 152.6, 640, 484.3) · Minimum (16, 82.3, 920, 663.6) · Standard (56, 58.1, 840, 687.8) · Maximum the face",
+            $"{colour.Display} / {colour.Minimum} / {colour.Standard} / {colour.Maximum}");
 
-        Check(window.WindowX == 45 && window.WindowY == 0,
-            "the window slides to columns 45–794 and keeps the cell's own top — 90 columns and 12 rows cropped",
-            $"window at ({window.WindowX}, {window.WindowY}), {window.SourceColumns - window.WindowWidth} columns and " +
-            $"{window.SourceRows * window.RowRepeat - window.WindowHeight} rows cropped");
+        Check(mono.Display == new FaceRect(16, 73.1, 640, 443.2)
+              && mono.Minimum == new FaceRect(16, 73.1, 640, 443.2)
+              && mono.Standard == new FaceRect(0, 0, 736, 555)
+              && mono.Maximum == new FaceRect(0, 0, 896, 555),
+            "mono crops: Display = Minimum (16, 73.1, 640, 443.2) · Standard (0, 0, 736, 555) · Maximum the face",
+            $"{mono.Display} / {mono.Minimum} / {mono.Standard} / {mono.Maximum}");
 
-        Check(window.SourceX == 45 && window.SourceY == 0 && window.SourceWidth == 750 && window.SourceHeight == 278,
-            "the page samples 750 × 278 raster rows — the window in the buffer's own coordinates",
-            $"source ({window.SourceX}, {window.SourceY}) {window.SourceWidth} × {window.SourceHeight}");
-
-        Check(window.Zoom == 1,
-            "in a 1500 × 1000 area the zoom is 1 — 2 × 556 is 1112, which does not fit",
-            $"{window.DeviceWidth} × {window.DeviceHeight} of 1500 × 1000");
+        Check(MonitorGeometry.Of(FrameMonitor.Mono) == mono && MonitorGeometry.Of(FrameMonitor.Colour) == colour
+              && MonitorGeometry.FaceOf(FrameRaster.Mono) == (896, 555)
+              && MonitorGeometry.FaceOf(FrameRaster.Colour) == (1024, 758),
+            "each monitor names its own table, and the face rectangle is the tube's not a mode's",
+            "colour → 1024 × 758, mono → 896 × 555");
+        Console.WriteLine();
     }
 
-    static void TheMonoWindow()
+    // ---- the default window: Standard -----------------------------------------------------------
+
+    static void TheWindows()
     {
-        Console.WriteLine("the mono window — §5's row for the SM124's 736 × 501 raster");
+        Console.WriteLine("the default window — Standard: the standard raster including its borders");
 
-        ScreenWindow window = ScreenGeometry.For(FrameRaster.Mono, FrameMonitor.Mono, 1400, 900);
+        ScreenWindow colour = ScreenGeometry.For(FrameRaster.Colour, FrameMonitor.Colour, 1500, 1000);
+        Check(colour.RowRepeat == 1 && colour.SourceColumns == 1024 && colour.SourceRows == 758,
+            "colour source is the tube face — 1024 × 758 cells, no row repeat",
+            $"repeat {colour.RowRepeat}, {colour.SourceColumns} × {colour.SourceRows} source");
 
-        Check(window.RowRepeat == 1 && window.SourceRows == 501,
-            "the SM124's cells are already 1.0095 : 1 — no row is repeated",
-            $"repeat {window.RowRepeat}, {window.SourceColumns} × {window.SourceRows} source");
+        Check(colour.WindowWidth == 840 && colour.WindowHeight == 688 && colour.WindowX == 56 && colour.WindowY == 58,
+            "colour window is 840 × 688 at (56, 58) — Standard rounded out to whole cells",
+            $"{colour.WindowWidth} × {colour.WindowHeight} at ({colour.WindowX}, {colour.WindowY})");
 
-        Check(window.WindowWidth == 672 && window.WindowHeight == 416,
-            "the window is 672 × 416",
-            $"{window.WindowWidth} × {window.WindowHeight}");
+        Check(colour.SourceX == 56 && colour.SourceY == 58 && colour.SourceWidth == 840 && colour.SourceHeight == 688,
+            "the page samples the Standard crop itself — source equals window at repeat 1",
+            $"source ({colour.SourceX}, {colour.SourceY}) {colour.SourceWidth} × {colour.SourceHeight}");
 
-        Check(window.BorderX == 16 && window.BorderY == 8,
-            "its borders are 16 columns and 8 rows",
-            $"{window.BorderX} / {window.BorderY}");
+        Check(colour.BorderX == 56 && colour.BorderY == 94,
+            "the borders shown are the smaller side of the crop around Display — 56 columns, 94 rows",
+            $"{colour.BorderX} / {colour.BorderY}");
 
-        Check(window.WindowX == 0 && window.WindowY == 58,
-            "the window is the first 672 columns and rows 58–473 — the mono picture is not centred in its buffer",
-            $"window at ({window.WindowX}, {window.WindowY}), {window.SourceColumns - window.WindowWidth} columns " +
-            $"and {window.SourceRows - window.WindowHeight} rows cropped");
+        Check(colour.Zoom == 1,
+            "in 1500 × 1000 the colour zoom is 1 — 2 × 688 does not fit",
+            $"{colour.DeviceWidth} × {colour.DeviceHeight} of {colour.AvailableWidth} × {colour.AvailableHeight}");
 
-        Check(window.SourceX == 0 && window.SourceY == 58 && window.SourceWidth == 672 && window.SourceHeight == 416,
-            "the page samples 672 × 416 raster pixels",
-            $"source ({window.SourceX}, {window.SourceY}) {window.SourceWidth} × {window.SourceHeight}");
+        ScreenWindow mono = ScreenGeometry.For(FrameRaster.Mono, FrameMonitor.Mono, 1400, 900);
+        Check(mono.RowRepeat == 1 && mono.SourceColumns == 896 && mono.SourceRows == 555,
+            "SM124 source is the tube face — 896 × 555 cells, 1 tick a column",
+            $"repeat {mono.RowRepeat}, {mono.SourceColumns} × {mono.SourceRows} source");
 
-        Check(window.Zoom == 2,
-            "in a 1400 × 900 area the zoom is 2 — 1344 × 832 fits, and 3 is not a mono Z",
-            $"{window.DeviceWidth} × {window.DeviceHeight} of 1400 × 900");
+        Check(mono.WindowWidth == 736 && mono.WindowHeight == 555 && mono.WindowX == 0 && mono.WindowY == 0,
+            "mono window is 736 × 555 at (0, 0) — Standard is the first 736 of the 896 columns",
+            $"{mono.WindowWidth} × {mono.WindowHeight} at ({mono.WindowX}, {mono.WindowY})");
+
+        Check(mono.BorderX == 16 && mono.BorderY == 39,
+            "the monochrome SM124 shows the smaller margin around Display — 16 columns left, 39 rows below",
+            $"{mono.BorderX} / {mono.BorderY}");
+        Console.WriteLine();
     }
 
-    // ---- the mono zoom: his window, and the size class he asked for -------------------------------
+    // ---- the three views ------------------------------------------------------------------------
 
-    static void TheMonoZoom()
+    static void TheViews()
     {
-        Console.WriteLine("the mono zoom — #273: his 2048 × 780 drawing area, the same area in both tubes");
+        Console.WriteLine("the three views — Minimum, Standard, Maximum: the table's crops through ScreenGeometry.For");
 
-        ScreenWindow colour = ScreenGeometry.For(FrameRaster.Colour, FrameMonitor.Colour, 2048, 780);
-        ScreenWindow mono = ScreenGeometry.For(FrameRaster.Mono, FrameMonitor.Mono, 2048, 780);
+        ScreenWindow colourMin = ScreenGeometry.For(FrameRaster.Colour, FrameMonitor.Colour, 1500, 1000, MonitorView.Minimum);
+        ScreenWindow colourMax = ScreenGeometry.For(FrameRaster.Colour, FrameMonitor.Colour, 1500, 1000, MonitorView.Maximum);
+        Check(colourMin.WindowWidth == 920 && colourMin.WindowHeight == 664 && colourMin.WindowX == 16 && colourMin.WindowY == 82,
+            "colour Minimum is 920 × 664 at (16, 82) — the no-border envelope",
+            $"{colourMin.WindowWidth} × {colourMin.WindowHeight} at ({colourMin.WindowX}, {colourMin.WindowY})");
+        Check(colourMax.WindowWidth == 1024 && colourMax.WindowHeight == 758 && colourMax.WindowX == 0,
+            "colour Maximum is the whole 1024 × 758 face",
+            $"{colourMax.WindowWidth} × {colourMax.WindowHeight} at ({colourMax.WindowX}, {colourMax.WindowY})");
 
-        Check(colour.Zoom == 1 && colour.DeviceWidth == 750 && colour.DeviceHeight == 556,
-            "the colour tube takes the largest integer that fits — Z 1, 750 × 556 of 2048 × 780",
-            $"Z {colour.Zoom}, {colour.DeviceWidth} × {colour.DeviceHeight} of {colour.AvailableWidth} × {colour.AvailableHeight}");
+        ScreenWindow monoStd = ScreenGeometry.For(FrameRaster.Mono, FrameMonitor.Mono, 1400, 900, MonitorView.Standard);
+        ScreenWindow monoMax = ScreenGeometry.For(FrameRaster.Mono, FrameMonitor.Mono, 1400, 900, MonitorView.Maximum);
+        Check(monoStd.WindowWidth == 736 && monoMax.WindowWidth == 896 && monoMax.WindowHeight == 555,
+            "mono Standard is 736 wide and Maximum is the whole 896 × 555 face",
+            $"standard {monoStd.WindowWidth} × {monoStd.WindowHeight}, maximum {monoMax.WindowWidth} × {monoMax.WindowHeight}");
 
-        // The area gives mono a fit of 1 (780 / 416), and a mono pixel never costs one host pixel: the floor
-        // of 2 is what turns the SM124's 672 × 416 postage stamp into the colour picture's size class.
-        Check(mono.Zoom == 2 && mono.DeviceWidth == 1344 && mono.DeviceHeight == 832,
-            "the SM124 takes an even Z of at least 2 — 1344 × 832, the size class of the colour picture",
-            $"Z {mono.Zoom}, {mono.DeviceWidth} × {mono.DeviceHeight} of {mono.AvailableWidth} × {mono.AvailableHeight}");
+        foreach ((MonitorGeometryTable table, FrameMonitor monitor, FrameRaster raster) in new[]
+                 {
+                     (MonitorGeometry.Colour, FrameMonitor.Colour, FrameRaster.Colour),
+                     (MonitorGeometry.Mono, FrameMonitor.Mono, FrameRaster.Mono),
+                 })
+        {
+            Check(table.Maximum.Contains(table.Standard) && table.Maximum.Contains(table.Minimum)
+                  && table.Standard.Contains(table.Display) && table.Minimum.Contains(table.Display),
+                $"{monitor}: every crop sits inside the face and shows the whole Display window",
+                $"{table.Display} in Minimum {table.Minimum} and Standard {table.Standard}, both in Maximum {table.Maximum}");
 
-        Check(mono.WindowWidth == 672 && mono.WindowHeight == 416 && mono.SlackX == (2048 - 1344) / 2,
-            "the window is unchanged — the zoom doubles, the window and its slack are the ruling's own numbers",
-            $"window {mono.WindowWidth} × {mono.WindowHeight}, slack {mono.SlackX} × {mono.SlackY}");
+            ScreenWindow window = ScreenGeometry.For(raster, monitor, 1500, 1000, MonitorView.Standard);
+            Check(window.RowRepeat == 1 && window.SourceWidth == window.WindowWidth && window.SourceHeight == window.WindowHeight,
+                $"{monitor}: at repeat 1 the source crop is the window — what the page samples is what it draws",
+                $"source {window.SourceWidth} × {window.SourceHeight} → window {window.WindowWidth} × {window.WindowHeight}");
+        }
 
-        // One rule, read twice: at Z 2 a mono pixel is 2 × 2 host pixels, the cell a low-res pixel has at Z 1.
-        PointerScale low = PointerScale.Of(FrameMode.Low, colour.Zoom);
-        PointerScale screen = PointerScale.Of(FrameMode.Mono, mono.Zoom);
-        Check(screen == new PointerScale(2, 2) && screen == low,
-            "the pointer's scale reads the same table — a mono count is two host pixels, as low res' is at Z 1",
-            $"low at Z {colour.Zoom}: {low.X} × {low.Y}, mono at Z {mono.Zoom}: {screen.X} × {screen.Y}");
+        Console.WriteLine();
+    }
+
+    // ---- centred crops --------------------------------------------------------------------------
+
+    static void TheCentredCrops()
+    {
+        Console.WriteLine("centred crops — design §6.6: grow the crop and keep its centre on Display, clamped to the face");
+
+        foreach ((MonitorGeometryTable table, FrameMonitor monitor) in new[]
+                 {
+                     (MonitorGeometry.Colour, FrameMonitor.Colour),
+                     (MonitorGeometry.Mono, FrameMonitor.Mono),
+                 })
+        {
+            // a crop that cannot reach an edge is centred on Display; one that bites an edge shifts
+            // inwards, and Display stays inside it either way (design §6.6)
+            FaceRect small = table.CropCentred(320, 240);
+            bool single = table.Display.CenterX - 160 >= 0 && table.Display.CenterX + 160 <= table.FaceWidth
+                          && table.Display.CenterY - 120 >= 0 && table.Display.CenterY + 120 <= table.FaceHeight;
+            Check(!single || (Math.Abs(small.CenterX - table.Display.CenterX) < 0.01
+                              && Math.Abs(small.CenterY - table.Display.CenterY) < 0.01),
+                $"{monitor}: a crop that fits inside the face keeps its centre on Display's centre",
+                $"centre ({small.CenterX:F2}, {small.CenterY:F2}) vs ({table.Display.CenterX:F2}, {table.Display.CenterY:F2})");
+
+            FaceRect grown = table.CropCentred(table.Minimum.Width + 40, table.Minimum.Height + 30);
+            Check(grown.X >= 0 && grown.Y >= 0 && grown.Right <= table.FaceWidth + 1e-6 && grown.Bottom <= table.FaceHeight + 1e-6
+                  && grown.Contains(table.Display),
+                $"{monitor}: a crop that bites an edge shifts inwards — inside the face, Display still inside it",
+                $"({grown.X:F1}, {grown.Y:F1}) {grown.Width:F1} × {grown.Height:F1} in {table.FaceWidth} × {table.FaceHeight}");
+
+            ScreenWindow window = ScreenGeometry.ForCropCentred(
+                monitor, table.Minimum.Width + 40, table.Minimum.Height + 30, 1500, 1000);
+            Check(window.WindowX >= 0 && window.WindowY >= 0
+                  && window.WindowX + window.WindowWidth <= window.SourceColumns
+                  && window.WindowY + window.WindowHeight <= window.SourceRows,
+                $"{monitor}: the centred crop's window is inside the committed face",
+                $"({window.WindowX}, {window.WindowY}) {window.WindowWidth} × {window.WindowHeight} in {window.SourceColumns} × {window.SourceRows}");
+        }
+
+        Console.WriteLine();
     }
 
     // ---- several Z ------------------------------------------------------------------------------
 
     static void SeveralZooms()
     {
-        Console.WriteLine("several Z — the largest multiple that fits, both axes by the same number");
+        Console.WriteLine("several Z — the largest integer the window fits at in the page's drawing area");
 
         (FrameRaster Raster, FrameMonitor Monitor, int Width, int Height, int Zoom, bool Fits)[] areas =
         [
-            (FrameRaster.Colour, FrameMonitor.Colour, 750, 556, 1, true),
-            (FrameRaster.Colour, FrameMonitor.Colour, 1500, 1112, 2, true),
+            (FrameRaster.Colour, FrameMonitor.Colour, 840, 688, 1, true),
+            (FrameRaster.Colour, FrameMonitor.Colour, 1680, 1376, 2, true),
+            (FrameRaster.Colour, FrameMonitor.Colour, 1500, 1000, 1, true),
             (FrameRaster.Colour, FrameMonitor.Colour, 1920, 1080, 1, true),
-            (FrameRaster.Colour, FrameMonitor.Colour, 2560, 1600, 2, true),
-            // A mono Z is even and at least 2, so the floor is the one place the device may not fit: an
-            // area of 672 × 480 would give it 1, and a mono pixel never costs one host pixel (#273).
-            (FrameRaster.Mono, FrameMonitor.Mono, 672, 480, 2, false),
-            (FrameRaster.Mono, FrameMonitor.Mono, 1344, 832, 2, true),
-            (FrameRaster.Mono, FrameMonitor.Mono, 1400, 900, 2, true),
-            (FrameRaster.Mono, FrameMonitor.Mono, 2688, 1664, 4, true),
-            (FrameRaster.Mono, FrameMonitor.Mono, 3840, 2160, 4, true),
+            (FrameRaster.Mono, FrameMonitor.Mono, 736, 555, 1, true),
+            (FrameRaster.Mono, FrameMonitor.Mono, 1472, 1110, 2, true),
+            (FrameRaster.Mono, FrameMonitor.Mono, 1500, 1000, 1, true),
+            (FrameRaster.Mono, FrameMonitor.Mono, 2944, 2220, 4, true),
+            // the floor: a drawing area smaller than the window keeps Z 1 and overflows
+            (FrameRaster.Mono, FrameMonitor.Mono, 400, 300, 1, false),
         ];
 
         foreach ((FrameRaster raster, FrameMonitor monitor, int width, int height, int zoom, bool fits) in areas)
         {
             ScreenWindow window = ScreenGeometry.For(raster, monitor, width, height);
-            int step = raster == FrameRaster.Mono ? 2 : 1;          // a mono Z moves two at a time
             bool inside = window.DeviceWidth <= width && window.DeviceHeight <= height;
-            bool largest = window.DeviceWidth + (step * window.WindowWidth) > width
-                           || window.DeviceHeight + (step * window.WindowHeight) > height;
+            bool largest = window.DeviceWidth + window.WindowWidth > width
+                           || window.DeviceHeight + window.WindowHeight > height;
 
-            Check(window.Zoom == zoom && inside == fits && (fits ? largest : window.Zoom == 2),
+            Check(window.Zoom == zoom && inside == fits && (fits ? largest : window.Zoom == 1),
                 $"{raster} in {width} × {height} is Z {zoom} — {window.WindowWidth} × {window.WindowHeight} a multiple" +
                 (fits ? "" : " (the floor, and it overflows by design)"),
                 $"Z {window.Zoom}, {window.DeviceWidth} × {window.DeviceHeight} device pixels of {width} × {height}");
         }
-    }
-
-    // ---- the period the page draws a percentage of (#279) -----------------------------------------
-
-    static void TheFramePeriod()
-    {
-        Console.WriteLine("the period — #279: the projection carries the raster's own frame, not a 20.032 fallback");
-
-        // The two numbers are the host's pacing constants (MachineHost.FrameTicks) and the raster's own
-        // arithmetic (313 lines of 512 clocks; 448 896 ticks): one function, so the geometry's answer and
-        // the loop's period cannot drift apart.
-        double colour = ScreenGeometry.FramePeriodMs(FrameRaster.Colour);
-        double mono = ScreenGeometry.FramePeriodMs(FrameRaster.Mono);
-
-        Check(Math.Abs(colour - 20.032) < 0.001 && Math.Abs(mono - 14.028) < 0.001,
-            "the colour frame is 20.032 ms and the SM124's is 14.028 ms — the two periods the host paces at",
-            $"{colour:F4} ms colour, {mono:F4} ms mono");
-
-        // The page's own cell: 14.028 / 20.032 is 70 %, so a mono frame measured against the colour period
-        // reads 43 % high. That is the arithmetic the missing field used to force (`?? 20.032`), and it is
-        // what the row is for — the answer is the raster's, and it is on the wire (SeamChecks grades the JSON).
-        double wrongRatio = 100.0 * mono / colour;
-        Check(Math.Abs(wrongRatio - 70.03) < 0.05 && Math.Abs(100.0 * mono / mono - 100.0) < 1e-9,
-            "a mono frame against the colour period reads 70 %, which is the 43 %-high cell the ticket names",
-            $"{wrongRatio:F2} % against 20.032 ms, 100.00 % against the raster's own");
-
-        // The window's own raster is the input: a page asks the geometry and reads the period off the same
-        // answer, so the two must come from one value and not from the host's current tube by another path.
-        ScreenWindow window = ScreenGeometry.For(FrameRaster.Mono, FrameMonitor.Mono, 1400, 900);
-        Check(window.Raster == FrameRaster.Mono
-              && Math.Abs(ScreenGeometry.FramePeriodMs(window.Raster) - 14.028) < 0.001,
-            "the period is a function of the window's own raster — the SM124's answer carries 14.028 ms",
-            $"{window.Raster} at {window.AvailableWidth} × {window.AvailableHeight}: " +
-            $"{ScreenGeometry.FramePeriodMs(window.Raster):F4} ms");
 
         Console.WriteLine();
     }
 
-    // ---- the invariants behind the table --------------------------------------------------------
+    // ---- the period the page draws a percentage of ------------------------------------------------
+
+    static void TheFramePeriod()
+    {
+        Console.WriteLine("the period — the projection carries the tube's own typical field period");
+
+        double colour = ScreenGeometry.FramePeriodMs(FrameRaster.Colour);
+        double mono = ScreenGeometry.FramePeriodMs(FrameRaster.Mono);
+
+        Check(Math.Abs(colour - 20.032) < 0.001 && Math.Abs(mono - 14.028) < 0.001,
+            "the colour field and the SM124's are paced at 20.032 ms and 14.028 ms",
+            $"{colour:F4} ms colour, {mono:F4} ms mono");
+
+        double ratio = 100.0 * mono / colour;
+        Check(Math.Abs(ratio - 70.03) < 0.05,
+            "a mono field against the colour period reads 70 % — the cell's ratio",
+            $"{ratio:F2} % against 20.032 ms");
+
+        ScreenWindow window = ScreenGeometry.For(FrameRaster.Mono, FrameMonitor.Mono, 1400, 900);
+        Check(window.Raster == FrameRaster.Mono
+              && Math.Abs(ScreenGeometry.FramePeriodMs(window.Raster) - 14.028) < 0.001
+              && ScreenGeometry.RasterOf(FrameMonitor.Mono) == FrameRaster.Mono
+              && ScreenGeometry.RasterOf(FrameMonitor.Colour) == FrameRaster.Colour,
+            "the period is a function of the window's own raster, and a monitor's raster is its tube's",
+            $"{window.Raster} at {window.AvailableWidth} × {window.AvailableHeight}: {ScreenGeometry.FramePeriodMs(window.Raster):F4} ms");
+
+        Console.WriteLine();
+    }
+
+    // ---- the invariants behind the table ----------------------------------------------------------
 
     static void TheInvariants()
     {
-        Console.WriteLine("the invariants — equal borders, the monitor's aspect, the crop inside the raster");
+        Console.WriteLine("the invariants — square cells on the tube's mm area, crops centred, borders equal on each axis");
 
-        foreach ((FrameRaster raster, FrameMonitor monitor) in new[]
+        foreach ((MonitorGeometryTable table, FrameMonitor monitor) in new[]
                  {
-                     (FrameRaster.Colour, FrameMonitor.Colour),
-                     (FrameRaster.Mono, FrameMonitor.Mono),
+                     (MonitorGeometry.Colour, FrameMonitor.Colour),
+                     (MonitorGeometry.Mono, FrameMonitor.Mono),
                  })
         {
-            ScreenWindow window = ScreenGeometry.For(raster, monitor, 2000, 1200);
-            int pictureColumns = raster == FrameRaster.Mono
-                ? ScreenGeometry.MonoPictureColumns
-                : ScreenGeometry.ColourPictureColumns;
-            int pictureRows = (raster == FrameRaster.Mono
-                ? ScreenGeometry.MonoPictureRows
-                : ScreenGeometry.ColourPictureRows) * window.RowRepeat;
+            double cellW = table.AreaWidthMm / table.FaceWidth;
+            double cellH = table.AreaHeightMm / table.FaceHeight;
+            Check(Math.Abs(cellW - cellH) / cellW < 0.005,
+                $"{monitor}: the face's cells are square on the tube's area ({table.AreaWidthMm} × {table.AreaHeightMm} mm)",
+                $"{cellW:F4} mm a column, {cellH:F4} mm a row");
 
-            Check((2 * window.BorderX) + pictureColumns == window.WindowWidth
-                  && (2 * window.BorderY) + pictureRows == window.WindowHeight,
-                $"{raster}: the borders shown are equal on each axis — the picture plus two borders is the window",
-                $"{window.BorderX} / {window.BorderY}, picture {pictureColumns} × {pictureRows}");
+            Check(table.Standard.Contains(table.Display) && table.Minimum.Contains(table.Display),
+                $"{monitor}: Standard and Minimum both frame the Display window",
+                $"Display {table.Display} in Standard {table.Standard} and Minimum {table.Minimum}");
 
-            double aspect = (double)window.WindowWidth / window.WindowHeight;
-            double area = ScreenGeometry.AreaAspect(monitor);
-            Check(Math.Abs(aspect - area) < 0.002,
-                $"{raster}: the window has the monitor's own area aspect ({area:F4} : 1)",
-                $"{aspect:F4} : 1, {window.WindowWidth} / {window.WindowHeight}");
+            ScreenWindow window = ScreenGeometry.For(
+                monitor == FrameMonitor.Mono ? FrameRaster.Mono : FrameRaster.Colour, monitor, 2000, 1200);
+            int expectX = (int)Math.Round(Math.Min(table.Display.X - table.Standard.X, table.Standard.Right - table.Display.Right));
+            int expectY = (int)Math.Round(Math.Min(table.Display.Y - table.Standard.Y, table.Standard.Bottom - table.Display.Bottom));
+            Check(window.BorderX == Math.Max(0, expectX) && window.BorderY == Math.Max(0, expectY),
+                $"{monitor}: the borders shown are the smaller side of Standard around Display",
+                $"{window.BorderX} / {window.BorderY} (expected {expectX} / {expectY})");
 
             Check(window.SourceX >= 0 && window.SourceY >= 0
                   && window.SourceX + window.SourceWidth <= window.SourceColumns
                   && window.SourceY + window.SourceHeight <= window.SourceRows,
-                $"{raster}: the crop is inside the raster the machine committed",
-                $"({window.SourceX}, {window.SourceY}) {window.SourceWidth} × {window.SourceHeight} in " +
-                $"{window.SourceColumns} × {window.SourceRows}");
-
-            Check(window.SourceWidth == window.WindowWidth
-                  && (window.SourceHeight * window.RowRepeat) == window.WindowHeight,
-                $"{raster}: the source crop is the window — columns 1:1, rows 1:repeat",
-                $"source {window.SourceWidth} × {window.SourceHeight} → window {window.WindowWidth} × {window.WindowHeight}");
+                $"{monitor}: the crop is inside the face the tube commits",
+                $"({window.SourceX}, {window.SourceY}) {window.SourceWidth} × {window.SourceHeight} in {window.SourceColumns} × {window.SourceRows}");
         }
-
-        Check(ScreenGeometry.RasterOf(FrameMonitor.Mono) == FrameRaster.Mono
-              && ScreenGeometry.RasterOf(FrameMonitor.Colour) == FrameRaster.Colour,
-            "a monitor's raster is its own — the SM124 shows the high-res one and the colour tube the other",
-            "colour → Colour, mono → Mono");
 
         Console.WriteLine();
     }

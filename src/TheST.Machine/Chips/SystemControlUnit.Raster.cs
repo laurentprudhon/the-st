@@ -706,14 +706,18 @@ public sealed partial class SystemControlUnit
         _preload = true;
         _preloadEndAt = _lineStart + ((long)endClock * CycleClockTicks);
 
+        // $FF8265's prefetch buys one extra group a line (#389): the groups stay on the same
+        // 64-tick grid and the line fetches four more words.
+        int prefetchWords = (_machine.Video.Prefetch ? 4 : 0);
+
         if (words == 1)
         {
-            _baseWords = BaseWordsFor(hiRes: true);
+            _baseWords = BaseWordsFor(hiRes: true) + prefetchWords;
             _nominalCloseTick = TestTick(164);
         }
         else
         {
-            _baseWords = BaseWordsFor(hiRes: false);
+            _baseWords = BaseWordsFor(hiRes: false) + prefetchWords;
             _nominalCloseTick = Freq50At(instant) ? TestTick(376) : TestTick(372);
         }
 

@@ -442,9 +442,16 @@ public sealed class Video : Chip
                     _pixelBit = 0;
                     Reloads++;
                 }
-                else
+                else if (_pixelBit >= BitsPerReload)
                 {
+                    // the RR was exhausted and the four loads are not there: a missed reload shifts
+                    // out palette 0's pixels (design §5)
                     MissedReloads++;
+                    rr[0] = 0;
+                    rr[1] = 0;
+                    rr[2] = 0;
+                    rr[3] = 0;
+                    _pixelBit = 0;
                 }
 
                 _pixelCounter = 0;
@@ -506,9 +513,16 @@ public sealed class Video : Chip
                 Reloads++;
             }
             // (the wrap's own increment below takes the counter 15 → 0; a reload does not touch it)
-            else
+            else if (_pixelBit >= BitsPerReload)
             {
+                // the RR was exhausted and the four loads are not there: a missed reload shifts
+                // out palette 0's pixels (design §5)
                 MissedReloads++;
+                _rr[0] = 0;
+                _rr[1] = 0;
+                _rr[2] = 0;
+                _rr[3] = 0;
+                _pixelBit = 0;
             }
         }
 
@@ -569,6 +583,14 @@ public sealed class Video : Chip
                | (((_rr[3] >> b) & 1) << 3);
     }
 
+    /// <summary>The bits one reload's four words carry to the pixel stream: 16 low, 32 medium, 64 mono.</summary>
+    int BitsPerReload => Mode switch
+    {
+        VideoMode.Medium => 32,
+        VideoMode.Mono => 64,
+        _ => 16
+    };
+
     bool MonoBit(int p)
     {
         if (p >= 64)
@@ -599,6 +621,7 @@ public sealed class Video : Chip
     {
         _groupSeq = record.Seq;
         long g = record.Instant;
+        int groupIndex = record.Value & 0xFF;
 
         ValueLog md = _mdLog;
         int last = md.IndexBefore(record.Seq);
@@ -610,11 +633,19 @@ public sealed class Video : Chip
             return;   // the fold's words are gone from the ring: nothing to load
         }
 
+        // #389: with a fine-scroll phase (`$FF8264` non-zero and no `$FF8265` prefetch) the pixel
+        // counter misses the reloads of the line's two edge groups — index 0 and the last — so those
+        // four words are never loaded; the first and last sixteen pixels come from a missed reload.
+        bool edgeGroup = PixelPhase != 0 && (groupIndex == 0 || groupIndex == 19);
+
         for (int word = 0; word < 4; word++)
         {
             long tw = g - 48 + (16 * word);
             AdvancePixelClockBefore(tw);
-            Load(md[first + word].Value);
+            if (!edgeGroup)
+            {
+                Load(md[first + word].Value);
+            }
         }
 
         AdvancePixelClockBefore(g + 1);

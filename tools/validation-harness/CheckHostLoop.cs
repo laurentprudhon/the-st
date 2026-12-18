@@ -143,7 +143,7 @@ internal static class HostLoopChecks
 
         // Start from an empty slot: the pause section left one picture waiting, and this row counts
         // what a consumer that takes nothing replaces.
-        var drain = new byte[1024 * 1024];
+        var drain = new byte[4_194_304];
         short[] drainBlock = new short[8_192 * 2];
         host.Mailbox.TryTake(drain, drainBlock, out _);
 
@@ -196,7 +196,7 @@ internal static class HostLoopChecks
     {
         Console.WriteLine("the taken frame survives — the consumer's copy is its own");
 
-        var mine = new byte[1024 * 1024];
+        var mine = new byte[4_194_304];
         var block = new short[8_192 * 2];
         host.Tick();
         if (!host.Mailbox.TryTake(mine, block, out FrameSurface surface))
@@ -301,7 +301,7 @@ internal static class HostLoopChecks
 
         host.PowerOn(rom, FrameMonitor.Colour);
 
-        var pixels = new byte[1024 * 1024];
+        var pixels = new byte[4_194_304];
         var block = new short[8_192 * 2];
         FrameSurface carried = default;
         bool withBlock = false;

@@ -851,10 +851,6 @@ public sealed class Sound : Chip
 
         if (origin != _seenOrigin)
         {
-        }
-
-        if (origin != _seenOrigin)
-        {
             _seenOrigin = origin;
 
             if (origin != _blockStart)
@@ -1413,8 +1409,11 @@ public sealed class Sound : Chip
             // queue for the rest of the run), and it is what an idle, stopped chip waits with.
             if (next <= Clock)
             {
-                throw new InvalidOperationException($"sound spin: clock={Clock} next={next} sample={_nextSample} blockEnd={BlockEnd} blockStart={_blockStart} frameStart={_control?.FrameStart} rasterTicks={RasterTicks}");
+                // the predicted block end has come due on the chip's own clock: the raster's wrap
+                // may not have turned the frame over yet at this instant — look again one tick on
+                next = Clock + 1;
             }
+
             await WaitFor(next, Wires.SoundLoad, _loadSeq, MicrowireLog, _mwSeq, Wires.Reset, _resetSeq, default, 0);
         }
     }

@@ -653,6 +653,10 @@ internal static class PictureChecks
             if (!_started)
             {
                 _started = true;
+                // #408 re-base: after /RESET the sync latch is 60 Hz; these benches assert the 50 Hz
+                // colour geometry (2 048-tick lines, active from line 63), so they select it as
+                // software does, before the machine starts.
+                Machine.SystemControlUnit.SyncLatchWrite(0x02, 0);
                 Machine.Start();
             }
 
@@ -775,6 +779,10 @@ internal static class PictureChecks
             if (!_started)
             {
                 _started = true;
+                // #408 re-base: after /RESET the sync latch is 60 Hz; these benches assert the 50 Hz
+                // colour geometry (2 048-tick lines, active from line 63), so they select it as
+                // software does, before the machine starts.
+                Machine.SystemControlUnit.SyncLatchWrite(0x02, 0);
                 Machine.Start();
             }
 
@@ -903,6 +911,10 @@ internal static class PictureChecks
             if (!_started)
             {
                 _started = true;
+                // #408 re-base: after /RESET the sync latch is 60 Hz; these benches assert the 50 Hz
+                // colour geometry (2 048-tick lines, active from line 63), so they select it as
+                // software does, before the machine starts.
+                Machine.SystemControlUnit.SyncLatchWrite(0x02, 0);
                 Machine.Start();
             }
 

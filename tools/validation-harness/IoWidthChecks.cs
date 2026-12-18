@@ -238,32 +238,34 @@ internal static partial class IoWidthChecks
         Console.WriteLine("4. the video counter — $FF8207/$FF8209 are read nets through the bus, not just the chip API");
 
         var bench = new BusBench();
+        bench.Write(100, 0xFF820A, 0x02, bytes: true);     // #408: the bench is the 50 Hz geometry (313 lines × 2 048)
         bench.Write(1_000, 0xFF8201, 0x02, bytes: true);   // base = $023400 (three distinct bytes)
         bench.Write(1_400, 0xFF8203, 0x34, bytes: true);
         bench.Write(1_800, 0xFF8205, 0x00, bytes: true);
 
-        // The slot law (#391): one word per 16-tick bus cycle while DE is open (deAssert = 56).
-        // A read asserted at t is answered at the SCU's acknowledge instant; the expected counter
-        // is base + 2 * floor((answer - deOpen) / 16), clamped to the line's 80 slots.
+        // #404/#408 re-base: the fetch grid is the line's own — a 50 Hz line's first word is at cycle 44
+        // (tick 176) and one word follows every 16 ticks. A read asserted at t is answered at the SCU's
+        // acknowledge instant; the counter is base + 2 * words issued by the answer, word belonging to
+        // its own instant (floor at the word's tick), clamped to the line's 80 words.
         long lineStart = SystemControlUnit.FirstActiveLine * SystemControlUnit.LineTicks;
-        long deOpen = lineStart + SystemControlUnit.DeAssertOffset;
+        long firstWord = lineStart + 44 * 4;
         long midAssert = lineStart + 980;    // 80_852
         long lowAssert = lineStart + 1_280;  // 81_152
         bench.Read(midAssert, 0xFF8207, bytes: true);
         bench.Read(lowAssert, 0xFF8209, bytes: true);
         bench.RunTo(lineStart + SystemControlUnit.LineTicks + 100);
 
-        static uint CounterAt(long asserted, long deOpen)
+        static uint CounterAt(long asserted, long firstWord)
         {
             long answered = ((asserted + (2 * SystemControlUnit.CycleTicks) - 1) / SystemControlUnit.CycleTicks)
                             * SystemControlUnit.CycleTicks + SystemControlUnit.SlotTicks;
-            long elapsed = answered - deOpen;
-            int words = elapsed <= 0 ? 0 : (int)Math.Min(80, elapsed / SystemControlUnit.CycleTicks);
+            long elapsed = answered - firstWord;
+            int words = elapsed < 0 ? 0 : (int)Math.Min(80, (elapsed / SystemControlUnit.CycleTicks) + 1);
             return 0x023400 + (uint)(2 * words);
         }
 
-        uint atMid = CounterAt(midAssert, deOpen);
-        uint atLow = CounterAt(lowAssert, deOpen);
+        uint atMid = CounterAt(midAssert, firstWord);
+        uint atLow = CounterAt(lowAssert, firstWord);
         byte expectedMid = (byte)((atMid >> 8) & 0xFF);
         byte expectedLow = (byte)(atLow & 0xFF);
 
@@ -274,7 +276,7 @@ internal static partial class IoWidthChecks
             "the guest reads the running video counter's middle and low bytes — not the idle image $FF",
             $"$FF8207=${(answers.Count > 0 ? (byte)(answers[0] & 0xFF) : 0):X2} (wanted ${expectedMid:X2} at ${atMid:X6}), " +
             $"$FF8209=${(answers.Count > 1 ? (byte)(answers[1] & 0xFF) : 0):X2} (wanted ${expectedLow:X2} at ${atLow:X6}); " +
-            "slot law: base + 2 * floor((answer - deAssert) / 16) (#391)");
+            "slot law: base + 2 * words issued by the answer, first word at cycle 44 then every 16 ticks (#404)");
         Check(bench.Machine.SystemControlUnit.BusFaults == 0,
             "the counter pair answers with no bus fault",
             $"{bench.Machine.SystemControlUnit.BusFaults} fault(s)");
