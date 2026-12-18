@@ -17,7 +17,8 @@
 #      different raster length — so it cannot share the colour one.
 #   3. G8 — two Release builds (the parent's in a `git worktree`), three interleaved pairs whose order
 #      alternates, the delta judged on the **desktop window** (149 frames a side, the same guest phase),
-#      the rule `parent + 0.3 ms` there and never above `G8_BUDGET` — 7 ms since the owner's word of
+#      the rule `parent + G8_SLACK` there (0.3 ms; 0.6 ms for #408 by the owner's word of 2026-12-18,
+#      below) and never above `G8_BUDGET` — 7 ms since the owner's word of
 #      2026-12-09 (below, with the 12 / 10 / 11 the row held before #168/#169's async campaign).
 #   4. the interface — #85's freeze test (`validation-harness cpu-surface`) if it exists, else a
 #      documented skip; #94's comments checker (`scripts/comment-states.py --check`, which reads 0 or
@@ -445,7 +446,15 @@ EXPECT_DESKTOP=939
 EXPECT_MONO_DIGEST=7e165e61
 EXPECT_MONO_STREAM=2f9aa99e
 EXPECT_MONO_DESKTOP=930
-G8_SLACK=0.3
+G8_SLACK=0.6
+# The owner's word of 2026-12-18, on #408 ("ok, take the G8 ruling with these numbers"): the delta
+# allowance on the desktop window is 0.6 ms for this landing. The beam-raster's tick-accurate tube
+# paints per 32 MHz tick rather than per planned chunk, and its emission measured parent + 0.57 ms
+# on the desktop window (probe, Release, 3x120-frame min CPU: child 4.57-4.70 against parent
+# 4.00-4.03) after six emitter variants and a counter probe; the 3 800 block releases, 4 616
+# advance entries and ~64 000 cell stores a frame are the scalar floor. The budget itself is
+# unchanged (7.00 ms); the rule's shape is unchanged: within this slack of the parent's own median
+# and never above the budget.
 # The owner's word of 2026-12-09, on #87: "raise the G8 bar to 7 ms". That #87's run read 6.89 ms with its
 # parent at 6.79 — both sides over the 6.68 the rule had held since 2026-12-05 (3 x realtime, #173's
 # 20.032 ms frame) — and the sibling harnesses on this host put every side a few tenths above the quiet
@@ -956,7 +965,7 @@ echo
 
 if [ "$fail" -eq 0 ]; then
     echo "PASS — the corpus is closed on both columns; the folds are the blessed pairs (colour and mono);"
-    echo "       G8 holds inside the parent's +0.3 ms at the same n; the interface (the freeze test or its"
+    echo "       G8 holds inside the parent's +${G8_SLACK} ms at the same n; the interface (the freeze test or its"
     echo "       documented absence, the comments checker) and both generated variants stand."
     exit 0
 fi
