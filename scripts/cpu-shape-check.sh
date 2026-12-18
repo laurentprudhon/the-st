@@ -416,36 +416,37 @@ EXPECT_MAME_FILES=127
 # bless). Wake chains re-blessed on the same tree: SCU 4 044 275 → 4 044 123, MFP 125 772 → 125 839,
 # ladders agree to 6 frames, first move at 12. The rows that hold the new behaviour:
 # `check-controllers-cpu` at 89 assertions / 22 notes, `check-controllers`, `check-acia`,
-# `check-io-widths`, `check-io-polls` and `check-input-view`.
-EXPECT_DIGEST=a5bf8950
-EXPECT_STREAM=9a8fc8a2
-EXPECT_DESKTOP=864
-# The mono fold's bar: the SM124 tube, `boot --monitor mono`. Same shape, its own numbers.
-EXPECT_MONO_DIGEST=1471fd89
-EXPECT_MONO_STREAM=fdef0320
-EXPECT_MONO_DESKTOP=929
-# **Blessed 2026-12-18, on the owner's word** (*"bless the folds"*) for **#403 → #404–#408**, the beam
-# raster, **re-measured on the #395–#402 merged tree** (`origin/main` 9d23adf2, the disk/FDC bless
-# 2fb604f8…/b6453e96… and 7e7f3c05…/acf5647a… already landed). The screen is the tube's committed
-# face (1024 × 758 colour, 896 × 555 mono), the field's line count emerges from the live GSTMCU
-# tests (313 × 2 048 at 50 Hz, 263 × 2 032 at 60 Hz, 501 × 896 high res), the vertical compares run
-# at cycle 502 of the line, and the Shifter reads DE from the wire log and paints per pixel at its
-# own tick. Both folds moved from the disk/FDC bar, work counts and stream with them — the guest's
-# frame clock follows the tube picture's wrap and the VBLANK interrupt arrives 40 ticks earlier in
-# the line (record: `docs/handoffs/the-st-beam-raster.md`, LANDED note):
-#   colour  **a4b32e65… / 3b2f617f…**, desktop executed **939**, 38 571.1 pops a frame,
-#           8 554 339 instructions, 20 681 228 bus cycles, 5 326 945 groups
-#   mono    **7e165e61… / 2f9aa99e…**, desktop executed **930**, 41 217.2 pops a frame,
-#           8 378 606 instructions, 20 515 866 bus cycles, 7 511 510 groups
-# The pre-merge beam-raster pair (owner's "ok, so bless the folds" on the 26afa2a1-based tree) was
+# `check-io-widths`, `check-io-polls` and `check-input-view`. That pair was the bar on `origin/main`
+# `e7c1d637` and is kept here as the old bar the #408 re-measure below replaces.
+# **Blessed 2026-12-18, on the owner's word** (*"bless the folds"* and, for the wake chains,
+# *"bless the wake chains too"*) for **#403 → #404–#408**, the beam raster, **re-measured on the
+# #378–#408 merged tree** (`origin/main` `e7c1d637`, the controllers bless a5bf8950… / 9a8fc8a2…
+# and 1471fd89… / fdef0320… carried into the merge; the merge moved the mono fold's desktop one
+# frame, 930 → 929, and the colour work counts slightly, 38 571.1 → 38 572.2 pops). The screen is the tube's committed face (1024 × 758 colour, 896 × 555 mono), the field's
+# line count emerges from the live GSTMCU tests (313 × 2 048 at 50 Hz, 263 × 2 032 at 60 Hz,
+# 501 × 896 high res), the vertical compares run at cycle 502 of the line, and the Shifter reads DE
+# from the wire log and paints per pixel at its own tick (record: `docs/handoffs/the-st-beam-raster.md`,
+# LANDED note):
+#   colour  **6b42ff6e… / 859b4816…**, desktop executed **939**, 38 572.2 pops a frame,
+#           8 547 419 instructions, 20 665 639 bus cycles, 5 322 945 groups, 37 159 878 batches
+#   mono    **bba91c42… / 1bcfebfc…**, desktop executed **929**, 41 207.8 pops a frame,
+#           8 374 555 instructions, 20 509 781 bus cycles, 7 511 510 groups, 44 486 780 batches
+# Both folds reproduced byte-identically on a second 1400-frame boot of the merged tree (colour),
+# and the boot wake chains were re-blessed on the same tree: SCU 4 044 123 → 4 572 731 wakes, MFP
+# 125 839 → 126 529, ladders agree to 0 frames, first move at 1; scu-scripted 15 116 → 29 842
+# lines, mfp-scripted 4 977 → 5 223 lines (sha256 of the content 8b1fabdb… / 7cc4be79…).
+# The old bar was `a5bf8950… / 9a8fc8a2…`, 864 / `1471fd89… / fdef0320…`, 929 (#378–#385's
+# controllers bless on `e7c1d637`). The beam-raster pair blessed on the #395–#402 merged tree
+# (`origin/main` 9d23adf2) was `a4b32e65… / 3b2f617f…`, 939 / `7e165e61… / 2f9aa99e…`, 930; the
+# pre-merge pair (owner's "ok, so bless the folds" on the 26afa2a1-based tree) was
 # `df54afbe… / 610ebd34…`, 939 / `ebba0230… / e8924c2a…`, 930.
-EXPECT_DIGEST=a4b32e65
-EXPECT_STREAM=3b2f617f
+EXPECT_DIGEST=6b42ff6e
+EXPECT_STREAM=859b4816
 EXPECT_DESKTOP=939
 # The mono fold's bar: the SM124 tube, `boot --monitor mono`. Same shape, its own numbers.
-EXPECT_MONO_DIGEST=7e165e61
-EXPECT_MONO_STREAM=2f9aa99e
-EXPECT_MONO_DESKTOP=930
+EXPECT_MONO_DIGEST=bba91c42
+EXPECT_MONO_STREAM=1bcfebfc
+EXPECT_MONO_DESKTOP=929
 G8_SLACK=0.6
 # The owner's word of 2026-12-18, on #408 ("ok, take the G8 ruling with these numbers"): the delta
 # allowance on the desktop window is 0.6 ms for this landing. The beam-raster's tick-accurate tube
