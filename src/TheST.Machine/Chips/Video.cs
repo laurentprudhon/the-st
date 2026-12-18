@@ -135,8 +135,15 @@ public sealed class Video : Chip
         _machine.Tube?.PaintGroup(_runStart, _run, n, 4);
     }
 
-    /// <summary>Hand a pending paint run to the tube now (the GSTMCU calls this before a field seals).</summary>
-    public void FlushPendingPaint() => FlushRun();
+    /// <summary>Hand a pending paint run and held block to the tube now (the GSTMCU calls this before a field seals).</summary>
+    public void FlushPendingPaint()
+    {
+        FlushRun();
+        if (_heldStart >= 0)
+        {
+            FlushHeld(_heldStart + 64);
+        }
+    }
 
     void AppendRun(long tick, ushort rgb)
     {
@@ -155,6 +162,137 @@ public sealed class Video : Chip
         {
             FlushRun();
         }
+    }
+
+    // ---- the held block: the steady low-res window's path (G8) ------------------------------------
+    // When a group record finds the pipeline at a reload boundary on its own instant, with DE high
+    // across the sixteen pixels and no DE edge inside them, the reload and its sixteen resolved
+    // colours are taken here in one step; the cells are painted lazily when the pixel clock next
+    // moves (a register store or the next group), so a palette or mode write inside the span still
+    // splits the block at its own instant as the general path does.
+    long _heldStart = -1;
+    readonly ushort[] _held = new ushort[16];
+
+    /// <summary>
+    /// The held block's pixels with tick before <paramref name="before"/> are painted now (or not,
+    /// where DE is low at their pin tick), and the counters are moved as the general path would.
+    /// A partial release hands the rest of the reload to the general path (bit = n, counter =
+    /// (15 + n) &amp; 15); a full release leaves the state the block already set.
+    /// </summary>
+    void FlushHeld(long before)
+    {
+        if (_heldStart < 0)
+        {
+            return;
+        }
+
+        long start = _heldStart;
+        long upto = before < start + 64 ? before : start + 64;
+        int n = upto > start ? (int)((upto - 1 - start) / 4) + 1 : 0;
+        if (n > 16)
+        {
+            n = 16;
+        }
+
+        if (n > 0)
+        {
+            ApplyDeUpTo(start);
+            if (_deLevel && NextDeInstant() > start + (4L * (n - 1)))
+            {
+                _machine.Tube?.PaintGroup(start, _held, n, 4);
+                PixelsEmitted += n;
+            }
+            else
+            {
+                for (int i = 0; i < n; i++)
+                {
+                    long pin = start + (4L * i);
+                    ApplyDeUpTo(pin);
+                    if (_deLevel)
+                    {
+                        _machine.Tube?.Paint(pin, _held[i], 4);
+                        PixelsEmitted++;
+                    }
+                }
+            }
+        }
+
+        if (n >= 16)
+        {
+            _heldStart = -1;
+            return;
+        }
+
+        _heldStart = -1;
+        _nextPixelTick = start + (4L * n);
+        _pixelCounter = (15 + n) & 15;
+        _pixelBit = n;
+    }
+
+    /// <summary>
+    /// One reload's sixteen low-res window pixels in one step: the group's four words load, the
+    /// reload fires at the wrap pixel, the sixteen colours resolve, and the state stands ready at
+    /// the next group instant. Returns false — nothing touched — when the state is not at that
+    /// boundary (the general path runs).
+    /// </summary>
+    bool TryEmitLowBlock(long g, ValueLog md, int first)
+    {
+        if (!_launched || !_clockRunning || Stopped || Mode != VideoMode.Low || _emitShift != 0)
+        {
+            return false;
+        }
+
+        if (_heldStart >= 0)
+        {
+            FlushHeld(g);
+        }
+
+        // the pending group is the one before this record's: its wrap pixel stands at _nextPixelTick,
+        // its four words are staged in IR (0xF) and its pixels are all still to be emitted
+        long pending = _nextPixelTick;
+        if (pending + 64 != g || _pixelCounter != 15 || _loadStages != 0xF || _pixelBit < 16)
+        {
+            return false;
+        }
+
+        ApplyDeUpTo(pending);
+        if (!_deLevel || NextDeInstant() <= pending + 60)
+        {
+            return false;
+        }
+
+        // the reload at the pending wrap pixel, then this group's four words load for the next one
+        ushort[] rr = _rr;
+        rr[0] = _ir[0];
+        rr[1] = _ir[1];
+        rr[2] = _ir[2];
+        rr[3] = _ir[3];
+        _loadStages = 0;
+        Reloads++;
+
+        ushort[] pal = _palRgb;
+        ushort[] held = _held;
+        for (int j = 0; j < 16; j++)
+        {
+            int b = 15 - j;
+            int idx = ((rr[0] >> b) & 1)
+                      | (((rr[1] >> b) & 1) << 1)
+                      | (((rr[2] >> b) & 1) << 2)
+                      | (((rr[3] >> b) & 1) << 3);
+            held[j] = pal[idx];
+        }
+
+        _heldStart = pending;
+        _pixelCounter = 15;
+        _pixelBit = 16;
+        _nextPixelTick = pending + 64;
+
+        Load(md[first].Value);
+        Load(md[first + 1].Value);
+        Load(md[first + 2].Value);
+        Load(md[first + 3].Value);
+
+        return true;
     }
 
 
@@ -289,6 +427,7 @@ public sealed class Video : Chip
         _deIndex = -1;
         _deLevel = false;
         _runCount = 0;
+        _heldStart = -1;
         _ = Run();
     }
 
@@ -348,6 +487,10 @@ public sealed class Video : Chip
         _lineStartTick = start;
         _lineTicks = (int)ticks;
         FlushRun();
+        if (_heldStart >= 0)
+        {
+            FlushHeld(_heldStart + 64);
+        }
         _emitShift = ticks == SystemControlUnit.HiResLineTicks ? 48 : 0;
 
         // the pixel counter's phase belongs to the line: a wrap must fall on the line's first
@@ -457,6 +600,11 @@ public sealed class Video : Chip
     /// <summary>Emit the pixels whose ticks fall before <paramref name="instant"/>.</summary>
     void AdvancePixelClockBefore(long instant)
     {
+        if (_heldStart >= 0)
+        {
+            FlushHeld(instant);
+        }
+
         if (!_clockRunning || _nextPixelTick >= instant)
         {
             return;
@@ -825,6 +973,12 @@ public sealed class Video : Chip
         // counter misses the reloads of the line's two edge groups — index 0 and the last — so those
         // four words are never loaded; the first and last sixteen pixels come from a missed reload.
         bool edgeGroup = PixelPhase != 0 && (groupIndex == 0 || groupIndex == 19);
+
+        if (!edgeGroup && TryEmitLowBlock(g, md, first))
+        {
+            GroupsProcessed++;
+            return;
+        }
 
         if (edgeGroup)
         {
