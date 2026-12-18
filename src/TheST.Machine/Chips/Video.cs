@@ -1,3 +1,5 @@
+using System.Runtime.Intrinsics;
+
 namespace TheST.Machine.Chips;
 
 /// <summary>
@@ -111,6 +113,50 @@ public sealed class Video : Chip
     public long GroupsProcessed { get; private set; }
 
     long _groupSeq = long.MinValue;
+
+    // ---- the paint run: same-size emitted pixels adjacent in tick, handed to the tube in batches ---
+    // (design §6.3's cells): the Shifter resolves a pixel's colour at its own tick and appends it;
+    // a full run (16 pixels — one reload's worth) or a break in adjacency flushes it as one
+    // Tube.PaintGroup call. Late flushing is safe: cells are disjoint per tick, and a run that is
+    // filed after its line closed is placed by instant (the tube's own late-filing rule).
+    const int MaxRun = 16;
+    readonly ushort[] _run = new ushort[MaxRun];
+    long _runStart;
+    int _runCount;
+
+    void FlushRun()
+    {
+        int n = _runCount;
+        if (n == 0)
+        {
+            return;
+        }
+
+        _runCount = 0;
+        _machine.Tube?.PaintGroup(_runStart, _run, n, 4);
+    }
+
+    /// <summary>Hand a pending paint run to the tube now (the GSTMCU calls this before a field seals).</summary>
+    public void FlushPendingPaint() => FlushRun();
+
+    void AppendRun(long tick, ushort rgb)
+    {
+        if (_runCount > 0 && _runStart + ((long)_runCount * 4) != tick)
+        {
+            FlushRun();
+        }
+
+        if (_runCount == 0)
+        {
+            _runStart = tick;
+        }
+
+        _run[_runCount++] = rgb;
+        if (_runCount == MaxRun)
+        {
+            FlushRun();
+        }
+    }
 
 
 
@@ -242,6 +288,7 @@ public sealed class Video : Chip
         _lineTicks = 0;
         _deSeq = long.MinValue;
         _deLevel = false;
+        _runCount = 0;
         _ = Run();
     }
 
@@ -300,6 +347,7 @@ public sealed class Video : Chip
         _lineNumber = line;
         _lineStartTick = start;
         _lineTicks = (int)ticks;
+        FlushRun();
         _emitShift = ticks == SystemControlUnit.HiResLineTicks ? 48 : 0;
 
         // the pixel counter's phase belongs to the line: a wrap must fall on the line's first
@@ -451,12 +499,92 @@ public sealed class Video : Chip
         }
     }
 
+    static readonly Vector128<ushort>[] LowMasks = MakeLowMasks();
+
+    static Vector128<ushort>[] MakeLowMasks()
+    {
+        var masks = new Vector128<ushort>[16];
+        Span<ushort> lanes = stackalloc ushort[8];
+        for (int start = 0; start < 16; start++)
+        {
+            for (int i = 0; i < 8; i++)
+            {
+                int b = 15 - (start + i);
+                lanes[i] = b >= 0 ? (ushort)(1 << b) : (ushort)0;
+            }
+
+            masks[start] = Vector128.Create(lanes);
+        }
+
+        return masks;
+    }
+
+    /// <summary>
+    /// The palette colours of <paramref name="count"/> consecutive low-res pixels from
+    /// <paramref name="bit"/> in the current RR (design §5): eight lanes at a time gather the four
+    /// plane bits of eight pixels in one Vector128 and read the pre-rotated palette table; the
+    /// scalar loop is the reference and the fallback where the runtime has no vector (proposal B).
+    /// </summary>
+    void LowColours(ushort[] rr, ushort[] pal, int bit, int count, ushort[] dest, int offset)
+    {
+        if (!Vector128.IsHardwareAccelerated)
+        {
+            for (int i = 0; i < count; i++)
+            {
+                int b = 15 - (bit + i);
+                int idx = ((rr[0] >> b) & 1)
+                          | (((rr[1] >> b) & 1) << 1)
+                          | (((rr[2] >> b) & 1) << 2)
+                          | (((rr[3] >> b) & 1) << 3);
+                dest[offset + i] = pal[idx];
+            }
+
+            return;
+        }
+
+        Span<ushort> lanes = stackalloc ushort[8];
+        Vector128<ushort> zero = Vector128<ushort>.Zero;
+        Vector128<ushort> one = Vector128.Create((ushort)1);
+        Vector128<ushort> two = Vector128.Create((ushort)2);
+        Vector128<ushort> four = Vector128.Create((ushort)4);
+        Vector128<ushort> eight = Vector128.Create((ushort)8);
+        Vector128<ushort> p0 = Vector128.Create(rr[0]);
+        Vector128<ushort> p1 = Vector128.Create(rr[1]);
+        Vector128<ushort> p2 = Vector128.Create(rr[2]);
+        Vector128<ushort> p3 = Vector128.Create(rr[3]);
+
+        int done = 0;
+        while (done < count)
+        {
+            int n = count - done;
+            if (n > 8)
+            {
+                n = 8;
+            }
+
+            Vector128<ushort> masks = LowMasks[bit + done];
+            Vector128<ushort> b0 = Vector128.OnesComplement(Vector128.Equals(Vector128.BitwiseAnd(p0, masks), zero));
+            Vector128<ushort> b1 = Vector128.OnesComplement(Vector128.Equals(Vector128.BitwiseAnd(p1, masks), zero));
+            Vector128<ushort> b2 = Vector128.OnesComplement(Vector128.Equals(Vector128.BitwiseAnd(p2, masks), zero));
+            Vector128<ushort> b3 = Vector128.OnesComplement(Vector128.Equals(Vector128.BitwiseAnd(p3, masks), zero));
+            Vector128<ushort> idx = Vector128.BitwiseOr(
+                Vector128.BitwiseOr(Vector128.BitwiseAnd(b0, one), Vector128.BitwiseAnd(b1, two)),
+                Vector128.BitwiseOr(Vector128.BitwiseAnd(b2, four), Vector128.BitwiseAnd(b3, eight)));
+            idx.CopyTo(lanes);
+            for (int i = 0; i < n; i++)
+            {
+                dest[offset + done + i] = pal[lanes[i]];
+            }
+
+            done += n;
+        }
+    }
+
     /// <summary>Low res inside the window: emit 4-tick pixels up to <paramref name="limit"/>.</summary>
     void EmitLowBulk(long limit)
     {
-        // the bulk emitter keeps the pipeline's fields in locals across the loop (a painted pixel
-        // calls into the tube, and the JIT cannot keep fields in registers across a call) — the
-        // desktop window is 64 000 pixels a frame, G8's budget is 0.3 ms over the parent
+        // the bulk emitter keeps the pipeline's fields in locals across the loop — the desktop
+        // window is 64 000 pixels a frame and G8's budget is 0.3 ms over the parent
         ushort[] rr = _rr;
         ushort[] ir = _ir;
         ushort[] pal = _palRgb;
@@ -469,6 +597,59 @@ public sealed class Video : Chip
 
         while (tick < limit)
         {
+            // a run of pixels that stay inside this RR (before the wrap pixel, whose reload is the
+            // scalar branch's business) and inside the stretch: gathered in one vector and appended
+            // to the tube's run, which paints up to sixteen at a time (proposals A and B)
+            int room = (int)((limit - tick) >> 2);
+            int run = 15 - counter;
+            int bitsLeft = 16 - bit;
+            if (run > bitsLeft)
+            {
+                run = bitsLeft;
+            }
+
+            if (run > room)
+            {
+                run = room;
+            }
+
+            if (run >= 2 && tube is not null)
+            {
+                if (_runCount + run > MaxRun)
+                {
+                    FlushRun();
+                }
+
+                if (_runCount == 0)
+                {
+                    _runStart = tick;
+                }
+                else if (_runStart + ((long)_runCount * 4) != tick)
+                {
+                    FlushRun();
+                    _runStart = tick;
+                }
+
+                int take = MaxRun - _runCount;
+                if (take > run)
+                {
+                    take = run;
+                }
+
+                LowColours(rr, pal, bit, take, _run, _runCount);
+                _runCount += take;
+                counter += take;
+                bit += take;
+                tick += 4 * take;
+                emitted += take;
+                if (_runCount == MaxRun)
+                {
+                    FlushRun();
+                }
+
+                continue;
+            }
+
             if (counter == 15)
             {
                 if (stages == 0xF)
@@ -517,7 +698,7 @@ public sealed class Video : Chip
             bit++;
             if (tube is not null)
             {
-                tube.Paint(tick, pal[rgb], 4);
+                AppendRun(tick, pal[rgb]);
             }
 
             tick += 4;
@@ -534,6 +715,8 @@ public sealed class Video : Chip
     /// <summary>One pixel clock: reload if due at the counter's wrap, then emit from RR.</summary>
     void EmitOne()
     {
+        FlushRun();
+
         if (Stopped)
         {
             _clockRunning = false;
@@ -680,13 +863,43 @@ public sealed class Video : Chip
         // four words are never loaded; the first and last sixteen pixels come from a missed reload.
         bool edgeGroup = PixelPhase != 0 && (groupIndex == 0 || groupIndex == 19);
 
-        for (int word = 0; word < 4; word++)
+        if (edgeGroup)
         {
-            long tw = g - 48 + (16 * word);
-            AdvancePixelClockBefore(tw);
-            if (!edgeGroup)
+            AdvancePixelClockBefore(g);
+        }
+        else
+        {
+            // The loads enter IR at the derived instants G-48, G-32, G-16, G; IR is read only at a
+            // counter wrap (the reload), and a wrap pixel at tick W must see every load with an
+            // instant at or before W (and none after it). So the clock runs in one stretch at a
+            // time: to the next wrap pixel, taking on the way the loads whose instant has come; to
+            // the group's tick when no wrap pixel stands before it (G8: stretch = up to a whole
+            // reload's 16 pixels, not the four-pixel steps between word instants).
+            int word = 0;
+            int pt = PixelTicks(Mode);
+            while (word < 4)
             {
+                long tw = g - 48 + (16 * word);
+                long wrapTick = NextWrapTick(pt);
+                if (wrapTick >= 0 && wrapTick < tw && wrapTick < g)
+                {
+                    AdvancePixelClockBefore(wrapTick + 1);
+                    continue;
+                }
+
                 Load(md[first + word].Value);
+                word++;
+                if (wrapTick < 0 || wrapTick >= g)
+                {
+                    // no wrap pixel stands before the group's tick: the rest load now, in order
+                    while (word < 4)
+                    {
+                        Load(md[first + word].Value);
+                        word++;
+                    }
+
+                    break;
+                }
             }
         }
 
@@ -695,6 +908,22 @@ public sealed class Video : Chip
         // boundary) must be seen by the pixel at its own tick (design §5).
         AdvancePixelClockBefore(g);
         GroupsProcessed++;
+    }
+
+    /// <summary>
+    /// The tick of the next pixel whose start finds the pixel counter at 15 (the wrap pixel, where
+    /// a reload can fire), given the clock state now and a constant pixel size; −1 when the clock
+    /// is not running (nothing is emitted, so no boundary matters).
+    /// </summary>
+    long NextWrapTick(int pt)
+    {
+        if (!_launched || !_clockRunning || Stopped)
+        {
+            return -1;
+        }
+
+        int steps = (15 - _pixelCounter) & 15;
+        return _nextPixelTick + ((long)steps * pt);
     }
 
     /// <summary>Process every group record appended so far whose instant is before <paramref name="instant"/>.</summary>

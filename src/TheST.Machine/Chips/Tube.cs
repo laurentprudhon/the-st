@@ -581,6 +581,104 @@ public sealed class Tube
         }
     }
 
+    /// <summary>
+    /// A run of same-size emitted pixels adjacent in tick (design §6.3's cells, batched — G8): the
+    /// run lays <c>colours[i]</c> over <c>pixelTicks</c> cells each from <paramref name="instant"/>.
+    /// One placement check for the whole run, then a tight loop of cell stores; a pixel overhanging
+    /// the line is clamped the way <see cref="Paint"/> clamps it, and a run that is not on the
+    /// sweep's own line falls back to the per-pixel path (late filing by instant, design §5).
+    /// </summary>
+    public void PaintGroup(long instant, ushort[] colours, int count, int pixelTicks)
+    {
+        if (count <= 0 || pixelTicks <= 0)
+        {
+            return;
+        }
+
+        if (_cur >= 0 && instant >= _curStart && pixelTicks > 0)
+        {
+            int start = (int)(instant - _curStart);
+            if (start < MaxLineTicks)
+            {
+                int limit = _curTicks > 0 ? _curTicks : MaxLineTicks;
+                int end = start + (count * pixelTicks);
+                if (end > limit)
+                {
+                    end = limit;
+                }
+
+                if (end > start)
+                {
+                    ushort[] a = _arena;
+                    byte[] p = _painted;
+                    int dst = _curOffset + start;
+                    int stop = _curOffset + end;
+                    int i = 0;
+
+                    while (true)
+                    {
+                        ushort rgb = colours[i++];
+                        if (pixelTicks == 4 && dst + 4 <= stop)
+                        {
+                            a[dst] = rgb;
+                            a[dst + 1] = rgb;
+                            a[dst + 2] = rgb;
+                            a[dst + 3] = rgb;
+                            p[dst] = 1;
+                            p[dst + 1] = 1;
+                            p[dst + 2] = 1;
+                            p[dst + 3] = 1;
+                            dst += 4;
+                        }
+                        else if (pixelTicks == 2 && dst + 2 <= stop)
+                        {
+                            a[dst] = rgb;
+                            a[dst + 1] = rgb;
+                            p[dst] = 1;
+                            p[dst + 1] = 1;
+                            dst += 2;
+                        }
+                        else
+                        {
+                            int pxEnd = dst + pixelTicks;
+                            int clampEnd = pxEnd > stop ? stop : pxEnd;
+                            for (int t = dst; t < clampEnd; t++)
+                            {
+                                a[t] = rgb;
+                                p[t] = 1;
+                            }
+
+                            dst = pxEnd;
+                        }
+
+                        if (dst >= stop || i >= count)
+                        {
+                            break;
+                        }
+                    }
+
+                    if (start < _paintedMin)
+                    {
+                        _paintedMin = start;
+                    }
+
+                    int done = end < start + (count * pixelTicks) ? end : start + (count * pixelTicks);
+                    if (done > _paintedMax)
+                    {
+                        _paintedMax = done;
+                    }
+                }
+
+                return;
+            }
+        }
+
+        for (int i = 0; i < count; i++)
+        {
+            Paint(instant + ((long)i * pixelTicks), colours[i], pixelTicks);
+        }
+    }
+
     /// <summary>How many words the GSTMCU fetched on the current line (for the captured line).</summary>
     public void NoteWords(int words)
     {

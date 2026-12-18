@@ -598,6 +598,7 @@ public sealed partial class SystemControlUnit : Chip
     /// <summary>The field has wrapped: the tube seals and projects it (design §6.3), the sound block turns over.</summary>
     void SealField(long instant)
     {
+        _machine.Video.FlushPendingPaint();
         _machine.Tube?.SealField(instant);
     }
 
