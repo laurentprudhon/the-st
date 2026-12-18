@@ -118,8 +118,8 @@ public sealed class Video : Chip
     public const int MonoRows = 555;
     public const int MonoPictureColumns = 640;
     public const int MonoPictureRows = 400;
-    public const int MonoPictureColumn = 64;
-    public const int MonoPictureRow = 66;
+    public const int MonoPictureColumn = 16;   // #408: the SM124 face is 1 tick a column; DE opens at tick 16
+    public const int MonoPictureRow = 73;      // #408: face row of field line 66 (555 rows over 501 lines)
     public const long MonoFrameTicks = 448_896;
     public const int LeftBorderColumns = 112;
     public const long FrameTicks = 641_024;

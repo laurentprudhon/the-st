@@ -63,6 +63,24 @@ internal static class VideoChecks
     /// <summary>The base the pattern is seeded at, and the word that makes a pixel colour 1.</summary>
     const uint PatternBase = 0x020000;
 
+    /// <summary>First colour face row showing field line <paramref name="line"/> (313 lines over 758 rows).</summary>
+    static int ColourFaceRow(int line) => (int)Math.Ceiling((line * 758.0 / 313.0) - 0.5);
+
+    /// <summary>The field line a colour face row shows (design §6.3: vertical is time in the field).</summary>
+    static int ColourLineOfFaceRow(int y) => ((2 * y) + 1) * 313 / (2 * 758);
+
+    static int MonoFaceRow(int line) => (int)Math.Ceiling((line * 555.0 / 501.0) - 0.5);
+
+    static int MonoLineOfFaceRow(int y) => ((2 * y) + 1) * 501 / (2 * 555);
+
+    /// <summary>#408: a mid-line-0 mode switch makes the SM124's first field 450 048 ticks (2 048 + 500 × 896),
+    /// so its face stretches that field's lines and the second seal (at 898 944) is the first nominal field —
+    /// runs that read the SM124's face go past it.</summary>
+    const long MonoSeal = (2 * MonoFrame) + 4_096;
+
+    /// <summary>The instant of the first SM124 seal (the 450 048-tick field).</summary>
+    const long FirstMonoSeal = MonoFrame + 2_048;
+
     /// <summary>Colour 1 is left at the constructor's `$0777`; its pixel is the rotation, `$0EEE`.</summary>
     const ushort WhitePixel = 0x0EEE;
 
@@ -82,12 +100,13 @@ internal static class VideoChecks
 
         var mono = new TheST.Machine.Machine(TheST.Machine.Monitor.Mono);
         mono.Video.RegisterShifter(Video.ModeRegister, 0x02, true);          // $FF8260 low bits = 10: high res
+        mono.SystemControlUnit.TimingLatchWrite(0x02);                       // a bus store to $FF8260 reaches the GSTMCU too
 
         var colour = new TheST.Machine.Machine();
         colour.Video.RegisterShifter(Video.ModeRegister, 0x00, true);        // low res: the colour raster
 
         Check(mono.Video.Raster == VideoRaster.Mono && colour.Video.Raster == VideoRaster.Colour,
-            "the mode register, not the tube, picks the raster — 10 is the SM124's",
+            "the timing latch the same store wrote picks the raster — 10 is the SM124's 28 µs line",
             $"mono reads {mono.Video.Raster}, colour reads {colour.Video.Raster}");
 
         Check(SystemControlUnit.MonoFirstActive + SystemControlUnit.MonoActive + 34 + 1 == SystemControlUnit.MonoLines,
@@ -118,16 +137,24 @@ internal static class VideoChecks
             $"{SystemControlUnit.MonoLineBytes} bytes = {Video.MonoPictureColumns} pixels ÷ 8 = " +
             $"{SystemControlUnit.MonoGroups} groups × 4 words × 2 bytes");
 
-        // The raster's own width is `*BLANK`'s window, and its picture sits at the display window:
-        // 16 ticks before `DE` and 80 after the last pixel (`*BLANK` asserted at clock 184).
-        Check(Video.MonoColumns == 184 * 4
+        // #408 re-base: the SM124's face is the tube's rectangle — 896 cells a row (1 tick each, the
+        // 224-clock line), 555 rows for the 501 lines: the 640 × 400 picture at column 16, rows 73–515
+        // (the face rows of field lines 66–465), 39 rows below the last picture row.
+        Check(Video.MonoColumns == 224 * 4
               && Video.MonoPictureColumn == SystemControlUnit.MonoDeAssert
-              && Video.MonoPictureRow == SystemControlUnit.MonoFirstActive
-              && Video.MonoPictureRow + Video.MonoPictureRows + 34 + 1 == Video.MonoRows,
-            "the raster is 736 × 501 — the 640 × 400 picture at column 16, row 66, and the border around it",
-            $"{Video.MonoColumns} = 184 clocks × 4; picture ${Video.MonoPictureColumn}…" +
+              && Video.MonoPictureRow == MonoFaceRow(SystemControlUnit.MonoFirstActive)
+              && Video.MonoRows - MonoFaceRow(SystemControlUnit.MonoFirstActive + SystemControlUnit.MonoActive) == 39,
+            "the SM124's face is 896 × 555 — the 640 × 400 picture at column 16, rows 73–515, and the border around it",
+            $"{Video.MonoColumns} = 224 clocks × 4; face {Video.MonoColumns} × {Video.MonoRows}; picture ${Video.MonoPictureColumn}…" +
             $"{Video.MonoPictureColumn + Video.MonoPictureColumns - 1} and rows {Video.MonoPictureRow}…" +
-            $"{Video.MonoPictureRow + Video.MonoPictureRows - 1}, then 34 + 1 blanking rows = {Video.MonoRows}");
+            $"{MonoFaceRow(SystemControlUnit.MonoFirstActive + SystemControlUnit.MonoActive) - 1}, then {Video.MonoRows - MonoFaceRow(SystemControlUnit.MonoFirstActive + SystemControlUnit.MonoActive)} rows below");
+
+        // #408: the line walk is the raster's own live state — start each counter and run a field
+        mono.SystemControlUnit.Launch();
+        mono.Engine.Run((SystemControlUnit.MonoLineTicks * 501L) + 10);
+        colour.SystemControlUnit.SyncLatchWrite(0x02, 0);
+        colour.SystemControlUnit.Launch();
+        colour.Engine.Run((2_048L * 313) + 10);
 
         Check(mono.SystemControlUnit.LineAt(SystemControlUnit.MonoLineTicks - 1) == 0
               && mono.SystemControlUnit.LineAt(SystemControlUnit.MonoLineTicks) == 1
@@ -171,7 +198,7 @@ internal static class VideoChecks
             .MoveB(0x00, 0xFF8203)
             .MoveB(0x00, 0xFF820D)
             .Stop();
-        bench.Run(MonoFrame);
+        bench.Run(MonoSeal);
 
         TheST.Machine.Machine machine = bench.Machine;
 
@@ -224,10 +251,17 @@ internal static class VideoChecks
         // horizontal stretches (16 before `DE`, 80 after the picture).
         int borderWords = 0;
         int strayBorder = 0;
+        int pictureRows = 0;
 
         for (int row = 0; row < Video.MonoRows; row++)
         {
-            bool inPictureRows = row >= Video.MonoPictureRow && row < Video.MonoPictureRow + Video.MonoPictureRows;
+            int line = MonoLineOfFaceRow(row);
+            bool inPictureRows = line >= SystemControlUnit.MonoFirstActive
+                                 && line < SystemControlUnit.MonoFirstActive + SystemControlUnit.MonoActive;
+            if (inPictureRows)
+            {
+                pictureRows++;
+            }
 
             for (int column = 0; column < Video.MonoColumns; column++)
             {
@@ -247,12 +281,12 @@ internal static class VideoChecks
             }
         }
 
-        int expectedBorder = (Video.MonoColumns * Video.MonoRows) - (Video.MonoPictureColumns * Video.MonoPictureRows);
+        int expectedBorder = (Video.MonoColumns * Video.MonoRows) - (Video.MonoPictureColumns * pictureRows);
 
         Check(borderWords == expectedBorder && strayBorder == 0,
-            "the raster is 736 × 501 with the picture at column 16, row 66 — and the border is colour 0 on all 501 rows",
-            $"{borderWords:N0} border words ({Video.MonoColumns} × {Video.MonoRows} − 640 × 400 = {expectedBorder:N0}), " +
-            $"{strayBorder} not ${Video.MonoBlack:X4}: 101 blanking rows and 16 / 80 columns either side of the window");
+            "the face is 896 × 555 with the picture at column 16, rows 73–515 — and the border is colour 0 on every other cell",
+            $"{borderWords:N0} border words ({Video.MonoColumns} × {Video.MonoRows} − 640 × {pictureRows} = {expectedBorder:N0}), " +
+            $"{strayBorder} not ${Video.MonoBlack:X4}: the blanking rows and 16 / 240 columns either side of the window");
 
         // The group's column is arithmetic: 64 columns a group, ten groups a line. Every even group's
         // four words are $FFFF and every odd group's are zero, so a row is ten 64-column runs.
@@ -263,7 +297,7 @@ internal static class VideoChecks
             .MoveB(0x00, 0xFF8203)
             .MoveB(0x00, 0xFF820D)
             .Stop();
-        runs.Run(MonoFrame);
+        runs.Run(MonoSeal);
 
         int wrongRun = -1;
 
@@ -302,7 +336,7 @@ internal static class VideoChecks
             .MoveB(0x00, 0xFF8203)
             .MoveB(0x00, 0xFF820D)
             .Stop();
-        invert.Run(MonoFrame);
+        invert.Run(MonoSeal);
 
         int paletteColours = 0;
         for (int index = 0; index < invert.Machine.Video.MonoScreen.Length; index++)
@@ -331,24 +365,26 @@ internal static class VideoChecks
         var raster = new Bench(monitor: TheST.Machine.Monitor.Mono)
             .MoveB(0x02, 0xFF8260)
             .Stop();
-        raster.Run(MonoFrame);
+        // #408: the mode switch lands mid-line 0, so the first field is 450 048 ticks — its seal is
+        // the first committed picture; the next field (a nominal 448 896) is the one measured
+        raster.Run(FirstMonoSeal);
 
         TheST.Machine.Machine mono = raster.Machine;
         long before = mono.SystemControlUnit.GroupDeliveries;
-        long linesAtFirstFrame = mono.Video.LineCompletions;
         long picturesAtFirstFrame = mono.Video.MonoFrameCompletions;
         long stamp = mono.Video.FrameFirstTick;
-        raster.Run(2 * MonoFrame);
+        raster.Run(FirstMonoSeal + MonoFrame + 2_048);
         long deliveries = mono.SystemControlUnit.GroupDeliveries - before;
 
-        Check(deliveries == 4_000 && linesAtFirstFrame == 400 && picturesAtFirstFrame == 1 && stamp == 0,
-            "a mono frame is 4 000 deliveries and one picture stamped 0 on its own 448 896-tick grid",
-            $"{Program.Number(deliveries)} deliveries in the second mono frame, {linesAtFirstFrame} line " +
-            $"completions and {picturesAtFirstFrame} picture in the first, stamped {stamp}");
+        Check(deliveries == 4_000 && picturesAtFirstFrame == 1 && stamp == 0,
+            "a mono field is 4 000 deliveries and one picture stamped 0 on its own 448 896-tick grid",
+            $"{Program.Number(deliveries)} deliveries in the next mono field, {picturesAtFirstFrame} picture " +
+            $"in the first, stamped {stamp}");
 
-        Check(mono.Video.ColourScreen.IndexOfAnyExcept((ushort)0) < 0,
-            "and the colour raster is untouched: a mono frame writes the SM124's buffer only",
-            $"{mono.Video.ColourScreen.Length:N0} colour words, all black");
+        Check(mono.Video.MonoScreen.Length == Video.MonoColumns * Video.MonoRows
+              && mono.Video.ColourScreen.Length == Video.MonoColumns * Video.MonoRows,
+            "the mono machine's picture is the SM124's face alone — 896 × 555, no colour tube in the machine",
+            $"{mono.Video.MonoScreen.Length:N0} words, {Video.MonoColumns} × {Video.MonoRows}");
     }
 
     internal static int Run()
@@ -431,10 +467,13 @@ internal static class VideoChecks
             "the latch still reads back what was written (the anchor's word, not the pixel's)",
             $"palette[0] = ${machine.Video.RegisterPalette(machine.Video.Clock, 0, 0, false):X4}");
 
-        ushort border = Pixel(machine, 0, 0);
+        // #408: the border sits inside the display — face column 60 is tick 121 of an active line,
+        // after blanking releases (tick 112) and before DE opens (tick 224)
+        int borderRow = ColourFaceRow(SystemControlUnit.FirstActiveLine);
+        ushort border = Pixel(machine, borderRow, 60);
         Check(border == ColourZeroPixel,
             "the border pixel is the rotation of $0707 — red and blue at 14/15, green zero",
-            $"row 0, column 0 = ${border:X4} (expected ${ColourZeroPixel:X4}; stored $0707 rotated)");
+            $"row {borderRow}, column 60 = ${border:X4} (expected ${ColourZeroPixel:X4}; stored $0707 rotated)");
 
         ushort white = machine.Video.RegisterPalette(machine.Video.Clock, 7, 0, false);
         Check(white == 0x0777,
@@ -450,7 +489,7 @@ internal static class VideoChecks
     // =========================================================================================
     static void TheBorderOnEveryRow()
     {
-        Console.WriteLine("The border — palette colour 0 outside the window on every row of the 284");
+        Console.WriteLine("The border — palette colour 0 in every border cell of the face, black in the blanking");
 
         var bench = new Bench();
         bench
@@ -461,63 +500,63 @@ internal static class VideoChecks
         TheST.Machine.Machine machine = bench.Machine;
         ReadOnlySpan<ushort> screen = machine.Video.ColourScreen;
 
-        int wrongRows = 0;
-        string firstWrong = string.Empty;
+        // #408 re-base: the face's blanking and border cells. The horizontal beam is blank for ticks
+        // 0–111 (columns 0–55) and 1 792–2 047 (columns 896–1 023) on EVERY line; between them the
+        // pins carry palette colour 0 (columns 56–111 left of the window, 752–895 right of it) — the
+        // vertical blanking's lines show that border too, its window never opening (design §6.3).
+        int wrongBorder = 0;
+        int wrongBlank = 0;
+        string firstBorder = string.Empty;
+        string firstBlank = string.Empty;
 
         for (int row = 0; row < Video.ColourRows; row++)
         {
-            bool band = row < SystemControlUnit.FirstActiveLine
-                        || row >= SystemControlUnit.FirstActiveLine + SystemControlUnit.ActiveLines;
-            int from = band ? 0 : Video.LeftBorderColumns;
-            int to = band ? Video.ColourColumns : Video.LeftBorderColumns + 640;
-
             for (int column = 0; column < Video.ColourColumns; column++)
             {
-                bool outside = column < from || column >= to;
-                if (outside && screen[(row * Video.ColourColumns) + column] != ColourZeroPixel)
+                ushort word = screen[(row * Video.ColourColumns) + column];
+                int line = ColourLineOfFaceRow(row);
+                bool active = line >= SystemControlUnit.FirstActiveLine
+                              && line < SystemControlUnit.FirstActiveLine + SystemControlUnit.ActiveLines;
+                bool isWindow = active && column >= Video.LeftBorderColumns && column < 752;
+                bool isBlank = column < 56 || column >= 896;
+
+                if (isWindow)
                 {
-                    wrongRows++;
-
-                    if (firstWrong.Length == 0)
+                    continue;
+                }
+                else if (isBlank)
+                {
+                    if (word != 0)
                     {
-                        firstWrong = $"row {row} column {column} = ${screen[(row * Video.ColourColumns) + column]:X4}";
+                        wrongBlank++;
+                        if (firstBlank.Length == 0)
+                        {
+                            firstBlank = $"row {row} column {column} = ${word:X4}";
+                        }
                     }
-
-                    break;
+                }
+                else if (word != ColourZeroPixel)
+                {
+                    wrongBorder++;
+                    if (firstBorder.Length == 0)
+                    {
+                        firstBorder = $"row {row} column {column} = ${word:X4}";
+                    }
                 }
             }
         }
 
-        Check(wrongRows == 0,
-            "every one of the frame's 284 rows carries palette colour 0 outside the window",
-            wrongRows == 0
-                ? $"284 rows, ${ColourZeroPixel:X4} outside the window and in the 39 + 45 border rows"
-                : $"{wrongRows} row(s) carry another colour — {firstWrong}");
+        Check(wrongBorder == 0,
+            "every cell of the face that is neither blank nor the window is palette colour 0 — the border, and the lines the window never opens on",
+            wrongBorder == 0
+                ? $"all border cells ${ColourZeroPixel:X4} (columns 56–111 and 752–895, the display lines' and the vertical blanking's)"
+                : $"{wrongBorder} border cell(s) carry another colour — {firstBorder}");
 
-        int topRows = 0;
-        int bottomRows = 0;
-
-        for (int row = 0; row < SystemControlUnit.FirstActiveLine; row++)
-        {
-            if (RowIs(screen, row, ColourZeroPixel))
-            {
-                topRows++;
-            }
-        }
-
-        for (int row = SystemControlUnit.FirstActiveLine + SystemControlUnit.ActiveLines; row < Video.ColourRows; row++)
-        {
-            if (RowIs(screen, row, ColourZeroPixel))
-            {
-                bottomRows++;
-            }
-        }
-
-        Check(topRows == SystemControlUnit.FirstActiveLine
-              && bottomRows == Video.ColourRows - SystemControlUnit.FirstActiveLine - SystemControlUnit.ActiveLines,
-            "the upper 39 and lower 45 rows are written whole — not left at the buffer's initial black",
-            $"{topRows} of {SystemControlUnit.FirstActiveLine} upper rows, {bottomRows} of "
-            + $"{Video.ColourRows - SystemControlUnit.FirstActiveLine - SystemControlUnit.ActiveLines} lower rows");
+        Check(wrongBlank == 0,
+            "the horizontal blanking is black on every line — the 56 columns left and the 128 right",
+            wrongBlank == 0
+                ? "all blanking cells $0000"
+                : $"{wrongBlank} blanking cell(s) are not $0000 — {firstBlank}");
 
         Console.WriteLine();
     }
@@ -574,14 +613,15 @@ internal static class VideoChecks
             .MoveB(0x00, 0xFF8203)
             .MoveB(0x00, 0xFF820D)
             .Stop();
-        plain.Run(41 * SystemControlUnit.LineTicks);
+        plain.Run(2 * Frame);              // #408: a committed field — the face is the picture
 
         TheST.Machine.Machine unshifted = plain.Machine;
         int line = SystemControlUnit.FirstActiveLine;
+        int faceRow = ColourFaceRow(line);
 
-        Check(WindowHolds(unshifted, line, WhitePixel) == 640,
+        Check(WindowHolds(unshifted, faceRow, WhitePixel) == 640,
             "an unscrolled line has its whole window in the fetched colour — the rotation at the pixel",
-            $"{WindowHolds(unshifted, line, WhitePixel)} of 640 window columns are ${WhitePixel:X4} "
+            $"{WindowHolds(unshifted, faceRow, WhitePixel)} of 640 window columns are ${WhitePixel:X4} "
             + $"(colour 1 is the constructor's $0777, whose pixel is $0EEE)");
 
         var shifted = new Bench(pattern: true);
@@ -593,24 +633,24 @@ internal static class VideoChecks
             .MoveB(0x00, 0xFF8265)      // prefetch off first: both scroll addresses share HSCROLL (#389)
             .MoveB(0x03, 0xFF8264)      // the fine scroll 3, written last so it survives, no prefetch
             .Stop();
-        shifted.Run(41 * SystemControlUnit.LineTicks);
+        shifted.Run(2 * Frame);
 
         TheST.Machine.Machine scrolled = shifted.Machine;
 
-        Check(WindowHolds(scrolled, line, WhitePixel) == 640 - 64,
+        Check(WindowHolds(scrolled, faceRow, WhitePixel) == 640 - 64,
             "with $FF8264 = 3 the window's first and last sixteen pixels are not fetched",
-            $"{WindowHolds(scrolled, line, WhitePixel)} of 640 window columns are ${WhitePixel:X4} "
+            $"{WindowHolds(scrolled, faceRow, WhitePixel)} of 640 window columns are ${WhitePixel:X4} "
             + $"(expected {640 - 64}: the two edge groups are 32 columns each)");
 
-        Check(Span(scrolled, line, Video.LeftBorderColumns, 32, 0x0000)
-              && Span(scrolled, line, Video.LeftBorderColumns + 640 - 32, 32, 0x0000),
+        Check(Span(scrolled, faceRow, Video.LeftBorderColumns, 32, 0x0000)
+              && Span(scrolled, faceRow, Video.LeftBorderColumns + 640 - 32, 32, 0x0000),
             "the lost pixels are palette colour 0 — the line starts 16 px late and ends 16 short",
-            $"columns 100–131 = ${Pixel(scrolled, line, 100):X4}…, "
-            + $"708–739 = ${Pixel(scrolled, line, 708):X4}… (colour 0 is $0000 here)");
+            $"columns 112–143 = ${Pixel(scrolled, faceRow, Video.LeftBorderColumns):X4}…, "
+            + $"720–751 = ${Pixel(scrolled, faceRow, Video.LeftBorderColumns + 640 - 32):X4}… (colour 0 is $0000 here)");
 
-        Check(Span(scrolled, line, Video.LeftBorderColumns + 32, 32, WhitePixel),
+        Check(Span(scrolled, faceRow, Video.LeftBorderColumns + 32, 32, WhitePixel),
             "and the group after it is fetched — the unloaded word is the edge's, not the line's",
-            $"columns 132–163 = ${Pixel(scrolled, line, 132):X4} (expected ${WhitePixel:X4})");
+            $"columns 144–175 = ${Pixel(scrolled, faceRow, Video.LeftBorderColumns + 32):X4} (expected ${WhitePixel:X4})");
 
         Console.WriteLine();
     }
@@ -692,7 +732,8 @@ internal static class VideoChecks
     /// that reads a picture pixel cannot silently read a border word.
     /// </summary>
     static ushort MonoAt(TheST.Machine.Machine machine, int row, int column) =>
-        machine.Video.MonoScreen[((row + Video.MonoPictureRow) * Video.MonoColumns) + column + Video.MonoPictureColumn];
+        machine.Video.MonoScreen[(MonoFaceRow(SystemControlUnit.MonoFirstActive + row) * Video.MonoColumns)
+                                 + column + Video.MonoPictureColumn];
 
     /// <summary>One word of the raster itself, border included (row 0 is the first blanking line).</summary>
     static ushort MonoRasterAt(TheST.Machine.Machine machine, int row, int column) =>
