@@ -365,17 +365,23 @@ internal static class ResetChecks
             "a `SYNCSEL` write inside the hold survives the release — the latch is transparent while the line is low (stored $02 reads $FE; #388)",
             $"written at {asserted + 100}, read ${syncKept:X2} at 2048");
 
-        // (l) and the Shifter's mode register is **not** cleared: the part has no reset pin at all, so
-        //     `$FF8260` keeps what the guest wrote across the edge — the row that says the clear moved
+        // (l) the Shifter's plane latch is **not** cleared: the part has no reset pin at all, so the
+        //     Shifter keeps what the guest wrote across the edge — while the GSTMCU's timing latch
+        //     (same register address, the other chip) is cleared like its other latches (#408: design
+        //     beam-raster §4.4/§6.4: /RESET clears timing and sync latches, the plane latch survives)
         var shifter = new CodeBench(0x4E70, 0x4E72, 0x2700);
         shifter.Run(0);
         shifter.Machine.Video.RegisterShifter(Video.ModeRegister, 0x02, isWrite: true);   // $FF8260 = high res
-        bool monoBefore = shifter.Machine.Video.Raster == VideoRaster.Mono;
+        shifter.Machine.SystemControlUnit.TimingLatchWrite(0x02);                          // the store reaches both chips
+        bool monoBefore = shifter.Machine.Video.Mode == VideoMode.Mono
+                          && shifter.Machine.Video.Raster == VideoRaster.Mono;
         shifter.Run(2_000);
 
-        Check(monoBefore && shifter.Machine.Video.Raster == VideoRaster.Mono,
-            "the Shifter keeps its mode across the edge — no reset pin, so `$FF8260` is not the instruction's",
-            $"before: {(monoBefore ? "mono" : "colour")}, after: {shifter.Machine.Video.Raster}");
+        Check(monoBefore && shifter.Machine.Video.Mode == VideoMode.Mono
+              && shifter.Machine.Video.Raster == VideoRaster.Colour,
+            "the Shifter keeps its plane latch across the edge — no reset pin — while the GSTMCU's timing latch is cleared",
+            $"before: mode {VideoMode.Mono} timing mono; after: mode {shifter.Machine.Video.Mode}, " +
+            $"timing {(shifter.Machine.Video.Raster == VideoRaster.Mono ? "mono" : "colour")}");
 
         // (m) the control: a program with no `RESET` leaves every one of them alone
         var none = new CodeBench(0x4E72, 0x2700);
@@ -393,11 +399,11 @@ internal static class ResetChecks
               && none.Machine.Timers.Register(0x17, 0, isWrite: false, instant: 2_000) == 0x2E
               && none.Machine.Sound.Psg(0) == 0x0F
               && none.Machine.SystemControlUnit.ReadRegister(0xFF820A) == 0xFE
-              && none.Machine.Video.Raster == VideoRaster.Mono
+              && none.Machine.Video.Mode == VideoMode.Mono
               && none.Machine.Disk.Fdc.Resets == 0 && none.Machine.Disk.Fdc.TrackRegister == 42
               && none.Machine.Disk.Mode == 0x0090,
             "with no `RESET` in the program nothing is cleared — a receiver that always fires would pass (a)–(l)",
-            $"Resets {none.Machine.Timers.Resets}/{none.Machine.Sound.Resets}/{none.Machine.Disk.Fdc.Resets}, VR ${none.Machine.Timers.Register(0x17, 0, isWrite: false, instant: 2_000):X2}, SYNCSEL ${none.Machine.SystemControlUnit.ReadRegister(0xFF820A):X2}, raster {none.Machine.Video.Raster}, TR {none.Machine.Disk.Fdc.TrackRegister}, mode ${none.Machine.Disk.Mode:X4}");
+            $"Resets {none.Machine.Timers.Resets}/{none.Machine.Sound.Resets}/{none.Machine.Disk.Fdc.Resets}, VR ${none.Machine.Timers.Register(0x17, 0, isWrite: false, instant: 2_000):X2}, SYNCSEL ${none.Machine.SystemControlUnit.ReadRegister(0xFF820A):X2}, plane {none.Machine.Video.Mode}, TR {none.Machine.Disk.Fdc.TrackRegister}, mode ${none.Machine.Disk.Mode:X4}");
     }
 
     // ---- 5. the keyboard: the IKBD's boot state, the clock kept, and the wire at the edge --------

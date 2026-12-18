@@ -120,6 +120,7 @@ public sealed partial class SystemControlUnit : Chip
     /// edge against — a store made inside the hold is newer than the edge and wins (#101).
     /// </summary>
     long _syncStoredAt = long.MinValue;
+    long _timingStoredAt = long.MinValue;
 
     /// <summary>The cursor over the <c>/RESET</c> records this chip has applied (#101).</summary>
     long _resetSeq = long.MinValue;
@@ -391,9 +392,19 @@ public sealed partial class SystemControlUnit : Chip
             // the clear belongs to the asserting edge, not to this wake: a treated-as-level part that the
             // chip was asleep for still had its latch held low, so the edge is what matters — and a store
             // after the edge is newer than it and wins (the latch is transparent while the line is low)
-            if ((record.Value & 1) != 0 && _syncStoredAt <= record.Instant)
+            if ((record.Value & 1) != 0)
             {
-                _regs[0xFF820A - 0xFF8000] = 0x00;
+                if (_syncStoredAt <= record.Instant)
+                {
+                    _regs[0xFF820A - 0xFF8000] = 0x00;
+                    _freqPending50 = false;
+                    _freq50 = false;                      // the sync latch answers 60 Hz again (design §4.4)
+                }
+
+                if (_timingStoredAt <= record.Instant)
+                {
+                    _mde = 0;                             // the GSTMCU's timing latch is cleared (§4.4)
+                }
             }
         }
     }
@@ -1340,7 +1351,7 @@ public sealed partial class SystemControlUnit : Chip
                 // intercepted above as STE void-zero locations, #387.)
                 if (isWrite && address == 0xFF8260)
                 {
-                    TimingLatchWrite((byte)(writeValue & 0xFF));
+                    TimingLatchWrite((byte)(writeValue & 0xFF), instant);
                 }
 
                 data = _machine.Video.RegisterShifter(index, (ushort)(writeValue & 0xFF), isWrite);
@@ -1357,7 +1368,7 @@ public sealed partial class SystemControlUnit : Chip
                 {
                     if (even == (0xFF8260 - 0xFF8000))
                     {
-                        TimingLatchWrite((byte)(writeValue >> 8));
+                        TimingLatchWrite((byte)(writeValue >> 8), instant);
                     }
 
                     _machine.Video.RegisterShifter(even, (ushort)(writeValue >> 8), true);
@@ -1621,6 +1632,7 @@ public sealed partial class SystemControlUnit : Chip
         _hbl = false;
         _hblReleaseAt = -1;
         _mde = 0;
+        _timingStoredAt = long.MinValue;
         _freq50 = false;
         _freqPending50 = false;
         _freqEffectiveAt = long.MaxValue;

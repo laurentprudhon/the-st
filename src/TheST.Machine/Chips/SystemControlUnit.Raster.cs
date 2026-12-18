@@ -129,7 +129,14 @@ public sealed partial class SystemControlUnit
     bool Freq50At(long instant) => instant >= _freqEffectiveAt ? _freqPending50 : _freq50;
 
     /// <summary>The timing latch's store: `$FF8260` reaches the GSTMCU (bit 1 = 71 Hz).</summary>
-    public void TimingLatchWrite(byte value) => _mde = (byte)(value & 0x03);
+    public void TimingLatchWrite(byte value) => TimingLatchWrite(value, Clock);
+
+    /// <summary>The timing latch's store at an instant — /RESET clears it unless a later store won.</summary>
+    public void TimingLatchWrite(byte value, long instant)
+    {
+        _mde = (byte)(value & 0x03);
+        _timingStoredAt = instant;
+    }
 
     /// <summary>The SYNC latch's store: FREQ takes effect one CPU clock later than RES.</summary>
     public void SyncLatchWrite(byte value, long instant)

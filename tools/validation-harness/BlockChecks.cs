@@ -675,6 +675,10 @@ internal static class BlockChecks
             Machine = new MachineModel();
             _driver = new WorkloadDriver(Machine.Engine, _steps);
             Machine.Engine.Add(_driver);
+            // #408 re-base: after /RESET the field is the 60 Hz one (263 × 2 032 = 534 416 ticks);
+            // these rows assert the 50 Hz field (313 × 2 048 = 641 024, 5 008 entries), so they
+            // select it as software does, before the machine starts.
+            Machine.SystemControlUnit.SyncLatchWrite(0x02, 0);
             Machine.SystemControlUnit.Launch();
             Machine.Sound.Launch();
         }

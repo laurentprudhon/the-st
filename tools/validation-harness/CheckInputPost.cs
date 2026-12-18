@@ -137,15 +137,16 @@ internal static class InputPostChecks
                 $"Mode {bench.Machine.Video.Mode}, Raster {bench.Machine.Video.Raster} (the write is a MOVE.B the CPU executed, not a latch a test poked)");
         }
 
-        // `11` is not a mode the machine defines: the raster already answers colour for it, and the mode
-        // follows the same reading rather than inventing a fourth.
+        // `11` is the stopped state (design beam-raster §5): the Shifter's clock stops — its Mode
+        // reads low — while the timing latch's bit 1 still names the high-res raster, as the same
+        // low two bits name it for every other value (#408: the latches are two chips' state).
         var undefined = new Bench();
         undefined.WriteByte(0x03, 0xFF8260);
         undefined.Stop();
         undefined.Run(40_000);
         Check(undefined.Machine.Video.Mode == TheST.Machine.Chips.VideoMode.Low
-              && undefined.Machine.Video.Raster == TheST.Machine.Chips.VideoRaster.Colour,
-            "`$FF8260` = 3 is not a mode the machine defines — read as low, which is the raster it already selects",
+              && undefined.Machine.Video.Raster == TheST.Machine.Chips.VideoRaster.Mono,
+            "`$FF8260` = 3 stops the Shifter — read as low — while the timing latch's bit 1 still selects the high-res raster",
             $"Mode {undefined.Machine.Video.Mode}, Raster {undefined.Machine.Video.Raster}");
 
         Console.WriteLine();
@@ -310,7 +311,7 @@ internal static class InputPostChecks
         }
 
         Check(host.Mode == FrameMode.Low && projections.Window.Zoom == 1,
-            "the booted machine is in low res at Z 1 — 1500 × 1000 of drawing area for a 750 × 556 window",
+            "the booted machine is in low res at Z 1 — 1500 × 1000 of drawing area for the 840 × 688 standard window",
             $"mode {FrameModes.NameOf(host.Mode)}, Z {projections.Window.Zoom}");
 
         // The witness is the chip's own counter, because the scan is what spends the counts: `Move` queues
@@ -344,9 +345,9 @@ internal static class InputPostChecks
             $"counts spent {atZ1}, pending {machine.Controllers.Pending(0)}/{machine.Controllers.Pending(1)} after the frame");
 
         // The same motion in a bigger drawing area: Z 2 makes an emulated pixel 4 × 4 host pixels.
-        Send(session, new SeamText(SeamType.Hello, Id: 2, AudioRate: 48_000, Width: 1500, Height: 1112, Extensions: "permessage-deflate"));
+        Send(session, new SeamText(SeamType.Hello, Id: 2, AudioRate: 48_000, Width: 1680, Height: 1376, Extensions: "permessage-deflate"));
         Check(projections.Window.Zoom == 2,
-            "a 1500 × 1112 area puts the window at Z 2 — the same machine, drawn twice as large",
+            "a 1680 × 1376 area puts the 840 × 688 window at Z 2 — the same machine, drawn twice as large",
             $"Z {projections.Window.Zoom}, window {projections.Window.WindowWidth} × {projections.Window.WindowHeight}");
 
         before = machine.Controllers.CountsSpent;
