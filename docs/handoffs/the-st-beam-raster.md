@@ -18,12 +18,16 @@
 > commit. Green: `check-beam`, `check-view`, `check-picture`, `check-palette`, `check-video`,
 > `check-video-oracles` (422 checks, 3 divergences, 22 splits), `check-counters`, `check-reset`,
 > `check-input-post`, `check-sound`, `check-geometry`. **Boot folds blessed by the owner 2026-12-18**
-> (*"ok, so bless the folds"*), constants updated in `scripts/cpu-shape-check.sh`:
-> colour digest `df54afbe…` / stream `610ebd34…`, desktop executed 939, 38 575.9 pops a frame
-> (8 549 572 instructions, 20 668 433 bus cycles, 5 322 945 groups; was `04b9ca02…`/`ac7c9a06…`, 864,
-> 7 959 723 / 19 271 354); mono digest `ebba0230…` / stream `e8924c2a…`, desktop executed 930,
-> 41 219.3 pops (8 378 727 instructions, 20 517 323 bus cycles, 7 511 510 groups; was
-> `57ae3ca4…`/`5ad06e5a…`, 929, 8 378 085 / 20 515 451).
+> (*"bless the folds"*), re-measured on the #395–#402 merged tree (`origin/main` `9d23adf2`) and the
+> constants updated in `scripts/cpu-shape-check.sh`:
+> colour digest `a4b32e65…` / stream `3b2f617f…`, desktop executed 939, 38 571.1 pops a frame
+> (8 554 339 instructions, 20 681 228 bus cycles, 5 326 945 groups); mono digest `7e165e61…` /
+> stream `2f9aa99e…`, desktop executed 930, 41 217.2 pops (8 378 606 instructions, 20 515 866 bus
+> cycles, 7 511 510 groups). The pre-merge beam-raster pair was `df54afbe…`/`610ebd34…`, 939 /
+> `ebba0230…`/`e8924c2a…`, 930; the disk/FDC bar it replaces was `2fb604f8…`/`b6453e96…`, 864 /
+> `7e7f3c05…`/`acf5647a…`, 929. **Wake-chain goldens still moved by the merge** (SCU boot chain
+> 4 044 275 → 4 572 816 wakes, MFP 125 772 → 126 454; scripted goldens `8b1fabdb…` / `7cc4be79…`) —
+> awaiting the owner's word before `--re-bless` and the final gate.
 
 ## §0 — the block to run first
 
