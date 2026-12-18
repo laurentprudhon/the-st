@@ -320,6 +320,7 @@ internal static class ControllersCpuChecks
         irq.Write(1_400, 0xFFFA05, 0x00, bytes: true);   // MFP DDR = all inputs
         irq.Write(1_500, 0xFFFA03, 0x00, bytes: true);   // MFP AER = active low edges
         irq.Write(1_600, Iprb, 0x00, bytes: true);       // clear pending
+        irq.Write(1_700, 0xFFFA09, 0x40, bytes: true);   // IERB bit 6: enable the ACIA channel — the MFP gates pending on IER (#362)
         irq.Write(2_000, Kbd + 2, 0x1C, bytes: true);
         long load = 2_000 + (2 * Char);
         var iStatus = irq.Read(load + 500, Kbd, bytes: true);
