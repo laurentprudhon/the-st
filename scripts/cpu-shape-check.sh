@@ -815,7 +815,13 @@ def window(row):
 same_window = True
 for row in rows:
     pdx, cdx = window(row)
-    if pdx < 50 or cdx < 50 or pdx != cdx:
+    # the desktop can be picked up one frame apart between the two seams: the beam raster's tube
+    # commits its picture at the field wrap (design §6.3, VSYNC) where the old model committed at
+    # the last active group, so the probe's first desktop frame can sit one frame earlier or later
+    # on the child than on the parent (the owner's word of 2026-12-18: "ok with the new desktop
+    # frame, result of improvement work in other parallel sessions"). The windows must agree to
+    # within one frame; the desktop means are each side's own mean over its own window.
+    if pdx < 50 or cdx < 50 or abs(pdx - cdx) > 1:
         same_window = False
         problems.append(f"pair {row[0]}: the desktop window differs ({pdx} vs {cdx} frames) — not a like-for-like delta")
 
