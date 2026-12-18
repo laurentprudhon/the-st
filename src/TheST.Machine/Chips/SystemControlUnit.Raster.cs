@@ -225,6 +225,32 @@ public sealed partial class SystemControlUnit
     /// <summary>The line's current geometry for the Shifter: the vertical counter, the line's start and its ticks.</summary>
     public (int Line, long Start, long Ticks) LineGeometry => (_line, _lineStart, _lineTicks);
 
+    /// <summary>
+    /// The design's reader (§4.6): the geometry of the line an instant belongs to — the current line
+    /// while it runs, a closed one from the history. The Shifter asks here instead of reading the
+    /// GSTMCU's fields.
+    /// </summary>
+    public (int Line, long Start, long Ticks) LineGeometryAt(long instant)
+    {
+        if (instant >= _lineStart)
+        {
+            return (_line, _lineStart, _lineTicks);
+        }
+
+        for (int k = 1; k <= 1024; k++)
+        {
+            int slot = (_histHead - k) & 1023;
+            long start = _histStart[slot];
+            long ticks = _histTicks[slot];
+            if (ticks > 0 && instant >= start && instant < start + ticks)
+            {
+                return (_histLine[slot], start, ticks);
+            }
+        }
+
+        return (_line, _lineStart, _lineTicks);
+    }
+
     /// <summary>True while the GSTMCU's horizontal display window term H is high.</summary>
     public bool HorizontalActive => _h;
 
@@ -665,7 +691,7 @@ public sealed partial class SystemControlUnit
         _de = de;
         Write(instant, Wires.De, 0x0001, (ushort)(de ? 1 : 0));
         DeRecords++;
-        _machine.Video.DeEdge(instant, de);
+        _machine.Tube?.DeEdge(instant, de);   // the monitor's DE pin; the Shifter reads the wire level
     }
 
     /// <summary>

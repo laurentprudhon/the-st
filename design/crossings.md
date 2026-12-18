@@ -63,6 +63,13 @@ CPU for a register write. The subscriber is the other end, always.
 release is a crossing in its own right where the receiver reacts to it (`BGACK` released → the CPU
 resumes).
 
+**The monitor device is not a chip and has no row here** (owner ruling 2026-12-17, #410): the tube
+(`design/beam-raster.md` §6.1) sits off-board at J600 and is fed through a declared synchronous
+**pin-level seam** — the levels and the emitted pixel at the machine instant that carried them — with
+no record, no subscription and no wake. The pixel stream is that seam's bulk case (ADR 0012: the video
+subsystem writes the pixels of its virtual screen); a record per pixel is refused for the same reason
+as ADR 0012 refuses it.
+
 ## 2. Video and sound delivery
 
 | Wire | Driver | Subscriber | Resolver | Class | Wake condition | Rate/frame | Basis |

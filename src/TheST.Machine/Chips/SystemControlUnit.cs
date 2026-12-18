@@ -556,7 +556,6 @@ public sealed partial class SystemControlUnit : Chip
 
         Tube? tube = _machine.Tube;
         tube?.BeginLine(_line, instant);
-        _machine.Video.BeginLine(this, instant);
         if (_blank)
         {
             tube?.BlankEdge(instant, true);
@@ -572,8 +571,8 @@ public sealed partial class SystemControlUnit : Chip
         _groupActive = false;
         _groupNextTick = -1;
 
-        // the Shifter finishes the line before the tube closes it (its last pixels and border cells)
-        _machine.Video.FinishLine(this, instant);
+        // the tube closes the line; the Shifter finishes its own line on its own wake and files its
+        // pixels by the instant they carry (design §5, the device seam)
         _machine.Tube?.EndLine(instant, WordsAt(instant));
 
         EndRasterLine(instant);

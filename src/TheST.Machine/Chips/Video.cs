@@ -85,13 +85,17 @@ public sealed class Video : Chip
     bool _clockRunning;
     bool _launched;
 
-    // ---- the line in flight -------------------------------------------------------------------
+    // ---- the line in flight (the Shifter's own reading of the beam, design §4.6's reader) ------
     long _lineStartTick;
     int _emitShift;
-    long _deStartPin = -1;
-    long _deEndPin = long.MaxValue;
-    bool _deOn;
-    bool _displayLine;
+    int _lineNumber = -1;
+    int _lineTicks;
+
+    // the DE level read from the wire log (design/crossings.md §2: a level read, no subscription):
+    // the Shifter consumes the De records as its pixel clock advances and paints only where DE is high
+    ValueLog? _deLog;
+    long _deSeq = long.MinValue;
+    bool _deLevel;
 
     // ---- counters, reported never gated -------------------------------------------------------
     public long PixelsEmitted { get; private set; }
@@ -145,6 +149,7 @@ public sealed class Video : Chip
         _machine = machine;
         _groupLog = engine.Log(Wires.Group);
         _mdLog = engine.Log(Wires.Md);
+        _deLog = engine.Log(Wires.De);
 
         Array.Fill(_palette, (ushort)0x0777);
         _palette[0] = 0;
@@ -224,29 +229,127 @@ public sealed class Video : Chip
         _nextPixelTick = 0;
         _clockRunning = true;
         _launched = true;
+        _lineNumber = -1;
+        _lineStartTick = 0;
+        _emitShift = 0;
+        _lineTicks = 0;
+        _deSeq = long.MinValue;
+        _deLevel = false;
         _ = Run();
     }
 
+    /// <summary>
+    /// The Shifter's one live wake: the group record (LOAD/DCYC). It also arms its own dates for
+    /// the line boundary — read through the design's line-geometry reader, never pulled from the
+    /// GSTMCU's fields (design §4.6, §5) — so it closes each line itself before the tube does.
+    /// </summary>
     async SimTask Run()
     {
         while (true)
         {
-            ValueLog groups = _groupLog;
-            int index = groups.IndexAfter(_groupSeq);
+            AdoptLine();
+            DrainGroupsBefore(long.MaxValue);
 
-            if (index < 0 || index >= groups.Count)
+            SystemControlUnit scu = _machine.SystemControlUnit;
+            (int line, long start, long ticks) = scu.LineGeometryAt(Clock);
+            long end = start + ticks;
+
+            if (Clock >= end)
             {
+                // the line is over at the chip's clock: close it and wait for the next group record
+                // (the next line's first delivery is its first LOAD window; nothing paints before it)
+                DrainGroupsBefore(Clock);
+                AdvancePixelClockBefore(Clock);
                 await WaitFor(long.MaxValue, Wires.Group, _groupSeq);
                 continue;
             }
 
-            Record delivery = groups[index];
-            ProcessGroup(delivery);
-            if (_groupSeq == delivery.Seq - 1)
-            {
-                throw new InvalidOperationException("video spin");
-            }
+            // when to look again: the line's end, and once after cycle 56 (the LINE test that decides
+            // a colour line's length — a prediction before it may be 16 ticks too long)
+            long check = start + 256;
+            long wake = Clock < check && check < end ? check : end;
+            await WaitFor(wake, Wires.Group, _groupSeq);
         }
+    }
+
+    /// <summary>
+    /// Read the current line through the GSTMCU's reader and adopt it when it changed: its start,
+    /// its length (an 896-tick line carries its first group across the boundary — the 48-tick
+    /// cross-line carry of design §5) — the Shifter's own per-line state, no call from the SCU.
+    /// </summary>
+    void AdoptLine()
+    {
+        if (!_launched)
+        {
+            return;
+        }
+
+        (int line, long start, long ticks) = _machine.SystemControlUnit.LineGeometryAt(Clock);
+        if (line == _lineNumber && start == _lineStartTick && ticks == _lineTicks)
+        {
+            return;
+        }
+
+        _lineNumber = line;
+        _lineStartTick = start;
+        _lineTicks = (int)ticks;
+        _emitShift = ticks == SystemControlUnit.HiResLineTicks ? 48 : 0;
+    }
+
+    // ---- the DE level from the wire log -------------------------------------------------------
+
+    /// <summary>Consume every <c>DE</c> record up to a pin instant; the level holds until the next edge.</summary>
+    void ApplyDeUpTo(long pinInstant)
+    {
+        ValueLog? log = _deLog;
+        if (log is null || log.Count == 0)
+        {
+            return;
+        }
+
+        int index = log.IndexAfter(_deSeq);
+        if (index < 0)
+        {
+            // the ring trimmed past the cursor: the newest record is the level from here on
+            if (_deSeq != long.MinValue && log[^1].Seq > _deSeq)
+            {
+                _deSeq = log[^1].Seq;
+                _deLevel = log[^1].Value != 0;
+            }
+
+            return;
+        }
+
+        while (index < log.Count)
+        {
+            Record record = log[index];
+            if (record.Instant > pinInstant)
+            {
+                break;
+            }
+
+            _deSeq = record.Seq;
+            _deLevel = record.Value != 0;
+            index++;
+        }
+    }
+
+    /// <summary>The instant of the next unconsumed <c>DE</c> record (the end of a constant stretch).</summary>
+    long NextDeInstant()
+    {
+        ValueLog? log = _deLog;
+        if (log is null || log.Count == 0)
+        {
+            return long.MaxValue;
+        }
+
+        int index = log.IndexAfter(_deSeq);
+        if (index < 0 || index >= log.Count)
+        {
+            return long.MaxValue;
+        }
+
+        return log[index].Instant;
     }
 
     // ---- the pipeline's advance ---------------------------------------------------------------
@@ -259,89 +362,124 @@ public sealed class Video : Chip
             return;
         }
 
-        if (!_displayLine && _loadStages == 0)
-        {
-            // No window to paint and no load pending: no reload can fire and no cell changes —
-            // fast-forward the two counters over any stretch (blanking is most of a line).
-            int pt = PixelTicks(Mode);
-            long steps = ((instant - 1 - _nextPixelTick) / pt) + 1;
-            _pixelCounter = (int)((_pixelCounter + steps) & 15);
-            _pixelBit = (int)Math.Min(_pixelBit + steps, 1 << 24);
-            _nextPixelTick += steps * pt;
-            return;
-        }
+        int pt = PixelTicks(Mode);
 
-        if (!Stopped && Mode == VideoMode.Low && _displayLine && _deOn && _emitShift == 0)
+        while (_nextPixelTick < instant)
         {
-            // the common window path: low res, 4 ticks a pixel, 16 pixels a reload — a tight loop
-            // with the palette read live at every pixel's tick (the latches are current here)
-            ushort[] rr = _rr;
-            ushort[] palette = _palette;
-            Tube? tube = _machine.Tube;
-            long tick = _nextPixelTick;
+            // the DE level at the pixel's pin tick (machine tick less the cross-line carry)
+            long pin = _nextPixelTick - _emitShift;
+            ApplyDeUpTo(pin);
 
-            while (_clockRunning && tick < instant)
+            if (!Stopped && !_deLevel && _loadStages == 0)
             {
-                if (_pixelCounter == 15)
+                // No window and no load pending: nothing paints and no reload can fire — fast-forward
+                // to the next DE edge (the level can change there) or to the requested instant.
+                long limit = instant;
+                long nextDe = NextDeInstant();
+                if (nextDe != long.MaxValue)
                 {
-                    if (_loadStages == 0xF)
+                    long boundary = nextDe + _emitShift;
+                    if (boundary > _nextPixelTick && boundary < limit)
                     {
-                        rr[0] = _ir[0];
-                        rr[1] = _ir[1];
-                        rr[2] = _ir[2];
-                        rr[3] = _ir[3];
-                        _loadStages = 0;
-                        _pixelBit = 0;
-                        Reloads++;
+                        limit = boundary;
                     }
-                    else
-                    {
-                        MissedReloads++;
-                    }
-
-                    _pixelCounter = 0;
-
-                    // the reload tick is not the counter's next wrap: emit this pixel, then the
-                    // remaining 15 clocks of the group are the plain path's
                 }
-                else
+
+                long steps = ((limit - 1 - _nextPixelTick) / pt) + 1;
+                if (steps < 1)
                 {
-                    _pixelCounter = (_pixelCounter + 1) & 15;
+                    steps = 1;
                 }
 
-                int p = _pixelBit;
-                int rgb;
-                if (p < 16)
-                {
-                    int b = 15 - p;
-                    rgb = (rr[0] >> b) & 1;
-                    rgb |= ((rr[1] >> b) & 1) << 1;
-                    rgb |= ((rr[2] >> b) & 1) << 2;
-                    rgb |= ((rr[3] >> b) & 1) << 3;
-                }
-                else
-                {
-                    rgb = 0;
-                }
-
-                _pixelBit = p + 1;
-                if (tube is not null)
-                {
-                    tube.Paint((int)(tick - _lineStartTick), Rotate(palette[rgb]), 4);
-                }
-
-                tick += 4;
-                PixelsEmitted++;
+                _pixelCounter = (int)((_pixelCounter + steps) & 15);
+                _pixelBit = (int)Math.Min(_pixelBit + steps, 1 << 24);
+                _nextPixelTick += steps * pt;
+                continue;
             }
 
-            _nextPixelTick = tick;
-            return;
-        }
+            if (!Stopped && Mode == VideoMode.Low && _deLevel && _emitShift == 0 && _loadStages == 0)
+            {
+                // the common window path: low res, 4 ticks a pixel, the window constant across the
+                // stretch (bounded by the next DE record) — a tight loop, the latches read live
+                long limit = instant;
+                long nextDe = NextDeInstant();
+                if (nextDe != long.MaxValue && nextDe < limit)
+                {
+                    limit = nextDe;
+                }
 
-        while (_clockRunning && _nextPixelTick < instant)
-        {
+                if (limit > _nextPixelTick)
+                {
+                    EmitLowBulk(limit);
+                }
+
+                continue;
+            }
+
             EmitOne();
         }
+    }
+
+    /// <summary>Low res inside the window: emit 4-tick pixels up to <paramref name="limit"/>.</summary>
+    void EmitLowBulk(long limit)
+    {
+        ushort[] rr = _rr;
+        ushort[] palette = _palette;
+        Tube? tube = _machine.Tube;
+        long tick = _nextPixelTick;
+
+        while (_clockRunning && tick < limit)
+        {
+            if (_pixelCounter == 15)
+            {
+                if (_loadStages == 0xF)
+                {
+                    rr[0] = _ir[0];
+                    rr[1] = _ir[1];
+                    rr[2] = _ir[2];
+                    rr[3] = _ir[3];
+                    _loadStages = 0;
+                    _pixelBit = 0;
+                    Reloads++;
+                }
+                else
+                {
+                    MissedReloads++;
+                }
+
+                _pixelCounter = 0;
+            }
+            else
+            {
+                _pixelCounter = (_pixelCounter + 1) & 15;
+            }
+
+            int p = _pixelBit;
+            int rgb;
+            if (p < 16)
+            {
+                int b = 15 - p;
+                rgb = (rr[0] >> b) & 1;
+                rgb |= ((rr[1] >> b) & 1) << 1;
+                rgb |= ((rr[2] >> b) & 1) << 2;
+                rgb |= ((rr[3] >> b) & 1) << 3;
+            }
+            else
+            {
+                rgb = 0;
+            }
+
+            _pixelBit = p + 1;
+            if (tube is not null)
+            {
+                tube.Paint(tick, Rotate(palette[rgb]), 4);
+            }
+
+            tick += 4;
+            PixelsEmitted++;
+        }
+
+        _nextPixelTick = tick;
     }
 
     /// <summary>One pixel clock: reload if due at the counter's wrap, then emit from RR.</summary>
@@ -390,22 +528,12 @@ public sealed class Video : Chip
 
         _pixelBit++;
 
-        // #405: in mono the pins carry black outside DE (the binary high-res output is gated by the
-        // display window), so only the window's pixels paint; the border and blanking cells take the
-        // border colour (MonoBlack) instead of a stale palette-0 inverse. The gate compares the
-        // pixel's pin tick (its machine tick less the cross-line carry) with the window's span.
-        bool paint = _displayLine;
-        if (mode == VideoMode.Mono)
+        // the pins carry a pixel only while DE is high (mono's binary output is gated by the window;
+        // colour's border is filled by the tube): the level is the one read from the wire log at the
+        // pixel's own pin tick
+        if (_deLevel && _machine.Tube is { } tube)
         {
-            long pin = tick - _lineStartTick - _emitShift;
-            long from = _deStartPin - _lineStartTick;
-            long to = _deEndPin == long.MaxValue ? long.MaxValue : _deEndPin - _lineStartTick;
-            paint = _deStartPin >= 0 && pin >= from && pin < to;
-        }
-
-        if (paint && _machine.Tube is { } tube)
-        {
-            tube.Paint((int)(tick - _lineStartTick) - _emitShift, rgb, pt);
+            tube.Paint(tick - _emitShift, rgb, pt);
         }
 
         _nextPixelTick = tick + pt;
@@ -517,73 +645,7 @@ public sealed class Video : Chip
         }
     }
 
-    // ---- the machine's calls ------------------------------------------------------------------
-
-    /// <summary>A line begins: the tube's border and mode tables open from the current latches.</summary>
-    public void BeginLine(SystemControlUnit scu, long instant)
-    {
-        _lineStartTick = instant;
-        _displayLine = scu.VerticalActive;
-        _deStartPin = -1;
-        _deEndPin = long.MaxValue;
-
-        // #405: a high-res-timed line's pipeline carries its first group across the line boundary
-        // (the design's cross-line carry): the four LOADs of group 0 complete at tick 64 from the
-        // previous line's tail and the preload word, so the emission grid of an 896-tick line is
-        // 48 ticks earlier than its LOAD instants — pixels 0..63 land at ticks 16..80, inside the
-        // DE window of §6.6 (ticks 16…656). Colour-timed lines need no such carry (PRELOAD gives
-        // their four words inside the line).
-        _emitShift = scu.LineGeometry.Ticks == SystemControlUnit.HiResLineTicks ? 48 : 0;
-
-        if (_machine.Tube is { } tube)
-        {
-            tube.BorderEdge(instant, BorderColour());
-            tube.ModeEdge(instant, Mode);
-        }
-    }
-
-    /// <summary>A <c>DE</c> edge: the emission before it is painted with the old window state.</summary>
-    public void DeEdge(long instant, bool high)
-    {
-        AdvancePixelClockBefore(instant);
-
-        // the window in pin time, for the mono gate (a high-res pixel's pins are _emitShift early)
-        if (high)
-        {
-            _deStartPin = instant;
-            _deEndPin = long.MaxValue;
-        }
-        else
-        {
-            _deEndPin = instant;
-        }
-
-        if (!_launched)
-        {
-            _deOn = high;
-            _machine.Tube?.DeEdge(instant, high);
-            return;
-        }
-
-        AdvancePixelClockBefore(instant);
-        _deOn = high;
-        _machine.Tube?.DeEdge(instant, high);
-    }
-
-    /// <summary>
-    /// A line's end: every group and pixel up to it is processed so the tube's line closes complete.
-    /// </summary>
-    public void FinishLine(SystemControlUnit scu, long instant)
-    {
-        _ = scu;
-        if (_launched)
-        {
-            DrainGroupsBefore(instant);
-            AdvancePixelClockBefore(instant);
-        }
-
-        _deOn = false;
-    }
+    // ---- the Shifter's own line and window state (no call from the GSTMCU) -----------------------
 
     // ---- the register file --------------------------------------------------------------------
 
@@ -601,7 +663,7 @@ public sealed class Video : Chip
 
         if (isWrite)
         {
-            if (_launched && instant > _lineStartTick - 200_000)
+            if (_launched)
             {
                 AdvancePixelClockBefore(instant);
             }

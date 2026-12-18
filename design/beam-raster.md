@@ -121,6 +121,19 @@ machine's start-up `Monitor` input chooses it — **colour** (SC1224 class, 15 k
 face and **commits the face at every VSYNC**. The Emulator no longer projects anything: it copies the
 committed tube picture to the host (§6.5).
 
+**The device seam (owner ruling, 2026-12-17, #410).** The monitor is off-board (J600), not one of the
+eight chips: it has no registers, no wake and no entry in the crossing catalogue. Its inputs are the
+**pins it physically has, with the machine instant that carried them** — a declared synchronous seam,
+not a crossing: `BeginLine(lineNumber, startInstant)` and `EndLine(instant)` (the sweep's line frame),
+`DeEdge(instant, high)` and `BlankEdge(instant, high)` (the display window and blanking levels),
+`ModeEdge(instant, mode)` and `BorderEdge(instant, rgb)` (the Shifter's plane latch and border colour
+pins), `Paint(instant, rgb, pixelTicks)` (the RGB pins: the pixel the Shifter emits), and
+`SealField(instant)` (VSYNC). Every value is a pin value at its instant and is filed by that instant
+into the line it belongs to, so the order in which the two driving chips reach the tube does not matter;
+the tube holds no reference back to either chip. The Shifter itself reads `DE` from the wire log as a
+level (design/crossings.md §2) and takes its line geometry through the reader (§4.6), never from the
+GSTMCU's fields.
+
 Every committed field is a `TubePicture`:
 
 ```csharp

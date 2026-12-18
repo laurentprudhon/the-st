@@ -160,8 +160,15 @@ public sealed class Tube
     int _paintedMax = -1;
     bool _deOpen;
     int _deOpenAt;
+    int _deLine;
     bool _blankOpen;
     int _blankOpenAt;
+    int _blankLine;
+
+    // the state a CRT carries across a line boundary (a border colour and a plane mode do not
+    // reset when the line does): each line opens with the value the previous one ended with
+    ushort _carryBorder;
+    VideoMode _carryMode = VideoMode.Low;
 
     /// <summary>ROWS and columns per face cell are the tube's constants; the host only zooms.</summary>
     public Tube(Monitor monitor)
@@ -221,6 +228,8 @@ public sealed class Tube
         _committedOutOfRange = false;
         _overflowed = false;
         Beam = null;
+        _carryBorder = 0;
+        _carryMode = VideoMode.Low;
     }
 
     /// <summary>A line begins: its record opens in the sweep buffer.</summary>
@@ -261,6 +270,21 @@ public sealed class Tube
 
         _arenaUsed = Math.Min(_arenaUsed + MaxLineTicks, MaxFieldTicks);
 
+        // the border colour and plane mode carry over: the line opens with the value the previous
+        // one ended on (a CRT does not reset its beam colour at the line pulse)
+        int borderBase = (line * MaxBorderEdges);
+        _borderAt[borderBase] = 0;
+        _borderRed[borderBase] = (byte)(_carryBorder >> 8);
+        _borderGreen[borderBase] = (byte)(_carryBorder >> 4);
+        _borderBlue[borderBase] = (byte)_carryBorder;
+        _borderCount[line] = 1;
+
+        int modeBase = (line * MaxModeSpans);
+        _modeStart[modeBase] = 0;
+        _modeTicks[modeBase] = 0;
+        _modeValue[modeBase] = (byte)_carryMode;
+        _modeCount[line] = 1;
+
         _cur = line;
         _curStart = startTick;
         _curOffset = _lineOffset[line];
@@ -278,33 +302,67 @@ public sealed class Tube
     /// <summary>Absolute tick → line-relative tick (clamped into the line's buffer).</summary>
     int Rel(long instant) => (int)Math.Max(0, Math.Min(MaxLineTicks, instant - _curStart));
 
-    /// <summary>A <c>DE</c> edge on the current line: the window's span list.</summary>
+    /// <summary>
+    /// The line an instant belongs to: every pin value is filed by the instant it carries (a late
+    /// call for a line the sweep has already closed still lands in that line's cells).
+    /// </summary>
+    int LineOf(long instant)
+    {
+        if (_lineCount == 0)
+        {
+            return -1;
+        }
+
+        int last = _lineCount - 1;
+        if (instant >= _lineStart[last])
+        {
+            return last;
+        }
+
+        for (int i = last - 1; i >= 0; i--)
+        {
+            if (instant >= _lineStart[i])
+            {
+                return i;
+            }
+        }
+
+        return 0;
+    }
+
+    /// <summary>A tick of a line, clamped into its buffer.</summary>
+    int Rel(int line, long instant) =>
+        (int)Math.Max(0, Math.Min(MaxLineTicks, instant - _lineStart[line]));
+
+    /// <summary>A <c>DE</c> edge: the window's span list, filed by the instant the pin carried it.</summary>
     public void DeEdge(long instant, bool high)
     {
-        if (_cur < 0)
+        int line = LineOf(instant);
+        if (line < 0)
         {
             return;
         }
 
+        int at = Rel(line, instant);
         if (high)
         {
             if (!_deOpen)
             {
                 _deOpen = true;
-                _deOpenAt = Rel(instant);
+                _deLine = line;
+                _deOpenAt = at;
             }
         }
-        else if (_deOpen)
+        else if (_deOpen && _deLine == line)
         {
             _deOpen = false;
-            int at = Rel(instant);
-            int count = _deCount[_cur];
+            int count = _deCount[line];
             if (count < MaxDeSpans && at > _deOpenAt)
             {
-                int index = (_cur * MaxDeSpans) + count;
+                int index = (line * MaxDeSpans) + count;
                 _deStart[index] = _deOpenAt;
                 _deTicks[index] = at - _deOpenAt;
-                _deCount[_cur] = count + 1;
+                _deCount[line] = count + 1;
             }
         }
     }
@@ -312,30 +370,32 @@ public sealed class Tube
     /// <summary>The blanking level's edges: cells during BLANK are 0 (design §7.1).</summary>
     public void BlankEdge(long instant, bool high)
     {
-        if (_cur < 0)
+        int line = LineOf(instant);
+        if (line < 0)
         {
             return;
         }
 
+        int at = Rel(line, instant);
         if (high)
         {
             if (!_blankOpen)
             {
                 _blankOpen = true;
-                _blankOpenAt = Rel(instant);
+                _blankLine = line;
+                _blankOpenAt = at;
             }
         }
-        else if (_blankOpen)
+        else if (_blankOpen && _blankLine == line)
         {
             _blankOpen = false;
-            int at = Rel(instant);
-            int count = _blankCount[_cur];
+            int count = _blankCount[line];
             if (count < MaxBlankSpans && at > _blankOpenAt)
             {
-                int index = (_cur * MaxBlankSpans) + count;
+                int index = (line * MaxBlankSpans) + count;
                 _blankStart[index] = _blankOpenAt;
                 _blankTicks[index] = at - _blankOpenAt;
-                _blankCount[_cur] = count + 1;
+                _blankCount[line] = count + 1;
             }
         }
     }
@@ -343,14 +403,16 @@ public sealed class Tube
     /// <summary>The border colour's edges (palette 0's then-current value; 0 in mono).</summary>
     public void BorderEdge(long instant, ushort rgb)
     {
-        if (_cur < 0)
+        _carryBorder = rgb;
+        int line = LineOf(instant);
+        if (line < 0)
         {
             return;
         }
 
-        int at = Rel(instant);
-        int count = _borderCount[_cur];
-        int index = (_cur * MaxBorderEdges) + Math.Max(0, count - 1);
+        int at = Rel(line, instant);
+        int count = _borderCount[line];
+        int index = (line * MaxBorderEdges) + Math.Max(0, count - 1);
 
         if (count > 0 && _borderAt[index] == at)
         {
@@ -373,20 +435,22 @@ public sealed class Tube
         _borderRed[index] = (byte)(rgb >> 8);
         _borderGreen[index] = (byte)(rgb >> 4);
         _borderBlue[index] = (byte)rgb;
-        _borderCount[_cur] = count + 1;
+        _borderCount[line] = count + 1;
     }
 
     /// <summary>A plane-mode edge: the Shifter's law changed at this instant (design §7.1).</summary>
     public void ModeEdge(long instant, VideoMode mode)
     {
-        if (_cur < 0)
+        _carryMode = mode;
+        int line = LineOf(instant);
+        if (line < 0)
         {
             return;
         }
 
-        int at = Rel(instant);
-        int count = _modeCount[_cur];
-        int baseIndex = _cur * MaxModeSpans;
+        int at = Rel(line, instant);
+        int count = _modeCount[line];
+        int baseIndex = line * MaxModeSpans;
 
         if (count > 0 && (VideoMode)_modeValue[baseIndex + count - 1] == mode)
         {
@@ -407,18 +471,21 @@ public sealed class Tube
         _modeStart[baseIndex + count] = at;
         _modeTicks[baseIndex + count] = 0;
         _modeValue[baseIndex + count] = (byte)mode;
-        _modeCount[_cur] = count + 1;
+        _modeCount[line] = count + 1;
     }
 
-    /// <summary>One emitted pixel: <c>pixelTicks</c> equal cells from this tick (design §6.3).</summary>
-    public void Paint(int tick, ushort rgb, int pixelTicks)
+    /// <summary>One emitted pixel: <c>pixelTicks</c> equal cells from this instant (design §6.3).</summary>
+    public void Paint(long instant, ushort rgb, int pixelTicks)
     {
-        if (_cur < 0 || tick < 0)
+        int line = LineOf(instant);
+        if (line < 0)
         {
             return;
         }
 
-        int limit = _curTicks > 0 ? _curTicks : MaxLineTicks;
+        int tick = Rel(line, instant);
+
+        int limit = line == _cur && _curTicks > 0 ? _curTicks : MaxLineTicks;
         int end = tick + pixelTicks;
         if (end > limit)
         {
@@ -430,7 +497,7 @@ public sealed class Tube
             end = MaxLineTicks;
         }
 
-        int at = _curOffset + tick;
+        int at = _lineOffset[line] + tick;
         ushort[] arena = _arena;
         byte[] painted = _painted;
 
@@ -440,7 +507,7 @@ public sealed class Tube
             painted[at] = 1;
         }
 
-        if (end > tick)
+        if (end > tick && line == _cur)
         {
             if (tick < _paintedMin)
             {
@@ -479,7 +546,7 @@ public sealed class Tube
         _lineTicks[_cur] = ticks;
         _lineWords[_cur] = words;
 
-        if (_deOpen)
+        if (_deOpen && _deLine == _cur)
         {
             _deOpen = false;
             int count = _deCount[_cur];
@@ -492,7 +559,7 @@ public sealed class Tube
             }
         }
 
-        if (_blankOpen)
+        if (_blankOpen && _blankLine == _cur)
         {
             _blankOpen = false;
             int count = _blankCount[_cur];
