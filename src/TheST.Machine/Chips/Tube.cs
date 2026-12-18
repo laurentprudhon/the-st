@@ -477,6 +477,66 @@ public sealed class Tube
     /// <summary>One emitted pixel: <c>pixelTicks</c> equal cells from this instant (design §6.3).</summary>
     public void Paint(long instant, ushort rgb, int pixelTicks)
     {
+        // the sweep's own line is the overwhelmingly common case (design §6.3: the Shifter paints
+        // at its own pixel tick while the line is in flight): no line lookup, no clamping
+        if (_cur >= 0 && instant >= _curStart && instant - _curStart < MaxLineTicks)
+        {
+            int fastTick = (int)(instant - _curStart);
+            int fastLimit = _curTicks > 0 ? _curTicks : MaxLineTicks;
+            int fastEnd = fastTick + pixelTicks;
+            if (fastEnd > fastLimit)
+            {
+                fastEnd = fastLimit;
+            }
+
+            if (fastEnd > fastTick)
+            {
+                int dst = _curOffset + fastTick;
+                ushort[] a = _arena;
+                byte[] p = _painted;
+                int count = fastEnd - fastTick;
+
+                if (count == 4)
+                {
+                    a[dst] = rgb;
+                    a[dst + 1] = rgb;
+                    a[dst + 2] = rgb;
+                    a[dst + 3] = rgb;
+                    p[dst] = 1;
+                    p[dst + 1] = 1;
+                    p[dst + 2] = 1;
+                    p[dst + 3] = 1;
+                }
+                else if (count == 2)
+                {
+                    a[dst] = rgb;
+                    a[dst + 1] = rgb;
+                    p[dst] = 1;
+                    p[dst + 1] = 1;
+                }
+                else
+                {
+                    for (int i = 0; i < count; i++)
+                    {
+                        a[dst + i] = rgb;
+                        p[dst + i] = 1;
+                    }
+                }
+
+                if (fastTick < _paintedMin)
+                {
+                    _paintedMin = fastTick;
+                }
+
+                if (fastEnd > _paintedMax)
+                {
+                    _paintedMax = fastEnd;
+                }
+            }
+
+            return;
+        }
+
         int line = LineOf(instant);
         if (line < 0)
         {
@@ -787,13 +847,8 @@ public sealed class Tube
 
     void ClearField()
     {
-        if (_arenaUsed > 0)
-        {
-            int clear = Math.Min(_arenaUsed, MaxFieldTicks);
-            _arena.AsSpan(0, clear).Clear();
-            _painted.AsSpan(0, clear).Clear();
-        }
-
+        // each line's cells are cleared again when its slot is reused (BeginLine), so the field's
+        // end only has to rewind the counters — no second pass over the 641 024-tick buffer (G8)
         _lineCount = 0;
         _arenaUsed = 0;
         _cur = -1;
@@ -847,12 +902,22 @@ public sealed class Tube
                         full = 0;
                     }
 
-                    for (int x = 0; x < full; x++)
+                    int j = offset + 1;
+                    int x = 0;
+                    for (; x + 3 < full; x += 4, j += 8)
+                    {
+                        row[x] = arena[j];
+                        row[x + 1] = arena[j + 2];
+                        row[x + 2] = arena[j + 4];
+                        row[x + 3] = arena[j + 6];
+                    }
+
+                    for (; x < full; x++)
                     {
                         row[x] = arena[offset + (2 * x) + 1];
                     }
 
-                    for (int x = full; x < width; x++)
+                    for (int x2 = full; x2 < width; x2++)
                     {
                         row[x] = 0;
                     }

@@ -66,6 +66,9 @@ public sealed class Video : Chip
     /// <summary>Palette latches, in the part's own 12-bit order (rotation happens at the pixel).</summary>
     readonly ushort[] _palette = new ushort[16];
 
+    /// <summary>The palette latch pre-rotated for the pins (the per-pixel emission reads this, not the latch: G8).</summary>
+    readonly ushort[] _palRgb = new ushort[16];
+
     /// <summary>`$FF8260` … `$FF8265`, byte indexed (<c>offset &amp; 0x3F</c>).</summary>
     readonly byte[] _shifter = new byte[0x26];
 
@@ -153,6 +156,10 @@ public sealed class Video : Chip
 
         Array.Fill(_palette, (ushort)0x0777);
         _palette[0] = 0;
+        for (int i = 0; i < 16; i++)
+        {
+            _palRgb[i] = Rotate(_palette[i]);
+        }
     }
 
     /// <summary>The Shifter's plane latch: the last write to `$FF8260` or `$FF8261`, low two bits.</summary>
@@ -219,7 +226,7 @@ public sealed class Video : Chip
     static int RotateNibble(int nibble) => ((nibble << 1) & 0x0F) | ((nibble >> 3) & 0x01);
 
     /// <summary>The pins' border colour: palette 0 rotated in colour, always black in mono (Atari's specification).</summary>
-    ushort BorderColour() => Mode == VideoMode.Mono ? MonoBlack : Rotate(_palette[0]);
+    ushort BorderColour() => Mode == VideoMode.Mono ? MonoBlack : _palRgb[0];
 
     public void Launch()
     {
@@ -417,10 +424,14 @@ public sealed class Video : Chip
                 continue;
             }
 
-            if (!Stopped && Mode == VideoMode.Low && _deLevel && _emitShift == 0 && _loadStages == 0)
+            if (!Stopped && Mode == VideoMode.Low && _deLevel && _emitShift == 0)
             {
                 // the common window path: low res, 4 ticks a pixel, the window constant across the
-                // stretch (bounded by the next DE record) — a tight loop, the latches read live
+                // stretch (bounded by the next DE record) — a tight loop, the latches read live.
+                // The bulk loop carries EmitOne's per-pixel rules exactly (reload at the counter's
+                // wrap when stages are 0xF, the missed reload when the bits ran out), so it needs no
+                // particular load stage to start from — the window itself is the gate (G8: 64 000
+                // pixels a frame on the desktop take this path)
                 long limit = instant;
                 long nextDe = NextDeInstant();
                 if (nextDe != long.MaxValue && nextDe < limit)
@@ -443,26 +454,34 @@ public sealed class Video : Chip
     /// <summary>Low res inside the window: emit 4-tick pixels up to <paramref name="limit"/>.</summary>
     void EmitLowBulk(long limit)
     {
+        // the bulk emitter keeps the pipeline's fields in locals across the loop (a painted pixel
+        // calls into the tube, and the JIT cannot keep fields in registers across a call) — the
+        // desktop window is 64 000 pixels a frame, G8's budget is 0.3 ms over the parent
         ushort[] rr = _rr;
-        ushort[] palette = _palette;
+        ushort[] ir = _ir;
+        ushort[] pal = _palRgb;
         Tube? tube = _machine.Tube;
         long tick = _nextPixelTick;
+        int counter = _pixelCounter;
+        int bit = _pixelBit;
+        int stages = _loadStages;
+        long emitted = 0;
 
-        while (_clockRunning && tick < limit)
+        while (tick < limit)
         {
-            if (_pixelCounter == 15)
+            if (counter == 15)
             {
-                if (_loadStages == 0xF)
+                if (stages == 0xF)
                 {
-                    rr[0] = _ir[0];
-                    rr[1] = _ir[1];
-                    rr[2] = _ir[2];
-                    rr[3] = _ir[3];
-                    _loadStages = 0;
-                    _pixelBit = 0;
+                    rr[0] = ir[0];
+                    rr[1] = ir[1];
+                    rr[2] = ir[2];
+                    rr[3] = ir[3];
+                    stages = 0;
+                    bit = 0;
                     Reloads++;
                 }
-                else if (_pixelBit >= BitsPerReload)
+                else if (bit >= BitsPerReload)
                 {
                     // the RR was exhausted and the four loads are not there: a missed reload shifts
                     // out palette 0's pixels (design §5)
@@ -471,42 +490,45 @@ public sealed class Video : Chip
                     rr[1] = 0;
                     rr[2] = 0;
                     rr[3] = 0;
-                    _pixelBit = 0;
+                    bit = 0;
                 }
 
-                _pixelCounter = 0;
+                counter = 0;
             }
             else
             {
-                _pixelCounter = (_pixelCounter + 1) & 15;
+                counter++;
             }
 
-            int p = _pixelBit;
             int rgb;
-            if (p < 16)
+            if (bit < 16)
             {
-                int b = 15 - p;
-                rgb = (rr[0] >> b) & 1;
-                rgb |= ((rr[1] >> b) & 1) << 1;
-                rgb |= ((rr[2] >> b) & 1) << 2;
-                rgb |= ((rr[3] >> b) & 1) << 3;
+                int b = 15 - bit;
+                rgb = ((rr[0] >> b) & 1)
+                      | (((rr[1] >> b) & 1) << 1)
+                      | (((rr[2] >> b) & 1) << 2)
+                      | (((rr[3] >> b) & 1) << 3);
             }
             else
             {
                 rgb = 0;
             }
 
-            _pixelBit = p + 1;
+            bit++;
             if (tube is not null)
             {
-                tube.Paint(tick, Rotate(palette[rgb]), 4);
+                tube.Paint(tick, pal[rgb], 4);
             }
 
             tick += 4;
-            PixelsEmitted++;
+            emitted++;
         }
 
+        _pixelCounter = counter;
+        _pixelBit = bit;
+        _loadStages = stages;
         _nextPixelTick = tick;
+        PixelsEmitted += emitted;
     }
 
     /// <summary>One pixel clock: reload if due at the counter's wrap, then emit from RR.</summary>
@@ -557,7 +579,7 @@ public sealed class Video : Chip
         }
         else
         {
-            rgb = Rotate(_palette[ColourIndex(mode, _pixelBit)]);
+            rgb = _palRgb[ColourIndex(mode, _pixelBit)];
         }
 
         _pixelBit++;
@@ -724,6 +746,7 @@ public sealed class Video : Chip
 
             value = (ushort)(value & 0x0FFF);
             _palette[index] = value;
+            _palRgb[index] = Rotate(value);
 
             if (index == 0)
             {
