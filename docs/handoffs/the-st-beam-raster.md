@@ -9,6 +9,18 @@
 >
 > The earlier #392 design (`design/video.md` §Raster timing revision — 2026-12-16) is superseded by
 > `design/beam-raster.md`; its R6 questions are withdrawn. #301 (overscan) is delivered by this model.
+>
+> **LANDED (branch `video-raster-design`), 2026-12-18.** T1–T5 implemented: the live raster
+> (`SystemControlUnit.Raster.cs`), the Shifter plane latch and IR/RR pipeline (`Video.cs`), the tube
+> (`Tube.cs`), the Emulator's frame snapshot and monitor geometry, and the witnesses.
+> Commits: `82cae68c` (device seam option B, #410), `92e97e10` (reset/timing latch, sound,
+> input-post re-bases), `27c0fbcb` (`check-beam` and the cycle-502 vertical compares), plus the docs
+> commit. Green: `check-beam`, `check-view`, `check-picture`, `check-palette`, `check-video`,
+> `check-video-oracles` (422 checks, 3 divergences, 22 splits), `check-counters`, `check-reset`,
+> `check-input-post`, `check-sound`, `check-geometry`. **Boot folds moved, awaiting the owner's
+> blessing** (both pairs posted on #403): colour digest `df54afbe…` / stream `610ebd34…`, desktop
+> executed 939 (was `04b9ca02…`/`ac7c9a06…`, 864); mono digest `ebba0230…` / stream `e8924c2a…`,
+> desktop executed 930 (was `57ae3ca4…`/`5ad06e5a…`, 929).
 
 ## §0 — the block to run first
 

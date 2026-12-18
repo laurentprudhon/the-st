@@ -711,3 +711,39 @@ unresolved oracle questions; none is a missing width rule. #387 retired D3 (STE 
 locations) and #388 retired D2 (`$FF820A` readback), both now following the oracles.
 
 **Correction — 2026-12-16 (#370/#371: the PSG's CPU-visible laws).** The PSG's odd aliases `$FF8801`/`$FF8803` are now void — a read floats `$FF`, a store is ignored; the even select/data pair mirrors every four bytes across `$FF8800–$FF88FF` — so the `check-io-widths` divergence **D6** now names only `$FF8900` (SCNTL answered at the byte base) and the ACIA's odd aliases `$FFFC01/03/05/07` (design/input-path.md §2, untouched). The PSG branch no longer ignores address bit 0: the odd byte is not a mirror, and the word cycle at `$FF8800`/`$FF8802` still uses the high byte on the even port (word read high lane = the read latch, low lane `$FF`). The select is a full 8-bit byte (`>= 16` names no register: reads `$FF`, data writes ignored), `$FF8800` answers a read latch (unmasked data byte after a write, masked stored register after a select), and reset seeds `R14` to `$FF`. `R7` bit 6 is port A's direction (`IOA`) and bit 7 port B's (`IOB`) — the model had them swapped, and `Disk.ApplyBoard` now sees an input port A as `$FF`, leaving the drive select unchanged. Witness: `PsgChecks`' register-file, ports and reset rows; `check-sound-oracles`' `psg.*` rows; `check-io-widths` D6 registry row.
+
+## 20. Revision — 2026-12-16: the live beam raster (#403 → #404–#408)
+
+The raster is no longer a per-line plan. `design/beam-raster.md` is the specification: the GSTMCU's
+H/V tests and latches (`Chips/SystemControlUnit.Raster.cs`) open and close `DE` live, the field's
+line count emerges from the live tests (313 lines of 2 048 ticks at 50 Hz, 263 of 2 032 at 60 Hz, 501
+of 896 in high res), the word stream runs the PRELOAD cadence, and the Shifter consumes the `DE`
+level from the wire log as its own clock advances. What this moves in this document:
+
+- **§4 and §9's per-line anchors and `BeginVideoLine` address arithmetic** become arithmetic on the
+  live line state: `VideoAddressAt(instant)` is the address a line's fetch uses, and `EndRasterLine`
+  adds the line's own fetched words (`2 × issued`) plus `$FF820F`'s two bytes per word; the fetch
+  address of every line advances by what that line fetched, not by a constant stride (witness 5 of
+  `check-beam`).
+- **The timing latch** `$FF8260` bit 1 (71 Hz / high-res timing) is a second copy in the SCU beside
+  the Shifter's plane latch: `$FF8261` follows the same address, `/RESET` clears the timing latch and
+  rounds the sync cell to 60 Hz (`$FF820A` reads `$FC`), while the Shifter's plane latch survives
+  (design §4.4, `check-reset` (l)).
+- **The sync latch `$FF820A`** answers 60 Hz after reset, and the horizontal table runs the 50/60 Hz
+  pairs: a switch over the cycle-376/372 `H=FALSE` test opens the right border to `H=FALSE` at
+  `LINE − 52` (tick 1 840), and a switch over the cycle-502 vertical compares opens the bottom
+  border (design §4.3, witnesses 1–4).
+- **The vertical compares** run at cycle 502 of the line (cycle 220 in high res) and decide the line
+  that begins after the compare — the table's line 63 is the first line whose `DE` opens.
+- **The tube** (`Chips/Tube.cs`) owns the picture: 1024 × 758 colour / 896 × 555 mono, committed at
+  every VSYNC, with `OutOfRange` for the lines the tube cannot show; the Emulator hosts it
+  (`TheST.Emulator/View/FrameSnapshot.cs`, `Host/ScreenGeometry.cs`), and no monitor model lives in
+  `TheST.Emulator` (design §6.1, the device seam ruled 2026-12-17, #410).
+- **The palette journal and the one-delivery hold are gone** (design §5): emission reads the palette
+  latch at the pixel's own tick; `PaletteWritesReplayed`/`PaletteWritesDropped` are asserted 0.
+- **The witnesses**: `check-beam` (the eleven scripted rows of design §8.2), and the re-based rows
+  of `check-video`, `check-counters`, `check-palette`, `check-picture`, `check-geometry`,
+  `check-view`, `check-video-oracles` (the `scn.reset.timing` note) and `scripts/validate.sh`.
+
+The rest of this document — the counter, the owner equation, the stores, the clients, the buffer,
+the crossings table — stands unchanged.
