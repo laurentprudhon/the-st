@@ -25,9 +25,12 @@
 > stream `2f9aa99e…`, desktop executed 930, 41 217.2 pops (8 378 606 instructions, 20 515 866 bus
 > cycles, 7 511 510 groups). The pre-merge beam-raster pair was `df54afbe…`/`610ebd34…`, 939 /
 > `ebba0230…`/`e8924c2a…`, 930; the disk/FDC bar it replaces was `2fb604f8…`/`b6453e96…`, 864 /
-> `7e7f3c05…`/`acf5647a…`, 929. **Wake-chain goldens still moved by the merge** (SCU boot chain
-> 4 044 275 → 4 572 816 wakes, MFP 125 772 → 126 454; scripted goldens `8b1fabdb…` / `7cc4be79…`) —
-> awaiting the owner's word before `--re-bless` and the final gate.
+> `7e7f3c05…`/`acf5647a…`, 929. **Wake chains blessed by the owner 2026-12-18** (*"bless the wake
+> chains too"*) and re-blessed with `--re-bless` on the merged tree: SCU boot chain 4 044 275 →
+> 4 572 816 wakes (`d1bf5572…`, first move at frame 1, the ladder agreeing to 0 frames), MFP
+> 125 772 → 126 454 (`4fbf663d…`); the scripted goldens moved with the raster's wake counts —
+> `scu-scripted.trace.gz` 15 116 → 29 842 lines (29 842 moved: token count, instant, line, kind,
+> reason, start, group, rf), `mfp-scripted.trace.gz` 4 977 → 5 223 lines (5 006 moved).
 
 ## §0 — the block to run first
 
