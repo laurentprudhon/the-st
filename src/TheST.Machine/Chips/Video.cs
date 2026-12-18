@@ -1,5 +1,3 @@
-using System.Runtime.Intrinsics;
-
 namespace TheST.Machine.Chips;
 
 /// <summary>
@@ -100,6 +98,7 @@ public sealed class Video : Chip
     // the Shifter consumes the De records as its pixel clock advances and paints only where DE is high
     ValueLog? _deLog;
     long _deSeq = long.MinValue;
+    int _deIndex = -1;
     bool _deLevel;
 
     // ---- counters, reported never gated -------------------------------------------------------
@@ -287,6 +286,7 @@ public sealed class Video : Chip
         _emitShift = 0;
         _lineTicks = 0;
         _deSeq = long.MinValue;
+        _deIndex = -1;
         _deLevel = false;
         _runCount = 0;
         _ = Run();
@@ -373,7 +373,12 @@ public sealed class Video : Chip
 
     // ---- the DE level from the wire log -------------------------------------------------------
 
-    /// <summary>Consume every <c>DE</c> record up to a pin instant; the level holds until the next edge.</summary>
+    /// <summary>
+    /// Consume every <c>DE</c> record up to a pin instant; the level holds until the next edge.
+    /// The record carrying <c>_deSeq</c> sits at <c>_deIndex</c> while that still holds (a ring trim
+    /// shifts indexes and the sequence check notices); the log's own <c>IndexAfter</c> scans from the
+    /// tail, and this runs at every emitted stretch (G8).
+    /// </summary>
     void ApplyDeUpTo(long pinInstant)
     {
         ValueLog? log = _deLog;
@@ -382,17 +387,27 @@ public sealed class Video : Chip
             return;
         }
 
-        int index = log.IndexAfter(_deSeq);
-        if (index < 0)
+        int index;
+        int cached = _deIndex;
+        if (cached >= 0 && cached < log.Count && log[cached].Seq == _deSeq)
         {
-            // the ring trimmed past the cursor: the newest record is the level from here on
-            if (_deSeq != long.MinValue && log[^1].Seq > _deSeq)
+            index = cached + 1;
+        }
+        else
+        {
+            index = log.IndexAfter(_deSeq);
+            if (index < 0)
             {
-                _deSeq = log[^1].Seq;
-                _deLevel = log[^1].Value != 0;
-            }
+                // the ring trimmed past the cursor: the newest record is the level from here on
+                if (_deSeq != long.MinValue && log[^1].Seq > _deSeq)
+                {
+                    _deSeq = log[^1].Seq;
+                    _deLevel = log[^1].Value != 0;
+                    _deIndex = log.Count - 1;
+                }
 
-            return;
+                return;
+            }
         }
 
         while (index < log.Count)
@@ -405,6 +420,7 @@ public sealed class Video : Chip
 
             _deSeq = record.Seq;
             _deLevel = record.Value != 0;
+            _deIndex = index;
             index++;
         }
     }
@@ -418,13 +434,22 @@ public sealed class Video : Chip
             return long.MaxValue;
         }
 
-        int index = log.IndexAfter(_deSeq);
-        if (index < 0 || index >= log.Count)
+        int next;
+        int cached = _deIndex;
+        if (cached >= 0 && cached < log.Count && log[cached].Seq == _deSeq)
         {
-            return long.MaxValue;
+            next = cached + 1;
+        }
+        else
+        {
+            next = log.IndexAfter(_deSeq);
+            if (next < 0)
+            {
+                return long.MaxValue;
+            }
         }
 
-        return log[index].Instant;
+        return next < log.Count ? log[next].Instant : long.MaxValue;
     }
 
     // ---- the pipeline's advance ---------------------------------------------------------------
@@ -499,84 +524,22 @@ public sealed class Video : Chip
         }
     }
 
-    static readonly Vector128<ushort>[] LowMasks = MakeLowMasks();
-
-    static Vector128<ushort>[] MakeLowMasks()
-    {
-        var masks = new Vector128<ushort>[16];
-        Span<ushort> lanes = stackalloc ushort[8];
-        for (int start = 0; start < 16; start++)
-        {
-            for (int i = 0; i < 8; i++)
-            {
-                int b = 15 - (start + i);
-                lanes[i] = b >= 0 ? (ushort)(1 << b) : (ushort)0;
-            }
-
-            masks[start] = Vector128.Create(lanes);
-        }
-
-        return masks;
-    }
-
     /// <summary>
     /// The palette colours of <paramref name="count"/> consecutive low-res pixels from
-    /// <paramref name="bit"/> in the current RR (design §5): eight lanes at a time gather the four
-    /// plane bits of eight pixels in one Vector128 and read the pre-rotated palette table; the
-    /// scalar loop is the reference and the fallback where the runtime has no vector (proposal B).
+    /// <paramref name="bit"/> in the current RR (design §5), read from the pre-rotated palette
+    /// table. (A Vector128 gather was tried and measured neutral: the per-batch cost is the cell
+    /// stores, not the bit gather — the scalar loop stays.)
     /// </summary>
-    void LowColours(ushort[] rr, ushort[] pal, int bit, int count, ushort[] dest, int offset)
+    static void LowColours(ushort[] rr, ushort[] pal, int bit, int count, ushort[] dest, int offset)
     {
-        if (!Vector128.IsHardwareAccelerated)
+        for (int i = 0; i < count; i++)
         {
-            for (int i = 0; i < count; i++)
-            {
-                int b = 15 - (bit + i);
-                int idx = ((rr[0] >> b) & 1)
-                          | (((rr[1] >> b) & 1) << 1)
-                          | (((rr[2] >> b) & 1) << 2)
-                          | (((rr[3] >> b) & 1) << 3);
-                dest[offset + i] = pal[idx];
-            }
-
-            return;
-        }
-
-        Span<ushort> lanes = stackalloc ushort[8];
-        Vector128<ushort> zero = Vector128<ushort>.Zero;
-        Vector128<ushort> one = Vector128.Create((ushort)1);
-        Vector128<ushort> two = Vector128.Create((ushort)2);
-        Vector128<ushort> four = Vector128.Create((ushort)4);
-        Vector128<ushort> eight = Vector128.Create((ushort)8);
-        Vector128<ushort> p0 = Vector128.Create(rr[0]);
-        Vector128<ushort> p1 = Vector128.Create(rr[1]);
-        Vector128<ushort> p2 = Vector128.Create(rr[2]);
-        Vector128<ushort> p3 = Vector128.Create(rr[3]);
-
-        int done = 0;
-        while (done < count)
-        {
-            int n = count - done;
-            if (n > 8)
-            {
-                n = 8;
-            }
-
-            Vector128<ushort> masks = LowMasks[bit + done];
-            Vector128<ushort> b0 = Vector128.OnesComplement(Vector128.Equals(Vector128.BitwiseAnd(p0, masks), zero));
-            Vector128<ushort> b1 = Vector128.OnesComplement(Vector128.Equals(Vector128.BitwiseAnd(p1, masks), zero));
-            Vector128<ushort> b2 = Vector128.OnesComplement(Vector128.Equals(Vector128.BitwiseAnd(p2, masks), zero));
-            Vector128<ushort> b3 = Vector128.OnesComplement(Vector128.Equals(Vector128.BitwiseAnd(p3, masks), zero));
-            Vector128<ushort> idx = Vector128.BitwiseOr(
-                Vector128.BitwiseOr(Vector128.BitwiseAnd(b0, one), Vector128.BitwiseAnd(b1, two)),
-                Vector128.BitwiseOr(Vector128.BitwiseAnd(b2, four), Vector128.BitwiseAnd(b3, eight)));
-            idx.CopyTo(lanes);
-            for (int i = 0; i < n; i++)
-            {
-                dest[offset + done + i] = pal[lanes[i]];
-            }
-
-            done += n;
+            int b = 15 - (bit + i);
+            int idx = ((rr[0] >> b) & 1)
+                      | (((rr[1] >> b) & 1) << 1)
+                      | (((rr[2] >> b) & 1) << 2)
+                      | (((rr[3] >> b) & 1) << 3);
+            dest[offset + i] = pal[idx];
         }
     }
 

@@ -115,7 +115,12 @@ public sealed class Tube
     const int MaxBorderEdges = 64;
 
     readonly ushort[] _arena = new ushort[MaxFieldTicks];
-    readonly byte[] _painted = new byte[MaxFieldTicks];
+
+    /// <summary>Bit 15 of a cell marks it painted; 0RGB uses bits 0–11, so the flag rides in the cell and the second array is gone (G8).</summary>
+    const ushort PaintedBit = 0x8000;
+
+    /// <summary>The colour bits of a cell (0RGB).</summary>
+    const ushort ColourMask = 0x0FFF;
 
     readonly long[] _lineStart = new long[MaxFieldLines];
     readonly int[] _lineTicks = new int[MaxFieldLines];
@@ -219,7 +224,6 @@ public sealed class Tube
     public void Reset()
     {
         Array.Clear(_arena, 0, Math.Min(_arenaUsed, MaxFieldTicks));
-        Array.Clear(_painted, 0, Math.Min(_arenaUsed, MaxFieldTicks));
         _lineCount = 0;
         _arenaUsed = 0;
         _fieldFirstTick = 0;
@@ -265,7 +269,6 @@ public sealed class Tube
         if (clear > 0)
         {
             _arena.AsSpan(_arenaUsed, clear).Clear();
-            _painted.AsSpan(_arenaUsed, clear).Clear();
         }
 
         _arenaUsed = Math.Min(_arenaUsed + MaxLineTicks, MaxFieldTicks);
@@ -493,33 +496,26 @@ public sealed class Tube
             {
                 int dst = _curOffset + fastTick;
                 ushort[] a = _arena;
-                byte[] p = _painted;
                 int count = fastEnd - fastTick;
+                ushort mark = (ushort)(rgb | PaintedBit);
 
                 if (count == 4)
                 {
-                    a[dst] = rgb;
-                    a[dst + 1] = rgb;
-                    a[dst + 2] = rgb;
-                    a[dst + 3] = rgb;
-                    p[dst] = 1;
-                    p[dst + 1] = 1;
-                    p[dst + 2] = 1;
-                    p[dst + 3] = 1;
+                    a[dst] = mark;
+                    a[dst + 1] = mark;
+                    a[dst + 2] = mark;
+                    a[dst + 3] = mark;
                 }
                 else if (count == 2)
                 {
-                    a[dst] = rgb;
-                    a[dst + 1] = rgb;
-                    p[dst] = 1;
-                    p[dst + 1] = 1;
+                    a[dst] = mark;
+                    a[dst + 1] = mark;
                 }
                 else
                 {
                     for (int i = 0; i < count; i++)
                     {
-                        a[dst + i] = rgb;
-                        p[dst + i] = 1;
+                        a[dst + i] = mark;
                     }
                 }
 
@@ -559,12 +555,11 @@ public sealed class Tube
 
         int at = _lineOffset[line] + tick;
         ushort[] arena = _arena;
-        byte[] painted = _painted;
+        ushort slowMark = (ushort)(rgb | PaintedBit);
 
         for (int t = tick; t < end; t++, at++)
         {
-            arena[at] = rgb;
-            painted[at] = 1;
+            arena[at] = slowMark;
         }
 
         if (end > tick && line == _cur)
@@ -610,51 +605,45 @@ public sealed class Tube
                 if (end > start)
                 {
                     ushort[] a = _arena;
-                    byte[] p = _painted;
                     int dst = _curOffset + start;
                     int stop = _curOffset + end;
                     int i = 0;
+                    int n = end - start;
+                    int whole = pixelTicks == 4 ? (n >> 2) : (pixelTicks == 2 ? (n >> 1) : 0);
 
-                    while (true)
+                    if (pixelTicks == 4)
                     {
-                        ushort rgb = colours[i++];
-                        if (pixelTicks == 4 && dst + 4 <= stop)
+                        // four cells of one pixel as a single 64-bit store (the flag rides in the cell)
+                        ref ushort cells = ref System.Runtime.InteropServices.MemoryMarshal.GetArrayDataReference(a);
+                        for (int k = 0; k < whole; k++, i++, dst += 4)
                         {
-                            a[dst] = rgb;
-                            a[dst + 1] = rgb;
-                            a[dst + 2] = rgb;
-                            a[dst + 3] = rgb;
-                            p[dst] = 1;
-                            p[dst + 1] = 1;
-                            p[dst + 2] = 1;
-                            p[dst + 3] = 1;
-                            dst += 4;
+                            ulong word = (ulong)(colours[i] | PaintedBit) * 0x0001_0001_0001_0001UL;
+                            System.Runtime.CompilerServices.Unsafe.WriteUnaligned(
+                                ref System.Runtime.CompilerServices.Unsafe.As<ushort, byte>(
+                                    ref System.Runtime.CompilerServices.Unsafe.Add(ref cells, dst)),
+                                word);
                         }
-                        else if (pixelTicks == 2 && dst + 2 <= stop)
+                    }
+                    else if (pixelTicks == 2)
+                    {
+                        for (int k = 0; k < whole; k++, i++, dst += 2)
                         {
-                            a[dst] = rgb;
-                            a[dst + 1] = rgb;
-                            p[dst] = 1;
-                            p[dst + 1] = 1;
-                            dst += 2;
+                            uint pair = (uint)(colours[i] | PaintedBit) * 0x0001_0001U;
+                            System.Runtime.InteropServices.MemoryMarshal.Cast<ushort, uint>(a.AsSpan(dst, 2))[0] = pair;
                         }
-                        else
-                        {
-                            int pxEnd = dst + pixelTicks;
-                            int clampEnd = pxEnd > stop ? stop : pxEnd;
-                            for (int t = dst; t < clampEnd; t++)
-                            {
-                                a[t] = rgb;
-                                p[t] = 1;
-                            }
+                    }
 
-                            dst = pxEnd;
+                    while (dst < stop && i < count)
+                    {
+                        ushort mark = (ushort)(colours[i++] | PaintedBit);
+                        int pxEnd = dst + pixelTicks;
+                        int clampEnd = pxEnd > stop ? stop : pxEnd;
+                        for (int t = dst; t < clampEnd; t++)
+                        {
+                            a[t] = mark;
                         }
 
-                        if (dst >= stop || i >= count)
-                        {
-                            break;
-                        }
+                        dst = pxEnd;
                     }
 
                     if (start < _paintedMin)
@@ -800,7 +789,6 @@ public sealed class Tube
         int line = _cur;
         int offset = _curOffset;
         ushort[] arena = _arena;
-        byte[] painted = _painted;
         int pmin = _paintedMin;
         int pmax = _paintedMax;
         int scan = 0;
@@ -871,7 +859,7 @@ public sealed class Tube
             {
                 for (int t = scan; t < next; t++)
                 {
-                    if (painted[offset + t] == 0)
+                    if ((arena[offset + t] & PaintedBit) == 0)
                     {
                         arena[offset + t] = fill;
                     }
@@ -1004,15 +992,15 @@ public sealed class Tube
                     int x = 0;
                     for (; x + 3 < full; x += 4, j += 8)
                     {
-                        row[x] = arena[j];
-                        row[x + 1] = arena[j + 2];
-                        row[x + 2] = arena[j + 4];
-                        row[x + 3] = arena[j + 6];
+                        row[x] = (ushort)(arena[j] & ColourMask);
+                        row[x + 1] = (ushort)(arena[j + 2] & ColourMask);
+                        row[x + 2] = (ushort)(arena[j + 4] & ColourMask);
+                        row[x + 3] = (ushort)(arena[j + 6] & ColourMask);
                     }
 
                     for (; x < full; x++)
                     {
-                        row[x] = arena[offset + (2 * x) + 1];
+                        row[x] = (ushort)(arena[offset + (2 * x) + 1] & ColourMask);
                     }
 
                     for (int x2 = full; x2 < width; x2++)
@@ -1024,7 +1012,11 @@ public sealed class Tube
                 {
                     // 1 tick a column: tick = x
                     int full = Math.Min(width, ticks);
-                    arena.AsSpan(offset, full).CopyTo(row.AsSpan(0, full));
+                    for (int x = 0; x < full; x++)
+                    {
+                        row[x] = (ushort)(arena[offset + x] & ColourMask);
+                    }
+
                     row.AsSpan(full, width - full).Clear();
                 }
             }
@@ -1038,7 +1030,10 @@ public sealed class Tube
         int lines = _lineCount;
         int used = Math.Min(_arenaUsed, MaxFieldTicks);
         var signal = new ushort[used];
-        _arena.AsSpan(0, used).CopyTo(signal);
+        for (int i = 0; i < used; i++)
+        {
+            signal[i] = (ushort)(_arena[i] & ColourMask);
+        }
 
         var array = new BeamLine[lines];
         for (int i = 0; i < lines; i++)
