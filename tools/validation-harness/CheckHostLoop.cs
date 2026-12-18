@@ -175,7 +175,7 @@ internal static class HostLoopChecks
             "the machine advanced once a tick while the consumer took nothing — a slow socket cannot stall it",
             $"the deadline moved {host.TicksRun - time} ticks, expected {5 * ColourFrameTicks}");
 
-        var buffer = new byte[960 * 1024];
+        var buffer = new byte[1024 * 758 * 4];   // the tube face's RGBA8 size: 1024 × 758 × 4 (#406)
         var block = new short[8_192 * 2];
         Check(host.Mailbox.TryTake(buffer, block, out FrameSurface surface)
               && newest is { } last

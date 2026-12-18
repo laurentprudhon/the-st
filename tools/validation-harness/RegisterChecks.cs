@@ -450,17 +450,21 @@ internal static class RegisterChecks
                 : $"{counter.Driver.Answers.Count} answers for three reads");
 
         // STE counter writes over the bus: 65/43/20 moves the running address and the triple reads back.
+        // #408 re-base: the counter is the live address (two bytes per fetched word on the line's
+        // own grid, design §5), so the stores and the reads sit in the line's pre-fetch stretch —
+        // the 176 ticks after its start, when no word has been issued and the address stands still
+        // (was: four fixed offsets from line 2's start under the old slot law).
         var writer = new BusBench();
-        long writeAt = (2 * SystemControlUnit.LineTicks) + 100;
+        long writeAt = (2 * SystemControlUnit.LineTicks) + 4;
         writer.Write(writeAt, 0xFF8205, 0x65);
-        writeAt += 200;
+        writeAt += 50;
         writer.Write(writeAt, 0xFF8207, 0x43);
-        writeAt += 200;
+        writeAt += 50;
         writer.Write(writeAt, 0xFF8209, 0x20);
-        long afterWrite = (2 * SystemControlUnit.LineTicks) + 1_000;
+        long afterWrite = (2 * SystemControlUnit.LineTicks) + 156;
         writer.Read(afterWrite, 0xFF8205);
-        writer.Read(afterWrite + 500, 0xFF8207);
-        writer.Read(afterWrite + 1_000, 0xFF8209);
+        writer.Read(afterWrite + 5, 0xFF8207);
+        writer.Read(afterWrite + 10, 0xFF8209);
         writer.RunTo(afterWrite + (2 * SystemControlUnit.LineTicks));
 
         bool written =

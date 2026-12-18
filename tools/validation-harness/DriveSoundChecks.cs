@@ -268,7 +268,7 @@ internal static class DriveSoundChecks
             host.Machine!.Disk.Drive(0).Insert(DiskMedia.Formatted(), 0);
         }
 
-        var pixels = new byte[1_536 * 1_024];
+        var pixels = new byte[1024 * 758 * 4];   // the tube face's RGBA8 size: 1024 × 758 × 4 (#406)
         var block = new short[8_192 * 2];
         var detector = new DriveSoundDetector();
         DriveSoundEvent[] into = new DriveSoundEvent[4];

@@ -170,14 +170,15 @@ internal static class CombinerChecks
 
         var bench = new Bench();
 
-        // the VBL latch is set at the end of line 238 and held for twenty lines (§5, Video's frame
-        // counter), so this instant is inside the frame's own request
-        long inVbl = 240 * SystemControlUnit.LineTicks;
+        // #408 re-base: the machine is 60 Hz after /RESET (design §4.4): 263 lines of 2 032 ticks;
+        // VBLANK rises at cycle 502 of line 257 (257 × 2 032 + 502 × 4 = 524 232) and is held to the
+        // wrap at 534 416 — an instant a thousand ticks in is inside the frame's own request
+        long inVbl = (257 * 2032) + (502 * 4) + 1_000;
         bench.RunTo(inVbl);
 
         Check(bench.Scu.ResolvedLevelAt(inVbl) == 4,
             "the frame's own request resolves to level 4 while the MFP is quiet",
-            $"resolved level {bench.Scu.ResolvedLevelAt(inVbl)} at line 240");
+            $"resolved level {bench.Scu.ResolvedLevelAt(inVbl)} inside the 60 Hz field's VBLANK");
 
         bench.Scu.SetMfpInterrupt(asserted: true, inVbl + 16);
         bench.RunTo(inVbl + 64);
@@ -204,8 +205,10 @@ internal static class CombinerChecks
         var bench = new Bench();
 
         // a line end outside the vertical blanking: the HBL latch is set at the end of the line and
-        // released by the chip itself 32 ticks later (`EndLine`, `_hblReleaseAt`)
-        long lineEnd = 10 * SystemControlUnit.LineTicks;
+        // released by the chip itself 32 ticks later (`EndLine`, `_hblReleaseAt`). #408 re-base: the
+        // field after /RESET is the 60 Hz one (design §4.4) — 2 032-tick lines, so line 10 ends at
+        // 20 320
+        long lineEnd = 10 * 2032;
         bench.RunTo(lineEnd + 1);
 
         Check(bench.Scu.ResolvedLevelAt(lineEnd + 1) == 2 && bench.Scu.Pads.HINT,

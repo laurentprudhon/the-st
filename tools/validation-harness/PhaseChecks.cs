@@ -67,10 +67,11 @@ internal static class PhaseChecks
             $"{Program.Number(SystemControlUnit.LineTicks)} ticks = " +
             $"{Program.Number(SystemControlUnit.LineTicks / WindowTicks)} windows of {WindowTicks}");
 
-        Check(SystemControlUnit.DeAssertOffset == (3 * WindowTicks) + SlotTicks
-              && SystemControlUnit.DeAssertOffset == 56,
-            "`DE` opens 28 pixel clocks into the line, which the phase grid makes 3 windows and a slot",
-            $"DeAssertOffset = {SystemControlUnit.DeAssertOffset} ticks = 56");
+        // #408 re-base: the beam raster (design/beam-raster.md §4.2) opens DE at cycle 56 — the LINE
+        // test's own tick, 224 ticks into the line (was 56: the old line plan's 3 windows and a slot)
+        Check(SystemControlUnit.DeAssertOffset == 56 * 4 && SystemControlUnit.DeAssertOffset == 224,
+            "`DE` opens 14 windows into the line, at cycle 56 — the LINE test's own tick",
+            $"DeAssertOffset = {SystemControlUnit.DeAssertOffset} ticks = {SystemControlUnit.DeAssertOffset / WindowTicks} windows");
         Console.WriteLine();
     }
 

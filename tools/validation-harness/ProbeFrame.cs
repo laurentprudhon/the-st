@@ -47,7 +47,7 @@ internal static class FrameProbe
         using var host = new MachineHost();
         host.PowerOn(File.ReadAllBytes(rom), FrameMonitor.Colour);
 
-        byte[] pixels = new byte[1_536 * 1_024];
+        byte[] pixels = new byte[1024 * 758 * 4];   // the tube face's RGBA8 size: 1024 × 758 × 4 (#406)
         short[] block = new short[8_192 * 2];
         var encoder = new FrameWireEncoder();
         byte[] page = [];

@@ -815,31 +815,33 @@ internal static class IoPollChecks
         bench.Write(1_000, 0xFF8201, 0x02, bytes: true);        // STE base $023400: high $FF8201, mid $FF8203, low $FF820D
         bench.Write(1_400, 0xFF8203, 0x34, bytes: true);
         bench.Write(1_800, 0xFF820D, 0x00, bytes: true);        // base low is $FF820D on STE (#341)
-        // #391 slot law: line 39 (deAssert = 56), one word per 16-tick slot; the bus answer
-        // lands at the SCU's acknowledge instant, so 80 852 answers at 80 888 → +$78, and
-        // 81 152 answers at 81 176 → +$9C (78 words).
-        int h_earlyLow = bench.Read(80_852, 0xFF8209, bytes: true);
-        int h_laterLow = bench.Read(81_152, 0xFF8209, bytes: true);
-        int h_mid1 = bench.Read(81_300, 0xFF8207, bytes: true);
-        int h_low1 = bench.Read(81_350, 0xFF8209, bytes: true);
-        bench.Write(81_400, 0xFF8207, 0x00, bytes: true);       // STE-writable counter triple (#341)
-        bench.Write(81_500, 0xFF8209, 0x77, bytes: true);       // A0 is ignored by the word-wide fetch
-        int h_mid2 = bench.Read(81_700, 0xFF8207, bytes: true);
-        int h_low2 = bench.Read(81_750, 0xFF8209, bytes: true);
-        bench.RunTo(82_000);
+        // #408 re-base: after /RESET the machine is 60 Hz (design §4.4) — 2 032-tick lines, the
+        // window on lines 34…233 — and the video counter is the live address: the line's start
+        // ($023400 + 6 × 160 = $0237C0 on line 40, the seventh window line) plus two bytes per
+        // fetched word on the line's 16-tick grid from tick 176 (first word at 81 456, the last
+        // of the 80 words at 82 720, the window closed at tick 1 488 = 82 768).
+        //   read low at 81 320: before the first word — 0 words → $0237C0 (low $C0, mid $37)
+        //   read mid/low at 82 800/82 820: the line's plateau — 80 words → $023860 (mid $38, low $60)
+        //   store $FF8207 = $00 at 82 900 and $FF8209 = $77 at 82 940: the plateau holds the word
+        //   count at 80, so the written bytes read back as written ($020076: A0 ignored)
+        //   read mid/low at 83 000/83 040: $020076 (mid $00, low $76)
+        int h_earlyLow = bench.Read(81_320, 0xFF8209, bytes: true);
+        int h_mid1 = bench.Read(82_800, 0xFF8207, bytes: true);
+        int h_low1 = bench.Read(82_820, 0xFF8209, bytes: true);
+        bench.Write(82_900, 0xFF8207, 0x00, bytes: true);       // STE-writable counter triple (#341)
+        bench.Write(82_940, 0xFF8209, 0x77, bytes: true);       // A0 is ignored by the word-wide fetch
+        int h_mid2 = bench.Read(83_000, 0xFF8207, bytes: true);
+        int h_low2 = bench.Read(83_040, 0xFF8209, bytes: true);
+        bench.RunTo(83_400);
         int earlyLow = bench.Answer(h_earlyLow);
-        int laterLow = bench.Answer(h_laterLow);
         int mid1 = bench.Answer(h_mid1);
         int low1 = bench.Answer(h_low1);
         int mid2 = bench.Answer(h_mid2);
         int low2 = bench.Answer(h_low2);
 
-        Check(earlyLow == 0x78 && laterLow == 0x9C && laterLow > earlyLow,
-            "the low counter byte advances with the beam slots — a bounded wait for it to pass $80 resolves at $9C",
-            $"$FF8209=${earlyLow:X2} at 80 852 → ${laterLow:X2} at 81 152 (wanted $78 → $9C, #391 slot law)");
-        Check(mid1 == 0x34 && low1 == 0xA0,
-            "the counter bytes read the running counter (mid $34, low $A0) — not the base latches or $FF",
-            $"$FF8207=${mid1:X2}, $FF8209=${low1:X2} at 81 300/81 350");
+        Check(earlyLow == 0xC0 && mid1 == 0x38 && low1 == 0x60,
+            "the counter walks the window's 80 words — $0237C0 before the first word, $023860 after the last (+160 bytes, the mid byte carrying the base's $34 to the running $38)",
+            $"low ${earlyLow:X2} at 81 320 → mid ${mid1:X2}, low ${low1:X2} at 82 800/82 820 (wanted $C0 → $38/$60)");
         Check(mid2 == 0x00 && low2 == 0x76,
             "stores to the counter triple write it in place on the STE — $FF8207=$00 and $FF8209=$77 leaves $76 (A0 ignored, #341)",
             $"after stores of $00/$77: $FF8207=${mid2:X2}, $FF8209=${low2:X2} (wanted $00/$76)");

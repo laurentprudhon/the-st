@@ -453,10 +453,14 @@ internal static class TimersInterruptsChecks
         Console.WriteLine("event-count edges — Timer B's active edge is AER bit 3");
 
         // Timer B counts DE's start-of-line edge when AER bit3=1, its end-of-line edge when AER bit3=0
-        // (datasheet §6.1.3: TBI's active edge is GPIP3/AER bit3). The first active line (39) opens
-        // DE at 39*2048+56 = 79928 and releases it 1280 ticks later at 81208.
-        long deOpen = 39 * SystemControlUnit.LineTicks + SystemControlUnit.DeAssertOffset;
-        const long at = 80_200;   // after the opening edge, before the release
+        // (datasheet §6.1.3: TBI's active edge is GPIP3/AER bit3). #408 re-base: the field after
+        // /RESET is the 60 Hz one (design §4.4) — 263 lines of 2 032 ticks, the window on lines
+        // 34…233 — so the first active line (34) opens DE at 34 × 2 032 + 224 = 69 312 and H falls
+        // at cycle 372: the release is 1 264 ticks later, at 70 576.
+        const long SixtyLine = 2_032;
+        const long WindowTicks = 1_264;      // 224 … 1 488 (cycles 56 … 372)
+        long deOpen = (34 * SixtyLine) + SystemControlUnit.DeAssertOffset;
+        long at = deOpen + 600;              // after the opening edge, before the release
 
         foreach (int aerBit3 in new[] { 0, 1 })
         {
@@ -476,17 +480,17 @@ internal static class TimersInterruptsChecks
             bool counted = (bench.Answer(pending) & 0x01) != 0;
             Check(counted == shouldCount,
                 $"Timer B event count with AER bit3={aerBit3} — {(shouldCount ? "counts the DE start-of-line edge" : "ignores the DE start-of-line edge (counts the release)")}",
-                $"IPRA answered {bench.Answer(pending):x2} at {at} (DE opened at {deOpen}; the release is at {deOpen + 1280}) — " +
+                $"IPRA answered {bench.Answer(pending):x2} at {at} (DE opened at {deOpen}; the release is at {deOpen + WindowTicks}) — " +
                 $"{(shouldCount ? "expected bit 0 set" : "expected no pending bit")} " +
-                "(the model counts every asserting DE record and ignores AER bit3)");
+                "(AER bit 3 picks the asserting or the releasing DE edge; datasheet §6.1.3)");
         }
 
         // With AER bit3=0 the count belongs to DE's release edge: clear the pending bit between
-        // the opening and the release, then read after the release. Oracles count it; the model
-        // ignores the releasing record entirely (ApplyInputs counts only records with value bit0=1).
+        // the opening and the release, then read after the release. Both oracles count it, and so
+        // does the model — ApplyInputs picks the record by AER bit 3 (datasheet §6.1.3).
         {
             var bench = new Bench();
-            long afterRelease = deOpen + 1280 + 200;
+            long afterRelease = deOpen + WindowTicks + 200;
             bench.Write(1 * Step, Mfp.Ddr, 0x00);
             bench.Write(2 * Step, Mfp.Aer, 0x00);
             bench.Write(3 * Step, Mfp.Iprb, 0x00);
@@ -500,8 +504,8 @@ internal static class TimersInterruptsChecks
 
             Check((bench.Answer(pending) & 0x01) != 0,
                 "with AER bit3=0 Timer B counts the DE release edge (end of line)",
-                $"IPRA answered {bench.Answer(pending):x2} at {afterRelease}, after the release at {deOpen + 1280} — " +
-                "expected source 8 pending (the model counts only the asserting DE record, never the release)");
+                $"IPRA answered {bench.Answer(pending):x2} at {afterRelease}, after the release at {deOpen + WindowTicks} — " +
+                "expected source 8 pending (AER bit 3 = 0 counts the releasing DE edge, datasheet §6.1.3)");
         }
         Console.WriteLine();
     }
@@ -805,7 +809,9 @@ internal static class TimersInterruptsChecks
                 H.MoveBImmAbs(0x20, Mfp.Iera), H.MoveBImmAbs(0x20, Mfp.ImskA),
                 H.MoveBImmAbs(0x20, Mfp.Ierb), H.MoveBImmAbs(0x20, Mfp.ImskB),
                 H.MoveBImmAbs(0x40, Mfp.Vr),        // base 0x40, automatic EOI
-                H.Nops(400),                        // both expire while the mask is 7
+                H.Nops(2_000),                      // both expire while the mask is 7 (#408 re-base: 400 NOPs put the unmask
+                                                    // within a few hundred ticks of Timer A's expiry — the beam raster's bus
+                                                    // answer timing decides the race; 2 000 keeps it far past both expiries)
                 H.MoveImmToSr(0x2000),              // unmask
                 H.BraSelf);
             g.Handler(HandlerA,
