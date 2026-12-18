@@ -340,9 +340,15 @@ public sealed class DiskDrive : IDiskDrive
         _writeData = level;
     }
 
-    /// <summary>The side select, with the 100 µs the write path must respect after it (TEAC §8.3.7).</summary>
+    /// <summary>The side select, with the 100 µs the write path must respect after it (TEAC §8.3.7).
+    /// Re-selecting the level already on the line is not a side change: the timestamp moves only on an edge.</summary>
     public void SetSide(bool side, long now)
     {
+        if (_side == side)
+        {
+            return;
+        }
+
         _side = side;
         _lastSideTick = now;
     }

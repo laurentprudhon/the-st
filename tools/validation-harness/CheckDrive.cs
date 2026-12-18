@@ -337,6 +337,20 @@ internal static class DriveChecks
             "a 26-track seek is 26 × 3 ms + 15 ms = 93 ms, inside the 94 ms average",
             $"{seek} ticks = 93 ms; the access budget is {drive.Profile.AccessMilliseconds} ms a track");
 
+        // #399: only a side change starts the 100 µs write rule; repeated same-level selects do not.
+        drive.Motor(0, true);
+        long sideAt = tick + DiskDrive.WriteGateAfterStepTicks + 1_000;
+        drive.SetSide(true, sideAt);
+        drive.SetSide(true, sideAt + 1_000);
+        Check(drive.CanWriteAt(sideAt + DiskDrive.SideChangeTicks),
+            "re-selecting the same side leaves the 100 µs side-change timestamp untouched",
+            $"writable at {sideAt + DiskDrive.SideChangeTicks:N0} (100 µs after the edge at {sideAt:N0})");
+        drive.SetSide(false, sideAt + DiskDrive.SideChangeTicks + 100);
+        Check(!drive.CanWriteAt(sideAt + DiskDrive.SideChangeTicks + 3_199),
+            "a real side change restarts the 100 µs rule", "refused one tick before the deadline");
+        Check(drive.CanWriteAt(sideAt + DiskDrive.SideChangeTicks + 100 + DiskDrive.SideChangeTicks),
+            "and allows the write once 100 µs have passed");
+
         Console.WriteLine();
     }
 

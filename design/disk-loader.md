@@ -264,8 +264,11 @@ sector, size code, CRC), FDC flags, reserved. Then the fuzzy mask and the data r
 | track number 82/83 | `MaxTrack`/`BeyondDocumentedDrive` (§3.2) |
 
 **Amended 2026-12-15 (#342, #343, #344):** the descriptor now reaches the controller, not only the map.
-The ID's size code drives `Floppy.ReadSector`'s payload count (`128 << min(size, 7)`), CRC range, byte
-cadence and completion — 128/256/1024 read their own bytes, and the 512 path keeps its 514-byte transfer.
+The ID's size code drives `Floppy.ReadSector`'s payload count (`128 << (size & 3)`, corrected 2026-12-17
+on #402: the WD1772 uses only the low two bits of the ID size, so `$FF` is the alias of 3 = 1024 bytes),
+CRC range, byte cadence and completion — 128/256/1024 read their own bytes, and the 512 path keeps its
+514-byte transfer. Non-standard marks keep their stored byte (`$FC-$FF` IDAM, `$F8-$FB` data, `$F8/$F9`
+deleted) and the loader patches a present field in place rather than replacing it with a standard one.
 The FDC status bits come from the matched ID/data block's descriptor flags: CRC (bit 3) ORs into the
 result's CRC ERROR (Steem `fdc.cpp:1082`, Hatari `FDC_ReadSector_STX` returning bits 3/5), deleted (bit 5)
 sets RECORD TYPE, and RNF (bit 4) makes the record unusable — the search keeps walking for another

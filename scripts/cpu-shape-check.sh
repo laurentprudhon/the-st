@@ -387,13 +387,26 @@ EXPECT_MAME_FILES=127
 #   colour  **04b9ca02… / ac7c9a06…**, desktop executed **864**, **38 154.8** pops a frame
 #   mono    **57ae3ca4… / 5ad06e5a…**, desktop executed **929**, **41 216.5** pops
 # The old bar was `6ab59f69… / ba2b2d98…`, 864 / `a7714bb5… / 1fd9b6fd…`, 929 (#340's bless).
-EXPECT_DIGEST=04b9ca02
-EXPECT_STREAM=ac7c9a06
+# **Blessed 2026-12-17, on the owner's word** (*"bless the folds"*) for **#395–#402**, the disk/FDC
+# subsystem as the CPU sees it. The corrected step rates (6/12/2/3 ms), 15 ms settle, Type I `u` bit
+# and direction latch, Read Track, Read Address, Write Track, `$D4` and STX marks move the guest's
+# floppy polling during boot (parent `1867752f`, same host). Colour keeps desktop 864; mono reaches
+# it at 930 instead of 929; every work count moves with the poll schedule:
+#   colour  **36310911… / 55ae2d10…**, desktop executed **864** (857, sampled 876), 7 963 781
+#           instructions, 19 282 944 bus cycles, 38 147.8 pops a frame, 28 471 413 batches
+#   mono    **88a9ee04… / a629e487…**, desktop executed **930**, 8 380 473 instructions,
+#           20 520 836 bus cycles, 41 225.4 pops a frame, 35 544 723 batches
+# The old bar was `04b9ca02… / ac7c9a06…`, 864, 38 154.8 / `57ae3ca4… / 5ad06e5a…`, 929, 41 216.5
+# (#370–#377's bless). The rows that hold the new behaviour: `tools/disk-fdc-audit` at
+# PASS 85 / ORACLE-DIFF 8 / BUG 2, `check-fdc`, `check-disk`, `check-write`, `check-drive`,
+# `check-stx` and `check-drive-sound`.
+EXPECT_DIGEST=36310911
+EXPECT_STREAM=55ae2d10
 EXPECT_DESKTOP=864
 # The mono fold's bar: the SM124 tube, `boot --monitor mono`. Same shape, its own numbers.
-EXPECT_MONO_DIGEST=57ae3ca4
-EXPECT_MONO_STREAM=5ad06e5a
-EXPECT_MONO_DESKTOP=929
+EXPECT_MONO_DIGEST=88a9ee04
+EXPECT_MONO_STREAM=a629e487
+EXPECT_MONO_DESKTOP=930
 G8_SLACK=0.3
 # The owner's word of 2026-12-09, on #87: "raise the G8 bar to 7 ms". That #87's run read 6.89 ms with its
 # parent at 6.79 — both sides over the 6.68 the rule had held since 2026-12-05 (3 x realtime, #173's

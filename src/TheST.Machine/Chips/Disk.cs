@@ -524,7 +524,7 @@ public sealed class Disk : Chip, IFdcSignals
         }
 
         _servedTransfer = transfer.Start;
-        int blocks = transfer.Bytes / BlockBytes;
+        int blocks = (transfer.Bytes + BlockBytes - 1) / BlockBytes;
 
         // the FIFO is published for the whole transfer: the memory controller's two extra wakes are
         // armed once here and withdrawn at the end, never per block (`SystemControlUnit.ArmBurst`)
@@ -533,7 +533,9 @@ public sealed class Disk : Chip, IFdcSignals
         {
             for (int block = 0; block < blocks; block++)
             {
-                long flushAt = _fdc.DataByteInstant(((block + 1) * BlockBytes) - 1);
+                int first = block * BlockBytes;
+                int count = Math.Min(BlockBytes, transfer.Bytes - first);
+                long flushAt = _fdc.DataByteInstant(first + count - 1);
                 if (Clock < flushAt)
                 {
                     await WaitFor(flushAt, Wires.FloppyRequest, _requestSeq);
@@ -543,13 +545,17 @@ public sealed class Disk : Chip, IFdcSignals
                     }
                 }
 
-                int first = block * BlockBytes;
-                for (int index = 0; index < BlockBytes; index++)
+                for (int index = 0; index < count; index++)
                 {
                     _fifo[index] = _fdc.TakeDataByte(_fdc.DataByteInstant(first + index));
                 }
 
-                await Flush();
+                for (int index = count; index < BlockBytes; index++)
+                {
+                    _fifo[index] = 0;      // a partial tail block's padding is not part of the transfer
+                }
+
+                await Flush(count);
             }
         }
         finally
@@ -566,7 +572,7 @@ public sealed class Disk : Chip, IFdcSignals
     /// controller waits on the crossing the way it waits on its own byte clock, and releases `RDY`
     /// where the bus came back.
     /// </summary>
-    async SimTask Flush()
+    async SimTask Flush(int bytes = BlockBytes)
     {
         if (_sectorCount == 0)
         {
@@ -579,12 +585,13 @@ public sealed class Disk : Chip, IFdcSignals
         }
 
         _dmaError = false;
+        _scu.ArmBurst(_fifo, bytes);
         Write(Clock, Wires.DiskReady, 0xFFFF, 0x0000);
         await BurstDone();
         Write(Clock, Wires.DiskReady, 0xFFFF, 0x0001);
         Bursts++;
 
-        CountBlock();
+        CountBlock(bytes);
     }
 
     /// <summary>
@@ -641,14 +648,16 @@ public sealed class Disk : Chip, IFdcSignals
         }
 
         _servedWrite = transfer.Start;
-        int blocks = transfer.Bytes / BlockBytes;
+        int blocks = (transfer.Bytes + BlockBytes - 1) / BlockBytes;
 
         _scu.ArmBurst(_fifo);
         try
         {
             for (int block = 0; block < blocks; block++)
             {
-                long flushAt = _fdc.DataByteInstant(((block + 1) * BlockBytes) - 1);
+                int first = block * BlockBytes;
+                int count = Math.Min(BlockBytes, transfer.Bytes - first);
+                long flushAt = _fdc.DataByteInstant(first + count - 1);
                 if (Clock < flushAt)
                 {
                     await WaitFor(flushAt, Wires.FloppyRequest, _requestSeq);
@@ -663,7 +672,7 @@ public sealed class Disk : Chip, IFdcSignals
                     return;          // a force interrupt ended the command mid-sector
                 }
 
-                await SupplyBlock(block * BlockBytes);
+                await SupplyBlock(first, count);
             }
         }
         finally
@@ -673,7 +682,7 @@ public sealed class Disk : Chip, IFdcSignals
     }
 
     /// <summary>One block *from* memory to the controller's data register, byte by byte at its instants.</summary>
-    async SimTask SupplyBlock(int first)
+    async SimTask SupplyBlock(int first, int count = BlockBytes)
     {
         if (_sectorCount == 0)
         {
@@ -684,25 +693,26 @@ public sealed class Disk : Chip, IFdcSignals
         }
 
         _dmaError = false;
+        _scu.ArmBurst(_fifo, count);
         Write(Clock, Wires.DiskReady, 0xFFFF, 0x0000);
         await BurstDone();
         Write(Clock, Wires.DiskReady, 0xFFFF, 0x0001);
         Bursts++;
 
-        // the eight words the burst loaded, handed to the controller at the byte clock's own instants
-        for (int index = 0; index < BlockBytes; index++)
+        // the words the burst loaded, handed to the controller at the byte clock's own instants
+        for (int index = 0; index < count; index++)
         {
             byte value = _fifo[index];
             _fdc.Register(Floppy.DataRegister, value, true, _fdc.DataByteInstant(first + index));
         }
 
-        CountBlock();
+        CountBlock(count);
     }
 
     /// <summary>The sector count's one decrement, once per 512 bytes — the same in both directions.</summary>
-    void CountBlock()
+    void CountBlock(int bytes = BlockBytes)
     {
-        _bytesInSector -= BlockBytes;
+        _bytesInSector -= bytes;
         if (_bytesInSector <= 0)
         {
             _sectorCount--;

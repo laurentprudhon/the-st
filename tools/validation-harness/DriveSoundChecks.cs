@@ -238,8 +238,12 @@ internal static class DriveSoundChecks
         else
         {
             var sounds = BootSounds(tos, frames: 900);
-            Check(sounds.Count == 2 && sounds[0] == "motor-on" && sounds[1] == "motor-off",
-                "TOS 1.62's disk-less boot yields the same pair — sixty probes, and the line rises and falls",
+            // TOS 1.62's disk-less probe steps the carriage out to track 4 and restores it to 0. At
+            // the WD1772's datasheet step rates (#395) that motion spans frame samples, so the
+            // detector hears it; the old 32x-fast rates hid it inside one frame.
+            Check(sounds.Count == 4 && sounds[0] == "motor-on" && sounds[1] == "seek"
+                  && sounds[2] == "seek" && sounds[3] == "motor-off",
+                "TOS 1.62's disk-less boot yields motor-on, the probe's seek out and back, and motor-off",
                 sounds.Count == 0 ? "no sound at all — the line never moved" : string.Join(", ", sounds));
         }
 

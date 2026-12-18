@@ -70,6 +70,7 @@ internal static class FdcChecks
         LateReadSetsLost();
         ForceInterruptTwoBranches();
         TypeISteps();
+        ReadTrack();
         MotorRule();
         ReaccessRule();
         SelectsAreTheBoardS();
@@ -271,6 +272,41 @@ internal static class FdcChecks
             $"status = ${whileIdle:X2}");
         Check((whileIdle & FdcStatus.Busy) == 0, "and BUSY stays clear");
 
+        // #401: $D4 interrupts at every index pulse, re-armed each revolution, until a new command.
+        {
+            var d4 = new Bench();
+            d4.Prepare(track: 0, sector: 1, command: false);
+            long startAt = d4.CommandAt;
+            d4.Write(Floppy.CommandRegister, 0x0B, startAt);    // Restore h=1 rate 3: starts the motor only
+            long d4At = startAt + 200_000;
+            d4.Write(Floppy.CommandRegister, 0xD0, d4At - 50_000);   // idle terminate clears the Restore's INTRQ
+            d4.Write(Floppy.CommandRegister, 0xD4, d4At);
+            long nextIndex = startAt + Floppy.RevolutionTicks;
+            long interruptsBefore = d4.Fdc.Interrupts;
+            d4.Run(d4At + 10_000);
+            Check(!d4.Fdc.InterruptRequest && d4.Fdc.Interrupts == interruptsBefore,
+                "$D4 does not assert INTRQ before the index pulse");
+            d4.Run(nextIndex - 1);
+            Check(!d4.Fdc.InterruptRequest, "still clear one tick before the next index");
+            d4.Run(nextIndex);
+            Check(d4.Fdc.InterruptRequest && d4.Fdc.Interrupts == interruptsBefore + 1,
+                "$D4 asserts INTRQ at the next index pulse",
+                $"Interrupts {interruptsBefore} -> {d4.Fdc.Interrupts} at {nextIndex:N0}");
+            d4.Read(Floppy.CommandRegister);
+            Check(!d4.Fdc.InterruptRequest, "a status read clears the level, and the repeat stays armed");
+            d4.Run(nextIndex + Floppy.RevolutionTicks);
+            Check(d4.Fdc.InterruptRequest && d4.Fdc.Interrupts == interruptsBefore + 2,
+                "$D4 re-arms and asserts again one revolution later",
+                $"Interrupts {interruptsBefore} -> {d4.Fdc.Interrupts}");
+            long cancel = nextIndex + Floppy.RevolutionTicks + 1_000;
+            d4.Write(Floppy.CommandRegister, 0xD0, cancel);
+            d4.Run(cancel);
+            Check(!d4.Fdc.InterruptRequest, "$D0 cancels the repeating $D4 interrupt");
+            d4.Run(cancel + 2 * Floppy.RevolutionTicks);
+            Check(!d4.Fdc.InterruptRequest && d4.Fdc.Interrupts == interruptsBefore + 2,
+                "and no further index interrupt is raised after the cancel");
+        }
+
         // $D8 asserts the interrupt at once; a command inside 16 µs nullifies it.
         long immediate = idle + 4_000;
         bench.Write(Floppy.CommandRegister, 0xD8, immediate);
@@ -299,13 +335,13 @@ internal static class FdcChecks
         long at = bench.CommandAt;
         bench.Write(Floppy.CommandRegister, 0x08, at);          // Restore, 6 ms, h = 0 (cold: spin up first)
         long start = at + Floppy.SpinUpRevolutions * Floppy.RevolutionTicks;
-        long lastStep = start + 4 * 6_000;                      // five pulses, one per 6 ms
-        long end = lastStep + 15_000;                           // the 15 ms settle after the last step
+        long lastStep = start + 6 * 192_000;                    // five pulses plus the TR00 sample, one per 6 ms
+        long end = lastStep + Floppy.HeadSettleTicks;           // the 15 ms settle after the last step
 
         bench.Run(end + 1);
         Check(bench.Drive.Track == 0, "Restore brings the head to track 0", $"Track = {bench.Drive.Track}");
         Check(bench.Drive.StepCount == 5, "it takes five pulses from track 5", $"{bench.Drive.StepCount} pulses");
-        Check(bench.Drive.StepSpacing(at) == 6_000, "the pulses are 6 ms apart (rate field 00)",
+        Check(bench.Drive.StepSpacing(at) == 192_000, "the pulses are 6 ms apart (rate field 00)",
             $"{bench.Drive.StepSpacing(at)} ticks");
         Check(bench.Fdc.TrackRegister == 0, "the Track register follows the head");
         Check(!bench.Fdc.Running, "the command ends after the settle");
@@ -318,17 +354,17 @@ internal static class FdcChecks
         seek.Write(Floppy.TrackRegisterIndex, 2, seekAt);
         seek.Write(Floppy.DataRegister, 7, seekAt);
         seek.Write(Floppy.CommandRegister, 0x11, seekAt);       // Seek, 12 ms
-        seek.Run(seekAt + Floppy.SpinUpRevolutions * Floppy.RevolutionTicks + 5 * 12_000 + 100);
+        seek.Run(seekAt + Floppy.SpinUpRevolutions * Floppy.RevolutionTicks + 5 * 384_000 + 100);
         Check(seek.Drive.Track == 7, "Seek steps to the data register's track", $"Track = {seek.Drive.Track}");
-        Check(seek.Drive.StepSpacing(seekAt) == 12_000, "at the rate the field selects (12 ms)");
+        Check(seek.Drive.StepSpacing(seekAt) == 384_000, "at the rate the field selects (12 ms)");
 
         // All four rate fields reach the drive as the datasheet's 6/12/2/3 ms.
         foreach ((ushort command, long rate, string name) in new[]
                  {
-                     ((ushort)0x48, 6_000L, "6 ms"),
-                     ((ushort)0x49, 12_000L, "12 ms"),
-                     ((ushort)0x4A, 2_000L, "2 ms"),
-                     ((ushort)0x4B, 3_000L, "3 ms")
+                     ((ushort)0x58, 192_000L, "6 ms"),
+                     ((ushort)0x59, 384_000L, "12 ms"),
+                     ((ushort)0x5A, 64_000L, "2 ms"),
+                     ((ushort)0x5B, 96_000L, "3 ms")
                  })
         {
             var rated = new Bench();
@@ -347,7 +383,8 @@ internal static class FdcChecks
         verify.Write(Floppy.DataRegister, 7, verifyAt);
         verify.Write(Floppy.TrackRegisterIndex, 0, verifyAt);
         verify.Write(Floppy.CommandRegister, 0x15, verifyAt);   // Seek, v = 1, 12 ms
-        verify.Run(verifyAt + Floppy.SpinUpRevolutions * Floppy.RevolutionTicks + 7 * 12_000 + 15_000 + 100);
+        verify.Run(verifyAt + Floppy.SpinUpRevolutions * Floppy.RevolutionTicks + 7 * 384_000 + Floppy.HeadSettleTicks
+                   + Floppy.SearchRevolutions * Floppy.RevolutionTicks + 100);
         Check((verify.Fdc.Status(verify.Engine.MachineTime) & FdcStatus.SeekError) != 0,
             "a verify that reads an ID field whose track is not the Track register sets the seek error",
             $"status = ${verify.Fdc.Status(verify.Engine.MachineTime):X2}");
@@ -356,14 +393,63 @@ internal static class FdcChecks
         var step = new Bench();
         step.Prepare(track: 0, sector: 1, command: false);
         long stepAt = step.CommandAt;
-        step.Write(Floppy.CommandRegister, 0x48, stepAt);       // Step In, 6 ms, h = 1 (no spin-up wait)
-        step.Run(stepAt + 6_000 + 100);
+        step.Write(Floppy.CommandRegister, 0x58, stepAt);       // Step In, 6 ms, h = 1, u = 1 (no spin-up wait)
+        step.Run(stepAt + 192_000 + 100);
         Check(step.Drive.Track == 1 && step.Fdc.TrackRegister == 1, "Step In moves one track in");
         long outAt = step.Engine.MachineTime + 1_000;
-        step.Write(Floppy.CommandRegister, 0x68, outAt);        // Step Out, 6 ms, h = 1
-        step.Run(outAt + 6_000 + 100);
+        step.Write(Floppy.CommandRegister, 0x78, outAt);        // Step Out, 6 ms, h = 1, u = 1
+        step.Run(outAt + 192_000 + 100);
         Check(step.Drive.Track == 0 && step.Fdc.TrackRegister == 0, "Step Out moves one track out");
 
+        Console.WriteLine();
+    }
+
+    // =========================================================================================
+    // E2. Read Track ($E0-$EF): one revolution of the raw track, gaps and all (#396).
+    // =========================================================================================
+    static void ReadTrack()
+    {
+        Console.WriteLine("Read Track — one revolution of the raw track stream, 6 250 bytes at the byte clock");
+
+        var bench = new Bench();
+        bench.Prepare(track: 0, sector: 1, command: false);
+        long at = bench.CommandAt;
+        bench.Write(Floppy.TrackRegisterIndex, 0, at);
+        bench.Write(Floppy.CommandRegister, 0xE8, at);          // Read Track, h = 1, E = 0
+
+        long start = at;
+        var transfer = bench.Fdc.Transfer;
+        Check(transfer is { Bytes: TrackBytes } && transfer.Value.Start == start,
+            "Read Track publishes one revolution as its transfer",
+            $"{transfer?.Bytes ?? -1} bytes from {transfer?.Start ?? -1}, command at {start}");
+
+        long end = start + (long)TrackBytes * Floppy.ByteTicks + Floppy.CompletionDelayTicks;
+        int mismatches = 0;
+        for (int index = 0; index < TrackBytes; index++)
+        {
+            long instant = start + (long)index * Floppy.ByteTicks + 64;
+            bench.Run(instant);
+            byte got = (byte)bench.Read(Floppy.DataRegister, instant);
+            if (got != bench.Drive.TrackByte(index))
+            {
+                mismatches++;
+            }
+        }
+
+        Check(mismatches == 0, "every one of the 6 250 stored bytes is delivered in order",
+            $"{mismatches} mismatch(es)");
+
+        bench.Run(end - 1);
+        bool busyBefore = bench.Fdc.Running;
+        bench.Run(end);
+        byte status = (byte)bench.Fdc.Status(end + 1);
+        Check(busyBefore && !bench.Fdc.Running,
+            "the command ends 24 µs after the single revolution's last byte",
+            $"BUSY at {end - 1:N0}, ended at {end:N0}");
+        Check((status & (FdcStatus.CrcError | FdcStatus.RecordNotFound | FdcStatus.LostData)) == 0,
+            "a raw dump ends with a clean Type III status", $"status = ${status:X2}");
+
+        // A read-track header with a short track image: its own length, not 6 250.
         Console.WriteLine();
     }
 
@@ -391,7 +477,7 @@ internal static class FdcChecks
         // `start + rate`, so the third pulse is at `ready + 3 × rate`; #125 corrected this row's
         // arithmetic — it counted from the spin-up's end and passed for the wrong reason while the
         // command reported the previous step's instant).
-        long lastStep = ready + 3 * 6_000;
+        long lastStep = ready + 3 * 192_000;
         long end = lastStep + 0;
         bench.Run(end + 1);
         Check(bench.Drive.StepCount == 2, "the command runs only after the sixth revolution", $"{bench.Drive.StepCount} pulses");
@@ -406,8 +492,8 @@ internal static class FdcChecks
         var keep = new Bench();
         keep.Prepare(track: 0, sector: 1, command: false);
         long keepAt = keep.CommandAt;
-        keep.Write(Floppy.CommandRegister, 0x48, keepAt);       // Step In, h = 1
-        keep.Run(keepAt + 6_000 + 1);
+        keep.Write(Floppy.CommandRegister, 0x48, keepAt);       // Step In, h = 1, u = 0
+        keep.Run(keepAt + 192_000 + 1);
         Check(keep.Drive.StepCount == 1, "with h = 1 the command starts at once", $"{keep.Drive.StepCount} pulses");
         keep.Run(keepAt + 20 * Floppy.RevolutionTicks);
         Check(keep.Drive.Spinning, "and the motor never drops");

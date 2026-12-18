@@ -467,15 +467,18 @@ internal static class StxReader
                 continue;
             }
 
-            int size = Math.Min(descriptor.SectorSize, DiskLayout.DataBytes);
+            int size = descriptor.SectorSize;
             var payload = PayloadOf(bytes, block, descriptor);
             int field = DataBlockFor(blocks, descriptor, length)?.Start ?? -1;
 
-            if (field >= 0 && field + 1 + size <= length)
+            if (field >= 3 && field + 3 + size <= length)
             {
                 if (!data.AsSpan(field + 1, size).SequenceEqual(payload.AsSpan(0, size)))
                 {
                     payload.AsSpan(0, size).CopyTo(data.AsSpan(field + 1));
+                    ushort crc = DiskLayout.Crc16(data.AsSpan(field - 3, 4 + size));
+                    data[field + 1 + size] = (byte)(crc >> 8);
+                    data[field + 2 + size] = (byte)crc;
                     patched++;
                     changed = true;
                 }
@@ -772,8 +775,8 @@ internal static class StxReader
 
     static byte[] PayloadOf(byte[] bytes, TrackBlock block, in Descriptor descriptor)
     {
-        int size = Math.Min(descriptor.SectorSize, DiskLayout.DataBytes);
-        var payload = new byte[DiskLayout.DataBytes];
+        int size = descriptor.SectorSize;
+        var payload = new byte[size];
         long source = block.TrackData + descriptor.DataOffset;
         if (descriptor.HasData && source >= 0 && source + size <= bytes.Length)
         {
@@ -1014,7 +1017,7 @@ internal static class StxReader
 
         foreach (var descriptor in block.Sectors)
         {
-            int size = Math.Min(descriptor.SectorSize, DiskLayout.DataBytes);
+            int size = descriptor.SectorSize;
             long offset = block.TrackData + descriptor.DataOffset;
             long mirror = -1;
 

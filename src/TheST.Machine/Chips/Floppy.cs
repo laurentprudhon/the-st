@@ -82,6 +82,9 @@ public sealed class Floppy : Chip
     /// <summary>The datasheet's search window: a sector not found in four revolutions is RNF.</summary>
     public const int SearchRevolutions = 4;
 
+    /// <summary>The datasheet's 15 ms head settle (Type I <c>v</c>, Type II/III <c>E</c>): 15 ms × 32 MHz.</summary>
+    public const long HeadSettleTicks = 15L * 32_000;
+
     /// <summary>After a register is written the same register answers stale for 16 µs (MFM) / 32 µs (FM).</summary>
     public const long ReaccessMfmTicks = 512;
 
@@ -132,6 +135,7 @@ public sealed class Floppy : Chip
     byte _result;                       // the datasheet's result nibble: RNF / seek error / CRC / type
     bool _aborted;
     long _forceInterruptAt = long.MinValue;
+    bool _directionOutwards = true;     // the datasheet's step-direction latch (Step memory)
 
     // ---- the motor ---------------------------------------------------------------------------
     bool _motor;
@@ -158,6 +162,10 @@ public sealed class Floppy : Chip
     readonly byte[] _writeBytes = new byte[DiskLayout.TrackBytes];   // what the software supplies
     readonly byte[] _windowBytes = new byte[WriteWindowBytes];       // what the part lays down
     bool _writing;                                                   // a write transfer is running
+    bool _rawTrackWrite;                                             // the write is a Write Track ($F0-$FF)
+    int _writeOut;                                                   // Write Track's output byte cursor
+    ushort _writeCrc;                                                // its CRC accumulator (F5 resets, F6/F7 add)
+    bool _writeEscaping;                                             // the byte after an $F7 is literal
     long _readValidFrom = long.MinValue;                              // WG fell + 690 µs
 
     // ---- the seam's inputs (the board's, not the chip's) --------------------------------------
@@ -797,6 +805,10 @@ public sealed class Floppy : Chip
         _transferOffset = 0;
         _served = -1;
         _writing = false;
+        _rawTrackWrite = false;
+        _writeOut = 0;
+        _writeCrc = 0xFFFF;
+        _writeEscaping = false;
 
         // The 16 µs re-access guard is a *register's own last write*; the reset's contents are not
         // that write, so a read after the edge answers the reset's value, not the pre-write image.
@@ -916,12 +928,7 @@ public sealed class Floppy : Chip
                 return;
 
             case 0x0E:
-                // Read Track is #127's work, not this ticket's: it completes at once with the Type I
-                // image and is counted, so a caller can tell "not built" from "did nothing".
-                UnsupportedCommands++;
-                _typeOneImage = true;
-                _result = 0;
-                _busy = false;
+                await ReadTrack(command, at);
                 return;
 
             case 0x08:
@@ -946,7 +953,7 @@ public sealed class Floppy : Chip
     async SimTask TypeOne(ushort command, long at)
     {
         int operation = command >> 4;
-        int rate = StepMilliseconds(command & 3);
+        long rate = StepRateTicks(command & 3);
         bool verify = (command & 0x04) != 0;
         bool keepMotor = (command & 0x08) != 0;
 
@@ -969,9 +976,40 @@ public sealed class Floppy : Chip
         // Which way, and how many pulses. The Track register is the chip's copy of the head's
         // position; Seek's destination is the *data* register, which is why the datasheet's own
         // worked sequence writes DR before SEEK, and Step In/Out move one track the register's way.
-        bool outwards = operation == 0x00                                 // Restore recalibrates to the sensor
-            || operation >= 0x06                                          // Step Out
-            || (operation == 0x01 && _register[DataRegister] < _register[1]);
+        // Plain Step ($2x/$3x) keeps the direction latch the last Seek/Restore/Step In/Step Out set;
+        // CR_U (bit 4) gates the Track register update on the three step commands.
+        bool u = (operation & 0x01) != 0;
+        bool outwards;
+        switch (operation)
+        {
+            case 0x00:                                    // Restore recalibrates to the sensor
+                outwards = true;
+                _directionOutwards = true;
+                break;
+
+            case 0x01:                                    // Seek: DR is the destination
+                outwards = _register[DataRegister] < _register[1];
+                _directionOutwards = outwards;
+                break;
+
+            case 0x04:                                    // Step In
+            case 0x05:
+                outwards = false;
+                _directionOutwards = false;
+                break;
+
+            case 0x06:                                    // Step Out
+            case 0x07:
+                outwards = true;
+                _directionOutwards = true;
+                break;
+
+            default:                                      // Step ($2x/$3x): the latch decides
+                outwards = _directionOutwards;
+                break;
+        }
+
+        bool updateTrack = operation <= 0x01 || u;
 
         int pulses = operation switch
         {
@@ -1010,14 +1048,15 @@ public sealed class Floppy : Chip
             }
 
             _drive.Step(instant);
-            StepBookkeeping(operation, outwards);
+            StepBookkeeping(operation, outwards, updateTrack);
             last = instant;
         }
 
-        // 15 ms of head settling follows the last step when v is set, and then the verify reads the
-        // first ID field and compares its track byte with the Track register — the datasheet's own
-        // definition of a seek error, and the only use this command makes of the stream.
-        long settle = verify ? 15_000 : 0;
+        // 15 ms of head settling follows the last step when v is set, and then the verify scans the
+        // ID fields over the four-revolution window for one whose track byte matches the Track
+        // register — the datasheet's own definition of a seek error, and the only use this command
+        // makes of the stream. A miss stays BUSY through the settle and the whole window.
+        long settle = verify ? HeadSettleTicks : 0;
         long end = last + settle;
         if (!await SettleAt(end))
         {
@@ -1026,10 +1065,44 @@ public sealed class Floppy : Chip
 
         if (verify)
         {
-            int offset = FirstIdField(end);
-            if (offset < 0 || _drive.TrackByte(offset + 1) != _register[1])
+            int length = _drive.TrackLength;
+            int head = BytePositionAt(end);
+            int window = SearchRevolutions * length;
+            int match = -1;
+            for (int step = 0; step < window; step++)
             {
+                int offset = Mod(head + step);
+                if (!TrackLayoutSync.IsIdamMark(_drive.TrackByte(offset)) || !IsSync(offset - 3, 3))
+                {
+                    continue;
+                }
+
+                if (_drive.TrackByte(offset + 1) == _register[1])
+                {
+                    match = offset;
+                    break;
+                }
+            }
+
+            if (match < 0)
+            {
+                SearchRevolutionsSpent += SearchRevolutions;
+                long deadline = end + SearchRevolutions * _drive.RevolutionTicks;
+                if (!await SettleAt(deadline))
+                {
+                    return;
+                }
+
                 _result |= FdcStatus.SeekError;
+                end = deadline;
+            }
+            else
+            {
+                end = NextByteInstant(match, end);
+                if (end > Clock && !await SettleAt(end))
+                {
+                    return;
+                }
             }
         }
 
@@ -1037,8 +1110,13 @@ public sealed class Floppy : Chip
     }
 
     /// <summary>The Track register's copy of the head, moved one pulse the way the drive moved.</summary>
-    void StepBookkeeping(int operation, bool outwards)
+    void StepBookkeeping(int operation, bool outwards, bool updateTrack)
     {
+        if (!updateTrack)
+        {
+            return;                 // CR_U = 0: the head moved, the Track register did not
+        }
+
         switch (operation)
         {
             case 0x00:
@@ -1051,6 +1129,9 @@ public sealed class Floppy : Chip
 
             case 0x02:
             case 0x03:
+                _register[1] = (byte)(outwards ? Math.Max(_register[1] - 1, 0) : Math.Min(_register[1] + 1, 255));
+                break;
+
             case 0x04:
             case 0x05:
                 _register[1] = (byte)Math.Min(_register[1] + 1, 255);
@@ -1094,7 +1175,7 @@ public sealed class Floppy : Chip
 
         if (settling)
         {
-            start += 15_000;
+            start += HeadSettleTicks;
             if (!await SettleAt(start))
             {
                 return;
@@ -1121,10 +1202,10 @@ public sealed class Floppy : Chip
             _result = (byte)((_drive.WriteProtected ? FdcStatus.WriteProtected : 0)
                 | (deleted || (flags & BlockFlags.Deleted) != 0 ? FdcStatus.RecordType : 0));
 
-            // The ID's size code carries the sector's payload length (#343): 0..3 is 128/256/512/1024
-            // bytes, the same `128 << min(size, 7)` rule the write path uses. The transfer's two CRC
-            // bytes follow the payload, not a fixed 514.
-            int dataBytes = 128 << Math.Min(size, 7);
+            // The ID's size code carries the sector's payload length (#343, #402): only its low two
+            // bits count, so 0..3 is 128/256/512/1024 bytes and $FF is the alias of 3. The transfer's
+            // two CRC bytes follow the payload, not a fixed 514.
+            int dataBytes = 128 << (size & 3);
 
             // The sector's CRC covers A1A1A1 + the data mark + the payload bytes; a mismatch is the
             // datasheet's CRC ERROR and the transfer still happens. The descriptor's own CRC bit is
@@ -1256,7 +1337,7 @@ public sealed class Floppy : Chip
 
         if (settling)
         {
-            start += 15_000;
+            start += HeadSettleTicks;
             if (!await SettleAt(start))
             {
                 return;
@@ -1279,7 +1360,7 @@ public sealed class Floppy : Chip
         long end = dataStart;
         while (true)
         {
-            int dataBytes = 128 << Math.Min(size, 7);
+            int dataBytes = 128 << (size & 3);
 
             // The three A1 and the mark precede the transfer, so the gate opens at the instant the head
             // reaches the first gap-2 byte — 16 bytes before the first data byte, at *this track's*
@@ -1315,6 +1396,7 @@ public sealed class Floppy : Chip
             _transferStart = dataStart;
             _served = -1;
             Array.Clear(_writeBytes, 0, dataBytes);
+            _rawTrackWrite = false;
             _writing = true;
 
             // The write's <c>DRQ</c> is the read's inverted: the part asks the DMA for each block and
@@ -1401,6 +1483,72 @@ public sealed class Floppy : Chip
     }
 
     // =========================================================================================
+    // Type III — Read Track ($E0–$EF): one revolution of the raw track, gaps and all.
+    // =========================================================================================
+
+    async SimTask ReadTrack(ushort command, long at)
+    {
+        bool keepMotor = (command & 0x08) != 0;
+        bool settling = (command & 0x04) != 0;
+
+        _busy = true;
+        _typeOneImage = false;
+        _result = (byte)(_drive.WriteProtected ? FdcStatus.WriteProtected : 0);
+        _transferBytes = 0;
+        _transferStart = long.MinValue;
+        _transferReadTicks = 0;
+        _transferSchedule = null;
+        _transferDataBytes = DataBytes;
+        _transferOffset = 0;
+        _served = -1;
+        _writing = false;
+
+        long start = keepMotor ? MotorOn(at) : await SpinUp(at);
+        if (start < 0)
+        {
+            return;
+        }
+
+        if (settling)
+        {
+            start += HeadSettleTicks;
+            if (!await SettleAt(start))
+            {
+                return;
+            }
+        }
+
+        if (_drive.RevolutionTicks <= 0 || _drive.TrackLength <= 0)
+        {
+            return;   // no disk / no index: a raw dump has no revolution to count
+        }
+
+        int trackBytes = _drive.TrackLength;
+        long transferStart = NextByteInstant(0, start);
+
+        // One revolution of the raw stream: every stored byte in order (gaps, sync, nonstandard
+        // marks), with no ID search and no data-mark window.
+        _transferOffset = 0;
+        _transferBytes = trackBytes;
+        _transferDataBytes = trackBytes;
+        _transferStart = transferStart;
+        _transferReadTicks = 0;
+        _transferSchedule = null;
+        _served = -1;
+
+        _signals?.Request(true, transferStart);
+        long dataEnd = ByteInstant(trackBytes, transferStart);
+        _signals?.Request(false, dataEnd);
+        long end = dataEnd + CompletionDelayTicks;
+        if (!await SettleAt(end))
+        {
+            return;
+        }
+
+        Complete(end, keepMotor);
+    }
+
+    // =========================================================================================
     // Type II/III — Write Track ($F0–$FF), the raw path and what a Format really is.
     //
     // The whole circle from index to index: the part's 32 µs clock lays down 6 250 bytes between two
@@ -1413,6 +1561,7 @@ public sealed class Floppy : Chip
     async SimTask WriteTrack(ushort command, long at)
     {
         bool keepMotor = (command & 0x08) != 0;   // h; the block's low bits are accepted, not decoded
+        bool settling = (command & 0x04) != 0;
 
         _busy = true;
         _typeOneImage = false;
@@ -1430,6 +1579,15 @@ public sealed class Floppy : Chip
         if (start < 0)
         {
             return;
+        }
+
+        if (settling)
+        {
+            start += HeadSettleTicks;
+            if (!await SettleAt(start))
+            {
+                return;
+            }
         }
 
         if (_drive.RevolutionTicks <= 0)
@@ -1473,14 +1631,25 @@ public sealed class Floppy : Chip
 
         _transferOffset = 0;
         _transferBytes = trackBytes;
+        _transferDataBytes = trackBytes;
         _transferStart = transferStart;
         Array.Clear(_writeBytes, 0, trackBytes);
+        _writeOut = 0;
+        _writeCrc = 0xFFFF;
+        _writeEscaping = false;
+        _rawTrackWrite = true;
         _writing = true;
+
+        // The raw path raises DRQ for the whole revolution, as the read path does; the DMA
+        // supplies (or takes) every byte through the data register at the byte clock's instants.
+        _signals?.Request(true, transferStart);
+        _signals?.Request(false, transferStart + (long)trackBytes * ByteTicks);
 
         long end = transferStart + (long)trackBytes * ByteTicks + CompletionDelayTicks;
         if (!await SettleAt(end))
         {
             _writing = false;
+            _rawTrackWrite = false;
             return;
         }
 
@@ -1505,13 +1674,16 @@ public sealed class Floppy : Chip
         }
 
         _writing = false;
+        _rawTrackWrite = false;
         Complete(end, keepMotor);
     }
 
     /// <summary>
     /// The write's data register: the byte under the head is the one the software just wrote. A byte
     /// handed over late leaves the bytes it skipped at zero — what a real part writes — and they are
-    /// counted, so the loss is visible rather than silent.
+    /// counted, so the loss is visible rather than silent. On a Write Track the WD1772's track
+    /// language is translated into stored bytes: $F5 writes A1 (missing clock) and resets CRC, $F6
+    /// writes C2 and adds it, $F7 emits the two CRC bytes, and the byte after an $F7 is literal.
     /// </summary>
     void WriteDataByte(byte value, long instant)
     {
@@ -1539,10 +1711,75 @@ public sealed class Floppy : Chip
             // and the Lost Data bit is set", and the command is not terminated — where a read's
             // LOST is the transfer position's own fact. The next command clears both.
             _result |= FdcStatus.LostData;
+
+            if (_rawTrackWrite)
+            {
+                for (int skipped = _served + 1; skipped < index; skipped++)
+                {
+                    TranslateTrackByte(0x00);
+                }
+            }
         }
 
-        _writeBytes[index] = value;
+        if (_rawTrackWrite)
+        {
+            TranslateTrackByte(value);
+        }
+        else
+        {
+            _writeBytes[index] = value;
+        }
+
         _served = index;
+    }
+
+    /// <summary>One software byte of the WD1772 Write Track language into the stored track stream.</summary>
+    void TranslateTrackByte(byte value)
+    {
+        if (_writeEscaping)
+        {
+            EmitTrackByte(value);
+            _writeCrc = Crc16(_writeCrc, value);
+            _writeEscaping = false;
+        }
+        else if (value == 0xF5)
+        {
+            EmitTrackByte(0xA1);                 // A1 sync with missing clock
+            // The WD1772 presets the CRC register after each A1 to $CDB4 — the state three A1s
+            // leave CRC-16/CCITT in — so the stored field's CRC is the one a reader computes over
+            // A1 A1 A1 + mark + bytes, whatever the length of the sync run (Steem `fdc.h:141`).
+            _writeCrc = 0xCDB4;
+        }
+        else if (value == 0xF6)
+        {
+            EmitTrackByte(0xC2);                 // C2 pre-address sync, in the CRC
+            _writeCrc = Crc16(_writeCrc, 0xC2);
+        }
+        else if (value == 0xF7)
+        {
+            byte high = (byte)(_writeCrc >> 8);
+            byte low = (byte)_writeCrc;
+            EmitTrackByte(high);
+            EmitTrackByte(low);
+            _writeCrc = Crc16(_writeCrc, high);
+            _writeCrc = Crc16(_writeCrc, low);
+            _writeEscaping = true;               // the next software byte is literal
+        }
+        else
+        {
+            EmitTrackByte(value);
+            _writeCrc = Crc16(_writeCrc, value);
+        }
+    }
+
+    void EmitTrackByte(byte value)
+    {
+        if (_writeOut < _writeBytes.Length)
+        {
+            _writeBytes[_writeOut] = value;
+        }
+
+        _writeOut++;
     }
 
     /// <summary>
@@ -1551,6 +1788,7 @@ public sealed class Floppy : Chip
     async SimTask ReadAddress(ushort command, long at)
     {
         bool keepMotor = (command & 0x08) != 0;
+        bool settling = (command & 0x04) != 0;
 
         _busy = true;
         _typeOneImage = false;
@@ -1568,6 +1806,15 @@ public sealed class Floppy : Chip
             return;
         }
 
+        if (settling)
+        {
+            start += HeadSettleTicks;
+            if (!await SettleAt(start))
+            {
+                return;
+            }
+        }
+
         if (_drive.RevolutionTicks <= 0 || _drive.TrackLength <= 0)
         {
             return;   // no rotation, no index: the search cannot count, and nothing completes
@@ -1578,6 +1825,15 @@ public sealed class Floppy : Chip
         {
             await RecordNotFound(start, keepMotor);
             return;
+        }
+
+        // The WD1772 copies the ID's first byte (the track byte) into the Sector Register and
+        // delivers a bad-CRC ID anyway with CRC ERROR set; only Read Sector refuses such a record.
+        _register[SectorRegisterIndex] = _drive.TrackByte(offset + 1);
+        var idFlags = _drive.FlagsAt(offset);
+        if (!IdCrcOk(offset) || (idFlags & BlockFlags.CrcError) != 0)
+        {
+            _result |= FdcStatus.CrcError;
         }
 
         _transferOffset = offset + 1;          // track, side, sector, size, CRC1, CRC2
@@ -1634,11 +1890,26 @@ public sealed class Floppy : Chip
         }
         else if ((condition & 0x04) != 0 && _drive.RevolutionTicks > 0)
         {
+            // $D4: interrupt at every index pulse, re-armed each revolution until a new command
+            // or a reset cancels it. Not SettleAt: that returns false while _aborted is set, which
+            // this very branch set to stop the command that was running.
             long index = _drive.IndexAt(at);
             long next = index < 0 ? at + _drive.RevolutionTicks : index + _drive.RevolutionTicks;
-            if (await SettleAt(next))
+            while (_drive.RevolutionTicks > 0)
             {
-                SetInterrupt(true, next);                // $D4: interrupt on the index pulse
+                if (next > Clock)
+                {
+                    await WaitFor(next, Channels.FloppyCommand, _commandSeq,
+                        Wires.Reset, _resetSeq, default, 0, default, 0);
+                }
+
+                if (ApplyReset() || Superseded())
+                {
+                    return;                              // reset or a new command cancels the repeat
+                }
+
+                SetInterrupt(true, Math.Max(next, Clock));
+                next += _drive.RevolutionTicks;
             }
         }
         else
@@ -1826,7 +2097,7 @@ public sealed class Floppy : Chip
             }
 
             int offset = (head + step) % length;
-            if (_drive.TrackByte(offset) != TrackLayoutSync.Idam)
+            if (!TrackLayoutSync.IsIdamMark(_drive.TrackByte(offset)))
             {
                 continue;
             }
@@ -1864,7 +2135,7 @@ public sealed class Floppy : Chip
             }
 
             dataMark = dam;
-            deleted = _drive.TrackByte(dam) == TrackLayoutSync.DeletedDataMark;
+            deleted = TrackLayoutSync.IsDeletedMark(_drive.TrackByte(dam));
             dataStart = NextByteInstant(dam + 1, at);
             size = _drive.TrackByte(offset + 4);
             flags = matchedFlags;
@@ -1892,7 +2163,7 @@ public sealed class Floppy : Chip
         Complete(deadline, keepMotor);
     }
 
-    /// <summary>The first ID field with a valid CRC, anywhere on the track (Read Address takes it).</summary>
+    /// <summary>The first ID field anywhere on the track, whatever its CRC (Read Address takes it).</summary>
     int FirstIdField(long at)
     {
         int length = _drive.TrackLength;
@@ -1900,7 +2171,7 @@ public sealed class Floppy : Chip
         for (int step = 0; step < length; step++)
         {
             int offset = (head + step) % length;
-            if (_drive.TrackByte(offset) == TrackLayoutSync.Idam && IsSync(offset - 3, 3) && IdCrcOk(offset))
+            if (TrackLayoutSync.IsIdamMark(_drive.TrackByte(offset)) && IsSync(offset - 3, 3))
             {
                 return offset;
             }
@@ -1930,7 +2201,7 @@ public sealed class Floppy : Chip
         {
             int offset = Mod(from + step);
             byte mark = _drive.TrackByte(offset);
-            if ((mark == TrackLayoutSync.DataMark || mark == TrackLayoutSync.DeletedDataMark) && IsSync(offset - 3, 3))
+            if (TrackLayoutSync.IsDataMark(mark) && IsSync(offset - 3, 3))
             {
                 return offset;
             }
@@ -2085,13 +2356,13 @@ public sealed class Floppy : Chip
         _signals?.Interrupt(asserted, at);
     }
 
-    /// <summary>The rate field's four values, in the datasheet's order: 6, 12, 2, 3 ms.</summary>
-    static int StepMilliseconds(int field) => field switch
+    /// <summary>The rate field's four values, in the datasheet's order: 6, 12, 2, 3 ms, in 32 MHz ticks.</summary>
+    static long StepRateTicks(int field) => field switch
     {
-        0 => 6_000,
-        1 => 12_000,
-        2 => 2_000,
-        _ => 3_000
+        0 => 192_000,       // 6 ms
+        1 => 384_000,       // 12 ms
+        2 => 64_000,        // 2 ms
+        _ => 96_000         // 3 ms
     };
 }
 
@@ -2142,6 +2413,15 @@ public static class TrackLayoutSync
 
     /// <summary>The first byte of gap 3, where the write gate falls — the part writes one.</summary>
     public const byte Gap = 0x4E;
+
+    /// <summary>The WD1772 ignores an address mark's low two bits for IDAMs: $FC-$FF all read as $FE.</summary>
+    public static bool IsIdamMark(byte mark) => (mark & 0xFC) == 0xFC;
+
+    /// <summary>Data marks are $F8-$FB; the low two bits are the part's, not the marker's.</summary>
+    public static bool IsDataMark(byte mark) => (mark & 0xFC) == 0xF8;
+
+    /// <summary>Deleted data marks are $F8/$F9 (the mark's LSB is ignored by the part).</summary>
+    public static bool IsDeletedMark(byte mark) => (mark & 0xFE) == 0xF8;
 }
 
 /// <summary>

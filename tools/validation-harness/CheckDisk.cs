@@ -171,6 +171,25 @@ internal static class DiskChecks
             "only 22 bits reach the decode — writing $41 to the high byte is writing $01",
             $"high byte = ${(scu.DmaAddress >> 16) & 0xFF:X2}");
 
+        // #397: the pointer is word-aligned — bit 0 of the low byte is not implemented.
+        var odd = new Bench();
+        odd
+            .MoveB(0xFF, 0xFF860D)       // low: odd, bit 0 must be dropped
+            .MoveB(0x11, 0xFF860B)       // mid
+            .MoveB(0x4C, 0xFF8609)       // high: masked to 22 bits
+            .LoadB(0xFF8609, 0)
+            .LoadB(0xFF860B, 1)
+            .LoadB(0xFF860D, 2)
+            .Stop();
+        odd.Run(Second);
+        var oddScu = odd.Machine.SystemControlUnit;
+        Check(oddScu.DmaAddress == 0x0C11FE,
+            "an odd low byte is word-aligned: $FF860D reads back $FE and the pointer is even",
+            $"DMA address = ${oddScu.DmaAddress:X6}, low = ${odd.Machine.Cpu.D2 & 0xFF:X2}");
+        Check(odd.Machine.Cpu.D0 == 0x000C && odd.Machine.Cpu.D1 == 0x0011 && odd.Machine.Cpu.D2 == 0x00FE,
+            "high/mid/low read back 12/17/254",
+            $"D0 = ${odd.Machine.Cpu.D0:X2}, D1 = ${odd.Machine.Cpu.D1:X2}, D2 = ${odd.Machine.Cpu.D2:X2}");
+
         Console.WriteLine();
     }
 

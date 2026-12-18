@@ -87,7 +87,8 @@ internal static class StxChecks
                  {
                      (1, 0, 128, 60),
                      (2, 1, 256, 320),
-                     (3, 3, 1_024, 700)
+                     (3, 3, 1_024, 700),
+                     (4, 0xFF, 1_024, 700)
                  })
         {
             var payload = Payload(sector, payloadBytes);
@@ -156,6 +157,61 @@ internal static class StxChecks
                 $"BUSY at {end - 1:N0}, ended at {end:N0}");
             Check((status & (FdcStatus.CrcError | FdcStatus.RecordNotFound)) == 0,
                 $"the {payloadBytes}-byte sector's CRC is accepted cleanly", $"status = ${status:X2}");
+        }
+
+        // #402: non-standard marks keep their stored bytes; the loader patches a present field in place.
+        {
+            var payload = Payload(41, 512);
+            var image = NewImage();
+            var fieldAt = WriteField(image, 60, 0, 0, 1, 2, payload, out _, out int markAt);
+            int idam = (fieldAt / 8) - 1;
+            image[idam] = 0xFC;
+            ushort idCrc = Crc16(image.AsSpan(idam - 3, 8));
+            image[idam + 5] = (byte)(idCrc >> 8);
+            image[idam + 6] = (byte)idCrc;
+            image[markAt] = 0xF9;
+            ushort dataCrc = Crc16(image.AsSpan(markAt - 3, 4 + 512));
+            image[markAt + 513] = (byte)(dataCrc >> 8);
+            image[markAt + 514] = (byte)dataCrc;
+
+            var bytes = ImageStx(image, [(fieldAt, 2, 0, 1)], payloads: null);
+            var media = LoadMedia("marks-alias.stx", bytes);
+            var map = media.GetTrack(0, 0)!;
+            Check(map.Bytes.AsSpan().SequenceEqual(image),
+                "non-standard marks $FC/$F9 are preserved byte for byte — the loader does not rewrite them",
+                $"sha differs in {Enumerable.Range(0, image.Length).Count(i => map.Bytes[i] != image[i])} byte(s)");
+            Check(map.Blocks.Any(block => block.Kind == BlockKind.Idam && block.Start == idam),
+                "a $FC IDAM describes an ID field");
+            var dataBlock = map.Blocks.First(block => block.Kind == BlockKind.Data);
+            Check((dataBlock.Flags & BlockFlags.Deleted) != 0,
+                "a $F9 data mark describes a deleted field", $"flags = {dataBlock.Flags}");
+            Check((dataBlock.Flags & BlockFlags.CrcError) == 0,
+                "the CRC computed over the stored $F9 mark is accepted");
+        }
+
+        // #402: a 1024-byte external descriptor payload patches the whole field and updates its CRC.
+        {
+            var stale = new byte[1_024];
+            var image = NewImage();
+            var fieldAt = WriteField(image, 60, 0, 0, 5, 3, stale, out _, out _);
+            var external = Payload(42, 1_024);
+            var table = new List<byte>();
+            AddDescriptor(table, 2u + (uint)image.Length, fieldAt, 0, 5, 3, 0);
+            var bytes = StxBytes(0x41, 1, TrackBytes, table, null, image, external);
+            var media = LoadMedia("size-1024-external.stx", bytes);
+            var map = media.GetTrack(0, 0)!;
+            var dataBlock = map.Blocks.First(block => block.Kind == BlockKind.Data);
+            Check(dataBlock.Length == 1 + 1_024, "a 1024-byte field describes 1025 bytes (mark + payload)",
+                $"{dataBlock.Length} bytes");
+            Check(map.Bytes.AsSpan(dataBlock.Start + 1, 1_024).SequenceEqual(external),
+                "all 1024 descriptor payload bytes are patched into the image field");
+            var covered = new byte[4 + 1_024];
+            covered[0] = Sync; covered[1] = Sync; covered[2] = Sync; covered[3] = map.Bytes[dataBlock.Start];
+            external.CopyTo(covered, 4);
+            ushort expected = Crc16(covered);
+            int crc = (map.Bytes[dataBlock.Start + 1 + 1_024] << 8) | map.Bytes[dataBlock.Start + 2 + 1_024];
+            Check(crc == expected, "and the field's CRC bytes follow the patched 1024-byte payload",
+                $"${crc:X4} against ${expected:X4}");
         }
 
         // A 128-byte sector whose stored CRC is wrong: the error is reported and the 128 bytes still transfer.
@@ -682,7 +738,7 @@ internal static class StxChecks
         out int markOffset,
         bool corruptCrc = false)
     {
-        int dataBytes = 128 << Math.Min(sizeCode, 7);
+        int dataBytes = 128 << (sizeCode & 3);
         Array.Fill(image, Zero, at, 12);
         int idam = at + 15;
         image[idam - 3] = Sync;
