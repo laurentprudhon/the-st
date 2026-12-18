@@ -423,6 +423,22 @@ EXPECT_DESKTOP=864
 EXPECT_MONO_DIGEST=1471fd89
 EXPECT_MONO_STREAM=fdef0320
 EXPECT_MONO_DESKTOP=929
+# ---- #403–#408 beam raster: blessed 2026-12-18 on the pre-merge tree (owner: "ok, so bless the folds").
+# Re-measured on the #395–#402 merged tree below; the combined pairs replace these.
+# **Blessed 2026-12-18, on the owner's word** (*"ok, so bless the folds"*) for **#403 → #404–#408**, the beam
+# raster: the screen is the tube's committed face (1024 × 758 colour, 896 × 555 mono), the field's line
+# count emerges from the live GSTMCU tests (313 × 2 048 at 50 Hz, 263 × 2 032 at 60 Hz, 501 × 896 high
+# res), the vertical compares run at cycle 502 of the line, and the Shifter reads DE from the wire log
+# and paints per pixel at its own tick. Both folds moved, work counts and stream with them: the guest's
+# frame clock now follows the tube picture's wrap and the VBLANK interrupt arrives 40 ticks earlier in
+# the line, so EmuTOS's own work shifts. Same host, tree at `8d119d50`. Record:
+# `docs/handoffs/the-st-beam-raster.md` (LANDED note).
+#   colour  **df54afbe… / 610ebd34…**, desktop executed **939**, **38 575.9** pops a frame
+#           (8 549 572 instructions, 20 668 433 bus cycles, 5 322 945 groups — was 7 959 723 / 19 271 354)
+#   mono    **ebba0230… / e8924c2a…**, desktop executed **930**, **41 219.3** pops
+#           (8 378 727 instructions, 20 517 323 bus cycles, 7 511 510 groups — was 8 378 085 / 20 515 451)
+# The old bar was `04b9ca02… / ac7c9a06…`, 864 / `57ae3ca4… / 5ad06e5a…`, 929 (#370–#377's bless).
+# The mono fold's bar: the SM124 tube, `boot --monitor mono`. Same shape, its own numbers.
 G8_SLACK=0.3
 # The owner's word of 2026-12-09, on #87: "raise the G8 bar to 7 ms". That #87's run read 6.89 ms with its
 # parent at 6.79 — both sides over the 6.68 the rule had held since 2026-12-05 (3 x realtime, #173's

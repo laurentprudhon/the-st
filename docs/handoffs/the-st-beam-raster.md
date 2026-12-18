@@ -17,10 +17,13 @@
 > input-post re-bases), `27c0fbcb` (`check-beam` and the cycle-502 vertical compares), plus the docs
 > commit. Green: `check-beam`, `check-view`, `check-picture`, `check-palette`, `check-video`,
 > `check-video-oracles` (422 checks, 3 divergences, 22 splits), `check-counters`, `check-reset`,
-> `check-input-post`, `check-sound`, `check-geometry`. **Boot folds moved, awaiting the owner's
-> blessing** (both pairs posted on #403): colour digest `df54afbe…` / stream `610ebd34…`, desktop
-> executed 939 (was `04b9ca02…`/`ac7c9a06…`, 864); mono digest `ebba0230…` / stream `e8924c2a…`,
-> desktop executed 930 (was `57ae3ca4…`/`5ad06e5a…`, 929).
+> `check-input-post`, `check-sound`, `check-geometry`. **Boot folds blessed by the owner 2026-12-18**
+> (*"ok, so bless the folds"*), constants updated in `scripts/cpu-shape-check.sh`:
+> colour digest `df54afbe…` / stream `610ebd34…`, desktop executed 939, 38 575.9 pops a frame
+> (8 549 572 instructions, 20 668 433 bus cycles, 5 322 945 groups; was `04b9ca02…`/`ac7c9a06…`, 864,
+> 7 959 723 / 19 271 354); mono digest `ebba0230…` / stream `e8924c2a…`, desktop executed 930,
+> 41 219.3 pops (8 378 727 instructions, 20 517 323 bus cycles, 7 511 510 groups; was
+> `57ae3ca4…`/`5ad06e5a…`, 929, 8 378 085 / 20 515 451).
 
 ## §0 — the block to run first
 
