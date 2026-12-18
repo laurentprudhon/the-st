@@ -1224,7 +1224,8 @@ fi
 # Release, because a Debug frame carries the per-instant digest and the seven assertions: its wall
 # time is a measurement of the instruments (validation.md §2). The row is the mean wall time of one
 # frame against the **7 ms** of the 20.032 ms VBL frame — the owner's word of 2026-12-10, "the G8 gate
-# is now 7 ms", 35 % of the frame, replacing 2026-12-05's "3 x realtime" third (6.66 ms on ADR 0001's
+# is now 7 ms", 35 % of the frame (re-cut to **7.5 ms** by the owner's word of 2026-12-18 on #408: the
+# accurate per-pixel tube's cost; the harness's frame_budget_ms says 7.50), replacing 2026-12-05's "3 x realtime" third (6.66 ms on ADR 0001's
 # 20.000 ms frame, 6.677 on the VBL's). The change is #176's: that row's absolute half is a reading of
 # the host — three runs of one tree read −1.06 / +0.91 ms apart on a loaded box — so a bar 0.02 ms above
 # a host's own median grades the box and not the machine. Before 6.66: the 6 ms of 2026-12-04 sat inside

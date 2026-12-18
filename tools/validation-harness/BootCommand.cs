@@ -1100,8 +1100,12 @@ internal static class BootCommand
         // 2026-12-05's "3 x realtime" rule, and it is the ruling #176's three runs asked for: the row's
         // absolute half is a reading of the host, and a bar 0.02 ms above a host's own median grades the
         // box rather than the machine. The delta against the parent worktree stays the graded part.
+        // The owner's word of 2026-12-18, on #408: "increase the G8 budget to 7.5 ms (the cost of the
+        // accurate per pixel screen rendering). ok with the new desktop frame, result of improvement
+        // work in other parallel sessions." — the beam-raster's tick-accurate tube reads ~7.4 ms
+        // median frame on this host (parent 6.5–6.9); 7.5 ms is the bar for that cost.
         const double FrameMs = (double)TheST.Machine.Ticks.Frame / (TheST.Machine.Ticks.Second / 1_000.0);
-        const double BudgetMs = 7.0;
+        const double BudgetMs = 7.5;
 #if DEBUG
         const bool budgetMeasured = false;
         const string configuration = "Debug";
