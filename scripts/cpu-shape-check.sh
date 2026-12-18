@@ -402,12 +402,26 @@ EXPECT_MAME_FILES=127
 # 4 043 773 → 4 044 275, MFP 125 781 → 125 772, ladders agree to 25 frames, first move at 50. The rows
 # that hold the new behaviour: `tools/disk-fdc-audit` at PASS 87 / ORACLE-DIFF 8 / BUG 0, `check-fdc`,
 # `check-disk`, `check-write`, `check-drive`, `check-stx`, `check-loader` and `check-drive-sound`.
-EXPECT_DIGEST=2fb604f8
-EXPECT_STREAM=b6453e96
+# **Blessed 2026-12-18 for #378–#385**, the controllers subsystem as the CPU sees it (ACIA divisor
+# pacing, one-bit TDRE and TDR overwrite, IKBD status family, guards, pause, BCD clock rollover,
+# memory-load parser and zero threshold). Re-measured on the rebased tree against parent `9d23adf2`
+# on the same host (parent: colour `2fb604f8… / b6453e96…`, desktop 864; mono `7e7f3c05… /
+# acf5647a…`, desktop 929):
+#   colour  **a5bf8950… / 9a8fc8a2…**, desktop executed **864**, 7 957 096 instructions,
+#           19 266 884 bus cycles, 38 148.2 pops a frame, 28 439 376 batches
+#   mono    **1471fd89… / fdef0320…**, desktop executed **929**, 8 374 500 instructions,
+#           20 509 504 bus cycles, 41 233.4 pops a frame, 35 522 623 batches
+# The old bar was `2fb604f8… / b6453e96…`, 864 / `7e7f3c05… / acf5647a…`, 929 (#395–#402's merged
+# bless). Wake chains re-blessed on the same tree: SCU 4 044 275 → 4 044 123, MFP 125 772 → 125 839,
+# ladders agree to 6 frames, first move at 12. The rows that hold the new behaviour:
+# `check-controllers-cpu` at 89 assertions / 22 notes, `check-controllers`, `check-acia`,
+# `check-io-widths`, `check-io-polls` and `check-input-view`.
+EXPECT_DIGEST=a5bf8950
+EXPECT_STREAM=9a8fc8a2
 EXPECT_DESKTOP=864
 # The mono fold's bar: the SM124 tube, `boot --monitor mono`. Same shape, its own numbers.
-EXPECT_MONO_DIGEST=7e7f3c05
-EXPECT_MONO_STREAM=acf5647a
+EXPECT_MONO_DIGEST=1471fd89
+EXPECT_MONO_STREAM=fdef0320
 EXPECT_MONO_DESKTOP=929
 G8_SLACK=0.3
 # The owner's word of 2026-12-09, on #87: "raise the G8 bar to 7 ms". That #87's run read 6.89 ms with its

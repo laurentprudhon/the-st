@@ -7,14 +7,14 @@ image=etos256uk.img
 image_sha256=3bfdc561eb193a8f65aa772169aa2aca241015a2bad9388a2fea3326b1b0aeb0
 frames=100
 grid_ticks=5000
-wakes=125772
+wakes=125839
 grid_samples=12900
 rung 1 8320c21a0a0780ba12702930f980320560e6d6f772560168c368c55a654676fc
 rung 3 3f1895eda214e42e1e5697bc44bc938a3506bdd2cedf50e82d0d95cf8483ba3e
 rung 6 bb484aac283f1c6003a410da63cdd936d2dcdc95f71d686270956b13390d80ca
-rung 12 2bcadeca6de999538c8f980464d3e9e6e020aaee34305eca135d05214cf76df4
-rung 25 94544efe785dcbf8b2f2e386b44edf4a48854fec0886b479779d650ec6a96258
-rung 50 03513c86406b52cc99bc182d1bec6293acab7ac343edc15f7b3bb8da326f348d
-rung 100 8799d95a71d0157248c32525c48bd6dd2633d6ce7667c550d01074794d9200ef
+rung 12 5ab3b4762062780cca5f7a63dc6d76aa7123fca210f7c8990e82e9c1f7a440e8
+rung 25 86feaa88b3a0a1e1bd481761e445d90869d909a9353258c0ce4eb536343ef27b
+rung 50 7ce511ce1756cbdae81407f1094e485520578a21ded9622af71c71586d439680
+rung 100 6b8683691b46cdadc46382293391425de2b6ac8eb68d1f241b7e29ee70eb20f4
 first=1416 wire:RESET#298 a=0 b=0 c=0 d=0 aexp=none aedge=none cexp=none dexp=none bexp=none arem=0 crem=0 lines=fb pend=0000 en=0000 msk=0000 ins=0000 irq=0 dl=none recs=0 fold=cbf29ce484222325
-last=64102264 wire:MFPCS#14264444 a=0 b=0 c=192 d=2 aexp=none aedge=none cexp=64143496 dexp=none bexp=none arem=0 crem=0 lines=fb pend=0000 en=1460 msk=1460 ins=0000 irq=0 dl=64143496 recs=0 fold=cbf29ce484222325
+last=64102264 wire:MFPCS#14264143 a=0 b=0 c=192 d=2 aexp=none aedge=none cexp=64143496 dexp=none bexp=none arem=0 crem=0 lines=fb pend=0000 en=1460 msk=1460 ins=0000 irq=0 dl=64143496 recs=0 fold=cbf29ce484222325
