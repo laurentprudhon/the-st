@@ -194,7 +194,7 @@ public sealed partial class SystemControlUnit
     long _extraStartTick = -1;
 
     /// <summary>The line's fixed horizontal test instants (sorted), and the next one to evaluate.</summary>
-    readonly long[] _lineTestTicks = new long[11];
+    readonly long[] _lineTestTicks = new long[13];
     int _testIdx;
     bool _hsyncRiseDone;
     bool _hsyncFallDone;
@@ -326,7 +326,7 @@ public sealed partial class SystemControlUnit
     // ---- the tests ----------------------------------------------------------------------------
 
     /// <summary>The fixed horizontal test cycles (CPU clocks into the line).</summary>
-    static readonly int[] TestClocks = [0, 24, 28, 36, 40, 56, 164, 184, 372, 376, 448];
+    static readonly int[] TestClocks = [0, 24, 28, 36, 40, 56, 164, 184, 220, 372, 376, 448, 502];
 
     /// <summary>Horizontal tests for colour (cycle 56's LINE store and the LINE-52/LINE-12 edges).</summary>
     long TestTick(int cycle) => _lineStart + ((long)cycle * CycleClockTicks);
@@ -529,6 +529,22 @@ public sealed partial class SystemControlUnit
 
                     break;
 
+                case 220:
+                    if (hi)
+                    {
+                        RunVerticalTests(at);
+                    }
+
+                    break;
+
+                case 502:
+                    if (!hi)
+                    {
+                        RunVerticalTests(at);
+                    }
+
+                    break;
+
                 case 448:
                     if (!hi)
                     {
@@ -568,20 +584,23 @@ public sealed partial class SystemControlUnit
     }
 
     /// <summary>
-    /// The vertical machine, at a line's start: the compares of design §4.3 against the line's own
-    /// index (line 63/34/66 opens the window, 263/234/466 closes it, 258/308/466 raises VBLANK).
-    /// Evaluated before the line's first tick so the line the table names is the first line whose
-    /// <c>DE</c> is open — the geometry of design §6.6 (Display = lines 63…263).
+    /// The vertical machine at cycle 502 of the line (cycle 220 in high res) — design §4.3's compares,
+    /// at the line's own cycle, against the line that begins after the compare (so the table's line 63
+    /// is the first line whose <c>DE</c> opens: the geometry of design §6.6, Display = lines 63…263).
+    /// A write between cycle 502 and the line's end therefore reaches the wrap test alone — the
+    /// bottom-border trick's order.
     /// </summary>
     void RunVerticalTests(long instant)
     {
+        int next = _line + 1;
+
         if (HiResAt(instant))
         {
-            if (_line == MonoFirstActive)
+            if (next == MonoFirstActive)
             {
                 SetV(true, instant);
             }
-            else if (_line == MonoFirstActive + MonoActive)
+            else if (next == MonoFirstActive + MonoActive)
             {
                 SetV(false, instant);
                 VerticalBlank(instant);
@@ -592,25 +611,25 @@ public sealed partial class SystemControlUnit
 
         bool fifty = Freq50At(instant);
 
-        if (_line == 34 && !fifty)
+        if (next == 34 && !fifty)
         {
             SetV(true, instant);
         }
-        else if (_line == 63 && fifty)
+        else if (next == 63 && fifty)
         {
             SetV(true, instant);
         }
 
-        if (_line == 234 && !fifty)
+        if (next == 234 && !fifty)
         {
             SetV(false, instant);
         }
-        else if (_line == 263 && fifty)
+        else if (next == 263 && fifty)
         {
             SetV(false, instant);
         }
 
-        if ((_line == 258 && !fifty) || (_line == 308 && fifty))
+        if ((next == 258 && !fifty) || (next == 308 && fifty))
         {
             VerticalBlank(instant);
         }

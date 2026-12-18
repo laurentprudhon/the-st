@@ -311,6 +311,14 @@ internal static class Program
                 return 1;
 #endif
 
+            case "check-beam":
+#if DEBUG
+                return BeamChecks.Run();
+#else
+                Console.Error.WriteLine("check-beam: the check drives the machine's clock — Debug only, with the rest of the harness's chip rows");
+                return 1;
+#endif
+
             case "check-video-oracles":
 #if DEBUG
                 return VideoOracleChecks.Run();

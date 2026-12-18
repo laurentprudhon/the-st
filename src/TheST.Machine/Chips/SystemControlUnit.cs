@@ -555,7 +555,6 @@ public sealed partial class SystemControlUnit : Chip
         LineAnchors++;
 
         BeginRasterLine(instant);
-        RunVerticalTests(instant);
         AdvanceRefresh(instant);
 
         if (_line % 4 == 0)

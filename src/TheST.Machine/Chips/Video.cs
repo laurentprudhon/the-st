@@ -304,7 +304,14 @@ public sealed class Video : Chip
         long firstGroup = ticks == SystemControlUnit.MonoLineTicks ? 64
             : ticks >= SystemControlUnit.LineTicks ? SystemControlUnit.DeAssertOffset
             : SystemControlUnit.DeAssertOffset - 16;
-        long k = (_nextPixelTick <= start + firstGroup ? (start + firstGroup - _nextPixelTick) : (start + firstGroup - _nextPixelTick)) / pt;
+
+        // the pixel grid itself is snapped back onto the line's own phase (a stop or a mode change can
+        // leave the clock off the grid: the pixels of the next line sit on ticks ≡ line start (mod pt))
+        long target = start + firstGroup;
+        long delta = (((target - _nextPixelTick) % pt) + pt) % pt;
+        _nextPixelTick += delta;
+
+        long k = (target - _nextPixelTick) / pt;
         int km = (int)(((k % 16) + 16) % 16);
         _pixelCounter = ((15 - km) % 16 + 16) % 16;
     }

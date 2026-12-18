@@ -673,6 +673,18 @@ else
     bad "video-oracles — see $stampdir/check-video-oracles.log"
 fi
 
+# ---- the beam raster's witnesses (#404–#408, design/beam-raster.md §8.2) -----------------
+# Eleven scripted write sequences on the live raster, asserted on the tube's committed picture and
+# the beam field: the opened right and bottom borders, the 263/313-line stays, the sync-scroll
+# address sum, the mode-3 stop, the STE prefetch, the hidden 400-line colour field, the reset edge,
+# a mid-line palette write and a mid-line resolution switch.
+step "beam — the 11 witnesses of the beam raster (design §8.2)"
+if harness Debug check-beam | tee "$stampdir/check-beam.log"; then
+    ok "beam: $(grep -c '   ok ' "$stampdir/check-beam.log") assertions"
+else
+    bad "beam — see $stampdir/check-beam.log"
+fi
+
 # ---- the painted picture is the screen (#178) --------------------------------------------
 # `boot --frame-out` hands out `Video.Frame`, and #165's gate compares that image; until this row
 # nothing had checked that the image is the screen. `check-video` builds its own screens and never
