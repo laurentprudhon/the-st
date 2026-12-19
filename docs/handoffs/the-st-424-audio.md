@@ -1,104 +1,56 @@
-# #424 — sitting round 2 audio: the PSG level table, the DMA level, and the host's analog tail
+# #424 — sitting round 2 audio: the YM2149's measured level table, and the DMA's byte × 48
 
-**Ticket**: [#424](https://github.com/laurentprudhon/the-st/issues/424) — *Sitting round 2 audio: the
-PSG level table is linear and the DMA level is 4x Hatari's*.
-**Owner's words (2026-12-19)**: *"the music and voice samples don't sound right. we should also
-compare them to hatari."*
-**Repo**: worktree `/opt/data/the-st-wt/video-raster-design`, branch `419-421-sitting-round-2` (the
-same sitting branch as #416/#419–#421; the #417 FDC fix `609251fc` is the tip before this brief).
-**Session type**: a design decision + build; the owner's ruling is needed before the block's mix
-changes, because #424's fix touches `Sound`'s output (the boot pair and the sound goldens).
+> **EXECUTED — #424 is CLOSED (2026-12-19).** Merge **`cea99599`** (PR #433). The owner's ruling
+> (2026-12-19): *"Block, measured table: 16³ measured table (Hatari/Paulo Simoes) interpolated to 32³
+> for the envelope's 5-bit levels, lookup in MixEntry"* — the table lands in the block, not the host's
+> analog stage. Code commits `ee7cf43d` (the table, the DMA's factor, the rows) and `97f225b4`
+> (`check-tone` read from its own level transitions), graded on `deacf13c` at `97f225b4`; docs
+> `7fa0b9fa` (sources byte-identical: `git ls-tree -r <tip> -- src tools tests '*.sln' | sha256sum` =
+> `741dbee7…`, 376 paths); merge of `origin/main` (`5b37081f`, #426) `a4b5e293`. The gate is
+> `scripts/validate.sh` `runs/20261219T153826Z` (stdout `gate-stdout.log`, loadavg 0.36 before):
+> **PASS — 2 971 `ok`, 0 `FAIL`**, G8 7.36 ms of the 7.50 budget (desktop 6.64, n 1329, 38 572.2 pops
+> a frame), `check-sound` 123 assertions, `check-tone` 15. **No fold moved** (no bless asked):
+> colour `6b42ff6e… / 859b4816…` desktop 939, mono `bba91c42… / 1bcfebfc…` desktop 929 — identical on
+> the merged tree and on `5b37081f` alone; `cpu-tests --corpus mame` 317 500 / 317 500 on the merged
+> tree. The record is [#424's closure comment](https://github.com/laurentprudhon/the-st/issues/424#issuecomment-7870320308).
+> **Next brief: `docs/handoffs/the-st-426-machine-api.md`** — #426 was filed and executed by a
+> sibling while this ticket ran and is already merged (`5b37081f`); its after-record is
+> `docs/handoffs/the-st-426-after-machine-api.md`, which names S2 (#427) and S3 (#428) as what its
+> closing frees.
 
-## What is established
+> **The G8 host question, written down.** The same row on the same workload (38 572.2 pops a frame in
+> every run, n 1329) read 7.50 ms green on `ee7cf43d` (`runs/20261219T143123Z`, loadavg ≈1.6), 7.80 ms
+> red on `97f225b4` (`runs/20261219T145328Z`, loadavg 1.26–2.06 — another session's
+> `426-machine-api` checks at 100 % and `VBCSCompiler` at 80 % sampled), and 7.29 ms green when its
+> Release boot was run alone (loadavg 0.41 → 0.50). The green gate is `runs/20261219T153826Z`.
 
-- The games' music and voice samples in the tried windows are **PSG level-DAC** (tone disabled):
-  `Sound.SampleMode=0x00`, `Playing=false`, `Fifo=0`, `LeftLatch=RightLatch=0`,
-  `ToneEnabled(0..2)=false`, `FixedLevel` 2–11 (Gods disk 1) and 12–14 (Xenon II disk 1).
-- Against Hatari (same EmuTOS 1.4 UK, STE, 1 MB, colour, 48 kHz stereo), the **notes match** and the
-  **level curve** does not. RMS after removing DC with a 20 ms moving average, 5 s windows after
-  the first sound:
-  - Gods disk 1: model / Hatari `1.34, 1.32, 1.25, 1.09, 1.07, 1.08` (0–5 s … 25–30 s).
-  - Xenon II disk 1: `0.80, 0.84, 0.83` (0–5, 5–10, 10–15 s).
-  The sign is the table's: the model is louder than Hatari at **low** levels and quieter at **high**
-  levels.
-- `src/TheST.Machine/Chips/Sound.cs` sums linear 4-bit levels (`psg += ChannelHigh ? level : -level`,
-  `PsgUnit=512`). The vendored oracles use the measured curve:
-  - `hatari/src/sound.c:209-212` `volumetable_original[16][16][16]` (16 level by 3 voice, measured);
-    `hatari/src/sound.c:774-786` selects `YM_TABLE_MIXING` by default.
-  - `steemsse-V4.2.0_R10/steem/psg.cpp:271-275`
-    `psg_flat_volume_level[16] = {0,4,8,12,17,24,35,48,69,95,139,191,287,407,648,1000}`.
-  - The 12→13 step is 120/1000 against the linear 66.7/1000; the 4→5 step is 7/1000.
-- **Separately**, the model's DMA is `-((sbyte)latch * 256 * 3) / 4` = **byte × 192**;
-  `hatari/src/dmaSnd.c:1325-1338` (`DmaSnd_LowPassFilterLeft/Right`, gain 4) and `:567`
-  (`dma.FrameLeft * -((256*3/4)/4)/4`) give **byte × 48**. `design/sound-path.md` §6.4 and
-  `design/emulator-limitations.md` P10 record the model's `3/4` as an unverified T3 calibration;
-  the `/4` the low-pass filter compensates is the other half. No DMA was playing in the two measured
-  windows, so this is an independent item (the games' voice samples that use DMA).
-- The model's block has a positive DC offset for PSG level-DAC (Gods `+7781`, Xenon `+4381`); the
-  page's `host_rick_music.wav` is centred (the page's output is AC-coupled). Hatari's
-  `Subsonic_IIR_HPF` removes it. The DC itself is the expected PSG level-DAC property, not the
-  owner's complaint; the **host analog tail** (#12's reconstruction/HPF) is unbuilt
-  (`design/sound-path.md` §8.3), and `BlockResampler` only resamples.
+## 1. What the tree hands you
 
-## The decision to bring to the owner
+| the tree today | where |
+|---|---|
+| the PSG's three-voice mix is the **measured YM2149 table** — 16 levels by 3 voices (Paulo Simoes, 2012, `hatari/src/includes/ym2149_fixed_vol.h`), expanded to the chip's 32 envelope steps in Hatari's `interpolate_volumetable` loop order and normalised to **32 767** for three voices at 15 (one voice at 15: 17 344; three singles at 15 would add to 52 032) | `src/TheST.Machine/Chips/Ym2149Volume.cs` (`Sum` :48, `FiveBit` :37, the measured literal :145); `Sound.MixEntry` (`Sound.cs:1048`) reads `Ym2149Volume.Sum(ChannelLevelIndex(0..2))` under `LmcPsgPasses`, `ChannelLevelIndex` at `:1069` |
+| the block's values are **unipolar** (0 … 32 767): the chip's pin carries its DC; the coupling capacitor / HPF is the host analog tail's | `design/sound-path.md` §6.4, §9; ADR 0018 §2; #12 |
+| the DMA is **byte × 48**: `DmaUnit = 256`, `DmaLevel = 3`, `DmaDivider = 16` (`Sound.cs:182, 189, 199`) — Hatari's `-((256*3/4)/4)/4` with the low-pass's gain 4 (was byte × 192, 4×) | `src/TheST.Machine/Chips/Sound.cs` |
+| `check-sound` prints **123 `ok`** (116 on `deacf13c`): `MeasuredTuples` (8 table tuples, `BlockChecks.cs:62`), the envelope row at 17 344, the LMC rows at 17 344, the treble rows at level 11 (a full-level square's ±8 672 swing would clamp under +12 dB), the DMA-only row (a full-scale byte −5 433 = 127 × 48 × 10^(−1/20)); the step label said 106 and now says 123 | `tools/validation-harness/BlockChecks.cs` (`ThePsgMix` :146, `TheDmaMix` :215); `scripts/validate.sh:552` |
+| `check-tone`'s period row reads the tone disk's square by its own level transitions about the waveform's midpoint (zero crossings vanish on a unipolar block): 18 transitions, 284.00 entries, 440.14 Hz | `tools/validation-harness/ToneChecks.cs:362` (`Measure`) |
+| the two captured games against Hatari: Gods 1.43…1.08 → **0.90–0.93**, Xenon II 0.81–0.84 → **0.90–0.91**; the −1.0 dB zero setting predicts 0.891, the residue is Hatari's PWM filter and resampler | `design/sound-path.md` §6.4b |
+| the limitations register's P10 carries the new numbers and stays `unknown` (the DMA's 3/4 and its negation are still Hatari's T3 calibration; F4 the falsifier) | `design/emulator-limitations.md` P10 |
 
-1. **Where the measured YM2149 table lands.** The table is the chip's output, while the
-   reconstruction filter and DC block are the host's. Two candidate shapes:
-   - in `Sound.MixEntry` (the `Sound` block is the final stereo mix; the table is applied to the
-     three channel levels before the LMC sum) — the model's block changes, so the boot pair and the
-     sound goldens move, and the owner re-blesses;
-   - in the host's analog stage (the `TheST.Emulator/Audio` stage #12, next to the DAC/resampler) —
-     the machine block stays linear/digital, the host transforms the block, but the block is a
-     *mixed* stereo sample and the three channel levels are no longer separable, so the table
-     must be applied **before** the mix unless the block carries the per-channel levels.
-   The simple, teachable shape is likely the block: `psg` is already `Σ ±level`; replace the linear
-   sum with the measured 3-channel table (or the single-channel table `psg_flat_volume_level` for
-   the 1-channel channels); record the source/accuracy (Hatari's table is 16×16×16 measured,
-   Steem's is a 16-level single-channel fit) in the design and the P10 row.
-2. **The DMA level.** Check `DmaUnit`/`DmaLevel` against Hatari's effective factor; add a
-   DMA-only row with a known byte and the 3/4 vs 48/192 result, not just the current 3/4
-   assertion.
-3. **The host's analog tail** (#12) — at minimum a DC block/HPF and the reconstruction filter; if
-   the table lands in the host, this is the stage that owns it. The board's `design/sound-path.md`
-   §8.3 already assigns the DAC sample-and-hold/reconstruction and the analog channel mix there.
+## 2. The residue — not this ticket's
 
-## How to reproduce the comparison
+- **The host's analog tail (#12)** — the DC block/HPF that removes the block's unipolar DC (Gods
+  +3 753, Xenon II +8 542), the DAC sample-and-hold and the reconstruction filter, the device;
+  `TheST.Emulator/Audio` holds only `BlockResampler.cs`.
+- **P10's remaining unknown** — the DMA's 3/4 relative level and its negation, and the table's
+  absolute scale (Hatari's normalisation): F4 (#155, a phase-coherent PSG+DMA mono sum on a real
+  STE) is the falsifier.
 
-Scratch (not committed): `/opt/data/cache/scratch-beam-raster/` has the `soundprobe` source and the
-existing WAVs/CSVs (`g.wav`, `xenon.wav`, `host_rick_music.wav`); the probe builds against this
-worktree and takes `<floppy|-> <frames> <wav> <csv>`, `TRACE=1`/`DUMP=1` for the loader dumps. The
-`SND` probe prints `SampleMode`, `Playing`, `Fifo`, `LeftLatch/RightLatch`, LMC and the three
-`FixedLevel`/`ToneEnabled` at frames 1200–2300; add a frame-range argument or a per-frame CSV if
-needed (the probe's current source has the 1200–2300 print hard-coded).
+## 3. How the comparison was taken
 
-Hatari (built from `hatari/` with SDL2 in `/opt/data/cache/sdl-prefix`; use **real time**, not
-`--benchmark`, or its audio drops):
-
-```bash
-cd /opt/data/the-st-wt/video-raster-design
-LD_LIBRARY_PATH=/opt/data/cache/sdl-prefix/lib SDL_VIDEODRIVER=dummy \
-SDL_AUDIODRIVER=disk SDL_DISKAUDIOFILE=/tmp/hatari.raw HOME=/opt/data/cache/hatari-home \
-/opt/data/cache/hatari-build/src/hatari --machine ste --memsize 1 \
-  --tos roms/emutos-1.4/etos256uk.img \
-  --disk-a /opt/data/the-st/store/b5a61f03c83e504c.stx \
-  --sound 48000 --run-vbls 3000 --log-level warn
-ffmpeg -y -f s16le -ar 48000 -ac 2 -i /tmp/hatari.raw /tmp/hatari_gods.wav
-```
-
-The images: Gods disk 1 `b5a61f03c83e504c.stx`, Gods disk 2 `c626adc1b3d3c54c.stx`; Xenon II disk 1
-`0658b248609a54fe.stx`, disk 2 `635736713dd053fb.stx`; Rick Dangerous
-`05a43357dff2f9ab.st`/`79c2d1d15e908ed2.stx`. The model's `Sound` block is 250 kHz; the host
-`BlockResampler` is 48 kHz. Compare **after** removing DC and aligning the first sound; the notes
-will match while the level curve differs.
-
-## Done when
-
-- The owner's ruling on the table's location is recorded (a dated block in the design / P10), and
-  the chosen fix is in `Sound.cs` or the host stage with the source `file:line` in the code comment.
-- `check-sound`/`check-block` grade a handful of level tuples against the measured table and the
-  DMA-only scale; the old 3/4-only row is updated with the /4 and its source.
-- The two captured games are re-compared to Hatari; the record quotes the new RMS ratios.
-- The gate (`scripts/validate.sh`) is run on the pushed tree; if the boot pair/goldens move, the
-  owner's blessing is quoted before the fold constants change; if the table lands in the host only,
-  the machine's colour/mono pairs stay `6b42ff6e…/859b4816…` and `bba91c42…/1bcfebfc…`.
-- #424's closure comment quotes the tree, the gate stamp, the comparison and the owner's ruling.
+Hatari in real time (`SDL_AUDIODRIVER=disk`, `--machine ste --memsize 1 --tos
+roms/emutos-1.4/etos256uk.img --disk-a store/<image>.stx --sound 48000 --run-vbls 3000` Gods, `2300`
+Xenon II); the model from the `Sound` block through `BlockResampler` with the sitting's scratch
+`soundprobe` (4000 frames Gods, 3200 Xenon II; captures in
+`/opt/data/cache/scratch/the-st-424-audio/`). RMS after a 20 ms moving-average DC block, 5 s windows
+after the first sound; the ticket's own filing read 1.34 / 1.32 / 1.25 / 1.09 / 1.07 / 1.08 for Gods
+and 0.80 / 0.84 / 0.83 for Xenon II.
