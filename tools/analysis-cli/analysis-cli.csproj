@@ -1,0 +1,24 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <!--
+    The analysis console tool (design/analysis-toolchain.md §7.1, S3 #428): six verbs — survey,
+    files, extract, prg, disasm, cfg — over TheST.Emulator's public Analysis surface. net11.0, no
+    package, no UI; the library owns the analysis and the JSON envelope, Program.cs owns the door.
+  -->
+  <PropertyGroup>
+    <OutputType>Exe</OutputType>
+    <TargetFramework>net11.0</TargetFramework>
+    <RootNamespace>TheST.AnalysisCli</RootNamespace>
+    <AssemblyName>analysis-cli</AssemblyName>
+    <ImplicitUsings>enable</ImplicitUsings>
+    <Nullable>enable</Nullable>
+    <LangVersion>latest</LangVersion>
+    <InvariantGlobalization>true</InvariantGlobalization>
+    <TreatWarningsAsErrors>true</TreatWarningsAsErrors>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <ProjectReference Include="..\..\src\TheST.Emulator\TheST.Emulator.csproj" />
+  </ItemGroup>
+
+</Project>
