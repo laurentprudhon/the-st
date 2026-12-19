@@ -6,8 +6,19 @@
 //
 // The four samples are Steem SSE's (`3rdparty/DriveSound`, sampled by Stefan jL) and are distributed under
 // the GPLv3, not this project's Apache licence: see NOTICE. The moments are the reference's own
-// (`steem/floppy_drive.cpp`: `drive_startup` one-shot when the motor comes on, `drive_spin` looped while it
-// turns, `drive_click` per track step, `drive_seek` through a multi-track seek).
+// (`steem/floppy_drive.cpp`): `drive_startup` one-shot when the motor comes on, `drive_spin` looped while it
+// turns, `drive_click` per track step, `drive_seek` through a multi-track seek — and, since #419, the
+// reference's own voice rules too:
+//   * **one voice per drive and sample.** Steem keeps one fixed buffer per sound and restarts it; it never
+//     layers copies. The page used to create a fresh BufferSource per event, so the four-to-eight seeks of a
+//     recalibration played four-to-eight overlapping copies of the full 0.84 s rattle — the loud parasite of
+//     the 2026-12-19 sitting;
+//   * **the rattle is a loop, not a one-shot.** Steem's `drive_seek` loops for as long as the carriage moves
+//     (`DSBPLAY_LOOPING`, frequency from the step rate, stopped at the end of the command). The page keeps one
+//     looping seek voice per drive, re-pitched with the distance, and stops it about 6 ms a track after the
+//     last seek event; a step ends the loop and clicks, as the reference's end-of-seek click does;
+//   * **the whirr is the disk's.** Steem's START needs `bDiskInDrive` and MOTOR needs `!Empty()`: an empty
+//     drive's probe clicks, but there is no medium for it to spin up.
 //
 // One gain node, fed by the same volume slider the machine's sound follows: `volume 0` is silence for
 // everything, and the drive never outshouts the machine (a 0.6 ceiling).
@@ -15,8 +26,9 @@
 const CEILING = 0.6;
 
 export class DriveSounds {
-  constructor(context) {
+  constructor(context, version = '') {
     this.context = context;
+    this.version = version;
     this.volume = 1;
     this.gain = context.createGain();
     this.gain.gain.value = CEILING;
@@ -24,6 +36,9 @@ export class DriveSounds {
 
     this.samples = new Map();
     this.spins = [null, null];
+    this.seeks = [null, null];
+    this.voices = new Map();        // `${drive}:${sample}` → the one live voice of that sound
+    this.present = [false, false];  // what `drive-views` last said each drive holds
     this.loaded = false;
     this.muted = false;
   }
@@ -31,9 +46,10 @@ export class DriveSounds {
   // Four small files, decoded once. A missing one costs that sound and nothing else.
   async load() {
     const names = ['startup', 'spin', 'click', 'seek'];
+    const suffix = this.version === '' ? '' : `?v=${encodeURIComponent(this.version)}`;   // #420
     await Promise.all(names.map(async (name) => {
       try {
-        const response = await fetch(`drive/drive_${name}.wav`);
+        const response = await fetch(`drive/drive_${name}.wav${suffix}`);
         if (!response.ok) {
           return;
         }
@@ -50,10 +66,29 @@ export class DriveSounds {
     this.gain.gain.value = CEILING * value;
   }
 
-  play(name, { loop = false, gain = 1, rate = 1 } = {}) {
+  // A drive holding a disk or not, from the `drive-views` projection: the spindle's whirr is the disk's.
+  setPresent(drive, present) {
+    if (drive === 0 || drive === 1) {
+      this.present[drive] = present === true;
+    }
+  }
+
+  play(name, { loop = false, gain = 1, rate = 1, drive = 0 } = {}) {
     const buffer = this.samples.get(name);
     if (!buffer) {
       return null;
+    }
+
+    // One voice per drive and sample (#419): starting a sound that is already playing restarts it from the
+    // start, as the reference's fixed buffer does, and never stacks a second copy on top of the first.
+    const key = `${drive}:${name}`;
+    const previous = this.voices.get(key);
+    if (previous) {
+      try {
+        previous.stop();
+      } catch (failure) {
+        // not started, or already ended
+      }
     }
 
     const source = this.context.createBufferSource();
@@ -65,8 +100,66 @@ export class DriveSounds {
     voice.gain.value = gain;
 
     source.connect(voice).connect(this.gain);
+    source.onended = () => {
+      if (this.voices.get(key) === source) {
+        this.voices.delete(key);
+      }
+    };
+    this.voices.set(key, source);
     source.start();
     return source;
+  }
+
+  // The carriage's rattle: one looping voice per drive, like Steem's SEEK buffer (#419). The detector
+  // answers a seek as the head's move across one frame, so a multi-track seek arrives as a few events a frame
+  // apart; this keeps the loop running, re-pitches it with the distance, and puts its stop about 6 ms a
+  // track ahead (a 3 ms step plus settle) — the loop ends when the head has arrived.
+  seek(drive, tracks) {
+    if (drive !== 0 && drive !== 1) {
+      return;
+    }
+
+    const distance = Math.min(Math.max(Math.abs(tracks), 1), 40);
+    const rate = 1 + distance / 80;
+    const hold = Math.max(0.025, Math.min(0.5, distance * 0.006));
+
+    let voice = this.seeks[drive];
+    if (!voice) {
+      voice = this.play('seek', { loop: true, gain: 0.6, rate, drive });
+      if (!voice) {
+        return;
+      }
+      this.seeks[drive] = voice;
+      voice.addEventListener('ended', () => {
+        if (this.seeks[drive] === voice) {
+          this.seeks[drive] = null;
+        }
+      });
+    } else {
+      voice.playbackRate.setValueAtTime(rate, this.context.currentTime);
+    }
+
+    try {
+      voice.stop(this.context.currentTime + hold);
+    } catch (failure) {
+      // ended under us: the next seek event starts a fresh loop
+    }
+  }
+
+  stopSeek(drive) {
+    if (drive !== 0 && drive !== 1) {
+      return;
+    }
+
+    const voice = this.seeks[drive];
+    if (voice) {
+      try {
+        voice.stop();
+      } catch (failure) {
+        // already stopped
+      }
+      this.seeks[drive] = null;
+    }
   }
 
   // One event from the Emulator: `{ drive, kind, tracks }`. **The state wins over the event** (#274): while
@@ -80,30 +173,35 @@ export class DriveSounds {
     switch (event.kind) {
       case 'insert':
         // The lever's clunk: a real drive has no sample for it, and the click is the sound of its mechanism.
-        this.play('click', { gain: 0.9 });
+        this.play('click', { drive: event.drive, gain: 0.9 });
         break;
 
       case 'eject':
-        this.play('click', { gain: 0.7, rate: 0.85 });
+        this.play('click', { drive: event.drive, gain: 0.7, rate: 0.85 });
         break;
 
       case 'motor-on':
-        this.play('startup');
-        this.spin(event.drive, true);
+        // No disk, no spin-up: the reference gates START on `bDiskInDrive` and MOTOR on `!Empty()`.
+        if (this.present[event.drive]) {
+          this.play('startup', { drive: event.drive });
+          this.spin(event.drive, true);
+        }
         break;
 
       case 'motor-off':
+        this.stopSeek(event.drive);
         this.spin(event.drive, false);
         break;
 
       case 'step':
-        // Steem scales the step's volume by the step; one track is one click.
-        this.play('click', { gain: 0.55 });
+        // The end of a seek is a click too: the loop stops and the stepper sounds once (Steem's
+        // `SoundStop(SEEK)` + `SoundStep(TRUE)`).
+        this.stopSeek(event.drive);
+        this.play('click', { drive: event.drive, gain: 0.55 });
         break;
 
       case 'seek':
-        // A jump of more than one track is a rattle, not a click — and a longer jump rattles faster.
-        this.play('seek', { gain: 0.6, rate: 1 + Math.min(event.tracks, 40) / 80 });
+        this.seek(event.drive, event.tracks);
         break;
 
       default:
@@ -118,7 +216,7 @@ export class DriveSounds {
 
     const current = this.spins[drive];
     if (turning && !current) {
-      this.spins[drive] = this.play('spin', { loop: true, gain: 0.4 });
+      this.spins[drive] = this.play('spin', { loop: true, gain: 0.4, drive });
     } else if (!turning && current) {
       try {
         current.stop();
@@ -137,6 +235,7 @@ export class DriveSounds {
   silence() {
     this.muted = true;
     for (let drive = 0; drive < this.spins.length; drive++) {
+      this.stopSeek(drive);
       this.spin(drive, false);
     }
     this.gain.gain.value = 0;

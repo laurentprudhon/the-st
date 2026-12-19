@@ -24,6 +24,13 @@ is given and sends back what a human did; **nothing crosses from the machine to 
   the same C# the server calls.
 - `ui/` is a directory of static files, not a project: plain HTML, CSS and JavaScript, no build step, no
   framework, no dependency. Both shells publish it.
+- **The page carries its own version** (#420): at start-up the shell hashes every file under `ui/`
+  (SHA-256, twelve hex digits) and serves `index.html` `no-cache` with that version in
+  `<meta name="the-st-ui">` and in its `style.css?v=` / `main.js?v=` links; the page passes the same `?v=` to
+  its worklet, its `drive-sound.js` import and the four drive WAVs. A versioned file answers
+  `Cache-Control: public, max-age=31536000, immutable` — its URL changes with its bytes — and anything
+  unversioned answers `no-cache`. The browser therefore cannot reuse yesterday's script after a rebuild: a
+  plain reload revalidates the HTML and sees the new hash.
 - **The server listens on `0.0.0.0:8080`** (the owner's ruling of 2026-12-10), so the page is reachable from any
   host that can route to port 8080 — not only from the machine it runs on. **That is a real exposure and it is
   recorded as one**: the command set can power the machine, insert a disk image (bytes the Emulator will spool
@@ -290,6 +297,12 @@ seam's own `PointerAccumulator` divides by the mode's `scale`.
   and `$FF` (port 1), so selecting `joystick` on a socket no longer unplugs the other, and a second player has a
   controller. The only coupling left is physical — one device cannot be in two sockets — and that is the page's
   list to draw, not the seam's to enforce.
+- **A pad that appears takes port 1 on its own** (#421, the owner's proposal of 2026-12-19). Port 1's default
+  is `none` and port 0's the mouse, so a browser exposing a pad (Chrome fires `gamepadconnected` on the first
+  button press inside the document) binds it to port 1 and sends `port1 joystick` without waiting for the
+  owner to choose it in the dropdown; the seam's answer still draws both lists. Only an index the page has
+  not seen before is bound — a `none` the owner chose deliberately stays, and a second pad is listed for port
+  0 rather than displacing the first.
 - **The chip has a stick path per port** (#232 gave it port 1's; #311 gave it port 0's). `Controllers.Stick(port,
   …)` takes the socket, and the pass that reads the four lines queues `$FE` for port 0 and `$FF` for port 1 —
   one rule with the header as a lookup, never two paths that could disagree. Port 0's four switch lines are the
@@ -350,6 +363,15 @@ other side of the socket.
   machine's samples are still scaled only by the Emulator.
 - **The first frame is silent**: a page joining a session mid-seek hears no insert, because the detector
   answers transitions and nothing else.
+- **One voice per drive and sample, and the seek is a loop** (#419). Steem SSE keeps one fixed buffer per
+  drive per sound and restarts it, and its `drive_seek` is a *looping* voice whose frequency follows the step
+  rate and is stopped at the end of the command (followed by a step click). The page used to start a fresh
+  `AudioBufferSourceNode` per event, so the four-to-eight seek events of one recalibration stacked
+  full-length copies of the 0.84 s rattle — the loud parasite the owner heard when a disk load started.
+  `DriveSounds` keeps `drive:sample` → one voice (restarted, never layered), holds one looping seek voice
+  per drive (re-pitched with the distance, stopped about 6 ms a track after the last seek event, and ended by
+  the following step's click), and plays `startup`/`spin` only for a drive whose `drive-views` `present` is
+  true — a disk-less probe clicks, but there is no medium for it to spin up.
 - **A loop's owner is the machine's state, not an event** (#274). The detector is fed by published frames, and a
   powered-off machine publishes none (`MachineHost.Tick` returns before staging a frame, and `check-host-loop`
   rows it), so the last edge such a machine ever sends is `motor-on`: a page that waits for `motor-off` waits for

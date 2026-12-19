@@ -181,6 +181,19 @@ internal static class Program
 
         var clients = new ConcurrentDictionary<Guid, Client>();
 
+        // **The page carries its own version, and it is its bytes** (#420). A shell that served `main.js`
+        // and its worklet with no Cache-Control let a browser reuse yesterday's script after a rebuild (the
+        // owner's Edge could not refresh the old page). Every file under `ui/` is hashed together into twelve
+        // hex digits: the HTML — served `no-cache`, so a reload always revalidates — names the version in
+        // `<meta name="the-st-ui">` and in its `style.css?v=` / `main.js?v=` links, and the page appends the
+        // same `?v=` to its worklet, its `drive-sound.js` import and the four drive WAVs. A versioned file
+        // answers `immutable` (its URL changes with its bytes); anything unversioned answers `no-cache`.
+        string uiVersion = UiVersion(uiRoot);
+        string indexHtml = File.ReadAllText(Path.Combine(uiRoot, "index.html"))
+            .Replace("<head>", $"<head>\n  <meta name=\"the-st-ui\" content=\"{uiVersion}\">", StringComparison.Ordinal)
+            .Replace("href=\"style.css\"", $"href=\"style.css?v={uiVersion}\"", StringComparison.Ordinal)
+            .Replace("src=\"main.js\"", $"src=\"main.js?v={uiVersion}\"", StringComparison.Ordinal);
+
         // ---- the token's gate and the page's files -------------------------------------------------
         app.Use(async (context, next) =>
         {
@@ -217,6 +230,27 @@ internal static class Program
             await next();
         });
 
+        // The page itself: always revalidated, never a cached copy of an older build's HTML (#420).
+        app.Use(async (context, next) =>
+        {
+            bool root = context.Request.Path.Equals("/", StringComparison.Ordinal)
+                || context.Request.Path.Equals("/index.html", StringComparison.OrdinalIgnoreCase);
+            if (root && (HttpMethods.IsGet(context.Request.Method) || HttpMethods.IsHead(context.Request.Method)))
+            {
+                context.Response.ContentType = "text/html; charset=utf-8";
+                context.Response.Headers.CacheControl = "no-cache";
+                context.Response.ContentLength = Encoding.UTF8.GetByteCount(indexHtml);
+                if (HttpMethods.IsGet(context.Request.Method))
+                {
+                    await context.Response.Body.WriteAsync(Encoding.UTF8.GetBytes(indexHtml));
+                }
+
+                return;
+            }
+
+            await next();
+        });
+
         app.UseDefaultFiles(new DefaultFilesOptions
         {
             FileProvider = new PhysicalFileProvider(uiRoot)
@@ -224,7 +258,15 @@ internal static class Program
         app.UseStaticFiles(new StaticFileOptions
         {
             FileProvider = new PhysicalFileProvider(uiRoot),
-            ServeUnknownFileTypes = true
+            ServeUnknownFileTypes = true,
+            OnPrepareResponse = response =>
+            {
+                bool versioned = string.Equals(
+                    response.Context.Request.Query["v"], uiVersion, StringComparison.Ordinal);
+                response.Context.Response.Headers.CacheControl = versioned
+                    ? "public, max-age=31536000, immutable"
+                    : "no-cache";
+            }
         });
 
         // ---- the seam --------------------------------------------------------------------------------
@@ -681,6 +723,29 @@ internal static class Program
         }
 
         return addresses;
+    }
+
+    /// <summary>
+    /// The page's version (#420): a SHA-256 content hash over every file under <c>ui/</c>, taken in
+    /// relative-path order, cut to twelve hex digits. The whole directory is hashed — a changed WAV or
+    /// worklet moves the version too — and the served HTML and the page's own fetches carry it as
+    /// <c>?v=</c>, so a browser could keep every file for a year without ever pairing an old script with a
+    /// new page.
+    /// </summary>
+    static string UiVersion(string root)
+    {
+        using var hash = IncrementalHash.CreateHash(HashAlgorithmName.SHA256);
+        foreach (string path in Directory.EnumerateFiles(root, "*", SearchOption.AllDirectories)
+                     .OrderBy(file => Path.GetRelativePath(root, file).Replace('\\', '/'), StringComparer.Ordinal))
+        {
+            string name = Path.GetRelativePath(root, path).Replace('\\', '/');
+            hash.AppendData(Encoding.UTF8.GetBytes(name));
+            hash.AppendData([0]);
+            hash.AppendData(File.ReadAllBytes(path));
+            hash.AppendData([0]);
+        }
+
+        return Convert.ToHexString(hash.GetHashAndReset())[..12].ToLowerInvariant();
     }
 }
 

@@ -10,11 +10,16 @@
 //   * `putImageData` per rect into the offscreen buffer, 1:1 — `putImageData` ignores the canvas
 //     transform, which is exactly why the zoom is a `drawImage` and not a `scale`.
 
-import { DriveSounds } from './drive-sound.js';
-
 const MAGIC = 'TSTF';
 const HEADER = 42;
 const RECT = 8;
+
+// **The page's own version** (#420): the shell hashes every file under `ui/` and writes the twelve hex
+// digits into the HTML it serves (`no-cache`), so every script, worklet and WAV is fetched at `?v=<hash>`.
+// A new build is a new URL — a browser may keep each file for a year and can never pair yesterday's
+// main.js or audio-worklet.js with today's page.
+const UI_VERSION = document.querySelector('meta[name="the-st-ui"]')?.content ?? '';
+const versioned = (path) => (UI_VERSION === '' ? path : `${path}?v=${encodeURIComponent(UI_VERSION)}`);
 
 const canvas = document.getElementById('screen');
 const context = canvas.getContext('2d', { alpha: false });
@@ -72,6 +77,11 @@ function connect() {
     console.log(`the-st: wire ${socket.extensions || 'none'}`);
     hello();
     greeted = true;
+    for (const socket of [0, 1]) {
+      if (padPort[socket] !== null && ports[socket] !== 'joystick') {
+        command(`port${socket}`, 'joystick');   // a pad bound before the socket opened (#421)
+      }
+    }
   });
 
   socket.addEventListener('message', (event) => {
@@ -746,7 +756,11 @@ function startAudio() {
   const rate = context.sampleRate;
   audio.context = context;
 
-  context.audioWorklet.addModule('audio-worklet.js').then(() => {
+  context.audioWorklet.addModule(versioned('audio-worklet.js')).then(async () => {
+    // Loaded here rather than by a static import: a static `import … from './drive-sound.js'` cannot carry
+    // the version query (#420), and the drive sounds are only needed once there is an audio context.
+    const { DriveSounds } = await import(versioned('./drive-sound.js'));
+
     const node = new AudioWorkletNode(context, 'the-st-ring', {
       numberOfInputs: 0,
       numberOfOutputs: 1,
@@ -758,7 +772,7 @@ function startAudio() {
     audio.ready = true;
     context.resume();
 
-    driveSounds = new DriveSounds(context);
+    driveSounds = new DriveSounds(context, UI_VERSION);
     driveSounds.setVolume(Number(document.getElementById('volume')?.value ?? 100) / 100);
     driveSounds.load();
     drivesSilent = true;             // nothing has started, and the state decides when it may
@@ -1020,6 +1034,9 @@ function showDrives(drives) {
 
     const cell = section.querySelector('.disk');
     const present = drive.present;
+    if (driveSounds) {
+      driveSounds.setPresent(drive.index, present === true);   // an empty drive has nothing to spin up (#419)
+    }
     const action = DRIVE_ACTIONS[drive.latchedActivity] ?? drive.latchedActivity ?? 'idle';
 
     // **A disk in a socket with the machine off is a disk in the drive** (#310): the medium is the host's
@@ -1212,6 +1229,10 @@ const ports = { 0: 'mouse', 1: 'none' };
 // so the index is re-read on every event and is only ever used within one answer.
 const padPort = { 0: null, 1: null };
 
+// The browser indices the page has already answered for (#421): only a pad the page has not seen is picked
+// up on port 1 by itself, so a socket the owner deliberately sent to `none` stays there.
+const knownPads = new Set();
+
 let pads = [];
 
 // The name a human reads: the browser appends `(Vendor: 045e Product: 028e)`, which is the same length as
@@ -1285,6 +1306,16 @@ function drawPort(socket, leadsWithMouse) {
 function refreshPads() {
   pads = readPads();
 
+  const fresh = pads.filter((pad) => !knownPads.has(pad.index));
+  for (const pad of pads) {
+    knownPads.add(pad.index);
+  }
+  for (const known of [...knownPads]) {
+    if (!pads.some((pad) => pad.index === known)) {
+      knownPads.delete(known);
+    }
+  }
+
   for (const socket of [0, 1]) {
     const bound = padPort[socket];
     if (bound !== null && !pads.some((pad) => pad.index === bound)) {
@@ -1303,6 +1334,20 @@ function refreshPads() {
     if (ports[socket] === 'joystick' && padPort[socket] === null) {
       const free = pads.find((pad) => pad.index !== padPort[1 - socket]);
       padPort[socket] = free ? free.index : null;
+    }
+  }
+
+  // **A pad that appears takes port 1 on its own** (#421, the owner's proposal of 2026-12-19): port 1's
+  // default is `none` and port 0's is the mouse, so a newly detected device — Chrome exposes one on its
+  // first button press inside the document — is bound to port 1 and the verb is sent, never left for the
+  // owner to choose in the dropdown. Only an index the page has not seen before is bound: a `none` he chose
+  // deliberately is not overridden by a later refresh, and a second pad is listed for port 0 rather than
+  // displacing the first.
+  if (ports[1] !== 'joystick') {
+    const pad = fresh.find((candidate) => candidate.index !== padPort[0] && candidate.index !== padPort[1]);
+    if (pad) {
+      padPort[1] = pad.index;
+      command('port1', 'joystick');
     }
   }
 

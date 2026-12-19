@@ -141,6 +141,33 @@ internal static class ServeChecks
                 "and the page's own files still answer — the way back in",
                 $"index.html {(int)file.StatusCode}, {body.Length} bytes");
 
+            // ---- 5. the page's version (#420): a hashed, cache-busted page and its Cache-Control ---------
+            Match version = Regex.Match(body, "<meta name=\"the-st-ui\" content=\"([0-9a-f]{12})\">");
+            string hash = version.Success ? version.Groups[1].Value : string.Empty;
+
+            Check(version.Success
+                  && body.Contains($"href=\"style.css?v={hash}\"", StringComparison.Ordinal)
+                  && body.Contains($"src=\"main.js?v={hash}\"", StringComparison.Ordinal),
+                "the HTML names the page's version (#420), and its stylesheet and script carry it as ?v=",
+                version.Success ? $"the-st-ui {hash}" : "no <meta name=\"the-st-ui\"> in the served HTML");
+
+            Check(file.Headers.CacheControl?.NoCache == true,
+                "index.html answers no-cache — a plain reload always revalidates and sees a new build",
+                $"Cache-Control: {file.Headers.CacheControl?.ToString() ?? "absent"}");
+
+            using HttpResponseMessage script = http.GetAsync($"main.js?v={hash}&token={token}").GetAwaiter().GetResult();
+            Check(version.Success && script.IsSuccessStatusCode
+                  && script.Headers.CacheControl?.Public == true
+                  && script.Headers.CacheControl?.MaxAge == TimeSpan.FromDays(365)
+                  && script.Headers.CacheControl?.Extensions.Any(extension => extension.Name == "immutable") == true,
+                "a versioned script is immutable for a year — the URL changes with the bytes",
+                $"main.js {(int)script.StatusCode}, Cache-Control: {script.Headers.CacheControl?.ToString() ?? "absent"}");
+
+            using HttpResponseMessage bare = http.GetAsync($"main.js?token={token}").GetAwaiter().GetResult();
+            Check(bare.IsSuccessStatusCode && bare.Headers.CacheControl?.NoCache == true,
+                "an unversioned script is no-cache — nothing can be kept past a revalidation by accident",
+                $"main.js {(int)bare.StatusCode}, Cache-Control: {bare.Headers.CacheControl?.ToString() ?? "absent"}");
+
             Console.WriteLine();
         }
         finally
