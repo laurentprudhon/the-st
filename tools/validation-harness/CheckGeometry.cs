@@ -3,10 +3,13 @@
 //
 // The tube's face is the whole raster (1024 × 758 colour, 896 × 555 mono); the host chooses which
 // rectangle of it to show from the table in FACE CELLS: Display (the DE window), Minimum (the
-// no-border envelope), Standard (the standard raster including its borders — the default) and
-// Maximum (the whole face). The crops stay centred on Display, sit inside the face, and the cells
-// are square on the tube's area in millimetres. The window is the crop rounded outwards to whole
-// cells at the largest integer zoom that fits the page's drawing area.
+// no-border envelope), Standard (the standard raster including its borders) and Maximum (the
+// whole face). The host's default window is the Display rectangle centred with equal borders —
+// design/host-layer.md §5's "fix the frame": the smaller border Standard offers on each axis
+// (colour 752 × 674, mono 672 × 521) — because the Standard crop itself is asymmetric (56 columns
+// left against 144 right, mono 16 against 80) and leaves the picture off-centre. The crops sit
+// inside the face, and the cells are square on the tube's area in millimetres. The window is the
+// crop rounded outwards to whole cells at the largest integer zoom that fits the painting area.
 //
 // #408 re-base: this file asserted the old 840 × 284 / 736 × 501 buffer crops of
 // design/host-layer.md §5 (750 × 556 and 672 × 416 windows, the even-Z mono floor); the tube face
@@ -38,7 +41,7 @@ internal static class GeometryChecks
 
         Console.WriteLine();
         Console.WriteLine(_failures == 0
-            ? "geometry PASS — the §6.6 table, Standard 840 × 688 colour / 736 × 555 mono, integer zoom, centred crops"
+            ? "geometry PASS — the §6.6 table, default 752 × 674 colour / 672 × 521 mono (equal borders), integer zoom, centred crops"
             : $"geometry FAIL — {_failures} assertion(s)");
         return _failures == 0 ? 0 : 1;
     }
@@ -84,31 +87,36 @@ internal static class GeometryChecks
         Console.WriteLine();
     }
 
-    // ---- the default window: Standard -----------------------------------------------------------
+    // ---- the default window: Display centred, equal borders -----------------------------------
 
     static void TheWindows()
     {
-        Console.WriteLine("the default window — Standard: the standard raster including its borders");
+        Console.WriteLine("the default window — Display centred with equal borders (design/host-layer.md §5's fix the frame)");
 
         ScreenWindow colour = ScreenGeometry.For(FrameRaster.Colour, FrameMonitor.Colour, 1500, 1000);
         Check(colour.RowRepeat == 1 && colour.SourceColumns == 1024 && colour.SourceRows == 758,
             "colour source is the tube face — 1024 × 758 cells, no row repeat",
             $"repeat {colour.RowRepeat}, {colour.SourceColumns} × {colour.SourceRows} source");
 
-        Check(colour.WindowWidth == 840 && colour.WindowHeight == 688 && colour.WindowX == 56 && colour.WindowY == 58,
-            "colour window is 840 × 688 at (56, 58) — Standard rounded out to whole cells",
+        Check(colour.WindowWidth == 752 && colour.WindowHeight == 674 && colour.WindowX == 56 && colour.WindowY == 58,
+            "colour window is 752 × 674 at (56, 58) — Display (640 × 484.3 at 112, 152.6) grown by 56 columns and 94.5 rows of border a side",
             $"{colour.WindowWidth} × {colour.WindowHeight} at ({colour.WindowX}, {colour.WindowY})");
 
-        Check(colour.SourceX == 56 && colour.SourceY == 58 && colour.SourceWidth == 840 && colour.SourceHeight == 688,
-            "the page samples the Standard crop itself — source equals window at repeat 1",
+        Check(colour.SourceX == 56 && colour.SourceY == 58 && colour.SourceWidth == 752 && colour.SourceHeight == 674,
+            "the page samples that crop itself — source equals window at repeat 1",
             $"source ({colour.SourceX}, {colour.SourceY}) {colour.SourceWidth} × {colour.SourceHeight}");
 
         Check(colour.BorderX == 56 && colour.BorderY == 94,
-            "the borders shown are the smaller side of the crop around Display — 56 columns, 94 rows",
+            "the borders shown are equal both sides — 56 columns, 94 rows (the smaller border of Standard around Display)",
             $"{colour.BorderX} / {colour.BorderY}");
 
+        Check(colour.WindowX + (colour.WindowWidth / 2.0) == MonitorGeometry.Colour.Display.CenterX
+              && Math.Abs((colour.WindowY + (colour.WindowHeight / 2.0)) - MonitorGeometry.Colour.Display.CenterY) <= 0.6,
+            "colour window centre is Display's centre (x exactly, y within the half-cell of rounding)",
+            $"window centre ({colour.WindowX + (colour.WindowWidth / 2.0)}, {colour.WindowY + (colour.WindowHeight / 2.0)}) vs Display ({MonitorGeometry.Colour.Display.CenterX}, {MonitorGeometry.Colour.Display.CenterY})");
+
         Check(colour.Zoom == 1,
-            "in 1500 × 1000 the colour zoom is 1 — 2 × 688 does not fit",
+            "in 1500 × 1000 the colour zoom is 1 — 2 × 674 does not fit",
             $"{colour.DeviceWidth} × {colour.DeviceHeight} of {colour.AvailableWidth} × {colour.AvailableHeight}");
 
         ScreenWindow mono = ScreenGeometry.For(FrameRaster.Mono, FrameMonitor.Mono, 1400, 900);
@@ -116,13 +124,18 @@ internal static class GeometryChecks
             "SM124 source is the tube face — 896 × 555 cells, 1 tick a column",
             $"repeat {mono.RowRepeat}, {mono.SourceColumns} × {mono.SourceRows} source");
 
-        Check(mono.WindowWidth == 736 && mono.WindowHeight == 555 && mono.WindowX == 0 && mono.WindowY == 0,
-            "mono window is 736 × 555 at (0, 0) — Standard is the first 736 of the 896 columns",
+        Check(mono.WindowWidth == 672 && mono.WindowHeight == 521 && mono.WindowX == 0 && mono.WindowY == 34,
+            "mono window is 672 × 521 at (0, 34) — Display (640 × 443.2 at 16, 73.1) grown by 16 columns and 38.7 rows a side, clamped to the face",
             $"{mono.WindowWidth} × {mono.WindowHeight} at ({mono.WindowX}, {mono.WindowY})");
 
         Check(mono.BorderX == 16 && mono.BorderY == 39,
-            "the monochrome SM124 shows the smaller margin around Display — 16 columns left, 39 rows below",
+            "the monochrome SM124 shows the smaller margin around Display — 16 columns, 39 rows",
             $"{mono.BorderX} / {mono.BorderY}");
+
+        Check(mono.WindowX + (mono.WindowWidth / 2.0) == MonitorGeometry.Mono.Display.CenterX
+              && Math.Abs((mono.WindowY + (mono.WindowHeight / 2.0)) - MonitorGeometry.Mono.Display.CenterY) <= 0.6,
+            "mono window centre is Display's centre (x exactly, y within the half-cell of rounding)",
+            $"window centre ({mono.WindowX + (mono.WindowWidth / 2.0)}, {mono.WindowY + (mono.WindowHeight / 2.0)}) vs Display ({MonitorGeometry.Mono.Display.CenterX}, {MonitorGeometry.Mono.Display.CenterY})");
         Console.WriteLine();
     }
 

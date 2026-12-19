@@ -251,9 +251,17 @@ tube, 501 for mono — so the same crop works whatever the field's line count or
   is not at the face's centre (colour: centre (432, 394.7) against the face's (512, 379)). A host that
   centres the display places its viewport on `Display`'s centre, not the face's.
 - **The host chooses a crop** among the three: `Minimum` (no border — still large enough not to clip the
-  hardware's largest display), `Standard` (the default view), `Maximum` (the whole face). A host may also
+  hardware's largest display), `Standard`, `Maximum` (the whole face). A host may also
   grow the crop size between the three and keep its centre on `Display`, clamped to the face; the
   Emulator offers `MonitorGeometry.Crop(view)` and `CropCentred(w, h)` for that.
+- **The host's default window is the Display centred with equal borders** (owner's sitting 2026-12-19,
+  #412, #413): design/host-layer.md §5's "fix the frame" in face cells — the Display grown by the smaller
+  border `Standard` offers on each axis (`2 × border + the picture`), centred on `Display` and clamped
+  to the face. Colour: 56 columns and 94.5 rows of border a side → 752 × 673.3 cells; mono: 16 columns
+  and 38.7 rows → 672 × 520.6 cells. `Standard` itself is asymmetric (colour 56 columns left against
+  144 right, mono 16 against 80) and leaves the picture off-centre, which is what the sitting
+  reported; the three named crops stay as the table states them, and `ScreenGeometry.DefaultCrop` is
+  the equal-border default.
 - **Where it lives:** `TheST.Emulator/Host/MonitorGeometry.cs` (a static table keyed by the `Monitor`
   the machine was started with: the colour and the mono tube), consumed by `ScreenGeometry` and exposed
   in the `screen-geometry` seam projection; the host UI reads it instead of hardcoding numbers.

@@ -311,7 +311,7 @@ internal static class InputPostChecks
         }
 
         Check(host.Mode == FrameMode.Low && projections.Window.Zoom == 1,
-            "the booted machine is in low res at Z 1 — 1500 × 1000 of drawing area for the 840 × 688 standard window",
+            "the booted machine is in low res at Z 1 — 1500 × 1000 of drawing area for the 752 × 674 default window",
             $"mode {FrameModes.NameOf(host.Mode)}, Z {projections.Window.Zoom}");
 
         // The witness is the chip's own counter, because the scan is what spends the counts: `Move` queues
@@ -347,7 +347,7 @@ internal static class InputPostChecks
         // The same motion in a bigger drawing area: Z 2 makes an emulated pixel 4 × 4 host pixels.
         Send(session, new SeamText(SeamType.Hello, Id: 2, AudioRate: 48_000, Width: 1680, Height: 1376, Extensions: "permessage-deflate"));
         Check(projections.Window.Zoom == 2,
-            "a 1680 × 1376 area puts the 840 × 688 window at Z 2 — the same machine, drawn twice as large",
+            "a 1680 × 1376 area puts the 752 × 674 window at Z 2 — the same machine, drawn twice as large",
             $"Z {projections.Window.Zoom}, window {projections.Window.WindowWidth} × {projections.Window.WindowHeight}");
 
         before = machine.Controllers.CountsSpent;

@@ -8,10 +8,14 @@ namespace TheST.Emulator.Host;
 /// integer zoom, in the drawing area the page has.</para>
 ///
 /// <para><b>One teachable rule: the face is the tube's whole raster, and the host chooses how much of
-/// it to show.</b> The crop comes from the monitor geometry table (<see cref="MonitorGeometry"/>):
-/// <see cref="MonitorView.Standard"/> by default (the standard raster including its borders),
-/// <see cref="MonitorView.Minimum"/> for the no-border envelope, <see cref="MonitorView.Maximum"/>
-/// for the whole face; <see cref="SourceX"/>/<see cref="SourceY"/>/<see cref="SourceWidth"/>/
+/// it to show.</b> The default window is the Display rectangle <b>centred with equal borders</b> on
+/// each axis (design/host-layer.md §5's "fix the frame", in §6.6's face cells): the smaller border
+/// the Standard raster offers around Display on each axis, so the picture sits in the middle of the
+/// window and neither side carries the Standard crop's asymmetric extra (colour: 56 columns on one
+/// side against 144 on the other). <see cref="MonitorView.Minimum"/> (the no-border envelope),
+/// <see cref="MonitorView.Standard"/> (the standard raster, asymmetrically) and
+/// <see cref="MonitorView.Maximum"/> (the whole face) are the table's named crops;
+/// <see cref="SourceX"/>/<see cref="SourceY"/>/<see cref="SourceWidth"/>/
 /// <see cref="SourceHeight"/> are that crop in face cells and the zoom is the largest integer both
 /// axes fit at, so no cell is ever resampled.</para>
 /// </summary>
@@ -93,10 +97,25 @@ public static class ScreenGeometry
     public static double FramePeriodMs(FrameMonitor monitor) =>
         FramePeriodMs(RasterOf(monitor));
 
-    /// <summary>The window for the tube <paramref name="monitor"/> at the default view (Standard).</summary>
+    /// <summary>The default window: the Display rectangle centred with equal borders on each axis.</summary>
     public static ScreenWindow For(
         FrameRaster raster, FrameMonitor monitor, int availableWidth, int availableHeight) =>
-        For(raster, monitor, availableWidth, availableHeight, MonitorView.Standard);
+        For(raster, monitor, availableWidth, availableHeight, DefaultCrop(MonitorGeometry.Of(monitor)));
+
+    /// <summary>
+    /// <para><b>The host's default crop: §5's "fix the frame" in §6.6's face cells.</b> The Display
+    /// window centred on its own centre, grown by the smaller border the Standard raster offers on
+    /// each axis (<c>2 × that border + the picture</c>), clamped to the face. Colour: 56 columns and
+    /// 94.5 rows of border each side → 752 × 673.3 cells; mono: 16 columns and 38.7 rows → 672 ×
+    /// 520.6. Every border shown is equal, so the picture is centred — the Standard crop is not
+    /// (colour 56 columns left against 144 right, mono 16 against 80).</para>
+    /// </summary>
+    public static FaceRect DefaultCrop(MonitorGeometryTable table)
+    {
+        double borderX = Math.Max(0.0, Math.Min(table.Display.X - table.Standard.X, table.Standard.Right - table.Display.Right));
+        double borderY = Math.Max(0.0, Math.Min(table.Display.Y - table.Standard.Y, table.Standard.Bottom - table.Display.Bottom));
+        return table.CropCentred(table.Display.Width + (2.0 * borderX), table.Display.Height + (2.0 * borderY));
+    }
 
     /// <summary>The window for the tube <paramref name="monitor"/> at a chosen border crop.</summary>
     public static ScreenWindow For(
