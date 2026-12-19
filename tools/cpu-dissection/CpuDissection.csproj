@@ -54,6 +54,11 @@
          CPU's sources must carry the file too, or it prices a core that does not compile (the interface
          row's "the generated variants do not build"). -->
     <Compile Include="../../src/TheST.Machine/CpuActivity.cs" Link="Linked/CpuActivity.cs" />
+    <!-- #427 made the CPU implement ICpuView (and the bus grant IBusView, the logs IWireLog); the
+         view contracts name no chip type live in CoreView.cs so the bench links them without the
+         chip views (ChipView.cs's video/disk/controllers views name Chips types, and
+         MachineView.cs carries ChipRuns). #436: the generated variants did not build. -->
+    <Compile Include="../../src/TheST.Machine/CoreView.cs" Link="Linked/CoreView.cs" />
     <!-- variants A and B: the CPU, unmodified. The core is six partial files of one class (#78 split
          it into the die's blocks), so the glob is the link: a file added to the block list is a file
          the bench compiles, and a bench that links a subset prices another core. -->
