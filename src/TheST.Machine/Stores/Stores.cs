@@ -39,22 +39,65 @@ public sealed class Ram
     // what makes MachineBytes exact and zero-copy instead of a byte swap on every read.
     private readonly byte[] _bytes = new byte[Banks * Rows * Columns * 2];
 
+    // ---- the cell's one previous version (#426, design/analysis-toolchain.md §3.3) ------------
+    // Four parallel arrays (SoA), 18 bytes a byte cell: the value stays in _bytes so MachineBytes
+    // is still the zero-copy span; the other three are the instant the cell was set, the value it
+    // held before, and the instant that value was set. -1 = never written (so a cell written at
+    // instant 0 differs from one never touched). The instant is the caller's — the SCU passes the
+    // slot's own instant — and the store keeps no clock of its own.
+    private readonly long[] _setAt;
+    private readonly byte[] _prev = new byte[Banks * Rows * Columns * 2];
+    private readonly long[] _prevSetAt;
+
+    public Ram()
+    {
+        _setAt = new long[Banks * Rows * Columns * 2];
+        _prevSetAt = new long[Banks * Rows * Columns * 2];
+        Array.Fill(_setAt, -1L);
+        Array.Fill(_prevSetAt, -1L);
+    }
+
     // ---- the pins: one call in, one value out ------------------------------------------
     public ushort Read(int bank, int row, int column)                       // CASnH + CASnL, WE high
         => (ushort)((_bytes[Index(bank, row, column)] << 8) | _bytes[Index(bank, row, column) + 1]);
 
-    public void Write(int bank, int row, int column, ushort word)           // both lanes, WE low
+    public void Write(int bank, int row, int column, ushort word, long at)  // both lanes, WE low, stamped
     {
-        var i = Index(bank, row, column);
-        _bytes[i] = (byte)(word >> 8);
-        _bytes[i + 1] = (byte)word;
+        int i = Index(bank, row, column);
+        Stamp(i, (byte)(word >> 8), at);
+        Stamp(i + 1, (byte)word, at);
     }
 
     public byte ReadByte(int bank, int row, int column, Lane lane)          // one CAS strobe
         => _bytes[Index(bank, row, column) + (int)lane];
 
-    public void WriteByte(int bank, int row, int column, Lane lane, byte value)
-        => _bytes[Index(bank, row, column) + (int)lane] = value;
+    public void WriteByte(int bank, int row, int column, Lane lane, byte value, long at)
+    {
+        int i = Index(bank, row, column) + (int)lane;
+        Stamp(i, value, at);
+    }
+
+    /// <summary>
+    /// One cell's write: the old pair moves into Previous/PreviousSetAt and the new value is stamped
+    /// with <paramref name="at"/>. A same-value write still stamps — the ruling stores the machine
+    /// time the cell was <i>set</i> (T8).
+    /// </summary>
+    void Stamp(int i, byte value, long at)
+    {
+        _prev[i] = _bytes[i];
+        _prevSetAt[i] = _setAt[i];
+        _bytes[i] = value;
+        _setAt[i] = at;
+    }
+
+    /// <summary>The instant the cell was last written, or -1 when it never was.</summary>
+    public long SetAt(int bank, int row, int column, Lane lane) => _setAt[Index(bank, row, column) + (int)lane];
+
+    /// <summary>The byte the cell held before its last write.</summary>
+    public byte Previous(int bank, int row, int column, Lane lane) => _prev[Index(bank, row, column) + (int)lane];
+
+    /// <summary>The instant <see cref="Previous"/> was written, or -1 when the cell was never written before.</summary>
+    public long PreviousSetAt(int bank, int row, int column, Lane lane) => _prevSetAt[Index(bank, row, column) + (int)lane];
 
     // The store's half of refresh: the row the controller's counter names. One row address
     // strobed on both RAS lines, so both banks are refreshed by the same call. The 7.8 us

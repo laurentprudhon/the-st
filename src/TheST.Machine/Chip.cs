@@ -24,6 +24,9 @@ public abstract class Chip
         WakeToken = 1;
     }
 
+    /// <summary>The chip's slot in <see cref="Engine.Chips"/> — set once by <see cref="Engine.Add"/>.</summary>
+    internal int EngineIndex { get; set; } = -1;
+
     internal Engine Engine { get; }
 
     /// <summary>The chip's identity in the record stream. One driver per wire in the catalogue.</summary>

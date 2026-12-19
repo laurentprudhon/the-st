@@ -63,7 +63,7 @@ namespace TheST.Machine.Chips;
 /// drop — no internal position is kept; the status family answers the stored parameters).
 /// </para>
 /// </summary>
-public sealed class Controllers : Chip, IAciaSignals
+public sealed partial class Controllers : Chip, IAciaSignals, IControllersView
 {
     // =========================================================================================
     // The link's arithmetic. Every constant is derived, never measured: ten bits a character,

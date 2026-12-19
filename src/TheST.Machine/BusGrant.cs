@@ -35,7 +35,7 @@ namespace TheST.Machine;
 /// The grant chain's nets: <c>BR</c> and <c>BGACK</c> wired-OR with two drivers each, <c>BG</c> point
 /// to point. One instance per machine, held by <see cref="Machine.Grant"/>.
 /// </summary>
-public sealed class BusGrant
+public sealed class BusGrant : IBusView
 {
     /// <summary>The conflict lane of a wired-OR record's value (ADR 0007: reported, not arbitrated).</summary>
     public const ushort ConflictLane = 0x8000;
@@ -222,4 +222,15 @@ public sealed class BusGrant
 
     /// <summary>`BGACK` — wired-OR and exclusive: the Blitter's own acknowledge, or the System Control Unit's.</summary>
     public WiredOr Bgack { get; }
+
+    // ---- IBusView: the grant chain as the debugger reads it (live, no copy) ------------------------
+
+    bool IBusView.Br => Br.Level;
+    bool IBusView.Bg => Bg.Level;
+    bool IBusView.Bgack => Bgack.Level;
+    bool IBusView.ScuRequests => Br.AssertedBy(Machine.ScuId);
+    bool IBusView.BlitterRequests => Br.AssertedBy(Machine.BlitterId);
+    bool IBusView.ScuAcknowledges => Bgack.AssertedBy(Machine.ScuId);
+    bool IBusView.BlitterAcknowledges => Bgack.AssertedBy(Machine.BlitterId);
+    long IBusView.Conflicts => Br.Conflicts + Bgack.Conflicts;
 }

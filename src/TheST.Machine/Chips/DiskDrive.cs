@@ -110,7 +110,7 @@ public readonly record struct DriveView(
 /// measurement — A8, not a rule this model invents.
 /// </para>
 /// </summary>
-public sealed class DiskDrive : IDiskDrive
+public sealed partial class DiskDrive : IDiskDrive, IDriveView
 {
     /// <summary>Rated speed within 480 ms of <c>MOTOR ON</c> (TEAC §8.3.2).</summary>
     public const long SpinToSpeedTicks = 15_360_000;

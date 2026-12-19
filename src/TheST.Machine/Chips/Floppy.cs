@@ -71,7 +71,7 @@ namespace TheST.Machine.Chips;
 /// (<see cref="IDiskDrive"/>) and the harness owns the double.
 /// </para>
 /// </summary>
-public sealed class Floppy : Chip
+public sealed partial class Floppy : Chip, IFloppyView
 {
     /// <summary>One byte at 250 kbit/s: 32 µs on the 32 MHz grid (<c>design/disk-path.md</c> §3).</summary>
     public const long ByteTicks = 1_024;

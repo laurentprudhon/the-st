@@ -53,7 +53,7 @@ public enum VideoMode
 /// advances the pixel clock to its own instant, so the latches are always read at the pixel's tick
 /// and no journal or held chunk is needed.
 /// </summary>
-public sealed class Video : Chip
+public sealed partial class Video : Chip, IVideoView
 {
     /// <summary>The SM124's two pixel values: paper white and black, 0RGB, palette bypassed.</summary>
     public const ushort MonoWhite = 0x0FFF;

@@ -33,7 +33,7 @@ namespace TheST.Machine.Chips;
 /// run wakes only where the level can cross (a full FIFO's next drain, or the next refill).
 /// </para>
 /// </summary>
-public sealed class Sound : Chip
+public sealed partial class Sound : Chip, ISoundView
 {
     /// <summary>The register array: sixteen bytes, <c>R0</c>–<c>R15</c>.</summary>
     public const int RegisterCount = 16;

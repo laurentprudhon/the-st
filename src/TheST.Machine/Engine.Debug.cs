@@ -319,7 +319,7 @@ public sealed partial class Engine
             // would be dropped, so this is only legal when every entry is an ApplyWrite.
             foreach ((Entry entry, _) in _queue.UnorderedItems)
             {
-                if (entry is Resume)
+                if (entry is QueuedResume)
                 {
                     throw Fail(2, $"at {instant}: a queued resume belongs to no suspended chip");
                 }
@@ -340,7 +340,7 @@ public sealed partial class Engine
         {
             switch (entry)
             {
-                case Resume resume when resume.Token == resume.Chip.WakeToken:
+                case QueuedResume resume when resume.Token == resume.Chip.WakeToken:
                     recounted[resume.Chip] = recounted.GetValueOrDefault(resume.Chip) + 1;
                     break;
 

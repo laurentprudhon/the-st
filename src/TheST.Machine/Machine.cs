@@ -10,7 +10,7 @@ namespace TheST.Machine;
 /// Blitter, which since #164 has a register file, an operation loop and a window of its own behind
 /// the pads: `$FF8A00–$FF8A3F` still faults until the decode flip (#165).
 /// </summary>
-public sealed class Machine
+public sealed class Machine : MachineView
 {
     /// <summary>The tube the host plugged in: the start-up input <see cref="Monitor"/> describes.</summary>
     public Monitor Monitor { get; }
@@ -101,7 +101,40 @@ public sealed class Machine
                                             // among the chips' dates keep the order they had
         Engine.Add(ResetNetwork);           // #239: no coroutine and no date — the host's verb owns the
                                             // hold's timing, so this part is never among the ties
+
+        // #426: the machine is its own debugger view — the ENGINE holds the reference typed as
+        // MachineView, and passes it by reference to each BreakCondition.
+        Engine.AttachView(this);
     }
+
+    /// <summary>
+    /// The machine as the debugger sees it — the live machine typed as the <see cref="MachineView"/>
+    /// interface: no copy, no separate object, always in sync.
+    /// </summary>
+    public MachineView View => this;
+
+    // ---- MachineView: the read-only surface, explicit so the public machine surface stays what it is ----
+
+    long MachineView.Instant => Engine.MachineTime;
+
+    ChipRuns MachineView.Runs => Engine.Runs;
+
+    ICpuView MachineView.Cpu => Cpu;
+    IScuView MachineView.Scu => SystemControlUnit;
+    IVideoView MachineView.Video => Video;
+    ITimersView MachineView.Timers => Timers;
+    ISoundView MachineView.Sound => Sound;
+    IDiskView MachineView.Disk => Disk;
+    IControllersView MachineView.Controllers => Controllers;
+    IBlitterView MachineView.Blitter => Blitter;
+
+    IBusView MachineView.Bus => Grant;
+
+    IMemoryView MachineView.Memory => SystemControlUnit;
+
+    ushort MachineView.Wire(Channel channel) => Engine.Log(channel).ValueAt(Engine.MachineTime);
+
+    IWireLog MachineView.Log(Channel channel) => Engine.Log(channel);
 
     public Engine Engine { get; }
     public Ram Ram { get; }
