@@ -451,6 +451,18 @@ else
     bad "machine-api — see $stampdir/check-machine-api.log"
 fi
 
+# ---- the debugger's views (#427) -------------------------------------------------------------
+# The five live views over the machine view, the sector-read ledger captured at each read's
+# boundary and the loading-phase map: a literal fixture disk booted to the desktop, its boot
+# sector's two Read Sector commands matched by the ledger's sectors and DMA addresses, the base
+# page read back at its breakpoint, and TOS's own input probes and vector installs.
+step "debugger — the views and the sector ledger (#427)"
+if harness Debug check-debugger | tee "$stampdir/check-debugger.log"; then
+    ok "debugger: $(grep -c '^  ok  ' "$stampdir/check-debugger.log") assertions"
+else
+    bad "debugger — see $stampdir/check-debugger.log"
+fi
+
 # ---- the address select (#134) ---------------------------------------------------------------
 # The multiplexed address is one decode over four select terms (sheet 23's printed table) and ten
 # 4:1 muxes (sheet 25); the refresh cycle is CAS-less because the bank select drops it, not because

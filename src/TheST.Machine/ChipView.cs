@@ -212,6 +212,12 @@ public interface IFloppyView
 public interface IDriveView
 {
     Chips.DriveSnapshot Snapshot(long now);
+
+    /// <summary>The drive's snapshot, track under the head and media descriptor as one value.</summary>
+    Chips.DriveView View(long now);
+
+    /// <summary>The track map of <paramref name="track"/>/<paramref name="side"/> on the mounted medium, or null.</summary>
+    Chips.TrackMap? Track(int track, int side);
 }
 
 /// <summary>The ACIA's control, receive/transmit state and IRQ level (live).</summary>

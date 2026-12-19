@@ -14,7 +14,7 @@ namespace TheST.Machine;
 /// chip with a counter also subscribe to a wire.
 /// </para>
 /// </summary>
-public abstract class Chip
+public abstract partial class Chip
 {
     protected Chip(Engine engine, int id, string name)
     {
@@ -23,9 +23,6 @@ public abstract class Chip
         Name = name;
         WakeToken = 1;
     }
-
-    /// <summary>The chip's slot in <see cref="Engine.Chips"/> — set once by <see cref="Engine.Add"/>.</summary>
-    internal int EngineIndex { get; set; } = -1;
 
     internal Engine Engine { get; }
 
