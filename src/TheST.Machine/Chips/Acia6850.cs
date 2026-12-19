@@ -77,7 +77,7 @@ public interface IAciaSignals
 /// carried by the caller's own records — the MFP anchors every port level change it applies.
 /// </para>
 /// </summary>
-public sealed class Acia6850 : Chip
+public sealed partial class Acia6850 : Chip, IAciaView
 {
     // ---- the status register's bits (datasheet; hatari/src/acia.c:159-166) -------------------
     public const byte Rdrf = 0x01;

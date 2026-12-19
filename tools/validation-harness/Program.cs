@@ -99,6 +99,17 @@ internal static class Program
             case "check-stores":
                 return StoreChecks.Run();
 
+            case "check-mem-history":
+                return MemHistoryChecks.Run();
+
+            case "check-machine-api":
+#if DEBUG
+                return MachineApiChecks.Run();
+#else
+                Console.Error.WriteLine("check-machine-api: the check compares the Debug digest fold — Debug only (the digest is compiled out of Release, ADR 0008 §6)");
+                return 1;
+#endif
+
             case "check-window":
                 return WindowChecks.Run();
 
@@ -460,6 +471,11 @@ internal static class Program
                                                  a line's clocks, the full-screen timetable, the
                                                  interrupt's level and the handshake's six records
               check-stores                       Ram / Rom: the pins, machine byte order, lane isolation
+              check-mem-history                  #426: RAM's one-previous-value history — SetAt, Previous,
+                                                 PreviousSetAt, lane isolation, same-value stamp, Refresh
+              check-machine-api                  #426: the machine pauses on a condition and shows — the
+                                                 pause machinery, the live MachineView interfaces, every
+                                                 Breaks factory (Debug only: reads the digest fold)
               check-window                       G7: a ring answers inside its window, and nothing outside
               check-fdc                          #121: the WD1772 — registers, Type I, the read path
               check-stx                          #342/#343/#344: STX descriptor fidelity at the FDC —

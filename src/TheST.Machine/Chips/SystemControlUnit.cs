@@ -11,7 +11,7 @@ namespace TheST.Machine.Chips;
 /// window) and the bus (the CPU's assertion, a subscription). That is what the engine's several-wakes
 /// rule exists for: a chip whose timeline is its own must still answer whoever writes to it.
 /// </summary>
-public sealed partial class SystemControlUnit : Chip
+public sealed partial class SystemControlUnit : Chip, IScuView, IMemoryView
 {
     // ---- the slot grid (design/system-control-unit.md §3) -----------------------------------
     /// <summary>One bus cycle: 16 ticks (500 ns) — one internal slot, then one external slot.</summary>
@@ -834,7 +834,7 @@ public sealed partial class SystemControlUnit : Chip
                 return;
             }
 
-            AccessRam(physical, size, isWrite, lane, writeValue, ref data);
+            AccessRam(physical, size, isWrite, lane, writeValue, ref data, instant);
             return;
         }
 
@@ -885,7 +885,7 @@ public sealed partial class SystemControlUnit : Chip
     };
 
     /// <summary>The physical byte a logical address reaches, or -1 if the MMU does not decode it.</summary>
-    int TranslateRam(uint address)
+    internal int TranslateRam(uint address)
     {
         // the MMU decodes the 4 MB below the I/O page and nothing above it
         if (address >= 0x400000) return -1;
@@ -903,24 +903,33 @@ public sealed partial class SystemControlUnit : Chip
         return (int)(address & (2 * RamBankBytes - 1));
     }
 
-    void AccessRam(int physical, int size, bool isWrite, int lane, ushort writeValue, ref ushort data)
+    /// <summary>One physical byte's DRAM cell: RAS0/RAS1 pick the bank, then the word's 18 remaining bits
+    /// are 9 row bits (latched on RAS) and 9 column bits (latched on CAS). Shared by the bus access and
+    /// the debugger's memory view (#426) so the mapping exists once.</summary>
+    internal RamCell CellOf(int physical)
     {
-        // RAS0/RAS1 pick the bank, then the word's 18 remaining bits are 9 row bits (latched on RAS)
-        // and 9 column bits (latched on CAS). Splitting them one bit off makes bit 9 belong to both,
-        // and then a 512 KB bank wraps every 256 KB — which reads as "the RAM is half its size".
+        // Splitting one bit off makes bit 9 belong to both, and then a 512 KB bank wraps every 256 KB —
+        // which reads as "the RAM is half its size".
         int bank = physical >> 19;
         int word = (physical >> 1) & 0x3FFFF;
-        int row = (word >> 9) & 0x1FF;
-        int column = word & 0x1FF;
+        return new RamCell(bank, (word >> 9) & 0x1FF, word & 0x1FF);
+    }
+
+    void AccessRam(int physical, int size, bool isWrite, int lane, ushort writeValue, ref ushort data, long instant)
+    {
+        RamCell cell = CellOf(physical);
+        int bank = cell.Bank;
+        int row = cell.Row;
+        int column = cell.Column;
 
         if (size == 0)
         {
-            if (isWrite) _ram.WriteByte(bank, row, column, (Lane)lane, (byte)writeValue);
+            if (isWrite) _ram.WriteByte(bank, row, column, (Lane)lane, (byte)writeValue, instant);
             else data = _ram.ReadByte(bank, row, column, (Lane)lane);
             return;
         }
 
-        if (isWrite) _ram.Write(bank, row, column, writeValue);
+        if (isWrite) _ram.Write(bank, row, column, writeValue, instant);
         else data = _ram.Read(bank, row, column);
     }
 
@@ -1100,7 +1109,7 @@ public sealed partial class SystemControlUnit : Chip
                 ushort word = 0;
                 if (physical >= 0)
                 {
-                    AccessRam(physical, 1, false, 0, 0, ref word);
+                    AccessRam(physical, 1, false, 0, 0, ref word, instant);
                 }
 
                 fifo[first] = (byte)(word >> 8);
@@ -1112,7 +1121,7 @@ public sealed partial class SystemControlUnit : Chip
                 ushort word = (ushort)((fifo[first] << 8) | fifo[first + 1]);
                 if (physical >= 0)
                 {
-                    AccessRam(physical, 1, true, 0, word, ref word);
+                    AccessRam(physical, 1, true, 0, word, ref word, instant);
                 }
             }
         }

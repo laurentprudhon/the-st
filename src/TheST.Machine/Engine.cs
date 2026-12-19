@@ -34,6 +34,16 @@ public sealed partial class Engine
 
     readonly List<Chip> _chips = [];
 
+    // Per-chip resume counters (#426, design/analysis-toolchain.md §3.1): one slot per Engine.Chips
+    // index, incremented once per chip resume that actually runs. Handed out as a readonly struct over
+    // this array, so the batch boundary allocates nothing. Chips are added during the Machine's
+    // construction, so the array is grown there and never touched in the loop.
+    long[] _runs = [];
+
+    // The machine's one view for the debugger (#426, §3.2): created once with the Machine, held here
+    // and passed by reference to each condition. The Engine never constructs or copies one.
+    MachineView? _view;
+
     // Two counters, one consumer each — #39's ruling. `_arrival` numbers queue entries and is read
     // by nothing but `Key.CompareTo`, the same-instant tie-break (ADR 0007: "the emitter sequence,
     // assigned at insertion"). `_recordSeq` numbers records and is read by the subscription
@@ -107,7 +117,15 @@ public sealed partial class Engine
         }
     }
 
-    public void Add(Chip chip) => _chips.Add(chip);
+    public void Add(Chip chip)
+    {
+        chip.EngineIndex = _chips.Count;
+        _chips.Add(chip);
+        if (_runs.Length < _chips.Count)
+        {
+            Array.Resize(ref _runs, Math.Max(_chips.Count, _runs.Length * 2));
+        }
+    }
 
     /// <summary>The append-only log of a wire or of a chip's internal register. Created on first use.</summary>
     [System.Runtime.CompilerServices.MethodImpl(System.Runtime.CompilerServices.MethodImplOptions.AggressiveInlining)]
@@ -154,6 +172,55 @@ public sealed partial class Engine
     /// <summary>The windows the machine runs on, for <c>run.state</c>.</summary>
     public static string WindowSummary() => $"default {ValueLog.DefaultCapacity}";
 
+    // ---- the pause machinery (#426, design/analysis-toolchain.md §3.1) ----------------------
+
+    /// <summary>
+    /// The condition evaluated at each batch boundary, or null when none is set (one null test per
+    /// instant). Cleared by the run whose evaluation returns true: a condition is a one-shot
+    /// breakpoint, assigned again to re-arm (use <see cref="RunUntil"/> for the one-line form).
+    /// </summary>
+    public BreakCondition? BreakWhen { get; set; }
+
+    /// <summary>
+    /// True between a condition firing and the caller's <see cref="Resume"/>: a paused machine does
+    /// not advance — <see cref="Run"/> returns at once, drains nothing, writes no record, and
+    /// <see cref="MachineTime"/> does not move. This is the condition's pause, distinct from the
+    /// host loop's own pause (<c>MachineHost.IsPaused</c>).
+    /// </summary>
+    public bool Paused { get; private set; }
+
+    /// <summary>The one way out of a pause (the caller un-pauses explicitly).</summary>
+    public void Resume() => Paused = false;
+
+    /// <summary>The machine's one view for the debugger — created once with the Machine.</summary>
+    public MachineView View => _view
+        ?? throw new InvalidOperationException("this engine has no view — build the Machine, not a bare Engine");
+
+    internal void AttachView(MachineView view) => _view = view;
+
+    /// <summary>The per-chip resume counters as a value: no allocation, one read per slot.</summary>
+    internal ChipRuns Runs => new(_runs, _chips, _chips.Count);
+
+    /// <summary>
+    /// Installs <paramref name="condition"/>, runs to <paramref name="endInstant"/> (the whole
+    /// machine's future by default) and answers whether the condition fired (the machine is now
+    /// paused — inspect <see cref="View"/>, then call <see cref="Resume"/>). A condition that did
+    /// not fire is removed, leaving <see cref="BreakWhen"/> as it was before the call.
+    /// </summary>
+    public bool RunUntil(BreakCondition condition, long endInstant = long.MaxValue)
+    {
+        ArgumentNullException.ThrowIfNull(condition);
+        BreakCondition? previous = BreakWhen;
+        BreakWhen = condition;
+        Run(endInstant);
+        if (ReferenceEquals(BreakWhen, condition))
+        {
+            BreakWhen = previous;
+        }
+
+        return Paused;
+    }
+
     /// <summary>
     /// Grows a channel table so that <paramref name="id"/> is addressable. Runs at most a handful of
     /// times in a run — the catalogue's ids are assigned once, at load, and never renumbered.
@@ -174,11 +241,18 @@ public sealed partial class Engine
     /// Drains every entry stamped at or before <paramref name="endInstant"/>, one batch per instant. The
     /// loop is resumable: the host may call it once per frame and do whatever it likes in between
     /// (that is G2's injection point, and it may never touch an instant, a record or <c>seq</c>).
+    /// Answers the instant it stopped at (<see cref="MachineTime"/>): when a condition paused the
+    /// machine that is the firing batch's instant, otherwise the instant the run reached.
     /// </summary>
-    public void Run(long endInstant)
+    public long Run(long endInstant)
     {
         while (true)
         {
+            if (Paused)
+            {
+                return MachineTime;                       // a paused machine does not advance
+            }
+
             // The next instant is the queue's head *or* the smallest date a chip holds (#40): a fire is
             // still a queue entry, because a writer chooses its instant, but a chip's own date is not.
             //
@@ -217,7 +291,19 @@ public sealed partial class Engine
 
             AfterBatch(t);
 #endif
+
+            // #426: the condition sees a clean boundary — the batch at t is fully drained and the next
+            // instant has not begun. One null test when none is set; nothing is allocated here (the
+            // view is the machine's one object, ChipRuns is a struct over _runs).
+            if (BreakWhen is { } condition && condition(t, new ChipRuns(_runs, _chips, _chips.Count), _view!))
+            {
+                BreakWhen = null;                         // one-shot: the run that fired it clears it
+                Paused = true;
+                return t;
+            }
         }
+
+        return MachineTime;
     }
 
     /// <summary>
@@ -453,8 +539,20 @@ public sealed partial class Engine
         chip.Clock = t;
         WakeDispatch(chip, WakeReason.AtDate);
         BeforeResume(chip);
+        CountRun(chip);
         continuation.MoveNext();
         AfterResume(chip);
+    }
+
+    /// <summary>A chip resume that actually runs (#426): the per-chip counter moves once.</summary>
+    [System.Runtime.CompilerServices.MethodImpl(System.Runtime.CompilerServices.MethodImplOptions.AggressiveInlining)]
+    void CountRun(Chip chip)
+    {
+        int index = chip.EngineIndex;
+        if (index >= 0)
+        {
+            _runs[index]++;
+        }
     }
 
     /// <summary>Ticks spent draining batches and in the debug instruments — reported.</summary>
@@ -746,6 +844,7 @@ public sealed partial class Engine
         WakeDispatch(chip, reason);
 #endif
         BeforeResume(chip);
+        CountRun(chip);
         cont.MoveNext();
         AfterResume(chip);
     }
@@ -763,7 +862,7 @@ public sealed partial class Engine
         _immTail = _immCount;
     }
 
-    Resume? _freeResume;
+    QueuedResume? _freeResume;
 
     void EnqueueResume(Chip chip, ISimContinuation continuation, long instant, long token, WakeReason reason)
     {
@@ -787,7 +886,7 @@ public sealed partial class Engine
             return;
         }
 
-        Resume? r = _freeResume;
+        QueuedResume? r = _freeResume;
         if (r is not null)
         {
             _freeResume = r.NextFree;
@@ -796,13 +895,13 @@ public sealed partial class Engine
         }
         else
         {
-            r = new Resume(chip, continuation, instant, token, reason);
+            r = new QueuedResume(chip, continuation, instant, token, reason);
         }
 
         _queue.Enqueue(r, new Key(instant, _arrival++));
     }
 
-    void ReturnResume(Resume resume)
+    void ReturnResume(QueuedResume resume)
     {
         resume.ClearRefs();
         resume.NextFree = _freeResume;
@@ -815,7 +914,7 @@ public sealed partial class Engine
 
         switch (entry)
         {
-            case Resume resume:
+            case QueuedResume resume:
                 Chip chip = resume.Chip;
                 ISimContinuation cont = resume.Continuation;
                 long token = resume.Token;
@@ -842,6 +941,7 @@ public sealed partial class Engine
                 WakeDispatch(chip, reason);
 #endif
                 BeforeResume(chip);
+                CountRun(chip);
                 cont.MoveNext();
                 AfterResume(chip);
                 break;
@@ -1009,17 +1109,17 @@ public sealed partial class Engine
         public long Instant { get; protected set; } = instant;
     }
 
-    sealed class Resume : Entry
+    sealed class QueuedResume : Entry
     {
         public Chip Chip;
         public ISimContinuation Continuation;
         public long Token;
-        public Resume? NextFree;
+        public QueuedResume? NextFree;
 #if DEBUG
         /// <summary>Why this resume fires — the witness's one fact the chip cannot observe (#132).</summary>
         public WakeReason Reason;
 #endif
-        public Resume(Chip chip, ISimContinuation continuation, long instant, long token, WakeReason reason) : base(instant)
+        public QueuedResume(Chip chip, ISimContinuation continuation, long instant, long token, WakeReason reason) : base(instant)
         {
             Chip = chip;
             Continuation = continuation;

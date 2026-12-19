@@ -51,7 +51,7 @@ namespace TheST.Machine.Chips;
 /// (§3.3's "the byte handshake is the part's, the bus request is the level").
 /// </para>
 /// </summary>
-public sealed class Disk : Chip, IFdcSignals
+public sealed partial class Disk : Chip, IFdcSignals, IDiskView
 {
     // ---- the part's constants ---------------------------------------------------------------
     public const int BlockBytes = 16;
