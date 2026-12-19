@@ -226,6 +226,86 @@ mechanism (one driver, a 256-record ring); the design adds no fourth kind of his
 bound is the ruling's: a longer trace is taken by the caller's own loop — run a chip 256 steps, capture,
 resume (§3.4's `ChipRuns` and `ChipStep` are exactly that loop).
 
+**As landed (2026-12-19, ticket #426) — the interfaces and the coverage audit.** The owner's
+correction of this session: *"the machine, all the chips, signals and buses each implement a public
+interface aimed for the debugger, exposing only what it needs; the debugger receives a reference to the
+machine object, but typed as this interface. the machine interface only exposes the chips interfaces,
+and so on."* So there is no separate view object and no `Sample(now)` record structs:
+
+- **`MachineView` is a public interface implemented by `Machine` itself** (`MachineView.cs`). Its members
+  return the parts' own interfaces: `ICpuView Cpu`, `IScuView Scu`, `IVideoView Video`, `ITimersView
+  Timers`, `ISoundView Sound`, `IDiskView Disk` (which exposes `IFloppyView Fdc`, `IDriveView Drive0/1`),
+  `IControllersView Controllers` (which exposes `IAciaView Keyboard/Midi`), `IBlitterView Blitter`,
+  `IBusView Bus`, `IMemoryView Memory`, plus `Instant`, `ChipRuns Runs`, `ushort Wire(Channel)` and
+  `IWireLog Log(Channel)`. `Machine.View` returns `this` typed as `MachineView`.
+- **Each part implements its own interface over its live state** (`ChipView.cs` for the interfaces and
+  `*.View.cs` beside each chip for the explicit members): a read is the chip's own field or property at
+  that instant — no copy, no snapshot, always in sync, allocation-free. `ValueLog` implements `IWireLog`
+  (its ring read-only), `SystemControlUnit` implements `IMemoryView` (its own `TranslateRam` mapping),
+  `BusGrant` implements `IBusView` (the three nets and who pulls them).
+- **`Engine`**: `BreakCondition? BreakWhen` (cleared by the run whose evaluation returns true), `bool
+  Paused`, `void Resume()`, `long Run(long)` (returns the instant it stopped at; while `Paused` returns
+  at once), and the convenience `bool RunUntil(BreakCondition, long endInstant = long.MaxValue)`.
+  `BreakCondition` keeps its three arguments: `(long instant, in ChipRuns runs, MachineView view)`.
+  `Breaks` keeps the catalogue: `AtTime`, `ChipStep(Machine, Chip|int)`, `ChipRuns(Machine, Chip|int,
+  long)`, `Instructions(Machine, long)`, `AtPc(uint)`, `MemoryChanges(Machine, uint, int = 1)`,
+  `Record(Machine, Channel, Func<Record,bool>? = null)`, `Any`, `All`.
+- **Witness**: `check-machine-api` (Debug: compares `DigestWords` of a paused-and-resumed run against the
+  plain run word for word; counters on a driven fixture; every factory at its instant; live-interface
+  equality against the chips; no setters) and `check-mem-history` (RAM's four arrays).
+
+| part / field (the interface's own members) | history as landed |
+|---|---|
+| **CPU** `D0`–`D7`, `A0`–`A7`, `USP`/`SSP`, `PC`, `SR` | **no history — channel added**: `Channels.CpuRegisters` (slot 0x47) |
+| CPU `Ird`/`Ir`/`Irc`, `IrcValid` | **no history — channel added**: `Channels.CpuPrefetch` (0x48); fetched words visible on wire `bus` |
+| CPU `Instructions`, `Stopped`, `Halted` | derived (emulator counter / latches, `SR` reflects STOP); home channel 0x47/0x48 — counters, no record today |
+| CPU `Cycle` | wire `bus` + wire `answer` |
+| **SCU** `Line`, `LineStart` | channel: SCU slot 0 `line` (`Anchor` at each line start) |
+| SCU `Group` | wire `group` |
+| SCU `De` / `Blank` | wire `DE` / wire `BLANK` |
+| SCU `Vbl` / `Hbl` / `ResolvedLevel` | wires `VSYNC`/`HSYNC`/`IPL` |
+| SCU `MemConfig`, `RomAtZero`, register file `_regs` | wire `bus` (the long write at `$FF8001` etc.); **no dedicated log — channel added**: `Channels.ScuRegisters` (0x53) |
+| SCU refresh row | channel: SCU slot 1 `refresh` |
+| SCU RAM cells (`IMemoryView`) | **memory**: the per-cell history of §3.3 |
+| **Video** `Mode`, `PlaneLatch`, `Stopped`, `Prefetch`, `PixelOffset` | channel: Video slot 2 `shifter` (`$FF8260`/61/64/65 writes) |
+| Video `Raster` | derived from the SCU timing latch (`$FF8260` write + timing) |
+| Video `TicksPerPixel`, `NextPixelTick`, `ClockRunning`, `PixelCounter`, `PixelBit` | **no history — channel added**: `Channels.VideoPixel` (0x49) |
+| Video `De` | wire `DE` |
+| Video `Line`/`LineStart` | channel: SCU slot 0 `line` (the Shifter's line follows the SCU's) |
+| Video `Palette(0..15)` | channel: Video slot 1 `palette` |
+| Video held block / paint run (the emitted pixels) | **output**, not a log: the Tube's committed face (`FrameSnapshot`); finding: per-pixel output is the display itself, no channel |
+| **Timers** `TimerA`/`TimerB`/`TimerC`, expiries, `AEdge` | channels: slots 2/3/1 `timer A`/`timer B`/`timer C`; TAI edge slot 4 `port` |
+| Timers `ARemainder`/`CRemainder` | derived from the expiry arithmetic (the 625/48 carries); no record |
+| Timers `TimerD`, `DExpiry` | **no history** (arithmetic by ADR 0013 §4) — **channel added**: `Channels.TimerD` (0x4A) |
+| Timers `Lines` | channel: slot 4 `port` |
+| Timers `Pending`/`Enabled`/`Masked`/`InService`/`Irq` | channels: slot 0 `register`, slot 5 `IRQ`, slot 6 `acknowledge`; wire `IRQ` |
+| **Sound** `SelectedRegister`, `Psg(0..15)`, `TonePeriod`, `NoisePeriod`, `EnvelopePeriod`, `EnvelopeShape`, `SampleMode` | wire `bus` (`$FF8800`/`$FF8802` writes in the shared ring) — **no dedicated log — channel added**: `Channels.PsgRegisters` (0x4B) |
+| Sound `ToneHigh`, `NoiseHigh`, `EnvelopeCount`/`Position`/`Steps` | **no history — channel added**: `Channels.PsgEnvelope` (0x4C) |
+| Sound `Playing`, `SoundRequest` | wires `SREQ` (`Wires.SoundRequest`) and `SLOAD` (`Wires.SoundLoad`) |
+| Sound `FifoOccupancy`, `NextSample`, `LeftLatch`/`RightLatch`, `WordsLatched`, `SamplesDrained` | **no history — channel added**: `Channels.AudioFifo` (0x4D) |
+| Sound `Underruns`, `MicrowireShift`, `MicrowireWord`/`Mask` | counters; command bytes on channel `Microwire` (slot 0x44), request wires `SREQ`/`SLOAD`; shift derived from it |
+| **Disk** `Mode`, `SectorCount`, `LastWindow`, `BytesInSector`, `DmaError` | channel: Disk slot 0 `register` (`$FF8600` selected) + wire `bus` (writes `$FF8604`–`$FF860D`); counters derived — **no dedicated log — channel added**: `Channels.DiskDma` (0x51) |
+| Disk `DmaAddress`, `DmaWrite` | wire `bus` (`$FF8609`/B/D, `$FF8606` bit 8) + channel added `Channels.DiskDma` (0x51) (burst progress) |
+| Disk `SelectedDrive` | wire `bus` (PSG port A `R14` writes) |
+| Disk `Fdc`: command/track/sector/data registers, `Status`, `Running`, `InterruptRequest`, `DriveSelected`, `Density`, `Outwards`, `Writing`, `RawTrackWrite`, `TransferBytes` | channel `FDC command` (0x40), wires `FDRQ`/`FDINT`; transfer progress **no history — channel added**: `Channels.FdcTransfer` (0x50); motor/drive select in `Channels.DriveMotion` (0x54) |
+| Disk `Drive0`/`Drive1` (`Snapshot`: motor, track, side, gates, media) | **no history — channel added**: `Channels.DriveMotion` (0x54) |
+| **Controllers** `AbsoluteMode`, `KeycodeMode`, `Mode`, pointer/stick/threshold/`YOrigin`/`MouseOn` | channel `IKBD command` (0x43) + wire `bus` (the IKBD's register writes) |
+| Controllers `Column`, `Pattern`, `InputLines`, `PressedCells`, `CellClosed` | **no history** (host input: `Press`/`Release`/`Move`/`Stick` append no record) — **channel added**: `Channels.IkbdInput` (0x4F) |
+| Controllers `BufferCount`, `CommandBufferMissing`, `InputFull`, `DrainLeft`, `DataLeft`, `MonitorAt`, `MonitorTicks` | **no history — channel added**: `Channels.IkbdBuffers` (0x52); outbound bytes on `IKBD command` (0x43) |
+| Controllers `Keyboard`/`Midi` (`IAciaView`) | channels `ACIA IKBD receive` (0x41) / `ACIA MIDI receive` (0x42), `ACIA IKBD transmit` (0x45) / `ACIA MIDI transmit` (0x46); control writes wire `bus`; IRQ wire `IRQ` |
+| **Blitter** register file (`Source*`, `EndMask*`, `Dest*`, `XCount`/`YCount`, `Hop`/`Lop`, `Control`, `SkewByte`, `Halftone`) | wire `bus` (when the decode opens) + channel `blitter control` (0x44) for the control write |
+| Blitter operation in flight (`Busy`, `Hog`, `Smudge`, `Paused`, `Fxsr`, `Nfsr`, `Skew`, `Armed`, `Requesting`, `Owning`, `WordStarted`, `Edges`, `BusWord`) | wires `BR`/`BG`/`BGACK` + `BINT`; **no dedicated log — channel added**: `Channels.BlitterOperation` (0x4E) |
+| **Bus grant** (`IBusView`) `Br`, `Bg`, `Bgack`, requests/acks | wires `BR`/`BG`/`BGACK` (the nets are the logs) |
+| `IBusView.Conflicts` | bit 15 of the wired-OR net's record + the `Conflicts` counter |
+| **Wires/logs** `Wire(Channel)`, `Log(Channel)` | wires (`Wires.*`) and internal channels: the 256-record rings (`IWireLog`) |
+
+The fourteen new channel homes (0x47 `CPU registers`, 0x48 `CPU prefetch`, 0x49 `video pixel`, 0x4A
+`timer D`, 0x4B `PSG registers`, 0x4C `PSG envelope`, 0x4D `audio FIFO`, 0x4E `blitter operation`, 0x4F
+`IKBD input`, 0x50 `FDC transfer`, 0x51 `disk DMA`, 0x52 `IKBD buffers`, 0x53 `SCU registers`, 0x54
+`drive state`) are registered in `Channels.cs`; registering a channel appends no record, so the boot pair
+stays unmoved. Writing anchors into them is the finding's follow-up (a folded record would move both
+folds and is the owner's bless, not this ticket's).
+
 ### 3.3 Memory keeps one previous value
 
 `Ruled` (Q2) — the owner's words:
