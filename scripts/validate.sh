@@ -227,7 +227,7 @@ fi
 # ---- the memory history (#426) ------------------------------------------------------------
 step "mem-history — RAM keeps value, set-at, previous and previous-set-at (#426)"
 if harness Debug check-mem-history | tee "$stampdir/check-mem-history.log"; then
-    ok "mem-history: $(grep -c '   ok ' "$stampdir/check-mem-history.log") assertions"
+    ok "mem-history: $(grep -c '^  ok  ' "$stampdir/check-mem-history.log") assertions"
 else
     bad "mem-history — see $stampdir/check-mem-history.log"
 fi
@@ -446,7 +446,7 @@ fi
 # instant, and the interfaces expose no setters.
 step "machine-api — the machine pauses on a condition and shows (#426)"
 if harness Debug check-machine-api | tee "$stampdir/check-machine-api.log"; then
-    ok "machine-api: $(grep -c '   ok ' "$stampdir/check-machine-api.log") assertions"
+    ok "machine-api: $(grep -c '^  ok  ' "$stampdir/check-machine-api.log") assertions"
 else
     bad "machine-api — see $stampdir/check-machine-api.log"
 fi
