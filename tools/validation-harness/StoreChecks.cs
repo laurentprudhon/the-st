@@ -32,7 +32,7 @@ internal static class StoreChecks
     static void RamPins()
     {
         var ram = new Ram();
-        ram.Write(1, 400, 300, 0xBEEF);
+        ram.Write(1, 400, 300, 0xBEEF, 1_000);
         Check(ram.Read(1, 400, 300) == 0xBEEF, "a word survives a write on the same pins", "bank 1, row 400, column 300 = 0xBEEF");
         Check(ram.Read(0, 400, 300) == 0x0000, "a different bank is a different address (RAS0 vs RAS1)", "bank 0 at the same row and column reads 0");
         Check(ram.Read(1, 401, 300) == 0x0000, "a different row is a different address (MAD0–MAD9)", "row 401 reads 0");
@@ -46,7 +46,7 @@ internal static class StoreChecks
     static void RamByteOrder()
     {
         var ram = new Ram();
-        ram.Write(0, 0, 0, 0x1234);
+        ram.Write(0, 0, 0, 0x1234, 0);
 
         Check(ram.ReadByte(0, 0, 0, Lane.High) == 0x12 && ram.ReadByte(0, 0, 0, Lane.Low) == 0x34,
             "the high lane is the high byte (CAS0H, U102)", "0x1234 -> high 0x12, low 0x34");
@@ -65,12 +65,12 @@ internal static class StoreChecks
     static void RamLaneIsolation()
     {
         var ram = new Ram();
-        ram.Write(0, 7, 7, 0xFFFF);
-        ram.WriteByte(0, 7, 7, Lane.High, 0x00);
+        ram.Write(0, 7, 7, 0xFFFF, 1_000);
+        ram.WriteByte(0, 7, 7, Lane.High, 0x00, 2_000);
 
         Check(ram.Read(0, 7, 7) == 0x00FF, "a one-byte write leaves the other lane alone (CASnH is one strobe)", "0xFFFF with the high lane zeroed reads 0x00FF");
 
-        ram.WriteByte(1, 7, 7, Lane.Low, 0x5A);
+        ram.WriteByte(1, 7, 7, Lane.Low, 0x5A, 2_000);
         Check(ram.ReadByte(1, 7, 7, Lane.Low) == 0x5A && ram.ReadByte(1, 7, 7, Lane.High) == 0x00,
             "the lane parameter is a strobe, not a mask applied to a whole word", "low lane 0x5A, high lane untouched");
         Console.WriteLine();

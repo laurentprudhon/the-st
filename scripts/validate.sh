@@ -224,6 +224,14 @@ else
     bad "stores"
 fi
 
+# ---- the memory history (#426) ------------------------------------------------------------
+step "mem-history — RAM keeps value, set-at, previous and previous-set-at (#426)"
+if harness Debug check-mem-history | tee "$stampdir/check-mem-history.log"; then
+    ok "mem-history: $(grep -c '   ok ' "$stampdir/check-mem-history.log") assertions"
+else
+    bad "mem-history — see $stampdir/check-mem-history.log"
+fi
+
 # ---- the disk controller (#121) -----------------------------------------------------------
 # The chip is not in the machine until #125 wires it, so this row is the only thing that exercises
 # it: a synthetic 9 × 614 track, the Type I commands, the read path, the timeout, the motor rule.
@@ -430,6 +438,17 @@ if harness Debug check-phases | tee "$stampdir/check-phases.log"; then
     ok "phases: $(grep -c '   ok ' "$stampdir/check-phases.log") assertions"
 else
     bad "phases — see $stampdir/check-phases.log"
+fi
+
+# ---- the machine API (#426) -------------------------------------------------------------------
+# The pause machinery, the live MachineView interfaces and every Breaks factory: a paused-and-resumed
+# boot's DigestWords equal the plain run's, the counters count resumes, each factory fires at its
+# instant, and the interfaces expose no setters.
+step "machine-api — the machine pauses on a condition and shows (#426)"
+if harness Debug check-machine-api | tee "$stampdir/check-machine-api.log"; then
+    ok "machine-api: $(grep -c '   ok ' "$stampdir/check-machine-api.log") assertions"
+else
+    bad "machine-api — see $stampdir/check-machine-api.log"
 fi
 
 # ---- the address select (#134) ---------------------------------------------------------------
