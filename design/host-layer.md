@@ -350,6 +350,15 @@ other side of the socket.
   machine's samples are still scaled only by the Emulator.
 - **The first frame is silent**: a page joining a session mid-seek hears no insert, because the detector
   answers transitions and nothing else.
+- **One voice per drive and sample, and the seek is a loop** (#419). Steem SSE keeps one fixed buffer per
+  drive per sound and restarts it, and its `drive_seek` is a *looping* voice whose frequency follows the step
+  rate and is stopped at the end of the command (followed by a step click). The page used to start a fresh
+  `AudioBufferSourceNode` per event, so the four-to-eight seek events of one recalibration stacked
+  full-length copies of the 0.84 s rattle — the loud parasite the owner heard when a disk load started.
+  `DriveSounds` keeps `drive:sample` → one voice (restarted, never layered), holds one looping seek voice
+  per drive (re-pitched with the distance, stopped about 6 ms a track after the last seek event, and ended by
+  the following step's click), and plays `startup`/`spin` only for a drive whose `drive-views` `present` is
+  true — a disk-less probe clicks, but there is no medium for it to spin up.
 - **A loop's owner is the machine's state, not an event** (#274). The detector is fed by published frames, and a
   powered-off machine publishes none (`MachineHost.Tick` returns before staging a frame, and `check-host-loop`
   rows it), so the last edge such a machine ever sends is `motor-on`: a page that waits for `motor-off` waits for

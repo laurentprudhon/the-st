@@ -1020,6 +1020,9 @@ function showDrives(drives) {
 
     const cell = section.querySelector('.disk');
     const present = drive.present;
+    if (driveSounds) {
+      driveSounds.setPresent(drive.index, present === true);   // an empty drive has nothing to spin up (#419)
+    }
     const action = DRIVE_ACTIONS[drive.latchedActivity] ?? drive.latchedActivity ?? 'idle';
 
     // **A disk in a socket with the machine off is a disk in the drive** (#310): the medium is the host's
