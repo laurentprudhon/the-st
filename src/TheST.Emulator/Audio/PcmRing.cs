@@ -8,12 +8,21 @@ namespace TheST.Emulator.Audio;
 /// that it is arithmetic the harness can grade headlessly; <c>ui/audio-worklet.js</c> is its
 /// transcription into the page, and the page's own rows witness the transcription.</para>
 ///
-/// <para><b>One teachable rule: the depth is one frame plus one quantum, in output samples.</b> A frame
-/// is 20 ms of machine time — 960 samples at 48 000 Hz, 882 at 44 100 — and the device renders in
-/// <see cref="Quantum"/>-frame blocks (128, the <c>AudioWorkletProcessor</c>'s <c>render</c> quantum), so
-/// <see cref="Depth"/> is 1 088 and 1 010. It is <b>not</b> the block's 5 008 entries: those are 250 kHz
-/// entries, and a ring sized from them would be twenty times too deep and would add 300 ms of latency —
-/// the one thing ADR 0018 §1 forbids.</para>
+/// <para><b>One teachable rule: the ring is a jitter buffer of <see cref="DepthFrames"/> nominal frames
+/// plus one quantum, kept at half fill by a tiny rate servo</b> (#416). A frame is 20 ms of machine
+/// time — 960 samples at 48 000 Hz, 882 at 44 100 — so the depth is 3 008 and 2 774 and the target
+/// fill is 1 504 and 1 387 (one and a half frames, ~31 ms of latency; the first version's one frame
+/// plus a quantum was 1 088 / 1 010 with only 126 samples — 2.6 ms — of jitter headroom, and a real
+/// browser's main thread/socket delivery jitters by more than that: the live page read thousands of
+/// underruns and overruns an hour). The ring is <b>not</b> the block's 5 008 entries: those are
+/// 250 kHz entries and would be 104 ms deep.</para>
+///
+/// <para><b>The servo.</b> <see cref="Fill"/> reads the ring through a fractional cursor — linear
+/// interpolation between two adjacent samples — advancing by <c>1 + clamp(fill − target) × 10⁻⁵</c>
+/// (at most ±0.1 %). The server's 50 Hz timer and the device's crystal cannot be the same clock; the
+/// servo follows the device, so the fill stays near the target instead of drifting into a wall, and
+/// the pitch error is bounded by a tenth of a percent (under two cents). It is the DAC's own clock
+/// recovery, in the analog tail ADR 0018 §2 puts in the host.</para>
 ///
 /// <para><b>Two counted events, one cause each.</b> A ring that runs dry writes <b>zeros for the whole
 /// quantum</b>, counts one <see cref="Underruns"/> and returns — silence, never a stall, never a click,
@@ -34,20 +43,32 @@ public sealed class PcmRing
 
     /// <summary>
     /// The nominal frame rate the depth is computed from — 20 ms, the 50 Hz family the colour raster's
-    /// 20.032 ms belongs to (§7's "one frame plus one quantum").
+    /// 20.032 ms belongs to (§7's "frames plus one quantum").
     /// </summary>
     public const int NominalFramesPerSecond = 50;
+
+    /// <summary>
+    /// The ring's depth in nominal frames — the jitter buffer's total latency in frames. Three frames
+    /// plus one quantum: a frame of pacing and half a frame of headroom on either side of the target
+    /// fill (~31 ms), enough for the milliseconds a browser's delivery jitters by (#416).
+    /// </summary>
+    public const int DepthFrames = 3;
+
+    /// <summary>The servo's proportional gain: rate offset per sample of fill error.</summary>
+    public const double ServoGainPerSample = 1e-5;
+
+    /// <summary>The servo's largest rate offset — ±0.1 % of pitch (under two cents).</summary>
+    public const double ServoMaxOffset = 0.001;
 
     /// <summary>The interleaved channels: left then right, as the block is.</summary>
     public const int ChannelCount = BlockResampler.ChannelCount;
 
     /// <summary>
-    /// One frame plus one quantum, in output samples: 1 088 at 48 000 Hz, 1 010 at 44 100. A real colour
-    /// frame is 962 samples at 48 000 (not the nominal 960 — 20.032 ms against 20.000), so the margin is
-    /// 126 samples at both rates: the ring is drained continuously, and the margin is what a late push
-    /// may be late by, not a second frame's worth.
+    /// Three nominal frames plus one quantum, in output samples: 3 008 at 48 000 Hz, 2 774 at 44 100.
+    /// A real colour frame is 962 samples at 48 000 (not the nominal 960 — 20.032 ms against 20.000),
+    /// so a push leaves 2 046 samples of headroom above the target fill.
     /// </summary>
-    public static int Depth(int hostRate) => (hostRate / NominalFramesPerSecond) + Quantum;
+    public static int Depth(int hostRate) => (DepthFrames * (hostRate / NominalFramesPerSecond)) + Quantum;
 
     /// <summary>
     /// The ring's contents: interleaved stereo in −1…1, which is what the device wants and what the
@@ -57,6 +78,9 @@ public sealed class PcmRing
 
     int _start;
     int _count;
+
+    /// <summary>The read cursor, in samples from <see cref="_start"/> — fractional, carried across quanta.</summary>
+    double _cursor;
 
     public PcmRing(int hostRate)
     {
@@ -75,6 +99,9 @@ public sealed class PcmRing
 
     /// <summary>How many output samples the ring holds — <see cref="Depth"/> of the rate.</summary>
     public int Capacity { get; }
+
+    /// <summary>The fill the servo steers to — half the depth, the middle of the jitter window.</summary>
+    public double Target => Capacity / 2.0;
 
     /// <summary>Output samples pushed and not yet played.</summary>
     public int Pending => _count;
@@ -120,6 +147,7 @@ public sealed class PcmRing
 
             _start = (_start + drop) % Capacity;
             _count -= drop;
+            _cursor = Math.Max(0.0, _cursor - drop);
             DroppedSamples += drop;
             Overruns++;
         }
@@ -137,24 +165,47 @@ public sealed class PcmRing
     }
 
     /// <summary>
-    /// One device quantum: fills <paramref name="destination"/> (interleaved stereo, two entries a frame)
-    /// from the ring, and zeros whatever the ring could not answer. Answers whether the quantum was full;
-    /// a short one is <b>one</b> underrun, counted and returned, never waited for.
+    /// One device quantum: fills <paramref name="destination"/> (interleaved stereo, two entries a
+    /// frame) from the ring through the fractional cursor and the servo, and zeros whatever the ring
+    /// could not answer. Answers whether the quantum was full; a short one is <b>one</b> underrun,
+    /// counted and returned, never waited for.
     /// </summary>
     public bool Fill(Span<float> destination)
     {
         int frames = destination.Length / ChannelCount;
-        int filled = Math.Min(frames, _count);
 
+        double error = _count - Target;
+        double rate = 1.0 + Math.Clamp(error * ServoGainPerSample, -ServoMaxOffset, ServoMaxOffset);
+
+        double cursor = _cursor;
+        int filled = 0;
         int at = 0;
-        int from = _start;
-        for (int index = 0; index < filled; index++)
-        {
-            destination[at] = _ring[from * ChannelCount];
-            destination[at + 1] = _ring[(from * ChannelCount) + 1];
 
+        while (filled < frames)
+        {
+            if (cursor >= _count)
+            {
+                break;
+            }
+
+            int index = (int)cursor;
+            int slot = ((_start + index) % Capacity) * ChannelCount;
+            float left = _ring[slot];
+            float right = _ring[slot + 1];
+
+            if (index + 1 < _count)
+            {
+                float fraction = (float)(cursor - index);
+                int nextSlot = ((_start + index + 1) % Capacity) * ChannelCount;
+                left += (_ring[nextSlot] - left) * fraction;
+                right += (_ring[nextSlot + 1] - right) * fraction;
+            }
+
+            destination[at] = left;
+            destination[at + 1] = right;
             at += ChannelCount;
-            from = (from + 1) % Capacity;
+            filled++;
+            cursor += rate;
         }
 
         for (int index = filled; index < frames; index++)
@@ -164,8 +215,21 @@ public sealed class PcmRing
             at += ChannelCount;
         }
 
-        _start = from;
-        _count -= filled;
+        int consumed = (int)Math.Floor(cursor);
+        if (consumed > _count)
+        {
+            consumed = _count;
+        }
+
+        if (consumed < 0)
+        {
+            consumed = 0;
+        }
+
+        _start = (_start + consumed) % Capacity;
+        _count -= consumed;
+        _cursor = _count == 0 ? 0.0 : cursor - consumed;
+
         Played += filled;
 
         if (filled < frames)

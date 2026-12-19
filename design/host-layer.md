@@ -179,6 +179,13 @@ alpha 255 (§3).
   50.000 Hz to hold: a host ticking at exactly 50 Hz fabricates one frame every 12.5 s. The machine's period is
   the pace; the page's refresh is the *presentation*, and on a 60 Hz display 0.832 frames a tick is one picture
   shown twice in six.
+- **The tick's deadline is absolute in the host's own clock, never "a period after the last tick's work"**
+  (#416): a `PeriodicTimer` scheduled the next period when the loop asked again, so the 2–7 ms tick was added
+  to every period — measured 49.594 frames a second against the colour raster's 49.92 and 47 627 samples a
+  second against the device's 48 000, a stream the page's ring could never keep. The deadline is the grid
+  (start + n periods); a tick that lands late makes the next wait short, a tick more than a frame late
+  re-anchors rather than firing a burst, and the last millimetre of the wait is spun because `Task.Delay`'s
+  granularity is a millisecond.
 - **The hand-off is a one-slot mailbox, latest wins.** A slow socket drops pictures and never stalls the machine.
   Since #233 the block travels *in* that slot with its picture: one take is one frame's pixels and one frame's
   PCM, so a pump can never resample the same block twice (a doubled tone) or a block from another frame (a
@@ -303,19 +310,23 @@ Five rules, as #233 landed them: `PcmRing` in the Emulator states the first thre
 and the shell's pump the fifth. `check-audio` grades all five headlessly, the page's transcription from the
 other side of the socket.
 
-1. **The ring's depth is one nominal frame plus one quantum, in output samples** — 960 + 128 = **1 088** at
-   48 000 Hz, 882 + 128 = **1 010** at 44 100. Not the block's 5 008 entries: those are 250 kHz entries, and a
-   ring sized from them would be five frames deep and 104 ms of latency (ADR 0018 §1 forbids the second frame).
-   A real colour frame is 962 samples at 48 000 (20.032 ms against the nominal 20.000), so the margin is 126 —
-   the quantum less the frame's two-sample excess. The depth is a **ceiling** for jitter, not a target
-   occupancy: production and consumption are the same rate, so a healthy ring sits where the quantum boundary
-   left it.
+1. **The ring is a jitter buffer of three nominal frames plus one quantum, in output samples** — 3 × 960 + 128 =
+   **3 008** at 48 000 Hz, 3 × 882 + 128 = **2 774** at 44 100 — and it is **held at half fill by a ±0.1 % rate
+   servo** (#416). Not the block's 5 008 entries: those are 250 kHz entries, and a ring sized from them would be
+   five frames deep and 104 ms of latency (ADR 0018 §1 forbids the second frame). One frame plus a quantum
+   (1 088 / 1 010, the first version) left 2.6 ms of jitter headroom; a browser's delivery jitters by
+   milliseconds and the host's frame timer drifts from the audio device's crystal, and the live page lost
+   thousands of samples an hour. The target fill is half the depth (1 504 at 48 000) and a real colour frame
+   pushed at once sawtooths the fill by its 962 samples around that target, leaving a frame's worth of headroom
+   on either side. The worklet reads the ring through a fractional cursor (linear interpolation between two
+   samples) advancing by `1 + clamp(fill − target) × 10⁻⁵`, bounded at ±0.1 % — the DAC's clock recovery, in
+   the analog tail ADR 0018 §2 puts in the host; pitch error stays under two cents.
 2. **A starved ring is silence, counted, and never a stall.** The worklet writes zeros for the quantum it could
    not fill, counts one underrun, and returns: it never blocks the audio thread on the socket, and the machine
    never waits for either. (This is the page's half of a frame the mailbox replaced; the server's resampler
    counts the other half, `Drops`.)
 3. **A page that fell behind drops the oldest samples** — exactly the overflow, no more — and counts one
-   overrun, so latency never grows past the depth. A full ring keeps the 126 samples it had not played yet.
+   overrun, so latency never grows past the depth: the backlog goes and the newest frame plays.
 4. **The gain is applied once, in the Emulator, where a sample enters the resampler's ring.** Fed from
    `CommandSet.Volume` (the seam's `volume` verb is the only writer), it is 1.0 at 100, 0.5 at 50, 0 at 0; the
    page never scales a sample, and a host that scaled twice would be a 6 dB error that sounds fine.
@@ -370,7 +381,7 @@ record and #259–#265):
   and its language** (`machine-identity`'s `os`/`osVersion`/`language`) rather than the image's file name, **the
   picture's resolution** (`status`'s `resolution`: 320 × 200, 640 × 200, 640 × 400) rather than the tube's
   colour, which the bar's own selector already says, the frame's time against the period **in tenths**,
-  **`audio N underrun(s) · ring N/1 088`** — the worklet's own reading of its ring (§7) — the machine's state
+  **`audio N underrun(s) · ring N/3 008`** — the worklet's own reading of its ring (§7) — the machine's state
   with the mailbox's dropped count, the picture frame and instruction count, and **one cell for a fault**, empty
   when nothing is wrong (the wire's negotiation is the shell's line, printed at hello, #265).
 
