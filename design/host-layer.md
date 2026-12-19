@@ -297,6 +297,12 @@ seam's own `PointerAccumulator` divides by the mode's `scale`.
   and `$FF` (port 1), so selecting `joystick` on a socket no longer unplugs the other, and a second player has a
   controller. The only coupling left is physical — one device cannot be in two sockets — and that is the page's
   list to draw, not the seam's to enforce.
+- **A pad that appears takes port 1 on its own** (#421, the owner's proposal of 2026-12-19). Port 1's default
+  is `none` and port 0's the mouse, so a browser exposing a pad (Chrome fires `gamepadconnected` on the first
+  button press inside the document) binds it to port 1 and sends `port1 joystick` without waiting for the
+  owner to choose it in the dropdown; the seam's answer still draws both lists. Only an index the page has
+  not seen before is bound — a `none` the owner chose deliberately stays, and a second pad is listed for port
+  0 rather than displacing the first.
 - **The chip has a stick path per port** (#232 gave it port 1's; #311 gave it port 0's). `Controllers.Stick(port,
   …)` takes the socket, and the pass that reads the four lines queues `$FE` for port 0 and `$FF` for port 1 —
   one rule with the header as a lookup, never two paths that could disagree. Port 0's four switch lines are the

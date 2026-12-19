@@ -77,6 +77,11 @@ function connect() {
     console.log(`the-st: wire ${socket.extensions || 'none'}`);
     hello();
     greeted = true;
+    for (const socket of [0, 1]) {
+      if (padPort[socket] !== null && ports[socket] !== 'joystick') {
+        command(`port${socket}`, 'joystick');   // a pad bound before the socket opened (#421)
+      }
+    }
   });
 
   socket.addEventListener('message', (event) => {
@@ -1224,6 +1229,10 @@ const ports = { 0: 'mouse', 1: 'none' };
 // so the index is re-read on every event and is only ever used within one answer.
 const padPort = { 0: null, 1: null };
 
+// The browser indices the page has already answered for (#421): only a pad the page has not seen is picked
+// up on port 1 by itself, so a socket the owner deliberately sent to `none` stays there.
+const knownPads = new Set();
+
 let pads = [];
 
 // The name a human reads: the browser appends `(Vendor: 045e Product: 028e)`, which is the same length as
@@ -1297,6 +1306,16 @@ function drawPort(socket, leadsWithMouse) {
 function refreshPads() {
   pads = readPads();
 
+  const fresh = pads.filter((pad) => !knownPads.has(pad.index));
+  for (const pad of pads) {
+    knownPads.add(pad.index);
+  }
+  for (const known of [...knownPads]) {
+    if (!pads.some((pad) => pad.index === known)) {
+      knownPads.delete(known);
+    }
+  }
+
   for (const socket of [0, 1]) {
     const bound = padPort[socket];
     if (bound !== null && !pads.some((pad) => pad.index === bound)) {
@@ -1315,6 +1334,20 @@ function refreshPads() {
     if (ports[socket] === 'joystick' && padPort[socket] === null) {
       const free = pads.find((pad) => pad.index !== padPort[1 - socket]);
       padPort[socket] = free ? free.index : null;
+    }
+  }
+
+  // **A pad that appears takes port 1 on its own** (#421, the owner's proposal of 2026-12-19): port 1's
+  // default is `none` and port 0's is the mouse, so a newly detected device — Chrome exposes one on its
+  // first button press inside the document — is bound to port 1 and the verb is sent, never left for the
+  // owner to choose in the dropdown. Only an index the page has not seen before is bound: a `none` he chose
+  // deliberately is not overridden by a later refresh, and a second pad is listed for port 0 rather than
+  // displacing the first.
+  if (ports[1] !== 'joystick') {
+    const pad = fresh.find((candidate) => candidate.index !== padPort[0] && candidate.index !== padPort[1]);
+    if (pad) {
+      padPort[1] = pad.index;
+      command('port1', 'joystick');
     }
   }
 
