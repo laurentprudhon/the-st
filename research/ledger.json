@@ -828,6 +828,240 @@
       "url": "https://temlib.org/AtariForumWiki/index.php/Fullscreen_programming_on_the_Atari_ST",
       "title": "",
       "accessed": "2026-12-16"
+    },
+    {
+      "id": 139,
+      "url": "https://github.com/stephane-perez/atari-st-claude-playbook/blob/main/docs/03-reverse-engineering.md",
+      "title": "Stephane Perez — atari-st-claude-playbook, 03: Reverse engineering an Atari binary (the method)",
+      "accessed": "2026-12-18"
+    },
+    {
+      "id": 140,
+      "url": "https://github.com/stephane-perez/atari-st-claude-playbook/blob/main/docs/04-testing-hatari.md",
+      "title": "Stephane Perez — atari-st-claude-playbook, 04: Testing — headless Hatari, measurements, debugger recipes",
+      "accessed": "2026-12-18"
+    },
+    {
+      "id": 141,
+      "url": "https://github.com/stephane-perez/atari-st-claude-playbook/blob/main/docs/05-hardware-and-tos.md",
+      "title": "Stephane Perez — atari-st-claude-playbook, 05: Hardware and TOS versions (IKBD, joysticks, memory)",
+      "accessed": "2026-12-18"
+    },
+    {
+      "id": 142,
+      "url": "https://github.com/stephane-perez/atari-st-claude-playbook/blob/main/docs/15-disk-structures.md",
+      "title": "Stephane Perez — atari-st-claude-playbook, 15: Atari disk structures (boot sector, FAT, directories)",
+      "accessed": "2026-12-18"
+    },
+    {
+      "id": 143,
+      "url": "https://github.com/geogeo28/atari_reverse/blob/main/docs/binary-formats.md",
+      "title": "geogeo28/atari_reverse — Binary formats (GEMDOS .PRG header, relocations, .ST/.STX containers)",
+      "accessed": "2026-12-18"
+    },
+    {
+      "id": 144,
+      "url": "https://github.com/geogeo28/atari_reverse/blob/main/docs/m68k-disassembly.md",
+      "title": "geogeo28/atari_reverse — 68000 disassembly (linear sweep traps, relocation, jump tables, idioms)",
+      "accessed": "2026-12-18"
+    },
+    {
+      "id": 145,
+      "url": "https://github.com/geogeo28/atari_reverse/blob/main/docs/ghidra-pipeline.md",
+      "title": "geogeo28/atari_reverse — Ghidra pipeline (PrgLoader, trap annotation, decompile export, small-model C)",
+      "accessed": "2026-12-18"
+    },
+    {
+      "id": 146,
+      "url": "https://github.com/geogeo28/atari_reverse/blob/main/docs/packed-executables.md",
+      "title": "geogeo28/atari_reverse — Packed / crunched executables (detect, dynamic dump, static depack)",
+      "accessed": "2026-12-18"
+    },
+    {
+      "id": 147,
+      "url": "https://github.com/geogeo28/atari_reverse/blob/main/docs/graphics.md",
+      "title": "geogeo28/atari_reverse — Graphics (planar format, palettes, masked sprites, compression)",
+      "accessed": "2026-12-18"
+    },
+    {
+      "id": 148,
+      "url": "https://github.com/geogeo28/atari_reverse/blob/main/docs/sound.md",
+      "title": "geogeo28/atari_reverse — Sound (YM2149 access, drivers, SNDH, STE mixer)",
+      "accessed": "2026-12-18"
+    },
+    {
+      "id": 149,
+      "url": "https://github.com/geogeo28/atari_reverse/blob/main/docs/tos-os-calls.md",
+      "title": "geogeo28/atari_reverse — TOS / OS calls (traps, Line-A, startup patterns, cookie jar)",
+      "accessed": "2026-12-18"
+    },
+    {
+      "id": 150,
+      "url": "https://github.com/geogeo28/atari_reverse/blob/main/docs/methodology.md",
+      "title": "geogeo28/atari_reverse — Methodology: naming functions and variables",
+      "accessed": "2026-12-18"
+    },
+    {
+      "id": 151,
+      "url": "https://www.synacktiv.com/publications/2018-summer-challenge-writeup",
+      "title": "Synacktiv — 2018 Summer Challenge Writeup (Atari ST ROM: Steem debugger, memory dump, IDA, IKBD hook)",
+      "accessed": "2026-12-18"
+    },
+    {
+      "id": 152,
+      "url": "https://marincomics.com/time-bandit-ste.html",
+      "title": "Marin Comics — Making Time Bandit Smooth on the Atari STE (disk image, decryption, disassembly, test bench)",
+      "accessed": "2026-12-18"
+    },
+    {
+      "id": 153,
+      "url": "https://rg.atari.org/tools/rg-dis/readme.html",
+      "title": "Reservoir Gods — rg-dis documentation (680x0 disassembler, containers, disk images, unpack, annotations)",
+      "accessed": "2026-12-18"
+    },
+    {
+      "id": 154,
+      "url": "https://www.atari-forum.com/viewtopic.php?t=43516",
+      "title": "Atari-Forum — Ghidra or IDA? (68k game reversing, decompiler quality, czietz's scripts)",
+      "accessed": "2026-12-18"
+    },
+    {
+      "id": 155,
+      "url": "https://www.hatari-emu.org/doc/debugger.html",
+      "title": "Hatari — Debugger User's Manual (breakpoints, tracing, profiling, symbols, dumps)",
+      "accessed": "2026-12-18"
+    },
+    {
+      "id": 156,
+      "url": "https://info-coach.fr/atari/software/FD-Soft.php",
+      "title": "Info-Coach (J.-L. Guérin) — Atari ST FD Software: low- and high-level formatting, boot sector, directory, FAT",
+      "accessed": "2026-12-18"
+    },
+    {
+      "id": 157,
+      "url": "https://info-coach.fr/atari/software/Images-formats.php",
+      "title": "Info-Coach (J.-L. Guérin) — Atari ST protection mechanisms and image formats (ST/MSA/DIM/STT/STX/IPF)",
+      "accessed": "2026-12-18"
+    },
+    {
+      "id": 158,
+      "url": "https://info-coach.fr/atari/software/GameAnalysis.php",
+      "title": "Info-Coach (J.-L. Guérin) — Atari FD protection analysis (per-title)",
+      "accessed": "2026-12-18"
+    },
+    {
+      "id": 159,
+      "url": "https://github.com/th-otto/tos1x/blob/master/bios/startup.S",
+      "title": "th-otto/tos1x — bios/startup.S (diskboot: lea _dskbuf,a0; jsr (a0))",
+      "accessed": "2026-12-18"
+    },
+    {
+      "id": 160,
+      "url": "https://github.com/th-otto/tos1x/blob/master/bios/blkdev.c",
+      "title": "th-otto/tos1x — bios/blkdev.c (bhdv_boot checksum, protobt)",
+      "accessed": "2026-12-18"
+    },
+    {
+      "id": 161,
+      "url": "https://github.com/emutos/emutos/blob/master/bios/blkdev.c",
+      "title": "EmuTOS — bios/blkdev.c (boot sector checksum and regsafe_call(dskbufp))",
+      "accessed": "2026-12-18"
+    },
+    {
+      "id": 162,
+      "url": "https://github.com/mbackschat/atari-st-turbost",
+      "title": "Martin Backschat — Turbo ST reverse-engineered source and technical analysis (Atari ST 1987)",
+      "accessed": "2026-12-18"
+    },
+    {
+      "id": 163,
+      "url": "https://www.fabiensanglard.net/another_world_polygons_atariST/index.html",
+      "title": "Fabien Sanglard — The polygons of Another World: Atari ST",
+      "accessed": "2026-12-18"
+    },
+    {
+      "id": 164,
+      "url": "https://rg.atari.org/tools/rg-dis/stos-disassembly.html",
+      "title": "Reservoir Gods — rg-dis: STOS BASIC disassembly and decompilation",
+      "accessed": "2026-12-18"
+    },
+    {
+      "id": 165,
+      "url": "https://sndh.atari.org/fileformat.php",
+      "title": "SNDH — SNDH file format specification v2.2",
+      "accessed": "2026-12-18"
+    },
+    {
+      "id": 166,
+      "url": "https://www.fileformat.info/format/atari/egff.htm",
+      "title": "fileformat.info — Atari ST graphics formats (Encyclopedia of Graphics File Formats)",
+      "accessed": "2026-12-18"
+    },
+    {
+      "id": 167,
+      "url": "https://old-file-viewer.bobpritchett.com/docs/atari-st-picture-file-formats",
+      "title": "Bob Pritchett — Atari ST picture file formats (DEGAS, NEOchrome, Tiny Stuff, Doodle)",
+      "accessed": "2026-12-18"
+    },
+    {
+      "id": 168,
+      "url": "https://github.com/czietz/ghidraScripts_for_Atari",
+      "title": "czietz — ghidraScripts_for_Atari",
+      "accessed": "2026-12-18"
+    },
+    {
+      "id": 169,
+      "url": "https://arxiv.org/abs/2403.05286",
+      "title": "LLM4Decompile: Decompiling Binary Code with Large Language Models (arXiv 2403.05286)",
+      "accessed": "2026-12-18"
+    },
+    {
+      "id": 170,
+      "url": "https://arxiv.org/html/2604.27319",
+      "title": "REBench: A Procedural, Fair-by-Construction Benchmark for LLMs on Stripped-Binary Types and Names (arXiv 2604.27319)",
+      "accessed": "2026-12-18"
+    },
+    {
+      "id": 171,
+      "url": "https://www.usenix.org/system/files/sec23winter-prepub-301-basque.pdf",
+      "title": "Ahoy SAILR! There is No Need to DREAM of C — compiler-aware structuring for binary decompilation (USENIX Security 2023)",
+      "accessed": "2026-12-18"
+    },
+    {
+      "id": 172,
+      "url": "https://www.ndss-symposium.org/wp-content/uploads/2017/09/11_4_2.pdf",
+      "title": "No More Gotos: Decompilation Using Pattern-Independent Control-Flow Structuring (NDSS 2017)",
+      "accessed": "2026-12-18"
+    },
+    {
+      "id": 173,
+      "url": "https://arxiv.org/html/2611.21612",
+      "title": "A Systematic Survey of Decompilation: Mapping Classical and Machine-Learning Approaches",
+      "accessed": "2026-12-18"
+    },
+    {
+      "id": 174,
+      "url": "https://fileformats.org/system/floppy/st/boot-sector",
+      "title": "fileformats.org — .ST File Format: Boot sector",
+      "accessed": "2026-12-18"
+    },
+    {
+      "id": 175,
+      "url": "https://github.com/geogeo28/atari_reverse/blob/main/docs/hardware-map.md",
+      "title": "geogeo28/atari_reverse — Hardware map (I/O registers, screen, interrupts, low memory)",
+      "accessed": "2026-12-18"
+    },
+    {
+      "id": 176,
+      "url": "https://www.atarimagazines.com/startv3n1/resourcefulgfabasicpartone.php",
+      "title": "START Magazine — Resourceful GFA Basic part one (GEM .RSC resource files)",
+      "accessed": "2026-12-18"
+    },
+    {
+      "id": 177,
+      "url": "https://www.haiku-os.org/docs/develop/kernel/arch/m68k/atari.html",
+      "title": "Haiku — The Atari ST port: Atari ST executables (PRG header, FIXUP table, ABSFLAG)",
+      "accessed": "2026-12-18"
     }
   ]
 }
