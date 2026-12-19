@@ -559,9 +559,11 @@ fi
 # appends no record at all. #424 replaces the PSG's two linear rows with eight measured-table tuples
 # (the YM2149's 16-level by 3-voice table, Hatari's) and adds one DMA-only byte-scale row: the block's
 # byte × 48 where the model carried byte × 192 (4× Hatari's), and the step's count was already stale
-# (it said 106 against the check's 116); the rows now print 123.
+# (it said 106 against the check's 116); the rows now print 123. #434 adds 1: the SCU's wake loop with
+# sound enabled and a burst's RDY record still in the ring — the stale cursor used to complete the
+# await synchronously and spin the frame at one instant; the rows now print 124.
 # Debug only, like every row that runs the machine.
-step "sound — the PSG (#157), the requester (#158), the Microwire/LMC (#159) and the block (#160/#424): 123 rows"
+step "sound — the PSG (#157), the requester (#158), the Microwire/LMC (#159), the block (#160/#424) and the stale burst wake (#434): 124 rows"
 if harness Debug check-sound | tee "$stampdir/check-sound.log"; then
     ok "sound: $(grep -c '   ok ' "$stampdir/check-sound.log") assertions"
 else
