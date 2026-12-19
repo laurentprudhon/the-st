@@ -86,6 +86,7 @@ internal static class BlockChecks
         TheGrid();
         ThePsgMix();
         TheDmaMix();
+        TheStaleBurstWake();
         TheLmcMix();
         TheRunGrain();
 
@@ -319,6 +320,49 @@ internal static class BlockChecks
         bench.Enable(2_500);
         bench.RunTo(FrameTicks);
         return bench;
+    }
+
+    // ---- 3b. the stale burst cursor (#434) ---------------------------------------------------------
+
+    /// <summary>
+    /// #434: the SCU's wake loop with sound enabled and a burst's `RDY` record still in the ring.
+    /// `_rdySeq` and `_grantSeq` are only advanced by `ConsumeGrantChain`, whose first line returns
+    /// while no FIFO is published; `HasRecordAfter` ignores Instant, so a stale cursor keeps the
+    /// awaiter completed and the loop spins synchronously at one instant (Engine.Run never returns,
+    /// MachineHost's gate stays held). The frame runs on a worker with a wall timeout because the
+    /// failing shape hangs instead of printing a red row.
+    /// </summary>
+    static void TheStaleBurstWake()
+    {
+        Console.WriteLine("the stale burst cursor — #434: sound on with no burst in flight, RDY behind the ring");
+
+        var bench = new Bench();
+        bench.Microwire(0, 40, 20, 6, 6);
+        bench.Poke(Base, 0x1234);
+        bench.Poke(Base + 2, 0x5678);
+        bench.Mode(2_000, 3);
+        bench.Program(2_100, Base, LongTop);
+
+        // One RDY edge left in the ring while the SCU holds no FIFO: its cursor never moved
+        // (`ConsumeGrantChain` returns early), so `HasRecordAfter(_rdySeq)` is already true. The
+        // live dump's own pair: `_rdySeq` 709 326 182, newest RDY Seq 709 326 203, `_burstFifo` null.
+        bench.Engine.Write(bench.Machine.SystemControlUnit, 0, Wires.DiskReady, 0xFFFF, 0x0001);
+
+        bench.Enable(2_500);
+
+        bool finished = Task.Run(() => bench.RunTo(FrameTicks)).Wait(TimeSpan.FromSeconds(2));
+        long machineTime = bench.Engine.MachineTime;
+        long wakeLoops = bench.Machine.SystemControlUnit.WakeLoops;
+        long events = bench.Machine.SystemControlUnit.Events;
+
+        Check(finished && machineTime == FrameTicks && wakeLoops > 0 && events > 0,
+            "the frame completes with sound on and no burst in flight — the stale RDY cursor cannot complete the await",
+            finished
+                ? $"MachineTime {machineTime:N0} of {FrameTicks:N0}, WakeLoops {wakeLoops:N0}, Events {events:N0}, " +
+                  $"{bench.Engine.Log(Wires.DiskReady).Count} RDY record(s)"
+                : $"no return within 2 s — the SCU spun on its stale RDY cursor " +
+                  $"(WakeLoops {wakeLoops:N0}, MachineTime {machineTime:N0} of {FrameTicks:N0})");
+        Console.WriteLine();
     }
 
     // ---- 4. the LMC's mix --------------------------------------------------------------------------

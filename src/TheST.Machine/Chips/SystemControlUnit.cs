@@ -322,12 +322,32 @@ public sealed partial class SystemControlUnit : Chip, IScuView, IMemoryView
 
             if (SoundEnabled)
             {
-                await WaitFor(
-                    wakeAt,
-                    Wires.Bus, _busSeenSeq,
-                    Wires.DiskReady, _rdySeq,
-                    Wires.Bg, _grantSeq,
-                    Wires.SoundRequest, _sreqSeq);
+                if (_burstFifo is not null)
+                {
+                    await WaitFor(
+                        wakeAt,
+                        Wires.Bus, _busSeenSeq,
+                        Wires.DiskReady, _rdySeq,
+                        Wires.Bg, _grantSeq,
+                        Wires.SoundRequest, _sreqSeq);
+                }
+                else
+                {
+                    // #434: `RDY` and `BG` are watched only while a FIFO is published (the `ArmBurst`
+                    // argument above), and sound being on does not publish one. A cursor left behind
+                    // by an earlier burst stays behind the ring's newest record and `HasRecordAfter`
+                    // ignores its Instant, so with those two wires subscribed the awaiter completes
+                    // synchronously on every pass and this loop spins at one instant: `Engine.Run`
+                    // never returns and `MachineHost._gate` stays held (the live dump of the frozen
+                    // braindamage sitting: `_burstFifo = null`, `_rdySeq` 709 326 182, newest `RDY`
+                    // record Seq 709 326 203).
+                    await WaitFor(
+                        wakeAt,
+                        Wires.Bus, _busSeenSeq,
+                        Wires.SoundRequest, _sreqSeq,
+                        default, 0,
+                        default, 0);
+                }
             }
             else
             {
