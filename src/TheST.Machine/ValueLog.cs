@@ -26,7 +26,7 @@ namespace TheST.Machine;
 /// to 383 792 records on <c>bus</c> alone before the watermark was made per log (#41).
 /// </para>
 /// </summary>
-public sealed partial class ValueLog
+public sealed partial class ValueLog : IWireLog
 {
     /// <summary>
     /// Records a log holds unless the machine asks for more. A power of two, because the ring indexes

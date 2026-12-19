@@ -59,4 +59,51 @@ public static class Channels
     /// and subscribes to it; every other register takes effect where the loop next reads it.
     /// </summary>
     public static readonly Channel BlitterCommand = new(ChannelKind.Internal, 0x44, "blitter control");
+
+    // ---- the coverage audit's channel homes (#426, design/analysis-toolchain.md §3.2) --------
+    // Fields that change and have no history today are findings, not oversights. Each gets a named
+    // internal channel here (the next free slots, 0x47+). Registering a channel writes no record, so
+    // the boot pair does not move; a writer lands when its ticket takes the finding.
+
+    /// <summary>CPU register file, PC, SR and stack pointers — no anchor exists today.</summary>
+    public static readonly Channel CpuRegisters = new(ChannelKind.Internal, 0x47, "CPU registers");
+
+    /// <summary>CPU pipeline cells (IRD/IR/IRC) and the STOP/HALT latches — no anchor exists today.</summary>
+    public static readonly Channel CpuPrefetch = new(ChannelKind.Internal, 0x48, "CPU prefetch");
+
+    /// <summary>Shifter pixel clock, pixel counter/bit and next-pixel tick — no anchor exists today.</summary>
+    public static readonly Channel VideoPixel = new(ChannelKind.Internal, 0x49, "video pixel");
+
+    /// <summary>MFP Timer D — arithmetic by ADR 0013 §4, so no anchor exists today.</summary>
+    public static readonly Channel TimerD = new(ChannelKind.Internal, 0x4A, "timer D");
+
+    /// <summary>PSG register file writes — visible only on the shared bus wire today.</summary>
+    public static readonly Channel PsgRegisters = new(ChannelKind.Internal, 0x4B, "PSG registers");
+
+    /// <summary>PSG tone/noise/envelope counters and levels — no anchor exists today.</summary>
+    public static readonly Channel PsgEnvelope = new(ChannelKind.Internal, 0x4C, "PSG envelope");
+
+    /// <summary>The audio requester's FIFO occupancy and latches — no anchor exists today.</summary>
+    public static readonly Channel AudioFifo = new(ChannelKind.Internal, 0x4D, "audio FIFO");
+
+    /// <summary>Blitter operation state in flight (source/dest, masks, word remainder) — no anchor today.</summary>
+    public static readonly Channel BlitterOperation = new(ChannelKind.Internal, 0x4E, "blitter operation");
+
+    /// <summary>IKBD host input (matrix cells, pointer counts, stick switches) — no anchor exists today.</summary>
+    public static readonly Channel IkbdInput = new(ChannelKind.Internal, 0x4F, "IKBD input");
+
+    /// <summary>FDC transfer progress (transfer bytes/offset/head position) — no anchor exists today.</summary>
+    public static readonly Channel FdcTransfer = new(ChannelKind.Internal, 0x50, "FDC transfer");
+
+    /// <summary>Disk DMA burst progress (burst word/length/active) — no anchor exists today.</summary>
+    public static readonly Channel DiskDma = new(ChannelKind.Internal, 0x51, "disk DMA");
+
+    /// <summary>IKBD command buffer, output ring and clock cells — no anchor exists today.</summary>
+    public static readonly Channel IkbdBuffers = new(ChannelKind.Internal, 0x52, "IKBD buffers");
+
+    /// <summary>SCU register-file writes other than line/refresh (MMU config, sync, timing) — bus wire only today.</summary>
+    public static readonly Channel ScuRegisters = new(ChannelKind.Internal, 0x53, "SCU registers");
+
+    /// <summary>The floppy drives' mechanical state (motor, track, side, write gate) — no anchor exists today.</summary>
+    public static readonly Channel DriveMotion = new(ChannelKind.Internal, 0x54, "drive state");
 }

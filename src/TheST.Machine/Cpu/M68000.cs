@@ -19,7 +19,7 @@ namespace TheST.Machine.Cpu;
 /// §4's revision takes the class as a datum and leaves its placement to the micro-op script.
 /// </para>
 /// </summary>
-public sealed partial class M68000 : Chip
+public sealed partial class M68000 : Chip, ICpuView
 {
     // ---- clock ---------------------------------------------------------------------------
     /// <summary>One CPU clock is four ticks of the 32 MHz oscillator: the 8 MHz bus.</summary>

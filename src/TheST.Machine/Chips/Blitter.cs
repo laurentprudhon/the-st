@@ -53,7 +53,7 @@ namespace TheST.Machine.Chips;
 /// 31 words, the first sixteen the halftone RAM), the operation loop at one bus access a resume,
 /// the window's 64-access counter, and the interrupt pin, which *is* <c>BUSY</c> as a level.
 /// </summary>
-public sealed class Blitter : Chip
+public sealed partial class Blitter : Chip, IBlitterView
 {
     /// <summary>Clocks one bus access holds the bus: 4 at 8 MHz (`design/blitter.md` §4).</summary>
     public const int ClocksPerAccess = 4;
