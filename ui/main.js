@@ -10,11 +10,16 @@
 //   * `putImageData` per rect into the offscreen buffer, 1:1 — `putImageData` ignores the canvas
 //     transform, which is exactly why the zoom is a `drawImage` and not a `scale`.
 
-import { DriveSounds } from './drive-sound.js';
-
 const MAGIC = 'TSTF';
 const HEADER = 42;
 const RECT = 8;
+
+// **The page's own version** (#420): the shell hashes every file under `ui/` and writes the twelve hex
+// digits into the HTML it serves (`no-cache`), so every script, worklet and WAV is fetched at `?v=<hash>`.
+// A new build is a new URL — a browser may keep each file for a year and can never pair yesterday's
+// main.js or audio-worklet.js with today's page.
+const UI_VERSION = document.querySelector('meta[name="the-st-ui"]')?.content ?? '';
+const versioned = (path) => (UI_VERSION === '' ? path : `${path}?v=${encodeURIComponent(UI_VERSION)}`);
 
 const canvas = document.getElementById('screen');
 const context = canvas.getContext('2d', { alpha: false });
@@ -746,7 +751,11 @@ function startAudio() {
   const rate = context.sampleRate;
   audio.context = context;
 
-  context.audioWorklet.addModule('audio-worklet.js').then(() => {
+  context.audioWorklet.addModule(versioned('audio-worklet.js')).then(async () => {
+    // Loaded here rather than by a static import: a static `import … from './drive-sound.js'` cannot carry
+    // the version query (#420), and the drive sounds are only needed once there is an audio context.
+    const { DriveSounds } = await import(versioned('./drive-sound.js'));
+
     const node = new AudioWorkletNode(context, 'the-st-ring', {
       numberOfInputs: 0,
       numberOfOutputs: 1,
@@ -758,7 +767,7 @@ function startAudio() {
     audio.ready = true;
     context.resume();
 
-    driveSounds = new DriveSounds(context);
+    driveSounds = new DriveSounds(context, UI_VERSION);
     driveSounds.setVolume(Number(document.getElementById('volume')?.value ?? 100) / 100);
     driveSounds.load();
     drivesSilent = true;             // nothing has started, and the state decides when it may

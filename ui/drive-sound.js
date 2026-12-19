@@ -26,8 +26,9 @@
 const CEILING = 0.6;
 
 export class DriveSounds {
-  constructor(context) {
+  constructor(context, version = '') {
     this.context = context;
+    this.version = version;
     this.volume = 1;
     this.gain = context.createGain();
     this.gain.gain.value = CEILING;
@@ -45,9 +46,10 @@ export class DriveSounds {
   // Four small files, decoded once. A missing one costs that sound and nothing else.
   async load() {
     const names = ['startup', 'spin', 'click', 'seek'];
+    const suffix = this.version === '' ? '' : `?v=${encodeURIComponent(this.version)}`;   // #420
     await Promise.all(names.map(async (name) => {
       try {
-        const response = await fetch(`drive/drive_${name}.wav`);
+        const response = await fetch(`drive/drive_${name}.wav${suffix}`);
         if (!response.ok) {
           return;
         }

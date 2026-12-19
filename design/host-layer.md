@@ -24,6 +24,13 @@ is given and sends back what a human did; **nothing crosses from the machine to 
   the same C# the server calls.
 - `ui/` is a directory of static files, not a project: plain HTML, CSS and JavaScript, no build step, no
   framework, no dependency. Both shells publish it.
+- **The page carries its own version** (#420): at start-up the shell hashes every file under `ui/`
+  (SHA-256, twelve hex digits) and serves `index.html` `no-cache` with that version in
+  `<meta name="the-st-ui">` and in its `style.css?v=` / `main.js?v=` links; the page passes the same `?v=` to
+  its worklet, its `drive-sound.js` import and the four drive WAVs. A versioned file answers
+  `Cache-Control: public, max-age=31536000, immutable` — its URL changes with its bytes — and anything
+  unversioned answers `no-cache`. The browser therefore cannot reuse yesterday's script after a rebuild: a
+  plain reload revalidates the HTML and sees the new hash.
 - **The server listens on `0.0.0.0:8080`** (the owner's ruling of 2026-12-10), so the page is reachable from any
   host that can route to port 8080 — not only from the machine it runs on. **That is a real exposure and it is
   recorded as one**: the command set can power the machine, insert a disk image (bytes the Emulator will spool
