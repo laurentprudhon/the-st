@@ -7,8 +7,9 @@
 // WASM shell implement the same seam over exports instead of a socket.
 //
 // Two loops, both started at boot:
-//   * the machine's — `MachineHost.Tick()` once per `FramePeriodMs` (20.032 colour, 14.028 mono) on a
-//     `PeriodicTimer`, which is the only clock in the program;
+//   * the machine's — `MachineHost.Tick()` once per `FramePeriodMs` (20.032 colour, 14.028 mono) on
+//     absolute `Stopwatch` deadlines (`MachineLoopAsync`, #416: a `PeriodicTimer` added each tick's
+//     own work to the period and ran the 48 kHz stream 0.7 % slow), the only clock in the program;
 //   * the client's — per connection, the frame pump and the request loop.
 //
 // The token is the only gate (§1: the listener is on 0.0.0.0:8080, and the command set can write files).
@@ -343,23 +344,54 @@ internal static class Program
     }
 
     /// <summary>
-    /// One tick a frame at the machine's own period (ADR 0020 §5). The timer is re-made when the monitor
-    /// changes the period — `command(monitor)` restarts the machine, and the pace follows the raster.
+    /// <para><b>One tick a frame at the machine's own period (ADR 0020 §5), on absolute deadlines.</b>
+    /// The deadline is the grid — start + n periods in <see cref="Stopwatch"/> time — never "a period
+    /// after the work of the last tick". A `PeriodicTimer` schedules the next period when the loop
+    /// asks again, so the tick's own 2–7 ms of work was added to every period: measured 49.594 frames
+    /// a second against the colour raster's 49.92 and 47 627 samples a second against the device's
+    /// 48 000 (#416) — a stream the page's ring could never keep. A tick that lands late makes the
+    /// next wait short (the grid still holds); a tick more than a whole frame late re-anchors instead
+    /// of firing a burst.</para>
+    ///
+    /// <para>The loop is re-made when the monitor changes the period — `command(monitor)` restarts
+    /// the machine, and the pace follows the raster.</para>
     /// </summary>
     static async Task MachineLoopAsync(
         MachineHost host, ProjectionSource projections, ConcurrentDictionary<Guid, Client> clients, CancellationToken token)
     {
         double period = host.FramePeriodMs;
-        using var timer = new PeriodicTimer(TimeSpan.FromMilliseconds(period));
+        long step = (long)Math.Round(period * Stopwatch.Frequency / 1000.0);
+        long next = Stopwatch.GetTimestamp() + step;
         try
         {
-            while (await timer.WaitForNextTickAsync(token))
+            while (!token.IsCancellationRequested)
             {
+                double waitMs = (next - Stopwatch.GetTimestamp()) * 1000.0 / Stopwatch.Frequency;
+                if (waitMs > 0)
+                {
+                    await Task.Delay(TimeSpan.FromMilliseconds(waitMs), token);
+                }
+
+                // `Task.Delay` has a millisecond's granularity on some runtimes and may return a little
+                // early; the last millimetre of the wait is spun, not slept again (a second Delay would
+                // cost another millisecond and pull the grid).
+                while (Stopwatch.GetTimestamp() < next)
+                {
+                    Thread.SpinWait(40);
+                }
+
+                long now = Stopwatch.GetTimestamp();
+                if (now - next > step)
+                {
+                    next = now; // more than a frame late: re-anchor, never burst
+                }
+
                 if (Math.Abs(host.FramePeriodMs - period) > 0.001)
                 {
-                    period = host.FramePeriodMs;
-                    return; // the timer's period is fixed; the loop restarts with the new one
+                    return; // the raster moved; the loop restarts with the new period
                 }
+
+                next += step;
 
                 bool published;
                 try

@@ -583,15 +583,16 @@ internal static class Program
                                                  from 250 kHz to the device's rate with Hatari's
                                                  32.32 ratio, both rasters' counts, and a slow
                                                  host's overrun dropped, resynchronised and counted
-              check-audio                        #233: the page's ring — its depth (1 088 / 1 010
-                                                 output samples: one nominal frame plus a quantum),
-                                                 silence counted for a starved quantum, the oldest
-                                                 dropped when a page falls behind, the PCM on the
-                                                 frame message (version 2, beside the picture, a still
-                                                 screen still carrying sound), the master gain at 100,
-                                                 50 and 0, and 3 000 frames that produce and consume
-                                                 the same samples to one — a 1 kHz tone that stays
-                                                 1 kHz for a minute at both rates
+              check-audio                        #233/#416: the page's ring — a jitter buffer of
+                                                 three nominal frames plus a quantum (3 008 / 2 774
+                                                 output samples) held at half fill by a ±0.1 % rate
+                                                 servo, silence counted for a starved quantum, the
+                                                 oldest dropped when a page falls behind, the PCM on
+                                                 the frame message (version 2, beside the picture, a
+                                                 still screen still carrying sound), the master gain
+                                                 at 100, 50 and 0, and 3 000 frames that produce
+                                                 and consume the same samples to one — a 1 kHz tone
+                                                 that stays 1 kHz for a minute at both rates
               check-drive-sound                  #233's follow-up: the drives' mechanics as the page's
                                                  four sounds — a disk in and out, the spindle's two
                                                  edges, one click a track step and one rattle a seek

@@ -5,9 +5,11 @@
 // The machine commits a 250 kHz stereo block and knows nothing about a device. Between the two there
 // are four rules, and each one is arithmetic somebody can get wrong by a factor of two:
 //
-//   1. the ring's depth is one nominal frame plus one device quantum, in OUTPUT samples — 1 088 at
-//      48 000 Hz, 1 010 at 44 100 — never the block's 5 008 entries (a ring sized from those would be
-//      5.2 frames deep and would add 104 ms of latency, the one thing ADR 0018 §1 forbids);
+//   1. the ring is a jitter buffer of three nominal frames plus one device quantum, in OUTPUT samples —
+//      3 008 at 48 000 Hz, 2 774 at 44 100 — steered to half fill by a ±0.1 % rate servo on a fractional
+//      read cursor (#416: one frame plus a quantum was 1 088 / 1 010 with 2.6 ms of jitter headroom and
+//      the real browser dropped thousands of samples an hour); never the block's 5 008 entries (a ring
+//      sized from those would be 5.2 frames deep and would add 104 ms of latency);
 //   2. a starved ring is silence, counted, and never a stall: a quantum it could not fill is zeros and
 //      one underrun, and the next push plays normally;
 //   3. a page that fell behind drops its OLDEST samples and counts the overrun, so latency never grows
@@ -50,12 +52,13 @@ internal static class AudioChecks
     internal static int Run()
     {
         _failures = 0;
-        Console.WriteLine("check-audio — #233: the ring's depth, its two counted events, the PCM on the frame, the gain, a minute of tone");
+        Console.WriteLine("check-audio — #233/#416: the ring's depth and servo, its two counted events, the PCM on the frame, the gain, a minute of tone");
         Console.WriteLine();
 
         TheDepth();
         AStarvedRingIsSilence();
         AStalledRingDropsItsOldest();
+        AJitterBufferAndServo();
         TheMessageCarriesThePcm();
         TheMasterGain();
         AMinuteWithoutDrift();
@@ -63,7 +66,7 @@ internal static class AudioChecks
 
         Console.WriteLine();
         Console.WriteLine(_failures == 0
-            ? "audio PASS — 1 088 samples a ring, silence for a starved quantum, the PCM beside the picture, the gain applied once, and 3 000 frames without drift"
+            ? "audio PASS — a 3 008-sample jitter buffer held at half fill by the servo, silence for a starved quantum, the PCM beside the picture, the gain applied once, and 3 000 frames without drift"
             : $"audio FAIL — {_failures} assertion(s)");
         return _failures == 0 ? 0 : 1;
     }
@@ -72,12 +75,12 @@ internal static class AudioChecks
 
     static void TheDepth()
     {
-        Console.WriteLine("the depth — one nominal frame plus one quantum, in output samples, at both rates");
+        Console.WriteLine("the depth — three nominal frames plus one quantum, in output samples, at both rates");
 
-        Check(PcmRing.Depth(48_000) == 1_088 && PcmRing.Depth(44_100) == 1_010,
-            "48 000 Hz is 960 + 128 = 1 088 samples and 44 100 Hz is 882 + 128 = 1 010",
+        Check(PcmRing.Depth(48_000) == 3_008 && PcmRing.Depth(44_100) == 2_774,
+            "48 000 Hz is 3 × 960 + 128 = 3 008 samples and 44 100 Hz is 3 × 882 + 128 = 2 774",
             $"{PcmRing.Depth(48_000):N0} and {PcmRing.Depth(44_100):N0} " +
-            $"(nominal {PcmRing.NominalFramesPerSecond} frames a second, quantum {PcmRing.Quantum})");
+            $"(nominal {PcmRing.NominalFramesPerSecond} frames a second, quantum {PcmRing.Quantum}, {PcmRing.DepthFrames} frames)");
 
         var lines = new List<string>();
         bool fits = true;
@@ -85,19 +88,22 @@ internal static class AudioChecks
         {
             int colour = FrameSamples(rate, ColourEntries);
             int mono = FrameSamples(rate, MonoEntries);
+            int depth = PcmRing.Depth(rate);
+            int target = depth / 2;
 
-            lines.Add($"{rate:N0} Hz: colour {colour:N0}, mono {mono:N0}, margin {PcmRing.Depth(rate) - colour:N0}");
+            lines.Add($"{rate:N0} Hz: colour {colour:N0}, mono {mono:N0}, depth {depth:N0} ({(depth * 1000.0 / rate):F1} ms), target {target:N0}");
 
             // A colour frame is 20.032 ms against the depth's nominal 20.000, so it is two samples longer
-            // than the ring's own frame at both rates: the margin is the quantum less those two.
+            // than rate/50; the target fill leaves a frame's worth of jitter headroom on either side.
             fits &= colour == (rate / 50) + 2
-                 && PcmRing.Depth(rate) - colour == PcmRing.Quantum - 2
-                 && mono + PcmRing.Quantum <= PcmRing.Depth(rate);
+                 && depth == (3 * (rate / 50)) + PcmRing.Quantum
+                 && target > colour
+                 && mono <= colour;
         }
 
         Check(fits,
-            "a real colour frame is two samples longer than the nominal 20 ms (962 and 884), and the mono frame fits with a quantum to spare",
-            string.Join("; ", lines) + " — the margin is the quantum less the frame's two-sample excess");
+            "a real colour frame is two samples longer than the nominal 20 ms (962 and 884), the depth is three nominal frames plus the quantum, and the target fill is above one frame",
+            string.Join("; ", lines));
 
         Check(ColourEntries > PcmRing.Depth(48_000),
             "the ring is in output samples, not in block entries — the block's 5 008 entries would be five frames of depth if they were samples",
@@ -189,15 +195,16 @@ internal static class AudioChecks
 
         // The newest samples are the ones that play: the last frame pushed is a different value, and once
         // the backlog it displaced is played the ring is playing it. The drop is the overflow and no more
-        // — the 126 samples that were not yet played are kept, so latency never shrinks below the depth's
+        // — the samples that were not yet played are kept, so latency never shrinks below the depth's
         // own frame either.
         short[] newest = Dc(perFrame, 16_000);
         long droppedBefore = ring.DroppedSamples;
         ring.Push(newest);
 
         int stale = 0, fresh = 0;
+        int quanta = 24; // 3 072 output frames — Capacity 3 008 plus a little, so the newest frame plays out
         float[] quantum = new float[PcmRing.Quantum * PcmRing.ChannelCount];
-        for (int index = 0; index < 9; index++)
+        for (int index = 0; index < quanta; index++)
         {
             ring.Fill(quantum);
             foreach (float sample in quantum)
@@ -213,13 +220,69 @@ internal static class AudioChecks
             }
         }
 
+        int kept = ring.Capacity - perFrame;
         Check(ring.DroppedSamples - droppedBefore == perFrame
-              && stale == (ring.Capacity - perFrame) * PcmRing.ChannelCount
-              && fresh == perFrame * PcmRing.ChannelCount,
-            "the newest frame replaces the backlog: exactly one frame is dropped and the 126 samples not yet played are kept",
+              && Math.Abs((stale / 2) - kept) <= 2
+              && Math.Abs((fresh / 2) - perFrame) <= 2,
+            "the newest frame replaces the backlog: exactly one frame is dropped and the samples not yet played are kept",
             $"{ring.DroppedSamples - droppedBefore:N0} sample(s) dropped (one frame's {perFrame:N0}), " +
-            $"then {stale:N0} of the old value and {fresh:N0} of the new played " +
-            $"({ring.Capacity:N0} − {perFrame:N0} = {ring.Capacity - perFrame:N0} kept)");
+            $"then {stale / 2:N0} frame(s) of the old value and {fresh / 2:N0} of the new played " +
+            $"({ring.Capacity:N0} − {perFrame:N0} = {kept:N0} kept)");
+
+        Console.WriteLine();
+    }
+
+    // ---- 3a. the jitter buffer and its servo (#416) -----------------------------------------------
+
+    static void AJitterBufferAndServo()
+    {
+        Console.WriteLine("the jitter buffer — a frame pushes 962 samples at once and quanta drain 128, so the fill sawtooths by one frame around the target; a device clock off by ±500 ppm must not reach either wall in a minute");
+
+        float[] quantum = new float[PcmRing.Quantum * PcmRing.ChannelCount];
+        int perFrame = FrameSamples(48_000, ColourEntries);
+        short[] block = Dc(perFrame, 8_000);
+        int margin = PcmRing.Quantum * 4; // 512 samples — the servo must keep both walls this far away
+
+        foreach (double mismatch in new[] { -0.0005, 0.0, 0.0005 })
+        {
+            var ring = new PcmRing(48_000);
+
+            // Prime the buffer into its window: two frames in, none out yet.
+            ring.Push(block);
+            ring.Push(block);
+
+            double owed = 0;
+            int frames = 3_000;
+            int lowest = ring.Pending;
+            int highest = ring.Pending;
+
+            for (int frame = 0; frame < frames; frame++)
+            {
+                if (frame > 0)
+                {
+                    ring.Push(block);
+                }
+
+                lowest = Math.Min(lowest, ring.Pending);
+                highest = Math.Max(highest, ring.Pending);
+
+                // The device's clock against the producer's: ±500 ppm, the outside of a sound card's crystal.
+                owed += perFrame * (1.0 + mismatch);
+                while (owed >= PcmRing.Quantum)
+                {
+                    ring.Fill(quantum);
+                    owed -= PcmRing.Quantum;
+                    lowest = Math.Min(lowest, ring.Pending);
+                    highest = Math.Max(highest, ring.Pending);
+                }
+            }
+
+            Check(ring.Underruns == 0 && ring.Overruns == 0
+                  && lowest >= margin && highest <= ring.Capacity - margin,
+                $"{mismatch * 1e6:+0;-0;0} ppm: 3 000 frames (60 s) with no underrun, no overrun, and the fill — sawtooth and all — kept {margin:N0} samples from either wall",
+                $"fill range {lowest:N0}…{highest:N0} of {ring.Capacity:N0} (target {ring.Target:N0}, margins {margin:N0}); " +
+                $"{ring.Played:N0} sample(s) played, pushed {ring.Pushed:N0}, dropped {ring.DroppedSamples:N0}");
+        }
 
         Console.WriteLine();
     }

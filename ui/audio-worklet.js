@@ -1,30 +1,39 @@
-// the-st — the page's ring (`design/host-layer.md` §7, #233).
+// the-st — the page's ring (`design/host-layer.md` §7, #233; jitter buffer and servo, #416).
 //
 // The Emulator resamples the machine's 250 kHz block to this context's rate and ships it with the
 // frame. This processor owns the ring those samples are played from, on the device's own thread, so
 // that a socket callback never touches the audio clock and the audio clock never waits for a socket.
 //
-// Two rules, both counted (`PcmRing` in the Emulator states them once; this is their transcription):
+// Three rules, all counted (`PcmRing` in the Emulator states them once; this is their transcription):
+//   * the ring is a jitter buffer of three nominal frames plus one quantum (3 008 samples at 48 000,
+//     2 774 at 44 100), steered to half fill by a tiny rate servo: the read cursor is fractional
+//     (linear interpolation between two samples) and advances by 1 ± 0.1 %, following the device's
+//     clock and the browser's delivery jitter — #416 measured a one-frame ring losing thousands of
+//     samples an hour against 1–10 ms of delivery jitter;
 //   * a starved ring writes ZEROS for the whole quantum, counts one underrun and returns — silence,
 //     never a stall and never a click, because this thread may not wait for the main thread;
 //   * a full ring drops its OLDEST samples for the newest and counts one overrun, so a page that fell
 //     behind resynchronises to now instead of growing its latency past the depth.
 //
-// The depth is one frame plus one quantum, in output samples: floor(rate / 50) + 128 = 1 088 at
-// 48 000 Hz, 1 010 at 44 100. It is NOT the block's 5 008 entries — those are 250 kHz entries, and a
-// ring sized from them would be 5.2 frames deep, 104 ms of latency where ADR 0018 §1 allows one.
+// The depth is NOT the block's 5 008 entries — those are 250 kHz entries, and a ring sized from them
+// would be 5.2 frames deep, 104 ms of latency where ADR 0018 §1 allows one.
 
 const QUANTUM = 128;
 const NOMINAL_FRAMES_PER_SECOND = 50;
+const DEPTH_FRAMES = 3;
+const SERVO_GAIN_PER_SAMPLE = 1e-5;
+const SERVO_MAX_OFFSET = 0.001;
 
 class TheSTRing extends AudioWorkletProcessor {
   constructor() {
     super();
 
-    this.depth = Math.floor(sampleRate / NOMINAL_FRAMES_PER_SECOND) + QUANTUM;
+    this.depth = (DEPTH_FRAMES * Math.floor(sampleRate / NOMINAL_FRAMES_PER_SECOND)) + QUANTUM;
+    this.target = this.depth / 2;
     this.ring = new Float32Array(this.depth * 2);
     this.start = 0;
     this.count = 0;
+    this.cursor = 0;          // fractional read cursor, in samples from `start`
 
     this.underruns = 0;
     this.overruns = 0;
@@ -66,6 +75,7 @@ class TheSTRing extends AudioWorkletProcessor {
       const dropped = samples - room;
       this.start = (this.start + dropped) % this.depth;
       this.count -= dropped;
+      this.cursor = Math.max(0, this.cursor - dropped);
       this.dropped += dropped;
       this.overruns += 1;
     }
@@ -86,15 +96,37 @@ class TheSTRing extends AudioWorkletProcessor {
     const left = channels[0];
     const right = channels.length > 1 ? channels[1] : null;
     const frames = left.length;
-    const filled = Math.min(frames, this.count);
 
-    let from = this.start;
-    for (let index = 0; index < filled; index++) {
-      left[index] = this.ring[from * 2];
-      if (right) {
-        right[index] = this.ring[(from * 2) + 1];
+    const error = this.count - this.target;
+    const rateOffset = Math.max(-SERVO_MAX_OFFSET, Math.min(SERVO_MAX_OFFSET, error * SERVO_GAIN_PER_SAMPLE));
+    const rate = 1 + rateOffset;
+
+    let cursor = this.cursor;
+    let filled = 0;
+
+    while (filled < frames) {
+      if (cursor >= this.count) {
+        break;
       }
-      from = (from + 1) % this.depth;
+
+      const index = Math.floor(cursor);
+      const slot = (this.start + index) % this.depth;
+      let l = this.ring[slot * 2];
+      let r = this.ring[(slot * 2) + 1];
+
+      if (index + 1 < this.count) {
+        const fraction = cursor - index;
+        const nextSlot = (this.start + index + 1) % this.depth;
+        l += (this.ring[nextSlot * 2] - l) * fraction;
+        r += (this.ring[(nextSlot * 2) + 1] - r) * fraction;
+      }
+
+      left[filled] = l;
+      if (right) {
+        right[filled] = r;
+      }
+      filled += 1;
+      cursor += rate;
     }
 
     // A quantum the ring could not fill is silence — counted, not waited for.
@@ -107,8 +139,17 @@ class TheSTRing extends AudioWorkletProcessor {
       starved = true;
     }
 
-    this.start = from;
-    this.count -= filled;
+    let consumed = Math.floor(cursor);
+    if (consumed > this.count) {
+      consumed = this.count;
+    }
+    if (consumed < 0) {
+      consumed = 0;
+    }
+
+    this.start = (this.start + consumed) % this.depth;
+    this.count -= consumed;
+    this.cursor = this.count === 0 ? 0 : cursor - consumed;
     this.played += filled;
 
     if (starved) {
