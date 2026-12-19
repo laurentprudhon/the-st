@@ -418,6 +418,20 @@ phase table of the study's §4.3. The ledger is built from what the machine alre
 command channel (`Channels.FloppyCommand`) and the DMA registers in the FDC records — and it is the
 study's slice 4 witness.
 
+**As landed (2026-12-19, ticket #427).** `TheST.Emulator.Debugger.MachineDebugger` owns the five
+views over `MachineView` and the observation loop: `RunTo(long endInstant)` installs its own
+`BreakCondition`, drains the ledgers at each boundary and resumes; `StopWhen` lets the caller stop
+with the machine paused, read the live views, resume and run on. The views read only the machine
+view (`Cpu`, `Memory`, `Disk`, `Input`, `Video`) and never a Machine type. One ledger row is
+`SectorReadRow(Instant, Track, Side, Sector, DmaAddress, Pc, Drive, Command, Multiple)`; the phase
+map groups consecutive rows by issuing PC and contiguous DMA range into `PhaseRow(Phase, Pc, Drive,
+DmaStart, DmaEnd, Tracks, Sides, Sectors, FirstInstant, LastInstant, Reads)`. Witness
+`check-debugger`: a literal 720 KB fixture disk booted to the desktop, the boot sector's two Read
+Sector commands matched by sector and DMA address, the destination bytes through
+`MemoryView.Dump`, the desktop's base page read back at the `_run` breakpoint (Dump == RAM, `p_xdta =
+base + $80`, `p_tbase` = `_ui_start`), TOS's own ACIA bytes and vector installs, and the five
+views answering the live machine (36 assertions).
+
 ### 4.2 The pipeline (`TheST.Emulator.Analysis`)
 
 | module | delivers | slice |

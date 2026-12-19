@@ -10,7 +10,7 @@ namespace TheST.Machine;
 /// Blitter, which since #164 has a register file, an operation loop and a window of its own behind
 /// the pads: `$FF8A00–$FF8A3F` still faults until the decode flip (#165).
 /// </summary>
-public sealed class Machine : MachineView
+public sealed partial class Machine : MachineView
 {
     /// <summary>The tube the host plugged in: the start-up input <see cref="Monitor"/> describes.</summary>
     public Monitor Monitor { get; }

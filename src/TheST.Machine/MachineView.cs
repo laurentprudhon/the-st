@@ -40,6 +40,17 @@ public interface MachineView
 
     /// <summary>The channel's ring of the last 256 records — read it in place.</summary>
     IWireLog Log(Channel channel);
+
+    /// <summary>
+    /// A byte at any logical 68000 address as the SCU's own decode maps it — RAM, or the ROM image
+    /// (its window at <c>$E00000</c>, the top mirror, and the low vectors while the overlay is on).
+    /// Reads no device register and has no side effect: I/O space answers <c>$FF</c>. The debugger's
+    /// disassembler and memory view read both spaces through it.
+    /// </summary>
+    byte ReadByte(uint address);
+
+    /// <summary>The big-endian word at an even logical address through the same map as <see cref="ReadByte"/>.</summary>
+    ushort ReadWord(uint address);
 }
 
 /// <summary>Read-only view of a <see cref="ValueLog"/> ring (the storage itself implements it).</summary>
