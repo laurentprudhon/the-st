@@ -85,7 +85,9 @@ namespace TheST.Machine;
 
 /// A condition, called at each batch boundary — once per instant, after that instant's batch has been
 /// drained, before the next instant is picked. The three arguments are the ruling's three objects.
-public delegate bool BreakCondition(long instant, in ChipRuns runs, in MachineView view);
+/// `view` is the machine's own interface for the debugger — one object, allocated with the machine,
+/// never a copy of it (the owner's correction of 2026-12-19, §3.2).
+public delegate bool BreakCondition(long instant, in ChipRuns runs, MachineView view);
 ```
 
 - **The instant** is the absolute machine time of the batch just drained (`MachineTime`).
@@ -95,8 +97,9 @@ public delegate bool BreakCondition(long instant, in ChipRuns runs, in MachineVi
   held date, an immediate continuation), and by nothing in a batch it did not run. The counters are
   cumulative for the engine's life.
 - **`MachineView`** is "the view of the machine — the internal state of all chips/wires/buses including
-  the RAM — at the present time + their history records of previous values": a `readonly struct` holding
-  the engine reference and the instant, with no setter and no path back into the machine (§3.2).
+  the RAM — at the present time + their history records of previous values": **the machine's public
+  interface for the debugger** — one long-lived object that belongs to the machine and reads its live
+  state; the boundary passes the reference and allocates nothing (§3.2).
 
 ```csharp
 public sealed partial class Engine
@@ -128,7 +131,7 @@ while (true)
     BeforeBatch(t);
     DrainInstant(t);                                      // counts each chip it resumes into _runs[i]
     AfterBatch(t);                                        // Debug-only instrument, untouched
-    if (BreakWhen is { } c && c(t, new ChipRuns(_runs), new MachineView(this, t)))
+    if (BreakWhen is { } c && c(t, new ChipRuns(_runs), _view))   // _view: one object, made once
     {
         Paused = true;                                    // stop here; the caller decides
         return t;
@@ -142,18 +145,20 @@ while (true)
    at `t` (every entry stamped at `t`, every chip's held date at `t`, and everything born while draining
    it) and before `NextInstant()` is asked again — so the view is a legal quiescent state, never a
    half-drained instant. The paused machine's `MachineTime` is `t`; the next instant has not begun.
-2. **The condition observes and cannot write.** It receives `in` arguments only: `MachineView` has no
-   setter and its members are reads; `ChipRuns` exposes a counter, never the engine's array. No
-   condition can append a record, move an instant or write memory.
+2. **The condition observes and cannot write.** Its arguments are reads: `MachineView` exposes no
+   setter and no path back into the machine; `ChipRuns` is a `readonly struct` over the engine's
+   counter array that exposes counters, never the array. No condition can append a record, move an
+   instant or write memory.
 3. **The digest is untouched.** A Debug run that pauses at `t`, is resumed and runs to `endInstant`
    produces the same record stream and the same digest words as one uninterrupted `Run(endInstant)` —
    the run's only new state (`Paused`, `_runs`, `BreakWhen`) is outside the digest fold. The harness
    witness compares the two folds. This is ADR 0009 §8's sentence made a mechanism.
-4. **A pause costs one call a batch.** `Engine.Debug.cs` records ~24 000 instants a frame on a boot; a
-   condition is therefore called ~24 000 times a frame when one is set, and **zero times** when none is
-   (`BreakWhen is { } c` is one null test per instant). The convenience set (§3.4) is built to be
-   cheap: the whole view is lazy — constructing it builds nothing, and a condition that reads only
-   `instant` or `runs` never touches a chip.
+4. **A pause costs one call a batch, and allocates nothing.** `Engine.Debug.cs` records ~24 000 instants
+   a frame on a boot; a condition is therefore called ~24 000 times a frame when one is set, and
+   **zero times** when none is (`BreakWhen is { } c` is one null test per instant). The boundary hands
+   over the view's reference — the one `MachineView` the machine owns — and a `ChipRuns` struct (an
+   array reference and a count, no heap); nothing is constructed, copied or snapshotted there, and a
+   condition that reads only `instant` or `runs` never touches a chip.
 
 `derived` The host keeps its own pause beside this one, because the two are different things:
 `MachineHost.IsPaused` stops the frame's `Tick()` (the host loop's pause — the page's `pause` verb);
@@ -161,14 +166,24 @@ while (true)
 both; the seam's `pause` sets only the host's (a pause is not a breakpoint). `design/host-layer.md`'s
 "nothing while paused" row keeps its meaning.
 
-### 3.2 The machine view
+### 3.2 The machine view — the machine's interface for the debugger
 
-`derived` `MachineView` is the view of the ruling's third argument. It is composed, never assembled: it
-reads what each part already exposes at that instant.
+`Ruled` (2026-12-19, the owner's correction after reading the first draft of this section):
+
+> "be careful, the MachineView should not be a copy of the machine, it would be way too much expensive to allocate a new object like that at each batch boundary ! this should rather be the public interface of the machine for the debugger"
+
+`derived` So the view is **not a snapshot and not a value that is made at the boundary**: it is one
+object, created with the machine, that is the machine's public read surface for the debugger. The
+condition is handed its reference; the boundary allocates nothing, copies no chip, and walks no state.
+A member is a read of the live machine at `MachineTime` — at the condition's call that instant is the
+batch's `t`, the batch is drained, and the next instant has not begun, so "live" *is* the state at
+`t`. The chips' state records are values the accessor returns on request (a `readonly record struct`,
+built from the chip's own fields — no allocation), and the histories are the arrays and rings the
+machine already keeps, read in place.
 
 | member | what it reads | source today |
 |---|---|---|
-| `long Instant` | the batch's instant | `MachineTime` |
+| `long Instant` | the machine's present instant (at the condition's call: the batch's `t`) | `Engine.MachineTime` — read, never carried |
 | `ChipRuns Runs` | the per-chip counters | `Engine`'s run counters |
 | `CpuState Cpu` | d0–d7, a0–a7, pc, sr, usp/ssp, IRD/prefetch, the instruction counter, the current bus cycle | `M68000` — a new `Sample(now)` record |
 | `ScuState Scu` | the slot grid, latch lines, raster position, refresh row | `SystemControlUnit.Sample()` (exists as `TraceSample`) |
@@ -186,10 +201,10 @@ reads what each part already exposes at that instant.
 `read` The names missing a state record today (`Cpu`, `Video`, `Sound`, `Disk`'s FDC registers,
 `Controllers`, `Blitter`) get one `readonly record struct Sample(long now)` each, in the tree's own
 idiom (`TimersAndEvents.TraceSample Sample()` and `SystemControlUnit.TraceSample Sample()` are the
-precedent; `DiskDrive.Snapshot(long now)` / `DriveView` the other). A state record is a *read* — it
-appends no record, enters no log and changes nothing; its size is per chip a handful of words. The
-`MachineView` members build them on demand, so a condition that asks for the CPU pays for the CPU and
-nothing else.
+precedent; `DiskDrive.Snapshot(long now)` / `DriveView` the other). A state record is a *read* of the
+live chip — it appends no record, enters no log and changes nothing; its size is per chip a handful of
+words, returned by value. The `MachineView` members call them on demand, so a condition that asks for
+the CPU pays for the CPU and nothing else, and one that asks for nothing pays nothing.
 
 `derived` "History records of previous values" is, per part, the history each part already keeps:
 
@@ -612,9 +627,10 @@ cell stands as written.
 `unknown` The memory history's cost on G8 — measured in S1; the refinement inside the ruling's shape
 (narrower stores, the word write's two lanes stamped together) is S1's to choose by the number.
 
-`unknown` The condition's cost at ~24 000 calls a frame when one is set — the design keeps the view lazy
-so a cheap condition stays cheap; a condition that builds samples every instant pays for them, and the
-convenience factories are written to compare first.
+`unknown` The condition's cost at ~24 000 calls a frame when one is set — the view is handed over by
+reference and allocates nothing, so a cheap condition stays cheap; a condition that reads a chip's
+sample or the memory history on every call pays for that read on every call, and the convenience
+factories are written to compare the cheapest thing first (the time, a counter) before anything else.
 
 `unknown` How wide the operator tier must be after the first real title: the intrinsic tier is total by
 construction, so coverage is never at risk; readability is — the count of intrinsics per hundred
