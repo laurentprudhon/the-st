@@ -13,7 +13,8 @@
 //      a guest's own MOVE.B and not by a test poking a latch;
 //   3. the **period**, not the amplitude — the committed 250 kHz block is a square wave whose toggle
 //      distance is the register pair's own N. `peak > 0` would pass a DC offset, so the reading is the
-//      mean distance between zero crossings, against `125 000 / N` hertz.
+//      mean distance between the square's own level transitions (about the waveform's midpoint — the
+//      block is unipolar since #424's measured table), against `125 000 / N` hertz.
 //
 // The clock is the model's: 2 MHz ÷ 16 = 125 kHz of tone clock (`Sound.cs`, `design/sound-path.md` §4),
 // and one block entry a 250 kHz step. A4 at 440 Hz is N = 284 — `$1C`/`$01`, not the ticket's `$8A2`,
@@ -334,11 +335,13 @@ internal static class ToneChecks
                 "the block is not silence — the tone reached the mix",
                 $"peak {peak:N0} of 32 767");
 
-            // **The period, not the amplitude.** A DC offset passes `peak > 0` and has no crossings at all,
-            // so the row's claim is the distance between them: N entries a toggle, 2N a period.
+            // **The period, not the amplitude.** A DC level passes `peak > 0` and has no transitions at
+            // all, so the row's claim is the distance between the square's own level transitions: N
+            // entries a toggle, 2N a period — read about the waveform's midpoint, the block being
+            // unipolar since #424's measured table.
             Check(crossings >= 8 && Math.Abs(mean - period) <= 1.0,
-                $"the square's toggles are {period} entries apart — 125 000 / N hertz, read off the crossings",
-                $"{crossings} crossing(s), mean distance {mean:F2} entries ({hertz:F2} Hz against {ToneClock / period} Hz), peak {peak:N0}");
+                $"the square's toggles are {period} entries apart — 125 000 / N hertz, read off the level transitions",
+                $"{crossings} transition(s), mean distance {mean:F2} entries ({hertz:F2} Hz against {ToneClock / period} Hz), peak {peak:N0}");
 
             Check(machine.Sound.ToneToggles(0) > 0,
                 "and the chip's own counter agrees: channel A has toggled",
@@ -351,25 +354,37 @@ internal static class ToneChecks
     }
 
     /// <summary>
-    /// The block's crossings: every entry whose sign differs from its neighbour's, the mean distance
-    /// between them, and the peak. The left channel is every other entry (the block is interleaved stereo).
+    /// The block's level transitions: the square's two levels (0 and the channel's level — the block
+    /// is unipolar since #424's measured table), the midpoint halfway between them, every entry whose
+    /// side of the midpoint differs from its predecessor's, the mean distance between them, and the
+    /// peak. The left channel is every other entry (the block is interleaved stereo).
     /// </summary>
-    static (int Crossings, double Mean, int Peak) Measure(ReadOnlySpan<short> block, int entries)
+    static (int Edges, double Mean, int Peak) Measure(ReadOnlySpan<short> block, int entries)
     {
-        int crossings = 0;
+        int edges = 0;
         long first = -1, last = -1;
         int peak = 0;
-        int previous = 0;
+        int low = short.MaxValue, high = short.MinValue;
 
         for (int index = 0; index < entries; index++)
         {
             int sample = block[index * 2];
             peak = Math.Max(peak, Math.Abs(sample));
+            low = Math.Min(low, sample);
+            high = Math.Max(high, sample);
+        }
 
-            int sign = Math.Sign(sample);
-            if (sign != 0 && previous != 0 && sign != previous)
+        int mid = (low + high) / 2;
+        int side = 0;
+
+        for (int index = 0; index < entries; index++)
+        {
+            int sample = block[index * 2];
+            int now = sample > mid ? 1 : sample < mid ? -1 : 0;
+
+            if (now != 0 && side != 0 && now != side)
             {
-                crossings++;
+                edges++;
                 if (first < 0)
                 {
                     first = index;
@@ -378,14 +393,14 @@ internal static class ToneChecks
                 last = index;
             }
 
-            if (sign != 0)
+            if (now != 0)
             {
-                previous = sign;
+                side = now;
             }
         }
 
-        double mean = crossings > 1 && last > first ? (double)(last - first) / (crossings - 1) : 0;
-        return (crossings, mean, peak);
+        double mean = edges > 1 && last > first ? (double)(last - first) / (edges - 1) : 0;
+        return (edges, mean, peak);
     }
 
     static string WriteTemporary(byte[] disk)
