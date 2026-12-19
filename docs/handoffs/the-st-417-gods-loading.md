@@ -1,5 +1,23 @@
 # #417 — Gods disk 1: the loading phase hangs after the title screen
 
+> **EXECUTED — #417 is CLOSED (2026-12-19).** `609251fc` — FDC: cancel the published transfer on a
+> new command or Force Interrupt (`Floppy.CancelTransfer`, the call at `Execute`'s head, and three
+> `check-fdc` rows: the transfer's publication, the abort drop and the DRQ return). The record is
+> [#417's closure comment](https://github.com/laurentprudhon/the-st/issues/417#issuecomment-7868085331).
+> The gate is `runs/20261219T131026Z` (stdout saved in `gate-stdout.log`): every row green except the
+> **G8** host row, `7.51 ms` against the `7.50` budget (desktop `6.91`, `frame_n=1329`); three clean
+> re-runs of the row read `7.43 / 7.36 / 7.46 ms` at load `0.88 / 1.06 / 1.03`, and an alternating
+> parent/child series at load `1.92 / 1.79 / 1.64` read parent `7.58 / 7.46 / 7.43` vs child
+> `7.56 / 7.63 / 7.42` (the parent is red at the higher load too; the desktop deltas are within the
+> #408 `G8_SLACK`). **The folds did not move**: colour `6b42ff6e… / 859b4816…`, desktop 939; mono
+> `bba91c42… / 1bcfebfc…`, desktop 929 — both are the `scripts/cpu-shape-check.sh` bar; no blessing
+> is asked for. The witness: `boot --frames 15000 --floppy store/b5a61f03c83e504c.stx --frame-out
+> runs/20261219T131026Z/gods/screen.ppm --out runs/20261219T131026Z/gods` is `cpu_state=running`
+> (`bus_faults=16`, `disk_dropouts=0`) and the frame is the **"PLEASE INSERT DISK 2"** prompt; the
+> base tree HALTED at frame 10228 (`pc=0457a6`). The owner's music/voice note was compared to Hatari
+> and filed as **#424** (`Sitting round 2 audio: the PSG level table is linear and the DMA level is
+> 4x Hatari's`). **Next brief: `docs/handoffs/the-st-424-audio.md`.**
+
 > **State 2026-12-19 (end of the sitting).** Branch **`419-421-sitting-round-2`** (worktree
 > `/opt/data/the-st-wt/video-raster-design`), base `00cab344`. **#417 OPEN**; the audio half of the
 > sitting (#416) is merged, the page fixes of this round are #419 (drive seek voices), #420 (UI version and
