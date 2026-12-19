@@ -450,6 +450,27 @@ internal static class FdcChecks
             "a raw dump ends with a clean Type III status", $"status = ${status:X2}");
 
         // A read-track header with a short track image: its own length, not 6 250.
+
+        // Force Interrupt cancels the published transfer, so the disk's serving coroutine is told
+        // DRQ fell at the $D0 write instead of draining the rest of the dead revolution into RAM
+        // (the Gods loader's #417: its read track is aborted at 0x21cca and the 98 bytes after the
+        // abort must stay whatever the loader had put there).
+        {
+            var abort = new Bench();
+            abort.Prepare(track: 0, sector: 1, command: false);
+            long abortedAt = abort.CommandAt;
+            abort.Write(Floppy.TrackRegisterIndex, 0, abortedAt);
+            abort.Write(Floppy.CommandRegister, 0xE8, abortedAt);
+            Check(abort.Fdc.Transfer is { Bytes: TrackBytes }, "Read Track publishes its transfer before the abort");
+            long stopAt = abortedAt + 8 * Floppy.ByteTicks;
+            abort.Run(stopAt);
+            abort.Write(Floppy.CommandRegister, 0xD0, stopAt);
+            abort.Run(stopAt);
+            Check(abort.Fdc.Transfer is null, "Force Interrupt drops the Read Track transfer",
+                $"transfer = {abort.Fdc.Transfer?.Bytes.ToString() ?? "null"}");
+            Check(!abort.Fdc.DataRequest(stopAt), "Force Interrupt gives DRQ back with the transfer");
+        }
+
         Console.WriteLine();
     }
 

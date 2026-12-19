@@ -906,6 +906,12 @@ public sealed class Floppy : Chip
             SetInterrupt(false, at);
         }
 
+        // A new command starts a new transfer: whatever the previous command had published as its
+        // data request is cancelled here, and the DMA's serving coroutine is told DRQ fell with the
+        // request. Without this the old transfer (Read Track's whole-revolution `_transferBytes`)
+        // survives a Force Interrupt and the Disk keeps draining the dead track into RAM.
+        CancelTransfer(at);
+
         int type = command >> 4;
         if (type == 0x09)
         {
@@ -2039,6 +2045,36 @@ public sealed class Floppy : Chip
         }
 
         return !Superseded() && !_aborted;
+    }
+
+    /// <summary>
+    /// Drops the published transfer — its schedule, its position and DRQ — when a command is
+    /// cancelled by a newer command or a Force Interrupt. The Disk's serving coroutine stops at the
+    /// request's falling edge; leaving the transfer set kept the last Read Track writing its whole
+    /// revolution into the caller's buffer after the game had already issued $D0.
+    /// </summary>
+    void CancelTransfer(long at)
+    {
+        if (_transferBytes <= 0 && _transferStart == long.MinValue)
+        {
+            return;
+        }
+
+        bool requested = DataRequest(at);
+        _transferBytes = 0;
+        _transferStart = long.MinValue;
+        _transferReadTicks = 0;
+        _transferSchedule = null;
+        _transferDataBytes = DataBytes;
+        _transferOffset = 0;
+        _served = -1;
+        _writing = false;
+        _rawTrackWrite = false;
+
+        if (requested)
+        {
+            _signals?.Request(false, at);
+        }
     }
 
     /// <summary>
