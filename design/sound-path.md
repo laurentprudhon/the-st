@@ -516,15 +516,16 @@ The datasheet is the source; Hatari's `dmaSnd.c` is the comparison (#155,
 | bass/treble | ±12 dB, 13 levels, 2 dB/step, code 6 flat; **two breakpoints per band** |
 | tone corners at the STE's 6.8 nF | bass 142.6 Hz (inflection) / 845 Hz (turnover); treble 10.18 kHz / 1.65 kHz |
 | mixing | the selector gates the **PSG only**; the DMA DACs are summed after the selector at SELECT OUT → SELECT IN, so 0/2/3 cut the PSG and 1 passes it |
-| PSG/DMA level | not in the datasheet or the article; Hatari's 3/4 (−2.5 dB) is a T3 calibration, `unknown` |
+| PSG/DMA level | not in the datasheet or the article; **byte × 48** in the block's units — Hatari's 3/4 of a voice through the half-scale table and the low-pass's /4 — is a T3 calibration, `unknown` (#424) |
 | polarity | not specified; Hatari negates the DMA, `unknown`; F4 tests it |
 | clock | the datasheet says 500 kHz max; the STE runs 1 Mbit/s — the machine wins, the row is `disputed` |
 
 The differences from Hatari, named: its tone corners are the datasheet's **inflection** frequencies at
 the 8.2 nF evaluation circuit, called "turnover" — 17–21 % low on the STE's 6.8 nF; its volume ladder
 is right but lacks the −1.0 dB insertion loss and the 100 dB mute; its mixing architecture is right;
-its 3/4 DMA level and its DMA negation are unverified. The model follows the datasheet and keeps
-Hatari's architecture where it agrees.
+its DMA level is 3/4 of one voice through the STE's half-scale table and the low-pass's /4 — byte × 48
+in the block's units, #424 (`hatari/src/dmaSnd.c:567, 1325-1338`) — and its DMA negation is unverified.
+The model follows the datasheet and keeps Hatari's architecture where it agrees.
 
 The falsifiers are #155's F1–F5 (`research/lmc1992-implementation.md` §8): F1, a real-STE treble
 +12 dB sweep whose −6 dB point is 4.65 kHz (Hatari today), 5.87 kHz (re-tuned to 6.8 nF) or 3.4 kHz
@@ -617,11 +618,27 @@ byte split and the Microwire state machine re-checkable.
 >   in one division each: a silent frame costs no per-entry arithmetic, which is the boot's own case and
 >   G8's. The bulk and step forms are held against each other by a row, because a division that drifts
 >   from the counter it replaces is the one defect no entry-level row would see.
-> - **The units.** One PSG level is **512** in the 16-bit sample and one DAC byte **256**, the DMA at
->   **3/4** of that: `psg = Σ ±level`, `dma = −byte × 256 × 3/4`, summed *before* the tone amplifier with
->   the selector gating the PSG only (§5.3). The 3/4 and the negation are Hatari's T3 calibration, and
->   they are declared as the model's choice — `design/emulator-limitations.md` P10 — never as a
->   measurement; F4 is the falsifier.
+> - **The units (#424).** The PSG's three outputs are the **measured YM2149 volume table** — 16
+>   levels by 3 voices (Paulo Simoes, 2012; `hatari/src/includes/ym2149_fixed_vol.h`), expanded to the
+>   chip's five-bit envelope steps and normalised as Hatari normalises it (`sound.c:505-535`,
+>   `:700-742`, `:774-786`): three voices at level 15 read **32 767** (the STE's half scale), one
+>   voice at level 15 reads **17 344**, and three single voices at 15 would add to 52 032 where the
+>   measured sum reads 32 767. A channel contributes its level's five-bit index when its output is
+>   high and 0 when low; a disabled source holds the output high (the YM's OR), so a level-DAC's
+>   steady level reads its entry. One DAC byte is **48** — Hatari's `-((256*3/4)/4)/4` with the
+>   low-pass's gain 4 (`dmaSnd.c:567, 1325-1338`), the two /4s the half-scale table and the low-pass:
+>   `dma = −byte × 256 × 3 / 16`, negated. The block's values are **unipolar** (0 … 32 767): the chip's
+>   pin carries its DC, and the capacitor that removes it is the board's — the host analog tail's DC
+>   block (§9, ADR 0018 §2, #12), not the block's. Summed *before* the tone amplifier with the selector
+>   gating the PSG only (§5.3); the 3/4 and the negation are Hatari's T3 calibration, declared as the
+>   model's choice — `design/emulator-limitations.md` P10 — never as a measurement; F4 is the falsifier.
+>
+>   **The owner's ruling, 2026-12-19 (#424):** the measured table lands in the block's mix
+>   (`Sound.MixEntry`), not in the host's analog stage — the block is the chip's audible state and
+>   the curve is its DAC; the DC block and the reconstruction filter stay the host's (#12). The
+>   block's linear mix before this ruling was 512 a PSG level and byte × 192 for the DMA (4× Hatari's
+>   level), and the two captured games' 48 kHz level curve against Hatari now follows the table
+>   (§6.4b).
 > - **The tone is Hatari's shape at the board's corners.** One first-order low shelf times one
 >   first-order high shelf, a single biquad in **Q16** (the "gain in 1/256ths at ×65536" shape), with the
 >   6.8 nF inflection frequencies — 142.6 Hz and 10 176.1 Hz — as the corners and the 2 dB ladder as the
@@ -639,6 +656,37 @@ byte split and the Microwire state machine re-checkable.
 >   held every *enabled* channel high and made the square inaudible; no #157 row could see it, because
 >   those rows count toggles and never the gate the mix reads. Corrected to `!ToneEnabled || high`, with
 >   the correction in the property's own comment.
+
+### 6.4b The level curve against Hatari (#424)
+
+> **Measured — 2026-12-19 (#424), on the tree that lands the table.** Same EmuTOS 1.4 UK, STE, 1 MB,
+> colour, 48 kHz stereo, the same disk image booted in both; Hatari run in real time
+> (`SDL_AUDIODRIVER=disk`, `--sound 48000 --run-vbls 3000` Gods, `--run-vbls 2300` Xenon II), the
+> model from the `Sound` block through `BlockResampler` (4000 frames Gods, 3200 Xenon II). RMS after
+> a 20 ms moving-average DC block, 5 s windows after the first sound; ratios are model ÷ Hatari, the
+> *before* column the linear mix of #160 on the sitting's own captures (`g.wav`, `xenon.wav`) against
+> the same Hatari WAVs (the ticket's own filing read 1.34 / 1.32 / 1.25 / 1.09 / 1.07 / 1.08 for Gods
+> and 0.80 / 0.84 / 0.83 for Xenon II on its 29–30 s captures, the first-sound alignment a touch
+> different; the sitting's 40 s `xenon.wav` stops before the third window):
+>
+> | window after first sound | Gods before | Gods after | Xenon II before | Xenon II after |
+> |---|---|---|---|---|
+> | 0–5 s | 1.43 | 0.93 | 0.81 | 0.90 |
+> | 5–10 s | 1.31 | 0.92 | 0.84 | 0.90 |
+> | 10–15 s | 1.23 | 0.92 | | 0.91 |
+> | 15–20 s | 1.09 | 0.91 | | 0.90 |
+> | 20–25 s | 1.07 | 0.90 | | 0.91 |
+> | 25–30 s | 1.08 | 0.90 | | |
+>
+> **The after column is flat at 0.90–0.93**: the datasheet's −1.0 dB zero setting predicts 0.891, and
+> the residue is Hatari's default PWM aliasing filter (`hatari/src/sound.c:290-291, 481-492`) and its
+> weighted-average resampler, which the model does not carry. The notes matched before and after — the
+> level curve was the difference the owner heard.
+>
+> The raw block's DC is now the measured table's unipolar average: Gods **+3 753** (was +7 781),
+> Xenon II **+8 542** (was +4 381), peaks inside 16 bits (Gods 9 521, Xenon II 20 634). The coupling
+> capacitor that removes it is the host's analog tail (#12, unbuilt) — the place §9 and ADR 0018 §2
+> already assign it.
 
 ## 7. The registers, and the ownership corrections
 
@@ -816,8 +864,9 @@ thing that makes TOS jump into it, `bios/blkdev.c`'s `bootcheck`), programs tone
   before the converter. The *resampling* is #184's and is built (§2.4: `TheST.Emulator/Audio/BlockResampler.cs`),
   as a type the device will drive — the device itself, and the analog tail after it, stay #12's.
 - **The LMC1992's analog output stage and the phono jacks** — the host's.
-- **The PSG's analog channel mix** beyond the LMC's model — the datasheet's levels are digital; the
-  resistor network is the analog tail (#12).
+- **The PSG's analog channel mix and the DC block** — the three-voice sum and its compression are the
+  measured table inside the block (#424); the coupling capacitor that removes the block's DC level and
+  the output stage before the phono jacks are the host's analog tail (#12).
 - **Super Hi-Res** — there is no fourth resolution on this board (`research/ste-super-hires.md`).
 
 ## 10. What is still unknown
@@ -826,7 +875,7 @@ thing that makes TOS jump into it, `bios/blkdev.c`'s `bootcheck`), programs tone
 |---|---|---|
 | the FIFO's real depth | unknown; 4 words carried, 8/7 in the RTL | logic analyser on `SREQ`, pin 36, under an overrun frame |
 | the STE's tone capacitors | 6.8 nF is the ST Magazine's statement; no net names C2/C3 | F1: the treble sweep's −6 dB point (5.87 kHz vs 4.65) |
-| the PSG/DMA relative level and polarity | not specified; Hatari's 3/4 and its DMA negation are T3 | F4: a phase-coherent PSG+DMA mono sum |
+| the PSG/DMA relative level and polarity | not specified; Hatari's byte × 48 (3/4 of a voice through the table and the low-pass) and its DMA negation are T3 (#424) | F4: a phase-coherent PSG+DMA mono sum |
 | the tone network's slope | two breakpoints 5.9× apart against a one-pole shelf's 4× | F1: the 3.4 kHz one-pole outcome |
 | 1 Mbit/s against the datasheet's 500 kHz | the machine wins; the datasheet's own row is `disputed` | F5: a scope on `MWK` during one `$07FF` transfer |
 | the DMA sum's injection point | the article's SELECT OUT → SELECT IN, no pin | board continuity |
