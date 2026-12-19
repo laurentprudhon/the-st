@@ -238,7 +238,9 @@ and so on."* So there is no separate view object and no `Sample(now)` record str
   `IControllersView Controllers` (which exposes `IAciaView Keyboard/Midi`), `IBlitterView Blitter`,
   `IBusView Bus`, `IMemoryView Memory`, plus `Instant`, `ChipRuns Runs`, `ushort Wire(Channel)` and
   `IWireLog Log(Channel)`. `Machine.View` returns `this` typed as `MachineView`.
-- **Each part implements its own interface over its live state** (`ChipView.cs` for the interfaces and
+- **Each part implements its own interface over its live state** (`ChipView.cs` for the chips'
+  interfaces, `CoreView.cs` for the chip-free view contracts — `ICpuView`, `CpuBusCycle`, `IBusView`,
+  `IWireLog` — that the CPU's own sources and `tools/cpu-dissection` share, and
   `*.Debug.cs` beside each chip — the owner's ruling: debugger-only fields and methods on chip classes
   live in a partial `Chip.Debug.cs`, with `Chip.Debug.cs` for the base chip's engine slot and
   `Machine.Debug.cs` for the machine's debugger-only reads): a read is the chip's own field or property at
