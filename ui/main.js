@@ -1032,6 +1032,7 @@ function showDrives(drives) {
       : drive.pending
         ? `${drive.blank ? 'blank' : 'disk'} · in the drive, read at power on`
         : `${drive.blank ? 'blank' : 'disk'} · track ${drive.track}`
+          + ` · side ${drive.side ?? 0}`
           + `${drive.writeProtected ? ' · protected' : ''}`
           + ` · sector ${drive.sector ?? 0} · ${action}`;
     cell.classList.toggle('empty', !present);
