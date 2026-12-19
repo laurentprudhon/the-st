@@ -18,6 +18,18 @@
 
 namespace TheST.Machine;
 
+/// <summary>
+/// The ids <c>Machine.cs</c> declares for the two grant-chain requesters. The bench has no <c>Machine</c>
+/// class (its one chip stands in for the world), but <c>BusGrant.cs</c> is linked verbatim and its
+/// <c>IBusView</c> members name these two to ask who pulls <c>BR</c>/<c>BGACK</c>; the bench never reads
+/// them, so the values are the machine's own (#436).
+/// </summary>
+public static class Machine
+{
+    public const int ScuId = 11;
+    public const int BlitterId = 17;
+}
+
 public abstract class Chip
 {
     protected Chip(Engine engine, int id, string name)
