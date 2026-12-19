@@ -176,13 +176,9 @@ public sealed class Sound : Chip
     public const int BlockEntries = (int)(Ticks.Frame / StepTicks);
 
     /// <summary>
-    /// One PSG level unit in the mix's 16-bit sample. The channel's output is `±level` — the
-    /// square is AC-coupled through the output capacitor, so it swings about zero — and three
-    /// channels of a 4-bit level top out at 3 × 15 × 512 = 23 040, inside the block's range.
+    /// One signed DAC byte's level in the mix's 16-bit sample, before the two divisions below: a byte
+    /// is 8 bits to the PSG's 4.
     /// </summary>
-    const int PsgUnit = 512;
-
-    /// <summary>One signed DAC byte in the same unit, before the 3/4: a byte is 8 bits to the PSG's 4.</summary>
     const int DmaUnit = 256;
 
     /// <summary>
@@ -191,6 +187,16 @@ public sealed class Sound : Chip
     /// It is a model choice, and F4 is its falsifier, not a measurement.
     /// </summary>
     const int DmaLevel = 3;
+
+    /// <summary>
+    /// The two divisions of four Hatari's factor carries: the STE's YM table is the measured curve at
+    /// half scale (`hatari/src/sound.c:784-786`), and the DMA low-pass's net gain is 4
+    /// (`hatari/src/dmaSnd.c:1325-1338`) — so `−byte × 256 × 3 / 16` is Hatari's **byte × 48**
+    /// (`dmaSnd.c:567`: `-((256*3/4)/4)/4`, its value in the block's units once the low-pass gain 4
+    /// is counted). **#424: the model divided by 4 (byte × 192), 4× Hatari's level**; the table's own
+    /// scale (`Ym2149Volume`) is Hatari's too, so the ratio between the two is now the oracle's.
+    /// </summary>
+    const int DmaDivider = 16;
 
     /// <summary>The gain unit: Q16 — "a gain in 1/256ths at ×65536", Hatari's own shape.</summary>
     const int GainOne = 65536;
@@ -1033,30 +1039,41 @@ public sealed class Sound : Chip
     // ---- the block's mix (§2, §5.3) ----------------------------------------------------------
 
     /// <summary>
-    /// One entry: the PSG's three channels summed as `±level`, gated by the LMC's selector, plus the
-    /// two DAC latches as signed bytes — the DMA joining **after** the selector, which never
-    /// attenuates it — through the tone shelves and the volume×fader gain, per channel.
+    /// One entry: the PSG's three channels through the measured YM2149 volume table — a channel's
+    /// level when its output is high and 0 when low (`Ym2149Volume`, Hatari's 16-level by 3-voice
+    /// measurement) — gated by the LMC's selector, plus the two DAC latches as signed bytes — the DMA
+    /// joining **after** the selector, which never attenuates it — through the tone shelves and the
+    /// volume×fader gain, per channel.
     /// </summary>
     void MixEntry(int index)
     {
-        int psg = 0;
-
-        for (int channel = 0; channel < 3; channel++)
-        {
-            int level = Enveloped(channel) ? EnvelopeLevel : FixedLevel(channel);
-
-            psg += ChannelHigh(channel) ? level : -level;
-        }
-
-        int psgSide = LmcPsgPasses ? psg * PsgUnit : 0;
+        int psgSide = LmcPsgPasses
+            ? Ym2149Volume.Sum(ChannelLevelIndex(0), ChannelLevelIndex(1), ChannelLevelIndex(2))
+            : 0;
 
         // The DAC's byte is a signed sample, and the negation and the 3/4 are Hatari's T3
         // calibration carried as this model's choice — no source has a number (`unknown`, F4).
-        int dmaLeft = -((sbyte)_leftLatch * DmaUnit * DmaLevel) / 4;
-        int dmaRight = -((sbyte)_rightLatch * DmaUnit * DmaLevel) / 4;
+        int dmaLeft = -((sbyte)_leftLatch * DmaUnit * DmaLevel) / DmaDivider;
+        int dmaRight = -((sbyte)_rightLatch * DmaUnit * DmaLevel) / DmaDivider;
 
         _block[index * 2] = Sample(psgSide + dmaLeft, LeftChannel);
         _block[index * 2 + 1] = Sample(psgSide + dmaRight, RightChannel);
+    }
+
+    /// <summary>
+    /// The channel's index into the measured volume table: **0** when its digital output is low or
+    /// its level is 0, the envelope's own five bits when `M` is set, else the fixed four bits through
+    /// Hatari's four-to-five map (`Ym2149Volume.FiveBit`). A disabled source holds the output high
+    /// (<see cref="ChannelHigh"/>) — the YM's own OR — so a level-DAC's steady level reads its entry.
+    /// </summary>
+    int ChannelLevelIndex(int channel)
+    {
+        if (!ChannelHigh(channel))
+        {
+            return 0;
+        }
+
+        return Enveloped(channel) ? EnvelopeLevel : Ym2149Volume.FiveBit(FixedLevel(channel));
     }
 
     /// <summary>

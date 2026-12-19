@@ -8,10 +8,14 @@
 //
 //   1. the grid: 641 024 ÷ 128 = 5 008 entries in the VBL frame, 16-bit signed stereo interleaved, and
 //      the stamp is the frame's own first tick (two frames differ by exactly 641 024)
-//   2. the PSG's mix: one level unit is a literal (512), three channels sum, a disabled mixer bit
-//      holds the source high (the YM's OR), a level of 0 is silence
-//   3. the DMA's mix: a signed byte × 256 × 3/4 (Hatari's T3 calibration, `unknown`), held for the
-//      divider's period — 640 ÷ 128 = 5 entries at 50 kHz, 40 at 6.25 kHz
+//   2. the PSG's mix: the YM2149's measured 16-level by 3-voice table, normalised to 32 767 for three
+//      voices at 15 (#424; Hatari's `volumetable_original`, `sound.c:209-212, 774-786`) — a
+//      disabled mixer bit holds the source high (the YM's OR), a level of 0 is silence; the rows
+//      transcribe a handful of tuples and the compression of the sum (three singles at 15 add to
+//      3 × 17 344 = 52 032 where the measured three-voice table reads 32 767)
+//   3. the DMA's mix: a signed byte × 48 — Hatari's `-((256*3/4)/4)/4` with the low-pass's gain 4
+//      (`dmaSnd.c:567, 1325-1338`), negated; #424 corrected the byte × 192 the model carried
+//      (4× too loud) — held for the divider's period — 639 ÷ 128 = 5 entries at 50 kHz, 40 at 6.25 kHz
 //   4. the LMC: volume 2 dB a step from −80 with −1.0 dB absolute, faders, the selector's gate on
 //      the PSG only, the two-register mute, and the two 6.8 nF shelves at the measured frequencies
 //   5. the run grain: one jump and 5 008 single steps leave the same counters and the same block;
@@ -42,8 +46,30 @@ internal static class BlockChecks
     const long FrameTicks = 641_024;
 
     /// <summary>The mix's units, recomputed here — never asked of the model's constants.</summary>
-    const int PsgUnit = 512;
-    const int DmaUnit = 256;
+    /// <summary>One DAC byte's level in the block's units: Hatari's byte × 48 (#424).</summary>
+    const int DmaByte = 48;
+
+    /// <summary>One PSG voice at level 15 in the measured table: 34 469 of 65 119 normalised to 32 767.</summary>
+    const int VoiceFull = 17344;
+
+    /// <summary>
+    /// The YM2149's measured three-voice table at a handful of register levels — transcribed from
+    /// the vendor (`hatari/src/includes/ym2149_fixed_vol.h`, Paulo Simoes 2012, through
+    /// `sound.c:505-535`'s interpolation and `:700-742, 774-786`'s normalisation to 32 767), never
+    /// asked of the model. `(A, B, C, Sample)`: the channels' fixed four-bit levels and the block's
+    /// unipolar level for them held high, before the LMC's −1.0 dB (`ZeroDb`).
+    /// </summary>
+    static readonly (int A, int B, int C, int Sample)[] MeasuredTuples =
+    [
+        (0, 0, 0, 0),
+        (2, 0, 0, 126),
+        (11, 0, 0, 3549),
+        (15, 0, 0, 17344),
+        (15, 15, 0, 27864),
+        (12, 12, 12, 13363),
+        (14, 14, 14, 25144),
+        (15, 15, 15, 32767),
+    ];
 
     /// <summary>The datasheet's 0 dB setting: −1.0 dB absolute (`design/sound-path.md` §5.3).</summary>
     static readonly double ZeroDb = Math.Pow(10.0, -1.0 / 20.0);
@@ -119,37 +145,32 @@ internal static class BlockChecks
 
     static void ThePsgMix()
     {
-        Console.WriteLine("the PSG's mix — ±level a channel, three summed, gated by the mixer and the selector");
+        Console.WriteLine("the PSG's mix — the measured YM2149 three-voice table a channel's level, gated by the mixer and the selector");
 
         // R7 = $3F: every mixer bit set, so no source toggles and the channels hold their level —
-        // the YM's equation ORs a disabled source to 1 (`design/sound-path.md` §3.2).
-        var single = new Bench();
-        single.Microwire(1, 40, 20, 6, 6);
-        single.Register(3_000, 0x07, 0x3F);
-        single.Register(3_200, 0x08, 11);
-        single.RunTo(4 * FrameTicks);
+        // the YM's equation ORs a disabled source to 1 (`design/sound-path.md` §3.2). The tuple's
+        // expected sample is the measured table's own number (`MeasuredTuples`), never this model's
+        // helper and never the linear arithmetic the block used before #424.
+        foreach ((int a, int b, int c, int level) in MeasuredTuples)
+        {
+            var bench = new Bench();
+            bench.Microwire(1, 40, 20, 6, 6);
+            bench.Register(3_000, 0x07, 0x3F);
+            bench.Register(3_100, 0x08, a);
+            bench.Register(3_200, 0x09, b);
+            bench.Register(3_300, 0x0A, c);
+            bench.RunTo(4 * FrameTicks);
 
-        short held = single.Sound.Block[^2];
-        double expected = 11 * PsgUnit * ZeroDb;
+            short held = bench.Sound.Block[^2];
+            double expected = level * ZeroDb;
 
-        Check(Math.Abs(held - expected) <= 2,
-            "one channel at level 11 with its sources held high is the level's own sample, through the LMC's −1.0 dB",
-            $"block holds {held}, 11 × {PsgUnit} × 10^(−1/20) = {expected:N1} (3 channels' levels are 11/0/0)");
-
-        var three = new Bench();
-        three.Microwire(1, 40, 20, 6, 6);
-        three.Register(3_000, 0x07, 0x3F);
-        three.Register(3_100, 0x08, 15);
-        three.Register(3_200, 0x09, 15);
-        three.Register(3_300, 0x0A, 15);
-        three.RunTo(4 * FrameTicks);
-
-        short summed = three.Sound.Block[^2];
-        double sum = 45 * PsgUnit * ZeroDb;
-
-        Check(Math.Abs(summed - sum) <= 2,
-            "three channels at full level sum — the mix is their arithmetic sum, not a table",
-            $"block holds {summed}, (15 + 15 + 15) × {PsgUnit} × 10^(−1/20) = {sum:N1}");
+            Check(Math.Abs(held - expected) <= 2,
+                $"levels {a}/{b}/{c} held high read the measured table's {level:N0}, through the LMC's −1.0 dB",
+                $"block holds {held}, {level} × 10^(−1/20) = {expected:N1}" +
+                (a == 15 && b == 15 && c == 15
+                    ? " — three single voices at 15 add to 3 × 17 344 = 52 032; the measured sum reads 32 767"
+                    : string.Empty));
+        }
 
         var envelope = new Bench();
         envelope.Microwire(1, 40, 20, 6, 6);
@@ -161,11 +182,11 @@ internal static class BlockChecks
         envelope.RunTo(4 * FrameTicks);
 
         short shaped = envelope.Sound.Block[^2];
-        double held31 = 31 * PsgUnit * ZeroDb;
+        double held31 = 17344 * ZeroDb;
 
         Check(Math.Abs(shaped - held31) <= 2,
-            "the envelope at its held position is the shape's level — 31 of 31 for `$0B` after its first block",
-            $"block holds {shaped}, 31 × {PsgUnit} × 10^(−1/20) = {held31:N1} " +
+            "the envelope at its held position is its five-bit index in the measured table — 31 reads 17 344, as level 15's five-bit code does, through the LMC's −1.0 dB",
+            $"block holds {shaped}, 17 344 × 10^(−1/20) = {held31:N1} " +
             $"(position ${envelope.Sound.EnvelopePosition} of the 32…95 loop, level ${envelope.Sound.EnvelopeLevel})");
 
         var muted = new Bench();
@@ -239,16 +260,16 @@ internal static class BlockChecks
         int[] stereoChanges = Changes(stereo.Sound.Block, 0, Sound.BlockEntries);
         int first = stereoChanges.Length > 0 ? stereoChanges[0] : -1;
 
-        double expectLeft = -(((sbyte)0x12) * DmaUnit * 3 / 4) * ZeroDb;
-        double expectRight = -(((sbyte)0x34) * DmaUnit * 3 / 4) * ZeroDb;
+        double expectLeft = -(((sbyte)0x12) * DmaByte) * ZeroDb;
+        double expectRight = -(((sbyte)0x34) * DmaByte) * ZeroDb;
 
         short left = first >= 0 ? stereo.Sound.Block[first * 2] : (short)0;
         short right = first >= 0 ? stereo.Sound.Block[(first * 2) + 1] : (short)0;
 
         Check(first > 0 && Math.Abs(left - expectLeft) <= 2 && Math.Abs(right - expectRight) <= 2,
-            "stereo: the word's high byte is the left channel and its low byte the right, negated at 3/4",
+            "stereo: the word's high byte is the left channel and its low byte the right, negated at byte × 48",
             $"entry {first} holds left {left}, right {right}; expected {expectLeft:N1} / {expectRight:N1} " +
-            "(−b × 256 × 3/4 × 10^(−1/20), Hatari's T3 level and polarity)");
+            "(−b × 48 × 10^(−1/20): 3/4 of a PSG voice, the STE's half-scale table and the DMA low-pass's /4 — Hatari's T3 level and polarity)");
 
         var mono = Dma(0x80 | 3);
         int[] monoChanges = Changes(mono.Sound.Block, 0, Sound.BlockEntries);
@@ -271,6 +292,16 @@ internal static class BlockChecks
                 : $"entry {monoChanges[0]} holds {high} and entry {monoChanges[1]} {low}, " +
                   $"{monoChanges[1] - monoChanges[0]} entries apart (the divider's 5); both converters equal at " +
                   $"every entry: {same} ({mono.Sound.WordsLatched} word(s) latched for {mono.Sound.SamplesDrained} sample(s))");
+
+        // The scale in one known byte (#424): a full-scale byte alone, and the number the old
+        // byte × 192 read beside it — the /4 the DMA low-pass's gain 4 completes (`dmaSnd.c:567`).
+        short known = DmaOnly(volume: 40, selector: 0);
+        double expectKnown = -(((sbyte)0x7F) * DmaByte) * ZeroDb;
+
+        Check(Math.Abs(known - expectKnown) <= 2,
+            "a full-scale byte alone reads byte × 48 through the LMC — the scale #424 corrected from byte × 192",
+            $"block holds {known} for `$7F`: 127 × 48 × 10^(−1/20) = {expectKnown:N1}; " +
+            $"the old 127 × 192 × 10^(−1/20) read {-(((sbyte)0x7F) * 192) * ZeroDb:N1} (4×)");
         Console.WriteLine();
     }
 
@@ -299,12 +330,12 @@ internal static class BlockChecks
         short loud = Level(volume: 40);
         short quiet = Level(volume: 20);
 
-        Check(Math.Abs(loud - (15 * PsgUnit * ZeroDb)) <= 2
-              && Math.Abs(quiet - (15 * PsgUnit * Math.Pow(10.0, -41.0 / 20.0))) <= 2
+        Check(Math.Abs(loud - (VoiceFull * ZeroDb)) <= 2
+              && Math.Abs(quiet - (VoiceFull * Math.Pow(10.0, -41.0 / 20.0))) <= 2
               && Math.Abs(((double)loud / quiet) - 100.0) < 1.0,
             "code 40 (0 dB) against code 20 (−40 dB) is a factor of 100 in amplitude — 20 steps of 2 dB",
             $"{loud} against {quiet}, ratio {(double)loud / quiet:N1}; the ladder's own values " +
-            $"{15 * PsgUnit * ZeroDb:N1} and {15 * PsgUnit * Math.Pow(10.0, -41.0 / 20.0):N1}");
+            $"{VoiceFull * ZeroDb:N1} and {VoiceFull * Math.Pow(10.0, -41.0 / 20.0):N1} (one voice at level 15 = 17 344)");
 
         var mute = new Bench();
         mute.Microwire(0, 0, 0, 6, 6);              // selector `OPEN`, volume −80: the datasheet's mute
@@ -330,8 +361,8 @@ internal static class BlockChecks
 
         Check(dma != 0,
             "the mute is the PSG's recipe, not the DMA's — the DAC path stays at the volume's 80 dB",
-            $"the DMA's own sample at volume −80 is {dma} (127 × 256 × 3/4 × 10^(−81/20) = " +
-            $"{-(((sbyte)0x7F) * DmaUnit * 3 / 4) * Math.Pow(10.0, -81.0 / 20.0):N1})");
+            $"the DMA's own sample at volume −80 is {dma} (127 × 48 × 10^(−81/20) = " +
+            $"{-(((sbyte)0x7F) * DmaByte) * Math.Pow(10.0, -81.0 / 20.0):N1})");
 
         // The two front faders are the two channels': right front is function 4, left front 5.
         var faders = new Bench();
@@ -342,12 +373,12 @@ internal static class BlockChecks
 
         short near = faders.Sound.Block[^2];
         short far = faders.Sound.Block[^1];
-        double leftDb = 15 * PsgUnit * Math.Pow(10.0, -21.0 / 20.0);
+        double leftDb = VoiceFull * Math.Pow(10.0, -21.0 / 20.0);
 
-        Check(Math.Abs(near - leftDb) <= 2 && Math.Abs(far - (15 * PsgUnit * ZeroDb)) <= 2,
+        Check(Math.Abs(near - leftDb) <= 2 && Math.Abs(far - (VoiceFull * ZeroDb)) <= 2,
             "the front faders are the channels': left at −20 dB reads a tenth of right at 0 dB",
             $"left {near} (function 5 at code 10, expected {leftDb:N1}), " +
-            $"right {far} (function 4 at code 20, expected {15 * PsgUnit * ZeroDb:N1})");
+            $"right {far} (function 4 at code 20, expected {VoiceFull * ZeroDb:N1})");
 
         // The low shelf's asymptote: +12 dB at DC is exactly ×4 — the boost, recomputed from the
         // 2 dB ladder, not read from the model's coefficient.
@@ -357,7 +388,7 @@ internal static class BlockChecks
         bass.Register(3_200, 0x08, 11);
         bass.RunTo(8 * FrameTicks);
 
-        double level = 11 * PsgUnit * ZeroDb;                  // 5 019.5: the DC the LMC's volume leaves
+        double level = 3549 * ZeroDb;                  // 3 162.8: level 11's measured entry through the LMC's volume
         double measured = 20.0 * Math.Log10(bass.Sound.Block[^2] / level);
 
         Check(Math.Abs(measured - 12.0) < 0.3,
@@ -425,7 +456,9 @@ internal static class BlockChecks
         bench.Register(3_000, 0x07, 0x38);          // tone A enabled, every noise source disabled
         bench.Register(3_100, 0x00, period & 0xFF);
         bench.Register(3_110, 0x01, (period >> 8) & 0x0F);
-        bench.Register(3_200, 0x08, 0x0F);
+        // Level 11 (its measured entry 3 549, a ±1 775 swing): level 15's ±8 672 swing through the
+        // +12 dB shelf would cross the block's 16-bit clamp, and a clipped ratio is no shelf response.
+        bench.Register(3_200, 0x08, 0x0B);
         bench.RunTo(4 * FrameTicks);
         return Fundamental(bench.Sound.Block, 0, hertz / 50, Sound.BlockEntries);
     }

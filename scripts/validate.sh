@@ -525,9 +525,12 @@ fi
 # DMA's bytes held for each of the four dividers (stereo and mono), the LMC's volume ratio, selector,
 # mute and the two 6.8 nF shelves measured at 5 and 12.5 kHz, and the run grain — the bulk and step
 # counter paths held against each other, the mid-frame write, and the proof that a frame of block
-# appends no record at all.
+# appends no record at all. #424 replaces the PSG's two linear rows with eight measured-table tuples
+# (the YM2149's 16-level by 3-voice table, Hatari's) and adds one DMA-only byte-scale row: the block's
+# byte × 48 where the model carried byte × 192 (4× Hatari's), and the step's count was already stale
+# (it said 106 against the check's 116); the rows now print 123.
 # Debug only, like every row that runs the machine.
-step "sound — the PSG (#157), the requester (#158), the Microwire/LMC (#159) and the block (#160): 106 rows"
+step "sound — the PSG (#157), the requester (#158), the Microwire/LMC (#159) and the block (#160/#424): 123 rows"
 if harness Debug check-sound | tee "$stampdir/check-sound.log"; then
     ok "sound: $(grep -c '   ok ' "$stampdir/check-sound.log") assertions"
 else
