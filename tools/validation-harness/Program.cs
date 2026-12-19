@@ -105,6 +105,12 @@ internal static class Program
             case "check-debugger":
                 return DebuggerChecks.Run(args[1..]);
 
+            case "check-volume":
+                return VolumeChecks.Run();
+
+            case "check-disasm":
+                return DisasmChecks.Run();
+
             case "check-machine-api":
 #if DEBUG
                 return MachineApiChecks.Run();

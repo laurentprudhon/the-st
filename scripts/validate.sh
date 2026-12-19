@@ -463,6 +463,26 @@ else
     bad "debugger — see $stampdir/check-debugger.log"
 fi
 
+# ---- the volume and the program (#428) -------------------------------------------------------
+# FAT12 chains, subdirectories, extraction, boot checksum and the PRG reader (header, DRI
+# symbols, the 1-byte relocation rule, absflag) plus the CLI survey/files/extract/prg envelope.
+step "volume — FAT12, PRG relocations and the analysis CLI envelope (#428)"
+if harness Debug check-volume | tee "$stampdir/check-volume.log"; then
+    ok "volume: $(grep -c '^  ok  ' "$stampdir/check-volume.log") assertions"
+else
+    bad "volume — see $stampdir/check-volume.log"
+fi
+
+# ---- the annotated disassembly and the CFG (#428) --------------------------------------------
+# Literal sample listing re-encodes exactly (refused 0), trap/hardware/symbol annotations, the
+# recursive CFG (functions, blocks, edges, jump table, coverage, no $4E4F trap), CLI disasm/cfg.
+step "disasm — annotated listing, encoder, CFG and CLI (#428)"
+if harness Debug check-disasm | tee "$stampdir/check-disasm.log"; then
+    ok "disasm: $(grep -c '^  ok  ' "$stampdir/check-disasm.log") assertions"
+else
+    bad "disasm — see $stampdir/check-disasm.log"
+fi
+
 # ---- the address select (#134) ---------------------------------------------------------------
 # The multiplexed address is one decode over four select terms (sheet 23's printed table) and ten
 # 4:1 muxes (sheet 25); the refresh cycle is CAS-less because the bank select drops it, not because
