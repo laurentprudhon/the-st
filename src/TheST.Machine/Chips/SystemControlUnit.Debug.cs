@@ -3,9 +3,9 @@ using TheST.Stores;
 namespace TheST.Machine.Chips;
 
 /// <summary>
-/// <see cref="IScuView"/> and <see cref="IMemoryView"/>: the GSTMCU's debugger interface, implemented
-/// over its live raster/latch fields and its own RAM mapping — no copy, no sample struct (§3.2, the
-/// owner's ruling of 2026-12-19).
+/// <see cref="IScuView"/>, <see cref="IMemoryView"/> and the debugger's side-effect-free memory
+/// map (design/analysis-toolchain.md §3.2, §4.1): implemented over the live raster/latch fields
+/// and its own RAM mapping — no copy, no sample struct (the owner's ruling 2026-12-19).
 /// </summary>
 public sealed partial class SystemControlUnit : IScuView, IMemoryView
 {
@@ -80,6 +80,13 @@ public sealed partial class SystemControlUnit : IScuView, IMemoryView
         RamCell cell = MemoryCell(address);
         return _ram.PreviousSetAt(cell.Bank, cell.Row, cell.Column, LaneOf(address));
     }
+
+    /// <summary>
+    /// The SCU's whole logical memory map without a bus cycle: RAM through <see cref="TranslateRam"/>,
+    /// ROM at <c>$E00000</c>/<c>$FC0000</c>/the low vectors while the overlay is on, <c>$FFFF</c> where
+    /// nothing drives the bus. No device register and no side effect.
+    /// </summary>
+    public ushort ReadSystemWord(uint address) => ReadMemory(address);
 }
 
 /// <summary>One physical byte's DRAM cell: bank, row, column.</summary>

@@ -102,6 +102,9 @@ internal static class Program
             case "check-mem-history":
                 return MemHistoryChecks.Run();
 
+            case "check-debugger":
+                return DebuggerChecks.Run(args[1..]);
+
             case "check-machine-api":
 #if DEBUG
                 return MachineApiChecks.Run();
