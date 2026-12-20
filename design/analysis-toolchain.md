@@ -588,12 +588,25 @@ variant its intrinsic names). The structure the agent reads is the structure the
   (owner's ruling, 2026-12-20 — `emitSugars: false`, or the CLI's `--no-sugars` on `decompile` and
   `init`, disables them); the decompiler emits a catalogue sugar only when lowering the candidate
   through the same compiler reproduces the consumed instructions word for word.
+  **The code/data gate (#460):** a relocated pointer names code only when a bounded trial decode
+  from it ends at a terminator and no other relocated pointer lies strictly inside one of that
+  decode's instructions; every other pointer is a data target. The decompiler keeps the closure
+  reachable from the entry and the code pointers over the CFG's decodes (fall-through, branch, call
+  and jump-table edges), never entering a data target, never starting an instruction inside a
+  relocation slot, never overlapping an instruction already placed — so every byte of TEXT and DATA
+  is a statement's or a data declaration's, once. A trap #13/#14's selector is a pushed word (TOS and
+  EmuTOS both pop it from the stack, EmuTOS `bios/vectors.S` `biosxbios`: `move.w (sp)+,d0`); the
+  reader never reads the word after the trap as an inline selector.
 - **Compiler (C → bytes).** Two passes: layout (every `@` placed declaration at its address, functions
   at their addresses, labels at their offsets) and lowering (each statement to its instruction bytes;
-  each absolute-address reference in an operand or a data word to a relocation entry, ordered by
-  position — the deterministic regeneration of the original relocation table). The output is a PRG
-  image: TEXT + DATA, the relocation stream, the header fields from the manifest (the original's base,
-  tsize/dsize/bsize/ssize, PRGFLAGS, ABSFLAG).
+  a longword at a slot the manifest's relocation set names — the original PRG's offsets from TEXT's
+  start — stored as target − textBase and reported as a fixup, ordered by position; a longword at any
+  other slot stored as written, even when its value names an address inside the loaded image). The
+  value range is not the rule: a real PRG relocates a pointer past the loaded image and a PRG with an
+  empty relocation stream stores an in-image absolute constant (#460). The output is a PRG image:
+  TEXT + DATA, the relocation stream (the 4-byte empty stream when the fixup list is empty, absflag
+  PRGs included), the header fields from the manifest (the original's base, tsize/dsize/bsize/ssize,
+  PRGFLAGS, ABSFLAG).
 - **The report.** The gate compares function by function and stops at the first difference with the
   address, the statement's source line, the expected and the actual words — the agent reads it as a
   compiler error. A declaration whose layout or type contradicts an operand's size is a compile error at
@@ -805,6 +818,18 @@ compiler bugs the sweep exposed — inline immediates in `RelocationSlots` and t
 excluding BSS — were fixed on the branch). What stays raw: AES/VDI blocks, packed-Pea word-argument
 calls, and any push shape the fixed lowering does not name (a register materialised between pushes, a
 selector not last, a non-contiguous sequence).
+
+`derived` The round trip on the same 33 binaries closed by #460 (landed 2026-12-20): **33 of 33 equal**
+with emission on and off — 72 634 statements (the decompiler keeps the reachable closure, so 2 200
+mis-decoded data instructions dropped out of the census), tiers with emission on 34 181 / 36 715 /
+1 738, 387 OS-call statements over 1 675 instructions, 63 idioms, 202 unmatched trap sites raw and
+annotated. The fixes: the pushed-selector-only trap convention (a block-start trap #13/#14 no longer
+eats the next word); the code/data gate with its misalignment test and the instruction closure (never
+entering a data target, never starting inside a relocation slot, never overlapping a placed
+instruction); the absflag image (stored absolute values, no fixup); and the manifest's relocation-slot
+set replacing the value-range test in both falsified directions, with the 4-byte `00000000` empty
+stream for absflag PRGs (RICK.DAT). `check-reversec` 68 → 84 rows (the 16 new rows are the sweep's
+shapes as literal fixtures).
 
 `settled` Whether the sugar classes — TOS calls and machine idioms (chip register writes, vector
 subscribes) — are emitted by the decompiler by default (#443, S8; owner's ruling 2026-12-20): **yes** —

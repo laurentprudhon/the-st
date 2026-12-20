@@ -3,8 +3,8 @@
 // catalogue, the annotator's sites and the library CLI verb.
 //
 // Literal fixture sites built in C# (no committed game):
-//   1. the three trap shapes: pushed selector before trap #1 (GEMDOS Fread), inline selector
-//      after trap #13/#14 (BIOS Bconin, XBIOS decimal 20 Scrdmp), d0.w before trap #2 (200 AES,
+//   1. the three trap shapes: pushed selector before trap #1 (GEMDOS Fread), pushed selector
+//      before trap #13/#14 (BIOS Bconin, XBIOS decimal 20 Scrdmp), d0.w before trap #2 (200 AES,
 //      115 VDI) — each resolves to its row and its detail carries signature, argument locations
 //      and result;
 //   2. hardware writes with a constant operand: PSG select (a valid register and the out-of-range
@@ -72,19 +72,19 @@ internal static class StCallsChecks
                 "the GEMDOS Fread row carries its result location (d0.l)", trap?.Detail ?? "missing");
         }
 
-        Instruction? bios = Sequence([0x4E4D, 0x0002]);
+        Instruction? bios = Sequence([0x3F3C, 0x0002], [0x4E4D]);
         ListingAnnotation? biosTrap = bios is null ? null : Find(bios, AnnotationKind.Trap, "BIOS Bconin");
         Check(biosTrap is not null && biosTrap.Detail is not null &&
               biosTrap.Detail.Contains("long Bconin(short dev)", StringComparison.Ordinal) &&
               biosTrap.Detail.Contains("sp+2: dev.w", StringComparison.Ordinal),
-            "inline selector $0002 after trap #13 names BIOS Bconin with its signature and argument",
+            "pushed selector $0002 before trap #13 names BIOS Bconin with its signature and argument",
             bios is null ? "decode failed" : Names(bios));
 
-        Instruction? xbios = Sequence([0x4E4E, 0x0014]);
+        Instruction? xbios = Sequence([0x3F3C, 0x0014], [0x4E4E]);
         ListingAnnotation? xbiosTrap = xbios is null ? null : Find(xbios, AnnotationKind.Trap, "XBIOS Scrdmp");
         Check(xbiosTrap is not null && xbiosTrap.Detail is not null &&
               xbiosTrap.Detail.Contains("void Scrdmp(void)", StringComparison.Ordinal),
-            "inline selector $0014 (decimal 20) after trap #14 names XBIOS Scrdmp with its signature",
+            "pushed selector $0014 (decimal 20) before trap #14 names XBIOS Scrdmp with its signature",
             xbios is null ? "decode failed" : Names(xbios));
 
         Instruction? aes = Sequence([0x70C8], [0x4E42]);
@@ -296,8 +296,8 @@ internal static class StCallsChecks
     static IEnumerable<(int[] Words, AnnotationKind Kind, string Expected)> FixtureSites()
     {
         yield return ([0x3F3C, 0x003F, 0x4E41], AnnotationKind.Trap, "GEMDOS Fread");
-        yield return ([0x4E4D, 0x0002], AnnotationKind.Trap, "BIOS Bconin");
-        yield return ([0x4E4E, 0x0014], AnnotationKind.Trap, "XBIOS Scrdmp");
+        yield return ([0x3F3C, 0x0002, 0x4E4D], AnnotationKind.Trap, "BIOS Bconin");
+        yield return ([0x3F3C, 0x0014, 0x4E4E], AnnotationKind.Trap, "XBIOS Scrdmp");
         yield return ([0x70C8, 0x4E42], AnnotationKind.Trap, "GEM/AES/VDI aes_call");
         yield return ([0x303C, 0x0073, 0x4E42], AnnotationKind.Trap, "GEM/AES/VDI vdi_call");
         yield return ([0x13FC, 0x0012, 0x00FF, 0x8800], AnnotationKind.Hardware, "PSG register select");

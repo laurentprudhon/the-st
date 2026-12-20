@@ -67,7 +67,6 @@ public sealed class Instruction
     public string Text { get; init; } = string.Empty;
     public int Condition { get; init; }
     public int TrapVector { get; init; }
-    public int? InlineSelector { get; init; }
     public bool BranchWord { get; init; }
     public uint? Target { get; init; }
     public ushort RegisterMask { get; init; }

@@ -75,28 +75,51 @@ public static class Decompiler
         List<uint> seeds = ControlFlow.RelocatedSeeds(prg, relocated, loadBase);
         Cfg cfg = ControlFlow.Build(image, execStart, execStart, null, seeds);
 
-        Instruction[] instructions = cfg.Instructions.OrderBy(instruction => instruction.Address).ToArray();
+        // ---- the code/data gate over the relocated pointers: a seed is code only when a bounded
+        // trial decode from it ends at a terminator without a misaligned crossing of another seed
+        // (a pointer the program itself names strictly inside one of the trial's instructions is
+        // the one that is right — a string's bytes decoding into the next routine swallow it);
+        // every other seed is a data target until proven otherwise ------------------------------
+        (HashSet<uint> codeSeeds, HashSet<uint> dataTargets) = GateSeeds(seeds, image, execStart);
+
+        // ---- the instructions: the closure reachable from the entry and the code seeds over the
+        // CFG's decodes (fall-through, branch, call and jump-table edges), never entering a data
+        // target, never starting inside a relocation slot (a slot holds a relocated longword — an
+        // operand field of an instruction that began before it, or a pointer — and a decode that
+        // starts inside it is the low word of a pointer read as code) and never overlapping an
+        // instruction already placed. A decode that is only reachable through a seed the gate
+        // rejected was a data table's bytes read as code --------------------------------------
+        var relocationSlots = new bool[execLength];
+        foreach (uint fixup in prg.Fixups)
+        {
+            for (int i = 0; i < 4 && fixup + (uint)i < (uint)execLength; i++)
+            {
+                relocationSlots[fixup + (uint)i] = true;
+            }
+        }
+
+        Instruction[] instructions = Reachable(cfg, execStart, unchecked(execStart + (uint)execLength),
+            codeSeeds, dataTargets, relocationSlots);
         var instructionByAddress = new Dictionary<uint, Instruction>();
         foreach (Instruction instruction in instructions)
         {
             instructionByAddress[instruction.Address] = instruction;
         }
 
-        var functionEntries = new HashSet<uint>(cfg.Functions.Select(function => function.Entry));
+        var functionEntries = new HashSet<uint>(
+            cfg.Functions.Select(function => function.Entry).Where(instructionByAddress.ContainsKey));
         foreach (JumpTable table in cfg.JumpTables)
         {
             foreach (uint target in table.Targets)
             {
-                functionEntries.Add(target);
+                if (instructionByAddress.ContainsKey(target))
+                {
+                    functionEntries.Add(target);
+                }
             }
         }
 
-        // ---- relocated pointers: a pointer's value is a code address only when a bounded trial decode
-        // from it ends at a terminator; otherwise the address holds data, and a run that falls into it
-        // ends there (the study's "trial decodes of code pointers read from the data") ----------------
-        HashSet<uint> dataTargets = DataPointerTargets(prg, relocated, execStart, image);
-
-        // ---- runs: maximal contiguous sequences of decoded instructions ----------------------
+        // ---- runs: maximal contiguous sequences of the decoded instructions --------------------
         var runs = new List<List<Instruction>>();
         foreach (Instruction instruction in instructions)
         {
@@ -108,23 +131,6 @@ public static class Decompiler
             {
                 runs.Add([instruction]);
             }
-        }
-
-        foreach (List<Instruction> run in runs)
-        {
-            int cut = run.FindIndex(instruction => dataTargets.Contains(instruction.Address));
-            if (cut >= 0)
-            {
-                run.RemoveRange(cut, run.Count - cut);
-            }
-        }
-
-        runs.RemoveAll(run => run.Count == 0);
-        instructions = runs.SelectMany(run => run).ToArray();
-        instructionByAddress.Clear();
-        foreach (Instruction instruction in instructions)
-        {
-            instructionByAddress[instruction.Address] = instruction;
         }
 
         // ---- names --------------------------------------------------------------------------
@@ -326,8 +332,8 @@ public static class Decompiler
         // ---- declarations text ------------------------------------------------------------------
         var declarationsText = new StringBuilder();
         declarationsText.Append(MachineObjects.Header());
-        declarationsText.Append("// placed data — every byte of TEXT and DATA the code does not cover; a relocated longword is a u32\n");
-        declarationsText.Append("// whose value names an address inside the loaded image.\n");
+        declarationsText.Append("// placed data — every byte of TEXT and DATA the code does not cover; a relocated longword (an\n");
+        declarationsText.Append("// original relocation slot) is a u32 whose value is the address the code runs with.\n");
         foreach ((uint _, string text, int _) in dataDecls)
         {
             declarationsText.Append(text);
@@ -613,7 +619,7 @@ public static class Decompiler
         }
 
         Instruction trap = run[at];
-        if (trap.Family != M68000.Family.Trap || trap.InlineSelector is not null)
+        if (trap.Family != M68000.Family.Trap)
         {
             return false;
         }
@@ -850,42 +856,36 @@ public static class Decompiler
     }
 
     /// <summary>
-    /// The addresses a relocated pointer's value names that do not trial-decode to a terminator: a
-    /// pointer into the image is a code address only if a bounded decode from it reaches <c>rts</c>,
-    /// <c>rte</c>, <c>rtr</c>, <c>jmp</c> or <c>bra</c> with every word canonical; anything else — a
-    /// string, a table, a zero word — is data, and the straight-line walk stops where it reaches it.
+    /// The code/data gate over the relocated pointers: a seed names code only when a bounded trial
+    /// decode from it ends at a terminator (<c>rts</c>, <c>rte</c>, <c>rtr</c>, <c>jmp</c>, <c>bra</c>,
+    /// every word canonical) and no other seed lies strictly inside one of the trial's instructions.
+    /// That second condition is the misalignment test: a pointer into a string can trial-decode into
+    /// the next routine by luck, swallowing the start of the code that follows it — and the pointer
+    /// the program itself names inside that instruction is the one that is right. Every other seed
+    /// is a data target until proven otherwise.
     /// </summary>
-    static HashSet<uint> DataPointerTargets(PrgFile prg, PrgRelocatedImage relocated, uint execStart, byte[] image)
+    static (HashSet<uint> CodeSeeds, HashSet<uint> DataTargets) GateSeeds(IEnumerable<uint> seeds, byte[] image, uint execStart)
     {
-        var targets = new HashSet<uint>();
-        uint execEnd = unchecked(execStart + (uint)image.Length);
-        foreach (uint fixup in prg.Fixups)
+        HashSet<uint> seedSet = seeds.ToHashSet();
+        var code = new HashSet<uint>();
+        foreach (uint seed in seedSet)
         {
-            long at = (long)fixup + PrgFile.HeaderLength;
-            if (at + 4 > relocated.Bytes.Length)
+            if (TrialDecodesToTerminator(image, execStart, seed, seedSet))
             {
-                continue;
-            }
-
-            int index = (int)at;
-            uint value = ((uint)relocated.Bytes[index] << 24) | ((uint)relocated.Bytes[index + 1] << 16) |
-                         ((uint)relocated.Bytes[index + 2] << 8) | relocated.Bytes[index + 3];
-            if (value < execStart || value >= execEnd)
-            {
-                continue;
-            }
-
-            if (!TrialDecodesToTerminator(image, execStart, value))
-            {
-                targets.Add(value);
+                code.Add(seed);
             }
         }
 
-        return targets;
+        var data = seedSet.Where(seed => !code.Contains(seed)).ToHashSet();
+        return (code, data);
     }
 
-    /// <summary>A bounded linear trial decode from <paramref name="start"/>: code only if it ends at a terminator.</summary>
-    static bool TrialDecodesToTerminator(byte[] image, uint baseAddress, uint start)
+    /// <summary>
+    /// A bounded linear trial decode from <paramref name="start"/>: code only if it ends at a
+    /// terminator and stays aligned with every other seed (no seed strictly inside one of its
+    /// instructions).
+    /// </summary>
+    static bool TrialDecodesToTerminator(byte[] image, uint baseAddress, uint start, IReadOnlySet<uint> seeds)
     {
         uint end = unchecked(baseAddress + (uint)image.Length);
         uint address = start;
@@ -897,6 +897,14 @@ public static class Decompiler
                 !InstructionReader.EncodesExactly(instruction, image, baseAddress))
             {
                 return false;
+            }
+
+            foreach (uint seed in seeds)
+            {
+                if (seed > instruction.Address && seed < instruction.EndAddress)
+                {
+                    return false;
+                }
             }
 
             switch (instruction.Family)
@@ -916,6 +924,148 @@ public static class Decompiler
             }
 
             address = instruction.EndAddress;
+        }
+
+        return false;
+    }
+
+    /// <summary>
+    /// The instructions the decompiler keeps: the closure of the entry and the code seeds over the
+    /// CFG's decodes, following each instruction's own edges (fall-through, branch target, call
+    /// target, jump-table targets). A data target is never entered — the bytes are data and the
+    /// walk stops there — a relocation slot is never an instruction's start (its longword is an
+    /// operand or a pointer), and an instruction overlapping one already placed is dropped, so
+    /// every byte of the result belongs to at most one statement.
+    /// </summary>
+    static Instruction[] Reachable(Cfg cfg, uint execStart, uint execEnd, HashSet<uint> codeSeeds,
+        HashSet<uint> dataTargets, bool[] relocationSlots)
+    {
+        var byAddress = new Dictionary<uint, Instruction>();
+        foreach (Instruction instruction in cfg.Instructions)
+        {
+            byAddress[instruction.Address] = instruction;
+        }
+
+        var jumpTables = new Dictionary<uint, JumpTable>();
+        foreach (JumpTable table in cfg.JumpTables)
+        {
+            jumpTables[table.Address] = table;
+        }
+
+        var kept = new Dictionary<uint, Instruction>();
+        var covered = new bool[execEnd - execStart];
+        var work = new Queue<uint>();
+
+        void Push(uint address)
+        {
+            if (address < execStart || address + 2 > execEnd || ((address - execStart) & 1) != 0 ||
+                dataTargets.Contains(address) || kept.ContainsKey(address))
+            {
+                return;
+            }
+
+            if (relocationSlots[address - execStart])
+            {
+                return;
+            }
+
+            work.Enqueue(address);
+        }
+
+        Push(execStart);
+        foreach (uint seed in codeSeeds.Order())
+        {
+            Push(seed);
+        }
+
+        while (work.Count > 0)
+        {
+            uint address = work.Dequeue();
+            if (kept.ContainsKey(address) || !byAddress.TryGetValue(address, out Instruction? instruction))
+            {
+                continue;
+            }
+
+            int at = (int)(address - execStart);
+            if (at + instruction.Length > covered.Length || Overlaps(covered, at, instruction.Length))
+            {
+                continue;
+            }
+
+            for (int i = 0; i < instruction.Length; i++)
+            {
+                covered[at + i] = true;
+            }
+
+            kept[address] = instruction;
+            uint next = instruction.EndAddress;
+            switch (instruction.Family)
+            {
+                case M68000.Family.Bra:
+                    if (instruction.Target is { } braTarget)
+                    {
+                        Push(braTarget);
+                    }
+
+                    break;
+
+                case M68000.Family.Bcc:
+                case M68000.Family.Dbcc:
+                    if (instruction.Target is { } branchTarget)
+                    {
+                        Push(branchTarget);
+                    }
+
+                    Push(next);
+                    break;
+
+                case M68000.Family.Bsr:
+                case M68000.Family.Jsr:
+                    if (instruction.Target is { } callTarget)
+                    {
+                        Push(callTarget);
+                    }
+
+                    Push(next);
+                    break;
+
+                case M68000.Family.Jmp:
+                    if (jumpTables.TryGetValue(address, out JumpTable? table))
+                    {
+                        foreach (uint target in table.Targets)
+                        {
+                            Push(target);
+                        }
+                    }
+                    else if (instruction.Target is { } jumpTarget)
+                    {
+                        Push(jumpTarget);
+                    }
+
+                    break;
+
+                case M68000.Family.Rts:
+                case M68000.Family.Rte:
+                case M68000.Family.Rtr:
+                    break;
+
+                default:
+                    Push(next);
+                    break;
+            }
+        }
+
+        return kept.Values.OrderBy(instruction => instruction.Address).ToArray();
+    }
+
+    static bool Overlaps(bool[] covered, int at, int length)
+    {
+        for (int i = 0; i < length; i++)
+        {
+            if (covered[at + i])
+            {
+                return true;
+            }
         }
 
         return false;
@@ -1535,9 +1685,7 @@ public static class Decompiler
             case M68000.Family.Trapv:
                 return Call("trapv");
             case M68000.Family.Trap:
-                return instruction.InlineSelector is { } selector
-                    ? Call("trap", Number(instruction.TrapVector), Number(selector & 0xFFFF))
-                    : Call("trap", Number(instruction.TrapVector));
+                return Call("trap", Number(instruction.TrapVector));
             case M68000.Family.Stop:
                 return Call("stop", Number(ops[0].Value & 0xFFFF));
         }

@@ -154,11 +154,6 @@ public static class Annotator
             case 13:
             case 14:
             {
-                if (instruction.InlineSelector is { } inline)
-                {
-                    return inline & 0xFFFF;
-                }
-
                 if (previous is not null && InstructionReader.PushesWordSelector(previous))
                 {
                     return InstructionReader.PushedSelector(previous);
