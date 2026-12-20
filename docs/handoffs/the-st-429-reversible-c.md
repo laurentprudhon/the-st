@@ -1,7 +1,7 @@
 # #429 — the reversible C: the language, the decompiler, the compiler and the round-trip gate
 
 **Executed and closed 2026-12-20 on the owner's host (WSL)** — S4 of #425. Code commit `1f242176` (off
-`origin/main` `e3e80ce4`); the merge is the `Merge #429: The reversible C: …` commit on `main`. The
+`origin/main` `e3e80ce4`); docs commit `e9c4a47c`; merged as **`11c6255a`** (PR #444). The
 record is **`docs/handoffs/the-st-429-after-reversible-c.md`** — its bar table, the S3 gaps the sweep
 found and the traps are the authority; this file is only the closing state.
 
