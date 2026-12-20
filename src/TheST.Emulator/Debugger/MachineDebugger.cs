@@ -50,6 +50,12 @@ public sealed class MachineDebugger
     readonly List<long> _aciaReadInstants = [];
     readonly List<(long Instant, int Watch)> _vectorWrites = [];
 
+    // Vector writes whose value is read one boundary later: the bus record appears when the address
+    // is asserted, before the slave has performed the write, so a read at that boundary sees the
+    // old cell (a long write's first pause read 0 for both halves). The next boundary is after the
+    // bus wait, when the store has landed.
+    readonly List<(long Instant, int Watch, uint Pc)> _pendingVectors = [];
+
     /// <summary>Create the session's views and arm the observation at the machine's current instant.</summary>
     public MachineDebugger(Engine engine, MachineView view)
     {
@@ -91,6 +97,7 @@ public sealed class MachineDebugger
         Input.ClearLedgers();
         _aciaReadInstants.Clear();
         _vectorWrites.Clear();
+        _pendingVectors.Clear();
         _busScanSeq = NewestSeq(_view.Log(Wires.Bus));
         _fdcSeq = NewestSeq(_view.Log(Channels.FloppyCommand));
         _kbdSeq = NewestSeq(_view.Log(Channels.KeyboardAciaReceive));
@@ -200,7 +207,9 @@ public sealed class MachineDebugger
                 _haveLow = true;
                 return false;
             case 0x8000:
-                return false;
+                // The cycle's release record: the answer has landed, so a pending vector read can
+                // take the cell's written value. Pause at this boundary while one is owed.
+                return _pendingVectors.Count > 0;
             case 0xFFFF:
                 if (!_expectData)
                 {
@@ -326,6 +335,22 @@ public sealed class MachineDebugger
             _aciaReadInstants.Clear();
         }
 
+        // The vector values are read at the release boundary of their write's bus cycle: the store
+        // has landed by then (the assertion record this boundary may have seen is read next time).
+        if (_pendingVectors.Count > 0)
+        {
+            foreach ((long writeInstant, int watch, uint pc) in _pendingVectors)
+            {
+                VectorWatch spec = VectorWatches[watch];
+                uint value = spec.Bytes == 4
+                    ? view.Memory.Long(spec.Address)
+                    : view.Memory.Word(spec.Address);
+                Input.AddVector(new VectorInstall(writeInstant, spec.Address, value, pc, spec.Bytes));
+            }
+
+            _pendingVectors.Clear();
+        }
+
         if (_vectorWrites.Count > 0)
         {
             uint pc = view.Cpu.PC;
@@ -337,11 +362,7 @@ public sealed class MachineDebugger
                     continue;
                 }
 
-                VectorWatch spec = VectorWatches[watch];
-                uint value = spec.Bytes == 4
-                    ? view.Memory.Long(spec.Address)
-                    : view.Memory.Word(spec.Address);
-                Input.AddVector(new VectorInstall(writeInstant, spec.Address, value, pc, spec.Bytes));
+                _pendingVectors.Add((writeInstant, watch, pc));
             }
 
             _vectorWrites.Clear();
