@@ -85,15 +85,17 @@ python3 - <<'EOF'   # the dump's bytes -> a raw file (the JSON envelope keeps it
 ...
 EOF
 analysis-cli assets screen work/screen.bin --width 320 --height 200 --planes 4 \
-  --palette 0000,0777,... --png --write assets/screen.png --png-roundtrip
-analysis-cli assets sprite work/sprites.bin --width 16 --height 16 --count 8 --offset 0 --png --write assets/sprite.png
+  --palette 0000,0777,... --png assets/screen.png --png-roundtrip
+analysis-cli assets sprite work/sprites.bin --width 16 --height 16 --count 8 --offset 0 --png assets/sprite.png
 analysis-cli assets tile   work/tiles.bin --width 16 --height 16 --planes 4 --count 8
-analysis-cli assets sndh   work/tune.sndh
+analysis-cli assets sndh   work/tune.sndh --write assets/tune.sndh
 analysis-cli assets rsc    work/GAME.RSC
 ```
 
-- `--png-roundtrip` asserts binary → PNG → binary is identical; the PNG's `tEXt` carries the first
-  word, palette and geometry (`the-st-asset/1`).
+- `--png <path>` is the PNG file to write; `--png-roundtrip` asserts binary → PNG → binary is
+  identical and reports the PNG's signature, sha256, geometry and palette count; the PNG's `tEXt`
+  carries the first word, palette and geometry (`the-st-asset/1`). `--write <path>` is the sndh
+  verb's write-out, not the screen's.
 - The palette words are the ST `$0RGB` latch words; the machine paints `Rotate(latch) & $0FFF`.
 
 ## 7. Inputs — `keys`

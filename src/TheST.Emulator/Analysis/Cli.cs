@@ -63,8 +63,10 @@ public static partial class Cli
             };
 
             int exitCode = 0;
-            if (verb == "compile" && json.ToString().Contains("\"equal\":false", StringComparison.Ordinal))
+            if (verb == "compile" && (json.ToString().Contains("\"equal\":false", StringComparison.Ordinal) ||
+                                      json.ToString().Contains("\"ok\":false", StringComparison.Ordinal)))
             {
+                // A round-trip diff and a compile refusal are both a failed verify: exit 1.
                 exitCode = 1;
             }
             else if (verb == "session" && json.ToString().Contains("\"clean\":false", StringComparison.Ordinal))

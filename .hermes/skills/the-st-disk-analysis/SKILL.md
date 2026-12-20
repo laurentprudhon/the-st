@@ -50,7 +50,7 @@ words. Read it as a compiler error. Never edit the machine-code bytes to make it
    and decompiles the PRG into it. Edit `decl/declarations.c` and `src/statements.c`, run
    `./verify` after every edit.
 6. **Assets** — dump the screen at the run's `video.screenBase` (32 000 bytes in low res), decode
-   and round-trip: `analysis-cli assets screen <file> --width 320 --height 200 --planes 4 --palette <run's video.palette> --png --write out.png --png-roundtrip`;
+   and round-trip: `analysis-cli assets screen <file> --width 320 --height 200 --planes 4 --palette <run's video.palette> --png out.png --png-roundtrip`;
    `assets sprite|tile <file> ...`; `assets sndh <file>`; `assets rsc <file>`.
 7. **Inputs** — `analysis-cli keys <rom> [--frames N] [--type <text> --type-frame F --layout <id>]`
    boots the ROM, types through the image's own key table and answers the keyboard ACIA ledger:
