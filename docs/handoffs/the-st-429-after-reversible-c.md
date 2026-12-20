@@ -2,7 +2,7 @@
 
 Written 2026-12-20 on the owner's host (WSL), off `origin/main` at `e3e80ce4` (the merge of #428).
 Branch `429-reversible-c`; code commit **`1f242176`**; this record and the two new tickets' docs are the
-docs commit. S4 of #425; S1 #426, S2 #427 and S3 #428 had landed.
+docs commit `e9c4a47c`; merged as **`11c6255a`** (PR #444). S4 of #425; S1 #426, S2 #427 and S3 #428 had landed.
 
 ## What landed
 
