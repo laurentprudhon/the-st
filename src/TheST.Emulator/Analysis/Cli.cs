@@ -7,11 +7,13 @@ using TheST.Emulator.Media;
 namespace TheST.Emulator.Analysis;
 
 /// <summary>
-/// The six analysis verbs and their one-object JSON envelope, callable in-process by the harness
+/// The analysis verbs and their one-object JSON envelope, callable in-process by the harness
 /// (<c>Cli.Run(args, writer)</c>) and from <c>tools/analysis-cli</c>'s Program.cs. Single object on
 /// stdout, exit 0 or 1, stable key order, no timestamps, no absolute host paths in a payload.
+/// The asset and input-map verbs live beside their libraries (<c>Assets/AssetsCli.cs</c>,
+/// <c>Inputs/KeysCli.cs</c>).
 /// </summary>
-public static class Cli
+public static partial class Cli
 {
     public static int Run(string[] args, TextWriter stdout)
     {
@@ -20,7 +22,7 @@ public static class Cli
 
         if (args.Length == 0)
         {
-            return Error(stdout, "no verb given; expected survey, files, extract, prg, disasm, cfg, decompile or compile", "args");
+            return Error(stdout, "no verb given; expected survey, files, extract, prg, disasm, cfg, decompile, compile, assets or keys", "args");
         }
 
         string verb = args[0];
@@ -52,6 +54,8 @@ public static class Cli
                 "cfg" => CfgVerb(arguments),
                 "decompile" => DecompileVerb(arguments),
                 "compile" => CompileVerb(arguments),
+                "assets" => AssetsVerb(arguments),
+                "keys" => KeysVerb(arguments),
                 _ => throw new ArgumentException($"unknown verb '{verb}'")
             };
 

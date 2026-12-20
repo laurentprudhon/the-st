@@ -114,6 +114,12 @@ internal static class Program
             case "check-reversec":
                 return ReverseCChecks.Run();
 
+            case "check-assets":
+                return AssetsChecks.Run();
+
+            case "check-input-map":
+                return InputMapChecks.Run();
+
             case "check-machine-api":
 #if DEBUG
                 return MachineApiChecks.Run();

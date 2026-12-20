@@ -495,6 +495,25 @@ else
     bad "reversec — see $stampdir/check-reversec.log"
 fi
 
+# ---- the assets and the input map (#430) -------------------------------------------------------
+# Literal fixtures only: a planar screen and palette decode compared against the committed tube
+# face, masked sprites and tiles, the own PNG writer's binary -> PNG -> binary, a scripted PSG
+# register capture over a bare machine's bus wire, the SNDH wrap and the RSC reader; the keyboard
+# ACIA ledger's reading PC with one injected scancode, attributed and frame-compared.
+step "assets — screens, sprites, palettes, sounds, PNG and RSC (#430)"
+if harness Debug check-assets | tee "$stampdir/check-assets.log"; then
+    ok "assets: $(grep -c '^  ok  ' "$stampdir/check-assets.log") assertions"
+else
+    bad "assets — see $stampdir/check-assets.log"
+fi
+
+step "input-map — the ACIA ledger, the reading PC and deterministic injection (#430)"
+if harness Debug check-input-map | tee "$stampdir/check-input-map.log"; then
+    ok "input-map: $(grep -c '^  ok  ' "$stampdir/check-input-map.log") assertions"
+else
+    bad "input-map — see $stampdir/check-input-map.log"
+fi
+
 # ---- the address select (#134) ---------------------------------------------------------------
 # The multiplexed address is one decode over four select terms (sheet 23's printed table) and ten
 # 4:1 muxes (sheet 25); the refresh cycle is CAS-less because the bank select drops it, not because
