@@ -18,8 +18,9 @@
 #   3. G8 — two Release builds (the parent's in a `git worktree`), three interleaved pairs whose order
 #      alternates, the delta judged on the **desktop window** (149 frames a side, the same guest phase),
 #      the rule `parent + G8_SLACK` there (0.3 ms; 0.6 ms for #408 by the owner's word of 2026-12-18,
-#      below) and never above `G8_BUDGET` — 7.5 ms since the owner's word of 2026-12-18 (#408,
-#      below; 7 ms from 2026-12-09, with the 12 / 10 / 11 the row held before #168/#169's async campaign).
+#      below) and never above `G8_BUDGET` — 11.00 ms since the owner's word of 2026-12-20 (#452,
+#      below; 7.5 ms from 2026-12-18 (#408), 7 ms from 2026-12-09, with the 12 / 10 / 11 the row held
+#      before #168/#169's async campaign).
 #   4. the interface — #85's freeze test (`validation-harness cpu-surface`) if it exists, else a
 #      documented skip; #94's comments checker (`scripts/comment-states.py --check`, which reads 0 or
 #      the row is red); and always `tools/cpu-dissection/gen.py` plus a Release build of the two
@@ -474,8 +475,8 @@ G8_SLACK=0.6
 # paints per 32 MHz tick rather than per planned chunk, and its emission measured parent + 0.57 ms
 # on the desktop window (probe, Release, 3x120-frame min CPU: child 4.57-4.70 against parent
 # 4.00-4.03) after six emitter variants and a counter probe; the 3 800 block releases, 4 616
-# advance entries and ~64 000 cell stores a frame are the scalar floor. The budget is 7.50 ms
-# (the owner's word of 2026-12-18 below); the rule's shape is unchanged: within this slack of the
+# advance entries and ~64 000 cell stores a frame are the scalar floor. The budget is 11.00 ms
+# (the owner's word of 2026-12-20 below); the rule's shape is unchanged: within this slack of the
 # parent's own median and never above the budget.
 # The owner's word of 2026-12-09, on #87: "raise the G8 bar to 7 ms". That #87's run read 6.89 ms with its
 # parent at 6.79 — both sides over the 6.68 the rule had held since 2026-12-05 (3 x realtime, #173's
@@ -483,7 +484,17 @@ G8_SLACK=0.6
 # reading. The rule stays: the child's median desktop frame is within G8_SLACK of its parent's and never
 # above this. The machine read 5.3–5.6 ms median on a quiet host before #168/#169's async campaign; 6.66
 # while the frame was ADR 0001's 20.000, 6.68 since #173's 20.032.
-G8_BUDGET=7.50
+G8_BUDGET=11.00
+# The owner's word of 2026-12-20, on #452: "re-measure G8 on the quiet host, and re-cut the
+# budget according to the measure". The bus-cycle correction (#452) makes the guest execute more
+# records per frame — 66 450.5 pops a frame against the parent's 38 572.2 (+72 %) — and the work
+# is real, not a host regression. Measured on the quiet host in three interleaved Release pairs
+# (`boot --frames 1400`, the parent at `419e3717` in a worktree with this tree's harness):
+#   whole run        parent 7.23 / 7.05 / 7.09 ms   child 10.95 / 10.75 / 10.74 ms (median 10.75)
+#   desktop window   parent 6.60 / 6.35 / 6.39 ms   child 10.11 /  9.74 /  9.79 ms
+# The bar is 11.00 ms: 0.25 above the child's median, the shape of the 2026-12-18 ruling (median
+# ~7.4 read, bar 7.5). The delta row reports and waives itself here: the desktop windows differ
+# (390 vs 275 frames a side, because the boot's desktop frame moved) and the workload moved.
 # The owner's word of 2026-12-18, on #408: "increase the G8 budget to 7.5 ms (the cost of the accurate
 # per pixel screen rendering). ok with the new desktop frame, result of improvement work in other
 # parallel sessions." The beam-raster's tick-accurate tube reads ~7.4 ms median frame on this host
