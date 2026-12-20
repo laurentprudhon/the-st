@@ -72,15 +72,15 @@ public static class Decompiler
         byte[] image = new byte[execLength];
         Array.Copy(relocated.Bytes, PrgFile.HeaderLength, image, 0, execLength);
 
-        List<uint> seeds = ControlFlow.RelocatedSeeds(prg, relocated, loadBase);
-        Cfg cfg = ControlFlow.Build(image, execStart, execStart, null, seeds);
-
-        // ---- the code/data gate over the relocated pointers: a seed is code only when a bounded
-        // trial decode from it ends at a terminator without a misaligned crossing of another seed
-        // (a pointer the program itself names strictly inside one of the trial's instructions is
-        // the one that is right — a string's bytes decoding into the next routine swallow it);
-        // every other seed is a data target until proven otherwise ------------------------------
-        (HashSet<uint> codeSeeds, HashSet<uint> dataTargets) = GateSeeds(seeds, image, execStart);
+        // ---- the code/data gate over the relocated pointers (ControlFlow's one authority): a
+        // seed is code only when a bounded trial decode from it ends at a terminator without a
+        // misaligned crossing of another seed; every other seed is a data target until proven
+        // otherwise. The CFG is built from the accepted code seeds alone, so cfg and decompile
+        // present the same function list (a data pointer is never a function) -------------------
+        (List<uint> codeSeedList, HashSet<uint> dataTargets) =
+            ControlFlow.RelocatedPointerTargets(prg, relocated, loadBase);
+        HashSet<uint> codeSeeds = codeSeedList.ToHashSet();
+        Cfg cfg = ControlFlow.Build(image, execStart, execStart, null, codeSeedList);
 
         // ---- the instructions: the closure reachable from the entry and the code seeds over the
         // CFG's decodes (fall-through, branch, call and jump-table edges), never entering a data
@@ -1057,80 +1057,6 @@ public static class Decompiler
             int source = bit + (clrTarget == 0xFFFA0F ? 8 : 0);
             return MatchVariants(new[] { "mfp_ack_bclr", "mfp_ack_bclr_l", "mfp_ack_bclr_l28", "mfp_ack_bclr_l32" }, new RExpr[] { Number(source) },
                 run, index, 1, names, out statement, out entry, out consumed);
-        }
-
-        return false;
-    }
-
-    /// <summary>
-    /// The code/data gate over the relocated pointers: a seed names code only when a bounded trial
-    /// decode from it ends at a terminator (<c>rts</c>, <c>rte</c>, <c>rtr</c>, <c>jmp</c>, <c>bra</c>,
-    /// every word canonical) and no other seed lies strictly inside one of the trial's instructions.
-    /// That second condition is the misalignment test: a pointer into a string can trial-decode into
-    /// the next routine by luck, swallowing the start of the code that follows it — and the pointer
-    /// the program itself names inside that instruction is the one that is right. Every other seed
-    /// is a data target until proven otherwise.
-    /// </summary>
-    static (HashSet<uint> CodeSeeds, HashSet<uint> DataTargets) GateSeeds(IEnumerable<uint> seeds, byte[] image, uint execStart)
-    {
-        HashSet<uint> seedSet = seeds.ToHashSet();
-        var code = new HashSet<uint>();
-        foreach (uint seed in seedSet)
-        {
-            if (TrialDecodesToTerminator(image, execStart, seed, seedSet))
-            {
-                code.Add(seed);
-            }
-        }
-
-        var data = seedSet.Where(seed => !code.Contains(seed)).ToHashSet();
-        return (code, data);
-    }
-
-    /// <summary>
-    /// A bounded linear trial decode from <paramref name="start"/>: code only if it ends at a
-    /// terminator and stays aligned with every other seed (no seed strictly inside one of its
-    /// instructions).
-    /// </summary>
-    static bool TrialDecodesToTerminator(byte[] image, uint baseAddress, uint start, IReadOnlySet<uint> seeds)
-    {
-        uint end = unchecked(baseAddress + (uint)image.Length);
-        uint address = start;
-        Instruction? previous = null;
-        for (int step = 0; step < 1024; step++)
-        {
-            Instruction? instruction = InstructionReader.Read(image, baseAddress, address, previous);
-            if (instruction is null || instruction.Family == M68000.Family.Illegal ||
-                !InstructionReader.EncodesExactly(instruction, image, baseAddress))
-            {
-                return false;
-            }
-
-            foreach (uint seed in seeds)
-            {
-                if (seed > instruction.Address && seed < instruction.EndAddress)
-                {
-                    return false;
-                }
-            }
-
-            switch (instruction.Family)
-            {
-                case M68000.Family.Rts:
-                case M68000.Family.Rte:
-                case M68000.Family.Rtr:
-                case M68000.Family.Jmp:
-                case M68000.Family.Bra:
-                    return true;
-            }
-
-            previous = instruction;
-            if (instruction.EndAddress <= address || instruction.EndAddress >= end)
-            {
-                return false;
-            }
-
-            address = instruction.EndAddress;
         }
 
         return false;
