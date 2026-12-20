@@ -732,9 +732,7 @@ public static class InstructionEncoder
                 }
 
                 ushort opcode = (ushort)(0x4E40 | instruction.TrapVector);
-                return instruction.InlineSelector is { } selector
-                    ? EncodeResult.Ok(opcode, (ushort)(selector & 0xFFFF))
-                    : EncodeResult.Ok(opcode);
+                return EncodeResult.Ok(opcode);
             }
 
             case M68000.Family.Stop:

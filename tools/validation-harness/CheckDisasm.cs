@@ -3,7 +3,7 @@
 //
 // Literal sample bytes built in C# (no committed game):
 //   1. a PRG/TEXT sample with move.l #imm,d0, lea abs.l, move.b to $FFFF8800, GEMDOS pushed
-//      selector, BIOS/XBIOS inline selectors, short/word branches, bsr/jsr/rts, $FFFF8240 and
+//      selector, BIOS/XBIOS pushed selectors, short/word branches, bsr/jsr/rts, $FFFF8240 and
 //      $44E ($_v_bas_ad) — every row's address, words and text is the expected literal;
 //   2. re-encode: every sample row re-encodes to its exact words, refused == 0, census printed,
 //      and a deliberately unknown opcode/operand is refused with its reason;
@@ -65,12 +65,14 @@ internal static class DisasmChecks
             "move.w #$003F,-(sp)",
             "trap #1",
             "addq.l #8,sp",
-            "trap #13 $0002",
-            "trap #14 $0014",
-            "bra.s $00010044",
-            "beq.w $0001004C",
-            "bsr.w $00010054",
-            "jsr $0001005C",
+            "move.w #$0002,-(sp)",
+            "trap #13",
+            "move.w #$0014,-(sp)",
+            "trap #14",
+            "bra.s $00010048",
+            "beq.w $00010050",
+            "bsr.w $00010058",
+            "jsr $00010060",
             "rts",
             "move.w d0,$FFFF8240",
             "rts",
@@ -80,11 +82,12 @@ internal static class DisasmChecks
         uint[] expectedAddresses =
         [
             0x0001001C, 0x00010022, 0x00010028, 0x0001002E, 0x00010032, 0x00010034,
-            0x00010036, 0x0001003A, 0x0001003E, 0x00010044, 0x00010048, 0x0001004C,
-            0x00010052, 0x00010054, 0x0001005A, 0x0001005C, 0x00010060
+            0x00010036, 0x0001003A, 0x0001003C, 0x00010040, 0x00010042, 0x00010048,
+            0x0001004C, 0x00010050, 0x00010056, 0x00010058, 0x0001005E, 0x00010060,
+            0x00010064
         ];
         Check(listing.Rows.Length == expectedText.Length,
-            "the sample listing has 17 reachable instructions", listing.Rows.Length.ToString(CultureInfo.InvariantCulture));
+            "the sample listing has 19 reachable instructions", listing.Rows.Length.ToString(CultureInfo.InvariantCulture));
         bool addressesOk = listing.Rows.Length == expectedAddresses.Length;
         bool textOk = addressesOk;
         for (int i = 0; addressesOk && i < expectedAddresses.Length; i++)
@@ -102,12 +105,12 @@ internal static class DisasmChecks
               listing.Rows[0].Words.SequenceEqual(new ushort[] { 0x203C, 0x0012, 0x3456 }),
             "move.l #$00123456,d0 carries its two long immediate extension words",
             string.Join(" ", listing.Rows[0].Words.Select(w => w.ToString("X4"))));
-        Check(listing.Rows.Length > 8 && listing.Rows[8].Family == M68000.Family.Bra &&
-              !listing.Rows[8].BranchWord && listing.Rows[8].Target == 0x00010044,
-            "the short branch's concrete target is $00010044");
-        Check(listing.Rows.Length > 9 && listing.Rows[9].Family == M68000.Family.Bcc &&
-              listing.Rows[9].BranchWord && listing.Rows[9].Target == 0x0001004C,
-            "the word branch is marked BranchWord and its target is $0001004C");
+        Check(listing.Rows.Length > 10 && listing.Rows[10].Family == M68000.Family.Bra &&
+              !listing.Rows[10].BranchWord && listing.Rows[10].Target == 0x00010048,
+            "the short branch's concrete target is $00010048");
+        Check(listing.Rows.Length > 11 && listing.Rows[11].Family == M68000.Family.Bcc &&
+              listing.Rows[11].BranchWord && listing.Rows[11].Target == 0x00010050,
+            "the word branch is marked BranchWord and its target is $00010050");
         Check(listing.Rows.Length > 2 && listing.Rows[2].Words.SequenceEqual(new ushort[] { 0x13C0, 0x00FF, 0x8800 }),
             "move.b d0,$FFFF8800 carries its abs.l extension words");
         Check(!listing.Text.Contains("<label>", StringComparison.Ordinal),
@@ -181,12 +184,12 @@ internal static class DisasmChecks
             "trap #1 with the pushed word $003F names GEMDOS Fread",
             string.Join(", ", trap1.Annotations.Select(a => a.Name)));
         Instruction trap13 = listing.Rows.First(r => r.Family == M68000.Family.Trap && r.TrapVector == 13);
-        Check(HasTrap(trap13, "BIOS", "Bconin") && trap13.InlineSelector == 2,
-            "trap #13 with inline selector $0002 names BIOS Bconin",
+        Check(HasTrap(trap13, "BIOS", "Bconin"),
+            "the pushed selector $0002 before trap #13 names BIOS Bconin",
             string.Join(", ", trap13.Annotations.Select(a => a.Name)));
         Instruction trap14 = listing.Rows.First(r => r.Family == M68000.Family.Trap && r.TrapVector == 14);
-        Check(HasTrap(trap14, "XBIOS", "Scrdmp") && trap14.InlineSelector == 20,
-            "trap #14 with inline decimal selector 20 names XBIOS Scrdmp (decimal in the table)",
+        Check(HasTrap(trap14, "XBIOS", "Scrdmp"),
+            "the pushed selector $0014 (decimal 20) before trap #14 names XBIOS Scrdmp (decimal in the table)",
             string.Join(", ", trap14.Annotations.Select(a => a.Name)));
 
         Instruction psg = listing.Rows.First(r => r.Address == 0x00010028);
@@ -211,11 +214,11 @@ internal static class DisasmChecks
             "$FFFF8802 names the PSG data register",
             psgDataInstruction is null ? "decode failed" : string.Join(", ", psgDataInstruction.Annotations.Select(a => a.Name)));
 
-        Instruction palette = listing.Rows.First(r => r.Address == 0x00010054);
+        Instruction palette = listing.Rows.First(r => r.Address == 0x00010058);
         Check(palette.Annotations.Any(a => a.Kind == AnnotationKind.Hardware &&
                                            a.Name.Contains("Palette", StringComparison.OrdinalIgnoreCase)),
             "$FFFF8240 names the palette", string.Join(", ", palette.Annotations.Select(a => a.Name)));
-        Instruction vbase = listing.Rows.First(r => r.Address == 0x0001005C);
+        Instruction vbase = listing.Rows.First(r => r.Address == 0x00010060);
         Check(vbase.Annotations.Any(a => a.Name == "_v_bas_ad"),
             "$44E names _v_bas_ad", string.Join(", ", vbase.Annotations.Select(a => a.Name)));
 
@@ -249,7 +252,7 @@ internal static class DisasmChecks
             "lookup by name returns the address $44E");
 
         Listing withSymbols = TheST.Emulator.Analysis.Disassembly.Disassembly.List(prg, Base, Base + 28, table);
-        Instruction vbaseSymbol = withSymbols.Rows.First(r => r.Address == 0x0001005C);
+        Instruction vbaseSymbol = withSymbols.Rows.First(r => r.Address == 0x00010060);
         Check(vbaseSymbol.Annotations.Any(a => a.Kind == AnnotationKind.Symbol && a.Name == "_v_bas_ad"),
             "a literal .sym lookup names _v_bas_ad on the $44E row",
             string.Join(", ", vbaseSymbol.Annotations.Select(a => $"{a.Kind}:{a.Name}")));
@@ -406,7 +409,7 @@ internal static class DisasmChecks
             JsonElement root = document.RootElement;
             Check(root.GetProperty("ok").GetBoolean() &&
                   root.GetProperty("verb").GetString() == "disasm" &&
-                  root.GetProperty("rows").GetArrayLength() == 17 &&
+                  root.GetProperty("rows").GetArrayLength() == 19 &&
                   root.GetProperty("rows")[0].GetProperty("text").GetString() == "move.l #$00123456,d0" &&
                   !root.GetProperty("text").GetString()!.Contains("<label>", StringComparison.Ordinal),
                 "CLI disasm returns the structured rows and the text listing");
@@ -463,7 +466,7 @@ internal static class DisasmChecks
 
     static (byte[] Prg, byte[] Text) BuildSamplePrg()
     {
-        var text = new byte[72];
+        var text = new byte[76];
         int at = 0;
         void Emit(params ushort[] words)
         {
@@ -480,23 +483,25 @@ internal static class DisasmChecks
         Emit(0x3F3C, 0x003F);                     // offset 18: move.w #$003F,-(sp)
         Emit(0x4E41);                             // offset 22: trap #1
         Emit(0x508F);                             // offset 24: addq.l #8,sp
-        Emit(0x4E4D, 0x0002);                     // offset 26: trap #13 + $0002
-        Emit(0x4E4E, 0x0014);                     // offset 30: trap #14 + 20
-        Emit(0x6004);                             // offset 34: bra.s +4 -> offset 40
-        Emit(0x4E4F, 0x0000);                     // offset 36: data word "NO" (not executed)
-        Emit(0x6700, 0x0006);                     // offset 40: beq.w +6 -> offset 48
-        Emit(0x6100, 0x000A);                     // offset 44: bsr.w +10 -> offset 56
-        Emit(0x4EB9, 0x0001, 0x005C);             // offset 48: jsr $0001005C
-        Emit(0x4E75);                             // offset 54: rts
-        Emit(0x33C0, 0x00FF, 0x8240);             // offset 56: move.w d0,$FFFF8240
-        Emit(0x4E75);                             // offset 62: rts
-        Emit(0x2078, 0x044E);                     // offset 64: movea.l $00044E,a0
-        Emit(0x4E75);                             // offset 68: rts
-        text[70] = 0;
-        text[71] = 0;
+        Emit(0x3F3C, 0x0002);                     // offset 26: move.w #$0002,-(sp)  (BIOS selector 2)
+        Emit(0x4E4D);                             // offset 30: trap #13
+        Emit(0x3F3C, 0x0014);                     // offset 32: move.w #$0014,-(sp)  (XBIOS selector 20)
+        Emit(0x4E4E);                             // offset 36: trap #14
+        Emit(0x6004);                             // offset 38: bra.s +4 -> offset 44
+        Emit(0x4E4F, 0x0000);                     // offset 40: data word "NO" (not executed)
+        Emit(0x6700, 0x0006);                     // offset 44: beq.w +6 -> offset 52
+        Emit(0x6100, 0x000A);                     // offset 48: bsr.w +10 -> offset 60
+        Emit(0x4EB9, 0x0001, 0x0060);             // offset 52: jsr $00010060
+        Emit(0x4E75);                             // offset 58: rts
+        Emit(0x33C0, 0x00FF, 0x8240);             // offset 60: move.w d0,$FFFF8240
+        Emit(0x4E75);                             // offset 66: rts
+        Emit(0x2078, 0x044E);                     // offset 68: movea.l $00044E,a0
+        Emit(0x4E75);                             // offset 72: rts
+        text[74] = 0;
+        text[75] = 0;
 
         const int headerSize = 28;
-        const int tsize = 72;
+        const int tsize = 76;
         var prg = new byte[headerSize + tsize + 4];
         WriteU16(prg, 0, 0x601A);
         WriteU32(prg, 2, tsize);

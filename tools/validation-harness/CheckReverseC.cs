@@ -12,7 +12,11 @@
 //   4. the census of the tiers over the sample (every family has a lowering-table row);
 //   5. the totality sweep: every one of the 65 536 first words the decoder names round-trips;
 //   6. tier-3 sugars lower to their fixed word-form patterns;
-//   7. CLI decompile / compile --verify: stable across two runs, envelope, no absolute host path.
+//   7. CLI decompile / compile --verify: stable across two runs, envelope, no absolute host path;
+//   8. the real-world shapes the sweep found (#460): a block-start trap #14 reads the next word as
+//      an instruction, packed-Pea call shapes, a misaligned relocated pointer, a numeric-target
+//      branch overlapping a statement, a data seed's branch chain, a relocation slot, an absflag
+//      PRG and both falsifications of the relocation value-range rule.
 // ============================================================================================
 
 using System.Collections.Immutable;
@@ -54,6 +58,8 @@ internal static class ReverseCChecks
         DecompileSection(prg, text, data);
         Console.WriteLine();
         CatalogueSugarsSection();
+        Console.WriteLine();
+        RealWorldShapesSection();
 
         Console.WriteLine(_failures == 0 ? "check-reversec PASS" : $"check-reversec FAIL ({_failures} failing)");
         return _failures == 0 ? 0 : 1;
@@ -457,7 +463,7 @@ internal static class ReverseCChecks
             ("a1 = *(u32*)a0;", "movea.l (a0),a1 -> operator"),
             ("*(u16*)a0 = a1;", "move.w a1,(a0) -> operator"),
             ("d0l = 0x12345678;", "move.l #$12345678,d0 -> operator"),
-            ("d0l = 0x0001001C;", "move.l #entry,d0 -> operator, the relocation derived from the value"),
+            ("d0l = 0x0001001C;", "move.l #entry,d0 -> operator, the long sits at an original relocation slot"),
             ("*(u8*)abs_l(0xFFFF8800) = d0b;", "move.b d0,$FFFF8800 -> operator with an explicit abs.l"),
             ("btst(3, d0l);", "btst #3,d0 -> intrinsic"),
             ("btst(d1l, *(u8*)a0);", "btst d1,(a0) -> intrinsic"),
@@ -1110,6 +1116,185 @@ internal static class ReverseCChecks
         Check(refusalFailures.Count == 0,
             "thirteen sugar refusals are named compile errors at the statement's line: missing or mistyped arguments, out-of-range constants, malformed pea()/clr() wrappers, a sugar with no fixed lowering, a non-vector slot and an unknown name",
             string.Join(" | ", refusalFailures));
+    }
+
+    // =========================================================================================
+    // 9. real-world shapes — the failure classes of the 33-PRG sweep (#460), literal fixtures
+    // =========================================================================================
+
+    static string Mismatch(RoundTripReport report) => report.CompileError is { } error
+        ? "compile " + error.Locate() + " " + error.Message
+        : report.First is null
+            ? string.Empty
+            : $"{report.First.Segment} at {report.First.Address?.ToString("X8") ?? report.First.FileOffset.ToString("X8")}: expected {report.First.Expected}, actual {report.First.Actual}";
+
+    static bool Disjoint(CompileResult? compiled)
+    {
+        if (compiled is null)
+        {
+            return false;
+        }
+
+        var layouts = compiled.Statements.OrderBy(statement => statement.Address).ToList();
+        for (int i = 0; i + 1 < layouts.Count; i++)
+        {
+            if (layouts[i].Address + (uint)(layouts[i].Words.Length * 2) > layouts[i + 1].Address)
+            {
+                return false;
+            }
+        }
+
+        return true;
+    }
+
+    /// <summary>A literal PRG: TEXT, DATA, relocation offsets from TEXT's start, the absflag word.</summary>
+    static byte[] FixturePrg(byte[] text, byte[] data, int[] fixupOffsets, int absFlag = 0)
+    {
+        byte[] stream = RelocationStream.Encode(fixupOffsets.Select(offset => (uint)offset), out string? error);
+        if (error is not null)
+        {
+            throw new InvalidOperationException(error);
+        }
+
+        var prg = new List<byte>();
+        prg.AddRange(Header(text.Length, data.Length, 0, 0, 0, 0, absFlag));
+        prg.AddRange(text);
+        prg.AddRange(data);
+        prg.AddRange(stream);
+        return prg.ToArray();
+    }
+
+    static byte[] Longs(params uint[] values) => values.SelectMany(value => new[]
+    {
+        (byte)(value >> 24), (byte)(value >> 16), (byte)(value >> 8), (byte)value
+    }).ToArray();
+
+    static void RealWorldShapesSection()
+    {
+        Console.WriteLine("9. real-world shapes — the sweep's failure classes as literal PRGs");
+
+        // ---- A1: a block-start trap #13/#14 never eats the following word ------------------------
+        // The selector is a pushed word (EmuTOS bios/vectors.S biosxbios pops it: move.w (sp)+,d0);
+        // the word after the trap opcode is the next instruction, at a block start as anywhere else.
+        byte[] trap14 = FixturePrg(WordsToBytes([0x4E4E, 0x4E5E, 0x4E75]), [], []);
+        RoundTripReport trap14Report = RoundTrip.Verify(trap14, Base);
+        Check(trap14Report.Equal,
+            "a block that starts at trap #14 (4E4E 4E5E 4E75) round-trips: the word after the trap is the unlk a6, never an inline selector",
+            Mismatch(trap14Report));
+        string trap14Statements = Decompiler.Decompile(trap14, Base).Statements;
+        Check(trap14Statements.Contains("  trap(0x0E);", StringComparison.Ordinal) &&
+              trap14Statements.Contains("  unlk(a6);", StringComparison.Ordinal) &&
+              !trap14Statements.Contains("0x4E5E", StringComparison.Ordinal),
+            "the block-start trap #14 decodes as trap(0x0E) then unlk(a6), not trap(0x0E, 0x4E5E)",
+            trap14Statements.Split('\n').FirstOrDefault(line => line.Contains("trap(", StringComparison.Ordinal)) ?? string.Empty);
+
+        byte[] packedPea = FixturePrg(WordsToBytes([0x4879, 0x0001, 0x0002, 0x4E4D]), [], []);
+        RoundTripReport packedPeaReport = RoundTrip.Verify(packedPea, Base);
+        string packedPeaStatements = Decompiler.Decompile(packedPea, Base).Statements;
+        Check(packedPeaReport.Equal && packedPeaStatements.Contains("BIOS Bconstat", StringComparison.Ordinal),
+            "the packed-Pea form pea $00010002; trap #13 round-trips and the pushed long's high word names BIOS Bconstat",
+            packedPeaReport.Equal ? packedPeaStatements.Split('\n').LastOrDefault(line => line.Contains("trap(13)", StringComparison.Ordinal)) ?? string.Empty
+                : Mismatch(packedPeaReport));
+
+        byte[] packedPeaArgs = FixturePrg(WordsToBytes([0x4879, 0x0002, 0x0007, 0x3F3C, 0x0003, 0x4E4D]), [], []);
+        RoundTripReport packedPeaArgsReport = RoundTrip.Verify(packedPeaArgs, Base);
+        string packedPeaArgsStatements = Decompiler.Decompile(packedPeaArgs, Base).Statements;
+        Check(packedPeaArgsReport.Equal && packedPeaArgsStatements.Contains("BIOS Bconout", StringComparison.Ordinal),
+            "the packed-Pea form pea $00020007; move.w #3,-(sp); trap #13 round-trips and the selector word names BIOS Bconout",
+            packedPeaArgsReport.Equal ? packedPeaArgsStatements.Split('\n').LastOrDefault(line => line.Contains("trap(13)", StringComparison.Ordinal)) ?? string.Empty
+                : Mismatch(packedPeaArgsReport));
+
+        // ---- A2a: a misaligned relocated pointer (the string swallows the next routine) ---------
+        // The table points at the string "nop+asr+add\0" and at the routine after it. The string's
+        // bytes decode into a bcc.w that swallows the routine's first word (0x7002); the pointer to
+        // the routine is strictly inside that instruction, so the string is data, not code.
+        byte[] misalignedText = new byte[24];
+        misalignedText[0] = 0x4E;
+        misalignedText[1] = 0x75;                                          // 0x1001C: rts (entry)
+        Array.Copy(Encoding.ASCII.GetBytes("nop+asr+add\0"), 0, misalignedText, 2, 12);   // 0x1001E: the string
+        Array.Copy(WordsToBytes([0x7002, 0x4E71, 0xE061, 0xD260, 0x4E75]), 0, misalignedText, 14, 10); // 0x102A: the routine
+        byte[] misalignedData = Longs(2, 14);                              // pointers to 0x101E and 0x102A
+        byte[] misaligned = FixturePrg(misalignedText, misalignedData, [24, 28]);
+        RoundTripReport misalignedReport = RoundTrip.Verify(misaligned, Base);
+        Check(misalignedReport.Equal && Disjoint(misalignedReport.Compiled),
+            "a relocated pointer to a string that trial-decodes through the next routine's first word round-trips, its statements covering distinct addresses",
+            Mismatch(misalignedReport));
+        string misalignedDeclarations = Decompiler.Decompile(misaligned, Base).Declarations;
+        Check(misalignedDeclarations.Contains("u8 d_0001001E[12]", StringComparison.Ordinal),
+            "the misaligned string is a data blob (u8 d_0001001E[12]); the routine at 0x102A is the code",
+            misalignedDeclarations.Split('\n').FirstOrDefault(line => line.Contains("d_0001001E", StringComparison.Ordinal)) ?? string.Empty);
+
+        // ---- A2b: a numeric-target bcc.w whose extension word is branch target -------------------
+        // 6002 bra.s to the bcc.w; its extension word 0x7002 is the target of a bne.w inside the
+        // fall-through: one instruction's bytes are the other's branch destination.
+        byte[] overlapBcc = FixturePrg(WordsToBytes([0x6002, 0x0000, 0x6400, 0x7002, 0x6600, 0xFFFC, 0x4E75]), [], []);
+        RoundTripReport overlapBccReport = RoundTrip.Verify(overlapBcc, Base);
+        Check(overlapBccReport.Equal && Disjoint(overlapBccReport.Compiled),
+            "a numeric-target bcc.w overlapping the next statement round-trips: the overlap is resolved to one statement per byte",
+            Mismatch(overlapBccReport));
+        string overlapBccStatements = Decompiler.Decompile(overlapBcc, Base).Statements;
+        Check(overlapBccStatements.Contains("  bcc_w(0x00017024);", StringComparison.Ordinal) &&
+              overlapBccStatements.Contains("  bne_w(0x00010022);", StringComparison.Ordinal),
+            "the kept statement is the numeric-target bcc_w(0x00017024), its extension word 0x7002 left as data",
+            overlapBccStatements.Split('\n').FirstOrDefault(line => line.Contains("bcc_w", StringComparison.Ordinal)) ?? string.Empty);
+
+        // ---- A2c: a data seed's branch chain -----------------------------------------------------
+        // The pointer names 0x10020, whose bytes decode as bne.s +8; the trial decode dies on an
+        // illegal word, so the seed is data and its branch target 0x1002A (inside the real routine's
+        // immediate) is never decoded.
+        byte[] chainText = WordsToBytes([0x4E71, 0x4E75, 0x6608, 0x4E71, 0xFFFF, 0x0000, 0x2F3C, 0x0000, 0x0001, 0x4E75]);
+        byte[] chain = FixturePrg(chainText, Longs(4, 12), [20, 24]);
+        RoundTripReport chainReport = RoundTrip.Verify(chain, Base);
+        Check(chainReport.Equal && Disjoint(chainReport.Compiled),
+            "a rejected data seed's branch chain (bne.s into a real immediate) round-trips: the target inside the instruction is never decoded",
+            Mismatch(chainReport));
+        string chainStatements = Decompiler.Decompile(chain, Base).Statements;
+        Check(!chainStatements.Contains("0x0001002A", StringComparison.Ordinal) &&
+              chainStatements.Contains("  *(u32*)(--sp) = 1;", StringComparison.Ordinal),
+            "nothing is placed at 0x1002A; the routine at 0x10028 keeps its move.l #1,-(sp)",
+            chainStatements.Split('\n').FirstOrDefault(line => line.Contains("0x00010028", StringComparison.Ordinal)) ?? string.Empty);
+
+        // ---- A2d: a relocation slot is never an instruction's start ------------------------------
+        // The bne.s targets the low word of a relocated pointer (0x00004E75) and its fall-through
+        // reaches the slot: both are refused, so the pointer stays one u32 declaration.
+        byte[] slotText = WordsToBytes([0x4E71, 0x6602, 0x0000, 0x4E75, 0x4E75]);
+        byte[] slotPrg = FixturePrg(slotText, [], [4]);
+        RoundTripReport slotReport = RoundTrip.Verify(slotPrg, Base);
+        Check(slotReport.Equal && Disjoint(slotReport.Compiled),
+            "a branch into the low word of a relocated pointer (and a fall-through onto the slot) round-trips with the slot left as one u32",
+            Mismatch(slotReport));
+        string slotDeclarations = Decompiler.Decompile(slotPrg, Base).Declarations;
+        Check(slotDeclarations.Contains("u32 d_00010020 @ 0x00010020 = 0x00014E91;", StringComparison.Ordinal),
+            "the slot is u32 d_00010020 = 0x00014E91 (the loaded value), relocated back to 0x4E75 by the manifest's slot set",
+            slotDeclarations.Split('\n').FirstOrDefault(line => line.Contains("d_00010020", StringComparison.Ordinal)) ?? string.Empty);
+
+        // ---- A3: an absflag PRG — stored absolute values, no relocation stream -------------------
+        byte[] absFlagPrg = FixturePrg(WordsToBytes([0x41F9, 0x0001, 0x0020, 0x4E75]), [], [], absFlag: 0xFFFF);
+        RoundTripReport absFlagReport = RoundTrip.Verify(absFlagPrg, Base);
+        Check(absFlagReport.Equal,
+            "an absflag PRG (0xFFFF) with a lea into the image round-trips: the in-image long stays the stored absolute value",
+            Mismatch(absFlagReport));
+        Check(absFlagReport.Compiled is { Fixups.Length: 0 } absCompiled &&
+              absCompiled.RelocationStream.SequenceEqual(new byte[] { 0, 0, 0, 0 }),
+            "the absflag PRG derives no fixups and rebuilds the 4-byte empty relocation stream (the RICK.DAT shape)",
+            absFlagReport.Compiled is null ? string.Empty
+                : $"fixups {absFlagReport.Compiled.Fixups.Length}, stream {Convert.ToHexString(absFlagReport.Compiled.RelocationStream)}");
+
+        // ---- A4a: a fixup whose loaded value is past the loaded image (CUBE3D's direction) --------
+        byte[] pastText = WordsToBytes([0x41F9, 0x0001, 0x0000, 0x4E75]);       // lea $0002001C,a0 (loaded); stored 0x00010000
+        byte[] pastPrg = FixturePrg(pastText, [], [2]);
+        RoundTripReport pastReport = RoundTrip.Verify(pastPrg, Base);
+        Check(pastReport.Equal && pastReport.Compiled is { } pastCompiled && pastCompiled.Fixups.SequenceEqual(new uint[] { 2 }),
+            "a relocated long whose loaded value lies past execStart+Tsize+Dsize+Bsize round-trips: the slot set, not the value range, relocates it",
+            Mismatch(pastReport));
+
+        // ---- A4b: an empty relocation stream with an in-image absolute constant (CURLY's) --------
+        byte[] constText = WordsToBytes([0x20BC, 0x0001, 0x0020, 0x4E75]);      // move.l #$00010020,(a0); rts
+        byte[] constPrg = FixturePrg(constText, [], []);
+        RoundTripReport constReport = RoundTrip.Verify(constPrg, Base);
+        Check(constReport.Equal && constReport.Compiled is { Fixups.Length: 0 },
+            "an in-image absolute constant in a PRG whose relocation stream is empty round-trips: no slot, no relocation",
+            Mismatch(constReport));
     }
 
     static byte[] WordsToBytes(ushort[] words)

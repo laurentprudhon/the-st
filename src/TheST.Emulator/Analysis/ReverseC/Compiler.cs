@@ -31,9 +31,10 @@ public sealed class CompileResult
 /// The compiler: C → bytes in two passes. Layout binds every declaration, function entry and label to
 /// its address (statements are laid out sequentially from their function's <c>@</c> address; every
 /// byte of TEXT and DATA must be covered once); lowering turns each statement into its instruction
-/// bytes through S3's encoder and derives the relocation stream from the absolute references that
-/// name an address inside the loaded image, ordered by position. The header fields and load base come
-/// from the manifest and are copied into the rebuilt PRG. No optimisation in either direction.
+/// bytes through S3's encoder and relocates every longword at a slot of the manifest's relocation
+/// set (the original PRG's offsets from TEXT's start), ordered by position. The header fields and
+/// load base come from the manifest and are copied into the rebuilt PRG. No optimisation in either
+/// direction.
 /// </summary>
 public static class Compiler
 {
@@ -62,7 +63,7 @@ public static class Compiler
         RTranslationUnit unit = Parser.ParseProject(project.Declarations, project.Statements);
         uint loadBase = manifest.LoadBase;
         uint execStart = unchecked(loadBase + PrgFile.HeaderLength);
-        uint execEnd = unchecked(execStart + (uint)(manifest.Tsize + manifest.Dsize + manifest.Bsize));
+        HashSet<uint> relocationSlots = manifest.Relocations.ToHashSet();
 
         // ---- structs --------------------------------------------------------------------------
         var structSizes = new Dictionary<string, int>(StringComparer.Ordinal);
@@ -141,7 +142,7 @@ public static class Compiler
         {
             LoadBase = loadBase,
             ImageStart = execStart,
-            ImageEnd = execEnd
+            RelocationSlots = relocationSlots
         };
         foreach (RConst constant in unit.Consts)
         {
@@ -196,7 +197,6 @@ public static class Compiler
         var pieces = new List<DataPiece>();
         var pieceFixups = new List<uint>();
         var execStartForData = unchecked(loadBase + PrgFile.HeaderLength);
-        var execEndForData = unchecked(execStartForData + (uint)(manifest.Tsize + manifest.Dsize + manifest.Bsize));
         foreach (RDataDecl declaration in dataDecls)
         {
             if (declaration.Extern || declaration.Init is null)
@@ -206,8 +206,8 @@ public static class Compiler
 
             uint address = declaration.Address!.Value;
             var fixups = new List<uint>();
-            DataPiece piece = SerializeData(declaration, address, loadBase, execStartForData, execEndForData, structSizes,
-                structFields, unit, symbols, fixups);
+            DataPiece piece = SerializeData(declaration, address, loadBase, execStartForData, relocationSlots,
+                structSizes, structFields, unit, symbols, fixups);
             pieces.Add(piece);
             pieceFixups.AddRange(fixups);
         }
@@ -279,24 +279,16 @@ public static class Compiler
         byte[] data = image[manifest.Tsize..];
 
         uint[] fixupsSorted = allFixups.Distinct().OrderBy(value => value).ToArray();
-        byte[] relocationStream;
-        if (manifest.AbsFlag != 0)
+        if (manifest.AbsFlag != 0 && fixupsSorted.Length > 0)
         {
-            if (fixupsSorted.Length > 0)
-            {
-                throw new ReverseCException("compile", Parser.StatementsFile, 0,
-                    "absflag is nonzero (no relocation stream) but the code has absolute references into the image");
-            }
-
-            relocationStream = [];
+            throw new ReverseCException("compile", Parser.StatementsFile, 0,
+                "absflag is nonzero (no relocation stream) but the code has absolute references into the image");
         }
-        else
+
+        byte[] relocationStream = RelocationStream.Encode(fixupsSorted, out string? streamError);
+        if (streamError is not null)
         {
-            relocationStream = RelocationStream.Encode(fixupsSorted, out string? streamError);
-            if (streamError is not null)
-            {
-                throw new ReverseCException("compile", Parser.StatementsFile, 0, streamError);
-            }
+            throw new ReverseCException("compile", Parser.StatementsFile, 0, streamError);
         }
 
         result.Header = header;
@@ -409,15 +401,15 @@ public static class Compiler
 
     // ---- data serialization ----------------------------------------------------------------------
 
-    static DataPiece SerializeData(RDataDecl declaration, uint address, uint loadBase, uint execStart, uint execEnd,
-        Dictionary<string, int> structSizes, Dictionary<string, RStruct> structFields, RTranslationUnit unit,
-        Dictionary<string, uint> symbols, List<uint> fixups)
+    static DataPiece SerializeData(RDataDecl declaration, uint address, uint loadBase, uint execStart,
+        HashSet<uint> relocationSlots, Dictionary<string, int> structSizes, Dictionary<string, RStruct> structFields,
+        RTranslationUnit unit, Dictionary<string, uint> symbols, List<uint> fixups)
     {
         var env = new LowerEnv
         {
             LoadBase = loadBase,
             ImageStart = execStart,
-            ImageEnd = execEnd,
+            RelocationSlots = relocationSlots,
             File = Parser.DeclarationsFile,
             Line = declaration.Line,
             Symbols = name => symbols.TryGetValue(name, out uint value) ? value : null
@@ -437,7 +429,7 @@ public static class Compiler
         byte[] bytes = new byte[total];
         int offset = 0;
         WriteInit(bytes, ref offset, declaration.Type, declaration.ArrayLength, declaration.Init!, address,
-            declaration.Name, env, fixups, loadBase, execStart, execEnd, structFields);
+            declaration.Name, env, fixups, loadBase, execStart, structFields);
         if (offset != total)
         {
             throw new ReverseCException("compile", Parser.DeclarationsFile, declaration.Line,
@@ -511,7 +503,7 @@ public static class Compiler
     }
 
     static void WriteInit(byte[] buffer, ref int offset, ReverseCType type, int arrayLength, RInit init, uint runtimeAddress,
-        string name, LowerEnv env, List<uint> fixups, uint loadBase, uint execStart, uint execEnd,
+        string name, LowerEnv env, List<uint> fixups, uint loadBase, uint execStart,
         Dictionary<string, RStruct> structFields)
     {
         if (arrayLength > 0)
@@ -521,7 +513,7 @@ public static class Compiler
             for (int i = 0; i < arrayLength; i++)
             {
                 WriteScalar(buffer, ref offset, element, ((RInitExpr)list.Items[i]).Value, env,
-                    unchecked(runtimeAddress + (uint)offset), fixups, loadBase, execStart, execEnd);
+                    unchecked(runtimeAddress + (uint)offset), fixups, loadBase, execStart);
             }
 
             return;
@@ -535,7 +527,7 @@ public static class Compiler
             {
                 RField field = structure.Fields[i];
                 WriteInit(buffer, ref offset, field.Type, field.ArrayLength, list.Items[i], runtimeAddress, name, env,
-                    fixups, loadBase, execStart, execEnd, structFields);
+                    fixups, loadBase, execStart, structFields);
             }
 
             return;
@@ -543,11 +535,11 @@ public static class Compiler
 
         int bytes = type.Kind == ReverseCTypeKind.Pointer ? 4 : type.Size;
         WriteScalar(buffer, ref offset, bytes, ((RInitExpr)init).Value, env,
-            unchecked(runtimeAddress + (uint)offset), fixups, loadBase, execStart, execEnd);
+            unchecked(runtimeAddress + (uint)offset), fixups, loadBase, execStart);
     }
 
     static void WriteScalar(byte[] buffer, ref int offset, int bytes, RExpr valueExpr, LowerEnv env, uint runtimeAddress,
-                            List<uint> fixups, uint loadBase, uint execStart, uint execEnd)
+                            List<uint> fixups, uint loadBase, uint execStart)
     {
         if (!Lowerer.TryEvaluate(valueExpr, env, out long value))
         {
@@ -558,11 +550,13 @@ public static class Compiler
         if (bytes == 4)
         {
             uint word = unchecked((uint)value);
-            if (word >= execStart && word < execEnd)
+            uint slot = unchecked(runtimeAddress - execStart);
+            if (env.RelocationSlots.Contains(slot))
             {
                 // A relocated longword holds target − textBase; its offset counts from TEXT's start
-                // (GEMDOS's rule), so execStart is the base of both.
-                fixups.Add(unchecked(runtimeAddress - execStart));
+                // (GEMDOS's rule), so execStart is the base of both. A longword at no original slot
+                // stays as written.
+                fixups.Add(slot);
                 word = unchecked(word - execStart);
             }
 

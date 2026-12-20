@@ -12,7 +12,15 @@ public sealed class LowerEnv
     public uint Address { get; set; }
     public uint LoadBase { get; set; }
     public uint ImageStart { get; set; }
-    public uint ImageEnd { get; set; }
+
+    /// <summary>
+    /// The original PRG's relocation offsets (counted from TEXT's start, GEMDOS's rule): the longword
+    /// slots the compiler relocates. The value range cannot decide it — a real PRG relocates a pointer
+    /// past the loaded image, and a no-relocation PRG stores an in-image absolute constant — so the
+    /// slot set the manifest carries is the rule.
+    /// </summary>
+    public HashSet<uint> RelocationSlots { get; set; } = [];
+
     public string File { get; set; } = Parser.StatementsFile;
     public int Line { get; set; }
     public Dictionary<string, long> Consts { get; set; } = new();
@@ -26,7 +34,7 @@ public sealed class LowerEnv
         Address = Address,
         LoadBase = LoadBase,
         ImageStart = ImageStart,
-        ImageEnd = ImageEnd,
+        RelocationSlots = new HashSet<uint>(RelocationSlots),
         File = File,
         Line = Line,
         Symbols = Symbols,
@@ -182,7 +190,7 @@ public static class Lowerer
     };
 
     // =========================================================================================
-    // emission (through the S3 encoder; relocation candidates from absolute references)
+    // emission (through the S3 encoder; the manifest's relocation slots are the relocated longwords)
     // =========================================================================================
 
     static void Emit(LowerOutcome outcome, Instruction instruction, LowerEnv env)
@@ -196,14 +204,16 @@ public static class Lowerer
         ushort[] words = result.Words.ToArray();
         foreach ((int wordIndex, uint value) in RelocationSlots(instruction))
         {
-            if (value >= env.ImageStart && value < env.ImageEnd)
+            // The relocation set is the original PRG's own (the manifest carries its offsets from
+            // TEXT's start): a longword at a slot the original relocated is stored as target −
+            // textBase and reported as a fixup; a longword elsewhere is stored as written, even when
+            // its value names an address inside the loaded image.
+            uint fileOffset = unchecked(instruction.Address - env.ImageStart + (uint)(wordIndex * 2));
+            if (env.RelocationSlots.Contains(fileOffset))
             {
-                // The PRG stores target − textBase and the relocation offset counts from TEXT's start
-                // (GEMDOS's rule); env.ImageStart is the TEXT's own first address.
                 uint stored = unchecked(value - env.ImageStart);
                 words[wordIndex] = (ushort)(stored >> 16);
                 words[wordIndex + 1] = (ushort)(stored & 0xFFFF);
-                uint fileOffset = unchecked(instruction.Address - env.ImageStart + (uint)(wordIndex * 2));
                 outcome.Relocations.Add((fileOffset, value));
             }
         }
@@ -1632,9 +1642,9 @@ public static class Lowerer
                 return;
             case "trap":
             {
-                if (args.Length is not (1 or 2))
+                if (args.Length != 1)
                 {
-                    Fail(env, "trap takes a vector and an optional inline selector");
+                    Fail(env, "trap takes a vector (the selector is a pushed word, not a trap argument)");
                 }
 
                 int vector = ConstArgument(args[0], env, name);
@@ -1643,13 +1653,11 @@ public static class Lowerer
                     Fail(env, $"trap vector {vector} is outside 0..15");
                 }
 
-                int? selector = args.Length == 2 ? ConstArgument(args[1], env, name) & 0xFFFF : null;
                 var instruction = new Instruction
                 {
                     Address = address,
                     Family = M68000.Family.Trap,
                     TrapVector = vector,
-                    InlineSelector = selector,
                     Operands = ImmutableArray<Operand>.Empty
                 };
                 Emit(outcome, instruction, env);

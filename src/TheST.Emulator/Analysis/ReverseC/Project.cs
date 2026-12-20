@@ -8,11 +8,11 @@ namespace TheST.Emulator.Analysis.ReverseC;
 
 /// <summary>
 /// The project manifest: the original PRG's load base, its header fields (magic, tsize, dsize, bsize,
-/// ssize, reserved, flags, absflag), the entry (base + 28), the original relocation set (file offsets)
-/// and the original bytes the gate compares against: header, TEXT, DATA, symbols and relocation stream.
-/// The compiler copies the base and header fields into the rebuilt PRG and derives the relocation
-/// stream from the declarations' absolute references; the original bytes let the gate name the first
-/// differing statement, its address, its source line and the expected and actual words.
+/// ssize, reserved, flags, absflag), the entry (base + 28), the original relocation set (offsets from
+/// TEXT's start) and the original bytes the gate compares against: header, TEXT, DATA, symbols and
+/// relocation stream. The compiler copies the base and header fields into the rebuilt PRG and
+/// relocates the longwords at the relocation set's slots; the original bytes let the gate name the
+/// first differing statement, its address, its source line and the expected and actual words.
 /// </summary>
 public sealed record Manifest(
     uint LoadBase,

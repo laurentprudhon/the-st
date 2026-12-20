@@ -95,7 +95,7 @@ public static class InstructionReader
         int condition = (opcode >> 8) & 0xF;
         uint address = reader.Address;
 
-        Instruction Make(ImmutableArray<Operand> operands, string text, int? inline = null,
+        Instruction Make(ImmutableArray<Operand> operands, string text,
                          bool branchWord = false, uint? target = null, int? trap = null,
                          int cond = 0, ushort mask = 0, int? useSize = null, int? trapVector = null,
                          bool movemToRegs = false) =>
@@ -109,7 +109,6 @@ public static class InstructionReader
                 Text = text,
                 Condition = cond,
                 TrapVector = trapVector ?? 0,
-                InlineSelector = inline,
                 BranchWord = branchWord,
                 Target = target,
                 RegisterMask = mask,
@@ -595,20 +594,12 @@ public static class InstructionReader
 
             case M68000.Family.Trap:
             {
+                // The selector is on the stack, never inline: TOS and EmuTOS both pop it there
+                // (EmuTOS bios/vectors.S biosxbios: move.w (sp)+,d0 after the exception frame) and the
+                // EmuTOS bindings push it (include/{bdos,bios,xbios}bind.h move.w %op,-(sp)). The word
+                // after the trap opcode is the next instruction, at a block start as anywhere else.
                 int trap = opcode & 0xF;
-                int? inline = null;
-                string text;
-                if (trap is 13 or 14 && !PushesWordSelector(previous) && reader.HasNextWord)
-                {
-                    inline = reader.NextWord();
-                    text = $"trap #{trap} ${inline.Value.ToString("X4", CultureInfo.InvariantCulture)}";
-                }
-                else
-                {
-                    text = $"trap #{trap}";
-                }
-
-                return Make(ImmutableArray<Operand>.Empty, text, inline: inline, trapVector: trap);
+                return Make(ImmutableArray<Operand>.Empty, $"trap #{trap}", trapVector: trap);
             }
 
             case M68000.Family.Stop:
