@@ -584,8 +584,9 @@ variant its intrinsic names). The structure the agent reads is the structure the
   from the operand sizes; struct layouts are proposals (`Assets`/`Structs` proposal tool reads the
   access patterns' offsets and sizes), the agent adopts and names them. Each statement's comment
   carries the instruction's #442 annotations (trap contract, hardware value decode, subscription
-  sentence) so a site no sugar matches still reads its semantics. With `emitSugars: true` (default
-  off) the decompiler tries the catalogue sugars too and emits one only when lowering the candidate
+  sentence) so a site no sugar matches still reads its semantics. Sugars are emitted by default
+  (owner's ruling, 2026-12-20 — `emitSugars: false`, or the CLI's `--no-sugars` on `decompile` and
+  `init`, disables them); the decompiler emits a catalogue sugar only when lowering the candidate
   through the same compiler reproduces the consumed instructions word for word.
 - **Compiler (C → bytes).** Two passes: layout (every `@` placed declaration at its address, functions
   at their addresses, labels at their offsets) and lowering (each statement to its instruction bytes;
@@ -646,7 +647,7 @@ stable for an agent to script (S3–S6):
 | `prg <file>` | header fields, segment sizes, the relocation table, DRI symbols, the PRG verdict (packed or not) |
 | `disasm <prg\|bin>` | the annotated listing (text, or JSON rows for the agent) |
 | `cfg <prg\|bin>` | functions, blocks, edges, the recovered entry points |
-| `decompile <prg>` | the C project (statements + declarations + manifest) |
+| `decompile <prg> [--no-sugars]` | the C project (statements + declarations + manifest); sugars on by default, `--no-sugars` keeps them raw |
 | `compile --verify <project>` | the bytes rebuilt, the round-trip verdict, the first mismatch |
 | `run <image>` | boot (or run to an instant) with a condition; the phase map from the sector ledger; dumps at breakpoints |
 | `assets`, `keys` | decoded assets; the input map |
@@ -805,13 +806,16 @@ excluding BSS — were fixed on the branch). What stays raw: AES/VDI blocks, pac
 calls, and any push shape the fixed lowering does not name (a register materialised between pushes, a
 selector not last, a non-contiguous sequence).
 
-`unknown` Whether the sugar classes — TOS calls and machine idioms (chip register writes, vector
-subscribes) — are emitted by the decompiler by default (#443, S8): #429's ruling is no sugars from the
-decompiler. The landed default is `emitSugars: false` (tier 3 = 0, raw statements annotated); the switch
-is one argument. The census numbers for his call: the 33-binary sweep with emission on reports tier 1
-35 734, tier 2 37 358, tier 3 1 742 of 74 834 instructions (388 OS-call statements, 63 idioms);
-`check-reversec`'s fixture reports tier 3 = 64 of 70 (35 sugar statements, 8 OS calls / 27 idioms). The
-programs that poke `$FFxxxx` addresses directly are the second half of the library, not an afterthought.
+`settled` Whether the sugar classes — TOS calls and machine idioms (chip register writes, vector
+subscribes) — are emitted by the decompiler by default (#443, S8; owner's ruling 2026-12-20): **yes** —
+"sugars are the decompiler default, but they can be disabled via a parameter". `Decompiler.Decompile(bytes,
+base)` and `RoundTrip.Verify(bytes, base)` default `emitSugars: true`; `emitSugars: false`, or the CLI's
+`--no-sugars` on `decompile` and `init`, keeps the raw statements (tier 3 = 0, annotated). #429's earlier
+ruling (no sugars from the decompiler) is superseded. Census at the ruling (commit `8628e425`): the
+33-binary sweep reports tier 1 35 734, tier 2 37 358, tier 3 1 742 of 74 834 instructions (388 OS-call
+statements, 63 idioms); `check-reversec`'s fixture reports tier 3 = 64 of 70 (35 sugar statements, 8 OS
+calls / 27 idioms). The programs that poke `$FFxxxx` addresses directly are the second half of the
+library, not an afterthought.
 
 `unknown` The code/data split of a real ROM at scale (#447, S9): how the S4 decompiler's CFG coverage
 classifies EmuTOS's 256 KB image (unknown bytes listed, not hidden), the project's size and compile time,
