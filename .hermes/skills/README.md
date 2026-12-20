@@ -11,6 +11,7 @@ gate, the register's rules, the push protocol for a remote another session also 
 | `the-st-68000-core/` | any work on `src/TheST.Machine/Cpu/`, the MAME/CLK corpus, or the comments pass — the gate, the measured rules, the pitfalls |
 | `the-st-perf-measurement/` | measuring frame time and the `G8` row — the harness, the instruments, and what a figure is allowed to mean |
 | `the-st-research-studies/` | writing or correcting a study under `research/`, running a chip's closing audit, or landing a study's corrections in `design/` |
+| `the-st-disk-analysis/` | reverse-engineering an ST disk image offline with `analysis-cli` (`run`, `session`, `init`, `decompile`, `compile --verify`, `assets`, `keys`) — the process, the reversible-C grammar, the evidence rule for names, the pitfalls |
 
 ## The rule for adding one
 

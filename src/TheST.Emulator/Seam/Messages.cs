@@ -224,6 +224,13 @@ public static class SeamCodec
                 case SeamType.ProjectionAnswer:
                     writer.WriteNumber("id", message.Id);
                     writer.WriteString("kind", message.Kind);
+                    // A projection that takes an argument (debug-mem's window) carries it; a request
+                    // without one encodes exactly as before (#431).
+                    if (message.Type == SeamType.Projection && message.Argument is { } projectionArgument)
+                    {
+                        writer.WriteString("arg", projectionArgument);
+                    }
+
                     if (message.Type == SeamType.ProjectionAnswer)
                     {
                         if (message.Error is { } refusal)
@@ -378,7 +385,8 @@ public static class SeamCodec
                 Acted: Int(root, "acted"),
                 Ignored: Int(root, "ignored")),
 
-            SeamType.Projection => new SeamText(type, Id: Int(root, "id"), Kind: Text(root, "kind")),
+            SeamType.Projection => new SeamText(
+                type, Id: Int(root, "id"), Kind: Text(root, "kind"), Argument: Text(root, "arg")),
 
             SeamType.ProjectionAnswer => new SeamText(
                 type,

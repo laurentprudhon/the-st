@@ -51,7 +51,7 @@ public sealed record MachineIdentity(string Emulator, string Model, string Image
 /// asked at an instant (`FrameSnapshot`, `MachineTime`) and answers from that instant — calling it twice
 /// answers twice the same, and an answer never depends on how often it is called.</para>
 /// </summary>
-public sealed class ProjectionSource
+public sealed partial class ProjectionSource
 {
     readonly MachineHost _host;
 
@@ -106,25 +106,74 @@ public sealed class ProjectionSource
     public ScreenWindow Window => ScreenGeometry.For(
         _host.Raster, _host.Monitor, AvailableWidth, AvailableHeight);
 
-    /// <summary>The kinds this seam answers, in the order the page asks for them.</summary>
+    /// <summary>
+    /// The kinds this seam answers, in the order the page asks for them: the page's seven and the
+    /// debugger's five (`design/analysis-toolchain.md` §8, the projections in <c>Seam/DebugProjections.cs</c>).
+    /// </summary>
     public static ImmutableArray<string> Kinds { get; } =
-        ["screen-geometry", "machine-identity", "status", "drive-views", "keyboard-table", "store", "images"];
+    [
+        "screen-geometry", "machine-identity", "status", "drive-views", "keyboard-table", "store", "images",
+        "debug-state", "debug-cpu", "debug-mem", "debug-disk", "debug-input"
+    ];
 
     /// <summary>
     /// The projection's JSON, or <see langword="null"/> when the kind is not one this seam knows — the
-    /// caller answers an error naming the kind.
+    /// caller answers an error naming the kind. A kind that takes an argument (<c>debug-mem</c>'s window)
+    /// is asked through <see cref="TryAnswer"/>.
     /// </summary>
-    public string? Answer(string kind) => kind switch
+    public string? Answer(string kind) => TryAnswer(kind, null, out string? value, out _) ? value : null;
+
+    /// <summary>
+    /// One projection by kind and optional argument: answers whether the kind exists, its JSON, and the
+    /// reason it refused (<c>design/analysis-toolchain.md</c> §8). A malformed argument is a named error,
+    /// never a null shape.
+    /// </summary>
+    public bool TryAnswer(string kind, string? argument, out string? value, out string? error)
     {
-        "screen-geometry" => ScreenGeometryJson(),
-        "machine-identity" => IdentityJson(),
-        "status" => StatusJson(),
-        "drive-views" => DriveViewsJson(),
-        "keyboard-table" => KeyboardJson(),
-        "store" => StoreJson(),
-        "images" => ImagesJson(),
-        _ => null
-    };
+        error = null;
+        value = null;
+        switch (kind)
+        {
+            case "screen-geometry":
+                value = ScreenGeometryJson();
+                return true;
+            case "machine-identity":
+                value = IdentityJson();
+                return true;
+            case "status":
+                value = StatusJson();
+                return true;
+            case "drive-views":
+                value = DriveViewsJson();
+                return true;
+            case "keyboard-table":
+                value = KeyboardJson();
+                return true;
+            case "store":
+                value = StoreJson();
+                return true;
+            case "images":
+                value = ImagesJson();
+                return true;
+            case "debug-state":
+                value = DebugStateJson();
+                return true;
+            case "debug-cpu":
+                value = DebugCpuJson();
+                return true;
+            case "debug-mem":
+                return TryDebugMemJson(argument, out value, out error);
+            case "debug-disk":
+                value = DebugDiskJson();
+                return true;
+            case "debug-input":
+                value = DebugInputJson();
+                return true;
+            default:
+                error = $"'{kind}' is not a projection this seam answers";
+                return false;
+        }
+    }
 
     /// <summary>§5 as JSON: the crop, the window, the repeat, the zoom and the space they were chosen in.</summary>
     public string ScreenGeometryJson()

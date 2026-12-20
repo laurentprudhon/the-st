@@ -34,8 +34,8 @@ internal static class ReverseCChecks
     const int DataSize = 20;
     const int SymbolSize = 28;
 
-    static readonly int[] ExpectedFixups = [66, 96, 114, 394, 408];
-    static readonly byte[] ExpectedRelocationStream = [0x00, 0x00, 0x00, 0x42, 0x1E, 0x12, 0x01, 0x1A, 0x0E, 0x00];
+    static readonly int[] ExpectedFixups = [38, 68, 86, 366, 380];
+    static readonly byte[] ExpectedRelocationStream = [0x00, 0x00, 0x00, 0x26, 0x1E, 0x12, 0x01, 0x1A, 0x0E, 0x00];
 
     static int _failures;
 
@@ -191,17 +191,17 @@ internal static class ReverseCChecks
                 "run2" => AddressOf(370),
                 _ => throw new InvalidOperationException("unknown fixture target")
             };
-            uint stored = unchecked(targetAddress - Base);
+            uint stored = unchecked(targetAddress - execStart);
             int at = wordIndex * 2;
             textBytes[at] = (byte)(stored >> 24);
             textBytes[at + 1] = (byte)(stored >> 16);
             textBytes[at + 2] = (byte)(stored >> 8);
             textBytes[at + 3] = (byte)stored;
-            producedFixups.Add(PrgFile.HeaderLength + at);
+            producedFixups.Add(at);
         }
 
-        // The DATA pointer at data offset 4 is the fifth fixup (file offset 28 + tsize + 4 = 408).
-        producedFixups.Add(PrgFile.HeaderLength + TextSize + 4);
+        // The DATA pointer at data offset 4 is the fifth fixup (text offset tsize + 4 = 380).
+        producedFixups.Add(TextSize + 4);
 
         if (!producedFixups.SequenceEqual(ExpectedFixups))
         {
@@ -211,7 +211,7 @@ internal static class ReverseCChecks
         // DATA: FFFF ABCD, a relocated pointer to the leaf, eight raw bytes, a plain constant.
         var data = new List<byte>();
         data.AddRange([0xFF, 0xFF, 0xAB, 0xCD]);
-        data.AddRange([0x00, 0x00, 0x00, 0x8C]); // 0x0001008C - base
+        data.AddRange([0x00, 0x00, 0x00, 0x70]); // 0x0001008C - textBase
         data.AddRange([0x11, 0x22, 0x33, 0x44, 0x55, 0x66, 0x77, 0x88]);
         data.AddRange([0xDE, 0xAD, 0xBE, 0xEF]);
         if (data.Count != DataSize)
@@ -772,6 +772,109 @@ internal static class ReverseCChecks
             bool envelope = outExit == 0 && root.GetProperty("ok").GetBoolean() && root.GetProperty("outBytes").GetInt32() > 1000;
             Check(envelope && File.Exists(outPath) && File.ReadAllText(outPath).TrimEnd('\n') == first,
                 "CLI decompile --out: the payload file equals the stdout payload and the envelope is the small one");
+        }
+
+        // ---- init: the decompiled project's shape (§7.3) and verify over the directory -------------
+        string projectDir = Path.Combine(directory, "project");
+        string init = RunCli($"init {projectDir} --prg {fixturePath} --base 0x00010000", out int initExit);
+        bool shape = File.Exists(Path.Combine(projectDir, "decl", "machine.h")) &&
+                     File.Exists(Path.Combine(projectDir, "decl", "declarations.c")) &&
+                     File.Exists(Path.Combine(projectDir, "src", "statements.c")) &&
+                     File.Exists(Path.Combine(projectDir, "project.json")) &&
+                     File.Exists(Path.Combine(projectDir, "verify")) &&
+                     File.Exists(Path.Combine(projectDir, "skills", "the-st-disk-analysis", "SKILL.md")) &&
+                     File.Exists(Path.Combine(projectDir, "skills", "the-st-disk-analysis", "references", "pitfalls.md")) &&
+                     Directory.Exists(Path.Combine(projectDir, "assets")) &&
+                     Directory.Exists(Path.Combine(projectDir, "analysis")) &&
+                     Directory.Exists(Path.Combine(projectDir, "disks"));
+        using (JsonDocument document = JsonDocument.Parse(init))
+        {
+            JsonElement root = document.RootElement;
+            Check(initExit == 0 && root.GetProperty("ok").GetBoolean() &&
+                  root.GetProperty("verify").GetProperty("equal").GetBoolean() && shape,
+                "CLI init: the decompiled project's shape (disks, decl, src, assets, analysis, skills, project.json, verify) and verify equal",
+                root.GetProperty("verify").GetRawText());
+            Check(!init.Contains(projectDir, StringComparison.Ordinal) && !init.Contains("/tmp", StringComparison.Ordinal),
+                "CLI init payload: no absolute host path");
+        }
+
+        string dirVerify = RunCli($"compile --verify {projectDir}", out int dirVerifyExit);
+        using (JsonDocument document = JsonDocument.Parse(dirVerify))
+        {
+            Check(dirVerifyExit == 0 && document.RootElement.GetProperty("equal").GetBoolean(),
+                "CLI compile --verify over the init directory reads decl/declarations.c and src/statements.c and equals",
+                document.RootElement.GetProperty("equal").ToString());
+        }
+
+        string initAgain = RunCli($"init {projectDir} --prg {fixturePath} --base 0x00010000", out int initAgainExit);
+        Check(initAgainExit == 1 && initAgain.Contains("already holds a project", StringComparison.Ordinal),
+            "CLI init refuses a directory that already holds a project",
+            initAgain);
+
+        // ---- session: the store's shape, the evidence lint (design §5.6) and the merge -------------
+        string diskPath = Path.Combine(directory, "disk.st");
+        File.WriteAllBytes(diskPath, new byte[80 * 2 * 9 * 512]);
+        string store = Path.Combine(directory, "store");
+        string shown = RunCli($"session {diskPath} --store {store}", out int shownExit);
+        string imageId;
+        using (JsonDocument document = JsonDocument.Parse(shown))
+        {
+            JsonElement root = document.RootElement;
+            imageId = root.GetProperty("image").GetProperty("id").GetString() ?? "";
+            Check(shownExit == 0 && root.GetProperty("ok").GetBoolean() &&
+                  root.GetProperty("action").GetString() == "show" &&
+                  !root.GetProperty("present").GetBoolean() && imageId.Length == 16,
+                "CLI session show: an empty store answers present false and the image's content id (16 hex digits)",
+                imageId);
+        }
+
+        string analyses = Path.Combine(store, "analyses");
+        Directory.CreateDirectory(analyses);
+        string documentPath = Path.Combine(analyses, imageId + ".json");
+        File.WriteAllText(documentPath,
+            "{\"schema\":\"the-st/analysis/1\",\"image\":{\"id\":\"" + imageId + "\",\"sha256\":\"x\",\"format\":\"st\"}," +
+            "\"names\":[{\"address\":\"00010000\",\"name\":\"entry_fn\",\"kind\":\"function\",\"evidence\":\"called from base page at 0x00010000\"}," +
+            "{\"address\":\"00010040\",\"name\":\"mystery\",\"kind\":\"data\",\"evidence\":\"\"}]," +
+            "\"comments\":[],\"labels\":[],\"findings\":[],\"notes\":[],\"phases\":[]}\n");
+        string lintFlagged = RunCli($"session {diskPath} --store {store} --lint", out int lintFlaggedExit);
+        using (JsonDocument document = JsonDocument.Parse(lintFlagged))
+        {
+            JsonElement root = document.RootElement;
+            JsonElement flagged = root.GetProperty("flagged");
+            Check(lintFlaggedExit == 1 && !root.GetProperty("clean").GetBoolean() &&
+                  root.GetProperty("names").GetInt32() == 2 && root.GetProperty("accepted").GetInt32() == 1 &&
+                  flagged.GetArrayLength() == 1 && flagged[0].GetProperty("name").GetString() == "mystery" &&
+                  flagged[0].GetProperty("reason").GetString()!.Contains("no evidence", StringComparison.Ordinal),
+                "CLI session --lint: a name with no evidence is flagged by name with its reason and exits 1",
+                flagged[0].ToString());
+        }
+
+        File.WriteAllText(documentPath,
+            "{\"schema\":\"the-st/analysis/1\",\"image\":{\"id\":\"" + imageId + "\",\"sha256\":\"x\",\"format\":\"st\"}," +
+            "\"names\":[{\"address\":\"00010000\",\"name\":\"entry_fn\",\"kind\":\"function\",\"evidence\":\"called from base page at 0x00010000\"}]," +
+            "\"comments\":[],\"labels\":[],\"findings\":[],\"notes\":[],\"phases\":[]}\n");
+        string lintClean = RunCli($"session {diskPath} --store {store} --lint", out int lintCleanExit);
+        Check(lintCleanExit == 0 && lintClean.Contains("\"clean\":true", StringComparison.Ordinal),
+            "CLI session --lint: the evidence-bearing name is accepted and the lint exits 0",
+            lintClean);
+
+        string otherPath = Path.Combine(directory, "other.json");
+        File.WriteAllText(otherPath,
+            "{\"schema\":\"the-st/analysis/1\",\"image\":{\"id\":\"" + imageId + "\",\"sha256\":\"x\",\"format\":\"st\"}," +
+            "\"names\":[{\"address\":\"00010008\",\"name\":\"loop_head\",\"kind\":\"label\",\"evidence\":\"branch target of 0x00010000\"}," +
+            "{\"address\":\"00010000\",\"name\":\"other_name\",\"kind\":\"function\",\"evidence\":\"proposed elsewhere\"}]," +
+            "\"comments\":[],\"labels\":[],\"findings\":[],\"notes\":[],\"phases\":[]}\n");
+        string merged = RunCli($"session {diskPath} --store {store} --merge {otherPath}", out int mergeExit);
+        using (JsonDocument document = JsonDocument.Parse(merged))
+        {
+            JsonElement root = document.RootElement;
+            Check(mergeExit == 0 && root.GetProperty("ok").GetBoolean() &&
+                  root.GetProperty("added").GetInt32() == 1 && root.GetProperty("conflicts").GetInt32() == 1 &&
+                  root.GetProperty("names").GetInt32() == 2 &&
+                  root.GetProperty("conflicting")[0].GetProperty("existing").GetString() == "entry_fn" &&
+                  root.GetProperty("conflicting")[0].GetProperty("proposed").GetString() == "other_name",
+                "CLI session --merge: a new name is added, a same-address different name is a conflict, the existing name kept",
+                merged);
         }
 
         try

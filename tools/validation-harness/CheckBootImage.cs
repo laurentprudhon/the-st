@@ -157,8 +157,10 @@ internal static class BootImageChecks
         var projections = new ProjectionSource(host, new MachineIdentity("the-st 0.1", "1040 STE", Path.GetFileName(image)));
         var commands = new CommandSet(host, projections, rom, null, catalogue);
 
-        Check(CommandSet.Names.Contains("boot-image") && CommandSet.Names.Length == 13,
-            "the seam's own command list carries `boot-image`, beside the tube",
+        // #431: the thirteen of the host layer plus the debugger's five (§8 of the toolchain design).
+        Check(CommandSet.Names.Contains("boot-image") && CommandSet.Names.Contains("debug-break") &&
+              CommandSet.Names.Length == 18,
+            "the seam's own command list carries `boot-image`, beside the tube, and the five debug verbs",
             $"{CommandSet.Names.Length} names: {string.Join(", ", CommandSet.Names)}");
 
         CommandResult unknown = commands.Run("boot-image", "cpm");

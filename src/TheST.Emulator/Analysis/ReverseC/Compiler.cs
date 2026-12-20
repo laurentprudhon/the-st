@@ -560,8 +560,10 @@ public static class Compiler
             uint word = unchecked((uint)value);
             if (word >= execStart && word < execEnd)
             {
-                fixups.Add(unchecked(runtimeAddress - loadBase));
-                word = unchecked(word - loadBase);
+                // A relocated longword holds target − textBase; its offset counts from TEXT's start
+                // (GEMDOS's rule), so execStart is the base of both.
+                fixups.Add(unchecked(runtimeAddress - execStart));
+                word = unchecked(word - execStart);
             }
 
             buffer[offset] = (byte)(word >> 24);

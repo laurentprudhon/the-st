@@ -16,6 +16,42 @@ public static class InstructionReader
         "t", "f", "hi", "ls", "cc", "cs", "ne", "eq", "vc", "vs", "pl", "mi", "ge", "lt", "gt", "le"
     ];
 
+    /// <summary>
+    /// Whether the instruction's own canonical encoding — the words <see cref="InstructionEncoder.Encode"/>
+    /// produces from its family, size and operands — is byte for byte the image's words at its address.
+    /// A decoded form whose canonical re-encoding differs (an ignored high byte in a byte immediate, a
+    /// "don't care" field carrying something else) is not code for a reversible listing: the bytes are data.
+    /// </summary>
+    public static bool EncodesExactly(Instruction instruction, byte[] image, uint baseAddress)
+    {
+        ArgumentNullException.ThrowIfNull(instruction);
+        ArgumentNullException.ThrowIfNull(image);
+        EncodeResult encoded = InstructionEncoder.Encode(instruction);
+        if (!encoded.Encoded)
+        {
+            return false;
+        }
+
+        long offset = (long)instruction.Address - baseAddress;
+        if (offset < 0 || offset + instruction.Length > image.Length ||
+            encoded.Words.Length * 2 != instruction.Length)
+        {
+            return false;
+        }
+
+        int at = (int)offset;
+        for (int index = 0; index < encoded.Words.Length; index++)
+        {
+            ushort word = (ushort)((image[at + (index * 2)] << 8) | image[at + (index * 2) + 1]);
+            if (word != encoded.Words[index])
+            {
+                return false;
+            }
+        }
+
+        return true;
+    }
+
     public static Instruction? Read(byte[] image, uint baseAddress, uint address, Instruction? previous = null)
     {
         ArgumentNullException.ThrowIfNull(image);

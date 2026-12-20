@@ -22,7 +22,7 @@ public static partial class Cli
 
         if (args.Length == 0)
         {
-            return Error(stdout, "no verb given; expected survey, files, extract, prg, disasm, cfg, decompile, compile, assets or keys", "args");
+            return Error(stdout, "no verb given; expected survey, files, extract, prg, disasm, cfg, decompile, compile, assets, keys, run, session or init", "args");
         }
 
         string verb = args[0];
@@ -56,11 +56,20 @@ public static partial class Cli
                 "compile" => CompileVerb(arguments),
                 "assets" => AssetsVerb(arguments),
                 "keys" => KeysVerb(arguments),
+                "run" => RunVerb(arguments),
+                "session" => SessionVerb(arguments),
+                "init" => InitVerb(arguments),
                 _ => throw new ArgumentException($"unknown verb '{verb}'")
             };
 
             int exitCode = 0;
-            if (verb == "compile" && json.ToString().Contains("\"equal\":false", StringComparison.Ordinal))
+            if (verb == "compile" && (json.ToString().Contains("\"equal\":false", StringComparison.Ordinal) ||
+                                      json.ToString().Contains("\"ok\":false", StringComparison.Ordinal)))
+            {
+                // A round-trip diff and a compile refusal are both a failed verify: exit 1.
+                exitCode = 1;
+            }
+            else if (verb == "session" && json.ToString().Contains("\"clean\":false", StringComparison.Ordinal))
             {
                 exitCode = 1;
             }
@@ -820,13 +829,15 @@ public static partial class Cli
         var seeds = new List<uint>();
         foreach (uint fixup in relocated.Fixups)
         {
-            if ((long)fixup + 4 > relocated.Bytes.Length)
+            long at = (long)fixup + PrgFile.HeaderLength;
+            if (at + 4 > relocated.Bytes.Length)
             {
                 continue;
             }
 
-            uint value = ((uint)relocated.Bytes[fixup] << 24) | ((uint)relocated.Bytes[fixup + 1] << 16) |
-                         ((uint)relocated.Bytes[fixup + 2] << 8) | relocated.Bytes[fixup + 3];
+            int index = (int)at;
+            uint value = ((uint)relocated.Bytes[index] << 24) | ((uint)relocated.Bytes[index + 1] << 16) |
+                         ((uint)relocated.Bytes[index + 2] << 8) | relocated.Bytes[index + 3];
             if (value >= codeStart && value + 2 <= codeEnd && ((value - loadBase) % 2) == 0)
             {
                 seeds.Add(value);

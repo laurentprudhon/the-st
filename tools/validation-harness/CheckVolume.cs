@@ -340,11 +340,13 @@ internal static class VolumeChecks
         Console.WriteLine();
         Console.WriteLine("7. program — relocations and the 1-byte rule");
 
-        uint[] expectedFixups = [36, 40, 552];
+        // The offsets count from the start of TEXT (GEMDOS's rule): text offset 8 is the cmpi.l
+        // immediate at file offset 36; 12 the long after it; 524 the long at file offset 552.
+        uint[] expectedFixups = [8, 12, 524];
         Check(prg.Fixups.SequenceEqual(expectedFixups),
-            "the relocation stream's fixups are the independent literal list [36, 40, 552]",
+            "the relocation stream's fixups are the independent literal list [8, 12, 524]",
             string.Join(", ", prg.Fixups));
-        Check(prg.Fixups.All(fixup => fixup != 294) &&
+        Check(prg.Fixups.All(fixup => fixup != 266) &&
               prg.Fixups.Zip(prg.Fixups.Skip(1)).All(pair => pair.Second - pair.First != 254),
             "no fixup sits 254 bytes after the previous one (the 1-byte rule invents none)");
         Check(prg.Errors.IsDefaultOrEmpty, "the main relocation stream terminates cleanly with no error");
@@ -353,18 +355,22 @@ internal static class VolumeChecks
         uint LongAt(int offset) =>
             ((uint)relocated.Bytes[offset] << 24) | ((uint)relocated.Bytes[offset + 1] << 16) |
             ((uint)relocated.Bytes[offset + 2] << 8) | relocated.Bytes[offset + 3];
-        Check(LongAt(36) == 0x00087832 && LongAt(40) == 0x00080010 && LongAt(552) == 0x00080020,
-            "ApplyRelocations($080000) adds the base to the exact relocated longwords",
+        // loadBase is the PRG's first byte; TEXT starts at loadBase + 28 = $08001C, so each stored
+        // longword (target − textBase) gains $08001C at HeaderLength + offset.
+        Check(LongAt(36) == 0x0008784E && LongAt(40) == 0x0008002C && LongAt(552) == 0x0008003C,
+            "ApplyRelocations($080000) adds the TEXT's address ($08001C) at HeaderLength + offset",
             $"${LongAt(36):X8}, ${LongAt(40):X8}, ${LongAt(552):X8}");
         Check(relocated.Fixups.SequenceEqual(expectedFixups),
             "ApplyRelocations returns the same fixup list");
 
-        PrgRelocatedImage study = prg.ApplyRelocations(0x00010000);
+        // The study's example: a cmpi.l #$00007832,d0 in the file is #$00017832 once TEXT loads at
+        // $10000 — loadBase $0FFE4 is the PRG's first byte, 28 below the TEXT's address ($10000).
+        PrgRelocatedImage study = prg.ApplyRelocations(0x0000FFE4);
         uint immediate = ((uint)study.Bytes[36] << 24) | ((uint)study.Bytes[37] << 16) |
                          ((uint)study.Bytes[38] << 8) | study.Bytes[39];
         Check(immediate == 0x00017832 &&
               study.Bytes[34] == 0x0C && study.Bytes[35] == 0x80,
-            "the cmpi.l immediate at file offset 36 reads $00017832 at base $10000 (the study's example)",
+            "the cmpi.l immediate at file offset 36 reads $00017832 with TEXT at $10000 (the study's example)",
             $"${immediate:X8}");
 
         // ---- verdicts and failures -------------------------------------------------------
@@ -562,7 +568,7 @@ internal static class VolumeChecks
         return disk;
     }
 
-    static byte[] BuildPrg() => BuildPrgWithStream([0, 0, 0, 36, 4, 1, 1, 4, 0]);
+    static byte[] BuildPrg() => BuildPrgWithStream([0, 0, 0, 8, 4, 1, 1, 4, 0]);
 
     static byte[] BuildPrgWithStream(byte[] stream)
     {

@@ -90,13 +90,17 @@ public static class ControlFlow
         var seeds = new List<uint>();
         foreach (uint fixup in relocated.Fixups)
         {
-            if ((long)fixup + 4 > relocated.Bytes.Length)
+            // A relocation offset counts from the start of TEXT (GEMDOS's rule); the longword sits at
+            // HeaderLength + offset in the image.
+            long at = (long)fixup + PrgFile.HeaderLength;
+            if (at + 4 > relocated.Bytes.Length)
             {
                 continue;
             }
 
-            uint value = ((uint)relocated.Bytes[fixup] << 24) | ((uint)relocated.Bytes[fixup + 1] << 16) |
-                         ((uint)relocated.Bytes[fixup + 2] << 8) | relocated.Bytes[fixup + 3];
+            int index = (int)at;
+            uint value = ((uint)relocated.Bytes[index] << 24) | ((uint)relocated.Bytes[index + 1] << 16) |
+                         ((uint)relocated.Bytes[index + 2] << 8) | relocated.Bytes[index + 3];
             if (value >= codeStart && value + 2 <= codeEnd && ((value - loadBase) % 2) == 0)
             {
                 seeds.Add(value);
@@ -156,8 +160,11 @@ public static class ControlFlow
 
             Instruction? previous = hint;
             Instruction? instruction = InstructionReader.Read(image, baseAddress, address, previous);
-            if (instruction is null || instruction.Family == M68000.Family.Illegal)
+            if (instruction is null || instruction.Family == M68000.Family.Illegal ||
+                !InstructionReader.EncodesExactly(instruction, image, baseAddress))
             {
+                // Not a decodable instruction, or a decode whose canonical encoding is not the file's
+                // words: the bytes are data, and a straight-line walk stops here.
                 decoded[address] = null;
                 continue;
             }

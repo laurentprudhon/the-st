@@ -230,13 +230,14 @@ public sealed class PrgFile
             return ImmutableArray<uint>.Empty;
         }
 
-        uint usableEnd = (uint)(HeaderLength + header.Tsize + header.Dsize);
-        bool RangeOk(uint offset) => offset >= HeaderLength && offset + 4 <= usableEnd;
+        // The offsets count from the start of TEXT (GEMDOS's rule): valid from 0 up to TEXT+DATA.
+        uint usableEnd = (uint)(header.Tsize + header.Dsize);
+        bool RangeOk(uint offset) => offset + 4 <= usableEnd;
 
         if (!RangeOk(first))
         {
             errors.Add(new PrgError("OutOfRange",
-                $"fixup offset ${first:X6} is outside TEXT+DATA ($001C..${usableEnd:X6})"));
+                $"fixup offset ${first:X6} is outside TEXT+DATA ($000000..${usableEnd:X6})"));
             return ImmutableArray<uint>.Empty;
         }
 
@@ -271,7 +272,7 @@ public sealed class PrgFile
             if (!RangeOk(cursor))
             {
                 errors.Add(new PrgError("OutOfRange",
-                    $"fixup offset ${cursor:X6} is outside TEXT+DATA ($001C..${usableEnd:X6})"));
+                    $"fixup offset ${cursor:X6} is outside TEXT+DATA ($000000..${usableEnd:X6})"));
                 return fixups.ToImmutable();
             }
 
@@ -287,25 +288,36 @@ public sealed class PrgFile
         return fixups.ToImmutable();
     }
 
-    /// <summary>Add <paramref name="loadBase"/> to each big-endian longword at a file offset.</summary>
+    /// <summary>
+    /// <para><b>A relocation offset counts from the start of TEXT</b> (GEMDOS's own rule: the loader adds
+    /// the TEXT's load address to the longword at <c>text + offset</c>), so the longword sits at
+    /// <c>HeaderLength + offset</c> in the file and holds <c>target − textBase</c> before the load.</para>
+    ///
+    /// <para><paramref name="loadBase"/> is the address of the PRG's first byte (the magic): the TEXT
+    /// starts at <c>loadBase + 28</c>, which is <see cref="EntryAddress"/>. The applied value is
+    /// <c>stored + textBase</c>, i.e. the address the longword names once the program is loaded.</para>
+    /// </summary>
     public PrgRelocatedImage ApplyRelocations(uint loadBase, byte[]? image = null)
     {
         byte[] source = image ?? _bytes;
         byte[] relocated = (byte[])source.Clone();
+        uint textBase = unchecked(loadBase + HeaderLength);
         foreach (uint offset in Fixups)
         {
-            if ((long)offset + 4 > relocated.Length)
+            long at = (long)offset + HeaderLength;
+            if (at + 4 > relocated.Length)
             {
                 continue;
             }
 
-            uint value = ((uint)relocated[offset] << 24) | ((uint)relocated[offset + 1] << 16) |
-                         ((uint)relocated[offset + 2] << 8) | relocated[offset + 3];
-            uint moved = unchecked(value + loadBase);
-            relocated[offset] = (byte)(moved >> 24);
-            relocated[offset + 1] = (byte)(moved >> 16);
-            relocated[offset + 2] = (byte)(moved >> 8);
-            relocated[offset + 3] = (byte)moved;
+            int index = (int)at;
+            uint value = ((uint)relocated[index] << 24) | ((uint)relocated[index + 1] << 16) |
+                         ((uint)relocated[index + 2] << 8) | relocated[index + 3];
+            uint moved = unchecked(value + textBase);
+            relocated[index] = (byte)(moved >> 24);
+            relocated[index + 1] = (byte)(moved >> 16);
+            relocated[index + 2] = (byte)(moved >> 8);
+            relocated[index + 3] = (byte)moved;
         }
 
         return new PrgRelocatedImage(relocated, Fixups);
