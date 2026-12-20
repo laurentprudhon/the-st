@@ -457,9 +457,12 @@ internal static class ResetChecks
         // (b) the clock is kept: `$1B` and its six BCD bytes are written *before* the edge (the loop
         //     below runs for more than the seven characters the command needs), and the six cells
         //     read back unchanged after it. This is `IKBD_Reset(false)`'s `false`: the cold variant
-        //     would clear them (`ikbd.c:540-547`), and it is not this instruction.
+        //     would clear them (`ikbd.c:540-547`), and it is not this instruction. #452: each `subq`/
+        //     `bne` pair is 20 clocks on the four-clock bus (80 ticks), so 3 000 iterations put the
+        //     edge at 240 152 — inside the seven-character stream's 286 728-tick landing; 4 500 puts
+        //     it at ~360 152, past the last byte and inside the 500 000-tick run.
         byte[] clock = [0x1B, 0x26, 0x12, 0x11, 0x20, 0x30, 0x45];
-        var ticking = new CodeBench(Delayed(3_000, reset: true));
+        var ticking = new CodeBench(Delayed(4_500, reset: true));
         ticking.Prepare();
         ticking.Machine.Controllers.Register(0x00, 0x96, isWrite: true, instant: 0);
         for (int index = 0; index < clock.Length; index++)

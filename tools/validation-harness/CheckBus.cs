@@ -459,9 +459,12 @@ internal static class BusChecks
             "with no cycle in progress the reading is `S0` — the display's own name for idle",
             $"after the STOP: {bench.Machine.Cpu.BusPhaseAt(2_000)}");
 
-        // the wait is the stretch: the table's figure is four clocks, this machine's slave answers on
-        // the bus's own slot grid (ADR 0009), and every half-clock past the eight states is S5 —
-        // "every clock DTACK is late adds a whole clock", read off the answer's own instant
+        // the wait is the stretch: the table's figure is eight halves (four clocks), this machine's
+        // slave answers on the bus's own slot grid (ADR 0009), and every half-clock past the eight
+        // states is S5 — "every clock DTACK is late adds a whole clock", read off the answer's own
+        // instant. #452: an assertion standing in the external slot (phase 8) is answered one bus
+        // cycle later — the zero-wait cycle, `halves == 8` again; one standing in the internal slot
+        // loses that slot and reads twelve.
         int halves = (int)((cycle.Answered - cycle.Asserted) / (M68000.Instruments.TicksPerCpuClock / 2));
         int wait = 0;
         for (long tick = cycle.Asserted; tick < cycle.Answered; tick += 2)
@@ -472,7 +475,7 @@ internal static class BusChecks
             }
         }
 
-        Check(halves > 8 && wait == halves - 6,
+        Check(halves >= 8 && wait == halves - 6,
             "every half-clock the access runs past the table's eight states is spent in S5 — the wait",
             $"{halves} halves an access ({halves / 2} clocks), {wait} of them S5");
     }

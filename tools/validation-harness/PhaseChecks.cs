@@ -204,9 +204,9 @@ internal static class PhaseChecks
         {
             long measured = SystemControlUnit.AckStrobe(assertion);
 
-            // ADR 0009, recomputed: the earliest boundary of the four-clock grid at or after one full
-            // bus cycle past the assertion, plus the slot the answer is driven in.
-            long wanted = (((assertion + WindowTicks) + WindowTicks - 1) / WindowTicks) * WindowTicks + SlotTicks;
+            // ADR 0009, recomputed: the earliest external-slot boundary (phase 8 of the four-clock
+            // grid) at or after one full bus cycle past the assertion.
+            long wanted = (((assertion + WindowTicks - SlotTicks) + WindowTicks - 1) / WindowTicks) * WindowTicks + SlotTicks;
 
             if (measured != wanted)
             {
