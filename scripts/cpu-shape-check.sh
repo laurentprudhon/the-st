@@ -18,8 +18,8 @@
 #   3. G8 — two Release builds (the parent's in a `git worktree`), three interleaved pairs whose order
 #      alternates, the delta judged on the **desktop window** (149 frames a side, the same guest phase),
 #      the rule `parent + G8_SLACK` there (0.3 ms; 0.6 ms for #408 by the owner's word of 2026-12-18,
-#      below) and never above `G8_BUDGET` — 11.00 ms since the owner's word of 2026-12-20 (#452,
-#      below; 7.5 ms from 2026-12-18 (#408), 7 ms from 2026-12-09, with the 12 / 10 / 11 the row held
+#      below) and never above `G8_BUDGET` — 11.50 ms since the owner's word of 2026-12-20 (#467,
+#      below; 11.00 ms from 2026-12-20 (#452), 7.5 ms from 2026-12-18 (#408), 7 ms from 2026-12-09, with the 12 / 10 / 11 the row held
 #      before #168/#169's async campaign).
 #   4. the interface — #85's freeze test (`validation-harness cpu-surface`) if it exists, else a
 #      documented skip; #94's comments checker (`scripts/comment-states.py --check`, which reads 0 or
@@ -462,13 +462,33 @@ EXPECT_MAME_FILES=127
 # `boot-mfp-wakes.txt` eff4b11a… → d74cbf07…).
 # The old bar was `6b42ff6e… / 859b4816…`, 939 / `bba91c42… / 1bcfebfc…`, 929 (#403–#408's
 # beam-raster bless on `e7c1d637`).
-EXPECT_DIGEST=654642d0
-EXPECT_STREAM=7288a4c4
-EXPECT_DESKTOP=1124
+# **Blessed 2026-12-20, on the owner's word** (*"ok, bless the folds, add +0.5 to the G8 budget"*)
+# for **#467**, the shared `MD` wire read by sequence and the answer on the CPU clock's 4-tick
+# grid: `AckStrobe` answers an assertion on that grid 16 ticks (4 clocks) later whichever slot of
+# the window it stood in (was: snapped to the external slot, 6 clocks from phase 0). The guest's
+# schedule inside a field moves with the corrected clocks and the work counts move with it.
+# Measured on the branch rebased onto `dca5b66f` (`60093372`, parent `8f2a93fd` built in a
+# worktree; `src/TheST.Machine` byte-identical between the two, tree hash `5115bcdf…`; the parent
+# reads the constants this block replaces — colour `654642d0… / 7288a4c4…`, desktop 1124, 66 450.5
+# pops; mono `309aa22f… / 3ce6c8c7…`, desktop 894, 64 862.5 pops):
+#   colour  **90dd15a9… / d9c67e7d…**, desktop executed **1121** (1119, sampled 1122),
+#           68 221.3 pops a frame, 17 097 140 instructions, 40 467 379 bus cycles, 7 003
+#           interrupts, 16 bus faults, 58 631 007 batches
+#   mono    **f51dbedf… / fd8dcfd0…**, desktop executed **891**, 66 575.3 pops a frame,
+#           13 894 488 instructions, 33 414 352 bus cycles, 6 716 interrupts, 16 bus faults,
+#           53 357 076 batches
+# Wake chains re-blessed on the same tree: SCU 7 179 095 → 7 134 899 wakes, MFP 211 784 → 218 858,
+# ladders agree to 0 frames and first move at frame 1 (`boot-scu-wakes.txt` 31dc978f… → 404ac1b1…,
+# `boot-mfp-wakes.txt` d74cbf07… → 166b6399…); scripted traces re-cut 29 842 → 29 804 lines and
+# 5 223 → 5 225 lines (`--scripted-only --re-bless`, sha256 8b1fabdb… → 1a9f8e70…, 7cc4be79… →
+# 4a096172…).
+EXPECT_DIGEST=90dd15a9
+EXPECT_STREAM=d9c67e7d
+EXPECT_DESKTOP=1121
 # The mono fold's bar: the SM124 tube, `boot --monitor mono`. Same shape, its own numbers.
-EXPECT_MONO_DIGEST=309aa22f
-EXPECT_MONO_STREAM=3ce6c8c7
-EXPECT_MONO_DESKTOP=894
+EXPECT_MONO_DIGEST=f51dbedf
+EXPECT_MONO_STREAM=fd8dcfd0
+EXPECT_MONO_DESKTOP=891
 G8_SLACK=0.6
 # The owner's word of 2026-12-18, on #408 ("ok, take the G8 ruling with these numbers"): the delta
 # allowance on the desktop window is 0.6 ms for this landing. The beam-raster's tick-accurate tube
@@ -484,7 +504,18 @@ G8_SLACK=0.6
 # reading. The rule stays: the child's median desktop frame is within G8_SLACK of its parent's and never
 # above this. The machine read 5.3–5.6 ms median on a quiet host before #168/#169's async campaign; 6.66
 # while the frame was ADR 0001's 20.000, 6.68 since #173's 20.032.
-G8_BUDGET=11.00
+G8_BUDGET=11.50
+# The owner's word of 2026-12-20, on #467: "add +0.5 to the G8 budget" (11.00 → 11.50, asked with
+# the quiet series beside it). The 4-clock answer grid makes the guest execute more per field —
+# 68 221.3 pops a frame against the parent's 66 450.5 (+2.7 %; mono 64 862.5 → 66 575.3) — and the
+# work is real, not a host regression. Three interleaved Release pairs (`boot --frames 1400`,
+# parent `dca5b66f` in a worktree with this tree's harness, stamp runs/20261220T210109Z/shape):
+#   whole run        parent 12.48 / 10.85 / 10.73 ms   child 11.31 / 11.31 / 11.36 ms (median 11.31,
+#                    delta median +0.46; pair 1's parent is a first-run outlier)
+#   desktop window   parent 10.64 /  9.82 /  9.82 ms   child  9.95 / 10.15 / 10.19 ms (275 vs 278
+#                    frames a side; the delta row reports and waives itself — the desktop frame moved)
+# The bar is 11.50 ms: 0.19 above the child's median, the owner's own "+0.5" on the 11.00 bar that
+# was 0.25 above the #452 median.
 # The owner's word of 2026-12-20, on #452: "re-measure G8 on the quiet host, and re-cut the
 # budget according to the measure". The bus-cycle correction (#452) makes the guest execute more
 # records per frame — 66 450.5 pops a frame against the parent's 38 572.2 (+72 %) — and the work

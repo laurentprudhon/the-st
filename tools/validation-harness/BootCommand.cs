@@ -1110,8 +1110,13 @@ internal static class BootCommand
         // pairs the child read 10.95 / 10.75 / 10.74 ms whole run (median 10.75; desktop window
         // 10.11 / 9.74 / 9.79) against the parent's 7.23 / 7.05 / 7.09 (desktop window 6.60 / 6.35 /
         // 6.39). 11.00 ms is the bar — 0.25 above the measured median, the shape of #408's ruling.
+        // The owner's word of 2026-12-20, on #467: "add +0.5 to the G8 budget" — the 4-clock answer
+        // grid moves the guest's work to 68 221.3 pops a frame against the parent's 66 450.5; three
+        // interleaved Release pairs read child 11.31 / 11.31 / 11.36 ms whole run (median 11.31) and
+        // 9.95 / 10.15 / 10.19 ms on the desktop window against the parent's 10.64 / 9.82 / 9.82.
+        // 11.50 ms is the bar; the script's G8_BUDGET and design/validation.md's G8 row say the same.
         const double FrameMs = (double)TheST.Machine.Ticks.Frame / (TheST.Machine.Ticks.Second / 1_000.0);
-        const double BudgetMs = 11.0;
+        const double BudgetMs = 11.5;
 #if DEBUG
         const bool budgetMeasured = false;
         const string configuration = "Debug";
