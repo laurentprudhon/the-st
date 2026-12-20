@@ -54,12 +54,13 @@ internal static class PaletteChecks
     const ushort RedWord = 0x0700;
 
     /// <summary>
-    /// The bus row's counted delay (#408 re-base, measured on this machine: a `dbra` iteration is
-    /// 16 clocks = 64 ticks, the program's fixed cost 936 ticks): 12 665 iterations put the store at
-    /// tick 811 496 — the second raster frame, line 83, 66 px in (2 px into chunk 4). The window
-    /// opens at line 63, tick 224.
+    /// The bus row's counted delay (#452 re-measure, on the four-clock bus: a `dbra` iteration is
+    /// 12 clocks = 48 ticks — the 2-clock idle, a 6-clock target read because the assertion stands
+    /// in the internal slot, then a 4-clock closing read — and the program's fixed cost 504 ticks):
+    /// 16 895 iterations put the store at tick 811 464 — the second raster frame, line 83, 58 px in
+    /// (10 px into chunk 3). The window opens at line 63, tick 224.
     /// </summary>
-    const int BusDelay = 12_665;
+    const int BusDelay = 16_895;
 
     /// <summary>
     /// A `nop` after the loop shifts the store 4 px; the count chosen lands 12 px into a chunk, so

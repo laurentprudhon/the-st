@@ -32,8 +32,14 @@ internal static class DiskMediachChecks
 {
     const string DefaultImage = "roms/emutos-1.4/etos256uk.img";
 
-    /// <summary>The desktop lands at 789; 900 is past the AES's settle, where the FDC is idle.</summary>
-    const int DesktopFrame = 900;
+    /// <summary>
+    /// The frame the boot has settled on the desktop. #452: the boot's own floppy probe sits in
+    /// EmuTOS's `_timeout_gpip` on one 3 s or 1.5 s timeout per empty-drive attempt (the duration
+    /// follows the MOTORON bit `flopvbl` latches), and the branch's four-clock bus makes one
+    /// attempt fewer before the desktop app draws — desktop text executes at frame 1124 (was 939
+    /// on the parent) and the last probe timeout ends at frame 1304; 1 400 is past it on both.
+    /// </summary>
+    const int DesktopFrame = 1_400;
 
     /// <summary><c>flopvbl</c> takes one drive an eighth VBL, so two drives are sampled inside 16 — 64 is four passes.</summary>
     const int AfterFrames = 64;
@@ -183,23 +189,39 @@ internal static class DiskMediachChecks
     /// Runs frames until drive A is the one the guest has selected — `flopvbl` rotates through PSG port A,
     /// so the instant is the guest's own and the status read at it is the byte that guest latched.
     /// </summary>
+    /// <remarks>
+    /// #452: the settled desktop leaves the drive <i>deselected</i> between VBLs (the boot's own
+    /// probe now runs through <c>flopvbl</c>'s five-second deselect), so the guest's selection is
+    /// only visible inside the VBL handler a few hundred ticks after the frame boundary. The scan
+    /// walks each frame's first 4 000 ticks at one bus cycle's resolution (16 ticks) and takes the
+    /// first instant at which the guest has drive A selected and the controller is idle.
+    /// </remarks>
     static ushort? Sample(MachineModel machine, long frameTicks, int frames, out long at)
     {
         long start = machine.Engine.MachineTime;
+        long first = ((start + frameTicks - 1) / frameTicks) * frameTicks;   // the next frame boundary
+        long acceptFrom = start + frameTicks;   // a window the guest opened before this call is not its sample
         ushort? found = null;
         at = start;
 
-        for (int index = 1; index <= frames; index++)
+        for (int index = 0; index < frames; index++)
         {
-            machine.Engine.Run(start + (index * frameTicks));
+            long boundary = first + (index * frameTicks);
 
-            // The guest commands the drive on its own schedule (an empty A: is probed again and again by
-            // the AES), so a Type I read is only the byte the latch sees when the controller is idle and
-            // the drive is the selected one. Anything else is a command's status, not the answer.
-            if (found is null && machine.Disk.SelectedDrive == 0 && !machine.Disk.Fdc.Running)
+            // #452: the settled desktop leaves the drive deselected between VBLs, so the guest's own
+            // selection — flopvbl's, inside the VBL handler a few thousand ticks wide — is only
+            // visible inside the frame. Walk the frame at 512 ticks (the selection windows measured
+            // > 1 000) and take the first instant at which the guest has drive A selected and the
+            // controller is idle: anything else is a command's status, not the answer the latch sees.
+            for (long step = 0; step <= frameTicks; step += 512)
             {
-                at = machine.Engine.MachineTime;
-                found = machine.Disk.Fdc.Status(at);
+                machine.Engine.Run(boundary + step);
+                if (found is null && machine.Engine.MachineTime >= acceptFrom
+                    && machine.Disk.SelectedDrive == 0 && !machine.Disk.Fdc.Running)
+                {
+                    at = machine.Engine.MachineTime;
+                    found = machine.Disk.Fdc.Status(at);
+                }
             }
         }
 

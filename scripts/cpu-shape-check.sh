@@ -18,8 +18,9 @@
 #   3. G8 — two Release builds (the parent's in a `git worktree`), three interleaved pairs whose order
 #      alternates, the delta judged on the **desktop window** (149 frames a side, the same guest phase),
 #      the rule `parent + G8_SLACK` there (0.3 ms; 0.6 ms for #408 by the owner's word of 2026-12-18,
-#      below) and never above `G8_BUDGET` — 7.5 ms since the owner's word of 2026-12-18 (#408,
-#      below; 7 ms from 2026-12-09, with the 12 / 10 / 11 the row held before #168/#169's async campaign).
+#      below) and never above `G8_BUDGET` — 11.00 ms since the owner's word of 2026-12-20 (#452,
+#      below; 7.5 ms from 2026-12-18 (#408), 7 ms from 2026-12-09, with the 12 / 10 / 11 the row held
+#      before #168/#169's async campaign).
 #   4. the interface — #85's freeze test (`validation-harness cpu-surface`) if it exists, else a
 #      documented skip; #94's comments checker (`scripts/comment-states.py --check`, which reads 0 or
 #      the row is red); and always `tools/cpu-dissection/gen.py` plus a Release build of the two
@@ -440,21 +441,42 @@ EXPECT_MAME_FILES=127
 # (`origin/main` 9d23adf2) was `a4b32e65… / 3b2f617f…`, 939 / `7e165e61… / 2f9aa99e…`, 930; the
 # pre-merge pair (owner's "ok, so bless the folds" on the 26afa2a1-based tree) was
 # `df54afbe… / 610ebd34…`, 939 / `ebba0230… / e8924c2a…`, 930.
-EXPECT_DIGEST=6b42ff6e
-EXPECT_STREAM=859b4816
-EXPECT_DESKTOP=939
+# **Blessed 2026-12-20, on the owner's word** (*"bless the folds"*, asked with the two trace
+# chains named beside them) for **#452**, the timer-B heavy path's bus cycle: the System Control
+# Unit's answer is one full bus cycle past the assertion on the external-slot grid (was: rounded to
+# the window plus a slot, 8 clocks a bus cycle). The guest's boot sees the corrected bus timing
+# and the work counts move with the fix. Measured on the merged tree (`origin/main` `419e3717`,
+# parent built in a worktree; the parent reads the constants this block replaces — colour
+# `6b42ff6e… / 859b4816…`, desktop 939, 38 572.2 pops; mono `bba91c42… / 1bcfebfc…`, desktop 929,
+# 41 207.8 pops):
+#   colour  **654642d0… / 7288a4c4…**, desktop executed **1124**, 66 450.5 pops a frame,
+#           16 623 189 instructions, 39 344 649 bus cycles, 7 003 interrupts, 16 bus faults
+#   mono    **309aa22f… / 3ce6c8c7…**, desktop executed **894**, 64 862.5 pops a frame,
+#           13 529 167 instructions, 32 563 117 bus cycles, 6 736 interrupts, 16 bus faults
+# The desktop executes later in colour and earlier in mono because EmuTOS's floppy probe waits out
+# 1.5 s (MOTORON) / 3 s (MOTOROFF) `_timeout_gpip` timeouts whose count follows the MOTORON bit
+# `flopvbl` latches every 8th VBL; the guest's schedule inside the frame moved with the bus and one
+# attempt's sampled bit flipped. The last probe timeout ends at frame 1304 (colour).
+# Wake chains re-blessed on the same tree: SCU 4 572 731 → 7 179 095 wakes, MFP 126 529 → 211 784,
+# ladders agree to 0 frames and first move at frame 1 (`boot-scu-wakes.txt` 091fded2… → 31dc978f…,
+# `boot-mfp-wakes.txt` eff4b11a… → d74cbf07…).
+# The old bar was `6b42ff6e… / 859b4816…`, 939 / `bba91c42… / 1bcfebfc…`, 929 (#403–#408's
+# beam-raster bless on `e7c1d637`).
+EXPECT_DIGEST=654642d0
+EXPECT_STREAM=7288a4c4
+EXPECT_DESKTOP=1124
 # The mono fold's bar: the SM124 tube, `boot --monitor mono`. Same shape, its own numbers.
-EXPECT_MONO_DIGEST=bba91c42
-EXPECT_MONO_STREAM=1bcfebfc
-EXPECT_MONO_DESKTOP=929
+EXPECT_MONO_DIGEST=309aa22f
+EXPECT_MONO_STREAM=3ce6c8c7
+EXPECT_MONO_DESKTOP=894
 G8_SLACK=0.6
 # The owner's word of 2026-12-18, on #408 ("ok, take the G8 ruling with these numbers"): the delta
 # allowance on the desktop window is 0.6 ms for this landing. The beam-raster's tick-accurate tube
 # paints per 32 MHz tick rather than per planned chunk, and its emission measured parent + 0.57 ms
 # on the desktop window (probe, Release, 3x120-frame min CPU: child 4.57-4.70 against parent
 # 4.00-4.03) after six emitter variants and a counter probe; the 3 800 block releases, 4 616
-# advance entries and ~64 000 cell stores a frame are the scalar floor. The budget is 7.50 ms
-# (the owner's word of 2026-12-18 below); the rule's shape is unchanged: within this slack of the
+# advance entries and ~64 000 cell stores a frame are the scalar floor. The budget is 11.00 ms
+# (the owner's word of 2026-12-20 below); the rule's shape is unchanged: within this slack of the
 # parent's own median and never above the budget.
 # The owner's word of 2026-12-09, on #87: "raise the G8 bar to 7 ms". That #87's run read 6.89 ms with its
 # parent at 6.79 — both sides over the 6.68 the rule had held since 2026-12-05 (3 x realtime, #173's
@@ -462,7 +484,17 @@ G8_SLACK=0.6
 # reading. The rule stays: the child's median desktop frame is within G8_SLACK of its parent's and never
 # above this. The machine read 5.3–5.6 ms median on a quiet host before #168/#169's async campaign; 6.66
 # while the frame was ADR 0001's 20.000, 6.68 since #173's 20.032.
-G8_BUDGET=7.50
+G8_BUDGET=11.00
+# The owner's word of 2026-12-20, on #452: "re-measure G8 on the quiet host, and re-cut the
+# budget according to the measure". The bus-cycle correction (#452) makes the guest execute more
+# records per frame — 66 450.5 pops a frame against the parent's 38 572.2 (+72 %) — and the work
+# is real, not a host regression. Measured on the quiet host in three interleaved Release pairs
+# (`boot --frames 1400`, the parent at `419e3717` in a worktree with this tree's harness):
+#   whole run        parent 7.23 / 7.05 / 7.09 ms   child 10.95 / 10.75 / 10.74 ms (median 10.75)
+#   desktop window   parent 6.60 / 6.35 / 6.39 ms   child 10.11 /  9.74 /  9.79 ms
+# The bar is 11.00 ms: 0.25 above the child's median, the shape of the 2026-12-18 ruling (median
+# ~7.4 read, bar 7.5). The delta row reports and waives itself here: the desktop windows differ
+# (390 vs 275 frames a side, because the boot's desktop frame moved) and the workload moved.
 # The owner's word of 2026-12-18, on #408: "increase the G8 budget to 7.5 ms (the cost of the accurate
 # per pixel screen rendering). ok with the new desktop frame, result of improvement work in other
 # parallel sessions." The beam-raster's tick-accurate tube reads ~7.4 ms median frame on this host

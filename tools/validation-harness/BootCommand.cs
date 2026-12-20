@@ -1104,8 +1104,14 @@ internal static class BootCommand
         // accurate per pixel screen rendering). ok with the new desktop frame, result of improvement
         // work in other parallel sessions." — the beam-raster's tick-accurate tube reads ~7.4 ms
         // median frame on this host (parent 6.5–6.9); 7.5 ms is the bar for that cost.
+        // The owner's word of 2026-12-20, on #452: "re-measure G8 on the quiet host, and re-cut the
+        // budget according to the measure". The bus-cycle correction makes the guest execute 66 450.5
+        // pops a frame against the parent's 38 572.2; on the quiet host in three interleaved Release
+        // pairs the child read 10.95 / 10.75 / 10.74 ms whole run (median 10.75; desktop window
+        // 10.11 / 9.74 / 9.79) against the parent's 7.23 / 7.05 / 7.09 (desktop window 6.60 / 6.35 /
+        // 6.39). 11.00 ms is the bar — 0.25 above the measured median, the shape of #408's ruling.
         const double FrameMs = (double)TheST.Machine.Ticks.Frame / (TheST.Machine.Ticks.Second / 1_000.0);
-        const double BudgetMs = 7.5;
+        const double BudgetMs = 11.0;
 #if DEBUG
         const bool budgetMeasured = false;
         const string configuration = "Debug";
