@@ -577,6 +577,7 @@ public static class Decompiler
         entry = null!;
         consumed = 0;
         bool matched = TryMatchOsCall(run, index, names, out statement, out entry, out consumed) ||
+                       TryMatchPackedOsCall(run, index, names, out statement, out entry, out consumed) ||
                        TryMatchPsgWrite(run, index, names, out statement, out entry, out consumed) ||
                        TryMatchSingleIdiom(run, index, names, out statement, out entry, out consumed);
         if (!matched)
@@ -887,6 +888,187 @@ public static class Decompiler
             }
 
             var call = new RCallStmt(variant.Name, args.ToImmutableArray());
+            if (!MatchesSequence(call, run, index, span, names))
+            {
+                continue;
+            }
+
+            statement = call;
+            entry = variant;
+            consumed = span;
+            return true;
+        }
+
+        return false;
+    }
+
+    /// <summary>
+    /// The packed-Pea BIOS/XBIOS call forms: a compiler packs two word slots into one
+    /// <c>pea $XXXXXXXX</c> long. Two shapes, each with one fixed lowering:
+    ///   selpack: pea((selector &lt;&lt; 16) | arg0) [remaining args pushed before it] ; trap — the Pea
+    ///            carries the selector word (high) and the first word argument (low); no selector push;
+    ///   pack:    [remaining args] ; pea((arg0 &lt;&lt; 16) | arg1) ; move.w #selector,-(sp) ; trap — the
+    ///            Pea carries the first two word arguments, the selector is pushed separately.
+    /// The candidate statement is lowered through the same compiler and must reproduce the exact words.
+    /// </summary>
+    static bool TryMatchPackedOsCall(List<Instruction> run, int index, NameTable? names,
+                                     out RStmt statement, out SugarEntry entry, out int consumed)
+    {
+        statement = null!;
+        entry = null!;
+        consumed = 0;
+        int at = index;
+        var pushes = new List<Instruction>();
+        while (at < run.Count && IsPushToSp(run[at]))
+        {
+            pushes.Add(run[at]);
+            at++;
+        }
+
+        if (pushes.Count == 0 || at >= run.Count)
+        {
+            return false;
+        }
+
+        Instruction trap = run[at];
+        if (trap.Family != M68000.Family.Trap || trap.TrapVector is not (13 or 14))
+        {
+            return false;
+        }
+
+        string family = trap.TrapVector == 13 ? "BIOS" : "XBIOS";
+
+        // ---- shape pack: [prefix args] pea(arg0|arg1) move.w #selector,-(sp) trap --------------
+        Instruction lastPush = pushes[^1];
+        if (pushes.Count >= 2 && lastPush.Family == M68000.Family.Move && lastPush.Size == 1 &&
+            lastPush.Words.Length == 2 && lastPush.Operands.Length == 2 &&
+            lastPush.Operands[0].Kind == OperandKind.Immediate &&
+            lastPush.Operands[1].Kind == OperandKind.PreDecrement && lastPush.Operands[1].Register == 7 &&
+            TryDecodePackedPea(pushes[^2], out uint packHigh, out uint packLow))
+        {
+            int selector = (int)(lastPush.Operands[0].Value & 0xFFFF);
+            TrapRow? row = TrapTable.Find(trap.TrapVector, family, selector);
+            if (row is not null && SugarRegistry.HasPackedArgumentsVariant(row))
+            {
+                int argumentCount = row.StackArguments.Length;
+                int prefixCount = pushes.Count - 2;
+                if (prefixCount == argumentCount - 2)
+                {
+                    RExpr?[] args = new RExpr?[argumentCount];
+                    args[0] = Number((int)packHigh);
+                    args[1] = Number((int)packLow);
+                    bool ok = true;
+                    for (int k = 0; k < prefixCount && ok; k++)
+                    {
+                        int argumentIndex = argumentCount - 1 - k;
+                        TrapArgument argument = row.StackArguments[argumentIndex];
+                        Instruction push = pushes[k];
+                        int sizeCode = argument.Size == 4 ? 2 : 1;
+                        RExpr? expression = PushWidth(push) == argument.Size ? PushArgument(push, sizeCode, names) : null;
+                        if (expression is null)
+                        {
+                            ok = false;
+                            break;
+                        }
+
+                        args[argumentIndex] = expression;
+                    }
+
+                    if (ok && TryMatchPackedVariant(row, args, SugarIdiom.PackedArgumentsPea, run, index, at, names,
+                            out statement, out entry, out consumed))
+                    {
+                        return true;
+                    }
+                }
+            }
+        }
+
+        // ---- shape selpack: [prefix args] pea(selector|arg0) trap ------------------------------
+        if (TryDecodePackedPea(pushes[^1], out uint selpackHigh, out uint selpackLow))
+        {
+            int selector = (int)selpackHigh;
+            TrapRow? row = TrapTable.Find(trap.TrapVector, family, selector);
+            if (row is not null && SugarRegistry.HasPackedSelectorVariant(row))
+            {
+                int argumentCount = row.StackArguments.Length;
+                int prefixCount = pushes.Count - 1;
+                if (prefixCount == argumentCount - 1)
+                {
+                    RExpr?[] args = new RExpr?[argumentCount];
+                    args[0] = Number((int)selpackLow);
+                    bool ok = true;
+                    for (int k = 0; k < prefixCount && ok; k++)
+                    {
+                        int argumentIndex = argumentCount - 1 - k;
+                        TrapArgument argument = row.StackArguments[argumentIndex];
+                        Instruction push = pushes[k];
+                        int sizeCode = argument.Size == 4 ? 2 : 1;
+                        RExpr? expression = PushWidth(push) == argument.Size ? PushArgument(push, sizeCode, names) : null;
+                        if (expression is null)
+                        {
+                            ok = false;
+                            break;
+                        }
+
+                        args[argumentIndex] = expression;
+                    }
+
+                    if (ok && TryMatchPackedVariant(row, args, SugarIdiom.PackedSelectorPea, run, index, at, names,
+                            out statement, out entry, out consumed))
+                    {
+                        return true;
+                    }
+                }
+            }
+        }
+
+        return false;
+    }
+
+    static bool TryDecodePackedPea(Instruction instruction, out uint high, out uint low)
+    {
+        high = 0;
+        low = 0;
+        if (instruction.Family != M68000.Family.Pea || instruction.Operands.Length != 1 ||
+            instruction.Operands[0].Kind != OperandKind.AbsoluteLong)
+        {
+            return false;
+        }
+
+        uint value = instruction.Operands[0].Value;
+        high = (value >> 16) & 0xFFFF;
+        low = value & 0xFFFF;
+        return true;
+    }
+
+    static bool TryMatchPackedVariant(TrapRow row, RExpr?[] args, SugarIdiom idiom, List<Instruction> run,
+                                      int index, int trapAt, NameTable? names,
+                                      out RStmt statement, out SugarEntry entry, out int consumed)
+    {
+        statement = null!;
+        entry = null!;
+        consumed = 0;
+        ImmutableArray<SugarEntry> variants = SugarRegistry.PackedOsCallVariants(SugarRegistry.OsCallName(row));
+        if (variants.IsDefaultOrEmpty || args.Any(argument => argument is null))
+        {
+            return false;
+        }
+
+        var arguments = args.Select(argument => argument!).ToImmutableArray();
+        foreach (SugarEntry variant in variants)
+        {
+            if (!variant.Fixed || variant.Idiom != idiom)
+            {
+                continue;
+            }
+
+            int span = variant.Cleanup == OsCleanupStyle.NoAdjust ? trapAt + 1 - index : trapAt + 2 - index;
+            if (index + span > run.Count)
+            {
+                continue;
+            }
+
+            var call = new RCallStmt(variant.Name, arguments);
             if (!MatchesSequence(call, run, index, span, names))
             {
                 continue;
