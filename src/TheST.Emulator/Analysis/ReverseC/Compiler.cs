@@ -62,7 +62,7 @@ public static class Compiler
         RTranslationUnit unit = Parser.ParseProject(project.Declarations, project.Statements);
         uint loadBase = manifest.LoadBase;
         uint execStart = unchecked(loadBase + PrgFile.HeaderLength);
-        uint execEnd = unchecked(execStart + (uint)(manifest.Tsize + manifest.Dsize));
+        uint execEnd = unchecked(execStart + (uint)(manifest.Tsize + manifest.Dsize + manifest.Bsize));
 
         // ---- structs --------------------------------------------------------------------------
         var structSizes = new Dictionary<string, int>(StringComparer.Ordinal);
@@ -196,7 +196,7 @@ public static class Compiler
         var pieces = new List<DataPiece>();
         var pieceFixups = new List<uint>();
         var execStartForData = unchecked(loadBase + PrgFile.HeaderLength);
-        var execEndForData = unchecked(execStartForData + (uint)(manifest.Tsize + manifest.Dsize));
+        var execEndForData = unchecked(execStartForData + (uint)(manifest.Tsize + manifest.Dsize + manifest.Bsize));
         foreach (RDataDecl declaration in dataDecls)
         {
             if (declaration.Extern || declaration.Init is null)

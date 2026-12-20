@@ -51,7 +51,13 @@ public sealed class NameTable
 /// </summary>
 public static class Decompiler
 {
-    public static DecompiledProject Decompile(byte[] prgBytes, uint loadBase)
+    /// <summary>
+    /// Decompile a PRG. <paramref name="emitSugars"/> is the sugar-emission switch: false keeps the
+    /// raw tier-1/tier-2 statements (the landed default — #429's ruling, the owner's decision on
+    /// the sugar classes is open), true emits a tier-3 catalogue sugar wherever the bytes match one
+    /// of its fixed lowerings, leaving every other site raw.
+    /// </summary>
+    public static DecompiledProject Decompile(byte[] prgBytes, uint loadBase, bool emitSugars = false)
     {
         PrgFile prg = PrgFile.Parse(prgBytes);
         if (prg.Verdict != PrgVerdict.Prg || prg.Header is not { } header)
@@ -219,10 +225,13 @@ public static class Decompiler
         statementsText.Append("// the reversible C of the program at base 0x").Append(Hex8(loadBase))
             .Append(" — one statement per instruction; renames and types are free, the round trip decides.\n");
         statementsText.Append("// The machine's objects are declared in declarations.c. Tier 1 is the operator form (the\n");
-        statementsText.Append("// compiler's lowering of it is the exact bytes); tier 2 is the mnemonic intrinsic.\n");
+        statementsText.Append("// compiler's lowering of it is the exact bytes); tier 2 is the mnemonic intrinsic; tier 3 is a\n");
+        statementsText.Append("// catalogue sugar (an OS call or a machine idiom) the bytes match exactly.\n");
 
-        var familyCounts = new Dictionary<M68000.Family, (int Total, int Tier1, int Tier2)>();
-        int totalInstructions = 0, tier1 = 0, tier2 = 0;
+        var familyCounts = new Dictionary<M68000.Family, (int Total, int Tier1, int Tier2, int Tier3)>();
+        var sugarStatements = new Dictionary<SugarClass, int>();
+        var sugarInstructions = new Dictionary<SugarClass, int>();
+        int totalInstructions = 0, tier1 = 0, tier2 = 0, tier3 = 0;
 
         foreach (List<Instruction> run in runs)
         {
@@ -230,39 +239,85 @@ public static class Decompiler
             string functionName = names.Name(head)!;
             statementsText.Append('\n');
             statementsText.Append("void ").Append(functionName).Append("(void) @ 0x").Append(Hex8(head)).Append(" {\n");
-            foreach (Instruction instruction in run)
+            for (int position = 0; position < run.Count; )
             {
+                Instruction instruction = run[position];
                 string? label = instruction.Address == head ? null : names.Name(instruction.Address);
                 if (label is not null)
                 {
                     statementsText.Append(label).Append(":\n");
                 }
 
-                (string text, int tier) = RenderStatement(instruction, names);
+                int covered = 1;
+                int tier;
+                string text;
+                SugarEntry? sugarEntry = null;
+                if (emitSugars && TryMatchSugar(run, position, names, out RStmt sugar, out SugarEntry matched, out int span))
+                {
+                    text = Renderer.Render(sugar);
+                    tier = 3;
+                    covered = span;
+                    sugarEntry = matched;
+                }
+                else
+                {
+                    (text, tier) = RenderStatement(instruction, names);
+                }
+
                 statementsText.Append("  ").Append(text).Append("  // 0x").Append(Hex8(instruction.Address))
-                    .Append("  ").Append(instruction.Text).Append('\n');
-                totalInstructions++;
-                if (tier == 1)
+                    .Append("  ").Append(instruction.Text);
+                for (int k = 0; k < covered; k++)
                 {
-                    tier1++;
-                }
-                else
-                {
-                    tier2++;
+                    AppendAnnotations(statementsText, run[position + k]);
                 }
 
-                familyCounts.TryGetValue(instruction.Family, out (int Total, int Tier1, int Tier2) counts);
-                counts.Total++;
-                if (tier == 1)
+                statementsText.Append('\n');
+                if (tier == 3 && sugarEntry is not null)
                 {
-                    counts.Tier1++;
-                }
-                else
-                {
-                    counts.Tier2++;
+                    sugarStatements[sugarEntry.Class] = sugarStatements.TryGetValue(sugarEntry.Class, out int statements)
+                        ? statements + 1
+                        : 1;
+                    sugarInstructions[sugarEntry.Class] = sugarInstructions.TryGetValue(sugarEntry.Class, out int coveredCount)
+                        ? coveredCount + covered
+                        : covered;
                 }
 
-                familyCounts[instruction.Family] = counts;
+                for (int k = 0; k < covered; k++)
+                {
+                    Instruction coveredInstruction = run[position + k];
+                    totalInstructions++;
+                    if (tier == 1)
+                    {
+                        tier1++;
+                    }
+                    else if (tier == 2)
+                    {
+                        tier2++;
+                    }
+                    else
+                    {
+                        tier3++;
+                    }
+
+                    familyCounts.TryGetValue(coveredInstruction.Family, out (int Total, int Tier1, int Tier2, int Tier3) counts);
+                    counts.Total++;
+                    if (tier == 1)
+                    {
+                        counts.Tier1++;
+                    }
+                    else if (tier == 2)
+                    {
+                        counts.Tier2++;
+                    }
+                    else
+                    {
+                        counts.Tier3++;
+                    }
+
+                    familyCounts[coveredInstruction.Family] = counts;
+                }
+
+                position += covered;
             }
 
             statementsText.Append("}\n");
@@ -280,9 +335,16 @@ public static class Decompiler
 
         var families = familyCounts
             .OrderBy(pair => (int)pair.Key)
-            .Select(pair => new FamilyCensus(pair.Key, pair.Value.Total, pair.Value.Tier1, pair.Value.Tier2))
+            .Select(pair => new FamilyCensus(pair.Key, pair.Value.Total, pair.Value.Tier1, pair.Value.Tier2, pair.Value.Tier3))
             .ToImmutableArray();
-        var census = new Census(totalInstructions, tier1, tier2, 0, families);
+        var sugarClasses = sugarStatements
+            .OrderBy(pair => (int)pair.Key)
+            .Select(pair => new SugarClassCensus(pair.Key, pair.Value, sugarInstructions[pair.Key]))
+            .ToImmutableArray();
+        var census = new Census(totalInstructions, tier1, tier2, tier3, families)
+        {
+            SugarClasses = sugarClasses
+        };
 
         return new DecompiledProject
         {
@@ -291,6 +353,500 @@ public static class Decompiler
             Statements = statementsText.ToString(),
             Census = census
         };
+    }
+
+    // ---- tier-3 catalogue sugars: the matcher the decompiler alone uses ------------------------
+    //
+    // A sugar is emitted only when the bytes are exactly the sugar's fixed lowering: the candidate
+    // call statement is lowered through the compiler's own Lowerer and must reproduce the consumed
+    // instructions word for word. Anything else stays raw. A label or function entry inside the
+    // span refuses the match (a name in the middle would be dropped).
+
+    static bool TryMatchSugar(List<Instruction> run, int index, NameTable? names,
+                              out RStmt statement, out SugarEntry entry, out int consumed)
+    {
+        statement = null!;
+        entry = null!;
+        consumed = 0;
+        bool matched = TryMatchOsCall(run, index, names, out statement, out entry, out consumed) ||
+                       TryMatchPsgWrite(run, index, names, out statement, out entry, out consumed) ||
+                       TryMatchSingleIdiom(run, index, names, out statement, out entry, out consumed);
+        if (!matched)
+        {
+            statement = null!;
+            entry = null!;
+            consumed = 0;
+            return false;
+        }
+
+        if (names is not null)
+        {
+            for (int k = 1; k < consumed; k++)
+            {
+                if (names.ContainsAddress(run[index + k].Address))
+                {
+                    statement = null!;
+                    entry = null!;
+                    consumed = 0;
+                    return false;
+                }
+            }
+        }
+
+        return true;
+    }
+
+    static bool MatchesSequence(RStmt statement, List<Instruction> run, int index, int count, NameTable? names)
+    {
+        try
+        {
+            uint address = run[index].Address;
+            var env = new LowerEnv
+            {
+                Address = address,
+                Symbols = name => names?.Address(name) ?? AddressFromLabelName(name)
+            };
+            var outcome = new LowerOutcome();
+            Lowerer.LowerInto(statement, env, outcome);
+            int wordCount = 0;
+            for (int k = 0; k < count; k++)
+            {
+                wordCount += run[index + k].Words.Length;
+            }
+
+            if (outcome.Words.Count != wordCount)
+            {
+                return false;
+            }
+
+            int at = 0;
+            for (int k = 0; k < count; k++)
+            {
+                foreach (ushort word in run[index + k].Words)
+                {
+                    if (outcome.Words[at] != word)
+                    {
+                        return false;
+                    }
+
+                    at++;
+                }
+            }
+
+            return true;
+        }
+        catch (ReverseCException)
+        {
+            return false;
+        }
+    }
+
+    static uint? AbsoluteAddress(Operand operand)
+    {
+        if (operand.Kind == OperandKind.AbsoluteLong)
+        {
+            return operand.Value & 0x00FF_FFFF;
+        }
+
+        if (operand.Kind == OperandKind.AbsoluteShort)
+        {
+            return AbsShortValue(operand) & 0x00FF_FFFF;
+        }
+
+        return null;
+    }
+
+    static bool IsPushToSp(Instruction instruction)
+    {
+        if (instruction.Family == M68000.Family.Pea)
+        {
+            return true;
+        }
+
+        if (instruction.Family == M68000.Family.Clr)
+        {
+            return instruction.Operands.Length == 1 && instruction.Operands[0].Kind == OperandKind.PreDecrement &&
+                   instruction.Operands[0].Register == 7 && instruction.Size is 1 or 2;
+        }
+
+        return instruction.Family == M68000.Family.Move && instruction.Operands.Length == 2 &&
+               instruction.Operands[1].Kind == OperandKind.PreDecrement && instruction.Operands[1].Register == 7 &&
+               instruction.Size is 1 or 2;
+    }
+
+    static int PushWidth(Instruction instruction)
+    {
+        if (instruction.Family == M68000.Family.Pea)
+        {
+            return 4;
+        }
+
+        if (instruction.Family == M68000.Family.Clr)
+        {
+            return instruction.Size == 1 ? 2 : instruction.Size == 2 ? 4 : -1;
+        }
+
+        if (instruction.Family == M68000.Family.Move)
+        {
+            return instruction.Size == 1 ? 2 : instruction.Size == 2 ? 4 : -1;
+        }
+
+        return -1;
+    }
+
+    static RExpr? PushArgument(Instruction push, int sizeCode, NameTable? names)
+    {
+        if (push.Family == M68000.Family.Pea)
+        {
+            if (sizeCode != 2)
+            {
+                return null;
+            }
+
+            try
+            {
+                return new RCall("pea", ImmutableArray.Create(AddrExpr(push.Operands[0], names)));
+            }
+            catch (ReverseCException)
+            {
+                return null;
+            }
+        }
+
+        if (push.Family == M68000.Family.Clr)
+        {
+            return new RCall("clr", ImmutableArray<RExpr>.Empty);
+        }
+
+        try
+        {
+            return OperandExpression(push.Operands[0], sizeCode, names);
+        }
+        catch (ReverseCException)
+        {
+            return null;
+        }
+    }
+
+    static RExpr? OperandExpressionOrNull(Operand operand, int aliasSize, NameTable? names)
+    {
+        try
+        {
+            return OperandExpression(operand, aliasSize, names);
+        }
+        catch (ReverseCException)
+        {
+            return null;
+        }
+    }
+
+    static bool ByteImmediate(Instruction instruction, out uint value)
+    {
+        value = instruction.Operands.Length > 0 ? instruction.Operands[0].Value & 0xFF : 0;
+        return instruction.Family == M68000.Family.Move && instruction.Size == 0 &&
+               instruction.Operands.Length == 2 && instruction.Operands[0].Kind == OperandKind.Immediate;
+    }
+
+    static bool IsConstantByteWrite(Instruction instruction, uint address, out uint value)
+    {
+        value = 0;
+        if (!ByteImmediate(instruction, out uint immediate) ||
+            AbsoluteAddress(instruction.Operands[1]) != (address & 0x00FF_FFFF))
+        {
+            return false;
+        }
+
+        value = immediate;
+        return true;
+    }
+
+    static bool MatchVariants(string[] sugarNames, RExpr[] args, List<Instruction> run, int index, int span,
+                              NameTable? names, out RStmt statement, out SugarEntry entry, out int consumed)
+    {
+        statement = null!;
+        entry = null!;
+        consumed = 0;
+        if (index + span > run.Count)
+        {
+            return false;
+        }
+
+        foreach (string sugarName in sugarNames)
+        {
+            if (!SugarRegistry.TryFind(sugarName, out SugarEntry candidate) || !candidate.Fixed)
+            {
+                continue;
+            }
+
+            var call = new RCallStmt(sugarName, args.ToImmutableArray());
+            if (!MatchesSequence(call, run, index, span, names))
+            {
+                continue;
+            }
+
+            statement = call;
+            entry = candidate;
+            consumed = span;
+            return true;
+        }
+
+        return false;
+    }
+
+    static bool TryMatchOsCall(List<Instruction> run, int index, NameTable? names,
+                               out RStmt statement, out SugarEntry entry, out int consumed)
+    {
+        statement = null!;
+        entry = null!;
+        consumed = 0;
+        int at = index;
+        var pushes = new List<Instruction>();
+        while (at < run.Count && IsPushToSp(run[at]))
+        {
+            pushes.Add(run[at]);
+            at++;
+        }
+
+        if (pushes.Count == 0 || at >= run.Count)
+        {
+            return false;
+        }
+
+        Instruction trap = run[at];
+        if (trap.Family != M68000.Family.Trap || trap.InlineSelector is not null)
+        {
+            return false;
+        }
+
+        string? family = trap.TrapVector switch { 1 => "GEMDOS", 13 => "BIOS", 14 => "XBIOS", _ => null };
+        if (family is null)
+        {
+            return false;
+        }
+
+        Instruction selectorPush = pushes[^1];
+        if (selectorPush.Family != M68000.Family.Move || selectorPush.Size != 1 || selectorPush.Words.Length != 2 ||
+            selectorPush.Operands[0].Kind != OperandKind.Immediate)
+        {
+            return false;
+        }
+
+        int selector = (int)(selectorPush.Operands[0].Value & 0xFFFF);
+        TrapRow? row = TrapTable.Find(trap.TrapVector, family, selector);
+        if (row is null || row.StackArguments.Length != pushes.Count - 1)
+        {
+            return false;
+        }
+
+        ImmutableArray<SugarEntry> variants = SugarRegistry.OsCallVariants(SugarRegistry.OsCallName(row));
+        if (variants.IsDefaultOrEmpty)
+        {
+            return false;
+        }
+
+        var args = new List<RExpr>();
+        int count = row.StackArguments.Length;
+        for (int argumentIndex = 0; argumentIndex < count; argumentIndex++)
+        {
+            Instruction push = pushes[count - 1 - argumentIndex];
+            TrapArgument argument = row.StackArguments[argumentIndex];
+            int sizeCode = argument.Size == 4 ? 2 : 1;
+            if (PushWidth(push) != argument.Size)
+            {
+                return false;
+            }
+
+            RExpr? expression = PushArgument(push, sizeCode, names);
+            if (expression is null)
+            {
+                return false;
+            }
+
+            args.Add(expression);
+        }
+
+        foreach (SugarEntry variant in variants)
+        {
+            if (!variant.Fixed)
+            {
+                continue;
+            }
+
+            int span = variant.Cleanup == OsCleanupStyle.NoAdjust ? at + 1 - index : at + 2 - index;
+            var call = new RCallStmt(variant.Name, args.ToImmutableArray());
+            if (!MatchesSequence(call, run, index, span, names))
+            {
+                continue;
+            }
+
+            statement = call;
+            entry = variant;
+            consumed = span;
+            return true;
+        }
+
+        return false;
+    }
+
+    static bool TryMatchPsgWrite(List<Instruction> run, int index, NameTable? names,
+                                 out RStmt statement, out SugarEntry entry, out int consumed)
+    {
+        statement = null!;
+        entry = null!;
+        consumed = 0;
+        if (index + 1 >= run.Count)
+        {
+            return false;
+        }
+
+        if (!IsConstantByteWrite(run[index], 0xFF8800, out uint reg) || reg > 15)
+        {
+            return false;
+        }
+
+        Instruction data = run[index + 1];
+        if (data.Family != M68000.Family.Move || data.Size != 0 || data.Operands.Length != 2 ||
+            data.Operands[0].Kind == OperandKind.AddressRegister ||
+            AbsoluteAddress(data.Operands[1]) != 0xFF8802)
+        {
+            return false;
+        }
+
+        RExpr? value = OperandExpressionOrNull(data.Operands[0], 0, names);
+        if (value is null)
+        {
+            return false;
+        }
+
+        return MatchVariants(new[] { "psg_write", "psg_write_l", "psg_write_l28", "psg_write_l32" }, new RExpr[] { Number(reg), value },
+            run, index, 2, names, out statement, out entry, out consumed);
+    }
+
+    static bool TryMatchSingleIdiom(List<Instruction> run, int index, NameTable? names,
+                                    out RStmt statement, out SugarEntry entry, out int consumed)
+    {
+        statement = null!;
+        entry = null!;
+        consumed = 0;
+        Instruction instruction = run[index];
+
+        if (instruction.Family == M68000.Family.Move && instruction.Operands.Length == 2)
+        {
+            uint? address = AbsoluteAddress(instruction.Operands[1]);
+            if (address is null)
+            {
+                return false;
+            }
+
+            uint target = address.Value;
+
+            // PSG select: move.b #reg,$FF8800
+            if (IsConstantByteWrite(instruction, 0xFF8800, out uint reg) && reg <= 15)
+            {
+                return MatchVariants(new[] { "psg_select", "psg_select_l", "psg_select_l28", "psg_select_l32" }, new RExpr[] { Number(reg) },
+                    run, index, 1, names, out statement, out entry, out consumed);
+            }
+
+            // Palette write: move.w word,$FF8240 + 2*index
+            if (instruction.Size == 1 && target >= 0xFF8240 && target <= 0xFF825E && ((target - 0xFF8240) & 1) == 0)
+            {
+                RExpr? word = OperandExpressionOrNull(instruction.Operands[0], 1, names);
+                if (word is null)
+                {
+                    return false;
+                }
+
+                int paletteIndex = (int)((target - 0xFF8240) / 2);
+                return MatchVariants(new[] { "palette_set", "palette_set_l", "palette_set_l28", "palette_set_l32" }, new RExpr[] { Number(paletteIndex), word },
+                    run, index, 1, names, out statement, out entry, out consumed);
+            }
+
+            // Shifter mode: move.b #mode,$FF8260
+            if (IsConstantByteWrite(instruction, 0xFF8260, out uint mode) && mode <= 3)
+            {
+                return MatchVariants(new[] { "shifter_mode", "shifter_mode_l", "shifter_mode_l28", "shifter_mode_l32" }, new RExpr[] { Number(mode) },
+                    run, index, 1, names, out statement, out entry, out consumed);
+            }
+
+            // MFP enable / ack: move.b #mask,$FFFA09/$FFFA07 or $FFFA11/$FFFA0F, exactly one bit moved
+            if (ByteImmediate(instruction, out uint mask) && target is 0xFFFA09 or 0xFFFA07 or 0xFFFA11 or 0xFFFA0F)
+            {
+                bool enable = target is 0xFFFA09 or 0xFFFA07;
+                uint moved = enable ? mask : (~mask) & 0xFF;
+                if (moved == 0 || (moved & (moved - 1)) != 0)
+                {
+                    return false;
+                }
+
+                int bit = 0;
+                while ((moved >> bit) > 1)
+                {
+                    bit++;
+                }
+
+                int source = bit + (target is 0xFFFA07 or 0xFFFA0F ? 8 : 0);
+                return MatchVariants(enable ? new[] { "mfp_enable", "mfp_enable_l", "mfp_enable_l28", "mfp_enable_l32" } : new[] { "mfp_ack", "mfp_ack_l", "mfp_ack_l28", "mfp_ack_l32" },
+                    new RExpr[] { Number(source) }, run, index, 1, names, out statement, out entry, out consumed);
+            }
+
+            // Vector install: move.l handler,vectorSlot (a catalogue LowMemoryMap vector row)
+            if (instruction.Size == 2 && LowMemoryMap.Rows.Any(row => row.IsVector && row.Address == target))
+            {
+                RExpr? handler = OperandExpressionOrNull(instruction.Operands[0], 2, names);
+                if (handler is null)
+                {
+                    return false;
+                }
+
+                return MatchVariants(new[] { "vector_install", "vector_install_l", "vector_install_l28", "vector_install_l32" },
+                    new RExpr[] { Number(target), handler }, run, index, 1, names, out statement, out entry, out consumed);
+            }
+
+            return false;
+        }
+
+        // Shifter mode clear: clr.b $FF8260
+        if (instruction.Family == M68000.Family.Clr && instruction.Size == 0 && instruction.Operands.Length == 1 &&
+            AbsoluteAddress(instruction.Operands[0]) == 0xFF8260)
+        {
+            return MatchVariants(new[] { "shifter_mode_clr", "shifter_mode_clr_l", "shifter_mode_clr_l28", "shifter_mode_clr_l32" }, Array.Empty<RExpr>(),
+                run, index, 1, names, out statement, out entry, out consumed);
+        }
+
+        // Palette add: addi.w #word,$FF8240 + 2*index
+        if (instruction.Family == M68000.Family.Addi && instruction.Size == 1 && instruction.Operands.Length == 2 &&
+            instruction.Operands[0].Kind == OperandKind.Immediate && AbsoluteAddress(instruction.Operands[1]) is { } addTarget &&
+            addTarget >= 0xFF8240 && addTarget <= 0xFF825E && ((addTarget - 0xFF8240) & 1) == 0)
+        {
+            int paletteIndex = (int)((addTarget - 0xFF8240) / 2);
+            uint word = instruction.Operands[0].Value & 0xFFFF;
+            return MatchVariants(new[] { "palette_add", "palette_add_l", "palette_add_l28", "palette_add_l32" },
+                new RExpr[] { Number(paletteIndex), Number(word) }, run, index, 1, names, out statement, out entry, out consumed);
+        }
+
+        // MFP enable read-modify-write: bset.b #bit,$FFFA09/$FFFA07
+        if (instruction.Family == M68000.Family.Bset && instruction.Operands.Length == 2 &&
+            instruction.Operands[0].Kind == OperandKind.Immediate && AbsoluteAddress(instruction.Operands[1]) is { } setTarget &&
+            setTarget is 0xFFFA09 or 0xFFFA07)
+        {
+            int bit = (int)(instruction.Operands[0].Value & 7);
+            int source = bit + (setTarget == 0xFFFA07 ? 8 : 0);
+            return MatchVariants(new[] { "mfp_enable_bset", "mfp_enable_bset_l", "mfp_enable_bset_l28", "mfp_enable_bset_l32" }, new RExpr[] { Number(source) },
+                run, index, 1, names, out statement, out entry, out consumed);
+        }
+
+        // MFP ack read-modify-write: bclr.b #bit,$FFFA11/$FFFA0F
+        if (instruction.Family == M68000.Family.Bclr && instruction.Operands.Length == 2 &&
+            instruction.Operands[0].Kind == OperandKind.Immediate && AbsoluteAddress(instruction.Operands[1]) is { } clrTarget &&
+            clrTarget is 0xFFFA11 or 0xFFFA0F)
+        {
+            int bit = (int)(instruction.Operands[0].Value & 7);
+            int source = bit + (clrTarget == 0xFFFA0F ? 8 : 0);
+            return MatchVariants(new[] { "mfp_ack_bclr", "mfp_ack_bclr_l", "mfp_ack_bclr_l28", "mfp_ack_bclr_l32" }, new RExpr[] { Number(source) },
+                run, index, 1, names, out statement, out entry, out consumed);
+        }
+
+        return false;
     }
 
     /// <summary>
@@ -394,6 +950,23 @@ public static class Decompiler
     // =========================================================================================
     // rendering one instruction to its statement
     // =========================================================================================
+
+    /// <summary>
+    /// Append one instruction's catalogue annotations (the trap contract, the hardware value decode,
+    /// the subscription sentence) to the statement comment: the raw statements stay annotated by the
+    /// listing facts, never rewritten.
+    /// </summary>
+    static void AppendAnnotations(StringBuilder builder, Instruction instruction)
+    {
+        foreach (ListingAnnotation annotation in instruction.Annotations)
+        {
+            builder.Append("  ; ").Append(annotation.Kind == AnnotationKind.String ? "string " + annotation.Name : annotation.Name);
+            if (!string.IsNullOrEmpty(annotation.Detail))
+            {
+                builder.Append(" (").Append(annotation.Detail).Append(')');
+            }
+        }
+    }
 
     /// <summary>Render one instruction as its canonical statement and say which tier it is (1 operator, 2 intrinsic).</summary>
     public static (string Text, int Tier) RenderStatement(Instruction instruction, NameTable? names = null)

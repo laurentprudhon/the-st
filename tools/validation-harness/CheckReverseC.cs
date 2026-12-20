@@ -21,6 +21,7 @@ using System.Text;
 using System.Text.Json;
 using System.Text.RegularExpressions;
 using TheST.Emulator.Analysis;
+using TheST.Emulator.Analysis.Annotations;
 using TheST.Emulator.Analysis.Disassembly;
 using TheST.Emulator.Analysis.ReverseC;
 using TheST.Machine.Cpu;
@@ -52,6 +53,7 @@ internal static class ReverseCChecks
         Console.WriteLine();
         DecompileSection(prg, text, data);
         Console.WriteLine();
+        CatalogueSugarsSection();
 
         Console.WriteLine(_failures == 0 ? "check-reversec PASS" : $"check-reversec FAIL ({_failures} failing)");
         return _failures == 0 ? 0 : 1;
@@ -689,6 +691,424 @@ internal static class ReverseCChecks
                 "if/else, while, do/while, for and goto lower to the fixed word-form patterns (bcc.w/bra.w, 4 bytes each)",
                 $"expected {string.Join(" ", expected.Select(word => word.ToString("X4", CultureInfo.InvariantCulture)))}; got {string.Join(" ", actual.Select(word => word.ToString("X4", CultureInfo.InvariantCulture)))}");
         }
+    }
+
+    // =========================================================================================
+    // 8. catalogue sugars — tier 3, keyed by the catalogue rows, one fixed lowering each
+    // =========================================================================================
+
+    static void CatalogueSugarsSection()
+    {
+        Console.WriteLine("8. catalogue sugars — the registry keyed by catalogue rows, the compiler, the decompiler matcher");
+
+        // ---- the registry --------------------------------------------------------------------------
+        int osEntries = SugarRegistry.Entries.Count(entry => entry.Class == SugarClass.OsCall);
+        int idiomEntries = SugarRegistry.Entries.Count(entry => entry.Class == SugarClass.MachineIdiom);
+        int fixedCalls = SugarRegistry.Entries.Count(entry => entry.Class == SugarClass.OsCall && entry.Fixed);
+        int refusedCalls = SugarRegistry.Entries.Count(entry => entry.Class == SugarClass.OsCall && !entry.Fixed);
+        Check(SugarRegistry.Count == 626 && osEntries == 582 && idiomEntries == 44 && fixedCalls == 510 && refusedCalls == 72,
+            "the sugar registry holds 626 entries: 102 pushed-selector rows x 5 stack-adjust variants (510), 72 refused AES/VDI, and 11 machine idioms x 4 address encodings (44)",
+            $"entries {SugarRegistry.Count}, OS calls {osEntries} (fixed {fixedCalls}, refused {refusedCalls}), idioms {idiomEntries}");
+
+        var rowErrors = new List<string>();
+        foreach (TrapRow row in TrapTable.Rows)
+        {
+            string baseName = row.Family.ToLowerInvariant() + "_" + row.Name.ToLowerInvariant();
+            bool pushed = row.Trap is 1 or 13 or 14;
+            if (!pushed)
+            {
+                SugarEntry? refused = SugarRegistry.Find(baseName);
+                if (refused is null || refused.Class != SugarClass.OsCall || refused.Fixed || refused.Refusal.Length == 0 ||
+                    refused.Catalogue.IndexOf(row.Name, StringComparison.Ordinal) < 0)
+                {
+                    rowErrors.Add(baseName);
+                }
+
+                continue;
+            }
+
+            ImmutableArray<SugarEntry> variants = SugarRegistry.OsCallVariants(baseName);
+            if (variants.Length != 5 || variants.Select(entry => entry.Cleanup).Distinct().Count() != 5)
+            {
+                rowErrors.Add(baseName);
+                continue;
+            }
+
+            foreach (SugarEntry variant in variants)
+            {
+                if (!variant.Fixed || variant.Signature != row.Signature || variant.Trap != row.Trap ||
+                    variant.Selector != row.Selector || variant.Args.Length != row.StackArguments.Length ||
+                    variant.Catalogue.IndexOf(row.Name, StringComparison.Ordinal) < 0)
+                {
+                    rowErrors.Add(variant.Name);
+                }
+            }
+        }
+
+        Check(rowErrors.Count == 0,
+            "every one of the 174 catalogue trap rows is keyed by the row: the 102 pushed-selector rows carry five stack-adjust variants (default, addaw, addal, addqw, noadj), the 72 AES/VDI rows are refused",
+            string.Join(", ", rowErrors.Take(6)));
+
+        Check(TrapTable.Rows.Where(row => row.Trap is 1 or 13 or 14).All(row =>
+                row.StackArguments.Length > 0 || row.Arguments.Contains("(no arguments)", StringComparison.Ordinal)) &&
+              TrapTable.Rows.Where(row => row.Family is "AES" or "VDI").All(row => row.StackArguments.Length == 0),
+            "the catalogue's structured stack arguments come from the Stack helper for the pushed-selector rows; AES/VDI rows stay empty");
+
+        SugarEntry? fread = SugarRegistry.Find("gemdos_fread");
+        SugarEntry? freadAddaw = SugarRegistry.Find("gemdos_fread_addaw");
+        SugarEntry? freadAddal = SugarRegistry.Find("gemdos_fread_addal");
+        SugarEntry? freadAddqw = SugarRegistry.Find("gemdos_fread_addqw");
+        SugarEntry? freadNoadj = SugarRegistry.Find("gemdos_fread_noadj");
+        Check(fread is { Fixed: true, Trap: 1, Selector: 0x3F, Cleanup: OsCleanupStyle.Default } &&
+              freadAddaw is { Fixed: true, Cleanup: OsCleanupStyle.AddaW } &&
+              freadAddal is { Fixed: true, Cleanup: OsCleanupStyle.AddaL } &&
+              freadAddqw is { Fixed: true, Cleanup: OsCleanupStyle.AddqW } &&
+              freadNoadj is { Fixed: true, Cleanup: OsCleanupStyle.NoAdjust } &&
+              fread.Args.Length == 3 && fread.Args[0] == new SugarArgument("handle", 2) &&
+              fread.Args[1] == new SugarArgument("count", 4) && fread.Args[2] == new SugarArgument("buf", 4) &&
+              fread.Signature == "long Fread(short handle, long count, void *buf)" &&
+              fread.Catalogue.Contains("TrapTable trap #1 GEMDOS selector 0x3F (Fread)", StringComparison.Ordinal),
+            "gemdos_fread and its _addaw/_addal/_addqw/_noadj variants are keyed by the GEMDOS Fread row: signature, and handle.w/count.l/buf.l from the row's structured arguments",
+            fread?.Catalogue ?? "missing");
+
+        SugarEntry? aesEntry = SugarRegistry.Find("aes_appl_init");
+        Check(aesEntry is { Fixed: false, Refusal: var aesRefusal } &&
+              aesRefusal.Contains("AESPB/VDIPB", StringComparison.Ordinal) &&
+              aesEntry.Lowering == "none",
+            "aes_appl_init is a named refusal: the AES/VDI arguments live in the AESPB/VDIPB block and vary per call",
+            aesEntry?.Refusal ?? "missing");
+
+        var idioms = new (string Name, string RowFragment, SugarIdiom Idiom)[]
+        {
+            ("psg_select", "PSG register select", SugarIdiom.PsgSelect),
+            ("psg_write", "PSG data", SugarIdiom.PsgWrite),
+            ("palette_set", "Palette registers (16 words)", SugarIdiom.PaletteSet),
+            ("palette_add", "Palette registers (16 words)", SugarIdiom.PaletteAdd),
+            ("shifter_mode", "Video resolution mode", SugarIdiom.ShifterMode),
+            ("shifter_mode_clr", "Video resolution mode", SugarIdiom.ShifterModeClr),
+            ("mfp_enable", "MFP IERB", SugarIdiom.MfpEnable),
+            ("mfp_enable_bset", "MFP IERB", SugarIdiom.MfpEnableBset),
+            ("mfp_ack", "MFP ISRB", SugarIdiom.MfpAck),
+            ("mfp_ack_bclr", "MFP ISRB", SugarIdiom.MfpAckBclr),
+            ("vector_install", "VBL interrupt vector", SugarIdiom.VectorInstall)
+        };
+        var idiomErrors = new List<string>();
+        foreach ((string name, string rowFragment, SugarIdiom idiom) in idioms)
+        {
+            var encodings = new (string Suffix, AddressEncoding Encoding)[]
+            {
+                (string.Empty, AddressEncoding.Word), ("_l", AddressEncoding.Long), ("_l28", AddressEncoding.Long28), ("_l32", AddressEncoding.Long32)
+            };
+            bool ok = true;
+            SugarEntry? first = SugarRegistry.Find(name);
+            foreach ((string suffix, AddressEncoding encoding) in encodings)
+            {
+                SugarEntry? entry = SugarRegistry.Find(name + suffix);
+                if (entry is null || entry.Class != SugarClass.MachineIdiom || entry.Idiom != idiom || !entry.Fixed ||
+                    entry.Encoding != encoding || first is null || entry.Args.Length != first.Args.Length ||
+                    entry.Signature.Length == 0 ||
+                    entry.Catalogue.IndexOf(rowFragment, StringComparison.Ordinal) < 0)
+                {
+                    ok = false;
+                }
+            }
+
+            if (!ok)
+            {
+                idiomErrors.Add(name);
+            }
+        }
+
+        Check(idiomErrors.Count == 0,
+            "the eleven machine idioms are keyed by their catalogue rows and each registered in four address encodings: base abs.w, _l 24-bit abs.l ($00FFxxxx), _l28 28-bit abs.l ($0FFFxxxx) and _l32 32-bit abs.l ($FFFFxxxx): psg_select, psg_write, palette_set, palette_add, shifter_mode, shifter_mode_clr, mfp_enable, mfp_enable_bset, mfp_ack, mfp_ack_bclr, vector_install",
+            string.Join(", ", idiomErrors));
+
+        // ---- the compiler: each sugar variant lowers to its fixed words (hand-written from the 68000 encoding) ----
+        string sugarText =
+            "void sugars(void) @ 0x0001001C {\n" +
+            "  gemdos_fread(clr(), 0x100, pea(0x00012000));\n" +
+            "  bios_bconin(0x01);\n" +
+            "  xbios_scrdmp();\n" +
+            "  gemdos_cconws(pea(0x00010200));\n" +
+            "  gemdos_fwrite_addaw(0x3E, 0x100, pea(0x00012000));\n" +
+            "  gemdos_fread_addal(d0w, 0x100, pea(0x00012000));\n" +
+            "  gemdos_fclose_addqw(0x3E);\n" +
+            "  xbios_vsync_noadj();\n" +
+            "  psg_select(0x0E);\n" +
+            "  psg_select_l(0x0E);\n" +
+            "  psg_write(0, 0x40);\n" +
+            "  psg_write_l(0, 0x40);\n" +
+            "  palette_set(0, 0x0777);\n" +
+            "  palette_set_l(0, 0x0777);\n" +
+            "  palette_add(0, 0x0123);\n" +
+            "  palette_add_l(0, 0x0123);\n" +
+            "  shifter_mode(2);\n" +
+            "  shifter_mode_l(2);\n" +
+            "  shifter_mode_clr();\n" +
+            "  shifter_mode_clr_l();\n" +
+            "  mfp_enable(6);\n" +
+            "  mfp_enable_l(6);\n" +
+            "  mfp_enable_bset(6);\n" +
+            "  mfp_enable_bset_l(6);\n" +
+            "  mfp_ack(6);\n" +
+            "  mfp_ack_l(6);\n" +
+            "  mfp_ack_bclr(6);\n" +
+            "  mfp_ack_bclr_l(6);\n" +
+            "  vector_install(0x70, 0x00012340);\n" +
+            "  vector_install_l(0x70, 0x00012340);\n" +
+            "  mfp_ack_bclr_l32(6);\n" +
+            "  shifter_mode_clr_l32();\n" +
+            "  palette_add_l32(0, 0x0123);\n" +
+            "  palette_add_l28(0, 0x0123);\n" +
+            "  psg_select_l32(0x0E);\n" +
+            "  *(u16*)(--sp) = 0x3F;\n" +
+            "  trap(1);\n" +
+            "  sp += 8;\n" +
+            "  *(u8*)0x00FF8800 = 0x12;\n" +
+            "  *(u8*)0x00FFFA09 = 0x42;\n" +
+            "  rts();\n" +
+            "}\n";
+
+        ushort[] expectedWords =
+        [
+            0x4879, 0x0001, 0x2000,                   // gemdos_fread: pea $00012000 (buf)
+            0x2F3C, 0x0000, 0x0100,                   // gemdos_fread: move.l #$00000100,-(sp) (count)
+            0x4267,                                   // gemdos_fread: clr.w -(sp) (handle 0)
+            0x3F3C, 0x003F,                           // gemdos_fread: move.w #$003F,-(sp)
+            0x4E41,                                   // gemdos_fread: trap #1
+            0x4FEF, 0x000C,                           // gemdos_fread: lea 12(sp),sp
+            0x3F3C, 0x0001,                           // bios_bconin: move.w #$0001,-(sp)
+            0x3F3C, 0x0002,                           // bios_bconin: move.w #$0002,-(sp)
+            0x4E4D,                                   // bios_bconin: trap #13
+            0x588F,                                   // bios_bconin: addq.l #4,sp
+            0x3F3C, 0x0014,                           // xbios_scrdmp: move.w #$0014,-(sp)
+            0x4E4E,                                   // xbios_scrdmp: trap #14
+            0x548F,                                   // xbios_scrdmp: addq.l #2,sp
+            0x4879, 0x0001, 0x0200,                   // gemdos_cconws: pea $00010200
+            0x3F3C, 0x0009,                           // gemdos_cconws: move.w #$0009,-(sp)
+            0x4E41,                                   // gemdos_cconws: trap #1
+            0x5C8F,                                   // gemdos_cconws: addq.l #6,sp
+            0x4879, 0x0001, 0x2000,                   // gemdos_fwrite_addaw: pea $00012000
+            0x2F3C, 0x0000, 0x0100,                   // gemdos_fwrite_addaw: move.l #$00000100,-(sp)
+            0x3F3C, 0x003E,                           // gemdos_fwrite_addaw: move.w #$003E,-(sp)
+            0x3F3C, 0x0040,                           // gemdos_fwrite_addaw: move.w #$0040,-(sp)
+            0x4E41,                                   // gemdos_fwrite_addaw: trap #1
+            0xDEFC, 0x000C,                           // gemdos_fwrite_addaw: adda.w #12,sp
+            0x4879, 0x0001, 0x2000,                   // gemdos_fread_addal: pea $00012000
+            0x2F3C, 0x0000, 0x0100,                   // gemdos_fread_addal: move.l #$00000100,-(sp)
+            0x3F00,                                   // gemdos_fread_addal: move.w d0,-(sp)
+            0x3F3C, 0x003F,                           // gemdos_fread_addal: move.w #$003F,-(sp)
+            0x4E41,                                   // gemdos_fread_addal: trap #1
+            0xDFFC, 0x0000, 0x000C,                   // gemdos_fread_addal: adda.l #12,sp
+            0x3F3C, 0x003E,                           // gemdos_fclose_addqw: move.w #$003E,-(sp)
+            0x3F3C, 0x003E,                           // gemdos_fclose_addqw: move.w #$003E,-(sp)
+            0x4E41,                                   // gemdos_fclose_addqw: trap #1
+            0x584F,                                   // gemdos_fclose_addqw: addq.w #4,sp
+            0x3F3C, 0x0025,                           // xbios_vsync_noadj: move.w #$0025,-(sp)
+            0x4E4E,                                   // xbios_vsync_noadj: trap #14
+            0x11FC, 0x000E, 0x8800,                   // psg_select(0x0E) abs.w
+            0x13FC, 0x000E, 0x00FF, 0x8800,           // psg_select_l(0x0E) abs.l
+            0x11FC, 0x0000, 0x8800,                   // psg_write: select 0 abs.w
+            0x11FC, 0x0040, 0x8802,                   // psg_write: data $40 abs.w
+            0x13FC, 0x0000, 0x00FF, 0x8800,           // psg_write_l: select 0 abs.l
+            0x13FC, 0x0040, 0x00FF, 0x8802,           // psg_write_l: data $40 abs.l
+            0x31FC, 0x0777, 0x8240,                   // palette_set(0, 0x0777) abs.w
+            0x33FC, 0x0777, 0x00FF, 0x8240,           // palette_set_l(0, 0x0777) abs.l
+            0x0678, 0x0123, 0x8240,                   // palette_add(0, 0x0123) abs.w
+            0x0679, 0x0123, 0x00FF, 0x8240,           // palette_add_l(0, 0x0123) abs.l
+            0x11FC, 0x0002, 0x8260,                   // shifter_mode(2) abs.w
+            0x13FC, 0x0002, 0x00FF, 0x8260,           // shifter_mode_l(2) abs.l
+            0x4238, 0x8260,                           // shifter_mode_clr() abs.w
+            0x4239, 0x00FF, 0x8260,                   // shifter_mode_clr_l() abs.l
+            0x11FC, 0x0040, 0xFA09,                   // mfp_enable(6) abs.w
+            0x13FC, 0x0040, 0x00FF, 0xFA09,           // mfp_enable_l(6) abs.l
+            0x08F8, 0x0006, 0xFA09,                   // mfp_enable_bset(6) abs.w
+            0x08F9, 0x0006, 0x00FF, 0xFA09,           // mfp_enable_bset_l(6) abs.l
+            0x11FC, 0x00BF, 0xFA11,                   // mfp_ack(6) abs.w
+            0x13FC, 0x00BF, 0x00FF, 0xFA11,           // mfp_ack_l(6) abs.l
+            0x08B8, 0x0006, 0xFA11,                   // mfp_ack_bclr(6) abs.w
+            0x08B9, 0x0006, 0x00FF, 0xFA11,           // mfp_ack_bclr_l(6) abs.l
+            0x21FC, 0x0001, 0x2340, 0x0070,           // vector_install(0x70, 0x00012340) abs.w
+            0x23FC, 0x0001, 0x2340, 0x0000, 0x0070,   // vector_install_l(0x70, 0x00012340) abs.l
+            0x08B9, 0x0006, 0xFFFF, 0xFA11,           // mfp_ack_bclr_l32(6) sign-extended abs.l
+            0x4239, 0xFFFF, 0x8260,                   // shifter_mode_clr_l32() sign-extended abs.l
+            0x0679, 0x0123, 0xFFFF, 0x8240,           // palette_add_l32(0, 0x0123) sign-extended abs.l
+            0x0679, 0x0123, 0x0FFF, 0x8240,           // palette_add_l28(0, 0x0123) 28-bit abs.l
+            0x13FC, 0x000E, 0xFFFF, 0x8800,           // psg_select_l32(0x0E) sign-extended abs.l
+            0x3F3C, 0x003F, 0x4E41, 0x508F,           // raw: move.w #$3F,-(sp); trap #1; addq.l #8,sp (wrong stack adjust)
+            0x13FC, 0x0012, 0x00FF, 0x8800,           // raw: move.b #$12,$FF8800 (outside $00..$0F)
+            0x13FC, 0x0042, 0x00FF, 0xFA09,           // raw: move.b #$42,$FFFA09 (two IERB bits)
+            0x4E75                                    // rts
+        ];
+
+        byte[] textBytes = WordsToBytes(expectedWords);
+        var manifest = new Manifest(Base, Base + 28, textBytes.Length, 0, 0, 0, 0, 0, 0,
+            ImmutableArray<uint>.Empty, Header(textBytes.Length, 0, 0, 0, 0, 0, 0), textBytes, [], [], [0, 0, 0, 0]);
+        CompileResult compiled = Compiler.Compile(new ProjectDocument(manifest, string.Empty, sugarText, null));
+        Check(compiled.Ok, "the sugar sample compiles", compiled.Error?.Locate() ?? string.Empty);
+        if (compiled.Ok)
+        {
+            ushort[] actual = compiled.Text.Chunk(2).Select(pair => (ushort)((pair[0] << 8) | pair[1])).ToArray();
+            Check(actual.SequenceEqual(expectedWords),
+                "every sugar variant lowers to its fixed pattern: push-selector trap sequences (pea/clr pushes and the five stack adjusts) and the chip idioms in both address encodings; the raw sites stay as written",
+                $"got {string.Join(" ", actual.Select(word => word.ToString("X4", CultureInfo.InvariantCulture)))}");
+        }
+
+        // ---- the decompiler: emission on matches the same bytes; default off keeps the raw statements ----
+        byte[] sugarPrg = PrgFromWords(expectedWords);
+        DecompiledProject rawProject = Decompiler.Decompile(sugarPrg, Base);
+        DecompiledProject sugarProject = Decompiler.Decompile(sugarPrg, Base, emitSugars: true);
+        RoundTripReport rawReport = RoundTrip.Verify(sugarPrg, Base);
+        RoundTripReport sugarReport = RoundTrip.Verify(sugarProject);
+
+        Check(rawProject.Census.Tier3 == 0 && rawProject.Census.SugarClasses.Length == 0 &&
+              !rawProject.Statements.Contains("gemdos_fread(", StringComparison.Ordinal) &&
+              !rawProject.Statements.Contains("psg_select(", StringComparison.Ordinal) &&
+              !rawProject.Statements.Contains("vector_install(", StringComparison.Ordinal),
+            "the decompiler's landed default (emitSugars false) keeps the raw tier-1/tier-2 statements and reports tier 3 = 0",
+            $"tier3 {rawProject.Census.Tier3}, classes {rawProject.Census.SugarClasses.Length}");
+        Check(rawProject.Statements.Contains("; GEMDOS Fread (", StringComparison.Ordinal) &&
+              rawProject.Statements.Contains("; PSG register select (", StringComparison.Ordinal) &&
+              rawProject.Statements.Contains("; VBL interrupt vector (", StringComparison.Ordinal),
+            "the raw statements are annotated by the listing facts: the trap contract, the register value decode and the subscription sentence ride in the statement comment",
+            rawProject.Statements.Split('\n').FirstOrDefault(line => line.Contains("trap(1);", StringComparison.Ordinal)) ?? string.Empty);
+        Check(rawReport.Equal, "the raw decompilation round-trips byte for byte (compile(decompile(bytes)) == bytes)");
+
+        string[] expectedSugarLines =
+        [
+            "gemdos_fread(clr(), 0x0100, pea(0x00012000));",
+            "bios_bconin(1);",
+            "xbios_scrdmp();",
+            "gemdos_cconws(pea(0x00010200));",
+            "gemdos_fwrite_addaw(0x3E, 0x0100, pea(0x00012000));",
+            "gemdos_fread_addal(d0w, 0x0100, pea(0x00012000));",
+            "gemdos_fclose_addqw(0x3E);",
+            "xbios_vsync_noadj();",
+            "psg_select(0x0E);",
+            "psg_select_l(0x0E);",
+            "psg_write(0, 0x40);",
+            "psg_write_l(0, 0x40);",
+            "palette_set(0, 0x0777);",
+            "palette_set_l(0, 0x0777);",
+            "palette_add(0, 0x0123);",
+            "palette_add_l(0, 0x0123);",
+            "shifter_mode(2);",
+            "shifter_mode_l(2);",
+            "shifter_mode_clr();",
+            "shifter_mode_clr_l();",
+            "mfp_enable(6);",
+            "mfp_enable_l(6);",
+            "mfp_enable_bset(6);",
+            "mfp_enable_bset_l(6);",
+            "mfp_ack(6);",
+            "mfp_ack_l(6);",
+            "mfp_ack_bclr(6);",
+            "mfp_ack_bclr_l(6);",
+            "vector_install(0x70, 0x00012340);",
+            "vector_install_l(0x70, 0x00012340);",
+            "mfp_ack_bclr_l32(6);",
+            "shifter_mode_clr_l32();",
+            "palette_add_l32(0, 0x0123);",
+            "palette_add_l28(0, 0x0123);",
+            "psg_select_l32(0x0E);"
+        ];
+        var missingLines = expectedSugarLines.Where(line => !sugarProject.Statements.Contains("  " + line, StringComparison.Ordinal)).ToList();
+        int statementLines = sugarProject.Statements.Split('\n').Count(line => line.Contains("  // 0x", StringComparison.Ordinal));
+        Check(statementLines == 41,
+            "with emission on the decompiler emits one tier-3 statement per matched site (41 statements: the 35 sugar variants and 6 raw instructions)",
+            $"statement lines {statementLines}");
+        Check(missingLines.Count == 0,
+            "all thirty-five sugar variants are emitted as statements: eight OS calls (with pea/clr pushes and the five stack adjusts) and twenty-seven chip idioms (eleven idioms across four address encodings, five long-form examples exercised)",
+            string.Join(" | ", missingLines));
+        int freadLines = sugarProject.Statements.Split('\n').Count(line => line.Contains("gemdos_fread(", StringComparison.Ordinal));
+        Check(freadLines == 1 &&
+              sugarProject.Statements.Contains("*(u16*)(--sp) = 0x3F;", StringComparison.Ordinal) &&
+              sugarProject.Statements.Contains("trap(1);", StringComparison.Ordinal) &&
+              sugarProject.Statements.Contains("*(u8*)0x00FF8800 = 0x12;", StringComparison.Ordinal) &&
+              sugarProject.Statements.Contains("*(u8*)0x00FFFA09 = 0x42;", StringComparison.Ordinal),
+            "a site whose bytes are not a fixed lowering stays raw: the Fread selector with no arguments, register $12 and a two-bit IERB write",
+            $"gemdos_fread lines {freadLines}");
+        Check(sugarReport.Equal,
+            "the catalogue sugar decompilation round-trips byte for byte (compile(decompile(bytes)) == bytes)",
+            sugarReport.First is null ? string.Empty : $"{sugarReport.First.Segment} at {sugarReport.First.Address:X8}: expected {sugarReport.First.Expected}, actual {sugarReport.First.Actual}");
+
+        Census census = sugarProject.Census;
+        Console.WriteLine($"         census (emission on): {census.Instructions} instructions — tier 1: {census.Tier1}, tier 2: {census.Tier2}, tier 3: {census.Tier3}; classes {census.SugarClasses.Length}");
+        foreach (SugarClassCensus sugarClass in census.SugarClasses)
+        {
+            Console.WriteLine($"         {sugarClass.Class,-14} statements {sugarClass.Statements,2}  instructions {sugarClass.Instructions,2}");
+        }
+
+        SugarClassCensus? osCensus = census.SugarClasses.FirstOrDefault(item => item.Class == SugarClass.OsCall);
+        SugarClassCensus? idiomCensus = census.SugarClasses.FirstOrDefault(item => item.Class == SugarClass.MachineIdiom);
+        bool censusSums = census.Tier1 + census.Tier2 + census.Tier3 == census.Instructions &&
+                          census.Families.Sum(family => family.Total) == census.Instructions &&
+                          census.Families.Sum(family => family.Tier1) == census.Tier1 &&
+                          census.Families.Sum(family => family.Tier2) == census.Tier2 &&
+                          census.Families.Sum(family => family.Tier3) == census.Tier3;
+        Check(census.Instructions == 70 && census.Tier1 == 4 && census.Tier2 == 2 && census.Tier3 == 64 && censusSums,
+            "the census counts the tier-3 instructions and partitions the totals: 70 instructions — tier 1: 4, tier 2: 2, tier 3: 64",
+            $"{census.Instructions}/{census.Tier1}/{census.Tier2}/{census.Tier3} sums {censusSums}");
+        Check(osCensus == new SugarClassCensus(SugarClass.OsCall, 8, 35) &&
+              idiomCensus == new SugarClassCensus(SugarClass.MachineIdiom, 27, 29),
+            "the census reports which sugar classes were emitted: OS calls 8 statements / 35 instructions, machine idioms 27 / 29",
+            $"os {osCensus?.Statements}/{osCensus?.Instructions}, idioms {idiomCensus?.Statements}/{idiomCensus?.Instructions}");
+
+        // ---- named compile errors at the statement's line ---------------------------------------------
+        var refusals = new (string Statements, string Fragment)[]
+        {
+            ("void f(void) @ 0x0001001C {\n  gemdos_fread(d0w);\n  rts();\n}\n", "gemdos_fread takes 3 argument(s), got 1"),
+            ("void f(void) @ 0x0001001C {\n  gemdos_fread(d0l, 0x100, 0x00012000);\n  rts();\n}\n", "register 'd0l' is long, the statement is word"),
+            ("void f(void) @ 0x0001001C {\n  psg_select(0x10);\n  rts();\n}\n", "PSG register index 16 is outside 0..15"),
+            ("void f(void) @ 0x0001001C {\n  palette_set(16, 0x0777);\n  rts();\n}\n", "palette index 16 is outside 0..15"),
+            ("void f(void) @ 0x0001001C {\n  shifter_mode(4);\n  rts();\n}\n", "shifter mode 4 is outside 0..3"),
+            ("void f(void) @ 0x0001001C {\n  mfp_enable(16);\n  rts();\n}\n", "MFP source 16 is outside 0..15"),
+            ("void f(void) @ 0x0001001C {\n  psg_write(0, d0w);\n  rts();\n}\n", "register 'd0w' is word, the statement is byte"),
+            ("void f(void) @ 0x0001001C {\n  palette_set(d0w, 0x0777);\n  rts();\n}\n", "palette_set needs a constant here"),
+            ("void f(void) @ 0x0001001C {\n  aes_appl_init();\n  rts();\n}\n", "has no fixed lowering"),
+            ("void f(void) @ 0x0001001C {\n  vector_install(0x1234, 0x2000);\n  rts();\n}\n", "not a catalogue vector row"),
+            ("void f(void) @ 0x0001001C {\n  gemdos_frobnicate();\n  rts();\n}\n", "unknown intrinsic 'gemdos_frobnicate'"),
+            ("void f(void) @ 0x0001001C {\n  gemdos_cconws(pea());\n  rts();\n}\n", "pea(...) wraps one long address argument"),
+            ("void f(void) @ 0x0001001C {\n  gemdos_fclose(clr(1));\n  rts();\n}\n", "clr() takes no argument")
+        };
+        var refusalFailures = new List<string>();
+        var emptyManifest = new Manifest(Base, Base + 28, 0, 0, 0, 0, 0, 0, 0, ImmutableArray<uint>.Empty,
+            Header(0, 0, 0, 0, 0, 0, 0), [], [], [], [0, 0, 0, 0]);
+        foreach ((string refusalStatements, string fragment) in refusals)
+        {
+            CompileResult refusal = Compiler.Compile(new ProjectDocument(emptyManifest, string.Empty, refusalStatements, null));
+            if (refusal.Ok || refusal.Error is not { Line: 2 } error ||
+                error.Message.IndexOf(fragment, StringComparison.Ordinal) < 0)
+            {
+                refusalFailures.Add(fragment + " -> " + (refusal.Error?.Locate() ?? "compiled ok"));
+            }
+        }
+
+        Check(refusalFailures.Count == 0,
+            "thirteen sugar refusals are named compile errors at the statement's line: missing or mistyped arguments, out-of-range constants, malformed pea()/clr() wrappers, a sugar with no fixed lowering, a non-vector slot and an unknown name",
+            string.Join(" | ", refusalFailures));
+    }
+
+    static byte[] WordsToBytes(ushort[] words)
+    {
+        byte[] bytes = new byte[words.Length * 2];
+        for (int i = 0; i < words.Length; i++)
+        {
+            bytes[i * 2] = (byte)(words[i] >> 8);
+            bytes[i * 2 + 1] = (byte)words[i];
+        }
+
+        return bytes;
+    }
+
+    static byte[] PrgFromWords(ushort[] words)
+    {
+        byte[] text = WordsToBytes(words);
+        var prg = new List<byte>();
+        prg.AddRange(Header(text.Length, 0, 0, 0, 0, 0, 0));
+        prg.AddRange(text);
+        prg.AddRange([0, 0, 0, 0]);
+        return prg.ToArray();
     }
 
     // =========================================================================================
