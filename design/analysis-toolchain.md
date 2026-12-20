@@ -594,7 +594,13 @@ variant its intrinsic names). The structure the agent reads is the structure the
   reachable from the entry and the code pointers over the CFG's decodes (fall-through, branch, call
   and jump-table edges), never entering a data target, never starting an instruction inside a
   relocation slot, never overlapping an instruction already placed — so every byte of TEXT and DATA
-  is a statement's or a data declaration's, once. A trap #13/#14's selector is a pushed word (TOS and
+  is a statement's or a data declaration's, once. **The gate is the CFG's too (#456):**
+  `ControlFlow.RelocatedPointerTargets` / `GatePointerSeeds` is the one authority;
+  `ControlFlow.Build(PrgFile…)` and the CLI `cfg` seed `BuildCore` with the accepted code pointers
+  only, so the CFG's function list equals the decompiler's placed functions and a data pointer's
+  bytes stay unknown (listed with their reason) rather than fake functions. The trial decode sees
+  the executable image alone (TEXT + DATA at its loaded address, never the header, symbols or
+  relocation stream). A trap #13/#14's selector is a pushed word (TOS and
   EmuTOS both pop it from the stack, EmuTOS `bios/vectors.S` `biosxbios`: `move.w (sp)+,d0`); the
   reader never reads the word after the trap as an inline selector.
 - **Compiler (C → bytes).** Two passes: layout (every `@` placed declaration at its address, functions
@@ -775,6 +781,7 @@ draw, how they call these — are the host layer's (#217), not this document's.
 | `check-mem-history` | word and byte writes stamp `SetAt` with the slot's instant, move the old pair into `Previous`/`PreviousSetAt`, leave the untouched lane alone; `-1` reads as never written; the G8 measurement of the write path's cost is recorded | S1 |
 | `check-debugger` | boot of a real image: the sector ledger matches the sectors the boot sector's code names and the DMA destinations; dumps at a breakpoint sit at the true base (the base page reads back) | S2 |
 | `check-volume` | extracted bytes re-hash equal; a broken FAT chain is reported; a PRG's fixup count matches an independent count and no fixup sits 254 bytes after the previous one | S3 |
+| `check-volume` section 10 | the CFG's relocated-pointer seeds are the code/data gate's (#456): a literal RICK-shaped PRG (one `rts` entry, four relocated pointers into the TEXT blob) gives the CFG one function (the entry) and the decompiler one placed function and the blob `u8 d_0001001E[40]`; the coverage row is code 2 / unknown 92 (not code 14 / unknown 80), the unknown range 0x1001E/64 with its reason, and CLI `cfg` agrees — 64 `  ok  ` | #456 |
 | `check-disasm` | a listing re-encodes to the same bytes; zero instructions the encoder refuses on the sample; a function known from a string is found from the entry alone; the coverage is counted | S3 |
 | `check-reversec` | a literal fixture PRG: bytes → C → bytes equal (TEXT, DATA, relocations, header); after renaming/typing declarations the same bytes; a deliberate wrong statement is reported at its address | S4 |
 | catalogue sugars (§8 of `check-reversec`) | the 626-row registry keyed by the catalogue; thirty-five sugar statements (eight OS-call variants with `pea()`/`clr()` pushes and the five stack adjusts, twenty-seven chip idioms in four address encodings) compile to hand-written 68000 words and the decompiler matches only exact bytes; non-matching sites stay raw with their annotations; the census reports tier 3 by class; thirteen named compile errors at their lines | S8 |
@@ -882,6 +889,19 @@ past the run. **Licence (owner's ruling, 2026-12-20):** the reversible C of EmuT
 **GPL v2** — "the reversible C version should stay under GPL v2" — so the artifact travels with
 EmuTOS's `LICENSE.txt` and its README says so. The `check-emutos-reversible` and `check-emutos-step`
 rows are in `scripts/validate.sh` (36.0 s and 41.6 s inside stated 120.0 s budgets on the merged tree).
+
+`derived` The CFG's relocated pointer seeds (#456, 2026-12-20). The trial-decode code/data gate
+(#460) was the decompiler's alone while `ControlFlow.Build` seeded a function from every
+relocation target without it, so `analysis-cli cfg` presented four data pointers inside RICK.PRG's
+message blob as functions (code 92 / unknown 106 for the 198-byte file) while `decompile` placed
+one 19-statement function and the 88-byte blob. The gate now lives once
+(`ControlFlow.RelocatedPointerTargets` / `GatePointerSeeds`, shared by `ControlFlow.Build(PrgFile…)`,
+the CLI `cfg` and `Decompiler.Decompile`): only accepted code pointers seed the CFG, the trial
+decode sees TEXT + DATA alone at its loaded address, and the rejected pointers' bytes are unknown
+(listed with reason) instead of code. The literal witness in `check-volume` section 10 (one `rts`
+entry, four data pointers) is code 2 / unknown 92 / one function after the fix against code 14 /
+unknown 80 / four functions before; the decompiler's output is unchanged (one placed function, the
+blob `u8 d_0001001E[40]`, `equal: true`).
 
 `unknown` How far the agent's naming gets with the evidence rule: the first end-to-end run (S6) reports
 how many names were accepted, how many rejected by the lint, and how many survived the gate after the
