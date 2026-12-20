@@ -38,11 +38,15 @@ internal static class ProbeChecks
     const int Frames = 58;
     const int InsertFrame = 38;
 
-    // The guest program's RAM addresses.
+    // The guest program's RAM addresses. The loop counter sits outside the displayed bitmap
+    // ($000000–$007CFF at the reset video base): at $000506 it was the plane-3 word of a 16-pixel
+    // group and its carries turned six pixels of the picture — the "static" fixture was not static,
+    // and the frame-boundary phase of the counter decided whether the tail frames' digests matched
+    // (#467, the 4-clock answer grid moved the phase; check-probe's tail-static row read red).
     const uint Marker = 0x000500;
     const uint FirstDone = 0x000502;
     const uint SecondDone = 0x000504;
-    const uint LoopCounter = 0x000506;
+    const uint LoopCounter = 0x000E_0000;
     const uint FirstDma = 0x0008_0000;
     const uint SecondDma = 0x0008_0800;
 

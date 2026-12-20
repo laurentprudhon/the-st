@@ -410,12 +410,12 @@ no Hatari; `check-probe` runs it.
   `UpdateIrq`); a faulted interrupt acknowledge becomes vector 24 spurious without reading as a
   double fault; a halted 68000 must wait on `Wires.Reset` so `/RESET` can revive it.
 - **#452**: `AckStrobe` answers on the CPU clock's 4-tick grid one full bus cycle (16 ticks = 4
-  clocks) after the assertion; a phase-0 assertion costs 6 clocks because the shared `MD` wire
-  collides with video group deliveries at phase 0 mod 16. The external-slot grid is load-bearing
-  for that reason; the harness `BusDriver` reads `MD` by instant too. All three are documented in
-  `design/system-control-unit.md` §3/§5, `design/cpu-core.md` §5, `design/timers-and-events.md` §5.
-- **#467** (sibling, in flight at #472's writing): shared `MD` read by sequence, answer formula on
-  the 4-tick grid; `docs/handoffs/the-st-467-md-wire.md`.
+  clocks) after the assertion. It first landed on the external-slot grid, where a phase-0 assertion
+  cost 6 clocks because the shared `MD` wire collides with video group deliveries at phase 0 mod 16;
+  **#467** (landed after this workbench's writing, PR #474) reads `MD` by sequence in the CPU and
+  the harness `BusDriver` and puts the formula on the 4-tick grid — the external-slot grid is no
+  longer load-bearing (`design/system-control-unit.md` §3/§5, `design/cpu-core.md` §5,
+  `design/timers-and-events.md` §5, `docs/handoffs/the-st-467-after-md-wire.md`).
 
 ## 5. Witnesses, invariants, and the bar
 
@@ -434,7 +434,8 @@ Witnesses (`scripts/validate.sh` rows, Debug harness):
   points at a 370-byte guest program; two literal 720 KB `.st` disks whose sector 2 payloads
   differ). The guest starts the drive motor, reads track 0 side 0 sector 2 to `$080000`, waits, and
   reads it again to `$080800` after the `--insert-at 38:<disk B>` boundary, then loops incrementing
-  `$000506`. Rows cover the envelope and its key order, `frames.csv`, the trace window and format,
+  `$0E0000` (outside the displayed bitmap, so the picture is truly static; #467 moved it from
+  `$000506`, whose carries turned six pixels of a 16-pixel group). Rows cover the envelope and its key order, `frames.csv`, the trace window and format,
   the call ring's header/entries/chip counters, RAM dumps, peeks, PPM pictures, `--insert-at`
   swapping media, `--call-from` late install, the Debug cycle watch and the Release binary's
   refusal, the `ReplayProbe` public surface, neutrality against a plain `Machine` run (identical
@@ -443,12 +444,13 @@ Witnesses (`scripts/validate.sh` rows, Debug harness):
 - **`check-trace-diff`** — 18 `ok`: the clean match with noise filtered, a one-instruction
   divergence (opcode, PC, short stream), per-PC/loop/spin counts, the field anchor, the RAM diff
   in every address class, the frames-CSV lag-4 repeat and non-repeat, and the error envelopes.
-- **The trees' folds and chains do not move** because no machine source changes: the shape check's
-  constants stay `EXPECT_DIGEST=654642d0`, `EXPECT_STREAM=7288a4c4`, `EXPECT_DESKTOP=1124`,
-  `EXPECT_MONO_DIGEST=309aa22f`, `EXPECT_MONO_STREAM=3ce6c8c7`, `EXPECT_MONO_DESKTOP=894` and the
-  two wake-chain goldens (`tests/golden/boot-scu-wakes.txt`, `tests/golden/boot-mfp-wakes.txt`) are
-  unchanged. `check-probe`'s neutrality section is the probe's own witness that attaching the
-  instrument moves none of the state it reads.
+- **The probe changes no machine source**: `src/TheST.Machine` diff empty. The tree's folds are the
+  ones **#467's bless** set (`EXPECT_DIGEST=90dd15a9`, `EXPECT_STREAM=d9c67e7d`,
+  `EXPECT_DESKTOP=1121`, `EXPECT_MONO_DIGEST=f51dbedf`, `EXPECT_MONO_STREAM=fd8dcfd0`,
+  `EXPECT_MONO_DESKTOP=891`; `boot-scu-wakes` / `boot-mfp-wakes` at 7 134 899 / 218 858 wakes) —
+  moved by the 4-clock answer grid, not by the probe: #472's own gate read `654642d0… / 7288a4c4…`,
+  desktop 1124 / 894 before that landing. `check-probe`'s neutrality section is the probe's own
+  witness that attaching the instrument moves none of the state it reads.
 
 ## 6. Evidence map (outside scratch, stable)
 
