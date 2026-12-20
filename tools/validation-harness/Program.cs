@@ -399,6 +399,9 @@ internal static class Program
             case "check-seam":
                 return SeamChecks.Run(args[1..]);
 
+            case "check-seam-debug":
+                return SeamDebugChecks.Run(args[1..]);
+
             case "check-input-post":
                 return InputPostChecks.Run(args[1..]);
 
@@ -638,6 +641,7 @@ internal static class Program
               check-frame-rect                   H2: the rectangle diff against the last frame sent
               check-geometry                     H3: `ScreenGeometry` — 750 x 556 and 672 x 416
               check-seam                         H4: a recorded session decodes without a socket
+              check-seam-debug                   #431: the seam's debug verbs and projections over a fake transport
               check-input-post [IMAGE] [LAYOUTS] #232: the page's post as the machine's input — the
                                                  mode at $FF8260, `abc` in TOS's own ring, the
                                                  pointer's counts per mode, the two sockets, and the

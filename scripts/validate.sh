@@ -899,6 +899,18 @@ else
     bad "seam — see $stampdir/check-seam.log"
 fi
 
+# ---- #431: the seam's debug verbs and projections ---------------------------------------------
+# The debugger's wire: the five verbs (debug-break, debug-break-clear, debug-mem, debug-poke,
+# debug-disasm) and the five projections (debug-state, debug-cpu, debug-mem, debug-disk, debug-input)
+# over the fake transport — a condition armed, fired, held, poked while paused, cleared; each refusal
+# with its reason; no host path in any payload; the shapes equal across two runs.
+step "seam-debug — #431: the debug verbs and projections over a fake transport"
+if harness Debug check-seam-debug | tee "$stampdir/check-seam-debug.log"; then
+    ok "seam-debug: $(grep -c '   ok ' "$stampdir/check-seam-debug.log") assertions"
+else
+    bad "seam-debug — see $stampdir/check-seam-debug.log"
+fi
+
 # ---- #295: the page's operating system, chosen at power-on -------------------------------------
 # The image is a start-up input, the tube's rule one word further: four entries (EmuTOS and TOS 1.62,
 # each in UK and FR) with the sentence that explains an entry the shell could not vouch for, three

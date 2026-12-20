@@ -340,14 +340,13 @@ public sealed class SeamSession
     ImmutableArray<WireMessage> Projection(SeamText request)
     {
         string kind = request.Kind ?? "";
-        string? value = _projections.Answer(kind);
-        if (value is null)
+        if (!_projections.TryAnswer(kind, request.Argument, out string? value, out string? error) || value is null)
         {
             return
             [
                 WireMessage.Text(new SeamText(
                     SeamType.ProjectionAnswer, Id: request.Id, Kind: kind,
-                    Error: $"'{kind}' is not a projection this seam answers"))
+                    Error: error ?? $"'{kind}' is not a projection this seam answers"))
             ];
         }
 

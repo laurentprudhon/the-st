@@ -50,7 +50,7 @@ public readonly record struct CommandResult(bool Ok, string? Value, string? Erro
 /// <see cref="Port0"/> and <see cref="Port1"/> are two independent fields and nothing unplugs the
 /// neighbour.</para>
 /// </summary>
-public sealed class CommandSet
+public sealed partial class CommandSet
 {
     readonly MachineHost _host;
     readonly ProjectionSource _projections;
@@ -108,11 +108,15 @@ public sealed class CommandSet
     /// </summary>
     public event Action? BootImageChanged;
 
-    /// <summary>The twelve names, in the contract's order.</summary>
+    /// <summary>
+    /// The campaign's names, in the contract's order: the thirteen of `design/host-layer.md` §2 and then
+    /// the debugger's five (`design/analysis-toolchain.md` §8, the verbs in <c>Seam/Debug.cs</c>).
+    /// </summary>
     public static ImmutableArray<string> Names { get; } =
     [
         "power", "pause", "resume", "reset", "step-instruction", "run-ticks",
-        "monitor", "boot-image", "port0", "port1", "volume", "disk-insert", "disk-eject"
+        "monitor", "boot-image", "port0", "port1", "volume", "disk-insert", "disk-eject",
+        "debug-break", "debug-break-clear", "debug-mem", "debug-poke", "debug-disasm"
     ];
 
     /// <summary>Runs one verb, by the contract's name.</summary>
@@ -206,6 +210,21 @@ public sealed class CommandSet
 
             case "disk-eject":
                 return DiskEject(argument);
+
+            case "debug-break":
+                return DebugBreak(argument);
+
+            case "debug-break-clear":
+                return DebugBreakClear();
+
+            case "debug-mem":
+                return DebugMem(argument);
+
+            case "debug-poke":
+                return DebugPoke(argument);
+
+            case "debug-disasm":
+                return DebugDisasm(argument);
 
             default:
                 return CommandResult.Refused($"'{name}' is not one of the seam's commands");

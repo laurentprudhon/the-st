@@ -1,4 +1,5 @@
 using System.Diagnostics;
+using TheST.Emulator.Debugger;
 using TheST.Emulator.Media;
 using TheST.Emulator.View;
 using TheST.Machine;
@@ -45,6 +46,18 @@ public sealed class MachineHost : IDisposable
 
     TheST.Machine.Machine? _machine;
     long _deadline;
+
+    /// <summary>
+    /// The debugger's session views and its boundary observer (#431, `design/analysis-toolchain.md` §8):
+    /// the host loop runs the machine through <see cref="MachineDebugger.RunTo"/> so the ledgers (the
+    /// sector reads, the keyboard ACIA bytes and the vector installs) are captured at the boundaries
+    /// the runs pass — the machine itself gains no record and its folds do not move.
+    /// </summary>
+    MachineDebugger? _debugger;
+
+    /// <summary>The condition the seam armed with <c>debug-break</c>, and its descriptor for the debugger.</summary>
+    BreakCondition? _armedBreak;
+    string? _armedDescriptor;
 
     /// <summary>
     /// The engine's own gate (#239). The shell runs the machine on two threads — the frame pump's timer
@@ -178,8 +191,13 @@ public sealed class MachineHost : IDisposable
             TicksRun = 0;
             FramesRun = 0;
             IsPaused = false;
+            // A new machine is observed from its first boundary: the debugger's views over this
+            // machine's own view, and no condition armed until the seam says so (#431).
+            _debugger = new MachineDebugger(_machine.Engine, _machine.View);
+            _armedBreak = null;
+            _armedDescriptor = null;
             // a new machine has run no window yet, and a start is not a stop (#254): the part's first frame
-            // answers for itself, and until it does the page reads the same word a legal answer can be
+            // answers for itself, and until it does the page reads the same word a legal answer can have
             Activity = CpuActivity.Running;
             Snapshot = null;
             Mailbox.Clear();
@@ -197,6 +215,9 @@ public sealed class MachineHost : IDisposable
         {
             FlushMounted();
             _machine = null;
+            _debugger = null;
+            _armedBreak = null;
+            _armedDescriptor = null;
             _deadline = 0;
             TicksRun = 0;
             FramesRun = 0;
@@ -334,7 +355,7 @@ public sealed class MachineHost : IDisposable
     {
         lock (_gate)
         {
-            if (_machine is null || IsPaused)
+            if (_machine is null || IsPaused || _machine.Engine.Paused)
             {
                 return false;
             }
@@ -349,8 +370,98 @@ public sealed class MachineHost : IDisposable
     /// <summary>Holds the loop. The projections keep answering for the current instant (§4).</summary>
     public void Pause() => IsPaused = true;
 
-    /// <summary>Releases the loop. The deadline stays where the machine stopped, so no time is fabricated.</summary>
-    public void Resume() => IsPaused = false;
+    /// <summary>
+    /// Releases the loop. The deadline stays where the machine stopped, so no time is fabricated.
+    /// Also clears a condition pause (`design/analysis-toolchain.md` §8: <c>resume</c> is the one way
+    /// out of both pauses — the host loop's and the breakpoint's).
+    /// </summary>
+    public void Resume()
+    {
+        IsPaused = false;
+        if (_machine is not null && _machine.Engine.Paused)
+        {
+            _machine.Engine.Resume();
+        }
+    }
+
+    // ---- the debugger's session: the views, the condition, the pause (#431, design §8) ------------
+
+    /// <summary>The live debugger views and ledgers over the current machine, or null while off.</summary>
+    internal MachineDebugger? Debugger => _debugger;
+
+    /// <summary>Whether a condition has paused the engine inside its run (a breakpoint, not the host pause).</summary>
+    public bool ConditionPaused => _machine?.Engine.Paused ?? false;
+
+    /// <summary>Whether the host loop's pause holds the machine.</summary>
+    public bool HostPaused => IsPaused;
+
+    /// <summary>The descriptor <c>debug-break</c> armed, or null — the state the seam's debugger reports.</summary>
+    public string? ArmedBreak => _armedDescriptor;
+
+    /// <summary>
+    /// Arms an engine condition for the next run, evaluated with the debugger's own observation: the
+    /// first batch it holds pauses the machine with <see cref="ConditionPaused"/> true until
+    /// <see cref="ClearBreak"/> or <see cref="Resume"/>. One-shot, like <c>Engine.BreakWhen</c>.
+    /// </summary>
+    internal void ArmBreak(BreakCondition condition, string descriptor)
+    {
+        ArgumentNullException.ThrowIfNull(condition);
+        _armedBreak = condition;
+        _armedDescriptor = descriptor;
+        if (_debugger is not null)
+        {
+            _debugger.StopWhen = ArmedBridge;
+        }
+    }
+
+    /// <summary>Drops the armed condition and releases the condition pause; answers the state after.</summary>
+    internal void ClearBreak()
+    {
+        _armedBreak = null;
+        _armedDescriptor = null;
+        if (_debugger is not null)
+        {
+            _debugger.StopWhen = null;
+        }
+
+        if (_machine is not null && _machine.Engine.Paused)
+        {
+            _machine.Engine.Resume();
+        }
+    }
+
+    bool ArmedBridge(long instant, in ChipRuns runs, MachineView view)
+    {
+        if (_armedBreak is not { } condition || !condition(instant, in runs, view))
+        {
+            return false;
+        }
+
+        // One-shot: the run that fires it clears it, as Engine.BreakWhen does.
+        _armedBreak = null;
+        _armedDescriptor = null;
+        if (_debugger is not null)
+        {
+            _debugger.StopWhen = null;
+        }
+
+        return true;
+    }
+
+    /// <summary>
+    /// One run of the engine to <paramref name="until"/>, observed by the debugger when there is one:
+    /// the ledgers are drained at every boundary that carried a record the views want, and an armed
+    /// condition stops the run where it holds. Answers the instant the run stopped at.
+    /// </summary>
+    long RunEngine(long until)
+    {
+        if (_machine is null)
+        {
+            return 0;
+        }
+
+        return _debugger is null ? _machine.Engine.Run(until) : _debugger.RunTo(until);
+    }
 
     /// <summary>
     /// Starts the machine on another tube. The monitor is a start-up input, so this is a restart — the
@@ -389,7 +500,7 @@ public sealed class MachineHost : IDisposable
     {
         lock (_gate)
         {
-            if (_machine is null || IsPaused)
+            if (_machine is null || IsPaused || _machine.Engine.Paused)
             {
                 return false;
             }
@@ -398,7 +509,16 @@ public sealed class MachineHost : IDisposable
 
             _instructionsAtTickStart = Instructions;
             _deadline += FrameTicks;
-            _machine.Engine.Run(_deadline);
+            long stopped = RunEngine(_deadline);
+            if (_machine.Engine.Paused)
+            {
+                // A condition holds the machine mid-frame: no picture is committed, no frame counted,
+                // and the next tick after `resume` continues from where it stopped.
+                _deadline = stopped;
+                TicksRun = stopped;
+                return false;
+            }
+
             TicksRun = _deadline;
             FramesRun++;
             Activity = _machine.Cpu.Emulator.ActivitySince(_instructionsAtTickStart);
@@ -469,13 +589,13 @@ public sealed class MachineHost : IDisposable
     {
         lock (_gate)
         {
-            if (_machine is null || ticks <= 0)
+            if (_machine is null || ticks <= 0 || _machine.Engine.Paused)
             {
                 return 0;
             }
 
             long until = _machine.Engine.MachineTime + ticks;
-            _machine.Engine.Run(until);
+            RunEngine(until);
             _deadline = _machine.Engine.MachineTime;
             TicksRun = _deadline;
             return ticks;
