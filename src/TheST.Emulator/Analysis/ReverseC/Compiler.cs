@@ -63,6 +63,7 @@ public static class Compiler
         uint loadBase = manifest.LoadBase;
         uint execStart = unchecked(loadBase + PrgFile.HeaderLength);
         uint execEnd = unchecked(execStart + (uint)(manifest.Tsize + manifest.Dsize + manifest.Bsize));
+        HashSet<uint> relocationSlots = manifest.Relocations.ToHashSet();
 
         // ---- structs --------------------------------------------------------------------------
         var structSizes = new Dictionary<string, int>(StringComparer.Ordinal);
@@ -141,7 +142,8 @@ public static class Compiler
         {
             LoadBase = loadBase,
             ImageStart = execStart,
-            ImageEnd = execEnd
+            ImageEnd = execEnd,
+            RelocationSlots = relocationSlots
         };
         foreach (RConst constant in unit.Consts)
         {
@@ -206,8 +208,8 @@ public static class Compiler
 
             uint address = declaration.Address!.Value;
             var fixups = new List<uint>();
-            DataPiece piece = SerializeData(declaration, address, loadBase, execStartForData, execEndForData, structSizes,
-                structFields, unit, symbols, fixups);
+            DataPiece piece = SerializeData(declaration, address, loadBase, execStartForData, execEndForData, relocationSlots,
+                structSizes, structFields, unit, symbols, fixups);
             pieces.Add(piece);
             pieceFixups.AddRange(fixups);
         }
@@ -279,24 +281,16 @@ public static class Compiler
         byte[] data = image[manifest.Tsize..];
 
         uint[] fixupsSorted = allFixups.Distinct().OrderBy(value => value).ToArray();
-        byte[] relocationStream;
-        if (manifest.AbsFlag != 0)
+        if (manifest.AbsFlag != 0 && fixupsSorted.Length > 0)
         {
-            if (fixupsSorted.Length > 0)
-            {
-                throw new ReverseCException("compile", Parser.StatementsFile, 0,
-                    "absflag is nonzero (no relocation stream) but the code has absolute references into the image");
-            }
-
-            relocationStream = [];
+            throw new ReverseCException("compile", Parser.StatementsFile, 0,
+                "absflag is nonzero (no relocation stream) but the code has absolute references into the image");
         }
-        else
+
+        byte[] relocationStream = RelocationStream.Encode(fixupsSorted, out string? streamError);
+        if (streamError is not null)
         {
-            relocationStream = RelocationStream.Encode(fixupsSorted, out string? streamError);
-            if (streamError is not null)
-            {
-                throw new ReverseCException("compile", Parser.StatementsFile, 0, streamError);
-            }
+            throw new ReverseCException("compile", Parser.StatementsFile, 0, streamError);
         }
 
         result.Header = header;
@@ -410,14 +404,15 @@ public static class Compiler
     // ---- data serialization ----------------------------------------------------------------------
 
     static DataPiece SerializeData(RDataDecl declaration, uint address, uint loadBase, uint execStart, uint execEnd,
-        Dictionary<string, int> structSizes, Dictionary<string, RStruct> structFields, RTranslationUnit unit,
-        Dictionary<string, uint> symbols, List<uint> fixups)
+        HashSet<uint> relocationSlots, Dictionary<string, int> structSizes, Dictionary<string, RStruct> structFields,
+        RTranslationUnit unit, Dictionary<string, uint> symbols, List<uint> fixups)
     {
         var env = new LowerEnv
         {
             LoadBase = loadBase,
             ImageStart = execStart,
             ImageEnd = execEnd,
+            RelocationSlots = relocationSlots,
             File = Parser.DeclarationsFile,
             Line = declaration.Line,
             Symbols = name => symbols.TryGetValue(name, out uint value) ? value : null
@@ -558,11 +553,13 @@ public static class Compiler
         if (bytes == 4)
         {
             uint word = unchecked((uint)value);
-            if (word >= execStart && word < execEnd)
+            uint slot = unchecked(runtimeAddress - execStart);
+            if (env.RelocationSlots.Contains(slot))
             {
                 // A relocated longword holds target − textBase; its offset counts from TEXT's start
-                // (GEMDOS's rule), so execStart is the base of both.
-                fixups.Add(unchecked(runtimeAddress - execStart));
+                // (GEMDOS's rule), so execStart is the base of both. A longword at no original slot
+                // stays as written.
+                fixups.Add(slot);
                 word = unchecked(word - execStart);
             }
 
