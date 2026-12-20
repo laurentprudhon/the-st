@@ -112,8 +112,13 @@ The G8 red is a host reading, quoted with both series:
 unchanged parent alone reads over the 11.00 ms budget on a quiet host with the same 66 450.5 pops
 a frame — the host is reading ~0.4–0.6 ms above the #452 quiet baseline (10.75 ms median), and the
 same code flipped 10.85 → 11.40 between two runs. No bless is owed and the probe does not touch the
-machine; the G8 row is the owner's reading to rule on. **The PR is left open for that word; nothing
-was merged.**
+machine.
+
+**The owner's ruling (2026-12-20, in the session, on the table above): "ok with G8, you can
+merge".** The G8 red is kept in the record as a host reading, not dropped as fixed; PR #476 was
+merged at `30a2405d` (Merge #472, parents `dca5b66f` and `1f0342a7`), the compiled-source tree
+sha256 on `origin/main` is `c8cf2292…` unchanged, and issue #472 was closed with the graded table
+and the ruling.
 
 ## The sharpest proof
 
