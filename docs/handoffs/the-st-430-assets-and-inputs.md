@@ -6,7 +6,9 @@ record only). Ticket **#430** is open, unblocked (by #427, landed), and the next
 map: S1 #426, S2 #427, S3 #428 and S4 #429 have landed. Parallel alternatives: **#442** (S7, the Atari ST
 standard library part 1 — the TOS call and machine-register catalogue, unblocked, added to the map
 2026-12-20) or **#431** (S6, the agent's kit — blocked by
-S5). **#441** (reversible assembly project) is a candidate **deferred by the owner**: do not start it.
+S5); **#447** (S9, the metal in reversible C — EmuTOS decompiled, named, verified and shipped for
+stepping) waits on S6. **#441** (reversible assembly project) is a candidate **deferred by the owner**:
+do not start it.
 
 ## §0 — the block to run first
 
