@@ -1041,7 +1041,10 @@ public static partial class Cli
             parsed.BaseAddress = loadBase;
             parsed.EntryAddress = entry;
             PrgRelocatedImage relocated = prg.ApplyRelocations(loadBase);
-            var seeds = RelocatedSeeds(prg, relocated, loadBase);
+            // The CFG is built from the code seeds the shared pointer gate accepts: a relocated
+            // pointer into data is not a function (the decompiler reads the same gate).
+            (List<uint> codeSeeds, _) = ControlFlow.RelocatedPointerTargets(prg, relocated, loadBase);
+            List<uint> seeds = codeSeeds;
             return ControlFlow.Build(relocated.Bytes, loadBase, entry, symbols, seeds);
         }
         else
@@ -1068,31 +1071,6 @@ public static partial class Cli
 
             return ControlFlow.Build(bytes, baseAddress, entry, symbols, seeds);
         }
-    }
-
-    static List<uint> RelocatedSeeds(PrgFile prg, PrgRelocatedImage relocated, uint loadBase)
-    {
-        uint codeStart = loadBase + 28;
-        uint codeEnd = codeStart + (uint)prg.ExecutableLength;
-        var seeds = new List<uint>();
-        foreach (uint fixup in relocated.Fixups)
-        {
-            long at = (long)fixup + PrgFile.HeaderLength;
-            if (at + 4 > relocated.Bytes.Length)
-            {
-                continue;
-            }
-
-            int index = (int)at;
-            uint value = ((uint)relocated.Bytes[index] << 24) | ((uint)relocated.Bytes[index + 1] << 16) |
-                         ((uint)relocated.Bytes[index + 2] << 8) | relocated.Bytes[index + 3];
-            if (value >= codeStart && value + 2 <= codeEnd && ((value - loadBase) % 2) == 0)
-            {
-                seeds.Add(value);
-            }
-        }
-
-        return seeds;
     }
 
     static string Next(List<string> arguments, ref int index, string option)

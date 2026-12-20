@@ -80,13 +80,111 @@ public static class ControlFlow
         }
 
         PrgRelocatedImage relocated = prg.ApplyRelocations(loadBase);
-        List<uint> seeds = RelocatedSeeds(prg, relocated, loadBase);
+        // Only the pointers the code/data gate accepts are code seeds: the CFG's function list and
+        // the decompiler's placed statements read the one gate's verdict (a relocated pointer into
+        // a data blob is not a function).
+        (List<uint> codeSeeds, _) = RelocatedPointerTargets(prg, relocated, loadBase);
+        List<uint> seeds = [.. codeSeeds];
         if (extraSeeds is not null)
         {
             seeds.AddRange(extraSeeds);
         }
 
         return BuildCore(relocated.Bytes, loadBase, prg.EntryAddress(loadBase), symbols, seeds);
+    }
+
+    /// <summary>
+    /// The relocated pointers of a PRG split by the code/data gate: a pointer names code only when
+    /// a bounded trial decode from it ends at a terminator (<c>rts</c>, <c>rte</c>, <c>rtr</c>,
+    /// <c>jmp</c>, <c>bra</c>, every word canonical) and no other pointer lies strictly inside one
+    /// of the trial's instructions. That misalignment test is what rejects a data blob whose bytes
+    /// trial-decode through the first word of the routine after it. <paramref name="DataTargets"/>
+    /// is the complement: the pointers the gate rejects as code. This is the single authority for
+    /// which relocated pointer is code — the CFG's function list (<see cref="Build(PrgFile,uint,SymbolTable?,IEnumerable{uint}?)"/>)
+    /// and the decompiler's placed functions and data both read it.
+    /// </summary>
+    internal static (List<uint> CodeSeeds, HashSet<uint> DataTargets) RelocatedPointerTargets(
+        PrgFile prg, PrgRelocatedImage relocated, uint loadBase)
+    {
+        List<uint> seeds = RelocatedSeeds(prg, relocated, loadBase);
+        // The trial decode sees the executable image alone (TEXT + DATA), at its loaded address —
+        // never the header, the symbols or the relocation stream the file carries after it.
+        uint execStart = unchecked(loadBase + PrgFile.HeaderLength);
+        byte[] image = new byte[prg.ExecutableLength];
+        Array.Copy(relocated.Bytes, PrgFile.HeaderLength, image, 0, image.Length);
+        return GatePointerSeeds(seeds, image, execStart);
+    }
+
+    /// <summary>
+    /// Apply the code/data gate to a set of pointer targets in an image based at
+    /// <paramref name="baseAddress"/>: code iff a bounded trial decode from the target ends at a
+    /// terminator without swallowing another target.
+    /// </summary>
+    internal static (List<uint> CodeSeeds, HashSet<uint> DataTargets) GatePointerSeeds(
+        IEnumerable<uint> seeds, byte[] image, uint baseAddress)
+    {
+        List<uint> seedList = seeds.Distinct().ToList();
+        HashSet<uint> seedSet = seedList.ToHashSet();
+        var code = new List<uint>();
+        foreach (uint seed in seedList)
+        {
+            if (TrialDecodesToTerminator(image, baseAddress, seed, seedSet))
+            {
+                code.Add(seed);
+            }
+        }
+
+        var data = seedSet.Where(seed => !code.Contains(seed)).ToHashSet();
+        return (code, data);
+    }
+
+    /// <summary>
+    /// A bounded linear trial decode from <paramref name="start"/>: code only if it ends at a
+    /// terminator and stays aligned with every other seed (no seed strictly inside one of its
+    /// instructions). Shared by the CFG and the decompiler through <see cref="RelocatedPointerTargets"/>.
+    /// </summary>
+    static bool TrialDecodesToTerminator(byte[] image, uint baseAddress, uint start, IReadOnlySet<uint> seeds)
+    {
+        uint end = unchecked(baseAddress + (uint)image.Length);
+        uint address = start;
+        Instruction? previous = null;
+        for (int step = 0; step < 1024; step++)
+        {
+            Instruction? instruction = InstructionReader.Read(image, baseAddress, address, previous);
+            if (instruction is null || instruction.Family == M68000.Family.Illegal ||
+                !InstructionReader.EncodesExactly(instruction, image, baseAddress))
+            {
+                return false;
+            }
+
+            foreach (uint seed in seeds)
+            {
+                if (seed > instruction.Address && seed < instruction.EndAddress)
+                {
+                    return false;
+                }
+            }
+
+            switch (instruction.Family)
+            {
+                case M68000.Family.Rts:
+                case M68000.Family.Rte:
+                case M68000.Family.Rtr:
+                case M68000.Family.Jmp:
+                case M68000.Family.Bra:
+                    return true;
+            }
+
+            previous = instruction;
+            if (instruction.EndAddress <= address || instruction.EndAddress >= end)
+            {
+                return false;
+            }
+
+            address = instruction.EndAddress;
+        }
+
+        return false;
     }
 
     internal static List<uint> RelocatedSeeds(PrgFile prg, PrgRelocatedImage relocated, uint loadBase)
