@@ -762,6 +762,10 @@ subscribes) — are emitted by the decompiler by default (#443, S8): #429's ruli
 decompiler; a sugar has one fixed lowering and the round trip decides each match. The programs that poke
 `$FFxxxx` addresses directly are the second half of the library, not an afterthought.
 
+`unknown` The code/data split of a real ROM at scale (#447, S9): how the S4 decompiler's CFG coverage
+classifies EmuTOS's 256 KB image (unknown bytes listed, not hidden), the project's size and compile time,
+and how many of the symbol table's names land on a recovered function entry or data piece.
+
 `unknown` How far the agent's naming gets with the evidence rule: the first end-to-end run (S6) reports
 how many names were accepted, how many rejected by the lint, and how many survived the gate after the
 agent's own review.
@@ -783,6 +787,7 @@ and its disposition; a field that changes and has none is a channel to add (slot
 | S6 | The agent's kit and the seam's debugger wire | [#431](https://github.com/laurentprudhon/the-st/issues/431) | S2, S3, S4, S5 | `check-seam-debug`, the end-to-end report |
 | S7 | The Atari ST standard library, part 1: the call and register catalogue — TOS traps (GEMDOS/BIOS/XBIOS/AES/VDI) with signatures and register conventions, the chips' registers (`$FFxxxx`: shifter, PSG, MFP, FDC/DMA, ACIAs, STE sound/blitter) with value semantics, and the interrupt/vector table | [#442](https://github.com/laurentprudhon/the-st/issues/442) | — | `check-tos-calls` |
 | S8 | The Atari ST standard library, part 2: semantic TOS calls and hardware accesses in the reversible C — tier-3 sugars, one fixed lowering each | [#443](https://github.com/laurentprudhon/the-st/issues/443) | S7 (#442), #429 | `check-reversec` rows or `check-tos-calls` |
+| S9 | The metal in reversible C: EmuTOS decompiled, named from its own symbols, verified byte-identical and shipped for stepping | [#447](https://github.com/laurentprudhon/the-st/issues/447) | S6 (#431), #429 | `check-emutos-reversible`, `check-metal-step` |
 
 `derived` Each slice is vertical — it ends in something that runs and can be looked at; the first,
 S1, is the walking slice (a condition that stops the machine, a view that shows it, a memory cell with
@@ -792,6 +797,14 @@ catalogue of the operating system's calls **and** of the machine's chips (regist
 their values, the subscribe/acknowledge contract of the vectors) as data, then the tier-3 sugars (a TOS
 call or a machine idiom, one fixed lowering each) for the programs that call TOS and for those that read,
 write and subscribe directly to the chips' addresses and interrupts.
+
+**The metal in reversible C, 2026-12-20** — the owner's word: "we should ship with the emulator a
+reversible C version of emutos, so that users later can step into reversible C functions to debug their
+program up to the metal in a consistent development environment." S9 (#447) ships a reversible C project
+of EmuTOS 1.4 (the 256 KB UK image the tree carries, named from `etos256uk.sym`), proven by the round
+trip to recompile byte-identical to the ROM, and opens the debugger's PC in it: stepping a program into
+TOS — a trap, an interrupt, the VBL — lands in the TOS function's reversible C statement, same view and
+same keys as the user's own program. GPL-2 notice travels with the derived project.
 
 **Candidates (deferred).** [#441](https://github.com/laurentprudhon/the-st/issues/441) — the reversible
 assembly project: a mnemonic front-end over S4's compiler and gate. Filed 2026-12-20 at the owner's ask
