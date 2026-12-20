@@ -493,6 +493,26 @@ else
     bad "st-calls — see $stampdir/check-st-calls.log"
 fi
 
+# ---- the replay probe and the trace diff (#472) ------------------------------------------------
+# The machine-behaviour debugging workbench: analysis-cli probe over a literal fake-ROM fixture
+# (frames.csv, trace, call ring, RAM dumps, peeks, pictures, the FDC log, --insert-at swapping two
+# literal disks, the Debug-only cycle watch and Release's named refusal, neutrality against a plain
+# machine run), analysis-cli trace-diff over inline literal traces/logs/RAM/CSV fixtures, and the
+# Hatari oracle script's parser self-check (no Hatari needed for the gate).
+step "probe — the replay probe's files, the call ring, media insert and neutrality (#472)"
+if harness Debug check-probe | tee "$stampdir/check-probe.log"; then
+    ok "probe: $(grep -c '^  ok  ' "$stampdir/check-probe.log") assertions"
+else
+    bad "probe — see $stampdir/check-probe.log"
+fi
+
+step "trace-diff — the PC streams, the counts, the RAM classes and the lag-4 scan (#472)"
+if harness Debug check-trace-diff | tee "$stampdir/check-trace-diff.log"; then
+    ok "trace-diff: $(grep -c '^  ok  ' "$stampdir/check-trace-diff.log") assertions"
+else
+    bad "trace-diff — see $stampdir/check-trace-diff.log"
+fi
+
 # ---- the reversible C (#429) -------------------------------------------------------------------
 # Literal fixture PRG: decompile -> compile round trip equal per segment (header, TEXT, DATA,
 # relocations) and per function; renames/types/comments recompile to the same bytes; mutations are

@@ -12,6 +12,7 @@ gate, the register's rules, the push protocol for a remote another session also 
 | `the-st-perf-measurement/` | measuring frame time and the `G8` row — the harness, the instruments, and what a figure is allowed to mean |
 | `the-st-research-studies/` | writing or correcting a study under `research/`, running a chip's closing audit, or landing a study's corrections in `design/` |
 | `the-st-disk-analysis/` | reverse-engineering an ST disk image offline with `analysis-cli` (`run`, `session`, `init`, `decompile`, `compile --verify`, `assets`, `keys`) — the process, the reversible-C grammar, the evidence rule for names, the pitfalls |
+| `the-st-machine-debugging/` | debugging the-st machine behaviour against a demo — the replay/compare loop (`analysis-cli probe` / `trace-diff`, `ReplayProbe`, `scripts/hatari-oracle.py`), the braindamage map, the machine laws and the traps |
 
 ## The rule for adding one
 
@@ -41,6 +42,7 @@ P=~/.hermes/skills
 cp -a "$P/the-st-68000-core/."                          .hermes/skills/the-st-68000-core/
 cp -a "$P/software-development/the-st-perf-measurement/." .hermes/skills/the-st-perf-measurement/
 cp -a "$P/the-st-research-studies/."                    .hermes/skills/the-st-research-studies/
+cp -a "$P/the-st-machine-debugging/."                    .hermes/skills/the-st-machine-debugging/
 ```
 
 ## Tools
