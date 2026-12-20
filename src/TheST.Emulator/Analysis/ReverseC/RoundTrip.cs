@@ -151,14 +151,23 @@ public static class RoundTrip
         byte[] rebuiltImage = Concat(compiled.Text, compiled.Data);
 
         var segments = ImmutableArray.CreateBuilder<SegmentVerdict>();
-        segments.Add(Segment("header", manifest.HeaderBytes, compiled.Header));
-        segments.Add(Segment("text", manifest.OriginalText, compiled.Text));
-        segments.Add(Segment("data", manifest.OriginalData, compiled.Data));
-        segments.Add(Segment("relocations", manifest.OriginalRelocations, compiled.RelocationStream));
+        if (manifest.IsRom)
+        {
+            // A ROM has no PRG header, DATA, symbols or relocation stream: the whole image is the one
+            // segment the gate compares (its first 28 bytes are the image's own start-up code).
+            segments.Add(Segment("image", manifest.OriginalText, Concat(compiled.Text, compiled.Data)));
+        }
+        else
+        {
+            segments.Add(Segment("header", manifest.HeaderBytes, compiled.Header));
+            segments.Add(Segment("text", manifest.OriginalText, compiled.Text));
+            segments.Add(Segment("data", manifest.OriginalData, compiled.Data));
+            segments.Add(Segment("relocations", manifest.OriginalRelocations, compiled.RelocationStream));
+        }
 
         // ---- per function: the byte range its statements occupy, compared byte for byte --------
         var functions = ImmutableArray.CreateBuilder<FunctionVerdict>();
-        uint execStart = unchecked(manifest.LoadBase + PrgFile.HeaderLength);
+        uint execStart = manifest.ImageStart;
         foreach (IGrouping<(string Name, uint Entry), StatementLayout> group in
                  compiled.Statements.GroupBy(statement => (statement.Function, statement.FunctionEntry)))
         {
@@ -181,34 +190,46 @@ public static class RoundTrip
 
         // ---- the first mismatch, statement by statement ------------------------------------------
         MismatchInfo? first = null;
-        SegmentVerdict headerVerdict = segments[0];
-        SegmentVerdict textVerdict = segments[1];
-        SegmentVerdict dataVerdict = segments[2];
-        SegmentVerdict relocationVerdict = segments[3];
+        if (manifest.IsRom)
+        {
+            SegmentVerdict imageVerdict = segments[0];
+            if (!imageVerdict.Equal)
+            {
+                first = CodeMismatch("image", manifest, compiled, originalImage, rebuiltImage, execStart,
+                    imageVerdict.FirstDifference);
+            }
+        }
+        else
+        {
+            SegmentVerdict headerVerdict = segments[0];
+            SegmentVerdict textVerdict = segments[1];
+            SegmentVerdict dataVerdict = segments[2];
+            SegmentVerdict relocationVerdict = segments[3];
 
-        if (!headerVerdict.Equal)
-        {
-            int at = headerVerdict.FirstDifference;
-            first = new MismatchInfo("header", null, (uint)at, 0, string.Empty, string.Empty,
-                WordAt(manifest.HeaderBytes, at), WordAt(compiled.Header, at));
-        }
-        else if (!textVerdict.Equal)
-        {
-            int at = textVerdict.FirstDifference;
-            first = CodeMismatch("text", manifest, compiled, originalImage, rebuiltImage, execStart, at);
-        }
-        else if (!dataVerdict.Equal)
-        {
-            int at = dataVerdict.FirstDifference;
-            first = CodeMismatch("data", manifest, compiled, originalImage, rebuiltImage, execStart,
-                manifest.Tsize + at);
-        }
-        else if (!relocationVerdict.Equal)
-        {
-            first = RelocationMismatch(manifest, compiled);
+            if (!headerVerdict.Equal)
+            {
+                int at = headerVerdict.FirstDifference;
+                first = new MismatchInfo("header", null, (uint)at, 0, string.Empty, string.Empty,
+                    WordAt(manifest.HeaderBytes, at), WordAt(compiled.Header, at));
+            }
+            else if (!textVerdict.Equal)
+            {
+                int at = textVerdict.FirstDifference;
+                first = CodeMismatch("text", manifest, compiled, originalImage, rebuiltImage, execStart, at);
+            }
+            else if (!dataVerdict.Equal)
+            {
+                int at = dataVerdict.FirstDifference;
+                first = CodeMismatch("data", manifest, compiled, originalImage, rebuiltImage, execStart,
+                    manifest.Tsize + at);
+            }
+            else if (!relocationVerdict.Equal)
+            {
+                first = RelocationMismatch(manifest, compiled);
+            }
         }
 
-        bool equal = headerVerdict.Equal && textVerdict.Equal && dataVerdict.Equal && relocationVerdict.Equal;
+        bool equal = segments.All(segment => segment.Equal);
 
         return new RoundTripReport
         {

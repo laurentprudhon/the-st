@@ -32,6 +32,9 @@ public sealed record CfgFunction(
 
 public sealed record CfgCoverage(int TotalBytes, int CodeBytes, int DataBytes, int UnknownBytes);
 
+/// <summary>One maximal run of unknown bytes (neither code nor data), with the reason it stayed unknown.</summary>
+public sealed record CfgUnknownRange(uint Address, int Bytes, string Reason);
+
 /// <summary>The recovered graph: functions, blocks, edges, jump tables, strings and byte coverage.</summary>
 public sealed class Cfg
 {
@@ -41,6 +44,9 @@ public sealed class Cfg
     public ImmutableArray<CfgFunction> Functions { get; init; } = ImmutableArray<CfgFunction>.Empty;
     public ImmutableArray<JumpTable> JumpTables { get; init; } = ImmutableArray<JumpTable>.Empty;
     public CfgCoverage Coverage { get; init; } = new(0, 0, 0, 0);
+
+    /// <summary>Every run of unknown bytes, in address order, with the reason it is unknown.</summary>
+    public ImmutableArray<CfgUnknownRange> UnknownRanges { get; init; } = ImmutableArray<CfgUnknownRange>.Empty;
 }
 
 /// <summary>
@@ -173,6 +179,24 @@ public static class ControlFlow
             previousSeen[instruction] = previous;
             M68000.Family family = instruction.Family;
             uint next = instruction.EndAddress;
+
+            // A long immediate written into a low-memory vector slot (the 68000 vector table,
+            // $000000–$0003FF) names a handler: when the value lies in the image, it is a code seed
+            // and a function entry (EmuTOS's start-up stub installs its bus- and address-error
+            // handlers this way, and neither has a symbol).
+            if (family == M68000.Family.Move && instruction.Size == 2 && instruction.Operands.Length == 2 &&
+                instruction.Operands[0].Kind == OperandKind.Immediate &&
+                instruction.Operands[1].Kind is OperandKind.AbsoluteShort or OperandKind.AbsoluteLong &&
+                instruction.Operands[1].EffectiveAddress < 0x400)
+            {
+                uint handler = instruction.Operands[0].Value;
+                if (IsInImage(handler, baseAddress, image.Length))
+                {
+                    leaders.Add(handler);
+                    functionEntries.Add(handler);
+                    Enqueue(handler, null);
+                }
+            }
 
             switch (family)
             {
@@ -575,6 +599,40 @@ public static class ControlFlow
         int unknownBytes = image.Length - codeBytes - dataBytes;
         var coverage = new CfgCoverage(image.Length, codeBytes, dataBytes, unknownBytes);
 
+        // ---- the unknown bytes, listed with the reason they stayed unknown ----------------------
+        var unknownRanges = new List<CfgUnknownRange>();
+        for (int at = 0; at < image.Length;)
+        {
+            if (codeMask[at] || dataMask[at])
+            {
+                at++;
+                continue;
+            }
+
+            int start = at;
+            while (at < image.Length && !codeMask[at] && !dataMask[at])
+            {
+                at++;
+            }
+
+            uint address = unchecked(baseAddress + (uint)start);
+            string reason;
+            if (((address - baseAddress) & 1) != 0 || (long)address + 2 > (long)baseAddress + image.Length)
+            {
+                reason = "not an aligned instruction";
+            }
+            else
+            {
+                Instruction? trial = InstructionReader.Read(image, baseAddress, address, null);
+                reason = trial is null || trial.Family == M68000.Family.Illegal ||
+                         !InstructionReader.EncodesExactly(trial, image, baseAddress)
+                    ? "not a 68000 instruction"
+                    : "decodes but is not reached from the entry or a seed";
+            }
+
+            unknownRanges.Add(new CfgUnknownRange(address, at - start, reason));
+        }
+
         ImmutableArray<CfgEdge> sortedEdges = edges
             .OrderBy(edge => edge.From)
             .ThenBy(edge => edge.Kind)
@@ -588,7 +646,8 @@ public static class ControlFlow
             Edges = sortedEdges,
             Functions = functions.OrderBy(function => function.Entry).ToImmutableArray(),
             JumpTables = tables.ToImmutableArray(),
-            Coverage = coverage
+            Coverage = coverage,
+            UnknownRanges = unknownRanges.ToImmutableArray()
         };
     }
 
