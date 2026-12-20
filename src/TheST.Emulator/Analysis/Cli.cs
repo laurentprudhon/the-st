@@ -22,7 +22,7 @@ public static partial class Cli
 
         if (args.Length == 0)
         {
-            return Error(stdout, "no verb given; expected survey, files, extract, prg, disasm, cfg, decompile, compile, assets or keys", "args");
+            return Error(stdout, "no verb given; expected survey, files, extract, prg, disasm, cfg, decompile, compile, assets, keys, run, session or init", "args");
         }
 
         string verb = args[0];
@@ -56,11 +56,18 @@ public static partial class Cli
                 "compile" => CompileVerb(arguments),
                 "assets" => AssetsVerb(arguments),
                 "keys" => KeysVerb(arguments),
+                "run" => RunVerb(arguments),
+                "session" => SessionVerb(arguments),
+                "init" => InitVerb(arguments),
                 _ => throw new ArgumentException($"unknown verb '{verb}'")
             };
 
             int exitCode = 0;
             if (verb == "compile" && json.ToString().Contains("\"equal\":false", StringComparison.Ordinal))
+            {
+                exitCode = 1;
+            }
+            else if (verb == "session" && json.ToString().Contains("\"clean\":false", StringComparison.Ordinal))
             {
                 exitCode = 1;
             }

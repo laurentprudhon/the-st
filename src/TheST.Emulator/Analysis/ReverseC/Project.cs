@@ -179,7 +179,12 @@ public sealed record ProjectDocument(Manifest Manifest, string Declarations, str
             null);
     }
 
-    /// <summary>Read a project from a JSON file, or from a directory holding project.json, declarations.c and statements.c.</summary>
+    /// <summary>
+    /// Read a project from a JSON file, or from a directory: the decompiled project's own shape
+    /// (<c>decl/declarations.c</c> + <c>src/statements.c</c> under a <c>project.json</c>, design §7.3),
+    /// the flat shape (<c>declarations.c</c> + <c>statements.c</c> beside <c>project.json</c>), or a
+    /// single project document.
+    /// </summary>
     public static ProjectDocument Open(string path)
     {
         if (Directory.Exists(path))
@@ -190,13 +195,23 @@ public sealed record ProjectDocument(Manifest Manifest, string Declarations, str
                 throw new ReverseCException("project", "project.json", 0, "the project directory has no project.json");
             }
 
-            string declarationsPath = Path.Combine(path, "declarations.c");
-            string statementsPath = Path.Combine(path, "statements.c");
+            string declarationsPath = Path.Combine(path, "decl", "declarations.c");
+            string statementsPath = Path.Combine(path, "src", "statements.c");
+            if (!File.Exists(declarationsPath) || !File.Exists(statementsPath))
+            {
+                declarationsPath = Path.Combine(path, "declarations.c");
+                statementsPath = Path.Combine(path, "statements.c");
+            }
+
             if (File.Exists(declarationsPath) && File.Exists(statementsPath))
             {
                 using JsonDocument document = JsonDocument.Parse(File.ReadAllText(manifestPath));
+                JsonElement root = document.RootElement;
+                JsonElement manifest = root.ValueKind == JsonValueKind.Object && root.TryGetProperty("manifest", out JsonElement wrapped)
+                    ? wrapped
+                    : root;
                 return new ProjectDocument(
-                    Manifest.Read(document.RootElement),
+                    Manifest.Read(manifest),
                     File.ReadAllText(declarationsPath),
                     File.ReadAllText(statementsPath),
                     null);
