@@ -13,6 +13,8 @@ using System.Security.Cryptography;
 using System.Text;
 using System.Text.Json;
 using TheST.Emulator.Analysis;
+using TheST.Emulator.Analysis.Disassembly;
+using TheST.Emulator.Analysis.ReverseC;
 using TheST.Emulator.Media;
 
 namespace TheST.Harness;
@@ -41,6 +43,8 @@ internal static class VolumeChecks
 
         VolumeSection();
         PrgSection();
+        Console.WriteLine();
+        PointerGateSection();
 
         Console.WriteLine();
         Console.WriteLine(_failures == 0
@@ -457,6 +461,104 @@ internal static class VolumeChecks
         {
             TryDelete(notPrgPath);
         }
+    }
+
+    // =========================================================================================
+    // 10. #456 — the CFG's relocated-pointer seeds and the decompiler's one code/data gate
+    // =========================================================================================
+
+    static void PointerGateSection()
+    {
+        Console.WriteLine("10. program — the CFG's relocated pointer seeds are the code/data gate's (a data pointer is never a function)");
+
+        // The RICK.PRG shape as a literal PRG: a one-function entry at 0x1001C (rts) and four
+        // relocated pointers from DATA into the TEXT blob (0x1001E, 0x1002A, 0x10034, 0x1003C).
+        // The pointers land on message bytes; a trial decode from them never reaches a terminator
+        // in alignment with the other pointers, so the gate calls them data. An ungated CFG would
+        // present four fake functions (code 14, unknown 80); the gated CFG has the entry alone.
+        const uint loadBase = 0x0001_0000;
+        uint entry = loadBase + 28;
+        byte[] prg = BuildPointerGatePrg(loadBase);
+
+        PrgFile parsed = PrgFile.Parse(prg);
+        Cfg cfg = ControlFlow.Build(parsed, loadBase);
+        DecompiledProject decompiled = Decompiler.Decompile(prg, loadBase);
+        string[] placedFunctions = decompiled.Statements
+            .Split('\n')
+            .Where(line => line.StartsWith("void ", StringComparison.Ordinal))
+            .Select(line => line[..line.IndexOf("(void)", StringComparison.Ordinal)])
+            .ToArray();
+        Check(cfg.Functions.Select(function => function.Entry).SequenceEqual([entry]) &&
+              placedFunctions.SequenceEqual(["void sub_0001001C"]) &&
+              decompiled.Census.Functions == 1 && cfg.Blocks.Length == 1,
+            "the CFG's function list equals the decompiler's placed functions: the entry only, not the four pointer targets in the data blob",
+            $"cfg functions [{string.Join(", ", cfg.Functions.Select(function => function.Entry.ToString("X8")))}], decompiler placed [{string.Join(", ", placedFunctions)}], blocks {cfg.Blocks.Length}");
+
+        Check(decompiled.Declarations.Contains("u8 d_0001001E[40] @ 0x0001001E", StringComparison.Ordinal) &&
+              !decompiled.Statements.Contains("void sub_0001001E", StringComparison.Ordinal) &&
+              !decompiled.Statements.Contains("void sub_0001002A", StringComparison.Ordinal),
+            "the decompiler keeps the blob one placed data piece (d_0001001E[40]); none of the pointer targets is a placed function",
+            decompiled.Declarations.Split('\n').FirstOrDefault(line => line.Contains("d_0001001E", StringComparison.Ordinal)) ?? string.Empty);
+
+        Check(cfg.Coverage is { TotalBytes: 94, CodeBytes: 2, DataBytes: 0, UnknownBytes: 92 } &&
+              cfg.UnknownRanges.Any(range => range.Address == entry + 2 && range.Bytes == 64 &&
+                                             range.Reason == "decodes but is not reached from the entry or a seed"),
+            "the CFG coverage row: code 2 (the entry's rts), unknown 92 (the data blob and the header/stream), not code 14",
+            $"code {cfg.Coverage.CodeBytes}, data {cfg.Coverage.DataBytes}, unknown {cfg.Coverage.UnknownBytes}, ranges [{string.Join(" | ", cfg.UnknownRanges.Select(range => $"{range.Address:X8}/{range.Bytes} {range.Reason}"))}]");
+
+        string path = WriteTemporary(prg, ".prg");
+        try
+        {
+            string output = RunCli("cfg", path, "--base", "0x10000");
+            using JsonDocument document = JsonDocument.Parse(output);
+            JsonElement root = document.RootElement;
+            Check(root.GetProperty("functions").GetArrayLength() == 1 &&
+                  root.GetProperty("functions")[0].GetProperty("entry").GetString() == "0001001C" &&
+                  root.GetProperty("coverage").GetProperty("codeBytes").GetInt32() == 2 &&
+                  root.GetProperty("coverage").GetProperty("unknownBytes").GetInt32() == 92,
+                "CLI cfg agrees: one function (0001001C), codeBytes 2, unknownBytes 92",
+                output[..Math.Min(200, output.Length)]);
+        }
+        finally
+        {
+            TryDelete(path);
+        }
+    }
+
+    static byte[] BuildPointerGatePrg(uint loadBase)
+    {
+        const int textSize = 42;
+        const int dataSize = 16;
+        byte[] text = new byte[textSize];
+        text[0] = 0x4E;
+        text[1] = 0x75;                                             // entry: rts
+        byte[] blob = System.Text.Encoding.ASCII.GetBytes("RICK DANGEROUS\0rick.dat\0hello world!\0");
+        Array.Copy(blob, 0, text, 2, Math.Min(blob.Length, 38));
+        byte[] prg = new byte[28 + textSize + dataSize];
+        WriteBE16(prg, 0, 0x601A);
+        WriteBE32(prg, 2, textSize);
+        WriteBE32(prg, 6, dataSize);
+        WriteBE32(prg, 10, 0);
+        WriteBE32(prg, 14, 0);
+        WriteBE32(prg, 18, 0);
+        WriteBE32(prg, 22, 0);
+        WriteBE16(prg, 26, 0);
+        Array.Copy(text, 0, prg, 28, textSize);
+        // DATA: four pointers, stored as TEXT-relative offsets 2, 14, 24, 32 (the relocation adds execStart).
+        uint[] offsets = [2, 14, 24, 32];
+        for (int index = 0; index < offsets.Length; index++)
+        {
+            WriteBE32(prg, 28 + textSize + index * 4, offsets[index]);
+        }
+
+        // Relocation stream (offsets from TEXT's start): DATA's four slots at 42, 46, 50, 54.
+        byte[] stream = RelocationStream.Encode([textSize, textSize + 4, textSize + 8, textSize + 12], out string? error);
+        if (error is not null)
+        {
+            throw new InvalidOperationException(error);
+        }
+
+        return [.. prg, .. stream];
     }
 
     // =========================================================================================
