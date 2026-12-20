@@ -1,10 +1,9 @@
 # #430 — after-record: assets and inputs — screens, sprites, palettes, sounds, PNG, SNDH, RSC and the key map
 
 Written 2026-12-20 on the owner's host (WSL), off `origin/main` at `80c14286` (the #440 merge and its
-after-record). Branch `430-assets-and-inputs`; code commit **`a015e887`**; the record, the closing
-brief, the #431 successor brief and the two design pointers are the docs commit that follows it;
-merged as the `Merge #430` commit (PR in the same sitting). S5 of #425; S1 #426, S2 #427, S3 #428 and
-S4 #429 had landed.
+after-record). Branch `430-assets-and-inputs`; code commit **`a015e887`**; docs commit **`b193db51`**
+(the record, the closing brief, the #431 successor brief and the two design pointers); merged as
+**`3fcc9bca`** (PR #453). S5 of #425; S1 #426, S2 #427, S3 #428 and S4 #429 had landed.
 
 ## What landed — `a015e887`
 

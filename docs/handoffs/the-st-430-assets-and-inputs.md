@@ -1,11 +1,10 @@
 # #430 — assets and inputs: screens, sprites, palettes, sounds, and the key map
 
 **Executed and closed 2026-12-20 on the owner's host (WSL)** — S5 of #425. Code commit `a015e887`
-(off `origin/main` `80c14286`, the #440 merge); the docs commit carries this closing state, the
-record, the #431 successor brief and two design pointers; merged as the `Merge #430` commit (PR in
-the same sitting). The record is **`docs/handoffs/the-st-430-after-assets-and-inputs.md`** — its
-witnesses, the rules settled, the findings and the traps are the authority; this file is only the
-closing state.
+(off `origin/main` `80c14286`, the #440 merge); docs commit `b193db51` (this closing state, the
+record, the #431 successor brief and two design pointers); merged as **`3fcc9bca`** (PR #453). The
+record is **`docs/handoffs/the-st-430-after-assets-and-inputs.md`** — its witnesses, the rules
+settled, the findings and the traps are the authority; this file is only the closing state.
 
 ## What the tree hands you
 
