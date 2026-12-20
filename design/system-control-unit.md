@@ -134,15 +134,15 @@ The counter is **phase, not a schedule**: `addrselb = ~time5` in the reconstruct
 
 - **No record exists for a slot.** `design/scheduler.md` §2's two entry kinds and §6's anchors are the
   whole bookkeeping; a slot is an arithmetic position in the counter, never a wire event.
-- **An answering instant is on the slot grid.** The CPU's answer is the external-slot boundary
-  (phase 8 of the four-clock grid) at or after one full bus cycle past its assertion; that is
-  ADR 0009's "round up to 4" and the whole of the wait-state model. An assertion already on that
-  grid (phase 8) is answered 16 ticks (4 clocks) later — the zero-wait cycle; one that stands in
-  the internal slot (phase 0) loses that slot and is answered 24 ticks (6 clocks) later, which is
-  study §5.4's "a slot's worth of waiting costs 250 ns = two clocks". The rounding is to the
-  external-slot grid, never to the window boundary plus a slot: that read answered every phase-8
-  assertion two cycles late (8 clocks) and made every CPU bus cycle cost double its manual time
-  (#452).
+- **An answering instant is one full bus cycle past the assertion, on the CPU clock's own
+  4-tick grid.** The flip-flop is clocked on `ICLK8B`, whose edges are one CPU clock apart (every
+  fourth phase), so an assertion on that grid is answered 16 ticks (4 clocks) later — the
+  zero-wait cycle, whichever slot of the 16-tick window it stood in (#467). That is ADR 0009's
+  "round up to 4" and the whole of the wait-state model: the CPU's own cycle has no slot to lose.
+  A granted master still waits on the grant, and a contended slot's wait is what study §5.4's "a
+  slot's worth of waiting costs 250 ns = two clocks" still costs. The answer may therefore land
+  on phase 0, the instant of a video group delivery — the two writers of `MD` share one wire, so
+  a reader of a cycle's data takes the record by sequence and never by instant (#467).
 - **CPU throughput is capped by the phase** — at most one external access per 4 clocks, 4 MB/s.
 
 ## 4. The owner equation (internal slots)
@@ -187,7 +187,7 @@ Consequences the code must honour:
 |---|---|---|---|
 | **Video** | computed | nothing — the chip's own counters | one word per cycle while the window is open; a group delivery on the 4th word |
 | **Sound** | answered | `SREQ` (`Sound → System Control Unit`, class 1) | the first blanking internal slot after the assertion, up to 4 words back-to-back |
-| **CPU** | answered | a bus cycle (`AS`, `R/W`, `FC`, `A1–A23`, class 2) | the external-slot boundary at or after one bus cycle past the assertion (phase 8), then `DTACK` |
+| **CPU** | answered | a bus cycle (`AS`, `R/W`, `FC`, `A1–A23`, class 2) | one full bus cycle past the assertion on the CPU clock's 4-tick grid — 16 ticks (4 clocks) later — then `DTACK` |
 | **Disk DMA / Blitter** | answered | a granted bus (`BGACK`) | their external slots while the grant holds |
 | **Refresh** | computed | nothing — the row counter's expiry | the next unclaimed blanking slot |
 

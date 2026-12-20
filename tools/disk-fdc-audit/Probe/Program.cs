@@ -892,10 +892,9 @@ sealed class RawBus : Chip
         if (!write)
         {
             ValueLog md = _engine.Log(Wires.Md);
-            int index = md.IndexAtOrBefore(answerInstant);
-            ushort answered = index >= 0 && md[index].Instant == answerInstant
-                ? (ushort)(md[index].Value & 0xFFFF)
-                : (ushort)0;
+            bool faulted = consumed >= 0 && (answers[consumed].Value & 0x0001) == 0;
+            int index = !faulted && _answerSeq != long.MinValue ? md.IndexBefore(_answerSeq) : -1;
+            ushort answered = index >= 0 ? (ushort)(md[index].Value & 0xFFFF) : (ushort)0;
             Answers.Add(answered);
         }
         Write(answerInstant, Wires.Bus, 0x8000, 0x8000);

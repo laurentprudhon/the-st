@@ -192,9 +192,12 @@ internal static class PhaseChecks
 
     static void TheAcknowledge()
     {
-        Console.WriteLine("the answer — `DTACK` on `ICLK8B`: one cycle out, on the bus's grid, in the external slot");
+        Console.WriteLine("the answer — `DTACK` on `ICLK8B`: one bus cycle past the assertion on the 4-tick grid");
 
         long[] assertions = [0, 1, 4, 7, 16, 23, 100, 4_093, 79_928];
+
+        // the flip-flop's clock edges: one CPU clock is four phases (125 ns)
+        const int CpuClockTicks = 4;
 
         bool formula = true;
         bool earliest = true;
@@ -204,9 +207,11 @@ internal static class PhaseChecks
         {
             long measured = SystemControlUnit.AckStrobe(assertion);
 
-            // ADR 0009, recomputed: the earliest external-slot boundary (phase 8 of the four-clock
-            // grid) at or after one full bus cycle past the assertion.
-            long wanted = (((assertion + WindowTicks - SlotTicks) + WindowTicks - 1) / WindowTicks) * WindowTicks + SlotTicks;
+            // design §3, recomputed: the earliest instant on the CPU clock's own 4-tick grid at or
+            // after one full bus cycle past the assertion. The answer may stand on phase 0, the
+            // instant of a video group delivery — a slot's worth of waiting is not the CPU's own
+            // cycle's cost (#467).
+            long wanted = ((assertion + WindowTicks + CpuClockTicks - 1) / CpuClockTicks) * CpuClockTicks;
 
             if (measured != wanted)
             {
@@ -217,18 +222,18 @@ internal static class PhaseChecks
                 }
             }
 
-            // it can never arrive inside the cycle it answers, and never mid-slot
+            // it can never arrive inside the cycle it answers, and it lands on a CPU clock edge
             earliest &= measured - assertion >= WindowTicks
-                        && SystemControlUnit.PhaseInWindow(measured) == SlotTicks;
+                        && measured % CpuClockTicks == 0;
         }
 
-        Check(formula, "the answering instant is ADR 0009's formula, recomputed here from its words",
+        Check(formula, "the answering instant is design §3's formula, recomputed here from its words",
             detail.Length == 0
                 ? $"{assertions.Length} assertions from 0 to {Program.Number(79_928)}: exact"
                 : detail);
 
-        Check(earliest, "and it is never earlier than one bus cycle past the assertion, nor mid-slot",
-            "every answer lands on a window's phase 8 — the external slot's first phase");
+        Check(earliest, "and it is never earlier than one bus cycle past the assertion, nor off a CPU clock edge",
+            "every answer lands on the CPU clock's 4-tick grid — four phases (125 ns) to the clock");
         Console.WriteLine();
     }
 

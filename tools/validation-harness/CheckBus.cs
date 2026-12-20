@@ -460,11 +460,10 @@ internal static class BusChecks
             $"after the STOP: {bench.Machine.Cpu.BusPhaseAt(2_000)}");
 
         // the wait is the stretch: the table's figure is eight halves (four clocks), this machine's
-        // slave answers on the bus's own slot grid (ADR 0009), and every half-clock past the eight
-        // states is S5 — "every clock DTACK is late adds a whole clock", read off the answer's own
-        // instant. #452: an assertion standing in the external slot (phase 8) is answered one bus
-        // cycle later — the zero-wait cycle, `halves == 8` again; one standing in the internal slot
-        // loses that slot and reads twelve.
+        // slave answers one full bus cycle past the assertion on the CPU clock's own 4-tick grid
+        // (#467). The answer may stand at phase 0 or phase 8 — both are legal `ICLK8B` edges — and
+        // the distance is the same 16 ticks, so every access here reads `halves == 8`: the
+        // zero-wait cycle, with the table's own two halves spent in S5.
         int halves = (int)((cycle.Answered - cycle.Asserted) / (M68000.Instruments.TicksPerCpuClock / 2));
         int wait = 0;
         for (long tick = cycle.Asserted; tick < cycle.Answered; tick += 2)

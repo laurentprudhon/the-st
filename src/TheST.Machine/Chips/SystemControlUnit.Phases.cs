@@ -114,20 +114,18 @@ public sealed partial class SystemControlUnit
 
     /// <summary>
     /// The instant `DTACK` may answer an assertion. The flip-flop is clocked on `ICLK8B` (sheet 8,
-    /// pads P8012/P8006), so the answer cannot land inside the slot the CPU is driving: it is one full
-    /// bus cycle past the assertion, in the external slot that follows it on the slot grid. An
-    /// assertion that already stands in the external slot (phase 8) is answered one cycle later, at
-    /// phase 8 again — 16 ticks, four clocks, the zero-wait cycle; one that stands in the internal
-    /// slot loses that slot, which is the study's "a slot's worth of waiting costs 250 ns = two
-    /// clocks" (§5.4). ADR 0009's "round up to four clocks" is therefore what the silicon does, and
-    /// not merely the rule this model chose (study §5.4, design §13).
+    /// pads P8012/P8006), whose edges are one CPU clock apart — every fourth phase, the 4-tick
+    /// grid — so the answer is one full bus cycle past the assertion on the CPU clock's own grid.
+    /// An assertion on that grid is answered 16 ticks (4 clocks) later, the zero-wait cycle,
+    /// whichever slot of the 16-tick window it stood in (#467).
     /// <para>
-    /// The rounding is to the <b>external-slot</b> grid (instants congruent to <c>SlotTicks</c> mod
-    /// <c>CycleTicks</c>), never to the window boundary plus a slot: adding the slot unconditionally
-    /// after a window-boundary round-up answers an external-slot assertion two cycles late (8 clocks
-    /// instead of 4), which is what made every CPU bus cycle cost double its manual time (#452).
+    /// The answer may therefore land on phase 0, the instant of a video group delivery: the two
+    /// writers of <c>MD</c> (the answer's read word and the video's four) share one wire, so every
+    /// reader of a cycle's data takes it by sequence and never by instant. A slot's worth of
+    /// waiting (250 ns, two clocks) is what a contended slot still costs — a sound refill's wait,
+    /// or a granted master's hold; the CPU's own cycle has no slot to lose.
     /// </para>
     /// </summary>
     public static long AckStrobe(long assertion) =>
-        ((assertion + CycleTicks - SlotTicks + CycleTicks - 1) / CycleTicks) * CycleTicks + SlotTicks;
+        ((assertion + CycleTicks + CycleClockTicks - 1) / CycleClockTicks) * CycleClockTicks;
 }

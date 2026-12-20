@@ -54,19 +54,19 @@ internal static class PaletteChecks
     const ushort RedWord = 0x0700;
 
     /// <summary>
-    /// The bus row's counted delay (#452 re-measure, on the four-clock bus: a `dbra` iteration is
-    /// 12 clocks = 48 ticks — the 2-clock idle, a 6-clock target read because the assertion stands
-    /// in the internal slot, then a 4-clock closing read — and the program's fixed cost 504 ticks):
-    /// 16 895 iterations put the store at tick 811 464 — the second raster frame, line 83, 58 px in
-    /// (10 px into chunk 3). The window opens at line 63, tick 224.
+    /// The bus row's counted delay (#467 re-measure, on the four-clock bus: a `dbra` iteration is
+    /// 10 clocks = 40 ticks — the 2-clock idle, a 4-clock target read and a 4-clock closing read —
+    /// and the program's fixed cost 488 ticks): 20 274 iterations plus one `nop` (16 ticks) put
+    /// the store at tick 811 464 — the second raster frame, line 83, 58 px in (10 px into chunk
+    /// 3). The window opens at line 63, tick 224.
     /// </summary>
-    const int BusDelay = 16_895;
+    const int BusDelay = 20_274;
 
     /// <summary>
-    /// A `nop` after the loop shifts the store 4 px; the count chosen lands 12 px into a chunk, so
-    /// none is needed.
+    /// A `nop` after the loop shifts the store 4 px; #467's faster bus trimmed the fixed cost by
+    /// 16 ticks, and the one nop puts the store back at pixel 58 of row 20 (10 px into chunk 3).
     /// </summary>
-    const int BusNops = 0;
+    const int BusNops = 1;
 
     /// <summary>A Spectrum 512 picture's height: 320 × 199, the line below it blank.</summary>
     const int ClassLines = 199;
@@ -224,7 +224,7 @@ internal static class PaletteChecks
     {
         Console.WriteLine("A write through the bus — the store splits the chunk it lands inside");
 
-        // the delay is the program's own: the CPU's `dbra` is 10 clocks, so ~19 000 of them put the
+        // the delay is the program's own: the CPU's `dbra` is 10 clocks, so ~20 000 of them put the
         // store a little past the top of the second raster frame. Where it lands exactly is the CPU's
         // business — the corpus owns that — so this row reports the pixel it drew and asserts the
         // shape, not a tick.

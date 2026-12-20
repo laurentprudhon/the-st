@@ -175,17 +175,17 @@ internal sealed class WorkloadDriver : Chip
 
         Faulted.Add(consumed >= 0 && (answers[consumed].Value & 0x0001) == 0);
 
-        // The read's byte rides `MD` at the answer instant: the System Control Unit answers the
-        // cycle with it and the CPU would latch it here. `MD` is a shared wire (other chips' answers
-        // land in the same log), so the record is identified by its instant — never by a cursor:
-        // a cursor over `MD` falls behind a log it does not own, and assertion 8 says so.
+        // The read's byte rides `MD` at the answer: the System Control Unit answers the cycle with
+        // it and the CPU would latch it here. `MD` is a shared wire (the video's group deliveries
+        // land in the same log, at phase-0 instants where an answer may now stand too), so the
+        // record is the one immediately before this answer's `Answer` record by sequence — never
+        // by instant (#467). A faulted answer wrote no `MD` of its own, and a lost record reads 0.
         if (!write)
         {
             ValueLog md = _engine.Log(Wires.Md);
-            int index = md.IndexAtOrBefore(answerInstant);
-            ushort answered = index >= 0 && md[index].Instant == answerInstant
-                ? (ushort)(md[index].Value & 0xFFFF)
-                : (ushort)0;
+            bool faulted = consumed >= 0 && (answers[consumed].Value & 0x0001) == 0;
+            int index = !faulted && _answerSeq != long.MinValue ? md.IndexBefore(_answerSeq) : -1;
+            ushort answered = index >= 0 ? (ushort)(md[index].Value & 0xFFFF) : (ushort)0;
             Answers.Add(answered);
         }
 

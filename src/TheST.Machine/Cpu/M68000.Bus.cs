@@ -324,8 +324,12 @@ public sealed partial class M68000
         bool faulted = (answer & 0x0002) != 0;
         bool vector = (answer & 0x0004) != 0;
 
-        // S6: the transfer — a read latches the slave's data, a write drove it at S2
-        ushort data = access.IsWrite ? (ushort)0 : _mdLog.ValueAt(answerInstant);
+        // S6: the transfer — a read latches the slave's data, a write drove it at S2.
+        // The answer's word is the `MD` record immediately before the `Answer` record in sequence,
+        // never the value at the answer instant: `MD` is a shared wire, and a phase-0 answer stands
+        // at the same instant a video group delivery writes its four words on it (#467). A faulted
+        // cycle writes no `MD` record of its own, so it reads nothing.
+        ushort data = access.IsWrite || faulted ? (ushort)0 : ReadAnswerWord();
         _dt = access.IsWrite ? writeData : data;
 
 #if DEBUG
@@ -354,6 +358,23 @@ public sealed partial class M68000
 
         SettlePostIncrement(faulted);
         return new BusResult(data, faulted, vector);
+    }
+
+    /// <summary>
+    /// The read word `PerformBusCycle` wrote on `MD` just before the `Answer` record this cycle
+    /// ended on — the two writes are consecutive records of one statement pair, so the last `MD`
+    /// record below the answer's sequence is this cycle's own. 0 when the ring has dropped it or
+    /// the answer never arrived: the old instant read's own answer when there was no record.
+    /// </summary>
+    ushort ReadAnswerWord()
+    {
+        if (_answerSeq == long.MinValue)
+        {
+            return 0;
+        }
+
+        int index = _mdLog.IndexBefore(_answerSeq);
+        return index < 0 ? (ushort)0 : _mdLog[index].Value;
     }
 
     /// <summary>

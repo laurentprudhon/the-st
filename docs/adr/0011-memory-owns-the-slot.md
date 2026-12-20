@@ -12,6 +12,23 @@ throughout, with no Level-1 step and no internal-share constant.
 Tickets: #20 (this design), #10 (walking skeleton), #26 (sound path), #27 (video), #28 (timers),
 #29 (disk), #30 (Blitter).
 
+> ### Correction — 2026-12-20 (ticket #467): the answering instant is the CPU clock's 4-tick grid
+>
+> §1's "an answering instant lies on the external slot grid", §3's CPU row ("next external slot
+> boundary, then `DTACK`") and Invariant 5 ("every answering instant is an external slot boundary")
+> read the flip-flop as snapping the answer to the external slot. Measured against the machine, a
+> phase-0 answer is a legal `ICLK8B` edge too: the answering instant is one full bus cycle past the
+> assertion on the CPU clock's own 4-tick grid, so an assertion on that grid is answered 16 ticks
+> (4 clocks) later whichever slot of the window it stood in. Falsifier 1 already states that reading
+> ("exactly 4 CPU clocks (16 ticks) after assertion, for every assertion alignment").
+> `design/system-control-unit.md` §3 and §5 carry the corrected sentence. The decision text below
+> stays as written.
+>
+> No count moves: the slot arithmetic (16 phases, one internal and one external slot), the owner
+> equation, the 4 000 deliveries and 16 000 data records a frame, the 4-word buffer and the three
+> client kinds are unchanged. What retires is the CPU's own slot-lost wait state; a granted master
+> still waits on the grant, and a sound refill still takes the first blanking internal slot.
+
 > ### Correction — 2026-11-11 (ticket #31, owner's ruling)
 >
 > The virtual chip this file calls *Memory* is the **System Control Unit**, and the DRAM and the TOS
