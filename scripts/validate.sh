@@ -483,6 +483,16 @@ else
     bad "disasm — see $stampdir/check-disasm.log"
 fi
 
+# ---- the Atari ST standard library, part 1 (#442) ----------------------------------------------
+# The call/register/vector catalogue as data, the annotator's trap and hardware sites (signature,
+# argument locations, field meanings, subscriptions), the census, and the CLI library verb.
+step "st-calls — the TOS call and ST register catalogue, annotator sites and library CLI (#442)"
+if harness Debug check-st-calls | tee "$stampdir/check-st-calls.log"; then
+    ok "st-calls: $(grep -c '^  ok  ' "$stampdir/check-st-calls.log") assertions"
+else
+    bad "st-calls — see $stampdir/check-st-calls.log"
+fi
+
 # ---- the reversible C (#429) -------------------------------------------------------------------
 # Literal fixture PRG: decompile -> compile round trip equal per segment (header, TEXT, DATA,
 # relocations) and per function; renames/types/comments recompile to the same bytes; mutations are
