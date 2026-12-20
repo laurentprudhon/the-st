@@ -643,23 +643,28 @@ public static partial class Cli
 
     static JsonOut DecompileVerb(List<string> arguments)
     {
-        RequirePositional(arguments, 1, "decompile <prg> [--base <addr>]");
+        RequirePositional(arguments, 1, "decompile <prg> [--base <addr>] [--no-sugars]");
         string path = arguments[0];
         uint loadBase = 0;
+        bool emitSugars = true;
         for (int i = 1; i < arguments.Count; i++)
         {
             if (arguments[i] == "--base")
             {
                 loadBase = ParseAddress(Next(arguments, ref i, "--base"));
             }
+            else if (arguments[i] == "--no-sugars")
+            {
+                emitSugars = false;
+            }
             else
             {
-                throw new ArgumentException($"unknown option '{arguments[i]}'; decompile <prg> [--base <addr>]");
+                throw new ArgumentException($"unknown option '{arguments[i]}'; decompile <prg> [--base <addr>] [--no-sugars]");
             }
         }
 
         byte[] bytes = File.ReadAllBytes(path);
-        ReverseC.DecompiledProject decompiled = ReverseC.Decompiler.Decompile(bytes, loadBase);
+        ReverseC.DecompiledProject decompiled = ReverseC.Decompiler.Decompile(bytes, loadBase, emitSugars);
 
         var json = new JsonOut();
         json.BeginObject();

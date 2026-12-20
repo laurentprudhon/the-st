@@ -52,12 +52,12 @@ public sealed class NameTable
 public static class Decompiler
 {
     /// <summary>
-    /// Decompile a PRG. <paramref name="emitSugars"/> is the sugar-emission switch: false keeps the
-    /// raw tier-1/tier-2 statements (the landed default — #429's ruling, the owner's decision on
-    /// the sugar classes is open), true emits a tier-3 catalogue sugar wherever the bytes match one
-    /// of its fixed lowerings, leaving every other site raw.
+    /// Decompile a PRG. <paramref name="emitSugars"/> is the sugar-emission switch: the default
+    /// (true) emits a tier-3 catalogue sugar wherever the bytes match one of its fixed lowerings
+    /// (the owner's ruling, 2026-12-20), leaving every other site raw and annotated; false keeps
+    /// every statement raw at tier 1/tier 2.
     /// </summary>
-    public static DecompiledProject Decompile(byte[] prgBytes, uint loadBase, bool emitSugars = false)
+    public static DecompiledProject Decompile(byte[] prgBytes, uint loadBase, bool emitSugars = true)
     {
         PrgFile prg = PrgFile.Parse(prgBytes);
         if (prg.Verdict != PrgVerdict.Prg || prg.Header is not { } header)

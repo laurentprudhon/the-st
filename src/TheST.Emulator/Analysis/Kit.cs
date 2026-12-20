@@ -414,12 +414,13 @@ public static partial class Cli
         if (arguments.Count == 0 || arguments[0].StartsWith("--", StringComparison.Ordinal))
         {
             throw new ArgumentException(
-                "init needs a directory: init <dir> --prg <file> [--base <addr>] [--disks <image>]... [--skill-source <dir>]");
+                "init needs a directory: init <dir> --prg <file> [--base <addr>] [--no-sugars] [--disks <image>]... [--skill-source <dir>]");
         }
 
         string directory = arguments[0];
         string? prgPath = null;
         uint loadBase = 0;
+        bool emitSugars = true;
         string skillSource = Path.Combine(".hermes", "skills", "the-st-disk-analysis");
         var disks = new List<string>();
         for (int index = 1; index < arguments.Count; index++)
@@ -432,6 +433,9 @@ public static partial class Cli
                 case "--base":
                     loadBase = ParseAddress(Next(arguments, ref index, "--base"));
                     break;
+                case "--no-sugars":
+                    emitSugars = false;
+                    break;
                 case "--disks":
                     disks.Add(Next(arguments, ref index, "--disks"));
                     break;
@@ -440,7 +444,7 @@ public static partial class Cli
                     break;
                 default:
                     throw new ArgumentException(
-                        $"unknown init option '{arguments[index]}'; init <dir> --prg <file> [--base <addr>] [--disks <image>]... [--skill-source <dir>]");
+                        $"unknown init option '{arguments[index]}'; init <dir> --prg <file> [--base <addr>] [--no-sugars] [--disks <image>]... [--skill-source <dir>]");
             }
         }
 
@@ -461,7 +465,7 @@ public static partial class Cli
         }
 
         byte[] prgBytes = File.ReadAllBytes(prgPath);
-        DecompiledProject decompiled = Decompiler.Decompile(prgBytes, loadBase);
+        DecompiledProject decompiled = Decompiler.Decompile(prgBytes, loadBase, emitSugars);
 
         foreach (string sub in new[] { "disks", "decl", "src", "assets", "analysis", "skills" })
         {
