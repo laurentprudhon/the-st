@@ -408,7 +408,7 @@ internal static class ReverseCChecks
     static void DecompileSection(byte[] prg, byte[] text, byte[] data)
     {
         Console.WriteLine("1. decompile — the fixture to C, then compile back to the same bytes");
-        DecompiledProject decompiled = Decompiler.Decompile(prg, Base);
+        DecompiledProject decompiled = Decompiler.Decompile(prg, Base, emitSugars: false);
         Manifest manifest = decompiled.Manifest;
 
         Check(manifest.Relocations.Select(value => (int)value).SequenceEqual(ExpectedFixups) &&
@@ -498,7 +498,7 @@ internal static class ReverseCChecks
             missing.Count == 0 ? string.Empty : string.Join(" | ", missing));
 
         // ---- the round trip -------------------------------------------------------------------
-        RoundTripReport report = RoundTrip.Verify(prg, Base);
+        RoundTripReport report = RoundTrip.Verify(prg, Base, emitSugars: false);
         Check(report.Equal, "compile(decompile(bytes)) == bytes: the round-trip verdict is equal",
             report.First is null ? string.Empty : $"{report.First.Segment} at {report.First.Address:X8}: expected {report.First.Expected}, actual {report.First.Actual}");
         Check(report.Segments.Length == 4 && report.Segments.All(segment => segment.Equal),
@@ -528,7 +528,7 @@ internal static class ReverseCChecks
                               census.Families.Sum(family => family.Total) == census.Instructions &&
                               census.Families.Sum(family => family.Tier1) == census.Tier1 &&
                               census.Families.Sum(family => family.Tier2) == census.Tier2;
-        Check(censusComplete, "the tier census sums to the instruction count (tier 1 and tier 2 both present, tier 3 zero from the decompiler)");
+        Check(censusComplete, "the tier census sums to the instruction count with sugars disabled (emitSugars: false): tier 1 and tier 2 both present, tier 3 zero");
         bool everyFamilyCovered = census.Families.All(family =>
             family.Tier1 + family.Tier2 == family.Total &&
             LoweringTable.Row(family.Family) is { Tier: not LoweringTier.Refused });
@@ -954,19 +954,21 @@ internal static class ReverseCChecks
                 $"got {string.Join(" ", actual.Select(word => word.ToString("X4", CultureInfo.InvariantCulture)))}");
         }
 
-        // ---- the decompiler: emission on matches the same bytes; default off keeps the raw statements ----
+        // ---- the decompiler: emission is the default; disabling it with emitSugars: false keeps raw statements ----
         byte[] sugarPrg = PrgFromWords(expectedWords);
-        DecompiledProject rawProject = Decompiler.Decompile(sugarPrg, Base);
-        DecompiledProject sugarProject = Decompiler.Decompile(sugarPrg, Base, emitSugars: true);
-        RoundTripReport rawReport = RoundTrip.Verify(sugarPrg, Base);
+        DecompiledProject rawProject = Decompiler.Decompile(sugarPrg, Base, emitSugars: false);
+        DecompiledProject sugarProject = Decompiler.Decompile(sugarPrg, Base);
+        RoundTripReport rawReport = RoundTrip.Verify(sugarPrg, Base, emitSugars: false);
         RoundTripReport sugarReport = RoundTrip.Verify(sugarProject);
 
         Check(rawProject.Census.Tier3 == 0 && rawProject.Census.SugarClasses.Length == 0 &&
               !rawProject.Statements.Contains("gemdos_fread(", StringComparison.Ordinal) &&
               !rawProject.Statements.Contains("psg_select(", StringComparison.Ordinal) &&
               !rawProject.Statements.Contains("vector_install(", StringComparison.Ordinal),
-            "the decompiler's landed default (emitSugars false) keeps the raw tier-1/tier-2 statements and reports tier 3 = 0",
+            "with emission disabled (emitSugars: false) the decompiler keeps the raw tier-1/tier-2 statements and reports tier 3 = 0",
             $"tier3 {rawProject.Census.Tier3}, classes {rawProject.Census.SugarClasses.Length}");
+        Check(sugarProject.Statements == Decompiler.Decompile(sugarPrg, Base, emitSugars: true).Statements,
+            "the decompiler's default is emission on: Decompile(bytes, base) equals Decompile(bytes, base, emitSugars: true)");
         Check(rawProject.Statements.Contains("; GEMDOS Fread (", StringComparison.Ordinal) &&
               rawProject.Statements.Contains("; PSG register select (", StringComparison.Ordinal) &&
               rawProject.Statements.Contains("; VBL interrupt vector (", StringComparison.Ordinal),
@@ -1031,6 +1033,27 @@ internal static class ReverseCChecks
         Check(sugarReport.Equal,
             "the catalogue sugar decompilation round-trips byte for byte (compile(decompile(bytes)) == bytes)",
             sugarReport.First is null ? string.Empty : $"{sugarReport.First.Segment} at {sugarReport.First.Address:X8}: expected {sugarReport.First.Expected}, actual {sugarReport.First.Actual}");
+
+        // ---- the CLI parameter: decompile defaults to sugars, --no-sugars turns them off ----
+        string cliDirectory = Path.Combine(Path.GetTempPath(), "reversec-743-" + Environment.ProcessId.ToString(CultureInfo.InvariantCulture));
+        Directory.CreateDirectory(cliDirectory);
+        string cliPrgPath = Path.Combine(cliDirectory, "sugars.prg");
+        File.WriteAllBytes(cliPrgPath, sugarPrg);
+        string defaultRun = RunCli($"decompile {cliPrgPath} --base 0x00010000", out int defaultExit);
+        string noSugarRun = RunCli($"decompile {cliPrgPath} --base 0x00010000 --no-sugars", out int noSugarExit);
+        using (JsonDocument defaultJson = JsonDocument.Parse(defaultRun))
+        using (JsonDocument noSugarJson = JsonDocument.Parse(noSugarRun))
+        {
+            JsonElement defaultRoot = defaultJson.RootElement;
+            JsonElement noSugarRoot = noSugarJson.RootElement;
+            bool defaultOn = defaultExit == 0 && defaultRoot.GetProperty("census").GetProperty("tier3").GetInt32() == 64 &&
+                             defaultRoot.GetProperty("statements").GetString()!.Contains("gemdos_fread(clr()", StringComparison.Ordinal);
+            bool switchOff = noSugarExit == 0 && noSugarRoot.GetProperty("census").GetProperty("tier3").GetInt32() == 0 &&
+                             !noSugarRoot.GetProperty("statements").GetString()!.Contains("gemdos_fread(", StringComparison.Ordinal);
+            Check(defaultOn && switchOff,
+                "CLI decompile: sugars are on by default (tier 3 = 64) and --no-sugars turns them off (tier 3 = 0)",
+                $"default tier3 {defaultRoot.GetProperty("census").GetProperty("tier3").GetInt32()}, --no-sugars tier3 {noSugarRoot.GetProperty("census").GetProperty("tier3").GetInt32()}");
+        }
 
         Census census = sugarProject.Census;
         Console.WriteLine($"         census (emission on): {census.Instructions} instructions — tier 1: {census.Tier1}, tier 2: {census.Tier2}, tier 3: {census.Tier3}; classes {census.SugarClasses.Length}");

@@ -9,9 +9,10 @@ closing state. Ticket #443 is closed by the merge that lands this branch.
 The owner's mid-session directive — *"we must explore the atari st real world code to identify
 variants of OS or hardware calls, and map them to sugar variants (with annotations if necessary)"* —
 drove the variant sweep whose results are in "The real-world sweep" below. The default-emission
-question was put with the census numbers and he redirected to that sweep before choosing: the
-landed default stays `emitSugars: false`, the switch is one argument, and the numbers are recorded
-in design §10.
+question was put with the census numbers and he redirected to that sweep before choosing; the first
+landing kept `emitSugars: false`, then, the same day, he ruled: *"yes sugars are the decompiler
+default, but they can be disabled via a parameter"* — landed by commit `8628e425` (see the addendum
+at the end; design §10 is settled).
 
 ## Commits, by slice
 
@@ -48,7 +49,11 @@ in design §10.
   adjusts; 27 idioms across the four encodings); hand-written 68000 words; the decompiler default
   off and emission on (35 sugar statements, 6 raw instructions, round-trip equal, census 70 —
   tier 1 4, tier 2 2, tier 3 64, OS calls 8/35, idioms 27/29); thirteen named compile errors.
-- **this docs commit** — `design/analysis-toolchain.md` §5.2 (the catalogue sugars, their
+- **`8628e425` — the owner's default ruling.** `Decompiler.Decompile` / `RoundTrip.Verify` default
+  `emitSugars: true`; `emitSugars: false` keeps raw; CLI `decompile ... [--no-sugars]` and
+  `init ... [--no-sugars]`. Witness: check-reversec 66 -> 68 (the default equals explicit true;
+  `--no-sugars` gives tier 3 = 0 on the sugar fixture, default gives 64).
+- **the first docs commit** — `design/analysis-toolchain.md` §5.2 (the catalogue sugars, their
   variants and wrappers), §5.3 (annotations and the matcher), §9 (the new witness row), §10 (the
   measured breadth and the still-open default question); `docs/handoffs/the-st-443-st-sugars.md`
   rewritten as the closing state; and this record.
@@ -184,10 +189,26 @@ Reading commands were run with `DOTNET_ROOT=/opt/data/.dotnet`, `.dotnet` on `PA
 
 ## What remains
 
-- **The owner's call on the default emission** — the landed default is `emitSugars: false`; the
-  switch is one argument; the census is in design §10 and above (388 + 63 statements / 1 742 of
-  74 834 instructions in the real sweep; 35 statements / 64 of 70 in the witness fixture).
+- **The default is settled** — sugars are on by default (owner's ruling 2026-12-20, `8628e425`),
+  disabled by `emitSugars: false` or the CLI's `--no-sugars`; census in design §10 and above.
 - **#460** — reversible C on real ST binaries (12/33 round-trip residue).
 - **#461** — catalogue gaps and packed-Pea call shapes.
 - **#447 (S9)** — EmuTOS in reversible C, unblocked, no brief yet; **#456** — CFG pointer seeds,
   small, independent.
+
+
+## Addendum — the owner's ruling on the default (2026-12-20)
+
+After the first landing (`470882a3`), the owner ruled: *"yes sugars are the decompiler default, but
+they can be disabled via a parameter"*. Commit `8628e425`:
+
+- `Decompiler.Decompile(bytes, base, emitSugars = true)` and `RoundTrip.Verify(bytes, base,
+  emitSugars = true)`; `emitSugars: false` keeps every statement raw at tier 1/2 with the #442
+  annotations.
+- CLI `decompile <prg> [--base <addr>] [--no-sugars]` and `init <dir> --prg <file> [--base <addr>]
+  [--no-sugars]`.
+- Witness (`check-reversec` 66 -> 68 `  ok  `): section 1 decompiles its operator fixture with sugars
+  disabled; section 8 checks `Decompile(bytes, base)` equals `emitSugars: true`, `emitSugars: false`
+  gives tier 3 = 0, and CLI default gives tier 3 = 64 on the sugar fixture while `--no-sugars` gives
+  0. Bar on the branch: Debug/Release 0 warnings 0 errors; layers 16; disasm 50; volume 60; reversec
+  **68**; st-calls 45; seam 23/39/21/38; `src/TheST.Machine` hash unchanged and diff empty.
