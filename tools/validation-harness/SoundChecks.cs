@@ -246,7 +246,10 @@ internal static class SoundChecks
         int inFrame = 0;
         for (int index = 0; index < strobes.Count; index++)
         {
-            if (strobes[index].Instant > 300 && strobes[index].Instant <= rise)
+            // #452: every slot in the frame, from the enable's first grant (the old lower bound of
+            // 300 was an absolute tick tied to the slow bus's write landing; on the four-clock bus
+            // the enable applies at 216 and the first grant is 226)
+            if (strobes[index].Instant <= rise)
             {
                 inFrame++;
             }

@@ -828,6 +828,12 @@ internal static class TimersInterruptsChecks
                 H.Rte);
             g.SetVector(0x4D, HandlerA);
             g.SetVector(0x45, HandlerC);
+            // #452: at mask 0 the SCU's level-2 HBL is takeable too (the desk's line clock), and this
+            // guest has no vector 26 — on the four-clock bus the first HBL lands inside the 120 000-tick
+            // window after the two MFP handlers and the CPU would jump through a null vector. A no-op
+            // level-2 handler keeps the row about the MFP's own priority.
+            g.Handler(0x2300, H.Rte);
+            g.SetVector(26, 0x2300);
             g.Run(120_000);
 
             Check(g.Byte(MarkerRunA) == 0x0D && g.Byte(MarkerRunC) == 0x05 && g.Byte(Order) == 0x05,

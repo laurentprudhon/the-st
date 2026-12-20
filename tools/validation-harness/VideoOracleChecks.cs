@@ -395,11 +395,12 @@ internal static class VideoOracleChecks
         int line = mono ? 67 : 35;
         long lineStart = (long)line * (mono ? SystemControlUnit.MonoLineTicks : 2_032);
 
-        // The bus answer lands AckStrobe later (~40 ticks): assert at lineStart-40 so the low byte
-        // is read a few ticks after the reload and before DE opens.
-        bench.Read(lineStart - 24, 0xFF8209, bytes: true);
-        bench.Read(lineStart - 24, 0xFF8207, bytes: true);
-        bench.Read(lineStart - 24, 0xFF8205, bytes: true);
+        // The bus answer lands AckStrobe later (16 ticks from an external-slot assertion, and the
+        // three reads chain at 16-tick steps): assert at lineStart-8 so the three byte answers land
+        // at lineStart+8, +24 and +40 — after the reload and before DE opens (#452).
+        bench.Read(lineStart - 8, 0xFF8209, bytes: true);
+        bench.Read(lineStart - 8, 0xFF8207, bytes: true);
+        bench.Read(lineStart - 8, 0xFF8205, bytes: true);
         bench.RunTo(lineStart + 400);
 
         var answers = bench.Driver.Answers;
