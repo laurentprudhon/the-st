@@ -440,13 +440,34 @@ EXPECT_MAME_FILES=127
 # (`origin/main` 9d23adf2) was `a4b32e65… / 3b2f617f…`, 939 / `7e165e61… / 2f9aa99e…`, 930; the
 # pre-merge pair (owner's "ok, so bless the folds" on the 26afa2a1-based tree) was
 # `df54afbe… / 610ebd34…`, 939 / `ebba0230… / e8924c2a…`, 930.
-EXPECT_DIGEST=6b42ff6e
-EXPECT_STREAM=859b4816
-EXPECT_DESKTOP=939
+# **Blessed 2026-12-20, on the owner's word** (*"bless the folds"*, asked with the two trace
+# chains named beside them) for **#452**, the timer-B heavy path's bus cycle: the System Control
+# Unit's answer is one full bus cycle past the assertion on the external-slot grid (was: rounded to
+# the window plus a slot, 8 clocks a bus cycle). The guest's boot sees the corrected bus timing
+# and the work counts move with the fix. Measured on the merged tree (`origin/main` `419e3717`,
+# parent built in a worktree; the parent reads the constants this block replaces — colour
+# `6b42ff6e… / 859b4816…`, desktop 939, 38 572.2 pops; mono `bba91c42… / 1bcfebfc…`, desktop 929,
+# 41 207.8 pops):
+#   colour  **654642d0… / 7288a4c4…**, desktop executed **1124**, 66 450.5 pops a frame,
+#           16 623 189 instructions, 39 344 649 bus cycles, 7 003 interrupts, 16 bus faults
+#   mono    **309aa22f… / 3ce6c8c7…**, desktop executed **894**, 64 862.5 pops a frame,
+#           13 529 167 instructions, 32 563 117 bus cycles, 6 736 interrupts, 16 bus faults
+# The desktop executes later in colour and earlier in mono because EmuTOS's floppy probe waits out
+# 1.5 s (MOTORON) / 3 s (MOTOROFF) `_timeout_gpip` timeouts whose count follows the MOTORON bit
+# `flopvbl` latches every 8th VBL; the guest's schedule inside the frame moved with the bus and one
+# attempt's sampled bit flipped. The last probe timeout ends at frame 1304 (colour).
+# Wake chains re-blessed on the same tree: SCU 4 572 731 → 7 179 095 wakes, MFP 126 529 → 211 784,
+# ladders agree to 0 frames and first move at frame 1 (`boot-scu-wakes.txt` 091fded2… → 31dc978f…,
+# `boot-mfp-wakes.txt` eff4b11a… → d74cbf07…).
+# The old bar was `6b42ff6e… / 859b4816…`, 939 / `bba91c42… / 1bcfebfc…`, 929 (#403–#408's
+# beam-raster bless on `e7c1d637`).
+EXPECT_DIGEST=654642d0
+EXPECT_STREAM=7288a4c4
+EXPECT_DESKTOP=1124
 # The mono fold's bar: the SM124 tube, `boot --monitor mono`. Same shape, its own numbers.
-EXPECT_MONO_DIGEST=bba91c42
-EXPECT_MONO_STREAM=1bcfebfc
-EXPECT_MONO_DESKTOP=929
+EXPECT_MONO_DIGEST=309aa22f
+EXPECT_MONO_STREAM=3ce6c8c7
+EXPECT_MONO_DESKTOP=894
 G8_SLACK=0.6
 # The owner's word of 2026-12-18, on #408 ("ok, take the G8 ruling with these numbers"): the delta
 # allowance on the desktop window is 0.6 ms for this landing. The beam-raster's tick-accurate tube
