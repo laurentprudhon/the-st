@@ -1,5 +1,6 @@
 using System.Collections.Immutable;
 using System.Globalization;
+using TheST.Emulator.Analysis.Annotations;
 using TheST.Emulator.Analysis.ReverseC;
 using TheST.Emulator.Analysis.Session;
 using TheST.Emulator.Debugger;
@@ -414,12 +415,16 @@ public static partial class Cli
         if (arguments.Count == 0 || arguments[0].StartsWith("--", StringComparison.Ordinal))
         {
             throw new ArgumentException(
-                "init needs a directory: init <dir> --prg <file> [--base <addr>] [--no-sugars] [--disks <image>]... [--skill-source <dir>]");
+                "init needs a directory: init <dir> --prg <file> | --rom <file> --base <addr> [--symbols <sym>] [--src <src>] [--no-sugars] [--disks <image>]... [--skill-source <dir>]");
         }
 
         string directory = arguments[0];
         string? prgPath = null;
+        string? romPath = null;
+        string? symbolsPath = null;
+        string? sourcePath = null;
         uint loadBase = 0;
+        bool baseGiven = false;
         bool emitSugars = true;
         string skillSource = Path.Combine(".hermes", "skills", "the-st-disk-analysis");
         var disks = new List<string>();
@@ -430,8 +435,18 @@ public static partial class Cli
                 case "--prg":
                     prgPath = Next(arguments, ref index, "--prg");
                     break;
+                case "--rom":
+                    romPath = Next(arguments, ref index, "--rom");
+                    break;
+                case "--symbols":
+                    symbolsPath = Next(arguments, ref index, "--symbols");
+                    break;
+                case "--src":
+                    sourcePath = Next(arguments, ref index, "--src");
+                    break;
                 case "--base":
                     loadBase = ParseAddress(Next(arguments, ref index, "--base"));
+                    baseGiven = true;
                     break;
                 case "--no-sugars":
                     emitSugars = false;
@@ -444,13 +459,23 @@ public static partial class Cli
                     break;
                 default:
                     throw new ArgumentException(
-                        $"unknown init option '{arguments[index]}'; init <dir> --prg <file> [--base <addr>] [--no-sugars] [--disks <image>]... [--skill-source <dir>]");
+                        $"unknown init option '{arguments[index]}'; init <dir> --prg <file> | --rom <file> --base <addr> [--symbols <sym>] [--src <src>] [--no-sugars] [--disks <image>]... [--skill-source <dir>]");
             }
         }
 
-        if (prgPath is null)
+        if ((prgPath is null) == (romPath is null))
         {
-            throw new ArgumentException("init needs --prg <file>: the program the project decompiles");
+            throw new ArgumentException("init needs exactly one of --prg <file> (a GEMDOS program) or --rom <file> (a ROM image)");
+        }
+
+        if (romPath is not null && !baseGiven)
+        {
+            throw new ArgumentException("init --rom needs --base <addr> (the image's load address, e.g. 0x00E00000)");
+        }
+
+        if (prgPath is not null && (symbolsPath is not null || sourcePath is not null))
+        {
+            throw new ArgumentException("init --symbols names a ROM image; a PRG's names come from its relocations");
         }
 
         if (File.Exists(Path.Combine(directory, "project.json")))
@@ -464,8 +489,31 @@ public static partial class Cli
                 $"init: no skill at '{skillSource}'; run from the-st's root or pass --skill-source <dir>");
         }
 
-        byte[] prgBytes = File.ReadAllBytes(prgPath);
-        DecompiledProject decompiled = Decompiler.Decompile(prgBytes, loadBase, emitSugars);
+        string inputPath = (prgPath ?? romPath)!;
+        bool isRom = romPath is not null;
+        byte[] inputBytes = File.ReadAllBytes(inputPath);
+        DecompiledProject decompiled;
+        if (isRom)
+        {
+            if (symbolsPath is not null && !File.Exists(symbolsPath))
+            {
+                throw new FileNotFoundException($"symbol file not found: {symbolsPath}");
+            }
+
+            if (sourcePath is not null && !File.Exists(sourcePath))
+            {
+                throw new FileNotFoundException($"source map not found: {sourcePath}");
+            }
+
+            SymbolTable? symbols = symbolsPath is null ? null : SymbolTable.LoadFile(symbolsPath, sourcePath);
+            decompiled = Decompiler.DecompileRom(inputBytes, loadBase, symbols, emitSugars);
+        }
+        else
+        {
+            decompiled = Decompiler.Decompile(inputBytes, loadBase, emitSugars);
+        }
+
+        string inputKind = isRom ? "rom" : "prg";
 
         foreach (string sub in new[] { "disks", "decl", "src", "assets", "analysis", "skills" })
         {
@@ -478,14 +526,15 @@ public static partial class Cli
         File.WriteAllText(Path.Combine(directory, "decl", "declarations.c"), decompiled.Declarations);
         File.WriteAllText(Path.Combine(directory, "src", "statements.c"), decompiled.Statements);
 
-        // project.json: the manifest (original bytes, header fields, relocation set) and the PRG's identity.
+        // project.json: the manifest (original bytes; header fields and relocation set for a PRG, the
+        // whole image for a ROM) and the input's identity.
         var project = new JsonOut();
         project.BeginObject();
         project.Prop("schema", "the-st/project/1");
-        project.BeginObject("prg");
-        project.Prop("name", Path.GetFileName(prgPath))
-            .Prop("sha256", AnalysisHash.Sha256Hex(prgBytes))
-            .Prop("bytes", prgBytes.Length)
+        project.BeginObject(inputKind);
+        project.Prop("name", Path.GetFileName(inputPath))
+            .Prop("sha256", AnalysisHash.Sha256Hex(inputBytes))
+            .Prop("bytes", inputBytes.Length)
             .Prop("base", Hex(loadBase));
         project.EndObject();
         decompiled.Manifest.Write(project);
@@ -532,10 +581,10 @@ public static partial class Cli
         var json = new JsonOut();
         json.BeginObject();
         json.Prop("ok", true).Prop("verb", "init");
-        json.BeginObject("prg");
-        json.Prop("name", Path.GetFileName(prgPath))
-            .Prop("sha256", AnalysisHash.Sha256Hex(prgBytes))
-            .Prop("bytes", prgBytes.Length)
+        json.BeginObject(inputKind);
+        json.Prop("name", Path.GetFileName(inputPath))
+            .Prop("sha256", AnalysisHash.Sha256Hex(inputBytes))
+            .Prop("bytes", inputBytes.Length)
             .Prop("base", Hex(loadBase));
         json.EndObject();
         decompiled.Census.Write(json);

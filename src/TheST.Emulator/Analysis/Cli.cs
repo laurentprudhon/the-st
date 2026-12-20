@@ -633,6 +633,18 @@ public static partial class Cli
             .Prop("dataBytes", cfg.Coverage.DataBytes).Prop("unknownBytes", cfg.Coverage.UnknownBytes)
             .EndObject();
 
+        json.BeginArray("unknownRanges");
+        foreach (CfgUnknownRange range in cfg.UnknownRanges)
+        {
+            json.BeginObject();
+            json.Prop("address", Hex(range.Address))
+                .Prop("endAddress", Hex(unchecked(range.Address + (uint)range.Bytes)))
+                .Prop("bytes", range.Bytes).Prop("reason", range.Reason);
+            json.EndObject();
+        }
+
+        json.EndArray();
+
         json.EndObject();
         return json;
     }
@@ -643,15 +655,36 @@ public static partial class Cli
 
     static JsonOut DecompileVerb(List<string> arguments)
     {
-        RequirePositional(arguments, 1, "decompile <prg> [--base <addr>] [--no-sugars]");
+        RequirePositional(arguments, 1,
+            "decompile <prg|rom> [--base <addr>] [--symbols <sym>] [--src <src>] [--no-sugars]");
         string path = arguments[0];
         uint loadBase = 0;
+        uint? baseGiven = null;
         bool emitSugars = true;
+        string? symbolsPath = null;
+        string? sourcePath = null;
         for (int i = 1; i < arguments.Count; i++)
         {
             if (arguments[i] == "--base")
             {
                 loadBase = ParseAddress(Next(arguments, ref i, "--base"));
+                baseGiven = loadBase;
+            }
+            else if (arguments[i] == "--symbols")
+            {
+                symbolsPath = Next(arguments, ref i, "--symbols");
+                if (!File.Exists(symbolsPath))
+                {
+                    throw new FileNotFoundException($"symbol file not found: {symbolsPath}");
+                }
+            }
+            else if (arguments[i] == "--src")
+            {
+                sourcePath = Next(arguments, ref i, "--src");
+                if (!File.Exists(sourcePath))
+                {
+                    throw new FileNotFoundException($"source map not found: {sourcePath}");
+                }
             }
             else if (arguments[i] == "--no-sugars")
             {
@@ -659,12 +692,33 @@ public static partial class Cli
             }
             else
             {
-                throw new ArgumentException($"unknown option '{arguments[i]}'; decompile <prg> [--base <addr>] [--no-sugars]");
+                throw new ArgumentException(
+                    $"unknown option '{arguments[i]}'; decompile <prg|rom> [--base <addr>] [--symbols <sym>] [--src <src>] [--no-sugars]");
             }
         }
 
         byte[] bytes = File.ReadAllBytes(path);
-        ReverseC.DecompiledProject decompiled = ReverseC.Decompiler.Decompile(bytes, loadBase, emitSugars);
+        bool looksPrg = bytes.Length >= 2 && bytes[0] == 0x60 && bytes[1] == 0x1A;
+        ReverseC.DecompiledProject decompiled;
+        if (looksPrg)
+        {
+            if (symbolsPath is not null || sourcePath is not null)
+            {
+                throw new ArgumentException("decompile --symbols names a ROM image; a PRG's names come from its relocations");
+            }
+
+            decompiled = ReverseC.Decompiler.Decompile(bytes, loadBase, emitSugars);
+        }
+        else
+        {
+            if (baseGiven is null)
+            {
+                throw new ArgumentException("decompile <rom> needs --base <addr> (the image's load address, e.g. 0x00E00000)");
+            }
+
+            SymbolTable? symbols = symbolsPath is null ? null : SymbolTable.LoadFile(symbolsPath, sourcePath);
+            decompiled = ReverseC.Decompiler.DecompileRom(bytes, loadBase, symbols, emitSugars);
+        }
 
         var json = new JsonOut();
         json.BeginObject();
@@ -718,6 +772,11 @@ public static partial class Cli
             .Prop("relocationsSha256", AnalysisHash.Sha256Hex(compiled.RelocationStream))
             .Prop("headerSha256", AnalysisHash.Sha256Hex(compiled.Header))
             .Prop("prgSha256", AnalysisHash.Sha256Hex(compiled.Prg));
+        if (project.Manifest.IsRom)
+        {
+            json.Prop("romSha256", AnalysisHash.Sha256Hex(compiled.Prg));
+        }
+
         json.EndObject();
         json.EndObject();
         return json;
@@ -991,7 +1050,23 @@ public static partial class Cli
             uint entry = parsed.Entry ?? baseAddress;
             parsed.BaseAddress = baseAddress;
             parsed.EntryAddress = entry;
-            return ControlFlow.Build(bytes, baseAddress, entry, symbols);
+            // A raw image (a ROM): the symbol table's own text addresses inside the image are code
+            // seeds — RAM sysvars below the base never seed anything.
+            var seeds = new List<uint>();
+            if (symbols is not null)
+            {
+                foreach (SymbolEntry entryRow in symbols.Entries)
+                {
+                    if (entryRow.Type == "T" && entryRow.Address >= baseAddress &&
+                        (long)entryRow.Address + 2 <= (long)baseAddress + bytes.Length &&
+                        ((entryRow.Address - baseAddress) & 1) == 0)
+                    {
+                        seeds.Add(entryRow.Address);
+                    }
+                }
+            }
+
+            return ControlFlow.Build(bytes, baseAddress, entry, symbols, seeds);
         }
     }
 

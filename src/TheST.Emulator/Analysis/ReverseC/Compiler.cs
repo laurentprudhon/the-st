@@ -62,8 +62,8 @@ public static class Compiler
         Manifest manifest = project.Manifest;
         RTranslationUnit unit = Parser.ParseProject(project.Declarations, project.Statements);
         uint loadBase = manifest.LoadBase;
-        uint execStart = unchecked(loadBase + PrgFile.HeaderLength);
-        HashSet<uint> relocationSlots = manifest.Relocations.ToHashSet();
+        uint execStart = manifest.ImageStart;
+        HashSet<uint> relocationSlots = manifest.IsRom ? new HashSet<uint>() : manifest.Relocations.ToHashSet();
 
         // ---- structs --------------------------------------------------------------------------
         var structSizes = new Dictionary<string, int>(StringComparer.Ordinal);
@@ -196,7 +196,7 @@ public static class Compiler
         // name any symbol, a label included) -------------------------------------------------------
         var pieces = new List<DataPiece>();
         var pieceFixups = new List<uint>();
-        var execStartForData = unchecked(loadBase + PrgFile.HeaderLength);
+        var execStartForData = manifest.ImageStart;
         foreach (RDataDecl declaration in dataDecls)
         {
             if (declaration.Extern || declaration.Init is null)
@@ -274,40 +274,58 @@ public static class Compiler
         }
 
         // ---- the rebuilt segments -----------------------------------------------------------------
-        byte[] header = WriteHeader(manifest);
+        // A ROM has no header, no symbols and no relocation stream: the rebuilt image is the bytes
+        // the statements and data declarations cover (manifest.ExecutableLength == image length).
+        byte[] header = manifest.IsRom ? [] : WriteHeader(manifest);
         byte[] text = image[..manifest.Tsize];
-        byte[] data = image[manifest.Tsize..];
+        byte[] data = manifest.Tsize < image.Length ? image[manifest.Tsize..] : [];
 
         uint[] fixupsSorted = allFixups.Distinct().OrderBy(value => value).ToArray();
-        if (manifest.AbsFlag != 0 && fixupsSorted.Length > 0)
+        if (!manifest.IsRom && manifest.AbsFlag != 0 && fixupsSorted.Length > 0)
         {
             throw new ReverseCException("compile", Parser.StatementsFile, 0,
                 "absflag is nonzero (no relocation stream) but the code has absolute references into the image");
         }
 
-        byte[] relocationStream = RelocationStream.Encode(fixupsSorted, out string? streamError);
-        if (streamError is not null)
+        byte[] relocationStream;
+        if (manifest.IsRom)
         {
-            throw new ReverseCException("compile", Parser.StatementsFile, 0, streamError);
+            relocationStream = [];
+            fixupsSorted = [];
+        }
+        else
+        {
+            relocationStream = RelocationStream.Encode(fixupsSorted, out string? streamError);
+            if (streamError is not null)
+            {
+                throw new ReverseCException("compile", Parser.StatementsFile, 0, streamError);
+            }
         }
 
         result.Header = header;
         result.Text = text;
         result.Data = data;
-        result.Symbols = manifest.OriginalSymbols;
+        result.Symbols = manifest.IsRom ? [] : manifest.OriginalSymbols;
         result.RelocationStream = relocationStream;
         result.Fixups = fixupsSorted.ToImmutableArray();
         result.Statements = layouts.ToImmutableArray();
         result.DataRegions = pieces.Select(piece => new DataRegion(piece.Name, piece.Address, piece.Bytes.Length, piece.Line))
             .OrderBy(region => region.Address).ToImmutableArray();
 
-        var prg = new List<byte>(header.Length + text.Length + data.Length + manifest.OriginalSymbols.Length + relocationStream.Length);
-        prg.AddRange(header);
-        prg.AddRange(text);
-        prg.AddRange(data);
-        prg.AddRange(manifest.OriginalSymbols);
-        prg.AddRange(relocationStream);
-        result.Prg = prg.ToArray();
+        if (manifest.IsRom)
+        {
+            result.Prg = (byte[])text.Clone();
+        }
+        else
+        {
+            var prg = new List<byte>(header.Length + text.Length + data.Length + manifest.OriginalSymbols.Length + relocationStream.Length);
+            prg.AddRange(header);
+            prg.AddRange(text);
+            prg.AddRange(data);
+            prg.AddRange(manifest.OriginalSymbols);
+            prg.AddRange(relocationStream);
+            result.Prg = prg.ToArray();
+        }
     }
 
     static IEnumerable<RStmt> Flatten(ImmutableArray<RStmt> statements)

@@ -1,0 +1,6 @@
+#!/bin/sh
+# verify — one command: compile --verify the shipped EmuTOS reversible C project.
+# Needs the-st's analysis-cli on PATH (or ANALYSIS_CLI set to its path).
+set -e
+here=$(cd "$(dirname "$0")" && pwd)
+exec "${ANALYSIS_CLI:-analysis-cli}" compile --verify "$here/project.json"

@@ -26,6 +26,7 @@ using System.Security.Cryptography;
 using System.Text;
 using Microsoft.AspNetCore.Http;
 using Microsoft.Extensions.FileProviders;
+using TheST.Emulator.Analysis.ReverseC;
 using TheST.Emulator.Audio;
 using TheST.Emulator.Host;
 using TheST.Emulator.Input;
@@ -155,7 +156,30 @@ internal static class Program
             }
         }
 
-        commands.BootImageChanged += RepickKeyboard;
+        // **The EmuTOS reversible C project follows the image the same way** (#447): the shipped,
+        // embedded project is the reversible C of one image (its manifest carries that ROM's SHA-256);
+        // the debugger resolves a PC through it only while the machine boots bytes with that hash.
+        // Another language's image (or TOS 1.62) answers emutos: null rather than the wrong line.
+        EmutosProject? shippedEmutos = EmutosShipped.ShippedProject;
+        if (EmutosShipped.LoadError is { } emutosError)
+        {
+            Console.Error.WriteLine($"the-st: the EmuTOS reversible C project did not load ({emutosError}); debug-emutos will answer loaded: false");
+        }
+
+        void RepickEmutos(byte[]? imageBytes)
+        {
+            projections.Emutos = shippedEmutos is not null && imageBytes is not null &&
+                                 shippedEmutos.SourceSha256 == Convert.ToHexString(SHA256.HashData(imageBytes)).ToLowerInvariant()
+                ? shippedEmutos
+                : null;
+        }
+
+        RepickEmutos(rom);
+        commands.BootImageChanged += () =>
+        {
+            RepickKeyboard();
+            RepickEmutos(bootImages.Current?.Bytes);
+        };
 
         host.PowerOn(rom, options.Monitor);
 

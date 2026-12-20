@@ -100,6 +100,97 @@ public static class Decompiler
 
         Instruction[] instructions = Reachable(cfg, execStart, unchecked(execStart + (uint)execLength),
             codeSeeds, dataTargets, relocationSlots);
+
+        var fixupAddresses = new HashSet<uint>();
+        foreach (uint fixup in prg.Fixups)
+        {
+            // Relocation offsets count from the start of TEXT (GEMDOS's rule).
+            fixupAddresses.Add(unchecked(execStart + fixup));
+        }
+
+        return BuildProject(manifest, cfg, image, execStart, instructions, fixupAddresses, null, emitSugars);
+    }
+
+    /// <summary>
+    /// Decompile a ROM image: no PRG header, no relocation stream, no DATA segment — the image's own
+    /// bytes from <paramref name="loadBase"/> are the whole program (its first 28 bytes are the
+    /// image's own start-up code and vectors, decompiled like any other byte). The symbol table's
+    /// <c>T</c> entries inside the image are code seeds (RAM sysvars below the base never seed or
+    /// name anything); the CFG also discovers the vector handlers a decoded
+    /// <c>move.l #handler,vector</c> installs. A symbol at a recovered function entry names the
+    /// function; a <c>D</c> symbol names the data piece at its address.
+    /// </summary>
+    public static DecompiledProject DecompileRom(byte[] image, uint loadBase, SymbolTable? symbols = null, bool emitSugars = true)
+    {
+        ArgumentNullException.ThrowIfNull(image);
+        if (image.Length == 0 || (image.Length & 1) != 0)
+        {
+            throw new ReverseCException("decompile", "rom", 0, "a ROM image must be a non-empty, even-length byte array");
+        }
+
+        Manifest manifest = Manifest.FromRom(image, loadBase);
+        uint execStart = loadBase;
+        uint execEnd = unchecked(loadBase + (uint)image.Length);
+        var seeds = new List<uint>();
+        if (symbols is not null)
+        {
+            foreach (SymbolEntry entry in symbols.Entries)
+            {
+                if (entry.Type == "T" && entry.Address >= loadBase && (long)entry.Address + 2 <= execEnd &&
+                    ((entry.Address - loadBase) & 1) == 0)
+                {
+                    seeds.Add(entry.Address);
+                }
+            }
+        }
+
+        seeds = seeds.Distinct().OrderBy(address => address).ToList();
+        Cfg cfg = ControlFlow.Build(image, loadBase, loadBase, symbols, seeds);
+
+        // Symbol text addresses are evidence, not guesses: every CFG function entry is a code seed
+        // as it stands — the relocation gate's terminator trial is for pointers, and a real routine
+        // can contain a non-68000 word (the start-up stub's movec), which a linear trial would drop.
+        // No data targets and no relocation slots: a ROM has no relocation stream.
+        HashSet<uint> codeSeeds = cfg.Functions
+            .Select(function => function.Entry)
+            .Where(address => address != execStart)
+            .ToHashSet();
+        Instruction[] instructions = Reachable(cfg, execStart, execEnd, codeSeeds, new HashSet<uint>(),
+            new bool[image.Length]);
+
+        return BuildProject(manifest, cfg, image, execStart, instructions, new HashSet<uint>(), symbols, emitSugars);
+    }
+
+    static bool IsCandidateName(string name)
+    {
+        if (name.Length == 0)
+        {
+            return false;
+        }
+
+        char first = name[0];
+        if (!(char.IsAsciiLetter(first) || first == '_'))
+        {
+            return false;
+        }
+
+        for (int i = 1; i < name.Length; i++)
+        {
+            char c = name[i];
+            if (!(char.IsAsciiLetterOrDigit(c) || c == '_'))
+            {
+                return false;
+            }
+        }
+
+        return name is not ("if" or "while" or "do" or "for" or "else" or "goto" or "struct" or "const" or "void");
+    }
+
+    static DecompiledProject BuildProject(Manifest manifest, Cfg cfg, byte[] image, uint execStart,
+        Instruction[] instructions, HashSet<uint> fixupAddresses, SymbolTable? symbols, bool emitSugars)
+    {
+        int execLength = image.Length;
+        uint execEnd = unchecked(execStart + (uint)execLength);
         var instructionByAddress = new Dictionary<uint, Instruction>();
         foreach (Instruction instruction in instructions)
         {
@@ -123,7 +214,11 @@ public static class Decompiler
         var runs = new List<List<Instruction>>();
         foreach (Instruction instruction in instructions)
         {
-            if (runs.Count > 0 && runs[^1][^1].EndAddress == instruction.Address)
+            // A ROM is a collection of functions packed back to back: every recovered function entry
+            // starts its own placed function (so the debugger's view names the TOS function, not the
+            // long contiguous run the bytes happen to form). A PRG keeps the run-based placement.
+            bool startsFunction = manifest.IsRom && functionEntries.Contains(instruction.Address);
+            if (!startsFunction && runs.Count > 0 && runs[^1][^1].EndAddress == instruction.Address)
             {
                 runs[^1].Add(instruction);
             }
@@ -134,18 +229,75 @@ public static class Decompiler
         }
 
         // ---- names --------------------------------------------------------------------------
+        var symbolFunctionNames = new Dictionary<uint, string>();
+        var symbolDataNames = new Dictionary<uint, string>();
+        int symbolsInImage = 0;
+        if (symbols is not null)
+        {
+            foreach (SymbolEntry entry in symbols.Entries)
+            {
+                if (entry.Address < execStart || (long)entry.Address + 2 > (long)execEnd)
+                {
+                    continue;
+                }
+
+                symbolsInImage++;
+                if (!IsCandidateName(entry.Name))
+                {
+                    continue;
+                }
+
+                if (entry.Type == "T" && !symbolFunctionNames.ContainsKey(entry.Address))
+                {
+                    symbolFunctionNames[entry.Address] = entry.Name;
+                }
+
+                if (entry.Type == "D" && !symbolDataNames.ContainsKey(entry.Address))
+                {
+                    symbolDataNames[entry.Address] = entry.Name;
+                }
+            }
+        }
+
         var names = new NameTable();
+        var usedNames = new HashSet<string>(StringComparer.Ordinal);
+
+        string DeclareName(uint address, string desired)
+        {
+            if (names.Name(address) is { } existing)
+            {
+                return existing;
+            }
+
+            string candidate = desired;
+            int suffix = 2;
+            while (!usedNames.Add(candidate))
+            {
+                candidate = desired + "_" + suffix.ToString(CultureInfo.InvariantCulture);
+                suffix++;
+            }
+
+            names.Add(address, candidate);
+            return candidate;
+        }
+
         foreach (List<Instruction> run in runs)
         {
             uint head = run[0].Address;
-            names.Add(head, (functionEntries.Contains(head) ? "sub_" : "L_") + Hex8(head));
+            bool isFunction = functionEntries.Contains(head);
+            string desired = isFunction && symbolFunctionNames.TryGetValue(head, out string? symbolName)
+                ? symbolName
+                : (isFunction ? "sub_" : "L_") + Hex8(head);
+            DeclareName(head, desired);
         }
 
         foreach (uint entry in functionEntries.OrderBy(value => value))
         {
             if (instructionByAddress.ContainsKey(entry))
             {
-                names.Add(entry, "sub_" + Hex8(entry));
+                DeclareName(entry, symbolFunctionNames.TryGetValue(entry, out string? symbolName)
+                    ? symbolName
+                    : "sub_" + Hex8(entry));
             }
         }
 
@@ -153,11 +305,12 @@ public static class Decompiler
         {
             if (instruction.Target is { } target && instructionByAddress.ContainsKey(target))
             {
-                names.Add(target, "L_" + Hex8(target));
+                DeclareName(target, "L_" + Hex8(target));
             }
         }
 
-        // ---- data: the complement of the instruction bytes, split at relocation sites --------
+        // ---- data: the complement of the instruction bytes, split at relocation sites and (for a
+        // symbol-named ROM) at the data symbols' own addresses -------------------------------
         bool[] isCode = new bool[execLength];
         foreach (Instruction instruction in instructions)
         {
@@ -171,11 +324,10 @@ public static class Decompiler
             }
         }
 
-        var fixupAddresses = new HashSet<uint>();
-        foreach (uint fixup in prg.Fixups)
+        var dataBoundaries = new SortedSet<uint>(fixupAddresses);
+        foreach (uint address in symbolDataNames.Keys)
         {
-            // Relocation offsets count from the start of TEXT (GEMDOS's rule).
-            fixupAddresses.Add(unchecked(execStart + fixup));
+            dataBoundaries.Add(address);
         }
 
         var dataDecls = new List<(uint Address, string Text, int Length)>();
@@ -202,25 +354,45 @@ public static class Decompiler
                 if (fixupAddresses.Contains(address) && cursor + 4 <= end)
                 {
                     uint value = ReadLong(image, cursor);
-                    string name = "d_" + Hex8(address);
-                    names.Add(address, name);
+                    string name = DeclareName(address, symbolDataNames.TryGetValue(address, out string? symbolName)
+                        ? symbolName
+                        : "d_" + Hex8(address));
                     dataDecls.Add((address, $"u32 {name} @ 0x{Hex8(address)} = 0x{Hex8(value)};\n", 4));
                     cursor += 4;
                     continue;
                 }
 
                 int pieceStart = cursor;
-                while (cursor < end &&
-                       !(fixupAddresses.Contains(unchecked(execStart + (uint)cursor)) && cursor + 4 <= end))
+                int next = end;
+                foreach (uint boundary in dataBoundaries)
                 {
-                    cursor++;
+                    if (boundary <= address)
+                    {
+                        continue;
+                    }
+
+                    int offset = (int)(boundary - execStart);
+                    if (offset >= end)
+                    {
+                        break;
+                    }
+
+                    if (fixupAddresses.Contains(boundary) && offset + 4 > end)
+                    {
+                        continue;
+                    }
+
+                    next = offset;
+                    break;
                 }
 
-                int length = cursor - pieceStart;
+                int length = next - pieceStart;
                 uint pieceAddress = unchecked(execStart + (uint)pieceStart);
-                string pieceName = "d_" + Hex8(pieceAddress);
-                names.Add(pieceAddress, pieceName);
+                string pieceName = DeclareName(pieceAddress, symbolDataNames.TryGetValue(pieceAddress, out string? dataSymbol)
+                    ? dataSymbol
+                    : "d_" + Hex8(pieceAddress));
                 dataDecls.Add((pieceAddress, RenderByteArray(pieceName, pieceAddress, image, pieceStart, length), length));
+                cursor = next;
             }
         }
 
@@ -228,7 +400,7 @@ public static class Decompiler
 
         // ---- render the statements ------------------------------------------------------------
         var statementsText = new StringBuilder();
-        statementsText.Append("// the reversible C of the program at base 0x").Append(Hex8(loadBase))
+        statementsText.Append("// the reversible C of the program at base 0x").Append(Hex8(manifest.LoadBase))
             .Append(" — one statement per instruction; renames and types are free, the round trip decides.\n");
         statementsText.Append("// The machine's objects are declared in declarations.c. Tier 1 is the operator form (the\n");
         statementsText.Append("// compiler's lowering of it is the exact bytes); tier 2 is the mnemonic intrinsic; tier 3 is a\n");
@@ -237,7 +409,7 @@ public static class Decompiler
         var familyCounts = new Dictionary<M68000.Family, (int Total, int Tier1, int Tier2, int Tier3)>();
         var sugarStatements = new Dictionary<SugarClass, int>();
         var sugarInstructions = new Dictionary<SugarClass, int>();
-        int totalInstructions = 0, tier1 = 0, tier2 = 0, tier3 = 0;
+        int totalInstructions = 0, tier1 = 0, tier2 = 0, tier3 = 0, statementCount = 0;
 
         foreach (List<Instruction> run in runs)
         {
@@ -278,6 +450,7 @@ public static class Decompiler
                 }
 
                 statementsText.Append('\n');
+                statementCount++;
                 if (tier == 3 && sugarEntry is not null)
                 {
                     sugarStatements[sugarEntry.Class] = sugarStatements.TryGetValue(sugarEntry.Class, out int statements)
@@ -347,9 +520,38 @@ public static class Decompiler
             .OrderBy(pair => (int)pair.Key)
             .Select(pair => new SugarClassCensus(pair.Key, pair.Value, sugarInstructions[pair.Key]))
             .ToImmutableArray();
+
+        int symbolsResolved = 0;
+        if (symbols is not null)
+        {
+            var dataAddresses = new HashSet<uint>(dataDecls.Select(declaration => declaration.Address));
+            foreach (SymbolEntry entry in symbols.Entries)
+            {
+                if (entry.Address < execStart || (long)entry.Address + 2 > (long)execEnd ||
+                    !IsCandidateName(entry.Name))
+                {
+                    continue;
+                }
+
+                if ((functionEntries.Contains(entry.Address) || dataAddresses.Contains(entry.Address)) &&
+                    names.Name(entry.Address) == entry.Name)
+                {
+                    symbolsResolved++;
+                }
+            }
+        }
+
+        int dataBytes = dataDecls.Sum(declaration => declaration.Length);
         var census = new Census(totalInstructions, tier1, tier2, tier3, families)
         {
-            SugarClasses = sugarClasses
+            SugarClasses = sugarClasses,
+            Statements = statementCount,
+            Functions = functionEntries.Count,
+            DataBytes = dataBytes,
+            SymbolsResolved = symbolsResolved,
+            SymbolsInImage = symbolsInImage,
+            UnknownBytes = cfg.Coverage.UnknownBytes,
+            CodeBytes = execLength - dataBytes
         };
 
         return new DecompiledProject
@@ -679,6 +881,11 @@ public static class Decompiler
             }
 
             int span = variant.Cleanup == OsCleanupStyle.NoAdjust ? at + 1 - index : at + 2 - index;
+            if (index + span > run.Count)
+            {
+                continue;
+            }
+
             var call = new RCallStmt(variant.Name, args.ToImmutableArray());
             if (!MatchesSequence(call, run, index, span, names))
             {

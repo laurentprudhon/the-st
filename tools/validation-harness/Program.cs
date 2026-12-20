@@ -117,6 +117,12 @@ internal static class Program
             case "check-reversec":
                 return ReverseCChecks.Run();
 
+            case "check-emutos-step":
+                return EmutosStepChecks.Run(args[1..]);
+
+            case "check-emutos-reversible":
+                return EmutosReversibleChecks.Run(args[1..]);
+
             case "check-assets":
                 return AssetsChecks.Run();
 

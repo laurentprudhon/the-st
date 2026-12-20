@@ -60,6 +60,8 @@ internal static class ReverseCChecks
         CatalogueSugarsSection();
         Console.WriteLine();
         RealWorldShapesSection();
+        Console.WriteLine();
+        RomSection();
 
         Console.WriteLine(_failures == 0 ? "check-reversec PASS" : $"check-reversec FAIL ({_failures} failing)");
         return _failures == 0 ? 0 : 1;
@@ -1322,6 +1324,150 @@ internal static class ReverseCChecks
     // =========================================================================================
     // 7. the CLI verbs
     // =========================================================================================
+
+    // =========================================================================================
+    // 10. S9 (#447): a literal ROM — a whole image, a vector-installed handler, symbol naming
+    // =========================================================================================
+
+    const uint RomBase = 0x00E00000;
+
+    static byte[] BuildRomFixture()
+    {
+        ushort[] words =
+        [
+            0x21FC, 0x00E0, 0x0010, 0x0010,   // 0x00: move.l #$00E00010,$0010  (installs the handler)
+            0x4E75,                            // 0x08: rts
+            0x4E71, 0x4E71, 0x4E71,            // 0x0A: nops the entry walk does not reach
+            0x4E75,                            // 0x10: rts  (the installed handler)
+        ];
+        var rom = new byte[24];
+        for (int index = 0; index < words.Length; index++)
+        {
+            rom[index * 2] = (byte)(words[index] >> 8);
+            rom[index * 2 + 1] = (byte)words[index];
+        }
+
+        byte[] table = [0x41, 0x42, 0x43, 0x44, 0x45, 0x46];
+        table.CopyTo(rom, 0x12);
+        return rom;
+    }
+
+    static SymbolTable BuildRomSymbols() => SymbolTable.Load(
+        """
+        0x00e00000 T _start
+        0x00e00010 T _handler
+        0x00e00012 D _table
+        0x00000010 D _vec_slot
+        0x00000400 T _ram_code
+        0x0000044e D _v_bas_ad
+        """);
+
+    static void RomSection()
+    {
+        Console.WriteLine("10. the ROM — an image with no PRG header: vector-installed handler, symbol naming, the image round trip");
+        byte[] rom = BuildRomFixture();
+        SymbolTable symbols = BuildRomSymbols();
+
+        // The CFG alone (no symbol seeds): the installed vector handler is discovered from the decoded
+        // move.l #handler,vector($0010) instruction and becomes a function of its own.
+        Cfg cfg = ControlFlow.Build(rom, RomBase, RomBase, symbols);
+        Check(cfg.Functions.Select(function => function.Entry).SequenceEqual(new[] { RomBase, RomBase + 0x10 }) &&
+              cfg.Coverage.UnknownBytes == 12 && cfg.UnknownRanges.Length == 2 &&
+              cfg.UnknownRanges.All(range => range.Reason.Length > 0) &&
+              cfg.UnknownRanges.Sum(range => range.Bytes) == cfg.Coverage.UnknownBytes,
+            "a decoded move.l #handler,vector seeds the CFG; the unknown bytes are listed with their reasons",
+            $"functions {string.Join(", ", cfg.Functions.Select(function => $"{function.Entry:X8}"))}, unknown {cfg.Coverage.UnknownBytes} in {cfg.UnknownRanges.Length} ranges: {string.Join(" | ", cfg.UnknownRanges.Select(range => $"{range.Address:X8}/{range.Bytes} {range.Reason}"))}");
+
+        DecompiledProject decompiled = Decompiler.DecompileRom(rom, RomBase, symbols);
+        Manifest manifest = decompiled.Manifest;
+        Check(manifest.IsRom && manifest.Kind == "rom" && manifest.LoadBase == RomBase && manifest.Entry == RomBase &&
+              manifest.OriginalText.SequenceEqual(rom) && manifest.OriginalData.Length == 0 &&
+              manifest.HeaderBytes.Length == 0 && manifest.Relocations.Length == 0,
+            "the ROM manifest carries the whole image as TEXT, no header, no DATA and no relocation stream",
+            $"kind {manifest.Kind}, base {manifest.LoadBase:X8}, bytes {manifest.OriginalText.Length}");
+
+        RoundTripReport report = RoundTrip.Verify(decompiled);
+        Check(report.Equal && report.Compiled is not null && report.Compiled.Prg.SequenceEqual(rom) &&
+              report.Segments.Length == 1 && report.Segments[0].Segment == "image",
+            "compile(decompile(ROM)) equals the image byte for byte (one image segment, 24 bytes)",
+            Mismatch(report));
+
+        Check(decompiled.Statements.Contains("void _start(void) @ 0x00E00000", StringComparison.Ordinal) &&
+              decompiled.Statements.Contains("void _handler(void) @ 0x00E00010", StringComparison.Ordinal) &&
+              decompiled.Declarations.Contains("u8 _table[6] @ 0x00E00012", StringComparison.Ordinal) &&
+              !decompiled.Declarations.Contains("u8 _vec_slot", StringComparison.Ordinal) &&
+              !decompiled.Declarations.Contains("u8 _v_bas_ad", StringComparison.Ordinal) &&
+              !decompiled.Statements.Contains("void _ram_code", StringComparison.Ordinal) &&
+              !decompiled.Statements.Contains("void _vec_slot", StringComparison.Ordinal) &&
+              decompiled.Census.Functions == 2 && decompiled.Census.SymbolsResolved == 3 &&
+              decompiled.Census.SymbolsInImage == 3 && decompiled.Census.CodeBytes + decompiled.Census.DataBytes == rom.Length,
+            "a symbol names a recovered function entry or the data piece at its address; RAM sysvars below the base seed and name nothing",
+            $"functions {decompiled.Census.Functions}, symbols {decompiled.Census.SymbolsResolved}/{decompiled.Census.SymbolsInImage}, data {decompiled.Census.DataBytes}, code {decompiled.Census.CodeBytes}");
+
+        DecompiledProject again = Decompiler.DecompileRom(rom, RomBase, symbols);
+        Check(decompiled.Statements == again.Statements && decompiled.Declarations == again.Declarations,
+            "two decompiles of the same ROM produce the same statements and declarations");
+
+        var json = new JsonOut();
+        json.BeginObject();
+        new ProjectDocument(decompiled.Manifest, decompiled.Declarations, decompiled.Statements, decompiled.Census).Write(json);
+        json.EndObject();
+        ProjectDocument reopened = ProjectDocument.FromJson(json.ToString());
+        Check(reopened.Manifest.IsRom && reopened.Manifest.OriginalText.SequenceEqual(rom) &&
+              RoundTrip.Verify(reopened).Equal,
+            "the ROM manifest round-trips through the project JSON and re-verifies equal");
+
+        string tampered = ReplaceFirst(decompiled.Statements, "rts();", "nop();");
+        RoundTripReport wrong = RoundTrip.Verify(new ProjectDocument(manifest, decompiled.Declarations, tampered, null));
+        Check(!wrong.Equal && wrong.First is { Segment: "image", Address: 0x00E00008 } first &&
+              first.Expected == "4E75" && first.Actual == "4E71",
+            "a wrong statement in the ROM project is reported in the image segment at its address with its words",
+            wrong.First is null ? "no mismatch" : $"0x{wrong.First.Address:X8}: expected {wrong.First.Expected}, actual {wrong.First.Actual}");
+
+        string directory = Path.Combine(Path.GetTempPath(), "reversec-447-" + Environment.ProcessId.ToString(CultureInfo.InvariantCulture));
+        Directory.CreateDirectory(directory);
+        try
+        {
+            string romPath = Path.Combine(directory, "fixture.img");
+            string symPath = Path.Combine(directory, "fixture.sym");
+            string projectPath = Path.Combine(directory, "project.json");
+            File.WriteAllBytes(romPath, rom);
+            File.WriteAllText(symPath, "0x00e00000 T _start\n0x00e00010 T _handler\n0x00e00012 D _table\n0x0000044e D _v_bas_ad\n");
+            string decompileOut = RunCli($"decompile {romPath} --base 0x00e00000 --symbols {symPath} --out {projectPath}", out int decompileExit);
+            Check(decompileExit == 0 && decompileOut.Contains("\"ok\":true", StringComparison.Ordinal) && File.Exists(projectPath),
+                "CLI decompile of a ROM with --base and --symbols writes the project document", decompileOut);
+
+            string verifyJson = RunCli($"compile --verify {projectPath}", out int verifyJsonExit);
+            using (JsonDocument document = JsonDocument.Parse(verifyJson))
+            {
+                Check(verifyJsonExit == 0 && document.RootElement.GetProperty("equal").GetBoolean() &&
+                      document.RootElement.GetProperty("rebuilt").GetProperty("romSha256").GetString()!.Length == 64 &&
+                      !verifyJson.Contains(directory, StringComparison.Ordinal),
+                    "CLI compile --verify of the ROM project JSON exits 0 and the rebuilt romSha256 equals the image's",
+                    document.RootElement.GetProperty("rebuilt").GetRawText());
+            }
+
+            string projectDir = Path.Combine(directory, "rom-project");
+            string initOut = RunCli($"init {projectDir} --rom {romPath} --base 0x00e00000 --symbols {symPath} --skill-source .hermes/skills/the-st-disk-analysis", out int initExit);
+            string initVerify = RunCli($"compile --verify {projectDir}", out int initVerifyExit);
+            Check(initExit == 0 && initOut.Contains("\"equal\":true", StringComparison.Ordinal) && initVerifyExit == 0 &&
+                  initVerify.Contains("\"equal\":true", StringComparison.Ordinal) &&
+                  File.Exists(Path.Combine(projectDir, "decl", "declarations.c")) &&
+                  File.Exists(Path.Combine(projectDir, "src", "statements.c")),
+                "CLI init --rom writes the project directory and compile --verify over it exits 0",
+                $"{initVerifyExit}");
+        }
+        finally
+        {
+            try
+            {
+                Directory.Delete(directory, recursive: true);
+            }
+            catch (IOException)
+            {
+            }
+        }
+    }
 
     static void CliSection(byte[] prg)
     {

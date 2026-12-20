@@ -31,12 +31,39 @@ public sealed record Manifest(
     byte[] OriginalSymbols,
     byte[] OriginalRelocations)
 {
+    /// <summary>
+    /// <c>"prg"</c> or <c>"rom"</c>. A PRG manifest carries the 28-byte GEMDOS header, TEXT, DATA, the
+    /// symbol bytes and the relocation stream from its own load base (<see cref="ImageStart"/> is
+    /// <c>LoadBase + 28</c>). A ROM manifest carries the image whole (<c>OriginalText</c>, no header,
+    /// no DATA, no symbols, no relocation stream): the ROM's first 28 bytes are its own start-up
+    /// code and vectors, decompiled like any other byte, and the whole 262 144-byte image is what the
+    /// gate compares (<see cref="ImageStart"/> is <c>LoadBase</c>).
+    /// </summary>
+    public string Kind { get; init; } = "prg";
+
+    public bool IsRom => Kind == "rom";
+
     public int ExecutableLength => Tsize + Dsize;
+
+    /// <summary>Where the executable image starts in the address space: base + 28 for a PRG, base for a ROM.</summary>
+    public uint ImageStart => IsRom ? LoadBase : unchecked(LoadBase + PrgFile.HeaderLength);
 
     public void Write(JsonOut json)
     {
         json.BeginObject("manifest");
         json.Prop("schema", ProjectDocument.Schema);
+        if (IsRom)
+        {
+            json.Prop("kind", "rom");
+            json.Prop("loadBase", LoadBase).Prop("entry", Entry).Prop("imageLength", OriginalText.Length);
+            json.BeginObject("original");
+            json.Prop("image", Convert.ToHexString(OriginalText).ToLowerInvariant());
+            json.EndObject();
+            json.EndObject();
+            return;
+        }
+
+        json.Prop("kind", "prg");
         json.Prop("loadBase", LoadBase).Prop("entry", Entry);
         json.BeginObject("header");
         json.Prop("magic", "0x601A")
@@ -62,6 +89,32 @@ public sealed record Manifest(
 
     public static Manifest Read(JsonElement element)
     {
+        string kind = element.TryGetProperty("kind", out JsonElement kindElement) && kindElement.ValueKind == JsonValueKind.String
+            ? kindElement.GetString() ?? "prg"
+            : "prg";
+        if (kind == "rom")
+        {
+            byte[] image = FromHex(element.GetProperty("original").GetProperty("image").GetString()!);
+            int declared = element.TryGetProperty("imageLength", out JsonElement lengthElement)
+                ? lengthElement.GetInt32()
+                : image.Length;
+            if (declared != image.Length)
+            {
+                throw new ReverseCException("manifest", "project.json", 0,
+                    $"the ROM manifest declares {declared} image bytes but carries {image.Length}");
+            }
+
+            return new Manifest(
+                element.GetProperty("loadBase").GetUInt32(),
+                element.GetProperty("entry").GetUInt32(),
+                image.Length, 0, 0, 0, 0, 0, 0,
+                ImmutableArray<uint>.Empty,
+                [], image, [], [], [])
+            {
+                Kind = "rom"
+            };
+        }
+
         JsonElement header = element.GetProperty("header");
         var relocations = ImmutableArray.CreateBuilder<uint>();
         foreach (JsonElement item in element.GetProperty("relocations").EnumerateArray())
@@ -92,6 +145,31 @@ public sealed record Manifest(
             data,
             symbols,
             relocBytes);
+    }
+
+    /// <summary>The manifest of a ROM image: the whole image is TEXT, no header, no DATA, no symbols, no relocations.</summary>
+    public static Manifest FromRom(byte[] image, uint loadBase)
+    {
+        ArgumentNullException.ThrowIfNull(image);
+        return new Manifest(
+            loadBase,
+            loadBase,
+            image.Length,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            ImmutableArray<uint>.Empty,
+            [],
+            image,
+            [],
+            [],
+            [])
+        {
+            Kind = "rom"
+        };
     }
 
     public static Manifest FromPrg(PrgFile prg, uint loadBase)
@@ -146,10 +224,34 @@ public sealed record Census(int Instructions, int Tier1, int Tier2, int Tier3, I
     /// </summary>
     public ImmutableArray<SugarClassCensus> SugarClasses { get; init; } = ImmutableArray<SugarClassCensus>.Empty;
 
+    /// <summary>Statement lines emitted (a tier-3 sugar is one statement over several instructions).</summary>
+    public int Statements { get; init; }
+
+    /// <summary>Recovered function entries placed in the project (a label or a function head inside a run counts).</summary>
+    public int Functions { get; init; }
+
+    /// <summary>Bytes emitted as placed data declarations (the complement of the code).</summary>
+    public int DataBytes { get; init; }
+
+    /// <summary>Symbol-table rows in the image whose name was adopted by a recovered function entry or data piece.</summary>
+    public int SymbolsResolved { get; init; }
+
+    /// <summary>Symbol-table rows whose address lies inside the image (ROM rows only; RAM sysvars excluded).</summary>
+    public int SymbolsInImage { get; init; }
+
+    /// <summary>CFG bytes neither code nor data (listed with address and reason by the cfg verb).</summary>
+    public int UnknownBytes { get; init; }
+
+    /// <summary>Bytes covered by the project's instructions (CodeBytes + DataBytes = the image length).</summary>
+    public int CodeBytes { get; init; }
+
     public void Write(JsonOut json, string name = "census")
     {
         json.BeginObject(name);
-        json.Prop("instructions", Instructions).Prop("tier1", Tier1).Prop("tier2", Tier2).Prop("tier3", Tier3);
+        json.Prop("instructions", Instructions).Prop("tier1", Tier1).Prop("tier2", Tier2).Prop("tier3", Tier3)
+            .Prop("statements", Statements).Prop("functions", Functions).Prop("dataBytes", DataBytes)
+            .Prop("symbolsResolved", SymbolsResolved).Prop("symbolsInImage", SymbolsInImage)
+            .Prop("codeBytes", CodeBytes).Prop("unknownBytes", UnknownBytes);
         json.BeginArray("sugarClasses");
         foreach (SugarClassCensus sugarClass in SugarClasses)
         {

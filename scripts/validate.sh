@@ -505,6 +505,25 @@ else
     bad "reversec — see $stampdir/check-reversec.log"
 fi
 
+# ---- #447 S9: EmuTOS decompiled, named from its own symbols, verified byte-identical -----------
+# The real 256 KB UK image: the symbol-seeded CFG (coverage, the stub's vector handlers, the unknown
+# bytes listed with reasons), the plain and symbol-named decompiles, compile --verify on the JSON
+# and on the init directory, the rebuilt image's sha256 equal to the ROM's, the census, the tampered
+# statement reported. Heavy witness: ~30 s.
+step "emutos-reversible — #447 S9: EmuTOS decompiled, named and verified byte-identical"
+if harness Debug check-emutos-reversible | tee "$stampdir/check-emutos-reversible.log"; then
+    ok "emutos-reversible: $(grep -c '   ok ' "$stampdir/check-emutos-reversible.log") assertions"
+else
+    bad "emutos-reversible — see $stampdir/check-emutos-reversible.log"
+fi
+
+step "emutos-step — #447 S9: the PC resolves into EmuTOS's reversible C project"
+if harness Debug check-emutos-step | tee "$stampdir/check-emutos-step.log"; then
+    ok "emutos-step: $(grep -c '   ok ' "$stampdir/check-emutos-step.log") assertions"
+else
+    bad "emutos-step — see $stampdir/check-emutos-step.log"
+fi
+
 # ---- the assets and the input map (#430) -------------------------------------------------------
 # Literal fixtures only: a planar screen and palette decode compared against the committed tube
 # face, masked sprites and tiles, the own PNG writer's binary -> PNG -> binary, a scripted PSG
