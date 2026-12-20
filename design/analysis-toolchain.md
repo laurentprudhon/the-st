@@ -71,6 +71,17 @@ keyboard/joystick and mouse/GEM.
 
 **Q6 = b** — this design also fixes the seam's debug verbs and projections (§8).
 
+**#429's four questions, settled 2026-12-20** — "1. yes; full sweep. 2. no sugars. 3. yes, byte arrays.
+4. ok with your lean." — the compiler's inverse is witnessed over all 65 536 first words; the decompiler
+emits one statement per instruction (tier 1 where its lowering is the exact bytes, else the tier-2
+intrinsic) and no sugars (the tier-3 sugars live in the compiler for the agent, and the gate judges
+them); non-code bytes round-trip as byte arrays with initializers, which the agent may retype as a packed
+struct with a field initializer; the operator tier is the §5.2 list, everything else an intrinsic.
+
+**The TOS standard library and the assembly project, 2026-12-20** — the owner's answers: the call
+catalogue and the tier-3 OS-call sugars are filed and added to the map (#442 S7, #443 S8); the reversible
+assembly project is filed as a candidate (#441) and **deferred** — not to be started until scheduled.
+
 ---
 
 ## 3. Layer 1 — the machine API (`TheST.Machine`)
@@ -732,7 +743,14 @@ factories are written to compare the cheapest thing first (the time, a counter) 
 
 `unknown` How wide the operator tier must be after the first real title: the intrinsic tier is total by
 construction, so coverage is never at risk; readability is — the count of intrinsics per hundred
-statements on the first title is the number S4 reports.
+statements on the first title is the number S4 reports. (#429 landed the §5.2 list: 56 fixture
+instructions — 26 tier 1, 30 tier 2, 36 families.)
+
+`unknown` The breadth of the TOS call catalogue (#442, S7): which selectors have a proven signature in the
+sources the tree carries; a row without evidence stays absent and is reported unknown.
+
+`unknown` Whether OS-call sugars are emitted by the decompiler by default (#443, S8): #429's ruling is
+no sugars from the decompiler; a call sugar has one fixed lowering and the round trip decides each match.
 
 `unknown` How far the agent's naming gets with the evidence rule: the first end-to-end run (S6) reports
 how many names were accepted, how many rejected by the lint, and how many survived the gate after the
@@ -753,8 +771,16 @@ and its disposition; a field that changes and has none is a channel to add (slot
 | S4 | The reversible C: the language, the decompiler, the compiler, the gate | [#429](https://github.com/laurentprudhon/the-st/issues/429) | S3 | `check-reversec` |
 | S5 | Assets and inputs | [#430](https://github.com/laurentprudhon/the-st/issues/430) | S2 | `check-assets`, `check-input-map` |
 | S6 | The agent's kit and the seam's debugger wire | [#431](https://github.com/laurentprudhon/the-st/issues/431) | S2, S3, S4, S5 | `check-seam-debug`, the end-to-end report |
+| S7 | The TOS standard library, part 1: the call catalogue — GEMDOS/BIOS/XBIOS/AES/VDI calls, register conventions, the vector table | [#442](https://github.com/laurentprudhon/the-st/issues/442) | — | `check-tos-calls` |
+| S8 | The TOS standard library, part 2: tier-3 OS-call sugars in the reversible C (one fixed lowering per call) | [#443](https://github.com/laurentprudhon/the-st/issues/443) | S7 (#442), #429 | `check-reversec` rows or `check-tos-calls` |
 
 `derived` Each slice is vertical — it ends in something that runs and can be looked at; the first,
 S1, is the walking slice (a condition that stops the machine, a view that shows it, a memory cell with
 its history); the last, S6, is the manual row — the first real run from the owner's disk to a verified
-project.
+project. S7 and S8 were added on 2026-12-20 at the owner's ask: the catalogue of the operating system's
+calls (names, register semantics, interrupt vectors) as data, then the tier-3 call sugars whose lowering
+is one fixed pattern.
+
+**Candidates (deferred).** [#441](https://github.com/laurentprudhon/the-st/issues/441) — the reversible
+assembly project: a mnemonic front-end over S4's compiler and gate. Filed 2026-12-20 at the owner's ask
+and deferred; it is not a slice until the owner schedules it.
