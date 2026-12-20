@@ -31,7 +31,7 @@ public sealed record ReplayCallHit(
     long DeCounts,
     long DeRecords,
     ImmutableArray<ReplayRingEntry> Entries,
-    byte[]? Ram);
+    byte[]? RamDump);
 
 /// <summary>One peek's answer: the bytes read through the machine's RAM at the frame boundary.</summary>
 public sealed record ReplayPeekResult(int Frame, uint Address, byte[] Bytes);
@@ -51,7 +51,7 @@ public sealed record ReplayFrameObservation(
     string Sha16,
     long PixelDiff,
     FrameSnapshot? Snapshot,
-    byte[]? Ram,
+    byte[]? RamDump,
     byte[]? PicturePpm,
     ImmutableArray<ReplayPeekResult> Peeks);
 
@@ -84,7 +84,7 @@ public sealed class ReplayProbeOptions
     public string? InsertPath { get; set; }
 
     /// <summary>Compute the per-frame picture SHA-256 (first eight bytes, uppercase hex).</summary>
-    public bool Digest { get; set; } = true;
+    public bool PictureSha { get; set; } = true;
 
     /// <summary>Frame numbers whose boundary dumps the full 1 MiB of RAM.</summary>
     public HashSet<int> RamAtFrames { get; } = [];
@@ -338,7 +338,7 @@ public sealed class ReplayProbe : IDisposable
 
             _machine.Engine.Run(frame * frameTicks);
 
-            bool wantSnapshot = _options.Digest || FrameCompleted is not null || _options.PictureAtFrames.Count > 0;
+            bool wantSnapshot = _options.PictureSha || FrameCompleted is not null || _options.PictureAtFrames.Count > 0;
             FrameSnapshot? snapshot = wantSnapshot
                 ? FrameSnapshotProjection.Of(_machine.Video, _machine.Sound, _machine.Tube)
                 : null;
@@ -355,7 +355,7 @@ public sealed class ReplayProbe : IDisposable
                 firstTick = picture.FirstTick;
                 outOfRange = picture.OutOfRange;
 
-                if (_options.Digest)
+                if (_options.PictureSha)
                 {
                     ReadOnlySpan<ushort> pixels = picture.Pixels.AsSpan();
                     var bytes = new byte[pixels.Length * 2];
@@ -417,7 +417,7 @@ public sealed class ReplayProbe : IDisposable
                 Sha16: sha16,
                 PixelDiff: diff,
                 Snapshot: snapshot,
-                Ram: ram,
+                RamDump: ram,
                 PicturePpm: picturePpm,
                 Peeks: peeks));
         }
@@ -532,7 +532,7 @@ public sealed class ReplayProbe : IDisposable
             DeCounts: _machine.Timers.DeCounts,
             DeRecords: _machine.SystemControlUnit.DeRecords,
             Entries: _ring.ToImmutableArray(),
-            Ram: ram));
+            RamDump: ram));
     }
 
     /// <summary>The P6 PPM's bytes: the tube's 0RGB words through the 3-bit cube, x255/7 a channel.</summary>

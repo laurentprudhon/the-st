@@ -209,7 +209,7 @@ the verb's parser, output writers and JSON envelope live in `Analysis/ProbeComma
 `Cli`, and `Analysis/TraceDiffCommand.cs` is the pure-analysis verb.
 
 `ReplayProbe` is public and reusable. Its `ReplayProbeOptions` mirror the CLI flags one to one
-(`RomPath`, `FloppyPath`, `Monitor`, `Frames`, `InsertAtFrame`/`InsertPath`, `Digest`,
+(`RomPath`, `FloppyPath`, `Monitor`, `Frames`, `InsertAtFrame`/`InsertPath`, `PictureSha`,
 `RamAtFrames`, `RamAtHits`, `Peeks`, `PictureAtFrames`, `CallLo`/`CallHi`/`CallMax`/`CallFromFrame`/
 `RingDepth`, `TraceFromFrame`/`TraceToFrame`, `ReadWatch`/`WriteWatch`/`WatchFromFrame`/
 `WatchToFrame`). Its observations:

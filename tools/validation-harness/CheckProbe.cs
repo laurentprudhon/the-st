@@ -512,7 +512,7 @@ internal static class ProbeChecks
             RomPath = romPath,
             FloppyPath = diskAPath,
             Frames = 2,
-            Digest = false
+            PictureSha = false
         };
         var observations = new List<ReplayFrameObservation>();
         using (var probe = new ReplayProbe(options))

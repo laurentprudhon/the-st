@@ -76,7 +76,7 @@ public static partial class Cli
                     framesCsv = true;
                     break;
                 case "--no-digest":
-                    options.Digest = false;
+                    options.PictureSha = false;
                     break;
                 case "--fdc-log":
                     fdcLog = true;
@@ -230,9 +230,9 @@ public static partial class Cli
                     }
 
                     sink.Flush();
-                    if (hit.Ram is not null)
+                    if (hit.RamDump is not null)
                     {
-                        File.WriteAllBytes(Path.Combine(directory, $"ram-hit-{hit.Hit}.bin"), hit.Ram);
+                        File.WriteAllBytes(Path.Combine(directory, $"ram-hit-{hit.Hit}.bin"), hit.RamDump);
                     }
                 };
             }
@@ -288,9 +288,9 @@ public static partial class Cli
                     File.WriteAllBytes(Path.Combine(directory, $"picture-{observation.Frame}.ppm"), observation.PicturePpm);
                 }
 
-                if (observation.Ram is not null)
+                if (observation.RamDump is not null)
                 {
-                    File.WriteAllBytes(Path.Combine(directory, $"ram-{observation.Frame}.bin"), observation.Ram);
+                    File.WriteAllBytes(Path.Combine(directory, $"ram-{observation.Frame}.bin"), observation.RamDump);
                 }
             };
 
