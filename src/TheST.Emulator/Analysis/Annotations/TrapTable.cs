@@ -164,7 +164,7 @@ public static class TrapTable
             rows.Add(new TrapRow(1, selector, "GEMDOS", name, notes, signature, arguments.Text, result, "d0, d1, a0, a1 (trap1 preserves d2/a2: util/miscasm.S _trap1); cc", provenance)
                 { StackArguments = arguments.Arguments });
 
-        // ---- BIOS (trap #13): selector word at sp+0 (inline after the trap) ------------------------
+        // ---- BIOS (trap #13): selector word pushed before the trap, at sp+0; arguments at sp+2.. ----
         void Bios(int selector, string name, string notes, string signature, TrapArguments arguments, string result, string provenance) =>
             rows.Add(new TrapRow(13, selector, "BIOS", name, notes, signature, arguments.Text, result, "d0, d1, d2, a0, a1, a2, cc (include/biosbind.h inline asm clobbers)", provenance)
                 { StackArguments = arguments.Arguments });

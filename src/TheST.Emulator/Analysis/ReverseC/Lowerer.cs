@@ -1632,9 +1632,9 @@ public static class Lowerer
                 return;
             case "trap":
             {
-                if (args.Length is not (1 or 2))
+                if (args.Length != 1)
                 {
-                    Fail(env, "trap takes a vector and an optional inline selector");
+                    Fail(env, "trap takes a vector (the selector is a pushed word, not a trap argument)");
                 }
 
                 int vector = ConstArgument(args[0], env, name);
@@ -1643,13 +1643,11 @@ public static class Lowerer
                     Fail(env, $"trap vector {vector} is outside 0..15");
                 }
 
-                int? selector = args.Length == 2 ? ConstArgument(args[1], env, name) & 0xFFFF : null;
                 var instruction = new Instruction
                 {
                     Address = address,
                     Family = M68000.Family.Trap,
                     TrapVector = vector,
-                    InlineSelector = selector,
                     Operands = ImmutableArray<Operand>.Empty
                 };
                 Emit(outcome, instruction, env);

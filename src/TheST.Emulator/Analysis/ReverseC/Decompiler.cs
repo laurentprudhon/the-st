@@ -613,7 +613,7 @@ public static class Decompiler
         }
 
         Instruction trap = run[at];
-        if (trap.Family != M68000.Family.Trap || trap.InlineSelector is not null)
+        if (trap.Family != M68000.Family.Trap)
         {
             return false;
         }
@@ -1535,9 +1535,7 @@ public static class Decompiler
             case M68000.Family.Trapv:
                 return Call("trapv");
             case M68000.Family.Trap:
-                return instruction.InlineSelector is { } selector
-                    ? Call("trap", Number(instruction.TrapVector), Number(selector & 0xFFFF))
-                    : Call("trap", Number(instruction.TrapVector));
+                return Call("trap", Number(instruction.TrapVector));
             case M68000.Family.Stop:
                 return Call("stop", Number(ops[0].Value & 0xFFFF));
         }

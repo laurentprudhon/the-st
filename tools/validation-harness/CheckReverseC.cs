@@ -12,7 +12,11 @@
 //   4. the census of the tiers over the sample (every family has a lowering-table row);
 //   5. the totality sweep: every one of the 65 536 first words the decoder names round-trips;
 //   6. tier-3 sugars lower to their fixed word-form patterns;
-//   7. CLI decompile / compile --verify: stable across two runs, envelope, no absolute host path.
+//   7. CLI decompile / compile --verify: stable across two runs, envelope, no absolute host path;
+//   8. the real-world shapes the sweep found (#460): a block-start trap #14 reads the next word as
+//      an instruction, packed-Pea call shapes, a misaligned relocated pointer, a numeric-target
+//      branch overlapping a statement, a data seed's branch chain, a relocation slot, an absflag
+//      PRG and both falsifications of the relocation value-range rule.
 // ============================================================================================
 
 using System.Collections.Immutable;
@@ -54,6 +58,8 @@ internal static class ReverseCChecks
         DecompileSection(prg, text, data);
         Console.WriteLine();
         CatalogueSugarsSection();
+        Console.WriteLine();
+        RealWorldShapesSection();
 
         Console.WriteLine(_failures == 0 ? "check-reversec PASS" : $"check-reversec FAIL ({_failures} failing)");
         return _failures == 0 ? 0 : 1;
@@ -1110,6 +1116,69 @@ internal static class ReverseCChecks
         Check(refusalFailures.Count == 0,
             "thirteen sugar refusals are named compile errors at the statement's line: missing or mistyped arguments, out-of-range constants, malformed pea()/clr() wrappers, a sugar with no fixed lowering, a non-vector slot and an unknown name",
             string.Join(" | ", refusalFailures));
+    }
+
+    // =========================================================================================
+    // 9. real-world shapes — the failure classes of the 33-PRG sweep (#460), literal fixtures
+    // =========================================================================================
+
+    static string Mismatch(RoundTripReport report) => report.CompileError is { } error
+        ? "compile " + error.Locate() + " " + error.Message
+        : report.First is null
+            ? string.Empty
+            : $"{report.First.Segment} at {report.First.Address?.ToString("X8") ?? report.First.FileOffset.ToString("X8")}: expected {report.First.Expected}, actual {report.First.Actual}";
+
+    /// <summary>A literal PRG: TEXT, DATA, relocation offsets from TEXT's start, the absflag word.</summary>
+    static byte[] FixturePrg(byte[] text, byte[] data, int[] fixupOffsets, int absFlag = 0)
+    {
+        byte[] stream = RelocationStream.Encode(fixupOffsets.Select(offset => (uint)offset), out string? error);
+        if (error is not null)
+        {
+            throw new InvalidOperationException(error);
+        }
+
+        var prg = new List<byte>();
+        prg.AddRange(Header(text.Length, data.Length, 0, 0, 0, 0, absFlag));
+        prg.AddRange(text);
+        prg.AddRange(data);
+        prg.AddRange(stream);
+        return prg.ToArray();
+    }
+
+    static void RealWorldShapesSection()
+    {
+        Console.WriteLine("9. real-world shapes — the sweep's failure classes as literal PRGs");
+
+        // ---- A1: a block-start trap #13/#14 never eats the following word ------------------------
+        // The selector is a pushed word (EmuTOS bios/vectors.S biosxbios pops it: move.w (sp)+,d0);
+        // the word after the trap opcode is the next instruction, at a block start as anywhere else.
+        byte[] trap14 = FixturePrg(WordsToBytes([0x4E4E, 0x4E5E, 0x4E75]), [], []);
+        RoundTripReport trap14Report = RoundTrip.Verify(trap14, Base);
+        Check(trap14Report.Equal,
+            "a block that starts at trap #14 (4E4E 4E5E 4E75) round-trips: the word after the trap is the unlk a6, never an inline selector",
+            Mismatch(trap14Report));
+        string trap14Statements = Decompiler.Decompile(trap14, Base).Statements;
+        Check(trap14Statements.Contains("  trap(0x0E);", StringComparison.Ordinal) &&
+              trap14Statements.Contains("  unlk(a6);", StringComparison.Ordinal) &&
+              !trap14Statements.Contains("0x4E5E", StringComparison.Ordinal),
+            "the block-start trap #14 decodes as trap(0x0E) then unlk(a6), not trap(0x0E, 0x4E5E)",
+            trap14Statements.Split('\n').FirstOrDefault(line => line.Contains("trap(", StringComparison.Ordinal)) ?? string.Empty);
+
+        byte[] packedPea = FixturePrg(WordsToBytes([0x4879, 0x0001, 0x0002, 0x4E4D]), [], []);
+        RoundTripReport packedPeaReport = RoundTrip.Verify(packedPea, Base);
+        string packedPeaStatements = Decompiler.Decompile(packedPea, Base).Statements;
+        Check(packedPeaReport.Equal && packedPeaStatements.Contains("BIOS Bconstat", StringComparison.Ordinal),
+            "the packed-Pea form pea $00010002; trap #13 round-trips and the pushed long's high word names BIOS Bconstat",
+            packedPeaReport.Equal ? packedPeaStatements.Split('\n').LastOrDefault(line => line.Contains("trap(13)", StringComparison.Ordinal)) ?? string.Empty
+                : Mismatch(packedPeaReport));
+
+        byte[] packedPeaArgs = FixturePrg(WordsToBytes([0x4879, 0x0002, 0x0007, 0x3F3C, 0x0003, 0x4E4D]), [], []);
+        RoundTripReport packedPeaArgsReport = RoundTrip.Verify(packedPeaArgs, Base);
+        string packedPeaArgsStatements = Decompiler.Decompile(packedPeaArgs, Base).Statements;
+        Check(packedPeaArgsReport.Equal && packedPeaArgsStatements.Contains("BIOS Bconout", StringComparison.Ordinal),
+            "the packed-Pea form pea $00020007; move.w #3,-(sp); trap #13 round-trips and the selector word names BIOS Bconout",
+            packedPeaArgsReport.Equal ? packedPeaArgsStatements.Split('\n').LastOrDefault(line => line.Contains("trap(13)", StringComparison.Ordinal)) ?? string.Empty
+                : Mismatch(packedPeaArgsReport));
     }
 
     static byte[] WordsToBytes(ushort[] words)
