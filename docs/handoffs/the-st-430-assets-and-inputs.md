@@ -3,8 +3,9 @@
 **Session brief, written 2026-12-20 on the owner's host (WSL) after #429 S4 landed.** Readings taken on
 `1f242176` (the S4 code commit off `origin/main` `e3e80ce4`; the docs commit adds this file and the
 record only). Ticket **#430** is open, unblocked (by #427, landed), and the next slice of #425 on the
-map: S1 #426, S2 #427, S3 #428 and S4 #429 have landed. Parallel alternatives: **#442** (S7, the TOS
-call catalogue, unblocked, added to the map 2026-12-20) or **#431** (S6, the agent's kit — blocked by
+map: S1 #426, S2 #427, S3 #428 and S4 #429 have landed. Parallel alternatives: **#442** (S7, the Atari ST
+standard library part 1 — the TOS call and machine-register catalogue, unblocked, added to the map
+2026-12-20) or **#431** (S6, the agent's kit — blocked by
 S5). **#441** (reversible assembly project) is a candidate **deferred by the owner**: do not start it.
 
 ## §0 — the block to run first

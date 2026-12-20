@@ -78,9 +78,16 @@ intrinsic) and no sugars (the tier-3 sugars live in the compiler for the agent, 
 them); non-code bytes round-trip as byte arrays with initializers, which the agent may retype as a packed
 struct with a field initializer; the operator tier is the §5.2 list, everything else an intrinsic.
 
-**The TOS standard library and the assembly project, 2026-12-20** — the owner's answers: the call
-catalogue and the tier-3 OS-call sugars are filed and added to the map (#442 S7, #443 S8); the reversible
+**The Atari ST standard library and the assembly project, 2026-12-20** — the owner's answers: the call
+catalogue and the tier-3 call sugars are filed and added to the map (#442 S7, #443 S8); the reversible
 assembly project is filed as a candidate (#441) and **deferred** — not to be started until scheduled.
+Widening the same day, in the owner's words: "we don't only want a TOS standard library, we also want an
+Atari ST standard library for the programs which read / write / subscribe directly to the machine chips
+addresses / interrupts" — #442's catalogue covers the TOS side (GEMDOS/BIOS/XBIOS/AES/VDI signatures and
+register conventions) **and** the machine side (every `$FFxxxx` chip register family the machine exposes,
+with the value fields of its registers — shifter, PSG YM2149, MFP 68901, FDC/DMA, IKBD and MIDI ACIAs,
+STE sound/blitter — and the subscribe/acknowledge contract of the vectors and MFP sources); #443's sugars
+cover both classes of semantic item (an OS call and a machine idiom, each with one fixed lowering).
 
 ---
 
@@ -746,11 +753,14 @@ construction, so coverage is never at risk; readability is — the count of intr
 statements on the first title is the number S4 reports. (#429 landed the §5.2 list: 56 fixture
 instructions — 26 tier 1, 30 tier 2, 36 families.)
 
-`unknown` The breadth of the TOS call catalogue (#442, S7): which selectors have a proven signature in the
-sources the tree carries; a row without evidence stays absent and is reported unknown.
+`unknown` The breadth of the Atari ST standard library (#442, S7): which TOS selectors have a proven
+signature in the sources the tree carries, and how many chip registers have their value fields proven from
+the machine's own chip implementations; a row without evidence stays absent and is reported unknown.
 
-`unknown` Whether OS-call sugars are emitted by the decompiler by default (#443, S8): #429's ruling is
-no sugars from the decompiler; a call sugar has one fixed lowering and the round trip decides each match.
+`unknown` Whether the sugar classes — TOS calls and machine idioms (chip register writes, vector
+subscribes) — are emitted by the decompiler by default (#443, S8): #429's ruling is no sugars from the
+decompiler; a sugar has one fixed lowering and the round trip decides each match. The programs that poke
+`$FFxxxx` addresses directly are the second half of the library, not an afterthought.
 
 `unknown` How far the agent's naming gets with the evidence rule: the first end-to-end run (S6) reports
 how many names were accepted, how many rejected by the lint, and how many survived the gate after the
@@ -771,15 +781,17 @@ and its disposition; a field that changes and has none is a channel to add (slot
 | S4 | The reversible C: the language, the decompiler, the compiler, the gate | [#429](https://github.com/laurentprudhon/the-st/issues/429) | S3 | `check-reversec` |
 | S5 | Assets and inputs | [#430](https://github.com/laurentprudhon/the-st/issues/430) | S2 | `check-assets`, `check-input-map` |
 | S6 | The agent's kit and the seam's debugger wire | [#431](https://github.com/laurentprudhon/the-st/issues/431) | S2, S3, S4, S5 | `check-seam-debug`, the end-to-end report |
-| S7 | The TOS standard library, part 1: the call catalogue — GEMDOS/BIOS/XBIOS/AES/VDI calls, register conventions, the vector table | [#442](https://github.com/laurentprudhon/the-st/issues/442) | — | `check-tos-calls` |
-| S8 | The TOS standard library, part 2: tier-3 OS-call sugars in the reversible C (one fixed lowering per call) | [#443](https://github.com/laurentprudhon/the-st/issues/443) | S7 (#442), #429 | `check-reversec` rows or `check-tos-calls` |
+| S7 | The Atari ST standard library, part 1: the call and register catalogue — TOS traps (GEMDOS/BIOS/XBIOS/AES/VDI) with signatures and register conventions, the chips' registers (`$FFxxxx`: shifter, PSG, MFP, FDC/DMA, ACIAs, STE sound/blitter) with value semantics, and the interrupt/vector table | [#442](https://github.com/laurentprudhon/the-st/issues/442) | — | `check-tos-calls` |
+| S8 | The Atari ST standard library, part 2: semantic TOS calls and hardware accesses in the reversible C — tier-3 sugars, one fixed lowering each | [#443](https://github.com/laurentprudhon/the-st/issues/443) | S7 (#442), #429 | `check-reversec` rows or `check-tos-calls` |
 
 `derived` Each slice is vertical — it ends in something that runs and can be looked at; the first,
 S1, is the walking slice (a condition that stops the machine, a view that shows it, a memory cell with
 its history); the last, S6, is the manual row — the first real run from the owner's disk to a verified
-project. S7 and S8 were added on 2026-12-20 at the owner's ask: the catalogue of the operating system's
-calls (names, register semantics, interrupt vectors) as data, then the tier-3 call sugars whose lowering
-is one fixed pattern.
+project. S7 and S8 were added on 2026-12-20 at the owner's ask: the **Atari ST standard library** — the
+catalogue of the operating system's calls **and** of the machine's chips (registers with the semantics of
+their values, the subscribe/acknowledge contract of the vectors) as data, then the tier-3 sugars (a TOS
+call or a machine idiom, one fixed lowering each) for the programs that call TOS and for those that read,
+write and subscribe directly to the chips' addresses and interrupts.
 
 **Candidates (deferred).** [#441](https://github.com/laurentprudhon/the-st/issues/441) — the reversible
 assembly project: a mnemonic front-end over S4's compiler and gate. Filed 2026-12-20 at the owner's ask
