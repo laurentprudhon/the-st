@@ -25,7 +25,10 @@
 //                    the host's release, and the rising edge is the *last* puller's (the CPU's);
 //   7. the stop      a stopped part is re-initialised too — the reset line is the one wake that ends
 //                    a STOP without an interrupt (the manual's `RESET` pin, §5.5);
-//   8. the shell     the seam's `reset` answers `{"reset":"warm"}`, keeps the machine (its time keeps
+//   8. the halt      a double-fault HALT is left by the reset line as well: the host reset clears it
+//                    and the part runs the code at the vectors again (Hatari `m68k_reset2` calls
+//                    `cpu_halt_clear`; Steem's `m68k_halt` names a hardware restart as the way out);
+//   9. the shell     the seam's `reset` answers `{"reset":"warm"}`, keeps the machine (its time keeps
 //                    growing, its frame count does not restart), refuses while paused and while off.
 //
 // The image is EmuTOS for the shell's half only: rows 1–7 are benches this file wrote, because a row
@@ -69,6 +72,7 @@ internal static class HostResetChecks
         TheRam();
         TheTwoPullers();
         TheStoppedPart();
+        TheHaltedPart();
         TheShell(File.ReadAllBytes(image));
 
         Console.WriteLine();
@@ -297,7 +301,45 @@ internal static class HostResetChecks
         Console.WriteLine();
     }
 
-    // ---- 8. the shell's half ------------------------------------------------------------------
+    // ---- 8. the halt: a double fault, and the reset line that ends it ---------------------------
+
+    static void TheHaltedPart()
+    {
+        Console.WriteLine("the halt — a double-fault HALT is left by the host's /RESET, and the vectors run");
+
+        // program 1: marker = 1; SSP = an unmapped address; ILLEGAL — the group-1 frame cannot be
+        // pushed, so the second bus fault is the hardware's double-fault halt.
+        var bench = new Bench(
+            0x13FC, 0x0001, 0x0000, 0x0800,       // move.b #1,($0800).l   (marker)
+            0x2E7C, 0x0080, 0x0000,               // move.l #$00800000,a7  (SSP into the unmapped hole)
+            0x4AFC);                              // illegal
+        bench.Run(20_000);
+        bool halted = bench.Machine.Cpu.Emulator.Halted;
+        string haltReason = bench.Machine.Cpu.Emulator.HaltReason ?? "—";
+        byte first = bench.Machine.PeekByte(0x0800);
+
+        // program 2 replaces the code under the halted part: after the reset the vectors run start
+        // at $100 again and this one writes the second marker and idles.
+        bench.WriteProgram(
+            0x13FC, 0x0002, 0x0000, 0x0800,       // move.b #2,($0800).l
+            0x60FE);                              // bra.s *
+        long before = bench.Machine.Cpu.Emulator.Instructions;
+        bench.Machine.Reset();
+        bench.Run(bench.Machine.Engine.MachineTime + 20_000);
+        bool afterHalted = bench.Machine.Cpu.Emulator.Halted;
+        byte second = bench.Machine.PeekByte(0x0800);
+
+        Check(halted && first == 0x01,
+            "the unmapped SSP makes the exception entry fault twice — the part halts with HALT true",
+            $"halted {halted} ({haltReason}), marker ${first:X2}");
+        Check(!afterHalted && second == 0x02 && bench.Machine.Cpu.Emulator.Instructions > before,
+            "the host's /RESET re-initialises the halted part — it reads the vectors again and runs the code at $100",
+            $"halted {afterHalted}, marker ${second:X2}, instructions {before} → {bench.Machine.Cpu.Emulator.Instructions}");
+
+        Console.WriteLine();
+    }
+
+    // ---- 9. the shell's half ------------------------------------------------------------------
 
     static void TheShell(byte[] rom)
     {

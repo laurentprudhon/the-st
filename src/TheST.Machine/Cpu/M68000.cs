@@ -1500,13 +1500,15 @@ public sealed partial class M68000 : Chip, ICpuView
     async SimTask Run()
     {
         await ResetSequenceAsync();
-        if (_halted)
-        {
-            return;
-        }
 
-        while (!_halted)
+        while (true)
         {
+            if (_halted)
+            {
+                await WaitWhileHaltedAsync();
+                continue;
+            }
+
             // The reset's own entry (#239): the network pulled `/RESET`, and the part takes its vectors
             // on the pin's rising edge — at a boundary, never inside an instruction. One bool is the
             // whole cost of a boot that never resets; the level is read only while a reset is pending.
@@ -1515,11 +1517,6 @@ public sealed partial class M68000 : Chip, ICpuView
                 _resetPending = false;
 
                 await ResetSequenceAsync();
-                if (_halted)
-                {
-                    return;
-                }
-
                 continue;
             }
 
@@ -1638,6 +1635,27 @@ public sealed partial class M68000 : Chip, ICpuView
             if (!_stopped)
             {
                 await CheckInterruptAsync(returnPc: _au - 4);
+            }
+        }
+    }
+
+    /// <summary>
+    /// A double-fault `HALT` is left by `/RESET` (#440): the reset network's release latches the pin's
+    /// rising edge (`LatchResetPin`) and the part re-enters the reset sequence as a running part does
+    /// at its next boundary. Hatari's `m68k_reset2` calls `cpu_halt_clear()` before taking the
+    /// vectors; Steem's `m68k_halt` names a hardware restart as the way out. The coroutine stays
+    /// suspended on the wire: returning on `_halted` left nobody to read `_resetPending`, so the host
+    /// reset was a no-op on a halted part.
+    /// </summary>
+    async SimTask WaitWhileHaltedAsync()
+    {
+        while (_halted)
+        {
+            await WaitFor(long.MaxValue, Wires.Reset, LastSeq(Wires.Reset));
+            if (_resetPending && !Pads.RESET)
+            {
+                _resetPending = false;
+                await ResetSequenceAsync();
             }
         }
     }

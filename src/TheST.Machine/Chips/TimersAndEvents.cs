@@ -121,6 +121,7 @@ public sealed partial class TimersAndEvents : Chip, IGpipPins, ITimersView
     public void Reset()
     {
         ResetRegisters();
+        UpdateIrq(Clock);           // the cold reset drops the line too when a scenario resets a live part
         _inputs = _restAtPowerOn;   // the input buffers: the lines' levels at rest (see `_restAtPowerOn`)
         _aTaiLevel = false;         // the wire carries no record yet, so the line is at rest
     }
@@ -143,7 +144,11 @@ public sealed partial class TimersAndEvents : Chip, IGpipPins, ITimersView
         _enabled = 0;
         _masked = 0;
         _inService = 0;
-        _irqAsserted = false;
+        // `_irqAsserted` is the published `IRQ` line's latch, not a register: `UpdateIrq` owns it and
+        // tells the System Control Unit when the level drops (`SetMfpInterrupt(false, …)`). Clearing it
+        // here would make `UpdateIrq`'s first line (`asserted == _irqAsserted`, both false) return
+        // without a word, leaving the SCU's MFPINT level at 6 with nothing pending — the stale level-6
+        // acknowledge that halts the CPU at the next unmask (#440; Hatari's `MFP_Reset` sets IRQ=0).
         _aExpiry = long.MaxValue;
         _bExpiry = long.MaxValue;
         _cExpiry = long.MaxValue;

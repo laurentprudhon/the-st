@@ -260,6 +260,10 @@ exactly while such a source exists.
   nothing; the System Control Unit times the 6800-style cycle out and drives `BERR`; the CPU takes the **spurious vector
   24 ($60)**. Steem and NeoST model this; Hatari leaves it a TODO. A debug assertion on this chip's side
   reports such an acknowledge as a conflict — it must never be a normal path.
+- **`/RESET` drops the `IRQ` line with the registers.** The pin clears `IPRA`/`IPRB`/`ISRA`/`ISRB`/
+  `IERA`/`IERB`/`IMRA`/`IMRB` and re-evaluates `IRQ` (Hatari `MFP_Reset` sets `IRQ = 0`, `IRQ_CPU = 0`),
+  so the System Control Unit's MFPINT level falls at the asserting edge and no stale level 6 outlives
+  the reset (#440).
 - **The `IPL` record is the System Control Unit's**, one three-lane record per level change, resolved by
   `max(MFP 6, VBL 4, HBL 2)`. Timers and events never computes a level and the System Control Unit never learns a source.
 

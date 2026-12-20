@@ -194,6 +194,15 @@ public sealed partial class M68000
         _acknowledgeLevel = level;
         if (acknowledge.Faulted)
         {
+            // #440: the faulted acknowledge is the spurious vector's *cause*, not a pending bus error.
+            // `Cycle` set the fault latches; a spurious entry is a normal 6-byte exception through
+            // vector 24 (§7's last row; Hatari's IACK lookup answers 24, Steem sets
+            // EXCEPTION_SPURIOUS_EXCEPTION), so clear them here or `EnterExceptionAsync`'s post-frame
+            // `if (_busFaulted)` reads a double fault and halts the part.
+            _busFaulted = false;
+            _faultIsFetch = false;
+            _faultProgram = false;
+            _faultWrite = false;
             vector = 24;                       // spurious
             _acknowledge = InterruptAnswer.Spurious;
         }
