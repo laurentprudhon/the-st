@@ -114,6 +114,9 @@ internal static class Program
             case "check-st-calls":
                 return StCallsChecks.Run();
 
+            case "check-probe":
+                return ProbeChecks.Run();
+
             case "check-reversec":
                 return ReverseCChecks.Run();
 
@@ -651,6 +654,10 @@ internal static class Program
               check-geometry                     H3: `ScreenGeometry` — 750 x 556 and 672 x 416
               check-seam                         H4: a recorded session decodes without a socket
               check-seam-debug                   #431: the seam's debug verbs and projections over a fake transport
+              check-probe                        #472: the replay probe — the literal fixture's files and
+                                                 envelope, media inserted at a frame, the call ring, the
+                                                 Debug-only cycle watch and Release's named refusal, and
+                                                 neutrality against a plain machine run
               check-input-post [IMAGE] [LAYOUTS] #232: the page's post as the machine's input — the
                                                  mode at $FF8260, `abc` in TOS's own ring, the
                                                  pointer's counts per mode, the two sockets, and the

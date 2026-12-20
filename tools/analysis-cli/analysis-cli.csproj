@@ -2,9 +2,9 @@
 
   <!--
     The analysis console tool (design/analysis-toolchain.md §7.1, S3 #428, S5 #430, S6 #431): the
-    verbs — survey, files, extract, prg, disasm, cfg, decompile, compile, assets, keys, run, session
-    and init — over TheST.Emulator's public Analysis surface. net11.0, no package, no UI; the
-    library owns the analysis and the JSON envelope, Program.cs owns the door.
+    verbs — survey, files, extract, prg, disasm, cfg, decompile, compile, assets, keys, run, session,
+    init, library and probe (#472) — over TheST.Emulator's public Analysis surface. net11.0, no
+    package, no UI; the library owns the analysis and the JSON envelope, Program.cs owns the door.
   -->
   <PropertyGroup>
     <OutputType>Exe</OutputType>

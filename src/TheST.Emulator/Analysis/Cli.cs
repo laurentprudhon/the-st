@@ -22,7 +22,7 @@ public static partial class Cli
 
         if (args.Length == 0)
         {
-            return Error(stdout, "no verb given; expected survey, files, extract, prg, disasm, cfg, decompile, compile, assets, keys, run, session, init or library", "args");
+            return Error(stdout, "no verb given; expected survey, files, extract, prg, disasm, cfg, decompile, compile, assets, keys, run, session, init, library or probe", "args");
         }
 
         string verb = args[0];
@@ -60,6 +60,7 @@ public static partial class Cli
                 "session" => SessionVerb(arguments),
                 "init" => InitVerb(arguments),
                 "library" => LibraryVerb(arguments),
+                "probe" => ProbeVerb(arguments),
                 _ => throw new ArgumentException($"unknown verb '{verb}'")
             };
 
