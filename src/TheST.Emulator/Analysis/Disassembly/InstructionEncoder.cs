@@ -132,9 +132,13 @@ public static class InstructionEncoder
                 }
 
                 bool longSize = size == 2;
-                ushort opcode = (ushort)(0x4880 | (instruction.MovemToRegs ? 0x0800 : 0x0000) |
+                // The pre-decrement destination stores its list reversed (bit 0 is A7).
+                ushort mask = mode == 4 && !instruction.MovemToRegs
+                    ? InstructionReader.ReverseMask(instruction.RegisterMask)
+                    : instruction.RegisterMask;
+                ushort opcode = (ushort)(0x4880 | (instruction.MovemToRegs ? 0x0400 : 0x0000) |
                                          (longSize ? 0x0040 : 0x0000) | (mode << 3) | reg);
-                return Build(opcode, [instruction.RegisterMask], ext);
+                return Build(opcode, [mask], ext);
             }
 
             case M68000.Family.Exg:
@@ -359,6 +363,49 @@ public static class InstructionEncoder
                 }
             }
 
+            case M68000.Family.Adda:
+            case M68000.Family.Suba:
+            case M68000.Family.Cmpa:
+            {
+                if (ops.Length != 2 || ops[1].Kind != OperandKind.AddressRegister)
+                {
+                    return EncodeResult.Refused($"{instruction.Family} needs a source and an address register");
+                }
+
+                if (size is not (1 or 2))
+                {
+                    return EncodeResult.Refused($"{instruction.Family} is word or long only");
+                }
+
+                if (!TryEncodeEa(ops[0], size, out int mode, out int reg, out ushort[] ext, out string? error))
+                {
+                    return EncodeResult.Refused(error!);
+                }
+
+                ushort opBase = instruction.Family switch
+                {
+                    M68000.Family.Suba => 0x9000,
+                    M68000.Family.Cmpa => 0xB000,
+                    _ => 0xD000
+                };
+                ushort opcode = (ushort)(opBase | ((ops[1].Register & 7) << 9) | (size == 2 ? 0x0100 : 0x0000) |
+                                         0x00C0 | (mode << 3) | reg);
+                return Build(opcode, ext);
+            }
+
+            case M68000.Family.Cmpm:
+            {
+                if (ops.Length != 2 || ops[0].Kind != OperandKind.PostIncrement ||
+                    ops[1].Kind != OperandKind.PostIncrement || size > 2)
+                {
+                    return EncodeResult.Refused("cmpm needs two post-increment operands and a byte/word/long size");
+                }
+
+                ushort opcode = (ushort)(0xB108 | ((ops[1].Register & 7) << 9) | (size << 6) |
+                                         (ops[0].Register & 7));
+                return EncodeResult.Ok(opcode);
+            }
+
             case M68000.Family.Addq:
             case M68000.Family.Subq:
             {
@@ -380,9 +427,13 @@ public static class InstructionEncoder
                     return EncodeResult.Refused(error!);
                 }
 
-                int encodedSize = mode == 1 ? 2 : size;
+                if (mode == 1 && size == 0)
+                {
+                    return EncodeResult.Refused("quick add/sub to an address register is word or long only");
+                }
+
                 ushort opcode = (ushort)(0x5000 | (data << 9) | (instruction.Family == M68000.Family.Subq ? 0x0100 : 0) |
-                                         (encodedSize << 6) | (mode << 3) | reg);
+                                         (size << 6) | (mode << 3) | reg);
                 return Build(opcode, ext);
             }
 

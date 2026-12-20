@@ -483,6 +483,18 @@ else
     bad "disasm — see $stampdir/check-disasm.log"
 fi
 
+# ---- the reversible C (#429) -------------------------------------------------------------------
+# Literal fixture PRG: decompile -> compile round trip equal per segment (header, TEXT, DATA,
+# relocations) and per function; renames/types/comments recompile to the same bytes; mutations are
+# reported at their address/line with expected and actual words; the tier census; the totality sweep
+# of all 65 536 first words; the tier-3 sugars; CLI decompile / compile --verify.
+step "reversec — the reversible C: decompiler, compiler and round-trip gate (#429)"
+if harness Debug check-reversec | tee "$stampdir/check-reversec.log"; then
+    ok "reversec: $(grep -c '^  ok  ' "$stampdir/check-reversec.log") assertions"
+else
+    bad "reversec — see $stampdir/check-reversec.log"
+fi
+
 # ---- the address select (#134) ---------------------------------------------------------------
 # The multiplexed address is one decode over four select terms (sheet 23's printed table) and ten
 # 4:1 muxes (sheet 25); the refresh cycle is CAS-less because the bank select drops it, not because

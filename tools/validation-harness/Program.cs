@@ -111,6 +111,9 @@ internal static class Program
             case "check-disasm":
                 return DisasmChecks.Run();
 
+            case "check-reversec":
+                return ReverseCChecks.Run();
+
             case "check-machine-api":
 #if DEBUG
                 return MachineApiChecks.Run();
