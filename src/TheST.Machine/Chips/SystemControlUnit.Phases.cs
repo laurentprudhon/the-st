@@ -115,10 +115,19 @@ public sealed partial class SystemControlUnit
     /// <summary>
     /// The instant `DTACK` may answer an assertion. The flip-flop is clocked on `ICLK8B` (sheet 8,
     /// pads P8012/P8006), so the answer cannot land inside the slot the CPU is driving: it is one full
-    /// bus cycle past the assertion, rounded up to the bus's own grid, plus the external slot the
-    /// record is driven in. ADR 0009's "round up to four clocks" is therefore what the silicon does,
-    /// and not merely the rule this model chose (study §5.4, design §13).
+    /// bus cycle past the assertion, in the external slot that follows it on the slot grid. An
+    /// assertion that already stands in the external slot (phase 8) is answered one cycle later, at
+    /// phase 8 again — 16 ticks, four clocks, the zero-wait cycle; one that stands in the internal
+    /// slot loses that slot, which is the study's "a slot's worth of waiting costs 250 ns = two
+    /// clocks" (§5.4). ADR 0009's "round up to four clocks" is therefore what the silicon does, and
+    /// not merely the rule this model chose (study §5.4, design §13).
+    /// <para>
+    /// The rounding is to the <b>external-slot</b> grid (instants congruent to <c>SlotTicks</c> mod
+    /// <c>CycleTicks</c>), never to the window boundary plus a slot: adding the slot unconditionally
+    /// after a window-boundary round-up answers an external-slot assertion two cycles late (8 clocks
+    /// instead of 4), which is what made every CPU bus cycle cost double its manual time (#452).
+    /// </para>
     /// </summary>
     public static long AckStrobe(long assertion) =>
-        ((assertion + CycleTicks + CycleTicks - 1) / CycleTicks) * CycleTicks + SlotTicks;
+        ((assertion + CycleTicks - SlotTicks + CycleTicks - 1) / CycleTicks) * CycleTicks + SlotTicks;
 }
