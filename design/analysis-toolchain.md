@@ -550,15 +550,21 @@ to that address. Offsets, sizes and addresses are the truth the round trip check
    - **The branch sugars**: `if (cc) goto L;` = `bcc_w(L)`; `if (cc) { A } else { B }` = inverted
      branch + `bra` + labels; `while (cc) { A }` = the test at the top, `bra` back at the bottom;
      `do`, `for`.
-   - **The catalogue sugars (#443, S8)**, keyed by the #442 rows in `SugarRegistry` (626 entries).
-     A pushed-selector trap row (GEMDOS/BIOS/XBIOS; 102 rows) lowers to the argument pushes
+   - **The catalogue sugars (#443, S8; #461)**, keyed by the #442 rows in `SugarRegistry` (856
+     entries). A pushed-selector trap row (GEMDOS/BIOS/XBIOS; 106 rows) lowers to the argument pushes
      right-to-left, `move.w #selector,-(sp)`, `trap #n`, and one of five stack adjusts: base
      (`addq.l` for N 1..8, `lea N(sp),sp` above), `_addaw` (`addq.l` / `adda.w`), `_addal`
      (`addq.l` / `adda.l`), `_addqw` (`addq.w` / `lea`), `_noadj` (no adjust: the frame's epilogue
      restores sp). Each argument expression pins its push instruction: `move.{w,l} expr,-(sp)`,
      `pea(address)` (PEA), `clr()` (CLR.{w,l}); the argument widths come from the row's structured
-     `StackArguments`. The 72 AES/VDI rows are named refusals (arguments in the AESPB/VDIPB block,
-     varying per call). The eleven machine idioms are keyed by their hardware/vector rows —
+     `StackArguments`. **Packed-Pea BIOS/XBIOS forms (#461)**: 42 forms (32 `_selpack`, 10 `_pack`),
+     each in the same five stack adjusts — `_selpack`: `pea $((selector << 16) | arg0)` (selector
+     high word, first word argument low; any remaining arguments pushed right-to-left before it; no
+     separate selector push); `_pack`: `pea $(((arg0 & 0xFFFF) << 16) | (arg1 & 0xFFFF))` then
+     `move.w #selector,-(sp)` (two word arguments in one long, remaining arguments before it). The
+     packed arguments are word constants; the matcher decodes the PEA's high/low words and still
+     requires the statement's lowering to reproduce the exact bytes. The 72 AES/VDI rows are named
+     refusals (arguments in the AESPB/VDIPB block, varying per call). The eleven machine idioms are keyed by their hardware/vector rows —
      `psg_select`, `psg_write`, `palette_set`, `palette_add`, `shifter_mode`, `shifter_mode_clr`,
      `mfp_enable`, `mfp_enable_bset`, `mfp_ack`, `mfp_ack_bclr`, `vector_install` — each in four
      address encodings: base `abs.w`, `_l` 24-bit `abs.l` ($00FFxxxx), `_l28` 28-bit `abs.l`
@@ -784,14 +790,14 @@ draw, how they call these — are the host layer's (#217), not this document's.
 | `check-volume` section 10 | the CFG's relocated-pointer seeds are the code/data gate's (#456): a literal RICK-shaped PRG (one `rts` entry, four relocated pointers into the TEXT blob) gives the CFG one function (the entry) and the decompiler one placed function and the blob `u8 d_0001001E[40]`; the coverage row is code 2 / unknown 92 (not code 14 / unknown 80), the unknown range 0x1001E/64 with its reason, and CLI `cfg` agrees — 64 `  ok  ` | #456 |
 | `check-disasm` | a listing re-encodes to the same bytes; zero instructions the encoder refuses on the sample; a function known from a string is found from the entry alone; the coverage is counted | S3 |
 | `check-reversec` | a literal fixture PRG: bytes → C → bytes equal (TEXT, DATA, relocations, header); after renaming/typing declarations the same bytes; a deliberate wrong statement is reported at its address | S4 |
-| catalogue sugars (§8 of `check-reversec`) | the 626-row registry keyed by the catalogue; thirty-five sugar statements (eight OS-call variants with `pea()`/`clr()` pushes and the five stack adjusts, twenty-seven chip idioms in four address encodings) compile to hand-written 68000 words and the decompiler matches only exact bytes; non-matching sites stay raw with their annotations; the census reports tier 3 by class; thirteen named compile errors at their lines | S8 |
+| catalogue sugars (§8, §11 of `check-reversec`) | the 856-row registry keyed by the catalogue; thirty-five sugar statements (eight OS-call variants with `pea()`/`clr()` pushes and the five stack adjusts, twenty-seven chip idioms in four address encodings) compile to hand-written 68000 words and the decompiler matches only exact bytes; non-matching sites stay raw with their annotations; the census reports tier 3 by class; thirteen named compile errors at their lines; section 11: the four EmuTOS-sourced GEMDOS rows (Cconos 0x10, Cprnos 0x11, Cauxos 0x13, Super 0x20) and the packed-Pea BIOS/XBIOS calls (`_selpack`/`_pack`, both shapes, prefix-pushed form, five stack adjusts) compile to hand-written words, decompile to one statement each and round-trip equal; GEMDOS 0x16 / XBIOS 11 / XBIOS 255 stay unrowed named refusals — 102 `ok` | S8, #461 |
 | `check-assets` | binary → PNG → binary identical; the palette equals the committed frame's at the frozen instant; the PSG writes' first frames equal a known-good player | S5 |
 | `check-input-map` | one injected scancode changes the state and is attributed to its reading PC; the uninjected run's frame equals the injected run's up to the key | S5 |
 | `check-seam-debug` | the debug verbs and projections round-trip over a fake transport and refuse loudly; no Machine type in any payload | S6 |
-| `check-st-calls` | the three trap shapes resolve to their catalogue rows with signature, argument locations and result; a constant hardware write resolves to the register row and the field meaning (PSG select, palette, shifter mode, MFP enable, ISR ack, vector install) and names the subscription; the row census; the CLI `library` verb | S7 |
+| `check-st-calls` | the three trap shapes resolve to their catalogue rows with signature, argument locations and result; a constant hardware write resolves to the register row and the field meaning (PSG select, palette, shifter mode, MFP enable, ISR ack, vector install) and names the subscription; the row census; the CLI `library` verb; the four new GEMDOS rows (Cconos/Cprnos/Cauxos/Super) resolve with their EmuTOS provenance and the unrowed selectors stay null — 48 `ok` | S7, #461 |
 | `check-reversec` section 10 | a literal ROM: a decoded `move.l #handler,vector` seeds the CFG, the unknown bytes carry reasons, the ROM manifest carries the whole image, the round trip equals the 24 bytes, a symbol names a function entry or data piece (RAM sysvars name nothing), two decompiles equal, the manifest round-trips through the JSON, a wrong statement is reported at its address, the CLI `decompile --symbols` / `compile --verify` / `init --rom` path | S9 |
-| `check-emutos-reversible` | the real 256 KB UK image: the symbol-seeded CFG coverage (177 948 code / 1 262 data / 82 934 unknown bytes in 439 listed ranges, 1 287 functions, the stub's handlers), the plain and symbol-named decompiles both rebuilt byte-identical to the image (sha256 `3bfdc561…`), the census (54 528 instructions, 54 187 statements, 1 287 functions, 84 198 data bytes, 1 019 of 1 199 symbols resolved, 473 tier-3 instructions), two decompiles byte-identical, the init directory, a tampered statement reported, the shipped artifact (4 382 576 B project, 867 992 B gzip, GPL-2 notice) regenerated byte-identically and embedded in the Emulator — 36.0 s inside a stated 120 s budget (row in `validate.sh`) | S9 |
-| `check-emutos-step` | the project's address ↔ line bijection over 54 187 statements, `debug-emutos` at `_main` 0x00E00030 and the live PC, `emutos: null` off-project, a named error on a malformed argument, no host path, and a boot-sector `trap #13` step landing on `_biostrap` 0x00E00BB2 — 41.6 s inside a stated 120 s budget (row in `validate.sh`) | S9 |
+| `check-emutos-reversible` | the real 256 KB UK image: the symbol-seeded CFG coverage (177 948 code / 1 262 data / 82 934 unknown bytes in 439 listed ranges, 1 287 functions, the stub's handlers), the plain and symbol-named decompiles both rebuilt byte-identical to the image (sha256 `3bfdc561…`), the census (54 528 instructions, 54 178 statements, 1 287 functions, 84 198 data bytes, 1 019 of 1 199 symbols resolved, 485 tier-3 instructions), two decompiles byte-identical, the init directory, a tampered statement reported, the shipped artifact (4 382 721 B project, 868 038 B gzip, GPL-2 notice) regenerated byte-identically and embedded in the Emulator — 36.0 s inside a stated 120 s budget (row in `validate.sh`) | S9 |
+| `check-emutos-step` | the project's address ↔ line bijection over 54 178 statements, `debug-emutos` at `_main` 0x00E00030 and the live PC, `emutos: null` off-project, a named error on a malformed argument, no host path, and a boot-sector `trap #13` step landing on `_biostrap` 0x00E00BB2 — 41.6 s inside a stated 120 s budget (row in `validate.sh`) | S9 |
 | the end-to-end report | an agent's run on the owner's own disk: survey, phase map, decompiled C, `compile --verify` equal, assets, key map — recorded in the project's `analysis/` | S6 |
 
 `derived` The G8 frame budget is re-measured in S1 after the memory history lands: the write path is the
@@ -838,7 +844,7 @@ measured the result: with emission on, 388 OS-call sugar statements (1 679 instr
 idioms (63 instructions) become tier-3 statements, 206 unmatched trap sites stay raw and annotated,
 and the round-trip verdict is identical with emission on and off (21 of 33 binaries equal; the two
 compiler bugs the sweep exposed — inline immediates in `RelocationSlots` and the relocation range
-excluding BSS — were fixed on the branch). What stays raw: AES/VDI blocks, packed-Pea word-argument
+excluding BSS — were fixed on the branch). What stays raw (then; #461 mapped the packed-Pea word-argument calls to sugars below): AES/VDI blocks, packed-Pea word-argument
 calls, and any push shape the fixed lowering does not name (a register materialised between pushes, a
 selector not last, a non-contiguous sequence).
 
@@ -871,17 +877,18 @@ its own symbol table (`etos256uk.sym`/`.src`): the symbol-seeded CFG covers 177 
 data bytes and 82 934 unknown bytes (439 ranges, listed with address and reason; the start-up stub's
 `movec` at `0xE00070` is not a 68000 instruction), with 1 287 recovered functions; the two vector
 handlers `0xE00074` and `0xE00088` come from the stub's own `move.l #handler,vector` instructions (no
-symbol names them). The project has 54 528 instructions (tier 1 25 696, tier 2 28 359, tier 3 473:
-87 OS-call sugars over 428 instructions and 45 machine idioms) in 54 187 statements, 84 198 data bytes
+symbol names them). The project has 54 528 instructions (tier 1 25 690, tier 2 28 353, tier 3 485:
+90 OS-call sugars over 440 instructions — the three GEMDOS Super sites #461 turned into sugars —
+and 45 machine idioms) in 54 178 statements, 84 198 data bytes
 (177 946 code bytes), 1 019 of the 1 199 image symbols resolved to a function entry or data piece,
 and two decompiles are byte-identical. `compile --verify` rebuilds the image byte-identically (one
 `image` segment; rebuilt sha256 `3bfdc561…`, 0.75 s; decompile 6.5 s) on both the plain and the
 symbol-named project, and the init directory verifies equal. The shipped artifact is
-`roms/emutos-1.4/etos256uk-reversec/` — `project.json` 4 382 576 B (sha256 `e1edc860…`),
-`project.json.gz` 867 992 B (sha256 `6ca88d1a…`) embedded in `TheST.Emulator`, `LICENSE.txt`
+`roms/emutos-1.4/etos256uk-reversec/` — `project.json` 4 382 721 B (sha256 `2917bb87…`),
+`project.json.gz` 868 038 B (sha256 `4f363ae3…`) embedded in `TheST.Emulator`, `LICENSE.txt`
 (GPL-2, 17 987 B) and `README.md` — regenerated byte-identically by
 `scripts/build-emutos-reversec.sh`. The seam projection `debug-emutos` resolves a PC through it
-(54 187-statement address ↔ line bijection; a boot-sector `trap #13` step lands on `_biostrap`
+(54 178-statement address ↔ line bijection; a boot-sector `trap #13` step lands on `_biostrap`
 0x00E00BB2). Two fixes it needed: `MachineHost.StepInstruction` now widens its slice horizon per
 tick (a fixed four-tick horizon never reached a multi-clock instruction's next schedule and spun
 frozen), and a sugar variant whose span crosses a function boundary is refused instead of indexing
@@ -902,6 +909,29 @@ decode sees TEXT + DATA alone at its loaded address, and the rejected pointers' 
 entry, four data pointers) is code 2 / unknown 92 / one function after the fix against code 14 /
 unknown 80 / four functions before; the decompiler's output is unchanged (one placed function, the
 blob `u8 d_0001001E[40]`, `equal: true`).
+
+`derived` The catalogue gaps and packed-Pea calls (#461, 2026-12-20). The vendored EmuTOS 1.4 tree
+settled the sweep's missing GEMDOS selectors: Cconos 0x10 (`bdos/console.c xconostat`,
+`bdos/bdosmain.c funcs[0x10]`), Cprnos 0x11 (`xprtostat`, `funcs[0x11]`), Cauxos 0x13
+(`xauxostat`, `funcs[0x13]`) and **Super 0x20** (`bios/super.h`'s `move.l ptr,-(sp); move.w
+#0x20,-(sp); trap #1; addq.l #6,sp`, `bdos/rwa.S x20_usr/x20_sup/x20_inq`, `long Super(long
+ptr)`, `ptr.l` at sp+2) — four rows added, GEMDOS 43 → 47, the catalogue 174 → 178. The other
+selectors in the ticket have no TOS contract in the tree and stay named refusals per #442's rule:
+GEMDOS 0x16 is `NI` in `funcs[]` (shared-library magic), XBIOS 11 is Dbmsg marked
+`xbios_unimpl` ("useless — will not be implemented"), XBIOS 255 is Hatari's `HatariOption`
+extension (and 20062 was the inline-selector misread #460 removed). The packed-Pea BIOS/XBIOS
+call forms are 42 registry forms x five stack adjusts = 210 new entries (32 `_selpack`: one PEA
+holds selector+arg0, remaining arguments pushed before it; 10 `_pack`: one PEA holds arg0+arg1,
+selector pushed separately); the sugar registry is now 856 entries (530 normal pushed-selector
+variants, 210 packed, 72 refused AES/VDI, 44 idioms). On the local 24-PRG sweep subset: 24 of 24
+round-trip equal, tier 3 = 1 322; on DISK_IMG.PRG the packed sites (Bconstat/Bconin selpack,
+three Bconout pack) move tier 3 55 → 79 and statements 7 016 → 6 999. On EmuTOS the three GEMDOS
+Super sites become `gemdos_super(...)` sugar statements: tick 1 25 696 → 25 690, tier 2 28 359 →
+28 353, tier 3 473 → 485 (OS calls 87 statements/428 instructions → 90/440), statements 54 187 →
+54 178; the shipped artifact was regenerated (`project.json` 4 382 721 B sha256 `2917bb87…`,
+gzip 868 038 B sha256 `4f363ae3…`) and its checks re-verified. `check-reversec` 94 → 102 rows
+(new section 11), `check-st-calls` 45 → 48. The "block-start trap #13/#14 eats the next word"
+note in the ticket was already fixed by #460's pushed-selector-only reader (witness sections 9–10).
 
 `unknown` How far the agent's naming gets with the evidence rule: the first end-to-end run (S6) reports
 how many names were accepted, how many rejected by the lint, and how many survived the gate after the
