@@ -321,8 +321,12 @@ ADDR/VALUE` (default `0xF01FE/0xC60A`), `--break-pc HEX` (default `21634`), `--h
 `--trace-from-hit N`, `--trace-to-hit N`, `--out DIR`, `--timeline PATH` (default
 `<out>/timeline.json`), `--timeout N` (default 300 s), `--self-check`.
 
-It binds and listens on `<out>/control.sock`, starts Hatari realtime with an isolated `HOME` and
-dummy SDL video/audio, arms the ladder (`--hits` plus the two trace endpoints) with per-hit
+Every path is resolved to an absolute path before it is validated or handed to Hatari, because
+Hatari is started with its working directory set to `--out` (a relative `--tos` or `--disk-a`
+would otherwise be looked up there); the breakpoint PC is formatted from the integer address
+(`str(0x21634)` is decimal `136756` — passing that text back through the hex parser arms
+`$136756` and never fires). It binds and listens on `<out>/control.sock`, starts Hatari realtime
+with an isolated `HOME` and dummy SDL video/audio, arms the ladder (`--hits` plus the two trace endpoints) with per-hit
 `cmds-<N>.txt` files (`trace cpu_disasm` at the trace-from hit, `trace none` at the trace-to hit,
 `savebin <out>/hatari-hN.bin $0 $100000` on every hit), polls `hatari-debug m w <swap-addr>-…`
 every ~0.35 s and sends `hatari-option --disk-a <disk-b>` when the word matches, watches for the

@@ -80,6 +80,9 @@ python3 scripts/hatari-oracle.py --self-check
   media (disk A's sector at `$080000`, disk B's at `$080800`), the Debug cycle watch and the
   Release binary's refusal, and neutrality against a plain machine run.
 - `check-trace-diff` (18 `ok`): inline literal fixtures for every output.
+- `scripts/hatari-oracle.py` resolves every path to absolute (Hatari's cwd is `--out`) and
+  formats the breakpoint PC from its integer value (`str(0x21634)` = decimal `136756` would arm
+  `$136756` if re-parsed as hex — the first smoke run did exactly that and never fired).
 - Pitfalls preserved: `--call-from` renumbers; a Debug probe is ~6× slower (Release ∥ ~95 s to
   frame 9 400, Debug ~9.5 min — never use Debug for full replays); `--picture-at` needs a snapshot
   (the probe takes its own); line geometry ±4; `M68000.PC` is prefetch; `--frames` are harness

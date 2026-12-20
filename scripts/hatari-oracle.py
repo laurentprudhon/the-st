@@ -113,8 +113,15 @@ def hook_commands(hit, out_dir, trace_from_hit=None, trace_to_hit=None):
 
 
 def breakpoint_command(break_pc, hit, commands_path):
-    """The control-socket command arming one ladder rung (`:1` is invalid — omit the number)."""
-    pc = parse_break_pc(str(break_pc))
+    """The control-socket command arming one ladder rung (`:1` is invalid — omit the number).
+
+    break_pc is the integer address from parse_break_pc (or its hex text); it is never re-parsed
+    as hexadecimal text once it is an int — `str(0x21634)` is decimal `136756`, which would arm
+    `$136756` and never fire.
+    """
+    pc = break_pc if isinstance(break_pc, int) else parse_break_pc(str(break_pc))
+    if not (0 <= pc <= 0xFFFFFF):
+        raise ValueError(f"break_pc {break_pc!r} is not a 24-bit address")
     skip = "" if hit == 1 else f" :{hit}"
     return f"hatari-debug b pc = ${pc:x}{skip} :trace :once :file {commands_path}"
 
@@ -206,6 +213,9 @@ def self_check():
     check(breakpoint_command("21634", 5, "/o/cmds-5.txt") ==
           "hatari-debug b pc = $21634 :5 :trace :once :file /o/cmds-5.txt",
           "a rung N>=2 carries :N :trace :once :file")
+    check(breakpoint_command(0x21634, 5, "/o/cmds-5.txt") ==
+          "hatari-debug b pc = $21634 :5 :trace :once :file /o/cmds-5.txt",
+          "an integer PC is formatted as hex, not re-parsed as decimal text")
     check(breakpoint_command("21634", 1, "/o/cmds-1.txt") ==
           "hatari-debug b pc = $21634 :trace :once :file /o/cmds-1.txt",
           "hit 1 omits :1 (invalid on the control socket)")
@@ -276,15 +286,18 @@ def main(argv):
 
     if not args.disk_a:
         parser.error("--disk-a is required (or use --self-check)")
-    for label, path in (("--hatari-bin", args.hatari_bin), ("--disk-a", args.disk_a)):
+    # Hatari is started with cwd = --out, so every path handed to it (and every check here) is
+    # resolved against the caller's cwd first.
+    hatari_bin = os.path.abspath(args.hatari_bin)
+    disk_a = os.path.abspath(args.disk_a)
+    disk_b = os.path.abspath(args.disk_b) if args.disk_b else None
+    tos = os.path.abspath(args.tos)
+    for label, path in (("--hatari-bin", hatari_bin), ("--disk-a", disk_a), ("--tos", tos)):
         if not os.path.exists(path):
             print(f"hatari-oracle: {label} '{path}' does not exist", file=sys.stderr)
             return 1
-    if args.disk_b and not os.path.exists(args.disk_b):
-        print(f"hatari-oracle: --disk-b '{args.disk_b}' does not exist", file=sys.stderr)
-        return 1
-    if not os.path.exists(args.tos):
-        print(f"hatari-oracle: --tos '{args.tos}' does not exist", file=sys.stderr)
+    if disk_b and not os.path.exists(disk_b):
+        print(f"hatari-oracle: --disk-b '{disk_b}' does not exist", file=sys.stderr)
         return 1
 
     try:
@@ -316,7 +329,7 @@ def main(argv):
 
     env = dict(os.environ, HOME=home, LD_LIBRARY_PATH=args.sdl_lib,
                SDL_VIDEODRIVER="dummy", SDL_AUDIODRIVER="dummy")
-    command = hatari_command_line(args.hatari_bin, args.tos, args.disk_a, socket_path)
+    command = hatari_command_line(hatari_bin, tos, disk_a, socket_path)
 
     started = time.time()
     events = []
@@ -333,7 +346,7 @@ def main(argv):
     process = subprocess.Popen(command, env=env, stdout=log_handle, stderr=subprocess.STDOUT, cwd=out)
     connection = None
     try:
-        event("start", disk=os.path.basename(args.disk_a), breakPc=f"{break_pc:06x}")
+        event("start", disk=os.path.basename(disk_a), breakPc=f"{break_pc:06x}")
         server.settimeout(max(5.0, min(20.0, args.timeout)))
         try:
             connection, _ = server.accept()
@@ -364,17 +377,17 @@ def main(argv):
         while time.time() - started < args.timeout:
             now = time.time() - started
 
-            if not swapped and args.disk_b and now - last_poll >= 0.35:
+            if not swapped and disk_b and now - last_poll >= 0.35:
                 last_poll = now
                 send(swap_read_command(address))
                 time.sleep(0.15)
                 answer = parse_swap_read(read_log(log_path)[last_size:], address, swap_value)
                 last_size = len(read_log(log_path))
                 if answer is True:
-                    send(swap_disk_command(args.disk_b))
+                    send(swap_disk_command(disk_b))
                     swapped = True
                     last_size = len(read_log(log_path))
-                    event("swap", disk=os.path.basename(args.disk_b))
+                    event("swap", disk=os.path.basename(disk_b))
 
             if now - last_hit_check >= 0.25:
                 last_hit_check = now
@@ -436,8 +449,8 @@ def main(argv):
         "ladder": ladder,
         "breakPc": f"{break_pc:06x}",
         "swapWord": f"{address:06X}/{swap_value:04X}",
-        "diskA": os.path.basename(args.disk_a),
-        "diskB": os.path.basename(args.disk_b) if args.disk_b else None,
+        "diskA": os.path.basename(disk_a),
+        "diskB": os.path.basename(disk_b) if disk_b else None,
         "swapped": swapped,
         "timedOut": timed_out,
         "elapsedSeconds": round(time.time() - started, 3),
@@ -458,7 +471,7 @@ def main(argv):
 
     print(f"hatari-oracle: swapped={swapped} dumps={len(timeline['files']['dumps'])}/{len(ladder)} "
           f"traceLines={len(trace_lines)} timeline={os.path.basename(timeline_path)}", flush=True)
-    if args.disk_b and not swapped:
+    if disk_b and not swapped:
         print("hatari-oracle: the swap word was never seen — disk B was not inserted", file=sys.stderr)
         return 2
     if timed_out:

@@ -199,6 +199,9 @@ wall clock.
    video's four group-delivery records sit; `ValueAt(instant)` returns the last writer. Change
    readers first or in the same commit (`M68000.Bus.cs` and `BusDriver.cs:184`); `check-io-widths`
    `$FF9203` is the quick tell.
+5b. The oracle script's paths and PC: Hatari runs with its cwd at `--out`, so `--tos`,
+   `--disk-a`, `--disk-b` are resolved to absolute paths first; the breakpoint PC is formatted
+   from the integer address, never re-parsed from `str(int)` (decimal text read as hex).
 6. Hangs need wall-clock guards in the harness (`Task.Run` + timeout); a synchronous coroutine spin
    never returns and prints no FAIL line (#434).
 7. Do not trust an absolute owner frame/instruction count: anchor demo-relative (7 156 fields after
