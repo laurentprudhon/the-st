@@ -5,8 +5,9 @@
 rebased onto `dca5b66f` (`#461` + `#472` landed in between — `src/TheST.Machine` byte-identical
 between `8f2a93fd` and `dca5b66f`, tree hash `5115bcdf…`; the only source diff is `TheST.Emulator`
 analysis code). Code `e4d77ff9` (the reader, the formula, the design reading and the rows); wake
-chains `895b8aac`, scripted goldens `60093372`, bless `d3687918`; PR **#474**. Merge: PR #474
-(this record is the branch's last commit).
+chains `895b8aac`, scripted goldens `60093372`, bless `d3687918`, docs `08e8efde`; PR **#474**;
+merge of `origin/main` `1f3be33a` (with `#472` and `#477`), one follow-up `590db371`. The branch
+landed on `main` by fast-forward (the PR's head is the landed tip).
 
 ## What landed, per ask
 
@@ -83,7 +84,14 @@ model says a slot stood in front of a read.
    shape stamps read the child 12.54 / 11.84 / 12.59 ms while the *parent* read 11.97 / 11.09 /
    13.34 ms against its own quiet 10.85 — `ps` named `#472-machine-debugging-workbench` running
    boots/checks in each window. The quiet series is stamp `runs/20261220T210109Z/shape`.
-6. **Instrumentation never entered the tree**; the probe lives at
+6. **The merge with #472 broke one of its own rows by timing (fixed in `590db371`)**: the probe
+   fixture's loop counter lived at `$000506`, the plane-3 word of the 16-pixel group at `$0500`
+   in the displayed bitmap, so its carries turned 6 pixels of the "static" fixture's picture —
+   `check-probe`'s tail-static row passed on `70e0b528` and read red on the merged tree (frames
+   51, 55, 58; `digests 3`). `LoopCounter = 0x000E_0000` makes the fixture static at any speed
+   (`check-probe PASS`, digests 2); `design/machine-debugging.md`'s lines on the answer rule and
+   the shape constants were brought to the post-#467 state in the same commit.
+7. **Instrumentation never entered the tree**; the probe lives at
    `/opt/data/cache/scratch-467/probe`, the traces at `tr-before` / `tr-after`.
 
 ## The bar as it stands
@@ -104,6 +112,12 @@ model says a slot stood in front of a read.
 - Folds (Debug, `boot --frames 1400`): colour `90dd15a9… / d9c67e7d…`, desktop 1121 (1119,
   sampled 1122), 68 221.3 pops; mono `f51dbedf… / fd8dcfd0…`, desktop 891, 66 575.3 pops.
 - Budget: `G8_BUDGET` / `BudgetMs` / `design/validation.md` all say **11.50 ms**.
+- **The merged tree (`590db371` = `d3687918` + `origin/main` `70e0b528` + the probe fixture fix)**:
+  `cpu-tests --corpus mame` 317 500 / 317 500 state and exact-clock; `boot --frames 1400` (Debug)
+  reads `90dd15a9… / d9c67e7d…`, desktop 1121, 68 221.3 pops, 58 631 007 batches — identical to
+  `d3687918`'s folds — so the inbound range does not interact with the 4-clock answer grid;
+  `check-probe` and `check-trace-diff` PASS; `check-scu-trace`, `check-mfp-trace`, `check-phases`,
+  `check-bus`, `check-io-widths`, `check-palette`, `check-assets` PASS.
 
 ## What is left
 
