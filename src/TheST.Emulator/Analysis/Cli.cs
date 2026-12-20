@@ -20,7 +20,7 @@ public static class Cli
 
         if (args.Length == 0)
         {
-            return Error(stdout, "no verb given; expected survey, files, extract, prg, disasm or cfg", "args");
+            return Error(stdout, "no verb given; expected survey, files, extract, prg, disasm, cfg, decompile or compile", "args");
         }
 
         string verb = args[0];
@@ -50,8 +50,16 @@ public static class Cli
                 "prg" => Prg(arguments),
                 "disasm" => Disasm(arguments),
                 "cfg" => CfgVerb(arguments),
+                "decompile" => DecompileVerb(arguments),
+                "compile" => CompileVerb(arguments),
                 _ => throw new ArgumentException($"unknown verb '{verb}'")
             };
+
+            int exitCode = 0;
+            if (verb == "compile" && json.ToString().Contains("\"equal\":false", StringComparison.Ordinal))
+            {
+                exitCode = 1;
+            }
 
             string payload = json.ToString();
             if (outFile is not null)
@@ -61,11 +69,15 @@ public static class Cli
                 small.BeginObject();
                 small.Prop("ok", true).Prop("verb", verb).Prop("outBytes", payload.Length).EndObject();
                 stdout.WriteLine(small.ToString());
-                return 0;
+                return exitCode == 0 ? 0 : 1;
             }
 
             stdout.WriteLine(payload);
-            return 0;
+            return exitCode;
+        }
+        catch (ReverseC.ReverseCException exception)
+        {
+            return Error(stdout, exception.Locate(), verb);
         }
         catch (Exception exception) when (exception is not OutOfMemoryException and not StackOverflowException)
         {
@@ -607,6 +619,87 @@ public static class Cli
             .Prop("dataBytes", cfg.Coverage.DataBytes).Prop("unknownBytes", cfg.Coverage.UnknownBytes)
             .EndObject();
 
+        json.EndObject();
+        return json;
+    }
+
+    // =========================================================================================
+    // decompile / compile (#429, the reversible C)
+    // =========================================================================================
+
+    static JsonOut DecompileVerb(List<string> arguments)
+    {
+        RequirePositional(arguments, 1, "decompile <prg> [--base <addr>]");
+        string path = arguments[0];
+        uint loadBase = 0;
+        for (int i = 1; i < arguments.Count; i++)
+        {
+            if (arguments[i] == "--base")
+            {
+                loadBase = ParseAddress(Next(arguments, ref i, "--base"));
+            }
+            else
+            {
+                throw new ArgumentException($"unknown option '{arguments[i]}'; decompile <prg> [--base <addr>]");
+            }
+        }
+
+        byte[] bytes = File.ReadAllBytes(path);
+        ReverseC.DecompiledProject decompiled = ReverseC.Decompiler.Decompile(bytes, loadBase);
+
+        var json = new JsonOut();
+        json.BeginObject();
+        json.Prop("ok", true).Prop("verb", "decompile").Prop("schema", ReverseC.ProjectDocument.Schema);
+        var document = new ReverseC.ProjectDocument(decompiled.Manifest, decompiled.Declarations, decompiled.Statements,
+            decompiled.Census);
+        document.Write(json);
+        json.EndObject();
+        return json;
+    }
+
+    static JsonOut CompileVerb(List<string> arguments)
+    {
+        if (arguments.Count < 2 || arguments[0] != "--verify")
+        {
+            throw new ArgumentException("compile needs --verify <project>");
+        }
+
+        ReverseC.ProjectDocument project = ReverseC.ProjectDocument.Open(arguments[1]);
+        ReverseC.RoundTripReport report = ReverseC.RoundTrip.Verify(project);
+
+        var json = new JsonOut();
+        json.BeginObject();
+        if (report.CompileError is { } error)
+        {
+            json.Prop("ok", false).Prop("verb", "compile").Prop("verify", true)
+                .Prop("error", error.Locate()).Prop("where", "compile");
+            json.EndObject();
+            return json;
+        }
+
+        if (report.Equal)
+        {
+            json.Prop("ok", true).Prop("verb", "compile").Prop("verify", true);
+        }
+        else
+        {
+            string detail = report.First is { } first
+                ? $"round trip differs: {first.Segment} at {(first.Address is { } address ? Hex(address) : $"file offset 0x{first.FileOffset:X}")}" +
+                  (first.Line > 0 ? $" (line {first.Line})" : string.Empty) + $": expected {first.Expected}, actual {first.Actual}"
+                : "round trip differs";
+            json.Prop("ok", false).Prop("verb", "compile").Prop("verify", true)
+                .Prop("error", detail).Prop("where", "verify");
+        }
+
+        report.Write(json);
+        ReverseC.CompileResult compiled = report.Compiled!;
+        json.BeginObject("rebuilt");
+        json.Prop("textSha256", AnalysisHash.Sha256Hex(compiled.Text))
+            .Prop("dataSha256", AnalysisHash.Sha256Hex(compiled.Data))
+            .Prop("relocationsSha256", AnalysisHash.Sha256Hex(compiled.RelocationStream))
+            .Prop("headerSha256", AnalysisHash.Sha256Hex(compiled.Header))
+            .Prop("prgSha256", AnalysisHash.Sha256Hex(compiled.Prg));
+        json.EndObject();
         json.EndObject();
         return json;
     }
