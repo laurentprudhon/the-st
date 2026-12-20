@@ -1,4 +1,6 @@
 using System.Collections.Immutable;
+using System.Globalization;
+using TheST.Emulator.Analysis.Annotations;
 using TheST.Emulator.Analysis.Disassembly;
 using TheST.Machine.Cpu;
 
@@ -102,7 +104,15 @@ public static class Lowerer
                 LowerIncDec(incDec, env, outcome);
                 break;
             case RCallStmt call:
-                LowerIntrinsic(call.Name, call.Args, env, outcome);
+                if (SugarRegistry.TryFind(call.Name, out SugarEntry sugar))
+                {
+                    LowerSugarCall(sugar, call.Args, env, outcome);
+                }
+                else
+                {
+                    LowerIntrinsic(call.Name, call.Args, env, outcome);
+                }
+
                 break;
             case RGoto or RIf or RWhile or RDoWhile or RFor:
                 LowerSugar(statement, env, outcome);
@@ -220,7 +230,10 @@ public static class Lowerer
                     break;
                 case OperandKind.Immediate:
                 {
-                    int count = operand.Size == 2 ? 2 : 1;
+                    // Moveq, Addq and Subq carry their immediate in the opcode word itself: no extension.
+                    int count = instruction.Family is M68000.Family.Moveq or M68000.Family.Addq or M68000.Family.Subq
+                        ? 0
+                        : operand.Size == 2 ? 2 : 1;
                     if (count == 2)
                     {
                         yield return (word, operand.Value);
@@ -1207,6 +1220,306 @@ public static class Lowerer
         }
 
         Fail(env, "not a sugar");
+    }
+
+    // =========================================================================================
+    // tier 3 — catalogue-keyed sugars: TOS calls and machine idioms, one fixed lowering each
+    // =========================================================================================
+
+    static void EmitStep(LowerOutcome outcome, LowerEnv env, ref uint at, Instruction instruction)
+    {
+        LowerEnv step = env.Clone();
+        step.Address = at;
+        int before = outcome.Words.Count;
+        Emit(outcome, instruction, step);
+        at = unchecked(at + (uint)((outcome.Words.Count - before) * 2));
+    }
+
+    static Operand AddressOperand(uint address, AddressEncoding encoding)
+    {
+        uint word = address & 0xFFFF;
+        switch (encoding)
+        {
+            case AddressEncoding.Long:
+                return new Operand(OperandKind.AbsoluteLong, Value: address & 0x00FF_FFFF, EffectiveAddress: address & 0x00FF_FFFF);
+            case AddressEncoding.Long28:
+            {
+                uint extended = SugarRegistry.LongForm(address, 28);
+                return new Operand(OperandKind.AbsoluteLong, Value: extended, EffectiveAddress: extended & 0x00FF_FFFF);
+            }
+
+            case AddressEncoding.Long32:
+            {
+                uint extended = SugarRegistry.LongForm(address, 32);
+                return new Operand(OperandKind.AbsoluteLong, Value: extended, EffectiveAddress: extended & 0x00FF_FFFF);
+            }
+
+            default:
+                return new Operand(OperandKind.AbsoluteShort, Value: word,
+                    EffectiveAddress: unchecked((uint)(int)(short)word) & 0x00FF_FFFF);
+        }
+    }
+
+    /// <summary>An argument expression for a sugar slot: a symbol or constant evaluates to an immediate, anything else resolves as an operand.</summary>
+    static Resolved ResolveSugarArgument(RExpr expr, int sizeCode, LowerEnv env, int wordOffset)
+    {
+        bool register = expr is RIdent ident &&
+                        MachineObjects.TryParseRegister(ident.Name, out _, out _, out _, out _);
+        if (!register && expr is not RDeref && TryEvalValue(expr, env, true, out long value))
+        {
+            return new Resolved(
+                new Operand(OperandKind.Immediate, Value: Mask(value, sizeCode), Size: sizeCode),
+                BytesOfSizeCode(sizeCode),
+                null,
+                Memory: false,
+                Register: false,
+                AliasSizeCode: sizeCode);
+        }
+
+        return ResolveOperand(expr, sizeCode, sizeCode, env, wordOffset);
+    }
+
+    static int SugarConst(RExpr expr, int min, int max, string name, string what, LowerEnv env)
+    {
+        int value = ConstArgument(expr, env, name);
+        if (value < min || value > max)
+        {
+            Fail(env, $"{name}: {what} {value} is outside {min}..{max}");
+        }
+
+        return value;
+    }
+
+    static void LowerSugarCall(SugarEntry entry, ImmutableArray<RExpr> args, LowerEnv env, LowerOutcome outcome)
+    {
+        if (!entry.Fixed)
+        {
+            Fail(env, $"sugar '{entry.Name}' has no fixed lowering: {entry.Refusal}");
+        }
+
+        Need(args, entry.Args.Length, entry.Name, env);
+
+        switch (entry.Idiom)
+        {
+            case SugarIdiom.PushSelectorTrap:
+                LowerOsCall(entry, args, env, outcome);
+                return;
+
+            case SugarIdiom.PsgSelect:
+            {
+                int reg = SugarConst(args[0], 0, 15, entry.Name, "PSG register index", env);
+                Emit(outcome, Instr(M68000.Family.Move, 0, env.Address,
+                    Immediate(reg, 0), AddressOperand(entry.Address, entry.Encoding)), env);
+                return;
+            }
+
+            case SugarIdiom.PsgWrite:
+            {
+                int reg = SugarConst(args[0], 0, 15, entry.Name, "PSG register index", env);
+                uint at = env.Address;
+                EmitStep(outcome, env, ref at, Instr(M68000.Family.Move, 0, at,
+                    Immediate(reg, 0), AddressOperand(entry.Address, entry.Encoding)));
+                Resolved value = ResolveSugarArgument(args[1], 0, env, 1);
+                if (value.Register && value.Operand.Kind == OperandKind.AddressRegister)
+                {
+                    Fail(env, "move.b cannot read an address register");
+                }
+
+                EmitStep(outcome, env, ref at, Instr(M68000.Family.Move, 0, at, value.Operand,
+                    AddressOperand(entry.Address2, entry.Encoding)));
+                return;
+            }
+
+            case SugarIdiom.PaletteSet:
+            {
+                int index = SugarConst(args[0], 0, 15, entry.Name, "palette index", env);
+                Resolved word = ResolveSugarArgument(args[1], 1, env, 1);
+                Emit(outcome, Instr(M68000.Family.Move, 1, env.Address, word.Operand,
+                    AddressOperand(unchecked(entry.Address + (uint)(2 * index)), entry.Encoding)), env);
+                return;
+            }
+
+            case SugarIdiom.PaletteAdd:
+            {
+                int index = SugarConst(args[0], 0, 15, entry.Name, "palette index", env);
+                int word = SugarConst(args[1], 0, 0xFFFF, entry.Name, "palette word", env) & 0xFFFF;
+                Emit(outcome, Instr(M68000.Family.Addi, 1, env.Address, Immediate(word, 1),
+                    AddressOperand(unchecked(entry.Address + (uint)(2 * index)), entry.Encoding)), env);
+                return;
+            }
+
+            case SugarIdiom.ShifterMode:
+            {
+                int mode = SugarConst(args[0], 0, 3, entry.Name, "shifter mode", env);
+                Emit(outcome, Instr(M68000.Family.Move, 0, env.Address, Immediate(mode, 0),
+                    AddressOperand(entry.Address, entry.Encoding)), env);
+                return;
+            }
+
+            case SugarIdiom.ShifterModeClr:
+                Emit(outcome, Instr(M68000.Family.Clr, 0, env.Address,
+                    AddressOperand(entry.Address, entry.Encoding)), env);
+                return;
+
+            case SugarIdiom.MfpEnable:
+            case SugarIdiom.MfpAck:
+            {
+                int source = SugarConst(args[0], 0, 15, entry.Name, "MFP source", env);
+                if (HardwareRegisters.MfpSource(source) is null)
+                {
+                    Fail(env, $"{entry.Name}: the catalogue has no MFP source {source}");
+                }
+
+                uint address = source >= 8 ? entry.Address2 : entry.Address;
+                int bit = 1 << (source & 7);
+                int value = entry.Idiom == SugarIdiom.MfpEnable ? bit : (0xFF ^ bit) & 0xFF;
+                Emit(outcome, Instr(M68000.Family.Move, 0, env.Address, Immediate(value, 0),
+                    AddressOperand(address, entry.Encoding)), env);
+                return;
+            }
+
+            case SugarIdiom.MfpEnableBset:
+            case SugarIdiom.MfpAckBclr:
+            {
+                int source = SugarConst(args[0], 0, 15, entry.Name, "MFP source", env);
+                if (HardwareRegisters.MfpSource(source) is null)
+                {
+                    Fail(env, $"{entry.Name}: the catalogue has no MFP source {source}");
+                }
+
+                uint address = source >= 8 ? entry.Address2 : entry.Address;
+                int bit = source & 7;
+                M68000.Family family = entry.Idiom == SugarIdiom.MfpEnableBset ? M68000.Family.Bset : M68000.Family.Bclr;
+                Emit(outcome, Instr(family, 0, env.Address,
+                    new Operand(OperandKind.Immediate, Value: (uint)bit, Size: 1),
+                    AddressOperand(address, entry.Encoding)), env);
+                return;
+            }
+
+            case SugarIdiom.VectorInstall:
+            {
+                int slot = ConstArgument(args[0], env, entry.Name);
+                uint address = unchecked((uint)slot);
+                if (!LowMemoryMap.Rows.Any(row => row.IsVector && row.Address == address))
+                {
+                    Fail(env, entry.Name + ": slot 0x" + address.ToString("X6", CultureInfo.InvariantCulture) +
+                               " is not a catalogue vector row (LowMemoryMap)");
+                }
+
+                Resolved handler = ResolveSugarArgument(args[1], 2, env, 1);
+                Emit(outcome, Instr(M68000.Family.Move, 2, env.Address, handler.Operand,
+                    AddressOperand(address, entry.Encoding)), env);
+                return;
+            }
+
+            default:
+                Fail(env, $"sugar '{entry.Name}' has no fixed lowering");
+                return;
+        }
+    }
+
+    static void EmitOsPush(SugarEntry entry, RExpr arg, int sizeCode, LowerEnv env, LowerOutcome outcome, ref uint at)
+    {
+        if (arg is RCall call && call.Name == "pea")
+        {
+            if (call.Args.Length != 1 || sizeCode != 2)
+            {
+                Fail(env, $"{entry.Name}: pea(...) wraps one long address argument");
+            }
+
+            LowerEnv step = env.Clone();
+            step.Address = at;
+            Operand address = ResolveAddress(call.Args[0], step, 1);
+            CheckControlEa(address, step, "pea");
+            EmitStep(outcome, env, ref at, Instr(M68000.Family.Pea, 2, at, address));
+            return;
+        }
+
+        if (arg is RCall zero && zero.Name == "clr")
+        {
+            if (zero.Args.Length != 0)
+            {
+                Fail(env, $"{entry.Name}: clr() takes no argument");
+            }
+
+            EmitStep(outcome, env, ref at, Instr(M68000.Family.Clr, sizeCode, at,
+                new Operand(OperandKind.PreDecrement, Register: 7)));
+            return;
+        }
+
+        LowerEnv pushEnv = env.Clone();
+        pushEnv.Address = at;
+        Resolved source = ResolveSugarArgument(arg, sizeCode, pushEnv, 1);
+        EmitStep(outcome, env, ref at, Instr(M68000.Family.Move, sizeCode, at, source.Operand,
+            new Operand(OperandKind.PreDecrement, Register: 7)));
+    }
+
+    static void LowerOsCall(SugarEntry entry, ImmutableArray<RExpr> args, LowerEnv env, LowerOutcome outcome)
+    {
+        uint at = env.Address;
+        int total = 2;
+        foreach (SugarArgument argument in entry.Args)
+        {
+            total += argument.Size;
+        }
+
+        // The caller pushes arguments right-to-left, then the selector word last (EmuTOS bindings:
+        // include/bdosbind.h trap1, biosbind.h/xbiosbind.h move.w %op,-(sp)). The argument's own
+        // expression pins the push instruction: move.{w,l}, pea(address) or clr().
+        for (int i = entry.Args.Length - 1; i >= 0; i--)
+        {
+            int sizeCode = entry.Args[i].Size == 4 ? 2 : 1;
+            EmitOsPush(entry, args[i], sizeCode, env, outcome, ref at);
+        }
+
+        EmitStep(outcome, env, ref at, Instr(M68000.Family.Move, 1, at,
+            new Operand(OperandKind.Immediate, Value: (uint)(entry.Selector & 0xFFFF), Size: 1),
+            new Operand(OperandKind.PreDecrement, Register: 7)));
+
+        var trap = new Instruction
+        {
+            Address = at,
+            Family = M68000.Family.Trap,
+            TrapVector = entry.Trap,
+            Operands = ImmutableArray<Operand>.Empty
+        };
+        EmitStep(outcome, env, ref at, trap);
+
+        var sp = new Operand(OperandKind.AddressRegister, Register: 7);
+        switch (entry.Cleanup)
+        {
+            case OsCleanupStyle.NoAdjust:
+                return;
+
+            case OsCleanupStyle.AddaW when total > 8:
+                EmitStep(outcome, env, ref at, Instr(M68000.Family.Adda, 1, at,
+                    new Operand(OperandKind.Immediate, Value: (uint)total, Size: 1), sp));
+                return;
+
+            case OsCleanupStyle.AddaL when total > 8:
+                EmitStep(outcome, env, ref at, Instr(M68000.Family.Adda, 2, at,
+                    new Operand(OperandKind.Immediate, Value: (uint)total, Size: 2), sp));
+                return;
+
+            case OsCleanupStyle.AddqW when total <= 8:
+                EmitStep(outcome, env, ref at, Instr(M68000.Family.Addq, 1, at,
+                    new Operand(OperandKind.Immediate, Value: (uint)total, Size: 1), sp));
+                return;
+
+            default:
+                if (total <= 8)
+                {
+                    EmitStep(outcome, env, ref at, Instr(M68000.Family.Addq, 2, at,
+                        new Operand(OperandKind.Immediate, Value: (uint)total, Size: 1), sp));
+                }
+                else
+                {
+                    EmitStep(outcome, env, ref at, Instr(M68000.Family.Lea, 2, at,
+                        new Operand(OperandKind.Displacement, Register: 7, Displacement: (short)total), sp));
+                }
+
+                return;
+        }
     }
 
     // =========================================================================================

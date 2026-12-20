@@ -666,17 +666,70 @@ public static class InstructionReader
             $"dc.w ${opcode.ToString("X4", CultureInfo.InvariantCulture)}");
     }
 
+    /// <summary>
+    /// Whether the previous instruction pushed the selector (or, in a packed call, a long whose high
+    /// word is the selector) onto the stack: the pushed-selector convention, so the word after a
+    /// trap #13/#14 is the next instruction, never an inline selector. A Pa/Pea, a Clr to -(sp) and
+    /// any move to -(sp) all mean the caller used the stack.
+    /// </summary>
     public static bool PushesWordSelector(Instruction? previous)
     {
-        if (previous is null || previous.Family is not (M68000.Family.Move or M68000.Family.Movea))
+        if (previous is null)
+        {
+            return false;
+        }
+
+        if (previous.Family == M68000.Family.Pea)
+        {
+            return true;
+        }
+
+        if (previous.Family == M68000.Family.Clr)
+        {
+            return previous.Operands.Length == 1 && previous.Operands[0].Kind == OperandKind.PreDecrement &&
+                   previous.Operands[0].Register == 7;
+        }
+
+        if (previous.Family is not (M68000.Family.Move or M68000.Family.Movea))
         {
             return false;
         }
 
         return previous.Operands.Length >= 2 &&
-               previous.Operands[0].Kind == OperandKind.Immediate &&
                previous.Operands[1].Kind == OperandKind.PreDecrement &&
                previous.Operands[1].Register == 7;
+    }
+
+    /// <summary>
+    /// The selector a pushed-selector call put on the stack, when it is statically known: the word
+    /// immediate (word push), the high word of a packed long push (Pea abs.l or Move.l #imm) or 0
+    /// for a cleared word. Null for a computed or register value (the annotator stays silent).
+    /// </summary>
+    public static int? PushedSelector(Instruction previous)
+    {
+        if (previous.Family == M68000.Family.Pea)
+        {
+            if (previous.Operands.Length == 1 && previous.Operands[0].Kind == OperandKind.AbsoluteLong)
+            {
+                return (int)((previous.Operands[0].Value >> 16) & 0xFFFF);
+            }
+
+            return null;
+        }
+
+        if (previous.Family == M68000.Family.Clr)
+        {
+            return 0;
+        }
+
+        if (previous.Operands.Length < 2 || previous.Operands[0].Kind != OperandKind.Immediate ||
+            previous.Operands[1].Kind != OperandKind.PreDecrement || previous.Operands[1].Register != 7)
+        {
+            return null;
+        }
+
+        uint value = previous.Operands[0].Value;
+        return previous.Size == 2 ? (int)((value >> 16) & 0xFFFF) : (int)(value & 0xFFFF);
     }
 
     static bool IsAddressKind(OperandKind kind) => kind is OperandKind.AbsoluteShort or OperandKind.AbsoluteLong

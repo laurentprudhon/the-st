@@ -26,7 +26,26 @@ public sealed record TrapRow(
     string Arguments = "",
     string Result = "",
     string Clobbers = "",
-    string Provenance = "");
+    string Provenance = "")
+{
+    /// <summary>
+    /// The pushed-selector stack arguments in declaration order (word 2, long/pointer 4), built by
+    /// the <c>Stack</c> helper from the same facts as <see cref="Arguments"/> — the structured
+    /// binding the sugar registry reads; empty for the block-based AES/VDI rows.
+    /// </summary>
+    public ImmutableArray<TrapArgument> StackArguments { get; init; } = ImmutableArray<TrapArgument>.Empty;
+}
+
+/// <summary>One structured stack argument of a pushed-selector TOS call: its name and width in bytes (2 word, 4 long).</summary>
+public sealed record TrapArgument(string Name, int Size);
+
+/// <summary>The human stack-layout text of a call and its structured argument list, from the one <c>Stack</c> helper.</summary>
+public sealed record TrapArguments(string Text, ImmutableArray<TrapArgument> Arguments)
+{
+    public static implicit operator TrapArguments(string text) => new(text, ImmutableArray<TrapArgument>.Empty);
+
+    public static implicit operator string(TrapArguments arguments) => arguments.Text;
+}
 
 /// <summary>The shared register convention of one trap family: where the selector lives, how arguments are passed, where the result lands, what is clobbered.</summary>
 public sealed record TrapConvention(
@@ -85,23 +104,25 @@ public static class TrapTable
     };
 
     /// <summary>The stack layout of a pushed-selector trap: selector at sp+0, arguments in declaration order after it.</summary>
-    static string Stack(params string[] arguments)
+    static TrapArguments Stack(params string[] arguments)
     {
         var text = new StringBuilder("sp+0: selector.w");
+        var structured = ImmutableArray.CreateBuilder<TrapArgument>();
         if (arguments.Length == 0)
         {
-            return text.Append(" (no arguments)").ToString();
+            return new TrapArguments(text.Append(" (no arguments)").ToString(), structured.ToImmutable());
         }
 
         int offset = 2;
         foreach (string argument in arguments)
         {
             int width = argument.EndsWith(".l", StringComparison.Ordinal) ? 4 : 2;
+            structured.Add(new TrapArgument(argument[..^2], width));
             text.Append(", sp+").Append(offset).Append(": ").Append(argument);
             offset += width;
         }
 
-        return text.ToString();
+        return new TrapArguments(text.ToString(), structured.ToImmutable());
     }
 
     static ImmutableArray<TrapConvention> BuildConventions()
@@ -139,16 +160,19 @@ public static class TrapTable
         var rows = ImmutableArray.CreateBuilder<TrapRow>();
 
         // ---- GEMDOS (trap #1): selector pushed as a word before the trap; arguments at sp+2.. ----
-        void Gemdos(int selector, string name, string notes, string signature, string arguments, string result, string provenance) =>
-            rows.Add(new TrapRow(1, selector, "GEMDOS", name, notes, signature, arguments, result, "d0, d1, a0, a1 (trap1 preserves d2/a2: util/miscasm.S _trap1); cc", provenance));
+        void Gemdos(int selector, string name, string notes, string signature, TrapArguments arguments, string result, string provenance) =>
+            rows.Add(new TrapRow(1, selector, "GEMDOS", name, notes, signature, arguments.Text, result, "d0, d1, a0, a1 (trap1 preserves d2/a2: util/miscasm.S _trap1); cc", provenance)
+                { StackArguments = arguments.Arguments });
 
         // ---- BIOS (trap #13): selector word at sp+0 (inline after the trap) ------------------------
-        void Bios(int selector, string name, string notes, string signature, string arguments, string result, string provenance) =>
-            rows.Add(new TrapRow(13, selector, "BIOS", name, notes, signature, arguments, result, "d0, d1, d2, a0, a1, a2, cc (include/biosbind.h inline asm clobbers)", provenance));
+        void Bios(int selector, string name, string notes, string signature, TrapArguments arguments, string result, string provenance) =>
+            rows.Add(new TrapRow(13, selector, "BIOS", name, notes, signature, arguments.Text, result, "d0, d1, d2, a0, a1, a2, cc (include/biosbind.h inline asm clobbers)", provenance)
+                { StackArguments = arguments.Arguments });
 
         // ---- XBIOS (trap #14): selectors are the DECIMAL numbers TOS references write --------------
-        void Xbios(int selector, string name, string notes, string signature, string arguments, string result, string provenance) =>
-            rows.Add(new TrapRow(14, selector, "XBIOS", name, notes, signature, arguments, result, "d0, d1, d2, a0, a1, a2, cc (include/xbiosbind.h inline asm clobbers)", provenance));
+        void Xbios(int selector, string name, string notes, string signature, TrapArguments arguments, string result, string provenance) =>
+            rows.Add(new TrapRow(14, selector, "XBIOS", name, notes, signature, arguments.Text, result, "d0, d1, d2, a0, a1, a2, cc (include/xbiosbind.h inline asm clobbers)", provenance)
+                { StackArguments = arguments.Arguments });
 
         // ---- AES (trap #2, d0.w=200/201): opcode in control[0] of the AESPB block ------------------
         void Aes(int selector, string name, string notes, string signature, string arguments, string result, string provenance) =>

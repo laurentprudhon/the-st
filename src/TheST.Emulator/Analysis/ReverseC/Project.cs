@@ -130,23 +130,43 @@ public sealed record Manifest(
 }
 
 /// <summary>One family's statement census: how many instructions the decompiler emitted, by tier.</summary>
-public sealed record FamilyCensus(M68000.Family Family, int Total, int Tier1, int Tier2);
+public sealed record FamilyCensus(M68000.Family Family, int Total, int Tier1, int Tier2, int Tier3 = 0);
+
+/// <summary>One sugar class in the census: how many tier-3 statements and how many instructions they cover.</summary>
+public sealed record SugarClassCensus(SugarClass Class, int Statements, int Instructions);
 
 /// <summary>The census over a decompiled sample: totals and the count of each tier per family.</summary>
 public sealed record Census(int Instructions, int Tier1, int Tier2, int Tier3, ImmutableArray<FamilyCensus> Families)
 {
     public static readonly Census Empty = new(0, 0, 0, 0, ImmutableArray<FamilyCensus>.Empty);
 
+    /// <summary>
+    /// The tier-3 sugar classes that were emitted (empty when the decompiler emitted no sugars):
+    /// the class, how many sugar statements it emitted and how many instructions they cover.
+    /// </summary>
+    public ImmutableArray<SugarClassCensus> SugarClasses { get; init; } = ImmutableArray<SugarClassCensus>.Empty;
+
     public void Write(JsonOut json, string name = "census")
     {
         json.BeginObject(name);
         json.Prop("instructions", Instructions).Prop("tier1", Tier1).Prop("tier2", Tier2).Prop("tier3", Tier3);
+        json.BeginArray("sugarClasses");
+        foreach (SugarClassCensus sugarClass in SugarClasses)
+        {
+            json.BeginObject();
+            json.Prop("class", sugarClass.Class.ToString())
+                .Prop("statements", sugarClass.Statements).Prop("instructions", sugarClass.Instructions);
+            json.EndObject();
+        }
+
+        json.EndArray();
         json.BeginArray("families");
         foreach (FamilyCensus family in Families)
         {
             json.BeginObject();
             json.Prop("family", family.Family.ToString())
-                .Prop("total", family.Total).Prop("tier1", family.Tier1).Prop("tier2", family.Tier2);
+                .Prop("total", family.Total).Prop("tier1", family.Tier1).Prop("tier2", family.Tier2)
+                .Prop("tier3", family.Tier3);
             json.EndObject();
         }
 
