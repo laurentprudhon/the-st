@@ -820,13 +820,15 @@ public static partial class Cli
         var seeds = new List<uint>();
         foreach (uint fixup in relocated.Fixups)
         {
-            if ((long)fixup + 4 > relocated.Bytes.Length)
+            long at = (long)fixup + PrgFile.HeaderLength;
+            if (at + 4 > relocated.Bytes.Length)
             {
                 continue;
             }
 
-            uint value = ((uint)relocated.Bytes[fixup] << 24) | ((uint)relocated.Bytes[fixup + 1] << 16) |
-                         ((uint)relocated.Bytes[fixup + 2] << 8) | relocated.Bytes[fixup + 3];
+            int index = (int)at;
+            uint value = ((uint)relocated.Bytes[index] << 24) | ((uint)relocated.Bytes[index + 1] << 16) |
+                         ((uint)relocated.Bytes[index + 2] << 8) | relocated.Bytes[index + 3];
             if (value >= codeStart && value + 2 <= codeEnd && ((value - loadBase) % 2) == 0)
             {
                 seeds.Add(value);

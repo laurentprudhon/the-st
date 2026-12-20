@@ -188,10 +188,12 @@ public static class Lowerer
         {
             if (value >= env.ImageStart && value < env.ImageEnd)
             {
-                uint stored = unchecked(value - env.LoadBase);
+                // The PRG stores target − textBase and the relocation offset counts from TEXT's start
+                // (GEMDOS's rule); env.ImageStart is the TEXT's own first address.
+                uint stored = unchecked(value - env.ImageStart);
                 words[wordIndex] = (ushort)(stored >> 16);
                 words[wordIndex + 1] = (ushort)(stored & 0xFFFF);
-                uint fileOffset = unchecked(instruction.Address - env.LoadBase + (uint)(wordIndex * 2));
+                uint fileOffset = unchecked(instruction.Address - env.ImageStart + (uint)(wordIndex * 2));
                 outcome.Relocations.Add((fileOffset, value));
             }
         }

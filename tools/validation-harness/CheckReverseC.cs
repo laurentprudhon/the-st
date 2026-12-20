@@ -34,8 +34,8 @@ internal static class ReverseCChecks
     const int DataSize = 20;
     const int SymbolSize = 28;
 
-    static readonly int[] ExpectedFixups = [66, 96, 114, 394, 408];
-    static readonly byte[] ExpectedRelocationStream = [0x00, 0x00, 0x00, 0x42, 0x1E, 0x12, 0x01, 0x1A, 0x0E, 0x00];
+    static readonly int[] ExpectedFixups = [38, 68, 86, 366, 380];
+    static readonly byte[] ExpectedRelocationStream = [0x00, 0x00, 0x00, 0x26, 0x1E, 0x12, 0x01, 0x1A, 0x0E, 0x00];
 
     static int _failures;
 
@@ -191,17 +191,17 @@ internal static class ReverseCChecks
                 "run2" => AddressOf(370),
                 _ => throw new InvalidOperationException("unknown fixture target")
             };
-            uint stored = unchecked(targetAddress - Base);
+            uint stored = unchecked(targetAddress - execStart);
             int at = wordIndex * 2;
             textBytes[at] = (byte)(stored >> 24);
             textBytes[at + 1] = (byte)(stored >> 16);
             textBytes[at + 2] = (byte)(stored >> 8);
             textBytes[at + 3] = (byte)stored;
-            producedFixups.Add(PrgFile.HeaderLength + at);
+            producedFixups.Add(at);
         }
 
-        // The DATA pointer at data offset 4 is the fifth fixup (file offset 28 + tsize + 4 = 408).
-        producedFixups.Add(PrgFile.HeaderLength + TextSize + 4);
+        // The DATA pointer at data offset 4 is the fifth fixup (text offset tsize + 4 = 380).
+        producedFixups.Add(TextSize + 4);
 
         if (!producedFixups.SequenceEqual(ExpectedFixups))
         {
@@ -211,7 +211,7 @@ internal static class ReverseCChecks
         // DATA: FFFF ABCD, a relocated pointer to the leaf, eight raw bytes, a plain constant.
         var data = new List<byte>();
         data.AddRange([0xFF, 0xFF, 0xAB, 0xCD]);
-        data.AddRange([0x00, 0x00, 0x00, 0x8C]); // 0x0001008C - base
+        data.AddRange([0x00, 0x00, 0x00, 0x70]); // 0x0001008C - textBase
         data.AddRange([0x11, 0x22, 0x33, 0x44, 0x55, 0x66, 0x77, 0x88]);
         data.AddRange([0xDE, 0xAD, 0xBE, 0xEF]);
         if (data.Count != DataSize)

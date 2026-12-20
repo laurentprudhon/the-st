@@ -85,6 +85,11 @@ public static class Decompiler
             }
         }
 
+        // ---- relocated pointers: a pointer's value is a code address only when a bounded trial decode
+        // from it ends at a terminator; otherwise the address holds data, and a run that falls into it
+        // ends there (the study's "trial decodes of code pointers read from the data") ----------------
+        HashSet<uint> dataTargets = DataPointerTargets(prg, relocated, execStart, image);
+
         // ---- runs: maximal contiguous sequences of decoded instructions ----------------------
         var runs = new List<List<Instruction>>();
         foreach (Instruction instruction in instructions)
@@ -97,6 +102,23 @@ public static class Decompiler
             {
                 runs.Add([instruction]);
             }
+        }
+
+        foreach (List<Instruction> run in runs)
+        {
+            int cut = run.FindIndex(instruction => dataTargets.Contains(instruction.Address));
+            if (cut >= 0)
+            {
+                run.RemoveRange(cut, run.Count - cut);
+            }
+        }
+
+        runs.RemoveAll(run => run.Count == 0);
+        instructions = runs.SelectMany(run => run).ToArray();
+        instructionByAddress.Clear();
+        foreach (Instruction instruction in instructions)
+        {
+            instructionByAddress[instruction.Address] = instruction;
         }
 
         // ---- names --------------------------------------------------------------------------
@@ -140,7 +162,8 @@ public static class Decompiler
         var fixupAddresses = new HashSet<uint>();
         foreach (uint fixup in prg.Fixups)
         {
-            fixupAddresses.Add(unchecked(loadBase + fixup));
+            // Relocation offsets count from the start of TEXT (GEMDOS's rule).
+            fixupAddresses.Add(unchecked(execStart + fixup));
         }
 
         var dataDecls = new List<(uint Address, string Text, int Length)>();
@@ -268,6 +291,78 @@ public static class Decompiler
             Statements = statementsText.ToString(),
             Census = census
         };
+    }
+
+    /// <summary>
+    /// The addresses a relocated pointer's value names that do not trial-decode to a terminator: a
+    /// pointer into the image is a code address only if a bounded decode from it reaches <c>rts</c>,
+    /// <c>rte</c>, <c>rtr</c>, <c>jmp</c> or <c>bra</c> with every word canonical; anything else — a
+    /// string, a table, a zero word — is data, and the straight-line walk stops where it reaches it.
+    /// </summary>
+    static HashSet<uint> DataPointerTargets(PrgFile prg, PrgRelocatedImage relocated, uint execStart, byte[] image)
+    {
+        var targets = new HashSet<uint>();
+        uint execEnd = unchecked(execStart + (uint)image.Length);
+        foreach (uint fixup in prg.Fixups)
+        {
+            long at = (long)fixup + PrgFile.HeaderLength;
+            if (at + 4 > relocated.Bytes.Length)
+            {
+                continue;
+            }
+
+            int index = (int)at;
+            uint value = ((uint)relocated.Bytes[index] << 24) | ((uint)relocated.Bytes[index + 1] << 16) |
+                         ((uint)relocated.Bytes[index + 2] << 8) | relocated.Bytes[index + 3];
+            if (value < execStart || value >= execEnd)
+            {
+                continue;
+            }
+
+            if (!TrialDecodesToTerminator(image, execStart, value))
+            {
+                targets.Add(value);
+            }
+        }
+
+        return targets;
+    }
+
+    /// <summary>A bounded linear trial decode from <paramref name="start"/>: code only if it ends at a terminator.</summary>
+    static bool TrialDecodesToTerminator(byte[] image, uint baseAddress, uint start)
+    {
+        uint end = unchecked(baseAddress + (uint)image.Length);
+        uint address = start;
+        Instruction? previous = null;
+        for (int step = 0; step < 1024; step++)
+        {
+            Instruction? instruction = InstructionReader.Read(image, baseAddress, address, previous);
+            if (instruction is null || instruction.Family == M68000.Family.Illegal ||
+                !InstructionReader.EncodesExactly(instruction, image, baseAddress))
+            {
+                return false;
+            }
+
+            switch (instruction.Family)
+            {
+                case M68000.Family.Rts:
+                case M68000.Family.Rte:
+                case M68000.Family.Rtr:
+                case M68000.Family.Jmp:
+                case M68000.Family.Bra:
+                    return true;
+            }
+
+            previous = instruction;
+            if (instruction.EndAddress <= address || instruction.EndAddress >= end)
+            {
+                return false;
+            }
+
+            address = instruction.EndAddress;
+        }
+
+        return false;
     }
 
     static string RenderByteArray(string name, uint address, byte[] image, int start, int length)
