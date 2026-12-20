@@ -31,9 +31,10 @@ public sealed class CompileResult
 /// The compiler: C → bytes in two passes. Layout binds every declaration, function entry and label to
 /// its address (statements are laid out sequentially from their function's <c>@</c> address; every
 /// byte of TEXT and DATA must be covered once); lowering turns each statement into its instruction
-/// bytes through S3's encoder and derives the relocation stream from the absolute references that
-/// name an address inside the loaded image, ordered by position. The header fields and load base come
-/// from the manifest and are copied into the rebuilt PRG. No optimisation in either direction.
+/// bytes through S3's encoder and relocates every longword at a slot of the manifest's relocation
+/// set (the original PRG's offsets from TEXT's start), ordered by position. The header fields and
+/// load base come from the manifest and are copied into the rebuilt PRG. No optimisation in either
+/// direction.
 /// </summary>
 public static class Compiler
 {

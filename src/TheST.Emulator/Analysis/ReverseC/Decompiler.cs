@@ -332,8 +332,8 @@ public static class Decompiler
         // ---- declarations text ------------------------------------------------------------------
         var declarationsText = new StringBuilder();
         declarationsText.Append(MachineObjects.Header());
-        declarationsText.Append("// placed data — every byte of TEXT and DATA the code does not cover; a relocated longword is a u32\n");
-        declarationsText.Append("// whose value names an address inside the loaded image.\n");
+        declarationsText.Append("// placed data — every byte of TEXT and DATA the code does not cover; a relocated longword (an\n");
+        declarationsText.Append("// original relocation slot) is a u32 whose value is the address the code runs with.\n");
         foreach ((uint _, string text, int _) in dataDecls)
         {
             declarationsText.Append(text);

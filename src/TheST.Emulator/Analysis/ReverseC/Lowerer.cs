@@ -190,7 +190,7 @@ public static class Lowerer
     };
 
     // =========================================================================================
-    // emission (through the S3 encoder; relocation candidates from absolute references)
+    // emission (through the S3 encoder; the manifest's relocation slots are the relocated longwords)
     // =========================================================================================
 
     static void Emit(LowerOutcome outcome, Instruction instruction, LowerEnv env)

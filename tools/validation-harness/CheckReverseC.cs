@@ -463,7 +463,7 @@ internal static class ReverseCChecks
             ("a1 = *(u32*)a0;", "movea.l (a0),a1 -> operator"),
             ("*(u16*)a0 = a1;", "move.w a1,(a0) -> operator"),
             ("d0l = 0x12345678;", "move.l #$12345678,d0 -> operator"),
-            ("d0l = 0x0001001C;", "move.l #entry,d0 -> operator, the relocation derived from the value"),
+            ("d0l = 0x0001001C;", "move.l #entry,d0 -> operator, the long sits at an original relocation slot"),
             ("*(u8*)abs_l(0xFFFF8800) = d0b;", "move.b d0,$FFFF8800 -> operator with an explicit abs.l"),
             ("btst(3, d0l);", "btst #3,d0 -> intrinsic"),
             ("btst(d1l, *(u8*)a0);", "btst d1,(a0) -> intrinsic"),
