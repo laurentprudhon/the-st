@@ -326,7 +326,7 @@ The fourteen new channel homes (0x47 `CPU registers`, 0x48 `CPU prefetch`, 0x49 
 `IKBD input`, 0x50 `FDC transfer`, 0x51 `disk DMA`, 0x52 `IKBD buffers`, 0x53 `SCU registers`, 0x54
 `drive state`) are registered in `Channels.cs`; registering a channel appends no record, so the boot pair
 stays unmoved. Writing anchors into them is the finding's follow-up (a folded record would move both
-folds and is the owner's bless, not this ticket's).
+folds and is the owner's bless, not this ticket's); Sound's two homes are `#451`.
 
 ### 3.3 Memory keeps one previous value
 
@@ -600,8 +600,9 @@ from the view rather than from a search over the file:
 - **PNG writer**: ours, over `System.IO.Compression` (the shared framework's DEFLATE — no package), the
   metadata block holding the first word and the palette so `binary → PNG → binary` returns the identical
   bytes.
-- **Sound**: the YM2149 register-write capture per frame from the Sound chip's own records, the SNDH
-  wrap of an unmodified driver, the STE DMA path.
+- **Sound**: the YM2149 register-write capture per frame read from the shared bus wire (the
+  design's `Channels.PsgRegisters`/`PsgEnvelope` have no writer until `#451`), the SNDH wrap of an
+  unmodified driver, the STE DMA path (`#450`, filed 2026-12-20 as the residue S5 did not take).
 - **Inputs**: the ACIA receive ledger with the reading PC; deterministic injection of a make/break pair
   through the host's existing input path; each state change attributed to the handler that read it —
   the per-screen input map.
