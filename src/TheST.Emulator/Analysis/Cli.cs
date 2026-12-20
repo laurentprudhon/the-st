@@ -22,7 +22,7 @@ public static partial class Cli
 
         if (args.Length == 0)
         {
-            return Error(stdout, "no verb given; expected survey, files, extract, prg, disasm, cfg, decompile, compile, assets, keys, run, session or init", "args");
+            return Error(stdout, "no verb given; expected survey, files, extract, prg, disasm, cfg, decompile, compile, assets, keys, run, session, init or library", "args");
         }
 
         string verb = args[0];
@@ -59,6 +59,7 @@ public static partial class Cli
                 "run" => RunVerb(arguments),
                 "session" => SessionVerb(arguments),
                 "init" => InitVerb(arguments),
+                "library" => LibraryVerb(arguments),
                 _ => throw new ArgumentException($"unknown verb '{verb}'")
             };
 
@@ -716,6 +717,173 @@ public static partial class Cli
         json.EndObject();
         return json;
     }
+
+    // =========================================================================================
+    // library (#442 S7): the Atari ST standard library — TOS calls, chip registers, vectors
+    // =========================================================================================
+
+    static JsonOut LibraryVerb(List<string> arguments)
+    {
+        string section = "calls";
+        string? family = null;
+        int index = 0;
+        if (index < arguments.Count && !arguments[index].StartsWith("--", StringComparison.Ordinal))
+        {
+            section = arguments[index++].ToLowerInvariant();
+        }
+
+        while (index < arguments.Count)
+        {
+            if (arguments[index] == "--family" && index + 1 < arguments.Count)
+            {
+                family = arguments[++index];
+            }
+            else
+            {
+                throw new ArgumentException($"unknown option '{arguments[index]}'; library [calls|registers|vectors] [--family <F>]");
+            }
+
+            index++;
+        }
+
+        if (section is not ("calls" or "registers" or "vectors"))
+        {
+            throw new ArgumentException($"unknown library section '{section}'; expected calls, registers or vectors");
+        }
+
+        var json = new JsonOut();
+        json.BeginObject();
+        json.Prop("ok", true).Prop("verb", "library").Prop("section", section);
+        if (family is not null)
+        {
+            json.Prop("family", family);
+        }
+        else
+        {
+            json.PropNull("family");
+        }
+
+        if (section == "calls")
+        {
+            var selected = new List<TrapRow>();
+            foreach (TrapRow row in TrapTable.Rows)
+            {
+                if (family is null || string.Equals(row.Family, family, StringComparison.OrdinalIgnoreCase))
+                {
+                    selected.Add(row);
+                }
+            }
+
+            json.Prop("count", selected.Count);
+            json.BeginArray("rows");
+            foreach (TrapRow row in selected)
+            {
+                json.BeginObject();
+                json.Prop("trap", row.Trap).Prop("family", row.Family).Prop("selector", row.Selector)
+                    .Prop("selectorText", row.Trap == 14
+                        ? row.Selector.ToString(CultureInfo.InvariantCulture)
+                        : "0x" + row.Selector.ToString("X2", CultureInfo.InvariantCulture))
+                    .Prop("name", row.Name).Prop("notes", row.Notes)
+                    .Prop("signature", row.Signature).Prop("arguments", row.Arguments)
+                    .Prop("result", row.Result).Prop("clobbers", row.Clobbers)
+                    .Prop("provenance", row.Provenance);
+                json.EndObject();
+            }
+
+            json.EndArray();
+            json.BeginArray("conventions");
+            foreach (TrapConvention convention in TrapTable.Conventions)
+            {
+                json.BeginObject();
+                json.Prop("trap", convention.Trap).Prop("family", convention.Family)
+                    .Prop("selector", convention.Selector).Prop("arguments", convention.Arguments)
+                    .Prop("result", convention.Result).Prop("clobbers", convention.Clobbers)
+                    .Prop("provenance", convention.Provenance);
+                json.EndObject();
+            }
+
+            json.EndArray();
+        }
+        else if (section == "registers")
+        {
+            var selected = new List<HardwareRegisterRow>();
+            foreach (HardwareRegisterRow row in HardwareRegisters.Rows)
+            {
+                if (family is null || string.Equals(row.Family, family, StringComparison.OrdinalIgnoreCase))
+                {
+                    selected.Add(row);
+                }
+            }
+
+            json.Prop("count", selected.Count);
+            json.BeginArray("rows");
+            foreach (HardwareRegisterRow row in selected)
+            {
+                json.BeginObject();
+                json.Prop("start", Addr(row.Start)).Prop("end", Addr(row.End))
+                    .Prop("name", row.Name).Prop("family", row.Family).Prop("widthBits", row.WidthBits)
+                    .Prop("direction", row.Direction).Prop("fields", row.Fields)
+                    .Prop("source", row.Source).Prop("reset", row.Reset)
+                    .Prop("notes", row.Notes).Prop("provenance", row.Provenance);
+                json.EndObject();
+            }
+
+            json.EndArray();
+            json.BeginArray("psgRegisters");
+            foreach (PsgRegisterRow row in HardwareRegisters.PsgRegisters)
+            {
+                json.BeginObject();
+                json.Prop("index", row.Index).Prop("name", row.Name).Prop("fields", row.Fields);
+                json.EndObject();
+            }
+
+            json.EndArray();
+            json.BeginArray("mfpSources");
+            foreach (MfpSourceRow row in HardwareRegisters.MfpSources)
+            {
+                json.BeginObject();
+                json.Prop("source", row.Source).Prop("register", row.Register).Prop("bit", row.Bit)
+                    .Prop("name", row.Name).Prop("line", row.Line).Prop("producer", row.Producer)
+                    .Prop("enable", row.Enable).Prop("ack", row.Ack).Prop("vector", row.Vector)
+                    .Prop("vectorSlot", Addr(row.VectorSlot));
+                json.EndObject();
+            }
+
+            json.EndArray();
+        }
+        else
+        {
+            var selected = new List<LowMemoryRow>();
+            foreach (LowMemoryRow row in LowMemoryMap.Rows)
+            {
+                if (family is null || string.Equals(row.Family, family, StringComparison.OrdinalIgnoreCase))
+                {
+                    selected.Add(row);
+                }
+            }
+
+            json.Prop("count", selected.Count);
+            json.BeginArray("rows");
+            foreach (LowMemoryRow row in selected)
+            {
+                json.BeginObject();
+                json.Prop("address", Addr(row.Address)).Prop("name", row.Name).Prop("isVector", row.IsVector)
+                    .Prop("family", row.Family).Prop("notes", row.Notes)
+                    .Prop("source", row.Source).Prop("enable", row.Enable)
+                    .Prop("ack", row.Ack).Prop("handler", row.Handler)
+                    .Prop("provenance", row.Provenance);
+                json.EndObject();
+            }
+
+            json.EndArray();
+            json.Prop("handlerConvention", LowMemoryMap.HandlerConvention);
+        }
+
+        json.EndObject();
+        return json;
+    }
+
+    static string Addr(uint value) => value.ToString("X6", CultureInfo.InvariantCulture);
 
     static void WriteAnnotations(JsonOut json, ImmutableArray<ListingAnnotation> annotations)
     {
