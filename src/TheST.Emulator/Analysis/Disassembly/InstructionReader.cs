@@ -132,15 +132,19 @@ public static class InstructionReader
 
             case M68000.Family.Movem:
             {
-                bool toRegs = (opcode & 0x0800) != 0;
+                // MOVEM's direction bit is bit 10 (0100 1D00 1S MMM RRR): D=1 is memory → registers.
+                bool toRegs = (opcode & 0x0400) != 0;
                 bool longSize = (opcode & 0x0040) != 0;
                 int movemSize = longSize ? 2 : 1;
                 string suffix = longSize ? ".l" : ".w";
-                ushort mask = reader.NextWord();
+                ushort rawMask = reader.NextWord();
                 int mode = (opcode >> 3) & 7;
                 int reg = opcode & 7;
                 Operand ea = ReadEa(reader, mode, reg, movemSize);
-                string list = MovemList(mask, toRegs);
+                // Logical mask (bit = the register) except the pre-decrement destination, whose stored
+                // list is reversed (bit 0 is A7 and the bits run the other way).
+                ushort mask = mode == 4 && !toRegs ? ReverseMask(rawMask) : rawMask;
+                string list = MovemList(mask);
                 string text = toRegs ? $"movem{suffix} {FormatOperand(ea)},{list}" : $"movem{suffix} {list},{FormatOperand(ea)}";
                 return Make(ImmutableArray.Create(ea), text, mask: mask, useSize: movemSize, movemToRegs: toRegs);
             }
@@ -298,6 +302,30 @@ public static class InstructionReader
                 }
             }
 
+            case M68000.Family.Adda:
+            case M68000.Family.Suba:
+            case M68000.Family.Cmpa:
+            {
+                string name = family.ToString().ToLowerInvariant();
+                int mode = (opcode >> 3) & 7;
+                int reg = opcode & 7;
+                int dn = (opcode >> 9) & 7;
+                Operand source = ReadEa(reader, mode, reg, size);
+                var destination = new Operand(OperandKind.AddressRegister, Register: dn);
+                return Make(ImmutableArray.Create(source, destination),
+                    $"{name}{SizeToken(size)} {FormatOperand(source)},{RegisterA(dn)}", useSize: size);
+            }
+
+            case M68000.Family.Cmpm:
+            {
+                int rx = (opcode >> 9) & 7;
+                int ry = opcode & 7;
+                var source = new Operand(OperandKind.PostIncrement, Register: ry);
+                var destination = new Operand(OperandKind.PostIncrement, Register: rx);
+                return Make(ImmutableArray.Create(source, destination),
+                    $"cmpm{SizeToken(size)} {FormatOperand(source)},{FormatOperand(destination)}", useSize: size);
+            }
+
             case M68000.Family.Addq:
             case M68000.Family.Subq:
             {
@@ -309,9 +337,11 @@ public static class InstructionReader
                 var immediate = new Operand(OperandKind.Immediate, Value: (uint)value, Size: 1);
                 if (mode == 1)
                 {
+                    // An addq/subq to an address register keeps the decoded size: the decoder answers
+                    // both the word (01) and the long (10) fields for it, so neither is rewritten here.
                     var destination = new Operand(OperandKind.AddressRegister, Register: reg);
                     return Make(ImmutableArray.Create(immediate, destination),
-                        $"{name}.l #{value},{RegisterA(reg)}", useSize: 2);
+                        $"{name}{SizeToken(size)} #{value},{RegisterA(reg)}", useSize: size);
                 }
 
                 Operand ea = ReadEa(reader, mode, reg, size);
@@ -687,15 +717,16 @@ public static class InstructionReader
 
                     case 2:
                     {
+                        // The PC a displacement is relative to is the address of its own extension word.
+                        uint extAddress = reader.NextWordAddress;
                         short displacement = (short)reader.NextWord();
-                        uint extAddress = reader.Address + 2;
                         return new Operand(OperandKind.PcDisplacement, Displacement: displacement,
                             EffectiveAddress: unchecked((uint)(extAddress + displacement)));
                     }
 
                     case 3:
                     {
-                        uint extAddress = reader.Address + 2;
+                        uint extAddress = reader.NextWordAddress;
                         ushort ext = reader.NextWord();
                         short displacement = (sbyte)(ext & 0xFF);
                         return new Operand(OperandKind.PcIndexed, Displacement: displacement,
@@ -771,25 +802,32 @@ public static class InstructionReader
 
     static string SizeToken(int size) => size switch { 0 => ".b", 1 => ".w", 2 => ".l", _ => ".b" };
 
-    static string MovemList(ushort mask, bool toRegs)
+    /// <summary>The pre-decrement list is stored reversed: bit 0 is A7 and the bits run the other way.</summary>
+    internal static ushort ReverseMask(ushort mask)
+    {
+        ushort reversed = 0;
+        for (int bit = 0; bit < 16; bit++)
+        {
+            if ((mask & (1 << bit)) != 0)
+            {
+                reversed |= (ushort)(1 << (15 - bit));
+            }
+        }
+
+        return reversed;
+    }
+
+    static string MovemList(ushort mask)
     {
         var names = new List<string>();
         for (int bit = 0; bit < 16; bit++)
         {
-            int index = 15 - bit;
             if ((mask & (1 << bit)) == 0)
             {
                 continue;
             }
 
-            if (toRegs)
-            {
-                names.Add(index >= 8 ? $"a{index - 8}" : $"d{index}");
-            }
-            else
-            {
-                names.Add(index < 8 ? $"d{index}" : $"a{index - 8}");
-            }
+            names.Add(bit < 8 ? $"d{bit}" : bit == 15 ? "a7" : $"a{bit - 8}");
         }
 
         return string.Join("/", names);
@@ -811,6 +849,10 @@ public static class InstructionReader
         }
 
         public uint Address => _address;
+
+        /// <summary>The address of the next extension word the reader will consume (the PC-relative base).</summary>
+        public uint NextWordAddress => unchecked(_address + (uint)(_wordIndex * 2));
+
         public List<ushort> Words { get; }
         public bool Overflow { get; private set; }
 
