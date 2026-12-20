@@ -12,7 +12,6 @@ public sealed class LowerEnv
     public uint Address { get; set; }
     public uint LoadBase { get; set; }
     public uint ImageStart { get; set; }
-    public uint ImageEnd { get; set; }
 
     /// <summary>
     /// The original PRG's relocation offsets (counted from TEXT's start, GEMDOS's rule): the longword
@@ -35,7 +34,6 @@ public sealed class LowerEnv
         Address = Address,
         LoadBase = LoadBase,
         ImageStart = ImageStart,
-        ImageEnd = ImageEnd,
         RelocationSlots = new HashSet<uint>(RelocationSlots),
         File = File,
         Line = Line,
