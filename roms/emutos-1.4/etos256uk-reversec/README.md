@@ -7,8 +7,8 @@ copy embedded in `TheST.Emulator` for the debugger's `debug-emutos` projection).
 
 | file | what it is | bytes |
 |---|---|---:|
-| `project.json` | the project document (manifest + declarations + statements + census), sha256 `e1edc860416352b83eb56cbe1a422cca387ff7e0769996c1e1d27adc582f34df` | 4 382 576 |
-| `project.json.gz` | deterministic gzip of `project.json` (mtime 0), sha256 `6ca88d1a6d6573cf410c59e501baaac4d8457b288670b850ee80d8fc2cbd607a`, embedded as `TheST.Emulator.emutos-1.4-reversec.json.gz` | 867 992 |
+| `project.json` | the project document (manifest + declarations + statements + census), sha256 `2917bb8772ce0123fddd0a471e18eb57c8bf30362534273b8e1c2f2c9e93cf34` | 4 382 721 |
+| `project.json.gz` | deterministic gzip of `project.json` (mtime 0), sha256 `4f363ae35f2b883b355e152b8f4838beaaaa5a80d4887ff35bcf1eeee8bfec63`, embedded as `TheST.Emulator.emutos-1.4-reversec.json.gz` | 868 038 |
 | `LICENSE.txt` | EmuTOS's own GPL-2 text, verbatim (`roms/emutos-1.4/LICENSE.txt`) | 17 987 |
 | `verify` | one command: `analysis-cli compile --verify project.json` | 285 |
 
@@ -28,9 +28,9 @@ copy embedded in `TheST.Emulator` for the debugger's `debug-emutos` projection).
   function entry or data piece; names that are not C identifiers (object-name markers such as
   `startup.o`) are skipped, and the start-up stub's installed handlers (`0xE00074`, `0xE00088`) are
   recovered from its `move.l #handler,vector` instructions although no symbol names them.
-- Census: 54 528 instructions (tier 1 25 696, tier 2 28 359, tier 3 473: 87 OS-call sugars over
-  428 instructions and 45 machine idioms over 45) in 54 187 statements and 1 287 recovered function
-  entries; data 84 198 bytes (the complement of the 177 946 code bytes); 82 934 CFG bytes unknown
+- Census: 54 528 instructions (tier 1 25 690, tier 2 28 353, tier 3 485: 90 OS-call sugars over
+  440 instructions — the three GEMDOS Super sites now sugars — and 45 machine idioms over 45) in
+  54 178 statements and 1 287 recovered function entries; data 84 198 bytes (the complement of the 177 946 code bytes); 82 934 CFG bytes unknown
   (neither decoded code nor referenced data), listed with address and reason by
   `analysis-cli cfg roms/emutos-1.4/etos256uk.img --base 0x00e00000 --symbols
   roms/emutos-1.4/etos256uk.sym` (439 ranges; the stub's `movec` at `0xE00070` is not a 68000

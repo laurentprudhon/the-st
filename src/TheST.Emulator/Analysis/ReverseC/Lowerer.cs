@@ -1312,6 +1312,8 @@ public static class Lowerer
         switch (entry.Idiom)
         {
             case SugarIdiom.PushSelectorTrap:
+            case SugarIdiom.PackedSelectorPea:
+            case SugarIdiom.PackedArgumentsPea:
                 LowerOsCall(entry, args, env, outcome);
                 return;
 
@@ -1464,6 +1466,20 @@ public static class Lowerer
             new Operand(OperandKind.PreDecrement, Register: 7)));
     }
 
+    static void EmitPackedPea(SugarEntry entry, int high, int low, LowerEnv env, LowerOutcome outcome, ref uint at)
+    {
+        // PEA abs.l pushes the long: its high word lands at sp+0, its low word at sp+2.
+        uint packed = unchecked(((uint)(high & 0xFFFF) << 16) | (uint)(low & 0xFFFF));
+        var operand = new Operand(OperandKind.AbsoluteLong, Value: packed, EffectiveAddress: packed & 0x00FF_FFFF);
+        EmitStep(outcome, env, ref at, Instr(M68000.Family.Pea, 2, at, operand));
+    }
+
+    static int PackedWord(SugarEntry entry, RExpr arg, int index, LowerEnv env)
+    {
+        int value = SugarConst(arg, 0, 0xFFFF, entry.Name, $"packed word argument {entry.Args[index].Name}", env);
+        return value & 0xFFFF;
+    }
+
     static void LowerOsCall(SugarEntry entry, ImmutableArray<RExpr> args, LowerEnv env, LowerOutcome outcome)
     {
         uint at = env.Address;
@@ -1476,15 +1492,59 @@ public static class Lowerer
         // The caller pushes arguments right-to-left, then the selector word last (EmuTOS bindings:
         // include/bdosbind.h trap1, biosbind.h/xbiosbind.h move.w %op,-(sp)). The argument's own
         // expression pins the push instruction: move.{w,l}, pea(address) or clr().
-        for (int i = entry.Args.Length - 1; i >= 0; i--)
+        // The packed-Pea BIOS/XBIOS forms share one Pea long between two word slots:
+        //   PackedSelectorPea:  pea((selector << 16) | arg0) — remaining arguments pushed before it,
+        //                       no separate selector push (the Pea supplies the selector word).
+        //   PackedArgumentsPea: pea((arg0 << 16) | arg1) — remaining arguments before it, then the
+        //                       normal move.w #selector,-(sp).
+        int firstNormalArgument; // arguments [firstNormalArgument .. n-1] use EmitOsPush
+        bool selectorPush;
+        switch (entry.Idiom)
+        {
+            case SugarIdiom.PackedSelectorPea:
+                firstNormalArgument = 1;
+                selectorPush = false;
+                break;
+            case SugarIdiom.PackedArgumentsPea:
+                firstNormalArgument = 2;
+                selectorPush = true;
+                break;
+            default:
+                firstNormalArgument = 0;
+                selectorPush = true;
+                break;
+        }
+
+        for (int i = entry.Args.Length - 1; i >= firstNormalArgument; i--)
         {
             int sizeCode = entry.Args[i].Size == 4 ? 2 : 1;
             EmitOsPush(entry, args[i], sizeCode, env, outcome, ref at);
         }
 
-        EmitStep(outcome, env, ref at, Instr(M68000.Family.Move, 1, at,
-            new Operand(OperandKind.Immediate, Value: (uint)(entry.Selector & 0xFFFF), Size: 1),
-            new Operand(OperandKind.PreDecrement, Register: 7)));
+        switch (entry.Idiom)
+        {
+            case SugarIdiom.PackedSelectorPea:
+            {
+                int word0 = PackedWord(entry, args[0], 0, env);
+                EmitPackedPea(entry, entry.Selector, word0, env, outcome, ref at);
+                break;
+            }
+
+            case SugarIdiom.PackedArgumentsPea:
+            {
+                int word0 = PackedWord(entry, args[0], 0, env);
+                int word1 = PackedWord(entry, args[1], 1, env);
+                EmitPackedPea(entry, word0, word1, env, outcome, ref at);
+                break;
+            }
+        }
+
+        if (selectorPush)
+        {
+            EmitStep(outcome, env, ref at, Instr(M68000.Family.Move, 1, at,
+                new Operand(OperandKind.Immediate, Value: (uint)(entry.Selector & 0xFFFF), Size: 1),
+                new Operand(OperandKind.PreDecrement, Register: 7)));
+        }
 
         var trap = new Instruction
         {

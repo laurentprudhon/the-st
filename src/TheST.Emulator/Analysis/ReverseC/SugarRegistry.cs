@@ -59,6 +59,20 @@ public enum SugarIdiom
     /// </summary>
     PushSelectorTrap,
 
+    /// <summary>
+    /// Packed-Pea form of a pushed-selector call: the first word argument and the selector share one
+    /// <c>pea $((selector &lt;&lt; 16) | arg0)</c> long (selector high, argument low); any further arguments
+    /// are pushed right-to-left before it, then <c>trap #n</c>, stack adjust. No separate selector push.
+    /// </summary>
+    PackedSelectorPea,
+
+    /// <summary>
+    /// Packed-Pea form of a pushed-selector call: the first two word arguments share one
+    /// <c>pea $((arg0 &lt;&lt; 16) | arg1)</c> long (arg0 high, arg1 low); any further arguments are pushed
+    /// right-to-left before it, then <c>move.w #selector,-(sp)</c>, <c>trap #n</c>, stack adjust.
+    /// </summary>
+    PackedArgumentsPea,
+
     /// <summary><c>move.b #reg,address</c> — the YM2149 register select.</summary>
     PsgSelect,
 
@@ -154,6 +168,8 @@ public static class SugarRegistry
 
     static readonly Dictionary<string, ImmutableArray<SugarEntry>> OsVariants = BuildOsVariants();
 
+    static readonly Dictionary<string, ImmutableArray<SugarEntry>> PackedVariants = BuildPackedVariants();
+
     public static int Count => Entries.Length;
 
     public static bool TryFind(string name, out SugarEntry entry) => ByName.TryGetValue(name, out entry!);
@@ -166,6 +182,19 @@ public static class SugarRegistry
     /// <summary>The five fixed-lowering variants of a pushed-selector trap row, keyed by its base sugar name.</summary>
     public static ImmutableArray<SugarEntry> OsCallVariants(string baseName) =>
         OsVariants.TryGetValue(baseName, out ImmutableArray<SugarEntry> variants) ? variants : ImmutableArray<SugarEntry>.Empty;
+
+    /// <summary>The packed-Pea variants of a pushed-selector trap row (BIOS/XBIOS), keyed by its base sugar name.</summary>
+    public static ImmutableArray<SugarEntry> PackedOsCallVariants(string baseName) =>
+        PackedVariants.TryGetValue(baseName, out ImmutableArray<SugarEntry> variants) ? variants : ImmutableArray<SugarEntry>.Empty;
+
+    /// <summary>True when a BIOS/XBIOS row's first argument is a word and the packed selector+arg0 Pea form exists.</summary>
+    public static bool HasPackedSelectorVariant(TrapRow row) =>
+        row.Trap is 13 or 14 && row.StackArguments.Length >= 1 && row.StackArguments[0].Size == 2;
+
+    /// <summary>True when a BIOS/XBIOS row's first two arguments are words and the packed arg0+arg1 Pea form exists.</summary>
+    public static bool HasPackedArgumentsVariant(TrapRow row) =>
+        row.Trap is 13 or 14 && row.StackArguments.Length >= 2 &&
+        row.StackArguments[0].Size == 2 && row.StackArguments[1].Size == 2;
 
     /// <summary>The base name of a pushed-selector trap row's sugar (family_row), without a clean-up suffix.</summary>
     public static string OsCallName(TrapRow row) => row.Family.ToLowerInvariant() + "_" + row.Name.ToLowerInvariant();
@@ -184,6 +213,43 @@ public static class SugarRegistry
             map[baseName] = CleanupStyles
                 .Select(style => ByName[baseName + CleanupSuffix(style)])
                 .ToImmutableArray();
+        }
+
+        return map;
+    }
+
+    static Dictionary<string, ImmutableArray<SugarEntry>> BuildPackedVariants()
+    {
+        var map = new Dictionary<string, ImmutableArray<SugarEntry>>(StringComparer.Ordinal);
+        foreach (TrapRow row in TrapTable.Rows)
+        {
+            if (row.Trap is not (13 or 14))
+            {
+                continue;
+            }
+
+            string baseName = OsCallName(row);
+            var variants = new List<SugarEntry>();
+            if (HasPackedSelectorVariant(row))
+            {
+                foreach (OsCleanupStyle style in CleanupStyles)
+                {
+                    variants.Add(ByName[baseName + "_selpack" + CleanupSuffix(style)]);
+                }
+            }
+
+            if (HasPackedArgumentsVariant(row))
+            {
+                foreach (OsCleanupStyle style in CleanupStyles)
+                {
+                    variants.Add(ByName[baseName + "_pack" + CleanupSuffix(style)]);
+                }
+            }
+
+            if (variants.Count > 0)
+            {
+                map[baseName] = variants.ToImmutableArray();
+            }
         }
 
         return map;
@@ -298,6 +364,71 @@ public static class SugarRegistry
                     Selector = row.Selector,
                     Cleanup = style
                 });
+            }
+
+            // ---- packed-Pea BIOS/XBIOS call forms: one Pea long carries two word slots -------------
+            // (1) selector + arg0: pea $((selector << 16) | arg0) — the selector high, the argument low;
+            //     any further arguments are pushed right-to-left before the pea.
+            // (2) arg0 + arg1: pea $((arg0 << 16) | arg1); move.w #selector,-(sp) — the two arguments high
+            //     and low, the selector pushed separately; any further arguments before the pea.
+            if (HasPackedSelectorVariant(row))
+            {
+                foreach (OsCleanupStyle style in CleanupStyles)
+                {
+                    string arg0 = row.StackArguments[0].Name;
+                    string rest = row.StackArguments.Length > 1
+                        ? "the remaining arguments (" + string.Join(", ", row.StackArguments.Skip(1).Select(argument => argument.Name)) + ") pushed right-to-left before it; "
+                        : string.Empty;
+                    string packedLowering =
+                        "pea $((selector << 16) | " + arg0 + ") — selector 0x" +
+                        row.Selector.ToString("X4", CultureInfo.InvariantCulture) + " high, " + arg0 + " low; " + rest +
+                        "trap #" + row.Trap.ToString(CultureInfo.InvariantCulture) + "; " + CleanupText(style) +
+                        " (packed-Pea call: no separate selector push)";
+                    entries.Add(new SugarEntry(
+                        baseName + "_selpack" + CleanupSuffix(style),
+                        SugarClass.OsCall,
+                        SugarIdiom.PackedSelectorPea,
+                        row.Signature,
+                        catalogue + "; packed-Pea form: one pea carries selector+" + arg0,
+                        packedLowering,
+                        args,
+                        string.Empty)
+                    {
+                        Trap = row.Trap,
+                        Selector = row.Selector,
+                        Cleanup = style
+                    });
+                }
+            }
+
+            if (HasPackedArgumentsVariant(row))
+            {
+                foreach (OsCleanupStyle style in CleanupStyles)
+                {
+                    string arg0 = row.StackArguments[0].Name;
+                    string arg1 = row.StackArguments[1].Name;
+                    string rest = row.StackArguments.Length > 2
+                        ? "the remaining arguments (" + string.Join(", ", row.StackArguments.Skip(2).Select(argument => argument.Name)) + ") pushed right-to-left before it; "
+                        : string.Empty;
+                    string packedLowering =
+                        "pea $(((" + arg0 + " & 0xFFFF) << 16) | (" + arg1 + " & 0xFFFF)); " + rest +
+                        "move.w #selector,-(sp); trap #" + row.Trap.ToString(CultureInfo.InvariantCulture) + "; " +
+                        CleanupText(style) + " (packed-Pea call: one pea carries " + arg0 + "+" + arg1 + ")";
+                    entries.Add(new SugarEntry(
+                        baseName + "_pack" + CleanupSuffix(style),
+                        SugarClass.OsCall,
+                        SugarIdiom.PackedArgumentsPea,
+                        row.Signature,
+                        catalogue + "; packed-Pea form: one pea carries " + arg0 + "+" + arg1,
+                        packedLowering,
+                        args,
+                        string.Empty)
+                    {
+                        Trap = row.Trap,
+                        Selector = row.Selector,
+                        Cleanup = style
+                    });
+                }
             }
         }
 

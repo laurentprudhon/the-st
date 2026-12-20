@@ -72,6 +72,24 @@ internal static class StCallsChecks
                 "the GEMDOS Fread row carries its result location (d0.l)", trap?.Detail ?? "missing");
         }
 
+        Instruction? cconos = Sequence([0x3F3C, 0x0010], [0x4E41]);
+        ListingAnnotation? cconosTrap = cconos is null ? null : Find(cconos, AnnotationKind.Trap, "GEMDOS Cconos");
+        Check(cconosTrap is not null && cconosTrap.Detail is not null &&
+              cconosTrap.Detail.Contains("long Cconos(void)", StringComparison.Ordinal) &&
+              cconosTrap.Detail.Contains("sp+0: selector.w (no arguments)", StringComparison.Ordinal) &&
+              TrapTable.Find(1, "GEMDOS", 0x10)?.Provenance.Contains("bdos/console.c xconostat", StringComparison.Ordinal) == true,
+            "pushed selector $0010 before trap #1 names GEMDOS Cconos with its signature, no arguments and its EmuTOS provenance",
+            cconos is null ? "decode failed" : Names(cconos));
+
+        Instruction? superCall = Sequence([0x2F3C, 0x0000, 0x0000], [0x3F3C, 0x0020], [0x4E41]);
+        ListingAnnotation? superTrap = superCall is null ? null : Find(superCall, AnnotationKind.Trap, "GEMDOS Super");
+        Check(superTrap is not null && superTrap.Detail is not null &&
+              superTrap.Detail.Contains("long Super(long ptr)", StringComparison.Ordinal) &&
+              superTrap.Detail.Contains("sp+2: ptr.l", StringComparison.Ordinal) &&
+              TrapTable.Find(1, "GEMDOS", 0x20)?.Provenance.Contains("bdos/rwa.S", StringComparison.Ordinal) == true,
+            "pushed selector $0020 before trap #1 names GEMDOS Super with ptr.l at sp+2 and its EmuTOS provenance",
+            superCall is null ? "decode failed" : Names(superCall));
+
         Instruction? bios = Sequence([0x3F3C, 0x0002], [0x4E4D]);
         ListingAnnotation? biosTrap = bios is null ? null : Find(bios, AnnotationKind.Trap, "BIOS Bconin");
         Check(biosTrap is not null && biosTrap.Detail is not null &&
@@ -110,14 +128,19 @@ internal static class StCallsChecks
             "a d0.w=10 before trap #2 (a function code, not an entry opcode) stays unknown, never appl_init",
             notEntry is null ? "decode failed" : Names(notEntry));
 
-        Check(TrapTable.Rows.Count(r => r.Trap == 1 && r.Family == "GEMDOS") == 43 &&
+        Check(TrapTable.Rows.Count(r => r.Trap == 1 && r.Family == "GEMDOS") == 47 &&
               TrapTable.Rows.Count(r => r.Trap == 13 && r.Family == "BIOS") == 12 &&
               TrapTable.Rows.Count(r => r.Trap == 14 && r.Family == "XBIOS") == 47 &&
               TrapTable.Rows.Count(r => r.Family == "AES") == 54 &&
               TrapTable.Rows.Count(r => r.Family == "VDI") == 18 &&
-              TrapTable.Rows.Length == 174,
-            "the trap catalogue holds 174 rows: GEMDOS 43, BIOS 12, XBIOS 47, AES 54 (52 calls + 2 entry rows), VDI 18 (17 calls + 1 entry row)",
+              TrapTable.Rows.Length == 178,
+            "the trap catalogue holds 178 rows: GEMDOS 47, BIOS 12, XBIOS 47, AES 54 (52 calls + 2 entry rows), VDI 18 (17 calls + 1 entry row)",
             $"total {TrapTable.Rows.Length}, GEMDOS {TrapCount("GEMDOS")}, AES {TrapCount("AES")}, VDI {TrapCount("VDI")}");
+
+        Check(TrapTable.Find(1, "GEMDOS", 0x16) is null && TrapTable.Find(14, "XBIOS", 11) is null &&
+              TrapTable.Find(14, "XBIOS", 255) is null,
+            "selectors the vendored EmuTOS has no contract for stay unrowed: GEMDOS 0x16 (NI), XBIOS 11 Dbmsg (not implemented), XBIOS 255 (HatariOption)",
+            "TrapTable.Find returns null for GEMDOS 0x16, XBIOS 11, XBIOS 255");
 
         Check(TrapTable.Rows.All(r => r.Signature.Length > 0 && r.Arguments.Length > 0 && r.Result.Length > 0 && r.Provenance.Length > 0),
             "every trap row carries a signature, argument locations, a result and provenance",
@@ -271,8 +294,8 @@ internal static class StCallsChecks
         }
 
         Console.WriteLine($"         sites {sites}: resolved {resolved}, unknown {unknowns}");
-        Check(resolved == 12 && unknowns == 1,
-            "the fixture census: 12 named sites resolved, 1 site stays unknown",
+        Check(resolved == 16 && unknowns == 1,
+            "the fixture census: 16 named sites resolved, 1 site stays unknown",
             $"resolved {resolved}, unknown {unknowns} of {sites}");
 
         var families = new Dictionary<string, int>(StringComparer.Ordinal);
@@ -297,6 +320,10 @@ internal static class StCallsChecks
     {
         yield return ([0x3F3C, 0x003F, 0x4E41], AnnotationKind.Trap, "GEMDOS Fread");
         yield return ([0x3F3C, 0x0002, 0x4E4D], AnnotationKind.Trap, "BIOS Bconin");
+        yield return ([0x3F3C, 0x0010, 0x4E41], AnnotationKind.Trap, "GEMDOS Cconos");
+        yield return ([0x3F3C, 0x0011, 0x4E41], AnnotationKind.Trap, "GEMDOS Cprnos");
+        yield return ([0x3F3C, 0x0013, 0x4E41], AnnotationKind.Trap, "GEMDOS Cauxos");
+        yield return ([0x2F3C, 0x0000, 0x0000, 0x3F3C, 0x0020, 0x4E41], AnnotationKind.Trap, "GEMDOS Super");
         yield return ([0x3F3C, 0x0014, 0x4E4E], AnnotationKind.Trap, "XBIOS Scrdmp");
         yield return ([0x70C8, 0x4E42], AnnotationKind.Trap, "GEM/AES/VDI aes_call");
         yield return ([0x303C, 0x0073, 0x4E42], AnnotationKind.Trap, "GEM/AES/VDI vdi_call");
@@ -330,10 +357,10 @@ internal static class StCallsChecks
             JsonElement root = document.RootElement;
             Check(root.GetProperty("ok").GetBoolean() && root.GetProperty("verb").GetString() == "library" &&
                   root.GetProperty("section").GetString() == "calls" &&
-                  root.GetProperty("count").GetInt32() == 174 &&
-                  root.GetProperty("rows").GetArrayLength() == 174 &&
+                  root.GetProperty("count").GetInt32() == 178 &&
+                  root.GetProperty("rows").GetArrayLength() == 178 &&
                   root.GetProperty("conventions").GetArrayLength() == 4,
-                "CLI library calls returns 174 rows and 4 conventions in the envelope",
+                "CLI library calls returns 178 rows and 4 conventions in the envelope",
                 root.GetProperty("count").ToString());
             JsonElement fread = root.GetProperty("rows").EnumerateArray().FirstOrDefault(r =>
                 r.GetProperty("family").GetString() == "GEMDOS" && r.GetProperty("selector").GetInt32() == 0x3F);

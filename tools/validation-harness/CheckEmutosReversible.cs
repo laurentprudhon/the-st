@@ -210,8 +210,10 @@ internal static class EmutosReversibleChecks
                                manifest.GetProperty("entry").GetUInt32() == 0x00E00000 &&
                                manifest.GetProperty("imageLength").GetInt32() == 262144 &&
                                manifest.GetProperty("original").GetProperty("image").GetString()!.Length == 262144 * 2 &&
+                               instructions == 54528 &&
+                               tier1 == 25690 && tier2 == 28353 && tier3 == 485 &&
                                tier1 + tier2 + tier3 == instructions &&
-                               statements < instructions &&
+                               statements == 54178 &&
                                functions == 1287 &&
                                symbolResolved(census) &&
                                symbolsInImage == 1199 &&
@@ -330,10 +332,10 @@ internal static class EmutosReversibleChecks
         bool license = filesExist && File.ReadAllBytes(licensePath).AsSpan().SequenceEqual(File.ReadAllBytes("roms/emutos-1.4/LICENSE.txt"));
         bool notice = filesExist && File.ReadAllText(readmePath).Contains("GNU GPL v2", StringComparison.Ordinal) &&
                       File.ReadAllText(readmePath).Contains("EmuTOS", StringComparison.Ordinal);
-        Check(filesExist && projectBytes == 4382576 && gzipBytes == 867992 && license && notice &&
-              projectSha == "e1edc860416352b83eb56cbe1a422cca387ff7e0769996c1e1d27adc582f34df" &&
-              gzipSha == "6ca88d1a6d6573cf410c59e501baaac4d8457b288670b850ee80d8fc2cbd607a",
-            "the shipped artifact exists (project.json 4 382 576 B, its gzip 867 992 B, LICENSE.txt, README.md, verify) with its GPL-2 notice",
+        Check(filesExist && projectBytes == 4382721 && gzipBytes == 868038 && license && notice &&
+              projectSha == "2917bb8772ce0123fddd0a471e18eb57c8bf30362534273b8e1c2f2c9e93cf34" &&
+              gzipSha == "4f363ae35f2b883b355e152b8f4838beaaaa5a80d4887ff35bcf1eeee8bfec63",
+            "the shipped artifact exists (project.json 4 382 721 B, its gzip 868 038 B, LICENSE.txt, README.md, verify) with its GPL-2 notice",
             $"project.json sha256 {projectSha}, project.json.gz sha256 {gzipSha}, license {license}, notice {notice}");
 
         string verifyOut = RunCli($"compile --verify {projectPath}", out int verifyExit);
@@ -354,7 +356,7 @@ internal static class EmutosReversibleChecks
 
         EmutosProject? shipped = EmutosShipped.ShippedProject;
         Check(shipped is not null && EmutosShipped.LoadError is null && shipped.SourceSha256 == romSha &&
-              shipped.Statements.Length == 54187 && shipped.IsBijection,
+              shipped.Statements.Length == 54178 && shipped.IsBijection,
             "the Emulator assembly carries the compressed project embedded: it loads lazily and matches the ROM's sha256",
             shipped is null ? EmutosShipped.LoadError ?? "no embedded resource" : $"{shipped.Statements.Length} statements, source sha256 {shipped.SourceSha256}");
     }
