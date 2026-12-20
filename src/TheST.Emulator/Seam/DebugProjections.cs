@@ -1,4 +1,5 @@
 using System.Globalization;
+using TheST.Emulator.Analysis.ReverseC;
 using TheST.Emulator.Debugger;
 using TheST.Emulator.Host;
 using TheST.Machine;
@@ -23,6 +24,65 @@ public sealed partial class ProjectionSource
 {
     /// <summary>The last rows of a ledger a projection includes, the newest last.</summary>
     public const int DebugLedgerRows = 16;
+
+    /// <summary>
+    /// The reversible C project of the booted operating system, when the shell has one that matches the
+    /// image (its <see cref="EmutosProject.SourceSha256"/> equals the ROM's own SHA-256): the
+    /// <c>debug-emutos</c> projection resolves a PC through it. Null when no project matches — the
+    /// projection answers <c>emutos: null</c> rather than inventing a line.
+    /// </summary>
+    public EmutosProject? Emutos { get; set; }
+
+    /// <summary>
+    /// <c>debug-emutos [addr]</c>: the PC (or an explicit hexadecimal address) resolved into the
+    /// reversible C project — the function name, the statement's line in <c>src/statements.c</c>,
+    /// the statement's address and text. A PC that is not a placed statement (RAM, data) answers
+    /// <c>emutos: null</c>; a malformed argument is a named error; no host path is ever named.
+    /// </summary>
+    public bool TryDebugEmutosJson(string? argument, out string? value, out string? error)
+    {
+        value = null;
+        error = null;
+        MachineDebugger? debugger = _host.Debugger;
+        if (debugger is null)
+        {
+            value = Write(writer => writer.WriteString("power", "off"));
+            return true;
+        }
+
+        uint address = debugger.Cpu.PC;
+        if (!string.IsNullOrEmpty(argument))
+        {
+            if (!CommandSet.TryParseHex(argument, out address))
+            {
+                error = $"debug-emutos: '{argument}' is not a hexadecimal address";
+                return false;
+            }
+        }
+
+        EmutosStatement? statement = Emutos?.Containing(address);
+        value = Write(writer =>
+        {
+            writer.WriteString("power", "on");
+            writer.WriteNumber("address", address);
+            writer.WriteBoolean("loaded", Emutos is not null);
+            if (statement is null)
+            {
+                writer.WriteNull("emutos");
+                return;
+            }
+
+            writer.WriteStartObject("emutos");
+            writer.WriteString("function", statement.Function);
+            writer.WriteNumber("entry", statement.FunctionEntry);
+            writer.WriteNumber("line", statement.Line);
+            writer.WriteNumber("address", statement.Address);
+            writer.WriteNumber("bytes", statement.Length);
+            writer.WriteString("statement", statement.Text);
+            writer.WriteEndObject();
+        });
+        return true;
+    }
 
     /// <summary>`debug-state`: powered, the host pause, the condition pause, where it stopped, the time and the frames.</summary>
     public string DebugStateJson()

@@ -619,11 +619,17 @@ public sealed class MachineHost : IDisposable
 
             long from = _machine.Engine.MachineTime;
             long target = _machine.Cpu.Emulator.Instructions + 1;
+            // Each slice's horizon widens by one CPU clock: `Engine.Run(until)` drains only instants at
+            // or before `until` and leaves the machine's time where the last event was — when the CPU's
+            // next scheduled instant (a multi-clock instruction's wait) lies past `now + 4`, a fixed
+            // four-tick horizon returns without advancing and the step spins on a frozen instant.
+            long until = from + StepGranularity;
             for (int clock = 0;
                  clock < StepGuardClocks && _machine.Cpu.Emulator.Instructions < target;
                  clock++)
             {
-                _machine.Engine.Run(_machine.Engine.MachineTime + StepGranularity);
+                _machine.Engine.Run(until);
+                until += StepGranularity;
             }
 
             _deadline = _machine.Engine.MachineTime;

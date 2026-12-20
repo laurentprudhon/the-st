@@ -113,7 +113,7 @@ public sealed partial class ProjectionSource
     public static ImmutableArray<string> Kinds { get; } =
     [
         "screen-geometry", "machine-identity", "status", "drive-views", "keyboard-table", "store", "images",
-        "debug-state", "debug-cpu", "debug-mem", "debug-disk", "debug-input"
+        "debug-state", "debug-cpu", "debug-mem", "debug-disk", "debug-input", "debug-emutos"
     ];
 
     /// <summary>
@@ -169,6 +169,8 @@ public sealed partial class ProjectionSource
             case "debug-input":
                 value = DebugInputJson();
                 return true;
+            case "debug-emutos":
+                return TryDebugEmutosJson(argument, out value, out error);
             default:
                 error = $"'{kind}' is not a projection this seam answers";
                 return false;
