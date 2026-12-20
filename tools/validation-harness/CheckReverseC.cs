@@ -62,6 +62,8 @@ internal static class ReverseCChecks
         RealWorldShapesSection();
         Console.WriteLine();
         RomSection();
+        Console.WriteLine();
+        PackedPeaSugarsSection();
 
         Console.WriteLine(_failures == 0 ? "check-reversec PASS" : $"check-reversec FAIL ({_failures} failing)");
         return _failures == 0 ? 0 : 1;
@@ -714,8 +716,8 @@ internal static class ReverseCChecks
         int idiomEntries = SugarRegistry.Entries.Count(entry => entry.Class == SugarClass.MachineIdiom);
         int fixedCalls = SugarRegistry.Entries.Count(entry => entry.Class == SugarClass.OsCall && entry.Fixed);
         int refusedCalls = SugarRegistry.Entries.Count(entry => entry.Class == SugarClass.OsCall && !entry.Fixed);
-        Check(SugarRegistry.Count == 626 && osEntries == 582 && idiomEntries == 44 && fixedCalls == 510 && refusedCalls == 72,
-            "the sugar registry holds 626 entries: 102 pushed-selector rows x 5 stack-adjust variants (510), 72 refused AES/VDI, and 11 machine idioms x 4 address encodings (44)",
+        Check(SugarRegistry.Count == 856 && osEntries == 812 && idiomEntries == 44 && fixedCalls == 740 && refusedCalls == 72,
+            "the sugar registry holds 856 entries: 106 pushed-selector rows x 5 stack-adjust variants (530), 42 packed-Pea BIOS/XBIOS forms x 5 (210), 72 refused AES/VDI, and 11 machine idioms x 4 address encodings (44)",
             $"entries {SugarRegistry.Count}, OS calls {osEntries} (fixed {fixedCalls}, refused {refusedCalls}), idioms {idiomEntries}");
 
         var rowErrors = new List<string>();
@@ -1297,6 +1299,116 @@ internal static class ReverseCChecks
         Check(constReport.Equal && constReport.Compiled is { Fixups.Length: 0 },
             "an in-image absolute constant in a PRG whose relocation stream is empty round-trips: no slot, no relocation",
             Mismatch(constReport));
+    }
+
+    // =========================================================================================
+    // 11. #461 — packed-Pea BIOS/XBIOS calls and the catalogue gaps (Cconos, Cprnos, Cauxos, Super)
+    // =========================================================================================
+
+    static void PackedPeaSugarsSection()
+    {
+        Console.WriteLine("11. catalogue gaps — the packed-Pea BIOS/XBIOS calls and the GEMDOS rows real code uses");
+
+        // The catalogue rows verified from the vendored EmuTOS 1.4 tree: Cconos/Cprnos/Cauxos
+        // (bdos/console.c, bdosmain.c funcs[0x10/0x11/0x13]) and Super (bios/super.h, bdos/rwa.S).
+        TrapRow? superRow = TrapTable.Find(1, "GEMDOS", 0x20);
+        Check(TrapTable.Find(1, "GEMDOS", 0x10) is { Name: "Cconos", Signature: "long Cconos(void)" } &&
+              TrapTable.Find(1, "GEMDOS", 0x11) is { Name: "Cprnos", Signature: "long Cprnos(void)" } &&
+              TrapTable.Find(1, "GEMDOS", 0x13) is { Name: "Cauxos", Signature: "long Cauxos(void)" } &&
+              superRow is { Name: "Super", Signature: "long Super(long ptr)" } &&
+              superRow.StackArguments.Length == 1 && superRow.StackArguments[0] == new TrapArgument("ptr", 4),
+            "the catalogue adds Cconos (0x10), Cprnos (0x11), Cauxos (0x13) and Super (0x20, ptr.l at sp+2) from the EmuTOS source",
+            TrapTable.Find(1, "GEMDOS", 0x20)?.Provenance ?? "missing Super row");
+
+        Check(TrapTable.Find(1, "GEMDOS", 0x16) is null && TrapTable.Find(14, "XBIOS", 11) is null &&
+              TrapTable.Find(14, "XBIOS", 255) is null,
+            "no guessed rows: GEMDOS 0x16 is NI in bdosmain.c funcs[] (shared-library magic), XBIOS 11 (Dbmsg) is not implemented in EmuTOS, XBIOS 255 is Hatari's extension — they stay named refusals",
+            "TrapTable.Find returns null for the three selectors");
+
+        Check(SugarRegistry.Find("bios_bconstat_selpack") is { Idiom: SugarIdiom.PackedSelectorPea } &&
+              SugarRegistry.Find("bios_bconout_pack") is { Idiom: SugarIdiom.PackedArgumentsPea } &&
+              SugarRegistry.Find("bios_bconout_pack_addaw") is { Idiom: SugarIdiom.PackedArgumentsPea, Cleanup: OsCleanupStyle.AddaW } &&
+              SugarRegistry.Find("xbios_setcolor_pack_noadj") is { Idiom: SugarIdiom.PackedArgumentsPea, Cleanup: OsCleanupStyle.NoAdjust },
+            "the registry carries the packed-Pea variants (_selpack and _pack) with the five stack-adjust styles, keyed by their BIOS/XBIOS rows",
+            string.Join(", ", SugarRegistry.PackedOsCallVariants("bios_bconout").Select(entry => entry.Name)));
+
+        ushort[] expectedWords =
+        [
+            0x3F3C, 0x0010, 0x4E41, 0x548F,                   // gemdos_cconos()
+            0x3F3C, 0x0011, 0x4E41, 0x548F,                   // gemdos_cprnos()
+            0x3F3C, 0x0013, 0x4E41, 0x548F,                   // gemdos_cauxos()
+            0x2F3C, 0x0000, 0x0000, 0x3F3C, 0x0020, 0x4E41, 0x5C8F, // gemdos_super(0)
+            0x4879, 0x0001, 0x0002, 0x4E4D, 0x588F,           // bios_bconstat_selpack(2)
+            0x4879, 0x0002, 0x0001, 0x4E4D, 0x588F,           // bios_bconin_selpack(1)
+            0x4879, 0x0002, 0x0007, 0x3F3C, 0x0003, 0x4E4D, 0x5C8F, // bios_bconout_pack(2, 7)
+            0x3F3C, 0x0007, 0x4879, 0x0003, 0x0002, 0x4E4D, 0x5C8F, // bios_bconout_selpack(2, 7)
+            0x4879, 0x0040, 0x0002, 0x4E4E, 0x588F,           // xbios_blitmode_selpack(2)
+            0x4879, 0x0001, 0x0005, 0x3F3C, 0x0007, 0x4E4E, 0x5C8F, // xbios_setcolor_pack(1, 5)
+            0x4879, 0x0001, 0x0002, 0x4E4D, 0x584F,           // bios_bconstat_selpack_addqw(2)
+            0x4879, 0x0002, 0x0007, 0x3F3C, 0x0003, 0x4E4D,   // bios_bconout_pack_noadj(2, 7)
+            0x4E75                                            // rts
+        ];
+        byte[] textBytes = WordsToBytes(expectedWords);
+        string sugarText =
+            "void packedCalls(void) @ 0x0001001C {\n" +
+            "  gemdos_cconos();\n" +
+            "  gemdos_cprnos();\n" +
+            "  gemdos_cauxos();\n" +
+            "  gemdos_super(0);\n" +
+            "  bios_bconstat_selpack(2);\n" +
+            "  bios_bconin_selpack(1);\n" +
+            "  bios_bconout_pack(2, 7);\n" +
+            "  bios_bconout_selpack(2, 7);\n" +
+            "  xbios_blitmode_selpack(2);\n" +
+            "  xbios_setcolor_pack(1, 5);\n" +
+            "  bios_bconstat_selpack_addqw(2);\n" +
+            "  bios_bconout_pack_noadj(2, 7);\n" +
+            "  rts();\n" +
+            "}\n";
+        var manifest = new Manifest(Base, Base + 28, textBytes.Length, 0, 0, 0, 0, 0, 0,
+            ImmutableArray<uint>.Empty, Header(textBytes.Length, 0, 0, 0, 0, 0, 0), textBytes, [], [], [0, 0, 0, 0]);
+        CompileResult compiled = Compiler.Compile(new ProjectDocument(manifest, string.Empty, sugarText, null));
+        Check(compiled.Ok, "the packed-Pea / catalogue-gap statements compile", compiled.Error?.Locate() ?? string.Empty);
+        if (compiled.Ok)
+        {
+            ushort[] actual = compiled.Text.Chunk(2).Select(pair => (ushort)((pair[0] << 8) | pair[1])).ToArray();
+            Check(actual.SequenceEqual(expectedWords),
+                "one statement lowers to the exact bytes: the _selpack pea(selector|arg0), the _pack pea(arg0|arg1)+selector push, the prefix-pushed selpack, and the four new GEMDOS calls",
+                $"got {string.Join(" ", actual.Select(word => word.ToString("X4", CultureInfo.InvariantCulture)))}");
+        }
+
+        byte[] prg = PrgFromWords(expectedWords);
+        DecompiledProject decompiled = Decompiler.Decompile(prg, Base);
+        string[] expectedLines =
+        [
+            "gemdos_cconos();",
+            "gemdos_cprnos();",
+            "gemdos_cauxos();",
+            "gemdos_super(0);",
+            "bios_bconstat_selpack(2);",
+            "bios_bconin_selpack(1);",
+            "bios_bconout_pack(2, 7);",
+            "bios_bconout_selpack(2, 7);",
+            "xbios_blitmode_selpack(2);",
+            "xbios_setcolor_pack(1, 5);",
+            "bios_bconstat_selpack_addqw(2);",
+            "bios_bconout_pack_noadj(2, 7);"
+        ];
+        string[] missing = expectedLines.Where(line => !decompiled.Statements.Contains("  " + line, StringComparison.Ordinal)).ToArray();
+        Check(missing.Length == 0,
+            "the decompiler matches every packed-Pea call to one statement (selpack, pack, prefix-push selpack, the five stack adjusts and both BIOS and XBIOS rows)",
+            string.Join(" | ", missing));
+        RoundTripReport report = RoundTrip.Verify(prg, Base);
+        Check(report.Equal && decompiled.Census.Tier1 == 0 && decompiled.Census.Tier2 == 1 &&
+              decompiled.Census.Tier3 == decompiled.Census.Instructions - 1 &&
+              decompiled.Census.Statements == expectedLines.Length + 1,
+            "the packed-Pea decompilation round-trips byte for byte: every instruction except rts is covered by a tier-3 sugar (tier 1 = 0, tier 2 = 1)",
+            Mismatch(report) + $" tier3 {decompiled.Census.Tier3} of {decompiled.Census.Instructions} instructions, statements {decompiled.Census.Statements}");
+        DecompiledProject raw = Decompiler.Decompile(prg, Base, emitSugars: false);
+        Check(raw.Census.Tier3 == 0 && !raw.Statements.Contains("_selpack", StringComparison.Ordinal) &&
+              !raw.Statements.Contains("_pack", StringComparison.Ordinal),
+            "with emission disabled the packed-Pea sites stay raw tier-1/tier-2 statements (no _selpack/_pack names)",
+            $"tier3 {raw.Census.Tier3}");
     }
 
     static byte[] WordsToBytes(ushort[] words)
