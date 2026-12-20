@@ -1,7 +1,7 @@
 # #452 — the braindamage 3D part — CLOSED: the timer-B frame job at the manual's clock (DTACK one bus cycle past the assertion, on the external-slot grid)
 
-> **Closing state, written 2026-12-20 on the merged tree (`origin/main` `419e3717`, merged into
-> `452-3d-flicker` at `4be4697f`; bar commits `c35a9b7a` bless and `7e3be6d2` re-cut). Ticket #452,
+> **Closing state, written 2026-12-20 on the merged tree (`origin/main` `ffaf43b3` merged into
+> `452-3d-flicker` at `d4acf9ae`; bar commits `c35a9b7a` bless and `7e3be6d2` re-cut). Ticket #452,
 > parent sitting #412. Closed by PR #466.**
 > Sitting 1's landing: PR #454, merge `1ba6379c` (`docs/handoffs/the-st-452-after-3d-flicker.md`).
 > Sitting 2's record: `docs/handoffs/the-st-452-after-the-clock.md`. Evidence outside scratch:

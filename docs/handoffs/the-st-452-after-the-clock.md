@@ -1,7 +1,7 @@
 # #452 — after-record (sitting 2): the timer-B frame job at the manual's clock — DTACK answers one bus cycle past the assertion, on the external-slot grid
 
-> **Written 2026-12-20 on the merged tree (`origin/main` `419e3717`, merged into `452-3d-flicker` at
-> `4be4697f`). Ticket #452, parent sitting #412. Closed by PR #466.**
+> **Written 2026-12-20 on the merged tree (`origin/main` `ffaf43b3` merged into `452-3d-flicker` at
+> `d4acf9ae`; graded code commit `7e3be6d2`). Ticket #452, parent sitting #412. Closed by PR #466.**
 > Sitting 1's record: `docs/handoffs/the-st-452-after-3d-flicker.md` (the crash chain, the oracle, the
 > flicker sequence). Evidence outside scratch: `/opt/data/cache/stuck2-452/`; sitting 2's scratch:
 > `/opt/data/cache/scratch-452/` (probe copy, boot states, validate logs, later-part pictures).
@@ -100,7 +100,15 @@ bus faults 16 → 16; mono 8 374 555 → 13 529 167 instructions, 41 207.8 → 6
   127 files); colour fold PASS (`654642d0… / 7288a4c4…`, desktop 1124, 66 450.5 pops); mono fold
   PASS (`309aa22f… / 3ce6c8c7…`, desktop 894, 64 862.5 pops); G8 FAIL on that run because the host was loaded by a sibling (worktree `447-s9-the-metal`, building and booting `check-emutos-step` at the time): parent 8.14 / 7.67 / 8.26 vs child 11.74 / 11.56 / 11.20 ms (median 11.56 above the 11.00 bar), desktop window 7.28 / 7.17 / 7.01 vs 10.87 / 11.02 / 10.28 — every reading on both sides ~8 % high against the quiet-host series below; the owner's word on it: *"if the host machine is currently under load, just reuse your previous quiet measure of G8, and let's move on"*;
   interface PASS (cpu-surface 0 divergence, comment-states 0 findings, gen.py + Release build ok).
-- `scripts/validate.sh` on `4be4697f` (the graded code commit; the two commits above it are the bless, the re-cut, and this docs commit) → `runs/20261220T161622Z`: every row green except `check-scu-trace` and `check-mfp-trace` (the goldens re-blessed afterwards at `c35a9b7a`) and G8, which read **10.42 ms** a frame of 20.03 (9.42 on the desktop, 66 450.5 pops a frame) against the then-bar of 7.50 — under the re-cut 11.00 ms bar that reading is green.
+- `scripts/validate.sh` on `4be4697f` → `runs/20261220T161622Z`: every row green except
+  `check-scu-trace` and `check-mfp-trace` (the goldens re-blessed afterwards at `c35a9b7a`) and
+  G8, which read **10.42 ms** a frame of 20.03 (9.42 on the desktop, 66 450.5 pops a frame)
+  against the then-bar of 7.50 — under the re-cut 11.00 ms bar (`7e3be6d2`) that reading is green.
+  The graded code commit of this landing is `7e3be6d2`; above it are `d54474fa` (these docs) and
+  the merge `d4acf9ae` of `origin/main` `ffaf43b3` (#460, the analysis toolchain and its checks
+  only — `src/TheST.Machine`, `BootCommand` and the bar untouched; the merged tree's 1400-frame
+  `boot` reads the blessed pair `654642d0… / 7288a4c4…`, desktop 1124, 66 450.5 pops, so the
+  merge is behaviour-neutral).
 - `cpu-tests --corpus mame`: 317 500 passed, 0 failed, both columns.
 - `check-scu-trace`, `check-mfp-trace`: PASS on the re-blessed goldens.
 
