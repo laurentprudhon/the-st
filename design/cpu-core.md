@@ -238,7 +238,10 @@ no scheduler primitive.
 Exception entry is a **phase script with the bus work in it**, walked as data: internal clocks, frame
 words as real bus cycles on the SSP, the acknowledge between PCL and the rest for interrupts, then the
 vector fetch. A fault inside a group-0 script is a **double fault → HALT** — the hardware's rule, not a
-modelling choice. A `BERR` during the acknowledge is a **spurious interrupt** (vector 24, short frame).
+modelling choice. The halt is left only by `/RESET`: the reset network's release re-enters the reset
+sequence at the pin's rising edge (Hatari `m68k_reset2` calls `cpu_halt_clear` first; #440). A `BERR`
+during the acknowledge is a **spurious interrupt** (vector 24, short frame) — its fault latches are
+consumed by the spurious entry, never read as a double fault (#440).
 
 ## 6. What is logged, and what is not
 

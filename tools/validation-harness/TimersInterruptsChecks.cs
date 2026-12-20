@@ -70,6 +70,8 @@ internal static class TimersInterruptsChecks
         TheInterruptGate();
         TheEncoderAndIrq();
         TheCpuPrograms();
+        TheResetAndTheLevel();
+        TheSpuriousInterrupt();
 
         Console.WriteLine();
         Console.WriteLine(_failures == 0
@@ -1017,6 +1019,99 @@ internal static class TimersInterruptsChecks
                 "Timer B interval expires and interrupts the CPU through vector 0x48 (source 8)",
                 $"handler marker {g.Byte(MarkerRun):x2}");
         }
+    }
+
+    // ---- 11. `RESET` drops the MFP's level, and a stale acknowledge vectors through 24 ----------
+
+    static void TheResetAndTheLevel()
+    {
+        Console.WriteLine("reset and the level — the MFP drops its IRQ at /RESET, so the SCU's level 6 does not outlive it");
+
+        var bench = new Bench();
+        bench.Write(1 * Step, Mfp.Ierb, 0x20);
+        bench.Write(2 * Step, Mfp.Tcdr, 4);
+        bench.Write(3 * Step, Mfp.Tcdcr, 0x10);
+        bench.Write(4 * Step, Mfp.ImskB, 0x20);
+        long beforeReset = (4 * Step) + 2_000;
+        bench.RunTo(beforeReset);
+        bool asserted = bench.Timers.Sample().Irq;
+        int levelBefore = bench.Machine.SystemControlUnit.ResolvedLevelAt(beforeReset);
+        int pendingBefore = bench.Timers.Sample().Pending;
+
+        // Hatari's MFP_Reset clears IPRA/IPRB/ISRA/ISRB/IERA/IERB/IMRA/IMRB and sets IRQ=0/IRQ_CPU=0;
+        // the System Control Unit's MFPINT level is a level driven by that line, so the reset has to
+        // drop it or the CPU meets a level-6 acknowledge with nothing selected (#440).
+        bench.Machine.Reset();
+        long after = bench.Machine.Engine.MachineTime;
+        bench.RunTo(after + (2 * Step));
+        bool released = bench.Timers.Sample().Irq;
+        int levelAfter = bench.Machine.SystemControlUnit.ResolvedLevelAt(after + (2 * Step));
+        int pendingAfter = bench.Timers.Sample().Pending;
+
+        ValueLog ipl = bench.Machine.Engine.Log(Wires.Ipl);
+        long seenAt = -1;
+        long clearedAt = -1;
+        for (int index = 0; index < ipl.Count; index++)
+        {
+            if ((ipl[index].Value & 0x7) == 6)
+            {
+                seenAt = ipl[index].Instant;
+            }
+        }
+
+        for (int index = 0; index < ipl.Count; index++)
+        {
+            if (ipl[index].Instant > seenAt && (ipl[index].Value & 0x7) != 6)
+            {
+                clearedAt = ipl[index].Instant;
+                break;
+            }
+        }
+
+        Check(asserted && levelBefore == 6 && (pendingBefore & 0x0020) != 0,
+            "pending + enabled + unmasked asserts IRQ -> level 6 before the reset",
+            $"Irq={asserted} level={levelBefore} pending {pendingBefore:x4}");
+        Check(!released && (pendingAfter & 0x0020) == 0 && levelAfter != 6 && seenAt >= 0 && clearedAt > seenAt,
+            "the MFP's /RESET clears the pending source and drops the SCU's level 6 — the part and the wire follow",
+            $"Irq {asserted}→{released}, pending {pendingBefore:x4}→{pendingAfter:x4}, level {levelBefore}→{levelAfter}, " +
+            $"IPL 6 @{seenAt} then ≠6 @{clearedAt}");
+        Console.WriteLine();
+    }
+
+    static void TheSpuriousInterrupt()
+    {
+        Console.WriteLine("the spurious interrupt — a faulted acknowledge takes vector 24 and the part keeps running");
+
+        const uint Marker = 0x3000, MarkerSr = 0x3004;
+        const uint Handler = 0x2000;
+        var g = new Guest();
+        g.Main(H.MoveImmToSr(0x2000), H.BraSelf);
+        g.Handler(Handler, H.MoveBImmAbs(0x5B, Marker), H.MoveSrToD0(), H.StoreWordD0Abs(MarkerSr), H.BraSelf);
+        g.SetVector(24, Handler);
+        g.Run(20_000);                       // the guest lowers the mask and idles in its branch loop
+
+        long at = g.Machine.Engine.MachineTime;
+        g.Machine.SystemControlUnit.SetMfpInterrupt(asserted: true, at);   // level 6 with no MFP source behind it
+        long staleBefore = g.Timers.StaleAcknowledges;
+        long faultsBefore = g.Machine.SystemControlUnit.BusFaults;
+        long takenBefore = g.Machine.Cpu.Emulator.InterruptsTaken;
+        g.Run(at + 20_000);
+
+        // §7's last row: BERR on the acknowledge cycle turns the entry into vector 24 (spurious) and
+        // execution continues; Hatari's IACK lookup returns 24 (newcpu.c) and Steem's Iack sets
+        // EXCEPTION_SPURIOUS_EXCEPTION and enters the exception — neither halts the part (#440).
+        Check(g.Byte(Marker) == 0x5B && !g.Machine.Cpu.Emulator.Halted,
+            "the faulted level-6 acknowledge enters vector 24 and the handler runs — the CPU is not halted",
+            $"marker ${g.Byte(Marker):X2}, halted {g.Machine.Cpu.Emulator.Halted} ({g.Machine.Cpu.Emulator.HaltReason ?? "—"})");
+        Check(g.Timers.StaleAcknowledges == staleBefore + 1 && g.Machine.SystemControlUnit.BusFaults == faultsBefore + 1
+              && g.Machine.Cpu.Emulator.InterruptsTaken == takenBefore + 1,
+            "the acknowledge found nothing selected — the MFP counted it stale and the SCU answered BERR",
+            $"stale {staleBefore}→{g.Timers.StaleAcknowledges}, BusFaults {faultsBefore}→{g.Machine.SystemControlUnit.BusFaults}, " +
+            $"taken {takenBefore}→{g.Machine.Cpu.Emulator.InterruptsTaken}");
+        Check((g.Word(MarkerSr) & 0x2700) == 0x2600,
+            "the spurious exception entered with S=1 and mask 6",
+            $"SR in the handler ${g.Word(MarkerSr):X4}");
+        Console.WriteLine();
     }
 
     // ---- guest-machine helper ---------------------------------------------------------------
