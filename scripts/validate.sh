@@ -506,6 +506,13 @@ else
     bad "probe — see $stampdir/check-probe.log"
 fi
 
+step "trace-diff — the PC streams, the counts, the RAM classes and the lag-4 scan (#472)"
+if harness Debug check-trace-diff | tee "$stampdir/check-trace-diff.log"; then
+    ok "trace-diff: $(grep -c '^  ok  ' "$stampdir/check-trace-diff.log") assertions"
+else
+    bad "trace-diff — see $stampdir/check-trace-diff.log"
+fi
+
 # ---- the reversible C (#429) -------------------------------------------------------------------
 # Literal fixture PRG: decompile -> compile round trip equal per segment (header, TEXT, DATA,
 # relocations) and per function; renames/types/comments recompile to the same bytes; mutations are

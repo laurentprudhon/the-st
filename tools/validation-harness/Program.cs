@@ -117,6 +117,9 @@ internal static class Program
             case "check-probe":
                 return ProbeChecks.Run();
 
+            case "check-trace-diff":
+                return TraceDiffChecks.Run();
+
             case "check-reversec":
                 return ReverseCChecks.Run();
 
@@ -658,6 +661,8 @@ internal static class Program
                                                  envelope, media inserted at a frame, the call ring, the
                                                  Debug-only cycle watch and Release's named refusal, and
                                                  neutrality against a plain machine run
+              check-trace-diff                   #472: analysis-cli trace-diff — a clean match, a one-
+                                                 instruction divergence, the RAM class diff, the lag-4 scan
               check-input-post [IMAGE] [LAYOUTS] #232: the page's post as the machine's input — the
                                                  mode at $FF8260, `abc` in TOS's own ring, the
                                                  pointer's counts per mode, the two sockets, and the
