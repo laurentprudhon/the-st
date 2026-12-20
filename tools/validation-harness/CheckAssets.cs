@@ -800,14 +800,14 @@ internal static class AssetsChecks
             Write(1, 0x00);
             Write(7, 0x3F);
             MoveB(0x99, 0xFF8801);          // odd alias: void, the chip ignores the store
-            Delay(11_000);
+            Delay(13_700);                  // #452: 48 ticks a dbra iteration on the four-clock bus
 
             // frame 1
             MoveB(0x20, 0xFF8800);          // a select above 15: the next data write is ignored
             MoveB(0x55, 0xFF8802);
             Write(0, 0x80);
             Write(8, 0x0F);
-            Delay(11_000);
+            Delay(13_700);
 
             // frame 2
             Write(1, 0x01);
@@ -835,7 +835,7 @@ internal static class AssetsChecks
         {
             _code.Add(0x303C);              // move.w #count,d0
             _code.Add(count);
-            _code.Add(0x51C8);              // dbra d0,loop (16 clocks = 64 ticks an iteration)
+            _code.Add(0x51C8);              // dbra d0,loop (12 clocks = 48 ticks an iteration, #452)
             _code.Add(0xFFFE);
         }
 
