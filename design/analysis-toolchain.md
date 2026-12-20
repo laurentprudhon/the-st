@@ -631,6 +631,7 @@ stable for an agent to script (S3–S6):
 | `assets`, `keys` | decoded assets; the input map |
 | `session` | the session store for an image: show, lint (evidence), merge |
 | `init <dir>` | the decompiled project's shape (§7.3) |
+| `library [calls\|registers\|vectors] [--family <F>]` | the Atari ST standard library catalogue (#442): the TOS trap rows with signature, argument locations, result, clobbers and provenance plus the four family conventions; the chip register rows with direction, value fields, source link, reset and provenance, beside the 16 PSG registers and 16 MFP sources; the vector and sysvar rows with source, enable, ack, handler and the handler convention |
 
 `derived` The envelope: one JSON object on stdout (`{"ok":true, …}` or
 `{"ok":false,"error":"…","where":…}`), exit code 0 or 1, `--out <file>` for payloads too large to read;
@@ -731,6 +732,7 @@ draw, how they call these — are the host layer's (#217), not this document's.
 | `check-assets` | binary → PNG → binary identical; the palette equals the committed frame's at the frozen instant; the PSG writes' first frames equal a known-good player | S5 |
 | `check-input-map` | one injected scancode changes the state and is attributed to its reading PC; the uninjected run's frame equals the injected run's up to the key | S5 |
 | `check-seam-debug` | the debug verbs and projections round-trip over a fake transport and refuse loudly; no Machine type in any payload | S6 |
+| `check-st-calls` | the three trap shapes resolve to their catalogue rows with signature, argument locations and result; a constant hardware write resolves to the register row and the field meaning (PSG select, palette, shifter mode, MFP enable, ISR ack, vector install) and names the subscription; the row census; the CLI `library` verb | S7 |
 | the end-to-end report | an agent's run on the owner's own disk: survey, phase map, decompiled C, `compile --verify` equal, assets, key map — recorded in the project's `analysis/` | S6 |
 
 `derived` The G8 frame budget is re-measured in S1 after the memory history lands: the write path is the
@@ -754,9 +756,17 @@ construction, so coverage is never at risk; readability is — the count of intr
 statements on the first title is the number S4 reports. (#429 landed the §5.2 list: 56 fixture
 instructions — 26 tier 1, 30 tier 2, 36 families.)
 
-`unknown` The breadth of the Atari ST standard library (#442, S7): which TOS selectors have a proven
-signature in the sources the tree carries, and how many chip registers have their value fields proven from
-the machine's own chip implementations; a row without evidence stays absent and is reported unknown.
+`derived` The breadth of the Atari ST standard library (#442, S7; landed 2026-12-20). The catalogue is data in
+`TheST.Emulator.Analysis.Annotations`: **174 trap rows** (GEMDOS 43, BIOS 12, XBIOS 47, AES 54 = 52 calls + entry
+rows 200/201, VDI 18 = 17 calls + entry 115) each with signature, argument locations, result, clobbers and EmuTOS
+provenance; **89 hardware register rows** (shifter 16, PSG 3, FDC/DMA 6, MFP 25, blitter 17, STE DMA sound 15,
+ACIAs 4, port block 1, RTC absent 1, SCU 1) with direction, value fields, source link, reset and provenance, beside
+the 16-row PSG register table and the 16 MFP sources; and a **79-row vector/sysvar table** (all 16 MFP source
+vectors at the default VR base $40, the VBL/HBL autovectors, the exception and trap vectors, the VBL queue and
+handler convention). Two readings moved to the vendored EmuTOS 1.4 source: AES/VDI trap #2 carries an entry opcode
+in `d0.w` (200/201 AES, 115 VDI) and the function code lives in `control[0]` of the parameter block, never in
+`d0.w`; VDI 17/18 are `vsl_color`/`vsm_type` (the tree had named them `vsl_height`/`vsin_mode`; `vsin_mode` is 33,
+now a row). What remains open is #443: the tier-3 sugars whose fixed lowerings these rows will key on.
 
 `unknown` Whether the sugar classes — TOS calls and machine idioms (chip register writes, vector
 subscribes) — are emitted by the decompiler by default (#443, S8): #429's ruling is no sugars from the
