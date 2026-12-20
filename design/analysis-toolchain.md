@@ -607,6 +607,18 @@ variant its intrinsic names). The structure the agent reads is the structure the
   TEXT + DATA, the relocation stream (the 4-byte empty stream when the fixup list is empty, absflag
   PRGs included), the header fields from the manifest (the original's base, tsize/dsize/bsize/ssize,
   PRGFLAGS, ABSFLAG).
+- **The ROM manifest variant (#447, S9).** A ROM image is not a PRG: `Manifest.Kind = "rom"` carries
+  the whole image as TEXT (len 262 144), no 28-byte header, no DATA, no symbols and no relocation
+  stream (`ImageStart = LoadBase` for a ROM, `LoadBase + 28` for a PRG). The image's own first 28
+  bytes are its start-up code and vector words, decompiled like every other byte; the gate compares
+  one `image` segment (the whole 262 144 bytes) against the manifest's `original.image` and reports
+  the rebuilt ROM's sha256. The decompiler's ROM path (`DecompileRom`) seeds the CFG from the symbol
+  table's `T` entries inside the image (RAM sysvars below the base never seed or name anything), and
+  the CFG also discovers the vector handlers a decoded `move.l #handler,vector` installs (EmuTOS's
+  start-up stub installs `0xE00074` and `0xE00088`, neither of which has a symbol). A symbol at a
+  recovered function entry names the function, a `D` symbol names the data piece at its address, and
+  a ROM places one function per recovered entry (a contiguous run of code is split at each entry).
+  Every CFG unknown byte is listed with its address and reason by the `cfg` verb (`unknownRanges`).
 - **The report.** The gate compares function by function and stops at the first difference with the
   address, the statement's source line, the expected and the actual words — the agent reads it as a
   compiler error. A declaration whose layout or type contradicts an operand's size is a compile error at
@@ -660,12 +672,12 @@ stable for an agent to script (S3–S6):
 | `prg <file>` | header fields, segment sizes, the relocation table, DRI symbols, the PRG verdict (packed or not) |
 | `disasm <prg\|bin>` | the annotated listing (text, or JSON rows for the agent) |
 | `cfg <prg\|bin>` | functions, blocks, edges, the recovered entry points |
-| `decompile <prg> [--no-sugars]` | the C project (statements + declarations + manifest); sugars on by default, `--no-sugars` keeps them raw |
-| `compile --verify <project>` | the bytes rebuilt, the round-trip verdict, the first mismatch |
+| `decompile <prg\|rom> [--base <addr>] [--symbols <sym>] [--src <src>] [--no-sugars]` | the C project (statements + declarations + manifest); a PRG carries its own header, a ROM (an image that is not `$601A`) needs `--base` and takes its names from `--symbols` (`--src` loads the source map beside it); sugars on by default, `--no-sugars` keeps them raw |
+| `compile --verify <project>` | the bytes rebuilt, the round-trip verdict, the first mismatch (four segments for a PRG, one `image` segment for a ROM) |
 | `run <image>` | boot (or run to an instant) with a condition; the phase map from the sector ledger; dumps at breakpoints |
 | `assets`, `keys` | decoded assets; the input map |
 | `session` | the session store for an image: show, lint (evidence), merge |
-| `init <dir>` | the decompiled project's shape (§7.3) |
+| `init <dir>` | the decompiled project's shape (§7.3): `--prg <file> [--base <addr>]` or `--rom <file> --base <addr> [--symbols <sym>] [--src <src>]` |
 | `library [calls\|registers\|vectors] [--family <F>]` | the Atari ST standard library catalogue (#442): the TOS trap rows with signature, argument locations, result, clobbers and provenance plus the four family conventions; the chip register rows with direction, value fields, source link, reset and provenance, beside the 16 PSG registers and 16 MFP sources; the vector and sysvar rows with source, enable, ack, handler and the handler convention |
 
 `derived` The envelope: one JSON object on stdout (`{"ok":true, …}` or
@@ -746,6 +758,7 @@ Emulator types only — no `TheST.Machine` type crosses the seam (ADR 0016 §2, 
 | `debug-mem` | a window around an address: bytes, words, per-cell history |
 | `debug-disk` | the FDC's registers, both drives, the last rows of the sector ledger |
 | `debug-input` | the last bytes received on the keyboard ACIA with their instants and reading PCs; the installed vectors |
+| `debug-emutos` | the PC (or `debug-emutos <addr>`) resolved into the booted image's reversible C project (#447, S9): the function name, the statement's line in the project's statements, its address and text; `emutos: null` when the address is not a placed statement or the booted image has no matching project; no host path |
 
 `derived` The seam's contract stays what it was: `pause`/`resume` are the host loop's; `resume` also
 clears a condition pause; `reset` refuses while paused (unchanged); a debug verb that the route does not
@@ -769,6 +782,9 @@ draw, how they call these — are the host layer's (#217), not this document's.
 | `check-input-map` | one injected scancode changes the state and is attributed to its reading PC; the uninjected run's frame equals the injected run's up to the key | S5 |
 | `check-seam-debug` | the debug verbs and projections round-trip over a fake transport and refuse loudly; no Machine type in any payload | S6 |
 | `check-st-calls` | the three trap shapes resolve to their catalogue rows with signature, argument locations and result; a constant hardware write resolves to the register row and the field meaning (PSG select, palette, shifter mode, MFP enable, ISR ack, vector install) and names the subscription; the row census; the CLI `library` verb | S7 |
+| `check-reversec` section 10 | a literal ROM: a decoded `move.l #handler,vector` seeds the CFG, the unknown bytes carry reasons, the ROM manifest carries the whole image, the round trip equals the 24 bytes, a symbol names a function entry or data piece (RAM sysvars name nothing), two decompiles equal, the manifest round-trips through the JSON, a wrong statement is reported at its address, the CLI `decompile --symbols` / `compile --verify` / `init --rom` path | S9 |
+| `check-emutos-reversible` | the real 256 KB UK image: the symbol-seeded CFG coverage (177 948 code / 1 262 data / 82 934 unknown bytes in 439 listed ranges, 1 287 functions, the stub's handlers), the plain and symbol-named decompiles both rebuilt byte-identical to the image (sha256 `3bfdc561…`), the census (54 528 instructions, 54 187 statements, 1 287 functions, 84 198 data bytes, 1 019 of 1 199 symbols resolved, 473 tier-3 instructions), two decompiles byte-identical, the init directory, a tampered statement reported, the shipped artifact (4 382 576 B project, 867 992 B gzip, GPL-2 notice) regenerated byte-identically and embedded in the Emulator — 36.0 s inside a stated 120 s budget (row in `validate.sh`) | S9 |
+| `check-emutos-step` | the project's address ↔ line bijection over 54 187 statements, `debug-emutos` at `_main` 0x00E00030 and the live PC, `emutos: null` off-project, a named error on a malformed argument, no host path, and a boot-sector `trap #13` step landing on `_biostrap` 0x00E00BB2 — 41.6 s inside a stated 120 s budget (row in `validate.sh`) | S9 |
 | the end-to-end report | an agent's run on the owner's own disk: survey, phase map, decompiled C, `compile --verify` equal, assets, key map — recorded in the project's `analysis/` | S6 |
 
 `derived` The G8 frame budget is re-measured in S1 after the memory history lands: the write path is the
@@ -842,9 +858,30 @@ statements, 63 idioms); `check-reversec`'s fixture reports tier 3 = 64 of 70 (35
 calls / 27 idioms). The programs that poke `$FFxxxx` addresses directly are the second half of the
 library, not an afterthought.
 
-`unknown` The code/data split of a real ROM at scale (#447, S9): how the S4 decompiler's CFG coverage
-classifies EmuTOS's 256 KB image (unknown bytes listed, not hidden), the project's size and compile time,
-and how many of the symbol table's names land on a recovered function entry or data piece.
+`derived` The EmuTOS 1.4 reversible C project (#447, S9; landed 2026-12-20). The 256 KB UK image
+(`roms/emutos-1.4/etos256uk.img`, 262 144 B, base `0x00E00000`, sha256 `3bfdc561…`) is decompiled from
+its own symbol table (`etos256uk.sym`/`.src`): the symbol-seeded CFG covers 177 948 code bytes, 1 262
+data bytes and 82 934 unknown bytes (439 ranges, listed with address and reason; the start-up stub's
+`movec` at `0xE00070` is not a 68000 instruction), with 1 287 recovered functions; the two vector
+handlers `0xE00074` and `0xE00088` come from the stub's own `move.l #handler,vector` instructions (no
+symbol names them). The project has 54 528 instructions (tier 1 25 696, tier 2 28 359, tier 3 473:
+87 OS-call sugars over 428 instructions and 45 machine idioms) in 54 187 statements, 84 198 data bytes
+(177 946 code bytes), 1 019 of the 1 199 image symbols resolved to a function entry or data piece,
+and two decompiles are byte-identical. `compile --verify` rebuilds the image byte-identically (one
+`image` segment; rebuilt sha256 `3bfdc561…`, 0.75 s; decompile 6.5 s) on both the plain and the
+symbol-named project, and the init directory verifies equal. The shipped artifact is
+`roms/emutos-1.4/etos256uk-reversec/` — `project.json` 4 382 576 B (sha256 `e1edc860…`),
+`project.json.gz` 867 992 B (sha256 `6ca88d1a…`) embedded in `TheST.Emulator`, `LICENSE.txt`
+(GPL-2, 17 987 B) and `README.md` — regenerated byte-identically by
+`scripts/build-emutos-reversec.sh`. The seam projection `debug-emutos` resolves a PC through it
+(54 187-statement address ↔ line bijection; a boot-sector `trap #13` step lands on `_biostrap`
+0x00E00BB2). Two fixes it needed: `MachineHost.StepInstruction` now widens its slice horizon per
+tick (a fixed four-tick horizon never reached a multi-clock instruction's next schedule and spun
+frozen), and a sugar variant whose span crosses a function boundary is refused instead of indexing
+past the run. **Licence (owner's ruling, 2026-12-20):** the reversible C of EmuTOS stays under
+**GPL v2** — "the reversible C version should stay under GPL v2" — so the artifact travels with
+EmuTOS's `LICENSE.txt` and its README says so. The `check-emutos-reversible` and `check-emutos-step`
+rows are in `scripts/validate.sh` (36.0 s and 41.6 s inside stated 120.0 s budgets on the merged tree).
 
 `unknown` How far the agent's naming gets with the evidence rule: the first end-to-end run (S6) reports
 how many names were accepted, how many rejected by the lint, and how many survived the gate after the
@@ -867,7 +904,7 @@ and its disposition; a field that changes and has none is a channel to add (slot
 | S6 | The agent's kit and the seam's debugger wire | [#431](https://github.com/laurentprudhon/the-st/issues/431) | S2, S3, S4, S5 | `check-seam-debug`, the end-to-end report |
 | S7 | The Atari ST standard library, part 1: the call and register catalogue — TOS traps (GEMDOS/BIOS/XBIOS/AES/VDI) with signatures and register conventions, the chips' registers (`$FFxxxx`: shifter, PSG, MFP, FDC/DMA, ACIAs, STE sound/blitter) with value semantics, and the interrupt/vector table | [#442](https://github.com/laurentprudhon/the-st/issues/442) | — | `check-tos-calls` |
 | S8 | The Atari ST standard library, part 2: semantic TOS calls and hardware accesses in the reversible C — tier-3 sugars, one fixed lowering each | [#443](https://github.com/laurentprudhon/the-st/issues/443) | S7 (#442), #429 | `check-reversec` rows or `check-tos-calls` |
-| S9 | The metal in reversible C: EmuTOS decompiled, named from its own symbols, verified byte-identical and shipped for stepping | [#447](https://github.com/laurentprudhon/the-st/issues/447) | S6 (#431), #429 | `check-emutos-reversible`, `check-metal-step` |
+| S9 | EmuTOS in reversible C: decompiled from its own symbols, verified byte-identical and shipped for stepping | [#447](https://github.com/laurentprudhon/the-st/issues/447) | S6 (#431), #429 | `check-emutos-reversible`, `check-emutos-step` |
 
 `derived` Each slice is vertical — it ends in something that runs and can be looked at; the first,
 S1, is the walking slice (a condition that stops the machine, a view that shows it, a memory cell with
@@ -878,7 +915,7 @@ their values, the subscribe/acknowledge contract of the vectors) as data, then t
 call or a machine idiom, one fixed lowering each) for the programs that call TOS and for those that read,
 write and subscribe directly to the chips' addresses and interrupts.
 
-**The metal in reversible C, 2026-12-20** — the owner's word: "we should ship with the emulator a
+**EmuTOS in reversible C, 2026-12-20** — the owner's word: "we should ship with the emulator a
 reversible C version of emutos, so that users later can step into reversible C functions to debug their
 program up to the metal in a consistent development environment." S9 (#447) ships a reversible C project
 of EmuTOS 1.4 (the 256 KB UK image the tree carries, named from `etos256uk.sym`), proven by the round
