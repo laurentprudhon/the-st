@@ -161,7 +161,7 @@ public static class Annotator
 
                 if (previous is not null && InstructionReader.PushesWordSelector(previous))
                 {
-                    return (int)(previous.Operands[0].Value & 0xFFFF);
+                    return InstructionReader.PushedSelector(previous);
                 }
 
                 return null;

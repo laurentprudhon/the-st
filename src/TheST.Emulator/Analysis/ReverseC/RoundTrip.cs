@@ -127,9 +127,9 @@ public static class RoundTrip
         return Verify(project);
     }
 
-    public static RoundTripReport Verify(byte[] prgBytes, uint loadBase)
+    public static RoundTripReport Verify(byte[] prgBytes, uint loadBase, bool emitSugars = true)
     {
-        DecompiledProject decompiled = Decompiler.Decompile(prgBytes, loadBase);
+        DecompiledProject decompiled = Decompiler.Decompile(prgBytes, loadBase, emitSugars);
         return Verify(decompiled, prgBytes, loadBase);
     }
 

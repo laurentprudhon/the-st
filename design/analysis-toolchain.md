@@ -546,11 +546,28 @@ to that address. Offsets, sizes and addresses are the truth the round trip check
    `movem_l_to(a6, a0, mask)`, `scc_eq(d0b)`, `tas_w(a)`, `trap(1)`, … . The family list is the
    decoder's: because the decoder is graded over all 65 536 first words (`tests/680x0/decode-golden.txt`),
    the intrinsic table derived from it is total — every instruction of the machine has a spelling.
-3. **Sugars** — structured shapes over the branch intrinsics, each with one fixed lowering: `if (cc)
-   goto L;` = `bcc_w(L)`; `if (cc) { A } else { B }` = inverted branch + `bra` + labels; `while (cc) {
-   A }` = the test at the top, `bra` back at the bottom; `do`, `for`. The decompiler emits a sugar only
-   when the bytes are exactly its lowering; the agent may write one the same way, and the gate is the
-   judge either way. **No sugar is an optimisation**: it is a rename of the same control-flow bytes.
+3. **Sugars** — structured shapes over the instruction tiers, each with one fixed lowering.
+   - **The branch sugars**: `if (cc) goto L;` = `bcc_w(L)`; `if (cc) { A } else { B }` = inverted
+     branch + `bra` + labels; `while (cc) { A }` = the test at the top, `bra` back at the bottom;
+     `do`, `for`.
+   - **The catalogue sugars (#443, S8)**, keyed by the #442 rows in `SugarRegistry` (626 entries).
+     A pushed-selector trap row (GEMDOS/BIOS/XBIOS; 102 rows) lowers to the argument pushes
+     right-to-left, `move.w #selector,-(sp)`, `trap #n`, and one of five stack adjusts: base
+     (`addq.l` for N 1..8, `lea N(sp),sp` above), `_addaw` (`addq.l` / `adda.w`), `_addal`
+     (`addq.l` / `adda.l`), `_addqw` (`addq.w` / `lea`), `_noadj` (no adjust: the frame's epilogue
+     restores sp). Each argument expression pins its push instruction: `move.{w,l} expr,-(sp)`,
+     `pea(address)` (PEA), `clr()` (CLR.{w,l}); the argument widths come from the row's structured
+     `StackArguments`. The 72 AES/VDI rows are named refusals (arguments in the AESPB/VDIPB block,
+     varying per call). The eleven machine idioms are keyed by their hardware/vector rows —
+     `psg_select`, `psg_write`, `palette_set`, `palette_add`, `shifter_mode`, `shifter_mode_clr`,
+     `mfp_enable`, `mfp_enable_bset`, `mfp_ack`, `mfp_ack_bclr`, `vector_install` — each in four
+     address encodings: base `abs.w`, `_l` 24-bit `abs.l` ($00FFxxxx), `_l28` 28-bit `abs.l`
+     ($0FFFxxxx), `_l32` 32-bit `abs.l` ($FFFFxxxx). Each name has one fixed lowering; a refused
+     row, a missing or mistyped argument or a malformed `pea()`/`clr()` wrapper is a named compile
+     error at its statement line.
+   - **No sugar is an optimisation**: it is a rename of the same bytes. The agent may write one the
+     same way, the decompiler emits one only when its lowered bytes are exactly the original's,
+     and the gate is the judge either way.
 
 `derived` **No optimisation, either direction**: the decompiler folds nothing (no constant folding, no
 dead-code removal, no loop normalisation, no expression merging — one statement per instruction); the
@@ -565,7 +582,12 @@ variant its intrinsic names). The structure the agent reads is the structure the
   per the PRG's table (so a relocated operand is the address the code runs with). Names come from the
   session store when one exists; otherwise address names (`sub_12345`, `L_1234`, `d_1234`). Types come
   from the operand sizes; struct layouts are proposals (`Assets`/`Structs` proposal tool reads the
-  access patterns' offsets and sizes), the agent adopts and names them.
+  access patterns' offsets and sizes), the agent adopts and names them. Each statement's comment
+  carries the instruction's #442 annotations (trap contract, hardware value decode, subscription
+  sentence) so a site no sugar matches still reads its semantics. Sugars are emitted by default
+  (owner's ruling, 2026-12-20 — `emitSugars: false`, or the CLI's `--no-sugars` on `decompile` and
+  `init`, disables them); the decompiler emits a catalogue sugar only when lowering the candidate
+  through the same compiler reproduces the consumed instructions word for word.
 - **Compiler (C → bytes).** Two passes: layout (every `@` placed declaration at its address, functions
   at their addresses, labels at their offsets) and lowering (each statement to its instruction bytes;
   each absolute-address reference in an operand or a data word to a relocation entry, ordered by
@@ -625,7 +647,7 @@ stable for an agent to script (S3–S6):
 | `prg <file>` | header fields, segment sizes, the relocation table, DRI symbols, the PRG verdict (packed or not) |
 | `disasm <prg\|bin>` | the annotated listing (text, or JSON rows for the agent) |
 | `cfg <prg\|bin>` | functions, blocks, edges, the recovered entry points |
-| `decompile <prg>` | the C project (statements + declarations + manifest) |
+| `decompile <prg> [--no-sugars]` | the C project (statements + declarations + manifest); sugars on by default, `--no-sugars` keeps them raw |
 | `compile --verify <project>` | the bytes rebuilt, the round-trip verdict, the first mismatch |
 | `run <image>` | boot (or run to an instant) with a condition; the phase map from the sector ledger; dumps at breakpoints |
 | `assets`, `keys` | decoded assets; the input map |
@@ -729,6 +751,7 @@ draw, how they call these — are the host layer's (#217), not this document's.
 | `check-volume` | extracted bytes re-hash equal; a broken FAT chain is reported; a PRG's fixup count matches an independent count and no fixup sits 254 bytes after the previous one | S3 |
 | `check-disasm` | a listing re-encodes to the same bytes; zero instructions the encoder refuses on the sample; a function known from a string is found from the entry alone; the coverage is counted | S3 |
 | `check-reversec` | a literal fixture PRG: bytes → C → bytes equal (TEXT, DATA, relocations, header); after renaming/typing declarations the same bytes; a deliberate wrong statement is reported at its address | S4 |
+| catalogue sugars (§8 of `check-reversec`) | the 626-row registry keyed by the catalogue; thirty-five sugar statements (eight OS-call variants with `pea()`/`clr()` pushes and the five stack adjusts, twenty-seven chip idioms in four address encodings) compile to hand-written 68000 words and the decompiler matches only exact bytes; non-matching sites stay raw with their annotations; the census reports tier 3 by class; thirteen named compile errors at their lines | S8 |
 | `check-assets` | binary → PNG → binary identical; the palette equals the committed frame's at the frozen instant; the PSG writes' first frames equal a known-good player | S5 |
 | `check-input-map` | one injected scancode changes the state and is attributed to its reading PC; the uninjected run's frame equals the injected run's up to the key | S5 |
 | `check-seam-debug` | the debug verbs and projections round-trip over a fake transport and refuse loudly; no Machine type in any payload | S6 |
@@ -766,12 +789,33 @@ vectors at the default VR base $40, the VBL/HBL autovectors, the exception and t
 handler convention). Two readings moved to the vendored EmuTOS 1.4 source: AES/VDI trap #2 carries an entry opcode
 in `d0.w` (200/201 AES, 115 VDI) and the function code lives in `control[0]` of the parameter block, never in
 `d0.w`; VDI 17/18 are `vsl_color`/`vsm_type` (the tree had named them `vsl_height`/`vsin_mode`; `vsin_mode` is 33,
-now a row). What remains open is #443: the tier-3 sugars whose fixed lowerings these rows will key on.
+now a row). The tier-3 sugars keyed on these rows landed as #443 (next paragraph).
 
-`unknown` Whether the sugar classes — TOS calls and machine idioms (chip register writes, vector
-subscribes) — are emitted by the decompiler by default (#443, S8): #429's ruling is no sugars from the
-decompiler; a sugar has one fixed lowering and the round trip decides each match. The programs that poke
-`$FFxxxx` addresses directly are the second half of the library, not an afterthought.
+`derived` The breadth of the tier-3 sugars (#443, S8; landed 2026-12-20). `SugarRegistry` holds **626
+entries** keyed by the catalogue: 510 pushed-selector call variants (102 rows x the five stack adjusts
+base, `_addaw`, `_addal`, `_addqw`, `_noadj`), 72 AES/VDI refusals, and 44 machine idioms (11 idioms x
+four address encodings: `abs.w`, `_l` $00FFxxxx, `_l28` $0FFFxxxx, `_l32` $FFFFxxxx). The fixed
+lowering goes through the encoder; the decompiler emits a sugar only when the candidate lowered by the
+same compiler reproduces the bytes; unmatched sites stay raw with the #442 annotations in their
+comment. A 33-binary real-world sweep (74 834 decompiled instructions) found the variants and
+measured the result: with emission on, 388 OS-call sugar statements (1 679 instructions) and 63 chip
+idioms (63 instructions) become tier-3 statements, 206 unmatched trap sites stay raw and annotated,
+and the round-trip verdict is identical with emission on and off (21 of 33 binaries equal; the two
+compiler bugs the sweep exposed — inline immediates in `RelocationSlots` and the relocation range
+excluding BSS — were fixed on the branch). What stays raw: AES/VDI blocks, packed-Pea word-argument
+calls, and any push shape the fixed lowering does not name (a register materialised between pushes, a
+selector not last, a non-contiguous sequence).
+
+`settled` Whether the sugar classes — TOS calls and machine idioms (chip register writes, vector
+subscribes) — are emitted by the decompiler by default (#443, S8; owner's ruling 2026-12-20): **yes** —
+"sugars are the decompiler default, but they can be disabled via a parameter". `Decompiler.Decompile(bytes,
+base)` and `RoundTrip.Verify(bytes, base)` default `emitSugars: true`; `emitSugars: false`, or the CLI's
+`--no-sugars` on `decompile` and `init`, keeps the raw statements (tier 3 = 0, annotated). #429's earlier
+ruling (no sugars from the decompiler) is superseded. Census at the ruling (commit `8628e425`): the
+33-binary sweep reports tier 1 35 734, tier 2 37 358, tier 3 1 742 of 74 834 instructions (388 OS-call
+statements, 63 idioms); `check-reversec`'s fixture reports tier 3 = 64 of 70 (35 sugar statements, 8 OS
+calls / 27 idioms). The programs that poke `$FFxxxx` addresses directly are the second half of the
+library, not an afterthought.
 
 `unknown` The code/data split of a real ROM at scale (#447, S9): how the S4 decompiler's CFG coverage
 classifies EmuTOS's 256 KB image (unknown bytes listed, not hidden), the project's size and compile time,
