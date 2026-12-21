@@ -278,7 +278,68 @@ scancode; the Space cheat is level-triggered; `0x3C33A` is the player entity's t
 
 **The scratch driver's `StopWhen` probe is not a witness**: the engine offers the condition only at
 some boundaries, so a hit list is phase-dependent (a site the game executes every frame can read 0
-hits). Use the ledger's reading PCs and the state words at frame boundaries.
+hits), and a fired condition leaves the engine paused — the frame loop must
+`while (machine.Engine.Paused) { machine.Engine.Resume(); debugger.RunTo(end); }` or the next
+`RunTo` throws — while the same boundary re-fires on every resume unless the hit is deduped per
+(frame, pc). Use the ledger's reading PCs and the state words at frame boundaries. Keep the script
+and the result in separate directories (`scripts/`, `results/`): passing the script's own path as
+the output overwrites it, and the run that then prints results is running a file it already rewrote.
+
+## 4.4 The rebuild (S5)
+
+Landed in S5 (#478): `StWriter` (`src/TheST.Emulator/Media/StWriter.cs`, `StReader`'s inverse — a
+`.st` is the logical dump verbatim, its length naming a geometry row),
+`VolumeWriter.ReplaceFile` (`Analysis/VolumeWriter.cs`, a same-size in-place replace on the file's
+own chain, the rest of the volume byte-for-byte, refusals validated before a byte moves), and
+`analysis-cli rebuild <project> --image <image.st> [--write <out.st>] [--path <volume path>]`
+(`Analysis/Rebuild.cs`; the harness witness is `check-rebuild`, 39 `  ok  ` rows).
+
+- **Which files a project maps to**: every volume entry whose 8.3 name equals the project's source
+  name from its `project.json` (`prg.name` / `rom.name`, case-insensitive, any directory) — the
+  `RICK.PRG` project replaces `RICK.PRG` **and** `AUTO/RICK.PRG` — or exactly one entry with
+  `--path <volume path>`. Untouched files are read back through a fresh volume and reported
+  `preserved[]`; `replaced[]` reports `originalSha256` / `compiledSha256` / `rebuiltSha256` and
+  `equal`.
+- **The envelope**: one JSON object (`ok`, `verb`, `equal`, `kind`, `sourceName`, `compiled`,
+  `geometry`, `image{bytes,originalSha256,rebuiltSha256,equal}`, `replaced[]`, `preserved[]`), no
+  host paths; `ok:true` when the rebuild ran, `equal` when the bytes and the image equal the
+  originals; exit 1 when `equal:false` (like `compile --verify`); `--write` is the image
+  destination (`--out` stays the CLI payload); a refusal throws and is `ok:false` (exit 1) before
+  anything is written.
+- **The witness on the owner's image** (`$CLI=tools/analysis-cli/bin/Release/net11.0/analysis-cli`,
+  `IMG=/opt/data/the-st/store/05a43357dff2f9ab.st`, `R=/opt/data/the-st-analysis/rick-dangerous`):
+
+```sh
+$CLI rebuild $R/work/rickdat-project --image $IMG --write $R/work/rebuild/step1.st
+$CLI rebuild $R/project --image $R/work/rebuild/step1.st --write $R/work/rebuild/step2.st
+```
+
+  Step 1 replaces `RICK.DAT` (99 762 B, 98 clusters, `f5d3676b…`) and preserves `AUTO/RICK.PRG`,
+  `RICK.PRG` (198 B, `ab932481…`) and `RUN.S` (463 B, `74e632a2…`); step 2 replaces both
+  `AUTO/RICK.PRG` and `RICK.PRG` and preserves `RICK.DAT` and `RUN.S`. Both envelopes report
+  `equal: true` and the image sha256
+  `05a43357dff2f9ab5479733ca9ba17f1a2a753309d828c4de1f8ddb21550f580` on both sides
+  (`sha256sum step1.st step2.st` = the owner's hash, 368 640 B each).
+- **The machine witness**:
+
+```sh
+$CLI probe --rom roms/emutos-1.4/etos256uk.img --floppy <image> --frames 1400 --no-digest \
+  --dir probe --peek 1399:3AE16:4
+$H boot --floppy <image> --frames 1300 --out boot
+```
+
+  Original and rebuilt: `pc e13ca2`, 12 410 921 instructions, machineTime 897 433 584;
+  `peek@1399 03ae16: 00000000`; boot `machine_time=833331184`, `instructions=12384375`,
+  `interrupts=6503`, `exceptions=8900`, `bus_cycles=26940717`, `disk_commands=272`,
+  `disk_fdc_track=23`, `frames_to_desktop=never`, `face_desktop=6072`, `type_frame=never`,
+  `type_bytes=0`, exit 2 on both (the cracktro waits for a key, §4.3).
+- **Recorded limits**: `rebuild` writes `.st` only (`.msa`/`.stx` writes are `MsaWriter`/`StxWriter`
+  but the verb does not dispatch on the container) and replaces same-size only (a size change is
+  refused by name; it would need cluster allocation and a FAT/directory rewrite).
+
+**Two traps measured in S5**: walking every entry of the tree to collect `preserved` files must
+skip directories (`Volume.ReadFile` refuses one: the first run said `'AUTO' is a directory`); and
+`rebuild`'s `--out` is the CLI payload, not the image (use `--write`).
 
 ## 5. Naming with evidence, assets, inputs, rebuild, guide
 
@@ -313,10 +374,11 @@ hits). Use the ledger's reading PCs and the state words at frame boundaries.
   asset-name corrections and additions (S3: 180 names) stay in the store; the C's `d_0000CC0A`
   blob keeps its numeric name because the 170 960-byte extent is not one object.
 - Inputs: `keys` maps the reading PCs; the game's own read sites (S4).
-- Rebuild: `#478` lands the FAT12 volume writer, the `.st` encoder and `rebuild`; until then the
-  project-side byte proofs are `verify` on each project (the packed `RICK.DAT` project at base
-  `0x0157D4` round-trips with its 99 178 payload bytes as data, so the rebuild needs no packer for
-  byte-identical files).
+- Rebuild (landed S5, #478): `analysis-cli rebuild <project> --image <image.st> [--write <out.st>]
+  [--path <volume path>]` — the commands and readings are in §4.4; the packed `RICK.DAT` project at
+  base `0x0157D4` and `project/` (`RICK.PRG`, base `0x0001C000`) chain to the owner's image
+  sha256, so the rebuild needs no packer for byte-identical files. Run `./verify` on a project
+  first (`equal: true`) — the rebuild compiles the same C.
 - Guide: S6 writes the mechanics document cited into the reversible C.
 
 ## 6. Each sitting's deliverables

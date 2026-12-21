@@ -6,6 +6,8 @@ numbers were re-taken on `dfe5d75a` (sources identical to `c3c413a7`: compiled-s
 `b67dd0fb…`). S3's numbers were re-taken on `0a04619e` (sources identical to `dfe5d75a`, same
 compiled-source tree sha256; the #483 branch cuts from it). S4's numbers were re-taken on
 `179ffb67` (the S3 landing; sources identical to `0a04619e`, same compiled-source tree sha256).
+S5's numbers were re-taken on the fresh `478-rick-dangerous-s5` worktree of `c068f707` (the S4
+landing), and the S5 code is `b169eac5`.
 
 ## The quick readings (fast; re-take on your worktree's fresh build)
 
@@ -16,15 +18,16 @@ dotnet build TheST.sln -c Debug -v q -nologo
 dotnet build TheST.sln -c Release -v q -nologo
 dotnet build tools/validation-harness/validation-harness.csproj -c Debug -v q -nologo
 H=tools/validation-harness/bin/Debug/net11.0/validation-harness
-for c in check-volume check-disasm check-reversec check-st-calls check-assets check-probe check-trace-diff; do
+for c in check-volume check-disasm check-reversec check-st-calls check-assets check-probe check-trace-diff check-rebuild; do
   printf '%-18s %s ok\n' "$c" "$($H $c | grep -c '^  ok  ')"
 done
 ```
 
 Expected: `check-volume 64`, `check-disasm 50`, `check-reversec 102`, `check-st-calls 48`,
-`check-assets 54`, `check-probe 42`, `check-trace-diff 18`. (`check-input-map` boots EmuTOS and is
-not a quick reading; `check-probe` ~25 s.) If a count differs, the binary is stale or the tree has a
-new file — re-build (`dotnet build-server shutdown` first if a concurrent build bit).
+`check-assets 54`, `check-probe 42`, `check-trace-diff 18`, `check-rebuild 39`. (`check-input-map`
+boots EmuTOS and is not a quick reading; `check-probe` ~25 s.) If a count differs, the binary is
+stale or the tree has a new file — re-build (`dotnet build-server shutdown` first if a concurrent
+build bit).
 
 ## The machine's readings (analysis-only tickets must leave them unmoved; no bless owed)
 
@@ -118,6 +121,30 @@ on a landed instrument — the in-tree verb is #490. The sharpest proof is the l
 `ikbd_isr` reads at `0x03AE68`/`0x03AEBE`/`0x03AEA2` with the exact bytes injected, and the state
 words move (trainer `0x6606`, palette `0x00FF`, `0x3C33E` 0x08→0x22) only while those bytes sit in
 `0x3AE16..0x3AE18`.
+
+## The S5 rebuild witnesses (#478 S5; re-taken on `c068f707`, code `b169eac5`)
+
+Measurements: `/opt/data/the-st-analysis/rick-dangerous/analysis/s5-rebuild.md`; envelopes
+`analysis/s5-rebuild-{rickdat,rickprg}.json`; written images `work/rebuild/step1.st`, `step2.st`.
+
+| witness | reading |
+|---|---|
+| quick readings (fresh `478-rick-dangerous-s5` worktree of `c068f707`, Debug harness) | `check-volume 64`, `check-disasm 50`, `check-reversec 102`, `check-st-calls 48`, `check-assets 54`, `check-probe 42`, `check-trace-diff 18` `ok`; the new `check-rebuild` **39 `  ok  `** |
+| `check-rebuild` behaviour | PASS; mutating the expected cluster count (`2` → `3`) fails that row and the check (`FAIL`), restored → `PASS` |
+| `./verify` on `work/rickdat-project/` and `project/` | `equal: true` on both (unchanged) |
+| `rebuild work/rickdat-project --image 05a43357…st --write work/rebuild/step1.st` | `ok:true, equal:true`; replaced `RICK.DAT` 99 762 B, 98 clusters, `originalSha256` = `compiledSha256` = `rebuiltSha256` = `f5d3676b…`; preserved `AUTO/RICK.PRG`, `RICK.PRG` (198 B, `ab932481…`), `RUN.S` (463 B, `74e632a2…`) all equal; image `originalSha256` = `rebuiltSha256` = `05a43357dff2f9ab5479733ca9ba17f1a2a753309d828c4de1f8ddb21550f580`, `equal:true` |
+| `rebuild project --image work/rebuild/step1.st --write work/rebuild/step2.st` | `ok:true, equal:true`; replaced both `AUTO/RICK.PRG` and `RICK.PRG` (198 B, 1 cluster each); preserved `RICK.DAT`, `RUN.S`; image sha256 still `05a43357…f580`, `equal:true` |
+| `sha256sum step1.st step2.st` | both `05a43357dff2f9ab5479733ca9ba17f1a2a753309d828c4de1f8ddb21550f580`, 368 640 B each |
+| `probe --rom roms/emutos-1.4/etos256uk.img --floppy <image> --frames 1400 --no-digest --peek 1399:3AE16:4` | original and rebuilt: `pc e13ca2`, instructions 12 410 921, machineTime 897 433 584; `peek@1399 03ae16: 00000000` |
+| `boot --floppy <image> --frames 1300` | original and rebuilt: `pc=e13ca2`, `machine_time=833331184`, `instructions=12384375`, `interrupts=6503`, `exceptions=8900`, `bus_cycles=26940717`, `disk_commands=272`, `disk_fdc_track=23`, `frames_to_desktop=never`, `face_desktop=6072`, `type_frame=never`, `type_bytes=0`, exit 2 (timing lines differ only) |
+| bar | `scripts/validate.sh` stamp `runs/20261221T221943Z`: 3 069 `   ok` rows, G1–G7/G5/G6/G9 and every check green, **1 FAIL G8 13.04 ms** (budget 11.50, desktop 10.94, pops 68 221.3 — a host reading: the parent `c068f707` alone 12.33 ms, the branch's re-reads 12.28 / 12.17, same pops; the owner said the bar need not be re-run); `check-layers.sh` PASS 16 `   ok`; Debug + Release builds 0/0 and the harness project build 0/0 |
+| source tree | `git diff --stat c068f707 HEAD -- src/TheST.Machine` empty; no bless owed |
+| filed the same turn | **#496** (S6, the guide) assigned, brief `docs/handoffs/the-st-496-rick-dangerous-s6.md` |
+
+**The S5 witnessing split**: the sharpest proof is the chained image sha256 — two `rebuild` runs
+(`RICK.DAT`, then `RICK.PRG` + `AUTO/RICK.PRG`) through `VolumeWriter` + `StWriter` reproduce the
+owner's image byte-identically with `RUN.S` preserved; `check-rebuild` grades the writer and verb on
+literal fixtures (a fragmented chain, the untouched regions, the refusals).
 
 ## What a landing must prove
 

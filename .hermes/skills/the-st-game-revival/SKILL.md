@@ -18,9 +18,11 @@ sitting 2 (S2) measured the game body's reversible-C project at scale and the na
 3 (S3) measured the assets — the four screen PNG round trips, the palettes, the font/tilesets, the
 macro tiles and level maps, the entity sprite frames and the sound engine/tables; sitting 4 (S4)
 measured the inputs — the IKBD handler's ACIA ledger with its reading PCs, the stick/scancode
-storage and every control's read site on the live title. Slices S5–S7 remain (S5 is #478, the
-rebuild) and each sitting takes one, files the next ticket and brief, and writes down what it
-measured.
+storage and every control's read site on the live title; sitting 5 (S5, #478) landed the rebuild —
+the FAT12 volume writer (`VolumeWriter.ReplaceFile`), the `.st` encoder (`StWriter`), `analysis-cli
+rebuild` and `check-rebuild`, and reproduced the owner's image byte-identically. Slices S6–S7
+remain (S6 is #496, the guide); each sitting takes one, files the next ticket and brief, and writes
+down what it measured.
 
 ## When to Use
 
@@ -43,7 +45,12 @@ measured.
   required.
 - **The process is the deliverable.** Update `design/game-revival.md` and this skill with what the
   sitting measured; file the missing tooling the sitting hit; write the sitting's record and the
-  next ticket + brief.
+  next ticket + brief. **This skill lives in two copies** — the repository's
+  `.hermes/skills/the-st-game-revival/` (the deliverable, committed with the sitting) and the
+  installed profile copy sessions actually load: reconcile them both ways first (`diff -rq`; a hunk
+  written only in the profile copy is a correction the repo never received), edit the repo copy,
+  then copy it over the profile copy and confirm `diff -rq` clean — a sitting that edits one copy
+  leaves the next session loading the other.
 - **A sitting lands in the same session.** Its docs commit goes on a branch off `origin/main`, a PR
   opens naming the ticket, the record is amended with the PR number (amend, then force-push the
   unmerged branch) before the merge, the merge commit's subject names the ticket (`Merge
@@ -108,10 +115,22 @@ measured.
    `Controllers.Stick` + `MachineDebugger` from a scratch driver outside the-st and emitted the
    `keys`-shaped JSON (`process.md` §4.3, `formats.md` §5.6). Each control is attributed to its
    reading PC (the ledger's prefetch PC) and its byte/bit.
-10. **rebuild PRG** — the `rebuild` verb (missing: #478) → rebuilt bytes equal the original files.
-11. **rewrite the disk image** — FAT12 volume writer + `.st` encoder (missing: #478) → rebuilt
-    image sha256 equals the original's (`05a43357…f580`).
-12. **verify the image** — boot the rebuilt image in the machine → same boot/probe witness.
+10. **rebuild PRG** — the `rebuild` verb (landed S5, #478): `analysis-cli rebuild <project>
+    --image <image.st> [--write <out.st>] [--path <volume path>]` compiles the project, replaces
+    every volume entry whose 8.3 name equals the project's source name (`project.json`
+    `prg.name`/`rom.name`, case-insensitive, any directory — `RICK.PRG` replaces `RICK.PRG` *and*
+    `AUTO/RICK.PRG`) or the one at `--path`, reads every touched and untouched file back through
+    a fresh volume and reports `replaced[]`/`preserved[]` with `originalSha256` = `compiledSha256`
+    = `rebuiltSha256` (the witness: each rebuilt file's sha256 equals the original's).
+11. **rewrite the disk image** — `VolumeWriter.ReplaceFile` (a same-size in-place replace on the
+    file's own chain, the rest of the volume byte-for-byte) + `StWriter.Encode` (a `.st` is the
+    logical dump verbatim, its length naming a geometry row); the `rebuild` verb's `--write` does
+    both. Witness: the rebuilt image's sha256 equals the original's (`05a43357…f580` after
+    `rebuild work/rickdat-project` then `rebuild project`; `RUN.S` preserved).
+12. **verify the image** — boot the rebuilt image in the machine → same boot/probe witness
+    (`probe --rom roms/emutos-1.4/etos256uk.img --floppy <rebuilt> --frames 1400`: pc `e13ca2`,
+    12 410 921 instructions; `boot --floppy <rebuilt> --frames 1300`: the machine counters
+    identical, `frames_to_desktop=never` — the cracktro waits for a key, S4).
 13. **the guide** — mechanics document, cited into the reversible C → every claim names its
     function or address.
 
@@ -141,17 +160,26 @@ measured.
 | the level select is skipped on a fresh boot | `level_intro_screen 0x3B4B2` tests `*(u16*)0x3B4AE` at `0x3B4C0`; `game_main` clears it (`0x3F826`) and `check_level_exit 0x3B698` raises it — with 0 the SELECT LEVEL screen does not appear and the up/down bits clamp (`0x3B4AC` stays 0); the flow is title → briefing (`0x3D1E0`, trigger `0x3D360`) → play | `formats.md` §5.6 |
 | the Space cheat is level-triggered | `palette_cheat_toggle 0x3FA44` compares `0x3AE18` with `0x39` on every call: a held make toggles per call, a 1-frame make once (`0x3FA42` 0x00FF, `0x3FACE` the alternate palette) | `formats.md` §5.6 |
 | the real title's bitmap shapes have no `assets` verb | 8-px row-interleaved plane-byte tiles and unmasked 32-px longword sprite frames cannot be expressed by `assets tile`/`sprite`; S3 filed #485/#486 (and #487 for the tracker/SNDH player) rather than hashing a scratch decode | `tooling-gaps.md` |
+| a `StopWhen` break condition is not a witness | the engine offers the condition only at the boundaries it hands out, so a hit list is phase-dependent (a site executed every frame can read 0 hits), and the same boundary re-fires on every resume unless the hit is deduped per (frame, pc); use the ledger's reading PCs and the state words at frame boundaries | `process.md` §4.3 |
+| `RICK.PRG` and `AUTO/RICK.PRG` are the same file twice | `rebuild`'s name rule replaces every volume entry with the project's 8.3 source name — both (the envelope lists `AUTO/RICK.PRG`, `RICK.PRG`); `--path` names exactly one; replacing one only leaves the other stale and still bootable (TOS runs `AUTO/RICK.PRG`) | `formats.md` §6 |
+| the writer is same-size only | `VolumeWriter.ReplaceFile` refuses a size change by name (grow/shrink would need cluster allocation, a FAT and a directory-entry rewrite); the rebuild's files round-trip to the same size; the plan is validated before a byte moves so a refusal leaves the image byte-identical | `formats.md` §6 |
+| a directory matched the source name in a naive tree flatten | collecting the preserved files walks every entry — filter `IsDirectory` (and when matching targets): `Volume.ReadFile` refuses a directory by design (`'AUTO' is a directory`) | `process.md` §4.4 |
+| `rebuild`'s `--out` is not the image | the generic `--out` pre-parse takes the payload file for every verb but `extract`; the rebuilt image needs `--write <out.st>` (the `assets sndh`/`assets screen` convention) | `process.md` §4.4 |
+| a `.st` carries no geometry | `StWriter.Encode` validates the length against `DiskImageLoader.LookupSize` (the reader's own table); 368 639 bytes is refused by name — never "pad" a logical image into a container | `formats.md` §6 |
+| `boot --floppy` on the title exits 2 | the image never reaches the desktop: the cracktro's `Crawcin` waits at pc `e13ca2` (S4), so the boot rows read `frames_to_desktop=never` and the exit is 2 on the original too — the identical reading is the witness | `process.md` §4.4 |
 
 ## References
 
 - `references/process.md` — each pipeline step with its exact commands, the probe/RAM method, the
-  decompile/init/verify details, §4.2 the assets (S3), and the per-sitting deliverables.
+  decompile/init/verify details, §4.2 the assets (S3), §4.3 the inputs (S4), §4.4 the rebuild (S5),
+  and the per-sitting deliverables.
 - `references/formats.md` — the Medway Boys / Zippy packer format measured on `RICK.DAT`, the
-  addresses and sizes of the unpacked image, the `.stx` track map, the `.st` volume, and §5 the
+  addresses and sizes of the unpacked image, the `.stx` track map, the `.st` volume, §5 the
   title's asset and input shapes (screens/palettes, 8×8 row-interleaved tiles, macro tiles/maps,
-  entity frames, the sound engine/tracker tables, the IKBD storage).
-- `references/tooling-gaps.md` — the missing-tooling register (#478, #479, #485, #486, #487, and
-  the S4 input-injection note) and the workarounds available today.
+  entity frames, the sound engine/tracker tables, the IKBD storage) and §6 the rebuild's shapes
+  (the in-place same-size writer, the `.st` encoder's length rule).
+- `references/tooling-gaps.md` — the missing-tooling register (#478/#479/#485/#486/#487, the S4
+  input-injection note) and the workarounds available today; #478 landed in S5.
 - `references/witnesses.md` — the readings a sitting must reproduce, the bar commands, and what a
   docs-only landing must prove.
 - `design/game-revival.md` (the repository-side pipeline and campaign map),

@@ -7,11 +7,14 @@ body's reversible-C project at scale and the naming pass; sitting 3 (S3, 2026-12
 — sources identical to `dfe5d75a`) took the assets (screens, palettes, font/tilesets, maps, sprite
 frames, sound and music); sitting 4 (S4, 2026-12-21, tree `179ffb67` — the S3 landing, sources
 identical to `0a04619e`) took the inputs (the IKBD handler, the stick/scancode storage and every
-control's read site, measured on the live title). The skill `.hermes/skills/the-st-game-revival/` carries the same process
+control's read site, measured on the live title); sitting 5 (S5, 2026-12-21, tree `c068f707` + the
+S5 code `b169eac5`) took the rebuild (the FAT12 volume writer, the `.st` encoder, `analysis-cli
+rebuild` and `check-rebuild` — the rebuilt image is byte-identical to the owner's). The skill
+`.hermes/skills/the-st-game-revival/` carries the same process
 as operating instructions (commands, traps, formats, witnesses); the sitting records live beside this
 file under `docs/handoffs/` (`the-st-477-after-s1-the-unpack.md`,
 `the-st-480-after-s2-reversible-c.md`, `the-st-483-after-s3-assets.md`,
-`the-st-488-after-s4-inputs.md`).
+`the-st-488-after-s4-inputs.md`, `the-st-478-after-s5-the-rebuild.md`).
 
 ## 1. The rules the campaign runs on
 
@@ -43,9 +46,9 @@ file under `docs/handoffs/` (`the-st-477-after-s1-the-unpack.md`,
 | 7 | **naming with evidence** | `session <image> --store <dir>`; `--lint`; edit `decl/declarations.c` + `src/statements.c`; `./verify` after every edit | names with a body fact (trap, operand, string, caller); `session --lint` clean | the evidence rule (`the-st-disk-analysis` → `references/naming-with-evidence.md`; `design/analysis-toolchain.md` §4.3) |
 | 8 | **assets** | `analysis-cli assets screen\|sprite\|tile\|sndh\|rsc <file> … --png <out> --png-roundtrip` | each asset PNG/SND round trip identical | the asset formats (`design/analysis-toolchain.md` §6; `the-st-analysis-toolchain` → `references/assets-and-inputs.md`) |
 | 9 | **inputs** | `analysis-cli keys <rom> …`; the game's own read sites | the key map resolved against the live machine and the game's read sites: each control attributed to its reading PC | the input ledger (`design/analysis-toolchain.md` §6) |
-| 10 | **rebuild PRG** | the `rebuild` verb (not landed: **#478**) | rebuilt PRG bytes equal the original files | the PRG container (`formats.md`) |
-| 11 | **rewrite the disk image** | the FAT12 volume writer + `.st` encoder (not landed: **#478**) | rebuilt disk image sha256 equal to the original's (`05a43357…f580` for the target) | FAT12 volume + `.st` (`formats.md`) |
-| 12 | **verify the image** | boot the rebuilt image in the machine and probe it | the same boot/probe witness as the original; the title reaches its desktop/screen | the witness agreement (`the-st-machine-debugging`) |
+| 10 | **rebuild PRG** | `analysis-cli rebuild <project> --image <image.st> [--write <out.st>] [--path <volume path>]` (landed S5, #478) | the rebuilt file's sha256 equals the original file's (`compile --verify` equal first, then `replaced[]` `originalSha256` = `compiledSha256` = `rebuiltSha256`, read back through a fresh volume) | the PRG container (`formats.md`) |
+| 11 | **rewrite the disk image** | `VolumeWriter.ReplaceFile` + `StWriter.Encode` (the `rebuild` verb's `--write`; landed S5, #478) | the rebuilt image's sha256 equals the original's (`05a43357…f580` after `work/rickdat-project` then `project/`; preserved files reported equal) | FAT12 volume + `.st` (`formats.md` §6) |
+| 12 | **verify the image** | `analysis-cli probe --rom roms/emutos-1.4/etos256uk.img --floppy <rebuilt> --frames 1400`; `boot --floppy <rebuilt> --frames 1300` | the same boot/probe witness as the original: pc `e13ca2`, 12 410 921 instructions, the boot machine counters identical, `frames_to_desktop=never` (the cracktro waits for a key, S4) | the witness agreement (`the-st-machine-debugging`) |
 | 13 | **the guide** | write the mechanics document, cited into the reversible C | every claim names its function or address (reviewed against the code) | — |
 
 ## 3. The campaign map (slices S1–S7, #477's body)
@@ -56,8 +59,8 @@ file under `docs/handoffs/` (`the-st-477-after-s1-the-unpack.md`,
 | **S2** | the game's reversible-C project(s): the decompiled title named with evidence (session store `session --lint` clean at scale), every function equal under `compile --verify`; the naming workflow written down | project(s) at scale: functions/statements verified equal, lint clean, the naming rules in the skill | **landed 2026-12-21** (`docs/handoffs/the-st-480-after-s2-reversible-c.md`) |
 | S3 | the assets: screens, sprites/tiles, palettes, sounds/music extracted and round-tripped; the format documented | each asset PNG/SND round trip identical; the decode documented with its addresses | **landed 2026-12-21** (`docs/handoffs/the-st-483-after-s3-assets.md`; missing decoders **#485/#486/#487**) |
 | S4 | the inputs: the key map resolved against the live machine and the game's own read sites | `keys` on the rebuilt title; each control attributed to its reading PC | **landed 2026-12-21** (`docs/handoffs/the-st-488-after-s4-inputs.md`; the in-tree injection instrument filed **#490**; the witness ran on the scratch driver `work/s4-injector/`) |
-| S5 | the rebuild: FAT12 volume writer, `.st` encoder, `rebuild` verb, `check-rebuild` rows, `validate.sh` row; rebuilt PRG bytes equal original files and rebuilt image sha256 equal `05a43357…f580` | the image hash equals the original's; the rebuilt disk boots the title with the same boot/probe witness | **filed #478** — brief `docs/handoffs/the-st-478-rick-dangerous-s5.md` |
-| S6 | the guide: mechanics, level/entity formats, engine loops, interrupts/sound, screen flow, scoring/timer, controls, cited into the reversible C | the document reviewed against the code: every claim names its function or address | named in #477 |
+| S5 | the rebuild: FAT12 volume writer, `.st` encoder, `rebuild` verb, `check-rebuild` rows, `validate.sh` row; rebuilt PRG bytes equal original files and rebuilt image sha256 equal `05a43357…f580` | the image hash equals the original's; the rebuilt disk boots the title with the same boot/probe witness | **landed 2026-12-21** (`docs/handoffs/the-st-478-after-s5-the-rebuild.md`; `VolumeWriter`, `StWriter`, `analysis-cli rebuild`, `check-rebuild` 39 `ok`) |
+| S6 | the guide: mechanics, level/entity formats, engine loops, interrupts/sound, screen flow, scoring/timer, controls, cited into the reversible C | the document reviewed against the code: every claim names its function or address | **filed #496** — brief `docs/handoffs/the-st-496-rick-dangerous-s6.md` |
 | S7 | the campaign screen: re-read the skill/design against what the sessions actually did; close #477 | the process doc and skill match the landed tooling and its evidence | named in #477 |
 
 ## 4. What sitting 1 measured (2026-12-21 on `0d98cd1e`)
@@ -283,13 +286,65 @@ the keys-shaped ledger: `analysis/s4-keys-title.json`; the scratch driver and it
   during a fall did not restart (run 10/11) while standing it did (run 06); after the second P the
   player moved without input; the scratch driver's `StopWhen` site probe is not a witness.
 
+### 4.6 the rebuild (S5, 2026-12-21 on `c068f707` + the S5 code `b169eac5`)
+
+Full measurements and envelopes: `/opt/data/the-st-analysis/rick-dangerous/analysis/s5-rebuild.md`
+(`analysis/s5-rebuild-rickdat.json`, `s5-rebuild-rickprg.json`, `s5-probe-{orig,rebuilt}.json`,
+`work/rebuild/step1.st`, `step2.st`).
+
+- **What landed** (#478): `StWriter` (`src/TheST.Emulator/Media/StWriter.cs`) — `StReader`'s inverse,
+  a `.st` is the logical sector dump verbatim, its length validated against
+  `DiskImageLoader.LookupSize`'s geometry table; `Volume`'s three read-only accessors (`LogicalImage`
+  the same backing array, `ClusterBytes`, `ClusterOffset`); `VolumeWriter.ReplaceFile`
+  (`Analysis/VolumeWriter.cs`) — a **same-size** replacement written in place on the file's own
+  cluster chain, in chain order, only the directory entry's declared Size bytes, the last partial
+  cluster's tail / both FAT copies / boot sector / root directory / every other file's clusters left
+  byte-for-byte, refusals (size change, missing path, directory) validated before a byte moves;
+  `Rebuilder` + `analysis-cli rebuild <project> --image <image.st> [--write <out.st>]
+  [--path <volume path>]`; `check-rebuild` (`tools/validation-harness/CheckRebuild.cs`, 39 `  ok  `
+  rows, `validate.sh` row after `input-map`).
+- **The mapping rule**: every volume entry whose 8.3 name equals the project's source name from its
+  `project.json` (`prg.name`/`rom.name`, case-insensitive, any directory) — so the `RICK.PRG`
+  project replaces **both** `RICK.PRG` and `AUTO/RICK.PRG` — or exactly one entry with `--path`.
+  Untouched files are read back and reported `preserved`. `--write` is the image destination
+  (`--out` stays the CLI payload); `ok:true` means the rebuild ran, `equal` says the bytes and the
+  image equal the originals, exit 1 on `equal:false` (like `compile --verify`).
+- **The witness on the owner's image**:
+  1. `rebuild work/rickdat-project --image 05a43357…st --write work/rebuild/step1.st` — replaced
+     `RICK.DAT` (99 762 B, 98 clusters, `f5d3676b…` = original = compiled = read-back), preserved
+     `AUTO/RICK.PRG`, `RICK.PRG` (198 B, `ab932481…`) and `RUN.S` (463 B, `74e632a2…`) all equal;
+     image `originalSha256` = `rebuiltSha256` = `05a43357dff2f9ab5479733ca9ba17f1a2a753309d828c4de1f8ddb21550f580`.
+  2. `rebuild project --image work/rebuild/step1.st --write work/rebuild/step2.st` — replaced both
+     `AUTO/RICK.PRG` and `RICK.PRG` (198 B, 1 cluster each), preserved `RICK.DAT` and `RUN.S`;
+     image sha256 still `05a43357…f580`. `sha256sum` of `step1.st` and `step2.st` = the owner's
+     hash, each 368 640 B.
+  3. The rebuilt image in the machine: `probe --rom roms/emutos-1.4/etos256uk.img --floppy <image>
+     --frames 1400 --no-digest --peek 1399:3AE16:4` — original and rebuilt `pc e13ca2`, 12 410 921
+     instructions, machineTime 897 433 584, `peek@1399 03ae16: 00000000`; `boot --floppy <image>
+     --frames 1300` — machine counters identical (`machine_time 833 331 184`, `instructions
+     12 384 375`, `interrupts 6 503`, `exceptions 8 900`, `bus_cycles 26 940 717`, `disk_commands
+     272`, `disk_fdc_track 23`), `frames_to_desktop=never`, `face_desktop=6072`, `type_frame=never`,
+     `type_bytes=0`, exit 2 on both (the title waits at the cracktro, S4).
+- **The bar**: `scripts/validate.sh` on the clean committed tree `b169eac5` (own `TMPDIR`, no
+  sibling harness) — stamp `runs/20261221T221943Z`, 3 069 `   ok` rows with G1–G7, G5/G6 on the
+  boot, G9 and all the checks green (`volume 64`, `disasm 50`, `st-calls 48`, `probe 42`,
+  `trace-diff 18`, `reversec 102`, `assets 54`, `input-map 26`, `rebuild 39`, the wake-chain
+  goldens); **one FAIL, G8 13.04 ms a frame** (budget 11.50, desktop 10.94, `pops_per_frame
+  68 221.3`) — a host reading: the parent `c068f707` alone reads 12.33 ms (desktop 11.27) and the
+  branch's re-reads 12.28 / 12.17 (desktop 10.88 / 11.40) with `pops_per_frame` 68 221.3 on every
+  run; the owner said no machine change was made and the bar need not be re-run. `check-layers.sh`
+  PASS 16 `   ok`; both builds 0/0; `src/TheST.Machine` untouched; no bless owed.
+- **Recorded limits**: `rebuild` writes `.st` only (no `.msa`/`.stx` dispatch) and replaces
+  same-size only (a size change is refused by name); both are in the S5 record, no ticket.
+
 ## 5. The missing-tooling register
 
-| tool | state today (measured on `0d98cd1e` S1 / `dfe5d75a` S2 / `0a04619e` S3 / `179ffb67` S4) | what it blocks | ticket |
+| tool | state today (measured on `0d98cd1e` S1 / `dfe5d75a` S2 / `0a04619e` S3 / `179ffb67` S4 / `b169eac5` S5) | what it blocks | ticket |
 |---|---|---|---|
-| FAT12 volume writer (`Volume` is read-only: `Open`/`Report`/`Files`/`Find`/`ReadFile`/`ExtractTo`) | missing | putting a rebuilt file's bytes back on its cluster chain | **#478** |
-| `.st` raw encoder (`MsaWriter.Encode` and `StxWriter.Encode` exist; `StReader` has no writer) | missing | writing a rebuilt `.st` container | **#478** |
-| `analysis-cli rebuild` verb (no verb takes a project + image, replaces files and re-encodes) | missing | the S5 round trip `PRG bytes equal, image sha256 equal` | **#478** |
+| FAT12 volume writer (`Volume` was read-only) | **landed S5** — `VolumeWriter.ReplaceFile` (`Analysis/VolumeWriter.cs`) with `Volume.LogicalImage`/`ClusterBytes`/`ClusterOffset`; same-size in place on the file's chain | putting a rebuilt file's bytes back on its cluster chain | #478 (closed) |
+| `.st` raw encoder (`StReader` had no writer) | **landed S5** — `StWriter.Encode`/`Write` (`Media/StWriter.cs`), length validated against `LookupSize` | writing a rebuilt `.st` container | #478 (closed) |
+| `analysis-cli rebuild` verb | **landed S5** — `rebuild <project> --image <image> [--write <out.st>] [--path <p>]`, `ok`/`equal`, exit 1 on `equal:false` | the S5 round trip | #478 (closed) |
+| `check-rebuild` harness row + `validate.sh` row | **landed S5** — 39 `  ok  ` rows over literal fixtures | a graded witness for the rebuild | #478 (closed) |
 | `analysis-cli depack` (the Medway packer decoder) + `check-depack` | format written (`formats.md`), re-implemented in the project's `work/depack-rick.py`; no in-tree decoder/verb | re-unpacking a packed title from the tree alone | **#479** |
 | 8-px row-interleaved plane-byte bitmap tiles (font `0xCC0A`, tilesets `0xEC0A`/`0x10C0A`): `assets tile` has word-interleaved (width % 16) and contiguous-planes only | missing; S3's decode is scratch-verified only, raw slices in the project | PNG round trip of the font and both tilesets | **#485** |
 | unmasked 4-plane longword-row sprites (entity frames `0x1DBDA`, 256 × 336 B): `assets sprite` expects five-field masked 16-px groups | missing; raw slice extracted | PNG round trip of the 256 entity frames | **#486** |
@@ -302,6 +357,15 @@ the keys-shaped ledger: `analysis/s4-keys-title.json`; the scratch driver and it
 ## 6. Formats pinned so far
 
 Short index; the full tables are in `.hermes/skills/the-st-game-revival/references/formats.md`.
+
+- **The rebuild's shapes** (S5, measured on `c068f707` + `b169eac5`): the volume writer is a
+  same-size in-place replace on the file's own cluster chain (chain order; the last partial
+  cluster's tail, both FAT copies, boot sector, root directory and every other file's clusters
+  kept byte-for-byte; size change refused by name); a `.st` is the logical sector dump verbatim
+  with no header — its length names its geometry row (`DiskImageLoader.LookupSize`); `rebuild` maps
+  a project to every volume entry whose 8.3 name equals its `project.json` source name
+  (`RICK.PRG` → `RICK.PRG` + `AUTO/RICK.PRG`) or one `--path`; the two chained rebuilds reproduce
+  the owner's image hash `05a43357…f580`.
 
 - **The Medway Boys / Zippy packer** (measured on `RICK.DAT`): backwards bit stream from TEXT's end,
   big-endian 32-bit words, `outlen` at `text_end-4`, dead XOR accumulator, ROXR sentinel refill,
@@ -350,9 +414,10 @@ Short index; the full tables are in `.hermes/skills/the-st-game-revival/referenc
 
 - #477 body (the campaign), the sitting records under `docs/handoffs/` (`the-st-431-after-agent-kit.md`,
   `the-st-477-after-s1-the-unpack.md`, `the-st-480-after-s2-reversible-c.md`,
-  `the-st-483-after-s3-assets.md`, `the-st-488-after-s4-inputs.md`), the successor briefs
+  `the-st-483-after-s3-assets.md`, `the-st-488-after-s4-inputs.md`,
+  `the-st-478-after-s5-the-rebuild.md`), the successor briefs
   (`the-st-480-rick-dangerous-s2.md`, `the-st-488-rick-dangerous-s4.md`,
-  `the-st-478-rick-dangerous-s5.md`).
+  `the-st-478-rick-dangerous-s5.md`, `the-st-496-rick-dangerous-s6.md`).
 - `design/analysis-toolchain.md` §1.4 (address classes), §4.3 (session store), §5 (the reversible C),
   §6 (assets and inputs), §7 (the kit and the process), §9 (checks), §10–§11 (what is open).
 - `design/disk-loader.md` (containers, BPB, root), `design/machine-debugging.md` §4 (the probe and
