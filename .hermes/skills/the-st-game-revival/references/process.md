@@ -1,8 +1,10 @@
 # The game-revival process — the commands that answered
 
-Measured in sitting 1 (`#477` S1) on the target image and `RICK.DAT`; the record with the full
-numbers is `/opt/data/the-st-analysis/rick-dangerous/analysis/s1-unpack.md` and
-`docs/handoffs/the-st-477-after-s1-the-unpack.md`.
+Measured in sitting 1 (`#477` S1) on the target image and `RICK.DAT`; sitting 2 (`#480` S2) added
+the game body's project at scale and the naming pass. The records with the full numbers are
+`/opt/data/the-st-analysis/rick-dangerous/analysis/s1-unpack.md` and
+`.../analysis/s2-reversible-c.md`, and `docs/handoffs/the-st-477-after-s1-the-unpack.md` /
+`docs/handoffs/the-st-480-after-s2-reversible-c.md`.
 
 ## 0. Where things live
 
@@ -10,12 +12,14 @@ numbers is `/opt/data/the-st-analysis/rick-dangerous/analysis/s1-unpack.md` and
   skill, `docs/handoffs/` (records and briefs).
 - Project (never in the-st): `/opt/data/the-st-analysis/rick-dangerous/`
   - `disks/` — the owner's image copy;
-  - `analysis/` — `report.md` (#431), `s1-unpack.md`, the CLI answers (`verify-*.json`, …), the
-    session store document;
+  - `analysis/` — `report.md` (#431), `s1-unpack.md`, `s2-reversible-c.md`, the CLI answers
+    (`verify-*.json`, `s2-*.json`, `session-*.json`), the session store document;
   - `project/` — the #431 `RICK.PRG` reversible-C project;
   - `work/` — S1: `files/` (extracted), `depack-rick.py`, `rick-unpacked.prg`,
     `unpacked-project/` (the unpacked bootstrap project), `rickdat-project/` (packed `RICK.DAT`
-    round trip), `probe/` (1 MiB RAM dumps), `loader/` (the loader decompile JSON).
+    round trip), `probe/` (1 MiB RAM dumps), `loader/` (the loader decompile JSON); S2:
+    `body-015C5A.bin` (the 226 120-byte block at file offset 0x486 of `rick-unpacked.prg`),
+    `body-seeds3.sym` (31 `T` seeds), `body-project/` (the body's reversible-C project).
 - Analysis CLI: `tools/analysis-cli/bin/Release/net11.0/analysis-cli` (build it; the harness checks
   are `tools/validation-harness/...` and need an explicit
   `dotnet build tools/validation-harness/validation-harness.csproj -c Debug`).
@@ -105,15 +109,72 @@ relocations), the rebuilt PRG sha256 and the functions' statement counts.
 
 When the entry ends in an absolute `jmp` (the unpacked game entry does: `jmp $00077F00`) the
 closure stops there and the rest is `unknownRanges` (`decodes but is not reached from the entry or
-a seed`). The next sitting's decompile target is the body the stub copies to `0x00CB04` — settle
-the shape (a project at that base via a synthetic wrapper, a RAM dump after the key press, or a
-seed option) and record it as a deviation.
+a seed`). The next sitting's decompile target is the body the stub copies to `0x00CB04` — settled
+in S2 as follows.
+
+### 4.1 Targeting the game body (S2)
+
+The stub at `0x015838` copies `0xDCD2` longwords from `0x015C5A` to `0x00CB04` and jumps to
+`0x00CC04` (block + `0x100`); the block's first `0x100` bytes are a header/pointer table
+(`0x00CB04` self, `0x00078000` screen, `0x0000CC04` entry, `0x00038238`, `0x00044E3C`), not code.
+The 226 120-byte block is a flat memory image, so the `rom` manifest shape fits it without a
+GEMDOS wrapper:
+
+```sh
+python3 - <<'EOF'
+data=open('/opt/data/the-st-analysis/rick-dangerous/work/rick-unpacked.prg','rb').read()
+base=0x157d4; off=0x015C5A-base; open('/opt/data/the-st-analysis/rick-dangerous/work/body-015C5A.bin','wb').write(data[off:off+226120])
+EOF
+$CLI init work/body-project --rom work/body-015C5A.bin --base 0x00cb04 \
+  --symbols work/body-seeds3.sym --disks /opt/data/the-st/store/05a43357dff2f9ab.st
+(cd work/body-project && ANALYSIS_CLI=$CLI ./verify)
+```
+
+- **The entry is a symbol seed, not `loadBase`.** The CLI's `rom` manifest records
+  `entry = loadBase = 0x00CB04` (the image base) — a recorded deviation; the real entry `0x00CC04`
+  is a `T` row in the seed file and becomes the placed function `game_entry` (a `jmp $0003F816`).
+  Do not let the decompiler walk the pointer table: it is data, not code.
+- **Seed discovery** (`work/body-seeds3.sym`, 31 `T` rows): scan the image's longwords (and
+  24-bit values) for pointers into the code range `0x367DA..0x3FB72`; discard a candidate whose
+  storage site is inside a decoded instruction (an operand immediate, not a table entry); gate the
+  survivors by a bounded trial decode to a terminator with no other candidate strictly inside an
+  instruction (the `ControlFlow.GatePointerSeeds` rule). S2's set: the entry `0x00CC04`; the 25
+  unique handler pointers of the entity dispatch table `0x3C6CC` (loaded at `0x3CC5E` as
+  `table[(type-1)]`, `0xFFFF` sentinel at the head); four callbacks loaded with `lea a2, ...` and
+  called `jsr (a2)` (`0x3DA68`, `0x3DAA2`, `0x3EC20`, `0x3EC32` — not pointer-table values, so
+  find them in the statements as `lea a2, ...` + `jsr (a2)`); and `0x3C850`, an unreferenced
+  routine whose trial decode is a `movem` prologue ending in `rts`.
+- **The counts** (`/opt/data/the-st-analysis/rick-dangerous/analysis/s2-reversible-c.md`): with
+  these 31 seeds the body decompiles to 4 565 instructions / 4 563 statements in 129 recovered
+  functions (132 placed functions in `./verify`), code 17 640 B, data 208 480 B, tiers 1/2/3 =
+  1 516 / 3 034 / 15, 31/31 symbols resolved; `compile --verify` `equal: true` on the whole
+  226 120 B image, rebuilt sha256 = `e4afba32…`.
 
 ## 5. Naming with evidence, assets, inputs, rebuild, guide
 
 - Names: `session <image> --store <dir>`; `--lint`; evidence = the body fact (trap selector,
   string, operand, caller, the disk's own source file — `RUN.S` anchored #431's names). Edit
   `decl/declarations.c` + `src/statements.c`, `./verify` after every edit.
+- **Naming at scale (S2).** Proposal document = the session store's `names` array in
+  `<store>/analyses/<image-id>.json` (`the-st/analysis/1`: `address`, `name`, `kind` in the closed
+  set function/label/data/variable/struct/constant/trap, `evidence` a sentence naming the body
+  fact and address). Merge proposals with `session <image> --store <store> --merge <doc>` (same
+  image id required) or edit the store document directly, then `--lint`: it flags a missing or `-`
+  evidence, a kind outside the set, a non-hex address, a duplicate address/name and an address
+  already named differently; it exits 1 while anything is flagged. S2 added 157 names (93
+  functions, 35 data, 29 variables) for 163 total, `clean: true`.
+- **Applying names to the project.** The decompiler's function names (`sub_XXXXXXXX` / `fn_…` /
+  `L_…`) and its `d_XXXXXXXX` data declarations are C identifiers: rename them in both
+  `decl/declarations.c` and `src/statements.c` (word-bounded replacement, every use), then
+  `./verify` — names and types are free, the bytes decide. Rename a `d_` blob only when its extent
+  is the named object (S2 renamed 11: `game_header_block`, `sound_channel_table`,
+  `sound_engine_state`, `highscore_text`, `gameplay_state`, `level_names`,
+  `tile_collision_masks`, `score_state`, `mission_text`, `saved_player_state`, `palettes`); a
+  named variable inside a larger blob keeps its numeric literal in the C (the store keeps the name
+  and why) until a retype pass splits the blob. S2 renamed 93 functions and re-ran `./verify`:
+  `equal: true`. Evidence comes from the statements: hardware registers (`$FFxxxx`), trap
+  annotations, string content, callers/callees, table indexes; a guessed name stays unimplemented
+  until a body fact supports it.
 - Assets: the cracktro "screen" is **TOS console text** (the entry's `Cconws` string at `0x015864`);
   it is not a bitmap asset. Real assets (level/tile/sprite data, sounds) come from the game body at
   `0x00CB04` (S3).
