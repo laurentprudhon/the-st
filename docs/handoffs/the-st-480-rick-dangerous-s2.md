@@ -1,15 +1,25 @@
 # #480 — Rick Dangerous sitting 2 (S2): the game's reversible-C project(s) at scale
 
 > **Brief for the next sitting of the #477 campaign — slice S2.** Written 2026-12-21 on
-> `origin/main` **`0d98cd1e`** (the #467 after-record; the S1 docs land above it, sources identical —
-> `src/TheST.Machine`, `tools/`, `tests/` are byte-identical between `0d98cd1e` and the S1 docs
-> commit). The numbers below were re-taken on `0d98cd1e` in the S1 worktree; the S1 sitting's record
-> is `docs/handoffs/the-st-477-after-s1-the-unpack.md`, its measurement record
+> `origin/main` **`c3c413a7`** (the #477 S1 landing; sources identical to `0d98cd1e` — `src/TheST.Machine`,
+> `tools/`, `tests/` are byte-identical, tree sha256 `b67dd0fb…` on both). The quick readings below were
+> re-taken on `c3c413a7`; the S1 measurements are the S1 sitting's record
+> `docs/handoffs/the-st-477-after-s1-the-unpack.md` and its measurement record
 > `/opt/data/the-st-analysis/rick-dangerous/analysis/s1-unpack.md`.
 >
 > **This sitting takes slice S2 only** (#477 body): the game's reversible-C project(s) at scale.
 > Slices S3–S7 are the next tickets; the sitting that lands a slice files the next ticket and its
 > brief, and writes down what it learned — the process is the deliverable.
+
+## The ticket and the alternative
+
+**#480 — Rick Dangerous sitting 2 (S2): the game's reversible-C project(s) at scale** — this file is
+its brief (the ticket body carries the same hand-off). **The parallel alternatives** are **#478** (the
+rebuild: FAT12 volume writer, `.st` encoder, `rebuild` verb, `check-rebuild` — S5) and **#479**
+(`analysis-cli depack` + `check-depack` — S1 residue), both independent analysis-layer tickets that do
+not depend on S2. **The owner schedules** (one sitting takes one slice); a second session running
+while #480 runs takes #478 or #479, never a second slug for S2. The sitting that lands a slice files
+the next ticket and its brief and claims it (`gh issue edit <n> --add-assignee @me`).
 
 ## 0. Setup — the one thing first
 
@@ -63,7 +73,7 @@ six are sub-second.
   `.hermes/skills/the-st-game-revival/`, files the missing tooling it hit, writes its record and
   the next ticket + brief.
 
-## 1. What the tree hands you (measured in S1, 2026-12-21 on `0d98cd1e`)
+## 1. What the tree hands you (measured in S1 on `0d98cd1e`; sources identical at `c3c413a7`)
 
 **The unpacked game image** (outside the repo; `rick-unpacked.prg`):
 
@@ -112,7 +122,8 @@ skill.**
 
 - `src/TheST.Machine` untouched: `git diff --stat <base> HEAD -- src/TheST.Machine` empty. If only
   docs and the skill land, the compiled-source tree sha256
-  (`git ls-tree -r HEAD -- src tools tests '*.sln' | sha256sum`) equals `0d98cd1e`'s.
+  (`git ls-tree -r HEAD -- src tools tests '*.sln' | sha256sum`) equals `0d98cd1e`'s (same tree as
+  `c3c413a7`: `b67dd0fb…`).
 - If code lands in the-st (a seed option in the analysis layer, a check row): both solution builds
   0/0 and the harness project's own build 0/0, `scripts/check-layers.sh` PASS (16 `   ok`), the
   affected checks green with their own printed counts, `scripts/validate.sh` PASS with a stamp taken
