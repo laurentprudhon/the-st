@@ -16,8 +16,10 @@ Ticket **#477** is the campaign; `design/game-revival.md` is the repository-side
 skill is its operating instructions. Sitting 1 (S1) measured the unpack and the process kernel;
 sitting 2 (S2) measured the game body's reversible-C project at scale and the naming pass; sitting
 3 (S3) measured the assets — the four screen PNG round trips, the palettes, the font/tilesets, the
-macro tiles and level maps, the entity sprite frames and the sound engine/tables. Slices S4–S7
-remain and each sitting takes one, files the next ticket and brief, and writes down what it
+macro tiles and level maps, the entity sprite frames and the sound engine/tables; sitting 4 (S4)
+measured the inputs — the IKBD handler's ACIA ledger with its reading PCs, the stick/scancode
+storage and every control's read site on the live title. Slices S5–S7 remain (S5 is #478, the
+rebuild) and each sitting takes one, files the next ticket and brief, and writes down what it
 measured.
 
 ## When to Use
@@ -42,6 +44,13 @@ measured.
 - **The process is the deliverable.** Update `design/game-revival.md` and this skill with what the
   sitting measured; file the missing tooling the sitting hit; write the sitting's record and the
   next ticket + brief.
+- **A sitting lands in the same session.** Its docs commit goes on a branch off `origin/main`, a PR
+  opens naming the ticket, the record is amended with the PR number (amend, then force-push the
+  unmerged branch) before the merge, the merge commit's subject names the ticket (`Merge
+  #<ticket>: …` — `gh pr merge` writes GitHub's default subject and goes through GraphQL; use the
+  REST merge payload with `commit_title`), the ticket closes, and the next sitting's ticket is
+  filed and assigned in the same turn. Mechanics: `the-st-handoffs` → "Landing: the gate, the
+  blessing, the merge".
 - **The load base is a RAM reading, not a constant.** Settle it from the dump (`file offset delta
   = base`), not from the phase map's first DMA destination: a base off by `$400` decompiles
   plausibly and moves every absolute address (`RICK.DAT`: true base `0x0157D4`; #431's `0x015BD4`
@@ -94,8 +103,11 @@ measured.
    --png-roundtrip` for the title screen and the three banners, and `assets sndh <driver> --init
    <off> --exit <off> --play <off> --write <out>` for the 8 070-byte sound engine (`process.md`
    §4.2, `formats.md` §5); what the verbs cannot express is #485/#486/#487.
-9. **inputs** — `analysis-cli keys <rom> …` and the game's own read sites → each control attributed
-   to its reading PC.
+9. **inputs** — the game's own read sites (`statements.c`) + the ACIA ledger on the live title: no
+   CLI verb injects into a floppy boot today (**#490**); S4 drove `Controllers.Press/Release` /
+   `Controllers.Stick` + `MachineDebugger` from a scratch driver outside the-st and emitted the
+   `keys`-shaped JSON (`process.md` §4.3, `formats.md` §5.6). Each control is attributed to its
+   reading PC (the ledger's prefetch PC) and its byte/bit.
 10. **rebuild PRG** — the `rebuild` verb (missing: #478) → rebuilt bytes equal the original files.
 11. **rewrite the disk image** — FAT12 volume writer + `.st` encoder (missing: #478) → rebuilt
     image sha256 equals the original's (`05a43357…f580`).
@@ -123,6 +135,11 @@ measured.
 | 8×8 tiles are 32 B, not 16 B | `0x14BDA` is a 16-byte **macro-tile index table** (4×4 blocks of tile indices, `byte<<4`) — S2 called it `tile_gfx_8x8`; the tile pixels are 32 B each (8 rows × 4 plane bytes, row-interleaved; font `0xCC0A`, tilesets `0xEC0A`/`0x10C0A`, index `byte<<5`) | `formats.md` §5 |
 | a screen copy can overshoot the page | `draw_title_logo 0x3FB46` copies `0x400`×8 longs = 32 768 B: the 32 000 B 320×200 screen at `0x15BDA` plus 768 zero bytes at `0x1D8DA`; `0x3FA8E` and `0x3FACE` are the same 16 words at reset, `0x3FAAE` is the alternate palette | `formats.md` §5 |
 | `0x3AE17` is the joystick port 1 record, `0x3AE18` the scancode | `ikbd_init 0x3AE1A` sends `$12` (mouse off) and `$14` (joystick event reporting); `ikbd_isr 0x3AE4E` stores the byte after `$FE` at `0x3AE16`, after `$FF` at `0x3AE17`, bare keyboard scancodes at `0x3AE18` (bit 7 = break) | `formats.md` §4 |
+| the ledger's `readingPc` is the prefetch address | `0x3AE68` is the read at `0x3AE60`, `0x3AEA2` the read at `0x3AE9A`, `0x3AEBE` the read at `0x3AEB6` — the CPU's `_au` at the read's boundary; resolve the instruction from the project's statements, never by subtracting a constant | `formats.md` §5.6 |
+| the title blocks before the game starts | the cracktro's `Crawcin` (TOS console read) sits at pc `e13ca2` from frame 2 and `0x3AE16..18` stay `00`; `boot --floppy --type` reports `frames_to_desktop=never`, `type_frame=never`, `type_bytes=0` (its frame needs the desktop) — no input, no body; the instrument is **#490** | `process.md` §4.3 |
+| the trainer `'t'` is input-driven | the stub patches `0x6606` at `0x3E204`/`0x3E130`/`0x3E3D8` *because* `Crawcin` returned `0x74` (the loader's `cmp.b #$74,d0` at `0x15804`); injecting scancode `0x14` make / `0x94` break at the cracktro sets the three words (measured) | `formats.md` §5.6 |
+| the level select is skipped on a fresh boot | `level_intro_screen 0x3B4B2` tests `*(u16*)0x3B4AE` at `0x3B4C0`; `game_main` clears it (`0x3F826`) and `check_level_exit 0x3B698` raises it — with 0 the SELECT LEVEL screen does not appear and the up/down bits clamp (`0x3B4AC` stays 0); the flow is title → briefing (`0x3D1E0`, trigger `0x3D360`) → play | `formats.md` §5.6 |
+| the Space cheat is level-triggered | `palette_cheat_toggle 0x3FA44` compares `0x3AE18` with `0x39` on every call: a held make toggles per call, a 1-frame make once (`0x3FA42` 0x00FF, `0x3FACE` the alternate palette) | `formats.md` §5.6 |
 | the real title's bitmap shapes have no `assets` verb | 8-px row-interleaved plane-byte tiles and unmasked 32-px longword sprite frames cannot be expressed by `assets tile`/`sprite`; S3 filed #485/#486 (and #487 for the tracker/SNDH player) rather than hashing a scratch decode | `tooling-gaps.md` |
 
 ## References

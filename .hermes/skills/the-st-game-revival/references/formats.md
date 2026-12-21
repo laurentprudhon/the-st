@@ -260,17 +260,47 @@ consecutive planar tiles; sndh = container wrap); the shapes here are the title'
   select from the 8 scratch slots, `0x89..0xBF` flag nibble, `0xC0..0xC7` scratch write (24-byte
   table `0x36CE9`).
 
-### 5.6 The input storage (measured for S4)
+### 5.6 The input storage and the read sites (measured on the live title, S4)
+
+Measured on `179ffb67` with the owner's `05a43357…st` under EmuTOS 1.4 (`analysis/s4-inputs.md`,
+ledger `analysis/s4-keys-title.json`, scratch driver `work/s4-injector/`). The live ledger's
+reading PCs are the CPU's **prefetch address at the read boundary**, not the instruction address.
 
 - `ikbd_init 0x3AE1A` sends `$12` (mouse off) and `$14` (joystick event reporting) through
   `ikbd_send 0x3AE3A` (`$FFFC00` status bit 1, data `$FFFC02`) and installs vector `$118` →
-  `ikbd_isr 0x3AE4E`.
-- `ikbd_isr 0x3AE4E` reads `$FFFC02` at `0x3AE60` / `0x3AE9A` / `0x3AEB6` with state flags
-  `0x3AED2` (`$FE` seen) / `0x3AED4` (`$FF` seen): `$FE` (joystick port 0 header) → next byte to
-  `0x3AE16`; `$FF` (port 1 header) → next byte to `0x3AE17`; any other byte (keyboard scancode,
-  bit 7 = break) → `0x3AE18`. Record byte = `(stick & 0x0F) | (trigger ? 0x80 : 0)`
-  (`Controllers.cs` constants `Stick0Header`/`Stick1Header`/`Trigger`).
-- Readers: `player_update_handler 0x3DC32` reads `0x3AE17` (bits 2/3 left/right, 0/1 down/up,
-  bit 7 trigger); `level_intro_screen 0x3B4B2` and `enter_high_score 0x3ABB8` read `0x3AE17`;
-  `game_main 0x3F816` reads `0x3AE18` == 0x01 (Esc) / 0x19 (P); `palette_cheat_toggle 0x3FA44`
-  reads `0x3AE18` == 0x39 (Space); wait loops test bit 7 of `0x3AE17`.
+  `ikbd_isr 0x3AE4E` (`move.l #$0003AE4E,$00000118` at `0x3AE2A`; the ledger's install row carries
+  pc `0x03AE36`). `vbl_install 0x3AEDA` installs `$70` → `0x3AEE6` (ledger pc `0x03AEE6`).
+- `ikbd_isr 0x3AE4E` reads `$FFFC02` at three sites, with state flags `0x3AED2` (`$FE` seen) /
+  `0x3AED4` (`$FF` seen):
+  | instruction | ledger `readingPc` | byte | lands at |
+  |---|---|---|---|
+  | `0x3AE60` `move.b $FFFFFC02,d0` (6 B) | `0x03AE68` | `$FE` → `0x3AED2 = 1`; `$FF` → `0x3AED4 = 1`; any other → scancode | `0x3AE18` (`0x3AE88`) |
+  | `0x3AE9A` `move.b $FFFFFC02,$0003AE16` (10 B) | `0x03AEA2` | port-0 stick record | `0x3AE16`, `0x3AED2 = 0` |
+  | `0x3AEB6` `move.b $FFFFFC02,$0003AE17` (10 B) | `0x03AEBE` | port-1 stick record | `0x3AE17`, `0x3AED4 = 0` |
+  Each read acks MFP ISRB bit 6 (`bclr.b #6,$FFFFFA11`). Record byte = `(stick & 0x0F) | (trigger ?
+  0x80 : 0)` (`Controllers.cs`: `Up 0x01`, `Down 0x02`, `Left 0x04`, `Right 0x08`, `Trigger 0x80`,
+  `Stick0Header 0xFE`, `Stick1Header 0xFF`). Port 0 reports only while the mouse is off; a record is
+  queued on the next column pass and only on a change.
+- The ledger on the title (2 380 frames, 48 bytes): `0xE082CA` ×1 (EmuTOS boot `$F1`), `0xE00DC0` ×23
+  (EmuTOS `_int_acia 0xE00D14`: the boot bytes and the cracktro's `'t'` make/break `0x14`/`0x94`),
+  `0x03AE68` ×16 (scancodes `0x39`/`0xB9`, `0x19`/`0x99`, `0x01`/`0x81` and the `$FE`/`$FF` headers),
+  `0x03AEBE` ×8 (port-1 records `80, 00, 80, 00, 80, 00, 08, 00`); run `07-port0` adds `0x03AEA2` ×2.
+- **Readers** (`statements.c`, `./verify` equal to the body):
+  | site | byte/bit | effect |
+  |---|---|---|
+  | `player_update_handler 0x3DC32`: read `0x3DC80` | `0x3AE17`: bit 2 (`0x3DCE2`) left, bit 3 (`0x3DCFE`) right; bits 0/1 (`0x3DE40`, `0x3DF0C`, `0x3DF12`) up/down; bit 7 (`0x3DC88` `& 0x81 == 0x81`, `0x3DE46`, `0x3DEFA`) trigger/jump | `0x3C33E` ±2 (x), `0x3C340` (y), `0x3C33C` direction, `0x3DB03` |
+  | `level_intro_screen 0x3B4B2`: `0x3B52A` bit 7 confirm, `0x3B53E` bit 0 up, `0x3B560` bit 1 down | `0x3AE17`; bound `*(u16*)0x3B4AE` | confirm writes `0x3B4AC`; the screen is **skipped** while `0x3B4AE == 0` (`0x3B4C0`) and the bits clamp |
+  | `level_briefing 0x3D1E0`: `0x3D360` bit 7 | `0x3AE17` | `level_complete` → play |
+  | `enter_high_score 0x3ABB8`: read `0x3ACAC` | bit 7 (`0x3ACB2` commit, `0x3AD1E` release wait), bit 2 (`0x3AD30`) left, bit 3 (`0x3AD42`) right, bit 0 (`0x3AD52`) up, bit 1 (`0x3AD64`) down | name grid, character, commit |
+  | `game_main 0x3F816`: `0x3F86C`, `0x3F9F0`; `title_screen_loop 0x3FB06`, `0x3FB34` | `0x3AE17` bit 7 | start the game / skip the game-over wait |
+  | `game_main`: `0x3F968` `cmpi.b #1,0x3AE18`; `0x3F978` `cmpi.b #0x19`; `0x3F98C` `cmpi.b #0x19` | `0x3AE18` == 0x01 (Esc) / 0x19 (P) | Esc → `0x3F87C` `sound_play(5,1)` → `title_screen_loop`; P → zero `0x3AE18`, wait at `0x3F98C` for the next `0x19`, zero, `wait_vblank`, back to `0x3F8BA` |
+  | `palette_cheat_toggle 0x3FA44` `cmpi.b #$39,0x3AE18` | `0x3AE18` == 0x39 | toggle `0x3FA42` (`eori.w #$FF`), copy `0x3FA8E`/`0x3FAAE` → `0x3FACE` |
+  | loader `sub_000157F0 0x15804` `cmp.b #$74,d0` (TOS console read, not the game's handler) | `Crawcin` low byte == 0x74 (`'t'`) | `d7 = -1` → the stub patches `0x6606` at `0x3E204`, `0x3E130`, `0x3E3D8` |
+- **The measured flow** (frames on the owner's disk under EmuTOS 1.4): `'t'` scancode at 1300 →
+  body starts at ~1301–1314 → title loop (176 frames) → attract screen → trigger at 1700 → the
+  briefing (`level_briefing`, no level select while `0x3B4AE = 0`) → trigger at 2100 → play
+  (`0x3C33A = 1`, `0x3C33E = 8`, `0x3C340 = 0x8B`) → right → x +2 per call → P freezes →
+  P resumes → Esc back to the attract screen (measured while standing).
+- **Measured limits**: with no input the title sits at pc `e13ca2` (`_stop_until_interrupt`) and the
+  body never starts; `boot --floppy --type` reports `type_frame=never`/`type_bytes=0`; the in-tree
+  injection instrument is **#490**.
