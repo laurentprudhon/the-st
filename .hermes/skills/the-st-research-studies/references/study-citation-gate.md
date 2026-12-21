@@ -26,6 +26,31 @@ says. Cite *inside* the sentence, and keep every load-bearing claim in prose as 
 - `verify --all` warns about ledger sources this draft does not cite. That is a warning, not a failure, and it is
   expected: the ledger is shared across studies.
 
+## An id that resolves is not a source that supports the sentence
+
+The gate checks three things — the bracket is in the sentence, the id is in the block, the block's URL equals the
+ledger's — and nothing about meaning. A `[n]` copied from the sentence above, or borrowed because the paragraph is
+about one of our own files, passes green and is still wrong; the owner reads each citation against the sentence it
+sits in.
+
+- **In-tree facts carry a path, never a ledger id.** An ADR, a design document, a type in `src/`, a check or a
+  harness command has no ledger entry; name it in the sentence (`docs/adr/0004-…md`, `design/disk-loader.md` §1,
+  `DiskImageLoader`). The tell that a bracket is wrong is that the ledger title is a web page while the sentence is
+  about our tree.
+- **Sweep before the push, not after.** Parse the prose lines (skip `|` rows and `#` headings), print each line
+  beside the ledger title of every `[n]` it carries, and read the pairs: a bracket whose source is not the topic of
+  the paragraph is the bug. A 77 % coverage run still carried three mis-attributed brackets, because the verifier
+  counts any bracket as provenance.
+- **Removing a mis-citation raises a warning, not a failure** — "listed in Sources but never cited inline". Do not
+  silence it by deleting the ledger entry (the ledger is shared and append-only) and do not put the bracket back.
+  Either the source really supports another sentence — cite it where it does, for example a tool's documentation for
+  the capability the tool has — or delete that one line from the study's `## Sources` block. The same applies to a
+  URL added with `sources.py add` that the finished study never cites.
+- **Add with a title one URL at a time.** `sources.py add --title "…" --json <url>` takes a single URL per call;
+  loop one URL per call and read the id from the printed JSON instead of adding a batch and typing the numbers. The
+  ledger stores the URL it normalised (a trailing slash can disappear) — print the block line from the ledger's
+  URL, not from the address bar.
+
 ## Repairing a study with study-local numbering
 
 Symptom: the gate reports `Sources block URL for [n] does not match the ledger`, or every citation resolves to a URL

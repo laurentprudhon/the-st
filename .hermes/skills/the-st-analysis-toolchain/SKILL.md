@@ -1,0 +1,480 @@
+---
+name: the-st-analysis-toolchain
+description: Use when building the-st volume/PRG analysis code.
+version: 1.0.0
+author: Hermes Agent
+license: MIT
+metadata:
+  hermes:
+    tags: [the-st, analysis, fat12, prg, disassembly, cfg, reverse-c]
+    related_skills: [the-st-handoffs, the-st-68000-core]
+---
+
+# the-st analysis toolchain
+
+`src/TheST.Emulator/Analysis/` — the FAT12 volume reader (`Volume`), the big-endian PRG reader
+(`PrgFile`), the annotated disassembler with its data-driven encoder (`Disassembly/`), the
+annotation tables (`Annotations/`), the recursive CFG (`ControlFlow`), the `tools/analysis-cli`
+verbs (survey/files/extract/prg/disasm/cfg/decompile/compile/assets/keys/run/session/init), and the
+reversible-C layer that builds on them. This work is analysis-only:
+`TheST.Machine` does not move (no host facts, no widened public surface), no new packages, net11.0,
+and the CLI project references the Emulator only.
+
+Read the handoff brief and `design/analysis-toolchain.md` first; load `the-st-handoffs` before a
+gate, merge or record. Depth tables (PRG, DRI, FAT12, annotation shapes) are in
+`references/format-facts.md`; the S5 asset and input formats (palette, planar screen, sprites, PNG,
+PSG capture, SNDH, RSC, input ledger) are in `references/assets-and-inputs.md`.
+
+## When to Use
+
+- Extending or fixing `TheST.Emulator.Analysis`: the FAT12 volume, the PRG parser/relocations, the
+  annotated disassembler and encoder, the annotation tables, the recursive CFG, or the
+  `analysis-cli` verbs.
+- Adding or changing `check-volume`, `check-disasm`, `check-reversec` or their `validate.sh` rows.
+- Adding or fixing the S5 layer: `Analysis/Assets` (palette, planar screen, masked sprites, tiles,
+  PNG, PSG capture, SNDH, RSC), `Analysis/Inputs` (the input map, key injection), the `assets` and
+  `keys` CLI verbs, and the `check-assets` / `check-input-map` witnesses.
+- Adding the reversible-C layer (lowering table, decompiler, compiler, round-trip gate).
+- Reading an ST disk image, PRG or symbol table for a the-st study when the CLI already exists —
+  use the CLI first, then extend it rather than writing a second reader.
+
+## Rules
+
+### Boundaries and CLI
+
+- Name an artefact for the system it models, not for the slice's metaphor: identifiers, seam
+  projections, harness checks, doc titles and issue titles use the modelled system's own name (e.g.
+  EmuTOS), never a codename from the ticket slug; the historical ticket filename and branch name may
+  stay. When the owner corrects a name mid-session, sweep code, projections, checks, design rows, docs
+  and the tracker title in one pass.
+- `Analysis` lives in `TheST.Emulator`; the CLI is a thin Exe calling `Cli.Run(args, Console.Out)`.
+  Keep `Cli.Run` callable in-process (the harness uses it), one JSON object per call on stdout,
+  stable key order, no timestamps or absolute host paths, exit 0/1, and errors as
+  `{"ok":false,"error":"...","where":"..."}`.
+- `--out` is the payload file for each verb, except `extract`, where `--out` is the destination
+  directory; do not let the generic `--out` pre-parse consume it for `extract`.
+- Add the CLI project with `dotnet sln add tools/analysis-cli/analysis-cli.csproj --solution-folder tools`;
+  never hand-edit the `.sln`.
+- CLI and library paths are relative and deterministic: extraction writes `File.Name` under its
+  current directory and records the normalised relative path; never build nested paths twice.
+- A failing verb answers an envelope with `"ok":false` (and for `compile` no `equal` field), so the
+  exit code must be gated on both `"equal":false` and `"ok":false` — grepping only for the diff
+  silently exits 0 on a compile refusal. A project's `verify` script `exec`s the CLI and reads that
+  exit; `session --lint` exits 1 while anything is flagged, same contract.
+- The kit verbs live in `Analysis/Kit.cs` (`run`, `session`, `init`) and `Analysis/Session/SessionStore.cs`:
+  `run <image>` boots the image under `MachineDebugger.RunTo` and answers the phase map from
+  `Debugger.DiskView.Phases` (one row per issuing PC and contiguous DMA range), the stop's
+  `--dump <addr>:<len>` bytes, the video base/mode/palette and `sectorReads`; its `--break` reuses
+  the seam's `CommandSet.TryParseBreakDescriptor` so CLI and seam refuse the same strings. `session`
+  reads/writes `<store>/analyses/<id>.json` (schema `the-st/analysis/1`, `id` = sha256[0..16] of the
+  image file's bytes — the spool's handle; `format` comes from `Volume.Open`, so the subject must be
+  a loadable image, not a PRG). `init <dir> --prg <file> --base <addr>` writes the decompiled
+  project shape (`disks/ decl/ src/ assets/ analysis/ skills/ project.json verify`) and refuses a
+  directory that already holds a `project.json`; `ProjectDocument.Open(dir)` reads the init shape
+  (`decl/declarations.c` + `src/statements.c` under `project.json`). **Writers:** `MsaWriter.Encode`
+  and `StxWriter.Encode` exist (`StReader` has none); `Volume` is read-only (`Open`/`Report`/`Files`
+  + extraction), and `decompile`/`init` accept `prg|rom` only — a rebuilt file cannot yet be written
+  back into a volume or a `.st` image, and an unpacked RAM image has no project kind.
+
+### Endianness and the two readers
+
+- `DiskImageLoader.DecodeBpb` is the single little-endian BPB reader; use its fields, never re-read
+  the BPB. FAT12 entries, directory entries, sizes and cluster numbers are DOS little-endian.
+- `PrgFile` is a separate big-endian reader: header fields, instruction words, DRI symbol values and
+  relocation offsets. Never reuse the little-endian `WriteU16`/`WriteU32` fixture helpers to build a
+  PRG header or symbol table — write big-endian helpers; a swapped header fails as `wrong magic`.
+
+### Geometry and corruption
+
+- FAT12: EOC is `$FF8..$FFF` (not only `$FFF`), `$FF7` is `BadCluster`, `$000`/`$001` and links
+  above the computed maximum cluster are broken. Compute `maxCluster` from the data-sector count and
+  sectors-per-cluster and clamp it to the FAT's capacity.
+- Walk the first FAT copy for chains and report whether the second copy matches (`FatCopiesAgree`,
+  `FatCopyMismatchOffset`) instead of following it. Track visited clusters and depth so a cycle or a
+  truncated chain becomes a typed `VolumeDiagnostic`, never an exception.
+- Root directory is the BPB's fixed table; subdirectories are chain clusters, including the last
+  partial cluster. Skip `.`/`..`; stop on a `$00` first byte; skip `$E5` deleted slots, honour `$08`
+  volume label, `$0F` VFAT and `$10` directory attributes; record start cluster, size, first cluster
+  and attributes per file.
+- Extraction stops at the directory size, reports a truncated file and raises a typed diagnostic on
+  a broken chain. Boot checksum is the low 16 bits of the sum of the 256 big-endian boot-sector
+  words equal to `$1234`.
+
+### Program image and relocations
+
+- GEMDOS PRG header is 28 bytes: `$601A` at 0, longs `tlen/dlen/blen/slen` at 2/6/10/14, reserved
+  long at 18, unsigned long `flags` at 22, word `absflag` at 26; entry is `base + 28`. The absolute
+  flag is at 26 — reading 24 reads the high half of `flags` and makes a flags value of 1 look
+  absolute.
+- Symbol table follows text+data; each DRI entry is 14 bytes (8-byte NUL-padded name, 2-byte
+  big-endian type bits, 4-byte value). Relocation stream follows the symbol table; the first 4-byte
+  value is the first relocation offset, then the byte stream: `0` ends, `1` advances 254 bytes and
+  fixes nothing, other even bytes add that delta and fix the next longword, odd bytes above 1 are
+  malformed. `absflag != 0` means no relocation stream. A `1` is never a 254-byte offset fixup —
+  assert both the fixup count and the absence of invented offsets.
+- A relocation offset is **relative to the start of TEXT** (GEMDOS's rule), not to the file or the
+  header: TEXT starts at `base + 28` (`HeaderLength`), so a longword at offset `X` sits at file
+  offset `28 + X`, the range check is `X + 4 <= tlen + dlen`, and the relocated address is
+  `(base + 28) + stored`. Keep the original slice immutable and `EntryAddress(base) = base + 28`.
+- A fixture and a parser written in one sitting agree on a wrong base and stay green over it: assert
+  the fixup list, the relocated longword's value and the operand's file offset separately, so one
+  wrong offset rule cannot pass on both sides.
+
+### Annotations
+
+- The Atari ST standard library catalogue (S7) lives in the same `Annotations` tables and nowhere else: `TrapRow` carries `Signature/Arguments/Result/Clobbers/Provenance` plus `TrapConvention` rows per trap family; `HardwareRegisterRow` carries `Family/Direction/Fields/Source/Reset/Provenance`, with `PsgRegisters` (16), `MfpSources` (16) and `MfpRegisters` (24) beside it; `LowMemoryRow` carries `Family/Source/Enable/Ack/Handler/Provenance` plus `HandlerConvention`. `HardwareRegisters.Find` returns the narrowest matching row; `DecodeValue(address, value)` decodes a constant write; `MfpSourcesEnabled`/`MfpSourcesCleared` map IER/IMR and IPR/ISR writes to sources. The annotator appends these to an annotation's `detail` (names stay stable so `check-disasm`'s strings do not move) and the `library calls|registers|vectors [--family <F>]` CLI verb prints them; `check-st-calls` is the witness. Sources for a row: EmuTOS 1.4 (`roms/emutos-1.4/emutos-src-1.4.tar.gz`) for TOS contracts, `src/TheST.Machine/Chips` + `design/` for registers — the chip implementation outranks any older table row (`$FF8205` is the STE video counter high, `$FF8260–$FF827F` is mode/scroll/void-zero, the MFP source vectors at the default VR base `$40` sit at `$100+4n`).
+- Tables in `Analysis/Annotations/` are pure data (`TrapTable`, `HardwareRegisters`,
+  `LowMemoryMap`, `SymbolTable`). Normalise every address with `address & 0xFFFFFF` so `$FF8800`,
+  `$FFFF8800` and `$00FF8800` all match; priority is symbol > trap > hardware > vector/sysvar.
+- Store XBIOS selectors decimal and GEMDOS ones hex as the tables' documentation does; format hex
+  only at output. No `<label>` placeholders: print the concrete address plus the anchor.
+- Selector shapes: GEMDOS/BIOS/XBIOS push a word before the trap (EmuTOS's inline bindings push arguments right-to-left then the selector, so the selector is at `sp+0` and arguments follow at `sp+2..`). TOS trap #13/#14 selectors are on the stack — **there is no inline selector**: EmuTOS `bios/vectors.S` `biosxbios` pops it with `move.w (sp)+,d0`, `include/{bdos,bios,xbios}bind.h` push it (`move.w %op,-(sp)`). The reader decodes trap #13/#14 as **one word**; the word after the opcode is the next instruction at a block start as anywhere else (`4E4E 4E5E` = `trap #14; unlk a6`). Trap #2 is NOT an opcode-in-`d0.w` call table: the vendored EmuTOS source (`aes/gemdosif.S` `_aestrap`, `aes/gemsuper.c` `super()`/`crysbind()`, `aes/gsx2.c`, `desk/gembind.c` `gem()`) puts the **entry opcode** in `d0.w` (200/201 AES, 115 `$73` VDI) and the function code in `control[0]` of the AESPB / `contrl[0]` of the VDIPB at `d1.l`. `TrapTable.Find(trap, selector)` is ambiguous for trap #2 (AES 17 and VDI 17 collide) — use `Find(trap, family, selector)`, and treat any trap #2 `d0.w` outside {115, 200, 201} as unknown.
+- `etos256uk.sym` lines are `0xADDR TYPE NAME`; `.src` adds `file:line` and source text. Never split
+  source text on spaces; duplicate addresses/names are real (e.g. `_memvalid`/`memvalid` at `$420`)
+  and must be kept.
+
+### Decoder, encoder, listing, CFG
+
+- `M68000.Decode.TryDecode` is the one decoder. Never add a second decoder or widen Machine's public
+  surface. `InstructionReader`/`InstructionEncoder` in Analysis own the offline structured
+  `Instruction` and its text; the debugger's formatter is one-way and Machine-bound, so do not reuse
+  it offline.
+- Make the encoder data-driven by family, size and effective address, and return a named refusal for
+  unsupported forms — never silently truncate. `Instruction` carries Address, Words, Family, Size,
+  Operands, Text, Condition, TrapVector, InlineSelector, BranchWord, Target, RegisterMask,
+  MovemToRegs and Annotations; extend the vocabulary, never add an emitter-only switch.
+- The reader's and encoder's switches are not exhaustive over `M68000.Family` (no compile-time check).
+  Families the decoder produces without a reader case fall through to the `dc.w $XXXX` default, and
+  without an encoder case hit the named refusal at the end. Before any "total coverage" claim, run the
+  reversec sweep (below); it found `Adda`, `Suba`, `Cmpa`, `Cmpm` unhandled in both (fixed there).
+- Encoding facts the sweep pinned (do not "fix" these back): MOVEM's direction bit is bit 10
+  (`0x0400`, D=1 is memory -> registers) and the pre-decrement destination stores its register list
+  **reversed** (bit 0 is A7); keep the logical mask (bit = register) on `Instruction.RegisterMask`
+  and reverse only at the encoder. Addq/Subq to `An` keeps the decoded size (word `01` and long `10`
+  are both answered by the decoder — the reader must not force `.l`). The decoder answers the long
+  size field for `Addx`/`Subx` (its predicate tests bit 8 and bits 5-4 only) and byte memory-destination
+  forms for `Add/Sub/And/Or`; the lowering follows the decoder's family table, not the manual.
+- The PC-relative base is the address of the extension word itself (`reader.NextWordAddress`), not
+  `instruction.Address + 2`: with an immediate operand ahead of the EA (`CMPI`, `ANDI`, `BTST #n`, `MOVEM`)
+  the extension word is further in.
+- `InstructionReader.Read` still takes the previous instruction (the annotator and the decompiler's trial decode pass it) but the trap case does not use it: trap #13/#14 is always one word and `Instruction.InlineSelector` no longer exists. The selector the annotator names comes from `InstructionReader.PushesWordSelector`/`PushedSelector` on the previous instruction (Pea, Clr to sp, any move to -(sp); the packed long push's selector is its high word) — never from a word after the trap. Do not re-add a heuristic that consumes a word after trap #13/#14: `trap(vector)` takes one argument.
+- CFG building is two-phase: decode reachable instructions and collect every leader first, then cut
+  maximal straight-line blocks. A one-pass builder that cuts blocks while decoding loses a block
+  when a later branch target splits a block that already absorbed the target's address.
+- Calls seed functions and end a block; fallthrough edges follow non-branching instructions; branch
+  targets start functions/blocks; jump-table patterns resolve their targets; strings referenced by
+  operands become annotations; coverage bytes are code/data/unknown and must sum to the image size.
+  Never linear-sweep the whole image and never decode a `$4E4F` string trap as code.
+- The code/data boundary is the oracle's, not the walk's: `InstructionReader.EncodesExactly(instruction,
+  image, base)` accepts a decoded instruction only when its canonical encode reproduces the file's
+  words byte for byte (a byte immediate's ignored high byte cannot be spelled, so such a word is
+  data), and the CFG's straight-line walk ends its run there. Over the CFG's decodes the decompiler
+  then keeps a **closure** (`Decompiler.Reachable`): from the entry and the *code seeds*, over
+  fall-through, branch, call and jump-table edges, never entering a data target, never starting an
+  instruction inside a relocation slot (`prg.Fixups`, 4 bytes — the pointer's low word decodes
+  canonically), never overlapping an instruction already placed (`Overlaps`). A decode reachable only
+  through a rejected seed is data and must not be emitted: cutting runs at the data target is not
+  enough (branch targets inside a data decode still become leaders).
+- The **code seeds** are gated by `Decompiler.GateSeeds`: a relocated pointer names code only when a
+  bounded (≤1024 steps) trial decode of canonical instructions ends at a terminator
+  (`rts`/`rte`/`rtr`/`jmp`/`bra`) **and** no other relocated pointer lies strictly inside one of the
+  trial's instructions. That misalignment test is what rejects a string whose bytes trial-decode
+  into the routine after it (`nop+asr+add\0` → a `bcc.w` swallowing the routine's first word): the
+  swallowed pointer is a seed and it is the one that is right. A seed that falls on an instruction
+  *boundary* inside the decode is not a misalignment. The gate is `ControlFlow.RelocatedPointerTargets` / `GatePointerSeeds` — the one authority shared by `ControlFlow.Build(PrgFile…)`, the CLI `cfg` and `Decompiler.Decompile` (#456): only the accepted code pointers reach `BuildCore`, so the CFG's function list equals the decompiler's placed functions and a data pointer's bytes stay unknown (listed with their reason) rather than fake functions. The trial decode sees the executable image alone (TEXT + DATA at its loaded address — never the header, symbols or relocation stream).
+
+### Assets and inputs — the decoder layer
+
+- Palette words: the Shifter's latch holds the ST `$0RGB` word (3 bits a channel: R 8-10, G 4-6,
+  B 0-2); the word the machine paints is the rotation `Rotate(latch) & $0FFF` (STE 12-bit, a `$0777`
+  latch paints `$0EEE`). Expand the painted word with nibble x 17 for comparing against the tube
+  face; the ST expansion is each 3-bit field x 255 / 7 — they disagree, so never mix them.
+- Screen decode reads the view, never a scan: base from `MemoryView.ScreenBase` (`$44E`), geometry
+  from the Shifter's mode, palette from the latches `VideoView.Palette(i)`, layout word-interleaved.
+  A low-res pixel `(x, y)` is face column `112 + 2x` and row `FaceRow(63 + y)` (constants
+  `Video.LeftBorderColumns`, `SystemControlUnit.FirstActiveLine`); compare index for index with
+  `VideoView.DecodePlanar` and pixel for pixel with the committed frame.
+- Masked sprites: rows of 16-pixel groups, five big-endian 16-bit fields per group — mask first,
+  plane 0 the LSB; a set mask bit is transparent (index 0). Tile sets are consecutive planar images
+  of one `PlanarGeometry`.
+- PNG: indexed 8-bit over `System.IO.Compression` (no package), IHDR/PLTE/tEXt/IDAT/IEND with CRC-32
+  checked on read; the `tEXt` metadata (`the-st`, schema `the-st-asset/1`) carries the first word,
+  palette and geometry so `binary -> PNG -> binary` is byte-identical. The CLI writes the PNG with
+  `--png <path>` (`--png-roundtrip` asserts it); `--write <path>` is the `sndh` verb's write-out,
+  not the screen's.
+- PSG capture reads the **shared bus wire** (`Wires.Bus`), not a Sound channel: `Channels.PsgRegisters`
+  (0x4B) and `PsgEnvelope` (0x4C) are registered with no writer, and the design's own table names
+  the bus wire as the record. Decode with the chip's lane rule, cut frames at `Ticks.Frame`
+  (313 x 2 048 = 641 024 ticks; frame `f` opens at `f x Ticks.Frame`), and count selects and ignored
+  writes apart from captured writes.
+- SNDH: `bra.w` at 0/4/8, `'SNDH'` at 12, tags as 4 ASCII bytes + big-endian 32-bit length + data
+  (even-padded), `'HDNS'` + 0, then the unmodified driver; `Read -> Wrap` must reproduce the bytes.
+- RSC: the 36-byte header is 18 big-endian words in EmuTOS 1.4 `include/rsdefs.h` order (`vrsn,
+  object, tedinfo, iconblk, bitblk, frstr, string, imdata, frimg, trindex, nobs, ntree, nted, nib,
+  nbb, nstring, nimages, rssize`); `NEW_FORMAT_RSC` is `0x0004` and its true size long sits at
+  `rsh_rssize` (`aes/gemrslib.c`'s `rs_readit`); old format asserts `rssize == file length`. When a
+  study carries no format facts, ground the reader in the vendored OS sources and scope the type
+  (TEDINFO/ICONBLK counted, not decoded).
+- Input map: group the ledger's ACIA reads by reading PC (the handler), keep unread bytes unread,
+  resolve characters through the image's own keyboard table (`KeyResolver`), and inject via
+  `Controllers.Press`/`Release` — the same path as `boot --type`; refuse a character that resolves to
+  more than one position, and keep `NeedsShift` on the resolved key.
+- Builder trap: `ImmutableArray.Builder.MoveToImmutable()` requires `Count == Capacity`; builders
+  grown by content (RSC trees, strings, object strings) must use `ToImmutable()`.
+
+### Tests and witnesses
+
+- **A new member or option name in `src/` is graded by the gate's static greps before any logic is.**
+  `scripts/validate.sh` has whole-tree identifier rows: the ADR 0014 falsifier matches the
+  word-boundary identifiers `Ram`, `Rom`, `MachineBytes` in `src/` and `tools/` outside
+  `src/TheST.Machine/Stores/`, `Chips/SystemControlUnit.cs`, `Machine.cs` and `tools/validation-harness/`,
+  and the ADR 0008 row reads the Release `TheST.Machine.dll` and `validation-harness.dll` for the
+  strings `Digest` and `ASSERTION` (including metadata names — a property `Digest` leaves `set_Digest`
+  in the harness assembly). Name a probe's byte array `RamDump` and a hash option `PictureSha`, then
+  run both greps (`grep -rnE '\b(Ram|Rom|MachineBytes)\b' --include='*.cs' src tools` filtered, and
+  `grep -a -c -E 'Digest' tools/validation-harness/bin/Release/net11.0/validation-harness.dll`) before
+  the gate — otherwise two rows red on names while every new check is green.
+- Build literal fixtures in C# in `tools/validation-harness/Check*.cs` — no committed disk image or
+  game binary. Print `  ok  ` rows and verify the exact count in the check output; mutate one
+  expected value, observe the FAIL rows, restore, then record the green run.
+- Add the `check-*` row to `tools/validation-harness/Program.cs` and `scripts/validate.sh` after the
+  existing row; `validate.sh`'s grep must use that check's own printed prefix (`^  ok  ` for
+  check-reversec/disasm/volume/st-calls, `   ok ` for the seam/emutos checks) — a copied row with the
+  wrong pattern prints "0 assertions" beside a green PASS. A heavy witness states its time budget,
+  asserts elapsed <= budget and prints the census/timings inside it (e.g. 120 s for a 30–40 s check).
+  Build both Debug and Release, run `scripts/check-layers.sh`, and leave the full gate to
+  `the-st-handoffs` (clean bulk `runs/`, clean tree, no sibling harness). An analysis-only ticket
+  whose `src/TheST.Machine` diff is empty and that adds or moves no machine/harness row does not owe
+  `scripts/validate.sh` end to end: run the affected `check-*` rows and layers, and say in the record
+  that the gate was not run and why.
+- For reversible-C work, keep the same encoder as the lowering target, compile layouts in two passes,
+  and make the round-trip gate compare TEXT, DATA, relocation stream and header fields, not only
+  TEXT (see the section below).
+
+### Reversible C — the landed layer
+
+- **Packed / self-extracting PRGs decompile to the loader only.** The reachable closure ends at the
+  stub's indirect jump (`jmp (an)`), and the payload is listed as unknown with reason `decodes but
+  is not reached from the entry or a seed` — that is the input's shape, not a decompiler defect.
+  The loader typically copies a short routine to a RAM buffer and jumps there, so its in-place
+  listing is the copy source, not the code that runs. Unpack by snapshotting RAM
+  (`probe --ram-at F` → 1 MiB `ram-F.bin`) or re-implementing the stub, then decompile the unpacked
+  image at its runtime base. An `absflag $FFFF` image has no relocation stream, so `--base` only
+  maps file offsets to addresses; a PC-relative loader decompiles plausibly at a wrong base — settle
+  the base from the RAM snapshot before quoting absolute addresses.
+- Where it lives: `src/TheST.Emulator/Analysis/ReverseC/` (`Model.cs` types+AST+machine objects, `Parser.cs`,
+  `LoweringTable.cs` 78 rows, `Lowerer.cs` lowering core + sugars, `Decompiler.cs`, `Compiler.cs`,
+  `Project.cs` manifest/JSON/relocation-stream encoder, `RoundTrip.cs`, `EmutosProject.cs` the shipped
+  project index). CLI: `decompile <prg|rom> [--base <addr>] [--symbols <sym>] [--src <src>] [--no-sugars]`
+  (payload is the project document: manifest + declarations + statements + census; catalogue sugars
+  are on by default and `--no-sugars` keeps statements raw) and
+  `compile --verify <project>` (the JSON document, or a directory with `project.json` + the two `.c`).
+- A contiguous run of decoded instructions is one placed function (`void sub_XXXXXXXX(void) @ 0x...)`
+  for a PRG; a recovered function entry inside a run is a label `sub_XXXXXXXX:`; branch targets are
+  `L_XXXXXXXX:`; data pieces are `d_XXXXXXXX` (u8 arrays, split at fixup longs which become `u32` with
+  a relocation). A ROM splits the run at every recovered function entry (one placed `void` per
+  entry, so the debugger names the TOS function, not the long contiguous run).
+- The manifest carries `original` (header, TEXT, DATA, symbols, relocation stream hex) so the CLI gate can
+  name the first mismatch without the PRG; the compiler strips the load base from relocated longwords
+  (instruction operands and data u32 initializers whose value lands inside `[base+28, base+28+Tsize+Dsize+Bsize)` —
+  BSS included).
+
+### Reversible C — the ROM variant (EmuTOS)
+
+- **A ROM is a second manifest shape, not a flag on the PRG one.** `Manifest.Kind = "rom"` carries the
+  whole image as TEXT (no 28-byte header, no DATA, no symbols appended, no relocation stream);
+  `ImageStart = LoadBase` for a ROM (`LoadBase + 28` for a PRG). The image's first 28 bytes are its own
+  start-up code and vector words, decompiled like every other byte; the gate compares one `image`
+  segment (the whole image) against `original.image` and reports `rebuilt.romSha256`. Never fake a PRG
+  header to reuse the four-segment PRG gate. Take the load base from the image's own first word and
+  `.sym` (EmuTOS 1.4 256K is `0x00E00000`), never from a ticket body — ticket bodies have carried
+  `0xFC0000`, which is wrong.
+- **Seeds on a ROM.** `Decompiler.DecompileRom(image, loadBase, symbols, emitSugars)` seeds the CFG from
+  the symbol table's `T` rows **inside the image range only** (RAM sysvars below the base never seed or
+  name anything); a `T` row at a recovered entry names the function, a `D` symbol names the data piece at
+  its address (split the complement there); skip names that are not C identifiers (object-name markers
+  like `startup.o`), suffix collisions numerically. Code seeds are the CFG's recovered function
+  entries, with no relocation trial gate (a ROM has no relocation stream, and a real stub can contain
+  non-68000 words such as `movec`); the entry walk alone stops at the first such word. The CFG also
+  recovers `move.l #handler,vector` installs (vector slot `$000–$3FF`, handler inside the image) as
+  function entries with no symbol. `Cfg.UnknownRanges` lists every maximal unknown-byte run with its
+  address and reason; the `cfg` verb prints `unknownRanges`, and `cfg --symbols` seeds a raw image from
+  the symbol table's `T` addresses. CLI: `decompile <rom> --base 0x00e00000 --symbols <sym> [--src <src>]`,
+  `init <dir> --rom <file> --base <addr> [--symbols] [--src]`; a non-`$601A` file needs `--base`.
+- **The shipped project and the step view.** The generated artifact is `project.json` (the project
+  document whose census prints statements, tiers, functions, code/data bytes, symbols resolved and CFG
+  unknown bytes; two decompiles must be byte-identical) plus a deterministic gzip (mtime 0) embedded in
+  `TheST.Emulator` for the `debug-emutos [addr]` seam projection, `LICENSE.txt`, a README (how the image
+  was decomposed, verified sha256/census, what stays unknown, the licence) and a one-command `verify`;
+  a script regenerates `project.json` and its gzip byte-identically. **EmuTOS is GPL-2, so its reversible
+  C stays under GPL-2**: the artifact carries EmuTOS's `LICENSE.txt` verbatim and its README says so.
+  `EmutosProject` builds the address ↔ line index through the compiler's own layout and refuses a
+  duplicate address or line (assert the bijection over every statement); `Containing(address)` resolves
+  the prefetch-adder PC that sits a word into an instruction. `EmutosShipped` loads the embedded gzip
+  lazily; the Host sets the projection only while the booted image's sha256 equals the project's source
+  sha256 and re-picks it on `boot-image`, so another image answers `emutos: null` rather than the wrong
+  line.
+- **A decompiler change that turns a real EmuTOS site into a sugar moves the shipped artifact.** The
+  ROM's census is a function of the catalogue: `CheckEmutosReversible` regenerates the project and
+  compares it byte-for-byte with the committed `project.json`, so a new row or sugar that matches
+  existing EmuTOS bytes makes it fail with "the tool regeneration … is byte-identical" while every
+  build is green. Re-run `scripts/build-emutos-reversec.sh` (it proves `REBUILD-IDENTICAL`), then
+  update every pinned figure in the same pass: `CheckEmutosReversible`'s exact census counts
+  (instructions, tier 1/2/3, statements) and artifact byte sizes/SHA-256s, `CheckEmutosStep` if it
+  pins statements, `roms/emutos-1.4/etos256uk-reversec/README.md`, `design/analysis-toolchain.md`
+  §5/§8/§9/§10, and the closing brief. Ship both `project.json` and its deterministic `.gz` (the
+  embedded resource), and re-run `check-emutos-reversible` and `check-emutos-step` after the
+  regeneration; a pinned statement count that moved with the census is a real reading, not a
+  threshold to loosen.
+
+- Intrinsic names: `<family mnemonic>[_<size>]` with pinned extras (`movem_<size>_to/_from(mask, ea)`
+  logical mask, `lea(addr, aN)`, `jmp(addr)`, `trap(n[, selector])`, `b<cc>_s/_w`, `db<cc>(dNw, L)`,
+  `move_to_usp/move_from_usp`). Arguments follow the decoder's operand order. Sugar conditions are the
+  cc names (`if (ne) goto L;` = `bne.w`; sugars always use word-form branches, 4 bytes each).
+- The decompiler tries the operator candidate first and accepts it only when lowering it reproduces the
+  exact words (the parser/lowerer is the oracle); otherwise the intrinsic. That is why `d0l = 5` is an
+  operator (moveq) while `move.w #5,d0` must be the intrinsic; `d0l = 0x12345678` is an operator
+  (move.l immediate), `lea data_addr,a0` on data is an operator only through the data symbol.
+- The sweep (`Decompiler.RenderStatement` -> `Lowerer.LowerStatementText` at one address) is the
+  check-in-five-seconds oracle for any encoder/reader change: all 45 815 non-illegal first words must
+  come back identical; use it before believing a listing fix.
+- Parser and lowerer traps: `struct Name {` is a definition, `struct Name var @ ...` a placed
+  declaration (look ahead past the name); blocks arrive at the lowerer as sugar bodies and must
+  advance the statement address statement by statement; a `for` header statement has no trailing
+  semicolon. A data initializer may name a label, and labels are only bound by layout pass 1 —
+  serialize the data declarations after pass 1 and before pass 2, or the initializer is an unknown
+  symbol. A zero displacement is still the displacement mode: render it `a0 + 0`, never `a0` (which
+  parses back as `(An)`), and a postfix `++` on a memory lvalue needs parentheses so the parser
+  attaches it to the deref, not to the register inside. The statement renderer must also render the
+  sugar statements (the compiler's layout pass names statements through it).
+
+### Reversible C — tier-3 catalogue sugars
+
+- `Analysis/ReverseC/SugarRegistry.cs`: the registry is keyed by the #442 rows and is
+  data-derived — 106 pushed-selector trap rows x five stack adjusts (base `addq.l` N 1..8 / `lea
+  N(sp),sp`, `_addaw` adda.w, `_addal` adda.l, `_addqw` addq.w, `_noadj`), 42 packed-Pea BIOS/XBIOS
+  forms x five (`_selpack`: `pea $((selector << 16) | arg0)` with remaining arguments pushed
+  before it, no selector push; `_pack`: `pea $(((arg0 & 0xFFFF) << 16) | (arg1 & 0xFFFF))` then
+  `move.w #selector,-(sp)`), 72 AES/VDI refusals, and 11 machine idioms x four address encodings
+  (base `abs.w`, `_l` $00FFxxxx, `_l28` $0FFFxxxx, `_l32` $FFFFxxxx) — 856 entries. Packed
+  arguments must be word constants; the matcher decodes the PEA high/low words and still requires
+  the candidate's lowering to reproduce the exact bytes. The catalogue rows: GEMDOS Cconos 0x10,
+  Cprnos 0x11, Cauxos 0x13 (bdos/console.c) and Super 0x20 (bios/super.h, bdos/rwa.S, ptr.l at
+  sp+2) are rows now (178 rows total); GEMDOS 0x16 (NI in funcs[]), XBIOS 11 Dbmsg (xbios_unimpl)
+  and XBIOS 255 (HatariOption) have no TOS contract in the vendored EmuTOS 1.4 and stay unrowed
+  named refusals (#442's no-guess rule).
+- One sugar, one fixed lowering: `pea(address)` and `clr()` as argument expressions pin the push
+  instruction (`PEA`, `CLR.{w,l}`); anything else is `move.{w,l} expr,-(sp)`. The decompiler emits
+  a sugar only when lowering the candidate through the same `Lowerer` reproduces the consumed
+  words; a label/entry inside the span refuses. Unmatched sites stay raw with the #442 listing
+  annotations appended to the statement comment; `Census.Tier3` / `SugarClasses` report the
+  classes. Sugars are the decompiler's default (owner's ruling): `Decompile(bytes, base)` /
+  `RoundTrip.Verify(bytes, base)` default `emitSugars: true`; `emitSugars: false` and the CLI's
+  `--no-sugars` on `decompile` and `init` keep raw statements (tier 3 = 0). Witness that the default
+  equals explicit `true` and that the switch gives tier 3 = 0.
+- Real compilers vary the call site, not only the call: pushes (move.*, pea, clr), cleanup
+  (addq.l/lea, adda.w, adda.l, addq.w, none), hardware address encodings (abs.w and the three long
+  bit patterns), and idiom shapes (clr.b shifter mode, addi.w palette, bset/bclr on IER/ISR).
+  Packed-Pea BIOS/XBIOS calls are sugars since #461 (`_selpack`/`_pack`, 42 forms) when the PEA
+  operand is an absolute long packing constants; a PEA with a non-constant or a non-contiguous
+  push sequence stays raw. Register-materialised-between-pushes sites stay raw. A packed site
+  whose pushes are separated by an unrelated instruction stays raw (the span must be contiguous).
+- `Lowerer.RelocationSlots` must not advance a word for Moveq/Addq/Subq immediates (they are in the
+  opcode word); an Addq/Subq to abs.l memory otherwise throws IndexOutOfRange in RoundTrip.
+- The relocation set is **the manifest's original slot set**, not a value range (`LowerEnv.RelocationSlots`
+  = `manifest.Relocations`, offsets from TEXT's start): a longword at a listed offset is stored as
+  value − `ImageStart` and reported as a fixup; a longword at any other slot is written as-is even
+  when its value names an address in the image (CURLY) and a slot's value past
+  `execStart+Tsize+Dsize+Bsize` is still relocated (CUBE3D). absflag PRGs have an empty set → stored
+  absolute values, no fixup; the relocation stream is always `RelocationStream.Encode(fixups)`, the
+  empty list being the 4-byte `00000000` the absflag PRGs carry too (RICK.DAT).
+- TOS trap #13/#14 selectors are on the stack and there is no inline selector anywhere in the
+  reader: `CheckDisasm`/`CheckStCalls` fixtures use `move.w #sel,-(sp); trap #13`/`#14` and
+  `CheckDisasm`'s sample has 19 rows (the `trap #1`/pushed-selector forms). If a convention moves
+  again, grep every check for the shape and patch the counts the docs quote in the same pass.
+- Hand-encoded 68000 expected words: move with abs.w destination is `11FC`/`31FC`/`21FC` (abs.l
+  `13FC`/`33FC`/`23FC`); `clr.b abs.w` is `4238`; `addi.w` to abs.l is `0679`; `adda.w #imm,sp` is
+  `DEFC`, `adda.l` `DFFC`, `addq.w #4,sp` `584F`. A single wrong expected word desynchronises the
+  fixture PRG and makes the decompiler emit fewer statements (truncated output), not just one wrong
+  row — when the statement count drops, diff the compiled fixture words against the expectation first.
+- `dotnet build TheST.sln` does not rebuild `tools/validation-harness`; build that project
+  explicitly before quoting any `check-*` count or the check runs the previous binary.
+
+### Reversible C — the lowering contract
+
+- **Relocatable vs absolute is decided by the manifest's relocation-slot set, never by a value range**
+  (landed #460). The old rule "a long whose value lies in `[base+28, base+28+Tsize+Dsize+Bsize)` is
+  relocated" is falsified by real PRGs in both directions (CUBE3D: a relocated pointer past the
+  image; CURLY: an in-image absolute constant with an empty stream). The compiler relocates a
+  longword iff its TEXT-relative offset is in `manifest.Relocations`; absflag PRGs keep the stored
+  absolute form and their empty stream is the 4-byte `00000000`; the absflag refusal stays only for
+  a non-empty fixup list. Witness both directions with literal PRGs (CheckReverseC section 9).
+
+- One statement per instruction in both directions: no constant folding, dead-code removal, loop
+  normalisation or expression merging. The decompiler emits an operator form only when the compiler's
+  deterministic rule reproduces the exact words; any other equivalent encoding is the tier-2 mnemonic
+  intrinsic. The compiler's rules for small constants make that non-obvious: `d0w = 5` lowers to
+  `moveq`, so `move.w #5,d0` (or the long immediate, or a small address encoded `abs.l`) must
+  decompile to the intrinsic, never the operator. Absolute addresses that sign-extend from 16 bits
+  encode `abs.w`; anything else `abs.l`.
+- The lowering table is keyed on `M68000.Family` and total with the intrinsic tier: every family the
+  decoder can produce has a tier-2 spelling; the operator tier is the subset whose lowering is the
+  exact bytes. Keep the table as data (a row per family), not as comments or a fixture-only switch.
+- Relocations: the compiler relocates the longwords at the manifest's relocation slots (TEXT-relative
+  offsets), ordered by position, and adds the fixup for each; the manifest's original base, header
+  fields and relocation set are copied so the gate can compare TEXT, DATA, relocation stream and
+  header fields and name the first differing statement at its address.
+- The witness is a literal C# fixture PRG plus a mutation that must go red: a deliberately wrong
+  statement reported at its address with expected/actual words, and a rename/retype pass that
+  recompiles to the same bytes. The census prints the count of tier-1 vs tier-2 statements; it is a
+  report, not a hidden assertion.
+
+## Pitfalls
+
+1. A branch target discovered after a block was cut splits that block in the CFG; use the two-phase
+   leader decode before cutting.
+2. `extract --out <dir>` vs the generic `--out` payload option: strip the payload flag only for
+   verbs that use it.
+3. The PRG header's flags/absflag live at 22 (ULONG) and 26 (WORD); testing 24 fails on any file
+   whose flags have the high byte set.
+4. A relocation byte of `1` is a 254-byte skip with no fixup; the first longword of the stream is
+   the first fixup offset, so do not validate or apply the skip by itself.
+5. Symbol `.src` rows repeat addresses and contain spaces in their trailing source text; split only
+   the leading fields and keep duplicates.
+6. Bus records appear when the address is asserted (the `0xFF00` record group); the slave's store
+   lands at the answer instant, which is the record with mask `0x8000`. Reading memory at the
+   assertion boundary sees the old cell — `MachineDebugger`'s vector installs used to record 0 for
+   both word cycles of a long write; read at the `0x8000` release boundary instead. A long vector
+   write still yields two `VectorInstall` entries (high word cycle, then low word cycle): assert on
+   the entry carrying the value, not `FirstOrDefault`.
+7. A bare-machine fixture program placed at RAM `$100` overlaps the vector cell `$118` it installs:
+   `MOVE.L #imm,$118` patches the next instruction's words and the ledger reads code bytes. Put
+   fixture code clear of every watched cell (`$3000`).
+8. A bare machine's ACIA drops received bytes until a divisor is programmed (`Acia6850.Receive`'s
+   unprogrammed drops): write `$96` to `$FFFC00` before the IKBD's make/break bytes can land.
+9. A fixture palette generated from the index alone has period 8 (`(i&7, 3i&7, 5i&7)` repeats index
+   2 at 10). If the fixture says sixteen distinct words, build an injective two-bit-per-channel
+   pattern and assert the set size.
+10. `cpu-tests --file` is a substring matched against the test's `OpcodeName`, not a path, and
+    `--clocks <file>` takes an output path. The `exact-clock` row checks `4 × bus cycles + internal
+    clocks == corpus length` on the single-step bus only: a 100 % pass does not vouch for the
+    machine path's clock accounting (bus arbitration, blitter stalls, wait states exist only in
+    the live machine), so measure a live trace's per-field instruction count and per-instruction
+    clock gaps against nominal before blaming the core.
+11. In an Emulator `Observer` trace the clock is machine ticks: 4 ticks per CPU clock, 2 048 ticks
+    a line, `Ticks.Frame` = 641 024 ticks; the harness frame boundary is mid-field, not raster
+    line 0, so ask `SystemControlUnit.LineGeometryAt(clock)` for the line/cycle instead of
+    dividing the tick. `M68000.PC` is `_au` (the prefetch address): a `bra.s *` parked at `$31A`
+    reports `$31E`; resolve a reported PC into a statement by the containing statement, never by
+    exact address start only.
+13. `Engine.Run(horizon)` drains only events at or before the horizon and leaves `MachineTime` where
+    the last event was, so a stepping loop with a fixed four-tick horizon spins on a frozen instant
+    whenever the CPU's next scheduled instant (a multi-clock instruction's wait) is farther — widen
+    the horizon by one CPU clock per slice and stop when `Instructions` advances.
+14. A sugar variant whose cleanup span crosses the end of its run must be refused with a bounds check
+    before indexing the run: splitting runs at function entries (ROM path) makes short runs common,
+    and an unchecked `index + span` throws instead of leaving the site raw.
+12. Scratch helpers: a linear disassembler pass wants bare hex (no `0x` prefix on arguments);
+    `analysis-cli` has no `--help` verb (`unknown verb '--help'`), and a raw RAM/boot-sector dump
+    that begins `$601A` is taken for a PRG by the `--base`/`--entry` path's `looksPrg` sniff —
+    pass `--base 0 --entry <hex>`, or disassemble linearly instead.

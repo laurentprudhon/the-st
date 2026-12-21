@@ -4,7 +4,9 @@
 
 1. `design/analysis-toolchain.md` §5 (the reversible C), §7 (the kit and the process), §4.3 (the store).
 2. `research/st-disk-image-analysis.md` §4 (the loading path), §5 (bytes to routines), §5.6 (naming).
-3. The listing of the entry function (`disasm`), then `cfg` for the function map and coverage.
+3. The listing of the entry function (`disasm`), then `decompile` for the placed functions (take the
+   function list from `decompile`: `cfg` also seeds a function from every relocated pointer, so it can
+   list data as code), then `cfg` for blocks and coverage.
 
 ## 1. Survey and extract
 
@@ -33,6 +35,9 @@ analysis-cli run disks/<image> --rom roms/emutos-1.4/etos256uk.img --until 40000
   the study's §4.3 table: who ran, which sectors, where they landed, what ran next.
 - `sectorReads` is the raw ledger size; `video.screenBase`, `video.mode`, `video.palette` are the
   screen facts at the stop; `dumps` are taken at the stop (the break, or the end of the run).
+- Use the Release build of `analysis-cli` for `run` and `keys`: a 1 600-frame boot is ~12 s in Release
+  against a minute-plus in Debug. The desktop is up around frame 600 and a program's screen may paint
+  only several hundred frames later — run at least ~1 600 frames before judging a dump blank.
 
 ## 3. The program
 
@@ -101,8 +106,12 @@ analysis-cli assets rsc    work/GAME.RSC
 ## 7. Inputs — `keys`
 
 ```sh
-analysis-cli keys roms/emutos-1.4/etos256uk.img --frames 200 --type a --type-frame 100 --layout etos256uk
+analysis-cli keys roms/emutos-1.4/etos256uk.img --frames 900 --type rick --type-frame 650 --image etos256uk.img
 ```
+
+The typed keys only reach TOS's console after its desktop is up (~frame 600+), so set `--type-frame`
+after that and `--frames` past it; `--image <name>` chooses the layout the ROM's key table resolves
+through.
 
 The answer carries the keyboard ACIA ledger (each byte's instant and the handler PC that read it),
 the installed vectors and the injection rows that were typed through the image's own key table.

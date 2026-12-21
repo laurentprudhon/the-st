@@ -63,21 +63,49 @@ Two facts a manual reader gets wrong, both in both corpora's traces:
   exactly those.
 
 ## 4. The mechanism
+- **No table at all (since `#90`).** `M68000.Timing.cs` is deleted. A microword state charges its own 2
+  clocks, so a script keeps `int clocks` in its own frame, adds 2 at each marked µROM line boundary, and
+  flushes `await ClocksAsync(clocks); clocks = 0;` at the *beginning* of the next bus access and once at
+  the end (ADR 0015 §5). There is no `_own`, no `_eaCharged` and **nothing to reset** at `Run` /
+  `SingleStep.Load` / `SingleStep.StepAsync` — a new reset line in a script is the sign the mechanism was
+  not used.
+- **The census that says whether a row is still live is a `--clocks` diff, not a grep.** `grep _own`
+  counts a field's *readers*; it cannot tell you that a charge written `ClocksAsync(_own)` in an otherwise
+  ported script is still the table's number. Force `InstructionOwnClocks` to return 0, run the corpus with
+  `--clocks` on both trees, diff `our_internal` record by record: the moved records are the live rows and
+  their files name the families (on `f6fdef2`: 11 270 of 317 500, six files, two rows).
+- **A charge moved from the closing helper into the script keeps its instant** by taking the closing read
+  into its wait — `ClocksAsync(n, prefetch: true)` at the end of the handler instead of `_own` spent by
+  `CloseInstructionAsync`. Both folds stayed byte-identical when the status immediates moved (`#90`).
+- **The address machinery's one idle per instruction is now the position of its blocks**, not a bit:
+  `EaAddressAsync` spends it, `EaAddressAfterIdleAsync` does not (and `WriteEaAsync`/`WriteEaAfterIdleAsync`
+  the same for a store). A `-(An)` **destination** block has no idle state at all — 281 `MOVE.b` records
+  are exactly 2 over when it spends one, and the corpus's `length` carries none for `D2,-(A7)`.
+- **The flush *position* is the evidence, not the total.** A prefetch rides inside an idle run, so moving one
+  flush a state later changes which access the clocks precede while the total stays right — `--clocks` sees
+  that and the gate does not. A fifth charge point belongs in §3's table, never in a comment alone.
+- **A trace is rows of cycles *and* idle runs.** The reference's `transactions` interleave `n N` with the
+  bus cycles, so an instrument that observes only `Cycle` prints a shorter, shifted list on every record
+  that charges a clock and cannot be compared row by row. Collect `ClockObserver` beside `CycleObserver`
+  (the harness's `--trace` does), and print the entry's step per row when the record may be an exception:
+  the entry's `n 4` is where the vector and status steps happen.
 
-- **No table at all (since `#90`).** `M68000.Timing.cs` is deleted: the clocks are the script's own
-  states — `clocks += 2` at each microcode line boundary the comments mark, flushed as one
-  `ClocksAsync(clocks)` at the start of the next bus access and once at the end (ADR 0015 §5). A
-  family's row survived only while its script did not charge; the last two (the `ORI`/`ANDI`/`EORI`
-  to `CCR`/`SR` pair) went with their script, and the census that proved it was a corpus run with the
-  whole table zeroed: `--clocks` on both runs, diff the `our_internal` column, and the moved records
-  are the rows that were still live (11 270 of 317 500, in six files).
-- **A charge is a wait** (`WaitFor(Clock + n × 4, Wires.Answer, _answerSeq)`), never an `Advance` — see the
-  skill's §7 for the hanging-boot mechanism.
-- **There is no per-instruction charge state to reset** — the counter is a local in the script's frame.
-  `_own` and `_eaCharged` are gone (`#90`); a new reset line in a script is the sign the mechanism was
-  not used. The address machinery's one idle per instruction is the *position* of its blocks:
-  `EaAddressAsync` spends it, `EaAddressAfterIdleAsync` does not, and a `-(An)` **destination** block
-  has no idle state at all (281 `MOVE.b` records say so, exactly 2 over when it spends one).
+## 3.1 Measuring what is left in the ledger before scoping the deletion
+
+Never estimate the remaining surface from the file's length. Three greps on `M68000.Timing.cs` give the work
+list, and they disagree in a way that matters:
+
+- `grep -c "return "` counts every term, and most of them are `return 0` guards for families that are already
+  scripts — those are *done*, not pending;
+- the **live** set is the returns that can answer non-zero (`return [1-9]` plus the shape-dependent
+  `cond ? a : b` ones): only those still owe their clocks to a script, and on a nearly-drained table that is
+  about ten sites over eight line cases;
+- `grep -rn "_own\b" src/TheST.Machine/Cpu/*.cs | wc -l` beside `grep -c "clocks += 2" M68000.Scripts.cs`
+  says whether the conversion has started at all: `_own` reads falling while local counters rise is progress;
+  `_own` reads with zero local counters means the mechanism exists only in the ADR.
+
+And the one expression three files share: `(op >> 6) & 3` is a *size* in the table and in a script's size
+fields, and a *form* selector in a shift's memory form. Never sweep the two together in either direction.
 - **Grade it with a counter, then pay for it with pairs.** `cpu-tests`' `exact-clock tests` says whether the
   table is right; a per-record dump (`--clocks FILE`) says *which* family is wrong and whether the error is a
   constant or a scatter. Expect the frame mean to *fall* and the guest to be slower per instruction
@@ -103,6 +131,9 @@ Two facts a manual reader gets wrong, both in both corpora's traces:
 `tests/680x0/LENGTH.md` (the census and the ruling), `tests/680x0/PLACEMENT.md` (the two-corpus placement and
 the coverage that lets MAME gate), `scripts/corpus-length-census.py` and `scripts/corpus-placement.py` (each
 regenerates its page's table), `src/TheST.Machine/Cpu/M68000.Timing.cs` (the table), `cpu-tests --clocks` (the
-per-record audit). MAME's corpus is not vendored yet: fetch `v1/<name>.json.bin` from
+per-record audit). The script vocabulary itself lives in `M68000.ControlStores.cs` and the decode's A1/A2/A3
+terms in `M68000.Decode.cs`; `design/cpu-scripts.md` still points at `M68000.Micro.cs`, which the block split
+removed. Grep the symbol, not the doc's path — and when a design doc names a file, check it exists before
+quoting it as the place something lives. MAME's corpus is not vendored yet: fetch `v1/<name>.json.bin` from
 `raw.githubusercontent.com/SingleStepTests/m68000/main/v1/`, decode with its `decode.py`, 127 files, 138 MB.
 Re-derive nothing else: run the scripts.

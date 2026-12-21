@@ -25,7 +25,9 @@ and `listings/` as trees it names and never resolves.
 `$00` `bra.s _main` (two bytes, `60 2E` in a 1.62 image) · `$02` the version word (`$0162`) · `$04` `reseth` →
 `_main` · `$08` `os_beg` (= `Sysbase`) · `$0C` `os_end` · `$10` `os_res1` · `$14` `os_magic` → the MUPB descriptor
 (`GEM_MUPB_MAGIC`, end of GEM's BSS, `gemstart`; `:126-127`, `:167-172`) · `$18` `os_date` · `$1C` `os_conf` =
-`(country << 1) | PAL`, so the country byte sits at `$1D` · `$1E` `os_dosdate` · `$20` `os_root` · `$24` `os_kbshift`
+`(country << 1) | PAL`, so the country byte sits at `$1D` and the PAL bit is bit 0 of that same low byte
+(`btst #0,_os_conf+1(pc)`, `bios/startup.S:260`) — "bit 0 of `os_conf` at `$1C`" and "the byte at `$1D`" are one
+field, not two documents disagreeing, so a citation may use either wording · `$1E` `os_dosdate` · `$20` `os_root` · `$24` `os_kbshift`
 · `$28` `os_run` (a pointer to a pointer to the basepage) · `$2C` `os_dummy` (zero; the source's comment names `$30`
 as where `_main` should start). Fourteen fields end at `$30`, which is where `bra.s` lands — the arithmetic that
 proves the table is complete. The boot asks "is GEM in this ROM?" by comparing `GEM_MUPB_MAGIC` at `_os_magic`
@@ -57,6 +59,26 @@ loop labels inside a routine**, not the routines. `initauto` fills the seven **a
 the AUTO folder is a separate routine, `_auto`, with `autopath` = `\AUTO\` at `:2131` and the scanner at `:2138-2198`.
 A chapter that reads a loop label as a routine prints a boot step the machine does not take — open the label's own
 `dbf` before describing what it does.
+
+## The keyboard tables (`bios/keytbl.c`)
+
+One `#if OS_COUNTRY == CTRY_x` block per country — US, DE, SG, SF, FR, UK, ES, IT, SE in one block with FI and NO,
+PL, CZ, NL — and each block holds three `uint8_t const keytblnorm|keytblshift|keytblcaps[128]`. The names are generic
+(not per language) because a build carries one country; the address in each block's own comment is per version
+(`306…`, `104…`, `106…`, `162…`, `404…`), so the 1.62 address is the one to cite.
+
+- **`SZET` is the German `ß` written as a macro**: `0xe1` under `#if TP_82` (TOS 2.x) and **`0x9e` for 1.62**. Resolve
+  it before parsing, or the block reads one value short.
+- **`DEADMIN` / `DEAD(i)` are defined at the top of the file and never used by a 1.62 block**, and `bios/chardev.S`
+  composes nothing: 1.62's accented characters are key positions that print their own code. The dead-key composition
+  lists are EmuTOS's addition, so a chapter must not hand TOS a mechanism only the clone has.
+- `_curkeytbl` is set to `_keytblnorm` at `bios/chardev.S:2778`, and the decoder switches that pointer between the
+  three tables on Shift and on the Caps latch — the state machine to quote, not the three arrays alone.
+- The SE/FI/NO block is written `#if (OS_COUNTRY == CTRY_SE) | (OS_COUNTRY == CTRY_FI) | (OS_COUNTRY == CTRY_NO)`, so
+  a single-country regex misses it.
+- These tables are the same 128-byte shape EmuTOS ships, and several are **byte-identical across the two trees**
+  (US, UK, DE, ES, IT) — dedupe by content before counting tables, and do not present a shared ASCII layout as a
+  difference between the systems.
 
 ## The boot, in order (`bios/startup.S`)
 

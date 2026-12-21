@@ -4,6 +4,13 @@ Living note; rewrite it in place as each batch lands (the full handoff for the c
 `~/handoffs/`). Tickets **#80** (the campaign) and **#94** (the comments pass and its closure) are the
 record.
 
+**#94 closed the pass's own checks** (2026-12-09, landed as `7e31585`; campaign #82 closed with it): `scripts/comment-states.py --check src/TheST.Machine/Cpu/*.cs`
+reads **0 findings in 13 files** (was 18), every member of `M68000.Scripts.cs` (93) and
+`M68000.Instructions.cs` (29) opens with a quotation and its §, `M68000.Clock.cs` exists as the map's
+`CLOCK GENERATORS` row (`Microcycle.PhaseAt`, no state, no duration), and `design/cpu-silicon.md` §5
+carries the campaign's divergence list. The rule is **not** uniform in the other nine files (§3 of
+`the-st-94-after-the-clocking.md`): do not read "122 of 122" as the whole core.
+
 ## 0. Where it stands
 
 - The **corpus is closed**: MAME **317 500 / 317 500 state and exact-clock**, 127 files, and it has
@@ -25,6 +32,29 @@ record.
   families** (`MOVEQ`, `SWAP`, `EXT.L`, `LINK`, the two USP moves, `STOP`, `RTS`, `RTE`/`RTR`,
   `TRAPV`, `DBcc` — §6). `IsScripted*` in `M68000.Scripts.cs` is the ledger — one predicate per
   family, and a family's row in `M68000.Timing.cs` goes when its script lands.
+- **The BUS CONTROL unit is internal state, not a family** (#162, 2026-12-03): the manual's Figure 5-18(a)
+  machine now lives in `M68000.Arbitration.cs` — seven states, seventeen transitions (ADR 0019 §4.1),
+  `R`/`A` in and `G`/`T` out — with `check-arbitration` grading the table, the S0/S1 hold, the delayed
+  grant, the two-stage synchroniser and the hook (an instruction with `BR` asserted ends its cycle with
+  `BG`; the same instruction with none ends it with the unit still in `top`). It has **no `IsScripted`
+  predicate, no timing row and no record**, and its inputs are #163's wires, so a corpus run and the boot
+  pair are untouched by it: do not read `check-arbitration`'s rows as a port's work queue, and do not
+  give the unit a per-cycle clock charge when wiring it — the corpus is exact-clock and the four
+  acquire/release latencies are intervals, never suspensions (ADR 0019 §7).
+
+- **The exception logic landed** (`#93`, seven code slices on `f185c43`, merged as `fb9c032`, record on
+  `main` `19f255f`; corpus 317 500 both columns, `cpu-surface` PASS; main's folds — colour
+  `5d3389ce…` / `05ff0dc3…` (786), mono `e0b21e33…` / `dc2c47a1…` (776) — and the 800-frame boot
+  `ab733cbd…` / `4b87d979…`; G8 +0.21 ms median over five quiet-host pairs): `EnterExceptionAsync` has **two** call
+  sites (the boundary's `A0` via `TakePendingExceptionAsync`, and `A0S`'s `TakeFaultAsync`), the entry is
+  five named states (`EntryState`) that `Instruments.EntryStep` reads, `SSW` is the `Ssw` type, and
+  `SampleIpl` is `INL`'s one writer. **The IPL hold is load-bearing**: sampled at the boundary with the
+  level held four CPU clocks, `run.stream` is the parent's byte for byte; sampled without the hold it
+  moves (280 115 426 → 280 047 052 bytes), and sampling a clock earlier moves it again. So the old
+  "window on the log" was the part's input filter, and the ticket's one behaviour change is level 7's
+  edge — which no wire on this board drives. The `--trace` command now collects `ClockObserver`'s rows
+  and prints the entry's step per row; before it, every `n` row printed against a cycle row.
+
 - **`LEA`/`PEA` landed** (the `script(#94)`, `docs(#94)` and `gate(#94)` commits of 2026-11-30, on top of
   `ada767d`; the bar is `063181c8…` / `29f97fa5…`, desktop executed 602, 34 335.2 pops): both files were exact-clock
   before and after, and the *boot* moved anyway — `.digest`/`.stream` both new — because the port moves
@@ -126,9 +156,8 @@ empty). Four listings, nine new states — `sccr1`/`sccr2`, `sccb1`/`sccb3`/`scc
 
 ## 4. The packed-decimal group — the sixth port, three methods, and the read before the store
 
-`NBCD` 8 shapes, `ABCD` 2, `SBCD` 2, over two state sets and one ALU (`BcdCore`/`SetBcdFlags` became
-`ControlStores.Bcd` when the group was ported — the sentence that said they stayed in the instruction file
-was stale, and that file is gone with `#201`): `NegateBcdAsync` (`nbcr1`/`nbcr2`/`nbcr3` in a register, `nbcm1`/`asbb6`/
+`NBCD` 8 shapes, `ABCD` 2, `SBCD` 2, over two state sets and one ALU (the BCD ALU is `ControlStores.Bcd`,
+the nano store's — it was `BcdCore`/`SetBcdFlags` in `M68000.Instructions.cs` before the port moved it): `NegateBcdAsync` (`nbcr1`/`nbcr2`/`nbcr3` in a register, `nbcm1`/`asbb6`/
 `morw2` in memory after the byte EA block), `AddBcdAsync` and `SubtractBcdAsync` (`rbrb1`–`rbrb3` in a
 register, `asbb1`–`asbb6` + `morw2` in memory). Two methods for the arithmetic pair because the ROM
 keeps the same state names and changes only the ALU's text (`alu_abcd8`/`alu_sbcd8`), and a state may be
@@ -253,8 +282,15 @@ the helper expands it.
 
 `--failures` before and after (the failure **set** *and* the first differing field); `--corpus mame`
 whole (317 500 both columns); `comment-states --check` on the ten `Cpu/*.cs`; `--complete` at **every**
-legal opcode of the family (the sweep is cheap: `xargs -P 10`); `boot --frames 800` from the repo root
-for the folds, and `validation-harness diff` + `--trace <record>` + `--reads` when they move; `G8` three
+legal opcode of the family (the sweep is cheap: `xargs -P 10`); the folds' own command from the repo root
+— `scripts/cpu-shape-check.sh`'s `FOLD_FRAMES`, **1 400** today, and a pair taken at 800 frames has
+different shas and is not comparable with the blessed one — and `validation-harness diff` + `--trace
+<record>` + `--reads` when they move; `G8` three
 interleaved Release pairs on a quiet host (`ps -eo pid,pcpu,args | grep validation-harness`, load < 1).
 Environment in the same command:
 `export DOTNET_ROOT=/opt/data/.dotnet PATH=/opt/data/.dotnet:$PATH DOTNET_SYSTEM_GLOBALIZATION_INVARIANT=1`.
+
+**Writing a new bench rather than a port?** `references/checks-and-falsifiers.md` — the rows from the
+design, the mutation run that proves they can fail (and the `touch` that keeps `dotnet build` from
+reusing a mutated binary), the `InternalsVisibleTo` seam for state the freeze keeps off the surface, and
+why a mutation that stays green is a finding about the check.

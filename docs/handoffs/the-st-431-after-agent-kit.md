@@ -86,6 +86,16 @@ the project's `disks/`), the RICK DANGEROUS+ disk. Project and record at
 Not done there and not a `the-st` ticket: `RICK.DAT` (99 762 B, packed) is not decompiled; the
 record says so.
 
+> **Correction (2026-12-21, #477 S1).** The RAM dump of the target run reads `RICK.DAT` at
+> **`0x0157D4`** (text `0x0157F0`, `p_tbase = 0x0157F0`), `$400` below the `$015BD4` row above: the
+> phase-3 read to `$0159D4` is `RICK.DAT[0x200:0x400]` (not `AUTO\RICK.PRG`'s load) and phase 5's
+> `$015BD4` is `base + 0x400`. A decompile of `RICK.DAT` at the true base gives the same 177
+> instructions / 552 code bytes / 4 functions, with every absolute address `$400` lower (entry
+> `0x0157F0`, stub source `0x01593E`, `jmp 0x01593C`). See
+> `docs/handoffs/the-st-477-after-s1-the-unpack.md` and
+> `/opt/data/the-st-analysis/rick-dangerous/analysis/s1-unpack.md`; the `RICK.PRG` rows above stand
+> (its `init` base `0x1C000` is an offline choice, not a RAM reading).
+
 ## traps that turned out to be real
 
 1. **A relocation offset counts from the start of TEXT, not from the file.** The parser's

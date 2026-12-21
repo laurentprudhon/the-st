@@ -13,7 +13,10 @@ metadata:
 # The 68000 core and its corpus (`the-st`)
 
 **Two oracles, and one of them is the truth.** A device's emulator is not an authority either — see
-`references/device-oracles.md`. Thomas Harte's CLK single-step set is vendored under
+`references/device-oracles.md`; a contested family → `references/referee-recut.md`; the two per-record
+dumps (`--clocks`, `--reads`) and the placement blindness they share → `references/corpus-dumps.md`; a second
+**operating system** is the machine's own oracle, and the two chip rules TOS 1.62 forced →
+`references/second-os-oracle.md`; a CPU rule the corpus does not settle → `references/emulator-cpu-oracles.md`. CLK's set is vendored under
 `tests/680x0/` and is the denser suite — 124 files × 8 065 records = 1 000 060. MAME's microcoded core
 (`SingleStepTests/m68000`) is the **source of truth and the gate**, for clocks *and* for state: the owner's
 standing ruling. Its corpus is 127 files × 2 500 = 317 500, and it may gate because it covers the
@@ -105,10 +108,9 @@ full set. Rows in `FINDINGS.md` are ordered deliberately: re-triage in that orde
   `BCHG`/`BCLR`/`BSET` pays 6 or 8 clocks on the same shape with nothing in the record separating them —
   settle it from CLK's source (row 58's method), never with a clause (row 57).
 - **The residue is now charged to the CPU's clock** (the machine's instruction timing is the hardware's, and a
-  timing change is visible to software only as *when the next bus cycle starts*). `Cpu/M68000.Timing.cs` is
-  the one table — `InstructionOwnClocks(op)` reads family, size and EA mode off the encoding,
-  `LeadsOwnClocks(op)` says whether the charge comes before the instruction's first access or before its
-  closing fetch — plus four charge points: the EA's 2 clocks once per instruction for `-(An)`/indexed, the
+  timing change is visible to software only as *when the next bus cycle starts*). the charges are each
+  script's own `int clocks` since `#90` — the shape table (`InstructionOwnClocks`/`LeadsOwnClocks`) is
+  deleted — plus four charge points: the EA's 2 clocks once per instruction for `-(An)`/indexed, the
   family's own work before the closing fetch, a control transfer's *leading* charge, an exception entry's
   4 + 2. `cpu-tests`' **`exact-clock tests`** (`4 × our bus cycles + our internal clocks == length`) is the
   verdict on that table and `--clocks FILE` dumps one line per record for the per-family deltas;
@@ -184,6 +186,9 @@ of a file and fails the rest, and looks like a decode bug forever.
 
 ## 5. Witnesses, in order of usefulness
 
+**The bus cycle itself — its record group, instants versus ticks, how to read a pin or a state inside
+a wait, and the `size`/address-error trap — is `references/bus-cycle-instruments.md`.**
+
 0. **each record's own bus trace** — every corpus test carries `transactions`: `["n", cycles]` for internal
    work and `["r"|"w", cycles, functionCode, address, ".w", data]` for a bus cycle. `cpu-tests --trace N`
    prints the core's own cycle list beside record N's (Debug builds only: the observer is `#if DEBUG`).
@@ -215,18 +220,12 @@ of a file and fails the rest, and looks like a decode bug forever.
    127 × 2 500, MIT, `.json.bin` decoded by upstream's own `decode.py`), and
    `cpu-tests --corpus mame [--clocks FILE] [--failures FILE]` grades it (10 s); `--corpus clk --dir
    tests/680x0/full` is the reported second suite (25 s). The conventions are handled there: `pc` is
-   `m_au` so the opcode is at `pc − 4`, and `ram` arrives byte-split. **Where it stands (2026-11-19, after
-   **Where it stood on the way there is history**: the port climbed 93.4 % → 96.5 % → 98.2 % → 99.02 % over
-   the rows FINDINGS records (rows 68–77), each row a family batch with its own fold pair; the standing at any
-   of them is that row's, never this tree's. What matters here is that the corpus is closed on both columns
-   (`317 500 / 317 500`) and that a red file's *clock* column, not its state column, is where a family's
-   missing access hides — see the bullet list below, which is history from 2026-11-19 except where it says
-   otherwise.
-   The fold pair #79 produced — `run.digest` `554205a3…`, `run.stream` `e9f72d4b…` (Desktop `boot --frames
-   800`, desktop at frame 612, G8 8.98–9.06 ms at n 761) — is **`main`'s blessed pair since 2026-11-19**;
-   the one before it was #78's `afaf347c…` / `81f34a11…`. Never subtract
-   the two — the frame conventions are contested, so a MAME-true core *loses* CLK records by construction.
-   `PLACEMENT.md` §"the MAME gate" holds the class-by-class table of what the 60 603 failures are.
+   `m_au` so the opcode is at `pc − 4`, and `ram` arrives byte-split. **Both columns are closed on the
+   MAME corpus** (317 500 state, 317 500 exact-clock). A red *CLK* file's **clock** column, not its state
+   column, is where a family's missing access hides, and `PLACEMENT.md` §"the MAME gate" holds the
+   class-by-class table of what the failures are. Never quote the blessed fold pair from memory — read
+   `EXPECT_DIGEST`/`EXPECT_STREAM` in `scripts/cpu-shape-check.sh` on the tip. And never subtract the two
+   corpora: the frame conventions are contested, so a MAME-true core *loses* CLK records by construction.
 
    **For *placement*** (where inside the instruction a run of internal clocks sits, which is what a timing
    model needs), reduce both corpora's records to **skeletons** — the cycle list with each idle run in place
@@ -299,7 +298,8 @@ second witness, not a reason to skip one.
   and `design/cpu-scripts.md` (the MAME-name→C# table and the recipe). To port a family: generate the
   C++ with `python3 research/vendor/m68000/m68000gen.py sdf research/vendor/m68000/m68000.lst out.cpp`,
   count each handler's `read_interruptible` / `write_interruptible` / `m_icount -= 2`, transcribe in
-  state order, make `IsScripted<Family>` true so `M68000.Timing.cs` charges nothing, then diff the
+  state order, charge each idle state as `clocks += 2` in the script's own frame (no table since `#90`;
+  `IsScripted<Family>` only routes the word), then diff the
   file's `--failures` against `main`'s record by record — a script that trades one class for another
   looks like progress in the pass count.
 - **The single-operand families are ONE script in size 2, and their operation field is bits 11-8.**
@@ -733,22 +733,21 @@ gap list against §5–§13 of the silicon reading. Three rules it already state
 ## 6. The proof, and the two traps around it
 
 - **Proof**: the family's files green **file by file** on the sample, the whole set **≥ 99 %**, then
-  `bash scripts/validate.sh` **PASS** (G8 green). **The desktop is a gate-boot fact, not a 300-frame one**: the
-  boot reaches it at emulated frame ~600, so `boot --frames 300` prints `frames_to_desktop=never` on *every*
-  tree, including `main` — that run is the digest pair's, and the desktop frame (`frames_to_desktop`,
-  `_frclock_at_desktop`) comes from the 800-frame pass. Reading "never" as a hang is a wasted hour. The corpus is not one of the gate's rows, so its percentage is a separate obligation. Since the
-  queue (`#70`) the desktop lands at **frame 591** (`_frclock_at_desktop`; 598 is the Release `frames_to_desktop`
-  of the 800-frame gate boot) and G8 reads **9.75–9.84 ms at n 747** — surface those as the baseline, not as a
-  regression: a control transfer now pays the manual's two fetches, which is +2.3 % bus cycles a frame and ~4 %
-  more emulated frames for the same boot. `#74` left both at parity (A/B against `main`, 3 interleaved runs each:
-  9.82/9.55/10.02 versus 9.94/9.91/9.61). The frame margin is thin (0.2–0.4 ms), so quote `frame_n` beside any
-  mean and price any further CPU work against it. **Two traps in that number.** `validate.sh`'s own G8 row runs
+  `bash scripts/validate.sh` **PASS** (G8 green). **The desktop is a gate-boot fact, not a short-frame one**:
+  EmuTOS waits out its own floppy and ACSI timeouts before it draws, so the desktop is executed around frame
+  1 100 — the gate and the fold boot with `--frames 1400`. Any shorter run (300, 800) prints
+  `frames_to_desktop=never` on *every* tree, including `main`; reading "never" as a hang is a wasted hour.
+  Read the bar off the tree: `EXPECT_DESKTOP`/`EXPECT_MONO_DESKTOP`, the fold pairs and `G8_BUDGET` in
+  `scripts/cpu-shape-check.sh` are the authority (every re-cut moved them: a correcting timing change makes
+  the guest faster, raising `pops_per_frame` and the frame time). Quote `frame_n` beside any mean.
+  The corpus is not one of the gate's rows, so its percentage is a separate obligation.
+  **Two traps in a frame number.** `validate.sh`'s own G8 row runs
   higher than a standalone `boot --frames 800` on the same binary (~0.9 ms on this host), so compare validate with
   validate and never across the two instruments. **A `validate.sh` stamp writes two run states**:
   `runs/<stamp>/boot/run.state` is the *Debug* boot (`frame_mean_ms` in the tens of ms) and
   `runs/<stamp>/g8/run.state` is the Release G8 row — quote G8 from `g8/`, and if a frame figure you are
   about to write into a doc did not come from a file you read in this session, read it again. And when a G8 figure looks like a regression, A/B it:
-  `git worktree add <scratch> <other-commit>`, build Release in both trees, alternate `boot --frames 800 --out`
+  `git worktree add <scratch> <other-commit>`, build Release in both trees, alternate `boot --frames 1400 --out`
   runs between the two binaries (3 pairs) and compare `frame_mean_ms` at the same `frame_n` — that is the decisive
   measurement, a single run is not. **Start every `boot` from the repo root**: the harness resolves its ROM and
   data paths relative to the working directory and aborts with a core dump from anywhere else (six runs lost to
@@ -759,10 +758,10 @@ gap list against §5–§13 of the silicon reading. Three rules it already state
   families against a silent oracle.
 - **The folds are the risk, and the re-bless has a fixed shape.** A corrected instruction that EmuTOS itself
   executes moves `run.stream` and `run.digest`: that is the **owner's re-bless**, never a session's. Run the boot
-  after each family (800 frames if the desktop matters, 300 for the pair alone) and say whether the folds moved
+  after each family (1 400 frames if the desktop matters, 300 for the pair alone) and say whether the folds moved
   and why; if they did, stop and ask. **While the blessing is pending, commit the port locally and do not push**
   — the work is preserved, `origin` still states the old pair, and a session never lands an unblessed pair; push
-  on the owner's answer, in the same session or the next. When the owner blesses: **re-run `boot --frames 800` on the exact tree you are
+  on the owner's answer, in the same session or the next. When the owner blesses: **re-run `boot --frames 1400` on the exact tree you are
   about to record** (a blessing names specific hashes, so re-confirm they reproduce), push the port commit, then
   land a separate `docs:` commit that writes the pair into `FINDINGS.md`'s row and its "gate as it stands" block,
   `design/cpu-scripts.md` and the next handoff — one commit for the change and one for the record keeps the pair
@@ -925,32 +924,13 @@ gap list against §5–§13 of the silicon reading. Three rules it already state
   `gh issue create --body-file`), or keep the sentence out of the command. Ticket bodies and comments are long
   enough that the file form is the better habit anyway.
 - **Commit each verified slice immediately — this working tree can be shared with another agent session.** A
-  concurrent session running `git commit -a` sweeps whatever is uncommitted into *its* commit, under a subject
-  about something else; by the time `git log -- <path>` shows your file under a stranger's message, the history
-  is already pushed and cannot be rewritten. One commit per green gate, `git add` exact paths, verify with
-  `git log --oneline -2 -- <path>`, and keep long uncommitted work in a `git worktree`.
-- **`research/vendor` is a fetched tree, never a tracked path** (#190). The clone's own copy is a directory;
-  a *worktree* has none, and the line a brief uses to give it one (`ln -s /opt/data/the-st/research/vendor
-  research/vendor`) is right there and wrong in the clone — run it in the clone and the path becomes a loop
-  that points at itself (`ELOOP`). `f7c1db0` swept exactly that link into a CPU commit. It is now ignored
-  (`.gitignore`'s `/research/vendor`), and the safe shape is to link or copy it in the *worktree* only and
-  never to `git add -A` while an untracked convenience link sits in the tree.
-- **The comments pass (`#94`) has two traps before you try it.** A prose `ours:` paragraph *below* a state block
-  is read as that block's continuation, so the charge becomes a word out of the prose — put it above, with a bare
-  `//` between. And a listing is not always one file's: the closing pair `b`/`mmrw3` is the loop's, commented
-  once in `M68000.cs`'s `CloseInstructionAsync`/`TrailingFetchAsync` (every fall-through ends on it and NOP's
-  whole listing is it), so `--complete` reads the files it is given **in the order given** —
-  `--complete --op 4e90 M68000.Scripts.cs M68000.cs` — and its order test reads only states named once, because
-  a shared state (`mmrw3` is also a script's own read) is named where that other method needs it. The order it
-  checks is the listing's **execution** (its `goto`s, plus fall-through), not the printed text: no state may be
-  named before a state that must execute before it on every path (a dominator), so a loop is legal in any
-  rotation and an alternative arm is unordered — reading the text instead called 36 shapes findings until
-  `#94`'s checker change.
-  The format, the guard and the models are `design/cpu-scripts.md`'s last section; `references/comments-pass.md`
-  carries the pass's procedure — convert as many methods per session as the context holds, one commit each,
-  and write the handoff when the context is full — not once per instruction.
-  (`EXG`/`LINK`/`SWAP`/`NBCD` are handlers, not scripts), the pair-ending listings and the grading order are
-  `references/comments-pass.md`.
+  concurrent `git commit -a` sweeps whatever is uncommitted into *its* commit; one commit per green gate,
+  `git add` exact paths, and long uncommitted work in a `git worktree` (`references/parallel-sessions.md`).
+- **The comments pass has two traps before you try it**: a prose `ours:` paragraph *below* a state block is
+  read as that block's continuation (put it above, with a bare `//` between), and a listing is not always one
+  file's — the closing pair `b`/`mmrw3` is the loop's, so `--complete` reads the files **in the order given**.
+  The format, the guard, the order test (it grades the listing's *execution*, so a loop is legal in any
+  rotation) and the conversion pace are `references/comments-pass.md`.
 - **An exception entry's leading 4 is an idle except where a script spends a read in its place.** `TRAPV`'s
   `trpv3` reads the word two past its opcode — the prefetch the entry abandons — and that read is FC 6 even
   when the instruction ran in user mode, because the entry raises `S` *before* the read (`EnterExceptionAsync`'s
@@ -976,7 +956,8 @@ gap list against §5–§13 of the silicon reading. Three rules it already state
 
 - **A `ValueLog` index is valid only inside one resume.** Keep a sequence number (`IndexAfter(seq)`, `HasRecordAfter`)
   across a suspension: a saved index names a different record once retention has moved the head, and the scan then
-  restarts at the window's oldest record and loses records with no assertion on the machine at all.
+  restarts at the window's oldest record and loses records with no assertion on the machine at all. **A shared
+  wire (`MD`) is read by sequence, never by instant** — `references/bus-cycle-instruments.md` §4.
 - **Do not soften a row, and do not edit a test vector.** A test that is "obviously wrong" is the oracle disagreeing
   with the manual — that goes in `FINDINGS.md` as a convention, not in the data.
 - **A landed change can break the tool that generated it.** If the corpus' own tooling is generated (a folded or
@@ -1057,11 +1038,15 @@ gap list against §5–§13 of the silicon reading. Three rules it already state
   when `_busFaulted`, so an entry sample is the *boundary's* state. An intended instrument change shows only on
   faulted records; **one word moved on a clean record is a real regression**.
 
+- **Retiring a state field is a measurement, not an inference.** Tabulate the field at every read site over the
+  whole corpus against every candidate cell *before* substituting anything: one candidate exact everywhere is a
+  substitution, two or three candidates each holding on a minority means the value is a write history and the
+  replacement is a per-state declaration, none means the ticket is a bigger split than it reads.
+  `references/field-retirement.md` has the probe, the decision table and the two-tree `--clocks` diff. And grep
+  the **write** form of every cell a slice touches: the four program-read paths each kept their own
+  bookkeeping, and the last one found moved 45 records after the others looked clean.
+
 ## 8. Rules the corpus settled that a manual reader gets wrong
 
-Each of them is one line in `references/manual-vs-corpus.md` (`ADDX`'s `Z`, a shift's `C`/`X` past the width,
-`CMPI` leaving `X`, a divide's overflow clearing `C`, `MOVE`'s flags set before its store, `BTST Dn,#data` as a
-byte test, the saved `SR` mask `0xA71F`, the group-0 frame's `SSW` class and why latching it per cycle costs
-50 752 records, `INL`/`TPEND`, `JSR` to an odd target, `(xxx).l`'s full 32 bits, and `-(An)`'s three step
-rules). Read it before proposing a flag or a frame rule from the manual: most of these are silent in the boot
-and only the corpus reports them.
+Each of them is one line in `references/manual-vs-corpus.md` — read that list before proposing a flag or a
+frame rule from the manual: most of these are silent in the boot and only the corpus reports them.

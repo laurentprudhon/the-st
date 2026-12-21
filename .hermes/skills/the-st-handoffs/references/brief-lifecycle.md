@@ -1,0 +1,206 @@
+# The brief's life: it can be replaced under you, and its claims are hypotheses
+
+Two rules about executing a brief, both learned the expensive way: the file you are following may not be the
+file the owner is now reading, and a sentence in it about what the real part does is a hypothesis, not a
+measurement.
+
+## The brief can be replaced mid-session — re-read it at the tip, twice
+
+The owner edits `docs/handoffs/` while a session runs. A brief can be **deleted and replaced by a new file for
+the same ticket**, naming different asks, in a commit that lands after the session opened its copy. A session
+that keeps executing the copy it read at minute one is answering a document that no longer exists, and its
+record then contradicts the ticket.
+
+- **Before the first edit**, and again **before you report done**:
+
+  ```bash
+  git fetch -q origin main
+  git show origin/main:docs/handoffs/<the brief>     # gone? it was superseded
+  git log --oneline -5 origin/main -- docs/handoffs/ # a delete + an add in one commit is the tell
+  ```
+
+  A `fatal: path … does not exist` on a brief you were told to execute means a replacement is waiting; find it by
+  the ticket number, not by the old slug.
+- **Re-scope, do not restart.** Keep the slices that still answer an ask in the new file, then check **every ask
+  of the new file, one by one, against the tree** — quoting the row, the trace or the gate line that answers it.
+  "I fixed the motor" is not an answer to "A1 raises the pin at once; A2 dates the drop by the nominal
+  revolution; A3 redefines what the snapshot means; A4 grades it; A5 hears it". Each ask usually needs its own
+  slice, and partial coverage is a normal outcome — say so early.
+- **A superseded branch is not wasted work, but it is not evidence either.** Merge it only when the new asks are
+  met. Otherwise build the corrected branch and let the old PR be closed with one line saying which brief it
+  actually answered — do not rewrite the old PR's commit messages to look like the new brief.
+- **The superseded brief's own reasoning may be wrong in a way that survives.** Check the *predicate* an ask
+  prescribes against the mechanism, not just its shape: a snapshot rule that reads "the pin is up **and a disk is
+  in**" makes an empty drive silent forever, which is the opposite of the symptom the ticket reports. Two words
+  in a bundle of asks is enough to invert the ticket.
+
+## A brief's evidence must leave scratch before the session ends
+
+A dump, decoded disk image, trace or field-table excerpt that a brief tells the next session to read is part of
+the handoff, not a temporary file. `/opt/data/cache/scratch/` is pruned after a day idle and `runs/<stamp>/` is
+git-ignored, so a path under either is a broken reference by the next sitting.
+
+- **Copy it out** to a stable directory under `/opt/data/cache/` (named by topic, not by ticket number), cite
+  that absolute path in the brief, and when the issue body or an earlier comment already names a scratch path,
+  post the moved path in a comment so the tracker does not point at a pruned file.
+- **Keep the dump alive only while a question remains open.** Once its field table and RAM reads are recorded and
+  no follow-up question needs it, delete it rather than leaving a 300 MB file; if the brief hands an open
+  question on (who called this routine, where the flicker starts), the dump and its excerpts are the next
+  session's first instrument and move out of scratch with the brief.
+
+## A physical claim about the part is a hypothesis about this guest's command stream
+
+Tickets quote what the real part does — "the drive makes noise when the guest probes an empty drive". That is a
+claim about *what the guest will do*, and the guest may not do it: a `Restore` on a drive already at `TR00` moves
+no carriage, so there is nothing to hear, however true the sentence is about a real drive.
+
+- **Grade the mechanism where it exists.** A row proving the detector fires on a track change is honest and
+  worth having. A row asserting "a boot clicks" is a claim about a guest, and it needs that guest's own trace
+  before it is written — sample the state each frame, and read the OS's source for the command it actually
+  issues before believing the ticket's version.
+- **Prove the new row red first**, even when you are confident: a row written after the fix has already landed
+  frequently passes for the wrong reason. (Same discipline as any other check row.)
+- **When the measurement refutes a sentence you already posted on the ticket, post a correction**: dated, with
+  the command's output quoted, and with the corrected scope spelled out ("the boot's sounds are the two spindle
+  edges; the click is graded on the detector's rows, and a boot that clicks needs a guest with a reason to leave
+  track 0"). A record that silently disagrees with the ticket's own comment is worse than the wrong comment —
+  the next session reads the ticket first.
+- **The same goes for a monitor reading the owner reports.** Reproduce it at *his* rate and settings before
+  theorising: a defect seen at 10 fps with a Debug build and dropped frames is not the same measurement as the
+  same scenario at 50 fps, and a candidate refuted at one rate is not refuted at the other.
+
+## A boot that fails may be the image, not the machine
+
+- **A disk that will not boot may be a broken image, not a guest the machine mishandles.** Before instrumenting
+  the loader or the protection, run the image in the reference emulators (Hatari and Steem SSE are vendored in
+  the tree) or ask the owner whether it boots there: a random download that fails in both is bad witness data.
+  The owner can say so mid-session ("i chose a random 'rick dangerous' disk image and i can confirm it doesn't
+  work in hatari or steem either") — stop the chase, put that sentence on the ticket, keep whatever real defect the
+  investigation did prove as its own row and ticket, and ask for a known-good image to re-test the report.
+- **A protected loader refusing the emulator's OS vector layout is not automatically our bug.** A boot block
+  that decrypts under the trace exception and checks the OS's exception vectors can discriminate between ROMs
+  (TOS 1.02/1.04 live at `$FC0000`, the 256K TOS 1.62 / EmuTOS at `$E00000`). Read the OS's own vector init
+  before calling the refusal a defect; the CPU rule it depends on is in `the-st-68000-core`'s
+  `references/emulator-cpu-oracles.md`.
+
+## A recipe in the brief carries a precondition — state it when you write one, check it when you execute one
+
+A brief that hands over a measurement recipe is only true inside its precondition, and the precondition is
+usually "the guest is idle". One such sentence looked complete and was wrong: *take the page's digest, reload,
+take it again — the two post-reload digests are the witness, the machine's frame is the same at both instants.*
+False while the guest is still drawing: the AES paints the desktop's pattern first and its menu bar and icons
+hundreds of frames later, so two reloads a few frames apart can be two different pictures and the comparison
+proves nothing either way.
+
+- **When you write the brief**, put the precondition in the same sentence as the recipe (`while status.cpu
+  reads stopped — the guest's own STOP with the desktop idle`), not in a trap two sections down.
+- **When you execute one**, read the state the recipe rests on before quoting a result. A recipe run at the
+  wrong moment returns a confident wrong answer, and the sitting then "proves" the page stale or innocent.
+- **Check the premise a ticket was filed on before building on it.** A number a report quotes — a colour
+  census, a frame time, a dropped count — can be a state of the machine rather than a defect: the same census
+  was measured on a clean boot with no fault at all. Reproduce the premise first; when it is a state, correct
+  the ticket in its comment with the numbers, because the next session reads the ticket first.
+
+## The range brief — one file for several tickets, ending at the owner's ask
+
+When a sitting's output is several small tickets rather than one (a look's findings, a page's four defects, a
+feature ask filed mid-session), write **one** brief for the range (`the-st-<first>-<last>-<slug>.md`), not one per
+ticket: they share the setup block, the bar and the traps, and four files make the next session read four times.
+
+- **Open with a table that decides the order** — one row per ticket and a last column that is the reader's first
+  decision: `owner's word needed first?`, `no` for the rows whose shape is settled, `**yes** — the question` for
+  the rows whose answer is a taste ruling or a design choice. The session lands the `no` rows in one sitting and
+  asks for the rest, instead of stopping at the first undecided ticket.
+- **A design question the range cannot decide gets its own full section**, with the numbers that make it
+  answerable (a poll's cadence against an event's duration, the field the sample already carries, the two shapes
+  and what each costs) — never one cell of the table. A question asked in a table gets a guess for an answer.
+- **Give the per-ticket pointers** in "what the tree hands you": the file:line that will be edited for each
+  ticket (the CSS rule, the projection line, the cell's builder). A range brief without them sends the session
+  hunting in five places.
+- **When the range came out of a look, close the file with the owner's ask** — his steps, never "please
+  review": the URL and the console hook to start from, the states to visit in order, the two or three questions
+  his answers decide (naming which ticket each unblocks and which are merely worth a sitting), and the one
+  sentence that closes the look ticket. Keep it the last section so it is the last thing read.
+- **Check the brief's own cross-references before the commit**: a header that points at `§9` for a section that
+  is `§8` sends the reader hunting, and a table cell naming a section by number does the same. Read the
+  headings back once.
+- **The landing is a docs-only PR** (branch cut off `origin/main` inside the worktree, PR, merge read-back, one
+  line on the tickets that the brief now exists); the range's tickets stay open until their own rows are green.
+
+## A correction the owner makes to a landed design lands in three places the same turn
+
+The design doc is committed and its design ticket is closed by the time the owner reads it, so a correction he
+sends in chat dies with the session unless it is written down. Three edits, one turn:
+
+- **The design's own sentence, replaced in place** — the corrected text with a dated `Ruled` block quoting him
+  verbatim beside it ("the owner's correction after reading the first draft"). Never an `UPDATE:` appended
+  under the wrong sentence: that sentence is the contract the build session codes against, and the doc must read
+  as if it had always been right. Name in the commit message which sections moved, so the diff is one click to
+  revert.
+- **An addendum comment on the closed design ticket** — comments work on closed issues, so the closure record
+  carries the owner's words and the chat message is not their only copy. Name the commit that carries the fix.
+- **Trap 1 of the successor's brief** — a session reads T1 before §2, and the draft's wrong shape is exactly
+  what it would otherwise implement in good faith. Quote the owner's sentence there too, with the design's
+  section as the authority beside it.
+
+A design-driven brief also cites the design's section as the contract and lists the names it fixes
+(`BreakCondition`, `ChipRuns`, `MachineView`, `Breaks`, `Paused`, `Resume` — whatever the design fixes), so the
+building session does not invent its own vocabulary, and its §1 carries the `file:line` of each site those
+members land beside (the engine's loop, its wake paths, the store's write call sites): the design names them in
+prose, not in code.
+
+## A witness verb needs an implementation in the tree
+
+- **A witness verb with no implementation in the tree is a work item, not a review.** When a ticket or design
+  promises a round trip ("a listing re-encodes to the same bytes", "compile back to the original"), grep for
+  the inverse (`Encode(`, `Compile(`, `Assemble(`) as well as the decoder or formatter: a one-way formatter over
+  the decoder is not an encoder, and if it takes a live debug view rather than bytes it cannot be reused
+  offline. Name the missing inverse in the brief's ask and its witness; otherwise the next session discovers
+  mid-build that the round-trip witness requires building the other half of the codec.
+- **Read the line a `file:line` names before attributing it to a method.** A line at the edge of a public
+  predicate's range can belong to the private helper beside it; cite the method whose body actually holds that
+  line, not the name the surrounding prose suggests.
+
+**A correction the owner sends while a session is executing the brief supersedes the brief's draft shape on
+the spot.** When he says the draft's separate view object / snapshot record is not what he wants and gives the
+vision instead ("the machine, all the chips, signals and buses each implement a public interface aimed for the
+debugger… the machine interface only exposes the chips interfaces"), stop coding the brief's class and implement
+his shape; do not wait for a rewritten brief. Record the correction as a dated "as landed" block in the design
+doc quoting his words and naming which brief types/names were superseded, and say the same in the after-record.
+The brief's §2 asks that the correction left intact (the witnesses, the stores, the gate rows) still stand and
+land unchanged.
+
+## A ruling that lands after the ticket closed is its own landing
+
+When the owner settles an open default or design question after the brief and the after-record are committed,
+do not edit the closed record to pretend the ruling was always the tree's:
+
+- branch from `main` for a small code commit plus its witness — the new default equals its explicit on form,
+  the switch/flag yields the previous off state, and the CLI flag is exercised end to end — then a docs commit
+  that updates the design doc and closing brief in place;
+- append an addendum to the after-record naming the new commit and merge, and leave the first landing's
+  readings, shas and default-state sentences as the history for the tree they measured;
+- the branch's witness count and bar move by exactly the rows the ruling adds, and the old count stays quoted
+  as the previous reading.
+
+## A brief written from a diagnostic sweep quotes failures by address and words
+
+A brief that turns a multi-binary sweep into work items quotes each failing subject as `binary | the verbatim
+failure` and anchors on the address and expected/actual words — never on the `statements.c` line number, which
+shifts when the emission mode or annotations change. Name the scratch probe that produced the sweep as a
+diagnostic, not a gate: its project reference points at the worktree it was run from and needs repointing to
+the new worktree, and its output file is a scratch measurement rather than a row. Require a literal C# fixture
+of words or PRG bytes for each shape as the committed witness; the real binaries in the tree are the
+diagnosis corpus only.
+
+## A briefs branch ages the moment a sibling lands — rebase before the PR and read the PR's own file list
+
+The `<n>-briefs` worktree is cut from `origin/main` when the session starts, and a brief takes hours to
+write: a sibling's landing can arrive in between (#456 landed while #467's brief was being written). The
+docs commit then sits on the older base, and the PR's diff **shows the sibling's files as yours** — merging
+it would revert them while the brief itself looks perfect. The tell is one command:
+`gh pr view <n> --json files --jq '.files[].path'` must list the brief alone; `git status -sb` shows
+`behind N`. Repair: `git fetch`, `git rebase origin/main`, push `--force-with-lease`, re-read the file list,
+then merge. Re-read the readings' sha at the same moment: when the sibling's diff touches only `docs/` and
+analysis sources, the machine is unchanged and the brief's header says so ("byte-identical between <old>
+and <new>"), with §0 re-run on the new tip.

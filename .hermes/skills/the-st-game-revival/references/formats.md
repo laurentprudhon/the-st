@@ -1,0 +1,172 @@
+# Formats pinned by sitting 1 (measured on `RICK.DAT`, `05a43357dff2f9ab.st`, `79c2d1d15e908ed2.stx`)
+
+## 1. The Medway Boys / Zippy packer (`RICK.DAT`)
+
+Measured from the loader's own code (552 code bytes at `0x0157F0`, true load base `0x0157D4`) and
+confirmed by a Python re-implementation that reproduces the machine's RAM text byte-for-byte.
+Reference script: `/opt/data/the-st-analysis/rick-dangerous/work/depack-rick.py`.
+
+### 1.1 Where the stream lives
+
+- `RICK.DAT` is a GEMDOS PRG: magic `601A` at file offset 0, tlen `0x18592` (99 730), dlen 0,
+  blen 0, slen 0, flags 0, absflag `$FFFF` (so no relocation stream; the file's last 4 bytes are
+  `00000000`). Loaded base `0x0157D4`, text at `0x0157F0`; the 28-byte header area at the base is
+  zeroed by TOS on load, the file text sits at `base + 28`.
+- The 552-byte loader occupies `text+0 .. 0x015A30`; the packed stream starts right after the
+  loader's data (`~0x015A52`) and runs to the end of TEXT. The **first `0x377CE` bytes of the output
+  are written in place over the loaded program** — the depacker reads from the end of TEXT downwards
+  and writes from `p_tbase + 0x300 + outlen` downwards, so the stream and output overlap.
+- The depacker's state at entry (`basepage` at `0x0156F0`): `p_tbase = 0x0157F0`,
+  `p_dbase = p_tbase + tlen = 0x02DD82` (text end). `a0` (stream pointer) starts at `p_dbase`,
+  `a1` (output low bound) = `p_tbase + 0x300 = 0x015AF0`, `a2` = `a1 + outlen`.
+- End-of-TEXT layout, from high address down:
+  | at | field |
+  |---|---|
+  | `text_end - 4` | `outlen`, u32 big-endian (`0x000377CE` = 227 278) |
+  | `text_end - 8` | seed 1 (`d5`) — loaded, XORed into `d5`; **dead** (never read again) |
+  | `text_end - 12` | seed 0 (`d0`) — first 32-bit bit word |
+  | below | compressed words, each a 32-bit big-endian word read at `a0 -= 4` |
+
+### 1.2 The bit machine
+
+- Words are consumed **LSB first**. `d0` is shifted right by one (`lsr.l #1,d0`) per bit; C = the
+  bit.
+- Refill when `d0 == 0` after a shift: read the next word `w` at `a0 -= 4`; `d5 ^= w` (dead);
+  `CCR = 0x10` (X=1); `roxr.l #1,d0` → `d0 = 0x80000000 | (w >> 1)`, and the consumed bit is
+  `w & 1`. The 1 shifted into bit 31 is a sentinel: 31 further shifts bring it to bit 0, and the
+  next shift sets `d0 = 0`, triggering the next refill. So each word contributes 32 bits: bit 0 at
+  the refill, bits 1..31 over the next 31 shifts; the sentinel itself is never a data bit.
+- Multi-bit fields are read by `roxl.l #1,d2` (n bits, MSB-first value): `sub_00015A16(n)`
+  clears `d2.w`, loops n times: take a bit into X, `roxl` into `d2`. The first bit consumed is the
+  field's most significant bit.
+
+### 1.3 Tokens
+
+The output is built **backwards**: `a2` starts at `a1 + outlen` and decrements. A copy step is
+`a2 -= 1; out[a2] = out[a2 + offset]` (overlap allowed; source is toward higher addresses, already
+written). The loop stops when `a2 <= a1`.
+
+| bits read | token |
+|---|---|
+| `0` then `0` | literal run: 3-bit `n`, then `n+1` bytes, each 8 bits (MSB-first) |
+| `0` then `1` | copy 2 bytes with an 8-bit offset |
+| `1` then 2-bit `k` = 0 | copy 3 bytes, offset = 9 bits |
+| `1` then 2-bit `k` = 1 | copy 4 bytes, offset = 10 bits |
+| `1` then 2-bit `k` = 2 | copy `m+1` bytes: 8-bit `m` first, then 12-bit offset (`m` 0..255) |
+| `1` then 2-bit `k` = 3 | literal run: 8-bit `v`, then `v+9` bytes, each 8 bits |
+
+(Offsets are word-sized distances `d2.w`; the copy count comes from `dbf d3w`, i.e. `d3+1`
+iterations.)
+
+### 1.4 The loader's placement of the output
+
+1. Unpacked output is written at `0x015AF0 .. a1+outlen` (`0x015AF0..0x0004D2BE` for RICK.DAT).
+   The output is a **standard GEMDOS PRG file**: 28-byte header + text + (here empty) relocation
+   stream. For RICK.DAT: magic `601A`, tlen `0x377AE` (227 246), dlen 0, blen 0, slen 0, flags 0,
+   absflag 0, 4-byte relocation stream `00000000`; total 227 278 B; sha256
+   `3401459fc7ffeb2752f8b899b2ab8dc32ab77e56088809ccab463c72f8798ab7`.
+2. The loader reads the unpacked header at `0x015AF0`: `tlen` at +2, `dlen` at +6, `blen` at +0x0A;
+   sets the base page `p_tlen/p_dlen/p_blen` and `p_dbase = p_tbase + tlen + dlen`,
+   `p_bbase = p_dbase + dlen`. It then applies the unpacked relocation stream at
+   `a3 + 0x1C + tlen + dlen` (addend `p_tbase`; offsets TEXT-relative; `1` = skip 254; 0 ends) —
+   empty here. Its `d0 = *(u32*)(basepage + 8)` reads `p_tbase` because the base page is at
+   `p_tbase - 0x100` for this loader (the first 0x300 bytes of the program are the loader).
+3. `Physbase()` (0x0F8000 on this 1 MiB machine) + `0x7F00` = **`0x0FFF00`** (the last 256 bytes
+   of 1 MiB). The loader copies **49 bytes** (`0x31`) from **`0x01593E`** to `0x0FFF00` and sets:
+   `a1 = unpacked_text_start = 0x015B0C`, `a3 = p_tbase = 0x0157F0`, `d2 = outlen/8 + 1`, `a4 =
+   p_tbase = 0x0157F0`, `a6 = unpacked end = 0x0004D2BE`, then `jmp 0x0FFF00`.
+4. The stub at `0x0FFF00`: `move.l (a1)+,(a3)+` twice per `dbf d2` iteration → slides the unpacked
+   text down over the loader to `0x0157F0` (`0x0157F0..0x04CF9E`); clears from `p_bbase = 0x04CF9E`
+   to `a6 = 0x04D2BE` (800 B); `jmp (a4)` → the unpacked entry at `0x0157F0`.
+   (The bytes after the stub's `jmp (a4)` in the 49-byte block are not executed: `jmp (a4)` leaves
+   the stub; they are read from the copied block only.)
+
+### 1.5 The unpacked program's two stages
+
+- **Stage 0 — `0x0157F0`** (72 code bytes, 1 function `sub_000157F0`, 19 instructions, 16
+  statements, tiers 3/11/5): `Cconws(pc+0x72)` = string at `0x015864` (ESC `f`, ESC `E`, the
+  `*`-bordered cracktro text — the "screen" is the TOS console rendering of this text, not a
+  bitmap); `Crawcin()` (selector 7); `cmp.b #$74` (`'t'`) → `d7 = -1` (trainer); copies 25 longwords
+  (100 bytes) from `0x015838` to `0x00077F00`; `jmp $00077F00`. While it waits in `Crawcin` the
+  machine sits at `$E13CA2` (the probe's pc at frames 1200–2600).
+- **Stage 1 — the 100-byte stub at `0x015838`, copied to `0x00077F00`**:
+  `move.l (a2)+,(a3)+; subq.l #1,d1; bne` with `a2 = 0x015C5A`, `a3 = 0x0000CB04`, `d1 = 0xDCD2`
+  (226 120 B copied); `tst.l d7; beq +0x1A`; if trainer: `move.w #$6606` at `0x03E204`,
+  `0x03E130`, `0x03E3D8`; `jmp $0000CC04`. The game body's working base is **`0x00CB04`**; the
+  block's first bytes at `0x015C5A` are `00 00 CB 04 00 07 80 00 00 00 CC 04 …` (a pointer table:
+  `0x0000CB04`, `0x00078000` — the 512 K screen base — `0x0000CC04` = entry, …); the entry is
+  `0x00CC04` = block + 0x100. The block spans `0x015C5A..0x04CFA2` (226 120 B).
+
+### 1.6 Strings in the unpacked image (address = file offset + `0x0157D4`)
+
+| string | address |
+|---|---|
+| `THE MEDWAY BOYS` | `0x0158C8` |
+| `Present` | `0x01594A` |
+| `RICK DANGEROUS+` | `0x01599A` |
+| `Cracked, Packed and Trained by` | `0x015A11` |
+| `>>>   ZIPPY   <<<` | `0x015A58` |
+| `Press 'T' for Trainer` | `0x015ABD` |
+| `Greetings to :` | `0x015B34` |
+| entry's `Cconws` string (`1B 66 1B 45 …`) | `0x015864` |
+
+The packed file itself has the loader's own first cracktro line at `0x015A4E` (`ESC Y` cursor
+position + `THE MEDWAY BOYS`, `\x00` padded); `Getrez()` != 0 patches the byte at `0x015A51` to
+`0x39`.
+
+### 1.7 The loader's variables (true base, `RICK.DAT` as loaded)
+
+`0x15A30` old SSP (Super); `0x15A34` p_dbase (`0x02DD82`); `0x15A38` p_tbase+0x300 (`0x015AF0`);
+`0x15A3C` outlen (`0x000377CE`); `0x15A40` p_tbase (`0x0157F0`); `0x15A44` saved palette word;
+`0x15A46` output end (`0x0004D2BE`); `0x15A4A` Physbase (`0x000F8000`); `0x15A4E` Cconws message.
+
+## 2. The `.stx` original (`79c2d1d15e908ed2.stx`) — the protection, not a reader defect
+
+- Pasti header 83 track blocks, revision 2; geometry 83 × 10 × 512, track length 6 233.
+- All 83 tracks: flags `0x0061` (track image + sector blocks); tracks 0..79 have 10 descriptors
+  (IDs 1..10, size code 2 = 512 B); bit positions step 4 832 bits = 604 B; `MFMSize` = image size
+  (6 233 on track 0 — the "long track"); tracks 80..82 carry an image, 0 sectors. The 800 fields
+  are placed from the descriptors (`bitPosition/8 - 16`), payloads from the descriptors' data offsets.
+- Reader maps the file's bytes correctly: survey's boot `bytesHex` = track 0 sector 1's descriptor
+  payload byte-for-byte; the root garbage = descriptor payload bytes at logical offset 5632
+  (track 1 sector 2). The 800-sector payload concatenation = 409 600 B, sha256
+  `2234febff9ceb60e6749dc2054810c7c413afb715e3e735959d2f11da196dcb0`.
+- The boot sector (`60 1E …`, checksum `$1234`, "Protection (C)1989 Rob Northen Computing" at
+  `0x70`) is a loader stage: `bra.s 0x20`; `48E7 F0F0`; BIOS `Getbpb(dev 0)`; `lea 0xAE(pc)`;
+  table `01E2 01E4 01E6 01E8 0000` (sector numbers 482, 484, 486, 488 = track 48 sectors 3..10 at
+  10 spt); `Rwabs(read, buf=d3, dev 0, recno=(a3)+, recs=2, lrec=0)` with `d3 = _membot` += 0x400;
+  `move.l _membot,-(sp); rts` jumps to the loaded stage. Track 48 sector 3 begins `60 00 00 88`
+  (a `bra.w`). The BPB at `0x0B..0x1B` is a valid 10-sector/80-track BPB (512, 2, 1, 2, 112, 800,
+  media 0, 5, 10, 1); from `0x20` the boot code overlaps the DOS BPB tail, which is why
+  `totalSectors32`/`driveNumber`/`volumeId`/label read as code bytes (`totalSectors32` =
+  0xF0F0E748 from `48 E7 F0 F0`).
+- No FAT12 signature and no ASCII `RICK` in the whole file; FAT/root bytes are scrambled data. A
+  TOS mount is not how this disk runs. `boot --floppy …stx --frames 800`: never reaches the desktop,
+  pc `$E13CA2`, 30 disk commands, 28 interrupts, 0 dropouts, fdc track 54, exit 2.
+- The `.stx` is **not** the target.
+
+## 3. The FAT12 `.st` target (`05a43357dff2f9ab.st`)
+
+- `.st` 80 tracks × 1 side × 9 sectors × 512 B = **368 640 B**; first track 0, last 79.
+- BPB: 512, spc 2, reserved 1, fats 2, root 112, total 720, media `F8`, sectors/FAT 5, spt 9,
+  heads 1; `bpbAgrees: true`; FAT copies agree; 102 used / 249 free / 0 bad clusters; root: 4 entries
+  of 112 declared; no label; 0 diagnostics; 0 flags.
+- Boot sector: checksum `$6EB0` (not `$1234`, **not bootable**: TOS mounts and runs `AUTO/RICK.PRG`),
+  entropy track 0 = 0.70, track 1 = 0.17, tracks 2..79 = 7.0–7.5 bits.
+- Files: `AUTO/RICK.PRG` 198 B, `RICK.PRG` 198 B (same bytes, sha256 `ab932481…`), `RICK.DAT`
+  99 762 B (`f5d3676b…`), `RUN.S` 463 B.
+- Loading phases (report.md §2): `RICK.DAT` loaded at `0x0157D4`; phase 1 DMA `$0106CC` (512 B) is
+  TOS's PRG header buffer holding `RICK.DAT[0:0x200]`; phase 3 DMA `$0159D4` (512 B) is
+  `RICK.DAT[0x200:0x400]`; phase 5 DMA `$015BD4` (192 sectors) is `RICK.DAT[0x400:]`; the map
+  accounts for 193 of `RICK.DAT`'s 195 sectors (the brief's note) — the two missing are the ones
+  read to the low buffers/track 0/23 rows (#431's phase table marks them per-PC/track).
+
+## 4. GEMDOS PRG header (the fragment the game revival touches)
+
+28 bytes: magic `601A` (+0), tlen (+2, u32 BE), dlen (+6), blen (+10), slen (+14), reserved (+18),
+flags (+22, u32), absflag (+26, u16). Text starts at `base + 28`. Entry = `base + 28`. A relocation
+offset is TEXT-relative; relocated longword = `target − text_base` (`text_base = base + 28`); the
+stream is a first 4-byte offset then a byte stream: `0` ends, `1` skips 254, other even values add
+to the offset and fix the longword at `text_base + offset`. `absflag != 0` means no relocation
+stream. `RICK.DAT` is `absflag $FFFF`; the unpacked image is `absflag 0` with the empty stream
+`00000000`.

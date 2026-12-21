@@ -9,10 +9,16 @@ gate, the register's rules, the push protocol for a remote another session also 
 | skill | when it loads |
 |---|---|
 | `the-st-68000-core/` | any work on `src/TheST.Machine/Cpu/`, the MAME/CLK corpus, or the comments pass — the gate, the measured rules, the pitfalls |
+| `the-st-analysis-toolchain/` | extending or fixing `TheST.Emulator.Analysis` and the `analysis-cli` verbs (volume, PRG, disassembly, reversible C, assets, inputs) — boundaries, envelopes, reversec rules, checks |
+| `the-st-boot-instruments/` | measuring or debugging a the-st boot run — the boot window, RAM/screen dumps, the VDI/AES doors, stalled-title diagnosis |
+| `the-st-disk-analysis/` | reverse-engineering an ST disk image offline with `analysis-cli` (`run`, `session`, `init`, `decompile`, `compile --verify`, `assets`, `keys`) — the process, the reversible-C grammar, the evidence rule for names, the pitfalls |
+| `the-st-game-revival/` | reviving an ST title from the owner's disk image — the unpack (probe/RAM, a packer's format), the reversible-C project at scale, the rebuild to byte-identical files and disk image (the #477 campaign: process, formats, tooling gaps, witnesses) |
+| `the-st-handoffs/` | writing the-st's session briefs and after-records — the brief as a program, landing the branch, the fold blessing, gate/merge traps, answering "what is left?" |
+| `the-st-host-layer/` | serving the-st's page — the shell, the seam, host traps (a row authored, a stuck host diagnosed, the page handed to the owner, audio/page witnesses) |
+| `the-st-machine-debugging/` | debugging the-st machine behaviour against a demo — the replay/compare loop (`analysis-cli probe` / `trace-diff`, `ReplayProbe`, `scripts/hatari-oracle.py`), the braindamage map, the machine laws and the traps |
 | `the-st-perf-measurement/` | measuring frame time and the `G8` row — the harness, the instruments, and what a figure is allowed to mean |
 | `the-st-research-studies/` | writing or correcting a study under `research/`, running a chip's closing audit, or landing a study's corrections in `design/` |
-| `the-st-disk-analysis/` | reverse-engineering an ST disk image offline with `analysis-cli` (`run`, `session`, `init`, `decompile`, `compile --verify`, `assets`, `keys`) — the process, the reversible-C grammar, the evidence rule for names, the pitfalls |
-| `the-st-machine-debugging/` | debugging the-st machine behaviour against a demo — the replay/compare loop (`analysis-cli probe` / `trace-diff`, `ReplayProbe`, `scripts/hatari-oracle.py`), the braindamage map, the machine laws and the traps |
+| `the-st-virtual-chips/` | building or auditing a the-st virtual chip — the die's blocks, their state model, the tickets and handoffs of the chip work |
 
 ## The rule for adding one
 
@@ -30,20 +36,36 @@ want to re-derive a gate.
 
 ## Keeping the two copies honest
 
-The agent profile holds a live copy under `~/.hermes/skills/` (synced separately to `hermes-sync`), and these
-repository copies are the ones a reader of the repo gets. They are copies of one text, and a silent divergence is a
-bug: when you edit one, edit the other in the same session, and treat the **profile copy as the one agents load**
-(`skill_view`) while this one is authoritative for what the project says it does.
+The agent profile holds a live copy under its skills directory (synced separately to `hermes-sync`), and these
+repository copies are the ones a reader of the repo gets. **Every `the-st-*` skill in the profile is mirrored here**
+(11 at the last mirroring) — a new one is copied the same session it is created. They are copies of one text, and a
+silent divergence is a bug: when you edit one, edit the other in the same session, and treat the **profile copy as
+the one agents load** (`skill_view`) while this one is authoritative for what the project says it does.
 
 ```sh
-# refresh the repository copies from the profile after editing a skill there
-# (rsync is not installed in this image; cp -a over the target directory is equivalent)
-P=~/.hermes/skills
-cp -a "$P/the-st-68000-core/."                          .hermes/skills/the-st-68000-core/
-cp -a "$P/software-development/the-st-perf-measurement/." .hermes/skills/the-st-perf-measurement/
-cp -a "$P/the-st-research-studies/."                    .hermes/skills/the-st-research-studies/
-cp -a "$P/the-st-machine-debugging/."                    .hermes/skills/the-st-machine-debugging/
+# refresh every repository copy from the profile (rsync is not installed in this image; cp -a is equivalent)
+# the profile skills directory is /opt/data/skills on this host (~/.hermes/skills on another layout)
+P=${HERMES_SKILLS:-/opt/data/skills}
+for pair in \
+  "autonomous-ai-agents/the-st-boot-instruments:the-st-boot-instruments" \
+  "software-development/the-st-host-layer:the-st-host-layer" \
+  "software-development/the-st-perf-measurement:the-st-perf-measurement" \
+  "the-st-68000-core:the-st-68000-core" \
+  "the-st-analysis-toolchain:the-st-analysis-toolchain" \
+  "the-st-disk-analysis:the-st-disk-analysis" \
+  "the-st-game-revival:the-st-game-revival" \
+  "the-st-handoffs:the-st-handoffs" \
+  "the-st-machine-debugging:the-st-machine-debugging" \
+  "the-st-research-studies:the-st-research-studies" \
+  "the-st-virtual-chips:the-st-virtual-chips"
+do
+  src=${pair%%:*}; dst=${pair##*:}
+  rm -rf ".hermes/skills/$dst" && cp -a "$P/$src" ".hermes/skills/$dst"
+done
 ```
+
+A mirror is a full replacement, not a file overwrite: `cp -a` over an existing directory leaves files the profile no
+longer carries; removing the target first keeps the two trees identical (`diff -rq` empty).
 
 ## Tools
 
