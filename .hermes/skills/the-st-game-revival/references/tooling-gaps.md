@@ -1,6 +1,7 @@
-# The missing-tooling register (measured in S1, `#477`)
+# The missing-tooling register (measured in S1, `#477`; extended in S3)
 
-State on `0d98cd1e` (the S1 sitting's tip); update the state cell when a ticket lands.
+State on `0a04619e` (S3's tip; S1's `0d98cd1e` and S2's `dfe5d75a` rows unchanged); update the
+state cell when a ticket lands.
 
 | tool | state today | what it blocks | ticket / route |
 |---|---|---|---|
@@ -9,11 +10,19 @@ State on `0d98cd1e` (the S1 sitting's tip); update the state cell when a ticket 
 | **`rebuild` verb** | missing — `analysis-cli` verbs: `survey files extract prg disasm cfg decompile compile assets keys run session library probe trace-diff`; none takes a project + original image, replaces the files and re-encodes | the S5 round trip: rebuilt PRG bytes equal original files, rebuilt image sha256 equals `05a43357…f580` | **#478** (S5) |
 | **`depack` verb + `check-depack`** | format written (`formats.md` §1) and re-implemented outside the repo (`/opt/data/the-st-analysis/rick-dangerous/work/depack-rick.py`, file-only, proved against RAM); no in-tree decoder, CLI verb or harness check | re-unpacking a packed title from the tree alone; a literal-fixture witness for the format | **#479** (S1 residue) |
 | **`check-rebuild` row** in the harness and `validate.sh` | missing | a graded witness for the rebuild | **#478** |
+| **8-px row-interleaved tile layout** (`assets tile`/`screen` have `word-interleaved` — width % 16 — and `contiguous-planes` only) | missing; the title's `font_8x8` (256 × 32 B `0xCC0A`) and `tiles_level_a/b` (256 × 32 B `0xEC0A`/`0x10C0A`) are 8 rows × 4 plane bytes; S3's decode is scratch-verified only, raw slices in `work/body-project/assets/raw/` | PNG round trip of the font and both tilesets | **#485** (S3) |
+| **unmasked 4-plane longword sprites** (`assets sprite` is five-field masked 16-px groups) | missing; the title's 256 entity frames (`0x1DBDA..0x32BDA`, 336 B each = 32 px × 21 rows × 16 B/row of four big-endian plane longs, no mask field) are a raw slice | PNG round trip + sprite-set decode of the frames | **#486** (S3) |
+| **PSG tracker decode + real SNDH player** (`assets sndh` only wraps an unmodified driver into the container) | missing; the sound engine+data `0x367FC..0x38782` (8 070 B) wraps and round-trips (`identical: true`) but the timer vector install is absolute (`0x36C0E` in `$134`), `sound_play` takes a channel-table index + replay flag, and the tempo is MFP Timer A; tables documented in `formats.md` §5.5 | a playable SNDH and a decoded song compared with the PSG capture | **#487** (S3) |
+| **raw input injection on a floppy boot** (`keys <rom>` boots a ROM only; `probe --floppy` has no injection option; `boot --type` types host characters through the boot ROM's layout) | missing (measured while writing the S4 brief; not hit yet) | attributing the title's read sites (`0x3AE17` joystick port 1 record, `0x3AE18` scancode) to injected bytes | named in **#488** (file it in S4 if hit) |
 | **unpacked-image project kind** | **not needed** — the unpacked image is a standard GEMDOS PRG (`601A`, tlen 227 246, empty relocation stream); `init`/`decompile` take it at base `0x0157D4` as a `prg` | — | none filed |
 | the **process** (was one record `analysis/report.md` of #431) | landed in S1: `design/game-revival.md` + this skill | — | #477 |
 
 ## Workarounds available today
 
+- Assets (S3): the four screens round-trip with `assets screen` and the sound engine wraps with
+  `assets sndh` (`process.md` §4.2). The font/tilesets/entity frames have no decoder yet (#485/#486):
+  the raw slices are in `work/body-project/assets/raw/` and their layout is in `formats.md` §5.2/§5.4;
+  a scratch decode is for checking the layout, never a PNG witness.
 - Unpack: run `python3 /opt/data/the-st-analysis/rick-dangerous/work/depack-rick.py <RICK.DAT> <out.prg>`
   (pure file, no run-time state; or take the RAM dump with `analysis-cli probe --ram-at F` and cut
   the text at the base).

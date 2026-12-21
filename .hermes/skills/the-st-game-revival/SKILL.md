@@ -14,8 +14,11 @@ metadata:
 
 Ticket **#477** is the campaign; `design/game-revival.md` is the repository-side process and this
 skill is its operating instructions. Sitting 1 (S1) measured the unpack and the process kernel;
-slices S2–S7 are in the ticket and each sitting takes one, files the next ticket and brief, and
-writes down what it measured.
+sitting 2 (S2) measured the game body's reversible-C project at scale and the naming pass; sitting
+3 (S3) measured the assets — the four screen PNG round trips, the palettes, the font/tilesets, the
+macro tiles and level maps, the entity sprite frames and the sound engine/tables. Slices S4–S7
+remain and each sitting takes one, files the next ticket and brief, and writes down what it
+measured.
 
 ## When to Use
 
@@ -47,6 +50,23 @@ writes down what it measured.
   depacker in a scratch script, decode the file alone, and compare the output text with a RAM dump
   at the text's address (two frames, with 0 diffs). A `compile --verify` `equal: true` alone does
   not prove the decode (a wrong stream can round-trip).
+- **A flat body image whose entry is not its base needs symbol seeds, not a wrapper.** The game
+  body is a bare memory image (no GEMDOS header): `init --rom <block.bin> --base <base>
+  --symbols <seeds.sym>`; the real entry (`block + 0x100` in the Rick Dangerous body) and every
+  handler reached only by table/`lea`+`jsr (a2)` are `T` rows. The CLI's `rom` manifest records
+  `entry = loadBase`, a recorded deviation; the pointer table at the base is data, never code.
+- **The C keeps what, the store keeps why.** Names with evidence live in the session store
+  (`<store>/analyses/<image-id>.json`, `the-st/analysis/1`), `session --lint` clean; apply a name
+  to the project only for declared symbols (`void` functions and whole-extent `d_` blobs) and
+  re-run `./verify`; named variables inside a larger blob stay literals until a retype pass.
+- **A real title's asset shape may be one the `assets` verbs cannot express — file the decoder.**
+  `assets screen`/`tile` know word-interleaved (width % 16) and contiguous-planes only; `assets
+  sprite` knows five-field masked 16-px groups; `assets sndh` wraps an unmodified driver. The
+  first real title's font/tilesets are 8-px **row-interleaved plane bytes** and its entity frames
+  are **unmasked 32-px longword rows** — neither fits, so S3 filed #485 (tile layout), #486
+  (sprite layout) and #487 (tracker decode + a real SNDH player) and put raw slices + the
+  documented decode in the project, not a hand-rolled PNG hash in the record. A decode confirmed
+  by a scratch script is documentation, never a tooling witness.
 
 ## The pipeline (each step: command → witness; depth in `references/process.md`)
 
@@ -61,13 +81,19 @@ writes down what it measured.
    --dir <dir>`; search the 1 MiB dump; reverse the loader; re-implement the depacker; compare the
    output text with RAM byte-for-byte; write the format down.
 5. **decompile** — `analysis-cli prg|disasm|cfg|decompile [--base <addr>]` → census (functions,
-   instructions, tiers, codeBytes, unknownBytes and their reasons).
-6. **project/init** — `analysis-cli init <dir> --prg <file> --base <addr> [--disks <image>]`;
-   `ANALYSIS_CLI=<cli> ./verify` → `equal: true`.
+   instructions, tiers, codeBytes, unknownBytes and their reasons); for a flat body image pass
+   `init/decompile --rom <block.bin> --base <addr> --symbols <seeds.sym>` (see `process.md` §4.1).
+6. **project/init** — `analysis-cli init <dir> --prg <file> --base <addr> [--disks <image>]` or
+   `--rom <block.bin> --base <addr> --symbols <seeds.sym>`; `ANALYSIS_CLI=<cli> ./verify` →
+   `equal: true`.
 7. **naming with evidence** — `session <image> --store <dir>`, `--lint`; edit
-   `decl/declarations.c` + `src/statements.c`; `./verify` after every edit.
+   `decl/declarations.c` + `src/statements.c`; `./verify` after every edit (scale pass: `process.md` §5).
 8. **assets** — `analysis-cli assets screen|sprite|tile|sndh|rsc … --png … --png-roundtrip` → each
-   asset round-trips identical.
+   asset round-trips identical. On the title: `assets screen <body> --width 320 --height 200|32
+   --planes 4 --layout word-interleaved --offset <addr-0xCB04> --palette <16 words> --png <out>
+   --png-roundtrip` for the title screen and the three banners, and `assets sndh <driver> --init
+   <off> --exit <off> --play <off> --write <out>` for the 8 070-byte sound engine (`process.md`
+   §4.2, `formats.md` §5); what the verbs cannot express is #485/#486/#487.
 9. **inputs** — `analysis-cli keys <rom> …` and the game's own read sites → each control attributed
    to its reading PC.
 10. **rebuild PRG** — the `rebuild` verb (missing: #478) → rebuilt bytes equal the original files.
@@ -91,15 +117,24 @@ writes down what it measured.
 | `compile --verify` is not a decode witness | a wrong decode can round-trip; compare the decoded text with the RAM dump (0 diffs) | `witnesses.md` |
 | the check counts and the tree move | quote the check's own run (`grep -c '^  ok  '`), never arithmetic; the brief's bar constants may be stale after a landed CPU ticket — re-take on the tip | `witnesses.md` |
 | `verify` needs `ANALYSIS_CLI` | the project's `./verify` execs `analysis-cli` from `PATH` or `ANALYSIS_CLI`; set it to the worktree's Release binary | `process.md` |
+| a pointer into the code range is not a function | data tables point at variables and code operand immediates trial-decode to terminators; the trial gate alone accepts zeros/ASCII. Filter candidate storage sites to non-instruction bytes and targets to the code range (`0x367DA..0x3FB72` here), then gate and re-gate against the kept set | `process.md` §4.1 |
+| raw body entry is a symbol seed | `init --rom` records `entry = loadBase` (0x00CB04), not the real entry (0x00CC04); seed the entry and the `0x3C6CC` handler-table pointers plus the four `lea a2`/`jsr (a2)` callbacks as `T` rows, or pointer-table data gets decoded as code | `process.md` §4.1 |
+| rename a `d_` blob only when its extent is the object | the blob at `0xCC0A` is 170 960 B of font plus graphics, not the 8 KB `font_8x8` (256 glyphs × 32 B at `0xCC0A..0xEC0A`, followed by the two 8 KB tilesets `0xEC0A`/`0x10C0A`); renaming is free (verify proves it) but a misleading name sticks | `process.md` §5 |
+| 8×8 tiles are 32 B, not 16 B | `0x14BDA` is a 16-byte **macro-tile index table** (4×4 blocks of tile indices, `byte<<4`) — S2 called it `tile_gfx_8x8`; the tile pixels are 32 B each (8 rows × 4 plane bytes, row-interleaved; font `0xCC0A`, tilesets `0xEC0A`/`0x10C0A`, index `byte<<5`) | `formats.md` §5 |
+| a screen copy can overshoot the page | `draw_title_logo 0x3FB46` copies `0x400`×8 longs = 32 768 B: the 32 000 B 320×200 screen at `0x15BDA` plus 768 zero bytes at `0x1D8DA`; `0x3FA8E` and `0x3FACE` are the same 16 words at reset, `0x3FAAE` is the alternate palette | `formats.md` §5 |
+| `0x3AE17` is the joystick port 1 record, `0x3AE18` the scancode | `ikbd_init 0x3AE1A` sends `$12` (mouse off) and `$14` (joystick event reporting); `ikbd_isr 0x3AE4E` stores the byte after `$FE` at `0x3AE16`, after `$FF` at `0x3AE17`, bare keyboard scancodes at `0x3AE18` (bit 7 = break) | `formats.md` §4 |
+| the real title's bitmap shapes have no `assets` verb | 8-px row-interleaved plane-byte tiles and unmasked 32-px longword sprite frames cannot be expressed by `assets tile`/`sprite`; S3 filed #485/#486 (and #487 for the tracker/SNDH player) rather than hashing a scratch decode | `tooling-gaps.md` |
 
 ## References
 
 - `references/process.md` — each pipeline step with its exact commands, the probe/RAM method, the
-  decompile/init/verify details, and the per-sitting deliverables.
+  decompile/init/verify details, §4.2 the assets (S3), and the per-sitting deliverables.
 - `references/formats.md` — the Medway Boys / Zippy packer format measured on `RICK.DAT`, the
-  addresses and sizes of the unpacked image, the `.stx` track map and the `.st` volume.
-- `references/tooling-gaps.md` — the missing-tooling register (#478, #479) and the workarounds
-  available today.
+  addresses and sizes of the unpacked image, the `.stx` track map, the `.st` volume, and §5 the
+  title's asset and input shapes (screens/palettes, 8×8 row-interleaved tiles, macro tiles/maps,
+  entity frames, the sound engine/tracker tables, the IKBD storage).
+- `references/tooling-gaps.md` — the missing-tooling register (#478, #479, #485, #486, #487, and
+  the S4 input-injection note) and the workarounds available today.
 - `references/witnesses.md` — the readings a sitting must reproduce, the bar commands, and what a
   docs-only landing must prove.
 - `design/game-revival.md` (the repository-side pipeline and campaign map),
