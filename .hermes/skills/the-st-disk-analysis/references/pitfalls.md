@@ -20,7 +20,13 @@
   instructions (zeros are `ori.b #0,d0`); a code run ends where the canonical re-encoding is not the
   file's words, or where a relocated pointer that does not trial-decode to a terminator starts. Do
   not "fix" a surprising tail by hand: it is a finding to report, and `design/analysis-toolchain.md`
-  §10 names the code/data split at scale as its own open item.
+  §10 names the code/data split at scale as its own open item. `cfg` still seeds a function from
+  every relocation target, so its function list can include data pointers the decompiler rejected —
+  take the function list from `decompile`, not `cfg`.
+- **A screen dump can be all zeros because the program has not painted yet.** A demo loaded its data,
+  drew nothing by the frame its loader had finished, painted its cracktro screen a few hundred
+  frames later, then stayed stable. Before reading a blank dump as "no graphics", re-run with a
+  later `--frames` and dump the same address again.
 - **XBIOS selectors are written in decimal in TOS references** — copying `20` as hex gives `$20`
   instead of `$14`. GEMDOS selectors are hex. The trap annotation resolves both; read the trap's
   own selector, do not trust a mnemonic recalled from memory.

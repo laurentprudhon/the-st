@@ -1,0 +1,86 @@
+# The range brief — several tickets from one sitting — and the owner's ask
+
+When one sitting files several tickets (a look produces four, a round of reports six), the next sitting gets
+**one** brief for the range, not one file per ticket.
+
+## The range brief, section by section
+
+- **A table first**: ticket, what it is, and **"owner's word needed first?"** — the tickets that need no
+  decision go in one sitting, the ones waiting on his taste wait for his answer, and the feature that carries a
+  design question is its own sitting. One line states the order. "Named, not in it" still lists the tickets the
+  range does *not* absorb (the look's own ticket, a sibling's open bar), so the range brief never reads as
+  covering them.
+- **§0 is still one block**: worktree off `main`, the corpus symlinks, the microcode fetch, the ROM copy, the
+  env inside the same command string, and the checks' own verdict lines copied verbatim — for a page ticket that
+  is `check-frame-rect`, `check-frame-rgba`, `check-seam`, `check-drive-sound` (plus `check-view` before a
+  projection changes) and the fold pair from `boot --frames 1400`. A **second block** serves the shell
+  (`-c Release`, `--port 8080 --store …`, the token it prints) for anything witnessed in a browser.
+- **What the tree hands you** carries the file:line pointers a session would otherwise spend an hour finding
+  (the CSS rule, the JS function, the projection's write site) and the one thing that is already green.
+- **A design question the ticket defers is written out in full** — the state it touches, the two answers, what
+  would decide it. "Decide the cadence" sends the session back to the owner with nothing to pick from; the
+  brief should be answerable by him in one word per ticket.
+- **Traps** includes the ones the sitting itself paid for (a stale census, a same-instant rule, a shared
+  browser session, a content-addressed store, a per-start flag) — a trap learned this sitting is the cheapest
+  thing the next sitting can be handed.
+
+## A round of reports from the owner is measured before it is briefed
+
+When he opens the page in his own browser and reports what he saw (a hang, a selector that will not open, a
+list with two of the same disk, a boot that does nothing):
+
+1. **Reproduce each one** in the harness or in the page before writing anything — the page's own digest
+   (`window.theStCanvas()`), `status.frames` / `status.instructions` / `status.cpu`, the projections, the
+   spool's ids on disk.
+2. Write a **reproduced / not reproduced / partial** table with the readings. A report that did *not* reproduce
+   is worth more in the brief than one that did: it saves the next session the same dead end — and say what a
+   synthetic probe cannot stand in for (a CDP click is not the owner's click: no trusted gesture, no Pointer
+   Lock).
+3. Then the **suspects in the order to test them**, each with the observation that confirms or kills it —
+   cheapest first.
+4. The brief's step 1 for the next session is **file the reports as tickets** (one per report, each carrying
+   its measured row and its witness) before fixing; the reports are not tickets until someone writes them.
+
+## The owner's ask — a section when a ticket closes only on his word
+
+M1-shaped tickets (the look, the taste, the priority) close on the owner's answer, not on a session's. The brief
+ends with a section addressed to him:
+
+- **the copy-pasteable command** to serve him the build (a fresh start mints a new token — say so, and give the
+  reliable host: `localhost`, proved from his side first), and the page's one door (`window.theStCanvas()`) for
+  his console;
+- **the states to look at, in order** (off, paused, mono, a disk in the drive) — one per finding;
+- **the numbered questions his one word answers**, each a pickable choice naming the ticket it decides (shrink
+  the picture or wrap the page under it; abbreviate the count or let that cell scroll), plus "worth the next
+  sitting or shelf it" for the small ones;
+- **what "closed" means**: a word on the ticket plus the answers — the findings are already ticketed, so nothing
+  else is owed; and when a sibling bar is the same look (a burst leaving the digest equal to a reload's), say
+  the look closes that too.
+
+A brief that says "his look closes it" without the questions turns his next reply into another round; and once
+the record exists, say plainly that the look is what is owed, not the implementation.
+
+## Questions before building — when the owner says "ask if you are not sure"
+
+A brief whose ticket leaves the ambition or the design open (a language, a compiler contract, a data format)
+can arrive with the owner's own instruction to ask before building. Then the questions **are** the turn's
+deliverable, and the standing rule to "take the smallest reversible slice in the same session" does not
+apply:
+
+- **Ask in the chat, as a numbered list.** Each question: the decision in one sentence, the two (or three)
+  named readings as pickable options, your recommendation first with its reason, and the file, ticket line or
+  count the reading rests on. Say in one line what changes in the build under each reading — a question
+  whose answer changes nothing is noise and should be settled by the session itself.
+- **Stop after asking.** No worktree cut, no code, no baseline run, no gate. When he replies "don't continue
+  before I answer", the only acceptable next message is the questions restated for him to answer; reading it
+  as a cue to do preparation anyway is the one thing he asked you not to do.
+- **He answers in prose, not through a form.** A multiple-choice widget times out while he is thinking; a
+  timeout is an unanswered question, never a default, and never permission to proceed with your
+  recommendation. Restate the list in the message body so he can answer `1: a, 2: b` in his own words.
+- **A question is worth asking only if the answer is his to give.** Things the ticket, the design doc or the
+tree already settle (a file format pinned by the decoder, an `--out` rule in the skill, a PRG header
+  offset) are defaults the session takes and states, not questions. Keep the list to the points where two
+  readings are both defensible and the build differs — typically four or fewer.
+- **Record the answers when they land.** The chosen readings become the brief's traps or the record's
+  "questions settled" section; a recommendation he declined is worth one line so the next session does not
+  re-open it.

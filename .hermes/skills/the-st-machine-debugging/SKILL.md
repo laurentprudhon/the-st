@@ -82,6 +82,8 @@ the two wake chains and G8 stay exactly where they are.
 | line geometry ±4 | `LineGeometryAt` can differ by ±4 for the same clock; trace frame boundaries are not raster line 0 | `braindamage-map.md` |
 | `M68000.PC` prefetch | a `bra.s *` parked at `$31A` reports `$31E` | `braindamage-map.md` |
 | inertia | a probe must not alter boot digest, folds, wake chains or G8; `check-probe`'s neutrality section is the local witness | `tools.md` |
+| literal fixture | a fake ROM plus direct guest hardware access boots without EmuTOS; a `h = 1` FDC read before the drive's 480 ms spin returns RNF; poll BUSY rise then fall; assert the guest's bytes in RAM, not only file existence | `tools.md` |
+| working directory | `boot`, `probe` and `run` default the TOS image to the cwd-relative `roms/emutos-1.4/etos256uk.img`; from any other cwd they abort (DirectoryNotFoundException) — run from the worktree root or pass `--rom`/`--tos` | `tools.md` |
 
 ## References
 

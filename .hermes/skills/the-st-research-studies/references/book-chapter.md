@@ -50,7 +50,11 @@ what the next session quotes.
 **The ticket's definition of done lists artefacts, and a draft can be missing one outright.** A table at the top of
 every chapter, a column the checker validates, a section the map names: enumerate the DoD's items and tick each
 against the draft before dispatching the second read. No gate check sees a *missing* table — the chapter is green
-without it, and only the reader's "the text says the table above and there is no table above" finds it.
+without it, and only the reader's "the text says the table above and there is no table above" finds it. **The same
+walk at a phase's scale finds artefacts nobody ever built**: a definition of done can name a section of the entry point
+(a "map of the machine in one page") that no chapter and no README ever carried, and a closing sweep is the last place
+it can be built or the DoD corrected with a date — so check each item against the tree before planning that sweep, and
+say in the plan which items are work and which are corrections.
 
 ## 0b. The plan comment — the shape that gets approved
 
@@ -224,7 +228,12 @@ design file or tool script from a directory listing, never from memory, because 
 **A ticket body's or a handoff's source list is as unchecked as a plan's `§` numbers** — a brief named a corpora
 page that does not exist, and a plan built on that name spends its rows pointing at nothing: list the directory the
 file should live in before planning from it, and correct the ticket and the handoff with a dated parenthetical in
-the chapters' own commit.
+the chapters' own commit. **A check a ticket names is a claim of the same kind**: a brief can promise a checker's
+warning — a reserved-word heuristic over label-less extrapolations — that was never implemented, and a sweep plan that
+carries that warning as a deliverable is measuring a thing that does not exist, which is green by construction. Grep
+the checker for the warning before a plan makes it a deliverable; if it is missing, the plan says so at its head and
+asks whether to build it (with the definition that is checkable, and how many paragraphs it would flag) or to correct
+the brief and read those paragraphs by hand.
 
 **A chapter cites in one of two ways and does not mix them.** By path (house style): the `*Sources:*` line names the
 document and its section, and `Where this comes from` is the bibliography. Or by number: `[2]` is item 2 of that list,
@@ -498,6 +507,33 @@ the gate says.
   This is also the trap to hand the delegated reader by name, since it cannot know which of the chapter's sources is a
   document and which is a program.
 
+## 3c. The phase's sweep — boxes and first sections, not a third full read
+
+A phase's closing audit does not re-read every chapter: it counts the reads already made, re-reads each chapter's
+`In one page` box and §1, and walks the phase's DoD. Five rules make that pass worth its readers.
+
+- **One reader per part, not per chapter.** A box plus §1 is about fifteen units a chapter, so a nine-chapter part is
+  one reader's pass rather than nine: nine readers — one per part, one over the appendices, and one whole-chapter
+  reader for any chapter whose first read was by its writer — returned ~550 units in ten minutes. Dispatch them
+  frozen, as §3 says, and land each chapter's findings in its own audit as a dated `## Sweep — <date>` section.
+- **The box is where the finds are, and a box about the model goes stale when code lands.** Most substantive finds in
+  a sweep are box sentences, and the ones no document reader can see are a box describing a model the code has left
+  behind — a part still called a stub when its file is added to the machine, a fetch that now exists, a timer that now
+  expires. Tell the reader to open `src/` for any claim about what the model does, and re-sweep a state chapter's box
+  after every chip ticket lands.
+- **Never stamp a per-row disposition you did not check per row.** A generated `applied` column over sixty rows is a
+  fabrication even when most rows were in fact applied. The appended section lists what the reader found and says where
+  the action is recorded — the chapter for the fixes, the audit file's "what is still thin" section for the rows left
+  standing — and those rows are named one by one with their reason.
+- **A reader's `not found` can be mis-aimed, and the refusal is a record too.** A row can call a book-structure
+  sentence unsourced because the reader opened the ADR and not the design file that defines the partition, which was
+  already on the section's sources line; another can call a hardware capture a transcription. Re-open every
+  non-`found` row, and write the refusal with its reason beside the rows that were applied.
+- **A false sentence in a generated appendix is fixed in the generator.** Revert the rendered file first
+  (`git checkout -- book/appendix/…`), grep `book/tools/render-appendices.py` for the sentence — the box and section
+  prose are string literals there — edit the string, and re-render. The check-8 failure after a hand edit is the gate
+  working, not a bug.
+
 ## 4. The chapter file
 
 The skeleton is `book/_template.md` — copy it, do not retype it, and keep the headings in its order (the gate checks
@@ -707,7 +743,29 @@ A chapter is finished when its ticket is closed and the next session can start w
 2. **Say in the commit message what the second read caught** — the row and verdict counts, `not found` at zero, and
    any correction landed in an earlier chapter. That message is the only place the audits are summed. **Count the
    verdicts by parsing the audit tables** (a `Counter` over the rows), never from memory: a remembered tally is wrong
-   by a dozen, and this message is what a later session quotes as the part's record.
+   by a dozen, and this message is what a later session quotes as the part's record. **Two things make that count
+   harder than a regex, and a sweep over every audit meets both.** The audits are not shaped alike: past about forty
+   rows one records its `found` rows as a numbered prose list ("Rows `found`: 1–6, 8–12, …") instead of as table rows,
+   and another counts fences and captions as units while a third counts one row per table — so a table-row tally
+   undercounts a part and no single number describes the set. Take **each audit's own declared unit count as the
+   assertion**, reconcile it against the rows and the prose list the script can see, and print per row which number it
+   prints; where the parse and the audit's sentence disagree, that file is read by hand rather than the total typed.
+   **And the row numbers are not a count**: one reader numbers continuously across a set of files (an appendix pair's
+   prose ran 20–26 and then 27–31), so `max(row number)` overstates a file and a gap in the numbering is not a missing
+   unit — count units, and where a file's shape defeats the parse keep an explicit override table whose every entry
+   names its reason ("header says 23, 17 `found`: the `found` rows are not listed") rather than printing a total that
+   is wrong by an unknown amount. The table itself is **generated into a marked block** of the phase's audit handoff
+   (`<!-- census:begin -->` … `<!-- census:end -->`) by a `scripts/audit-census.py`-style tool with `--write` and
+   `--check`, so the counts cannot drift from the dated audits the way a typed table drifts from its source. **Give the parser
+every heading an append introduces**: a sweep appends `## Sweep — <date>` to every audit, and a table with a numeric
+first cell inside it reads as verdict rows and moves the total — stop the body at that heading, and re-run `--check`
+after appending or the number a plan quotes is one append stale.
+   And a `not found` row is resolved by the chapter's text, not by its verdict cell: audits written in different
+   sessions left either `not found → fixed` in the row, or a bare `not found` with the fix recorded by section in
+   `## What this audit changed`, or a sentence that no longer exists in the chapter. Re-open every unmarked one and
+   write down the line that satisfies it — that is the column that must be zero, and it is an `unresolved` count, not
+   a count of the word. The same pass reads each audit's header for **who** did the read: an audit that says "by the
+   session that wrote it" is a re-read owed, whatever its verdicts say.
 3. **Push under the other-writers rules** (SKILL.md: worktree, rebase, `--ff-only` into the shared tree, both refs
    printing the same sha).
 4. **PATCH the plan comment with an "As written" block** when the evidence moved a planned claim — never a second
@@ -752,6 +810,21 @@ table states each claim. A part is `modelled` and carries three `not modelled` r
 see exactly that — a single state per part forces the table to say "modelled" for something half absent, and the
 lookup a reader came for ("is this register modelled?") fails at the table.
 
+**One claim a row, so a claim with two halves in two states is two rows — split it, never flip it.** A row reading
+"the two scroll registers shift the line 0–15 px **and** the offset alone starts the line sixteen pixels late"
+carries a value (still `by ruling (payload)`) beside a counter consequence (built): flipping the cell to `modelled`
+claims the shift, and leaving it `not modelled` hides a behaviour a check proves. Split at the `and`, give each half
+its own state and `declared`, and re-read the section's prose, which argues one of them and must be edited with the
+table.
+
+**A row that flips because another ticket's work landed names the check row that proves it, not that ticket.**
+Re-open the claim against the design or study sentence, read the check's own output line for it (the measured value
+in the detail, the control's beside it), and record the flip in the chapter's audit as a dated `## Sweep — <date>`
+section with its unit count and verdicts like any other read. A printing pass over rows other tickets earned is its
+own `docs:` commit, never folded into the code commit, and a chapter whose opening or box argued the old state is
+edited in the same pass — a table saying `modelled` under a paragraph saying "is absent" is the chapter arguing
+with itself, which is the defect the pass exists to prevent.
+
 **The claim in a row is the machine's; the state is the model's share of it.** That is the owner's ruling and it
 decides the prose as much as the table: a section states what the part does (the Part 2/3 sentence, re-cited through
 the studies), then how much of it the model has. The code is never the paragraph's subject — a paragraph that narrates
@@ -765,6 +838,19 @@ code does differently is `approximated` with the difference named. A row whose *
 with `record open (row id)`, and the model's choice is named in prose — an open question does not make the model
 approximate, and turning it into one would print `approximated` for every register nobody has measured. An absence
 with a reversal condition is never printed as an exclusion; "declared stub, not an exclusion" is that column's purpose.
+**The cell is the bare token and nothing else.** The check compares it against the five values exactly, so a cell
+carrying the token plus your reason (`` `record open` — G5's law is open, so the conversion is declared ``) fails with
+`declared … is not one of — / scope / code to follow / by ruling / record open`, and the reason you wrote belongs in
+the section's prose or the `register row` column. When a row's reason is worth printing, say it once above the table
+rather than per cell.
+
+**When a `code` cell names a file that no longer exists, the state beside it is stale too — re-read the row, do not
+swap the filename.** A model table written while a part was a stub keeps saying `stubbed` long after the part was
+built, because nothing fails on a state word: the gate only complains about the dead path. So a `model-table: code
+`Stubs.cs` does not exist` row means two edits — the real file *and* the state, checked by opening that file for the
+behaviour the claim names (the divider, the status byte, the register window) — and the section's own prose above the
+table usually says "one stub object" and needs the same pass. A table of rows flipped one by one while its paragraph
+still narrates stubs is the chapter arguing with itself, which §3 lists as a defect no citation check sees.
 
 **Check that a register is actually modelled — three tests, and the decode hides the failure.** A register that looks
 handled can be dead three ways, and reading the switch alone misses two of them:
@@ -809,7 +895,13 @@ published pairs and `open` for its rule; another reads `measured-elsewhere, cove
 cells classifies both wrongly. Negative-test the check on a copy of the chapter four ways — drop a row, move a row
 to the other table, print a settled row, and **prove it stays silent on a `row` column of drawing rows** — before
 trusting a green run: a header-triggered check is exactly the kind that passes its own chapter and reddens a
-neighbour. **The trigger is also a trap for a chapter that wants to show a selection**: print three register rows
+neighbour. **A generated copy has two silent-drop modes the count never shows, because the count and the printed set
+come from different code.** Its *state scan* compares a cell against a vocabulary, and a vocabulary scanned in its own
+order rather than left to right classifies `` `documented` + `derived` `` as *derived* — a task — and prints a settled
+row as a question; classify by the cell's **first** word. Its *group list* keys the printed blocks by id prefix, so a
+new prefix (`P6`, `P7`) lands in the count and in no table until a group for it exists: assert the printed row set
+against the count (the row ids the file carries versus the number its box prints) and add the group, because a row
+counted and not printed keeps every number right and the reader blind to the row. **The trigger is also a trap for a chapter that wants to show a selection**: print three register rows
 under a `row` header and the check reads the chapter as the copy and demands all thirty-two open ones — name the
 column `id`, print the three, and send the reader to the register's own copy for the rest.
 

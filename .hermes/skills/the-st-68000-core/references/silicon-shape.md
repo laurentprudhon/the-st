@@ -152,6 +152,15 @@ sampled in S3–S5, transfer S6, negate S7, wait states whole clocks inside S3�
 variant holding `AS` across two handshakes. The **access class** (`i`/`f`/`n`/`t` × read/write × byte/word)
 chosen by the script is what drives the bus — not a cycle count (silicon doc §8).
 
+**The address bus is 24 bits, and the mask belongs to the pin, not the register.** `A23`–`A1` are the lines
+the part drives; a register can hold 32 bits — an exception vector's value, a `(xxx).w` absolute
+sign-extended to `$FFFF8001` — and only the low 24 reach the wire. Mask where the address leaves the part:
+the `Cycle` argument's use for the bus records, the control word and the observer. Leave `PC`/`AU`, `AOB`'s
+latch and the frame's saved address 32-bit — the corpus's `final.pc` is the check that separates a pin fix
+from a register fix. The corpus's own `transactions` carry the pin's address (`86F6B54C` records as
+`F6B54C`), and the receivers (`SingleStepBus`, the SCU) already mask, so the change moves records and never
+a clock or a decode.
+
 ## 4. The decode, three layers not two
 
 The control path is **three** layers, and stopping at two is the classic failure: the microcode ROM sequences,
@@ -282,6 +291,15 @@ documents and a set of rewritten tickets, and the sequence is:
 touching dispatch, dump today's answer for **all 65 536 opcodes** (entry point, the handler it reaches,
 whether it traps) to a table in `tests/680x0/`, and require the new decode to reproduce it exactly — on the
 new tree *and* on the parent. Cheap, total, and it catches the family that a rewrite silently re-homes.
+   **Three columns, and only one may come from the decoder.** Family and trap are the decode's answers; the
+   **handler** — the path that actually claims the word — must be read from the dispatch (the `IsScripted*`
+   early returns before the line switch, then the line case, then the script a handler delegates to). A
+   `#if DEBUG` record of the branch taken, internal so the freeze test is untouched, is the cheap mechanism;
+   deriving it from the decoder makes the table test one function against itself. The trap column is the
+   encoding's static requirement, not the runtime `SR`: vector 4 for `Illegal`, 8 for privileged, 10/11 for
+   the `$A`/`$F` lines, none otherwise. Verify the opening claim ("every word answers") with a throwaway
+   console project that references the built `TheST.Machine.dll` and loops 0–65 535 before writing the
+   instrument — a count in a handoff or a ticket is prose until a loop says so.
    **Know what the job is before starting it**: the manual's families are already *decided* in the core —
    scattered as `IsScripted*` ledgers and inline `(op & mask) == value` tests inside the line handlers (38
    sites, a dozen named predicates across `Instructions.cs`, `Scripts.cs` and `Timing.cs`) — while the 78
@@ -310,16 +328,20 @@ new tree *and* on the parent. Cheap, total, and it catches the family that a rew
    that was measured rather than derived: read the class with `--clocks`' frame columns and fix the *primitive*
    (which latch the state should have written), never the expression that used to compensate for it.
 3. **The bar for every landing** is one command: `bash scripts/cpu-shape-check.sh <parent-commit>` — MAME
-   `317 500 / 317 500` state **and** exact-clock; the boot pair unmoved (`f8d39bf1…` / `9e362791…` since the
-`#92` RESET ruling — a placement the die has differently is the one thing the owner blesses, and FINDINGS
-row 82 carries the old pair as history) with the
+   `317 500 / 317 500` state **and** exact-clock; the boot pair the script's `EXPECT_*` constants name — never
+   a pair quoted from prose or a handoff, which is a previous tree's — with the
    desktop frame and pops quoted; `G8` as the **median** of three interleaved pairs at equal `frame_n` within
-   `parent + 0.3 ms` (a single pair is not a measurement at that scale); and the interface row, which reports
-   the surface's divergence count while the conversion is in progress and the freeze once it lands. A moved
-   fold pair is a bug report, not a re-bless request: a re-expression must not change behaviour. **Write that
-   bar into the decision document itself**, not only into the handoff: the next session reads the ADR, and
-   "held" has to be checkable from the artifact alone. (CLK is not a bar: it was retired as a grading column
-   because MAME is the truth for state and clocks and a column that can never be green cannot grade a landing.)
+   `parent + 0.3 ms` (a single pair is not a measurement at that scale) and under the absolute budget; and the
+   interface row, which reports the surface's divergence count while the conversion is in progress and the
+   freeze once it lands. **A moved pair has two causes, and they are different findings.** A re-expression
+   that changed no reading must keep the pair — a movement there is a bug. A slice that changes a die fact (a
+   placement, an ordering, a record, a load) moves it, and that pair is the **owner's bless**, asked with both
+   shas and the parent's own boot; write his word and the movement's shape into the script's history
+   paragraph. A rebase is not a movement, but it is a new tree: rebase, boot the parent at `FOLD_FRAMES` in a
+   worktree, and re-read the pair before writing it. **Write the bar into the decision document itself**, not
+   only into the handoff: the next session reads the ADR, and "held" has to be checkable from the artifact
+   alone. (CLK is not a bar: it was retired as a grading column because MAME is the truth for state and clocks
+   and a column that can never be green cannot grade a landing.)
 4. **Regenerate the derived trees.** `tools/cpu-dissection` *links* `src/TheST.Machine/Cpu/*.cs` **by glob** —
    the core is six partial files of one class, so an explicit file list in that csproj prices a different core
    and eventually stops compiling — and `gen.py` transforms **every** file into `Gen/Sync` and `Gen/Folded`
@@ -353,8 +375,13 @@ row 82 carries the old pair as history) with the
    a name, a placement or a contract makes some downstream ticket bodies *impossible* (a flat pin list on a
    class whose register names already take `A1`–`A7` and `D0`–`D7` cannot compile), and a body that merely
    predates the decision will be implemented as written by whoever picks it up. Re-read every remaining
-   ticket in the campaign and edit the ones the decision touches, then record what changed on the design
+   ticket and edit the ones the decision touches, then record what changed on the design
    ticket. Where the body already states the right intent, keep it and add only the missing constraint.
+9. **Close with a handoff for the next ticket, and re-read that ticket's body against the tree.** The ticket's
+   Verification block quotes the pair, budget and frame count of its writing time; the handoff names the
+   constant that actually holds, the first slice, and the decision points (where the check runs, where a
+   column comes from) so the next session does not re-litigate them. Put it in `docs/handoffs/`, commit it
+   after the landing, and let it point at this skill's references rather than repeating them.
 
 ## 7. Where the code stands against the die, measured
 
@@ -367,8 +394,9 @@ Its shape, which is what a planning turn actually needs: **aligned** — all 21 
 names (`D0–D7`, `A0–A6`, `USP`, `SSP`, `AU`, `AT`, `DT`, `AOB`), 5 of the 10 16-bit latches (`ALUO`, `ALUB`,
 `ALUE`, `DOB`, `DBIN`), the `IRC`→`IR`→`IRD` pipeline, two clocks a microstate and four a bus access, `AU`
 writing `PC` without a bus, and the atom vocabulary in `M68000.ControlStores.cs`. **Not aligned, in the order that matters** — and each row carries its state, because this list is the backlog:
-`SSW` latched (landed: `_ssw` written by `ComposeSsw` at the frame — writing it per bus cycle, the die's own
-site, costs 50 752 records because a non-bus-fault exception keeps the last operand access's data class); `DCR` as the derived decoder `Decoder4To16` (landed: a decoder has no state, so it
+`SSW` latched and **typed** (landed: `_ssw` is `Ssw` — `Data`/`Program`/`Supervisor`/`Nested`/`Read`, `Of()` the one
+composition — written by `ComposeSsw` at the frame; writing it per bus cycle, the die's own site, costs 50 752
+records because a non-bus-fault exception keeps the last operand access's data class); `DCR` as the derived decoder `Decoder4To16` (landed: a decoder has no state, so it
 is a function and not a field); `PREN` and `FTU` are latches (the `MOVEM` walk and the field register landed: written by the decode, read by the
 scripts), `DCR` is a function; **the five variable-time families count in `AU`** (`MULU`/`MULS`/`DIVU`/`DIVS`/
 `RESET` — `ConstToFtu` → `AuEqualsFtu` → `AuZeroOnSixBits`, restored by `AuEqualsConsumed` or `AuEqualsAt`;
@@ -376,8 +404,9 @@ scripts), `DCR` is a function; **the five variable-time families count in `AU`**
 `BoundaryPosition`, `_fetchPointer` deleted, the fetch states are `CopyAuToPc(FetchPosition)`); what the split
 still owes is the adder holding an access, `ConsumedAddress` and `AUH`/`AUL` (absent as a ROM; the constant has
 its transfer, `ConstToFtu`/`AuEqualsFtu`); no bus state machine and
-no wait states; no named access class; `INL` and `TPEND` absent; `Shift()` closed-form rather than one place per
-microcycle through `ALU`:`ALUE`.
+no wait states; no named access class; `INL` and `TPEND` are latches now (#93: `SampleIpl` writes the level, the
+four-CPU-clock hold and level 7's edge, and the boundary reads them; see `references/port-progress.md` §0 on why
+the hold is load-bearing); `Shift()` closed-form rather than one place per microcycle through `ALU`:`ALUE`.
 
 **The rulings that shape the rest of it** (owner's, on the chapter audit — do not re-litigate them, and check the
 `design/cpu-bottom-up.md` §8 record before proposing a row as new work): adopt is **in** for `SSW`, `INL`,
@@ -430,3 +459,17 @@ which, because the second decides whether a landing could move a record at all.
   wrong process.
 - **A frame rule taken from one corpus alone can hang the boot** — key it on the vector, and run
   `boot --frames 800` before landing it (EmuTOS runs on `TRAP`).
+- **A pair is measured on the tree that pushes, and the base moves under you.** Other sessions land on `main`
+  while a bless is being written; a landing can move the boot *without* its pair reaching the constants, which
+  leaves `main`'s fold row red on arrival. Before writing a pair: `git fetch`, rebase, build and boot the
+  parent at `FOLD_FRAMES`, and diff it against the constants — if the tip's boot and the constants disagree,
+  say so, and the pair you push carries both movements or the owner re-blesses. A docs-only rebase leaves the
+  machine identical; a code rebase does not, and only the parent's own boot tells you which one you got.
+- **G8's absolute row is the host's number; the delta is the code's.** The same binaries read 10.3–11.5 ms
+  across a session, and a red absolute row with a median delta inside `+0.3 ms` is the host until proven
+  otherwise: `pgrep -f 'bin/.*net11.0/validation-harness'` for another worktree's boots, wait for a quiet
+  window, re-run. To price a suspect landing, run a direct A/B — two worktrees, Release, `--frames 800
+  --keep-frames`, interleaved, two boots each — instead of comparing two gate rows measured hours apart.
+- **Never wait on another session with `pgrep -f '<the literal command line>'`.** The loop matches its own
+  shell's command string and never sees the process leave; put a bracket in the pattern
+  (`pgrep -f 'scripts/validate[.]sh'`) or match the executable's path.

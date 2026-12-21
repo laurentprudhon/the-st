@@ -83,6 +83,38 @@ python3 scripts/hatari-oracle.py --self-check
 - `scripts/hatari-oracle.py` resolves every path to absolute (Hatari's cwd is `--out`) and
   formats the breakpoint PC from its integer value (`str(0x21634)` = decimal `136756` would arm
   `$136756` if re-parsed as hex — the first smoke run did exactly that and never fired).
+- **Run the harness and the CLI from the worktree root.** `boot`, `probe` and `run` default the TOS
+  image to the cwd-relative `roms/emutos-1.4/etos256uk.img`; launched from any other directory the
+  boot aborts with `DirectoryNotFoundException` (the §0 `cp -a /opt/data/the-st/roms/. roms/` is what
+  makes the default resolve) — or pass `--rom`/`--tos`.
+### A literal fixture that needs no EmuTOS
+
+A deterministic bench row can boot a **fake ROM** instead of EmuTOS: `Machine.LoadRom` copies the
+image into the 256 KB ROM store and mirrors its first eight bytes into low RAM as the reset
+vectors, so a 256 KB buffer with `SSP`/`PC` at offsets 0/4 and a hand-assembled 68000 program at
+the PC runs from the first instruction. The guest can drive hardware directly: PSG port A for the
+drive selects (`$BD` = side 0, drive A selected), the FDC through the device window (`$FF8606`
+mode, `$FF8604` data: `0x10` sector count, `0x02` track, `0x04` sector, `0x00` command/status),
+and the DMA pointer (`$FF8609`/`$FF860B`/`$FF860D` high/mid/low). Two literal `80×2×9×512` `.st`
+images whose sector payloads differ make `--insert-at` swap observable in guest RAM.
+
+- **A read with `h = 1` (keep motor) returns Record Not Found until the drive has spun to speed.**
+  `Floppy.MotorOn` starts the motor and returns at once, but the drive's first index is
+  `MOTOR ON + 480 ms` (`DiskDrive.SpinToSpeedTicks`), so `Search` finds no index and the read ends
+  RNF. Start the motor with a Type I Restore (`0x08`, `h = 1`) and wait ~29 fields (a 6-outer
+  `dbra` delay) first, or use `h = 0` (which waits six revolutions — ~60 fields).
+- **Poll the FDC status in two phases**: wait for BUSY to rise, then for it to fall. A single
+  "not busy" read right after the command write sees the pre-command status (the command
+  coroutine has not run yet) and exits immediately, while the read lands later with unexpected
+  DMA bytes.
+- **Assert the guest's own bytes in RAM** — the DMA destination via `--ram-at`/`--ram-hit`/`--peek`
+  against the disk's payload formula — not only that a file or a hit exists: a mistyped DMA
+  address (`0x8000` for `0x80000`) passes every format row and lands nowhere.
+- `--picture-at`'s PPM is the 3-bit-cube conversion (R bits 8–10, G 4–6, B 0–2, ×255/7): a 16-byte
+  header plus `1024 × 758 × 3` = 2 328 592 bytes on the colour tube. The fixture's picture digest
+  can differ on its very first committed field; assert the last two frames agree, not one digest
+  for the whole run.
+
 - Pitfalls preserved: `--call-from` renumbers; a Debug probe is ~6× slower (Release ∥ ~95 s to
   frame 9 400, Debug ~9.5 min — never use Debug for full replays); `--picture-at` needs a snapshot
   (the probe takes its own); line geometry ±4; `M68000.PC` is prefetch; `--frames` are harness

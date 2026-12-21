@@ -11,11 +11,12 @@ A name is a hypothesis about the body, verified before it sticks. A wrong sticky
 - The **session lint** rejects a name with no evidence, a kind outside the closed set, an address
   that is not hexadecimal, or an address already named differently. `session --lint` exits 1 while
   anything is flagged — fix the proposal or drop it.
-- **Anchors, strongest first**: OS traps (with their selectors: GEMDOS `trap #1`, AES/VDI `trap #2`,
-  BIOS `#13`, XBIOS `#14`), hardware register accesses (`$FFxxxx` — video, PSG, FDC/DMA, MFP, IKBD
-  ACIA, STE sound/blitter), imported DRI symbols, strings, interrupt-vector installs
-  (`$70` VBL vector, `$118` IKBD vector, `$454`/`$456` VBL queue), then the call graph from the
-  leaves outward.
+- **Anchors, strongest first**: the disk's own source or symbol files (extract every file first — an
+  assembler source beside the binary names its entry, data labels and message with the exact
+  addresses), imported DRI symbols, OS traps (with their selectors: GEMDOS `trap #1`, AES/VDI
+  `trap #2`, BIOS `#13`, XBIOS `#14`), hardware register accesses (`$FFxxxx` — video, PSG, FDC/DMA,
+  MFP, IKBD ACIA, STE sound/blitter), strings, interrupt-vector installs (`$70` VBL vector, `$118`
+  IKBD vector, `$454`/`$456` VBL queue), then the call graph from the leaves outward.
 - **Verify against the body**: an assumed input reader was a screen flip (it wrote the video base);
   an assumed message display was a BCD score adder. Read the statements, not the name you just
   wrote.

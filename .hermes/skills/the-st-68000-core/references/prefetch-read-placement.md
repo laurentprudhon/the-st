@@ -90,3 +90,19 @@ in exactly the cases where the reference is right today.
 - `MOVEM.l` into an odd `-(An)` faults on the low word at `A − 2`, the same word-at-a-time rule as `MOVE`;
 - **a plain `MOVE` into `(xxx).l` is its own class** (the two halves above) — the generic EA machine is what
   every *other* instruction into the same destination uses, so do not "unify" them.
+
+## The fold is the only witness for a *placement*, and the corpus is blind to it (`#201`)
+
+`--clocks` and `--reads` cannot tell a program fetch issued **inside an EA idle** from the same fetch
+issued at the closing steps: `--reads` lists program fetches only, so `EaAddressAsync`'s
+`ClocksAsync(2, prefetch: true)` + read and `ReadSmallEaAsync`'s `pdcw1` idle + read + closing fetch
+produce **identical rows** and identical clocks. Measured when `#201` converted six operand-read
+sites from the first helper to the second: 317 500 / 317 500, zero differing `--clocks` rows, zero
+differing `--reads` rows — and the boot pair moved (`5d3389ce…/05ff0dc3…` → `cca3518a…/d5717c53…`,
+desktop 786 and 37 650.5 pops unchanged).
+
+So: a pure move keeps every `await` where it was and is proved by the **fold**, not by the state
+corpus; a change of *which helper* issues an access is a placement correction, needs the owner's
+bless, and is measured with `boot --frames 1400` on both trees (`#94`'s LEA/PEA port moved its pair
+for the same reason). When a bar says "the folds unmoved", any moved pair is the ticket's own bug
+until a trace says the new order is the reference's.

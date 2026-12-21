@@ -15,13 +15,17 @@ metadata:
 ## When to use
 
 - Writing or extending a document under `research/` — a chip study, a standard-parts study, a protocol study, a media
-  study.
+  study, or a software/disk-image method study (the field's method, sources and the tree's existing capability map:
+  `references/st-disk-image-analysis.md`).
 - Writing a study whose subject must be **drawn** — a drive, a tape, a scanner, an actuator: the study plus a design
   contract and a synthetic view (`references/design-model-view.md`).
 - **Writing or revising a chapter of the book under `book/`** — load `references/book-chapter.md` first;
   the rule there (every numbered section names its sources, every chapter is read twice, one figure per claim that
-  needs a drawing) is stronger than the study gate.
+  needs a drawing) is stronger than the study gate. When `scripts/verify-book.sh` is red, `references/book-gate.md`
+  maps each message prefix (`paths:`, `model-table:`, `register-copy:`, `stale:`) to its repair and carries the two
+  renderer traps that keep a green run honest.
 - Correcting one of those studies, or landing its corrections in `design/`, `atari-st-hardware/` or the campaign index.
+- Executing a design-only handoff: a dated design revision in `design/` plus an evidence note under `research/`, with the owner's open questions left for ruling (see "Design-only handoffs").
 - Running a closing audit of a per-chip (or per-thread) campaign, or asking whether the work is finished.
 - Fighting the citation gate: a study under 30 % coverage, an id that resolves to the wrong URL, `verify` refusing a
   Sources block.
@@ -55,8 +59,13 @@ conflicts); this file is the project's plumbing — paths, gate, register rules,
   the diff**: a long `diff` is mostly re-wrapping and re-worded clauses, and a deleted clause reads exactly like a
   re-wrap line by line. Count whitespace tokens per file — `Counter(profile_tokens) - Counter(repo_tokens)` over
   `re.findall(r'\S+', text)` — and treat zero leftover tokens (or punctuation-only ones, `push`. against `push`,`) as
-  proof that the repo copy is the profile's older wording, so copying loses nothing; any real word left over is a
-  lesson only the repo has and gets merged by hand. Only then copy one way, and finish with `diff -r` printing
+  proof that the repo copy is the profile's older wording, so copying loses nothing. **A real word left over is not
+  yet a lesson**: find the repo line that holds it and grep the profile for that line's most distinctive token — a
+  leftover is usually a clause the profile *rewrote* (an older "two named layouts" where the profile says four, an
+  older "rasterises an SVG" where the profile carries the recipe), and only a line with no counterpart at all is a
+  repo-only lesson to merge by hand. Expect a residue of ordinary words, a few words per file over a 60 kB
+  SKILL.md, as the re-wrapping shape of a rewrite; a lesson shows up as a sentence or a whole section with no
+  counterpart. Only then copy one way, and finish with `diff -r` printing
   nothing. A review that can only call skill tools edits the profile and says in its report that `.hermes/skills/`
   still needs the copy — it cannot write into the clone.
 
@@ -70,26 +79,44 @@ scripts/verify-research.sh --all                   # every study in the tree
 - **The ledger is shared and its ids are stable for the whole campaign** (`$HERMES_HOME/cache/citations/ledger.json`;
   one id per URL across every study, and the count grows — never hard-code it, and never renumber to look tidy).
   `sources.py add` returns the id, and a re-added URL returns the **existing** id. A study that renumbers to look tidy
-  breaks every other study's citations.
+  breaks every other study's citations. When a study adds new URLs, register them with `sources.py add --json <url>…`
+  and copy the new ids into the `research/ledger.json` snapshot in the same commit — nothing compares the two (see The book).
 - **The verifier has two blind spots that cost a session**: it splits sentences on `[.!?]` + whitespace and skips
   lines beginning with `|`. A citation written *after* a sentence's last period falls into a dropped fragment, and
   table rows never count at all. Put the citation before the closing period or mid-sentence, and keep the sourced
   claim in prose even when it also appears in a table. A study at 25 % is usually one editing pass away from 32 % —
   re-run the gate after every pass, not once at the end. Do not mark that prose `[unverified]` to raise the number:
   the marker is for a claim you could not source, not for a sentence you have not cited yet.
-- **One sentence per line.** The gate counts line fragments; hard-wrapped prose under-reports and tempts mechanical
-  citation appending.
+- **One sentence per line, and the heading is literally `## Sources`.** The gate counts line fragments; hard-wrapped prose under-reports and tempts mechanical
+  citation appending. A numbered heading (`## 7. Sources`) is refused with "draft cites sources but has no `Sources:` block" — rename it to `## Sources` and rerun.
 - **A `derived` sentence is still counted.** The verifier reads the bracket, not the label: cite the source of the
   constants in the same sentence as the arithmetic, or the study's most careful section reads as uncited. A sentence
   with more than three citations trips the verifier's warning; split it at the semicolon or the full stop rather than
   appending a fourth.
 - **A table-heavy addition adds no cited sentences.** A study just over 30 % can fall under the threshold when a new
   prose section lands, even with every table sourced: the gate is a share, and tables are skipped. Re-run the gate
-  after the addition, then cite the new prose or split a >3-citation sentence.
+  after the addition, then cite the new prose or split a >3-citation sentence. **A generated block's lines are prose to
+  the verifier**: every bullet a renderer emits is a sentence, so a study whose blocks grow sinks under the floor
+  unless the renderer's own strings end with their citations — put the `[n]` in the generator, never in the study by
+  hand, because `--check` rewrites the block and drops the hand edit.
 - **When the citations fight back, remap them with a script — never by eye.** A study numbering its own Sources
   (written before the shared ledger, or copied from an older template), an id that resolves to a different URL than
   the block says, a duplicated `## Sources` heading: all are repaired mechanically with assertions on the citation
   count. The recipe, and the traps in it, are `references/study-citation-gate.md`.
+- **A citation that resolves is not a citation that supports its sentence.** The verifier reads the bracket, the
+  block's URL and the ledger's row — never the meaning — so a `[n]` copied from the neighbouring sentence, or
+  borrowed to stand for an in-tree document, runs green and misleads the owner. In-tree facts (an ADR, a design
+  file, a source type, a harness command) are named by path in prose and never given a ledger id; the ledger is for
+  URLs. Sweep every `[n]` against its sentence before the push, and repair a mis-citation by citing the source where
+  it is true or dropping its block line — never by deleting the ledger entry. The sweep recipe is the "id that
+  resolves" section of `references/study-citation-gate.md`.
+- **A red gate on your tree is not automatically your red.** `main` can carry a gate that has been failing for
+  weeks (a model table naming a file that was deleted, a citation to a git-ignored tree, a generated appendix nobody
+  re-rendered), and a landing that trips over it wastes the session repairing history. Run the same gate on the
+  parent commit — `git worktree add ../the-st-wt/<topic>-parent <parent-sha>` — and compare the failure sets: identical
+  files are debt to **file as a ticket** and say so in the commit message ("the parent reproduces these six, byte for
+  byte"), and only the difference is yours to fix. The habit pays twice: the same alternating-run comparison is how a
+  performance row is judged (parent vs child, median delta), never one absolute number.
 - **Prove the gate fires before trusting a green run.** A checker that has only ever printed `ok` has been tested by
   nothing. Both gates ship fixtures that *must* fail, each for its own reason, and the wrapper runs them every time;
   and a check added later gets negative-tested on a real document by copying it where its paths cannot resolve. The
@@ -120,8 +147,25 @@ position · `## Sources`.
   property**, not the file's read-only bit, and persists in a tiny `<image>.wpt` sidecar (a companion file,
   never the image); the track range defaults to the documented drive (81) and auto-raises to an image's declared
   82/83 with a `BeyondDocumentedDrive` flag, never a global 83. The recipe is `references/design-model-view.md`.
+- **A scanned databook is not a datasheet, and extracting it whole is a trap.** When the part's datasheet survives only inside a multi-hundred-megabyte databook, find the part's page range from the PDF outline or the archive's own OCR text (`_djvu.txt`) and extract only those pages with `pypdf`; prefer a standalone scan when one exists. Page-selective extraction, never whole-file: a full extraction is slow and often fails, and a research subagent handed the whole book burns its session before reaching the part. Verify the output file, not the subagent's summary — a subagent's self-report can claim success with no file written.
 - **The last chip's study is this project's protocol-study template** (`research/ikbd-implementation.md`): turn-taking
   walk first, then the command table with parameter counts, then the packets, the timing budget, and the drop rules.
+- **A study whose deliverable is a table is three artefacts, not one.** The study prints the shape, one row per
+  image, and the counted differences; the rows themselves live in a **JSON snapshot committed beside the records**
+  (the way `research/ledger.json` is), because the consumer is code — a build, a host layer — and a markdown table
+  cannot be looked up; and a **deriving script reproduces the JSON from the tree** and `--check`s the study's printed
+  counts, so a hand edit is caught the way a figure with no manifest entry is. Never print the full table in the
+  study: print the diff against a named reference, and say which counts came from the script. Procedure, the
+  parsing traps and the byte-level witness: `references/rom-table-extraction.md`. **A shipped dump can disagree with
+  the reconstruction of it**, so rows are per image and never per language: fetch the accepted dumps, verify the
+  accept-list hash before reading a byte, and where an image's bytes differ from the tree's block, carry both and name
+  the positions that moved.
+  **Before proposing the data, check the join.** A table the code consumes must be keyed on something the consumer
+  can produce: a per-image table keyed by the image's own 8-bit character codes is unusable by a host that only has
+  Unicode until a character-set table exists, and that missing half is worth finding in the plan, not after the
+  deliverable lands — a table nothing can look up is not a deliverable. **That charset is per image and read from
+  the build's own control file**, never inferred from the language's name: a Latin-2 or Turkish image prints a
+  different table of codes from the ones the base set gives, and the language says nothing about which.
 
 ## The owner validates the plan first — no exceptions
 
@@ -134,6 +178,17 @@ chapter's sources more than once, and a chapter written on an unvalidated plan i
 The rule scales down to one study's outline and up to a phase's map — and it covers the things that are expensive to
 undo: a move of files, a register of rows, a design document, a renumbering. **Ask first, in writing, with the plan
 attached.**
+
+- **A new question with no ticket yet: the plan goes to chat, and "which map owns the ticket" is one of the
+  questions.** Enumerate the open maps on the tracker (`gh issue list --state open --json number,title,labels`, read
+  the `wayfinder:map` labels) and let the owning ADR settle where the capability belongs before proposing one —
+  ADR 0016's layer table puts the disassembler, the debugger and the memory explorer in `TheST.Emulator`, so a
+  research or build ticket for them is a child of the emulator design map, not a new map. **Grep `src/` and `tools/`
+  for the capability the plan calls missing** (a class name, a magic constant, a harness command) and print what
+  exists beside what is absent: the tree often already carries half of it (a disk loader with its BPB and
+  root-directory reader, and no FAT walk), and a gap list typed from memory gets corrected before the study is
+  written. Deliver the findings and the outlined plan in the message body, numbered questions last; open no ticket,
+  write no file until the owner rules.
 
 - **The plan is one document: revise its comment, never append a second one.** A ruling that reshapes a plan is
   applied by PATCHing the same comment
@@ -167,7 +222,10 @@ attached.**
   owner answers "1. … 2. …" in prose, inside the turn, and gives a one-word ruling on each line; a form carrying three
   or four options with a sentence of consequence each came back `unanswered` twice in a session, and `unanswered` is
   not a refusal. One line per question — the decision, your recommendation, the cost — with the consequence kept to a
-  clause in the body above; use the form only when the work genuinely stops until the choice returns.
+  clause in the body above; use the form only when the work genuinely stops until the choice returns. **An explicit
+  "ask the five questions" is still a request for the body list, not for the form**: five binary choices posted as a
+  form timed out unanswered, and the same five as one line of numbered prose came back "1. (a) 2. (a) …" in one
+  message. Post the numbered list and stop; the form is for a single choice that blocks the work.
 - **A plan comment has a shape, and the owner checks the plan against it.** The splits against every neighbouring
   chapter and part, a `§ | claim | sources | figure` row per section, one figure decision per chapter with its reason,
   the register rows listed before the prose, and three to five questions each with the consequence of its options.
@@ -195,6 +253,14 @@ attached.**
   — and the **fallback** if the recommended one cannot be delivered (a layout that will not fit legibly, an excerpt
   that will not stay true). One line per option is still a menu: be able to expand any row into the mechanism in
   prose, because "explain the three decisions" is the question he will ask next.
+- **Rank a host-facing option by what the reader's hands get, not by what the machine does.** When the choice is about
+  what the *user* experiences — which host key types which character, how far the pointer moves, where a control sits
+  — the recommendation is the option that makes the user's own action come out right, and hardware fidelity is the
+  second criterion: name it in the option that loses as a cost, and never present it as the neutral default. A plan
+  that recommended the machine's own semantics (send the key's *position*, so the image's layout decides the
+  character) was reversed on exactly that ground — the reader would type one character and see another. State which
+  criterion each option serves, and once the ruling lands, write the record's consequences in his terms (what the
+  reader loses) rather than re-arguing the road not taken.
 - **A design contract's owner decisions go in the plan, not in the draft.** The read/write capability split, the
   write-back policy (sector in place vs a new file for a raw write) and the write-protect tab's semantics are the
   owner's to rule; a draft that picks them silently gets rewritten. Present each option with its consequence for the
@@ -205,6 +271,49 @@ attached.**
   larger range, but the profile carries a flag and the view marks the extra positions — never let a compatibility
   range read as a hardware fact. "Is this only an emulator convenience?" is answered by the three sources, not by
   yes or no.
+
+## Decision records — `docs/adr/`
+
+**An `ours` claim has no home until an ADR records it**, and the record is accepted before the prose that cites it: the
+ADR lands, then the chapter states the decision and cites the record, then the chapter's audit row moves from `ours` to
+`found`. The audit file's own "what this audit did not settle" section is usually where the ADR was already predicted —
+read it before planning the chapter, because it names the artefact the chapter is waiting for.
+
+- **The ADR's plan is the draft record, posted as one comment.** The shape that came back ruled, first time:
+  (1) what the record already settles, so the draft does not re-rule what another file owns — one row per item, with
+  the file and what the ADR does with it (cites, restates, supersedes); (2) the genuinely open decisions, numbered;
+  (3) a `§ | the claim | the sources it names` row per section the record will carry; (4) the figure decision,
+  usually "none" with the reason; (5) the register rows it touches *and the ones it deliberately leaves open*;
+  (6) one question per open decision, the options each with cost and failure mode, the recommendation first;
+  (7) the defaults a go accepts — the files the commit will touch, and what changes if a ruling goes against the
+  recommendation. Answers are one word per line, and they land as a dated `Rulings — owner` block quoting his words
+  verbatim, then `Status: accepted (<date>)`, `Ticket`, `Amends`, `Feeds` — the project's own head for a record.
+- **Count the questions against the list that introduces them.** "The N things no record decides" and the numbered
+  questions are one list read together; a session that introduced four and asked five had to PATCH its own comment to
+  fix the count before the owner read it an hour later. Assert the two numbers equal before posting.
+- **While the plan waits, the handoff's item list is the menu.** Take the items no ruling can invalidate — a skills
+  union, a register reading, a gate fixture — and leave the dependent artefact alone; report the comment's link and
+  what landed. Drafting the document the plan is for is the one move the waiting rule exists to stop, and a session
+  that waits well still ships work.
+- **The plan's numbers are measured before it is posted, not after.** A plan that says what the tree carries — how
+  many images, which tables, how large a difference, which files exist — is checked against the tree first, because
+  the owner reads the numbers before he reads the shape and a count typed from memory is corrected in the thread.
+  **Measuring is not writing**: the probes stay in the scratch directory (a scratch script that parses and prints),
+  and the schema, the file names and the prose wait for the ruling — the session has to be able to say which numbers
+  it measured and with what, because that is what makes the plan checkable rather than plausible.
+- **A ruling that arrives after the plan rewrites the record, it does not annotate it.** The section the ruling names
+  is rewritten, the resolver or table it implies is followed to its last consequence, and everything that assumed the
+  old reading gets a dated note **in the same commit**: the ADR it amends, the chapter, the chapter's audit row,
+  `GLOSSARY.md` (a ruling usually mints two or three words), and the ticket whose deliverable it changes (a comment on
+  the ticket, never a silent body edit). Name all of them in the commit message.
+- **A record states one rule and its cases.** Invariants one line each; consequences that say what a *reader* loses;
+  **the road not taken written down** — `templates/adr.md` puts it at the end of §2 (what the alternative reading would
+  have produced) and has §5 argue it down, and that placement matters most when the ruling went *against* the plan's
+  own recommendation: an option stated only implicitly is the one a later session proposes again. Then `What this does
+  not decide`, naming the ticket that owns each neighbouring question, and `What would reopen this` as a
+  `falsifier | what it reopens` table. **`templates/adr.md` is the skeleton, and where a rule here and the template
+  disagree the template is what ships** — a record that omitted a section this file names but the template does not
+  carry was read as complete.
 
 ## The book: `book/`
 
@@ -268,6 +377,18 @@ the root.
   behaviour out of it prints last month's machine. State the rule once, in the chapter that first needs it, then
   quote the engine freely. Depth and the corollary (a doc comment can lag the code too): `references/book-chapter.md`
   §1b.
+- **Read the code that *selects* a table before quoting the table's shape.** An array with an obvious name looks like
+  the whole record and is one branch of a selector: EmuTOS's `keytbl_fr_norm[]` reads as "the French layout", while the
+  decoder takes a `shifty` word carrying Shift, Caps, Alt and Ctrl and picks among three 128-byte tables, an Alt
+  override list and the dead-key lists — a record written from the one array said "both shift states" and needed a
+  second commit to correct. When the evidence is a table, grep for its name where it is **indexed** (`a[scancode]`,
+  the switch that chose it) as well as where it is defined, and state the state machine before the shape.
+- **The selector can hold state the rule forgot.** A layout that reads as three arrays can have a second set chosen
+  at run time: EmuTOS's `gr` and `ru` keep their national letters in a second table, start **unswitched**, and flip
+  on a keyboard chord (`kb_switched`, `features & DUAL_KEYBOARD`) — so a table or a mapping written against the three
+  visible arrays types the Latin layer and calls it the national one. Read the toggle and its initial value before
+  saying which layer a rule reaches, and record the state (or the gap in the rule) in the plan rather than in the
+  draft.
 - **A direction or a topology is the study's or the design correction's, never the inventory's column.**
   `design/board-inventory.md` is a *reading*; where a later study adjudicated a direction (`SCLK` in / `FCLK` out,
   `LD`/`HD` the Shifter's outputs, `COLOR` a colour-clock out — `research/gst-shifter-implementation.md` §5) the chapter
@@ -343,13 +464,18 @@ the root.
     wrong answer to both. Recipe and the addresses: `references/tos1x-tree.md`.
   - **A count is a fact with many homes, and every one moves in the commit that corrects it.** The slot totals printed in
     a part's chapter titles, its boxes, its §1 arithmetic, its band figure, its caption, its bridge table and the plan
-    comment are one number restated; correct one and grep the tree for the numeral before the gate is trusted, because
-    each copy passes its own chapter green.
+    comment are one number restated;    correct one and grep the tree for the numeral before the gate is trusted, because
+    each copy passes its own chapter green. **A row added to a chapter's audit is one more home of a book-wide
+    count**: the phase audit's census table is regenerated (`scripts/audit-census.py --write`), the tally printed in
+    that file's own prose is edited beside it with a dated parenthetical, and `--check` is run again.
 - **The chapter procedure is `references/book-chapter.md`** — the provenance line's five forms, the gate's real
   checks, the audit table's verdict vocabulary, and the two-pass rule. Load it before writing a chapter; it is the
-  difference between a chapter that passes the gate and one that can be trusted. **§8 is the Part-4 state chapter** —
-  the four model states, the separate register-row vocabulary, the `declared` column, and the three tests that catch a
-  register the decode makes look modelled when it is dead. **Figures** have their own recipes:
+  difference between a chapter that passes the gate and one that can be trusted. **§3c is the phase's closing sweep** —
+  one reader per part over the boxes and first sections, and a census that survives audits written by many sessions.
+  **§8 is the Part-4 state chapter** —
+  the four model states, the separate register-row vocabulary, the `declared` column, the three tests that catch a
+  register the decode makes look modelled when it is dead, and the split rule for a row whose two halves sit in two
+  states (never flip such a row, and never flip one on another ticket's word: the check's row proves it). **Figures** have their own recipes:
   `references/schematic-figures.md` — drawings cropped from the service manuals (rotated pages, crop rectangles
   recorded in the tool, the source hashed), the rules for photographs and screenshots, and **diagrams the book draws
   itself**: block diagrams, chains and address maps from `blocks`/`edges`/`bands` fences (`book/tools/draw-blocks.py`
@@ -367,6 +493,10 @@ the root.
 - **The handoff's name is the part just shipped, so it describes the work after that part.** `book-after-part-5b.md`
   is the contract for what follows 5B, not for 5B: a session told to execute "the handoff for X" reads its
   next-ticket section rather than assuming one file per part exists.
+- **A session that ships a record instead of a part names its handoff after the record** (`book-after-adr-0017.md`,
+  `book-after-<record>-<n>.md`, and for a data ticket `book-after-<topic>.md`) and keeps the same six sections: the
+  next session globs `book-after-*`, so a handoff named `after-<topic>.md` is one nobody opens: a part's file is read first, and a handoff filed under
+  neither name reads as unfinished work.
 - **The handoff can be ahead of the shared tree.** The tree is typed in by other sessions, so the file may exist only
   on the remote: `git fetch origin` and read `git show origin/main:docs/handoffs/<name>.md` before reporting it
   missing, and take the state, the sha and the next ticket from that copy.
@@ -422,8 +552,10 @@ the root.
 - **An appendix that renders a record is generated too, and checked against a fresh render.** A pin table, a
   register's open rows, a source index: the generator lives in `book/tools/`, has a `--check` mode, and the gate runs
   it both as a stage of `verify-book.sh` and as a check keyed on the appendix's own path — a hand edit is otherwise
-  invisible, exactly like a figure with no manifest entry. Prove it fires with a fixture that is the real appendix
-  with one cell broken and must fail on that cell's line. Render the record **verbatim, caveats included**: the note
+  invisible, exactly like a figure with no manifest entry.  Prove it fires with a fixture that is the real appendix
+  with one cell broken and must fail on that cell's line. **Compute the new file before opening it for write**:
+  `open(path, 'w')` truncates at once, so a `--write` that opens its target and then renders it leaves an empty file
+  when the render raises, and the next run reports a missing block instead of the real error. Render the record **verbatim, caveats included**: the note
   that says a pin number is unverified belongs beside the row it qualifies, and a generator that has to decide which
   sentences are caveats is a generator nobody can check. **A record that contradicts itself is what a verbatim copy
   exposes**, and the appendix owes the reader one sentence for it instead of a quiet choice: say at the top that the
@@ -439,6 +571,14 @@ the root.
   pretending**: the tables are compared to the record by the renderer check, so the delegated reader's rows are the
   written sections and the box, and the audit file says so — a reader told to audit a 326-row table returns a section
   summary, and an audit that implies it counted the rows is a fabrication in the record's own voice.
+- **Two things the render check cannot see, and a later sweep is where both surface.** A count written into an
+  appendix's prose must be **computed by the generator**, not typed into its string: a literal ("the `*Sources:*`
+  lines of the 34 chapters") sits on both sides of the comparison and stays green for as long as the book grows past
+  it — grep the generator for numerals before trusting an appendix's counts. And a path index's coverage is decided by
+  the collector's own prefix list, so an entire tree in the repository can be missing while every chapter resolves:
+  diff the paths the chapters cite against those prefixes, and have the "what is not listed, and why" section name
+  each tree it skips (an index that explains the external tree it cannot resolve and stays silent about the vendored
+  one it chose to skip reads as complete and is not).
 - **A record the book must print has to exist in the tree.** The citation ledger lives in the agent's cache, outside
   the clone, so an appendix that renders it can be generated and checked nowhere else. Commit a snapshot beside the
   records (`research/ledger.json`, same shape), render from that, and say in the appendix and in the archive index
@@ -457,6 +597,12 @@ the root.
   inside the clone — sub-issues and native blocking both take the numeric database id, never the issue number — and
   resolve every edge from the numbers the tracker returned. Announce the new map with a comment on the existing one
   rather than by editing its body.
+- **A phase can close with one chapter provisional, and the ruling names it in three places.** When a chapter's
+  subject is a contract the build has not reached ("no chip boots yet"), it may keep a status box at the phase's
+  close: the box is re-dated and its grounds narrowed to what is still true — plus any paragraph that is the project's
+  own reading rather than the machine's, which stays `ours` in the audit — the phase's audit file names it as the one
+  provisional chapter, and the map's closing comment repeats it. A provisional chapter that only its own box mentions
+  reads as an unfinished one, and a box whose grounds were true two revisions ago now overstates the gap.
 
 ## When the chart changes after it was charted
 
@@ -535,6 +681,12 @@ it — **never a ticket**. A ticket is a promise of work; "nobody can do this ye
   **every `state` cell is one of the register's own words**, and **the chapter's tables are compared to the register
   in both directions** — the first two are invisible to the gate, the third is a gate check the chapter ships with;
   each, when it fails, is a question for the owner rather than a sentence to write around.
+- **A row can be amended without being closed, and that is its own landing.** A `read` row whose oracle has been read
+  but which no sheet has settled keeps its state and gains a dated amendment **inside its cell** — what was read, what
+  it answered, what is left — and then `book/tools/render-appendices.py` runs and the gate is re-run; no index count
+  moves, because no state did. Treat the row's own "what settles it" cell as a claim to verify: it routinely names the
+  wrong file (the oracle's decode was said to live in its CPU memory file; the answer was in the initialisation file
+  that copies the reset vector into RAM), and the same cell is where a half-answer belongs once found.
 
 ## Landing a study's corrections
 
@@ -552,12 +704,122 @@ it — **never a ticket**. A ticket is a promise of work; "nobody can do this ye
 - **A brief you execute is a document you may correct.** Tick its acceptance criteria and definition of done, and fix
   its wrong seeds in place with a dated parenthetical — the brief is read as a contract by the next session.
 
+## The design ticket a study hands over
+
+A study that closes on "the next ticket is the design document" hands over a **`wayfinder:grilling` child of the
+design map** (for the emulator, map #1), never a build ticket, and nothing is written under `design/` until the owner
+has ruled the open questions:
+
+- **Search the tracker first** for an existing design ticket on the topic (`gh issue list --search "debugger OR
+  analysis OR toolchain OR decompiler"`) and read the map's `## Not yet specified` for the fog bullet that names the
+  subject. That bullet *is* the ticket: the body says it graduates the item, and the bullet is deleted from the map
+  body the same session (re-fetch, remove the exact line, diff against the pre-edit fetch, `gh issue edit <map>
+  --body-file`, then grep the body for the item's first words and require 0 hits).
+- **Claim at creation and link the sub-issue**: `gh issue create --label wayfinder:grilling --assignee
+  laurentprudhon`, then `gh api --method POST repos/<o>/<r>/issues/<map>/sub_issues -F sub_issue_id=<db id>`. Quote
+  the number the tracker returned — a session that planned one got a different one twenty minutes later.
+- **The body is short**: `Part of #<map>`, `## Question` naming the deliverable (`design/<topic>.md`, then the build
+  map cut from its slices), `## Context` listing the study's §refs, the owner rulings already on record, the ADRs and
+  design files that settle parts of it, and what the tree carries today — grepped in `src/` (`Engine.Run`, the ring
+  `ValueLog`, the decoder, the seam's verbs), never typed from memory.
+- **The kickoff comment carries the record first, then numbered trades**: a "what this ticket takes as given" list
+  quoting the settled ADR lines (and `design/host-layer.md` §11's "Not V1" list where the gap is named), then
+  `Q1…Qn`, each `(a) recommended — …`, the alternatives `(b)`, `(c)`, and `What changes if (b): …` naming which
+  mechanism breaks or moves. Ask them by number in the chat reply too, one line each. The answer comes back as
+  "1a 2a …"; quote it verbatim as a comment on the ticket, then write the document.
+- **When the rulings land: cut the build map first, then write the document.** The document's last section is the
+  slices table, so create the `wayfinder:map` (label `wayfinder:map` only — a map that also carries
+  `wayfinder:task` lists itself among its own slices) with its `wayfinder:task` children (`Part of #<map>`, each
+  opening with its `## Question (short — settle it here, then build)` and its own witness), link the sub-issues and
+  the `blocked_by` edges from the numbers the tracker returned, and fill the map's ticket table — then write
+  `design/<topic>.md` citing the map and slice numbers as the tracker gave them, commit it, post the resolution,
+  close the design ticket, add the pointer and the fog removal to the design map, and announce the build map there
+  with a comment. Writing the document first leaves it citing placeholder numbers and needing a second pass.
+- **The document's house shape**: a status line naming the date, the ticket and that every **Ruled** block is the
+  owner's verbatim quote; a `what it is and is not` opener with its taken-as-given list (the ADRs and design files
+  it does not re-decide); the rulings quoted; one section per layer whose invariants each name their witness; the
+  checks/witness table; `what is still open`; and the slices table last, each slice linked to its ticket with its
+  blockers and its witness. Label the rest `derived` or `read` (with the file), as in a study.
+
+## Design-only handoffs — land the docs, leave the ticket open on rulings
+
+- A design brief delivers a **dated section in `design/<subsystem>.md`** (invariants, state table, rejected alternatives, slice order with a witness each) plus an **evidence note in `research/`** that passes the citation gate; no product code, no oracle-table or TSV `ours` edits, no bless. Where the design contradicts a sentence in an existing study, land a dated conflict note on that study in the same commit.
+- **A doubly decoded register has two latches.** When one address reaches two chips (the timing latch and the Shifter plane latch of a mode register), a suite scenario that calls the Shifter's own register method directly reaches only its latch; write fixtures through the bus when both must see the store, and say when a test deliberately uses the direct path. Readback belongs to the chip that owns the readable cell — per-address stored bytes, never one latch mirrored at both addresses; a chip with no read net on the register is write-only.
+- **Keep the ticket open while rulings are pending, and open no slice tickets until they land.** Post one comment: the design in a paragraph, what was found wrong in the existing tables or oracle columns, and the numbered rulings with a recommendation and an alternative each. The brief's own rule (open tickets only after the ruling) outranks the convenience of closing.
+- **Stamp the handoff `DESIGN LANDED — <date> (<sha>), ticket OPEN on the N rulings`**, naming the design section, the evidence note and where the rulings live, and saying the next session needs the owner's answers rather than a second design; `the-st-virtual-chips` carries the build-side `EXECUTED — CLOSED` stamp, which a design ticket never gets while it is open.
+- **Check the tracker for a duplicate before executing**: `gh search issues --repo <owner>/<repo>` with several keyword variants (title words, register names, the concept), open and closed, and report that the ticket is the only one plus which neighbouring tickets are not it.
+
+### When the rulings land — the design is reshaped, not patched
+
+- **An answer of "moot" is a ruling for the deeper model, not a gap in the answer.** The owner calls some open
+  questions moot once he has chosen the physically faithful machine over the slice's approximations (a field's
+  line count captured at line 0 against a live counter whose count is emergent; a readback question against two
+  latches in different chips). Do not re-argue the withdrawn options or keep the slice plan: open the new
+  design with a rulings table (`question | ruling`, naming why each fell) and say which old design it supersedes.
+- **Design the model as the device, and explain it that way first.** He validates a model through the physical
+  picture — the beam, its counters and comparators, the pins, what the emitter puts out each tick — and the
+  structure follows the diagram, not the reverse. A snapshot frozen per line or per field, or a buffer chosen
+  per mode, is the approximation he rejects as soon as the live mechanism is explained; state what the device
+  does mechanically, and let each phenomenon (the border that opens, the shift that follows a write) be a
+  consequence rather than a special case. Explain the data structure after that, never before.
+- **The machine's output is the device's output; the structure behind it is a debug artifact.** For a
+  display, the deliverable is coloured pixels on the simulated monitor — a fixed-size face for the tube
+  plugged (`Monitor` is a power-on input) — committed at each field; the per-tick beam (lines, spans,
+  per-tick RGB) is an opt-in *capture* for whoever wants the "how was this frame generated" explanation,
+  never the contract the host or the Emulator depends on. Put the device (tube, face geometry, projection,
+  `OutOfRange` flag) in the machine's model and make the Emulator a copier of the committed picture; a
+  host-side projection of raw machine state is the shape he replaces. A monitor has no line counter: its
+  vertical is time within the field (a field fills the tube height whatever its line count, so 263- and
+  313-line fields give the same rectangle), its horizontal is ticks since HSYNC against its own reference
+  sweep, and the field's line count is emergent from the live comparators — if "how many lines is this?"
+  needs a stored variable, the model is wrong.
+- **An attribute that can change inside the unit is a span list, not a scalar.** Before fixing a field per
+  line, field or snapshot, ask whether a store can change it mid-line (a mode latch, a window edge, the line
+  length). Fixing a `PlaneMode` on a line reads natural and is wrong the first time a mode write lands at
+  cycle 376; the line carries coalesced `(start, ticks, value)` spans that tile the unit (one for a normal
+  line, two after a mid-line change), and the resolved per-tick cells already show the change as a
+  run-width change. The owner reviews data contracts for exactly this question.
+- **A replacement design is its own dated file (`design/<topic>.md`).** Mark the superseded section of the
+  existing design file with a dated `Superseded — <date>` block at its head and rewrite its pointer block; keep
+  the old section as the record rather than deleting history. The new doc's header names what it supersedes and
+  what it delivers, its rulings table is §1, and its ticket table is the last section. `the-st-handoffs`
+  carries the shape of the single implementation brief that follows.
+- **Cut the implementation tickets in two passes.** Create the parent first (`enhancement`), create each child
+  referencing the parent (its opening line names the parent and the design section it implements, plus its own
+  scope and Done when), then `gh issue edit` the parent to insert the child numbers the tracker returned. Never
+  pre-number the children: a sibling session files issues in the same window and the tracker's numbers move.
+- **Close what the new design delivers, in the same turn.** Comment and close the superseded design ticket as
+  delivered (the rulings comment names the replacement commit and the new parent), and comment and close any
+  DEFER ticket the model now implements into that parent — after linking the two sides, so the tracker shows
+  the design, the deferral and the implementing ticket as one thread instead of three open items.
+- **Restate the tree's own deltas in the design rather than leaving them for the implementer to find**: where
+  the tree's constants disagree with the transcribed test table, name the disagreement (which unit, which
+  offset), and say the checks that depend on it will move. Those lines are what the implementation brief repeats
+  in its "what the tree hands you" section; a design without them ships an implementer who reads a moved picture
+  as a regression.
+
 ## Commit and push — the remote has other writers
 
 - Work in a **worktree** (`git worktree add ../the-st-wt/<topic> -b <topic> origin/main`); the shared tree is typed
   in by other sessions and a `git commit -a` there sweeps whatever is uncommitted into a stranger's commit.
+- **A measurement base is not a landing base.** A design or survey session often cherry-picks an unmerged suite/oracle commit onto its worktree off `origin/main` because the rows it needs live only there. Landing the docs then means extracting your own commit: `git checkout -B <docs-branch> origin/main`, `git cherry-pick <docs-sha>`, confirm `git log --oneline -2` shows the docs commit directly on the main tip, then push `HEAD:main` — pushing the original branch would land the other ticket's unmerged suite on main as well. A design doc that cites rows from that unmerged TSV names the suite branch and commit in its text, since the file does not exist on main yet.
+- **Stage the files you mean; never `git add <dir>` on a branch that was rebased.** A branch rebased onto an older
+  `main` keeps its own, older copies of everything `main` gained afterwards, so `git add src/ tools/ scripts/` records
+  those files as **reverted** and files that exist only upstream as **deleted** — and the gate stays green, because
+  the check that would have failed is often the step deleted with them (a `check-*` file, its `validate.sh` stage,
+  its dispatch arm). Before committing, read `git status` for `D` rows; after every push, run
+  `git diff --diff-filter=DA --name-status <previous-tip>` in the worktree — an `A` or `D` row you did not intend is
+  another session's work, and the same check on the shared tree's fast-forward output (`delete mode …`) catches it
+  late. Repair by a three-way merge of your commit against theirs for the files both touched
+  (`git merge-file -p ours base theirs`, base = the old `main`), then restore their untouched files verbatim —
+  **never** a `git checkout <tip> -- <file>` sweep over everything that differs, which deletes your own edits to the
+  same file. Tell the other ticket what happened in a comment once it is fixed: a closed ticket whose work briefly
+  vanished from `main` otherwise reads as a history where its check never ran.
 - **A fresh worktree has no gate corpus and no vendored microcode.** `tests/680x0/mame/` and
-  `research/vendor/m68000/` are git-ignored, so a worktree that looks complete answers "run
+  `research/vendor/m68000/` are git-ignored — the subdirectories are, while `tests/680x0/` itself also carries a few MB
+  of committed JSON, so `rm -rf tests/680x0` in a fresh worktree deletes tracked files and fills `git status` with `D`
+  rows (restore with `git checkout -- tests/680x0`); never copy that tree to give a reader a corpus — point the reader
+  at the shared tree's path. A worktree that looks complete answers "run
   scripts/fetch-m68000-microcode.sh first" and every corpus-mining script finds nothing: copy the pinned files from
   the shared tree and prove them with `sha256sum -c SHA256SUMS` (or run the fetch scripts) before an empty answer is
   read as a finding, and point a delegated reader at the shared tree's copy, read-only. The gate's own symptom is one
@@ -613,6 +875,24 @@ licenses `file:line` citations into code nobody publishes sources for, and it tu
 disassembly addresses into readable module directories. Check the claim before trusting it — the rebuild's ROM hash
 against the retail dump we already hashed — and cite the tree by path and **pinned commit**, never vendored when it
 carries no licence.
+
+**The project's own licence is Apache-2.0, and a derived artefact is named, not implied.** A transcription of a
+chip's mask-ROM program into this project's language — the keyboard controller's firmware, routine by routine,
+each routine carrying its ROM address — is the project's file *and* the vendor's logic at once: declare it in
+`NOTICE` in the project's own voice, name the disassembly it was read from, say that no ROM image is bundled,
+required or redistributed, and never let the record read as a clean-room model — the address in every method is
+the evidence it is a transcription, and a method that cannot name its ROM address does not belong in the file.
+**Vendored GPL-3 trees stay references**: a core inside one cannot be ported into an Apache-2.0 tree whatever
+it would save, and an option that assumed it could is withdrawn rather than argued.
+
+**The STE video timing's community record is web-resident and ledger-worthy.** The GLUE/Shifter state-machine
+tables (the horizontal and vertical tests, `PRELOAD`, the line-length table, wakestates) are the AtariForumWiki
+`ST_STE_Scanlines` page, cited through its temlib.org mirror; the scene's techniques are the ST Connexion
+Overscan Techniques parts I–II (alive.atari.org/alive9 and /alive11), Aldabase's fullscreen history, Delta
+Force's fullscreen article and Lockstep's docs. Register a new URL with `sources.py add --json` before citing it,
+read a long `web_extract` result from its spillover file with `grep` rather than fetching the page again, and
+when a survey serves a question the tree already answers in a vendored emulator's source, cite the vendored
+file beside the web source.
 
 ## Running the closing audit
 

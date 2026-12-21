@@ -8,10 +8,9 @@ rather than guessed.
 ## 1. A candidate must be a script method
 
 Naming a listing's states is only honest where the code expands them. `EXG`, `LINK`, `SWAP`, `TAS`'s
-register form and `NBCD` have listings of two to five states and **no script**: when this pass was written
-the core expanded them as short handlers in `M68000.Instructions.cs`, with a `M68000.Timing.cs` row for
-their clocks, so there was no C# for their address latches or their restore states. Both files are gone now
-(`#90` for the timing table, `#201` for the handlers — the families have scripts of their own). Candidates live in `M68000.Scripts.cs`; the pair's
+register form and `NBCD` have listings of two to five states and **no script**: the core expands them as
+short handlers in `M68000.Instructions.cs`, with a `M68000.Timing.cs` row for their clocks, so there is no
+C# for their address latches or their restore states. Candidates live in `M68000.Scripts.cs`; the pair's
 own helper in `M68000.cs` is the only exception.
 
 **`IsScripted*` in `M68000.Timing.cs` is the predicate that decides it, and it splits the work in two.** A
@@ -103,8 +102,8 @@ because `jsrx1` tests the extension word's long-index bit, so the two are altern
 
 Last are `MUL`/`DIV`'s loop states: a state named twice inside one method is a finding, and a loop repeats
 its block within a single listing, so the loop body is named once, in the method that expands it. `MOVEM` is
-not in that queue at all — its walk is `step_movem`'s hand-written loop in `M68000.Scripts.cs` (a handler
-until `#201`), so its `push*`/`popm*` states have no C# to sit above (§1).
+not in that queue at all — its walk is `step_movem`'s hand-written loop in `M68000.Instructions.cs`, a
+handler, so its `push*`/`popm*` states have no C# to sit above (§1).
 `JumpAsync` writes the pair **inline** (`_flowTransferred`, `_ird`, `_ir`) instead of calling
 `RefillAsync`, so it becomes the second site naming `b`/`mmrw3` — allowed, since the duplicate rule is per
 method.
@@ -242,6 +241,12 @@ in; never name a head in two `case`s to force a listing complete.
   repeating because the failure looks like a padding problem: five state lines in a `MOVEM` method each read
   'carries no charge' and every one of them was a well-padded line whose block ended in prose — hoist the
   paragraph, add the bare `//`, and all five clear at once.
+- **A prose line that opens with a state's name and address is read as a state.** Three `mulm*`
+  headings ("`mulm4 (0e0)` — the branch is decided before the rotate") parsed as state lines: no
+  charge, a duplicate in the same method, and the width finding landing on the paragraph. Either
+  start the sentence with a word and let the state line stand where its statement runs, or put a bare
+  `//` between the block and the paragraph — #94 took that file's 18 findings to 0 without touching a
+  code line, and none of the 18 was a drifted state.
 - **Find a line with `grep -n` on a unique state line, then read a 30-line window.** A loose range like
   `sed -n '/case 2: /,/case 3:/p'` over a 3 800-line file matches every `case 2` in it and dumps tens of
   kilobytes into the transcript — the anchors worth having are the state lines themselves.
@@ -391,7 +396,12 @@ from looking like a misordering.
 
 1. Rebase onto `origin/main` **before** grading: the gate quotes `child HEAD / parent <ref>`, and a rebase
    after the run makes the stamp describe a commit that never existed. Other sessions land docs hourly.
-2. `python3 scripts/comment-states.py --check src/TheST.Machine/Cpu/*.cs` → 0 findings in 10 files.
+2. `python3 scripts/comment-states.py --check src/TheST.Machine/Cpu/*.cs` → 0 findings (the count is the
+   files passed: 12 on the parent, 13 once #94's `M68000.Clock.cs` joined them).
+   Since #94 this is also a **row of `scripts/cpu-shape-check.sh`**: the interface verdict runs the checker
+   on the tree it grades and fails on any finding, so a later port that drifts a state line takes the gate
+   down instead of a reviewer noticing. A red row is a comment, not a machine — the pass's commits are
+   code-line-free by construction.
 3. `python3 scripts/comment-states.py --complete --op <op> <files in reading order>` → 0. The script's
    file comes first and `M68000.cs` second, because the pair's block is there. Run it for **every** opcode
    the method serves, not the one the ticket names: each size (word against long) and each source class (a
@@ -454,13 +464,27 @@ differ before concluding the sources differ.
 A comments-only change cannot move frame time, so a failing G8 row on such a tree is measurement noise.
 Read `/proc/loadavg` before believing a figure, run `dotnet build-server shutdown` first, and judge by the
 parent's own spread: a parent reading 9.54 / 10.44 / 9.80 ms across three pairs cannot resolve a 0.3 ms
-delta. The frame budget is **absolute** as well as relative (median ≤ 10.0 ms), so a red *parent* is not the
-tree either: check `ps aux | grep -c 'MSBuild\|VBCSCompiler'` for another session's build, wait until the
+delta. The frame budget is **absolute** as well as relative (median at or under the script's `G8_BUDGET`,
+7.00 ms since the owner re-cut it — read the constant, never a remembered figure), so a red *parent* is not
+the tree either: check `ps aux | grep -c 'MSBuild\|VBCSCompiler'` for another session's build, wait until the
 load is under half the core count, and quote the rerun's stamp — not the first one.
+
+**When the absolute sub-row reds on every run, the record's bar is the series, not a verdict.** Three runs on
+the same tree, each with its stamp, the *rem round* and the *desktop window* quoted parent against child, the
+median delta, and `pops a frame` identical between the sides (that is what says the workload did not change
+under the number). The sentence the record needs is "the parent is equally above the budget in all three",
+with the parent's own desktop figures beside the child's — that, not the delta, is what makes the row the
+host's. A run after `dotnet build-server shutdown` on a load near 0.1 that still reads the parent high says
+the box itself (a cloud guest shared with other tenants), not a sibling session's harness; say so, and hand
+the branch back rather than land it: a re-cut budget, a quieter box and an accepted reading are three
+different owner decisions.
 
 **On a host shared with other sessions the culprit is usually their `validation-harness`, not a build — and
 the load average does not show it.** A concurrent `boot --frames 800` out of another worktree holds 100 % of
-one core for a minute; `/proc/loadavg` reads 1.1 throughout while G8 moves by half a millisecond. Measured
+one core for a minute; `/proc/loadavg` reads about 1.1 throughout, and the move is not always the half a
+millisecond a single boot suggests — a sibling session *looping* its boots took one comments tree from
+6.4–6.7 ms to 8–10 ms (three gate runs red on the absolute row with the **parent** equally high), and the
+quiet-box re-run of the same commit read 6.70 / 6.74 / 7.07 ms against the parent's 6.92 / 6.78 / 6.92. Measured
 on comments-only trees: medians +0.41 and +0.30 against the +0.3 slack, then an *absolute* failure (median
 frame 10.23 ms) with the **parent** at 10.57 — three red G8 rows in five gate runs on trees that cannot move
 a frame. The instrument is `ps -eo pid,pcpu,args --sort=-pcpu | grep validation-harness`: poll until no
@@ -537,3 +561,130 @@ that the digest you were about to bless belongs to a tree that no longer exists.
 on the **new** tip (it must reproduce the new bar), then the child's, and bless what the rebased branch
 actually prints — and say in the commit that the pair was measured twice, so the next reader does not
 diff two blesses and see a ghost.
+
+- **A latch's hold is a measurement, not a guess.** `INL`'s window was written as "stable for 16 ticks"
+on a suspected settle time; the boot said the part's input filter is **four CPU clocks** and that
+every other candidate moves the machine (five `boot --frames 800` series, one reproduces the
+parent's pair: no hold `f608f98c…`, a STOP-immediate sample 99 interrupts of 3 976, the held-four
+`ab733cbd…` = the parent). When a ticket asks for a latch where the code has a tolerance, boot the
+candidate rules in one series and quote the one that reproduces the pair — the corpus grades a clock
+total and cannot see a hold, so the folds are the only instrument. Say in the commit which rule was
+*not* witnessed (here: level 7's edge, which no board source drives).
+
+## 7. The quotation rule outside the scripts — the census and its traps
+
+The second comment rule, separate from the state lines above: **every member opens with a quotation from
+the tutorial (with its §) or from `research/m68000-silicon-implementation.md`, and its second sentence
+says what the code does about it** — where the code does not do what the page says, the second sentence
+says so and the difference is a FINDINGS row. The scripts and the instruction file carry it; the rest of
+`src/TheST.Machine/Cpu/*.cs` is the residue, and it is not a comment pass like the state lines: each
+member needs a sentence written for what it does. **The residue is now zero across the directory** — every
+method in all fourteen files carries one, and a landing that adds a partial adds to that count with its own
+members — so the census's job is to stay at "0 unquoted" when a member is
+added, renamed or dissolved into another file.
+
+The converted shape:
+
+```csharp
+/// <summary>
+/// "the page's sentence, verbatim" (§n).
+/// What this code does — the mechanism, and the states or the reading it names.
+/// </summary>
+```
+
+Census it with a parser, never by hand, and fix the definitions before trusting a row:
+
+- **A quotation wraps.** Two `"` characters anywhere in the member's contiguous `///` block plus a `§` is
+the test; a one-line `"…"` regex misses every sentence that runs onto the second `///` line, and the miss
+looks like an unquoted member.
+- **The block is the contiguous `///` run immediately above the declaration.** A blank line between them
+means the parser sees no doc block — and that is the shape a careless "expand the one-line summary" leaves.
+- **Count methods** (constructors included), which is how the rule's first application counted; properties
+are members too (`M68000.Pins.cs`'s sixty pin levels are properties) — decide their status explicitly and
+write the sentence in the after-record, or the totals quietly exclude them.
+- **The totals are a work order, not a contract.** The count depends on the declaration shapes the parser
+recognises; re-derive it on the tree you work, and let the after-record's table be the record.
+
+Work one file per commit — the comments-only guard is per commit, so a lost context costs one file —
+cheapest first (the small top-band files, then the chip's own file, then the control stores, then the
+decode), with the guard empty and `comment-states.py --check` at 0 after each.
+
+- **A member with no doc block gets a summary *and* a reading.** The parser's "documented" column is the
+  list of those, and they are the expensive ones.
+- **A member about to be dissolved is not prose to write.** Where the design's own *occupied, then empty*
+table dissolves a file into two others, its undocumented members wait on that ticket: a quotation written
+for a member that moves is written twice, and the pass's Done excludes it by name.
+- **A § must be the page's**, and the page is what a quotation is checked against — strip the manual's
+markdown markers when comparing, and treat a label neither the ROM nor the page carries as a finding, the
+same rule as §1c's.
+
+**The census's parser needs these definitions beyond "a declaration at class-body indent", and each one is
+a false row if it is missing:**
+
+- **Step over attribute lines.** A `[Conditional("DEBUG")]` (or any `[…]`) line sits *between* a member's
+doc block and its declaration, because that is where an attribute belongs; a walk that stops at the first
+non-`///` line reports a fully quoted member as unquoted.
+- **A `(` preceded by an `=` is a call, not a declaration** (`_exception = new ExceptionRequest(…)` reads as
+a member named `ExceptionRequest`). So is a line that begins `await` (a call site of a shared writer), and a
+base-constructor clause (`: base(engine, id, "CPU")` reads as a member named `base`). Filter on the token
+before the name, not on "an identifier before a parenthesis" — that rule is the brief's own trap 2.
+- **A one-line `<summary>x</summary>` must be expanded before the quotation goes in.** Inserted after it, the
+quotation lands past `</summary>` and renders as remarks: the census then reads the member unquoted while
+the text sits right there, which is the most confusing shape of the whole pass.
+- **A block carrying `<param>`/`<remarks>` is not four summary lines.** The quotation goes in as the
+summary's *first line* and the rest of the block stands untouched; re-emitting such a block as one
+paragraph swallows the tags. And a **blank line inside a block splits it**, so the block the census reads is
+the paragraph *below* the blank — put the quotation at the head of that paragraph; closing the blank line
+instead is a removed `+`-shaped line to the comments-only guard.
+- **A call statement inside a body is not a member, and a nested type's members are not the outer class's.**
+  A walk that takes any `name(` for a declaration counts `PinsToUnit();` and four `Write(…)` calls as
+  undeclared methods — the tell is no modifier *and* no doc block — and a walk that pushes a type depth
+  without popping it at that type's closing brace (a nested `record struct` is enough) attributes those body
+  lines to the inner type: a file of eleven members counts nineteen. Require a modifier or a block
+  (`block or re.match(MODS, stripped)`), and pop the depth on the brace that closed the type.
+- **A block inserted after an expression body's `=>` is stranded inside the expression, and nothing grades
+  it.** `static uint F(int i) =>` followed by `/// <summary>` … compiles — those lines are comments — so the
+  build, the checker and the census all pass while every reader sees a member with no reading, and the
+  member the text was written for is quoted nowhere. Scan for it: a `///` line whose predecessor is code and
+  does not end in `;`, `,`, `{` or `}` is a block outside its member. The inserter must refuse a name found
+  on a line that is not a declaration (an `=` or an `=>` before it).
+
+**Properties: decide once, by shape, and write the sentence down.** A property that differs from its
+neighbour only in its number (a pin level, a register index, a frame column) reads by *one* sentence above
+the group's first member — repeating the page's row sixty times is noise, not a reading. A property that is
+a mechanism of its own (a strobe, a size bit, a composed status word, a measured view) takes its own block.
+State the rule in the pass's first commit and in the after-record, so the next census's property column
+means the same thing.
+
+**Check the quotations mechanically before writing the record — a splice passes the eye.** Normalise the
+quotation and the two pages to lowercase words (markdown markers, dashes, ellipses and box drawing all
+become separators) and ask whether the quotation is a substring of the page: a dropped "therefore", an "of
+level" for "at or below", a clause cut out of the middle, two codes skipped from a list — all of them read
+as quotations and none of them survives the search. `scripts/check-quotations.py` (this skill) runs it over
+a directory and prints the misses; the pass that first ran it found five of its own. Its one blind spot: a
+sentence the page prints **inside an ASCII diagram**, wrapped across rows with arrows between them, cannot
+match, so verify those by eye and say in the record that they were verified by eye.
+
+`scripts/apply-readings.py` (this skill) applies a readings file — `{member: {q, reading}}` — to one file:
+it expands a one-line summary, steps over attributes, keeps `<param>`/`<remarks>` blocks whole, and inserts a
+full block for a member that has none, so the mechanics above are not re-derived per session.
+
+### A pass that meets a landing ticket: the code is theirs, the reading is mine
+
+A comments pass can be in flight when a code ticket lands and moves the members it quoted — a block out of
+one file into a new one, six summaries rewritten under the same names. Merge `origin/main` into the pass's
+branch (it keeps the branch's history and the per-commit guard intact; a rebase replays fourteen commits
+through the same conflicts) and resolve by one rule, stated before the first conflict: **the inbound code
+stands, the branch's quotation goes back on top of it**, and a member that moved is quoted in its new file
+rather than re-planted on the old one. Three things follow:
+
+- **The pass's own commits stay comments-only; the merge commit is not one.** Prove the property once,
+  against the tree the branch lands on: `git diff <inbound-sha> HEAD -- src/ | grep -E '^[+-][^+-]' |
+  grep -vE '^[+-][[:space:]]*//'` empty, with the numstat quoted (+N / −M, every line a `//`), instead of
+  re-running the guard per commit across a history that now carries the other ticket's code.
+- **The new file's members are the pass's too.** A file the landing created has every member unquoted and no
+  brief ever saw it: count it in the census, quote it in one commit after the merge, and say in the record
+  which landing added it and how many members it brought.
+- **The merge is the first tree where both sides exist, so the gate runs on it.** A green gate on either
+  parent carries nothing: run `scripts/cpu-shape-check.sh <the inbound sha>` on the merged tip and quote that
+  stamp, then land.

@@ -51,16 +51,54 @@ vector 3), so its reading is measured rather than latent.
 
 ## The trap: a table-charged family's clocks cannot be split into states
 
-`MUL`/`DIV` were already scripted loops, so expressing the counter changed no clock shape. `RESET` was
-**table-charged** (one `ClocksAsync(_own)` of 128), and turning that into its 62 micro-states moves
-`run.digest` (`88c7144f…`) while **`run.stream` stays byte-identical**, the desktop and the pops untouched:
-separating states that no bus access divides splits one engine instant into N, and the identity fold counts
-batches, empty or not (#39's class). The pair-preserving form is one wait — `ClocksAsync(4 + 4 × passes)` —
-which is what the table did, so the *count* can be the loop's while the states stay fused; the separation is
-a re-bless, not a slice. Two facts that came with it: `TrailingFetchAsync` writes `_at`, so a restore latch
-taken with `AtEqualsAu()` must come **after** the instruction's read; and the shape table's *placement* of
-that read (inside the hold) is not the die's (`rset5`, after it) — moving it moves **both** folds
-(`1333d164…` / `0085e730…`, desktop 602 and 34 122.2 pops a frame unchanged).
+The trap, as first measured: turning `RESET`'s table-charged hold into micro-states split one engine
+instant into N, and the identity fold counts batches, empty or not (#39's class), so `run.digest` moved
+while `run.stream` stayed byte-identical. **What the tree does now (`#92`, 2026-12-08) is the split
+instants, with the waits inside the counter's own loop** — `while (!Branch(Auz)) { AuPlus(MinusTwo);
+IdleAsync(); IdleAsync(); }` — which is instant-for-instant the same sequence the hoisted `for (pass <
+passes)` emitted, and the blessed pair (`6ab0d3ca…` / `7e1efb50…` at 1400 frames) is unmoved by it.
+Do not read the older "the pair-preserving form is one fused wait" as the current shape: it was true of
+the table and is not true of the scripted family, whose instants are per state. The two facts that came
+with the conversion still hold: `TrailingFetchAsync` writes `_at`, so a restore latch taken with
+`AtEqualsAu()` must come **after** the instruction's read; and the read's *placement* inside the hold is
+not the die's (`rset5`, after it) — moving it moves **both** folds.
+
+## The shifts count in AU too, and the mod-64 rule falls out of it (`#92`)
+
+The eight shift families' register forms are the same three states as the multiply — `srrw1`/`sriw1` load
+the count (`m_au = ext32(m_ftu)` for an immediate, `ext32(m_da[rx])` for a register), `srrw2` tests
+`!(m_au & 0x3f)` and steps by one, `srrw3` repeats the test *and* the step *and* one column-4 place,
+`nbcr3` restores `m_au = m_pc + 2`. `ShiftRunAsync(row, countRegister, fieldConstant)` is that run, shared
+by all sixteen call sites (8 kinds × long and byte/word).
+
+- **`(au & 0x3f) == 0` is the ISA's `Dn & 63`**: a register count of 64 spends no turn, 65 spends one, 63
+  spends sixty-three — the old `& 63` in C# was a rule the counter's width already carries. Load the
+  register whole; do not mask.
+- **A count of zero spends no state**, and the last turn shifts *before* the test that ends the run
+  (`srrw3` tests first, shifts anyway, then branches), so the run is exactly `count` places and
+  `2 × count` clocks.
+- **The restore is the part the corpus cannot see.** On this core `_au` is the consumption counter, not the
+  die's `m_pc`; latch `AT ← AU` after the instruction's read (the trailing fetch writes `_at`) and
+  `AU ← AT` after the last turn. A wrong restore shows as the next instruction's fetch address — invisible
+  to the 317 500 records, fatal to the boot, which exercises the shifts constantly.
+- The witness: the 24 shift files 2 500/2 500 exact-clock, and `cpu-tests --clocks` byte-identical before
+  and after (`frame_pc`, `pc_counter`, `fetch_ptr` columns included).
+
+## A loop's flag column belongs to the row's cells, and the row is the instruction's (`#92`)
+
+`MUL`'s states print `alu r=7`, the divides' `r=1`; each by-hand `SrNzvc`/`SrNzvcU` is therefore that row's
+cell (`Alu(AluRow.R7, One/Two/Three, …, finish)`), with the rotate as `AluMulRotate` because `is_mul`
+selects the `32mu`/`32ms` width variant of row 7 column 4. Three rules came out of the conversion:
+
+- **The row is the instruction's, never the operation's.** `CHK` is **row 6** and its `and`/`nzvc` cell is
+  bit-identical to `DIV`'s row 1 — a sweep by operation writes the wrong row and no record reddens. Read
+  the row off `microcode-walk.py`'s `alu r=` line per family.
+- **A state with no `sr_` line writes no flags** (mask 0). Two such writes existed in the divides
+  (`dvum5`/`dvum6`'s `sr_nzvc_u`): deleted. The corpus could never see them — the next state branches off
+  the ALU's own `N` (`m_isr & SR_N`), not the status word's — so **the listing is the only authority for
+  a flag write a later state overwrites.**
+- **Clear-only Z is the `finish` pass** (`sr_nzvc_u`), and `FlagWrite(mask, clearOnlyZ: true)` is the same
+  expression as `SrNzvcU` — so a converted state's mask and its `_u` both come from `AluCell`.
 
 ## Reading the live loop before changing it
 

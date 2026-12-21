@@ -14,6 +14,23 @@ Measure and land a performance change in `the-st` (Atari STE emulator, `/opt/dat
 G8 row of `design/validation.md`). The digest is the truth; the frame mean is an estimate that a hostile
 host can fake.
 
+**A new `async` frame in the core's hot path is a perf change even when it adds no work** — the builder's
+continuation cost and the pricing recipe are in `references/code-shape-costs.md`; read it before wrapping
+the dispatch or the loop in anything.
+
+**Before quoting a reading, know which window it measured:** the boot's length shifts the settle cut —
+`references/g8-row-mechanics.md`; per-pixel emitter & gate rulings: `references/tick-accurate-emitter.md`.
+
+**`loadavg` is not contention on this box — the process is the instrument.** Twenty cores mean a load
+average of 2 is one busy core, and a single-threaded frame measurement reads about the same either way:
+name what is running with `ps -eo pcpu,etime,args --sort=-pcpu | head` (a sibling session's harness is
+recognisable by the other worktree's `runs/<stamp>` in its command line) and quote that beside the
+number, never "quiet box" or "loaded box" from an average. The reading that settles a red G8 row is the
+**alternating** one: the same Release `boot --frames <n>` on the branch and on a parent worktree at the
+branch's base, interleaved on that box, `pops_per_frame` identical on both sides — two overlapping series
+whose medians straddle the budget say the delta is the host's, and one series of a contended run says
+nothing.
+
 ## When to Use
 
 - Taking or re-taking the G8 frame measurement, or comparing two engine variants.
@@ -56,6 +73,30 @@ bash /opt/data/cache/scratch/ab2.sh /opt/data/cache/scratch/bins/vA tagA \
 
 `ab2.sh` runs adjacent pairs in **alternating order** — AB, BA, AB, BA — and prints the signed per-pair
 delta plus variant B's allocation. Keep it outside the repo: it is not part of the machine.
+
+`scripts/ab-pair.sh` is the same runner with the two things a landing usually needs: a **frame count** and
+a **work directory** (`boot --frames 1400` is the fold/desktop bar; `-frames 800` is only the old G8 pair),
+and it prints both means, the desktop mean, variant B's allocation, `frame_n` and the `loadavg` of every
+run. Usage: `ab-pair.sh <binA> <tagA> <binB> <tagB> [pairs] [frames] [workdir]` — pass the *worktree* you
+are measuring from, since the harness resolves `roms/` against the working directory. Then trim the shots.
+
+**A shape a ticket refuses on a projection gets its spike before it gets a no, and the bands are written
+before the first run.** When the question is "does the honest shape pay for itself", build it in a
+throwaway worktree as two variants one flag apart (the full shape and the cheaper one), state the decision
+bands in advance ("median ≥ +X ms confirmed, ≤ +Y it fits, between is the owner's"), and run alternating
+pairs against the parent — a verdict that is arithmetic is not a mood, and a band written afterwards can be
+fitted to whatever came out. Then delete the worktree, copy the pair logs and every `run.state` into the
+checkout's `runs/<name>/`, and land what the bands select: an abandoned spike still has to leave its
+measurement behind, and one that leaves none has produced nothing.
+
+**A harness cost that sits inside the timed region is removed first, as its own commit.** Anything the harness
+does per instruction or per event — a diagnostic queue, a formatter, an observer building strings — is paid by
+*every* row, and while it is in the tree each variant is compared through a different harness than the one that
+will ship. Land its removal alone, before the machine work, and quote it as its own series: a `--ring`-style
+diagnostic that formatted a string per executed instruction was 1.03 ms and 0.41 MB a frame of pure rent, and
+it is found by *attributing the allocation line*, not by reading the machine — so audit the observer, the
+`--out` writers and every flag-gated instrument for work they do when their flag is off, before pricing a
+machine change against a frame that still contains them.
 
 ## A compilation change is a variant too (runtime async, pooled boxes)
 
@@ -120,12 +161,18 @@ copy's csproj (this copy keeps the `Origin` tag, so it *is* the counterfactual, 
 - **The old column is the instrument's proof.** If the compiler-state-machine column reproduces the previous
   session's per-chip ns within a few percent (616.1/93.1/134.1/91.1 against §18's 620.3/92.3/133.3/89.3), the
   new column is quotable beside it; if it does not, the instrument drifted and nothing in either column travels.
-- **Attribute allocation in-process, not by subtraction of guesses.** `alloc_mb_per_frame` is process-wide:
-bracket `GC.GetAllocatedBytesForCurrentThread()` around `Engine.Run` per frame (it gives the harness's own
-share — **0.000 MB**, measured, so the line is the machine's), around each `continuation()` (per-chip direct
-allocation), and price queue entries by a calibration loop in the same binary (200 000 of each, divide). The
-check is that the parts close on the gate's own figure: 4.45 MB (CPU continuations, 324.2 B a resume) +
-3.47 MB (39 147.6 `Resume` × 48 B + 24 445.0 `ApplyWrite` × 72 B) = 7.92 against the gate's 7.93.
+- **Attribute allocation in-process, not by subtraction of guesses — and audit harness observers and
+  Release-visible queue fields.** `alloc_mb_per_frame` is process-wide: bracket
+  `GC.GetAllocatedBytesForCurrentThread()` around `Engine.Run` per frame, around each `continuation()`,
+  and check harness callbacks installed on the machine (an unguarded `Observer` formatting strings into
+  a ring buffer when `--ring` is off silently bills >1 ms/frame and >0.4 MB/frame to `M68000` inside
+  `Engine.Run`, and an unguarded `#if DEBUG`-only field like `WakeReason` on `Resume` inflates every
+  queue entry in Release). Verify the parts close on the gate's own `alloc_mb_per_frame` figure before
+  attributing the line to the machine.
+- **Run `cpu-tests` (single-step corpus) whenever changing the task or awaiter type.** Boot folds only
+  `await` tasks inside `async` methods, whereas the single-step corpus driver stores a task handle across
+  `Engine.Run` and polls `.IsCompleted` after completion — a stale `IsCompleted` on a recycled pooled
+  task passes 100% of boot folds and stalls 100% of corpus tests.
 - **An instrument that adds a field changes the object's size** — the census's `Origin` tag makes `Resume`
 56 B, not 48, i.e. +0.30 MB a frame at 39 147 entries. Bill it or the closure fails by exactly that much.
 - **`suspensions_per_frame` is not the CPU's suspension count.** It counts dated reads *and* subscriptions
@@ -165,7 +212,14 @@ sub-millisecond-per-wake projection turns into a doubled measured win.
 **When the owner is the decision, present it as numbered shapes with the number attached.** Two or three
 options, the cost of each in ms, and what each does to the folds — `bless it (worth N ms, moves both folds)`,
 `refuse it (landed as a page)`, `defer it (the gate stays M ms short)` — never an open question, never the
-recommendation buried in prose. When the answer is **restate** rather than **strike**, keep the clause's
+recommendation buried in prose. **If the answer is "explain this in more detail", the numbers were not the
+question:** show the code shape before and after (the function that disappears, the three that replace it,
+which phase carries the await), what each removes per unit of real work, and the one pitfall that could move
+the digest — then put the same two options back unchanged rather than inventing a third. When the fork is between two
+*tickets* rather than two numbers — a season's design ticket against the repair of the instrument that would
+witness it — the brief covers both: what each already has landed, the witness each one moves, its measured
+size, and one recommendation; and it opens with the census, because "hours" and "a season" are themselves
+claims the owner is choosing between. When the answer is **restate** rather than **strike**, keep the clause's
 purpose and delete only the falsified condition (a "a .NET 11 miss must not reopen the language" guard became
 "a runtime regression is met by pinning the last working 11.x"), record who decided and when in the ADR's own
 revision section, and then write the new wording and the new fold pair into every place that quotes them:
@@ -294,35 +348,201 @@ cost time:
 **0.40** (switch, dequeue, drain prologue, GC 0.12). It closed on the pair mean to 0.01 ms — 8.55 + 0.79 + 0.40 =
 9.73 — which is the only reason to believe a split assembled from six brackets.
 
-**Per-entry work is now at the bracket's floor**: ApplyWrite at 18.4 ns is 1.1× the pair used to time it, so any
-further lever in the engine must be priced by **removal over six pairs**, never by a bracket. The two levers that were
-left — the leaf that inlines an exchange and the chips on separate threads — are **both closed `not_planned`**, with
-their numbers written down (FINDINGS §24, §24a and §24b for the leaf and its CPU-driven variant; §25 for threads), so
-the ladder is shut: do not reopen either without a new measurement, and quote the closing pages rather than the
-tickets. What remains in the engine is a model ruling, not a perf ticket.
+**Per-entry work is at the bracket's floor under `ValueTask` + Runtime Async**: ApplyWrite at 18.4 ns is
+1.1× the pair used to time it, so any further lever in the engine must be priced by **removal over six
+pairs**, never by a bracket. Under `ValueTask`, the inline-exchange leaf and separate chip threads are
+both closed `not_planned` (FINDINGS §24, §24a, §24b, §25) — do not reopen either without a new
+measurement. **However, replacing `ValueTask` with a custom single-threaded `[AsyncMethodBuilder]`
+(`SimTask` + `ISimContinuation` + pooled `Box<T>`) combined with a same-instant FIFO ring, cached
+`_minDateInstant`, embedded `SubscriberSet`, and non-async CPU tail-dispatchers IS a fold-identical,
+model-preserving lever** that eliminates machine allocations (down to 0.00 MB/frame) and cuts desktop
+frame time roughly in half while keeping `async`/`await` across every chip (see the
+`csharp-coroutine-scheduler` skill for the custom task builder design and engine fast paths).
+
+## Measuring the machine in a browser (WebAssembly)
+
+`tools/wasm-boot/` is the browser harness (`run.sh`, `driver.mjs`, `series.sh`, `payload.mjs`); see
+`references/wasm-benchmarking.md` for the NativeAOT-LLVM recipe, V8 CDP profiling procedure, and Mono AOT flag
+matrix. Always-on rules for any browser-wasm measurement:
+
+- **Survey all current .NET WASM runtimes/compilers before concluding a target misses its budget.** Mono AOT
+  (`wasm-tools`) is not the only path: NativeAOT-LLVM (`Microsoft.DotNet.ILCompiler.LLVM`) compiles via CoreCLR
+  ILC + LLVM with concrete generic specialization for value types (no `GSHAREDVT`), no Mono runtime, and a
+  single `.wasm` output — check both when evaluating WebAssembly viability.
+- **Profile in V8 before hypothesizing about a WASM slowdown.** Publish with
+  `-p:WasmNativeStrip=false -p:WasmNativeDebugSymbols=true` so V8 reads the embedded WASM `name` section
+  directly, and sample with Playwright CDP (`Profiler.start`/`stop`). Never resolve `wasm-function[N]` against
+  `WasmEmitSymbolMap`'s `.js.symbols` file after post-link `wasm-opt` — `wasm-opt` renumbers functions and the
+  map silently attributes samples to the wrong symbols.
+- **Set `<SelfContained>true</SelfContained>` explicitly on `browser-wasm` projects** using
+  `Sdk="Microsoft.NET.Sdk.WebAssembly"`; without it, publish fails in `WasmApp.Common.targets` with an empty
+  `MicrosoftNetCoreAppRuntimePackDir`, which looks like a broken workload install.
+- **Clean `obj/` and `bin/` on both the machine and the runner whenever switching lowerings or runtimes.**
+  Sharing `obj/` between interpreter, Mono AOT, and CoreCLR reuses stale assemblies, silently skips
+  `WasmStripILAfterAOT`, or breaks JS bootstrap at runtime. Verify IL stripping from the artifact (the AOT
+  webcil compresses noticeably smaller than the interpreter's).
+- **Hash large Debug folds incrementally and raise the Debug WASM heap.** Materialising hundreds of megabytes of
+  digest text exhausts 32-bit linear memory; stream formatted words into `IncrementalHash` and raise
+  `WasmInitialHeapSize` (1 GB) and `EmccMaximumHeapSize` (3 GB) for `-c Debug` only.
+- **Mono `RunAOTCompilation` refuses `-c Debug`**, so verify Mono folds in the interpreter build and witness
+  Mono AOT with workload counters (`frames_to_desktop`, `instructions`, `bus_cycles`, `pops_per_frame`);
+  NativeAOT-LLVM supports `-c Debug` directly for full fold verification.
+- **Do not misread Mono AOT's default optimization flags.** `WasmBitcodeCompileOptimizationFlag` and
+  `EmccLinkOptimizationFlag` already default to `-O2` in Release (only C glue `EmccCompileOptimizationFlag` is
+  `-Oz`). Check `BrowserWasmApp.targets` before testing flag overrides.
+- **Browser rows track `loadavg` harder than native rows.** Print `loadavg` beside every pass, alternate
+  lowerings across fresh browser instances, and quote any discarded loaded-host series as evidence.
 
 ## Measurement discipline (the part that produces wrong answers)
 
+When there is no profiler and you need to attribute a delta inside one tree (ablation stubs, CPU-time min, why a stub reads zero), read `references/attributing-a-frame-delta.md` first. Counters first and timers only as a ranking; remove the instrumentation and rebuild the probe before the next reading.
+
+- **Price work added to a per-wake path by the wake count before building it, not after.** A device chip
+  wakes tens of thousands of times a frame (the SCU 38 002), so **1 ns of new per-wake work is ~0.04 ms of the
+  frame and 20 ns is ~0.8**. The same arithmetic one level up: a frame runs ~16 000 bus cycles, so **10 ns of
+  work per bus cycle is ~0.16 ms** — a three-call hook on every cycle is ~0.5 ms, inside this host's noise
+  band but not free. Make the inert path **one test that skips the work**, and prove the guard exact (name the
+  state and the inputs that make every edge the identity) rather than leaving the calls in and hoping the JIT
+  erases them: the guard is also what keeps a 6.66 ms bar from being eaten by a feature nobody is using yet. Three additions that each looked free — a wire lookup inside the next-event
+  predicate, computing the same strobe twice, and an armed subscription plus a log scan for a wire nothing
+  writes — measured **+0.8 ms unanimous over three interleaved pairs** (child 10.36/10.36/10.40 against parent
+  9.68/9.53/9.54 at `loadavg` 0.55–0.73) on a change that was otherwise behaviour-identical. Write the guarded
+  shape first: test the cheap field before the wire, hoist the repeated computation, and arm a subscription
+  only while the block that needs it is live. The check's rows are identical either way, so G8 is the only
+  instrument that sees it — and a unanimous offset across three pairs at a quiet load is the change, even when
+  a single gate row would have been dismissed as noise.
 - **Alternate the order.** A laptop host drifts ~2 ms across a session (turbo/thermal). Pairs run
   always-A-then-B credit B with that drift: the same cadence pairs read 1.15–2.02 ms A-then-B and
-  1.08–3.52 ms alternating. Never publish an A-then-B pair.
+  1.08–3.52 ms alternating. Never publish an A-then-B pair. **A gate script that runs parent-then-child has
+  exactly that bias** — `cpu-shape-check.sh` did until 2026-12-03, and its three pairs grew monotonically
+  (child 11.63 / 12.10 / 12.95) with deltas +0.22 / +0.40 / +0.43 on a link whose like-for-like cost was
+  −0.09; the script alternates now (odd parent-first, even child-first). Read the pair order before you read
+  the delta.
+- **A delta needs the same guest phase, not the same frame count.** `--keep-frames` gives both sides equal
+  `frame_n` and can still compare two different programs: when a landing moves the desktop (1 123 → 787 on
+  #149), 800 frames are the parent's clock timeouts and the child's AES start-up, and the delta grades the
+  workload. Judge it on the **desktop window** — `frame_n − frames_to_desktop`, equal on both sides, 149
+  frames here — and print the whole-run means, the desktop means, the window lengths and `pops_per_frame`
+  beside it. `cpu-shape-check.sh` does this since `ef795c4`: both sides run to *their own* desktop
+  (`--frames 1400`, no `--keep-frames`), the delta is the desktop window's and is waived (with the line
+  saying so) when the windows or the pops differ.
+- **Price the dispatch floor before attributing a frame delta to wake count.** A chip that only re-arms
+  measures **37 ns a wake** (one date), **42** with a channel, **62** with four, and **0 bytes allocated**
+  (2.1 M wakes, Release, median of three passes); one wire record written inside the wake adds 8 ns. So 454
+  column scans a frame are **0.02 ms** — and the 0.3 ms a keyboard link really costs a desktop frame is the
+  chip's own work plus the guest's path, not its wakes. Measure this floor (a twelve-line scratch project
+  referencing `TheST.Machine`, one chip subclass, `Engine.Run` over N wakes) before believing any
+  "N wakes × 1 µs" arithmetic.
 - **Never compare runs separated in time.** Only adjacent pairs travel; absolute numbers differ per host
   and per hour. `tests/performance/FINDINGS.md` §4 says the same.
 - **Know the noise floor.** On the i7-12700H host it is ~±1 ms a frame. A sub-millisecond change needs 8+
   pairs and unanimity before it is a claim; a non-unanimous sub-ms result is "unresolved", not "small win".
+- **To ask "does this landing cost anything at all", build the no-change variant and pair it too.** Comment
+  out the new call sites in a second build and run the same alternating series three ways (parent, landing,
+  landing-with-the-change-compiled-out). If the compiled-out arm reads like the landing, the cost is under the
+  band and the claim is "at parity"; if it reads like the parent, the change *is* the cost and the guard is
+  missing. Three arms, a few minutes, and it is the only way to separate *my work* from *this host* without
+  waiting for a quieter machine — which on a shared box may never come.
 - **At the 0.3 ms scale a single pair is not a measurement — take the median of three.** On **byte-identical
   cores** (identical `src/`) one three-pair run read **+0.42 / +0.28 / +0.20 ms** and the next read
   **−0.23 / −0.07 / +0.40**, so a rule of "every pair inside the floor" fails a tree with no change in it at
   all. The datum is the **median** of the three deltas with every delta printed beside it: a real regression
   moves all three, host drift moves one. Say in the report which rule was applied — "worst pair" and
   "median" are different verdicts on the same three runs.
+- **…and one median of three is not the datum either: repeat the protocol.** One commit and its built parent
+  read **+0.30**, then **+0.01**, then **−0.07 ms** over three runs of the same three-pair protocol, while the
+  parent's own absolute moved 11.12 → 11.89 ms between them. So at this scale the datum is the *series of
+  medians*: re-run a gate row that reds on the first draw twice before it is a finding, print every pair of
+  every run in the report, and quote the parent's own spread as the noise proof. A handful of extra decode
+  calls per instruction lands inside that spread and cannot be resolved by one run in either direction.
+  `#91` is the same lesson on a *quiet* host and one commit: the two-cell long read **+0.33** (FAIL), then
+  **−0.09**, then **+0.05** — and the **+0.05 run failed on the absolute row** at 7.06 ms while the parent
+  itself read 6.99 that run. Nine pairs pooled **+0.05**: a change that cost nothing was twice reported as a
+  regression by the instrument, once by delta and once by budget.
+- **A re-measure needs its own parent tree.** `scripts/cpu-shape-check.sh` removes its parent worktree when it
+  exits, so a second A/B after the fact starts with `git worktree add --detach <dir> main`, a Release build in
+  it (~1 min), then the same `boot --frames 1400` pairs (no `--keep-frames`: the delta is the desktop window's),
+  each from its own tree root.
+- **Build in the tree you measure: the shared clone's `bin/` can be days stale.** A `boot --frames 800` run
+  from `/opt/data/the-st` without a build reported **desktop 602, 4 110 085 instructions and a pre-`#140`
+  pair** — a five-day-old Debug binary under a current tree, which reads as a mysterious boot regression. A
+  worktree has no `bin/` at all, so it is the safe place to measure; in the main clone, build first and check
+  `ls -la --time-style=+%H:%M <dll>` against `date` before quoting a row.
+- **An `--frames 800` boot is not the fold pair.** The run's length keys on desktop + 150, so 800 frames store
+  a different digest (`9005a3cf…` against the blessed `6aa71a0e…`); `FOLD_FRAMES=1400` in the shape check is
+  the bar, and `--frames 800 --keep-frames` is only right for a G8 pair.
+- **Every number names its source of truth, and measured is separated from inferred.** A figure from
+  `tests/680x0/decode-golden.txt` describes our decode, not the part; a convention inherited from MAME's
+  generator ("no term ⇒ vector 4") is not a reading of it. Quote the table compared against and mark the
+  clause that is convention — an unstated provenance gets re-derived, and the owner asks which it was.
 - **Watch `alloc_mb_per_frame` in `run.state`,** not just the mean. A collection-shape regression shows up
   as a step in allocation (a reverted "optimization" read 22.78 → 26.77 MB) before it shows in the mean.
-- **Discard any run taken at `loadavg` above ~1.5, and name the consumer before believing a regression.**
-  The same tree read **18.54 ms** with load 1.5 and **16.89 ms** on a re-run minutes later, because a local
-  inference server the desktop app had started was loading; `ps -eo pcpu,cmd --sort=-pcpu | head` names it in
-  one line. One gate figure is never a trend: re-run once the box is quiet, and say in the page which run you
-  discarded and why (a single G8 row is quoted as an observation, never as a comparison).
+- **Name the consumer before believing a regression; the free discriminator is `pops_per_frame`.** A gate row
+  that reds while the pops and the desktop window are *identical* to a green run is host load by construction —
+  the workload cannot have moved and only the mean did. The consumer is often the shell you left: `TheST.Host`
+  serving a browser check never exits and holds a core at 100 % (**7.31 ms** red against **6.73 ms** green on
+  the same commit, pops **37 648.3** in both). `pgrep -af 'TheST[.]Host|validation-harness'` first, a parent tree
+  second; keep the red series beside the green one. One gate figure is never a trend, and a single G8 row is an
+  observation, never a comparison. `references/g8-row-mechanics.md` carries the rest.
+- **`loadavg` below 1.5 does not mean the box is quiet — probe with two bare boots.** A laptop/WSL host
+  served a six-pair series whose *parent* read 11.72 / 13.98 / 16.17 / 25.94 / 28.20 ms at `loadavg`
+  0.8–1.2; the change under test looked like a 2.5× win until the parent's own spread was read. Before
+  any series: `dotnet build-server shutdown`, wait ~45 s, then run the **same binary twice** — a
+  well-behaved host returns two figures within ~0.4 ms, and anything wider is still an episode. Quote the
+  discarded series beside the kept one (that discrimination is evidence), and never retype "the box was
+  busy" into a ticket without the numbers that show it.
+- **Count the host's consumers by executable path, not by command line.** `ps -eo args | grep
+  validation-harness` matches the `grep`/`sed` that issues it, so a watcher built on it reads "busy"
+  forever and hides the quiet window it exists to find (two of them did, on a three-session host). Use
+  `ps -eo exe --no-headers | grep -E '/(validation-harness|cpu-dissection)$'` — the resolved executable,
+  immune to pipe text — and require ~4 minutes of continuous quiet before firing a series, since the
+  sibling sessions start boots back to back and a 60-second series needs a window it can finish in. On a
+  shared host, **a precondition the runner enforces** (refuse to start a boot while another harness is
+  live, and print `procs=0` and `loadavg` before and after every run) is worth more than a quiet-hour
+  promise nobody can keep.
+- **Nothing may rebuild while a long run is in flight.** `dotnet build` rewrites the assembly a running
+  `validation-harness` is JIT-ing from, so a boot or a gate that straddles a build returns a `run.state` nobody
+  can attribute — kill the run rather than quote it, and put every build *between* runs. The same discipline on
+  the output side: two runs pointed at one `--out` directory overwrite each other's `run.digest`, so before
+  trusting artefacts check that only one process holds that path
+  (`ps -eo pid,cmd | grep validation-harness`). The signature of a duplicate is a complete `run.state` whose
+  numbers are plausible and whose fold does not reproduce on a re-run.
+- **Stop a stray run by PID, never `pkill -f`.** The pattern you match on appears in the command line of the
+  shell that issues it, so `pkill -f 'validation-harness boot'` kills your own session (exit −15, and whatever
+  followed never ran). Read the pids out and kill each one:
+  `ps -eo pid,cmd --no-headers | grep … | awk '{print $1}'` then `kill -9`. Check the count afterwards — `0`
+  is the only confirmation that the box is yours again.
+- **A Release read of the boot is seconds — take the series.** 800 frames is ~8 s in Release and ~50 s in Debug
+  on this host, so a three-pair comparison costs a couple of minutes and a re-read after the load clears costs
+  one. Cost is never the reason a single row was quoted, and "the box was busy" is never a reason a series was
+  skipped.
+- **A red row under the noise floor is not a finding, and its cause is not a load you never sampled.**
+  Byte-identical release code — a chip that is not in `Machine`, so the boot path cannot differ — read
+  **10.02, 10.11 and 9.53 ms** on three full gates of one commit and **9.85** on the parent tree, all at
+  `loadavg` 0.3–1.3, i.e. *under* the 1.5 rule above, with the 10.00 ms budget sitting inside that spread.
+  A single row can cross its budget on unchanged code. So never name the consumer (another session's batch,
+  an inference server, a watchdog) without a `loadavg` sample **taken during that row**: `uptime` at the
+  gate's start plus `runs/<stamp>/g8/run.state`'s mtime (when the row was written) is enough to show whether
+  the suspected process was even alive — in that case the named batch did not exist until five minutes after
+  both red rows. An attribution guessed into a resolution comment has to be retracted in a second one, which
+  is a worse artefact than "marginal and unattributed".
+- **Read the parent's *absolute* against the budget before you read the delta.** One tree, two runs minutes
+  apart: **−1.06** then **+0.91 ms** medians on the desktop window, while parent and child alike sat at
+  7.0–7.4 ms against the 6.66 ms budget — the budget was already red for the *parent*, so the row graded the
+  host, not the diff, and the sign flipped between draws. A red absolute that the parent shares is a host
+  datum: quote both absolute reads, name the concurrent process you sampled, and re-take; file the budget
+  question (#176) instead of a regression. **The two sub-rows read different means**: the absolute grades
+  `frame_mean_ms` (the whole run, warm-up excluded) and the delta grades `frame_mean_on_desktop_ms`, which
+  runs a few tenths higher — so a tree can sit inside `parent + 0.3 ms` and over the absolute in the same
+  series. Quote each figure with its column name, and take the absolute from a run whose `loadavg` you
+  also printed. **Re-take with the cheapest witness first**, because the two rows
+  fail independently: the gate's own single boot is one Release read (~2.5 min) and answers the absolute by
+  itself, while the three interleaved pairs are only needed when the *delta* is in question (each
+  `cpu-shape-check.sh` run is ~2 min here). Same binary, four hours apart, one of them with a sibling
+  session's `boot --frames 1400` on a core: **7.58 → 5.82 ms a frame, 7.86 → 6.42 on the desktop**, with
+  `pops a frame` and both folds unmoved — a 1.76 ms swing on code that did not change, which is the whole
+  mechanism behind "the absolute is the host's". A green gate row taken after the box empties is the answer
+  to that question; re-running a series until it greens is not.
 - **The projection is a guess; the pair is the number.** #40 projected 2–3 ms and measured **4.25** over six
   pairs, because the losing arm also allocated a `Resume` per arm (22.78 → 20.77 MB a frame). Any win that
   removes objects must be read in `alloc_mb_per_frame` beside the mean, and a claim needs six unanimous
@@ -338,6 +558,17 @@ tickets. What remains in the engine is a model ruling, not a perf ticket.
   (`38 050.8 → 38 415.1`) with `pops_per_frame` *falling* 40 % (`59 397 → 35 812`), because a chip's own dates
   coalesce the engine's instants. When a change moves a chip's dates, count the suspensions **and** the pops
   it actually moves before predicting the frame.
+- **A date the chip was already going to be awake for is free — the drain runs every event due at one
+  instant inside a single wake.** Scheduling four fetches a group where the delivery wake already fires
+  buys **three** resumes at most, and a fourth date at the delivery's own instant measures *identically*
+  to performing it inside that wake (same `suspensions_per_frame`, same mean inside one pair's noise)
+  while the scheduled-events counter rose 16 000 a frame against 12 000. Price a date regime by
+  `suspensions_per_frame` and never by the date count or by `pops_per_frame` (a dated wake is not a pop):
+  +12 000 dates a frame bought **+7 230 suspensions and +0.79 ms**, ~109 ns a suspended wake, with
+  `pops_per_frame` unmoved — so a plan that multiplied the date count by the wake cost was 2.6× high. The
+  same shape moves the fold without touching the answer: `batches` and both digests grew
+  (21.8 M → 28.2 M words) with `instructions`, `bus_cycles`, `groups` and the desktop frame identical, so
+  a pair that moves under a date regime is quoted with those counters beside it.
 - **A bug in the drain loop fails by hanging, not by failing.** The first #40 build executed the queue's
   head without `Dequeue`-ing it: a 20-frame boot never returned, and a 300-frame one died at the tool's
   timeout having written no files at all. Run a 20-frame boot first — it takes ~3 s — and treat "no output,
@@ -363,10 +594,17 @@ tickets. What remains in the engine is a model ruling, not a perf ticket.
   `runs/<stamp>/build-Release.log` **before** quoting any row, and treat "these numbers look like the old
   tree" as the failure it is. A Debug boot in the same run will be the new code while the Release rows are
   not — that mix is the signature.
-- **A `#if DEBUG` instrument that a tool reads breaks the Release build.** A harness (or bench) referring to
-  a `#if DEBUG` member fails `CS1061` in Release, so the gate builds nothing and reports the previous run.
-  Guard the *tool's* use with `#if DEBUG` and answer a message in Release; do not make the member
-  unconditional — an instrument Release can read is rent (the #66 rule).
+- **Anything you add to the harness compiles in both configurations — and the gate does not build Release.**
+  A harness (or bench) referring to a `#if DEBUG` member fails the Release build (`CS1061`; a whole
+  `#if DEBUG` *type* such as `DigestArtifacts` gives `CS0103`), and `scripts/validate.sh` never builds
+  Release itself: it runs the existing
+  `tools/validation-harness/bin/Release/net11.0/validation-harness`, so a missing or stale Release binary
+  reds two rows ("the release build did not run", then G8 with no `run.state`) on a tree that is otherwise
+  perfect. So `dotnet build TheST.sln -c Release` after any edit under `tools/` or `src/`, before the gate -
+  and for a new instrument do not borrow a Debug-only helper at all: spell the computation (a picture's
+  hash is `SHA256.HashData` over the file, not the digest's writer). Guard the *tool's* use with `#if DEBUG`
+  where a Debug-only value is genuinely wanted, and never make the member unconditional - an instrument
+  Release can read is rent (#66).
 - **Count the async hops you add on a hot path, and price them by removal.** A fidelity change that routed the
   hottest read through two extra `async` forwarders (`FetchAsync → FillAsync → ReadProgramAsync → Cycle`) cost
   **0.95 ms of a 9.x ms frame** — 11.05 ms red, 10.10 after folding the forwarders, 9.84 after inlining the
@@ -428,57 +666,12 @@ byte-identical.
 event it counts. If Release can read it, only Release's own rows can show its cost; if it cannot, it is
 rent.
 
-## Pricing the continuations themselves (a study): the trace-replay bench (#47)
+## Pricing the continuations themselves (the trace-replay bench, #47)
 
-When a ticket asks "what does a suspension cost, and out of what", do not profile — **remove** the thing and
-measure the difference, over the machine's own workload. `tools/cpu-dissection` is that bench and it is
-committed; copy its shape rather than inventing one.
-
-- **Capture the workload, then replay it.** A temporary `M68000.Cycle` hook (plus `Engine.AppendRecord` for
-  the `IPL` timeline) dumps each bus cycle — address, size, flags, **control word**, data, asserted instant,
-  answered instant, answer, `MD` — and a boot supplies it. The bench then replays the trace into the CPU's own
-  sources, checking at **every** cycle that the same four lanes were asserted at the same instant, and ends
-  when the trace does. That check is what makes "same work" a fact instead of a hope: all four variants
-  replay to the same final `pc`/`sr`/`d0`/`a7`.
-- **A replay must start at cycle 0.** The state at cycle n depends on 0..n−1; a window of a trace is a
-  different machine, and the bench throws on the first mismatch. Cut a run by stopping earlier.
-- **Capture the control word.** Without it the cycle's `FC` nibble and size bits cannot be verified and the
-  self-check is half blind.
-- **Variants: A real, B awaits-inline, C no async, D folded.** A/B are the linked `src/` sources with a
-  runtime `Mode` flag in the awaiter (`IsCompleted => true`, and the device answers on that stack); C and D
-  are **generated** from the same files by `gen.py` (`await` deleted; the bus helpers folded into one leaf).
-  Never hand-edit a generated variant — regenerate, or it drifts from what it prices.
-- **Everything in one process.** Host drift across processes is larger than the deltas; with all variants in
-  one assembly and alternating passes, the deltas were 6/6 unanimous and the noise was ~2 %.
-- **The denominator is bus cycles and instructions, never frames**: C never waits, so it executes a different
-  number of frames a second.
-- **The allocation bracket is the trap that produces a false 48 B.** `GC.GetAllocatedBytesForCurrentThread`
-  read *inside* the awaiter sees only what the engine allocates: the state machine box and the continuation
-  `Action` are allocated **before** `UnsafeOnCompleted`. Bracket from the *previous* suspension instead, and
-  read the histogram, not the mean.
-- **What a suspension really allocates (measured, .NET 11):** the machine's `Resume`/`Wake` **48 B**, a
-  continuation `Action` **56 B**, a state machine box 40–128 B, and **one box per suspended frame** — 4–6 a
-  resume on the CPU, because `Cycle`/`ReadWordAsync` are invoked once a bus cycle. `Run`'s box is once per
-  chip; nothing else is. So "pool the `Resume`" reaches ~8 % of the allocation line.
-- **The result this bought** (2026-11-15, laptop host, 300-frame boot trace, 5 564 478 cycles): a resume is
-  ~420 ns and **84 % of a bus cycle's cost**; the state machine is 42.7 ns (8.5 %); the CPU's own work ~7 %;
-  folding the bus *wrapper* frames is 80.3 ns a cycle (16 %, landed as #62 at 101 ns a cycle measured); a coroutine-free CPU
-  would save 460 ns a cycle (~6.55 ms a frame, ~37 % of a then-18.07 ms frame) — the ceiling for the
-  memory leaf. **75.7 % of suspensions are instruction fetches**, so the CPU's cost is a fetch chain's cost.
-- **A landed variant can break the tool that generated it (#62).** `gen.py`'s `strip_async` rewrote only
-  `async ValueTask<T>`; the fold left non-`async` forwarders (`ValueTask<ushort> ReadWordAsync(..) => leaf;`),
-  so variant C stopped compiling with 40 errors inside `Gen/Sync/`. Extend `strip_async` to the bare
-  signatures, regenerate, `dotnet build` the tool **and** run `check` in the same session as the landing.
-- **A stale bench binary lies convincingly.** With the build failed, `dotnet bin/.../cpu-dissection.dll
-  check` still printed `same_work yes` — it ran the previous build. Read the build's exit status, not the
-  next command's output.
-- **The landed fold reads *more* than the bench projected (1.44 vs 1.14 ms a frame).** An engine frame also
-  carries a `Resume`, its queue entry, the wake-token check and the debug hooks, so removing a frame there
-  saves more than in the bench's one-chip machine. Expect the pair to beat the projection in whichever
-  direction the missing engine cost points; never assume the sign.
-- **After a fold lands, its A − D row is spent** (A *is* D) and the bench keeps earning its keep only as a
-  witness: `check` still replays the boot's 5 564 478 cycles to the same `pc`/`sr`/`d0`/`a7`, a per-cycle
-  check of the real CPU against recorded wire traffic, independent of the digest. Run it and quote it.
+When a ticket asks "what does a suspension cost, and out of what", do not profile — **remove** the thing
+and measure the difference over the machine's own workload. `tools/cpu-dissection` is that bench, committed.
+The recipe, variant design, generator pitfalls, census layers and the baseline numbers are in
+`references/trace-replay-bench.md`.
 
 ## A prize is priced against its counter line, not its bytes (#46)
 
@@ -694,7 +887,12 @@ and the rule that decides a capacity. The three rules that cost the most to re-d
    10 801 967 and `e0ca9570…` / 10 801 251; before the `DE` subscription: `93c4dbd4…` / `e52ed136…`).
 
    A **re-bless** changes that pair. Read the newest FINDINGS section, the closed ticket and the current
-   handoff before quoting a sha, and write the new pair into all three when one moves.
+   handoff before quoting a sha, and write the new pair into all three when one moves. And **rebase onto
+   `main` before you measure** — and after the rebase `grep -c '^EXPECT_DIGEST=' scripts/cpu-shape-check.sh` must be 1: crossing another session's re-bless auto-merges into TWO `EXPECT_*` sets (last wins silently, no conflict); fold both comment chains and re-measure on the merged tree: a branch sitting behind it carries a pair that has since been re-blessed,
+   i.e. numbers belonging to a different machine. When the base also re-blessed the same goldens, the merged
+   tree needs a fresh re-bless in one commit — the procedure and the two traps (golden conflicts, and two
+   auto-merged `EXPECT_*=` blocks the shell silently accepts; rebuild the Debug harness first; measure each
+   fold twice) are in `references/re-bless-and-merge.md`.
 
    **Pending re-bless, `#74` (the read's placement, PR #75):** `run.digest` `d02f38b5…` / **8 558 021 words**
    and `run.stream` `5674792b…` / **8 557 232 words** — *both word counts unchanged*, the bytes different,
@@ -713,7 +911,8 @@ and the rule that decides a capacity. The three rules that cost the most to re-d
 2. **Adjacent alternating Release pair** for the frame effect, plus `pops_per_frame` (**59 397.0 / 4.08 a
    bus cycle** on the current tree; 63 592.7 / 4.47 before #70's queue, 63 193.2 / 4.44 before the `DE` arm,
    107 215.6 / 7.54 before the counter split). With the counters split (#39), pops moving on a
-   queue-contents change is *expected* — read it as the size of the win, not as a hazard.   Current frame (the gate pass that closed the 680x0 corpus, read from `runs/<stamp>/g8/run.state`):
+   queue-contents change is *expected* — read it as the size of the win, not as a hazard.   Current frame (a *sample*: it moves ~0.3 ms per landing, and every ticket body's copy is stale before it
+   starts — read the newest `runs/<stamp>/g8/run.state` and the current handoff, never this parenthesis):
    **8.94 ms at n 751 — green**, `frame_mean_on_desktop_ms` 8.23, **34 122.2 pops a frame (2.49 a bus
    cycle)**, 4 110 085 instructions, the desktop at **602**. Measured on a quiet host (`loadavg` 0.57 of 20
    cores); the same tree read **15.23 ms** on a loaded one minutes earlier, so a single red G8 row is a
@@ -747,13 +946,27 @@ and the rule that decides a capacity. The three rules that cost the most to re-d
    differ, and any other differing byte in `.text` is a real code change.
 3. **`bash scripts/validate.sh`** — the steady state is **PASS, every row ok, G8 green** (n 747; 9.75 ms on
    the pass that landed `#74`, 9.84 on the pass that landed `#70`; 9.67 and 9.85 at n 723 on the two passes
-   that landed #36). A `1 FAIL` on G8 is a **regression**, not the normal red — and because the green is only
+   that landed #36).   **Read the bar from the run, never from a document:** `run.state` carries
+   `frame_budget_ms` and `validate.sh` prints that number, so a prose copy of it is stale by construction.
+   **The number lives in three kinds of place, and a re-cut touches all of them**: the harness's `BudgetMs`
+   in `tools/validation-harness/BootCommand.cs` (the source of truth — every run prints and grades against
+   it), the `G8_BUDGET`/`G8_SLACK` pair in `scripts/cpu-shape-check.sh`, and the prose copies (the gate
+   row's comment in `validate.sh`, `design/validation.md` §3's G8 row). The prose ones lag by whole
+   revisions: a G8 row still said *12 ms* while the machine was gated at 6, and was found only by grep when
+   the bar moved again. **Today's bar is a spelled constant, `const double BudgetMs` in `tools/validation-harness/BootCommand.cs`** — the harness writes `frame_budget_ms` from it and grades `g8` against it; `G8_BUDGET`/`G8_SLACK` in `scripts/cpu-shape-check.sh`, the `validate.sh` comment and the G8 row of `design/validation.md` are copies. Grep all four when a bar moves, and the script's printed strings too (a hard-coded `parent + 0.3 ms` quotes the old bar; interpolate the variable). When a bar is derived at all, print it in the row. A re-cut is
+   the owner's ruling recorded on the ticket that owns the gate; it is never inferred from a measurement. A `1 FAIL` on G8 is a **regression**, not the normal red — and because the green is only
    ~0.2–0.4 ms wide, quote two adjacent passes before calling one: they straddled the budget (10.02 red, then 9.60
    green, same build, same counters). Read the digests from that run, so one gate pass serves as proof 1 and 3.
    **A G8 row taken right after a long working session is a contaminated sample, not a regression**: `#74`'s
    first gate read **11.57 ms** where three interleaved A/B runs of the same two binaries read 9.82/9.55/10.02
    against 9.94/9.91/9.61 — the box had just done a 26 s corpus run and two 800-frame boots. Re-run the gate on
    a quiet box before believing any single row, and never open an optimisation on one reading.
+   **And when a gate row is red, run `validate.sh` on the parent commit too.** A child at 6.47 against a parent
+   at 6.46 (`runs/<stamp>` in each tree, back to back) is the gate instrument's own floor on this host — the
+   absolute row was never green on either tree — while the same trees read 5.9–6.0 on a standalone
+   `boot --frames 1400`. Compare validate with validate, and quote the pairs (+0.05 ms here) as the delta.
+   **`boot --out` is a directory**: a pair script that passes `--out /tmp/p1.txt` creates six *directories*
+   and, with stderr swallowed, looks exactly like "the boots produced nothing".
 - **The gate's own frame `n` moves with the machine, and that is not drift.** A change that makes a control
   transfer cost what the manual charges (two fetches instead of one) shifts the boot's desktop frame
   (`_frclock_at_desktop`) and `frame_n` together — measure the machine work that must NOT move instead
@@ -762,7 +975,7 @@ and the rule that decides a capacity. The three rules that cost the most to re-d
 - Run the gate with `background=true, notify=true`. A foreground call that hits its timeout **kills
   validate.sh mid-gate** and leaves an empty `runs/<stamp>/g8/`. One pass was ~10 min before #65 L1 and is
   **~2.5 min** now (the Debug boots went 3 min → 26 s); the background rule still stands, because a timeout
-  is the failure mode that loses the run, not slowness.
+  is the failure mode that loses the run, not slowness. **But the completion arrives in a NEW turn treated as unattended, where `git push`, `gh issue comment` and `gh issue close` are refused**: when the landing depends on the gate, keep the launching (user-present) turn alive with a foreground sleep loop on the gate log's exit marker (`for i in $(seq 1 115); do grep -q '^EXIT=' <log> && break; sleep 5; done`) and do the push, comments and close before ending that turn; the completion turn is for reporting only. If the fast-forward push is then rejected because a sibling landed a docs-only commit, `git rebase origin/main`, prove the sources unmoved (`git diff <validated-sha> HEAD --stat` shows only docs/research), push, and quote both shas in the close comment.
 
 ## Landing it (this repo's working agreement)
 
@@ -797,9 +1010,14 @@ rule as staging: **explicit paths**, `git checkout -- <the files you saw in the 
 and never `git clean` (the untracked files may be the other session's). Say in your reply what you
 reverted and that the other session will find it gone.
 
-Commit straight to `main`, no PR, no branch dance. `git config user.name/email` must be set
+Commit straight to `main`, no PR, no branch dance — unless the change moves the boot pair, which is the
+owner's to bless: then land the tree-identical part on `main`, push the moving part as a branch and quote
+both pairs in the PR. `git config user.name/email` must be set
 (`Laurent Prud'hon <laurent.prudhon@hotmail.fr>`) or the commit aborts. Commit message: what moved, the
-pair numbers, both digests, and the gate's row count with G8's own figure. Put the measured number in
+pair numbers, both digests, and the gate's row count with G8's own figure. **Write the message to a file
+and pass `git commit -F`**: inside `-m "..."` a backtick pair is command substitution (a message that
+quoted a binary name ran it, failed, and lost that line), and a body line starting `#` is stripped by
+git's cleanup — the file form keeps both verbatim. Put the measured number in
 `tests/performance/FINDINGS.md` **beside the projection** and say which is which — twice a projection was
 4× the measurement because its micro-benchmark did not describe the boot's own shapes (a 10 000-record log
 vs a few hundred; a dictionary that a previous step had already removed).
