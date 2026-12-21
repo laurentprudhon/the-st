@@ -1,15 +1,15 @@
-# The missing-tooling register (measured in S1, `#477`; extended in S3 and S4)
+# The missing-tooling register (measured in S1, `#477`; extended in S3, S4 and S5)
 
-State on `179ffb67` (the S3 landing; S1's `0d98cd1e` and S2's `dfe5d75a` rows unchanged); update the
-state cell when a ticket lands.
+State on `b169eac5` (the S5 code landing; S1's `0d98cd1e`, S2's `dfe5d75a`, S3's `0a04619e` and
+S4's `179ffb67` rows unchanged unless marked landed); update the state cell when a ticket lands.
 
 | tool | state today | what it blocks | ticket / route |
 |---|---|---|---|
-| FAT12 **volume writer** | missing — `Volume` (`src/TheST.Emulator/Analysis/Volume.cs`) is read-only: `Open(LoadedImage)` / `Open(byte[], ImageInfo)`, `Report`, `Files`, `Find`, `ReadFile`, `ExtractTo`; `WalkChain` walks only | putting a rebuilt file's bytes back on its cluster chain | **#478** (S5) |
-| **`.st` raw encoder** | missing — `MsaWriter.Encode` and `StxWriter.Encode` exist; `StReader` has no writer | writing a rebuilt `.st` container | **#478** (S5) |
-| **`rebuild` verb** | missing — `analysis-cli` verbs: `survey files extract prg disasm cfg decompile compile assets keys run session library probe trace-diff`; none takes a project + original image, replaces the files and re-encodes | the S5 round trip: rebuilt PRG bytes equal original files, rebuilt image sha256 equals `05a43357…f580` | **#478** (S5) |
+| FAT12 **volume writer** | **landed S5** — `VolumeWriter.ReplaceFile` (`src/TheST.Emulator/Analysis/VolumeWriter.cs`): a same-size replace in place on the file's own chain, chain order, the rest of the volume byte-for-byte; `Volume` carries `LogicalImage`/`ClusterBytes`/`ClusterOffset` | putting a rebuilt file's bytes back on its cluster chain | #478 (closed) |
+| **`.st` raw encoder** | **landed S5** — `StWriter.Encode`/`Write` (`src/TheST.Emulator/Media/StWriter.cs`), `StReader`'s inverse; length validated against `DiskImageLoader.LookupSize` | writing a rebuilt `.st` container | #478 (closed) |
+| **`rebuild` verb** | **landed S5** — `analysis-cli rebuild <project> --image <image.st> [--write <out.st>] [--path <volume path>]` (`Analysis/Rebuild.cs`, `Cli.RebuildVerb`); maps by the project's `project.json` source name or `--path`, reports `image.rebuiltSha256` beside `image.originalSha256` and `equal` | the S5 round trip: rebuilt PRG bytes equal original files, rebuilt image sha256 equals `05a43357…f580` | #478 (closed) |
 | **`depack` verb + `check-depack`** | format written (`formats.md` §1) and re-implemented outside the repo (`/opt/data/the-st-analysis/rick-dangerous/work/depack-rick.py`, file-only, proved against RAM); no in-tree decoder, CLI verb or harness check | re-unpacking a packed title from the tree alone; a literal-fixture witness for the format | **#479** (S1 residue) |
-| **`check-rebuild` row** in the harness and `validate.sh` | missing | a graded witness for the rebuild | **#478** |
+| **`check-rebuild` row** in the harness and `validate.sh` | **landed S5** — `tools/validation-harness/CheckRebuild.cs`, `Program.cs` case, `validate.sh` row after `input-map`; 39 `  ok  ` rows | a graded witness for the rebuild | #478 (closed) |
 | **8-px row-interleaved tile layout** (`assets tile`/`screen` have `word-interleaved` — width % 16 — and `contiguous-planes` only) | missing; the title's `font_8x8` (256 × 32 B `0xCC0A`) and `tiles_level_a/b` (256 × 32 B `0xEC0A`/`0x10C0A`) are 8 rows × 4 plane bytes; S3's decode is scratch-verified only, raw slices in `work/body-project/assets/raw/` | PNG round trip of the font and both tilesets | **#485** (S3) |
 | **unmasked 4-plane longword sprites** (`assets sprite` is five-field masked 16-px groups) | missing; the title's 256 entity frames (`0x1DBDA..0x32BDA`, 336 B each = 32 px × 21 rows × 16 B/row of four big-endian plane longs, no mask field) are a raw slice | PNG round trip + sprite-set decode of the frames | **#486** (S3) |
 | **PSG tracker decode + real SNDH player** (`assets sndh` only wraps an unmodified driver into the container) | missing; the sound engine+data `0x367FC..0x38782` (8 070 B) wraps and round-trips (`identical: true`) but the timer vector install is absolute (`0x36C0E` in `$134`), `sound_play` takes a channel-table index + replay flag, and the tempo is MFP Timer A; tables documented in `formats.md` §5.5 | a playable SNDH and a decoded song compared with the PSG capture | **#487** (S3) |
@@ -36,7 +36,10 @@ state cell when a ticket lands.
   (`init --prg RICK.DAT --base 0x157d4`) compiles back to the file's bytes with the 99 178-byte
   payload as opaque data — so a rebuild witness for the files does not need a packer. Re-packing
   the unpacked image back to `RICK.DAT` would (the format is documented; a packer is not built).
-- Writing files back into the volume / writing a `.st`: nothing in the tree yet — see #478.
+- Rebuild the disk (S5): `analysis-cli rebuild work/rickdat-project --image 05a43357dff2f9ab.st
+  --write step1.st`, then `analysis-cli rebuild project --image step1.st --write step2.st` — each
+  envelope's `image.rebuiltSha256` equals the original's (`05a43357…f580`); `RUN.S` preserved.
+  Same-size replaces only, and the encoder writes `.st` (see `process.md` §4.4).
 
 ## Notes for the tickets
 

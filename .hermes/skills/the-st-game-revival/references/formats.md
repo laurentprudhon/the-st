@@ -304,3 +304,40 @@ reading PCs are the CPU's **prefetch address at the read boundary**, not the ins
 - **Measured limits**: with no input the title sits at pc `e13ca2` (`_stop_until_interrupt`) and the
   body never starts; `boot --floppy --type` reports `type_frame=never`/`type_bytes=0`; the in-tree
   injection instrument is **#490**.
+
+## 6. The rebuild's shapes (S5, measured on `c068f707` + the S5 code `b169eac5`)
+
+- **The FAT12 writer** (`VolumeWriter.ReplaceFile`, `src/TheST.Emulator/Analysis/VolumeWriter.cs`)
+  is a **same-size** in-place replace: the file's bytes are written on its own cluster chain
+  (`VolumeFile.Chain`) in chain order — a fragmented chain is written where the FAT says, not
+  where the platter lies — for exactly the directory entry's declared `Size` bytes. Left
+  byte-for-byte as the volume has them: the last partial cluster's tail (bytes past `Size`), the
+  boot sector, both FAT copies, the root and subdirectories, every other file's clusters. A size
+  change, a missing path and a directory path are refused by name; the plan (offsets and counts)
+  is validated before any byte moves, so a refusal leaves the image unmodified. The volume's
+  `LogicalImage` is the same backing array the reader was opened over; re-open the volume over it
+  to read the result back. `Volume.ClusterOffset(cluster)` is the reader's own offset formula
+  (public since S5): `(dataStartSector + (cluster - 2) * sectorsPerCluster) * bytesPerSector`.
+- **The `.st` encoder** (`StWriter.Encode(ReadOnlySpan<byte> logical)` / `Write(logical, path)`,
+  `src/TheST.Emulator/Media/StWriter.cs`) is `StReader`'s inverse: a `.st` has no header, no
+  geometry, no gaps — the logical sector dump verbatim (track-major, side-minor, 512-byte
+  sectors). It validates the length against the reader's own geometry table
+  (`DiskImageLoader.LookupSize`): 368 640 B = 80 × 1 × 9 × 512; 368 639 B is refused by name. The
+  boot sector is copied as data, never "fixed" (checksum `$6EB0` here).
+- **`analysis-cli rebuild <project> --image <image.st> [--write <out.st>] [--path <volume path>]`**
+  (`Analysis/Rebuild.cs`): compiles the project (`Compiler.Compile`), resolves its volume target(s)
+  — by default every entry whose 8.3 `Name` equals the project's source name from its
+  `project.json` (`prg.name` / `rom.name`, case-insensitive, any directory; `RICK.PRG` matches
+  `RICK.PRG` and `AUTO/RICK.PRG`), or exactly one entry from `--path` — replaces it, reads every
+  touched and untouched file back through a fresh volume, encodes with `StWriter` and reports the
+  rebuilt image's sha256 beside the original's. One JSON object, stable key order, no host paths;
+  `ok:true` when it ran, `equal` when the bytes and the image equal the originals; exit 1 on
+  `equal:false`; `ok:false` (exit 1) on a refusal before `--write` touches anything. `--write`
+  is the image destination; `--out` stays the CLI payload. Writes `.st` only and same-size only
+  (recorded limits; `.msa`/`.stx` encoding stays in `MsaWriter`/`StxWriter`).
+- **The witness** (owner's `05a43357…f580`): `rebuild work/rickdat-project --write step1.st`, then
+  `rebuild project --image step1.st --write step2.st` → both `equal:true`, the written `.st` is
+  368 640 B and sha256 `05a43357dff2f9ab5479733ca9ba17f1a2a753309d828c4de1f8ddb21550f580`; `RUN.S`
+  (463 B, `74e632a2…`) preserved at both steps. Rebuilt image `probe --frames 1400`: pc `e13ca2`,
+  12 410 921 instructions; `boot --floppy --frames 1300`: machine counters identical to the
+  original, `frames_to_desktop=never`, exit 2.

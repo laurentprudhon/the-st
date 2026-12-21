@@ -563,6 +563,18 @@ else
     bad "input-map — see $stampdir/check-input-map.log"
 fi
 
+# ---- the rebuild: FAT12 volume writer, .st encoder and the rebuild verb (#478) -----------------
+# Literal fixtures only: a 368 640-byte FAT12 .st at the owner image's geometry, a same-size replace
+# on a contiguous and on a fragmented chain (diff census, tail sentinel, untouched neighbours),
+# the named refusals, StWriter's length check and round trip, and analysis-cli rebuild replacing
+# both same-named entries with the image sha256 equal to the original's.
+step "rebuild — the FAT12 volume writer, the .st encoder and analysis-cli rebuild (#478)"
+if harness Debug check-rebuild | tee "$stampdir/check-rebuild.log"; then
+    ok "rebuild: $(grep -c '^  ok  ' "$stampdir/check-rebuild.log") assertions"
+else
+    bad "rebuild — see $stampdir/check-rebuild.log"
+fi
+
 # ---- the address select (#134) ---------------------------------------------------------------
 # The multiplexed address is one decode over four select terms (sheet 23's printed table) and ten
 # 4:1 muxes (sheet 25); the refresh cycle is CAS-less because the bank select drops it, not because

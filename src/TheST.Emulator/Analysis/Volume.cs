@@ -322,6 +322,19 @@ public sealed class Volume
     public VolumeReport Report { get; }
     public ImmutableArray<VolumeFile> Files { get; }
 
+    /// <summary>
+    /// The flat logical image the volume was opened over — the same array, never a copy: a writer
+    /// (<see cref="VolumeWriter"/>) mutates it in place and a re-open over it reads the result back.
+    /// </summary>
+    public byte[] LogicalImage => _logical;
+
+    /// <summary>Bytes per cluster (bytes per sector × sectors per cluster); 0 when the BPB was unusable.</summary>
+    public int ClusterBytes => _clusterBytes;
+
+    /// <summary>The byte offset of the cluster's first byte in <see cref="LogicalImage"/>.</summary>
+    public int ClusterOffset(int cluster) =>
+        (_dataStartSector + ((cluster - 2) * _sectorsPerCluster)) * _bytesPerSector;
+
     /// <summary>Open a volume over the loader's own description: no second container reader.</summary>
     public static Volume Open(LoadedImage loaded)
     {
@@ -720,9 +733,6 @@ public sealed class Volume
 
         return bytes;
     }
-
-    int ClusterOffset(int cluster) =>
-        (_dataStartSector + ((cluster - 2) * _sectorsPerCluster)) * _bytesPerSector;
 
     byte[] Slice(int offset, int length)
     {

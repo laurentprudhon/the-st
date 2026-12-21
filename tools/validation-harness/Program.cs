@@ -135,6 +135,9 @@ internal static class Program
             case "check-input-map":
                 return InputMapChecks.Run();
 
+            case "check-rebuild":
+                return RebuildChecks.Run();
+
             case "check-machine-api":
 #if DEBUG
                 return MachineApiChecks.Run();
@@ -667,6 +670,10 @@ internal static class Program
                                                  mode at $FF8260, `abc` in TOS's own ring, the
                                                  pointer's counts per mode, the two sockets, and the
                                                  break a lost focus sends
+              check-rebuild                      #478 S5: the FAT12 volume writer (a same-size replace on
+                                                 the file's chain, the diff census, the tail kept, the
+                                                 fragmented chain, the refusals), the .st encoder and
+                                                 analysis-cli rebuild over literal fixtures
               check-spool                        #234: the spool's identity (a content hash), the
                                                  upload across the seam in 48 KiB base64 chunks and
                                                  its three refusals, `store` / `disk-insert` /
