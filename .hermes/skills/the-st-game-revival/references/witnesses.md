@@ -1,7 +1,9 @@
 # Witnesses — what a sitting reproduces and what its landing must prove
 
 All numbers on `the-st` `0d98cd1e` (the tip the S1 sitting cut from; the brief for S1 named
-`c2602eb1`, and `origin/main` moved with #467 in between — re-take on the tip you name).
+`c2602eb1`, and `origin/main` moved with #467 in between — re-take on the tip you name). S2's
+numbers were re-taken on `dfe5d75a` (sources identical to `c3c413a7`: compiled-source tree sha256
+`b67dd0fb…`).
 
 ## The quick readings (fast; re-take on your worktree's fresh build)
 
@@ -48,6 +50,23 @@ new file — re-build (`dotnet build-server shutdown` first if a concurrent buil
 | `compile --verify` | `equal: true` (header 28/28, text 227 246/227 246, data 0/0, reloc 4/4), rebuilt prg sha = `3401459f…` |
 | packed `RICK.DAT` round trip | 177 instructions, 4 functions, 552 code bytes, 99 178 payload as data, `equal: true`, rebuilt sha = `f5d3676b…` |
 | `.stx` boot (800 frames) | never reaches desktop; pc `$E13CA2`, 30 disk commands, 28 interrupts, 0 dropouts, fdc track 54 |
+
+## The S2 body-project witnesses (#480 S2; re-taken on `dfe5d75a`)
+
+| witness | reading |
+|---|---|
+| body block (`work/body-015C5A.bin`) | 226 120 B, sha256 `e4afba321531abe07e9d2f6b51349ff903bf955ad0f73744e6c2e8804661ae6b`; `rick-unpacked.prg` file offset 0x486, source address `0x015C5A` |
+| targeting | `init work/body-project --rom work/body-015C5A.bin --base 0x00cb04 --symbols work/body-seeds3.sym`; manifest kind `rom`, image 226 120 B, loadBase `0x00CB04`; 31/31 symbols resolved |
+| seed list (`work/body-seeds3.sym`, 31 `T`) | entry `0x00CC04`; the 25 unique pointers of the `0x3C6CC` entity handler table; the 4 `lea a2`/`jsr (a2)` callbacks (`0x3DA68`, `0x3DAA2`, `0x3EC20`, `0x3EC32`); `0x3C850` |
+| decompile census | 4 565 instructions, 4 563 statements, 129 recovered functions (132 placed in `./verify`), code 17 640 B, data 208 480 B (CFG unknown 208 443 B), tiers 1/2/3 = 1 516 / 3 034 / 15; sugars: 1 OsCall over 3 instructions (GEMDOS Super at 0x3F816) + 12 MachineIdiom statements |
+| `./verify` (`compile --verify`) | `equal: true`, image 226 120 / 226 120, `firstDifference: -1`; rebuilt sha256 `e4afba321531abe07e9d2f6b51349ff903bf955ad0f73744e6c2e8804661ae6b`; 132 functions, all equal |
+| session store naming | `/opt/data/the-st-analysis/store/analyses/05a43357dff2f9ab.json`: 163 names (94 function, 35 data, 29 variable + the loader's 3 trap / 1 struct / 1 label), 163 accepted, `clean: true`, 0 flagged; S2 added 157 names (93 function, 35 data, 29 variable) |
+| project renames | 93 functions and 11 `d_` blobs renamed in `decl/declarations.c` + `src/statements.c`; `./verify` re-run: `equal: true` |
+| stack | `src/TheST.Machine` untouched, `git diff --stat dfe5d75a HEAD -- src/TheST.Machine` empty; compiled-source tree sha256 `b67dd0fb…`; quick readings `check-volume 64`, `check-disasm 50`, `check-reversec 102`, `check-st-calls 48`, `check-assets 54`, `check-probe 42`, `check-trace-diff 18`; `scripts/validate.sh` not run (docs-only landing) |
+
+**The sharpest proof for S2** is the round trip of the whole 226 120-byte block: `compile --verify`
+rebuilt the image byte-identically with all 132 placed functions equal after the renames (a wrong
+name, type or seed would move a statement's bytes and fail at its address).
 
 ## What a landing must prove
 

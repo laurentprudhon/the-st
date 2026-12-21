@@ -2,9 +2,11 @@
 
 Ticket **#477** (the campaign; wayfinder map and deliverables in its body). This is the repeatable
 process measured so far: sitting 1 (S1, 2026-12-21, tree `0d98cd1e`) took the unpack and the process
-kernel. The skill `.hermes/skills/the-st-game-revival/` carries the same process as operating
-instructions (commands, traps, formats, witnesses); the sitting records live beside this file under
-`docs/handoffs/` (`the-st-477-after-s1-the-unpack.md`).
+kernel; sitting 2 (S2, 2026-12-21, tree `dfe5d75a` — sources identical to `c3c413a7`) took the game
+body's reversible-C project at scale and the naming pass. The skill
+`.hermes/skills/the-st-game-revival/` carries the same process as operating instructions (commands,
+traps, formats, witnesses); the sitting records live beside this file under `docs/handoffs/`
+(`the-st-477-after-s1-the-unpack.md`, `the-st-480-after-s2-reversible-c.md`).
 
 ## 1. The rules the campaign runs on
 
@@ -46,8 +48,8 @@ instructions (commands, traps, formats, witnesses); the sitting records live bes
 | slice | the ask | witness | state |
 |---|---|---|---|
 | **S1** | the unpack and the process kernel: A1–A4 | unpacked image (base, range, sha256) + `compile --verify` equal on it; `design/game-revival.md` + `.hermes/skills/the-st-game-revival/` seeded; missing-tooling tickets filed | **landed 2026-12-21** (`docs/handoffs/the-st-477-after-s1-the-unpack.md`) |
-| **S2** | the game's reversible-C project(s): the decompiled title named with evidence (session store `session --lint` clean at scale), every function equal under `compile --verify`; the naming workflow written down | project(s) at scale: functions/statements verified equal, lint clean, the naming rules in the skill | **filed #480**, brief `docs/handoffs/the-st-480-rick-dangerous-s2.md` |
-| S3 | the assets: screens, sprites/tiles, palettes, sounds/music extracted and round-tripped; the format documented | each asset PNG/SND round trip identical; the decode documented with its addresses | named in #477 |
+| **S2** | the game's reversible-C project(s): the decompiled title named with evidence (session store `session --lint` clean at scale), every function equal under `compile --verify`; the naming workflow written down | project(s) at scale: functions/statements verified equal, lint clean, the naming rules in the skill | **landed 2026-12-21** (`docs/handoffs/the-st-480-after-s2-reversible-c.md`) |
+| S3 | the assets: screens, sprites/tiles, palettes, sounds/music extracted and round-tripped; the format documented | each asset PNG/SND round trip identical; the decode documented with its addresses | **filed #483**, brief `docs/handoffs/the-st-483-rick-dangerous-s3.md` |
 | S4 | the inputs: the key map resolved against the live machine and the game's own read sites | `keys` on the rebuilt title; each control attributed to its reading PC | named in #477 |
 | S5 | the rebuild: FAT12 volume writer, `.st` encoder, `rebuild` verb, `check-rebuild` rows, `validate.sh` row; rebuilt PRG bytes equal original files and rebuilt image sha256 equal `05a43357…f580` | the image hash equals the original's; the rebuilt disk boots the title with the same boot/probe witness | **filed #478** |
 | S6 | the guide: mechanics, level/entity formats, engine loops, interrupts/sound, screen flow, scoring/timer, controls, cited into the reversible C | the document reviewed against the code: every claim names its function or address | named in #477 |
@@ -106,15 +108,73 @@ instructions (commands, traps, formats, witnesses); the sitting records live bes
   4 functions, 552 code bytes, 99 178 payload bytes as data, `compile --verify` `equal: true`,
   rebuilt sha256 = the file's) — so a byte-identical `RICK.DAT` rebuild needs no packer.
 
+### 4.3 the game body's reversible-C project at scale (S2, 2026-12-21 on `dfe5d75a`)
+
+- **What the body is.** The 226 120-byte block at `0x015C5A..0x04CFA2` (sha256
+  `e4afba321531abe07e9d2f6b51349ff903bf955ad0f73744e6c2e8804661ae6b`) is what the 100-byte stub at
+  `0x015838` copies `0xDCD2` longwords to `0x00CB04` and then jumps to `0x00CC04` (block + `0x100`);
+  its first `0x100` bytes at `0x00CB04` are a header/pointer table (`0x0000CB04` self, `0x00078000`
+  screen, `0x0000CC04` entry, `0x00038238`, `0x00044E3C`). The 226 120-byte block file
+  `work/body-015C5A.bin` is the decompile input.
+- **How it was targeted.** `analysis-cli init work/body-project --rom work/body-015C5A.bin --base
+  0x00cb04 --symbols work/body-seeds3.sym` — the block is a flat memory image, not a GEMDOS PRG;
+  the `rom` manifest shape (whole image as TEXT, one `image` segment) fits it without a wrapper.
+  The pointer table is not code: the real entry `0x00CC04` is a `T` symbol seed, and the CLI's
+  `rom` manifest records `entry = loadBase = 0x00CB04` (the image base) — a recorded deviation;
+  the project's first function is `game_entry` at `0x00CC04`.
+- **The seed list** (`work/body-seeds3.sym`, 31 `T` rows): the game entry `0x00CC04`; the 25
+  unique handler pointers of the entity dispatch table at `0x3C6CC` (loaded at `0x3CC5E` as
+  `table[(type-1)]`, `0xFFFF` sentinel at the head); the four callbacks built with `lea a2, ...`
+  and called `jsr (a2)` (`0x3DA68`, `0x3DAA2`, `0x3EC20`, `0x3EC32`); and `0x3C850`, a routine
+  with no code reference whose trial decode is a `movem` prologue ending in `rts`. Seeds were
+  found by scanning the image's longwords (and 24-bit values) for pointers into the code range
+  `0x367DA..0x3FB72`, discarding candidates whose storage site is inside a decoded instruction
+  (operand immediates) and gating each survivor by a bounded trial decode to a terminator — the
+  same gate `ControlFlow.GatePointerSeeds` applies to relocated pointers.
+- **The census and the gate.** `decompile`: 4 565 instructions, 4 563 statements in 129 recovered
+  functions (132 placed functions in the project's verify report: the jump-table entries become
+  placed functions too), code 17 640 B, data 208 480 B (the CFG lists 208 443 unknown bytes, almost
+  all of it graphics/level/sound data), tiers 1/2/3 = 1 516 / 3 034 / 15 (one OS-call sugar over 3
+  instructions — GEMDOS Super at `0x3F816` — and 12 machine-idiom statements), 31/31 symbols
+  resolved. `./verify` (`compile --verify`): `equal: true` on the whole 226 120 B image, rebuilt
+  sha256 = the block's, 132 functions all equal.
+- **The naming pass (157 names added, 163 total with #431's six).** Names were proposed only
+  with the body fact that supports them, recorded in the session store
+  `/opt/data/the-st-analysis/store/analyses/05a43357dff2f9ab.json` (`the-st/analysis/1`: names with
+  address, name, kind and an evidence sentence; `kind` from function/label/data/variable/struct/
+  constant/trap). S2 added 93 function names, 35 data names and 29 variable names; `session <image>
+  --store /opt/data/the-st-analysis/store --lint` → 163 names, 163 accepted, `clean: true`, 0
+  flagged. The named subsystems: the PSG/MFP sound engine (channel table `0x36AF4`, three
+  0x22-byte channel structs `0x36C84/0x36CA6/0x36CC8`, song table `0x3851E`, ISRs and timer
+  install), IKBD/VBL interrupts and the ACIA handlers, screen page flip / palette fade / clear
+  / 8x8 font text, the tilemap and scroll renderer, the entity array `0x3C2EE` (0x4C-byte records,
+  `0xFFFF` sentinel), spawn pools and handler table `0x3C6CC`, high-score table / name entry, the
+  bonus countdown timer (BCD), and the title/attract loop. Named data/variables include
+  `game_header_block` `0x00CB04`, `font_8x8` `0x00CC0A`, `tile_gfx_8x8` `0x14BDA`,
+  `title_logo_gfx` `0x15BDA`, `level_names` `0x3B444`, `mission_text` `0x3D4EA`, `palettes`
+  `0x3FA8E`, `screen_base` `0x3AED6`, `vblank_counter` `0x3AF20`, `key_code` `0x3AE18`,
+  `scroll_x` `0x3B1B6`, `lives_left` `0x3CF1A`, `game_over_flag` `0x3DB04`,
+  `level_complete_flag` `0x3C33A`, `bonus_timer_*` `0x3DA04..08`.
+- **The C keeps what, the store keeps why.** The project's declarations were renamed for the 93
+  named functions and the 11 `d_` blobs whose extent equals the named object (`game_header_block`,
+  `sound_channel_table`, `sound_engine_state`, `highscore_text`, `gameplay_state`, `level_names`,
+  `tile_collision_masks`, `score_state`, `mission_text`, `saved_player_state`, `palettes`), every
+  use updated, and `./verify` was re-run: `equal: true`. Addresses inside a larger data blob
+  (the named variables and strings) stay numeric literals until a retype pass splits the blob; the
+  store still carries their names and evidence. The commands, seed list and counts are in
+  `/opt/data/the-st-analysis/rick-dangerous/analysis/s2-reversible-c.md`; the record is
+  `docs/handoffs/the-st-480-after-s2-reversible-c.md`.
+
 ## 5. The missing-tooling register
 
-| tool | state today (measured on `0d98cd1e`) | what it blocks | ticket |
+| tool | state today (measured on `0d98cd1e` S1 / `dfe5d75a` S2) | what it blocks | ticket |
 |---|---|---|---|
 | FAT12 volume writer (`Volume` is read-only: `Open`/`Report`/`Files`/`Find`/`ReadFile`/`ExtractTo`) | missing | putting a rebuilt file's bytes back on its cluster chain | **#478** |
 | `.st` raw encoder (`MsaWriter.Encode` and `StxWriter.Encode` exist; `StReader` has no writer) | missing | writing a rebuilt `.st` container | **#478** |
 | `analysis-cli rebuild` verb (no verb takes a project + image, replaces files and re-encodes) | missing | the S5 round trip `PRG bytes equal, image sha256 equal` | **#478** |
 | `analysis-cli depack` (the Medway packer decoder) + `check-depack` | format written (`formats.md`), re-implemented in the project's `work/depack-rick.py`; no in-tree decoder/verb | re-unpacking a packed title from the tree alone | **#479** |
 | unpacked-image project kind (`init`/`decompile` take `prg` or `rom` only) | **not needed** — the unpacked image carries its own GEMDOS PRG header (S1 settled) | — | none |
+| explicit entry seed for a raw image (`decompile`/`init --rom` record `entry = loadBase`; no `--entry`) | **not needed for S2** — `init --rom body.bin --base 0x00cb04 --symbols seeds.sym` seeds the real entry `0x00CC04` and the handler entries as `T` rows; the manifest's `entry` field reads the image base (`0x00CB04`) | a project whose real entry is not `loadBase` and has no symbol table | none filed (recorded deviation) |
 | the process (was one record, `/opt/data/the-st-analysis/rick-dangerous/analysis/report.md`) | landed in S1: this document + the skill | — | #477 |
 
 ## 6. Formats pinned so far
@@ -131,6 +191,12 @@ Short index; the full tables are in `.hermes/skills/the-st-game-revival/referenc
   sectors 3..10 → stage 2).
 - **FAT12 `.st` volume** (target): 80×1×9×512 = 368 640 B; boot checksum `$6EB0`; 2 FAT copies
   agree; 4 files; cluster-chained data.
+- **The game body block** (S2, measured on `dfe5d75a`): 226 120 B at `0x015C5A` copied to
+  `0x00CB04`, 0x100-byte header/pointer table (`0xCB04`, `0x78000`, `0xCC04`, `0x38238`, `0x44E3C`),
+  entry `0x00CC04` (`jmp $0003F816`); `init --rom` at base `0x00CB04` with 31 `T` seeds gives 129
+  recovered / 132 placed functions, 4 563 statements, code 17 640 B, verify `equal: true`; seed
+  list `work/body-seeds3.sym` (entry + 25 `0x3C6CC` handler pointers + 4 `lea a2` callbacks +
+  `0x3C850`).
 
 ## 7. Reading list
 
