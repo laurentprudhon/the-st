@@ -121,6 +121,47 @@ public static class DiskFormat
     public static int SlotOffset(in Layout layout, int slot) => layout.IndexGap + (slot * layout.SectorBytes);
 
     /// <summary>
+    /// How many bytes <see cref="WriteField"/> writes for a payload of <paramref name="dataBytes"/>
+    /// bytes: the lock-up, the two A1 runs and marks, the ID and its CRC, the gap, the payload and
+    /// its CRC, and the compressed row's trailing <c>$FF</c>. Everything after it to the next slot
+    /// is the formatter's filler, which the field does not own.
+    /// </summary>
+    public static int FieldBytes(in Layout layout, int dataBytes) =>
+        layout.LockUpBytes + 50 + dataBytes + (layout.Compressed ? 1 : 0);
+
+    /// <summary>
+    /// <see cref="WriteField"/> on a circular track: a field whose span crosses the index wraps
+    /// around the track's end instead of being clipped (#494 — Xenon II disk 2's track 0 holds
+    /// sector 1 at bit 50 152 of a 6 295-byte image, its ID at byte 6 268 and its data field in the
+    /// first 532 bytes). Same bytes as <see cref="WriteField"/> makes, laid at a circular offset.
+    /// </summary>
+    public static void WriteFieldCircular(
+        Span<byte> track,
+        int at,
+        int trackNumber,
+        int side,
+        int sector,
+        ReadOnlySpan<byte> payload,
+        in Layout layout,
+        int sizeCode = 0x02,
+        int idCrc = -1)
+    {
+        int fieldBytes = FieldBytes(layout, payload.Length);
+        var field = new byte[fieldBytes];
+        WriteField(field, 0, trackNumber, side, sector, payload, layout, sizeCode, idCrc);
+        int offset = ((at % track.Length) + track.Length) % track.Length;
+        for (int index = 0; index < fieldBytes; index++)
+        {
+            track[offset] = field[index];
+            offset++;
+            if (offset == track.Length)
+            {
+                offset = 0;
+            }
+        }
+    }
+
+    /// <summary>
     /// One sector's fields written at <paramref name="at"/>: the row's lock-up, the <c>A1 A1 A1</c>
     /// runs, the ID and its CRC, the data mark, the payload and its CRC, and the row's post-data
     /// filler. Public because the <c>.stx</c> reader needs the same field to place a sector whose

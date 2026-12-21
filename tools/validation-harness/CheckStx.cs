@@ -70,6 +70,7 @@ internal static class StxChecks
         DescriptorFlags();
         FuzzyPointers();
         DuplicateIds();
+        IndexCrossing();
 
         Console.WriteLine();
         Console.WriteLine(_failures == 0 ? "stx PASS" : $"stx FAIL — {_failures} assertion(s)");
@@ -684,6 +685,78 @@ internal static class StxChecks
         }
 
         Console.WriteLine();
+    }
+
+    // =========================================================================================
+    // #494 — a field whose span crosses the index wraps around the track's end.
+    // =========================================================================================
+    static void IndexCrossing()
+    {
+        Console.WriteLine("#494 — a sector that crosses the index is placed around the track, not dropped");
+
+        // The Xenon II disk 2 shape: a track image whose hidden-sync bytes give no decodable field
+        // (all $4E here), one sector whose ID fits at the very end (byte 6 223 of 6 250) and whose
+        // data field wraps to the track's start (data mark byte 17, payload bytes 18..529, CRC
+        // 530..531), the payload appended after the image as the file's dataOffset names it.
+        const int wrappedStart = TrackBytes - 42;
+        var payload1 = Payload(1, DataBytes);
+        var payload2 = Payload(2, DataBytes);
+        var image = NewImage();
+        var payloads = new byte[2 * DataBytes];
+        payload1.CopyTo(payloads, 0);
+        payload2.CopyTo(payloads, DataBytes);
+        var descriptors = new List<byte>();
+        AddDescriptor(descriptors, 2u + (uint)image.Length, (wrappedStart + 16) * 8, 16_404, 1, 2, 0);
+        AddDescriptor(descriptors, 2u + (uint)image.Length + DataBytes, (Slot(2) + 16) * 8, 16_000, 2, 2, 0);
+        var bytes = StxBytes(trackFlags: 0x41, sectorCount: 2, mfmSize: TrackBytes, descriptors, fuzzy: null, image, payloads);
+
+        var media = LoadMedia("index-crossing.stx", bytes);
+        var map = media.GetTrack(0, 0)!;
+        Block? wrapped = map.Blocks.Where(block => block.Kind == BlockKind.Data && block.Sector == 1)
+            .Cast<Block?>().FirstOrDefault();
+        Check(wrapped is { Start: 17 },
+            "the index-crossing sector's field is placed around the track: its data mark wraps to byte 17",
+            wrapped is null ? "no Data block for sector 1" : $"Data block at offset {wrapped.Value.Start}");
+        Check(wrapped is { ReadTicks: 16_404 * 32 },
+            "and the descriptor's ReadTime reaches the wrapped field's own data block",
+            wrapped is null ? "no Data block" : $"ReadTicks = {wrapped.Value.ReadTicks}");
+        Block? wrappedId = map.Blocks.Where(block => block.Kind == BlockKind.Idam && block.Sector == 1)
+            .Cast<Block?>().FirstOrDefault();
+        Check(wrappedId is { } idBlock && idBlock.Start == wrappedStart + 15,
+            "its ID field sits at the track's end, its ID naming the sector across the wrap",
+            wrappedId is null ? "no Idam block for sector 1" : $"Idam block at offset {wrappedId.Value.Start}");
+
+        // The controller's own read: head at mid-track, so the ID is found in this revolution and
+        // the wrapped data mark in the next one — the data mark at byte 17 is
+        // (17 + 1 − 3 125 + 6 250) = 3 143 bytes after the head.
+        var bench = new Bench(media);
+        long at = HeadInstant(bench, bench.SpinUp(), 3125);
+        bench.ReadSector(1, at);
+        long dataStart = at + 3143L * Floppy.ByteTicks;
+        const long declaredTicks = 16_404L * 32;
+        Check(bench.Fdc.DataByteInstant(0) == dataStart
+              && bench.Fdc.DataByteInstant(512) == dataStart + declaredTicks,
+            "the wrapped sector's declared ReadTime spans its 512 data bytes from the wrapped mark",
+            $"byte 0 at {bench.Fdc.DataByteInstant(0):N0}, CRC at {bench.Fdc.DataByteInstant(512):N0}");
+
+        var bytesRead = new byte[514];
+        for (int index = 0; index < bytesRead.Length; index++)
+        {
+            long instant = bench.Fdc.DataByteInstant(index) + 64;
+            bench.Run(instant);
+            bytesRead[index] = (byte)bench.Read(Floppy.DataRegister, instant);
+        }
+
+        long end = dataStart + declaredTicks + 2L * Floppy.ByteTicks + Floppy.CompletionDelayTicks;
+        bench.Run(end - 1);
+        bool busyBefore = bench.Fdc.Running;
+        bench.Run(end);
+        byte status = (byte)bench.Fdc.Status(end + 1);
+        Check(busyBefore && !bench.Fdc.Running && (status & (FdcStatus.CrcError | FdcStatus.RecordNotFound)) == 0,
+            "the FDC reads the index-crossing sector cleanly: ends after its declared span, no RNF, no CRC",
+            $"BUSY at {end - 1:N0}, ended at {end:N0}, status = ${status:X2}");
+        Check(bytesRead.AsSpan(0, DataBytes).SequenceEqual(payload1),
+            "and its 512 payload bytes are the descriptor's, in order");
     }
 
     // =========================================================================================

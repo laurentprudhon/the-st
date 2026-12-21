@@ -244,8 +244,7 @@ internal static class SttReader
                     }
 
                     int slotAt = DiskFormat.SlotOffset(layout, slot);
-                    int fieldBytes = layout.LockUpBytes + 3 + 1 + 4 + 2 + 22 + 12 + 3 + 1 + payload.Length + 2
-                                     + (layout.Compressed ? 1 : 0);
+                    int fieldBytes = DiskFormat.FieldBytes(layout, payload.Length);
                     if (slotAt < 0 || slotAt + fieldBytes > trackBytes.Length)
                     {
                         throw new ImageLoadException(
