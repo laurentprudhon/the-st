@@ -22,7 +22,7 @@ public static partial class Cli
 
         if (args.Length == 0)
         {
-            return Error(stdout, "no verb given; expected survey, files, extract, prg, disasm, cfg, decompile, compile, assets, keys, run, session, init, library, probe or trace-diff", "args");
+            return Error(stdout, "no verb given; expected survey, files, extract, prg, disasm, cfg, decompile, compile, assets, keys, run, session, init, library, probe, trace-diff or rebuild", "args");
         }
 
         string verb = args[0];
@@ -62,14 +62,16 @@ public static partial class Cli
                 "library" => LibraryVerb(arguments),
                 "probe" => ProbeVerb(arguments),
                 "trace-diff" => TraceDiffVerb(arguments),
+                "rebuild" => RebuildVerb(arguments),
                 _ => throw new ArgumentException($"unknown verb '{verb}'")
             };
 
             int exitCode = 0;
-            if (verb == "compile" && (json.ToString().Contains("\"equal\":false", StringComparison.Ordinal) ||
-                                      json.ToString().Contains("\"ok\":false", StringComparison.Ordinal)))
+            if ((verb == "compile" || verb == "rebuild") &&
+                (json.ToString().Contains("\"equal\":false", StringComparison.Ordinal) ||
+                 json.ToString().Contains("\"ok\":false", StringComparison.Ordinal)))
             {
-                // A round-trip diff and a compile refusal are both a failed verify: exit 1.
+                // A round-trip diff, a compile refusal and a rebuild whose bytes moved are failed verifies: exit 1.
                 exitCode = 1;
             }
             else if (verb == "session" && json.ToString().Contains("\"clean\":false", StringComparison.Ordinal))
