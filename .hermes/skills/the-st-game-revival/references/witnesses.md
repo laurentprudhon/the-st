@@ -4,7 +4,8 @@ All numbers on `the-st` `0d98cd1e` (the tip the S1 sitting cut from; the brief f
 `c2602eb1`, and `origin/main` moved with #467 in between — re-take on the tip you name). S2's
 numbers were re-taken on `dfe5d75a` (sources identical to `c3c413a7`: compiled-source tree sha256
 `b67dd0fb…`). S3's numbers were re-taken on `0a04619e` (sources identical to `dfe5d75a`, same
-compiled-source tree sha256; the #483 branch cuts from it).
+compiled-source tree sha256; the #483 branch cuts from it). S4's numbers were re-taken on
+`179ffb67` (the S3 landing; sources identical to `0a04619e`, same compiled-source tree sha256).
 
 ## The quick readings (fast; re-take on your worktree's fresh build)
 
@@ -87,6 +88,36 @@ witnesses; the font/tileset/sprite-frame decodes are **documented only** (a scra
 the layout is right; the shapes are #485/#486). The sharpest tooling proof is the four `assets
 screen` round trips (`binary -> PNG -> binary` byte-identical, the PNGs visually the title screen
 and the three banners) plus `assets sndh` preserving all 8 070 driver bytes.
+
+## The S4 input witnesses (#488 S4; re-taken on `179ffb67`)
+
+Measurements: `/opt/data/the-st-analysis/rick-dangerous/analysis/s4-inputs.md`; the keys-shaped
+ledger: `analysis/s4-keys-title.json`; the scratch driver: `work/s4-injector/`.
+
+| witness | reading |
+|---|---|
+| quick readings (fresh `488-rick-dangerous-s4` worktree, Debug harness) | `check-volume 64`, `check-disasm 50`, `check-reversec 102`, `check-st-calls 48`, `check-assets 54`, `check-probe 42`, `check-trace-diff 18` `ok` — same as the brief expected |
+| `probe --floppy 05a43357…st --frames 1400` (no input) | pc `e13ca2` (`_stop_until_interrupt`) from frame 2; `0x3AE16..0x3AE18` = `00` at frames 200/600/1100/1200/1300/1399 — the cracktro's `Crawcin` waits, the body never starts |
+| `boot --floppy 05a43357…st --frames 1300 --type t --type-frame 1250` | `frames_to_desktop=never`, `type_frame=never`, `type_bytes=0`, `g9=red` — the instrument's own state: nothing injected |
+| the title's ACIA ledger (`scripts/10-witness.json`, 2 380 frames) | 48 bytes, 4 reading PCs, 24 vector installs: `0xE082CA` ×1 (`F1`), `0xE00DC0` ×23 (EmuTOS `_int_acia`; includes `14`/`94`), `0x03AE68` ×16 (`39 B9 FF×8 19 99 19 99 01 81`), `0x03AEBE` ×8 (`80 00 80 00 80 00 08 00`); run `07-port0` adds `0x03AEA2` ×2 (`08 00`) and `0x3AE16 = 08` |
+| vector installs in the ledger | `$70` ← `0x3AEE6` (pc `0x03AEE6`), `$118` ← `0x3AE4E` (pc `0x03AE36`) — the game's own `vbl_install`/`ikbd_init` |
+| scancode `0x14`/`0x94` at the cracktro (1300/1302) | trainer patches `0x3E204 = 0x6606`, `0x3E130 = 0x6606`, `0x3E3D8 = 0x6606` (peek at 1500); the body starts |
+| Space `0x39`/`0xB9` (1600/1601) | `0x3FA42 = 0x00FF`; `0x3FACE` = `0000 0222 0444 0555 0000 0222 0333 0111 0333 0111 0222 0333 0222 0333 0444 0555` (peek at 1620) |
+| stick port 1 trigger `0x80` (1700–1703) | `0x3AE17 = 0x80`; the title loop leaves → briefing: `0x3D172 = 0`, `0x3C33E = 8`, `0x3C340 = 0x8B`, `0x3C33A = 1` → cleared to 0 by `level_briefing`'s `entities_clear` |
+| stick port 1 trigger `0x80` (2100–2103) | the briefing's `0x3D360` → play: `0x3C33A = 1` at 2113 |
+| stick port 1 right `0x08` (2200–2225) | `0x3C33E` 0x08 → 0x0A → 0x0C → … → 0x22 (+2 per call); stops at 0x22 on release |
+| P `0x19`/`0x99` (2240, 2280) | `0x3AE18 = 0x19` → `0x3C33E` frozen at 0x22 (frames 2241–2280) → second P resumes |
+| Esc `0x01`/`0x81` (run `06`, 2300, standing) | `0x3AE18 = 0x01` → `palette_fade_out` 8 frames → the attract screen (`clear_screen_page`/`blit_strip_to_both_pages`/`draw_glyph` at 2309–2312) |
+| `./verify` (unchanged) | `equal: true`, 132 functions — the body is the project's bytes |
+| filed the same turn | **#490** — the raw-IKBD injection instrument on a floppy boot (verb/option + `keys`-shaped ledger + a check row), with the witness row; next sitting **#478** (S5, the rebuild) claimed, brief `docs/handoffs/the-st-478-rick-dangerous-s5.md` |
+| source tree | `git diff --stat 179ffb67 HEAD -- src/TheST.Machine` empty; compiled-source tree sha256 equals `b67dd0fb…`; `scripts/validate.sh` not owed (docs-only) |
+
+**The S4 witnessing split**: the ACIA ledger's reading PCs and the state words at frame boundaries
+are the witnesses; they were taken on a **scratch driver outside the-st** (`work/s4-injector/`), not
+on a landed instrument — the in-tree verb is #490. The sharpest proof is the ledger: the game's own
+`ikbd_isr` reads at `0x03AE68`/`0x03AEBE`/`0x03AEA2` with the exact bytes injected, and the state
+words move (trainer `0x6606`, palette `0x00FF`, `0x3C33E` 0x08→0x22) only while those bytes sit in
+`0x3AE16..0x3AE18`.
 
 ## What a landing must prove
 

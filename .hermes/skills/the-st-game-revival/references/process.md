@@ -213,6 +213,73 @@ store's evidences were corrected in place (15 fixed, 1 renamed, 17 asset names a
 `session --lint` clean); `design/game-revival.md` §4.3/§4.4 and these references carry the same
 corrections.
 
+## 4.3 The inputs (S4)
+
+The key map on the live title: `analysis/s4-inputs.md` (measurements), `analysis/s4-keys-title.json`
+(the `keys`-shaped ledger), `work/s4-injector/` (the scratch driver + scripts/results). All
+addresses are body addresses at base `0x00CB04`; the run is the owner's `05a43357…st` under
+`roms/emutos-1.4/etos256uk.img`.
+
+**First: what the tree's instruments do on this disk** (measure it, don't assume it):
+
+```sh
+$CLI probe --rom roms/emutos-1.4/etos256uk.img --floppy 05a43357dff2f9ab.st \
+  --frames 1400 --no-digest --frames-csv --dir probe0 --peek 1399:3AE16:4
+# pc e13ca2 (_stop_until_interrupt, EmuTOS) from frame 2 — the cracktro's Crawcin (TOS console read);
+# 0x3AE16..0x3AE18 = 00 at 1399: no input, the game body never starts.
+$H boot --floppy 05a43357dff2f9ab.st --frames 1300 --type t --type-frame 1250 --out boot-type
+grep -E 'type_frame|type_bytes|frames_to_desktop' boot-type/run.state
+# frames_to_desktop=never, type_frame=never, type_bytes=0 — --type is gated on the desktop.
+```
+
+**The missing instrument (#490)**: no CLI verb injects into a floppy boot. S4 measured with a
+scratch driver outside the-st (`work/s4-injector/s4inject.csproj` + `Program.cs`, referencing the
+worktree's `TheST.Emulator`):
+
+- `Machine(TheST.Machine.Monitor.Colour)` + `LoadRom(emutos)` + `Disk.Drive(0).Insert(DiskImageLoader.Open(st).Media, 0)` + `Start()`;
+- `MachineDebugger(machine.Engine, machine.View)` and `RunTo(frame * Ticks.Frame)` one harness
+  frame at a time — the ACIA ledger and the vector installs are `debugger.Input.Ledger` →
+  `InputKeyMap.FromLedger`, the same views the `keys` verb reads;
+- injections at frame boundaries with the instant `machine.Engine.MachineTime`:
+  - scancode: `machine.Controllers.Press((byte)make, now)` / `Release(make, now)` — the matrix-cell
+    path `KeyInjection.Scancode` uses;
+  - stick: `machine.Controllers.Stick(port, up, down, left, right, trigger, now)` — the seam's pad
+    path (port 0 reports only while the mouse is off, i.e. after `ikbd_init`'s `$12`);
+- the script is a JSON schedule (`scripts/*.json`: `frames`, `events[{frame,kind,make|port+levels,until}]`,
+  `peeks[{frame,addr,len}]`) and the output is the `keys`-shaped JSON + a per-frame CSV
+  (`pc, machineTime, 0x3AE16..0x3AE18, 0x3C33A, 0x3C33C, 0x3C33E, 0x3C340, 0x3B4AC, 0x3FA42`).
+  `dotnet bin/Release/net11.0/s4inject.dll scripts/10-witness.json results/10-witness.json`.
+
+**The measured chain on the title** (`scripts/10-witness.json`, 2 380 frames):
+
+1. scancode `0x14` make at 1300, break `0x94` at 1302 → TOS's handler reads both (`0xE00DC0`) →
+   `Crawcin` returns `0x74` → `d7 = -1` → the stub patches `0x6606` at `0x3E204`/`0x3E130`/`0x3E3D8`
+   (peek at 1500) → the body runs (`$70` ← `0x3AEE6`, `$118` ← `0x3AE4E` in the ledger).
+2. scancode `0x39`/`0xB9` at 1600/1601 → the game's `ikbd_isr` reads them at `0x03AE68` →
+   `0x3AE18 = 0x39` → `palette_cheat_toggle` → `0x3FA42 = 0x00FF`, `0x3FACE` = the alternate palette.
+3. stick port 1 `0x80` at 1700–1703 → ledger `FF` at `0x03AE68`, `80` at `0x03AEBE` →
+   `0x3AE17 = 0x80` → the title loop's `btst #7` (`0x3FB06`) → `game_main` → `level_complete`
+   (`0x3C33A = 1`) → `level_start` → `level_load` (`0x3C33E = 8`, `0x3C340 = 0x8B`, `0x3D172 = 0`)
+   → **`level_briefing`** (the SELECT LEVEL screen is skipped while `*(u16*)0x3B4AE == 0`).
+4. stick port 1 `0x80` at 2100–2103 → the briefing's `0x3D360` → `level_complete` → play.
+5. stick port 1 `0x08` at 2200–2225 → `player_update_handler`'s read at `0x3DC80` → `0x3C33E`
+   0x08 → 0x0A → … → 0x22 (+2 per call, one call every 2 frames).
+6. scancode `0x19` at 2240 → `0x3F978` → zero `0x3AE18` → the wait at `0x3F98C` → `0x3C33E` frozen;
+   `0x19` at 2280 → resume.
+7. scancode `0x01` at 2320 → `0x3F968`; in run `06` (Esc at 2300, player standing) the attract
+   screen drew 9 frames later; in run `10` (player falling) it did not — recorded unresolved.
+
+**Facts to keep straight** (also `formats.md` §5.6): the ledger's `readingPc` is the CPU's prefetch
+address at the read boundary (`0x3AE68` for the read at `0x3AE60`, `0x3AEA2` for `0x3AE9A`,
+`0x3AEBE` for `0x3AEB6`); `0x3AE16` = port-0 record, `0x3AE17` = port-1 record, `0x3AE18` =
+scancode; the Space cheat is level-triggered; `0x3C33A` is the player entity's type word (slot 1 of
+`0x3C2EE`, `0x3C33E`/`0x3C340` = its +4/+6), set to 1 by `level_complete` and cleared by
+`entities_clear` (which `level_briefing` calls at `0x3D2A0`).
+
+**The scratch driver's `StopWhen` probe is not a witness**: the engine offers the condition only at
+some boundaries, so a hit list is phase-dependent (a site the game executes every frame can read 0
+hits). Use the ledger's reading PCs and the state words at frame boundaries.
+
 ## 5. Naming with evidence, assets, inputs, rebuild, guide
 
 - Names: `session <image> --store <dir>`; `--lint`; evidence = the body fact (trap selector,
@@ -262,4 +329,8 @@ corrections.
 - the next sitting's ticket **filed and claimed** (`gh issue edit <n> --add-assignee @me`) and its
   brief `docs/handoffs/the-st-<next>-<slug>.md` committed beside it — one file per ticket, no
   second slug;
-- missing tooling filed (see `tooling-gaps.md`).
+- missing tooling filed (see `tooling-gaps.md`); the batch route is a JSON payload per issue —
+  `{"title":"…","body":"…\n…"}` in a scratch file, `gh api --method POST
+  repos/<owner>/<repo>/issues --input <file> --jq '.number'`, then `gh api --method PATCH
+  repos/<owner>/<repo>/issues/<n> -f 'assignees[]=<login>'` — never a heredoc body (the command
+  guard refuses it mid-turn).

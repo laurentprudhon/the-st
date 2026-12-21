@@ -5,10 +5,13 @@ process measured so far: sitting 1 (S1, 2026-12-21, tree `0d98cd1e`) took the un
 kernel; sitting 2 (S2, 2026-12-21, tree `dfe5d75a` — sources identical to `c3c413a7`) took the game
 body's reversible-C project at scale and the naming pass; sitting 3 (S3, 2026-12-21, tree `0a04619e`
 — sources identical to `dfe5d75a`) took the assets (screens, palettes, font/tilesets, maps, sprite
-frames, sound and music). The skill `.hermes/skills/the-st-game-revival/` carries the same process
+frames, sound and music); sitting 4 (S4, 2026-12-21, tree `179ffb67` — the S3 landing, sources
+identical to `0a04619e`) took the inputs (the IKBD handler, the stick/scancode storage and every
+control's read site, measured on the live title). The skill `.hermes/skills/the-st-game-revival/` carries the same process
 as operating instructions (commands, traps, formats, witnesses); the sitting records live beside this
 file under `docs/handoffs/` (`the-st-477-after-s1-the-unpack.md`,
-`the-st-480-after-s2-reversible-c.md`, `the-st-483-after-s3-assets.md`).
+`the-st-480-after-s2-reversible-c.md`, `the-st-483-after-s3-assets.md`,
+`the-st-488-after-s4-inputs.md`).
 
 ## 1. The rules the campaign runs on
 
@@ -52,8 +55,8 @@ file under `docs/handoffs/` (`the-st-477-after-s1-the-unpack.md`,
 | **S1** | the unpack and the process kernel: A1–A4 | unpacked image (base, range, sha256) + `compile --verify` equal on it; `design/game-revival.md` + `.hermes/skills/the-st-game-revival/` seeded; missing-tooling tickets filed | **landed 2026-12-21** (`docs/handoffs/the-st-477-after-s1-the-unpack.md`) |
 | **S2** | the game's reversible-C project(s): the decompiled title named with evidence (session store `session --lint` clean at scale), every function equal under `compile --verify`; the naming workflow written down | project(s) at scale: functions/statements verified equal, lint clean, the naming rules in the skill | **landed 2026-12-21** (`docs/handoffs/the-st-480-after-s2-reversible-c.md`) |
 | S3 | the assets: screens, sprites/tiles, palettes, sounds/music extracted and round-tripped; the format documented | each asset PNG/SND round trip identical; the decode documented with its addresses | **landed 2026-12-21** (`docs/handoffs/the-st-483-after-s3-assets.md`; missing decoders **#485/#486/#487**) |
-| S4 | the inputs: the key map resolved against the live machine and the game's own read sites | `keys` on the rebuilt title; each control attributed to its reading PC | **filed #488**, brief `docs/handoffs/the-st-488-rick-dangerous-s4.md` |
-| S5 | the rebuild: FAT12 volume writer, `.st` encoder, `rebuild` verb, `check-rebuild` rows, `validate.sh` row; rebuilt PRG bytes equal original files and rebuilt image sha256 equal `05a43357…f580` | the image hash equals the original's; the rebuilt disk boots the title with the same boot/probe witness | **filed #478** |
+| S4 | the inputs: the key map resolved against the live machine and the game's own read sites | `keys` on the rebuilt title; each control attributed to its reading PC | **landed 2026-12-21** (`docs/handoffs/the-st-488-after-s4-inputs.md`; the in-tree injection instrument filed **#490**; the witness ran on the scratch driver `work/s4-injector/`) |
+| S5 | the rebuild: FAT12 volume writer, `.st` encoder, `rebuild` verb, `check-rebuild` rows, `validate.sh` row; rebuilt PRG bytes equal original files and rebuilt image sha256 equal `05a43357…f580` | the image hash equals the original's; the rebuilt disk boots the title with the same boot/probe witness | **filed #478** — brief `docs/handoffs/the-st-478-rick-dangerous-s5.md` |
 | S6 | the guide: mechanics, level/entity formats, engine loops, interrupts/sound, screen flow, scoring/timer, controls, cited into the reversible C | the document reviewed against the code: every claim names its function or address | named in #477 |
 | S7 | the campaign screen: re-read the skill/design against what the sessions actually did; close #477 | the process doc and skill match the landed tooling and its evidence | named in #477 |
 
@@ -228,9 +231,61 @@ All addresses are body addresses at base `0x00CB04`; the project's assets live i
   `macro_tile_table`, 17 asset names added (180 names, `session --lint` `clean: true`); project
   `./verify` still `equal: true` (132 functions).
 
+### 4.5 the inputs: the key map on the live title (S4, 2026-12-21 on `179ffb67`)
+
+Full tables, the ledger and the commands: `/opt/data/the-st-analysis/rick-dangerous/analysis/s4-inputs.md`;
+the keys-shaped ledger: `analysis/s4-keys-title.json`; the scratch driver and its scripts/results:
+`work/s4-injector/`.
+
+- **The title blocks before the game starts.** On the owner's `05a43357…st` under
+  `roms/emutos-1.4/etos256uk.img`, `analysis-cli probe` sits at pc `e13ca2` (`_stop_until_interrupt`)
+  from frame 2 — the cracktro's `Crawcin` (TOS console read) — and `0x3AE16..0x3AE18` stay `00`
+  through frame 1399: no input, no body. `boot --floppy … --type t` reports `frames_to_desktop=never`,
+  `type_frame=never`, `type_bytes=0` (the `--type` frame is derived only once the desktop is up).
+- **The instrument the slice needed is missing** (filed **#490**): `keys` boots a ROM only, `probe`
+  has no injection, `boot --type` is gated on the desktop. S4 measured on a scratch driver outside
+  the-st (`work/s4-injector/`): the tree's own `Machine` + `Controllers.Press/Release` (scancodes)
+  and `Controllers.Stick` (stick records) at frame boundaries, with `MachineDebugger`/`InputView`
+  (the `keys` verb's own views) for the ACIA ledger — emitting the `keys`-shaped JSON.
+- **The ledger on the title** (2 380 frames, 48 bytes, 4 reading PCs, 24 vector installs):
+  `0xE082CA` (EmuTOS boot `$F1`), `0xE00DC0` ×23 (EmuTOS `_int_acia`: the boot bytes and the
+  cracktro's `'t'`), **`0x03AE68` ×16** (the game's `ikbd_isr`, the `move.b $FFFFFC02,d0` at
+  `0x3AE60`), **`0x03AEBE` ×8** (the `move.b $FFFFFC02,$0003AE17` at `0x3AEB6`); run `07-port0`
+  adds **`0x03AEA2`** (the `0x3AE9A` read → `0x3AE16`). The ledger's `readingPc` is the CPU's
+  prefetch address at the read boundary (`0x3AE68` for the read at `0x3AE60`, `0x3AEA2` for
+  `0x3AE9A`, `0x3AEBE` for `0x3AEB6`) — resolve the instruction from the project's statements,
+  never by subtracting a constant. Vector installs from the same ledger: `$70` ← `0x3AEE6`
+  (`vbl_install 0x3AEDA`) and `$118` ← `0x3AE4E` (`ikbd_init 0x3AE2A`).
+- **Every control, its byte/bit and its effect (measured live where marked; the sites from
+  `statements.c`, `./verify` equal to the body)**:
+  - scancode `0x14`/`0x94` at the cracktro (`Crawcin` returns `0x74` at `0x15804`) → `d7 = -1` →
+    the stub patches **`0x6606` at `0x3E204`/`0x3E130`/`0x3E3D8`** (measured: the three words
+    become `0x6606` by frame 1500); the trainer flag is input-driven after all (trap 3 of the
+    brief said the stub applied it, not input — the stub applies it *because* `'t'` was read).
+  - stick port 1 record `0x3AE17` = `(stick & 0x0F) | (trigger ? 0x80 : 0)`: **trigger** (`0x80`)
+    at the title loop (`btst #7` at `0x3F86C`/`0x3FB06`/`0x3FB34`, `level_briefing 0x3D360`,
+    game-over countdown `0x3F9F0`) starts the game; **right** (`0x08`) at `player_update_handler
+    0x3DC80` → `0x3C33E` +2 per call (measured 0x08 → 0x0A → … → 0x22 over frames 2200–2225);
+    bits 2/3 left/right, 0/1 up/down, bit 7 trigger/jump; `level_intro_screen 0x3B52A/0x3B53E/
+    0x3B560` (bit 7 confirm, bit 0 up, bit 1 down, bound `0x3B4AE`) and `enter_high_score 0x3ACAC`
+    (bits 7/2/3/0/1) are the same bit map.
+  - scancode `0x3AE18`: **Space `0x39`** at `palette_cheat_toggle 0x3FA44` (level-triggered: a
+    1-frame make toggles once) → `0x3FA42 = 0x00FF`, `0x3FACE` = the alternate palette (measured);
+    **P `0x19`** at `game_main 0x3F978` → zero `0x3AE18` → wait at `0x3F98C` (measured: the player
+    froze at 0x22 for frames 2241–2280); **Esc `0x01`** at `0x3F968` → `0x3F87C` (`sound_play(5,1)`)
+    → `title_screen_loop` (measured in run 06: the attract screen drew 9 frames after the make).
+- **The level select is skipped on a fresh boot**: `level_intro_screen 0x3B4B2` tests
+  `*(u16*)0x3B4AE` at `0x3B4C0`; `game_main` clears it at `0x3F826` and `check_level_exit 0x3B698`
+  raises it (0..3) — with 0 the screen is skipped and the up/down bits clamp (measured: down at
+  1950–1956 left `0x3B4AC` 0). The flow is title → **mission briefing** (`level_briefing 0x3D1E0`,
+  trigger at `0x3D360`) → play (`level_complete` sets the player entity's type word `0x3C33A = 1`).
+- **Unresolved (recorded)**: `enter_high_score` and the level-list branches are static-only; Esc
+  during a fall did not restart (run 10/11) while standing it did (run 06); after the second P the
+  player moved without input; the scratch driver's `StopWhen` site probe is not a witness.
+
 ## 5. The missing-tooling register
 
-| tool | state today (measured on `0d98cd1e` S1 / `dfe5d75a` S2 / `0a04619e` S3) | what it blocks | ticket |
+| tool | state today (measured on `0d98cd1e` S1 / `dfe5d75a` S2 / `0a04619e` S3 / `179ffb67` S4) | what it blocks | ticket |
 |---|---|---|---|
 | FAT12 volume writer (`Volume` is read-only: `Open`/`Report`/`Files`/`Find`/`ReadFile`/`ExtractTo`) | missing | putting a rebuilt file's bytes back on its cluster chain | **#478** |
 | `.st` raw encoder (`MsaWriter.Encode` and `StxWriter.Encode` exist; `StReader` has no writer) | missing | writing a rebuilt `.st` container | **#478** |
@@ -239,7 +294,7 @@ All addresses are body addresses at base `0x00CB04`; the project's assets live i
 | 8-px row-interleaved plane-byte bitmap tiles (font `0xCC0A`, tilesets `0xEC0A`/`0x10C0A`): `assets tile` has word-interleaved (width % 16) and contiguous-planes only | missing; S3's decode is scratch-verified only, raw slices in the project | PNG round trip of the font and both tilesets | **#485** |
 | unmasked 4-plane longword-row sprites (entity frames `0x1DBDA`, 256 × 336 B): `assets sprite` expects five-field masked 16-px groups | missing; raw slice extracted | PNG round trip of the 256 entity frames | **#486** |
 | PSG tracker decode + a real SNDH player (driver `0x367FC..0x38782` wraps and round-trips; the timer vector is absolute, `sound_play` takes a channel index and a replay flag, tempo is MFP Timer A) | missing; tables documented, container round trip `identical: true` | a playable SNDH and a decoded song compared with the PSG capture | **#487** |
-| raw input injection on a floppy boot with ACIA reading-PC attribution (`keys` boots a ROM image only; `probe` boots a floppy but has no injection; `boot --type` types characters through the boot ROM's layout) | missing (measured while writing the S4 brief; not hit yet) | attributing the title's stick/key read sites (`0x3AE17`/`0x3AE18`) to injected bytes | named in **#488** (file it in S4 if hit) |
+| raw input injection on a floppy boot with ACIA reading-PC attribution (`keys` boots a ROM image only; `probe` boots a floppy but has no injection; `boot --type` is gated on the desktop — on the title `type_frame=never`, `type_bytes=0` because the cracktro's `Crawcin` blocks before the desktop) | missing; S4 measured on a scratch driver outside the-st (`work/s4-injector/`: `Controllers.Press/Release`, `Controllers.Stick`, `MachineDebugger`) | attributing the title's stick/key read sites (`0x3AE17`/`0x3AE18`) to injected bytes from the tree alone | **#490** (filed by S4) |
 | unpacked-image project kind (`init`/`decompile` take `prg` or `rom` only) | **not needed** — the unpacked image carries its own GEMDOS PRG header (S1 settled) | — | none |
 | explicit entry seed for a raw image (`decompile`/`init --rom` record `entry = loadBase`; no `--entry`) | **not needed for S2** — `init --rom body.bin --base 0x00cb04 --symbols seeds.sym` seeds the real entry `0x00CC04` and the handler entries as `T` rows; the manifest's `entry` field reads the image base (`0x00CB04`) | a project whose real entry is not `loadBase` and has no symbol table | none filed (recorded deviation) |
 | the process (was one record, `/opt/data/the-st-analysis/rick-dangerous/analysis/report.md`) | landed in S1: this document + the skill | — | #477 |
@@ -278,12 +333,26 @@ Short index; the full tables are in `.hermes/skills/the-st-game-revival/referenc
   51-word note offsets `0x386EC`, 6×8 B envelopes `0x38752`. Full tables in
   `/opt/data/the-st-analysis/rick-dangerous/analysis/s3-assets.md` and the skill's `formats.md`.
 
+- **The input storage and read sites** (S4, measured on `179ffb67`): `ikbd_init 0x3AE1A` sends `$12`
+  (mouse off) + `$14` (joystick event reporting) and installs `$118` → `0x3AE4E`; `ikbd_isr
+  0x3AE4E` reads `$FFFC02` at `0x3AE60` (`$FE` → flag `0x3AED2`, `$FF` → `0x3AED4`, else scancode →
+  `0x3AE18`), at `0x3AE9A` (port-0 record → `0x3AE16`) and `0x3AEB6` (port-1 record → `0x3AE17`);
+  record = `(stick & 0x0F) | (trigger ? 0x80 : 0)`, bits 0/1 down/up, 2/3 left/right. Readers:
+  `player_update_handler 0x3DC80` (bits 2/3/0/1/7), `level_intro_screen 0x3B52A` (bit 7 confirm),
+  `0x3B53E` (bit 0 up), `0x3B560` (bit 1 down, bound `0x3B4AE`), `level_briefing 0x3D360` (bit 7),
+  `enter_high_score 0x3ACAC` (bits 7/2/3/0/1), `game_main 0x3F86C`/`0x3F9F0` and `title_screen_loop
+  0x3FB06`/`0x3FB34` (bit 7), `game_main 0x3F968` (Esc `0x3AE18 == 1`), `0x3F978`/`0x3F98C` (P
+  `0x3AE18 == 0x19`, zeroed), `palette_cheat_toggle 0x3FA44` (Space `0x3AE18 == 0x39`, toggles
+  `0x3FA42`). The ledger's `readingPc` is the prefetch PC (`0x3AE68`/`0x3AEA2`/`0x3AEBE` for the
+  three reads); the full table is in the skill's `formats.md` §5.6.
+
 ## 7. Reading list
 
 - #477 body (the campaign), the sitting records under `docs/handoffs/` (`the-st-431-after-agent-kit.md`,
   `the-st-477-after-s1-the-unpack.md`, `the-st-480-after-s2-reversible-c.md`,
-  `the-st-483-after-s3-assets.md`), the successor briefs (`the-st-480-rick-dangerous-s2.md`,
-  `the-st-488-rick-dangerous-s4.md`).
+  `the-st-483-after-s3-assets.md`, `the-st-488-after-s4-inputs.md`), the successor briefs
+  (`the-st-480-rick-dangerous-s2.md`, `the-st-488-rick-dangerous-s4.md`,
+  `the-st-478-rick-dangerous-s5.md`).
 - `design/analysis-toolchain.md` §1.4 (address classes), §4.3 (session store), §5 (the reversible C),
   §6 (assets and inputs), §7 (the kit and the process), §9 (checks), §10–§11 (what is open).
 - `design/disk-loader.md` (containers, BPB, root), `design/machine-debugging.md` §4 (the probe and

@@ -1,6 +1,6 @@
-# The missing-tooling register (measured in S1, `#477`; extended in S3)
+# The missing-tooling register (measured in S1, `#477`; extended in S3 and S4)
 
-State on `0a04619e` (S3's tip; S1's `0d98cd1e` and S2's `dfe5d75a` rows unchanged); update the
+State on `179ffb67` (the S3 landing; S1's `0d98cd1e` and S2's `dfe5d75a` rows unchanged); update the
 state cell when a ticket lands.
 
 | tool | state today | what it blocks | ticket / route |
@@ -13,12 +13,16 @@ state cell when a ticket lands.
 | **8-px row-interleaved tile layout** (`assets tile`/`screen` have `word-interleaved` — width % 16 — and `contiguous-planes` only) | missing; the title's `font_8x8` (256 × 32 B `0xCC0A`) and `tiles_level_a/b` (256 × 32 B `0xEC0A`/`0x10C0A`) are 8 rows × 4 plane bytes; S3's decode is scratch-verified only, raw slices in `work/body-project/assets/raw/` | PNG round trip of the font and both tilesets | **#485** (S3) |
 | **unmasked 4-plane longword sprites** (`assets sprite` is five-field masked 16-px groups) | missing; the title's 256 entity frames (`0x1DBDA..0x32BDA`, 336 B each = 32 px × 21 rows × 16 B/row of four big-endian plane longs, no mask field) are a raw slice | PNG round trip + sprite-set decode of the frames | **#486** (S3) |
 | **PSG tracker decode + real SNDH player** (`assets sndh` only wraps an unmodified driver into the container) | missing; the sound engine+data `0x367FC..0x38782` (8 070 B) wraps and round-trips (`identical: true`) but the timer vector install is absolute (`0x36C0E` in `$134`), `sound_play` takes a channel-table index + replay flag, and the tempo is MFP Timer A; tables documented in `formats.md` §5.5 | a playable SNDH and a decoded song compared with the PSG capture | **#487** (S3) |
-| **raw input injection on a floppy boot** (`keys <rom>` boots a ROM only; `probe --floppy` has no injection option; `boot --type` types host characters through the boot ROM's layout) | missing (measured while writing the S4 brief; not hit yet) | attributing the title's read sites (`0x3AE17` joystick port 1 record, `0x3AE18` scancode) to injected bytes | named in **#488** (file it in S4 if hit) |
+| **raw input injection on a floppy boot** (`keys <rom>` boots a ROM only; `probe --floppy` has no injection option; `boot --type` is gated on the desktop — on the title `frames_to_desktop=never`, `type_frame=never`, `type_bytes=0` because the cracktro's `Crawcin` blocks before the desktop) | missing; S4 measured on a scratch driver outside the-st (`work/s4-injector/`: `Controllers.Press/Release`, `Controllers.Stick`, `MachineDebugger` → the `keys`-shaped ledger) | attributing the title's read sites (`0x3AE17` joystick port 1 record, `0x3AE18` scancode) to injected bytes from the tree alone | **#490** (filed by S4; body carries the witness row) |
 | **unpacked-image project kind** | **not needed** — the unpacked image is a standard GEMDOS PRG (`601A`, tlen 227 246, empty relocation stream); `init`/`decompile` take it at base `0x0157D4` as a `prg` | — | none filed |
 | the **process** (was one record `analysis/report.md` of #431) | landed in S1: `design/game-revival.md` + this skill | — | #477 |
 
 ## Workarounds available today
 
+- Inputs (S4): the scratch driver `/opt/data/the-st-analysis/rick-dangerous/work/s4-injector/`
+  (`dotnet bin/Release/net11.0/s4inject.dll scripts/<script>.json results/<out>.json`) — the tree's
+  own `Machine`/`Controllers`/`MachineDebugger` with a JSON schedule of scancode and stick
+  injections and the `keys`-shaped ledger out; a measurement, not a landed tool (#490).
 - Assets (S3): the four screens round-trip with `assets screen` and the sound engine wraps with
   `assets sndh` (`process.md` §4.2). The font/tilesets/entity frames have no decoder yet (#485/#486):
   the raw slices are in `work/body-project/assets/raw/` and their layout is in `formats.md` §5.2/§5.4;
