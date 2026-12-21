@@ -3,7 +3,8 @@
 All numbers on `the-st` `0d98cd1e` (the tip the S1 sitting cut from; the brief for S1 named
 `c2602eb1`, and `origin/main` moved with #467 in between — re-take on the tip you name). S2's
 numbers were re-taken on `dfe5d75a` (sources identical to `c3c413a7`: compiled-source tree sha256
-`b67dd0fb…`).
+`b67dd0fb…`). S3's numbers were re-taken on `0a04619e` (sources identical to `dfe5d75a`, same
+compiled-source tree sha256; the #483 branch cuts from it).
 
 ## The quick readings (fast; re-take on your worktree's fresh build)
 
@@ -67,6 +68,25 @@ new file — re-build (`dotnet build-server shutdown` first if a concurrent buil
 **The sharpest proof for S2** is the round trip of the whole 226 120-byte block: `compile --verify`
 rebuilt the image byte-identically with all 132 placed functions equal after the renames (a wrong
 name, type or seed would move a statement's bytes and fail at its address).
+
+## The S3 asset witnesses (#483 S3; re-taken on `0a04619e`)
+
+| witness | reading |
+|---|---|
+| quick readings (fresh `483-rick-dangerous-s3` worktree, Debug harness) | `check-volume 64`, `check-disasm 50`, `check-reversec 102`, `check-st-calls 48`, `check-assets 54`, `check-probe 42`, `check-trace-diff 18` `ok` — same as the brief expected |
+| `assets screen` ×4 (`--png-roundtrip`) | title screen `0x15BDA` 320×200: PNG 5 605 B sha256 `b90c58a0…`, `identical: true`; HALL OF FAME `0x33FDA` 320×32: PNG 660 B `e4b5666a…`; CONGRATULATIONS! `0x32BDA`: PNG 823 B `2573832e…`; SELECT LEVEL `0x353DA`: PNG 701 B `a9f4a957…` — all `identical: true`, `paletteEntries: 16`, palette `0000 0600 0533 0743 0111 0025 0036 0120 0231 0210 0420 0630 0222 0333 0444 0555` |
+| `assets sndh` | driver `0x367FC..0x38782` 8 070 B sha256 `a2fec345…`; SNDH 8 118 B sha256 `bd5c93dd…`, `init 190 / exit 0 / play 508`, `codeOffset 48`, `identical: true` (container round trip; a real player is #487) |
+| project `./verify` | `equal: true`, image 226 120 / 226 120, 132 functions all equal (unchanged) |
+| session store | 180 names, 180 accepted, `clean: true`, 0 flagged (S2's 163 + 17 asset names; 15 evidences corrected in place, 1 renamed `tile_gfx_8x8` -> `macro_tile_table`) |
+| raw slices (`assets/raw/`) | `font_8x8.bin` 8 192 B `ebb31686…`; `tiles_level_a.bin`/`b.bin` 8 192 B `5ff39e6c…`/`a1ef09f1…`; `level_maps.bin` 8 144 B `881ed7a3…`; `macro_tiles.bin` 4 096 B `4af8421f…`; `title_screen.bin` 32 000 B `64ad179c…`; `entity_frames.bin` 86 016 B `b1f03c5b…`; banners 5 120 B each |
+| filed the same turn | **#485** 8-px row-interleaved plane-byte tiles (font/tilesets), **#486** unmasked 4-plane longword sprites (entity frames), **#487** PSG tracker decode + real SNDH player; next sitting **#488** (S4 inputs) filed and claimed |
+| source tree | `git diff --stat 0a04619e HEAD -- src/TheST.Machine` empty; compiled-source tree sha256 equals `b67dd0fb…`; `scripts/validate.sh` not owed (docs-only) |
+
+**The S3 witnessing split**: the four PNG round trips and the SNDH container round trip are tooling
+witnesses; the font/tileset/sprite-frame decodes are **documented only** (a scratch script checked
+the layout is right; the shapes are #485/#486). The sharpest tooling proof is the four `assets
+screen` round trips (`binary -> PNG -> binary` byte-identical, the PNGs visually the title screen
+and the three banners) plus `assets sndh` preserving all 8 070 driver bytes.
 
 ## What a landing must prove
 

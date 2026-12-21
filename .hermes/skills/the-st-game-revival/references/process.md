@@ -12,14 +12,17 @@ the game body's project at scale and the naming pass. The records with the full 
   skill, `docs/handoffs/` (records and briefs).
 - Project (never in the-st): `/opt/data/the-st-analysis/rick-dangerous/`
   - `disks/` — the owner's image copy;
-  - `analysis/` — `report.md` (#431), `s1-unpack.md`, `s2-reversible-c.md`, the CLI answers
-    (`verify-*.json`, `s2-*.json`, `session-*.json`), the session store document;
+  - `analysis/` — `report.md` (#431), `s1-unpack.md`, `s2-reversible-c.md`, `s3-assets.md`, the CLI
+    answers (`verify-*.json`, `s2-*.json`, `s3-*.json`, `session-*.json`), the session store
+    document;
   - `project/` — the #431 `RICK.PRG` reversible-C project;
   - `work/` — S1: `files/` (extracted), `depack-rick.py`, `rick-unpacked.prg`,
     `unpacked-project/` (the unpacked bootstrap project), `rickdat-project/` (packed `RICK.DAT`
     round trip), `probe/` (1 MiB RAM dumps), `loader/` (the loader decompile JSON); S2:
     `body-015C5A.bin` (the 226 120-byte block at file offset 0x486 of `rick-unpacked.prg`),
-    `body-seeds3.sym` (31 `T` seeds), `body-project/` (the body's reversible-C project).
+    `body-seeds3.sym` (31 `T` seeds), `body-project/` (the body's reversible-C project); S3:
+    `body-project/assets/` (`screens/` — the four PNG round trips, `sound/` — the 8 070-byte engine
+    and the wrapped SNDH, `raw/` — the raw slices with their sha256s).
 - Analysis CLI: `tools/analysis-cli/bin/Release/net11.0/analysis-cli` (build it; the harness checks
   are `tools/validation-harness/...` and need an explicit
   `dotnet build tools/validation-harness/validation-harness.csproj -c Debug`).
@@ -150,6 +153,66 @@ $CLI init work/body-project --rom work/body-015C5A.bin --base 0x00cb04 \
   1 516 / 3 034 / 15, 31/31 symbols resolved; `compile --verify` `equal: true` on the whole
   226 120 B image, rebuilt sha256 = `e4afba32…`.
 
+## 4.2 The assets (S3)
+
+Everything is addressed in the body (`work/body-015C5A.bin`, base `0x00CB04`; CLI offset = address
+− `0xCB04`). The full asset map and the raw-slice sha256s are in `analysis/s3-assets.md`; the
+shapes are in `formats.md` §5.
+
+**What the `assets` verbs round-tripped (each `identical: true`)**:
+
+```sh
+PAL=0000,0600,0533,0743,0111,0025,0036,0120,0231,0210,0420,0630,0222,0333,0444,0555
+$CLI assets screen $BIN --width 320 --height 200 --planes 4 --layout word-interleaved \
+  --offset 0x90D6 --palette $PAL --png assets/screens/title_screen.png --png-roundtrip
+$CLI assets screen $BIN --width 320 --height 32 --planes 4 --layout word-interleaved \
+  --offset 0x274D6 --palette $PAL --png assets/screens/attract_banner.png --png-roundtrip
+#   also 0x260D6 (CONGRATULATIONS! / name entry) and 0x288D6 (SELECT LEVEL / level intro)
+python3 - <<'EOF'   # the sound engine region 0x367FC..0x38782 (8 070 B)
+d=open('/opt/data/the-st-analysis/rick-dangerous/work/body-015C5A.bin','rb').read()
+open('/opt/data/the-st-analysis/rick-dangerous/work/body-project/assets/sound/sound_engine.bin','wb').write(d[0x367FC-0xCB04:0x38782-0xCB04])
+EOF
+$CLI assets sndh assets/sound/sound_engine.bin --init 190 --exit 0 --play 508 \
+  --title "Rick Dangerous" --write assets/sound/rick_dangerous.sndh
+```
+
+`assets screen`: 320×200 and 320×32 low-res word-interleaved, 16-colour palette. `assets sndh`:
+`init` = 0xBE (`sound_play 0x368BA`), `exit` = 0 (`psg_reset 0x367FC`), `play` = 0x1FC (`sound_tick
+0x369F8`); `imageBytes 8118`, `identical: true`. **The container round trip is the witness, not
+playability**: `sound_timer_install 0x36BF2` writes the absolute vector `0x36C0E`, `sound_play`
+takes a channel-table index in d0 and a replay flag in d1, and the tempo is MFP Timer A — a real
+SNDH player + the tracker decode is **#487**.
+
+**What the verbs cannot express (raw slices + documented decode, filed the same turn)**:
+
+- `font_8x8` `0xCC0A..0xEC0A` (256 glyphs × 32 B) and `tiles_level_a`/`b` `0xEC0A`/`0x10C0A`
+  (256 × 32 B each): **8 rows × 4 plane bytes**, index `byte<<5`; `draw_glyph 0x3B0CE` /
+  `draw_tile 0x3BA74` expand to the high bytes of a 16-px group. `assets tile` refuses width 8
+  (word-interleaved) and contiguous-planes is plane-major → **#485**.
+- `entity_sprite_frames` `0x1DBDA..0x32BDA` (256 frames × 336 B, 32 px × 21 rows, 16 B/row = four
+  big-endian plane longs, no mask field: transparent = all planes 0, mask `~(p0|p1|p2|p3)` in
+  `entity_dispatch_draw 0x3CC1E`); frames named by the animation lists `0x38782..0x38C7E` off the
+  71 non-empty type records `0x39920`. `assets sprite` is five-field masked groups → **#486**.
+
+**Data (documented by its readers, not pictures)**: `macro_tile_table` `0x14BDA` (256 × 16 B =
+4×4 blocks of tile indices, `byte<<4`; renamed from S2's `tile_gfx_8x8`), the 47 sub-screen maps
+`0x12C0A..0x14BDA` (8 bytes × 9..73 rows) via the 47 sub-screen records `0x3920C` chained from
+`level_defs 0x3D10E`, collision masks `0x3BB0A`/`0x3BC0A` (256 B each), spawn records `0x39DD0`
+(523 × 6 B), high-score table `0x3AA12` (8 × 0x1E B), strings/credits, and the sound tables
+(`sound_song_table 0x3851E` 9 × 6 B, `0x3730C` note periods 84 words, `0x373B8` 3 × 1 024 B
+timer-A PSG table, `0x37FB8` 9 × 10 B instruments, `0x38012` 20 × 13 B effects, `0x38554` 408 B
+song streams, `0x386EC` 51-word offsets, `0x38752` 6 × 8 B envelopes, the three timer-effect
+streams `0x3FB72`/`0x418DE`/`0x42994`). The cracktro at `0x015864` is TOS console text (`Cconws`),
+not a bitmap.
+
+**Re-measured over S2 (revise, never append)**: the font is 8 192 B (256 glyphs), not 4 KB;
+`0x14BDA` is a macro-tile index table, not tile graphics; `draw_title_logo` copies 32 768 B
+(32 000 + 768 zero pad), not 4 096; the song table is 6-byte records (9 songs), not 12-byte;
+`0x3FA8E` and `0x3FACE` hold the same words at reset and `0x3FAAE` is the alternate palette. The
+store's evidences were corrected in place (15 fixed, 1 renamed, 17 asset names added → 180 names,
+`session --lint` clean); `design/game-revival.md` §4.3/§4.4 and these references carry the same
+corrections.
+
 ## 5. Naming with evidence, assets, inputs, rebuild, guide
 
 - Names: `session <image> --store <dir>`; `--lint`; evidence = the body fact (trap selector,
@@ -175,9 +238,13 @@ $CLI init work/body-project --rom work/body-015C5A.bin --base 0x00cb04 \
   `equal: true`. Evidence comes from the statements: hardware registers (`$FFxxxx`), trap
   annotations, string content, callers/callees, table indexes; a guessed name stays unimplemented
   until a body fact supports it.
-- Assets: the cracktro "screen" is **TOS console text** (the entry's `Cconws` string at `0x015864`);
-  it is not a bitmap asset. Real assets (level/tile/sprite data, sounds) come from the game body at
-  `0x00CB04` (S3).
+- Assets: the cracktro "screen" is **TOS console text** (the loader entry's `Cconws` string at
+  `0x015864`); it is not a bitmap asset. The real assets come from the game body at `0x00CB04` —
+  S3 measured them (`§4.2`, `formats.md` §5): four screen PNG round trips, the sound engine
+  wrapped in SNDH, and the font/tilesets/macro tiles/maps/entity frames/sound tables documented
+  (the three shapes the `assets` verbs cannot express are #485/#486/#487). The store's
+  asset-name corrections and additions (S3: 180 names) stay in the store; the C's `d_0000CC0A`
+  blob keeps its numeric name because the 170 960-byte extent is not one object.
 - Inputs: `keys` maps the reading PCs; the game's own read sites (S4).
 - Rebuild: `#478` lands the FAT12 volume writer, the `.st` encoder and `rebuild`; until then the
   project-side byte proofs are `verify` on each project (the packed `RICK.DAT` project at base
@@ -187,7 +254,9 @@ $CLI init work/body-project --rom work/body-015C5A.bin --base 0x00cb04 \
 
 ## 6. Each sitting's deliverables
 
-- the witness rows of its slice (see `witnesses.md`);
+- the witness rows of its slice (see `witnesses.md`), the CLI artefacts saved under the project's
+  `analysis/` and its `work/body-project/assets/` when the sitting is S3 (screens PNGs, sound
+  extracts, raw slices);
 - the process doc (`design/game-revival.md`) and skill updated with what it measured;
 - the sitting's after-record `docs/handoffs/the-st-<ticket>-after-<slug>.md` (one docs commit);
 - the next sitting's ticket **filed and claimed** (`gh issue edit <n> --add-assignee @me`) and its

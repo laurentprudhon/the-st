@@ -1,4 +1,5 @@
-# Formats pinned by sitting 1 (measured on `RICK.DAT`, `05a43357dff2f9ab.st`, `79c2d1d15e908ed2.stx`)
+# Formats pinned by sitting 1 (measured on `RICK.DAT`, `05a43357dff2f9ab.st`, `79c2d1d15e908ed2.stx`),
+# extended in sitting 3 (asset and input shapes, measured on the game body, `0a04619e`)
 
 ## 1. The Medway Boys / Zippy packer (`RICK.DAT`)
 
@@ -167,6 +168,109 @@ position + `THE MEDWAY BOYS`, `\x00` padded); `Getrez()` != 0 patches the byte a
 flags (+22, u32), absflag (+26, u16). Text starts at `base + 28`. Entry = `base + 28`. A relocation
 offset is TEXT-relative; relocated longword = `target − text_base` (`text_base = base + 28`); the
 stream is a first 4-byte offset then a byte stream: `0` ends, `1` skips 254, other even values add
-to the offset and fix the longword at `text_base + offset`. `absflag != 0` means no relocation
-stream. `RICK.DAT` is `absflag $FFFF`; the unpacked image is `absflag 0` with the empty stream
-`00000000`.
+to the offset and fix the longword at `text_base + offset`. `absflag != 0` means no relocation stream. `RICK.DAT` is `absflag $FFFF`; the unpacked image is
+`absflag 0` with the empty stream `00000000`.
+
+## 5. The title's assets (measured on the game body at base `0x00CB04`, S3)
+
+Every address below is a body address (`work/body-015C5A.bin`); CLI `--offset` = address − `0xCB04`.
+The CLI's own asset layouts are in the-st-analysis-toolchain -> `references/assets-and-inputs.md`
+(screen = planar word-interleaved/contiguous-planes; sprite = five-field masked 16-px groups; tile =
+consecutive planar tiles; sndh = container wrap); the shapes here are the title's.
+
+### 5.1 Screens and palettes
+
+- Low-res planar 320×200 (32 000 B) and 320×32 (5 120 B) word-interleaved, 4 planes, 16 colours:
+  title screen `0x15BDA..0x1D8DA` (plus 768 zero bytes to `0x1DBDA`, copied by
+  `draw_title_logo 0x3FB46` as `0x400`×8 longs = 32 768 B to the hidden page); banners
+  `0x32BDA` "CONGRATULATIONS!", `0x33FDA` "HALL OF FAME", `0x353DA` "SELECT LEVEL" (each copied to
+  both pages by `blit_strip_to_both_pages 0x367DA`, 0x500 longs).
+- Palettes: 16 big-endian words, ST `$0RGB` masked `$0FFF`, at `0x3FA8E` (default), `0x3FAAE`
+  (alternate), `0x3FACE` (working target = the same words as `0x3FA8E` at reset). Default words:
+  `0000 0600 0533 0743 0111 0025 0036 0120 0231 0210 0420 0630 0222 0333 0444 0555`; alternate:
+  `0000 0222 0444 0555 0000 0222 0333 0111 0333 0111 0222 0333 0222 0333 0444 0555`. Uploaded by
+  `video_init 0x3FA2C` → `palette_upload 0x3AF68` (`$FF8240`); faded by `0x3AF80`/`0x3AFEA`;
+  `palette_cheat_toggle 0x3FA44` copies `0x3FA8E` or `0x3FAAE` over `0x3FACE` when key scancode
+  `0x39` (Space) is seen (`0x3AE18`).
+- The cracktro "screen" is **not** here: it is TOS console text from `Cconws(0x015864)` (S1).
+
+### 5.2 The 8×8 tile shape (font and tilesets)
+
+- **32 bytes per tile = 8 rows × 4 plane bytes**: row `y` at `y*4` holds plane 0, 1, 2, 3; bit 7 of
+  each byte is the leftmost of the 8 pixels; plane 0 is the colour index LSB.
+- Drawn by `draw_glyph 0x3B0CE` / `draw_tile 0x3BA74`: one row's 4 plane bytes go to byte offsets
+  `0, 2, 4, 6` of the 8-byte (four-word) 16-pixel group on the screen (row stride `0xA0`), i.e. the
+  **high** byte of each plane word (the left 8 pixels); the low bytes (right 8 pixels) are another
+  tile — `draw_string_both 0x3B052` steps `x` 4 bytes per glyph (+1 on odd columns).
+- Instances: `font_8x8 0xCC0A..0xEC0A` = **256 glyphs** (index `byte<<5`, strings `0xFF`-ended;
+  `draw_string_both 0x3B052` both pages, `draw_string_page 0x3B098` one page, `draw_text_at
+  0x3B032` maps character (x, y) to `x*4 + y*1280`); `tiles_level_a 0xEC0A..0x10C0A` and
+  `tiles_level_b 0x10C0A..0x12C0A` = 256 tiles each (`level_setup 0x3B5AE` picks one into `0x3B1BC`
+  by the sub-screen selector word; `draw_tilemap 0x3B978` draws map bytes as `byte<<5` tiles via
+  `draw_tile 0x3BA74`).
+- Not expressible by `assets tile` (word-interleaved needs width % 16; contiguous-planes is
+  plane-major per picture) → **#485**.
+
+### 5.3 Macro tiles and level maps
+
+- `macro_tile_table 0x14BDA..0x15BDA` = 256 × 16 B, index `byte<<4`: each entry is **4 rows × 4
+  bytes of 8×8 tile indices** (a 4×4 tile block). `render_map_buffer 0x3BA14` copies an entry's four
+  longs into four rows of the `0x3BD6A` buffer at stride `0x20` (8 entries = 32 B per buffer row,
+  11 blocks of 4 rows = 44 rows = 1 408 B to `0x3C2EA`).
+- Level maps `0x12C0A..0x14BDA` = 8 144 B: **47 sub-screen maps**, each 8 bytes wide (8 macro tiles =
+  256 px) × 9..73 rows of macro-tile indices. Reached from the 4 `level_defs` at `0x3D10E` (20 B:
+  long mission text, word start x, word start y, word scroll_x, long sub-screen record, word text
+  length, long spawn table) → 47 14-byte sub-screen records `0x3920C..0x3949E` (word tileset
+  selector, long map ptr, long exit-table ptr, long spawn-list ptr); levels 0..3 hold 9/11/18/9
+  sub-screens. Collision masks: two 256-byte tables `0x3BB0A` (tileset A) / `0x3BC0A` (tileset B)
+  read by `tile_collision_test 0x3E95C` from the buffer bytes.
+
+### 5.4 Entity sprite frames and tables
+
+- `entity_sprite_frames 0x1DBDA..0x32BDA` = **256 frames × 336 B**: 32 px wide × 21 rows, 16 B per
+  row = **four big-endian 32-bit planes** (plane 0 at +0 .. plane 3 at +12; bit 31 = leftmost
+  pixel). No mask field: transparent = all four planes zero; `entity_dispatch_draw 0x3CC1E`
+  computes `~(p0|p1|p2|p3)` and blits with a 16-px shift (`ror.l` by `x & 0xF`).
+- Animation lists `0x38782..0x38C7E` = longword frame pointers, `0xFFFFFFFF`-terminated (40
+  referenced starts, 118 distinct frames referenced). 75 16-byte type records at `0x39920..0x39DD0`
+  (71 non-empty: 1, 4..73; `+6` long = animation list, first long → entity `+0x22`; `+0xA` long =
+  metadata pointer); `init_object_from_type 0x3B32E`. Spawn records `0x39DD0..0x3AA12` = 523 × 6 B.
+- Not expressible by `assets sprite` (five-field masked 16-px groups) → **#486**.
+
+### 5.5 Sound engine and music tables
+
+- One contiguous `lea(pc+…)`-relative region `0x367FC..0x38782` (8 070 B) = code
+  `0x367FC..0x3730C` + data `0x3730C..0x38782`; wraps as SNDH (`assets sndh`, init 190 / exit 0 /
+  play 508 = `sound_play 0x368BA` / `psg_reset 0x367FC` / `sound_tick 0x369F8`). The engine is not
+  a standalone SNDH player: `sound_timer_install 0x36BF2` writes the absolute vector `0x36C0E` into
+  `$134`, the tempo is MFP Timer A (`sound_timer_isr 0x36C0E`), `sound_play` takes a channel-table
+  index in d0 (0..28) and a replay flag in d1 → **#487**.
+- Tables (all big-endian): channel table `0x36AF4` 29 × 8 B (`+0` command 0 music / 1 effect / 2
+  timer effect, `+2` param, `+4` long stream ptr; music bookings 0..7 and 27 → songs 0..8; timer
+  effects 8/10/19 → streams `0x3FB72`/`0x418DE`/`0x42994`, 7 532/4 278/5 152 B; 17 effect bookings
+  into `0x38012`); note periods `0x3730C` 84 words (`0x0EEE`..`0x0020`, index `note+transpose+12`);
+  stream-pointer cell `0x373B4`; timer-A PSG table `0x373B8` 3 lanes × 1 024 B (256 four-byte
+  select/data commands each at `+0/+0x400/+0x800`, indexed `byte*4`); instruments `0x37FB8` 9 ×
+  10 B; effects `0x38012` 20 × 13 B; per-note streams `0x38116..0x3851E` 1 032 B; **song table
+  `0x3851E` 9 × 6 B** (three word offsets per song relative to `0x3851E`; `sound_load_track
+  0x36D02` indexes `table + d0*6`); song streams `0x38554..0x386EA` 408 B; note-offset table
+  `0x386EC` 51 words into `0x38116`; volume envelopes `0x38752` 6 × 8 B.
+- Tracker byte dispatch: `sound_step_channel 0x36E18` / `sound_track_command 0x36F2E` — `<0x80`
+  note (0x7E raw period, 0x7F rest), `0xFE` + byte transpose, `0xFF` end, `0x80..0x88` instrument
+  select from the 8 scratch slots, `0x89..0xBF` flag nibble, `0xC0..0xC7` scratch write (24-byte
+  table `0x36CE9`).
+
+### 5.6 The input storage (measured for S4)
+
+- `ikbd_init 0x3AE1A` sends `$12` (mouse off) and `$14` (joystick event reporting) through
+  `ikbd_send 0x3AE3A` (`$FFFC00` status bit 1, data `$FFFC02`) and installs vector `$118` →
+  `ikbd_isr 0x3AE4E`.
+- `ikbd_isr 0x3AE4E` reads `$FFFC02` at `0x3AE60` / `0x3AE9A` / `0x3AEB6` with state flags
+  `0x3AED2` (`$FE` seen) / `0x3AED4` (`$FF` seen): `$FE` (joystick port 0 header) → next byte to
+  `0x3AE16`; `$FF` (port 1 header) → next byte to `0x3AE17`; any other byte (keyboard scancode,
+  bit 7 = break) → `0x3AE18`. Record byte = `(stick & 0x0F) | (trigger ? 0x80 : 0)`
+  (`Controllers.cs` constants `Stick0Header`/`Stick1Header`/`Trigger`).
+- Readers: `player_update_handler 0x3DC32` reads `0x3AE17` (bits 2/3 left/right, 0/1 down/up,
+  bit 7 trigger); `level_intro_screen 0x3B4B2` and `enter_high_score 0x3ABB8` read `0x3AE17`;
+  `game_main 0x3F816` reads `0x3AE18` == 0x01 (Esc) / 0x19 (P); `palette_cheat_toggle 0x3FA44`
+  reads `0x3AE18` == 0x39 (Space); wait loops test bit 7 of `0x3AE17`.

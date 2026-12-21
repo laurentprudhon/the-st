@@ -3,10 +3,12 @@
 Ticket **#477** (the campaign; wayfinder map and deliverables in its body). This is the repeatable
 process measured so far: sitting 1 (S1, 2026-12-21, tree `0d98cd1e`) took the unpack and the process
 kernel; sitting 2 (S2, 2026-12-21, tree `dfe5d75a` — sources identical to `c3c413a7`) took the game
-body's reversible-C project at scale and the naming pass. The skill
-`.hermes/skills/the-st-game-revival/` carries the same process as operating instructions (commands,
-traps, formats, witnesses); the sitting records live beside this file under `docs/handoffs/`
-(`the-st-477-after-s1-the-unpack.md`, `the-st-480-after-s2-reversible-c.md`).
+body's reversible-C project at scale and the naming pass; sitting 3 (S3, 2026-12-21, tree `0a04619e`
+— sources identical to `dfe5d75a`) took the assets (screens, palettes, font/tilesets, maps, sprite
+frames, sound and music). The skill `.hermes/skills/the-st-game-revival/` carries the same process
+as operating instructions (commands, traps, formats, witnesses); the sitting records live beside this
+file under `docs/handoffs/` (`the-st-477-after-s1-the-unpack.md`,
+`the-st-480-after-s2-reversible-c.md`, `the-st-483-after-s3-assets.md`).
 
 ## 1. The rules the campaign runs on
 
@@ -49,8 +51,8 @@ traps, formats, witnesses); the sitting records live beside this file under `doc
 |---|---|---|---|
 | **S1** | the unpack and the process kernel: A1–A4 | unpacked image (base, range, sha256) + `compile --verify` equal on it; `design/game-revival.md` + `.hermes/skills/the-st-game-revival/` seeded; missing-tooling tickets filed | **landed 2026-12-21** (`docs/handoffs/the-st-477-after-s1-the-unpack.md`) |
 | **S2** | the game's reversible-C project(s): the decompiled title named with evidence (session store `session --lint` clean at scale), every function equal under `compile --verify`; the naming workflow written down | project(s) at scale: functions/statements verified equal, lint clean, the naming rules in the skill | **landed 2026-12-21** (`docs/handoffs/the-st-480-after-s2-reversible-c.md`) |
-| S3 | the assets: screens, sprites/tiles, palettes, sounds/music extracted and round-tripped; the format documented | each asset PNG/SND round trip identical; the decode documented with its addresses | **filed #483**, brief `docs/handoffs/the-st-483-rick-dangerous-s3.md` |
-| S4 | the inputs: the key map resolved against the live machine and the game's own read sites | `keys` on the rebuilt title; each control attributed to its reading PC | named in #477 |
+| S3 | the assets: screens, sprites/tiles, palettes, sounds/music extracted and round-tripped; the format documented | each asset PNG/SND round trip identical; the decode documented with its addresses | **landed 2026-12-21** (`docs/handoffs/the-st-483-after-s3-assets.md`; missing decoders **#485/#486/#487**) |
+| S4 | the inputs: the key map resolved against the live machine and the game's own read sites | `keys` on the rebuilt title; each control attributed to its reading PC | **filed #488**, brief `docs/handoffs/the-st-488-rick-dangerous-s4.md` |
 | S5 | the rebuild: FAT12 volume writer, `.st` encoder, `rebuild` verb, `check-rebuild` rows, `validate.sh` row; rebuilt PRG bytes equal original files and rebuilt image sha256 equal `05a43357…f580` | the image hash equals the original's; the rebuilt disk boots the title with the same boot/probe witness | **filed #478** |
 | S6 | the guide: mechanics, level/entity formats, engine loops, interrupts/sound, screen flow, scoring/timer, controls, cited into the reversible C | the document reviewed against the code: every claim names its function or address | named in #477 |
 | S7 | the campaign screen: re-read the skill/design against what the sessions actually did; close #477 | the process doc and skill match the landed tooling and its evidence | named in #477 |
@@ -150,9 +152,10 @@ traps, formats, witnesses); the sitting records live beside this file under `doc
   / 8x8 font text, the tilemap and scroll renderer, the entity array `0x3C2EE` (0x4C-byte records,
   `0xFFFF` sentinel), spawn pools and handler table `0x3C6CC`, high-score table / name entry, the
   bonus countdown timer (BCD), and the title/attract loop. Named data/variables include
-  `game_header_block` `0x00CB04`, `font_8x8` `0x00CC0A`, `tile_gfx_8x8` `0x14BDA`,
-  `title_logo_gfx` `0x15BDA`, `level_names` `0x3B444`, `mission_text` `0x3D4EA`, `palettes`
-  `0x3FA8E`, `screen_base` `0x3AED6`, `vblank_counter` `0x3AF20`, `key_code` `0x3AE18`,
+  `game_header_block` `0x00CB04`, `font_8x8` `0x00CC0A`, `macro_tile_table` `0x14BDA` (renamed in
+  S3 from `tile_gfx_8x8` — a table of 4×4 tile-index blocks, not graphics), `title_logo_gfx`
+  `0x15BDA`, `level_names` `0x3B444`, `mission_text` `0x3D4EA`, `palettes` `0x3FA8E`,
+  `screen_base` `0x3AED6`, `vblank_counter` `0x3AF20`, `key_code` `0x3AE18`,
   `scroll_x` `0x3B1B6`, `lives_left` `0x3CF1A`, `game_over_flag` `0x3DB04`,
   `level_complete_flag` `0x3C33A`, `bonus_timer_*` `0x3DA04..08`.
 - **The C keeps what, the store keeps why.** The project's declarations were renamed for the 93
@@ -165,14 +168,78 @@ traps, formats, witnesses); the sitting records live beside this file under `doc
   `/opt/data/the-st-analysis/rick-dangerous/analysis/s2-reversible-c.md`; the record is
   `docs/handoffs/the-st-480-after-s2-reversible-c.md`.
 
+### 4.4 the assets: screens, tiles, frames, sound and music (S3, 2026-12-21 on `0a04619e`)
+
+Full tables, commands and raw-slice hashes: `/opt/data/the-st-analysis/rick-dangerous/analysis/s3-assets.md`.
+All addresses are body addresses at base `0x00CB04`; the project's assets live in
+`work/body-project/assets/` (`screens/`, `sound/`, `raw/`).
+
+- **Screens (4 PNG round trips identical)** — low-res 320×200 / 320×32, 4 planes, word-interleaved,
+  with the default palette (`0x3FA8E` = `0x3FACE`, 16 ST `$0RGB` words `0000 0600 0533 0743 0111
+  0025 0036 0120 0231 0210 0420 0630 0222 0333 0444 0555`):
+  `title_screen.png` from `0x15BDA` (32 000 B; `draw_title_logo 0x3FB46` copies `0x400`×8 longs =
+  32 768 B = the screen + 768 zero pad to `0x1DBDA`), and three 5 120 B (320×32) banners copied to
+  both pages by `blit_strip_to_both_pages 0x367DA`: `0x33FDA` "HALL OF FAME"
+  (`draw_attract_screen 0x3AB06`), `0x32BDA` "CONGRATULATIONS!" (`enter_high_score 0x3AC36`),
+  `0x353DA` "SELECT LEVEL" (`level_intro_screen 0x3B4DC`). `assets screen --png-roundtrip` reported
+  `identical: true` on each (PNG sha256s in the record).
+- **Palettes**: `0x3FA8E` (default) and `0x3FAAE` (alternate) are the two 16-word constants
+  `palette_cheat_toggle 0x3FA44` copies over the working target `0x3FACE` (key Space `0x39`, flag
+  `0x3FA42`); `0x3FACE` is byte-identical to `0x3FA8E` at reset, is uploaded to `$FF8240` by
+  `video_init 0x3FA2C` → `palette_upload 0x3AF68`, and is what `palette_fade_in/out` ramp toward.
+- **Font and tilesets** — every 8×8 4-plane tile is **32 B = 8 rows of 4 plane bytes** (bit 7 =
+  leftmost pixel; index `byte<<5`); `draw_glyph 0x3B0CE` / `draw_tile 0x3BA74` expand one to the
+  high bytes of a 16-px group's four plane words (offsets `0/2/4/6`, stride `0xA0`).
+  `font_8x8` `0xCC0A..0xEC0A` = **256 glyphs × 32 B = 8 192 B** (corrected from S2's "4 KB");
+  `tiles_level_a` `0xEC0A..0x10C0A` and `tiles_level_b` `0x10C0A..0x12C0A` = 256 tiles × 32 B each
+  (`level_setup 0x3B5AE` puts one in `0x3B1BC` by the sub-screen selector word: 20 vs 27 of 47;
+  `draw_tilemap 0x3B978` → `draw_tile 0x3BA74`). **`assets tile` cannot express the shape**
+  (`word-interleaved` refuses width 8; `contiguous-planes` is plane-major) → **#485**; raw slices
+  only for now.
+- **Macro tiles and maps**: `macro_tile_table` `0x14BDA..0x15BDA` = 256 × 16 B (4×4 blocks of 8×8
+  tile indices, index `byte<<4`; renamed from S2's misleading `tile_gfx_8x8`); `level_maps`
+  `0x12C0A..0x14BDA` = 8 144 B = **47 sub-screen maps** (8 bytes wide × 9..73 rows of macro-tile
+  indices) reached from the 4 level defs `0x3D10E` (4 × 20 B) through the 47 14-byte sub-screen
+  records `0x3920C..0x3949E` (word selector, long map, long exit table, long spawn list); levels
+  0..3 hold 9/11/18/9 sub-screens; `render_map_buffer 0x3BA14` builds the 44×32 B buffer `0x3BD6A`
+  (1 408 B), `tile_collision_test 0x3E95C` uses the 256 B mask tables `0x3BB0A`/`0x3BC0A`.
+- **Entity sprite frames** — `0x1DBDA..0x32BDA` = 86 016 B = **256 frames × 336 B** (32 px × 21
+  rows; 16 B/row = four big-endian longword planes, no mask field: transparent where all planes
+  are 0, mask `~(p0|p1|p2|p3)` computed by `entity_dispatch_draw 0x3CC1E`); frames are named by 40
+  animation lists in `0x38782..0x38C7E` (longword pointers, `0xFFFFFFFF` end) hung off the 71
+  non-empty 16-byte type records `0x39920..0x39DD0` (`init_object_from_type 0x3B32E`). **The
+  masked five-field `assets sprite` cannot express it** → **#486**.
+- **Sound and music** — the engine + data is one contiguous `lea(pc+…)`-relative region
+  `0x367FC..0x38782` (8 070 B; code `0x367FC..0x3730C` = 17 routines, data `0x3730C..0x38782`).
+  Extracted and wrapped by `assets sndh --init 190 --exit 0 --play 508 --title "Rick Dangerous"`
+  → `identical: true`, 8 118 B (container round trip only: `sound_timer_install 0x36BF2` writes
+  the absolute vector `0x36C0E`, `sound_play 0x368BA` takes a channel-table index in d0 and a
+  replay flag in d1, and the tempo is MFP Timer A — a real SNDH player and a tracker decode are
+  **#487**). Tables measured: channel table `0x36AF4` 29 × 8 B (0 music / 1 effect / 2 timer
+  effect; music bookings 0..7 and 27 → songs 0..8), note periods `0x3730C` 84 words, timer-A PSG
+  table `0x373B8` 3 × 1 024 B, instruments `0x37FB8` 9 × 10 B, effects `0x38012` 20 × 13 B,
+  per-note streams `0x38116` 1 032 B, **song table `0x3851E` 9 × 6 B** (corrected from S2's
+  "12-byte records"), song streams `0x38554` 408 B, note offsets `0x386EC` 51 words, volume
+  envelopes `0x38752` 6 × 8 B; three timer-effect streams at `0x3FB72`/`0x418DE`/`0x42994`.
+- **Not a bitmap**: the cracktro at `0x015864` (unpacked image) is TOS console text from `Cconws`
+  (S1). **Stays undecoded**: the tracker/effect byte streams (documented by their readers), the
+  game-data tables (spawn/exit/high-score), and the pictures behind #485/#486.
+- **Store corrections applied in place** (no addendum): 15 evidences fixed, `tile_gfx_8x8` renamed
+  `macro_tile_table`, 17 asset names added (180 names, `session --lint` `clean: true`); project
+  `./verify` still `equal: true` (132 functions).
+
 ## 5. The missing-tooling register
 
-| tool | state today (measured on `0d98cd1e` S1 / `dfe5d75a` S2) | what it blocks | ticket |
+| tool | state today (measured on `0d98cd1e` S1 / `dfe5d75a` S2 / `0a04619e` S3) | what it blocks | ticket |
 |---|---|---|---|
 | FAT12 volume writer (`Volume` is read-only: `Open`/`Report`/`Files`/`Find`/`ReadFile`/`ExtractTo`) | missing | putting a rebuilt file's bytes back on its cluster chain | **#478** |
 | `.st` raw encoder (`MsaWriter.Encode` and `StxWriter.Encode` exist; `StReader` has no writer) | missing | writing a rebuilt `.st` container | **#478** |
 | `analysis-cli rebuild` verb (no verb takes a project + image, replaces files and re-encodes) | missing | the S5 round trip `PRG bytes equal, image sha256 equal` | **#478** |
 | `analysis-cli depack` (the Medway packer decoder) + `check-depack` | format written (`formats.md`), re-implemented in the project's `work/depack-rick.py`; no in-tree decoder/verb | re-unpacking a packed title from the tree alone | **#479** |
+| 8-px row-interleaved plane-byte bitmap tiles (font `0xCC0A`, tilesets `0xEC0A`/`0x10C0A`): `assets tile` has word-interleaved (width % 16) and contiguous-planes only | missing; S3's decode is scratch-verified only, raw slices in the project | PNG round trip of the font and both tilesets | **#485** |
+| unmasked 4-plane longword-row sprites (entity frames `0x1DBDA`, 256 × 336 B): `assets sprite` expects five-field masked 16-px groups | missing; raw slice extracted | PNG round trip of the 256 entity frames | **#486** |
+| PSG tracker decode + a real SNDH player (driver `0x367FC..0x38782` wraps and round-trips; the timer vector is absolute, `sound_play` takes a channel index and a replay flag, tempo is MFP Timer A) | missing; tables documented, container round trip `identical: true` | a playable SNDH and a decoded song compared with the PSG capture | **#487** |
+| raw input injection on a floppy boot with ACIA reading-PC attribution (`keys` boots a ROM image only; `probe` boots a floppy but has no injection; `boot --type` types characters through the boot ROM's layout) | missing (measured while writing the S4 brief; not hit yet) | attributing the title's stick/key read sites (`0x3AE17`/`0x3AE18`) to injected bytes | named in **#488** (file it in S4 if hit) |
 | unpacked-image project kind (`init`/`decompile` take `prg` or `rom` only) | **not needed** — the unpacked image carries its own GEMDOS PRG header (S1 settled) | — | none |
 | explicit entry seed for a raw image (`decompile`/`init --rom` record `entry = loadBase`; no `--entry`) | **not needed for S2** — `init --rom body.bin --base 0x00cb04 --symbols seeds.sym` seeds the real entry `0x00CC04` and the handler entries as `T` rows; the manifest's `entry` field reads the image base (`0x00CB04`) | a project whose real entry is not `loadBase` and has no symbol table | none filed (recorded deviation) |
 | the process (was one record, `/opt/data/the-st-analysis/rick-dangerous/analysis/report.md`) | landed in S1: this document + the skill | — | #477 |
@@ -197,11 +264,26 @@ Short index; the full tables are in `.hermes/skills/the-st-game-revival/referenc
   recovered / 132 placed functions, 4 563 statements, code 17 640 B, verify `equal: true`; seed
   list `work/body-seeds3.sym` (entry + 25 `0x3C6CC` handler pointers + 4 `lea a2` callbacks +
   `0x3C850`).
+- **The title's assets** (S3, measured on `0a04619e`): low-res word-interleaved screens/banners
+  (`0x15BDA` 320×200; `0x32BDA`/`0x33FDA`/`0x353DA` 320×32) with the 16-word ST `$0RGB` palettes
+  (`0x3FA8E` = `0x3FACE` default, `0x3FAAE` alternate); 8×8 4-plane tiles as **32 B = 8 rows × 4
+  plane bytes** (`font_8x8` `0xCC0A` 256 glyphs = 8 192 B; `tiles_level_a/b` `0xEC0A`/`0x10C0A`
+  256 tiles each; index `byte<<5`); `macro_tile_table` `0x14BDA` 256 × 16 B (4×4 tile-index blocks,
+  `byte<<4`); `level_maps` `0x12C0A` 47 sub-screen maps (8 × 9..73 bytes) via the 47 sub-screen
+  records `0x3920C` chained from `level_defs` `0x3D10E`; entity frames `0x1DBDA` 256 × 336 B
+  (32×21 px, 16 B/row = four big-endian plane longs, mask implied), animation lists `0x38782`;
+  sound driver `0x367FC..0x38782` (8 070 B) with 29×8 channel table `0x36AF4`, 84-word note
+  periods `0x3730C`, 3×1 024 B timer-A PSG table `0x373B8`, 9×10 B instruments `0x37FB8`,
+  20×13 B effects `0x38012`, **9×6 B song table `0x3851E`**, 408 B song streams `0x38554`,
+  51-word note offsets `0x386EC`, 6×8 B envelopes `0x38752`. Full tables in
+  `/opt/data/the-st-analysis/rick-dangerous/analysis/s3-assets.md` and the skill's `formats.md`.
 
 ## 7. Reading list
 
 - #477 body (the campaign), the sitting records under `docs/handoffs/` (`the-st-431-after-agent-kit.md`,
-  `the-st-477-after-s1-the-unpack.md`), the successor briefs (`the-st-480-rick-dangerous-s2.md`).
+  `the-st-477-after-s1-the-unpack.md`, `the-st-480-after-s2-reversible-c.md`,
+  `the-st-483-after-s3-assets.md`), the successor briefs (`the-st-480-rick-dangerous-s2.md`,
+  `the-st-488-rick-dangerous-s4.md`).
 - `design/analysis-toolchain.md` §1.4 (address classes), §4.3 (session store), §5 (the reversible C),
   §6 (assets and inputs), §7 (the kit and the process), §9 (checks), §10–§11 (what is open).
 - `design/disk-loader.md` (containers, BPB, root), `design/machine-debugging.md` §4 (the probe and
