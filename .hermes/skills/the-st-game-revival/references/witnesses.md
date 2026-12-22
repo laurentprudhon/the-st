@@ -7,7 +7,10 @@ numbers were re-taken on `dfe5d75a` (sources identical to `c3c413a7`: compiled-s
 compiled-source tree sha256; the #483 branch cuts from it). S4's numbers were re-taken on
 `179ffb67` (the S3 landing; sources identical to `0a04619e`, same compiled-source tree sha256).
 S5's numbers were re-taken on the fresh `478-rick-dangerous-s5` worktree of `c068f707` (the S4
-landing), and the S5 code is `b169eac5`.
+landing), and the S5 code is `b169eac5`. S6's numbers were re-taken on the fresh
+`496-rick-dangerous-s6` worktree of `7ba0288c` (the S5 landing). S7's numbers were re-taken on
+the fresh `498-rick-dangerous-s7` worktree of `73dc7ebd` (the S6 landing; sources identical to
+`7ba0288c`).
 
 ## The quick readings (fast; re-take on your worktree's fresh build)
 
@@ -150,9 +153,10 @@ literal fixtures (a fragmented chain, the untouched regions, the refusals).
 
 Measurements: `/opt/data/the-st-analysis/rick-dangerous/analysis/s6-guide-citations.txt`,
 `s6-verify.json`, `s6-session-lint.json`; the guide outside `the-st` under
-`/opt/data/the-st-analysis/rick-dangerous/guide/` (11 files, 1 451 lines); checker
+`/opt/data/the-st-analysis/rick-dangerous/guide/` (11 markdown files, 1 451 lines, plus its
+self-contained `rick-dangerous-guide.html`, built per `process.md` §4.6); checker
 `work/guide-citations.py`; driver run `work/s4-injector/scripts/s6-pause.json` →
-`results/s6-pause.json(.frames.csv)`.
+`results/s6-pause.json` + `results/s6-pause.json.frames.csv`.
 
 | witness | reading |
 |---|---|
@@ -170,6 +174,31 @@ Measurements: `/opt/data/the-st-analysis/rick-dangerous/analysis/s6-guide-citati
 pending death request `0x3DB1A` taken on the first resumed player update; the Esc test skipped
 while `0x3DB04` is set). Docs-only: the source tree is byte-identical and `validate.sh` was not
 owed.
+
+## The S7 campaign-screen witnesses (#498 S7; docs-only above `73dc7ebd`)
+
+The screen has nothing to build: it re-reads `design/game-revival.md`, this skill and the
+`.hermes/skills/README.md` row against what S1–S6 landed, corrects in place and proves the tree
+did not move. Its readings (all re-taken in the fresh `498-rick-dangerous-s7` worktree of
+`73dc7ebd`):
+
+| witness | reading |
+|---|---|
+| quick readings (fresh `498-rick-dangerous-s7` worktree of `73dc7ebd`, Debug harness) | `check-volume 64`, `check-disasm 50`, `check-reversec 102`, `check-st-calls 48`, `check-assets 54`, `check-probe 42`, `check-trace-diff 18`, `check-rebuild 39` `ok` |
+| docs-only proof | `git ls-tree -r origin/main -- src tools tests '*.sln' \| sha256sum` = `70a38d3dad668e3722aa389c8e51ff3622b1ee668123bf7f34343798ebb2014b` on `73dc7ebd` and on the docs commit; `scripts/validate.sh` **not owed / not run**; `src/TheST.Machine` diff empty; no bless owed |
+| four projects' `./verify` (`analysis/s7-verify.json`) | `project/` (1 function), `work/rickdat-project/` (2), `work/unpacked-project/` (1), `work/body-project/` (132 functions, 226 120 B) — all `equal: true` |
+| the store (`analysis/s7-session-lint.json`) | **181 names, 181 accepted, `clean: true`, flagged []** |
+| the citation checker (`analysis/s7-guide-citations.txt`) | **address tokens 1 659, name+address pairs 517, symbol mentions 83, unresolved 0** over the 11 markdown files |
+| the guide's files | 11 markdown files (1 451 lines) + `rick-dangerous-guide.html` (606 140 B, 17 embedded previews, 11 `<h1>` = hero + 10 chapters) |
+| the two skill copies | `diff -rq .hermes/skills/the-st-game-revival/ /opt/data/skills/the-st-game-revival/` clean after the mirroring |
+| the screen's own table | the S7 record's `row \| checked \| verdict` table (design §2/§3/§5/§6/§7, the four skill references, the profile copy, the README row) |
+
+**The S7 witnessing split**: the screen is a verification pass, not a build; its witness is the
+source tree's identity (`ls-tree` hash equal on both sides), the eight re-taken counts, and the
+row table — plus what the pass found stale and corrected (the `disks/` path, the
+`results/s6-pause.json.frames.csv` name, the 4-vs-5 level records in `formats.md` §5.3, the
+`0xFFFF` sentinel sentence in `process.md` §4.1, the `§1.4` pointer, `formats.md` §5.6→§5.7, the
+guide's 180→181 names, the §4.6 HTML section the profile copy held but the repo did not).
 
 ## What a landing must prove
 

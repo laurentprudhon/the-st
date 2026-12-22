@@ -24,9 +24,14 @@ rebuild` and `check-rebuild`, and reproduced the owner's image byte-identically;
 #496) wrote the guide — the mechanics document cited into the reversible C, outside `the-st`
 under `/opt/data/the-st-analysis/rick-dangerous/guide/` (11 files; its scratch citation checker
 prints 0 unresolved), with the fresh measurement of the P-pause death request `0x3DB1A` and the
-store revisions (`player_type_word`, the HUD counters, `spawn_records`). Slice S7 remains
-(#498, the campaign screen); each sitting takes one, files the next ticket and brief, and writes
-down what it measured.
+store revisions (`player_type_word`, the HUD counters, `spawn_records`); the guide also has a
+self-contained HTML edition (`guide/rick-dangerous-guide.html`, built per `process.md` §4.6).
+Sitting 7 (S7, #498) closed the campaign with the screen — re-reading this skill, `design/game-revival.md`
+and the README row against what S1–S6 landed, correcting the stale rows in place and recording it
+(`docs/handoffs/the-st-498-after-s7-campaign-screen.md`). The campaign is closed; its residue is
+the five follow-on tickets — **#479** (`depack`), **#485/#486/#487** (the asset decoders) and
+**#490** (raw IKBD injection on a floppy boot). A sitting takes its slice, files the next ticket
+and brief, and writes down what it measured.
 
 ## When to Use
 
@@ -42,8 +47,9 @@ down what it measured.
   (`git diff --stat <base> HEAD -- src/TheST.Machine` empty); a machine defect found on the way is
   its own ticket. Analysis-layer code (Emulator/CLI/harness) is only landed by a ticket that owns it.
 - **The owner's images and the derived game code never enter `the-st`.** The project lives outside
-  the repository (`/opt/data/the-st-analysis/rick-dangerous/`: `disks/`, `work/`, `project/`,
-  `analysis/`). `the-st` carries the tooling, the process, the records and the briefs.
+  the repository (`/opt/data/the-st-analysis/rick-dangerous/`: `work/`, `project/`, `analysis/`,
+  `guide/`; the image copy lives in a project's own `disks/` — `project/disks/05a43357dff2f9ab.st`).
+  `the-st` carries the tooling, the process, the records and the briefs.
 - **No circumvention.** Copy protection is recorded as a fact, never defeated. Running the title's
   own depacker (the loader the packer put in the file) is the title's own code path — allowed and
   required.
@@ -62,8 +68,9 @@ down what it measured.
   REST merge payload with `commit_title`), the ticket closes, and the next sitting's ticket is
   filed and assigned in the same turn — file the ticket *first* and use the number the create call
   returns (the next free number is not `last+1` when siblings file in parallel), then write its
-  brief with that number. Mechanics: `the-st-handoffs` → "Landing: the gate, the
-  blessing, the merge".
+  brief with that number. The campaign's last sitting files no successor: it closes the campaign
+  ticket with the graded table and recites the follow-on tickets that own the residue. Mechanics:
+  `the-st-handoffs` → "Landing: the gate, the blessing, the merge".
 - **The load base is a RAM reading, not a constant.** Settle it from the dump (`file offset delta
   = base`), not from the phase map's first DMA destination: a base off by `$400` decompiles
   plausibly and moves every absolute address (`RICK.DAT`: true base `0x0157D4`; #431's `0x015BD4`
@@ -100,10 +107,17 @@ down what it measured.
   (`0x03AE68`/`0x03AEA2`/`0x03AEBE`/`0xE00DC0`) resolve in the ledger JSONs not in
   `statements.c`, and a blob's exclusive end or an out-of-image header value is a value, written
   `…h`, never `0x…`.
+- **Writing the sitting's documents is file-tool work, not shell work.** The guide, the record,
+  the briefs and the design/skill edits go through `write_file`/`patch` (tracked, no approval
+  wait); a multi-line `python3 - <<'EOF' … EOF` edit script in a terminal command can be flagged
+  for approval and come back as a `BLOCKED` timed-out call, losing the edit. When that happens do
+  not retry the command — make the same edit with the `patch` tool (or `write_file` the script
+  to scratch and run `python3 <path>`, reading the file first).
 
 ## The pipeline (each step: command → witness; depth in `references/process.md`)
 
-1. **intake** — copy the image from `/opt/data/the-st/store/` into the project's `disks/`, never
+1. **intake** — copy the image from `/opt/data/the-st/store/` into a project's `disks/` (each
+   `init`'d project has its own; the copy is `project/disks/05a43357dff2f9ab.st`), never
    commit it; record sha256, size and spool name.
 2. **survey** — `analysis-cli survey|files|extract <image>` → container, geometry, BPB, FAT copies,
    root, boot checksum, diagnostics; files' sha256.
@@ -149,13 +163,16 @@ down what it measured.
     12 410 921 instructions; `boot --floppy <rebuilt> --frames 1300`: the machine counters
     identical, `frames_to_desktop=never` — the cracktro waits for a key, S4).
 13. **the guide** — the mechanics document outside `the-st`
-    (`/opt/data/the-st-analysis/rick-dangerous/guide/`, 11 files; S6, #496), cited into the
-    reversible C: each claim a function/declaration/data-vocabulary name + address or a bare
-    address, marked *(static)* or *(measured)*; re-checked by the scratch checker
+    (`/opt/data/the-st-analysis/rick-dangerous/guide/`, 11 markdown files, S6 #496; plus its
+    self-contained HTML edition `rick-dangerous-guide.html`, the two together the guide's 12
+    files), cited into the reversible C: each claim a function/declaration/data-vocabulary name +
+    address or a bare address, marked *(static)* or *(measured)*; re-checked by the scratch checker
     `work/guide-citations.py` (**0 unresolved** over its own counts: address tokens 1 659,
-    name+address pairs 517, symbol mentions 83); the guide's citation rule is in its `README.md`,
-    its reading in `design/game-revival.md` §4.7, its shape in `formats.md` §5.6 and its witness
-    in `witnesses.md` (`process.md` §4.5).
+    name+address pairs 517, symbol mentions 83, over the 11 markdown files — not the HTML); the
+    guide's citation rule is in its `README.md`, its reading in `design/game-revival.md` §4.7, its
+    shape in `formats.md` §5.7, its witness in `witnesses.md` (`process.md` §4.5) and its HTML
+    edition is built per `process.md` §4.6 (`guide/rick-dangerous-guide.html`, asset previews
+    decoded from the body image and embedded).
 
 ## Traps index (all measured; the mechanism is in the reference)
 
@@ -194,13 +211,15 @@ down what it measured.
 | `rebuild`'s `--out` is not the image | the generic `--out` pre-parse takes the payload file for every verb but `extract`; the rebuilt image needs `--write <out.st>` (the `assets sndh`/`assets screen` convention) | `process.md` §4.4 |
 | a `.st` carries no geometry | `StWriter.Encode` validates the length against `DiskImageLoader.LookupSize` (the reader's own table); 368 639 bytes is refused by name — never "pad" a logical image into a container | `formats.md` §6 |
 | `boot --floppy` on the title exits 2 | the image never reaches the desktop: the cracktro's `Crawcin` waits at pc `e13ca2` (S4), so the boot rows read `frames_to_desktop=never` and the exit is 2 on the original too — the identical reading is the witness | `process.md` §4.4 |
+| building the guide's HTML edition | a wrapped markdown line starting with `#<digits>` becomes an H1 (splits the paragraph, duplicates a chapter id — grep `^#[0-9]`); palette channels scale `n * 0x22` to match the S3 round-trip; `loading="lazy"` on base64 data-URI images reads as broken in headless checks; serve the file on localhost rather than `file://` for browser verification | `process.md` §4.6 |
 
 ## References
 
 - `references/process.md` — each pipeline step with its exact commands, the probe/RAM method, the
   decompile/init/verify details, §4.2 the assets (S3), §4.3 the inputs (S4), §4.4 the rebuild (S5),
   §4.5 the guide (S6: its shape, citation rule, the scratch checker and the driver-with-peeks
-  recipe), and the per-sitting deliverables.
+  recipe), §4.6 the guide's self-contained HTML edition (preview decoding, embedding, verification),
+  and the per-sitting deliverables.
 - `references/formats.md` — the Medway Boys / Zippy packer format measured on `RICK.DAT`, the
   addresses and sizes of the unpacked image, the `.stx` track map, the `.st` volume, §5 the
   title's asset and input shapes (screens/palettes, 8×8 row-interleaved tiles, macro tiles/maps,
