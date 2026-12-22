@@ -209,12 +209,13 @@ stored in `the-st-software` commit `09086bc` (`revivals/rick-dangerous/guide/`, 
 
 | witness | reading |
 |---|---|
-| the guide's files | 16 markdown files, 2 269 lines; `img/` 65 files; `audio/` `title-tune.mp3` (59.3 s), `level-1-tune.mp3` (16.3 s), `sound-effects.mp3` (8.0 s), `rick_dangerous.sndh` (8 118 B); `rick-dangerous-guide.html` 2 593 029 B (sha256 `f91f566f…`) |
+| the guide's files | 16 markdown files, 2 275 lines; `img/` 65 files; `audio/` `title-tune.mp3` (59.3 s), `level-1-tune.mp3` (16.3 s), `sound-effects.mp3` (8.0 s), `rick_dangerous.sndh` (8 118 B); `rick-dangerous-guide.html` 2 593 616 B (sha256 `853d8a8d…`) |
 | citation checker (`work/guide-citations.py`) | **address tokens 201, name+address pairs 0, symbol mentions 282, unresolved 0** over the 16 markdown files |
 | the four `./verify` | `equal: true` — body 132, unpacked 1, rickdat 2, rickprg 1 |
 | the HTML edition | 16 sections, 58 images loaded, 3 audio players, 2 palette grids × 16 swatches; sidebar TOC 16 items × `h2` subs |
 | the audio clips | `ffprobe` durations 59.33 / 16.30 / 8.05 s, 44.1 kHz mono; **not** played back in a browser (the headless browser decodes no media: `readyState 0`, `networkState 2` for MP3 and Ogg alike) |
-| what is not verified | the level-0 left-exit run (two scratch injection runs did not reach play — no claim made in the guide) |
+| the entrance-screen left exit | `t-left-exit5.json` → `analysis/s8-left-exit.json`: holding left from the start, x 8 → 4 and stops (a wall), `current_level` 0 — the screen-0 left-edge *end of the level* entry cannot be walked into; the guide says so (ch. 3, ch. 15) |
+| what is not verified | the audio playback of the HTML edition in a browser (the headless browser decodes no media); the clips' durations come from `ffprobe` |
 
 ## What a landing must prove
 
