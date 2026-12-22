@@ -29,10 +29,37 @@ The owner's rules, measured once on the Rick Dangerous guide (2026-12-22, ticket
    that lists every screen of every level with its exits and its objects — generated from the
    data, never typed by hand.
 
-## The book's shape (16 files, 2 275 lines)
+## The one-page manual (`00-manual.md`)
+
+The book opens with a **one-page manual for the player** — for someone who has never played and
+never heard of the machine, and it reveals no solution. Five parts (the owner's list):
+
+1. **the story** — a summary, *sourced*: the original manual's text (Core Design / MicroProse
+   1989; the English text is archived on archive.org under `rick-dangerous-en-de-it`), the
+   reviews and encyclopaedias (MobyGames, Wikipedia, DOS Days), and the game's own briefing texts
+   (quoted in full in chapter 1). Say where it comes from in a *Sources* line, and note where the
+   printed manual disagrees with the release's code — its "up = jump", its "duck", its "jab with
+   the stick" (the ST release has no jump, and the jab is the flat shot, chapter 2).
+2. **the goal** — the four missions and what finishing one means, the six lives, the score.
+3. **the controls to start** — boot the disk, the cracktro's one key (and `T` for the trainer),
+   the title's fire button, the briefing's fire button, Space / Esc.
+4. **the controls during the game** — the joystick-in-port-1 table exactly as measured on this
+   release, and the three keyboard keys.
+5. **how to make progress** — the mindset, no screen's solution: take your time, the traps are
+   the game, the gun as a trigger (the manual's own "use your ammunition wisely"), dynamite
+   opens what bullets cannot, the way out is a gap in the side of the room, death is cheap, the
+   score (50 / 500 / 100 000 a life / the countdown).
+
+Where it sits: `guide/00-manual.md`, linked from the guide's `README.md` before Part I, and the
+first chapter section of the HTML edition (`('manual', 'Manual', '00-manual.md')` first in the
+builder's `CHAPTERS` list after `about`). Web sources are named in the text, never as citations of
+the C — the manual is prose, not a citation surface.
+
+## The book's shape (17 files, 2 379 lines)
 
 `README.md` (About: the rules, two parts, where the sources are) then:
 
+- **`00-manual.md`** — the one-page manual for the player;
 - **Part I — Playing**: `01-the-game.md`, `02-how-to-play.md`, `03-walkthrough.md`;
 - **Part II — Inside the machine**: `04-the-disk-and-the-machine.md` (what an ST is, what is on
   the disk, the boot chain), `05-memory-map.md` (the one chapter of addresses),
@@ -96,13 +123,14 @@ the title screen, the font, the tilesets, the sprite sheets, the banners, the pa
 - **The citation checker reads every `0x…` token**: write ranges as `$000000`–`$0FFFFF`, vectors as
   `$70`/`$118`/`$134`, and use a real symbol (not `like_this`) when the prose illustrates a name.
   After the rewrite the checker prints its own counts (201 address tokens, 0 name+address pairs,
-  282 symbol mentions, unresolved 0 over 16 files) — quote its run, not the S6 run.
+  282 symbol mentions, unresolved 0 over 17 files) — quote its run, not the S6 run.
 - **The guide's own README and the catalogue's README quote the file/line counts**: update both
   copies (`the-st-software` `revivals/rick-dangerous/README.md` and the root README's state line).
 
 ## The checklist before calling the rewrite done
 
-- [ ] the checker prints **0 unresolved** (its own counts quoted);
+- [ ] the checker prints **0 unresolved** (its own counts quoted), and the one-page manual has
+      no spoiler (no screen named, no exit given);
 - [ ] the markdown renders: no collapsed nested list, no `#<digits>` line, every image resolves;
 - [ ] the HTML is rebuilt from the markdown **after the last text edit** and carries the audio
       players and the palette swatches (its size/sha quoted once, after that final rebuild);

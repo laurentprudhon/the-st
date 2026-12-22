@@ -498,10 +498,11 @@ scripts to a file and run `python3 <path>` (heredoc edits get approval-blocked).
 
 ## 4.9 The guide for a human reader (#505, 2026-12-22)
 
-The owner's six rules and the recipe are `guide-writing.md`. The measurement landed in
-`design/game-revival.md` §4.8: the book is 16 markdown files, 2 275 lines (`README.md` +
+The owner's six rules and the recipe are `guide-writing.md`; the book's front door is
+`00-manual.md`, the one-page manual for the player (`guide-writing.md` "The one-page manual"). The measurement landed in
+`design/game-revival.md` §4.8: the book is 17 markdown files, 2 379 lines (`README.md` +
 `01-the-game.md` … `15-open-questions.md`), `img/` (65 files), `audio/` (three clips + the SNDH)
-and `rick-dangerous-guide.html` (2 593 616 B). The clauses that bite twice:
+and `rick-dangerous-guide.html` (2 601 391 B). The clauses that bite twice:
 
 - **The walkthrough is generated, never typed** — read the sub-screen records (map pointer →
   rows, exit table → side/row/next, spawn list → census by type) and write the file.
@@ -517,7 +518,7 @@ and `rick-dangerous-guide.html` (2 593 616 B). The clauses that bite twice:
   ids 0–3, 4, 5, 6, 7, 27 = songs 0–3, 7, 4, 5, 6, 8; 8, 10, 19 = timer-effect streams; the rest =
   the 20 effects.
 - **The HTML builder** is `build_html.py` in scratch (see `guide-writing.md` for its pieces);
-  the checker reads 16 files and prints **201 / 0 / 282 / 0** (`analysis/s8-guide-citations.txt`).
+  the checker reads 17 files and prints **201 / 0 / 282 / 0** (`analysis/s8-guide-citations.txt`).
 
 ## 6. Each sitting's deliverables
 
