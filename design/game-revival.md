@@ -480,9 +480,11 @@ the earlier `t-left-exit…4` runs lacked the frame-2000 trigger) shows Rick's x
 stops: a wall four pixels from the edge, `current_level` stays 0. The guide's walkthrough and
 chapter 15 state it as measured.
 
-**What is not verified, and is recorded as such**: the audio playback of the HTML edition in a
-browser (the headless browser decodes no media: `readyState 0` for MP3 and Ogg alike); the clips
-were checked with `ffprobe` (durations above) and their sha256.
+**The audio clips were decoded by the browser's own decoder**: WebAudio `decodeAudioData` on the
+embedded data URIs gives 59.33 s / 16.30 s / 8.05 s at 44 100 Hz mono (matching `ffprobe`;
+`analysis/s8-audio-check.json`). **What is not verified**: the `<audio>` element's own loading —
+in the headless browser it stays at `readyState 0` / `networkState 2` for `data:`, `blob:` and
+`http:` sources alike, so the player UI was not exercised.
 
 **The witnesses re-taken** (docs-only landing, sources unmoved): the citation checker
 `work/guide-citations.py` → **address tokens 201, name+address pairs 0, symbol mentions 282,

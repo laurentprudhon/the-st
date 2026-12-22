@@ -213,9 +213,9 @@ stored in `the-st-software` commit `09086bc` (`revivals/rick-dangerous/guide/`, 
 | citation checker (`work/guide-citations.py`) | **address tokens 201, name+address pairs 0, symbol mentions 282, unresolved 0** over the 16 markdown files |
 | the four `./verify` | `equal: true` — body 132, unpacked 1, rickdat 2, rickprg 1 |
 | the HTML edition | 16 sections, 58 images loaded, 3 audio players, 2 palette grids × 16 swatches; sidebar TOC 16 items × `h2` subs |
-| the audio clips | `ffprobe` durations 59.33 / 16.30 / 8.05 s, 44.1 kHz mono; **not** played back in a browser (the headless browser decodes no media: `readyState 0`, `networkState 2` for MP3 and Ogg alike) |
+| the audio clips | `ffprobe` durations 59.33 / 16.30 / 8.05 s, 44.1 kHz mono; the same three embed data URIs decode in the browser's decoder (WebAudio `decodeAudioData` → 59.33 / 16.30 / 8.05 s, `analysis/s8-audio-check.json`) |
 | the entrance-screen left exit | `t-left-exit5.json` → `analysis/s8-left-exit.json`: holding left from the start, x 8 → 4 and stops (a wall), `current_level` 0 — the screen-0 left-edge *end of the level* entry cannot be walked into; the guide says so (ch. 3, ch. 15) |
-| what is not verified | the audio playback of the HTML edition in a browser (the headless browser decodes no media); the clips' durations come from `ffprobe` |
+| what is not verified | the `<audio>` element's own loading — in the headless browser it stays `readyState 0` / `networkState 2` for `data:`, `blob:` and `http:` alike (the clips themselves decode; `play()` is also refused without a user gesture) |
 
 ## What a landing must prove
 
