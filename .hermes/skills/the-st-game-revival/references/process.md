@@ -501,7 +501,7 @@ scripts to a file and run `python3 <path>` (heredoc edits get approval-blocked).
 The owner's six rules and the recipe are `guide-writing.md`. The measurement landed in
 `design/game-revival.md` §4.8: the book is 16 markdown files, 2 269 lines (`README.md` +
 `01-the-game.md` … `15-open-questions.md`), `img/` (65 files), `audio/` (three clips + the SNDH)
-and `rick-dangerous-guide.html` (2 593 014 B). The clauses that bite twice:
+and `rick-dangerous-guide.html` (2 593 065 B). The clauses that bite twice:
 
 - **The walkthrough is generated, never typed** — read the sub-screen records (map pointer →
   rows, exit table → side/row/next, spawn list → census by type) and write the file.
