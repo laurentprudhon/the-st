@@ -70,7 +70,11 @@ and brief, and writes down what it measured.
   returns (the next free number is not `last+1` when siblings file in parallel), then write its
   brief with that number. The campaign's last sitting files no successor: it closes the campaign
   ticket with the graded table and recites the follow-on tickets that own the residue. Mechanics:
-  `the-st-handoffs` → "Landing: the gate, the blessing, the merge".
+  `the-st-handoffs` → "Landing: the gate, the blessing, the merge". A PR body goes through a file
+  too (`--body-file`), never a double-quoted `--body` with backticks — the shell substitutes them;
+  a body mangled that way is repaired with `gh api --method PATCH
+  repos/<owner>/<repo>/pulls/<n> --input <json>` (`gh pr edit` asks for `read:org`, which the token
+  taken from the clone's remote URL does not carry).
 - **The load base is a RAM reading, not a constant.** Settle it from the dump (`file offset delta
   = base`), not from the phase map's first DMA destination: a base off by `$400` decompiles
   plausibly and moves every absolute address (`RICK.DAT`: true base `0x0157D4`; #431's `0x015BD4`
@@ -226,6 +230,7 @@ and brief, and writes down what it measured.
 | building the guide's HTML edition | a wrapped markdown line starting with `#<digits>` becomes an H1 (splits the paragraph, duplicates a chapter id — grep `^#[0-9]`); palette channels scale `n * 0x22` to match the S3 round-trip; `loading="lazy"` on base64 data-URI images reads as broken in headless checks; serve the file on localhost rather than `file://` for browser verification | `process.md` §4.6 |
 | a sub-list under a numbered item collapses | Python-Markdown (`sane_lists`) needs **4 spaces** for the sub-list of a `2.` item; 3 spaces turns every bullet into one paragraph (`- while … - once …`), which reads as broken prose in the HTML — fix the markdown, not the CSS | `guide-writing.md` |
 | audio in the guide's HTML edition | `preload="none"` leaves the player at `0:00 / 0:00` (duration unknown) — use `preload="metadata"`; a headless browser's `<audio>` element does not load at all (`readyState 0` / `networkState 2` for `data:`, `blob:` and `http:` alike, MP3 or Ogg), while WebAudio `decodeAudioData` on the same bytes works — verify a clip by `ffprobe` + the browser's decoder, never by a headless `<audio>` probe | `guide-writing.md` |
+| an injection run that never reaches play | the game needs every press of the known-good script's prefix — the working script pressed fire three times (before the briefing, to leave it, to start play); a script missing the middle press leaves the level unstarted and reads exactly like "the game ignores the stick" — diff the event list against a working script before changing any timing | `process.md` §4.3 |
 
 ## References
 
