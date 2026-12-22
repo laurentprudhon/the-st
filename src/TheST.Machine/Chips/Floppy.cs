@@ -2123,6 +2123,15 @@ public sealed partial class Floppy : Chip, IFloppyView
     /// time before RNF. The bytes the head passes inside the write-to-read inhibit (690 µs after
     /// the last <c>WG</c> false) are skipped: the data separator has not recovered, so no mark
     /// there could be trusted.
+    /// <para>
+    /// The data start is anchored to the revolution the ID was found in: the ID's mark sits
+    /// <c>step</c> bytes past the head at <paramref name="at"/>, the data mark sits
+    /// <c>(dam − offset) mod length</c> bytes after that mark on the circle, and the first data
+    /// byte is one byte later. Taking only the mark's own offset (a "first instant at or after
+    /// now") answers with a byte the head has passed before the ID it belongs to was reached — the
+    /// arc where a head between an ID and its data mark, or across the index, reads the sector a
+    /// revolution early.
+    /// </para>
     /// </summary>
     bool Search(long at, int track, int sector, out int dataMark, out long dataStart, out bool deleted, out int size, out BlockFlags flags)
     {
@@ -2191,7 +2200,8 @@ public sealed partial class Floppy : Chip, IFloppyView
 
             dataMark = dam;
             deleted = TrackLayoutSync.IsDeletedMark(_drive.TrackByte(dam));
-            dataStart = NextByteInstant(dam + 1, at);
+            int markGap = (dam - offset + length) % length;
+            dataStart = ByteInstant(head + step + markGap + 1, at);
             size = _drive.TrackByte(offset + 4);
             flags = matchedFlags;
             return true;

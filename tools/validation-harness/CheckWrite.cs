@@ -229,11 +229,16 @@ internal static class WriteChecks
             "the write's gate would open inside the 18 ms the drive demands after a step",
             $"{gate - stepTick:N0} ticks = {(gate - stepTick) / 32_000_000.0 * 1000:F3} ms after the step, the deadline is {DiskDrive.WriteGateAfterStepTicks:N0}");
 
-        bench.Command(3, 0xA8, gate, track: 1);
-        bench.Feed(bench.DataStart(3, gate), _ => 0x11);
-        bench.Run(bench.Completion(bench.DataStart(3, gate)) + 1);
+        // The command is issued before sector 3's ID reaches the head (its byte sits 29 bytes ahead
+        // of the window), so the controller finds that ID in this revolution and its gate really
+        // opens at `gate`. A command issued after the ID has passed waits for the next revolution's
+        // ID (#501), so its gate would open a revolution later — past the deadline.
+        long command = gate - (WindowStartOffset(3) - IdamOffset(3)) * Floppy.ByteTicks;
+        bench.Command(3, 0xA8, command, track: 1);
+        bench.Feed(bench.DataStart(3, command), _ => 0x11);
+        bench.Run(bench.Completion(bench.DataStart(3, command)) + 1);
 
-        byte refused = (byte)bench.Fdc.Status(bench.Completion(bench.DataStart(3, gate)) + 1);
+        byte refused = (byte)bench.Fdc.Status(bench.Completion(bench.DataStart(3, command)) + 1);
         Check((refused & FdcStatus.WriteProtected) != 0 && !bench.Fdc.Running,
             "a write that would open the gate inside 18 ms is refused with status bit 6", $"status = ${refused:X2}");
         Check(bench.Fdc.Interrupts == interruptsBefore + 1, "the refusal still completes the command with an INTRQ",
@@ -248,8 +253,9 @@ internal static class WriteChecks
         Check(gate2 - stepTick >= DiskDrive.WriteGateAfterStepTicks,
             "a write whose gate opens past that deadline is inside the drive's rule",
             $"{gate2 - stepTick:N0} ticks = {gate2 / 32_000_000.0 * 1000 - stepTick / 32_000_000.0 * 1000:F3} ms after the step");
-        bench.Command(3, 0xA8, gate2, track: 1);
-        long dataStart2 = bench.DataStart(3, gate2);
+        long command2 = gate2 - (WindowStartOffset(3) - IdamOffset(3)) * Floppy.ByteTicks;
+        bench.Command(3, 0xA8, command2, track: 1);
+        long dataStart2 = bench.DataStart(3, command2);
         bench.Feed(dataStart2, _ => 0x22);
         long completion2 = bench.Completion(dataStart2);
         bench.Run(completion2 + 1);
@@ -274,9 +280,10 @@ internal static class WriteChecks
         early.Select(earlyAt);
         long sideGate = early.Drive.NextInstantOf(WindowStartOffset(3), earlyAt);
         early.Fdc.SelectSide(sideGate - 100, true);
-        early.Command(3, 0xA8, sideGate);
-        early.Feed(early.DataStart(3, sideGate), _ => 0x33);
-        long earlyEnd = early.Completion(early.DataStart(3, sideGate));
+        long earlyCommand = sideGate - (WindowStartOffset(3) - IdamOffset(3)) * Floppy.ByteTicks;
+        early.Command(3, 0xA8, earlyCommand);
+        early.Feed(early.DataStart(3, earlyCommand), _ => 0x33);
+        long earlyEnd = early.Completion(early.DataStart(3, earlyCommand));
         early.Run(earlyEnd + 1);
         Check((early.Fdc.Status(earlyEnd + 1) & FdcStatus.WriteProtected) != 0 && early.Media!.Version == 0,
             "a write 100 ticks (3 µs) after a side change is refused",
@@ -287,9 +294,10 @@ internal static class WriteChecks
         late.Select(lateAt);
         long sideGate2 = late.Drive.NextInstantOf(WindowStartOffset(3), lateAt);
         late.Fdc.SelectSide(sideGate2 - DiskDrive.SideChangeTicks, true);
-        late.Command(3, 0xA8, sideGate2);
-        late.Feed(late.DataStart(3, sideGate2), _ => 0x44);
-        long lateEnd = late.Completion(late.DataStart(3, sideGate2));
+        long lateCommand = sideGate2 - (WindowStartOffset(3) - IdamOffset(3)) * Floppy.ByteTicks;
+        late.Command(3, 0xA8, lateCommand);
+        late.Feed(late.DataStart(3, lateCommand), _ => 0x44);
+        long lateEnd = late.Completion(late.DataStart(3, lateCommand));
         late.Run(lateEnd + 1);
         Check((late.Fdc.Status(lateEnd + 1) & FdcStatus.WriteProtected) == 0 && late.Media!.Version == 1,
             "and the same write lands exactly 100 µs after the side change",
@@ -764,6 +772,8 @@ internal static class WriteChecks
     }
 
     static int DataMarkOffset(int sector) => DiskLayout.SectorOffset(sector) + DiskLayout.DataMarkOffsetInSector;
+
+    static int IdamOffset(int sector) => DiskLayout.SectorOffset(sector) + 15;
 
     static int WindowStartOffset(int sector) => DiskLayout.SectorOffset(sector) + DiskLayout.WindowOffsetInSector;
 
