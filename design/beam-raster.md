@@ -2,7 +2,7 @@
 
 *Design, 2026-12-16. Implements the owner's ruling of 2026-12-16 on #392: the whole accuracy ladder is built at once, because the physical model is simpler than the slice that approximated it.*
 
-- **Status:** implemented on branch `video-raster-design` (#404–#408; commits `82cae68c`, `92e97e10`, `27c0fbcb` and the docs commit); `check-beam`'s eleven witnesses and the re-based suite are green; the boot fold pairs are posted for the owner's blessing. The brief is `docs/handoffs/the-st-beam-raster.md`.
+- **Status:** implemented on branch `video-raster-design` (#404–#408; commits `82cae68c`, `92e97e10`, `27c0fbcb` and the docs commit); `check-beam`'s twelve witnesses and the re-based suite are green; the boot fold pairs are posted for the owner's blessing. The brief is `docs/handoffs/the-st-beam-raster.md`.
 - **Supersedes:** `design/video.md` §*Raster timing revision — 2026-12-16 (#392, design)* (its next-line slice and its R6 questions are withdrawn; the rulings are recorded in §1 below). It also **delivers #301** (overscan is a consequence of this model, not a special case), and it replaces the raster/buffer half of `design/video.md` §3–§6, §9 and the `FrameSnapshot` contract of `design/video.md` §5 (ADR 0012, ADR 0018 are unchanged in intent: the machine does not know a host).
 - **Shape:** the screen is what the beam emitted, tick by tick, seen through a **simulated tube**. The machine's display output is **coloured pixels on a virtual CRT face** — the tube device (§6), part of the model, driven by the GSTMCU and the Shifter and committed at every VSYNC as a fixed-size `TubePicture` (1024 × 758 colour or 896 × 555 mono), whatever the field's modes or line count. The per-tick beam field (§7) is kept as a **debug artifact** for whoever wants to understand how a frame was generated; the Emulator and the host never depend on it.
 - **Amended 2026-12-16 (owner):** the machine's output is the simulated tube (coloured pixels on the virtual face), not the per-tick structure; the beam field is the debug artifact behind it.
@@ -379,6 +379,8 @@ on the beam field's lines/metadata (no copyrighted demo material):
    next field is colour-timed 60 Hz with the mono plane.
 10. **Mid-line palette write:** lands on its pixel's tick.
 11. **Mid-line resolution switch:** the run width changes at the write's tick (4 → 2 ticks).
+12. **Mid-field base write (#492):** a `$FF8201`/`$FF8203`/`$FF820D` store inside the active display leaves
+    the field's remaining lines on the old screen; the next frame's reload takes the stored base.
 
 ### 8.3 Gate and landing
 

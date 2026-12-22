@@ -203,6 +203,13 @@ public sealed partial class SystemControlUnit
     uint _vaLineStart;
     uint _fieldVaOffset;
 
+    /// <summary>
+    /// The video base the counter reloads at the frame (#492): `$FF8201`/`$FF8203`/`$FF820D` are
+    /// sampled at the frame's reload, not at each line — a base store mid-field is invisible until
+    /// the next frame (study §5.3: the value written is invisible until the next frame boundary).
+    /// </summary>
+    uint _frameVaBase;
+
     // the line history (LineAt answers the line containing an instant — no divided modulo)
     readonly long[] _histStart = new long[1024];
     readonly long[] _histTicks = new long[1024];
@@ -847,7 +854,16 @@ public sealed partial class SystemControlUnit
         _hsyncRiseDone = false;
         _hsyncFallDone = false;
         _lineTicks = HiResAt(instant) ? HiResLineTicks : LineTicks;
-        _vaLineStart = (VideoBase + _fieldVaOffset) & 0xFFFFFF;
+        if (!_v)
+        {
+            // the video base is the counter's reload value: sampled at the frame's reload, and a
+            // store during the vertical blank applies at once (register listing: applies next
+            // vertical blank, immediately if written during one). Inside the active display the
+            // field keeps the base it was reloaded with (#492).
+            _frameVaBase = VideoBase & 0xFFFFFE;
+        }
+
+        _vaLineStart = (_frameVaBase + _fieldVaOffset) & 0xFFFFFF;
 
         for (int i = 0; i < TestClocks.Length; i++)
         {
@@ -879,7 +895,8 @@ public sealed partial class SystemControlUnit
 
         // the address step: the fetched bytes of this line (one word per 500 ns slot, wider windows
         // fetch more), then $FF820F's extra words when the line fetched; the field's offset is the
-        // sum, and every line's start reloads VideoBase + that sum (the frame reload zeroes it)
+        // sum, and every line's start reloads the frame's base + that sum (the frame reload samples
+        // the base registers and zeroes the offset — #492)
         int issued = WordsAt(instant);
         if (issued > 0 && _firstWordTick >= 0)
         {
@@ -902,8 +919,9 @@ public sealed partial class SystemControlUnit
         {
             _line = 0;
             _frameStart = instant;
-            _vaLineStart = VideoBase & 0xFFFFFE;
             _fieldVaOffset = 0;
+            _frameVaBase = VideoBase & 0xFFFFFE;
+            _vaLineStart = _frameVaBase;
             _v = false;
             _vblank = false;
             if (_vsync)

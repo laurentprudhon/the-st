@@ -826,7 +826,7 @@ fi
 # the beam field: the opened right and bottom borders, the 263/313-line stays, the sync-scroll
 # address sum, the mode-3 stop, the STE prefetch, the hidden 400-line colour field, the reset edge,
 # a mid-line palette write and a mid-line resolution switch.
-step "beam — the 11 witnesses of the beam raster (design §8.2)"
+step "beam — the 12 witnesses of the beam raster (design §8.2)"
 if harness Debug check-beam | tee "$stampdir/check-beam.log"; then
     ok "beam: $(grep -c '   ok ' "$stampdir/check-beam.log") assertions"
 else

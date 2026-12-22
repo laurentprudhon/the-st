@@ -17,6 +17,7 @@
 //                            the next field is colour-timed 60 Hz with the mono plane
 //  10. mid-line palette      a store lands on its pixel's tick
 //  11. mid-line resolution   the run width changes at the write's tick (4 → 2 ticks)
+//  12. mid-field base write  the base reloads at the frame, not at the next line (#492)
 // ============================================================================================
 
 #if DEBUG
@@ -56,10 +57,11 @@ internal static class BeamChecks
         ResetClearsTimingOnly();
         MidLinePaletteWrite();
         MidLineResolutionSwitch();
+        MidFieldBaseWrite();
 
         Console.WriteLine();
         Console.WriteLine(_failures == 0
-            ? "beam PASS — the 11 §8.2 witnesses on the tube picture and the beam field"
+            ? "beam PASS — the 12 §8.2 witnesses on the tube picture and the beam field"
             : $"beam FAIL — {_failures} assertion(s)");
         return _failures == 0 ? 0 : 1;
     }
@@ -500,6 +502,41 @@ internal static class BeamChecks
         Check(a114 == b115 && c234 != d235,
             "in the picture the pixels were two columns wide before the write (the same colour in each pair) and one column wide after it",
             $"columns 114/115 ${a114:X4}/${b115:X4} (pair), 234/235 ${c234:X4}/${d235:X4} (singles)");
+        Console.WriteLine();
+    }
+
+    // ---- 12. mid-field base write ---------------------------------------------------------------
+
+    static void MidFieldBaseWrite()
+    {
+        Console.WriteLine("12. mid-field base write — the base reloads at the frame, not at the next line (#492)");
+
+        var b = new Bench();
+        b.Setup(50);
+        b.Fill(0x030000, 0x8000, 0x00);     // a second screen, dark: colour 0 (red)
+
+        uint va100 = b.VaAtLine(100);
+        b.Base(100 * Line + 10, 0x030000);  // the base store lands mid-field, inside the display
+        uint va101 = b.VaAtLine(101);
+        uint va120 = b.VaAtLine(120);
+        b.RunTo(Frame + 50);                // the field closes: its picture is the one the write landed in
+        ushort field0 = b.Face[(FaceRow(105) * 1024) + 112];
+        ushort field0Low = b.Face[(FaceRow(120) * 1024) + 112];
+        uint vaNext = b.VaAtLine(313);      // the frame's reload, after the base store
+        b.RunTo((2 * Frame) + 50);          // the next field's picture
+        ushort field1 = b.Face[(FaceRow(105) * 1024) + 112];
+
+        Check(va101 - va100 == 160 && va120 - va100 == 20 * 160,
+            "the mid-field base store leaves the field's remaining lines on the old screen — the counter does not re-read the base per line",
+            $"line 100 ${va100:X6} → line 101 ${va101:X6} (+{va101 - va100}), line 120 ${va120:X6} (+{va120 - va100})");
+
+        Check(vaNext == 0x030000,
+            "the next frame's reload takes the stored base — the reload is where the base is sampled",
+            $"line 0 of the next field at ${vaNext:X6} (expected $030000)");
+
+        Check(field0 == White && field0Low == White && field1 == Red,
+            "in the picture: the field the write landed in still shows the first screen on its later lines, and the next field shows the second",
+            $"field 0 line 105 ${field0:X4}, line 120 ${field0Low:X4}; field 1 line 105 ${field1:X4} (expected ${White:X4}, ${White:X4}, ${Red:X4})");
         Console.WriteLine();
     }
 

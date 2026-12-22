@@ -10,6 +10,12 @@
 > **Load `the-st-machine-debugging` first** — and its `references/braindamage-map.md`,
 > `references/tools.md`, `references/process.md`: the demo map, the anchors, the probe's flags and
 > the traps are there and are not repeated here. `the-st-handoffs` governs the landing.
+>
+> **Rewritten 2026-12-22 after the first slice landed** (fix `2188e418`, record
+> `docs/handoffs/the-st-492-after-the-frame-base.md`): the ball section 8488–8987 was a machine
+> defect — the video base was read at every line start instead of being sampled at the frame's
+> reload — fixed and witnessed (§3 suspect 5 is the one that was it). The brief below is the
+> program for what is left: the later sections' screens at an anchored VBL compare.
 
 ## 0. Setup — the one thing first
 
@@ -58,6 +64,9 @@ check-host-reset   23 ok
 | the probe at 8 500 frames | `analysis-cli probe --floppy /opt/data/the-st/store/9079582d5988370c.msa --insert-at 2300:/opt/data/the-st/store/e5afa1ae565c150c.msa --frames 8500 --frames-csv --no-digest --picture-at 7735,7900,8200,8500`: `ok`, `pc=02636e`, 122 806 403 instructions, `machineTime=5 448 704 000`; the four 1024×758 pictures are non-black (598 760 / 597 268 / 635 040 / 626 300 non-black pixels) — the demo runs on, nothing halts |
 | the instruments | in the tree (#472): `analysis-cli probe`, `analysis-cli trace-diff`, `scripts/hatari-oracle.py`, harness `boot`, `ReplayProbe` |
 | the constraint | the title and the image are untouched; analysis/instrumentation first; a `src/TheST.Machine` fix moves the folds and needs the owner's blessing |
+| landed first slice (2026-12-22, `2188e418`) | the video base (`$FF8201/03/0D`) is sampled at the frame's reload and while the beam is in the vertical blank, not at every line start (`_frameVaBase` in `SystemControlUnit.Raster.cs`); `check-beam` witness 12; the ball section's frame 8500 now shows the complete ball, matching Hatari at an anchor whose RAM agrees to 18 stack bytes; folds unmoved (colour `90dd15a9`/`d9c67e7d`, mono `f51dbedf`/`fd8dcfd0`) |
+| how to compare a screen with Hatari (the method that works) | do not label a Hatari screenshot by a `$0c3062` hit number: that ladder's counter drifts from the frame. Arm the `$0c3062` one-shot from a timer-B hit's `:file` (`b pc=$253e6 :H :once :file c.txt`, `c.txt`: `b pc=$0c3062 :once :trace :file shot.txt`) and compare the-st's RAM + committed picture at the VBL after that hit. Note `picture-F.ppm`'s 3-bit cube clips the STE palette's bit 3: the same colour reads brighter than in Hatari's BMP |
+| still to look at (2026-12-22) | frames ~11100–11700 (wireframe terrain), ~12200–13500 (ribbon), 16000–16500 (yellow insect), 18000 (cube) and **18500–20000** are not compared at an anchor. 18500–20000 shows a torn grey block with black gaps and stray lines in the-st while Hatari at `h12776` (approximate: the non-screen RAM matches many hits, so the frame is not pinned) shows a clean grey wipe. The "AMEN." end screen starts ~20500; the replay to 32000 frames ends `pc=029db2`, no halt |
 
 ## 2. The measurement — the frames after 7 734, screen by screen
 
@@ -116,10 +125,12 @@ the #467 answer rule up to hit 5 (the stream agrees there); audio (#450/#451).
    reads too early looks like (the HOG clear of 3 000 words at `$2168E` is 48 080 ticks; the sprite
    blits at `$21718` are HOG/HOP=2/LOP=3). `check-blitter` is green on the tree — a machine answer
    difference here is its own ticket with a unit row (red on `c068f707` first).
-5. **A resolution switch or a video-base write mid-frame**: is the broken frame medium-res
-   (`$FF8260`), is the video base moved (`$FF8201/03/05`)? Watchpoints on `$FF8260:FF8260` or
-   `$FF8201:FF8205` need a Debug probe (`--watch-from/--watch-to`, cycles.txt) — Debug is ~6×
-   slower: take a small window (e.g. `--frames 7780 --watch-from 7760 --watch-to 7780`).
+5. **A resolution switch or a video-base write mid-frame** — *LANDED (`2188e418`)*: it was this
+   one, in the ball section 8488–8987 (`$24ED4 move.l d0,$FF8200` at line ~105; the video base
+   is sampled at the frame's reload, not per line). The same class in the later sections is the
+   first thing to check: a `$FF8201/03/0D` store inside the active display must be invisible
+   until the next frame, and `$FF8205/07/09` (the writable counter) is the mid-frame one.
+   Watchpoints on `$FF8201:FF8205` need a Debug probe (`--watch-from/--watch-to`, cycles.txt).
 
 ## 4. Instruments
 

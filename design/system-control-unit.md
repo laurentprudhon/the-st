@@ -261,8 +261,12 @@ fetch (16 000/frame) is arithmetic and never logged. The line anchor costs 313 r
 line reconstructible without replaying the frame.
 
 **The video counter is arithmetic on the line phase (#391).** `BeginVideoLine` stores the line base,
-`VideoBase + offsetLines * LineWidthBytes()`, where `$FF820F` is an additive word stride (#390: 160 +
-2×value colour, 80 + 2×value mono). While `DE` is open the counter is
+`fieldBase + offsetLines * LineWidthBytes()`, where `$FF820F` is an additive word stride (#390: 160 +
+2×value colour, 80 + 2×value mono) and `fieldBase` is the video base the counter reloaded with at the
+frame (#492: `$FF8201`/`$FF8203`/`$FF820D` are sampled at the frame's reload and while the beam is in
+the vertical blank — a base store inside the active display is invisible until the next frame, as the
+U400 study's §5.5 chain says and as `Alive 6`'s hardware-scrolling note states; mid-frame redirection
+is the writable counter's job). While `DE` is open the counter is
 `lineBase + 2 * floor((instant − deAssert) / 16)`, clamped to the line's slots — 80 words (160 bytes)
 in colour, 40 (80 bytes) in mono (Hatari `Video_CalculateAddress`, video.c:1470-1560; Steem
 `UpdateVideoCounter`, mmu.cpp:620-680). Before `DE` it is the base, after `DE` the end value, and on a
@@ -271,7 +275,7 @@ blanking line the base. There is no second mutable counter: `HeldAt`/`ReadRegist
 `lineBase + 2 * (4 * groupIndex + word)` without advancing anything. A store to the STE triple
 `$FF8205/07/09` masks the reconstructed value to 22 bits (`& 0x3FFFFE`: high byte `& $3F`, bit 0 clear)
 and re-anchors `lineBase = written − 2 * slotsAt(instant)` so later slots continue from it; the next
-line start reloads from the programmed base. The slot-edge floor is pinned by `check-counters` and the
+line start reloads from the field's base (`fieldBase`, #492). The slot-edge floor is pinned by `check-counters` and the
 oracle suite's `scn.counter.quantum` (`deltas=4,4,4,4`).
 
 **The refresh row's anchor was removed, kept, and made to carry the counter — 2026-11-30 (#134).** The
