@@ -70,7 +70,11 @@ and brief, and writes down what it measured.
   returns (the next free number is not `last+1` when siblings file in parallel), then write its
   brief with that number. The campaign's last sitting files no successor: it closes the campaign
   ticket with the graded table and recites the follow-on tickets that own the residue. Mechanics:
-  `the-st-handoffs` → "Landing: the gate, the blessing, the merge".
+  `the-st-handoffs` → "Landing: the gate, the blessing, the merge". A PR body goes through a file
+  too (`--body-file`), never a double-quoted `--body` with backticks — the shell substitutes them;
+  a body mangled that way is repaired with `gh api --method PATCH
+  repos/<owner>/<repo>/pulls/<n> --input <json>` (`gh pr edit` asks for `read:org`, which the token
+  taken from the clone's remote URL does not carry).
 - **The load base is a RAM reading, not a constant.** Settle it from the dump (`file offset delta
   = base`), not from the phase map's first DMA destination: a base off by `$400` decompiles
   plausibly and moves every absolute address (`RICK.DAT`: true base `0x0157D4`; #431's `0x015BD4`
@@ -114,8 +118,11 @@ and brief, and writes down what it measured.
   compressing; the sound as artefacts as well as the images; the reversible C quoted verbatim in
   fenced sections for the critical algorithms; and — because every map, trap and enemy was
   reversed — the player's part (the game, how to play, a **walkthrough** generated from the sub-
-  screen/exit/spawn records) before the technical part. The rewritten guide is 16 markdown files,
-  2 269 lines, `img/` + `audio/` + the rebuilt HTML edition.
+  screen/exit/spawn records) before the technical part. It opens with a **one-page manual**
+  (`00-manual.md`): the story from the original manual and the reviews, the goal, the controls to
+  start and during play, how to make progress without spoiling — `references/guide-writing.md`
+  "The one-page manual". The rewritten guide is 17 markdown files, 2 379 lines, `img/` + `audio/`
+  + the rebuilt HTML edition.
 - **Writing the sitting's documents is file-tool work, not shell work.** The guide, the record,
   the briefs and the design/skill edits go through `write_file`/`patch` (tracked, no approval
   wait); a multi-line `python3 - <<'EOF' … EOF` edit script in a terminal command can be flagged
@@ -172,16 +179,17 @@ and brief, and writes down what it measured.
     12 410 921 instructions; `boot --floppy <rebuilt> --frames 1300`: the machine counters
     identical, `frames_to_desktop=never` — the cracktro waits for a key, S4).
 13. **the guide** — the book outside `the-st`
-    (`/opt/data/the-st-analysis/rick-dangerous/guide/`: `README.md` + 15 chapters = 16 markdown
-    files, 2 269 lines, `img/` (65 files), `audio/` (3 clips + the SNDH) and the self-contained
-    HTML edition `rick-dangerous-guide.html`). **Part I — Playing** (01 the game, 02 how to play,
+    (`/opt/data/the-st-analysis/rick-dangerous/guide/`: `README.md` + `00-manual.md` (the one-page
+    manual for the player) + 15 chapters = 17 markdown files, 2 379 lines, `img/` (65 files),
+    `audio/` (3 clips + the SNDH) and the self-contained HTML edition `rick-dangerous-guide.html`).
+    **Part I — Playing** (01 the game, 02 how to play,
     03 the walkthrough generated from the sub-screen/exit/spawn records), **Part II — Inside the
     machine** (04 the disk and the machine, 05 the memory map — the one chapter of addresses — 06
     boot and screens, 07 graphics, 08 the levels, 09 the cast, 10 the player, 11 score/lives/high
     scores, 12 input, 13 sound with the audio players, 14 copy protection, 15 open questions).
     Rules in `references/guide-writing.md`; the extracts come verbatim from `statements.c`; the
     checker `work/guide-citations.py` prints its own counts (**address tokens 201, name+address
-    pairs 0, symbol mentions 282, unresolved 0** over the 16 markdown files); the reading is
+    pairs 0, symbol mentions 282, unresolved 0** over the 17 markdown files); the reading is
     `design/game-revival.md` §4.7 and §4.8, the witness `witnesses.md`, the HTML edition
     `process.md` §4.6 (images, audio and the SNDH embedded as data URIs; palette swatches; sidebar
     TOC built from the `h2`s).
@@ -225,7 +233,8 @@ and brief, and writes down what it measured.
 | `boot --floppy` on the title exits 2 | the image never reaches the desktop: the cracktro's `Crawcin` waits at pc `e13ca2` (S4), so the boot rows read `frames_to_desktop=never` and the exit is 2 on the original too — the identical reading is the witness | `process.md` §4.4 |
 | building the guide's HTML edition | a wrapped markdown line starting with `#<digits>` becomes an H1 (splits the paragraph, duplicates a chapter id — grep `^#[0-9]`); palette channels scale `n * 0x22` to match the S3 round-trip; `loading="lazy"` on base64 data-URI images reads as broken in headless checks; serve the file on localhost rather than `file://` for browser verification | `process.md` §4.6 |
 | a sub-list under a numbered item collapses | Python-Markdown (`sane_lists`) needs **4 spaces** for the sub-list of a `2.` item; 3 spaces turns every bullet into one paragraph (`- while … - once …`), which reads as broken prose in the HTML — fix the markdown, not the CSS | `guide-writing.md` |
-| audio in the guide's HTML edition | `preload="none"` leaves the player at `0:00 / 0:00` (duration unknown) — use `preload="metadata"`; a headless browser may decode no audio at all (MP3 and Ogg both stay `readyState 0`, `networkState 2`, even over HTTP), so verify a clip by `ffprobe` + sha256, not by a headless `<audio>` probe | `guide-writing.md` |
+| audio in the guide's HTML edition | `preload="none"` leaves the player at `0:00 / 0:00` (duration unknown) — use `preload="metadata"`; a headless browser's `<audio>` element does not load at all (`readyState 0` / `networkState 2` for `data:`, `blob:` and `http:` alike, MP3 or Ogg), while WebAudio `decodeAudioData` on the same bytes works — verify a clip by `ffprobe` + the browser's decoder, never by a headless `<audio>` probe | `guide-writing.md` |
+| an injection run that never reaches play | the game needs every press of the known-good script's prefix — the working script pressed fire three times (before the briefing, to leave it, to start play); a script missing the middle press leaves the level unstarted and reads exactly like "the game ignores the stick" — diff the event list against a working script before changing any timing | `process.md` §4.3 |
 
 ## References
 
