@@ -493,7 +493,31 @@ scripts to a file and run `python3 <path>` (heredoc edits get approval-blocked).
 - Guide: S6 wrote the mechanics document cited into the reversible C — see §4.5 for its shape,
   citation rule, checker, the driver-with-peeks recipe and the store revisions it made; its
   self-contained HTML edition (`guide/rick-dangerous-guide.html`, embedded asset previews) is
-  built per §4.6.
+  built per §4.6. The guide was rewritten for a human reader (#505) — §4.9.
+
+
+## 4.9 The guide for a human reader (#505, 2026-12-22)
+
+The owner's six rules and the recipe are `guide-writing.md`. The measurement landed in
+`design/game-revival.md` §4.8: the book is 16 markdown files, 2 269 lines (`README.md` +
+`01-the-game.md` … `15-open-questions.md`), `img/` (65 files), `audio/` (three clips + the SNDH)
+and `rick-dangerous-guide.html` (2 593 014 B). The clauses that bite twice:
+
+- **The walkthrough is generated, never typed** — read the sub-screen records (map pointer →
+  rows, exit table → side/row/next, spawn list → census by type) and write the file.
+- **The excerpts are verbatim** — `excerpt.py <function>` from `statements.c`; add only comments
+  and `/* ... */` elisions.
+- **The audio is the emulator's own output** — a scratch dotnet console on `Machine.Sound`,
+  `Sound.BlockFirstTick/BlockCount/Block`, `BlockResampler`; a per-frame log of `*0x36BF1` (the
+  sound id) and `0x36BEE` (the state byte) gives the clip boundaries; cut with numpy, encode with
+  ffmpeg `libmp3lame` mono 64 kb/s. **Measured**: the title tune is song 4 (id 5, replay 1),
+  2 963 frames / 59.3 s, loops; the South America tune is song 0 (id 0, replay 0), 814 frames /
+  16.3 s, stops; **effects are ignored while a song plays** (`sound_play`'s effect branch returns
+  when the state byte is 1). The channel table `0x36AF4` (29 × 8 B: command, parameter, stream):
+  ids 0–3, 4, 5, 6, 7, 27 = songs 0–3, 7, 4, 5, 6, 8; 8, 10, 19 = timer-effect streams; the rest =
+  the 20 effects.
+- **The HTML builder** is `build_html.py` in scratch (see `guide-writing.md` for its pieces);
+  the checker reads 16 files and prints **201 / 0 / 282 / 0** (`analysis/s8-guide-citations.txt`).
 
 ## 6. Each sitting's deliverables
 
