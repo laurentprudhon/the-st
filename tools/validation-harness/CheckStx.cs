@@ -757,6 +757,27 @@ internal static class StxChecks
             $"BUSY at {end - 1:N0}, ended at {end:N0}, status = ${status:X2}");
         Check(bytesRead.AsSpan(0, DataBytes).SequenceEqual(payload1),
             "and its 512 payload bytes are the descriptor's, in order");
+
+        // #501 — the data start is anchored to the revolution the ID was found in. The transfer
+        // fetches by offset, so the bytes and the status are clean even when the instant starts a
+        // revolution early; the witness is the instant itself. Two heads in the arc between a
+        // sector's ID and its data mark: a wrapped one at byte 0 (ID 6 223 → mark 17 → data 18,
+        // a pass later) and the linear sector 2 at byte 690 (ID 689 → mark 733 → data 734).
+        var wrappedPhase = new Bench(media);
+        long wrappedAt = HeadInstant(wrappedPhase, wrappedPhase.SpinUp(), 0);
+        wrappedPhase.ReadSector(1, wrappedAt);
+        long wrappedExpected = wrappedAt + (TrackBytes + 18L) * Floppy.ByteTicks;
+        Check(wrappedPhase.Fdc.DataByteInstant(0) == wrappedExpected,
+            "a read from head byte 0 starts the index-crossing sector's data one pass later",
+            $"byte 0 at +{(wrappedPhase.Fdc.DataByteInstant(0) - wrappedAt) / Floppy.ByteTicks} bytes, expected +{TrackBytes + 18}");
+
+        var linearPhase = new Bench(media);
+        long linearAt = HeadInstant(linearPhase, linearPhase.SpinUp(), 690);
+        linearPhase.ReadSector(2, linearAt);
+        long linearExpected = linearAt + (TrackBytes + 734L - 690) * Floppy.ByteTicks;
+        Check(linearPhase.Fdc.DataByteInstant(0) == linearExpected,
+            "a linear read from a head between the ID and its data mark waits for the next ID pass",
+            $"byte 0 at +{(linearPhase.Fdc.DataByteInstant(0) - linearAt) / Floppy.ByteTicks} bytes, expected +{TrackBytes + 734 - 690}");
     }
 
     // =========================================================================================
