@@ -11,10 +11,12 @@ the game body's project at scale and the naming pass. The records with the full 
 - Repository: `design/game-revival.md` (pipeline, campaign map, missing-tooling register), this
   skill, `docs/handoffs/` (records and briefs).
 - Project (never in the-st): `/opt/data/the-st-analysis/rick-dangerous/`
-  - `disks/` — the owner's image copy;
-  - `analysis/` — `report.md` (#431), `s1-unpack.md`, `s2-reversible-c.md`, `s3-assets.md`, the CLI
-    answers (`verify-*.json`, `s2-*.json`, `s3-*.json`, `session-*.json`), the session store
-    document;
+  - `project/disks/`, `work/*/disks/` — the owner's image copy, inside each `init`'d project
+    (`project/disks/05a43357dff2f9ab.st`); there is no top-level `disks/` (S7);
+  - `analysis/` — `report.md` (#431), `s1-unpack.md`, `s2-reversible-c.md`, `s3-assets.md`,
+    `s4-inputs.md`, `s5-rebuild.md`, `s6-*.json`, the CLI answers (`verify-*.json`, `s2-*.json`,
+    `s3-*.json`, `session-*.json`, `s5-*`), the session store document;
+  - `guide/` — S6's mechanics guide (11 markdown files + `rick-dangerous-guide.html`);
   - `project/` — the #431 `RICK.PRG` reversible-C project;
   - `work/` — S1: `files/` (extracted), `depack-rick.py`, `rick-unpacked.prg`,
     `unpacked-project/` (the unpacked bootstrap project), `rickdat-project/` (packed `RICK.DAT`
@@ -36,7 +38,8 @@ $CLI extract /opt/data/the-st/store/05a43357dff2f9ab.st --file all --out work/fi
 ```
 
 `survey` answers the container/geometry/BPB/FAT/root/boot checksum/entropy/diagnostics in one JSON
-object. Copy the image into the project's `disks/`; never commit it. The spool's name and handle:
+object. Copy the image into a project's own `disks/` (`project/disks/05a43357dff2f9ab.st` — there
+is no top-level `disks/`, S7); never commit it. The spool's name and handle:
 `/opt/data/the-st/store/spool.json` (handle = first 16 hex of the sha256).
 
 For a `.stx`, also read the track descriptors (the reader does; a Python parse of the same 16-byte
@@ -143,7 +146,9 @@ $CLI init work/body-project --rom work/body-015C5A.bin --base 0x00cb04 \
   survivors by a bounded trial decode to a terminator with no other candidate strictly inside an
   instruction (the `ControlFlow.GatePointerSeeds` rule). S2's set: the entry `0x00CC04`; the 25
   unique handler pointers of the entity dispatch table `0x3C6CC` (loaded at `0x3CC5E` as
-  `table[(type-1)]`, `0xFFFF` sentinel at the head); four callbacks loaded with `lea a2, ...` and
+  `table[(type-1)]`; S6: the table is 74 longword entries — types 24–73 share `0x3ED48`, 74 is
+  `level_script_step 0x3D442`, no `0xFFFF` sentinel; the 25 are the unique targets); four
+  callbacks loaded with `lea a2, ...` and
   called `jsr (a2)` (`0x3DA68`, `0x3DAA2`, `0x3EC20`, `0x3EC32` — not pointer-table values, so
   find them in the statements as `lea a2, ...` + `jsr (a2)`); and `0x3C850`, an unreferenced
   routine whose trial decode is a `movem` prologue ending in `rts`.
@@ -344,7 +349,8 @@ skip directories (`Volume.ReadFile` refuses one: the first run said `'AUTO' is a
 ## 4.5 The guide (S6, #496)
 
 Written outside `the-st` under `/opt/data/the-st-analysis/rick-dangerous/guide/` (`README.md` +
-`01-boot-and-memory-map.md` … `10-open-questions.md`; 11 files, 1 451 lines). The recipe:
+`01-boot-and-memory-map.md` … `10-open-questions.md`; 11 markdown files, 1 451 lines; plus its
+self-contained HTML edition, §4.6). The recipe:
 
 - **`README.md` first** sets the citation rules: body addresses at base `0x00CB04` (file offset
   in `work/body-015C5A.bin` = address − `0xCB04`), loader addresses (`RICK.DAT`, base
@@ -387,6 +393,65 @@ Written outside `the-st` under `/opt/data/the-st-analysis/rick-dangerous/guide/`
   `scripts/validate.sh` not owed/not run, `src/TheST.Machine` untouched, four projects'
   `./verify` `equal: true`, the quick readings re-taken on the fresh worktree.
 
+### 4.6 The self-contained HTML edition of the guide
+
+Built after S6 landed (the 12th file of the guide): one self-contained HTML file next to the
+markdown (`guide/rick-dangerous-guide.html`, 605 KB, no external requests) with the markdown
+converted and the title's graphics decoded from `work/body-015C5A.bin` as embedded previews. The
+scratch scripts live in `/opt/data/cache/scratch-html/` (`make_images.py` → `img/`, then
+`build_html.py` → the HTML) — scratch is pruned, so rebuild them from this recipe if gone; write
+scripts to a file and run `python3 <path>` (heredoc edits get approval-blocked).
+
+- **Markdown → HTML**: python `markdown` with `tables`, `fenced_code`, `attr_list`, `sane_lists`,
+  one pass per chapter; post-process to assign deterministic ids (`h1` → `ch-NN`, `h2` →
+  `ch-NN-sK`, `h3` → `ch-NN-sK-M`) because the guide's own headings are not unique across files;
+  wrap every `<table>` in a horizontal-scroll div; classify `<code>` spans (pure `0x…` → address
+  colour, anything with `0x…` → citation colour). Build the TOC server-side so the DOM is final
+  before any JS runs.
+- **A wrapped markdown line starting with `#<digits>` is parsed as an H1** (e.g. `#487; the …` at
+  the start of a line) — it steals a chapter id, splits a paragraph and inflates every heading
+  count. `grep -n '^#[0-9]' guide/*.md` before building; reword so the issue number does not start
+  a line (e.g. `issue #487; …`). After building, assert `<h1>` count = chapter count + hero and
+  that no id repeats (11 `<h1>` for hero + 10 chapters).
+- **Decoding previews from the body image** (base `0x00CB04`):
+  - palette: 16 big-endian words `$0RGB`; convert with **`n * 0x22` per 3-bit channel** — that is
+    the S3 PNG round-trip's scaling (`255//7` rounds differently and fails the pixel compare).
+    Titles/banners use the default palette `0x03FA8E`; assert the decoded title equals the S3
+    `assets/screens/title_screen.png` pixel data before embedding.
+  - screen (word-interleaved, 320×200 = 32 000 B, banners 320×32 = 5 120 B): each row is 8-byte
+    groups; group `g` holds plane p at bytes `g*8 + p*2` (high byte = left 8 pixels, low byte =
+    right 8), pixel bit `7 - (x % 8)`, colour = plane bits 0..3.
+  - glyph/tile (32 B): 8 rows × 4 plane bytes, bit 7 leftmost, colour = plane bits; glyph 0 `0x0A`
+    bullet, `0x0B` dynamite, `0x0C` life (the HUD counters).
+  - entity frame (336 B): 21 rows × four big-endian 32-bit planes (16 B/row), bit 31 leftmost,
+    colour 0 = transparent (paint the panel colour).
+  - sub-screen map: 47 records at `0x3920C` (word tileset selector, long map ptr, long exit ptr,
+    long spawn ptr); rows = `(next map ptr − ptr) / 8`, the last map ending at `0x14BDA`; each
+    byte indexes `macro_tile_table` `0x14BDA` (16 bytes = 4×4 tile indices) and the tile pixels
+    come from `tiles_level_a` `0x0EC0A` / `tiles_level_b` `0x10C0A` (index `byte << 5`). Maps
+    0–8 level 0, 9–19 level 1, 20–37 level 2, 38–46 level 3 (the epilogue record reuses sub 0).
+- **Embedding**: base64 `data:image/png;base64,…` URIs in `<img>`; do **not** put
+  `loading="lazy"` on data-URI images — a JS completeness check reports them `complete=false /
+  naturalWidth 0` until scrolled, and print/PDF capture can miss them. Verify all images:
+  `Array.from(document.images).filter(i => !i.complete || !i.naturalWidth).length === 0`.
+- **A working Download button in a file:// page**: capture
+  `'<!DOCTYPE html>\n' + document.documentElement.outerHTML` in a script at the end of `<body>`
+  into a `const SRC` *before* any scroll-spy/DOM mutation, then on click save it as
+  `new Blob([SRC], {type:'text/html'})` via a temporary `<a download>`. Escape the closing
+  `</script>` inside the template string.
+- **Verify locally in the browser**: serve the guide's directory on localhost
+  (`python3 -m http.server 8765 --bind 127.0.0.1`, `background=true`) and open
+  `http://127.0.0.1:8765/rick-dangerous-guide.html` — a `file://` URL can hit the harness's policy
+  block. Set a desktop viewport with
+  `cdp('Emulation.setDeviceMetricsOverride', width=1400, height=950, deviceScaleFactor=1, mobile=False)`
+  (use `time.sleep`, not `sleep`), screenshot the hero and each gallery, and check image
+  completeness, unique ids and table count. Kill the server when done.
+- **When the build surfaces stale guide text, fix the markdown and keep the quoted counts true**
+  (the record quotes file and line counts; edit within the same line count or update the record).
+  S7 did this once: the guide's `README.md` carried the pre-S6 "180 names, 180 accepted" line
+  against the store's 181 — corrected to 181 in the markdown, then the HTML rebuilt so both say
+  the same thing; the citation checker still printed 0 unresolved.
+
 ## 5. Naming with evidence, assets, inputs, rebuild, guide
 
 - Names: `session <image> --store <dir>`; `--lint`; evidence = the body fact (trap selector,
@@ -426,7 +491,9 @@ Written outside `the-st` under `/opt/data/the-st-analysis/rick-dangerous/guide/`
   sha256, so the rebuild needs no packer for byte-identical files. Run `./verify` on a project
   first (`equal: true`) — the rebuild compiles the same C.
 - Guide: S6 wrote the mechanics document cited into the reversible C — see §4.5 for its shape,
-  citation rule, checker, the driver-with-peeks recipe and the store revisions it made.
+  citation rule, checker, the driver-with-peeks recipe and the store revisions it made; its
+  self-contained HTML edition (`guide/rick-dangerous-guide.html`, embedded asset previews) is
+  built per §4.6.
 
 ## 6. Each sitting's deliverables
 
@@ -437,7 +504,8 @@ Written outside `the-st` under `/opt/data/the-st-analysis/rick-dangerous/guide/`
 - the sitting's after-record `docs/handoffs/the-st-<ticket>-after-<slug>.md` (one docs commit);
 - the next sitting's ticket **filed and claimed** (`gh issue edit <n> --add-assignee @me`) and its
   brief `docs/handoffs/the-st-<next>-<slug>.md` committed beside it — one file per ticket, no
-  second slug;
+  second slug; the campaign's last sitting files none (it closes the campaign ticket with the
+  graded table and recites the follow-on tickets);
 - missing tooling filed (see `tooling-gaps.md`); the batch route is a JSON payload per issue —
   `{"title":"…","body":"…\n…"}` in a scratch file, `gh api --method POST
   repos/<owner>/<repo>/issues --input <file> --jq '.number'`, then `gh api --method PATCH
