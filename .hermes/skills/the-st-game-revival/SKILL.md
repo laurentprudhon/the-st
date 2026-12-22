@@ -20,8 +20,12 @@ macro tiles and level maps, the entity sprite frames and the sound engine/tables
 measured the inputs — the IKBD handler's ACIA ledger with its reading PCs, the stick/scancode
 storage and every control's read site on the live title; sitting 5 (S5, #478) landed the rebuild —
 the FAT12 volume writer (`VolumeWriter.ReplaceFile`), the `.st` encoder (`StWriter`), `analysis-cli
-rebuild` and `check-rebuild`, and reproduced the owner's image byte-identically. Slices S6–S7
-remain (S6 is #496, the guide); each sitting takes one, files the next ticket and brief, and writes
+rebuild` and `check-rebuild`, and reproduced the owner's image byte-identically; sitting 6 (S6,
+#496) wrote the guide — the mechanics document cited into the reversible C, outside `the-st`
+under `/opt/data/the-st-analysis/rick-dangerous/guide/` (11 files; its scratch citation checker
+prints 0 unresolved), with the fresh measurement of the P-pause death request `0x3DB1A` and the
+store revisions (`player_type_word`, the HUD counters, `spawn_records`). Slice S7 remains
+(#498, the campaign screen); each sitting takes one, files the next ticket and brief, and writes
 down what it measured.
 
 ## When to Use
@@ -56,7 +60,9 @@ down what it measured.
   unmerged branch) before the merge, the merge commit's subject names the ticket (`Merge
   #<ticket>: …` — `gh pr merge` writes GitHub's default subject and goes through GraphQL; use the
   REST merge payload with `commit_title`), the ticket closes, and the next sitting's ticket is
-  filed and assigned in the same turn. Mechanics: `the-st-handoffs` → "Landing: the gate, the
+  filed and assigned in the same turn — file the ticket *first* and use the number the create call
+  returns (the next free number is not `last+1` when siblings file in parallel), then write its
+  brief with that number. Mechanics: `the-st-handoffs` → "Landing: the gate, the
   blessing, the merge".
 - **The load base is a RAM reading, not a constant.** Settle it from the dump (`file offset delta
   = base`), not from the phase map's first DMA destination: a base off by `$400` decompiles
@@ -83,6 +89,17 @@ down what it measured.
   (sprite layout) and #487 (tracker decode + a real SNDH player) and put raw slices + the
   documented decode in the project, not a hand-rolled PNG hash in the record. A decode confirmed
   by a scratch script is documentation, never a tooling witness.
+- **A guide's every claim names its source and says how it was known** (the S6 rule, the guide's
+  `README.md`). Each claim carries a function + address (`src/statements.c`), a declaration +
+  address (`decl/declarations.c`), a data-vocabulary name + address (the store), or a bare
+  address — body addresses at base `0x00CB04`, loader addresses at `0x0157D4` named as such, never
+  mixed — and each paragraph says **(static)** (the C and tables) or **(measured)** (the run
+  named). Check it with a scratch citation checker outside the-st (`work/guide-citations.py`):
+  it must print **0 unresolved** over its own counts, and it must separate the three address
+  classes — a small constant (`0x80`, `0xFF`) is not an address, S4/S6 ledger PCs
+  (`0x03AE68`/`0x03AEA2`/`0x03AEBE`/`0xE00DC0`) resolve in the ledger JSONs not in
+  `statements.c`, and a blob's exclusive end or an out-of-image header value is a value, written
+  `…h`, never `0x…`.
 
 ## The pipeline (each step: command → witness; depth in `references/process.md`)
 
@@ -131,8 +148,14 @@ down what it measured.
     (`probe --rom roms/emutos-1.4/etos256uk.img --floppy <rebuilt> --frames 1400`: pc `e13ca2`,
     12 410 921 instructions; `boot --floppy <rebuilt> --frames 1300`: the machine counters
     identical, `frames_to_desktop=never` — the cracktro waits for a key, S4).
-13. **the guide** — mechanics document, cited into the reversible C → every claim names its
-    function or address.
+13. **the guide** — the mechanics document outside `the-st`
+    (`/opt/data/the-st-analysis/rick-dangerous/guide/`, 11 files; S6, #496), cited into the
+    reversible C: each claim a function/declaration/data-vocabulary name + address or a bare
+    address, marked *(static)* or *(measured)*; re-checked by the scratch checker
+    `work/guide-citations.py` (**0 unresolved** over its own counts: address tokens 1 659,
+    name+address pairs 517, symbol mentions 83); the guide's citation rule is in its `README.md`,
+    its reading in `design/game-revival.md` §4.7, its shape in `formats.md` §5.6 and its witness
+    in `witnesses.md` (`process.md` §4.5).
 
 ## Traps index (all measured; the mechanism is in the reference)
 
@@ -157,7 +180,11 @@ down what it measured.
 | the ledger's `readingPc` is the prefetch address | `0x3AE68` is the read at `0x3AE60`, `0x3AEA2` the read at `0x3AE9A`, `0x3AEBE` the read at `0x3AEB6` — the CPU's `_au` at the read's boundary; resolve the instruction from the project's statements, never by subtracting a constant | `formats.md` §5.6 |
 | the title blocks before the game starts | the cracktro's `Crawcin` (TOS console read) sits at pc `e13ca2` from frame 2 and `0x3AE16..18` stay `00`; `boot --floppy --type` reports `frames_to_desktop=never`, `type_frame=never`, `type_bytes=0` (its frame needs the desktop) — no input, no body; the instrument is **#490** | `process.md` §4.3 |
 | the trainer `'t'` is input-driven | the stub patches `0x6606` at `0x3E204`/`0x3E130`/`0x3E3D8` *because* `Crawcin` returned `0x74` (the loader's `cmp.b #$74,d0` at `0x15804`); injecting scancode `0x14` make / `0x94` break at the cracktro sets the three words (measured) | `formats.md` §5.6 |
-| the level select is skipped on a fresh boot | `level_intro_screen 0x3B4B2` tests `*(u16*)0x3B4AE` at `0x3B4C0`; `game_main` clears it (`0x3F826`) and `check_level_exit 0x3B698` raises it — with 0 the SELECT LEVEL screen does not appear and the up/down bits clamp (`0x3B4AC` stays 0); the flow is title → briefing (`0x3D1E0`, trigger `0x3D360`) → play | `formats.md` §5.6 |
+| the level select is skipped on a fresh boot | `level_intro_screen 0x3B4B2` tests `*(u16*)0x3B4AE` at `0x3B4C0`; `game_main` clears it (`0x3F826`) and `check_level_exit 0x3B698` raises it — with 0 the SELECT LEVEL screen does not appear and the up/down bits clamp (`0x3B4AC` stays 0); the flow is title → briefing (`0x3D1E0`, trigger `0x3D360`) → play. S6: 0x03B4C0 needs **both** `0x3B4B0` **and** `0x3B4AE` non-zero, and the name-entry cheat `POOKY999` sets `0x3B4B0 = 0xFF` (`0x3AD9C`) — a second reason the screen never appears untricked | `formats.md` §5.6 |
+| the dispatch table is 74 entries, not 25 | `entity_handler_table 0x3C6CC` is 74 longwords indexed `(type-1)*4` at `0x3CC5E`; types 24–73 all point at the generic object handler `fn_03ed48 0x3ED48`, type 74 at `level_script_step 0x3D442`; there is no `0xFFFF` sentinel. The S2 seed list's "25 handler pointers" is the count of *unique* targets, not the table's length | `formats.md` §5.4 |
+| the level list has a fifth record | `0x3D10E` holds five 20-byte records: four levels plus the `LONDON` epilogue at `0x3D15E` (text `0x3D900`, script `0x38954`), loaded by `level_load 0x3D174` after level 3; the level counter stops at 4 | `formats.md` §5.4 |
+| a citation checker must separate three address classes | small constants (`0x80`, `0xFF`), ledger PCs (`0x03AE68`/`0x03AEA2`/`0x03AEBE`/`0xE00DC0` — resolve in the ledger JSONs), and body/loader addresses (`statements.c` literals / declared blob ranges) are different namespaces; a blob's exclusive end or an out-of-image header value is a value (`…h`), not `0x…`; a name used for a function and a word (`bonus_timer_tick` `0x3DA14` / `0x3DA06`) makes a `name 0x…` pair ambiguous | `witnesses.md` |
+| a pending death request can wait behind the P pause | `0x3DB1A` is raised by the hazard handlers and tested first in `player_update_handler` (`0x03DC56`); the play loop tests P after the entity pass (`0x03F978`) and enters the wait loop `0x03F98C` before the next player update — on resume `player_die 0x3E3D0` runs, `0x3DB04` becomes `0xFF`, and the "input ignored" frames are the death animation (`0x3C33C = 3`, x +3/call); `game_main` `0x03F932` skips the Esc test `0x03F968` while `0x3DB04` is set | `formats.md` §5.6 |
 | the Space cheat is level-triggered | `palette_cheat_toggle 0x3FA44` compares `0x3AE18` with `0x39` on every call: a held make toggles per call, a 1-frame make once (`0x3FA42` 0x00FF, `0x3FACE` the alternate palette) | `formats.md` §5.6 |
 | the real title's bitmap shapes have no `assets` verb | 8-px row-interleaved plane-byte tiles and unmasked 32-px longword sprite frames cannot be expressed by `assets tile`/`sprite`; S3 filed #485/#486 (and #487 for the tracker/SNDH player) rather than hashing a scratch decode | `tooling-gaps.md` |
 | a `StopWhen` break condition is not a witness | the engine offers the condition only at the boundaries it hands out, so a hit list is phase-dependent (a site executed every frame can read 0 hits), and the same boundary re-fires on every resume unless the hit is deduped per (frame, pc); use the ledger's reading PCs and the state words at frame boundaries | `process.md` §4.3 |
@@ -172,16 +199,19 @@ down what it measured.
 
 - `references/process.md` — each pipeline step with its exact commands, the probe/RAM method, the
   decompile/init/verify details, §4.2 the assets (S3), §4.3 the inputs (S4), §4.4 the rebuild (S5),
-  and the per-sitting deliverables.
+  §4.5 the guide (S6: its shape, citation rule, the scratch checker and the driver-with-peeks
+  recipe), and the per-sitting deliverables.
 - `references/formats.md` — the Medway Boys / Zippy packer format measured on `RICK.DAT`, the
   addresses and sizes of the unpacked image, the `.stx` track map, the `.st` volume, §5 the
   title's asset and input shapes (screens/palettes, 8×8 row-interleaved tiles, macro tiles/maps,
-  entity frames, the sound engine/tracker tables, the IKBD storage) and §6 the rebuild's shapes
-  (the in-place same-size writer, the `.st` encoder's length rule).
-- `references/tooling-gaps.md` — the missing-tooling register (#478/#479/#485/#486/#487, the S4
-  input-injection note) and the workarounds available today; #478 landed in S5.
-- `references/witnesses.md` — the readings a sitting must reproduce, the bar commands, and what a
-  docs-only landing must prove.
+  entity frames, the sound engine/tracker tables, the IKBD storage; S6's corrections: five level
+  records, the 74-entry handler table, the three HUD counters, `POOKY999`, `0x3DB1A`) and §6 the
+  rebuild's shapes (the in-place same-size writer, the `.st` encoder's length rule).
+- `references/tooling-gaps.md` — the missing-tooling register (#479/#485/#486/#487, the S4
+  input-injection note, the guide's scratch checker) and the workarounds available today; #478
+  landed in S5.
+- `references/witnesses.md` — the readings a sitting must reproduce, the bar commands, the S6
+  guide/citation rows, and what a docs-only landing must prove.
 - `design/game-revival.md` (the repository-side pipeline and campaign map),
   `design/analysis-toolchain.md` §5–§7, and the skills `the-st-disk-analysis`,
   `the-st-analysis-toolchain`, `the-st-machine-debugging`, `the-st-handoffs`.

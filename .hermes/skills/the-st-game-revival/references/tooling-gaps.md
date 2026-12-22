@@ -1,7 +1,8 @@
-# The missing-tooling register (measured in S1, `#477`; extended in S3, S4 and S5)
+# The missing-tooling register (measured in S1, `#477`; extended in S3, S4, S5 and S6)
 
-State on `b169eac5` (the S5 code landing; S1's `0d98cd1e`, S2's `dfe5d75a`, S3's `0a04619e` and
-S4's `179ffb67` rows unchanged unless marked landed); update the state cell when a ticket lands.
+State on `b169eac5` (the S5 code landing) and above `7ba0288c` (S6, docs-only; S1's `0d98cd1e`,
+S2's `dfe5d75a`, S3's `0a04619e`, S4's `179ffb67` rows unchanged unless marked landed); update the
+state cell when a ticket lands.
 
 | tool | state today | what it blocks | ticket / route |
 |---|---|---|---|
@@ -13,7 +14,8 @@ S4's `179ffb67` rows unchanged unless marked landed); update the state cell when
 | **8-px row-interleaved tile layout** (`assets tile`/`screen` have `word-interleaved` — width % 16 — and `contiguous-planes` only) | missing; the title's `font_8x8` (256 × 32 B `0xCC0A`) and `tiles_level_a/b` (256 × 32 B `0xEC0A`/`0x10C0A`) are 8 rows × 4 plane bytes; S3's decode is scratch-verified only, raw slices in `work/body-project/assets/raw/` | PNG round trip of the font and both tilesets | **#485** (S3) |
 | **unmasked 4-plane longword sprites** (`assets sprite` is five-field masked 16-px groups) | missing; the title's 256 entity frames (`0x1DBDA..0x32BDA`, 336 B each = 32 px × 21 rows × 16 B/row of four big-endian plane longs, no mask field) are a raw slice | PNG round trip + sprite-set decode of the frames | **#486** (S3) |
 | **PSG tracker decode + real SNDH player** (`assets sndh` only wraps an unmodified driver into the container) | missing; the sound engine+data `0x367FC..0x38782` (8 070 B) wraps and round-trips (`identical: true`) but the timer vector install is absolute (`0x36C0E` in `$134`), `sound_play` takes a channel-table index + replay flag, and the tempo is MFP Timer A; tables documented in `formats.md` §5.5 | a playable SNDH and a decoded song compared with the PSG capture | **#487** (S3) |
-| **raw input injection on a floppy boot** (`keys <rom>` boots a ROM only; `probe --floppy` has no injection option; `boot --type` is gated on the desktop — on the title `frames_to_desktop=never`, `type_frame=never`, `type_bytes=0` because the cracktro's `Crawcin` blocks before the desktop) | missing; S4 measured on a scratch driver outside the-st (`work/s4-injector/`: `Controllers.Press/Release`, `Controllers.Stick`, `MachineDebugger` → the `keys`-shaped ledger) | attributing the title's read sites (`0x3AE17` joystick port 1 record, `0x3AE18` scancode) to injected bytes from the tree alone | **#490** (filed by S4; body carries the witness row) |
+| **raw input injection on a floppy boot** (`keys <rom>` boots a ROM only; `probe --floppy` has no injection option; `boot --type` is gated on the desktop — on the title `frames_to_desktop=never`, `type_frame=never`, `type_bytes=0` because the cracktro's `Crawcin` blocks before the desktop) | missing; S4 and S6 measured on a scratch driver outside the-st (`work/s4-injector/`: `Controllers.Press/Release`, `Controllers.Stick`, `MachineDebugger` → the `keys`-shaped ledger; `scripts/s6-pause.json` re-probed the P pause with frame peeks) | attributing the title's read sites (`0x3AE17` joystick port 1 record, `0x3AE18` scancode) to injected bytes from the tree alone; the live run of `enter_high_score`, the level-select screen and the epilogue (S6 static-only) | **#490** (filed by S4; body carries the witness row) |
+| **guide citation checker** (every citation in a cited document resolves) | scratch `work/guide-citations.py` outside the-st, S6's witness: 0 unresolved over 11 files, 1 659 address tokens, 517 name+address pairs, 83 symbol mentions (`analysis/s6-guide-citations.txt`); the three address classes (constants / ledger PCs / C addresses) are kept apart | re-checking a guide's citations after an edit | none (scratch; `process.md` §4.5) |
 | **unpacked-image project kind** | **not needed** — the unpacked image is a standard GEMDOS PRG (`601A`, tlen 227 246, empty relocation stream); `init`/`decompile` take it at base `0x0157D4` as a `prg` | — | none filed |
 | the **process** (was one record `analysis/report.md` of #431) | landed in S1: `design/game-revival.md` + this skill | — | #477 |
 
@@ -40,6 +42,11 @@ S4's `179ffb67` rows unchanged unless marked landed); update the state cell when
   --write step1.st`, then `analysis-cli rebuild project --image step1.st --write step2.st` — each
   envelope's `image.rebuiltSha256` equals the original's (`05a43357…f580`); `RUN.S` preserved.
   Same-size replaces only, and the encoder writes `.st` (see `process.md` §4.4).
+- Guide (S6): the citation checker is a scratch script
+  `/opt/data/the-st-analysis/rick-dangerous/work/guide-citations.py [guide-dir]` printing
+  `address tokens / name+address pairs / symbol mentions / unresolved`; the guide itself is
+  `/opt/data/the-st-analysis/rick-dangerous/guide/` (README + 10 chapters). `process.md` §4.5 has
+  the citation rules and the driver-with-peeks recipe that settled the P-pause question.
 
 ## Notes for the tickets
 

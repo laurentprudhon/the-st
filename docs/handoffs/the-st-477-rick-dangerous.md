@@ -1,23 +1,31 @@
-# #477 — Rick Dangerous: the first full title — the campaign after sitting 5 (S5)
+# #477 — Rick Dangerous: the first full title — the campaign after sitting 6 (S6)
 
-> **Closing state through sitting 5 (S5).** S1–S5 all landed on 2026-12-21: the unpack
+> **Closing state through sitting 6 (S6).** S1–S6 all landed on 2026-12-21: the unpack
 > (`docs/handoffs/the-st-477-after-s1-the-unpack.md`), the body's reversible-C project
 > (`docs/handoffs/the-st-480-after-s2-reversible-c.md`), the assets
 > (`docs/handoffs/the-st-483-after-s3-assets.md`; measurements in
 > `/opt/data/the-st-analysis/rick-dangerous/analysis/s3-assets.md`), the inputs
 > (`docs/handoffs/the-st-488-after-s4-inputs.md`; `analysis/s4-inputs.md`,
-> `analysis/s4-keys-title.json`, scratch driver `work/s4-injector/`) and the rebuild
+> `analysis/s4-keys-title.json`, scratch driver `work/s4-injector/`), the rebuild
 > (`docs/handoffs/the-st-478-after-s5-the-rebuild.md`; `analysis/s5-rebuild.md`, written images
-> `work/rebuild/step1.st`, `step2.st`). The tree's numbers were re-taken on the fresh
-> `478-rick-dangerous-s5` worktree of `origin/main` **`c068f707`** (the S4 landing; the S5 code is
-> `b169eac5`): `check-volume 64`, `check-disasm 50`, `check-reversec 102`,
-> `check-st-calls 48`, `check-assets 54`, `check-probe 42`, `check-trace-diff 18`, `check-rebuild
-> 39` `ok`; `scripts/validate.sh` PASS (`20261221T221943Z`). Ticket #477 stays open for S6–S7;
-> **the next sitting is #496 (S6, the guide)** — its brief is
-> `docs/handoffs/the-st-496-rick-dangerous-s6.md`. Do not re-execute S1–S5: they landed (below).
-> The missing decoders S3 hit are filed as **#485** (8-px plane-byte tile layout), **#486**
-> (unmasked longword sprite frames) and **#487** (PSG tracker decode + real SNDH player); S4's
-> missing instrument is **#490** (raw IKBD injection on a floppy boot + the `keys`-shaped ledger).
+> `work/rebuild/step1.st`, `step2.st`) and the guide
+> (`docs/handoffs/the-st-496-after-s6-the-guide.md`; the guide itself is outside `the-st`:
+> `/opt/data/the-st-analysis/rick-dangerous/guide/` — 11 files, 1 451 lines, cited into the
+> reversible C, its scratch checker `work/guide-citations.py` 0 unresolved over 1 659 address
+> tokens / 517 name+address pairs / 83 symbol mentions). S6 landed docs-only above `7ba0288c`
+> (the S5 landing): sources identical (`git ls-tree … | sha256sum` = `70a38d3d…` both sides),
+> so `scripts/validate.sh` was not owed. The tree's numbers were re-taken on the fresh
+> `496-rick-dangerous-s6` worktree of `7ba0288c`: `check-volume 64`, `check-disasm 50`,
+> `check-reversec 102`, `check-st-calls 48`, `check-assets 54`, `check-probe 42`,
+> `check-trace-diff 18`, `check-rebuild 39` `ok`; all four projects' `./verify` `equal: true`;
+> the store 181 names, `--lint` clean. Ticket #477 stays open for the last slice, **S7**;
+> **the next sitting is #498 (S7, the campaign screen)** — its brief is
+> `docs/handoffs/the-st-498-rick-dangerous-s7.md`. Do not re-execute S1–S6: they landed
+> (below). The follow-on tickets stay open and owned: **#490** (raw IKBD injection on a floppy
+> boot + the `keys`-shaped ledger; also the live run of `enter_high_score`, the level-select
+> screen and the epilogue), **#479** (`depack`), **#485** (8-px plane-byte tile layout),
+> **#486** (unmasked longword sprite frames) and **#487** (PSG tracker decode + real SNDH
+> player).
 
 ## What the tree hands you (S1 landed, on `0d98cd1e`)
 
@@ -40,21 +48,22 @@
 | **S3** — the assets: screens, sprites/tiles, palettes, sounds/music extracted, round-tripped and documented | **landed** — `docs/handoffs/the-st-483-after-s3-assets.md` |
 | **S4** — the inputs: the key map resolved against the live machine and the game's own read sites | **landed** — `docs/handoffs/the-st-488-after-s4-inputs.md` |
 | **S5** — the rebuild: FAT12 volume writer, `.st` raw encoder, `rebuild` verb, `check-rebuild`, `validate.sh` row | **landed** — `docs/handoffs/the-st-478-after-s5-the-rebuild.md` |
-| **S6** — the guide: mechanics, level/entity formats, engine loops, interrupts/sound, screen flow, scoring/timer, controls, cited into the reversible C | **#496** — brief `docs/handoffs/the-st-496-rick-dangerous-s6.md` (assigned) |
-| **S7** — the campaign screen: re-read design/skill against what the sessions actually did; close #477 | named in #477; filed when S6 lands |
-| raw IKBD injection on a floppy boot + the `keys`-shaped ledger + a check row | **#490** (filed by S4) |
+| **S6** — the guide: mechanics, level/entity formats, engine loops, interrupts/sound, screen flow, scoring/timer, controls, cited into the reversible C | **landed** — `docs/handoffs/the-st-496-after-s6-the-guide.md`; the guide at `/opt/data/the-st-analysis/rick-dangerous/guide/` |
+| **S7** — the campaign screen: re-read design/skill against what the sessions actually did; close #477 | **#498** — brief `docs/handoffs/the-st-498-rick-dangerous-s7.md` (assigned) |
+| raw IKBD injection on a floppy boot + the `keys`-shaped ledger + a check row; the live run of `enter_high_score`, the level-select screen and the epilogue (S6 static-only) | **#490** (filed by S4) |
 | `analysis-cli depack` (the Medway packer decoder in the tree) + `check-depack` + `validate.sh` row | **#479** (assigned) |
 | 8-px row-interleaved plane-byte tiles (font/tilesets); unmasked longword sprite frames; PSG tracker + real SNDH player | **#485**, **#486**, **#487** (filed by S3, assigned) |
-| `rebuild` is `.st`-only and same-size-only; the store misnomer `level_complete_flag` for `0x3C33A` | recorded in the S5 record / S6 |
+| `rebuild` is `.st`-only and same-size-only | recorded in the S5 record |
 | **not needed** — the unpacked-image project kind | none: the unpacked image carries its own GEMDOS PRG header (`601A`), `init`/`decompile` take it directly |
 | the `.stx` (protection) | none: documented, not the target, not a reader defect |
 
 ## The next ticket
 
-**#496 — the guide: the title's mechanics document cited into the reversible C (Rick Dangerous
-S6)** — execute `docs/handoffs/the-st-496-rick-dangerous-s6.md` (one brief per ticket, no second
-slug). Parallel alternatives that move no machine code: **#490** (the input instrument), **#479**
-(`depack`) and the three asset-decoder tickets **#485/#486/#487**, if a second session runs.
+**#498 — the campaign screen: re-read `design/game-revival.md` and the skill against what
+S1–S6 actually did, correct in place, record, and close #477 (Rick Dangerous S7)** — execute
+`docs/handoffs/the-st-498-rick-dangerous-s7.md` (one brief per ticket, no second slug). Parallel
+alternatives that move no machine code: **#490** (the input instrument), **#479** (`depack`) and
+the three asset-decoder tickets **#485/#486/#487**, if a second session runs.
 
 ## Sources of record
 
@@ -74,6 +83,10 @@ slug). Parallel alternatives that move no machine code: **#490** (the input inst
 - `docs/handoffs/the-st-478-after-s5-the-rebuild.md` and
   `/opt/data/the-st-analysis/rick-dangerous/analysis/s5-rebuild.md` — S5 (the volume writer, the
   `.st` encoder, the `rebuild` verb, `check-rebuild`, the rebuilt image's sha256 and boot witness).
+- `docs/handoffs/the-st-496-after-s6-the-guide.md` and `/opt/data/the-st-analysis/rick-dangerous/guide/`
+  (+ `analysis/s6-*.json`, `analysis/s6-guide-citations.txt`, `work/guide-citations.py`,
+  `work/s4-injector/scripts/s6-pause.json`) — S6 (the guide, the citation checker, the pending
+  death request `0x3DB1A` behind the P pause, the store corrections, the corrected formats).
 - `design/game-revival.md`, `.hermes/skills/the-st-game-revival/`,
   `/opt/data/the-st-analysis/rick-dangerous/analysis/report.md` (#431, with the `$400` base
   correction in `s1-unpack.md` and the correction block in the #431 record).

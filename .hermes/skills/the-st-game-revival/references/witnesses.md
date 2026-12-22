@@ -146,6 +146,31 @@ Measurements: `/opt/data/the-st-analysis/rick-dangerous/analysis/s5-rebuild.md`;
 owner's image byte-identically with `RUN.S` preserved; `check-rebuild` grades the writer and verb on
 literal fixtures (a fragmented chain, the untouched regions, the refusals).
 
+## The S6 guide witnesses (#496 S6; docs-only above `7ba0288c`)
+
+Measurements: `/opt/data/the-st-analysis/rick-dangerous/analysis/s6-guide-citations.txt`,
+`s6-verify.json`, `s6-session-lint.json`; the guide outside `the-st` under
+`/opt/data/the-st-analysis/rick-dangerous/guide/` (11 files, 1 451 lines); checker
+`work/guide-citations.py`; driver run `work/s4-injector/scripts/s6-pause.json` →
+`results/s6-pause.json(.frames.csv)`.
+
+| witness | reading |
+|---|---|
+| the guide | `README.md` + `01-boot-and-memory-map.md` … `10-open-questions.md` (11 files); every claim cited and marked *(static)* or *(measured)* |
+| citation checker (`work/guide-citations.py`, scratch) | **address tokens 1 659, name+address pairs 517, symbol mentions 83, unresolved 0** — addresses resolve in `statements.c` literals / `declarations.c` blob ranges / the unpacked loader and `RICK.PRG` projects / the S4-S6 ledger PCs (`analysis/s4-keys-title.json`, `work/s4-injector/results/*.json`); `name 0x…` pairs against the project/store address; backticked symbols against the C/store vocabulary (the retracted `level_complete_flag` allow-listed as a quotation) |
+| quick readings (fresh `496-rick-dangerous-s6` worktree of `7ba0288c`, Debug harness) | `check-volume 64`, `check-disasm 50`, `check-reversec 102`, `check-st-calls 48`, `check-assets 54`, `check-probe 42`, `check-trace-diff 18`, `check-rebuild 39` `ok` |
+| docs-only proof | `git ls-tree -r origin/main -- src tools tests '*.sln' \| sha256sum` = `70a38d3dad668e3722aa389c8e51ff3622b1ee668123bf7f34343798ebb2014b` on `7ba0288c` and on the docs commit; `scripts/validate.sh` **not owed / not run**; `src/TheST.Machine` diff empty; no bless owed |
+| four projects' `./verify` | `project/` (1 function), `work/rickdat-project/` (2), `work/unpacked-project/` (1), `work/body-project/` (132 functions, 226 120 B) — all `equal: true` |
+| store (`analysis/s6-session-lint.json`, `s6-verify.json`) | **181 names, 181 accepted, `clean: true`, flagged []**; `./verify` `equal: true` — `level_complete_flag` → `player_type_word` (`0x3C33A`), `score_state` evidence corrected (the HUD counters), `spawn_records` `0x39DD0` added |
+| S6 frame peeks (`s6-pause.json`, 2 340 frames, events 1300 `'t'` sc 20, 1600 Space, 1700 trigger, 2100 trigger, 2200 right stick, 2240 P, 2280 P, 2320 Esc) | frame 2241: `0x3DB1A = 0x00FF`, `0x3DB04 = 0x00`, `0x3EBF6 = 0x01`; x frozen 0x22 through the pause loop `0x03F98C`; frame 2281: `0x3DB04 = 0xFF`; frames 2282–2334: `0x3C33C = 3`, x 0x22→0x70 (+3/call), y 0x8B→0x80→0xDF; Esc make at 2320 (`0x3AE18 = 0x01` at 2322) does not leave the loop |
+| filed the same turn | **#498** (S7, the campaign screen) assigned, brief `docs/handoffs/the-st-498-rick-dangerous-s7.md` (its §0 block executed in a throwaway worktree: eight counts matched) |
+
+**The S6 witnessing split**: the product is the cited document; its proof is the citation checker
+(0 unresolved) plus the frame peeks that turned S4's two anomalous runs into one mechanism (the
+pending death request `0x3DB1A` taken on the first resumed player update; the Esc test skipped
+while `0x3DB04` is set). Docs-only: the source tree is byte-identical and `validate.sh` was not
+owed.
+
 ## What a landing must prove
 
 - **Docs-only (no source change)**: `git diff --stat <base> HEAD -- src/TheST.Machine` empty and
