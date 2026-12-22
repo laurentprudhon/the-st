@@ -9,12 +9,19 @@ frames, sound and music); sitting 4 (S4, 2026-12-21, tree `179ffb67` — the S3 
 identical to `0a04619e`) took the inputs (the IKBD handler, the stick/scancode storage and every
 control's read site, measured on the live title); sitting 5 (S5, 2026-12-21, tree `c068f707` + the
 S5 code `b169eac5`) took the rebuild (the FAT12 volume writer, the `.st` encoder, `analysis-cli
-rebuild` and `check-rebuild` — the rebuilt image is byte-identical to the owner's). The skill
+rebuild` and `check-rebuild` — the rebuilt image is byte-identical to the owner's); sitting 6
+(S6, 2026-12-21, docs-only above `7ba0288c`) took the guide — the mechanics document cited into
+the reversible C, written outside `the-st` under
+`/opt/data/the-st-analysis/rick-dangerous/guide/` (11 files; its scratch citation checker
+`work/guide-citations.py` prints 0 unresolved), with its fresh measurement of the P-pause death
+request `0x3DB1A` and the store revisions. The skill
 `.hermes/skills/the-st-game-revival/` carries the same process
 as operating instructions (commands, traps, formats, witnesses); the sitting records live beside this
 file under `docs/handoffs/` (`the-st-477-after-s1-the-unpack.md`,
 `the-st-480-after-s2-reversible-c.md`, `the-st-483-after-s3-assets.md`,
-`the-st-488-after-s4-inputs.md`, `the-st-478-after-s5-the-rebuild.md`).
+`the-st-488-after-s4-inputs.md`, `the-st-478-after-s5-the-rebuild.md`,
+`the-st-496-after-s6-the-guide.md`). Next: **#498** (S7, the campaign screen) — brief
+`docs/handoffs/the-st-498-rick-dangerous-s7.md`.
 
 ## 1. The rules the campaign runs on
 
@@ -49,7 +56,7 @@ file under `docs/handoffs/` (`the-st-477-after-s1-the-unpack.md`,
 | 10 | **rebuild PRG** | `analysis-cli rebuild <project> --image <image.st> [--write <out.st>] [--path <volume path>]` (landed S5, #478) | the rebuilt file's sha256 equals the original file's (`compile --verify` equal first, then `replaced[]` `originalSha256` = `compiledSha256` = `rebuiltSha256`, read back through a fresh volume) | the PRG container (`formats.md`) |
 | 11 | **rewrite the disk image** | `VolumeWriter.ReplaceFile` + `StWriter.Encode` (the `rebuild` verb's `--write`; landed S5, #478) | the rebuilt image's sha256 equals the original's (`05a43357…f580` after `work/rickdat-project` then `project/`; preserved files reported equal) | FAT12 volume + `.st` (`formats.md` §6) |
 | 12 | **verify the image** | `analysis-cli probe --rom roms/emutos-1.4/etos256uk.img --floppy <rebuilt> --frames 1400`; `boot --floppy <rebuilt> --frames 1300` | the same boot/probe witness as the original: pc `e13ca2`, 12 410 921 instructions, the boot machine counters identical, `frames_to_desktop=never` (the cracktro waits for a key, S4) | the witness agreement (`the-st-machine-debugging`) |
-| 13 | **the guide** | write the mechanics document, cited into the reversible C | every claim names its function or address (reviewed against the code) | — |
+| 13 | **the guide** | write the mechanics document outside `the-st` (`/opt/data/the-st-analysis/rick-dangerous/guide/`, 11 files; S6, #496), cited into the reversible C; re-check it with the scratch citation checker `work/guide-citations.py` | every claim names its function/declaration/data-vocabulary name with its address or a bare address, marked *(static)* or *(measured)*; the checker prints **0 unresolved** over its own counts (address tokens 1 659, name+address pairs 517, symbol mentions 83) | the guide's citation rule (`the-st-game-revival` SKILL.md; `references/witnesses.md`) |
 
 ## 3. The campaign map (slices S1–S7, #477's body)
 
@@ -60,8 +67,8 @@ file under `docs/handoffs/` (`the-st-477-after-s1-the-unpack.md`,
 | S3 | the assets: screens, sprites/tiles, palettes, sounds/music extracted and round-tripped; the format documented | each asset PNG/SND round trip identical; the decode documented with its addresses | **landed 2026-12-21** (`docs/handoffs/the-st-483-after-s3-assets.md`; missing decoders **#485/#486/#487**) |
 | S4 | the inputs: the key map resolved against the live machine and the game's own read sites | `keys` on the rebuilt title; each control attributed to its reading PC | **landed 2026-12-21** (`docs/handoffs/the-st-488-after-s4-inputs.md`; the in-tree injection instrument filed **#490**; the witness ran on the scratch driver `work/s4-injector/`) |
 | S5 | the rebuild: FAT12 volume writer, `.st` encoder, `rebuild` verb, `check-rebuild` rows, `validate.sh` row; rebuilt PRG bytes equal original files and rebuilt image sha256 equal `05a43357…f580` | the image hash equals the original's; the rebuilt disk boots the title with the same boot/probe witness | **landed 2026-12-21** (`docs/handoffs/the-st-478-after-s5-the-rebuild.md`; `VolumeWriter`, `StWriter`, `analysis-cli rebuild`, `check-rebuild` 39 `ok`) |
-| S6 | the guide: mechanics, level/entity formats, engine loops, interrupts/sound, screen flow, scoring/timer, controls, cited into the reversible C | the document reviewed against the code: every claim names its function or address | **filed #496** — brief `docs/handoffs/the-st-496-rick-dangerous-s6.md` |
-| S7 | the campaign screen: re-read the skill/design against what the sessions actually did; close #477 | the process doc and skill match the landed tooling and its evidence | named in #477 |
+| S6 | the guide: mechanics, level/entity formats, engine loops, interrupts/sound, screen flow, scoring/timer, controls, cited into the reversible C | the document reviewed against the code: every claim names its function or address | **landed 2026-12-21** (`docs/handoffs/the-st-496-after-s6-the-guide.md`; the guide at `/opt/data/the-st-analysis/rick-dangerous/guide/` — 11 files, citation checker 0 unresolved; docs-only, sources identical, `validate.sh` not owed) |
+| S7 | the campaign screen: re-read the skill/design against what the sessions actually did; close #477 | the process doc and skill match the landed tooling and its evidence | **filed #498** — brief `docs/handoffs/the-st-498-rick-dangerous-s7.md` |
 
 ## 4. What sitting 1 measured (2026-12-21 on `0d98cd1e`)
 
@@ -132,7 +139,10 @@ file under `docs/handoffs/` (`the-st-477-after-s1-the-unpack.md`,
   the project's first function is `game_entry` at `0x00CC04`.
 - **The seed list** (`work/body-seeds3.sym`, 31 `T` rows): the game entry `0x00CC04`; the 25
   unique handler pointers of the entity dispatch table at `0x3C6CC` (loaded at `0x3CC5E` as
-  `table[(type-1)]`, `0xFFFF` sentinel at the head); the four callbacks built with `lea a2, ...`
+  `table[(type-1)]`; the table itself has **74 longword entries**, S6: types 24–73 all point at
+  the generic object handler `fn_03ed48 0x3ED48`, type 74 is `level_script_step 0x3D442`, and
+  there is no `0xFFFF` sentinel — the 25 unique pointers are what the seeds measured); the four
+  callbacks built with `lea a2, ...`
   and called `jsr (a2)` (`0x3DA68`, `0x3DAA2`, `0x3EC20`, `0x3EC32`); and `0x3C850`, a routine
   with no code reference whose trial decode is a `movem` prologue ending in `rts`. Seeds were
   found by scanning the image's longwords (and 24-bit values) for pointers into the code range
@@ -163,7 +173,8 @@ file under `docs/handoffs/` (`the-st-477-after-s1-the-unpack.md`,
   `0x15BDA`, `level_names` `0x3B444`, `mission_text` `0x3D4EA`, `palettes` `0x3FA8E`,
   `screen_base` `0x3AED6`, `vblank_counter` `0x3AF20`, `key_code` `0x3AE18`,
   `scroll_x` `0x3B1B6`, `lives_left` `0x3CF1A`, `game_over_flag` `0x3DB04`,
-  `level_complete_flag` `0x3C33A`, `bonus_timer_*` `0x3DA04..08`.
+  `player_type_word` `0x3C33A` (renamed in S6 from the S2 misnomer `level_complete_flag`),
+  `bonus_timer_*` `0x3DA04..08`.
 - **The C keeps what, the store keeps why.** The project's declarations were renamed for the 93
   named functions and the 11 `d_` blobs whose extent equals the named object (`game_header_block`,
   `sound_channel_table`, `sound_engine_state`, `highscore_text`, `gameplay_state`, `level_names`,
@@ -205,7 +216,9 @@ All addresses are body addresses at base `0x00CB04`; the project's assets live i
 - **Macro tiles and maps**: `macro_tile_table` `0x14BDA..0x15BDA` = 256 × 16 B (4×4 blocks of 8×8
   tile indices, index `byte<<4`; renamed from S2's misleading `tile_gfx_8x8`); `level_maps`
   `0x12C0A..0x14BDA` = 8 144 B = **47 sub-screen maps** (8 bytes wide × 9..73 rows of macro-tile
-  indices) reached from the 4 level defs `0x3D10E` (4 × 20 B) through the 47 14-byte sub-screen
+  indices) reached from the level records at `0x3D10E` (**five** × 20 B, S6: four levels plus the
+  epilogue record at `0x3D15E` — `LONDON, MUCH MUCH LATER`, text `0x3D900`; S3 measured 4
+  because only the four levels are loaded by the level counter) through the 47 14-byte sub-screen
   records `0x3920C..0x3949E` (word selector, long map, long exit table, long spawn list); levels
   0..3 hold 9/11/18/9 sub-screens; `render_map_buffer 0x3BA14` builds the 44×32 B buffer `0x3BD6A`
   (1 408 B), `tile_collision_test 0x3E95C` uses the 256 B mask tables `0x3BB0A`/`0x3BC0A`.
@@ -282,9 +295,12 @@ the keys-shaped ledger: `analysis/s4-keys-title.json`; the scratch driver and it
   raises it (0..3) — with 0 the screen is skipped and the up/down bits clamp (measured: down at
   1950–1956 left `0x3B4AC` 0). The flow is title → **mission briefing** (`level_briefing 0x3D1E0`,
   trigger at `0x3D360`) → play (`level_complete` sets the player entity's type word `0x3C33A = 1`).
-- **Unresolved (recorded)**: `enter_high_score` and the level-list branches are static-only; Esc
-  during a fall did not restart (run 10/11) while standing it did (run 06); after the second P the
-  player moved without input; the scratch driver's `StopWhen` site probe is not a witness.
+- **Unresolved (recorded)**: `enter_high_score` and the level-list branches are static-only
+  (still static-only after S6 — owed to **#490**; §4.7); the scratch driver's `StopWhen` site
+  probe is not a witness. S6 settled the other two: Esc during a fall did not restart (runs
+  10/11) because the "fall" was the death animation (`0x3DB04` set, `game_main` 0x3F816 skips the
+  Esc test at 0x03F968 while it is set); after the second P the player "moved without input"
+  because a pending death request `0x3DB1A` was waiting during the pause (§4.7).
 
 ### 4.6 the rebuild (S5, 2026-12-21 on `c068f707` + the S5 code `b169eac5`)
 
@@ -337,9 +353,67 @@ Full measurements and envelopes: `/opt/data/the-st-analysis/rick-dangerous/analy
 - **Recorded limits**: `rebuild` writes `.st` only (no `.msa`/`.stx` dispatch) and replaces
   same-size only (a size change is refused by name); both are in the S5 record, no ticket.
 
+### 4.7 the guide (S6, 2026-12-21, docs-only above `7ba0288c`)
+
+The product is the guide, **outside `the-st`**: `/opt/data/the-st-analysis/rick-dangerous/guide/`
+— `README.md` + `01-boot-and-memory-map.md`, `02-main-loop-and-screen-flow.md`,
+`03-level-and-map-formats.md`, `04-entities.md`, `05-scoring-timer-lives-highscores.md`,
+`06-input-and-cheats.md`, `07-sound-and-music.md`, `08-graphics.md`, `09-copy-protection.md`,
+`10-open-questions.md` (11 files, 1 451 lines). Every claim is marked *(static)* (read from the
+reversible C and the tables) or *(measured)* (S4/S6 scratch-driver runs under EmuTOS 1.4), and
+cited: a function + address (`src/statements.c`), a declaration + address
+(`decl/declarations.c`), a data-vocabulary name + address (the session store), or a bare
+address. Body addresses at base `0x00CB04`; loader addresses (`RICK.DAT`, base `0x0157D4`) named
+as such.
+
+- **The citation witness**: `work/guide-citations.py` (scratch, no ticket;
+  `analysis/s6-guide-citations.txt`) — **address tokens 1 659, name+address pairs 517, symbol
+  mentions 83, unresolved 0**. Addresses resolve against `statements.c` literals and
+  `declarations.c` blob ranges (body project), plus the unpacked loader / `RICK.PRG` projects
+  and the S4/S6 ledger reading PCs (`analysis/s4-keys-title.json`, `work/s4-injector/results/*.json`);
+  `name 0x…` pairs against the address the project/store places the name at; backticked symbols
+  against the C/store vocabulary (the one retracted name quoted, `level_complete_flag`, is
+  allow-listed as a retraction).
+- **S6's own measurement** (`work/s4-injector/scripts/s6-pause.json` → `results/s6-pause.json`
+  + `.frames.csv`, the S4 scratch driver, EmuTOS 1.4): frames 2240–2281 — at 2241
+  `0x3DB1A = 0x00FF` (a pending **death request**) with `0x3DB04 = 0x00`; x frozen at `0x22`
+  through the pause loop 0x03F98C; at 2281 `0x3DB04 = 0xFF`; frames 2282–2334 `0x3C33C = 3`,
+  x +3/call `0x22 → 0x70`, y `0x8B → 0x80 → 0xDF` (the death animation); Esc make at 2320
+  (`0x3AE18 = 0x01` at 2322) does not leave the play loop. The entity pass of the pause frame
+  raised `0x3DB1A` (hazard handlers; tested first in `player_update_handler` at 0x03DC56), the
+  pause was entered before the next player update could take it, and the resume took it:
+  `player_die 0x3E3D0` → `game_over_flag 0x3DB04 = 0xFF` → the death branch at 0x03DC4A /
+  0x03E432. `game_main 0x3F816` branch at 0x03F932 skips the Esc test (0x03F968) while
+  `0x3DB04` is set, and the test also sits after the `0 < x < 0xE8` bounds check — S4's
+  "Esc during a fall" and "movement after the second P" are one mechanism.
+- **Store revisions** (`/opt/data/the-st-analysis/store/analyses/05a43357dff2f9ab.json`, now
+  **181 names**, `--lint` clean, `./verify` `equal: true`, `analysis/s6-verify.json`,
+  `analysis/s6-session-lint.json`): `level_complete_flag` at `0x3C33A` revised to
+  `player_type_word` (word 0 of the player entity record, slot 1 of `0x3C2EE`); `score_state`'s
+  "name lengths" evidence corrected — `0x3CF16` bullets / `0x3CF18` dynamite sticks / `0x3CF1A`
+  lives are drawn as runs of glyphs `0x0A`/`0x0B`/`0x0C` and are the three trainer patch sites;
+  `spawn_records` `0x39DD0` added (523 × 6 B).
+- **Format corrections the guide read from the C** (brought into the skill's `formats.md` and
+  §6 below): the level list has a **fifth record** at `0x3D15E` (the `LONDON` epilogue, text
+  `0x3D900`, script `0x38954`, first sub-screen `0x3920C`, loaded by `level_load 0x3D174` after
+  level 3; `check_level_exit 0x3B60C` awards `0x00100000` per life before it when the select path
+  was not used); the dispatch table `0x3C6CC` is **74 longword entries** (24–73 → `0x3ED48`, 74 →
+  `level_script_step 0x3D442`, no `0xFFFF` sentinel); `POOKY999` in the name-entry field
+  (`0x3ABAC`, longs `0x504F4F4B`/`0x59393939`) sets the level-select enable `0x3B4B0 = 0xFF`
+  at 0x03AD9C, and `level_intro_screen 0x3B4B2` returns at 0x03B4C0 unless `0x3B4B0` **and**
+  `0x3B4AE` are non-zero.
+- **The sitting's bar** (docs-only): sources identical to `7ba0288c`
+  (`git ls-tree -r origin/main -- src tools tests '*.sln' | sha256sum` = `70a38d3d…` on both
+  sides) → `scripts/validate.sh` **not owed / not run**; the eight quick readings re-taken on the
+  fresh worktree (`volume 64`, `disasm 50`, `reversec 102`, `st-calls 48`, `assets 54`, `probe
+  42`, `trace-diff 18`, `rebuild 39`); four projects' `./verify` `equal: true`; the store lint
+  clean; the citation checker 0 unresolved; `src/TheST.Machine` untouched; no bless owed.
+- Record: `docs/handoffs/the-st-496-after-s6-the-guide.md`; brief rewritten as
+  `docs/handoffs/the-st-496-rick-dangerous-s6.md`; S7 filed as **#498**.
+
 ## 5. The missing-tooling register
 
-| tool | state today (measured on `0d98cd1e` S1 / `dfe5d75a` S2 / `0a04619e` S3 / `179ffb67` S4 / `b169eac5` S5) | what it blocks | ticket |
+| tool | state today (measured on `0d98cd1e` S1 / `dfe5d75a` S2 / `0a04619e` S3 / `179ffb67` S4 / `b169eac5` S5 / above `7ba0288c` S6) | what it blocks | ticket |
 |---|---|---|---|
 | FAT12 volume writer (`Volume` was read-only) | **landed S5** — `VolumeWriter.ReplaceFile` (`Analysis/VolumeWriter.cs`) with `Volume.LogicalImage`/`ClusterBytes`/`ClusterOffset`; same-size in place on the file's chain | putting a rebuilt file's bytes back on its cluster chain | #478 (closed) |
 | `.st` raw encoder (`StReader` had no writer) | **landed S5** — `StWriter.Encode`/`Write` (`Media/StWriter.cs`), length validated against `LookupSize` | writing a rebuilt `.st` container | #478 (closed) |
@@ -349,14 +423,27 @@ Full measurements and envelopes: `/opt/data/the-st-analysis/rick-dangerous/analy
 | 8-px row-interleaved plane-byte bitmap tiles (font `0xCC0A`, tilesets `0xEC0A`/`0x10C0A`): `assets tile` has word-interleaved (width % 16) and contiguous-planes only | missing; S3's decode is scratch-verified only, raw slices in the project | PNG round trip of the font and both tilesets | **#485** |
 | unmasked 4-plane longword-row sprites (entity frames `0x1DBDA`, 256 × 336 B): `assets sprite` expects five-field masked 16-px groups | missing; raw slice extracted | PNG round trip of the 256 entity frames | **#486** |
 | PSG tracker decode + a real SNDH player (driver `0x367FC..0x38782` wraps and round-trips; the timer vector is absolute, `sound_play` takes a channel index and a replay flag, tempo is MFP Timer A) | missing; tables documented, container round trip `identical: true` | a playable SNDH and a decoded song compared with the PSG capture | **#487** |
-| raw input injection on a floppy boot with ACIA reading-PC attribution (`keys` boots a ROM image only; `probe` boots a floppy but has no injection; `boot --type` is gated on the desktop — on the title `type_frame=never`, `type_bytes=0` because the cracktro's `Crawcin` blocks before the desktop) | missing; S4 measured on a scratch driver outside the-st (`work/s4-injector/`: `Controllers.Press/Release`, `Controllers.Stick`, `MachineDebugger`) | attributing the title's stick/key read sites (`0x3AE17`/`0x3AE18`) to injected bytes from the tree alone | **#490** (filed by S4) |
+| raw input injection on a floppy boot with ACIA reading-PC attribution (`keys` boots a ROM image only; `probe` boots a floppy but has no injection; `boot --type` is gated on the desktop — on the title `type_frame=never`, `type_bytes=0` because the cracktro's `Crawcin` blocks before the desktop) | missing; S4 and S6 measured on a scratch driver outside the-st (`work/s4-injector/`: `Controllers.Press/Release`, `Controllers.Stick`, `MachineDebugger`; `scripts/s6-pause.json` re-probed the P pause with frame peeks) | attributing the title's stick/key read sites (`0x3AE17`/`0x3AE18`) to injected bytes from the tree alone; the live run of `enter_high_score`, the level-select screen and the epilogue (S6 static-only, `guide/10` §10.3) | **#490** (filed by S4) |
+| the guide's citation checker (every citation resolves) | scratch (`work/guide-citations.py`, outside the-st, no ticket): S6's witness — **0 unresolved** over 11 files, 1 659 address tokens, 517 name+address pairs, 83 symbol mentions (`analysis/s6-guide-citations.txt`) | re-checking a guide's citations after an edit | none (scratch, S6) |
 | unpacked-image project kind (`init`/`decompile` take `prg` or `rom` only) | **not needed** — the unpacked image carries its own GEMDOS PRG header (S1 settled) | — | none |
 | explicit entry seed for a raw image (`decompile`/`init --rom` record `entry = loadBase`; no `--entry`) | **not needed for S2** — `init --rom body.bin --base 0x00cb04 --symbols seeds.sym` seeds the real entry `0x00CC04` and the handler entries as `T` rows; the manifest's `entry` field reads the image base (`0x00CB04`) | a project whose real entry is not `loadBase` and has no symbol table | none filed (recorded deviation) |
 | the process (was one record, `/opt/data/the-st-analysis/rick-dangerous/analysis/report.md`) | landed in S1: this document + the skill | — | #477 |
 
 ## 6. Formats pinned so far
 
-Short index; the full tables are in `.hermes/skills/the-st-game-revival/references/formats.md`.
+Short index; the full tables are in `.hermes/skills/the-st-game-revival/references/formats.md`
+and, claim by claim, in the guide `/opt/data/the-st-analysis/rick-dangerous/guide/` (S6).
+
+- **The guide's shapes and corrections** (S6, read from the reversible C and the tables): the
+  level records at `0x3D10E` are **five** × 20 B (four levels + the `LONDON` epilogue at
+  `0x3D15E`, text `0x3D900`, script `0x38954`); the entity dispatch table `0x3C6CC` is **74
+  longwords** indexed `(type-1)*4` at `0x3CC5E` (types 24–73 share the generic object handler
+  `fn_03ed48 0x3ED48`; type 74 is `level_script_step 0x3D442`; no `0xFFFF` sentinel); the HUD
+  counters are `0x3CF16` bullets, `0x3CF18` dynamite sticks, `0x3CF1A` lives (drawn as runs of
+  glyphs `0x0A`/`0x0B`/`0x0C`; the three trainer patch sites); the name-entry cheat `POOKY999`
+  sets the level-select enable `0x3B4B0`; the P pause leaves the pending death request `0x3DB1A`
+  for the first resumed player update. The guide's citation rule and checker are in the skill
+  (`SKILL.md`, `references/witnesses.md`).
 
 - **The rebuild's shapes** (S5, measured on `c068f707` + `b169eac5`): the volume writer is a
   same-size in-place replace on the file's own cluster chain (chain order; the last partial
@@ -415,9 +502,15 @@ Short index; the full tables are in `.hermes/skills/the-st-game-revival/referenc
 - #477 body (the campaign), the sitting records under `docs/handoffs/` (`the-st-431-after-agent-kit.md`,
   `the-st-477-after-s1-the-unpack.md`, `the-st-480-after-s2-reversible-c.md`,
   `the-st-483-after-s3-assets.md`, `the-st-488-after-s4-inputs.md`,
-  `the-st-478-after-s5-the-rebuild.md`), the successor briefs
+  `the-st-478-after-s5-the-rebuild.md`, `the-st-496-after-s6-the-guide.md`), the successor briefs
   (`the-st-480-rick-dangerous-s2.md`, `the-st-488-rick-dangerous-s4.md`,
-  `the-st-478-rick-dangerous-s5.md`, `the-st-496-rick-dangerous-s6.md`).
+  `the-st-478-rick-dangerous-s5.md`, `the-st-496-rick-dangerous-s6.md`,
+  `the-st-498-rick-dangerous-s7.md`).
+- **The guide** (S6's product, outside `the-st`): `/opt/data/the-st-analysis/rick-dangerous/guide/`
+  (11 files, cited into the reversible C); its citation witness `work/guide-citations.py` and
+  summary `analysis/s6-guide-citations.txt`; the S6 witnesses `analysis/s6-verify.json`,
+  `analysis/s6-session-lint.json`, `work/s4-injector/scripts/s6-pause.json` +
+  `results/s6-pause.json(.frames.csv)`.
 - `design/analysis-toolchain.md` §1.4 (address classes), §4.3 (session store), §5 (the reversible C),
   §6 (assets and inputs), §7 (the kit and the process), §9 (checks), §10–§11 (what is open).
 - `design/disk-loader.md` (containers, BPB, root), `design/machine-debugging.md` §4 (the probe and

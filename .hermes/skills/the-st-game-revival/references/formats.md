@@ -234,7 +234,12 @@ consecutive planar tiles; sndh = container wrap); the shapes here are the title'
 - Animation lists `0x38782..0x38C7E` = longword frame pointers, `0xFFFFFFFF`-terminated (40
   referenced starts, 118 distinct frames referenced). 75 16-byte type records at `0x39920..0x39DD0`
   (71 non-empty: 1, 4..73; `+6` long = animation list, first long → entity `+0x22`; `+0xA` long =
-  metadata pointer); `init_object_from_type 0x3B32E`. Spawn records `0x39DD0..0x3AA12` = 523 × 6 B.
+  metadata pointer); `init_object_from_type 0x3B32E`. Spawn records `0x39DD0..0x3AA12` = 523 × 6 B
+  (store name `spawn_records` since S6: word world-x bucket, type byte with bit 7 = spawned mark,
+  flags byte bit 1 = use slot 0 `0x3C2EE`, position bytes +4/+5). The **handler table
+  `0x3C6CC` is 74 longwords** (indexed `(type-1)*4` at `0x3CC5E`; types 24–73 → the generic
+  object handler `fn_03ed48 0x3ED48`, type 74 → `level_script_step 0x3D442`; no `0xFFFF`
+  sentinel — the S2 seed list's 25 are the unique targets, see §5.7).
 - Not expressible by `assets sprite` (five-field masked 16-px groups) → **#486**.
 
 ### 5.5 Sound engine and music tables
@@ -304,6 +309,39 @@ reading PCs are the CPU's **prefetch address at the read boundary**, not the ins
 - **Measured limits**: with no input the title sits at pc `e13ca2` (`_stop_until_interrupt`) and the
   body never starts; `boot --floppy --type` reports `type_frame=never`/`type_bytes=0`; the in-tree
   injection instrument is **#490**.
+
+### 5.7 S6 corrections — what the guide's reading of the C settled (above `7ba0288c`)
+
+The guide `/opt/data/the-st-analysis/rick-dangerous/guide/` (11 files, every claim cited;
+`work/guide-citations.py` 0 unresolved over 1 659 address tokens / 517 name+address pairs / 83
+symbol mentions) corrects and adds to the earlier sittings' readings:
+
+- **Five level records, not four**: `0x3D0E8`'s level table at `0x3D10E` holds five 20-byte
+  records — four levels (L0 text `0x3D4EA`, L1 `0x3D602`, L2 `0x3D710`, L3 `0x3D814`) **plus the
+  epilogue at `0x3D15E`** (`LONDON, MUCH MUCH LATER` text `0x3D900`, len `0xCC`, script `0x38954`,
+  first sub-screen `0x3920C`), loaded by `level_load 0x3D174` after level 3. `check_level_exit
+  0x3B60C` awards `0x00100000` per life before it when the level-select path was not taken.
+- **The dispatch table `0x3C6CC` is 74 entries** (see §5.4); entry 74 is the scripted briefing
+  entity (`level_script_step 0x3D442`), the four callbacks `0x3DA68`/`0x3DAA2`/`0x3EC20`/`0x3EC32`
+  belong to types 22/23/16/17.
+- **The three HUD counters** (`score_state` `0x3CF12`): `0x3CF16` bullets (up/fire),
+  `0x3CF18` dynamite sticks (down/fire), `0x3CF1A` lives — set to 6 by `score_init 0x3CF44`
+  (charges back to 6 by `level_load 0x3D174`), decremented at `player_update_handler 0x3DC32`
+  (`0x3E130`, `0x3E204`) and `player_die 0x3E3D0` (`0x3E3D8`) — the three trainer patch sites —
+  and drawn as runs of glyphs `0x0A`/`0x0B`/`0x0C` by `highscore_name0/1/2_draw 0x3D04C/0x3D080/
+  0x3D0B4` through `draw_padded_name 0x3D0E8`. The S2 "name lengths" wording is retired.
+- **Level select needs two flags**: `level_intro_screen 0x3B4B2` returns at `0x3B4C0` unless both
+  `0x3B4B0` and `0x3B4AE` are non-zero; the name-entry cheat `POOKY999` (longs `0x504F4F4B` /
+  `0x59393939` in the entry field `0x3ABAC`, compared at `0x3AD9C`) sets `0x3B4B0 = 0xFF`.
+- **The pending death request `0x3DB1A`**: raised by the hazard handlers (`fn_03ed48 0x3ED48`,
+  `sub_0003EC44`, `sub_0003ECEE`, `sub_0003F0E0`) and the fall-off check (`btst 2` of `0x3EBF6`),
+  tested first in `player_update_handler` (`0x03DC56`); the P wait loop `0x03F98C` can be entered
+  with it pending (S6 frame peeks: `0x3DB1A = 0x00FF` at frame 2241, `0x3DB04 = 0xFF` at 2281
+  after the second P, death animation `0x3C33C = 3`, x +3/call); `game_main` `0x03F932` skips the
+  Esc test `0x3F968` while `0x3DB04` is set, and the test also requires `0 < x < 0xE8`.
+- **The store** (S6): 181 names, `--lint` clean — `level_complete_flag` revised to
+  `player_type_word` at `0x3C33A`, `score_state`'s "name lengths" evidence corrected,
+  `spawn_records` `0x39DD0` added.
 
 ## 6. The rebuild's shapes (S5, measured on `c068f707` + the S5 code `b169eac5`)
 

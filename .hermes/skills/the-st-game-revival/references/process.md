@@ -341,6 +341,52 @@ $H boot --floppy <image> --frames 1300 --out boot
 skip directories (`Volume.ReadFile` refuses one: the first run said `'AUTO' is a directory`); and
 `rebuild`'s `--out` is the CLI payload, not the image (use `--write`).
 
+## 4.5 The guide (S6, #496)
+
+Written outside `the-st` under `/opt/data/the-st-analysis/rick-dangerous/guide/` (`README.md` +
+`01-boot-and-memory-map.md` … `10-open-questions.md`; 11 files, 1 451 lines). The recipe:
+
+- **`README.md` first** sets the citation rules: body addresses at base `0x00CB04` (file offset
+  in `work/body-015C5A.bin` = address − `0xCB04`), loader addresses (`RICK.DAT`, base
+  `0x0157D4`) named as such and never mixed with body addresses; a citation is a function + its
+  address (`statements.c`), a declaration + its address (`decl/declarations.c`), a
+  data-vocabulary name + its address (the store), or a bare address; each paragraph is marked
+  *(static)* or *(measured)* with the run named.
+- **Write from the C and the tables, not from memory**: read the condensed `statements.c` in
+  slices; pull every data table straight from `work/body-015C5A.bin` at `addr − 0xCB04` with a
+  scratch Python (`struct.unpack` big-endian words/longs; decode a table's rows before
+  describing them). Record the fields the code actually reads and say so.
+- **When a citation's address is a measured PC** (S4's ledger reading PCs `0x03AE68` /
+  `0x03AEA2` / `0x03AEBE`, the install pc `0x03AE36`, EmuTOS `0xE00DC0` / `0xE082CA`): cite it
+  as the ledger's reading PC and resolve the instruction from `statements.c` — the prefetch PC
+  is not an instruction address.
+- **The checker**: `work/guide-citations.py` (scratch, no ticket) reads the guide and prints
+  `address tokens / name+address pairs / symbol mentions / unresolved` (S6: 1 659 / 517 / 83 /
+  0). It must separate: small constants (not addresses), the measured PCs (resolve in
+  `analysis/s4-keys-title.json` + `work/s4-injector/results/*.json`), and C addresses
+  (literals/instructions in `statements.c`; blob ranges in `declarations.c`; the loader
+  projects). A `name 0x…` pair is checked against the project/store address; a name that is
+  both a function and a variable (`bonus_timer_tick` `0x3DA14` / `0x3DA06`) must be cited by
+  address with the store name in prose; a blob's exclusive end or an out-of-image header value
+  is a value (`…h`), never `0x…`. The one retracted name quoted (`level_complete_flag`) is
+  allow-listed as a retraction.
+- **Settling an open live question** (S4's "movement after the second P"): add a script to the
+  S4 scratch driver (`work/s4-injector/scripts/s6-pause.json`, same event timeline as
+  `10-witness.json` plus frame `peeks` of the candidate words) and run
+  `dotnet bin/Debug/net11.0/s4inject.dll scripts/<s>.json results/<s>.json` (~5 min for 2 340
+  frames in Debug, not 30 s). The peek series (`0x3DB1A` 0x00FF at 2241, `0x3DB04` 0xFF at 2281,
+  x +3/call) plus the C settled it: the death request waits behind the P pause.
+- **Store edits** (a name revision, an evidence correction, a missing data name): edit the
+  analyses JSON, then `session … --lint` (clean, note the count) and `./verify` on the project
+  (`equal: true`); no source byte moves. S6: 180 → 181 names (`spawn_records` added,
+  `level_complete_flag` → `player_type_word`, `score_state` evidence).
+- **What the S6 sitting changed in the old picture** (put them in `formats.md` §5.7): five
+  level records (epilogue at `0x3D15E`), the 74-entry handler table, the three HUD counters
+  `0x3CF16`/`0x3CF18`/`0x3CF1A`, the `POOKY999` → `0x3B4B0` select cheat, the pending `0x3DB1A`.
+- Docs-only landing: sources identical (`ls-tree | sha256sum` on both sides),
+  `scripts/validate.sh` not owed/not run, `src/TheST.Machine` untouched, four projects'
+  `./verify` `equal: true`, the quick readings re-taken on the fresh worktree.
+
 ## 5. Naming with evidence, assets, inputs, rebuild, guide
 
 - Names: `session <image> --store <dir>`; `--lint`; evidence = the body fact (trap selector,
@@ -379,7 +425,8 @@ skip directories (`Volume.ReadFile` refuses one: the first run said `'AUTO' is a
   base `0x0157D4` and `project/` (`RICK.PRG`, base `0x0001C000`) chain to the owner's image
   sha256, so the rebuild needs no packer for byte-identical files. Run `./verify` on a project
   first (`equal: true`) — the rebuild compiles the same C.
-- Guide: S6 writes the mechanics document cited into the reversible C.
+- Guide: S6 wrote the mechanics document cited into the reversible C — see §4.5 for its shape,
+  citation rule, checker, the driver-with-peeks recipe and the store revisions it made.
 
 ## 6. Each sitting's deliverables
 
