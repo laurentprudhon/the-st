@@ -458,7 +458,7 @@ lines**): `README.md` (About: rules, two parts) — **Part I — Playing**: `01-
 `10-the-player.md`, `11-score-lives-highscores.md`, `12-input.md`, `13-sound.md`,
 `14-copy-protection.md`, `15-open-questions.md`. `img/` (65 files, the 47 sub-screen maps
 included), `audio/` (`title-tune.mp3` 59.3 s, `level-1-tune.mp3` 16.3 s, `sound-effects.mp3`
-8.0 s, and `rick_dangerous.sndh`), `rick-dangerous-guide.html` **2 593 065 bytes** (everything
+8.0 s, and `rick_dangerous.sndh`), `rick-dangerous-guide.html` **2 593 029 bytes** (everything
 embedded: images, audio and the SNDH as data URIs; palette swatches; sidebar TOC + filter).
 
 **What was measured for the rewrite** (scratch tools, outside `the-st`): the audio — a dotnet
