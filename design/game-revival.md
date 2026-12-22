@@ -61,7 +61,7 @@ S7 record's closing table.
 | 10 | **rebuild PRG** | `analysis-cli rebuild <project> --image <image.st> [--write <out.st>] [--path <volume path>]` (landed S5, #478) | the rebuilt file's sha256 equals the original file's (`compile --verify` equal first, then `replaced[]` `originalSha256` = `compiledSha256` = `rebuiltSha256`, read back through a fresh volume) | the PRG container (`formats.md`) |
 | 11 | **rewrite the disk image** | `VolumeWriter.ReplaceFile` + `StWriter.Encode` (the `rebuild` verb's `--write`; landed S5, #478) | the rebuilt image's sha256 equals the original's (`05a43357…f580` after `work/rickdat-project` then `project/`; preserved files reported equal) | FAT12 volume + `.st` (`formats.md` §6) |
 | 12 | **verify the image** | `analysis-cli probe --rom roms/emutos-1.4/etos256uk.img --floppy <rebuilt> --frames 1400`; `boot --floppy <rebuilt> --frames 1300` | the same boot/probe witness as the original: pc `e13ca2`, 12 410 921 instructions, the boot machine counters identical, `frames_to_desktop=never` (the cracktro waits for a key, S4) | the witness agreement (`the-st-machine-debugging`) |
-| 13 | **the guide** | write the mechanics document outside `the-st` (`/opt/data/the-st-analysis/rick-dangerous/guide/`; S6 #496 wrote 11 markdown files, rewritten for a human reader per §4.8 — 17 markdown files, 2 379 lines, `img/`, `audio/`, the HTML edition `rick-dangerous-guide.html` built per `process.md` §4.6), cited into the reversible C; re-check it with the scratch citation checker `work/guide-citations.py` | every claim names its function/declaration/data-vocabulary name with its address or a bare address, marked *(static)* or *(measured)*; the checker prints **0 unresolved** over its own counts (201 address tokens, 0 name+address pairs, 282 symbol mentions, 17 files — §4.8; S6's 11-file document: 1 659 / 517 / 83) | the guide's citation rule (`the-st-game-revival` SKILL.md; `references/witnesses.md`) |
+| 13 | **the guide** | write the mechanics document outside `the-st` (`/opt/data/the-st-analysis/rick-dangerous/guide/`; S6 #496 wrote 11 markdown files, rewritten for a human reader per §4.8 — 17 markdown files, 2 387 lines, `img/`, `audio/`, the HTML edition `rick-dangerous-guide.html` built per `process.md` §4.6), cited into the reversible C; re-check it with the scratch citation checker `work/guide-citations.py` | every claim names its function/declaration/data-vocabulary name with its address or a bare address, marked *(static)* or *(measured)*; the checker prints **0 unresolved** over its own counts (201 address tokens, 0 name+address pairs, 289 symbol mentions, 17 files — §4.8; S6's 11-file document: 1 659 / 517 / 83) | the guide's citation rule (`the-st-game-revival` SKILL.md; `references/witnesses.md`) |
 
 ## 3. The campaign map (slices S1–S7, #477's body)
 
@@ -361,7 +361,7 @@ Full measurements and envelopes: `/opt/data/the-st-analysis/rick-dangerous/analy
 ### 4.7 the guide (S6, 2026-12-21, docs-only above `7ba0288c`)
 
 > **Superseded in shape by §4.8** (2026-12-22, #505): the mechanics document below was rewritten
-> for a human reader — 17 markdown files, 2 379 lines, `img/`, `audio/`, the rebuilt HTML edition.
+> for a human reader — 17 markdown files, 2 387 lines, `img/`, `audio/`, the rebuilt HTML edition.
 > The S6 counts in this section are the document it started from.
 
 The product is the guide, **outside `the-st`**: `/opt/data/the-st-analysis/rick-dangerous/guide/`
@@ -450,7 +450,7 @@ a human who is not expert in the the-st machine rather than for you"**. Six rule
 
 The rules, the book's shape and the recipe are the skill's `references/guide-writing.md`.
 
-**The book** (`/opt/data/the-st-analysis/rick-dangerous/guide/`, **17 markdown files, 2 379
+**The book** (`/opt/data/the-st-analysis/rick-dangerous/guide/`, **17 markdown files, 2 387
 lines**): `README.md` (About: rules, two parts), **`00-manual.md`** — the one-page manual for the
 player (the story, the goal, the controls to start and to play, how to make progress without
 spoilers; added on the owner's request, 2026-12-22) — **Part I — Playing**: `01-the-game.md`,
@@ -460,7 +460,7 @@ spoilers; added on the owner's request, 2026-12-22) — **Part I — Playing**: 
 `10-the-player.md`, `11-score-lives-highscores.md`, `12-input.md`, `13-sound.md`,
 `14-copy-protection.md`, `15-open-questions.md`. `img/` (65 files, the 47 sub-screen maps
 included), `audio/` (`title-tune.mp3` 59.3 s, `level-1-tune.mp3` 16.3 s, `sound-effects.mp3`
-8.0 s, and `rick_dangerous.sndh`), `rick-dangerous-guide.html` **2 601 391 bytes** (everything
+8.0 s, and `rick_dangerous.sndh`), `rick-dangerous-guide.html` **2 602 212 bytes** (everything
 embedded: images, audio and the SNDH as data URIs; palette swatches; sidebar TOC + filter).
 
 **What was measured for the rewrite** (scratch tools, outside `the-st`): the audio — a dotnet
@@ -470,7 +470,11 @@ frame (`*0x36BF1` id, `0x36BEE` state): the title tune is **song 4** (id 5, repl
 2 963 frames / 59.3 s long and loops; the South America tune is **song 0** (id 0, replay 0) and
 is 814 frames / 16.3 s and stops; **effects are silent while a song plays** (`sound_play`'s
 effect branch returns when the state byte is 1), so the first sixteen seconds of a mission have
-no shot sounds. The channel table `0x36AF4` read out: ids 0–3, 4, 5, 6, 7, 27 = songs 0–3, 7, 4,
+no shot sounds. The code confirms each of the three (read again 2026-12-22): `game_main` calls
+`sound_play` with `d0` = 5 (id 5, table row 5, song 4) and the replay flag 1; `level_briefing`
+calls it with the level number and flag 0; the effect branch returns on a state byte of 1 or
+negative; `sound_tick`'s end-of-song path calls `psg_reset` when the replay flag is 0 and
+re-plays the same id with flag 1 when it is not. The `song 5` of the frame trace was the id. The channel table `0x36AF4` read out: ids 0–3, 4, 5, 6, 7, 27 = songs 0–3, 7, 4,
 5, 6, 8 (music); 8, 10, 19 = timer-effect streams (shot, explosion, death); the rest = the 20
 effects. The screens: the walkthrough's 47 sub-screen lists were generated from the records (map
 rows, exit tables, spawn census), never typed.
@@ -489,10 +493,10 @@ in the headless browser it stays at `readyState 0` / `networkState 2` for `data:
 `http:` sources alike, so the player UI was not exercised.
 
 **The witnesses re-taken** (docs-only landing, sources unmoved): the citation checker
-`work/guide-citations.py` → **address tokens 201, name+address pairs 0, symbol mentions 282,
+`work/guide-citations.py` → **address tokens 201, name+address pairs 0, symbol mentions 289,
 unresolved 0** over the 17 markdown files (`analysis/s8-guide-citations.txt`); the guide's HTML
-rebuilt (`build_html.py` in scratch) and rendered on localhost (16 sections, 58 images loaded,
-3 audio players, 16 × 2 swatches); the four `./verify` `equal: true` unchanged; the store lint
+rebuilt (`build_html.py` in scratch) and rendered on localhost (17 sections, 58 images loaded,
+3 audio players, 2 × 16 swatches, 13 code blocks); the four `./verify` `equal: true` unchanged; the store lint
 181/181 clean; `the-st-software` commit `09086bc` carries the new guide under
 `revivals/rick-dangerous/guide/` (99 files changed).
 
@@ -594,7 +598,7 @@ edition `rick-dangerous-guide.html` carries the same text and the decoded previe
   `the-st-488-rick-dangerous-s4.md`, `the-st-478-rick-dangerous-s5.md`,
   `the-st-496-rick-dangerous-s6.md`, `the-st-498-rick-dangerous-s7.md`).
 - **The guide** (S6's product, outside `the-st`; rewritten for a human reader, §4.8: 17 markdown
-  files, 2 379 lines, `img/`, `audio/`): `/opt/data/the-st-analysis/rick-dangerous/guide/`
+  files, 2 387 lines, `img/`, `audio/`): `/opt/data/the-st-analysis/rick-dangerous/guide/`
   (S6: 11 markdown files + its self-contained HTML edition `rick-dangerous-guide.html`, cited into the
   reversible C); its citation witness `work/guide-citations.py` and
   summary `analysis/s6-guide-citations.txt`; the S6 witnesses `analysis/s6-verify.json`,

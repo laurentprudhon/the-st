@@ -55,7 +55,7 @@ first chapter section of the HTML edition (`('manual', 'Manual', '00-manual.md')
 builder's `CHAPTERS` list after `about`). Web sources are named in the text, never as citations of
 the C — the manual is prose, not a citation surface.
 
-## The book's shape (17 files, 2 379 lines)
+## The book's shape (17 files, 2 387 lines)
 
 `README.md` (About: the rules, two parts, where the sources are) then:
 
@@ -123,7 +123,7 @@ the title screen, the font, the tilesets, the sprite sheets, the banners, the pa
 - **The citation checker reads every `0x…` token**: write ranges as `$000000`–`$0FFFFF`, vectors as
   `$70`/`$118`/`$134`, and use a real symbol (not `like_this`) when the prose illustrates a name.
   After the rewrite the checker prints its own counts (201 address tokens, 0 name+address pairs,
-  282 symbol mentions, unresolved 0 over 17 files) — quote its run, not the S6 run.
+  289 symbol mentions, unresolved 0 over 17 files) — quote its run, not the S6 run.
 - **The guide's own README and the catalogue's README quote the file/line counts**: update both
   copies (`the-st-software` `revivals/rick-dangerous/README.md` and the root README's state line).
 
