@@ -80,6 +80,18 @@ the title screen, the font, the tilesets, the sprite sheets, the banners, the pa
   `data:`, `blob:` and `http:` alike, MP3 or Ogg), while WebAudio `decodeAudioData` on the same
   bytes decodes them fine: check a clip by `ffprobe` and by `decodeAudioData` in the page, not by
   a headless `<audio>` probe — and say which of the two you measured.
+- **An exit-table entry is data, not a reachable exit.** The record names an edge and a height;
+  whether the player can walk out through it is a terrain question — measure it (hold the
+  direction from the position, watch the level word and the player's x). The entrance screen's
+  left-edge *end of the level* entry, for instance, stops the player four pixels from the edge
+  behind a wall: the walkthrough says "listed, not reachable".
+- **When a live run "never reaches play", diff its event list against a working script's prefix
+  first** — a missing early press is the usual cause, not the game's timing; the failing run
+  looks exactly like the stick being ignored.
+- **Freeze the rebuilt HTML before quoting its numbers anywhere.** The edition's byte count and
+  sha256 landed in the design doc, the witnesses, the process notes, the skill and both READMEs,
+  so each rebuild cost another docs PR. Rebuild last, quote size and sha in one witness row and
+  one README line, and give the size in round terms in prose.
 - **Data-URI images must not carry `loading="lazy"`** (a headless check reads them as broken).
 - **The citation checker reads every `0x…` token**: write ranges as `$000000`–`$0FFFFF`, vectors as
   `$70`/`$118`/`$134`, and use a real symbol (not `like_this`) when the prose illustrates a name.
@@ -92,7 +104,8 @@ the title screen, the font, the tilesets, the sprite sheets, the banners, the pa
 
 - [ ] the checker prints **0 unresolved** (its own counts quoted);
 - [ ] the markdown renders: no collapsed nested list, no `#<digits>` line, every image resolves;
-- [ ] the HTML is rebuilt from the markdown and carries the audio players and the palette swatches;
+- [ ] the HTML is rebuilt from the markdown **after the last text edit** and carries the audio
+      players and the palette swatches (its size/sha quoted once, after that final rebuild);
 - [ ] the guide's `README.md`, the `revivals/` READMEs and the catalogue root README agree on the
       file and line counts;
 - [ ] the two skill copies (`the-st/.hermes/skills/the-st-game-revival/` and the profile's) are
