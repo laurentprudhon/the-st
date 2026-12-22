@@ -29,7 +29,7 @@ The owner's rules, measured once on the Rick Dangerous guide (2026-12-22, ticket
    that lists every screen of every level with its exits and its objects — generated from the
    data, never typed by hand.
 
-## The book's shape (16 files, 2 269 lines)
+## The book's shape (16 files, 2 275 lines)
 
 `README.md` (About: the rules, two parts, where the sources are) then:
 

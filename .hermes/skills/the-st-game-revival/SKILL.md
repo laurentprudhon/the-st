@@ -115,7 +115,7 @@ and brief, and writes down what it measured.
   fenced sections for the critical algorithms; and — because every map, trap and enemy was
   reversed — the player's part (the game, how to play, a **walkthrough** generated from the sub-
   screen/exit/spawn records) before the technical part. The rewritten guide is 16 markdown files,
-  2 269 lines, `img/` + `audio/` + the rebuilt HTML edition.
+  2 275 lines, `img/` + `audio/` + the rebuilt HTML edition.
 - **Writing the sitting's documents is file-tool work, not shell work.** The guide, the record,
   the briefs and the design/skill edits go through `write_file`/`patch` (tracked, no approval
   wait); a multi-line `python3 - <<'EOF' … EOF` edit script in a terminal command can be flagged
@@ -173,7 +173,7 @@ and brief, and writes down what it measured.
     identical, `frames_to_desktop=never` — the cracktro waits for a key, S4).
 13. **the guide** — the book outside `the-st`
     (`/opt/data/the-st-analysis/rick-dangerous/guide/`: `README.md` + 15 chapters = 16 markdown
-    files, 2 269 lines, `img/` (65 files), `audio/` (3 clips + the SNDH) and the self-contained
+    files, 2 275 lines, `img/` (65 files), `audio/` (3 clips + the SNDH) and the self-contained
     HTML edition `rick-dangerous-guide.html`). **Part I — Playing** (01 the game, 02 how to play,
     03 the walkthrough generated from the sub-screen/exit/spawn records), **Part II — Inside the
     machine** (04 the disk and the machine, 05 the memory map — the one chapter of addresses — 06
