@@ -1,7 +1,7 @@
 # The missing-tooling register (measured in S1, `#477`; extended in S3, S4, S5, S6 and the S7 screen)
 
-State on `b169eac5` (the S5 code landing) and above `7ba0288c` (S6) / above `73dc7ebd` (S7, both
-docs-only; S1's `0d98cd1e`, S2's `dfe5d75a`, S3's `0a04619e`, S4's `179ffb67` rows unchanged unless
+State on `b169eac5` (the S5 code landing) and above `7ba0288c` (S6) / above `73dc7ebd` (S7) /
+above `19734c74` (S8), all docs-only; S1's `0d98cd1e`, S2's `dfe5d75a`, S3's `0a04619e`, S4's `179ffb67` rows unchanged unless
 marked landed); update the state cell when a ticket lands.
 
 | tool | state today | what it blocks | ticket / route |
@@ -15,7 +15,10 @@ marked landed); update the state cell when a ticket lands.
 | **unmasked 4-plane longword sprites** (`assets sprite` is five-field masked 16-px groups) | missing; the title's 256 entity frames (`0x1DBDA..0x32BDA`, 336 B each = 32 px × 21 rows × 16 B/row of four big-endian plane longs, no mask field) are a raw slice | PNG round trip + sprite-set decode of the frames | **#486** (S3) |
 | **PSG tracker decode + real SNDH player** (`assets sndh` only wraps an unmodified driver into the container) | missing; the sound engine+data `0x367FC..0x38782` (8 070 B) wraps and round-trips (`identical: true`) but the timer vector install is absolute (`0x36C0E` in `$134`), `sound_play` takes a channel-table index + replay flag, and the tempo is MFP Timer A; tables documented in `formats.md` §5.5 | a playable SNDH and a decoded song compared with the PSG capture | **#487** (S3) |
 | **raw input injection on a floppy boot** (`keys <rom>` boots a ROM only; `probe --floppy` has no injection option; `boot --type` is gated on the desktop — on the title `frames_to_desktop=never`, `type_frame=never`, `type_bytes=0` because the cracktro's `Crawcin` blocks before the desktop) | missing; S4 and S6 measured on a scratch driver outside the-st (`work/s4-injector/`: `Controllers.Press/Release`, `Controllers.Stick`, `MachineDebugger` → the `keys`-shaped ledger; `scripts/s6-pause.json` re-probed the P pause with frame peeks) | attributing the title's read sites (`0x3AE17` joystick port 1 record, `0x3AE18` scancode) to injected bytes from the tree alone; the live run of `enter_high_score`, the level-select screen and the epilogue (S6 static-only) | **#490** (filed by S4; body carries the witness row) |
-| **guide citation checker** (every citation in a cited document resolves) | scratch `work/guide-citations.py` outside the-st, S6's witness: 0 unresolved over the 11 markdown files, 1 659 address tokens, 517 name+address pairs, 83 symbol mentions (`analysis/s6-guide-citations.txt`); re-run in S7, same counts; the three address classes (constants / ledger PCs / C addresses) are kept apart | re-checking a guide's citations after an edit | none (scratch; `process.md` §4.5) |
+| **guide citation checker** (every citation in a cited document resolves) | scratch `work/guide-citations.py` outside the-st: S8's run **0 unresolved over the 17 markdown files — 201 address tokens, 0 name+address pairs, 289 symbol mentions** (`analysis/s8-guide-citations.txt`); the three address classes (constants / measured PCs / C addresses) are kept apart | re-checking a guide's citations after an edit | **#517** (S8) |
+| **PSG audio capture** (sound block → WAV + per-frame id/state log) | scratch dotnet console outside the-st (`Machine.Sound`, `BlockFirstTick`/`BlockCount`/`Block`/`BlockResampler`; S8: the guide's 3 clips 59.33 / 16.30 / 8.05 s, 44.1 kHz mono; log of `0x36BF1`/`0x36BEE`); nothing in the tree records audio | the clips and the song/effect timings from the tree alone | **#516** (S8) |
+| **sub-screen map renderer** (record + tileset → PNG, rows as text) | scratch `make_walkthrough.py` (S8); 47 previews; tile decoder #485 is its prerequisite | the guide's maps and the walkthrough listings from the tree | **#518** (S8) |
+| **inject run conditions** (expect/stop-when, peek-diff, reached-play report) | scratch s4-injector (#490); S8: five runs to reach play (`t-left-exit`…`5`; the working one: sc 20 at 1300, stick 128 at 1700/2000/2100, then held at 2200–2340) | a script that reports it never reached play, instead of frame counting | **#519** (S8) |
 | **unpacked-image project kind** | **not needed** — the unpacked image is a standard GEMDOS PRG (`601A`, tlen 227 246, empty relocation stream); `init`/`decompile` take it at base `0x0157D4` as a `prg` | — | none filed |
 | the **process** (was one record `analysis/report.md` of #431) | landed in S1: `design/game-revival.md` + this skill | — | #477 |
 
@@ -42,6 +45,13 @@ marked landed); update the state cell when a ticket lands.
   --write step1.st`, then `analysis-cli rebuild project --image step1.st --write step2.st` — each
   envelope's `image.rebuiltSha256` equals the original's (`05a43357…f580`); `RUN.S` preserved.
   Same-size replaces only, and the encoder writes `.st` (see `process.md` §4.4).
+- Audio (S8): the scratch console records the sound block to 44.1 kHz mono; the per-frame log
+  is `*0x36BF1` (the sound id) and `0x36BEE` (the state byte, 1 = a song playing). Check a clip
+  by `ffprobe` and by the page's own decoder (`decodeAudioData`), never by a headless `<audio>`
+  probe — `readyState 0` for `data:`, `blob:` and `http:` alike. Ticket **#516**.
+- Injection (S8): to reach play the #490-style schedule needs `'t'` (sc 20) at 1300 and the
+  stick trigger at **all three** of 1700 / 2000 / 2100; missing 2000 silently never plays.
+  Ticket **#519** extends the script with conditions and a reached-play report.
 - Guide (S6): the citation checker is a scratch script
   `/opt/data/the-st-analysis/rick-dangerous/work/guide-citations.py [guide-dir]` printing
   `address tokens / name+address pairs / symbol mentions / unresolved`; the guide itself is
