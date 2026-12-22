@@ -471,6 +471,34 @@ internal static class FdcChecks
             Check(!abort.Fdc.DataRequest(stopAt), "Force Interrupt gives DRQ back with the transfer");
         }
 
+        // #493: the abort instant *inside* a byte's own window — after the byte was taken at its
+        // instant and before the next is due — is the gap where DataRequest reads false while the
+        // published DRQ level is still up. The release must follow the field's level, not the byte
+        // handshake: the Disk's serving coroutine wakes only on the level's falling record and,
+        // without it, kept draining the dead transfer's blocks into the caller's buffer (the Gods
+        // loader's Read Track abort at 0x21cca at the CPU's own clock).
+        {
+            var signals = new SignalRecorder();
+            var gapAbort = new Bench(track => BuildTrack(0, 0, false), signals);
+            gapAbort.Prepare(track: 0, sector: 1, command: false);
+            long abortedAt = gapAbort.CommandAt;
+            gapAbort.Write(Floppy.TrackRegisterIndex, 0, abortedAt);
+            gapAbort.Write(Floppy.CommandRegister, 0xE8, abortedAt);
+            long firstByte = gapAbort.Fdc.Transfer?.Start ?? 0;
+            long takenAt = firstByte + 64;
+            gapAbort.Run(takenAt);
+            _ = gapAbort.Read(Floppy.DataRegister, takenAt);
+            long gapAt = takenAt + (Floppy.ByteTicks / 2);
+            Check(!gapAbort.Fdc.DataRequest(gapAt),
+                "between two bytes the handshake is idle while the level stands",
+                $"DRQ={gapAbort.Fdc.DataRequest(gapAt)} at {gapAt - firstByte} ticks into the field");
+            Check(signals.LevelAt(gapAt), "the published request level is still up in that gap");
+            gapAbort.Write(Floppy.CommandRegister, 0xD0, gapAt);
+            gapAbort.Run(gapAt);
+            Check(!signals.LevelAt(gapAt), "Force Interrupt drops the request level from inside a byte window",
+                $"level at the abort instant = {signals.LevelAt(gapAt)}, requests = {signals.Requests.Count}");
+        }
+
         Console.WriteLine();
     }
 
@@ -783,9 +811,14 @@ internal static class FdcChecks
         }
 
         public Bench(Func<int, byte[]?>? track)
+            : this(track, null)
+        {
+        }
+
+        public Bench(Func<int, byte[]?>? track, IFdcSignals? signals)
         {
             Drive = new SyntheticDrive(track ?? (_ => null));
-            Fdc = new Floppy(Engine, TheST.Machine.Machine.DiskId, Drive);
+            Fdc = new Floppy(Engine, TheST.Machine.Machine.DiskId, Drive, signals);
             Engine.Add(Fdc);
             Fdc.Launch();
         }
@@ -837,6 +870,37 @@ internal static class FdcChecks
             {
                 Write(Floppy.CommandRegister, 0x88, at);          // Read Sector, h = 1
             }
+        }
+    }
+
+    /// <summary>Records the pins the controller drives: the request level's history is what a cancel must end.</summary>
+    sealed class SignalRecorder : IFdcSignals
+    {
+        public List<(bool Asserted, long Instant)> Requests { get; } = new();
+
+        /// <summary>The request level at an instant: the last record dated at or before it.</summary>
+        public bool LevelAt(long instant)
+        {
+            bool level = false;
+            foreach (var (asserted, at) in Requests)
+            {
+                if (at <= instant)
+                {
+                    level = asserted;
+                }
+            }
+
+            return level;
+        }
+
+        public void Request(bool asserted, long instant) => Requests.Add((asserted, instant));
+
+        public void Interrupt(bool asserted, long instant)
+        {
+        }
+
+        public void ResetTransfer(long instant)
+        {
         }
     }
 

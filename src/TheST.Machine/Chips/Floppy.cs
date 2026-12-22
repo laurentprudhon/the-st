@@ -156,6 +156,7 @@ public sealed partial class Floppy : Chip, IFloppyView
     int _transferDataBytes = DataBytes;     // the sector's payload byte count: 512 nominal, or 128/256/1024 from the ID
     int _transferBytes;                     // 514 for a read, 512 or 6 250 for a write, 0 when idle
     int _transferOffset;                    // the track offset data byte 0 came from
+    long _requestEnd = long.MinValue;       // the instant the published DRQ level falls (the field's end)
     int _served = -1;                       // the last byte index handed to software, or taken from it
 
     // ---- the write --------------------------------------------------------------------------
@@ -743,9 +744,9 @@ public sealed partial class Floppy : Chip, IFloppyView
             if ((Engine.ValueAt(Wires.Reset, Clock) & 1) != 0)
             {
                 // The two levels the part was holding into the board fall at the edge rather than at
-                // some later status read: DRQ is the transfer's (read off the positions before they
-                // are cleared), and INTRQ is the level `FDC_ClearIRQ` propagates to the MFP's I05.
-                bool dataRequested = DataRequest(record.Instant);
+                // some later status read: DRQ is the transfer's (read off the published field before
+                // it is cleared), and INTRQ is the level `FDC_ClearIRQ` propagates to the MFP's I05.
+                bool dataRequested = RequestPublished(record.Instant);
 
                 DiscardQueued(record.Instant);
                 ResetRegisters(record.Instant);
@@ -1243,6 +1244,7 @@ public sealed partial class Floppy : Chip, IFloppyView
             // DRQ rises on the data field's first byte: the level the DMA's FIFO fill is clocked by
             // (pin 27). It is a level over the transfer, not one record a byte — the byte positions
             // are arithmetic and the reader computes them (`Floppy.Transfer`).
+            _requestEnd = dataEnd;
             _signals?.Request(true, dataStart);
 
             // The command ends 24 µs after the last CRC byte, and that byte has its own instant on this
@@ -1409,6 +1411,7 @@ public sealed partial class Floppy : Chip, IFloppyView
             // the bytes arrive through the data register (the Disk chip's `Supply`). The level spans
             // the data field, as the read's does, so a released level still tells the DMA the field
             // ended.
+            _requestEnd = dataStart + (long)dataBytes * ByteTicks;
             _signals?.Request(true, dataStart);
 
             // The write's span is the part's own 32 µs clock and stays it on any track: the data field
@@ -1419,7 +1422,7 @@ public sealed partial class Floppy : Chip, IFloppyView
             // The field is over at the first CRC byte: the level falls there, while the command still
             // has its 24 µs to run. Written before the settle, as the read path does — a chip that
             // resumed at `end` may not date a record behind its own clock.
-            _signals?.Request(false, dataStart + (long)dataBytes * ByteTicks);
+            _signals?.Request(false, _requestEnd);
 
             if (!await SettleAt(end))
             {
@@ -1542,8 +1545,9 @@ public sealed partial class Floppy : Chip, IFloppyView
         _transferSchedule = null;
         _served = -1;
 
-        _signals?.Request(true, transferStart);
         long dataEnd = ByteInstant(trackBytes, transferStart);
+        _requestEnd = dataEnd;
+        _signals?.Request(true, transferStart);
         _signals?.Request(false, dataEnd);
         long end = dataEnd + CompletionDelayTicks;
         if (!await SettleAt(end))
@@ -1648,8 +1652,9 @@ public sealed partial class Floppy : Chip, IFloppyView
 
         // The raw path raises DRQ for the whole revolution, as the read path does; the DMA
         // supplies (or takes) every byte through the data register at the byte clock's instants.
+        _requestEnd = transferStart + (long)trackBytes * ByteTicks;
         _signals?.Request(true, transferStart);
-        _signals?.Request(false, transferStart + (long)trackBytes * ByteTicks);
+        _signals?.Request(false, _requestEnd);
 
         long end = transferStart + (long)trackBytes * ByteTicks + CompletionDelayTicks;
         if (!await SettleAt(end))
@@ -2048,6 +2053,19 @@ public sealed partial class Floppy : Chip, IFloppyView
     }
 
     /// <summary>
+    /// True while the DRQ level a transfer published is up at <paramref name="at"/> — from the
+    /// field's first byte to the instant its falling record carries (<see cref="_requestEnd"/>).
+    /// DRQ is a level over the whole field, not one byte handshake: <see cref="DataRequest"/> asks
+    /// whether a byte is waiting to be *taken* and reads false in the gap after a block was served
+    /// and before the next byte is due, so keying a release on it left the level asserted when an
+    /// abort landed in that gap (#493 — Gods' loader's Read Track abort at 0x21cca at the CPU's
+    /// own clock, where the Disk kept serving the dead transfer's remaining blocks).
+    /// </summary>
+    bool RequestPublished(long at) =>
+        _transferStart != long.MinValue && _transferBytes > 0
+        && at >= _transferStart && at < _requestEnd;
+
+    /// <summary>
     /// Drops the published transfer — its schedule, its position and DRQ — when a command is
     /// cancelled by a newer command or a Force Interrupt. The Disk's serving coroutine stops at the
     /// request's falling edge; leaving the transfer set kept the last Read Track writing its whole
@@ -2060,13 +2078,14 @@ public sealed partial class Floppy : Chip, IFloppyView
             return;
         }
 
-        bool requested = DataRequest(at);
+        bool requested = RequestPublished(at);
         _transferBytes = 0;
         _transferStart = long.MinValue;
         _transferReadTicks = 0;
         _transferSchedule = null;
         _transferDataBytes = DataBytes;
         _transferOffset = 0;
+        _requestEnd = long.MinValue;
         _served = -1;
         _writing = false;
         _rawTrackWrite = false;
