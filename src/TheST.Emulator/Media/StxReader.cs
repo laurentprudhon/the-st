@@ -488,11 +488,27 @@ internal static class StxReader
 
             // No byte-aligned field: place the sector where the descriptor says its ID is. The ID's
             // position is "just after the $FE", so the field's first byte is 16 back — the 12-byte
-            // lock-up, the A1 run and the mark.
-            int start = (descriptor.BitPosition / 8) - 16;
-            if (start >= 0 && start + layout.SectorBytes <= length)
+            // lock-up, the A1 run and the mark. The track is a circle: a field may cross the index
+            // (#494 — Xenon II disk 2 track 0 holds sector 1 at bit 50 152 of a 6 295-byte image,
+            // its data field in the first 532 bytes), so its bytes wrap around the track's end.
+            int start = ((descriptor.BitPosition / 8) - 16) % length;
+            if (start < 0)
             {
-                DiskFormat.WriteField(data, start, descriptor.IdTrack, descriptor.IdSide, descriptor.IdSector, payload, layout);
+                start += length;
+            }
+
+            int fieldBytes = DiskFormat.FieldBytes(layout, payload.Length);
+            if (fieldBytes <= length)
+            {
+                if (start + fieldBytes <= length)
+                {
+                    DiskFormat.WriteField(data, start, descriptor.IdTrack, descriptor.IdSide, descriptor.IdSector, payload, layout);
+                }
+                else
+                {
+                    DiskFormat.WriteFieldCircular(data, start, descriptor.IdTrack, descriptor.IdSide, descriptor.IdSector, payload, layout);
+                }
+
                 placed++;
                 changed = true;
             }

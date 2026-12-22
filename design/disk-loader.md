@@ -302,6 +302,20 @@ the track data, and a variable-time flag with no table gets a nominal `0x7f` row
 record. Provenance `timing: declared` now means declared and applied; the old "declared and not
 applied" flag is gone.
 
+**Amended 2026-12-21 (#494):** a placed field is laid **around the circle**. A descriptor whose ID
+field sits near the image's end and whose data field crosses the index (Xenon II disk 2, track 0:
+sector 1 at `bitPosition` 50 152 of a 6 295-byte image — ID at byte 6 268, data mark wrapped to
+byte 17) failed the old `start + SectorBytes <= length` fit and was skipped, so the track carried no
+ID for that sector and the FDC answered RNF after its four-revolution search; the loader's prompt
+loop retried sector 1 forever. The reader now places any field whose span fits the track at a
+circular offset (`DiskFormat.WriteFieldCircular`, the same bytes `WriteField` makes), and
+`DiskLayout.Describe` attributes a data mark to the ID field ahead of it **on the circle** — a
+wrapped data mark is scanned before its own ID, so the walk seeds the sector and size from the
+track's last ID field, and the wrapped field keeps its descriptor's `ReadTime` and flags. On a
+linear track nothing moves: its first mark is its first ID field. The unit witness is `check-stx`'s
+`#494` rows (a field at byte 6 208 of 6 250, data mark at 17, read clean by the FDC); the replay
+witness is Xenon II disk 1 → disk 2 at frame 3 000 leaving the prompt for the title screen.
+
 ### 5.5 `.stt` — STEEM's track container
 
 `read` Header `"STEM"`, version 1, flags, all-track flags, track count (≤ 86), sides; then a per-track

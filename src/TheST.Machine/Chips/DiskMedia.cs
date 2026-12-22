@@ -166,8 +166,6 @@ public static class DiskLayout
 
         int byteTicks = (int)(RevolutionTicks / length);
         var marks = new List<(int Start, BlockKind Kind, int Sector, int Size, bool Deleted)>();
-        int sector = 0;
-        int size = 2;
 
         for (int at = 0; at + 4 <= length; at++)
         {
@@ -179,24 +177,53 @@ public static class DiskLayout
             byte mark = bytes[at + 3];
             if (TrackLayoutSync.IsIdamMark(mark) && at + 10 <= length)
             {
-                sector = bytes[at + 6];
-                size = bytes[at + 7];
-                marks.Add((at, BlockKind.Idam, sector, size, false));
+                marks.Add((at, BlockKind.Idam, bytes[at + 6], bytes[at + 7], false));
             }
             else if (TrackLayoutSync.IsDataMark(mark) && at + 5 <= length)
             {
-                int dataBytes = 128 << (size & 3);
-                if (at + 4 + dataBytes + 2 <= length)
-                {
-                    marks.Add((at, BlockKind.Data, sector, size, TrackLayoutSync.IsDeletedMark(mark)));
-                }
+                marks.Add((at, BlockKind.Data, 0, 0, TrackLayoutSync.IsDeletedMark(mark)));
             }
 
             at += 2;   // the three sync bytes cannot start another run
         }
 
-        int cursor = 0;
+        // A data mark carries no sector of its own: it belongs to the ID field ahead of it on the
+        // circle. A field whose data crosses the index (#494) is scanned before its own ID — the
+        // data mark wraps to the track's start while the IDAM stays at the end — so the walk starts
+        // with the sector and size of the track's last ID field. A linear track's first mark is its
+        // first ID field and nothing changes for it.
+        int sector = 0;
+        int size = 2;
+        for (int index = marks.Count - 1; index >= 0; index--)
+        {
+            if (marks[index].Kind == BlockKind.Idam)
+            {
+                sector = marks[index].Sector;
+                size = marks[index].Size;
+                break;
+            }
+        }
+
+        var fields = new List<(int Start, BlockKind Kind, int Sector, int Size, bool Deleted)>(marks.Count);
         foreach (var run in marks)
+        {
+            if (run.Kind == BlockKind.Idam)
+            {
+                sector = run.Sector;
+                size = run.Size;
+                fields.Add(run);
+                continue;
+            }
+
+            int dataBytes = 128 << (size & 3);
+            if (run.Start + 4 + dataBytes + 2 <= length)
+            {
+                fields.Add((run.Start, run.Kind, sector, size, run.Deleted));
+            }
+        }
+
+        int cursor = 0;
+        foreach (var run in fields)
         {
             if (run.Start > cursor)
             {
