@@ -76,9 +76,10 @@ the title screen, the font, the tilesets, the sprite sheets, the banners, the pa
   Fix the markdown, not the CSS.
 - **`preload="none"` shows `0:00 / 0:00` in a player**: use `preload="metadata"` so the browser
   reads the duration from the embedded data URI.
-- **A headless browser may not decode audio at all** (both MP3 and Ogg here stayed at
-  `readyState 0`, `networkState 2`, even over HTTP): check audio by `ffprobe` and by the file's
-  sha256, not by a headless `<audio>` probe — and say so when reporting.
+- **A headless browser's `<audio>` element does not load** (`readyState 0`, `networkState 2` for
+  `data:`, `blob:` and `http:` alike, MP3 or Ogg), while WebAudio `decodeAudioData` on the same
+  bytes decodes them fine: check a clip by `ffprobe` and by `decodeAudioData` in the page, not by
+  a headless `<audio>` probe — and say which of the two you measured.
 - **Data-URI images must not carry `loading="lazy"`** (a headless check reads them as broken).
 - **The citation checker reads every `0x…` token**: write ranges as `$000000`–`$0FFFFF`, vectors as
   `$70`/`$118`/`$134`, and use a real symbol (not `like_this`) when the prose illustrates a name.
