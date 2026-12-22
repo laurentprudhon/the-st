@@ -1,12 +1,19 @@
 # the-st — #501 after: the index-crossing read's early data start — anchored to the ID's revolution
 
-**Repo**: branch `501-index-crossing-read`, worktree `/opt/data/the-st-wt/501-index-crossing-read`;
-code commit `480d365e` (fix + rows) on `86406ba5`, docs commit *this file* (sources byte-identical to
-the graded commit: `git ls-tree -r 480d365e -- src tools tests '*.sln' | sha256sum` =
-`c0fbefc9de1a1c011f341ceabd9e0d003d883134eab9b67df37f73f44ed7f662`). Ticket **#501**, filed beside
-#494 (Xenon II disk 2) as that landing's residue. `date -u` = 2026-12-22T07:40Z.
-**Session**: defect fix, two `check-stx` rows, write-gate rows amended, no bless owed (folds and both
-tubes measured unmoved).
+> **Closing state written 2026-12-22; merged as `df9abb78` on `main`** (branch `501-index-crossing-read`:
+> `480d365e` fix + `1342e4d8` record/brief; PR #515). The graded numbers were taken on `480d365e`
+> (sources sha256 `c0fbefc9de1a1c011f341ceabd9e0d003d883134eab9b67df37f73f44ed7f662`). The merge's first
+> parent is `19734c74`, which carries the #492 ball-section fix (`a3d5cb4e`:
+> `SystemControlUnit.Raster.cs`, `SystemControlUnit.cs`, `CheckBeam.cs`) and #505 docs, so the merged
+> tree's sources hash is `2e514a19…`; this ticket's three paths are byte-identical between `480d365e`
+> and `df9abb78` (`git diff --stat` empty), the merged tree re-read `check-stx` **69 ok** and
+> `check-write` **71 ok**, and `boot --frames 1400` on `df9abb78` is byte-identical to the same boot
+> on the inbound tip `19734c74` alone: colour digest `90dd15a9…` / stream `d9c67e7d…`, desktop 1 121,
+> 68 221.3 pops (stamps `/opt/data/cache/scratch-briefs/boot-merged` and `boot-inbound`). Ticket
+> **#501** is closed by PR #515; filed beside #494 (Xenon II disk 2) as that landing's residue.
+> `date -u` = 2026-12-22T07:40Z.
+> **Session**: defect fix, two `check-stx` rows, write-gate rows amended, no bless owed (folds and both
+> tubes measured unmoved).
 
 ## 1. Root cause and what landed
 
@@ -153,8 +160,8 @@ only the instant row can go red before and green after — it reads `+18 × Byte
 
 ## 6. What is left
 
-- Open the PR and merge it on the owner's word (G8 red is a host reading, both runs quoted above);
-  close #501 with the graded table in the same session as the merge.
-- Next sitting: **#492** (`docs/handoffs/the-st-492-braindamage-after-3d.md`, analysis-first, machine
-  fix only with the owner's bless); parallel alternatives **#490**, **#485–#487**. No successor brief
-  is written here — #492's brief is already on `main`.
+- Nothing for #501: merged as `df9abb78` (PR #515) on the owner's word, ticket closed with the graded
+  table; the G8 red stayed a host reading (unchanged parent alone 11.66 ms of 11.50, quoted above).
+- Next sitting: **#490**, the **#485–#487** asset decoders, **#479**, **#450/#451** — briefs filed in
+  `docs/handoffs/` on 2026-12-22; **#492**'s remaining sections are with its own session
+  (`the-st-492-after-the-frame-base.md` records the ball-section slice landed this day).

@@ -1,15 +1,17 @@
-# #501 — closing state (merge pending the owner's word): Floppy read of an index-crossing STX sector starts its data on the ID's own revolution
+# #501 — CLOSED: Floppy read of an index-crossing STX sector starts its data on the ID's own revolution
 
-> **Closing state written 2026-12-22; branch `501-index-crossing-read` (`480d365e` fix + docs commit),
-> merge pending the owner's word** (the shape gate's G8 row is a host reading: the unchanged parent
-> alone reads 11.66 ms of 11.50 on this box; both series are in the record). The numbers were taken
-> on the graded commit `480d365e`, sources byte-identical to the branch tip
-> (`git ls-tree -r <sha> -- src tools tests '*.sln' | sha256sum` = `c0fbefc9…`). Ticket #501 closes
-> with the merge; the record is `docs/handoffs/the-st-501-after-index-crossing-read.md`.
+> **Closing state written 2026-12-22; merged as `df9abb78` on `main`** (branch `501-index-crossing-read`:
+> `480d365e` fix + `1342e4d8` record/brief; PR #515). The merge's first parent `19734c74` carries the
+> #492 ball-section fix and #505 docs; this ticket's three paths are byte-identical between `480d365e`
+> and `df9abb78`, the merged tree re-read `check-stx` 69 ok and `check-write` 71 ok, and
+> `boot --frames 1400` on the merge equals the inbound tip alone: colour `90dd15a9… / d9c67e7d…`,
+> desktop 1 121, 68 221.3 pops. Ticket #501 is closed; the graded numbers were taken on `480d365e`
+> (sources sha256 `c0fbefc9…`); the record is `docs/handoffs/the-st-501-after-index-crossing-read.md`.
 >
-> **Next ticket**: **#492** (`docs/handoffs/the-st-492-braindamage-after-3d.md` on `main`,
-> analysis-first, machine fix only with the owner's bless). Parallel alternatives **#490**,
-> **#485–#487**. No successor brief here: #492's is already on `main`.
+> **Next tickets**: the owner asked on 2026-12-22 for briefs for **#490** (`the-st-490-input-inject.md`),
+> **#485–#487** (`the-st-485-487-asset-decoders.md`), **#479** (`the-st-479-depack.md`) and
+> **#450/#451** (`the-st-450-451-sound-records.md`); **#492**'s remaining sections are with its own
+> session (`the-st-492-after-the-frame-base.md`).
 
 ## What the tree hands you (taken on `480d365e`, 2026-12-22)
 
