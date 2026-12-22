@@ -218,12 +218,13 @@ consecutive planar tiles; sndh = container wrap); the shapes here are the title'
   longs into four rows of the `0x3BD6A` buffer at stride `0x20` (8 entries = 32 B per buffer row,
   11 blocks of 4 rows = 44 rows = 1 408 B to `0x3C2EA`).
 - Level maps `0x12C0A..0x14BDA` = 8 144 B: **47 sub-screen maps**, each 8 bytes wide (8 macro tiles =
-  256 px) × 9..73 rows of macro-tile indices. Reached from the 4 `level_defs` at `0x3D10E` (20 B:
-  long mission text, word start x, word start y, word scroll_x, long sub-screen record, word text
-  length, long spawn table) → 47 14-byte sub-screen records `0x3920C..0x3949E` (word tileset
+  256 px) × 9..73 rows of macro-tile indices. Reached from the **five** level records at `0x3D10E`
+  (20 B each: long mission text, word start x, word start y, word scroll_x, long sub-screen
+  record, word text length, long spawn table; four levels plus the `LONDON` epilogue at
+  `0x3D15E`, S6 §5.7) → 47 14-byte sub-screen records `0x3920C..0x3949E` (word tileset
   selector, long map ptr, long exit-table ptr, long spawn-list ptr); levels 0..3 hold 9/11/18/9
-  sub-screens. Collision masks: two 256-byte tables `0x3BB0A` (tileset A) / `0x3BC0A` (tileset B)
-  read by `tile_collision_test 0x3E95C` from the buffer bytes.
+  sub-screens (the epilogue reuses sub-screen 0). Collision masks: two 256-byte tables `0x3BB0A`
+  (tileset A) / `0x3BC0A` (tileset B) read by `tile_collision_test 0x3E95C` from the buffer bytes.
 
 ### 5.4 Entity sprite frames and tables
 
@@ -312,9 +313,10 @@ reading PCs are the CPU's **prefetch address at the read boundary**, not the ins
 
 ### 5.7 S6 corrections — what the guide's reading of the C settled (above `7ba0288c`)
 
-The guide `/opt/data/the-st-analysis/rick-dangerous/guide/` (11 files, every claim cited;
+The guide `/opt/data/the-st-analysis/rick-dangerous/guide/` (11 markdown files + its
+self-contained `rick-dangerous-guide.html`, built per `process.md` §4.6; every claim cited;
 `work/guide-citations.py` 0 unresolved over 1 659 address tokens / 517 name+address pairs / 83
-symbol mentions) corrects and adds to the earlier sittings' readings:
+symbol mentions, over the 11 markdown files) corrects and adds to the earlier sittings' readings:
 
 - **Five level records, not four**: `0x3D0E8`'s level table at `0x3D10E` holds five 20-byte
   records — four levels (L0 text `0x3D4EA`, L1 `0x3D602`, L2 `0x3D710`, L3 `0x3D814`) **plus the

@@ -12,16 +12,21 @@ S5 code `b169eac5`) took the rebuild (the FAT12 volume writer, the `.st` encoder
 rebuild` and `check-rebuild` — the rebuilt image is byte-identical to the owner's); sitting 6
 (S6, 2026-12-21, docs-only above `7ba0288c`) took the guide — the mechanics document cited into
 the reversible C, written outside `the-st` under
-`/opt/data/the-st-analysis/rick-dangerous/guide/` (11 files; its scratch citation checker
+`/opt/data/the-st-analysis/rick-dangerous/guide/` (11 markdown files + its HTML edition; its scratch citation checker
 `work/guide-citations.py` prints 0 unresolved), with its fresh measurement of the P-pause death
-request `0x3DB1A` and the store revisions. The skill
-`.hermes/skills/the-st-game-revival/` carries the same process
+request `0x3DB1A` and the store revisions; sitting 7 (S7, 2026-12-22, docs-only above `73dc7ebd`,
+the S6 landing) took the campaign screen — re-read this document, the skill and its references
+against what S1–S6 actually landed, corrected every stale sentence, count, path and pointer in
+place (no addenda), recorded the screen (`docs/handoffs/the-st-498-after-s7-campaign-screen.md`)
+and **closed #477**. The skill `.hermes/skills/the-st-game-revival/` carries the same process
 as operating instructions (commands, traps, formats, witnesses); the sitting records live beside this
 file under `docs/handoffs/` (`the-st-477-after-s1-the-unpack.md`,
 `the-st-480-after-s2-reversible-c.md`, `the-st-483-after-s3-assets.md`,
 `the-st-488-after-s4-inputs.md`, `the-st-478-after-s5-the-rebuild.md`,
-`the-st-496-after-s6-the-guide.md`). Next: **#498** (S7, the campaign screen) — brief
-`docs/handoffs/the-st-498-rick-dangerous-s7.md`.
+`the-st-496-after-s6-the-guide.md`, `the-st-498-after-s7-campaign-screen.md`). The campaign is
+closed; its five follow-on tickets stay open and owned: **#479** (`depack`), **#485/#486/#487**
+(the asset decoders), **#490** (raw IKBD injection on a floppy boot) — their standing is §5 and the
+S7 record's closing table.
 
 ## 1. The rules the campaign runs on
 
@@ -29,9 +34,9 @@ file under `docs/handoffs/` (`the-st-477-after-s1-the-unpack.md`,
   (`git diff --stat <base> HEAD -- src/TheST.Machine` empty) unless a ticket owns analysis-layer code;
   a machine defect found on the way is its own ticket, never fixed here.
 - **The owner's images and the derived game code never enter `the-st`.** The project lives outside
-  the repository (`/opt/data/the-st-analysis/rick-dangerous/`: its `disks/` holds the copied image,
-  its `work/` the unpacked image and probes). `the-st` carries the tooling, the process, the records
-  and the briefs.
+  the repository (`/opt/data/the-st-analysis/rick-dangerous/`: each project's own `disks/` — the
+  copy is `project/disks/05a43357dff2f9ab.st` — holds the image, its `work/` the unpacked image
+  and probes). `the-st` carries the tooling, the process, the records and the briefs.
 - **No circumvention.** Copy protection is recorded as a fact, never defeated. Running the title's
   own depacker (the loader the packer put in the file) is the title's own code path — allowed, and
   required.
@@ -44,7 +49,7 @@ file under `docs/handoffs/` (`the-st-477-after-s1-the-unpack.md`,
 
 | # | step | command | witness | formats pinned |
 |---|---|---|---|---|
-| 1 | **intake** | copy the owner's image from `/opt/data/the-st/store/` into the project's `disks/`; never commit it; name it by the spool handle (first 16 hex of sha256) | the image's sha256, size and spool name recorded in the project's `analysis/` | the store's handle convention (`design/host-layer.md` §9) |
+| 1 | **intake** | copy the owner's image from `/opt/data/the-st/store/` into a project's `disks/` (each `init`'d project carries its own: `project/disks/05a43357dff2f9ab.st`, S7); never commit it; name it by the spool handle (first 16 hex of sha256) | the image's sha256, size and spool name recorded in the project's `analysis/` | the store's handle convention (`design/host-layer.md` §9) |
 | 2 | **survey** | `analysis-cli survey <image>`, `files`, `extract --file all --out <dir>` | container, geometry, BPB, FAT copies, root, boot checksum, diagnostics, entropy; the files' sha256 | disk containers (`design/disk-loader.md`); `.stx` track map measured in S1 (`formats.md`) |
 | 3 | **layout** | `analysis-cli run <image> --rom <rom> --frames N [--dump addr:len]` | the 7-row loading phase map: issuing PC, contiguous DMA range, bytes, sector reads, tracks; the files' load addresses | the TOS loading phases (`design/analysis-toolchain.md` §7.4 step 2) |
 | 4 | **unpack** | `analysis-cli probe --rom <rom> --floppy <image> --frames F --ram-at F --no-digest --dir <dir>`; then search the RAM dump and reverse the loader; re-implement the depacker in a scratch script and compare | the unpacked file's load base, range and sha256; the depacker output equals the RAM text byte-for-byte; the format written down | `RICK.DAT`'s packed format (S1: `formats.md`) |
@@ -56,7 +61,7 @@ file under `docs/handoffs/` (`the-st-477-after-s1-the-unpack.md`,
 | 10 | **rebuild PRG** | `analysis-cli rebuild <project> --image <image.st> [--write <out.st>] [--path <volume path>]` (landed S5, #478) | the rebuilt file's sha256 equals the original file's (`compile --verify` equal first, then `replaced[]` `originalSha256` = `compiledSha256` = `rebuiltSha256`, read back through a fresh volume) | the PRG container (`formats.md`) |
 | 11 | **rewrite the disk image** | `VolumeWriter.ReplaceFile` + `StWriter.Encode` (the `rebuild` verb's `--write`; landed S5, #478) | the rebuilt image's sha256 equals the original's (`05a43357…f580` after `work/rickdat-project` then `project/`; preserved files reported equal) | FAT12 volume + `.st` (`formats.md` §6) |
 | 12 | **verify the image** | `analysis-cli probe --rom roms/emutos-1.4/etos256uk.img --floppy <rebuilt> --frames 1400`; `boot --floppy <rebuilt> --frames 1300` | the same boot/probe witness as the original: pc `e13ca2`, 12 410 921 instructions, the boot machine counters identical, `frames_to_desktop=never` (the cracktro waits for a key, S4) | the witness agreement (`the-st-machine-debugging`) |
-| 13 | **the guide** | write the mechanics document outside `the-st` (`/opt/data/the-st-analysis/rick-dangerous/guide/`, 11 files; S6, #496), cited into the reversible C; re-check it with the scratch citation checker `work/guide-citations.py` | every claim names its function/declaration/data-vocabulary name with its address or a bare address, marked *(static)* or *(measured)*; the checker prints **0 unresolved** over its own counts (address tokens 1 659, name+address pairs 517, symbol mentions 83) | the guide's citation rule (`the-st-game-revival` SKILL.md; `references/witnesses.md`) |
+| 13 | **the guide** | write the mechanics document outside `the-st` (`/opt/data/the-st-analysis/rick-dangerous/guide/`, 11 markdown files, S6 #496; plus its self-contained HTML edition `rick-dangerous-guide.html`, built per `process.md` §4.6 — the two together are the 12 files of the guide, S7), cited into the reversible C; re-check it with the scratch citation checker `work/guide-citations.py` | every claim names its function/declaration/data-vocabulary name with its address or a bare address, marked *(static)* or *(measured)*; the checker prints **0 unresolved** over its own counts (address tokens 1 659, name+address pairs 517, symbol mentions 83) | the guide's citation rule (`the-st-game-revival` SKILL.md; `references/witnesses.md`) |
 
 ## 3. The campaign map (slices S1–S7, #477's body)
 
@@ -67,8 +72,8 @@ file under `docs/handoffs/` (`the-st-477-after-s1-the-unpack.md`,
 | S3 | the assets: screens, sprites/tiles, palettes, sounds/music extracted and round-tripped; the format documented | each asset PNG/SND round trip identical; the decode documented with its addresses | **landed 2026-12-21** (`docs/handoffs/the-st-483-after-s3-assets.md`; missing decoders **#485/#486/#487**) |
 | S4 | the inputs: the key map resolved against the live machine and the game's own read sites | `keys` on the rebuilt title; each control attributed to its reading PC | **landed 2026-12-21** (`docs/handoffs/the-st-488-after-s4-inputs.md`; the in-tree injection instrument filed **#490**; the witness ran on the scratch driver `work/s4-injector/`) |
 | S5 | the rebuild: FAT12 volume writer, `.st` encoder, `rebuild` verb, `check-rebuild` rows, `validate.sh` row; rebuilt PRG bytes equal original files and rebuilt image sha256 equal `05a43357…f580` | the image hash equals the original's; the rebuilt disk boots the title with the same boot/probe witness | **landed 2026-12-21** (`docs/handoffs/the-st-478-after-s5-the-rebuild.md`; `VolumeWriter`, `StWriter`, `analysis-cli rebuild`, `check-rebuild` 39 `ok`) |
-| S6 | the guide: mechanics, level/entity formats, engine loops, interrupts/sound, screen flow, scoring/timer, controls, cited into the reversible C | the document reviewed against the code: every claim names its function or address | **landed 2026-12-21** (`docs/handoffs/the-st-496-after-s6-the-guide.md`; the guide at `/opt/data/the-st-analysis/rick-dangerous/guide/` — 11 files, citation checker 0 unresolved; docs-only, sources identical, `validate.sh` not owed) |
-| S7 | the campaign screen: re-read the skill/design against what the sessions actually did; close #477 | the process doc and skill match the landed tooling and its evidence | **filed #498** — brief `docs/handoffs/the-st-498-rick-dangerous-s7.md` |
+| S6 | the guide: mechanics, level/entity formats, engine loops, interrupts/sound, screen flow, scoring/timer, controls, cited into the reversible C | the document reviewed against the code: every claim names its function or address | **landed 2026-12-21** (`docs/handoffs/the-st-496-after-s6-the-guide.md`; the guide at `/opt/data/the-st-analysis/rick-dangerous/guide/` — 11 markdown files + its HTML edition, citation checker 0 unresolved; docs-only, sources identical, `validate.sh` not owed) |
+| S7 | the campaign screen: re-read the skill/design against what the sessions actually did; close #477 | the process doc and skill match the landed tooling and its evidence | **landed 2026-12-22** (`docs/handoffs/the-st-498-after-s7-campaign-screen.md`; docs-only above `73dc7ebd`, sources identical `70a38d3d…`; #477 closed) |
 
 ## 4. What sitting 1 measured (2026-12-21 on `0d98cd1e`)
 
@@ -359,7 +364,10 @@ The product is the guide, **outside `the-st`**: `/opt/data/the-st-analysis/rick-
 — `README.md` + `01-boot-and-memory-map.md`, `02-main-loop-and-screen-flow.md`,
 `03-level-and-map-formats.md`, `04-entities.md`, `05-scoring-timer-lives-highscores.md`,
 `06-input-and-cheats.md`, `07-sound-and-music.md`, `08-graphics.md`, `09-copy-protection.md`,
-`10-open-questions.md` (11 files, 1 451 lines). Every claim is marked *(static)* (read from the
+`10-open-questions.md` (11 markdown files, 1 451 lines) plus its self-contained HTML edition
+`rick-dangerous-guide.html` (one self-contained file: the whole guide, the title's graphics decoded
+from the body image and embedded as previews — see the HTML bullet below). Every claim is marked
+*(static)* (read from the
 reversible C and the tables) or *(measured)* (S4/S6 scratch-driver runs under EmuTOS 1.4), and
 cited: a function + address (`src/statements.c`), a declaration + address
 (`decl/declarations.c`), a data-vocabulary name + address (the session store), or a bare
@@ -375,7 +383,8 @@ as such.
   against the C/store vocabulary (the one retracted name quoted, `level_complete_flag`, is
   allow-listed as a retraction).
 - **S6's own measurement** (`work/s4-injector/scripts/s6-pause.json` → `results/s6-pause.json`
-  + `.frames.csv`, the S4 scratch driver, EmuTOS 1.4): frames 2240–2281 — at 2241
+  + `results/s6-pause.json.frames.csv`, the S4 scratch driver, EmuTOS 1.4; the `.frames.csv` name
+  is the result's own name plus `.frames.csv`, S7): frames 2240–2281 — at 2241
   `0x3DB1A = 0x00FF` (a pending **death request**) with `0x3DB04 = 0x00`; x frozen at `0x22`
   through the pause loop 0x03F98C; at 2281 `0x3DB04 = 0xFF`; frames 2282–2334 `0x3C33C = 3`,
   x +3/call `0x22 → 0x70`, y `0x8B → 0x80 → 0xDF` (the death animation); Esc make at 2320
@@ -408,12 +417,22 @@ as such.
   fresh worktree (`volume 64`, `disasm 50`, `reversec 102`, `st-calls 48`, `assets 54`, `probe
   42`, `trace-diff 18`, `rebuild 39`); four projects' `./verify` `equal: true`; the store lint
   clean; the citation checker 0 unresolved; `src/TheST.Machine` untouched; no bless owed.
+- **The HTML edition** (`guide/rick-dangerous-guide.html`, 605 KB, built after S6 landed — S7):
+  one self-contained page, no external request, the markdown converted chapter by chapter and the
+  title's graphics decoded from `work/body-015C5A.bin` and embedded as base64 PNG previews (the
+  title screen and the three banners compared pixel-for-pixel with S3's round trips; the glyph/tile
+  sheets, entity frames, sub-screen maps, HUD icons). Build recipe, the traps (a wrapped markdown
+  line starting `#<digits>` parsed as an H1; palette channels scaled `n * 0x22`; no
+  `loading="lazy"` on data URIs; the Download button's snapshot) and the verification: `process.md`
+  §4.6. The citation checker reads the 11 markdown files (not the HTML); the guide's own `README.md`
+  was corrected in S7 (the store count 180 → 181, the revision S6 recorded).
 - Record: `docs/handoffs/the-st-496-after-s6-the-guide.md`; brief rewritten as
-  `docs/handoffs/the-st-496-rick-dangerous-s6.md`; S7 filed as **#498**.
+  `docs/handoffs/the-st-496-rick-dangerous-s6.md`; S7 filed as **#498** and landed as
+  `docs/handoffs/the-st-498-after-s7-campaign-screen.md` (the campaign screen; #477 closed).
 
 ## 5. The missing-tooling register
 
-| tool | state today (measured on `0d98cd1e` S1 / `dfe5d75a` S2 / `0a04619e` S3 / `179ffb67` S4 / `b169eac5` S5 / above `7ba0288c` S6) | what it blocks | ticket |
+| tool | state today (measured on `0d98cd1e` S1 / `dfe5d75a` S2 / `0a04619e` S3 / `179ffb67` S4 / `b169eac5` S5 / above `7ba0288c` S6 / above `73dc7ebd` S7) | what it blocks | ticket |
 |---|---|---|---|
 | FAT12 volume writer (`Volume` was read-only) | **landed S5** — `VolumeWriter.ReplaceFile` (`Analysis/VolumeWriter.cs`) with `Volume.LogicalImage`/`ClusterBytes`/`ClusterOffset`; same-size in place on the file's chain | putting a rebuilt file's bytes back on its cluster chain | #478 (closed) |
 | `.st` raw encoder (`StReader` had no writer) | **landed S5** — `StWriter.Encode`/`Write` (`Media/StWriter.cs`), length validated against `LookupSize` | writing a rebuilt `.st` container | #478 (closed) |
@@ -424,15 +443,16 @@ as such.
 | unmasked 4-plane longword-row sprites (entity frames `0x1DBDA`, 256 × 336 B): `assets sprite` expects five-field masked 16-px groups | missing; raw slice extracted | PNG round trip of the 256 entity frames | **#486** |
 | PSG tracker decode + a real SNDH player (driver `0x367FC..0x38782` wraps and round-trips; the timer vector is absolute, `sound_play` takes a channel index and a replay flag, tempo is MFP Timer A) | missing; tables documented, container round trip `identical: true` | a playable SNDH and a decoded song compared with the PSG capture | **#487** |
 | raw input injection on a floppy boot with ACIA reading-PC attribution (`keys` boots a ROM image only; `probe` boots a floppy but has no injection; `boot --type` is gated on the desktop — on the title `type_frame=never`, `type_bytes=0` because the cracktro's `Crawcin` blocks before the desktop) | missing; S4 and S6 measured on a scratch driver outside the-st (`work/s4-injector/`: `Controllers.Press/Release`, `Controllers.Stick`, `MachineDebugger`; `scripts/s6-pause.json` re-probed the P pause with frame peeks) | attributing the title's stick/key read sites (`0x3AE17`/`0x3AE18`) to injected bytes from the tree alone; the live run of `enter_high_score`, the level-select screen and the epilogue (S6 static-only, `guide/10` §10.3) | **#490** (filed by S4) |
-| the guide's citation checker (every citation resolves) | scratch (`work/guide-citations.py`, outside the-st, no ticket): S6's witness — **0 unresolved** over 11 files, 1 659 address tokens, 517 name+address pairs, 83 symbol mentions (`analysis/s6-guide-citations.txt`) | re-checking a guide's citations after an edit | none (scratch, S6) |
+| the guide's citation checker (every citation resolves) | scratch (`work/guide-citations.py`, outside the-st, no ticket): S6's witness — **0 unresolved** over the 11 markdown files, 1 659 address tokens, 517 name+address pairs, 83 symbol mentions (`analysis/s6-guide-citations.txt`); re-run in S7, same counts | re-checking a guide's citations after an edit | none (scratch, S6) |
 | unpacked-image project kind (`init`/`decompile` take `prg` or `rom` only) | **not needed** — the unpacked image carries its own GEMDOS PRG header (S1 settled) | — | none |
 | explicit entry seed for a raw image (`decompile`/`init --rom` record `entry = loadBase`; no `--entry`) | **not needed for S2** — `init --rom body.bin --base 0x00cb04 --symbols seeds.sym` seeds the real entry `0x00CC04` and the handler entries as `T` rows; the manifest's `entry` field reads the image base (`0x00CB04`) | a project whose real entry is not `loadBase` and has no symbol table | none filed (recorded deviation) |
-| the process (was one record, `/opt/data/the-st-analysis/rick-dangerous/analysis/report.md`) | landed in S1: this document + the skill | — | #477 |
+| the process (was one record, `/opt/data/the-st-analysis/rick-dangerous/analysis/report.md`) | landed in S1: this document + the skill | — | #477 (closed) |
 
 ## 6. Formats pinned so far
 
 Short index; the full tables are in `.hermes/skills/the-st-game-revival/references/formats.md`
-and, claim by claim, in the guide `/opt/data/the-st-analysis/rick-dangerous/guide/` (S6).
+and, claim by claim, in the guide `/opt/data/the-st-analysis/rick-dangerous/guide/` (S6; its HTML
+edition `rick-dangerous-guide.html` carries the same text and the decoded previews).
 
 - **The guide's shapes and corrections** (S6, read from the reversible C and the tables): the
   level records at `0x3D10E` are **five** × 20 B (four levels + the `LONDON` epilogue at
@@ -502,16 +522,18 @@ and, claim by claim, in the guide `/opt/data/the-st-analysis/rick-dangerous/guid
 - #477 body (the campaign), the sitting records under `docs/handoffs/` (`the-st-431-after-agent-kit.md`,
   `the-st-477-after-s1-the-unpack.md`, `the-st-480-after-s2-reversible-c.md`,
   `the-st-483-after-s3-assets.md`, `the-st-488-after-s4-inputs.md`,
-  `the-st-478-after-s5-the-rebuild.md`, `the-st-496-after-s6-the-guide.md`), the successor briefs
-  (`the-st-480-rick-dangerous-s2.md`, `the-st-488-rick-dangerous-s4.md`,
-  `the-st-478-rick-dangerous-s5.md`, `the-st-496-rick-dangerous-s6.md`,
-  `the-st-498-rick-dangerous-s7.md`).
+  `the-st-478-after-s5-the-rebuild.md`, `the-st-496-after-s6-the-guide.md`,
+  `the-st-498-after-s7-campaign-screen.md`), the successor briefs
+  (`the-st-480-rick-dangerous-s2.md`, `the-st-483-rick-dangerous-s3.md`,
+  `the-st-488-rick-dangerous-s4.md`, `the-st-478-rick-dangerous-s5.md`,
+  `the-st-496-rick-dangerous-s6.md`, `the-st-498-rick-dangerous-s7.md`).
 - **The guide** (S6's product, outside `the-st`): `/opt/data/the-st-analysis/rick-dangerous/guide/`
-  (11 files, cited into the reversible C); its citation witness `work/guide-citations.py` and
+  (11 markdown files + its self-contained HTML edition `rick-dangerous-guide.html`, cited into the
+  reversible C); its citation witness `work/guide-citations.py` and
   summary `analysis/s6-guide-citations.txt`; the S6 witnesses `analysis/s6-verify.json`,
   `analysis/s6-session-lint.json`, `work/s4-injector/scripts/s6-pause.json` +
-  `results/s6-pause.json(.frames.csv)`.
-- `design/analysis-toolchain.md` §1.4 (address classes), §4.3 (session store), §5 (the reversible C),
+  `results/s6-pause.json` and `results/s6-pause.json.frames.csv`.
+- `design/analysis-toolchain.md` §4.3 (session store), §5 (the reversible C),
   §6 (assets and inputs), §7 (the kit and the process), §9 (checks), §10–§11 (what is open).
 - `design/disk-loader.md` (containers, BPB, root), `design/machine-debugging.md` §4 (the probe and
   its dumps), `design/host-layer.md` §9 (the content-addressed store).
