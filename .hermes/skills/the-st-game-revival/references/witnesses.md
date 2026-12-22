@@ -200,6 +200,24 @@ row table — plus what the pass found stale and corrected (the `disks/` path, t
 `0xFFFF` sentinel sentence in `process.md` §4.1, the `§1.4` pointer, `formats.md` §5.6→§5.7, the
 guide's 180→181 names, the §4.6 HTML section the profile copy held but the repo did not).
 
+
+## The S8 guide-for-humans witnesses (#505, 2026-12-22; docs-only above `f147dc4a`)
+
+Measurements: `/opt/data/the-st-analysis/rick-dangerous/analysis/s8-guide-citations.txt`,
+`s8-verify.json`; the guide outside `the-st` under `/opt/data/the-st-analysis/rick-dangerous/guide/`;
+stored in `the-st-software` commit `09086bc` (`revivals/rick-dangerous/guide/`, 99 files changed).
+
+| witness | reading |
+|---|---|
+| the one-page manual | `00-manual.md` (100 lines): story from the original manual (archive.org, `rick-dangerous-en-de-it`) and the reviews (MobyGames, Wikipedia, DOS Days), the game's briefing texts; controls per chapter 2 (no jump; the manual's jab = the flat shot); no screen's solution |
+| the guide's files | 17 markdown files, 2 379 lines; `img/` 65 files; `audio/` `title-tune.mp3` (59.3 s), `level-1-tune.mp3` (16.3 s), `sound-effects.mp3` (8.0 s), `rick_dangerous.sndh` (8 118 B); `rick-dangerous-guide.html` 2 601 391 B (sha256 `df2e97e6…`) |
+| citation checker (`work/guide-citations.py`) | **address tokens 201, name+address pairs 0, symbol mentions 282, unresolved 0** over the 17 markdown files |
+| the four `./verify` | `equal: true` — body 132, unpacked 1, rickdat 2, rickprg 1 |
+| the HTML edition | 16 sections, 58 images loaded, 3 audio players, 2 palette grids × 16 swatches; sidebar TOC 16 items × `h2` subs |
+| the audio clips | `ffprobe` durations 59.33 / 16.30 / 8.05 s, 44.1 kHz mono; the same three embed data URIs decode in the browser's decoder (WebAudio `decodeAudioData` → 59.33 / 16.30 / 8.05 s, `analysis/s8-audio-check.json`) |
+| the entrance-screen left exit | `t-left-exit5.json` → `analysis/s8-left-exit.json`: holding left from the start, x 8 → 4 and stops (a wall), `current_level` 0 — the screen-0 left-edge *end of the level* entry cannot be walked into; the guide says so (ch. 3, ch. 15) |
+| what is not verified | the `<audio>` element's own loading — in the headless browser it stays `readyState 0` / `networkState 2` for `data:`, `blob:` and `http:` alike (the clips themselves decode; `play()` is also refused without a user gesture) |
+
 ## What a landing must prove
 
 - **Docs-only (no source change)**: `git diff --stat <base> HEAD -- src/TheST.Machine` empty and

@@ -1,11 +1,13 @@
 # the-st — #494 after: Xenon II disk 2 — the STX field across the index, placed around the track
 
 **Repo**: branch `494-xenon2-disk2`, worktree `/opt/data/the-st-wt/494-xenon2-disk2`; code commit
-`472566a6` on `origin/main` `4ed78f59`. The gate ran on `2472dd7b` (on `7ba0288c`); the tip was
-rebased onto the docs-only inbound (#496, #498) and its message reworded for one count corrected
-here — the compiled sources are byte-identical to the graded tree (`git ls-tree -r <sha> -- src
-tools tests '*.sln' | sha256sum` = `cc747da3a161750e6572d32916b2d22458a8689ae32674e3b809d99adfef2fa7`
-on `2472dd7b` and on `472566a6`). `git status --short` empty; `date -u` = 2026-12-22T00:55Z.
+`472566a6` (fix) + `b8b8232a` (record and brief), **merged as `fca2a532` on `main` 2026-12-22** on
+the owner's word ("merge"), over `origin/main` `4ed78f59` (PR #502). The gate ran on `2472dd7b`
+(on `7ba0288c`); the tip had been rebased onto the docs-only inbound (#496, #498) and its message
+reworded for one count corrected here — the compiled sources are byte-identical to the graded tree
+and to the merged tree (`git ls-tree -r <sha> -- src tools tests '*.sln' | sha256sum` =
+`cc747da3a161750e6572d32916b2d22458a8689ae32674e3b809d99adfef2fa7` on `2472dd7b`, `472566a6` and
+`fca2a532`). `date -u` = 2026-12-22T05:48Z.
 **Ticket**: #494 (bug), owner's round-3 sitting (#412). Owner's sentence, verbatim: *"Xenon II runs
 well until it asks for disk 2, then seems to be stuck in a loop between sector 0 and 5 of track 0
 of disk 2"*.
@@ -121,13 +123,28 @@ Megablast title with starfield), `picture-3000.ppm` the prompt screen ("INSERT O
   `Chips/DiskFormat.cs` and `Chips/DiskMedia.cs`; the boot path loads no image and the folds above
   are the proof — moved: nothing.
 
-**The one red row is G8, and it is the host reading quoted above** (parent alone over budget on a
-quiet box, deltas inside slack, pops identical, fold constants matched). Per `the-st-handoffs` the
-merge waits on the owner's read of that row; the branch is pushed and the PR open with this table.
+- **Merged-tree proof** (`fca2a532`, fresh worktree): sources hash `cc747da3…` (identical to the
+  graded tree); the quick readings re-taken identical: `check-probe 42`, `check-trace-diff 18`,
+  `check-fdc 80`, `check-phases 14`, `check-bus 24`, `check-reset 25`, `check-host-reset 23`,
+  `check-stx 67`, `check-loader 120`, `check-cadence 46`, `check-disk-mediach 8`, `check-drive 96`;
+  the witness replay re-taken on the merged tree gives
+  the same `pc=007f7e`, 37 975 393 instructions, digest `82EB132877247005` through 3 168 and
+  `435726923B6DF50E` at 3 169 (`pc=007404`), fdc `$13` → `$80` → `$d0`; `boot --frames 1400`
+  reads digest `90dd15a9…` / stream `d9c67e7d…`, desktop 1 121, 68 221.3 pops a frame — the
+  blessed pair. After this merge `main` moved on (`24bbbf44` Merge #493 — the FDC's DRQ level on a
+  cancel; `324011ca` the #501 brief): re-taken on `324011ca`, the same witness replay (`pc=007f7e`,
+  37 975 393 instructions, `435726923B6DF50E` at 3 169, fdc `$13`/`$80`/`$d0`), the same fold
+  (`90dd15a9… / d9c67e7d…`, desktop 1 121, 68 221.3 pops) and the quick readings identical except
+  `check-fdc 83` (its three new rows).
+
+**The one red row was G8, and it is the host reading quoted above** (parent alone over budget on a
+quiet box, deltas inside slack, pops identical, fold constants matched). It was named in PR #502
+and on the ticket; the owner said "merge" (2026-12-22) and the PR merged as `fca2a532`.
 
 ## 6. Closing state and next
 
-- #494: code and docs on branch `494-xenon2-disk2`, PR open; the ticket closes on merge.
+- #494: merged as `fca2a532` on `main` (2026-12-22), PR #502; ticket closed the same day with the
+  merged-tree proof in its closing comment.
 - Next tickets: **#493** (Gods disk 1 hangs on LOADING GAME) and **#492** (braindamage after the 3D
   part) — the round-3 siblings' briefs are already on `main` (`the-st-493-gods-loading-again.md`,
   `the-st-492-braindamage-after-3d.md`); a sibling session was already running #493's boot during

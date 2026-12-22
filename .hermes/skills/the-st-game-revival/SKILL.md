@@ -70,7 +70,11 @@ and brief, and writes down what it measured.
   returns (the next free number is not `last+1` when siblings file in parallel), then write its
   brief with that number. The campaign's last sitting files no successor: it closes the campaign
   ticket with the graded table and recites the follow-on tickets that own the residue. Mechanics:
-  `the-st-handoffs` → "Landing: the gate, the blessing, the merge".
+  `the-st-handoffs` → "Landing: the gate, the blessing, the merge". A PR body goes through a file
+  too (`--body-file`), never a double-quoted `--body` with backticks — the shell substitutes them;
+  a body mangled that way is repaired with `gh api --method PATCH
+  repos/<owner>/<repo>/pulls/<n> --input <json>` (`gh pr edit` asks for `read:org`, which the token
+  taken from the clone's remote URL does not carry).
 - **The load base is a RAM reading, not a constant.** Settle it from the dump (`file offset delta
   = base`), not from the phase map's first DMA destination: a base off by `$400` decompiles
   plausibly and moves every absolute address (`RICK.DAT`: true base `0x0157D4`; #431's `0x015BD4`
@@ -107,6 +111,18 @@ and brief, and writes down what it measured.
   (`0x03AE68`/`0x03AEA2`/`0x03AEBE`/`0xE00DC0`) resolve in the ledger JSONs not in
   `statements.c`, and a blob's exclusive end or an out-of-image header value is a value, written
   `…h`, never `0x…`.
+- **The guide is written for a human reader, not for the author** (the owner's six rules,
+  2026-12-22, ticket #505 — `references/guide-writing.md`): outside the memory map, no addresses
+  (name the routines and variables the analysis devised); a vocabulary for someone who never saw
+  an Atari ST, every machine mechanism introduced before it is used; explain instead of
+  compressing; the sound as artefacts as well as the images; the reversible C quoted verbatim in
+  fenced sections for the critical algorithms; and — because every map, trap and enemy was
+  reversed — the player's part (the game, how to play, a **walkthrough** generated from the sub-
+  screen/exit/spawn records) before the technical part. It opens with a **one-page manual**
+  (`00-manual.md`): the story from the original manual and the reviews, the goal, the controls to
+  start and during play, how to make progress without spoiling — `references/guide-writing.md`
+  "The one-page manual". The rewritten guide is 17 markdown files, 2 379 lines, `img/` + `audio/`
+  + the rebuilt HTML edition.
 - **Writing the sitting's documents is file-tool work, not shell work.** The guide, the record,
   the briefs and the design/skill edits go through `write_file`/`patch` (tracked, no approval
   wait); a multi-line `python3 - <<'EOF' … EOF` edit script in a terminal command can be flagged
@@ -162,17 +178,21 @@ and brief, and writes down what it measured.
     (`probe --rom roms/emutos-1.4/etos256uk.img --floppy <rebuilt> --frames 1400`: pc `e13ca2`,
     12 410 921 instructions; `boot --floppy <rebuilt> --frames 1300`: the machine counters
     identical, `frames_to_desktop=never` — the cracktro waits for a key, S4).
-13. **the guide** — the mechanics document outside `the-st`
-    (`/opt/data/the-st-analysis/rick-dangerous/guide/`, 11 markdown files, S6 #496; plus its
-    self-contained HTML edition `rick-dangerous-guide.html`, the two together the guide's 12
-    files), cited into the reversible C: each claim a function/declaration/data-vocabulary name +
-    address or a bare address, marked *(static)* or *(measured)*; re-checked by the scratch checker
-    `work/guide-citations.py` (**0 unresolved** over its own counts: address tokens 1 659,
-    name+address pairs 517, symbol mentions 83, over the 11 markdown files — not the HTML); the
-    guide's citation rule is in its `README.md`, its reading in `design/game-revival.md` §4.7, its
-    shape in `formats.md` §5.7, its witness in `witnesses.md` (`process.md` §4.5) and its HTML
-    edition is built per `process.md` §4.6 (`guide/rick-dangerous-guide.html`, asset previews
-    decoded from the body image and embedded).
+13. **the guide** — the book outside `the-st`
+    (`/opt/data/the-st-analysis/rick-dangerous/guide/`: `README.md` + `00-manual.md` (the one-page
+    manual for the player) + 15 chapters = 17 markdown files, 2 379 lines, `img/` (65 files),
+    `audio/` (3 clips + the SNDH) and the self-contained HTML edition `rick-dangerous-guide.html`).
+    **Part I — Playing** (01 the game, 02 how to play,
+    03 the walkthrough generated from the sub-screen/exit/spawn records), **Part II — Inside the
+    machine** (04 the disk and the machine, 05 the memory map — the one chapter of addresses — 06
+    boot and screens, 07 graphics, 08 the levels, 09 the cast, 10 the player, 11 score/lives/high
+    scores, 12 input, 13 sound with the audio players, 14 copy protection, 15 open questions).
+    Rules in `references/guide-writing.md`; the extracts come verbatim from `statements.c`; the
+    checker `work/guide-citations.py` prints its own counts (**address tokens 201, name+address
+    pairs 0, symbol mentions 282, unresolved 0** over the 17 markdown files); the reading is
+    `design/game-revival.md` §4.7 and §4.8, the witness `witnesses.md`, the HTML edition
+    `process.md` §4.6 (images, audio and the SNDH embedded as data URIs; palette swatches; sidebar
+    TOC built from the `h2`s).
 
 ## Traps index (all measured; the mechanism is in the reference)
 
@@ -212,6 +232,9 @@ and brief, and writes down what it measured.
 | a `.st` carries no geometry | `StWriter.Encode` validates the length against `DiskImageLoader.LookupSize` (the reader's own table); 368 639 bytes is refused by name — never "pad" a logical image into a container | `formats.md` §6 |
 | `boot --floppy` on the title exits 2 | the image never reaches the desktop: the cracktro's `Crawcin` waits at pc `e13ca2` (S4), so the boot rows read `frames_to_desktop=never` and the exit is 2 on the original too — the identical reading is the witness | `process.md` §4.4 |
 | building the guide's HTML edition | a wrapped markdown line starting with `#<digits>` becomes an H1 (splits the paragraph, duplicates a chapter id — grep `^#[0-9]`); palette channels scale `n * 0x22` to match the S3 round-trip; `loading="lazy"` on base64 data-URI images reads as broken in headless checks; serve the file on localhost rather than `file://` for browser verification | `process.md` §4.6 |
+| a sub-list under a numbered item collapses | Python-Markdown (`sane_lists`) needs **4 spaces** for the sub-list of a `2.` item; 3 spaces turns every bullet into one paragraph (`- while … - once …`), which reads as broken prose in the HTML — fix the markdown, not the CSS | `guide-writing.md` |
+| audio in the guide's HTML edition | `preload="none"` leaves the player at `0:00 / 0:00` (duration unknown) — use `preload="metadata"`; a headless browser's `<audio>` element does not load at all (`readyState 0` / `networkState 2` for `data:`, `blob:` and `http:` alike, MP3 or Ogg), while WebAudio `decodeAudioData` on the same bytes works — verify a clip by `ffprobe` + the browser's decoder, never by a headless `<audio>` probe | `guide-writing.md` |
+| an injection run that never reaches play | the game needs every press of the known-good script's prefix — the working script pressed fire three times (before the briefing, to leave it, to start play); a script missing the middle press leaves the level unstarted and reads exactly like "the game ignores the stick" — diff the event list against a working script before changing any timing | `process.md` §4.3 |
 
 ## References
 
@@ -231,6 +254,9 @@ and brief, and writes down what it measured.
   landed in S5.
 - `references/witnesses.md` — the readings a sitting must reproduce, the bar commands, the S6
   guide/citation rows, and what a docs-only landing must prove.
+- `references/guide-writing.md` — the owner's six rules for a guide written for a human reader,
+  the book's shape, how the walkthrough / the excerpts / the audio / the HTML edition are made,
+  the pitfalls measured on the rewrite and the closing checklist.
 - `design/game-revival.md` (the repository-side pipeline and campaign map),
   `design/analysis-toolchain.md` §5–§7, and the skills `the-st-disk-analysis`,
   `the-st-analysis-toolchain`, `the-st-machine-debugging`, `the-st-handoffs`.
