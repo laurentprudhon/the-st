@@ -118,8 +118,11 @@ and brief, and writes down what it measured.
   compressing; the sound as artefacts as well as the images; the reversible C quoted verbatim in
   fenced sections for the critical algorithms; and — because every map, trap and enemy was
   reversed — the player's part (the game, how to play, a **walkthrough** generated from the sub-
-  screen/exit/spawn records) before the technical part. The rewritten guide is 16 markdown files,
-  2 275 lines, `img/` + `audio/` + the rebuilt HTML edition.
+  screen/exit/spawn records) before the technical part. It opens with a **one-page manual**
+  (`00-manual.md`): the story from the original manual and the reviews, the goal, the controls to
+  start and during play, how to make progress without spoiling — `references/guide-writing.md`
+  "The one-page manual". The rewritten guide is 17 markdown files, 2 379 lines, `img/` + `audio/`
+  + the rebuilt HTML edition.
 - **Writing the sitting's documents is file-tool work, not shell work.** The guide, the record,
   the briefs and the design/skill edits go through `write_file`/`patch` (tracked, no approval
   wait); a multi-line `python3 - <<'EOF' … EOF` edit script in a terminal command can be flagged
@@ -176,16 +179,17 @@ and brief, and writes down what it measured.
     12 410 921 instructions; `boot --floppy <rebuilt> --frames 1300`: the machine counters
     identical, `frames_to_desktop=never` — the cracktro waits for a key, S4).
 13. **the guide** — the book outside `the-st`
-    (`/opt/data/the-st-analysis/rick-dangerous/guide/`: `README.md` + 15 chapters = 16 markdown
-    files, 2 275 lines, `img/` (65 files), `audio/` (3 clips + the SNDH) and the self-contained
-    HTML edition `rick-dangerous-guide.html`). **Part I — Playing** (01 the game, 02 how to play,
+    (`/opt/data/the-st-analysis/rick-dangerous/guide/`: `README.md` + `00-manual.md` (the one-page
+    manual for the player) + 15 chapters = 17 markdown files, 2 379 lines, `img/` (65 files),
+    `audio/` (3 clips + the SNDH) and the self-contained HTML edition `rick-dangerous-guide.html`).
+    **Part I — Playing** (01 the game, 02 how to play,
     03 the walkthrough generated from the sub-screen/exit/spawn records), **Part II — Inside the
     machine** (04 the disk and the machine, 05 the memory map — the one chapter of addresses — 06
     boot and screens, 07 graphics, 08 the levels, 09 the cast, 10 the player, 11 score/lives/high
     scores, 12 input, 13 sound with the audio players, 14 copy protection, 15 open questions).
     Rules in `references/guide-writing.md`; the extracts come verbatim from `statements.c`; the
     checker `work/guide-citations.py` prints its own counts (**address tokens 201, name+address
-    pairs 0, symbol mentions 282, unresolved 0** over the 16 markdown files); the reading is
+    pairs 0, symbol mentions 282, unresolved 0** over the 17 markdown files); the reading is
     `design/game-revival.md` §4.7 and §4.8, the witness `witnesses.md`, the HTML edition
     `process.md` §4.6 (images, audio and the SNDH embedded as data URIs; palette swatches; sidebar
     TOC built from the `h2`s).
