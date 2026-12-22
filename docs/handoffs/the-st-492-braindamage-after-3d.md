@@ -1,21 +1,22 @@
-# #492 — braindamage after the 3D part: the half-displayed flag, the broken screens, the late 3D part
+# #492 — braindamage after the 3D part: the late 3D section's raster routine (brief, second sitting)
 
-> **Brief written 2026-12-21 on `origin/main` `c068f707`** (owner's sitting round 3, ticket #412;
-> siblings #493 Gods disk 1 and #494 Xenon II disk 2). The owner's sentence, verbatim:
-> *"on the braindamage demo, several sections of the demo don't work properly after the 3D part :
-> the white and blue floating flag is half displayed for example, some screens are completely
-> broken, a late 3D part is not displaying properyl. I think you would compare screens of an hatari
+> **Rewritten 2026-12-22, after the second sitting**, on `origin/main` `a3d5cb4e` (the
+> ball-section landing merged; record `docs/handoffs/the-st-492-after-the-late-3d.md`).
+> The owner's sentence (sitting round 3, verbatim): *"on the braindamage demo, several
+> sections of the demo don't work properly after the 3D part : the white and blue
+> floating flag is half displayed for example, some screens are completely broken, a late
+> 3D part is not displaying properly. I think you would compare screens of an hatari
 > execution with this machine execution after the last point you compared until now"*
 >
 > **Load `the-st-machine-debugging` first** — and its `references/braindamage-map.md`,
-> `references/tools.md`, `references/process.md`: the demo map, the anchors, the probe's flags and
-> the traps are there and are not repeated here. `the-st-handoffs` governs the landing.
+> `references/tools.md`, `references/process.md`. `the-st-handoffs` governs the landing.
 >
-> **Rewritten 2026-12-22 after the first slice landed** (fix `2188e418`, record
-> `docs/handoffs/the-st-492-after-the-frame-base.md`): the ball section 8488–8987 was a machine
-> defect — the video base was read at every line start instead of being sampled at the frame's
-> reload — fixed and witnessed (§3 suspect 5 is the one that was it). The brief below is the
-> program for what is left: the later sections' screens at an anchored VBL compare.
+> Landed so far: the ball section 8488–8987 (fix `2188e418`: the video base is sampled at
+> the frame reload, not per line; `check-beam` witness 12; folds unmoved) and the
+> anchored-VBL comparison of the later sections (record
+> `the-st-492-after-the-late-3d.md`: the anchor mapping, the section table, the late
+> section's raster routine, the reverted counter-store experiment). The program below is
+> what is left.
 
 ## 0. Setup — the one thing first
 
@@ -39,157 +40,168 @@ for c in check-probe check-trace-diff check-fdc check-phases check-bus check-res
 done
 ```
 
-Expected readings (re-taken on `c068f707`, 2026-12-21):
+Expected readings (re-taken on `a3d5cb4e`, 2026-12-22):
 
 ```
 check-probe        42 ok
 check-trace-diff   18 ok
-check-fdc          80 ok
+check-fdc          83 ok
 check-phases       14 ok
 check-bus          24 ok
 check-reset        25 ok
 check-host-reset   23 ok
 ```
 
-`check-probe` ~25 s; the others are seconds. A count that is off is a stale harness binary — rebuild
-`tools/validation-harness/validation-harness.csproj`, not the model.
+(`check-fdc` was 80 at `c068f707`; `a82ad7e1` (#493) added 3 rows. `check-probe` ~25 s;
+the others are seconds; a count that is off is a stale harness binary — rebuild
+`tools/validation-harness/validation-harness.csproj`, not the model.)
 
-## 1. What the tree hands you (measured on `c068f707`)
+## 1. What the tree hands you (measured on `a3d5cb4e`)
 
-| fact | value |
-|---|---|
-| last compared point | frames **7 730–7 734**, the timer-B heavy-path anchor `$21634` (call-ring hit 5; `--call-from 7600` numbers hits as the oracle does). The last oracle compare was that bracket's instruction stream: first difference 1 189 instructions to the VBL against Hatari's 1 236 (#467) |
-| the 3D part | begins at frame **7 729** (post-#467); the timer-B job's `$21718` sprite loop is 2 248 ticks (562 clocks) an iteration |
-| the demo past the 3D part | a 12 000-frame replay passes the old crash and reaches "ORDER UTOPOS" (frame 9 808) and the fire fractal (10 557) (#452 record) |
-| the probe at 8 500 frames | `analysis-cli probe --floppy /opt/data/the-st/store/9079582d5988370c.msa --insert-at 2300:/opt/data/the-st/store/e5afa1ae565c150c.msa --frames 8500 --frames-csv --no-digest --picture-at 7735,7900,8200,8500`: `ok`, `pc=02636e`, 122 806 403 instructions, `machineTime=5 448 704 000`; the four 1024×758 pictures are non-black (598 760 / 597 268 / 635 040 / 626 300 non-black pixels) — the demo runs on, nothing halts |
-| the instruments | in the tree (#472): `analysis-cli probe`, `analysis-cli trace-diff`, `scripts/hatari-oracle.py`, harness `boot`, `ReplayProbe` |
-| the constraint | the title and the image are untouched; analysis/instrumentation first; a `src/TheST.Machine` fix moves the folds and needs the owner's blessing |
-| landed first slice (2026-12-22, `2188e418`) | the video base (`$FF8201/03/0D`) is sampled at the frame's reload and while the beam is in the vertical blank, not at every line start (`_frameVaBase` in `SystemControlUnit.Raster.cs`); `check-beam` witness 12; the ball section's frame 8500 now shows the complete ball, matching Hatari at an anchor whose RAM agrees to 18 stack bytes; folds unmoved (colour `90dd15a9`/`d9c67e7d`, mono `f51dbedf`/`fd8dcfd0`) |
-| how to compare a screen with Hatari (the method that works) | do not label a Hatari screenshot by a `$0c3062` hit number: that ladder's counter drifts from the frame. Arm the `$0c3062` one-shot from a timer-B hit's `:file` (`b pc=$253e6 :H :once :file c.txt`, `c.txt`: `b pc=$0c3062 :once :trace :file shot.txt`) and compare the-st's RAM + committed picture at the VBL after that hit. Note `picture-F.ppm`'s 3-bit cube clips the STE palette's bit 3: the same colour reads brighter than in Hatari's BMP |
-| still to look at (2026-12-22) | frames ~11100–11700 (wireframe terrain), ~12200–13500 (ribbon), 16000–16500 (yellow insect), 18000 (cube) and **18500–20000** are not compared at an anchor. 18500–20000 shows a torn grey block with black gaps and stray lines in the-st while Hatari at `h12776` (approximate: the non-screen RAM matches many hits, so the frame is not pinned) shows a clean grey wipe. The "AMEN." end screen starts ~20500; the replay to 32000 frames ends `pc=029db2`, no halt |
+**The anchor.** The demo anchor is the `$0c3062` VBL-handler hit, **never** Hatari's
+frame/VBL number: `e VBL` at hit 12 784 read **19 019** (Hatari had 6 235 VBLs before
+the demo's handler first ran; the-st's `$0c3062` ring first fires at frame 6 217).
+the-st frame = hit + 6 216, verified at hit 2 284 ↔ frame 8 500 by RAM. The replay to
+21 000 (`digests`): `pc=029db2`, 286 230 268 instructions, `machineTime=13 461 504 000`,
+14 784 `$0c3062` hits = one per field from frame 6 217 to 21 000. Hatari ladder:
+`scripts/hatari-oracle.py`'s disk dance with `b pc=$0c3062 :N :once :trace :file cmds`
+(screenshot + optional `savebin … $0 $100000`), realtime (~7 min to hit 14 284).
 
-## 2. The measurement — the frames after 7 734, screen by screen
+**The anchored comparison (section table, pictures in `/opt/data/cache/scratch-492/`):**
 
-The string is one thing to reproduce: the replay `--floppy A --insert-at 2300:B` (A =
-`store/9079582d5988370c.msa`, B = `store/e5afa1ae565c150c.msa`) from frame 7 734 to the end of the
-demo, with the per-frame picture digest and a set of screens saved:
+| the-st frame | Hatari hit | verdict |
+|---|---|---|
+| 11 100 / 11 400 / 11 700 | 4 884 / 5 184 / 5 484 | terrain: shape and colour differ |
+| 12 100 | 5 884 | "Call Necronomicon" — **match** |
+| 12 400 / 12 800 / 13 200 | 6 184 / 6 584 / 6 984 | cloth flag: wave phase and palette differ |
+| 13 600 / 14 000 / 14 500 | 7 384 / 7 784 / 8 284 | same shape, palette differs (14 500 same) |
+| 15 000 / 15 500 | 8 784 / 9 284 | section timeline differs (matrix text vs outlines / icosahedron) |
+| 16 000 / 16 500 / 17 000 | 9 784 / 10 284 / 10 784 | same shape; 17 000 **matches** |
+| 17 500 | 11 284 | section timeline differs ("Lancelot Owl" vs "GRAPHICS") |
+| 18 000 | 11 784 | cube: same shape |
+| 18 200–20 000 | 11 984–13 784 | **the late 3D corridor: wrong picture (fragments + grey band)** |
+| 20 500 | 14 284 | "AMEN." — **match** |
 
-```sh
-A=tools/analysis-cli/bin/Release/net11.0/analysis-cli
-O=/opt/data/cache/scratch-492/replay; mkdir -p $O
-$A probe --floppy /opt/data/the-st/store/9079582d5988370c.msa \
-   --insert-at 2300:/opt/data/the-st/store/e5afa1ae565c150c.msa \
-   --frames 11000 --dir $O --frames-csv \
-   --picture-at 7734,7735,7800,8000,8400,9000,9600,10000,10500,11000
-$A trace-diff --frames-csv $O/frames.csv      # lag/repeat scan: a digest equal to the row four frames earlier
-```
+Colour-only differences are not evidence: the PPM's 3-bit cube clips bit 3, and Hatari
+`screenshot` cannot show a per-scanline palette at all (its BMP at hit 12 784 holds
+greys absent from the `$2F760` ramp both machines share in RAM) — compare geometry.
 
-Search the `frames.csv` rows from 7 735 on (− `sha16` is only there without `--no-digest`, so drop
-`--no-digest` for this run): which frames repeat an earlier digest, which hold one picture for
-several frames, and where the first **wrong** screen sits. Quote the frames, the digests and
-`pixelDiff` in the record — a "half-displayed flag" is a picture question, and the first frame
-that differs from Hatari's screen at the same anchor is the measurement this ticket exists for.
+**The late 3D section (18 167–20 025), measured:**
+- At frame 19 000 vs Hatari hit 12 784: non-screen RAM **0** bytes differing (the
+  section's RAM is static across Hatari fields 12 760–12 788 — RAM pins nothing here;
+  the hit is the anchor). Guest state agrees ⇒ presentation side (suspect 1).
+- Low-res, `$FF820F = $30` ⇒ 256-byte line stride. Base alternates `$090000`/`$080000`
+  per field at line ~309 (`eori.w #1,($25858)` + `move.w (a1),$FF8200` at
+  `$255CA`/`$255CE`), drawing into the flipped bank.
+- Per field: wait `$FF8207 == $75` at `$20B02`; 82 per-scanline palette blocks
+  `$20B4E…$25596` (ramp at `$2F6C0 + $A0 = $2F760`, one block per HBL — Hatari
+  `HBL 181/182…` at `LineCycles 76`); **23 `subq.b #1,($FF8207)` inside the display**
+  (display lines ~108–130, one per line; opcode `5311` in the trace); an XOR blit
+  (`$25598`: src bank+6 → dst bank+`$106`, X 20, Y 117, X inc 8, Y inc `$68`, HOP 2,
+  LOP 6, BUSY|HOG); the span renderer (`$25A40`/`$26B00`/`$26E00`) and the fill lists
+  (`$20300…$209FE`).
+- Counter READ agrees: Hatari exits the `$FF8207 == $75` wait at `HBL 179`,
+  `LineCycles 408`, `$FF8205/07/09 = $09/$75/$00` (`$097500`); the-st trace exits at
+  field line 180.8 (display line 117.8).
+- Counter STORE differs: `WriteVideoCounter` re-anchors the line at once
+  (`_vaLineStart = written − 2·words`) and the next line's
+  `_vaLineStart = _frameVaBase + _fieldVaOffset` drops it. Hatari
+  (`Video_ScreenCounter_WriteByte`) delays a store made inside the display (or right
+  border) to the end of the line (`VideoCounterDelayedOffset` applied at
+  `Video_CopyScreenLineColor`'s close), keeps the shift across lines (counter reloaded
+  from the base only at the frame, HBL 310), and a read answers the delayed value
+  (`Video_ScreenCounter_ReadByte`).
+- A reverted experiment (deferred store + persistence + delayed read) kept
+  `check-counters` 14, `check-beam` 36, `check-picture` 23, `check-io-widths` 75 ok and
+  moved the frame-19 000 picture from a uniform grey band to the per-line ramp gradient
+  — but the corridor polygons still were not in the displayed bank: at the frame-19 000
+  boundary the displayed bank `$090008` held sparse fragments while `$080008` held the
+  drawn corridor (the renderer finishes at line ~105; the probe boundary is field line
+  ~96, so a boundary dump sees the drawing mid-flight).
 
-Then compare with Hatari at the same anchors (`scripts/hatari-oracle.py`, the ladder + swap-poll
-flags; the oracle is realtime, ~185 s to hit 5, and `--fast-forward` loops the AMEN starfield —
-never use it). **The anchor mapping is the method**: the probe's `--call-from 7600` and the oracle's
-ladder both number the timer-B heavy-path hits, so a hit number is a frame-and-instruction anchor
-that does not age when the tree moves.
+## 2. The asks, in order
 
-**Ruled out already (do not re-derive)**: the #452 crash at 9 456 / the parked halt at `$31A` (gone);
-the #467 answer rule up to hit 5 (the stream agrees there); audio (#450/#451).
+**A. The STE video-counter store rule (machine).** In `SystemControlUnit.Raster.cs`: a
+store to `$FF8205/07/09` before the line's fetch window opens (or on a blanking line)
+moves the counter at once and persists; inside the display (or the right border) it is
+delayed to the line close, applied to the next line's start, persists across lines until
+the frame reload (reset `_fieldVaOffset` on wrap), and `VideoAddressAt` answers the
+delayed value. Witnesses: `check-counters` `TheCounterWrites` bench — add a row that
+stores mid-window, asserts the current line's counter is unchanged, the next line's
+start is shifted, the shift persists on the following line, and the read answers the
+delayed value; the existing pre-window row (`writeAt = lineStart3 + 100`, before the
+first word at cycle 44) and the `IoPollChecks` video-beam row (stores after the window,
+read-back `$00/$76`) must stay green. Then re-run the anchored compare at 18 400–20 000.
 
-## 3. Suspects, in the order to test them, with the observation that decides each
+**B. Why the drawn bank is not the displayed bank (machine or timing).** After A (or
+independently): a `ReplayProbe` harness printing at the frame boundary
+`HeldAt($FF8201/03/0D/0F)`, `VideoBase`, `VideoAddressAt`, and a descriptor of both
+64 KB banks (`$080000`, `$090000` at stride 256, 16-colour palette `$20026`); compare
+with Hatari `m w 0xff8205-0xff8209` at the same hit. Decide whether the fills target the
+flipped bank (`[0x25858]` high word), whether the flip is a field early/late, or whether
+the drawing loses the beam race.
 
-1. **Wrong picture with the right state, or wrong state?** At the first visibly broken frame,
-   compare the guest's 1 MiB RAM with Hatari's at the same anchor: probe `--ram-at F` (or `--ram-hit H`),
-   Hatari's per-hit RAM dump, then `--ram-a ... --ram-b ...` in `trace-diff` (address classes keep
-   stack residue out). Identical RAM with a broken picture ⇒ the **painting** (Shifter/tube/palette,
-   the #403–#408 path) — then compare `$FF8260`, the video base and the palette writes at that frame.
-   A RAM difference ⇒ the **guest's state**; the differing address names the buffer (screens at
-   `$070000`/`$078000`, the work-buffer ring `$247AE` (stride `$177C`), the display list `$22030`,
-   the vertex table `$2206C`, the sine table `$24E56`, the stack at `$FEA00`–`$FFFxx`).
-2. **The guest's first divergent anchor after hit 5**: walk the `$21634` hits past 5 and compare the
-   instruction stream (`--trace` bracket) and the RAM dumps with the oracle. A divergence at the
-   heavy path's entry is timer-B / VBL ordering (raster line/cycle the job enters at, whether the
-   VBL lands inside the job — the job sets SR `$2300` at `$21636`, so interrupts fire inside it).
-   A divergence inside `$214D8`/`$220EA` (matrix/vertex arithmetic) or in a display-list pass
-   (`$22930`) is the demo's own arithmetic — find the instruction whose result differs.
-3. **The frame job's timing**: #467 moved the loop from 568 to 562 clocks a iteration, so the job
-   now finishes ≈6 × 75 = 450 clocks earlier inside its window; the demo is re-entrant by design
-   and shares interpreter, stack and the DL globals (`$D0`, `$229A8`). Observation: `--trace 7728:7736`
-   (PC stream around the VBL), the per-field instruction counts (probe `frames.csv` column 2) and
-   the `$213D0` spin counts against Hatari's timeline JSON; the light timer-B handler writes 4
-   palette words a frame from `(usp)` — check the palette at the split lines.
-4. **The blitter path**: a half-displayed flag is what a burst whose BUSY/HOG completion the guest
-   reads too early looks like (the HOG clear of 3 000 words at `$2168E` is 48 080 ticks; the sprite
-   blits at `$21718` are HOG/HOP=2/LOP=3). `check-blitter` is green on the tree — a machine answer
-   difference here is its own ticket with a unit row (red on `c068f707` first).
-5. **A resolution switch or a video-base write mid-frame** — *LANDED (`2188e418`)*: it was this
-   one, in the ball section 8488–8987 (`$24ED4 move.l d0,$FF8200` at line ~105; the video base
-   is sampled at the frame's reload, not per line). The same class in the later sections is the
-   first thing to check: a `$FF8201/03/0D` store inside the active display must be invisible
-   until the next frame, and `$FF8205/07/09` (the writable counter) is the mid-frame one.
-   Watchpoints on `$FF8201:FF8205` need a Debug probe (`--watch-from/--watch-to`, cycles.txt).
+**C. Terrain (11 100–11 700) and flag (12 400–13 200).** Same anchored compare; first
+compare RAM at the anchor (`--ram-at F` against Hatari's per-hit `savebin`) to split
+"wrong state" from "wrong picture"; then check whether these sections also read/write
+the video counter or split the palette per line (trace hunt for `8207`/`8240` writes in
+the section's code).
 
-## 4. Instruments
+**D. Section timeline (15 000–15 500, 17 500).** Find the demo's own section/frame
+counter in RAM and compare it at the same hit in both machines before calling it a
+machine defect.
 
-- `analysis-cli probe` — `--frames-csv`, `--picture-at F[,F...]` (1024×758 P6, the tube's committed
-  0RGB through the 3-bit cube), `--ram-at`, `--ram-hit`, `--peek F:ADDR:LEN`, `--trace F0:F1`,
-  `--call-lo/--call-hi/--call-max/--call-from/--ring`, `--fdc-log`, Debug-only cycle watch
-  (`--read-watch/--write-watch/--watch-from/--watch-to`). A Release probe of 8 500 frames is ~2 min 30 s.
-- `analysis-cli trace-diff` — `--st-trace/--hatari-log`, `--ram-a/--ram-b`, `--loop-pc`, `--spin-pc`,
-  `--field-anchor`, `--frames-csv`.
-- `scripts/hatari-oracle.py` — the ladder, swap poll, trace window, per-hit RAM dumps, `.bmp`
-  screenshot (only), timeline JSON, `--self-check` (what the gate runs).
-- harness `boot` — `--floppy`, `--insert-at`, `--frames`, `--trace`, `--peek`, `--keep-frames`,
-  `--frame-out`, `--screen-out`, `--vdi-log` — the fold authority, not a screen instrument (its
-  frame-out is the harness tick slab, not the probe's frame boundary).
-- **Does not exist yet**: screen-to-screen alignment of a Hatari `.bmp` with `picture-F.ppm` at a
-  guest anchor. A small comparator belongs in `/opt/data/the-st-analysis` or its own ticket, not in
-  `src/` — an instrument ticket is its own PR (`the-st-machine-debugging`: an instrument observes).
+**Ruled out already (do not re-derive)**: the #452 crash at 9 456 / parked halt at
+`$31A`; the #467 answer rule up to hit 5; audio (#450/#451); the ball section base
+reload (#492 slice 1).
 
-## 5. The row that would catch it
+## 3. The bar to reproduce
 
-- A `src/TheST.Machine` defect: the mechanism gets its unit row in the check that owns it
-  (`check-phases` 14 ok, `check-bus` 24 ok, `check-blitter`, `check-picture`, `check-beam`, ...):
-  red on `c068f707` before the fix, green after (`references/process.md` red-proof rule).
-- A demo-state (guest) divergence: the replay is the witness — the frame, the digest, the RAM
-  difference against Hatari quoted in the record; no check in the tree grades the demo's screens
-  today, and the record says so in one sentence.
+- Replay to 11 000 (`--frames-csv`, digests): `pc=002014`, 155 166 054 instructions,
+  `machineTime=7 051 264 000`, `$21634` ring 550 hits (frames 7 569–8 118).
+- Replay to 21 000: `pc=029db2`, 286 230 268 instructions, `machineTime=13 461 504 000`.
+- The anchored comparison table of §1 reproduced on the tree under test.
+- `scripts/cpu-shape-check.sh <parent>` and `scripts/validate.sh` PASS on the clean
+  committed tree; folds (`EXPECT_DIGEST`/`EXPECT_STREAM`, colour and mono) quoted
+  before any ask.
 
-## 6. What the fix costs in pair terms
+## 4. What the fix costs in pair terms
 
-A `src/TheST.Machine` fix moves the guest speed or its state ⇒ `run.digest`/`run.stream` move and
-need the owner's blessing (both tubes, the two wake chains, `scripts/cpu-shape-check.sh` constants);
-`boot --frames 1400` in Debug on the branch quotes the pair before the ask. A painting-only fix that
-restores pixels on the same state may leave the pair intact — measure, do not forecast. An
-instrument-only finding moves nothing and lands as its record.
+A `src/TheST.Machine` change moves the pair only if the boot's VBL hook samples the
+counter/base (`check-mfp-trace` `boot-mfp-wakes`, `check-scu-trace` `boot-scu-wakes`
+goldens may move with an interrupt-path change). Measure `boot --frames 1400` Debug on
+both tubes before the ask; a moved pair is the owner's blessing (`the-st-handoffs`).
 
-## 7. Traps
+## 5. Traps
 
-1. **Absolute frame numbers are this tree's**: the 3D part's start moved 9 376 → 7 729 with the bus
-   fixes; anchor everything on `$21634` hit numbers (the call ring) and quote both hit and frame.
-2. **`--no-digest` leaves `sha16` as `-`**: `trace-diff --frames-csv`'s lag scan needs the digests —
-   drop `--no-digest` when you want them (roughly halves the probe's speed).
-3. **Probe frame boundaries are not raster line 0**; `LineGeometryAt` can differ ±4 for the same clock.
-   Compare at guest anchors, not at frame indices alone.
-4. **`M68000.PC` is prefetch** (`a bra.s *` parked at `$31A` reads `$31E`); `_au` is the executing address.
-5. **A repeated digest is the pattern to record** — the #452 flicker witness was a lag-4 repeat over
-   frames 8 300–9 310; a "half-drawn" screen will look like a digest held or repeated.
-6. **Hatari is realtime only**: `--fast-forward` loops the starfield; screenshots `.bmp` only; the
-   control socket wants the `hatari-debug`/`hatari-option` prefixes; hex needs `0x`/`$`.
-7. **A Debug probe is ~6× slower** than Release (cycle watch is Debug-only) — never run a replay in Debug.
+1. **Anchor on the `$0c3062` hit, never Hatari's frame/VBL number** (`e VBL` at hit
+   12 784 read 19 019).
+2. **Hatari `screenshot` cannot show a per-scanline palette** (greys absent from the
+   `$2F760` ramp in its BMP at hit 12 784). Compare geometry; colours from the-st's tube
+   picture only, with the 3-bit-cube caveat.
+3. **A frame-boundary RAM dump catches the late renderer mid-draw** (finishes at ~line
+   105; boundary at field line ~96).
+4. **Absolute frame numbers are this tree's** — quote hit and frame (hit + 6 216).
+5. `--no-digest` leaves `sha16` as `-`: `trace-diff --frames-csv`'s lag scan needs the
+   digests.
+6. `--picture-at` frames beyond `--frames` are silently absent.
+7. **Hatari is realtime only**: `--fast-forward` loops the AMEN starfield; screenshots
+   `.bmp` only; the control socket wants `hatari-debug`/`hatari-option` prefixes; hex
+   needs `0x`/`$`; a `b pc=$P :H :trace :file f` on a per-field routine fires once per
+   field — gate it from a hit's `:file`.
+8. **A Debug probe is ~6× slower** than Release — never replay in Debug.
 
-## 8. Reading list
+## 6. Reading list
 
-- `the-st-machine-debugging` — SKILL.md and `references/braindamage-map.md` (demo map: disks, timer B,
-  vectors, heavy path, display list, work-buffer ring), `references/tools.md`, `references/process.md`.
-- #452 brief (closing state) `docs/handoffs/the-st-452-3d-flicker.md`; record
-  `docs/handoffs/the-st-452-after-the-clock.md`.
-- #467 brief/record `docs/handoffs/the-st-467-md-wire.md`, `docs/handoffs/the-st-467-after-md-wire.md`.
-- #472 brief/record `docs/handoffs/the-st-472-machine-debugging-workbench.md`,
-  `docs/handoffs/the-st-472-after-machine-debugging-workbench.md` (the instruments' contracts).
-- `design/system-control-unit.md` §3/§5 (the answer rule), `design/blitter.md` §5–§6 (the grant law),
-  `design/machine-debugging.md`, `design/emulator-limitations.md` (the register, before filing a new
-  limitation).
+- `docs/handoffs/the-st-492-after-the-late-3d.md` — this sitting's record: the anchored
+  table, the late section's mechanism, the counter-store experiment, the scratch
+  instruments.
+- `docs/handoffs/the-st-492-after-the-frame-base.md` — the ball-section record.
+- `the-st-machine-debugging` — SKILL.md, `references/braindamage-map.md` (demo map, the
+  #492 law), `references/tools.md`, `references/process.md`.
+- Hatari source: `/opt/data/the-st/hatari/src/video.c` —
+  `Video_ScreenCounter_WriteByte`/`ReadByte` (delayed offset),
+  `Video_RestartVideoCounter` (base reload at HBL 310).
+- `design/system-control-unit.md` §9 (the counter rule), `design/beam-raster.md` §8.2,
+  `design/blitter.md` §5–§6, `design/machine-debugging.md`,
+  `design/emulator-limitations.md`.
