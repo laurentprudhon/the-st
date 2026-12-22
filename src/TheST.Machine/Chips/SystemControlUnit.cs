@@ -1683,6 +1683,7 @@ public sealed partial class SystemControlUnit : Chip, IScuView, IMemoryView
         _extraStartTick = -1;
         _vaLineStart = 0;
         _fieldVaOffset = 0;
+        _frameVaBase = 0;
         _histHead = 0;
         Array.Clear(_histTicks);
         _soundAddress = 0;
