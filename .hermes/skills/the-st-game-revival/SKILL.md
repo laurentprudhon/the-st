@@ -61,6 +61,13 @@ and brief, and writes down what it measured.
   written only in the profile copy is a correction the repo never received), edit the repo copy,
   then copy it over the profile copy and confirm `diff -rq` clean — a sitting that edits one copy
   leaves the next session loading the other.
+- **Tooling tickets and the register are title-agnostic.** A missing-tool ticket asks for a
+  general instrument — a verb over any boot, any frames, any project, any guide — never a
+  Rick Dangerous shaped ask: no frame numbers, no one game's state bytes or record layouts, no
+  guide's counts in the ask. A register row says what instrument is missing and what it blocks
+  for any title; the proof — addresses, frames, counts — lives in `formats.md` and
+  `witnesses.md` (the worked example's ledger). The rules state the reusable process first and
+  point at the example second.
 - **A sitting lands in the same session.** Its docs commit goes on a branch off `origin/main`, a PR
   opens naming the ticket, the record is amended with the PR number (amend, then force-push the
   unmerged branch) before the merge, the merge commit's subject names the ticket (`Merge
