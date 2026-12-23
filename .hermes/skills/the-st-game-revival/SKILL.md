@@ -29,7 +29,8 @@ self-contained HTML edition (`guide/rick-dangerous-guide.html`, built per `proce
 Sitting 7 (S7, #498) closed the campaign with the screen — re-reading this skill, `design/game-revival.md`
 and the README row against what S1–S6 landed, correcting the stale rows in place and recording it
 (`docs/handoffs/the-st-498-after-s7-campaign-screen.md`). The campaign is closed; its residue is
-the five follow-on tickets — **#479** (`depack`), **#485/#486/#487** (the asset decoders) and
+the five follow-on tickets — **#479** (`depack`; landed and closed: `MedwayPack.Depack`,
+`analysis-cli depack`, `check-depack`), **#485/#486/#487** (the asset decoders) and
 **#490** (raw IKBD injection on a floppy boot). A sitting takes its slice, files the next ticket
 and brief, and writes down what it measured.
 
@@ -156,7 +157,9 @@ and brief, and writes down what it measured.
    a base.
 4. **unpack** — `analysis-cli probe --rom <rom> --floppy <image> --frames F --ram-at F --no-digest
    --dir <dir>`; search the 1 MiB dump; reverse the loader; re-implement the depacker; compare the
-   output text with RAM byte-for-byte; write the format down.
+   output text with RAM byte-for-byte; write the format down. A packed PRG the tree has a decoder
+   for is decoded in-tree: `analysis-cli depack <packed PRG> [--out <out.prg>]` (#479, the Medway
+   packer — the scratch script stays as the S1 measurement, not the route).
 5. **decompile** — `analysis-cli prg|disasm|cfg|decompile [--base <addr>]` → census (functions,
    instructions, tiers, codeBytes, unknownBytes and their reasons); for a flat body image pass
    `init/decompile --rom <block.bin> --base <addr> --symbols <seeds.sym>` (see `process.md` §4.1).
