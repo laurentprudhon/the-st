@@ -15,7 +15,7 @@ public static partial class Cli
     {
         if (arguments.Count < 2 || arguments[0].StartsWith("--", StringComparison.Ordinal))
         {
-            throw new ArgumentException("assets needs a kind and a file: assets screen|sprite|tile|sndh|rsc <file> [options]");
+            throw new ArgumentException("assets needs a kind and a file: assets screen|sprite|tile|sndh|rsc|map <file> [options]");
         }
 
         string kind = arguments[0];
@@ -28,7 +28,8 @@ public static partial class Cli
             "tile" => AssetTile(path, options),
             "sndh" => AssetSndh(path, options),
             "rsc" => AssetRsc(path, options),
-            _ => throw new ArgumentException($"unknown asset kind '{kind}'; expected screen, sprite, tile, sndh or rsc")
+            "map" => AssetMap(path, options),
+            _ => throw new ArgumentException($"unknown asset kind '{kind}'; expected screen, sprite, tile, sndh, rsc or map")
         };
     }
 
@@ -61,7 +62,9 @@ public static partial class Cli
         foreach (string name in options.Keys)
         {
             if (name is not ("width" or "height" or "planes" or "layout" or "count" or "offset" or "palette"
-                or "first-word" or "png" or "write" or "init" or "exit" or "play" or "title" or "composer" or "png-roundtrip"))
+                or "first-word" or "png" or "write" or "init" or "exit" or "play" or "title" or "composer" or "png-roundtrip"
+                or "tileset" or "tile-bytes" or "tile-width" or "tile-height" or "map" or "cols" or "rows"
+                or "cell" or "scale" or "index-mask" or "rows-out"))
             {
                 throw new ArgumentException($"unknown asset option '--{name}'");
             }
@@ -426,5 +429,283 @@ public static partial class Cli
         json.EndArray();
         json.EndObject();
         return json;
+    }
+
+    // =========================================================================================
+    // map (#518): a tileset and a cell grid rendered to a PNG and to text rows
+    // =========================================================================================
+
+    static JsonOut AssetMap(string path, Dictionary<string, string> options)
+    {
+        byte[] bytes = File.ReadAllBytes(path);
+        int tilesetOffset = IntOrHexOption(options, "tileset", 0, required: true);
+        int tileBytes = IntOption(options, "tile-bytes", 32);
+        int planes = IntOption(options, "planes", 4);
+        PlanarLayout layout = PlanarGeometry.ParseLayout(
+            options.TryGetValue("layout", out string? layoutText) ? layoutText : "word-interleaved");
+        int mapOffset = IntOrHexOption(options, "map", 0, required: true);
+        int cols = IntOption(options, "cols", 0, required: true);
+        int rows = IntOption(options, "rows", 0, required: true);
+        int cellBytes = IntOption(options, "cell", 2);
+        int scale = IntOption(options, "scale", 1);
+        int tileWidth = IntOrHexOption(options, "tile-width", 0);
+        int tileHeight = IntOrHexOption(options, "tile-height", 0);
+
+        if (tileBytes <= 0)
+        {
+            throw new ArgumentException($"--tile-bytes {tileBytes} is not a positive count");
+        }
+
+        if (cols <= 0 || rows <= 0)
+        {
+            throw new ArgumentException($"--cols {cols} and --rows {rows} must both be positive");
+        }
+
+        if (cellBytes is < 1 or > 4)
+        {
+            throw new ArgumentException($"--cell {cellBytes} is not a cell width in 1..4 bytes");
+        }
+
+        if (scale is < 1 or > 16)
+        {
+            throw new ArgumentException($"--scale {scale} is not a scale in 1..16");
+        }
+
+        // The tile's shape comes from the layout the way the decoders read it: a row of a planar
+        // bitmap is width / 8 bytes a plane, so tile-bytes / (width x planes / 8) rows. A bare
+        // plane-byte-rows tile is one byte a plane a row (8 px wide); a word-interleaved tile is
+        // one sixteen-pixel group wide. Both can be overridden by --tile-width/--tile-height.
+        int defaultWidth = layout == PlanarLayout.WordInterleaved || layout == PlanarLayout.ContiguousPlanes ? 16 : 8;
+        if (tileWidth <= 0)
+        {
+            tileWidth = defaultWidth;
+        }
+
+        if ((tileWidth % 8) != 0)
+        {
+            throw new ArgumentException($"--tile-width {tileWidth} is not a whole number of bytes (a multiple of 8)");
+        }
+
+        int tileStride = tileWidth * planes / 8;
+        if (tileStride <= 0 || (tileBytes % tileStride) != 0)
+        {
+            throw new ArgumentException(
+                $"--tile-bytes {tileBytes} is not a whole number of rows for a {tileWidth}-pixel-wide, {planes}-plane tile ({tileStride} bytes a row)");
+        }
+
+        if (tileHeight <= 0)
+        {
+            tileHeight = tileBytes / tileStride;
+        }
+
+        var tileGeometry = new PlanarGeometry(tileWidth, tileHeight, planes, layout);
+        if (tileGeometry.DataBytes != tileBytes)
+        {
+            throw new ArgumentException(
+                $"a {tileWidth} x {tileHeight} x {planes} {PlanarGeometry.Token(layout)} tile takes {tileGeometry.DataBytes} bytes, not {tileBytes}");
+        }
+
+        if (tilesetOffset < 0 || tilesetOffset + tileBytes > bytes.Length)
+        {
+            throw new ArgumentException(
+                $"--tileset {tilesetOffset} leaves no tile of {tileBytes} bytes inside a {bytes.Length}-byte file");
+        }
+
+        int tileCount = (bytes.Length - tilesetOffset) / tileBytes;
+        int cellCount = cols * rows;
+        if (mapOffset < 0 || mapOffset + (cellCount * cellBytes) > bytes.Length)
+        {
+            throw new ArgumentException(
+                $"--map {mapOffset} with {cols} x {rows} cells of {cellBytes} byte(s) runs past the {bytes.Length}-byte file");
+        }
+
+        uint fullMask = cellBytes >= 4 ? uint.MaxValue : (uint)((1 << (cellBytes * 8)) - 1);
+        uint indexMask = HexOrDecimalOption(options, "index-mask", fullMask);
+
+        var tileIndex = new int[cellCount];
+        for (int index = 0; index < cellCount; index++)
+        {
+            uint value = 0;
+            for (int lane = 0; lane < cellBytes; lane++)
+            {
+                value = (value << 8) | bytes[mapOffset + (index * cellBytes) + lane];
+            }
+
+            tileIndex[index] = (int)(value & indexMask);
+            if (tileIndex[index] >= tileCount)
+            {
+                throw new ArgumentException(
+                    $"cell ({index % cols},{index / cols}) names tile {tileIndex[index]}; the tileset at {tilesetOffset} holds {tileCount} tile(s) of {tileBytes} bytes");
+            }
+        }
+
+        int maxIndex = 0;
+        foreach (int index in tileIndex)
+        {
+            maxIndex = Math.Max(maxIndex, index);
+        }
+
+        // Read every tile through the asset decoder's own layout rule — never a second decoder.
+        TileSet set = Tiles.Decode(bytes, tileWidth, tileHeight, planes, maxIndex + 1, layout, tilesetOffset);
+
+        int width = cols * tileWidth;
+        int height = rows * tileHeight;
+        var geometry = new PlanarGeometry(width, height, planes, layout);
+        Palette palette = PaletteOption(options, geometry.ColourCount);
+        var composed = new byte[width * height];
+        for (int row = 0; row < rows; row++)
+        {
+            for (int column = 0; column < cols; column++)
+            {
+                ImmutableArray<byte> tile = set.Tiles[tileIndex[(row * cols) + column]].Indices;
+                for (int y = 0; y < tileHeight; y++)
+                {
+                    tile.AsSpan(y * tileWidth, tileWidth)
+                        .CopyTo(composed.AsSpan((((row * tileHeight) + y) * width) + (column * tileWidth)));
+                }
+            }
+        }
+
+        PlanarImage image;
+        if (scale == 1)
+        {
+            image = new PlanarImage(geometry, ImmutableArray.Create(composed), palette);
+        }
+        else
+        {
+            var scaledGeometry = new PlanarGeometry(width * scale, height * scale, planes, layout);
+            var scaled = new byte[scaledGeometry.Width * scaledGeometry.Height];
+            for (int y = 0; y < scaledGeometry.Height; y++)
+            {
+                for (int x = 0; x < scaledGeometry.Width; x++)
+                {
+                    scaled[(y * scaledGeometry.Width) + x] = composed[((y / scale) * width) + (x / scale)];
+                }
+            }
+
+            image = new PlanarImage(scaledGeometry, ImmutableArray.Create(scaled), palette);
+        }
+
+        ushort firstWord = HexWordOption(options, "first-word", 0);
+        var json = new JsonOut();
+        json.BeginObject();
+        json.Prop("ok", true).Prop("verb", "assets").Prop("asset", "map");
+        json.Prop("geometry", PlanarScreen.Describe(image.Geometry))
+            .Prop("width", image.Geometry.Width).Prop("height", image.Geometry.Height)
+            .Prop("planes", image.Geometry.Planes).Prop("layout", PlanarGeometry.Token(layout))
+            .Prop("tilesetOffset", tilesetOffset).Prop("tileBytes", tileBytes)
+            .Prop("tileWidth", tileWidth).Prop("tileHeight", tileHeight)
+            .Prop("tileCount", tileCount).Prop("maxTile", maxIndex)
+            .Prop("mapOffset", mapOffset).Prop("cols", cols).Prop("rows", rows)
+            .Prop("cell", cellBytes).Prop("indexMask", indexMask)
+            .Prop("scale", scale).Prop("firstWord", firstWord.ToString("X4", CultureInfo.InvariantCulture))
+            .Prop("indicesSha256", AnalysisHash.Sha256Hex(image.Indices.AsSpan()));
+        WritePalette(json, palette, image.Geometry.ColourCount);
+
+        if (options.TryGetValue("png", out string? pngPath))
+        {
+            var asset = new PictureAsset(firstWord, image);
+            byte[] composedBytes = asset.ToBytes();
+            byte[] png = asset.ToPng();
+            File.WriteAllBytes(pngPath, png);
+            PictureAsset back = PictureAsset.FromPng(png);
+            byte[] rebuilt = back.ToBytes();
+            bool identical = rebuilt.AsSpan().SequenceEqual(composedBytes) && back.Image.Indices.SequenceEqual(image.Indices);
+            if (options.ContainsKey("png-roundtrip") && !identical)
+            {
+                throw new InvalidDataException("assets map: the PNG round trip did not return the composed picture");
+            }
+
+            json.BeginObject("png");
+            json.Prop("bytes", png.Length)
+                .Prop("sha256", AnalysisHash.Sha256Hex(png))
+                .Prop("signature", Encoding.ASCII.GetString(png, 1, 3))
+                .Prop("width", image.Geometry.Width).Prop("height", image.Geometry.Height)
+                .Prop("colourType", "indexed-8")
+                .Prop("paletteEntries", image.Geometry.ColourCount)
+                .Prop("binaryBytes", composedBytes.Length)
+                .Prop("identical", identical);
+            json.EndObject();
+        }
+
+        if (options.TryGetValue("rows-out", out string? rowsPath))
+        {
+            string digits = cellBytes == 1 ? "X2" : cellBytes == 2 ? "X4" : cellBytes == 3 ? "X6" : "X8";
+            var text = new StringBuilder();
+            for (int row = 0; row < rows; row++)
+            {
+                for (int column = 0; column < cols; column++)
+                {
+                    if (column > 0)
+                    {
+                        text.Append(' ');
+                    }
+
+                    text.Append(tileIndex[(row * cols) + column].ToString(digits, CultureInfo.InvariantCulture));
+                }
+
+                text.Append('\n');
+            }
+
+            string rowsText = text.ToString();
+            File.WriteAllText(rowsPath, rowsText);
+            json.BeginObject("text");
+            json.Prop("lines", rows)
+                .Prop("bytes", Encoding.UTF8.GetByteCount(rowsText))
+                .Prop("sha256", AnalysisHash.Sha256Hex(Encoding.UTF8.GetBytes(rowsText)));
+            json.EndObject();
+        }
+
+        json.EndObject();
+        return json;
+    }
+
+    static int IntOrHexOption(Dictionary<string, string> options, string name, int fallback, bool required = false)
+    {
+        if (!options.TryGetValue(name, out string? text))
+        {
+            if (required)
+            {
+                throw new ArgumentException($"assets needs --{name}");
+            }
+
+            return fallback;
+        }
+
+        bool hex = text.StartsWith("0x", StringComparison.OrdinalIgnoreCase) || text.StartsWith('$');
+        string digits = text.StartsWith("0x", StringComparison.OrdinalIgnoreCase) ? text[2..]
+            : text.StartsWith('$') ? text[1..]
+            : text;
+        bool parsed = hex
+            ? int.TryParse(digits, NumberStyles.HexNumber, CultureInfo.InvariantCulture, out int value)
+            : int.TryParse(text, NumberStyles.Integer, CultureInfo.InvariantCulture, out value);
+        if (!parsed)
+        {
+            throw new ArgumentException($"--{name} '{text}' is not a {(hex ? "hexadecimal" : "decimal")} number");
+        }
+
+        return value;
+    }
+
+    static uint HexOrDecimalOption(Dictionary<string, string> options, string name, uint fallback)
+    {
+        if (!options.TryGetValue(name, out string? text))
+        {
+            return fallback;
+        }
+
+        bool hex = text.StartsWith("0x", StringComparison.OrdinalIgnoreCase) || text.StartsWith('$');
+        string digits = text.StartsWith("0x", StringComparison.OrdinalIgnoreCase) ? text[2..]
+            : text.StartsWith('$') ? text[1..]
+            : text;
+        bool parsed = hex
+            ? uint.TryParse(digits, NumberStyles.HexNumber, CultureInfo.InvariantCulture, out uint value)
+            : uint.TryParse(text, NumberStyles.Integer, CultureInfo.InvariantCulture, out value);
+        if (!parsed)
+        {
+            throw new ArgumentException($"--{name} '{text}' is not a {(hex ? "hexadecimal" : "decimal")} number");
+        }
+
+        return value;
     }
 }

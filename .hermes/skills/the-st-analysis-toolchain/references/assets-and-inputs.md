@@ -89,6 +89,35 @@ Format facts and fixture constants for `src/TheST.Emulator/Analysis/Assets` and 
   rule, log reading the machine's own `Sound.BlockCount` (compared frame by frame with a plain
   machine run), `--from-frame`, byte-identical re-run, refusals — prefix `^  ok  `, Debug only.
 
+## Tilemap renderer (`assets map`, #518)
+
+- `analysis-cli assets map <file> --tileset <offset> [--tile-bytes 32] [--layout <token>]
+  [--tile-width N] [--tile-height N] [--planes 4] --map <offset> --cols <n> --rows <n>
+  [--cell 2] [--index-mask M] [--scale 1] [--palette <16 words>] [--png map.png]
+  [--png-roundtrip] [--rows-out rows.txt]`. Offsets and `--index-mask` accept `0x…`/`$…`;
+  other numbers are decimal.
+- **The brief names `--rows` twice** (the grid's row count and the text file). The count is
+  `--rows <n>`; the text output path is **`--rows-out <path>`**.
+- Tiles are decoded through `Tiles.Decode` (never a second decoder) in the layout the geometry
+  names. Tile shape: default width 8 for `plane-byte-rows` (one byte a plane a row) and 16 for
+  `word-interleaved`/`contiguous-planes` (one 16-px group); height = `tile-bytes ÷ (width × planes ÷ 8)`;
+  both overridable with `--tile-width`/`--tile-height`, and the geometry must come to exactly
+  `--tile-bytes`.
+- Tiles available = `(file.Length - tilesetOffset) / tileBytes`. Cells are big-endian `--cell`
+  bytes (1..4, default 2); the tile index is `value & --index-mask` (default the cell's full
+  width). A cell naming a tile past the tileset is refused with its (col,row) and index.
+- `--scale n` replicates every pixel n × n; the composed `PlanarImage` is written through
+  `PictureAsset`/`Png` so the PNG's `tEXt` carries its geometry and palette and
+  `--png-roundtrip` refuses a failed binary round trip. `--rows-out` writes one line per cell
+  row of the masked tile indices as zero-padded hex (`2 × --cell` digits), space-separated.
+- Payload keys: `ok, verb, asset("map"), geometry, width, height, planes, layout, tilesetOffset,
+  tileBytes, tileWidth, tileHeight, tileCount, maxTile, mapOffset, cols, rows, cell, indexMask,
+  scale, firstWord, indicesSha256, palette, png{…}, text{lines,bytes,sha256}`.
+- `check-assets` section `TileMap` is the witness (10 rows): literal two-tile 16 × 16 × 4
+  word-interleaved tileset, a 3 × 2 map of 2-byte cells, composed pixel sha256 vs the tiles built
+  independently, PNG read back through `Png.Read`, rows text, determinism, `--scale 2`,
+  `--index-mask 1`, the refusals.
+
 ## SNDH (`Assets/Sndh.cs`)
 
 - Layout: `bra.w` entry branches at 0 (init), 4 (exit), 8 (play); `'SNDH'` at 12; each tag is 4
