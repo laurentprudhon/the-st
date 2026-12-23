@@ -482,12 +482,29 @@ EXPECT_MAME_FILES=127
 # `boot-mfp-wakes.txt` d74cbf07… → 166b6399…); scripted traces re-cut 29 842 → 29 804 lines and
 # 5 223 → 5 225 lines (`--scripted-only --re-bless`, sha256 8b1fabdb… → 1a9f8e70…, 7cc4be79… →
 # 4a096172…).
-EXPECT_DIGEST=90dd15a9
-EXPECT_STREAM=d9c67e7d
+# **Blessed 2026-12-23, on the owner's word** (*"ok bless the folds, merge and push everything"*)
+# for **#451**, the PSG register-file anchor: `Channels.PsgRegisters` (0x4B) carries one record per
+# accepted data-port write (`Sound.Register` — register in bits 11–8, byte in 7–0, mask 0xFFFF;
+# select and ignored writes append nothing; `PsgEnvelope` 0x4C is the arithmetic exception like
+# `TimerD`). The folded record moves the pair while every work count is identical to the parent to
+# the digit: one internal-channel record per write, no wake, no subscriber, no guest read.
+# Measured on the merged tree `9f78e674` (branch `450-451-sound-records` merged with `origin/main`
+# `a8c5f31e` — the #479/#485–#487/#492/#516/#517 landings above `664e40a0`; parent `a8c5f31e` built
+# in a worktree — the parent reads the constants this block replaces — colour `90dd15a9… /
+# d9c67e7d…`, desktop 1121, 68 221.3 pops; mono `f51dbedf… / fd8dcfd0…`, desktop 891, 66 575.3 pops):
+#   colour  **ec6d726f… / 09ac2451…**, desktop executed **1121**, 68 221.3 pops a frame,
+#           17 097 140 instructions, 40 467 379 bus cycles, 58 631 007 batches
+#   mono    **7e4061c2… / e1657716…**, desktop executed **891**, 66 575.3 pops a frame,
+#           13 894 488 instructions, 33 414 352 bus cycles, 53 357 076 batches
+# Wake chains re-blessed on the same tree: SCU 7 134 899 wakes (hash `404ac1b1…` → `5fe5d73d…`),
+# MFP 218 858 wakes (hash `166b6399…` → `09cd4d0d…`) — the wake counts identical to the parent's,
+# the hashes moved by the first PSG writes in frames 6–12; scripted legs unchanged.
+EXPECT_DIGEST=ec6d726f
+EXPECT_STREAM=09ac2451
 EXPECT_DESKTOP=1121
 # The mono fold's bar: the SM124 tube, `boot --monitor mono`. Same shape, its own numbers.
-EXPECT_MONO_DIGEST=f51dbedf
-EXPECT_MONO_STREAM=fd8dcfd0
+EXPECT_MONO_DIGEST=7e4061c2
+EXPECT_MONO_STREAM=e1657716
 EXPECT_MONO_DESKTOP=891
 G8_SLACK=0.6
 # The owner's word of 2026-12-18, on #408 ("ok, take the G8 ruling with these numbers"): the delta
