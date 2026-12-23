@@ -17,8 +17,11 @@ Format facts and fixture constants for `src/TheST.Emulator/Analysis/Assets` and 
 
 - Geometry from `VideoView.Mode`: low 320 x 200 x 4, medium 640 x 200 x 2, mono 640 x 400 x 1.
 - Video base `MemoryView.ScreenBase` (`$44E`); an explicit base may be passed for a fixture.
-- Decode: word-interleaved (plane words interleaved 16 pixels a group) or contiguous planes, as
-  `PlanarGeometry.Layout` data.
+- Decode: word-interleaved (plane words interleaved 16 pixels a group), contiguous planes, or
+  plane-byte-rows (#485: each row carries plane 0's bytes then plane 1's …, `width / 8` bytes a
+  plane; bit 7 the leftmost pixel; an 8 × 8 four-plane tile is 32 B, eight rows of four plane
+  bytes, width % 8), as `PlanarGeometry.Layout` data. Token `plane-byte-rows` (the layout tokens
+  are `word-interleaved`, `contiguous-planes`, `plane-byte-rows`).
 - Low-res pixel `(x, y)` -> tube face: column `112 + 2x` (`Video.LeftBorderColumns`),
   row `FaceRow(63 + y) = ceil((63 + y) * 758 / 313 - 0.5)`; `63` is `SystemControlUnit.FirstActiveLine`,
   313 lines x 2 048 ticks a frame, 200 active lines.
@@ -29,7 +32,19 @@ Format facts and fixture constants for `src/TheST.Emulator/Analysis/Assets` and 
 
 - Rows of 16-pixel groups; each group is 5 big-endian 16-bit fields: mask, plane 0, plane 1,
   plane 2, plane 3. Set mask bit = transparent (index recorded 0); plane 0 is the LSB.
-- Tile set: consecutive planar images of one `PlanarGeometry` (either layout).
+- Longword-row sprites (#486): 32-pixel groups of four big-endian 32-bit planes (plane 0 at +0,
+  plane 3 at +12; bit 31 the leftmost pixel); 16 B a group; no mask field — a pixel with all four
+  plane bits clear is transparent (`~(p0|p1|p2|p3)`). Width % 32. `SpriteLayouts.Token`/`Parse`:
+  `masked`, `longword-row`. CLI `assets sprite … --layout longword-row [--png … --png-roundtrip]`;
+  the sheet rule is `sheet=sprites,<width>,<height>,<count>,longword-row` and `LongwordSprites.FromSheet`
+  partitions it back.
+- Tile set: consecutive planar images of one `PlanarGeometry` (any of the three layouts).
+- Tile sheet PNG (#485): `Tiles.ToSheet` composes a tile set into one `PlanarImage` (up to
+  `Tiles.SheetColumns` = 16 tiles a row, unused cells index 0); the PNG's `tEXt` metadata carries
+  `;sheet=tiles,<width>,<height>,<count>,<layout>` and `Tiles.FromSheet` partitions the picture back
+  from that rule alone. CLI: `assets tile … --layout plane-byte-rows --png <out> --png-roundtrip`
+  writes it and asserts the round trip (`png.identical`); `--png-roundtrip` without `--png` still
+  runs the round trip in memory. `--offset` and the other integer options accept `0x…`/`$…` hex.
 
 ## PNG (`Assets/Png.cs`)
 
@@ -37,7 +52,8 @@ Format facts and fixture constants for `src/TheST.Emulator/Analysis/Assets` and 
   `tEXt` chunk keyword `the-st`, IDAT (zlib, filter 0), IEND; CRC-32 validated on read; filters 0-4
   accepted on read.
 - Metadata schema `the-st-asset/1`: first word, palette words, geometry (width, height, planes,
-  layout). `binary -> PNG -> binary` must be byte-identical.
+  layout); an optional `sheet=<kind>,<width>,<height>,<count>,<layout>` field carries a tile or
+  sprite sheet's partition rule (#485/#486). `binary -> PNG -> binary` must be byte-identical.
 
 ## PSG capture (`Assets/PsgCapture.cs`)
 
@@ -123,6 +139,35 @@ Format facts and fixture constants for `src/TheST.Emulator/Analysis/Assets` and 
 - Layout: `bra.w` entry branches at 0 (init), 4 (exit), 8 (play); `'SNDH'` at 12; each tag is 4
   ASCII bytes + big-endian 32-bit length + data padded to even; `'HDNS'` + zero terminator; then the
   unmodified driver. `Read` resolves the entries relative to the code and returns tags + code.
+- Tracker decode (`Assets/SoundTracker.cs`, #487): `TrackerLayout` holds every offset of the driver
+  region (8 070 B; body base `0x367FC`; four linear-decodable code spans `0x000..0x2F8`,
+  `0x3F6..0x486`, `0x506..0x82A`, `0x87A..0xB10`). `SoundTrackerDriver.Read` validates the length,
+  that each span linear-decodes to its exact end with the tree's own reader, and the table ranges;
+  `DecodeSong` answers the pattern-stream opcodes (selector `<0x80`, tick count `0x80..0xBF` low
+  five bits, scratch write `0xC0..0xFD` + byte, `0xFE` + transpose, `0xFF` end) and the note-stream
+  opcodes (`<0x80` note / `0x7E` hi lo raw period / `0x7F` rest, each + duration byte,
+  `0x80..0x88` instrument from the scratch slot, `0x89..0xBF` flag nibble, `0xC0..0xFD` effect —
+  `0xC2` alone, the others skip 3 bytes — and `0xFF` end). Selector words are read unbounded at
+  `0x386EC + selector*2`: selectors 51..54 land on envelope row 0 (`03DE..03F6`, inside the
+  1 032-byte blob); a word past the blob is refused by name.
+- Tracker engine (`TrackerEngine`): the music path transcribed — `Play(booking, replayFlag)` is
+  `sound_play`, `Tick()` is `sound_tick` (mix update, then the channel step), each answering an
+  `ImmutableArray<TrackerRegisterWrite>`; `RenderSong(driver, song, ticks)` prefixes the first
+  tick with `Play`'s writes.
+- SNDH player (`Assets/SoundTrackerPlayer.cs`, #487): `FindRelocations` scans the code spans with
+  the disassembly reader for absolute-long operands and long immediates whose value lies in the
+  region (the timer install's `move.l #$00036C0E,$134` immediate included); `Wrap` appends the
+  relocation table (count word + 4-byte offsets), the 9-word subtune table (booking per song) and
+  the init shim (delta from `lea 0(pc)` − `subi.l #self,d0`, `subi.l #$00367FC,d1`, a `dbf`-driven
+  rebase loop with `subq.w #1,d2`, subtune bound `cmpi.w #9` → 0, `adda.w` into the table,
+  `jsr 1014(a0)` = `sound_timer_install`, `jsr 190(a0)` = `sound_play`). SNDH `init` = the shim,
+  `play` = `sound_tick` (`0x1FC`), `exit` = `psg_reset` (0). `assets sndh <driver> --player`
+  emits it; `assets sndh decode <driver> [--song n] [--frames n]` answers JSON.
+- Testing a wrapped player on a bare machine: put the test program at **`$1000`**, not `$100` —
+  `sound_timer_install` writes the Timer A vector at `$134` and a program loaded there loses its
+  code to the relocated vector. The shim's `dbf` loop counts from `n-1` (`subq.w #1,d2` is
+  `0x5342`; `0x5142` is `subq #8`). The note-stream flag nibble (`0x89..0xBF`) is the envelope **row
+  index**: a nibble past 5 indexes past `Envelopes + 0x30` and outside the 8 070-byte region.
 
 ## RSC (`Assets/Rsc.cs`)
 

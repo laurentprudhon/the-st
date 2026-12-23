@@ -655,20 +655,48 @@ from the view rather than from a search over the file:
   latches (`view.Video.Palette(i)`), ST `$0RGB` and STE 12-bit words side by side; the committed frame
   (`FrameSnapshot`, exists) is the reference a decode is compared against.
 - **Sprites and tiles**: the mask field ahead of the planes, a set bit means transparent; a sprite set
-  is a typed data structure the agent names; the tilemap renderer (`#518`: `assets map` composes a
+  is a typed data structure the agent names. Two sprite layouts: `masked` (five 16-bit fields a
+  16-pixel group, the mask first) and `longword-row` (#486: 32-pixel groups of four big-endian
+  32-bit planes, bit 31 the leftmost pixel, no mask — a pixel whose four plane bits are all clear is
+  transparent). Three planar layouts as data: `word-interleaved`
+  (width % 16), `contiguous-planes`, and `plane-byte-rows` (#485: each row carries plane 0's bytes,
+  then plane 1's, …, `width / 8` bytes a plane, bit 7 the leftmost pixel — an 8 × 8 four-plane tile
+  is 32 bytes, eight rows of four plane bytes). A tile set composes into a sheet PNG (up to 16 tiles
+  a row) whose `tEXt` metadata carries the partition rule (`sheet=tiles,8,8,256,plane-byte-rows`), so
+  `binary → sheet PNG → binary` rebuilds every tile byte; a longword-row sprite set does the same
+  (`sheet=sprites,32,21,256,longword-row`); the tilemap renderer (`#518`: `assets map` composes a
   tileset and a big-endian cell grid — `--cols`, `--rows`, `--cell`, `--index-mask`, `--scale` — into
   a `PlanarImage`, writes it through `Png`/`PictureAsset` so the round trip holds, and `--rows-out`
   prints one text line per cell row).
 - **PNG writer**: ours, over `System.IO.Compression` (the shared framework's DEFLATE — no package), the
-  metadata block holding the first word and the palette so `binary → PNG → binary` returns the identical
-  bytes.
+  metadata block holding the first word, the palette and (for a tile/sprite sheet) its sheet rule so
+  `binary → PNG → binary` returns the identical bytes.
 - **Sound**: the YM2149 register-write capture per frame read from the shared bus wire (the
   design's `Channels.PsgRegisters`/`PsgEnvelope` have no writer until `#451`), the SNDH wrap of an
-  unmodified driver, the STE DMA path (`#450`, filed 2026-12-20 as the residue S5 did not take), and
-  the machine's own sound block recorded to a 16-bit PCM WAV with a per-frame log (`#516`:
-  `Analysis/Sound/SoundRecord.cs` + `Wav.cs`, the `sound-record` verb — the block is stereo
-  interleaved and is written as two channels, pushed once per `Sound.BlockCompletions` and resampled
-  through the Emulator's `BlockResampler`).
+  unmodified driver, the machine's own sound block recorded to a 16-bit PCM WAV with a per-frame
+  log (`#516`: `Analysis/Sound/SoundRecord.cs` + `Wav.cs`, the `sound-record` verb — the block is
+  stereo interleaved and is written as two channels, pushed once per `Sound.BlockCompletions` and
+  resampled through the Emulator's `BlockResampler`), the tracker decode and the relocatable player
+  (`#487`, below), the STE DMA path (`#450`, filed 2026-12-20 as the residue S5 did not take).
+- **Tracker decode and player (#487)**: `SoundTrackerDriver.Read` reads the engine's 8 070-byte
+  region (`TrackerLayout`): the 29 × 8 channel table, the 9 × 6 song table (bookings 0..7 and
+  27 → songs 0..8), the 84 periods, the 51 note-offset words (selectors 51..54 read the words that
+  follow the table — envelope row 0's `03DE..03F6` — exactly as the reader does without a bound; a
+  selector whose word is past the 1 032-byte blob is refused by name), the 9 × 10 instruments,
+  20 × 13 effects and 6 × 8 envelopes. `DecodeSong` walks each channel's pattern stream (selector,
+  tick count `0x80..0xBF`, scratch write `0xC0..0xFD`, `0xFE` transpose, `0xFF` end) and the
+  phrases it selects (note / `0x7E` raw period / `0x7F` rest each with its duration byte,
+  `0x80..0x88` scratch-slot instrument, `0x89..0xBF` flag nibble, effect commands, `0xFF` phrase
+  end); `TrackerEngine` is the music path's port (`Play` the SNDH init for a booking and the replay
+  flag, `Tick` the per-tick play entry) rendering each tick's register writes in bus order.
+  `SoundTrackerPlayer.Wrap` emits the relocatable SNDH: the driver's absolute-long
+  self-references (44 sites in the four linear-decodable code spans, the timer-vector install's
+  `$134 ← $00036C0E` immediate among them) are found with the tree's own instruction reader,
+  listed in a rebase table, and added to the load delta by a 43-word init shim that takes the SNDH
+  subtune in `d0` (0..8 → the channel-table booking), calls `sound_timer_install` and
+  `sound_play(booking, 1)`; play stays `sound_tick`, exit `psg_reset`. `assets sndh <driver>
+  --player` wraps; `assets sndh decode <driver> [--song n] [--frames n]` answers the tables, the
+  decoded streams and a rendered register-write stream per song and tick.
 - **Inputs**: the ACIA receive ledger with the reading PC; deterministic injection of a make/break pair
   through the host's existing input path; each state change attributed to the handler that read it —
   the per-screen input map.

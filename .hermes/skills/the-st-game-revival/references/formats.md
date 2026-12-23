@@ -208,8 +208,9 @@ consecutive planar tiles; sndh = container wrap); the shapes here are the title'
   `tiles_level_b 0x10C0A..0x12C0A` = 256 tiles each (`level_setup 0x3B5AE` picks one into `0x3B1BC`
   by the sub-screen selector word; `draw_tilemap 0x3B978` draws map bytes as `byte<<5` tiles via
   `draw_tile 0x3BA74`).
-- Not expressible by `assets tile` (word-interleaved needs width % 16; contiguous-planes is
-  plane-major per picture) → **#485**.
+- Expressible since **#485**: `assets tile … --width 8 --height 8 --planes 4 --count 256 --layout
+  plane-byte-rows --offset <body-0xCB04> --palette <16 words> --png <out> --png-roundtrip` (the
+  sheet PNG is a grid of up to 16 columns with the `sheet=` rule in its `tEXt` metadata).
 
 ### 5.3 Macro tiles and level maps
 
@@ -241,16 +242,22 @@ consecutive planar tiles; sndh = container wrap); the shapes here are the title'
   `0x3C6CC` is 74 longwords** (indexed `(type-1)*4` at `0x3CC5E`; types 24–73 → the generic
   object handler `fn_03ed48 0x3ED48`, type 74 → `level_script_step 0x3D442`; no `0xFFFF`
   sentinel — the S2 seed list's 25 are the unique targets, see §5.7).
-- Not expressible by `assets sprite` (five-field masked 16-px groups) → **#486**.
+- Expressible since **#486**: `assets sprite … --width 32 --height 21 --count 256 --layout
+  longword-row --offset <body-0xCB04> --png <out> --png-roundtrip` (the frame sheet PNG is a grid
+  of up to 16 columns with `sheet=sprites,32,21,256,longword-row` in its `tEXt` metadata).
 
 ### 5.5 Sound engine and music tables
 
 - One contiguous `lea(pc+…)`-relative region `0x367FC..0x38782` (8 070 B) = code
   `0x367FC..0x3730C` + data `0x3730C..0x38782`; wraps as SNDH (`assets sndh`, init 190 / exit 0 /
   play 508 = `sound_play 0x368BA` / `psg_reset 0x367FC` / `sound_tick 0x369F8`). The engine is not
-  a standalone SNDH player: `sound_timer_install 0x36BF2` writes the absolute vector `0x36C0E` into
-  `$134`, the tempo is MFP Timer A (`sound_timer_isr 0x36C0E`), `sound_play` takes a channel-table
-  index in d0 (0..28) and a replay flag in d1 → **#487**.
+  a standalone SNDH player as it stands: `sound_timer_install 0x36BF2` writes the absolute vector
+  `0x36C0E` into `$134`, the tempo is MFP Timer A (`sound_timer_isr 0x36C0E`), `sound_play` takes a
+  channel-table index in d0 (0..28) and a replay flag in d1. **Player since #487**: `assets sndh
+  <driver> --player` wraps it relocatable — 44 absolute-long sites rebased at load by an init shim
+  (the `$134` immediate among them), SNDH subtune 0..8 → channel-table booking 0..7/27, play
+  `sound_tick 0x1FC`, exit `psg_reset 0`. `sound_tick` runs the mix update (`0x3715A`) before the
+  channel step; the mode cell `0x36BEE` is 0 stopped / 1 music / 2 timer effect / `$FF` muted.
 - Tables (all big-endian): channel table `0x36AF4` 29 × 8 B (`+0` command 0 music / 1 effect / 2
   timer effect, `+2` param, `+4` long stream ptr; music bookings 0..7 and 27 → songs 0..8; timer
   effects 8/10/19 → streams `0x3FB72`/`0x418DE`/`0x42994`, 7 532/4 278/5 152 B; 17 effect bookings
@@ -261,10 +268,22 @@ consecutive planar tiles; sndh = container wrap); the shapes here are the title'
   `0x3851E` 9 × 6 B** (three word offsets per song relative to `0x3851E`; `sound_load_track
   0x36D02` indexes `table + d0*6`); song streams `0x38554..0x386EA` 408 B; note-offset table
   `0x386EC` 51 words into `0x38116`; volume envelopes `0x38752` 6 × 8 B.
-- Tracker byte dispatch: `sound_step_channel 0x36E18` / `sound_track_command 0x36F2E` — `<0x80`
-  note (0x7E raw period, 0x7F rest), `0xFE` + byte transpose, `0xFF` end, `0x80..0x88` instrument
-  select from the 8 scratch slots, `0x89..0xBF` flag nibble, `0xC0..0xC7` scratch write (24-byte
-  table `0x36CE9`).
+- Tracker byte dispatch (verified against the readers and a machine capture, #487;
+  `sound_step_channel 0x36E18`, `sound_track_command 0x36F2E`):
+  - **pattern (song) stream** (`a4+2`, the channel's slice of `0x38554`): `<0x80` note-stream
+    selector — the offset word at `0x386EC + selector*2`, read **unbounded**: selectors 51..54
+    name envelope row 0's four words `0x03DE..0x03F6` (still inside the 1 032-byte blob), a word
+    past 1 032 names no stream; `0x80..0xBF` tick count (low five bits → `a4+0x12`, the phrase
+    repeat counter); `0xC0..0xFD` + one byte scratch write (slot `d0 & 7` at `0x36CE9`); `0xFE` +
+    signed byte transpose (`a4+0x13`); `0xFF` channel end (`a4+0x16 = 0`).
+  - **note stream** (`a4+6`): `<0x80` note byte (period index `note + transpose + 0x0C` into the
+    84 words, stored at `a4+0x17`), `0x7E` + hi + lo a raw period, `0x7F` a rest — each followed by
+    its **duration byte** (the tick counter `a4+0x15`); `0x80..0x88` instrument — the scratch slot
+    `d0 & 7` read as an offset into the 10-byte instrument records at `0x37FB8` (one byte, no
+    parameter); `0x89..0xBF` flag nibble (`a4+0x18`, the envelope row: `a4+0x20 = 0xC0 | nibble`);
+    `0xC0..0xFD` an effect command — `0xC2` alone, every other skips 3 bytes; `0xFF` phrase end
+    (reload flag `a4+0x14 = 0xFF`; the pattern stream is re-read when the repeat counter runs out).
+  - `assets sndh decode <driver>` reproduces the decode and the per-tick register writes.
 
 ### 5.6 The input storage and the read sites (measured on the live title, S4)
 
