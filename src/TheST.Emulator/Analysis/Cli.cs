@@ -90,6 +90,12 @@ public static partial class Cli
                 // A guide with an unresolved citation is a failed check: exit 1, the payload still on stdout.
                 exitCode = 1;
             }
+            else if (verb == "keys" && json.ToString().Contains("\"ok\":false", StringComparison.Ordinal))
+            {
+                // #519: an --expect condition that never held is a failed run (the payload says
+                // ok:false): exit 1, the payload still on stdout.
+                exitCode = 1;
+            }
 
             string payload = json.ToString();
             if (outFile is not null)
@@ -97,7 +103,7 @@ public static partial class Cli
                 File.WriteAllText(outFile, payload + "\n");
                 var small = new JsonOut();
                 small.BeginObject();
-                small.Prop("ok", true).Prop("verb", verb).Prop("outBytes", payload.Length).EndObject();
+                small.Prop("ok", exitCode == 0).Prop("verb", verb).Prop("outBytes", payload.Length).EndObject();
                 stdout.WriteLine(small.ToString());
                 return exitCode == 0 ? 0 : 1;
             }
