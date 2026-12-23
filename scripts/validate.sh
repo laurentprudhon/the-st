@@ -696,6 +696,19 @@ else
     bad "sound — see $stampdir/check-sound.log"
 fi
 
+# ---- the sound out (#516) ----------------------------------------------------------------------
+# Literal fixtures only: a 256 KB "ROM" whose 68000 program selects the 50 Hz field, writes a PSG
+# tone and programs the LMC1992 through the Microwire, and the same program with the writes removed
+# as the silent control — the WAV's header, length and two-channel rule, the per-frame log reading
+# Sound.BlockCount, --from-frame, the byte-identical second run, the named refusals and a mutated
+# header refused by the reader. Debug only, like every row that boots the machine.
+step "sound-record — the PSG output to a WAV and the per-frame log (#516)"
+if harness Debug check-sound-record | tee "$stampdir/check-sound-record.log"; then
+    ok "sound-record: $(grep -c '^  ok  ' "$stampdir/check-sound-record.log") assertions"
+else
+    bad "sound-record — see $stampdir/check-sound-record.log"
+fi
+
 # ---- the witness (#132) --------------------------------------------------------------------
 # The boot pair says *that* something moved and never what, and it cannot see anything the machine
 # does not record: a register nobody reads, the counters between records, `nextDeadline` at all. These

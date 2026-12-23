@@ -52,6 +52,72 @@ Format facts and fixture constants for `src/TheST.Emulator/Analysis/Assets` and 
 - Frame cut: `Ticks.Frame` = 313 x 2 048 = 641 024 ticks (20.032 ms); frame `f` opens at
   `f * Ticks.Frame`.
 
+## Recording the sound out (`Analysis/Sound/SoundRecord.cs`, `Wav.cs`, `sound-record`, #516)
+
+- `analysis-cli sound-record --rom <file> [--floppy <file>] [--frames N] [--from-frame F]
+  [--rate Hz] --wav out.wav [--log out.json] [--peek FRAME:ADDR:LEN]…`. `--wav` is the recording
+  and `--log` its per-frame array; `--out` stays the generic payload file (the CLI's pre-parse
+  consumes it and prints `{ok, verb, outBytes}`), so the recording path is named apart.
+- The source is `Machine.Sound`: `Sound.Block` is the latest **completed** block (16-bit signed
+  **stereo interleaved**, `BlockCount` entries = 5 008 on the 50 Hz colour raster, 3 507 on the
+  SM124's), stable mid-frame. Push only when `Sound.BlockCompletions` advanced (comparing the
+  counter is what stops one block being resampled twice); the block's `Sound.BlockCount` is the
+  entry count, and `BlockResampler.Push(firstTick, Sound.Block, entries)` reads `entries × 2` shorts
+  — the published buffer is 2 × `BlockEntries` shorts, so slice `Block` by `entries × 2` (or pass
+  the whole span with `entries`).
+- The resampler is the Emulator's own `BlockResampler(hostRate)`: 250 000 Hz block grid → the WAV's
+  rate, phase carried across blocks, linear interpolation. Drain `Take(pcm)` until it answers 0
+  after every push and assert `Drops == 0` — a small buffer or a late drain drops samples silently.
+- **Channel rule: two channels, the block's own.** The WAV is PCM 16-bit stereo at `--rate`
+  (default 44 100), written from the interleaved pairs as they stand — never every other sample
+  (that is the left channel alone at half power) and not downmixed. The payload states
+  `channels: 2`, `channelRule: "stereo"`.
+- The log is a JSON array with one object per recorded frame: `{frame, blocks, samples, peeks}` —
+  `blocks` is `Sound.BlockCount` of the block pushed that frame (0 when no completion), `samples`
+  the output samples produced that frame, `peeks` the `--peek` answers as `{address, bytes}` hex.
+  `--from-frame F` runs frames 1..N but records from F on (fresh resampler at F).
+- **A bare fixture must select the 50 Hz field** (write `$02` to `$FF820A`; `SyncLatchWrite(0x02, 0)`
+  is the host form): the reset field is the 60 Hz one (534 416 ticks), shorter than `Ticks.Frame`,
+  so the block turns over mid-harness-frame and `Sound.BlockCount` reads partial counts (526 in the
+  check's first try) instead of 5 008. TOS sets the field early in a real boot.
+- **A guest that only writes the PSG records silence**: the LMC1992's selector gates the PSG
+  (`LmcPsgPasses` needs `INPUT1`, `$01`) and its volume/faders start at −80 dB. Program the LMC
+  through the Microwire (`$FF8924` mask `$0FFE`, then `((command << 1) | 1)` to `$FF8922` with
+  `command = (2 << 9) | (function << 6) | value`: function 0 selector 1, 3 volume 40, 4/5 faders 20,
+  1/2 tone 6), spacing writes past the 512-tick shift.
+- `check-sound-record` is the witness: literal tone ROM + silent control, header/length/channel
+  rule, log reading the machine's own `Sound.BlockCount` (compared frame by frame with a plain
+  machine run), `--from-frame`, byte-identical re-run, refusals — prefix `^  ok  `, Debug only.
+
+## Tilemap renderer (`assets map`, #518)
+
+- `analysis-cli assets map <file> --tileset <offset> [--tile-bytes 32] [--layout <token>]
+  [--tile-width N] [--tile-height N] [--planes 4] --map <offset> --cols <n> --rows <n>
+  [--cell 2] [--index-mask M] [--scale 1] [--palette <16 words>] [--png map.png]
+  [--png-roundtrip] [--rows-out rows.txt]`. Offsets and `--index-mask` accept `0x…`/`$…`;
+  other numbers are decimal.
+- **The brief names `--rows` twice** (the grid's row count and the text file). The count is
+  `--rows <n>`; the text output path is **`--rows-out <path>`**.
+- Tiles are decoded through `Tiles.Decode` (never a second decoder) in the layout the geometry
+  names. Tile shape: default width 8 for `plane-byte-rows` (one byte a plane a row) and 16 for
+  `word-interleaved`/`contiguous-planes` (one 16-px group); height = `tile-bytes ÷ (width × planes ÷ 8)`;
+  both overridable with `--tile-width`/`--tile-height`, and the geometry must come to exactly
+  `--tile-bytes`.
+- Tiles available = `(file.Length - tilesetOffset) / tileBytes`. Cells are big-endian `--cell`
+  bytes (1..4, default 2); the tile index is `value & --index-mask` (default the cell's full
+  width). A cell naming a tile past the tileset is refused with its (col,row) and index.
+- `--scale n` replicates every pixel n × n; the composed `PlanarImage` is written through
+  `PictureAsset`/`Png` so the PNG's `tEXt` carries its geometry and palette and
+  `--png-roundtrip` refuses a failed binary round trip. `--rows-out` writes one line per cell
+  row of the masked tile indices as zero-padded hex (`2 × --cell` digits), space-separated.
+- Payload keys: `ok, verb, asset("map"), geometry, width, height, planes, layout, tilesetOffset,
+  tileBytes, tileWidth, tileHeight, tileCount, maxTile, mapOffset, cols, rows, cell, indexMask,
+  scale, firstWord, indicesSha256, palette, png{…}, text{lines,bytes,sha256}`.
+- `check-assets` section `TileMap` is the witness (10 rows): literal two-tile 16 × 16 × 4
+  word-interleaved tileset, a 3 × 2 map of 2-byte cells, composed pixel sha256 vs the tiles built
+  independently, PNG read back through `Png.Read`, rows text, determinism, `--scale 2`,
+  `--index-mask 1`, the refusals.
+
 ## SNDH (`Assets/Sndh.cs`)
 
 - Layout: `bra.w` entry branches at 0 (init), 4 (exit), 8 (play); `'SNDH'` at 12; each tag is 4
