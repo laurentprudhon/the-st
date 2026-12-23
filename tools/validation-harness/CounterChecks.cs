@@ -225,6 +225,7 @@ internal static class CounterChecks
         TheVideoRate();
         TheReadPair();
         TheCounterWrites();
+        TheVblRequestAtTheWrap();
         TheVideoBaseLatches();
         TheSoundCounter();
 
@@ -269,6 +270,40 @@ internal static class CounterChecks
         Check(blank.Scu.VideoAddress == VideoBase,
             "a line above the display starts at the base too — `FRAME`'s reload value, sheet 20 (study §5.3)",
             $"line {SystemControlUnit.FirstActiveLine - 1}: ${blank.Scu.VideoAddress:X6} = the base");
+        Console.WriteLine();
+    }
+
+    static void TheVblRequestAtTheWrap()
+    {
+        Console.WriteLine("the VBL request is raised at the field's wrap, after the reload — a handler's counter store stands (#492)");
+
+        var bench = new Bench();
+        bench.SetVideoBase(BaseHigh, BaseMid, BaseLow);
+        long line = SystemControlUnit.LineTicks;
+        long frame = Ticks.Frame;                       // 313 lines of 2 048 ticks at 50 Hz = 641 024
+        long inBlank = (308 * line) + (502 * 4) + 1_000;
+        bench.RunTo(inBlank);
+        int blankLevel = bench.Scu.ResolvedLevelAt(inBlank);
+
+        bench.RunTo(frame + 1_000);
+        int afterWrap = bench.Scu.ResolvedLevelAt(frame + 1_000);
+
+        Check(blankLevel == 0 && afterWrap == 4,
+            "VBLANK at line 308 gates the picture, not the interrupt — the VBL request resolves at the wrap, after the counter reloaded",
+            $"resolved level {blankLevel} 1 000 ticks into VBLANK, {afterWrap} 1 000 ticks after the wrap");
+
+        // the braindamage sections' per-field screen walk: the VBL handler writes the counter triple
+        // just after the wrap and the field displays from the written address (Hatari: VBL at HBL 0)
+        bench.RunTo(frame + (2 * line));
+        bench.Scu.WriteRegister(0xFF8205, 0x05);
+        bench.Scu.WriteRegister(0xFF8207, 0x00);
+        long active = frame + ((SystemControlUnit.FirstActiveLine + 2) * line);
+        bench.RunTo(active);
+        uint shown = bench.CounterAt(active);
+        uint expected = 0x050040 + (uint)(2 * 160);     // the low byte is the base latch's ($40)
+        Check(shown == expected,
+            "a counter store made after the wrap (the VBL handler's) is the field's screen — the reload does not erase it",
+            $"line {SystemControlUnit.FirstActiveLine + 2} of the field after the store: ${shown:X6} (expected ${expected:X6})");
         Console.WriteLine();
     }
 

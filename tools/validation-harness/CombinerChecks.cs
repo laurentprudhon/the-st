@@ -170,15 +170,24 @@ internal static class CombinerChecks
 
         var bench = new Bench();
 
-        // #408 re-base: the machine is 60 Hz after /RESET (design §4.4): 263 lines of 2 032 ticks;
-        // VBLANK rises at cycle 502 of line 257 (257 × 2 032 + 502 × 4 = 524 232) and is held to the
-        // wrap at 534 416 — an instant a thousand ticks in is inside the frame's own request
-        long inVbl = (257 * 2032) + (502 * 4) + 1_000;
+        // #408 re-base: the machine is 60 Hz after /RESET (design §4.4): 263 lines of 2 032 ticks.
+        // #492: VBLANK rises at cycle 502 of line 257 (257 × 2 032 + 502 × 4 = 524 232) and is
+        // held to the wrap at 534 416 — it is the window term, not the request: the VBL request is
+        // raised at the field's wrap, after the counter's reload (Hatari's VBL at HBL 0)
+        long inBlank = (257 * 2032) + (502 * 4) + 1_000;
+        long wrap = 263 * 2032;
+        bench.RunTo(inBlank);
+
+        Check(bench.Scu.ResolvedLevelAt(inBlank) == 0,
+            "VBLANK is the blanking window, not the request — the lanes stay quiet 1 000 ticks into it",
+            $"resolved level {bench.Scu.ResolvedLevelAt(inBlank)} inside the 60 Hz field's VBLANK, before the wrap at {wrap}");
+
+        long inVbl = wrap + 1_000;
         bench.RunTo(inVbl);
 
         Check(bench.Scu.ResolvedLevelAt(inVbl) == 4,
-            "the frame's own request resolves to level 4 while the MFP is quiet",
-            $"resolved level {bench.Scu.ResolvedLevelAt(inVbl)} inside the 60 Hz field's VBLANK");
+            "the frame's own request resolves to level 4 at the field's wrap while the MFP is quiet",
+            $"resolved level {bench.Scu.ResolvedLevelAt(inVbl)} after the 60 Hz field's wrap");
 
         bench.Scu.SetMfpInterrupt(asserted: true, inVbl + 16);
         bench.RunTo(inVbl + 64);

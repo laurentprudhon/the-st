@@ -672,15 +672,12 @@ public sealed partial class SystemControlUnit
         }
     }
 
-    /// <summary>VBLANK = TRUE: the field's blanking begins, and the VBL request is raised (per field).</summary>
+    /// <summary>VBLANK = TRUE: the field's blanking begins (the VBL request waits for the wrap).</summary>
     void VerticalBlank(long instant)
     {
         if (!_vblank)
         {
             _vblank = true;
-            _vbl = true;
-            VblRecords++;
-            RecomputeIpl(instant);
         }
 
         SetBlank(true, instant);
@@ -960,6 +957,9 @@ public sealed partial class SystemControlUnit
             _vaLineStart = _frameVaBase;
             _v = false;
             _vblank = false;
+            _vbl = true;
+            VblRecords++;
+            RecomputeIpl(instant);
             if (_vsync)
             {
                 _vsync = false;

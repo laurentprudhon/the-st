@@ -287,6 +287,15 @@ from the base registers at the frame, HBL 310). The slot-edge floor is pinned by
 the oracle suite's `scn.counter.quantum` (`deltas=4,4,4,4`); the delayed store by `check-counters`'
 counter-store row (#492).
 
+**The VBL request is raised at the field's wrap, after the reload (#492).** `VINTB` (level 4) is not
+raised at the `VBLANK` window term (`design/beam-raster.md` §4.3): a request there would arrive five
+lines *before* the `FRAME` reload and erase the counter store a VBL handler makes — the braindamage
+demo's post-3D sections set `$FF8205`/`$FF8207` from `$0c3062` to walk eleven `$050000…$0A0000`
+screen buffers, one a field, and a request before the reload leaves the field on the stale base
+buffer (the "completely broken" screens). Hatari puts its VBL at HBL 0 and reloads the counter
+there; the witness is `check-counters`' wrap row (level 0 inside the 50 Hz `VBLANK`, 4 after the
+wrap, and the store that follows stands for the field) and `check-ipl`'s 60 Hz pair.
+
 **The refresh row's anchor was removed, kept, and made to carry the counter — 2026-11-30 (#134).** The
 ruling of 2026-11-29 (*"we can write to a simple variable with no trace of what happened in the past, not to
 a log"*) took the anchor out, and the owner reverted it the same day: *"not many records a frame, i revert my
