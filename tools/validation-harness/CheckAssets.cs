@@ -22,7 +22,10 @@
 //      BITBLK; the header offsets are the canonical layout's (EmuTOS draft.c), the read-back
 //      model equals the fixture and Write(Read(bytes)) is byte-identical;
 //   8. CLI `assets`: screen (with PNG round trip), sprite, tile, sndh, rsc — the envelope,
-//      determinism, --out, and no absolute host path.
+//      determinism, --out, and no absolute host path;
+//   9. the STE DMA sound capture (#450, in SteDmaChecks.cs): a literal 68000 program's
+//      programmed-state writes, the Sound chip's completed FrameBlocks, SREQ/SLOAD and the
+//      Microwire/LMC commands, cut at the completed block.
 // ============================================================================================
 
 using System.Collections.Immutable;
@@ -60,6 +63,8 @@ internal static class AssetsChecks
         PngWriter();
         Console.WriteLine();
         PsgCapture();
+        Console.WriteLine();
+        _failures += SteDmaChecks.Run();
         Console.WriteLine();
         SndhWrap();
         Console.WriteLine();
