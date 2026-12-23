@@ -231,8 +231,9 @@ All addresses are body addresses at base `0x00CB04`; the project's assets live i
   rows; 16 B/row = four big-endian longword planes, no mask field: transparent where all planes
   are 0, mask `~(p0|p1|p2|p3)` computed by `entity_dispatch_draw 0x3CC1E`); frames are named by 40
   animation lists in `0x38782..0x38C7E` (longword pointers, `0xFFFFFFFF` end) hung off the 71
-  non-empty 16-byte type records `0x39920..0x39DD0` (`init_object_from_type 0x3B32E`). **The
-  masked five-field `assets sprite` cannot express it** → **#486**.
+  non-empty 16-byte type records `0x39920..0x39DD0` (`init_object_from_type 0x3B32E`). **Decoded
+  since #486**: the layout is `longword-row` (`assets sprite --layout longword-row --png …
+  --png-roundtrip` writes the frame-sheet PNG; 256 frames, 86 016 B, `identical: true`).
 - **Sound and music** — the engine + data is one contiguous `lea(pc+…)`-relative region
   `0x367FC..0x38782` (8 070 B; code `0x367FC..0x3730C` = 17 routines, data `0x3730C..0x38782`).
   Extracted and wrapped by `assets sndh --init 190 --exit 0 --play 508 --title "Rick Dangerous"`
@@ -510,7 +511,7 @@ rebuilt (`build_html.py` in scratch) and rendered on localhost (17 sections, 58 
 | `check-rebuild` harness row + `validate.sh` row | **landed S5** — 39 `  ok  ` rows over literal fixtures | a graded witness for the rebuild | #478 (closed) |
 | `analysis-cli depack` (the Medway packer decoder) + `check-depack` | format written (`formats.md`), re-implemented in the project's `work/depack-rick.py`; no in-tree decoder/verb | re-unpacking a packed title from the tree alone | **#479** |
 | 8-px row-interleaved plane-byte bitmap tiles (font `0xCC0A`, tilesets `0xEC0A`/`0x10C0A`): `assets tile` has word-interleaved (width % 16) and contiguous-planes only | **landed #485** — `PlanarLayout.PlaneByteRows` + `assets tile --layout plane-byte-rows --png` sheet (grid of ≤ 16 columns, `sheet=` rule in the `tEXt` metadata) | PNG round trip of the font and both tilesets (`identical: true` on the owner's body) | #485 (closed) |
-| unmasked 4-plane longword-row sprites (entity frames `0x1DBDA`, 256 × 336 B): `assets sprite` expects five-field masked 16-px groups | missing; raw slice extracted | PNG round trip of the 256 entity frames | **#486** |
+| unmasked 4-plane longword-row sprites (entity frames `0x1DBDA`, 256 × 336 B): `assets sprite` expects five-field masked 16-px groups | **landed #486** — `assets sprite --layout longword-row` + `--png` frame sheet (grid of ≤ 16 columns, `sheet=sprites,…` in the `tEXt` metadata) | PNG round trip of the 256 entity frames (`identical: true` on the owner's body) | #486 (closed) |
 | PSG tracker decode + a real SNDH player (driver `0x367FC..0x38782` wraps and round-trips; the timer vector is absolute, `sound_play` takes a channel index and a replay flag, tempo is MFP Timer A) | missing; tables documented, container round trip `identical: true` | a playable SNDH and a decoded song compared with the PSG capture | **#487** |
 | raw input injection on a floppy boot with ACIA reading-PC attribution (`keys` boots a ROM image only; `probe` boots a floppy but has no injection; `boot --type` is gated on the desktop — on the title `type_frame=never`, `type_bytes=0` because the cracktro's `Crawcin` blocks before the desktop) | missing; S4 and S6 measured on a scratch driver outside the-st (`work/s4-injector/`: `Controllers.Press/Release`, `Controllers.Stick`, `MachineDebugger`; `scripts/s6-pause.json` re-probed the P pause with frame peeks) | attributing the title's stick/key read sites (`0x3AE17`/`0x3AE18`) to injected bytes from the tree alone; the live run of `enter_high_score`, the level-select screen and the epilogue (S6 static-only, `guide/10` §10.3) | **#490** (filed by S4) |
 | the guide's citation checker (every citation resolves) | scratch (`work/guide-citations.py`, outside the-st): S8's run — **0 unresolved over the 17 markdown files**, 201 address tokens, 0 name+address pairs, 289 symbol mentions (`analysis/s8-guide-citations.txt`); the three address classes kept apart | re-checking a guide's citations after an edit | **#517** (filed S8) |

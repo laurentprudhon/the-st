@@ -65,6 +65,8 @@ internal static class AssetsChecks
         Console.WriteLine();
         PlaneByteRowsTiles();
         Console.WriteLine();
+        LongwordRowSprites();
+        Console.WriteLine();
         PngWriter();
         Console.WriteLine();
         PsgCapture();
@@ -752,6 +754,163 @@ internal static class AssetsChecks
     }
 
     // =========================================================================================
+    // 3c. the longword-row sprite layout and its sheet PNG (#486)
+    // =========================================================================================
+
+    static void LongwordRowSprites()
+    {
+        Console.WriteLine("3c. longword-row sprites — four big-endian plane longs a 32-px row, no mask field, sheet PNG");
+
+        bool tokens = SpriteLayouts.Token(SpriteLayout.LongwordRow) == "longword-row"
+                      && SpriteLayouts.Token(SpriteLayout.Masked) == "masked"
+                      && SpriteLayouts.Parse("longword-row") == SpriteLayout.LongwordRow
+                      && SpriteLayouts.Parse("masked") == SpriteLayout.Masked;
+
+        // one 32 × 2 literal: row 0 plane 0 = $80000000 (pixel 0 index 1), plane 1 = $40000000
+        // (pixel 1 index 2); row 1 plane 3 = $00000001 (pixel 31 index 8).
+        byte[] literal =
+        [
+            0x80, 0x00, 0x00, 0x00, 0x40, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00,
+            0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x01,
+        ];
+        LongwordSpriteSet one = LongwordSprites.Decode(literal, 32, 2, 1);
+        LongwordSprite frame = one.Sprites[0];
+        bool literalShape = one.SpriteBytes == 32 && LongwordSpriteSet.WordPixels == 32 && LongwordSpriteSet.BytesPerWordRow == 16
+                            && frame.IndexAt(0, 0) == 1 && frame.IndexAt(1, 0) == 2
+                            && frame.IsTransparent(2, 0) && frame.IndexAt(2, 0) == 0
+                            && frame.IndexAt(31, 1) == 8 && !frame.IsTransparent(31, 1) && frame.IsTransparent(0, 1)
+                            && LongwordSprites.Encode(one).AsSpan().SequenceEqual(literal);
+        Check(tokens && literalShape,
+            "a 32-px row is four big-endian plane longs, bit 31 the leftmost pixel, no mask: all planes zero is transparent",
+            $"32 × 2 sprite = {one.SpriteBytes} B; pixel 0 = {frame.IndexAt(0, 0)}, pixel 1 = {frame.IndexAt(1, 0)}, pixel 31 row 1 = {frame.IndexAt(31, 1)}, {frame.TransparentCount} transparent pixels");
+
+        // a two-frame set of 32 × 3 (16 bytes a row, 48 bytes a frame)
+        const int width = 32;
+        const int height = 3;
+        const int count = 2;
+        var indices = new byte[count * width * height];
+        for (int sprite = 0; sprite < count; sprite++)
+        {
+            for (int y = 0; y < height; y++)
+            {
+                for (int x = 0; x < width; x++)
+                {
+                    byte value = (byte)((x + (y * 5) + (sprite * 7)) & 0xF);
+                    indices[(sprite * width * height) + (y * width) + x] = value == 0 ? (byte)0 : value;
+                }
+            }
+        }
+
+        byte[] bytes = BuildLongwordRows(indices, width, height, count);
+        LongwordSpriteSet set = LongwordSprites.Decode(bytes, width, height, count);
+        byte[] reencoded = LongwordSprites.Encode(set);
+        bool cellsAgree = true;
+        for (int sprite = 0; sprite < count && cellsAgree; sprite++)
+        {
+            LongwordSprite item = set.Sprites[sprite];
+            for (int y = 0; y < height && cellsAgree; y++)
+            {
+                for (int x = 0; x < width && cellsAgree; x++)
+                {
+                    int at = (sprite * width * height) + (y * width) + x;
+                    if (item.IsTransparent(x, y) != (indices[at] == 0) || item.IndexAt(x, y) != indices[at])
+                    {
+                        cellsAgree = false;
+                    }
+                }
+            }
+        }
+
+        Check(set.SpriteBytes == 48 && set.DataBytes == 96 && cellsAgree,
+            "the longword-row decode reads indices and derives transparency (all four planes zero)",
+            $"{set.Count} frames × {set.SpriteBytes} B, transparent {set.Sprites[0].TransparentCount} + {set.Sprites[1].TransparentCount} pixels");
+        Check(reencoded.AsSpan().SequenceEqual(bytes),
+            "encode(decode(bytes)) returns the identical longword-row sprite bytes");
+
+        string widthRefusal = string.Empty;
+        bool widthRefused = false;
+        try
+        {
+            LongwordSprites.Decode(new byte[64], 16, 2, 1);
+        }
+        catch (ArgumentOutOfRangeException exception)
+        {
+            widthRefused = true;
+            widthRefusal = exception.Message;
+        }
+
+        Check(widthRefused, "a longword-row width that is not a multiple of 32 is refused by name", widthRefusal);
+
+        // a 17-frame sheet (16 columns × 2 rows of 32 × 3 frames = 512 × 6) through the PNG
+        const int sheetCount = 17;
+        var sheetIndices = new byte[sheetCount * width * height];
+        for (int sprite = 0; sprite < sheetCount; sprite++)
+        {
+            for (int y = 0; y < height; y++)
+            {
+                for (int x = 0; x < width; x++)
+                {
+                    sheetIndices[(sprite * width * height) + (y * width) + x] = (byte)((x + (y * 3) + sprite) & 0xF);
+                }
+            }
+        }
+
+        byte[] sheetBytes = BuildLongwordRows(sheetIndices, width, height, sheetCount);
+        LongwordSpriteSet sheetSet = LongwordSprites.Decode(sheetBytes, width, height, sheetCount);
+        PlanarImage sheetImage = LongwordSprites.ToSheet(sheetSet, Palette.FromStWords(BuildPaletteWords()));
+        var sheetAsset = new PictureAsset(0x0000, sheetImage, LongwordSprites.SheetRule(sheetSet));
+        byte[] sheetPng = sheetAsset.ToPng();
+        PictureAsset sheetBack = PictureAsset.FromPng(sheetPng);
+        string sheetRule = sheetBack.Sheet ?? string.Empty;
+        LongwordSpriteSet sheetAgain = LongwordSprites.FromSheet(sheetBack);
+        byte[] sheetRebuilt = LongwordSprites.Encode(sheetAgain);
+        bool paddingZero = true;
+        for (int x = width; x < 512; x++)
+        {
+            if (sheetImage.Indices[(3 * 512) + x] != 0)
+            {
+                paddingZero = false;
+            }
+        }
+
+        Check(sheetImage.Geometry == new PlanarGeometry(512, 6, 4, PlanarLayout.ContiguousPlanes) && paddingZero,
+            "a 17-frame sprite sheet composes into a 16 × 2 grid of 32 × 3 frames (512 × 6), the unused cell left at index 0",
+            $"sheet {sheetImage.Geometry.Width} × {sheetImage.Geometry.Height}, rule '{LongwordSprites.SheetRule(sheetSet)}'");
+        Check(sheetRule == "sprites,32,3,17,longword-row" && sheetAgain.Count == sheetCount
+              && sheetRebuilt.AsSpan().SequenceEqual(sheetBytes),
+            "binary → sheet PNG → binary rebuilds the 816 longword-row bytes from the PNG's own sheet metadata",
+            $"rule '{sheetRule}', {sheetPng.Length}-byte PNG, {sheetRebuilt.Length} bytes rebuilt");
+
+        byte[] mutatedBytes = (byte[])bytes.Clone();
+        mutatedBytes[3] ^= 0x01;
+        LongwordSpriteSet mutatedSet = LongwordSprites.Decode(mutatedBytes, width, height, count);
+        int pixelMismatches = 0;
+        for (int at = 0; at < width * height; at++)
+        {
+            if (mutatedSet.Sprites[0].Indices[at] != indices[at])
+            {
+                pixelMismatches++;
+            }
+        }
+
+        var mutatedIndices = (byte[])indices.Clone();
+        mutatedIndices[5] ^= 0x04;
+        byte[] mutatedEncode = BuildLongwordRows(mutatedIndices, width, height, count);
+        int byteMismatches = 0;
+        for (int at = 0; at < bytes.Length; at++)
+        {
+            if (mutatedEncode[at] != bytes[at])
+            {
+                byteMismatches++;
+            }
+        }
+
+        Check(pixelMismatches == 1 && byteMismatches == 1 && !LongwordSprites.Encode(mutatedSet).SequenceEqual(bytes),
+            "one mutated longword byte changes exactly one pixel and one mutated pixel changes exactly one plane bit (the rows can go red)",
+            $"{pixelMismatches} pixel mismatch, {byteMismatches} byte mismatch");
+    }
+
+    // =========================================================================================
     // 4. the PNG writer
     // =========================================================================================
 
@@ -1374,6 +1533,37 @@ internal static class AssetsChecks
                           && root.GetProperty("sprites").GetArrayLength() == 1
                           && root.GetProperty("sprites")[0].GetProperty("transparent").GetInt32() == 16;
                 Check(ok, "CLI assets sprite: the typed grid facts, 16 transparent pixels of 64, round trip true");
+            }
+
+            // longword-row sprites with a sheet PNG round trip (#486)
+            const int lwWidth = 32;
+            const int lwHeight = 2;
+            var lwIndices = new byte[lwWidth * lwHeight];
+            for (int i = 0; i < lwIndices.Length; i++)
+            {
+                lwIndices[i] = (byte)(((i % lwWidth) + (i / lwWidth)) & 0xF);
+            }
+
+            byte[] lwBytes = BuildLongwordRows(lwIndices, lwWidth, lwHeight, 1);
+            string lwPath = Path.Combine(directory, "frames.bin");
+            File.WriteAllBytes(lwPath, lwBytes);
+            string lwPng = Path.Combine(directory, "frames.png");
+            string lwRun = RunCli($"assets sprite {lwPath} --width {lwWidth} --height {lwHeight} --count 1 --layout longword-row --png {lwPng} --png-roundtrip", out int lwExit);
+            using (JsonDocument document = JsonDocument.Parse(lwRun))
+            {
+                JsonElement root = document.RootElement;
+                bool ok = lwExit == 0 && root.GetProperty("ok").GetBoolean()
+                          && root.GetProperty("asset").GetString() == "sprite"
+                          && root.GetProperty("layout").GetString() == "longword-row"
+                          && !root.GetProperty("maskFirst").GetBoolean()
+                          && root.GetProperty("transparentWhere").GetString() == "all-planes-zero"
+                          && root.GetProperty("roundTrip").GetBoolean()
+                          && root.GetProperty("png").GetProperty("identical").GetBoolean()
+                          && root.GetProperty("png").GetProperty("sheet").GetString() == "sprites,32,2,1,longword-row"
+                          && root.GetProperty("sprites").GetArrayLength() == 1
+                          && File.Exists(lwPng)
+                          && File.ReadAllBytes(lwPng).Length == root.GetProperty("png").GetProperty("bytes").GetInt32();
+                Check(ok, "CLI assets sprite --layout longword-row: decoded, --png writes the frame sheet PNG, --png-roundtrip identical");
             }
 
             // tile

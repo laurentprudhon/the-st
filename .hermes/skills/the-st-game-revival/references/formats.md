@@ -242,7 +242,9 @@ consecutive planar tiles; sndh = container wrap); the shapes here are the title'
   `0x3C6CC` is 74 longwords** (indexed `(type-1)*4` at `0x3CC5E`; types 24–73 → the generic
   object handler `fn_03ed48 0x3ED48`, type 74 → `level_script_step 0x3D442`; no `0xFFFF`
   sentinel — the S2 seed list's 25 are the unique targets, see §5.7).
-- Not expressible by `assets sprite` (five-field masked 16-px groups) → **#486**.
+- Expressible since **#486**: `assets sprite … --width 32 --height 21 --count 256 --layout
+  longword-row --offset <body-0xCB04> --png <out> --png-roundtrip` (the frame sheet PNG is a grid
+  of up to 16 columns with `sheet=sprites,32,21,256,longword-row` in its `tEXt` metadata).
 
 ### 5.5 Sound engine and music tables
 

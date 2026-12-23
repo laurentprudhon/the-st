@@ -32,6 +32,12 @@ Format facts and fixture constants for `src/TheST.Emulator/Analysis/Assets` and 
 
 - Rows of 16-pixel groups; each group is 5 big-endian 16-bit fields: mask, plane 0, plane 1,
   plane 2, plane 3. Set mask bit = transparent (index recorded 0); plane 0 is the LSB.
+- Longword-row sprites (#486): 32-pixel groups of four big-endian 32-bit planes (plane 0 at +0,
+  plane 3 at +12; bit 31 the leftmost pixel); 16 B a group; no mask field — a pixel with all four
+  plane bits clear is transparent (`~(p0|p1|p2|p3)`). Width % 32. `SpriteLayouts.Token`/`Parse`:
+  `masked`, `longword-row`. CLI `assets sprite … --layout longword-row [--png … --png-roundtrip]`;
+  the sheet rule is `sheet=sprites,<width>,<height>,<count>,longword-row` and `LongwordSprites.FromSheet`
+  partitions it back.
 - Tile set: consecutive planar images of one `PlanarGeometry` (any of the three layouts).
 - Tile sheet PNG (#485): `Tiles.ToSheet` composes a tile set into one `PlanarImage` (up to
   `Tiles.SheetColumns` = 16 tiles a row, unused cells index 0); the PNG's `tEXt` metadata carries

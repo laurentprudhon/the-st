@@ -240,22 +240,73 @@ public static partial class Cli
         int height = IntOption(options, "height", 0, required: true);
         int count = IntOption(options, "count", 0, required: true);
         int offset = IntOption(options, "offset", 0);
+        SpriteLayout layout = SpriteLayouts.Parse(options.TryGetValue("layout", out string? layoutText) ? layoutText : "masked");
+        if (layout == SpriteLayout.LongwordRow)
+        {
+            return AssetLongwordSprite(bytes, width, height, count, offset, options);
+        }
+
+        ushort firstWord = HexWordOption(options, "first-word", 0);
         MaskedSpriteSet set = MaskedSprites.Decode(bytes, width, height, count, offset);
         byte[] reencoded = MaskedSprites.Encode(set);
 
         var json = new JsonOut();
         json.BeginObject();
         json.Prop("ok", true).Prop("verb", "assets").Prop("asset", "sprite");
+        json.Prop("layout", SpriteLayouts.Token(SpriteLayout.Masked));
         json.Prop("width", set.Width).Prop("height", set.Height).Prop("count", set.Count)
             .Prop("groupPixels", MaskedSpriteSet.GroupPixels)
             .Prop("fieldsPerGroup", MaskedSpriteSet.FieldsPerGroup)
             .Prop("bytesPerGroup", MaskedSpriteSet.BytesPerGroup)
             .Prop("maskFirst", true).Prop("maskTransparent", true).Prop("plane0Lsb", true)
+            .Prop("firstWord", firstWord.ToString("X4", CultureInfo.InvariantCulture))
             .Prop("bytes", set.DataBytes)
             .Prop("roundTrip", reencoded.Length == set.DataBytes
                 && reencoded.AsSpan().SequenceEqual(bytes.AsSpan(offset, set.DataBytes)));
         json.BeginArray("sprites");
         foreach (MaskedSprite sprite in set.Sprites)
+        {
+            json.BeginObject();
+            json.Prop("transparent", sprite.TransparentCount);
+            WriteIndices(json, "indices", sprite.Indices);
+            json.EndObject();
+        }
+
+        json.EndArray();
+        json.EndObject();
+        return json;
+    }
+
+    static JsonOut AssetLongwordSprite(byte[] bytes, int width, int height, int count, int offset, Dictionary<string, string> options)
+    {
+        LongwordSpriteSet set = LongwordSprites.Decode(bytes, width, height, count, offset);
+        byte[] reencoded = LongwordSprites.Encode(set);
+        ushort firstWord = HexWordOption(options, "first-word", 0);
+        int columns = Math.Min(set.Count, Tiles.SheetColumns);
+
+        var json = new JsonOut();
+        json.BeginObject();
+        json.Prop("ok", true).Prop("verb", "assets").Prop("asset", "sprite");
+        json.Prop("layout", SpriteLayouts.Token(SpriteLayout.LongwordRow));
+        json.Prop("width", set.Width).Prop("height", set.Height).Prop("count", set.Count)
+            .Prop("wordPixels", LongwordSpriteSet.WordPixels)
+            .Prop("bytesPerWordRow", LongwordSpriteSet.BytesPerWordRow)
+            .Prop("maskFirst", false).Prop("transparentWhere", "all-planes-zero").Prop("plane0Lsb", true)
+            .Prop("firstWord", firstWord.ToString("X4", CultureInfo.InvariantCulture))
+            .Prop("bytes", set.DataBytes)
+            .Prop("roundTrip", reencoded.Length == set.DataBytes
+                && reencoded.AsSpan().SequenceEqual(bytes.AsSpan(offset, set.DataBytes)));
+        WriteSheetPng(json, firstWord, LongwordSprites.SheetRule(set), LongwordSprites.ToSheet(set, PaletteOption(options, 16)), set.DataBytes, options,
+            png =>
+            {
+                LongwordSpriteSet back = LongwordSprites.FromSheet(PictureAsset.FromPng(png));
+                byte[] rebuilt = LongwordSprites.Encode(back);
+                return back.Count == set.Count && rebuilt.Length == set.DataBytes
+                    && rebuilt.AsSpan().SequenceEqual(bytes.AsSpan(offset, set.DataBytes));
+            },
+            new[] { ("sprites", set.Count), ("columns", columns), ("rows", (set.Count + columns - 1) / columns) });
+        json.BeginArray("sprites");
+        foreach (LongwordSprite sprite in set.Sprites)
         {
             json.BeginObject();
             json.Prop("transparent", sprite.TransparentCount);

@@ -655,12 +655,16 @@ from the view rather than from a search over the file:
   latches (`view.Video.Palette(i)`), ST `$0RGB` and STE 12-bit words side by side; the committed frame
   (`FrameSnapshot`, exists) is the reference a decode is compared against.
 - **Sprites and tiles**: the mask field ahead of the planes, a set bit means transparent; a sprite set
-  is a typed data structure the agent names. Three planar layouts as data: `word-interleaved`
+  is a typed data structure the agent names. Two sprite layouts: `masked` (five 16-bit fields a
+  16-pixel group, the mask first) and `longword-row` (#486: 32-pixel groups of four big-endian
+  32-bit planes, bit 31 the leftmost pixel, no mask — a pixel whose four plane bits are all clear is
+  transparent). Three planar layouts as data: `word-interleaved`
   (width % 16), `contiguous-planes`, and `plane-byte-rows` (#485: each row carries plane 0's bytes,
   then plane 1's, …, `width / 8` bytes a plane, bit 7 the leftmost pixel — an 8 × 8 four-plane tile
   is 32 bytes, eight rows of four plane bytes). A tile set composes into a sheet PNG (up to 16 tiles
   a row) whose `tEXt` metadata carries the partition rule (`sheet=tiles,8,8,256,plane-byte-rows`), so
-  `binary → sheet PNG → binary` rebuilds every tile byte.
+  `binary → sheet PNG → binary` rebuilds every tile byte; a longword-row sprite set does the same
+  (`sheet=sprites,32,21,256,longword-row`).
 - **PNG writer**: ours, over `System.IO.Compression` (the shared framework's DEFLATE — no package), the
   metadata block holding the first word, the palette and (for a tile/sprite sheet) its sheet rule so
   `binary → PNG → binary` returns the identical bytes.
