@@ -5,9 +5,11 @@
 > corrections), `a414d974` (#485), `a083e5e0` (#486), `84794479` (#487), `c0f891e2` (this record),
 > `33841261` (docs(skills): the bare-machine traps), and **`4a4a1226`** — the merge of `origin/main`
 > **`ab74ccf8`** (which had taken #516 sound-record, #517 check-citations, #518 assets map and the
-> #492 fix while the branch was cut) into the branch. The merge conflicted in two places, resolved by union: the option whitelist in `AssetsCli.cs` (`tileset … rows-out` beside `player`,
-> `song`, `frames`) and the "Sprites and tiles" / "Sound" bullets of `design/analysis-toolchain.md`
-> §6. Analysis only: `git diff --stat origin/main HEAD -- src/TheST.Machine` is empty, no new
+> #492 fix while the branch was cut) into the branch. The merge conflicted in two places, resolved
+> by union: the option whitelist in `AssetsCli.cs` (`tileset … rows-out` beside `player`, `song`,
+> `frames`) and the "Sprites and tiles" / "Sound" bullets of `design/analysis-toolchain.md` §6. One
+> further docs-only merge followed (`5b5894c7`, the #492 fifth-sitting brief) before the push to
+> `main`. Analysis only: `git diff --stat origin/main HEAD -- src/TheST.Machine` is empty, no new
 > package, `net11.0`, the CLI references `TheST.Emulator` only; on the merged tree `TheST.sln`
 > Debug and Release, the harness project and `analysis-cli` all `0 Warning(s), 0 Error(s)`;
 > `scripts/check-layers.sh` PASS; `check-assets` PASS with **92 `ok`** (82 + `main`'s 10 from the map
