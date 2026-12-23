@@ -141,6 +141,9 @@ internal static class Program
             case "check-rebuild":
                 return RebuildChecks.Run();
 
+            case "check-depack":
+                return DepackChecks.Run();
+
             case "check-machine-api":
 #if DEBUG
                 return MachineApiChecks.Run();
@@ -689,6 +692,9 @@ internal static class Program
                                                  the file's chain, the diff census, the tail kept, the
                                                  fragmented chain, the refusals), the .st encoder and
                                                  analysis-cli rebuild over literal fixtures
+              check-depack                       #479: the Medway packer decoder (six tokens, the refill
+                                                 sentinel, the dead second seed) and analysis-cli
+                                                 depack over a literal packed PRG and named refusals
               check-spool                        #234: the spool's identity (a content hash), the
                                                  upload across the seam in 48 KiB base64 chunks and
                                                  its three refusals, `store` / `disk-insert` /

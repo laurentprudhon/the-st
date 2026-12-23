@@ -22,13 +22,14 @@ public static partial class Cli
 
         if (args.Length == 0)
         {
-            return Error(stdout, "no verb given; expected survey, files, extract, prg, disasm, cfg, decompile, compile, assets, keys, run, session, init, library, probe, sound-record, trace-diff, rebuild, check-citations or excerpt", "args");
+            return Error(stdout, "no verb given; expected survey, files, extract, prg, depack, disasm, cfg, decompile, compile, assets, keys, run, session, init, library, probe, sound-record, trace-diff, rebuild, check-citations or excerpt", "args");
         }
 
         string verb = args[0];
         var arguments = args[1..].ToList();
         string? outFile = null;
-        if (verb != "extract")
+        // extract and depack own their --out: a directory for extract, the decoded PRG for depack.
+        if (verb != "extract" && verb != "depack")
         {
             for (int i = 0; i < arguments.Count; i++)
             {
@@ -50,6 +51,7 @@ public static partial class Cli
                 "files" => Files(arguments),
                 "extract" => Extract(arguments),
                 "prg" => Prg(arguments),
+                "depack" => DepackVerb(arguments),
                 "disasm" => Disasm(arguments),
                 "cfg" => CfgVerb(arguments),
                 "decompile" => DecompileVerb(arguments),
