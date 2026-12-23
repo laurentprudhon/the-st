@@ -327,8 +327,9 @@ internal static class BeamChecks
         Console.WriteLine("8. hidden 400-line colour — GLUE high-res timing, Shifter medium: 501 lines of 2-tick pixels");
 
         var b = new Bench();
-        b.RunTo(0);
-        b.Base(1, PatternBase);
+        // the base latches are read at the field's reload (#492): they are written before the
+        // machine runs, so the first field counts from them
+        b.Base(0, PatternBase);
         b.Fill(PatternBase, 0x8000, 0xFF);
         b.Palette(2, 0, 0x0700);
         b.RunTo(3);
@@ -599,7 +600,9 @@ internal static class BeamChecks
         /// <summary>50 (or 60) at the start, the video base at <see cref="PatternBase"/>, the pattern and the palette.</summary>
         public void Setup(int? hertz)
         {
-            RunTo(0);
+            // the base latches are read at the field's reload — the `FRAME` pulse is the field's
+            // line 0 (#492) — so they are written before the machine starts: the first field
+            // counts from them, a store inside the field would wait for the next wrap.
             if (hertz == 50)
             {
                 Machine.SystemControlUnit.SyncLatchWrite(0x02, 0);
@@ -609,7 +612,7 @@ internal static class BeamChecks
                 Machine.SystemControlUnit.SyncLatchWrite(0x00, 0);
             }
 
-            Base(1, PatternBase);
+            Base(0, PatternBase);
             Fill(PatternBase, 0x8000, 0xFF);
             Palette(2, 0, 0x0700);       // colour 0: red — the border every row paints in
             RunTo(4);

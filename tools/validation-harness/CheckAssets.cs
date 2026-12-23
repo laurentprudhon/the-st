@@ -66,6 +66,8 @@ internal static class AssetsChecks
         RscReader();
         Console.WriteLine();
         CliVerb();
+        Console.WriteLine();
+        TileMap();
 
         Console.WriteLine();
         if (_failures == 0)
@@ -1267,6 +1269,257 @@ internal static class AssetsChecks
         var writer = new StringWriter();
         exitCode = Cli.Run(arguments.Split(' ', StringSplitOptions.RemoveEmptyEntries), writer);
         return writer.ToString().TrimEnd('\n');
+    }
+
+    // =========================================================================================
+    // assets map (#518): a tileset and a cell grid rendered to a PNG and to text rows
+    // =========================================================================================
+
+    static void TileMap()
+    {
+        Console.WriteLine("assets map (#518) — a two-tile tileset and a hand-written cell grid to a PNG and text rows");
+
+        string directory = Path.Combine(Path.GetTempPath(), $"the-st-assets-map-{Environment.ProcessId}-{Guid.NewGuid():N}");
+        Directory.CreateDirectory(directory);
+        try
+        {
+            // Two 16 x 16 x 4 word-interleaved tiles (2 x 128 bytes), behind a 16-byte header, and a
+            // 3 x 2 cell grid of 2-byte big-endian cells at offset 16 + 256 = 272.
+            const int HeaderBytes = 16;
+            const int TileBytes = 128;
+            const int MapOffset = HeaderBytes + (2 * TileBytes);
+            byte[] tile0 = ScreenIndices(16, 16);
+            for (int i = 0; i < tile0.Length; i++)
+            {
+                tile0[i] = (byte)((tile0[i] & 1) != 0 ? 3 : 0);
+            }
+
+            byte[] tile1 = ScreenIndices(16, 16);
+            for (int i = 0; i < tile1.Length; i++)
+            {
+                tile1[i] = (byte)((tile1[i] & 1) != 0 ? 12 : 7);
+            }
+
+            int[,] cells = { { 0, 1, 0 }, { 1, 1, 0 } };
+            byte[] fixture = new byte[MapOffset + (9 * 2)];
+            for (int i = 0; i < HeaderBytes; i++)
+            {
+                fixture[i] = (byte)(0x40 + i);
+            }
+
+            BuildInterleaved(tile0, 16, 16, 4).CopyTo(fixture, HeaderBytes);
+            BuildInterleaved(tile1, 16, 16, 4).CopyTo(fixture, HeaderBytes + TileBytes);
+            for (int row = 0; row < 2; row++)
+            {
+                for (int column = 0; column < 3; column++)
+                {
+                    int at = MapOffset + (((row * 3) + column) * 2);
+                    fixture[at] = (byte)(cells[row, column] >> 8);
+                    fixture[at + 1] = (byte)cells[row, column];
+                }
+            }
+
+            string fixturePath = Path.Combine(directory, "map.bin");
+            File.WriteAllBytes(fixturePath, fixture);
+            string paletteOption = string.Join(",", BuildPaletteWords().Select(word => word.ToString("X4", CultureInfo.InvariantCulture)));
+            string pngPath = Path.Combine(directory, "map.png");
+            string rowsPath = Path.Combine(directory, "map.txt");
+
+            // The composed picture the fixture names, built here from the two tiles.
+            byte[][] tiles = [tile0, tile1];
+            var expected = new byte[48 * 32];
+            for (int y = 0; y < 32; y++)
+            {
+                for (int x = 0; x < 48; x++)
+                {
+                    int tile = cells[y / 16, x / 16];
+                    expected[(y * 48) + x] = tiles[tile][((y % 16) * 16) + (x % 16)];
+                }
+            }
+
+            string run = RunCli(
+                $"assets map {fixturePath} --tileset {HeaderBytes} --tile-bytes {TileBytes} --layout word-interleaved " +
+                $"--map {MapOffset} --cols 3 --rows 2 --cell 2 --palette {paletteOption} --png {pngPath} " +
+                $"--png-roundtrip --rows-out {rowsPath}", out int exit);
+            using (JsonDocument document = JsonDocument.Parse(run))
+            {
+                JsonElement root = document.RootElement;
+                bool ok = exit == 0 && root.GetProperty("ok").GetBoolean()
+                          && root.GetProperty("asset").GetString() == "map"
+                          && root.GetProperty("geometry").GetString() == "48x32x4 word-interleaved"
+                          && root.GetProperty("width").GetInt32() == 48 && root.GetProperty("height").GetInt32() == 32
+                          && root.GetProperty("tilesetOffset").GetInt32() == HeaderBytes
+                          && root.GetProperty("tileBytes").GetInt32() == TileBytes
+                          && root.GetProperty("tileWidth").GetInt32() == 16 && root.GetProperty("tileHeight").GetInt32() == 16
+                          && root.GetProperty("tileCount").GetInt32() == 2 && root.GetProperty("maxTile").GetInt32() == 1
+                          && root.GetProperty("mapOffset").GetInt32() == MapOffset
+                          && root.GetProperty("cols").GetInt32() == 3 && root.GetProperty("rows").GetInt32() == 2
+                          && root.GetProperty("cell").GetInt32() == 2 && root.GetProperty("indexMask").GetInt32() == 0xFFFF
+                          && root.GetProperty("scale").GetInt32() == 1;
+                Check(ok,
+                    "CLI assets map: the geometry, tile shape and offsets it reads, and the cell grid it composes",
+                    $"{run[..Math.Min(run.Length, 200)]}");
+
+                string indicesSha = root.GetProperty("indicesSha256").GetString() ?? string.Empty;
+                Check(indicesSha == AnalysisHash.Sha256Hex(expected),
+                    "the composed pixels' sha256 equals the expected 3 x 2 grid of the two tiles",
+                    $"{indicesSha} against {AnalysisHash.Sha256Hex(expected)}");
+
+                JsonElement png = root.GetProperty("png");
+                byte[] pngBytes = File.Exists(pngPath) ? File.ReadAllBytes(pngPath) : [];
+                bool pngOk = png.GetProperty("identical").GetBoolean()
+                             && png.GetProperty("width").GetInt32() == 48 && png.GetProperty("height").GetInt32() == 32
+                             && png.GetProperty("colourType").GetString() == "indexed-8"
+                             && png.GetProperty("paletteEntries").GetInt32() == 16
+                             && png.GetProperty("signature").GetString() == "PNG"
+                             && png.GetProperty("bytes").GetInt32() == pngBytes.Length
+                             && png.GetProperty("sha256").GetString() == AnalysisHash.Sha256Hex(pngBytes);
+                Check(pngOk, "assets map --png --png-roundtrip writes the PNG and reports its size, sha256 and identical:true",
+                    $"{pngBytes.Length} bytes, sha256 {png.GetProperty("sha256").GetString()}");
+
+                bool readBack = false;
+                if (pngBytes.Length > 0)
+                {
+                    PictureAsset back = Png.Read(pngBytes);
+                    readBack = back.Image.Geometry.Width == 48 && back.Image.Geometry.Height == 32
+                               && back.Image.Geometry.Layout == PlanarLayout.WordInterleaved
+                               && back.Image.Indices.AsSpan().SequenceEqual(expected)
+                               && back.Image.Palette.StWords().Take(16).SequenceEqual(BuildPaletteWords());
+                }
+
+                Check(readBack,
+                    "the PNG reads back as the composed picture: its tEXt geometry, its palette and every pixel index",
+                    readBack ? "48 x 32, 16 colours, 1 536 indices equal" : "the round trip does not match");
+
+                string rowsText = File.Exists(rowsPath) ? File.ReadAllText(rowsPath) : string.Empty;
+                bool rowsOk = rowsText == "0000 0001 0000\n0001 0001 0000\n"
+                              && root.GetProperty("text").GetProperty("lines").GetInt32() == 2
+                              && root.GetProperty("text").GetProperty("bytes").GetInt32() == Encoding.UTF8.GetByteCount(rowsText)
+                              && root.GetProperty("text").GetProperty("sha256").GetString() == AnalysisHash.Sha256Hex(Encoding.UTF8.GetBytes(rowsText));
+                Check(rowsOk,
+                    "assets map --rows-out writes one text line per cell row, the cells as 4-digit hex",
+                    rowsText.Replace("\n", "\\n"));
+            }
+
+            // Determinism: a second run's PNG and rows are byte-identical.
+            string pngPath2 = Path.Combine(directory, "map2.png");
+            string rowsPath2 = Path.Combine(directory, "map2.txt");
+            string run2 = RunCli(
+                $"assets map {fixturePath} --tileset {HeaderBytes} --tile-bytes {TileBytes} --layout word-interleaved " +
+                $"--map {MapOffset} --cols 3 --rows 2 --cell 2 --palette {paletteOption} --png {pngPath2} " +
+                $"--png-roundtrip --rows-out {rowsPath2}", out int exit2);
+            Check(exit2 == 0 && run2 == run &&
+                  File.ReadAllBytes(pngPath).AsSpan().SequenceEqual(File.ReadAllBytes(pngPath2)) &&
+                  File.ReadAllText(rowsPath) == File.ReadAllText(rowsPath2),
+                "two runs write byte-identical PNGs, rows and payloads (no clock, no host path)",
+                $"{run.Length} payload chars");
+
+            // --scale 2: the composed picture doubled, the PNG 96 x 64, the pixels replicated 2 x 2.
+            string scaledPng = Path.Combine(directory, "map-scale2.png");
+            string scaledRun = RunCli(
+                $"assets map {fixturePath} --tileset {HeaderBytes} --tile-bytes {TileBytes} --layout word-interleaved " +
+                $"--map {MapOffset} --cols 3 --rows 2 --cell 2 --scale 2 --png {scaledPng} --png-roundtrip", out int scaledExit);
+            using (JsonDocument scaledDoc = JsonDocument.Parse(scaledRun))
+            {
+                JsonElement root = scaledDoc.RootElement;
+                PictureAsset? scaledBack = File.Exists(scaledPng) ? Png.Read(File.ReadAllBytes(scaledPng)) : null;
+                var expectedScaled = new byte[96 * 64];
+                for (int y = 0; y < 64; y++)
+                {
+                    for (int x = 0; x < 96; x++)
+                    {
+                        expectedScaled[(y * 96) + x] = expected[((y / 2) * 48) + (x / 2)];
+                    }
+                }
+
+                Check(scaledExit == 0 && root.GetProperty("width").GetInt32() == 96 && root.GetProperty("height").GetInt32() == 64
+                      && root.GetProperty("scale").GetInt32() == 2
+                      && root.GetProperty("png").GetProperty("width").GetInt32() == 96
+                      && root.GetProperty("png").GetProperty("height").GetInt32() == 64
+                      && root.GetProperty("png").GetProperty("identical").GetBoolean()
+                      && scaledBack is not null && scaledBack.Image.Indices.AsSpan().SequenceEqual(expectedScaled),
+                    "--scale 2 doubles every pixel: a 96 x 64 PNG whose indices are the composed grid replicated 2 x 2",
+                    $"{root.GetProperty("png").GetProperty("bytes").GetInt32()} bytes");
+            }
+
+            // --index-mask: the tile index is the cell's low bits; the high bits are the map's own flags.
+            byte[] flagged = new byte[HeaderBytes + (2 * TileBytes) + 4];
+            Array.Copy(fixture, flagged, HeaderBytes + (2 * TileBytes));
+            flagged[^4] = 0x80; flagged[^3] = 0x01;   // cell value $8001 -> tile 1 under mask $0001
+            flagged[^2] = 0x80; flagged[^1] = 0x00;   // cell value $8000 -> tile 0
+            string flaggedPath = Path.Combine(directory, "flagged.bin");
+            File.WriteAllBytes(flaggedPath, flagged);
+            string flaggedRows = Path.Combine(directory, "flagged.txt");
+            string flaggedPng = Path.Combine(directory, "flagged.png");
+            string flaggedRun = RunCli(
+                $"assets map {flaggedPath} --tileset {HeaderBytes} --tile-bytes {TileBytes} --layout word-interleaved " +
+                $"--map {HeaderBytes + (2 * TileBytes)} --cols 2 --rows 1 --cell 2 --index-mask 1 --png {flaggedPng} --rows-out {flaggedRows}",
+                out int flaggedExit);
+            using (JsonDocument flaggedDoc = JsonDocument.Parse(flaggedRun))
+            {
+                JsonElement root = flaggedDoc.RootElement;
+                string text = File.Exists(flaggedRows) ? File.ReadAllText(flaggedRows) : string.Empty;
+                var expectedFlagged = new byte[32 * 16];
+                for (int y = 0; y < 16; y++)
+                {
+                    for (int x = 0; x < 32; x++)
+                    {
+                        int tile = x < 16 ? 1 : 0;
+                        expectedFlagged[(y * 32) + x] = tiles[tile][(y * 16) + (x % 16)];
+                    }
+                }
+
+                PictureAsset? back = File.Exists(flaggedPng) ? Png.Read(File.ReadAllBytes(flaggedPng)) : null;
+                Check(flaggedExit == 0 && root.GetProperty("indexMask").GetInt32() == 1
+                      && text == "0001 0000\n"
+                      && back is not null && back.Image.Indices.AsSpan().SequenceEqual(expectedFlagged),
+                    "--index-mask 1 reads tile 1 from $8001 and tile 0 from $8000: the low bit is the index, the high bit the flags",
+                    text.Replace("\n", "\\n"));
+            }
+
+            // The refusals: a cell naming a tile the tileset does not hold, a missing --tileset, a bad cell width.
+            byte[] badCell = (byte[])fixture.Clone();
+            badCell[MapOffset] = 0x00; badCell[MapOffset + 1] = 0x05;   // tile 5 of a 2-tile tileset
+            string badCellPath = Path.Combine(directory, "bad-cell.bin");
+            File.WriteAllBytes(badCellPath, badCell);
+            string badCellRun = RunCli(
+                $"assets map {badCellPath} --tileset {HeaderBytes} --tile-bytes {TileBytes} --layout word-interleaved " +
+                $"--map {MapOffset} --cols 3 --rows 2 --cell 2", out int badCellExit);
+            using (JsonDocument badDoc = JsonDocument.Parse(badCellRun))
+            {
+                JsonElement root = badDoc.RootElement;
+                Check(badCellExit == 1 && !root.GetProperty("ok").GetBoolean()
+                      && root.GetProperty("error").GetString()!.Contains("cell (0,0) names tile 5", StringComparison.Ordinal),
+                    "a cell naming a tile outside the tileset is refused by cell and index",
+                    root.GetProperty("error").GetString() ?? string.Empty);
+            }
+
+            string noTileset = RunCli($"assets map {fixturePath} --map {MapOffset} --cols 3 --rows 2", out int noTilesetExit);
+            string badCellWidth = RunCli(
+                $"assets map {fixturePath} --tileset {HeaderBytes} --map {MapOffset} --cols 3 --rows 2 --cell 5", out int badCellWidthExit);
+            string unknownKind = RunCli($"assets nope {fixturePath}", out int unknownKindExit);
+            using (JsonDocument noTilesetDoc = JsonDocument.Parse(noTileset))
+            using (JsonDocument badCellWidthDoc = JsonDocument.Parse(badCellWidth))
+            using (JsonDocument unknownKindDoc = JsonDocument.Parse(unknownKind))
+            {
+                Check(noTilesetExit == 1 && noTilesetDoc.RootElement.GetProperty("error").GetString()!.Contains("needs --tileset", StringComparison.Ordinal)
+                      && badCellWidthExit == 1 && badCellWidthDoc.RootElement.GetProperty("error").GetString()!.Contains("--cell 5", StringComparison.Ordinal)
+                      && unknownKindExit == 1 && unknownKindDoc.RootElement.GetProperty("error").GetString()!.Contains("screen, sprite, tile, sndh, rsc or map", StringComparison.Ordinal),
+                    "assets map refuses a missing --tileset, a cell width past 4 bytes, and the unknown-kind message names map",
+                    $"{noTilesetDoc.RootElement.GetProperty("error").GetString()} | {badCellWidthDoc.RootElement.GetProperty("error").GetString()} | {unknownKindDoc.RootElement.GetProperty("error").GetString()}");
+            }
+        }
+        finally
+        {
+            try
+            {
+                Directory.Delete(directory, recursive: true);
+            }
+            catch (IOException)
+            {
+                // a leftover temp directory is harmless
+            }
+        }
     }
 
     // =========================================================================================

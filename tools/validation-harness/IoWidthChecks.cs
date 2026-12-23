@@ -247,7 +247,9 @@ internal static partial class IoWidthChecks
         // (tick 176) and one word follows every 16 ticks. A read asserted at t is answered at the SCU's
         // acknowledge instant; the counter is base + 2 * words issued by the answer, word belonging to
         // its own instant (floor at the word's tick), clamped to the line's 80 words.
-        long lineStart = SystemControlUnit.FirstActiveLine * SystemControlUnit.LineTicks;
+        // #492: the base latches are read only at the `FRAME` pulse (the field's wrap), so the
+        // stores of the first field are invisible — the row's lines sit one field later.
+        long lineStart = Ticks.Frame + (SystemControlUnit.FirstActiveLine * SystemControlUnit.LineTicks);
         long firstWord = lineStart + 44 * 4;
         long midAssert = lineStart + 980;    // 80_852
         long lowAssert = lineStart + 1_280;  // 81_152

@@ -884,15 +884,11 @@ public sealed partial class SystemControlUnit
         _hsyncRiseDone = false;
         _hsyncFallDone = false;
         _lineTicks = HiResAt(instant) ? HiResLineTicks : LineTicks;
-        if (!_v)
-        {
-            // the video base is the counter's reload value: sampled at the frame's reload, and a
-            // store during the vertical blank applies at once (register listing: applies next
-            // vertical blank, immediately if written during one). Inside the active display the
-            // field keeps the base it was reloaded with (#492).
-            _frameVaBase = VideoBase & 0xFFFFFE;
-        }
-
+        // the video base is not a per-line read: `$FF8201`/`$FF8203`/`$FF820D` are latches the
+        // counter reads only at the `FRAME` pulse, the field's wrap (`research/
+        // gstmcu-silicon-implementation.md` §5.3 and §5.5 step 4: the value written is invisible
+        // until the next frame boundary; the write nets `WVIDBH*` have no other reader, #492).
+        // `EndRasterLine`'s wrap block is that reload — nothing samples the base here.
         _vaLineStart = (_frameVaBase + _fieldVaOffset) & 0xFFFFFF;
 
         for (int i = 0; i < TestClocks.Length; i++)
