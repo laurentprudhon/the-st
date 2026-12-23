@@ -591,6 +591,13 @@ public sealed partial class Sound : Chip, ISoundView
         _readData = written;
         Store(_selected, written);
         Writes++;
+
+        // The PSG register anchor (#451, Channels.PsgRegisters): one record per accepted data-port
+        // write — the register (0–15) in bits 11–8 and the byte the port received (unmasked, as
+        // the capture records it) in bits 7–0, full mask. The select write and the writes the chip
+        // ignores (the odd alias, a data write with no register selected) append nothing, and the
+        // record is an anchor, not a wake: no subscriber reads it.
+        Write(instant, Channels.PsgRegisters, 0xFFFF, (ushort)((_selected << 8) | written));
         return 0;
     }
 
